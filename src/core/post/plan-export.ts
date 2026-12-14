@@ -176,6 +176,8 @@ export interface PlanExportOptions {
   readonly earlier?: EarlierCuts
   /** v0.5 RV10: follow a surface map (`ExportInput.heightMap`, docs/modes/run-surface.md). */
   readonly heightMap?: ExportInput['heightMap']
+  /** An air pass (`ExportInput.airPass`, docs/modes/run-air-pass.md); a run's, never a saved file's. */
+  readonly airPass?: ExportInput['airPass']
 }
 
 export interface PlanExport extends ProgramExport {
@@ -964,6 +966,7 @@ export async function exportPlan(
       ...(opts.travelBox === undefined ? {} : { travelBox: opts.travelBox }),
       ...(exportedFrom === undefined ? {} : { resumeFrom: exportedFrom }),
       ...(opts.heightMap === undefined ? {} : { heightMap: opts.heightMap }),
+      ...(opts.airPass === undefined ? {} : { airPass: opts.airPass }),
     },
     {
       generator: opts.generator ?? programGenerator(services.appVersion),

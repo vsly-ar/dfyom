@@ -246,6 +246,13 @@ export const ERROR_CODES = {
     userMessage: 'The surface map cannot be followed for this program.',
     retryable: false,
   },
+  // docs/modes/run-air-pass.md#implementation-ap1
+  'run.airPass': {
+    severity: 'warn',
+    title: 'Air pass not possible',
+    userMessage: 'The air pass cannot run with this lift.',
+    retryable: false,
+  },
   // Plans (task 2.13): docs/modes/plan-v0.1.md#commands-and-queries-v01
   'plan.status': {
     severity: 'warn',

@@ -1,6 +1,6 @@
 # Run: air pass (dry run above the stock)
 
-Status: accepted (2026-12-13: the user took every recommendation; drafted 2026-12-09, from the feature research of 2026-12-09, candidate 7, backlog B13; not built yet; decisions [APQ1–APQ9](#open-questions)) · Run: [run.md](run.md) ("Not yet: dry run", [§ Run an external G-code file](run.md#run-an-external-g-code-file-df93), D8) · Safety: [run.md § Safety](run.md#safety) · Today's manual air pass: [safe-links.md](safe-links.md) Q105 (Z0 set 30 mm up by hand) · Program transforms of the same kind: [run-surface.md § Following the map](run-surface.md#following-the-map), [run-recovery.md § Start from a line](run-recovery.md#start-from-a-line) · Terms: [Air pass](../glossary.md)
+Status: accepted (2026-12-13: the user took every recommendation; drafted 2026-12-09, from the feature research of 2026-12-09, candidate 7, backlog B13; **AP1 built** 2026-12-13, see [Implementation (AP1)](#implementation-ap1), which wins where it differs from the design above it; **AP2 not built**; decisions [APQ1–APQ9](#open-questions)) · Run: [run.md](run.md) ("Not yet: dry run", [§ Run an external G-code file](run.md#run-an-external-g-code-file-df93), D8) · Safety: [run.md § Safety](run.md#safety) · Today's manual air pass: [safe-links.md](safe-links.md) Q105 (Z0 set 30 mm up by hand) · Program transforms of the same kind: [run-surface.md § Following the map](run-surface.md#following-the-map), [run-recovery.md § Start from a line](run-recovery.md#start-from-a-line) · Terms: [Air pass](../glossary.md)
 
 Before the first real cut of a program, the user wants to watch it run in the air: the tool follows every move a set height above the stock, spindle off, so a wrong zero, a clamp in the way or a move past the travel shows without cutting anything. Today the user does it by hand: zero Z 30 mm above the stock, run, re-zero, run again (Q105). That is error-prone: forgetting to re-zero cuts 30 mm too high, re-zeroing wrong cuts too deep.
 
@@ -14,35 +14,35 @@ Before the first real cut of a program, the user wants to watch it run in the ai
 
 - **Plans:** the export takes `airPass: { lift }` (`ExportInput`, beside `heightMap` and `resumeFrom` in [`src/core/post/export.ts`](../../src/core/post/export.ts)). Every Z position in the work frame gets `+ lift`: feeds, rapids, arcs (helix ends), the tool-change retract `G0 Z<clearanceZ>`. `G53` moves (the tool-change lift, DF169) are machine coordinates and stay as they are.
 - **Spindle and outputs off:** no `M3`/`M4`, no spin-up dwell, no coolant `M7`/`M8` ([coolant-outputs.md](coolant-outputs.md)); a hand-switched spindle's "Set spindle" pauses are left out. The post's rule "no feed move with the spindle off" is lifted for air passes only.
-- **Files** ([DF93](run.md#run-an-external-g-code-file-df93)): the prepared file's Z words in `G90` moves get `+ lift`; `G91` Z words (relative) and `G53` lines are unchanged; `M3`/`M4`/`M7`/`M8` are dropped and `S` words kept (harmless). The gCode panel shows the lines as streamed, each lifted Z marked.
+- **Files** (AP2, not built) ([DF93](run.md#run-an-external-g-code-file-df93)): the prepared file's Z words in `G90` moves get `+ lift`; `G91` Z words (relative) and `G53` lines are unchanged; `M3`/`M4`/`M7`/`M8` are dropped and `S` words kept (harmless). The gCode panel shows the lines as streamed, each lifted Z marked.
 - **Headroom:** a lifted Z above the travel top (soft limit, [grbl.md § Z headroom](../architecture/grbl.md#z-headroom-hardening-df68)) is **clamped** to the top less 1 mm when it is a rapid or a retract above the stock (links and clearances only move closer to the top); the pre-flight says "n retracts lowered to the Z top". A **cutting** move (any move below the stock top in the original) that does not fit refuses the air pass (`run.state`, rule `airPassNoRoom`) with the largest lift that fits.
 
 ## The lift
 
 - **Default:** the lift that puts the **deepest point** of the program `airGap` above the **stock top** of the setup (work frame): `lift = stockTop − minZ + airGap`, `airGap` 2 mm / 0.08″ by default. For 18 mm plywood zeroed on top with 0.5 mm breakthrough that is 20.5 mm: the whole program runs at least 2 mm over the stock.
-- **Files** (no stock known): the stock top is taken as work Z 0 unless the user types it (a field in the pre-flight); the default lift is `−minZ + airGap`.
+- **Files** (AP2, not built; no stock known): the stock top is taken as work Z 0 unless the user types it (a field in the pre-flight); the default lift is `−minZ + airGap`.
 - **Editable** in the pre-flight (≥ 0). A lift below the default shows the warning "The tool goes n mm into the stock top" and needs the confirm box ticked (a deliberate "touch the surface" pass for a V-bit).
 - **Clamps** are above the stock top: the program's own links already clear them ([workholding.md](workholding.md)); lifted, they clear them by more.
 
 ## Safety
 
-| Event                                | Behaviour                                                                                                                                                                                                      |
-| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Stop, reset, alarm                   | As any run ([§ 1](run.md#1-emergency-stop-stop-and-reset)); the work offset was never changed, so nothing to restore                                                                                           |
-| Lost connection, crash               | As any run ([§ 6](run.md#6-lost-connection-disconnect-and-reconnect)); recovery offers **Start from a line** only as another air pass (the journal marks the run `airPass`)                                    |
-| Tool change                          | The dialog as usual; an extra **Keep this tool** button (air pass only): continue with the tool in the spindle and its Z zero. Safe: the lifted program refers to the zero of the tool actually in the spindle |
-| Spindle                              | Never started by the program. The Spindle tab may start it by hand (a user choice, as during any run)                                                                                                          |
-| Feed hold, overrides                 | Unchanged; feed override up to 200 % to watch it faster ([APQ4](#open-questions))                                                                                                                              |
-| Cut state, `lastRun`, section resume | An air pass marks nothing cut ([cut-state.md](cut-state.md)), does not set `lastRun` and does not clear it                                                                                                     |
-| Surface map follow                   | Allowed together: the map's dz first, then the lift ([run-surface.md](run-surface.md#following-the-map))                                                                                                       |
-| Agents                               | `run.job.start { airPass }` follows the same policy as a run: refused for agents on a real connection (Q50), allowed on the virtual machine                                                                    |
+| Event                                | Behaviour                                                                                                                                                                                                                      |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Stop, reset, alarm                   | As any run ([§ 1](run.md#1-emergency-stop-stop-and-reset)); the work offset was never changed, so nothing to restore                                                                                                           |
+| Lost connection, crash               | As any run ([§ 6](run.md#6-lost-connection-disconnect-and-reconnect)); AP1: nothing is offered to resume; AP2, not built: **Start from a line** only as another air pass                                                       |
+| Tool change                          | The dialog as usual; AP2, not built: an extra **Keep this tool** button (air pass only): continue with the tool in the spindle and its Z zero. Safe: the lifted program refers to the zero of the tool actually in the spindle |
+| Spindle                              | Never started by the program; the Spindle tab refuses during a run, as always                                                                                                                                                  |
+| Feed hold, overrides                 | Unchanged; feed override up to 200 % to watch it faster ([APQ4](#open-questions))                                                                                                                                              |
+| Cut state, `lastRun`, section resume | An air pass marks nothing cut ([cut-state.md](cut-state.md)), does not set `lastRun` and does not clear it                                                                                                                     |
+| Surface map follow                   | Allowed together: the map's dz first, then the lift ([run-surface.md](run-surface.md#following-the-map))                                                                                                                       |
+| Agents                               | `run.job.start { airPass }` follows the same policy as a run: refused for agents on a real connection (Q50), allowed on the virtual machine                                                                                    |
 
 **Amendment to [run.md § 7](run.md#7-what-dfyom-never-does-on-a-real-machine)** (on acceptance): "Stream a program it did not export" gains the air pass: a plan's program exported with a lift, or an external file streamed with its Z words lifted and spindle and coolant words dropped. Neither writes `G10` or `G92`.
 
 ## Simulation and practice
 
 - On the virtual machine and in **Simulate** ([run-simulation.md](run-simulation.md)) the air pass is the same code path: the simulated stock is not touched (the tool stays above it), and the run shows where the tool would go. It is a good first exercise of a new program even without a machine.
-- The Run viewport draws the lifted toolpath as streamed (rapids and feeds as usual) and the original one dimmed below it, so the user compares the tool's position with the cut it stands for.
+- AP2, not built: the Run viewport draws the lifted toolpath as streamed (rapids and feeds as usual) and the original one dimmed below it, so the user compares the tool's position with the cut it stands for.
 
 ## UI (sketch)
 
@@ -51,6 +51,54 @@ Pre-flight: a segmented control **Cut | Air pass** above the checks; Air pass sh
 ## Agent API
 
 `run.job.check` / `run.job.start` take `airPass?: { lift?: Length, stockTop?: Length }` (default lift when absent); `run.job.check` answers the resolved lift, the lowest point's gap and the clamped retracts. `RunStatus.job.airPass` while it runs.
+
+## Implementation (AP1)
+
+Answers to the safety questions, checked against the code of 2026-12-13. Code: the transform [`src/core/post/air-pass.ts`](../../src/core/post/air-pass.ts), used by `exportProgram`; the run job [`src/core/run/job.ts`](../../src/core/run/job.ts); what main keeps [`src/core/run/host/client.ts`](../../src/core/run/host/client.ts).
+
+### Program
+
+- **Order:** toolpaths → program → surface map → **lift** → post. Drill cycles are expanded first. Blocks are lifted, not text, so arcs and helices keep their shape (Z is linear along them).
+- **Stock top:** Z0 of the setup; on a tilted setup its highest point (`tilt.top`); with a followed map plus the largest height difference of the map, so the gap holds over a high spot.
+- **Lowered retracts:** every point becomes `max(z, min(z + lift, top))`. It is never below its original height, at any point of a line or helix, so what the original clears the lifted one clears. The stock top plus the lift must fit under `top`, so nothing at or below the stock top is ever lowered, and at the default lift no move comes closer to the stock than the gap. Else the air pass is refused: `run.airPass`, rule `airPassNoRoom`, with the largest lift that fits.
+- **`top`** is the machine top ([`machineTopZ`](../../src/core/run/goto.ts)) less 1 mm at the live work zero. A later tool has another zero: its room is estimated from the stickouts and, for a Z reference off the top face, the depth of that face (the operator may touch the uncut surface). The estimate is not trusted: **Continue** at a tool change checks the highest Z up to the next one against the new work zero, and refuses (`airPassNoRoom`).
+- **Spindle:** no `M3`/`M4`, dwell, speed pause or coolant. `M5` follows the modes at the start and after every tool change, before any move: a spindle started by hand would otherwise keep turning. A hand-switched spindle has no command: the pre-flight says to switch it off.
+- **Z reference on a floor an operation would have cut:** kept as planned. The floor is not there yet; touching the uncut surface instead only puts the tool higher.
+- `G53` lines are unchanged. Tiles, setups and surface maps work as for a cut. `plan.export` has no air pass: a lifted file on a disk could be mistaken for the program.
+
+### The lift, narrower than the design
+
+Below the default lift the start needs `lowLift: true` (the confirm box). A lift that takes the tool more than **1 mm into the stock** is refused (rule `airPassTooLow`): the spindle is off, so a deeper plunge breaks the tool.
+
+### Checks
+
+| Check                                                                                             | Program                                                            |
+| ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| Material, links, workholding, holder, depth of a start, Z order, travel, reach, Z headroom, feeds | Original; a refusal refuses the air pass too                       |
+| Soft limits, tool-change height, work area                                                        | Lifted: blocks. Original: shown as "The cut", does not block       |
+| Stock changed and other warnings                                                                  | As for a cut                                                       |
+| Homed, Idle, `$$`, plan status, alignment confirmed, work zero re-read                            | As for a cut                                                       |
+| Same piece or new piece ([DF694](run-operations.md#the-same-piece-or-a-new-one-hardening-df694))  | Not asked: nothing is taken from the record or added. The cut asks |
+
+**Start the cut** opens the pre-flight, which checks everything again.
+
+### No trace
+
+- `startJob` keeps `lastRun`, the operation record, the run record and the journal of the last cut untouched, and makes none for the air pass. **Departure:** no journal flag. The journal holds one run, so an air pass would overwrite the last cut's, and AP1 has no recovery that reads it.
+- After a Stop, an alarm, a crash or a lost connection nothing is offered for the air pass. What the last cut offered before it is still offered. "The machine lost power" after an air pass only forgets the homing.
+- The result has no `next`: the simulated stock is not turned and no setup change opens. No "already cut" offer.
+- **The tool left in the spindle:** after an air pass that waited at a tool change, the spindle holds a later tool and G54 Z is that tool's. The next plan run therefore waits at its first tool (`toolChangeFirst` is forced, `keepTool` refused) until a cut has started. Main keeps this, so it holds for agents and across reconnects, not across an app restart ([hardening](../plans/hardening.md), DF712).
+- **The virtual machine** lays the stock lower than before (`laidTopZ` in [`plan-setup.ts`](../../src/core/run/sim/plan-setup.ts)): with the up face 5 mm under the Z top no program cutting through the stock had room for its air pass.
+
+### Refused
+
+`run.job.start`/`check { airPass }` with `file`, `from`, `fromLine`, `untilOperationEnd` or `keepTool`: `input.malformed`, rule `airPassWhole`. `run.job.skip` during an air pass: `run.state`, rule `airPass`.
+
+### UI
+
+- **Cut | Air pass** is shown for a whole plan run only. Air pass is preselected (APQ7) for a plan without a last run or operation record and not yet cut or air-passed in this session.
+- The primary button reads **Start air pass**; the run's badge, card and end card read **Air pass** in the info tone. "Stop and start next" is hidden.
+- A setup change starts the next setup's cut directly, as before: no air pass there yet ([hardening](../plans/hardening.md), DF711).
 
 ## Builds on
 
@@ -62,10 +110,10 @@ Pre-flight: a segmented control **Cut | Air pass** above the checks; Air pass sh
 
 Overall **M** (2 slices).
 
-| Slice | Scope                                                                                                                                                     | Effort |
-| ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
-| AP1   | Plans: `airPass` in the export (lift, spindle off, clamp), the gates on the lifted program, pre-flight choice, status, end card, agent args, journal flag | M      |
-| AP2   | Files, Keep this tool, recovery as air pass, dimmed original in the viewport                                                                              | S–M    |
+| Slice | Scope                                                                                                                                                  | Effort |
+| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ------ |
+| AP1   | **Built.** Plans: `airPass` in the export (lift, spindle off, clamp), the gates on the lifted program, pre-flight choice, status, end card, agent args | M      |
+| AP2   | Not built. Files, Keep this tool, recovery as air pass, dimmed original in the viewport                                                                | S–M    |
 
 ## Open questions
 

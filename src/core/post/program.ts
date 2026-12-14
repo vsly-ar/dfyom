@@ -286,5 +286,10 @@ export interface MachiningProgram {
    * (docs/architecture/grbl.md#tool-change-position-hardening-df166).
    */
   readonly toolChangeAt?: { readonly z: number; readonly xy?: readonly [number, number] }
+  /**
+   * An air pass (docs/modes/run-air-pass.md): the blocks are already lifted by `lift` (mm) and have
+   * no spindle block; the post then writes `M5` before any move and lets feeds run with it off.
+   */
+  readonly airPass?: { readonly lift: number }
   readonly blocks: readonly Block[]
 }

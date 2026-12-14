@@ -40,7 +40,7 @@ GRBL has two coolant outputs: **flood** (`M8`, pin A3 on an Arduino CNC shield) 
 | Tool change                               | `M9` with the `M5` before the marker (no mist or air on the user's hands), then `program`-scope pins on again on the next line; `pass` devices resume after the next spin-up |
 | Program pause (`M0`)                      | As a tool change (`pass` devices off before, back after)                                                                                                                     |
 | Program end                               | `M9` with `M5` before `M30` (`M30` also turns them off in GRBL)                                                                                                              |
-| Air pass                                  | None ([run-air-pass.md](run-air-pass.md))                                                                                                                                    |
+| Air pass                                  | None, off in an air pass ([run-air-pass.md](run-air-pass.md))                                                                                                                |
 
 - **`M9` turns both pins off.** GRBL has no "flood off" alone. When one pin is `program` scope (vacuum table), switching the other off writes `M9` followed at once by the `program` pin's `M8`/`M7`: the line is executed in sync with motion at the clearance, so the gap is one planner sync (a few ms), shorter than a relay's drop-out. [COQ3](#open-questions) asks whether that is acceptable or whether a pass device should then stay on until the end.
 - One coolant word per line (GRBL refuses two words of modal group 8 in one block).

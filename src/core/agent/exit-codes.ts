@@ -61,6 +61,7 @@ const BY_CODE: Record<ErrorCode, ExitCode> = {
   'run.program': EXIT.other,
   'run.softLimit': EXIT.other,
   'run.surfaceMap': EXIT.other,
+  'run.airPass': EXIT.other,
   'run.travel': EXIT.other,
   'plan.status': EXIT.other,
   'plan.order': EXIT.other,

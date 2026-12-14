@@ -54,6 +54,7 @@ import type { SenderProgram } from './grbl/sender'
 import { RunSummarySchema } from './host/protocol'
 import { DEFAULT_SPIN_UP_SECONDS } from '../post/grbl/post'
 import { machineTopZ } from './goto'
+import { AIR_PASS_TOP_MARGIN } from '../post/air-pass'
 import {
   FILE_SPIN_UP_SECONDS,
   programHash,
@@ -163,6 +164,56 @@ function noFileMap(map: unknown, where: string): AppResult<void> {
   })
 }
 
+/**
+ * `airPass` of `run.job.start` / `run.job.check` (docs/modes/run-air-pass.md#agent-api): `lift` mm
+ * (absent = the default, 2 mm over the stock), `lowLift` confirms one below the default.
+ */
+const AirPassArg = z
+  .object({ lift: z.number().optional(), lowLift: z.boolean().optional() })
+  .optional()
+type AirPassArg = z.output<typeof AirPassArg>
+
+/** An air pass runs a setup's whole plan program (AP1): everything else is refused, not ignored. */
+function airPassWhole(
+  args: {
+    readonly airPass?: AirPassArg
+    readonly file?: string | undefined
+    readonly from?: string | undefined
+    readonly fromLine?: number | undefined
+    readonly untilOperationEnd?: boolean | undefined
+    readonly keepTool?: boolean | undefined
+  },
+  where: string,
+): AppResult<void> {
+  if (args.airPass === undefined) return Ok(undefined)
+  const other = (['file', 'from', 'fromLine', 'untilOperationEnd', 'keepTool'] as const).find(
+    (k) => args[k] !== undefined && args[k] !== false,
+  )
+  if (other === undefined) return Ok(undefined)
+  const message =
+    other === 'file'
+      ? 'An air pass runs a plan, not a gCode file.'
+      : 'An air pass runs the whole program, not a part of it.'
+  return fail('input.malformed', message, {
+    where,
+    issues: [{ path: [other], rule: 'airPassWhole', message }],
+  })
+}
+
+/** The export's air pass at the machine now: its lifted moves stay under the machine top. */
+function airPassOptions(
+  m: MachineService,
+  airPass: { readonly lift?: number | undefined; readonly lowLift?: boolean | undefined },
+): Pick<PlanExportOptions, 'airPass'> {
+  return {
+    airPass: {
+      ...(airPass.lift === undefined ? {} : { lift: airPass.lift }),
+      ...(airPass.lowLift === true ? { lowLift: true } : {}),
+      ceiling: machineTopZ(m.status().envelope) - AIR_PASS_TOP_MARGIN,
+    },
+  }
+}
+
 /** A start at a line: the line and the hash of the program it refers to (start only). */
 interface StartAt {
   readonly fromLine?: number | undefined
@@ -183,6 +234,8 @@ interface StartAt {
   readonly untilOperationEnd?: boolean | undefined
   /** DF694: the piece the start runs on; needed when it counts on the last run (`pieceFacts`). */
   readonly piece?: Piece | undefined
+  /** The run is an air pass (docs/modes/run-air-pass.md). */
+  readonly airPass?: AirPassArg
 }
 
 const ResumeFindingSchema = z.discriminatedUnion('rule', [
@@ -569,6 +622,10 @@ const RunJobResult = RunSummarySchema.extend({
     .describe(
       "The plan's estimate of the program streamed, s (no waits; not after a start at a line)",
     ),
+  airPass: z
+    .literal(true)
+    .optional()
+    .describe('An air pass: nothing was cut; start again without airPass to cut'),
   next: NextSetupSchema.optional().describe(
     'The next setup: re-fixture, set its work zero, then run.job.start with its setupId',
   ),
@@ -996,6 +1053,16 @@ async function runJobSteps(
   pause.over()
   unbind()
   if (ended.isErr()) return Err(ended.unwrapErr().withContext(where, { planId }))
+  // an air pass cut nothing: the stock stays, the same setup comes next (its cut)
+  if (at.airPass !== undefined)
+    return Ok({
+      ...ended.unwrap(),
+      warnings,
+      planId,
+      setupId: setup.id,
+      ...(estimatedSeconds === undefined ? {} : { estimatedSeconds }),
+      airPass: true as const,
+    })
   // DF227 SM6: the setup change: the virtual operator lays the cut stock for the next setup
   if (next !== undefined && loaded.isOk()) await layForSetup(m, loaded.unwrap(), next, ctx.services)
   const stock = loaded.isOk()
@@ -1152,7 +1219,8 @@ async function checkAndStart(
   // 2. program, exported with the live G54 (a resume: from an operation's start, M5)
   const box = connectedTravelBox(ctx.services)
   // DF691: what the program may count on as cut, as run.job.check read it
-  const { piece } = run.at
+  const { piece, fromLine } = run.at
+  const toolFromAirPass = m.status().toolFromAirPass === true
   const cuts = startCuts(doc, planId, setupId, m, ctx.services.region2d, piece)
   const exported = await exportPlan(doc, planId, ctx.services, {
     setupId,
@@ -1161,7 +1229,12 @@ async function checkAndStart(
     ...(box === undefined ? {} : { travelBox: box }),
     ...follow.unwrap(),
     ...(from === undefined ? {} : { resumeFrom: from }),
-    ...(run.at.toolChangeFirst === true ? { firstToolLoaded: false } : {}),
+    // after an air pass with tool changes the spindle holds a later tool: a whole program waits at
+    // its first one (a start at an operation or a line always does)
+    ...(run.at.toolChangeFirst === true || (fromLine === undefined && toolFromAirPass)
+      ? { firstToolLoaded: false }
+      : {}),
+    ...(run.at.airPass === undefined ? {} : airPassOptions(m, run.at.airPass)),
     ...(run.at.keepTool === true ? { keepTool: true } : {}),
     signal: ctx.signal,
     progress: (p) => ctx.progress({ done: 0, label: `Export: ${p.label ?? ''}`.trim() }),
@@ -1173,7 +1246,8 @@ async function checkAndStart(
   const planHash = plan === undefined ? undefined : runPlanHash(plan, setupId)
   if (run.at.keepTool === true) {
     const kept = keptToolCheck(
-      m.status().operationRecord,
+      // the record does not know the tool an air pass left in the spindle
+      toolFromAirPass ? undefined : m.status().operationRecord,
       recordKey({ plan: { planId, setupId }, planHash }) ?? '',
       programToolChanges(e)[0],
       where,
@@ -1188,7 +1262,6 @@ async function checkAndStart(
   let partial = false
   let inside: LineResume | undefined
   // a start at a line (DF129 RC2): the lead-in and the program from the line on, checked as a file
-  const fromLine = run.at.fromLine
   if (fromLine !== undefined) {
     const envelope = envelopeFor(m, where)
     if (envelope.isErr()) return envelope
@@ -1234,7 +1307,8 @@ async function checkAndStart(
     })
   }
   // DF694: a start that counts on the last run says which piece it runs on
-  if (plan !== undefined) {
+  // (an air pass counts on nothing: it cuts nothing)
+  if (plan !== undefined && run.at.airPass === undefined) {
     const known = pieceKnown(plan, setupId, piece, cuts, m, program, operations, inside, where)
     if (known.isErr()) return Err(known.unwrapErr().withContext(where, { planId }))
   }
@@ -1254,7 +1328,7 @@ async function checkAndStart(
   // 4. stream
   // notes (`info`, e.g. DF68's zHeadroomUnknown) are not warnings
   const counted = warnings.filter((w) => w.severity === 'warning').length
-  const prefix = counted > 0 ? `${counted} warning(s) · ` : ''
+  const prefix = `${e.airPass === undefined ? '' : 'Air pass · '}${counted > 0 ? `${counted} warning(s) · ` : ''}`
   // before the stream starts: the host's progress ticks may arrive before startJob resolves,
   // and this tick must not overwrite them (done never goes back)
   ctx.progress({ done: 0, total: program.lines.length, label: `${prefix}started` })
@@ -1277,6 +1351,9 @@ async function checkAndStart(
     // DF248: the run card's feature level
     ...featuresOf(plan, setupId),
     ...projectOf(ctx),
+    ...(e.airPass === undefined
+      ? {}
+      : { airPass: { lift: e.airPass.lift, gap: e.airPass.gap, waits: e.airPass.waits } }),
   }
   const started = await m.startJob(
     ctx.jobId,
@@ -1365,6 +1442,8 @@ export const runJobStart = defineCommand({
     // DF694: the piece clamped, when the start counts on the last run. Undescribed (tools/list
     // budget): the refusal (rule pieceUnknown) names it, docs/modes/run-operations.md#agent-api
     piece: PieceSchema.optional(),
+    // undescribed (tools/list budget): docs/modes/run-air-pass.md#agent-api
+    airPass: AirPassArg,
   }),
   result: RunJobResult,
   run: (doc, args, ctx) => {
@@ -1372,6 +1451,8 @@ export const runJobStart = defineCommand({
     if (one.isErr()) return Promise.resolve(Err(one.unwrapErr()))
     const start = oneStart(args, 'run.job.start')
     if (start.isErr()) return Promise.resolve(Err(start.unwrapErr()))
+    const whole = airPassWhole(args, 'run.job.start')
+    if (whole.isErr()) return Promise.resolve(Err(whole.unwrapErr()))
     const at: StartAt = {
       fromLine: args.fromLine,
       programHash: args.programHash,
@@ -1380,6 +1461,7 @@ export const runJobStart = defineCommand({
       keepTool: args.keepTool,
       untilOperationEnd: args.untilOperationEnd,
       piece: args.piece,
+      airPass: args.airPass,
     }
     if (args.file !== undefined) {
       const plain = noFileMap(args.surfaceMap, 'run.job.start')
@@ -1418,9 +1500,22 @@ export const runJobCheck = defineCommand({
     program: z.boolean().optional(),
     file: FileArg,
     surfaceMap: SurfaceMapArg,
+    airPass: AirPassArg,
   }),
   result: z.object({
     setupId: z.string().optional(),
+    // output only (docs/modes/run-air-pass.md#checks): the lift in mm, the lowest point over the
+    // stock top, how many retracts were lowered, and the cut's own findings at this work zero
+    airPass: z
+      .object({
+        lift: z.number(),
+        defaultLift: z.number(),
+        gap: z.number(),
+        low: z.boolean().describe('Below the default lift: the start needs lowLift'),
+        lowered: z.number().int(),
+        cut: z.array(PlanWarningSchema).describe("The cut's own softLimit findings"),
+      })
+      .optional(),
     // RV10, output only: what following the map did (docs/modes/run-surface.md#following-the-map)
     surface: z.object({ maxDz: z.number(), range: z.number(), split: z.number() }).optional(),
     findings: z.array(PlanWarningSchema).describe('softLimit findings; empty = inside the travel'),
@@ -1453,6 +1548,8 @@ export const runJobCheck = defineCommand({
     if (one.isErr()) return one
     const start = oneStart(args, where)
     if (start.isErr()) return start
+    const whole = airPassWhole(args, where)
+    if (whole.isErr()) return whole
     if (args.file !== undefined) {
       const plain = noFileMap(args.surfaceMap, where)
       if (plain.isErr()) return plain
@@ -1494,6 +1591,12 @@ export const runJobCheck = defineCommand({
       workZero,
       ...follow.unwrap(),
       ...(args.from === undefined ? {} : { resumeFrom: args.from }),
+      // as the start: its first tool is zeroed again after an air pass with tool changes
+      ...(args.fromLine === undefined && m.status().toolFromAirPass === true
+        ? { firstToolLoaded: false }
+        : {}),
+      // a low lift is the start's to confirm: the check says `low`
+      ...(args.airPass === undefined ? {} : airPassOptions(m, { ...args.airPass, lowLift: true })),
     })
     if (exported.isErr()) return Err(exported.unwrapErr().withContext(where, { planId }))
     const e = exported.unwrap()
@@ -1508,17 +1611,20 @@ export const runJobCheck = defineCommand({
           }
         : {}
     if (args.fromLine === undefined) {
-      const known = pieceKnown(
-        plan,
-        setup.id,
-        piece,
-        cuts,
-        m,
-        senderProgram(e),
-        e.operationLines,
-        undefined,
-        where,
-      )
+      const known =
+        args.airPass !== undefined
+          ? Ok(undefined)
+          : pieceKnown(
+              plan,
+              setup.id,
+              piece,
+              cuts,
+              m,
+              senderProgram(e),
+              e.operationLines,
+              undefined,
+              where,
+            )
       if (known.isErr()) return Err(known.unwrapErr().withContext(where, { planId }))
       const findings = e.warnings.filter(blocksRun)
       return Ok({
@@ -1529,6 +1635,18 @@ export const runJobCheck = defineCommand({
         ...program,
         ...surface,
         ...adopted,
+        ...(e.airPass === undefined
+          ? {}
+          : {
+              airPass: {
+                lift: e.airPass.lift,
+                defaultLift: e.airPass.defaultLift,
+                gap: e.airPass.gap,
+                low: e.airPass.low,
+                lowered: e.airPass.lowered,
+                cut: [...e.airPass.cut, ...areaFindings(m, e.airPass.cutLines, workZero)],
+              },
+            }),
       })
     }
     const envelope = envelopeFor(m, where)

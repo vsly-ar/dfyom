@@ -13,7 +13,7 @@ import { libraryInput, machineValues } from '../library/library.fixture'
 import { planSetup, type PlanSetup } from '../plan/plan.fixture'
 import { createToolpathCache } from '../toolpath/cache'
 import { systemTimerHost } from './clock'
-import { MachineClient } from './host/client'
+import { MachineClient, type MachineClientOptions } from './host/client'
 import { inProcessHostFactory } from './host/in-process'
 import type { MachineService, RunStatus } from './service'
 import { loopbackSerialPorts, type LoopbackOptions } from './grbl/loopback.fixture'
@@ -112,8 +112,12 @@ export async function setup(
     virtualBuild?: { letters: string; blocks: number; rx: number }
     /** DF226 RO4: the machine's acceleration, mm/s² on every axis (before the plan copies it). */
     acceleration?: string
+    /** A spindle the program controls (the library machine's is switched by hand). */
+    gcodeSpindle?: boolean
     /** DF227 SM4b: the app's remembered simulation quality. */
     simPreset?: SimPreset
+    /** More client options (the journal, keep awake). */
+    client?: Partial<MachineClientOptions>
     /** DF227 SM6: builds the part instead of the test part (on a plan setup without one). */
     part?: (s: PlanSetup) => Promise<void>
     /** DF227 SM7: plans' parts evaluated in-process (the compare with the simulated stock). */
@@ -133,6 +137,15 @@ export async function setup(
       values: { ...libraryInput(machineValues()), acceleration: { x: a, y: a, z: a } },
     })
   }
+  if (opts.gcodeSpindle === true)
+    await s.run('library.machine.update', {
+      id: s.machineId,
+      revision: 1,
+      values: {
+        ...libraryInput(machineValues()),
+        spindle: { control: 'gcode', maxSpeed: '24000' },
+      },
+    })
   // a bottom facing too: setups Bottom, Top (task E2)
   if (opts.bottom === true)
     await s.run('design.facing.add', { partId: s.partId, on: 'stock.bottom', depth: '0.5' })
@@ -163,6 +176,7 @@ export async function setup(
       ...(serial === undefined ? {} : { serial }),
     }),
     logLevel: 'warn',
+    ...opts.client,
     ...(opts.virtualCutMarks === true ? { virtualCutMarks: true } : {}),
     ...(opts.virtualBuild === undefined ? {} : { virtualBuild: opts.virtualBuild }),
     ...(opts.simPreset === undefined ? {} : { simPreset: () => opts.simPreset! }),

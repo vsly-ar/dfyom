@@ -100,13 +100,14 @@ import { DEFAULT_SPIN_UP_SECONDS } from '../post/grbl/post'
 import { Quantity } from '../quantity/quantity'
 import type { QuantityDTO } from '../quantity/quantity.dto'
 
-/** Margin between the clearance plane and the top of the machine travel in `prepare` (mm). */
+/** Least margin between the clearance plane and the top of the machine travel in `prepare` (mm). */
 export const PREPARE_TOP_MARGIN = STOCK_TOP_MARGIN
 
 /**
  * Decision 7: G54 (MPos) on the plan's stock where the simulation lays it (DF227 SM3,
  * `simulatedStockCorner`): at the first setup's stock placement (DF198), else centred on the table
- * (XY), with the clearance plane `PREPARE_TOP_MARGIN` below the top of the travel. Work zero =
+ * (XY), with the clearance plane at least `PREPARE_TOP_MARGIN` below the top of the travel and room
+ * for an air pass. Work zero =
  * stock front-left corner, Z0 on the stock top (docs/modes/plan-v0.1.md#setup-orientation-work-zero-safe-heights),
  * for the first setup: the stock in its orientation (v0.2, task E2; a top setup: length × width).
  * A moved work zero (alignment phase 1, N5) is added, so the zero is exact on the laid stock.
@@ -909,6 +910,15 @@ export const runJobSkip = defineCommand({
         fail('run.state', `job ${args.jobId} is not the running run`, {
           where,
           issues: [{ path: ['jobId'], rule: 'notRunning', message: 'not the running run' }],
+        }),
+      )
+    if (job.airPass !== undefined)
+      return Promise.resolve(
+        fail('run.state', 'an air pass runs whole: use Stop', {
+          where,
+          issues: [
+            { path: ['jobId'], rule: 'airPass', message: 'an air pass runs whole: use Stop' },
+          ],
         }),
       )
     if (job.phase === 'toolChange' || job.phase === 'programPause')
