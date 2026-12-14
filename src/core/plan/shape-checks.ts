@@ -58,6 +58,8 @@ export function generalShapeMeasure(
   const placed = placeShape(port, op.shape, part.shapes)
   if (placed.isErr()) return undefined
   const { outline: bare, centre } = placed.unwrap()
+  // a text's strokes are a Line's, never a pocket's or a profile's
+  if (bare.kind === 'paths') return undefined
   const shape = {
     center: centre,
     contour:
@@ -141,6 +143,8 @@ export function shapeToolFindings(i: ShapeCheckInput, port: Region2dPort): Shape
     if (
       'shape' in op &&
       (op.shape.kind === 'named' || relievesCorners(op)) &&
+      // a text's letters keep the tool's radius in every corner (docs/modes/text.md#checks-dfm)
+      !(op.shape.kind === 'named' && i.part.shapes?.get(op.shape.shapeId)?.text !== undefined) &&
       corner < R - CORNER_TOLERANCE
     ) {
       out.push({

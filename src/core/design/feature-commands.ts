@@ -11,7 +11,7 @@
  */
 import { produce, type Draft } from 'immer'
 import { z } from 'zod'
-import { Err, fail, Ok, type AppResult } from '../../shared/result'
+import { Err, fail, Ok, type AppResult, type AsyncAppResult } from '../../shared/result'
 import { defineCommand, defineQuery, type AnyCommand, type QueryDef } from '../commands/define'
 import type { CommandContext } from '../commands/context'
 import { deepEqual } from '../library/snapshot'
@@ -76,7 +76,7 @@ const FeatureResult = z.object({
   lines: z.number().int().optional().describe('engraving: lines placed'),
   length: z.number().optional().describe('engraving: total line length (mm)'),
   size: z.number().optional().describe("engraving: the motif's width as placed (mm)"),
-  maxWidth: z.number().optional().describe('engraving: widest groove (mm)'),
+  maxWidth: z.number().optional().describe('engraving, text: widest groove (mm)'),
   height: z.number().optional().describe('joint: the ridge height (mm)'),
   adjusted: AdjustedSchema.optional(),
   dropped: DroppedSchema.optional(),
@@ -334,8 +334,17 @@ function writeOwnedShapes(
   if (list.length === 0) delete target.shapes
 }
 
+/**
+ * The next free number of a kind. Plain operations may keep an owned id (`text1_pocket` of a
+ * detached text, a split piece's `hole1_drill`): their number is taken too.
+ */
 export function nextFeatureNumber(dto: PartDTO, prefix: string): number {
   let max = 0
+  for (const o of dto.operations) {
+    const head = o.featureId === undefined ? o.id.split('_', 1)[0]! : ''
+    if (head !== o.id && head.startsWith(prefix) && /^\d+$/.test(head.slice(prefix.length)))
+      max = Math.max(max, Number(head.slice(prefix.length)))
+  }
   for (const f of dto.features ?? [])
     if (f.id.startsWith(prefix) && /^\d+$/.test(f.id.slice(prefix.length)))
       max = Math.max(max, Number(f.id.slice(prefix.length)))
@@ -356,6 +365,8 @@ export interface FeatureBuildContext {
   readonly features: readonly LoadedFeature[]
   /** The part's stock (DF669: an edge break's target faces). */
   readonly stock?: Stock
+  /** What the kind's `prepare` gave (text: the font it read). */
+  readonly prepared?: unknown
 }
 
 /** A feature kind with its command parameters (`design.<kind>.add` / `.update`). */
@@ -393,7 +404,11 @@ export interface FeatureCommandSpec<
    * DF185: one folded tool `design.<kind>.set` instead of add and update (the tools/list budget,
    * docs/modes/layer-joints.md#agent-api): without `featureId` it adds, with it it updates.
    */
-  readonly folded?: { readonly summary: string }
+  readonly folded?: {
+    readonly summary: string
+    /** The params as `tools/list` sketches them (docs/modes/text.md#agent-api); absent: in full. */
+    readonly listed?: { readonly [K in keyof P | 'on']?: z.ZodType }
+  }
   /**
    * The face a feature takes when `on` is not given (DF185: a joint's follows its side and
    * outline): on add, and on update when it returns a face; undefined = the usual default (add:
@@ -413,6 +428,15 @@ export interface FeatureCommandSpec<
     args: Partial<z.output<z.ZodObject<P>>>,
     c: Pick<FeatureBuildContext, 'before' | 'features'>,
   ): string | undefined
+  /**
+   * Reads files the args name before the document changes (text: its font); its value is `build`'s
+   * `c.prepared`. Doc: docs/architecture/commands.md#prepared-input
+   */
+  prepare?(
+    doc: ProjectDoc,
+    args: Readonly<Record<string, unknown>>,
+    ctx: CommandContext,
+  ): AsyncAppResult<unknown>
   /** The feature from args as entered (parsed through `c.f`) and its previous version. */
   build(args: Partial<z.output<z.ZodObject<P>>>, prev: F | undefined, c: FeatureBuildContext): F
 }
@@ -442,6 +466,14 @@ export function featureKindCommands<P extends z.ZodRawShape, F extends FeatureBa
       ? { dryRun: z.boolean().optional().describe('true: result only, part unchanged') }
       : {}
 
+  const reads =
+    spec.prepare === undefined
+      ? {}
+      : {
+          prepare: (doc: ProjectDoc, args: unknown, ctx: CommandContext) =>
+            spec.prepare!(doc, args as Readonly<Record<string, unknown>>, ctx),
+        }
+
   const add = defineCommand({
     kind: 'document',
     name: `design.${spec.kind}.add`,
@@ -460,7 +492,8 @@ export function featureKindCommands<P extends z.ZodRawShape, F extends FeatureBa
       ? {}
       : { listedArgs: spec.addParams as Readonly<Record<string, z.ZodType>> }),
     result: FeatureResult,
-    run(draft, rawArgs, ctx) {
+    ...reads,
+    run(draft, rawArgs, ctx, prepared) {
       const where = `design.${spec.kind}.add`
       const args = rawArgs as Args
       const loaded = load(draft, args.partId, where)
@@ -486,6 +519,7 @@ export function featureKindCommands<P extends z.ZodRawShape, F extends FeatureBa
         before: ops,
         features: l.features,
         stock: l.stock,
+        prepared,
       })
       const parsed = f.done()
       if (parsed.isErr()) return Err(parsed.unwrapErr().withContext(where))
@@ -513,7 +547,8 @@ export function featureKindCommands<P extends z.ZodRawShape, F extends FeatureBa
       ? {}
       : { listedArgs: spec.updateParams as Readonly<Record<string, z.ZodType>> }),
     result: FeatureResult,
-    run(draft, rawArgs, ctx) {
+    ...reads,
+    run(draft, rawArgs, ctx, prepared) {
       const where = `design.${spec.kind}.update`
       const args = rawArgs as Args & { featureId: string }
       const loaded = load(draft, args.partId, where)
@@ -548,6 +583,7 @@ export function featureKindCommands<P extends z.ZodRawShape, F extends FeatureBa
         before: l.part.operations.slice(0, start),
         features: l.features,
         stock: l.stock,
+        prepared,
       })
       const parsed = f.done()
       if (parsed.isErr()) return Err(parsed.unwrapErr().withContext(where))
@@ -573,12 +609,22 @@ export function featureKindCommands<P extends z.ZodRawShape, F extends FeatureBa
       ...optional(false),
       ...dryRunArg,
     }),
+    ...(spec.folded.listed === undefined
+      ? {}
+      : { listedArgs: spec.folded.listed as Readonly<Record<string, z.ZodType>> }),
     result: FeatureResult,
-    run(draft, rawArgs, ctx) {
-      const a = rawArgs as { featureId?: string }
-      return a.featureId === undefined
-        ? add.run(draft, rawArgs as never, ctx, undefined as never)
-        : update.run(draft, rawArgs as never, ctx, undefined as never)
+    ...reads,
+    run(draft, rawArgs, ctx, prepared) {
+      const a = rawArgs as Readonly<Record<string, unknown>>
+      if (a['featureId'] !== undefined)
+        return update.run(draft, rawArgs as never, ctx, prepared as never)
+      const missing = spec.required.filter((k) => a[k] === undefined)
+      if (missing.length > 0)
+        return fail('input.malformed', `a new ${lower} needs ${missing.join(', ')}`, {
+          where: `design.${spec.kind}.set`,
+          issues: missing.map((k) => ({ path: [k], rule: 'required', message: 'required' })),
+        })
+      return add.run(draft, rawArgs as never, ctx, prepared as never)
     },
   })
   return Ok([set])

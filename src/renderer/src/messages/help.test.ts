@@ -433,6 +433,7 @@ describe('help tips (DF229)', () => {
     // imported here so each HL6 area's block stays its own
     const { designMessages } = await import('./design')
     const { engravingMessages: E } = await import('./engraving')
+    const { textMessages: X } = await import('./text')
     const F = designMessages.features
     const labelOf =
       (labels: object) =>
@@ -490,6 +491,7 @@ describe('help tips (DF229)', () => {
         unitless: ['cols', 'rowCount', 'count', 'by'],
       },
       { name: 'engraving', tips: E.tips, label: labelOf(E), unitless: [] },
+      { name: 'text', tips: X.tips, label: labelOf(X), unitless: ['lineSpacing'] },
     ]
     checkForms(forms)
     expect(forms.reduce((n, f) => n + Object.keys(f.tips).length, 0)).toBeGreaterThan(120)

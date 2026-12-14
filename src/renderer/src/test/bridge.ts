@@ -145,6 +145,7 @@ export interface FakeBridge extends PreloadApi {
     save?: string | null
     export?: string | null
     reference?: string | null
+    font?: string | null
     svg?: string | null
     /** File › Import… (IM9). */
     import?: string | null
@@ -317,6 +318,7 @@ export function createFakeBridge(
     save: string | null
     export: string | null
     reference: string | null
+    font: string | null
     svg: string | null
     import: string | null
     existing: readonly string[]
@@ -325,6 +327,7 @@ export function createFakeBridge(
     save: null,
     export: null,
     reference: null,
+    font: null,
     svg: null,
     import: null,
     existing: [],
@@ -542,6 +545,7 @@ export function createFakeBridge(
           existing: targets.filter((t) => fileChoice.existing.includes(t)),
         })
       },
+      chooseFont: () => Promise.resolve(fileChoice.font),
       chooseReference: () => Promise.resolve(fileChoice.reference),
       chooseSvg: () => Promise.resolve(fileChoice.svg),
       chooseImport: () => Promise.resolve(fileChoice.import),

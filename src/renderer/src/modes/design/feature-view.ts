@@ -6,6 +6,7 @@
 // docs/modes/design-v0.4.md#implementation-f3
 import { engravingMessages } from '../../messages/engraving'
 import { featureKind, featureSpan, ownerOf } from '../../../../core/design/feature'
+import { textLines } from '../../../../core/text/font'
 import { featurePath, type Clones } from '../../../../core/design/clones/clones'
 import type { FeatureDTO } from '../../../../core/design/feature.dto'
 import type { OperationDTO, PartDTO } from '../../../../core/design/part.dto'
@@ -440,6 +441,9 @@ export function featureReadout(
       ? `${motif.shapeIds?.length ?? 0} shapes`
       : (engravingMessages.presetNames[motif.preset] ?? motif.preset)
   }
+  // a text: its first line (docs/modes/text.md#ui); the row cuts it to its width
+  if (feature.kind === 'text')
+    return textLines(String(feature['text'])).find((l) => l.trim() !== '') ?? ''
   // layer joints DF185: side, width and angle ("ridge · 4 mm · 90°")
   if (feature.kind === 'joint')
     return [String(feature['side']), source(feature['width']), source(feature['angle'])]

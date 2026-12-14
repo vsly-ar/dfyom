@@ -5,7 +5,9 @@ import { hostname, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect } from 'vitest'
 import { createInProcessWorkers, type FileSource } from '../../core/commands/jobs'
+import type { FontCatalog } from '../../core/commands/context'
 import { testStock } from '../../core/design/design.fixture'
+import type { Region2dPort } from '../../core/geometry/2d/port'
 import { libraryInput, machineValues } from '../../core/library/library.fixture'
 import { flat6 } from '../../core/plan/plan.fixture'
 import type { MachineService } from '../../core/run/service'
@@ -31,7 +33,13 @@ const scriptEntry = process.env['DFYOM_TEST_SCRIPT_ENTRY']
 
 export async function testHost(
   appData: string,
-  o: { machine?: MachineService; instanceId?: string; files?: FileSource } = {},
+  o: {
+    machine?: MachineService
+    instanceId?: string
+    files?: FileSource
+    fonts?: FontCatalog
+    region2d?: Region2dPort
+  } = {},
 ): Promise<AppHost> {
   const instanceId = o.instanceId ?? `test-instance-${process.pid}-${++instances}`
   return expectOk(
@@ -53,6 +61,8 @@ export async function testHost(
       exportFiles: { write: async (target) => Ok({ filePath: target }) },
       gcodeFiles: createGcodeFiles(),
       sourceFiles: createSourceFiles(),
+      ...(o.fonts === undefined ? {} : { fonts: o.fonts }),
+      ...(o.region2d === undefined ? {} : { region2d: o.region2d }),
       ...(o.machine === undefined ? {} : { machine: o.machine }),
       // code mode's sandbox (bundled by the Vitest global setup)
       ...(scriptEntry === undefined

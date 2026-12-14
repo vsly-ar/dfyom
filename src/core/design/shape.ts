@@ -39,7 +39,9 @@ import type {
   ShapePoint,
   ShapeSegment,
   ShapeSource,
+  TextRecord,
 } from './shape.dto'
+import { resolveText, type TextDefinition } from './text/resolve'
 
 /** A part's named shape with loaded quantities. */
 export interface NamedShape {
@@ -52,6 +54,8 @@ export interface NamedShape {
   readonly pattern?: PatternRecord | undefined
   /** An engraved pattern's owned shape (engraved-patterns.md E3): its lines' record. */
   readonly engraving?: EngravingRecord | undefined
+  /** A text's owned shape (docs/modes/text.md): its letters' record. */
+  readonly text?: TextRecord | undefined
 }
 
 /** Default name of `shape<n>`: "Shape n" (design-v0.3.md § What a shape is). */
@@ -205,6 +209,7 @@ function parseShape(dto: ShapeDTO): AppResult<NamedShape> {
     ...(dto.owner === undefined ? {} : { owner: dto.owner }),
     ...(dto.pattern === undefined ? {} : { pattern: dto.pattern }),
     ...(dto.engraving === undefined ? {} : { engraving: dto.engraving }),
+    ...(dto.text === undefined ? {} : { text: dto.text }),
   }))
 }
 
@@ -221,13 +226,18 @@ export function shapeToDTO(s: NamedShape): ShapeDTO {
     ...(s.owner === undefined ? {} : { owner: s.owner }),
     ...(s.pattern === undefined ? {} : { pattern: s.pattern }),
     ...(s.engraving === undefined ? {} : { engraving: s.engraving }),
+    ...(s.text === undefined ? {} : { text: s.text }),
   }
 }
 
 /** The resolver's numbers: lengths in mm, angles in degrees, `sides` as a number. */
 export type ShapeDefinition = readonly ShapeItem<number>[]
-/** A shape's items, or a pattern (patterns P1): its one `pattern` item, the cell as items. */
-export type AnyShapeDefinition = ShapeDefinition | readonly [PatternDefinition]
+/**
+ * A shape's items, or a pattern (patterns P1): its one `pattern` item, the cell as items; or a
+ * text (docs/modes/text.md): its one `text` item.
+ */
+export type AnyShapeDefinition =
+  ShapeDefinition | readonly [PatternDefinition] | readonly [TextDefinition]
 
 const numbersOf = (items: readonly ShapeItem<Quantity>[]): ShapeDefinition =>
   items.map((item) => mapItem(item, (q) => q.canonical))
@@ -297,7 +307,8 @@ export function withOffsetSources(
 // ── resolving ───────────────────────────────────────────────────────────────────────────────
 
 /**
- * A resolved shape in its shape frame: a region (closed items) or one open path. A pattern's
+ * A resolved shape in its shape frame: a region (closed items), one open path, or several paths
+ * (a text of a single-line font, docs/modes/text.md#geometry; only a Line cuts them). A pattern's
  * region (patterns P1) also carries what its layout found (cells, dropped slivers, the area, the
  * thin web; P2) and the `frame` placement anchors by (the boundary rectangle, so cells keep their
  * face-frame coordinates; placement.ts).
@@ -310,6 +321,15 @@ export type ResolvedShape =
       readonly pattern?: PatternFacts | undefined
     }
   | { readonly kind: 'path'; readonly path: Path }
+  | {
+      readonly kind: 'paths'
+      readonly paths: readonly Path[]
+      readonly frame?: Bounds2 | undefined
+    }
+
+/** Every loop and path of a resolved shape. */
+export const shapeChains = (r: ResolvedShape): readonly Path[] =>
+  r.kind === 'region' ? regionLoops(r.region) : r.kind === 'path' ? [r.path] : r.paths
 
 /**
  * Lines and arcs a resolved shape holds at most (the SVG import's limit), so Béziers cannot
@@ -319,6 +339,9 @@ export const SHAPE_ELEMENTS_MAX = 20_000
 
 const isPattern = (def: AnyShapeDefinition): def is readonly [PatternDefinition] =>
   def.length === 1 && def[0]!.kind === 'pattern'
+
+const isText = (def: AnyShapeDefinition): def is readonly [TextDefinition] =>
+  def.length === 1 && def[0]!.kind === 'text'
 
 const WHERE = 'resolveShape'
 
@@ -385,6 +408,10 @@ export function resolveDefinition(
         pattern,
       }))
       .mapErr((e) => e.withContext(WHERE))
+  if (isText(shape))
+    return resolveText(port, shape[0]).mapErr((e) =>
+      e.withContext(WHERE),
+    ) as AppResult<ResolvedShape>
   const def = shape as readonly ShapeItem<number>[]
   if (def.some((item) => (item.kind as string) === 'pattern'))
     return invalid([
@@ -496,7 +523,7 @@ function offsetRegion(port: Region2dPort, item: OffsetItem, n: number): AppResul
     return Err(e.prefixIssues('items', n, 'shapeId').withContext(WHERE))
   }
   const r = resolved.unwrap()
-  if (r.kind === 'path')
+  if (r.kind !== 'region')
     return at(
       'shapeId',
       'offsetOpenPath',
@@ -626,7 +653,7 @@ export function smallestInsideRadius(region: Region): number | undefined {
 }
 
 export function shapeSummary(r: ResolvedShape): ShapeSummary {
-  const loops = r.kind === 'region' ? regionLoops(r.region) : [r.path]
+  const loops = shapeChains(r)
   const all = loops.flatMap((l) => l.elements)
   const b: Bounds2 = chainBounds(all) ?? { min: [0, 0], max: [0, 0] }
   const common = {
@@ -634,8 +661,8 @@ export function shapeSummary(r: ResolvedShape): ShapeSummary {
     bounds: { min: pt(b.min), max: pt(b.max) },
     length: loops.reduce((s, l) => s + chainLength(l), 0),
   }
-  if (r.kind === 'path')
-    return { kind: 'path', path: r.path.elements.map(elementOut), area: 0, ...common }
+  // (several paths are a text's strokes, which the shape tools never take)
+  if (r.kind !== 'region') return { kind: 'path', path: all.map(elementOut), area: 0, ...common }
   const inside = smallestInsideRadius(r.region)
   return {
     kind: 'region',

@@ -237,6 +237,11 @@ export type OperationGeometry = FacePlacement &
         readonly floorRadius: number
         /** Patterns P4: cleared through the opposite face (no floor); absent = blind. */
         readonly through?: true
+        /**
+         * The region is a text's letters: their inside corners keep the tool's radius, and a tool
+         * fits by how much of the strokes it reaches (docs/modes/text.md#checks-dfm).
+         */
+        readonly letters?: true
         /** DF108: a roughing pocket (no removal of its own, no finishing ring). */
         readonly roughing?: true
         /** DF122: a roughing pocket's owner pocket (`dfm.roughingNoGain` compares their tools). */
@@ -865,6 +870,9 @@ export const DFM_WARNING_CODES = [
   // engraved pattern (E3, `operation` = the feature id): docs/modes/engraved-patterns.md#dfm
   'dfm.engravingEmpty',
   'dfm.engravingHeavy',
+  'dfm.textMissingGlyphs',
+  'dfm.textFont',
+  'dfm.textNarrow',
   // DF350: grooves cut into another feature (docs/modes/engraved-patterns.md#dfm)
   'dfm.engravingCutsInto',
   // patterns P1 (`operation` = the feature id): docs/modes/patterns.md#dfm

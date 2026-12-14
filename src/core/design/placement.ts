@@ -10,7 +10,7 @@
  */
 import { Err, fail, Ok, type AppResult } from '../../shared/result'
 import type { Vec2 } from '../geometry/model'
-import { chainBounds, line, regionLoops, type Bounds2 } from '../geometry/2d/model'
+import { chainBounds, line, type Bounds2 } from '../geometry/2d/model'
 import {
   numberRegion,
   orientPath,
@@ -26,7 +26,13 @@ import { chainLength } from '../geometry/2d/measure'
 import { isInlinePath, shapeRotation, type Operation, type Part, type Shape } from './operation'
 import type { PatternDefinition } from './pattern/layout'
 import type { ShapeDefinition } from './shape'
-import { definitionOf, resolveShape, type AnyShapeDefinition, type ResolvedShape } from './shape'
+import {
+  definitionOf,
+  resolveShape,
+  shapeChains,
+  type AnyShapeDefinition,
+  type ResolvedShape,
+} from './shape'
 import { resolveEngraving } from './engraving/resolve'
 import { isOpenShape } from './surfaces'
 import type { ShapeFacts, ShapeFactsTable } from './validate'
@@ -53,6 +59,8 @@ export function shapeDefinition(
     case 'named': {
       const named = shapes?.get(s.shapeId)
       if (named === undefined) return missing(s.shapeId)
+      // a text (docs/modes/text.md): its record is the definition
+      if (named.text !== undefined) return Ok([{ kind: 'text', op: 'add', ...named.text }])
       const p = named.pattern
       // offset items carry their sources (design-llm-first.md § Offset item)
       if (p === undefined) return Ok(definitionOf(named.items, shapes, s.shapeId))
@@ -145,9 +153,12 @@ function orient(r: ResolvedShape, o: Orientation): OrientedShape {
           region: numberRegion(orientRegion(r.region, o)),
           ...(r.pattern === undefined ? {} : { pattern: r.pattern }),
         }
-      : { kind: 'path', path: orientPath(r.path, o) }
-  if (r.kind === 'region' && r.frame !== undefined) {
-    // a pattern anchors by its frame (the boundary rectangle), whatever cells fit (patterns P1)
+      : r.kind === 'path'
+        ? { kind: 'path', path: orientPath(r.path, o) }
+        : { kind: 'paths', paths: r.paths.map((p) => orientPath(p, o)) }
+  if (r.kind !== 'path' && r.frame !== undefined) {
+    // a pattern anchors by its frame (the boundary rectangle), whatever cells fit (patterns P1);
+    // a text by its letters' height and width, whatever descends (text.md#placement)
     const { min, max } = r.frame
     const corner = (x: number, y: number) =>
       orientPath({ elements: [line([x, y], [x, y + 1])] }, o).elements[0]!.a
@@ -161,8 +172,10 @@ function orient(r: ResolvedShape, o: Orientation): OrientedShape {
     }
     return { shape, bounds }
   }
-  const loops = shape.kind === 'region' ? regionLoops(shape.region) : [shape.path]
-  const bounds = chainBounds(loops.flatMap((l) => l.elements)) ?? { min: [0, 0], max: [0, 0] }
+  const bounds = chainBounds(shapeChains(shape).flatMap((l) => l.elements)) ?? {
+    min: [0, 0],
+    max: [0, 0],
+  }
   return { shape, bounds }
 }
 
@@ -236,7 +249,9 @@ export function placeShape(
   const outline: ResolvedShape =
     shape.kind === 'region'
       ? { kind: 'region', region: translateRegion(shape.region, shift) }
-      : { kind: 'path', path: translatePath(shape.path, shift) }
+      : shape.kind === 'path'
+        ? { kind: 'path', path: translatePath(shape.path, shift) }
+        : { kind: 'paths', paths: shape.paths.map((p) => translatePath(p, shift)) }
   return Ok({ outline, centre, size })
 }
 
@@ -286,6 +301,7 @@ export function shapeFacts(
     if (placed.isErr()) return Err(placed.unwrapErr().prefixIssues('operations', op.id))
     const o = placed.unwrap().outline
     if (o.kind === 'path') out.set(op.id, { open: true, loops: 1, length: chainLength(o.path) })
+    else if (o.kind === 'paths') out.set(op.id, { open: true, loops: o.paths.length, length: 0 })
     else {
       const loops = o.region.pieces.reduce((n, p) => n + 1 + p.holes.length, 0)
       const outer = o.region.pieces[0]?.outer

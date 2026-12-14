@@ -3,7 +3,7 @@
 // exit codes, tools, and stdout holding only results (no log lines).
 // Spec: docs/architecture/llm-api.md#testing (CLI), #cli
 import { spawn } from 'node:child_process'
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { unzipSync } from 'fflate'
@@ -11,6 +11,7 @@ import { afterAll, describe, expect, inject, it } from 'vitest'
 import { testStock } from '../../core/design/design.fixture'
 import { ENCLOSURE_SECTIONS_SVG } from '../../core/design/enclosure-sections.testing'
 import { ENCLOSURE_STL } from '../../core/design/stl.testing'
+import { fixtureFontBytes } from '../../core/text/font.fixture'
 import { tempDir } from '../host/host.fixture'
 import { INITIALIZE, INITIALIZED, spawnCli, toolCall } from './cli.fixture'
 
@@ -307,6 +308,29 @@ return (await dfyom.design.part.get({ partId: parts[0].id })).part.name`
       ['outline', 'region'],
       ['cavity', 'region'],
     ])
+  })
+
+  it('pockets a text in a font file through the worker pool (docs/modes/text.md#reading-font-files)', async () => {
+    const textFile = join(t.dir, 'text.dfyom')
+    const font = join(t.dir, 'Test Sans.otf')
+    writeFileSync(font, fixtureFontBytes())
+    const line = JSON.stringify({
+      name: 'design.part.add',
+      args: { name: 'Sign', stockLibraryItemId: stock },
+    })
+    const first = await cli(['batch', '--new', 'Text', '--save-as', textFile], line)
+    expect(first.code, first.stderr).toBe(0)
+    const pid = (JSON.parse(first.stdout) as { value: { partId: string } }).value.partId
+    expect(
+      await ok([
+        'design.text.set',
+        JSON.stringify({ partId: pid, text: 'HO', font: { file: font }, height: '20 mm' }),
+        '--project',
+        textFile,
+      ]),
+    ).toMatchObject({ featureId: 'text1', operationIds: ['text1_pocket'] })
+    const zip = unzipSync(readFileSync(textFile))
+    expect(Object.keys(zip).filter((n) => /^assets\/[0-9a-f]{64}\.otf$/.test(n))).toHaveLength(1)
   })
 
   it('exit codes: usage and input 2, permission 4', async () => {

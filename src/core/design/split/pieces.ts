@@ -38,8 +38,10 @@ import type {
   SplitDTO,
 } from '../part.dto'
 import { orientedShape, shapeDefinition, shapeOrientation } from '../placement'
-import type { ShapeDefinition } from '../shape'
-import type { ShapeDTO, ShapeItemDTO } from '../shape.dto'
+import { itemToDTO, type AnyShapeDefinition, type ShapeDefinition } from '../shape'
+import { itemQuantities, regionItems } from '../shape-import'
+import { SHAPE_ITEMS_MAX, type ShapeDTO, type ShapeItemDTO } from '../shape.dto'
+import { resolveText } from '../text/resolve'
 import { SurfaceTable } from '../surfaces'
 import { reliefsToDTO } from '../reliefs'
 import { insideCorners, wallOf } from '../../geometry/relief'
@@ -435,6 +437,22 @@ interface PieceBuild {
 }
 
 /**
+ * A shape's items to clip. A text's are its letters' contours: the piece gets them as a plain
+ * shape, as Detach makes them (docs/modes/text.md#split-pieces).
+ */
+function plainItems(c: Ctx, op: Operation, def: AnyShapeDefinition): AppResult<ShapeDefinition> {
+  const text = def[0]
+  if (text?.kind !== 'text') return Ok(def as ShapeDefinition)
+  return resolveText(c.port, text).andThen((r) =>
+    r.kind === 'region'
+      ? Ok(regionItems(r.region) as ShapeDefinition)
+      : fail('internal.unexpected', `${op.id}: a single-line text has no outline`, {
+          where: 'clippedShape',
+        }),
+  )
+}
+
+/**
  * The shape of `op` in the piece, clipped to `rect` (part frame) grown by `grow`: a named shape of
  * the piece with the source definition and an `intersect` rectangle; undefined = nothing left.
  */
@@ -456,10 +474,15 @@ function clippedShape(
     return fail('internal.unexpected', `${op.id}: a pattern is clipped by patternClip`, {
       where: 'clippedShape',
     })
-  const def = any as AppResult<ShapeDefinition>
   const o = shapeOrientation(op.shape)
-  const oriented = orientedShape(c.port, def.unwrap(), o)
+  const oriented = orientedShape(c.port, any.unwrap(), o)
   if (oriented.isErr()) return oriented
+  const def = plainItems(c, op, any.unwrap())
+  if (def.isErr()) return def
+  if (def.unwrap().length >= SHAPE_ITEMS_MAX) {
+    c.finding(op, `detail:${op.id}`, `${op.name} has too many contours to be cut by a split line`)
+    return Ok(undefined)
+  }
   const origin: [number, number] = [
     g.shape.center[0] - centreOf(oriented.unwrap().bounds)[0],
     g.shape.center[1] - centreOf(oriented.unwrap().bounds)[1],
@@ -522,7 +545,12 @@ function clippedShape(
   if (s.kind === 'named') {
     const src = c.loaded.dto.shapes?.find((x) => x.id === s.shapeId)
     if (src === undefined) return Ok(undefined)
-    items = literal(src.items, c.units)
+    if (src.text === undefined) items = literal(src.items, c.units)
+    else {
+      const letters = itemQuantities(def.unwrap(), c.units)
+      if (letters.isErr()) return Err(letters.unwrapErr())
+      items = letters.unwrap().map(itemToDTO)
+    }
   } else if (s.kind === 'rectangle')
     items = [
       {

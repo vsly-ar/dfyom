@@ -32,6 +32,7 @@ import { createFileQueue, fileRoute, projectFilesFromArgv, takesInstanceLock } f
 import { createExportFiles } from './persistence/export-file'
 import { createGcodeFiles } from './persistence/gcode-file'
 import { createSourceFiles } from './persistence/source-files'
+import { createFontCatalog } from './fonts'
 import { openRunFile, registerRunFileIpc, type RunFileDeps } from './run-file'
 import { recentMenuLabels, registerRecentProjectsIpc } from './recent-projects'
 import { registerRememberedViewsIpc } from './remembered-views'
@@ -377,6 +378,7 @@ void app.whenReady().then(async () => {
     exportFiles: createExportFiles(),
     gcodeFiles,
     sourceFiles: createSourceFiles(),
+    fonts: createFontCatalog(),
     region2d: region2dPort,
     sandbox: createScriptSandbox({ entryPath: SCRIPT_ENTRY_PATH }),
   })

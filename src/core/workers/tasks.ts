@@ -39,6 +39,7 @@ import { createStlParser, STL_LIMITS, StlPositions, type StlSummary } from '../d
 import { svgImportTask } from '../import/svg/task'
 import { dxfImportTask } from '../import/dxf/task'
 import { stepImportTask } from '../import/step/task'
+import { readFontTask } from '../text/font-task'
 import { evaluatePart, type PartEvaluation } from '../geometry/evaluate'
 import type { PartGeometryInput } from '../geometry/model'
 import { OperationCache } from '../geometry/operation-cache'
@@ -948,6 +949,7 @@ export const WORKER_TASKS: readonly AnyWorkerTask[] = [
   planMetricsTask,
   referenceHeightmapTask,
   svgImportTask,
+  readFontTask,
   dxfImportTask,
   stepImportTask,
 ]

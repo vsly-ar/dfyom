@@ -18,7 +18,13 @@ import { setupAlignment, setupAlignmentErrors } from '../plan/alignment'
 import type { Region2dPort } from '../geometry/2d/port'
 import type { SetupHeader } from './program'
 import { SKIN_PAUSE, skinPauseAt } from '../plan/passes/skin'
-import { aidName, planOpLabel, positionComment, UNKNOWN_OPERATION } from '../plan/labels'
+import {
+  aidName,
+  planOpLabel,
+  planOpText,
+  positionComment,
+  UNKNOWN_OPERATION,
+} from '../plan/labels'
 import { setupHeader, setupTiltLines } from '../plan/setup-header'
 import { setupFixtureHeight } from '../plan/posed-size'
 import { placementZero } from '../plan/tiling'
@@ -896,6 +902,7 @@ export async function exportPlan(
       stickout: input.stickout,
       fluteLength: input.tool.fluteLength.canonical,
       label,
+      ...textNote(part, ids),
       ...(i === pauseAt ? { pauseBefore: SKIN_PAUSE } : {}),
       ...programZRef(zRefs.get(input.planOperationId)?.zRef),
       ...(Object.keys(positions).length === 0 ? {} : { positions }),
@@ -1169,6 +1176,12 @@ function sameFrom(a: Toolpath, b: Toolpath, skipApproach: boolean): boolean {
     return JSON.stringify(all.slice(Math.max(0, first)))
   }
   return a === b || moves(a) === moves(b)
+}
+
+/** What a text operation writes, for its comment (docs/modes/text.md#cutting). */
+function textNote(part: PartDTO, ids: readonly string[]): { note?: string } {
+  const note = planOpText(part, ids)
+  return note === undefined ? {} : { note }
 }
 
 /** DF691: the operation starts where an unfinished one was to cut first. */

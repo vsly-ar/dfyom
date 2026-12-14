@@ -311,6 +311,13 @@ export const ICON_SET = {
       { d: 'M1.5 8c1.6-1.6 3.2-1.6 4.8 0s3.2 1.6 4.8 0c1.1-1.1 2.2-1.4 3.4-.8', a: true },
     ],
   },
+  // Text (docs/modes/text.md#ui): a capital A standing on its baseline, the accent.
+  text: {
+    label: 'Text',
+    group: 'feature',
+    src: 'b22',
+    parts: [{ d: 'M3.75 11.5L8 2l4.25 9.5' }, { d: 'M5.35 8h5.3' }, { d: 'M1.5 14h13', a: true }],
+  },
   // Layer joints DF185 (layer-joints.md § UI): two glued layers in section, the lower one's V
   // ridge (the accent) in the upper one's groove.
   'layer-joint': {

@@ -20,6 +20,7 @@ import {
   type OperationGeometry,
   type StockGeometry,
 } from './model'
+import { regionArea, type Region } from './2d/model'
 import { inradius } from './operations'
 import { lineMaxDepth } from './line'
 import { wallChamferDepth, type ChamferWall } from './wall-chamfer'
@@ -59,6 +60,8 @@ export type FitRule =
   | 'flutes'
   // a pattern's roughing tool over ROUGHING_SHARE of the widest cell's width (DF108)
   | 'roughingWidth'
+  // a text's letters: the tool reaches too little of their strokes (docs/modes/text.md#checks-dfm)
+  | 'letters'
   // chamfer (design-v0.4.md § Chamfer operation, Fit)
   | 'angle'
   // DF147 SL4: a one-sided chamfer's cone reaches past its slot's other wall
@@ -88,7 +91,7 @@ export interface ToolUnfit {
    * (+ `toolDiameter` for a drill, `boring: true` for an end mill), `reach` + `depth`, `needs`;
    * flutes (DF89): `fluteLength` + `depth` + `margin` (+ `shankDiameter` when known); chamfers (v0.4):
    * `toolAngle` + `angle`, `tipDiameter` + `edgeDiameter`, `cuttingEdge` + `slant`,
-   * `coneReach` + `clearance` (DF429).
+   * `coneReach` + `clearance` (DF429); letters: `share`, the part of their area left uncut.
    */
   readonly values: Readonly<Record<string, number | string | boolean>>
 }
@@ -189,6 +192,15 @@ export const ROUGHING_SHARE = 0.6
  */
 export const HEX_ROUGHING_SHARE = 0.8
 
+/** A tool that leaves more of a text's letters uncut than this does not fit them. */
+export const LETTERS_REST_SHARE = 0.1
+
+/** The share of the letters' area a tool of radius `r` leaves uncut away from corners. */
+function lettersRest(region: Region, m: ShapeMeasure, r: number): number {
+  const rest = m.rest(r - FIT_SLACK).reduce((sum, p) => sum + p.area, 0)
+  return rest / regionArea(region)
+}
+
 const endMill = (t: DfmTool) => t.type === 'flatEndMill' || t.type === 'bullNoseEndMill'
 
 /**
@@ -236,6 +248,16 @@ export function toolFit(
     const of = 'relief' in op && op.relief !== undefined ? withoutSharp(m) : m
     const r = smallestWallCorner(of, op.shape.center, stock, dc / 2, waste)
     return Number.isFinite(r) ? corner(r) : undefined
+  }
+  // a text's letters keep the tool's radius in their corners; the strokes must take the tool
+  const letters = (region: Region, m: ShapeMeasure): ToolUnfit | undefined => {
+    const share = lettersRest(region, m, dc / 2)
+    if (share <= LETTERS_REST_SHARE) return undefined
+    return {
+      rule: 'letters',
+      detail: `Ø${mm(dc)} leaves ${Math.round(share * 100)} % of the letters uncut`,
+      values: { toolDiameter: dc, share },
+    }
   }
   let unfit: ToolUnfit | undefined
   switch (op.kind) {
@@ -289,7 +311,9 @@ export function toolFit(
         unfit =
           measure !== undefined
             ? measure.fits(dc / 2 - FIT_SLACK)
-              ? shapeCorner(measure)
+              ? op.letters === true && c.kind === 'region'
+                ? letters(c.region, measure)
+                : shapeCorner(measure)
               : wider(
                   Math.min(measure.narrowest(), dc - 2 * TOL),
                   'pocket at its narrowest',

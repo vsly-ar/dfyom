@@ -365,6 +365,13 @@ const TEXT: Readonly<Record<DfmWarningCode, Render>> = {
     'No line lies inside the boundary less the margin: make the margin smaller or move the motif.',
   'dfm.engravingHeavy': (p, L) =>
     `${num(p['elements'])} lines and arcs, ${L(p['length'])} in all: the part updates more slowly.`,
+  // text (docs/modes/text.md § Checks)
+  'dfm.textMissingGlyphs': (p) =>
+    `The font does not have ${String(p['characters'])}: left out. Change the text or pick another font.`,
+  'dfm.textFont': (p) =>
+    `The font ${String(p['font'])} cannot be read, so the letters are still those from before. Pick the font again or another one.`,
+  'dfm.textNarrow': (p, L) =>
+    `The groove is ${L(p['width'])} wide but strokes are only ${L(p['gap'])} apart (${String(p['characters'])}): letters fill in. Make the text larger, the depth smaller or use a sharper V-bit.`,
   // DF350: the other features by name (design order)
   'dfm.engravingCutsInto': (p, _L, name) =>
     `Grooves cut into ${intoNames(p['into'], name)}: widen the margin or move the motif.`,
@@ -577,6 +584,8 @@ function toolUnfitText(p: DfmWarning['params'], L: (mm: unknown) => string): str
         return `The ${tool} would cut into what lies under the board: the chamfer is ${L(p['depth'])} deep, and the tip may go ${L(p['limit'])} below its face. Use a smaller chamfer or thicker stock.`
       break
     // DF108: a pattern's roughing tool clears the cells' middles, so it is well under their width
+    case 'letters':
+      return `The ${tool} leaves ${Math.round(num(p['share']) * 100)} % of the letters uncut.`
     case 'roughingWidth':
       if (has('size'))
         return `The ${tool} is too wide to rough the cells: at most ${L(num(p['size']) * num(p['share']))} (${num(p['share'])} × the widest cell, ${L(p['size'])}).`
@@ -658,6 +667,9 @@ export const DFM_TITLES: Readonly<Record<DfmWarningCode, string>> = {
   'dfm.engravingEmpty': 'No line inside',
   'dfm.engravingHeavy': 'Heavy engraving',
   'dfm.engravingCutsInto': 'Grooves cut into a feature',
+  'dfm.textMissingGlyphs': 'Characters missing in the font',
+  'dfm.textFont': 'Font cannot be read',
+  'dfm.textNarrow': 'Letters fill in',
   'dfm.patternEmpty': 'No cell fits',
   'dfm.patternHeavy': 'Heavy pattern',
   'dfm.patternThinWeb': 'Thin web',

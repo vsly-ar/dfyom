@@ -57,7 +57,7 @@ interface CommandMeta<A> {
   /**
    * `false`: an agent tool (MCP call, CLI, code mode) that `tools/list` leaves out, kept for
    * scripts written before another tool replaced it (`design.chamfer.add` → `design.edgeBreak.add`,
-   * proposal-edge-finishes.md § Agent API). Doc: docs/architecture/llm-api.md#schemas
+   * proposal-edge-finishes.md § Agent API), or one the primer names instead (`design.text.fonts`). Doc: docs/architecture/llm-api.md#schemas
    */
   readonly listed?: false
 }

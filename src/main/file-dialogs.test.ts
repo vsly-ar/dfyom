@@ -22,6 +22,7 @@ const {
   chooseExportFile,
   chooseImportFile,
   chooseOpenFile,
+  chooseFontFile,
   chooseReferenceFile,
   chooseSaveFile,
   chooseSvgFile,
@@ -62,6 +63,7 @@ describe('dialog titles', () => {
     await chooseReferenceFile(null, f)
     await chooseSvgFile(null, f)
     await chooseImportFile(null, f)
+    await chooseFontFile(null, f)
     expect(shown.map((o) => o.title)).toEqual([
       DIALOG_TITLES.openProject,
       DIALOG_TITLES.saveProject,
@@ -69,6 +71,7 @@ describe('dialog titles', () => {
       DIALOG_TITLES.importReference,
       DIALOG_TITLES.importDrawing,
       DIALOG_TITLES.importAny,
+      DIALOG_TITLES.chooseFont,
     ])
   })
 
