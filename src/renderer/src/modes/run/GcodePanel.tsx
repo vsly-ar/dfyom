@@ -216,12 +216,7 @@ export function GcodeSummary({ onReveal }: { onReveal(): void }): React.JSX.Elem
   const heading = useGcodeHeading(useGcodeView())
   const text = [heading.count, heading.heading].filter((x) => x !== undefined).join(' · ')
   return (
-    <span
-      role="status"
-      aria-label={m.summary}
-      className={styles['gcodeSummary']}
-      data-strip-fill=""
-    >
+    <span role="status" aria-label={m.summary} className={styles['gcodeSummary']}>
       {text === '' ? null : (
         <Tooltip content={m.summaryHint}>
           <button
@@ -230,7 +225,16 @@ export function GcodeSummary({ onReveal }: { onReveal(): void }): React.JSX.Elem
             data-role={heading.headingRole}
             onClick={onReveal}
           >
-            {text}
+            {/* DF717: where a run is, stopped or starts is never cut: the phrase after it gives
+                way; a program only loaded takes the room the tabs leave */}
+            {heading.count === undefined || heading.current === undefined ? (
+              text
+            ) : (
+              <>
+                <span data-strip-keep="">{heading.count}</span>
+                {text.slice(heading.count.length)}
+              </>
+            )}
           </button>
         </Tooltip>
       )}

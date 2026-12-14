@@ -2,7 +2,8 @@ import { act, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
 import { revealInInspector } from '../InspectorGroup/memory'
-import { overflowTabs, Tabs } from './Tabs'
+import { UiProvider } from '../UiProvider/UiProvider'
+import { overflowTabs, stripEndWidths, Tabs } from './Tabs'
 
 const ITEMS = [
   { value: 'shape', label: 'Shape', content: <p>Shape fields</p> },
@@ -146,6 +147,125 @@ describe('Tabs overflow', () => {
       width.mockRestore()
       client.mockRestore()
     }
+  })
+
+  // the gCode line in the Run dock's strip: "Line 115 / 399" whole, the phrase after it cut
+  describe('a part that fills the strip’s end (DF717)', () => {
+    const layout = (strip: number, count: string, keep = true) => {
+      const spies = [
+        vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (
+          this: HTMLElement,
+        ) {
+          if (this.getAttribute('role') === 'tab') return 70
+          if (this.dataset['testid'] === 'end-button') return 40
+          // the width the squeeze left it, whatever it needs
+          if (this.dataset['stripFill'] !== undefined) return 10
+          return this.dataset['stripKeep'] === undefined ? 0 : (this.textContent ?? '').length * 10
+        }),
+        vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => strip),
+      ]
+      const ui = (text: string) => (
+        <Tabs
+          label="Tool panels"
+          items={FOUR}
+          variant="dock"
+          stripEnd={
+            <>
+              {/* nested: the part inside is not a second one */}
+              <span data-strip-fill="" data-testid="fill">
+                <span data-strip-fill={keep ? '' : undefined}>
+                  {keep ? <span data-strip-keep="">{text}</span> : text}
+                  {text === '' ? '' : ' · Cutting Pocket 1'}
+                </span>
+              </span>
+              <button type="button" data-testid="end-button">
+                Show beside
+              </button>
+            </>
+          }
+        />
+      )
+      const r = renderUi(ui(count))
+      return {
+        shown: () => screen.getAllByRole('tab').filter((t) => !t.hasAttribute('data-overflow')),
+        out: () => screen.getByTestId('fill').parentElement!.hasAttribute('data-fill-out'),
+        text: async (t: string) => {
+          r.rerender(<UiProvider>{ui(t)}</UiProvider>)
+          await act(async () => {
+            await Promise.resolve()
+          })
+        },
+        restore: () => {
+          r.unmount()
+          spies.forEach((x) => x.mockRestore())
+        },
+      }
+    }
+
+    it('keeps its count whole: a tab goes into "More tabs" for it', () => {
+      // 4 tabs 280 + button 40 + count 50 = 370
+      let t = layout(370, '1 / 9')
+      expect([t.shown().length, t.out()]).toEqual([4, false])
+      t.restore()
+      t = layout(369, '1 / 9')
+      // 369 − 40 − 50 − 28 (More tabs) = 251: three tabs
+      expect([t.shown().length, t.out()]).toEqual([3, false])
+      t.restore()
+    })
+
+    it('follows the count as it grows', async () => {
+      const t = layout(370, '1 / 9')
+      try {
+        expect(t.shown()).toHaveLength(4)
+        await t.text('100 / 999')
+        expect([t.shown().length, t.out()]).toEqual([3, false])
+      } finally {
+        t.restore()
+      }
+    })
+
+    it('is left out where it has no room beside the selected tab and "More tabs"', () => {
+      // 70 + 28 + 40 = 138: 49 px left of the 50 it needs
+      const t = layout(187, '1 / 9')
+      try {
+        // its room goes back to the tabs: 187 − 40 − 28 = 119, one tab
+        expect([t.shown().length, t.out()]).toEqual([1, true])
+      } finally {
+        t.restore()
+      }
+    })
+
+    it('takes no room for an empty fill or a hidden description', () => {
+      const t = layout(320, '')
+      expect([t.shown().length, t.out()]).toEqual([4, true])
+      t.restore()
+      const end = document.createElement('div')
+      end.style.columnGap = '4px'
+      end.innerHTML =
+        '<span data-strip-fill=""></span><button></button><span hidden>Why</span><button></button>'
+      const width = vi
+        .spyOn(HTMLElement.prototype, 'offsetWidth', 'get')
+        .mockImplementation(function (this: HTMLElement) {
+          return this.tagName === 'BUTTON' ? 28 : 0
+        })
+      document.body.append(end)
+      try {
+        expect(stripEndWidths(end, 16)).toEqual({ controls: 60, keep: 0, least: 0 })
+      } finally {
+        width.mockRestore()
+        end.remove()
+      }
+    })
+
+    it('without a part to keep takes only what the tabs leave, or is left out', () => {
+      // 280 + 40 = 320: 63 px left of the 4 rem it is shown at, then 64
+      let t = layout(383, '9 lines', false)
+      expect([t.shown().length, t.out()]).toEqual([4, true])
+      t.restore()
+      t = layout(384, '9 lines', false)
+      expect([t.shown().length, t.out()]).toEqual([4, false])
+      t.restore()
+    })
   })
 })
 

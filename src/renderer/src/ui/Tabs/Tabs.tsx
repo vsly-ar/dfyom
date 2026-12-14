@@ -15,6 +15,9 @@
 // context menu (right-click, Shift+F10, the Menu key: the keyboard path of a pane move),
 // `stripMenu` the strip's own, and a tab may be marked `folded` (its pane folded into this one).
 // RL7: each tab carries its value (`data-value`), so the dock can drag it between panes.
+// DF717: a part of `stripEnd` marked `data-strip-fill` takes the room the tabs leave. What it marks
+// `data-strip-keep` is kept whole, a tab going into "More tabs" for it. Where it has no room to be
+// read it is left out, never squeezed.
 // Docs: docs/modes/run-layout.md#39-accessibility, docs/conventions/ui.md#inventory-v01, docs/conventions/inspector-layout.md#tabs
 import { Tabs as RadixTabs } from 'radix-ui'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
@@ -105,11 +108,47 @@ export function overflowTabs(
   return out
 }
 
-/** A flex row's width at its children's own widths and gaps (whatever room it was given). */
-function naturalWidth(row: HTMLElement): number {
-  const kids = [...row.children].filter((k): k is HTMLElement => k instanceof HTMLElement)
-  const gap = parseFloat(getComputedStyle(row).columnGap) || 0
-  return kids.reduce((a, k) => a + k.offsetWidth, 0) + gap * Math.max(0, kids.length - 1)
+/** Least width (rem) a strip end's fill is shown at when it marks no part to keep whole. */
+const FILL_REM = 4
+
+const px = (v: string): number => parseFloat(v) || 0
+
+/**
+ * DF717: what the strip's end takes (px, gaps included): its `controls` at their own widths; what
+ * its fill `keep`s before a tab does (the part marked `data-strip-keep`, whole); and the `least`
+ * width the fill is shown at (without such a part it only takes what the tabs leave).
+ * Own widths, not the end's: the end shrinks to nothing when the tabs fill the strip (DF441).
+ */
+export function stripEndWidths(
+  end: HTMLElement,
+  rem: number,
+): { readonly controls: number; readonly keep: number; readonly least: number } {
+  const gap = px(getComputedStyle(end).columnGap)
+  let controls = 0
+  let keep = 0
+  let least = 0
+  for (const k of end.children) {
+    if (!(k instanceof HTMLElement)) continue
+    if (k.dataset['stripFill'] === undefined) {
+      // a hidden description takes no room, and no gap
+      const { display, position } = getComputedStyle(k)
+      if (display === 'none' || position === 'absolute') continue
+      controls += k.offsetWidth + gap
+      continue
+    }
+    if ((k.textContent ?? '') === '') continue
+    const part = k.querySelector<HTMLElement>('[data-strip-keep]')
+    const box = part?.parentElement
+    if (part === null || box == null) {
+      least += FILL_REM * rem + gap
+      continue
+    }
+    const style = getComputedStyle(box)
+    const w = part.offsetWidth + px(style.paddingLeft) + px(style.paddingRight) + gap
+    keep += w
+    least += w
+  }
+  return { controls: Math.max(0, controls - gap), keep, least }
 }
 
 export function Tabs<V extends string>({
@@ -143,6 +182,8 @@ export function Tabs<V extends string>({
   // the tabs that do not fit (their values), measured from every trigger's natural width (an
   // overflowed trigger stays rendered, out of flow and invisible, so it can be measured)
   const [overflow, setOverflow] = useState<readonly string[]>([])
+  // DF717: nothing in the end's fill, or no room for it beside the selected tab and "More tabs": left out
+  const [fillOut, setFillOut] = useState(false)
   const labelsKey = items.map((i) => `${i.value}:${i.label}:${i.severity ?? ''}:${i.active ?? ''}`)
   const labels = labelsKey.join('|')
   useLayoutEffect(() => {
@@ -156,33 +197,43 @@ export function Tabs<V extends string>({
         0,
         tabs.findIndex((t) => t.dataset['state'] === 'active'),
       )
-      const gap = parseFloat(getComputedStyle(el).columnGap) || 0
-      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
-      // the strip's end keeps its controls; a part marked `data-strip-fill` gives way to the tabs.
-      // Its controls' own widths, not the end's: the end shrinks to nothing when the tabs fill the
-      // strip, and its controls then lay over "More tabs" (wider fonts, Linux, DF441)
+      const gap = px(getComputedStyle(el).columnGap)
+      const rem = px(getComputedStyle(document.documentElement).fontSize) || 16
+      const box = getComputedStyle(strip)
+      // between the tabs, "More tabs" and the end
+      const between = px(box.columnGap)
       const endEl = end.current
-      const endPx =
-        endEl === null
-          ? 0
-          : naturalWidth(endEl) -
-            [...endEl.querySelectorAll<HTMLElement>('[data-strip-fill]')].reduce(
-              (a, f) => a + f.offsetWidth,
-              0,
-            ) +
-            gap
-      const out = overflowTabs(
-        widths.map((w) => w + gap),
-        strip.clientWidth - endPx + gap,
-        sel,
-        MORE_REM * rem,
-      ).map((i) => items[i]?.value ?? '')
-      setOverflow((now) => (now.join('|') === out.join('|') ? now : out))
+      const { controls, keep, least } =
+        endEl === null ? { controls: 0, keep: 0, least: 0 } : stripEndWidths(endEl, rem)
+      const room =
+        strip.clientWidth -
+        px(box.paddingLeft) -
+        px(box.paddingRight) -
+        (endEl === null ? 0 : controls + between)
+      const own = widths.map((w) => w + gap)
+      const more = MORE_REM * rem + between
+      // the part to keep stays before a tab does (a tab is one click away in "More tabs")
+      let out = overflowTabs(own, room - keep + gap, sel, more)
+      const used =
+        own.reduce((a, w, i) => a + (out.includes(i) ? 0 : w), 0) + (out.length === 0 ? 0 : more)
+      // an empty one is left out too: its padding would take a tab's room
+      const noFill = least === 0 || used > room - least + gap + 0.5
+      if (noFill && keep > 0) out = overflowTabs(own, room + gap, sel, more)
+      setFillOut(noFill)
+      const values = out.map((i) => items[i]?.value ?? '')
+      setOverflow((now) => (now.join('|') === values.join('|') ? now : values))
     }
     measure()
     const ro = new ResizeObserver(measure)
     ro.observe(strip)
-    return () => ro.disconnect()
+    // the fill's text changes without the strip's size ("Line 99" → "Line 100")
+    const mo = new MutationObserver(measure)
+    if (end.current !== null)
+      mo.observe(end.current, { childList: true, characterData: true, subtree: true })
+    return () => {
+      ro.disconnect()
+      mo.disconnect()
+    }
     // the labels by value (a new items array each render)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [labels, current])
@@ -327,7 +378,7 @@ export function Tabs<V extends string>({
             </Menu>
           )}
           {stripEnd === undefined ? null : (
-            <div ref={end} className={styles['end']}>
+            <div ref={end} className={styles['end']} data-fill-out={fillOut || undefined}>
               {stripEnd}
             </div>
           )}

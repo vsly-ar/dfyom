@@ -192,8 +192,16 @@
   min-width: 0;
 }
 
-/* DF228 RL6: a tab whose pane folded into this one: a small folded corner before its label */
-.tab[data-folded] {
+/* DF717: the fill left out, still measured (as an overflowed tab) */
+.end[data-fill-out] > [data-strip-fill] {
+  position: absolute;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* DF228 RL6: a tab whose pane folded into this one: a small folded corner before its label (DF717:
+   not one in "More tabs", which would keep its place in the strip, invisible) */
+.tab[data-folded]:not([data-overflow]) {
   position: relative;
 }
 
