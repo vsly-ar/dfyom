@@ -24,7 +24,7 @@ import { overshootHint, type FacingRows } from '../toolpath/facing'
 import type { Move, Pass, Toolpath, Vec3 } from '../toolpath/model'
 import { machinePlanner, PlannerTimer, type PlannerSettings } from '../toolpath/motion-time'
 import { markerText } from './grbl/format'
-import { focusComment } from './grbl/head-change'
+import { focusComment, TOOL_OUT_TEXT } from './grbl/head-change'
 import { zeroFit, type ZeroFit } from '../run/grbl/envelope'
 import { DEFAULT_SPIN_UP_SECONDS, postGrblMapped, type PostOptions } from './grbl/post'
 import {
@@ -89,6 +89,8 @@ export interface ExportLaserMark {
   readonly toolpath: Toolpath
   readonly label: string
   readonly pass: ExportPass
+  /** Its toolpath's own travel height (mm); the program travels at the stretch's. */
+  readonly travelZ: number
   /** `S` of its feed moves. */
   readonly s: number
   /** Share of full power, for the comment. */
@@ -96,6 +98,8 @@ export interface ExportLaserMark {
   /** mm/min, for the comment. */
   readonly speed: number
   readonly passes: number
+  /** A fill's row distance (mm) and angle (degrees), for the comment. */
+  readonly fill?: { readonly interval: number; readonly angle: number }
   readonly air?: 'M7' | 'M8'
 }
 
@@ -525,7 +529,7 @@ export function toMachiningProgram(
 }
 
 /** What the program asks for when the tool must be out of the spindle for the laser. */
-export const TOOL_OUT_PAUSE = 'Take the tool out for the laser, do not touch Z0'
+export const TOOL_OUT_PAUSE = TOOL_OUT_TEXT
 
 /**
  * The laser stretch (DF234 LZ4, docs/architecture/grbl.md#laser-marks): the stop to take the tool
@@ -534,7 +538,8 @@ export const TOOL_OUT_PAUSE = 'Take the tool out for the laser, do not touch Z0'
 function laserBlocks(l: ExportLaser, op0: number, pass0: number): Block[] {
   const first = { op: op0, pass: pass0 }
   const out: Block[] = []
-  if (l.toolOut) out.push({ kind: 'pause', text: TOOL_OUT_PAUSE, lift: true, ...first })
+  if (l.toolOut)
+    out.push({ kind: 'pause', text: TOOL_OUT_PAUSE, lift: true, z: l.travelZ, ...first })
   out.push({ kind: 'head', head: 'laser', n: 1, name: l.name, z: l.travelZ, ...first })
   const text = focusComment({ stickout: l.stickout, tool: l.tool })
   out.push({ kind: 'comment', text, ...first })
@@ -547,12 +552,33 @@ function laserBlocks(l: ExportLaser, op0: number, pass0: number): Block[] {
       text: `Laser ${percent}% S${m.s}, ${Math.round(m.speed * 10) / 10} mm/min, ${m.passes} pass${m.passes === 1 ? '' : 'es'}`,
       ...at,
     })
+    if (m.fill !== undefined)
+      out.push({
+        kind: 'comment',
+        text: `Fill interval ${Math.round(m.fill.interval * 1000) / 1000} mm, angle ${Math.round(m.fill.angle * 10) / 10} deg`,
+        ...at,
+      })
     if (m.air !== undefined) out.push({ kind: 'air', on: m.air, ...at })
     for (const p of m.toolpath.passes)
       for (const v of p.moves)
-        if (v.kind === 'rapid') out.push({ kind: 'rapid', to: v.to, role: v.role, ...at })
+        if (v.kind === 'rapid')
+          out.push({
+            kind: 'rapid',
+            // one travel height for the whole part: Run's Focus here moves every lower one
+            to: v.to[2] === m.travelZ ? [v.to[0], v.to[1], l.travelZ] : v.to,
+            role: v.role,
+            ...at,
+          })
         else if (v.kind === 'line')
-          out.push({ kind: 'feed', to: v.to, feed: v.feed, power: m.s, role: v.role, ...at })
+          out.push({
+            kind: 'feed',
+            to: v.to,
+            feed: v.feed,
+            // a fill's overscan is dark (LZ6)
+            power: v.role === 'cut' ? m.s : 0,
+            role: v.role,
+            ...at,
+          })
     if (m.air !== undefined) out.push({ kind: 'air', on: 'off', ...at })
   })
   const last = { op: op0 + l.marks.length - 1, pass: pass0 + l.marks.length - 1 }
@@ -847,7 +873,7 @@ function plannerSeconds(
  * without those fields (the lift is then not timed); a live work zero is not used, so Plan and
  * Run show the same estimate.
  */
-function toolChangeLift(
+export function toolChangeLift(
   input: ExportInput,
   p: MachiningProgram,
   machine: Machine,

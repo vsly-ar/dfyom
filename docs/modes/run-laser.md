@@ -64,6 +64,8 @@ Every head change of a machine whose signal is not confirmed separate (`laserNee
 
 ## Laser steps
 
+The same for marks, [lines and fills](laser-passes.md#run): below, a mark is anything the laser draws.
+
 In stage `laser` the controller is in laser mode with the output confirmed off, and nothing of the stretch is sent. The dialog offers what checks the marks before they burn. One command for all, `run.job.laser { jobId, n, step }`: window only, as `run.job.headChange`.
 
 | Step        | What it does                                                                                                                                                                                                                                                                                                                                                                                                                       |

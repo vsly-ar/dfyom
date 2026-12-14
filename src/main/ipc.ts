@@ -8,7 +8,7 @@
 import { existsSync } from 'node:fs'
 import { BrowserWindow, ipcMain, shell, type IpcMainInvokeEvent, type WebContents } from 'electron'
 import { agentError } from '../core/agent/results'
-import { setupExportPaths } from '../shared/export-paths'
+import { laserFilePath, setupExportPaths } from '../shared/export-paths'
 import type { AgentSession, SessionInfo } from '../core/agent/session'
 import { sourceKey } from '../core/commands/context'
 import type { AppErrorData } from '../shared/errors/app-error'
@@ -307,16 +307,28 @@ export function registerProjectIpc(
   })
   // the export paths each window chose: the only files "Show in Finder" reveals (DF48)
   const exportedPaths = new WeakMap<WebContents, Set<string>>()
+  /** The chosen files, each with the laser file its program may come with (LZ6). */
+  const registerExports = (sender: WebContents, chosen: readonly string[]): void => {
+    const paths = exportedPaths.get(sender) ?? new Set<string>()
+    for (const p of chosen) paths.add(p).add(laserFilePath(p))
+    exportedPaths.set(sender, paths)
+  }
   ipcMain.handle(IPC.fileChooseExport, async (event, name: unknown) => {
     const ws = sessionOf(event)
     if (ws === undefined) return null
     const path = await chooseExportFile(ws.win, folders, typeof name === 'string' ? name : '')
-    if (path !== null) {
-      const paths = exportedPaths.get(event.sender) ?? new Set<string>()
-      paths.add(path)
-      exportedPaths.set(event.sender, paths)
-    }
+    if (path !== null) registerExports(event.sender, [path])
     return path
+  })
+  // DF234 LZ6: which of this window's chosen exports are there (a laser file beside a program,
+  // which the dialog did not ask about)
+  ipcMain.handle(IPC.fileExistingExports, (event, asked: unknown): string[] => {
+    const known = exportedPaths.get(event.sender)
+    return Array.isArray(asked)
+      ? asked.filter(
+          (p): p is string => typeof p === 'string' && known?.has(p) === true && existsSync(p),
+        )
+      : []
   })
   // DF303: "Export all setups": one dialog, the setups' files beside the chosen name registered
   // as this window's exports (so only they are revealed), and which of them exist already
@@ -327,9 +339,7 @@ export function registerProjectIpc(
     const path = await chooseExportFile(ws.win, folders, typeof name === 'string' ? name : '')
     if (path === null) return null
     const targets = setupExportPaths(path, Math.min(count, 100))
-    const paths = exportedPaths.get(event.sender) ?? new Set<string>()
-    for (const t of targets) paths.add(t)
-    exportedPaths.set(event.sender, paths)
+    registerExports(event.sender, targets)
     return { targets, existing: targets.filter((t) => existsSync(t)) }
   })
   ipcMain.handle(IPC.fileShowInFolder, (event, path: unknown): boolean => {

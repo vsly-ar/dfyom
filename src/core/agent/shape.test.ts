@@ -603,6 +603,45 @@ describe('plan.get', () => {
     expect(reach('inch')).toEqual({ xMin: 0.17, xMax: 0, yMin: 0.1, yMax: 0 })
   })
 
+  // DF234 LZ6: docs/modes/laser-passes.md#in-the-views
+  it('counts the laser’s time, and what it draws instead of a cut is in no tool run', () => {
+    const pass = (type: string, op: string) => ({
+      id: `${op}-${type}`,
+      type,
+      enabled: true,
+      targets: [{ op }],
+      params: {},
+    })
+    const passes = [pass('clear', 'op1'), pass('laserFill', 'op1'), pass('laserLine', 'op2')]
+    const drawn = { ...plan, setups: [{ ...plan.setups[0]!, passes }] }
+    const list = 'plan.operation.list {"planId":"plan-1"}'
+    const at = (op: string) => `plan.toolpath.get {"planId":"plan-1","planOperationId":"${op}"}`
+    const path = (estimatedSeconds: number) => ({
+      toolpath: { stats: { estimatedSeconds } },
+      stale: false,
+    })
+    const shaper = new ResultShaper(
+      fakeSession({
+        ...peeks,
+        [list]: {
+          operations: [
+            { ...peeks[list].operations[0], laserFill: 'op1_laserFill' },
+            peeks[list].operations[1],
+          ],
+        },
+        [at('op2')]: path(5),
+        [at('op1_laserFill')]: path(100),
+      }),
+    )
+    const r = shaper.shape(call('plan.get', { plan: drawn }), { planId: 'plan-1' }, SUMMARY)
+    const s = (valueOf(r) as { plan: { setups: Record<string, unknown>[] } }).plan.setups[0]!
+    expect(s['seconds']).toBe(135)
+    expect(s['toolChanges']).toBe(1)
+    expect((s['toolRuns'] as { operations: string[] }[]).map((x) => x.operations)).toEqual([
+      ['op1'],
+    ])
+  })
+
   // DF66: docs/modes/plan-v0.4.md#tool-changes-per-setup-hardening-df66
   it('gives each setup its tool runs; a tool kept in the spindle is no change', () => {
     const tool = (id: string) => ({ id, tool: 'snap-tool', overrides: {}, strategy: {} })

@@ -23,8 +23,10 @@ import {
   SHAREABLE,
   type StrategyKey,
 } from './fields'
-import { PASS_TYPES, type PassType } from './model'
+import { laserReplacesCut } from './laser'
+import { isLaserWorkType, PASS_TYPES, type PassType } from './model'
 import {
+  cutUndrawn,
   defaultPass,
   insertPass,
   operationPasses,
@@ -143,6 +145,10 @@ const prefixed = (i: number, part: string, strategyPath: readonly (string | numb
  * of `kind`. Refusals: `plan.pass` (an unknown pass, a pass type the operation doesn't have, a
  * cutting pass removed or switched off, a join across setups or of different operations, a walls
  * pass's own feeds); `input.malformed` for values (the strategy rules).
+ *
+ * LZ6: a laser pass that can only replace the cut (`laserReplacesCut`) switches the cutting pass
+ * off, and the cutting pass switched on again switches it off; a cutting pass may be off only
+ * while a laser pass is on (docs/modes/laser-passes.md#instead-of-the-cut).
  */
 export function editPasses(
   plan: Pick<PlanDTO, 'design' | 'setups'>,
@@ -164,12 +170,32 @@ export function editPasses(
   // PW6: the defaults and the optional types (a pocket's or facing's floor pass)
   const defaults = passTypesOf(plan, op)
   const own = (p: PassDTO) => targetOf(p, id) !== undefined
+  const design = plan.design.part.operations.find((o) => o.id === op.designOperationIds[0])
+  const replaces = (p: PassDTO) => isLaserWorkType(p.type) && laserReplacesCut(p.type, design)
+  const drawing = () => work.find((p) => isLaserWorkType(p.type) && p.enabled && own(p))
+  /** Its cutting pass as its own one: a shared one is off for this operation only. */
+  const ownCut = (): PassDTO | undefined => {
+    const cut = work.find((p) => isCutType(p.type) && own(p))
+    if (cut === undefined || cut.targets.length === 1) return cut
+    const t = targetOf(cut, id)!
+    dropTarget(cut)
+    const alone: PassDTO = {
+      ...(JSON.parse(JSON.stringify(cut)) as PassDTO),
+      id: uniquePassId(taken, `${id}.${cut.type}`),
+      targets: [{ op: id }],
+      params: { ...cut.params, ...t.overrides },
+    }
+    insertPass(work, alone, id)
+    return alone
+  }
+  let cutOff: number | undefined
   const dropTarget = (p: PassDTO) => {
     p.targets = p.targets.filter((t) => t.op !== id)
     if (p.targets.length === 0) work.splice(work.indexOf(p), 1)
   }
   for (const [i, a] of args.entries()) {
     let pass: PassDTO | undefined
+    let added = false
     if (a.id !== undefined) {
       pass = work.find((p) => p.id === a.id && own(p))
       if (pass === undefined || (a.type !== undefined && pass.type !== a.type))
@@ -189,6 +215,7 @@ export function editPasses(
             },
           ])
         pass = defaultPass({ ...op, id }, type, taken)
+        added = true
         insertPass(work, pass, id)
       }
     } else {
@@ -214,9 +241,9 @@ export function editPasses(
       dropTarget(p)
       continue
     }
-    if (a.enabled === false && cut) return lastCut(where, i, 'enabled')
-    let at = p
-    if (a.separate === true && p.targets.length > 1) {
+    if (a.enabled === false && cut) cutOff = i
+    let at = a.enabled === false && cut ? ownCut()! : p
+    if (a.separate === true && at.targets.length > 1) {
       const t = targetOf(p, id)!
       dropTarget(p)
       at = {
@@ -276,6 +303,12 @@ export function editPasses(
       }
     }
     if (a.enabled !== undefined) at.enabled = a.enabled
+    if (replaces(at) && at.enabled && (added || a.enabled === true)) {
+      const milled = ownCut()
+      if (milled !== undefined) milled.enabled = false
+    }
+    if (cut && a.enabled === true)
+      for (const q of work) if (own(q) && replaces(q)) q.enabled = false
     const fields = fieldsOf(at.type, kind)
     const values = (
       part: 'params' | 'override',
@@ -340,6 +373,14 @@ export function editPasses(
     }
     const all = collect(results)
     if (all.isErr()) return Err(all.unwrapErr())
+    if (a.feeds !== undefined && isLaserWorkType(at.type))
+      return refused(where, 'a laser pass has no feeds of a tool', [
+        {
+          path: ['passes', i, 'feeds'],
+          rule: 'noFeeds',
+          message: 'set its power, speed and passes (params)',
+        },
+      ])
     if (a.feeds !== undefined) {
       // PW6: a finishing pass takes entered values for its own fields; its preset, auto mode
       // and locks are its cutting pass's
@@ -365,6 +406,9 @@ export function editPasses(
       feeds.push({ index: i, passId: at.id, feeds: a.feeds })
     }
   }
+  // LZ6: off only while the laser draws instead; with its laser pass gone it cuts again
+  if (cutOff !== undefined && drawing() === undefined) return lastCut(where, cutOff, 'enabled')
+  cutUndrawn({ passes: work })
   // PW8: the join keeps the order rules (each operation's passes' order, its dependencies)
   if (joinedAt !== undefined) {
     const issue = orderIssue(work, deps)
@@ -443,7 +487,9 @@ export function passArgsFor(
     if (v === undefined) continue
     const key = k as StrategyKey
     // PW8: never a Roughing pass (it shares the clearing keys; its own fields edit it by id)
-    const type = types.find((t) => t !== 'rough' && fieldsOf(t, kind).includes(key))
+    const type = types.find(
+      (t) => t !== 'rough' && !isLaserWorkType(t) && fieldsOf(t, kind).includes(key),
+    )
     if (type === undefined) continue
     const p = passes.find((x) => x.type === type)
     if (p !== undefined && p.targets.length > 1 && OVERRIDABLE[type].includes(key)) {

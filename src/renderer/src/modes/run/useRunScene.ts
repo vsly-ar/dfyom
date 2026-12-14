@@ -35,7 +35,7 @@ import type { AppMode } from '../../../../core/modes'
 import type { UnitSystem } from '../../../../core/project/document'
 import { programToolpaths } from '../../../../core/toolpath/links'
 import type { Toolpath } from '../../../../core/toolpath/model'
-import { usePlanEvaluation, useReplica, useShell } from '../../shell/ShellContext'
+import { usePlanEvaluation, useRegion2d, useReplica, useShell } from '../../shell/ShellContext'
 import { homedPosition, travelBox } from '../../../../core/run/grbl/envelope'
 import { fileMoves, type FileMoves } from '../../../../core/run/gcode-file'
 import { goToLimits, machineTopZ } from '../../../../core/run/goto'
@@ -62,10 +62,10 @@ import {
 import type { SetupLinksView, ZRefRunView } from '../plan/plan-store'
 import { useInProcessStock } from '../plan/useInProcessStock'
 import { activeJob, isConnected } from './machine-state'
-import { isLaserMark } from '../../../../core/plan/aids'
+import { isLaserType } from '../../../../core/plan/passes/model'
 import { setupZero } from '../../../../core/plan/alignment'
-import { laserMarks as laserMarksIn } from '../../../../core/plan/laser-marks'
-import { loadPlanDTO } from '../../../../core/plan/plan'
+import { laserDrawings } from '../plan/laser-scene'
+import { loadMachiningPlan, loadPlanDTO } from '../../../../core/plan/plan'
 import { fixtureGlyph } from '../plan/plan-scene-fixture'
 import { setupPose } from '../plan/plan-scene-pose'
 import { machineBedHoles, planRunInfo, setupClearance, setupPlacement } from './plan-info'
@@ -503,31 +503,16 @@ export function useRunScene(mode: AppMode): RunScene | null {
       posed: setupPose(plan, setup, size),
     }
   }, [plan, runSetupId, units])
-  // DF234 LZ4: the setup's laser marks where they burn
+  // DF234 LZ4, LZ6: what the setup's laser marks and passes burn, where they burn it
+  const region2d = useRegion2d()
   const laserMarks = useMemo(() => {
     const setup = plan && runSetupId ? plan.setups.find((s) => s.id === runSetupId) : undefined
-    if (plan === undefined || setup === undefined || !setup.operations.some(isLaserMark))
+    if (plan === undefined || setup === undefined || !setup.passes.some((p) => isLaserType(p.type)))
       return undefined
-    const loaded = loadPlanDTO(plan, units, 'run laser marks')
+    const loaded = loadMachiningPlan(plan, units, 'run laser drawings')
     if (loaded.isErr()) return undefined
-    const zero = setupZero(loaded.unwrap(), setup)
-    return [...laserMarksIn(loaded.unwrap())].flatMap(([id, m]) =>
-      setup.operations.some((o) => o.id === id)
-        ? [
-            {
-              z: m.surfaceZ,
-              strokes: m.strokes.map(
-                ([a, b]) =>
-                  [
-                    [a[0] - zero[0], a[1] - zero[1]],
-                    [b[0] - zero[0], b[1] - zero[1]],
-                  ] as const,
-              ),
-            },
-          ]
-        : [],
-    )
-  }, [plan, runSetupId, units])
+    return laserDrawings(loaded.unwrap(), setup.id, setupZero(loaded.unwrap(), setup), region2d)
+  }, [plan, runSetupId, units, region2d])
   // DF227 SM4: the simulated stock at its pose and its findings (docs/modes/run-simulation.md#implementation-sm4)
   const simStore = useSimStockStore()
   const simulated = status.simulation

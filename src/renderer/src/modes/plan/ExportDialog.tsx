@@ -24,7 +24,7 @@ import {
 } from '../../ui'
 import { planTip } from '../../messages/plan-help'
 import { planWarningLabels, planWarningViews } from './plan-warnings'
-import { usePlanState, usePlanStore } from './plan-store'
+import { usePlanState, usePlanStore, type PlanExportResult } from './plan-store'
 import styles from './Plan.module.css'
 
 const m = planMessages.export
@@ -132,6 +132,7 @@ function ExportOutcome(): React.JSX.Element | null {
                 <li>{m.time(f.result.stats.estimatedSeconds)}</li>
                 <li>{m.toolChanges(f.result.stats.toolChanges)}</li>
               </ul>
+              {f.result.laserFile === undefined ? null : <LaserFile file={f.result.laserFile} />}
             </li>
           ))}
         </ul>
@@ -213,6 +214,7 @@ function ExportOutcome(): React.JSX.Element | null {
           </li>
         ) : null}
       </ul>
+      {r.laserFile === undefined ? null : <LaserFile file={r.laserFile} />}
       <section aria-label={m.warnings}>
         <WarningList
           labels={{ ...planWarningLabels, list: m.warnings }}
@@ -223,6 +225,49 @@ function ExportOutcome(): React.JSX.Element | null {
         />
       </section>
     </Dialog>
+  )
+}
+
+/**
+ * DF234 LZ6: the laser's own file beside the program, and the controller settings a person sends
+ * before and after it. Doc: docs/architecture/grbl.md#split-files
+ */
+function LaserFile({
+  file,
+}: {
+  file: NonNullable<PlanExportResult['laserFile']>
+}): React.JSX.Element {
+  const send = (label: string, lines: readonly string[]) => (
+    <div className={styles['laserSend']}>
+      <dt>{label}</dt>
+      <dd>
+        {lines.map((l) => (
+          <code key={l}>{l}</code>
+        ))}
+      </dd>
+    </div>
+  )
+  return (
+    <section className={styles['laserFile']} aria-label={m.laserFile}>
+      <LabelInfo
+        as="span"
+        label={planMessages.about(m.laserFile)}
+        info={planTip('laserExport', m.laserFileHint)}
+      >
+        {m.laserFile}
+      </LabelInfo>
+      <TruncatedText as="p" className={styles['exportFile']} full={file.filePath}>
+        {fileName(file.filePath)}
+      </TruncatedText>
+      <ul className={styles['stats']}>
+        <li>{m.lines(file.lines)}</li>
+        <li>{m.laserTime(file.stats.estimatedSeconds)}</li>
+      </ul>
+      <dl className={styles['laserSends']}>
+        {send(m.sendBefore, file.sendBefore)}
+        {send(m.sendAfter, file.sendAfter)}
+      </dl>
+    </section>
   )
 }
 

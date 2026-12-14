@@ -3,7 +3,7 @@
 // holder-ghost.ts) with the tool's own holder, else the machine's (H6).
 // Docs: docs/modes/tool-holder.md#implementation-h5, docs/modes/tool-holder.md#viewport
 import { resolveHolder } from '../../../../core/library/holder'
-import { cutTest } from '../../../../core/plan/cut'
+import { unmilledTest } from '../../../../core/plan/passes/laser'
 import type { PlanDTO, PlanOperationDTO, SetupDTO } from '../../../../core/plan/plan.dto'
 import { runStickoutNeeded, toolRuns } from '../../../../core/plan/tool-runs'
 import { holderSizes } from '../../../../core/plan/workholding/findings'
@@ -68,7 +68,7 @@ export function holderOverlay({
   data: PlanData
   units: UnitSystem
 }): RunScene['holder'] {
-  const ghostOp = shownHolderOperation(setup, selected, preview, data, cutTest(plan.design.part))
+  const ghostOp = shownHolderOperation(setup, selected, preview, data, unmilledTest(plan))
   const loaded = ghostOp === undefined ? undefined : loadedPlanOf(doc, plan)
   const tool = ghostOp?.tool === undefined ? undefined : loaded?.tools.get(ghostOp.tool)
   // H6: the tool's own holder, else the machine's

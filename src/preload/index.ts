@@ -177,6 +177,8 @@ const api: PreloadApi = {
         readonly targets: readonly string[]
         readonly existing: readonly string[]
       } | null>,
+    existingExports: (paths) =>
+      ipcRenderer.invoke(IPC.fileExistingExports, paths) as Promise<readonly string[]>,
     chooseFont: () => ipcRenderer.invoke(IPC.fileChooseFont) as Promise<string | null>,
     chooseReference: () => ipcRenderer.invoke(IPC.fileChooseReference) as Promise<string | null>,
     chooseSvg: () => ipcRenderer.invoke(IPC.fileChooseSvg) as Promise<string | null>,

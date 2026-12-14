@@ -204,9 +204,11 @@ export function planOpLabel(
   op: {
     readonly designOperationIds: readonly string[]
     readonly aid?: { readonly name: string } | undefined
+    /** A laser pass's operation (machining view): named as the operation it draws. */
+    readonly laser?: { readonly label: string } | undefined
   },
 ): string {
-  return op.aid?.name ?? planOperationLabel(part, op.designOperationIds)
+  return op.aid?.name ?? op.laser?.label ?? planOperationLabel(part, op.designOperationIds)
 }
 
 /**

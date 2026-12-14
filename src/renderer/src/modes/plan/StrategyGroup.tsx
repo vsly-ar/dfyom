@@ -40,6 +40,7 @@ import {
   type PlanOperationView,
 } from './model'
 import { toolValues } from './snapshot-values'
+import type { HelpTip } from '../../ui/info/help-tip'
 import type { FlatOperation } from '../../../../core/plan/passes/persisted'
 
 const t = planMessages.inspector
@@ -62,6 +63,8 @@ function choiceValues(key: StrategyKey, kind: PlanOperationView['kind']): readon
       return ['x', 'y']
     case 'springPass':
     case 'bothWays':
+    case 'outline':
+    case 'toolOut':
       return ['off', 'on']
     case 'workAreaClip':
       return ['off', 'x', 'y', 'xy']
@@ -96,6 +99,8 @@ const ICON: Partial<Record<StrategyKey, FieldIconName>> = {
   // PW14
   depthMax: 'depth',
   pitch: 'stepover',
+  lineInterval: 'stepover',
+  overscan: 'length',
   scallop: 'allowance',
   strokeLength: 'length',
   boundaryOffset: 'allowance',
@@ -119,6 +124,8 @@ type QuantityStrategyKey = Exclude<
   | 'lead'
   | 'order'
   | 'laserPreset'
+  | 'outline'
+  | 'toolOut'
   | NumberKey
 >
 
@@ -173,6 +180,9 @@ const STRATEGY_STEP: Record<QuantityStrategyKey, StepKind> = {
   ramp: 'small',
   speed: 'small',
   zStepPerPass: 'fit',
+  // LZ6
+  lineInterval: 'fit',
+  overscan: 'small',
 }
 const isQuantityKey = (key: StrategyKey): key is QuantityStrategyKey => key in STRATEGY_STEP
 
@@ -682,6 +692,7 @@ export function StrategyQuantity({
   readOnly,
   findings,
   views,
+  info,
   onSet,
   onCancelGesture,
 }: {
@@ -694,6 +705,8 @@ export function StrategyQuantity({
   findings: FieldMessage[]
   /** PW16: the field's sketch views. */
   views?: readonly ActiveView[] | undefined
+  /** Its (i) in a pass where the key means something else. */
+  info?: HelpTip | undefined
   onSet: (source: string | null, gesture?: string) => void
   onCancelGesture: (gesture: string) => Promise<boolean>
 }): React.JSX.Element {
@@ -739,7 +752,7 @@ export function StrategyQuantity({
       stepKey={`plan.strategy.${strategyKey}`}
       {...(tag !== undefined ? { tag } : {})}
       illustration={<FieldIcon name={ICON[strategyKey] ?? 'length'} />}
-      info={s.tips[strategyKey]}
+      info={info ?? s.tips[strategyKey]}
       views={views}
       viewsId={`plan.param.${strategyKey}`}
       readOnly={readOnly}

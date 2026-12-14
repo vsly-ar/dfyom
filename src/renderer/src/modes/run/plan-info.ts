@@ -8,9 +8,14 @@ import type { Direction } from '../../../../core/geometry/face'
 import type { Placement, Vec2, Vec3 } from '../../../../core/geometry/model'
 import type { SetupHeader } from '../../../../core/post/program'
 import { planSetupHeader } from '../../../../core/plan/setup-header'
+import { laserDrawn } from '../plan/model'
 import { fixtureGlyph } from '../plan/plan-scene-fixture'
 import { setupAlignment } from '../../../../core/plan/alignment'
-import { isLaserMark } from '../../../../core/plan/aids'
+import {
+  drawnOperations,
+  laserPlanOperationId,
+  unmilledTest,
+} from '../../../../core/plan/passes/laser'
 import { cutTest } from '../../../../core/plan/cut'
 import { planOpLabel } from '../../../../core/plan/labels'
 import { orderedPasses } from '../../../../core/plan/passes/persisted'
@@ -110,9 +115,10 @@ export function planRunInfo(plan: PlanDTO, setupId?: string): PlanRunInfo {
   const setup = runSetup(plan, setupId)
   const ops = setup.operations
   const isCut = cutTest(plan.design.part)
+  const unmilled = unmilledTest(plan)
   const tools: string[] = []
   for (const op of ops) {
-    if (isCut(op)) continue
+    if (unmilled(op)) continue
     const name = snapshotName(plan, op.tool)
     if (name !== undefined && tools.at(-1) !== name) tools.push(name)
   }
@@ -151,14 +157,17 @@ export function setupChangeTools(
     return id === undefined || name === undefined ? undefined : { id, name }
   }
   const i = plan.setups.findIndex((s) => s.id === setupId)
-  const isCut = cutTest(plan.design.part)
-  const first = tool(plan.setups[i]?.operations.find((o) => !isCut(o) && o.tool)?.tool)
+  const unmilled = unmilledTest(plan)
+  const drawn = drawnOperations(plan.setups)
+  const first = tool(plan.setups[i]?.operations.find((o) => !unmilled(o) && o.tool)?.tool)
   const before = i > 0 ? plan.setups[i - 1] : undefined
   const holds = (t: RunTool | undefined): boolean => {
     const copy = plan.snapshots.find((s) => s.id === t?.id)
     return spindle === undefined || (copy !== undefined && holdsCopy(spindle, copy))
   }
-  const last = tool(before?.operations.findLast((o) => o.tool !== undefined)?.tool)
+  const last = tool(
+    before?.operations.findLast((o) => o.tool !== undefined && !drawn.has(o.id))?.tool,
+  )
   const inSpindle = holds(last) ? last : undefined
   const same =
     first !== undefined &&
@@ -207,19 +216,21 @@ export function resumePoints(plan: PlanDTO, setupId: string | undefined): Resume
   const isCut = cutTest(plan.design.part)
   const setup = runSetup(plan, setupId)
   const passes = orderedPasses(setup).filter((p) => p.enabled)
-  return setup.operations
+  const points = setup.operations
     .filter((op) => !isCut(op))
-    .flatMap((op) => {
-      const key = op.tool ?? ''
-      const n = numbers.get(key) ?? numbers.size + 1
-      numbers.set(key, n)
+    .flatMap((op): ResumePoint[] => {
+      // LZ6: an operation the laser draws instead of cutting uses no tool number
+      const drawn = laserDrawn(plan, op)
+      const key = drawn ? '' : (op.tool ?? '')
+      const n = drawn ? 0 : (numbers.get(key) ?? numbers.size + 1)
+      if (!drawn) numbers.set(key, n)
       const label = planOpLabel(plan.design.part, op)
       const point = {
         planOperationId: op.id,
         label,
         tool: n,
         toolName: snapshotName(plan, op.tool) ?? '–',
-        ...(isLaserMark(op) ? { laser: laserName(plan) } : {}),
+        ...(drawn ? { laser: laserName(plan) } : {}),
       }
       // PW7: its later passes may be resumed at too
       const own = passes.filter((p) => p.targets[0]?.op === op.id)
@@ -233,12 +244,25 @@ export function resumePoints(plan: PlanDTO, setupId: string | undefined): Resume
         { ...point, from: op.id, ...(own[0] === undefined ? {} : named(own[0])) },
         ...own.slice(1).map((p) => ({
           ...point,
+          // LZ6: a fill on the floor the cut leaves: the laser's own operation
+          ...(p.type === 'laserFill'
+            ? {
+                planOperationId: laserPlanOperationId(op.id, p.type),
+                toolName: '–',
+                laser: laserName(plan),
+              }
+            : {}),
           from: p.id,
           label: `${label} · ${kind === undefined ? p.type : passName(p.type, kind)}`,
           ...named(p),
         })),
       ]
     })
+  // the laser comes after everything the spindle cuts
+  return [
+    ...points.filter((p) => p.laser === undefined),
+    ...points.filter((p) => p.laser !== undefined),
+  ]
 }
 
 /**
@@ -469,7 +493,7 @@ export function setupLargestToolDiameter(
   const isCut = cutTest(plan.design.part)
   let largest: number | undefined
   for (const op of setup.operations) {
-    if (op.tool === undefined || isCut(op)) continue
+    if (op.tool === undefined || isCut(op) || laserDrawn(plan, op)) continue
     const d = loaded.unwrap().tools.get(op.tool)?.diameter.canonical
     if (d !== undefined) largest = Math.max(largest ?? 0, d)
   }

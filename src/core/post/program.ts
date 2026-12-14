@@ -105,7 +105,10 @@ export type Block = (
       readonly kind: 'feed'
       readonly to: Vec3
       readonly feed: number
-      /** The laser's `S` (DF234 LZ4): every feed while the laser is the head, and no other. */
+      /**
+       * The laser's `S` (DF234 LZ4): every feed while the laser is the head, and no other. 0: a
+       * dark feed, a fill's overscan (LZ6).
+       */
       readonly power?: number
       readonly role: FeedRole
       readonly op: number
@@ -132,6 +135,8 @@ export type Block = (
       readonly op?: number
       /** Up to the tool-change position (`toolChangeAt`) before it waits. */
       readonly lift?: boolean
+      /** The program stays at this height or above from here on, as from a `head` block on. */
+      readonly z?: number
     }
   /**
    * The working head changes (DF234 LZ4, docs/architecture/grbl.md#laser-marks): output off, up to
@@ -323,5 +328,18 @@ export interface MachiningProgram {
    * no spindle block; the post then writes `M5` before any move and lets feeds run with it off.
    */
   readonly airPass?: { readonly lift: number }
+  /**
+   * The laser's part as a file of its own (DF234 LZ6, docs/architecture/grbl.md#split-files): the
+   * one `head` block is the first and writes no marker; the header names the settings to send by
+   * hand before and after the file.
+   */
+  readonly laserFile?: {
+    readonly before: readonly string[]
+    readonly after: readonly string[]
+    /** The tool comes out of the spindle first. */
+    readonly toolOut: boolean
+    /** What Z0 is on since the milling's last tool (DF69); absent = the up face. */
+    readonly zRef?: ProgramZRef
+  }
   readonly blocks: readonly Block[]
 }

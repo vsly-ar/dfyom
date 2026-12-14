@@ -25,10 +25,18 @@ const round = (v: number) => Math.round(v * 1e4) / 1e4
  * power in a rapid, in a Z move or at a standstill, constant power (`M3`), the spindle's `S` in
  * the laser head, power left on over a head change, a `$` line.
  */
-export function beamOf(lines: readonly string[]): { strokes: Stroke[]; violations: string[] } {
+export function beamOf(
+  lines: readonly string[],
+  opts: {
+    /** Largest dark run of a fill before and after a line (mm); absent: no dark feed at all. */
+    readonly overscan?: number
+    /** A laser file of its own (LZ6): the laser is the head from its first line. */
+    readonly laserFile?: boolean
+  } = {},
+): { strokes: Stroke[]; violations: string[] } {
   const strokes: Stroke[] = []
   const violations: string[] = []
-  let laser = false
+  let laser = opts.laserFile === true
   let unit = 1
   let motion = 0
   let s = 0
@@ -85,7 +93,11 @@ export function beamOf(lines: readonly string[]): { strokes: Stroke[]; violation
       else if (motion !== 1) bad('an arc')
       else strokes.push({ from: at, to, s, feed })
     }
-    if (motion !== 0 && axes && !on) bad('a dark feed move')
+    if (motion !== 0 && axes && !on) {
+      const mm = Math.hypot(to[0] - at[0], to[1] - at[1])
+      if (opts.overscan === undefined || to[2] !== at[2] || mm > opts.overscan + 2e-3)
+        bad('a dark feed move')
+    }
     at = to
   })
   if (mode !== 5) violations.push('the program ends with the output on')

@@ -14,6 +14,7 @@ import { cutIds } from '../../../../core/plan/cut'
 import { programToolpaths } from '../../../../core/toolpath/links'
 import type { Toolpath } from '../../../../core/toolpath/model'
 import { simOwner } from '../../../../core/plan/sim/job'
+import { laserWorkOf } from './model'
 import type { PlanData } from './plan-store'
 
 export interface SceneToolpaths {
@@ -33,7 +34,10 @@ export function sceneToolpaths(
   showCut: boolean,
 ): SceneToolpaths {
   // per-setup preview (task F6): only the window's setup, placed on the part by its WCS
-  const drawn = setup.operations.flatMap((o) => {
+  // LZ6: what the laser draws instead of a cut is shown by its lines on the stock (laser-scene.ts):
+  // the spindle axis runs beside them
+  const operations = setup.operations.filter((o) => laserWorkOf(plan, o)?.instead !== true)
+  const drawn = operations.flatMap((o) => {
     const entry = data.toolpaths[o.id]
     return entry?.toolpath ? [entry] : []
   })
@@ -48,13 +52,13 @@ export function sceneToolpaths(
   const generated = drawn.map((e) => e.toolpath as Toolpath)
   const linked =
     lowered.length + raised.length > 0 &&
-    drawn.length === setup.operations.length &&
+    drawn.length === operations.length &&
     !outdated.some(Boolean)
       ? programToolpaths(generated, lowered, raised)
       : generated
   // DF135: a cut operation's toolpath is hidden unless "Show cut toolpaths" is on
   const cut = cutIds(plan)
-  const drawnIds = setup.operations.flatMap((o) => (data.toolpaths[o.id]?.toolpath ? [o.id] : []))
+  const drawnIds = operations.flatMap((o) => (data.toolpaths[o.id]?.toolpath ? [o.id] : []))
   const shown = (_: unknown, i: number) => showCut || !cut.has(drawnIds[i]!)
   return {
     toolpaths: linked.filter(shown),

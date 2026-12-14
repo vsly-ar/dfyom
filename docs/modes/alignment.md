@@ -104,6 +104,8 @@ A dowel stands in a registration hole while a later setup is cut. With the defau
 
 ## Laser witness marks
 
+Lines and fills of design operations use the same lane: [laser-passes.md](laser-passes.md).
+
 Built with DF234 LZ4 ([proposal-laser.md § 4](../plans/proposal-laser.md#4-plan)). Code: `src/core/plan/laser-marks.ts`; the program: [grbl.md § Laser marks](../architecture/grbl.md#laser-marks); the run: [run-laser.md](run-laser.md).
 
 - **The aid:** `plan.aid.set { aid: { head: 'laser' } }` on a witness mark, `head: 'spindle'` back to the V-bit. A spot is a cross, `markDiameter` its size (default 2 mm); a line is one stroke. It has no `markDepth`, no tool and no tool feeds (`plan.tool.assign`: `plan.aid`, rule `laserMark`). Registration holes stay the spindle's.

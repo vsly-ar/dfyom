@@ -50,7 +50,8 @@ import {
   toolCopyOf,
 } from './build'
 import { roughingTool } from './passes/rough-tool'
-import { ownerFindings, roughPassFindings } from './passes/roughing'
+import { unmilledTest } from './passes/laser'
+import { machiningDTO, ownerFindings, roughPassFindings } from './passes/roughing'
 import { isLaserMark } from './aids'
 import { pinHoleFindings } from './pin-holes'
 import { PlanWarningSchema, trapFinding, type PlanWarning } from './checks'
@@ -1897,8 +1898,7 @@ const operationUpdate = defineCommand({
     // DF201: the tool is chucked once per tool change, so a stickout is its whole tool run's
     // (docs/modes/plan-v0.1.md#minimum-stickout-hardening-df130)
     if (args.stickout !== undefined) {
-      const cut = cutIds(plan.dto)
-      const run = toolRuns(target, (o) => cut.has(o.id)).find((r) =>
+      const run = toolRuns(target, unmilledTest(draftPlan as PlanDTO)).find((r) =>
         r.operations.some((o) => o.id === op.id),
       )
       for (const other of run?.operations ?? []) {
@@ -2385,6 +2385,7 @@ const operationList = defineQuery({
           .describe(
             'DF246, mm below the stock face: a recut pocket re-clears what the earlier run cut only from this depth (its floor less 0.5 mm); null otherwise',
           ),
+        laserFill: z.string().optional().describe('Id of the toolpath of its laser fill'),
       }),
     ),
   }),
@@ -2406,6 +2407,12 @@ const operationList = defineQuery({
     const stickouts = holderChecked
       ? planStickouts(plan, inputs, (i) => cache?.get(i.inputHash), port)
       : new Map()
+    // LZ6: the fills drawn beside a cut, operations of the laser's own in the machining view
+    const fills = new Map(
+      machiningDTO(plan.dto)
+        .setups.flatMap((x): readonly PlanOperationDTO[] => x.operations)
+        .flatMap((o) => (o.laser?.instead === false ? [[o.laser.of, o.id] as const] : [])),
+    )
     return Ok({
       // tile copies too (DF184): their rows show their own values
       operations: plan.setups
@@ -2440,6 +2447,7 @@ const operationList = defineQuery({
             kind: e.kind,
             designOperationIds: [...op.designOperationIds],
             passes: operationPasses(plan.dto, op).map((p) => p.id),
+            ...(fills.has(op.id) ? { laserFill: fills.get(op.id)! } : {}),
             tool:
               snap === undefined || e.tool.isNone()
                 ? null

@@ -16,7 +16,7 @@ import type { ProjectDoc, UnitSystem } from '../project/document'
 import { isLaserMark } from './aids'
 import { feedModeIssues } from './feeds'
 import { planOpLabel } from './labels'
-import { machiningDTO } from './passes/roughing'
+import { machiningDTO, uncutPartOf } from './passes/roughing'
 import type { PlanDTO, PlanOperationDTO, SetupDTO } from './plan.dto'
 import { withPlanReliefs } from './relief-tools'
 
@@ -43,6 +43,11 @@ export interface LoadedPlan {
    * points and a zero on a laser mark still resolve (alignment.ts).
    */
   readonly withMarks?: readonly SetupDTO[]
+  /**
+   * LZ6: the part with the operations the laser draws instead of a cut, when there are any: `part`
+   * is without them (docs/modes/laser-passes.md#model).
+   */
+  readonly uncut?: Part
 }
 
 /** Where a plan operation is: its setup and its index in that setup. */
@@ -192,7 +197,22 @@ export function loadPlanDTO(
     x.operations.filter((o) => o.tileOf === undefined && !isLaserMark(o)),
   )
   const relieved = withPlanReliefs(plan, part.unwrap(), plan.design.part)
-  return Ok({ dto: plan, part: relieved, stock, units, tools, machine, setups, operations })
+  const drawn = uncutPartOf(plan)
+  const uncut: AppResult<Part | undefined> =
+    drawn === undefined ? Ok(undefined) : partFromDTO(drawn)
+  if (uncut.isErr()) return Err(uncut.unwrapErr().prefixIssues('design', 'part').withContext(where))
+  const whole = uncut.unwrap()
+  return Ok({
+    dto: plan,
+    part: relieved,
+    stock,
+    units,
+    tools,
+    machine,
+    setups,
+    operations,
+    ...(whole === undefined ? {} : { uncut: whole }),
+  })
 }
 
 /**
@@ -261,7 +281,7 @@ export function setupOf(plan: Pick<LoadedPlan, 'setups'>, planOperationId: strin
 
 /**
  * The geometry input of the plan's part (its design snapshot with plan-only edits) on the plan's
- * stock copy: what the plan scene draws. Only the part and the stock copy are read, so a broken
+ * stock copy: what the plan scene draws, without the cuts the laser draws instead (LZ6). Only the part and the stock copy are read, so a broken
  * tool copy never hides the scene.
  * Doc: docs/modes/plan-v0.2.md#plan-only-edits-and-the-snapshot-scene
  */
@@ -273,7 +293,7 @@ export function planGeometryInput(
   const where = 'planGeometryInput'
   const found = findPlanDTO(doc, planId, where)
   if (found.isErr()) return found
-  const plan = found.unwrap()
+  const plan = machinedPart(found.unwrap())
   const part = partFromDTO(plan.design.part)
   if (part.isErr()) return Err(part.unwrapErr().prefixIssues('design', 'part').withContext(where))
   const dto = snapshotById(plan, plan.design.part.stock)
@@ -286,4 +306,12 @@ export function planGeometryInput(
   const snapshots = Object.fromEntries(plan.snapshots.map((s) => [s.id, s]))
   const relieved = withPlanReliefs(plan, part.unwrap(), plan.design.part)
   return toGeometryInput(relieved, values, region2d, snapshots)
+}
+
+/** `plan` with the part of its machining view where the laser draws instead of a cut (LZ6). */
+function machinedPart(plan: PlanDTO): PlanDTO {
+  const view = machiningDTO(plan)
+  return uncutPartOf(view) === undefined
+    ? plan
+    : { ...plan, design: { ...plan.design, part: view.design.part } }
 }

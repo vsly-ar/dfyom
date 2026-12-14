@@ -27,7 +27,15 @@ import { SLOPE_LEAVE } from './slope'
 import { isCutType, SHAREABLE } from './fields'
 import { joinTarget, sameCutOf, separateUnlike } from './share'
 import { hasSkinPass } from './skin'
-import { DECOR_TYPES, isDecorType, type DecorType, type PassType } from './model'
+import { laserTypeOf } from './laser'
+import {
+  DECOR_TYPES,
+  isDecorType,
+  isLaserType,
+  isLaserWorkType,
+  type DecorType,
+  type PassType,
+} from './model'
 
 /**
  * An operation's view of its passes: the params of every pass that cuts it (its target
@@ -113,6 +121,7 @@ export function operationKindOf(
   op: PlanOperationDTO,
 ): OperationKind | undefined {
   if (op.aid !== undefined) return op.aid.kind === 'witnessMark' ? 'chamfer' : 'drilling'
+  if (op.laser !== undefined) return op.laser.kind
   return plan.design.part.operations.find((o) => o.id === op.designOperationIds[0])?.kind
 }
 
@@ -129,6 +138,7 @@ export function defaultPassTypes(
 ): readonly PassType[] {
   if (op.aid !== undefined)
     return isLaserMark(op) ? ['laserMark'] : op.aid.kind === 'witnessMark' ? ['mark'] : ['drill']
+  if (op.laser !== undefined) return [op.laser.type]
   const d = plan.design.part.operations.find((o) => o.id === op.designOperationIds[0])
   switch (d?.kind) {
     case undefined:
@@ -157,7 +167,7 @@ export function optionalPassTypes(
   plan: Pick<PlanDTO, 'design'>,
   op: PlanOperationDTO,
 ): readonly PassType[] {
-  if (op.aid !== undefined) return []
+  if (op.aid !== undefined || op.laser !== undefined) return []
   const d = plan.design.part.operations.find((o) => o.id === op.designOperationIds[0])
   // DF601: a chamfer along a general edge may be roughed (BR-A); EB2: a plan operation of
   // several chamfers (an edge break's, a clone group) when one of them is
@@ -167,6 +177,7 @@ export function optionalPassTypes(
   // sloped pocket a roughing pass of its own tool too (stepping down the slope as the clearing)
   if (floors && d.slope !== undefined)
     return roughable(d) && d.featureRole !== 'hex' ? ['rough', 'slope'] : ['slope']
+  const laser = laserTypeOf(d)
   return [
     // PW8: a roughing pass with its own tool (pockets, inside/outside profiles)
     ...(roughable(d) && d.featureRole !== 'hex' ? (['rough'] as const) : []),
@@ -176,6 +187,8 @@ export function optionalPassTypes(
     ...(floors && !(d.kind === 'pocket' && d.through === true)
       ? DECOR_TYPES.filter((t) => t !== 'slope')
       : []),
+    // LZ6: the laser head's, on the surface or on the floor (docs/modes/laser-passes.md)
+    ...(laser === undefined ? [] : [laser]),
   ]
 }
 
@@ -280,12 +293,14 @@ export const targetOf = (pass: PassDTO, opId: string): PassTargetDTO | undefined
  */
 export function cutPassOf(
   plan: Pick<PlanDTO, 'setups'>,
-  op: Pick<PlanOperationDTO, 'id' | 'tileOf'>,
+  op: Pick<PlanOperationDTO, 'id' | 'tileOf' | 'laser'>,
 ): PassDTO | undefined {
   const passes = operationPasses(plan, op)
   return (
     passes.find((p) => isCutType(p.type)) ??
-    (passes.length === 1 && isDecorType(passes[0]!.type) ? passes[0] : undefined)
+    (passes.length === 1 && (isDecorType(passes[0]!.type) || op.laser !== undefined)
+      ? passes[0]
+      : undefined)
   )
 }
 
@@ -309,6 +324,8 @@ export function settingsOf(
     // PW8: a roughing pass's values are its roughing operation's (passes/roughing.ts)
     // the skin pass's are `<op>_skin`'s (passes/skin.ts)
     if (p.type === 'rough' || p.type === 'skin') continue
+    // LZ6: a laser pass's are resolved in the laser's lane (laser-marks.ts): no cut reads them
+    if (isLaserWorkType(p.type)) continue
     // PW14: a decorative pass's are its own operation's; on that operation (its only pass) they
     // are its `decor` and the pass gives its feeds
     if (isDecorType(p.type)) {
@@ -447,6 +464,8 @@ export const TYPE_RANK: Readonly<Record<PassType, number>> = {
   // after every other pass of the setup (`orderedPasses`)
   skin: 4,
   laserMark: 5,
+  laserLine: 5,
+  laserFill: 5,
 }
 
 /**
@@ -484,12 +503,12 @@ function byOperation(setup: SetupDTO): PassDTO[] {
  * with it. When that would put a pass before its own operation's cutting pass (an operation moved
  * past one of its passes), the passes are regrouped by operation, as before PW7. The skin passes
  * come after all of them, whatever their place: no part may be loose while another pass cuts. The
- * laser marks come last of all: one change to the laser and back per setup (DF234 LZ4).
+ * laser's passes come last of all: one change to the laser and back per setup (DF234 LZ4).
  */
 export function orderedPasses(setup: SetupDTO): PassDTO[] {
-  const lasers = setup.passes.filter((p) => p.type === 'laserMark')
+  const lasers = setup.passes.filter((p) => isLaserType(p.type))
   if (lasers.length > 0) {
-    const others = setup.passes.filter((p) => p.type !== 'laserMark')
+    const others = setup.passes.filter((p) => !isLaserType(p.type))
     const at = new Map(setup.operations.map((o, i) => [o.id, i]))
     const place = (p: PassDTO) => at.get(p.targets[0]?.op ?? '') ?? Number.MAX_SAFE_INTEGER
     return [
@@ -524,12 +543,12 @@ export function orderedPasses(setup: SetupDTO): PassDTO[] {
 
 /**
  * Where a pass added to operation `op` goes in `passes` (PW7): right after the operation's last
- * pass (its skin pass, the setup's last, aside), else at the end.
+ * pass (its skin and laser passes, the setup's last, aside), else at the end.
  */
 export function insertPass(passes: PassDTO[], pass: PassDTO, op: string): void {
   let last = -1
   passes.forEach((p, i) => {
-    if (p.type !== 'skin' && targetOf(p, op) !== undefined) last = i
+    if (p.type !== 'skin' && !isLaserWorkType(p.type) && targetOf(p, op) !== undefined) last = i
   })
   if (last < 0) passes.push(pass)
   else passes.splice(last + 1, 0, pass)
@@ -613,11 +632,12 @@ export function syncPasses(plan: PlanDTO, before?: PlanDTO): void {
   }
   // PW8: an operation that no longer takes roughing (a profile turned `on`) leaves its rough pass,
   // one without a skin pass in the design its skin pass
-  // DF234 LZ4: a mark whose head changed leaves the other head's pass and gets its own below
+  // DF234 LZ4: a mark whose head changed leaves the other head's pass and gets its own below;
+  // LZ6: an operation that can't be drawn any more (a floor made sloped) its laser pass
   for (const s of plan.setups) {
     const byId = new Map(s.operations.map((o) => [o.id, o]))
     const keep = s.passes.flatMap((p) => {
-      if (p.type !== 'rough' && p.type !== 'skin' && p.type !== 'mark' && p.type !== 'laserMark')
+      if (p.type !== 'rough' && p.type !== 'skin' && p.type !== 'mark' && !isLaserType(p.type))
         return [p]
       const targets = p.targets.filter((t) => {
         const o = byId.get(t.op)
@@ -669,6 +689,7 @@ export function syncPasses(plan: PlanDTO, before?: PlanDTO): void {
       }
     }
     addSkinPasses(plan, s, sameCut)
+    cutUndrawn(s)
     const ordered = orderedPasses(s)
     if (ordered.some((p, i) => p !== s.passes[i])) s.passes = ordered
   }
@@ -693,6 +714,17 @@ function addSkinPasses(
     if (into !== undefined) into.targets.push({ op: o.id })
     else setup.passes.push(defaultPass(o, 'skin', new Set(setup.passes.map((p) => p.id))))
   }
+}
+
+/** LZ6: a cutting pass that is off without a laser pass in its place cuts again. Mutates `setup`. */
+export function cutUndrawn(setup: Pick<SetupDTO, 'passes'>): void {
+  const drawn = new Set(
+    setup.passes
+      .filter((p) => isLaserWorkType(p.type) && p.enabled)
+      .flatMap((p) => p.targets.map((t) => t.op)),
+  )
+  for (const p of setup.passes)
+    if (isCutType(p.type) && !p.enabled && p.targets.some((t) => !drawn.has(t.op))) p.enabled = true
 }
 
 /**

@@ -1,18 +1,22 @@
 /**
- * Laser witness marks (DF234 LZ4): marks of a setup the machine's laser head draws after its last
- * cut. They have no tool, so they are no machining operation: `LoadedPlan.operations` leaves them
+ * The laser's lane of a plan: witness marks (DF234 LZ4) and laser passes (LZ6, `laserLine` and
+ * `laserFill`) the machine's laser head draws after a setup's last cut. They have no tool, so they are no machining operation: `LoadedPlan.operations` leaves them
  * out (as it does tile copies) and everything that cuts, measures or holds never sees them. This
  * module resolves them: power and speed (the pass's, else its laser preset's), the moves in the
  * setup's WCS with the laser's offset and focus taken out, and the checks that refuse a mark whose
  * place, focus height or way is not known. Nothing is guessed: a value never measured is an error.
  * Derived, never stored. Pure, headless.
- * Doc: docs/modes/alignment.md#laser-witness-marks
+ * Doc: docs/modes/alignment.md#laser-witness-marks, docs/modes/laser-passes.md
  */
 import { AppError } from '../../shared/errors/app-error'
 import { Err, None, Ok, Some, type Option, type Result } from '../../shared/result'
 import type { Region2dPort } from '../geometry/2d/port'
 import { portMemo } from '../geometry/2d/traps'
+import type { Segment } from '../geometry/hatch'
 import type { Vec2, Vec3 } from '../geometry/model'
+import { pocketRegion, shapeOutline } from '../geometry/outline'
+import { flattenLoop } from '../geometry/prism'
+import { regionLoops } from '../geometry/2d/model'
 import type { Laser, LaserPreset } from '../library/laser'
 import type { Machine } from '../library/machine'
 import type { Tool } from '../library/tool'
@@ -23,7 +27,7 @@ import { toolpathStats } from '../toolpath/stats'
 import {
   aidOf,
   aidPlacementFindings,
-  clearedAt,
+  faceToSetup,
   isLaserMark,
   isLineMark,
   markDiameter,
@@ -33,20 +37,28 @@ import {
   stockSizeOf,
 } from './aids'
 import { setupZero } from './alignment'
+import type { AidDTO } from './alignment.dto'
 import type { PlanWarning } from './checks'
 import { cutTest } from './cut'
+import {
+  clipSegment,
+  fillParams,
+  laserDrawing,
+  strokesOf,
+  type FillParams,
+  type LaserDrawing,
+  type LaserPath,
+} from './laser-work'
+import { isLaserType } from './passes/model'
 import { orderedPasses } from './passes/persisted'
 import { toolpathReachFindings } from './placement'
 import type { LoadedPlan } from './plan'
-import type { PassDTO, PlanDTO, PlanOperationDTO, SetupDTO } from './plan.dto'
+import type { LaserWork, PassDTO, PlanDTO, PlanOperationDTO, SetupDTO } from './plan.dto'
 import { setupPosedSize } from './posed-size'
 import { setupDirection } from './setups'
 import type { Footprint } from './workholding/obstacles'
 import { setupWorkholding } from './workholding/setup'
 import { zHeadroomFindings } from './z-headroom'
-
-/** The pass that draws a laser mark. */
-export const LASER_PASS = 'laserMark'
 
 /**
  * Distances of the way checks (mm). The library has no size of a laser module, so the module and
@@ -61,7 +73,7 @@ export const LASER_CLEARANCE = {
   moduleRadius: 20,
 } as const
 
-/** The plan without its laser marks (the same object when it has none): what is milled. */
+/** The plan without the laser's operations (the same object when it has none): what is milled. */
 export function millingPlan(plan: LoadedPlan): LoadedPlan {
   const known = milling.get(plan)
   if (known !== undefined) return known
@@ -70,7 +82,7 @@ export function millingPlan(plan: LoadedPlan): LoadedPlan {
       ? {
           ...s,
           operations: s.operations.filter((o) => !isLaserMark(o)),
-          passes: s.passes.filter((p) => p.type !== LASER_PASS),
+          passes: s.passes.filter((p) => !isLaserType(p.type)),
         }
       : s
   const setups = plan.setups.map(strip)
@@ -82,7 +94,7 @@ export function millingPlan(plan: LoadedPlan): LoadedPlan {
 }
 const milling = new WeakMap<LoadedPlan, LoadedPlan>()
 
-/** The setup's laser marks, in the order they are drawn. */
+/** The setup's operations of the laser, in the order they are drawn. */
 export const laserMarksOf = (setup: Pick<SetupDTO, 'operations'>): PlanOperationDTO[] =>
   setup.operations.filter(isLaserMark)
 
@@ -127,7 +139,11 @@ export interface LaserMark {
   /** The program stops before the head change for the tool to be taken out. */
   readonly toolOut: boolean
   /** The strokes on the surface, setup frame (mm): where the beam marks. */
-  readonly strokes: readonly (readonly [Vec2, Vec2])[]
+  readonly strokes: readonly Segment[]
+  /** What a laser pass draws; undefined for a witness mark. */
+  readonly work?: LaserWork
+  /** A laser fill's lines. */
+  readonly fill?: FillParams
   /** The marked surface above the stock's up face (mm, 0 or less). */
   readonly surfaceZ: number
   /** Z of the program at the focus, first pass; it counts from the carried tool's tip. */
@@ -142,12 +158,15 @@ export interface LaserMarkResult {
   /** `None` with an error finding. */
   readonly mark: Option<LaserMark>
   /** The strokes on the surface (drawn with or without a runnable mark). */
-  readonly strokes: readonly (readonly [Vec2, Vec2])[]
+  readonly strokes: readonly Segment[]
   readonly surfaceZ: number
   readonly findings: readonly PlanWarning[]
 }
 
 type Finding = Omit<PlanWarning, 'planOperationId'>
+
+/** The least way (mm) from the focus up to the travel height: how far **Focus here** may raise it. */
+const FOCUS_RAISE_MM = 2
 
 const memo = portMemo<LoadedPlan, Map<string, LaserMarkResult>>()
 
@@ -204,17 +223,50 @@ function laserMark(
       message,
       params: { setupId: setup.id, ...params },
     })
+  const pass = setup.passes.find(
+    (p) => isLaserType(p.type) && p.targets.some((t) => t.op === (op.tileOf ?? op.id)),
+  )
   const aid = aidOf(op)
-  if (aid?.kind !== 'witnessMark') return { mark: None, strokes: [], surfaceZ: 0, findings }
-  const { name } = aid
-  for (const f of aidPlacementFindings(plan, setup, op, port)) found(f)
-  const strokes = laserStrokes(aid, setupXY(setup, stockSizeOf(plan)))
-  const surface = surfaceAt(plan, setup, strokes, port)
+  const work = op.laser
+  if (work === undefined && aid?.kind !== 'witnessMark')
+    return { mark: None, strokes: [], surfaceZ: 0, findings }
+  // a field of its own pass for a laser pass, the aid for a mark
+  const field = work === undefined ? 'aid' : 'passes'
+  const name =
+    work === undefined
+      ? aid!.name
+      : `${work.label} · ${work.type === 'laserLine' ? 'laser line' : 'laser fill'}`
+  let drawing: LaserDrawing
+  let fill: FillParams | undefined
+  if (work === undefined) {
+    const mark = aid as Extract<AidDTO, { kind: 'witnessMark' }>
+    for (const f of aidPlacementFindings(plan, setup, op, port)) found(f)
+    const marked = laserStrokes(mark, setupXY(setup, stockSizeOf(plan)))
+    drawing = {
+      paths: marked.map((points) => ({ points, closed: false, lead: 0 })),
+      probe: marked,
+      step: 0.5,
+      ...(marked.length > 0
+        ? {}
+        : { refusal: { rule: 'offStock', field, message: `${name} is beside the stock` } }),
+    }
+  } else {
+    const head = plan.machine.andThen((m) => m.laser).mapOr<Laser | undefined>(undefined, (l) => l)
+    const preset = head?.presets.find((p) => p.name === pass?.params.laserPreset)
+    const values = fillParams(pass ?? { params: {} }, preset, head)
+    const spot = head?.spotSize.mapOr(0, (q) => q.canonical) ?? 0
+    drawing = laserDrawing(plan, setup, work, name, values, spot, port)
+    if (work.type === 'laserFill') fill = values
+  }
+  const strokes = drawing.paths.flatMap(strokesOf)
+  // a fill's lines end on the edge of its area: the surface is the area's, not the one beside it
+  const inside = fill === undefined ? drawing.probe : ledOut(drawing.probe, -EDGE)
+  const surface = surfaceAt(plan, setup, inside, drawing.step, port)
   if (surface.high - surface.low > 0.05)
     found({
       code: 'plan.laser',
       severity: 'warning',
-      field: 'aid',
+      field,
       rule: 'uneven',
       message: `${name} crosses a step of ${r2(surface.high - surface.low)} mm: the laser is in focus on the upper surface only`,
       params: { setupId: setup.id, step: r2(surface.high - surface.low) },
@@ -225,13 +277,18 @@ function laserMark(
     surfaceZ: surface.high,
     findings,
   })
-  if (strokes.length === 0) {
-    refuse('offStock', `${name} is beside the stock`, 'aid')
+  if (work?.refused !== undefined) {
+    const [message, at] = REFUSED[work.refused]
+    refuse(work.refused, `${name}: ${message}`, at)
     return done(None)
   }
-  const pass = setup.passes.find(
-    (p) => p.type === LASER_PASS && p.targets.some((t) => t.op === op.id),
-  )
+  const noHead = plan.machine.andThen((m) => m.laser).isNone()
+  // without a laser its spot and presets are not known either: say the cause, not what follows
+  if (drawing.refusal !== undefined && !(noHead && drawing.refusal.rule === 'noInterval')) {
+    const { rule, message, field: at, params } = drawing.refusal
+    refuse(rule, message, at, params)
+    return done(None)
+  }
   if (pass === undefined || !pass.enabled) {
     refuse('untargeted', 'no pass draws this mark', 'passes')
     return done(None)
@@ -244,17 +301,18 @@ function laserMark(
   if (machine.laser.isNone()) {
     refuse(
       'noHead',
-      `${machine.name} has no laser head: add one to the machine (Library › Machines › Laser), or cut ${name} with a V-bit`,
+      `${machine.name} has no laser head: add one to the machine (Library › Machines › Laser), or ${work === undefined ? `cut ${name} with a V-bit` : `remove ${name}`}`,
       'machine',
       { machine: machine.name },
     )
     return done(None)
   }
   const laser = machine.laser.unwrap()
+  const other = work === undefined ? '; use a V-bit' : ''
   if (setup.tile !== undefined || op.tileOf !== undefined)
-    refuse('tiled', `${name}: the laser does not mark a tiled setup yet; use a V-bit`, 'aid')
+    refuse('tiled', `${name}: the laser does not mark a tiled setup yet${other}`, field)
   if (setup.plane !== undefined)
-    refuse('tilted', `${name}: the laser does not mark a tilted setup yet; use a V-bit`, 'aid')
+    refuse('tilted', `${name}: the laser does not mark a tilted setup yet${other}`, field)
   const missing = [
     ...(laser.offset.isNone() ? ['offset'] : []),
     ...(laser.focusBelowNose.isNone() ? ['focusBelowNose'] : []),
@@ -262,7 +320,7 @@ function laserMark(
   if (missing.length > 0)
     refuse(
       'unmeasured',
-      `the ${missing.map((f) => (f === 'offset' ? 'offset' : 'focus height')).join(' and the ')} of ${laser.name} ${missing.length > 1 ? 'were' : 'was'} never measured: the mark would land in the wrong place or out of focus; measure and enter ${missing.length > 1 ? 'them' : 'it'} in the machine`,
+      `the ${missing.map((f) => (f === 'offset' ? 'offset' : 'focus height')).join(' and the ')} of ${laser.name} ${missing.length > 1 ? 'were' : 'was'} never measured: ${work === undefined ? 'the mark' : 'it'} would land in the wrong place or out of focus; measure and enter ${missing.length > 1 ? 'them' : 'it'} in the machine`,
       'machine',
       { missing: missing.join(',') },
     )
@@ -273,7 +331,7 @@ function laserMark(
   if (carried === undefined)
     refuse(
       'noZero',
-      `${name}: ${setup.name} cuts nothing before its laser marks, so no tool has taken Z0: the focus height is unknown`,
+      `${name}: ${setup.name} cuts nothing before the laser, so no tool has taken Z0: the focus height is unknown`,
       'setup',
     )
   else if (carried.stickout === undefined)
@@ -293,11 +351,16 @@ function laserMark(
   const nose = laser.focusBelowNose.unwrap().canonical
   const off: Vec2 = [laser.offset.unwrap().x.canonical, laser.offset.unwrap().y.canonical]
   const lower = (run.passes - 1) * run.zStep
-  const toolOut = aid.toolOut === true
+  const toolOut =
+    work === undefined
+      ? aid?.kind === 'witnessMark' && aid.toolOut === true
+      : pass.params.toolOut === 'on'
   for (const f of wayFindings(plan, setup, {
     name,
     laser,
-    strokes,
+    strokes: ledOut(drawing.probe, fill?.overscan ?? 0),
+    step: drawing.step,
+    field,
     off,
     surface: surface.high,
     noseZ: surface.high + nose - lower,
@@ -311,34 +374,44 @@ function laserMark(
   if (findings.some((f) => f.severity === 'error')) return done(None)
   const focusZ = r4(surface.high + nose - carried.stickout)
   // the nozzle clears what the tool's tip clears: how far it is below the tip (its height over the
-  // focus, or the focus itself while that is not entered)
+  // focus, or the focus itself while that is not entered); always above the focus, or Run could
+  // not tell the two apart and its focus steps would be off (laser-stretch.ts)
   const below = nose - carried.stickout - laser.focusDistance.mapOr(0, (q) => q.canonical)
   const { clearance } = setupWorkholding(setup, plan)
-  const travelZ = r4(Math.max(clearance, clearance + below, focusZ))
+  const travelZ = r4(Math.max(clearance, clearance + below, focusZ + FOCUS_RAISE_MM))
   const zero = setupZero(plan, setup, port)
-  const toolpath = markToolpath(op.id, machine, carried, run, {
+  const toWcs = (p: Vec2): Vec2 => [r4(p[0] - zero[0] - off[0]), r4(p[1] - zero[1] - off[1])]
+  const toolpath = laserToolpath(op.id, pass.type, machine, carried, run, {
     focusZ,
     travelZ,
-    strokes: strokes.map(
-      (s) =>
-        s.map((p): Vec2 => [r4(p[0] - zero[0] - off[0]), r4(p[1] - zero[1] - off[1])]) as [
-          Vec2,
-          Vec2,
-        ],
-    ),
+    // a mark's strokes keep their order in every pass, other work runs back along itself
+    order: work === undefined ? 'kept' : 'back',
+    paths: drawing.paths.map((p) => {
+      const points = p.points.map(toWcs)
+      if (p.lead === 0) return { points, closed: p.closed }
+      const [a, b] = ledOut([[p.points[0]!, p.points.at(-1)!]], p.lead)[0]!
+      return { points, closed: p.closed, from: toWcs(a), to: toWcs(b) }
+    }),
   })
-  // its reach on the machine, as the milled toolpaths' (the spindle axis moves by the offset)
-  const flat = toolpath.passes.flatMap((p) =>
-    p.moves.flatMap((m) => (m.kind === 'drill' ? [] : [m.to])),
-  )
-  const bound = (f: (...v: number[]) => number) => [0, 1].map((k) => f(...flat.map((p) => p[k]!)))
+  // its reach on the machine, as the milled toolpaths' (the spindle axis moves by the offset),
+  // the dark runs beside the lines included
+  const lo: [number, number, number] = [Infinity, Infinity, Infinity]
+  const hi: [number, number, number] = [-Infinity, -Infinity, -Infinity]
+  for (const p of toolpath.passes)
+    for (const m of p.moves) {
+      if (m.kind === 'drill') continue
+      for (const k of [0, 1, 2] as const) {
+        lo[k] = Math.min(lo[k], m.to[k])
+        hi[k] = Math.max(hi[k], m.to[k])
+      }
+    }
   findings.push(
     ...toolpathReachFindings(machine, setup, zero, [
       {
         planOperationId: op.id,
         label: name,
-        lo: bound(Math.min),
-        hi: bound(Math.max),
+        lo: lo.slice(0, 2),
+        hi: hi.slice(0, 2),
       },
     ]),
     ...zHeadroomFindings(machine, {
@@ -350,7 +423,7 @@ function laserMark(
           planOperationId: op.id,
           toolName: `${laser.name} over ${carried.name}`,
           stickout: carried.stickout,
-          zMin: Math.min(...flat.map((p) => p[2])),
+          zMin: lo[2],
           laser: true,
         },
       ],
@@ -367,6 +440,8 @@ function laserMark(
       tool: carried,
       toolOut,
       strokes,
+      ...(work === undefined ? {} : { work }),
+      ...(fill === undefined ? {} : { fill }),
       surfaceZ: surface.high,
       focusZ,
       travelZ,
@@ -375,6 +450,38 @@ function laserMark(
   )
 }
 
+/** Why a laser pass can't be drawn whatever the laser is (passes/laser.ts), and its field. */
+const REFUSED: Readonly<Record<NonNullable<LaserWork['refused']>, readonly [string, string]>> = {
+  cutToo: [
+    'it is milled too, which takes the drawn line away: switch one of the passes off',
+    'passes',
+  ],
+  throughFill: [
+    'the pocket goes through, so there is no floor to draw on: switch its cut off',
+    'passes',
+  ],
+  keepsCut: [
+    'other operations start from its cut, so the laser cannot take its place: cut it, or change them in the design',
+    'passes',
+  ],
+}
+
+/** mm: how far inside a fill's area its surface is read; under half its shortest line. */
+const EDGE = 0.004
+
+/** The lines longer by `d` at both ends: the dark run of the overscan (shorter by a negative one). */
+const ledOut = (lines: readonly Segment[], d: number): readonly Segment[] =>
+  d === 0
+    ? lines
+    : lines.map(([a, b]) => {
+        const l = Math.hypot(b[0] - a[0], b[1] - a[1])
+        const u: Vec2 = [((b[0] - a[0]) / l) * d, ((b[1] - a[1]) / l) * d]
+        return [
+          [a[0] - u[0], a[1] - u[1]],
+          [b[0] + u[0], b[1] + u[1]],
+        ]
+      })
+
 const r2 = (v: number) => Math.round(v * 100) / 100
 const r4 = (v: number) => Math.round(v * 1e4) / 1e4 || 0
 
@@ -382,10 +489,10 @@ const r4 = (v: number) => Math.round(v * 1e4) / 1e4 || 0
 export const laserStrokes = (
   aid: Parameters<typeof markEnds>[0],
   size: readonly [number, number],
-): readonly (readonly [Vec2, Vec2])[] => onStock(markStrokes(aid), size)
+): readonly Segment[] => onStock(markStrokes(aid), size)
 
 /** A spot is a cross of its size, a line one stroke (setup frame). */
-function markStrokes(aid: Parameters<typeof markEnds>[0]): readonly (readonly [Vec2, Vec2])[] {
+function markStrokes(aid: Parameters<typeof markEnds>[0]): readonly Segment[] {
   const [a, b] = markEnds(aid)
   if (isLineMark(aid)) return [[a, b]]
   const h = markDiameter(aid) / 2
@@ -405,31 +512,16 @@ function markStrokes(aid: Parameters<typeof markEnds>[0]): readonly (readonly [V
  * The parts of the strokes on the stock's up face: a line runs past the edge for a V-bit's notch,
  * the beam stops there and never reaches the base beside the stock.
  */
-function onStock(
-  strokes: readonly (readonly [Vec2, Vec2])[],
+const onStock = (
+  strokes: readonly Segment[],
   size: readonly [number, number],
-): readonly (readonly [Vec2, Vec2])[] {
-  return strokes.flatMap(([a, b]) => {
-    let [t0, t1] = [0, 1]
-    for (const k of [0, 1] as const) {
-      const d = b[k] - a[k]
-      if (d === 0) {
-        if (a[k] < 0 || a[k] > size[k]) return []
-        continue
-      }
-      const [u, v] = [-a[k] / d, (size[k] - a[k]) / d]
-      t0 = Math.max(t0, Math.min(u, v))
-      t1 = Math.min(t1, Math.max(u, v))
-    }
-    const at = (t: number): Vec2 => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
-    return t1 - t0 > 1e-6 ? [[t0 === 0 ? a : at(t0), t1 === 1 ? b : at(t1)] as const] : []
-  })
-}
+): readonly Segment[] =>
+  strokes.flatMap((x) => [clipSegment(x, size)].filter((c) => c !== undefined))
 
-/** Points along the strokes, 0.5 mm apart or closer. */
-function samples(strokes: readonly (readonly [Vec2, Vec2])[]): Vec2[] {
+/** Points along the strokes, `step` apart or closer. */
+function samples(strokes: readonly Segment[], step: number): Vec2[] {
   return strokes.flatMap(([a, b]) => {
-    const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.5))
+    const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / step))
     return Array.from({ length: n + 1 }, (_, i): Vec2 => [
       a[0] + ((b[0] - a[0]) * i) / n,
       a[1] + ((b[1] - a[1]) * i) / n,
@@ -444,29 +536,67 @@ function samples(strokes: readonly (readonly [Vec2, Vec2])[]): Vec2[] {
 function surfaceAt(
   plan: LoadedPlan,
   setup: SetupDTO,
-  strokes: readonly (readonly [Vec2, Vec2])[],
+  strokes: readonly Segment[],
+  step: number,
   port: Region2dPort | undefined,
 ): { high: number; low: number } {
-  const depths = cutDepths(plan, setup, port)
-  const at = samples(strokes).map(
-    (p) => -(depths.find((d) => clearedAt(plan, setup, p, 0, d, port)) ?? 0) || 0,
-  )
-  return at.length === 0 ? { high: 0, low: 0 } : { high: Math.max(...at), low: Math.min(...at) }
+  const at = samples(strokes, step)
+  if (at.length === 0) return { high: 0, low: 0 }
+  const areas = cutAreas(plan, setup, port)
+  let high = -Infinity
+  let low = Infinity
+  for (const p of at) {
+    const z = -(areas.find((a) => a.rings === undefined || within(p, a.rings))?.depth ?? 0) || 0
+    high = Math.max(high, z)
+    low = Math.min(low, z)
+  }
+  return { high, low }
 }
 
-/** The depths the setup's facings and pockets go to from its up face, deepest first. */
-function cutDepths(plan: LoadedPlan, setup: SetupDTO, port: Region2dPort | undefined): number[] {
+/**
+ * What the setup's facings and pockets take from its up face, deepest first: the area (setup
+ * frame, holes as rings of their own; undefined: the whole face) and the depth.
+ */
+function cutAreas(
+  plan: LoadedPlan,
+  setup: SetupDTO,
+  port: Region2dPort | undefined,
+): { depth: number; rings: readonly (readonly Vec2[])[] | undefined }[] {
   const dir = setupDirection(setup)
-  const depths = (partGeometry(plan, port)?.operations ?? []).flatMap((g) =>
-    (g.direction ?? '+z') !== dir
-      ? []
-      : g.kind === 'facing'
-        ? [g.depth]
-        : g.kind === 'pocket' && g.roughing !== true
-          ? [g.depth - g.onZ]
-          : [],
-  )
-  return [...new Set(depths.filter((d) => d > 1e-9))].sort((a, b) => b - a)
+  const place = faceToSetup(plan, setup, dir)!
+  type Area = ReturnType<typeof cutAreas>[number]
+  return (partGeometry(plan, port)?.operations ?? [])
+    .flatMap((g): Area[] => {
+      if ((g.direction ?? '+z') !== dir) return []
+      if (g.kind === 'facing' && g.region === undefined)
+        return [{ depth: g.depth, rings: undefined }]
+      const pocket = g.kind === 'pocket' && g.roughing !== true ? pocketRegion(g) : undefined
+      const o = g.kind === 'facing' ? shapeOutline(g.region!) : undefined
+      const region = pocket?.region ?? (o?.kind === 'region' ? o.region : undefined)
+      if (region === undefined) return []
+      return [
+        {
+          depth: pocket === undefined ? (g as { depth: number }).depth : pocket.depth - pocket.onZ,
+          rings: regionLoops(region).map((l) =>
+            flattenLoop(l, 'grow').points.map((p) => place([p[0], p[1]])),
+          ),
+        },
+      ]
+    })
+    .filter((a) => a.depth > 1e-9)
+    .sort((a, b) => b.depth - a.depth)
+}
+
+/** Whether `p` is inside the rings (even-odd: not in a hole). */
+function within(p: Vec2, rings: readonly (readonly Vec2[])[]): boolean {
+  let inside = false
+  for (const r of rings)
+    for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+      const [a, b] = [r[i]!, r[j]!]
+      if (a[1] > p[1] !== b[1] > p[1])
+        if (p[0] < ((b[0] - a[0]) * (p[1] - a[1])) / (b[1] - a[1]) + a[0]) inside = !inside
+    }
+  return inside
 }
 
 interface ParamsError {
@@ -559,7 +689,7 @@ function carriedTool(plan: LoadedPlan, setup: SetupDTO): CarriedTool | undefined
   const isCut = cutTest(plan.dto.design.part)
   const byId = new Map(setup.operations.map((o) => [o.id, o]))
   for (const p of orderedPasses(setup).toReversed()) {
-    if (p.type === LASER_PASS || !p.enabled) continue
+    if (isLaserType(p.type) || !p.enabled) continue
     const op = byId.get(p.targets.at(-1)?.op ?? '')
     if (op === undefined || isCut(op)) continue
     const snapshotId = p.tool ?? op.tool
@@ -593,7 +723,11 @@ function knownStickout(op: PlanOperationDTO, tool: Tool): number | undefined {
 export interface Way {
   readonly name: string
   readonly laser: Laser
-  readonly strokes: readonly (readonly [Vec2, Vec2])[]
+  readonly strokes: readonly Segment[]
+  /** How far apart the strokes and their checked points may be (mm); default 0.5. */
+  readonly step?: number
+  /** The field of its findings; default a mark's aid. */
+  readonly field?: string
   readonly off: Vec2
   readonly surface: number
   /** The nose and the nozzle at the lowest pass (mm above the stock's up face). */
@@ -612,7 +746,10 @@ export interface Way {
 export function wayFindings(plan: LoadedPlan, setup: SetupDTO, w: Way): Finding[] {
   const out: Finding[] = []
   const { margin, noseRadius, moduleRadius } = LASER_CLEARANCE
-  const at = samples(w.strokes)
+  const step = w.step ?? 0.5
+  const at = samples(w.strokes, step)
+  // a coarser look keeps more distance
+  const more = step - 0.5
   const spindle = at.map((p): Vec2 => [p[0] - w.off[0], p[1] - w.off[1]])
   const tipZ = w.noseZ - w.stickout
   const [L, W] = setupXY(setup, stockSizeOf(plan))
@@ -622,8 +759,8 @@ export function wayFindings(plan: LoadedPlan, setup: SetupDTO, w: Way): Finding[
     ps.some((p) => p[0] > -r && p[0] < L + r && p[1] > -r && p[1] < W + r)
   /** The highest surface of the stock, or the base beside it, under a body. */
   const under = (ps: readonly Vec2[], r: number) =>
-    overStock(ps, r + margin) ? -faced : -thickness
-  const base = { code: 'plan.laser', severity: 'error', field: 'aid' } as const
+    overStock(ps, r + margin + more) ? -faced : -thickness
+  const base = { code: 'plan.laser', severity: 'error', field: w.field ?? 'aid' } as const
   if (!w.toolOut) {
     const low = under(spindle, w.tool.radius)
     const longest = r2(Math.floor((w.noseZ - low - margin) * 10) / 10)
@@ -669,14 +806,14 @@ export function wayFindings(plan: LoadedPlan, setup: SetupDTO, w: Way): Finding[
     const hit = bodies.find(
       (b) =>
         prism.zMax + margin > b.z + 1e-9 &&
-        b.ps.some((p) => near(p, prism.footprint, b.r + margin)),
+        b.ps.some((p) => near(p, prism.footprint, b.r + margin + more)),
     )
     if (hit === undefined) continue
     const item = names.get(prism.itemId) ?? 'the workholding'
     out.push({
       ...base,
       rule: 'clampInTheWay',
-      message: `${w.name}: ${hit.what} at Z ${r2(hit.z)} mm would come within ${margin} mm of ${item} (top at Z ${r2(prism.zMax)} mm): move the mark or the item`,
+      message: `${w.name}: ${hit.what} at Z ${r2(hit.z)} mm would come within ${margin} mm of ${item} (top at Z ${r2(prism.zMax)} mm): move the ${w.field === undefined || w.field === 'aid' ? 'mark or the ' : ''}item`,
       params: {
         setupId: setup.id,
         itemId: prism.itemId,
@@ -687,13 +824,15 @@ export function wayFindings(plan: LoadedPlan, setup: SetupDTO, w: Way): Finding[
       },
     })
   }
-  if (w.nozzleZ.isNone() && holding.prisms.length > 0)
+  // (a surface below the stock's top: the module may reach into a pocket)
+  const deep = w.surface < -faced - 0.05
+  if (w.nozzleZ.isNone() && (holding.prisms.length > 0 || deep))
     out.push({
       ...base,
       severity: 'warning',
       field: 'machine',
       rule: 'nozzleUnchecked',
-      message: `the distance from the nozzle of ${w.laser.name} to its focus is not entered: the laser module is not checked against the workholding`,
+      message: `the distance from the nozzle of ${w.laser.name} to its focus is not entered: the laser module is not checked against ${deep ? 'the stock around it' : 'the workholding'}`,
       params: { setupId: setup.id },
     })
   return out
@@ -730,32 +869,51 @@ function near(p: Vec2, f: Footprint, r: number): boolean {
   return inside || distance < r
 }
 
+/** A run of the beam in the setup's WCS, the spindle axis; `from` and `to`: its dark ends. */
+interface WcsPath extends Pick<LaserPath, 'points' | 'closed'> {
+  readonly from?: Vec2
+  readonly to?: Vec2
+}
+
+const backwards = (p: WcsPath): WcsPath => ({
+  ...p,
+  points: p.points.toReversed(),
+  ...(p.from === undefined || p.to === undefined ? {} : { from: p.to, to: p.from }),
+})
+
 /**
- * The moves of one mark: over it at the travel height, down to the focus, each stroke as a feed
- * and the way between strokes as a rapid (dark), every pass `zStep` lower, and up again. A Z move
- * is always a rapid: a feed along Z would burn at a standstill.
+ * The moves of one mark or laser pass: over it at the travel height, down to the focus, each run
+ * of the beam as feeds and the way between runs as a rapid (dark), every pass `zStep` lower, and
+ * up again. Feeds with the role `cut` burn; a fill's line has a dark feed (`leadIn`, `leadOut`:
+ * S0) before and after it. A Z move is always a rapid: a feed along Z would burn at a standstill.
  */
-function markToolpath(
+function laserToolpath(
   planOperationId: string,
+  passId: string,
   machine: Machine,
   tool: CarriedTool,
   run: LaserParams,
   at: {
     readonly focusZ: number
     readonly travelZ: number
-    readonly strokes: readonly (readonly [Vec2, Vec2])[]
+    readonly order: 'kept' | 'back'
+    readonly paths: readonly WcsPath[]
   },
 ): Toolpath {
   const xyz = (p: Vec2, z: number): Vec3 => [p[0], p[1], z]
   const passes: Pass[] = []
-  let last: Vec2 = at.strokes[0]![0]
+  // every second pass runs back: the way to the next run stays short
+  const back =
+    at.order === 'kept'
+      ? at.paths.map(backwards)
+      : at.paths.toReversed().map((p) => (p.closed ? p : backwards(p)))
+  let last: Vec2 | undefined
   for (let k = 0; k < run.passes; k++) {
     const z = r4(at.focusZ - k * run.zStep)
     const moves: Move[] = []
-    at.strokes.forEach((s, i) => {
-      // every second pass runs back: the way to the next stroke stays short
-      const [from, to] = k % 2 === 0 ? s : [s[1], s[0]]
-      if (k === 0 && i === 0)
+    ;(k % 2 === 0 ? at.paths : back).forEach((p, i) => {
+      const from = p.from ?? p.points[0]!
+      if (last === undefined)
         moves.push({ kind: 'rapid', to: xyz(from, at.travelZ), role: 'traverse' })
       else if (from[0] !== last[0] || from[1] !== last[1])
         moves.push({
@@ -765,12 +923,19 @@ function markToolpath(
         })
       if (i === 0 && (k === 0 || run.zStep > 0))
         moves.push({ kind: 'rapid', to: xyz(from, z), role: 'approach' })
-      moves.push({ kind: 'line', to: xyz(to, z), feed: run.speed, role: 'cut' })
-      last = to
+      last = from
+      const feed = (to: Vec2, role: 'leadIn' | 'cut' | 'leadOut') => {
+        if (last![0] === to[0] && last![1] === to[1]) return
+        moves.push({ kind: 'line', to: xyz(to, z), feed: run.speed, role })
+        last = to
+      }
+      if (p.from !== undefined) feed(p.points[0]!, 'leadIn')
+      for (const q of p.points.slice(1)) feed(q, 'cut')
+      if (p.to !== undefined) feed(p.to, 'leadOut')
     })
     if (k === run.passes - 1)
-      moves.push({ kind: 'rapid', to: xyz(last, at.travelZ), role: 'retract' })
-    passes.push({ kind: 'finish', passId: LASER_PASS, moves })
+      moves.push({ kind: 'rapid', to: xyz(last!, at.travelZ), role: 'retract' })
+    passes.push({ kind: 'finish', passId, moves })
   }
   const rates = [
     machine.maxFeedRate.x.canonical,

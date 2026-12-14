@@ -39,8 +39,22 @@ export const PASS_TYPES = [
   // DF234 LZ4: a witness mark by the laser head, after everything the spindle cuts in the setup
   // (docs/modes/alignment.md#laser-witness-marks)
   'laserMark',
+  // LZ6: an operation's lines or outline, and the hatch of its area, by the laser head
+  // (docs/modes/laser-passes.md)
+  'laserLine',
+  'laserFill',
 ] as const
 export type PassType = (typeof PASS_TYPES)[number]
+
+/** The laser passes of a design operation (docs/modes/laser-passes.md), not a witness mark's. */
+export const LASER_WORK_TYPES = ['laserLine', 'laserFill'] as const
+export type LaserWorkType = (typeof LASER_WORK_TYPES)[number]
+export const isLaserWorkType = (t: string): t is LaserWorkType =>
+  (LASER_WORK_TYPES as readonly string[]).includes(t)
+
+/** Every pass the laser head draws: after everything the spindle cuts in its setup. */
+export const isLaserType = (t: string): t is LaserWorkType | 'laserMark' =>
+  t === 'laserMark' || isLaserWorkType(t)
 
 /**
  * PW14: the own-tool surface passes, machined as their own operation `<op>_<type>`: the
@@ -121,7 +135,7 @@ export type MarkParams = { readonly kind: 'mark' }
  * A laser mark's params are resolved in its own lane (`laserMark`, plan/laser-marks.ts), never by
  * a toolpath generator: it has no tool.
  */
-export type LaserMarkParams = { readonly kind: 'laserMark' }
+export type LaserMarkParams = { readonly kind: 'laser' }
 /** PW14: a decorative pass's resolved params (its seed included). */
 export type DecorParams = DecorStrategy
 
@@ -162,6 +176,8 @@ export type DerivedPass =
   | PassOf<'slope', DecorParams>
   | PassOf<'skin', SkinParams>
   | PassOf<'laserMark', LaserMarkParams>
+  | PassOf<'laserLine', LaserMarkParams>
+  | PassOf<'laserFill', LaserMarkParams>
 
 export type PassOfType<T extends PassType> = Extract<DerivedPass, { type: T }>
 

@@ -7,7 +7,7 @@
 import { useState } from 'react'
 import type { PlanWarning } from '../../../../../core/plan/checks'
 import { isCutType, ownsTool } from '../../../../../core/plan/passes/fields'
-import { isDecorType } from '../../../../../core/plan/passes/model'
+import { isDecorType, isLaserType } from '../../../../../core/plan/passes/model'
 import { skinPlanOperationId } from '../../../../../core/plan/passes/skin'
 import type { PassArg } from '../../../../../core/plan/passes/edit'
 import { operationPasses, type FlatOperation } from '../../../../../core/plan/passes/persisted'
@@ -120,13 +120,18 @@ export function PresetsTab({
     pass === undefined
       ? []
       : passPresets(plan, toolSnapshot, pass.type, lib.candidates, now, view?.kind)
-  if (pass === undefined || pass.type === 'mark')
+  // a laser pass's presets are the machine's, in the Passes tab
+  if (pass === undefined || pass.type === 'mark' || isLaserType(pass.type))
     return (
       <InspectorGroup title={w.presets}>
         <LabelInfo
           className={styles['muted']}
           label={planMessages.about(w.noParams)}
-          info={planTip('presets', w.noParamsHint)}
+          info={
+            pass !== undefined && isLaserType(pass.type)
+              ? planTip('laserPasses', w.laserPresetsHint)
+              : planTip('presets', w.noParamsHint)
+          }
         >
           {w.noParams}
         </LabelInfo>

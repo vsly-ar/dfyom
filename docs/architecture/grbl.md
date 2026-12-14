@@ -122,7 +122,22 @@ M5
 - **Offset:** in the coordinates. No `G55` and no `G10`.
 - **Surface maps** leave the laser's part as it is; a program with laser marks has **no air pass** (`run.airPass`, rule `airPassHead`) and does not **start at a mark** (`plan.check`, rule `laserStart`): the cut before it gives Z0.
 - **Without laser marks** the output is unchanged, byte for byte.
-- **Other senders** do not know the marker: they would run the marks with `$32=0` ([DF792](../plans/hardening.md#intake-user-feedback-goes-here)).
+- **Fills** ([laser-passes.md](../modes/laser-passes.md#the-hatch)) write their overscan as `G1 … S0` before and after each line. A laser feed may therefore say `S0`, never no `S`.
+- **Travel height:** one for the whole laser part, the highest its drawings need, at least 2 mm above every focus (DF830): Run's [Focus here](../modes/run-laser.md#laser-steps) takes every lower height for a focus. From the stop that takes the tool out, or else the first marker, no Z beside the work is below it: the module's nozzle may hang lower than the tool's tip, so the milling's clearance says nothing about it.
+- **Other senders** do not know the marker and would run this part with the spindle: they get [split files](#split-files).
+
+### Split files
+
+A saved export never holds the head change (DF234 LZ6, DF792). `splitAtLaser` (`src/core/post/laser-split.ts`) writes the program of a setup with laser work as two files, each posted by itself:
+
+- **`<stem>.nc`**: everything up to the laser. Ends with `M30`; the stop that takes the tool out is not in it.
+- **`<stem>-laser.nc`** (`laserFilePath`): the setup header, then `LASER FILE` comments: after which file it runs, the spindle off and glasses on, the tool out when the pass asks for it, where Z0 was last taken, and the setting lines to send before and after. Then the laser's part, with every mode stated again; its first Z move goes to the laser's travel height, never to the milling's clearance, as the module may be mounted only after the milling.
+
+**Settings** are comments and fields of the result (`sendBefore`, `sendAfter`), never lines of the program: GRBL takes `$` only when idle. Before: `$32=1`, `$30`, `$31` from the laser's `control`. After: the spindle's `$30`, `$31`, then `$32=0` last, as [Run's own switch](../modes/run-laser.md#the-switch). For a manual spindle the machine does not know the range: the header says to note your own.
+
+Run is not affected: it runs the plan and switches by itself. There is no option for one file, and no `laser.switching` setting ([§ 3.4](../plans/proposal-laser.md#34-manual-fallback) had one): no case needs it.
+
+Without `confirm` an existing laser file refuses the milling file too, so no half of an export is written (`ExportFiles.write`, `free`). Not handled: when the laser work is removed later, the old `-laser` file stays.
 
 ### Export checks
 
@@ -291,7 +306,7 @@ exportPlan(doc: ProjectDoc, planId: string, services: Pick<Services, 'workers' |
 PlanExport = ProgramExport & { setupId: string, regenerated: string[], softLimitChecked: boolean }
 
 plan.export { planId, setupId?, target /* file or folder */, confirm = false }   // effect command
-  → { filePath, setupId, lines /* count */, stats, warnings /* plan.stockChanged (DF702), plan.machine, plan.travel.engagement */, softLimitChecked, softLimitNote?, travelFit?, regenerated, linksNote? }
+  → { filePath, setupId, laserFile? /* { filePath, lines, stats, sendBefore, sendAfter }: § Split files */, lines /* count */, stats, warnings /* plan.stockChanged (DF702), plan.machine, plan.travel.engagement */, softLimitChecked, softLimitNote?, travelFit?, regenerated, linksNote? }
 ```
 
 1. **Checks before any generator runs:** the plan exists, its status allows export (every status but `archived`: `plan.status`), it has a machine copy (`post.noMachine`), the setup is known (**one program per setup**, v0.2 task E2: `setupId` names it and may be left out only when the plan has one setup, else `plan.setup` rule `setupRequired`; an unknown id `input.malformed` rule `unknownSetup`; [plan-v0.2.md](../modes/plan-v0.2.md#implementation-task-e2)), `planOperationInputs` has no error findings for the setup's operations (`plan.check`/`plan.order`), and the setup has at least one operation (`plan.check`, rule `empty`). Every error from `exportPlan` carries a `plan.export` context frame with `planId` (and `planOperationId` for a generator error).

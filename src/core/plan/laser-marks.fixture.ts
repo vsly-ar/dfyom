@@ -1,6 +1,7 @@
 // Test-only: the two-sided test part on a machine with a laser head, with laser witness marks in
 // its first setup for the second one. Not app code. Doc: docs/modes/alignment.md#laser-witness-marks
 import { feed, len, libraryInput, machineValues, num, watt } from '../library/library.fixture'
+import type { Services } from '../commands/context'
 import type { LaserDTO } from '../library/laser.dto'
 import type { PlanDTO } from './plan.dto'
 import { planSetup, type PlanSetup } from './plan.fixture'
@@ -46,6 +47,9 @@ export interface LaserPlan {
 
 export async function laserPlan(
   opts: {
+    services?: Partial<Services>
+    /** Design operations of the test's own, before the plan is made. */
+    design?: (s: PlanSetup) => Promise<unknown>
     /** Overrides of the laser; null: no laser. */
     laser?: Over | null
     machine?: object
@@ -57,8 +61,9 @@ export async function laserPlan(
     marks?: boolean
   } = {},
 ): Promise<LaserPlan> {
-  const s = await planSetup()
+  const s = await planSetup(opts.services === undefined ? {} : { services: opts.services })
   await s.run('design.facing.add', { partId: s.partId, on: 'stock.bottom', depth: '0.5' })
+  await opts.design?.(s)
   await s.run('project.apply', {})
   const { kind: _, ...values } = machineValues()
   const laser =
@@ -133,5 +138,58 @@ export async function laserPlan(
           .map((f) => f.rule),
       ),
     ],
+  }
+}
+
+export interface LaserWorkPlan extends LaserPlan {
+  /** The setup of the test part's top: its pocket, outline, facing and line. */
+  readonly topId: string
+  /** Plan operation of the top setup by design operation. */
+  readonly op: Readonly<Record<string, string>>
+  /** `plan.operation.update` of one operation's passes. */
+  passes(design: string, ...passes: object[]): Promise<unknown>
+}
+
+/**
+ * The same part and machine for the laser's passes (docs/modes/laser-passes.md): every operation
+ * with a stickout of 30 mm, a V line (line1) on the faced top, and a 0.1 mm spot.
+ */
+export async function laserWorkPlan(
+  opts: Parameters<typeof laserPlan>[0] = {},
+): Promise<LaserWorkPlan> {
+  const p = await laserPlan({
+    marks: false,
+    ...opts,
+    laser: opts.laser === null ? null : { spotSize: len('0.1'), ...opts.laser },
+    design: async (s) => {
+      await s.run('design.line.add', {
+        partId: s.partId,
+        on: 'facing1.floor',
+        paths: [{ segment: { start: ['35', '12'], end: ['65', '12'] } }],
+        depth: '0.5',
+      })
+      await opts.design?.(s)
+    },
+  })
+  const top = p.plan().setups[1]!
+  for (const o of top.operations)
+    await p.s.run('plan.operation.update', {
+      planId: p.planId,
+      planOperationId: o.id,
+      stickout: '30',
+    })
+  const op = Object.fromEntries(
+    top.operations.flatMap((o) => o.designOperationIds.map((d) => [d, o.id])),
+  )
+  return {
+    ...p,
+    topId: top.id,
+    op,
+    passes: (design, ...passes) =>
+      p.s.run('plan.operation.update', {
+        planId: p.planId,
+        planOperationId: op[design]!,
+        passes,
+      }),
   }
 }

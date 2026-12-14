@@ -1,0 +1,81 @@
+# Plan: laser passes
+
+Status: implemented (hardening [DF234](../plans/hardening.md#intake-user-feedback-goes-here), slice LZ6 of [proposal-laser.md](../plans/proposal-laser.md#7-slices)) · The other laser pass, the witness mark: [alignment.md § Laser witness marks](alignment.md#laser-witness-marks) · The program: [grbl.md § Laser marks](../architecture/grbl.md#laser-marks), [§ Split files](../architecture/grbl.md#split-files) · The run: [run-laser.md](run-laser.md) · Code: `src/core/plan/passes/laser.ts` (model), `src/core/plan/laser-work.ts` (what is drawn), `src/core/geometry/hatch.ts`, `src/core/plan/laser-marks.ts` (the laser's lane: power, checks, toolpath)
+
+Two pass types draw a design operation with the machine's laser head: `laserLine` follows its lines, `laserFill` hatches its area. They share one lane with the witness marks: the same checks, strokes, post blocks and Run steps. Nothing here is a second way to do the same thing.
+
+## Model
+
+| Operation          | Pass        | Draws                                                                              |
+| ------------------ | ----------- | ---------------------------------------------------------------------------------- |
+| `line`             | `laserLine` | Its paths                                                                          |
+| `profile`          | `laserLine` | Its outline itself, not offset by a tool radius                                    |
+| `pocket`, `facing` | `laserFill` | The area without its islands; a facing without a region: the stock's whole up face |
+| Any other, a slope | –           | Not offered (a sloped floor would leave the focus)                                 |
+
+- **Stored:** the pass with its type and params, nothing else. At most one per operation; no tool, no feeds row.
+- **In the machining view** (`machiningDTO` → `expandLasers`) each enabled one is an operation of the laser's lane, with `laser: LaserWork`: `<op>_laserFill` beside the cut, or the operation itself instead of it. Like a mark it is in `setup.operations` but not in `LoadedPlan.operations`, so no tool run, stock or milled toolpath depends on it.
+- **Order:** after everything the spindle cuts in its setup, with the marks, in the order of the passes. One switch of the head per setup.
+- **Already cut** ([DF694](run-operations.md#the-same-piece-or-a-new-one-hardening-df694)): a run never marks a drawn operation as cut. An operation already cut is not drawn on again.
+
+### Instead of the cut
+
+`laserLine` always takes the place of the cut: a milled line is gone. `laserFill` draws on the floor when the operation is cut, and where the area lies when it is not; a through pocket has no floor, so there it only replaces.
+
+- Adding or enabling a pass that replaces switches the cutting pass off; enabling the cut switches the laser pass off. Switching a replacing laser pass off brings the cut back: an operation is never silently without both (rule `lastCut` as before).
+- The design unit leaves the part of the machining view (`LoadedPlan.uncut` keeps it for the drawing), so the simulation and later operations do not count on material that is still there. When another operation starts from that cut, the pass is refused (`keepsCut`).
+- Its tool is in no tool run, no tool change and no stickout run (`drawnOperations`, `unmilledTest`).
+
+## Parameters
+
+| Param                    | Pass | Default                                   | Notes                                                                                                         |
+| ------------------------ | ---- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `laserPreset`            | both | –                                         | A preset of the plan's machine. An entered value wins over it                                                 |
+| `power`, `speed`         | both | the preset's                              | Without either: `noParams`. DFYOM suggests none for a material; the [Grid](run-laser-calibration.md) finds it |
+| `passes`, `zStepPerPass` | both | the preset's, else 1 and 0                | As a mark's. Every second pass runs back along the drawing                                                    |
+| `toolOut`                | both | off                                       | The fix of `toolInTheWay`, as a mark's                                                                        |
+| `lineInterval`           | fill | the preset's, else the laser's `spotSize` | Neither: `noInterval`                                                                                         |
+| `angle`                  | fill | the preset's, else 0°                     | Direction of the lines, from X                                                                                |
+| `overscan`               | fill | 1 mm                                      | Dark run before and after each line                                                                           |
+| `bothWays`               | fill | on                                        | Off: every line burns in the same direction                                                                   |
+| `outline`                | fill | off                                       | Also burns the edge, after the lines                                                                          |
+
+## The hatch
+
+- **Area:** half a spot inside the edge, so the burnt line ends at it. Each separate piece has its own rings; even-odd, so islands stay free.
+- **Lines** lie on a raster of `interval` centred on the area, so an interval larger than the area still gives one line. A line is cut where the area is, and stops at the stock's edge.
+- **Order:** neighbouring lines of one column first, then the nearest next column: a ring around a hole is filled one side after the other, not across the hole at every row.
+- **Overscan:** `G1` with `S0` before and after the line at its feed, so the beam is on at full speed only. Links between lines are dark `G0` (the proposal had `G1 S0`: slower, and `G0` is dark by itself in laser mode).
+- **Limit:** 40,000 lines in a pass (`LASER_STROKES_MAX`), else `tooDense`, found before the lines are made.
+
+## Checks
+
+Those of the [marks](alignment.md#laser-mark-checks), findings `plan.laser`, plus:
+
+| Rule                          | When                                                               |
+| ----------------------------- | ------------------------------------------------------------------ |
+| `cutToo`, `throughFill`       | The operation is cut too, and the laser can only replace that cut  |
+| `keepsCut`                    | Another operation starts from the cut that the laser would replace |
+| `noInterval`, `laserInterval` | No line interval is known; it is 0 or less                         |
+| `laserOverscan`               | The overscan is below 0                                            |
+| `tooDense`                    | More than 40,000 lines                                             |
+
+The way checks and the travel (`outsideReach`, `plan.machine` `travel`) count the overscan: the head really goes there. The surface under a fill is read along its own lines or, for a dense one, a coarser raster of at least 0.5 mm. A setup whose operations are all drawn has no tool that took Z0 and is refused (`noZero`, [DF831](../plans/hardening.md#intake-user-feedback-goes-here)); so are tiled and tilted setups ([DF790](../plans/hardening.md#intake-user-feedback-goes-here)).
+
+## Run
+
+As the marks: the [head switch](run-laser.md#the-switch), the [safety list](run-laser.md#laser-safety), [Frame, Focus check, Test fire, Start laser](run-laser.md#laser-steps). Frame goes around everything the laser draws in the setup. No air pass, and no start at a laser pass (`airPassHead`, `laserStart`).
+
+The travel height stands at least 2 mm above the focus (DF830), so the steps can always tell the two apart and **Focus here** has room upwards.
+
+## In the views
+
+- **Passes:** "Laser line" and "Laser fill" in **Add pass**, group Laser, only when the plan's machine has a laser head. An operation drawn instead of cut shows the laser as its head, and only the Passes tab.
+- **Decal** (token `--laser`): what the beam burns, on the surface it burns. It grows with the simulation in Plan, and is drawn whole in 3D and in Run. No material is removed.
+- **Drawing:** the beam's path, not the spindle's, without a cut width.
+- **Time:** the laser's toolpath is timed by the [planner model](plan-v0.1.md) of every other one, acceleration and `S0` runs included; Plan's estimate and `plan_get`'s `seconds` add it.
+- **Agents:** `plan.pass.*` with the two types; `plan.operation.list` says `laserFill`, the id to ask `plan.toolpath.get` for.
+
+## Testing
+
+`hatch.test.ts` (holes, necks, angles, an interval larger than the area, order), `laser-passes.test.ts` in `src/core/plan` (model, refusals, checks) and in `src/core/post` (goldens, the oracle: the beam is on only inside a drawn stroke, at constant Z; split files), `laser-scene.test.ts`, `LaserPasses.test.tsx`, `e2e/run-laser-passes.e2e.ts` (Plan to a simulated run).

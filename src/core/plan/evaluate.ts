@@ -260,7 +260,8 @@ export function evaluateOperation(
   const setup = aid === undefined ? undefined : setupOf(plan, op.id)
   const hole = setup === undefined ? undefined : aidDrilling(plan, setup, op)
   const ops = hole !== undefined ? [hole] : designOperations(plan, op)
-  const kind: OperationKind = aid?.kind === 'witnessMark' ? 'chamfer' : (ops[0]?.kind ?? 'facing')
+  const kind: OperationKind =
+    aid?.kind === 'witnessMark' ? 'chamfer' : (op.laser?.kind ?? ops[0]?.kind ?? 'facing')
   const tool: Option<Tool> =
     candidate !== undefined
       ? Some(candidate)
@@ -319,7 +320,8 @@ export function evaluateOperation(
       ? markDepthWith(aid, tool.isSome() ? tool.unwrap() : undefined)
       : undefined
   const strategy: ResolvedStrategy =
-    aid?.kind === 'witnessMark'
+    // LZ6: a laser pass's operation has no cut to resolve either
+    aid?.kind === 'witnessMark' || op.laser !== undefined
       ? {
           kind: 'chamfer',
           entry: 'plunge',

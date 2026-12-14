@@ -24,13 +24,14 @@ The Passes tab lists the selected operation's passes in machining order. Each ro
 | Chamfer                                | The bevel along an edge or round a hole.                                                           |
 | Engraving                              | A groove along a line.                                                                             |
 | Witness mark                           | A small V-bit mark for alignment: [[alignment-aids]].                                              |
+| Laser line, Laser fill                 | Nothing: the laser draws a line or fills an area: [[laser-passes]].                                |
 | Texture, Decorative raster, Crosshatch | A pattern in a floor or a faced surface, with its own tool: [[decorative-finishes]].               |
 
 Each pass type has its own [[pass-strategy|strategy]] fields.
 
 ## Switching a pass off
 
-Clear a pass's box to switch it off: it cuts nothing and stays in the list to switch on again. An operation always keeps its cutting pass, so that box cannot be cleared; to leave the whole operation out, switch it [[plan-mode#off-in-this-plan|off in this plan]].
+Clear a pass's box to switch it off: it cuts nothing and stays in the list to switch on again. An operation always keeps its cutting pass, so that box cannot be cleared, unless a [[laser-passes|laser pass]] draws it instead; to leave the whole operation out, switch it [[plan-mode#off-in-this-plan|off in this plan]].
 
 ## Rework
 
@@ -38,7 +39,7 @@ A pocket a run already cut and that was edited since (wider, deeper) is cut agai
 
 ## Adding a pass
 
-**Add pass** offers the default passes the operation no longer has and the optional floor pass, grouped as **Machining**, **Finishing**, **Decorative** and **Drilling**, each pass type with its own icon. A floor pass is offered for pockets and facings, not for a pocket that goes through; so are the [[decorative-finishes|decorative finishes]].
+**Add pass** offers the default passes the operation no longer has and the optional floor pass, grouped as **Machining**, **Finishing**, **Decorative** and **Drilling**, each pass type with its own icon. A machine with a laser head also has **Laser**. A floor pass is offered for pockets and facings, not for a pocket that goes through; so are the [[decorative-finishes|decorative finishes]].
 
 ## Pass order
 

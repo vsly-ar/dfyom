@@ -5,6 +5,7 @@
  * Doc: docs/architecture/grbl.md#plan-export-command; cache: docs/architecture/workers.md#toolpath-cache
  */
 import { z } from 'zod'
+import { laserFilePath } from '../../shared/export-paths'
 import { Err, fail, Ok, type AppResult, type AsyncAppResult } from '../../shared/result'
 import { defineCommand } from '../commands/define'
 import type { JobProgress, Services } from '../commands/context'
@@ -15,13 +16,7 @@ import { pinHoleFindings } from '../plan/pin-holes'
 import { asCutStamps } from '../plan/in-process-stock'
 import { PlanIdSchema, PlanRecordIdSchema, type SetupDTO } from '../plan/plan.dto'
 import { loadPlan, type LoadedPlan } from '../plan/plan'
-import {
-  LASER_PASS,
-  laserMarks,
-  laserMarksOf,
-  millingPlan,
-  type LaserMark,
-} from '../plan/laser-marks'
+import { laserMarks, laserMarksOf, millingPlan, type LaserMark } from '../plan/laser-marks'
 import { setupAlignment, setupAlignmentErrors } from '../plan/alignment'
 import type { Region2dPort } from '../geometry/2d/port'
 import type { SetupHeader } from './program'
@@ -62,6 +57,7 @@ import {
   wholeOperations,
   type MachiningSection,
 } from '../plan/passes/sections'
+import { isLaserType } from '../plan/passes/model'
 import {
   exportProgram,
   type ExportInput,
@@ -72,6 +68,8 @@ import {
   type TravelFit,
 } from './export'
 import { gcodeFileStem } from './file-name'
+import type { PostOptions } from './grbl/post'
+import { splitAtLaser, type LaserSplit } from './laser-split'
 import { MAX_LINE_BYTES, sanitizeComment } from './grbl/format'
 import { machineKeyOf } from '../run/machine-key'
 import { travelBox } from '../run/grbl/envelope'
@@ -148,7 +146,11 @@ export interface ExportFiles {
   write(
     target: string,
     text: string,
-    opts: { readonly confirm: boolean },
+    opts: {
+      readonly confirm: boolean
+      /** Files written right after it: one that exists refuses this one too, without `confirm`. */
+      readonly free?: readonly string[]
+    },
   ): AsyncAppResult<{ readonly filePath: string }>
 }
 
@@ -199,6 +201,8 @@ export interface PlanExportOptions {
   readonly earlier?: EarlierCuts
   /** v0.5 RV10: follow a surface map (`ExportInput.heightMap`, docs/modes/run-surface.md). */
   readonly heightMap?: ExportInput['heightMap']
+  /** DF234 LZ6: laser work as a file of its own too (`PlanExport.split`), for a saved export. */
+  readonly split?: boolean
   /** An air pass (`ExportInput.airPass`, docs/modes/run-air-pass.md); a run's, never a saved file's. */
   readonly airPass?: ExportInput['airPass']
 }
@@ -206,6 +210,11 @@ export interface PlanExportOptions {
 export interface PlanExport extends ProgramExport {
   /** The exported setup (one program per setup). */
   readonly setupId: string
+  /**
+   * DF234 LZ6: the program as two files for senders without DFYOM's head change; only with laser
+   * work (docs/architecture/grbl.md#split-files).
+   */
+  readonly split?: LaserSplit
   /** Plan operations whose toolpath was missing or stale and was generated, in machining order. */
   readonly regenerated: readonly string[]
   /** Whether the soft-limit check ran (only with `workZero`). */
@@ -949,90 +958,89 @@ export async function exportPlan(
       })),
     })
   const holding = setupWorkholding(setup, plan)
-  const exported = exportProgram(
-    {
-      name: plan.dto.name,
-      ...pieceLine(doc, plan.dto.design.part),
-      setup: {
-        name: setup.name,
-        id: setup.id,
-        clearanceHeight: all[0]!.setup.clearanceHeight,
-        // SM-10c: a tilted setup's material below Z0 (the plane); SM-10d: on its fixture
-        stockThickness:
-          all[0]?.setup.tilt === undefined
-            ? setupStockSize(plan.stock, setup).z[1]
-            : all[0].setup.tilt.stock.thickness + (setupFixtureHeight(setup) ?? 0),
-        // DF198 SP3: the toolpaths against the placed stock's reach
-        ...(setup.placement === undefined
-          ? {}
-          : { placement: { at: setup.placement, zero: placementZero(plan, setup, zero) } }),
-        header: {
-          ...setupHeader(
-            plan.setups,
-            setupIndex,
-            {
-              length: plan.stock.length.canonical,
-              width: plan.stock.width.canonical,
-              thickness: plan.stock.thickness.canonical,
-            },
-            maxOverreach(kept.map((i) => reaches[i]!)),
-            headerAlignment(plan, setup, services.region2d),
-            holding.items.length === 0
-              ? undefined
-              : {
-                  // in the WCS like every other coordinate of the program: what the DRO
-                  // shows (DF81, docs/modes/alignment.md S12)
-                  // a device from the user's library is named so the operator picks the right
-                  // clamp (workholding-library.md § Snapshots and persistence); a line too long
-                  // for GRBL names it on the next one instead of being cut
-                  items: holding.items.flatMap((i) => {
-                    const device = deviceLabel(
-                      plan.dto.snapshots,
-                      setup.workholding?.find((w) => w.id === i.id) ?? {},
-                    )
-                    const line = `${i.name}: ${itemSummary(i, programUnits, zero)}`
-                    if (device === undefined) return [line]
-                    const one = `${line} · ${device}`
-                    return sanitizeComment(`Workholding: ${one}`).length <= MAX_LINE_BYTES - 2
-                      ? [one]
-                      : [line, `${i.name} device: ${device}`]
-                  }),
-                  margin: holding.margin,
-                  // DF132 H3: the holder the program was checked with (tool-holder.md#run-mode)
-                  // (H6: only while an operation runs in it; a tool's own holder is its line)
-                  ...plan.machine
-                    .andThen((m) => m.holder)
-                    .filter(() => ownHolder.some((own) => !own))
-                    .mapOr<{ holder?: string }>({}, (h) => ({
-                      holder: holderLine(holderSizes(h), programUnits),
-                    })),
-                },
-          ),
-          ...clampLine(settings),
-          ...setupTiltLines(plan, setup, all[0]?.setup.tilt),
-        },
-      },
-      operations,
-      ...laser.unwrap(),
-      machine: plan.machine,
-      ...(opts.workZero === undefined ? {} : { workZero: opts.workZero }),
-      ...(opts.travelBox === undefined ? {} : { travelBox: opts.travelBox }),
-      ...(exportedFrom === undefined ? {} : { resumeFrom: exportedFrom }),
-      ...(opts.heightMap === undefined ? {} : { heightMap: opts.heightMap }),
-      ...(opts.airPass === undefined ? {} : { airPass: opts.airPass }),
-    },
-    {
-      generator: opts.generator ?? programGenerator(services.appVersion),
-      // a resume always waits at its tool (run-machine.md#section-resume-m5) unless the tool is
-      // still in the spindle (DF226 RO4 keepTool); so does a setup started with another tool in
-      // the spindle (DF208) or with none known (DF712)
-      ...((exportedFrom === undefined || opts.keepTool === true) &&
-      opts.firstToolLoaded !== false &&
-      holdsTool(opts.inSpindle, operations[0]?.tool.key)
+  const input: ExportInput = {
+    name: plan.dto.name,
+    ...pieceLine(doc, plan.dto.design.part),
+    setup: {
+      name: setup.name,
+      id: setup.id,
+      clearanceHeight: all[0]!.setup.clearanceHeight,
+      // SM-10c: a tilted setup's material below Z0 (the plane); SM-10d: on its fixture
+      stockThickness:
+        all[0]?.setup.tilt === undefined
+          ? setupStockSize(plan.stock, setup).z[1]
+          : all[0].setup.tilt.stock.thickness + (setupFixtureHeight(setup) ?? 0),
+      // DF198 SP3: the toolpaths against the placed stock's reach
+      ...(setup.placement === undefined
         ? {}
-        : { firstToolLoaded: false }),
+        : { placement: { at: setup.placement, zero: placementZero(plan, setup, zero) } }),
+      header: {
+        ...setupHeader(
+          plan.setups,
+          setupIndex,
+          {
+            length: plan.stock.length.canonical,
+            width: plan.stock.width.canonical,
+            thickness: plan.stock.thickness.canonical,
+          },
+          maxOverreach(kept.map((i) => reaches[i]!)),
+          headerAlignment(plan, setup, services.region2d),
+          holding.items.length === 0
+            ? undefined
+            : {
+                // in the WCS like every other coordinate of the program: what the DRO
+                // shows (DF81, docs/modes/alignment.md S12)
+                // a device from the user's library is named so the operator picks the right
+                // clamp (workholding-library.md § Snapshots and persistence); a line too long
+                // for GRBL names it on the next one instead of being cut
+                items: holding.items.flatMap((i) => {
+                  const device = deviceLabel(
+                    plan.dto.snapshots,
+                    setup.workholding?.find((w) => w.id === i.id) ?? {},
+                  )
+                  const line = `${i.name}: ${itemSummary(i, programUnits, zero)}`
+                  if (device === undefined) return [line]
+                  const one = `${line} · ${device}`
+                  return sanitizeComment(`Workholding: ${one}`).length <= MAX_LINE_BYTES - 2
+                    ? [one]
+                    : [line, `${i.name} device: ${device}`]
+                }),
+                margin: holding.margin,
+                // DF132 H3: the holder the program was checked with (tool-holder.md#run-mode)
+                // (H6: only while an operation runs in it; a tool's own holder is its line)
+                ...plan.machine
+                  .andThen((m) => m.holder)
+                  .filter(() => ownHolder.some((own) => !own))
+                  .mapOr<{ holder?: string }>({}, (h) => ({
+                    holder: holderLine(holderSizes(h), programUnits),
+                  })),
+              },
+        ),
+        ...clampLine(settings),
+        ...setupTiltLines(plan, setup, all[0]?.setup.tilt),
+      },
     },
-  )
+    operations,
+    ...laser.unwrap(),
+    machine: plan.machine,
+    ...(opts.workZero === undefined ? {} : { workZero: opts.workZero }),
+    ...(opts.travelBox === undefined ? {} : { travelBox: opts.travelBox }),
+    ...(exportedFrom === undefined ? {} : { resumeFrom: exportedFrom }),
+    ...(opts.heightMap === undefined ? {} : { heightMap: opts.heightMap }),
+    ...(opts.airPass === undefined ? {} : { airPass: opts.airPass }),
+  }
+  const post: PostOptions = {
+    generator: opts.generator ?? programGenerator(services.appVersion),
+    // a resume always waits at its tool (run-machine.md#section-resume-m5) unless the tool is
+    // still in the spindle (DF226 RO4 keepTool); so does a setup started with another tool in
+    // the spindle (DF208) or with none known (DF712)
+    ...((exportedFrom === undefined || opts.keepTool === true) &&
+    opts.firstToolLoaded !== false &&
+    holdsTool(opts.inSpindle, operations[0]?.tool.key)
+      ? {}
+      : { firstToolLoaded: false }),
+  }
+  const exported = exportProgram(input, post)
   // DF255: a program longer than the travel, or past the travel's ends of a placed stock, runs
   // at no work zero: refused like a collision (docs/architecture/grbl.md#export-checks)
   const beyond = exported.isOk()
@@ -1050,9 +1058,17 @@ export async function exportPlan(
         params: f.params,
       })),
     })
+  // LZ6: a saved file never holds the head change; a run's program does
+  const split =
+    opts.split === true && exported.isOk() && plan.machine.isSome()
+      ? splitAtLaser(input, exported.unwrap().program, plan.machine.unwrap(), post)
+      : Ok(undefined)
+  if (split.isErr()) return Err(split.unwrapErr().withContext(where, { planId }))
+  const files = split.unwrap()
   return exported
     .map((e) => ({
       ...e,
+      ...(files === undefined ? {} : { split: files }),
       // DF702: first that the program is for another stock than the part now has; TV-2's warnings
       // (DF225 T1) after the machine checks; they never block
       warnings: [
@@ -1146,7 +1162,7 @@ function laserOfSetup(
   const ops = setup === undefined ? [] : laserMarksOf(setup)
   if (setup === undefined || ops.length === 0) return Ok([])
   const pass = setup.passes.find((p) => p.id === opts.resumeFrom)
-  if (pass?.type === LASER_PASS || ops.some((o) => o.id === opts.resumeFrom))
+  if ((pass !== undefined && isLaserType(pass.type)) || ops.some((o) => o.id === opts.resumeFrom))
     return fail('plan.check', 'a program does not start at a laser mark', {
       data: { setupId },
       issues: [
@@ -1218,10 +1234,14 @@ function exportLaser(
         toolpath: m.toolpath,
         label: m.name,
         pass: { id: m.passId, label: m.name, planOperationId: m.planOperationId },
+        travelZ: m.travelZ,
         s: m.params.s,
         power: m.params.power,
         speed: m.params.speed,
         passes: m.params.passes,
+        ...(m.fill?.interval === undefined
+          ? {}
+          : { fill: { interval: m.fill.interval, angle: m.fill.angle } }),
         ...(m.params.air === undefined ? {} : { air: m.params.air }),
       })),
     },
@@ -1573,6 +1593,18 @@ export const planExport = defineCommand({
   }),
   result: z.object({
     filePath: z.string(),
+    laserFile: z
+      .object({
+        filePath: z.string(),
+        lines: z.number().int(),
+        stats: ProgramStatsSchema,
+        sendBefore: z.array(z.string()),
+        sendAfter: z.array(z.string()),
+      })
+      .optional()
+      .describe(
+        'Laser work goes to its own file, run after filePath; a person sends the setting lines by hand',
+      ),
     setupId: z.string(),
     lines: z.number().int().describe('gCode lines (what a sender streams)'),
     stats: ProgramStatsSchema,
@@ -1618,6 +1650,7 @@ export const planExport = defineCommand({
     const workZero = connectedWorkZero(doc, args.planId, ctx.services)
     const box = workZero === undefined ? undefined : connectedTravelBox(ctx.services)
     const exported = await exportPlan(doc, args.planId, ctx.services, {
+      split: true,
       ...(args.setupId === undefined ? {} : { setupId: args.setupId }),
       ...(workZero === undefined ? {} : { workZero }),
       ...(box === undefined ? {} : { travelBox: box }),
@@ -1627,14 +1660,38 @@ export const planExport = defineCommand({
     const target = isFolderTarget(args.target)
       ? `${args.target}${gcodeFileStem(doc, args.planId, e.setupId)}.nc`
       : args.target
-    const written = await files.write(target, e.text, { confirm: args.confirm })
-    if (written.isErr())
-      return Err(written.unwrapErr().withContext('plan.export', { planId: args.planId }))
+    // LZ6: never one file that another sender would run the laser's part of with the spindle
+    const out = e.split?.milling ?? e
+    const laser = e.split?.laser
+    const write = async (path: string, text: string, free: readonly string[] = []) =>
+      (await files.write(path, text, { confirm: args.confirm, free })).mapErr((x) =>
+        x.withContext('plan.export', { planId: args.planId }),
+      )
+    // both or none: a laser file already there refuses the milling file too
+    const written = await write(
+      target,
+      out.text,
+      laser === undefined ? [] : [laserFilePath(target)],
+    )
+    if (written.isErr()) return Err(written.unwrapErr())
+    const second = laser === undefined ? undefined : await write(laserFilePath(target), laser.text)
+    if (second?.isErr() === true) return Err(second.unwrapErr())
     return Ok({
       filePath: written.unwrap().filePath,
+      ...(laser === undefined || second === undefined
+        ? {}
+        : {
+            laserFile: {
+              filePath: second.unwrap().filePath,
+              lines: laser.lines.length,
+              stats: laser.stats,
+              sendBefore: [...laser.before],
+              sendAfter: [...laser.after],
+            },
+          }),
       setupId: e.setupId,
-      lines: e.lines.length,
-      stats: e.stats,
+      lines: out.lines.length,
+      stats: out.stats,
       warnings: [...e.warnings],
       softLimitChecked: e.softLimitChecked,
       ...(e.softLimitChecked

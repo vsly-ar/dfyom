@@ -38,6 +38,8 @@ export const PASS_NAMES: Readonly<Record<PassType, string>> = {
   slope: 'Slope finish',
   skin: 'Skin pass',
   laserMark: 'Laser mark',
+  laserLine: 'Laser line',
+  laserFill: 'Laser fill',
 }
 
 /** `type`'s name for an operation of `kind` (a facing's clearing pass reads "Facing"). */

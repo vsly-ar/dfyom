@@ -18,6 +18,7 @@ import type { CallReply, PreloadApi } from '../../../../shared/preload-api'
 import { useCall } from '../../shell/hooks'
 import { useLibraryVersion, usePending, useReplica, useShell } from '../../shell/ShellContext'
 import type { PlanOperationView, PlanStale, ToolpathEntry } from './model'
+import { laserFilePath } from '../../../../shared/export-paths'
 import type { Box } from '../../viewport'
 import { focusBox } from './deviation-region'
 
@@ -194,20 +195,43 @@ export interface PlanExportResult {
   readonly regenerated: readonly string[]
   /** DF64: present when links run low (minimum retraction): the air-pass advice. */
   readonly linksNote?: string
+  /** DF234 LZ6: the laser's own file, and what a person sends by hand before and after it. */
+  readonly laserFile?: {
+    readonly filePath: string
+    readonly lines: number
+    readonly stats: { readonly estimatedSeconds: number }
+    readonly sendBefore: readonly string[]
+    readonly sendAfter: readonly string[]
+  }
+}
+
+/** A setup to export; `laser`: it has laser work, so its program comes with a laser file. */
+export interface ExportSetup {
+  readonly id: string
+  readonly label: string
+  readonly laser?: boolean | undefined
 }
 
 /** DF303: what "Export all setups" exports: the plan, the dialog's name, its setups. */
 export interface ExportAllRequest {
   readonly planId: string
   readonly name: string
-  readonly setups: readonly { readonly id: string; readonly label: string }[]
+  readonly setups: readonly ExportSetup[]
 }
 
 /** DF303: the export-all files to write, one per setup in machining order. */
 interface ExportAllWrite {
   readonly planId: string
-  readonly setups: readonly { readonly id: string; readonly label: string }[]
+  readonly setups: readonly ExportSetup[]
   readonly targets: readonly string[]
+}
+
+/** One program to write (`exportPlan`). */
+interface ExportOneWrite {
+  readonly planId: string
+  readonly target: string
+  readonly setup?: ExportSetup | undefined
+  readonly all?: ExportAllRequest | undefined
 }
 
 /** A region of the plan's simulated cut (`design.reference.compare`, source plan; V3). */
@@ -389,8 +413,12 @@ export interface PlanState {
   /** The deviation panel's last run (U4), of the plan it names. */
   readonly deviation: DeviationRun | undefined
   /** The export dialog shows this result, or the error. */
-  /** DF303: "Export all setups" found these setups' files already there: Replace or Cancel. */
-  readonly exportReplace: (ExportAllWrite & { readonly existing: readonly string[] }) | undefined
+  /**
+   * DF303: "Export all setups" found these setups' files already there, or (LZ6) an export its
+   * laser file: Replace or Cancel.
+   */
+  readonly exportReplace:
+    ((ExportAllWrite | ExportOneWrite) & { readonly existing: readonly string[] }) | undefined
   readonly exported:
     | {
         readonly ok: true
@@ -451,24 +479,22 @@ export interface PlanState {
   generate(planId: string, opts?: { readonly applyFirst?: boolean }): Promise<void>
   /**
    * Exports one program: the whole plan when it has one setup, else `setup` (`setupId` and a
-   * label for the outcome dialog; docs/modes/plan-v0.2.md#implementation-task-e2).
+   * label for the outcome dialog; docs/modes/plan-v0.2.md#implementation-task-e2). `laser`: it has
+   * laser work (a second file, docs/architecture/grbl.md#split-files).
    */
   exportPlan(
     planId: string,
     name: string,
-    setup?: { readonly id: string; readonly label: string },
+    setup?: ExportSetup,
     all?: ExportAllRequest,
+    laser?: boolean,
   ): Promise<void>
   /**
    * DF303 (UX audit 2026-12-08 #11): exports every setup, one program each, beside the file the
    * dialog chose: `<chosen stem>-s<n>.<ext>` (n: machining order, as `gcodeFileStem` names a
    * setup's file). Stops at the first failure, which the outcome dialog shows.
    */
-  exportAll(
-    planId: string,
-    name: string,
-    setups: readonly { readonly id: string; readonly label: string }[],
-  ): Promise<void>
+  exportAll(planId: string, name: string, setups: readonly ExportSetup[]): Promise<void>
   /** DF303: replaces the existing files `exportReplace` lists and exports every setup. */
   confirmExportReplace(): Promise<void>
   /** DF303: keeps the existing files; nothing is exported. */
@@ -690,32 +716,18 @@ export function createPlanStore(bridge: Pick<PreloadApi, 'call' | 'files'>): Pla
       set({ generating: undefined, progress: undefined })
       refresh()
     },
-    async exportPlan(planId, name, setup, all) {
+    async exportPlan(planId, name, setup, all, laser = false) {
       if (get().exporting) return
       const target = await bridge.files.chooseExport(name)
       if (target === null) return
-      set({ exporting: true })
-      // the OS dialog already asked before replacing a file (as Save as, ui.md#project-files)
-      const r = await bridge.call('plan.export', {
-        planId,
-        ...(setup === undefined ? {} : { setupId: setup.id }),
-        target,
-        confirm: true,
-      })
-      round++
-      set({
-        exporting: false,
-        exported: r.ok
-          ? {
-              ok: true,
-              result: r.value as PlanExportResult,
-              planId,
-              ...(setup === undefined ? {} : { setup: setup.label }),
-              ...(all === undefined ? {} : { all }),
-            }
-          : { ok: false, error: r.error },
-      })
-      refresh()
+      const request = { planId, target, setup, all }
+      // the OS dialog asked only about the chosen name, not about the laser file beside it
+      const existing = laser ? await bridge.files.existingExports([laserFilePath(target)]) : []
+      if (existing.length > 0) {
+        set({ exportReplace: { ...request, existing } })
+        return
+      }
+      await writeOne(request)
     },
     async exportAll(planId, name, setups) {
       if (get().exporting || setups.length === 0) return
@@ -723,8 +735,16 @@ export function createPlanStore(bridge: Pick<PreloadApi, 'call' | 'files'>): Pla
       if (chosen === null) return
       const request = { planId, setups, targets: chosen.targets }
       // the OS dialog asked only about the chosen name: existing setups' files are asked once
-      if (chosen.existing.length > 0) {
-        set({ exportReplace: { ...request, existing: chosen.existing } })
+      const lasers = setups.flatMap((s, i) => {
+        const target = chosen.targets[i]
+        return s.laser === true && target !== undefined ? [laserFilePath(target)] : []
+      })
+      const existing = [
+        ...chosen.existing,
+        ...(lasers.length === 0 ? [] : await bridge.files.existingExports(lasers)),
+      ]
+      if (existing.length > 0) {
+        set({ exportReplace: { ...request, existing } })
         return
       }
       await writeAll(request)
@@ -733,7 +753,7 @@ export function createPlanStore(bridge: Pick<PreloadApi, 'call' | 'files'>): Pla
       const pending = get().exportReplace
       if (pending === undefined) return
       set({ exportReplace: undefined })
-      await writeAll(pending)
+      await ('targets' in pending ? writeAll(pending) : writeOne(pending))
     },
     cancelExportReplace: () => set({ exportReplace: undefined }),
     closeExport: () => set({ exported: undefined }),
@@ -843,6 +863,31 @@ export function createPlanStore(bridge: Pick<PreloadApi, 'call' | 'files'>): Pla
     store.getState().want(base, data.planId)
   }
 
+  /** Exports one program (`confirm`: the OS dialog, or the window, asked about its files). */
+  async function writeOne(w: ExportOneWrite): Promise<void> {
+    store.setState({ exporting: true })
+    const r = await bridge.call('plan.export', {
+      planId: w.planId,
+      ...(w.setup === undefined ? {} : { setupId: w.setup.id }),
+      target: w.target,
+      confirm: true,
+    })
+    round++
+    store.setState({
+      exporting: false,
+      exported: r.ok
+        ? {
+            ok: true,
+            result: r.value as PlanExportResult,
+            planId: w.planId,
+            ...(w.setup === undefined ? {} : { setup: w.setup.label }),
+            ...(w.all === undefined ? {} : { all: w.all }),
+          }
+        : { ok: false, error: r.error },
+    })
+    refresh()
+  }
+
   /**
    * DF303: exports every setup to its file (`confirm`: the OS dialog asked about the chosen name,
    * the window about any setup's file already there); stops at the first failure.
@@ -890,11 +935,13 @@ export function createPlanStore(bridge: Pick<PreloadApi, 'call' | 'files'>): Pla
     const toolpaths: Record<string, ToolpathEntry> = {}
     if (operations !== undefined)
       await Promise.all(
-        operations.map(async (op) => {
-          const r = await bridge.call('plan.toolpath.get', { planId, planOperationId: op.id })
-          const v = value<ToolpathEntry>(r)
-          if (v !== undefined) toolpaths[op.id] = v
-        }),
+        operations
+          .flatMap((op) => [op.id, op.laserFill ?? []].flat())
+          .map(async (id) => {
+            const r = await bridge.call('plan.toolpath.get', { planId, planOperationId: id })
+            const v = value<ToolpathEntry>(r)
+            if (v !== undefined) toolpaths[id] = v
+          }),
       )
     return {
       planId,

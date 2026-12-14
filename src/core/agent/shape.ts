@@ -14,6 +14,7 @@ import { cutIds } from '../plan/cut'
 import { planOperationLabel, withoutOperationName } from '../plan/labels'
 import type { PassDTO, PlanDTO } from '../plan/plan.dto'
 import { tileStep } from '../plan/tiling'
+import { drawnOperations } from '../plan/passes/laser'
 import { DECOR_TYPES } from '../plan/passes/model'
 import { decorPlanOperationId } from '../plan/passes/roughing'
 import type { TileDTO } from '../plan/tiling.dto'
@@ -397,7 +398,6 @@ export class ResultShaper {
     const cut: ReadonlySet<string> = isObj(design['part'])
       ? cutIds(plan as unknown as PlanDTO)
       : new Set()
-    const isCut = (o: { id: string }) => cut.has(o.id)
     const rawSetups = ((plan['setups'] as Obj[]) ?? []).map((s) => ({
       operations: ((s['operations'] as Obj[]) ?? []).map((o) => ({
         id: o['id'] as string,
@@ -408,6 +408,9 @@ export class ResultShaper {
       // PW7: the pass order is the machining order (the tool changes count its sections)
       ...(Array.isArray(s['passes']) ? { passes: s['passes'] as unknown as PassDTO[] } : {}),
     }))
+    // LZ6: what the laser draws instead of cutting it is in no tool run either
+    const drawn = drawnOperations(rawSetups)
+    const isCut = (o: { id: string }) => cut.has(o.id) || drawn.has(o.id)
     // DF90: the programmed clearance per setup (plan.get), when it differs from the setting
     const effective = Array.isArray(isObj(value) ? value['effectiveClearance'] : undefined)
       ? ((value as Obj)['effectiveClearance'] as Obj[])
@@ -469,6 +472,15 @@ export class ResultShaper {
           // not in the program, nor in its time
         } else if (seconds === null || tp?.['stale'] === true) setupSeconds = null
         else if (setupSeconds !== null) setupSeconds += seconds
+        // LZ6: a fill on the floor the cut leaves is an operation of the laser's own
+        if (typeof listed?.['laserFill'] === 'string' && setupSeconds !== null) {
+          const fill = peek('plan.toolpath.get', {
+            planId,
+            planOperationId: listed['laserFill'],
+          })?.['toolpath'] as { stats?: { estimatedSeconds?: number } } | null | undefined
+          const more = fill?.stats?.estimatedSeconds
+          setupSeconds = more === undefined ? null : setupSeconds + more
+        }
         const reachOf = isObj(tp?.['overreach']) ? (tp['overreach'] as Record<Side, number>) : null
         if (reachOf === null || tp?.['stale'] === true) reach = null
         else if (reach !== null)

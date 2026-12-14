@@ -1520,6 +1520,9 @@ describe('review fixes', () => {
     // a feed without its own power, and a power for the spindle
     expect(rules(on, rapid(0, 0, 5), burn(4, 5), off)).toEqual(['laserPower'])
     expect(rules(burn(4, 5, 600))).toEqual(['laserPower'])
+    // a fill's overscan is dark by intent (LZ6); a stroke whose power would be written as S0 is not
+    expect(rules(on, rapid(0, 0, 5), burn(4, 5, 0), off)).toEqual([])
+    expect(rules(on, rapid(0, 0, 5), burn(4, 5, 0.4), off)).toHaveLength(1)
     // nothing of the spindle's, and no arcs
     expect(rules(on, spin(), off)).toEqual(['laserBlock'])
     expect(

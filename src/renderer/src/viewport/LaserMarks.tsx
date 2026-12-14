@@ -1,7 +1,7 @@
-// What the laser burns (DF234 LZ4): the marks' strokes on the stock's surface, in `--laser`, over the
-// part. Plan draws them with the aid's handle, Run as part of the program: the program's own lines
+// What the laser burns (DF234 LZ4, LZ6): the strokes of its marks, lines and fills on the stock's surface, in `--laser`, over the
+// part. Plan draws a mark's with the aid's handle, Run as part of the program: the program's own lines
 // follow the spindle axis, beside the marks by the laser's offset. Never picked. Props only.
-// Doc: docs/modes/alignment.md#laser-witness-marks
+// Doc: docs/modes/laser-passes.md#in-the-views, docs/modes/alignment.md#laser-witness-marks
 import { Line } from '@react-three/drei'
 import { useMemo } from 'react'
 import { Color, SRGBColorSpace } from 'three'
@@ -15,6 +15,8 @@ export type LaserStroke = readonly [P, P]
 export interface LaserStrokes {
   readonly strokes: readonly LaserStroke[]
   readonly z: number
+  /** Line width, px (default 2.5). */
+  readonly width?: number | undefined
 }
 
 const LIFT = 0.04
@@ -23,11 +25,9 @@ const noRaycast = (): void => {}
 export function LaserMarks({
   marks,
   palette,
-  width = 2.5,
 }: {
   marks: LaserStrokes
   palette: Palette
-  width?: number
 }): React.JSX.Element | null {
   const colour = useMemo(() => {
     const [r, g, b] = palette.laser
@@ -47,7 +47,7 @@ export function LaserMarks({
       points={points}
       segments
       color={colour}
-      lineWidth={width}
+      lineWidth={marks.width ?? 2.5}
       depthTest={false}
       renderOrder={7}
       raycast={noRaycast}

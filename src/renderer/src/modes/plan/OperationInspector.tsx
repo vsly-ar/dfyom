@@ -8,10 +8,10 @@
 // Docs: docs/conventions/ui.md#plan-mode-task-37, docs/conventions/inspector-layout.md#per-inspector-target-layout,
 // docs/plans/proposal-plan-workbench.md#inspector-versus-dock
 import { useEffect, useRef } from 'react'
-import { isLaserMark } from '../../../../core/plan/aids'
 import type { PlanWarning } from '../../../../core/plan/checks'
 import type { PlanDTO, PlanOperationDTO } from '../../../../core/plan/plan.dto'
-import { flatOperation } from '../../../../core/plan/passes/persisted'
+import { isLaserWorkType } from '../../../../core/plan/passes/model'
+import { flatOperation, operationPasses } from '../../../../core/plan/passes/persisted'
 import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
 import { planMessages } from '../../messages/plan'
 import { planTip } from '../../messages/plan-help'
@@ -19,7 +19,7 @@ import { useCancelGesture } from '../../shell/hooks'
 import { ErrorMessage, InspectorGroup, LabelInfo, PanelHeader, WarningList } from '../../ui'
 import { AidFields } from './AidFields'
 import { revealPlanField } from './field-slot'
-import { editable, planOperationName, type PlanOperationView } from './model'
+import { editable, laserDrawn, planOperationName, type PlanOperationView } from './model'
 import { fieldLabel } from './operation-fields'
 import styles from './Plan.module.css'
 import { PlanCopyGroup } from './PlanCopyGroup'
@@ -69,7 +69,8 @@ export function OperationInspector({
   const readOnly = !editable(plan)
   const name = planOperationName(plan, op)
   const kind = view?.kind
-  const { failed, send, update } = useOperationUpdate(plan, op, kind)
+  const { failed, send, update, passes } = useOperationUpdate(plan, op, kind)
+  const laserPass = operationPasses(plan, op).find((p) => p.enabled && isLaserWorkType(p.type))
   // DF300: the findings' one-click fixes (spindle range, recommended feed, slope finish)
   const apply = useFindingFixes(plan)
 
@@ -127,13 +128,16 @@ export function OperationInspector({
         ...item,
         fix: { label: t.unlock, onApply: () => update({ locks: { [field]: false } }) },
       }
-    // DF234 LZ4: the tool comes out before the laser marks
+    // DF234 LZ4, LZ6: the tool comes out before the laser draws
     if (w.code === 'plan.laser' && w.rule === 'toolInTheWay' && !readOnly)
       return {
         ...item,
         fix: {
           label: planMessages.aid.takeToolOut,
-          onApply: () => void send('plan.aid.set', { aid: { toolOut: true } }),
+          onApply: () =>
+            laserPass === undefined
+              ? void send('plan.aid.set', { aid: { toolOut: true } })
+              : void passes([{ id: laserPass.id, params: { toolOut: 'on' } }]),
         },
       }
     const fix =
@@ -178,8 +182,8 @@ export function OperationInspector({
     }
   })
 
-  // a laser mark has no tool (DF234 LZ4)
-  const laser = isLaserMark(op)
+  // what the laser makes has no tool (DF234 LZ4, LZ6)
+  const laser = laserDrawn(plan, op)
   const hasDesign = op.aid === undefined && op.designOperationIds.length > 0
 
   return (

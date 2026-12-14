@@ -10,6 +10,7 @@ import {
   PartIdSchema,
   OperationIdSchema,
   RECORD_ID_PATTERN,
+  type OperationKind,
 } from '../design/part.dto'
 import { DIRECTIONS as FACE_DIRECTIONS } from '../geometry/face'
 import { PLANE_ID_PATTERN } from '../geometry/plane'
@@ -32,7 +33,7 @@ import type { Quantity } from '../quantity/quantity'
 import type { QuantityDTO } from '../quantity/quantity.dto'
 import { WorkholdingItemDtoSchema } from './workholding/items'
 import { OVERRIDABLE, typeKeys } from './passes/fields'
-import { isDecorType, PASS_TYPES } from './passes/model'
+import { isDecorType, PASS_TYPES, type LaserWorkType } from './passes/model'
 import { TileDtoSchema } from './tiling.dto'
 
 export type LengthDTO = QuantityDTO & { kind: 'length' }
@@ -133,6 +134,8 @@ export const CLEARINGS = ['offset', 'adaptive'] as const
  * way (docs/plans/proposal-adaptive-clearing.md#ac4b-implementation-notes).
  */
 export const BOTH_WAYS = ['off', 'on'] as const
+/** A pass option that is on or off. */
+export const OFF_ON = ['off', 'on'] as const
 /**
  * DF256: a facing's toolpath clipped to the machine's work area on X, Y or both (machine axes):
  * the overshoot (and the rows) stop at the reach less a safety margin; `off` (the default) keeps
@@ -215,6 +218,11 @@ export const StrategyDtoSchema = z
     speed: quantityDto('feedRate').optional(),
     passes: z.number().int().min(1).max(LASER_PASSES_MAX).optional(),
     zStepPerPass: length().optional(),
+    // LZ6: a laser line's and fill's (docs/modes/laser-passes.md#parameters)
+    lineInterval: length().optional(),
+    overscan: length().optional(),
+    outline: z.enum(OFF_ON).optional(),
+    toolOut: z.enum(OFF_ON).optional(),
   })
   .describe('Pass strategy parameters set for this operation; omitted ones take defaults')
 export type StrategyDTO = z.output<typeof StrategyDtoSchema>
@@ -318,7 +326,26 @@ export const PlanOperationDtoSchema = z
         message: aid ? 'an aid machines no design operation' : 'at least one design operation',
       })
   })
-export type PlanOperationDTO = z.output<typeof PlanOperationDtoSchema>
+export type PlanOperationDTO = z.output<typeof PlanOperationDtoSchema> & {
+  /** In a plan's machining view only, never stored: the laser's work (passes/laser.ts). */
+  readonly laser?: LaserWork
+}
+
+/** What a machining-view operation of a `laserLine` or `laserFill` pass draws. */
+export interface LaserWork {
+  readonly type: LaserWorkType
+  /** The stored plan operation the pass belongs to. */
+  readonly of: string
+  /** Its label, for messages and the program's comments. */
+  readonly label: string
+  /** Its design operations: the lines, the outline or the area. */
+  readonly designOperationIds: readonly string[]
+  readonly kind: OperationKind
+  /** `true`: drawn instead of the cut, on the surface the cut would start from. */
+  readonly instead: boolean
+  /** Why it can't be drawn (its finding's rule), known from the plan alone. */
+  readonly refused?: 'cutToo' | 'throughFill' | 'keepsCut'
+}
 
 /**
  * A pass's own feeds inputs (PW4; the plan operation's before): the preset or auto mode, values

@@ -130,7 +130,7 @@ describe('rank.ts', () => {
     // PW15: the decorative types take presets too; fluting is the one with built-ins
     // a laser mark takes the machine's own laser presets, never a built-in one (DF234)
     expect([...PRESET_PASS_TYPES].sort()).toEqual(
-      PASS_TYPES.filter((t) => t !== 'mark' && t !== 'laserMark').sort(),
+      PASS_TYPES.filter((t) => t !== 'mark' && !t.startsWith('laser')).sort(),
     )
     const ids = BUILTIN_PRESETS.map((p) => p.id)
     expect(new Set(ids).size).toBe(ids.length)
