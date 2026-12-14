@@ -413,6 +413,8 @@ export function blockingErrors(
   return warnings.filter(
     (w) =>
       isError(w) &&
+      // DF812: blocks the setup's export and run, its toolpath still generates
+      w.rule !== 'pinInCut' &&
       (w.planOperationId === undefined
         ? w.params['setupId'] === undefined ||
           w.params['setupId'] === s.id ||

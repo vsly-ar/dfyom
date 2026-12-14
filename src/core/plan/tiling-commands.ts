@@ -23,6 +23,7 @@ import {
   untile,
   isPlaced,
 } from './tiling'
+import { clearOfCuts } from './pin-holes'
 import { TILE_AIDS, TILE_AXES, TILING, type TileAxis } from './tiling.dto'
 
 // as every quantity arg: max 256 (≥ 120 is not listed, llm-api.md § size budget)
@@ -121,6 +122,7 @@ export function applyTiling(
       seam: seam.unwrap(),
       ...(aids === undefined || aids === 'marks' ? {} : { aids }),
       ...(islands === undefined ? {} : { islands }),
+      ...(aids === 'holes' ? { clearOfCuts: clearOfCuts(plan, leader, c.region2d) } : {}),
     },
     { setup: () => c.ids.next('setup'), op: () => c.ids.next('planOp') },
     c.region2d,

@@ -87,7 +87,10 @@ export function AidFields({
     .map((f, i) => ({
       id: `aid-${i}`,
       severity: f.severity === 'error' ? 'error' : 'soft',
-      text: findingText(f, units),
+      text:
+        f.rule === 'pinInCut'
+          ? `${String(f.params['operation'])}: ${findingText(f, units)}`
+          : findingText(f, units),
     }))
   const point = (key: 'at' | 'from' | 'to' | 'center', label: string, at: XY, notes = false) =>
     ([0, 1] as const).map((k) => (

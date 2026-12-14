@@ -52,6 +52,7 @@ import {
 import { roughingTool } from './passes/rough-tool'
 import { ownerFindings, roughPassFindings } from './passes/roughing'
 import { isLaserMark } from './aids'
+import { pinHoleFindings } from './pin-holes'
 import { PlanWarningSchema, trapFinding, type PlanWarning } from './checks'
 import { aidName, namedPlanMessages, planOpLabel } from './labels'
 import { evaluateOperation, planFindings, type EvaluatedOperation } from './evaluate'
@@ -3077,6 +3078,7 @@ const warningList = defineQuery({
           ...designToolFindings(loaded.unwrap(), libraryTools(ctx.services), ctx.services.region2d),
           ...zRefFindings(loaded.unwrap(), ctx.services.region2d),
           ...alignmentFindings(loaded.unwrap(), ctx.services.region2d),
+          ...pinHoleFindings(loaded.unwrap(), ctx.services.region2d),
           ...planWorkholdingFindings(doc, loaded.unwrap(), ctx.services),
           ...(reach?.findings ?? []),
         ]

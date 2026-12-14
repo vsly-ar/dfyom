@@ -16,7 +16,7 @@ import {
   machineValues,
   num,
 } from '../../../../core/library/library.fixture'
-import { planSetup, type PlanSetup } from '../../../../core/plan/plan.fixture'
+import { planSetup, roomForHoles, type PlanSetup } from '../../../../core/plan/plan.fixture'
 import { setupFrame } from '../../../../core/toolpath/wcs'
 import type { CallReply } from '../../../../shared/preload-api'
 import { App } from '../../App'
@@ -76,6 +76,7 @@ async function renderSetups(
   machineExtra?: object,
 ) {
   const s = await planSetup()
+  await roomForHoles(s)
   await s.run('design.facing.add', { partId: s.partId, on: 'stock.bottom', depth: '0.5' })
   const machineId =
     machineExtra === undefined

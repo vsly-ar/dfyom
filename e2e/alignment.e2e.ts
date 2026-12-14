@@ -148,8 +148,8 @@ async function twoSidedPlan(page: Page): Promise<string> {
     shape: {
       kind: 'rectangle',
       center: ['50', '30'],
-      length: '84',
-      width: '44',
+      length: '70',
+      width: '34',
       cornerRadius: '5',
     },
     slotWidth: '6',

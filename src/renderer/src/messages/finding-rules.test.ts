@@ -25,6 +25,7 @@ const SOURCES = [
   'setup-links.ts',
   'placement.ts',
   'z-headroom.ts',
+  'pin-holes.ts',
 ]
 
 /** Rules these files emit under a code with one title (the code's default names them). */

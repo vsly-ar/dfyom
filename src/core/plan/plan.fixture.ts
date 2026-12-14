@@ -131,6 +131,23 @@ export async function planSetup(
   }
 }
 
+/**
+ * The test part's outline made small enough for Ø6 registration holes beside its slot (DF812): its
+ * own leaves 2 mm of waste there. 9 mm on the flip axis; the corner spot [8, 8] is clear too.
+ */
+export const roomForHoles = (s: DesignSetup) =>
+  s.run('design.profile.update', {
+    partId: s.partId,
+    operationId: s.part().operations.find((o) => o.kind === 'profile')!.id,
+    shape: {
+      kind: 'rectangle',
+      center: ['50', '30'],
+      length: '70',
+      width: '34',
+      cornerRadius: '5',
+    },
+  })
+
 export const opsOf = (p: PlanDTO) => p.setups[0]!.operations
 
 /**

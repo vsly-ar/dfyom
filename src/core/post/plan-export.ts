@@ -11,6 +11,7 @@ import type { JobProgress, Services } from '../commands/context'
 import { PlanWarningSchema, type PlanWarning } from '../plan/checks'
 import { planOperationInputs, type PlanOperationInput } from '../plan/inputs'
 import { holderStockCheck, holderStockFindings } from '../plan/holder-stock'
+import { pinHoleFindings } from '../plan/pin-holes'
 import { asCutStamps } from '../plan/in-process-stock'
 import { PlanIdSchema, PlanRecordIdSchema, type SetupDTO } from '../plan/plan.dto'
 import { loadPlan, type LoadedPlan } from '../plan/plan'
@@ -931,6 +932,8 @@ export async function exportPlan(
   // the export guard (WH-E): the final moves, links included, against the setup's workholding
   const guard = [
     ...staticWorkholdingFindings(plan, setup.id),
+    // DF812: a cut into a standing dowel
+    ...pinHoleFindings(plan, services.region2d, setup.id),
     ...moveFindings(plan, setup, checked, zero),
   ].filter((f) => f.severity === 'error')
   const firstHit = guard[0]

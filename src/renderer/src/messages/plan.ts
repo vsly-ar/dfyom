@@ -2343,6 +2343,17 @@ export function findingText(
     case 'plan.aid': {
       // DF78 S17: the depth into the table in project units; the other rules carry no length
       const depth = p['depth']
+      // DF812: the gap and the dowel's height in project units
+      const mm = (k: string) => (typeof p[k] === 'number' ? lengthText(p[k], units) : undefined)
+      if (w.rule === 'pinHeight')
+        return `${str('setup')} faces over it: dowel at most ${mm('height')} above the table.`
+      if (w.rule === 'holeInCut') {
+        const cut = `the cut of ${str('operation')} (${str('setup')})`
+        if (mm('gap') !== undefined) return `${mm('gap')} from ${cut}: keep ${mm('clearance')}.`
+        return mm('height') === undefined
+          ? `In ${cut}.`
+          : `In ${cut}: dowel at most ${mm('height')} above the table.`
+      }
       if (w.rule !== 'noBase' || typeof depth !== 'number') return sentence(message)
       return `Add a spoilboard to ${String(p['setup'])}: ${String(p['aid'])} goes ${lengthText(depth, units)} into the table.`
     }
@@ -2685,6 +2696,9 @@ export const FINDING_TITLES: Readonly<
       noBase: 'No spoilboard',
       offAxis: 'Off the flip axis',
       onlyAids: 'Only aids left',
+      pinInCut: 'Cuts into a dowel',
+      holeInCut: 'Hole near a cut',
+      pinHeight: 'Dowel height limit',
     },
   },
   'plan.laser': {

@@ -12,7 +12,7 @@ import { generateRequest } from '../toolpath/request'
 import { markDepth } from './aids'
 import { planOperationInputs } from './inputs'
 import type { PlanDTO, PlanOperationDTO } from './plan.dto'
-import { planSetup, type PlanSetup } from './plan.fixture'
+import { planSetup, roomForHoles, type PlanSetup } from './plan.fixture'
 import { flatOperation } from './passes/persisted'
 
 const vbit = (angle = '90') => ({
@@ -42,8 +42,9 @@ interface AidResult {
 }
 
 /** The test part with a bottom facing (setups Bottom, Top) and a 90° V-bit in the library. */
-async function twoSided(opts: { vbit?: boolean } = {}) {
+async function twoSided(opts: { vbit?: boolean; room?: boolean } = {}) {
   const s = await planSetup()
+  if (opts.room === true) await roomForHoles(s)
   if (opts.vbit !== false) await s.run('library.tool.add', { values: libraryInput(vbit()) })
   await s.run('design.facing.add', { partId: s.partId, on: 'stock.bottom', depth: '0.5' })
   await s.run('project.apply', {})
@@ -139,7 +140,7 @@ describe('alignment aids (S13–S19)', () => {
   })
 
   it('a registration hole drills through into the spoilboard and exports like any operation', async () => {
-    const { s, planId } = await twoSided()
+    const { s, planId } = await twoSided({ room: true })
     const p0 = s.plan(planId)
     const first = p0.setups[0]!
     // a 6 mm hole (the library's 6 mm drill; 6.2 mm, the default, has no tool here), 5 mm deep
@@ -484,7 +485,7 @@ describe('aid parameters (DF83)', () => {
   })
 
   it('the helpers: which edges, holes at corners or on the axis, the inset', async () => {
-    const { s, planId } = await twoSided()
+    const { s, planId } = await twoSided({ room: true })
     const [first, second] = s.plan(planId).setups
     // marks across the left and right edges, 6 mm inside (and 2 mm past)
     const lr = await aidSet(s, {

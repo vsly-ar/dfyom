@@ -101,8 +101,8 @@ export async function exitCriteriaAlignmentFlow(call: Call, dir: string): Promis
     shape: {
       kind: 'rectangle',
       center: ['50', '30'],
-      length: '84',
-      width: '44',
+      length: '70',
+      width: '34',
       cornerRadius: '5',
     },
     slotWidth: '6',
@@ -146,7 +146,9 @@ export async function exitCriteriaAlignmentFlow(call: Call, dir: string): Promis
   expect(holes.planOperationIds).toHaveLength(2)
   expect(marks.planOperationIds).toHaveLength(2)
   // in the waste, on a base, cut before the Bottom, reachable from it (the feeds come below)
-  expect([...holes.findings, ...marks.findings].filter((f) => f.rule !== 'unresolved')).toEqual([])
+  // (the Bottom's facing limits the dowels' height, DF812)
+  const notes = [...holes.findings, ...marks.findings].filter((f) => f.rule !== 'unresolved')
+  expect(notes.map((f) => f.rule)).toEqual(['pinHeight', 'pinHeight'])
   plan = (await ok<PlanGet>('plan.get', { planId })).value.plan
   const topOps = plan.setups[0]!.operations
   // marks last: the V-bit stays in for the Bottom's alignment (no markLast)

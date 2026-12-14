@@ -32,6 +32,35 @@ describe('plan finding texts', () => {
     ).toBe('Witness mark 1 cuts the part.')
   })
 
+  it('gives a registration hole near a cut its gap and dowel height in project units (DF812)', () => {
+    const at = { setup: 'Top', operation: 'Profile 1', aid: 'Registration hole 1', clearance: 1 }
+    const text = (rule: string, params: object, units: 'mm' | 'inch' = 'mm') =>
+      findingText(
+        finding({
+          code: 'plan.aid',
+          rule,
+          message: 'Profile 1 (op-1) cuts into the dowel in Registration hole 1: move the hole',
+          planOperationId: 'op-1',
+          params: { ...at, ...params },
+        }),
+        units,
+      )
+    expect(text('holeInCut', { gap: 0.5 })).toBe(
+      '0.50 mm from the cut of Profile 1 (Top): keep 1.00 mm.',
+    )
+    expect(text('holeInCut', {})).toBe('In the cut of Profile 1 (Top).')
+    expect(text('holeInCut', { height: 14 })).toBe(
+      'In the cut of Profile 1 (Top): dowel at most 14.00 mm above the table.',
+    )
+    expect(text('pinHeight', { height: 16.5 })).toBe(
+      'Top faces over it: dowel at most 16.50 mm above the table.',
+    )
+    expect(text('pinHeight', { height: 12.7 }, 'inch')).toContain('0.50')
+    expect(text('pinInCut', {})).toBe(
+      'Profile 1 cuts into the dowel in Registration hole 1: move the hole.',
+    )
+  })
+
   it('names operations and setups by name in order, loose-piece, cut-out, corner and rest findings, never by id (DF43)', () => {
     const NAMES: Record<string, string> = {
       pocket1: 'Pocket 1',
