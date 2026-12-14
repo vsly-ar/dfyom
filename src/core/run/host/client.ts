@@ -1637,7 +1637,7 @@ export class MachineClient implements MachineService {
     libraryMachineId: string | undefined,
     settings: Readonly<Record<string, number>>,
   ): Promise<void> {
-    const store = this.opts.settingsRestore
+    const store = this.restoreStore()
     if (store === undefined) return
     const pending = await store.load()
     if (pending === undefined) return
@@ -1681,6 +1681,7 @@ export class MachineClient implements MachineService {
   private async restoreOffered(
     action: Extract<MachineAction, { kind: 'restoreSettings' }>,
   ): AsyncAppResult<unknown> {
+    const store = this.restoreStore()
     const r = await this.request({ type: 'machine', requestId: '', action })
     if (r.isErr()) return r
     const conn = this.conn
@@ -1690,10 +1691,19 @@ export class MachineClient implements MachineService {
       this.conn = { ...conn, settings: { ...conn.settings, ...written } }
     }
     this.restoreOffer = undefined
-    await this.opts.settingsRestore?.clear()
+    await store?.clear()
     this.log.info({ lines: settingLines(action.settings) }, 'pending settings restore written')
     this.notify()
     return r
+  }
+
+  /**
+   * DF780: the store of the pending restore, on a real connection only: a virtual machine starts
+   * from its library values at every connect, so it leaves nothing to restore, and the one record
+   * must never carry its `$20`/`$21` to the real machine or be forgotten by a simulation.
+   */
+  private restoreStore(): SettingsRestorePort | undefined {
+    return this.conn?.target === 'serial' ? this.opts.settingsRestore : undefined
   }
 
   /**
@@ -1703,7 +1713,7 @@ export class MachineClient implements MachineService {
   private async calibrate(action: MachineAction & { kind: 'workAreaCalibrate' }) {
     const where = `${WHERE}.workAreaCalibrate`
     const settings = this.conn?.settings ?? {}
-    const store = this.opts.settingsRestore
+    const store = this.restoreStore()
     const machineKey = this.conn?.machineKey
     const libraryMachineId = this.libraryMachineId
     if (store !== undefined && machineKey !== undefined) {
