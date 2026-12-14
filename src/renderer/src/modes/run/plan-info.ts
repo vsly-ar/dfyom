@@ -10,6 +10,7 @@ import type { SetupHeader } from '../../../../core/post/program'
 import { planSetupHeader } from '../../../../core/plan/setup-header'
 import { fixtureGlyph } from '../plan/plan-scene-fixture'
 import { setupAlignment } from '../../../../core/plan/alignment'
+import { isLaserMark } from '../../../../core/plan/aids'
 import { cutTest } from '../../../../core/plan/cut'
 import { planOpLabel } from '../../../../core/plan/labels'
 import { orderedPasses } from '../../../../core/plan/passes/persisted'
@@ -58,6 +59,13 @@ const snapshotName = (plan: PlanDTO, id: string | undefined): string | undefined
   const s = plan.snapshots.find((x) => x.id === id)
   const name = (s?.values as { name?: unknown } | undefined)?.name
   return typeof name === 'string' ? name : undefined
+}
+
+/** The name of the laser on the plan's machine, '' without one. */
+const laserName = (plan: PlanDTO): string => {
+  const machine = plan.snapshots.find((x) => x.id === plan.machine)
+  const name = (machine?.values as { laser?: { name?: unknown } } | undefined)?.laser?.name
+  return typeof name === 'string' ? name : ''
 }
 
 /**
@@ -177,6 +185,8 @@ export interface ResumePoint {
   /** Tool number as in the program (by first use in the setup) and the tool's name. */
   readonly tool: number
   readonly toolName: string
+  /** DF234 LZ4: the laser that makes it (its name, '' when unknown); no tool then. */
+  readonly laser?: string
   /**
    * PW7: the setup's pass this point starts (absent: an operation without passes), its type, and
    * its name when the operation has several enabled passes (Run's Passes list shows it under the
@@ -209,6 +219,7 @@ export function resumePoints(plan: PlanDTO, setupId: string | undefined): Resume
         label,
         tool: n,
         toolName: snapshotName(plan, op.tool) ?? '–',
+        ...(isLaserMark(op) ? { laser: laserName(plan) } : {}),
       }
       // PW7: its later passes may be resumed at too
       const own = passes.filter((p) => p.targets[0]?.op === op.id)

@@ -213,6 +213,22 @@ describe('laser mark checks (DF234 LZ4)', () => {
     expect(errors(p)).toEqual(['laserRange'])
   })
 
+  it('laserStep: a focus rising per run is refused: the way checks go by the last run', async () => {
+    const up = (stickout: string) =>
+      laserPlan({
+        stickout,
+        params: { power: '60', speed: '300', passes: '3', zStepPerPass: '-5' },
+      })
+    // the tool in the way of the first run (stickout 44) does not pass by a step up
+    expect(none(await up('44'))).toBe(true)
+    const p = await up('40')
+    expect(errors(p)).toEqual(['laserStep'])
+    expect(marksOf(p)[0]!.findings).toMatchObject([
+      { rule: 'laserStep', field: 'strategy.zStepPerPass' },
+    ])
+    expect(none(p)).toBe(true)
+  })
+
   it('scales the power to the laser’s max S', async () => {
     const p = await laserPlan({ laser: { control: { maxS: num('255'), minS: num('0') } } })
     expect(marksOf(p)[0]!.mark.unwrap().params.s).toBe(153)

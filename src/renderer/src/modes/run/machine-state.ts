@@ -496,6 +496,20 @@ export const fromMm = (mm: number, units: UnitSystem): number =>
 export const jogStepMm = (step: number | undefined, units: UnitSystem): number =>
   step ?? toMm(DEFAULT_JOG_STEP[units], units)
 
+/** DF234 LZ4: the largest step the laser is first aimed with (mm). */
+const AIM_STEP_MAX_MM = 1
+/** The step before Start laser until one is chosen there: the remembered one, at most 1 mm. */
+export const aimStepMm = (stepMm: number, units: UnitSystem): number =>
+  stepMm <= AIM_STEP_MAX_MM
+    ? stepMm
+    : Math.max(...JOG_PRESETS[units].map((v) => toMm(v, units)).filter((v) => v <= AIM_STEP_MAX_MM))
+
+/** The wait before Start laser, as a key; undefined outside it. */
+export const aimWait = (job: RunStatus['job']): string | undefined =>
+  job?.phase === 'headChange' && job.headChange?.stage === 'laser'
+    ? `${job.jobId}:${job.headChange.n}`
+    : undefined
+
 /** The preset `stepMm` is in this unit system, if any (else it is a custom step). */
 export function jogPresetOf(stepMm: number, units: UnitSystem): number | undefined {
   const v = fromMm(stepMm, units)

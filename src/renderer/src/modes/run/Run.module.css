@@ -3429,6 +3429,13 @@ p.endNote {
   white-space: nowrap;
 }
 
+/* DF234 LZ4: a laser's name in the tool's place */
+.opTool[data-laser] {
+  overflow: hidden;
+  max-width: 7rem;
+  text-overflow: ellipsis;
+}
+
 .opStatus {
   min-width: 3.5rem;
   text-align: right;

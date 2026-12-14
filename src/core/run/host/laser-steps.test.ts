@@ -385,6 +385,28 @@ describe('while the laser waits', () => {
     expectErrCode(await t.client.machine({ kind: 'spindle', on: true, rpm: 12000 }), 'run.state')
   })
 
+  it('Frame puts the output off first, whatever is modal', async () => {
+    const t = await rig()
+    await t.switched()
+    let on = true
+    t.port().answer = (l) => {
+      if (l.startsWith('M5')) on = false
+      return l === '$G' && on ? ['[GC:G0 G54 G17 G21 G90 G94 M4 M9 T0 F0 S500]', 'ok'] : undefined
+    }
+    const from = t.port().written.length
+    expectOk(await t.step('frame'))
+    const text = String.fromCharCode(...t.port().written.slice(from))
+    expect(text.indexOf('M5')).toBeGreaterThanOrEqual(0)
+    expect(text.indexOf('M5')).toBeLessThan(text.indexOf('$J='))
+    expect(await t.standing()).toBe(true)
+    // not confirmed off: no move
+    t.port().answer = (l) =>
+      l === '$G' ? ['[GC:G0 G54 G17 G21 G90 G94 M4 M9 T0 F0 S500]', 'ok'] : undefined
+    const again = t.port().written.length
+    expect(rule(await t.step('frame'))).toBe('laserOn')
+    expect(String.fromCharCode(...t.port().written.slice(again))).not.toContain('$J=')
+  })
+
   it('a paused run takes no step', async () => {
     const t = await rig()
     await t.switched()
@@ -416,5 +438,64 @@ describe('while the laser waits', () => {
     expect(Math.max(...burns(t.tap).map((s) => s.laser!.peak))).toBeLessThanOrEqual(250)
     // the spindle's own speed again
     expect(await waitFor(() => t.client.status().overrides?.spindle === 100)).toBe(true)
+  })
+
+  it('power changes sent at once wait for each other and go by what GRBL has now', async () => {
+    const t = await rig()
+    await t.switched()
+    const up = (action: '+10' | '+1') =>
+      t.client.machine({ kind: 'override', which: 'spindle', action })
+    const to = (percent: number) =>
+      t.client.machine({ kind: 'overrideTo', which: 'spindle', percent })
+    const power = () => t.port().emulator.overrides.spindle
+    for (let i = 0; i < 4; i++) {
+      expectOk(await to(90))
+      expect(power()).toBe(90)
+      const [a, b] = await Promise.all([up('+10'), up('+10')])
+      expectOk(a)
+      expect(rule(b)).toBe('laserPower')
+      expect(power()).toBe(100)
+      // targets and steps mixed
+      const mixed = await Promise.all([to(50), up('+10'), to(94), up('+10'), up('+1')])
+      expect(mixed.map((r) => r.isOk())).toEqual([true, true, true, false, true])
+      expect(power()).toBe(95)
+    }
+  })
+
+  it('a power step goes by what GRBL has, not by the last report', async () => {
+    const t = await rig()
+    await t.switched()
+    const up = { kind: 'override', which: 'spindle', action: '+10' } as const
+    const { emulator } = t.port()
+    for (let i = 0; i < 4; i++) {
+      expectOk(await t.client.machine({ kind: 'overrideTo', which: 'spindle', percent: 90 }))
+      expect(await waitFor(() => t.client.status().overrides?.spindle === 90)).toBe(true)
+      // raised behind the host (an offline pendant): no report has said it yet
+      emulator.receive(Uint8Array.of(0x9a))
+      expect(emulator.overrides.spindle).toBe(100)
+      expect(rule(await t.client.machine(up))).toBe('laserPower')
+      expect(emulator.overrides.spindle).toBe(100)
+    }
+  })
+
+  it('a target never passes 100 % on its way', async () => {
+    const t = await rig()
+    await t.switched()
+    const emulator = t.port().emulator
+    const written = t.port().written
+    let from = written.length
+    let v = 100
+    for (const p of [94, 100, 91, 99]) {
+      expectOk(await t.client.machine({ kind: 'overrideTo', which: 'spindle', percent: p }))
+      expect(emulator.overrides.spindle).toBe(p)
+      // the bytes, one by one: 0x99 reset, then +10, −10, +1, −1
+      for (const b of written.slice(from)) {
+        if (b < 0x99 || b > 0x9d) continue
+        v = b === 0x99 ? 100 : v + [10, -10, 1, -1][b - 0x9a]!
+        expect(v).toBeLessThanOrEqual(100)
+      }
+      from = written.length
+    }
+    expect(v).toBe(99)
   })
 })

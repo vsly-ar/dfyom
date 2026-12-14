@@ -531,13 +531,24 @@ function resolveParams(
         message: `${name}: the speed must be more than 0`,
       },
     ])
+  const zStep =
+    canonical(own.zStepPerPass) ?? preset?.zStepPerPass.mapOr<number>(0, (q) => q.canonical) ?? 0
+  // the way checks stand at the last run, the lowest: a rising focus would pass them unseen
+  if (!(zStep >= 0))
+    return Err([
+      {
+        rule: 'laserStep',
+        field: 'strategy.zStepPerPass',
+        message: `${name}: the focus step must be 0 or more: every run lowers the focus`,
+        params: { zStepPerPass: r2(zStep) },
+      },
+    ])
   return Ok({
     power,
     s,
     speed,
     passes: own.passes ?? preset?.passes ?? 1,
-    zStep:
-      canonical(own.zStepPerPass) ?? preset?.zStepPerPass.mapOr<number>(0, (q) => q.canonical) ?? 0,
+    zStep,
     preset: preset?.name,
     air: preset?.airAssist === true ? laser.airAssist.mapOr(undefined, (a) => a) : undefined,
   })

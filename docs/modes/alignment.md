@@ -105,18 +105,18 @@ Built with DF234 LZ4 ([proposal-laser.md § 4](../plans/proposal-laser.md#4-plan
 
 Findings `plan.laser`. Errors leave the mark without a toolpath and refuse the export (`plan.check`).
 
-| Rule                                            | When                                                                                                                                     |
-| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `noHead`                                        | The plan's machine has no laser                                                                                                          |
-| `unmeasured`                                    | The laser's `offset` or `focusBelowNose` is not entered. **Never taken as 0**; an entered 0 is a value                                   |
-| `stickoutUnknown`                               | Neither the plan nor the library says the carried tool's stickout: the focus height counts from its tip. Not taken from the flute length |
-| `noZero`                                        | The setup cuts nothing before its marks, so no tool has taken Z0                                                                         |
-| `noParams`, `unknownPreset`                     | No power or speed; a preset name the laser does not have                                                                                 |
-| `laserRange`, `laserSpeed`                      | `S` outside the laser's `minS..maxS`; a speed of 0                                                                                       |
-| `offStock`, `tiled`, `tilted`                   | Beside the stock; a tiled or a tilted setup ([DF790](../plans/hardening.md#intake-user-feedback-goes-here)): use a V-bit there           |
-| `toolInTheWay`, `headInTheWay`, `clampInTheWay` | [The way checks](#the-way-checks)                                                                                                        |
-| `uneven` (warning)                              | The mark crosses a step of more than 0.05 mm: in focus on the upper surface only                                                         |
-| `nozzleUnchecked` (warning)                     | Workholding in the setup and no `focusDistance`: the module is not checked against it                                                    |
+| Rule                                            | When                                                                                                                                                                    |
+| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `noHead`                                        | The plan's machine has no laser                                                                                                                                         |
+| `unmeasured`                                    | The laser's `offset` or `focusBelowNose` is not entered. **Never taken as 0**; an entered 0 is a value                                                                  |
+| `stickoutUnknown`                               | Neither the plan nor the library says the carried tool's stickout: the focus height counts from its tip. Not taken from the flute length                                |
+| `noZero`                                        | The setup cuts nothing before its marks, so no tool has taken Z0                                                                                                        |
+| `noParams`, `unknownPreset`                     | No power or speed; a preset name the laser does not have                                                                                                                |
+| `laserRange`, `laserSpeed`, `laserStep`         | `S` outside the laser's `minS..maxS`; a speed of 0; a `zStepPerPass` below 0 (the way checks stand at the last run, the lowest; the library refuses it in a preset too) |
+| `offStock`, `tiled`, `tilted`                   | Beside the stock; a tiled or a tilted setup ([DF790](../plans/hardening.md#intake-user-feedback-goes-here)): use a V-bit there                                          |
+| `toolInTheWay`, `headInTheWay`, `clampInTheWay` | [The way checks](#the-way-checks)                                                                                                                                       |
+| `uneven` (warning)                              | The mark crosses a step of more than 0.05 mm: in focus on the upper surface only                                                                                        |
+| `nozzleUnchecked` (warning)                     | Workholding in the setup and no `focusDistance`: the module is not checked against it                                                                                   |
 
 Reach and Z travel use the findings of the milled toolpaths (`outsideReach`, `zHeadroom`, `zReach`), for the spindle beside the mark.
 

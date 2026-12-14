@@ -10,6 +10,7 @@
  * Doc: docs/modes/run-operations.md#model, #implementation-ro2
  */
 import type { ProgramToolChange } from '../post/export'
+import { parseHeadChange } from '../post/grbl/head-change'
 import type { ProgramPass } from './grbl/sender'
 import type { PlannerSettings } from '../toolpath/motion-time'
 import { PlannerTimer } from '../toolpath/motion-time'
@@ -199,6 +200,8 @@ export interface RunOperation {
   readonly label: string
   /** The operation's tool (the last tool change at or before its last line). */
   readonly tool?: { readonly n: number; readonly name: string }
+  /** DF234 LZ4: the laser that makes it (its name, '' for one without), in place of `tool`. */
+  readonly laser?: string
   /** First and last line in the program (1-based, as the gCode panel numbers them). */
   readonly first: number
   readonly last: number
@@ -257,8 +260,31 @@ export function programOperations(
   map: OperationMap | null,
   timeline: Float64Array,
 ): RunOperation[] {
+  return withLasers(lines, operationsOf(lines, map, timeline))
+}
+
+/** An operation that starts in a laser stretch is the laser's; the tool only hangs beside it. */
+function withLasers(lines: readonly string[], ops: RunOperation[]): RunOperation[] {
+  const heads = lines.flatMap((l, i) => {
+    const c = l.startsWith('(DFYOM HEAD') ? parseHeadChange(l) : undefined
+    return c === undefined ? [] : [{ ...c, line: i + 1 }]
+  })
+  if (heads.length === 0) return ops
+  return ops.map((op) => {
+    const head = heads.filter((h) => h.line <= op.first).at(-1)
+    if (head?.to !== 'laser') return op
+    const { tool: _tool, ...rest } = op
+    return { ...rest, laser: head.name ?? '' }
+  })
+}
+
+function operationsOf(
+  lines: readonly string[],
+  map: OperationMap | null,
+  timeline: Float64Array,
+): RunOperation[] {
   const ops = map?.lineOps
-  if (ops === undefined || ops.length !== lines.length) return fileOperations(lines, timeline)
+  if (ops === undefined || ops.length !== lines.length) return textOperations(lines, timeline)
   const byPass = passOperations(lines, map!, timeline)
   if (byPass !== undefined) return byPass
   const ranges = new Map<number, { first: number; last: number }>()
@@ -379,6 +405,10 @@ function mappedLabel(
  * moving line (the footer's own lines belong to none).
  */
 export function fileOperations(lines: readonly string[], timeline: Float64Array): RunOperation[] {
+  return withLasers(lines, textOperations(lines, timeline))
+}
+
+function textOperations(lines: readonly string[], timeline: Float64Array): RunOperation[] {
   const scan = scanProgram(lines)
   const bounds = operationBounds(scan)
   // feed lines up to each line (1-based prefix counts)
@@ -529,6 +559,8 @@ export interface OperationNow {
   readonly passId?: string
   readonly label: string
   readonly tool?: { readonly n: number; readonly name: string }
+  /** DF234 LZ4: the laser's name, in place of the tool. */
+  readonly laser?: string
   /** `running`: the executing line is in it; `next`: between operations, the one to come. */
   readonly phase: 'running' | 'next'
   /** Share of its estimated time done (0–1). */
@@ -567,6 +599,7 @@ export function currentOperation(
       ...(op.passId === undefined ? {} : { passId: op.passId }),
       label: op.label,
       ...(op.tool === undefined ? {} : { tool: { ...op.tool } }),
+      ...(op.laser === undefined ? {} : { laser: op.laser }),
       phase: running ? 'running' : 'next',
       progress,
       secondsLeft: Math.max(0, left) * pace,

@@ -313,6 +313,13 @@ export interface SoftLimitFinding {
 }
 
 /** DF234 LZ4: `run.job.check`'s laser: what the safety list names. */
+export interface AimStep {
+  readonly wait: string
+  /** mm. */
+  readonly step: number
+  readonly custom?: number | undefined
+}
+
 export interface LaserFactsView {
   readonly name: string
   /** nm. */
@@ -656,6 +663,11 @@ export interface RunState {
   readonly jogStep: number | undefined
   /** The step picker's custom value (mm), kept while a preset is chosen. */
   readonly jogCustom: number | undefined
+  /**
+   * DF234 LZ4: the step while a run waits before Start laser, small at first and forgotten after
+   * it; `wait` names the wait (docs/modes/run-laser.md#laser-steps).
+   */
+  readonly aimStep: AimStep | undefined
   /** Jog feed (mm/min) of this window, used without a known library machine (DF88). */
   readonly jogFeed: number | undefined
   /** The run job this window follows (started here, or seen in the status). */
@@ -934,6 +946,7 @@ export interface RunState {
   setJogStep(stepMm: number): void
   /** Sets the custom step and chooses it. */
   setJogCustom(stepMm: number): void
+  setAimStep(step: AimStep): void
   setJogFeed(feed: number): void
   /** DF133 RW3: the guard's setup (a new `key` turns the switch back on). */
   setGuardSetup(setup: JogGuardSetup | undefined): void
@@ -1567,6 +1580,7 @@ export function createRunStore(
       settingsCheck: undefined,
       jogStep: undefined,
       jogCustom: undefined,
+      aimStep: undefined,
       jogFeed: undefined,
       jobId: undefined,
       progress: undefined,
@@ -1791,6 +1805,7 @@ export function createRunStore(
           ...portChoice({ ...s, rememberedPort: remembered }),
         }))
       },
+      setAimStep: (aimStep) => set({ aimStep }),
       setJogStep: (jogStep) => set({ jogStep }),
       setJogCustom: (jogCustom) => set({ jogCustom, jogStep: jogCustom }),
       setJogFeed: (jogFeed) => set({ jogFeed }),

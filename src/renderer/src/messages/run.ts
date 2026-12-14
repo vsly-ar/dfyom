@@ -2320,6 +2320,9 @@ export const runMessages = {
     count: (n: number, total: number) => `Operation ${n} of ${total}`,
     upNext: 'Up next',
     tool: (n: number, name: string) => `Tool ${n}: ${name}`,
+    /** DF234 LZ4: a pass of the laser's: what makes it, in place of the tool. */
+    laser: (name: string) => (name === '' ? 'Laser' : `Laser: ${name}`),
+    laserShort: (name: string) => (name === '' ? 'Laser' : name),
     progress: 'Operation progress',
     percent: (share: number) => `${Math.floor(share * 100)} %`,
     /** Time left at the run's pace (`job.operation.secondsLeft`, `job.secondsLeft`). */
@@ -2776,6 +2779,8 @@ export const runMessages = {
     resumeAt: 'Resume at',
     resumePoint: (label: string, tool: number, toolName: string) =>
       `${label} · tool ${tool}: ${toolName}`,
+    resumePointLaser: (label: string, laser: string) =>
+      `${label} · laser${laser === '' ? '' : ` ${laser}`}`,
     stoppedHere: (point: string) => `${point} (stopped here)`,
     resumeNote:
       'The run waits at the tool first: check or change it and set Z zero, then continue. The spindle starts and the machine moves to the operation’s start at the clearance height.',
@@ -3162,6 +3167,9 @@ export const runMessages = {
     firing: 'Firing…',
     stopStep: 'Stop move',
     focusShift: (text: string) => `Focus moved ${text}`,
+    plannedStickout: 'Planned stickout',
+    plannedStickoutHint:
+      'The focus height is right only with the tool sticking out this far. With another stickout use Focus check, jog Z until the spot is sharp, then Focus here.',
     start: 'Start laser',
     startDescription:
       'The controller is in laser mode, the beam is off. Start laser burns the marks.',

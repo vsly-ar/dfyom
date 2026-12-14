@@ -49,6 +49,24 @@ export function parseHeadChange(line: string): HeadChange | undefined {
   return { n, to: 'laser', ...(m[3] === undefined ? {} : { name: m[3] }) }
 }
 
+/** How far the tool sticks out for the focus height to be right. */
+export interface FocusStickout {
+  /** mm, in a program in inches too. */
+  readonly stickout: number
+  readonly tool: string
+}
+
+/** The comment a laser stretch says it with (docs/architecture/grbl.md#laser-marks), read by Run. */
+export const focusComment = (f: FocusStickout): string =>
+  `Focus height: stickout ${Math.round(f.stickout * 100) / 100} mm of ${f.tool}`
+
+const FOCUS = /^\s*\(Focus height: stickout (\d+(?:\.\d+)?) mm of ([^()]+)\)\s*$/
+
+export function parseFocusComment(line: string): FocusStickout | undefined {
+  const m = FOCUS.exec(line)
+  return m === null ? undefined : { stickout: Number(m[1]), tool: m[2]!.trim() }
+}
+
 const TOOL_CHANGE = /^\(DFYOM TOOL CHANGE \d+:/
 /** A line's words without its comments. */
 const codeOf = (line: string): string =>

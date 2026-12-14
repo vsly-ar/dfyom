@@ -49,6 +49,8 @@ export const RecordEntrySchema = z.object({
   passId: z.string().max(300).exactOptional(),
   label: z.string().max(500),
   tool: z.object({ n: z.number().int(), name: z.string().max(500) }).exactOptional(),
+  /** DF234 LZ4: the laser's name, in place of the tool. */
+  laser: z.string().max(200).exactOptional(),
   status: z.enum(RECORD_STATUSES),
   /** Share of its estimated time done (0–1, 3 decimals); 1 when done. */
   progress: z.number(),
@@ -160,12 +162,13 @@ export function inOriginFile(ops: readonly RunOperation[], resumed: ResumedOrigi
     const line = originalLine(op.last, resumed)
     const o = origin.find((x) => x.first <= line && line <= x.last)
     if (o === undefined) return op
-    const { tool: _t, ...rest } = op
+    const { tool: _t, laser: _l, ...rest } = op
     return {
       ...rest,
       originIndex: o.index,
       label: o.label,
       ...(o.tool === undefined ? {} : { tool: { ...o.tool } }),
+      ...(o.laser === undefined ? {} : { laser: o.laser }),
     }
   })
 }
@@ -231,6 +234,7 @@ function entryOf(p: Placed, jobId: string, keys: StartCuts['keys']): RecordEntry
     ...(op.passId === undefined ? {} : { passId: op.passId }),
     label: op.label,
     ...(op.tool === undefined ? {} : { tool: { ...op.tool } }),
+    ...(op.laser === undefined ? {} : { laser: op.laser }),
     status: 'pending',
     progress: 0,
     ...(p.first === undefined ? {} : { first: p.first }),

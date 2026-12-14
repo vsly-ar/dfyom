@@ -110,6 +110,8 @@ export const HeadChangeStatusSchema = HeadWaitSchema.extend({
       frame: z.boolean(),
       focus: z.boolean(),
       testFire: z.boolean(),
+      /** How far the tool sticks out (mm) for the focus height to be right, as the program says. */
+      planned: z.object({ stickout: Num, tool: z.string() }).exactOptional(),
       running: z.enum(LASER_STEPS).exactOptional(),
       focusShift: Num.exactOptional(),
     })

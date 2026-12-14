@@ -219,6 +219,8 @@ export const RunStatusSchema = HostStatusSchema.omit({ job: true, timeScale: tru
           id: z.string().exactOptional(),
           label: z.string(),
           tool: z.object({ n: z.number().int(), name: z.string() }).exactOptional(),
+          /** DF234 LZ4: the laser's name, in place of the tool. */
+          laser: z.string().exactOptional(),
           phase: z.enum(['running', 'next']),
           progress: z.number(),
           secondsLeft: z.number(),

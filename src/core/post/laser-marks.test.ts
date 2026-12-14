@@ -9,6 +9,9 @@ import { loadPlan } from '../plan/plan'
 import { createToolpathCache } from '../toolpath/cache'
 import { beamOf, playLaser } from './laser-check.fixture'
 import { exportPlan } from './plan-export'
+import { laserStretches } from '../run/laser-stretch'
+import { fileOperations, programOperations } from '../run/operations'
+import { programToolChanges } from './export'
 
 const services = () => ({ workers: createInProcessWorkers(), toolpaths: createToolpathCache() })
 const exportOf = (p: LaserPlan, opts: object = {}) =>
@@ -211,6 +214,36 @@ describe('what a laser program refuses (DF234 LZ4)', () => {
     const p = await laserPlan({ laser: { offset: { x: len('0'), y: len('0') } } })
     const { strokes } = beamOf(expectOk(await exportOf(p)).lines)
     expect(strokes[0]).toMatchObject({ from: [10, 4, 14.5], to: [10, 0, 14.5] })
+  })
+})
+
+describe('a program with marks as Run reads it', () => {
+  it('the marks are the laser’s, not the tool’s beside it; the planned stickout is said', async () => {
+    const e = expectOk(await exportOf(await lineAndCross()))
+    const seconds = new Float64Array(e.lines.length)
+    const ops = programOperations(
+      e.lines,
+      {
+        lineOps: e.lineOps,
+        linePasses: e.linePasses,
+        passes: e.passes as never,
+        toolChanges: programToolChanges(e),
+      },
+      seconds,
+    )
+    expect(ops.filter((o) => o.laser !== undefined).map((o) => [o.label, o.tool])).toEqual([
+      ['Witness mark 1', undefined],
+      ['Witness mark 2', undefined],
+      ['Witness mark 3', undefined],
+    ])
+    // and the same program as a file, read from its text
+    for (const list of [ops, fileOperations(e.lines, seconds)]) {
+      expect(list.flatMap((o) => o.laser ?? [])).toEqual(['IR 2 W', 'IR 2 W', 'IR 2 W'])
+      const milled = list.filter((o) => o.laser === undefined)
+      expect(milled.length).toBeGreaterThan(0)
+      expect(milled.every((o) => o.tool !== undefined)).toBe(true)
+    }
+    expect(expectOk(laserStretches(e.lines))[0]!.planned).toEqual({ stickout: 30, tool: 'Flat 6' })
   })
 })
 

@@ -2700,6 +2700,7 @@ export const FINDING_TITLES: Readonly<
       noParams: 'Power and speed not set',
       laserRange: 'Power out of range',
       laserSpeed: 'Speed not set',
+      laserStep: 'Focus step below 0',
       noZero: 'No cut before the marks',
       stickoutUnknown: 'Stickout not set',
       toolInTheWay: 'Tool in the way',

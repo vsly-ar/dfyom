@@ -23,7 +23,15 @@ import {
   Tooltip,
 } from '../../ui'
 import { JogPad, type JogControls } from './JogPad'
-import { activeJob, formatLength, isConnected, withMinus, type RunGates } from './machine-state'
+import {
+  activeJob,
+  formatLength,
+  formatStep,
+  fromMm,
+  isConnected,
+  withMinus,
+  type RunGates,
+} from './machine-state'
 import { useRun, useRunStore, type LaserFactsView, type PreflightCheck } from './run-store'
 import { RunDialogFooter } from './RunStop'
 import styles from './Run.module.css'
@@ -209,6 +217,21 @@ export function LaserStepsDialog({
               `${shift > 0 ? '+' : ''}${withMinus(formatLength(shift, units))} ${runMessages.dro.units[units]}`,
             )}
           </p>
+        )}
+        {steps?.planned === undefined ? null : (
+          <LabelInfo
+            as="span"
+            label={runMessages.about(m.plannedStickout)}
+            info={runTip('laser', m.plannedStickoutHint)}
+          >
+            <span data-planned-stickout="">
+              {`${m.plannedStickout}: `}
+              <span className={styles['mono']}>
+                {`${formatStep(fromMm(steps.planned.stickout, units))} ${runMessages.dro.units[units]}`}
+              </span>
+              {`, ${steps.planned.tool}`}
+            </span>
+          </LabelInfo>
         )}
         <section aria-label={m.jog}>
           <JogPad controls={jog} disabledReason={gates.jog} reasonId={jogId} hintShown={false} />

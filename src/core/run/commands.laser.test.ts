@@ -258,7 +258,9 @@ describe('a plan with laser marks (LZ4)', () => {
   it('a real run needs the list ticked', async () => {
     const { t, args } = await planned('serial')
     const job = await started(t, args)
-    expect(ruleOf(await job.result)).toBe('laserSafety')
+    const refused = (await job.result).unwrapErr()
+    // main's own refusal (`path`), before the host's
+    expect(refused.issues[0]).toMatchObject({ rule: 'laserSafety', path: ['laserSafety'] })
   })
 
   it('a connected laser with another S range is refused: the power was computed for the plan’s', async () => {

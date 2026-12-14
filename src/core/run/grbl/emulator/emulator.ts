@@ -468,6 +468,11 @@ export class GrblEmulator {
     this.advanceTo(this.now + ms)
   }
 
+  /** The overrides in force, whatever the last report said. */
+  get overrides(): Readonly<{ feed: number; rapid: number; spindle: number }> {
+    return { ...this.ov }
+  }
+
   /** A setting as its EEPROM has it, whatever the sender heard of it. */
   setting(n: number): number {
     return this.settings.get(n)

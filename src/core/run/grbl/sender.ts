@@ -102,6 +102,9 @@ export const OVERRIDE = {
 export type RealtimeCommand =
   (typeof REALTIME)[keyof typeof REALTIME] | (typeof OVERRIDE)[keyof typeof OVERRIDE]
 
+/** GRBL says `Ov` at least every 20th report (REPORT_OVR_REFRESH_BUSY_COUNT), one later beside `WCO`. */
+const OV_REPORTS = 22
+
 /** Feed, rapid and spindle overrides in % (status report `Ov`). */
 export interface Overrides {
   readonly feed: number
@@ -583,6 +586,8 @@ export class GrblSender {
   private wcoPending = true
   private lastG54: Vec3 | undefined
   private overrides: Overrides | undefined
+  /** Reports so far that said `Ov` themselves. */
+  private ovReports = 0
   /** RV1: the spindle direction of the last `A:` (sent with `Ov`); cleared by a reset. */
   private spindleDirection: 'cw' | 'ccw' | undefined
   /** `$H` reply limit from the handshake's `$$` (DF87). */
@@ -835,6 +840,22 @@ export class GrblSender {
         resolve(s)
       })
     })
+  }
+
+  /**
+   * DF234 LZ4: the overrides GRBL has now, from a report that says `Ov` itself: a status keeps the
+   * last one, and GRBL leaves `Ov` out of most reports (also of the next one after a change, when
+   * `WCO` is due). Undefined: none said it. Doc: docs/modes/run-laser.md#laser-steps
+   */
+  async freshOverrides(): Promise<Overrides | undefined> {
+    // a `?` is answered before an override byte sent just ahead of it is taken: one report more
+    if ((await this.freshStatus()) === undefined) return undefined
+    for (let i = 0; i < OV_REPORTS; i++) {
+      const seen = this.ovReports
+      if ((await this.freshStatus()) === undefined) return undefined
+      if (this.ovReports > seen) return this.overrides
+    }
+    return undefined
   }
 
   /**
@@ -1365,7 +1386,10 @@ export class GrblSender {
       report.state !== 'Hold'
     )
       this.ownHoldMark = undefined
-    if (report.overrides !== undefined) this.overrides = report.overrides
+    if (report.overrides !== undefined) {
+      this.overrides = report.overrides
+      this.ovReports++
+    }
     // `A:` comes with `Ov` only: a report with `Ov` and no `A:` says every accessory is off
     if (report.overrides !== undefined || report.accessories !== undefined) {
       const a = report.accessories ?? ''

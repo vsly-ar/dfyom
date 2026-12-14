@@ -787,6 +787,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
       frame: s?.rect !== undefined,
       focus: s?.rect !== undefined && s.focusZ !== undefined,
       testFire: s?.first !== undefined,
+      ...(s?.planned === undefined ? {} : { planned: s.planned }),
       ...(job.laserStep === undefined ? {} : { running: job.laserStep }),
       ...(job.focusShift === undefined ? {} : { focusShift: job.focusShift }),
     }
@@ -1541,16 +1542,13 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
       case 'holdSpindle':
         return holdSpindle(c, action.stop)
       case 'override':
-        return override(c, action)
-      case 'overrideTo': {
+        // the spindle's may be a laser's power: one change at a time, as the targets
+        return action.which === 'spindle'
+          ? overrideInTurn(() => override(c, action))
+          : override(c, action)
+      case 'overrideTo':
         // one target at a time: each steps from the `Ov` the last one read back
-        const next = overrideChain.then(() => overrideTo(c, action))
-        overrideChain = next.then(
-          () => undefined,
-          () => undefined,
-        )
-        return next
-      }
+        return overrideInTurn(() => overrideTo(c, action))
     }
   }
 
@@ -2564,14 +2562,9 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
             },
           ],
         })
-      const next = overrideChain.then(() =>
+      const r = await overrideInTurn(() =>
         overrideTo(c, { kind: 'overrideTo', which: 'spindle', percent }),
       )
-      overrideChain = next.then(
-        () => undefined,
-        () => undefined,
-      )
-      const r = await next
       if (r.isErr()) return r
       return Ok({ spindle: c.sender.status?.spindle ?? 0 })
     }
@@ -2802,6 +2795,16 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     })
   }
 
+  /** After every override change asked before it. */
+  function overrideInTurn<T>(change: () => Promise<T>): Promise<T> {
+    const next = overrideChain.then(change)
+    overrideChain = next.then(
+      () => undefined,
+      () => undefined,
+    )
+    return next
+  }
+
   /** One override byte (docs/modes/run-machine.md#overrides-m6); answers the overrides reported. */
   async function override(c: Connection, a: OverrideAction): Promise<AppResult<unknown>> {
     const where = 'machineHost.override'
@@ -2823,13 +2826,13 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     if (inCriticalAlarm(c))
       return stateError('the controller is in a critical alarm: reset it first', machineState(c))
     const up = a.action === '+10' ? 10 : a.action === '+1' ? 1 : 0
-    if (
-      a.which === 'spindle' &&
-      (c.sender.status?.overrides?.spindle ?? 100) + up > 100 &&
-      up > 0
-    ) {
-      const over = laserPowerCap(c, where)
-      if (over !== undefined) return over
+    if (a.which === 'spindle' && up > 0 && c.laserMode) {
+      // what GRBL has now, not the last `Ov` reported; not known: not raised
+      const now = await c.sender.freshOverrides()
+      if ((now?.spindle ?? 100) + up > 100) {
+        const over = laserPowerCap(c, where)
+        if (over !== undefined) return over
+      }
     }
     const sent = c.sender.realtime(byte)
     if (sent.isErr()) return sent
@@ -2866,11 +2869,19 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
       const over = laserPowerCap(c, where)
       if (over !== undefined) return over
     }
+    // a laser's power: from what GRBL has now (the steps reset to 100 % rather than pass it)
+    const power = a.which === 'spindle' && c.laserMode
     for (let round = 0; round < OVERRIDE_ROUNDS; round++) {
-      const steps = overrideSteps(c.sender.status?.overrides?.[a.which], a.percent, range, limits)
+      const now = power ? await c.sender.freshOverrides() : c.sender.status?.overrides
+      const steps = overrideSteps(now?.[a.which], a.percent, range, limits)
       if (steps.length === 0) break
       for (const [i, step] of steps.entries()) {
         if (i > 0) await new Promise<void>((r) => void timers.setTimeout(r, OVERRIDE_BYTE_GAP_MS))
+        // the head changed meanwhile: steps for the spindle do not go to the laser
+        if (a.which === 'spindle' && c.laserMode && !power) {
+          const over = laserPowerCap(c, where)
+          if (over !== undefined) return over
+        }
         const sent = c.sender.realtime(OVERRIDE_BYTES[a.which][step])
         if (sent.isErr()) return sent
       }
@@ -3346,7 +3357,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     const fresh = await c.sender.freshStatus()
     if (fresh?.state !== 'Idle')
       return stateError('the machine is not Idle', fresh?.state ?? 'Unknown')
-    if ((fresh.overrides?.spindle ?? 100) > 100) {
+    if (((await c.sender.freshOverrides())?.spindle ?? 100) > 100) {
       const over = laserPowerCap(c, where)
       if (over !== undefined) return over
     }
@@ -3475,7 +3486,9 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     const low: Vec3 = [x, y, stretch.lowZ! + shift + mz - fresh.wpos[2]]
     const outside = jogViolation(c, low, undefined)
     if (outside !== undefined) return travelError(outside)
-    const lines = focusedLines(job.lines, stretch, shift)
+    const moved = focusedLines(job.lines, stretch, shift)
+    if (moved.isErr()) return Err(moved.unwrapErr())
+    const lines = moved.unwrap()
     const set = c.sender.replaceLines(stretch.from, lines)
     if (set.isErr()) return set
     c.simLines?.tracer.replace(stretch.from, lines)
@@ -3506,7 +3519,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     if (fresh?.state !== 'Idle')
       return stateError('the machine is not Idle', fresh?.state ?? 'Unknown')
     if (!c.laserMode) return stateError('the controller is not in laser mode', fresh.state)
-    if ((fresh.overrides?.spindle ?? 100) > 100) {
+    if (((await c.sender.freshOverrides())?.spindle ?? 100) > 100) {
       const over = laserPowerCap(c, 'machineHost.testFire')
       if (over !== undefined) return over
     }

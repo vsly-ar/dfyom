@@ -24,6 +24,7 @@ import { overshootHint, type FacingRows } from '../toolpath/facing'
 import type { Move, Pass, Toolpath, Vec3 } from '../toolpath/model'
 import { machinePlanner, PlannerTimer, type PlannerSettings } from '../toolpath/motion-time'
 import { markerText } from './grbl/format'
+import { focusComment } from './grbl/head-change'
 import { zeroFit, type ZeroFit } from '../run/grbl/envelope'
 import { DEFAULT_SPIN_UP_SECONDS, postGrblMapped, type PostOptions } from './grbl/post'
 import {
@@ -535,12 +536,8 @@ function laserBlocks(l: ExportLaser, op0: number, pass0: number): Block[] {
   const out: Block[] = []
   if (l.toolOut) out.push({ kind: 'pause', text: TOOL_OUT_PAUSE, lift: true, ...first })
   out.push({ kind: 'head', head: 'laser', n: 1, name: l.name, z: l.travelZ, ...first })
-  const stickout = Math.round(l.stickout * 100) / 100
-  out.push({
-    kind: 'comment',
-    text: `Focus height: stickout ${stickout} mm of ${l.tool}`,
-    ...first,
-  })
+  const text = focusComment({ stickout: l.stickout, tool: l.tool })
+  out.push({ kind: 'comment', text, ...first })
   l.marks.forEach((m, k) => {
     const at = { op: op0 + k, pass: pass0 + k }
     const percent = Math.round(m.power * 1000) / 10

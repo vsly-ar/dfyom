@@ -178,6 +178,29 @@ describe('Run: operations in the Run group (DF226 RO2)', () => {
     await expectNoAxeViolations(t.container)
   })
 
+  it('DF234: a laser mark names the laser in the card and the row, not the tool beside it', async () => {
+    const t = await renderOps()
+    const { tool: _tool, ...mark } = { ...OPS[5]!, label: 'Witness mark 1', laser: 'IR 2 W' }
+    t.bridge.setRunProgram({ ...program(false), runOperations: [...OPS.slice(0, 5), mark] })
+    const { index, id, label, laser } = mark
+    t.emit(
+      job({
+        phase: 'headChange',
+        executing: 50,
+        operation: { index, id: id!, label, laser, phase: 'next', progress: 0, secondsLeft: 20 },
+        secondsLeft: 20,
+      }),
+    )
+    const card = await screen.findByRole('region', { name: 'Current operation' })
+    expect(card).toHaveTextContent('Laser: IR 2 W')
+    expect(within(card).getByText('IR 2 W').tagName).toBe('STRONG')
+    expect(card).not.toHaveTextContent('Tool')
+    const row = screen.getByRole('button', { name: /^Witness mark 1, Pending/ })
+    expect(row).toHaveAccessibleName(/, Laser: IR 2 W$/)
+    expect(row).toHaveTextContent('IR 2 W')
+    expect(row).not.toHaveTextContent('T2')
+  })
+
   it('between operations the card shows the next one; a tool-change wait names its phase', async () => {
     const t = await renderOps()
     t.bridge.setRunProgram(program(true))

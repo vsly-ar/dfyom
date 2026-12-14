@@ -19,6 +19,8 @@ import { jogKeyHint, keyLayout } from './jog-keys'
 import { createJogPress, type JogPressHandlers } from './jog-press'
 import { JogStepPicker } from './JogStepPicker'
 import {
+  aimStepMm,
+  aimWait,
   clampJogFeed,
   CUTTING_JOG_FEED_DEFAULT,
   formatFeed,
@@ -93,7 +95,8 @@ export function useMachineJog(doc: ProjectDoc | undefined): MachineJog {
 /**
  * The window's jog step and feed and its jog actions. Both are remembered in the app settings per
  * library machine (`jogFeed`, `jogStep`), under `*` while no machine is known (hardening DF140,
- * docs/conventions/ui.md#jog-pad-df140), so they come back after a restart.
+ * docs/conventions/ui.md#jog-pad-df140), so they come back after a restart. Before Start laser the
+ * step is its own, for the pad, the hotkeys and the dialog alike, and not remembered.
  */
 export function useJogControls(doc: ProjectDoc | undefined): JogControls {
   const store = useRunStore()
@@ -117,12 +120,14 @@ export function useJogControls(doc: ProjectDoc | undefined): JogControls {
     feedRange,
   )
   const storedStep = steps[key]
-  const step = storedStep?.step ?? windowStep
-  const custom = storedStep === undefined ? windowCustom : storedStep.custom
+  const wait = useRun((s) => aimWait(s.status.job))
+  const aimed = useRun((s) => (s.aimStep?.wait === wait ? s.aimStep : undefined))
+  const custom = aimed?.custom ?? (storedStep === undefined ? windowCustom : storedStep.custom)
   const feedOf = (axis: Axis) =>
     axis === 'z' && machine.maxZ !== undefined ? Math.min(feed, machine.maxZ) : feed
   const a = store.getState()
-  const stepMm = jogStepMm(step, units)
+  const remembered = jogStepMm(storedStep?.step ?? windowStep, units)
+  const stepMm = wait === undefined ? remembered : (aimed?.step ?? aimStepMm(remembered, units))
   const notice = useRun((s) => s.guardNotice)
   const on = useRun((s) => guardActive(s.status, s.guardSetup, s.guardOff))
   // DF213: off by the user's switch, and on otherwise (not off for a state reason)
@@ -137,10 +142,12 @@ export function useJogControls(doc: ProjectDoc | undefined): JogControls {
     feedRange,
     ...(cutting ? { cutting: true } : {}),
     setStep: (mm) => {
+      if (wait !== undefined) return a.setAimStep({ wait, step: mm, custom: aimed?.custom })
       a.setJogStep(mm)
       update({ jogStep: { [key]: { step: mm, ...(custom === undefined ? {} : { custom }) } } })
     },
     setCustom: (mm) => {
+      if (wait !== undefined) return a.setAimStep({ wait, step: mm, custom: mm })
       a.setJogCustom(mm)
       update({ jogStep: { [key]: { step: mm, custom: mm } } })
     },

@@ -6,6 +6,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { expectNoAxeViolations } from '../../test/render'
 import { PRIMARY_KEY_ARM_MS } from '../../ui/Dialog/primary-key'
+import { aimStepMm } from './machine-state'
 import { connectAndHome, machineGroup, ok, renderRun } from './run-mode.fixture'
 
 const LASER = { name: 'IR 2 W', powerCheck: true }
@@ -256,5 +257,41 @@ describe('before Start laser', () => {
     expect(button('Focus check')).toBeDisabled()
     expect(button('Focus here')).toBeDisabled()
     expect(button('Frame')).toBeEnabled()
+  })
+  it('the jog step starts at 1 mm at most and is not the Jog panel’s', async () => {
+    const t = await atLaser()
+    const { dialog, push } = t
+    const step = (name: string, where: HTMLElement) => within(where).getByRole('radio', { name })
+    // the Jog panel's default is 10 mm
+    expect(step('1 mm', dialog)).toBeChecked()
+    t.t.bridge.handle('run.machine.jog', () => ok({}))
+    const jogged = () => t.t.callsOf('run.machine.jog').at(-1)
+    await t.t.user.click(within(dialog).getByRole('button', { name: 'Jog X+' }))
+    await waitFor(() => expect(jogged()).toMatchObject({ by: [1, 0, 0] }))
+    await t.t.user.click(step('0.1 mm', dialog))
+    expect(step('0.1 mm', dialog)).toBeChecked()
+    // while a step runs it stays; after the wait the panel has its own again
+    push({ running: 'frame' })
+    push({})
+    expect(step('0.1 mm', dialog)).toBeChecked()
+    t.t.machine.push(t.t.machine.job('streaming'))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(step('10 mm', t.t.nav())).toBeChecked()
+    expect(t.t.bridge.settingsPatches).toEqual([])
+  })
+
+  it('the planned stickout, when the program says it', async () => {
+    const { push, dialog } = await atLaser()
+    expect(dialog).not.toHaveTextContent('Planned stickout')
+    push({ planned: { stickout: 30, tool: 'Flat 6' } })
+    expect(dialog).toHaveTextContent('Planned stickout: 30 mm, Flat 6')
+    await expectNoAxeViolations(dialog)
+  })
+})
+
+describe('aimStepMm', () => {
+  it('keeps a small step, else the largest preset of 1 mm at most', () => {
+    expect([0.1, 0.4, 1, 5, 100].map((v) => aimStepMm(v, 'mm'))).toEqual([0.1, 0.4, 1, 1, 1])
+    expect(aimStepMm(2.54, 'inch')).toBeCloseTo(0.254, 9)
   })
 })

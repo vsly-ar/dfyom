@@ -455,7 +455,10 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
             <Select
               id={resumeId}
               options={points.map((x) => {
-                const label = m.resumePoint(x.label, x.tool, x.toolName)
+                const label =
+                  x.laser === undefined
+                    ? m.resumePoint(x.label, x.tool, x.toolName)
+                    : m.resumePointLaser(x.label, x.laser)
                 return {
                   value: x.from,
                   label: x.from === stoppedIn ? m.stoppedHere(label) : label,

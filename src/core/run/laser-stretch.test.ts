@@ -83,14 +83,14 @@ describe('focusedLines', () => {
   it('moves the marks, not the travel height, and always from the program as it was', () => {
     const s = stretch(PROGRAM)
     const z = (lines: readonly string[]) => lines.filter((l) => l.includes('Z'))
-    expect(z(focusedLines(PROGRAM, s, -1.25))).toEqual([
+    expect(z(expectOk(focusedLines(PROGRAM, s, -1.25)))).toEqual([
       'G0 Z25',
       'Z13.25',
       'G0 Z25 S0',
       'Z13.15',
       'G0 Z25 S0',
     ])
-    expect(focusedLines(PROGRAM, s, 0)).toEqual(PROGRAM.slice(7, 20))
+    expect(expectOk(focusedLines(PROGRAM, s, 0))).toEqual(PROGRAM.slice(7, 20))
     expect(focusRange(s)).toEqual({ min: -1.5, max: 10.5 })
   })
 
@@ -106,7 +106,67 @@ describe('focusedLines', () => {
     ]
     const s = stretch(lines)
     expect(s.focusZ).toBeCloseTo(12.7)
-    expect(focusedLines(lines, s, 2.54)).toContain('Z0.6')
+    expect(expectOk(focusedLines(lines, s, 2.54))).toContain('Z0.6')
+  })
+
+  const burn = (...heights: string[]) => [
+    'G21 G90 G0 X0 Y0',
+    '(DFYOM HEAD CHANGE 1: laser A)',
+    'M4 S0',
+    'G0 X1 Y1 Z25',
+    ...heights.flatMap((h) => [h, 'G1 X2 F300 S300', 'G0 X1 S0']),
+    'G0 Z25',
+  ]
+  it.each([
+    ['G0 Z 14.5', 'G0Z15.5'],
+    ['G0 Z+14.5', 'G0Z15.5'],
+    ['g0 z1 4.5', 'G0Z15.5'],
+    ['G0 Z14.', 'G0Z15'],
+    ['G0 Z .5', 'G0Z1.5'],
+    ['G0 Z-0.5', 'G0Z0.5'],
+    ['/G0 Z14.5', 'G0Z15.5'],
+    ['(was Z3) G0 Z14.5 ; not Z9', 'G0Z15.5'],
+    ['(was Z3)G0(Z4)Z(5)14.5(Z6)', 'G0Z15.5'],
+  ])('%s is read as GRBL reads it: every height moves', (line, moved) => {
+    const lines = burn(line, 'G0 Z14.4')
+    const s = stretch(lines)
+    const out = expectOk(focusedLines(lines, s, 1))
+    expect(out.slice(2, 3)).toEqual([moved])
+    expect(out.filter((l) => l.includes('Z'))).toEqual(['G0 X1 Y1 Z25', moved, 'G0Z15.4', 'G0 Z25'])
+    // what the program says now: all its marks higher by the same
+    const now = stretch([...lines.slice(0, s.from), ...out])
+    expect(now.focusZ).toBeCloseTo(s.focusZ! + 1)
+    expect(now.lowZ).toBeCloseTo(s.lowZ! + 1)
+    expect(now.highZ).toBeCloseTo(s.highZ! + 1)
+    expect(now.travelZ).toBe(s.travelZ)
+  })
+
+  it('a Z in a comment only is no height', () => {
+    const lines = burn('G0 Z14.5 (to Z3)', 'M4 (Z9)', '; Z14.5')
+    const out = expectOk(focusedLines(lines, stretch(lines), 1))
+    expect(out).toContain('M4 (Z9)')
+    expect(out).toContain('; Z14.5')
+  })
+
+  it('a Z it cannot read refuses the whole shift', () => {
+    const lines = burn('G0 Z14.5')
+    const s = stretch(lines)
+    const broken = lines.map((l) => (l === 'G0 X1 S0' ? 'G0 Z1.2.3' : l))
+    expect(focusedLines(broken, s, 1).unwrapErr().issues[0]?.rule).toBe('laserFocus')
+  })
+
+  it('a first mark at a height from before the stretch offers no focus: it could not move', () => {
+    const lines = [
+      'G21 G90 G0 X0 Y0 Z3',
+      '(DFYOM HEAD CHANGE 1: laser A)',
+      'M4 S0',
+      'G1 X2 F300 S300',
+      'G0 Z9',
+      'Z3',
+      'G1 X4 S300',
+      'G0 Z9',
+    ]
+    expect(stretch(lines).focusZ).toBeUndefined()
   })
 })
 

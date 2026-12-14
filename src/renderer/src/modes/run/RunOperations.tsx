@@ -75,6 +75,8 @@ interface Row {
    */
   readonly split?: { readonly name: string; readonly pass: string } | undefined
   readonly tool?: Tool | undefined
+  /** DF234 LZ4: the laser that makes it, in place of the tool. */
+  readonly laser?: string | undefined
   readonly status: RowStatus
   readonly progress: number
   readonly stopLine?: number | undefined
@@ -86,6 +88,18 @@ interface Row {
   readonly preview?: { readonly id?: string; readonly first?: number }
   /** In an air pass: a `done` row was passed over, not cut. */
   readonly air?: boolean
+}
+
+/** What makes an operation, in words: the laser (DF234 LZ4), else the tool. */
+function madeBy(o: {
+  tool?: Tool | undefined
+  laser?: string | undefined
+}): { text: string; short: string; name: string } | undefined {
+  if (o.laser !== undefined)
+    return { text: m.laser(o.laser), short: m.laserShort(o.laser), name: o.laser }
+  if (o.tool === undefined) return undefined
+  const { n, name } = o.tool
+  return { text: m.tool(n, name), short: m.toolShort(n), name }
 }
 
 /** PW7: a plan's rows are its passes (a file's are operations). */
@@ -281,6 +295,7 @@ function usePreviewRows(
           label: own ? `${name} · ${p.pass!}` : p.label,
           ...(own ? { split: { name, pass: p.pass! } } : {}),
           tool: p.toolName === '–' ? undefined : { n: p.tool, name: p.toolName },
+          laser: p.laser,
           status: 'pending',
           progress: 0,
           seconds: own ? time?.byPass.get(p.passType!) : time?.total,
@@ -292,6 +307,7 @@ function usePreviewRows(
       key: `file:${o.index}:${o.first}`,
       label: o.label,
       tool: o.tool,
+      laser: o.laser,
       status: 'pending',
       progress: 0,
       preview: { first: o.first },
@@ -352,6 +368,7 @@ function rowsOf(
         ...(op === undefined ? {} : { op }),
         label: e.label,
         tool: e.tool,
+        laser: e.laser,
         status: e.status === 'running' && job === undefined ? 'unfinished' : e.status,
         progress: running ? now.progress : e.progress,
         stopLine: e.stopLine,
@@ -366,6 +383,7 @@ function rowsOf(
       op,
       label: op.label,
       tool: op.tool,
+      laser: op.laser,
       status,
       progress: now !== undefined && now.index === op.index ? now.progress : s === 'done' ? 1 : 0,
     }
@@ -379,6 +397,8 @@ interface CardModel {
   readonly op?: RunOperation | undefined
   readonly label: string
   readonly tool?: Tool | undefined
+  /** DF234 LZ4: the laser that makes it, in place of the tool. */
+  readonly laser?: string | undefined
   /** "Operation 3 of 7", "Up next", or how it ended ("Stopped"). */
   readonly head: string
   readonly percent?: string | undefined
@@ -447,6 +467,7 @@ export function RunOperationsView({
           op: row.op,
           label: row.op?.label ?? row.label,
           tool: now.tool ?? row.op?.tool ?? row.tool,
+          laser: now.laser ?? row.op?.laser ?? row.laser,
           // DF247: a pass that has started is never "Up next" (passes cut in turns)
           head:
             now.phase === 'running' || now.progress > 0
@@ -462,6 +483,7 @@ export function RunOperationsView({
           op: row.op,
           label: row.label,
           tool: row.tool,
+          laser: row.laser,
           head: row.status === 'pending' ? m.upNext : m.statusLabel[row.status],
           percent: row.status === 'pending' ? undefined : m.percent(row.progress),
           progress: row.progress,
@@ -587,6 +609,7 @@ function PreviewView({
                   key: `started:${at ?? ''}`,
                   label: startedLabel,
                   tool: shown?.tool,
+                  laser: shown?.laser,
                   head: m.statusLabel.running,
                   progress: 0,
                   levelRows: plan,
@@ -595,6 +618,7 @@ function PreviewView({
                   key: 'starting',
                   label: first.label,
                   tool: first.tool,
+                  laser: first.laser,
                   head: m.upNext,
                   progress: 0,
                   levelRows: plan,
@@ -695,7 +719,8 @@ function OperationRow({
   /** Absent: a record's operation without lines in this program (`aria-disabled`). */
   onChoose: (() => void) | undefined
 }): React.JSX.Element {
-  const { status, op: o, tool } = row
+  const { status, op: o } = row
+  const made = madeBy(row)
   const text = statusText(row)
   const stop =
     row.stopLine !== undefined && (status === 'stopped' || status === 'completedStopped')
@@ -716,7 +741,7 @@ function OperationRow({
         row.air === true && status === 'done' ? m.passed : m.statusLabel[status],
         ...((status === 'pending' || status === 'running') && text !== '' ? [text] : []),
         ...(stop === undefined ? [] : [stop]),
-        ...(tool === undefined ? [] : [m.tool(tool.n, tool.name)]),
+        ...(made === undefined ? [] : [made.text]),
       ].join(', ')}
       aria-describedby={hintId}
       aria-disabled={onChoose === undefined ? true : undefined}
@@ -741,11 +766,13 @@ function OperationRow({
           {split.name}
         </TruncatedText>
       )}
-      {tool === undefined ? (
+      {made === undefined ? (
         <span className={styles['opToolSlot']} />
       ) : (
-        <Tooltip content={m.tool(tool.n, tool.name)} side="top">
-          <span className={styles['opTool']}>{m.toolShort(tool.n)}</span>
+        <Tooltip content={made.text} side="top">
+          <span className={styles['opTool']} data-laser={row.laser === undefined ? undefined : ''}>
+            {made.short}
+          </span>
         </Tooltip>
       )}
       {split === undefined ? (
@@ -899,6 +926,7 @@ function OperationCard({
   onChoose: (() => void) | undefined
 }): React.JSX.Element {
   const live = model.live
+  const made = madeBy(model)
   const job = live?.job
   const now = live?.now
   const running = now?.phase === 'running'
@@ -964,9 +992,7 @@ function OperationCard({
         )}
         {/* reserved: an operation without a tool keeps the line */}
         <p className={styles['opCardTool']}>
-          {model.tool === undefined
-            ? null
-            : withToolName(m.tool(model.tool.n, model.tool.name), model.tool.name)}
+          {made === undefined ? null : withToolName(made.text, made.name)}
         </p>
         <Progress
           label={m.progress}

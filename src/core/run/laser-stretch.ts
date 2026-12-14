@@ -6,7 +6,7 @@
  */
 import { fail, Ok, type AppResult } from '../../shared/result'
 import { initialParserState, parseBlock, type ParserState } from './grbl/emulator/gcode'
-import { headChanges } from '../post/grbl/head-change'
+import { headChanges, parseFocusComment, type FocusStickout } from '../post/grbl/head-change'
 import { normalize } from './gcode-file'
 import { boundingRect, OUTLINE_TRACE } from './outline-trace'
 
@@ -34,6 +34,8 @@ export interface LaserStretch {
   /** The lowest and the highest stroke height. */
   readonly lowZ?: number
   readonly highZ?: number
+  /** The stickout its heights count on, when the program says it (the plan's do). */
+  readonly planned?: FocusStickout
   /** The modal state at the marker, for the lines after a test fire. */
   readonly metric: boolean
   readonly feed: number
@@ -103,19 +105,26 @@ export function laserStretches(
     const heights: number[] = []
     let first: LaserStretch['first']
     let placed = true
+    /** A mark before the stretch says a height: Focus here could not move it with the others. */
+    let inherited = false
+    let said = false
     let travel = -Infinity
     for (; line < to; line++) {
+      said ||= codeOf(lines[line] ?? '').includes('Z')
       read(line, (a, b, z, f, modes) => {
         const s = modes.spindleSpeed
         if (modes.spindle === 'off' || !(s > 0)) return
         if (known[0] !== true || known[1] !== true) placed = false
         if (known[2] === true) heights.push(z)
+        if (!said) inherited = true
         points.push(a, b)
         first ??= { at: a, s, feed: f }
       })
       if (known[2] === true) travel = Math.max(travel, state.position[2])
     }
     const high = Math.max(...heights)
+    let planned: FocusStickout | undefined
+    for (let i = from; i < to; i++) planned ??= parseFocusComment(lines[i] ?? '')
     out.push({
       n: change.n,
       from,
@@ -123,8 +132,9 @@ export function laserStretches(
       metric,
       feed,
       ...(first === undefined ? {} : { first }),
+      ...(planned === undefined ? {} : { planned }),
       ...(placed && points.length > 0 ? { rect: boundingRect(points) } : {}),
-      ...(heights.length > 0 && travel > high + EPS
+      ...(!inherited && heights.length > 0 && travel > high + EPS
         ? { focusZ: heights[0]!, travelZ: travel, lowZ: Math.min(...heights), highZ: high }
         : {}),
     })
@@ -132,29 +142,49 @@ export function laserStretches(
   return Ok(out)
 }
 
+/** A height as `parseBlock` reads it, in a line without spaces and comments. */
+const HEIGHT = /Z([+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+))(?![0-9.])/
+
 /**
- * The stretch's lines with every height below its travel height moved by `dz` (mm). `lines` are the
- * program's own, never already moved ones, so a second focus does not add to the first.
+ * The stretch's lines with every height below its travel height moved by `dz` (mm): all of them or,
+ * with one that cannot be read, none (`run.program`, rule `laserFocus`). A moved line is written as
+ * GRBL reads it, without its spaces and comments, so a Z in a comment is never taken for the
+ * height. `lines` are the program's own, never already moved ones, so a second focus does not add
+ * to the first.
  */
 export function focusedLines(
   lines: readonly string[],
   stretch: LaserStretch,
   dz: number,
-): string[] {
+): AppResult<string[]> {
   const { travelZ } = stretch
   let { metric } = stretch
-  return lines.slice(stretch.from, stretch.to).map((raw) => {
+  const out: string[] = []
+  for (let i = stretch.from; i < stretch.to; i++) {
+    const raw = lines[i] ?? ''
     const code = codeOf(raw)
     if (/G0*20(?![0-9.])/.test(code)) metric = false
     else if (/G0*21(?![0-9.])/.test(code)) metric = true
-    if (travelZ === undefined || dz === 0 || raw.trimStart().startsWith('(')) return raw
+    if (travelZ === undefined || dz === 0 || !code.includes('Z')) {
+      out.push(raw)
+      continue
+    }
     const unit = metric ? 1 : 25.4
-    return raw.replace(/Z(-?[0-9]*\.?[0-9]+)/i, (word, v: string) => {
-      const z = Number(v) * unit
-      if (z > travelZ - 1e-3) return word
-      return `Z${Number(((z + dz) / unit).toFixed(metric ? 3 : 4))}`
-    })
-  })
+    const z = Number(HEIGHT.exec(code)?.[1]) * unit
+    if (!Number.isFinite(z) || code.split('Z').length !== 2) {
+      const message = `line ${i + 1}: its Z cannot be read: the focus was not moved`
+      return fail('run.program', message, {
+        where: 'focusedLines',
+        issues: [{ path: ['lines', i], rule: 'laserFocus', message, params: { line: i + 1 } }],
+      })
+    }
+    out.push(
+      z > travelZ - 1e-3
+        ? raw
+        : code.replace(HEIGHT, `Z${Number(((z + dz) / unit).toFixed(metric ? 3 : 4))}`),
+    )
+  }
+  return Ok(out)
 }
 
 /** Why a focus height is refused: the range `Focus here` takes, as a shift of the stretch (mm). */
