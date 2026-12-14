@@ -9,7 +9,7 @@ import { resolve } from 'node:path'
 import type { Page } from '@playwright/test'
 import type { RunStatus } from '../src/core/run/service'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, test } from './app.fixture'
+import { expect, selectDockTab, test } from './app.fixture'
 import { chooseCut } from './run-start'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
@@ -170,7 +170,8 @@ test('run: Spindle off in a feed hold, Resume turns it on again (DF243) @run', a
   await expect.poll(async () => (await status()).spindle).toBe(0)
   expect((await status()).holdSpindle).toBe('stopped')
   expect((await status()).state).toBe('Hold:0')
-  await dock.getByRole('tab', { name: 'Spindle' }).click()
+  // in "More tabs" here: the strip keeps the run's line count whole (DF717)
+  await selectDockTab(page, 'Spindle')
   await expect(dock.getByRole('status', { name: 'Spindle: Off · held' })).toBeVisible()
 
   if (SHOTS !== undefined || RENDERS) {

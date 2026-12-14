@@ -200,8 +200,17 @@ test('setup inspector: tool changes listed, a run reordered as a block (DF66, DF
 
   // back by the grip (held for the renders)
   await runs.nth(1).hover()
-  const grip = (await runs.nth(1).locator('[data-reorder-grip]').boundingBox())!
-  const first = (await runs.nth(0).boundingBox())!
+  // DF726: measured while the rows still moved, the grip was the other row's (CI run 49216198737)
+  const boxes = async () => ({
+    grip: (await runs.nth(1).locator('[data-reorder-grip]').boundingBox())!,
+    first: (await runs.nth(0).boundingBox())!,
+  })
+  await expect(async () => {
+    const before = await boxes()
+    await page.waitForTimeout(500)
+    expect(await boxes()).toEqual(before)
+  }).toPass({ timeout: 15_000 })
+  const { grip, first } = await boxes()
   await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2)
   await page.mouse.down()
   await page.mouse.move(grip.x + grip.width / 2, first.y + 4, { steps: 8 })
