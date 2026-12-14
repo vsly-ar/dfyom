@@ -3,7 +3,7 @@
  * Pure: `exportProgram` applies it after the surface map and before the post. The original program
  * keeps every other check; only what depends on the height is checked on the lifted one.
  */
-import { fail, Ok, type AppResult } from '../../shared/result'
+import { Err, fail, Ok, type AppResult } from '../../shared/result'
 import type { Vec3 } from '../toolpath/model'
 import { drillBlocks, type Block, type MachiningProgram } from './program'
 
@@ -77,6 +77,64 @@ const refuse = (rule: string, message: string, params: Record<string, number>) =
     issues: [{ path: ['airPass', 'lift'], rule, message, params }],
   })
 
+/** The lift of an air pass: the one asked for, else the default; refused when it plunges. */
+export function chooseLift(
+  /** The program's deepest point and the stock's highest one (mm). */
+  deepest: number,
+  stockTop: number,
+  units: 'mm' | 'in',
+  opts: AirPassOptions,
+): AppResult<Omit<AirPassSummary, 'lowered'>> {
+  // rounded up to what the post writes, so the streamed gap is never smaller than the default
+  const step = liftStep(units)
+  const defaultLift = Math.max(
+    0,
+    Math.ceil((stockTop - deepest + airPassGap(units)) / step - EPS) * step,
+  )
+  const lift = opts.lift ?? defaultLift
+  if (!Number.isFinite(lift) || lift < 0)
+    return refuse('airPassLift', 'the lift must be 0 or more', { lift })
+  const gap = deepest + lift - stockTop
+  if (gap < -AIR_PASS_MAX_TOUCH - EPS)
+    return refuse(
+      'airPassTooLow',
+      `This lift takes the tool ${mm(-gap)} mm into the stock with the spindle off: raise it to at least ${mm(up(lift - gap - AIR_PASS_MAX_TOUCH))} mm.`,
+      { lift, gap, least: lift - gap - AIR_PASS_MAX_TOUCH },
+    )
+  const low = lift < defaultLift - step
+  if (low && opts.lowLift !== true)
+    return refuse(
+      'airPassLow',
+      `This lift is lower than the ${mm(defaultLift)} mm that keep the tool clear of the stock: confirm it.`,
+      { lift, gap, defaultLift },
+    )
+  return Ok({ lift, defaultLift, gap, low })
+}
+
+/** Refuses a lift whose stock top does not fit under `top` (setup frame, mm). */
+export function liftFits(
+  lift: number,
+  top: number,
+  deepest: number,
+  stockTop: number,
+): AppResult<void> {
+  const room = top - stockTop
+  if (lift <= room + EPS) return Ok(undefined)
+  const fits = down(room)
+  const least = Math.max(0, stockTop - deepest - AIR_PASS_MAX_TOUCH)
+  return refuse(
+    'airPassNoRoom',
+    fits >= least
+      ? `A lift of ${mm(lift)} mm does not fit under the Z top: ${mm(fits)} mm is the largest that fits here.`
+      : `There is not enough Z travel above the stock for an air pass of this program: it needs ${mm(up(lift - room))} mm more.`,
+    // `fits` only when that lift may be used
+    { lift, missing: lift - room, ...(fits >= least ? { fits } : {}) },
+  )
+}
+
+/** What the post writes: 0.001 mm or 0.0001″ (mm). */
+export const liftStep = (units: 'mm' | 'in'): number => (units === 'in' ? MM_PER_INCH / 1e4 : 1e-3)
+
 const isMotion = (b: Block): b is Extract<Block, { to: Vec3 }> =>
   b.kind === 'rapid' || b.kind === 'feed' || b.kind === 'arc'
 
@@ -103,46 +161,15 @@ export function liftProgram(
   for (const b of blocks) if (isMotion(b)) deepest = Math.min(deepest, b.to[2])
   if (!Number.isFinite(deepest)) deepest = frame.stockTop
 
-  // rounded up to what the post writes, so the streamed gap is never smaller than the default
-  const step = units === 'in' ? MM_PER_INCH / 1e4 : 1e-3
-  const defaultLift = Math.max(
-    0,
-    Math.ceil((frame.stockTop - deepest + airPassGap(units)) / step - EPS) * step,
-  )
-  const lift = opts.lift ?? defaultLift
-  if (!Number.isFinite(lift) || lift < 0)
-    return refuse('airPassLift', 'the lift must be 0 or more', { lift })
-  const gap = deepest + lift - frame.stockTop
-  if (gap < -AIR_PASS_MAX_TOUCH - EPS)
-    return refuse(
-      'airPassTooLow',
-      `This lift takes the tool ${mm(-gap)} mm into the stock with the spindle off: raise it to at least ${mm(up(lift - gap - AIR_PASS_MAX_TOUCH))} mm.`,
-      { lift, gap, least: lift - gap - AIR_PASS_MAX_TOUCH },
-    )
-  const isLow = lift < defaultLift - step
-  if (isLow && opts.lowLift !== true)
-    return refuse(
-      'airPassLow',
-      `This lift is lower than the ${mm(defaultLift)} mm that keep the tool clear of the stock: confirm it.`,
-      { lift, gap, defaultLift },
-    )
+  const chosen = chooseLift(deepest, frame.stockTop, units, opts)
+  if (chosen.isErr()) return Err(chosen.unwrapErr())
+  const { lift, defaultLift, gap, low: isLow } = chosen.unwrap()
 
   // the top of each tool's stretch in the setup frame: a later tool is zeroed again, its zero is
   // estimated from the stickouts (a longer tool leaves less room) and the depth of its Z0 surface
   const tops = toolTops(blocks, opts.ceiling, program.toolChangeAt?.z, frame)
-  const room = Math.min(...tops.map((t) => t.motion)) - frame.stockTop
-  if (lift > room + EPS) {
-    const fits = down(room)
-    const least = Math.max(0, frame.stockTop - deepest - AIR_PASS_MAX_TOUCH)
-    return refuse(
-      'airPassNoRoom',
-      fits >= least
-        ? `A lift of ${mm(lift)} mm does not fit under the Z top: ${mm(fits)} mm is the largest that fits here.`
-        : `There is not enough Z travel above the stock for an air pass of this program: it needs ${mm(up(lift - room))} mm more.`,
-      // `fits` only when that lift may be used
-      { lift, missing: lift - room, ...(fits >= least ? { fits } : {}) },
-    )
-  }
+  const fits = liftFits(lift, Math.min(...tops.map((t) => t.motion)), deepest, frame.stockTop)
+  if (fits.isErr()) return Err(fits.unwrapErr())
 
   let lowered = 0
   let atTop = false

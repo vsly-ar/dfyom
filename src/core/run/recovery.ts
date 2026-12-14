@@ -228,7 +228,7 @@ export function scanProgram(lines: readonly string[], map: LineMap = {}): Scanne
 }
 
 /** A DFYOM tool-change marker read from the text (files, programs without a line map). */
-function markerOf(
+export function markerOf(
   text: string,
   next: string | undefined,
 ): { n: number; name: string; pauses: boolean } | undefined {
@@ -589,6 +589,8 @@ export interface LeadInOptions {
    * (docs/modes/run-operations.md#resume-a-stopped-operation).
    */
   readonly until?: number | undefined
+  /** An air pass: spindle and coolant off again after the wait (docs/modes/run-air-pass.md). */
+  readonly airPass?: boolean | undefined
 }
 
 /** A program resumed at a line: the lead-in, then the program's lines from the line on. */
@@ -778,7 +780,7 @@ function leadInLines(at: ScannedLine, opts: LeadInOptions): string[] {
     // the tool wait (Q167): the tool-change dialog – check or change the bit, set Z zero
     `(${fitName(`DFYOM TOOL CHANGE ${toolN}: `, toolName, '', 68)})`,
     pauseLine(fitName(`Check T${toolN} `, toolName, ', then zero Z', 66)),
-    modes,
+    opts.airPass === true ? `M5 M9 ${modes}` : modes,
     'G54',
     top,
   ]

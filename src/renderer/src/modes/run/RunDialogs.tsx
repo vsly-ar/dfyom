@@ -24,6 +24,7 @@ import {
   LabelInfo,
   Select,
   TruncatedText,
+  Tooltip,
 } from '../../ui'
 import { resumeMapping } from '../../../../core/run/places'
 import { placeText } from './start-at'
@@ -339,7 +340,7 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
     (current.airPass !== undefined) === air
   const doStart = () =>
     void (air
-      ? a.startRun(info?.setup.id, undefined, undefined, {
+      ? a.startRun(info?.setup.id, undefined, start.at, {
           airPass: { lift: airLift, lowLift: airLowLift },
         })
       : a.startRun(info?.setup.id, resume ? from?.from : undefined, resume ? undefined : start.at))
@@ -418,7 +419,9 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
                   ? m.resumeMachine
                   : m.resume
                 : air
-                  ? runMessages.airPass.start
+                  ? start.at === undefined
+                    ? runMessages.airPass.start
+                    : runMessages.airPass.startAtLine(start.at.fromLine)
                   : start.at !== undefined
                     ? serial
                       ? runMessages.startAt.startMachineAtLine(start.at.fromLine)
@@ -504,7 +507,7 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
           manualSpindle={plan !== undefined && manualSpindle(plan)}
         />
       ) : null}
-      {resume || allCut || air ? null : <StartAtSection current={current} units={units} />}
+      {resume || allCut ? null : <StartAtSection current={current} units={units} />}
       <PieceChoice />
       {resume || allCut || surfaceMap === undefined || surfaceMap === null ? null : (
         <div className={styles['notice']} role="group" aria-label={runMessages.surface.follow}>
@@ -928,6 +931,17 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
           <RunDialogFooter>
             {/* DF206: outlined, so Continue never reads as the way out */}
             <Button onClick={later}>{m.later}</Button>
+            {/* docs/modes/run-air-pass.md#keep-this-tool-ap2 */}
+            {job.mayKeepTool === true ? (
+              <Tooltip content={runMessages.airPass.keepToolHint}>
+                <Button
+                  disabled={continuing}
+                  onClick={() => void a.continueWait({ keepTool: true })}
+                >
+                  {runMessages.airPass.keepTool}
+                </Button>
+              </Tooltip>
+            ) : null}
             <Button
               variant="primary"
               icon={<Icon name="run" />}

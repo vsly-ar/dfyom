@@ -1863,6 +1863,13 @@ p.endNote {
   text-overflow: ellipsis;
 }
 
+/* a file's air pass: the Z it raised (docs/modes/run-air-pass.md#files-ap2) */
+.gcodeLifted {
+  background: none;
+  color: var(--info);
+  font-weight: 600;
+}
+
 /* hardening DF225 U1: the move's role after the line number, muted, with its colour group's line
    sample as the 3D view draws it (non-cutting dashed) */
 .gcodeRole {

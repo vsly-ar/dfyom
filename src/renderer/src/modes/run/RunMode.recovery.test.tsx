@@ -280,6 +280,64 @@ describe('an external gCode file without a project (DF93)', () => {
     await expectNoAxeViolations(t.container)
   })
 
+  it('an air pass of a file: its stock top, the start, and Start the cut after it (AP2)', async () => {
+    const t = await renderNoProject()
+    t.machine.fileLines = prepareGcodeFile(FUSION).lines
+    t.bridge.setRunFile('/cam/fusion.nc', FUSION)
+    act(() => t.bridge.emitShowRunFile('/cam/fusion.nc'))
+    await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
+    const inspector = within(screen.getByRole('complementary', { name: 'Inspector' }))
+    const nav = within(t.nav())
+    const connect = await nav.findByRole('button', { name: 'Connect' })
+    await waitFor(() => expect(connect).toBeEnabled())
+    await t.user.click(connect)
+    await screen.findByRole('group', { name: 'Machine' })
+    await t.user.click(nav.getByRole('button', { name: 'Home' }))
+    await within(machineGroup()!).findByText('Idle')
+    await t.user.click(inspector.getByRole('button', { name: 'Start run' }))
+    const d = within(await screen.findByRole('dialog', { name: 'Start run?' }))
+    // a file says nothing of its stock: Cut is chosen, the air pass is the user's choice
+    expect(d.getByRole('radio', { name: 'Cut' })).toBeChecked()
+    await t.user.click(d.getByRole('radio', { name: 'Air pass' }))
+    await waitFor(() => expect(d.getByRole('button', { name: 'Start air pass' })).toBeEnabled())
+    expect(d.getByRole('textbox', { name: 'Stock top' })).toHaveValue('0.000')
+    await t.user.clear(d.getByRole('textbox', { name: 'Stock top' }))
+    await t.user.type(d.getByRole('textbox', { name: 'Stock top' }), '3{Enter}')
+    await waitFor(() =>
+      expect(t.callsOf('run.job.check').at(-1)).toMatchObject({
+        file: '/cam/fusion.nc',
+        airPass: { stockTop: 3 },
+      }),
+    )
+    const start = d.getByRole('button', { name: 'Start air pass' })
+    await waitFor(() => expect(start).toBeEnabled())
+    await expectNoAxeViolations(t.container)
+    await t.user.click(start)
+    expect(t.callsOf('run.job.start')).toEqual([
+      { file: '/cam/fusion.nc', airPass: { stockTop: 3 } },
+    ])
+    const file = { name: 'fusion.nc', path: '/cam/fusion.nc' }
+    t.machine.push(t.machine.job('streaming', { file, airPass: { lift: 5, gap: 2 } }))
+    expect(within(machineGroup()!).getByText('Air pass')).toBeVisible()
+    t.machine.outcome = {
+      ok: true,
+      value: { file: file.path, elapsedSeconds: 65, airPass: true },
+    } as never
+    const { job: _job, ...idle } = t.machine.status
+    t.machine.status = idle
+    t.machine.push({ state: 'Idle' })
+    await t.user.click(await inspector.findByRole('button', { name: 'Start the cut' }))
+    const again = within(await screen.findByRole('dialog', { name: 'Start run?' }))
+    expect(again.getByRole('radio', { name: 'Cut' })).toBeChecked()
+    await waitFor(() =>
+      expect(again.getByRole('button', { name: 'Start simulation' })).toBeEnabled(),
+    )
+    expect(t.callsOf('run.job.check').at(-1)).not.toHaveProperty('airPass')
+    // another air pass of the open file knows its stock top still
+    await t.user.click(again.getByRole('radio', { name: 'Air pass' }))
+    expect(again.getByRole('textbox', { name: 'Stock top' })).toHaveValue('3.000')
+  })
+
   it('"Start from here…" on a file\'s line opens the pre-flight at the resume point before it (DF129 RC3)', async () => {
     const t = await renderNoProject()
     const lines = prepareGcodeFile(FUSION).lines

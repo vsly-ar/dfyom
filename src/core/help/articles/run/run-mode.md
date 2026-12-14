@@ -20,8 +20,9 @@ Run sends a plan's program to the [[grbl|controller]] and shows the machine whil
 
 - It is chosen for you when the plan has not run on this machine yet.
 - A spindle switched by hand stays yours to switch off.
-- Tool changes stop it as they stop a cut. The cut after it then waits for its first tool.
-- Nothing is recorded as cut, and a stopped air pass is started again, not resumed.
+- Tool changes stop it as they stop a cut. The cut after it then waits for its first tool. **Keep this tool** goes on with the tool in the spindle, where its Z zero is high enough for the rest.
+- For an opened gCode file, type the **stock top**: its highest point above the work zero. The file does not say it.
+- Nothing is recorded as cut. A stopped air pass is not resumed: start another one, at a line if you like.
 - **Start the cut** opens the same checks again before anything is cut.
 
 ## Operations

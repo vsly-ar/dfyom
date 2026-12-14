@@ -39,6 +39,7 @@ import { usePlanEvaluation, useReplica, useShell } from '../../shell/ShellContex
 import { homedPosition, travelBox } from '../../../../core/run/grbl/envelope'
 import { fileMoves, type FileMoves } from '../../../../core/run/gcode-file'
 import { goToLimits, machineTopZ } from '../../../../core/run/goto'
+import { AIR_PASS_TOP_MARGIN } from '../../../../core/post/air-pass'
 import { lengthSource } from '../../messages/dfm'
 import { planMessages } from '../../messages/plan'
 import { runMessages } from '../../messages/run'
@@ -215,25 +216,42 @@ export function useRunScene(mode: AppMode): RunScene | null {
     const program = linked.filter((_, i) => cut?.has(read.ids[i]!) !== true)
     return program.length === 0 ? null : toolpathLines(program)
   }, [read, edits, fileMovesReady, calibration, quickCut, cut])
+  // an air pass: the lifted path as it runs, the original dimmed under it (run-air-pass.md#ui-ap2)
+  const job = activeJob(status)
+  const checkedLift = useRun((s) =>
+    s.preflightOpen && s.runKind === 'airPass' && s.preflightCheck.state === 'done'
+      ? s.preflightCheck.airPass?.lift
+      : undefined,
+  )
+  const lift = job === undefined ? checkedLift : job.airPass?.lift
+  const raised = job?.airPass?.raised ?? 0
+  // DF69: Z0 on a surface below the stock top: the setup frame is that much lower
+  const level = isConnected(status) ? (status.zeroLevel ?? 0) : 0
+  const airTop =
+    lift === undefined || !isConnected(status)
+      ? undefined
+      : machineTopZ(goToLimits(status)) - AIR_PASS_TOP_MARGIN - status.workZero[2] + level
+  const drawn = useMemo(
+    () => (lines === null || lift === undefined ? null : airPassLines(lines, lift, airTop, raised)),
+    [lines, lift, airTop, raised],
+  )
   // DF226 RO2: the list's chosen operation, by its plan operation, in the program's toolpaths
   const focus = useRun((s) => s.focusedOperation)
   const shownJob = status.job?.jobId ?? status.lastRun?.jobId
   const planLines =
     quickCut === undefined && fileLines === undefined && calibration === undefined && read !== null
-  const focused =
+  const focusedPath =
     planLines &&
     focus?.id !== undefined &&
     // DF228 RL3: a row of the plan's list before a run names no job
     (focus.jobId === shownJob || focus.jobId === PREVIEW_JOB)
       ? read.ids.filter((id) => cut?.has(id) !== true).indexOf(focus.id)
       : -1
+  const focused = focusedPath < 0 ? -1 : focusedPath + (drawn === null ? 0 : drawn.paths)
 
   // playback: a cursor that only moves forward during one run
   const cursor = useRef({ jobId: undefined as string | undefined, done: 0 })
-  const job = activeJob(status)
   const wpos = isConnected(status) ? status.wpos : null
-  // DF69: Z0 on a surface below the stock top: the setup frame is that much lower
-  const level = isConnected(status) ? (status.zeroLevel ?? 0) : 0
   // by value: a status that moved nothing (a tool-change wait's elapsed time) redraws nothing (P7)
   const tool = useMemo(
     (): readonly [number, number, number] | null =>
@@ -244,13 +262,12 @@ export function useRunScene(mode: AppMode): RunScene | null {
   const start = useStartPreview()
   const startLines = start?.lines
   const startLine = start?.start
-  const skipped = useMemo(
-    () =>
-      lines === null || startLines === undefined || startLine === undefined
-        ? 0
-        : skippedSegments(lines, startLines, startLine, level),
-    [lines, startLines, startLine, level],
-  )
+  const skipped = useMemo(() => {
+    if (lines === null || startLines === undefined || startLine === undefined) return 0
+    return drawn === null
+      ? skippedSegments(lines, startLines, startLine, level)
+      : skippedSegments(drawn.lines, startLines, startLine, level, drawn.from)
+  }, [lines, drawn, startLines, startLine, level])
   // RC6: the interrupted run's last seen position (its work coordinates), while no run streams
   const lastSeen = job === undefined ? status.lastRun?.interruption?.lastReport?.wpos : undefined
   const ghost = useMemo(
@@ -261,16 +278,18 @@ export function useRunScene(mode: AppMode): RunScene | null {
   let done = 0
   if (lines !== null) {
     if (job === undefined && start !== undefined) {
-      done = skipped
+      done = Math.max(skipped, drawn?.from ?? 0)
+    } else if (job === undefined && drawn !== null) {
+      done = drawn.from
     } else if (ghost !== undefined) {
       // the remaining toolpath from where it stopped stays live
       done = advancePlayback(lines, 0, ghost)
     } else if (job !== undefined && tool !== null) {
-      if (cursor.current.jobId !== job.jobId) cursor.current = { jobId: job.jobId, done: 0 }
-      // an air pass runs its lift above the toolpaths drawn
-      const at: typeof tool =
-        job.airPass === undefined ? tool : [tool[0], tool[1], tool[2] - job.airPass.lift]
-      cursor.current.done = advancePlayback(lines, cursor.current.done, at)
+      // the original's segments come first: all of them dimmed
+      const first = drawn?.from ?? 0
+      if (cursor.current.jobId !== job.jobId) cursor.current = { jobId: job.jobId, done: first }
+      const from = Math.max(first, cursor.current.done)
+      cursor.current.done = advancePlayback(drawn?.lines ?? lines, from, tool)
       done = cursor.current.done
     } else if (ended?.airPass === true) {
       done = 0 // nothing was cut
@@ -597,7 +616,7 @@ export function useRunScene(mode: AppMode): RunScene | null {
     () =>
       active
         ? {
-            lines,
+            lines: drawn?.lines ?? lines,
             done,
             tool,
             ...(focused < 0 ? {} : { focused }),
@@ -628,6 +647,7 @@ export function useRunScene(mode: AppMode): RunScene | null {
     [
       active,
       lines,
+      drawn,
       done,
       tool,
       focused,
@@ -779,6 +799,43 @@ function useWaitZRef(
       onDrag: noDrag,
     }
   }, [run, key, units])
+}
+
+/**
+ * An air pass in the view: `lines` (the first `from` segments, `paths` toolpaths, shown as done)
+ * and after them the same raised as the program is: by `lift`, no higher than `top` (scene mm),
+ * and by `raised` more where the tool was kept on a higher zero.
+ */
+export function airPassLines(
+  lines: ToolpathLines,
+  lift: number,
+  top: number = Infinity,
+  raised = 0,
+): { readonly lines: ToolpathLines; readonly from: number; readonly paths: number } {
+  const n = lines.segments
+  const positions = new Float32Array(12 * n)
+  positions.set(lines.positions.subarray(0, 6 * n))
+  for (let i = 0; i < 6 * n; i++) {
+    const v = lines.positions[i]!
+    positions[6 * n + i] = i % 3 === 2 ? Math.max(v, Math.min(v + lift, top)) + raised : v
+  }
+  const twice = (a: Uint8Array): Uint8Array => {
+    const out = new Uint8Array(2 * n)
+    out.set(a.subarray(0, n))
+    out.set(a.subarray(0, n), n)
+    return out
+  }
+  return {
+    lines: {
+      positions,
+      kind: twice(lines.kind),
+      ...(lines.role === undefined ? {} : { role: twice(lines.role) }),
+      segments: 2 * n,
+      starts: Uint32Array.from([...lines.starts, ...Array.from(lines.starts, (s) => s + n)]),
+    },
+    from: n,
+    paths: lines.starts.length,
+  }
 }
 
 /** DF93: a file's moves as viewport lines (rapids, feeds, plunges: a feed straight down). */

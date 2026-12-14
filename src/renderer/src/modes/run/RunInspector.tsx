@@ -280,14 +280,15 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
     job === undefined &&
     (ended?.kind === 'stopped' || ended?.kind === 'failed') &&
     isConnected(status)
-  // an air pass of the chosen plan and setup ran to its end: the cut is next
+  // an air pass of the chosen plan and setup, or of the file, ran to its end: the cut is next
   const cutAfter =
-    file === undefined &&
-    setupChange === undefined &&
     ended?.kind === 'done' &&
     ended.airPass === true &&
-    ended.summary.planId === planId &&
-    (setupId === undefined || ended.summary.setupId === setupId)
+    (file !== undefined
+      ? ended.summary.file === file.path
+      : setupChange === undefined &&
+        ended.summary.planId === planId &&
+        (setupId === undefined || ended.summary.setupId === setupId))
       ? ended.summary
       : undefined
   const workholding = useRunWorkholding()

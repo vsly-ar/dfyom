@@ -71,9 +71,11 @@ import { recordKey } from './operation-record'
 import { pieceFacts, PieceSchema, pieceUnknown, streamedIds, type Piece } from './piece'
 import { operationEndAt } from './operations'
 import { holdsTool } from './spindle-tool'
+import { liftFile, surveyAirPass, type AirPassFile } from './air-pass-file'
 import { linePlace, planFeatures, programCopies } from './places'
-import type { RunOrigin } from './interruption'
+import { streamedLine, type RunOrigin } from './interruption'
 import type {
+  FileJobAbout,
   JobAbout,
   JobListener,
   MachineService,
@@ -167,34 +169,45 @@ function noFileMap(map: unknown, where: string): AppResult<void> {
 
 /**
  * `airPass` of `run.job.start` / `run.job.check` (docs/modes/run-air-pass.md#agent-api): `lift` mm
- * (absent = the default, 2 mm over the stock), `lowLift` confirms one below the default.
+ * (absent = the default, 2 mm over the stock), `lowLift` confirms one below the default;
+ * `stockTop` (files): the stock's highest point above the work zero, mm (absent = at it).
  */
 const AirPassArg = z
-  .object({ lift: z.number().optional(), lowLift: z.boolean().optional() })
+  .object({
+    lift: z.number().optional(),
+    lowLift: z.boolean().optional(),
+    stockTop: z.number().optional(),
+  })
   .optional()
 type AirPassArg = z.output<typeof AirPassArg>
 
-/** An air pass runs a setup's whole plan program (AP1): everything else is refused, not ignored. */
+/**
+ * An air pass runs a plan's setup or a file, whole or from a line on: what counts on a cut
+ * (`from`, its "Stop after" and `keepTool`) is refused, not ignored.
+ */
 function airPassWhole(
   args: {
     readonly airPass?: AirPassArg
     readonly file?: string | undefined
     readonly from?: string | undefined
-    readonly fromLine?: number | undefined
     readonly untilOperationEnd?: boolean | undefined
     readonly keepTool?: boolean | undefined
   },
   where: string,
 ): AppResult<void> {
   if (args.airPass === undefined) return Ok(undefined)
-  const other = (['file', 'from', 'fromLine', 'untilOperationEnd', 'keepTool'] as const).find(
+  if (args.file === undefined && args.airPass.stockTop !== undefined) {
+    const message = 'The plan knows its stock: stockTop is for a gCode file.'
+    return fail('input.malformed', message, {
+      where,
+      issues: [{ path: ['airPass', 'stockTop'], rule: 'airPassStockTop', message }],
+    })
+  }
+  const other = (['from', 'untilOperationEnd', 'keepTool'] as const).find(
     (k) => args[k] !== undefined && args[k] !== false,
   )
   if (other === undefined) return Ok(undefined)
-  const message =
-    other === 'file'
-      ? 'An air pass runs a plan, not a gCode file.'
-      : 'An air pass runs the whole program, not a part of it.'
+  const message = 'An air pass runs the whole program, or from a line on.'
   return fail('input.malformed', message, {
     where,
     issues: [{ path: [other], rule: 'airPassWhole', message }],
@@ -361,6 +374,8 @@ async function resumeAt(
     readonly operationStarts?: readonly number[] | undefined
     /** DF169: the connection's machine's tool-change position; absent = the machine top. */
     readonly toolChange?: ToolChangeAt | undefined
+    /** The program is a raised one: the lead-in switches nothing on. */
+    readonly airPass?: boolean
   },
   where: string,
 ): AsyncAppResult<LineResume> {
@@ -397,6 +412,7 @@ async function resumeAt(
       spinUpSeconds: o.kind === 'plan' ? DEFAULT_SPIN_UP_SECONDS : FILE_SPIN_UP_SECONDS,
       spindleControl: o.spindleControl,
       until,
+      airPass: o.airPass,
     },
     scan,
   )
@@ -1295,6 +1311,7 @@ async function checkAndStart(
   let origin: RunOrigin = { programHash: await programHash(e.lines) }
   let partial = false
   let inside: LineResume | undefined
+  let waits = e.airPass?.waits ?? []
   // a start at a line (DF129 RC2): the lead-in and the program from the line on, checked as a file
   if (fromLine !== undefined) {
     const envelope = envelopeFor(m, where)
@@ -1308,13 +1325,19 @@ async function checkAndStart(
         spindleControl: run.spindleControl,
         operationStarts: e.operationLines.map((o) => o.fromLine),
         toolChange: toolChangeOf(m.connectedMachine),
+        airPass: e.airPass !== undefined,
       },
       where,
     )
     if (r.isErr()) return Err(r.unwrapErr().withContext(where, { planId }))
     const line = r.unwrap()
     const { resumed } = line
-    if (plan !== undefined) {
+    if (e.airPass !== undefined) {
+      // it cuts nothing, so nothing has to be cut before; its tool changes are on other lines
+      const s = surveyAirPass(resumed.program.lines, undefined, { workZero, mpos: m.status().mpos })
+      if (s.isErr()) return Err(s.unwrapErr().withContext(where, { planId }))
+      waits = s.unwrap()
+    } else if (plan !== undefined) {
       const proven = lineStart(e, line, cuts, m, plan, setupId, piece)
       if (proven.isErr()) return Err(proven.unwrapErr().withContext(where, { planId }))
       partial = !proven.unwrap().whole
@@ -1387,7 +1410,7 @@ async function checkAndStart(
     ...projectOf(ctx),
     ...(e.airPass === undefined
       ? {}
-      : { airPass: { lift: e.airPass.lift, gap: e.airPass.gap, waits: e.airPass.waits } }),
+      : { airPass: { lift: e.airPass.lift, gap: e.airPass.gap, waits } }),
   }
   const started = await m.startJob(
     ctx.jobId,
@@ -1594,16 +1617,22 @@ export const runJobCheck = defineCommand({
         args.file,
         ctx.services,
         where,
-        { fromLine: args.fromLine, untilOperationEnd: args.untilOperationEnd },
+        {
+          fromLine: args.fromLine,
+          untilOperationEnd: args.untilOperationEnd,
+          // a low lift is the start's to confirm: the check says `low`
+          ...(args.airPass === undefined ? {} : { airPass: { ...args.airPass, lowLift: true } }),
+        },
         args.fromLine !== undefined,
       )
       return file.map((f) => ({
         findings: f.findings,
-        outline: outlineOf(f.resume?.resumed.program.lines ?? f.file.lines, f.m, f.workZero),
+        outline: outlineOf(f.resume?.resumed.program.lines ?? f.lines, f.m, f.workZero),
         ...(f.resume === undefined ? {} : { resume: f.resume.preview }),
         ...(args.program === true
-          ? { program: checkedProgram({ lines: f.file.lines, sections: f.file.sections }) }
+          ? { program: checkedProgram({ lines: f.lines, sections: f.file.sections }) }
           : {}),
+        ...(f.air === undefined ? {} : { airPass: { ...f.air.summary, cut: f.cut } }),
       }))
     }
     const planId = args.planId ?? ''
@@ -1670,6 +1699,19 @@ export const runJobCheck = defineCommand({
             ),
           }
         : {}
+    const airPass =
+      e.airPass === undefined
+        ? {}
+        : {
+            airPass: {
+              lift: e.airPass.lift,
+              defaultLift: e.airPass.defaultLift,
+              gap: e.airPass.gap,
+              low: e.airPass.low,
+              lowered: e.airPass.lowered,
+              cut: [...e.airPass.cut, ...areaFindings(m, e.airPass.cutLines, workZero)],
+            },
+          }
     if (args.fromLine === undefined) {
       const known =
         args.airPass !== undefined
@@ -1696,18 +1738,7 @@ export const runJobCheck = defineCommand({
         ...surface,
         ...adopted,
         ...waitsForTool,
-        ...(e.airPass === undefined
-          ? {}
-          : {
-              airPass: {
-                lift: e.airPass.lift,
-                defaultLift: e.airPass.defaultLift,
-                gap: e.airPass.gap,
-                low: e.airPass.low,
-                lowered: e.airPass.lowered,
-                cut: [...e.airPass.cut, ...areaFindings(m, e.airPass.cutLines, workZero)],
-              },
-            }),
+        ...airPass,
       })
     }
     const envelope = envelopeFor(m, where)
@@ -1721,25 +1752,29 @@ export const runJobCheck = defineCommand({
         spindleControl: planSpindleControl(plan),
         operationStarts,
         toolChange: toolChangeOf(m.connectedMachine),
+        airPass: e.airPass !== undefined,
       },
       where,
     )
     if (r.isErr()) return Err(r.unwrapErr().withContext(where, { planId }))
     const line = r.unwrap()
-    const proven = lineStart(e, line, cuts, m, plan, setup.id, piece)
-    if (proven.isErr()) return Err(proven.unwrapErr().withContext(where, { planId }))
-    const known = pieceKnown(
-      plan,
-      setup.id,
-      piece,
-      cuts,
-      m,
-      line.resumed.program,
-      shiftOperations(e.operationLines, line.resumed),
-      proven.unwrap().inside ? line : undefined,
-      where,
-    )
-    if (known.isErr()) return Err(known.unwrapErr().withContext(where, { planId }))
+    // an air pass cuts nothing: nothing has to be cut before, on any piece
+    if (e.airPass === undefined) {
+      const proven = lineStart(e, line, cuts, m, plan, setup.id, piece)
+      if (proven.isErr()) return Err(proven.unwrapErr().withContext(where, { planId }))
+      const known = pieceKnown(
+        plan,
+        setup.id,
+        piece,
+        cuts,
+        m,
+        line.resumed.program,
+        shiftOperations(e.operationLines, line.resumed),
+        proven.unwrap().inside ? line : undefined,
+        where,
+      )
+      if (known.isErr()) return Err(known.unwrapErr().withContext(where, { planId }))
+    }
     const findings = fileSoftLimits(r.unwrap().resumed.program.lines, {
       workZero,
       mpos: m.status().mpos,
@@ -1755,6 +1790,7 @@ export const runJobCheck = defineCommand({
       ...program,
       ...surface,
       ...adopted,
+      ...airPass,
     })
   },
 })
@@ -1802,7 +1838,13 @@ async function fileChecks(
   m: MachineService
   file: PreparedGcodeFile
   workZero: readonly [number, number, number]
+  /** The lines a run from the start streams: the file's, an air pass's raised ones. */
+  lines: readonly string[]
   findings: PlanWarning[]
+  /** An air pass: the raised file, its waits in the program streamed. */
+  air?: AirPassFile
+  /** An air pass: what the cut itself would be refused for (shown, does not block). */
+  cut: PlanWarning[]
   /** With `fromLine` (DF129 RC2): the resumed program, whose soft limits `findings` are. */
   resume?: LineResume
 }> {
@@ -1842,35 +1884,69 @@ async function fileChecks(
   const env = envelopeFor(m, where)
   if (env.isErr()) return env
   const envelope = env.unwrap()
-  if (at.fromLine === undefined) {
-    const findings = fileSoftLimits(file.lines, {
-      workZero: status.workZero,
-      mpos: status.mpos,
+  const { workZero, mpos } = status
+  const limitsOf = (lines: readonly string[]) =>
+    fileSoftLimits(lines, {
+      workZero,
+      mpos,
       ...travelFrame(envelope),
       workArea: status.envelope?.workArea,
     })
-    return Ok({ m, file, workZero: status.workZero, findings })
+  // an air pass streams the raised file, line for line (docs/modes/run-air-pass.md#files-ap2)
+  let air: AirPassFile | undefined
+  if (at.airPass !== undefined) {
+    const { stockTop } = at.airPass
+    const lifted = liftFile(
+      file,
+      { ...airPassOptions(m, at.airPass).airPass, stockTop },
+      { workZero, mpos },
+    )
+    if (lifted.isErr()) return Err(lifted.unwrapErr().withContext(where, data))
+    air = lifted.unwrap()
   }
+  const lines = air?.lines ?? file.lines
+  const cut = air === undefined ? [] : limitsOf(file.lines)
+  if (at.fromLine === undefined)
+    return Ok({
+      m,
+      file,
+      workZero,
+      lines,
+      findings: limitsOf(lines),
+      cut,
+      ...(air === undefined ? {} : { air }),
+    })
   // a start at a line (Q170): the lead-in and the rest, checked as one program
   const r = await resumeAt(
-    { lines: file.lines, sections: file.sections },
+    { lines, sections: file.sections },
     { ...at, fromLine: at.fromLine },
     {
       kind: 'file',
       envelope,
       spindleControl: m.connectedMachine?.spindle.control ?? 'gcode',
       toolChange: toolChangeOf(m.connectedMachine),
+      airPass: air !== undefined,
     },
     where,
   )
   if (r.isErr()) return Err(r.unwrapErr().withContext(where, data))
-  const findings = fileSoftLimits(r.unwrap().resumed.program.lines, {
-    workZero: status.workZero,
-    mpos: status.mpos,
-    ...travelFrame(envelope),
-    workArea: status.envelope?.workArea,
+  const resumed = r.unwrap().resumed.program.lines
+  if (air !== undefined) {
+    // the lead-in is none of the file's lines: it stays over the stock too
+    const waits = surveyAirPass(resumed, air.floor, { workZero, mpos })
+    if (waits.isErr()) return Err(waits.unwrapErr().withContext(where, data))
+    air = { ...air, waits: waits.unwrap() }
+  }
+  return Ok({
+    m,
+    file,
+    workZero,
+    lines,
+    findings: limitsOf(resumed),
+    cut,
+    ...(air === undefined ? {} : { air }),
+    resume: r.unwrap(),
   })
-  return Ok({ m, file, workZero: status.workZero, findings, resume: r.unwrap() })
 }
 
 /**
@@ -1961,14 +2037,11 @@ async function runFileSteps(
   const data = { file: path }
   const checked = await fileChecks(path, ctx.services, where, at)
   if (checked.isErr()) return checked
-  const { m, file, workZero, findings, resume } = checked.unwrap()
-  const program: SenderProgram = resume?.resumed.program ?? {
-    lines: file.lines,
-    sections: file.sections,
-  }
+  const { m, file, workZero, lines, findings, air, resume } = checked.unwrap()
+  const program: SenderProgram = resume?.resumed.program ?? { lines, sections: file.sections }
   // DF129 RC5: what the run's lines refer to (the file as read), for an interruption
   const origin: RunOrigin = {
-    programHash: resume?.preview.programHash ?? (await programHash(file.lines)),
+    programHash: resume?.preview.programHash ?? (await programHash(lines)),
     ...(resume === undefined
       ? {}
       : {
@@ -1976,7 +2049,7 @@ async function runFileSteps(
             fromLine: resume.resumed.fromLine,
             leadIn: resume.resumed.leadIn.length,
             ...(resume.resumed.until === undefined ? {} : { until: resume.resumed.until }),
-            lines: file.lines,
+            lines,
           },
         }),
   }
@@ -1989,7 +2062,21 @@ async function runFileSteps(
   // held for the job from here to the stream (no jog or work-zero change in between)
   const reserved = m.reserve(ctx.jobId)
   if (reserved.isErr()) return reserved
-  const started = await startFile(path, program, ctx, m, workZero, pause, origin)
+  const about: FileJobAbout = {
+    file: { name: fileNameOf(path), path },
+    origin,
+    ...(air === undefined
+      ? {}
+      : {
+          airPass: {
+            lift: air.summary.lift,
+            gap: air.summary.gap,
+            waits: air.waits,
+            lifted: air.lifted.flatMap((l) => streamedLine(l, origin.resumed) ?? []),
+          },
+        }),
+  }
+  const started = await startFile(path, program, ctx, m, workZero, pause, about)
   m.release(ctx.jobId)
   if (started.isErr()) return started
   const unbind = bindJobAbort(m, ctx)
@@ -1997,7 +2084,12 @@ async function runFileSteps(
   pause.over()
   unbind()
   if (ended.isErr()) return Err(ended.unwrapErr().withContext(where, data))
-  return Ok({ ...ended.unwrap(), warnings: [], file: path })
+  return Ok({
+    ...ended.unwrap(),
+    warnings: [],
+    file: path,
+    ...(air === undefined ? {} : { airPass: true as const }),
+  })
 }
 
 async function startFile(
@@ -2007,7 +2099,7 @@ async function startFile(
   m: MachineService,
   workZero: readonly [number, number, number],
   pause: RunPause,
-  origin: RunOrigin,
+  about: FileJobAbout,
 ): AsyncAppResult<RunningJob> {
   const where = 'run.job.start'
   // a pause before the stream parks the job here, before anything moves (DF82)
@@ -2016,17 +2108,18 @@ async function startFile(
     pause.started(false)
     return fail('op.aborted', 'the run was aborted before it started', { where })
   }
-  ctx.progress({ done: 0, total: program.lines.length, label: 'started' })
+  const prefix = about.airPass === undefined ? '' : 'Air pass · '
+  ctx.progress({ done: 0, total: program.lines.length, label: `${prefix}started` })
   // the host refuses if the G54, the machine copy or the target changed since the check
   const started = await m.startJob(
     ctx.jobId,
     program,
     {
-      progress: (p) => ctx.progress({ done: p.done, total: p.total, label: p.label }),
+      progress: (p) => ctx.progress({ done: p.done, total: p.total, label: `${prefix}${p.label}` }),
       phase: (p) => pause.phase(p),
     },
     { workZero, machineKey: m.machineKey ?? '' },
-    { file: { name: fileNameOf(path), path }, origin },
+    about,
   )
   pause.started(started.isOk())
   if (started.isErr()) return Err(started.unwrapErr().withContext(where, { file: path }))

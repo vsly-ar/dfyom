@@ -31,7 +31,8 @@ export const PREVIEW_ARC_TOLERANCE = 0.02
 const CHECK_ARC_TOLERANCE = 0.01
 
 /** GRBL's line buffer: a line as sent, with its `\n`, must fit 80 bytes. */
-const MAX_LINE = 79
+export const MAX_FILE_LINE = 79
+const MAX_LINE = MAX_FILE_LINE
 
 const EPS = 1e-6
 
@@ -98,21 +99,23 @@ export interface PreparedGcodeFile {
 
 /** DFYOM's tool-change marker (grbl.md#output-dialect), matched on a whole line. */
 const MARKER = /^\(DFYOM TOOL CHANGE (\d+): ([^()]*)\)$/
-/** A header tool line, e.g. Fusion's `(T1 D=6 CR=0 - ZMIN=-5 - flat end mill)`. */
 /** The line after a marker that pauses: `M0`, or `M0 ;message`. */
 const MARKER_PAUSE = /^M0( ;.*)?$/
+/** Whether a prepared line is the pause after a tool-change marker. */
+export const isMarkerPause = (line: string): boolean => MARKER_PAUSE.test(line)
+/** A header tool line, e.g. Fusion's `(T1 D=6 CR=0 - ZMIN=-5 - flat end mill)`. */
 const TOOL_LINE = /^T(\d+)\s+(.+)$/i
 const WORD = /([A-Z])([+-]?(?:\d+\.?\d*|\.\d+))/g
 
-interface Word {
+export interface CodeWord {
   readonly letter: string
   readonly text: string
   readonly value: number
 }
 
 /** Code words of a normalized line (`G0X1`), or undefined when it is not all words. */
-function wordsOf(code: string): Word[] | undefined {
-  const out: Word[] = []
+export function codeWords(code: string): CodeWord[] | undefined {
+  const out: CodeWord[] = []
   let at = 0
   for (const m of code.matchAll(WORD)) {
     if (m.index !== at) return undefined
@@ -126,7 +129,7 @@ function wordsOf(code: string): Word[] | undefined {
  * A line split as GRBL reads it: the code (no comments, spaces, `/` or lower case), its comments'
  * texts, the line with comment characters GRBL would misread replaced, and bad code characters.
  */
-function splitLine(raw: string): {
+export function splitLine(raw: string): {
   code: string
   comments: string[]
   cleaned: string
@@ -178,7 +181,7 @@ function commentSafe(text: string): string {
 }
 
 /** Refused words: what they do and what to change (docs/modes/run.md#run-an-external-g-code-file-df93). */
-function refusedWord(w: Word): { rule: string; message: string } | undefined {
+function refusedWord(w: CodeWord): { rule: string; message: string } | undefined {
   if (w.letter !== 'G') return undefined
   const g = Math.round(w.value * 10) / 10
   if (g === 28 || g === 30 || g === 28.1 || g === 30.1)
@@ -228,7 +231,7 @@ function refusedWord(w: Word): { rule: string; message: string } | undefined {
   return undefined
 }
 
-const isM = (w: Word, n: number): boolean => w.letter === 'M' && w.value === n
+const isM = (w: CodeWord, n: number): boolean => w.letter === 'M' && w.value === n
 
 class Issues {
   readonly list: FileIssue[] = []
@@ -312,7 +315,7 @@ export function prepareGcodeFile(text: string): PreparedGcodeFile {
       return
     }
     if (ended) warnOnce(n, 'afterEnd', 'lines after the program end (M2/M30) still run')
-    const words = wordsOf(code)
+    const words = codeWords(code)
     if (words?.some((w) => w.letter === 'T') === true)
       lastT = Math.trunc(words.find((w) => w.letter === 'T')?.value ?? 0)
     // M6: the tool-change marker and its M0 (grbl.md#output-dialect); other words stay
@@ -345,7 +348,7 @@ export function prepareGcodeFile(text: string): PreparedGcodeFile {
 
   /** Checks and parses one line's code; the parsed state, or undefined when refused. */
   function parseLine(code: string, n: number): ParserState | undefined {
-    const words = wordsOf(code)
+    const words = codeWords(code)
     for (const w of words ?? []) {
       const refused = refusedWord(w)
       if (refused !== undefined) {

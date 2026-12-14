@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { resumePoints, resumeProgram, scanProgram } from '../../../../core/run/recovery'
 import { fileMoves } from '../../../../core/run/gcode-file'
 import type { ToolpathLines } from '../../viewport'
+import { airPassLines } from './useRunScene'
 import { leadInSteps, skippedSegments, snapToPoint, startAtOptions, stepText } from './start-at'
 
 /** Two passes of one operation; the second enters on a ramp (lines 15–16). */
@@ -117,5 +118,45 @@ describe('Start at (DF129 RC3)', () => {
     const before = fileMoves(TWO_PASSES.slice(0, 14)).segments
     expect(skippedSegments(lines, TWO_PASSES, 15)).toBe(before)
     expect(skippedSegments(lines, TWO_PASSES, 1)).toBe(0)
+  })
+})
+
+describe('an air pass in the view (docs/modes/run-air-pass.md#ui-ap2)', () => {
+  const moves = fileMoves(TWO_PASSES)
+  const lines: ToolpathLines = {
+    positions: moves.positions.subarray(0, moves.segments * 6),
+    kind: new Uint8Array(moves.segments),
+    segments: moves.segments,
+    starts: new Uint32Array([0]),
+  }
+  const zs = (l: ToolpathLines, from: number, to: number) =>
+    Array.from(l.positions.subarray(6 * from, 6 * to)).filter((_, i) => i % 3 === 2)
+
+  it('draws the original first, then the same raised, no higher than the Z top', () => {
+    const n = lines.segments
+    const air = airPassLines(lines, 10, 12)
+    expect(air).toMatchObject({ from: n, paths: 1 })
+    expect(air.lines.segments).toBe(2 * n)
+    expect([...air.lines.starts]).toEqual([0, n])
+    expect(zs(air.lines, 0, n)).toEqual(zs(lines, 0, n))
+    expect(zs(air.lines, n, 2 * n)).toEqual(
+      zs(lines, 0, n).map((z) => expect.closeTo(Math.max(z, Math.min(z + 10, 12)), 4)),
+    )
+    // X and Y stay
+    expect(air.lines.positions[6 * n]).toBe(lines.positions[0])
+    // a kept tool on a higher zero runs that much higher
+    expect(zs(airPassLines(lines, 10, 12, 1).lines, n, n + 1)[0]).toBeCloseTo(
+      zs(air.lines, n, n + 1)[0]! + 1,
+      4,
+    )
+  })
+
+  it('a start at a line dims the raised moves before it, and every original one', () => {
+    const before = fileMoves(TWO_PASSES.slice(0, 14)).segments
+    const air = airPassLines(lines, 10)
+    const raised = TWO_PASSES.map((l) =>
+      l.replace(/Z(-?[\d.]+)/, (_, z: string) => `Z${Number(z) + 10}`),
+    )
+    expect(skippedSegments(air.lines, raised, 15, 0, air.from)).toBe(air.from + before)
   })
 })

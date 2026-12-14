@@ -59,8 +59,9 @@ describe('Cut or Air pass in the pre-flight', () => {
     expect(within(d).getByText('Lowest point 2.000 mm over the stock')).toBeVisible()
     expect(within(d).getByRole('textbox', { name: 'Lift' })).toHaveValue('20.500')
     expect(within(d).getByText('Spindle off')).toBeVisible()
-    // the whole program only
-    expect(within(d).queryByText('Start at')).toBeNull()
+    // it may start at a line too, but always runs to the end (AP2)
+    expect(await within(d).findByRole('combobox', { name: 'Start at' })).toBeVisible()
+    expect(within(d).queryByText('Then')).toBeNull()
     expect(t.callsOf('run.job.check').at(-1)).toMatchObject({ airPass: {} })
     await expectNoAxeViolations()
     await t.user.click(start)
@@ -143,7 +144,45 @@ describe('Cut or Air pass in the pre-flight', () => {
     expect(store(t)).toMatchObject({ preflightOpen: true, runKind: 'cut' })
   })
 
-  it('a resume and a start at a line offer no air pass', async () => {
+  it('AP2: a start at a line as an air pass: the raised program is read, checked and started there', async () => {
+    const t = await renderRun({ neverRun: true })
+    await connectAndHome(t)
+    const d = await preflightOf(t)
+    await waitFor(() => expect(button(d, 'Start air pass')).toBeEnabled())
+    // its lines are read as the air pass has them, not as the cut does
+    expect(t.callsOf('run.job.check').at(-1)).toMatchObject({ program: true, airPass: {} })
+    // another lift is another program: read again
+    act(() => store(t).setAirLift(21))
+    await waitFor(() =>
+      expect(t.callsOf('run.job.check').at(-1)).toMatchObject({
+        program: true,
+        airPass: { lift: 21 },
+      }),
+    )
+    act(() => store(t).setAirLift(undefined))
+    await waitFor(() => expect(button(d, 'Start air pass')).toBeEnabled())
+    act(() => store(t).setStartAt({ kind: 'line', line: 15 }))
+    const start = await within(d).findByRole('button', { name: 'Start air pass at line 15' })
+    await waitFor(() => expect(start).toBeEnabled())
+    await t.user.click(start)
+    expect(t.callsOf('run.job.start')).toEqual([
+      { ...about(t), fromLine: 15, programHash: 'hash-1', airPass: {} },
+    ])
+  })
+
+  it('AP2: "Start from here" offers the choice with Cut chosen; another kind starts over', async () => {
+    const t = await renderRun({ neverRun: true })
+    await connectAndHome(t)
+    act(() => store(t).startFromHere(15, []))
+    const d = await screen.findByRole('dialog', { name: 'Start run?' })
+    expect(radio(d, 'Cut')).toBeChecked()
+    expect(store(t).startAt).toMatchObject({ kind: 'line', line: 15 })
+    // a plan's air pass is another program: its lines are not the cut's
+    await t.user.click(radio(d, 'Air pass'))
+    expect(store(t).startAt).toEqual({ kind: 'beginning' })
+  })
+
+  it('a resume offers no air pass', async () => {
     const t = await renderRun({ neverRun: true })
     await connectAndHome(t)
     act(() => store(t).openResume(t.plan().setups.at(-1)!.operations[1]!.id))
@@ -244,6 +283,22 @@ describe('an air pass that runs or ended', () => {
     const d = await screen.findByRole('dialog', { name: 'Tool change 2 · Air pass' })
     expect(d).toHaveTextContent('spindle off, the air pass goes on')
     expect(d).not.toHaveTextContent('spindle on')
+  })
+
+  it('AP2: Keep this tool is there only where main offers it, and says so to main', async () => {
+    const t = await renderRun()
+    await connectAndHome(t)
+    const toolChange = { n: 2, name: 'Drill 6' }
+    streamAir(t, 'toolChange', { toolChange })
+    const d = await screen.findByRole('dialog', { name: 'Tool change 2 · Air pass' })
+    expect(within(d).queryByRole('button', { name: 'Keep this tool' })).toBeNull()
+    streamAir(t, 'toolChange', { toolChange, mayKeepTool: true })
+    const keep = await within(d).findByRole('button', { name: 'Keep this tool' })
+    await expectNoAxeViolations()
+    await t.user.click(keep)
+    expect(t.callsOf('run.job.continue')).toEqual([
+      expect.objectContaining({ jobId: 'run-1', toolChange: 2, keepTool: true }),
+    ])
   })
 
   it('complete: Start the cut opens the checks with Cut chosen; nothing reads Run complete', async () => {

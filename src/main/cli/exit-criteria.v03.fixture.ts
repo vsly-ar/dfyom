@@ -30,6 +30,7 @@ import {
   type EditWarnings,
   programEnd,
   type RunJobStatus,
+  FIRST_TOOL_WAIT_LINES,
 } from './exit-criteria.fixture'
 import { ENCLOSURE_STL } from './exit-criteria.v02.fixture'
 import { withoutAppVersion } from '../../core/post/plan-export'
@@ -552,6 +553,8 @@ export async function exitCriteriaV03Flow(call: Call, dir: string): Promise<Flow
   // ── Criterion: export per setup; run both on the virtual machine ─────────────────────────
   await ok('run.connection.open', { target: 'virtual', planId, timeScale: 'max', prepare: true })
   const programs: string[] = []
+  /** The setups whose run waited at its first tool. */
+  const waited: number[] = []
   let setupId: string | undefined = plan.setups[0]!.id
   for (const [i, setup] of plan.setups.entries()) {
     expect(setupId).toBe(setup.id)
@@ -571,6 +574,16 @@ export async function exitCriteriaV03Flow(call: Call, dir: string): Promise<Flow
     expect(gcode.trimEnd().endsWith('M30')).toBe(true)
     programs.push(gcode)
 
+    // DF712: another tool than the setup's first is in: the run waits at it, which the file does not
+    const { waitsForTool } = (
+      await ok<{ waitsForTool?: { n: number } }>('run.job.check', {
+        planId,
+        setupId,
+        ...(i === 0 ? {} : { piece: 'same' }),
+      })
+    ).value
+    const extra = waitsForTool === undefined ? 0 : 1
+    if (extra === 1) waited.push(i)
     const run = await ok<{ jobId: string }>('run.job.start', {
       planId,
       setupId,
@@ -589,8 +602,8 @@ export async function exitCriteriaV03Flow(call: Call, dir: string): Promise<Flow
     expect(ended.ok, JSON.stringify(ended)).toBe(true)
     expect(ended.value).toMatchObject({
       setupId,
-      lines: exported.lines,
-      toolChanges: exported.stats.toolChanges,
+      lines: exported.lines + extra * FIRST_TOOL_WAIT_LINES,
+      toolChanges: exported.stats.toolChanges + extra,
       warnings: [],
     })
     setupId = ended.value.next?.setupId
@@ -601,6 +614,7 @@ export async function exitCriteriaV03Flow(call: Call, dir: string): Promise<Flow
     after.wpos.forEach((v, k) => expect(v).toBeCloseTo(end[k]!, 3))
   }
   expect(setupId).toBeUndefined()
+  expect(waited).toEqual([1])
   await ok('run.connection.close')
   // each setup's program holds only its own operations
   expect(

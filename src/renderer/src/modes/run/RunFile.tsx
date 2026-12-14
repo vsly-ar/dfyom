@@ -23,6 +23,8 @@ import { SoftLimitRefusal, SoftLimitResult } from './RunDialogs'
 import { OutlineRow } from './OutlineTraceDialog'
 import { RunDialogFooter } from './RunStop'
 import { StartAtSection, usePreflightStart } from './StartAt'
+import { AirPassSettings, CutFindings, RunKindChoice } from './AirPass'
+import { useMachineOverrideLimits } from './OverridesSection'
 import styles from './Run.module.css'
 
 const m = runMessages.file
@@ -216,13 +218,34 @@ export function FilePreflightDialog({
   const checkKey = `file|${file.path}|${status.workZero.join(',')}`
   const canCheck = open && machineGate === null
   // DF129 RC3 (Q170): a file may start at a line too
-  const start = usePreflightStart(checkKey, undefined, canCheck)
+  // docs/modes/run-air-pass.md#files-ap2
+  const runKind = useRun((s) => s.runKind)
+  const airLift = useRun((s) => s.airLift)
+  const airStockTop = useRun((s) => s.airStockTop)
+  const airLowLift = useRun((s) => s.airLowLift)
+  const air = runKind === 'airPass'
+  const byHand = useMachineOverrideLimits(undefined).spindleControl === 'manual'
+  const start = usePreflightStart(
+    checkKey,
+    undefined,
+    canCheck,
+    undefined,
+    air ? { lift: airLift, stockTop: airStockTop } : undefined,
+  )
   const { current } = start
   const passed = current?.state === 'done' && current.findings.length === 0
   const gate =
     machineGate ??
-    (current?.state === 'done' && current.findings.length > 0 ? p.softLimitsFix : null)
-  const startable = gate === null && passed && start.ready
+    (current?.state === 'done' && current.findings.length > 0 ? p.softLimitsFix : null) ??
+    (air && current?.state === 'done' && current.airPass?.low === true && !airLowLift
+      ? runMessages.airPass.lowGate
+      : null)
+  const startable =
+    gate === null &&
+    passed &&
+    start.ready &&
+    // the check is the one of what starts
+    (current.airPass !== undefined) === air
   const startRef = useRef<HTMLButtonElement>(null)
   const cancelRef = useRef<HTMLButtonElement>(null)
   useEffect(() => {
@@ -255,21 +278,36 @@ export function FilePreflightDialog({
               : gate === null
                 ? {}
                 : { 'aria-describedby': whyId })}
-            onClick={() => void a.startRun(undefined, undefined, start.at)}
+            onClick={() =>
+              void a.startRun(
+                undefined,
+                undefined,
+                start.at,
+                air
+                  ? { airPass: { lift: airLift, stockTop: airStockTop, lowLift: airLowLift } }
+                  : undefined,
+              )
+            }
           >
-            {start.at !== undefined
-              ? serial
-                ? runMessages.startAt.startMachineAtLine(start.at.fromLine)
-                : runMessages.startAt.startAtLine(start.at.fromLine)
-              : serial
-                ? p.startMachine
-                : p.startSimulation}
+            {air
+              ? start.at === undefined
+                ? runMessages.airPass.start
+                : runMessages.airPass.startAtLine(start.at.fromLine)
+              : start.at !== undefined
+                ? serial
+                  ? runMessages.startAt.startMachineAtLine(start.at.fromLine)
+                  : runMessages.startAt.startAtLine(start.at.fromLine)
+                : serial
+                  ? p.startMachine
+                  : p.startSimulation}
           </Button>
         </RunDialogFooter>
       }
     >
+      {runKind === undefined ? null : <RunKindChoice />}
+      {air ? <AirPassSettings check={current} units={units} manualSpindle={byHand} ofFile /> : null}
       <StartAtSection current={current} units={units} />
-      {serial ? (
+      {serial && !air ? (
         <div className={styles['notice']} role="note">
           <Icon name="info" />
           <div>
@@ -296,6 +334,7 @@ export function FilePreflightDialog({
         <dt>{p.softLimits}</dt>
         <dd aria-live="polite">
           <SoftLimitResult check={current} units={units} />
+          {air ? <CutFindings check={current} units={units} /> : null}
         </dd>
         <OutlineRow check={current} gate={machineGate} clearance={undefined} units={units} />
       </dl>

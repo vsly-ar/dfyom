@@ -22,10 +22,10 @@ type StartJob = Parameters<MachineClient['startJob']>
 type Target = 'serial' | 'virtual'
 
 /** Facing 1 (1 mm), Pocket 1 in its floor (4 deep, several passes). */
-const facedPocket = () =>
+const facedPocket = (timeScale = 50) =>
   setup({
     region2d: true,
-    serial: (settings) => ({ emulator: { settings }, timeScale: 50 }),
+    serial: (settings) => ({ emulator: { settings }, timeScale }),
     part: async (s) => {
       await s.run('design.facing.add', { partId: s.partId, on: 'stock.top', depth: '1' })
       await s.run('design.pocket.add', {
@@ -181,7 +181,8 @@ const statuses = (t: T) => {
 
 describe.each(['virtual', 'serial'] as const)('the same piece or a new one: %s', (target) => {
   it('after a stop in the second operation: from it, and at its stop line', async () => {
-    const t = await facedPocket()
+    // the pocket's last pass is short: at 50× it can run between two status reports (200 ms)
+    const t = await facedPocket(20)
     const s = t.s.plan(t.planId).setups.at(-1)!
     const [facing, pocket] = s.operations.map((o) => o.id)
     await connect(t, target)

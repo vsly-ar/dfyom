@@ -19,6 +19,8 @@ const WRAPPED: Readonly<Record<string, readonly string[]>> = {
   'RecoveryPanel.tsx': ['*'],
   // Fact: `runTip('quickCuts', info)` inside
   'QuickCutsPanel.tsx': ['w.message'],
+  // LengthField passes its callers' tip through
+  'AirPass.tsx': ['info'],
   'ScratchOutlineDialog.tsx': [
     'm.info.groove(size(groove), unit)',
     'm.info.zBelow(f(top), f(s.bottom), unit)',
