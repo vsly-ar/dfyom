@@ -8,6 +8,7 @@ import { expectErrCode, expectOk } from '../../../shared/testing/result'
 import { machineValues, num, watt } from '../../library/library.fixture'
 import type { MachineValuesDTO } from '../../library/machine.dto'
 import { systemTimerHost } from '../clock'
+import type { EmulatorOptions } from '../grbl/emulator/emulator'
 import type { MotionSegment } from '../grbl/emulator/motion-tap'
 import { loopbackSerialPorts } from '../grbl/loopback.fixture'
 import type { RunSummary } from '../grbl/sender'
@@ -73,10 +74,10 @@ const waitFor = async (done: () => boolean, ms = 15_000): Promise<boolean> => {
   return done()
 }
 
-async function rig(timeScale = 60) {
+async function rig(timeScale = 60, emulator: EmulatorOptions = {}) {
   const ports = loopbackSerialPorts(systemTimerHost, {
     timeScale: timeScale as 60,
-    emulator: { homing: true, settings: SETTINGS, position: [-5, -5, -5] },
+    emulator: { homing: true, settings: SETTINGS, position: [-5, -5, -5], ...emulator },
   })
   const client = new MachineClient({
     factory: inProcessHostFactory({ timers: systemTimerHost, serial: ports, throttleMs: 5 }),
@@ -189,6 +190,15 @@ describe('the safety list', () => {
     // a spindle program asks nothing
     const plain = expectOk(await t.start(['G21 G90', 'M3 S12000', 'G1 X1 F3000', 'M5'], false))
     expectOk(await plain.ended)
+  })
+})
+
+describe('a controller without a variable spindle', () => {
+  it('refuses the run before anything moves: its output cannot dim a laser', async () => {
+    const t = await rig(60, { build: { letters: 'HZ', blocks: 15, rx: 128 } })
+    expect(rule(await t.start(marks()))).toBe('noVariableSpindle')
+    expect(t.tap).toEqual([])
+    expect(t.eeprom()).toEqual([24000, 2400, 0])
   })
 })
 

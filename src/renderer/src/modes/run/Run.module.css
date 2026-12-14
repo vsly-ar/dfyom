@@ -304,6 +304,10 @@
   gap: var(--space-3);
 }
 
+.notice[data-laser-safety] {
+  margin-block-end: var(--space-2);
+}
+
 .laserSafety {
   display: grid;
   justify-items: start;

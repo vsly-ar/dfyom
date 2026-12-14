@@ -25,6 +25,7 @@ import {
   type PointerEvent,
 } from 'react'
 import { DIRECTION_LABEL } from '../../../../core/geometry/face'
+import { isLaserMark } from '../../../../core/plan/aids'
 import { cutIds } from '../../../../core/plan/cut'
 import { edgeBreakGroup, groupInstances } from '../../../../core/plan/labels'
 import type { PlanDTO, PlanOperationDTO, SetupDTO } from '../../../../core/plan/plan.dto'
@@ -662,7 +663,8 @@ function OperationRow({
   const warnings = findings.filter(isWarning).length
   const state = toolpathState(data?.toolpaths[op.id], failure)
   const stale = rowStale(data?.stale, op.designOperationIds)
-  const tool = snapshotName(plan, op.tool)
+  // DF234 LZ4: a laser mark has no tool: its head
+  const tool = isLaserMark(op) ? m.aid.heads.laser : snapshotName(plan, op.tool)
   // DF122, PW8: after its rough pass (machining view) the operation cuts only the rest
   const rest = roughingBefore(plan, op)?.name
   const others = sameDirectionSetups(plan, setup)
