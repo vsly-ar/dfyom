@@ -136,6 +136,52 @@ describe('machineSettingsDiff', () => {
     expect(spindle.unchanged).toEqual(['$30'])
   })
 
+  it("DF782: with $32=1 the spindle's own $30/$31 are never offered as the laser's range", () => {
+    const at = (control: { maxS: string; minS: string }, s: Record<number, number>) => {
+      const machine: MachineValuesDTO = {
+        ...gcode(),
+        spindle: {
+          ...gcode().spindle,
+          controllerMaxSpeed: rpm('24000'),
+          controllerMinSpeed: rpm('6000'),
+        },
+        laser: {
+          name: 'IR',
+          power: watt('2'),
+          wavelength: num('1064'),
+          control: { maxS: num(control.maxS), minS: num(control.minS) },
+        },
+      }
+      const d = machineSettingsDiff(machine, settings({ ...s, 32: 1 }))
+      return {
+        changes: d.changes.map((c) => c.setting),
+        left: d.skipped.filter((x) => x.rule === 'spindleRange').map((x) => [x.setting, x.field]),
+        unchanged: d.unchanged,
+      }
+    }
+    const ir = { maxS: '1000', minS: '0' }
+    const [max, min] = [
+      ['$30', 'spindle.controllerMaxSpeed'],
+      ['$31', 'spindle.controllerMinSpeed'],
+    ]
+    // $32=1 set by hand
+    expect(at(ir, { 30: 24000, 31: 6000 })).toEqual({
+      changes: [],
+      left: [max, min],
+      unchanged: [],
+    })
+    // $30 says whose range it is, also with a $31 of nobody
+    expect(at(ir, { 30: 24000, 31: 100 })).toEqual({ changes: [], left: [max, min], unchanged: [] })
+    // half switched: the laser's maximum, still the spindle's minimum
+    expect(at(ir, { 30: 1000, 31: 6000 })).toEqual({ changes: [], left: [min], unchanged: ['$30'] })
+    // the laser's own values are the laser's, also when the maximum is the spindle's too
+    const same = { maxS: '24000', minS: '0' }
+    expect(at(same, { 30: 24000, 31: 0 }).unchanged).toEqual(['$30', '$31'])
+    expect(at(same, { 30: 24000, 31: 10 }).changes).toEqual(['$31'])
+    // another range is still a laser's
+    expect(at(ir, { 30: 255, 31: 0 })).toEqual({ changes: ['$30'], left: [], unchanged: ['$31'] })
+  })
+
   it('maps travel without soft limits too, skips the spindle range of a manual spindle', () => {
     // hardening DF263: travel used to be skipped (`softLimitsOff`) with `$20=0`
     const d = machineSettingsDiff(

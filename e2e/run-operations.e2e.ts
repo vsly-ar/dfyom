@@ -514,8 +514,9 @@ test('run: a stopped operation resumes from where it stopped and stops after it 
   await capture(page, 'ro5-row', false)
   await resume.click()
   const preflight = page.getByRole('dialog', { name: 'Start run?' })
+  // stopped on a pass's own first line, the note has no second line number (DF783)
   await expect(preflight.locator('[data-stop-note]')).toContainText(
-    /where it stopped \(line [\d,]+\)/,
+    /lines? before where it stopped \(line [\d,]+\)\.|\(line [\d,]+\), where it stopped\./,
   )
   const start = preflight.getByRole('button', { name: /^Start at line [\d,]+$/ })
   // DF694: the pocket resumes at the level it stopped in (DF699 CM4), over what the run cut before

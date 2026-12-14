@@ -247,6 +247,10 @@ export function controllerSettingsTable(
   const differing = new Set(
     (diff?.changes ?? []).filter((c) => c.from !== null).map((c) => c.setting),
   )
+  // DF782: in laser mode, the spindle's `$30`/`$31` are shown against the spindle, not the laser
+  const spindles = new Set(
+    (diff?.skipped ?? []).filter((s) => s.rule === 'spindleRange').map((s) => s.setting),
+  )
   return [...map.entries()]
     .sort(([a], [b]) => a - b)
     .map(([n, value]): ControllerSettingRow => {
@@ -264,7 +268,9 @@ export function controllerSettingsTable(
       if (n === 32 && value !== 0 && machine !== undefined)
         return { ...base, field: 'laserMode', machine: 'off', differs: true, copy: '$32=0' }
       const mapped =
-        machine === undefined ? undefined : mappedSetting(machine, n, (map.get(32) ?? 0) !== 0)
+        machine === undefined
+          ? undefined
+          : mappedSetting(machine, n, (map.get(32) ?? 0) !== 0 && !spindles.has(setting))
       if (mapped === undefined) return { ...base, differs: false }
       const differs = differing.has(setting)
       const copyValue =

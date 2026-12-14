@@ -95,7 +95,9 @@ test('DF234 LZ3: a run switches to the laser and back with its checklist; Stop r
     const page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded')
     await page.setViewportSize({ width: 1280, height: 800 })
-    await call(page, 'library.machine.add', { values: MACHINE })
+    const { id: machineId } = await call<{ id: string }>(page, 'library.machine.add', {
+      values: MACHINE,
+    })
     await page.evaluate((p) => (globalThis as unknown as Dfyom).dfyom.run.openFile(p), file)
     const navigator = page.getByRole('navigation', { name: 'Navigator' })
     const inspector = page.getByRole('complementary', { name: 'Inspector' })
@@ -192,7 +194,16 @@ test('DF234 LZ3: a run switches to the laser and back with its checklist; Stop r
     await call(page, 'run.settings.write', { changes: [{ n: 32, value: 1 }] })
     const notice = navigator.getByRole('alert').filter({ hasText: 'Laser mode on ($32=1)' })
     await expect(notice).toBeVisible()
+    // DF782: the spindle's range left in the controller is not offered as the laser's (the query
+    // behind "Library machine differs")
+    const diff = await call<{ changes: { field: string }[] }>(
+      page,
+      'library.machine.settings.preview',
+      { id: machineId, text: '$30=24000\n$31=6000\n$32=1' },
+    )
+    expect(diff.changes).toEqual([])
     await capture(page, 'laser-mode')
+    await expect(navigator.getByText(/Laser m(ax|in) S/)).toHaveCount(0)
     await notice.getByRole('button', { name: 'Switch to spindle mode' }).click()
     const ask = page.getByRole('alertdialog', { name: 'Switch to spindle mode?' })
     await expect(ask).toContainText('$32=0')

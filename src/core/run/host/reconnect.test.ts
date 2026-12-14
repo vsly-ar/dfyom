@@ -635,28 +635,34 @@ describe('the pending settings restore (DF221)', () => {
     settings: { '20': 1, '21': 1 },
     at: '2026-12-02T10:00:00.000Z',
   }
+  /** A client whose real controller (loopback serial) was left with `$20=0` and `$21=0`. */
+  function realLeftOff(store: SettingsRestorePort) {
+    const client = new MachineClient({
+      factory: inProcessHostFactory({
+        timers: systemTimerHost,
+        serial: loopbackSerialPorts(systemTimerHost, {
+          emulator: { settings: settings({ 20: 0, 21: 0 }), homing: true },
+          timeScale: 'max',
+        }),
+      }),
+      logLevel: 'warn',
+      settingsRestore: store,
+    })
+    clients.push(client)
+    return client
+  }
+  const serial = { kind: 'serial' as const, path: '/dev/cu.usbmodem1101', baud: 115_200 }
 
   it('the next connect for the same machine writes them back; another machine leaves them', async () => {
     const m = memoryStore(pending)
-    const client = new MachineClient({
-      factory: inProcessHostFactory({ timers: systemTimerHost }),
-      logLevel: 'warn',
-      settingsRestore: m.store,
-    })
-    clients.push(client)
-    const target = {
-      kind: 'virtual' as const,
-      settings: settings({ 20: 0, 21: 0 }),
-      homing: true,
-      timeScale: 'max' as const,
-    }
+    const client = realLeftOff(m.store)
     // another machine: nothing written, the record kept
-    expectOk(await client.connect({ ...target, machineKey: 'other' }))
+    expectOk(await client.connect({ ...serial, machineKey: 'other' }))
     expect(client.status().settingsRestored).toBeUndefined()
     expect(m.record()).toEqual(pending)
     expectOk(await client.disconnect())
     // the machine the calibration was interrupted on
-    expectOk(await client.connect({ ...target, machineKey: 'k' }))
+    expectOk(await client.connect({ ...serial, machineKey: 'k' }))
     expect(client.status().settingsRestored).toEqual(['$20=1', '$21=1'])
     expect(m.record()).toBeUndefined()
   })
@@ -670,21 +676,10 @@ describe('the pending settings restore (DF221)', () => {
       libraryMachineId: 'lib-1',
     }
     const m = memoryStore(record)
-    const client = new MachineClient({
-      factory: inProcessHostFactory({ timers: systemTimerHost }),
-      logLevel: 'warn',
-      settingsRestore: m.store,
-    })
-    clients.push(client)
-    const target = {
-      kind: 'virtual' as const,
-      settings: settings({ 20: 0, 21: 0 }),
-      homing: true,
-      timeScale: 'max' as const,
-    }
+    const client = realLeftOff(m.store)
     // another library machine: nothing written by itself, offered in the status, the record kept
     expectOk(
-      await client.connect({ ...target, machineKey: 'other' }, { libraryMachineId: 'lib-2' }),
+      await client.connect({ ...serial, machineKey: 'other' }, { libraryMachineId: 'lib-2' }),
     )
     expect(client.status().settingsRestored).toBeUndefined()
     expect(client.status().pendingRestore).toEqual({
@@ -696,7 +691,7 @@ describe('the pending settings restore (DF221)', () => {
     expectOk(await client.disconnect())
     // the same library machine under a new key: written back at connect
     expectOk(
-      await client.connect({ ...target, machineKey: 'after-edit' }, { libraryMachineId: 'lib-1' }),
+      await client.connect({ ...serial, machineKey: 'after-edit' }, { libraryMachineId: 'lib-1' }),
     )
     expect(client.status().settingsRestored).toEqual(['$20=1', '$21=1'])
     expect(client.status().pendingRestore).toBeUndefined()
@@ -705,21 +700,8 @@ describe('the pending settings restore (DF221)', () => {
 
   it('an offered restore is written when the user asks, then forgotten (DF237)', async () => {
     const m = memoryStore({ ...pending, settings: { '20': 0, '21': 1 } })
-    const client = new MachineClient({
-      factory: inProcessHostFactory({ timers: systemTimerHost }),
-      logLevel: 'warn',
-      settingsRestore: m.store,
-    })
-    clients.push(client)
-    expectOk(
-      await client.connect({
-        kind: 'virtual',
-        settings: settings({ 20: 0, 21: 0 }),
-        homing: true,
-        timeScale: 'max',
-        machineKey: 'unknown',
-      }),
-    )
+    const client = realLeftOff(m.store)
+    expectOk(await client.connect({ ...serial, machineKey: 'unknown' }))
     const offer = client.status().pendingRestore
     expect(offer?.lines).toEqual(['$21=1'])
     expectOk(await client.machine({ kind: 'restoreSettings', settings: offer!.settings }))
@@ -728,8 +710,10 @@ describe('the pending settings restore (DF221)', () => {
     expect(m.record()).toBeUndefined()
   })
 
-  it('a calibration keeps the originals while it runs and forgets them once restored', async () => {
-    const m = memoryStore()
+  it('a virtual machine keeps no record and leaves a real one alone (DF780)', async () => {
+    // a real calibration was interrupted on this library machine, then it is simulated
+    const real = { ...pending, libraryMachineId: 'lib-1' }
+    const m = memoryStore(real)
     const client = new MachineClient({
       factory: inProcessHostFactory({ timers: systemTimerHost }),
       logLevel: 'warn',
@@ -755,8 +739,37 @@ describe('the pending settings restore (DF221)', () => {
       axes: { travel: number }[]
     }
     expect(r.axes[0]!.travel).toBeCloseTo(66, 0)
-    expect(m.saves).toEqual([{ ...pending, libraryMachineId: 'lib-1' }])
-    expect(m.record()).toBeUndefined()
+    expect(client.status().pendingRestore).toBeUndefined()
+    expect(m.saves).toEqual([])
+    expect(m.record()).toEqual(real)
+  })
+
+  it('a virtual machine with other limits neither takes nor is offered a real record (DF780)', async () => {
+    for (const libraryMachineId of ['lib-1', 'lib-2']) {
+      const real = { ...pending, libraryMachineId: 'lib-1' }
+      const m = memoryStore(real)
+      const client = new MachineClient({
+        factory: inProcessHostFactory({ timers: systemTimerHost }),
+        logLevel: 'warn',
+        settingsRestore: m.store,
+      })
+      clients.push(client)
+      expectOk(
+        await client.connect(
+          {
+            kind: 'virtual',
+            settings: settings({ 20: 0, 21: 0 }),
+            homing: true,
+            timeScale: 'max',
+            machineKey: 'k',
+          },
+          { libraryMachineId },
+        ),
+      )
+      expect(client.status().settingsRestored).toBeUndefined()
+      expect(client.status().pendingRestore).toBeUndefined()
+      expect(m.record()).toEqual(real)
+    }
   })
 
   it('calibrates on a serial board with $21=0 whose hard limits are armed anyway (DF239)', async () => {
@@ -785,6 +798,7 @@ describe('the pending settings restore (DF221)', () => {
       factory: inProcessHostFactory({ timers: w, serial: ports }),
       logLevel: 'warn',
       settingsRestore: m.store,
+      now: () => Date.parse(pending.at),
     })
     clients.push(client)
     /** `p` with the fake wall time running 10 ms per event loop turn until it settles. */
@@ -798,14 +812,7 @@ describe('the pending settings restore (DF221)', () => {
       return p
     }
     expectOk(
-      await pumped(
-        client.connect({
-          kind: 'serial',
-          path: '/dev/cu.usbmodem1101',
-          baud: 115_200,
-          machineKey: 'k',
-        }),
-      ),
+      await pumped(client.connect({ ...serial, machineKey: 'k' }, { libraryMachineId: 'lib-1' })),
     )
     expectOk(await pumped(client.machine({ kind: 'home' })))
     const r = expectOk(
@@ -814,6 +821,10 @@ describe('the pending settings restore (DF221)', () => {
       axes: { travel: number }[]
     }
     expect(r.axes[0]!.travel).toBeGreaterThan(60)
+    // the originals were kept while it ran, and forgotten once restored
+    expect(m.saves).toEqual([
+      { ...pending, libraryMachineId: 'lib-1', settings: { '20': 0, '21': 0 } },
+    ])
     expect(m.record()).toBeUndefined()
     expect(client.status().pendingRestore).toBeUndefined()
   })

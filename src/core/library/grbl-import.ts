@@ -72,6 +72,26 @@ function laserRange(machine: MachineValuesDTO, def: SettingDef): SettingDef | un
   return { n: def.n, path: ['laser', 'control', field], kind: 'scalar' }
 }
 
+/**
+ * DF782: in laser mode, whether `$30`/`$31` still are the spindle's (`$32=1` set by hand or by
+ * another sender): never taken for the laser's range. `$30` decides for both, as they are one
+ * range; a `$31` that is the spindle's minimum is not the laser's either. Equal to the laser's
+ * own value it is the laser's. Doc: docs/architecture/library.md#grbl--import
+ */
+function spindleRangeLeft(
+  machine: MachineValuesDTO,
+  settings: ReadonlyMap<number, number>,
+  n: number,
+): boolean {
+  const is = (k: number, laser: boolean): boolean => {
+    const v = settings.get(k)
+    const value = mappedSetting(machine, k, laser)?.value
+    return v !== undefined && value !== undefined && Math.abs(value - v) <= SAME
+  }
+  if (is(n, true)) return false
+  return (is(30, false) && !is(30, true)) || (n === 31 && is(31, false))
+}
+
 /** Mapped outside DEFS (not quantities): `$20` soft limits, `$23` homing corner. */
 const FLAGS = new Set([20, 23])
 
@@ -110,6 +130,7 @@ export const SKIP_RULES = [
   'allAxes',
   'zHomesDown',
   'laserMode',
+  'spindleRange',
 ] as const
 export type SkipRule = (typeof SKIP_RULES)[number]
 
@@ -186,10 +207,15 @@ export function machineSettingsDiff(
   for (const mapped of DEFS) {
     const ranged = laser && mapped.needs === 'gcodeSpindle'
     const laserDef = ranged ? laserRange(machine, mapped) : undefined
-    const def = laserDef ?? controllerRange(machine, mapped)
+    const left = laserDef !== undefined && spindleRangeLeft(machine, settings, mapped.n)
+    const def = (left ? undefined : laserDef) ?? controllerRange(machine, mapped)
     const v = settings.get(def.n)
     if (v === undefined) continue
     const base = { setting: name(def.n), field: def.path.join('.'), value: v }
+    if (left) {
+      skipped.push({ ...base, rule: 'spindleRange' })
+      continue
+    }
     if (ranged && laserDef === undefined) {
       skipped.push({ ...base, rule: 'laserMode' })
       continue
