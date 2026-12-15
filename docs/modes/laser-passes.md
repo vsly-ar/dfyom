@@ -91,4 +91,4 @@ The travel height stands at least 2 mm above the focus (DF830), so the steps can
 
 ## Testing
 
-`hatch.test.ts` (holes, necks, angles, an interval larger than the area, order), `laser-passes.test.ts` in `src/core/plan` (model, refusals, checks) and in `src/core/post` (goldens, the oracle: the beam is on only inside a drawn stroke, at constant Z; split files), `laser-scene.test.ts`, `LaserPasses.test.tsx`, `e2e/run-laser-passes.e2e.ts` (Plan to a simulated run).
+`hatch.test.ts` (holes, necks, angles, an interval larger than the area, order), `laser-passes.test.ts` in `src/core/plan` (model, refusals, checks) and in `src/core/post` (goldens, the oracle: the beam is on only inside a drawn stroke, at constant Z; split files), `laser-scene.test.ts`, `LaserPasses.test.tsx`, `e2e/run-laser-passes.e2e.ts` (Plan to a simulated run). A setup that mills nothing (DF831): `laser-only.test.ts` in `src/core/plan` (the Z0 tool, its defaults and heights, the refusal, the module check) and in `src/core/post` (the program, split, `plan.export`), `e2e/laser-only.e2e.ts` (a plate etch from Plan to the end of a simulated run).

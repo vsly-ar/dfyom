@@ -1160,6 +1160,10 @@ export const planMessages = {
     laserFile: 'Laser file',
     laserFileHint:
       'For a sender that cannot switch to the laser. Run it after the program, with the spindle’s power off, the last tool still measured and laser glasses on. Send the lines under Before by hand first, and those under After when it is done. Run mode does all of this by itself.',
+    /** DF831: a setup that mills nothing: its laser file is the only one. */
+    laserOnly: 'Laser only',
+    laserOnlyHint:
+      'This setup mills nothing, so only the laser file is written. Zero X and Y, and Z with the tool it names at the stickout it names, with the spindle’s power off and laser glasses on. Send the lines under Before by hand first, and those under After when it is done. Run mode does all of this by itself.',
     laserTime: (seconds: number) => `About ${formatDuration(seconds)}`,
     sendBefore: 'Before',
     sendAfter: 'After',

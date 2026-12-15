@@ -17,6 +17,7 @@ import {
   unmilledTest,
 } from '../../../../core/plan/passes/laser'
 import { cutTest } from '../../../../core/plan/cut'
+import { laserOnly, zeroToolOf } from '../../../../core/plan/laser-marks'
 import { planOpLabel } from '../../../../core/plan/labels'
 import { orderedPasses } from '../../../../core/plan/passes/persisted'
 import { passName } from '../../../../core/plan/passes/sections'
@@ -111,6 +112,19 @@ export interface PlanRunInfo {
   readonly cut: ReadonlySet<string>
 }
 
+/**
+ * DF831: the tool that takes Z0 in a setup that mills nothing, its program's tool 1
+ * (docs/modes/laser-passes.md#a-setup-that-mills-nothing-df831); undefined in any other setup.
+ */
+export function zeroingTool(plan: PlanDTO, setupId: string | undefined): RunTool | undefined {
+  const setup = plan.setups.find((s) => s.id === setupId)
+  if (setup === undefined || !laserOnly(setup)) return undefined
+  const loaded = loadPlanDTO(plan, 'mm', 'run zeroing tool')
+  if (loaded.isErr()) return undefined
+  const tool = zeroToolOf(loaded.unwrap(), setup)?.tool
+  return tool === undefined ? undefined : { id: tool.snapshotId, name: tool.name }
+}
+
 export function planRunInfo(plan: PlanDTO, setupId?: string): PlanRunInfo {
   const setup = runSetup(plan, setupId)
   const ops = setup.operations
@@ -122,6 +136,8 @@ export function planRunInfo(plan: PlanDTO, setupId?: string): PlanRunInfo {
     const name = snapshotName(plan, op.tool)
     if (name !== undefined && tools.at(-1) !== name) tools.push(name)
   }
+  const zero = zeroingTool(plan, setup.id)
+  if (zero !== undefined) tools.push(zero.name)
   return {
     name: plan.name,
     machine: snapshotName(plan, plan.machine),
@@ -159,15 +175,17 @@ export function setupChangeTools(
   const i = plan.setups.findIndex((s) => s.id === setupId)
   const unmilled = unmilledTest(plan)
   const drawn = drawnOperations(plan.setups)
-  const first = tool(plan.setups[i]?.operations.find((o) => !unmilled(o) && o.tool)?.tool)
+  const first =
+    zeroingTool(plan, setupId) ??
+    tool(plan.setups[i]?.operations.find((o) => !unmilled(o) && o.tool)?.tool)
   const before = i > 0 ? plan.setups[i - 1] : undefined
   const holds = (t: RunTool | undefined): boolean => {
     const copy = plan.snapshots.find((s) => s.id === t?.id)
     return spindle === undefined || (copy !== undefined && holdsCopy(spindle, copy))
   }
-  const last = tool(
-    before?.operations.findLast((o) => o.tool !== undefined && !drawn.has(o.id))?.tool,
-  )
+  const last =
+    zeroingTool(plan, before?.id) ??
+    tool(before?.operations.findLast((o) => o.tool !== undefined && !drawn.has(o.id))?.tool)
   const inSpindle = holds(last) ? last : undefined
   const same =
     first !== undefined &&

@@ -1111,7 +1111,7 @@ const setupUpdate = defineCommand({
     moduleOff: z.boolean().optional().describe('Laser module taken off while milling'),
     zeroTool: Src.nullable()
       .optional()
-      .describe('Mills nothing: tool copy or library tool taking Z0; null = default'),
+      .describe('Laser-only: Z0 tool (copy/library id); null = default'),
     zeroStickout: Src.nullable().optional().describe("Its stickout; null = tool's"),
     zero: SetupZeroArgSchema.optional().describe(
       '[x, y] from up face front-left corner, or a point; null = corner',

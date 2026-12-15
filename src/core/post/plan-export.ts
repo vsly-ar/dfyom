@@ -1800,7 +1800,7 @@ export const planExport = defineCommand({
       })
       .optional()
       .describe(
-        'Laser work goes to its own file, run after filePath (or is it: laser only); a person sends the setting lines by hand',
+        'Laser work goes to its own file, run after filePath; a person sends the setting lines by hand',
       ),
     setupId: z.string(),
     lines: z.number().int().describe('gCode lines (what a sender streams)'),

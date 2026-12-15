@@ -132,7 +132,12 @@ function ExportOutcome(): React.JSX.Element | null {
                 <li>{m.time(f.result.stats.estimatedSeconds)}</li>
                 <li>{m.toolChanges(f.result.stats.toolChanges)}</li>
               </ul>
-              {f.result.laserFile === undefined ? null : <LaserFile file={f.result.laserFile} />}
+              {f.result.laserFile === undefined ? null : (
+                <LaserFile
+                  file={f.result.laserFile}
+                  only={f.result.laserFile.filePath === f.result.filePath}
+                />
+              )}
             </li>
           ))}
         </ul>
@@ -214,7 +219,9 @@ function ExportOutcome(): React.JSX.Element | null {
           </li>
         ) : null}
       </ul>
-      {r.laserFile === undefined ? null : <LaserFile file={r.laserFile} />}
+      {r.laserFile === undefined ? null : (
+        <LaserFile file={r.laserFile} only={r.laserFile.filePath === r.filePath} />
+      )}
       <section aria-label={m.warnings}>
         <WarningList
           labels={{ ...planWarningLabels, list: m.warnings }}
@@ -234,9 +241,13 @@ function ExportOutcome(): React.JSX.Element | null {
  */
 function LaserFile({
   file,
+  only,
 }: {
   file: NonNullable<PlanExportResult['laserFile']>
+  /** DF831: the setup mills nothing: this file is the program, there is no other. */
+  only: boolean
 }): React.JSX.Element {
+  const label = only ? m.laserOnly : m.laserFile
   const send = (label: string, lines: readonly string[]) => (
     <div className={styles['laserSend']}>
       <dt>{label}</dt>
@@ -248,13 +259,13 @@ function LaserFile({
     </div>
   )
   return (
-    <section className={styles['laserFile']} aria-label={m.laserFile}>
+    <section className={styles['laserFile']} aria-label={label}>
       <LabelInfo
         as="span"
-        label={planMessages.about(m.laserFile)}
-        info={planTip('laserExport', m.laserFileHint)}
+        label={planMessages.about(label)}
+        info={planTip('laserExport', only ? m.laserOnlyHint : m.laserFileHint)}
       >
-        {m.laserFile}
+        {label}
       </LabelInfo>
       <TruncatedText as="p" className={styles['exportFile']} full={file.filePath}>
         {fileName(file.filePath)}
