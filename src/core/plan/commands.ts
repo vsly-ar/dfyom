@@ -46,9 +46,11 @@ import {
   duplicatePlan,
   nextSnapshotId,
   rebuildPlan,
+  pruneSnapshots,
   type BuildContext,
   toolCopyOf,
 } from './build'
+import { zeroToolOf } from './laser-marks'
 import { roughingTool } from './passes/rough-tool'
 import { unmilledTest } from './passes/laser'
 import { machiningDTO, ownerFindings, roughPassFindings } from './passes/roughing'
@@ -1008,6 +1010,68 @@ function byOperationOrder(setup: SetupDTO): PassDTO[] {
     .map((x) => x.p)
 }
 
+/**
+ * DF831: `zeroTool` and `zeroStickout` of `plan.setup.update` (docs/modes/laser-passes.md#a-setup-that-mills-nothing-df831).
+ * A library tool takes a copy; a stickout without a tool fixes the default's tool with it; another
+ * tool drops the stickout set for the one before.
+ */
+function setZeroTool(
+  draft: Draft<ProjectDoc>,
+  args: {
+    planId: string
+    setupId: string
+    zeroTool?: string | null | undefined
+    zeroStickout?: string | null | undefined
+  },
+  ctx: CommandContext,
+  where: string,
+): AppResult<void> {
+  const plan = draft.plans[args.planId]! as PlanDTO
+  const target = plan.setups.find((s) => s.id === args.setupId)!
+  const units = draft.unitSystem
+  let tool = args.zeroTool === null ? undefined : target.zeroTool?.tool
+  let stickout = args.zeroTool === null ? undefined : target.zeroTool?.stickout
+  if (typeof args.zeroTool === 'string') {
+    const copy = plan.snapshots.some((x) => x.kind === 'tool' && x.id === args.zeroTool)
+    let id = args.zeroTool
+    if (!copy) {
+      const item = libraryItem(ctx, 'tool', args.zeroTool, 'zeroTool', where)
+      if (item.isErr()) return item
+      const taken = toolCopyOf(plan, item.unwrap(), buildContext(ctx, units))
+      if (taken.isErr()) return Err(taken.unwrapErr().withContext(where))
+      id = taken.unwrap()
+    }
+    if (id !== tool) stickout = undefined
+    tool = id
+  }
+  if (args.zeroStickout === null) stickout = undefined
+  else if (args.zeroStickout !== undefined) {
+    const q = Quantity.parse(args.zeroStickout, fieldContext('length', units))
+    if (q.isErr()) return Err(q.unwrapErr().prefixIssues('zeroStickout').withContext(where))
+    if (q.unwrap().canonical <= 0)
+      return invalid(
+        [{ path: ['zeroStickout'], rule: 'stickoutRange', message: 'must be > 0' }],
+        where,
+      )
+    stickout = lengthDTO(q.unwrap())
+    if (tool === undefined) {
+      const loaded = loadMachiningPlan(plan, units, where)
+      if (loaded.isErr()) return loaded
+      const setup = loaded.unwrap().setups.find((s) => s.id === args.setupId)
+      tool = setup === undefined ? undefined : zeroToolOf(loaded.unwrap(), setup)?.tool.snapshotId
+      if (tool === undefined)
+        return invalid(
+          [{ path: ['zeroStickout'], rule: 'noTool', message: 'choose the tool first (zeroTool)' }],
+          where,
+        )
+    }
+  }
+  if (tool === undefined) delete target.zeroTool
+  else target.zeroTool = { tool, ...(stickout === undefined ? {} : { stickout }) }
+  pruneSnapshots(plan)
+  return Ok(undefined)
+}
+
 function pastSetupEnd(setup: SetupDTO, index: number, where: string): AppResult<never> {
   const max = setup.operations.length - index
   return fail('input.malformed', 'count runs past the end of the setup', {
@@ -1045,6 +1109,10 @@ const setupUpdate = defineCommand({
     retraction: z.enum(RETRACTIONS).optional().describe('full: links at clearance'),
     clampHeight: Src.nullable().optional().describe('Above stock top; null = unknown'),
     moduleOff: z.boolean().optional().describe('Laser module taken off while milling'),
+    zeroTool: Src.nullable()
+      .optional()
+      .describe('Mills nothing: tool copy or library tool taking Z0; null = default'),
+    zeroStickout: Src.nullable().optional().describe("Its stickout; null = tool's"),
     zero: SetupZeroArgSchema.optional().describe(
       '[x, y] from up face front-left corner, or a point; null = corner',
     ),
@@ -1167,6 +1235,11 @@ const setupUpdate = defineCommand({
     // DF832: mounted is stored as absent
     if (args.moduleOff === false) delete target.moduleOff
     else if (args.moduleOff === true) target.moduleOff = true
+    // DF831: the tool that takes Z0 in a setup that mills nothing
+    if (args.zeroTool !== undefined || args.zeroStickout !== undefined) {
+      const set = setZeroTool(draft, args, ctx, where)
+      if (set.isErr()) return set
+    }
     if (args.name !== undefined && args.name !== target.name) target.name = args.name
     // 0° is stored as absent (v0.1 records)
     if (args.rotation === 0) delete target.rotation

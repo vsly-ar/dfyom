@@ -193,3 +193,112 @@ export async function laserWorkPlan(
       }),
   }
 }
+
+export interface PlateEtch {
+  readonly s: PlanSetup
+  readonly planId: string
+  /** The setup that mills nothing: the top's line, drawn by the laser. */
+  readonly etchId: string
+  /** The line's plan operation. */
+  readonly line: string
+  /** The setup milled before it (`before`), and after it (`after`). */
+  readonly beforeId?: string
+  readonly afterId?: string
+  plan(): PlanDTO
+  findings(): ReturnType<LaserPlan['findings']>
+  /** `plan.setup.update` of the etching setup. */
+  zero(args: object): Promise<unknown>
+}
+
+/**
+ * DF831: a plate etched by the laser alone (docs/modes/laser-passes.md#a-setup-that-mills-nothing-df831):
+ * a line on the top drawn by `laserLine`, so its setup mills nothing. `before`: a facing of the
+ * bottom milled in a setup before it; `after`: a pocket of the top milled in a setup after it.
+ */
+export async function plateEtch(
+  opts: {
+    services?: Partial<Services>
+    before?: boolean
+    after?: boolean
+    machine?: object
+    laser?: Over
+    /** The setup's `zeroStickout`; default none. */
+    stickout?: string
+    params?: object
+  } = {},
+): Promise<PlateEtch> {
+  const s = await planSetup({
+    part: false,
+    ...(opts.services === undefined ? {} : { services: opts.services }),
+  })
+  if (opts.before === true)
+    await s.run('design.facing.add', { partId: s.partId, on: 'stock.bottom', depth: '0.5' })
+  await s.run('design.line.add', {
+    partId: s.partId,
+    paths: [{ segment: { start: ['20', '30'], end: ['80', '30'] } }],
+    depth: '0.2',
+  })
+  if (opts.after === true)
+    await s.run('design.pocket.add', {
+      partId: s.partId,
+      shape: { kind: 'rectangle', center: ['50', '15'], length: '20', width: '10' },
+      depth: '2',
+    })
+  await s.run('project.apply', {})
+  const { kind: _, ...values } = machineValues()
+  const laser = Object.fromEntries(
+    Object.entries({ ...laserHead(), spotSize: len('0.1'), ...opts.laser }).filter(
+      ([, v]) => v !== undefined,
+    ),
+  )
+  const machine = (await s.run('library.machine.add', {
+    values: libraryInput({ ...values, name: 'Laser router', ...opts.machine, laser }),
+  })) as { id: string }
+  const planId = await s.create({ machineLibraryItemId: machine.id })
+  const lineId = s.part().operations.find((o) => o.kind === 'line')!.id
+  const find = () =>
+    s
+      .plan(planId)
+      .setups.flatMap((x) => x.operations.map((o) => ({ x, o })))
+      .find(({ o }) => o.designOperationIds.includes(lineId))!
+  const line = find().o.id
+  await s.run('plan.operation.update', {
+    planId,
+    planOperationId: line,
+    passes: [{ type: 'laserLine', params: opts.params ?? { laserPreset: 'Marks' } }],
+  })
+  let afterId: string | undefined
+  if (opts.after === true) {
+    const top = find().x
+    const pocket = top.operations.find((o) => o.id !== line)!
+    await s.run('plan.operation.update', { planId, planOperationId: pocket.id, stickout: '25' })
+    afterId = (
+      (await s.run('plan.setup.split', {
+        planId,
+        setupId: top.id,
+        planOperationIds: [pocket.id],
+      })) as { setupId: string }
+    ).setupId
+  }
+  const etchId = find().x.id
+  const setups = s.plan(planId).setups
+  const beforeId = opts.before === true ? setups[0]!.id : undefined
+  if (beforeId !== undefined)
+    for (const o of setups[0]!.operations)
+      await s.run('plan.operation.update', { planId, planOperationId: o.id, stickout: '40' })
+  if (opts.stickout !== undefined)
+    await s.run('plan.setup.update', { planId, setupId: etchId, zeroStickout: opts.stickout })
+  return {
+    s,
+    planId,
+    etchId,
+    line: find().o.id,
+    ...(beforeId === undefined ? {} : { beforeId }),
+    ...(afterId === undefined ? {} : { afterId }),
+    plan: () => s.plan(planId),
+    findings: () =>
+      (s.query('plan.warning.list', { planId }) as { warnings: ReturnType<LaserPlan['findings']> })
+        .warnings,
+    zero: (args) => s.run('plan.setup.update', { planId, setupId: etchId, ...args }),
+  }
+}

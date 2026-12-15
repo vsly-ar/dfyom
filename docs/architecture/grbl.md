@@ -126,6 +126,7 @@ M5
 - **Fills** ([laser-passes.md](../modes/laser-passes.md#the-hatch)) write their overscan as `G1 … S0` before and after each line. A laser feed may therefore say `S0`, never no `S`.
 - **Travel height:** one for the whole laser part, the highest its drawings need, at least 2 mm above every focus (DF830): Run's [Focus here](../modes/run-laser.md#laser-steps) takes every lower height for a focus. From the stop that takes the tool out, or else the first marker, no Z beside the work is below it: the module's nozzle may hang lower than the tool's tip, so the milling's clearance says nothing about it.
 - **Other senders** do not know the marker and would run this part with the spindle: they get [split files](#split-files).
+- **A setup that mills nothing** ([DF831](../modes/laser-passes.md#a-setup-that-mills-nothing-df831)): the program is the header, the [zeroing tool](../modes/laser-passes.md#a-setup-that-mills-nothing-df831)'s tool change as tool 1 and the laser's part. The header names the tool with its planned stickout and says `(Laser only: zero Z with T1, the spindle stays off)`. Its tool change follows the first tool's rule: only the marker when the tool is known to be in the spindle, else `M0 ;Install T1 …, then zero Z` at the tool-change position (no `Stop spindle` prefix: it never ran). No spindle block, no `M3`, and no `Stop the spindle` stop before the head change, at `toolOut` or at the end. Programs with a milled operation are unchanged byte for byte.
 
 ### Split files
 
@@ -137,6 +138,8 @@ A saved export never holds the head change (DF234 LZ6, DF792). `splitAtLaser` (`
 **Settings** are comments and fields of the result (`sendBefore`, `sendAfter`), never lines of the program: GRBL takes `$` only when idle. Before: `$32=1`, `$30`, `$31` from the laser's `control`. After: the spindle's `$30`, `$31`, then `$32=0` last, as [Run's own switch](../modes/run-laser.md#the-switch). For a manual spindle the machine does not know the range: the header says to note your own.
 
 Run is not affected: it runs the plan and switches by itself. There is no option for one file, and no `laser.switching` setting ([§ 3.4](../plans/proposal-laser.md#34-manual-fallback) had one): no case needs it.
+
+**Nothing milled** (DF831): there is no milling file, only `<stem>-laser.nc`; `split.milling` is absent. Its header says instead of the first line `LASER FILE: zero X Y, and Z with T1 <tool>` and `Stickout <s> mm: the focus counts from its tip`. `plan.export` writes that file alone: `filePath` and `laserFile.filePath` are both its path, and the export dialog says **Laser only**.
 
 Without `confirm` an existing laser file refuses the milling file too, so no half of an export is written (`ExportFiles.write`, `free`). Not handled: when the laser work is removed later, the old `-laser` file stays.
 

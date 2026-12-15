@@ -266,7 +266,7 @@ function newPlanOperation(ids: IdGenerator, designOperationIds: string[]): PlanO
 }
 
 /**
- * Removes tool copies neither a plan operation nor a design tool field of the plan's part
+ * Removes tool copies neither a plan operation, a setup's zeroing tool (DF831) nor a design tool field of the plan's part
  * references, and workholding copies no setup item names (stock and machine copies stay).
  */
 export function pruneSnapshots(plan: PlanDTO): void {
@@ -274,6 +274,8 @@ export function pruneSnapshots(plan: PlanDTO): void {
     ...plan.setups.flatMap((s) => s.operations.flatMap((o) => o.tool ?? [])),
     // PW8: a roughing pass's own tool (a parked operation's too)
     ...plan.setups.flatMap((s) => s.passes.flatMap((p) => p.tool ?? [])),
+    // DF831: the tool that takes Z0 in a setup that mills nothing
+    ...plan.setups.flatMap((s) => s.zeroTool?.tool ?? []),
     ...(plan.parked ?? []).flatMap((p) => (p.passes ?? []).flatMap((x) => x.tool ?? [])),
     // a parked plan operation keeps its tool copy for when it comes back (DF106)
     ...(plan.parked ?? []).flatMap((p) => p.operation.tool ?? []),

@@ -62,7 +62,18 @@ Those of the [marks](alignment.md#laser-mark-checks), findings `plan.laser`, plu
 
 The milled operations of the setup are checked against the module too: [module-clearance.md](module-clearance.md).
 
-The way checks and the travel (`outsideReach`, `plan.machine` `travel`) count the overscan: the head really goes there. The surface under a fill is read along its own lines or, for a dense one, a coarser raster of at least 0.5 mm. A setup whose operations are all drawn has no tool that took Z0 and is refused (`noZero`, [DF831](../plans/hardening.md#intake-user-feedback-goes-here)); so are tiled and tilted setups ([DF790](../plans/hardening.md#intake-user-feedback-goes-here)).
+The way checks and the travel (`outsideReach`, `plan.machine` `travel`) count the overscan: the head really goes there. The surface under a fill is read along its own lines or, for a dense one, a coarser raster of at least 0.5 mm. A setup that mills nothing takes Z0 with the tool named in the plan: [below](#a-setup-that-mills-nothing-df831). Tiled and tilted setups are refused ([DF790](../plans/hardening.md#intake-user-feedback-goes-here)).
+
+## A setup that mills nothing (DF831)
+
+Etching a plain plate: every operation of the setup is drawn, none is cut (no enabled cutting pass). The focus height counts from a tool's tip, so a tool still takes Z0: **the zeroing tool**, the one in the spindle. Its stickout puts the nose, and so the focus, at the height the program assumes. User decision Q260 (2026-12-14).
+
+- **Which tool:** the setup's `zeroTool` (`plan.setup.update { zeroTool, zeroStickout }`; in Plan the setup's **Z0 tool** and **Stickout**). Absent, the default, in this order: the tool left in the spindle by the setups before (the last milled tool of the nearest setup that mills, or that setup's own zeroing tool); else the plan's first milled tool (the next setup's first tool when this one comes first); else the plan's first tool copy (the one a drawn operation keeps for its cut). The plan has no tool at all: `noZero`, as before. A setup that mills something always counts from its last milled tool and ignores `zeroTool`.
+- **Stickout:** as for milling (`knownStickout`): the setup's `zeroStickout`, else for a default from a milled setup the stickout of the operation it comes from, else the library tool's. A drawn operation's own stickout does not count: Plan does not show it. Neither: `stickoutUnknown` (field `zeroStickout`), never the flute length.
+- **Heights:** exactly those of a milled Z0 with that tool: focus Z = surface + `focusBelowNose` − stickout, the travel height as [the marks'](alignment.md#laser-witness-marks). The [way checks](alignment.md#the-way-checks) and **Take tool out** (`toolOut`) stay: the tool is taken out at the tool-change position without touching Z0.
+- **Stored:** `zeroTool: { tool, stickout? }` on the setup, optional (`tool`: the plan's tool copy; a library tool takes a copy). No schema version change; a setup without it behaves as before. A setup that is split copies it; merged ones keep the first one's.
+- **The program** ([grbl.md](../architecture/grbl.md#laser-marks)): the zeroing tool is tool 1 with the planned stickout in the header, its tool change marker and, when it is not known to be in the spindle, `M0 ;Install T1 …, then zero Z`; the line `(Laser only: zero Z with T1, the spindle stays off)`. The spindle never starts; then the head change as in every laser program. Saved, it is the laser's file only ([split files](../architecture/grbl.md#split-files)).
+- **Module:** nothing is milled, so the [module check](module-clearance.md) says nothing and **Laser module** is not offered.
 
 ## Run
 

@@ -88,7 +88,7 @@ In stage `laser` the controller is in laser mode with the output confirmed off, 
 
 **Override.** The spindle override scales the laser's power, so every head change resets it to 100 %. In laser mode it is called **Power** and goes no higher than 100 % (rule `laserPower`). GRBL reports its overrides only now and then, so in laser mode a step up, a target and the checks before a test fire and Start laser first ask until a report says them, and one change waits for the one before: two quick +10 % at 90 % end at 100 %, not at 110 %.
 
-**In Run's lists** a mark's card and row name the laser, not the tool beside it ([run-operations.md](run-operations.md#model)). **Expected tool** stays: it is the tool in the spindle, which the jog guard goes by.
+**In Run's lists** a mark's card and row name the laser, not the tool beside it ([run-operations.md](run-operations.md#model)). **Expected tool** stays: it is the tool in the spindle, which the jog guard goes by. In a setup that mills nothing it is the [zeroing tool](laser-passes.md#a-setup-that-mills-nothing-df831): the pre-flight and the setup change ask for it and for Z to be zeroed with it, the program waits at it when another tool is in the spindle, and the spindle never starts. The focus check of the first laser work is the same.
 
 The first Spindle row of the DRO says **Laser** with its `S` while laser mode is on.
 
@@ -98,7 +98,7 @@ The first Spindle row of the DRO says **Laser** with its `S` while laser mode is
 
 ## Before a spindle run
 
-**Before a spindle run** on a machine with a laser, the pre-flight and the confirmations of a spindle start, a quick cut, a calibration cut and a stock outline scratch show the line **Laser power off**, under the same condition, in simulations too. It is a reminder, not a tick ([§ 3.3](../plans/proposal-laser.md#33-the-shared-output-interlock)). When the plan says the [module is taken off](module-clearance.md#module-taken-off) for the setup, the pre-flight and the setup change also show **Laser module: Take off before milling**.
+**Before a spindle run** on a machine with a laser, the pre-flight and the confirmations of a spindle start, a quick cut, a calibration cut and a stock outline scratch show the line **Laser power off**, under the same condition, in simulations too. It is a reminder, not a tick ([§ 3.3](../plans/proposal-laser.md#33-the-shared-output-interlock)). When the plan says the [module is taken off](module-clearance.md#module-taken-off) for a setup that mills, the pre-flight and the setup change also show **Laser module: Take off before milling**.
 
 ## The restore
 
