@@ -16,6 +16,15 @@ export const TOOL_OUT_TEXT = 'Take the tool out for the laser, do not touch Z0'
 export const MODULE_OFF_TEXT = 'Take the laser module off before milling'
 export const MODULE_ON_TEXT = 'Supply off, mount laser, check focus, keep Z0'
 
+/**
+ * DF831: a setup that mills nothing, zeroed with the laser's leg: no tool in the spindle; the leg
+ * down, Z touched off or probed there (Z0 is the focus on the surface), the leg up. The header's
+ * lines, and the focus line instead of a stickout (Run then shows no planned stickout).
+ */
+export const LEG_NO_TOOL_TEXT = 'Laser only: no tool in the spindle, the spindle stays off'
+export const LEG_ZERO_TEXT = 'Laser leg down: touch off or probe Z there, then leg up'
+export const FOCUS_LEG_TEXT = 'Focus height: Z0, set with the laser leg'
+
 export interface HeadChange {
   /** 1-based, counted through the program. */
   readonly n: number

@@ -17,7 +17,7 @@ import { moveEnd } from '../toolpath/stats'
 import { faceVectorOf } from '../toolpath/wcs'
 import { chuckAtLeastText, tooShortText, usableStickout, type PlanWarning } from './checks'
 import type { PlanOperationInput } from './inputs'
-import { knownStickout, LASER_CLEARANCE, planLaser } from './laser-marks'
+import { knownStickout, LASER_CLEARANCE, millsNothing, planLaser } from './laser-marks'
 import type { LoadedPlan } from './plan'
 import type { SetupDTO } from './plan.dto'
 import { checkMoves, moveSegments } from './workholding/check'
@@ -378,7 +378,8 @@ export function moduleFindings(
   program: readonly ModuleEntry[],
 ): PlanWarning[] {
   const laser = mountedLaser(plan, setup)
-  if (laser === undefined) return []
+  // DF831: a setup that mills nothing moves no milling tool with the module on
+  if (laser === undefined || millsNothing(setup)) return []
   const missing = [
     ...(laser.offset.isNone() ? ['offset'] : []),
     ...(laser.focusBelowNose.isNone() ? ['focusBelowNose'] : []),

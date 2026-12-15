@@ -24,7 +24,7 @@ import { overshootHint, type FacingRows } from '../toolpath/facing'
 import type { Move, Pass, Toolpath, Vec3 } from '../toolpath/model'
 import { machinePlanner, PlannerTimer, type PlannerSettings } from '../toolpath/motion-time'
 import { markerText } from './grbl/format'
-import { focusComment, MODULE_ON_TEXT, TOOL_OUT_TEXT } from './grbl/head-change'
+import { FOCUS_LEG_TEXT, focusComment, MODULE_ON_TEXT, TOOL_OUT_TEXT } from './grbl/head-change'
 import { zeroFit, type ZeroFit } from '../run/grbl/envelope'
 import { DEFAULT_SPIN_UP_SECONDS, postGrblMapped, type PostOptions } from './grbl/post'
 import {
@@ -117,6 +117,12 @@ export interface ExportLaser {
   /** The module was off for the milling: the program stops for it to be mounted again (DF832). */
   readonly moduleOff?: boolean
   readonly marks: readonly ExportLaserMark[]
+  /**
+   * DF831: the setup mills nothing (no `operations`): `leg`, the laser's leg takes Z0 and no tool
+   * is in the spindle; a tool: it only takes Z0, as tool 1. The spindle never starts
+   * (docs/modes/laser-passes.md#a-setup-that-mills-nothing-df831).
+   */
+  readonly zero?: ProgramTool | 'leg'
 }
 
 export interface ExportInput {
@@ -359,7 +365,9 @@ export function toMachiningProgram(
   input: ExportInput,
   machine: Machine,
 ): AppResult<MachiningProgram> {
-  if (input.operations.length === 0)
+  // DF831: a setup that mills nothing is its zeroing tool and the laser's part
+  const zeroOnly = input.operations.length === 0 ? input.laser?.zero : undefined
+  if (input.operations.length === 0 && zeroOnly === undefined)
     return fail('model.invariant', 'nothing to export', {
       where: 'toMachiningProgram',
       issues: [{ path: ['operations'], rule: 'empty', message: 'no toolpaths to export' }],
@@ -423,7 +431,11 @@ export function toMachiningProgram(
   }
   const passBase = passBases(input.operations)
   const resumeFrom = input.resumeFrom ?? 0
-  if (!Number.isInteger(resumeFrom) || resumeFrom < 0 || resumeFrom >= input.operations.length)
+  if (
+    !Number.isInteger(resumeFrom) ||
+    resumeFrom < 0 ||
+    (resumeFrom >= input.operations.length && (zeroOnly === undefined || resumeFrom > 0))
+  )
     return fail('model.invariant', 'no operation to resume at', {
       where: 'toMachiningProgram',
       issues: [{ path: ['resumeFrom'], rule: 'range', message: 'must name an operation' }],
@@ -513,6 +525,8 @@ export function toMachiningProgram(
           : {}),
       })
   }
+  if (zeroOnly !== undefined && zeroOnly !== 'leg')
+    blocks.push({ kind: 'toolChange', number: 1, tool: zeroOnly, op: 0, pass: 0 })
   if (input.laser !== undefined)
     blocks.push(
       ...laserBlocks(input.laser, input.operations.length, exportPasses(input.operations).length),
@@ -526,6 +540,7 @@ export function toMachiningProgram(
     spindleControl: machine.spindle.control,
     clearanceZ,
     toolChangeAt: machine.toolChangeAt(),
+    ...(zeroOnly === undefined ? {} : { zeroBy: zeroOnly === 'leg' ? 'leg' : 'tool' }),
     blocks,
   })
 }
@@ -545,7 +560,9 @@ function laserBlocks(l: ExportLaser, op0: number, pass0: number): Block[] {
   if (l.moduleOff === true)
     out.push({ kind: 'pause', text: MODULE_ON_TEXT, lift: true, z: l.travelZ, ...first })
   out.push({ kind: 'head', head: 'laser', n: 1, name: l.name, z: l.travelZ, ...first })
-  const text = focusComment({ stickout: l.stickout, tool: l.tool })
+  // DF831: the leg's Z0 is the focus itself: no stickout to set
+  const text =
+    l.zero === 'leg' ? FOCUS_LEG_TEXT : focusComment({ stickout: l.stickout, tool: l.tool })
   out.push({ kind: 'comment', text, ...first })
   l.marks.forEach((m, k) => {
     const at = { op: op0 + k, pass: pass0 + k }

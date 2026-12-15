@@ -39,6 +39,8 @@ Code `plan.laser`, at most one per operation and rule; the worst move is named.
 - Only a known collision is an error. A guess never blocks, and a module that clears even at its lowest says nothing.
 - Each finding gives how much is missing and the stickout that clears by 2 mm, or says that the tool is too short for it.
 
+**A setup that mills nothing** ([laser-passes.md](laser-passes.md#a-setup-that-mills-nothing-df831)) has nothing to check: no finding, not even `moduleUnchecked`, and **Laser module** is not offered for it. A `moduleOff` stored there is ignored: the header has no line for it and the program no stop to mount the module.
+
 ## Module taken off
 
 Whether the module is mounted is a fact only the operator knows. It is stated per setup, since each setup has its own program and its own stop: `moduleOff: true` (`plan.setup.update { moduleOff }`), in Plan the setup's **Laser module** field. Absent = mounted, the side that warns.

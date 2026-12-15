@@ -480,6 +480,7 @@ export function planOperationInputs(
     retraction: undefined,
     clampHeight: undefined,
     moduleOff: undefined,
+    zeroTool: undefined,
     workholdingMargin: undefined,
     clearanceHeightSet: undefined,
     ...(s.holding.clearanceFrom === undefined ? {} : { clearance: s.holding.clearance }),

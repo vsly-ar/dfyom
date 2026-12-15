@@ -52,6 +52,14 @@ On a machine with a laser beside its spindle the module also hangs there while t
 
 More stickout, a module mounted higher or a moved clamp gives it room. When you take the module off for the milling, choose **Taken off**: the checks go away, the program says so at its start, and it stops before the laser works so you can mount the module, with its supply off, and check its focus. Set it for each setup. See [[laser-passes]].
 
+A setup that mills nothing, only laser work, has no module field: nothing milled can meet the module.
+
+## Z0 by
+
+A setup that mills nothing, only laser work, still needs Z0. By default the **Laser leg** takes it: with no tool in the spindle, lower the laser module's leg onto the stock, touch off or probe Z there, and raise the leg. Z0 is then the focus on the surface, and the laser's heights count from it. The spindle never starts.
+
+Without a leg, choose a tool instead: you put it in only to zero Z with, and the focus counts from its tip, so its **Z0 tool stickout** matters. The program asks for the tool when it is not already in the spindle; you can take it out before the laser runs.
+
 ## Z headroom
 
 Whether the machine's Z travel leaves room above the clearance height for every tool of the setup, worked out from the machine's Z sizes. It reads **Not checked** until the machine has the sizes it needs.

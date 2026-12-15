@@ -126,6 +126,19 @@ export interface CarriedTool {
   readonly radius: number
   /** mm below the nose; undefined: neither the plan nor the tool says. */
   readonly stickout: number | undefined
+  /**
+   * DF831: the setup mills nothing. `tool`: this tool is put in only to take Z0, its stickout's
+   * field is the setup's `zeroStickout`; `leg`: the laser's leg takes Z0, no tool is in the spindle
+   * and `stickout` is the focus below the nose (the "tip" is the focus).
+   */
+  readonly zeroing?: 'tool' | 'leg'
+}
+
+/** DF831: what takes Z0 in a setup that mills nothing, and whether the plan names a tool. */
+export interface ZeroTool {
+  readonly tool: CarriedTool
+  /** The setup's `zeroTool` says it; false: the default, the laser's leg. */
+  readonly set: boolean
 }
 
 /** A laser mark that can run. */
@@ -327,19 +340,27 @@ function laserMark(
   const params = resolveParams(laser, pass, name)
   if (params.isErr())
     for (const e of params.unwrapErr()) refuse(e.rule, e.message, e.field, e.params)
-  const carried = carriedTool(plan, setup)
+  // DF831: a setup that mills nothing counts from its zeroing tool instead
+  const nothing = millsNothing(setup)
+  const carried = carriedTool(plan, setup) ?? (nothing ? zeroToolOf(plan, setup)?.tool : undefined)
   if (carried === undefined)
     refuse(
       'noZero',
-      `${name}: ${setup.name} cuts nothing before the laser, so no tool has taken Z0: the focus height is unknown`,
+      nothing
+        ? `${name}: ${setup.name} mills nothing and nothing takes Z0`
+        : `${name}: ${setup.name} cuts nothing before the laser, so no tool has taken Z0: the focus height is unknown`,
       'setup',
     )
   else if (carried.stickout === undefined)
     refuse(
       'stickoutUnknown',
-      `${name}: the focus height counts from the tip of ${carried.name}, and its stickout is not set: measure it and enter it`,
-      'stickout',
-      { tool: carried.name, operationId: carried.planOperationId },
+      carried.zeroing === 'tool'
+        ? `${name}: the focus height counts from the tip of ${carried.name}, which takes Z0 in ${setup.name}, and its stickout is not set: measure it and enter it for the setup (zeroStickout)`
+        : `${name}: the focus height counts from the tip of ${carried.name}, and its stickout is not set: measure it and enter it`,
+      carried.zeroing === 'tool' ? 'zeroStickout' : 'stickout',
+      carried.zeroing === 'tool'
+        ? { tool: carried.name }
+        : { tool: carried.name, operationId: carried.planOperationId },
     )
   if (
     findings.some((f) => f.severity === 'error') ||
@@ -351,10 +372,13 @@ function laserMark(
   const nose = laser.focusBelowNose.unwrap().canonical
   const off: Vec2 = [laser.offset.unwrap().x.canonical, laser.offset.unwrap().y.canonical]
   const lower = (run.passes - 1) * run.zStep
+  // DF831: with the leg no tool is in the spindle, and none is to be taken out
+  const leg = carried.zeroing === 'leg'
   const toolOut =
-    work === undefined
+    !leg &&
+    (work === undefined
       ? aid?.kind === 'witnessMark' && aid.toolOut === true
-      : pass.params.toolOut === 'on'
+      : pass.params.toolOut === 'on')
   for (const f of wayFindings(plan, setup, {
     name,
     laser,
@@ -367,7 +391,7 @@ function laserMark(
     nozzleZ: laser.focusDistance.map((d) => surface.high + d.canonical - lower),
     tool: carried,
     stickout: carried.stickout,
-    toolOut,
+    toolOut: toolOut || leg,
     port,
   }))
     found(f)
@@ -686,9 +710,18 @@ function resolveParams(
 
 /** The tool of the setup's last milling pass: the laser's Z counts from its tip. */
 function carriedTool(plan: LoadedPlan, setup: SetupDTO): CarriedTool | undefined {
+  return milledTool(plan, setup, orderedPasses(setup).toReversed())
+}
+
+/** The tool of the first of `passes` that mills an operation not cut yet. */
+function milledTool(
+  plan: LoadedPlan,
+  setup: SetupDTO,
+  passes: readonly PassDTO[],
+): CarriedTool | undefined {
   const isCut = cutTest(plan.dto.design.part)
   const byId = new Map(setup.operations.map((o) => [o.id, o]))
-  for (const p of orderedPasses(setup).toReversed()) {
+  for (const p of passes) {
     if (isLaserType(p.type) || !p.enabled) continue
     const op = byId.get(p.targets.at(-1)?.op ?? '')
     if (op === undefined || isCut(op)) continue
@@ -696,16 +729,66 @@ function carriedTool(plan: LoadedPlan, setup: SetupDTO): CarriedTool | undefined
     const tool = snapshotId === undefined ? undefined : plan.tools.get(snapshotId)
     // an operation without a tool is an error of its own (`noTool`)
     if (snapshotId === undefined || tool === undefined) return undefined
-    return {
-      planOperationId: op.id,
-      snapshotId,
-      name: tool.name,
-      radius: toolRadius(tool),
-      stickout: knownStickout(op, tool),
-    }
+    return carriedOf(op, snapshotId, tool)
   }
   return undefined
 }
+
+const carriedOf = (
+  op: Pick<PlanOperationDTO, 'id' | 'stickout'>,
+  snapshotId: string,
+  tool: Tool,
+): CarriedTool => ({
+  planOperationId: op.id,
+  snapshotId,
+  name: tool.name,
+  radius: toolRadius(tool),
+  stickout: knownStickout(op, tool),
+})
+
+/**
+ * DF831: whether the setup cuts nothing: no enabled pass but the laser's (its drawn operations
+ * only, or nothing at all). Its laser work counts from the zeroing tool (`zeroToolOf`).
+ */
+export const millsNothing = (setup: Pick<SetupDTO, 'passes'>): boolean =>
+  !setup.passes.some((p) => p.enabled && !isLaserType(p.type))
+
+/** DF831: the setup mills nothing and has laser work: its Z0 is its zeroing tool's. */
+export const laserOnly = (setup: Pick<SetupDTO, 'passes'>): boolean =>
+  millsNothing(setup) && setup.passes.some((p) => p.enabled && isLaserType(p.type))
+
+/**
+ * DF831: what takes Z0 in a setup that mills nothing (docs/modes/laser-passes.md#a-setup-that-mills-nothing-df831):
+ * the setup's `zeroTool`, a tool put in only to zero Z; else the laser's leg (the user's decision,
+ * 2026-12-14): flipped down onto the stock it holds the module at its focus height, Z is zeroed
+ * there and the leg goes up. Taken as a tool whose tip is the focus (stickout = `focusBelowNose`),
+ * so the heights count as from a milled Z0 and Z0 is the surface. Undefined: the plan has no laser.
+ */
+export function zeroToolOf(plan: LoadedPlan, setup: SetupDTO): ZeroTool | undefined {
+  const own = setup.zeroTool
+  const tool = own === undefined ? undefined : plan.tools.get(own.tool)
+  if (own !== undefined && tool !== undefined)
+    return {
+      set: true,
+      tool: { ...carriedOf({ id: '', ...pick(own) }, own.tool, tool), zeroing: 'tool' },
+    }
+  return planLaser(plan)
+    .map<ZeroTool | undefined>((laser) => ({
+      set: false,
+      tool: {
+        planOperationId: '',
+        snapshotId: '',
+        name: laser.name,
+        radius: 0,
+        stickout: laser.focusBelowNose.mapOr<number | undefined>(undefined, (q) => q.canonical),
+        zeroing: 'leg',
+      },
+    }))
+    .unwrapOr(undefined)
+}
+
+const pick = (z: NonNullable<SetupDTO['zeroTool']>) =>
+  z.stickout === undefined ? {} : { stickout: z.stickout }
 
 const toolRadius = (tool: Tool): number =>
   Math.max(

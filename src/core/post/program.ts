@@ -344,6 +344,16 @@ export interface MachiningProgram {
     readonly moduleOn?: true
     /** What Z0 is on since the milling's last tool (DF69); absent = the up face. */
     readonly zRef?: ProgramZRef
+    /**
+     * DF831: nothing is milled before it: the tool that takes Z0 and its stickout (mm), from
+     * whose tip the focus counts; absent = the milling file's last tool.
+     */
+    readonly zero?: { readonly name: string; readonly stickout: number } | 'leg'
   }
+  /**
+   * DF831: a setup that mills nothing: what takes Z0 (`tool`: tool 1, put in only for it; `leg`:
+   * the laser's leg, no tool); the spindle never starts. Absent: a milling program.
+   */
+  readonly zeroBy?: 'tool' | 'leg'
   readonly blocks: readonly Block[]
 }

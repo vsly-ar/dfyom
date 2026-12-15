@@ -543,6 +543,17 @@ export const SetupDtoSchema = z
       .describe(
         'The laser module is taken off while this setup is milled (docs/modes/module-clearance.md#module-taken-off); absent = mounted',
       ),
+    // DF831: docs/modes/laser-passes.md#a-setup-that-mills-nothing-df831
+    zeroTool: z
+      .object({
+        tool: z.string().min(1).describe("Id of the tool copy in the plan's snapshots"),
+        stickout: length().optional().describe("Absent: the tool's own"),
+      })
+      .strict()
+      .optional()
+      .describe(
+        'A setup that mills nothing: the tool that takes Z0 for the laser; absent = the default (the tool left in the spindle)',
+      ),
     workholding: z
       .array(WorkholdingItemDtoSchema)
       .optional()

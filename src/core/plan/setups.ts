@@ -290,6 +290,7 @@ export function splitSetup(
   if (source.fixture !== undefined) created.fixture = source.fixture
   if (source.fixtureHeight !== undefined) created.fixtureHeight = source.fixtureHeight
   if (source.moduleOff !== undefined) created.moduleOff = source.moduleOff
+  if (source.zeroTool !== undefined) created.zeroTool = source.zeroTool
   created.operations = source.operations.filter((o) => chosen.has(o.id))
   const setups = [...plan.setups]
   setups[at] = { ...source, operations: source.operations.filter((o) => !chosen.has(o.id)) }

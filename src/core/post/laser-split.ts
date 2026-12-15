@@ -5,7 +5,7 @@
  * settings to send by hand before and after it (a `$` line never stands in a program).
  * Pure. Doc: docs/architecture/grbl.md#split-files
  */
-import { fail, Ok, type AppResult } from '../../shared/result'
+import { Err, fail, Ok, type AppResult } from '../../shared/result'
 import type { Laser } from '../library/laser'
 import type { Machine } from '../library/machine'
 import { machineSettings } from '../run/grbl/emulator/settings'
@@ -30,7 +30,8 @@ export interface SplitFile {
 }
 
 export interface LaserSplit {
-  readonly milling: SplitFile
+  /** Absent: the setup mills nothing (DF831), the laser's file is the only one. */
+  readonly milling?: SplitFile
   readonly laser: SplitFile & {
     /** The setting lines to send before and after the file, in their order. */
     readonly before: readonly string[]
@@ -94,11 +95,17 @@ export function splitAtLaser(
       text: `${lines.join('\n')}\n`,
       stats: programStats(p, machine, opts, toolChangeLift(input, p, machine)),
     }))
-  const milling = file({
-    ...program,
-    blocks: program.blocks.slice(0, toolOut ? before - 1 : before),
-  })
-  if (milling.isErr()) return milling
+  // DF831: nothing milled: no milling file, the laser's says which tool takes Z0
+  const zero = input.operations.length === 0 ? input.laser?.zero : undefined
+  const milling: AppResult<SplitFile | undefined> =
+    zero === undefined
+      ? file({
+          ...program,
+          blocks: program.blocks.slice(0, toolOut ? before - 1 : before),
+        })
+      : Ok(undefined)
+  if (milling.isErr()) return Err(milling.unwrapErr())
+  const first = milling.unwrap()
   return file({
     ...program,
     blocks: program.blocks.slice(at, back),
@@ -108,6 +115,12 @@ export function splitAtLaser(
       ...(moduleOn ? { moduleOn } : {}),
       // Z0 stays where the last tool took it: the file's heights count from there
       ...(zRef === undefined ? {} : { zRef }),
+      ...(zero === undefined
+        ? {}
+        : { zero: zero === 'leg' ? 'leg' : { name: zero.name, stickout: input.laser!.stickout } }),
     },
-  }).map((l) => ({ milling: milling.unwrap(), laser: { ...l, ...settings } }))
+  }).map((l) => ({
+    ...(first === undefined ? {} : { milling: first }),
+    laser: { ...l, ...settings },
+  }))
 }
