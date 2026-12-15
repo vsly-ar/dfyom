@@ -641,6 +641,13 @@ export const planMessages = {
       off: 'You take the module off before this setup is milled: it is not checked. The program says so at its start and stops before the laser works, to mount it again.',
     },
     moduleOffFix: 'Take module off',
+    /** DF831: the tool that takes Z0 in a setup that mills nothing (laser-passes.md). */
+    zeroTool: 'Z0 tool',
+    zeroToolDefault: (name: string) => `${name} (default)`,
+    zeroToolHint:
+      'This setup mills nothing: you zero Z with this tool, and the laser focus counts from its tip. The default is the tool left in the spindle by the setup before.',
+    zeroStickout: 'Z0 tool stickout',
+    zeroStickoutHint: "How far the Z0 tool sticks out of the collet. Empty: the tool's own.",
     /** DF64: the setup's links as a fact. */
     links: 'Link time',
     linksValue: (low: number, count: number, saved: string | undefined) =>

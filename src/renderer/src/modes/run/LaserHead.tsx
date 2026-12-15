@@ -4,6 +4,7 @@
 // spindle mode", "Keep") and the spindle's settings a laser run left to restore. The rules are
 // main's and the host's; these only show them. Doc: docs/modes/run-laser.md
 import { useEffect, useId, useState } from 'react'
+import { millsNothing } from '../../../../core/plan/laser-marks'
 import type { PlanDTO } from '../../../../core/plan/plan.dto'
 import type { ProjectDoc } from '../../../../core/project/document'
 import type { HostStatus, LaserReading } from '../../../../core/run/host/protocol'
@@ -514,7 +515,9 @@ export function ModuleOffRow({
   plan: PlanDTO | undefined
   setupId: string | undefined
 }): React.JSX.Element | null {
-  if (plan?.setups.find((s) => s.id === setupId)?.moduleOff !== true) return null
+  const setup = plan?.setups.find((s) => s.id === setupId)
+  // DF831: a setup that mills nothing ignores it (module-clearance.md)
+  if (plan === undefined || setup?.moduleOff !== true || millsNothing(setup)) return null
   const machine = plan.snapshots.find((s) => s.id === plan.machine)?.values
   if (machine === undefined || !('laser' in machine) || machine.laser === undefined) return null
   return (

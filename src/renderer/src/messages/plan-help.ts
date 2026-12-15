@@ -113,6 +113,7 @@ const SETUP = {
   points: { article: 'plan-setups', anchor: 'alignment-points' },
   links: { article: 'plan-setups', anchor: 'links-and-heights' },
   laserModule: { article: 'plan-setups', anchor: 'laser-module' },
+  zeroTool: { article: 'plan-setups', anchor: 'z0-tool' },
   zHeadroom: { article: 'plan-setups', anchor: 'z-headroom' },
   pastStock: { article: 'plan-setups', anchor: 'past-the-stock' },
   setupTime: { article: 'plan-setups', anchor: 'setup-time' },

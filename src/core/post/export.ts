@@ -117,6 +117,11 @@ export interface ExportLaser {
   /** The module was off for the milling: the program stops for it to be mounted again (DF832). */
   readonly moduleOff?: boolean
   readonly marks: readonly ExportLaserMark[]
+  /**
+   * DF831: the setup mills nothing (no `operations`): this tool only takes Z0, as tool 1; the
+   * spindle never starts (docs/modes/laser-passes.md#a-setup-that-mills-nothing-df831).
+   */
+  readonly zero?: ProgramTool
 }
 
 export interface ExportInput {
@@ -359,7 +364,9 @@ export function toMachiningProgram(
   input: ExportInput,
   machine: Machine,
 ): AppResult<MachiningProgram> {
-  if (input.operations.length === 0)
+  // DF831: a setup that mills nothing is its zeroing tool and the laser's part
+  const zeroOnly = input.operations.length === 0 ? input.laser?.zero : undefined
+  if (input.operations.length === 0 && zeroOnly === undefined)
     return fail('model.invariant', 'nothing to export', {
       where: 'toMachiningProgram',
       issues: [{ path: ['operations'], rule: 'empty', message: 'no toolpaths to export' }],
@@ -423,7 +430,11 @@ export function toMachiningProgram(
   }
   const passBase = passBases(input.operations)
   const resumeFrom = input.resumeFrom ?? 0
-  if (!Number.isInteger(resumeFrom) || resumeFrom < 0 || resumeFrom >= input.operations.length)
+  if (
+    !Number.isInteger(resumeFrom) ||
+    resumeFrom < 0 ||
+    (resumeFrom >= input.operations.length && (zeroOnly === undefined || resumeFrom > 0))
+  )
     return fail('model.invariant', 'no operation to resume at', {
       where: 'toMachiningProgram',
       issues: [{ path: ['resumeFrom'], rule: 'range', message: 'must name an operation' }],
@@ -513,6 +524,8 @@ export function toMachiningProgram(
           : {}),
       })
   }
+  if (zeroOnly !== undefined)
+    blocks.push({ kind: 'toolChange', number: 1, tool: zeroOnly, op: 0, pass: 0 })
   if (input.laser !== undefined)
     blocks.push(
       ...laserBlocks(input.laser, input.operations.length, exportPasses(input.operations).length),

@@ -14,6 +14,7 @@ import { headChanges } from './grbl/head-change'
 import { focusRange, laserStretches } from '../run/laser-stretch'
 import { createToolpathCache } from '../toolpath/cache'
 import { beamOf, playLaser, type Stroke } from './laser-check.fixture'
+import type { LaserSplit } from './laser-split'
 import { exportPlan, type ExportFiles } from './plan-export'
 
 const region2d = nodeRegion2d()
@@ -177,7 +178,7 @@ describe('laser lines and fills in a program (DF234 LZ6)', () => {
 
 describe('the split files (DF792)', () => {
   const split = async (opts: Parameters<typeof laserWorkPlan>[0] = {}) =>
-    expectOk(await exportOf(await work(opts), { split: true })).split!
+    expectOk(await exportOf(await work(opts), { split: true })).split as Required<LaserSplit>
 
   it('two programs: neither has a head change, the milling never fires, the laser never mills', async () => {
     const { milling, laser } = await split()
@@ -219,7 +220,7 @@ describe('the split files (DF792)', () => {
     const p = await work()
     await p.passes('line1', { type: 'laserLine', params: { toolOut: 'on' } })
     const { milling, laser } = expectOk(await exportOf(p, { split: true })).split!
-    expect(milling.text).not.toContain('Take the tool out')
+    expect(milling!.text).not.toContain('Take the tool out')
     expect(laser.text).toContain('(Take the tool out for the laser, do not touch Z0)')
   })
 
@@ -247,9 +248,9 @@ describe('the split files (DF792)', () => {
       // the beam draws the same
       expect(beamOf(lines, { overscan: 1 })).toEqual(beamOf(mounted, { overscan: 1 }))
       // split: each file says its own part of it
-      expect(split!.milling.text).toContain(OFF)
-      expect(split!.milling.text).not.toContain(ON)
-      expect(split!.milling.text).not.toContain('Take the tool out')
+      expect(split!.milling!.text).toContain(OFF)
+      expect(split!.milling!.text).not.toContain(ON)
+      expect(split!.milling!.text).not.toContain('Take the tool out')
       expect(split!.laser.text).toContain(`(${ON})`)
       expect(split!.laser.text).not.toContain(OFF)
       expect(split!.laser.text.includes('Take the tool out')).toBe(toolOut === 'on')

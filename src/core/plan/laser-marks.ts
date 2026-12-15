@@ -749,6 +749,10 @@ const carriedOf = (
 export const millsNothing = (setup: Pick<SetupDTO, 'passes'>): boolean =>
   !setup.passes.some((p) => p.enabled && !isLaserType(p.type))
 
+/** DF831: the setup mills nothing and has laser work: its Z0 is its zeroing tool's. */
+export const laserOnly = (setup: Pick<SetupDTO, 'passes'>): boolean =>
+  millsNothing(setup) && setup.passes.some((p) => p.enabled && isLaserType(p.type))
+
 /**
  * DF831: the tool that takes Z0 in a setup that mills nothing (docs/modes/laser-passes.md#a-setup-that-mills-nothing-df831):
  * the setup's `zeroTool`; else the tool the setups before leave in the spindle; else the plan's

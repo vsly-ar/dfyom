@@ -28,6 +28,7 @@ import {
   type SetupRotation,
 } from '../../../../core/plan/plan.dto'
 import { setupWorkholding } from '../../../../core/plan/workholding/setup'
+import { laserOnly, zeroToolOf } from '../../../../core/plan/laser-marks'
 import { setupXY } from '../../../../core/plan/aids'
 import { machinePitch, setupReach } from '../../../../core/plan/placement'
 import { None, type Option } from '../../../../shared/result'
@@ -90,6 +91,8 @@ import { usePlanSelection } from './usePlan'
 import { Workholding } from './Workholding'
 
 const m = planMessages.setup
+/** DF831: the Z0 tool's "Default" choice (no `zeroTool` stored). */
+const ZERO_DEFAULT = '__default'
 const NO_SOURCES: readonly never[] = []
 const wm = planMessages.workholding
 
@@ -189,7 +192,13 @@ export function SetupInspector({
   )
   // DF832: a machine with a laser beside its spindle (docs/modes/module-clearance.md)
   const hasLaser = machine.mapOr(false, (x) => x.laser.isSome())
+  // DF831: a setup that mills nothing has no module to check, and a Z0 tool instead
+  const drawnOnly = hasLaser && laserOnly(setup)
   const moduleState = setup.moduleOff === true ? 'off' : 'mounted'
+  const zero = drawnOnly && planLoaded !== undefined ? zeroToolOf(planLoaded, setup) : undefined
+  const zeroDefault = zero === undefined || zero.set ? undefined : zero.tool.name
+  const zeroStickout =
+    setup.zeroTool?.stickout === undefined ? undefined : quantityOf(setup.zeroTool.stickout)
   const bedMemory = usePlanState((s) => s.bedPicks[setup.id])
   const planStore = usePlanStore()
   const previewPlacement = useCallback(
@@ -410,7 +419,7 @@ export function SetupInspector({
                   quantityOf(setup.retractHeight)?.source,
                   retraction === 'full',
                   setup.rotation ?? 0,
-                  hasLaser && setup.moduleOff === true,
+                  hasLaser && !drawnOnly && setup.moduleOff === true,
                 )}
                 severity={
                   errors.some((i) => i.path[0] === 'retractHeight' || i.path[0] === 'clampHeight')
@@ -474,7 +483,54 @@ export function SetupInspector({
                     onCancelGesture={cancelGesture}
                   />
                 )}
-                {hasLaser ? (
+                {drawnOnly ? (
+                  <>
+                    <Field
+                      label={m.zeroTool}
+                      illustration={<FieldIcon name="laserModule" />}
+                      readOnly={readOnly}
+                      messages={messages('zeroTool')}
+                      info={planTip('zeroTool', m.zeroToolHint)}
+                    >
+                      <Select<string>
+                        aria-label={m.zeroTool}
+                        options={[
+                          ...(zeroDefault === undefined
+                            ? []
+                            : [{ value: ZERO_DEFAULT, label: m.zeroToolDefault(zeroDefault) }]),
+                          ...plan.snapshots.flatMap((x) =>
+                            x.kind === 'tool' ? [{ value: x.id, label: x.values.name }] : [],
+                          ),
+                        ]}
+                        value={
+                          setup.zeroTool?.tool ?? (zeroDefault === undefined ? '' : ZERO_DEFAULT)
+                        }
+                        disabled={readOnly}
+                        onValueChange={(v) =>
+                          void update({ zeroTool: v === ZERO_DEFAULT ? null : v })
+                        }
+                      />
+                    </Field>
+                    <QuantityInput
+                      label={m.zeroStickout}
+                      stepKind="depth"
+                      kind="length"
+                      optional
+                      {...(zero?.tool.stickout === undefined
+                        ? {}
+                        : { placeholder: formatHeight(zero.tool.stickout, units) })}
+                      defaultUnit={defaultUnit('length', units)}
+                      value={zeroStickout}
+                      readOnly={readOnly}
+                      messages={messages('zeroStickout')}
+                      info={planTip('zeroTool', m.zeroStickoutHint)}
+                      onCommit={(q, gesture) =>
+                        void update({ zeroStickout: q?.source ?? null }, gesture)
+                      }
+                      onCancelGesture={cancelGesture}
+                    />
+                  </>
+                ) : hasLaser ? (
                   <Field
                     label={m.module}
                     kind="toggle"

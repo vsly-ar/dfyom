@@ -220,6 +220,8 @@ export async function plateEtch(
     services?: Partial<Services>
     before?: boolean
     after?: boolean
+    /** With `after`: the pocket stays in the etch's setup, milled before the laser. */
+    keep?: boolean
     machine?: object
     laser?: Over
     /** The setup's `zeroStickout`; default none. */
@@ -272,13 +274,14 @@ export async function plateEtch(
     const top = find().x
     const pocket = top.operations.find((o) => o.id !== line)!
     await s.run('plan.operation.update', { planId, planOperationId: pocket.id, stickout: '25' })
-    afterId = (
-      (await s.run('plan.setup.split', {
-        planId,
-        setupId: top.id,
-        planOperationIds: [pocket.id],
-      })) as { setupId: string }
-    ).setupId
+    if (opts.keep !== true)
+      afterId = (
+        (await s.run('plan.setup.split', {
+          planId,
+          setupId: top.id,
+          planOperationIds: [pocket.id],
+        })) as { setupId: string }
+      ).setupId
   }
   const etchId = find().x.id
   const setups = s.plan(planId).setups
