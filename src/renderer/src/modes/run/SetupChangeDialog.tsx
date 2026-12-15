@@ -201,12 +201,15 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
   // stickout)
   const waitsForTool = checked?.state === 'done' && checked.waitsForTool !== undefined
   const toolChange = tools.change || waitsForTool
-  const startCard = m.startCard(
-    n,
-    tools.first?.name,
-    tools.change || !waitsForTool ? tools.inSpindle?.name : undefined,
-    toolChange,
-  )
+  const startCard =
+    info.legZero === true
+      ? m.legStartCard(n)
+      : m.startCard(
+          n,
+          tools.first?.name,
+          tools.change || !waitsForTool ? tools.inSpindle?.name : undefined,
+          toolChange,
+        )
   // SO5: the optional scratch card (proposal-scratch-outline.md#setup-change-dialog)
   const depth = scratchDepth(units)
   const scratchCard: StepCardView = {
@@ -391,7 +394,13 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
           <dt>{m.firstTool}</dt>
           {/* DF216: the tool names in bold */}
           <dd data-first-tool="">
-            {tools.first === undefined ? m.unknownTool : <strong>{tools.first.name}</strong>}
+            {info.legZero === true ? (
+              m.legZero
+            ) : tools.first === undefined ? (
+              m.unknownTool
+            ) : (
+              <strong>{tools.first.name}</strong>
+            )}
           </dd>
           <dt>{m.inSpindle}</dt>
           <dd data-spindle-tool="">

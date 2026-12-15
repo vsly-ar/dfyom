@@ -201,6 +201,8 @@ export interface PlateEtch {
   readonly etchId: string
   /** The line's plan operation. */
   readonly line: string
+  /** The line's tool copy (kept for its cut): a Z0 tool to name instead of the leg. */
+  readonly copy: string
   /** The setup milled before it (`before`), and after it (`after`). */
   readonly beforeId?: string
   readonly afterId?: string
@@ -224,7 +226,7 @@ export async function plateEtch(
     keep?: boolean
     machine?: object
     laser?: Over
-    /** The setup's `zeroStickout`; default none. */
+    /** A Z0 tool (the line's tool copy) with this `zeroStickout`; default none: the laser leg. */
     stickout?: string
     params?: object
   } = {},
@@ -289,13 +291,21 @@ export async function plateEtch(
   if (beforeId !== undefined)
     for (const o of setups[0]!.operations)
       await s.run('plan.operation.update', { planId, planOperationId: o.id, stickout: '40' })
+  // the line's tool copy, named as the Z0 tool instead of the laser leg
+  const copy = find().o.tool!
   if (opts.stickout !== undefined)
-    await s.run('plan.setup.update', { planId, setupId: etchId, zeroStickout: opts.stickout })
+    await s.run('plan.setup.update', {
+      planId,
+      setupId: etchId,
+      zeroTool: copy,
+      zeroStickout: opts.stickout,
+    })
   return {
     s,
     planId,
     etchId,
     line: find().o.id,
+    copy,
     ...(beforeId === undefined ? {} : { beforeId }),
     ...(afterId === undefined ? {} : { afterId }),
     plan: () => s.plan(planId),

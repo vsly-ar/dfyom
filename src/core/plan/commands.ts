@@ -50,7 +50,6 @@ import {
   type BuildContext,
   toolCopyOf,
 } from './build'
-import { zeroToolOf } from './laser-marks'
 import { roughingTool } from './passes/rough-tool'
 import { unmilledTest } from './passes/laser'
 import { machiningDTO, ownerFindings, roughPassFindings } from './passes/roughing'
@@ -1012,8 +1011,8 @@ function byOperationOrder(setup: SetupDTO): PassDTO[] {
 
 /**
  * DF831: `zeroTool` and `zeroStickout` of `plan.setup.update` (docs/modes/laser-passes.md#a-setup-that-mills-nothing-df831).
- * A library tool takes a copy; a stickout without a tool fixes the default's tool with it; another
- * tool drops the stickout set for the one before.
+ * Absent, the laser's leg takes Z0. A library tool takes a copy; a stickout needs a tool; another
+ * tool drops the stickout set for the one before; null goes back to the leg.
  */
 function setZeroTool(
   draft: Draft<ProjectDoc>,
@@ -1054,17 +1053,12 @@ function setZeroTool(
         where,
       )
     stickout = lengthDTO(q.unwrap())
-    if (tool === undefined) {
-      const loaded = loadMachiningPlan(plan, units, where)
-      if (loaded.isErr()) return loaded
-      const setup = loaded.unwrap().setups.find((s) => s.id === args.setupId)
-      tool = setup === undefined ? undefined : zeroToolOf(loaded.unwrap(), setup)?.tool.snapshotId
-      if (tool === undefined)
-        return invalid(
-          [{ path: ['zeroStickout'], rule: 'noTool', message: 'choose the tool first (zeroTool)' }],
-          where,
-        )
-    }
+    // the leg (no zeroTool) has no stickout: it holds the module at its focus
+    if (tool === undefined)
+      return invalid(
+        [{ path: ['zeroStickout'], rule: 'noTool', message: 'choose the tool first (zeroTool)' }],
+        where,
+      )
   }
   if (tool === undefined) delete target.zeroTool
   else target.zeroTool = { tool, ...(stickout === undefined ? {} : { stickout }) }
@@ -1111,7 +1105,7 @@ const setupUpdate = defineCommand({
     moduleOff: z.boolean().optional().describe('Laser module taken off while milling'),
     zeroTool: Src.nullable()
       .optional()
-      .describe('Laser-only: Z0 tool (copy/library id); null = default'),
+      .describe('Laser-only: Z0 tool (copy/library id); null = laser leg'),
     zeroStickout: Src.nullable().optional().describe("Its stickout; null = tool's"),
     zero: SetupZeroArgSchema.optional().describe(
       '[x, y] from up face front-left corner, or a point; null = corner',

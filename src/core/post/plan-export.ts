@@ -1214,10 +1214,11 @@ function exportDrawnOnly(
   opts: PlanExportOptions,
 ): AppResult<PlanExport> {
   const zeroing = marks[0]!.tool
+  const leg = zeroing.zeroing === 'leg'
   const tool = plan.tools.get(zeroing.snapshotId)
   const copy = plan.dto.snapshots.find((s) => s.id === zeroing.snapshotId)
   const stickout = zeroing.stickout
-  if (tool === undefined || copy === undefined || stickout === undefined)
+  if ((!leg && (tool === undefined || copy === undefined)) || stickout === undefined)
     return fail('plan.check', 'no tool takes Z0 for the laser', {
       data: { setupId: setup.id },
       issues: [
@@ -1241,12 +1242,15 @@ function exportDrawnOnly(
         params: f.params,
       })),
     })
-  const zero: ProgramTool = {
-    name: tool.name,
-    key: spindleToolKey(copy, [stickout]),
-    ...toolFacts(tool),
-    stickouts: [stickout],
-  }
+  // DF831: the laser's leg, or a tool put in only to zero Z
+  const zero: ProgramTool | 'leg' = leg
+    ? 'leg'
+    : {
+        name: tool!.name,
+        key: spindleToolKey(copy!, [stickout]),
+        ...toolFacts(tool!),
+        stickouts: [stickout],
+      }
   const laser = exportLaser(marks, { toolSnapshotId: zeroing.snapshotId, stickout }, false, zero)
   if (laser.isErr()) return laser
   const at = setupZero(plan, setup, services.region2d)
@@ -1278,8 +1282,8 @@ function exportDrawnOnly(
   }
   const post: PostOptions = {
     generator: opts.generator ?? programGenerator(services.appVersion),
-    // DF712: waits at the tool unless it is known to be in the spindle
-    ...(opts.firstToolLoaded !== false && holdsTool(opts.inSpindle, zero.key)
+    // DF712: waits at the tool unless it is known to be in the spindle (the leg has none)
+    ...(zero === 'leg' || (opts.firstToolLoaded !== false && holdsTool(opts.inSpindle, zero.key))
       ? {}
       : { firstToolLoaded: false }),
   }
@@ -1399,7 +1403,7 @@ function exportLaser(
   marks: readonly LaserMark[],
   last: { readonly toolSnapshotId: string; readonly stickout: number } | undefined,
   moduleOff: boolean,
-  zero?: ProgramTool,
+  zero?: ProgramTool | 'leg',
 ): AppResult<{ laser?: ExportLaser }> {
   const first = marks[0]
   if (first === undefined) return Ok({})

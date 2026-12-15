@@ -642,7 +642,15 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
         </dd>
         <dt>{m.tools}</dt>
         <dd>
-          {info === undefined || info.tools.length === 0 ? (
+          {info?.legZero === true ? (
+            <LabelInfo
+              as="span"
+              label={runMessages.about(m.legZero)}
+              info={runTip('laser', m.legZeroHint)}
+            >
+              <span data-leg-zero="">{m.legZero}</span>
+            </LabelInfo>
+          ) : info === undefined || info.tools.length === 0 ? (
             m.noTools
           ) : (
             <ol className={styles['tools']}>

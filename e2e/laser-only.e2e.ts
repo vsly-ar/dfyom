@@ -1,7 +1,8 @@
 // DF831: a setup that mills nothing in the real app on the virtual machine: a plate etched with a
-// laser line instead of its cut, its Z0 tool and stickout set in Plan's setup inspector, exported
-// as the laser's file alone ("Laser only"), and run simulated through the tool that takes Z0, the
-// head change and the laser to the end; the spindle never starts and nothing is milled.
+// laser line instead of its cut, Z0 by the laser's leg (Plan's setup inspector: Z0 by, no module
+// field), exported as the laser's file alone ("Laser only"), and run simulated with no tool
+// (pre-flight: None · laser leg) through the head change and the laser to the end; the spindle
+// never starts and nothing is milled.
 // Windows stay hidden (fixture). With DFYOM_SHOTS=<dir>: df831-<name>-{light,dark}.png at 1280×800.
 // Doc: docs/modes/laser-passes.md#a-setup-that-mills-nothing-df831
 import { readFile } from 'node:fs/promises'
@@ -111,7 +112,7 @@ async function plate(page: Page): Promise<string> {
   return planId
 }
 
-test('DF831: a plate etch: Z0 tool in Plan, the laser file alone, run through the zero @plan @run', async ({
+test('DF831: a plate etch: Z0 by the laser leg, the laser file alone, run with no tool @plan @run', async ({
   dfyom,
 }) => {
   test.setTimeout(420_000)
@@ -156,21 +157,21 @@ test('DF831: a plate etch: Z0 tool in Plan, the laser file alone, run through th
   const pass: Locator = dock.getByRole('region', { name: 'Laser line' })
   await pass.getByRole('combobox', { name: 'Laser preset' }).click()
   await page.getByRole('option', { name: 'Marks' }).click()
-  // the library tool has no stickout: the Z0 needs one
-  await expect.poll(laserFindings).toEqual(['stickoutUnknown'])
+  // nothing to set: the laser leg takes Z0
+  await expect.poll(laserFindings).toEqual([])
 
-  // the setup: its Z0 tool (the default) and its stickout; no laser module field
+  // the setup: Z0 by the laser leg; no laser module field, no stickout
   await navigator.getByRole('button', { name: /^Top/ }).first().click()
   const links = inspector.getByRole('button', { name: /^Links and heights/ })
   if ((await links.getAttribute('aria-expanded')) === 'false') await links.click()
-  await expect(inspector.getByRole('combobox', { name: 'Z0 tool', exact: true })).toHaveText(
-    /Flat 6 \(default\)/,
-  )
+  const zeroBy = inspector.getByRole('combobox', { name: 'Z0 by', exact: true })
+  await expect(zeroBy).toHaveText('Laser leg')
   await expect(inspector.getByRole('radiogroup', { name: 'Laser module' })).toHaveCount(0)
-  const stickout = inspector.getByLabel('Z0 tool stickout', { exact: true }).first()
-  await stickout.fill('30')
-  await stickout.press('Enter')
-  await expect.poll(laserFindings).toEqual([])
+  await expect(inspector.getByLabel('Z0 tool stickout')).toHaveCount(0)
+  // a tool is the other choice
+  await zeroBy.click()
+  await expect(page.getByRole('option', { name: 'Flat 6' })).toBeVisible()
+  await page.keyboard.press('Escape')
   await capture(page, 'setup')
 
   // the export: the laser's file alone
@@ -183,8 +184,8 @@ test('DF831: a plate etch: Z0 tool in Plan, the laser file alone, run through th
   await capture(page, 'export')
   const laser = await readFile(join(dfyom.dataDir, 'plate-laser.nc'), 'utf8')
   await expect(readFile(join(dfyom.dataDir, 'plate.nc'), 'utf8')).rejects.toThrow()
-  expect(laser).toContain('(LASER FILE: zero X Y, and Z with Flat 6)')
-  expect(laser).toContain('(Stickout 30 mm: the focus counts from its tip)')
+  expect(laser).toContain('(LASER FILE: zero X Y, and Z with the laser leg)')
+  expect(laser).toContain('(Laser leg down: touch off or probe Z there, then leg up)')
   expect(laser).not.toMatch(/HEAD CHANGE|^M3\b/m)
   await exported.getByRole('button', { name: 'Close' }).click()
   await expect(exported).toBeHidden()
@@ -206,7 +207,8 @@ test('DF831: a plate etch: Z0 tool in Plan, the laser file alone, run through th
   await inspector.getByRole('button', { name: 'Start run' }).click()
   await chooseCut(page)
   const preflight = page.getByRole('dialog', { name: 'Start run?' })
-  await expect(preflight.getByRole('list').filter({ hasText: 'Flat 6' })).toHaveCount(1)
+  await expect(preflight.locator('[data-leg-zero]')).toHaveText('None · laser leg')
+  await expect(preflight).not.toContainText('Flat 6')
   const start = preflight.getByRole('button', { name: 'Start simulation' })
   const ticks = preflight.getByRole('group', { name: 'Laser safety' }).getByRole('checkbox')
   await expect(start).toBeDisabled()
@@ -219,14 +221,13 @@ test('DF831: a plate etch: Z0 tool in Plan, the laser file alone, run through th
   const toLaser = page.getByRole('dialog', { name: 'Head change 1: laser IR 2 W' })
   const toSpindle = page.getByRole('dialog', { name: 'Head change 2: spindle' })
   const waits = page.getByRole('dialog', { name: /^(Tool change|Program pause) \d+$/ })
-  const seen: string[] = []
+  // no tool change, no stop: straight to the head change
+  const stops: string[] = []
   await expect
     .poll(
       async () => {
         if (await waits.isVisible()) {
-          const text = (await waits.textContent().catch(() => '')) ?? ''
-          if (seen.at(-1) !== text) seen.push(text)
-          if (seen.length === 1) await capture(page, 'zero')
+          stops.push((await waits.textContent().catch(() => '')) ?? '')
           await waits
             .getByRole('button', { name: 'Continue' })
             .click({ timeout: 5_000 })
@@ -237,9 +238,8 @@ test('DF831: a plate etch: Z0 tool in Plan, the laser file alone, run through th
       { timeout: 180_000 },
     )
     .toBe(true)
-  // the virtual machine before its first run holds the first tool (DF712): no stop for it; the
-  // stop itself is the unit tests' (src/core/post/laser-only.test.ts)
-  expect(seen.join(' ')).not.toContain('Stop the spindle')
+  expect(stops).toEqual([])
+  await expect(toLaser.locator('[data-planned-stickout]')).toHaveCount(0)
   await toLaser.getByRole('checkbox', { name: 'Spindle power off' }).click()
   await toLaser.getByRole('button', { name: 'Switch to laser' }).click()
 
@@ -267,8 +267,8 @@ test('DF831: a plate etch: Z0 tool in Plan, the laser file alone, run through th
     await expect(button).toBeEnabled({ timeout: 60_000 })
   }
   await watched('Focus check', ready)
-  // the focus on the plate's top: nose 45 mm up, the Z0 tool's tip 30 mm lower
-  expect((await status()).wpos[2]).toBeCloseTo(45 - 30, 2)
+  // the focus on the plate's top: Z0 is the focus the leg set
+  expect((await status()).wpos[2]).toBeCloseTo(0, 2)
   await capture(page, 'focus')
   await ready.click()
   await expect(toLaser).toBeHidden()

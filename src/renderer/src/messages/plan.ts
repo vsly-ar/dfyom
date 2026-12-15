@@ -642,10 +642,10 @@ export const planMessages = {
     },
     moduleOffFix: 'Take module off',
     /** DF831: the tool that takes Z0 in a setup that mills nothing (laser-passes.md). */
-    zeroTool: 'Z0 tool',
-    zeroToolDefault: (name: string) => `${name} (default)`,
+    zeroTool: 'Z0 by',
+    zeroLeg: 'Laser leg',
     zeroToolHint:
-      'This setup mills nothing: you zero Z with this tool, and the laser focus counts from its tip. The default is the tool left in the spindle by the setup before.',
+      'This setup mills nothing. Laser leg: with no tool in the spindle, lower the leg onto the stock, touch off or probe Z there, and raise the leg; Z0 is then the focus on the surface. Or choose a tool: you put it in only to zero Z with, and the focus counts from its tip.',
     zeroStickout: 'Z0 tool stickout',
     zeroStickoutHint: "How far the Z0 tool sticks out of the collet. Empty: the tool's own.",
     /** DF64: the setup's links as a fact. */
@@ -1163,7 +1163,7 @@ export const planMessages = {
     /** DF831: a setup that mills nothing: its laser file is the only one. */
     laserOnly: 'Laser only',
     laserOnlyHint:
-      'This setup mills nothing, so only the laser file is written. Zero X and Y, and Z with the tool it names at the stickout it names, with the spindle’s power off and laser glasses on. Send the lines under Before by hand first, and those under After when it is done. Run mode does all of this by itself.',
+      'This setup mills nothing, so only the laser file is written. Zero X and Y, and Z as its header says (with the laser leg, or the tool it names), with the spindle’s power off and laser glasses on. Send the lines under Before by hand first, and those under After when it is done. Run mode does all of this by itself.',
     laserTime: (seconds: number) => `About ${formatDuration(seconds)}`,
     sendBefore: 'Before',
     sendAfter: 'After',

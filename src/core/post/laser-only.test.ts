@@ -13,7 +13,8 @@ import { flat6 } from '../plan/plan.fixture'
 import { createToolpathCache } from '../toolpath/cache'
 import { programToolChanges } from './export'
 import { MAX_LINE_BYTES } from './grbl/format'
-import { headChanges } from './grbl/head-change'
+import { FOCUS_LEG_TEXT, headChanges, LEG_NO_TOOL_TEXT, LEG_ZERO_TEXT } from './grbl/head-change'
+import { laserStretches } from '../run/laser-stretch'
 import { exportPlan, type ExportFiles } from './plan-export'
 
 const region2d = nodeRegion2d()
@@ -28,7 +29,59 @@ const MANUAL = { spindle: { control: 'manual', maxSpeed: rpm('30000') } }
 const GCODE = { spindle: { control: 'gcode', maxSpeed: rpm('30000') } }
 const at = (lines: readonly string[], text: string) => lines.findIndex((l) => l.includes(text))
 
-describe('a setup that mills nothing: its program (DF831)', () => {
+describe('a setup that mills nothing, the laser leg: its program (DF831)', () => {
+  it('no tool, no tool change, the spindle never on; the leg named; the laser at Z0', async () => {
+    for (const machine of [MANUAL, GCODE]) {
+      const p = await plateEtch({ machine })
+      const e = expectOk(await exportOf(p, { firstToolLoaded: false }))
+      expect(e.lines).toContain(`(${LEG_NO_TOOL_TEXT})`)
+      expect(e.lines).toContain(`(${LEG_ZERO_TEXT})`)
+      expect(e.lines).toContain(`(${FOCUS_LEG_TEXT})`)
+      expect(e.text).not.toMatch(
+        /TOOL CHANGE|\bM0\b|\bM3\b|Tool 1|Stop the spindle|Take the tool out/,
+      )
+      expect(e.lines.every((l) => Buffer.byteLength(l) <= MAX_LINE_BYTES)).toBe(true)
+      expect(headChanges(e.lines).isOk()).toBe(true)
+      // Z0 is the focus on the surface: the line at Z 0, the travel at the clearance 10
+      expect(e.lines).toContain('Z0')
+      expect(programToolChanges(e)).toEqual([])
+      const zs = e.lines.flatMap((l) => /^G0 Z([\d.]+)/.exec(l)?.slice(1).map(Number) ?? [])
+      expect(Math.min(...zs)).toBe(10)
+      // Run shows no planned stickout: the focus line is not one
+      expect(laserStretches(e.lines).unwrap()[0]?.planned).toBeUndefined()
+    }
+  })
+
+  it('in inches, and the laser’s file alone when split', async () => {
+    const p = await plateEtch({ machine: { ...MANUAL, programUnits: 'in' } })
+    const e = expectOk(await exportOf(p, { split: true }))
+    expect(e.lines.some((l) => l.includes('G20'))).toBe(true)
+    expect(e.split!.milling).toBeUndefined()
+    const laser = e.split!.laser.lines
+    expect(laser).toContain('(LASER FILE: zero X Y, and Z with the laser leg)')
+    expect(laser).toContain(`(${LEG_ZERO_TEXT})`)
+    expect(laser.join('\n')).not.toContain('run it after the milling file')
+    expect(laser.filter((l) => Buffer.byteLength(l) > MAX_LINE_BYTES)).toEqual([])
+  })
+
+  it('before or after a milled setup: the leg; the milled setup is as before', async () => {
+    for (const p of [await plateEtch({ before: true }), await plateEtch({ after: true })]) {
+      const e = expectOk(await exportOf(p, { firstToolLoaded: false }))
+      expect(e.lines).toContain(`(${LEG_ZERO_TEXT})`)
+      expect(e.text).not.toContain('TOOL CHANGE')
+    }
+    const after = await plateEtch({ after: true })
+    const milled = expectOk(
+      await exportPlan(after.s.d.doc, after.planId, services() as never, {
+        setupId: after.afterId!,
+      }),
+    )
+    expect(milled.text).toMatch(/\bM3\b/)
+    expect(milled.text).not.toMatch(/Laser only|laser leg/)
+  })
+})
+
+describe('a setup that mills nothing, a Z0 tool named instead: its program (DF831)', () => {
   it('names the tool to put in and zero Z with, never starts the spindle, then the laser', async () => {
     for (const machine of [MANUAL, GCODE]) {
       const p = await plateEtch({ stickout: '30', machine })
@@ -79,6 +132,7 @@ describe('a setup that mills nothing: its program (DF831)', () => {
     })) as { id: string }
     await p.zero({ zeroTool: id })
     const e = expectOk(await exportOf(p, { firstToolLoaded: false, split: true }))
+    expect(e.lines.some((l) => l.startsWith('M0 ;Install T1 Very long'))).toBe(true)
     expect(e.lines.some((l) => l.includes('G20'))).toBe(true)
     expect(e.text).toContain('stickout 1 in')
     for (const f of [e.lines, e.split!.laser.lines])
@@ -120,11 +174,11 @@ describe('a setup that mills nothing: its program (DF831)', () => {
   })
 
   it('a setup that mills nothing after a milled one and before one', async () => {
-    const before = await plateEtch({ before: true })
+    const before = await plateEtch({ before: true, stickout: '40' })
     const b = expectOk(await exportOf(before, { firstToolLoaded: false }))
     expect(b.lines.some((l) => /^\(Tool 1: .*stickout 40 mm\)$/.test(l))).toBe(true)
     expect(b.lines).toContain('Z5')
-    const after = await plateEtch({ after: true })
+    const after = await plateEtch({ after: true, stickout: '25' })
     const a = expectOk(await exportOf(after, { firstToolLoaded: false }))
     expect(a.lines.some((l) => /^\(Tool 1: .*stickout 25 mm\)$/.test(l))).toBe(true)
     expect(a.lines).toContain('Z20')
@@ -147,6 +201,7 @@ describe('a setup that mills nothing: its program (DF831)', () => {
 
   it('refused like any program when the Z0 is not known', async () => {
     const p = await plateEtch()
+    await p.zero({ zeroTool: p.copy })
     const e = await exportOf(p)
     expect(e.isErr()).toBe(true)
     expect(e.unwrapErr().issues.map((i) => i.rule)).toContain('stickoutUnknown')

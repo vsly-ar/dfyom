@@ -24,7 +24,7 @@ import { overshootHint, type FacingRows } from '../toolpath/facing'
 import type { Move, Pass, Toolpath, Vec3 } from '../toolpath/model'
 import { machinePlanner, PlannerTimer, type PlannerSettings } from '../toolpath/motion-time'
 import { markerText } from './grbl/format'
-import { focusComment, MODULE_ON_TEXT, TOOL_OUT_TEXT } from './grbl/head-change'
+import { FOCUS_LEG_TEXT, focusComment, MODULE_ON_TEXT, TOOL_OUT_TEXT } from './grbl/head-change'
 import { zeroFit, type ZeroFit } from '../run/grbl/envelope'
 import { DEFAULT_SPIN_UP_SECONDS, postGrblMapped, type PostOptions } from './grbl/post'
 import {
@@ -118,10 +118,11 @@ export interface ExportLaser {
   readonly moduleOff?: boolean
   readonly marks: readonly ExportLaserMark[]
   /**
-   * DF831: the setup mills nothing (no `operations`): this tool only takes Z0, as tool 1; the
-   * spindle never starts (docs/modes/laser-passes.md#a-setup-that-mills-nothing-df831).
+   * DF831: the setup mills nothing (no `operations`): `leg`, the laser's leg takes Z0 and no tool
+   * is in the spindle; a tool: it only takes Z0, as tool 1. The spindle never starts
+   * (docs/modes/laser-passes.md#a-setup-that-mills-nothing-df831).
    */
-  readonly zero?: ProgramTool
+  readonly zero?: ProgramTool | 'leg'
 }
 
 export interface ExportInput {
@@ -524,7 +525,7 @@ export function toMachiningProgram(
           : {}),
       })
   }
-  if (zeroOnly !== undefined)
+  if (zeroOnly !== undefined && zeroOnly !== 'leg')
     blocks.push({ kind: 'toolChange', number: 1, tool: zeroOnly, op: 0, pass: 0 })
   if (input.laser !== undefined)
     blocks.push(
@@ -539,6 +540,7 @@ export function toMachiningProgram(
     spindleControl: machine.spindle.control,
     clearanceZ,
     toolChangeAt: machine.toolChangeAt(),
+    ...(zeroOnly === undefined ? {} : { zeroBy: zeroOnly === 'leg' ? 'leg' : 'tool' }),
     blocks,
   })
 }
@@ -558,7 +560,9 @@ function laserBlocks(l: ExportLaser, op0: number, pass0: number): Block[] {
   if (l.moduleOff === true)
     out.push({ kind: 'pause', text: MODULE_ON_TEXT, lift: true, z: l.travelZ, ...first })
   out.push({ kind: 'head', head: 'laser', n: 1, name: l.name, z: l.travelZ, ...first })
-  const text = focusComment({ stickout: l.stickout, tool: l.tool })
+  // DF831: the leg's Z0 is the focus itself: no stickout to set
+  const text =
+    l.zero === 'leg' ? FOCUS_LEG_TEXT : focusComment({ stickout: l.stickout, tool: l.tool })
   out.push({ kind: 'comment', text, ...first })
   l.marks.forEach((m, k) => {
     const at = { op: op0 + k, pass: pass0 + k }

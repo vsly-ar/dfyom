@@ -100,6 +100,8 @@ export interface PlanRunInfo {
    * another; already-cut operations (DF135) have none, as they are not in the program.
    */
   readonly tools: readonly string[]
+  /** DF831: the setup mills nothing and the laser's leg takes Z0: no tool at all. */
+  readonly legZero?: true
   /**
    * The setup's plan operation ids in machining order, already-cut ones included: the links
    * between operations are computed over all of them (docs/modes/cut-state.md).
@@ -113,16 +115,21 @@ export interface PlanRunInfo {
 }
 
 /**
- * DF831: the tool that takes Z0 in a setup that mills nothing, its program's tool 1
- * (docs/modes/laser-passes.md#a-setup-that-mills-nothing-df831); undefined in any other setup.
+ * DF831: what takes Z0 in a setup that mills nothing
+ * (docs/modes/laser-passes.md#a-setup-that-mills-nothing-df831): `leg`, the laser's leg, no tool;
+ * or the tool put in only for it, its program's tool 1. Undefined in any other setup.
  */
-export function zeroingTool(plan: PlanDTO, setupId: string | undefined): RunTool | undefined {
+export function laserOnlyZero(
+  plan: PlanDTO,
+  setupId: string | undefined,
+): 'leg' | RunTool | undefined {
   const setup = plan.setups.find((s) => s.id === setupId)
   if (setup === undefined || !laserOnly(setup)) return undefined
   const loaded = loadPlanDTO(plan, 'mm', 'run zeroing tool')
   if (loaded.isErr()) return undefined
   const tool = zeroToolOf(loaded.unwrap(), setup)?.tool
-  return tool === undefined ? undefined : { id: tool.snapshotId, name: tool.name }
+  if (tool === undefined) return undefined
+  return tool.zeroing === 'leg' ? 'leg' : { id: tool.snapshotId, name: tool.name }
 }
 
 export function planRunInfo(plan: PlanDTO, setupId?: string): PlanRunInfo {
@@ -136,14 +143,15 @@ export function planRunInfo(plan: PlanDTO, setupId?: string): PlanRunInfo {
     const name = snapshotName(plan, op.tool)
     if (name !== undefined && tools.at(-1) !== name) tools.push(name)
   }
-  const zero = zeroingTool(plan, setup.id)
-  if (zero !== undefined) tools.push(zero.name)
+  const zero = laserOnlyZero(plan, setup.id)
+  if (zero !== undefined && zero !== 'leg') tools.push(zero.name)
   return {
     name: plan.name,
     machine: snapshotName(plan, plan.machine),
     setup: { id: setup.id, name: setup.name, direction: setupDirection(setup) },
     setups: plan.setups.map((s) => ({ id: s.id, name: s.name })),
     tools,
+    ...(zero === 'leg' ? { legZero: true } : {}),
     operations: ops.map((o) => o.id),
     cut: new Set(ops.filter(isCut).map((o) => o.id)),
   }
@@ -175,17 +183,23 @@ export function setupChangeTools(
   const i = plan.setups.findIndex((s) => s.id === setupId)
   const unmilled = unmilledTest(plan)
   const drawn = drawnOperations(plan.setups)
+  // DF831: the leg puts no tool in; a setup before it that used the leg leaves the spindle unknown
+  const own = laserOnlyZero(plan, setupId)
   const first =
-    zeroingTool(plan, setupId) ??
-    tool(plan.setups[i]?.operations.find((o) => !unmilled(o) && o.tool)?.tool)
+    own === 'leg'
+      ? undefined
+      : (own ?? tool(plan.setups[i]?.operations.find((o) => !unmilled(o) && o.tool)?.tool))
   const before = i > 0 ? plan.setups[i - 1] : undefined
   const holds = (t: RunTool | undefined): boolean => {
     const copy = plan.snapshots.find((s) => s.id === t?.id)
     return spindle === undefined || (copy !== undefined && holdsCopy(spindle, copy))
   }
+  const left = laserOnlyZero(plan, before?.id)
   const last =
-    zeroingTool(plan, before?.id) ??
-    tool(before?.operations.findLast((o) => o.tool !== undefined && !drawn.has(o.id))?.tool)
+    left === 'leg'
+      ? undefined
+      : (left ??
+        tool(before?.operations.findLast((o) => o.tool !== undefined && !drawn.has(o.id))?.tool))
   const inSpindle = holds(last) ? last : undefined
   const same =
     first !== undefined &&

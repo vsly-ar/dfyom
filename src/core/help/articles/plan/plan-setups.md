@@ -54,9 +54,11 @@ More stickout, a module mounted higher or a moved clamp gives it room. When you 
 
 A setup that mills nothing, only laser work, has no module field: nothing milled can meet the module.
 
-## Z0 tool
+## Z0 by
 
-A setup that mills nothing still needs Z0. You zero Z with the **Z0 tool**, and the laser's focus height counts from its tip, so its **stickout** matters. The default is the tool left in the spindle by the setup before. The program asks you to put it in when it is not already there; the spindle never starts. You can take the tool out before the laser runs.
+A setup that mills nothing, only laser work, still needs Z0. By default the **Laser leg** takes it: with no tool in the spindle, lower the laser module's leg onto the stock, touch off or probe Z there, and raise the leg. Z0 is then the focus on the surface, and the laser's heights count from it. The spindle never starts.
+
+Without a leg, choose a tool instead: you put it in only to zero Z with, and the focus counts from its tip, so its **Z0 tool stickout** matters. The program asks for the tool when it is not already in the spindle; you can take it out before the laser runs.
 
 ## Z headroom
 

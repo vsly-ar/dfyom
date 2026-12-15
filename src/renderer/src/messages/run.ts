@@ -2648,6 +2648,10 @@ export const runMessages = {
     waitsForToolHint:
       'DFYOM does not know that this tool is in the spindle: another one was used last, a tool change was stopped, or nothing is recorded for this machine. The run stops at its first tool for the change and its Z zero before it moves down.',
     noTools: 'No tools assigned',
+    /** DF831: a setup that mills nothing, zeroed with the laser's leg: no tool at all. */
+    legZero: 'None · laser leg',
+    legZeroHint:
+      'This setup mills nothing: no tool goes in the spindle and the spindle stays off. Lower the laser leg onto the stock, touch off or probe Z there, and raise the leg before the start.',
     /** Hardening DF292: the setup's open Plan findings (errors and warnings), a link to Plan. */
     planChecks: 'Plan checks',
     planChecksNone: 'None open',
@@ -3034,6 +3038,11 @@ export const runMessages = {
      * DF208: the last card: the tools and what Start does. `change`: another tool is in the spindle
      * (or unknown), so the run starts at tool change 1.
      */
+    /** DF831: a setup that mills nothing, zeroed with the laser's leg. */
+    legStartCard: (n: number): StepCard => ({
+      bold: `Start setup ${n} with the laser`,
+      rest: ': no tool in the spindle. Lower the laser leg onto the stock, touch off or probe Z there, and raise the leg first.',
+    }),
     startCard: (
       n: number,
       first: string | undefined,
@@ -3069,6 +3078,8 @@ export const runMessages = {
       scratched: (time: string) => `Scratched ${time}`,
     },
     firstTool: 'First tool',
+    /** DF831: no tool: the laser's leg takes Z0. */
+    legZero: 'None · laser leg',
     inSpindle: 'In the spindle',
     /** DF208: the spindle's tool, from the setup before (`lastOf` setup n − 1). */
     spindleTool: (name: string, n: number) => `${name} (last tool of setup ${n})`,

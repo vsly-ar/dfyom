@@ -23,7 +23,14 @@ import {
   type ProgramZRef,
   type SetupHeader,
 } from '../program'
-import { headChangeLine, MODULE_OFF_TEXT, MODULE_ON_TEXT, TOOL_OUT_TEXT } from './head-change'
+import {
+  headChangeLine,
+  LEG_NO_TOOL_TEXT,
+  LEG_ZERO_TEXT,
+  MODULE_OFF_TEXT,
+  MODULE_ON_TEXT,
+  TOOL_OUT_TEXT,
+} from './head-change'
 import {
   commentLine,
   fitName,
@@ -265,11 +272,7 @@ class Writer {
   ) {
     this.units =
       p.units === 'in' ? { perMm: 1 / MM_PER_INCH, decimals: 4 } : { perMm: 1, decimals: 3 }
-    this.zeroOnly =
-      p.laserFile === undefined &&
-      p.blocks.some((b) => b.kind === 'head') &&
-      p.blocks.some((b) => b.kind === 'toolChange') &&
-      !p.blocks.some((b) => b.kind === 'spindle')
+    this.zeroOnly = p.laserFile === undefined && p.zeroBy !== undefined
   }
 
   write(): AppResult<PostedProgram> {
@@ -371,7 +374,10 @@ class Writer {
       }
     }
     // DF831: a setup that mills nothing: its one tool only takes Z0 for the laser
-    if (this.zeroOnly) this.comment('Laser only: zero Z with T1, the spindle stays off')
+    if (this.zeroOnly && p.zeroBy === 'leg') {
+      this.comment(LEG_NO_TOOL_TEXT)
+      this.comment(LEG_ZERO_TEXT)
+    } else if (this.zeroOnly) this.comment('Laser only: zero Z with T1, the spindle stays off')
     if (p.airPass !== undefined)
       this.comment(`AIR PASS: spindle off, Z raised ${this.coord(p.airPass.lift)} ${p.units}`)
     this.comment(`Generator: ${this.opts.generator}`)
@@ -390,7 +396,11 @@ class Writer {
   private laserFileComments(f: NonNullable<MachiningProgram['laserFile']>): void {
     if (f.zero === undefined)
       this.comment('LASER FILE: run it after the milling file, with the same X Y Z zero')
-    else {
+    else if (f.zero === 'leg') {
+      this.comment('LASER FILE: zero X Y, and Z with the laser leg')
+      this.comment(LEG_NO_TOOL_TEXT)
+      this.comment(LEG_ZERO_TEXT)
+    } else {
       // DF831: nothing milled: the tool that takes Z0, and its stickout
       this.out(
         `(${fitName('LASER FILE: zero X Y, and Z with ', f.zero.name, '', MAX_LINE_BYTES - 2)})`,

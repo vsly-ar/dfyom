@@ -115,7 +115,9 @@ export function splitAtLaser(
       ...(moduleOn ? { moduleOn } : {}),
       // Z0 stays where the last tool took it: the file's heights count from there
       ...(zRef === undefined ? {} : { zRef }),
-      ...(zero === undefined ? {} : { zero: { name: zero.name, stickout: input.laser!.stickout } }),
+      ...(zero === undefined
+        ? {}
+        : { zero: zero === 'leg' ? 'leg' : { name: zero.name, stickout: input.laser!.stickout } }),
     },
   }).map((l) => ({
     ...(first === undefined ? {} : { milling: first }),
