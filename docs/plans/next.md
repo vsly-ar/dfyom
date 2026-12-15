@@ -39,4 +39,4 @@ These wait for the user and block nothing above.
 
 ## Later, not ordered
 
-Rotary axis (SM-12), a part as a fixture (DF281), X/Y probing with the offset 3D probe, machine types (DF37), more pattern generators (DF92), saved agent scripts ([code mode](proposal-code-execution-mcp.md) C6). Milestones and direction: [roadmap.md](../roadmap.md).
+Rotary axis (SM-12), a part as a fixture (DF281), X/Y probing with the offset 3D probe, machine types (DF37), more pattern generators (DF92), saved agent scripts ([code mode](proposal-code-execution-mcp.md) C6). Special cutters (keyhole, T-slot, dovetail, thread mill, tap, spot drill, reamer, surfacing, form tools): not a priority by the user's decision (2026-12-15); first the engine work they need (cutter shapes beyond flat, ball and V; undercuts in the stock model and its checks). Milestones and direction: [roadmap.md](../roadmap.md).
