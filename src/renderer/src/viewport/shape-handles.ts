@@ -7,6 +7,8 @@ import { isIncompletePath, itemChain } from '../../../core/design/shape-items'
 import type { ShapeItem } from '../../../core/design/shape.dto'
 import { arcRadius, arcSweep, line, type Element } from '../../../core/geometry/2d/model'
 import type { Vec2 } from '../../../core/geometry/model'
+import { placePoint, repeatPlacements } from '../../../core/design/shape-repeat'
+import type { RepeatKind } from '../../../core/design/shape.dto'
 import { carryControls, controlPoints, dragControlHandle, shownControlIds } from './bezier-handles'
 
 type Item = ShapeItem<number>
@@ -27,6 +29,11 @@ export type HandleRole =
   | { readonly kind: 'size'; readonly field: 'length' | 'width' | 'diameter' | 'cornerRadius' }
   /** A path fillet's radius at `vertex` (0: the start), on the fillet arc's midpoint (DF484). */
   | { readonly kind: 'fillet'; readonly vertex: number }
+  /**
+   * FR8: an item's repeat: on the second copy's reference point (linear step, polar angle) or on
+   * the mirror line's point.
+   */
+  | { readonly kind: 'repeat'; readonly repeat: RepeatKind }
 
 export interface ShapeHandle {
   /** Stable within the item: `center`, `start`, `seg.2.to`, `seg.2.radius`, `length`, … */
@@ -102,8 +109,63 @@ function polygonHandle(item: Extract<Item, { kind: 'polygon' }>): Vec2 {
   return [item.center[0] + r * Math.cos(a), item.center[1] + r * Math.sin(a)]
 }
 
-/** The handles of an item (shown on the selected item only). */
+/** The point a repeat's handle follows: an item's centre, a path's start (FR8). */
+const repeatRef = (item: Item): Vec2 | undefined =>
+  item.kind === 'offset' ? undefined : item.kind === 'path' ? item.start : item.center
+
+/**
+ * FR8: the handle of an item's repeat: the second copy's reference point (a linear step, a polar
+ * angle) or a mirror line's point. None without a repeat, or on an offset item.
+ */
+export function repeatHandle(item: Item): ShapeHandle | undefined {
+  const r = item.repeat
+  const ref = repeatRef(item)
+  if (r === undefined || ref === undefined) return undefined
+  const role = { kind: 'repeat', repeat: r.kind } as const
+  switch (r.kind) {
+    case 'linear':
+      return {
+        id: 'repeat',
+        kind: 'point',
+        role,
+        at: [ref[0] + r.step[0], ref[1] + r.step[1]],
+        paths: [
+          ['repeat', 'step', 0],
+          ['repeat', 'step', 1],
+        ],
+      }
+    case 'polar': {
+      const second = repeatPlacements(r)[1]
+      return {
+        id: 'repeat',
+        kind: 'size',
+        role,
+        at: second === undefined ? ref : placePoint(ref, second),
+        paths: [['repeat', 'angle']],
+      }
+    }
+    case 'mirror':
+      return {
+        id: 'repeat',
+        kind: 'point',
+        role,
+        at: r.center,
+        paths: [
+          ['repeat', 'center', 0],
+          ['repeat', 'center', 1],
+        ],
+      }
+  }
+}
+
+/** The handles of an item (shown on the selected item only); a repeat's last (FR8). */
 export function itemHandles(item: Item): ShapeHandle[] {
+  const own = ownHandles(item)
+  const repeat = repeatHandle(item)
+  return repeat === undefined ? own : [...own, repeat]
+}
+
+function ownHandles(item: Item): ShapeHandle[] {
   const centre = (at: Vec2): ShapeHandle => ({
     id: 'center',
     kind: 'centre',
@@ -492,6 +554,7 @@ function moveVertex(item: PathItem, k: number, p: Vec2, keepRadius = false): Pat
 export function dragHandle(item: Item, id: string, p: Vec2, opts: DragOptions = {}): Item {
   const shift = opts.shift ?? false
   const keepRadius = opts.keepRadius ?? false
+  if (id === 'repeat') return dragRepeat(item, p, shift)
   if (item.kind === 'offset') return item
   if (id === 'center' && item.kind !== 'path') {
     const to = shift && opts.from ? constrain15(opts.from, p) : p
@@ -570,6 +633,34 @@ export function dragHandle(item: Item, id: string, p: Vec2, opts: DragOptions = 
   }
 }
 
+/**
+ * FR8: the item with its repeat's handle dragged to `p`: a linear step from the item's reference
+ * point (Shift: 15° steps), a polar angle between copies (Shift: whole 15°), a mirror line's point.
+ */
+function dragRepeat(item: Item, p: Vec2, shift: boolean): Item {
+  const r = item.repeat
+  const ref = repeatRef(item)
+  if (r === undefined || ref === undefined) return item
+  switch (r.kind) {
+    case 'linear': {
+      const to = shift ? constrain15(ref, p) : p
+      return { ...item, repeat: { ...r, step: [to[0] - ref[0], to[1] - ref[1]] } }
+    }
+    case 'polar': {
+      const c = r.center
+      const a0 = Math.atan2(ref[1] - c[1], ref[0] - c[0])
+      const a1 = Math.atan2(p[1] - c[1], p[0] - c[0])
+      let deg = ((((a1 - a0) / DEG) % 360) + 360) % 360
+      if (shift) deg = Math.round(deg / 15) * 15
+      // never 0: every copy would lie on the first
+      if (deg < 0.1) deg = 360 / r.count
+      return { ...item, repeat: { ...r, angle: deg } }
+    }
+    case 'mirror':
+      return { ...item, repeat: { ...r, center: [p[0], p[1]] } }
+  }
+}
+
 /** What the value chip and the handle's name read: a point's coordinates or one size in mm. */
 export type HandleReadout =
   | {
@@ -584,11 +675,20 @@ export type HandleReadout =
       readonly field: 'length' | 'width' | 'diameter' | 'cornerRadius' | 'radius'
       readonly mm: number
     }
+  /** FR8: a polar repeat's angle between copies. */
+  | { readonly kind: 'angle'; readonly deg: number }
 
 export function handleReadout(item: Item, handle: ShapeHandle): HandleReadout {
   const role = handle.role
+  // FR8: a linear repeat reads its step, a polar one its angle, a mirror its line's point
+  if (role.kind === 'repeat') {
+    const r = item.repeat
+    if (r?.kind === 'linear') return { kind: 'point', x: r.step[0], y: r.step[1] }
+    if (r?.kind === 'polar') return { kind: 'angle', deg: r.angle ?? 360 / r.count }
+    if (r?.kind === 'mirror') return { kind: 'point', x: r.center[0], y: r.center[1] }
+  }
   if (role.kind === 'size') {
-    const v = (item as Record<string, unknown>)[role.field]
+    const v = (item as unknown as Record<string, unknown>)[role.field]
     return { kind: 'length', field: role.field, mm: typeof v === 'number' ? v : 0 }
   }
   if (role.kind === 'fillet') {
@@ -709,6 +809,8 @@ export function handleKeys(
       return ['angle', ...free, 'breakJoin']
     case 'size':
       return free
+    case 'repeat':
+      return r.repeat === 'polar' ? ['angle'] : ['angle', ...free]
     case 'radius':
     case 'fillet':
       return []

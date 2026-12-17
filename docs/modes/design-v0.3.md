@@ -43,15 +43,33 @@ An ordered list of **items**. Each item is a primitive or a path, combined with 
 | `polygon`   | `center`, `sides` (3–64), `diameter` across corners or across flats, `cornerRadius`, `rotation` (regular polygon)                                                                                                                                                              |
 | `path`      | `start: [x, y]`, `segments[]`, `closed`, optional `fillets[] { vertex, radius, smooth? }`; segment = `line { to }`, `arc { to, radius, cw, large?, smooth? }`, `tangentArc { to, smooth? }` or `bezier { c1, c2, to }` (since DF455/DF458, [shape-curves.md](shape-curves.md)) |
 
-Since the v0.4 follow-up (LF1) a shape may also hold an `offset` item: another shape of the part grown or shrunk by a distance, following its edits ([design-llm-first.md § Offset item](design-llm-first.md#offset-item)).
+Since the v0.4 follow-up (LF1) a shape may also hold an `offset` item: another shape of the part grown or shrunk by a distance, following its edits ([design-llm-first.md § Offset item](design-llm-first.md#offset-item)). Since FR8 any closed item may carry a `repeat` (linear, polar or mirror, [below](#repeat-and-mirror-fr8)).
 
 - **Booleans:** `op` is `add` (union), `subtract` (difference) or `intersect`; the first item is always `add`. Booleans need closed items; a shape with an open path has exactly one item.
 - **Corner fillets** on paths and polygons round a vertex with a tangent arc (industry "fillet"); a radius too large for its neighbours is `model.invariant`, rule `filletTooLarge` (params `radius` and `max`, the largest that fits there). Beside a Curve or a smoothed arc the fillet rounds into its resolved arcs ([shape-curves.md § 4](shape-curves.md#4-fillets-beside-curves-and-smoothed-arcs)).
 - **Paths built segment by segment** (DF320, 2026-12-08): a `path` may have no segments yet, and a closed path with one line is not a loop yet; such an item is incomplete (`pathIncomplete`, `isIncompletePath`): it is skipped when the shape resolves, and a shape of incomplete paths only does not resolve (issue `pathIncomplete` at `items.<n>.segments`) but is stored (commands accept it), so the Shape Editor can start a path at its start point. An operation using such a shape sees an unresolved shape as for any other.
 - **Invariants** (`model.invariant`, path `shapes.<id>.items.<n>.<param>`): sizes > 0; an `arc` radius ≥ half its chord (`arcRadius`); segments longer than ε (`segmentTooShort`); a closed path that crosses itself (`shapeSelfIntersects`, [shapes.md](../architecture/shapes.md#validity)); a result with no area (`shapeEmpty`).
-- **Later:** mirror, ellipse as a primitive, text, a shape library across projects.
+- **Later:** ellipse as a primitive, text, a shape library across projects (mirror and repeat: [FR8](#repeat-and-mirror-fr8)).
 - **Entering a segment by size** (hardening DF472, DF473): the Shape Editor can take a line's length and angle, an arc's sweep or arc length, a tangent arc's radius and sweep instead of the end point; this is entry only: the stored segment keeps its end point (`to`), so later points keep their coordinates ([ui.md § Shape Editor](../conventions/ui.md#shape-editor)). Dimensions that move later points with them need relative segments in the model (later, with constraints).
 - **Shape curves** (accepted 2026-12-10; core DF455/DF458 done): a cubic `bezier` path segment, smooth (curvature-continuous) corners (`smooth`, rectangle/polygon `cornerSmooth`) and flexible arc handles: [shape-curves.md](shape-curves.md).
+
+### Repeat and mirror (FR8)
+
+Status: implemented 2026-12-17 ([proposal-fits-and-repeats.md § 5](../plans/proposal-fits-and-repeats.md#5-repeat-and-mirror-in-a-shape), slice FR8). A box joint edge, a toothed wheel or a symmetric plate is one item with a repeat, not drawn copy by copy.
+
+| `repeat.kind` | Fields                                                     | Copies                                                                               |
+| ------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `linear`      | `count`, `step: [x, y]`                                    | copy k moved by k × step                                                             |
+| `polar`       | `count`, `center: [x, y]`, `angle?` (default 360° ÷ count) | copy k turned by k × angle about `center` (copies turn with the circle)              |
+| `mirror`      | `center: [x, y]`, `angle`                                  | the item and its image across the line through `center` at `angle` (90° is vertical) |
+
+- **Boolean.** The item's copies are joined first, then its `op` applies once: a subtracted notch repeated ×10 cuts ten fingers; with `intersect` the shape keeps what lies in any copy. Copies that overlap, touch at a point or share an edge join as any union does.
+- **Several items together:** draw them as a shape of their own and repeat an `offset` item of distance 0 that names it ([offset item](design-llm-first.md#offset-item); its cycle refusal holds).
+- **Limits** (`model.invariant` at `items.<n>.repeat…`): `count` a whole number 2–200 (`range`); a zero linear step (`repeatOverlaps`); a polar angle in (0°, 360°] (`range`); an open path cannot repeat (`repeatOpenPath`); the resolved elements of all copies count against `SHAPE_ELEMENTS_MAX` (`shapeElementsMax` at `items.<n>.repeat`). Counts, steps and angles may be [project variables](variables.md).
+- **Not stored.** Copies are computed when the shape resolves (`core/design/shape-repeat.ts`), never stored or edited one by one. Absent = one copy, so existing projects are unchanged. A shape updated from its source file keeps no repeats on its replaced items; the update preview counts them (`repeatsLost`).
+- **API.** `repeat` on the items of `design.shape.add`/`update`; `design.shape.item.update` takes `repeat` to set or change it and `repeat: null` to remove it (undo titles "Repeat Rectangle", "Change Rectangle repeat", "Remove Rectangle repeat"). In args it is one object, `kind` with the fields of that kind (others are refused per kind, `input.malformed`).
+- **Shape Editor.** The item's **Repeat** group: None / Linear / Polar / Mirror and the kind's fields (Count, Step X/Y; Count, Repeat centre X/Y, Angle between, empty = 360° ÷ count; Line through X/Y, Line angle). A new linear repeat starts with 2 copies a width apart, a polar one with 6 about the middle of the items above, a mirror on a vertical line there. The item row shows the repeat ("⋯ Linear ×10 12, 0"). On the canvas the selected item's copies are drawn thinner, a mirror's line dashed, and one handle sits on the second copy (drag: the step, or the angle, Shift 15°) or on the mirror line's point (drag: moves the line).
+- **Tests:** `design/shape-repeat.test.ts` (the exit criterion: a box joint edge of 10 fingers and a 24-tooth wheel equal their hand-drawn shapes within 0.001 mm², area and element count), `modes/design/shape-repeat-ui.test.ts`, hidden e2e `e2e/shape-repeat.e2e.ts`.
 
 ### Constraints
 
@@ -295,7 +313,7 @@ Fixed on the way:
 
 Not built in v0.3 (later, or by decision):
 
-- A constraint solver and references between shapes (Q22), offset items, mirror items, ellipse and text primitives, a shape library across projects ([Shape definition](#shape-definition)); DXF import (Q25: right after v0.3).
+- A constraint solver and references between shapes (Q22), offset items, mirror items (since [FR8](#repeat-and-mirror-fr8)), ellipse and text primitives, a shape library across projects ([Shape definition](#shape-definition)); DXF import (Q25: right after v0.3).
 - Shape Editor handles for rotation, fillets and the polygon corner radius (fields only, [U1](#implementation-u1)); point-to-edge measure and snapping in the 3D viewport beyond the measure tool ([U3](#implementation-u3)); snap and measure had no headless command (an agent reads `design.shape.get`); hardening A6 adds `design.measure` for the 3D measure's snap and point measures ([llm-api.md § A6](../architecture/llm-api.md#a6-designmeasure-headless-snap-and-measure)).
 - "Round corners" has no fix for corners made where items meet, and rounds corners one after another (two corners sharing a short side: the first takes what fits, the second the rest); "New shape…" takes two undo steps; a moved tab marker has no live announcement and markers are not locked for positions written as expressions ([plans/v0.3.md § Known issues](../plans/v0.3.md#known-issues-and-risks)).
 

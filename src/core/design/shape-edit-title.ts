@@ -65,6 +65,12 @@ export function itemEditTitle(
   const changed = changedKeys(before, after)
   if (changed.length === 1 && changed[0] === 'op')
     return `Set ${kind} to ${after.op === 'subtract' ? 'Subtract' : 'Add'}`
+  // FR8: a repeat added, changed or removed
+  if (changed.length === 1 && changed[0] === 'repeat') {
+    if (before.repeat === undefined) return `Repeat ${kind}`
+    if (after.repeat === undefined) return `Remove ${kind} repeat`
+    return `Change ${kind} repeat`
+  }
   if (before.kind === 'path' && after.kind === 'path') return pathTitle(before, after, changed)
   if (changed.includes('round') && after.kind === 'rectangle' && after.round === true)
     return `Round ${kind} corners`

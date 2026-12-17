@@ -9,7 +9,7 @@
 import { Quantity } from '../../../../core/quantity/quantity'
 import { onlyIncomplete } from '../../../../core/design/shape'
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
-import type { ShapeDTO, ShapeItemDTO, ShapeOp } from '../../../../core/design/shape.dto'
+import type { RepeatKind, ShapeDTO, ShapeItemDTO, ShapeOp } from '../../../../core/design/shape.dto'
 import type { QuantityDTO } from '../../../../core/quantity/quantity.dto'
 import type { QuantityKind } from '../../../../core/quantity/units'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
@@ -59,6 +59,8 @@ import {
   type ShapeFieldErrors,
 } from './useShapeEdits'
 import {
+  definitionNumbers,
+  fieldRemove,
   fieldUpdate,
   filletMaxSource,
   itemNumbers,
@@ -67,6 +69,7 @@ import {
   liveSource,
   newItemArgs,
   newItemPlace,
+  newRepeatArgs,
   numberAtPath,
   type DrawnItemKind,
 } from './shape-model'
@@ -240,6 +243,7 @@ export function ShapeInspector({
             <ItemFields ctx={ctx} />
           </InspectorGroup>
         )}
+        {dto.kind === 'path' && !dto.closed ? null : <RepeatGroup ctx={ctx} />}
         <InspectorGroup title={t.summary}>
           {info?.issues !== undefined && onlyIncomplete(info.issues) ? (
             // DF320: paths with no outline yet: empty, not wrong
@@ -348,6 +352,24 @@ export function itemSummaryText(
   }
 }
 
+/** FR8: an item's repeat line ("⋯ Linear ×10  12, 0"); undefined without a repeat. */
+export function repeatText(dto: ShapeItemDTO, units: DesignPart['units']): string | undefined {
+  if (dto.repeat === undefined) return undefined
+  const r = itemNumbers(dto)?.repeat
+  if (r === undefined) return `⋯ ${t.repeatKinds[dto.repeat.kind]}`
+  switch (r.kind) {
+    case 'linear':
+      return t.repeatSummary({ kind: 'linear', count: r.count, step: r.step }, units)
+    case 'polar':
+      return t.repeatSummary(
+        { kind: 'polar', count: r.count, angle: r.angle ?? 360 / r.count },
+        units,
+      )
+    case 'mirror':
+      return t.repeatSummary({ kind: 'mirror', angle: r.angle }, units)
+  }
+}
+
 export function ShapeItemList({
   shape,
   selected,
@@ -417,7 +439,11 @@ export function ShapeItemList({
                 type="button"
                 className={styles['itemSelect']}
                 aria-pressed={n === selected}
-                aria-label={`${label}: ${itemSummaryText(item, units, nameOf)}`}
+                aria-label={`${label}: ${itemSummaryText(item, units, nameOf)}${
+                  repeatText(item, units) === undefined
+                    ? ''
+                    : `, ${repeatText(item, units)!.slice(2)}`
+                }`}
                 aria-keyshortcuts={
                   count > 1 ? 'Alt+ArrowUp Alt+ArrowDown Delete' : 'Alt+ArrowUp Alt+ArrowDown'
                 }
@@ -438,6 +464,12 @@ export function ShapeItemList({
                 <ShapeKindIcon kind={item.kind} />
                 <span className={styles['opName']}>{itemSummaryText(item, units, nameOf)}</span>
               </button>
+              {repeatText(item, units) !== undefined ? (
+                // FR8: the repeat is a line under its item (its text is in the button's name too)
+                <span className={styles['itemRepeat']} aria-hidden="true">
+                  {repeatText(item, units)}
+                </span>
+              ) : null}
               <SegmentedControl
                 label={`${t.op}: ${label}`}
                 size="sm"
@@ -475,6 +507,13 @@ export function ShapeItemList({
 
 const KIND_OF: Record<string, QuantityKind> = { rotation: 'angle', sides: 'scalar' }
 
+/** What a field measures by its path (FR8: a repeat's count is a number, its angle an angle). */
+function kindAt(path: readonly (string | number)[]): QuantityKind {
+  if (path[0] === 'repeat')
+    return path[1] === 'count' ? 'scalar' : path[1] === 'angle' ? 'angle' : 'length'
+  return KIND_OF[String(path[0])] ?? 'length'
+}
+
 /** DF321: the quantity a dragged field shows (its source with the dragged number), if it parses. */
 function liveQuantity(dto: QuantityDTO, mm: number): Quantity | undefined {
   const q = Quantity.parse(liveSource(dto, mm), { kind: dto.kind, defaultUnit: dto.defaultUnit })
@@ -505,6 +544,8 @@ export function ItemQuantity({
   compact = false,
   derived = false,
   adjust = 'popover',
+  tipKey,
+  emptyMeans,
 }: {
   ctx: ItemEditContext
   path: readonly (string | number)[]
@@ -525,6 +566,13 @@ export function ItemQuantity({
   derived?: boolean
   /** DF475: the adjust panel in the flow (a field inside a popover). */
   adjust?: 'popover' | 'inline'
+  /** The help tip, when not the one of the path's first step (FR8: the repeat's fields). */
+  tipKey?: keyof typeof t.tips
+  /**
+   * FR8: an optional field whose absence has a meaning (a polar angle: 360° ÷ count): emptied, it
+   * is removed instead of committing 0; this is its placeholder.
+   */
+  emptyMeans?: string
 }): React.JSX.Element {
   const key = path.join('.')
   let q: unknown = ctx.dto
@@ -539,7 +587,7 @@ export function ItemQuantity({
       ? numberAtPath(preview.item, path)
       : undefined
   })
-  const kind = KIND_OF[String(path[0])] ?? 'length'
+  const kind = kindAt(path)
   const unitKind = kind === 'angle' ? 'angle' : kind === 'scalar' ? 'scalar' : 'length'
   // DF482: a command error is about the refused text; once the field's own text does not read,
   // its own error replaces it instead of stacking under it
@@ -587,14 +635,16 @@ export function ItemQuantity({
       ]
     : []
   // DF229 HL6: a field's help tip by what it sets (a segment table cell's is its column header's)
-  const tip = compact ? undefined : tipOf(String(path[0]))
+  const tip = compact ? undefined : tipKey !== undefined ? t.tips[tipKey] : tipOf(String(path[0]))
   const common = {
     label,
     shownLabel,
     ...(tip !== undefined ? { info: tip } : {}),
     kind,
     stepKind,
-    ...(path[0] === 'sides' ? { stepMax: 12 } : {}),
+    ...(path[0] === 'sides' || (path[0] === 'repeat' && path[1] === 'count')
+      ? { stepMax: 12 }
+      : {}),
     defaultUnit: defaultUnit(unitKind, ctx.part.units),
     value:
       dto === undefined
@@ -617,7 +667,18 @@ export function ItemQuantity({
     onRevert: ctx.revert,
     onInvalidChange: setOwnError,
   }
-  return optional ? (
+  return emptyMeans !== undefined ? (
+    <QuantityInput
+      {...common}
+      optional
+      placeholder={emptyMeans}
+      onCommit={(v, gesture) =>
+        v === undefined
+          ? ctx.send(fieldRemove(ctx.dto, path), gesture, { key, source: '' })
+          : commit(v.source, gesture)
+      }
+    />
+  ) : optional ? (
     <QuantityInput
       {...common}
       optional
@@ -626,6 +687,84 @@ export function ItemQuantity({
     />
   ) : (
     <QuantityInput {...common} onCommit={(v, gesture) => commit(v.source, gesture)} />
+  )
+}
+
+/**
+ * FR8: the selected item's Repeat group: None, Linear, Polar or Mirror, and that repeat's fields
+ * (each commit one `design.shape.item.update`; None sends `repeat: null`). A new kind starts from
+ * `newRepeatArgs`. Doc: docs/modes/design-v0.3.md#repeat-and-mirror-fr8
+ */
+function RepeatGroup({ ctx }: { ctx: ItemEditContext }): React.JSX.Element {
+  const repeat = ctx.dto.repeat
+  const kind = repeat?.kind ?? 'none'
+  const choose = (next: RepeatKind | 'none') => {
+    if (next === kind) return
+    if (next === 'none') return ctx.send({ repeat: null })
+    const numbers = definitionNumbers(ctx.shape.items) ?? []
+    ctx.send({ repeat: newRepeatArgs(next, numbers, ctx.index, ctx.part.units) })
+  }
+  const count = (
+    <ItemQuantity
+      ctx={ctx}
+      path={['repeat', 'count']}
+      stepKind="count"
+      label={t.repeatCount}
+      tipKey="repeatCount"
+    />
+  )
+  const pair = (key: 'step' | 'center', x: string, y: string) => (
+    <div className={styles['pair']}>
+      <ItemQuantity ctx={ctx} path={['repeat', key, 0]} stepKind="xy" label={x} icon="positionX" />
+      <ItemQuantity ctx={ctx} path={['repeat', key, 1]} stepKind="xy" label={y} icon="positionY" />
+    </div>
+  )
+  const shownCount = itemNumbers(ctx.dto)?.repeat
+  return (
+    <InspectorGroup title={t.repeat} info={t.tips.repeat}>
+      <SegmentedControl
+        label={t.repeat}
+        size="sm"
+        options={(['none', 'linear', 'polar', 'mirror'] as const).map((value) => ({
+          value,
+          label: t.repeatKinds[value],
+        }))}
+        value={kind}
+        onValueChange={choose}
+      />
+      {repeat?.kind === 'linear' ? (
+        <>
+          {count}
+          {pair('step', t.stepX, t.stepY)}
+        </>
+      ) : repeat?.kind === 'polar' ? (
+        <>
+          {count}
+          {pair('center', t.repeatCentreX, t.repeatCentreY)}
+          <ItemQuantity
+            ctx={ctx}
+            path={['repeat', 'angle']}
+            stepKind="rotation"
+            label={t.repeatAngle}
+            icon="rotation"
+            tipKey="repeatAngle"
+            emptyMeans={t.angleShared(shownCount?.kind === 'polar' ? shownCount.count : undefined)}
+          />
+        </>
+      ) : repeat?.kind === 'mirror' ? (
+        <>
+          {pair('center', t.lineX, t.lineY)}
+          <ItemQuantity
+            ctx={ctx}
+            path={['repeat', 'angle']}
+            stepKind="rotation"
+            label={t.lineAngle}
+            icon="rotation"
+            tipKey="lineAngle"
+          />
+        </>
+      ) : null}
+    </InspectorGroup>
   )
 }
 

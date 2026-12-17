@@ -243,7 +243,10 @@ function UpdateDialog(props: {
                 {diff.shapes.map((s) => (
                   <tr key={s.shapeId}>
                     <td>{s.name}</td>
-                    <td>{t.changes[s.change]}</td>
+                    <td>
+                      {t.changes[s.change]}
+                      {s.repeatsLost !== undefined ? ` · ${t.repeatsLost(s.repeatsLost)}` : null}
+                    </td>
                     <td>{t.sizeChange(s.before?.size, s.after?.size ?? s.before?.size, units)}</td>
                   </tr>
                 ))}

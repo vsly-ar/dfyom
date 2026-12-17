@@ -596,3 +596,21 @@
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
+
+/* FR8: the selected item's repeat copies, thinner than the item, and a mirror's line, dashed */
+.repeatCopy {
+  fill: none;
+  stroke: var(--vp-selected);
+  stroke-width: 0.75;
+  opacity: 0.7;
+  pointer-events: none;
+}
+
+.mirrorLine {
+  fill: none;
+  stroke: var(--vp-selected);
+  stroke-width: 1;
+  stroke-dasharray: 8 4 2 4;
+  opacity: 0.8;
+  pointer-events: none;
+}

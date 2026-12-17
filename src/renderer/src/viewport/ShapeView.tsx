@@ -26,6 +26,7 @@ import {
   type PointerEvent,
 } from 'react'
 import { isIncompletePath, itemChain, maxCornerRadius } from '../../../core/design/shape-items'
+import { placeLoop, repeatIssues, repeatPlacements } from '../../../core/design/shape-repeat'
 import type { ShapeItem } from '../../../core/design/shape.dto'
 import type { Bounds2, Element as Element2, Loop as Loop2 } from '../../../core/geometry/2d/model'
 import type { Vec2 } from '../../../core/geometry/model'
@@ -394,11 +395,14 @@ const handleName = (h: ShapeHandle): string => {
       return m.handle.size[r.field]
     case 'fillet':
       return m.handle.fillet
+    case 'repeat':
+      return m.handle.repeat[r.repeat]
   }
 }
 
 function readoutText(item: Item, h: ShapeHandle, units: UnitSystem, chip: boolean): string {
   const r = handleReadout(item, h)
+  if (r.kind === 'angle') return m.chipAngle(r.deg)
   if (r.kind === 'point')
     return chip ? m.chipPoint(r.x, r.y, units, r.arcRadius) : m.point(r.x, r.y, units)
   return m.chipLength(r.field, r.mm, units)
@@ -1269,6 +1273,26 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
   })
   const others = props.showItems ? otherOutlines : []
   const selectedChain = selected === null ? undefined : itemElements(item, selected)
+  // FR8: the selected item's copies, thinner, and a mirror's line, dashed (never a copy's handles)
+  const repeatDraw = (() => {
+    if (selected === null || item?.repeat === undefined || selectedChain?.closed !== true)
+      return null
+    if (repeatIssues(item, selected).length > 0) return null
+    const loop = { elements: selectedChain.elements }
+    const copies = repeatPlacements(item.repeat)
+      .slice(1)
+      .map((pl) => placeLoop(loop, pl).elements)
+    const r = item.repeat
+    let mirror: string | undefined
+    if (r.kind === 'mirror') {
+      const a = (r.angle * Math.PI) / 180
+      const far = 1e4
+      const p = scr([r.center[0] - far * Math.cos(a), r.center[1] - far * Math.sin(a)])
+      const q = scr([r.center[0] + far * Math.cos(a), r.center[1] + far * Math.sin(a)])
+      mirror = `M${p[0]} ${p[1]}L${q[0]} ${q[1]}`
+    }
+    return { copies, mirror }
+  })()
   // DF493: a selected closed path shows its implied closing line apart (dotted, not dashed)
   const closing = closingLine(item)
   const selectedOpen = useMemo(
@@ -1566,6 +1590,21 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
               />
             ))
           : null}
+        {repeatDraw?.copies.map((els, i) => (
+          <path
+            key={`copy${i}`}
+            className={styles['repeatCopy']}
+            d={path(els, true)}
+            data-testid="shape-repeat-copy"
+          />
+        ))}
+        {repeatDraw?.mirror !== undefined ? (
+          <path
+            className={styles['mirrorLine']}
+            d={repeatDraw.mirror}
+            data-testid="shape-mirror-line"
+          />
+        ) : null}
         {selectedChain ? (
           <path
             className={styles['selectedOutline']}

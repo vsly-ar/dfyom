@@ -4,8 +4,10 @@
 // or item starts with, and where a command issue belongs. Commands do the checking.
 // Doc: docs/modes/design-v0.3.md#shape-definition, docs/conventions/ui.md#shape-editor
 import { itemQuantities, mapItem, withOffsetSources } from '../../../../core/design/shape'
-import { maxCornerRadius } from '../../../../core/design/shape-items'
+import { itemChain, maxCornerRadius } from '../../../../core/design/shape-items'
+import { chainBounds } from '../../../../core/geometry/2d/model'
 import type {
+  RepeatKind,
   ShapeDTO,
   ShapeItem,
   ShapeItemDTO,
@@ -319,7 +321,8 @@ export function dragUpdate(
     const prev = old[i]
     if (prev !== undefined && sameNumber(prev.value, value)) return
     const q = quantityAtPath(dto, path) ?? (path[0] === 'fillets' ? tpl : undefined)
-    const isAngle = q?.kind === 'angle' || path[0] === 'rotation'
+    const isAngle =
+      q?.kind === 'angle' || path[0] === 'rotation' || (path[0] === 'repeat' && path[1] === 'angle')
     const step = isAngle ? 0.1 : path.at(-1) === 'radius' ? Math.max(stepMm, radiusStepMm) : stepMm
     const r = dragRounding(q, value, step)
     setAt(sources, path, r.source)
@@ -477,6 +480,71 @@ export function filletMaxSource(
   if (max === undefined || !(max > 0)) return undefined
   const source = lengthSourceDown(max, units)
   return Number(source) > 0 ? source : undefined
+}
+
+/**
+ * The update fields that remove the value at `path` (an emptied optional field whose absence has a
+ * meaning, as a polar repeat's angle: 360° ÷ count, FR8).
+ */
+export function fieldRemove(dto: ShapeItemDTO, path: ParamPath): Record<string, unknown> {
+  const item = structuredClone(itemSources(dto)) as unknown as Record<string, unknown>
+  let v = item as Record<string | number, unknown>
+  for (const seg of path.slice(0, -1)) v = v[seg] as Record<string | number, unknown>
+  delete v[path.at(-1)!]
+  const key = String(path[0])
+  return { [key]: item[key] }
+}
+
+/** Bounds (mm) of items by their chains (an offset item or one that does not resolve: its reach). */
+function itemsBounds(items: readonly ItemNumbers[]): { min: P2; max: P2 } | undefined {
+  const points = items.flatMap((it, n) => {
+    const chain = it.kind === 'offset' ? undefined : itemChain({ ...it, repeat: undefined }, n, [])
+    const b = chain === undefined ? undefined : chainBounds(chain.loop.elements)
+    return b === undefined ? itemReach(it) : [b.min, b.max]
+  })
+  if (points.length === 0) return undefined
+  const xs = points.map((p) => p[0])
+  const ys = points.map((p) => p[1])
+  return { min: [Math.min(...xs), Math.min(...ys)], max: [Math.max(...xs), Math.max(...ys)] }
+}
+
+/**
+ * The repeat a Repeat kind starts with for item `n` (FR8), as command args: Linear two copies a
+ * width apart along x; Polar six about the centre of the items above (the origin for the first
+ * item); Mirror across the vertical line through that centre (the first item: its right edge).
+ * Points are rounded to 1 mm (1/16″). Doc: docs/modes/design-v0.3.md#repeat-and-mirror-fr8
+ */
+export function newRepeatArgs(
+  kind: RepeatKind,
+  items: readonly ItemNumbers[],
+  n: number,
+  units: UnitSystem,
+): Record<string, unknown> {
+  const grid = units === 'mm' ? 1 : 25.4 / 16
+  const up = (v: number) => Math.ceil(v / grid - 1e-9) * grid
+  const near = (v: number) => Math.round(v / grid) * grid
+  const l = (mm: number) => len(+mm.toFixed(6), units)
+  const own = itemsBounds(items[n] === undefined ? [] : [items[n]])
+  const above = itemsBounds(items.slice(0, n))
+  const mid = (b: { min: P2; max: P2 }): P2 => [
+    (b.min[0] + b.max[0]) / 2,
+    (b.min[1] + b.max[1]) / 2,
+  ]
+  switch (kind) {
+    case 'linear': {
+      const w = own === undefined ? 10 : own.max[0] - own.min[0]
+      return { kind, count: '2', step: [l(up(2 * w)), l(0)] }
+    }
+    case 'polar': {
+      const c = above === undefined ? ([0, 0] as P2) : mid(above)
+      return { kind, count: '6', center: [l(near(c[0])), l(near(c[1]))] }
+    }
+    case 'mirror': {
+      const c: P2 =
+        above !== undefined ? mid(above) : own !== undefined ? [own.max[0], mid(own)[1]] : [0, 0]
+      return { kind, center: [l(near(c[0])), l(near(c[1]))], angle: '90' }
+    }
+  }
 }
 
 /** A length in the project unit as a bare source (the bare-number unit of the project). */

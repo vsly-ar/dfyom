@@ -2976,3 +2976,16 @@
 .variableResult::before {
   content: '= ';
 }
+
+/* FR8: an item's repeat, a line under its row (ui.md § Shape Editor) */
+.itemRepeat {
+  grid-column: 1 / -1;
+  margin-top: calc(-1 * var(--space-1));
+  padding: 0 var(--space-2) var(--space-1) calc(var(--space-2) * 2 + var(--icon-md));
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: pre;
+}

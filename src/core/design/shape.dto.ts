@@ -68,6 +68,40 @@ export type ShapeSegment<Q> =
   | { kind: 'tangentArc'; to: ShapePoint<Q>; smooth?: Q | undefined }
   | { kind: 'bezier'; c1: ShapePoint<Q>; c2: ShapePoint<Q>; to: ShapePoint<Q> }
 
+/**
+ * FR8: copies of one closed item, joined, then combined by the item's `op` once
+ * (docs/modes/design-v0.3.md#repeat-and-mirror-fr8). `linear`: `count` copies, copy k moved by
+ * k × `step`; `polar`: `count` copies about `center`, copy k turned by k × `angle` (absent:
+ * 360° ÷ count); `mirror`: the item and its image across the line through `center` at `angle`
+ * (counter-clockwise from x). One flat args object, the fields each kind takes checked by the
+ * schema (tools/list budget; the primer explains the kinds).
+ */
+export type ShapeRepeat<Q> =
+  | { kind: 'linear'; count: Q; step: ShapePoint<Q> }
+  | { kind: 'polar'; count: Q; center: ShapePoint<Q>; angle?: Q | undefined }
+  | { kind: 'mirror'; center: ShapePoint<Q>; angle: Q }
+
+export const REPEAT_KINDS = ['linear', 'polar', 'mirror'] as const
+export type RepeatKind = (typeof REPEAT_KINDS)[number]
+/** Copies of a linear or polar repeat (the item itself included). */
+export const REPEAT_COUNT_MIN = 2
+export const REPEAT_COUNT_MAX = 200
+
+/** The fields each repeat kind takes (FR8). */
+const REPEAT_FIELDS: Record<
+  RepeatKind,
+  { required: readonly string[]; optional: readonly string[] }
+> = {
+  linear: { required: ['count', 'step'], optional: [] },
+  polar: { required: ['count', 'center'], optional: ['angle'] },
+  mirror: { required: ['center', 'angle'], optional: [] },
+}
+
+/** An item's repeat (FR8), absent = one copy. */
+interface Repeated<Q> {
+  repeat?: ShapeRepeat<Q> | undefined
+}
+
 export interface ShapeFillet<Q> {
   /** Vertex 0 is `start`, vertex i the end of segment i − 1 (a closed path's ends: vertex 0). */
   vertex: number
@@ -81,72 +115,74 @@ export interface ShapeFillet<Q> {
  * `Q`, optional ones absent when not given (`rotation` 0, polygon `cornerRadius` 0, `across`
  * corners).
  */
-export type ShapeItem<Q> =
-  | {
-      kind: 'rectangle'
-      op: ShapeOp
-      center: ShapePoint<Q>
-      length: Q
-      width: Q
-      cornerRadius: Q
-      /** DF120 Round: `cornerRadius` is half the narrowest side (kept by the commands). */
-      round?: true | undefined
-      rotation?: Q | undefined
-      /** Smoothing 0–1 of the rounded corners (absent = 0; shape-curves.md § 2). */
-      cornerSmooth?: Q | undefined
-    }
-  | { kind: 'circle'; op: ShapeOp; center: ShapePoint<Q>; diameter: Q }
-  | {
-      kind: 'obround'
-      op: ShapeOp
-      center: ShapePoint<Q>
-      length: Q
-      width: Q
-      rotation?: Q | undefined
-    }
-  | {
-      kind: 'polygon'
-      op: ShapeOp
-      center: ShapePoint<Q>
-      sides: Q
-      diameter: Q
-      across?: PolygonAcross | undefined
-      cornerRadius?: Q | undefined
-      rotation?: Q | undefined
-      /** Smoothing 0–1 of the rounded corners (absent = 0; shape-curves.md § 2). */
-      cornerSmooth?: Q | undefined
-    }
-  | {
-      kind: 'path'
-      op: ShapeOp
-      start: ShapePoint<Q>
-      segments: ShapeSegment<Q>[]
-      closed: boolean
-      fillets?: ShapeFillet<Q>[] | undefined
-      /**
-       * Engraving levels 0..1 (engraved-patterns.md E2, § Levels on shapes): one for the path, or
-       * one per vertex (`segments.length + 1`), linear by arc length between vertices. Read by a
-       * Line with `{ min, max }` depth; booleans ignore them.
-       */
-      levels?: number | number[] | undefined
-    }
-  | {
-      /**
-       * Another named shape of the part offset by `distance` (docs/modes/design-llm-first.md#offset-item):
-       * stores the reference, so the item follows edits of the source.
-       */
-      kind: 'offset'
-      op: ShapeOp
-      shapeId: string
-      distance: Q
-      direction: OffsetDirection
-      /**
-       * Resolver stage only (never stored): the source's definition inlined by
-       * `withOffsetSources` (shape.ts), or why it could not be (no such shape, a cycle). It is
-       * part of the definition, so caches and staleness key on the source too.
-       */
-      source?: OffsetSource | undefined
-    }
+export type ShapeItem<Q> = Repeated<Q> &
+  (
+    | {
+        kind: 'rectangle'
+        op: ShapeOp
+        center: ShapePoint<Q>
+        length: Q
+        width: Q
+        cornerRadius: Q
+        /** DF120 Round: `cornerRadius` is half the narrowest side (kept by the commands). */
+        round?: true | undefined
+        rotation?: Q | undefined
+        /** Smoothing 0–1 of the rounded corners (absent = 0; shape-curves.md § 2). */
+        cornerSmooth?: Q | undefined
+      }
+    | { kind: 'circle'; op: ShapeOp; center: ShapePoint<Q>; diameter: Q }
+    | {
+        kind: 'obround'
+        op: ShapeOp
+        center: ShapePoint<Q>
+        length: Q
+        width: Q
+        rotation?: Q | undefined
+      }
+    | {
+        kind: 'polygon'
+        op: ShapeOp
+        center: ShapePoint<Q>
+        sides: Q
+        diameter: Q
+        across?: PolygonAcross | undefined
+        cornerRadius?: Q | undefined
+        rotation?: Q | undefined
+        /** Smoothing 0–1 of the rounded corners (absent = 0; shape-curves.md § 2). */
+        cornerSmooth?: Q | undefined
+      }
+    | {
+        kind: 'path'
+        op: ShapeOp
+        start: ShapePoint<Q>
+        segments: ShapeSegment<Q>[]
+        closed: boolean
+        fillets?: ShapeFillet<Q>[] | undefined
+        /**
+         * Engraving levels 0..1 (engraved-patterns.md E2, § Levels on shapes): one for the path, or
+         * one per vertex (`segments.length + 1`), linear by arc length between vertices. Read by a
+         * Line with `{ min, max }` depth; booleans ignore them.
+         */
+        levels?: number | number[] | undefined
+      }
+    | {
+        /**
+         * Another named shape of the part offset by `distance` (docs/modes/design-llm-first.md#offset-item):
+         * stores the reference, so the item follows edits of the source.
+         */
+        kind: 'offset'
+        op: ShapeOp
+        shapeId: string
+        distance: Q
+        direction: OffsetDirection
+        /**
+         * Resolver stage only (never stored): the source's definition inlined by
+         * `withOffsetSources` (shape.ts), or why it could not be (no such shape, a cycle). It is
+         * part of the definition, so caches and staleness key on the source too.
+         */
+        source?: OffsetSource | undefined
+      }
+  )
 
 /** An offset item's inlined source: its definition (numbers), or the refusal rule. */
 export type OffsetSource = ShapeItem<number>[] | 'unknownShape' | 'shapeCycle'
@@ -198,6 +234,27 @@ function itemSchema(q: (kind: QuantityField) => z.ZodType, mode: 'dto' | 'args')
     }),
     z.object({ kind: z.literal('bezier'), c1: control(), c2: control(), to: point('end') }),
   ])
+  // FR8: one flat object (a shared `$defs` entry in the listing; the primer explains the kinds),
+  // the fields of each kind checked here
+  const repeat = z
+    .object({
+      kind: z.enum(REPEAT_KINDS),
+      count: q('scalar').optional(),
+      step: control().optional(),
+      center: control().optional(),
+      angle: q('angle').optional(),
+    })
+    .superRefine((r, ctx) => {
+      const takes = REPEAT_FIELDS[r.kind]
+      for (const k of ['count', 'step', 'center', 'angle'] as const) {
+        const given = r[k] !== undefined
+        if (takes.required.includes(k) && !given)
+          ctx.addIssue({ code: 'custom', path: [k], message: `required by a ${r.kind} repeat` })
+        if (given && !takes.required.includes(k) && !takes.optional.includes(k))
+          ctx.addIssue({ code: 'custom', path: [k], message: `not a field of a ${r.kind} repeat` })
+      }
+    })
+    .optional()
   return z.discriminatedUnion('kind', [
     z.object({
       kind: z.literal('rectangle'),
@@ -211,8 +268,15 @@ function itemSchema(q: (kind: QuantityField) => z.ZodType, mode: 'dto' | 'args')
       round: mode === 'dto' ? z.literal(true).optional() : z.boolean().optional(),
       rotation,
       cornerSmooth: smooth(),
+      repeat,
     }),
-    z.object({ kind: z.literal('circle'), op, center: point('centre'), diameter: len() }),
+    z.object({
+      kind: z.literal('circle'),
+      op,
+      center: point('centre'),
+      diameter: len(),
+      repeat,
+    }),
     z.object({
       kind: z.literal('obround'),
       op,
@@ -220,6 +284,7 @@ function itemSchema(q: (kind: QuantityField) => z.ZodType, mode: 'dto' | 'args')
       length: len().describe('Overall size along x (≥ width)'),
       width: len().describe('Size along y: end diameter'),
       rotation,
+      repeat,
     }),
     z.object({
       kind: z.literal('polygon'),
@@ -231,15 +296,14 @@ function itemSchema(q: (kind: QuantityField) => z.ZodType, mode: 'dto' | 'args')
       cornerRadius: len().optional().describe('Default 0'),
       rotation: q('angle').optional().describe('Counter-clockwise; at 0 a flat side is at bottom'),
       cornerSmooth: smooth(),
+      repeat,
     }),
     z.object({
       kind: z.literal('path'),
       op,
       start: point('start'),
       segments: z.array(segment).max(PATH_SEGMENTS_MAX),
-      closed: dflt(z.boolean()).describe(
-        'Closes with a line back to start if needed; default true',
-      ),
+      closed: dflt(z.boolean()).describe('Default true (a line back to start)'),
       fillets: z
         .array(
           z.object({
@@ -259,6 +323,7 @@ function itemSchema(q: (kind: QuantityField) => z.ZodType, mode: 'dto' | 'args')
               .optional(),
           }
         : {}),
+      repeat,
     }),
     z.object({
       kind: z.literal('offset'),
@@ -266,6 +331,7 @@ function itemSchema(q: (kind: QuantityField) => z.ZodType, mode: 'dto' | 'args')
       shapeId: ShapeIdSchema.describe('Source shape; follows its edits'),
       distance: len(),
       direction: z.enum(OFFSET_DIRECTIONS),
+      repeat,
     }),
   ])
 }

@@ -29,6 +29,7 @@ import type { Quantity } from '../quantity/quantity'
 import type { QuantityDTO } from '../quantity/quantity.dto'
 import { memoByRecord } from './frozen-memo'
 import { AREA_EPSILON, isIncompletePath, itemChain, PATH_INCOMPLETE } from './shape-items'
+import { repeatCount, repeatIssues, repeatRegion } from './shape-repeat'
 import { resolvePattern, type PatternDefinition, type PatternFacts } from './pattern/layout'
 import type {
   EngravingRecord,
@@ -37,6 +38,7 @@ import type {
   ShapeItem,
   ShapeItemDTO,
   ShapePoint,
+  ShapeRepeat,
   ShapeSegment,
   ShapeSource,
   TextRecord,
@@ -70,6 +72,36 @@ type ParamPath = readonly (string | number)[]
  * `['segments', 2, 'to', 0]`); other fields are copied, optional ones only when present.
  */
 export function mapItem<A, B>(item: ShapeItem<A>, f: (a: A, path: ParamPath) => B): ShapeItem<B> {
+  const own = mapKind(item, f)
+  return item.repeat === undefined ? own : { ...own, repeat: mapRepeat(item.repeat, f) }
+}
+
+/** FR8: a repeat's quantities mapped by `f` (paths `repeat.count`, `repeat.step.0`, …). */
+function mapRepeat<A, B>(r: ShapeRepeat<A>, f: (a: A, path: ParamPath) => B): ShapeRepeat<B> {
+  const pt = (p: ShapePoint<A>, key: string): ShapePoint<B> => [
+    f(p[0], ['repeat', key, 0]),
+    f(p[1], ['repeat', key, 1]),
+  ]
+  switch (r.kind) {
+    case 'linear':
+      return { kind: 'linear', count: f(r.count, ['repeat', 'count']), step: pt(r.step, 'step') }
+    case 'polar':
+      return {
+        kind: 'polar',
+        count: f(r.count, ['repeat', 'count']),
+        center: pt(r.center, 'center'),
+        ...(r.angle === undefined ? {} : { angle: f(r.angle, ['repeat', 'angle']) }),
+      }
+    case 'mirror':
+      return {
+        kind: 'mirror',
+        center: pt(r.center, 'center'),
+        angle: f(r.angle, ['repeat', 'angle']),
+      }
+  }
+}
+
+function mapKind<A, B>(item: ShapeItem<A>, f: (a: A, path: ParamPath) => B): ShapeItem<B> {
   const pt = (p: ShapePoint<A>, ...path: (string | number)[]): ShapePoint<B> => [
     f(p[0], [...path, 0]),
     f(p[1], [...path, 1]),
@@ -387,6 +419,8 @@ function structureIssues(
           message: 'an open path must be the only item of its shape',
         })
     })
+  // FR8: a repeat on an open path, a count out of range, copies all on the first
+  for (const [n, item] of live) out.push(...repeatIssues(item, n))
   return out
 }
 
@@ -438,11 +472,12 @@ export function resolveDefinition(
   // shape curves (DF455): fitted curves multiply elements; the SVG import's limit holds per shape
   let elements = 0
   for (const [n, chain] of chains.entries()) {
-    elements += chain?.loop.elements.length ?? 0
+    // FR8: every copy of a repeated item counts
+    elements += (chain?.loop.elements.length ?? 0) * repeatCount(def[n]!.repeat)
     if (elements > SHAPE_ELEMENTS_MAX)
       return invalid([
         {
-          path: ['items', n, 'segments'],
+          path: def[n]!.repeat === undefined ? ['items', n, 'segments'] : ['items', n, 'repeat'],
           rule: 'shapeElementsMax',
           message: `the shape resolves to more than ${SHAPE_ELEMENTS_MAX} lines and arcs`,
           params: { max: SHAPE_ELEMENTS_MAX, actual: elements },
@@ -453,12 +488,19 @@ export function resolveDefinition(
   if (first !== undefined && !first.closed) return Ok({ kind: 'path', path: first.loop })
   let acc: Region | undefined
   for (const [n, item] of live) {
-    const region =
+    const own =
       item.kind === 'offset'
         ? offsetRegion(port, item, n)
         : port
             .normalise([chains[n]!.loop])
             .mapErr((e) => e.prefixIssues('items', n).withContext(WHERE))
+    // FR8: the copies joined first, then the item's op once
+    const region =
+      item.repeat === undefined || own.isErr()
+        ? own
+        : repeatRegion(port, own.unwrap(), item.repeat).mapErr((e) =>
+            e.prefixIssues('items', n, 'repeat').withContext(WHERE),
+          )
     if (region.isErr()) return region
     if (acc === undefined) {
       acc = region.unwrap()
