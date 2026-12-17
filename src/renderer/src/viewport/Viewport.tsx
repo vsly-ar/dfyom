@@ -682,17 +682,31 @@ export function Viewport({
   }, [glyphs, checkFacing])
   const [shown, setShown] = useState<ShownView>({ kind: 'custom' })
   const [along, setAlong] = useState<CubeRegion | null>(null)
+  // the scene's first fit is done (Scene's FrameOnce): the camera no longer stands at its default
+  const firstFit = useRef(false)
+  const onFramed = useCallback(() => {
+    firstFit.current = true
+  }, [])
   const onCamera = useCallback(
     (axes: CameraAxes) => {
       axesRef.current = axes
       checkFacing()
-      // the camera's distance and target for e2e checks (DF335), written without a render
+      // the camera's distance and target for e2e checks (DF335), written without a render each
+      // frame: now (`data-camera-distance`, `-target`) and where it is heading (`-end`, the
+      // controls' end pose), and `data-camera-framed` once the first fit stands. A check waits
+      // for now = end at a new end, not for time: the frame loop may run at 1 Hz in a hidden
+      // window, so a dolly's tail stood still for over 600 ms (DF850)
       const c = controls.current
       const el = regionRef.current
       if (c && el) {
         const t = c.getTarget(new Vector3())
+        const te = c.getTarget(new Vector3(), true)
+        const pe = c.getPosition(new Vector3(), true)
+        const xyz = (v: Vector3) => `${v.x.toFixed(3)},${v.y.toFixed(3)},${v.z.toFixed(3)}`
         el.dataset['cameraDistance'] = c.distance.toFixed(3)
-        el.dataset['cameraTarget'] = `${t.x.toFixed(3)},${t.y.toFixed(3)},${t.z.toFixed(3)}`
+        el.dataset['cameraTarget'] = xyz(t)
+        el.dataset['cameraEnd'] = `${pe.distanceTo(te).toFixed(3)}|${xyz(te)}`
+        if (firstFit.current) el.dataset['cameraFramed'] = ''
       }
       const next = shownView(axes, setup)
       setShown((prev) => (sameShownView(prev, next) ? prev : next))
@@ -1226,6 +1240,7 @@ export function Viewport({
         }}
       >
         <Scene
+          onFramed={onFramed}
           paused={paused}
           pose={pose}
           pivot={pivot}

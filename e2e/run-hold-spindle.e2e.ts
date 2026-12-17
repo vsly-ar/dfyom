@@ -158,6 +158,16 @@ test('run: Spindle off in a feed hold, Resume turns it on again (DF243) @run', a
   const spindleOff = machine.getByRole('button', { name: 'Spindle off' })
   await expect(spindleOff).toHaveCount(0)
 
+  // DF850: the rest of the test at 1×, so the program outlasts the Feed hold click. At 10× its
+  // ~40 s ran out while the click still waited for the button to be stable (a hidden window's
+  // frames come at about 1 Hz, slower on a loaded runner): the job ended, the button went with
+  // it ("element was detached from the DOM", 30 s). DF667: at 1× the rest also outlasts the
+  // checks after Resume (at 10× it ran out before the Spindle tab read the rpm on CI, run
+  // 48982269561: "Ready", "Spindle: Off")
+  await bridgeCall(page, 'run.timeScale.set', { scale: 1 })
+  await expect(machine.getByText('Simulation · 1×')).toBeVisible()
+  expect((await status()).job?.phase).toBe('streaming')
+
   // Feed hold: Resume and Spindle off; the spindle still turns
   await machine.getByRole('button', { name: 'Feed hold', exact: true }).click()
   await expect(machine.getByRole('button', { name: 'Resume' })).toBeEnabled({ timeout: 15_000 })
@@ -187,10 +197,7 @@ test('run: Spindle off in a feed hold, Resume turns it on again (DF243) @run', a
     await page.mouse.move(0, 0)
   }
 
-  // Resume: the spindle turns again, then the cut goes on. DF667: at 1×, so the program's rest
-  // outlasts the checks (at 10× it ran out before the Spindle tab read the rpm on CI, run
-  // 48982269561: "Ready", "Spindle: Off")
-  await bridgeCall(page, 'run.timeScale.set', { scale: 1 })
+  // Resume: the spindle turns again, then the cut goes on (at 1× since the Feed hold, DF667)
   await machine.getByRole('button', { name: 'Resume' }).click()
   await expect
     .poll(
