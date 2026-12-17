@@ -135,6 +135,10 @@ import { insideCorners, RELIEF_KINDS, RELIEF_WALLS } from '../geometry/relief'
 import type { Reliefs } from './reliefs'
 import { plannedDiameter } from '../plan/relief-tools'
 import type { PlanDTO } from '../plan/plan.dto'
+import { loadPlan } from '../plan/plan'
+import { Machine } from '../library/machine'
+import type { Library } from '../library/library'
+import { slotWidthByTime } from './slot-time'
 import { AdjustedSchema, ROUND, settleRound, type Adjusted, type RoundPrev } from './round'
 
 /** The largest placement scale (as the record schema's, part.dto.ts). */
@@ -308,7 +312,7 @@ const profileParams = {
   anchor: AnchorArg.optional(),
   side: z.enum(PROFILE_SIDES).optional().describe('Default outside; on: centred on line'),
   slotWidth: Src.optional().describe(
-    'Default 6 mm / 1/4", else narrowest wider library flat end mill fitting',
+    'Default 6 mm / 1/4" (through outside: fastest library flat end mill up to 1/4"), else narrowest wider library flat end mill fitting',
   ),
   depth: Src.nullable()
     .optional()
@@ -1522,7 +1526,7 @@ function librarySlotWidth(
   const input = toGeometryInput(part, loaded.stock, ctx.services.region2d)
   if (input.isErr()) return None
   const g = input.unwrap()
-  return defaultSlotWidth({
+  const choice = {
     op,
     geometry: g.operations[index]!,
     stock: g.stock,
@@ -1531,7 +1535,28 @@ function librarySlotWidth(
     library: items,
     snapshots: doc.snapshots,
     ...(ctx.services.region2d !== undefined && { region2d: ctx.services.region2d }),
-  })
+  }
+  const df51 = defaultSlotWidth(choice)
+  if (df51.isSome()) return df51
+  // FR4: a through outside profile's slot as wide as the fastest flat end mill up to 1/4"
+  return slotWidthByTime({ ...choice, part: g, machine: partMachine(doc, loaded.dto.id, library) })
+}
+
+/**
+ * FR4: the machine a new operation of part `partId` would be cut on: the machine of its last plan
+ * that has one, else the library's only machine; None (no limits) otherwise.
+ * Doc: docs/modes/design-v0.2.md#tool-choice-fixes
+ */
+function partMachine(doc: ProjectDoc, partId: string, library: Library): Option<Machine> {
+  const plans = Object.keys(doc.plans).filter((id) => doc.plans[id]!.design.partId === partId)
+  for (const id of plans.reverse()) {
+    const m = loadPlan(doc, id, 'design.profile.add').map((p) => p.machine)
+    if (m.isOk() && m.unwrap().isSome()) return m.unwrap()
+  }
+  const machines = library
+    .list('machine')
+    .items.flatMap((i) => (i.values instanceof Machine ? [i.values] : []))
+  return machines.length === 1 ? Some(machines[0]!) : None
 }
 
 /**

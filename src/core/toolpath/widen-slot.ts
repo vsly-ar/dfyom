@@ -114,7 +114,10 @@ function rings(port: Region2dPort, region: Region, w: number): AppResult<Region>
  * chamfer's disc. Facings, roughing operations and edge chamfers keep nothing of their own (the
  * edge's feature does).
  */
-function footprint(port: Region2dPort, o: OperationGeometry): AppResult<Region | undefined> {
+export function operationFootprint(
+  port: Region2dPort,
+  o: OperationGeometry,
+): AppResult<Region | undefined> {
   switch (o.kind) {
     case 'facing':
       return Ok(undefined)
@@ -214,7 +217,7 @@ export function widenedSlot(
     return Ok(undefined)
   }
   for (const o of args.others) {
-    const f = footprint(port, o)
+    const f = operationFootprint(port, o)
     if (f.isErr()) return Err(f.unwrapErr())
     const zone = f.unwrap()
     if (zone === undefined || regionLoops(zone).length === 0) continue

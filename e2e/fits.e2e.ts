@@ -4,11 +4,13 @@
 // keeps its size. With DFYOM_SHOTS=<dir>: <dir>/fits-{walls,measured,adjusted}-{light,dark}.png
 // (DFYOM_SHOTS_ONLY=<name>-<theme> for one per run). FR2 (docs/modes/fits.md#bores-fr2): a
 // Ø 10 +0.02/+0.01 bore by the Ø 6 end mill has its walls pass by itself, with the cut size
-// Ø 10.015 (shots fits-bore-{light,dark}.png). Windows stay hidden (fixture).
+// Ø 10.015 (shots fits-bore-{light,dark}.png). FR4 (docs/modes/design-v0.2.md#tool-choice-fixes-df51-df52-df54-df55):
+// a profile added in a hardwood lid with a 1/4" and a 1/8" end mill in the library gets a 6.35 mm
+// slot, and Apply chooses the 1/4" (shots fits-slot-{light,dark}.png). Windows stay hidden (fixture).
 // Doc: docs/modes/fits.md, docs/conventions/testing.md#end-to-end
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, openDockTab, test } from './app.fixture'
+import { expect, openDockTab, revealField, test } from './app.fixture'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
@@ -231,5 +233,68 @@ test('fits: a toleranced helical bore gets its walls lap at the cut size @plan',
     { planId },
   )
   expect(plan.setups[0]!.passes.map((p) => p.type)).toEqual(['drill', 'walls'])
+  expect(dfyom.rendererErrors).toEqual([])
+})
+
+test('fits: a new outline takes the slot of the fastest end mill up to 1/4" (FR4) @design', async ({
+  dfyom,
+}) => {
+  test.setTimeout(120_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const call = <T>(name: string, args: object = {}) => bridgeCall<T>(page, name, args)
+  const stock = await call<{ id: string }>('library.stock.add', {
+    values: {
+      name: 'Lid',
+      shape: 'block',
+      length: '140',
+      width: '100',
+      thickness: '15',
+      material: { name: 'Oak', class: 'hardwood' },
+    },
+  })
+  const flat = (name: string, diameter: string, fluteLength: string, overallLength: string) =>
+    call('library.tool.add', {
+      values: {
+        name,
+        type: 'flatEndMill',
+        diameter,
+        fluteLength,
+        overallLength,
+        fluteCount: '2',
+        toolMaterial: 'carbide',
+      },
+    })
+  await flat('Flat 1/4', '1/4"', '1"', '2 1/2"')
+  await flat('Flat 1/8 long', '1/8"', '1"', '2"')
+  await call('library.machine.add', {
+    values: {
+      name: 'Router 3020',
+      controller: 'grbl',
+      travel: { x: '300', y: '200', z: '80' },
+      maxFeedRate: { x: '3000', y: '3000', z: '1000' },
+      spindle: { control: 'manual', minSpeed: '6200', maxSpeed: '24000', power: '800' },
+      programUnits: 'mm',
+      toolChanger: 'none',
+    },
+  })
+  await call('project.create', { name: 'Lid', unitSystem: 'mm' })
+  await call('design.part.add', { name: 'Lid', stockLibraryItemId: stock.id })
+
+  const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  const inspector = page.getByRole('complementary', { name: 'Inspector' })
+  await navigator.getByRole('button', { name: 'Add profile' }).click()
+  await expect(inspector.getByRole('heading', { name: 'Profile 1' })).toBeVisible()
+  await revealField(inspector, 'Slot width')
+  const slot = inspector.getByLabel('Slot width', { exact: true }).and(inspector.locator('input'))
+  // the 1/4" cuts the 15 mm hardwood about five times faster than the 1/8" in a 6 mm slot
+  await expect(slot).toHaveValue('6.35 mm')
+  // Apply: the auto choice takes the 1/4" for it
+  await page.keyboard.press('ControlOrMeta+Enter')
+  const tool = inspector.getByRole('region', { name: 'Tool' })
+  await expect(tool.getByRole('combobox', { name: 'Tool' })).toHaveText(/Flat 1\/4/)
+  await slot.scrollIntoViewIfNeeded()
+  await shots(page, 'slot')
   expect(dfyom.rendererErrors).toEqual([])
 })

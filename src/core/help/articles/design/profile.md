@@ -18,6 +18,8 @@ A profile cuts a slot beside its shape, down through the stock or to a depth. Ou
 
 The width of the slot the profile cuts, at least the tool's diameter. A wider slot clears chips better on deep cuts and lets a larger tool fit. The stock must leave room for it round the outline.
 
+A new outline cut through takes the width of the quickest end mill in the library, up to 1/4″ (6.35 mm), when it beats the 6 mm default and the wider slot stays in the stock, clear of other cuts. A width you type is kept.
+
 Typical: 6 mm (1/4″ end mill) on 12–18 mm sheet · 3.2 mm (1/8″) on thin material.
 
 ## Through or a step

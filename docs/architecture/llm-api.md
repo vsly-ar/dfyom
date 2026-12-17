@@ -400,6 +400,7 @@ Status: **accepted** (user 2026-11-25, TG #331 "go", Q123; implemented on the ha
 No new tools. What an agent sees:
 
 - **`design_profile_add` without `slotWidth`** gets 6 mm / 1/4″, or, when no library tool fits that, the narrowest wider library flat end mill that fits (its Ø rounded up); the `slotWidth` description says so. The result's `placed.box` shows the slot.
+- **FR4:** a through outside profile without `slotWidth` takes the Ø of the fastest library flat end mill up to 1/4″ when it beats the default slot's fastest tool ([design-v0.2.md § Tool choice fixes](../modes/design-v0.2.md#tool-choice-fixes-df51-df52-df54-df55)); the description says "through outside: fastest".
 - **No fitting tool** is a DFM warning `dfm.noFittingTool` (parameter `tool`, `params.rule` and the rule's values as `dfm.toolUnfit`) in the add/update result's `warnings` and in `applied`, instead of silent `toolChanges: []`.
 - **`applied.toolChanges[].reason`** can be `libraryFits`: a generalized tool replaced by a library tool that fits after the edit (since X2 F6 also after a library write or on open, and `libraryRemoved`).
 - **`design_tool_candidates.fitting`** is in the new auto-choice order (size, then shortest stickout) and each entry's `reasons` names the reach ("stickout 31 mm").
