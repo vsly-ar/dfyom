@@ -254,20 +254,21 @@ describe('generateDrilling', () => {
 
   // FR2 (docs/modes/fits.md#bores-fr2): a helical bore's lap
   describe('the lap of a bore with a walls pass', () => {
-    const lapped = (diameter: number, tool: number, allowance: number, stepdown: number) => {
-      const input = drillingInput(
-        stock,
-        hole({ kind: 'flat', depth: 7 }, diameter),
-        endMill(tool),
-        {
-          cycle: 'helix',
-          helixPitch: 1.5,
-          rampAngle: 3,
-          breakthrough: 0.5,
-          direction: 'climb',
-          finish: { allowance, stepdown },
-        },
-      )
+    const lapped = (
+      diameter: number,
+      tool: number,
+      allowance: number,
+      stepdown: number,
+      bottom: DrillingOperation['bottom'] = { kind: 'flat', depth: 7 },
+    ) => {
+      const input = drillingInput(stock, hole(bottom, diameter), endMill(tool), {
+        cycle: 'helix',
+        helixPitch: 1.5,
+        rampAngle: 3,
+        breakthrough: 0.5,
+        direction: 'climb',
+        finish: { allowance, stepdown },
+      })
       return generateDrilling({ ...input, cutting: { ...input.cutting, finishFeedRate: 400 } })
     }
     const fed = (tp: Toolpath, kind: 'rough' | 'finish') =>
@@ -302,13 +303,13 @@ describe('generateDrilling', () => {
           top = s.move.to[2]
         }
       }
-      // within the hole, descents no faster than the plunge rate (the lap engages only the
-      // allowance ring, so its slope is not the ramp angle's)
+      // within the hole, descents no faster than the plunge rate and no steeper than the helix's
+      // 3° ramp angle, the lap's too
       expect(
         violations(tp, {
           feedRate: 600,
           plungeRate: 150,
-          rampAngle: 89.9,
+          rampAngle: 3,
           verticalAtMostPlunge: true,
           retractZ: 1.5,
           clearanceZ: 10,
@@ -335,6 +336,28 @@ describe('generateDrilling', () => {
           if (d > 5 + 1e-9 && h !== 0) wrong.push(`outside at ${x},${y}`)
         }
       expect(wrong.slice(0, 3)).toEqual([])
+    })
+
+    /** The steepest lap turn at the wall (degrees): its descent over its arc length. */
+    const lapAngle = (tp: Toolpath) =>
+      Math.max(
+        ...fed(tp, 'finish').flatMap(({ from, move }) => {
+          if (move.kind !== 'arc' || !(move.to[2] < from[2])) return []
+          const along = Math.abs(arcSweep(from, move)) * r(from)
+          return [(Math.atan((from[2] - move.to[2]) / along) * 180) / Math.PI]
+        }),
+      )
+
+    it('laps no steeper than the helix angle: a 20 mm through bore and a small Ø 4 bore', () => {
+      // a stepdown of the whole depth would be ~39° on the through bore; the 3° helix angle caps it
+      const through = lapped(10, 6, 0.2, 20, { kind: 'through' }).unwrap()
+      expect(lapAngle(through)).toBeLessThanOrEqual(3 + 1e-9)
+      expect(lapAngle(through)).toBeGreaterThan(2.5)
+      const small = lapped(4, 3, 0.1, 7).unwrap()
+      expect(lapAngle(small)).toBeLessThanOrEqual(3 + 1e-9)
+      // the wall still at Ø 4 at every lap point
+      for (const s of fed(small, 'finish').filter((x) => r(x.move.to) > 1e-6))
+        expect(Math.abs(2 * r(s.move.to) + 3 - 4)).toBeLessThanOrEqual(0.001)
     })
 
     it('a tool too big for the allowance plunges at the centre and the lap takes the rest', () => {

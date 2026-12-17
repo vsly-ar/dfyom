@@ -24,7 +24,7 @@ Typical: 0 · ± 0.01–0.1 mm on a hobby router.
 
 ## Bores
 
-A hole bored by an end mill (helical boring) is cut to its limits like a pocket. When its diameter has a written tolerance it gets a walls pass by itself: the helix leaves the [[finishing-allowance|finishing allowance]], then a lap runs down the whole wall at the cut size, one turn per finishing stepdown, and one circle at the bottom. Entering a size adjustment adds the walls pass to any bore; **Add pass** brings back one you removed. An end mill too big to leave the allowance plunges at the centre and the lap cuts what is left: a note says how much.
+A hole bored by an end mill (helical boring) is cut to its limits like a pocket. When its diameter has a written tolerance it gets a walls pass by itself: the helix leaves the [[finishing-allowance|finishing allowance]], then a lap runs down the whole wall at the cut size, each turn at most the finishing stepdown and no steeper than the bore's helix angle, and one circle at the bottom. Entering a size adjustment adds the walls pass to any bore; **Add pass** brings back one you removed. An end mill too big to leave the allowance plunges at the centre and the lap cuts what is left: a note says how much.
 
 ## Measured
 

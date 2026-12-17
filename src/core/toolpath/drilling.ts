@@ -230,7 +230,9 @@ export function generateDrilling(
       b.line(at(start, z), cutting.plungeRate, 'plunge')
   } else {
     const plunging = radius < (HELIX_PLUNGE_FRACTION * tool.diameter) / 2
-    const pitch = helixDescent(op.diameter, tool.diameter, st.helixPitch, st.rampAngle)
+    // FR2: a lapped bore's helix is capped at its own (smaller) radius, not the wall's
+    const roughed = st.finish === undefined ? op.diameter : 2 * radius + tool.diameter
+    const pitch = helixDescent(roughed, tool.diameter, st.helixPitch, st.rampAngle)
     const turns = Math.max(1, Math.ceil((top - full) / pitch - 1e-9))
     const drop = (top - full) / turns
     // DF159's orbit is a plunge: its end face cuts, held by the plunge rate alone (no F13)
@@ -244,7 +246,8 @@ export function generateDrilling(
   b.line(at(c, full), cutting.feedRate, 'leadOut')
   if (st.finish !== undefined && wall - radius > EPSILON) {
     // FR2: the lap (docs/modes/fits.md#bores-fr2): up the roughed bore's axis, then a helix at
-    // the wall from the top down, at most `stepdown` per turn, and one flat circle at the bottom
+    // the wall from the top down, at most `stepdown` per turn and at most `rampAngle` steep, and
+    // one flat circle at the bottom
     const lapStart: Vec2 = [c[0], c[1] - wall]
     const lap: Seg = { kind: 'arc', center: c, radius: wall, start: -Math.PI / 2, sweep }
     const lapTurn = 2 * Math.PI * wall
@@ -258,7 +261,12 @@ export function generateDrilling(
     b.pass('finish')
     b.rapid(at(lapStart, retract), 'traverse')
     b.line(at(lapStart, top), cutting.plungeRate, 'approach')
-    const turns = Math.max(1, Math.ceil((top - full) / st.finish.stepdown - 1e-9))
+    // at most `stepdown` per turn and no steeper at the wall than the bore's helix (`rampAngle`)
+    const lapPitch = Math.min(
+      st.finish.stepdown,
+      lapTurn * Math.tan((st.rampAngle * Math.PI) / 180),
+    )
+    const turns = Math.max(1, Math.ceil((top - full) / lapPitch - 1e-9))
     const drop = (top - full) / turns
     // its descent no faster than the plunge rate, as the roughing helix's
     const feed = Math.min(lapFeed, (cutting.plungeRate * Math.hypot(lapTurn, drop)) / drop)
