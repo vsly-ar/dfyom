@@ -606,6 +606,8 @@ const RANK: Record<Operation['kind'], number> = {
   chamfer: 3,
   line: 3,
   profile: 4,
+  // DF234 LZ7: drawn by the laser after the setup's cuts
+  mark: 5,
 }
 
 /**

@@ -4,7 +4,8 @@ import { Icon, type IconName } from '../icons/Icon'
 import type { ReactNode } from 'react'
 import styles from './StatusChip.module.css'
 
-export type StatusTone = 'neutral' | 'info' | 'success' | 'busy' | 'warning' | 'danger'
+/** `laser`: work the laser head does (DF234 LZ7), its icon in `--laser`. */
+export type StatusTone = 'neutral' | 'info' | 'success' | 'busy' | 'warning' | 'danger' | 'laser'
 
 const ICONS: Record<StatusTone, IconName | null> = {
   neutral: null,
@@ -13,6 +14,7 @@ const ICONS: Record<StatusTone, IconName | null> = {
   busy: 'busy',
   warning: 'warning',
   danger: 'error',
+  laser: 'pass-laserLine',
 }
 
 export interface StatusChipProps {

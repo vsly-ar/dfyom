@@ -188,6 +188,12 @@ const toolSet = opCommand(
   { tool: ToolArg },
   (draft, args, loaded, i, ctx) => {
     const where = 'design.operation.tool.set'
+    // DF234 LZ7: the laser draws a mark: no tool (docs/modes/design-mark.md#model)
+    if (loaded.part.operations[i]!.kind === 'mark')
+      return fail('input.malformed', `${loaded.part.operations[i]!.id}: a mark has no tool`, {
+        issues: [{ path: ['tool'], rule: 'noTool', message: 'the laser draws a mark: no tool' }],
+        where,
+      })
     const tool = toolFromArg(args['tool'] as never, draft, loaded.units, ctx, where)
     if (tool.isErr()) return tool
     writeTool(draft, args.partId, i, tool.unwrap(), true)

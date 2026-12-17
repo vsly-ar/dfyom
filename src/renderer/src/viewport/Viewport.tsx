@@ -190,6 +190,8 @@ export interface ViewportProps {
   guide?: readonly OutlineLoop[] | null
   /** Finding markers (part frame): rings round the places a selected item’s findings name, in `--warning` (edge chamfers E3). */
   findings?: readonly OutlineLoop[] | null
+  /** DF234 LZ7: Design marks (part frame), in `--laser` on their faces; never picked. */
+  laserMarks?: readonly OutlineLoop[] | null
   /**
    * Reference model ghosts (task R3): translucent, never pickable; `box` (the placed bounding box,
    * part frame) widens the framing bounds.
@@ -376,6 +378,7 @@ export function Viewport({
   split = null,
   guide = null,
   findings = null,
+  laserMarks = null,
   construction = null,
   planes = null,
   highlight = null,
@@ -1261,6 +1264,7 @@ export function Viewport({
           clonePath={pick ? null : clonePath}
           guide={guide}
           findings={pick ? null : findings}
+          laserMarks={laserMarks}
           ghosts={ghosts}
           referenceOverlay={pick ? null : referenceOverlay}
           deviation={deviation}

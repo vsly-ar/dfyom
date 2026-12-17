@@ -280,6 +280,8 @@ function reachReasons(tool: Tool, input: ChoiceInput): string[] {
  */
 export function fittingLibraryTools(input: ChoiceInput): LibraryCandidate[] {
   const out: LibraryCandidate[] = []
+  // DF234 LZ7: a mark has no tool (the laser draws it)
+  if (input.op.kind === 'mark') return out
   for (const item of input.library) {
     const tool = item.values
     if (!(tool instanceof Tool)) continue
@@ -501,6 +503,7 @@ function generalizedCandidates(input: ChoiceInput): GeneralizedTool[] {
  */
 export function generalizedChoice(input: ChoiceInput): Option<GeneralizedTool> {
   let fallback: Option<GeneralizedTool> = None
+  if (input.op.kind === 'mark') return fallback
   for (const t of generalizedCandidates(input)) {
     if (fitOf(generalizedDfmTool(t), input) !== undefined) continue
     // a chamfer mill, a drill and (EB6) a fillet's ball end mill: the first that fits

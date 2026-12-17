@@ -23,6 +23,7 @@ import {
   ContextMenu,
   EmptyState,
   Icon,
+  StatusChip,
   IconButton,
   isContextMenuKey,
   LabelInfo,
@@ -269,6 +270,10 @@ function PartNavigator({ part }: { part: DesignPart }): React.JSX.Element {
         label: addItemLabel(i.id, 'menu'),
         description: addItemDescription(i.id),
         icon: <Icon name={i.icon} />,
+        // DF234 LZ7: laser work says so
+        ...(i.laser === true
+          ? { badge: <StatusChip tone="laser">{m.inspector.mark.laser}</StatusChip> }
+          : {}),
         disabledReason: planeRefusal(i.id, adder.face),
         onSelect: () => void addAndFocus(i.id, true),
       })),

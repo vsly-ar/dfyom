@@ -596,6 +596,8 @@ describe('agent tools', () => {
       'design.facing.update',
       'design.hole.update',
       'design.line.update',
+      'design.mark.add',
+      'design.mark.update',
       'design.part.add',
       'design.part.update',
       'design.pattern.add',

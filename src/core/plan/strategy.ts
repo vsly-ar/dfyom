@@ -169,6 +169,8 @@ export const STRATEGY_KEYS: Readonly<Record<OperationKind, readonly StrategyKey[
   chamfer: ['entry', 'rampAngle', 'stockAxial', 'scallop', ...LASER_KEYS],
   // Line (engraved-patterns.md § Toolpath): ramp-back (default) or plunge (V-bits, tapered balls)
   line: ['entry', 'rampAngle', 'breakthrough', ...LASER_KEYS, 'toolOut'],
+  // DF234 LZ7: a mark has only its laser pass's keys (docs/modes/design-mark.md#plan)
+  mark: [...LASER_FILL_KEYS, 'angle', 'bothWays'],
 }
 
 const LENGTH_KEYS = [
@@ -427,6 +429,8 @@ export const LINE_RAMP_ANGLE = 10
 type Direction = (typeof DIRECTIONS)[number]
 
 export type ResolvedStrategy =
+  /** DF234 LZ7: a mark has no milling strategy (its laser pass resolves its own keys). */
+  | { readonly kind: 'mark' }
   | {
       readonly kind: 'line'
       /** Ramp-back entry (default) or a straight plunge (V-bits and tapered balls only). */
@@ -770,6 +774,8 @@ export function resolveStrategy(
         ...(s.clearing === 'adaptive' && s.bothWays === 'on' ? { bothWays: 'on' as const } : {}),
       }
     }
+    case 'mark':
+      return { kind }
     case 'line': {
       // DF147 SL3: a through Line cuts the material below `on` + breakthrough
       const through = c.ops.some((op) => op.kind === 'line' && op.depth.kind === 'through')

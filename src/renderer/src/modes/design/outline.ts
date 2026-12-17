@@ -620,6 +620,9 @@ export function operationOutline(
         ...shapeLoops(op.shape, face.w, ctx),
         ...shapeLoops(op.shape, through, ctx),
       ])
+    case 'mark':
+      // DF234 LZ7: what the laser draws, on its face (no depth)
+      return place(face, shapeLoops(op.shape, face.w, ctx))
     case 'line':
       // a Line (engraved-patterns.md E1): its paths at the face (the groove is the solid)
       return place(
@@ -673,6 +676,7 @@ export function markerPoint(
       return at(face.local.length / 2, face.local.width / 2, face.w - op.depth.canonical)
     case 'pocket':
     case 'profile':
+    case 'mark':
       return at(...shapeCentre(op.shape))
     case 'line':
       return op.paths[0] === undefined

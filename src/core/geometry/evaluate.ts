@@ -145,6 +145,8 @@ export function evaluatePart(
     // DF108: a pattern's roughing pocket removes a part of what the pattern's pocket removes
     // DF122 R4: a roughing profile likewise
     if ((op.kind === 'pocket' || op.kind === 'profile') && op.roughing === true) continue
+    // DF234 LZ7: a mark removes nothing (the laser draws it)
+    if (op.kind === 'mark') continue
     const fresh = () => operationSolids(op, input.stock, context)
     const key = cache === undefined ? undefined : operationKey(op, input.stock)
     const before = trapCount(region2d)

@@ -119,5 +119,8 @@ export function passShapes(input: ShapeInput): readonly PassShape[] {
       return [{ ...common, id: 'chamfer', type: 'chamfer', params: s }]
     case 'line':
       return [{ ...common, id: 'engrave', type: 'engrave', params: s }]
+    case 'mark':
+      // DF234 LZ7: no cutting pass (its laser pass is stored, docs/modes/design-mark.md#plan)
+      return []
   }
 }

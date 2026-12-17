@@ -85,6 +85,7 @@ import {
 import { LINE_MERGE_WALL, lineMerges } from './line-merge'
 import { chamferFit, FLUTE_MARGIN, flutesFit, reachDepth, toolFit, wallDepth } from './tool-fit'
 import { holeRegion } from './through-depth'
+import { markChecks } from './mark-checks'
 import { faceWaste, type FaceWaste } from './waste'
 
 /** A library tool as the DFM rules see it (mm). */
@@ -322,6 +323,9 @@ export function parameterChecks(
         ]
       case 'line':
         return [...lineChecks(op, own), ...tool]
+      case 'mark':
+        // DF234 LZ7: no tool; where it lies (docs/modes/design-mark.md#checks-dfm)
+        return markChecks(op, input.operations, input.stock, options.region2d)
       case 'profile':
         return [
           ...(roughing

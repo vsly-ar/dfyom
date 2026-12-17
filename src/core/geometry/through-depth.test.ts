@@ -135,10 +135,9 @@ describe('throughDepths', () => {
     )
     const profile = ops[1]!
     expect(profile).toMatchObject({ throughDepth: 33 })
-    expect(reachDepth(profile as Exclude<OperationGeometry, { kind: 'facing' }>, STOCK)).toEqual([
-      33,
-      'on',
-    ])
+    expect(
+      reachDepth(profile as Exclude<OperationGeometry, { kind: 'facing' | 'mark' }>, STOCK),
+    ).toEqual([33, 'on'])
     // cleared again when the depth no longer applies
     expect(withThroughDepths(ops, new Map())[1]).not.toHaveProperty('throughDepth')
   })
@@ -175,10 +174,9 @@ describe('throughDepths of through drillings (DF61)', () => {
     const ops = [bottomPocket('pocket1', 158, 108), throughHole('drill1', 100, 50)]
     const hole1 = withThroughDepths(ops, depths(ops))[1]!
     expect(hole1).toMatchObject({ throughDepth: 33 })
-    expect(reachDepth(hole1 as Exclude<OperationGeometry, { kind: 'facing' }>, STOCK)).toEqual([
-      33,
-      'on',
-    ])
+    expect(
+      reachDepth(hole1 as Exclude<OperationGeometry, { kind: 'facing' | 'mark' }>, STOCK),
+    ).toEqual([33, 'on'])
   })
 })
 
@@ -221,10 +219,9 @@ describe('throughDepths of through pockets (patterns P4 follow-up)', () => {
     const ops = [bottomPocket('pocket1', 158, 108), throughPocket()]
     const pocket = withThroughDepths(ops, depths(ops))[1]!
     expect(pocket).toMatchObject({ throughDepth: 33, depth: 40 })
-    expect(reachDepth(pocket as Exclude<OperationGeometry, { kind: 'facing' }>, STOCK)).toEqual([
-      33,
-      'depth',
-    ])
+    expect(
+      reachDepth(pocket as Exclude<OperationGeometry, { kind: 'facing' | 'mark' }>, STOCK),
+    ).toEqual([33, 'depth'])
     expect(materialBands(ops, STOCK, port, () => true).get('pattern1_pocket')).toBeUndefined()
   })
 })

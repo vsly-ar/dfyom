@@ -443,6 +443,19 @@ export function useDesignScene(): SceneProps {
       .map((o) => ({ operation: o.id, loops: edgeLoops(o, s, table, ctx) }))
   }, [byEdge, eligible, part, port])
 
+  // DF234 LZ7: every mark the laser draws, on its face in `--laser` (design-mark.md § UI)
+  const laserMarks = useMemo(() => {
+    if (part?.loaded === undefined || part.table === undefined) return null
+    const off = disabledOf(part)
+    const s = part.loaded.stock
+    const table = part.table
+    const ctx = port === undefined ? undefined : { port, shapes: part.loaded.part.shapes }
+    const loops = part.loaded.part.operations
+      .filter((o) => o.kind === 'mark' && !isDisabled(off, o.id))
+      .flatMap((o) => operationOutline(o, s, table, ctx))
+    return loops.length === 0 ? null : loops
+  }, [part, port])
+
   const marker = useMemo(() => {
     if (status !== 'failed' || ops === undefined || part?.loaded === undefined || !part.table)
       return null
@@ -468,6 +481,7 @@ export function useDesignScene(): SceneProps {
     split: splitScene.split,
     guide: overlays?.guide ?? clones.guide,
     findings,
+    laserMarks,
     construction,
     planes,
     highlight,

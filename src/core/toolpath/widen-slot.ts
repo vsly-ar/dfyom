@@ -158,6 +158,9 @@ function footprint(port: Region2dPort, o: OperationGeometry): AppResult<Region |
       return !('center' in o) || o.center === undefined
         ? Ok(undefined)
         : port.normalise([disc(o.center, Math.max(o.diameter, o.edgeDiameter) / 2)])
+    case 'mark':
+      // DF234 LZ7: a mark removes nothing and keeps nothing of its own
+      return Ok(undefined)
   }
 }
 

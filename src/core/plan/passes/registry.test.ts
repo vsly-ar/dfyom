@@ -49,6 +49,7 @@ const SAMPLES: Readonly<Record<OperationKind, ResolvedStrategy>> = {
   },
   chamfer: { kind: 'chamfer', entry: 'plunge', rampAngle: 3, cutDepth: 1, passDepth: 1 },
   line: { kind: 'line', entry: 'ramp', rampAngle: 10, cutDepth: 1.5, breakthrough: 0.5 },
+  mark: { kind: 'mark' },
 }
 
 /** Feeds with only a spindle speed (tagPasses reads a finishing pass's). */
@@ -74,6 +75,11 @@ describe('pass registry', () => {
   it('covers every operation kind: exactly one enabled pass generates it', () => {
     expect(KINDS.sort()).toEqual(Object.keys(SAMPLES).sort())
     for (const kind of KINDS) {
+      // DF234 LZ7: a mark is drawn by its stored laser pass alone (none derived, no generator)
+      if (kind === 'mark') {
+        expect(derived(kind)).toEqual([])
+        continue
+      }
       const passes = derived(kind)
       const generating = passes.filter((p) => p.enabled && generatorOf(p, kind) !== undefined)
       expect(generating, kind).toHaveLength(1)

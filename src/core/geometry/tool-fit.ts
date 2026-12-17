@@ -143,7 +143,7 @@ export const DEFAULT_BREAKTHROUGH = { metric: 0.5, inch: 0.508 } as const
 
 const mm = (v: number): string => `${Number(v.toFixed(3))} mm`
 
-type Cutting = Exclude<OperationGeometry, { kind: 'facing' }>
+type Cutting = Exclude<OperationGeometry, { kind: 'facing' | 'mark' }>
 
 /**
  * Depth from the stock's outer face of the operation's direction to its deepest point, and the
@@ -219,6 +219,8 @@ export function toolFit(
   measure?: ShapeMeasure,
   waste?: FaceWaste,
 ): ToolUnfit | undefined {
+  // DF234 LZ7: a mark has no tool (the laser draws it): every tool is beside the point
+  if (op.kind === 'mark') return undefined
   const dc = tool.diameter
   const onPart = (p: readonly [number, number]): boolean => !(waste?.covers(p, dc / 2) ?? false)
   const corner = (cornerRadius: number): ToolUnfit | undefined =>

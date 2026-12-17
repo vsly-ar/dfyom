@@ -24,7 +24,7 @@ import type {
 import { isLaserMark, lasersLast, mmLength } from '../aids'
 import { Quantity } from '../../quantity/quantity'
 import { SLOPE_LEAVE } from './slope'
-import { isCutType, SHAREABLE } from './fields'
+import { fieldsOf, isCutType, SHAREABLE } from './fields'
 import { joinTarget, sameCutOf, separateUnlike } from './share'
 import { hasSkinPass } from './skin'
 import { laserTypeOf } from './laser'
@@ -156,6 +156,9 @@ export function defaultPassTypes(
       return ['chamfer']
     case 'line':
       return ['engrave']
+    case 'mark':
+      // DF234 LZ7: the laser draws it, a line or a fill as its `fill` asks
+      return [laserTypeOf(d)!]
   }
 }
 
@@ -169,6 +172,8 @@ export function optionalPassTypes(
 ): readonly PassType[] {
   if (op.aid !== undefined || op.laser !== undefined) return []
   const d = plan.design.part.operations.find((o) => o.id === op.designOperationIds[0])
+  // DF234 LZ7: a mark has its one laser pass and nothing beside it
+  if (d?.kind === 'mark') return []
   // DF601: a chamfer along a general edge may be roughed (BR-A); EB2: a plan operation of
   // several chamfers (an edge break's, a clone group) when one of them is
   if (d?.kind === 'chamfer') return bevelRoughables(plan, op).length > 0 ? ['rough'] : []
@@ -594,6 +599,24 @@ function addPasses(setup: SetupDTO, passes: readonly PassDTO[]): void {
   }
 }
 
+/** A mark's laser pass as the type its `fill` now asks for; undefined when it is not one to switch. */
+function markPassSwitch(
+  plan: PlanDTO,
+  p: PassDTO,
+  byId: ReadonlyMap<string, PlanOperationDTO>,
+): PassDTO | undefined {
+  if (!isLaserWorkType(p.type) || p.targets.length !== 1) return undefined
+  const o = byId.get(p.targets[0]!.op)
+  const d = plan.design.part.operations.find((x) => x.id === o?.designOperationIds[0])
+  if (d?.kind !== 'mark') return undefined
+  const type = laserTypeOf(d)!
+  if (type === p.type) return undefined
+  const keys = new Set<string>(fieldsOf(type, 'mark'))
+  const params = Object.fromEntries(Object.entries(p.params).filter(([k]) => keys.has(k)))
+  const id = p.id.endsWith(`.${p.type}`) ? `${p.id.slice(0, -p.type.length)}${type}` : p.id
+  return { ...p, id, type, params }
+}
+
 /**
  * Keeps every setup's passes in step with its operations (after any change of a plan; `before`
  * is the plan before it): targets of operations no longer in the setup leave the pass (a pass
@@ -637,6 +660,10 @@ export function syncPasses(plan: PlanDTO, before?: PlanDTO): void {
   for (const s of plan.setups) {
     const byId = new Map(s.operations.map((o) => [o.id, o]))
     const keep = s.passes.flatMap((p) => {
+      // DF234 LZ7: a mark whose `fill` changed keeps its pass as the other type, with the
+      // values the new type has (docs/modes/design-mark.md#plan)
+      const switched = markPassSwitch(plan, p, byId)
+      if (switched !== undefined) return [switched]
       if (p.type !== 'rough' && p.type !== 'skin' && p.type !== 'mark' && !isLaserType(p.type))
         return [p]
       const targets = p.targets.filter((t) => {

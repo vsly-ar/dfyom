@@ -68,6 +68,7 @@ import {
   type FieldKind,
   type GeneralTolerance,
   type Line,
+  type Mark,
   type LineDepth,
   type LinePath,
   type Point,
@@ -285,6 +286,13 @@ const pocketParams = {
   through: z.boolean().optional().describe('Cut through; depth kept, unused'),
   slope: SlopeArg,
   reliefs: ReliefsArg.nullable().optional(),
+}
+/** DF234 LZ7: a mark (docs/modes/design-mark.md#agent-api). */
+const markParams = {
+  on: OnArg.optional(),
+  shape: ShapeArg,
+  anchor: AnchorArg.optional(),
+  fill: z.boolean().optional().describe('Fill the area with lines; default: trace the outline'),
 }
 const drillingParams = {
   on: OnArg.optional(),
@@ -2768,6 +2776,34 @@ export function lineDepthOf(
   }
 }
 
+/**
+ * DF234 LZ7: a mark, drawn by the plan's laser pass; no depth and no tool.
+ * Doc: docs/modes/design-mark.md#model
+ */
+const markSpec: KindSpec<typeof markParams, Mark> = {
+  kind: 'mark',
+  params: markParams,
+  required: ['shape'],
+  addListed: { shape: listedAs('object', 'design.pocket.add shape'), anchor: ANCHOR_LISTED },
+  updateListed: { shape: listedAs('object', 'design.pocket.add shape'), anchor: ANCHOR_LISTED },
+  build: (a, prev, { f, id, name, ops }) => ({
+    kind: 'mark',
+    id,
+    name,
+    generalTolerance: prev?.generalTolerance ?? NO_TOLERANCE,
+    on: a.on ?? prev?.on ?? defaultOn(ops),
+    // a rectangle's corners are sharp unless given: the laser has no radius to leave
+    shape: f.placedShape(
+      a.shape?.kind === 'rectangle' && a.shape.cornerRadius === undefined && a.shape.round !== true
+        ? { ...a.shape, cornerRadius: '0' }
+        : a.shape,
+      a.anchor,
+      prev?.shape,
+    ),
+    fill: a.fill ?? prev?.fill ?? false,
+  }),
+}
+
 const KIND_SPECS = {
   facing: facingSpec,
   pocket: pocketSpec,
@@ -2775,6 +2811,7 @@ const KIND_SPECS = {
   profile: profileSpec,
   chamfer: chamferSpec,
   line: lineSpec,
+  mark: markSpec,
 } as const
 
 type AnyParamKey =
@@ -2795,8 +2832,9 @@ export const OPERATION_UPDATE_ARGS = {
   // not re-pointed from a plan; `depth` shares the other kinds')
   ...Object.fromEntries(
     Object.values(KIND_SPECS)
-      // a Line's `paths` and `{ start, end }` are not edited from a plan (its `depth` string is)
-      .filter((spec) => spec.kind !== 'chamfer' && spec.kind !== 'line')
+      // a Line's `paths` and `{ start, end }` are not edited from a plan (its `depth` string is);
+      // a mark's `fill` neither (its shape shares the pocket's args; tools/list budget)
+      .filter((spec) => spec.kind !== 'chamfer' && spec.kind !== 'line' && spec.kind !== 'mark')
       .flatMap((spec) =>
         Object.entries(spec.params).map(([k, schema]) => [k, (schema as z.ZodType).optional()]),
       ),
@@ -2852,6 +2890,8 @@ export const DESIGN_COMMANDS: readonly AnyCommand[] = [
   ...kindCommands(profileSpec),
   ...kindCommands(chamferSpec, true),
   ...kindCommands(lineSpec, true),
+  // a mark has no tool (docs/modes/design-mark.md#model)
+  ...kindCommands(markSpec, true),
   operationRemove,
   operationMove,
   partEvaluate,

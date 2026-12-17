@@ -26,6 +26,8 @@ export interface AddItem {
   readonly icon: IconName
   /** The design command it sends. */
   readonly command: string
+  /** DF234 LZ7: the laser does it (a Laser chip beside the item). */
+  readonly laser?: true
 }
 
 /** In this order on every surface: operations, then features. */
@@ -35,6 +37,14 @@ export const ADD_ITEMS: readonly AddItem[] = [
   { id: 'profile', group: 'operations', icon: 'profile', command: 'design.profile.add' },
   { id: 'drilling', group: 'operations', icon: 'drilling', command: 'design.drilling.add' },
   { id: 'line', group: 'operations', icon: 'groove', command: 'design.line.add' },
+  // DF234 LZ7: drawn by the laser (docs/modes/design-mark.md#ui); its row and item show a Laser chip
+  {
+    id: 'mark',
+    group: 'operations',
+    icon: 'pass-laserLine',
+    command: 'design.mark.add',
+    laser: true,
+  },
   { id: 'hole', group: 'features', icon: 'hole-counterbore', command: 'design.hole.add' },
   // EB2 (proposal-edge-finishes.md § Entry points): an edge break, its edges added in its inspector
   { id: 'chamfer', group: 'features', icon: 'chamfer', command: 'design.edgeBreak.add' },

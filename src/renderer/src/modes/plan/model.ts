@@ -1022,6 +1022,9 @@ export function shownStrategyKeys(
         return key !== 'rampAngle' || entry !== 'plunge'
       case 'facing':
         return key !== 'floorAllowance' || resolved['floorAllowance'] !== undefined
+      case 'mark':
+        // DF234 LZ7: only its laser pass's (shown with the pass)
+        return false
     }
   }
   return STRATEGY_KEYS[kind].filter((k) => !LASER_ONLY.has(k) && applies(k))

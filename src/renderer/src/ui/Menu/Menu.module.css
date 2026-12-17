@@ -140,6 +140,11 @@
   color: var(--text-muted);
 }
 
+.badge {
+  margin-left: auto;
+  display: inline-flex;
+}
+
 .kbd {
   margin-left: auto;
   font: var(--text-xs) var(--font-mono);

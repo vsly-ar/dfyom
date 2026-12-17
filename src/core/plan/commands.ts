@@ -2392,7 +2392,7 @@ const operationList = defineQuery({
     operations: z.array(
       z.object({
         id: PlanRecordIdSchema,
-        kind: z.enum(['facing', 'pocket', 'drilling', 'profile', 'chamfer', 'line']),
+        kind: z.enum(['facing', 'pocket', 'drilling', 'profile', 'chamfer', 'line', 'mark']),
         designOperationIds: z.array(OperationIdSchema),
         passes: z
           .array(z.string())

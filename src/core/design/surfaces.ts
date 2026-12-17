@@ -484,7 +484,13 @@ export const surfaceOfReference = (ref: string): string => ref.replace(/\.[xyz](
 export function operationReferences(op: Operation): AppResult<OperationReference[]> {
   const out: OperationReference[] = []
   // a facing's or profile's `on` is a stock face: always there, and removed by a facing itself
-  if (op.kind === 'pocket' || op.kind === 'drilling' || op.kind === 'chamfer' || op.kind === 'line')
+  if (
+    op.kind === 'pocket' ||
+    op.kind === 'drilling' ||
+    op.kind === 'chamfer' ||
+    op.kind === 'line' ||
+    op.kind === 'mark'
+  )
     out.push({ param: 'on', reference: op.on, surface: op.on })
   // DF668: the surface an edge break's bevel is measured from
   if (op.kind === 'chamfer' && op.levelFrom !== undefined)

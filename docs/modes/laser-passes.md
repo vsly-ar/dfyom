@@ -6,12 +6,13 @@ Two pass types draw a design operation with the machine's laser head: `laserLine
 
 ## Model
 
-| Operation          | Pass        | Draws                                                                              |
-| ------------------ | ----------- | ---------------------------------------------------------------------------------- |
-| `line`             | `laserLine` | Its paths                                                                          |
-| `profile`          | `laserLine` | Its outline itself, not offset by a tool radius                                    |
-| `pocket`, `facing` | `laserFill` | The area without its islands; a facing without a region: the stock's whole up face |
-| Any other, a slope | –           | Not offered (a sloped floor would leave the focus)                                 |
+| Operation            | Pass                                      | Draws                                                                                                                  |
+| -------------------- | ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `line`               | `laserLine`                               | Its paths                                                                                                              |
+| `profile`            | `laserLine`                               | Its outline itself, not offset by a tool radius                                                                        |
+| `pocket`, `facing`   | `laserFill`                               | The area without its islands; a facing without a region: the stock's whole up face                                     |
+| `mark` (Design, LZ7) | `laserLine` or `laserFill`, by its `fill` | Its outline or open paths, or its area; the operation's only pass, kept ([design-mark.md § Plan](design-mark.md#plan)) |
+| Any other, a slope   | –                                         | Not offered (a sloped floor would leave the focus)                                                                     |
 
 - **Stored:** the pass with its type and params, nothing else. At most one per operation; no tool, no feeds row.
 - **In the machining view** (`machiningDTO` → `expandLasers`) each enabled one is an operation of the laser's lane, with `laser: LaserWork`: `<op>_laserFill` beside the cut, or the operation itself instead of it. Like a mark it is in `setup.operations` but not in `LoadedPlan.operations`, so no tool run, stock or milled toolpath depends on it.

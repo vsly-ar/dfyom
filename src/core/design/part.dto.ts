@@ -394,6 +394,21 @@ export const LineDtoSchema = z.object({
   angle: quantityDto('angle').optional(),
 })
 
+/**
+ * A mark (DF234 LZ7): shapes or text drawn on a face by the machine's laser, removing nothing: the
+ * shape's outline or open paths, or (`fill`) its area hatched. No depth, no tool; how the beam
+ * draws it (power, speed, passes, line interval) is the plan's laser pass.
+ * Doc: docs/modes/design-mark.md#model
+ */
+export const MarkDtoSchema = z.object({
+  kind: z.literal('mark'),
+  ...common,
+  on: SurfaceIdSchema,
+  shape: OperationShapeDtoSchema,
+  /** Fill the shape's area with lines; absent = trace its outline (or open paths). */
+  fill: z.literal(true).optional(),
+})
+
 export const OperationDtoSchema = z.discriminatedUnion('kind', [
   FacingDtoSchema,
   PocketDtoSchema,
@@ -401,6 +416,7 @@ export const OperationDtoSchema = z.discriminatedUnion('kind', [
   ProfileDtoSchema,
   ChamferDtoSchema,
   LineDtoSchema,
+  MarkDtoSchema,
 ])
 export type OperationDTO = z.output<typeof OperationDtoSchema>
 export type OperationKind = OperationDTO['kind']

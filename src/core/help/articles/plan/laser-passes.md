@@ -8,6 +8,8 @@ A laser pass draws a line or fills an area with the machine's [[laser-head]]. It
 
 **Add pass** offers them in the group **Laser** when the plan's machine has a laser head.
 
+A Design [[mark]] is always drawn by the laser: its pass is a laser line or a laser fill, by its **Fill**, and cannot be removed.
+
 ## Laser line
 
 For a line or an outline. The laser draws it on the surface **instead** of the cut: adding the pass switches the cutting pass off, and switching the cutting pass on again switches the laser off. When another operation starts from that cut, the cut cannot be left out, and a finding says so.

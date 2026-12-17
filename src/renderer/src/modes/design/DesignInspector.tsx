@@ -813,7 +813,14 @@ function OperationInspector({
 
   return (
     <div className={styles['inspector']}>
-      <PanelHeader title={op.name} itemId={op.id} />
+      <PanelHeader
+        title={op.name}
+        itemId={op.id}
+        // DF234 LZ7: the laser draws a mark (design-mark.md § UI)
+        {...(op.kind === 'mark'
+          ? { meta: <StatusChip tone="laser">{t.mark.laser}</StatusChip> }
+          : {})}
+      />
       <div className={styles['fields']}>
         {summary ? (
           <ErrorMessage
@@ -827,7 +834,12 @@ function OperationInspector({
         <CutField part={part} id={op.id} />
         {/* edge chamfers E3: the chamfers breaking this operation's edge, each selects it */}
         <ChamferedByLine part={part} op={op} />
-        <OperationFields ctx={ctx} tool={<ToolField part={part} op={op} warnings={opWarnings} />} />
+        <OperationFields
+          ctx={ctx}
+          {...(op.kind === 'mark'
+            ? {}
+            : { tool: <ToolField part={part} op={op} warnings={opWarnings} /> })}
+        />
         {unplaced.length > 0 ? (
           <WarningList
             labels={warningLabels}

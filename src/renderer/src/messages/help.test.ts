@@ -391,6 +391,7 @@ describe('help tips (DF229)', () => {
         tips: D.inspector.tips,
         label: labelOf(D.inspector, {
           facingDepth: D.inspector.depth,
+          markFill: D.inspector.mark.fill,
           drillDepth: D.inspector.depth,
           profileThrough: D.inspector.through,
           position: 'Position',

@@ -358,6 +358,9 @@ export function lockableFields(kind: OperationKind): readonly FeedField[] {
     case 'drilling':
     case 'chamfer':
       return ['spindleSpeed', 'feedRate']
+    case 'mark':
+      // DF234 LZ7: no spindle (the laser's power and speed are its pass's)
+      return []
   }
 }
 
@@ -570,6 +573,9 @@ function engagementOf(
         : i.tool.type === 'taperedBallEndMill'
           ? { kind: 'taper', depth: i.chamferDepth ?? 0 }
           : { kind: 'slot' }
+    case 'mark':
+      // DF234 LZ7: never asked (a mark has no tool); a slot keeps the type total
+      return { kind: 'slot' }
   }
 }
 

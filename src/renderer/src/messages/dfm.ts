@@ -235,9 +235,19 @@ const TEXT: Readonly<Record<DfmWarningCode, Render>> = {
       ? `The ${String(p['tool'])} leaves material uncut in ${num(p['pieces'])} places narrower than the tool.`
       : `The ${String(p['tool'])} leaves material uncut in a neck narrower than the tool.`,
   'dfm.shapeOutsideFace': (p, L) =>
-    p['wholly'] === true
-      ? 'The shape lies outside the stock face, so the pocket cuts nothing.'
-      : `The shape reaches ${L(p['by'])} outside the stock face at the ${list(((p['sides'] as readonly string[] | undefined) ?? []).map((s) => SIDE[s] ?? s))}: an open-sided pocket.`,
+    // DF234 LZ7: a mark's
+    p['mark'] === true
+      ? p['wholly'] === true
+        ? 'The mark lies outside the stock face, so the laser draws nothing.'
+        : `The mark reaches ${L(p['by'])} outside the stock face at the ${list(((p['sides'] as readonly string[] | undefined) ?? []).map((s) => SIDE[s] ?? s))}: only the part on the stock is drawn.`
+      : p['wholly'] === true
+        ? 'The shape lies outside the stock face, so the pocket cuts nothing.'
+        : `The shape reaches ${L(p['by'])} outside the stock face at the ${list(((p['sides'] as readonly string[] | undefined) ?? []).map((s) => SIDE[s] ?? s))}: an open-sided pocket.`,
+  // DF234 LZ7: docs/modes/design-mark.md#checks-dfm
+  'dfm.markCutAway': (p, _L, name) =>
+    `${typeof p['by'] === 'string' ? name.item(p['by']) : 'Another operation'} cuts away the surface under this mark: draw it on that floor instead.`,
+  'dfm.markFillOpen': () =>
+    'Open paths have no area to fill, so the laser draws nothing: set Fill to Outline.',
   'dfm.shapeHeavy': (p) =>
     `This shape has ${num(p['chords'])} segments after flattening, so the part updates more slowly.`,
   // DF122: a roughing tool that is not larger than its pocket's skips nothing
@@ -642,6 +652,8 @@ export const DFM_TITLES: Readonly<Record<DfmWarningCode, string>> = {
   'dfm.restMaterial': 'Material left uncut',
   'dfm.shapeOutsideFace': 'Shape outside the face',
   'dfm.shapeHeavy': 'Heavy shape',
+  'dfm.markCutAway': 'Mark cut away',
+  'dfm.markFillOpen': 'Nothing to fill',
   'dfm.roughingNoGain': 'Roughing gains nothing',
   'dfm.holeCustomSize': 'Size differs from the table',
   'dfm.countersinkStepped': 'Stepped countersink',

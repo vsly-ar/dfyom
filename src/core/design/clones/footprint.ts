@@ -135,6 +135,9 @@ export function sourceFootprint(
         const half = grooveWidth(op.cutter, lineMaxDepth(op)) / 2
         return op.paths.flatMap((p) => shapePart(p, half, port))
       }
+      case 'mark':
+        // DF234 LZ7: what the laser draws (no width)
+        return op.shapes.flatMap((p) => shapePart(p, 0, port))
     }
   })
 }

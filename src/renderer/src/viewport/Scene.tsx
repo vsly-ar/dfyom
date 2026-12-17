@@ -76,6 +76,8 @@ export interface SceneProps {
   loopPick?: LoopPickView | null
   /** Finding markers: solid `--warning` rings over everything (edge chamfers E3). */
   findings?: readonly OutlineLoop[] | null
+  /** DF234 LZ7: Design marks, `--laser` lines on their faces (never picked). */
+  laserMarks?: readonly OutlineLoop[] | null
   hovered?: string | null
   /** Construction surfaces' dashed outlines, pickable in pick mode (DF118 V3). */
   construction?: readonly ConstructionOverlay[] | null
@@ -316,6 +318,9 @@ export function Scene(props: SceneProps): React.JSX.Element {
         {props.loopPick ? <EdgePick3d view={props.loopPick} palette={palette} /> : null}
         {props.findings && props.findings.length > 0 ? (
           <FindingRings loops={props.findings} colour={palette.warning} />
+        ) : null}
+        {props.laserMarks && props.laserMarks.length > 0 ? (
+          <FindingRings loops={props.laserMarks} colour={palette.laser} tag="laserMarks" />
         ) : null}
         {props.guide ? <GuideLoops loops={props.guide} colour={palette.edge} /> : null}
         {frame ? <FrameAxes frame={frame} palette={palette} /> : null}
@@ -637,15 +642,18 @@ function PickEdges({ view, colour: c }: { view: PickEdgesView; colour: Rgb }): R
 function FindingRings({
   loops,
   colour: c,
+  tag = 'findingRings',
 }: {
   loops: readonly OutlineLoop[]
   colour: Rgb
+  /** The group's `userData` key (tests find the layer by it). */
+  tag?: string
 }): React.JSX.Element {
   const invalidate = useThree((s) => s.invalidate)
   useEffect(() => invalidate(), [loops, invalidate])
   const warning = useMemo(() => colour(c), [c])
   return (
-    <group userData={{ findingRings: true }}>
+    <group userData={{ [tag]: true }}>
       {loops
         .filter((l) => l.length >= 2)
         .map((l, i) => (

@@ -511,7 +511,19 @@ export const lineDeepest = (d: LineDepth, through = 0): number => {
 export const isThroughLine = (op: Operation | undefined): op is Line =>
   op?.kind === 'line' && op.depth.kind === 'through'
 
-export type Operation = Facing | Pocket | Drilling | Profile | Chamfer | Line
+/**
+ * A mark (DF234 LZ7): a shape drawn on a face by the machine's laser, removing nothing: its
+ * outline (or open paths) traced, or (`fill`) its area hatched. No depth and no tool (`tool` stays
+ * None); the plan's laser pass sets how the beam draws it.
+ * Doc: docs/modes/design-mark.md#model
+ */
+export interface Mark extends Common {
+  readonly kind: 'mark'
+  readonly shape: Shape
+  readonly fill: boolean
+}
+
+export type Operation = Facing | Pocket | Drilling | Profile | Chamfer | Line | Mark
 
 /**
  * The diameter of the circular edge a chamfer can bevel (design-v0.4.md rule `chamferEdge`): the
@@ -676,6 +688,7 @@ export const ID_PREFIX: Record<OperationKind, string> = {
   profile: 'profile',
   chamfer: 'chamfer',
   line: 'line',
+  mark: 'mark',
 }
 
 /** Display name of an operation kind (default `name`, command titles). */
@@ -686,6 +699,7 @@ export const KIND_LABEL: Record<OperationKind, string> = {
   profile: 'Profile',
   chamfer: 'Chamfer',
   line: 'Line',
+  mark: 'Mark',
 }
 
 // ── fields ────────────────────────────────────────────────────────────────────────────────
@@ -835,6 +849,9 @@ export function quantityParams(op: Operation): { path: string; value: Quantity }
         add('depth.max', op.depth.max)
       }
       addOpt('blend', op.blend)
+      break
+    case 'mark':
+      shape(op.shape)
       break
   }
   return out
@@ -1311,6 +1328,14 @@ function parseOperation(dto: OperationDTO): AppResult<Operation> {
         ...(angle.unwrap().isSome() ? { angle: angle.unwrap().unwrap() } : {}),
       }))
     }
+    case 'mark':
+      return shapeFromDTO(dto.shape).map((shape) => ({
+        ...base,
+        kind: 'mark',
+        on: dto.on,
+        shape,
+        fill: dto.fill === true,
+      }))
   }
 }
 
@@ -1523,6 +1548,14 @@ export function operationToDTO(op: Operation): OperationDTO {
             }
           : {}),
       } as OperationDTO
+    case 'mark':
+      return {
+        kind: 'mark',
+        ...base,
+        on: op.on,
+        shape: shapeToDTO(op.shape),
+        ...(op.fill ? { fill: true } : {}),
+      } as OperationDTO
   }
 }
 
@@ -1690,7 +1723,11 @@ export function placedShapeIds(
     return op.paths.flatMap((p, i) =>
       'shapeId' in p ? [{ id: p.shapeId, path: ['paths', i, 'shapeId'] }] : [],
     )
-  if ((op.kind === 'pocket' || op.kind === 'profile') && op.shape.kind === 'named')
+  // DF234 LZ7: a mark's too
+  if (
+    (op.kind === 'pocket' || op.kind === 'profile' || op.kind === 'mark') &&
+    op.shape.kind === 'named'
+  )
     return [{ id: op.shape.shapeId, path: ['shape', 'shapeId'] }]
   // DF145: a facing's shape region
   const region = op.kind === 'facing' ? op.region : undefined

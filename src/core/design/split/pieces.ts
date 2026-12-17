@@ -7,6 +7,7 @@
  * docs/modes/split-parts.md#blanks-and-margins
  */
 import { Err, fail, Ok, type AppResult } from '../../../shared/result'
+import { markBounds } from '../placed'
 import type { Region2dPort } from '../../geometry/2d/port'
 import { regionContains } from '../../geometry/2d/measure'
 import {
@@ -409,6 +410,19 @@ function zPlan(r: ZRange, zb: number, zt: number): ZPlan | undefined {
   const depth = Math.min(r.zhi, zt) - Math.max(r.zlo, zb)
   if (r.dir === '+z') return { fromFace: r.zhi >= zt - EPS, capped: r.zlo <= zb + EPS, depth }
   return { fromFace: r.zlo <= zb + EPS, capped: r.zhi >= zt - EPS, depth }
+}
+
+/**
+ * DF234 LZ7 (DF838): a mark has no depth, so `zPlan` (which needs a cut through the band) leaves
+ * it out of every piece. It belongs to the band whose face of its direction it lies on or above:
+ * zb < z ≤ zt for `+z`, zb ≤ z < zt for `-z` (a mark on a level is the lower band's top).
+ */
+function markZPlan(r: ZRange, zb: number, zt: number): ZPlan | undefined {
+  const z = r.dir === '+z' ? r.zhi : r.zlo
+  if (r.dir === '+z' ? z <= zb + EPS || z > zt + EPS : z < zb - EPS || z >= zt - EPS)
+    return undefined
+  const fromFace = r.dir === '+z' ? z >= zt - EPS : z <= zb + EPS
+  return { fromFace, capped: false, depth: 0 }
 }
 
 /** Surfaces of piece operations whose floor (bottom, tab tops) is where the source has it. */
@@ -877,7 +891,10 @@ function mapOperation(
   const src = c.loaded.dto.operations[i]!
   const r = zRange(c, op, g)
   if (r === undefined) return Ok(undefined)
-  const z = zPlan(r, cell.band.zb, cell.band.zt)
+  const z =
+    op.kind === 'mark'
+      ? markZPlan(r, cell.band.zb, cell.band.zt)
+      : zPlan(r, cell.band.zb, cell.band.zt)
   if (z === undefined) return Ok(undefined)
   const dir = r.dir
   const delta: [number, number] =
@@ -963,6 +980,18 @@ function mapOperation(
           max: [L(u1 + delta[0]), L(v1 + delta[1])],
         },
       }
+      break
+    }
+    case 'mark': {
+      // DF234 LZ7: a mark goes to the piece that holds it whole; one across a split line is left
+      // out with a finding (docs/modes/design-mark.md#model)
+      const mb = partBounds(dir, c.W, markBounds(g as Extract<OperationGeometry, { kind: 'mark' }>))
+      if (!overlaps(cell.rect, mb)) return Ok(undefined)
+      if (!inside(mb, cell.rect) || cell.cut !== undefined) {
+        c.finding(op, `mark:${op.id}`, `${op.name} lies across a split: add it to the pieces`)
+        return Ok(undefined)
+      }
+      out = { ...base, on: on ?? base.on, shape: shiftedShape(base.shape, delta, c.units) }
       break
     }
     case 'facing':

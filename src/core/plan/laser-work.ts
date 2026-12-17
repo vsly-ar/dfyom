@@ -110,6 +110,8 @@ export function laserDrawing(
   const shapes = (geometry(plan, port)?.operations ?? []).filter((g) => ids.has(g.id))
   const lines: LaserPath[] = []
   const areas: Vec2[][][] = []
+  // DF234 LZ7: a mark's open paths (a fill has nothing to hatch there)
+  let open = 0
   for (const g of shapes) {
     const place = faceToSetup(plan, setup, g.direction)
     if (place === undefined) continue
@@ -128,7 +130,25 @@ export function laserDrawing(
       if (chain.elements.length === 0) continue
       const ring = flattenLoop(chain, 'shrink').points
       path(closed ? ring : [...ring, chain.elements.at(-1)!.b], closed)
-    } else if (g.kind === 'facing' && g.region === undefined)
+    } else if (g.kind === 'mark')
+      // DF234 LZ7: its outlines and paths traced, or its areas hatched (docs/modes/design-mark.md#plan)
+      for (const s of g.shapes) {
+        const o = shapeOutline(s)
+        if (o.kind === 'path') {
+          open++
+          const ring = flattenLoop(o.path, 'shrink').points
+          path([...ring, o.path.elements.at(-1)!.b], false)
+        } else if (work.type === 'laserLine')
+          for (const l of regionLoops(o.region)) path(flattenLoop(l, 'shrink').points, true)
+        else
+          for (const piece of inset(o.region, spot / 2, port).pieces)
+            areas.push(
+              regionLoops({ pieces: [piece] }).map((l) =>
+                flattenLoop(l, 'shrink').points.map((p) => place(p)),
+              ),
+            )
+      }
+    else if (g.kind === 'facing' && g.region === undefined)
       areas.push([[[0, 0], [size[0], 0], size, [0, size[1]]]])
     else if (g.kind === 'pocket' || g.kind === 'facing') {
       const o = g.kind === 'facing' ? shapeOutline(g.region!) : undefined
@@ -159,6 +179,15 @@ export function laserDrawing(
     }
   }
   const none = { paths: [], probe: [], step: PROBE.step }
+  if (areas.length === 0 && open > 0)
+    return {
+      ...none,
+      refusal: {
+        rule: 'fillOpen',
+        field: 'passes',
+        message: `${name}: open paths have no area to fill: trace them as an outline`,
+      },
+    }
   if (areas.length === 0) return { ...none, refusal: beside(name) }
   const rings = areas.flat()
   const { interval } = fill

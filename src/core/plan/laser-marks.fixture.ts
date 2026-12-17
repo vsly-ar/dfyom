@@ -315,3 +315,88 @@ export async function plateEtch(
     zero: (args) => s.run('plan.setup.update', { planId, setupId: etchId, ...args }),
   }
 }
+
+export interface MarkPlan {
+  readonly s: PlanSetup
+  readonly planId: string
+  /** The setup of the top: the marks' (and the pocket's with `pocket`). */
+  readonly topId: string
+  /** Plan operation by design operation id. */
+  readonly op: Readonly<Record<string, string>>
+  plan(): PlanDTO
+  findings(): ReturnType<LaserPlan['findings']>
+  /** `plan.operation.update { passes }` of one design operation's plan operation. */
+  passes(design: string, ...passes: object[]): Promise<unknown>
+}
+
+/**
+ * DF234 LZ7: Design marks on the test block (docs/modes/design-mark.md): mark1, an outline of a
+ * sharp 20 × 10 rectangle at (50, 30), and mark2, a filled Ø10 circle at (20, 20), on the top;
+ * with `pocket` a 2 mm pocket milled beside them (stickout 25). Each mark's pass takes the preset
+ * (`params` replace mark1's and add to mark2's), mark2's a 1 mm line interval.
+ */
+export async function markPlan(
+  opts: {
+    services?: Partial<Services>
+    pocket?: boolean
+    machine?: object
+    laser?: Over
+    params?: object
+  } = {},
+): Promise<MarkPlan> {
+  const s = await planSetup({
+    part: false,
+    ...(opts.services === undefined ? {} : { services: opts.services }),
+  })
+  await s.run('design.mark.add', {
+    partId: s.partId,
+    shape: { kind: 'rectangle', center: ['50', '30'], length: '20', width: '10' },
+  })
+  await s.run('design.mark.add', {
+    partId: s.partId,
+    shape: { kind: 'circle', center: ['20', '20'], diameter: '10' },
+    fill: true,
+  })
+  if (opts.pocket === true)
+    await s.run('design.pocket.add', {
+      partId: s.partId,
+      shape: { kind: 'rectangle', center: ['80', '15'], length: '20', width: '10' },
+      depth: '2',
+    })
+  await s.run('project.apply', {})
+  const { kind: _, ...values } = machineValues()
+  const laser = Object.fromEntries(
+    Object.entries({ ...laserHead(), spotSize: len('0.1'), ...opts.laser }).filter(
+      ([, v]) => v !== undefined,
+    ),
+  )
+  const machine = (await s.run('library.machine.add', {
+    values: libraryInput({ ...values, name: 'Laser router', ...opts.machine, laser }),
+  })) as { id: string }
+  const planId = await s.create({ machineLibraryItemId: machine.id })
+  const top = s.plan(planId).setups[0]!
+  const op = Object.fromEntries(
+    top.operations.flatMap((o) => o.designOperationIds.map((d) => [d, o.id])),
+  )
+  const passes = (design: string, ...passes: object[]) =>
+    s.run('plan.operation.update', { planId, planOperationId: op[design]!, passes })
+  await passes('mark1', { params: opts.params ?? { laserPreset: 'Marks' } })
+  await passes('mark2', { params: { laserPreset: 'Marks', lineInterval: '1', ...opts.params } })
+  if (opts.pocket === true)
+    await s.run('plan.operation.update', {
+      planId,
+      planOperationId: op['pocket1']!,
+      stickout: '25',
+    })
+  return {
+    s,
+    planId,
+    topId: top.id,
+    op,
+    plan: () => s.plan(planId),
+    findings: () =>
+      (s.query('plan.warning.list', { planId }) as { warnings: ReturnType<LaserPlan['findings']> })
+        .warnings,
+    passes,
+  }
+}

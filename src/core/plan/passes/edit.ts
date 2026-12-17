@@ -219,8 +219,8 @@ export function editPasses(
         insertPass(work, pass, id)
       }
     } else {
-      // neither: the operation's cutting pass
-      pass = work.find((p) => isCutType(p.type) && own(p))
+      // neither: the operation's cutting pass (DF234 LZ7: a mark's laser pass)
+      pass = work.find((p) => (design?.kind === 'mark' || isCutType(p.type)) && own(p))
       if (pass === undefined)
         return refused(where, 'no pass cuts the operation', [
           { path: ['passes', i], rule: 'noCutPass', message: 'name the pass by id or type' },
@@ -230,6 +230,8 @@ export function editPasses(
     const cut = isCutType(p.type)
     if (a.remove === true) {
       if (cut) return lastCut(where, i, 'remove')
+      // DF234 LZ7: a mark is drawn by its one laser pass (off: enabled false)
+      if (design?.kind === 'mark') return lastCut(where, i, 'remove')
       if (p.type === 'skin')
         return refused(where, 'a skin pass comes with the profile: switch it off instead', [
           {
@@ -241,6 +243,8 @@ export function editPasses(
       dropTarget(p)
       continue
     }
+    // DF234 LZ7: a mark is drawn by its one laser pass: it stays on (the operation switches off)
+    if (a.enabled === false && design?.kind === 'mark') return lastCut(where, i, 'enabled')
     if (a.enabled === false && cut) cutOff = i
     let at = a.enabled === false && cut ? ownCut()! : p
     if (a.separate === true && at.targets.length > 1) {

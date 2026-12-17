@@ -90,7 +90,11 @@ describe('feature UI (U1)', () => {
       within(group)
         .getAllByRole('menuitem')
         .map((i) => i.querySelector('span')?.textContent)
-    expect(labels(ops)).toEqual(['Facing', 'Pocket', 'Profile', 'Drilling', 'Line'])
+    expect(labels(ops)).toEqual(['Facing', 'Pocket', 'Profile', 'Drilling', 'Line', 'Mark'])
+    // DF234 LZ7: the laser's work wears a Laser chip, out of the item's name
+    const mark = within(ops).getByRole('menuitem', { name: 'Mark' })
+    expect(mark).toHaveTextContent('Laser')
+    expect(within(ops).getAllByText('Laser')).toHaveLength(1)
     const features = within(menu).getByRole('group', { name: 'Features' })
     // EB2: Chamfer adds an edge break (its edges from its inspector)
     expect(labels(features)).toEqual([

@@ -40,6 +40,10 @@
   color: var(--danger-text);
 }
 
+.chip[data-tone='laser'] svg {
+  color: var(--laser);
+}
+
 .chip[data-tone='busy'] {
   color: var(--text-muted);
 }

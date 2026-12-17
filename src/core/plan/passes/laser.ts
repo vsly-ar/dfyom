@@ -40,6 +40,9 @@ export function laserTypeOf(d: OperationDTO | undefined): LaserWorkType | undefi
       return d.roughing === true || d.slope !== undefined ? undefined : 'laserFill'
     case 'facing':
       return d.slope === undefined ? 'laserFill' : undefined
+    case 'mark':
+      // DF234 LZ7: its one pass (docs/modes/design-mark.md#plan)
+      return d.fill === true ? 'laserFill' : 'laserLine'
     default:
       return undefined
   }

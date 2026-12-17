@@ -2334,6 +2334,7 @@ export const planMessages = {
     profile: 'Profile',
     chamfer: 'Chamfer',
     line: 'Line',
+    mark: 'Mark',
   } satisfies Record<OperationKind, string>,
 }
 

@@ -395,6 +395,18 @@ export const LineGeometrySchema = z.object({
   walled: z.literal(true).exactOptional(),
 })
 
+/** DF234 LZ7: a mark the laser draws (docs/modes/design-mark.md#geometry): removes nothing. */
+export const MarkGeometrySchema = z.object({
+  kind: z.literal('mark'),
+  id: z.string(),
+  direction,
+  plane,
+  onZ: z.number(),
+  shapes: z.array(ShapeSchema).readonly(),
+  fill: z.literal(true).exactOptional(),
+  fillOpen: z.literal(true).exactOptional(),
+})
+
 // two chamfer shapes share `kind`: the circular one first (it needs `center`), then the loop one
 export const OperationGeometrySchema: z.ZodType<OperationGeometry> = z.union([
   z.discriminatedUnion('kind', [
@@ -404,6 +416,7 @@ export const OperationGeometrySchema: z.ZodType<OperationGeometry> = z.union([
     ProfileGeometrySchema,
     ChamferGeometrySchema,
     LineGeometrySchema,
+    MarkGeometrySchema,
   ]),
   LoopChamferGeometrySchema,
   WallChamferGeometrySchema,

@@ -160,6 +160,8 @@ export const TOOL_TYPES_FOR: Readonly<Record<Operation['kind'], readonly ToolTyp
   chamfer: ['chamferMill'],
   // engraved-patterns.md § Line operation: a V-bit (default), tapered ball, ball or flat end mill
   line: ['chamferMill', 'taperedBallEndMill', 'ballEndMill', 'flatEndMill'],
+  // DF234 LZ7: no tool, the laser draws it (docs/modes/design-mark.md#plan)
+  mark: [],
 }
 
 /** EB6: the tools of a fillet (proposal-edge-finishes.md § Toolpaths and tools). */
@@ -696,6 +698,9 @@ function reachDepth(op: Operation, i: ToolCheckInput, table: SurfaceTable): numb
       const breakthrough = i.strategy.kind === 'line' ? (i.strategy.breakthrough ?? 0) : 0
       return belowTop(table, op.on) + lineDeepest(op.depth, below + breakthrough)
     }
+    case 'mark':
+      // DF234 LZ7: no tool reaches anywhere for it
+      return 0
   }
 }
 

@@ -500,6 +500,8 @@ export function firstGeometricPath(op: OperationDTO): string {
       return 'diameter'
     case 'line':
       return 'paths.0.center.0'
+    case 'mark':
+      return 'shape.center.0'
   }
 }
 

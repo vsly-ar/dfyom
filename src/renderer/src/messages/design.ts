@@ -21,6 +21,12 @@ const at = (topic: keyof typeof DESIGN_ARTICLES, anchor: string) => ({
  * routers; the explanation is the article behind More ›.
  */
 const operationTips = {
+  /** DF234 LZ7 (design-mark.md § UI). */
+  markFill: {
+    what: 'Outline traces the shape’s edges or paths; Fill covers its area with laser lines.',
+    why: 'Power, speed, passes and the line interval are the laser pass’s, set in Plan.',
+    more: at('mark', 'fill'),
+  },
   on: {
     what: 'The [[face-target|face]] the operation starts from; depths are measured down from it.',
     more: at('face', 'on'),
@@ -207,6 +213,7 @@ export const designMessages = {
     profile: 'Profile',
     chamfer: 'Chamfer',
     line: 'Line',
+    mark: 'Mark',
   } satisfies Record<OperationKind, string>,
   add: (kind: OperationKind) =>
     ({
@@ -216,6 +223,7 @@ export const designMessages = {
       profile: 'Add profile',
       chamfer: 'Add chamfer',
       line: 'Add line',
+      mark: 'Add mark',
     })[kind],
   /** The operation list's one Add menu (v0.4 task U1: was "Add operation"). */
   addMenu: 'Add',
@@ -228,6 +236,7 @@ export const designMessages = {
     chamfer: 'Bevels edges of one face with one size: rims, outlines, holes.',
     fillet: 'Rounds over edges of one face with one radius: rims, outlines.',
     line: 'Engraves grooves along shapes with a V-bit, at a constant or changing depth.',
+    mark: 'A shape the laser draws on a face, as an outline or filled: no depth, no tool.',
     hole: 'A hole for a screw or bolt: simple, counterbored or countersunk (also in a recess), sized from the fastener.',
     pattern: 'Many copies of a cell laid on a lattice over a face, cut as one pocket.',
     engraving: 'A decorative motif of V-bit grooves over a face, from a preset or your shapes.',
@@ -1949,6 +1958,17 @@ export const designMessages = {
       cut: 'Cut',
       /** DF145: a facing's Region (design.md § Facing region). */
       region: 'Region',
+      /** DF234 LZ7: a mark's On and Fill (design-mark.md § UI). */
+      mark: 'Mark',
+    },
+    /** DF234 LZ7: a mark (docs/modes/design-mark.md#ui). */
+    mark: {
+      /** The chip of laser work: the Add item, the inspector's header. */
+      laser: 'Laser',
+      fill: 'Fill',
+      fills: { outline: 'Outline', fill: 'Fill' },
+      /** Fill on open paths (`dfm.markFillOpen`): disabled with this reason. */
+      fillOpen: 'open paths have no area to fill',
     },
     /** DF145: a facing's region (design.md § Facing region). */
     region: 'Region',
@@ -2338,6 +2358,7 @@ export const designMessages = {
         profile: 'Add profile here',
         chamfer: 'Add chamfer here',
         line: 'Add line here',
+        mark: 'Add mark here',
       })[kind],
     addHole: 'Add bolt hole here',
     /** EB7: Add › Fillet on the selected face. */

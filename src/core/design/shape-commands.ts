@@ -602,18 +602,19 @@ const shapeConvert = defineCommand({
     if (op.kind === 'line') return convertLine(draft, args.partId, loaded, op, port, shapes, ctx)
     // DF145: a facing's shape region converts as a pocket's shape
     const region = op.kind === 'facing' && op.region?.kind === 'shape' ? op.region.shape : undefined
-    if (op.kind !== 'pocket' && op.kind !== 'profile' && region === undefined)
+    if (op.kind !== 'pocket' && op.kind !== 'profile' && op.kind !== 'mark' && region === undefined)
       return fail('input.malformed', `${op.id} is a ${op.kind}, which has no shape`, {
         issues: [
           {
             path: ['operationId'],
             rule: 'operationKind',
-            message: 'must be a pocket, profile, Line or facing with a shape region',
+            message: 'must be a pocket, profile, mark, Line or facing with a shape region',
           },
         ],
         where,
       })
-    const s = op.kind === 'pocket' || op.kind === 'profile' ? op.shape : region!
+    const s =
+      op.kind === 'pocket' || op.kind === 'profile' || op.kind === 'mark' ? op.shape : region!
     if (s.kind === 'named')
       return fail('input.malformed', `${op.id} already places shape ${s.shapeId}`, {
         issues: [
@@ -683,7 +684,7 @@ const shapeConvert = defineCommand({
       mirror: false,
     }
     const placed: Operation =
-      op.kind === 'pocket' || op.kind === 'profile'
+      op.kind === 'pocket' || op.kind === 'profile' || op.kind === 'mark'
         ? { ...op, shape: named }
         : op.kind === 'facing'
           ? { ...op, region: { kind: 'shape', shape: named } }

@@ -27,6 +27,8 @@ export interface MenuItem {
   onSelect: () => void
   icon?: ReactNode
   shortcut?: string
+  /** A chip at the end of the item (DF234 LZ7: Add › Mark's Laser), after the label. */
+  badge?: ReactNode
   danger?: boolean
   disabled?: boolean
   /**
@@ -390,6 +392,11 @@ function Item({ p, item }: { p: Parts; item: MenuItem }): React.JSX.Element {
           </span>
         ) : null}
       </span>
+      {item.badge !== undefined ? (
+        <span className={styles['badge']} aria-hidden="true">
+          {item.badge}
+        </span>
+      ) : null}
       {item.shortcut ? <kbd className={styles['kbd']}>{item.shortcut}</kbd> : null}
       {item.checked === true ? (
         <span className={styles['check']} aria-hidden="true">

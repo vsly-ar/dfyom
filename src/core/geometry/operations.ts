@@ -353,6 +353,9 @@ function build(
       return general(op, context).andThen((c) => shapeProfile(op, stock, c))
     case 'line':
       return lineSolids(op)
+    case 'mark':
+      // DF234 LZ7: removes nothing (evaluatePart leaves it out)
+      return Ok(result(op.id, new Table(), { removal: [] }))
   }
 }
 

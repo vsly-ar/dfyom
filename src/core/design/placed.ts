@@ -99,11 +99,14 @@ function outline(g: OperationGeometry, stock: StockGeometry): Bounds2 {
         ],
       }
     }
+    case 'mark':
+      // DF234 LZ7: what the laser draws
+      return markBounds(g)
   }
 }
 
 /** A placed shape's bounds in its face frame. */
-function shapeBounds(shape: Shape): Bounds2 {
+export function shapeBounds(shape: Shape): Bounds2 {
   const disc = (c: Vec2, d: number): Bounds2 => ({
     min: [c[0] - d / 2, c[1] - d / 2],
     max: [c[0] + d / 2, c[1] + d / 2],
@@ -133,6 +136,16 @@ function shapeBounds(shape: Shape): Bounds2 {
   return {
     min: [center[0] + b.min[0], center[1] + b.min[1]],
     max: [center[0] + b.max[0], center[1] + b.max[1]],
+  }
+}
+
+/** DF234 LZ7: the bounds of what a mark draws, face frame. */
+export function markBounds(g: Extract<OperationGeometry, { kind: 'mark' }>): Bounds2 {
+  const bs = g.shapes.map(shapeBounds)
+  if (bs.length === 0) return { min: [0, 0], max: [0, 0] }
+  return {
+    min: [Math.min(...bs.map((b) => b.min[0])), Math.min(...bs.map((b) => b.min[1]))],
+    max: [Math.max(...bs.map((b) => b.max[0])), Math.max(...bs.map((b) => b.max[1]))],
   }
 }
 
@@ -177,6 +190,9 @@ function depthRange(g: OperationGeometry, stock: StockGeometry): readonly [numbe
       ]
     case 'line':
       return [g.onZ - lineMaxDepth(g), g.onZ]
+    case 'mark':
+      // removes nothing: the surface it is drawn on
+      return [g.onZ, g.onZ]
   }
 }
 

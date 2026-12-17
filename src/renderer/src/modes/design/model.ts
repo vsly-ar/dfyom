@@ -355,6 +355,12 @@ export function addArgs(
     case 'line':
       // its paths are the part's shapes (useAddOperation picks or makes one)
       return {}
+    case 'mark':
+      // DF234 LZ7: a 20 × 10 mm (3/4 × 1/2") outline in the middle (sharp corners by default)
+      return {
+        shape: anchoredRectangle([x / 2, y / 2], [20, 10], anchor, units),
+        anchor,
+      }
   }
 }
 

@@ -182,8 +182,8 @@ export const PASS_FIELDS: {
   skin: { profile: SKIN },
   // planned as a witness mark's chamfer-kind operation, without a tool
   laserMark: { chamfer: LASER_MARK },
-  laserLine: { line: LASER_LINE, profile: LASER_LINE },
-  laserFill: { pocket: LASER_FILL, facing: LASER_FILL },
+  laserLine: { line: LASER_LINE, profile: LASER_LINE, mark: LASER_LINE },
+  laserFill: { pocket: LASER_FILL, facing: LASER_FILL, mark: LASER_FILL },
 }
 
 /** The strategy keys a pass type owns in an operation of `kind`. */

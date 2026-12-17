@@ -537,6 +537,44 @@ export function OperationFields({
       return <ChamferInspector ctx={ctx} level={level} tool={toolGroup} />
     case 'line':
       return <LineInspector ctx={ctx} level={level} tool={toolGroup} />
+    case 'mark': {
+      // DF234 LZ7 (design-mark.md § UI): the shape, its face and Outline | Fill; no tool, no depth
+      const named = op.shape.kind === 'named' ? op.shape.shapeId : undefined
+      const open = isOpenNamed(ctx.part.dto.shapes?.find((x) => x.id === named))
+      const mk = t.mark
+      return (
+        <>
+          <ShapeGroup ctx={ctx} level={level} />
+          {g(
+            t.groups.mark,
+            <>
+              <OnField ctx={ctx} />
+              <Field
+                label={mk.fill}
+                kind="toggle"
+                messages={messagesAt(ctx, 'fill')}
+                readOnly={ctx.readOnly}
+                info={tips.markFill}
+              >
+                <SegmentedControl<'outline' | 'fill'>
+                  label={mk.fill}
+                  options={(['outline', 'fill'] as const).map((v) => ({
+                    value: v,
+                    label: mk.fills[v],
+                    ...(v === 'fill' && open && op.fill !== true
+                      ? { disabled: true, fullLabel: `${mk.fills.fill}: ${mk.fillOpen}` }
+                      : {}),
+                  }))}
+                  value={op.fill === true ? 'fill' : 'outline'}
+                  disabled={ctx.readOnly}
+                  onValueChange={(v) => ctx.send({ fill: v === 'fill' }, 'fill')}
+                />
+              </Field>
+            </>,
+          )}
+        </>
+      )
+    }
     default:
       return null
   }

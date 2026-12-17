@@ -29,6 +29,8 @@ const RANK: Record<OperationKind, number> = {
   // engraving after the pockets, before the profiles free the part (engraved-patterns.md § Toolpath)
   line: 3,
   profile: 4,
+  // DF234 LZ7: a mark is drawn by the laser after the setup's cuts (laser-passes.md § Order)
+  mark: 5,
 }
 
 /** The operation id owning a surface id (`facing1.floor` → `facing1`); stock surfaces: none. */

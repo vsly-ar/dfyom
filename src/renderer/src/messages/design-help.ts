@@ -20,6 +20,7 @@ const OPERATIONS = {
   drilling: { article: 'drilling' },
   chamfer: { article: 'chamfer' },
   line: { article: 'line-operation' },
+  mark: { article: 'mark' },
   tool: { article: 'tool-choice' },
   face: { article: 'face-target' },
   tabs: { article: 'tabs' },

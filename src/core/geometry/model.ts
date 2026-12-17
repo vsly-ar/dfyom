@@ -327,6 +327,7 @@ export type OperationGeometry = FacePlacement &
     | LoopChamferFields
     | WallChamferFields
     | LineFields
+    | MarkFields
   )
 
 /** The onion skin of a through profile (mm). docs/modes/onion-skin.md#model */
@@ -416,6 +417,29 @@ interface LineFields {
 }
 
 export type LineGeometry = FacePlacement & LineFields
+
+/**
+ * DF234 LZ7: a mark, drawn by the laser on the `on` face at `onZ`; it removes nothing, so the
+ * solid, the checks of cuts and the material bands leave it out. `shapes` are placed in the face
+ * frame: closed contours (a region) or open paths (single-line text). `fill`: the area is hatched
+ * (only when the shapes have one); `fillOpen`: fill was asked of open paths, which are traced.
+ * Doc: docs/modes/design-mark.md#model
+ */
+interface MarkFields {
+  readonly kind: 'mark'
+  readonly id: string
+  readonly onZ: number
+  readonly shapes: readonly Shape[]
+  readonly fill?: true
+  readonly fillOpen?: true
+}
+
+export type MarkGeometry = FacePlacement & MarkFields
+
+/** Whether the operation removes material (every kind but a mark). */
+export const removesMaterial = (
+  op: OperationGeometry,
+): op is Exclude<OperationGeometry, { kind: 'mark' }> => op.kind !== 'mark'
 
 /**
  * v0.4: a cone frustum at the mouth of `edgeOf` (an earlier drilling, circle pocket or inside
@@ -830,6 +854,9 @@ export const DFM_WARNING_CODES = [
   // shapes (v0.3): docs/modes/design-v0.3.md#dfm-checks-for-shapes
   'dfm.restMaterial',
   'dfm.shapeOutsideFace',
+  // DF234 LZ7: a mark (docs/modes/design-mark.md#checks-dfm)
+  'dfm.markCutAway',
+  'dfm.markFillOpen',
   'dfm.shapeHeavy',
   // roughing passes (DF122): docs/modes/roughing.md#tool-automatic-or-the-users-choice
   'dfm.roughingNoGain',
