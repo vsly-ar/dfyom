@@ -126,10 +126,33 @@ const WORKHOLDING_VALUES_HELP =
 const LASER_HELP =
   'Laser beside the spindle: name, power (W), wavelength (nm), spotSize?, offset? {x, y} (beam minus spindle axis), focusBelowNose?, focusDistance?, control? {maxS, minS}, wiring? sharedPwm/ownOutput, separateSignalConfirmed?, airAssist? M8/M7, pointer?, presets? [{name, power (30%), speed, passes, materialClass?, finish?, lineInterval?, angle?, zStepPerPass?, airAssist?}]'
 
+/**
+ * Fields set in Run or the Library window, hardly by an agent, in words on the add tool as `laser`
+ * (DF234 before LZ7: room in tools/list, llm-api.md#schemas); the full schema validates them.
+ */
+const MACHINE_FIELDS_HELP = {
+  probe:
+    'kind zPlate/xyzPlate/tool/3d, wallOffsetX?, wallOffsetY?, tipDiameter?, fastFeed?, slowFeed?, retract?, carriage3d? (3D probe on Z carriage)',
+  workArea: 'Marked reachable extents (MPos), set in Run: x?/y?/z? {min?, max?}',
+  toolChange: 'G53 {z?, x?, y?}, x with y; unset = Z travel top over touch-off spot',
+  toolSetter: 'Tool setter spot {x, y}, machine X/Y',
+  holder:
+    'Collet nut and spindle body: preset? er11/er11Mini/er16/er16Mini/er20/er20Mini/trimRouter/plungeRouter (fills the rest), nutDiameter?, nutLength? (nose to body), bodyDiameter?, maxShank?',
+  bed: "Bed bolt holes from the travel's left/front ends: grids [{at [x, y], pitch [x, y], count [nx, ny]}], extra? [[x, y]], omit? [labels], holeDiameter, thread?, inserts?, bolt {headDiameter, headHeight}",
+  laser: LASER_HELP,
+} as const
+
 /** The machine's input schema as the add tool lists it. */
 const listedMachineValues = (values: z.ZodType): z.ZodType =>
   values instanceof z.ZodObject
-    ? values.extend({ laser: z.looseObject({}).optional().describe(LASER_HELP) })
+    ? values.extend(
+        Object.fromEntries(
+          Object.entries(MACHINE_FIELDS_HELP).map(([k, help]) => [
+            k,
+            z.looseObject({}).optional().describe(help),
+          ]),
+        ),
+      )
     : values
 
 /** `update` and `remove` refuse a built-in item (workholding-library.md#built-in-items). */

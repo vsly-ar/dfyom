@@ -7,7 +7,15 @@ import { expectOk } from '../../shared/testing/result'
 import { parseArgs } from '../commands/args'
 import { toolDescriptor } from '../commands/json-schema'
 import { createAppScopeRegistry, createProjectRegistry } from '../commands/registry'
+import { BedDtoSchema, BedGridDtoSchema } from '../library/bed.dto'
+import { HOLDER_PRESET_IDS, HolderDtoSchema } from '../library/holder.dto'
 import { LaserDtoSchema, LaserPresetDtoSchema } from '../library/laser.dto'
+import {
+  PROBE_KINDS,
+  ProbeDtoSchema,
+  ToolChangeDtoSchema,
+  ToolSetterDtoSchema,
+} from '../library/machine.dto'
 import { SESSION_TOOLS } from './session'
 import {
   buildAgentTools,
@@ -627,18 +635,49 @@ describe('agent tools', () => {
           expect(refused.isErr(), def.name).toBe(true)
           continue
         }
-        // a machine's laser: in words on the add, every other field in full (the budget)
+        // a machine's laser, probe, work area, tool change and setter spot, holder and bed: in
+        // words on the add, every other field in full (the budget; before LZ7)
         if (def.name === 'library.machine.add') {
           const fields = (listed[key] as JsonObject)['properties'] as Record<string, JsonObject>
           const all = (full[key] as JsonObject)['properties'] as JsonObject
           expect(Object.keys(fields)).toEqual(Object.keys(all))
-          expect(fields['laser']?.['properties']).toBeUndefined()
-          const words = String(fields['laser']?.['description'])
-          const laser = LaserDtoSchema.shape
-          for (const f of [...Object.keys(laser), ...Object.keys(LaserPresetDtoSchema.shape)])
-            expect(words, f).toContain(f)
-          const refused = parseArgs(def.args, { values: { laser: { bogusKey: 1 } } }, def.name)
-          expect(refused.isErr()).toBe(true)
+          const inWords: Record<string, readonly string[]> = {
+            laser: [
+              ...Object.keys(LaserDtoSchema.shape),
+              ...Object.keys(LaserPresetDtoSchema.shape),
+            ],
+            probe: [...Object.keys(ProbeDtoSchema.shape), ...PROBE_KINDS],
+            workArea: ['x?', 'y?', 'z?', 'min?', 'max?'],
+            toolChange: Object.keys(ToolChangeDtoSchema.shape),
+            toolSetter: Object.keys(ToolSetterDtoSchema.shape),
+            holder: [...Object.keys(HolderDtoSchema.shape), ...HOLDER_PRESET_IDS],
+            bed: [
+              ...Object.keys(BedDtoSchema.shape),
+              ...Object.keys(BedGridDtoSchema.shape),
+              ...Object.keys(BedDtoSchema.shape.bolt.shape),
+            ],
+          }
+          for (const [field, names] of Object.entries(inWords)) {
+            expect(fields[field]?.['properties'], field).toBeUndefined()
+            const words = String(fields[field]?.['description'])
+            for (const f of names) expect(words, `${field}.${f}`).toContain(f)
+            // the full shape still validates what an agent passes
+            // (an object the words accept and the full shape refuses: a wrong kind of value)
+            const bad =
+              field === 'workArea'
+                ? { x: 'far' }
+                : field === 'holder'
+                  ? { preset: 'er99' }
+                  : { bogusKey: 1 }
+            const refused = parseArgs(def.args, { values: { [field]: bad } }, def.name)
+            expect(refused.isErr(), field).toBe(true)
+            expect(
+              refused
+                .unwrapErr()
+                .issues.some((i) => i.path.join('.').startsWith(`values.${field}`)),
+              field,
+            ).toBe(true)
+          }
           continue
         }
         // a text's args: the primer says what they take (the budget, text.md#agent-api)
