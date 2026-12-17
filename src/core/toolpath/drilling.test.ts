@@ -363,6 +363,28 @@ describe('generateDrilling', () => {
     it('a tool too big for the allowance plunges at the centre and the lap takes the rest', () => {
       // Ø 6.2 with Ø 6: 0.1 of room for a 0.2 allowance
       const tp = lapped(6.2, 6, 0.2, 2).unwrap()
+      // DF159: a wall radius of 0.1 < R/4 laps in turns of the stepdown, not of 2π·0.1·tan 3°
+      // (7 mm in 4 turns, not 213), each held by the plunge rate
+      const turns = fed(tp, 'finish').reduce(
+        (a, { from, move }) =>
+          move.kind === 'arc' && move.to[2] < from[2] - 1e-9
+            ? a + Math.abs(arcSweep(from, move)) / (2 * Math.PI)
+            : a,
+        0,
+      )
+      expect(Math.round(turns)).toBe(4)
+      expect(
+        violations(tp, {
+          feedRate: 600,
+          plungeRate: 150,
+          rampAngle: 89.9,
+          verticalAtMostPlunge: true,
+          retractZ: 1.5,
+          clearanceZ: 10,
+          targetZ: -7.5,
+          contains: (p) => p[2] > -0.5 + 1e-9 || (p[2] >= -7.5 - 1e-9 && r(p) <= 0.1 + 1e-9),
+        }),
+      ).toEqual([])
       expect(Math.max(...fed(tp, 'rough').map((s) => r(s.move.to)))).toBeCloseTo(0, 9)
       for (const s of fed(tp, 'finish').filter((x) => r(x.move.to) > 1e-6))
         expect(r(s.move.to)).toBeCloseTo(0.1, 9)

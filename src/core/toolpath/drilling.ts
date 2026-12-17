@@ -242,7 +242,11 @@ export function generateDrilling(
     )
     for (const s of slope(Array<Seg>(turns).fill(circle), top, full)) b.seg(s, feed, 'ramp')
   }
-  for (const s of flat([circle], full)) b.seg(s, arcFeed, 'cut')
+  // a plunge has no circle at the bottom: one under HELIX_MIN_RADIUS (0 for a tool too big for a
+  // lap's allowance) would be a degenerate arc, a full turn about its own start
+  if (radius >= HELIX_MIN_RADIUS) {
+    for (const s of flat([circle], full)) b.seg(s, arcFeed, 'cut')
+  }
   b.line(at(c, full), cutting.feedRate, 'leadOut')
   if (st.finish !== undefined && wall - radius > EPSILON) {
     // FR2: the lap (docs/modes/fits.md#bores-fr2): up the roughed bore's axis, then a helix at
@@ -262,10 +266,12 @@ export function generateDrilling(
     b.rapid(at(lapStart, retract), 'traverse')
     b.line(at(lapStart, top), cutting.plungeRate, 'approach')
     // at most `stepdown` per turn and no steeper at the wall than the bore's helix (`rampAngle`)
-    const lapPitch = Math.min(
-      st.finish.stepdown,
-      lapTurn * Math.tan((st.rampAngle * Math.PI) / 180),
-    )
+    // DF159: below R/4 at the wall the angle cap does not apply (the centre is cleared, the end
+    // face meets only the allowance ring): turns of `stepdown`, held by the plunge rate
+    const lapOrbit = wall < (HELIX_PLUNGE_FRACTION * tool.diameter) / 2
+    const lapPitch = lapOrbit
+      ? st.finish.stepdown
+      : Math.min(st.finish.stepdown, lapTurn * Math.tan((st.rampAngle * Math.PI) / 180))
     const turns = Math.max(1, Math.ceil((top - full) / lapPitch - 1e-9))
     const drop = (top - full) / turns
     // its descent no faster than the plunge rate, as the roughing helix's
