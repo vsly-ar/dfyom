@@ -3024,6 +3024,7 @@ export const FINDING_TITLES: Readonly<
   'feeds.noData': { default: 'No feeds and speeds data' },
   'feeds.manyFlutes': { default: 'Too many flutes' },
   'feeds.lockInactive': { default: 'Lock inactive' },
+  'feeds.stickoutDepth': { default: 'Too deep for the stickout' },
 }
 
 /** A finding's title for a code the catalogue does not know (a newer core). */

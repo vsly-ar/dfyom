@@ -258,17 +258,18 @@ describe('a tool max feed (DF860) in the timing', () => {
   it('times the capped bit at its cap and cuts it there', async () => {
     const { s, machineId } = await lid([capped, EIGHTH, EIGHTH_LONG])
     await outline(s)
-    // at 500 mm/min the calculator's 1.9 mm stepdown still beats the 1/8" in 6 mm
-    expect(slot(s)).toBe('6.35 mm')
-    const wide = await cut(s, machineId)
+    // DF876: the cap no longer deepens the cut (before, at 500 mm/min the power stopped binding
+    // and the calculator's 1.9 mm stepdown beat the 1/8": 499.8 s against 549.5 s at 0.5.482); at
+    // the uncapped stepdown the capped 1/4" is slower than the 1/8", so the slot stays 6 mm
+    expect(slot(s)).toBe('6 mm')
+    const typed = await lid([capped, EIGHTH, EIGHTH_LONG])
+    await outline(typed.s, { slotWidth: '6.35' })
+    const wide = await cut(typed.s, typed.machineId)
     expect(wide.d).toBeCloseTo(6.35, 6)
     expect(wide.fastest).toBeLessThanOrEqual(500 + 1e-9)
-    const typed = await lid([capped, EIGHTH, EIGHTH_LONG])
-    await outline(typed.s, { slotWidth: '6' })
-    const narrow = await cut(typed.s, typed.machineId)
+    const narrow = await cut(s, machineId)
     expect(narrow.d).toBeCloseTo(3.175, 6)
-    // generated: 499.8 s against 549.5 s at 0.5.482
-    expect(wide.seconds).toBeLessThan(narrow.seconds)
+    expect(wide.seconds).toBeGreaterThan(narrow.seconds)
   }, 60_000)
 
   it('a lower cap makes it slower than the 1/8": the slot stays 6 mm', async () => {
