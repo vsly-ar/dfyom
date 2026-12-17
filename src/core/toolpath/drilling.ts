@@ -74,6 +74,10 @@ export function generateDrilling(
   if (st.cycle === 'chipBreak') issues.positive('strategy.chipBreakBack', st.chipBreakBack)
   if (st.cycle === 'helix') {
     issues.positive('strategy.helixPitch', st.helixPitch)
+    if (st.finish !== undefined) {
+      issues.nonNegative('strategy.finish.allowance', st.finish.allowance)
+      issues.positive('strategy.finish.stepdown', st.finish.stepdown)
+    }
     if (!(st.rampAngle >= 0.5 && st.rampAngle <= 30))
       issues.rule('invariant', 'strategy.rampAngle', 'range', 'rampAngle must be 0.5°–30°', {
         rampAngle: st.rampAngle,
@@ -202,18 +206,21 @@ export function generateDrilling(
   // inside-arc feed (F13, DF166), capped so the descent is never faster than the plunge rate. Below HELIX_PLUNGE_FRACTION × R the ramp angle
   // no longer applies (DF159: the turn is a plunge with an orbit), only helixPitch and the plunge
   // rate. Below HELIX_MIN_RADIUS plunge straight down instead, in steps of helixPitch.
-  const radius = (op.diameter - tool.diameter) / 2
+  // FR2: with a lap the helix leaves the allowance on the wall (ρ at the wall less it, ≥ 0: a
+  // tool too big for the allowance roughs by plunging and the lap takes the rest)
+  const wall = (op.diameter - tool.diameter) / 2
+  const radius = st.finish === undefined ? wall : Math.max(0, wall - st.finish.allowance)
   const start: Vec2 = [c[0], c[1] - radius]
-  const circle: Seg = {
-    kind: 'arc',
-    center: c,
-    radius,
-    start: -Math.PI / 2,
-    sweep: st.direction === 'climb' ? 2 * Math.PI : -2 * Math.PI,
-  }
+  const sweep = st.direction === 'climb' ? 2 * Math.PI : -2 * Math.PI
+  const circle: Seg = { kind: 'arc', center: c, radius, start: -Math.PI / 2, sweep }
   const turn = 2 * Math.PI * radius
   // DF166: the circle's feed at the tool centre keeps the planned chip at the hole wall (F13)
-  const arcFeed = insideArcFeed(cutting.feedRate, cutting.plungeRate, op.diameter, tool.diameter)
+  const arcFeed = insideArcFeed(
+    cutting.feedRate,
+    cutting.plungeRate,
+    st.finish === undefined ? op.diameter : 2 * radius + tool.diameter,
+    tool.diameter,
+  )
   b.pass('rough')
   b.rapid(at(start, heights.clearanceHeight), 'traverse')
   b.rapid(at(start, retract), 'approach')
@@ -235,6 +242,30 @@ export function generateDrilling(
   }
   for (const s of flat([circle], full)) b.seg(s, arcFeed, 'cut')
   b.line(at(c, full), cutting.feedRate, 'leadOut')
+  if (st.finish !== undefined && wall - radius > EPSILON) {
+    // FR2: the lap (docs/modes/fits.md#bores-fr2): up the roughed bore's axis, then a helix at
+    // the wall from the top down, at most `stepdown` per turn, and one flat circle at the bottom
+    const lapStart: Vec2 = [c[0], c[1] - wall]
+    const lap: Seg = { kind: 'arc', center: c, radius: wall, start: -Math.PI / 2, sweep }
+    const lapTurn = 2 * Math.PI * wall
+    const lapFeed = insideArcFeed(
+      cutting.finishFeedRate ?? cutting.feedRate,
+      cutting.plungeRate,
+      op.diameter,
+      tool.diameter,
+    )
+    b.rapid(at(c, retract), 'retract')
+    b.pass('finish')
+    b.rapid(at(lapStart, retract), 'traverse')
+    b.line(at(lapStart, top), cutting.plungeRate, 'approach')
+    const turns = Math.max(1, Math.ceil((top - full) / st.finish.stepdown - 1e-9))
+    const drop = (top - full) / turns
+    // its descent no faster than the plunge rate, as the roughing helix's
+    const feed = Math.min(lapFeed, (cutting.plungeRate * Math.hypot(lapTurn, drop)) / drop)
+    for (const s of slope(Array<Seg>(turns).fill(lap), top, full)) b.seg(s, feed, 'cut')
+    for (const s of flat([lap], full)) b.seg(s, lapFeed, 'cut')
+    b.line(at(c, full), cutting.finishFeedRate ?? cutting.feedRate, 'leadOut')
+  }
   b.rapid(at(c, heights.clearanceHeight), 'retract')
   return Ok(toolpath(input, b.build()))
 }

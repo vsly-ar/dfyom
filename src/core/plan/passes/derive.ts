@@ -2,7 +2,7 @@
  * Derived passes (proposal PW2): the passes today's flat strategy of a plan operation implies,
  * computed on every evaluation and never stored. A pocket gives `rough` + `walls`, a profile
  * `profile` + `walls` (a roughing profile `rough` + `walls`), a facing `rough`, a drilling
- * `drill`, a chamfer `chamfer`, a Line `engrave`, a witness mark `mark`. The `walls` pass is
+ * `drill` (FR2: a helical bore with its walls pass `drill` + `walls`), a chamfer `chamfer`, a Line `engrave`, a witness mark `mark`. The `walls` pass is
  * disabled when the finishing allowance is 0. Each pass carries its own feeds (PW3), resolved
  * per pass by the evaluation (`resolvePassFeeds`, plan/feeds.ts) from the same shapes.
  * Doc: docs/plans/proposal-plan-workbench.md#pass-model-core-headless
@@ -115,8 +115,28 @@ export function passShapes(input: ShapeInput): readonly PassShape[] {
         ...floorOf(floorAllowance),
       ]
     }
-    case 'drilling':
-      return [{ ...common, id: 'drill', type: 'drill', params: s }]
+    case 'drilling': {
+      // FR2: a helical bore's walls pass carries its lap (docs/modes/fits.md#bores-fr2)
+      const { finishAllowance, finishStepdown, sizeAdjustment, ...drill } = s
+      // without them its params stay the very strategy (today's passes)
+      const plain = finishAllowance === undefined && sizeAdjustment === undefined
+      const cut: PassShape = { ...common, id: 'drill', type: 'drill', params: plain ? s : drill }
+      if (finishAllowance === undefined || finishStepdown === undefined) return [cut]
+      return [
+        cut,
+        {
+          ...common,
+          id: 'walls',
+          type: 'walls',
+          enabled: finishAllowance !== 0,
+          params: {
+            finishAllowance,
+            finishStepdown,
+            ...(sizeAdjustment === undefined ? {} : { sizeAdjustment }),
+          },
+        },
+      ]
+    }
     case 'chamfer':
       return [{ ...common, id: 'chamfer', type: 'chamfer', params: s }]
     case 'line':

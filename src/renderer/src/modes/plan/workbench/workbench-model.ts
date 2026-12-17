@@ -145,7 +145,7 @@ export function stepPass(
  * menu offers (`plan.operation.update { passes: [{ type }] }`).
  */
 export function addablePassTypes(
-  plan: Pick<PlanDTO, 'setups' | 'design'>,
+  plan: Pick<PlanDTO, 'setups' | 'design' | 'snapshots'>,
   op: PlanOperationDTO,
   /** The machine has a laser head: without one a laser pass could only be refused (LZ6). */
   laser = false,

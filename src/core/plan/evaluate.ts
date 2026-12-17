@@ -311,6 +311,8 @@ export function evaluateOperation(
     preset,
     ...(pitchCap.isSome() ? { helixPitchCap: pitchCap.unwrap() } : {}),
     ...(settings.floor === true ? { floor: true } : {}),
+    // FR2: a helical bore's lap (docs/modes/fits.md#bores-fr2)
+    ...(settings.boreWalls === true ? { walls: true } : {}),
     // DF671: a facing's default rows follow the stock's length on the machine
     rotation: setupRotation(setup ?? setupOf(plan, op.id)),
     ...(recesses === undefined ? {} : { recesses }),

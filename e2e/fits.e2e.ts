@@ -2,7 +2,9 @@
 // pass shows Size adjustment (default 0) and the Cut size line, Ø 22.015 with its limits; Measured…
 // with 21.96 adds wanted − measured, +0.055, in one command; the cut size follows and the design
 // keeps its size. With DFYOM_SHOTS=<dir>: <dir>/fits-{walls,measured,adjusted}-{light,dark}.png
-// (DFYOM_SHOTS_ONLY=<name>-<theme> for one per run). Windows stay hidden (fixture).
+// (DFYOM_SHOTS_ONLY=<name>-<theme> for one per run). FR2 (docs/modes/fits.md#bores-fr2): a
+// Ø 10 +0.02/+0.01 bore by the Ø 6 end mill has its walls pass by itself, with the cut size
+// Ø 10.015 (shots fits-bore-{light,dark}.png). Windows stay hidden (fixture).
 // Doc: docs/modes/fits.md, docs/conventions/testing.md#end-to-end
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
@@ -43,8 +45,14 @@ async function shots(page: Page, name: string): Promise<void> {
   }
 }
 
-/** An aluminium block, a Ø 6 flat end mill, a machine and a part with the bearing seat. */
-async function seat(page: Page): Promise<{ partId: string; machineId: string }> {
+/**
+ * An aluminium block, a Ø 6 flat end mill, a machine and a part with the bearing seat (FR2: or a
+ * bore of Ø 10 +0.02/+0.01, helically bored by the end mill).
+ */
+async function seat(
+  page: Page,
+  feature: 'pocket' | 'bore' = 'pocket',
+): Promise<{ partId: string; machineId: string }> {
   const call = <T>(name: string, args: object = {}) => bridgeCall<T>(page, name, args)
   const stock = await call<{ id: string }>('library.stock.add', {
     values: {
@@ -94,12 +102,22 @@ async function seat(page: Page): Promise<{ partId: string; machineId: string }> 
     name: 'Housing',
     stockLibraryItemId: stock.id,
   })
-  await call('design.pocket.add', {
-    partId,
-    on: 'stock.top',
-    shape: { kind: 'circle', center: ['30', '30'], diameter: '22 +0.02/+0.01' },
-    depth: '7',
-  })
+  if (feature === 'pocket')
+    await call('design.pocket.add', {
+      partId,
+      on: 'stock.top',
+      shape: { kind: 'circle', center: ['30', '30'], diameter: '22 +0.02/+0.01' },
+      depth: '7',
+    })
+  else
+    await call('design.drilling.add', {
+      partId,
+      on: 'stock.top',
+      center: ['30', '30'],
+      diameter: '10 +0.02/+0.01',
+      bottom: 'flat',
+      depth: '7',
+    })
   await call('project.apply')
   return { partId, machineId: machine.id }
 }
@@ -169,5 +187,49 @@ test('fits: the walls pass cuts to the limits and takes a measured correction @p
     part: { operations: { shape?: { diameter?: { source?: string } } }[] }
   }>(page, 'design.part.get', { partId })
   expect(part.operations[0]!.shape!.diameter!.source).toBe('22 +0.02/+0.01')
+  expect(dfyom.rendererErrors).toEqual([])
+})
+
+test('fits: a toleranced helical bore gets its walls lap at the cut size @plan', async ({
+  dfyom,
+}) => {
+  test.setTimeout(180_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const { partId, machineId } = await seat(page, 'bore')
+  const { planId } = await bridgeCall<{ planId: string }>(page, 'plan.create', {
+    partId,
+    machineLibraryItemId: machineId,
+  })
+  const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  const inspector = page.getByRole('complementary', { name: 'Inspector' })
+  await page.keyboard.press('ControlOrMeta+2')
+  if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
+  await navigator
+    .getByRole('button', { name: /^Drilling 1/ })
+    .first()
+    .click()
+  await expect(inspector.getByRole('heading', { name: 'Drilling 1' })).toBeVisible()
+
+  const dock = await openDockTab(page, 'Passes')
+  const passes = dock.getByRole('list', { name: 'Passes of the operation' })
+  await passes.getByRole('button', { name: /^Walls/ }).click()
+  const walls = dock.getByRole('region', { name: 'Walls', exact: true })
+  await expect(walls.getByRole('combobox', { name: 'Finishing allowance' })).toBeVisible()
+  await expect(walls.getByRole('combobox', { name: 'Size adjustment' })).toHaveValue(/^0( mm)?$/)
+  const cut = walls.getByTestId('cut-size')
+  await expect(cut).toContainText('Ø 10.015')
+  await expect(cut).toContainText('limits 10.01 – 10.02')
+  await cut.scrollIntoViewIfNeeded()
+  await shots(page, 'bore')
+
+  // the plan operation has its drill and walls passes
+  const { plan } = await bridgeCall<{ plan: { setups: { passes: { type: string }[] }[] } }>(
+    page,
+    'plan.get',
+    { planId },
+  )
+  expect(plan.setups[0]!.passes.map((p) => p.type)).toEqual(['drill', 'walls'])
   expect(dfyom.rendererErrors).toEqual([])
 })

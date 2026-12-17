@@ -1756,6 +1756,7 @@ const operationUpdate = defineCommand({
         tool: e.tool,
         preset: e.preset,
         ...(settingsOf(view, op).floor === true ? { floor: true } : {}),
+        ...(settingsOf(view, op).boreWalls === true ? { walls: true } : {}),
         ...(e.kind === 'chamfer' ? { recesses: planRecesses(plan, ctx.services.region2d) } : {}),
       }
       // issue paths name the pass entry that set the key

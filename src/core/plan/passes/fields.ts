@@ -44,6 +44,11 @@ const WALLS: readonly StrategyKey[] = [
   // FR1: the walls' size adjustment (docs/modes/fits.md)
   'sizeAdjustment',
 ]
+/**
+ * FR2: a helical bore's walls pass (docs/modes/fits.md#bores-fr2): its allowance, the lap's
+ * stepdown per turn and the size adjustment.
+ */
+const BORE_WALLS: readonly StrategyKey[] = ['finishAllowance', 'finishStepdown', 'sizeAdjustment']
 /** PW8: a roughing pass's stock to leave on the walls (radial) and the floor (axial). */
 const STOCK: readonly StrategyKey[] = ['stockRadial', 'stockAxial']
 /** PW14: a decorative pass's keys (Basics first, then More; passes/decor.ts resolves them). */
@@ -149,7 +154,7 @@ export const PASS_FIELDS: {
     // a roughing profile's clearing (DF122 R4), in a plan's machining view only (PW8)
     profile: CUT_PROFILE,
   },
-  walls: { pocket: WALLS, profile: WALLS },
+  walls: { pocket: WALLS, profile: WALLS, drilling: BORE_WALLS },
   // PW6: floor finishing of a pocket or a facing (an optional pass, added by the user)
   floor: { pocket: ['floorAllowance'], facing: ['floorAllowance'] },
   profile: { profile: CUT_PROFILE },

@@ -106,14 +106,30 @@ describe('pass registry', () => {
         feeds: {} as ResolvedFeeds,
         passFeeds: [],
       })
+    // FR2: a helical bore's lap belongs to its walls pass (docs/modes/fits.md#bores-fr2)
+    const bore = derivePasses({
+      planOperationId: 'pop1',
+      operations: [{ id: 'op1', kind: 'drilling' } as unknown as Operation],
+      strategy: {
+        ...SAMPLES.drilling,
+        cycle: 'helix',
+        finishAllowance: 0.2,
+        finishStepdown: 5,
+        sizeAdjustment: 0.02,
+      } as ResolvedStrategy,
+      toolSnapshotId: 't1',
+      feeds: {} as ResolvedFeeds,
+      passFeeds: [],
+    })
     const cases = [
-      ...KINDS.filter((k) => k !== 'pocket' && k !== 'facing').map((kind) => ({
+      ...KINDS.filter((k) => k !== 'pocket' && k !== 'facing' && k !== 'drilling').map((kind) => ({
         kind,
         passes: derived(kind),
       })),
       { kind: 'profile' as const, passes: roughingProfile },
       { kind: 'pocket' as const, passes: withFloor('pocket') },
       { kind: 'facing' as const, passes: withFloor('facing') },
+      { kind: 'drilling' as const, passes: bore },
     ]
     for (const { kind, passes } of cases) {
       const owned = passes.flatMap((p) => fieldsOf(p.type, kind))
@@ -135,6 +151,8 @@ describe('pass registry', () => {
     expect(withFloor('pocket').map((p) => p.type)).toEqual(['clear', 'walls', 'floor'])
     expect(withFloor('facing').map((p) => p.type)).toEqual(['clear', 'floor'])
     expect(derived('facing').map((p) => p.type)).toEqual(['clear'])
+    expect(bore.map((p) => p.type)).toEqual(['drill', 'walls'])
+    expect(derived('drilling').map((p) => p.type)).toEqual(['drill'])
   })
 
   it('puts each derived value into the pass that owns its field', () => {

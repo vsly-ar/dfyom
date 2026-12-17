@@ -144,6 +144,10 @@ export const STRATEGY_KEYS: Readonly<Record<OperationKind, readonly StrategyKey[
     'helixPitch',
     'rampAngle',
     'breakthrough',
+    // FR2: a helical bore's walls pass (docs/modes/fits.md#bores-fr2)
+    'finishAllowance',
+    'finishStepdown',
+    'sizeAdjustment',
   ],
   profile: [
     // AC7: the slot's clearing band, adaptive as a pocket's (docs/plans/proposal-adaptive-clearing.md#ac7-implementation-notes)
@@ -251,10 +255,10 @@ export const StrategyArgSchema = z
     helixDiameter: clear(Src).describe('Pocket: default 0.8 D'),
     rampAngle: clear(Src).describe('0.5°–30°; default 3°, line 10°'),
     finishAllowance: clear(Src).describe(
-      'Pocket/profile: default 0.2 mm / 0.008" (wood 0.5 mm / 0.02"); 0 = none',
+      'Pocket/profile/bore: default 0.2 mm / 0.008" (wood 0.5 mm / 0.02"); 0 = none',
     ),
     finishStepdown: clear(Src).describe(
-      'Pocket/profile: default the depth, ≤ flute length (wood ≤ 2 D)',
+      'Pocket/profile/bore: default the depth, ≤ flute length (wood ≤ 2 D)',
     ),
     springPass: clear(z.enum(SPRING_PASS)).describe(
       'Walls: on repeats the last finishing level once; default off',
@@ -530,6 +534,14 @@ export type ResolvedStrategy =
       /** Helix direction (`helix` only); not settable in v0.1, always `climb`. */
       readonly direction: Direction
       readonly breakthrough: number
+      /**
+       * FR2: with an enabled walls pass (a helical bore's lap), the stock the roughing helix leaves
+       * on the wall and the lap's descent per turn (mm); both absent without one.
+       */
+      readonly finishAllowance?: number
+      readonly finishStepdown?: number
+      /** FR1/FR2: the bore's size adjustment (mm, wanted − measured); absent: 0. */
+      readonly sizeAdjustment?: number
     }
   | {
       readonly kind: 'profile'
@@ -595,6 +607,11 @@ export interface StrategyContext {
   readonly helixPitchCap?: number
   /** PW6: the operation has an enabled floor pass (its `floorAllowance` resolves). */
   readonly floor?: boolean
+  /**
+   * FR2: a drilling with an enabled walls pass (a helical bore's lap): its `finishAllowance` and
+   * `finishStepdown` resolve (docs/modes/fits.md#bores-fr2).
+   */
+  readonly walls?: boolean
   /**
    * DF671: the setup's turn on the machine (absent: 0): a facing's default rows run along the
    * machine axis the stock's length lies on.
@@ -763,6 +780,16 @@ export function resolveStrategy(
         rampAngle,
         direction: 'climb',
         breakthrough,
+        // FR2: only with its walls pass / adjustment (absent keys keep today's strategy and hashes)
+        ...(c.walls === true
+          ? {
+              finishAllowance,
+              finishStepdown: mm(s.finishStepdown).unwrapOr(
+                finishStepdownDefault(depth, c.tool, wood),
+              ),
+            }
+          : {}),
+        ...(walls.sizeAdjustment === undefined ? {} : { sizeAdjustment: walls.sizeAdjustment }),
       }
     }
     case 'profile': {
@@ -1135,7 +1162,21 @@ export function strategyIssues(
       if (set(k) && r[k] <= 0) bad(k, 'positive', 'must be > 0')
     if ((r.peckDecrement ?? 0) < 0) bad('peckDecrement', 'nonNegative', 'must be ≥ 0')
     if (r.minPeck !== undefined && r.minPeck <= 0) bad('minPeck', 'positive', 'must be > 0')
+    // FR2: a helical bore's lap (docs/modes/fits.md#bores-fr2)
+    if (r.finishStepdown !== undefined && r.finishStepdown <= 0)
+      bad('finishStepdown', 'positive', 'must be > 0')
+    if (r.cycle !== 'helix' && r.sizeAdjustment !== undefined)
+      bad(
+        'sizeAdjustment',
+        'drillDecides',
+        'the drill decides a drilled hole’s size: bore it with an end mill to adjust it',
+      )
     tool.map((t) => {
+      if (r.finishStepdown !== undefined && set('finishStepdown'))
+        if (r.finishStepdown > t.fluteLength.canonical)
+          bad('finishStepdown', 'fluteLength', 'must be at most the flute length', {
+            max: t.fluteLength.canonical,
+          })
       const drillCycle = r.cycle !== 'helix'
       if (drillCycle !== (t.type === 'drill'))
         bad(

@@ -151,7 +151,7 @@ const prefixed = (i: number, part: string, strategyPath: readonly (string | numb
  * while a laser pass is on (docs/modes/laser-passes.md#instead-of-the-cut).
  */
 export function editPasses(
-  plan: Pick<PlanDTO, 'design' | 'setups'>,
+  plan: Pick<PlanDTO, 'design' | 'setups' | 'snapshots'>,
   op: PlanOperationDTO,
   kind: OperationKind,
   passes: readonly PassDTO[],
@@ -472,7 +472,7 @@ type Entry = { id?: string; type?: PassType } & {
  * pass, edited by id); a finishing key of an operation without a walls pass brings it back.
  */
 export function passArgsFor(
-  plan: Pick<PlanDTO, 'design' | 'setups'>,
+  plan: Pick<PlanDTO, 'design' | 'setups' | 'snapshots'>,
   op: PlanOperationDTO,
   kind: OperationKind,
   edit: FlatEdit,

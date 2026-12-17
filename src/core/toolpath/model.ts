@@ -334,7 +334,11 @@ export interface AdaptiveCutting {
 }
 
 /** Drilling uses no stepdown or stepover (the peck depth and helix pitch are its strategy's). */
-export type DrillCuttingParams = Pick<CuttingParams, 'spindleSpeed' | 'feedRate' | 'plungeRate'>
+/** FR2: a helical bore's lap feeds at `finishFeedRate` (its walls pass's) when set. */
+export type DrillCuttingParams = Pick<
+  CuttingParams,
+  'spindleSpeed' | 'feedRate' | 'plungeRate' | 'finishFeedRate'
+>
 
 /** The setup's safe heights (mm): clearance up from the stock top, retract up from `on`. */
 export interface SafeHeights {
@@ -431,6 +435,12 @@ export type DrillingStrategy = { readonly breakthrough: number } & (
       /** Max helix slope (degrees; default as the pocket's `rampAngle`, 3°). */
       readonly rampAngle: number
       readonly direction: CutDirection
+      /**
+       * FR2: the lap of a helical bore's walls pass (docs/modes/fits.md#bores-fr2): the helix
+       * leaves `allowance` on the wall, then the lap descends at most `stepdown` per turn at the
+       * wall. Absent: one helix at the wall, as before.
+       */
+      readonly finish?: { readonly allowance: number; readonly stepdown: number }
     }
 )
 

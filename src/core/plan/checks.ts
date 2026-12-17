@@ -51,6 +51,8 @@ export const PLAN_WARNING_CODES = [
   // FR1: docs/modes/fits.md#findings
   'plan.fit.depth',
   'plan.fit.edgeBreak',
+  // FR2: docs/modes/fits.md#bores-fr2
+  'plan.fit.boreAllowance',
   'plan.designToolReplaced',
   'plan.designToolFailed',
   'plan.toolUnresolved',

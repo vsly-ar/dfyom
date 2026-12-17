@@ -217,6 +217,8 @@ const DrillCuttingSchema = CuttingSchema.pick({
   spindleSpeed: true,
   feedRate: true,
   plungeRate: true,
+  // FR2: a helical bore's lap (docs/modes/fits.md#bores-fr2)
+  finishFeedRate: true,
 })
 const Direction = z.enum(['climb', 'conventional'])
 
@@ -361,6 +363,7 @@ export const DrillingInputSchema: z.ZodType<DrillingInput> = z.object({
       helixPitch: z.number(),
       rampAngle: z.number(),
       direction: Direction,
+      finish: z.object({ allowance: z.number(), stepdown: z.number() }).exactOptional(),
     }),
   ]),
 })

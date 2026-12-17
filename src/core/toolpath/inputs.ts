@@ -6,6 +6,7 @@
  * Doc: docs/architecture/workers.md#plan-operation-to-generator-input
  */
 import { Err, fail, Ok, type AppResult } from '../../shared/result'
+import { cutValue } from '../design/cut-size'
 import { cutOperationGeometry, toGeometryInput } from '../design/geometry-input'
 import { localStock } from '../geometry/face'
 import type { Region2dPort } from '../geometry/2d/port'
@@ -132,6 +133,37 @@ function cutGeometry(
 }
 
 /**
+ * FR2: a helical bore's cut diameter (mm): the middle of its written limits plus the plan
+ * operation's size adjustment; undefined when that is its nominal (a drill cycle, no written
+ * asymmetric tolerance and no adjustment: inputs unchanged). A cut size ≤ the nominal's zero is
+ * refused as a pocket's (`plan.check` cutSize). Doc: docs/modes/fits.md#bores-fr2
+ */
+function boreDiameter(
+  input: PlanOperationInput,
+  op: PlanOperationInput['operations'][number],
+): AppResult<number | undefined> {
+  if (op.kind !== 'drilling' || input.strategy.kind !== 'drilling') return Ok(undefined)
+  if (input.strategy.cycle !== 'helix') return Ok(undefined)
+  const adjustment = input.sizeAdjustment ?? Rational.ZERO
+  const cut = cutValue(op.diameter, adjustment)
+  if (cut.compare(op.diameter.exact) === 0) return Ok(undefined)
+  if (cut.num <= 0n)
+    return fail('plan.check', 'the cut size is not above zero', {
+      issues: [
+        {
+          path: ['strategy', 'sizeAdjustment'],
+          rule: 'cutSize',
+          message: 'the size adjustment leaves no size to cut',
+          params: { nominal: op.diameter.canonical, cut: cut.toNumber() },
+        },
+      ],
+      where: WHERE,
+      data: { planOperationId: input.planOperationId, operation: op.id },
+    })
+  return Ok(cut.toNumber())
+}
+
+/**
  * A facing's row geometry (DF176): what its span along and across the rows depends on, for the
  * travel hint of the export and of Plan's span check (DF255); none for other kinds.
  */
@@ -247,7 +279,14 @@ function targetGeometry(
         ? cutGeometry(input, region2d, op.id)
         : Ok(undefined)
     if (cut.isErr()) return Err(cut.unwrapErr())
-    const g = cut.unwrap() ?? byId.get(op.id)
+    const nominal = cut.unwrap() ?? byId.get(op.id)
+    // FR2: a helical bore at its cut size (docs/modes/fits.md#bores-fr2); a drill decides its own
+    const bore = nominal?.kind === 'drilling' ? boreDiameter(input, op) : Ok(undefined)
+    if (bore.isErr()) return Err(bore.unwrapErr())
+    const g =
+      nominal?.kind === 'drilling' && bore.unwrap() !== undefined
+        ? { ...nominal, diameter: bore.unwrap()! }
+        : nominal
     if (g === undefined || g.kind !== input.kind)
       return fail('internal.unexpected', `operation ${op.id} is not a ${input.kind} of the part`, {
         where: WHERE,

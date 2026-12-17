@@ -12,7 +12,8 @@ import { Rational } from '../quantity/rational'
 import type { PlanWarning } from './checks'
 import type { LoadedPlan } from './plan'
 import type { PlanDTO, PlanOperationDTO } from './plan.dto'
-import { settingsOf } from './passes/persisted'
+import { boredByEndMill, settingsOf } from './passes/persisted'
+import { defaultFinishAllowance } from './strategy'
 import { roughedPlanOperation } from './passes/roughing'
 
 const ZERO = Rational.ZERO
@@ -66,24 +67,33 @@ export interface CutSizeRow {
 }
 
 /**
- * The cut sizes of a design pocket or profile with an inline shape (the walls pass's Cut size
- * line, docs/modes/fits.md#ui); none for a named shape (its walls move by half the adjustment) or
- * another kind.
+ * The cut sizes of a design pocket or profile with an inline shape, or (FR2) a drilling's
+ * diameter (the walls pass's Cut size line, docs/modes/fits.md#ui); none for a named shape (its
+ * walls move by half the adjustment) or another kind.
  */
 export function cutSizeRows(
   d: OperationDTO | undefined,
   adjustment: QuantityDTO | undefined,
 ): CutSizeRow[] {
-  if ((d?.kind !== 'pocket' && d?.kind !== 'profile') || d.shape.kind === 'named') return []
+  // FR2: a helical bore's diameter (docs/modes/fits.md#bores-fr2)
+  const bore = d?.kind === 'drilling'
+  if (!bore && ((d?.kind !== 'pocket' && d?.kind !== 'profile') || d.shape.kind === 'named'))
+    return []
   const a = adjustment === undefined ? undefined : Quantity.fromDTO(adjustment).ok()
   const adj = a === undefined || a.isNone() ? ZERO : a.unwrap().exact
   const sizes: [CutSizeRow['key'], QuantityDTO][] =
-    d.shape.kind === 'circle'
-      ? [['diameter', d.shape.diameter]]
-      : [
-          ['length', d.shape.length],
-          ['width', d.shape.width],
-        ]
+    d.kind === 'drilling'
+      ? [['diameter', d.diameter]]
+      : d.kind !== 'pocket' && d.kind !== 'profile'
+        ? []
+        : d.shape.kind === 'circle'
+          ? [['diameter', d.shape.diameter]]
+          : d.shape.kind === 'rectangle'
+            ? [
+                ['length', d.shape.length],
+                ['width', d.shape.width],
+              ]
+            : []
   return sizes.flatMap(([key, dto]) => {
     const q = Quantity.fromDTO(dto)
     if (q.isErr()) return []
@@ -108,11 +118,12 @@ export function cutSizeRows(
  * size the adjustment leaves at or below zero.
  */
 export function fitFindings(
-  plan: Pick<LoadedPlan, 'dto' | 'operations' | 'part'>,
+  plan: Pick<LoadedPlan, 'dto' | 'operations' | 'part' | 'tools' | 'stock' | 'units'>,
   op: PlanOperationDTO,
 ): PlanWarning[] {
   const out: PlanWarning[] = []
   const adjustment = planSizeAdjustment(plan, op)
+  out.push(...boreFindings(plan, op, adjustment))
   for (const id of op.designOperationIds) {
     const d = plan.part.operations.find((o) => o.id === id)
     if (d === undefined) continue
@@ -160,7 +171,66 @@ export function fitFindings(
   return out
 }
 
+/**
+ * FR2: a helical bore's findings (docs/modes/fits.md#bores-fr2): an adjustment leaving no size to
+ * cut, and a lap whose end mill leaves it less than the finishing allowance
+ * (`plan.fit.boreAllowance`, info). None for a drilled hole or a bore without a walls pass.
+ */
+function boreFindings(
+  plan: Pick<LoadedPlan, 'dto' | 'part' | 'tools' | 'stock' | 'units'>,
+  op: PlanOperationDTO,
+  adjustment: Rational | undefined,
+): PlanWarning[] {
+  if (op.tool === undefined || !boredByEndMill(plan.dto, op)) return []
+  const tool = plan.tools.get(op.tool)
+  if (tool === undefined) return []
+  const out: PlanWarning[] = []
+  const settings = settingsOf(plan.dto, op)
+  const entered = settings.strategy.finishAllowance
+  const allowance =
+    settings.boreWalls !== true
+      ? undefined
+      : entered === undefined
+        ? defaultFinishAllowance(plan.stock.material.class, plan.units)
+        : Quantity.fromDTO(entered)
+            .ok()
+            .mapOr<number | undefined>(undefined, (q) => q.canonical)
+  for (const id of op.designOperationIds) {
+    const d = plan.part.operations.find((o) => o.id === id)
+    if (d?.kind !== 'drilling') continue
+    const cut = cutValue(d.diameter, adjustment ?? ZERO).toNumber()
+    if (!(cut > 0)) {
+      out.push({
+        severity: 'error',
+        code: 'plan.check',
+        rule: 'cutSize',
+        message: `the size adjustment leaves no size to cut on ${d.name}`,
+        planOperationId: op.id,
+        field: 'strategy.sizeAdjustment',
+        params: { operation: d.id, adjustment: adjustment?.toNumber() ?? 0 },
+      })
+      continue
+    }
+    // the room between the tool at the centre and the wall: below the allowance the roughing
+    // plunges at the centre and the lap cuts the rest (a tool too big for the hole is the tool
+    // check's, `boringToolSize`)
+    const room = (cut - tool.diameter.canonical) / 2
+    if (allowance === undefined || !(allowance > 0) || room <= 0) continue
+    if (room < allowance - 1e-9)
+      out.push({
+        severity: 'info',
+        code: 'plan.fit.boreAllowance',
+        rule: 'boreAllowance',
+        message: `the Ø ${+tool.diameter.canonical.toFixed(4)} mm end mill leaves ${+room.toFixed(4)} mm, not ${+allowance.toFixed(4)} mm, for the lap of ${d.name}: it plunges at the centre and the lap cuts the rest`,
+        planOperationId: op.id,
+        field: 'strategy.finishAllowance',
+        params: { operation: d.id, allowance, lap: room },
+      })
+  }
+  return out
+}
+
 /** `fitFindings` of every plan operation (`plan.warning.list`). */
 export const planFitFindings = (
-  plan: Pick<LoadedPlan, 'dto' | 'operations' | 'part'>,
+  plan: Pick<LoadedPlan, 'dto' | 'operations' | 'part' | 'tools' | 'stock' | 'units'>,
 ): PlanWarning[] => plan.operations.flatMap((op) => fitFindings(plan, op))

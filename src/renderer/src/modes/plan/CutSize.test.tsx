@@ -57,6 +57,22 @@ describe('CutSizeLine (FR1)', () => {
     expect(text).toContain('W 20')
   })
 
+  it('shows a helical bore’s diameter (FR2)', () => {
+    renderLine(
+      {
+        id: 'd1',
+        kind: 'drilling',
+        name: 'Bore',
+        center: [q('0'), q('0')],
+        diameter: q('10 +0.02/+0.01'),
+      } as unknown as OperationDTO,
+      '-0.03',
+    )
+    const text = screen.getByTestId('cut-size').textContent
+    expect(text).toContain('Ø 9.985')
+    expect(text).toContain('limits 10.01 – 10.02')
+  })
+
   it('shows a named shape’s move per wall', () => {
     renderLine(pocket({ kind: 'named', shapeId: 's1', center: [q('0'), q('0')] }), '0.1')
     expect(screen.getByTestId('cut-size').textContent).toContain('Each wall +0.05')

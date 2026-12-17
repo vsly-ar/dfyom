@@ -120,6 +120,7 @@ describe('the default sharing and a tool change (syncPasses)', () => {
         part: { operations: ops.map(([o, kind]) => ({ id: o.designOperationIds[0], kind })) },
       },
       setups: [{ id: 's1', operations: ops.map(([o]) => o), passes } as unknown as SetupDTO],
+      snapshots: [],
     }) as unknown as PlanDTO
 
   it('a new single-pass operation shares the pass of the operation before it, same tool', () => {

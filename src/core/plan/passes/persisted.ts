@@ -23,6 +23,7 @@ import type {
 } from '../plan.dto'
 import { isLaserMark, lasersLast, mmLength } from '../aids'
 import { Quantity } from '../../quantity/quantity'
+import { writtenTolerance } from '../../design/cut-size'
 import { SLOPE_LEAVE } from './slope'
 import { fieldsOf, isCutType, SHAREABLE } from './fields'
 import { joinTarget, sameCutOf, separateUnlike } from './share'
@@ -56,6 +57,8 @@ export interface OperationSettings {
   readonly load?: number
   /** A pocket or profile without an enabled `walls` pass: no finishing (allowance 0). */
   readonly wallsOff?: true
+  /** FR2: a drilling with an enabled `walls` pass: a helical bore's lap (fits.md#bores-fr2). */
+  readonly boreWalls?: true
   /** PW6: an enabled `floor` pass finishes its floor (a pocket's or facing's). */
   readonly floor?: true
   /**
@@ -167,11 +170,13 @@ export function defaultPassTypes(
  * a facing, added by the user (`plan.operation.update { passes: [{ type: 'floor' }] }`).
  */
 export function optionalPassTypes(
-  plan: Pick<PlanDTO, 'design'>,
+  plan: Pick<PlanDTO, 'design' | 'snapshots'>,
   op: PlanOperationDTO,
 ): readonly PassType[] {
   if (op.aid !== undefined || op.laser !== undefined) return []
   const d = plan.design.part.operations.find((o) => o.id === op.designOperationIds[0])
+  // FR2: a helical bore may take a walls pass, its lap (docs/modes/fits.md#bores-fr2)
+  if (d?.kind === 'drilling') return boredByEndMill(plan, op) ? ['walls'] : []
   // DF234 LZ7: a mark has its one laser pass and nothing beside it
   if (d?.kind === 'mark') return []
   // DF601: a chamfer along a general edge may be roughed (BR-A); EB2: a plan operation of
@@ -197,9 +202,41 @@ export function optionalPassTypes(
   ]
 }
 
+/**
+ * FR2: whether drilling `op` is bored by an end mill (its tool copy is not a drill): a helical
+ * bore, which may take a walls pass (docs/modes/fits.md#bores-fr2). False without a tool.
+ */
+export function boredByEndMill(
+  plan: Pick<PlanDTO, 'design' | 'snapshots'>,
+  op: PlanOperationDTO,
+): boolean {
+  if (op.aid !== undefined || op.tool === undefined) return false
+  const d = plan.design.part.operations.find((o) => o.id === op.designOperationIds[0])
+  if (d?.kind !== 'drilling') return false
+  const tool = plan.snapshots.find((x) => x.id === op.tool)
+  return tool?.kind === 'tool' && tool.values.type !== 'drill'
+}
+
+/**
+ * FR2: whether helical bore `op` takes its walls pass by itself: one of its holes has a written
+ * tolerance on its diameter (symmetric too: the lap brings the wall to size).
+ */
+export function boreTakesWalls(
+  plan: Pick<PlanDTO, 'design' | 'snapshots'>,
+  op: PlanOperationDTO,
+): boolean {
+  if (!boredByEndMill(plan, op)) return false
+  return op.designOperationIds.some((id) => {
+    const d = plan.design.part.operations.find((o) => o.id === id)
+    if (d?.kind !== 'drilling') return false
+    const q = Quantity.fromDTO(d.diameter)
+    return q.isOk() && writtenTolerance(q.unwrap()) !== undefined
+  })
+}
+
 /** Every pass type an operation may have: its defaults, then its optional ones (PW6). */
 export const passTypesOf = (
-  plan: Pick<PlanDTO, 'design'>,
+  plan: Pick<PlanDTO, 'design' | 'snapshots'>,
   op: PlanOperationDTO,
 ): readonly PassType[] => [...defaultPassTypes(plan, op), ...optionalPassTypes(plan, op)]
 
@@ -408,6 +445,8 @@ export function settingsOf(
     // AC3: absent unless set (input hashes unchanged)
     ...(f?.load === undefined ? {} : { load: f.load }),
     ...(finishes && !walls ? { wallsOff: true as const } : {}),
+    // FR2: absent on every operation without one, so their input hashes do not move
+    ...(walls && design?.kind === 'drilling' ? { boreWalls: true as const } : {}),
     // PW6: absent unless set, so the operations without them keep their input hashes
     ...(floor ? { floor: true as const } : {}),
     ...(Object.keys(finishFeeds).length > 0 ? { finishFeeds } : {}),
@@ -664,7 +703,14 @@ export function syncPasses(plan: PlanDTO, before?: PlanDTO): void {
       // values the new type has (docs/modes/design-mark.md#plan)
       const switched = markPassSwitch(plan, p, byId)
       if (switched !== undefined) return [switched]
-      if (p.type !== 'rough' && p.type !== 'skin' && p.type !== 'mark' && !isLaserType(p.type))
+      // FR2: a bore whose tool became a drill leaves its walls pass (a drill decides the size)
+      if (
+        p.type !== 'rough' &&
+        p.type !== 'skin' &&
+        p.type !== 'mark' &&
+        p.type !== 'walls' &&
+        !isLaserType(p.type)
+      )
         return [p]
       const targets = p.targets.filter((t) => {
         const o = byId.get(t.op)
@@ -716,6 +762,7 @@ export function syncPasses(plan: PlanDTO, before?: PlanDTO): void {
       }
     }
     addSkinPasses(plan, s, sameCut)
+    addBoreWalls(plan, s, before)
     cutUndrawn(s)
     const ordered = orderedPasses(s)
     if (ordered.some((p, i) => p !== s.passes[i])) s.passes = ordered
@@ -740,6 +787,22 @@ function addSkinPasses(
     )
     if (into !== undefined) into.targets.push({ op: o.id })
     else setup.passes.push(defaultPass(o, 'skin', new Set(setup.passes.map((p) => p.id))))
+  }
+}
+
+/**
+ * FR2: a helical bore with a written tolerance on its diameter gets its walls pass when that is
+ * new: the bore is new to the plan, or `before` it had no written tolerance or no end mill. A
+ * walls pass removed by the user so stays removed. Mutates `setup`.
+ * Doc: docs/modes/fits.md#bores-fr2
+ */
+function addBoreWalls(plan: PlanDTO, setup: SetupDTO, before: PlanDTO | undefined): void {
+  for (const o of setup.operations) {
+    if (o.tileOf !== undefined || !boreTakesWalls(plan, o)) continue
+    if (setup.passes.some((p) => p.type === 'walls' && targetOf(p, o.id) !== undefined)) continue
+    const was = before?.setups.flatMap((x) => x.operations).find((x) => x.id === o.id)
+    if (before !== undefined && was !== undefined && boreTakesWalls(before, was)) continue
+    setup.passes.push(defaultPass(o, 'walls', new Set(setup.passes.map((p) => p.id))))
   }
 }
 

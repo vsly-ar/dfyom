@@ -1,7 +1,7 @@
 ---
 title: Fits and cut size
 section: Plan
-aliases: size adjustment, measured size, wall size, bearing seat, press fit
+aliases: size adjustment, measured size, wall size, bearing seat, press fit, bore lap, helical bore
 ---
 
 A wall drawn with limits is cut at the middle of its limits, and a size adjustment corrects it after you measure a test cut. The design keeps the size you drew; only the toolpath moves.
@@ -18,9 +18,13 @@ The walls pass shows the cut size under **Size adjustment**, with the limits bes
 
 One signed length on the operation's walls pass: **wanted minus measured**, for holes and outer contours alike. Measured 21.96, wanted 22.015: enter `+0.055`. Each wall moves by half of it. At most ± 0.5 mm; empty is 0.
 
-A roughing pass follows the adjusted wall, so the [[finishing-allowance|finishing allowance]] stays what it says. Edge breaks follow the drawn edge: above 0.1 mm of adjustment a note says their width changes. A drilled hole's size is the drill's: bore it with an end mill (a circle pocket) to adjust it. Copies of a feature share one plan operation, so they share its adjustment.
+A roughing pass follows the adjusted wall, so the [[finishing-allowance|finishing allowance]] stays what it says. Edge breaks follow the drawn edge: above 0.1 mm of adjustment a note says their width changes. A drilled hole's size is the drill's: bore it with an end mill to adjust it. Copies of a feature share one plan operation, so they share its adjustment.
 
 Typical: 0 · ± 0.01–0.1 mm on a hobby router.
+
+## Bores
+
+A hole bored by an end mill (helical boring) is cut to its limits like a pocket. When its diameter has a written tolerance it gets a walls pass by itself: the helix leaves the [[finishing-allowance|finishing allowance]], then a lap runs down the whole wall at the cut size, one turn per finishing stepdown, and one circle at the bottom. Entering a size adjustment adds the walls pass to any bore; **Add pass** brings back one you removed. An end mill too big to leave the allowance plunges at the centre and the lap cuts what is left: a note says how much.
 
 ## Measured
 

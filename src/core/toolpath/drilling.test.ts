@@ -251,4 +251,107 @@ describe('generateDrilling', () => {
       code(generateDrilling(drillingInput(stock, hole({ kind: 'through' }), drill(6), helix))),
     ).toBe('helixNeedsEndMill')
   })
+
+  // FR2 (docs/modes/fits.md#bores-fr2): a helical bore's lap
+  describe('the lap of a bore with a walls pass', () => {
+    const lapped = (diameter: number, tool: number, allowance: number, stepdown: number) => {
+      const input = drillingInput(
+        stock,
+        hole({ kind: 'flat', depth: 7 }, diameter),
+        endMill(tool),
+        {
+          cycle: 'helix',
+          helixPitch: 1.5,
+          rampAngle: 3,
+          breakthrough: 0.5,
+          direction: 'climb',
+          finish: { allowance, stepdown },
+        },
+      )
+      return generateDrilling({ ...input, cutting: { ...input.cutting, finishFeedRate: 400 } })
+    }
+    const fed = (tp: Toolpath, kind: 'rough' | 'finish') =>
+      steps({ ...tp, passes: tp.passes.filter((p) => p.kind === kind) }).filter(
+        (s) => s.move.kind !== 'rapid',
+      )
+    const r = (p: readonly number[]) => Math.hypot(p[0]! - 15, p[1]! - 15)
+
+    it('roughs to the allowance, laps the wall from the top to the floor, cuts nothing beyond', () => {
+      const tp = lapped(10, 6, 0.2, 2).unwrap()
+      expect(tp.passes.map((p) => p.kind)).toEqual(['rough', 'finish'])
+      // the roughing helix leaves 0.2 on the wall
+      expect(Math.max(...fed(tp, 'rough').map((s) => r(s.move.to)))).toBeCloseTo(1.8, 9)
+      // every lap point away from the centre is at the wall: Ø 10 ± 0.001 at every depth
+      const lap = fed(tp, 'finish').filter((s) => r(s.move.to) > 1e-6)
+      for (const s of lap) expect(Math.abs(2 * r(s.move.to) + 6 - 10)).toBeLessThanOrEqual(0.001)
+      const zs = lap.map((s) => s.move.to[2]!)
+      expect(Math.min(...zs)).toBeCloseTo(-7.5, 9)
+      // from the material top (Z −0.5)
+      expect(
+        Math.max(...lap.filter((s) => s.move.kind === 'arc').map((s) => s.from[2])),
+      ).toBeCloseTo(-0.5, 9)
+      // turns of at most the finishing stepdown
+      let angle = 0
+      let top = -0.5
+      for (const s of fed(tp, 'finish')) {
+        if (s.move.kind !== 'arc' || !(s.move.to[2] < s.from[2])) continue
+        angle += Math.abs(arcSweep(s.from, s.move))
+        if (angle >= 2 * Math.PI - 1e-9) {
+          expect(top - s.move.to[2]).toBeLessThanOrEqual(2 + 1e-9)
+          angle = 0
+          top = s.move.to[2]
+        }
+      }
+      // within the hole, descents no faster than the plunge rate (the lap engages only the
+      // allowance ring, so its slope is not the ramp angle's)
+      expect(
+        violations(tp, {
+          feedRate: 600,
+          plungeRate: 150,
+          rampAngle: 89.9,
+          verticalAtMostPlunge: true,
+          retractZ: 1.5,
+          clearanceZ: 10,
+          targetZ: -7.5,
+          contains: (p) => p[2] > -0.5 + 1e-9 || (p[2] >= -7.5 - 1e-9 && r(p) <= 2 + 1e-9),
+        }),
+      ).toEqual([])
+      // the lap's flat circle at the finishing feed's inside-arc feed (F13): 400 · 4/10
+      const flat = fed(tp, 'finish').filter(
+        (s) => s.move.kind === 'arc' && s.move.to[2] === s.from[2],
+      )
+      expect(flat.length).toBeGreaterThan(0)
+      for (const s of flat) expect((s.move as { feed: number }).feed).toBeCloseTo(160, 9)
+      // the bore: floor flat at −7.5 inside Ø 10, nothing outside
+      const map = new Heightmap(30, 30, 0.2)
+      map.sweep(endMill(6), tp)
+      const wrong: string[] = []
+      for (let i = 0; i < map.nx; i++)
+        for (let j = 0; j < map.ny; j++) {
+          const [x, y] = map.center(i, j)
+          const h = map.z[j * map.nx + i]!
+          const d = Math.hypot(x - 15, y - 15)
+          if (d < 5 - 0.1 && Math.abs(h + 7.5) > 1e-9) wrong.push(`left at ${x},${y}`)
+          if (d > 5 + 1e-9 && h !== 0) wrong.push(`outside at ${x},${y}`)
+        }
+      expect(wrong.slice(0, 3)).toEqual([])
+    })
+
+    it('a tool too big for the allowance plunges at the centre and the lap takes the rest', () => {
+      // Ø 6.2 with Ø 6: 0.1 of room for a 0.2 allowance
+      const tp = lapped(6.2, 6, 0.2, 2).unwrap()
+      expect(Math.max(...fed(tp, 'rough').map((s) => r(s.move.to)))).toBeCloseTo(0, 9)
+      for (const s of fed(tp, 'finish').filter((x) => r(x.move.to) > 1e-6))
+        expect(r(s.move.to)).toBeCloseTo(0.1, 9)
+    })
+
+    it('without an allowance left to cut there is no lap', () => {
+      const tp = lapped(10, 6, 0, 2).unwrap()
+      expect(tp.passes.map((p) => p.kind)).toEqual(['rough'])
+    })
+
+    it('refuses a lap stepdown of 0', () => {
+      expect(lapped(10, 6, 0.2, 0).isErr()).toBe(true)
+    })
+  })
 })

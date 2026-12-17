@@ -2608,6 +2608,14 @@ export function findingText(
       if (typeof a !== 'number' || op === undefined) return sentence(message)
       return `The edge breaks of ${names.design(op)} follow its drawn edge: with a size adjustment of ${lengthText(a, units)} their width changes by up to ${lengthText(Math.abs(a) / 2, units)}.`
     }
+    // FR2 (docs/modes/fits.md#bores-fr2)
+    case 'plan.fit.boreAllowance': {
+      const [allowance, lap] = [p['allowance'], p['lap']]
+      const op = str('operation')
+      if (typeof allowance !== 'number' || typeof lap !== 'number' || op === undefined)
+        return sentence(message)
+      return `The end mill leaves ${lengthText(lap, units)} for the lap of ${names.design(op)}, not the ${lengthText(allowance, units)} allowance: it plunges at the centre and the lap cuts the rest.`
+    }
     // DF811
     case 'plan.tabsMerge': {
       const op = str('operation')
@@ -2715,6 +2723,8 @@ export const FINDING_TITLES: Readonly<
     default: 'Tool check failed',
     rules: {
       toolType: 'Wrong tool type',
+      // FR2: a size adjustment on a drilled hole (docs/modes/fits.md#bores-fr2)
+      drillDecides: 'The drill decides the size',
       earlierUnfinished: 'Earlier operation not finished',
       stickoutRange: 'Stickout out of range',
       fluteLength: 'Flutes too short',
@@ -2814,6 +2824,8 @@ export const FINDING_TITLES: Readonly<
   // FR1
   'plan.fit.depth': { default: 'Depth outside its limits' },
   'plan.fit.edgeBreak': { default: 'Edge break width changes' },
+  // FR2
+  'plan.fit.boreAllowance': { default: 'Lap allowance smaller' },
   'plan.roughingWallThin': { default: 'Wall margin below the allowance' },
   'plan.roughingNoTool': { default: 'No roughing tool fits' },
   'plan.roughingNoGain': { default: 'Roughing tool not larger' },
