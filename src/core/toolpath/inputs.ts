@@ -202,6 +202,7 @@ function groupRequest(
 ): AppResult<GeneratorRequest> {
   const { material: _m, restAfter: _r, roughingFloor: _f, instances, ...shared } = input
   const parts: SingleRequest[] = []
+  const operationIds: string[] = []
   for (const op of input.operations) {
     const one = toGeneratorInputs(
       { ...shared, ...instances?.get(op.id), operations: [op] },
@@ -209,12 +210,10 @@ function groupRequest(
     )
     if (one.isErr()) return Err(one.unwrapErr())
     const r = one.unwrap()
-    if (r.kind === 'group')
-      return fail('internal.unexpected', 'a clone instance mapped to a group', {
-        where: WHERE,
-        data: { planOperationId: input.planOperationId },
-      })
-    parts.push(r)
+    // FR6: an instance of a profile of several outlines is a group of its outlines
+    const own = r.kind === 'group' ? r.parts : [r]
+    parts.push(...own)
+    operationIds.push(...own.map(() => op.id))
   }
   const unmachined = parts.flatMap((p) => p.unmachined ?? [])
   const held = parts.flatMap((p) => p.held ?? [])
@@ -226,7 +225,7 @@ function groupRequest(
   return Ok({
     kind: 'group',
     parts,
-    operationIds: input.operations.map((o) => o.id),
+    operationIds,
     ...(nearest ? { order: 'nearest' as const } : {}),
     ...(unmachined.length === 0 ? {} : { unmachined }),
     ...(held.length === 0 ? {} : { held }),

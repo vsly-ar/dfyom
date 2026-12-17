@@ -495,6 +495,9 @@ export function operationReferences(op: Operation): AppResult<OperationReference
     op.kind === 'mark'
   )
     out.push({ param: 'on', reference: op.on, surface: op.on })
+  // FR6: a blind profile may start on an earlier floor
+  else if (op.kind === 'profile' && !STOCK_FACES.includes(op.on) && op.on.endsWith('.floor'))
+    out.push({ param: 'on', reference: op.on, surface: op.on })
   // DF668: the surface an edge break's bevel is measured from
   if (op.kind === 'chamfer' && op.levelFrom !== undefined)
     out.push({ param: 'levelFrom', reference: op.levelFrom, surface: op.levelFrom })

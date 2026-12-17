@@ -15,7 +15,7 @@ import { regionContains } from '../../geometry/2d/measure'
 import type { Region2dPort } from '../../geometry/2d/port'
 import { portMemo } from '../../geometry/2d/traps'
 import type { OperationGeometry, PartGeometryInput, Vec2 } from '../../geometry/model'
-import { profileChain, tabCentres } from '../../geometry/outline'
+import { profileChain, profileOutlines, tabCentres } from '../../geometry/outline'
 import { cutOffPieces, polygonContains, type CutOffSide } from '../../geometry/cut-off'
 import { isThroughGeometry } from '../../geometry/through-depth'
 import { faceWaste } from '../../geometry/waste'
@@ -156,18 +156,22 @@ function partLoose(
       const skinOwner = skinned === undefined ? undefined : dto(skinned)
       if (skinOwner?.kind === 'profile' && skinOwner.skin?.pause === true) continue
       if ((g.direction ?? '+z') !== setupDirection(setup)) continue
-      const { chain, closed } = profileChain(g)
-      const bounds = chainBounds(chain.elements)
-      if (!closed || bounds === undefined) continue
-      // counter-clockwise, as an outer loop (`faceWaste` does the same)
-      const region = {
-        pieces: [{ outer: signedArea(chain) < 0 ? reverseLoop(chain) : chain, holes: [] }],
-      }
-      const piece = {
-        contains: (p: Vec2) => regionContains(region, p),
-        box: turnedBounds(bounds, wcs),
-      }
-      if (h.items.some((i) => holds(i, piece, h, wcs))) continue
+      // FR6: every outline is a piece of its own; one loose is enough to say so
+      const loose = profileOutlines(g).some((view) => {
+        const { chain, closed } = profileChain(view)
+        const bounds = chainBounds(chain.elements)
+        if (!closed || bounds === undefined) return false
+        // counter-clockwise, as an outer loop (`faceWaste` does the same)
+        const region = {
+          pieces: [{ outer: signedArea(chain) < 0 ? reverseLoop(chain) : chain, holes: [] }],
+        }
+        const piece = {
+          contains: (p: Vec2) => regionContains(region, p),
+          box: turnedBounds(bounds, wcs),
+        }
+        return !h.items.some((i) => holds(i, piece, h, wcs))
+      })
+      if (!loose) continue
       const name = planOpLabel(plan.dto.design.part, op)
       const what = PIECE_WORD[g.side]
       out.push({

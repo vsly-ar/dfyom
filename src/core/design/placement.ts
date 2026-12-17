@@ -35,6 +35,8 @@ import {
 } from './shape'
 import { resolveEngraving } from './engraving/resolve'
 import { isOpenShape } from './surfaces'
+import { areaOffFloor, floorStart, slotBand } from './floor-start'
+import type { Outline } from '../geometry/outline'
 import type { ShapeFacts, ShapeFactsTable } from './validate'
 
 const WHERE = 'placeShape'
@@ -308,7 +310,15 @@ export function shapeFacts(
         : op.kind === 'facing' && op.region?.kind === 'shape'
           ? op.region.shape
           : undefined
-    if (shape?.kind !== 'named') continue
+    // FR6: a blind profile on a floor: how much of its slot band lies off it
+    const offFloor =
+      op.kind === 'profile' && port !== undefined ? floorFact(op, ops, shapes, port) : Ok(undefined)
+    if (offFloor.isErr()) return Err(offFloor.unwrapErr().prefixIssues('operations', op.id))
+    const floor = offFloor.unwrap() === undefined ? {} : { offFloor: offFloor.unwrap()! }
+    if (shape?.kind !== 'named') {
+      if (offFloor.unwrap() !== undefined) out.set(op.id, { open: false, ...floor })
+      continue
+    }
     const open = isOpenShape(shape, shapes)
     if (port === undefined) {
       out.set(op.id, { open })
@@ -317,13 +327,70 @@ export function shapeFacts(
     const placed = placeShape(port, shape, shapes)
     if (placed.isErr()) return Err(placed.unwrapErr().prefixIssues('operations', op.id))
     const o = placed.unwrap().outline
-    if (o.kind === 'path') out.set(op.id, { open: true, loops: 1, length: chainLength(o.path) })
+    if (o.kind === 'path')
+      out.set(op.id, { open: true, loops: 1, length: chainLength(o.path), ...floor })
     else if (o.kind === 'paths') out.set(op.id, { open: true, loops: o.paths.length, length: 0 })
     else {
-      const loops = o.region.pieces.reduce((n, p) => n + 1 + p.holes.length, 0)
-      const outer = o.region.pieces[0]?.outer
-      out.set(op.id, { open, loops, length: outer === undefined ? 0 : chainLength(outer) })
+      const pieces = o.region.pieces
+      const holes = pieces.reduce((n, p) => n + p.holes.length, 0)
+      const lengths = pieces.map((p) => chainLength(p.outer))
+      // FR6: tab positions run along the outlines one after the other
+      out.set(op.id, {
+        open,
+        loops: pieces.length + holes,
+        length: lengths.reduce((a, b) => a + b, 0),
+        ...(pieces.length > 1 ? { outlines: lengths } : {}),
+        ...(holes > 0 ? { holes } : {}),
+        ...floor,
+      })
     }
   }
   return Ok(out)
+}
+
+/** An operation's shape placed in its face frame (absolute `[u, v]`), for the floor check. */
+function placedOutline(
+  port: Region2dPort,
+  shape: Shape,
+  shapes: Part['shapes'],
+): AppResult<Outline | undefined> {
+  return placeShape(port, shape, shapes).map(({ outline, centre }) =>
+    outline.kind === 'region'
+      ? { kind: 'region', region: translateRegion(outline.region, centre) }
+      : outline.kind === 'path'
+        ? { kind: 'path', path: translatePath(outline.path, centre) }
+        : undefined,
+  )
+}
+
+/**
+ * FR6: the area (mm²) of a blind profile's slot band off the pocket floor it starts on
+ * (`floor-start.ts`); undefined when it starts on a stock face or a whole-face facing's floor
+ * (every band lies on that), or `on` names no floor (the `onSurface` rule reports it).
+ */
+function floorFact(
+  op: Extract<Operation, { kind: 'profile' }>,
+  ops: readonly Operation[],
+  shapes: Part['shapes'],
+  port: Region2dPort,
+): AppResult<number | undefined> {
+  if (op.depth.isNone()) return Ok(undefined)
+  const index = ops.indexOf(op)
+  const floorId = op.on.endsWith('.floor') ? op.on.slice(0, -'.floor'.length) : undefined
+  const owner = floorId === undefined ? -1 : ops.findIndex((o) => o.id === floorId)
+  if (owner < 0 || owner >= index) return Ok(undefined)
+  const start = floorStart(ops, { id: op.on, owner, onTarget: true })
+  if (start?.kind !== 'pocket') return Ok(undefined)
+  const pocket = start.op
+  return placedOutline(port, op.shape, shapes).andThen((outline) =>
+    outline === undefined
+      ? Ok(undefined)
+      : placedOutline(port, pocket.shape, shapes).andThen((floor) =>
+          floor?.kind !== 'region'
+            ? Ok(undefined)
+            : slotBand(port, outline, op.side, op.slotWidth.canonical).andThen((band) =>
+                areaOffFloor(port, band, floor.region, pocket.floorRadius.canonical),
+              ),
+        ),
+  )
 }

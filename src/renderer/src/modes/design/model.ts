@@ -492,8 +492,9 @@ const byDirection = (a: SurfaceChoice, b: SurfaceChoice) =>
 
 /**
  * The face targets an operation of `kind` at `index` may start from (design-v0.2.md#face-targets):
- * a facing or profile any stock face, a pocket or drilling also the floors and tab tops of earlier
- * operations, in every direction. Grouped by direction in the order Top, Bottom, Front, Right,
+ * a facing or profile any stock face (FR6: a blind profile also an earlier pocket's or whole-face
+ * facing's floor), a pocket or drilling also the floors and tab tops of earlier operations, in
+ * every direction. Grouped by direction in the order Top, Bottom, Front, Right,
  * Back, Left (ui.md#design-and-plan-controls-v02), stock face first, then in design order.
  */
 export function onChoices(
@@ -503,8 +504,18 @@ export function onChoices(
   kind: OperationKind,
   /** SM-10e: an operation (DF406: or a hole) may stand on a user plane. */
   operation = false,
+  /** FR6: a blind profile also starts on a pocket's or a whole-face facing's floor. */
+  blind = false,
 ): SurfaceChoice[] {
   const stockOnly = kind === 'facing' || kind === 'profile'
+  const floor = (e: SurfaceEntry): boolean => {
+    if (kind !== 'profile' || !blind || e.owner < 0 || e.plane !== undefined || !e.onTarget)
+      return false
+    const o = part.operations[e.owner]
+    if (o === undefined || e.id !== `${o.id}.floor`) return false
+    if (o.kind === 'pocket') return o.through !== true && o.slope === undefined
+    return o.kind === 'facing' && o.region === undefined && o.slope === undefined
+  }
   // SM-10e: facing, pocket and drilling stand on user planes too (a facing on the whole plane);
   // DF407: a profile on the plane itself
   const onPlanes =
@@ -517,7 +528,8 @@ export function onChoices(
         ? false
         : stockOnly
           ? STOCK_FACES.includes(e.id) ||
-            ((kind === 'facing' || kind === 'profile') && e.id === e.plane)
+            ((kind === 'facing' || kind === 'profile') && e.id === e.plane) ||
+            floor(e)
           : e.onTarget,
     )
     .map((e) => choice(part, e))

@@ -19,7 +19,7 @@ import { chainBounds, regionArea, regionLoops, type Region } from './2d/model'
 import { closestOnChains } from './2d/measure'
 import { localStock, type Direction } from './face'
 import { EPSILON, type OperationGeometry, type StockGeometry, type Vec2 } from './model'
-import { pocketRegion, profileChain, regionPocket } from './outline'
+import { pocketRegion, profileLoops, regionPocket } from './outline'
 import { stackClearedDepth, stackRegion, type RegionLayer } from './region-stack'
 import {
   frameMap,
@@ -69,12 +69,12 @@ export function bandLeft(
   waste: FaceWaste | undefined,
 ): BandLeftPiece[] {
   if (!isStep(op)) return []
-  const { chain, closed } = profileChain(op)
-  if (!closed || chain.elements.length === 0) return []
+  // FR6: every outline
+  const { chains, closed, region: loop } = profileLoops(op)
+  if (!closed || chains[0]!.elements.length === 0) return []
   const direction = op.direction ?? '+z'
   const local = localStock(direction, stock)
   const face = rectangle(local.length, local.width)
-  const loop: Region = { pieces: [{ outer: chain, holes: [] }] }
   const layers = faceClears(ops, op, direction, stock, port)
   const cleared = stackRegion(port, layers, op.depth, face)
   if (cleared === undefined) return []
@@ -106,7 +106,7 @@ export function bandLeft(
     const at: Vec2 = [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2]
     const reach = Math.max(
       ...regionLoops(region).flatMap((l) =>
-        l.elements.map((e) => closestOnChains([chain], e.a)?.distance ?? 0),
+        l.elements.map((e) => closestOnChains(chains, e.a)?.distance ?? 0),
       ),
     )
     out.push({ area, height, at, reach })

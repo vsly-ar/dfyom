@@ -31,7 +31,7 @@ import {
   type Vec2,
   type Vec3,
 } from './model'
-import { pocketRegion, profileChain, regionPocket } from './outline'
+import { pocketRegion, profileChain, profileLoops, regionPocket } from './outline'
 import {
   isAsCutLayer,
   stackClearedDepth,
@@ -179,11 +179,12 @@ export function slotRegion(
   stock: StockGeometry,
   port: Region2dPort,
 ): Region | undefined {
-  const { chain, closed } = profileChain(op)
+  // FR6: every outline
+  const { chains, closed, region: loop } = profileLoops(op)
+  const chain = chains[0]!
   if (chain.elements.length === 0) return undefined
   const s = op.slotWidth
   const local = localStock(op.direction ?? '+z', stock)
-  const loop: Region = { pieces: [{ outer: chain, holes: [] }] }
   const swept = !closed
     ? port.offsetPath(chain, s / 2)
     : op.side === 'outside'

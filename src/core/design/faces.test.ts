@@ -179,8 +179,9 @@ describe('`on` for every kind and constraints along the normal', () => {
       },
     })
     // DF138 F4 (X3): the refusal names the next step: the floor's stock face and its depth
+    // FR6: a through profile (no depth) stays on a stock face; a blind one may stand on the floor
     expect(e.issues[0]!.message).toContain(
-      "a profile starts from the stock; use on stock.side[1] and add pocket1.floor's depth below it (5 mm) to depth",
+      "only a blind profile starts on a floor; give it a depth, or use on stock.side[1] and add pocket1.floor's depth below it (5 mm) to depth",
     )
   })
 

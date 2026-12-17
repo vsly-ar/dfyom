@@ -19,7 +19,7 @@ import {
   type Path,
   type Region,
 } from './2d/model'
-import { closestOnChains } from './2d/measure'
+import { chainLength, closestOnChains } from './2d/measure'
 import { translatePath, translateRegion } from './2d/place'
 import { Ok, type AppResult } from '../../shared/result'
 import type { Region2dPort } from './2d/port'
@@ -104,7 +104,67 @@ export function regionPocket(
   }
 }
 
-/** The loop or path a profile cuts along (a profile takes one loop, `profileOneLoop`). */
+type ProfileGeometry = Extract<OperationGeometry, { kind: 'profile' }>
+
+const outlineViews = new WeakMap<ProfileGeometry, readonly ProfileGeometry[]>()
+
+/**
+ * FR6: a profile as one profile per outline (outer loop of its shape's region, in region order),
+ * each with the operation's id, slot and depths: an outside profile of several outlines cuts each
+ * part free on its own, tabs counted per outline. Tab positions run along the outlines one after
+ * the other; each view takes those on its outline, measured from its start. A profile of one loop
+ * or an open path is itself (`[op]`). Corner reliefs need one outline (`reliefsOneOutline`).
+ * Doc: docs/modes/design-v0.3.md#outlines-and-floors-fr6
+ */
+export function profileOutlines(op: ProfileGeometry): readonly ProfileGeometry[] {
+  const c = op.shape.contour
+  if (c.kind !== 'region' || c.region.pieces.length < 2) return [op]
+  const known = outlineViews.get(op)
+  if (known !== undefined) return known
+  const positions = op.tabs.positions
+  let start = 0
+  const views = c.region.pieces.map((piece): ProfileGeometry => {
+    const length = chainLength(piece.outer)
+    const own = positions?.filter((d) => d >= start && d < start + length).map((d) => d - start)
+    start += length
+    const { relief: _, ...rest } = op
+    return {
+      ...rest,
+      shape: { center: op.shape.center, contour: { kind: 'region', region: { pieces: [piece] } } },
+      tabs: own === undefined ? op.tabs : { ...op.tabs, positions: own },
+    }
+  })
+  outlineViews.set(op, views)
+  return views
+}
+
+/**
+ * FR6: the loops of every outline of a profile (region order), or its one open path; and the
+ * region of the closed outlines (no holes: a profile cuts outlines only).
+ */
+export function profileLoops(op: ProfileGeometry): {
+  readonly chains: readonly Loop[]
+  readonly closed: boolean
+  readonly region: Region
+} {
+  const views = profileOutlines(op)
+  const chains = views.map((v) => profileChain(v).chain)
+  const closed = profileChain(views[0]!).closed
+  return {
+    chains,
+    closed,
+    region: { pieces: closed ? chains.map((outer) => ({ outer, holes: [] })) : [] },
+  }
+}
+
+/** FR6: how many outlines a profile cuts (1 for one loop or an open path). */
+export const outlineCount = (op: ProfileGeometry): number => profileOutlines(op).length
+
+/**
+ * The loop or path a profile cuts along: its first outline (FR6: a profile of several outlines is
+ * read per outline through `profileOutlines`; inside profiles and grooves take one loop,
+ * `profileOneLoop`).
+ */
 export function profileChain(op: Extract<OperationGeometry, { kind: 'profile' }>): {
   readonly chain: Loop
   readonly closed: boolean

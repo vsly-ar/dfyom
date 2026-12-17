@@ -112,6 +112,17 @@ describe('design model', () => {
       'stock.side[2]',
       'stock.side[3]',
     ])
+    // FR6: a blind profile also starts on a pocket's or a whole-face facing's floor
+    expect(onChoices(part.dto, part.table!, 3, 'profile', true, true).map((c) => c.id)).toEqual([
+      'stock.top',
+      'facing1.floor',
+      'pocket1.floor',
+      'stock.bottom',
+      'stock.side[0]',
+      'stock.side[1]',
+      'stock.side[2]',
+      'stock.side[3]',
+    ])
     // formulas reference each face's coordinate on its normal axis (design-v0.2.md#formula-names)
     expect(referenceChoices(part.dto, part.table!, 1).map((c) => c.id)).toEqual([
       'stock.top.z',

@@ -70,7 +70,7 @@ Done 2026-11-24 (branch of task S0, 4a started). What was built, and where this 
 
 `split.detached?: number[]` (4d): the numbers of pieces turned into plain parts by [Detach](#implementation-4d); the source makes no piece there, and new lines or levels drop it.
 
-Lines and levels cut the part's **footprint** into cells: the inside of the part's through outline profile when it has exactly one, else the stock rectangle (finding `noOutline`). Empty cells make no piece.
+Lines and levels cut the part's **footprint** into cells: the inside of the part's through outline profile when it has exactly one of one outline, else the stock rectangle (finding `noOutline`; a profile of several outlines, [FR6](design-v0.3.md#outlines-and-floors-fr6), is named in it). Empty cells make no piece.
 
 ### Source and pieces
 

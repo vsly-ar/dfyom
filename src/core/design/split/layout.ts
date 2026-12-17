@@ -215,7 +215,14 @@ export function outlineIndex(
     if (op.side !== 'outside' || op.depth.isSome() || op.on !== STOCK_TOP) return []
     return shapeRegion(g.shape) === undefined ? [] : [i]
   })
-  return found.length === 1 ? found[0] : undefined
+  // FR6: a profile of several outlines is several parts: a split takes one
+  const one = found.length === 1 ? found[0] : undefined
+  return one !== undefined && outlinesOf(geometry[one]) === 1 ? one : undefined
+}
+
+/** FR6: the outlines of a through outside profile's shape (1 for any other operation). */
+export function outlinesOf(g: OperationGeometry | undefined): number {
+  return g?.kind === 'profile' ? (shapeRegion(g.shape)?.pieces.length ?? 1) : 1
 }
 
 /** The layout of a split on a part (stock sizes in mm, geometry input of its operations). */

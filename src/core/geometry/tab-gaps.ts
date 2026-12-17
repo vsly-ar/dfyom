@@ -11,7 +11,7 @@ import { elementLength, signedArea } from './2d/model'
 import type { Region2dPort } from './2d/port'
 import { isAnalyticOperation, type OperationGeometry, type Vec2 } from './model'
 import { slotCoversOpening } from './operations'
-import { profileChain, shapeOutline } from './outline'
+import { profileChain, profileOutlines, shapeOutline } from './outline'
 import { diskHitsGeneralBands, generalTabBands } from './tab-bands'
 import { resolveProfileTabs, tabOutline } from './tab-hold'
 
@@ -43,6 +43,15 @@ export interface TabGaps {
  * no tabs either: where it matters the caller asks `slotCovers`.
  */
 export function tabGaps(op: Profile, stock: Face, radius: number): TabGaps {
+  // FR6: the tabs of every outline, each outline on its own
+  const views = profileOutlines(op)
+  if (views.length === 1) return outlineTabGaps(op, stock, radius)
+  return views
+    .map((v) => outlineTabGaps(v, stock, radius))
+    .reduce((a, b) => ({ count: a.count + b.count, merged: a.merged + b.merged }))
+}
+
+function outlineTabGaps(op: Profile, stock: Face, radius: number): TabGaps {
   const none = { count: 0, merged: 0 }
   if (op.roughing === true || op.skin !== undefined) return none
   const { chain } = profileChain(op)

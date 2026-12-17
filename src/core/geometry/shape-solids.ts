@@ -23,7 +23,7 @@ import {
   type Vec2,
   type Vec3,
 } from './model'
-import { pocketRegion, profileChain, shapeOutline, type Outline } from './outline'
+import { pocketRegion, profileChain, profileOutlines, shapeOutline, type Outline } from './outline'
 import { tabOutline, tabStretches, type TabOutline } from './tab-hold'
 import {
   chordCount,
@@ -61,9 +61,10 @@ const ORIGIN: Vec3 = [0, 0, 0]
 const roleOf = (e: Element, i: number): string => `${e.kind === 'line' ? 'wall' : 'corner'}[${i}]`
 
 /** `wall[i]` / `corner[i]` per element of `loops` (index across all loops), in element order. */
-function elementRoles(table: Table, loops: readonly Loop[]): number[] {
+function elementRoles(table: Table, loops: readonly Loop[], first = 0): number[] {
   const out: number[] = []
-  for (const l of loops) for (const e of l.elements) out.push(table.add(roleOf(e, out.length)))
+  for (const l of loops)
+    for (const e of l.elements) out.push(table.add(roleOf(e, first + out.length)))
   return out
 }
 
@@ -128,18 +129,51 @@ export function shapeProfile(
   stock: StockGeometry,
   ctx: ShapeSolidsContext,
 ): AppResult<LocalSolids> {
-  const port = ctx.region2d
-  const { chain, closed } = profileChain(op)
-  if (chain.elements.length === 0) return emptyShape(op)
   const table = new Table()
-  const s = op.slotWidth
-  const T = stock.thickness
   // a blind `on` groove, or a blind `outside`/`inside` slot: a step (DF53)
   const blind = op.depth !== undefined
   const offcut = op.side === 'on' ? AIR : table.add('offcut')
   // an onion skin's top is no floor: nothing stands on it
   const floor = blind ? table.add(op.skin === undefined ? 'floor' : 'skin') : AIR
-  const roles = elementRoles(table, [chain])
+  // FR6: each outline's slot and tabs, walls and tabs numbered on across the outlines
+  const parts = {
+    removal: [] as LocalMesh[],
+    retained: [] as LocalMesh[],
+    nominal: [] as LocalNominal<never>[],
+  }
+  const at = { element: 0, tab: 0 }
+  for (const view of profileOutlines(op)) {
+    const one = outlineSolids(view, stock, ctx, { table, offcut, floor, at })
+    if (one.isErr()) return Err(one.unwrapErr())
+    const p = one.unwrap()
+    parts.removal.push(...p.removal)
+    parts.retained.push(...p.retained)
+    parts.nominal.push(...p.nominal)
+  }
+  return Ok(localSolids<never>(op.id, table, parts))
+}
+
+/** One outline's solids (`shapeProfile`), its labels from `labels` (`at` moves on past them). */
+function outlineSolids(
+  op: Profile,
+  stock: StockGeometry,
+  ctx: ShapeSolidsContext,
+  labels: {
+    readonly table: Table
+    readonly offcut: number
+    readonly floor: number
+    readonly at: { element: number; tab: number }
+  },
+): AppResult<{ removal: LocalMesh[]; retained: LocalMesh[]; nominal: LocalNominal<never>[] }> {
+  const port = ctx.region2d
+  const { chain, closed } = profileChain(op)
+  if (chain.elements.length === 0) return emptyShape(op)
+  const { table, offcut, floor, at } = labels
+  const s = op.slotWidth
+  const T = stock.thickness
+  const blind = op.depth !== undefined
+  const roles = elementRoles(table, [chain], at.element)
+  at.element += roles.length
   const shape = regionOf(chain)
   // removal: ov above the face down through (−T − ov) or to the blind floor
   const top = OVERSHOOT
@@ -210,7 +244,8 @@ export function shapeProfile(
     const slots = stretches.length > 0 ? tabSlots(op, chain, port) : undefined
     if (slots?.isErr()) return Err(slots.unwrapErr())
     const outline = tabOutline(op, stock)
-    for (const [i, stretch] of stretches.entries()) {
+    for (const [k, stretch] of stretches.entries()) {
+      const i = at.tab + k
       const tab = shapeTab(op, outline, stretch, i, T, table, slots!.unwrap(), ctx)
       if (tab.isErr()) return Err(tab.unwrapErr().withContext('tab', { index: i }))
       retained.push({ mesh: tab.unwrap().band, at: ORIGIN })
@@ -237,14 +272,8 @@ export function shapeProfile(
       minusRemoval: false,
     })
   }
-  return Ok(
-    localSolids(op.id, table, {
-      removal: [{ mesh: removal.unwrap(), at: ORIGIN }],
-      cut: [],
-      retained,
-      nominal,
-    }),
-  )
+  at.tab += retained.length
+  return Ok({ removal: [{ mesh: removal.unwrap(), at: ORIGIN }], retained, nominal })
 }
 
 /**

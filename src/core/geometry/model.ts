@@ -293,6 +293,13 @@ export type OperationGeometry = FacePlacement &
         /** A blind groove's (v0.3) or step's (DF53) depth below the stock face; absent = through. */
         readonly depth?: number
         /**
+         * FR6: a blind profile that starts on an earlier floor: that floor's z in the face frame
+         * (< 0). `depth` is still below the stock face; the slot band lies on the floor, so the
+         * stock above it is gone already and the toolpath starts here. Absent = the stock face.
+         * Doc: docs/modes/design-v0.3.md#outlines-and-floors-fr6
+         */
+        readonly onZ?: number
+        /**
          * A through cut's depth below the stock face when an earlier setup already cleared
          * material under its whole slot from the opposite face (DF50, `throughDepths`); absent =
          * the stock extent along the normal. Tabs stand on this level.
