@@ -270,5 +270,21 @@ describe('plan findings of one cause (DF300)', () => {
     // on a preset the feed would not follow a lock: no fix; none without the speed
     expect(findingFix(finish, [{ ...auto, auto: 'off' }], 'mm')).toBeUndefined()
     expect(findingFix(rubs('op1', 'spindleSpeed', 0.046), [auto], 'mm')).toBeUndefined()
+    // DF862: a rough pass's finding (ownerFindings' `passes.rough.` field) edits the rough pass,
+    // never the cutting pass, whatever the cutting pass's mode
+    const rough = { ...finish, field: 'passes.rough.spindleSpeed' }
+    expect(findingFix(rough, [{ ...auto, auto: 'off' }], 'mm')?.edits).toEqual([
+      {
+        planOperationId: 'op1',
+        overrides: { spindleSpeed: '4240 rpm' },
+        locks: { spindleSpeed: true },
+        passType: 'rough',
+      },
+    ])
+    expect(
+      findingFix({ ...spindle('op1'), field: 'passes.rough.spindleSpeed' }, [], 'mm')?.edits,
+    ).toEqual([
+      { planOperationId: 'op1', overrides: { spindleSpeed: '12000 rpm' }, passType: 'rough' },
+    ])
   })
 })

@@ -26,10 +26,18 @@ export function useFindingFixes(
           if (op === undefined) continue
           let passes = 'passes' in e ? e.passes : undefined
           if ('overrides' in e && e.passType !== undefined) {
-            // an own-tool pass's feeds (a slope finish, a decorative pass)
+            // an own-tool pass's feeds (a slope finish, a decorative or roughing pass, DF862)
             const pass = operationPasses(plan, op).find((p) => p.type === e.passType)
             if (pass === undefined) continue
-            passes = [{ id: pass.id, feeds: { overrides: e.overrides } }]
+            passes = [
+              {
+                id: pass.id,
+                feeds: {
+                  overrides: e.overrides,
+                  ...(e.locks === undefined ? {} : { locks: e.locks }),
+                },
+              },
+            ]
           } else if ('overrides' in e) {
             const kind = operationKindOf(plan, op)
             if (kind === undefined) continue

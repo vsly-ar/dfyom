@@ -398,6 +398,20 @@ const toolTips = {
     typical: '3.175 mm or 6.35 mm, usually the shank',
     more: { article: 'tapered-ball-end-mill', anchor: 'large-end' },
   },
+  // DF860: docs/architecture/feeds-speeds.md#tool-max-feed-hardening-df860
+  maxFeedRate: {
+    what: 'The fastest [[feed-rate|feed]] this tool ever runs: presets, entered feeds and faster stretches stop here.',
+    why: 'For a long or fragile cutter.',
+    typical: '500 mm/min (an extra-long 1/4″)',
+    unset: 'no cap: the machine’s max feed',
+    more: { article: 'feed-rate' },
+  },
+  maxPlungeRate: {
+    what: 'The fastest plunge and drilling feed of this tool, whatever a preset or plan says.',
+    typical: '200 mm/min (an extra-long 1/4″)',
+    unset: 'no cap: the max feed, then the machine’s Z max',
+    more: { article: 'plunge-rate' },
+  },
 } satisfies Record<string, HelpTip>
 
 /** DF229 HL3: a cutting preset's cells and group (`PresetTable`), by column. */
@@ -1034,6 +1048,10 @@ export const libraryMessages = {
     >,
     noMaterial: 'Not set',
     coating: 'Coating',
+    /** DF860: the tool's caps, under the Presets table. */
+    maxFeedRate: 'Max feed',
+    maxPlungeRate: 'Max plunge',
+    noCap: 'No cap',
     /** DF229 HL3: the tool form's help tips, by field (`toolTips`). */
     tips: toolTips,
     drawing: (focused: string | undefined) =>

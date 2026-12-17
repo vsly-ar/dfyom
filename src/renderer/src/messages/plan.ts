@@ -3048,6 +3048,11 @@ export function findingTitle(w: PlanWarning): string {
       if (p['what'] === 'pins') return 'Thin pins in deep levels'
       break
     case 'feeds.feedClamped':
+      // DF860: the tool's caps (plan/feeds.ts `toolCapped` rules; the calculator's message)
+      if (w.rule === 'toolMaxPlunge' || /tool's max plunge/.test(w.message))
+        return 'Plunge held at the tool max'
+      if (w.rule === 'toolMaxFeed' || /tool's max feed/.test(w.message))
+        return 'Feed held at the tool max'
       // the plunge clamp's message (feeds-speeds/suggest.ts: "Plunge rate limited to …")
       if (/^plunge/i.test(w.message)) return 'Plunge limited to Z max'
       break

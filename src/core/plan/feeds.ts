@@ -32,6 +32,7 @@ import {
   type Engagement,
   type LockedInputs,
   type MachineLimits,
+  withToolCaps,
 } from '../feeds-speeds/suggest'
 import { lockIssue, powerLockIssue, type LockIssue, type LockLimits } from '../feeds-speeds/locks'
 import type { MaterialRow } from '../feeds-speeds/data'
@@ -607,7 +608,9 @@ const perField = <T>(f: (field: FeedField) => T): Record<FeedField, T> =>
  * (tests may pass a fixture). `finish` is None: the finishing feed is the `walls` pass's
  * (`resolvePassFeeds`).
  */
-export function resolveFeeds(i: FeedsInput, data?: readonly MaterialRow[]): ResolvedFeeds {
+export function resolveFeeds(input: FeedsInput, data?: readonly MaterialRow[]): ResolvedFeeds {
+  // DF860: the tool's caps hold everything the calculator holds within the machine
+  const i: FeedsInput = { ...input, machine: withToolCaps(input.machine, input.tool) }
   const level = i.level ?? DEFAULT_FEEDS_LEVEL
   const own: Scale = { level, ...(i.load === undefined ? {} : { load: i.load }) }
   const resolved = resolveAtLevel(i, own, true, data)
@@ -750,7 +753,8 @@ function resolveAtLevel(
       const v = i.overrides[f]?.canonical
       const why = lockIssue(key, v, limits)
       if (why.isSome()) broken.set(f, why.unwrap())
-      else if (v !== undefined) active[key] = v
+      // DF860: a locked feed above the tool's cap enters the calculator as the cap
+      else if (v !== undefined) active[key] = key === 'vf' ? Math.min(v, capOf(i.tool).feed) : v
     }
     const s = run(active)
     if (active['ae'] !== undefined && engagement.kind === 'stepover')
@@ -796,6 +800,11 @@ function resolveAtLevel(
     if (used) warnings.push(...s.warnings.filter((w) => !RECHECKED.has(w.code)))
     for (const [f, why] of broken) warnings.push(inactive(f, why.rule, why.reason, why.params))
   }
+
+  // DF860: the tool's caps hold every value, entered and preset ones included
+  const held = toolCapped(fields, i.tool)
+  fields = held.fields
+  warnings.push(...held.warnings)
 
   // Final-value check on the values that will be used, entered ones included.
   const value = (f: FeedField) => fields[f].map((r) => r.value)
@@ -1029,10 +1038,11 @@ export interface OperationFeeds {
  * Doc: docs/architecture/feeds-speeds.md#finishing-pass-feed-hardening-df74
  */
 export function resolvePassFeeds(
-  i: FeedsInput,
+  input: FeedsInput,
   passes: readonly PassShape[],
   data?: readonly MaterialRow[],
 ): OperationFeeds {
+  const i: FeedsInput = { ...input, machine: withToolCaps(input.machine, input.tool) }
   const main = resolveFeeds(i, data)
   const mainWhy = whyOf(i, main)
   const out = passes.map((p): PassFeeds => {
@@ -1061,11 +1071,18 @@ export function resolvePassFeeds(
     return { ...main, pass: p.id, why: mainWhy }
   })
   const walls = out.find((f) => f.finish.isSome())
+  // DF860: a finishing pass's own entry held at the tool's cap is said on the operation too
+  const capped = out.flatMap((f, k) =>
+    f === walls || (passes[k]?.type !== 'walls' && passes[k]?.type !== 'floor')
+      ? []
+      : f.warnings.filter((w) => w.rule === 'toolMaxFeed' || w.rule === 'toolMaxPlunge'),
+  )
+  const joined = [...main.warnings, ...(walls?.warnings ?? []), ...capped]
   return {
     feeds:
       walls === undefined
-        ? main
-        : { ...main, finish: walls.finish, warnings: [...main.warnings, ...walls.warnings] },
+        ? { ...main, warnings: joined }
+        : { ...main, finish: walls.finish, warnings: joined },
     passes: out,
   }
 }
@@ -1137,10 +1154,68 @@ function entered(
       effect: FEED_FIELD_LABEL[field],
     })
   }
-  const n = fields.spindleSpeed.map((v) => v.value).unwrapOr(0)
-  const vf = fields.feedRate.map((v) => v.value).unwrapOr(0)
+  // DF860: a finishing pass's own entry or preset is held at the tool's cap too
+  const held = toolCapped(fields, tool)
+  const n = held.fields.spindleSpeed.map((v) => v.value).unwrapOr(0)
+  const vf = held.fields.feedRate.map((v) => v.value).unwrapOr(0)
   const z = tool.fluteCount.canonical
-  return { ...f, fields, why, chipLoad: n > 0 && z > 0 ? Some(vf / (n * z)) : f.chipLoad }
+  return {
+    ...f,
+    fields: held.fields,
+    why,
+    warnings: [...f.warnings, ...held.warnings],
+    chipLoad: n > 0 && z > 0 ? Some(vf / (n * z)) : f.chipLoad,
+  }
+}
+
+/** DF860: the tool's caps (mm/min; Infinity: none). */
+export function capOf(tool: Pick<Tool, 'maxFeedRate' | 'maxPlungeRate'>): {
+  readonly feed: number
+  readonly plunge: number
+} {
+  return {
+    feed: tool.maxFeedRate.mapOr(Infinity, (q) => q.canonical),
+    plunge: tool.maxPlungeRate.mapOr(Infinity, (q) => q.canonical),
+  }
+}
+
+/**
+ * DF860: `fields` with the feed rate held at the tool's `maxFeedRate` and the plunge rate at its
+ * `maxPlungeRate` (also at `maxFeedRate`), and a `feeds.feedClamped` finding (rule `toolMaxFeed`,
+ * `toolMaxPlunge`) for each entered (a warning) or preset (a note) value held; a calculator's or
+ * strategy's value is held without one (the calculator already works within the caps).
+ * Doc: docs/architecture/feeds-speeds.md#tool-max-feed-hardening-df860
+ */
+function toolCapped(
+  fields: Readonly<Record<FeedField, Option<ResolvedFeed>>>,
+  tool: Pick<Tool, 'maxFeedRate' | 'maxPlungeRate'>,
+): { fields: Record<FeedField, Option<ResolvedFeed>>; warnings: FeedWarning[] } {
+  const cap = capOf(tool)
+  const out: Record<FeedField, Option<ResolvedFeed>> = { ...fields }
+  const warnings: FeedWarning[] = []
+  const hold = (field: 'feedRate' | 'plungeRate', max: number, rule: string) => {
+    const r = fields[field]
+    if (r.isNone() || !(r.unwrap().value > max * (1 + 1e-9))) return
+    const v = r.unwrap()
+    out[field] = Some({ ...v, value: max })
+    if (v.source !== 'override' && v.source !== 'preset') return
+    const what = field === 'feedRate' ? 'feed rate' : 'plunge rate'
+    const of = field === 'feedRate' ? 'max feed' : 'max plunge rate'
+    warnings.push({
+      code: 'feeds.feedClamped',
+      severity: v.source === 'override' ? 'warning' : 'info',
+      message:
+        v.source === 'override'
+          ? `The entered ${what} (${num(v.value, 1)} mm/min) runs at the tool's ${of}, ${num(max, 1)} mm/min.`
+          : `The preset's ${what} (${num(v.value, 1)} mm/min) runs at the tool's ${of}, ${num(max, 1)} mm/min.`,
+      params: { value: v.value, max },
+      field,
+      rule,
+    })
+  }
+  hold('feedRate', cap.feed, 'toolMaxFeed')
+  hold('plungeRate', Math.min(cap.plunge, cap.feed), 'toolMaxPlunge')
+  return { fields: out, warnings }
 }
 
 /** A `walls` pass's feeds: the cutting pass's, its feed rate the DF74 finishing feed. */
@@ -1222,6 +1297,14 @@ const LIMIT_STEP: Readonly<Partial<Record<DerivationStep['step'], string>>> = {
   rpmClamp: 'Spindle range',
   feedClamp: 'Machine limit',
   cap: 'Cap',
+}
+
+/** DF860: `value` (mm/min) is one of the tool's caps. */
+function atToolCap(tool: Tool, value: number, unit: string): boolean {
+  if (unit !== 'mm/min') return false
+  const cap = capOf(tool)
+  const near = (c: number) => Number.isFinite(c) && Math.abs(value - c) <= 1e-6 * c
+  return near(cap.feed) || near(cap.plunge)
 }
 
 /** The factors behind the cutting pass's feeds: their source, locks, adaptation and limits. */
@@ -1311,7 +1394,11 @@ function whyOf(i: FeedsInput, r: ResolvedFeeds): readonly WhyFactor[] {
           `(${REASON[v.adapted.reason]})`,
       })
     for (const step of v.derivation ?? []) {
-      const factor = LIMIT_STEP[step.step]
+      // DF860: a feed clamp at the tool's own cap (`withToolCaps`) is the tool's limit
+      const factor =
+        step.step === 'feedClamp' && atToolCap(i.tool, step.result, step.unit)
+          ? 'Tool max feed'
+          : LIMIT_STEP[step.step]
       // a step of this field's own value (a feed's derivation also holds its speed's steps)
       if (factor !== undefined && step.unit === v.unit)
         out.push({

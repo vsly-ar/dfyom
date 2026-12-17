@@ -136,6 +136,17 @@ describe('plan finding texts', () => {
     expect(findingTitle(finding({ code: 'plan.roughSuggestion', rule: 'faster' }))).toBe(
       'Rough first to save time',
     )
+    // DF860: the tool's caps, entered or preset values and the calculator's own clamp
+    const clamped = (rule: string | undefined, message: string) =>
+      findingTitle(finding({ code: 'feeds.feedClamped', ...(rule ? { rule } : {}), message }))
+    expect(clamped('toolMaxFeed', 'x')).toBe('Feed held at the tool max')
+    expect(clamped('toolMaxPlunge', 'x')).toBe('Plunge held at the tool max')
+    expect(clamped(undefined, "Feed rate limited to the tool's max feed: x")).toBe(
+      'Feed held at the tool max',
+    )
+    expect(clamped(undefined, 'Feed rate limited to the machine maximum (X/Y)')).toBe(
+      'Feed limited to the machine max',
+    )
   })
 
   it('names operations and setups by name in order, loose-piece, cut-out, corner and rest findings, never by id (DF43)', () => {

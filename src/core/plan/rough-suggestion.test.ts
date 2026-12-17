@@ -37,18 +37,24 @@ const QUARTER = flat('Flat 1/4', '6.35', '25', '60')
 const EIGHTH = flat('Flat 1/8', '3.175', '12', '38')
 const EIGHTH_LONG = flat('Flat 1/8 long', '3.175', '22', '50')
 const SMALL = [flat('Flat 2', '2', '8', '38'), flat('Flat 1', '1', '3', '38')]
-/** The user's shop limit: an extra-long 1/4" capped at 500 mm/min by its preset. */
-const QUARTER_CAPPED = flat('Flat 1/4 XL', '6.35', '32', '75', [
-  {
-    name: 'ABS capped',
-    materialClass: 'plastic',
-    spindleSpeed: rpm('18000'),
-    feedRate: feed('500'),
-    plungeRate: feed('200'),
-    stepdown: len('3'),
-    stepover: len('2.5'),
-  },
-])
+/**
+ * The user's shop limit: an extra-long 1/4" at 500 mm/min, its preset's feed and (DF860) its max
+ * feed, which feed by engagement never passes.
+ */
+const QUARTER_CAPPED = {
+  ...flat('Flat 1/4 XL', '6.35', '32', '75', [
+    {
+      name: 'ABS capped',
+      materialClass: 'plastic',
+      spindleSpeed: rpm('18000'),
+      feedRate: feed('500'),
+      plungeRate: feed('200'),
+      stepdown: len('3'),
+      stepover: len('2.5'),
+    },
+  ]),
+  maxFeedRate: feed('500'),
+}
 
 type Pocket = { length: string; width: string; depth: string; cornerRadius: string }
 const CAVITY: Pocket = { length: '92', width: '62', depth: '21', cornerRadius: '2' }
@@ -197,7 +203,7 @@ describe('roughing suggestion (FR3)', () => {
     expect(c.total()).toBeCloseTo(p['suggestedSeconds']!, 0)
   })
 
-  it('a 1/4" limited to 500 mm/min by its preset is timed at its feeds', async () => {
+  it('a 1/4" with a 500 mm/min max feed is timed and cut at its feeds (DF860)', async () => {
     const free = await cavity([QUARTER, EIGHTH_LONG])
     await free.generate()
     const capped = await cavity([QUARTER_CAPPED, EIGHTH_LONG])
@@ -218,11 +224,10 @@ describe('roughing suggestion (FR3)', () => {
     const feeds = rough.toolpath!.passes.flatMap((x) =>
       x.moves.flatMap((mv) => (mv.kind === 'rapid' || mv.kind === 'drill' ? [] : [mv.feed])),
     )
-    // the preset's 500 mm/min is the rated feed: feed by engagement (DF165) raises light
-    // stretches up to × 1.5, as for any preset feed (a cap that holds needs an entered or locked
-    // feed: hardening DF860)
+    // DF860: the tool's max feed holds where feed by engagement (DF165) would raise light
+    // stretches up to × 1.5 (before DF860 they ran at 750 mm/min); the trial time is at it too
     expect(feeds).toContain(500)
-    expect(Math.max(...feeds)).toBeLessThanOrEqual(500 * 1.5 + 1e-9)
+    expect(Math.max(...feeds)).toBeLessThanOrEqual(500)
     expect(capped.total()).toBeCloseTo(b!.params['suggestedSeconds'] as number, 0)
   })
 

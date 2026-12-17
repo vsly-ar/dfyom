@@ -77,8 +77,11 @@ export function findingFix(
   }
   if (w.code === 'feeds.rubbing' && w.rule === 'finishRubbing') {
     const rpm = p['spindleSpeedForMinimum']
+    // DF862: an own-tool pass's finding (a roughing pass's) edits that pass, never the cutting
+    // pass; the operation's auto mode is the cutting pass's, so it is asked of the plain field only
+    const pass = /^passes\.([a-z]+)\.spindleSpeed$/.exec(w.field ?? '')?.[1]
     const op = ops?.find((o) => o.id === id)
-    if (typeof rpm !== 'number' || op?.auto !== 'on') return undefined
+    if (typeof rpm !== 'number' || (pass === undefined && op?.auto !== 'on')) return undefined
     const q = feedQuantity('spindleSpeed', rpm, units)
     if (q === undefined) return undefined
     return {
@@ -89,6 +92,7 @@ export function findingFix(
           planOperationId: id,
           overrides: { spindleSpeed: q.source },
           locks: { spindleSpeed: true },
+          ...(pass === undefined ? {} : { passType: pass }),
         },
       ],
     }

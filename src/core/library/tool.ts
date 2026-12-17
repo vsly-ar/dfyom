@@ -155,6 +155,12 @@ export interface ToolProps {
    */
   readonly holder: Option<Holder>
   readonly presets: readonly CuttingPreset[]
+  /**
+   * DF860: hard ceilings of every feed and plunge with this tool (mm/min); None = no cap of its
+   * own. Doc: docs/architecture/feeds-speeds.md#tool-max-feed-hardening-df860
+   */
+  readonly maxFeedRate: Option<Quantity>
+  readonly maxPlungeRate: Option<Quantity>
 }
 
 const TWO = Rational.int(2n)
@@ -234,6 +240,8 @@ export class Tool implements ToolProps {
     readonly coating: Option<string>,
     readonly holder: Option<Holder>,
     readonly presets: readonly CuttingPreset[],
+    readonly maxFeedRate: Option<Quantity>,
+    readonly maxPlungeRate: Option<Quantity>,
   ) {
     invariants('Tool', (c) => {
       checkNameAndNotes(c, name, notes)
@@ -406,6 +414,9 @@ export class Tool implements ToolProps {
       }
       if (coating.isSome()) checkText(c, ['coating'], coating.unwrap(), 0, COATING_MAX)
       if (holder.isSome()) checkHolder(c, ['holder'], holder.unwrap())
+      if (maxFeedRate.isSome()) checkPositive(c, ['maxFeedRate'], maxFeedRate.unwrap(), 'feedRate')
+      if (maxPlungeRate.isSome())
+        checkPositive(c, ['maxPlungeRate'], maxPlungeRate.unwrap(), 'feedRate')
 
       // Cross-field rules (kinds compared only when both are lengths).
       const lengths = (...qs: Quantity[]) => qs.every((q) => q.kind === 'length')
@@ -446,7 +457,10 @@ export class Tool implements ToolProps {
     Object.freeze(this)
   }
 
-  static create(p: ToolProps): AppResult<Tool> {
+  static create(
+    p: Omit<ToolProps, 'maxFeedRate' | 'maxPlungeRate'> &
+      Partial<Pick<ToolProps, 'maxFeedRate' | 'maxPlungeRate'>>,
+  ): AppResult<Tool> {
     return construct(
       'Tool',
       () =>
@@ -469,6 +483,8 @@ export class Tool implements ToolProps {
           p.coating,
           p.holder.map((h) => ({ ...h })),
           [...p.presets],
+          p.maxFeedRate ?? None,
+          p.maxPlungeRate ?? None,
         ),
     )
   }
@@ -497,6 +513,8 @@ export class Tool implements ToolProps {
           ? Ok<Option<Holder>>(None)
           : holderFromDTO(dto.holder, 'holder').map((h) => Some(h)),
       presets,
+      maxFeedRate: optionalQuantityFromDTO(dto.maxFeedRate, 'maxFeedRate'),
+      maxPlungeRate: optionalQuantityFromDTO(dto.maxPlungeRate, 'maxPlungeRate'),
     }).andThen((q) =>
       Tool.create({
         name: dto.name,
@@ -567,6 +585,8 @@ export class Tool implements ToolProps {
       ...optionalField('coating', this.coating),
       ...optionalField('holder', this.holder.map(holderToDTO)),
       presets: this.presets.map((p) => p.toDTO()),
+      ...optionalQuantityDTO('maxFeedRate', this.maxFeedRate),
+      ...optionalQuantityDTO('maxPlungeRate', this.maxPlungeRate),
     } as ToolValuesDTO
   }
 
