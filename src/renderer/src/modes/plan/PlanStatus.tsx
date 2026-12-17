@@ -1,6 +1,6 @@
 // Plan's part of the status bar (task 3.7): "Generating toolpaths…" while this window's job runs
 // (after `--delay-indicator`), and the count of the plan's errors and warnings, which opens the
-// list (a subject selects its plan operation). Doc: docs/conventions/ui.md#plan-mode-task-37,
+// list (a subject selects its plan operation and reveals the finding's field, DF880). Doc: docs/conventions/ui.md#plan-mode-task-37,
 // #warnings-and-dfm, #jobs-and-progress
 import { useEffect, useState } from 'react'
 import type { ProjectDoc } from '../../../../core/project/document'
@@ -9,7 +9,8 @@ import { planMessages } from '../../messages/plan'
 import { Icon, Popover, StatusChip, WarningList } from '../../ui'
 import { DELAY_INDICATOR_MS } from '../../viewport'
 import { isError, isWarning } from './model'
-import { usePlanData, usePlanState } from './plan-store'
+import { fieldLabel } from './operation-fields'
+import { usePlanData, usePlanState, usePlanStore } from './plan-store'
 import { planWarningLabels, planWarningViews } from './plan-warnings'
 import styles from './Plan.module.css'
 import { useChosenPlan, usePlanSelection } from './usePlan'
@@ -31,6 +32,7 @@ export function PlanStatus({ doc }: { doc: ProjectDoc }): React.JSX.Element | nu
   const [plan] = useChosenPlan(doc)
   const data = usePlanData(plan?.id)
   const [, select] = usePlanSelection()
+  const store = usePlanStore()
   const generating = useLate(usePlanState((s) => s.generating) !== undefined)
   const [open, setOpen] = useState(false)
   if (plan === undefined) return null
@@ -57,9 +59,13 @@ export function PlanStatus({ doc }: { doc: ProjectDoc }): React.JSX.Element | nu
               labels={planWarningLabels}
               // DF300: one cause on several operations is one card
               items={planWarningViews(warnings, plan, {
-                onSelect: (id) => {
+                onSelect: (id, w) => {
                   select(id)
                   setOpen(false)
+                  // DF880: a finding about a field opens it (a pass's: its pass in the dock), as
+                  // the plan summary's list does
+                  if (w.field !== undefined && fieldLabel(w.field) !== undefined)
+                    store.getState().revealField(id, w.field)
                 },
                 units: doc.unitSystem,
               })}

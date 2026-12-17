@@ -14,6 +14,7 @@ import {
   canvasKey,
   canvasViewOf,
   canvasViewsOf,
+  dockSlotOfField,
   dockTabOfField,
   focusedToolpath,
   otherCanvasView,
@@ -104,6 +105,20 @@ describe('passes', () => {
     expect(dockTabOfField('feedRate', feeds)).toBe('feeds')
     expect(dockTabOfField('presetName', feeds)).toBe('presets')
     expect(dockTabOfField('tool', feeds)).toBeUndefined()
+  })
+
+  it('DF880: an own-tool pass’s field opens its pass: feeds on Feeds, tool and params on Passes', () => {
+    const feeds = new Set(['feedRate', 'spindleSpeed'])
+    expect(dockTabOfField('passes.slope.spindleSpeed', feeds)).toBe('feeds')
+    expect(dockTabOfField('passes.rough.tool', feeds)).toBe('passes')
+    expect(dockTabOfField('passes.crosshatch.depthMax', feeds)).toBe('passes')
+    const rows = [row('cut'), row('slope-1', 'slope')]
+    expect(passOfField(rows, 'pocket', 'passes.slope.feedRate')).toBe('slope-1')
+    expect(passOfField(rows, 'pocket', 'passes.rough.feedRate')).toBeUndefined()
+    // the slot in the pass's own groups (DecorFeeds' Feeds group, DecorPass's params)
+    expect(dockSlotOfField('passes.slope.spindleSpeed', feeds)).toBe('spindleSpeed')
+    expect(dockSlotOfField('passes.crosshatch.depthMax', feeds)).toBe('strategy.depthMax')
+    expect(dockSlotOfField('strategy.stepover', feeds)).toBe('strategy.stepover')
   })
 })
 

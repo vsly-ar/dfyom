@@ -20,7 +20,7 @@ import type { ToolType } from '../library/tool.dto'
 import type { PresetCandidate, PresetRatios } from './candidate'
 
 /** The built-ins' revision (all of them). */
-export const BUILTIN_REVISION = 1
+export const BUILTIN_REVISION = 2
 
 /** Built-in ids start with this (a library preset's id is `preset-<uuid>`). */
 export const BUILTIN_PREFIX = 'builtin-'
@@ -36,7 +36,9 @@ const BASE: Readonly<Partial<Record<MaterialClass, Base>>> = {
   hardwood: { vc: 250, fz: 0.01, ap: 0.3, ae: 0.35 },
   sheetGood: { vc: 250, fz: 0.01, ap: 0.4, ae: 0.4 },
   plastic: { vc: 200, fz: 0.01, ap: 0.3, ae: 0.35 },
-  aluminum: { vc: 120, fz: 0.004, ap: 0.1, ae: 0.25 },
+  // DF882: inside the data's surface speed (152–305 m/min) and chip-load bands (≈ 0.004–0.008 × Ø);
+  // revision 1's 120 m/min and 0.004 × Ø rubbed (a Ø6.35 at the 3020's 6200 rpm floor)
+  aluminum: { vc: 200, fz: 0.006, ap: 0.1, ae: 0.25 },
 }
 
 /** Finishing allowances (mm) per class: a metal leaves less. */

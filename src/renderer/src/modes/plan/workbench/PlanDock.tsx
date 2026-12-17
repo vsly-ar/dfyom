@@ -33,7 +33,7 @@ import {
 import { machineValues } from '../snapshot-values'
 import type { AdaptiveInput } from '../../../explain'
 import { FeedsLevel } from '../FeedsLevel'
-import { FEED_FIELDS } from '../operation-fields'
+import { FEED_FIELDS, passField } from '../operation-fields'
 import { usePlanData, usePlanState, usePlanStore } from '../plan-store'
 import { useOperationUpdate } from '../useOperationUpdate'
 import { DecorFeeds } from './DecorFeeds'
@@ -42,6 +42,7 @@ import { PassesTab } from './PassesTab'
 import { PresetsTab } from './PresetsTab'
 import {
   addablePassTypes,
+  dockSlotOfField,
   dockTabOfField,
   passOfField,
   passRows,
@@ -124,17 +125,17 @@ export function PlanDock({
       ? dockTabOfField(fieldRequest.field, FEED_FIELDS)
       : undefined
   // the tab once per request (state adjusted while rendering, not in an effect)
+  // (DF880: once its tab is known: the operation's view may arrive a render after the request)
   const [seen, setSeen] = useState<typeof fieldRequest>(undefined)
-  if (seen !== fieldRequest) {
+  if (seen !== fieldRequest && requestTab !== undefined) {
     setSeen(fieldRequest)
-    if (requestTab !== undefined) {
-      const tab = requestTab
-      setReveal((r) => ({ tab, seq: (r?.seq ?? 0) + 1 }))
-    }
+    const tab = requestTab
+    setReveal((r) => ({ tab, seq: (r?.seq ?? 0) + 1 }))
   }
-  // its pass chosen (the plan store lives outside React state)
+  // its pass chosen (the plan store lives outside React state); DF880: an own-tool pass's
+  // feeds too (`passes.<type>.feedRate` on the Feeds tab)
   useEffect(() => {
-    if (requestTab !== 'passes' || kind === undefined || fieldRequest === undefined) return
+    if (requestTab === undefined || kind === undefined || fieldRequest === undefined) return
     const pass = passOfField(rows, kind, fieldRequest.field)
     if (pass !== undefined) store.getState().choosePass(op.id, pass)
     // once per request (rows are recomputed each render)
@@ -142,7 +143,14 @@ export function PlanDock({
   }, [fieldRequest, requestTab, op.id, kind, store])
   useEffect(() => {
     if (reveal === undefined || fieldRequest?.planOperationId !== op.id) return
-    const field = fieldRequest.field
+    // DF880: an own-tool pass's field by its slot in the pass's groups, once its pass shows (the
+    // cutting pass's own field of that name is not it)
+    const pass =
+      kind !== undefined && passField(fieldRequest.field) !== undefined
+        ? passOfField(rows, kind, fieldRequest.field)
+        : undefined
+    if (pass !== undefined && shown?.id !== pass) return
+    const field = dockSlotOfField(fieldRequest.field, FEED_FIELDS)
     let tries = 0
     let frame = 0
     const attempt = () => {
@@ -156,7 +164,7 @@ export function PlanDock({
     return () => cancelAnimationFrame(frame)
     // the field once its tab was revealed (and after each render until it is there)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [reveal, view])
+  }, [reveal, view, shown?.id])
 
   const onRoot = useCallback((id: PlanDockTab, el: HTMLDivElement | null) => {
     roots.current[id] = el
@@ -294,7 +302,10 @@ export function PlanDock({
     severity: severity(spec.id),
     content: content[spec.id],
   }))
-  return <ViewportDock mode="plan" tabs={tabs} reveal={reveal} insetRight={insetRight} />
+  // DF880: a finding's subject mounts this dock and asks for its field's tab in one render
+  return (
+    <ViewportDock mode="plan" tabs={tabs} reveal={reveal} revealOnMount insetRight={insetRight} />
+  )
 }
 
 /** A dock tab's scroll root; its fields' label column fits their labels (PW11). */

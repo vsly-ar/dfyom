@@ -11,6 +11,7 @@ import { dfmMessages } from '../../messages/dfm'
 import { findingText, findingTitle, planMessages, type FindingNames } from '../../messages/plan'
 import { groupRows, type WarningListLabels, type WarningTier, type WarningView } from '../../ui'
 import { withSourceFinding } from './fieldMessages'
+import { passField, passLabel } from './operation-fields'
 import styles from './Plan.module.css'
 import { findingFix, groupFix, type FindingEdit } from './finding-fixes'
 import { allPlanOperations, findingNames, planOperationName, type PlanOperationView } from './model'
@@ -62,12 +63,23 @@ export function planWarningView(
       ? setup === undefined
         ? {}
         : { subject: setup }
-      : { subject: planOperationName(plan, op) }),
+      : { subject: findingSubject(planOperationName(plan, op), w.field) }),
     ...(op !== undefined && onSelect ? { onSelect: () => onSelect(op.id) } : {}),
     ...(group === undefined
       ? {}
       : { group: { ...group, ...(op && onSelect ? { onSelect: () => onSelect(op.id) } : {}) } }),
   }
+}
+
+/**
+ * Hardening DF880: a finding's subject: its operation, and the pass whose field it is about
+ * ("Pocket 1 · Slope finish": an own-tool pass's `passes.<type>.<field>`), so a finding about a
+ * pass the operation's own fields do not show still says where it is.
+ */
+export function findingSubject(operation: string, field: string | undefined): string {
+  const pass = field === undefined ? undefined : passField(field)
+  const name = pass === undefined ? undefined : passLabel(pass.type)
+  return name === undefined ? operation : `${operation} · ${name}`
 }
 
 /**

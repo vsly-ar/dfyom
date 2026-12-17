@@ -436,3 +436,52 @@ describe('adaptPreset: properties', () => {
     expect(adaptedCount).toBeGreaterThan(100)
   })
 })
+
+// Hardening DF882 (40_clamp feedback): a built-in's ratios are no data, so plan mode fits its feed
+// into the data's chip-load range and its stepdown to the long-stickout limit.
+// Spec: docs/architecture/feeds-speeds.md#built-in-presets-fitted-to-the-plan-hardening-df882
+describe('adaptPreset: a built-in fitted to the data (DF882)', () => {
+  const nova: MachineLimits = { ...M3020, power: Some(700), rigidity: 'hobby' }
+  const wexme18 = () => tool({ diameter: len('3.1'), fluteCount: num('1'), fluteLength: len('12') })
+  const at = (t: Tool, ae: number): AdaptInput => ({
+    tool: t,
+    materialClass: 'aluminum',
+    engagement: { kind: 'stepover', ae },
+    stepover: ae,
+    chipRange: true,
+  })
+
+  it('revision 1’s rubbing walls chip on the 1/8" 1F (0.0032 · Ø) is raised into the band', () => {
+    const t = wexme18()
+    // vc 120 m/min on Ø3.1: 12 322 rpm; fz 0.004 · 0.8 · 3.1 = 0.0099 mm: 122 mm/min
+    const v: PresetValues = { spindleSpeed: 12322, feedRate: 122 }
+    const input = at(t, 0.1)
+    const check = { ...input, machine: Some(nova) }
+    expect(checkCutting(check, values(v)).map((w) => w.code)).toEqual(['feeds.rubbing'])
+    const a = adaptPreset(v, input, nova)
+    expect(a.values.spindleSpeed).toBe(12322)
+    expect(a.values.feedRate!).toBeGreaterThan(122)
+    expect(a.adapted.feedRate).toEqual({ from: 122, reason: 'chipLoad' })
+    expect(checkCutting(check, values(a.values))).toEqual([])
+    // without `chipRange` (a recommended preset) the feed is only ever lowered
+    const { chipRange: _, ...recommended } = input
+    expect(adaptPreset(v, recommended, nova).values.feedRate).toBe(122)
+  })
+
+  it('a chip above the band is lowered to its top', () => {
+    const t = flat6()
+    const v: PresetValues = { spindleSpeed: 10610, feedRate: 2000 }
+    const input = { ...at(t, 1.5), materialClass: 'aluminum' as const }
+    const a = adaptPreset(v, input, nova)
+    expect(a.adapted.feedRate?.reason).toBe('chipLoad')
+    expect(checkCutting({ ...input, machine: Some(nova) }, values(a.values))).toEqual([])
+  })
+
+  it('the stepdown is capped at the long-stickout limit, reason stickout', () => {
+    const t = flat6()
+    const v: PresetValues = { spindleSpeed: 10610, feedRate: 538, stepdown: 0.6 }
+    const a = adaptPreset(v, { ...at(t, 1.5), maxStepdown: 0.234 }, nova)
+    expect(a.values.stepdown).toBe(0.23)
+    expect(a.adapted.stepdown).toEqual({ from: 0.6, reason: 'stickout' })
+  })
+})

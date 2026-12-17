@@ -65,15 +65,20 @@ describe('cutting presets through plan.operation.update (PW12)', () => {
     expect(applied).toMatchObject({
       id: 'builtin-clear-flatendmill-aluminum',
       source: 'builtin',
-      revision: 1,
+      revision: 2,
       provenance: 'builtin',
     })
     const p = pocket()
     expect(p.presetName).toBe(applied.name)
     expect(p.auto).toBe('off')
-    // vc 120 m/min on a 6 mm tool: 6366 rpm; fz 0.004 · 6 · 2 flutes: 306 mm/min; ap 0.1 D; ae 0.25 D
-    expect(p.feeds['spindleSpeed']).toMatchObject({ value: 6366, source: 'preset' })
-    expect(p.feeds['feedRate']).toMatchObject({ value: 306, source: 'preset' })
+    // DF882: vc 200 m/min on a 6 mm tool: 10610 rpm; fz 0.006 · 6 · 2 flutes: 764 mm/min, a chip
+    // above the ≤ 6 mm band's 0.0254 mm: fitted down to it at resolution; ap 0.1 D; ae 0.25 D
+    expect(p.feeds['spindleSpeed']).toMatchObject({ value: 10610, source: 'preset' })
+    expect(p.feeds['feedRate']).toMatchObject({
+      value: 538,
+      source: 'preset',
+      adapted: { from: 764, reason: 'chipLoad' },
+    })
     expect(p.feeds['stepdown']).toMatchObject({ value: 0.6, source: 'preset' })
     expect(p.feeds['stepover']).toMatchObject({ value: 1.5, source: 'preset' })
     // an entered value still wins over it
@@ -88,7 +93,7 @@ describe('cutting presets through plan.operation.update (PW12)', () => {
     await update([{ id: walls.id, feeds: { preset: 'builtin-walls-flatendmill-aluminum' } }])
     const p = pocket()
     expect(p.strategy['finishAllowance']).toBe(0.1)
-    expect(p.finishFeeds.walls?.['spindleSpeed']).toMatchObject({ value: 6366, source: 'preset' })
+    expect(p.finishFeeds.walls?.['spindleSpeed']).toMatchObject({ value: 10610, source: 'preset' })
     expect(p.finishFeeds.walls?.['feedRate']).toMatchObject({ source: 'preset' })
     expect(appliedOf(passes().find((x) => x.id === walls.id))?.values.spindleSpeed).toBeDefined()
   })

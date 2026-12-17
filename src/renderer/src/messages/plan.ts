@@ -1436,6 +1436,8 @@ export const planMessages = {
         maxFeedRate: 'X/Y max feed',
         maxFeedRateZ: 'Z max feed',
         power: 'spindle power',
+        chipLoad: 'chip load',
+        stickout: 'long stickout',
       } satisfies Record<AdaptReason, string>,
       /** The tooltip: the limit that set the value, and what followed it. */
       reasonTip: {
@@ -1447,6 +1449,14 @@ export const planMessages = {
           max === undefined ? 'Above the Z max feed.' : `Z max feed ${max}.`,
         power: (power: string | undefined) =>
           `The preset needs more power than the ${power === undefined ? 'spindle' : `${power} spindle`} gives at this speed: the stepdown is reduced first, then the feed, down to the minimum chip load.`,
+        /** DF882: a built-in's feed fitted into the data's chip-load range. */
+        chipLoad: (raised: boolean) =>
+          raised
+            ? 'The built-in’s chip was thinner than the data minimum for this tool and material: the feed is raised so the tool cuts instead of rubbing.'
+            : 'The built-in’s chip was thicker than the data maximum for this tool and material: the feed is lowered.',
+        /** DF882: a built-in's stepdown at the long-stickout limit (DF877). */
+        stickout: (max: string) =>
+          `The tool sticks out far for its Ø: the stepdown is at most ${max}, so it does not deflect. Chuck it shorter for deeper steps.`,
       },
     },
     feeds: {

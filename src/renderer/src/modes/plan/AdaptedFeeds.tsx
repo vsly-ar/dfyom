@@ -59,6 +59,11 @@ function tip(a: AdaptedFeed, limits: AdaptLimits, units: UnitSystem): string {
       return t.reasonTip.power(
         limits.power === undefined ? undefined : `${Math.round(limits.power)} W`,
       )
+    // DF882: a built-in fitted to the data and the stickout
+    case 'chipLoad':
+      return t.reasonTip.chipLoad(a.to > a.from)
+    case 'stickout':
+      return t.reasonTip.stickout(withUnit('stepdown', a.to, units))
   }
 }
 

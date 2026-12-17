@@ -747,7 +747,15 @@ export function resolveStrategy(
         helixDiameter: mm(s.helixDiameter).unwrapOr(0.8 * D),
         rampAngle,
         finishAllowance: roughedToWall && s.finishAllowance === undefined ? 0 : finishAllowance,
-        finishStepdown: mm(s.finishStepdown).unwrapOr(finishStepdownDefault(depth, c.tool, wood)),
+        // DF880: a sloped floor's walls run below its depth (the shallowest point, 0 for a
+        // bevel from the face): its default is the tool's, not the depth
+        finishStepdown: mm(s.finishStepdown).unwrapOr(
+          finishStepdownDefault(
+            op?.kind === 'pocket' && op.slope !== undefined ? Infinity : depth,
+            c.tool,
+            wood,
+          ),
+        ),
         ...walls,
         ...floor,
         ...mm(s.helixAngle).mapOr<{ helixAngle?: number }>({}, (helixAngle) => ({ helixAngle })),
