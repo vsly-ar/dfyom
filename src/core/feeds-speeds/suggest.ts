@@ -182,20 +182,45 @@ export function withoutToolFeedCap(m: MachineLimits): Option<MachineLimits> {
   return Some({ ...rest, maxFeedXY: machineFeedXY })
 }
 
-/** DF877: a stickout up to this many diameters keeps the calculator's depth. */
+/** DF877: a stickout up to this many diameters keeps the tool maker's depth. */
 export const STICKOUT_REFERENCE_DIAMETERS = 3
-/** DF877: the stickout factor never goes below this share of the depth. */
-export const STICKOUT_FACTOR_FLOOR = 0.25
+/**
+ * DF884: the reach derate's exponent, `(3·D / L)^1.5`: between the bending stress at the collet
+ * (∝ L, breakage) and the tip deflection (∝ L³, finish), fitted to the tool makers' L/D tables.
+ */
+export const STICKOUT_EXPONENT = 1.5
+/** DF884: past this many diameters the derate holds (no maker data; likely a stickout set too long). */
+export const STICKOUT_FLOOR_DIAMETERS = 12
+/** DF884: the reach factor never goes below its value at 12 × D, 0.125. */
+export const STICKOUT_FACTOR_FLOOR =
+  (STICKOUT_REFERENCE_DIAMETERS / STICKOUT_FLOOR_DIAMETERS) ** STICKOUT_EXPONENT
 
 /**
- * DF877: the share of the calculator's stepdown a tool `L` mm out of the collet keeps, Ø `D`:
- * 1 up to 3 × D, else `max(0.25, (3·D / L)³)` (cantilever deflection ∝ F · L³ / D⁴ with the force
- * ∝ the depth). Doc: docs/architecture/feeds-speeds.md#long-stickout-hardening-df877
+ * DF877/DF884: the share of the tool maker's depth (the data's, on a rigid mill) a tool `L` mm out
+ * of the collet keeps, Ø `D`: 1 up to 3 × D, else `max(0.125, (3·D / L)^1.5)`. The calculator's
+ * stepdown is at most that share of the maker's depth (a limit of the tool's own, beside the
+ * machine's rigidity, not multiplied with it).
+ * Doc: docs/architecture/feeds-speeds.md#long-stickout-hardening-df877-df884
  */
 export function stickoutFactor(D: number, L: number): number {
   const ref = STICKOUT_REFERENCE_DIAMETERS * D
   if (!(D > 0) || !(L > ref)) return 1
-  return Math.max(STICKOUT_FACTOR_FLOOR, (ref / L) ** 3)
+  return Math.max(STICKOUT_FACTOR_FLOOR, (ref / L) ** STICKOUT_EXPONENT)
+}
+
+/**
+ * DF884: a stickout this many times the flute length (or past 12 × D) is more likely a stored
+ * value longer than the chucked one: the Why line asks to check it.
+ */
+export const STICKOUT_CHECK_FLUTES = 2
+
+/** DF884: whether a stickout `L` of a tool Ø `D` with flutes `fluteLength` long looks too long. */
+export function stickoutSuspect(D: number, fluteLength: number, L: number): boolean {
+  return (
+    L > STICKOUT_REFERENCE_DIAMETERS * D &&
+    (L > STICKOUT_FLOOR_DIAMETERS * D ||
+      (fluteLength > 0 && L > STICKOUT_CHECK_FLUTES * fluteLength))
+  )
 }
 
 export function machineLimits(m: Machine): MachineLimits {
@@ -344,6 +369,12 @@ export interface CuttingSuggestion {
   readonly stepover: Option<Suggested>
   readonly display: Option<CuttingDisplay>
   readonly warnings: readonly CuttingWarning[]
+  /**
+   * DF884: the deepest calculator-owned stepdown the tool's reach allows (mm): the maker's depth
+   * × `stickoutFactor`, when the stickout derates; the stepdown is at most this. Presets are
+   * capped and warned against it (`feeds.stickoutDepth`).
+   */
+  readonly stickoutLimit?: number
 }
 
 /** Power reduction iterations; Pc is near-linear in ap, so 1–3 suffice in practice. */
@@ -382,21 +413,37 @@ function uncappedDepths(
   }
 }
 
-/** DF877: the stickout derating step of a calculator-owned depth `ap`, if any. */
-function stickoutStep(c: Ctx, ap: number): DerivationStep | undefined {
+/**
+ * DF877/DF884: the tool's reach limit of a calculator-owned depth: `reference` (the same depth
+ * with the maker's rigid-mill factor) × `stickoutFactor`; undefined without a derating stickout.
+ */
+function reachLimit(c: Ctx, reference: number): number | undefined {
   const L = c.input.stickout
-  const D = c.input.tool.diameter.canonical
   if (L === undefined) return undefined
-  const factor = stickoutFactor(D, L)
-  if (factor >= 1) return undefined
+  const factor = stickoutFactor(c.input.tool.diameter.canonical, L)
+  return factor >= 1 ? undefined : reference * factor
+}
+
+/** DF877/DF884: the stickout step of a calculator-owned depth `ap`, if the reach limit binds. */
+function stickoutStep(c: Ctx, ap: number, reference: number): DerivationStep | undefined {
+  const limit = reachLimit(c, reference)
+  if (limit === undefined || !(ap > limit)) return undefined
+  const L = c.input.stickout!
+  const D = c.input.tool.diameter.canonical
   return {
     step: 'stickout',
-    formula: `ap · max(${STICKOUT_FACTOR_FLOOR}, (${STICKOUT_REFERENCE_DIAMETERS}·D / L)³) if L > ${STICKOUT_REFERENCE_DIAMETERS}·D`,
-    inputs: { ap, L, D, ratio: L / D, factor },
-    result: ap * factor,
+    formula: `ap ≤ apMaker · max(${num3(STICKOUT_FACTOR_FLOOR)}, (${STICKOUT_REFERENCE_DIAMETERS}·D / L)^${STICKOUT_EXPONENT}) if L > ${STICKOUT_REFERENCE_DIAMETERS}·D`,
+    inputs: { ap, apMaker: reference, L, D, ratio: L / D, factor: stickoutFactor(D, L) },
+    result: limit,
     unit: 'mm',
   }
 }
+
+const num3 = (v: number): string => String(Number(v.toFixed(3)))
+
+/** DF884: the suggestion with the reach limit it was held to (`CuttingSuggestion.stickoutLimit`). */
+const withReach = (s: CuttingSuggestion, limit: number | undefined): CuttingSuggestion =>
+  limit === undefined ? s : { ...s, stickoutLimit: limit }
 
 /** DF876: the hold of a calculator-owned depth at the uncapped run's, if it is deeper. */
 function toolCapStep(ap: number, max: number | undefined): DerivationStep | undefined {
@@ -673,8 +720,11 @@ function mill(c: Ctx, e: MillEngagement): CuttingSuggestion {
         },
   ]
   let ap = raw
-  // DF877: a long stickout derates the depth (not a tapered ball: its body thickens upwards)
-  const long = e.kind === 'taper' ? undefined : stickoutStep(c, ap)
+  // DF877/DF884: a long stickout limits the depth to the maker's depth × the reach factor (not a
+  // tapered ball: its body thickens upwards)
+  const makerAp = c.row.apSlot * c.D * classFactors(c.row, 'rigidMill').apFactor
+  const reach = e.kind === 'taper' ? undefined : reachLimit(c, makerAp)
+  const long = e.kind === 'taper' ? undefined : stickoutStep(c, ap, makerAp)
   if (long !== undefined) {
     apSteps.push(long)
     ap = long.result
@@ -694,7 +744,7 @@ function mill(c: Ctx, e: MillEngagement): CuttingSuggestion {
     apSteps.push(held)
     ap = held.result
   }
-  return powerFitted(c, ae, ap, apSteps)
+  return withReach(powerFitted(c, ae, ap, apSteps), reach)
 }
 
 /** A calculator-owned stepdown `ap` at width `ae`, reduced until the power fits (F7). */
@@ -854,8 +904,11 @@ function adaptiveMill(c: Ctx, e: Extract<Engagement, { kind: 'adaptive' }>): Cut
   const cap =
     fluteLength > 2 * ADAPTIVE_FLUTE_MARGIN ? fluteLength - ADAPTIVE_FLUTE_MARGIN : fluteLength
   let ap = raw
-  // DF877: a long stickout derates the equal-force depth
-  const long = stickoutStep(c, ap)
+  // DF877/DF884: a long stickout limits the equal-force depth to the maker's (F14 is linear in
+  // the slot depth) × the reach factor
+  const makerAp = raw * (classFactors(c.row, 'rigidMill').apFactor / apFactor)
+  const reach = reachLimit(c, makerAp)
+  const long = stickoutStep(c, ap, makerAp)
   if (long !== undefined) {
     apSteps.push(long)
     ap = long.result
@@ -875,7 +928,7 @@ function adaptiveMill(c: Ctx, e: Extract<Engagement, { kind: 'adaptive' }>): Cut
     apSteps.push(held)
     ap = held.result
   }
-  return withStepover(powerFitted(c, ae, ap, apSteps))
+  return withStepover(withReach(powerFitted(c, ae, ap, apSteps), reach))
 }
 
 /**

@@ -189,7 +189,7 @@ export function overridesOf(settings: Pick<OperationSettings, 'overrides'>): Ove
 /**
  * DF877: the stickout set for the operation (the plan's, else the tool's), without the flute
  * length that stands in for an unknown one: the long-stickout derating needs a real number.
- * Doc: docs/architecture/feeds-speeds.md#long-stickout-hardening-df877
+ * Doc: docs/architecture/feeds-speeds.md#long-stickout-hardening-df877-df884
  */
 export function setStickoutOf(op: PlanOperationDTO, tool: Tool): number | undefined {
   if (op.stickout !== undefined) {

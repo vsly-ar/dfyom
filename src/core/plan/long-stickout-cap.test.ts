@@ -1,6 +1,6 @@
 // @module-tag heavy
 // Spec: docs/architecture/feeds-speeds.md#a-tool-cap-never-deepens-the-cut-hardening-df876 and
-// #long-stickout-hardening-df877: the user's extra-long 1/4" compression bit (Ø 6.31, 62 mm
+// #long-stickout-hardening-df877-df884: the user's extra-long 1/4" compression bit (Ø 6.31, 62 mm
 // stickout) in hardwood on the 3020 (hobby, 6200–29,300 rpm, 700 W, 3000 mm/min X/Y) with its
 // 500 mm/min max feed. Before DF876 the cap raised the stepdown 0.95 → 3.155 mm (at 500 mm/min the
 // power no longer bound, so the rigidity's 0.5 D was used) and the 21 mm pocket ran with 3.3×
@@ -138,17 +138,20 @@ const feeds = (gcode: string): number[] =>
   [...gcode.matchAll(/F(\d+(?:\.\d+)?)/g)].map((x) => Number(x[1]))
 
 describe('the user\'s extra-long 1/4" with its 500 mm/min max feed (DF876, DF877)', () => {
-  it('runs no deeper than without the cap, derated for its stickout, every F ≤ 500', async () => {
+  it('runs no deeper than without the cap, within its reach limit, every F ≤ 500', async () => {
     const free = await run(false)
     const capped = await run(true)
-    // DF877: 62 mm = 9.8 × D, the floor 0.25 of the rigidity's 0.5 D = 0.789 mm, below the
-    // power's 0.952 mm; without the cap the same (the cap moves no depth, DF876)
-    expect(free.stepdown).toBeCloseTo(0.25 * 0.5 * 6.31, 6)
+    // DF884: 62 mm = 9.8 × D: the reach limit 6.31 × (3·D / 62)^1.5 = 1.06 mm is below the
+    // rigidity's 0.5 D, the power's 0.952 mm binds; with the cap the same (the cap moves no
+    // depth, DF876). Before DF884: × 0.25 → 0.789 mm.
+    expect(free.stepdown).toBeCloseTo(0.952, 3)
     expect(capped.stepdown).toBeCloseTo(free.stepdown, 9)
-    expect(capped.stepdown).toBeLessThan(0.95)
+    expect(capped.stepdown).toBeLessThanOrEqual(free.stepdown)
     expect(free).toMatchObject({ feedRate: 3000 })
     expect(capped).toMatchObject({ feedRate: 500, spindleSpeed: 6200 })
-    expect(capped.why).toContainEqual({ factor: 'Long stickout', effect: 'Stepdown 0.789 mm' })
+    expect(capped.why).toContainEqual({ factor: 'Long stickout', effect: 'Stepdown 1.065 mm' })
+    // 50 mm flutes: a real 62 mm stickout, no check asked
+    expect(capped.why.some((w) => w.effect.includes('check the stickout'))).toBe(false)
     // every posted F at most the cap
     const fs = feeds(capped.gcode)
     expect(fs.length).toBeGreaterThan(0)
@@ -157,7 +160,7 @@ describe('the user\'s extra-long 1/4" with its 500 mm/min max feed (DF876, DF877
     const rub = capped.warnings.find((w) => w.rule === 'finishRubbing')!
     expect(rub.message).toContain("the tool's max feed 500 mm/min stops a faster finishing feed")
     expect(rub.message).not.toContain('X/Y feed limit')
-    // the honest time: 0.789 mm levels at 500 mm/min (before: 3.155 mm levels, 2117 s)
+    // the honest time: 0.952 mm levels at 500 mm/min (before DF876: 3.155 mm levels, 2117 s)
     expect(capped.seconds).toBeGreaterThan(free.seconds)
   })
 })

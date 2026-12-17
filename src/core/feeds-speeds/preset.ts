@@ -244,7 +244,7 @@ export interface AdaptInput {
    * a fresh built-in trips no chip-load check the machine can avoid.
    */
   readonly chipRange?: boolean
-  /** DF882: the long-stickout stepdown limit (DF877) a built-in's stepdown is lowered to. */
+  /** DF882: the long-stickout reach limit (DF877/DF884) a built-in's stepdown is lowered to. */
   readonly maxStepdown?: number
 }
 

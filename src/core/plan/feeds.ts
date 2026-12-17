@@ -33,6 +33,7 @@ import {
   type LockedInputs,
   type MachineLimits,
   stickoutFactor,
+  stickoutSuspect,
   withToolCaps,
 } from '../feeds-speeds/suggest'
 import { lockIssue, powerLockIssue, type LockIssue, type LockLimits } from '../feeds-speeds/locks'
@@ -105,7 +106,7 @@ export interface FeedsInput {
   /**
    * DF877: the stickout set (the plan's or the tool's, mm), the long-stickout derating's length;
    * absent when only the flute length stands in for it.
-   * Doc: docs/architecture/feeds-speeds.md#long-stickout-hardening-df877
+   * Doc: docs/architecture/feeds-speeds.md#long-stickout-hardening-df877-df884
    */
   readonly deflectionStickout?: number
   /** Facing: the facing depth (mm), the fallback stepdown. */
@@ -486,7 +487,7 @@ function presetUse(
   i: FeedsInput,
   engagement: Engagement,
   data?: readonly MaterialRow[],
-  /** DF882: a built-in's stepdown limit for the long stickout (the calculator's DF877 step). */
+  /** DF882: a built-in's stepdown limit for the long stickout (DF884: the tool's reach limit). */
   maxStepdown?: () => number | undefined,
 ): PresetUse {
   const stored = (field: FeedField) =>
@@ -787,7 +788,7 @@ function resolveAtLevel(
 
   let presetPowerExceeded = false
   if (auto !== 'on') {
-    // DF882: a built-in's stepdown no deeper than the long-stickout limit DF877 warns past
+    // DF882: a built-in's stepdown no deeper than the reach limit DF877/DF884 warn past
     const preset = presetUse(i, engagement, data, () => stickoutLimit(i, () => run({})))
     presetPowerExceeded = preset.powerExceeded
     const presetValue = (f: FeedField) => preset.value(f).map((r) => leveled(f, r))
@@ -1372,22 +1373,20 @@ const LIMIT_STEP: Readonly<Partial<Record<DerivationStep['step'], string>>> = {
 }
 
 /**
- * DF877: the calculator's stepdown derated for the long stickout (its `stickout` step at the
- * operation's level); undefined when the stickout does not derate it.
+ * DF877/DF884: the tool's reach limit for the long stickout (the maker's depth × the reach
+ * factor, `CuttingSuggestion.stickoutLimit`); undefined when the stickout does not derate.
  */
 function stickoutLimit(i: FeedsInput, calculator: () => CuttingSuggestion): number | undefined {
   const L = i.deflectionStickout
   if (L === undefined || stickoutFactor(i.tool.diameter.canonical, L) >= 1) return undefined
-  return calculator().stepdown.mapOr(
-    undefined,
-    (s) => s.derivation.find((d) => d.step === 'stickout')?.result,
-  )
+  const c = calculator()
+  return c.stepdown.isSome() ? c.stickoutLimit : undefined
 }
 
 /**
  * DF877: `feeds.stickoutDepth` when a preset's or entered stepdown is deeper than the calculator's
  * stepdown derated for the long stickout (its `stickout` step at the operation's level).
- * Doc: docs/architecture/feeds-speeds.md#long-stickout-hardening-df877
+ * Doc: docs/architecture/feeds-speeds.md#long-stickout-hardening-df877-df884
  */
 function stickoutDepth(
   field: Option<ResolvedFeed>,
@@ -1524,6 +1523,14 @@ function whyOf(i: FeedsInput, r: ResolvedFeeds): readonly WhyFactor[] {
         })
     }
   }
+  // DF884: a stickout this long is likely stored longer than chucked: ask to check it
+  const L = i.deflectionStickout
+  const D = i.tool.diameter.canonical
+  if (L !== undefined && stickoutSuspect(D, i.tool.fluteLength.canonical, L))
+    out.push({
+      factor: 'Long stickout',
+      effect: `${num(L, 1)} mm is ${num(L / D, 1)} × D: check the stickout`,
+    })
   // PW11 (Why shown): each factor once
   return out.filter(
     (w, k) => out.findIndex((o) => o.factor === w.factor && o.effect === w.effect) === k,

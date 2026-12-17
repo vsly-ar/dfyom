@@ -559,6 +559,8 @@ The extralong bit's 92 × 62 × 21 mm pocket with its 500 mm/min max feed (DF876
 
 **Tests:** `feeds-speeds/stickout.test.ts` (the factor and its floor, the makers' band, the Why step, the user's 1/8″ in aluminium kept at 0.186 mm and limited on a rigid mill, the Ø6 at 4 and 6 × D, the order with the power fit, adaptive, no derating at ≤ 3 × D, tapers and fixed depths, `stickoutSuspect`; DF876: the extralong bit ≤ the uncapped 0.952 mm), `plan/feeds.test.ts` (auto mode's limit, the `feeds.stickoutDepth` warning for a preset and an entered stepdown against the reach limit, none within it, the "check the stickout" Why line), `plan/long-stickout-cap.test.ts` (the user's bit: stepdown ≤ the uncapped 0.952 mm, every posted `F` ≤ 500), `feeds-speeds/tool-cap-depth.property.test.ts` (DF876: a cap never deepens a cut, with stickouts).
 
+**Goldens (DF884):** none change (the full check passed with every golden byte-equal: no golden plan has a derating stickout).
+
 ## Recommended presets on the plan machine (hardening DF139)
 
 Status: implemented (hardening DF139 A1–A4; accepted by delegation D87, [Q211–Q215](#questions-for-the-user-df139) take their recommendations) · Plan: [hardening DF139](../plans/hardening.md) · Finding: [X3 F5](../research/2026-11-27-x3-agent-rerun.md#f5-s3-feeds-recommended-presets-trip-their-own-checks)
