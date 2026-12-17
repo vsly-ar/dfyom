@@ -1,6 +1,6 @@
 # Proposal: app hotkeys and their settings
 
-Status: accepted (2026-12-13, user: "HK ok", option (a) of [HKQ1–HKQ5](#questions-for-the-user); not built yet) · Tracked as hardening [DF677](hardening.md#intake-user-feedback-goes-here) · Stage: first part of the UX round ([next.md](next.md)) · Builds on: [ui.md § Keyboard shortcuts](../conventions/ui.md#keyboard-shortcuts), [§ Jog hotkeys](../conventions/ui.md#jog-hotkeys), [§ Keyboard and focus](../conventions/ui.md#keyboard-and-focus) · Safety: [run.md § Confirmations before motion](../modes/run.md#3-confirmations-before-motion)
+Status: accepted (2026-12-13, user: "HK ok", option (a) of [HKQ1–HKQ5](#questions-for-the-user)); being built (2026-12-17, [§ Implementation](#implementation)) · Tracked as hardening [DF677](hardening.md#intake-user-feedback-goes-here) · Stage: first part of the UX round ([next.md](next.md)) · Builds on: [ui.md § Keyboard shortcuts](../conventions/ui.md#keyboard-shortcuts), [§ Jog hotkeys](../conventions/ui.md#jog-hotkeys), [§ Keyboard and focus](../conventions/ui.md#keyboard-and-focus) · Safety: [run.md § Confirmations before motion](../modes/run.md#3-confirmations-before-motion)
 
 The user's request: a key that opens or focuses the jog controls from anywhere in Run, also while a dialog is open (tool change, setup change), maybe from the other modes too; keys for Z probing, go to work zero, start, pause and stop; hotkeys configurable in the app settings; Enter confirms dialogs.
 
@@ -62,3 +62,7 @@ Answered 2026-12-13: option (a) of every row.
 | HKQ3 | Resume after a pause             | (a) stays a click, as the safety rules say; (b) `Ctrl/Cmd+Enter` resumes too                                  |
 | HKQ4 | Go to work zero                  | (a) X and Y at the safe height, moves at once as the "→0" buttons do; (b) opens Go to… filled in, Enter moves |
 | HKQ5 | "App hotkey"                     | (a) works in every mode while DFYOM is in front; (b) also system-wide while another app is in front           |
+
+## Implementation
+
+Started 2026-12-17 (stage 6 of [next.md](next.md)).
