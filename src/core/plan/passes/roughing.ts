@@ -369,7 +369,8 @@ function skinlessParams(f: PlanWarning): PlanWarning {
 
 /**
  * Findings of the machining view on the operation they belong to (PW8): a roughing operation's
- * (`<op>_rough`) go to the operation it roughs, its stock field to the pass's. A skin pass with
+ * (`<op>_rough`) go to the operation it roughs, its fields as the rough pass's (DF862:
+ * `passes.rough.spindleSpeed`; its stock fields as the pass's stock to leave). A skin pass with
  * the profile's tool and feeds finds what the profile's own cut does: said once.
  */
 export function ownerFindings(findings: PlanWarning[]): PlanWarning[] {
@@ -411,10 +412,24 @@ export function ownerFindings(findings: PlanWarning[]): PlanWarning[] {
           : { field: `passes.${id!.slice(drawn.length + 1)}.${f.field}` }),
       }
     if (owner === undefined) return f
+    // DF862: as the decorative and skin passes', its fields as the rough pass's (a feed finding's
+    // one-click fix edits the rough pass, never the owner's cutting pass); its stock field as the
+    // pass's stock to leave
     return {
       ...f,
       planOperationId: owner,
-      ...(f.field === 'roughing.wall' ? { field: 'passes.rough.stockRadial' } : {}),
+      ...(f.field === undefined
+        ? {}
+        : {
+            field:
+              f.field === 'roughing.wall'
+                ? 'passes.rough.stockRadial'
+                : f.field === 'roughing.floor'
+                  ? 'passes.rough.stockAxial'
+                  : f.field.startsWith('passes.')
+                    ? f.field
+                    : `passes.rough.${f.field}`,
+          }),
     }
   })
 }

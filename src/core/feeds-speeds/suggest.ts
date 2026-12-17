@@ -138,6 +138,33 @@ export interface MachineLimits {
   readonly maxFeedZ: number
   readonly power: Option<number>
   readonly rigidity: Rigidity
+  /** DF860: `maxFeedXY` is the tool's max feed (`withToolCaps`), lower than the machine's. */
+  readonly toolFeed?: true
+  /** DF860: `maxFeedZ` is the tool's max plunge rate. */
+  readonly toolPlunge?: true
+}
+
+/**
+ * DF860: the machine's limits with the tool's own caps joined (`maxFeedRate` into the X/Y feed
+ * limit, `maxPlungeRate` into the Z one), so everything the calculator holds within the machine
+ * is held within the tool too; `toolFeed` / `toolPlunge` mark a limit the tool set. None stays
+ * None (no limits to join: the plan's resolution holds the values).
+ * Doc: docs/architecture/feeds-speeds.md#tool-max-feed-hardening-df860
+ */
+export function withToolCaps(
+  machine: Option<MachineLimits>,
+  tool: Pick<Tool, 'maxFeedRate' | 'maxPlungeRate'>,
+): Option<MachineLimits> {
+  if (machine.isNone()) return machine
+  const m = machine.unwrap()
+  const feed = tool.maxFeedRate.mapOr(Infinity, (q) => q.canonical)
+  const plunge = tool.maxPlungeRate.mapOr(Infinity, (q) => q.canonical)
+  if (feed >= m.maxFeedXY && plunge >= m.maxFeedZ) return machine
+  return Some({
+    ...m,
+    ...(feed < m.maxFeedXY ? { maxFeedXY: feed, toolFeed: true as const } : {}),
+    ...(plunge < m.maxFeedZ ? { maxFeedZ: plunge, toolPlunge: true as const } : {}),
+  })
 }
 
 export function machineLimits(m: Machine): MachineLimits {
@@ -984,15 +1011,21 @@ function millAt(
         })
       }
       warnings.push(
-        ...feedClampedWarning('Feed rate limited to the machine maximum (X/Y)', false, {
-          vf0,
-          vf,
-          max: m.maxFeedXY,
-          n0,
-          n,
-          perRev: z,
-          locked: L.n !== undefined,
-        }),
+        ...feedClampedWarning(
+          m.toolFeed === true
+            ? "Feed rate limited to the tool's max feed"
+            : 'Feed rate limited to the machine maximum (X/Y)',
+          false,
+          {
+            vf0,
+            vf,
+            max: m.maxFeedXY,
+            n0,
+            n,
+            perRev: z,
+            locked: L.n !== undefined,
+          },
+        ),
       )
     }
   }
@@ -1213,15 +1246,21 @@ function drill(c: Ctx): CuttingSuggestion {
         })
       }
       warnings.push(
-        ...feedClampedWarning('Drilling feed limited to the machine maximum (Z)', true, {
-          vf0,
-          vf,
-          max: m.maxFeedZ,
-          n0,
-          n,
-          perRev: 1,
-          locked: L.n !== undefined,
-        }),
+        ...feedClampedWarning(
+          m.toolPlunge === true
+            ? "Drilling feed limited to the tool's max plunge rate"
+            : 'Drilling feed limited to the machine maximum (Z)',
+          true,
+          {
+            vf0,
+            vf,
+            max: m.maxFeedZ,
+            n0,
+            n,
+            perRev: 1,
+            locked: L.n !== undefined,
+          },
+        ),
       )
     }
   }

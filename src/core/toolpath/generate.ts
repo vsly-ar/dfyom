@@ -9,7 +9,7 @@ import { z } from 'zod'
 import type { AppError } from '../../shared/errors/app-error'
 import { AppErrorDataSchema } from '../../shared/errors/schema'
 import { Err, fail, Ok, tryAsync, type AppResult, type AsyncAppResult } from '../../shared/result'
-import type { QueryContext } from '../commands/context'
+import type { JobContext, QueryContext } from '../commands/context'
 import type { WorkerControl, WorkerPort } from '../commands/jobs'
 import type { Region2dPort } from '../geometry/2d/port'
 import { isRegion2dTrap } from '../geometry/2d/traps'
@@ -50,9 +50,12 @@ import { readsTruth } from '../stock/adaptive-seed'
 import type { GeneratorRequest } from './request'
 import type { ToolpathCache } from './cache'
 import { toGeneratorInputs } from './inputs'
+import { capToolFeeds } from './tool-cap'
 import type { Toolpath } from './model'
 import { toolpathOverreach, type Overreach } from './overreach'
 import { restShading } from './rest-shading'
+import { roughTrials, trialInputs } from '../plan/rough-suggestion'
+import { Tool } from '../library/tool'
 import { ToolpathSchema } from './schemas'
 import { setupOrientation } from './wcs'
 
@@ -425,6 +428,25 @@ async function airTrimmed(
 }
 
 /**
+ * DF860: `tp` with its tool's max feed and max plunge rate held on every move (`capToolFeeds`),
+ * timed as the generator timed it (the request's machine rates and planner).
+ * Doc: docs/architecture/feeds-speeds.md#tool-max-feed-hardening-df860
+ */
+function toolCapped(input: PlanOperationInput, request: GeneratorRequest, tp: Toolpath): Toolpath {
+  const first = (request.kind === 'group' ? request.parts[0] : request)?.inputs[0]
+  const t = input.tool
+  return capToolFeeds(
+    tp,
+    {
+      ...(t.maxFeedRate.isSome() ? { feed: t.maxFeedRate.unwrap().canonical } : {}),
+      ...(t.maxPlungeRate.isSome() ? { plunge: t.maxPlungeRate.unwrap().canonical } : {}),
+    },
+    first?.maxFeedRate,
+    first?.planner,
+  )
+}
+
+/**
  * The current toolpath of one plan operation: the cache entry for its `inputHash`, else
  * generated on the `toolpath` lane and stored. Shared by the job and the export.
  *
@@ -463,8 +485,9 @@ export async function ensureToolpath(
       upstream,
     )
     if (trimmed.isErr()) return trimmed
-    cache.set(input.planId, input.planOperationId, input.inputHash, trimmed.unwrap())
-    return Ok({ toolpath: trimmed.unwrap(), status: 'generated' })
+    const capped = toolCapped(input, request.unwrap(), trimmed.unwrap())
+    cache.set(input.planId, input.planOperationId, input.inputHash, capped)
+    return Ok({ toolpath: capped, status: 'generated' })
   }
   // SM-10h: a tilted setup's operation starts at what the earlier setups left
   const truthful = await withTiltTruth(cache, workers, input, ctl, region2d, upstream)
@@ -483,7 +506,8 @@ export async function ensureToolpath(
       // the generator's whole input: equal keys, equal toolpaths
       view = hashJson({ request: req, passes: derivePasses(input), kind: input.strategy.kind })
       const was = cache.view(view)
-      const old = was === undefined ? undefined : cache.get(was)
+      const found = was === undefined ? undefined : cache.get(was)
+      const old = found === undefined ? undefined : toolCapped(input, req, found)
       if (old !== undefined) {
         cache.set(input.planId, input.planOperationId, input.inputHash, old)
         cache.setView(view, input.inputHash)
@@ -505,6 +529,8 @@ export async function ensureToolpath(
     if (trimmed.isErr()) return trimmed
     toolpath = trimmed.unwrap()
   }
+  // DF860: last, so nothing scaled after the feeds' resolution runs above the tool's caps
+  toolpath = toolCapped(input, req, toolpath)
   cache.set(input.planId, input.planOperationId, input.inputHash, toolpath)
   if (view !== undefined) cache.setView(view, input.inputHash)
   return Ok({ toolpath, status: 'generated' })
@@ -524,6 +550,44 @@ function laserOutcomes(
       return [failed(id, laserError(m))]
     }),
   )
+}
+
+/** The job's progress label while the roughing suggestions' trials generate (FR3). */
+export const ROUGH_TRIALS_LABEL = 'Roughing suggestions'
+
+/**
+ * FR3: generates the roughing and rest toolpaths of plan `planId`'s roughing suggestion trials
+ * (`roughTrials`) into the cache, after the plan's own operations; a trial that fails is left
+ * (no suggestion), an abort aborts. Doc: docs/modes/rough-suggestion.md#generating-the-best-one
+ */
+async function generateRoughTrials(
+  doc: ProjectDoc,
+  planId: string,
+  cache: ToolpathCache,
+  ctx: Pick<JobContext, 'services' | 'signal' | 'checkpoint' | 'progress'>,
+  total: number,
+): Promise<'aborted' | undefined> {
+  const region2d = ctx.services.region2d
+  const tools =
+    ctx.services.library?.list('tool').items.filter((i) => i.values instanceof Tool) ?? []
+  const trials = roughTrials(doc, planId, { cache, tools, region2d })
+  const quiet: WorkerControl = { signal: ctx.signal, progress: () => undefined }
+  for (const t of trials) {
+    const inputs = trialInputs(t, region2d)
+    if (inputs.isErr()) continue
+    const upstream = planUpstream(t.doc, t.trialPlanId, region2d)
+    for (const input of inputs.unwrap()) {
+      const cp = await tryAsync(() => ctx.checkpoint(), 'op.aborted', 'checkpoint')
+      if (cp.isErr()) return 'aborted'
+      ctx.progress({ done: total, total, label: ROUGH_TRIALS_LABEL })
+      const tp = await ensureToolpath(cache, ctx.services.workers, input, quiet, region2d, upstream)
+      if (tp.isErr()) {
+        if (tp.unwrapErr().code === 'op.aborted') return 'aborted'
+        break
+      }
+    }
+  }
+  return undefined
 }
 
 export const toolpathGenerateJob = defineCommand({
@@ -623,6 +687,9 @@ export const toolpathGenerateJob = defineCommand({
       operations.push({ planOperationId: id, status: tp.unwrap().status })
       completed.push(id)
     }
+    // FR3: the roughing suggestions' trials, after every operation (docs/modes/rough-suggestion.md)
+    const suggested = await generateRoughTrials(doc, args.planId, cache.unwrap(), ctx, total)
+    if (suggested === 'aborted') return abortedJob()
     ctx.progress({ done: total, total })
     const known = new Set(operations.map((o) => o.planOperationId))
     operations.push(...laser.unwrap().filter((o) => !known.has(o.planOperationId)))

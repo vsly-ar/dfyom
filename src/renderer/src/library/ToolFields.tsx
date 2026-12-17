@@ -83,6 +83,8 @@ export const TOOL_FIELDS: readonly string[] = [
   'toolMaterial',
   'coating',
   'presets',
+  'maxFeedRate',
+  'maxPlungeRate',
   'notes',
   'holder',
   'holder.preset',
@@ -318,6 +320,24 @@ export function ToolFields({
           messages={messages}
           onChange={(presets) => set({ presets })}
         />
+        {/* DF860: the tool's caps, a hard ceiling of every feed with it (feeds-speeds.md) */}
+        {(['maxFeedRate', 'maxPlungeRate'] as const).map((field) => (
+          <QuantityField
+            key={field}
+            field={field}
+            stepKind="feed"
+            label={m[field]}
+            kind="feedRate"
+            value={values[field]}
+            units={units}
+            icon={field === 'maxFeedRate' ? 'feed' : 'plunge'}
+            messages={messages}
+            info={tips[field]}
+            optional
+            placeholder={m.noCap}
+            onChange={(v) => set({ [field]: v })}
+          />
+        ))}
       </InspectorGroup>
       <InspectorGroup
         title={libraryMessages.window.groups.details}

@@ -20,6 +20,7 @@ import {
 import { Err, fail, Ok, type AppResult, type Option } from '../../shared/result'
 import { arcSweep, expandDrill } from '../toolpath/stats'
 import { arcBounds, toolpathSpan } from '../toolpath/span'
+import { moveCap } from '../toolpath/tool-cap'
 import { overshootHint, type FacingRows } from '../toolpath/facing'
 import type { Move, Pass, Toolpath, Vec3 } from '../toolpath/model'
 import { machinePlanner, PlannerTimer, type PlannerSettings } from '../toolpath/motion-time'
@@ -402,7 +403,17 @@ export function toMachiningProgram(
   let op = 0
   let pass: number | undefined
   const tag = (): { pass?: number } => (pass === undefined ? {} : { pass })
-  const push = (m: Move) => {
+  const push = (raw: Move) => {
+    // DF860: the operation's tool caps, the program's last guard (the toolpath holds them already)
+    const t = input.operations[op]?.tool
+    const cap =
+      t === undefined
+        ? Infinity
+        : moveCap(raw, pos, {
+            ...(t.maxFeed === undefined ? {} : { feed: t.maxFeed }),
+            ...(t.maxPlunge === undefined ? {} : { plunge: t.maxPlunge }),
+          })
+    const m: Move = raw.kind !== 'rapid' && raw.feed > cap ? { ...raw, feed: cap } : raw
     if (m.kind === 'drill') {
       blocks.push({ ...m, op, ...tag() })
       pos = [m.at[0], m.at[1], m.retract]

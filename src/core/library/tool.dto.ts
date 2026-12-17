@@ -95,6 +95,9 @@ export const ToolValuesDtoSchema = z.object({
   coating: z.string().max(COATING_MAX).optional(),
   // per-tool holder override (docs/modes/tool-holder.md#model, hardening DF132 H6)
   holder: HolderDtoSchema.optional().describe("Overrides machine's holder for this tool"),
+  // DF860: hard caps (docs/architecture/feeds-speeds.md#tool-max-feed-hardening-df860)
+  maxFeedRate: quantityDto('feedRate').optional().describe('Cap on every feed'),
+  maxPlungeRate: quantityDto('feedRate').optional(),
   presets: z.array(CuttingPresetDtoSchema).default([]).describe('Feeds-and-speeds presets'),
 })
 export type ToolValuesDTO = z.output<typeof ToolValuesDtoSchema>

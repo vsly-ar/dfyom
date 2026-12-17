@@ -213,6 +213,32 @@ describe('Library window', () => {
     expect(bridge.libraryReports.at(-1)).toEqual({ draft: null, tab: 'tool' })
   })
 
+  it('DF860: Max feed and Max plunge under the presets, empty = no cap, saved as typed', async () => {
+    const { user, row, editor, get, flat6 } = await renderLibrary()
+    await user.click(row(/Flat 6/))
+    const max = within(editor()).getByLabelText('Max feed', { selector: 'input' })
+    const plunge = within(editor()).getByLabelText('Max plunge', { selector: 'input' })
+    expect(max).toHaveValue('')
+    expect(max).toHaveAttribute('placeholder', 'No cap')
+    expect(plunge).toHaveAttribute('placeholder', 'No cap')
+    await user.type(max, '500{Enter}')
+    await user.type(plunge, '150{Enter}')
+    await user.click(within(editor()).getByRole('button', { name: 'Save' }))
+    await waitFor(() =>
+      expect(get('tool', flat6)).toMatchObject({
+        maxFeedRate: { source: '500' },
+        maxPlungeRate: { source: '150' },
+      }),
+    )
+    // cleared: no cap again
+    const max2 = within(editor()).getByLabelText('Max feed', { selector: 'input' })
+    await user.clear(max2)
+    await user.tab()
+    await user.click(within(editor()).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(get('tool', flat6)).not.toHaveProperty('maxFeedRate'))
+    expect(get('tool', flat6)).toMatchObject({ maxPlungeRate: { source: '150' } })
+  })
+
   it('an invalid typed value is unsaved: Revert enabled, Save refused, Revert restores (DF354)', async () => {
     const { user, row, editor, get, flat6 } = await renderLibrary()
     await user.click(row(/Flat 6/))
