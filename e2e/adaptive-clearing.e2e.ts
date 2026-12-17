@@ -6,7 +6,7 @@
 // Doc: docs/plans/proposal-adaptive-clearing.md#ac1-implementation-notes, #ac3-implementation-notes
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, test } from './app.fixture'
+import { expect, test, planDockTab } from './app.fixture'
 
 const SHOTS = process.env['DFYOM_AC3_SHOTS']
 
@@ -111,7 +111,7 @@ test('AC1: Strategy › Adaptive on the pocket’s clearing pass; generated, dra
 
   // ── the Clearing pass's Strategy: Offset by default, Adaptive chosen ──────────────────────
   const dock = page.getByRole('region', { name: 'Dock' })
-  await dock.getByRole('tab', { name: 'Passes', exact: true }).click()
+  await dock.getByRole('tab', { name: planDockTab('Passes') }).click()
   await dock
     .getByRole('list', { name: 'Passes of the operation' })
     .getByRole('button', { name: /^Clearing/ })

@@ -518,6 +518,14 @@ export async function openInspectorTab(scope: Locator, name: string): Promise<vo
 }
 
 /**
+ * The accessible name of the Plan dock's tab `name` ("Passes"), with or without its severity dot
+ * (", has warnings": a finding about one of its fields, also a pass's own since DF880), for
+ * `getByRole('tab', { name: planDockTab('Passes') })`. Doc: docs/conventions/ui.md#warnings-and-dfm
+ */
+export const planDockTab = (name: 'Passes' | 'Feeds' | 'Presets'): RegExp =>
+  new RegExp(`^${name}(\\s*, has (warnings|errors))?$`)
+
+/**
  * v0.7 PW5: selects tab `name` ("Feeds") of the Plan dock under the 3D view (a plan operation
  * selected) unless it is selected; returns the dock. Doc: docs/plans/proposal-plan-workbench.md
  */

@@ -9,7 +9,7 @@
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, test } from './app.fixture'
+import { expect, test, planDockTab } from './app.fixture'
 
 const SHOTS = process.env['DFYOM_PW9_SHOTS']
 
@@ -268,7 +268,7 @@ test('PW9: a shared drilling pass draws the other target faint @plan', async ({ 
   await expect(sheet).toBeVisible()
   // the shown pass is the shared drill pass when it is the first
   const dock = page.getByRole('region', { name: 'Dock' })
-  await dock.getByRole('tab', { name: 'Passes', exact: true }).click()
+  await dock.getByRole('tab', { name: planDockTab('Passes') }).click()
   const passList = dock.getByRole('list', { name: 'Passes of the operation' })
   await passList
     .getByRole('button', { name: /^Drill/ })

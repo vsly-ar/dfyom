@@ -10,7 +10,7 @@ import { mkdirSync, readdirSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
 import type { PreloadApi } from '../src/shared/preload-api'
-import { expect, test } from './app.fixture'
+import { expect, test, planDockTab } from './app.fixture'
 
 const SHOTS = process.env['DFYOM_PW8_SHOTS']
 
@@ -131,7 +131,7 @@ test('roughing: a Plan pass of the pocket, its own tool and stock, export @plan 
   await expect(list.getByRole('button', { name: /^Pocket 1/ })).toHaveCount(1)
   await list.getByRole('button', { name: /^Pocket 1/ }).click()
   const dock = page.getByRole('region', { name: 'Dock' })
-  await dock.getByRole('tab', { name: 'Passes', exact: true }).click()
+  await dock.getByRole('tab', { name: planDockTab('Passes') }).click()
   const passes = dock.getByRole('list', { name: 'Passes of the operation' })
   await dock.getByRole('button', { name: 'Add pass' }).click()
   await page.getByRole('menuitem', { name: 'Roughing' }).click()

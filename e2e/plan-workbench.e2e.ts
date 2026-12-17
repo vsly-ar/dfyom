@@ -10,7 +10,7 @@
 // Doc: docs/plans/proposal-plan-workbench.md#layout, #implementation-pw5
 import type { Locator, Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, revealField, test } from './app.fixture'
+import { expect, revealField, test, planDockTab } from './app.fixture'
 
 const SHOTS = process.env['DFYOM_PW5_SHOTS']
 /** PW6: the separate finishing and drilling passes' captures (1280 × 800, light). */
@@ -227,7 +227,7 @@ test('PW6: a floor pass with its own feeds, a walls pass speed, a drilling peck 
   await expect(inspector.getByRole('heading', { name: 'Pocket 1' })).toBeVisible()
 
   // ── Add pass → Floor: Clearing, Walls, Floor; its allowance ────────────────────────────────
-  await dock.getByRole('tab', { name: 'Passes', exact: true }).click()
+  await dock.getByRole('tab', { name: planDockTab('Passes') }).click()
   const passes = dock.getByRole('list', { name: 'Passes of the operation' })
   await dock.getByRole('button', { name: 'Add pass' }).click()
   await page.getByRole('menuitem', { name: 'Floor' }).click()
@@ -238,7 +238,7 @@ test('PW6: a floor pass with its own feeds, a walls pass speed, a drilling peck 
   await shoot6(page, 'floor-pass')
 
   // ── the Feeds tab: the walls and floor passes' own feeds, entered per pass ─────────────────
-  await dock.getByRole('tab', { name: 'Feeds', exact: true }).click()
+  await dock.getByRole('tab', { name: planDockTab('Feeds') }).click()
   const walls = dock.getByRole('region', { name: 'Walls feeds' })
   const floor = dock.getByRole('region', { name: 'Floor feeds' })
   await expect(walls.getByLabel('Spindle speed', { exact: true })).toBeVisible()
@@ -266,7 +266,7 @@ test('PW6: a floor pass with its own feeds, a walls pass speed, a drilling peck 
     source: 'override',
   })
   expect(row.finishFeeds['floor']!['feedRate']).toMatchObject({ value: 400, source: 'override' })
-  await dock.getByRole('tab', { name: 'Feeds', exact: true }).click()
+  await dock.getByRole('tab', { name: planDockTab('Feeds') }).click()
   // an entered walls feed rate too, its note and way back in view
   const wallsFeed = walls.getByLabel('Feed rate', { exact: true })
   await wallsFeed.fill('900')
@@ -275,7 +275,7 @@ test('PW6: a floor pass with its own feeds, a walls pass speed, a drilling peck 
   await expect(wallsFeed).toHaveValue('900 mm/min')
   await wallsFeed.scrollIntoViewIfNeeded()
   await shoot6(page, 'finish-feeds', async () => {
-    await dock.getByRole('tab', { name: 'Feeds', exact: true }).click()
+    await dock.getByRole('tab', { name: planDockTab('Feeds') }).click()
     await wallsFeed.scrollIntoViewIfNeeded()
   })
 
@@ -299,7 +299,7 @@ test('PW6: a floor pass with its own feeds, a walls pass speed, a drilling peck 
     planOperationId: drillingId,
     passes: [{ params: { cycle: 'peck', peckDepth: '3', peckDecrement: '0.5', minPeck: '1' } }],
   })
-  await dock.getByRole('tab', { name: 'Passes', exact: true }).click()
+  await dock.getByRole('tab', { name: planDockTab('Passes') }).click()
   const drillParams = dock.getByRole('region', { name: 'Drilling' })
   await revealField(drillParams, 'Peck decrement')
   await expect(drillParams.getByLabel('Peck decrement', { exact: true })).toHaveValue('0.5')
@@ -308,7 +308,7 @@ test('PW6: a floor pass with its own feeds, a walls pass speed, a drilling peck 
   // nothing in the params pane is cut off on the right: the entered note's way back fits
   await expectFits(drillParams)
   await shoot6(page, 'drill-pass', async () => {
-    await dock.getByRole('tab', { name: 'Passes', exact: true }).click()
+    await dock.getByRole('tab', { name: planDockTab('Passes') }).click()
     await drillParams.getByLabel('Peck decrement', { exact: true }).scrollIntoViewIfNeeded()
     await expectFits(drillParams)
   })
@@ -335,7 +335,7 @@ test('PW13: the walls pass’s direction and leads, the clearing’s order and h
   const list = navigator.getByRole('list', { name: 'Plan operations in machining order' })
   await list.getByRole('button', { name: /^Pocket 1/ }).click()
   await expect(inspector.getByRole('heading', { name: 'Pocket 1' })).toBeVisible()
-  await dock.getByRole('tab', { name: 'Passes', exact: true }).click()
+  await dock.getByRole('tab', { name: planDockTab('Passes') }).click()
   const passes = dock.getByRole('list', { name: 'Passes of the operation' })
   const strategy = async () =>
     (
@@ -367,7 +367,7 @@ test('PW13: the walls pass’s direction and leads, the clearing’s order and h
   expect((await strategy())['lead']).toBe('line')
   await expectFits(walls)
   await shootTo(SHOTS13, 'pw13', page, 'walls-more', async () => {
-    await dock.getByRole('tab', { name: 'Passes', exact: true }).click()
+    await dock.getByRole('tab', { name: planDockTab('Passes') }).click()
     await passes.getByRole('button', { name: /^Walls/ }).click()
     await expectFits(walls)
   })
@@ -391,7 +391,7 @@ test('PW13: the walls pass’s direction and leads, the clearing’s order and h
   await helix.scrollIntoViewIfNeeded()
   await expectFits(clearing)
   await shootTo(SHOTS13, 'pw13', page, 'clearing-more', async () => {
-    await dock.getByRole('tab', { name: 'Passes', exact: true }).click()
+    await dock.getByRole('tab', { name: planDockTab('Passes') }).click()
     await passes.getByRole('button', { name: /^Clearing/ }).click()
     await clearing.getByLabel('Helix angle', { exact: true }).scrollIntoViewIfNeeded()
   })
@@ -439,7 +439,7 @@ test('PW14: a texture pass on the pocket floor with its own ball, drawn and simu
   const dock = dockOf(page)
   const list = navigator.getByRole('list', { name: 'Plan operations in machining order' })
   await list.getByRole('button', { name: /^Pocket 1/ }).click()
-  await dock.getByRole('tab', { name: 'Passes', exact: true }).click()
+  await dock.getByRole('tab', { name: planDockTab('Passes') }).click()
   const passes = dock.getByRole('list', { name: 'Passes of the operation' })
 
   // ── Add pass › Texture: its own tool, the auto ball ──────────────────────────────────────────
@@ -477,13 +477,13 @@ test('PW14: a texture pass on the pocket floor with its own ball, drawn and simu
   await expect(sheet).toBeVisible()
   await expect(sheet.getByText('No toolpath')).toHaveCount(0)
   await shootTo(SHOTS14, 'pw14', page, 'texture-drawing', async () => {
-    await dock.getByRole('tab', { name: 'Passes', exact: true }).click()
+    await dock.getByRole('tab', { name: planDockTab('Passes') }).click()
     await passes.getByRole('button', { name: /^Texture/ }).click()
   })
   // PW14b: the drawing shades the pattern (its relief) under the toolpath
   await expect(sheet.getByTestId('drawing-relief')).toHaveCount(1)
   // PW14b: with the texture shown, the Feeds tab is the texture's own (its ball's preset)
-  await dock.getByRole('tab', { name: 'Feeds', exact: true }).click()
+  await dock.getByRole('tab', { name: planDockTab('Feeds') }).click()
   const own = dock.locator('[data-decor-feeds="texture"]')
   await expect(own).toBeVisible()
   const feed = own.getByLabel('Feed rate', { exact: true })
@@ -556,7 +556,7 @@ test('PW15: spiral, radial, perlée and fluting on the pocket floor, each drawn 
   const dock = dockOf(page)
   const list = navigator.getByRole('list', { name: 'Plan operations in machining order' })
   await list.getByRole('button', { name: /^Pocket 1/ }).click()
-  await dock.getByRole('tab', { name: 'Passes', exact: true }).click()
+  await dock.getByRole('tab', { name: planDockTab('Passes') }).click()
   const passes = dock.getByRole('list', { name: 'Passes of the operation' })
 
   // ── Add pass › each pattern: its own tool (perlée the flat end mill, the others the ball) ────
@@ -605,7 +605,7 @@ test('PW15: spiral, radial, perlée and fluting on the pocket floor, each drawn 
   const bar = page.getByRole('group', { name: 'Simulation' })
   for (const p of patterns) {
     await canvas.getByRole('radio', { name: 'Drawing' }).click()
-    await dock.getByRole('tab', { name: 'Passes', exact: true }).click()
+    await dock.getByRole('tab', { name: planDockTab('Passes') }).click()
     for (const q of patterns) {
       const on = passes.getByRole('checkbox', { name: `${q.name} on`, exact: true })
       if ((await on.isChecked()) !== (q === p)) await on.click()
@@ -624,11 +624,11 @@ test('PW15: spiral, radial, perlée and fluting on the pocket floor, each drawn 
     // PW15b: the decorative pass's rpm clamp to the machine's max is no finding
     await expect(page.getByText('Spindle speed above the max')).toHaveCount(0)
     await shootTo(SHOTS15, 'pw15', page, `${p.id}-drawing`, async () => {
-      await dock.getByRole('tab', { name: 'Passes', exact: true }).click()
+      await dock.getByRole('tab', { name: planDockTab('Passes') }).click()
       await passes.getByRole('button', { name: new RegExp(`^${p.name}`) }).click()
     })
     // its own feeds
-    await dock.getByRole('tab', { name: 'Feeds', exact: true }).click()
+    await dock.getByRole('tab', { name: planDockTab('Feeds') }).click()
     await expect(dock.locator(`[data-decor-feeds="${p.id}"]`)).toBeVisible()
     // the simulation plays it to its end; close up on the floor
     await canvas.getByRole('radio', { name: 'Simulation' }).click()
@@ -672,7 +672,7 @@ test('PW15: spiral, radial, perlée and fluting on the pocket floor, each drawn 
       passes: [{ id: passId, tool: ball.id }],
     })
     await canvas.getByRole('radio', { name: 'Drawing' }).click()
-    await dock.getByRole('tab', { name: 'Passes', exact: true }).click()
+    await dock.getByRole('tab', { name: planDockTab('Passes') }).click()
     for (const q of patterns) {
       const on = passes.getByRole('checkbox', { name: `${q.name} on`, exact: true })
       if ((await on.isChecked()) !== (q.id === 'perlee')) await on.click()
@@ -686,7 +686,7 @@ test('PW15: spiral, radial, perlée and fluting on the pocket floor, each drawn 
       `PW15b relief perlee-ball: ${await relief.getAttribute('data-relief-ms')} ms in the worker`,
     )
     await shootTo(SHOTS15, 'pw15', page, 'perlee-ball-drawing', async () => {
-      await dock.getByRole('tab', { name: 'Passes', exact: true }).click()
+      await dock.getByRole('tab', { name: planDockTab('Passes') }).click()
       await passes.getByRole('button', { name: /^Perlée/ }).click()
     })
     await canvas.getByRole('radio', { name: 'Simulation' }).click()
@@ -773,7 +773,7 @@ test('PW5: the operation workbench – dock, canvas control, keys, inspector, 3D
   for (const name of ['Passes', 'Feeds', 'Presets'])
     await expect(dock.getByRole('tab', { name, exact: true })).toBeVisible()
   const passes = dock.getByRole('list', { name: 'Passes of the operation' })
-  await dock.getByRole('tab', { name: 'Passes', exact: true }).click()
+  await dock.getByRole('tab', { name: planDockTab('Passes') }).click()
   await expect(passes.getByRole('button')).toHaveText([/Clearing/, /Walls/])
   await expect(passes.getByRole('button', { name: /Clearing/ })).toHaveAttribute(
     'aria-current',
@@ -800,12 +800,12 @@ test('PW5: the operation workbench – dock, canvas control, keys, inspector, 3D
     'true',
   )
   // Feeds and Presets
-  await dock.getByRole('tab', { name: 'Feeds', exact: true }).click()
+  await dock.getByRole('tab', { name: planDockTab('Feeds') }).click()
   await expect(
     dock.getByRole('region', { name: 'Feeds and speeds' }).getByLabel('Feed rate', { exact: true }),
   ).toBeVisible()
   await shoot(page, 'op-feeds')
-  await dock.getByRole('tab', { name: 'Presets', exact: true }).click()
+  await dock.getByRole('tab', { name: planDockTab('Presets') }).click()
   await expect(dock.getByRole('combobox', { name: 'Tool preset' })).toBeVisible()
   await shoot(page, 'op-presets')
 
@@ -834,7 +834,7 @@ test('PW5: the operation workbench – dock, canvas control, keys, inspector, 3D
   // ── narrow: the inspector overlays, the dock ends beside it ────────────────────────────────
   await page.setViewportSize({ width: 1024, height: 700 })
   if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
-  await dock.getByRole('tab', { name: 'Passes', exact: true }).click()
+  await dock.getByRole('tab', { name: planDockTab('Passes') }).click()
   await expect(passes).toBeVisible()
   await shoot(page, 'narrow')
   await page.setViewportSize({ width: 1280, height: 800 })
@@ -844,7 +844,7 @@ test('PW5: the operation workbench – dock, canvas control, keys, inspector, 3D
     .getByRole('button', { name: /^Bolt hole 1/ })
     .first()
     .click()
-  await dock.getByRole('tab', { name: 'Passes', exact: true }).click()
+  await dock.getByRole('tab', { name: planDockTab('Passes') }).click()
   await expect(passes.getByRole('button').first()).toBeVisible()
   // a second click on its row deselects it
   await list
@@ -883,7 +883,7 @@ test('PW8: two drillings share a pass; one keeps its own breakthrough; Separate 
     .last()
     .click()
   const dock = dockOf(page)
-  await dock.getByRole('tab', { name: 'Passes', exact: true }).click()
+  await dock.getByRole('tab', { name: planDockTab('Passes') }).click()
   const bar = dock.getByRole('group', { name: 'Shared by 2 operations' })
   await expect(bar.getByRole('listitem')).toHaveCount(2)
   // an overridable value of this operation only (its own breakthrough, as an agent sets it)

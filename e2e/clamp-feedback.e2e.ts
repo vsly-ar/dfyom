@@ -13,7 +13,7 @@ import { copyFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import type { Page } from '@playwright/test'
 import type { PreloadApi } from '../src/shared/preload-api'
-import { expect, test, type AppFixture } from './app.fixture'
+import { expect, test, type AppFixture, planDockTab } from './app.fixture'
 
 const FIXTURE = resolve('e2e/fixtures/clamp-40.dfyom')
 const SHOTS = process.env['DFYOM_DF880_SHOTS']
@@ -84,7 +84,10 @@ test('40_clamp: the slope finish’s V-bit has feeds, no value left unset (DF880
   test.setTimeout(120_000)
   const { page } = await open(dfyom)
   const checks = await planChecks(page)
-  await expect(checks.getByText('Too deep for the stickout')).toBeVisible()
+  // the 1/8" at 32 mm (10.3 × D) keeps its stickout check; DF884: its calculated 0.186 mm stepdown
+  // is within its reach limit (before DF884 the derate allowed 0.046 mm: "Too deep for the stickout")
+  await expect(checks.getByText('Stickout longer than needed')).toBeVisible()
+  await expect(checks.getByText('Too deep for the stickout')).toHaveCount(0)
   await expect(checks.getByText('Value not set')).toHaveCount(0)
   await expect(checks.getByText('No feeds and speeds data')).toHaveCount(0)
   await shoot(page, 'df880-plan-checks')
@@ -254,7 +257,7 @@ test('40_clamp: the aluminium built-in on the 1/8" end mill trips no check (DF88
     .first()
     .click({ force: true })
   const dock = page.getByRole('region', { name: 'Dock' })
-  await dock.getByRole('tab', { name: 'Feeds', exact: true }).click({ force: true })
+  await dock.getByRole('tab', { name: planDockTab('Feeds') }).click({ force: true })
   await shoot(page, 'df882-preset-feeds')
   expect(dfyom.rendererErrors).toEqual([])
 })

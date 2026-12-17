@@ -7,7 +7,7 @@
 // Doc: docs/plans/proposal-plan-workbench.md#implementation-pw16
 import type { Locator, Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, test } from './app.fixture'
+import { expect, test, planDockTab } from './app.fixture'
 
 const SHOTS = process.env['DFYOM_PW16_SHOTS']
 
@@ -164,7 +164,7 @@ test('PW16: explain overlay, pass views, field sketches, Show why @plan', async 
 
   // ── the Clearing pass's (i): its motion, then its levels ──────────────────────────────
   const dock = page.getByRole('region', { name: 'Dock' })
-  await dock.getByRole('tab', { name: 'Passes', exact: true }).click()
+  await dock.getByRole('tab', { name: planDockTab('Passes') }).click()
   const about = dock.getByRole('button', { name: 'About the Clearing pass' })
   await about.click()
   const motion = dock.getByRole('group', { name: 'Pass motion' })
@@ -191,7 +191,7 @@ test('PW16: explain overlay, pass views, field sketches, Show why @plan', async 
   await expect(levels).toHaveCount(0)
 
   // ── the stepover's sketch ──────────────────────────────────────────────────────────────
-  await dock.getByRole('tab', { name: 'Feeds', exact: true }).click()
+  await dock.getByRole('tab', { name: planDockTab('Feeds') }).click()
   await dock.getByRole('button', { name: 'About Stepover' }).click()
   const scallop = dock.getByRole('group', { name: 'Scallop' })
   await expect(scallop).toBeVisible()
@@ -200,7 +200,7 @@ test('PW16: explain overlay, pass views, field sketches, Show why @plan', async 
   await dock.getByRole('button', { name: 'About Stepover' }).click()
 
   // ── the walls pass's leads ─────────────────────────────────────────────────────────────
-  await dock.getByRole('tab', { name: 'Passes', exact: true }).click()
+  await dock.getByRole('tab', { name: planDockTab('Passes') }).click()
   await dock
     .getByRole('list', { name: 'Passes of the operation' })
     .getByRole('button', { name: /^Walls\b/ })
@@ -220,7 +220,7 @@ test('PW16: explain overlay, pass views, field sketches, Show why @plan', async 
   )
   // the setting applies at once, and to an operation opened afterwards
   await expect(sheet.getByTestId('drawing-explain-toggle')).toHaveAttribute('aria-pressed', 'true')
-  await dock.getByRole('tab', { name: 'Feeds', exact: true }).click()
+  await dock.getByRole('tab', { name: planDockTab('Feeds') }).click()
   await expect(dock.getByRole('button', { name: 'Why', exact: true })).toHaveAttribute(
     'aria-expanded',
     'true',

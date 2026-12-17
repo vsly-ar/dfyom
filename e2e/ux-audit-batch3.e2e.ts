@@ -9,7 +9,7 @@
 // Doc: docs/plans/hardening.md (DF350–DF358)
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, test } from './app.fixture'
+import { expect, test, planDockTab } from './app.fixture'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
@@ -222,7 +222,7 @@ test('UX audit batch 3: Library first run, engraving, plane names, undo toast, s
     .click()
   const dock = page.getByRole('region', { name: 'Dock' })
   await expect(dock).toBeVisible()
-  await dock.getByRole('tab', { name: 'Feeds', exact: true }).click()
+  await dock.getByRole('tab', { name: planDockTab('Feeds') }).click()
   const time = dock.locator('[data-level-time]').first()
   await expect(time).toHaveText(/^Time ≈ /, { timeout: 60_000 })
   await call('plan.operation.update', {

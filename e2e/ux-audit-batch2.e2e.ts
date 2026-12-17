@@ -7,7 +7,7 @@
 // Doc: docs/plans/hardening.md (DF305–DF310)
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, test } from './app.fixture'
+import { expect, test, planDockTab } from './app.fixture'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
@@ -156,7 +156,7 @@ test('UX audit batch 2: dialog (i)s, a modest pattern, starter tools, Generate s
     .click()
   const dock = page.getByRole('region', { name: 'Dock' })
   await expect(dock).toBeVisible()
-  await dock.getByRole('tab', { name: 'Presets', exact: true }).click()
+  await dock.getByRole('tab', { name: planDockTab('Presets') }).click()
   const toolPreset = dock.getByRole('combobox', { name: 'Tool preset' })
   await expect(toolPreset).toBeVisible()
   const passPresets = dock.getByRole('list', { name: /presets$/ })

@@ -6,7 +6,7 @@
 // Doc: docs/architecture/stock-model.md#optimisation-metrics-sm-11
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, test } from './app.fixture'
+import { expect, test, planDockTab } from './app.fixture'
 
 const SHOTS = process.env['DFYOM_SM11_SHOTS']
 
@@ -169,7 +169,7 @@ test("SM-11: the plan's and an operation's metrics, the same in plan_get @plan",
   const list = navigator.getByRole('list', { name: 'Plan operations in machining order' })
   await list.getByRole('button', { name: /^Pocket 1/ }).click()
   const dock = page.getByRole('region', { name: 'Dock' })
-  await dock.getByRole('tab', { name: 'Passes', exact: true }).click()
+  await dock.getByRole('tab', { name: planDockTab('Passes') }).click()
   const op = dock.locator('[data-operation-metrics]')
   await expect(op).toHaveAttribute('data-operation-metrics', 'ready', { timeout: 30_000 })
   for (const row of ['air', 'removed', 'load', 'turns', 'arcs'])

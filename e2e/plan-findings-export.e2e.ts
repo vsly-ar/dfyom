@@ -10,7 +10,7 @@
 import { existsSync, statSync } from 'node:fs'
 import type { ElectronApplication, Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, test } from './app.fixture'
+import { expect, test, planDockTab } from './app.fixture'
 
 const SHOTS = process.env['DFYOM_UXB_SHOTS']
 
@@ -202,7 +202,7 @@ test('UX audit 2026-12-08: one card per cause with its fix, Generate on the empt
 
   // ── DF304: the Add pass menu's groups ──────────────────────────────────────────────────────────
   const dock = page.getByRole('region', { name: 'Dock' })
-  await dock.getByRole('tab', { name: 'Passes', exact: true }).click()
+  await dock.getByRole('tab', { name: planDockTab('Passes') }).click()
   await dock.getByRole('button', { name: 'Add pass' }).click()
   const menu = page.getByRole('menu', { name: 'Add pass' })
   for (const group of ['Machining', 'Finishing', 'Decorative'])

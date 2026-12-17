@@ -11,7 +11,7 @@ import { copyFileSync, mkdirSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
 import type { PreloadApi } from '../src/shared/preload-api'
-import { expect, test } from './app.fixture'
+import { expect, test, planDockTab } from './app.fixture'
 
 const FIXTURE = resolve('e2e/fixtures/pre-pw8-design-roughing.dfyom')
 // the same lid saved with its plan (the roughing machined as a plan operation of its own)
@@ -132,7 +132,7 @@ test('a pre-PW8 file with Design roughing: the notice, then the roughing as a Pl
   await expect(pocketRow).not.toContainText('rest')
   await pocketRow.click()
   const dock = page.getByRole('region', { name: 'Dock' })
-  await dock.getByRole('tab', { name: 'Passes', exact: true }).click()
+  await dock.getByRole('tab', { name: planDockTab('Passes') }).click()
   const passes = dock.getByRole('list', { name: 'Passes of the operation' })
   await dock.getByRole('button', { name: 'Add pass' }).click()
   await page.getByRole('menuitem', { name: 'Roughing' }).click()
@@ -204,7 +204,10 @@ test('a pre-PW8 plan with roughing: one Roughing pass, the same cut, one roughin
   await expect(rows).toContainText('rest')
   await rows.click()
   const dock = page.getByRole('region', { name: 'Dock' })
-  await dock.getByRole('tab', { name: 'Passes', exact: true }).click()
+  // DF880: the Roughing pass's finding (wall margin below its stock to leave) dots the Passes tab
+  const passesTab = dock.getByRole('tab', { name: planDockTab('Passes') })
+  await expect(passesTab).toHaveAccessibleName(/has warnings/)
+  await passesTab.click()
   const passes = dock.getByRole('list', { name: 'Passes of the operation' })
   await expect(passes.getByRole('button')).toHaveText([/Roughing/, /Clearing/, /Walls/])
   await expect(passes.getByRole('button', { name: /^Roughing, Flat 8/ })).toBeVisible()
