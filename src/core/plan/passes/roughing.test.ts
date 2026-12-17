@@ -150,6 +150,54 @@ describe('rough passes (PW8)', () => {
     expect(warnings(s, planId).filter((w) => w.rule === 'spindleRange')).toEqual([])
   })
 
+  it('DF863: a lock on the rough pass is checked and pinned by its own operation', async () => {
+    const { s, planId, pocket } = await lid()
+    const passId = await addRoughPass(s, planId, [pocket.id])
+    const setup = () => s.plan(planId).setups[0]!
+    const clear = setup().passes.find((p) => p.type === 'clear')!
+    const opsList = () =>
+      (
+        s.query('plan.operation.list', { planId }) as {
+          operations: { id: string; feeds: Record<string, { value: number } | null> }[]
+        }
+      ).operations
+    const roughFeed = opsList().find((o) => o.id === roughPlanOperationId(pocket.id))!.feeds
+    const cutFeed = opsList().find((o) => o.id === pocket.id)!.feeds
+    // the Ø 8's recommendation differs from the cutting pass's Ø 3
+    expect(roughFeed['feedRate']!.value).not.toBe(cutFeed['feedRate']!.value)
+    // a cutting preset on the cutting pass (auto off there): the rough pass's own mode decides
+    await s.run('plan.operation.update', {
+      planId,
+      planOperationId: pocket.id,
+      passes: [{ id: clear.id, feeds: { preset: 'builtin-clear-flatendmill-hardwood' } }],
+    })
+    await s.run('plan.operation.update', {
+      planId,
+      planOperationId: pocket.id,
+      passes: [{ id: passId, feeds: { locks: { feedRate: true } } }],
+    })
+    const pass = setup().passes.find((p) => p.id === passId)!
+    expect(pass.feeds?.locked).toEqual(['feedRate'])
+    // pinned at the rough pass's own value, not the cutting pass's
+    expect(parseFloat(pass.feeds!.overrides!.feedRate!.source)).toBe(roughFeed['feedRate']!.value)
+    expect(setup().passes.find((p) => p.id === clear.id)!.feeds?.locked).toBeUndefined()
+    // a tool preset of the rough pass's own tool (the cutting Ø 3 has none)
+    const withPreset = (await s.run('library.tool.add', {
+      values: libraryInput({ ...flat6(), name: 'Flat 8 P', diameter: len('8') }),
+    })) as { id: string }
+    await s.run('plan.operation.update', {
+      planId,
+      planOperationId: pocket.id,
+      passes: [{ id: passId, tool: withPreset.id }],
+    })
+    await s.run('plan.operation.update', {
+      planId,
+      planOperationId: pocket.id,
+      passes: [{ id: passId, feeds: { presetName: 'Alu finish' } }],
+    })
+    expect(setup().passes.find((p) => p.id === passId)!.feeds?.presetName).toBe('Alu finish')
+  })
+
   it('removing the rough pass leaves the plan as before', async () => {
     const { s, planId, pocket } = await lid()
     const before = s.plan(planId).setups[0]!.operations

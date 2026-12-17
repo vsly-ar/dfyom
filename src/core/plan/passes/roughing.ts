@@ -54,6 +54,17 @@ export const ownToolOperationIds = (op: string): string[] => [
   ...LASER_WORK_TYPES.map((t) => laserPlanOperationId(op, t)),
 ]
 
+/**
+ * The machining-view operation a pass of `type` with its own tool on plan operation `op` is
+ * machined as (`<op>_rough`, `<op>_<type>`, `<op>_skin`); undefined for a pass cut by `op` itself.
+ * Its feeds and their locks are that operation's (hardening DF863).
+ */
+export function passPlanOperationId(op: string, type: string): string | undefined {
+  if (type === 'rough') return roughPlanOperationId(op)
+  if (type === 'skin') return skinPlanOperationId(op)
+  return isDecorType(type) ? decorPlanOperationId(op, type) : undefined
+}
+
 /** The stock a roughing pass leaves (absent = the defaults: R1's finishing allowance, 0 / skin). */
 export interface RoughingStock {
   readonly wall?: LengthDTO | undefined

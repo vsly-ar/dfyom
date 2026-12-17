@@ -53,7 +53,12 @@ import {
 } from './build'
 import { roughingTool } from './passes/rough-tool'
 import { unmilledTest } from './passes/laser'
-import { machiningDTO, ownerFindings, roughPassFindings } from './passes/roughing'
+import {
+  machiningDTO,
+  ownerFindings,
+  passPlanOperationId,
+  roughPassFindings,
+} from './passes/roughing'
 import { isLaserMark } from './aids'
 import { pinHoleFindings } from './pin-holes'
 import { PlanWarningSchema, trapFinding, type PlanWarning } from './checks'
@@ -371,6 +376,26 @@ function pinnedSource(field: FeedField, value: number, units: UnitSystem): strin
   const feed = field === 'feedRate' || field === 'plungeRate'
   if (units === 'mm') return feed ? `${trim(value, 1)} mm/min` : `${trim(value, 3)} mm`
   return feed ? `${trim(value / 25.4, 2)} in/min` : `${trim(value / 25.4, 4)} in`
+}
+
+/**
+ * Hardening DF863: the machining-view operation (and its loaded view) an enabled own-tool `pass`
+ * of plan operation `opId` is machined as (`passPlanOperationId`), from `stored` as edited so far;
+ * undefined for a pass `opId` cuts itself or one the view does not expand (no tool, disabled).
+ */
+function ownPassOperation(
+  stored: PlanDTO,
+  opId: string,
+  pass: PassDTO,
+  units: UnitSystem,
+): AppResult<{ plan: LoadedPlan; op: PlanOperationDTO }> | undefined {
+  const id = passPlanOperationId(opId, pass.type)
+  if (id === undefined || !pass.enabled || pass.tool === undefined) return undefined
+  // a fresh object: the machining view is memoized per plan object, and the passes were edited
+  const view = machiningDTO({ ...stored })
+  const op = view.setups.flatMap((s) => s.operations).find((o) => o.id === id)
+  if (op === undefined) return undefined
+  return loadPlanDTO(view, units, 'plan.operation.update').map((plan) => ({ plan, op }))
 }
 
 /** `plan.operation.update` lock refusal: model.invariant, rule lockUnavailable (docs: Impossible locks). */
@@ -1635,7 +1660,11 @@ const operationUpdate = defineCommand({
       else if (fa.load !== undefined) f.load = snapLoad(fa.load)
       if (fa.presetName === null) delete f.presetName
       else if (fa.presetName !== undefined) {
-        if (tool === undefined || !tool.presets.some((p) => p.name === fa.presetName))
+        // DF863: a pass of its own tool takes that tool's presets
+        const own = work.find((x) => x.id === passId)!
+        const passTool =
+          ownsTool(own.type) && own.tool !== undefined ? plan.tools.get(own.tool) : tool
+        if (passTool === undefined || !passTool.presets.some((p) => p.name === fa.presetName))
           return fail('input.malformed', `the tool has no preset "${fa.presetName}"`, {
             issues: [{ path: at('presetName'), rule: 'unknownPreset', message: 'no such preset' }],
             where,
@@ -1856,9 +1885,28 @@ const operationUpdate = defineCommand({
         // the lock state of the operation as it is now (earlier locks of this call included)
         // with the 2D port: a chamfer's pass depth depends on the walls around it (DF709)
         const port = ctx.services.region2d
-        const feeds = evaluateOperation(plan, now(), undefined, undefined, undefined, port).feeds
         const no = (reason: string, message: string) =>
           lockUnavailable(fl, reason, message, ['passes', ai, 'feeds', 'locks', fl], where)
+        // DF863: a pass of its own tool (rough, decorative, skin) is its machining-view
+        // operation's: its tool, mode and values, not the cutting pass's
+        const own = ownPassOperation(
+          view,
+          op.id,
+          work.find((x) => x.id === passId)!,
+          units,
+        )
+        if (own !== undefined && own.isErr()) return Err(own.unwrapErr().withContext(where))
+        const feeds =
+          own === undefined
+            ? evaluateOperation(plan, now(), undefined, undefined, undefined, port).feeds
+            : evaluateOperation(
+                own.unwrap().plan,
+                own.unwrap().op,
+                undefined,
+                undefined,
+                undefined,
+                port,
+              ).feeds
         if (feeds.isNone()) return no('noTool', 'no tool is assigned')
         const r = feeds.unwrap()
         const state = r.locks[fl]

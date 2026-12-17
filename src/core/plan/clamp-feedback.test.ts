@@ -86,6 +86,37 @@ describe('40_clamp (DF880–DF882)', () => {
     expect(feeds.value.fields['plungeRate']!.value).toBeGreaterThan(0)
   })
 
+  it('DF863: a lock on the slope pass pins the cone’s own value (DF880), not the cutting pass’s', async () => {
+    const { d, planId } = await open()
+    const slope = d.doc.plans[planId]!.setups.flatMap((s) => s.passes).find(
+      (p) => p.type === 'slope' && p.targets.some((t) => t.op === POCKET_1),
+    )!
+    const rpm = (id: string) =>
+      (
+        expectOk(d.query('plan.operation.feeds.get', { planId, planOperationId: id }, ui)) as {
+          value: { fields: Record<string, { value: number }> }
+        }
+      ).value.fields['spindleSpeed']!.value
+    const cone = rpm(`${POCKET_1}_slope`)
+    expect(cone).not.toBe(rpm(POCKET_1))
+    expectOk(
+      await d.dispatch(
+        'plan.operation.update',
+        {
+          planId,
+          planOperationId: POCKET_1,
+          passes: [{ id: slope.id, feeds: { locks: { spindleSpeed: true } } }],
+        },
+        ui,
+      ),
+    )
+    const after = d.doc.plans[planId]!.setups.flatMap((s) => s.passes).find(
+      (p) => p.id === slope.id,
+    )!
+    expect(after.feeds?.locked).toEqual(['spindleSpeed'])
+    expect(parseFloat(after.feeds!.overrides!.spindleSpeed!.source)).toBeCloseTo(cone, 0)
+  })
+
   it('DF882: the aluminium clearing built-in on the 1/8" 1F: 200 m/min, a chip in the band', async () => {
     const { d, planId } = await open()
     const plan = d.doc.plans[planId]!
