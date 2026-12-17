@@ -2929,3 +2929,50 @@
   font-size: var(--text-md);
   color: var(--text-muted);
 }
+
+/* FR7: the Variables group (VariablesGroup.tsx): name = value and the menu, then a muted line
+   with a formula's result and the uses */
+.variables {
+  margin: 0;
+  padding: var(--space-1) 0;
+  list-style: none;
+}
+
+.variableRow {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) auto minmax(0, 3fr) auto;
+  align-items: center;
+  gap: 2px var(--space-2);
+  padding: var(--space-1) var(--space-3);
+}
+
+.variableField {
+  display: grid;
+  min-width: 0;
+}
+
+.variableEq {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+.variableMeta {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: var(--space-2);
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.variableResult {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.variableResult::before {
+  content: '= ';
+}

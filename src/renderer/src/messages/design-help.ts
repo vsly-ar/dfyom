@@ -49,6 +49,7 @@ const SPLIT = {
   split: { article: 'split-parts' },
   navigator: { article: 'design-navigator' },
   import: { article: 'import' },
+  variables: { article: 'variables' },
 } as const satisfies Readonly<Record<string, More>>
 
 /** Shapes, the Shape Editor, the reference model and reference tools. */

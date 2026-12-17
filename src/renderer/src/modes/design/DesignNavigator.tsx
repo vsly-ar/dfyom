@@ -52,6 +52,7 @@ import {
   runAddItem,
 } from './add-items'
 import { PlanesGroup } from './PlanesGroup'
+import { VariablesGroup } from './VariablesGroup'
 import { OperationList } from './OperationList'
 import { ImportsGroup } from './ImportsGroup'
 import { operationUnits } from './feature-view'
@@ -419,6 +420,8 @@ function PartNavigator({ part }: { part: DesignPart }): React.JSX.Element {
         />
       )}
       <PlanesGroup part={part} />
+      {/* FR7: the project's variables, whichever part is shown */}
+      <VariablesGroup doc={part.doc} table={part.variables} />
       {piece === undefined ? <ImportsGroup part={part} /> : null}
       <ToastRegion>
         {removed !== null ? (

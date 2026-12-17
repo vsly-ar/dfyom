@@ -69,6 +69,7 @@ import {
   type Reading,
 } from './reading'
 import styles from './QuantityInput.module.css'
+import { useFieldVariables } from './VariablesContext'
 
 /** Echo after this pause in typing (ui.md: debounced 150 ms). */
 export const ECHO_DELAY_MS = 150
@@ -275,6 +276,7 @@ export function newGestureId(): string {
 }
 
 const MAX_OPTIONS = 50
+const NO_OPTIONS: readonly ReferenceOption[] = []
 const TEN = Rational.int(10n)
 const TENTH = stepRational('0.1')
 
@@ -286,8 +288,8 @@ export function QuantityInput(props: QuantityInputProps): React.JSX.Element {
     defaultUnit,
     unitLabel,
     value,
-    resolver = NO_REFERENCES,
-    references = [],
+    resolver: ownResolver = NO_REFERENCES,
+    references: ownReferences = NO_OPTIONS,
     validate,
     precision,
     stepKind,
@@ -319,6 +321,8 @@ export function QuantityInput(props: QuantityInputProps): React.JSX.Element {
     supportHost,
     className,
   } = props
+  // FR7: the project variables of the window (Design, Shape Editor), when it provides them
+  const { resolver, references } = useFieldVariables(ownResolver, ownReferences)
   const ctx: ParseContext = useMemo(() => ({ kind, defaultUnit }), [kind, defaultUnit])
   const applyOnEnter = useApplyOnEnter()
   const prec = precision ?? defaultPrecision(defaultUnit)

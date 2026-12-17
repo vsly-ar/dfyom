@@ -2393,6 +2393,31 @@ export const designMessages = {
       p.anchor === undefined ? '' : `, anchor ${p.anchor}`
     }.`,
 
+  /** FR7 project variables (docs/modes/variables.md#ui): the navigator's Variables group. */
+  variables: {
+    group: 'Variables',
+    add: 'Add variable',
+    name: 'Name',
+    value: 'Value',
+    newName: (n: number) => `var${n}`,
+    /** A row's name and value fields (accessible names). */
+    nameOf: (name: string) => `${name} name`,
+    valueOf: (name: string) => `${name} value`,
+    /** The fields using it (a label: count). */
+    uses: (n: number) => (n === 0 ? 'unused' : n === 1 ? '1 use' : `${n} uses`),
+    remove: 'Delete variable',
+    removed: (name: string) => `${name} deleted`,
+    /** Delete's disabled reason: the users, as stored paths. */
+    used: (users: readonly string[]) =>
+      `Used by ${users.slice(0, 4).join(', ')}${users.length > 4 ? ` +${users.length - 4}` : ''}`,
+    rowMenu: (name: string) => `${name} actions`,
+    tips: {
+      group: {
+        what: 'Named values formulas in Design use (`wall`, `wall * 2`). Change one: every field using it follows, in one undo step.',
+        more: DESIGN_ARTICLES.variables,
+      },
+    } satisfies Record<string, HelpTip>,
+  },
   /**
    * User planes (stock model SM-10e, docs/architecture/stock-model.md#ui-minimum-sm-10e): a stock
    * face tilted about one of its edges; facing, pocket and drilling stand on it (3+2).

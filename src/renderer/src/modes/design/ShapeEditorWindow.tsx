@@ -38,6 +38,7 @@ import {
   Toolbar,
   UndoRedo,
   type PanelGroupLayout,
+  VariablesProvider,
 } from '../../ui'
 import { MachineToolbar } from '../run'
 import { ShapeEditorLayer } from './ShapeEditorView'
@@ -46,6 +47,7 @@ import { ShapeList } from './ShapeList'
 import styles from './ShapeEditorWindow.module.css'
 import { useDesignPart, useDesignSelection } from './useDesign'
 import { useReportShownShape, useShapeEditorLink } from './useShapeEditorLink'
+import { useFieldVariablesOf } from './variables-view'
 
 const w = shapeMessages.window
 const region = { [REGION_ATTR]: '', tabIndex: -1 }
@@ -188,6 +190,7 @@ export function ShapeEditorWindow(): React.JSX.Element {
 
   // the window's part is the target's; a removed part shows the empty state, not another part
   const shown = part !== undefined && part.dto.id === partId ? part : undefined
+  const fieldVariables = useFieldVariablesOf(part?.variables)
   const shape = shown?.dto.shapes?.find((s) => s.id === selected)
   useShapeEditorLink()
   useReportShownShape(partId, shape?.id ?? null)
@@ -208,112 +211,115 @@ export function ShapeEditorWindow(): React.JSX.Element {
 
   return (
     <ApplyScope onApply={null}>
-      <div className={styles['window']}>
-        <header className={styles['toolbar']} aria-label={w.toolbar} {...region}>
-          <Toolbar label={w.edit}>
-            <UndoRedo
-              undo={refused ? w.refusedStep : history.undo}
-              redo={history.redo}
-              onUndo={undo}
-              onRedo={() => history.step('redo')}
-              undoShortcut={shortcutLabel('Z')}
-              redoShortcut={shortcutLabel('Z', { shift: true })}
-            />
-          </Toolbar>
-          {shown === undefined ? null : (
-            // DF495: part › shape, so the toolbar says what is being edited
-            <p className={styles['crumbs']} data-testid="shape-editor-crumbs">
-              <span className={styles['srOnly']}>{w.crumbPart} </span>
-              <span className={styles['part']}>{shown.dto.name}</span>
-              {shape === undefined ? null : (
-                <>
-                  <span className={styles['crumbSep']} aria-hidden="true">
-                    ›
-                  </span>
-                  <span className={styles['srOnly']}>, {w.crumbShape} </span>
-                  <span className={styles['shapeName']}>{shape.name}</span>
-                </>
-              )}
-            </p>
-          )}
-          <span className={styles['spacer']} />
-          <div className={styles['machine']}>
-            <MachineToolbar />
-          </div>
-        </header>
-        <PanelGroup
-          id={SHAPE_EDITOR_LAYOUT}
-          defaultLayout={layout}
-          onLayoutChanged={onLayoutChanged}
-          className={styles['workspace']}
-        >
-          <Panel
-            id="list"
-            defaultSize={SHAPE_EDITOR_PANELS.list.default}
-            minSize={SHAPE_EDITOR_PANELS.list.min}
-            maxSize={SHAPE_EDITOR_PANELS.list.max}
-            fixedOnResize
+      {/* FR7: its fields read the project variables (docs/modes/variables.md#ui) */}
+      <VariablesProvider variables={fieldVariables}>
+        <div className={styles['window']}>
+          <header className={styles['toolbar']} aria-label={w.toolbar} {...region}>
+            <Toolbar label={w.edit}>
+              <UndoRedo
+                undo={refused ? w.refusedStep : history.undo}
+                redo={history.redo}
+                onUndo={undo}
+                onRedo={() => history.step('redo')}
+                undoShortcut={shortcutLabel('Z')}
+                redoShortcut={shortcutLabel('Z', { shift: true })}
+              />
+            </Toolbar>
+            {shown === undefined ? null : (
+              // DF495: part › shape, so the toolbar says what is being edited
+              <p className={styles['crumbs']} data-testid="shape-editor-crumbs">
+                <span className={styles['srOnly']}>{w.crumbPart} </span>
+                <span className={styles['part']}>{shown.dto.name}</span>
+                {shape === undefined ? null : (
+                  <>
+                    <span className={styles['crumbSep']} aria-hidden="true">
+                      ›
+                    </span>
+                    <span className={styles['srOnly']}>, {w.crumbShape} </span>
+                    <span className={styles['shapeName']}>{shape.name}</span>
+                  </>
+                )}
+              </p>
+            )}
+            <span className={styles['spacer']} />
+            <div className={styles['machine']}>
+              <MachineToolbar />
+            </div>
+          </header>
+          <PanelGroup
+            id={SHAPE_EDITOR_LAYOUT}
+            defaultLayout={layout}
+            onLayoutChanged={onLayoutChanged}
+            className={styles['workspace']}
           >
-            <nav aria-label={w.list} className={styles['list']} {...region}>
-              {shown === undefined ? null : (
-                <ShapeList
-                  part={shown}
-                  onRemoved={(name) => setRemovedToast(shapeMessages.navigator.removed(name))}
-                  onChosen={() => {}}
-                  layout="panel"
-                />
-              )}
-            </nav>
-          </Panel>
-          <PanelResizeHandle label={w.resizeList} />
-          <Panel id="view" minSize={SHAPE_EDITOR_PANELS.view.min}>
-            <main aria-label={w.view} className={styles['view']}>
-              {shape === undefined ? <div className={styles['empty']}>{empty}</div> : null}
-              <ShapeEditorLayer />
-              <ToastAnchor />
-            </main>
-          </Panel>
-          <PanelResizeHandle label={w.resizeInspector} />
-          <Panel
-            id="inspector"
-            defaultSize={SHAPE_EDITOR_PANELS.inspector.default}
-            minSize={SHAPE_EDITOR_PANELS.inspector.min}
-            maxSize={SHAPE_EDITOR_PANELS.inspector.max}
-            fixedOnResize
-          >
-            <aside
-              aria-label={shellMessages.regions.inspector}
-              className={styles['inspector']}
-              {...region}
+            <Panel
+              id="list"
+              defaultSize={SHAPE_EDITOR_PANELS.list.default}
+              minSize={SHAPE_EDITOR_PANELS.list.min}
+              maxSize={SHAPE_EDITOR_PANELS.list.max}
+              fixedOnResize
             >
-              {shown !== undefined && shape !== undefined ? (
-                <ShapeInspector key={shape.id} part={shown} shape={shape} />
-              ) : null}
-            </aside>
-          </Panel>
-        </PanelGroup>
-        <ToastRegion>
-          {removed !== null ? (
-            <Toast
-              key={removed}
-              open
-              onOpenChange={(o) => {
-                if (!o) setRemovedToast(null)
-              }}
-              message={removed}
-              action={{
-                label: designMessages.navigator.undo,
-                altText: designMessages.navigator.undoAlt,
-                onClick: () => {
-                  if (removedEdit) void undoEdit(bridge)
-                  else history.step('undo')
-                  setRemovedToast(null)
-                },
-              }}
-            />
-          ) : null}
-        </ToastRegion>
-      </div>
+              <nav aria-label={w.list} className={styles['list']} {...region}>
+                {shown === undefined ? null : (
+                  <ShapeList
+                    part={shown}
+                    onRemoved={(name) => setRemovedToast(shapeMessages.navigator.removed(name))}
+                    onChosen={() => {}}
+                    layout="panel"
+                  />
+                )}
+              </nav>
+            </Panel>
+            <PanelResizeHandle label={w.resizeList} />
+            <Panel id="view" minSize={SHAPE_EDITOR_PANELS.view.min}>
+              <main aria-label={w.view} className={styles['view']}>
+                {shape === undefined ? <div className={styles['empty']}>{empty}</div> : null}
+                <ShapeEditorLayer />
+                <ToastAnchor />
+              </main>
+            </Panel>
+            <PanelResizeHandle label={w.resizeInspector} />
+            <Panel
+              id="inspector"
+              defaultSize={SHAPE_EDITOR_PANELS.inspector.default}
+              minSize={SHAPE_EDITOR_PANELS.inspector.min}
+              maxSize={SHAPE_EDITOR_PANELS.inspector.max}
+              fixedOnResize
+            >
+              <aside
+                aria-label={shellMessages.regions.inspector}
+                className={styles['inspector']}
+                {...region}
+              >
+                {shown !== undefined && shape !== undefined ? (
+                  <ShapeInspector key={shape.id} part={shown} shape={shape} />
+                ) : null}
+              </aside>
+            </Panel>
+          </PanelGroup>
+          <ToastRegion>
+            {removed !== null ? (
+              <Toast
+                key={removed}
+                open
+                onOpenChange={(o) => {
+                  if (!o) setRemovedToast(null)
+                }}
+                message={removed}
+                action={{
+                  label: designMessages.navigator.undo,
+                  altText: designMessages.navigator.undoAlt,
+                  onClick: () => {
+                    if (removedEdit) void undoEdit(bridge)
+                    else history.step('undo')
+                    setRemovedToast(null)
+                  },
+                }}
+              />
+            ) : null}
+          </ToastRegion>
+        </div>
+      </VariablesProvider>
     </ApplyScope>
   )
 }

@@ -6,13 +6,14 @@ import type { AppMode } from '../../../core/modes'
 import type { ProjectDoc } from '../../../core/project/document'
 import { shellMessages } from '../messages/shell'
 import { StartPanel } from '../shell/project/StartPanel'
-import { Icon, EmptyState, PanelHeader } from '../ui'
+import { Icon, EmptyState, PanelHeader, VariablesProvider } from '../ui'
 import { DesignInspector } from './design/DesignInspector'
 import { DesignNavigator } from './design/DesignNavigator'
 import { DesignStatus } from './design/DesignStatus'
 import { ImportHost } from './design/ImportHost'
 import { PartSetupDialogs, PartSetupTools } from './design/PartSetupDialogs'
 import { useDesignPartOf } from './design/useDesign'
+import { useFieldVariablesOf } from './design/variables-view'
 import { useDesignScene, type SceneProps } from './design/useDesignScene'
 import { useRunCoordinates } from './run/useRunCoordinates'
 import styles from './ModePanels.module.css'
@@ -39,11 +40,22 @@ const m = shellMessages.empty
 
 /** Design's navigator and inspector show the window's part (split parts S0: the part menu's choice). */
 function DesignNavigatorOf({ doc }: { doc: ProjectDoc }): React.JSX.Element {
-  return <DesignNavigator part={useDesignPartOf(doc)} />
+  const part = useDesignPartOf(doc)
+  return (
+    <VariablesProvider variables={useFieldVariablesOf(part?.variables)}>
+      <DesignNavigator part={part} />
+    </VariablesProvider>
+  )
 }
 
+/** FR7: Design's fields read the project variables (docs/modes/variables.md#ui). */
 function DesignInspectorOf({ doc }: { doc: ProjectDoc }): React.JSX.Element {
-  return <DesignInspector part={useDesignPartOf(doc)} />
+  const part = useDesignPartOf(doc)
+  return (
+    <VariablesProvider variables={useFieldVariablesOf(part?.variables)}>
+      <DesignInspector part={part} />
+    </VariablesProvider>
+  )
 }
 
 export interface ModePanelProps {
