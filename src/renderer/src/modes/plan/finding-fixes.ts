@@ -5,9 +5,11 @@
 // - `feeds.rubbing` on the feed rate (auto mode): the recommended feed, when it is higher;
 // - `feeds.rubbing` `finishRubbing` with a spindle speed that makes a real chip (auto mode, DF571):
 //   that speed, locked, so the roughing feed follows it and keeps its chip load;
-// - `plan.check` `slopeSteps`: a slope finish (its automatic tool, `plan.operation.update`).
+// - `plan.check` `slopeSteps`: a slope finish (its automatic tool, `plan.operation.update`);
+// - `plan.roughSuggestion` (FR3): the suggested roughing pass with its library tool.
 // A group's fix sends one command per operation as one gesture (one undo step).
-// Doc: docs/conventions/ui.md#warnings-and-dfm, docs/modes/sloped-floor.md#finishing-the-slope-pass
+// Doc: docs/conventions/ui.md#warnings-and-dfm, docs/modes/sloped-floor.md#finishing-the-slope-pass,
+// docs/modes/rough-suggestion.md#ui
 import type { PlanWarning } from '../../../../core/plan/checks'
 import type { FlatEdit, PassArg } from '../../../../core/plan/passes/edit'
 import type { UnitSystem } from '../../../../core/project/document'
@@ -35,7 +37,7 @@ export type FindingEdit =
 export interface FindingFix {
   readonly label: string
   /** The kind of fix: a group's members share one fix only when their kinds match. */
-  readonly kind: 'spindle' | 'feed' | 'slope'
+  readonly kind: 'spindle' | 'feed' | 'slope' | 'rough'
   readonly edits: readonly FindingEdit[]
 }
 
@@ -75,8 +77,11 @@ export function findingFix(
   }
   if (w.code === 'feeds.rubbing' && w.rule === 'finishRubbing') {
     const rpm = p['spindleSpeedForMinimum']
+    // DF862: an own-tool pass's finding (a roughing pass's) edits that pass, never the cutting
+    // pass; the operation's auto mode is the cutting pass's, so it is asked of the plain field only
+    const pass = /^passes\.([a-z]+)\.spindleSpeed$/.exec(w.field ?? '')?.[1]
     const op = ops?.find((o) => o.id === id)
-    if (typeof rpm !== 'number' || op?.auto !== 'on') return undefined
+    if (typeof rpm !== 'number' || (pass === undefined && op?.auto !== 'on')) return undefined
     const q = feedQuantity('spindleSpeed', rpm, units)
     if (q === undefined) return undefined
     return {
@@ -87,6 +92,7 @@ export function findingFix(
           planOperationId: id,
           overrides: { spindleSpeed: q.source },
           locks: { spindleSpeed: true },
+          ...(pass === undefined ? {} : { passType: pass }),
         },
       ],
     }
@@ -102,6 +108,15 @@ export function findingFix(
       label: f.feed,
       kind: 'feed',
       edits: [{ planOperationId: id, overrides: { feedRate: q.source } }],
+    }
+  }
+  if (w.code === 'plan.roughSuggestion') {
+    const tool = p['tool']
+    if (typeof tool !== 'string') return undefined
+    return {
+      label: f.rough,
+      kind: 'rough',
+      edits: [{ planOperationId: id, passes: [{ type: 'rough', tool }] }],
     }
   }
   if (w.code === 'plan.check' && w.rule === 'slopeSteps')

@@ -78,6 +78,26 @@ describe('toMachiningProgram', () => {
     })
   })
 
+  it("DF860: holds every feed at its tool's max feed and plunges at its max plunge rate", () => {
+    const capped = operation(square('a'), endMill(6), 'Op A')
+    const p = expectOk(
+      toMachiningProgram(
+        exportInput([
+          { ...capped, tool: { ...capped.tool, maxFeed: 500, maxPlunge: 150 } },
+          operation(square('b'), endMill(6), 'Op B'),
+        ]),
+        testMachine(),
+      ),
+    )
+    const feeds = (op: number) =>
+      p.blocks.flatMap((b) =>
+        b.op === op && (b.kind === 'feed' || b.kind === 'arc') ? [b.feed] : [],
+      )
+    expect(feeds(0)).toEqual([150, 500, 500, 500])
+    // another operation's tool keeps its feeds
+    expect(feeds(1)).toEqual([300, 1000, 1000, 1000])
+  })
+
   it('numbers tools by first use, changes tools and speeds only when they change', () => {
     const m = testMachine()
     const p = expectOk(

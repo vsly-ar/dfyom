@@ -110,6 +110,46 @@ describe('rough passes (PW8)', () => {
     expect(e.issues[0]!.rule).toBe('notForPass')
   })
 
+  it('DF862: its feed findings name the rough pass’s fields; their fix edits that pass', async () => {
+    const { s, planId, pocket } = await lid()
+    const passId = await addRoughPass(s, planId, [pocket.id])
+    const passOf = (id: string) => s.plan(planId).setups[0]!.passes.find((p) => p.id === id)!
+    const clear = s.plan(planId).setups[0]!.passes.find((p) => p.type === 'clear')!
+    // above the 30,000 rpm spindle: the machine finding, as the rough pass's field
+    await s.run('plan.operation.update', {
+      planId,
+      planOperationId: pocket.id,
+      passes: [{ id: passId, feeds: { overrides: { spindleSpeed: '40000' } } }],
+    })
+    const range = warnings(s, planId).filter((w) => w.rule === 'spindleRange')
+    expect(range.map((w) => [w.planOperationId, w.field])).toEqual([
+      [pocket.id, 'passes.rough.spindleSpeed'],
+    ])
+    // no finishing-feed check of a walls pass it does not cut (DF861)
+    expect(
+      warnings(s, planId).filter(
+        (w) => w.rule === 'finishRubbing' && w.field?.startsWith('passes.rough') === true,
+      ),
+    ).toEqual([])
+    // the fix's edit (useFindingFixes: the pass of the field's type) with its lock
+    await s.run('plan.operation.update', {
+      planId,
+      planOperationId: pocket.id,
+      passes: [
+        {
+          id: passId,
+          feeds: { overrides: { spindleSpeed: '30000' }, locks: { spindleSpeed: true } },
+        },
+      ],
+    })
+    expect(passOf(passId).feeds).toMatchObject({
+      overrides: { spindleSpeed: { source: '30000' } },
+      locked: ['spindleSpeed'],
+    })
+    expect(passOf(clear.id).feeds?.overrides?.spindleSpeed).toBeUndefined()
+    expect(warnings(s, planId).filter((w) => w.rule === 'spindleRange')).toEqual([])
+  })
+
   it('removing the rough pass leaves the plan as before', async () => {
     const { s, planId, pocket } = await lid()
     const before = s.plan(planId).setups[0]!.operations

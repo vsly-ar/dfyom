@@ -42,6 +42,13 @@ function planTool(plan: PlanDTO, id: string | undefined): Tool | undefined {
   return s.isOk() && s.unwrap().values instanceof Tool ? (s.unwrap().values as Tool) : undefined
 }
 
+/** What a roughing tool choice reads: the library, the units and the 2D port. */
+export interface RoughToolContext {
+  readonly tools: readonly LibraryItem[]
+  readonly units: UnitSystem
+  readonly region2d?: Region2dPort | undefined
+}
+
 /**
  * The tool for a `rough` pass on plan operations `targets` (of one setup); undefined when no
  * tool fits them all (the pass then waits for one: `plan.roughingNoTool`).
@@ -49,15 +56,40 @@ function planTool(plan: PlanDTO, id: string | undefined): Tool | undefined {
 export function roughingTool(
   plan: PlanDTO,
   targets: readonly string[],
-  c: {
-    readonly tools: readonly LibraryItem[]
-    readonly units: UnitSystem
-    readonly region2d?: Region2dPort | undefined
-  },
+  c: RoughToolContext,
 ): AppResult<RoughTool | undefined> {
-  const ops = plan.setups.flatMap((s) => s.operations)
   const bevel = bevelRoughTool(plan, targets, c.tools)
   if (bevel !== 'none') return Ok(bevel)
+  return roughingFits(plan, targets, c).map((f) => {
+    if (f === undefined) return undefined
+    // HX-C: a hex recess is roughed with its hole's end mill when it fits
+    if (f.hexCopy !== undefined) return { kind: 'copy', snapshotId: f.hexCopy }
+    const found = f.items[0]
+    return found === undefined ? undefined : { kind: 'library', item: found }
+  })
+}
+
+/**
+ * FR3: every library tool a `rough` pass on pocket or profile `targets` may take, in
+ * `roughingTool`'s order (its first is the auto choice); undefined when no target takes a
+ * roughing operation. Loop chamfers (DF601) are not covered: their rule is `bevelRoughTool`'s.
+ * Doc: docs/modes/rough-suggestion.md#when-an-operation-is-looked-at
+ */
+export function roughingTools(
+  plan: PlanDTO,
+  targets: readonly string[],
+  c: RoughToolContext,
+): AppResult<readonly LibraryItem[]> {
+  return roughingFits(plan, targets, c).map((f) => f?.items ?? [])
+}
+
+/** The library tools fitting every target's roughing operation, and a hex recess's own copy. */
+function roughingFits(
+  plan: PlanDTO,
+  targets: readonly string[],
+  c: RoughToolContext,
+): AppResult<{ items: LibraryItem[]; hexCopy?: string } | undefined> {
+  const ops = plan.setups.flatMap((s) => s.operations)
   const parts = [...plan.design.part.operations]
   const roughIds: string[] = []
   const owners: OperationDTO[] = []
@@ -104,15 +136,17 @@ export function roughingTool(
     }
   })
   const fitsAll = (t: Tool) => inputs.every((i) => fitOf(dfmTool(t), i) === undefined)
+  const items = fittingLibraryTools(inputs[0]!)
+    .filter((x) => fitsAll(x.tool))
+    .map((x) => x.item)
   // HX-C: a hex recess is roughed with its hole's end mill when it fits
   for (const d of owners) {
     if (d.featureRole !== 'hex') continue
     const drill = ops.find((o) => o.designOperationIds.includes(`${d.featureId}_drill`))
     const tool = planTool(plan, drill?.tool)
-    if (tool !== undefined && fitsAll(tool)) return Ok({ kind: 'copy', snapshotId: drill!.tool! })
+    if (tool !== undefined && fitsAll(tool)) return Ok({ items, hexCopy: drill!.tool! })
   }
-  const found = fittingLibraryTools(inputs[0]!).find((x) => fitsAll(x.tool))
-  return Ok(found === undefined ? undefined : { kind: 'library', item: found.item })
+  return Ok({ items })
 }
 
 /** DF601: a loop chamfer's bevel depth below its face (mm); undefined when unreadable. */

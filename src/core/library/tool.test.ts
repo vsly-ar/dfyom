@@ -38,6 +38,22 @@ describe('Tool', () => {
     expect(expectOk(load(full)).toDTO()).toEqual(full)
   })
 
+  it('DF860: a max feed and max plunge rate round-trip, positive, none by default', () => {
+    const capped = { ...flat(), maxFeedRate: feed('500'), maxPlungeRate: feed('150') }
+    const t = expectOk(load(capped))
+    expect(t.maxFeedRate.unwrap().canonical).toBe(500)
+    expect(t.maxPlungeRate.unwrap().canonical).toBe(150)
+    expect(t.toDTO()).toEqual(capped)
+    expect(expectOk(load(flat())).maxFeedRate.isNone()).toBe(true)
+    expect(
+      expectOk(load({ ...flat(), maxFeedRate: feed('20 in/min') })).maxFeedRate.unwrap().canonical,
+    ).toBeCloseTo(508, 9)
+    expect(issues({ ...flat(), maxFeedRate: feed('0'), maxPlungeRate: feed('-1') })).toEqual([
+      ['maxFeedRate', 'positive'],
+      ['maxPlungeRate', 'positive'],
+    ])
+  })
+
   it('a bull nose end mill needs 0 < cornerRadius < diameter/2', () => {
     const bull = { ...flat(), type: 'bullNoseEndMill', cornerRadius: len('1') }
     expect(expectOk(load(bull)).cornerRadius.unwrap().canonical).toBe(1)

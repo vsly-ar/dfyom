@@ -55,6 +55,13 @@ export interface ProgramTool {
    * ("ER16 nut dia 32 x 18 mm, body dia 65 mm"); absent = the machine's (`workholding.holder`).
    */
   readonly holder?: string
+  /**
+   * DF860: the tool's max feed and max plunge rate (mm/min), held on every block of its
+   * operations by `toMachiningProgram`; not written. Absent: no cap.
+   * Doc: docs/architecture/feeds-speeds.md#tool-max-feed-hardening-df860
+   */
+  readonly maxFeed?: number
+  readonly maxPlunge?: number
 }
 
 /**

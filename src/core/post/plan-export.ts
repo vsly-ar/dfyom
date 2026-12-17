@@ -1327,13 +1327,19 @@ function exportDrawnOnly(
   })
 }
 
-/** What the program says of a tool besides its name: its Ø, type and a tapered ball's tip. */
+/**
+ * What the program says of a tool besides its name: its Ø, type and a tapered ball's tip; and
+ * its caps, which it holds (DF860).
+ */
 function toolFacts(
   tool: Tool,
-): Pick<ProgramTool, 'diameter' | 'type' | 'tipDiameter' | 'taperAngle'> {
+): Pick<ProgramTool, 'diameter' | 'type' | 'tipDiameter' | 'taperAngle' | 'maxFeed' | 'maxPlunge'> {
   return {
     diameter: tool.diameter.canonical,
     type: tool.type,
+    // DF860: the program's last guard of the tool's caps
+    ...(tool.maxFeedRate.isSome() && { maxFeed: tool.maxFeedRate.unwrap().canonical }),
+    ...(tool.maxPlungeRate.isSome() && { maxPlunge: tool.maxPlungeRate.unwrap().canonical }),
     ...(tool.type === 'taperedBallEndMill' && {
       tipDiameter: tool.tipDiameterMm,
       ...(tool.taperAngle.isSome() && { taperAngle: tool.taperAngle.unwrap().canonical }),

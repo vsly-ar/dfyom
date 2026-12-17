@@ -16,6 +16,8 @@ The user decided (2026-12-06) that roughing is cutting optimisation, not design:
 
 The tool rules ([§ Tool](#tool-automatic-or-the-users-choice)), stock to leave and rest machining carry over to the `rough` pass.
 
+Plan suggests a `rough` pass by itself when one saves time (FR3, [rough-suggestion.md](rough-suggestion.md)): a note with the generated time and **Add roughing**; it never adds one without the click.
+
 ## Goals
 
 - **Faster programs for the same part:** the bulk goes with the biggest tool that fits (bigger stepdown, stepover and feed), the operation's tool cuts only what the bigger tool could not reach plus the margin.
@@ -101,7 +103,7 @@ Pockets and profiles carry nearly all bulk volume of the parts DFYOM makes today
 
 ## Feeds
 
-- **Roughing operation:** its tool's preset and the calculator, at its own stepover and stepdown, like any pocket/profile; no finishing pass, so no DF74 finishing feed.
+- **Roughing operation:** its tool's preset and the calculator, at its own stepover and stepdown, like any pocket/profile; no finishing pass, so no DF74 finishing feed: its walls pass is off in the evaluation, so it has no walls feed and no finishing-feed (`finishRubbing`) finding (hardening DF861, `plan/evaluate.ts`; this replaced PW7's walls feed at the wall margin). Its findings land on the operation it roughs with the rough pass's fields (`passes.rough.spindleSpeed`, `passes.rough.stockRadial`, …), so a one-click fix edits the rough pass (DF862, `ownerFindings` in `plan/passes/roughing.ts`).
 - **Owner:** unchanged: its clearing rings at its feed, its finishing pass at the DF74 finishing feed. **Later:** the owner's rest runs engage at most the wall margin radially plus the corners, so radial chip thinning would allow a faster feed there (as DF74 for the finishing pass); measured after R3.
 - **Time estimate:** the plan's time comes from the toolpaths, so it drops with the skipped or clipped moves; a plan with roughing shows both operations' times.
 

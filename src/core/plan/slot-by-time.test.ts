@@ -101,7 +101,10 @@ const slot = (s: DesignSetup, id = 'profile1') =>
   (s.op(id) as unknown as { slotWidth: { source: string } }).slotWidth.source
 
 /** The outline's plan operation: its generated time and its tool's Ø. */
-async function cut(s: DesignSetup, machineId: string): Promise<{ seconds: number; d: number }> {
+async function cut(
+  s: DesignSetup,
+  machineId: string,
+): Promise<{ seconds: number; d: number; fastest: number }> {
   await s.run('project.apply', {})
   const { planId } = (await s.run('plan.create', {
     partId: s.partId,
@@ -118,7 +121,10 @@ async function cut(s: DesignSetup, machineId: string): Promise<{ seconds: number
   const feeds = q('plan.operation.feeds.get', { planId, planOperationId: op.id }) as {
     inputs: { diameter: number }
   }
-  return { seconds: tp.stats.estimatedSeconds, d: feeds.inputs.diameter }
+  const fastest = Math.max(
+    ...tp.passes.flatMap((p) => p.moves.map((m) => ('feed' in m ? (m.feed as number) : 0))),
+  )
+  return { seconds: tp.stats.estimatedSeconds, d: feeds.inputs.diameter, fastest }
 }
 
 describe('slot of a new outline by time (FR4 acceptance)', () => {
@@ -242,5 +248,32 @@ describe('when the slot stays 6 mm', () => {
     const { s } = await lid(LIBRARY, 'inch')
     await outline(s)
     expect(slot(s)).toBe('1/4"')
+  })
+})
+
+describe('a tool max feed (DF860) in the timing', () => {
+  // the user's extra-long 1/4" compression bit, capped at 500 mm/min, no preset (calculator)
+  const capped = { ...flat('Compression 1/4 XL', '1/4"', '1 1/4"', '3"'), maxFeedRate: feed('500') }
+
+  it('times the capped bit at its cap and cuts it there', async () => {
+    const { s, machineId } = await lid([capped, EIGHTH, EIGHTH_LONG])
+    await outline(s)
+    // at 500 mm/min the calculator's 1.9 mm stepdown still beats the 1/8" in 6 mm
+    expect(slot(s)).toBe('6.35 mm')
+    const wide = await cut(s, machineId)
+    expect(wide.d).toBeCloseTo(6.35, 6)
+    expect(wide.fastest).toBeLessThanOrEqual(500 + 1e-9)
+    const typed = await lid([capped, EIGHTH, EIGHTH_LONG])
+    await outline(typed.s, { slotWidth: '6' })
+    const narrow = await cut(typed.s, typed.machineId)
+    expect(narrow.d).toBeCloseTo(3.175, 6)
+    // generated: 499.8 s against 549.5 s at 0.5.482
+    expect(wide.seconds).toBeLessThan(narrow.seconds)
+  }, 60_000)
+
+  it('a lower cap makes it slower than the 1/8": the slot stays 6 mm', async () => {
+    const { s } = await lid([{ ...capped, maxFeedRate: feed('400') }, EIGHTH, EIGHTH_LONG])
+    await outline(s)
+    expect(slot(s)).toBe('6 mm')
   })
 })

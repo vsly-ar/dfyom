@@ -41,6 +41,8 @@ export const PLAN_WARNING_CODES = [
   // PW8: docs/plans/proposal-plan-workbench.md#implementation-pw8
   'plan.roughingNoTool',
   'plan.roughingNoGain',
+  // FR3: docs/modes/rough-suggestion.md#when-it-is-shown
+  'plan.roughSuggestion',
   // AC7b: docs/plans/proposal-adaptive-clearing.md#ac7b-implementation-notes
   'plan.adaptiveWiden',
   // DF136 H2 (Q208): docs/modes/pattern-presets.md#implementation-h2
