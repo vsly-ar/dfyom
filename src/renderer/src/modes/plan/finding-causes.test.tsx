@@ -11,7 +11,8 @@ import { WarningList } from '../../ui'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
 import { findingFix, fixForAll, groupFix, presetCapTarget } from './finding-fixes'
 import type { PlanOperationView } from './model'
-import { planWarningLabels, planWarningViews } from './plan-warnings'
+import { fieldLabel } from './operation-fields'
+import { findingSubject, planWarningLabels, planWarningViews } from './plan-warnings'
 
 const part = {
   operations: ['pocket1', 'pocket2', 'pocket3', 'profile1'].map((id, i) => ({
@@ -123,6 +124,33 @@ describe('plan findings of one cause (DF300)', () => {
     )
     expect(within(rub!).queryByRole('button', { name: /^Use/ })).toBeNull()
     await expectNoAxeViolations(container)
+  })
+
+  it('DF880: a pass’s finding names its operation and pass; its subject opens the field', async () => {
+    const select = vi.fn()
+    const unset = (field: string): PlanWarning => ({
+      code: 'plan.check',
+      severity: 'error',
+      rule: 'unresolved',
+      field: `passes.slope.${field}`,
+      planOperationId: 'op1',
+      message: `${field} has no entered, preset or calculator value`,
+      params: {},
+    })
+    const findings = [unset('spindleSpeed'), unset('feedRate'), spindle('op2')]
+    const items = planWarningViews(findings, plan, { onSelect: select })
+    expect(items.map((v) => v.subject)).toEqual([
+      'Pocket 1 · Slope finish',
+      'Pocket 1 · Slope finish',
+      'Pocket 2',
+    ])
+    const { user } = renderUi(<WarningList labels={planWarningLabels} items={items} />)
+    await user.click(screen.getAllByRole('button', { name: 'Pocket 1 · Slope finish' })[0]!)
+    expect(select).toHaveBeenCalledWith('op1', findings[0])
+    // the Checks block names the field after its pass
+    expect(fieldLabel('passes.slope.spindleSpeed')).toBe('Slope finish · Spindle speed')
+    expect(fieldLabel('passes.rough.stockRadial')).toMatch(/^Roughing · /)
+    expect(findingSubject('Pocket 1', 'feedRate')).toBe('Pocket 1')
   })
 
   it('a finding of one operation keeps its card; its own fix', () => {

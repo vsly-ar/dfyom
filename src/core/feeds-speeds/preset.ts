@@ -205,8 +205,12 @@ export function followRecommended<V extends Pick<ToolValuesDTO, 'presets'>>(
   return { values: changed ? { ...values, presets } : values, issues }
 }
 
-/** Why plan mode lowered a recommended preset's value (DF139). */
-export type AdaptReason = 'spindleRange' | 'maxFeedRate' | 'maxFeedRateZ' | 'power'
+/**
+ * Why plan mode changed a recommended preset's value (DF139); DF882: a built-in's feed fitted into
+ * the data's chip-load range (`chipLoad`) and its stepdown to the long-stickout limit (`stickout`).
+ */
+export type AdaptReason =
+  'spindleRange' | 'maxFeedRate' | 'maxFeedRateZ' | 'power' | 'chipLoad' | 'stickout'
 
 /** One adapted field: the stored value (canonical) and the step that set the new one. */
 export interface AdaptedField {
@@ -234,6 +238,14 @@ export interface AdaptInput {
   readonly engagement: Engagement
   readonly stepdown?: number
   readonly stepover?: number
+  /**
+   * DF882: a built-in's feed is fitted into the data's chip-load range at its speed (raised when
+   * the chip would rub, lowered when it would be too thick): its ratios of the Ø are no data, so
+   * a fresh built-in trips no chip-load check the machine can avoid.
+   */
+  readonly chipRange?: boolean
+  /** DF882: the long-stickout stepdown limit (DF877) a built-in's stepdown is lowered to. */
+  readonly maxStepdown?: number
 }
 
 /** Preset rounding steps in canonical units (library.md#recommended-presets). */
@@ -255,7 +267,9 @@ const FIT_ITERATIONS = 30
  * spindle range (above the maximum the feed follows, keeping the chip load), X/Y max feed (the
  * speed follows, not below the minimum), Z max plunge, then the power budget (the stepdown first,
  * then the feed at the kept speed down to the data's minimum chip load), rounded down to the
- * preset rounding. Only lowers values; the speed may only rise into the spindle range. Values are
+ * preset rounding. Only lowers values; the speed may only rise into the spindle range. DF882: a
+ * built-in (`chipRange`, `maxStepdown`) first has its stepdown lowered to the long-stickout limit
+ * and its feed fitted into the data's chip-load range (raised too). Values are
  * judged by the final-value check's model (`checkModel`), so an adapted preset trips none of the
  * checks it adapts for. Pure and total.
  */
@@ -293,11 +307,49 @@ export function adaptPreset(
     n = nR
   }
 
+  // the final-value check's model, which every step judges by
+  const model = checkModel(
+    {
+      tool: input.tool,
+      materialClass: input.materialClass,
+      engagement: input.engagement,
+      machine: Some(machine),
+    },
+    ...(data === undefined ? [] : [data]),
+  )
+
+  // 0. DF882: a built-in's stepdown at most the long-stickout limit (DF877's warning)
+  if (ap !== undefined && input.maxStepdown !== undefined && ap > input.maxStepdown * (1 + 1e-9)) {
+    ap = Math.max(step.length, floorTo(input.maxStepdown, step.length))
+    reasons.stepdown = 'stickout'
+  }
   // 1. spindle range: above the maximum the feed follows; below the minimum it stays
   if (n !== undefined && n > maxN) scaleBoth(maxN / n, 'spindleRange')
   else if (n !== undefined && n < minN) {
     n = Math.ceil(minN - 1e-9)
     reasons.spindleSpeed = 'spindleRange'
+  }
+  // 1b. DF882: a built-in's feed into the data's chip-load range at the kept speed (the X/Y max
+  // below then lowers the speed with it, the chip kept, down to the spindle's minimum)
+  if (input.chipRange === true && model.isSome() && n !== undefined && vf !== undefined && n > 0) {
+    const m = model.unwrap()
+    const apUsed = ap ?? input.stepdown
+    const k = m.chipThinning({
+      n,
+      vf,
+      ...(apUsed === undefined ? {} : { ap: apUsed }),
+      ...(input.stepover === undefined ? {} : { ae: input.stepover }),
+    })
+    const perRev = m.isDrill ? n : n * input.tool.fluteCount.canonical * k
+    const lo = ceilTo(perRev * m.range.min, step.feed)
+    const hi = floorTo(perRev * m.range.max, step.feed)
+    if (vf < perRev * m.range.min * (1 - 1e-9) && lo <= hi) {
+      vf = lo
+      reasons.feedRate = 'chipLoad'
+    } else if (vf > perRev * m.range.max * (1 + 1e-9) && hi >= lo && hi > 0) {
+      vf = hi
+      reasons.feedRate = 'chipLoad'
+    }
   }
   // 2. X/Y max feed (a drill feeds along Z: also the Z max), the speed follows down to the minimum
   const maxFeed = isDrill ? Math.min(machine.maxFeedXY, machine.maxFeedZ) : machine.maxFeedXY
@@ -317,15 +369,6 @@ export function adaptPreset(
 
   // 4. power: the stepdown first, then the feed at the kept speed down to the minimum chip load
   let powerExceeded = false
-  const model = checkModel(
-    {
-      tool: input.tool,
-      materialClass: input.materialClass,
-      engagement: input.engagement,
-      machine: Some(machine),
-    },
-    ...(data === undefined ? [] : [data]),
-  )
   if (
     model.isSome() &&
     model.unwrap().plunged &&

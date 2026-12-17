@@ -2318,7 +2318,14 @@ function effectiveClearances(plan: PlanDTO, units: UnitSystem) {
 const AdaptedDTO = z
   .object({
     from: z.number().describe('The stored preset value (same unit)'),
-    reason: z.enum(['spindleRange', 'maxFeedRate', 'maxFeedRateZ', 'power']),
+    reason: z.enum([
+      'spindleRange',
+      'maxFeedRate',
+      'maxFeedRateZ',
+      'power',
+      'chipLoad',
+      'stickout',
+    ]),
   })
   .optional()
   .describe('Recommended preset adapted down to the plan machine')

@@ -195,8 +195,8 @@ describe('adaptive built-ins (AC6)', () => {
     }
     // pinned: aluminium 0.1 D at 1.67 × the chip, 0.6 D deep; softwood 0.2 D, capped 1.5 D
     expect(byId('builtin-clear-adaptive-flatendmill-aluminum').ratios).toEqual({
-      vc: 120,
-      fz: 0.006667,
+      vc: 200,
+      fz: 0.01,
       plunge: 0.18,
       ap: 0.6,
       ae: 0.1,

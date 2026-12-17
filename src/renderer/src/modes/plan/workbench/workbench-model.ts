@@ -23,6 +23,7 @@ import {
   targetOf,
 } from '../../../../../core/plan/passes/persisted'
 import type { OperationKind } from '../../../../../core/design/part.dto'
+import { passField } from '../operation-fields'
 import type { DockSizeClass, DockTabSpec } from '../../../shell/dock-layout'
 import type { Placement } from '../../../../../core/geometry/model'
 import type { Box } from '../../../viewport/mesh'
@@ -209,9 +210,24 @@ export function passOfField(
   kind: OperationKind,
   field: string,
 ): string | undefined {
+  // DF880: an own-tool pass's field (`passes.<type>.<field>`) is its pass's
+  const pass = passField(field)
+  if (pass !== undefined) return rows.find((r) => r.type === pass.type)?.id
   if (!field.startsWith('strategy.')) return undefined
   const key = field.slice('strategy.'.length) as StrategyKey
   return rows.find((r) => fieldsOf(r.type, kind).includes(key))?.id
+}
+
+/**
+ * DF880: the field slot (`data-plan-field`) a finding's field has in the dock while its pass is
+ * shown: an own-tool pass's (`passes.<type>.<field>`) as its pass's own groups name it (a feeds
+ * field bare, as DecorFeeds' Feeds group; a param `strategy.<field>`, as DecorPass's); every other
+ * field as it is.
+ */
+export function dockSlotOfField(field: string, feedFields: ReadonlySet<string>): string {
+  const pass = passField(field)
+  if (pass === undefined) return field
+  return feedFields.has(pass.field) || pass.field === 'tool' ? pass.field : `strategy.${pass.field}`
 }
 
 /**
@@ -222,6 +238,9 @@ export function dockTabOfField(
   field: string,
   feedFields: ReadonlySet<string>,
 ): PlanDockTab | undefined {
+  // DF880: an own-tool pass's field: its feeds on Feeds, its tool and params on Passes
+  const pass = passField(field)
+  if (pass !== undefined) return feedFields.has(pass.field) ? 'feeds' : 'passes'
   if (field.startsWith('strategy.')) return 'passes'
   if (feedFields.has(field)) return 'feeds'
   if (field === 'presetName') return 'presets'

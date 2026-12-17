@@ -129,6 +129,12 @@ export interface ViewportDockProps {
   readonly tabs: readonly DockTab[]
   /** A user-initiated request to show a tab, once per `seq` (an operation row's click). */
   readonly reveal?: { readonly tab: string; readonly seq: number } | undefined
+  /**
+   * DF880: a reveal already set when the dock mounts is fresh and applies (Plan: a finding's
+   * subject selects its operation and asks for its field's tab in the same render); else it is
+   * a stale one from before (Run's remembered reveal) and waits for the next `seq`.
+   */
+  readonly revealOnMount?: boolean
   /** Px covered by the narrow-window inspector overlay: the dock ends beside it. */
   readonly insetRight?: number
   /** RL2: a first layout's selected tab when it may be a default (DF215's remembered tab). */
@@ -272,6 +278,7 @@ export function ViewportDock({
   mode,
   tabs,
   reveal,
+  revealOnMount = false,
   insetRight = 0,
   seed,
 }: ViewportDockProps): React.JSX.Element {
@@ -619,7 +626,7 @@ export function ViewportDock({
   // a user-initiated reveal (an operation row's click, Start at, a loaded file)
   const revealSeq = reveal?.seq
   const revealTabId = reveal?.tab
-  const handledReveal = useRef(revealSeq)
+  const handledReveal = useRef(revealOnMount ? undefined : revealSeq)
   useEffect(() => {
     if (revealSeq === undefined || revealTabId === undefined) return
     if (revealSeq === handledReveal.current) return

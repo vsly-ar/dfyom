@@ -471,6 +471,8 @@ export function evaluateOperation(
     ...(applied.isSome() && settings.preset?.provenance === 'recommended'
       ? { presetAdapts: true }
       : {}),
+    // DF882: a built-in's ratios are no data: fitted to the data and the stickout as well
+    ...(applied.isSome() && settings.preset?.source === 'builtin' ? { presetFits: true } : {}),
     ...(kind === 'facing' && ops[0]?.kind === 'facing'
       ? { facingDepth: ops[0].depth.canonical }
       : {}),
@@ -534,6 +536,12 @@ export function evaluateOperation(
     ...(strategy.kind === 'chamfer' || strategy.kind === 'line'
       ? { chamferDepth: strategy.cutDepth }
       : {}),
+    // DF880: a decorative pass's V-bit or tapered ball at its max depth (a slope pass: its full
+    // cone, `coneEngagement` in feeds.ts)
+    ...(decor !== undefined && decor.params.depthMax > 0
+      ? { chamferDepth: decor.params.depthMax }
+      : {}),
+    ...(decor?.type === 'slope' ? { chamferPassDepth: decor.params.stockAxial } : {}),
     // DF157: a chamfer in levels meets one level per pass (F6's ap)
     ...(strategy.kind === 'chamfer' && strategy.passDepth < strategy.cutDepth
       ? { chamferPassDepth: strategy.passDepth }

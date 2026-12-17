@@ -37,13 +37,14 @@ import {
 } from '../feeds-speeds/suggest'
 import { lockIssue, powerLockIssue, type LockIssue, type LockLimits } from '../feeds-speeds/locks'
 import type { MaterialRow } from '../feeds-speeds/data'
-import { insideArcFeed } from '../feeds-speeds/formulas'
+import { chamferFullDepth, insideArcFeed } from '../feeds-speeds/formulas'
 import { helixPlunges } from '../toolpath/drilling'
 import {
   adaptPreset,
   FOLLOWED_FIELDS,
   followsDepth,
   presetRecommendationAt,
+  PRESET_TAPER_DEPTH,
   type AdaptedField,
   type PresetValues,
 } from '../feeds-speeds/preset'
@@ -135,6 +136,13 @@ export interface FeedsInput {
    * Doc: docs/architecture/feeds-speeds.md#recommended-presets-on-the-plan-machine-hardening-df139
    */
   readonly presetAdapts?: boolean
+  /**
+   * DF882: the preset is an applied built-in: fitted to the plan as a recommended preset is
+   * (`presetAdapts`), and further its feed into the data's chip-load range and its stepdown to
+   * the long-stickout limit, so a fresh built-in trips no check of ours the machine can avoid.
+   * Doc: docs/architecture/feeds-speeds.md#built-in-presets-fitted-to-the-plan-hardening-df882
+   */
+  readonly presetFits?: boolean
   /**
    * PW6: the values entered for the finishing passes' own feeds (`walls`: spindle speed and feed
    * rate; `floor`: also plunge rate and stepover), applied over their resolution.
@@ -478,10 +486,15 @@ function presetUse(
   i: FeedsInput,
   engagement: Engagement,
   data?: readonly MaterialRow[],
+  /** DF882: a built-in's stepdown limit for the long stickout (the calculator's DF877 step). */
+  maxStepdown?: () => number | undefined,
 ): PresetUse {
   const stored = (field: FeedField) =>
     i.preset.andThen((p) => storedValue(p, field)).map((v) => given(v, 'preset', field))
-  if (i.preset.isNone() || (i.preset.unwrap().recommended !== true && i.presetAdapts !== true))
+  if (
+    i.preset.isNone() ||
+    (i.preset.unwrap().recommended !== true && i.presetAdapts !== true && i.presetFits !== true)
+  )
     return { value: stored, powerExceeded: false }
   const p = i.preset.unwrap()
   const values: Record<string, number> = {}
@@ -504,6 +517,8 @@ function presetUse(
   if (i.machine.isNone()) return { value: followed, powerExceeded: false }
   const stepdown: Option<number> = values['stepdown'] === undefined ? fallback('stepdown', i) : None
   const stepover = storedValue(p, 'stepover').orElse(() => fallback('stepover', i))
+  const fits = i.presetFits === true
+  const limit = fits ? maxStepdown?.() : undefined
   const a = adaptPreset(
     values as PresetValues,
     {
@@ -512,6 +527,8 @@ function presetUse(
       engagement,
       ...(stepdown.isSome() ? { stepdown: stepdown.unwrap() } : {}),
       ...(stepover.isSome() ? { stepover: stepover.unwrap() } : {}),
+      ...(fits ? { chipRange: true } : {}),
+      ...(limit === undefined ? {} : { maxStepdown: limit }),
     },
     i.machine.unwrap(),
     i.units ?? 'mm',
@@ -546,10 +563,16 @@ function engagementOf(
   const D = i.tool.diameter.canonical
   switch (i.kind) {
     case 'facing':
+      // DF880: a slope pass's cone on a sloped facing (as a pocket's, below)
+      if (conePass(i)) return coneEngagement(i)
       return { kind: 'stepover', ae: 0.75 * D }
     // AC7: a profile's slot cleared adaptively as a pocket
     case 'pocket':
     case 'profile':
+      // DF880: a decorative or slope pass's V-bit or tapered ball (a pocket's own cut never takes
+      // one) cuts with its cone, as a V-bit Line: F10 or F11 at its depth (`chamferDepth`, the
+      // pass's max depth; a slope pass's flank: the full cone), not a slot, which has no data
+      if (conePass(i)) return coneEngagement(i)
       if (i.clearing === 'adaptive') {
         const ae = i.overrides?.stepover?.canonical
         return ae === undefined ? { kind: 'adaptive' } : { kind: 'adaptive', ae }
@@ -584,6 +607,32 @@ function engagementOf(
     case 'mark':
       // DF234 LZ7: never asked (a mark has no tool); a slot keeps the type total
       return { kind: 'slot' }
+  }
+}
+
+/** DF880: a pocket's or facing's operation cut by a cone: a decorative or slope pass's. */
+const conePass = (i: Pick<FeedsInput, 'kind' | 'tool'>): boolean =>
+  (i.kind === 'pocket' || i.kind === 'profile' || i.kind === 'facing') &&
+  (i.tool.type === 'chamferMill' || i.tool.type === 'taperedBallEndMill')
+
+/**
+ * DF880: the engagement of a V-bit (F10) or tapered ball (F11) on a decorative or slope pass of a
+ * pocket or facing: at `chamferDepth`, else the full cone (a V-bit) or a 1 mm Line (a tapered
+ * ball), the depths its recommended presets are stored for; a V-bit's F6 `ap` the slope pass's
+ * stock to leave (`chamferPassDepth`: it skims the flank, DF157's one level).
+ * Doc: docs/architecture/feeds-speeds.md#cones-on-decorative-and-slope-passes-hardening-df880
+ */
+function coneEngagement(
+  i: Pick<FeedsInput, 'tool' | 'chamferDepth' | 'chamferPassDepth'>,
+): Engagement {
+  const t = i.tool
+  if (t.type === 'taperedBallEndMill')
+    return { kind: 'taper', depth: i.chamferDepth ?? PRESET_TAPER_DEPTH }
+  const angle = t.angle.mapOr(90, (q) => q.canonical)
+  return {
+    kind: 'chamfer',
+    depth: i.chamferDepth ?? chamferFullDepth(t.tipDiameterMm, angle, t.diameter.canonical),
+    ...(i.chamferPassDepth === undefined ? {} : { ap: i.chamferPassDepth }),
   }
 }
 
@@ -662,8 +711,14 @@ function resolveAtLevel(
   data?: readonly MaterialRow[],
 ): ResolvedFeeds {
   const { level } = scale
+  // DF880: a decorative or slope pass's cone cuts at its speed, feed and plunge only (its
+  // generator reads those, toolpath/requests/decor.ts), as a chamfer
   const applicable =
-    i.kind === 'drilling' || i.kind === 'chamfer' ? DRILLING : i.kind === 'line' ? LINE : MILLING
+    i.kind === 'drilling' || i.kind === 'chamfer' || conePass(i)
+      ? DRILLING
+      : i.kind === 'line'
+        ? LINE
+        : MILLING
   const noData = calculatorNoData(i, data)
   const auto: AutoState = noData.isSome()
     ? { unavailable: noData.unwrap().message }
@@ -732,7 +787,8 @@ function resolveAtLevel(
 
   let presetPowerExceeded = false
   if (auto !== 'on') {
-    const preset = presetUse(i, engagement, data)
+    // DF882: a built-in's stepdown no deeper than the long-stickout limit DF877 warns past
+    const preset = presetUse(i, engagement, data, () => stickoutLimit(i, () => run({})))
     presetPowerExceeded = preset.powerExceeded
     const presetValue = (f: FeedField) => preset.value(f).map((r) => leveled(f, r))
     fields = perField((f) =>
@@ -1298,6 +1354,8 @@ const REASON: Readonly<Record<AdaptedField['reason'], string>> = {
   maxFeedRate: 'X/Y max feed',
   maxFeedRateZ: 'Z max feed',
   power: 'spindle power',
+  chipLoad: 'chip load',
+  stickout: 'long stickout',
 }
 
 /** Derivation steps that limit a calculator value, as Why factors. */
@@ -1311,6 +1369,19 @@ const LIMIT_STEP: Readonly<Partial<Record<DerivationStep['step'], string>>> = {
   // DF877, DF876
   stickout: 'Long stickout',
   toolCap: 'Tool max feed',
+}
+
+/**
+ * DF877: the calculator's stepdown derated for the long stickout (its `stickout` step at the
+ * operation's level); undefined when the stickout does not derate it.
+ */
+function stickoutLimit(i: FeedsInput, calculator: () => CuttingSuggestion): number | undefined {
+  const L = i.deflectionStickout
+  if (L === undefined || stickoutFactor(i.tool.diameter.canonical, L) >= 1) return undefined
+  return calculator().stepdown.mapOr(
+    undefined,
+    (s) => s.derivation.find((d) => d.step === 'stickout')?.result,
+  )
 }
 
 /**
@@ -1328,11 +1399,8 @@ function stickoutDepth(
   const v = field.unwrap()
   if (v.source !== 'override' && v.source !== 'preset') return []
   const D = i.tool.diameter.canonical
-  if (stickoutFactor(D, L) >= 1) return []
-  const step = calculator().stepdown.mapOr(undefined, (s) =>
-    s.derivation.find((d) => d.step === 'stickout'),
-  )
-  if (step === undefined || !(v.value > step.result * (1 + 1e-6))) return []
+  const max = stickoutLimit(i, calculator)
+  if (max === undefined || !(v.value > max * (1 + 1e-6))) return []
   const ratio = L / D
   return [
     {
@@ -1340,10 +1408,10 @@ function stickoutDepth(
       severity: 'warning',
       field: 'stepdown',
       message:
-        `Stepdown ${num(v.value, 3)} mm is deeper than ${num(step.result, 2)} mm, the most for a ` +
+        `Stepdown ${num(v.value, 3)} mm is deeper than ${num(max, 2)} mm, the most for a ` +
         `${num(L, 1)} mm stickout (${num(ratio, 1)} × D): the tool deflects. Chuck it ` +
         `shorter or cut shallower.`,
-      params: { stepdown: v.value, max: step.result, stickout: L, ratio },
+      params: { stepdown: v.value, max, stickout: L, ratio },
     },
   ]
 }
