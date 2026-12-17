@@ -65,6 +65,8 @@ const TIERS_E2E = [...TIERS, 'e2e']
 const BUILD_SCRIPTS = [
   'scripts/third-party-notices.mjs',
   'scripts/install-local.mjs',
+  'scripts/packaged-app.mjs',
+  'scripts/smoke-packaged.mjs',
   'scripts/app-icon.mjs',
   'scripts/build-cavalier-wasm.mjs',
 ]

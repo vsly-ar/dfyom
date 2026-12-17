@@ -1,5 +1,5 @@
 // Help → Connect an agent… (hardening A4), windows hidden: the dialog shows this installation's
-// real launcher (the built CLI in development, Contents/Resources/bin/dfyom when packaged) in the
+// real launcher (the built CLI in development, Contents/Resources/bin/dfyom or resources/bin/dfyom when packaged) in the
 // `claude mcp add` lines. With DFYOM_RENDERS=1 it writes the light and dark review renders to
 // design/features/renders/ (with a neutral installed path instead of this checkout's).
 // Doc: docs/conventions/ui.md#connect-an-agent-hardening-a4
@@ -39,7 +39,7 @@ test('Help → Connect an agent… shows the claude mcp add lines with the real 
   let dialog = await openDialog()
   const connect = dialog.getByRole('textbox', { name: 'Work in this app' })
   const launcher = process.env['DFYOM_E2E_APP']
-    ? /\/Contents\/Resources\/bin\/dfyom$/
+    ? /\/(Contents\/Resources|resources)\/bin\/dfyom$/
     : /^node \S+\/out\/main\/cli\.js$/
   await expect(dialog.getByRole('textbox', { name: 'Command line' })).toHaveValue(launcher)
   await expect(connect).toHaveValue(/^claude mcp add --scope user dfyom -- .+ mcp --connect$/)

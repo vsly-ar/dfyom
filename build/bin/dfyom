@@ -1,8 +1,9 @@
 #!/bin/sh
-# dfyom: the headless CLI / MCP server of the installed DFYOM.app (hardening A4).
+# dfyom: the headless CLI / MCP server of the installed app (hardening A4).
 # Runs the app's own binary as Node (ELECTRON_RUN_AS_NODE) on the CLI entry in the asar and
 # passes every argument on: `dfyom mcp`, `dfyom mcp --connect`, `dfyom tools`, `dfyom <name> …`.
-# Ships as DFYOM.app/Contents/Resources/bin/dfyom; may be symlinked onto the PATH.
+# Ships as DFYOM.app/Contents/Resources/bin/dfyom (macOS) or <app folder>/resources/bin/dfyom
+# (Linux); may be symlinked onto the PATH.
 # Doc: docs/conventions/packaging.md#launcher, docs/architecture/llm-api.md#cli
 set -e
 
@@ -16,8 +17,11 @@ while [ -L "$self" ]; do
   esac
 done
 bin=$(cd "$(dirname "$self")" && pwd -P)
-contents=$(dirname "$(dirname "$bin")")
+resources=$(dirname "$bin")
+# macOS: DFYOM.app/Contents/{MacOS/DFYOM,Resources}; Linux: <app folder>/{dfyom,resources}
+top=$(dirname "$resources")
+if [ -x "$top/MacOS/DFYOM" ]; then exe=$top/MacOS/DFYOM; else exe=$top/dfyom; fi
 
 ELECTRON_RUN_AS_NODE=1
 export ELECTRON_RUN_AS_NODE
-exec "$contents/MacOS/DFYOM" "$contents/Resources/app.asar/out/main/cli.js" "$@"
+exec "$exe" "$resources/app.asar/out/main/cli.js" "$@"

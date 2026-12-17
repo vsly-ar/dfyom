@@ -13,7 +13,7 @@ export const MCP_SERVER_NAME = 'dfyom'
 export interface Installation {
   readonly packaged: boolean
   readonly platform: NodeJS.Platform
-  /** `process.resourcesPath` (packaged: `DFYOM.app/Contents/Resources`). */
+  /** `process.resourcesPath` (packaged: `DFYOM.app/Contents/Resources`, Linux `<folder>/resources`). */
   readonly resourcesPath: string
   /** `process.execPath`: the app binary. */
   readonly execPath: string
@@ -27,12 +27,15 @@ export interface Launcher {
   readonly env: Readonly<Record<string, string>>
 }
 
+/** Platforms whose package ships the `bin/dfyom` launcher (packaging.md#launcher). */
+const WITH_LAUNCHER: readonly NodeJS.Platform[] = ['darwin', 'linux']
+
 /**
- * The packaged macOS app's `bin/dfyom` (packaging.md#launcher); another packaged platform (none
- * is built yet) runs the binary as Node itself; development runs the built CLI with `node`.
+ * The packaged app's `bin/dfyom` (macOS, Linux; packaging.md#launcher); another packaged platform
+ * (none is built yet) runs the binary as Node itself; development runs the built CLI with `node`.
  */
 export function launcher(i: Installation): Launcher {
-  if (i.packaged && i.platform === 'darwin')
+  if (i.packaged && WITH_LAUNCHER.includes(i.platform))
     return { argv: [join(i.resourcesPath, 'bin', 'dfyom')], env: {} }
   const cli = join(i.mainDir, 'cli.js')
   if (i.packaged) return { argv: [i.execPath, cli], env: { ELECTRON_RUN_AS_NODE: '1' } }

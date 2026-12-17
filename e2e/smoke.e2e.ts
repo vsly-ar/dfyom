@@ -89,10 +89,13 @@ test('app opens its window, renders without console errors and quits @shell', as
         asar: a.getAppPath().endsWith('app.asar'),
       })),
     ).toEqual({ packaged: true, name: 'DFYOM', asar: true })
-    // the `.dfyom` document type (packaging.md#file-association, U5)
-    const plist = await readFile(join(resources, '..', 'Info.plist'), 'utf8')
-    expect(plist).toContain('<string>dfyom</string>')
-    expect(plist).toContain('<string>DFYOM Project</string>')
+    // the `.dfyom` document type (packaging.md#file-association, U5); on Linux install:local
+    // declares it (desktop entry, MIME type), not the package
+    if (process.platform === 'darwin') {
+      const plist = await readFile(join(resources, '..', 'Info.plist'), 'utf8')
+      expect(plist).toContain('<string>dfyom</string>')
+      expect(plist).toContain('<string>DFYOM Project</string>')
+    }
     // the launcher runs the headless CLI with the app's binary (packaging.md#launcher, A4)
     const launcher = join(resources, 'bin', 'dfyom')
     expect((await stat(launcher)).mode & 0o111).toBe(0o111)

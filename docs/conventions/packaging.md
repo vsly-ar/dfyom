@@ -2,43 +2,54 @@
 
 Status: implemented
 
-How the app is packaged as `DFYOM.app` and installed for the developer. Local installs only: no code signing, no notarization, no installer image or auto-update yet. Config: [`electron-builder.config.mjs`](../../electron-builder.config.mjs).
+How the app is packaged (macOS: `DFYOM.app`; Linux: an unpacked folder, [below](#linux)) and installed for the developer. Local installs only: no code signing, no notarization, no installer image, AppImage/deb or auto-update yet; Windows is not packaged. Config: [`electron-builder.config.mjs`](../../electron-builder.config.mjs).
 
 ## Commands
 
-| Command                  | Does                                                                                                                                                                        |
-| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `npm run package`        | `electron-vite build`, the [third-party notices](#third-party-notices), then electron-builder `--dir`: an unpacked `release/mac-arm64/DFYOM.app` (`release/` is gitignored) |
-| `npm run notices`        | Only the [third-party notices](#third-party-notices), from the current `out/` (run after `npm run build`)                                                                   |
-| `npm run install:local`  | `package`, then [`scripts/install-local.mjs`](../../scripts/install-local.mjs) copies the app to `~/Applications/DFYOM.app` (no sudo)                                       |
-| `npm run smoke:packaged` | The [smoke tests](testing.md#app-playwright-for-electron) on the packaged executable, windows hidden; run after `package`                                                   |
+| Command                  | Does                                                                                                                                                                                                                                                |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run package`        | `electron-vite build`, the [third-party notices](#third-party-notices), then electron-builder `--dir` for this platform: `release/mac-arm64/DFYOM.app`, Linux `release/linux-unpacked/` (`linux-arm64-unpacked` on arm64); `release/` is gitignored |
+| `npm run notices`        | Only the [third-party notices](#third-party-notices), from the current `out/` (run after `npm run build`)                                                                                                                                           |
+| `npm run install:local`  | `package`, then [`scripts/install-local.mjs`](../../scripts/install-local.mjs) copies the app to `~/Applications/DFYOM.app`, Linux `~/.local/opt/dfyom` with a [desktop entry](#linux) (no sudo)                                                    |
+| `npm run smoke:packaged` | The [smoke tests](testing.md#app-playwright-for-electron) on the packaged executable in `release/` ([`scripts/smoke-packaged.mjs`](../../scripts/smoke-packaged.mjs)), windows hidden; run after `package`                                          |
 
-`smoke:packaged` is optional, not part of `npm run check` or CI. **When a milestone is reached** (a plan in [plans/](../plans/) closes), run `npm run install:local`, then `npm run smoke:packaged`, so the installed app is that milestone's version (`package.json` `version`, shown in the window title and Finder's Get Info). Package from a real `node_modules`: with a **symlinked** `node_modules` (a worktree sharing the main checkout's) electron-builder cannot resolve the transitive dependencies ("cannot find path for dependency") and ships an app without them (pino's `sonic-boom`, serialport's parsers and binding) that does not start; an APFS clone (`cp -c -R`) works. `install:local` refuses such a package.
+`smoke:packaged` is optional, not part of `npm run check` or CI. **When a milestone is reached** (a plan in [plans/](../plans/) closes), run `npm run install:local`, then `npm run smoke:packaged`, so the installed app is that milestone's version (`package.json` `version`, shown in the window title and Finder's Get Info). The paths per platform live in [`scripts/packaged-app.mjs`](../../scripts/packaged-app.mjs). Package from a real `node_modules`: with a **symlinked** `node_modules` (a worktree sharing the main checkout's) electron-builder cannot resolve the transitive dependencies ("cannot find path for dependency") and ships an app without them (pino's `sonic-boom`, serialport's parsers and binding) that does not start; an APFS clone (`cp -c -R`) works. `install:local` refuses such a package.
 
 ## Install
 
-- The installed copy is replaced only while it is not running: `pgrep -f ~/Applications/DFYOM.app` finds a process → the script refuses with a message and exits 1; quit DFYOM and run it again.
-- It copies with `ditto` to `~/Applications/.DFYOM.app.installing`, then swaps it in, so a failed copy keeps the old app.
+- The installed copy is replaced only while it is not running: `pgrep -f <installed path>` finds a process → the script refuses with a message and exits 1; quit DFYOM and run it again.
+- It copies (macOS `ditto`, Linux `cp -a`) to a hidden `.<name>.installing` next to the target, then swaps it in, so a failed copy keeps the old app.
+- On Linux it also writes the desktop entry, icon and MIME type ([Linux](#linux)).
 - App data (projects, library, settings, logs) lives in the user's app data folder ([persistence.md](../architecture/persistence.md#files-and-folders)), not in the bundle, so it survives reinstalling.
 
 ## Configuration
 
 - **`appId` `app.dfyom`** (reverse DNS of the product name; no domain is registered, and it only has to be unique on the machine). It is the macOS bundle identifier; changing it later makes macOS treat the app as a different one (permissions, Dock).
 - **`productName` `DFYOM`:** the bundle and menu name; the dev-only bundle rename ([ui.md](ui.md#app-name-and-icon)) is not needed.
-- **Target** `dir`, `arm64` (the developer's Mac). A `dmg` or `zip` target is one more entry in `mac.target` when wanted.
+- **Target** `dir`: macOS `arm64` (the developer's Mac), Linux this machine's architecture (`x64` or `arm64`). A `dmg`, `zip`, AppImage or deb target is one more entry in `mac.target` / `linux.target` when wanted.
 - **asar:** on. The main process reads `manifold.wasm`, the vendored `cavalier_contours.wasm` and `occt-import-js.wasm` (STEP import, [ADR 0022](../decisions/0022-occt-import-js-for-step-import.md)) with `fs` from inside the asar; only the native serial binding is unpacked ([native modules](#native-modules)).
 - **Signing:** `identity: null`, `notarize: false`. The binaries keep Electron's ad hoc linker signature, enough for Apple Silicon; the bundle is not sealed, so Gatekeeper would refuse a copy downloaded from the internet (quarantined), not a local build.
 - **Icon:** `build/icon.icns` (with `icon.ico`, `icon.png`) in `buildResources`, generated by `npm run icon` and committed ([ui.md § App name and icon](ui.md#app-name-and-icon), B21, approved in L3, D33); electron-builder copies it to `DFYOM.app/Contents/Resources/icon.icns` and sets `CFBundleIconFile`.
 - **Fuses** are left at Electron's defaults (`runAsNode` on, which the [`dfyom` launcher](#launcher) needs, [llm-api.md](../architecture/llm-api.md#processes-and-hosting)).
 - **File association** and the **launcher**: below.
 
+## Linux
+
+Packaged with the `linux` section of the config: target `dir`, `executableName` `dfyom`, so the folder holds `dfyom` (the Electron binary), `resources/app.asar`, the licence texts and `resources/bin/dfyom` ([launcher](#launcher)). A `dir` target makes no desktop integration, so `install:local` writes it under `$XDG_DATA_HOME` (`~/.local/share`), replacing earlier copies:
+
+- `applications/dfyom.desktop`: `Exec="~/.local/opt/dfyom/dfyom" %F` (absolute), `Icon=dfyom`, `MimeType=application/x-dfyom`, `StartupWMClass=DFYOM` (Electron's window class is the product name).
+- `icons/dfyom.png`: `build/icon.png` (1024 px) as an unthemed icon, the icon spec's fallback (the hicolor theme has no 1024 px folder).
+- `mime/packages/dfyom.xml`: `application/x-dfyom` for `*.dfyom` (a project file is a zip, so without it a file manager offers an archive tool), then `update-mime-database` and `update-desktop-database` when installed.
+
+The app opens a `.dfyom` given on its command line ([ui.md § Project files](ui.md#project-files)), so the desktop's "Open With" works. Chromium's sandbox needs unprivileged user namespaces (on by default on Arch and Fedora; Ubuntu 24.04 restricts them, see [testing.md](testing.md#ci-e2e-job)); `chrome-sandbox` is not made setuid, which would need root. The CLI launcher is not put on the `PATH`: `ln -s ~/.local/opt/dfyom/resources/bin/dfyom ~/.local/bin/dfyom` does it.
+
 ## File association
 
-`fileAssociations` declares the project file (hardening U5): extension `dfyom`, name "DFYOM Project", role `Editor`, rank `Owner`; electron-builder writes it as `CFBundleDocumentTypes` into `Info.plist`, so Finder opens `.dfyom` files with DFYOM (double-click, "Open With", a file dropped on the Dock icon). The documents use the app icon (no document icon of their own yet). macOS registers the association when the app is copied to `~/Applications` (Launch Services; `lsregister -f` on the app forces it). How the app opens such a file (macOS `open-file`, launch arguments, one instance per data folder): [ui.md § Project files](ui.md#project-files). The development build declares nothing (it is not a bundle of its own).
+`fileAssociations` declares the project file (hardening U5): extension `dfyom`, name "DFYOM Project", role `Editor`, rank `Owner`; electron-builder writes it as `CFBundleDocumentTypes` into `Info.plist`, so Finder opens `.dfyom` files with DFYOM (double-click, "Open With", a file dropped on the Dock icon). On Linux the desktop entry and MIME type that `install:local` writes do it ([Linux](#linux)). The documents use the app icon (no document icon of their own yet). macOS registers the association when the app is copied to `~/Applications` (Launch Services; `lsregister -f` on the app forces it). How the app opens such a file (macOS `open-file`, launch arguments, one instance per data folder): [ui.md § Project files](ui.md#project-files). The development build declares nothing (it is not a bundle of its own).
 
 ## Launcher
 
-`DFYOM.app/Contents/Resources/bin/dfyom` (hardening A4): a POSIX `sh` script ([`build/bin/dfyom`](../../build/bin/dfyom), copied by `extraResources`, mode `0755`) that runs the headless CLI / MCP entry with the app's own binary: `ELECTRON_RUN_AS_NODE=1 exec Contents/MacOS/DFYOM Contents/Resources/app.asar/out/main/cli.js "$@"` ([llm-api.md § Processes](../architecture/llm-api.md#processes-and-hosting)). It finds the bundle from its own path, following symlinks, so `ln -s ~/Applications/DFYOM.app/Contents/Resources/bin/dfyom ~/.local/bin/dfyom` works. Under `ELECTRON_RUN_AS_NODE` the binary is plain Node with asar support: no Dock icon, no window, no single-instance lock; the workers and the machine host run as `worker_threads` from the same asar. Help → Connect an agent… shows the `claude mcp add` lines with this path ([ui.md](ui.md#connect-an-agent-hardening-a4)). The launcher is not signed separately; it is a text file inside the bundle.
+`DFYOM.app/Contents/Resources/bin/dfyom` (Linux `<folder>/resources/bin/dfyom`; hardening A4): a POSIX `sh` script ([`build/bin/dfyom`](../../build/bin/dfyom), copied by `extraResources`, mode `0755`) that runs the headless CLI / MCP entry with the app's own binary: `ELECTRON_RUN_AS_NODE=1 exec Contents/MacOS/DFYOM Contents/Resources/app.asar/out/main/cli.js "$@"` (Linux: `<folder>/dfyom` on `<folder>/resources/app.asar/…`; the script takes `MacOS/DFYOM` when it exists) ([llm-api.md § Processes](../architecture/llm-api.md#processes-and-hosting)). It finds the bundle from its own path, following symlinks, so `ln -s ~/Applications/DFYOM.app/Contents/Resources/bin/dfyom ~/.local/bin/dfyom` works. Under `ELECTRON_RUN_AS_NODE` the binary is plain Node with asar support: no Dock icon, no window, no single-instance lock; the workers and the machine host run as `worker_threads` from the same asar. Help → Connect an agent… shows the `claude mcp add` lines with this path ([ui.md](ui.md#connect-an-agent-hardening-a4)). The launcher is not signed separately; it is a text file inside the bundle.
 
 ## What goes in
 
@@ -50,10 +61,10 @@ How the app is packaged as `DFYOM.app` and installed for the developer. Local in
 
 `serialport` (MIT, with `@serialport/bindings-cpp`; hardening M1, [run-machine.md](../modes/run-machine.md#serial-transport)) is the only native dependency. Its licences are all MIT, so it is GPL-3.0-or-later compatible ([ADR 0014](../decisions/0014-gpl-3-or-later-license.md)); the [notices](#third-party-notices) list it with the other main-process packages.
 
-- **Prebuilt, no rebuild:** `@serialport/bindings-cpp` ships N-API prebuilds (`prebuilds/darwin-x64+arm64/…node`, loaded by `node-gyp-build`). N-API is ABI-stable across Node and Electron, so the same binary loads in Node (tests, CLI), in Electron's utility process and in a `worker_threads` worker; `npmRebuild` stays `false` and no compiler is needed.
+- **Prebuilt, no rebuild:** `@serialport/bindings-cpp` ships N-API prebuilds (`prebuilds/<platform>-<arch>/…node`, loaded by `node-gyp-build`). N-API is ABI-stable across Node and Electron, so the same binary loads in Node (tests, CLI), in Electron's utility process and in a `worker_threads` worker; `npmRebuild` stays `false` and no compiler is needed.
 - **Unpacked from the asar:** a `.node` file cannot be loaded from inside an asar, so the config sets `asarUnpack` for `@serialport/bindings-cpp`'s `prebuilds` and `node-gyp-build` finds the binary in `app.asar.unpacked` (Electron redirects the path).
 - **Loaded only in the machine host** and only when a serial port is listed or opened (lazy `import('serialport')`), so a broken binary never stops the app or a virtual connection; it fails the serial connect with `machine.connection`.
-- Only the macOS arm64/x64 prebuild is used today; others are not removed (a few hundred KB).
+- The package's `darwin-x64+arm64` and `linux-x64`/`linux-arm64` prebuilds are used; the others are not removed (a few hundred KB).
 
 ## Third-party notices
 
@@ -72,7 +83,7 @@ The script **fails** when a package has no licence text or a licence expression 
 
 ## Smoke test
 
-`DFYOM_E2E_APP=<executable>` makes the e2e fixture launch that executable instead of `out/main/index.js`. `DFYOM_HIDE_WINDOWS=1` is honoured by packaged builds too, so the packaged run shows no window. On a packaged app the first smoke test also checks `app.isPackaged`, the name `DFYOM`, the asar app path and the licence texts (`LICENSE.txt`, `THIRD_PARTY_NOTICES.txt`), and runs the [launcher](#launcher) (`bin/dfyom tools`, which must list `project.open`) and reads the `.dfyom` document type from `Info.plist`. A smoke test opens Help → Open-source licences (on a packaged app it must show the generated notices).
+`DFYOM_E2E_APP=<executable>` makes the e2e fixture launch that executable instead of `out/main/index.js`. `DFYOM_HIDE_WINDOWS=1` is honoured by packaged builds too, so the packaged run shows no window. On a packaged app the first smoke test also checks `app.isPackaged`, the name `DFYOM`, the asar app path and the licence texts (`LICENSE.txt`, `THIRD_PARTY_NOTICES.txt`), and runs the [launcher](#launcher) (`bin/dfyom tools`, which must list `project.open`) and, on macOS, reads the `.dfyom` document type from `Info.plist`. Playwright starts Electron with `--no-sandbox` on Linux, so the smoke run does not cover the [sandbox](#linux). A smoke test opens Help → Open-source licences (on a packaged app it must show the generated notices).
 
 A dependency missing from the asar makes the packaged app stop at start with Electron's main-process error box; in a hidden run the boot step ([testing.md](testing.md#end-to-end)) prints the error and exits with code 70 instead. ESM-only packages that main imports (the help parser's `mdast-util-from-markdown`, `mdast-util-gfm-table`, `micromark-extension-gfm-table`) are bundled into main (`externalizeDeps.exclude` in `electron.vite.config.ts`), not added to `MAIN_EXTERNALS`. To find it, require the externals inside the app with `ELECTRON_RUN_AS_NODE=1 DFYOM.app/Contents/MacOS/DFYOM -e "require('module').createRequire('<app.asar>/out/main/index.js')('<pkg>')"`.
 

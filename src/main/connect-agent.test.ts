@@ -20,17 +20,29 @@ describe('launcher', () => {
     })
   })
 
-  it('another packaged platform runs the binary as Node on the CLI entry', () => {
+  it('the packaged Linux app runs bin/dfyom in its resources', () => {
     expect(
       launcher({
         packaged: true,
         platform: 'linux',
-        resourcesPath: '/opt/DFYOM/resources',
-        execPath: '/opt/DFYOM/dfyom',
-        mainDir: '/opt/DFYOM/resources/app.asar/out/main',
+        resourcesPath: '/home/ana/.local/opt/dfyom/resources',
+        execPath: '/home/ana/.local/opt/dfyom/dfyom',
+        mainDir: '/home/ana/.local/opt/dfyom/resources/app.asar/out/main',
+      }),
+    ).toEqual({ argv: ['/home/ana/.local/opt/dfyom/resources/bin/dfyom'], env: {} })
+  })
+
+  it('another packaged platform runs the binary as Node on the CLI entry', () => {
+    expect(
+      launcher({
+        packaged: true,
+        platform: 'win32',
+        resourcesPath: 'C:/DFYOM/resources',
+        execPath: 'C:/DFYOM/DFYOM.exe',
+        mainDir: 'C:/DFYOM/resources/app.asar/out/main',
       }),
     ).toEqual({
-      argv: ['/opt/DFYOM/dfyom', '/opt/DFYOM/resources/app.asar/out/main/cli.js'],
+      argv: ['C:/DFYOM/DFYOM.exe', 'C:/DFYOM/resources/app.asar/out/main/cli.js'],
       env: { ELECTRON_RUN_AS_NODE: '1' },
     })
   })
