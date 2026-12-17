@@ -186,6 +186,19 @@ export function overridesOf(settings: Pick<OperationSettings, 'overrides'>): Ove
   return out
 }
 
+/**
+ * DF877: the stickout set for the operation (the plan's, else the tool's), without the flute
+ * length that stands in for an unknown one: the long-stickout derating needs a real number.
+ * Doc: docs/architecture/feeds-speeds.md#long-stickout-hardening-df877
+ */
+export function setStickoutOf(op: PlanOperationDTO, tool: Tool): number | undefined {
+  if (op.stickout !== undefined) {
+    const q = Quantity.fromDTO(op.stickout)
+    if (q.isOk()) return q.unwrap().canonical
+  }
+  return tool.stickout.mapOr(undefined, (q) => q.canonical)
+}
+
 export function stickoutOf(op: PlanOperationDTO, tool: Tool): number {
   if (op.stickout !== undefined) {
     const q = Quantity.fromDTO(op.stickout)
@@ -420,6 +433,7 @@ export function evaluateOperation(
       params: {},
     })
   const stickout = stickoutOf(op, t)
+  const setStickout = setStickoutOf(op, t)
   const holes = ops.flatMap((o) => (o.kind === 'drilling' ? [o.diameter.canonical] : []))
   // PW3: feeds per pass, from the passes the plan operation derives (plan/passes/derive.ts);
   // DF861: a roughing pocket or profile cuts no finishing ring or pass (roughing.md § Toolpath:
@@ -451,6 +465,7 @@ export function evaluateOperation(
     auto: autoRequested,
     locked: settings.locked ?? [],
     stickout,
+    ...(setStickout === undefined ? {} : { deflectionStickout: setStickout }),
     // PW12 follow-up: a preset saved from the calculator is fitted to the machine as the
     // calculator's own values are (docs/architecture/feeds-speeds.md, DF139)
     ...(applied.isSome() && settings.preset?.provenance === 'recommended'

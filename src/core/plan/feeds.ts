@@ -32,6 +32,7 @@ import {
   type Engagement,
   type LockedInputs,
   type MachineLimits,
+  stickoutFactor,
   withToolCaps,
 } from '../feeds-speeds/suggest'
 import { lockIssue, powerLockIssue, type LockIssue, type LockLimits } from '../feeds-speeds/locks'
@@ -100,6 +101,12 @@ export interface FeedsInput {
   readonly locked?: readonly FeedField[]
   /** Resolved stickout (mm), for the `toolLength` lock rule. */
   readonly stickout?: number
+  /**
+   * DF877: the stickout set (the plan's or the tool's, mm), the long-stickout derating's length;
+   * absent when only the flute length stands in for it.
+   * Doc: docs/architecture/feeds-speeds.md#long-stickout-hardening-df877
+   */
+  readonly deflectionStickout?: number
   /** Facing: the facing depth (mm), the fallback stepdown. */
   readonly facingDepth?: number
   /** Drilling with an end mill (helix): the resolved helix pitch (mm). */
@@ -204,7 +211,7 @@ export interface AdaptiveFeeds {
   readonly maxFeed?: number
 }
 
-export type FeedWarningCode = CuttingWarningCode | 'feeds.lockInactive'
+export type FeedWarningCode = CuttingWarningCode | 'feeds.lockInactive' | 'feeds.stickoutDepth'
 
 /** A calculator, lock or final-value warning; joins `plan.warning.list`. */
 export interface FeedWarning {
@@ -682,6 +689,7 @@ function resolveAtLevel(
     materialClass: i.materialClass,
     engagement,
     machine: i.machine,
+    ...(i.deflectionStickout === undefined ? {} : { stickout: i.deflectionStickout }),
     ...(level === DEFAULT_FEEDS_LEVEL ? {} : { level }),
     ...(scale.load === undefined ? {} : { load: scale.load }),
     ...(scale.factors !== undefined
@@ -805,6 +813,9 @@ function resolveAtLevel(
   const held = toolCapped(fields, i.tool)
   fields = held.fields
   warnings.push(...held.warnings)
+  // DF877: a preset's or entered stepdown deeper than the long-stickout limit
+  if (noData.isNone() && applicable.includes('stepdown'))
+    warnings.push(...stickoutDepth(fields.stepdown, i, () => run({})))
 
   // Final-value check on the values that will be used, entered ones included.
   const value = (f: FeedField) => fields[f].map((r) => r.value)
@@ -1297,6 +1308,44 @@ const LIMIT_STEP: Readonly<Partial<Record<DerivationStep['step'], string>>> = {
   rpmClamp: 'Spindle range',
   feedClamp: 'Machine limit',
   cap: 'Cap',
+  // DF877, DF876
+  stickout: 'Long stickout',
+  toolCap: 'Tool max feed',
+}
+
+/**
+ * DF877: `feeds.stickoutDepth` when a preset's or entered stepdown is deeper than the calculator's
+ * stepdown derated for the long stickout (its `stickout` step at the operation's level).
+ * Doc: docs/architecture/feeds-speeds.md#long-stickout-hardening-df877
+ */
+function stickoutDepth(
+  field: Option<ResolvedFeed>,
+  i: FeedsInput,
+  calculator: () => CuttingSuggestion,
+): FeedWarning[] {
+  const L = i.deflectionStickout
+  if (field.isNone() || L === undefined) return []
+  const v = field.unwrap()
+  if (v.source !== 'override' && v.source !== 'preset') return []
+  const D = i.tool.diameter.canonical
+  if (stickoutFactor(D, L) >= 1) return []
+  const step = calculator().stepdown.mapOr(undefined, (s) =>
+    s.derivation.find((d) => d.step === 'stickout'),
+  )
+  if (step === undefined || !(v.value > step.result * (1 + 1e-6))) return []
+  const ratio = L / D
+  return [
+    {
+      code: 'feeds.stickoutDepth',
+      severity: 'warning',
+      field: 'stepdown',
+      message:
+        `Stepdown ${num(v.value, 3)} mm is deeper than ${num(step.result, 2)} mm, the most for a ` +
+        `${num(L, 1)} mm stickout (${num(ratio, 1)} × D): the tool deflects. Chuck it ` +
+        `shorter or cut shallower.`,
+      params: { stepdown: v.value, max: step.result, stickout: L, ratio },
+    },
+  ]
 }
 
 /** DF860: `value` (mm/min) is one of the tool's caps. */
@@ -1475,11 +1524,21 @@ function finishRubbing(
   // and machine can do: a note naming what would help (a faster X/Y feed), not a standing warning
   const need = Math.ceil((n * z * f.chipThinning * f.minimum) / 100) * 100
   if (fixes.length === 0) params['feedRateForMinimum'] = need
+  // DF877 (wording): the tool's own max feed binds, not the machine's X/Y limit
+  const toolCap =
+    machine.mapOr(false, (m) => m.toolFeed === true) && atToolCap(tool, maxFeed, 'mm/min')
+  if (toolCap) params['toolMaxFeed'] = maxFeed
   const fix =
     list.length > 0
       ? ` ${list[0]!.toUpperCase()}${list.slice(1)} makes a real chip.`
-      : ` Nothing better with this tool on this machine: an X/Y feed limit of ${need} mm/min ` +
-        `would make a real chip at this spindle speed.`
+      : toolCap
+        ? ` Nothing better at the tool's max feed: ${need} mm/min would make a real chip at this ` +
+          `spindle speed.`
+        : ` Nothing better with this tool on this machine: an X/Y feed limit of ${need} mm/min ` +
+          `would make a real chip at this spindle speed.`
+  const limit = toolCap
+    ? `the tool's max feed ${num(maxFeed, 0)} mm/min`
+    : `the machine's ${num(maxFeed, 0)} mm/min feed limit (X/Y)`
   return {
     code: 'feeds.rubbing',
     rule: 'finishRubbing',
@@ -1488,7 +1547,7 @@ function finishRubbing(
     message:
       `Finishing pass rubs: radial chip thinning at the ${num(f.allowance, 3)} mm finishing ` +
       `allowance leaves ${num(f.fz, 3)} mm chips, under the ${num(f.minimum, 3)} mm minimum, and ` +
-      `the machine's ${num(maxFeed, 0)} mm/min feed limit (X/Y) stops a faster finishing feed.` +
+      `${limit} stops a faster finishing feed.` +
       fix,
     params,
   }

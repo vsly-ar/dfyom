@@ -69,6 +69,8 @@ export function slotSecondsPerMm(
     // as the plan: auto mode when the tool has no preset for the material
     auto: preset.isNone(),
     units: input.units,
+    // DF877: the tool's stickout derates a long tool's depth, as in the plan (setStickoutOf)
+    ...(tool.stickout.isSome() ? { deflectionStickout: tool.stickout.unwrap().canonical } : {}),
     ...(level.isSome() ? { level: level.unwrap(), levelSource: 'machine' as const } : {}),
   })
   const feed = feeds.fields.feedRate.map((f) => f.value).unwrapOr(0)

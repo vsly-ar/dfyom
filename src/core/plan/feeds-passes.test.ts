@@ -225,6 +225,36 @@ describe('resolvePassFeeds: a pocket’s rough and walls passes (PW3)', () => {
     expect(feeds.warnings).toEqual([...rough.warnings, ...walls.warnings])
   })
 
+  it("DF877 wording: the tool's max feed, not the machine's limit, stops the finishing feed", () => {
+    // the user's extra-long 1/4" at its 500 mm/min cap on the 3020 (3000 mm/min X/Y)
+    const t = tool({
+      ...flat6(),
+      name: 'extralong 1/4"',
+      diameter: len('6.31'),
+      fluteLength: len('50'),
+      fluteCount: num('2'),
+      presets: [],
+      maxFeedRate: feed('500'),
+    })
+    const { passes } = resolvePassFeeds(
+      input({ tool: t, machine: Some(router), deflectionStickout: 62 }),
+      shapesOf(pocket(0.2)),
+    )
+    const rub = byId(passes, 'walls').warnings.filter((w) => w.rule === 'finishRubbing')
+    expect(rub).toHaveLength(1)
+    expect(rub[0]!.params['toolMaxFeed']).toBe(500)
+    expect(rub[0]!.message).toContain(
+      "the tool's max feed 500 mm/min stops a faster finishing feed",
+    )
+    expect(rub[0]!.message).not.toContain('X/Y')
+    expect(rub[0]!.message).not.toContain("machine's")
+    // at 6200 rpm nothing helps: a note, and it names no machine limit to raise (it is 3000)
+    expect(rub[0]!.severity).toBe('info')
+    expect(rub[0]!.message).toContain(
+      "Nothing better at the tool's max feed: 4500 mm/min would make a real chip at this spindle speed.",
+    )
+  })
+
   it('a locked feed rate: rough keeps it, walls derives its feed from it and has no locks', () => {
     const i = input({
       locked: ['feedRate'],

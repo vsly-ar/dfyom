@@ -317,3 +317,76 @@ describe('feedModeIssues (invariants)', () => {
     expect(lockableFields('drilling')).toEqual(['spindleSpeed', 'feedRate'])
   })
 })
+
+// Spec: docs/architecture/feeds-speeds.md#long-stickout-hardening-df877: the calculator derates
+// its own stepdown for a long stickout (auto mode, Why "Long stickout"); a preset's or entered
+// deeper stepdown is kept and warns `feeds.stickoutDepth`.
+describe('long stickout (DF877)', () => {
+  // hardwood, 6 mm flat (25 mm flutes), no machine (the lowest rigidity preset, no power fit); at
+  // 36 mm out (6 × D) the factor is the floor, 0.25
+  const hardwood = (over: Partial<FeedsInput> = {}) =>
+    resolveFeeds(input({ materialClass: 'hardwood', ...over }))
+  const stickoutWarnings = (r: ReturnType<typeof resolveFeeds>) =>
+    r.warnings.filter((w) => w.code === 'feeds.stickoutDepth')
+
+  it('auto mode: the calculator stepdown at 0.25 × beyond 4.6 × D, none at ≤ 3 × D', () => {
+    const short = hardwood({ deflectionStickout: 18 })
+    const long = hardwood({ deflectionStickout: 36 })
+    expect(val(long.fields.stepdown)).toBeCloseTo(0.25 * val(short.fields.stepdown), 9)
+    expect(src(long.fields.stepdown)).toBe('calculator')
+    expect(stickoutWarnings(long)).toEqual([])
+    expect(val(hardwood().fields.stepdown)).toBe(val(short.fields.stepdown))
+  })
+
+  it('an entered stepdown deeper than the derated one warns; within it, nothing', () => {
+    const limit = val(hardwood({ deflectionStickout: 36 }).fields.stepdown)
+    const deep = hardwood({ deflectionStickout: 36, overrides: { stepdown: q(len('2')) } })
+    expect(val(deep.fields.stepdown)).toBe(2)
+    const [w, ...more] = stickoutWarnings(deep)
+    expect(more).toEqual([])
+    expect(w).toMatchObject({
+      code: 'feeds.stickoutDepth',
+      severity: 'warning',
+      field: 'stepdown',
+      params: { stepdown: 2, stickout: 36, ratio: 6 },
+    })
+    expect(w!.params['max']).toBeCloseTo(limit, 9)
+    expect(w!.message).toBe(
+      `Stepdown 2 mm is deeper than ${String(Number(limit.toFixed(2)))} mm, the most for a 36 mm stickout (6 × D): the tool deflects. Chuck it shorter or cut shallower.`,
+    )
+    const within = hardwood({
+      deflectionStickout: 36,
+      overrides: { stepdown: q(len(limit.toFixed(3))) },
+    })
+    expect(stickoutWarnings(within)).toEqual([])
+    // the same 2 mm at a short stickout: nothing
+    expect(
+      stickoutWarnings(hardwood({ deflectionStickout: 18, overrides: { stepdown: q(len('2')) } })),
+    ).toEqual([])
+  })
+
+  it("a preset's stepdown is kept and warns too", () => {
+    const t = tool({
+      ...flat6(),
+      presets: [
+        {
+          name: 'Oak',
+          materialClass: 'hardwood',
+          spindleSpeed: rpm('18000'),
+          feedRate: feed('1500'),
+          plungeRate: feed('400'),
+          stepdown: len('3'),
+        },
+      ],
+    })
+    const r = hardwood({
+      tool: t,
+      auto: false,
+      preset: pickPreset(t, 'hardwood', undefined),
+      deflectionStickout: 36,
+    })
+    expect(src(r.fields.stepdown)).toBe('preset')
+    expect(val(r.fields.stepdown)).toBe(3)
+    expect(stickoutWarnings(r)).toHaveLength(1)
+  })
+})

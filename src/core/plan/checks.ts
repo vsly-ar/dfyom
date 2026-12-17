@@ -114,6 +114,8 @@ export const PLAN_WARNING_CODES = [
   'feeds.noData',
   'feeds.manyFlutes',
   'feeds.lockInactive',
+  // DF877: docs/architecture/feeds-speeds.md#long-stickout-hardening-df877
+  'feeds.stickoutDepth',
 ] as const
 export type PlanWarningCode = (typeof PLAN_WARNING_CODES)[number]
 

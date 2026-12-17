@@ -140,6 +140,8 @@ export interface MachineLimits {
   readonly rigidity: Rigidity
   /** DF860: `maxFeedXY` is the tool's max feed (`withToolCaps`), lower than the machine's. */
   readonly toolFeed?: true
+  /** DF876: the machine's own X/Y feed limit when `toolFeed` lowered `maxFeedXY`. */
+  readonly machineFeedXY?: number
   /** DF860: `maxFeedZ` is the tool's max plunge rate. */
   readonly toolPlunge?: true
 }
@@ -162,9 +164,38 @@ export function withToolCaps(
   if (feed >= m.maxFeedXY && plunge >= m.maxFeedZ) return machine
   return Some({
     ...m,
-    ...(feed < m.maxFeedXY ? { maxFeedXY: feed, toolFeed: true as const } : {}),
+    ...(feed < m.maxFeedXY
+      ? { maxFeedXY: feed, toolFeed: true as const, machineFeedXY: m.maxFeedXY }
+      : {}),
     ...(plunge < m.maxFeedZ ? { maxFeedZ: plunge, toolPlunge: true as const } : {}),
   })
+}
+
+/**
+ * DF876: the machine's limits without the tool's X/Y feed cap (its plunge cap kept: it moves no
+ * depth); None when the tool set no X/Y cap or the machine's own limit is not known.
+ * Doc: docs/architecture/feeds-speeds.md#a-tool-cap-never-deepens-the-cut-hardening-df876
+ */
+export function withoutToolFeedCap(m: MachineLimits): Option<MachineLimits> {
+  if (m.toolFeed !== true || m.machineFeedXY === undefined) return None
+  const { toolFeed: _t, machineFeedXY, ...rest } = m
+  return Some({ ...rest, maxFeedXY: machineFeedXY })
+}
+
+/** DF877: a stickout up to this many diameters keeps the calculator's depth. */
+export const STICKOUT_REFERENCE_DIAMETERS = 3
+/** DF877: the stickout factor never goes below this share of the depth. */
+export const STICKOUT_FACTOR_FLOOR = 0.25
+
+/**
+ * DF877: the share of the calculator's stepdown a tool `L` mm out of the collet keeps, Ø `D`:
+ * 1 up to 3 × D, else `max(0.25, (3·D / L)³)` (cantilever deflection ∝ F · L³ / D⁴ with the force
+ * ∝ the depth). Doc: docs/architecture/feeds-speeds.md#long-stickout-hardening-df877
+ */
+export function stickoutFactor(D: number, L: number): number {
+  const ref = STICKOUT_REFERENCE_DIAMETERS * D
+  if (!(D > 0) || !(L > ref)) return 1
+  return Math.max(STICKOUT_FACTOR_FLOOR, (ref / L) ** 3)
 }
 
 export function machineLimits(m: Machine): MachineLimits {
@@ -200,6 +231,11 @@ export interface CuttingInput {
    * with normal's depths); omitted = from `level` and `load`.
    */
   readonly factors?: LoadFactors
+  /**
+   * DF877: the operation's resolved stickout (mm): a long one derates the calculator's own
+   * stepdown (`stickoutFactor`); omitted = no derating (no holder known).
+   */
+  readonly stickout?: number
 }
 
 /** The factors an input runs at (its own, else its load's, else its level's). */
@@ -243,6 +279,8 @@ export type StepId =
   | 'fzScale'
   | 'optimalLoad'
   | 'F14'
+  | 'stickout'
+  | 'toolCap'
 
 /** One step of an explanation: rendered as a formula/tooltip, returned verbatim to agents. */
 export interface DerivationStep {
@@ -321,7 +359,55 @@ export function suggestCutting(
   const found = contextOf(input, data)
   if ('noData' in found) return found.noData
   const { engagement } = input
-  return engagement.kind === 'drill' ? drill(found.ctx) : mill(found.ctx, engagement)
+  if (engagement.kind === 'drill') return drill(found.ctx)
+  const uncapped = uncappedDepths(input, data)
+  return mill(uncapped === undefined ? found.ctx : { ...found.ctx, uncapped }, engagement)
+}
+
+/**
+ * DF876: the depths the calculator chooses on the machine's own X/Y limit, when the tool's max
+ * feed lowered it; undefined otherwise.
+ * Doc: docs/architecture/feeds-speeds.md#a-tool-cap-never-deepens-the-cut-hardening-df876
+ */
+function uncappedDepths(
+  input: CuttingInput,
+  data: readonly MaterialRow[],
+): Ctx['uncapped'] | undefined {
+  const free = input.machine.andThen(withoutToolFeedCap)
+  if (free.isNone()) return undefined
+  const s = suggestCutting({ ...input, machine: free }, data)
+  return {
+    ...(s.stepdown.isSome() ? { ap: s.stepdown.unwrap().value } : {}),
+    ...(s.stepover.isSome() ? { ae: s.stepover.unwrap().value } : {}),
+  }
+}
+
+/** DF877: the stickout derating step of a calculator-owned depth `ap`, if any. */
+function stickoutStep(c: Ctx, ap: number): DerivationStep | undefined {
+  const L = c.input.stickout
+  const D = c.input.tool.diameter.canonical
+  if (L === undefined) return undefined
+  const factor = stickoutFactor(D, L)
+  if (factor >= 1) return undefined
+  return {
+    step: 'stickout',
+    formula: `ap · max(${STICKOUT_FACTOR_FLOOR}, (${STICKOUT_REFERENCE_DIAMETERS}·D / L)³) if L > ${STICKOUT_REFERENCE_DIAMETERS}·D`,
+    inputs: { ap, L, D, ratio: L / D, factor },
+    result: ap * factor,
+    unit: 'mm',
+  }
+}
+
+/** DF876: the hold of a calculator-owned depth at the uncapped run's, if it is deeper. */
+function toolCapStep(ap: number, max: number | undefined): DerivationStep | undefined {
+  if (max === undefined || !(ap > max)) return undefined
+  return {
+    step: 'toolCap',
+    formula: "ap ≤ ap without the tool's max feed",
+    inputs: { ap, apUncapped: max },
+    result: max,
+    unit: 'mm',
+  }
 }
 
 /**
@@ -516,6 +602,8 @@ interface Ctx {
     readonly factor: number
     readonly chartDiameter: number
   }
+  /** DF876: the depths without the tool's max feed (a cap never deepens the cut). */
+  readonly uncapped?: { readonly ap?: number; readonly ae?: number }
 }
 
 type MillEngagement = Exclude<Engagement, { kind: 'drill' }>
@@ -585,15 +673,26 @@ function mill(c: Ctx, e: MillEngagement): CuttingSuggestion {
         },
   ]
   let ap = raw
-  if (raw > fluteLength) {
-    ap = fluteLength
+  // DF877: a long stickout derates the depth (not a tapered ball: its body thickens upwards)
+  const long = e.kind === 'taper' ? undefined : stickoutStep(c, ap)
+  if (long !== undefined) {
+    apSteps.push(long)
+    ap = long.result
+  }
+  if (ap > fluteLength) {
     apSteps.push({
       step: 'fluteLength',
       formula: 'ap ≤ fluteLength',
-      inputs: { ap: raw, fluteLength },
-      result: ap,
+      inputs: { ap, fluteLength },
+      result: fluteLength,
       unit: 'mm',
     })
+    ap = fluteLength
+  }
+  const held = toolCapStep(ap, c.uncapped?.ap)
+  if (held !== undefined) {
+    apSteps.push(held)
+    ap = held.result
   }
   return powerFitted(c, ae, ap, apSteps)
 }
@@ -704,6 +803,18 @@ function adaptiveMill(c: Ctx, e: Extract<Engagement, { kind: 'adaptive' }>): Cut
       })
       k = ADAPTIVE_MIN_LOAD
     }
+    // DF876: the tool's max feed never widens the load (the feed fit above would)
+    const free = c.uncapped?.ae
+    if (free !== undefined && k * D > free) {
+      aeSteps.push({
+        step: 'toolCap',
+        formula: "ae ≤ ae without the tool's max feed",
+        inputs: { ae: k * D, aeUncapped: free },
+        result: free,
+        unit: 'mm',
+      })
+      k = free / D
+    }
   }
   const ae = Math.min(1, k) * D
   const stepover = { value: ae, unit: 'mm' as const, derivation: aeSteps }
@@ -743,15 +854,26 @@ function adaptiveMill(c: Ctx, e: Extract<Engagement, { kind: 'adaptive' }>): Cut
   const cap =
     fluteLength > 2 * ADAPTIVE_FLUTE_MARGIN ? fluteLength - ADAPTIVE_FLUTE_MARGIN : fluteLength
   let ap = raw
-  if (raw > cap) {
-    ap = cap
+  // DF877: a long stickout derates the equal-force depth
+  const long = stickoutStep(c, ap)
+  if (long !== undefined) {
+    apSteps.push(long)
+    ap = long.result
+  }
+  if (ap > cap) {
     apSteps.push({
       step: 'fluteLength',
       formula: `ap ≤ fluteLength − ${ADAPTIVE_FLUTE_MARGIN}`,
-      inputs: { ap: raw, fluteLength },
-      result: ap,
+      inputs: { ap, fluteLength },
+      result: cap,
       unit: 'mm',
     })
+    ap = cap
+  }
+  const held = toolCapStep(ap, c.uncapped?.ap)
+  if (held !== undefined) {
+    apSteps.push(held)
+    ap = held.result
   }
   return withStepover(powerFitted(c, ae, ap, apSteps))
 }
