@@ -1441,3 +1441,52 @@ button.deviationRow[aria-pressed='true'] {
   align-items: center;
   font-variant-numeric: tabular-nums;
 }
+
+/* FR1: the walls pass's cut size line (CutSize.tsx): sizes left, each with its limits under it,
+   Measured… right; it wraps rather than widen the pane */
+.cutSize {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-2);
+  min-width: 0;
+}
+
+.cutSizeValues {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.cutSizeRow {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.cutSizeValue {
+  color: var(--text);
+}
+
+.cutSizeLimits {
+  color: var(--text-muted);
+}
+
+.measuredForm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: 18rem;
+}
+
+.measuredActions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}

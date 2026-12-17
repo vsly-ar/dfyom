@@ -176,6 +176,8 @@ export const StrategyDtoSchema = z
     finishDirection: z.enum(DIRECTIONS).optional(),
     lead: z.enum(LEADS).optional(),
     leadRadius: length().optional(),
+    // FR1 (docs/modes/fits.md): the walls' size adjustment, wanted minus measured; absent = 0
+    sizeAdjustment: length().optional(),
     order: z.enum(CUT_ORDERS).optional(),
     helixAngle: quantityDto('angle').optional(),
     floorAllowance: length().optional(),

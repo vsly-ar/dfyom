@@ -92,6 +92,7 @@ Representation and resolution:
 - The value object stores **only the explicit tolerance**. The effective tolerance of an untoleranced value is resolved by the design model (`effectiveTolerance(quantity, scope)` walking operation → feature → part → project), never by the quantity itself.
 - General tolerance: one symmetric `±` tolerance per kind per scope (e.g. ±0.1 mm, ±0.5°); the nearest scope that sets one wins.
 - Implementation: [`tolerance.ts`](../../src/core/quantity/tolerance.ts) (`Tolerance.create`); `Quantity.tolerance` is an `Option<Tolerance>`.
+- Toolpaths: a pocket's or profile's size across walls with a tolerance **written** in its field (a literal's or an expression's trailing one, not one propagated from a reference) is cut at the middle of its limits, plus the walls pass's size adjustment; the general tolerance never moves a wall ([fits.md](../modes/fits.md#model)).
 
 ## Expressions and references
 

@@ -48,6 +48,9 @@ export const PLAN_WARNING_CODES = [
   'plan.stepoverClamped',
   // DF811: docs/modes/design.md#tabs-that-merge-df811
   'plan.tabsMerge',
+  // FR1: docs/modes/fits.md#findings
+  'plan.fit.depth',
+  'plan.fit.edgeBreak',
   'plan.designToolReplaced',
   'plan.designToolFailed',
   'plan.toolUnresolved',

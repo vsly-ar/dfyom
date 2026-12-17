@@ -93,6 +93,7 @@ type FinishKeys =
   | 'finishDirection'
   | 'lead'
   | 'leadRadius'
+  | 'sizeAdjustment'
 
 /**
  * Wall finishing: the stock the rough pass leaves on the walls, the finishing levels, (PW6)
@@ -100,7 +101,12 @@ type FinishKeys =
  */
 export type WallsParams = Pick<
   Resolved<'pocket'>,
-  'finishAllowance' | 'finishStepdown' | 'finishDirection' | 'lead' | 'leadRadius'
+  | 'finishAllowance'
+  | 'finishStepdown'
+  | 'finishDirection'
+  | 'lead'
+  | 'leadRadius'
+  | 'sizeAdjustment'
 > & {
   readonly springPass?: 'on'
 }

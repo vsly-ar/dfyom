@@ -152,6 +152,7 @@ import { RapidMoveSchema } from '../toolpath/schemas'
 import { designChanged, hasPlanEdits, planStale, stockChangedFindings } from './snapshot'
 import { shapeFindings } from './shape-findings'
 import { tabFindings } from './tab-findings'
+import { planFitFindings } from './fits'
 import { checkPart, sameValue } from './validity'
 import { StepSchema, stepToDTO } from '../feeds-speeds/commands'
 import { workholdingSet } from './workholding/commands'
@@ -3161,6 +3162,8 @@ const warningList = defineQuery({
           ...alignmentFindings(loaded.unwrap(), ctx.services.region2d),
           ...pinHoleFindings(loaded.unwrap(), ctx.services.region2d),
           ...tabFindings(loaded.unwrap(), ctx.services.region2d),
+          // FR1: docs/modes/fits.md#findings
+          ...planFitFindings(loaded.unwrap()),
           ...planWorkholdingFindings(doc, loaded.unwrap(), ctx.services),
           ...(reach?.findings ?? []),
         ]

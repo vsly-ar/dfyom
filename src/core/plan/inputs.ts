@@ -76,6 +76,8 @@ import type { TileClip } from '../toolpath/tile-clip'
 import { standingHoles } from './pin-holes'
 import { tileClipOf, tileDeferred } from './tiling'
 import { settingsOf } from './passes/persisted'
+import { planSizeAdjustment } from './fits'
+import type { Rational } from '../quantity/rational'
 
 /** One plan operation, ready for a generator. Lengths in mm, feeds in mm/min, speed in rpm. */
 export interface PlanOperationInput {
@@ -147,6 +149,12 @@ export interface PlanOperationInput {
    */
   readonly passFeeds: readonly PassFeeds[]
   readonly strategy: ResolvedStrategy
+  /**
+   * FR1: the size adjustment its pockets and profiles are cut with (exact mm, wanted − measured;
+   * a roughing operation's its owner's, `planSizeAdjustment`); absent = 0. With the written limits
+   * it gives the cut size (docs/modes/fits.md#model). In the hash through the chain.
+   */
+  readonly sizeAdjustment?: Rational
   /**
    * PW14: a decorative operation's (`<op>_<type>`) pass and resolved params (its seed included);
    * absent on every other operation. In the hash through its settings.
@@ -525,6 +533,8 @@ export function planOperationInputs(
         if (o?.kind === 'facing' && surfacePlane(o.on, byId, plan.part.planes) === own.plane)
           faced.set(own.plane, Math.max(faced.get(own.plane) ?? 0, o.depth.canonical))
       }
+    // FR1: a roughing operation's comes from its owner's walls pass, outside its own settings
+    const sizeAdjustment = planSizeAdjustment(plan, op)
     const used = plan.dto.snapshots.filter(
       (s) => s.id === op.tool || s.id === plan.dto.design.part.stock || s.id === plan.dto.machine,
     )
@@ -545,6 +555,7 @@ export function planOperationInputs(
       setup: setupHash(own, { zero, moved, holding, setup }),
       // strategy defaults depend on the unit system (e.g. overshoot 1 mm vs 0.04")
       units: plan.units,
+      ...(sizeAdjustment === undefined ? {} : { sizeAdjustment: sizeAdjustment.toString() }),
     })
     const previousPlanOperationId = previous
     previous = op.id
@@ -660,6 +671,7 @@ export function planOperationInputs(
       feeds: e.feeds.unwrap(),
       passFeeds: e.passFeeds,
       strategy,
+      ...(sizeAdjustment === undefined ? {} : { sizeAdjustment }),
       ...(e.decor === undefined ? {} : { decor: e.decor }),
       // DF280: what the slope pass asks the clearing to leave on a sloped floor
       ...(settingsOf(plan.dto, op).slopeLeave === undefined

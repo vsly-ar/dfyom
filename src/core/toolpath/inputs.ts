@@ -6,7 +6,7 @@
  * Doc: docs/architecture/workers.md#plan-operation-to-generator-input
  */
 import { Err, fail, Ok, type AppResult } from '../../shared/result'
-import { toGeometryInput } from '../design/geometry-input'
+import { cutOperationGeometry, toGeometryInput } from '../design/geometry-input'
 import { localStock } from '../geometry/face'
 import type { Region2dPort } from '../geometry/2d/port'
 import { keepable, trapCount } from '../geometry/2d/traps'
@@ -18,6 +18,7 @@ import {
 } from '../geometry/model'
 import type { MaterialBand } from '../geometry/through-depth'
 import type { Tool } from '../library/tool'
+import { Rational } from '../quantity/rational'
 import type { PlanOperationInput } from '../plan/inputs'
 import { derivePasses } from '../plan/passes/derive'
 import type { DerivedPass } from '../plan/passes/model'
@@ -99,6 +100,34 @@ function partGeometry(input: PlanOperationInput, region2d?: Region2dPort): AppRe
     // DF630: never a trap's error (shapes.md#traps-of-the-library)
     if (keepable(region2d, before)) byPort.set(region2d, r)
   }
+  return r
+}
+
+const cutMemo = new WeakMap<
+  PlanOperationInput['part'],
+  Map<string, { stock: unknown; port: unknown; r: AppResult<OperationGeometry | undefined> }>
+>()
+
+/**
+ * FR1: design operation `id` as its toolpath cuts it (`cutOperationGeometry`: written limits'
+ * middle and the plan operation's size adjustment), undefined when that is its nominal geometry;
+ * once per (part, stock, port, operation, adjustment). Doc: docs/modes/fits.md#model
+ */
+function cutGeometry(
+  input: PlanOperationInput,
+  region2d: Region2dPort | undefined,
+  id: string,
+): AppResult<OperationGeometry | undefined> {
+  const adjustment = input.sizeAdjustment ?? Rational.ZERO
+  let byPart = cutMemo.get(input.part)
+  if (byPart === undefined) cutMemo.set(input.part, (byPart = new Map()))
+  const key = `${id}\0${adjustment.toString()}`
+  const hit = byPart.get(key)
+  if (hit !== undefined && hit.stock === input.stock && hit.port === region2d) return hit.r
+  const before = trapCount(region2d)
+  const r = cutOperationGeometry(input.part, input.stock, region2d, id, adjustment)
+  // DF630: never a trap's error (shapes.md#traps-of-the-library)
+  if (keepable(region2d, before)) byPart.set(key, { stock: input.stock, port: region2d, r })
   return r
 }
 
@@ -195,6 +224,7 @@ export function toGeneratorInputs(
 function targetGeometry(
   input: PlanOperationInput,
   byId: ReadonlyMap<string, OperationGeometry>,
+  region2d: Region2dPort | undefined,
 ): AppResult<OperationGeometry[]> {
   const id = input.planOperationId
   const ops: OperationGeometry[] = []
@@ -211,7 +241,13 @@ function targetGeometry(
       bottom: { kind: 'through' },
     })
   for (const op of aid === undefined ? input.operations : []) {
-    const g = byId.get(op.id)
+    // FR1: a pocket or profile at its cut size (absent: the nominal, inputs unchanged)
+    const cut =
+      op.kind === 'pocket' || op.kind === 'profile'
+        ? cutGeometry(input, region2d, op.id)
+        : Ok(undefined)
+    if (cut.isErr()) return Err(cut.unwrapErr())
+    const g = cut.unwrap() ?? byId.get(op.id)
     if (g === undefined || g.kind !== input.kind)
       return fail('internal.unexpected', `operation ${op.id} is not a ${input.kind} of the part`, {
         where: WHERE,
@@ -297,7 +333,7 @@ function requestOf(
   const geometry = partGeometry(input, region2d)
   if (geometry.isErr()) return Err(geometry.unwrapErr().withContext(WHERE, { planOperationId: id }))
   const { byId, stock: partStock } = geometry.unwrap()
-  const resolved = targetGeometry(input, byId)
+  const resolved = targetGeometry(input, byId, region2d)
   if (resolved.isErr()) return Err(resolved.unwrapErr())
   // SM-10c: on a tilted setup, in its frame from the stock top over each region
   const tilt = input.setup.tilt

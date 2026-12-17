@@ -345,9 +345,12 @@ export function editPasses(
             message:
               part === 'override'
                 ? `${k} is pass-wide on a ${at.type} pass: separate the pass for its own value`
-                : PASS_TYPES.some((t) => fieldsOf(t, kind).includes(k as StrategyKey))
-                  ? `not a ${at.type} pass parameter of a ${kind} (plan_pass_types)`
-                  : `not a parameter of a ${kind}`,
+                : // FR1: the drill decides a drilled hole's size (docs/modes/fits.md)
+                  k === 'sizeAdjustment' && kind === 'drilling'
+                  ? 'the drill decides a drilled hole’s size: bore it with an end mill (a circle pocket) to adjust it'
+                  : PASS_TYPES.some((t) => fieldsOf(t, kind).includes(k as StrategyKey))
+                    ? `not a ${at.type} pass parameter of a ${kind} (plan_pass_types)`
+                    : `not a parameter of a ${kind}`,
           })),
           where,
         })

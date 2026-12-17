@@ -1599,6 +1599,8 @@ export const planMessages = {
         finishDirection: 'Cut direction',
         lead: 'Lead-in/out',
         leadRadius: 'Lead radius',
+        // FR1
+        sizeAdjustment: 'Size adjustment',
         order: 'Order',
         helixAngle: 'Helix angle',
         // PW14: decorative finishes
@@ -1652,6 +1654,25 @@ export const planMessages = {
       } as Record<string, Record<string, string>>,
       /** DF280 slice 2: the slope finish's pass direction (its `angle`). */
       slopeDirection: 'Direction',
+      /** FR1: the walls pass's cut size line and its Measured… helper (CutSize.tsx). */
+      cutSize: {
+        label: 'Cut size',
+        tip: {
+          what: 'The size the walls are cut at: the middle of the limits written in the design field, plus the size adjustment. A size without written limits is cut at its value.',
+          more: PLAN_ARTICLES.cutSize,
+        } satisfies HelpTip,
+        keys: { length: 'L', width: 'W' } as Record<string, string>,
+        limits: (low: string, high: string) => `limits ${low} – ${high}`,
+        /** A named shape: every wall moves by half the adjustment. */
+        named: (perWall: string) => `Each wall ${perWall}`,
+        drawn: 'As drawn',
+        measuredButton: 'Measured…',
+        measured: 'Measured size',
+        measuredSize: 'Measured',
+        wantedSize: 'Wanted',
+        result: (adjustment: string) => `Adjustment ${adjustment}`,
+        apply: 'Apply',
+      },
       /** DF23: a through profile's depth, linked to its breakthrough. */
       cutDepth: 'Cut depth',
       cutDepthHint: (material: string) =>
@@ -1807,6 +1828,13 @@ export const planMessages = {
           what: 'Radius of the lead arcs; smaller where the cleared room is tight.',
           typical: '0.5 × D (default): 3 mm on a 6 mm tool',
           more: { article: 'pass-strategy', anchor: 'walls-direction-and-leads' },
+        },
+        // FR1 (docs/modes/fits.md)
+        sizeAdjustment: {
+          what: 'Wanted minus measured: moves each wall by half of it; the design keeps its size.',
+          why: 'Measure before unclamping. Cut the first part 0.1 mm small.',
+          typical: '0 (default) · at most ± 0.5 mm',
+          more: PLAN_ARTICLES.sizeAdjustment,
         },
         order: {
           what: 'With separate regions: each level across all of them, or each region down to its floor before the next.',
@@ -2561,6 +2589,25 @@ export function findingText(
       if (typeof d !== 'number' || typeof own !== 'number') return sentence(message)
       return `The roughing tool (Ø ${lengthText(d, units)}) is not larger than the operation's (Ø ${lengthText(own, units)}): it only adds a tool change. Choose a larger roughing tool, or remove the pass.`
     }
+    // FR1 (docs/modes/fits.md#findings)
+    case 'plan.fit.depth': {
+      const [nominal, low, high] = [p['nominal'], p['low'], p['high']]
+      const name = str('name')
+      if (
+        name === undefined ||
+        typeof nominal !== 'number' ||
+        typeof low !== 'number' ||
+        typeof high !== 'number'
+      )
+        return sentence(message)
+      return `The depth of ${name}, ${lengthText(nominal, units)}, lies outside its own limits (${lengthText(low, units)} – ${lengthText(high, units)}): depths are cut at the written value. Write the depth inside its limits.`
+    }
+    case 'plan.fit.edgeBreak': {
+      const a = p['adjustment']
+      const op = str('operation')
+      if (typeof a !== 'number' || op === undefined) return sentence(message)
+      return `The edge breaks of ${names.design(op)} follow its drawn edge: with a size adjustment of ${lengthText(a, units)} their width changes by up to ${lengthText(Math.abs(a) / 2, units)}.`
+    }
     // DF811
     case 'plan.tabsMerge': {
       const op = str('operation')
@@ -2759,10 +2806,14 @@ export const FINDING_TITLES: Readonly<
       stockPastReach: 'Stock past the reach',
       zeroOutsideReach: 'Work zero out of reach',
       fixtureHeightUnknown: 'Fixture height not set',
+      cutSize: 'No size left to cut',
     },
   },
   'plan.restMaterial': { default: 'Material left uncut' },
   'plan.tabsMerge': { default: 'Tabs merge' },
+  // FR1
+  'plan.fit.depth': { default: 'Depth outside its limits' },
+  'plan.fit.edgeBreak': { default: 'Edge break width changes' },
   'plan.roughingWallThin': { default: 'Wall margin below the allowance' },
   'plan.roughingNoTool': { default: 'No roughing tool fits' },
   'plan.roughingNoGain': { default: 'Roughing tool not larger' },
