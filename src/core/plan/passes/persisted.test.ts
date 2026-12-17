@@ -417,6 +417,8 @@ describe('plan.pass.types', () => {
       'finishDirection',
       'lead',
       'leadRadius',
+      // FR1
+      'sizeAdjustment',
     ])
     expect(walls.params['lead']).toMatch(/arc \(default/)
     expect(r.types.find((t) => t.type === 'floor')!.kinds).toEqual({

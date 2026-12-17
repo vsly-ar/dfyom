@@ -40,6 +40,7 @@ import {
   type PlanOperationView,
 } from './model'
 import { toolValues } from './snapshot-values'
+import { CutSizeLine } from './CutSize'
 import type { HelpTip } from '../../ui/info/help-tip'
 import type { FlatOperation } from '../../../../core/plan/passes/persisted'
 
@@ -96,6 +97,7 @@ const ICON: Partial<Record<StrategyKey, FieldIconName>> = {
   stockAxial: 'allowance',
   leadRadius: 'diameter',
   helixAngle: 'chamfer',
+  sizeAdjustment: 'diameter',
   // PW14
   depthMax: 'depth',
   pitch: 'stepover',
@@ -164,6 +166,8 @@ const STRATEGY_STEP: Record<QuantityStrategyKey, StepKind> = {
   stockAxial: 'fit',
   leadRadius: 'small',
   helixAngle: 'angle',
+  // FR1: hundredths of a mm
+  sizeAdjustment: 'tolerance',
   // PW14
   depthMax: 'fit',
   pitch: 'small',
@@ -417,6 +421,19 @@ export function StrategyGroup({
           onCancelGesture={onCancelGesture}
         />
       ) : null
+    // FR1: the cut size line under the size adjustment (docs/modes/fits.md#ui)
+    const cutSize =
+      key === 'sizeAdjustment' ? (
+        <CutSizeLine
+          key="cutSize"
+          design={plan.design.part.operations.find((o) => o.id === view.designOperationIds[0])}
+          adjustment={stored}
+          units={units}
+          readOnly={readOnly}
+          onSet={(v) => set('sizeAdjustment', v)}
+          onCancelGesture={onCancelGesture}
+        />
+      ) : null
     return [
       cutDepth,
       <Slot key={key} field={`strategy.${key}`}>
@@ -435,6 +452,7 @@ export function StrategyGroup({
           onCancelGesture={onCancelGesture}
         />
       </Slot>,
+      cutSize,
     ]
   }
 
@@ -492,6 +510,8 @@ function quantityDefault(
   toolD: number | undefined,
 ): number | undefined {
   if (key === 'leadRadius') return toolD === undefined ? undefined : toolD / 2
+  // FR1: absent is 0
+  if (key === 'sizeAdjustment') return 0
   if (key === 'helixAngle') {
     const ramp = resolved['rampAngle']
     return typeof ramp === 'number' ? ramp : undefined
@@ -586,6 +606,8 @@ const RARE_KEYS: ReadonlySet<StrategyKey> = new Set<StrategyKey>([
   'bothWays',
   'peckDecrement',
   'minPeck',
+  // FR1: a walls pass key (the walls pass shows its keys open)
+  'sizeAdjustment',
 ])
 
 /**

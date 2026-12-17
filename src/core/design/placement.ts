@@ -230,6 +230,12 @@ export function placeShape(
   port: Region2dPort,
   s: Shape,
   shapes: Part['shapes'],
+  /**
+   * FR1: the shape the toolpath cuts (`cutShapeOf`): its outline instead of the nominal one,
+   * placed where the nominal is (the nominal's box anchors it, so a size moves about its own
+   * centre and the shape frame stays put). docs/modes/fits.md#model
+   */
+  cut?: { readonly shape: Shape; readonly shapes: Part['shapes'] },
 ): AppResult<PlacedShape> {
   const def = shapeDefinition(s, shapes)
   if (def.isErr()) return def
@@ -238,7 +244,18 @@ export function placeShape(
     const e = s.kind === 'named' ? o.unwrapErr().prefixIssues('shapes', s.shapeId) : o.unwrapErr()
     return Err(e.withContext(WHERE))
   }
-  const { shape, bounds } = o.unwrap()
+  const { bounds } = o.unwrap()
+  let shape = o.unwrap().shape
+  if (cut !== undefined) {
+    const cutDef = shapeDefinition(cut.shape, cut.shapes)
+    if (cutDef.isErr()) return cutDef
+    const c = orientedShape(port, cutDef.unwrap(), shapeOrientation(cut.shape))
+    if (c.isErr()) {
+      const e = s.kind === 'named' ? c.unwrapErr().prefixIssues('shapes', s.shapeId) : c.unwrapErr()
+      return Err(e.withContext(WHERE))
+    }
+    shape = c.unwrap().shape
+  }
   const size: Vec2 = [bounds.max[0] - bounds.min[0], bounds.max[1] - bounds.min[1]]
   const mid: Vec2 = [(bounds.min[0] + bounds.max[0]) / 2, (bounds.min[1] + bounds.max[1]) / 2]
   const centre: Vec2 = [

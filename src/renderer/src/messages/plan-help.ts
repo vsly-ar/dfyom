@@ -29,6 +29,9 @@ const PLAN = {
   // SM-11: the optimisation metrics, per operation and per plan
   metrics: { article: 'plan-passes', anchor: 'metrics' },
   planMetrics: { article: 'plan-mode', anchor: 'plan-metrics' },
+  // FR1
+  cutSize: { article: 'fits', anchor: 'cut-size' },
+  sizeAdjustment: { article: 'fits', anchor: 'size-adjustment' },
   deviation: { article: 'deviation' },
   deviationStats: { article: 'deviation', anchor: 'statistics' },
 } as const satisfies Readonly<Record<string, More>>

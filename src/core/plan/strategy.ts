@@ -22,6 +22,7 @@ import { chamferEdge } from '../design/geometry-input'
 import { chamferTipLimit } from '../design/chamfer-tip-limit'
 import { recessDrop, recessShift, tipWithin, type ChamferRecess } from '../geometry/chamfer-recess'
 import { SurfaceTable } from '../design/surfaces'
+import { SIZE_ADJUSTMENT_MAX } from '../design/cut-size'
 import { chamferDepth, chamferTerraces, loopChamferDepth, type Vec2 } from '../geometry/model'
 import type { MaterialClass } from '../library/item'
 import { LASER_PASSES_MAX } from '../library/laser.dto'
@@ -104,6 +105,8 @@ export const STRATEGY_KEYS: Readonly<Record<OperationKind, readonly StrategyKey[
     'finishDirection',
     'lead',
     'leadRadius',
+    // FR1: the walls' size adjustment (docs/modes/fits.md)
+    'sizeAdjustment',
     'floorAllowance',
     'cornerRadius',
     'breakthrough',
@@ -157,6 +160,7 @@ export const STRATEGY_KEYS: Readonly<Record<OperationKind, readonly StrategyKey[
     'finishDirection',
     'lead',
     'leadRadius',
+    'sizeAdjustment',
     'cornerRadius',
     'stockRadial',
     'stockAxial',
@@ -189,6 +193,7 @@ const LENGTH_KEYS = [
   'stockRadial',
   'stockAxial',
   'leadRadius',
+  'sizeAdjustment',
   'depthMax',
   'pitch',
   'scallop',
@@ -259,6 +264,9 @@ export const StrategyArgSchema = z
       'Walls lead-in/out: arc (default; else line, else none), line (straight only) or none',
     ),
     leadRadius: clear(Src).describe('Walls: lead arc radius; default D/2'),
+    sizeAdjustment: clear(Src).describe(
+      'Walls: cut size = middle of the written limits + this, wanted − measured; ≤ ±0.5 mm; default 0',
+    ),
     order: clear(z.enum(CUT_ORDERS)).describe(
       'Pocket clearing: depth (default: all regions per level) or region (each to its floor first)',
     ),
@@ -488,6 +496,8 @@ export type ResolvedStrategy =
       readonly finishDirection?: Direction
       readonly lead?: 'line' | 'none'
       readonly leadRadius?: number
+      /** FR1: the walls' size adjustment (mm, wanted − measured); absent: 0 (docs/modes/fits.md). */
+      readonly sizeAdjustment?: number
       /** PW6: with a floor pass, the stock the cut leaves on the floor (mm); absent without one. */
       readonly floorAllowance?: number
       /** PW13: the entry helix's slope (°); absent: `rampAngle`. */
@@ -535,6 +545,8 @@ export type ResolvedStrategy =
       readonly finishDirection?: Direction
       readonly lead?: 'line' | 'none'
       readonly leadRadius?: number
+      /** FR1: as the pocket's. */
+      readonly sizeAdjustment?: number
       /** DF220 A1: corner radius of the rough passes, as the pocket's. */
       readonly cornerRadius: number
       /** AC7: the slot cleared adaptively; absent: its offset passes (the default). */
@@ -676,6 +688,10 @@ export function resolveStrategy(
     ...(s.finishDirection === undefined ? {} : { finishDirection: s.finishDirection }),
     ...(s.lead === 'line' || s.lead === 'none' ? { lead: s.lead } : {}),
     ...mm(s.leadRadius).mapOr<{ leadRadius?: number }>({}, (leadRadius) => ({ leadRadius })),
+    // FR1: only when not 0 (absent keeps today's strategy and hashes)
+    ...mm(s.sizeAdjustment).mapOr<{ sizeAdjustment?: number }>({}, (a) =>
+      a === 0 ? {} : { sizeAdjustment: a },
+    ),
   }
   switch (kind) {
     case 'facing':
@@ -1063,6 +1079,15 @@ export function strategyIssues(
     bad('leadRadius', 'positive', 'must be > 0')
   if ('finishAllowance' in r && r.finishAllowance < 0)
     bad('finishAllowance', 'nonNegative', 'must be ≥ 0')
+  if (
+    'sizeAdjustment' in r &&
+    r.sizeAdjustment !== undefined &&
+    Math.abs(r.sizeAdjustment) > SIZE_ADJUSTMENT_MAX + 1e-9
+  )
+    bad('sizeAdjustment', 'range', `must be within ±${SIZE_ADJUSTMENT_MAX} mm`, {
+      min: -SIZE_ADJUSTMENT_MAX,
+      max: SIZE_ADJUSTMENT_MAX,
+    })
   if ('breakthrough' in r && (r.breakthrough ?? 0) < 0)
     bad('breakthrough', 'nonNegative', 'must be ≥ 0')
   if (r.kind === 'facing' && r.overshoot < 0) bad('overshoot', 'nonNegative', 'must be ≥ 0')

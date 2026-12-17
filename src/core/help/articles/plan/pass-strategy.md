@@ -40,6 +40,10 @@ The material the clearing leaves on the walls for the walls pass to take in one 
 
 Typical: 0.2 mm; 0.5 mm in softwood and hardwood.
 
+## Size adjustment
+
+Changes the size the walls are cut at, after measuring: wanted minus measured. See [[fits|Fits and cut size]].
+
 ## Finish stepdown
 
 The depth of each level of the walls pass. By default one level the full depth, at most the tool's [[flute-length|flute length]] (and at most 2 × the diameter in wood).

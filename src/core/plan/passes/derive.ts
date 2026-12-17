@@ -85,7 +85,7 @@ export function passShapes(input: ShapeInput): readonly PassShape[] {
     case 'profile': {
       const { finishAllowance, finishStepdown, ...rest0 } = s
       // PW13: the walls pass's direction and leads
-      const { finishDirection, lead, leadRadius, ...rest } = rest0
+      const { finishDirection, lead, leadRadius, sizeAdjustment, ...rest } = rest0
       const { springPass, ...noSpring } = rest
       const { floorAllowance, ...main } =
         noSpring.kind === 'pocket' ? noSpring : { ...noSpring, floorAllowance: undefined }
@@ -101,6 +101,8 @@ export function passShapes(input: ShapeInput): readonly PassShape[] {
           ...(finishDirection === undefined ? {} : { finishDirection }),
           ...(lead === undefined ? {} : { lead }),
           ...(leadRadius === undefined ? {} : { leadRadius }),
+          // FR1: the walls' size adjustment (the generators read it through the cut geometry)
+          ...(sizeAdjustment === undefined ? {} : { sizeAdjustment }),
         },
       }
       const op = input.operations[0]

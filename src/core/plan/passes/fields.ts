@@ -41,6 +41,8 @@ const WALLS: readonly StrategyKey[] = [
   'finishDirection',
   'lead',
   'leadRadius',
+  // FR1: the walls' size adjustment (docs/modes/fits.md)
+  'sizeAdjustment',
 ]
 /** PW8: a roughing pass's stock to leave on the walls (radial) and the floor (axial). */
 const STOCK: readonly StrategyKey[] = ['stockRadial', 'stockAxial']
@@ -210,7 +212,14 @@ export const OVERRIDABLE: { readonly [T in PassType]: readonly StrategyKey[] } =
     'breakthrough',
   ],
   clear: ['direction', 'entry', 'helixDiameter', 'rampAngle', 'helixAngle', 'breakthrough'],
-  walls: ['finishAllowance', 'finishStepdown', 'finishDirection', 'lead', 'leadRadius'],
+  walls: [
+    'finishAllowance',
+    'finishStepdown',
+    'finishDirection',
+    'lead',
+    'leadRadius',
+    'sizeAdjustment',
+  ],
   floor: ['floorAllowance'],
   profile: ['direction', 'entry', 'rampAngle', 'breakthrough'],
   drill: ['rampAngle', 'breakthrough'],

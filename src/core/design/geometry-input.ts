@@ -9,6 +9,7 @@ import { collect, Err, fail, Ok, type AppResult } from '../../shared/result'
 import type { ProjectDoc } from '../project/document'
 import { lineCutter } from './tool-choice'
 import type { Quantity } from '../quantity/quantity'
+import type { Rational } from '../quantity/rational'
 import { definitionOf, requirePort, shapeChains } from './shape'
 import { pathLevelProfile } from './shape-items'
 import type { EngravingRecord, ShapeItem } from './shape.dto'
@@ -39,7 +40,7 @@ import {
   type Direction,
   type StockSize,
 } from '../geometry/face'
-import { orientPath, orientRegion } from '../geometry/2d/place'
+import { numberRegion, orientPath, orientRegion } from '../geometry/2d/place'
 import { chainLength, chainPointAt } from '../geometry/2d/measure'
 import { regionLoops, reverseLoop, signedArea, type Loop } from '../geometry/2d/model'
 import type { ChamferWall } from '../geometry/wall-chamfer'
@@ -74,6 +75,7 @@ import type { ChamferRecess } from '../geometry/chamfer-recess'
 import { chamferWalls, recessOf } from '../geometry/chamfer-walls'
 import { filletRays } from '../geometry/fillet-rays'
 import { placeShape } from './placement'
+import { cutShapeOf, type CutShape } from './cut-size'
 import { relieved } from './relief-tools'
 import { inlineGeometry } from './line-inline'
 import {
@@ -102,11 +104,13 @@ function shapeGeometry(
   s: Shape,
   shapes: Part['shapes'],
   port: Region2dPort | undefined,
+  /** FR1: the shape the toolpath cuts instead (`cutShapeOf`), placed where `s` is. */
+  cut?: CutShape,
 ): AppResult<ShapeGeometry> {
   if (isGeneralShape(s)) {
     const p = requirePort(port, 'toGeometryInput')
     if (p.isErr()) return p
-    const r = placeShape(p.unwrap(), s, shapes)
+    const r = placeShape(p.unwrap(), s, shapes, cut)
     if (r.isErr()) return Err(r.unwrapErr())
     const { outline, centre } = r.unwrap()
     // a single-line text: only a Line takes it, one path per stroke (`textPaths`)
@@ -114,20 +118,39 @@ function shapeGeometry(
       return fail('internal.unexpected', 'a single-line text has no outline', {
         where: 'toGeometryInput',
       })
+    // FR1: a named shape's adjustment moves every wall by half of it (numbered again, so its
+    // start point and tab positions stay where the nominal's are, up to that half)
+    if (cut !== undefined && cut.grow !== 0 && outline.kind === 'region') {
+      const grown = p.unwrap().offset(outline.region, -cut.grow)
+      if (grown.isErr()) return Err(grown.unwrapErr())
+      return Ok({
+        center: centre,
+        contour: { kind: 'region', region: numberRegion(grown.unwrap()) },
+      })
+    }
     return Ok({ center: centre, contour: outline })
   }
-  return Ok(analyticShape(s as Extract<Shape, { kind: 'rectangle' | 'circle' }>))
+  return Ok(
+    analyticShape(
+      s as Extract<Shape, { kind: 'rectangle' | 'circle' }>,
+      cut?.shape as Extract<Shape, { kind: 'rectangle' | 'circle' }> | undefined,
+    ),
+  )
 }
 
-function analyticShape(s: Extract<Shape, { kind: 'rectangle' | 'circle' }>): ShapeGeometry {
+function analyticShape(
+  s: Extract<Shape, { kind: 'rectangle' | 'circle' }>,
+  /** FR1: its sizes at the cut size, about the nominal's centre. */
+  cut: Extract<Shape, { kind: 'rectangle' | 'circle' }> = s,
+): ShapeGeometry {
   const contour: Contour =
-    s.kind === 'circle'
-      ? { kind: 'circle', radius: s.diameter.canonical / 2 }
+    cut.kind === 'circle'
+      ? { kind: 'circle', radius: cut.diameter.canonical / 2 }
       : {
           kind: 'rectangle',
-          length: s.length.canonical,
-          width: s.width.canonical,
-          cornerRadius: s.cornerRadius.canonical,
+          length: cut.length.canonical,
+          width: cut.width.canonical,
+          cornerRadius: cut.cornerRadius.canonical,
         }
   // the geometric centre: `center` is the anchor point (design-v0.2.md#placement-anchors)
   return { center: shapeCentre(s), contour }
@@ -201,6 +224,41 @@ export function toGeometryInput(
     references,
     ...(Object.keys(dependants.unwrap()).length === 0 ? {} : { dependants: dependants.unwrap() }),
     ...cloneGroups(part.operations),
+  })
+}
+
+/**
+ * FR1: pocket or profile `id` of the part as its toolpath cuts it: each size across walls at the
+ * middle of its written limits, every wall moved by half of `adjustment` (mm, wanted minus
+ * measured; docs/modes/fits.md). Undefined when that is the nominal (nothing written moves it and
+ * no adjustment), so plans without either keep their inputs. Built on its own (pockets and
+ * profiles read no earlier operation's geometry); through depths are the plan's (`targetGeometry`).
+ */
+export function cutOperationGeometry(
+  part: Part,
+  stock: Stock,
+  port: Region2dPort | undefined,
+  id: string,
+  adjustment: Rational,
+): AppResult<OperationGeometry | undefined> {
+  const index = part.operations.findIndex((o) => o.id === id)
+  const op = part.operations[index]
+  if (op === undefined || (op.kind !== 'pocket' && op.kind !== 'profile')) return Ok(undefined)
+  const cut = cutShapeOf(op.shape, part.shapes, adjustment)
+  if (cut.isErr())
+    return Err(cut.unwrapErr().withContext('cutOperationGeometry', { operation: id }))
+  if (cut.unwrap() === undefined) return Ok(undefined)
+  const table = SurfaceTable.build(part.operations, stock, part.shapes, part.planes)
+  const planes = new Map(
+    (part.planes ?? []).map((p) => [p.id, { id: p.id, frame: userPlaneFrame(p, stock) }]),
+  )
+  const slopes = new Map((part.planes ?? []).map((p) => [p.id, p]))
+  return operationGeometry(op, index, table, part.shapes, port, part.operations, {
+    built: [],
+    stock,
+    planes,
+    slopes,
+    cut: cut.unwrap()!,
   })
 }
 
@@ -327,6 +385,8 @@ function operationGeometry(
     readonly snapshots?: ProjectDoc['snapshots']
     /** DF668: filled with the chamfers measured from their edge's real height. */
     readonly realHeight?: Set<string>
+    /** FR1: a pocket's or profile's shape at its cut size (`cutOperationGeometry`). */
+    readonly cut?: CutShape
   },
 ): AppResult<OperationGeometry> {
   const entry = table.get(op.on)
@@ -385,7 +445,7 @@ function operationGeometry(
               ...(cuts.length > 0 ? { cuts } : {}),
             }))
       if (corner.isErr()) return Err(corner.unwrapErr())
-      const bare = shapeGeometry(op.shape, shapes, port)
+      const bare = shapeGeometry(op.shape, shapes, port, ctx.cut)
       if (bare.isErr()) return Err(bare.unwrapErr())
       return relieved(op, bare.unwrap(), needsPort, ctx.snapshots).map((outline) => ({
         kind: 'pocket',
@@ -442,7 +502,7 @@ function operationGeometry(
       })
     }
     case 'profile': {
-      const bare = shapeGeometry(op.shape, shapes, port)
+      const bare = shapeGeometry(op.shape, shapes, port, ctx.cut)
       if (bare.isErr()) return Err(bare.unwrapErr())
       // v0.3 fields only when set, so v0.2 inputs (and their hashes) stay byte-identical
       return relieved(op, bare.unwrap(), needsPort, ctx.snapshots).map((outline) => ({
