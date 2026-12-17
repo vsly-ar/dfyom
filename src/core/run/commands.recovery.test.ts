@@ -97,6 +97,10 @@ describe('run commands', () => {
       const stopped = await drive(t, first.jobId, first.result, {
         stopWhen: (j) => midway(j) && differs(j),
         before: async (j) => {
+          // real time first (DF852): at 20× under load the operation could end during the checks
+          // below, and the skip then stopped the next one instead
+          await scale(t, 1)
+          expect(t.status().job?.operation?.index).toBe(j.operation?.index)
           const { next } = around(t, first.jobId, j)
           target = { id: next!.id!, tool: next!.tool!.n }
           // the confirmation's check while the run streams: the next operation's re-entry
@@ -168,6 +172,9 @@ describe('run commands', () => {
       const stopped = await drive(t, first.jobId, first.result, {
         stopWhen: (j) => midway(j) && same(j),
         before: async (j) => {
+          // real time first, as above (DF852)
+          await scale(t, 1)
+          expect(t.status().job?.operation?.index).toBe(j.operation?.index)
           const { next } = around(t, first.jobId, j)
           target = { id: next!.id!, tool: next!.tool!.n }
         },
