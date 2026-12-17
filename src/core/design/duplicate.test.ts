@@ -5,6 +5,8 @@ import { besideBox, BESIDE_GAP_MM } from './beside'
 import { copyName } from './duplicate'
 import { designSetup } from './design.fixture'
 import { NAME_MAX } from '../library/item'
+import { uiSource } from '../commands/testing'
+import { expectOk } from '../../shared/testing/result'
 
 const rect = (center: [string, string], length = '20', width = '10') => ({
   kind: 'rectangle',
@@ -74,19 +76,44 @@ describe('design.duplicate', () => {
     expect(s.part().operations.some((o) => o.featureId === 'hole2')).toBe(true)
   })
 
-  it('refuses facings, outside profiles, chamfers and features without a centre', async () => {
+  it('refuses facings and features without a centre', async () => {
     const s = await designSetup()
     const { partId } = s
     await s.run('design.facing.add', { partId })
-    await s.run('design.profile.add', {
-      partId,
-      shape: rect(['50', '30'], '80', '40'),
-      side: 'outside',
-    })
-    for (const id of ['facing1', 'profile1'])
-      expect((await s.fail('design.duplicate', { partId, id }, 'input.malformed')).issues).toEqual([
-        expect.objectContaining({ path: ['id'], rule: 'notDuplicable' }),
-      ])
+    expect(
+      (await s.fail('design.duplicate', { partId, id: 'facing1' }, 'input.malformed')).issues,
+    ).toEqual([expect.objectContaining({ path: ['id'], rule: 'notDuplicable' })])
     await s.fail('design.duplicate', { partId, id: 'pocket9' }, 'input.malformed')
+  })
+
+  // FR5: docs/modes/design.md#duplicate-df365
+  it('copies an outside profile one slot width of stock beyond its slot, clear of other outlines', async () => {
+    const s = await designSetup()
+    const { partId } = s
+    const tag = (center: [string, string]) => ({
+      partId,
+      shape: rect(center, '30', '12'),
+      side: 'outside',
+      slotWidth: '4',
+    })
+    await s.run('design.profile.add', tag(['21', '12']))
+    await s.run('design.duplicate', { partId, id: 'profile1' })
+    const at = (id: string) => {
+      const o = s.op(id)
+      if (o.kind !== 'profile') throw new Error('profile')
+      return [mm(o.shape.center[0]), mm(o.shape.center[1])]
+    }
+    // 30 + 2 × 4 (the slots) + 4 (the web): the slots 4 mm apart
+    expect(at('profile2')).toEqual([21 + 42, 12])
+    const source = s.op('profile1')
+    if (source.kind !== 'profile') throw new Error('profile')
+    expect(s.op('profile2')).toMatchObject({ name: 'Profile 1 copy', tabs: source.tabs })
+    // the next copy of the first skips the second: above it
+    await s.run('design.duplicate', { partId, id: 'profile1' })
+    expect(at('profile3')).toEqual([21, 12 + 24])
+    const { warnings } = expectOk(s.d.query('design.warning.list', { partId }, uiSource()))
+      .value as { warnings: { code: string }[] }
+    const codes = warnings.map((w) => w.code)
+    expect(codes.filter((c) => c.startsWith('dfm.slot'))).toEqual([])
   })
 })

@@ -532,8 +532,8 @@ const CLONES_ID = /^clones[1-9]\d*$/
  * are not this Clones; a member Clones has no Clones member (two levels, `clonesNestedDepth`) and
  * all its own source members are in the group (`clonesNestedSource`); a plain operation owned by
  * a feature outside the group is refused (`clonesSourceOwned`); not nested in another feature
- * (other than an outer Clones holding this one); pockets, drillings and `inside` / `on` profiles
- * only; one face.
+ * (other than an outer Clones holding this one); no facing (outside profiles since FR5,
+ * docs/modes/features.md#outlines-side-by-side-fr5); one face.
  */
 export function sourceIssues(
   feature: Clones,
@@ -644,8 +644,7 @@ export function sourceIssues(
       at(path, 'clonesSourceTaken', `${op.id} is already in ${other.feature.name}`)
       return issues
     }
-    if (op.kind === 'facing' || (op.kind === 'profile' && op.side === 'outside'))
-      at(path, 'clonesSourceKind', `${op.id}: facings and outside profiles cannot be cloned`)
+    if (op.kind === 'facing') at(path, 'clonesSourceKind', `${op.id}: a facing cannot be cloned`)
     // a chamfer follows its edge: it is cloned with it (design-v0.4.md#implementation-c2)
     if (op.kind === 'chamfer' && !src.some((o) => o.id === op.edgeOf))
       at(path, 'clonesChamferEdge', `${op.id}: clone its edge ${op.edgeOf} with it`)

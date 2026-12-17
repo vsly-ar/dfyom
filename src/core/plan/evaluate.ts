@@ -3,6 +3,7 @@
  * feeds, and every finding of `plan.warning.list`. Derived on every call, never stored.
  * Doc: docs/modes/plan-v0.1.md (Tool assignment and checks, Feeds and speeds, Pass strategies)
  */
+import { neighbourSlotFindings } from './neighbour-findings'
 import { None, Option, Some } from '../../shared/result'
 import { partIssueText } from '../design/issue-text'
 import { chamferEdge } from '../design/geometry-input'
@@ -798,6 +799,8 @@ export function planFindings(
     }),
   )
   out.push(...tilingFindings(plan, { port, toolRadius: (id) => radius.get(id) }))
+  // FR5 (DF871): outlines side by side
+  out.push(...neighbourSlotFindings(plan, evaluated, port))
   // DF135 C1: docs/modes/cut-state.md#setups-and-work-zero
   out.push(...cutFindings(plan))
   const stock = plan.dto.snapshots.find((x) => x.id === plan.dto.design.part.stock)

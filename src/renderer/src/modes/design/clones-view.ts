@@ -164,14 +164,18 @@ export function toolDiameter(op: OperationDTO, doc: DesignPart['doc']): number |
 
 /**
  * The gap of the draft's first row (mm): the source tool's diameter (the largest of the source
- * operations'), at least 3 mm / ⅛″ (ui.md § Clones, First row).
+ * operations'), at least 3 mm / ⅛″ and an outline's slot width (FR5) (ui.md § Clones, First row).
  */
 export function firstRowGap(part: Pick<DesignPart, 'dto' | 'doc' | 'units'>, source: ClonesSource) {
   const ops = sourceDtos(part, source)
   const tools = ops
     .map((o) => toolDiameter(o, part.doc))
     .filter((d): d is number => d !== undefined)
-  return Math.max(MIN_GAP_MM[part.units], ...tools)
+  // FR5: an outline's copies leave one slot width of stock between their slots
+  const slots = ops.flatMap((o) =>
+    o.kind === 'profile' && o.side === 'outside' ? [quantityOf(o.slotWidth)?.canonical ?? 0] : [],
+  )
+  return Math.max(MIN_GAP_MM[part.units], ...tools, ...slots)
 }
 
 /** The source operations' records (a feature member: its owned operations). */
@@ -602,7 +606,7 @@ export function draftSourceOptions(
   const owner = (on: string) => on.slice(0, on.indexOf('.') < 0 ? on.length : on.indexOf('.'))
   for (const op of ops) {
     if (inSource.has(op.id) || op.featureId !== undefined || taken.has(op.id)) continue
-    if (op.kind === 'facing' || (op.kind === 'profile' && op.side === 'outside')) continue
+    if (op.kind === 'facing') continue
     if (!inSource.has(owner(op.on ?? 'stock.top'))) continue
     inSource.add(op.id)
     out.push({ id: op.id, label: op.name, fixed: false, host: owner(op.on ?? 'stock.top') })

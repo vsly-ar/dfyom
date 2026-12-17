@@ -265,6 +265,13 @@ const TEXT: Readonly<Record<DfmWarningCode, Render>> = {
   'dfm.cloneDuplicate': (p) =>
     `${num(p['count'])} positions sit on an earlier instance and are left out (${numbers(p)}).`,
   'dfm.cloneOverlap': (p) => `Instances ${numbers(p)} overlap.`,
+  // FR5 (features.md § Outlines side by side): `by` names the other outline
+  'dfm.slotIntoOutline': (p, _L, name) =>
+    `The slot cuts into ${name.item(String(p['by']))}. Move the outlines apart.`,
+  'dfm.slotCutsTabs': (p, _L, name) =>
+    `The slot cuts off ${num(p['cut'])} of the ${num(p['count'])} tabs of ${name.item(String(p['by']))}, which may come loose. Move the outlines apart or line their tabs up.`,
+  'dfm.slotWebThin': (p, L, name) =>
+    `Only ${L(p['web'])} of stock stays between this slot and the slot of ${name.item(String(p['by']))}: it may break and take the tabs with it. Leave at least ${L(p['limit'])}.`,
   'dfm.clonesHeavy': (p) =>
     `${num(p['operations'])} cloned operations: the part updates more slowly.`,
   // patterns P1 (patterns.md § DFM)
@@ -674,6 +681,9 @@ export const DFM_TITLES: Readonly<Record<DfmWarningCode, string>> = {
   'dfm.cloneDuplicate': 'Duplicate positions',
   'dfm.cloneOverlap': 'Instances overlap',
   'dfm.clonesHeavy': 'Many cloned operations',
+  'dfm.slotIntoOutline': 'Slot cuts into another part',
+  'dfm.slotCutsTabs': 'Slot cuts off tabs',
+  'dfm.slotWebThin': 'Thin web between slots',
   'dfm.tabsRelocated': 'Tabs moved',
   'dfm.tabsNoHold': 'Tabs hold nothing',
   'dfm.lineTooDeep': 'Line deeper than the tool',

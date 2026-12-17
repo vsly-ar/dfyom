@@ -311,7 +311,7 @@ describe('design.clones.add', () => {
     )
   })
 
-  it('refuses facings, outside profiles, taken, owned and two-face sources', async () => {
+  it('refuses facings, taken, owned and two-face sources', async () => {
     const s = await setup()
     await withSource(s)
     const rule = async (source: object) =>
@@ -334,6 +334,58 @@ describe('design.clones.add', () => {
     await addClones(s)
     expect(await rule({ operationIds: ['pocket1'] })).toEqual(['clonesSourceTaken'])
     expect(await rule({ operationIds: ['clones1_2_pocket1'] })).toEqual(['clonesSourceOwned'])
+  })
+
+  // FR5: docs/modes/features.md#outlines-side-by-side-fr5
+  it('clones an outside profile with its tabs and skin; a tight row is a finding', async () => {
+    const s = await setup()
+    await s.run('design.profile.add', {
+      partId: s.partId,
+      shape: { kind: 'rectangle', center: ['21', '12'], length: '30', width: '12' },
+      side: 'outside',
+      slotWidth: '4',
+      tabs: { count: '4', width: '5', thickness: '1.5' },
+    })
+    const out = (await s.run('design.clones.add', {
+      partId: s.partId,
+      source: { operationIds: ['profile1'] },
+      rows: [offsetRow(1, '42')],
+    })) as { operationIds: string[] }
+    expect(out.operationIds).toEqual(['clones1_2_profile1'])
+    const p = s.op('profile1') as unknown as { tabs: unknown; side: string }
+    expect(s.op('clones1_2_profile1')).toMatchObject({ side: 'outside', tabs: p.tabs })
+    const slotCodes = () =>
+      (
+        expectOk(s.d.query('design.warning.list', { partId: s.partId }, uiSource())).value as {
+          warnings: { code: string; operation: string; params: { by?: string } }[]
+        }
+      ).warnings.filter((w) => w.code.startsWith('dfm.slot'))
+    expect(slotCodes()).toEqual([])
+    // 30 + 4 apart: the slots are one, the equal tabs at the ends join the two parts
+    await s.run('design.clones.update', {
+      partId: s.partId,
+      featureId: 'clones1',
+      rows: [offsetRow(1, '34')],
+    })
+    expect(slotCodes()).toEqual([])
+    // 2 mm apart: each slot cuts into the other outline
+    await s.run('design.clones.update', {
+      partId: s.partId,
+      featureId: 'clones1',
+      rows: [offsetRow(1, '32')],
+    })
+    expect(slotCodes()).toEqual([
+      expect.objectContaining({
+        code: 'dfm.slotIntoOutline',
+        operation: 'profile1',
+        params: { by: 'clones1_2_profile1' },
+      }),
+      expect.objectContaining({
+        code: 'dfm.slotIntoOutline',
+        operation: 'clones1_2_profile1',
+        params: { by: 'profile1' },
+      }),
+    ])
   })
 
   it('limits: 100 instances per Clones feature, rows checked', async () => {

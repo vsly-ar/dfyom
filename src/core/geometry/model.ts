@@ -888,6 +888,10 @@ export const DFM_WARNING_CODES = [
   'dfm.cloneDuplicate',
   'dfm.cloneOverlap',
   'dfm.clonesHeavy',
+  // outlines side by side (FR5, DF871): docs/modes/features.md#outlines-side-by-side-fr5
+  'dfm.slotIntoOutline',
+  'dfm.slotCutsTabs',
+  'dfm.slotWebThin',
   // tabs off free sides (v0.4 TB1): docs/modes/design-v0.4.md#tabs-relocate-off-free-sides-tb1
   'dfm.tabsRelocated',
   'dfm.tabsNoHold',

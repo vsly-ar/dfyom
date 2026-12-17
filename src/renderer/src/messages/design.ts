@@ -863,7 +863,6 @@ export const designMessages = {
     cloneReasons: {
       select: 'Select a hole, pocket, drilling, chamfer or inside profile to clone.',
       facing: 'A facing can’t be cloned.',
-      outside: 'An outside profile can’t be cloned: that would be a copy of the part.',
       taken: (name: string, clones: string) => `${name} is already cloned by ${clones}.`,
     },
     operations: (n: number) => (n === 1 ? '1 operation' : `${n} operations`),

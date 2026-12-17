@@ -1,7 +1,7 @@
 // Duplicate of a design row (QoL DF365): an independent copy beside the original
 // (`design.duplicate`), selected; from the row menu and Cmd/Ctrl+D. Only rows the core copies are
-// offered: operations other than facings, chamfers and outside profiles, and holes (a feature
-// placed by its centre). DF658 (QoL 2026-12-12 Q5): the copy's row takes the focus.
+// offered: operations other than facings and chamfers (FR5: outside profiles too), and holes (a
+// feature placed by its centre). DF658 (QoL 2026-12-12 Q5): the copy's row takes the focus.
 // Doc: docs/modes/design.md#duplicate-df365, docs/conventions/ui.md#keyboard-and-focus
 import { useCallback } from 'react'
 import { sentence } from '../../messages/plan'
@@ -26,7 +26,6 @@ export function duplicateTarget(
     return feature !== undefined && Array.isArray(feature['center']) ? feature.id : undefined
   }
   if (op === undefined || op.kind === 'facing' || op.kind === 'chamfer') return undefined
-  if (op.kind === 'profile' && op.side === 'outside') return undefined
   return op.id
 }
 

@@ -56,6 +56,7 @@ import {
   type ProfileSkin,
 } from './model'
 import { inradius, slotCoversOpening } from './operations'
+import { neighbourFindings } from './outline-neighbours'
 import { planeLocal } from './plane'
 import { reliefTakes } from './relief'
 import { thinReliefs } from './relief-checks'
@@ -265,7 +266,7 @@ export function parameterChecks(
       ? found.filter((w) => !wasteSilent(w))
       : found
   })
-  return [...perOperation, ...setups(input)]
+  return [...perOperation, ...setups(input), ...neighbourWarnings(input)]
 
   function operationChecks(
     op: OperationGeometry,
@@ -1954,4 +1955,49 @@ function restMaterial(
       },
     ),
   ]
+}
+
+/**
+ * FR5 (DF871): outlines side by side (outline-neighbours.ts) as findings on the outline whose
+ * slot is to blame, naming the other (`params.by`): `dfm.slotIntoOutline`, `dfm.slotCutsTabs`,
+ * `dfm.slotWebThin`. Plan stops the first two (`plan.neighbourSlot`).
+ * Doc: docs/modes/features.md#outlines-side-by-side-fr5
+ */
+function neighbourWarnings(input: PartGeometryInput): DfmWarning[] {
+  return neighbourFindings(input.operations, input.stock).flatMap((f): DfmWarning[] => {
+    const op = input.operations.find((o) => o.id === f.cutter)
+    if (op === undefined) return []
+    switch (f.kind) {
+      case 'into':
+        return [
+          warning(
+            'dfm.slotIntoOutline',
+            op,
+            'shape.center',
+            `its slot cuts into the outline of ${f.other}: move them apart`,
+            { by: f.other },
+          ),
+        ]
+      case 'tabs':
+        return [
+          warning(
+            'dfm.slotCutsTabs',
+            op,
+            'shape.center',
+            `its slot cuts off ${f.cut} of the ${f.count} tabs of ${f.other}, which may come loose: move them apart or line their tabs up`,
+            { by: f.other, cut: f.cut, count: f.count },
+          ),
+        ]
+      case 'web':
+        return [
+          warning(
+            'dfm.slotWebThin',
+            op,
+            'shape.center',
+            `only ${mm(f.web)} of stock stays between its slot and the slot of ${f.other} (at least ${mm(f.limit)}): it may break and take the tabs with it`,
+            { by: f.other, web: f.web, limit: f.limit },
+          ),
+        ]
+    }
+  })
 }

@@ -622,11 +622,16 @@ function widthOf(op: OperationDTO, ops: readonly OperationDTO[]): number | undef
     return edgeD === undefined || w === undefined ? undefined : edgeD + 2 * w
   }
   const shape = op.shape
-  return shape.kind === 'circle'
-    ? mmOf(shape.diameter)
-    : shape.kind === 'rectangle'
-      ? mmOf(shape.length)
-      : undefined
+  const size =
+    shape.kind === 'circle'
+      ? mmOf(shape.diameter)
+      : shape.kind === 'rectangle'
+        ? mmOf(shape.length)
+        : undefined
+  // FR5: an outline's footprint holds its slot on both sides
+  if (size === undefined || op.kind !== 'profile' || op.side !== 'outside') return size
+  const slot = mmOf(op.slotWidth)
+  return slot === undefined ? undefined : size + 2 * slot
 }
 
 /** The u extent (mm) of operations' centres: a Clones' instances spread along u. */
@@ -695,7 +700,6 @@ export function clonesSource(
   }
   if (op === undefined) return no(c.select)
   if (op.kind === 'facing') return no(c.facing)
-  if (op.kind === 'profile' && op.side === 'outside') return no(c.outside)
   const taken = nestedIn(op.id)
   if (taken !== undefined) return no(c.taken(op.name, taken.feature.name))
   return {

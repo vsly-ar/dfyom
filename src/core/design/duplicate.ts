@@ -1,9 +1,10 @@
 /**
  * `design.duplicate` (QoL DF365): an independent copy of an operation or of a feature placed by a
  * `center` (a hole), at the end of the part, named "<name> copy" (then "copy 2", …) and placed
- * beside the original (beside.ts) unless `offset` is given. One undo step; no link to the original
- * (that is Clones). Facings, outside profiles and chamfers (bound to their edge) and features
- * without a centre (patterns, engravings, Clones, joints) are refused.
+ * beside the original (beside.ts) unless `offset` is given; an outside profile (FR5) one slot width
+ * of stock beyond its slot. One undo step; no link to the original (that is Clones). Facings and
+ * chamfers (bound to their edge) and features without a centre (patterns, engravings, Clones,
+ * joints) are refused.
  * Doc: docs/modes/design.md#duplicate-df365
  */
 import { z } from 'zod'
@@ -111,8 +112,6 @@ const duplicate = defineCommand({
     const op = ops[index.unwrap()]!
     if (op.kind === 'facing' || op.kind === 'chamfer')
       return refuse(args.id, `a ${op.kind} cannot be duplicated`, where)
-    if (op.kind === 'profile' && op.side === 'outside')
-      return refuse(args.id, 'an outside profile cannot be duplicated', where)
     const offset =
       args.offset ?? besideOffset(l.part, l.stock, [op.id], l.units, ctx.services.region2d)
     const moved = translatedOperation(op, offset)

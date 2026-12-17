@@ -2650,6 +2650,18 @@ export function findingText(
         return sentence(message)
       return `${merged} of ${count} gaps between tabs of ${names.design(op)} are too narrow for the ${lengthText(d, units)} tool: not cut free there. Use fewer or narrower tabs.`
     }
+    // FR5 (features.md § Outlines side by side)
+    case 'plan.neighbourSlot': {
+      const [op, other] = [str('operation'), str('other')]
+      if (op === undefined || other === undefined) return sentence(message)
+      const [a, b] = [names.design(op), names.design(other)]
+      if (w.rule === 'into') return `The slot of ${a} cuts into ${b}. Move them apart.`
+      if (w.rule === 'tabs' && typeof p['cut'] === 'number' && typeof p['count'] === 'number')
+        return `The slot of ${a} cuts off ${p['cut']} of the ${p['count']} tabs of ${b}, which may come loose. Move them apart or line their tabs up.`
+      if (w.rule === 'web' && typeof p['web'] === 'number' && typeof p['limit'] === 'number')
+        return `Only ${lengthText(p['web'], units)} of stock stays between the slots of ${a} and ${b}: it may break and take the tabs with it. Leave at least ${lengthText(p['limit'], units)}.`
+      return sentence(message)
+    }
     case 'plan.restMaterial': {
       const op = str('operation')
       const [area, u, v] = [p['area'], p['u'], p['v']]
@@ -2842,6 +2854,15 @@ export const FINDING_TITLES: Readonly<
   },
   'plan.restMaterial': { default: 'Material left uncut' },
   'plan.tabsMerge': { default: 'Tabs merge' },
+  // FR5
+  'plan.neighbourSlot': {
+    default: 'Slot too close to another part',
+    rules: {
+      into: 'Slot cuts into another part',
+      tabs: 'Slot cuts off tabs',
+      web: 'Thin web between slots',
+    },
+  },
   // FR1
   'plan.fit.depth': { default: 'Depth outside its limits' },
   'plan.fit.edgeBreak': { default: 'Edge break width changes' },

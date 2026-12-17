@@ -504,7 +504,6 @@ function addableToSource(part: DesignPart, feature: FeatureDTO, ids: readonly st
       o.featureId === undefined &&
       !nested.has(o.id) &&
       o.kind !== 'facing' &&
-      !(o.kind === 'profile' && o.side === 'outside') &&
       (o.on === feature.on || inSource.has(owner(o.on ?? 'stock.top'))),
   )
 }
