@@ -98,7 +98,7 @@ Representation and resolution:
 
 A quantity may be a simple formula over references:
 
-- project variables (`wall_thickness`),
+- project variables (`wall_thickness`; bare names, no dot; a plain-number variable counts as typed in the field: [variables.md](../modes/variables.md#kinds)),
 - surfaces of operations, including their tolerance limits (`pocket1.floor.z`, `pocket1.floor.z.max`; on side faces `.x` / `.y`, e.g. `stock.side[1].x`, [design-v0.2.md](../modes/design-v0.2.md#formula-names)) – surface ids: [geometry.md](geometry.md#surfaces-and-stable-ids),
 - tool parameters (`tool.diameter`, `tool.flute_length`),
 - machine variables (`machine.travel.z`).
@@ -145,7 +145,7 @@ Nodes are value ids, each mapped to the references its expression uses (`referen
 
 An expression-sourced quantity is an ordinary `Quantity` (same model and [DTO](#persistence-dto), no extra field): `source` is the expression as entered, `kind` and `defaultUnit` are the field's, `exact` is the evaluated value, `tolerance` the trailing or propagated one.
 
-- On **edit**: `quantityFromSource(source, ctx, resolver)` – literal or expression, evaluated against a `ReferenceResolver` port (`resolve(name) → Option<Quantity>`; the design resolver for surfaces is `SurfaceTable.resolver` in `src/core/design/surfaces.ts` ([design.md](../modes/design.md#implementation-task-25)); tool and machine resolvers come with plan mode, project variables once specified).
+- On **edit**: `quantityFromSource(source, ctx, resolver)` – literal or expression, evaluated against a `ReferenceResolver` port (`resolve(name) → Option<Quantity>`; the design resolver for surfaces is `SurfaceTable.resolver` in `src/core/design/surfaces.ts` ([design.md](../modes/design.md#implementation-task-25)); it takes the part's `VariableTable` for bare names, [variables.md](../modes/variables.md#model); tool and machine resolvers come with plan mode).
 - On **load**: nothing is evaluated; the stored exact value is used as is ([lifecycle](#value)).
 - On an **input change**: the owner asks the graph what is affected and calls `reevaluate(quantity, resolver)` in that order; it re-parses the stored source with the stored kind and default unit. A literal comes back unchanged.
 - Dependencies are extracted by parsing the stored source (not evaluating it); a source the current parser cannot read returns its parse error, and the stored value stays.
