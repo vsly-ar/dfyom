@@ -88,24 +88,45 @@ async function newPart(page: Page): Promise<void> {
     .click()
 }
 
+interface Camera {
+  distance: number
+  target: number[]
+  /** Where the controls were heading when read (their end pose): distance, then target. */
+  end: number[]
+}
+
 /**
- * The 3D camera once it has stopped moving: distance and target, unchanged for 600 ms. Two equal
- * reads 100 ms apart are not enough on a software renderer (a few frames a second): the new part's
- * fit was still closing in, read as settled, and the wheel's dolly out compared with it (DF437).
+ * The 3D camera at rest after the new part's first fit (`data-camera-framed`) and, given the read
+ * before an action, after that action: its end pose differs from the earlier one, and the camera
+ * stands at it (now = end). The Viewport writes these each frame (DF335). Not a time: two equal
+ * reads 100 ms apart caught the new part's fit still closing in (DF437); then 600 ms unchanged
+ * read the camera at its default pose before the part's bounds arrived, so the wheel was compared
+ * with a fit that came after it (CI, DF850: 346.41 → 315.44), and with the frame loop at 1 Hz in
+ * a hidden window a dolly's tail stood still for longer than 600 ms (220.494, then 219.056).
  */
-async function camera(view: Locator): Promise<{ distance: number; target: number[] }> {
-  let last = ''
-  let since = 0
+async function camera(view: Locator, previous?: Camera): Promise<Camera> {
+  let read: Camera | undefined
+  const near = (a: readonly number[], b: readonly number[]) =>
+    a.length === b.length && a.every((v, i) => Math.abs(v - b[i]!) < 0.005)
   await expect
     .poll(async () => {
-      const now = `${await view.getAttribute('data-camera-distance')}|${await view.getAttribute('data-camera-target')}`
-      if (now !== last || now.includes('null')) since = Date.now()
-      last = now
-      return Date.now() - since >= 600
+      // one read of the four attributes, so they come from one frame
+      const [framed, distance, target, end] = await view.evaluate((el) => {
+        const d = (el as unknown as { dataset: Record<string, string | undefined> }).dataset
+        return [d['cameraFramed'], d['cameraDistance'], d['cameraTarget'], d['cameraEnd']]
+      })
+      if (framed === undefined || distance === undefined || target === undefined || !end)
+        return false
+      read = {
+        distance: Number(distance),
+        target: target.split(',').map(Number),
+        end: end.replace('|', ',').split(',').map(Number),
+      }
+      const now = [read.distance, ...read.target]
+      return near(now, read.end) && (previous === undefined || !near(read.end, previous.end))
     }, SETTLE)
     .toBe(true)
-  const [d, t] = last.split('|')
-  return { distance: Number(d), target: t!.split(',').map(Number) }
+  return read!
 }
 
 const moved = (a: number[], b: number[]) => Math.hypot(...a.map((v, i) => v - b[i]!))
@@ -124,24 +145,24 @@ test('3D view and Shape Editor: mouse wheel zooms, trackpad pans, zoom buttons a
   // ── 3D: a mouse notch down dollies out, up dollies in; the target barely moves ─────────────
   let before = await camera(view)
   await wheel(page, canvasSel, [MOUSE_DOWN])
-  let after = await camera(view)
+  let after = await camera(view, before)
   expect(after.distance).toBeGreaterThan(before.distance * 1.1)
   before = after
   await wheel(page, canvasSel, [MOUSE_UP, MOUSE_UP])
-  after = await camera(view)
+  after = await camera(view, before)
   expect(after.distance).toBeLessThan(before.distance * 0.8)
 
   // ── 3D: a trackpad scroll (with momentum) pans: the target moves, the distance stays ───────
   before = after
   await wheel(page, canvasSel, [trackpad(2), trackpad(8), trackpad(40), trackpad(20), trackpad(6)])
-  after = await camera(view)
+  after = await camera(view, before)
   expect(moved(after.target, before.target)).toBeGreaterThan(0.5)
   expect(after.distance).toBeCloseTo(before.distance, 1)
 
   // ── 3D: Shift + mouse wheel pans sideways; a pinch dollies ─────────────────────────────────
   before = after
   await wheel(page, canvasSel, [{ deltaX: 4.000244140625, wheelDeltaX: -120, shiftKey: true }])
-  after = await camera(view)
+  after = await camera(view, before)
   expect(moved(after.target, before.target)).toBeGreaterThan(0.5)
   expect(after.distance).toBeCloseTo(before.distance, 1)
   before = after
@@ -150,18 +171,18 @@ test('3D view and Shape Editor: mouse wheel zooms, trackpad pans, zoom buttons a
     canvasSel,
     [-6, -6, -6].map((dy) => ({ deltaY: dy, ctrlKey: true })),
   )
-  after = await camera(view)
+  after = await camera(view, before)
   expect(after.distance).toBeLessThan(before.distance * 0.95)
 
   // ── 3D: the zoom buttons by the view cube ──────────────────────────────────────────────────
   const tools = page.getByRole('toolbar', { name: 'View' })
   before = after
   await tools.getByRole('button', { name: 'Zoom out' }).click()
-  after = await camera(view)
+  after = await camera(view, before)
   expect(after.distance).toBeGreaterThan(before.distance * 1.1)
   before = after
   await tools.getByRole('button', { name: 'Zoom in' }).click()
-  after = await camera(view)
+  after = await camera(view, before)
   expect(after.distance).toBeLessThan(before.distance * 0.9)
 
   // ── 3D: Cmd/Ctrl + minus / plus over the view zoom it, not the interface ──────────────────
@@ -169,11 +190,11 @@ test('3D view and Shape Editor: mouse wheel zooms, trackpad pans, zoom buttons a
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
   before = after
   await page.keyboard.press('ControlOrMeta+Minus')
-  after = await camera(view)
+  after = await camera(view, before)
   expect(after.distance).toBeGreaterThan(before.distance * 1.1)
   before = after
   await page.keyboard.press('ControlOrMeta+Equal')
-  after = await camera(view)
+  after = await camera(view, before)
   expect(after.distance).toBeLessThan(before.distance * 0.9)
   const zoomLevel = () =>
     dfyom.app.evaluate(({ BrowserWindow }) =>

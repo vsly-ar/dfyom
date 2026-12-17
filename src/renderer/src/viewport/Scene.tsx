@@ -109,6 +109,8 @@ export interface SceneProps {
   edgeSide?: EdgeSideArrowView | null
   reducedMotion?: boolean
   controlsRef: Ref<CameraControlsImpl>
+  /** The camera framed the scene's first bounds (`FrameOnce`; the e2e `data-camera-framed`). */
+  onFramed?: () => void
   /** Run mode layer (task 3.12). */
   run?: RunScene | null
   /** The toolpath legend's hidden groups and the segment hover (DF225 U1). */
@@ -222,7 +224,7 @@ export function Scene(props: SceneProps): React.JSX.Element {
         minDistance={1}
         maxDistance={20000}
       />
-      <FrameOnce bounds={bounds} />
+      <FrameOnce bounds={bounds} onFramed={props.onFramed} />
       <Lights bounds={bounds} />
       <PoseGroup pose={props.pose} pivot={props.pivot} reducedMotion={props.reducedMotion ?? false}>
         {props.split ? (
@@ -356,7 +358,13 @@ export function Scene(props: SceneProps): React.JSX.Element {
 }
 
 /** Frames the first mesh or stock from Iso; later evaluations keep the user's camera. */
-function FrameOnce({ bounds }: { bounds: Box | undefined }): null {
+function FrameOnce({
+  bounds,
+  onFramed,
+}: {
+  bounds: Box | undefined
+  onFramed: (() => void) | undefined
+}): null {
   const controls = useThree((s) => s.controls) as CameraControlsImpl | null
   const aspect = useThree((s) => s.size.width / Math.max(1, s.size.height))
   const framed = useRef(false)
@@ -364,8 +372,10 @@ function FrameOnce({ bounds }: { bounds: Box | undefined }): null {
     if (framed.current || !bounds || !controls) return
     framed.current = true
     const { position: p, target: t } = fitPose(presetDirection('iso'), bounds, aspect, FOV_DEG)
+    // not animated: the camera stands at the fit at once (its distance reads the fit from now on)
     void controls.setLookAt(p[0], p[1], p[2], t[0], t[1], t[2], false)
-  }, [bounds, controls, aspect])
+    onFramed?.()
+  }, [bounds, controls, aspect, onFramed])
   return null
 }
 
