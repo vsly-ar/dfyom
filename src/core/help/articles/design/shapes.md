@@ -49,6 +49,22 @@ An offset item, or a shape made with **Offset…** from a shape's row menu, lies
 
 Outward grows the source and rounds its outside corners; inward shrinks it. Typical distances are 0.1–0.3 mm for the clearance of a press or slide fit, and 3–10 mm for a border or a lip. An inward offset wider than half the narrowest part of the source leaves nothing, and the item does not resolve. Open paths cannot be offset yet.
 
+## Repeat and mirror
+
+Any closed item can repeat itself, so a box joint edge, a toothed wheel or a symmetric plate is one shape with one detail drawn once. Choose the repeat in the item's **Repeat** group:
+
+- **Linear**: a count of copies (the item included), each moved by the step from the one before. Ten fingers 12 mm apart are a count of 10 and a step of 12, 0.
+- **Polar**: a count of copies about a centre, each turned by the angle between copies, 360° ÷ count when it is left empty. The copies turn with the circle, as teeth do.
+- **Mirror**: the item and its mirror image across a line through a point, at an angle from the x axis (90° for a vertical line).
+
+The copies are joined first, then the item's **Combine** mode applies once: a subtracted notch repeated ten times cuts ten notches. In the view the copies are drawn thinner, with a handle on the second copy for the step or the angle; a mirror shows its line dashed. Copies are not stored and are not edited one by one. Counts and steps take formulas and [[variables|project variables]], so a variable `fingers` can set the count of several shapes. To repeat several items together, draw them as a shape of their own and repeat an offset item of it with distance 0. An open path cannot be repeated, a count is 2 to 200, and an update of an imported shape from its file loses the repeats of the items it replaces.
+
+| Use                   | For                                                                 |
+| --------------------- | ------------------------------------------------------------------- |
+| **Repeat in a shape** | One outline with repeated detail: teeth, fingers, a symmetric plate |
+| **Clones**            | Whole cuts or whole parts repeated over the stock                   |
+| **Pattern**           | An area filled with cells                                           |
+
 ## Placing a shape
 
 An operation's **Shape** field picks what it cuts: an inline rectangle or circle typed into the operation, or a named shape of the part. Converting an inline outline to a shape keeps it and lets other operations reuse it.

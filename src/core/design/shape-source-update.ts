@@ -4,7 +4,8 @@
  * (the element or layer, then the order within it), replaces the matched shapes' items in place
  * (ids, names and every operation using them stay), marks the shapes whose group is gone, adds
  * new groups as new shapes, and moves each operation's `center` by the change of its anchor
- * point so the cut stays where the drawing puts it. `preview` returns the same diff, writing
+ * point so the cut stays where the drawing puts it. Repeats (FR8) on replaced items are lost; the
+ * diff counts them (`repeatsLost`). `preview` returns the same diff, writing
  * nothing. One undo step. Doc: docs/modes/import.md#change-detection-and-update
  */
 import type { Draft } from 'immer'
@@ -50,6 +51,11 @@ export const SourceDiffSchema = z.object({
       before: Measure.optional(),
       after: Measure.optional(),
       moved: z.number().optional().describe('Bounds centre moved, mm'),
+      repeatsLost: z
+        .number()
+        .int()
+        .optional()
+        .describe('Repeats (FR8) of replaced items, dropped by the update'),
     }),
   ),
   added: z.array(z.object({ name: z.string(), shapeId: ShapeIdSchema.optional() })),
@@ -181,6 +187,7 @@ export function runUpdate(
     const a = m0.unwrap()
     const b = m1.unwrap()
     const changed = JSON.stringify(old.items) !== JSON.stringify(next.items)
+    const repeats = old.items.filter((it) => it.repeat !== undefined).length
     if (changed) after.set(id, next)
     diff.shapes.push({
       shapeId: id,
@@ -191,6 +198,8 @@ export function runUpdate(
       ...(changed
         ? { moved: r3(Math.hypot(b.centre[0] - a.centre[0], b.centre[1] - a.centre[1])) }
         : {}),
+      // FR8: the file's items replace the stored ones, so their repeats go (the preview says so)
+      ...(changed && repeats > 0 ? { repeatsLost: repeats } : {}),
     })
     if (!preview) replaceShape(draft, args.partId, next)
   }

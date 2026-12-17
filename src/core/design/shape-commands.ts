@@ -111,6 +111,9 @@ type ParamPath = readonly (string | number)[]
 /** Field kind of an item quantity by its parameter path. */
 function kindOf(path: ParamPath): FieldKind {
   const key = path[0]
+  // FR8: a repeat's count is a number, its angle an angle, its points lengths
+  if (key === 'repeat')
+    return path[1] === 'count' ? 'scalar' : path[1] === 'angle' ? 'angle' : 'length'
   // smoothing (shape curves DF458): `cornerSmooth`, a segment's or a fillet's `smooth`
   if (key === 'cornerSmooth' || path[path.length - 1] === 'smooth') return 'scalar'
   return key === 'rotation' ? 'angle' : key === 'sides' ? 'scalar' : 'length'
@@ -369,7 +372,7 @@ export function shapesAfterVariables(
 const shapeAdd = defineCommand({
   kind: 'document',
   name: 'design.shape.add',
-  summary: 'Add a named shape to the part: items (primitives, line/arc paths) combined in order.',
+  summary: 'Add a named shape: items (primitives, paths) combined in order.',
   title: () => 'Add shape',
   machine: false,
   args: z.object({ ...PartArg, name: NameArg.optional(), items: ItemsArg }),
@@ -415,7 +418,7 @@ const shapeAdd = defineCommand({
 const shapeUpdate = defineCommand({
   kind: 'document',
   name: 'design.shape.update',
-  summary: 'Rename a shape or replace its item list; every operation using it follows.',
+  summary: 'Rename a shape or replace its items; operations using it follow.',
   title: () => 'Update shape',
   machine: false,
   args: z.object({ ...ShapeArg, name: NameArg.optional(), items: ItemsArg.optional() }),
@@ -459,13 +462,31 @@ const shapeUpdate = defineCommand({
 
 /** Parameters of `design.shape.item.update` by item kind (besides `op`). */
 const ITEM_FIELDS: Record<ShapeItem<unknown>['kind'], readonly string[]> = {
-  rectangle: ['center', 'length', 'width', 'cornerRadius', 'cornerSmooth', 'round', 'rotation'],
-  circle: ['center', 'diameter'],
-  obround: ['center', 'length', 'width', 'rotation'],
-  polygon: ['center', 'sides', 'diameter', 'across', 'cornerRadius', 'cornerSmooth', 'rotation'],
-  path: ['start', 'segments', 'closed', 'fillets'],
+  rectangle: [
+    'center',
+    'length',
+    'width',
+    'cornerRadius',
+    'cornerSmooth',
+    'round',
+    'rotation',
+    'repeat',
+  ],
+  circle: ['center', 'diameter', 'repeat'],
+  obround: ['center', 'length', 'width', 'rotation', 'repeat'],
+  polygon: [
+    'center',
+    'sides',
+    'diameter',
+    'across',
+    'cornerRadius',
+    'cornerSmooth',
+    'rotation',
+    'repeat',
+  ],
+  path: ['start', 'segments', 'closed', 'fillets', 'repeat'],
   // the source shape is changed by design.shape.update (`shapeId` names the edited shape here)
-  offset: ['distance', 'direction'],
+  offset: ['distance', 'direction', 'repeat'],
 }
 
 /** Every item field, optional (equal names share one schema); `kind` is not changeable. */
@@ -476,13 +497,15 @@ const ITEM_UPDATE_ARGS = (() => {
       // an offset's `shapeId` (its source) would shadow the edited shape's id
       if (k !== 'kind' && k !== 'shapeId' && out[k] === undefined)
         out[k] = (s as z.ZodType).optional()
+  // FR8: null removes the item's repeat
+  out['repeat'] = (out['repeat'] as z.ZodOptional<z.ZodType>).unwrap().nullable().optional()
   return out
 })()
 
 const itemUpdate = defineCommand({
   kind: 'document',
   name: 'design.shape.item.update',
-  summary: 'Change fields of one shape item; fields of another item kind are refused.',
+  summary: 'Change fields of one shape item (of its kind only).',
   // DF517: named from the item before and after ("Change Segment 2 radius"); history only
   title: (a, docs) => {
     const item = (d: ProjectDoc | undefined) =>
@@ -499,6 +522,7 @@ const itemUpdate = defineCommand({
   listedArgs: {
     segments: listedAs('array', 'design.shape.add path items'),
     fillets: listedAs('array', 'design.shape.add path items'),
+    repeat: listedAs('object', 'design.shape.add items; null removes'),
   },
   result: z.object({ warnings: Warnings, adjusted: AdjustedSchema.optional() }),
   run(draft, rawArgs, ctx) {
@@ -552,6 +576,8 @@ const itemUpdate = defineCommand({
     const intent = takeRound({ kind: stored.kind, ...given })
     const { kind: _kind, ...givenRest } = intent[0]
     const joined = { ...model.unwrap(), ...givenRest } as ShapeItem<Quantity | string>
+    // FR8: `repeat: null` removes the repeat
+    if ((joined as { repeat?: unknown }).repeat === null) delete joined.repeat
     // E2: per-vertex levels go with the vertices; a path edited to another vertex count drops them
     if (
       joined.kind === 'path' &&
@@ -652,7 +678,7 @@ const shapeConvert = defineCommand({
   kind: 'document',
   name: 'design.shape.convert',
   summary:
-    "Move a pocket's, profile's or facing region's inline rectangle or circle, or a Line's segment or arc, into a new named shape it places.",
+    "Move an operation's inline rectangle, circle, segment or arc into a new named shape it places.",
   title: () => 'Convert to shape',
   machine: false,
   args: z.object({ ...PartArg, operationId: OperationIdSchema }),
@@ -923,7 +949,7 @@ const shapeImport = defineCommand({
   kind: 'document',
   name: 'design.shape.import',
   summary:
-    'Import an SVG or DXF (path) or a reference section (from) as named shapes of line/arc paths; returns an import report (DXF: layers, hints).',
+    'Import an SVG or DXF (path) or reference section (from) as named shapes; returns an import report (DXF: layers, hints).',
   title: (a) =>
     a.from !== undefined
       ? 'Section to shape'

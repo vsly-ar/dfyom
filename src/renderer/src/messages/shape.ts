@@ -1,7 +1,12 @@
 // User-facing strings of the Shape UI (task U1): the navigator's Shapes group, the Shape Editor
 // (item list, fields, segment list, flat view, handles) and the SVG import report. Terms from
 // docs/glossary.md. Doc: docs/conventions/ui.md#shapes-v03, #internationalization
-import type { OffsetDirection, ShapeItemKind, ShapeOp } from '../../../core/design/shape.dto'
+import type {
+  OffsetDirection,
+  RepeatKind,
+  ShapeItemKind,
+  ShapeOp,
+} from '../../../core/design/shape.dto'
 import type { UnitSystem } from '../../../core/project/document'
 import type { HelpTip } from '../ui/info/help-tip'
 
@@ -149,6 +154,44 @@ export const shapeMessages = {
       }
     },
     fields: 'Item',
+    /** FR8: the selected item's Repeat group (docs/modes/design-v0.3.md#repeat-and-mirror-fr8). */
+    repeat: 'Repeat',
+    repeatKinds: {
+      none: 'None',
+      linear: 'Linear',
+      polar: 'Polar',
+      mirror: 'Mirror',
+    } satisfies Record<RepeatKind | 'none', string>,
+    repeatCount: 'Count',
+    stepX: 'Step X',
+    stepY: 'Step Y',
+    repeatCentreX: 'Repeat centre X',
+    repeatCentreY: 'Repeat centre Y',
+    repeatAngle: 'Angle between',
+    /** The empty polar angle's placeholder: the copies share the full turn. */
+    angleShared: (count: number | undefined) =>
+      count === undefined || !(count > 0) ? '360° ÷ count' : `${+(360 / count).toFixed(3)}°`,
+    lineX: 'Line through X',
+    lineY: 'Line through Y',
+    lineAngle: 'Line angle',
+    /** The item row's repeat line: "⋯ Linear ×10  12, 0", "⋯ Polar ×24  15°", "⋯ Mirror 90°". */
+    repeatSummary: (
+      r:
+        | { kind: 'linear'; count: number; step: readonly [number, number] }
+        | { kind: 'polar'; count: number; angle: number }
+        | { kind: 'mirror'; angle: number },
+      units: UnitSystem,
+    ): string => {
+      const deg = (a: number) => `${+a.toFixed(3)}°`
+      switch (r.kind) {
+        case 'linear':
+          return `⋯ Linear ×${r.count}  ${short(r.step[0], units)}, ${short(r.step[1], units)}`
+        case 'polar':
+          return `⋯ Polar ×${r.count}  ${deg(r.angle)}`
+        case 'mirror':
+          return `⋯ Mirror  ${deg(r.angle)}`
+      }
+    },
     centerX: 'Centre X',
     centerY: 'Centre Y',
     length: 'Length',
@@ -270,6 +313,25 @@ export const shapeMessages = {
       direction: {
         what: 'Outward grows the source, inward shrinks it; an inward offset wider than half the narrowest part leaves nothing.',
         more: { article: 'shapes', anchor: 'offset' },
+      },
+      repeat: {
+        what: 'Copies of this item, joined, then combined once: Linear moves each copy by the step, Polar turns it about a centre, Mirror adds its image across a line.',
+        typical: 'Box joint fingers, gear teeth, a symmetric plate',
+        more: { article: 'shapes', anchor: 'repeat-and-mirror' },
+      },
+      repeatCount: {
+        what: 'How many copies, the item itself included.',
+        typical: '2 to 200',
+        more: { article: 'shapes', anchor: 'repeat-and-mirror' },
+      },
+      repeatAngle: {
+        what: 'Turn from one copy to the next, counter-clockwise; empty shares the full turn.',
+        unset: '360° ÷ count',
+        more: { article: 'shapes', anchor: 'repeat-and-mirror' },
+      },
+      lineAngle: {
+        what: 'Direction of the mirror line from the x axis: 90° is vertical, 0° horizontal.',
+        more: { article: 'shapes', anchor: 'repeat-and-mirror' },
       },
     } satisfies Record<string, HelpTip>,
   },
@@ -451,6 +513,8 @@ export const shapeMessages = {
         cornerRadius: 'Corner radius',
       },
       fillet: 'Fillet radius',
+      /** FR8: the handle on a repeat's second copy (linear step, polar angle) or the mirror point. */
+      repeat: { linear: 'Repeat step', polar: 'Repeat angle', mirror: 'Mirror line point' },
       /** DF506: the ghost handle on a sharp corner of the selected segment. */
       addFillet: 'Add fillet',
     },
@@ -500,6 +564,8 @@ export const shapeMessages = {
       ]
       return `${prefix} ${lengthText(mm, units)}`
     },
+    /** FR8: a polar repeat's handle chip. */
+    chipAngle: (deg: number) => `∠ ${+deg.toFixed(1)}°`,
   },
   /** DF229 HL6: the operation inspector's Shape picker (ShapePicker). */
   picker: {
@@ -719,6 +785,8 @@ export const shapeMessages = {
           ? `${num(after[0], units)} × ${num(after[1], units)} ${unitLabel(units)}`
           : `${num(before[0], units)} × ${num(before[1], units)} → ${num(after[0], units)} × ${num(after[1], units)} ${unitLabel(units)}`,
     references: (n: number) => `${plural(n, 'reference model')} re-read, placement kept`,
+    /** FR8: the file's items replace the stored ones and their repeats. */
+    repeatsLost: (n: number) => `${plural(n, 'repeat')} lost`,
     nothing: 'Same as the file',
     apply: 'Update',
     cancel: 'Cancel',

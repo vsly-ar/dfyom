@@ -570,7 +570,7 @@ describe('help tips (DF229)', () => {
         name: 'shape item',
         tips: S.inspector.tips,
         label: of(S.inspector),
-        unitless: ['sides', 'across', 'closed', 'direction'],
+        unitless: ['sides', 'across', 'closed', 'direction', 'repeatCount'],
       },
       {
         name: 'segment',
