@@ -100,12 +100,22 @@ export function deriveSetups(
   }
   // E4b: an operation that needs one of another direction (a bottom chamfer's through profile)
   // goes to a setup of its direction after it: "Bottom 2" after the top when the bottom was
-  // faced first, the flip back to the bottom
+  // faced first, the flip back to the bottom. DF813: a setup of its direction that already comes
+  // later takes it (ordered again with its own operations); a new one only when there is none
   for (const d of SETUP_ORDER) {
     const ops = planOps.filter((p) => dir.get(p.id) === d && cross.has(p.id))
     if (ops.length === 0) continue
     const deps = new Set(ops.flatMap((p) => cross.get(p.id) ?? []))
     const after = setups.findLastIndex((s) => s.operations.some((q) => deps.has(q.id)))
+    const later = setups.findLastIndex(
+      (s, i) => i > after && s.plane === undefined && setupDirection(s) === d,
+    )
+    if (later >= 0) {
+      const s = setups[later]!
+      const tool = setups[later - 1]?.operations.at(-1)?.tool
+      s.operations = defaultOrder([...s.operations, ...ops], part, port, tool)
+      continue
+    }
     const s = make(d, setups)
     const tool = setups[after]?.operations.at(-1)?.tool
     s.operations = defaultOrder(ops, part, port, tool)

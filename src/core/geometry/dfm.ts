@@ -57,6 +57,7 @@ import {
 } from './model'
 import { inradius, slotCoversOpening } from './operations'
 import { neighbourFindings } from './outline-neighbours'
+import { bandLeft } from './band-left'
 import { planeLocal } from './plane'
 import { reliefTakes } from './relief'
 import { thinReliefs } from './relief-checks'
@@ -337,6 +338,9 @@ export function parameterChecks(
                 ? []
                 : shapeProfile(op, stock, lib, options.unitSystem, measure, waste)),
           ...(own === undefined ? [] : tabsMerge(op, own, stock, options)),
+          ...(options.region2d === undefined || !input.operations.includes(op)
+            ? []
+            : profileBandLeft(op, input, options.region2d, waste)),
           ...reach(op, stock, lib, own, options.unitSystem),
           ...heavy,
           ...tool,
@@ -1953,6 +1957,55 @@ function restMaterial(
         points: pieces.flatMap((p) => atFace(p.at, op.shape.center)),
         tool: own.label,
       },
+    ),
+  ]
+}
+
+/**
+ * DF814 (FR9) `dfm.profileBandLeft`: a step leaves stock outside its slot that nothing removes
+ * (band-left.ts): one warning with the pieces' count, areas and the tallest height, a marker per
+ * piece in `points`, and the slot width that clears them all as the suggestion.
+ * Doc: docs/modes/design-v0.3.md#steps-blind-side-profiles-df53
+ */
+function profileBandLeft(
+  op: Op<'profile'>,
+  input: PartGeometryInput,
+  port: Region2dPort,
+  waste: FaceWaste | undefined,
+): DfmWarning[] {
+  const pieces = bandLeft(op, input.operations, input.stock, port, waste)
+  if (pieces.length === 0) return []
+  const areas = pieces.map((p) => p.area)
+  const largest = Math.max(...areas)
+  const area = areas.reduce((a, b) => a + b, 0)
+  const height = Math.max(...pieces.map((p) => p.height))
+  const widen = Math.max(...pieces.map((p) => p.reach))
+  const sq = (v: number) => `${Number(v.toFixed(1))} mm²`
+  const size =
+    pieces.length === 1
+      ? sq(area)
+      : largest - Math.min(...areas) < 0.05
+        ? `${sq(largest)} each`
+        : `up to ${sq(largest)}, ${sq(area)} in all`
+  const where = pieces.length === 1 ? `near ${point(pieces[0]!.at)}` : `in ${pieces.length} places`
+  return [
+    warning(
+      'dfm.profileBandLeft',
+      op,
+      'slotWidth',
+      `stock stays outside the slot ${where} (${size}, ${mm(height)} high); ` +
+        `widen the slot to ${mm(widen)} or clear it with a pocket`,
+      {
+        pieces: pieces.length,
+        area,
+        largest,
+        height,
+        at: pieces[0]!.at,
+        points: pieces.flatMap((p) => p.at),
+        slotWidth: op.slotWidth,
+        widen,
+      },
+      { suggestion: atLeast(widen) },
     ),
   ]
 }

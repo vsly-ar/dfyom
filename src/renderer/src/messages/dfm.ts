@@ -176,6 +176,9 @@ const TEXT: Readonly<Record<DfmWarningCode, Render>> = {
     `Tabs ${L(p['thickness'])} thick are over half the ${L(p['material'])} of material the slot cuts. Tab thickness is measured up from the bottom of the slot: make them thinner.`,
   'dfm.tabsMerge': (p, L) =>
     `${num(p['merged'])} of ${num(p['count'])} gaps between tabs are too narrow for the ${L(p['toolDiameter'])} tool: the part is not cut free there.`,
+  // DF814: a step's slot ends short of the stock edge or rounds off a stock corner
+  'dfm.profileBandLeft': (p, L) =>
+    `Stock stays outside the slot in ${num(p['pieces']) === 1 ? 'one place' : `${num(p['pieces'])} places`}, ${L(p['height'])} high. Widen the slot to ${L(p['widen'])} or clear it with a pocket.`,
   // onion skin (docs/modes/onion-skin.md#checks-and-findings)
   'dfm.skinThin': (p, L) =>
     `A skin of ${L(p['thickness'])} may break where the stock or the spoilboard is low. Use at least ${L(p['limit'])}.`,
@@ -644,6 +647,7 @@ export const DFM_TITLES: Readonly<Record<DfmWarningCode, string>> = {
   'dfm.tabsThick': 'Tabs reach the stock face',
   'dfm.tabsTall': 'Tabs too tall',
   'dfm.tabsMerge': 'Tabs merge',
+  'dfm.profileBandLeft': 'Stock left outside the slot',
   'dfm.skinThin': 'Skin too thin',
   'dfm.skinThick': 'Skin too thick',
   'dfm.reliefNoTool': 'Corner reliefs without a tool',

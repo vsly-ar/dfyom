@@ -833,6 +833,8 @@ export const DFM_WARNING_CODES = [
   'dfm.tabsTall',
   // tabs that merge on the tool path (DF811): docs/modes/design.md#tabs-that-merge-df811
   'dfm.tabsMerge',
+  // stock a step leaves outside its slot (DF814): docs/modes/design-v0.3.md#steps-blind-side-profiles-df53
+  'dfm.profileBandLeft',
   // onion skin: docs/modes/onion-skin.md#checks-and-findings
   'dfm.skinThin',
   'dfm.skinThick',
