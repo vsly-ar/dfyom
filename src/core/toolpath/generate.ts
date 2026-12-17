@@ -9,7 +9,7 @@ import { z } from 'zod'
 import type { AppError } from '../../shared/errors/app-error'
 import { AppErrorDataSchema } from '../../shared/errors/schema'
 import { Err, fail, Ok, tryAsync, type AppResult, type AsyncAppResult } from '../../shared/result'
-import type { QueryContext } from '../commands/context'
+import type { JobContext, QueryContext } from '../commands/context'
 import type { WorkerControl, WorkerPort } from '../commands/jobs'
 import type { Region2dPort } from '../geometry/2d/port'
 import { isRegion2dTrap } from '../geometry/2d/traps'
@@ -53,6 +53,8 @@ import { toGeneratorInputs } from './inputs'
 import type { Toolpath } from './model'
 import { toolpathOverreach, type Overreach } from './overreach'
 import { restShading } from './rest-shading'
+import { roughTrials, trialInputs } from '../plan/rough-suggestion'
+import { Tool } from '../library/tool'
 import { ToolpathSchema } from './schemas'
 import { setupOrientation } from './wcs'
 
@@ -526,6 +528,44 @@ function laserOutcomes(
   )
 }
 
+/** The job's progress label while the roughing suggestions' trials generate (FR3). */
+export const ROUGH_TRIALS_LABEL = 'Roughing suggestions'
+
+/**
+ * FR3: generates the roughing and rest toolpaths of plan `planId`'s roughing suggestion trials
+ * (`roughTrials`) into the cache, after the plan's own operations; a trial that fails is left
+ * (no suggestion), an abort aborts. Doc: docs/modes/rough-suggestion.md#generating-the-best-one
+ */
+async function generateRoughTrials(
+  doc: ProjectDoc,
+  planId: string,
+  cache: ToolpathCache,
+  ctx: Pick<JobContext, 'services' | 'signal' | 'checkpoint' | 'progress'>,
+  total: number,
+): Promise<'aborted' | undefined> {
+  const region2d = ctx.services.region2d
+  const tools =
+    ctx.services.library?.list('tool').items.filter((i) => i.values instanceof Tool) ?? []
+  const trials = roughTrials(doc, planId, { cache, tools, region2d })
+  const quiet: WorkerControl = { signal: ctx.signal, progress: () => undefined }
+  for (const t of trials) {
+    const inputs = trialInputs(t, region2d)
+    if (inputs.isErr()) continue
+    const upstream = planUpstream(t.doc, t.trialPlanId, region2d)
+    for (const input of inputs.unwrap()) {
+      const cp = await tryAsync(() => ctx.checkpoint(), 'op.aborted', 'checkpoint')
+      if (cp.isErr()) return 'aborted'
+      ctx.progress({ done: total, total, label: ROUGH_TRIALS_LABEL })
+      const tp = await ensureToolpath(cache, ctx.services.workers, input, quiet, region2d, upstream)
+      if (tp.isErr()) {
+        if (tp.unwrapErr().code === 'op.aborted') return 'aborted'
+        break
+      }
+    }
+  }
+  return undefined
+}
+
 export const toolpathGenerateJob = defineCommand({
   kind: 'job',
   name: 'plan.toolpath.generate',
@@ -623,6 +663,9 @@ export const toolpathGenerateJob = defineCommand({
       operations.push({ planOperationId: id, status: tp.unwrap().status })
       completed.push(id)
     }
+    // FR3: the roughing suggestions' trials, after every operation (docs/modes/rough-suggestion.md)
+    const suggested = await generateRoughTrials(doc, args.planId, cache.unwrap(), ctx, total)
+    if (suggested === 'aborted') return abortedJob()
     ctx.progress({ done: total, total })
     const known = new Set(operations.map((o) => o.planOperationId))
     operations.push(...laser.unwrap().filter((o) => !known.has(o.planOperationId)))

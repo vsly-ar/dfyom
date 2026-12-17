@@ -2346,6 +2346,8 @@ export const planMessages = {
       spindle: (rpm: string) => `Use ${rpm}`,
       feed: 'Use recommended feed',
       slope: 'Add slope finish',
+      /** FR3: the roughing pass of a `plan.roughSuggestion` note. */
+      rough: 'Add roughing',
       /** DF653 (QoL 2026-12-12 Q1): the fix for every operation with the finding, one undo step. */
       all: (n: number) => `All ${n}`,
       allTip: (fix: string, n: number) => `${fix} on ${n} operations`,
@@ -2589,6 +2591,25 @@ export function findingText(
       if (typeof d !== 'number' || typeof own !== 'number') return sentence(message)
       return `The roughing tool (Ø ${lengthText(d, units)}) is not larger than the operation's (Ø ${lengthText(own, units)}): it only adds a tool change. Choose a larger roughing tool, or remove the pass.`
     }
+    // FR3 (docs/modes/rough-suggestion.md#ui): the generated times, never an estimate
+    case 'plan.roughSuggestion': {
+      const [d, now, after, saved] = [
+        p['diameter'],
+        p['seconds'],
+        p['suggestedSeconds'],
+        p['saved'],
+      ]
+      const name = str('toolName')
+      if (
+        name === undefined ||
+        typeof d !== 'number' ||
+        typeof now !== 'number' ||
+        typeof after !== 'number' ||
+        typeof saved !== 'number'
+      )
+        return sentence(message)
+      return `Roughing with ${name} (Ø ${lengthText(d, units)}) first: ${formatDuration(after)} instead of ${formatDuration(now)}, saves ${formatDuration(saved)}.`
+    }
     // FR1 (docs/modes/fits.md#findings)
     case 'plan.fit.depth': {
       const [nominal, low, high] = [p['nominal'], p['low'], p['high']]
@@ -2817,6 +2838,8 @@ export const FINDING_TITLES: Readonly<
   'plan.roughingWallThin': { default: 'Wall margin below the allowance' },
   'plan.roughingNoTool': { default: 'No roughing tool fits' },
   'plan.roughingNoGain': { default: 'Roughing tool not larger' },
+  // FR3
+  'plan.roughSuggestion': { default: 'Rough first to save time' },
   'plan.thinWallFinish': { default: 'Thin walls in deep levels' },
   'plan.stepoverClamped': { default: 'Stepover clamped' },
   'plan.designToolReplaced': { default: 'Design tool replaced' },
@@ -2986,6 +3009,10 @@ export function findingTitle(w: PlanWarning): string {
   const p = (w.params ?? {}) as Readonly<Record<string, unknown>>
   const axis = typeof p['axis'] === 'string' ? p['axis'].toUpperCase() : undefined
   switch (w.code) {
+    // FR3: the saving at a glance (the generated times are in the sentence)
+    case 'plan.roughSuggestion':
+      if (typeof p['saved'] === 'number') return `Rough first: saves ${formatDuration(p['saved'])}`
+      break
     case 'plan.machine':
     case 'plan.check':
       if (axis !== undefined && (w.rule === 'travel' || w.rule === 'workArea'))

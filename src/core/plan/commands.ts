@@ -152,6 +152,7 @@ import { RapidMoveSchema } from '../toolpath/schemas'
 import { designChanged, hasPlanEdits, planStale, stockChangedFindings } from './snapshot'
 import { shapeFindings } from './shape-findings'
 import { tabFindings } from './tab-findings'
+import { roughSuggestionFindings } from './rough-suggestion'
 import { planFitFindings } from './fits'
 import { checkPart, sameValue } from './validity'
 import { StepSchema, stepToDTO } from '../feeds-speeds/commands'
@@ -3280,6 +3281,17 @@ const warningList = defineQuery({
         findings.push(...moduleFindings(plan, s, holder?.module ?? [], holder?.program ?? []))
         links.push({ setupId: s.id, links: own === undefined ? null : linksSummaryDTO(own, timed) })
       }
+      // FR3: a roughing pass suggested by the time of its generated trial
+      // (docs/modes/rough-suggestion.md#when-it-is-shown)
+      if (cache !== undefined && inputs !== undefined)
+        findings.push(
+          ...roughSuggestionFindings(doc, args.planId, {
+            cache,
+            tools: libraryTools(ctx.services),
+            region2d: ctx.services.region2d,
+            inputs,
+          }),
+        )
     }
     if (loaded.isOk()) findings.push(...roughPassFindings(dto.unwrap(), loaded.unwrap().tools))
     return Ok({

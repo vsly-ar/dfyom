@@ -106,6 +106,38 @@ describe('plan finding texts', () => {
     )
   })
 
+  it('a roughing suggestion (FR3): the tool, the generated times and the saving', () => {
+    expect(
+      findingText(
+        finding({
+          code: 'plan.roughSuggestion',
+          rule: 'faster',
+          params: {
+            tool: 'tool-4',
+            toolName: 'Flat 1/4',
+            diameter: 6.35,
+            seconds: 3492.2,
+            suggestedSeconds: 851.2,
+            toolChange: 60,
+            saved: 2581.1,
+          },
+        }),
+        'mm',
+        { design: () => 'Pocket 1', planOperation: () => 'Pocket 1' } as never,
+      ),
+    ).toBe(
+      'Roughing with Flat 1/4 (Ø 6.35 mm) first: 14 min 11 s instead of 58 min 12 s, saves 43 min 1 s.',
+    )
+    expect(
+      findingTitle(
+        finding({ code: 'plan.roughSuggestion', rule: 'faster', params: { saved: 2581.1 } }),
+      ),
+    ).toBe('Rough first: saves 43 min 1 s')
+    expect(findingTitle(finding({ code: 'plan.roughSuggestion', rule: 'faster' }))).toBe(
+      'Rough first to save time',
+    )
+  })
+
   it('names operations and setups by name in order, loose-piece, cut-out, corner and rest findings, never by id (DF43)', () => {
     const NAMES: Record<string, string> = {
       pocket1: 'Pocket 1',

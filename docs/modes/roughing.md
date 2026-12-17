@@ -16,6 +16,8 @@ The user decided (2026-12-06) that roughing is cutting optimisation, not design:
 
 The tool rules ([§ Tool](#tool-automatic-or-the-users-choice)), stock to leave and rest machining carry over to the `rough` pass.
 
+Plan suggests a `rough` pass by itself when one saves time (FR3, [rough-suggestion.md](rough-suggestion.md)): a note with the generated time and **Add roughing**; it never adds one without the click.
+
 ## Goals
 
 - **Faster programs for the same part:** the bulk goes with the biggest tool that fits (bigger stepdown, stepover and feed), the operation's tool cuts only what the bigger tool could not reach plus the margin.

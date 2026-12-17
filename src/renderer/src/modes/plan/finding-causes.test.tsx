@@ -170,6 +170,22 @@ describe('plan findings of one cause (DF300)', () => {
       kind: 'slope',
       edits: [{ planOperationId: 'op3', passes: [{ type: 'slope' }] }],
     })
+    // FR3: the suggested roughing pass with its library tool (docs/modes/rough-suggestion.md#ui)
+    const rough = {
+      code: 'plan.roughSuggestion' as const,
+      severity: 'info' as const,
+      rule: 'faster',
+      field: 'passes.rough',
+      planOperationId: 'op4',
+      message: 'a roughing pass with Flat 1/4 first takes 851 s instead of 3492 s',
+      params: { tool: 'tool-4', toolName: 'Flat 1/4', diameter: 6.35, seconds: 3492.2 },
+    }
+    expect(findingFix(rough, [], 'mm')).toEqual({
+      label: 'Add roughing',
+      kind: 'rough',
+      edits: [{ planOperationId: 'op4', passes: [{ type: 'rough', tool: 'tool-4' }] }],
+    })
+    expect(findingFix({ ...rough, params: {} }, [], 'mm')).toBeUndefined()
     // an own-tool pass's speed (ownerFindings' `passes.<type>.` field): that pass's feeds
     expect(
       findingFix({ ...spindle('op3'), field: 'passes.slope.spindleSpeed' }, [], 'mm')?.edits,
