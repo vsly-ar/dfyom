@@ -1,6 +1,6 @@
 # Fits: cut size and size adjustment
 
-Status: implemented (FR1, FR2 2026-12-17); the deviation map's note (DF854) open · Design: [proposal-fits-and-repeats.md § 1. Fits](../plans/proposal-fits-and-repeats.md#1-fits) (accepted; FRQ1–FRQ5 decided (a)) · Builds on: [quantities.md § Tolerance](../architecture/quantities.md#tolerance), [proposal-plan-workbench.md § Pass types](../plans/proposal-plan-workbench.md#pass-types) (the walls pass), [roughing.md](roughing.md) · Help: `src/core/help/articles/plan/fits.md` · Terms: [Cut size, Size adjustment, Limits](../glossary.md)
+Status: implemented (FR1, FR2 2026-12-17; the deviation map's note DF854 2026-12-17) · Design: [proposal-fits-and-repeats.md § 1. Fits](../plans/proposal-fits-and-repeats.md#1-fits) (accepted; FRQ1–FRQ5 decided (a)) · Builds on: [quantities.md § Tolerance](../architecture/quantities.md#tolerance), [proposal-plan-workbench.md § Pass types](../plans/proposal-plan-workbench.md#pass-types) (the walls pass), [roughing.md](roughing.md) · Help: `src/core/help/articles/plan/fits.md` · Terms: [Cut size, Size adjustment, Limits](../glossary.md)
 
 A wall drawn with limits is cut at the middle of its limits, and a measured test cut is corrected by one signed number on the walls pass. The rules, the reasons and the machine risks are in the [proposal](../plans/proposal-fits-and-repeats.md#cut-size); this page records how FR1 and FR2 (helical bores) are built.
 
@@ -75,4 +75,4 @@ In the walls pass (Plan dock, Passes), after Finishing allowance: **Size adjustm
 
 ## Not in FR1
 
-- The [deviation](deviation.md) map compares with the nominal reference; naming the operation's adjustment beside the value is DF854.
+- The [deviation](deviation.md) map compares with the nominal reference; naming the operation's adjustment beside the value was left from FR1 and is built (DF854, [deviation.md § Size adjustment](deviation.md#size-adjustment-df854)).

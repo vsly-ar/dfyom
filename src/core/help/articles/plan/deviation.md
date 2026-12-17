@@ -28,6 +28,8 @@ Deviating places are grouped into regions, largest first. **Over-cut** means the
 
 Choosing a region selects its operation.
 
+The reference has the drawn size. A region of an operation whose walls are cut with a [[fits|size adjustment]] names it beside the value ("adjusted +0.1 mm"): that wall is off the reference on purpose, not a gouge.
+
 ## Statistics
 
 The closed Statistics group lists, over the compared area: the mean, 95 % and 99 % of the deviations, the maximum, the worst over-cut and under-cut, the area over the threshold, and the area of the band along vertical walls that is not compared, where a grid cannot measure well. With several faces, one line per face follows. See [[geometric-deviation]].

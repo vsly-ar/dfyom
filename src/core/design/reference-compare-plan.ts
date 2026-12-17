@@ -41,6 +41,11 @@ export interface CutOwner {
   readonly toolRadius: number
   /** A profile that leaves tabs. */
   readonly tabs: boolean
+  /**
+   * The size adjustment its walls are cut with (mm, wanted − measured; absent for none, FR1/FR2):
+   * the reference is nominal, so a region names it beside its value (hardening DF854).
+   */
+  readonly sizeAdjustment?: number | undefined
 }
 
 /** A drilled hole (a drill cycle's point) in a direction's face frame (mm). */
@@ -91,6 +96,11 @@ export interface PlanRegion {
   readonly cause?: PlanCause
   /** The plan operation whose toolpath cut the region (or its neighbourhood). */
   readonly operationId?: string
+  /**
+   * That operation's size adjustment (mm, wanted − measured; each wall moves by half): its walls
+   * are cut off the nominal reference on purpose (hardening DF854, docs/modes/fits.md).
+   */
+  readonly sizeAdjustment?: number
 }
 
 export interface PlanStats {
@@ -403,6 +413,7 @@ export function comparePlanMaps(input: PlanCompareInput): PlanCompareResult {
       depthRange: [r3(-x.w1), r3(-x.w0)],
       ...(cause === undefined ? {} : { cause }),
       ...(owner?.operationId === undefined ? {} : { operationId: owner.operationId }),
+      ...(owner?.sizeAdjustment === undefined ? {} : { sizeAdjustment: r3(owner.sizeAdjustment) }),
     })
   }
   const limit = Math.min(PLAN_REGIONS_MAX, input.limit ?? PLAN_REGIONS_MAX)

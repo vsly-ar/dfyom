@@ -166,6 +166,18 @@ describe('comparePlanMaps', () => {
     ])
   })
 
+  it("DF854: a region names its operation's size adjustment beside the value", () => {
+    const cut = cutMap()
+    for (let c = 0; c < N * N; c++) if (cut.h[c] === -3) cut.h[c] = -3.2
+    const plain = compare(cut).regions[0]!
+    expect(plain).not.toHaveProperty('sizeAdjustment')
+    const owners = [{ ...OWNERS[0]!, sizeAdjustment: 0.0554 }]
+    const adjusted = compare(cut, { owners }).regions[0]!
+    expect(adjusted).toMatchObject({ operationId: 'pop1', sizeAdjustment: 0.055, maxDev: 0.2 })
+    // named only: the cause and the count of unexplained regions are as without it
+    expect(adjusted.cause).toBe(plain.cause)
+  })
+
   it('toolRadius: material left in a pocket corner within the tool radius of the walls', () => {
     const cut = cutMap()
     // the off-band floor starts at 6.5 (the band is the cells at 6..6.5); a corner fillet of
@@ -618,5 +630,22 @@ describe('design.reference.compare { source: plan } (headless, U4 block)', () =>
       [opOf('pocket2'), 2.5],
     ])
     expect(r.regions).toHaveLength(3)
+    expect(r.regions.some((g) => g.sizeAdjustment !== undefined)).toBe(false)
+    // DF854: pocket 1's walls lapped by +0.1 (measured 0.1 small): its region names it
+    await s.run('plan.operation.update', {
+      planId,
+      planOperationId: opOf('pocket1'),
+      passes: [{ type: 'walls', params: { sizeAdjustment: '0.1' } }],
+    })
+    const adjusted = expectOk(await comparePlan(s, { planId })) as PlanCompareResult
+    expect(
+      adjusted.regions
+        .filter((g) => g.sign === 'overcut')
+        .map((g) => [g.operationId, g.sizeAdjustment]),
+    ).toEqual([
+      [opOf('facing1'), undefined],
+      [opOf('pocket1'), 0.1],
+      [opOf('pocket2'), undefined],
+    ])
   })
 })

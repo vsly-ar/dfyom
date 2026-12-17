@@ -1957,6 +1957,10 @@ const PlanCompareResultSchema = z.object({
       depthRange: V2.describe('Depths below the face, mm'),
       cause: z.enum(['toolRadius', 'workholding', 'holeMouth', 'drillPoint', 'tab']).optional(),
       operationId: z.string().optional().describe('Plan operation'),
+      sizeAdjustment: z
+        .number()
+        .optional()
+        .describe("mm: the operation's walls cut off the nominal reference on purpose"),
     }),
   ),
   more: z.number().int().optional(),
@@ -2194,6 +2198,10 @@ async function comparePlan(
           (o.skin !== undefined ||
             o.tabs.positions.mapOr(o.tabs.count.canonical, (q) => q.length) > 0),
       ),
+      // DF854: the reference is nominal; a region names the adjusted walls (fits.md)
+      ...(input.sizeAdjustment === undefined
+        ? {}
+        : { sizeAdjustment: input.sizeAdjustment.toNumber() }),
     })
     if (input.keepOut !== undefined && ctx.services.region2d !== undefined) {
       const request = toGeneratorInputs(input, ctx.services.region2d)

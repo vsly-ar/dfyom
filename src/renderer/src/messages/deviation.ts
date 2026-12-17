@@ -48,9 +48,12 @@ export const deviationMessages = {
   face: (face: string, p99: string, max: string) => `${face}: 99 % ${p99} · max ${max}`,
   regions: 'Regions',
   sign: { overcut: 'Over-cut', undercut: 'Under-cut' } as Record<DeviationSign, string>,
-  /** A region row: "Over-cut 0.5 mm · Facing 1". */
-  region: (sign: DeviationSign, dev: string, op: string | undefined) =>
-    `${sign === 'overcut' ? 'Over-cut' : 'Under-cut'} ${dev}${op === undefined ? '' : ` · ${op}`}`,
+  /**
+   * A region row: "Over-cut 0.5 mm · Facing 1"; with the operation's size adjustment (DF854, the
+   * reference is nominal) "Over-cut 0.3 mm · Pocket 1 · adjusted +0.1 mm".
+   */
+  region: (sign: DeviationSign, dev: string, op: string | undefined, adjusted?: string) =>
+    `${sign === 'overcut' ? 'Over-cut' : 'Under-cut'} ${dev}${op === undefined ? '' : ` · ${op}`}${adjusted === undefined ? '' : ` · adjusted ${adjusted}`}`,
   cause: {
     toolRadius: 'tool radius',
     workholding: 'workholding',

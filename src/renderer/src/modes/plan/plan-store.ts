@@ -247,6 +247,8 @@ export interface DeviationRegionView {
   readonly cause?: 'toolRadius' | 'workholding' | 'holeMouth' | 'drillPoint' | 'tab'
   /** The plan operation that cut most of it. */
   readonly operationId?: string
+  /** That operation's size adjustment (mm, wanted − measured; hardening DF854). */
+  readonly sizeAdjustment?: number
 }
 
 /** |dev| statistics (mm, areas mm²): docs/modes/deviation.md#implementation-v3. */

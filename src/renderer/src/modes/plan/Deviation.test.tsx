@@ -124,6 +124,8 @@ function resultOf(planId: string, ops: readonly string[]): DeviationResultView {
         depthRange: [2, 3],
         cause: 'toolRadius',
         operationId: ops[1]!,
+        // DF854: its walls lapped 0.05 smaller on purpose
+        sizeAdjustment: -0.05,
       },
       {
         face: 'stock.bottom',
@@ -293,9 +295,13 @@ describe('deviation panel (U4)', () => {
       /^Over-cut 0\.8 mm · .+, top, 120 mm², check: no known cause$/,
     )
     expect(within(rows[1]!).getByRole('button')).toHaveAccessibleName(
-      /^Under-cut 0\.3 mm · .+, top, 1 mm², tool radius$/,
+      /^Under-cut 0\.3 mm · .+ · adjusted −0\.05 mm, top, 1 mm², tool radius$/,
     )
     // no operation: a button too (it marks and frames its region)
+    // DF854: the adjustment beside the value, in the row's text
+    expect(rows[1]).toHaveTextContent('Under-cut 0.3 mm · ')
+    expect(rows[1]).toHaveTextContent(' · adjusted −0.05 mm')
+    expect(rows[0]).not.toHaveTextContent('adjusted')
     expect(within(rows[2]!).getByRole('button')).toHaveAccessibleName(
       'Under-cut 0.2 mm, bottom, 19 mm², tab',
     )

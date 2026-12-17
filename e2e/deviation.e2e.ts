@@ -5,10 +5,11 @@
 // regions), the statistics show, a region is marked in the Plan viewport (the summary names it) and
 // selects its plan operation. With DFYOM_RENDERS=1 light and dark review renders of the panel go to
 // DFYOM_RENDERS_DIR (default design/features/renders): u4-deviation-panel-*.png and
-// u4-deviation-marker-*.png.
+// u4-deviation-marker-*.png. Hardening DF854: a pocket whose walls are lapped by a size adjustment
+// names it beside its region's value; with DFYOM_SHOTS=<dir> one capture, <dir>/df854-adjusted.png.
 // Windows stay hidden (fixture). Selectors are roles and accessible names.
 // Docs: docs/conventions/ui.md#deviation-panel, docs/modes/deviation.md#implementation-u4,
-// docs/modes/deviation.md#region-marker-u4-follow-up
+// docs/modes/deviation.md#region-marker-u4-follow-up, docs/modes/deviation.md#size-adjustment-df854
 import { writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import type { Page } from '@playwright/test'
@@ -65,7 +66,7 @@ function boxStl(x: number, y: number, z: number): string {
 }
 
 /** A 100 × 60 × 20 block: a top facing and two pockets, all for Flat 6; the block as reference. */
-async function plannedBlock(page: Page, stl: string): Promise<void> {
+async function plannedBlock(page: Page, stl: string): Promise<{ planId: string }> {
   const call = <T>(name: string, args: object = {}) => bridgeCall<T>(page, name, args)
   const stock = await call<{ id: string }>('library.stock.add', {
     values: {
@@ -125,7 +126,7 @@ async function plannedBlock(page: Page, stl: string): Promise<void> {
     })
   await call('design.reference.import', { partId, path: stl })
   await call('project.apply', {})
-  await call('plan.create', { partId, machineLibraryItemId: machine.id })
+  return call<{ planId: string }>('plan.create', { partId, machineLibraryItemId: machine.id })
 }
 
 test('deviation panel (U4): compare the plan with the reference, regions, a region selects its operation @design @plan', async ({
@@ -174,5 +175,52 @@ test('deviation panel (U4): compare the plan with the reference, regions, a regi
   await render(page, 'u4-deviation-marker')
   await expect(panel).toBeHidden()
   await expect(inspector.getByRole('heading', { name: op })).toBeVisible()
+  expect(dfyom.rendererErrors).toEqual([])
+})
+
+test('deviation panel (DF854): a region of an adjusted operation names its size adjustment @plan', async ({
+  dfyom,
+}) => {
+  test.setTimeout(120_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  const shots = process.env['DFYOM_SHOTS']
+  if (shots !== undefined) await page.setViewportSize({ width: 1280, height: 900 })
+  const stl = join(dfyom.dataDir, 'block.stl')
+  writeFileSync(stl, boxStl(100, 60, 20))
+  const { planId } = await plannedBlock(page, stl)
+  // Pocket 1 measured 0.1 small: its walls pass laps them by +0.1 (fits.md)
+  const { operations } = await bridgeCall<{
+    operations: { id: string; designOperationIds: string[] }[]
+  }>(page, 'plan.operation.list', { planId })
+  const pocket1 = operations.find((o) => o.designOperationIds[0] === 'pocket1')!
+  await bridgeCall(page, 'plan.operation.update', {
+    planId,
+    planOperationId: pocket1.id,
+    passes: [{ type: 'walls', params: { sizeAdjustment: '0.1' } }],
+  })
+
+  await page.getByRole('radio', { name: 'Plan' }).click()
+  const inspector = page.getByRole('complementary', { name: 'Inspector' })
+  if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
+  const panel = inspector.getByRole('region', { name: 'Compare with reference' })
+  await panel.scrollIntoViewIfNeeded()
+  await panel.getByRole('button', { name: 'Compare' }).click()
+  await expect(panel.getByRole('status')).toHaveText(/^\d+ regions? over 0\.1 mm/, {
+    timeout: 60_000,
+  })
+  const rows = panel.getByRole('list', { name: 'Regions' }).getByRole('button')
+  // the adjusted pocket's region says so beside its value; the others do not
+  await expect(rows.filter({ hasText: 'adjusted +0.1 mm' })).toHaveCount(1)
+  await expect(rows.filter({ hasText: 'adjusted' })).toHaveCount(1)
+  await expect(rows.filter({ hasText: 'adjusted +0.1 mm' })).toHaveAccessibleName(
+    /^Over-cut .* mm · Pocket 1 · adjusted \+0\.1 mm, top, .* mm², /,
+  )
+  if (shots !== undefined) {
+    await panel.scrollIntoViewIfNeeded()
+    await page.waitForTimeout(300)
+    // one capture per run (a second hangs in hidden runs: DF873)
+    await page.screenshot({ path: join(shots, 'df854-adjusted.png') })
+  }
   expect(dfyom.rendererErrors).toEqual([])
 })

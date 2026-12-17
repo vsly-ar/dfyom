@@ -250,7 +250,12 @@ function DeviationResult({
         <ul className={styles['deviationList']} aria-label={m.regions}>
           {result.regions.map((r, i) => {
             const op = opName(r.operationId)
-            const row = m.region(r.sign, L(r.maxDev), op)
+            // DF854: the walls cut off the nominal reference on purpose, named beside the value
+            const adjusted =
+              r.sizeAdjustment === undefined
+                ? undefined
+                : `${r.sizeAdjustment < 0 ? '−' : '+'}${L(Math.abs(r.sizeAdjustment))}`
+            const row = m.region(r.sign, L(r.maxDev), op, adjusted)
             const unexplained = r.cause === undefined && r.maxDev > UNEXPLAINED_MM
             const cause =
               r.cause !== undefined ? m.cause[r.cause] : unexplained ? m.unexplained : m.noCause
