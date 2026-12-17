@@ -167,6 +167,7 @@ export const ProfileGeometrySchema = z.object({
   side: z.enum(['outside', 'inside', 'on']),
   slotWidth: z.number(),
   depth: z.number().exactOptional(),
+  onZ: z.number().exactOptional(),
   throughDepth: z.number().exactOptional(),
   tabs: z.object({
     count: z.number(),
@@ -192,6 +193,7 @@ export const AnalyticPocketGeometrySchema = PocketGeometrySchema.extend({
 /** The generator input of `generateProfile` (v0.1 contours, outside / inside through). */
 export const AnalyticProfileGeometrySchema = ProfileGeometrySchema.omit({
   depth: true,
+  onZ: true,
   skin: true,
 }).extend({
   shape: AnalyticShapeSchema,

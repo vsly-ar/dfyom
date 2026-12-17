@@ -26,7 +26,7 @@ import { arc, line, regionArea, regionLoops, reverseLoop, signedArea } from '../
 import type { Loop, Region } from '../geometry/2d/model'
 import type { Region2dPort } from '../geometry/2d/port'
 import type { OperationGeometry, Vec2 } from '../geometry/model'
-import { pocketRegion, profileChain, shapeOutline } from '../geometry/outline'
+import { pocketRegion, profileLoops, shapeOutline } from '../geometry/outline'
 import { keepOutRegion, type KeepOut } from './keep-out'
 import { slotBand, type RegionProfileOperation } from './region-profile'
 import type { SetupWcs } from './wcs'
@@ -127,11 +127,13 @@ export function operationFootprint(
       return port.normalise([disc(o.center, o.diameter / 2)])
     case 'profile': {
       if (o.roughing === true) return Ok(undefined)
-      const { chain, closed } = profileChain(o)
+      // FR6: every outline
+      const { chains, closed } = profileLoops(o)
+      const chain = chains[0]!
       if (chain.elements.length === 0) return Ok(undefined)
       if (!closed) return port.offsetPath(chain, o.slotWidth / 2)
       return port
-        .normalise([ccw(chain)])
+        .normalise(chains.map(ccw))
         .andThen((L) =>
           o.side === 'outside'
             ? port.offset(L, -o.slotWidth)

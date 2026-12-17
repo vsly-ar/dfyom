@@ -7,7 +7,7 @@
 // Doc: docs/conventions/ui.md#tab-markers, docs/modes/design-v0.3.md#tabs-on-shapes
 import { toGeometryInput } from '../../../../core/design/geometry-input'
 import { localStock, type StockSize } from '../../../../core/geometry/face'
-import { profileChain } from '../../../../core/geometry/outline'
+import { profileChain, profileOutlines } from '../../../../core/geometry/outline'
 import { withoutReliefs } from '../../../../core/geometry/relief'
 import { resolveProfileTabs } from '../../../../core/geometry/tab-hold'
 import { chainLength, chainPointAt, closestOnChains } from '../../../../core/geometry/2d/measure'
@@ -72,12 +72,35 @@ export function profileTabs(
   return out
 }
 
+/**
+ * FR6: the tab centres the cut uses on every outline of `g` as distances along the outlines one
+ * after the other (as `tabs.positions` are entered): the count rule per outline with tabs off
+ * free sides moved (TB1), else as entered.
+ */
+function centresOf(g: ProfileGeometry, stock: StockSize): { centres: number[]; unheld: number[] } {
+  const entered = g.tabs.positions !== undefined
+  const centres: number[] = []
+  const unheld: number[] = []
+  let start = 0
+  for (const view of profileOutlines(g)) {
+    const length = chainLength(profileChain(view).chain)
+    const r = resolveProfileTabs(view, stock)
+    unheld.push(...r.unheld.map((i) => i + centres.length))
+    centres.push(...r.centres.map((c) => start + (entered ? c : mod(c, length))))
+    start += length
+  }
+  return { centres, unheld }
+}
+
 function tabsOf(g: ProfileGeometry, stock: StockSize): ProfileTabs {
-  const { chain, closed } = profileChain(g)
+  // FR6: several outlines are one chain, one after the other (tab positions run along it)
+  const { closed } = profileChain(g)
+  const chain: Loop = {
+    elements: profileOutlines(g).flatMap((view) => profileChain(view).chain.elements),
+  }
   const length = chainLength(chain)
   const entered = g.tabs.positions !== undefined
-  // the centres the cut uses: the count rule with tabs off free sides moved (TB1), else as entered
-  const centres = resolveProfileTabs(g, stock).centres.map((c) => (entered ? c : mod(c, length)))
+  const centres = centresOf(g, stock).centres
   return {
     chain,
     closed,
@@ -93,9 +116,7 @@ function tabsOf(g: ProfileGeometry, stock: StockSize): ProfileTabs {
         'positions' in tabs
           ? { ...g, tabs: { ...g.tabs, width: tabs.width, positions: [...tabs.positions] } }
           : { ...g, tabs: { ...omitPositions(g.tabs), width: tabs.width, count: tabs.count } }
-      const r = resolveProfileTabs(op, stock)
-      const fixed = 'positions' in tabs
-      return { centres: r.centres.map((c) => (fixed ? c : mod(c, length))), unheld: [...r.unheld] }
+      return centresOf(op, stock)
     },
   }
 }

@@ -9,7 +9,7 @@
 import { chainLength, chainPointAt, chainSampler } from '../geometry/2d/measure'
 import type { Region2dPort } from '../geometry/2d/port'
 import { localStock } from '../geometry/face'
-import { profileChain } from '../geometry/outline'
+import { profileChain, profileOutlines } from '../geometry/outline'
 import { resolveProfileTabs } from '../geometry/tab-hold'
 import { unapplyPlacement, type Vec2 } from '../geometry/model'
 import { bedPatternMm, bedPitch, type BedHole } from '../library/bed'
@@ -1027,10 +1027,14 @@ function tabFindings(
       // an onion skin holds it: no tabs are built
       if (g?.kind !== 'profile' || g.roughing === true || g.skin !== undefined) continue
       const map = faceToSetup(plan, leader, g.direction)
-      const { chain, closed } = profileChain(g)
-      if (map === undefined || !closed) continue
       const face = localStock(g.direction ?? '+z', input.stock)
-      for (const centre of resolveProfileTabs(g, face).centres) {
+      // FR6: the tabs of every outline
+      const tabs = profileOutlines(g).flatMap((view) => {
+        const { chain, closed } = profileChain(view)
+        return closed ? resolveProfileTabs(view, face).centres.map((c) => ({ chain, c })) : []
+      })
+      if (map === undefined) continue
+      for (const { chain, c: centre } of tabs) {
         const p = chainPointAt(chain, centre, true)
         if (p.isErr()) continue
         const along = map(p.unwrap().point)[i]
@@ -1072,19 +1076,22 @@ export function freesProfileInTile(
   if (g?.kind !== 'profile') return true
   const map = faceToSetup(plan, setup, g.direction)
   if (map === undefined) return true
-  const { chain, closed } = profileChain(g)
-  const at = chainSampler(chain, closed)
-  const length = chainLength(chain)
-  const n = Math.max(8, Math.ceil(length))
   const i = axisIndex(t.axis)
   let lo = Infinity
   let hi = -Infinity
-  for (let k = 0; k <= n; k++) {
-    const p = at((k * length) / n)
-    if (p.isErr()) continue
-    const v = map(p.unwrap().point)[i]
-    lo = Math.min(lo, v)
-    hi = Math.max(hi, v)
+  // FR6: every outline of the profile
+  for (const view of profileOutlines(g)) {
+    const { chain, closed } = profileChain(view)
+    const at = chainSampler(chain, closed)
+    const length = chainLength(chain)
+    const n = Math.max(8, Math.ceil(length))
+    for (let k = 0; k <= n; k++) {
+      const p = at((k * length) / n)
+      if (p.isErr()) continue
+      const v = map(p.unwrap().point)[i]
+      lo = Math.min(lo, v)
+      hi = Math.max(hi, v)
+    }
   }
   if (lo > hi) return true
   const from = t.index === 0 ? -Infinity : tileBoundary(t, t.index - 1)

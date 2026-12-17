@@ -20,7 +20,7 @@ import type { Region2dPort } from './2d/port'
 import { keepable, trapCount } from './2d/traps'
 import { Ok, type AppResult } from '../../shared/result'
 import { outlinesPart, type OperationGeometry, type StockGeometry, type Vec2 } from './model'
-import { profileChain } from './outline'
+import { profileLoops } from './outline'
 
 /** Where a face's material is waste (face frame of one direction). */
 export interface FaceWaste {
@@ -62,14 +62,17 @@ export function faceWaste(
     if (o.kind !== 'profile' || o.roughing === true || !outlinesPart(o) || o.side === 'on') continue
     const from = o.direction ?? '+z'
     if (from !== direction && from !== OPPOSITE[direction]) continue
-    const { chain, closed } = profileChain(o)
-    if (!closed || chain.elements.length === 0) continue
-    const loop =
-      from === direction
-        ? chain
-        : mapRegion(asRegion(chain), frameMap(from, direction, stock)).pieces[0]!.outer
-    // counter-clockwise, so `normalise` reads it as an outer loop
-    ;(o.side === 'outside' ? outs : ins).push(signedArea(loop) < 0 ? reverseLoop(loop) : loop)
+    // FR6: every outline bounds a part
+    const { chains, closed } = profileLoops(o)
+    for (const chain of chains) {
+      if (!closed || chain.elements.length === 0) continue
+      const loop =
+        from === direction
+          ? chain
+          : mapRegion(asRegion(chain), frameMap(from, direction, stock)).pieces[0]!.outer
+      // counter-clockwise, so `normalise` reads it as an outer loop
+      ;(o.side === 'outside' ? outs : ins).push(signedArea(loop) < 0 ? reverseLoop(loop) : loop)
+    }
   }
   if (outs.length === 0 && ins.length === 0) return undefined
   // a part cut out inside another part's opening is part again, not that opening's slug

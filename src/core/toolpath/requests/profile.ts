@@ -10,11 +10,11 @@ import {
   type OperationGeometry,
   type StockGeometry,
 } from '../../geometry/model'
-import { profileChain } from '../../geometry/outline'
+import { profileChain, profileOutlines } from '../../geometry/outline'
 import { resolveProfileTabs, tabOutline } from '../../geometry/tab-hold'
 import type { DerivedPass, PassOfType } from '../../plan/passes/model'
 import type { RegionProfileOperation } from '../region-profile'
-import type { GeneratorRequest } from '../request'
+import type { GeneratorRequest, SingleRequest } from '../request'
 import { milling, single, type RequestContext } from './context'
 import { paramsOf, wallsOf } from './params'
 import { widenedSlot, type WidenKept } from '../widen-slot'
@@ -48,14 +48,16 @@ export function regionProfileOperation(
   const through = op.depth === undefined
   const tabbed = closed && through
   const relieved = tabbed && op.relief !== undefined && op.relief.corners.length > 0
+  // FR6: a blind profile on a floor starts there (its depth below the face less the floor's)
+  const onZ = op.onZ ?? 0
   return {
     chain,
     closed,
     side: op.side,
     slotWidth: op.slotWidth,
-    onZ: 0,
+    onZ,
     // a through cut: the material left under the slot (DF50), else the stock extent
-    depth: op.depth ?? op.throughDepth ?? stock.thickness,
+    depth: (op.depth ?? op.throughDepth ?? stock.thickness) + onZ,
     through,
     tabs: {
       positions: tabbed ? [...resolveProfileTabs(op, stock).centres] : [],
@@ -114,8 +116,11 @@ export function profileRequest(
   )
   if (params.isErr()) return Err(params.unwrapErr())
   const { s, w } = params.unwrap()
-  return single(ctx, 'profile').andThen((op) =>
-    milling(pass, passes, ctx.id, ctx.tool).andThen((c): AppResult<GeneratorRequest> => {
+  return single(ctx, 'profile').andThen((op) => {
+    // FR6: a profile of several outlines cuts one after the other, each part to full depth
+    const outlines = profileOutlines(op)
+    if (outlines.length > 1) return outlineGroup(ctx, pass, passes, outlines)
+    return milling(pass, passes, ctx.id, ctx.tool).andThen((c): AppResult<GeneratorRequest> => {
       const strategy = {
         entry: s.entry,
         rampAngle: s.rampAngle,
@@ -190,6 +195,28 @@ export function profileRequest(
           },
         ],
       })
-    }),
-  )
+    })
+  })
+}
+
+/**
+ * FR6: the request of a profile of several outlines: one part per outline (`profileOutlines`), in
+ * region order, as a clone group's instances are (each from and back to clearance).
+ * Doc: docs/modes/design-v0.3.md#outlines-and-floors-fr6
+ */
+function outlineGroup(
+  ctx: RequestContext,
+  pass: PassOfType<'profile' | 'clear'>,
+  passes: readonly DerivedPass[],
+  outlines: readonly Extract<OperationGeometry, { kind: 'profile' }>[],
+): AppResult<GeneratorRequest> {
+  const parts: SingleRequest[] = []
+  for (const outline of outlines) {
+    const r = profileRequest({ ...ctx, targets: [outline] }, pass, passes)
+    if (r.isErr()) return r
+    const one = r.unwrap()
+    if (one.kind === 'group') parts.push(...one.parts)
+    else parts.push(one)
+  }
+  return Ok({ kind: 'group', parts, operationIds: parts.map(() => outlines[0]!.id) })
 }

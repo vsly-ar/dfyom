@@ -20,7 +20,7 @@ import type { SplitDTO } from '../part.dto'
 import { toGeometryInput } from '../geometry-input'
 import { operationTools } from '../tool-choice'
 import { baseOf, isFrozenRecord } from '../frozen-memo'
-import { chainPoints, EPS, regionBounds, splitNumbers } from './layout'
+import { chainPoints, EPS, outlinesOf, regionBounds, splitNumbers } from './layout'
 import { materialAt, removals } from './removals'
 import { dowelFindings, dowelNumbers } from './dowels'
 import { keyPoint, type Key } from './keys'
@@ -222,13 +222,23 @@ function geometricDfm(
   const W = loaded.stock.width.canonical
   const T = loaded.stock.thickness.canonical
   const outline = layout.footprint.outline
+  // FR6: a profile of several outlines is named (a split takes a part of one outline)
+  const several = loaded.part.operations.find(
+    (op, i) =>
+      op.kind === 'profile' &&
+      op.side === 'outside' &&
+      op.depth.isNone() &&
+      outlinesOf(geometry[i]) > 1,
+  )
   if (outline === undefined)
     out.push(
       splitFinding(
         id,
         'noOutline',
         'warning',
-        'The part has no through outline profile: the pieces are cut along the stock edges. Add the outline first.',
+        several === undefined
+          ? 'The part has no through outline profile: the pieces are cut along the stock edges. Add the outline first.'
+          : `${several.name} cuts ${outlinesOf(geometry[loaded.part.operations.indexOf(several)])} outlines: a split takes a part of one outline, so the pieces are cut along the stock edges.`,
       ),
     )
   const anyCut = split.lines.length + nums.levels.length > 0

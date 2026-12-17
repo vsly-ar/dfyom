@@ -29,7 +29,7 @@ import {
   loopChamferEdgeLoops,
   loopChamferRegion,
   pocketRegion,
-  profileChain,
+  profileLoops,
   shapeOutline,
 } from '../geometry/outline'
 import { sectionIn, stockBoxIn } from '../geometry/plane'
@@ -148,19 +148,19 @@ function faceArea(g: OperationGeometry, tool: CutTool): FaceArea | undefined {
     }
     case 'profile': {
       if (g.roughing === true) return undefined
-      const { chain, closed } = profileChain(g)
-      if (chain.elements.length === 0) return undefined
+      // FR6: every outline of the profile
+      const { chains, closed, region } = profileLoops(g)
+      if (chains.every((c) => c.elements.length === 0)) return undefined
       const s = g.slotWidth
-      const region: Region = { pieces: [{ outer: chain, holes: [] }] }
       const distance =
         !closed || g.side === 'on'
-          ? toChains([chain], s / 2)
+          ? toChains(chains, s / 2)
           : g.side === 'outside'
-            ? alongEdge(region, [chain], 0, s)
-            : alongEdge(region, [chain], s, 0)
+            ? alongEdge(region, chains, 0, s)
+            : alongEdge(region, chains, s, 0)
       return {
         distance,
-        bounds: grown(boundsOf([chain]), closed && g.side === 'inside' ? 0 : s),
+        bounds: grown(boundsOf(chains), closed && g.side === 'inside' ? 0 : s),
         depth: flat(g.depth ?? Infinity),
       }
     }

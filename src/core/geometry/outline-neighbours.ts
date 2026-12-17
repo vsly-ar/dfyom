@@ -22,7 +22,7 @@ import { chainLength, chainSampler, closestOnChains, regionContains } from './2d
 import { chainBounds, signedArea, type Bounds2, type Loop } from './2d/model'
 import { localStock, type Direction } from './face'
 import { outlinesPart, type OperationGeometry, type StockGeometry, type Vec2 } from './model'
-import { profileChain } from './outline'
+import { profileChain, profileOutlines } from './outline'
 import { generalTabBands } from './tab-bands'
 import { tabOutline } from './tab-hold'
 
@@ -180,13 +180,16 @@ export function neighbourFindings(
   const byFace = new Map<Direction, Outline[]>()
   for (const g of operations) {
     if (!isOutline(g) || skip?.has(g.id) === true) continue
-    const o = outlineOf(g, stock)
-    if (o === undefined) continue
-    const d = g.direction ?? '+z'
-    byFace.set(d, [
-      ...(byFace.get(d) ?? []),
-      { ...o, reach: Math.max(o.slotWidth, reachOf?.(g.id) ?? 0) },
-    ])
+    // FR6: each outline of a profile is a part of its own
+    for (const view of profileOutlines(g)) {
+      const o = outlineOf(view, stock)
+      if (o === undefined) continue
+      const d = g.direction ?? '+z'
+      byFace.set(d, [
+        ...(byFace.get(d) ?? []),
+        { ...o, reach: Math.max(o.slotWidth, reachOf?.(g.id) ?? 0) },
+      ])
+    }
   }
   const out: NeighbourFinding[] = []
   for (const list of byFace.values())

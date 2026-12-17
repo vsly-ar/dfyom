@@ -11,7 +11,7 @@ import { regionLoops, type Region } from '../geometry/2d/model'
 import { hatch, hatchRows, type Segment } from '../geometry/hatch'
 import { flattenLine, lineChains } from '../geometry/line'
 import type { PartGeometryInput, Vec2 } from '../geometry/model'
-import { pocketRegion, profileChain, shapeOutline } from '../geometry/outline'
+import { pocketRegion, profileLoops, shapeOutline } from '../geometry/outline'
 import { flattenLoop } from '../geometry/prism'
 import type { Laser, LaserPreset } from '../library/laser'
 import { Quantity } from '../quantity/quantity'
@@ -126,10 +126,13 @@ export function laserDrawing(
         path(l.closed ? flat.slice(0, -1) : flat, l.closed)
       }
     else if (g.kind === 'profile') {
-      const { chain, closed } = profileChain(g)
-      if (chain.elements.length === 0) continue
-      const ring = flattenLoop(chain, 'shrink').points
-      path(closed ? ring : [...ring, chain.elements.at(-1)!.b], closed)
+      // FR6: every outline
+      const { chains, closed } = profileLoops(g)
+      for (const chain of chains) {
+        if (chain.elements.length === 0) continue
+        const ring = flattenLoop(chain, 'shrink').points
+        path(closed ? ring : [...ring, chain.elements.at(-1)!.b], closed)
+      }
     } else if (g.kind === 'mark')
       // DF234 LZ7: its outlines and paths traced, or its areas hatched (docs/modes/design-mark.md#plan)
       for (const s of g.shapes) {

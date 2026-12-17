@@ -131,7 +131,7 @@ Results are cached per (definition hash, placement): commands, the geometry mapp
 
 - A closed `path` that crosses itself is refused (`shapeSelfIntersects`), not repaired: which side is "inside" is the user's intent. SVG import repairs instead and says so in the report (`fill-rule` decides).
 - Shape quantities are formulas over **stock faces only** (`stock.side[1].x - 10`), not over operation surfaces: shapes are resolved before and independently of operations, so a shape can never depend on an operation that places it (K2).
-- A boolean result with several disjoint outer loops is valid for a pocket (several pockets in one) and refused for a profile (`profileOneLoop`).
+- A boolean result with several disjoint outer loops is valid for a pocket (several pockets in one) and for an outside profile (FR6: one part per outline, [design-v0.3.md](../modes/design-v0.3.md#outlines-and-floors-fr6)); an inside profile or groove refuses it (`profileOneLoop`).
 
 ## Geometry for shape operations
 

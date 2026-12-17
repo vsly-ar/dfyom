@@ -62,7 +62,7 @@ import { planeLocal } from './plane'
 import { reliefTakes } from './relief'
 import { thinReliefs } from './relief-checks'
 import { rectangleCorners, rectangleWallCorner } from './open-sides'
-import { pocketRegion, profileChain, regionPocket } from './outline'
+import { pocketRegion, profileChain, profileOutlines, regionPocket } from './outline'
 import { SHAPE_CHORD_BUDGET, shapeChords } from './shape-solids'
 import { fittingTabs, slotCovers, tabGaps } from './tab-gaps'
 import { resolveProfileTabs } from './tab-hold'
@@ -233,6 +233,26 @@ function whollyInWaste(
   return hole !== undefined && waste.holds(hole)
 }
 
+/**
+ * FR6: the warnings of a profile of several outlines checked one outline at a time
+ * (`profileOutlines`), one of each code and parameter (the first outline's that has it); any other
+ * operation's as `check` gives them.
+ */
+function perOutline(
+  op: OperationGeometry,
+  check: (op: OperationGeometry) => DfmWarning[],
+): DfmWarning[] {
+  const views = op.kind === 'profile' ? profileOutlines(op) : [op]
+  if (views.length === 1) return check(op)
+  const seen = new Set<string>()
+  return views.flatMap(check).filter((w) => {
+    const key = `${w.code}\0${w.operation ?? ''}\0${w.parameter ?? ''}`
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+}
+
 /** Every parameter and tool warning of the part, in operation order. */
 export function parameterChecks(
   input: PartGeometryInput,
@@ -247,7 +267,10 @@ export function parameterChecks(
     if (!wastes.has(d)) wastes.set(d, faceWaste(input.operations, d, input.stock, options.region2d))
     return wastes.get(d)
   }
-  const perOperation = input.operations.flatMap((op): DfmWarning[] => {
+  const perOperation = input.operations.flatMap((whole) => perOutline(whole, checkOne))
+  return [...perOperation, ...setups(input), ...neighbourWarnings(input)]
+
+  function checkOne(op: OperationGeometry): DfmWarning[] {
     // SM-10b: on a user plane, checked in the plane's frame against its section of the stock
     // (no waste: through profiles stand on axis faces)
     if (op.plane !== undefined) {
@@ -266,8 +289,7 @@ export function parameterChecks(
     return whollyInWaste(op, waste, input.stock, options.region2d)
       ? found.filter((w) => !wasteSilent(w))
       : found
-  })
-  return [...perOperation, ...setups(input), ...neighbourWarnings(input)]
+  }
 
   function operationChecks(
     op: OperationGeometry,
@@ -330,6 +352,7 @@ export function parameterChecks(
         return markChecks(op, input.operations, input.stock, options.region2d)
       case 'profile':
         return [
+          // FR6: an outline of several (`perOutline`) is no operation of the input
           ...(roughing
             ? []
             : isAnalyticOperation(op)

@@ -8,7 +8,7 @@ import { BoxGrid, growBox } from './2d/box-grid'
 import { quarterPoints } from './2d/circle'
 import { arc, chainBounds, regionLoops, type Element, type Region } from './2d/model'
 import type { OperationGeometry, StockGeometry, Vec2 } from './model'
-import { pocketRegion, profileChain, shapeOutline } from './outline'
+import { pocketRegion, profileLoops, shapeOutline } from './outline'
 import { outsideRelief, reliefSense, type CornerRelief } from './relief'
 
 /** A relief too near to something: the wall left (mm, 0 = none) and what is behind it. */
@@ -52,10 +52,10 @@ function cutOf(o: OperationGeometry): Cut | undefined {
     }
   }
   if (o.kind === 'profile' && o.roughing !== true) {
-    const { chain, closed } = profileChain(o)
-    const elements = chain.elements
+    // FR6: every outline
+    const { chains, closed, region } = profileLoops(o)
+    const elements = chains.flatMap((c) => c.elements)
     if (o.side === 'on' || !closed) return { elements, reach: o.slotWidth / 2 }
-    const region: Region = { pieces: [{ outer: chain, holes: [] }] }
     return { elements, reach: 0, air: (p) => regionContains(region, p) === (o.side === 'inside') }
   }
   if (o.kind !== 'drilling') return undefined

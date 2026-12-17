@@ -34,6 +34,7 @@ import { roundRadiusHolds } from './round'
 import { circleThrough, INLINE_MIN_LENGTH } from './line-inline'
 import type { Vec2 } from '../geometry/model'
 import { slotCoversOpening, STOCK_TOP, SurfaceTable, type SurfaceEntry } from './surfaces'
+import { floorStart } from './floor-start'
 
 const ZERO = Rational.ZERO
 const HALF = Rational.create(1n, 2n).unwrap()
@@ -72,7 +73,21 @@ class Checker {
 export interface ShapeFacts {
   readonly open: boolean
   readonly loops?: number
+  /**
+   * The length of its loop or path (mm); FR6: of a region of several outlines, their lengths
+   * added in region order (what tab positions are measured along).
+   */
   readonly length?: number
+  /** FR6: the outer loops' lengths in region order (one per outline); absent = one loop. */
+  readonly outlines?: readonly number[]
+  /** FR6: holes of the region (loops inside an outline). */
+  readonly holes?: number
+  /**
+   * FR6: a blind profile on a floor: the area (mm²) of its slot band that lies off that floor
+   * (`design/floor-start.ts`); absent when it stands on a face or the port is missing. Set for
+   * every shape kind, so factsOf merges it into a v0.1 shape's facts.
+   */
+  readonly offFloor?: number
 }
 
 /** Facts of the named shapes by operation id. */
@@ -80,9 +95,19 @@ export type ShapeFactsTable = ReadonlyMap<string, ShapeFacts>
 
 /** Facts of any shape: v0.1 shapes (rotated too) are one closed loop of a known perimeter. */
 function factsOf(op: { id: string; shape: Shape }, table?: ShapeFactsTable): ShapeFacts {
-  if (op.shape.kind !== 'named') return { open: false, loops: 1, length: shapePerimeter(op.shape) }
-  return table?.get(op.id) ?? { open: false }
+  const own = table?.get(op.id)
+  if (op.shape.kind !== 'named')
+    return {
+      open: false,
+      loops: 1,
+      length: shapePerimeter(op.shape),
+      ...(own?.offFloor === undefined ? {} : { offFloor: own.offFloor }),
+    }
+  return own ?? { open: false }
 }
+
+/** FR6: slot band area off its floor (mm²) that still counts as on it (offset round-off). */
+const OFF_FLOOR_AREA = 0.01
 
 /**
  * Shape size > 0 and 0 ≤ cornerRadius ≤ min(length, width)/2 (= with Round, `roundRadius`);
@@ -293,8 +318,21 @@ function checkTabPositions(
     })
   })
   if (!inside || positions.length < 2) return
-  const sorted = positions.map((p) => p.canonical).sort((a, b) => a - b)
-  const gaps = sorted.map((s, i) => (i + 1 < sorted.length ? sorted[i + 1]! : sorted[0]! + L) - s)
+  // FR6: positions run along the outlines one after the other; each outline is its own loop
+  const lengths = facts.outlines ?? [L]
+  const gaps: number[] = []
+  let start = 0
+  for (const len of lengths) {
+    const sorted = positions
+      .map((p) => p.canonical)
+      .filter((p) => p >= start && p < start + len)
+      .sort((a, b) => a - b)
+    sorted.forEach((s, i) =>
+      gaps.push((i + 1 < sorted.length ? sorted[i + 1]! : sorted[0]! + len) - s),
+    )
+    start += len
+  }
+  if (gaps.length === 0) return
   const min = Math.min(...gaps)
   c.check(min >= width, 'tabs.positions', 'tabsOverlap', 'tabs must not overlap along the loop', {
     min: width,
@@ -348,23 +386,34 @@ export function operationIssues(
 ): Issue[] {
   const c = new Checker()
   const op = ops[index]!
-  // a facing or profile starts from a stock face (design-v0.2.md decision 10)
+  // a facing or profile starts from a stock face (design-v0.2.md decision 10); FR6: a blind
+  // profile may start on a pocket's or a whole-face facing's floor (floorStarts)
+  const floors = op.kind === 'profile' && op.depth.isSome() && op.skin === undefined
   const stockOnly = op.kind === 'facing' || op.kind === 'profile'
-  const targets = table.before(index).filter((e) => e.onTarget && (!stockOnly || e.owner < 0))
+  const targets = table
+    .before(index)
+    .filter(
+      (e) =>
+        e.onTarget && (!stockOnly || e.owner < 0 || (floors && floorStart(ops, e) !== undefined)),
+    )
   const on = targets.find((e) => e.id === op.on)
   // DF138 F4: a facing or profile on an earlier floor gets the next step (its stock face and the
   // floor's depth to add)
   const floor = on === undefined ? table.before(index).find((e) => e.id === op.on) : undefined
   const face = floor && targets.find((e) => e.owner < 0 && e.direction === floor.direction)
   const below = floor === undefined ? 0 : Math.round(-floor.faceZ.toNumber() * 1000) / 1000
+  const faces = targets.filter((e) => e.owner < 0).map((e) => e.id)
   c.check(
     on !== undefined,
     'on',
     'onSurface',
     stockOnly
-      ? face !== undefined
-        ? `must be a stock face (${targets.map((e) => e.id).join(', ')}): a ${op.kind} starts from the stock; use on ${face.id} and add ${op.on}'s depth below it (${below} mm) to depth`
-        : `must be a stock face (${targets.map((e) => e.id).join(', ')})`
+      ? op.kind === 'profile' && floor !== undefined && floorStart(ops, floor) !== undefined
+        ? // FR6: a through cut, its tabs and an onion skin stand on a stock face
+          `must be a stock face (${faces.join(', ')}): only a blind profile starts on a floor; give it a depth, or use on ${face?.id ?? faces[0]} and add ${op.on}'s depth below it (${below} mm) to depth`
+        : face !== undefined
+          ? `must be a stock face${floors ? " or a pocket's floor" : ''} (${targets.map((e) => e.id).join(', ')}): a ${op.kind} starts from the stock; use on ${face.id} and add ${op.on}'s depth below it (${below} mm) to depth`
+          : `must be a stock face${floors ? " or a pocket's floor" : ''} (${targets.map((e) => e.id).join(', ')})`
       : 'must be a stock face or a floor or tab top of an earlier operation',
     { allowed: targets.map((e) => e.id), actual: op.on },
   )
@@ -498,14 +547,41 @@ export function operationIssues(
       c.check(groove || !facts.open, 'side', 'openNeedsOn', 'an open path is cut on its line', {
         allowed: ['on'],
       })
-      c.check(
-        facts.loops === undefined || facts.loops === 1,
-        'shape',
-        'profileOneLoop',
-        'a profile cuts one loop: use a pocket for a shape with holes or several pieces',
-        { actual: facts.loops },
-      )
+      // FR6: an outside profile cuts every outline of its shape (each one part); holes would be
+      // cut in the same go as the outline that frees the part, so they are refused
+      const outlines = facts.outlines?.length ?? 1
+      if (op.side === 'outside')
+        c.check(
+          (facts.holes ?? 0) === 0,
+          'shape',
+          'profileOneLoop',
+          'an outside profile cuts outlines only: cut the holes with an inside profile',
+          { actual: facts.loops },
+        )
+      else
+        c.check(
+          facts.loops === undefined || facts.loops === 1,
+          'shape',
+          'profileOneLoop',
+          `${op.side === 'on' ? 'a groove' : 'an inside profile'} cuts one loop: use a pocket for a shape with holes or several pieces`,
+          { actual: facts.loops },
+        )
       checkReliefs(c, op.reliefs, !groove)
+      c.check(
+        op.reliefs === undefined || outlines === 1,
+        'reliefs',
+        'reliefsOneOutline',
+        'corner reliefs need a shape of one outline',
+        { actual: outlines },
+      )
+      // FR6: a blind profile on a floor: its slot band lies on that floor
+      c.check(
+        facts.offFloor === undefined || facts.offFloor <= OFF_FLOOR_AREA,
+        'on',
+        'slotOffFloor',
+        `the slot reaches past ${op.on} (${Math.round((facts.offFloor ?? 0) * 100) / 100} mm²): the tool would enter full material from the side; move the outline onto the floor or start on a stock face`,
+        { actual: facts.offFloor ?? 0, max: OFF_FLOOR_AREA },
+      )
       const blind = op.depth.isSome()
       if (blind) {
         // any side may stop at a depth: a blind groove (`on`) or a step (DF53,
@@ -514,6 +590,9 @@ export function operationIssues(
         // DF407: on a plane, the material below the profile's own footprint (as a pocket's)
         if (c.positive(depth, 'depth') && on?.plane !== undefined)
           checkAboveBottom(c, 'depth', on, depth, footprintExtent(table, on, op.shape, T.exact))
+        // FR6: on a floor, the material below it
+        else if (depth.canonical > 0 && on !== undefined && on.owner >= 0)
+          checkAboveBottom(c, 'depth', on, depth, T.exact)
         else if (depth.canonical > 0)
           c.check(
             depth.exact.compare(T.exact) < 0,
@@ -567,7 +646,8 @@ export function operationIssues(
         facts.length !== undefined &&
         !slotCoversOpening(op)
       ) {
-        const perimeter = facts.length
+        // FR6: each outline takes `count` tabs: the shortest must hold them
+        const perimeter = facts.outlines === undefined ? facts.length : Math.min(...facts.outlines)
         c.check(
           count.canonical * op.tabs.width.canonical < perimeter,
           'tabs.width',

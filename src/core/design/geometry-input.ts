@@ -44,7 +44,7 @@ import { numberRegion, orientPath, orientRegion } from '../geometry/2d/place'
 import { chainLength, chainPointAt } from '../geometry/2d/measure'
 import { regionLoops, reverseLoop, signedArea, type Loop } from '../geometry/2d/model'
 import type { ChamferWall } from '../geometry/wall-chamfer'
-import { loopChamferRegion, profileChain, shapeOutline } from '../geometry/outline'
+import { loopChamferRegion, profileChain, profileOutlines, shapeOutline } from '../geometry/outline'
 import { stockCornerPoint, stockEdgeLeft } from '../geometry/stock-edge'
 import { resolveProfileTabs } from '../geometry/tab-hold'
 import type { Stock } from '../library/stock'
@@ -504,6 +504,8 @@ function operationGeometry(
     case 'profile': {
       const bare = shapeGeometry(op.shape, shapes, port, ctx.cut)
       if (bare.isErr()) return Err(bare.unwrapErr())
+      // FR6: a blind profile on an earlier floor starts there; its depth stays below the face
+      const floorZ = on.owner >= 0 && on.plane === undefined ? on.faceZ.toNumber() : 0
       // v0.3 fields only when set, so v0.2 inputs (and their hashes) stay byte-identical
       return relieved(op, bare.unwrap(), needsPort, ctx.snapshots).map((outline) => ({
         kind: 'profile',
@@ -512,7 +514,8 @@ function operationGeometry(
         ...outline,
         side: op.side,
         slotWidth: op.slotWidth.canonical,
-        ...(op.depth.isSome() ? { depth: op.depth.unwrap().canonical } : {}),
+        ...(op.depth.isSome() ? { depth: op.depth.unwrap().canonical - floorZ } : {}),
+        ...(floorZ === 0 ? {} : { onZ: floorZ }),
         ...skinFields(op, localStock(on.direction, stockSize(ctx.stock)).thickness),
         tabs: {
           // the kept tab settings of a skinned profile are not built
@@ -930,13 +933,16 @@ function bottomTabs(
   const g = built.find((o) => o.id === edgeId)
   const d = stockFaceDirection(edgeOn)
   if (g?.kind !== 'profile' || d === undefined || g.tabs.count === 0) return []
-  const { chain } = profileChain(g)
-  const length = chainLength(chain)
-  if (!(length > 0)) return []
   const local = localStock(d, stockSize(stock))
-  return resolveProfileTabs(g, local).centres.flatMap((c) => {
-    const p = chainPointAt(chain, ((c % length) + length) % length, true)
-    return p.isOk() ? [{ at: flipPoint(f, p.unwrap().point), width: g.tabs.width }] : []
+  // FR6: the tabs of every outline
+  return profileOutlines(g).flatMap((view) => {
+    const { chain } = profileChain(view)
+    const length = chainLength(chain)
+    if (!(length > 0)) return []
+    return resolveProfileTabs(view, local).centres.flatMap((c) => {
+      const p = chainPointAt(chain, ((c % length) + length) % length, true)
+      return p.isOk() ? [{ at: flipPoint(f, p.unwrap().point), width: g.tabs.width }] : []
+    })
   })
 }
 

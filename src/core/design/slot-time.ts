@@ -14,7 +14,7 @@ import { regionArea, reverseLoop, signedArea } from '../geometry/2d/model'
 import type { Region2dPort } from '../geometry/2d/port'
 import { parameterChecks } from '../geometry/dfm'
 import type { OperationGeometry, PartGeometryInput } from '../geometry/model'
-import { profileChain } from '../geometry/outline'
+import { profileLoops } from '../geometry/outline'
 import { machineLimits } from '../feeds-speeds/suggest'
 import type { Machine } from '../library/machine'
 import { Tool } from '../library/tool'
@@ -175,9 +175,10 @@ function leavesStock(input: SlotTimeInput, base: number, width: number): boolean
 function touches(port: Region2dPort, input: SlotTimeInput, base: number, width: number): boolean {
   const g = input.geometry
   if (g.kind !== 'profile') return true
-  const { chain } = profileChain(g)
-  if (chain.elements.length === 0) return true
-  const loop = port.normalise([signedArea(chain) > 0 ? chain : reverseLoop(chain)])
+  // FR6: every outline
+  const { chains } = profileLoops(g)
+  if (chains[0]!.elements.length === 0) return true
+  const loop = port.normalise(chains.map((c) => (signedArea(c) > 0 ? c : reverseLoop(c))))
   if (loop.isErr()) return true
   const band = (w: number) => port.offset(loop.unwrap(), -w)
   const narrow = band(base)

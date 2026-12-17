@@ -72,7 +72,17 @@ export function chainPath(v: FlatView, elements: readonly Element[], closed: boo
   const parts: string[] = []
   const first = toScreen(v, elements[0]!.a)
   parts.push(`M${f(first[0])} ${f(first[1])}`)
+  let start = elements[0]!.a
+  let end = start
   for (const e of elements) {
+    // FR6: a chain of several outlines one after the other: each its own (closed) subpath
+    if (Math.hypot(e.a[0] - end[0], e.a[1] - end[1]) > 1e-6) {
+      if (closed && Math.hypot(end[0] - start[0], end[1] - start[1]) <= 1e-6) parts.push('Z')
+      const m = toScreen(v, e.a)
+      parts.push(`M${f(m[0])} ${f(m[1])}`)
+      start = e.a
+    }
+    end = e.b
     const b = toScreen(v, e.b)
     if (e.kind === 'line') {
       parts.push(`L${f(b[0])} ${f(b[1])}`)
