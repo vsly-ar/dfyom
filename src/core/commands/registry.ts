@@ -55,6 +55,7 @@ import type {
 } from './define'
 import { projectApply, projectPendingGet } from './apply'
 import { projectSave, projectSettingsUpdate } from '../project/commands'
+import { VARIABLE_COMMANDS, VARIABLE_QUERIES } from '../design/variable-commands'
 import { toolpathApplyJob } from '../toolpath/apply-job'
 import { toolpathGenerateJob, toolpathGet } from '../toolpath/generate'
 import { planExport } from '../post/plan-export'
@@ -92,6 +93,7 @@ export const BUILTIN_QUERIES: readonly QueryDef[] = [
 export const PROJECT_COMMANDS: readonly AnyCommand[] = [
   projectSave,
   projectSettingsUpdate,
+  ...VARIABLE_COMMANDS,
   ...DESIGN_COMMANDS,
   ...DESIGN_TOOL_COMMANDS,
   ...SHAPE_COMMANDS,
@@ -115,6 +117,7 @@ export const PROJECT_COMMANDS: readonly AnyCommand[] = [
   ...RUN_COMMANDS,
 ]
 export const PROJECT_QUERIES: readonly AnyQueryDef[] = [
+  ...VARIABLE_QUERIES,
   ...DESIGN_QUERIES,
   designMeasure,
   ...DESIGN_TOOL_QUERIES,

@@ -8,6 +8,7 @@ import type { FeedsLevel } from '../../../../core/library/machine.dto'
 import { disabledState, unitOfOperation } from '../../../../core/design/disabled'
 import type { OperationKind, PartDTO, UserPlaneDTO } from '../../../../core/design/part.dto'
 import { SurfaceTable } from '../../../../core/design/surfaces'
+import { VariableTable } from '../../../../core/design/variables'
 import type { Direction, StockSize } from '../../../../core/geometry/face'
 import type { Placement } from '../../../../core/geometry/model'
 import { loadPlanDTO, type LoadedPlan } from '../../../../core/plan/plan'
@@ -117,9 +118,12 @@ export function planPart(doc: ProjectDoc, plan: PlanDTO): DesignPart {
   const hit = partCache.get(plan)
   if (hit !== undefined) return hit
   const r = loadedPlanOf(doc, plan)
+  // FR7: the plan's own copy of the variables
+  const variables = VariableTable.fromDTO(plan.design.variables).unwrapOr(VariableTable.EMPTY)
   const loaded =
     r !== undefined
       ? {
+          variables,
           dto: plan.design.part,
           part: r.part,
           stock: r.stock,
@@ -133,6 +137,7 @@ export function planPart(doc: ProjectDoc, plan: PlanDTO): DesignPart {
     units: doc.unitSystem,
     dto: plan.design.part,
     loaded,
+    variables,
     table:
       loaded === undefined
         ? undefined

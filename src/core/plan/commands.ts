@@ -31,6 +31,7 @@ import {
 import { standingSkins } from '../design/already-cut'
 import { checkDisabledList } from '../design/disabled'
 import { fieldContext, partFromDTO } from '../design/operation'
+import { VariableTable } from '../design/variables'
 import { OperationIdSchema, PartIdSchema } from '../design/part.dto'
 import { ItemIdSchema, NAME_MAX, type LibraryItemKind } from '../library/item'
 import type { LibraryItem } from '../library/library-item'
@@ -714,9 +715,19 @@ const designOperationUpdate = defineCommand({
     const loaded = loadedFor(draft, planId, where)
     if (loaded.isErr()) return loaded
     const l = loaded.unwrap()
+    // FR7: formulas read the plan's own copy of the variables
+    const variables = VariableTable.fromDTO(l.dto.design.variables)
+    if (variables.isErr()) return Err(variables.unwrapErr().withContext(where))
     const ops = updateOperation(
       // plan-only edits work per owned operation (features.md § Plan): no feature checks here
-      { dto: l.dto.design.part, part: l.part, stock: l.stock, units: l.units, features: [] },
+      {
+        dto: l.dto.design.part,
+        part: l.part,
+        stock: l.stock,
+        units: l.units,
+        features: [],
+        variables: variables.unwrap(),
+      },
       operationId,
       params,
       where,

@@ -120,26 +120,21 @@ const WORKHOLDING_VALUES_HELP =
   'Per type: toeClamp width, length (toe to heel), top (over stock top), gripMin, gripMax, stud; vise jawWidth, jawThickness, jawHeight, maxOpening, soft; screw headDiameter, headHeight (over stock top), thread; block length, width, height; base baseType, sacrificial, thickness; surface surfaceType'
 
 /**
- * A machine's `laser` in words on the add tool (tools/list budget, llm-api.md#schemas); the full
- * schema validates and is served by dfyom://schema/library.machine.add.
+ * Fields set in Run or the Library window, hardly by an agent, in words on the add tool (DF234
+ * before LZ7: room in tools/list, llm-api.md#schemas); the full schema validates them and is served
+ * by dfyom://schema/library.machine.add. FR7 (proposal-fits-and-repeats.md#room-in-toolslist): the
+ * nested groups `probe`, `holder`, `bed` and `laser` point to `library.machine.get` (it lists a set
+ * group in full) and to the full schema; a refusal names the field it expects.
  */
-const LASER_HELP =
-  'Laser beside the spindle: name, power (W), wavelength (nm), spotSize?, offset? {x, y} (beam minus spindle axis), focusBelowNose?, focusDistance?, control? {maxS, minS}, wiring? sharedPwm/ownOutput, separateSignalConfirmed?, airAssist? M8/M7, pointer?, presets? [{name, power (30%), speed, passes, materialClass?, finish?, lineInterval?, angle?, zStepPerPass?, airAssist?}]'
-
-/**
- * Fields set in Run or the Library window, hardly by an agent, in words on the add tool as `laser`
- * (DF234 before LZ7: room in tools/list, llm-api.md#schemas); the full schema validates them.
- */
+const AS_GET = 'As library.machine.get shows; in full at dfyom://schema/library.machine.add'
 const MACHINE_FIELDS_HELP = {
-  probe:
-    'kind zPlate/xyzPlate/tool/3d, wallOffsetX?, wallOffsetY?, tipDiameter?, fastFeed?, slowFeed?, retract?, carriage3d? (3D probe on Z carriage)',
+  probe: AS_GET,
   workArea: 'Marked reachable extents (MPos), set in Run: x?/y?/z? {min?, max?}',
   toolChange: 'G53 {z?, x?, y?}, x with y; unset = Z travel top over touch-off spot',
   toolSetter: 'Tool setter spot {x, y}, machine X/Y',
-  holder:
-    'Collet nut and spindle body: preset? er11/er11Mini/er16/er16Mini/er20/er20Mini/trimRouter/plungeRouter (fills the rest), nutDiameter?, nutLength? (nose to body), bodyDiameter?, maxShank?',
-  bed: "Bed bolt holes from the travel's left/front ends: grids [{at [x, y], pitch [x, y], count [nx, ny]}], extra? [[x, y]], omit? [labels], holeDiameter, thread?, inserts?, bolt {headDiameter, headHeight}",
-  laser: LASER_HELP,
+  holder: AS_GET,
+  bed: AS_GET,
+  laser: AS_GET,
 } as const
 
 /** The machine's input schema as the add tool lists it. */

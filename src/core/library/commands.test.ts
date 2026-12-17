@@ -723,3 +723,26 @@ describe('library.tool recommended presets', () => {
     })
   })
 })
+
+describe('FR7: machine groups listed "As library.machine.get shows"', () => {
+  // proposal-fits-and-repeats.md#room-in-toolslist: get lists only the groups that are set, so a
+  // refusal of a group sent by guess must name the fields it expects
+  it('a refusal names the missing or unknown field of probe, holder, bed and laser', async () => {
+    const { d } = await setup()
+    const refusal = async (group: object) => {
+      const r = await d.dispatch(
+        'library.machine.add',
+        { values: { ...libraryInput(machineValues()), ...group } },
+        agent,
+      )
+      expect(r.isErr()).toBe(true)
+      return r.unwrapErr().issues.map((i) => `${i.path.join('.')}: ${i.message}`)
+    }
+    expect(await refusal({ laser: {} })).toEqual(
+      expect.arrayContaining([expect.stringMatching(/^values\.laser\.name/)]),
+    )
+    expect((await refusal({ bed: { bogus: 1 } })).join('\n')).toMatch(/values\.bed/)
+    expect((await refusal({ holder: { bogus: 1 } })).join('\n')).toMatch(/values\.holder/)
+    expect((await refusal({ probe: {} })).join('\n')).toMatch(/values\.probe\.kind/)
+  })
+})

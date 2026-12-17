@@ -225,7 +225,7 @@ export function HoleInspector({
   // references and `on` choices are those before the hole's block (`index`)
   const { owned, ownedIds, index } = ownedBlock(part, feature.id)
   const table = part.table
-  const resolver = table?.resolver(index)
+  const resolver = table?.resolver(index, part.variables)
   const choices = table ? referenceChoices(part.dto, table, index) : []
   const references = choices.map((c) => ({ id: c.id, label: c.label }))
   const names = axisNames(surfaceDirection(table, hole.on))

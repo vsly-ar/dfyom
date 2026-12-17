@@ -572,7 +572,7 @@ export function ReferenceTools({
           defaultUnit={defaultUnit('length', units)}
           value={lengthQuantity(depth, units)}
           onCommit={(q) => setDepth(q.canonical)}
-          {...(part.table ? { resolver: part.table.resolver(0) } : {})}
+          {...(part.table ? { resolver: part.table.resolver(0, part.variables) } : {})}
         />
         <Field label={t.loops} kind="toggle" info={t.tips.loops}>
           <SegmentedControl

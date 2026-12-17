@@ -306,7 +306,7 @@ function ReferenceBody({
   const mills = useFlatEndMills()
   const guess = unitGuessOf(ref, stock)
   const placement = referencePlacement(ref)
-  const resolver = part.table?.resolver(0)
+  const resolver = part.table?.resolver(0, part.variables)
 
   const send = async (
     args: Record<string, unknown>,

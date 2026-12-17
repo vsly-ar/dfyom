@@ -19,6 +19,7 @@ import { LASER_PASSES_MAX, LASER_TEXT_MAX } from '../library/laser.dto'
 import { FeedsLevelSchema } from '../library/machine.dto'
 import { LOAD_MAX, LOAD_MIN, LOAD_STEP } from '../feeds-speeds/levels'
 import { SnapshotDtoSchema } from '../library/snapshot'
+import { VariablesDtoSchema } from '../design/variables'
 import { RETRACTIONS } from '../toolpath/links'
 import {
   AidDtoSchema,
@@ -73,6 +74,10 @@ export const DesignSnapshotDtoSchema = z.object({
   // DF697: docs/modes/plan-v0.1.md#the-plans-stock-copy-df697
   stock: SnapshotDtoSchema.optional().describe(
     "The part's stock as taken, once the plan's own copy was updated from the library alone; absent = the copy is as taken",
+  ),
+  // FR7: docs/modes/variables.md#plans
+  variables: VariablesDtoSchema.optional().describe(
+    'The project variables as taken, so a plan-only edit evaluates; absent = none',
   ),
 })
 export type DesignSnapshotDTO = z.output<typeof DesignSnapshotDtoSchema>

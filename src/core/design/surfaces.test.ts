@@ -4,6 +4,7 @@ import { loadPart } from './load'
 import { designSetup, type DesignSetup } from './design.fixture'
 import { effectiveTolerance } from './operation'
 import { designGraph, SurfaceTable } from './surfaces'
+import { VariableTable } from './variables'
 
 const rect = (length: string, width: string, cornerRadius = '1') => ({
   kind: 'rectangle',
@@ -39,7 +40,7 @@ describe('design reference resolver', () => {
     await s.run('design.profile.add', { partId: s.partId, shape: rect('84', '44', '5') })
     const { part, stock } = loaded(s)
     const table = SurfaceTable.build(part.operations, stock)
-    const r = table.resolver(3)
+    const r = table.resolver(3, VariableTable.EMPTY)
     const z = (name: string) => r.resolve(name).unwrap()
     expect(z('stock.top.z').canonical).toBe(0)
     expect(z('stock.bottom.z').canonical).toBe(-20)
@@ -54,7 +55,7 @@ describe('design reference resolver', () => {
     expect(z('profile1.tab[0].top.z').canonical).toBe(-18)
     expect(table.get('profile1.tab[4].top').isNone()).toBe(true)
     // only earlier operations and only planar face surfaces
-    expect(table.resolver(1).resolve('pocket1.floor.z').isNone()).toBe(true)
+    expect(table.resolver(1, VariableTable.EMPTY).resolve('pocket1.floor.z').isNone()).toBe(true)
     expect(r.resolve('pocket1.wall[0].z').isNone()).toBe(true)
     expect(r.resolve('pocket1.floor').isNone()).toBe(true)
     expect(r.resolve('tool.diameter').isNone()).toBe(true)

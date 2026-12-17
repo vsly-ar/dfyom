@@ -1405,7 +1405,7 @@ export function ParamField({
       readOnly={readOnly}
       {...(recommended !== undefined && !readOnly ? { recommended } : {})}
       picking={ctx.pickable && pick?.owner === fieldId}
-      {...(table ? { resolver: table.resolver(index) } : {})}
+      {...(table ? { resolver: table.resolver(index, part.variables) } : {})}
       {...(table && kind === 'length' && ctx.pickable && !readOnly
         ? {
             onPick: (insert: PickInsert) => {

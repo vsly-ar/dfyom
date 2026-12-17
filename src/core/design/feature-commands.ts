@@ -134,7 +134,7 @@ function settleBlock(
   let next: readonly Operation[] = ops
   if (recalc)
     for (const op of owned) {
-      const r = recalculate(next, stock, op.id, planes)
+      const r = recalculate(next, stock, op.id, env.variables, planes)
       if (r.isErr()) return Err(r.unwrapErr().withContext(where))
       next = r.unwrap()
     }
@@ -501,7 +501,11 @@ export function featureKindCommands<P extends z.ZodRawShape, F extends FeatureBa
       const l = loaded.unwrap()
       const ops = l.part.operations
       const env = shapeEnv(l, ctx.services.region2d)
-      const f = new Fields(l.units, SurfaceTable.build(ops, l.stock).resolver(ops.length), env)
+      const f = new Fields(
+        l.units,
+        SurfaceTable.build(ops, l.stock).resolver(ops.length, l.variables),
+        env,
+      )
       const n = nextFeatureNumber(l.dto, spec.idPrefix)
       const id = `${spec.idPrefix}${n}`
       const name =
@@ -572,7 +576,7 @@ export function featureKindCommands<P extends z.ZodRawShape, F extends FeatureBa
       const env = shapeEnv(l, ctx.services.region2d)
       const f = new Fields(
         l.units,
-        SurfaceTable.build(l.part.operations, l.stock).resolver(start),
+        SurfaceTable.build(l.part.operations, l.stock).resolver(start, l.variables),
         env,
       )
       const feature = spec.build(args, prev, {

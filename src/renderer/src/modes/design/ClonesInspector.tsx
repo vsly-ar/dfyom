@@ -400,7 +400,7 @@ export function ClonesDraft({
     return () => window.removeEventListener('keydown', onKey)
   }, [])
   const ids = draft.options.map((o) => o.id)
-  const resolver = part.table?.resolver(sourceIndex(part, ids))
+  const resolver = part.table?.resolver(sourceIndex(part, ids), part.variables)
 
   return (
     <div className={styles['draftInspector']}>
@@ -537,7 +537,7 @@ export function ClonesInspector({
   const nested = unit?.kind === 'feature' ? unit.nested : []
   const owned = unit?.kind === 'feature' ? unit.ops : []
   const sourceIds = sourceIdsOf(source)
-  const resolver = part.table?.resolver(sourceIndex(part, sourceIds))
+  const resolver = part.table?.resolver(sourceIndex(part, sourceIds), part.variables)
   const own = warnings.warnings.filter((w) => w.operation === feature.id)
   const ownedIds = new Set(owned.map((o) => o.id))
   const findings = warnings.warnings.filter((w) => ownedIds.has(w.operation))

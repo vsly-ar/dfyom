@@ -268,7 +268,10 @@ function recentre(
 ): AppResult<{ ops: Operation[]; count: number }> {
   let count = 0
   let failed: AppResult<never> | undefined
-  const resolver = SurfaceTable.build(loaded.part.operations, loaded.stock).resolver(0)
+  const resolver = SurfaceTable.build(loaded.part.operations, loaded.stock).resolver(
+    0,
+    loaded.variables,
+  )
   const ctx = fieldContext('length', loaded.units)
   const shift = (q: Quantity, d: number): Quantity => {
     if (Math.abs(d) < 1e-9) return q

@@ -34,6 +34,7 @@ import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
 import { Quantity } from '../../../../core/quantity/quantity'
 import type { QuantityDTO } from '../../../../core/quantity/quantity.dto'
 import type { UnitId } from '../../../../core/quantity/units'
+import { VariableTable } from '../../../../core/design/variables'
 import { designMessages as m } from '../../messages/design'
 import type { DfmNames } from '../../messages/dfm'
 
@@ -44,6 +45,8 @@ export interface DesignPart {
   /** Models of the part and its stock; undefined if the record does not load. */
   readonly loaded: LoadedPart | undefined
   readonly table: SurfaceTable | undefined
+  /** FR7: the variables formulas read (the project's; a plan's own copy in Plan). */
+  readonly variables: VariableTable
 }
 
 const cache = new WeakMap<ProjectDoc, Map<string, DesignPart>>()
@@ -79,6 +82,8 @@ export function designPart(doc: ProjectDoc, partId?: string | null): DesignPart 
     units: doc.unitSystem,
     dto,
     loaded,
+    variables:
+      loaded?.variables ?? VariableTable.fromDTO(doc.variables).unwrapOr(VariableTable.EMPTY),
     table:
       loaded === undefined
         ? undefined

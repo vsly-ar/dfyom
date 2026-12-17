@@ -7,15 +7,7 @@ import { expectOk } from '../../shared/testing/result'
 import { parseArgs } from '../commands/args'
 import { toolDescriptor } from '../commands/json-schema'
 import { createAppScopeRegistry, createProjectRegistry } from '../commands/registry'
-import { BedDtoSchema, BedGridDtoSchema } from '../library/bed.dto'
-import { HOLDER_PRESET_IDS, HolderDtoSchema } from '../library/holder.dto'
-import { LaserDtoSchema, LaserPresetDtoSchema } from '../library/laser.dto'
-import {
-  PROBE_KINDS,
-  ProbeDtoSchema,
-  ToolChangeDtoSchema,
-  ToolSetterDtoSchema,
-} from '../library/machine.dto'
+import { ToolChangeDtoSchema, ToolSetterDtoSchema } from '../library/machine.dto'
 import { SESSION_TOOLS } from './session'
 import {
   buildAgentTools,
@@ -643,21 +635,18 @@ describe('agent tools', () => {
           const fields = (listed[key] as JsonObject)['properties'] as Record<string, JsonObject>
           const all = (full[key] as JsonObject)['properties'] as JsonObject
           expect(Object.keys(fields)).toEqual(Object.keys(all))
+          // FR7 (proposal-fits-and-repeats.md#room-in-toolslist): the nested groups point to get
+          // and to the full schema instead
+          const pointed =
+            'As library.machine.get shows; in full at dfyom://schema/library.machine.add'
           const inWords: Record<string, readonly string[]> = {
-            laser: [
-              ...Object.keys(LaserDtoSchema.shape),
-              ...Object.keys(LaserPresetDtoSchema.shape),
-            ],
-            probe: [...Object.keys(ProbeDtoSchema.shape), ...PROBE_KINDS],
+            laser: [pointed],
+            probe: [pointed],
             workArea: ['x?', 'y?', 'z?', 'min?', 'max?'],
             toolChange: Object.keys(ToolChangeDtoSchema.shape),
             toolSetter: Object.keys(ToolSetterDtoSchema.shape),
-            holder: [...Object.keys(HolderDtoSchema.shape), ...HOLDER_PRESET_IDS],
-            bed: [
-              ...Object.keys(BedDtoSchema.shape),
-              ...Object.keys(BedGridDtoSchema.shape),
-              ...Object.keys(BedDtoSchema.shape.bolt.shape),
-            ],
+            holder: [pointed],
+            bed: [pointed],
           }
           for (const [field, names] of Object.entries(inWords)) {
             expect(fields[field]?.['properties'], field).toBeUndefined()

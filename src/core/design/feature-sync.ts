@@ -65,6 +65,7 @@ export function recalculateFeatures(
   stock: Stock,
   units: UnitSystem,
   shapes: readonly ShapeDTO[],
+  variables: ReferenceResolver,
 ): AppResult<{ ops: readonly Operation[]; features: LoadedFeature[]; changed: string[] }> {
   let next: readonly Operation[] = ops
   const changed: string[] = []
@@ -81,7 +82,7 @@ export function recalculateFeatures(
     let table: ReferenceResolver | undefined
     const resolver: ReferenceResolver = {
       resolve: (name) =>
-        (table ??= SurfaceTable.build(before, stock).resolver(start)).resolve(name),
+        (table ??= SurfaceTable.build(before, stock).resolver(start, variables)).resolve(name),
     }
     const fresh = spec.reevaluate(feature, (q, path) =>
       reevaluate(q, resolver).mapErr((e) =>
@@ -111,7 +112,7 @@ export function recalculateFeatures(
     if (owned.isErr()) return owned
     next = [...next.slice(0, start), ...owned.unwrap(), ...next.slice(end)]
     for (const op of owned.unwrap()) {
-      const r = recalculate(next, stock, op.id)
+      const r = recalculate(next, stock, op.id, variables)
       if (r.isErr()) return r
       next = r.unwrap()
     }
@@ -138,7 +139,7 @@ export function settleFeatures(
   const mapped = (e: AppError, at: readonly Operation[]) =>
     Err(mapFeatureIssues(e, at, features, edited).withContext(where))
   if (features.length === 0) return Ok({ ops, features: [], changed: [] })
-  const r = recalculateFeatures(ops, features, stock, units, env.dto.shapes ?? [])
+  const r = recalculateFeatures(ops, features, stock, units, env.dto.shapes ?? [], env.variables)
   if (r.isErr()) return mapped(r.unwrapErr(), ops)
   const { changed } = r.unwrap()
   if (changed.length === 0) return r

@@ -154,7 +154,10 @@ const testFit = defineCommand({
       )
     // the clearances: given, else the split's
     const units = draft.unitSystem
-    const f = new Fields(l.units, SurfaceTable.build(l.part.operations, l.stock).resolver(0))
+    const f = new Fields(
+      l.units,
+      SurfaceTable.build(l.part.operations, l.stock).resolver(0, l.variables),
+    )
     const given = (args.clearances ?? []).map((s, i) => f.q(`clearances.${i}`, 'length', s))
     const done = f.done()
     if (done.isErr()) return Err(done.unwrapErr().withContext(where))

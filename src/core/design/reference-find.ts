@@ -339,7 +339,7 @@ export function smallestHoleTool(ctx: Pick<QueryContext, 'services'>): number | 
 
 /** Stock surfaces only, as for placement: a reference is read against the stock. */
 export const stockResolver = (l: LoadedPart): ReferenceResolver =>
-  SurfaceTable.build(l.part.operations, l.stock).resolver(0)
+  SurfaceTable.build(l.part.operations, l.stock).resolver(0, l.variables)
 
 /** A length source (project units, `stock.*` formulas) → mm; issues at `path`. */
 export function lengthArg(

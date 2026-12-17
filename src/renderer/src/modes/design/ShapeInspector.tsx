@@ -604,7 +604,7 @@ export function ItemQuantity({
           : quantityOf(dto),
     onCancelGesture: ctx.cancelGesture,
     messages,
-    ...(ctx.part.table ? { resolver: ctx.part.table.resolver(0) } : {}),
+    ...(ctx.part.table ? { resolver: ctx.part.table.resolver(0, ctx.part.variables) } : {}),
     ...(icon && !compact ? { illustration: <FieldIcon name={icon} /> } : {}),
     // DF470: a cell keeps the unit and the adjust panel; DF471: its messages span the row
     ...(compact

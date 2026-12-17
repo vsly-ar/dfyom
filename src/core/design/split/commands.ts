@@ -375,7 +375,10 @@ function parseSplit(
   diameter: number | undefined
   depth: number | undefined
 }> {
-  const f = new Fields(l.units, SurfaceTable.build(l.part.operations, l.stock).resolver(0))
+  const f = new Fields(
+    l.units,
+    SurfaceTable.build(l.part.operations, l.stock).resolver(0, l.variables),
+  )
   // a shape line (4e) is checked with the layout (splitLinePaths): lineShape, lineEnds, lineCrossing
   const lines = (a.lines ?? []).map((line, i) =>
     'shape' in line

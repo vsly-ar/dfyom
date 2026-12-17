@@ -64,6 +64,7 @@ import { SurfaceTable } from './surfaces'
 import { AdjustedSchema, ROUND, settleRound, type Adjusted } from './round'
 import { sectionShapeItems } from './shape-import'
 import { itemEditTitle } from './shape-edit-title'
+import { bareNamesOf } from './variables'
 import { draftShapes, nextShapeNumber, settleItems } from './shape-store'
 import { runUpdate, SourceDiffSchema, updateArgs } from './shape-source-update'
 import {
@@ -117,7 +118,7 @@ function kindOf(path: ParamPath): FieldKind {
 
 /** The resolver of shape formulas: the stock's faces only (no operation surfaces). */
 function shapeResolver(l: LoadedPart): ReferenceResolver {
-  return SurfaceTable.build(l.part.operations, l.stock).resolver(0)
+  return SurfaceTable.build(l.part.operations, l.stock).resolver(0, l.variables)
 }
 
 /** An item arg's Round intent (DF120): the `round` flag, or `"round"` as its radius. */
@@ -294,6 +295,73 @@ function findShape(shapes: readonly ShapeDTO[], shapeId: string, where: string):
     issues: [{ path: ['shapeId'], rule: 'unknownShape', message: 'no such shape in the part' }],
     where,
   })
+}
+
+// ── project variables (FR7) ─────────────────────────────────────────────────────────────────
+
+/**
+ * FR7: the part's shapes with every item quantity that uses one of `names` read again (the stock's
+ * faces and the new variables), each changed shape checked as `design.shape.update` checks it
+ * (a Round rectangle follows its sizes, DF120). Errors at `shapes.<id>.items.<n>.<param>`.
+ * `undefined` when no shape uses them. Doc: docs/modes/variables.md#change
+ */
+export function shapesAfterVariables(
+  loaded: LoadedPart,
+  port: Region2dPort | undefined,
+  names: ReadonlySet<string>,
+  where: string,
+): AppResult<{ shapes: ShapeDTO[]; adjusted: Adjusted[] } | undefined> {
+  const before = loaded.dto.shapes ?? []
+  const uses = (dto: ShapeItemDTO): boolean => {
+    let found = false
+    mapItem(dto, (q: QuantityDTO) => {
+      if (!found && bareNamesOf(q).some((n) => names.has(n))) found = true
+      return q
+    })
+    return found
+  }
+  if (!before.some((s) => s.items.some(uses))) return Ok(undefined)
+  const p = requirePort(port, where)
+  if (p.isErr()) return p
+  const resolver = shapeResolver(loaded)
+  const shapes = [...before]
+  const adjusted: Adjusted[] = []
+  for (const [i, shape] of before.entries()) {
+    if (!shape.items.some(uses)) continue
+    const prevs: ShapeItem<Quantity>[] = []
+    const items: ShapeItem<Quantity>[] = []
+    for (const [k, dto] of shape.items.entries()) {
+      const prev = loadItem(dto, k)
+      if (prev.isErr()) return Err(prev.unwrapErr().prefixIssues('shapes', shape.id))
+      prevs.push(prev.unwrap())
+      const errors: AppResult<unknown>[] = []
+      items.push(
+        mapItem(prev.unwrap(), (q, path) => {
+          if (!bareNamesOf(q.toDTO()).some((n) => names.has(n))) return q
+          const r = reevaluate(q, resolver).mapErr((e) =>
+            e.prefixIssues('shapes', shape.id, 'items', k, ...path),
+          )
+          errors.push(r)
+          return r.unwrapOr(q)
+        }),
+      )
+      const bad = errors.find((r) => r.isErr())
+      if (bad !== undefined) return Err(bad.unwrapErr().withContext(where))
+    }
+    const none: RoundIntent = { round: undefined, radiusGiven: false }
+    const rounded = settleItemRounds(
+      items,
+      items.map((it) => [it, none] as const),
+      prevs,
+      0,
+      loaded.units,
+    )
+    adjusted.push(...rounded.adjusted.map((a) => ({ ...a, path: `shapes.${shape.id}.${a.path}` })))
+    const dtos = settleItems(p.unwrap(), rounded.items, where, shapes, shape.id)
+    if (dtos.isErr()) return Err(dtos.unwrapErr().prefixIssues('shapes', shape.id))
+    shapes[i] = { ...shape, items: dtos.unwrap() }
+  }
+  return Ok({ shapes, adjusted })
 }
 
 // ── commands ────────────────────────────────────────────────────────────────────────────────

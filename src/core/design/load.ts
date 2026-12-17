@@ -14,6 +14,7 @@ import { toGeometryInput } from './geometry-input'
 import { partFromDTO, type Part } from './operation'
 import type { PartDTO } from './part.dto'
 import { withReliefTools } from './relief-tools'
+import { VariableTable } from './variables'
 
 export interface LoadedPart {
   readonly dto: PartDTO
@@ -24,6 +25,11 @@ export interface LoadedPart {
   readonly snapshots?: ProjectDoc['snapshots']
   /** The part's features (v0.4), checked against their owned operations; in record order. */
   readonly features: readonly LoadedFeature[]
+  /**
+   * FR7: the project variables formulas read (a plan's own copy for a plan's part); every design
+   * resolver is built with them (docs/modes/variables.md).
+   */
+  readonly variables: VariableTable
 }
 
 export function unknownPart(partId: string, where: string): AppResult<never> {
@@ -87,7 +93,10 @@ export function loadPart(
   )
   if (features.isErr())
     return Err(features.unwrapErr().prefixIssues('parts', partId).withContext(where, { partId }))
+  const variables = VariableTable.fromDTO(doc.variables)
+  if (variables.isErr()) return Err(variables.unwrapErr().withContext(where))
   return Ok({
+    variables: variables.unwrap(),
     dto,
     part: withReliefTools(part.unwrap(), { dto: records, snapshots: doc.snapshots }),
     stock: stock.unwrap(),

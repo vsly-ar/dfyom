@@ -403,7 +403,7 @@ function SizeInput({
       messages={messages}
       className={styles['cellInput']}
       {...(host !== undefined ? { supportHost: host } : {})}
-      {...(ctx.part.table ? { resolver: ctx.part.table.resolver(0) } : {})}
+      {...(ctx.part.table ? { resolver: ctx.part.table.resolver(0, ctx.part.variables) } : {})}
       {...(ctx.refused?.key === key ? { pending: ctx.refused.source } : {})}
       onCancelGesture={ctx.cancelGesture}
       onRevert={ctx.revert}

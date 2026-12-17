@@ -255,7 +255,14 @@ async function phases(s: DesignSetup): Promise<Phases> {
   const load = await median(30, () => loadPart(doc, s.partId, 'perf').unwrap())
   const l = loadPart(doc, s.partId, 'perf').unwrap()
   const recalc = await median(30, () =>
-    recalculateFeatures(l.part.operations, l.features, l.stock, l.units, l.dto.shapes ?? []),
+    recalculateFeatures(
+      l.part.operations,
+      l.features,
+      l.stock,
+      l.units,
+      l.dto.shapes ?? [],
+      l.variables,
+    ),
   )
   const follow = await median(30, () => {
     const draft = createDraft(doc)

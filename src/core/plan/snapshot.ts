@@ -87,6 +87,10 @@ export function takeDesignSnapshot(
       hash: hashPart(part),
       taken: copy(part),
       part: copy(enabledPart(part, planDisabled)),
+      // FR7: the variables as taken (docs/modes/variables.md#plans)
+      ...(doc.variables === undefined || doc.variables.length === 0
+        ? {}
+        : { variables: copy(doc.variables) }),
     },
     stock: copy(stock),
     tools,

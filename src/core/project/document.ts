@@ -14,6 +14,7 @@ import { PartDtoSchema } from '../design/part.dto'
 import { SnapshotDtoSchema } from '../library/snapshot'
 import { PlanDtoSchema } from '../plan/plan.dto'
 import { ReferenceDtoSchema } from '../design/reference.dto'
+import { VariablesDtoSchema } from '../design/variables'
 
 /** Display unit system of a project (docs/architecture/quantities.md, glossary "Unit system"). */
 export const UnitSystemSchema = z.enum(['mm', 'inch']).describe('Project display unit system')
@@ -61,6 +62,8 @@ export const ProjectDocSchema = z.object({
     .default({})
     .describe('Reference models by id, each belonging to a part (never input to the design)'),
   settings: ProjectSettingsSchema.optional(),
+  /** FR7 (docs/modes/variables.md#data): absent = none; no `schemaVersion` change (pre-alpha). */
+  variables: VariablesDtoSchema.optional(),
 })
 
 export type ProjectDoc = Readonly<z.output<typeof ProjectDocSchema>>

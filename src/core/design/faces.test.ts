@@ -10,6 +10,7 @@ import { loadPart } from './load'
 import { operationToDTO, partFromDTO } from './operation'
 import { PartDtoSchema } from './part.dto'
 import { SurfaceTable } from './surfaces'
+import { VariableTable } from './variables'
 
 const rect = (cx: string, cy: string, length: string, width: string, cornerRadius = '1') => ({
   kind: 'rectangle',
@@ -93,7 +94,7 @@ describe('formula names (.x / .y / .z)', () => {
   it('resolve the part-frame coordinate on the axis of the normal; another axis is unknown', async () => {
     const s = await multiFace('20 ±0.2')
     const { part, stock } = loaded(s)
-    const r = SurfaceTable.build(part.operations, stock).resolver(4)
+    const r = SurfaceTable.build(part.operations, stock).resolver(4, VariableTable.EMPTY)
     const v = (name: string) => r.resolve(name).unwrap().canonical
     expect(v('stock.side[1].x')).toBe(100)
     expect(v('stock.side[0].y')).toBe(0)

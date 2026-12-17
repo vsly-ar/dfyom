@@ -389,7 +389,10 @@ const clonesPreview = defineQuery({
         ],
         where,
       })
-    const f = new Fields(l.units, SurfaceTable.build(ops, l.stock).resolver(ops.length))
+    const f = new Fields(
+      l.units,
+      SurfaceTable.build(ops, l.stock).resolver(ops.length, l.variables),
+    )
     const rows = draftArgs.rows?.map((r, i) => parseRow(f, r, i)) ?? prev!.rows
     const parsed = f.done()
     if (parsed.isErr()) return Err(parsed.unwrapErr().withContext(where))

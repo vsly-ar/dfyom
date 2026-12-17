@@ -21,6 +21,7 @@ import { loadPart } from './load'
 import type { UserPlaneDTO } from './part.dto'
 import { userPlaneFrame } from './plane'
 import { SurfaceTable } from './surfaces'
+import { VariableTable } from './variables'
 
 const ui = uiSource()
 let kernel: SolidKernel
@@ -201,8 +202,8 @@ describe('a design with a user plane', () => {
       undefined,
       loaded.part.planes,
     )
-    expect(table.resolver(1).resolve('pocket1.floor.z').isNone()).toBe(true)
-    expect(table.resolver(1).resolve('stock.top.z').isSome()).toBe(true)
+    expect(table.resolver(1, VariableTable.EMPTY).resolve('pocket1.floor.z').isNone()).toBe(true)
+    expect(table.resolver(1, VariableTable.EMPTY).resolve('stock.top.z').isSome()).toBe(true)
   })
 
   it('loads no part whose plane is broken: an angle outside (0°, 90°), a duplicate id', async () => {

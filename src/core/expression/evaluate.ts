@@ -104,10 +104,13 @@ class Evaluator {
         name,
       })
     const q = found.unwrap()
-    if (q.tolerance.isNone()) return Ok(exactValue(q.kind, q.exact))
+    // FR7: a referenced plain number (a project variable `n = 10`) reads as if typed bare, so it
+    // takes the field's unit and kind like the number itself (docs/modes/variables.md#kinds)
+    const kind: Kind = q.kind === 'scalar' ? 'bare' : q.kind
+    if (q.tolerance.isNone()) return Ok(exactValue(kind, q.exact))
     const t = q.tolerance.unwrap()
     return Ok({
-      kind: q.kind,
+      kind,
       nominal: q.exact,
       lo: q.exact.add(t.lower),
       hi: q.exact.add(t.upper),

@@ -419,11 +419,14 @@ export class SurfaceTable {
   /**
    * Expression resolver for an operation at `index`: `<surface>.<axis>`, `.<axis>.min`,
    * `.<axis>.max`, the part-frame coordinate on the axis of the surface's normal
-   * (design-v0.2.md#formula-names). A name on another axis is unknown.
+   * (design-v0.2.md#formula-names). A name on another axis is unknown. A bare name (no dot) is a
+   * project variable of `variables` (FR7, docs/modes/variables.md): every design resolver passes
+   * the part's (`LoadedPart.variables`), or `VariableTable.EMPTY` where formulas take none.
    */
-  resolver(index: number): ReferenceResolver {
+  resolver(index: number, variables: ReferenceResolver): ReferenceResolver {
     return {
       resolve: (name) => {
+        if (!name.includes('.')) return variables.resolve(name)
         const m = /^(.+)\.([xyz])(?:\.(min|max))?$/.exec(name)
         if (m === null) return None
         const e = this.entries.get(m[1]!)
@@ -499,7 +502,8 @@ export function operationReferences(op: Operation): AppResult<OperationReference
     const refs = referencesOf(p.value)
     if (refs.isErr()) return Err(refs.unwrapErr().withContext('operationReferences', { op: op.id }))
     for (const r of refs.unwrap())
-      out.push({ param: p.path, reference: r, surface: surfaceOfReference(r) })
+      // FR7: a bare name is a project variable, not a surface (checked when it is evaluated)
+      if (r.includes('.')) out.push({ param: p.path, reference: r, surface: surfaceOfReference(r) })
   }
   return Ok(out)
 }
@@ -642,12 +646,38 @@ export function recalculate(
   ops: readonly Operation[],
   stock: Stock,
   changedId: string,
+  variables: ReferenceResolver,
+  planes?: Part['planes'],
+): AppResult<Operation[]> {
+  return recalculateFrom(ops, stock, [paramsNode(changedId)], variables, planes)
+}
+
+/**
+ * FR7: after project variables `names` got new values, the expression parameters that use them
+ * re-evaluated, with everything that depends on those through surfaces (as `recalculate`).
+ * Errors name the parameter (`operations.<id>.<param>`).
+ */
+export function recalculateVariables(
+  ops: readonly Operation[],
+  stock: Stock,
+  names: readonly string[],
+  variables: ReferenceResolver,
+  planes?: Part['planes'],
+): AppResult<Operation[]> {
+  return recalculateFrom(ops, stock, names, variables, planes)
+}
+
+function recalculateFrom(
+  ops: readonly Operation[],
+  stock: Stock,
+  changed: readonly string[],
+  variables: ReferenceResolver,
   planes?: Part['planes'],
 ): AppResult<Operation[]> {
   const graph = designGraph(ops, stock, planes)
   if (graph.isErr()) return Err(graph.unwrapErr())
   const next = [...ops]
-  for (const node of graph.unwrap().affectedBy([paramsNode(changedId)])) {
+  for (const node of graph.unwrap().affectedBy(changed)) {
     const hash = node.indexOf('#')
     if (hash < 0) continue // a surface: derived on demand from the table
     const opId = node.slice(0, hash)
@@ -656,7 +686,7 @@ export function recalculate(
     const op = next[index]!
     const current = quantityParams(op).find((p) => p.path === path)!.value
     const table = SurfaceTable.build(next, stock, undefined, planes)
-    const r = reevaluate(current, table.resolver(index))
+    const r = reevaluate(current, table.resolver(index, variables))
     if (r.isErr()) return Err(dependantError(r.unwrapErr(), opId, path))
     next[index] = withParam(op, path, r.unwrap())
   }

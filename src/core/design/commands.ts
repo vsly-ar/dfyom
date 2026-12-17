@@ -81,6 +81,7 @@ import { planesFromDTO } from './plane'
 import { checkDisabledList, disabledState, dropDisabledWarnings } from './disabled'
 import { checkCutList, cutMarksFor, withoutEarlierRuns } from './already-cut'
 import { baseOf } from './frozen-memo'
+import { VariableTable } from './variables'
 import {
   AnchorDtoSchema,
   DesignToolDtoSchema,
@@ -397,9 +398,12 @@ export interface ShapeEnv {
    * targets before the whole-part check (`settle`, edge-break-follow.ts). Absent: none follow.
    */
   readonly features?: readonly LoadedFeature[]
+  /** FR7: the project variables a recalculation reads (`LoadedPart.variables`). */
+  readonly variables: VariableTable
 }
 
 export const shapeEnv = (loaded: LoadedPart, port: Region2dPort | undefined): ShapeEnv => ({
+  variables: loaded.variables,
   dto: loaded.dto,
   ...(port === undefined ? {} : { port }),
   features: loaded.features,
@@ -421,7 +425,7 @@ export class Fields {
   constructor(
     readonly units: UnitSystem,
     private readonly resolver: ReferenceResolver,
-    private readonly env: ShapeEnv = { dto: {} },
+    private readonly env: ShapeEnv = { dto: {}, variables: VariableTable.EMPTY },
   ) {}
 
   /**
@@ -870,7 +874,7 @@ export function settle(
   edited: string | undefined,
   recalc: boolean,
   where: string,
-  env: ShapeEnv = { dto: {} },
+  env: ShapeEnv = { dto: {}, variables: VariableTable.EMPTY },
   before?: readonly Operation[],
 ): AppResult<readonly Operation[]> {
   // edge breaks follow the edit first, so a target turned ineligible is no refusal (EB1)
@@ -899,7 +903,9 @@ export function settle(
   const refs = checkReferences(ops, stock, planes)
   if (refs.isErr()) return Err(refs.unwrapErr().withContext(where))
   const next =
-    recalc && edited !== undefined ? recalculate(ops, stock, edited, planes) : Ok([...ops])
+    recalc && edited !== undefined
+      ? recalculate(ops, stock, edited, env.variables, planes)
+      : Ok([...ops])
   if (next.isErr()) return Err(next.unwrapErr().withContext(where))
   const checked = checkOperations(next.unwrap(), stock, edited, facts.unwrap(), shapes, planes)
   return withoutKnown(checked, () => (before ? knownIssues(before, stock, env) : []))
@@ -1738,7 +1744,11 @@ function kindCommands<P extends z.ZodRawShape, O extends Operation>(
       const { part, stock, units } = loaded.unwrap()
       const ops = part.operations
       const env = shapeEnv(loaded.unwrap(), ctx.services.region2d)
-      const f = new Fields(units, SurfaceTable.build(ops, stock).resolver(ops.length), env)
+      const f = new Fields(
+        units,
+        SurfaceTable.build(ops, stock).resolver(ops.length, env.variables),
+        env,
+      )
       const n = nextNumber(part, spec.kind)
       const id = `${ID_PREFIX[spec.kind]}${n}`
       const built = spec.build(args, undefined, {
@@ -1966,7 +1976,7 @@ function applyUpdate<P extends z.ZodRawShape, O extends Operation>(
   const i = index.unwrap()
   const ops = part.operations
   const prev = ops[i] as O
-  const f = new Fields(units, SurfaceTable.build(ops, stock).resolver(i), env)
+  const f = new Fields(units, SurfaceTable.build(ops, stock).resolver(i, env.variables), env)
   const built = spec.build(args, prev, {
     f,
     id: prev.id,
@@ -2171,8 +2181,8 @@ const partUpdate = defineCommand({
     }
     const loaded = restock ? load(draft, args.partId, where) : first
     if (loaded.isErr()) return loaded
-    const { part, stock, units } = loaded.unwrap()
-    const f = new Fields(units, SurfaceTable.build(part.operations, stock).resolver(0))
+    const { part, stock, units, variables } = loaded.unwrap()
+    const f = new Fields(units, SurfaceTable.build(part.operations, stock).resolver(0, variables))
     const tol = f.tolerance(args.generalTolerance, part.generalTolerance)
     const parsed = f.done()
     if (parsed.isErr()) return Err(parsed.unwrapErr().withContext(where))
