@@ -23,6 +23,11 @@
 .scrub {
   flex: 1 1 12rem;
   min-width: 8rem;
+  display: flex;
+}
+
+.scrub > * {
+  flex: 1 1 auto;
 }
 
 .time {

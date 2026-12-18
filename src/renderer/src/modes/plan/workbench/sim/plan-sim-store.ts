@@ -2,13 +2,19 @@
 // shown (`planSimInput`), its sweep in a worker (plan-sim-host.ts), the simulated stock as Run's
 // layer reads it (`PlanSimSource`, a `SimStockSource` fed with the worker's tile messages through
 // `applySimTiles`) and the playback: the playhead, play/pause, the speed. The canvas's
-// Simulation view sets `active`; the plan scene draws the stock and the tool marker then.
+// Simulation view sets `active`; the plan scene draws the stock and the tool marker then. SV5: the
+// 3D view's **cut so far** toggle sets it `still`: the stock at the scope's start, no playhead.
 // SM-10f: a tilted setup's job plays on the stock model's truth; its surface arrives as a mesh
 // (`tiltedMesh`), drawn as the in-process stock is, with its rapid marks (`rapidMarks`).
 // Doc: docs/plans/proposal-plan-workbench.md#implementation-pw10
 import { createStore, useStore, type StoreApi } from 'zustand'
 import { tipAt } from '../../../../../../core/plan/sim/engine'
-import type { PlanSimInput, PlanSimJob } from '../../../../../../core/plan/sim/job'
+import {
+  simToolChanges,
+  type PlanSimInput,
+  type PlanSimJob,
+  type PlanSimToolChange,
+} from '../../../../../../core/plan/sim/job'
 import type { InProcessStockMesh } from '../../../../../../core/stock/mesh'
 import { applySimTiles, type SimSurfaceData } from '../../../../viewport/sim-surface'
 import type { SimMaterialRef } from '../../../../viewport/sim-looks'
@@ -39,6 +45,11 @@ export type PlanSimStatus =
 export interface PlanSimState {
   /** The Simulation view shows (the scene draws the simulated stock). */
   readonly active: boolean
+  /**
+   * SV5: active for the 3D view's **cut so far** (the stock at the scope's start): no playback,
+   * no tool marker, the playhead held at 0.
+   */
+  readonly still: boolean
   readonly status: PlanSimStatus
   readonly error: string | undefined
   /** The job's key (a job with the same key keeps the playhead). */
@@ -50,6 +61,8 @@ export interface PlanSimState {
   readonly speed: SimSpeed
   /** Where each of the scope's passes starts (s), for the scrubber's ticks. */
   readonly marks: readonly number[]
+  /** SV2: the scope's tool changes (the scrubber's tool-change marks). */
+  readonly toolChanges: readonly PlanSimToolChange[]
   /** The tool tip at the playhead, in the setup's WCS (the scene's tool marker). */
   readonly tip: readonly [number, number, number] | undefined
   readonly outdated: boolean
@@ -64,13 +77,32 @@ export interface PlanSimState {
   readonly stockId: number | undefined
   /** The stock's library Material (the simulated stock's look). */
   readonly material: SimMaterialRef | undefined
-  setActive(active: boolean): void
+  /** `still`: the 3D view's cut so far (SV5); entering it pauses at the start. */
+  setActive(active: boolean, still?: boolean): void
   /** A new input (a scope, a toolpath, a plan change): laid unless its key is the same. */
   load(input: PlanSimInput | undefined, material?: SimMaterialRef): void
   play(): void
   pause(): void
   seek(t: number): void
+  /**
+   * SV2 (`PageDown`/`PageUp` on the scrubber): paused, to the next (1) or previous (−1) mark, a
+   * pass start or a tool change; past the last one the end, before the first the start.
+   */
+  jump(dir: 1 | -1): void
   setSpeed(speed: SimSpeed): void
+}
+
+/** SV2: the time `dir` jumps to from `t` over the marks (pass starts, tool changes). Pure. */
+export function markJump(
+  t: number,
+  dir: 1 | -1,
+  marks: readonly number[],
+  duration: number,
+): number {
+  const eps = 1e-6
+  const stops = [...new Set([0, ...marks, duration])].sort((a, b) => a - b)
+  if (dir > 0) return stops.find((x) => x > t + eps) ?? duration
+  return [...stops].reverse().find((x) => x < t - eps) ?? 0
 }
 
 export type PlanSimStore = StoreApi<PlanSimState> & {
@@ -203,6 +235,7 @@ export function createPlanSimStore(
       time: 0,
       playing: false,
       marks: [],
+      toolChanges: [],
       tip: undefined,
       outdated: false,
       sides: false,
@@ -216,6 +249,7 @@ export function createPlanSimStore(
 
   const store = createStore<PlanSimState>()((set, get) => ({
     active: false,
+    still: false,
     status: 'idle',
     error: undefined,
     key: undefined,
@@ -224,6 +258,7 @@ export function createPlanSimStore(
     playing: false,
     speed: DEFAULT_SIM_SPEED,
     marks: [],
+    toolChanges: [],
     tip: undefined,
     outdated: false,
     sides: false,
@@ -232,9 +267,17 @@ export function createPlanSimStore(
     rapidMarks: [],
     stockId: undefined,
     material: undefined,
-    setActive(active) {
-      if (active === get().active) return
-      set({ active })
+    setActive(active, still = false) {
+      const was = get()
+      if (active === was.active && still === was.still) return
+      set({ active, still: active && still })
+      // the 3D view's cut so far: the stock at the scope's start (a job kept from the Simulation
+      // view goes back there)
+      if (active && still) {
+        stopLoop()
+        set({ playing: false })
+        if (job !== undefined && was.time !== 0) move(0)
+      }
       if (!active) {
         clear('idle')
         channel?.close()
@@ -265,6 +308,7 @@ export function createPlanSimStore(
         time: 0,
         playing: false,
         marks,
+        toolChanges: simToolChanges(j.units),
         tip: tipOf(0),
         outdated: j.outdated,
         sides: j.sides,
@@ -282,7 +326,7 @@ export function createPlanSimStore(
     },
     play() {
       const s = get()
-      if (s.status !== 'ready' || job === undefined) return
+      if (s.status !== 'ready' || job === undefined || s.still) return
       // at the end: from the start again
       if (s.time >= s.duration) move(0)
       set({ playing: true })
@@ -296,6 +340,14 @@ export function createPlanSimStore(
     seek(t) {
       if (job === undefined) return
       move(Math.max(0, Math.min(get().duration, t)))
+    },
+    jump(dir) {
+      const s = get()
+      if (job === undefined) return
+      stopLoop()
+      set({ playing: false })
+      const marks = [...s.marks, ...s.toolChanges.map((c) => c.at)]
+      move(markJump(s.time, dir, marks, s.duration))
     },
     setSpeed(speed) {
       set({ speed })

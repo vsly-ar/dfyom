@@ -1,8 +1,8 @@
 // DF887, DF888 (slice SV1 of the Simulation proposal) in the built app, hidden like every window:
 // the user's case, a pocket roughed by its own Ø 8 flat end mill and finished by a Ø 3. The
 // pocket's Simulation view draws one tool (no holder ghost beside the marker) of the playhead
-// unit's own shape: the Ø 8 flat end mill (with the machine's ER11 nut) while it roughs, the Ø 3
-// at the end, never the generic cone. With DFYOM_SV1_SHOTS=<dir> it writes one capture of the
+// unit's own shape: the Ø 8 flat end mill (SV4: with the machine's ER11 nut by Show › Holder)
+// while it roughs, the Ø 3 at the end, never the generic cone. With DFYOM_SV1_SHOTS=<dir> it writes one capture of the
 // roughing (1280 × 800).
 // Doc: docs/plans/proposal-plan-simulation.md#the-two-display-bugs
 import type { Page } from '@playwright/test'
@@ -133,8 +133,13 @@ test('SV1: one tool in the Simulation, the roughing’s own flat end mill, then 
   // DF887: the marker is the one tool
   await expect(view).toHaveAttribute('data-tool-shape', /.+/)
   await expect(view).not.toHaveAttribute('data-holder-ghost-shown')
-  // DF888: at 0 the roughing's Ø 8 flat end mill with the machine's ER11 nut, not the cone
+  // DF888: at 0 the roughing's Ø 8 flat end mill, not the cone; SV4: with Show › Holder the
+  // machine's ER11 nut on it and the spindle body's stub above (a ghost without a chip)
+  await expect(view).toHaveAttribute('data-tool-shape', /^\["flatEndMill",8,/)
+  await page.getByRole('switch', { name: 'Holder' }).click()
   await expect(view).toHaveAttribute('data-tool-shape', /^\["flatEndMill",8,.*,19,\d+(\.\d+)?\]$/)
+  await expect(view).toHaveAttribute('data-holder-ghost-shown', '')
+  await page.getByRole('switch', { name: 'Holder' }).click()
 
   const slider = bar.getByRole('slider', { name: 'Time' })
   await slider.focus()
@@ -148,7 +153,8 @@ test('SV1: one tool in the Simulation, the roughing’s own flat end mill, then 
   await page.keyboard.press('Home')
   const max = Number(await slider.getAttribute('aria-valuemax'))
   const page10 = 10 * Math.max(max / 1000, 0.01)
-  for (let i = 0; i < Math.round((0.1 * max) / page10); i++) await page.keyboard.press('PageUp')
+  for (let i = 0; i < Math.round((0.1 * max) / page10); i++)
+    await page.keyboard.press('Shift+ArrowRight')
   await expect(view).toHaveAttribute('data-tool-shape', /^\["flatEndMill",8,/)
   await view.getByRole('button', { name: 'Zoom in' }).click()
   await page.mouse.move(1, 1)

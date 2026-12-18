@@ -83,6 +83,8 @@ export const SHORTCUTS: readonly { group: keyof typeof m.groups; items: [string,
     items: [
       ['W', m.what.canvasView],
       ['[ ]', m.what.stepPass],
+      // SV2: on the Simulation view's focused time scrubber
+      ['PgDn PgUp', m.what.simMark],
       // QoL DF368: the plan → export loop
       [shortcutLabel('G'), m.what.generate],
       [shortcutLabel('E'), m.what.exportGcode],

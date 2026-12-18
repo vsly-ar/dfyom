@@ -75,6 +75,27 @@ export interface RunScene {
   /** Segments before this index are done (dimmed). */
   readonly done: number
   /**
+   * SV4 (Plan's Simulation, Show › Toolpath behind / ahead): the done segments (before `done`) or
+   * the rest are not drawn when false; absent: drawn.
+   */
+  readonly doneShown?: boolean | undefined
+  readonly aheadShown?: boolean | undefined
+  /**
+   * SV4 (Show › Other toolpaths): toolpaths beside `lines`, all faded as unfocused ones
+   * (`FOCUS_DIM`), never hovered; absent: none.
+   */
+  readonly fadedLines?: ToolpathLines | undefined
+  /** SV4 (Show › Rapids): role groups not drawn, besides the legend's; absent: none. */
+  readonly hiddenGroups?: readonly RoleGroup[] | undefined
+  /** SV4 (Show › Projection): the tool's projection rings (DF672); absent: drawn. */
+  readonly toolProjection?: boolean | undefined
+  /**
+   * SV4 (Show › Part, Stock): the design part while a simulated stock is shown, as a see-through
+   * ghost or not at all (also no stock outline); absent: hidden under the simulated stock, drawn
+   * otherwise.
+   */
+  readonly simPart?: 'ghost' | 'hidden' | undefined
+  /**
    * Per toolpath (as `lines.starts`): outdated (stale or waiting for Apply), drawn dimmed towards
    * the background (plan scene, task P3; apply.md#stale-derived-results). Absent: none.
    */
@@ -393,6 +414,76 @@ function lineDistances(lines: ToolpathLines): Float32Array {
 
 const NON_CUTTING = ROLE_GROUPS.indexOf('nonCutting')
 
+/** The first position of the sorted `index` whose value is ≥ `v`. */
+function lowerBound(index: ArrayLike<number>, v: number): number {
+  let lo = 0
+  let hi = index.length
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1
+    if (index[mid]! < v) lo = mid + 1
+    else hi = mid
+  }
+  return lo
+}
+
+/**
+ * SV4: toolpaths drawn beside the scene's own, all faded as unfocused ones (`FOCUS_DIM`): the
+ * Simulation view's other toolpaths of the setup. Not hovered, not clicked.
+ */
+function FadedLines({
+  lines,
+  palette,
+  hidden,
+}: {
+  lines: ToolpathLines
+  palette: Palette
+  hidden: ReadonlySet<RoleGroup> | undefined
+}): React.JSX.Element | null {
+  const invalidate = useThree((s) => s.invalidate)
+  const geometries = useMemo(() => {
+    if (lines.segments === 0) return null
+    const groups = segmentGroups(lines)
+    // every segment "away" from a focused toolpath that is none of them
+    const colours = segmentColours(lines, 0, palette, undefined, undefined, groups, -1)
+    const distances = lineDistances(lines)
+    const shown = (g: number) => hidden?.has(ROLE_GROUPS[g]!) !== true
+    const make = (pick: (g: number) => boolean): BufferGeometry | null => {
+      const index = segmentIndex(groups, (g) => shown(g) && pick(g))
+      if (index.length === 0) return null
+      const g = new BufferGeometry()
+      g.setAttribute('position', new BufferAttribute(lines.positions, 3))
+      g.setAttribute('color', new BufferAttribute(colours, 3))
+      g.setAttribute('lineDistance', new BufferAttribute(distances, 1))
+      g.setIndex(new BufferAttribute(index, 1))
+      g.computeBoundingSphere()
+      return g
+    }
+    return { solid: make((g) => g !== NON_CUTTING), dashed: make((g) => g === NON_CUTTING) }
+  }, [lines, palette, hidden])
+  useEffect(() => {
+    invalidate()
+    return () => {
+      geometries?.solid?.dispose()
+      geometries?.dashed?.dispose()
+    }
+  }, [geometries, invalidate])
+  if (geometries === null) return null
+  return (
+    <>
+      {geometries.solid ? (
+        <lineSegments geometry={geometries.solid} raycast={noRaycast} renderOrder={1}>
+          <lineBasicMaterial vertexColors />
+        </lineSegments>
+      ) : null}
+      {geometries.dashed ? (
+        <lineSegments geometry={geometries.dashed} raycast={noRaycast} renderOrder={1}>
+          <lineDashedMaterial vertexColors dashSize={DASH_MM} gapSize={GAP_MM} />
+        </lineSegments>
+      ) : null}
+    </>
+  )
+}
+
 /**
  * DF637: the invisible stand-ins the coordinate and measure tools pick in the run scene (the
  * simulated stock's box, the bed; `coord-targets.ts`), in the layer's frame.
@@ -429,7 +520,15 @@ export function RunLayer({
   const invalidate = useThree((s) => s.invalidate)
   const { lines, done, tool, frame, outdated, envelope, focused } = run
   const matrix = useMemo(() => (frame === undefined ? undefined : frameMatrix(frame)), [frame])
-  const hidden = view?.hidden
+  const viewHidden = view?.hidden
+  const sceneHidden = run.hiddenGroups
+  const hidden = useMemo(
+    () =>
+      sceneHidden === undefined || sceneHidden.length === 0
+        ? viewHidden
+        : new Set<RoleGroup>([...(viewHidden ?? []), ...sceneHidden]),
+    [viewHidden, sceneHidden],
+  )
   // the arrays the solid and the dashed geometry share: colours, distances along each move (each
   // geometry has its own attributes over them, so disposing one never frees the other's buffers)
   const attrs = useMemo(() => {
@@ -463,6 +562,20 @@ export function RunLayer({
     },
     [geometries],
   )
+  // SV4: the done part or the rest left out: one draw range over each geometry's sorted index
+  const doneShown = run.doneShown !== false
+  const aheadShown = run.aheadShown !== false
+  useLayoutEffect(() => {
+    for (const g of [geometries?.solid, geometries?.dashed]) {
+      if (!g) continue
+      const index = g.getIndex()!.array as Uint32Array
+      const split = lowerBound(index, 2 * done)
+      const from = doneShown ? 0 : split
+      const to = aheadShown ? index.length : split
+      g.setDrawRange(from, Math.max(0, to - from))
+    }
+    invalidate()
+  }, [geometries, done, doneShown, aheadShown, invalidate])
   useLayoutEffect(() => {
     if (attrs === null || lines === null) return
     segmentColours(lines, done, palette, attrs.colours, outdated, attrs.groups, focused)
@@ -502,6 +615,9 @@ export function RunLayer({
       ) : null}
       {run.fixture ? <FixtureLayer fixture={run.fixture} palette={palette} /> : null}
       <group ref={groupRef} {...(matrix === undefined ? {} : { matrix, matrixAutoUpdate: false })}>
+        {run.fadedLines ? (
+          <FadedLines lines={run.fadedLines} palette={palette} hidden={hidden} />
+        ) : null}
         {geometries?.solid ? (
           <lineSegments geometry={geometries.solid} raycast={noRaycast} renderOrder={2}>
             <lineBasicMaterial vertexColors />
@@ -644,7 +760,14 @@ export function RunLayer({
             </mesh>
           </group>
         ) : null}
-        {tool ? <ToolMarker at={tool} shape={run.toolShape} palette={palette} /> : null}
+        {tool ? (
+          <ToolMarker
+            at={tool}
+            shape={run.toolShape}
+            palette={palette}
+            projection={run.toolProjection !== false}
+          />
+        ) : null}
       </group>
     </>
   )

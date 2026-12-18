@@ -1,0 +1,194 @@
+/* The Simulation panel (SV3, docs/plans/proposal-plan-simulation.md#the-panel): a quiet raised
+   card over the canvas's left edge, below the canvas control and above the playback bar; a
+   narrow strip when collapsed. Neutral chrome: no accent but the switches' on state. */
+
+.panel,
+.strip {
+  /* under the canvas control (its sm segmented control, 2 px padding and border) */
+  --panel-top: calc(
+    var(--viewport-inset-top, 0px) + var(--space-2) + var(--control-sm) + 6px + var(--space-2)
+  );
+  /* never over the playback bar: it keeps its strip at the foot */
+  --panel-bottom: calc(
+    var(--viewport-inset-bottom, 0px) + var(--space-3) + var(--sim-bar-height, 2.75rem) +
+      var(--space-2)
+  );
+  position: absolute;
+  left: var(--space-2);
+  top: var(--panel-top);
+  z-index: calc(var(--z-toolbar) + 1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-1);
+  animation: panelIn var(--motion-base) var(--ease-standard);
+}
+
+.panel {
+  width: 240px;
+  max-height: calc(100% - var(--panel-top) - var(--panel-bottom));
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.strip {
+  padding: 2px;
+}
+
+.head {
+  display: flex;
+  justify-content: flex-end;
+  padding: 2px 2px 0;
+}
+
+.groups {
+  --inspector-bleed: var(--space-3);
+  display: grid;
+  gap: var(--space-3);
+  padding: 0 var(--space-3) var(--space-3);
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 2.5rem minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+}
+
+.rowLabel {
+  padding-top: 2px;
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+.rowBody {
+  display: grid;
+  min-width: 0;
+}
+
+.rowBody > div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.name {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  color: var(--text);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.name > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.meta,
+.time,
+.muted {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.meta[data-short] {
+  color: var(--danger);
+}
+
+.seek {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  margin: -2px calc(-1 * var(--space-1));
+  padding: 2px var(--space-1);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--motion-fast) var(--ease-standard);
+}
+
+.seek:hover {
+  background: var(--bg-hover);
+}
+
+.seek:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+/* Now/Next cross-fade when they change (keyed by the unit), never per frame */
+.fade {
+  animation: fadeIn var(--motion-base) var(--ease-standard);
+}
+
+@keyframes panelIn {
+  from {
+    opacity: 0;
+    transform: translateX(-8px);
+  }
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .panel,
+  .strip,
+  .fade,
+  .seek {
+    animation: none;
+    transition: none;
+  }
+}
+
+/* SV4: the Show group: icon + one word + switch per row */
+.switches {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.switch {
+  display: grid;
+  grid-template-columns: 1rem minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+.switch > span {
+  min-height: 24px;
+  color: var(--text);
+}
+
+/* SV5: the Stock group: the start control, then its chips */
+.stock {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}

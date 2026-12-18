@@ -1,10 +1,18 @@
 // Slider: one value on a track; arrows move one step, Page Up/Down and Shift+arrows ten. A
 // `limit` below `max` keeps the thumb at or under it and hatches the track past it, a `floor`
-// above `min` likewise below it (the reason is the caller's, through `aria-describedby`). `marks` are ticks (e.g. 100 %).
+// above `min` likewise below it (the reason is the caller's, through `aria-describedby`). `marks` are ticks (e.g. 100 %);
+// `majorMarks` taller ticks with a notch and a tooltip each (Plan simulation's tool changes, SV2).
 // Doc: docs/conventions/ui.md#components (Slider; never the only way to enter a quantity)
 import { Slider as RadixSlider } from 'radix-ui'
 import type { Ref } from 'react'
+import { Tooltip } from '../Tooltip/Tooltip'
 import styles from './Slider.module.css'
+
+/** A taller tick with a notch over the track and its tooltip ("T2 · Flat 6"). */
+export interface SliderMajorMark {
+  readonly value: number
+  readonly label: string
+}
 
 export interface SliderProps {
   /** Accessible name of the thumb. */
@@ -23,6 +31,8 @@ export interface SliderProps {
   floor?: number | undefined
   /** Values marked with a tick on the track. */
   marks?: readonly number[]
+  /** Taller ticks with a notch above the track, each with its tooltip (not spoken: decoration). */
+  majorMarks?: readonly SliderMajorMark[]
   /** Spoken value, e.g. "120 %, 1440 mm/min". */
   valueText?: (value: number) => string
   disabled?: boolean
@@ -48,6 +58,7 @@ export function Slider({
   limit,
   floor,
   marks = [],
+  majorMarks = [],
   valueText,
   disabled = false,
   'aria-describedby': describedBy,
@@ -101,6 +112,16 @@ export function Slider({
         ))}
         <RadixSlider.Range className={styles['range']} />
       </RadixSlider.Track>
+      {majorMarks.map((mk) => (
+        <Tooltip key={mk.value} content={mk.label} side="top">
+          <span
+            className={styles['major']}
+            style={{ left: at(mk.value) }}
+            data-slider-major=""
+            aria-hidden="true"
+          />
+        </Tooltip>
+      ))}
       <RadixSlider.Thumb
         className={styles['thumb']}
         aria-label={label}

@@ -238,14 +238,20 @@ export function Scene(props: SceneProps): React.JSX.Element {
           <>
             {/* DF227 SM4: the simulated stock is drawn instead of the part */}
             {/* SM-10e: as the tilted setup's cut stock (the solid in-process stock) */}
+            {/* SV4: Plan's Simulation decides (Show › Part): a see-through ghost or none */}
+            {mesh && triangleCount(mesh) > 0 && props.run?.simPart === 'ghost' ? (
+              <PartMesh {...props} mesh={mesh} seeThrough />
+            ) : null}
             {mesh &&
             triangleCount(mesh) > 0 &&
+            props.run?.simPart === undefined &&
             props.run?.simStock === undefined &&
             props.run?.inProcessStock?.solid !== true ? (
               <PartMesh {...props} mesh={mesh} />
             ) : null}
             {/* DF227 SM4b: not over the simulated stock (its dashed edges read as seams there) */}
-            {stock && props.run?.simStock === undefined ? (
+            {/* SV4: nor in Plan's Simulation, where Show › Stock decides */}
+            {stock && props.run?.simStock === undefined && props.run?.simPart === undefined ? (
               <StockOutline box={stock} colour={palette.stock} />
             ) : null}
           </>

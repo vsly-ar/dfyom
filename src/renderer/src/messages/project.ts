@@ -205,6 +205,8 @@ export const projectMessages = {
       /** v0.7 PW5 (docs/plans/proposal-plan-workbench.md#keyboard). */
       canvasView: '3D view, or back to the drawing',
       stepPass: 'Previous or next pass',
+      /** SV2 (docs/plans/proposal-plan-simulation.md#scope-and-tool-change-marks). */
+      simMark: 'Simulation time: next or previous pass start or tool change',
       list: 'This list',
       views: 'Top, Front, Right, Isometric view',
       oppositeViews: 'Bottom, Back, Left view',

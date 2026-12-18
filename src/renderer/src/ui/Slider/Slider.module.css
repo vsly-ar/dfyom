@@ -48,6 +48,37 @@
   background: var(--text-muted);
 }
 
+/* SV2: a taller tick over the track with a notch on top (Plan simulation's tool changes); the
+   span is an 8 px hit area for its tooltip, the tick its ::before, the notch its ::after */
+.major {
+  position: absolute;
+  top: 50%;
+  width: 8px;
+  height: 16px;
+  margin-left: -4px;
+  transform: translateY(-50%);
+}
+
+.major::before {
+  content: '';
+  position: absolute;
+  left: 3.5px;
+  top: 3px;
+  bottom: 0;
+  width: 1px;
+  background: var(--text-muted);
+}
+
+.major::after {
+  content: '';
+  position: absolute;
+  left: 1px;
+  top: 0;
+  border-left: 3px solid transparent;
+  border-right: 3px solid transparent;
+  border-top: 4px solid var(--text-muted);
+}
+
 .thumb {
   display: block;
   width: 14px;

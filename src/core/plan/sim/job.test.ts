@@ -3,6 +3,7 @@
 // job of a scope (every pass before it as the start stock, its own segments timed by the
 // planner) and the column map swept along it, against the offline cut map (`simulateHeightmap`,
 // the sweep oracle): forward, back, to a time; the frames of a bottom and a turned setup.
+import { MOVE_ROLES } from '../../toolpath/model'
 import { describe, expect, it } from 'vitest'
 import { Ok } from '../../../shared/result'
 import { expectOk } from '../../../shared/testing/result'
@@ -11,13 +12,23 @@ import { nodeRegion2d } from '../../geometry/2d/testing/node-wasm'
 import { exportPlan } from '../../post/plan-export'
 import { createToolpathCache } from '../../toolpath/cache'
 import { simulateHeightmap } from '../../toolpath/simulate'
-import type { CutToolpathEntry } from '../in-process-stock'
+import type { AsCutStamp, CutToolpathEntry } from '../in-process-stock'
 import { loadMachiningPlan } from '../plan'
 import { planSetup } from '../plan.fixture'
 import { PlanSimulation, segmentAt, tipAt } from './engine'
-import { planSimInput, setupFrames, type PlanSimJob, type PlanSimScope } from './job'
+import {
+  planSimInput,
+  setupFrames,
+  simToolChanges,
+  type PlanSimJob,
+  type PlanSimOptions,
+  type PlanSimScope,
+} from './job'
 
 const region2d = nodeRegion2d()
+
+const services = new WeakMap<object, object>()
+const svc = (s: object) => services.get(s)!
 
 async function pocketPlan() {
   const svc = {
@@ -51,6 +62,7 @@ async function pocketPlan() {
     depth: '6',
   })
   await s.run('project.apply', {})
+  services.set(s, svc)
   const planId = await s.create({ machineLibraryItemId: s.machineId })
   // every toolpath generated
   expectOk(await exportPlan(s.d.doc, planId, svc as never))
@@ -58,8 +70,8 @@ async function pocketPlan() {
     s.query('plan.toolpath.get', { planId, planOperationId }) as CutToolpathEntry
   const dto = () => s.plan(planId)
   const loaded = () => expectOk(loadMachiningPlan(dto(), 'mm', 'test'))
-  const job = (scope: PlanSimScope): PlanSimJob => {
-    const input = planSimInput(loaded(), dto(), scope, toolpathOf)
+  const job = (scope: PlanSimScope, opts?: PlanSimOptions): PlanSimJob => {
+    const input = planSimInput(loaded(), dto(), scope, toolpathOf, opts)
     if (input.kind !== 'ready') throw new Error(`not ready: ${JSON.stringify(input)}`)
     return input.job
   }
@@ -114,6 +126,13 @@ describe('Plan simulation (PW10): the job', () => {
     expect(p.units.at(-1)!.end).toBeCloseTo(p.duration, 6)
     expect(p.fromBelow).toBe(false)
     expect(p.cell).toBe(0.25)
+    // SV4: per segment its move's role, as the line map codes it (a rapid's is a rapid role)
+    expect(p.role).toHaveLength(p.ends.length)
+    for (let k = 0; k < p.role.length; k++) {
+      expect(p.role[k]!).toBeGreaterThan(0)
+      if (p.rapid[k] === 1)
+        expect(['approach', 'retract', 'traverse', 'drill']).toContain(MOVE_ROLES[p.role[k]! - 1])
+    }
     // the same toolpaths: the same key
     expect(job({ kind: 'operation', planOperationId: pocket }).key).toBe(p.key)
     expect(whole.key).not.toBe(p.key)
@@ -133,6 +152,27 @@ describe('Plan simulation (PW10): the job', () => {
     }
   }, 120_000)
 
+  it('SV5: Raw starts from the blank: no start stock, no as-cut stamps; its own key', async () => {
+    const { job, pocket, facing } = await pocketPlan()
+    const scope = { kind: 'operation', planOperationId: pocket } as const
+    // a recut unit's as-cut stamp: the whole face lowered by 1 mm (C4)
+    const stamp: AsCutStamp = { unit: 'x', direction: '+z', region: 'face', floor: -1, on: 0 }
+    const soFar = job(scope, { stamps: [stamp] })
+    expect(soFar.start?.setups[0]!.toolpaths.map((t) => t.toolpath.planOperationId)).toEqual([
+      facing,
+    ])
+    expect(soFar.stamps).toHaveLength(1)
+    const raw = job(scope, { stamps: [stamp], raw: true })
+    expect(raw.start).toBeUndefined()
+    expect(raw.stamps).toEqual([])
+    expect(raw.sides).toBe(false)
+    // the same segments and clock, laid on another stock
+    expect(raw.segments).toEqual(soFar.segments)
+    expect(raw.duration).toBe(soFar.duration)
+    expect(raw.key).not.toBe(soFar.key)
+    expect(job(scope, { raw: true }).key).toBe(job(scope, { raw: true }).key)
+  }, 120_000)
+
   it('waits for a missing toolpath, is empty for an unknown pass', async () => {
     const { loaded, dto, pocket, toolpathOf } = await pocketPlan()
     const without = (id: string) => (id === pocket ? undefined : toolpathOf(id))
@@ -142,6 +182,56 @@ describe('Plan simulation (PW10): the job', () => {
     expect(planSimInput(loaded(), dto(), { kind: 'pass', passId: 'nope' }, toolpathOf)).toEqual({
       kind: 'empty',
     })
+  }, 120_000)
+})
+
+describe('Plan simulation (SV2): the Setup scope and its tool changes', () => {
+  it('plays every unit of a two-tool setup and marks the change', async () => {
+    const t = await pocketPlan()
+    const { s, planId, facing, pocket } = t
+    // the facing with the Ø 6, the pocket with the Ø 4: one change between them
+    await s.run('plan.tool.assign', {
+      planId,
+      planOperationId: facing,
+      toolLibraryItemId: s.tools.flat6,
+    })
+    await s.run('plan.tool.assign', {
+      planId,
+      planOperationId: pocket,
+      toolLibraryItemId: s.tools.flat4,
+    })
+    expectOk(await exportPlan(s.d.doc, planId, svc(s) as never))
+    const setupId = t.dto().setups[0]!.id
+    const whole = t.job({ kind: 'setup', setupId })
+    // every unit, in machining order, raw stock at the start
+    expect(whole.start).toBeUndefined()
+    expect(whole.units.every((u) => u.inScope && u.setupId === setupId)).toBe(true)
+    const ops = whole.units.map((u) => u.planOperationId)
+    expect(ops[0]).toBe(facing)
+    expect(ops.at(-1)).toBe(pocket)
+    // T1 the facing's tool, T2 the pocket's (the export's numbers)
+    expect(
+      new Set(whole.units.filter((u) => u.planOperationId === facing).map((u) => u.toolNumber)),
+    ).toEqual(new Set([1]))
+    expect(
+      new Set(whole.units.filter((u) => u.planOperationId === pocket).map((u) => u.toolNumber)),
+    ).toEqual(new Set([2]))
+    // one change, where the pocket's first unit starts
+    const changes = simToolChanges(whole.units)
+    expect(changes).toHaveLength(1)
+    const first = whole.units.findIndex((u) => u.planOperationId === pocket)
+    expect(changes[0]).toMatchObject({ unit: first, toolNumber: 2, at: whole.units[first]!.start })
+    expect(changes[0]!.at).toBeGreaterThan(0)
+    expect(changes[0]!.at).toBeLessThan(whole.duration)
+    // the setup's time is its operations' times
+    const op = (id: string) => t.job({ kind: 'operation', planOperationId: id }).duration
+    expect(whole.duration).toBeCloseTo(op(facing) + op(pocket), 3)
+    expect(whole.key).not.toBe(t.job({ kind: 'operation', planOperationId: facing }).key)
+    // one operation: no change inside it
+    expect(simToolChanges(t.job({ kind: 'operation', planOperationId: pocket }).units)).toEqual([])
+    expect(
+      planSimInput(t.loaded(), t.dto(), { kind: 'setup', setupId: 'nope' }, t.toolpathOf),
+    ).toEqual({ kind: 'empty' })
   }, 120_000)
 })
 

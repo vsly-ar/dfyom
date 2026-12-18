@@ -26,6 +26,7 @@ import { resolveSetupFrame, sideFamilies } from '../../toolpath/setup-frame'
 import type { SetupFrame } from '../../stock/query'
 import { setupTilt } from '../inputs'
 import { arcSweep, expandDrill, feedLength } from '../../toolpath/stats'
+import { roleCode } from '../../post/program'
 import { fromWcs, setupWcs, toWcs } from '../../toolpath/wcs'
 import { simulationCell, type SimPreset } from '../../run/sim/column-map'
 import { setupAlignment } from '../alignment'
@@ -43,10 +44,15 @@ import { isDecorType } from '../passes/model'
 import { machiningSections, sectionToolpath } from '../passes/sections'
 import { setupDirection, setupRotation } from '../setups'
 
-/** What the simulation cuts: every pass targeting an operation, or one pass (all its targets). */
+/**
+ * What the simulation cuts: every pass targeting an operation, one pass (all its targets), or
+ * SV2 every unit of a setup in machining order (so its tool changes show).
+ * Doc: docs/plans/proposal-plan-simulation.md#scope-and-tool-change-marks
+ */
 export type PlanSimScope =
   | { readonly kind: 'operation'; readonly planOperationId: string }
   | { readonly kind: 'pass'; readonly passId: string }
+  | { readonly kind: 'setup'; readonly setupId: string }
 
 /**
  * The largest chord error of an arc's chords (mm): a quarter of the cell, below what the grid
@@ -69,6 +75,11 @@ export interface PlanSimUnit {
    * roughing or decorative pass's own tool. Doc: docs/conventions/ui.md#tool-shape-df614-df615
    */
   readonly toolId: string
+  /**
+   * SV2: the tool's number in its setup's program (`T2`: the order the setup's units first use
+   * each tool, as the export numbers them).
+   */
+  readonly toolNumber: number
   /** Part of the scope (else cut in no time between two of the scope's units). */
   readonly inScope: boolean
   /** Its segments `[from, to)`. */
@@ -107,6 +118,11 @@ export interface PlanSimJob {
   readonly tool: Uint8Array
   /** Per segment 1 for a rapid. */
   readonly rapid: Uint8Array
+  /**
+   * SV4: per segment its move's role code (`roleCode`, the line map's; a drill cycle's moves
+   * `drill`), so the Simulation view draws the scope's toolpath with the 3D view's role colours.
+   */
+  readonly role: Uint8Array
   /** Per segment the time its end is reached (s, from the scope's start). */
   readonly ends: Float64Array
   readonly units: readonly PlanSimUnit[]
@@ -138,6 +154,11 @@ export interface PlanSimOptions {
   readonly zeroOf?: (setup: SetupDTO) => Vec2
   readonly stamps?: readonly AsCutStamp[]
   readonly preset?: SimPreset
+  /**
+   * SV5 (the Stock group's **Raw**): the scope cut from the raw blank: no start stock and no
+   * as-cut stamps. Default: cut so far. Doc: docs/plans/proposal-plan-simulation.md#stock-as-cut-so-far
+   */
+  readonly raw?: boolean
 }
 
 interface Unit {
@@ -158,11 +179,12 @@ interface Unit {
  * machining view, its targets' `<op>_rough` operations (a decorative pass: `<op>_<type>`).
  */
 function inScope(
-  unit: Pick<Unit, 'planOperationId' | 'passId'>,
+  unit: Pick<Unit, 'planOperationId' | 'passId' | 'setup'>,
   scope: PlanSimScope,
   persisted: Pick<PlanDTO, 'setups'>,
 ): boolean {
   const op = unit.planOperationId
+  if (scope.kind === 'setup') return unit.setup.id === scope.setupId
   if (scope.kind === 'operation')
     return op === scope.planOperationId || ownToolOperationIds(scope.planOperationId).includes(op)
   const pass = persisted.setups.flatMap((s) => s.passes).find((p) => p.id === scope.passId)
@@ -335,7 +357,7 @@ export function planSimInput(
 
   // ── the start stock: the units before the scope's first, by setup, a section's passes together
   const setups: SimulateSetup[] = []
-  let at = 0
+  let at = opts.raw === true ? first : 0
   while (at < first) {
     const setup = units[at]!.setup
     const toolpaths: SimulateSetup['toolpaths'][number][] = []
@@ -356,7 +378,7 @@ export function planSimInput(
       toolpaths,
     })
   }
-  const stamps = opts.stamps ?? []
+  const stamps = opts.raw === true ? [] : (opts.stamps ?? [])
   for (const st of stamps)
     if (!setups.some((s) => s.direction === st.direction))
       setups.push({ direction: st.direction, rotation: 0, zero: [0, 0], toolpaths: [] })
@@ -378,6 +400,9 @@ export function planSimInput(
   const seg: number[] = []
   const segTool: number[] = []
   const segRapid: number[] = []
+  const segRole: number[] = []
+  /** The role code of the move being pushed (a drill cycle's expanded moves: `drill`). */
+  let code = 0
   /** Per segment the move it came from (a move's time is split over its chords by length). */
   const segMove: number[] = []
   const segLen: number[] = []
@@ -401,16 +426,24 @@ export function planSimInput(
       seg.push(sa[0], sa[1], sa[2], sb[0], sb[1], sb[2])
       segTool.push(byte)
       segRapid.push(rapid ? 1 : 0)
+      segRole.push(code)
       segMove.push(move)
       segLen.push(Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]))
     }
     const visit = (m: Move): void => {
       if (m.kind === 'drill') {
         pos ??= [m.at[0], m.at[1], m.retract]
-        for (const e of expandDrill(m)) visit(e)
+        for (const e of expandDrill(m)) {
+          code = roleCode('drill')
+          visitOne(e)
+        }
         pos = [m.at[0], m.at[1], m.retract]
         return
       }
+      code = roleCode(m.role)
+      visitOne(m)
+    }
+    const visitOne = (m: Exclude<Move, { kind: 'drill' }>): void => {
       if (pos === undefined) {
         pos = m.to
         return
@@ -459,11 +492,17 @@ export function planSimInput(
     t += len > 0 ? (seconds[mv]! * segLen[k]!) / len : 0
     ends[k] = t
   }
+  // SV2: the tools' numbers in the home setup's program (the export's: first use)
+  const numbers = new Map<string, number>()
+  for (const u of units)
+    if (u.setup === home && u.tool.id !== '' && !numbers.has(u.tool.id))
+      numbers.set(u.tool.id, numbers.size + 1)
   const out: PlanSimUnit[] = plans.map((p) => ({
     setupId: p.unit.setup.id,
     planOperationId: p.unit.planOperationId,
     ...(p.unit.passId === undefined ? {} : { passId: p.unit.passId }),
     toolId: p.unit.tool.id,
+    toolNumber: numbers.get(p.unit.tool.id) ?? 0,
     inScope: p.on,
     from: p.from,
     to: p.to,
@@ -472,7 +511,11 @@ export function planSimInput(
   }))
   const reached = units.slice(0, last + 1)
   const key = [
-    scope.kind === 'operation' ? `op:${scope.planOperationId}` : `pass:${scope.passId}`,
+    scope.kind === 'operation'
+      ? `op:${scope.planOperationId}`
+      : scope.kind === 'pass'
+        ? `pass:${scope.passId}`
+        : `setup:${scope.setupId}`,
     stock.length,
     stock.width,
     stock.thickness,
@@ -483,6 +526,7 @@ export function planSimInput(
         `${u.setup.id}:${u.planOperationId}:${u.passId ?? ''}:${u.tool.id}:${u.toolpath.stats.estimatedSeconds}:${u.pass.moves.length}`,
     ),
     stamps.length === 0 ? '' : JSON.stringify(stamps),
+    opts.raw === true ? 'raw' : '',
   ].join('|')
   return {
     kind: 'ready',
@@ -499,6 +543,7 @@ export function planSimInput(
       segments: Float64Array.from(seg),
       tool: Uint8Array.from(segTool),
       rapid: Uint8Array.from(segRapid),
+      role: Uint8Array.from(segRole),
       ends,
       units: out,
       duration: t,
@@ -577,6 +622,33 @@ function moveTimes(moves: readonly TimedMove[], machine: Machine | undefined): F
 function plainSeconds(from: Vec3, m: TimedMove['m'], rates: Vec3): number {
   if (m.kind !== 'rapid') return (feedLength(from, m) / m.feed) * 60
   return Math.max(...[0, 1, 2].map((i) => Math.abs(m.to[i]! - from[i]!) / rates[i]!)) * 60
+}
+
+/** SV2: a tool change on the scrubber: the unit where the tool differs from the unit's before. */
+export interface PlanSimToolChange {
+  /** The time the new tool starts (s; no change time counted). */
+  readonly at: number
+  /** The unit (index in `units`) that starts with the new tool. */
+  readonly unit: number
+  readonly toolId: string
+  readonly toolNumber: number
+}
+
+/**
+ * SV2: the tool changes of a job's units: each unit whose tool differs from the unit's before it
+ * (the scope's and those cut in no time between them; the first unit is no change).
+ * Doc: docs/plans/proposal-plan-simulation.md#scope-and-tool-change-marks
+ */
+export function simToolChanges(
+  units: readonly Pick<PlanSimUnit, 'toolId' | 'toolNumber' | 'start'>[],
+): PlanSimToolChange[] {
+  const out: PlanSimToolChange[] = []
+  for (let k = 1; k < units.length; k++) {
+    const u = units[k]!
+    if (u.toolId === units[k - 1]!.toolId) continue
+    out.push({ at: u.start, unit: k, toolId: u.toolId, toolNumber: u.toolNumber })
+  }
+  return out
 }
 
 /**

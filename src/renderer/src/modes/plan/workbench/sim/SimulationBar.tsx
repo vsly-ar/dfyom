@@ -1,10 +1,12 @@
 // The Plan simulation's playback bar (v0.7 PW10, proposal § Simulation in Plan): at the canvas's
 // foot while the Simulation view shows. Play/pause, the time scrubber (ticks where the scope's
-// passes start; arrow keys step it), the time, the speed, the scope (Operation · Pass) and the
-// (i); a state chip with its own (i) while the stock is laid, a toolpath is missing, the setup is
-// a side one or the toolpaths are outdated; SM-10f: "Tilted" while a tilted setup plays on the
+// passes start, SV2 taller marks where the tool changes; arrow keys step it, PageDown/PageUp jump
+// to the next/previous mark), the time, the speed, the scope (Operation · Pass · Setup) and the
+// (i); a state chip with its own (i) while a toolpath is missing, the setup is a side one or the
+// toolpaths are outdated (SV5: Laying stock and Side setups are the panel's Stock group's); SM-10f: "Tilted" while a tilted setup plays on the
 // stock model. Labels only; sentences under (i).
-// Doc: docs/plans/proposal-plan-workbench.md#implementation-pw10
+// Doc: docs/plans/proposal-plan-workbench.md#implementation-pw10,
+// docs/plans/proposal-plan-simulation.md#scope-and-tool-change-marks
 import { planSimMessages as m } from '../../../../messages/plan-sim'
 import { planTip } from '../../../../messages/plan-help'
 import {
@@ -26,15 +28,14 @@ import {
 } from './plan-sim-store'
 import styles from './SimulationBar.module.css'
 
-export type SimScopeKind = 'operation' | 'pass'
+export type SimScopeKind = 'operation' | 'pass' | 'setup'
 
 /** A state's chip: label, tone, (i). */
 function chipOf(
   status: PlanSimStatus,
 ): { label: string; tone: StatusTone; hint?: string } | undefined {
   switch (status) {
-    case 'laying':
-      return { label: m.laying, tone: 'busy', hint: m.layingHint }
+    // SV5: Laying stock is the panel's Stock group's chip
     case 'waiting':
       return { label: m.waiting, tone: 'warning', hint: m.waitingHint }
     case 'side':
@@ -52,12 +53,15 @@ export function SimulationBar({
   scope,
   onScope,
   passDisabled,
+  toolLabel,
   insetRight = 0,
 }: {
   scope: SimScopeKind
   onScope: (scope: SimScopeKind) => void
   /** No pass to scope (the operation has none). */
   passDisabled: boolean
+  /** SV2: a tool change mark's tooltip ("T2 · Flat 6"). */
+  toolLabel: (toolId: string, toolNumber: number) => string
   insetRight?: number
 }): React.JSX.Element {
   const store = planSimStore()
@@ -68,8 +72,8 @@ export function SimulationBar({
   const playing = usePlanSim((s) => s.playing)
   const speed = usePlanSim((s) => s.speed)
   const marks = usePlanSim((s) => s.marks)
+  const toolChanges = usePlanSim((s) => s.toolChanges)
   const outdated = usePlanSim((s) => s.outdated)
-  const sides = usePlanSim((s) => s.sides)
   const tilted = usePlanSim((s) => s.tilted)
   const ready = status === 'ready'
   const chip = chipOf(status)
@@ -93,21 +97,36 @@ export function SimulationBar({
         onClick={() => (playing ? store.getState().pause() : store.getState().play())}
         data-testid="plan-sim-play"
       />
-      <Slider
+      {/* SV2: PageDown/PageUp jump to the next/previous mark (not the slider's ten steps) */}
+      <span
         className={styles['scrub']}
-        label={m.time}
-        min={0}
-        max={Math.max(duration, step)}
-        step={step}
-        value={Math.min(time, Math.max(duration, step))}
-        marks={marks}
-        disabled={!ready}
-        valueText={(v) => m.timeText(m.clock(v), total)}
-        onValueChange={(v) => {
-          store.getState().pause()
-          store.getState().seek(v)
+        onKeyDownCapture={(e) => {
+          if (e.key !== 'PageDown' && e.key !== 'PageUp') return
+          if (e.ctrlKey || e.metaKey || e.altKey || !ready) return
+          e.preventDefault()
+          e.stopPropagation()
+          store.getState().jump(e.key === 'PageDown' ? 1 : -1)
         }}
-      />
+      >
+        <Slider
+          label={m.time}
+          min={0}
+          max={Math.max(duration, step)}
+          step={step}
+          value={Math.min(time, Math.max(duration, step))}
+          marks={marks}
+          majorMarks={toolChanges.map((c) => ({
+            value: c.at,
+            label: toolLabel(c.toolId, c.toolNumber),
+          }))}
+          disabled={!ready}
+          valueText={(v) => m.timeText(m.clock(v), total)}
+          onValueChange={(v) => {
+            store.getState().pause()
+            store.getState().seek(v)
+          }}
+        />
+      </span>
       <span className={styles['time']} data-testid="plan-sim-time">
         <span>{clock}</span>
         <span className={styles['total']}>{` / ${total}`}</span>
@@ -126,6 +145,7 @@ export function SimulationBar({
         options={[
           { value: 'operation', label: m.scopes.operation },
           { value: 'pass', label: m.scopes.pass, disabled: passDisabled },
+          { value: 'setup', label: m.scopes.setup },
         ]}
         value={scope}
         onValueChange={onScope}
@@ -153,14 +173,6 @@ export function SimulationBar({
           <StatusChip tone="neutral">{m.tilted}</StatusChip>
           <Info label={m.tilted} align="end">
             {planTip('tilted', m.tiltedHint)}
-          </Info>
-        </span>
-      ) : null}
-      {ready && sides ? (
-        <span className={styles['state']}>
-          <StatusChip tone="neutral">{m.sides}</StatusChip>
-          <Info label={m.sides} align="end">
-            {planTip('simulationLimits', m.sidesHint)}
           </Info>
         </span>
       ) : null}

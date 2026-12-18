@@ -137,11 +137,12 @@ async function playTo(page: Page, row: RegExp, at: number, name: string): Promis
     await expect(bar).toHaveAttribute('data-status', 'ready')
     await slider.focus()
     await page.keyboard.press('End')
-    // the bar's step: 0.1 % of the time, at least 0.01 s (SimulationBar); Page Down is ten
+    // the bar's step: 0.1 % of the time, at least 0.01 s (SimulationBar); Shift+← is ten (SV2:
+    // Page Down jumps to the next mark)
     const max = Number(await slider.getAttribute('aria-valuemax'))
     const page10 = 10 * Math.max(max / 1000, 0.01)
     for (let i = 0; i < Math.round(((1 - at) * max) / page10); i++)
-      await page.keyboard.press('PageDown')
+      await page.keyboard.press('Shift+ArrowLeft')
     await expect(bar.getByTestId('plan-sim-time')).not.toHaveText(/^0:00 \//, { timeout: 1000 })
   }).toPass({ timeout: 30_000 })
   // the view zoomed towards the stock (the tool stands over its middle)
