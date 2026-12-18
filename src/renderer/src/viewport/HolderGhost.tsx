@@ -27,7 +27,7 @@ export interface HolderGhostOverlay {
   }[]
   /** The ghost stands at a `holder` collision's first hit: drawn in `--danger`. */
   readonly colliding: boolean
-  /** The dimension chip's text. */
+  /** The dimension chip's text; empty: no chip (Plan's Simulation Holder switch, SV4). */
   readonly label: string
 }
 
@@ -116,15 +116,17 @@ export function HolderGhost({
           </group>
         )
       })}
-      <Html position={chipAt} zIndexRange={[20, 10]} className={styles['zSpotAnchor']}>
-        <span
-          className={styles['zSpotChip']}
-          data-holder-ghost=""
-          data-colliding={ghost.colliding ? '' : undefined}
-        >
-          {ghost.label}
-        </span>
-      </Html>
+      {ghost.label === '' ? null : (
+        <Html position={chipAt} zIndexRange={[20, 10]} className={styles['zSpotAnchor']}>
+          <span
+            className={styles['zSpotChip']}
+            data-holder-ghost=""
+            data-colliding={ghost.colliding ? '' : undefined}
+          >
+            {ghost.label}
+          </span>
+        </Html>
+      )}
     </group>
   )
 }

@@ -1,7 +1,7 @@
 // The Simulation view's panel and scrubber (slices SV2–SV5 of the Simulation proposal) in the
 // built app, hidden like every window: the user's lid, a pocket roughed by its own Ø 8 flat end
 // mill and finished by a Ø 3. SV2: the tool change marked on the scrubber, PageDown/PageUp jump
-// between the marks, the Setup scope. With DFYOM_SIMPANEL_SHOTS=<dir> each capture test writes one
+// between the marks, the Setup scope. SV3: the panel's Tool and Pass rows, a click seeks. With DFYOM_SIMPANEL_SHOTS=<dir> each capture test writes one
 // capture (1280 × 800; hidden windows take one screenshot per launch).
 // Doc: docs/plans/proposal-plan-simulation.md#implementation
 import type { Page } from '@playwright/test'
@@ -103,9 +103,16 @@ async function lidPlan(page: Page): Promise<void> {
 }
 
 /** The lid planned and generated, Pocket 1 selected in the Simulation view, ready. */
-async function openSimulation(page: Page): Promise<void> {
+async function openSimulation(page: Page, theme?: 'light' | 'dark'): Promise<void> {
   await page.waitForLoadState('domcontentloaded')
   await page.setViewportSize({ width: 1280, height: 800 })
+  if (theme !== undefined) {
+    await page.evaluate(
+      (t) => (globalThis as unknown as { dfyom: PreloadApi }).dfyom.settings.update({ theme: t }),
+      theme,
+    )
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
+  }
   await lidPlan(page)
   await page.keyboard.press('ControlOrMeta+2')
   await expect(page.getByRole('radio', { name: 'Plan' })).toBeChecked()
@@ -167,3 +174,50 @@ test('SV2: the tool change on the scrubber; PageDown/PageUp jump between marks; 
   await expect(major).toHaveCount(1)
   expect(errors).toEqual([])
 })
+
+test('SV3: the panel’s Tool and Pass rows, now and next; a click seeks @plan', async ({
+  dfyom,
+}) => {
+  test.setTimeout(240_000)
+  const page = await dfyom.app.firstWindow()
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await openSimulation(page)
+  const view = page.getByRole('region', { name: '3D viewport' })
+  const panel = page.getByRole('region', { name: 'Simulation panel' })
+  await expect(panel).toBeVisible()
+  // the roughing's Ø 8 with the machine's ER11, the Ø 3 next
+  const toolNow = panel.getByTestId('plan-sim-tool-now')
+  await expect(toolNow).toContainText('Flat 8')
+  await expect(toolNow).toContainText('Ø 8 mm · Flat end mill')
+  await expect(toolNow).toContainText(/Stickout \d/)
+  await expect(toolNow).toContainText('ER11')
+  await expect(panel.getByTestId('plan-sim-tool-next')).toContainText(/Flat 3.*in \d+:\d\d/)
+  await expect(panel.getByTestId('plan-sim-pass-now')).toContainText('Pocket 1 · Roughing')
+  // Next tool: to the change, the Ø 3 now
+  await panel.getByTestId('plan-sim-seek-tool').click()
+  await expect(toolNow).toContainText('Flat 3')
+  await expect(view).toHaveAttribute('data-tool-shape', /^\["flatEndMill",3,/)
+  await expect(panel.getByTestId('plan-sim-tool-next')).toContainText('–')
+  await expect(panel.getByTestId('plan-sim-pass-now')).not.toContainText('Roughing')
+  expect(errors).toEqual([])
+})
+
+for (const theme of ['light', 'dark'] as const)
+  test(`SV3–SV5 capture: the Simulation view with its panel (${theme})`, async ({ dfyom }) => {
+    test.setTimeout(240_000)
+    const page = await dfyom.app.firstWindow()
+    await openSimulation(page, theme)
+    const bar = page.getByRole('group', { name: 'Simulation' })
+    const slider = bar.getByRole('slider', { name: 'Time' })
+    await slider.focus()
+    const max = Number(await slider.getAttribute('aria-valuemax'))
+    const page10 = 10 * Math.max(max / 1000, 0.01)
+    for (let i = 0; i < Math.round((0.4 * max) / page10); i++)
+      await page.keyboard.press('Shift+ArrowRight')
+    await expect(page.getByRole('region', { name: 'Simulation panel' })).toBeVisible()
+    await page.mouse.move(1, 1)
+    await page.waitForTimeout(1000)
+    if (SHOTS !== undefined)
+      await page.screenshot({ path: `${SHOTS}/after-simulation-${theme}.png` })
+  })

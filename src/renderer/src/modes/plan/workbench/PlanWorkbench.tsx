@@ -3,7 +3,7 @@
 // `Split` in an extra wide window; Drawing by default, Split where offered; the choice is
 // remembered per window size class), the operation drawing over the 3D view while Drawing is
 // chosen (drawing/OperationDrawing.tsx, PW9) or beside it in the split (PW10), the simulated stock
-// and its playback bar while Simulation is (sim/, PW10); since DF893 PR8 no dock below: the pass
+// and its playback bar while Simulation is (sim/, PW10), SV3: with the Simulation panel on the left; since DF893 PR8 no dock below: the pass
 // level is the inspector's (OperationEditor.tsx), the canvas has the viewport's full height;
 // nothing, a setup or the summary selected: the 3D view as before, no dock. Keys while it shows,
 // never in a text field or under a dialog: `W` to the 3D view and back, `[`/`]` show the previous
@@ -36,6 +36,7 @@ import { useChosenPlan, usePlanSelection } from '../usePlan'
 import { OperationDrawing } from './drawing/OperationDrawing'
 import type { PlanSimScope } from '../../../../../core/plan/sim/job'
 import { SimulationBar, type SimScopeKind } from './sim/SimulationBar'
+import { SimulationPanel } from './sim/SimulationPanel'
 import { usePlanSimulation } from './sim/usePlanSimulation'
 import { filletOp, passName } from './PassesTab'
 import {
@@ -99,6 +100,7 @@ function Workbench({
   insetRight: number
 }): React.JSX.Element {
   const [canvas, setCanvas] = useCanvasView()
+  const planData = usePlanData(plan.id)
   const cls = useDockSizeClass()
   const store = usePlanStore()
   const memory = useInspectorMemory()
@@ -173,6 +175,7 @@ function Workbench({
           onValueChange={setCanvas}
         />
       </div>
+      {canvas === 'simulation' ? <SimulationPanel doc={doc} plan={plan} data={planData} /> : null}
       {canvas === 'simulation' ? (
         <SimulationBar
           scope={scopeKind}

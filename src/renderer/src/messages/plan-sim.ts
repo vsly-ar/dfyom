@@ -54,4 +54,45 @@ export const planSimMessages = {
   sides: 'Side setups',
   sidesHint:
     'An earlier side setup’s cut is in the stock only where it opens the top or the bottom: the simulated stock is cut from the top or the bottom.',
+  /** SV3–SV5: the Simulation panel (docs/plans/proposal-plan-simulation.md#the-panel). */
+  panel: {
+    label: 'Simulation panel',
+    collapse: 'Collapse panel',
+    expand: 'Expand panel',
+    tool: 'Tool',
+    pass: 'Pass',
+    show: 'Show',
+    stock: 'Stock',
+    now: 'Now',
+    next: 'Next',
+    none: '–',
+    /** The time to the next tool or pass: "in 1:42". */
+    in: (clock: string) => `in ${clock}`,
+    /** A pass's time span: "0:12–1:40". */
+    span: (from: string, to: string) => `${from}–${to}`,
+    /** "Ø 6 mm · Flat end mill" */
+    toolMeta: (diameter: string, type: string) => `Ø ${diameter} · ${type}`,
+    /** "Stickout 25 mm · needs 22 mm" */
+    stickout: (stickout: string, needed: string | undefined) =>
+      needed === undefined ? `Stickout ${stickout}` : `Stickout ${stickout} · needs ${needed}`,
+    /** A holder without a preset name: "Nut Ø 19 mm". */
+    nut: (diameter: string) => `Nut Ø ${diameter}`,
+    noHolder: 'No holder',
+    /** The rows' tooltips (they seek). */
+    seekChange: 'Go to the tool change',
+    seekPass: 'Go to the pass start',
+    /** The groups' (i)s. */
+    tips: {
+      tool: {
+        what: 'The tool cutting at the time shown, at its planned stickout, and the next tool after a change.',
+        why: 'The stickout turns red when it is shorter than the deepest cut needs. No holder: neither the tool nor the machine has a collet nut size, so none is drawn.',
+        more: { article: 'plan-simulation' },
+      } satisfies HelpTip,
+      pass: {
+        what: 'The pass cutting at the time shown, with its time span, and the next pass.',
+        why: 'Click a pass to go to its start, the next tool to go to the change.',
+        more: { article: 'plan-simulation' },
+      } satisfies HelpTip,
+    },
+  },
 }

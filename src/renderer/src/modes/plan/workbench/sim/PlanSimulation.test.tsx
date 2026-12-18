@@ -21,6 +21,7 @@ import { createFakeBridge } from '../../../../test/bridge'
 import { setViewportWidth } from '../../../../test/media'
 import { expectNoAxeViolations, renderUi } from '../../../../test/render'
 import { planSimStore, resetPlanSimStore } from './plan-sim-store'
+import { nextPass, nowUnit, passOf } from './sim-panel-model'
 
 vi.mock('@react-three/fiber', () => ({
   Canvas: ({ children: _c, ...rest }: { children: ReactNode; 'data-testid'?: string }) => (
@@ -219,6 +220,63 @@ describe('Plan simulation (v0.7 PW10)', () => {
     expect(sim.getState().time).toBe(0)
     expect(sim.getState().playing).toBe(false)
     await expectNoAxeViolations()
+  })
+
+  it('SV3: the panel names the tool and pass now and next; a click seeks; collapsible; axe', async () => {
+    const t = await renderSim({ twoTools: true })
+    await t.user.click(within(t.canvas()).getByRole('radio', { name: 'Simulation' }))
+    await waitFor(() => expect(t.bar()).toHaveAttribute('data-status', 'ready'), {
+      timeout: 10_000,
+    })
+    const sim = planSimStore()
+    await t.user.click(within(t.bar()).getByRole('radio', { name: 'Setup' }))
+    await waitFor(() => expect(sim.getState().toolChanges).toHaveLength(1))
+    await waitFor(() => expect(t.bar()).toHaveAttribute('data-status', 'ready'))
+    const panel = () => screen.getByRole('region', { name: 'Simulation panel' })
+    const row = (id: string) => within(panel()).getByTestId(id)
+    // at 0: the Ø 6 cuts the first pocket's first pass; the Ø 4 is next, with the time to it
+    expect(row('plan-sim-tool-now')).toHaveTextContent('Flat 6')
+    expect(row('plan-sim-tool-now')).toHaveTextContent('Ø 6 mm · Flat end mill')
+    expect(row('plan-sim-tool-now')).toHaveTextContent(/Stickout \d+(\.\d+)? mm/)
+    // a holder or the No holder tag (SVQ3): one of them
+    expect(
+      within(row('plan-sim-tool-now')).queryByTestId('plan-sim-no-holder') !== null ||
+        /ER|Nut/.test(row('plan-sim-tool-now').textContent ?? ''),
+    ).toBe(true)
+    const change = sim.getState().toolChanges[0]!
+    expect(row('plan-sim-tool-next')).toHaveTextContent('Flat 4')
+    expect(row('plan-sim-tool-next')).toHaveTextContent(/in \d+:\d\d/)
+    expect(row('plan-sim-pass-now')).toHaveTextContent(/^NowPocket 1 · \w+/)
+    expect(row('plan-sim-pass-now')).toHaveTextContent(/0:00–\d+:\d\d/)
+    const units = sim.job()!.units
+    const second = nextPass(units, passOf(units, nowUnit(units, 0)))!
+    // Next pass: a click goes to its start, which becomes Now
+    await t.user.click(within(row('plan-sim-pass-next')).getByRole('button'))
+    expect(sim.getState().time).toBe(second.start)
+    expect(sim.getState().playing).toBe(false)
+    // Next tool: a click goes to the change; the Ø 4 is now, nothing next
+    await t.user.click(within(row('plan-sim-tool-next')).getByRole('button'))
+    expect(sim.getState().time).toBe(change.at)
+    await waitFor(() => expect(row('plan-sim-tool-now')).toHaveTextContent('Flat 4'))
+    expect(row('plan-sim-tool-next')).toHaveTextContent('–')
+    expect(row('plan-sim-pass-now')).toHaveTextContent(/^NowPocket 2 · /)
+    // Now pass: back to its start from inside it
+    act(() => sim.getState().seek(change.at + 0.5))
+    await t.user.click(within(row('plan-sim-pass-now')).getByRole('button'))
+    expect(sim.getState().time).toBe(change.at)
+    // at the end: nothing next
+    fireEvent.keyDown(within(t.bar()).getByRole('slider', { name: 'Time' }), { key: 'End' })
+    await waitFor(() => expect(row('plan-sim-pass-next')).toHaveTextContent('–'))
+    await expectNoAxeViolations()
+    // collapsed to a strip and back
+    await t.user.click(within(panel()).getByRole('button', { name: 'Collapse panel' }))
+    expect(panel()).toHaveAttribute('data-collapsed')
+    expect(within(panel()).queryByTestId('plan-sim-tool-now')).toBeNull()
+    await t.user.click(within(panel()).getByRole('button', { name: 'Expand panel' }))
+    expect(panel()).not.toHaveAttribute('data-collapsed')
+    // gone with the Simulation view
+    await t.user.click(within(t.canvas()).getByRole('radio', { name: '3D' }))
+    expect(screen.queryByRole('region', { name: 'Simulation panel' })).toBeNull()
   })
 
   it('without toolpaths: the No toolpath chip with its (i), nothing to play', async () => {

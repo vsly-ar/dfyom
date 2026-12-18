@@ -14,6 +14,10 @@ With an operation selected in Plan, **Simulation** in the canvas control cuts a 
 
 The time is the plan's estimate of the machine's time, with its [[acceleration]] (an assumed one when the machine has none). **Play** runs it at the **Speed** chosen; drag the time to see the stock at any point, or step it with the arrow keys. The ticks on the time mark where each pass starts; a taller tick with a notch marks a tool change (its tooltip names the tool, "T2 · Flat 6"). With the time focused, **Page Down** and **Page Up** jump to the next or previous mark. The time counts no tool change.
 
+## The panel
+
+A panel on the canvas's left follows the time. **Tool** shows the tool cutting **Now** (its diameter and type, its planned stickout with the stickout the deepest cut needs, red when too short, and its holder; **No holder** when neither the tool nor the machine has a collet nut size, so none is drawn) and the **Next** tool after a change with the time to it. **Pass** shows the pass cutting **Now** with its time span and the **Next** pass with the time to it. Click a pass to go to its start, the next tool to go to the change. The panel's button folds it to a narrow strip.
+
 ## Limits
 
 The simulated stock is cut from the top or from the bottom: a side setup cannot be simulated yet (a [[plan-setups#tilted-setups|tilted setup]] plays on the stock model instead, **Tilted**), and an earlier side setup's cut is in the stock only where it opens the top or the bottom. A toolpath that is not current is simulated as last generated and marked **Outdated**.
