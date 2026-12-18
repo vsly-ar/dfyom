@@ -1639,6 +1639,9 @@ export const planMessages = {
         variation: 'Variation, %',
         seed: 'Seed',
         boundaryOffset: 'Edge margin',
+        // DF891: a slope finish's pass margin
+        margin: 'Margin',
+        marginSides: 'Margin sides',
         // PW15
         centreX: 'Centre X',
         centreY: 'Centre Y',
@@ -1677,6 +1680,17 @@ export const planMessages = {
       } as Record<string, Record<string, string>>,
       /** DF280 slice 2: the slope finish's pass direction (its `angle`). */
       slopeDirection: 'Direction',
+      /** DF891 PM3: the slope pass margin's sides, as the face sees them; each its tooltip. */
+      marginSide: { uMin: 'Left', uMax: 'Right', vMin: 'Front', vMax: 'Back' } as Record<
+        string,
+        string
+      >,
+      marginSideTip: {
+        uMin: 'Stop short of the left side',
+        uMax: 'Stop short of the right side',
+        vMin: 'Stop short of the front side',
+        vMax: 'Stop short of the back side',
+      } as Record<string, string>,
       /** FR1: the walls pass's cut size line and its Measured… helper (CutSize.tsx). */
       cutSize: {
         label: 'Cut size',
@@ -1935,6 +1949,18 @@ export const planMessages = {
           what: 'Extra distance the pattern keeps from the walls or the stock’s edges.',
           typical: '0 mm',
           more: PLAN_ARTICLES.decor,
+        },
+        // DF891: docs/modes/sloped-floor.md#pass-margin-df891
+        margin: {
+          what: 'How far short of the chosen sides the slope pass stops. The strip it leaves stands until a later operation cuts it.',
+          typical:
+            '0 mm (none); Add margin on “Cut under uncut material” sets the least that clears it',
+          more: { article: 'pocket', anchor: 'slope-margin' },
+        },
+        marginSides: {
+          what: 'The sides of the slope the margin applies to: Left, Right, Front, Back as the face sees them.',
+          typical: 'None',
+          more: { article: 'pocket', anchor: 'slope-margin' },
         },
         centreX: {
           what: 'Where the pattern’s centre lies, along machine X from the middle of the area.',
@@ -2378,6 +2404,13 @@ export const planMessages = {
       slope: 'Add slope finish',
       /** FR3: the roughing pass of a `plan.roughSuggestion` note. */
       rough: 'Add roughing',
+      /** DF891 PM2: a slope finish's margin on a `cutIntoMaterial` refusal. */
+      margin: 'Add margin',
+      marginTip: (margin: string, sides: string) => `${margin} at ${sides}`,
+      marginSides: { uMin: 'Left', uMax: 'Right', vMin: 'Front', vMax: 'Back' } as Record<
+        string,
+        string
+      >,
       /** DF653 (QoL 2026-12-12 Q1): the fix for every operation with the finding, one undo step. */
       all: (n: number) => `All ${n}`,
       allTip: (fix: string, n: number) => `${fix} on ${n} operations`,
@@ -2825,6 +2858,10 @@ export const FINDING_TITLES: Readonly<
       slopeSteps: 'Slope left stepped',
       slopeTool: 'Tool can’t finish a slope',
       slopeFlank: 'V-bit angle misses the slope',
+      // DF891: a slope finish's pass margin
+      slopeMargin: 'Slope left short',
+      slopeMarginEmpty: 'Margin leaves no slope',
+      notASide: 'Not a side',
       decorTool: 'Wrong tool for the finish',
       decorDepth: 'Finish too deep for the tool',
       decorThrough: 'Finish near the far side',

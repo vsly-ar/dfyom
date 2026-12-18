@@ -1,12 +1,14 @@
 # Proposal: margins on the slope finish (stop short of chosen sides)
 
-Status: accepted (2026-12-18, PMQ1–PMQ4 taken as (a): no reply in 10 min to TG #1071; hardening [DF891](hardening.md#intake-user-feedback-goes-here)) · Stage: 6, the UX round ([next.md](next.md)) · Builds on: [sloped-floor.md § Finishing: the slope pass](../modes/sloped-floor.md#finishing-the-slope-pass), [safe-links.md § Material check](../modes/safe-links.md#material-check-df224), [proposal-plan-workbench.md § Pass model](proposal-plan-workbench.md#pass-model-core-headless), [ui.md § Warnings and DFM](../conventions/ui.md#warnings-and-dfm) · Related: hardening DF715 (a bevel stopped short of a step), [proposal-plane-placement.md](proposal-plane-placement.md) (DF890, the same part) · Terms: [glossary.md](../glossary.md)
+Status: implemented (accepted 2026-12-18, PMQ1–PMQ4 taken as (a): no reply in 10 min to TG #1071; PM1–PM3 done 2026-12-18; hardening [DF891](hardening-log.md#intake-rows), done; the clearing's own gap found on the way: [DF903](hardening.md#intake-user-feedback-goes-here)) · Stage: 6, the UX round ([next.md](next.md)) · Builds on: [sloped-floor.md § Finishing: the slope pass](../modes/sloped-floor.md#finishing-the-slope-pass), [safe-links.md § Material check](../modes/safe-links.md#material-check-df224), [proposal-plan-workbench.md § Pass model](proposal-plan-workbench.md#pass-model-core-headless), [ui.md § Warnings and DFM](../conventions/ui.md#warnings-and-dfm) · Related: hardening DF715 (a bevel stopped short of a step), [proposal-plane-placement.md](proposal-plane-placement.md) (DF890, the same part) · Terms: [glossary.md](../glossary.md)
 
 The user's report (TG #1048, the 40_clamp part): the 90° V-bit's slope finish is (rightly) refused where it would meet uncut material, and the plan offers no way out short of cutting the profile from the other side first. Let the pass stop and turn around a set distance before chosen ends or edges, leaving them to a later operation.
 
 ## The case
 
 On the clamp's bottom setup the pocket **Slope** (`pocket1`, 70 × 13 mm, a 45° floor on `plane1` that breaks out through the far face) has a slope pass with the 90° V-bit 1/4" (`slopeTool`: its flank matches 45°, flank passes). The cone is only R ≈ 3.2 mm tall; the slope falls to the full 10.1 mm. Where the passes run beside material the bottom setup leaves standing (the pocket's ends, stock the top setup's profile removes later), the tool goes deeper than its cone beside it, so the shank would rub it. The material check refuses the pass: **Cut under uncut material**. The only way out today is to reorder setups or reshape the pocket.
+
+**Reproduced** (2026-12-18, `e2e/fixtures/clamp-40.dfyom`, the explanation above was inferred): the refusal is the slope pass's second row, not the pocket's ends. Pocket 1 is 82 × 13 on `facing2.floor` (Z −0.4), the plane falling 45° to its open front side (the stock edge, v = 0 in the bottom face's frame, Z −7.9 there). Its clearing (Ø 6.22 flat, 0.2 mm allowance) cuts one level, Z −2.44, and no deeper: every lower level's strip between the stock edge and the slope is narrower than the tool plus its allowance (`slopeRoughRequest` skips a level whose inset is empty). The V-bit (Ø 6.35, cone 3.175 tall) then runs three rows across the slope at Z −3.58, −5.74 and −7.90. The first hit is the link down to row 2 at its left end (X 0.001 Y 2.261 Z −5.737, material −2.44, limit −2.56): the clearing's floor stands 3.3 mm over the tip, above the cone, along the whole row. A margin at the row ends cannot clear it; one at the foot (Front, 2.5 mm) drops the deep rows and does. So **Add margin** searches the sides (below) instead of taking the one nearest the hit. That the clearing stops at the first level on a narrow open-sided slope is its own issue (hardening DF903).
 
 ## What exists
 
@@ -54,7 +56,7 @@ Default 0 and no sides: every existing plan and golden is unchanged ([PMQ2](#que
 
 The `cutIntoMaterial` finding of a slope pass gains the fix **Add margin** ([PMQ3](#questions-for-the-user)):
 
-- Core `slopeMarginFix(pass, hits)`: each hit's point, put into the operation's face frame, picks the region side nearest it; the margin is the least multiple of 0.5 mm for which the pass's moves pass the cutting-height check over the same field (only this pass re-checked, stepping up to the region's half-width). None found: no fix (the finding stays as today).
+- Core `slopeMarginFix`: the least multiple of 0.5 mm for which the pass's moves pass the cutting-height check over the same field (only this pass re-checked). As built the sides are searched (each alone, then both ends of an axis), not taken from the hit's nearest side: the check reports the first hit only, which on the clamp is a row's end of a row hit along its length ([sloped-floor.md § Add margin](../modes/sloped-floor.md#add-margin-df891)). None found: no fix (the finding stays as today).
 - The fix is one `plan.operation.update` (`passes: [{ type: 'slope', params: { margin, marginSides } }]`), one undo step; a group of such findings gets **All n** as other fixes do.
 - Label "Add margin"; its tooltip "4 mm at Left, Right".
 
@@ -72,7 +74,7 @@ The `cutIntoMaterial` finding of a slope pass gains the fix **Add margin** ([PMQ
 
 ## Agent API
 
-No new tool. `plan.operation.update` takes `margin` (a length source) and `marginSides` (array of the four sides) in a slope pass's `params`; `plan_get` returns them; the `cutIntoMaterial` finding's params gain `fix: { margin, sides }` when one exists, so an agent applies it with the same update. tools/list unchanged.
+No new tool. `plan.operation.update` takes `margin` (a length source) and `marginSides` (as built: a comma-separated text of the four sides, as every pass param is a text) in a slope pass's `params`; `plan_get` returns them (the sides as an array); the `cutIntoMaterial` finding's params gain `fixMargin` and `fixSides` when one exists (as built: flat, finding params are numbers and texts), so an agent applies it with the same update. tools/list unchanged.
 
 ## Questions for the user
 

@@ -47,11 +47,12 @@ The pocket's or facing's own clearing (its `clear` pass, and a `rough` pass of i
 
 **By default** (hardening DF299, UX audit 2026-12-08 #3; SFQ3 revised): a new plan, and a rebuild that adds a sloped operation or turns a flat one sloped, give the operation a slope pass when the library has a tool for it (`slopeTool`, [§ Tool rules](#tool-on-the-plane-no-gouge-by-construction): a ball or tapered ball no wider than a third of the narrowest slope width, else a V-bit whose flank matches); it is placed right after the operation's last pass (`insertPass`), so the machining order is the one an added pass gets. A pass the user removed is not added back by a later rebuild (only fresh or newly sloped operations are considered, `addSlopeFinishes` in `core/plan/build.ts`). Without a fitting tool the operation has no slope pass and shows `slopeSteps` ("Slope left stepped") with the one-click fix **Add slope finish**.
 
-| Param        | Meaning                                                                                                                                    | Default |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------ | ------- |
-| `scallop`    | Target cusp height on the slope, measured normal to it                                                                                     | 0.02 mm |
-| `angle`      | Pass direction: 0 = **across** the slope (along the hinge, constant Z, stepping down the slope), 90 = **along** the slope (up and down it) | 0       |
-| `stockAxial` | The stock the clearing leaves on the slope for this pass (normal)                                                                          | 0.2 mm  |
+| Param                   | Meaning                                                                                                                                    | Default |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ------- |
+| `scallop`               | Target cusp height on the slope, measured normal to it                                                                                     | 0.02 mm |
+| `angle`                 | Pass direction: 0 = **across** the slope (along the hinge, constant Z, stepping down the slope), 90 = **along** the slope (up and down it) | 0       |
+| `stockAxial`            | The stock the clearing leaves on the slope for this pass (normal)                                                                          | 0.2 mm  |
+| `margin`, `marginSides` | DF891: how far short of the chosen sides the pass stops, and those sides ([§ Pass margin](#pass-margin-df891))                             | 0, none |
 
 ### Tool on the plane (no gouge by construction)
 
@@ -77,6 +78,27 @@ Between two neighbouring passes the cusp is computed numerically from the profil
 - **Breakout** (SF8): the tool's tip stops `SLOPE_BREAKOUT` below the stock bottom: the pass leaves out the axis positions whose tip, resting on the plane, would go lower (the area loses the half-plane where `plane + rest offset` is below that; the clearing cut through there). Chosen over running those positions at the clamp height: simpler, no moves in air, and the same surface, since a tool held at the clamp cannot reach lower on the plane either. Left at the foot of the bevel: the plane within `R(1 − cos θ)` (a ball's) of the clamp, i.e. up to `R(1 − cos θ) − 0.5` mm above the stock bottom (a Ø6 ball on 45°: 0.38 mm; a Ø3 ball or a V-bit whose flank matches: none).
 - **Walls:** the vertical walls are finished by the clearing's walls pass level by level. At the foot of a wall the slope pass leaves the tool's shape (a ball's radius, a V-bit's cone), as a floor fillet; documented, not a finding.
 
+### Pass margin (DF891)
+
+The pass can stop short of chosen sides of its region and leave them to a later operation (hardening DF891, user TG #1048; [proposal-pass-margins.md](../plans/proposal-pass-margins.md), PMQ1–PMQ4 (a)):
+
+- **Params.** `margin` (a length, ≥ 0) and `marginSides`, any of `uMin`, `uMax`, `vMin`, `vMax`: the sides of the tool-centre region's box in the operation's face frame, shown as **Left**, **Right**, **Front**, **Back** as the face sees them. Stored as entered on the slope pass; `plan.operation.update` takes `marginSides` as a comma-separated text (`"uMin,vMax"`, `""` none) and `plan_get` returns the array. Default 0 and no side: nothing changes (byte-identical toolpaths).
+- **Toolpath** (`marginBox`, `core/toolpath/slope-finish.ts`): the tool centre stays inside the box of the tool-centre region (a pocket's outline inset by R, a facing's region; taken before the material, the workholding and the breakout cut the area down: `bounds` on the generator's operation) moved in by `margin` on the chosen sides. A pocket's tool edge thus stops `margin` short of its wall, leaving a strip `margin` wide at the cut top. Rows whose line misses the box are dropped and the rest re-spaced over what is left; a row is cut to the box (Liang–Barsky): a side across the rows shortens each, one along them drops rows. A side of any outline is its box's side.
+- **Refused** when the margin leaves nothing of an area that had something to finish: error `slopeMarginEmpty` ("Margin leaves no slope to finish") from the request.
+- **Noted** while it applies: info `slopeMargin` on the pass field `margin` ("Slope left short"), params `margin` (mm) and `sides`; its (i) says a later operation must cut the strip.
+- **Stock:** nothing new: the simulation, Run's stock and the material check sweep the toolpaths, so the strip stands where the margin left it and later operations are checked against it. Design readers keep the flat-at-the-shallowest view (SF6).
+- **UI** (PM3): under Stock to leave, **Margin** (a length, default 0 mm shown as the default) and **Margin sides**, four toggles **Left**, **Right**, **Front**, **Back** (`ToggleSet`, any on; each with its tooltip and accessible name; `MarginSides.tsx`), each with (i) and More › to the help article's Slope margin. Each writes its own param (one update); the last side off clears `marginSides`.
+- **Add margin** on `cutIntoMaterial` of a slope pass: [§ Add margin](#add-margin-df891).
+
+### Add margin (DF891)
+
+The material check's `cutIntoMaterial` of a slope pass ([safe-links.md § Material check](safe-links.md#material-check-df224)) carries the one-click fix **Add margin** when a margin clears it (PMQ3 (a); `core/plan/slope-margin-fix.ts`):
+
+- **Search.** Over the field as the program leaves it just before the pass (the check's own field, the program up to the pass cut into it), the pass alone is generated again and re-checked: each side alone first (Left, Right, Front, Back), then both ends of an axis (Left and Right, Front and Back); margins in steps of 0.5 mm, up to the tool-centre region's extent across the side (half of it for both ends). The least margin wins, ties in that side order; the pass's own margin and sides are kept (a fix only adds). None clears it: no fix, the finding stays.
+- **Why searched, not the side nearest the hit.** The check reports an operation's first hit only. On the 40_clamp ([proposal § The case](../plans/proposal-pass-margins.md#the-case)) that is a row's end, while the whole row runs under the clearing's floor; only the foot's margin (Front, 2.5 mm) clears it.
+- **Finding params:** `fixMargin` (mm) and `fixSides` (comma-separated) beside the hit's `x y z material role` (flat, as every finding's params); an agent applies them with the same update. Cached with the check (`currentSlopeMarginFixes`).
+- **The fix** (`finding-fixes.ts`, DF300): one `plan.operation.update { passes: [{ type: 'slope', params: { margin, marginSides } }] }`, one undo step; label **Add margin**, tooltip "2.5 mm at Front"; a group of such findings gets **All n** as other fixes do.
+
 ### Tool rules (`slopeTool`)
 
 - Takes: ball, bull nose, tapered ball, V-bit (chamfer mill). A flat end mill is refused (error, `slopeTool`): it leaves steps.
@@ -86,7 +108,7 @@ Between two neighbouring passes the cusp is computed numerically from the profil
 ## Drawing, simulation and Design
 
 - **Design** draws the sloped floor as the removal's floor (the plane drawn as today). The inspector's Depth group gets **Floor** Flat \| Sloped; Sloped shows the **Plane** (the part's planes on this face) with **New plane** (a plane on the face, front hinge, made by `design.plane.set`), **Edit plane** (selects it: the plane inspector's hinge and angle) and the plane's angle; help under (i). **DF572:** a new plane's angle fits the operation (`core/design/slope-depth.ts` `fittingSlopeAngle`): the floor falls by half the material left under its shallowest point across its region, in whole degrees from 1° to 15° (15° when the region is not known in design: a rotated or named shape); Sloped with no plane on the face makes one so. A refused update (the floor still does not fit) keeps the chosen plane on screen, so its angle or hinge can be changed and the choice sent again; Flat forgets it.
-- **Plan:** the slope pass in the Passes tab (tool, Scallop, Direction Across \| Along, Stock to leave, each with (i)); the drawing draws its toolpath; the simulation draws the slope from the truth (the tri-dexel's mesh reads inclined surfaces). A finished sloped floor is drawn without its clearing's lines ([slice 3](#implementation-notes-df280-slice-3)).
+- **Plan:** the slope pass in the Passes tab (tool, Scallop, Direction Across \| Along, Stock to leave, Margin and Margin sides, each with (i)); the drawing draws its toolpath; the simulation draws the slope from the truth (the tri-dexel's mesh reads inclined surfaces). A finished sloped floor is drawn without its clearing's lines ([slice 3](#implementation-notes-df280-slice-3)).
 
 ## Verification
 

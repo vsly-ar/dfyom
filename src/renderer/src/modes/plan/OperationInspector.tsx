@@ -209,7 +209,11 @@ export function OperationInspector({
     ]
     return {
       ...item,
-      fix: { label: fix.label, onApply: () => apply(fix.edits) },
+      fix: {
+        label: fix.label,
+        onApply: () => apply(fix.edits),
+        ...(fix.tip === undefined ? {} : { tip: fix.tip }),
+      },
       ...(more.length === 0 ? {} : { moreFixes: more }),
     }
   })

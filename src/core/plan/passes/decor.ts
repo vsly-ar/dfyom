@@ -113,6 +113,9 @@ export function resolveDecor(
       angle: mm(s.angle) ?? 0,
       scallop: mm(s.scallop) ?? SLOPE_SCALLOP,
       stockAxial: mm(s.stockAxial) ?? SLOPE_LEAVE,
+      // DF891: the pass margin, as stored (absent: none)
+      ...(s.margin === undefined ? {} : { margin: mm(s.margin) ?? 0 }),
+      ...(s.marginSides === undefined ? {} : { marginSides: s.marginSides }),
       seed: 0,
       boundaryOffset: 0,
     }
@@ -173,7 +176,7 @@ export interface DecorIssue {
   readonly field: string
   readonly rule: string
   readonly message: string
-  readonly severity: 'error' | 'warning'
+  readonly severity: 'error' | 'warning' | 'info'
   readonly params: Readonly<Record<string, string | number>>
 }
 
@@ -329,7 +332,8 @@ export function decorStrategyView(
 ): Record<string, number | string> {
   const pct = (v: number | undefined) => (v === undefined ? {} : { pct: +(v * 100).toFixed(6) })
   const out: Record<string, number | string> = {}
-  for (const [k, v] of Object.entries(r)) if (v !== undefined) out[k] = v as number | string
+  for (const [k, v] of Object.entries(r))
+    if (v !== undefined) out[k] = Array.isArray(v) ? v.join(',') : (v as number | string)
   for (const k of ['depthMin', 'strokeMin', 'overlap', 'variation'] as const) {
     const p = pct(r[k]).pct
     if (p !== undefined) out[k] = p

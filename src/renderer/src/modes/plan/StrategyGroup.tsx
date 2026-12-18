@@ -41,6 +41,7 @@ import {
 } from './model'
 import { toolValues } from './snapshot-values'
 import { CutSizeLine } from './CutSize'
+import { MarginSides } from './MarginSides'
 import type { HelpTip } from '../../ui/info/help-tip'
 import type { FlatOperation } from '../../../../core/plan/passes/persisted'
 
@@ -130,6 +131,7 @@ type QuantityStrategyKey = Exclude<
   | 'laserPreset'
   | 'outline'
   | 'toolOut'
+  | 'marginSides'
   | NumberKey
 >
 
@@ -177,6 +179,8 @@ const STRATEGY_STEP: Record<QuantityStrategyKey, StepKind> = {
   tipOffset: 'fit',
   strokeLength: 'small',
   boundaryOffset: 'small',
+  // DF891
+  margin: 'small',
   angle: 'angle',
   angle2: 'angle',
   // PW15
@@ -329,6 +333,26 @@ export function StrategyGroup({
         </Slot>
       )
     }
+    // DF891 PM3: the slope pass margin's sides, four toggles by part side
+    if (key === 'marginSides')
+      return (
+        <Slot key={key} field="strategy.marginSides">
+          <Field
+            label={label}
+            kind="toggle"
+            readOnly={readOnly}
+            info={s.tips.marginSides}
+            messages={fieldMessages(findings, 'strategy.marginSides', units)}
+          >
+            <MarginSides
+              label={label}
+              value={typeof resolved === 'string' ? resolved : ''}
+              disabled={readOnly}
+              onChange={(v) => set('marginSides', v)}
+            />
+          </Field>
+        </Slot>
+      )
     if (key === 'cycle')
       return (
         <Slot key={key} field="strategy.cycle">
@@ -513,8 +537,8 @@ function quantityDefault(
   toolD: number | undefined,
 ): number | undefined {
   if (key === 'leadRadius') return toolD === undefined ? undefined : toolD / 2
-  // FR1: absent is 0
-  if (key === 'sizeAdjustment') return 0
+  // FR1: absent is 0 (DF891: a slope pass's margin too)
+  if (key === 'sizeAdjustment' || key === 'margin') return 0
   if (key === 'helixAngle') {
     const ramp = resolved['rampAngle']
     return typeof ramp === 'number' ? ramp : undefined

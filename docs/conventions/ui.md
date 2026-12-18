@@ -187,6 +187,7 @@ Per [ADR 0012](../decisions/0012-radix-primitives-own-styles.md): Radix primitiv
 | --------------------------------------------------------------- | --------------------------------- | -------------------------------------------------------------------------------------------------------- |
 | `Button`, `IconButton`                                          | – (`Slot`)                        | All actions                                                                                              |
 | `SegmentedControl`                                              | `ToggleGroup`                     | Inspector sections, strategy choices, unit-system toggle                                                 |
+| `ToggleSet`                                                     | `ToggleGroup` (multiple)          | Several toggles of a set, any on (a slope margin's sides, DF891)                                         |
 | `ModeSwitcher`                                                  | `ToggleGroup`                     | Design / Plan / Run ([decision 23](#decisions))                                                          |
 | `Tabs`                                                          | `Tabs`                            | Inspector sections where needed: panels stay mounted, severity dot, remembered tab (DF110)               |
 | `Dialog`, `ConfirmDialog`                                       | `Dialog`, `AlertDialog`           | Tool change, export, [confirmations](#confirmations)                                                     |

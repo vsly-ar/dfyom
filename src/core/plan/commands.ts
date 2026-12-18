@@ -150,7 +150,12 @@ import {
   linksSummaryDTO,
   setupRetraction,
 } from './setup-links'
-import { currentSetupMaterial, currentSetupTravel, materialFindings } from './material-check'
+import {
+  currentSetupMaterial,
+  currentSetupTravel,
+  currentSlopeMarginFixes,
+  materialFindings,
+} from './material-check'
 import { currentSetupHolder, dropCheckedReach, holderStockFindings } from './holder-stock'
 import { moduleFindings } from './module-clearance'
 import { RETRACTIONS } from '../toolpath/links'
@@ -3357,6 +3362,18 @@ const warningList = defineQuery({
               s.id,
               inputs!.filter((i) => i.setup.id === s.id),
               material,
+              // DF891 PM2: Add margin on a slope finish's cutting hit
+              material.isOk()
+                ? currentSlopeMarginFixes(
+                    plan,
+                    inputs!,
+                    cache!,
+                    s,
+                    own,
+                    material.unwrap(),
+                    ctx.services.region2d,
+                  )
+                : undefined,
             ),
           )
         // SM-9: the nut, body and a wider shank against the stock as cut, once current; the plane

@@ -18,6 +18,72 @@ import type { Toolpath, Vec2, Vec3 } from './model'
 import { MoveBuilder } from './path'
 import { toolProfile, type ToolProfile } from './tool-profile'
 
+/**
+ * DF891: the sides of the region a pass margin applies to, in the operation's face frame (u = the
+ * face's X, v = its Y): Left, Right, Front, Back as the face sees them.
+ * Doc: docs/plans/proposal-pass-margins.md#the-parameter
+ */
+export const MARGIN_SIDES = ['uMin', 'uMax', 'vMin', 'vMax'] as const
+export type MarginSide = (typeof MARGIN_SIDES)[number]
+
+/** DF891: a box in the face frame: min u, min v, max u, max v (±∞ where unbounded). */
+export type Box = readonly [number, number, number, number]
+
+/**
+ * DF891: the box the tool centre stays in with a pass margin: `bounds` (the tool-centre region's
+ * box) moved in by `margin` on each of `sides`, unbounded on the others; undefined without a
+ * margin (0, no side or no bounds).
+ * Doc: docs/plans/proposal-pass-margins.md#the-toolpath
+ */
+export function marginBox(
+  bounds: Box | undefined,
+  margin: number | undefined,
+  sides: readonly MarginSide[] | undefined,
+): Box | undefined {
+  if (bounds === undefined || !(margin !== undefined && margin > 0)) return undefined
+  if (sides === undefined || sides.length === 0) return undefined
+  const has = (x: MarginSide) => sides.includes(x)
+  return [
+    has('uMin') ? bounds[0] + margin : -Infinity,
+    has('vMin') ? bounds[1] + margin : -Infinity,
+    has('uMax') ? bounds[2] - margin : Infinity,
+    has('vMax') ? bounds[3] - margin : Infinity,
+  ]
+}
+
+/** The range of `box`'s points along `n` (±∞ where it is unbounded that way). */
+function boxRange(box: Box, n: Vec2): [number, number] {
+  const along = (k: number, lo: number, hi: number): [number, number] =>
+    Math.abs(k) < 1e-12 ? [0, 0] : k > 0 ? [k * lo, k * hi] : [k * hi, k * lo]
+  const [a0, a1] = along(n[0], box[0], box[2])
+  const [b0, b1] = along(n[1], box[1], box[3])
+  return [a0 + b0, a1 + b1]
+}
+
+/** The part of segment a–c inside `box` (Liang–Barsky), undefined when none. */
+function clipToBox(a: Vec2, c: Vec2, box: Box): [Vec2, Vec2] | undefined {
+  let t0 = 0
+  let t1 = 1
+  const d: Vec2 = [c[0] - a[0], c[1] - a[1]]
+  for (const [p, q] of [
+    [-d[0], a[0] - box[0]],
+    [d[0], box[2] - a[0]],
+    [-d[1], a[1] - box[1]],
+    [d[1], box[3] - a[1]],
+  ] as const) {
+    if (Math.abs(p) < 1e-15) {
+      if (q < 0) return undefined
+      continue
+    }
+    const r = q / p
+    if (p < 0) t0 = Math.max(t0, r)
+    else t1 = Math.min(t1, r)
+  }
+  if (t1 - t0 <= 1e-12) return undefined
+  const at = (t: number): Vec2 => [a[0] + d[0] * t, a[1] + d[1] * t]
+  return [at(t0), at(t1)]
+}
+
 /** Samples of the tool's radius in the profile searches. */
 const SAMPLES = 400
 /** How far the passes' ends and the outermost passes stay inside the area (mm). */
@@ -139,6 +205,8 @@ function passes(
   u: Vec2,
   spacing: number,
   from: 1 | -1,
+  /** DF891: the pass margin's box: rows outside it dropped, the rest cut to it. */
+  box?: Box,
 ): [Vec2, Vec2][][] {
   const n: Vec2 = [-u[1], u[0]]
   let lo = Infinity
@@ -149,6 +217,11 @@ function passes(
       lo = Math.min(lo, s)
       hi = Math.max(hi, s)
     }
+  if (box !== undefined) {
+    const [b0, b1] = boxRange(box, n)
+    lo = Math.max(lo, b0)
+    hi = Math.min(hi, b1)
+  }
   lo += TRIM
   hi -= TRIM
   if (!(hi >= lo)) return []
@@ -164,6 +237,11 @@ function passes(
         [p[0] + u[0] * (t0 + TRIM), p[1] + u[1] * (t0 + TRIM)],
         [p[0] + u[0] * (t1 - TRIM), p[1] + u[1] * (t1 - TRIM)],
       ])
+      .flatMap(([a, c]) => {
+        if (box === undefined) return [[a, c] as [Vec2, Vec2]]
+        const kept = clipToBox(a, c, box)
+        return kept === undefined ? [] : [kept]
+      })
     if (spans.length > 0) out.push(spans)
   }
   return out
@@ -174,6 +252,8 @@ function passes(
  * `angle` < 45 passes across the slope from the shallowest to the deepest, else along it; each
  * pass's points on the plane raised by the rest offset; zigzag, a link staying down on the plane
  * where its straight line lies in the area, else up to the retract height. One `finish` pass.
+ * DF891: with a pass margin, the rows stay inside its box (`marginBox`); links stay down inside it
+ * too (the box is convex).
  */
 export function generateSlopeFinish(
   input: DecorInput,
@@ -195,7 +275,10 @@ export function generateSlopeFinish(
   // across: passes along the hinge (⊥ up), from the uphill side; along: passes up the fall
   const u: Vec2 = along ? up : [-up[1], up[0]]
   // the normal of `u` is (−u.y, u.x): across that is −up, so the uphill side is its −1 end
-  const rows = passes(loops, u, plan.spacing, along ? 1 : -1)
+  // DF891: a pass margin stops the rows short of the chosen sides (a side across them shortens
+  // each row, one along them drops rows)
+  const box = marginBox(input.operation.bounds, s.margin, s.marginSides)
+  const rows = passes(loops, u, plan.spacing, along ? 1 : -1, box)
   const at = (q: Vec2): Vec3 => [q[0], q[1], slopeZ(slope, q) + plan.offset]
   const { feedRate, plungeRate } = input.cutting
   const { clearanceHeight, retractHeight } = input.heights

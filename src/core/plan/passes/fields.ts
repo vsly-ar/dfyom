@@ -110,8 +110,8 @@ const RADIAL: readonly StrategyKey[] = [
 ]
 const PERLEE: readonly StrategyKey[] = ['depthMax', 'spot', 'pitch', 'angle', 'boundaryOffset']
 const FLUTE: readonly StrategyKey[] = ['depthMax', 'pitch', 'angle', 'ramp', 'boundaryOffset']
-/** DF280: the slope finish's keys (docs/modes/sloped-floor.md#finishing-the-slope-pass). */
-const SLOPE: readonly StrategyKey[] = ['scallop', 'angle', 'stockAxial']
+/** DF280: the slope finish's keys (docs/modes/sloped-floor.md#finishing-the-slope-pass); DF891 its margin. */
+const SLOPE: readonly StrategyKey[] = ['scallop', 'angle', 'stockAxial', 'margin', 'marginSides']
 
 /** The skin pass's keys (docs/modes/onion-skin.md#plan). */
 const SKIN: readonly StrategyKey[] = ['direction', 'entry', 'rampAngle', 'breakthrough']

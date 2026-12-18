@@ -39,3 +39,9 @@ It is cut on the ordinary top setup, 3-axis: Plan clears it in steps down the sl
 Several sloped pockets may overlap, at different angles: where they do, the floor is the lower one. Each is planned against the stock the ones before it left, so a later pocket, its slope pass, or a flat pocket over a slope cuts only the material still there; one wholly in air cuts nothing.
 
 Typical: 5–30°. A floor radius is not combined with a slope.
+
+## Slope margin
+
+The slope pass's **Margin** makes it stop short of chosen sides of the pocket: **Left**, **Right**, **Front** or **Back**, as the face sees them. The tool turns round that far before the side, so a strip of the slope stays uncut there, as the clearing left it, for a later operation to take (often the profile of the other setup). A note on the pass says what it leaves; the simulation shows it. Use it when the slope pass is refused as **Cut under uncut material**: deep in the slope a V-bit's shank would rub material its cone can't reach. **Add margin** on that warning sets the least margin, in 0.5 mm steps, that clears it. A margin that leaves no slope is refused.
+
+Typical: 0 (none); a few mm on the side where the pass meets material.

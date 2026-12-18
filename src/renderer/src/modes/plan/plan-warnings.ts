@@ -14,7 +14,7 @@ import { groupRows, type WarningListLabels, type WarningTier, type WarningView }
 import { withSourceFinding } from './fieldMessages'
 import { passField, passLabel } from './operation-fields'
 import styles from './Plan.module.css'
-import { findingFix, groupFix, type FindingEdit } from './finding-fixes'
+import { findingFix, groupFix, type FindingEdit, type FindingFix } from './finding-fixes'
 import { allPlanOperations, findingNames, planOperationName, type PlanOperationView } from './model'
 
 const m = planMessages
@@ -205,9 +205,7 @@ export function planWarningViews(
       units,
     )
     const fix = fixes[i]
-    return fix === undefined || apply === undefined
-      ? v
-      : { ...v, fix: { label: fix.label, onApply: () => apply(fix.edits) } }
+    return fix === undefined || apply === undefined ? v : { ...v, fix: fixView(fix, apply) }
   })
   // DF654: a repeat group of one finding (one finding about a whole clone group's operation, as
   // the spindle range) collapses nothing: it joins its cause's card like any operation's finding
@@ -245,11 +243,21 @@ export function planWarningViews(
           of: views[i]!.title ?? '',
           operations: true,
           ...(text === undefined ? {} : { text }),
-          ...(fix === undefined || apply === undefined
-            ? {}
-            : { fix: { label: fix.label, onApply: () => apply(fix.edits) } }),
+          ...(fix === undefined || apply === undefined ? {} : { fix: fixView(fix, apply) }),
         },
       }
   }
   return views
+}
+
+/** A fix as the warning list shows it: its label, its edits sent, its tip (DF891). */
+function fixView(
+  fix: FindingFix,
+  apply: (edits: readonly FindingEdit[]) => void,
+): { label: string; onApply: () => void; tip?: string } {
+  return {
+    label: fix.label,
+    onApply: () => apply(fix.edits),
+    ...(fix.tip === undefined ? {} : { tip: fix.tip }),
+  }
 }
