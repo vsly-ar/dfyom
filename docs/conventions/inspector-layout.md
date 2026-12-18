@@ -196,6 +196,10 @@ All in `src/renderer/src/ui/` (S2), replacing the five local group implementatio
 | **Tabs**         | `ui/Tabs` inside the inspector body   | two or three distinct concerns in one long inspector (Plan op: Cut / Feeds)     |
 | **Advanced row** | inside a group, `InspectorGroup.More` | one to three rarely used fields of an otherwise common group (Rotation, Anchor) |
 
+### Property grid (DF893 PRQ4)
+
+The inspector opens 24 rem wide (`SIDE_DEFAULT`, [ui.md § Panels](ui.md#panels-and-inspectors)), so a group's fields lay out as a property grid: the label left in its column (9.5 rem, widened to the widest label by `useFieldLabelWidth`, which the shell runs on the inspector panel and its overlay since the Plan dock that ran it is gone, PR9), the lock column, the value right, one row per field; a longer label clips with "…" and keeps its full text in the (i) or the focus reveal. Below 20 rem of content (a panel dragged narrower, the navigator) the Field's narrow rule stacks the label above the value. Shared: `Field.module.css`, no per-inspector rule; Design, Plan and Run inspectors gain it alike, and a saved panel width wins.
+
 ### Full-width field (DF181)
 
 `Field layout="full"`: the control and its support area take the whole row and the label is visually hidden (it stays in the DOM as the control's label; the field's messages still describe the control). Only for a control the group title already names and that needs the width: the Bolt hole's **Type** cards (five icon cards under the group title TYPE). Never for a value input, which keeps its label beside it.
@@ -208,6 +212,7 @@ The hole type cards are a `SegmentedControl wrap` laid out by `.holeTypes` (`Des
 - Separator: a 1 px `--border` rule above each group except the first, full inspector width (bleeds into the inspector's padding).
 - Spacing: `--space-5` above the rule, `--space-3` from the rule to the title, `--space-3` from the title to the first field; fields inside keep their `--space-2` gap. The last group ends with `--space-4`.
 - Optional at the right of the title: a count or state chip (`3 rows`, `2 errors`) in `--text-muted`, and the group's (i).
+- A problem inside (`severity`): its icon (error red, warning yellow) after the title, on a closed accordion and on an always-open group (DF893 PR9: the Plan operation editor's Passes and Feeds and speeds, whose markers were the dock's tab dots); an open accordion shows it at its fields only.
 - Headings stay `h3` (`h4` inside a nested feature body) with the section's `aria-label` = title, so `getByRole('region', …)` / `group` queries keep working.
 
 ### Accordions

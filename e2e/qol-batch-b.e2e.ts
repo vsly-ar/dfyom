@@ -176,7 +176,7 @@ test('QoL batch B: stock memory, Add from the last, Duplicate, Replace tool, App
   await setups
     .getByRole('button', { name: /Top/ })
     .first()
-    .click({ position: { x: 24, y: 12 } })
+    .click({ position: { x: 64, y: 12 } })
   if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
   const runs = inspector
     .getByRole('list', { name: 'Tool runs of Top in machining order' })

@@ -219,6 +219,7 @@ export function OperationEditor({
             findings={findings}
             onUpdate={update}
             onCancelGesture={cancelGesture}
+            severity={severity('feeds')}
             level={
               hasTool && view !== undefined ? (
                 <FeedsLevel

@@ -99,7 +99,9 @@ const planRows = (page: Page) =>
 test('exit criteria through the UI: design, plan, export, run, save, close and reopen @design @plan @run @library', async ({
   dfyom,
 }) => {
-  test.setTimeout(180_000)
+  // design, plan, export, a simulated run with three tool changes, a relaunch: 2.9 min locally
+  // on 94446c36 already (hidden, 2 workers), so 3 min was no margin; the golden paths' budget
+  test.setTimeout(300_000)
   const files = {
     project: join(dfyom.dataDir, 'Bracket.dfyom'),
     gcode: join(dfyom.dataDir, 'Bracket.nc'),

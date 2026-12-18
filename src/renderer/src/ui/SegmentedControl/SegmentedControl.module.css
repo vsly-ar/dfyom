@@ -15,7 +15,8 @@
   background: transparent;
   color: var(--text-muted);
   height: calc(var(--control-md) - 4px);
-  padding: 0 10px;
+  /* --seg-pad: a Field's value column sets 8 px (Field.module.css) */
+  padding: 0 var(--seg-pad, 10px);
   border-radius: 4px;
   cursor: pointer;
   font-size: var(--text-sm);

@@ -23,6 +23,7 @@ import {
   ToolbarButton,
   ToolbarSeparator,
   UndoRedo,
+  useFieldLabelWidth,
   usePanelRef,
   type PanelGroupLayout,
 } from '../ui'
@@ -55,6 +56,12 @@ export const WIDE_QUERY = '(min-width: 1280px)'
  * Design's and Plan's panels lay out narrower than both.
  */
 export const SIDE_MIN = { navigator: '12rem', inspector: '16rem' } as const
+/**
+ * The side panels' default widths (a saved layout wins). The inspector's 24 rem leaves its field
+ * lists over the Field's 20 rem narrow rule, so they lay out label | value on one row, a CAD
+ * property grid (PRQ4, docs/plans/proposal-plan-ui-revamp.md; ui.md#panels-and-inspectors).
+ */
+export const SIDE_DEFAULT = { navigator: '16rem', inspector: '24rem' } as const
 /** Saved layouts wait this long after the last resize. */
 const LAYOUT_SAVE_MS = 400
 
@@ -99,7 +106,22 @@ export function AppShell(): React.JSX.Element {
   // narrow windows: the overlaid inspector starts closed and is opened on demand
   const [overlayOpen, setOverlayOpen] = useState(false)
   // its width: the view cube and its toolbar move left beside it (ui-view-cube.md § Rendering)
-  const [overlayWidth, overlayRef] = useWidth()
+  const [overlayWidth, overlayWidthRef] = useWidth()
+  // DF893 PR9: the inspector's label column fits its labels (PW11's rule, the Plan dock's until
+  // PR8), so the 24 rem property grid clips a label only where the panel has no room for it
+  const fitLabels = useFieldLabelWidth()
+  const fitOverlayLabels = useFieldLabelWidth()
+  const overlayRef = useCallback(
+    (el: HTMLElement | null) => {
+      fitOverlayLabels(el)
+      const done = overlayWidthRef(el)
+      return () => {
+        done?.()
+        fitOverlayLabels(null)
+      }
+    },
+    [fitOverlayLabels, overlayWidthRef],
+  )
 
   // Save a layout the user made (drag, keyboard, toggles), not the one restored at mount; wide
   // and narrow windows keep their own (different panel sets).
@@ -308,7 +330,7 @@ export function AppShell(): React.JSX.Element {
           <PanelGroup id="shell" defaultLayout={layouts[groupId]} onLayoutChanged={onLayoutChanged}>
             <Panel
               id="navigator"
-              defaultSize="16rem"
+              defaultSize={SIDE_DEFAULT.navigator}
               minSize={SIDE_MIN.navigator}
               maxSize="40%"
               collapsible
@@ -338,7 +360,7 @@ export function AppShell(): React.JSX.Element {
                 <PanelResizeHandle label={m.resize.inspector} />
                 <Panel
                   id="inspector"
-                  defaultSize="20rem"
+                  defaultSize={SIDE_DEFAULT.inspector}
                   minSize={SIDE_MIN.inspector}
                   maxSize="45%"
                   collapsible
@@ -348,6 +370,7 @@ export function AppShell(): React.JSX.Element {
                   className={styles['sidePanel']}
                 >
                   <aside
+                    ref={fitLabels}
                     aria-label={m.regions.inspector}
                     className={styles['side']}
                     {...region}

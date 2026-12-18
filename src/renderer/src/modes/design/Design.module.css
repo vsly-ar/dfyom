@@ -2989,3 +2989,16 @@
   text-overflow: ellipsis;
   white-space: pre;
 }
+
+/* the sloped floor's Plane (SlopeField): the plane list on its own line, New plane and Edit plane
+   under it, so the value column of the property grid (24 rem inspector, DF893 PRQ4) holds all */
+.slopePlane {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.slopePlane > :first-child {
+  flex: 1 1 100%;
+  min-width: 0;
+}

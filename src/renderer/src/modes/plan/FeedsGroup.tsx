@@ -7,11 +7,11 @@ import type { FeedField as FeedFieldName, PlanDTO } from '../../../../core/plan/
 import type { UnitSystem } from '../../../../core/project/document'
 import { planMessages } from '../../messages/plan'
 import { planTip } from '../../messages/plan-help'
-import { InspectorGroup, LabelInfo } from '../../ui'
+import { InspectorGroup, LabelInfo, type GroupSeverity } from '../../ui'
 import { AdaptedFeeds } from './AdaptedFeeds'
 import { FeedField } from './FeedField'
 import { FeedsCalculation } from './FeedsCalculation'
-import { Slot } from './field-slot'
+import { severityOf, Slot } from './field-slot'
 import { planTool, stepoverViews } from './workbench/learning'
 import { adaptLimits } from './machine-limits'
 import { lengthText, snapshotName, toolDiameter, type PlanOperationView } from './model'
@@ -34,6 +34,7 @@ export function FeedsGroup({
   onCancelGesture,
   level,
   title,
+  severity,
 }: {
   plan: PlanDTO
   op: FlatOperation
@@ -53,9 +54,21 @@ export function FeedsGroup({
   level?: React.ReactNode
   /** PW14b: the group's title (a decorative pass's feeds); absent: Feeds. */
   title?: string
+  /**
+   * DF893 PR9: the group's marker (the dock's Feeds tab dot before PR8); absent: from the
+   * findings about the group's own fields.
+   */
+  severity?: GroupSeverity | undefined
 }): React.JSX.Element {
+  const marker =
+    severity ??
+    severityOf(
+      findings.filter(
+        (f) => f.field !== undefined && (fields as readonly string[]).includes(f.field),
+      ),
+    )
   return (
-    <InspectorGroup title={title ?? t.groups.feeds} info={t.tips.feedsGroup}>
+    <InspectorGroup title={title ?? t.groups.feeds} info={t.tips.feedsGroup} severity={marker}>
       {hasTool && view !== undefined ? (
         <>
           {level}

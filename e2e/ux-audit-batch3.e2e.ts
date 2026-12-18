@@ -179,7 +179,12 @@ test('UX audit batch 3: Library first run, engraving, plane names, undo toast, s
   // ── Plan: the fold portion by its plane's name (DF352) ─────────────────────────────────────
   // DF658: Add › item left focus in its first field, which takes a synthetic Cmd/Ctrl+2 as
   // typing (the native menu's accelerator switches modes in the app)
-  await page.locator(':focus').blur()
+  // (no element may have it: a ':focus' locator would wait for one forever)
+  await page.evaluate(() =>
+    (
+      globalThis as unknown as { document: { activeElement: { blur?: () => void } | null } }
+    ).document.activeElement?.blur?.(),
+  )
   await page.keyboard.press('ControlOrMeta+2')
   await expect(page.getByRole('radio', { name: 'Plan' })).toBeChecked()
   await page

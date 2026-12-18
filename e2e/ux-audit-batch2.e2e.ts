@@ -120,7 +120,12 @@ test('UX audit batch 2: dialog (i)s, a modest pattern, starter tools, Generate s
   // ── DF308: the Plan the part card's (i) ────────────────────────────────────────────────────
   // DF658: Add › item left focus in its first field, which takes a synthetic Cmd/Ctrl+2 as
   // typing (the native menu's accelerator switches modes in the app)
-  await page.locator(':focus').blur()
+  // (no element may have it: a ':focus' locator would wait for one forever)
+  await page.evaluate(() =>
+    (
+      globalThis as unknown as { document: { activeElement: { blur?: () => void } | null } }
+    ).document.activeElement?.blur?.(),
+  )
   await page.keyboard.press('ControlOrMeta+2')
   await expect(page.getByRole('radio', { name: 'Plan' })).toBeChecked()
   const card = page.getByRole('dialog', { name: 'Plan the part' })

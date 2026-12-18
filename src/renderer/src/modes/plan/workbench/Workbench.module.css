@@ -473,6 +473,12 @@
   width: auto;
 }
 
+/* DF893 PR9: the inspector's pass list is a compact list, 24 px rows (--control-sm) */
+.passGroup .passRow,
+.passGroup .passButton {
+  min-height: var(--control-sm);
+}
+
 .passParamsStacked {
   position: relative;
   display: grid;

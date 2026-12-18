@@ -273,8 +273,8 @@ test('v0.2 golden path through the UI: reference, faces, setups, export and run 
   const setups = navigator.getByRole('list', { name: 'Setups in machining order' })
   const setupRow = (i: number) =>
     setups.getByRole('button', { name: new RegExp(`^${i + 1}\\. ${SETUPS[i]}`) })
-  /** Clicks a setup row at its start (with focus, its move and menu buttons overlay its end). */
-  const pickSetup = (i: number) => setupRow(i).click({ position: { x: 24, y: 12 } })
+  /** Clicks a setup row at its name (its grip is at its start since PR4, its chevron at its end). */
+  const pickSetup = (i: number) => setupRow(i).click({ position: { x: 64, y: 12 } })
   for (const i of [0, 1, 2]) await expect(setupRow(i)).toBeVisible()
   await expect(setupOps(page, 'Bottom')).toHaveText([/^Pocket 2/])
   await expect(setupOps(page, 'Right')).toHaveText([/^Drilling 1, Drilling 2/])

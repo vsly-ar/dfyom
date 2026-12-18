@@ -150,6 +150,14 @@
   color: var(--warning);
 }
 
+/* an always-open group's title with its severity icon (DF893 PR9) */
+.titleLine {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  max-width: 100%;
+}
+
 /* closed: the values that matter, muted, in sentence case on one line */
 .separator {
   flex: none;
@@ -267,6 +275,8 @@
   font: inherit;
   font-size: var(--text-sm);
   line-height: var(--lh-sm);
+  /* a long list of names wraps flush left under the chevron's line, not centred (DF893 PR9) */
+  text-align: start;
   cursor: pointer;
   transition: color var(--motion-fast);
 }

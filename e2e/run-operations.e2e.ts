@@ -740,7 +740,7 @@ test('plan: the setup’s pass order lists the passes; the chamfer never before 
   await navigator
     .getByRole('list', { name: 'Setups in machining order' })
     .getByRole('button', { name: /^Top/ })
-    .click({ position: { x: 24, y: 12 } })
+    .click({ position: { x: 64, y: 12 } })
   const order = inspector.getByRole('list', { name: /^Passes of .* in machining order$/ })
   const rows = order.getByRole('listitem')
   await expect(rows).toHaveCount(3)

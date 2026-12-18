@@ -135,7 +135,7 @@ test('tiling: a stock longer than the travel cut in two tiles, exported and run 
   await page.getByRole('radio', { name: 'Plan' }).click()
   const navigator = page.getByRole('navigation', { name: 'Navigator' })
   const setups = navigator.getByRole('list', { name: 'Setups in machining order' })
-  await setups.getByRole('button', { name: /^Top G54/ }).click({ position: { x: 24, y: 12 } })
+  await setups.getByRole('button', { name: /^Top G54/ }).click({ position: { x: 64, y: 12 } })
   const inspector = page.getByRole('complementary', { name: 'Inspector' })
   if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
   const tiling = await openInspectorGroup(inspector, 'Tiling')

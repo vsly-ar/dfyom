@@ -134,7 +134,7 @@ test('bed bolts (DF198 BH4): a bolt in a bed hole, by the Hole field and by the 
   await page.getByRole('radio', { name: 'Plan' }).click()
   const navigator = page.getByRole('navigation', { name: 'Navigator' })
   const setups = navigator.getByRole('list', { name: 'Setups in machining order' })
-  await setups.getByRole('button', { name: /^Top G54/ }).click({ position: { x: 24, y: 12 } })
+  await setups.getByRole('button', { name: /^Top G54/ }).click({ position: { x: 64, y: 12 } })
   const inspector = page.getByRole('complementary', { name: 'Inspector' })
   if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
   const section = inspector.getByRole('region', { name: /^Workholding/ })
@@ -377,7 +377,7 @@ test('tiling on the bed (DF198 BH6): the push in whole hole pitches, the copies�
   await page.getByRole('radio', { name: 'Plan' }).click()
   const navigator = page.getByRole('navigation', { name: 'Navigator' })
   const setups = navigator.getByRole('list', { name: 'Setups in machining order' })
-  await setups.getByRole('button', { name: /^Top G54/ }).click({ position: { x: 24, y: 12 } })
+  await setups.getByRole('button', { name: /^Top G54/ }).click({ position: { x: 64, y: 12 } })
   const inspector = page.getByRole('complementary', { name: 'Inspector' })
   if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
   const tiling = await openInspectorGroup(inspector, 'Tiling')
@@ -415,7 +415,7 @@ test('tiling on the bed (DF198 BH6): the push in whole hole pitches, the copies�
   // ── tile 2: Screw 2 in O3 at the same stock spot, Screw 1 off the bed ─────────────────────
   await setups
     .getByRole('button', { name: /^2\. Top, tile 2/ })
-    .click({ position: { x: 24, y: 12 } })
+    .click({ position: { x: 64, y: 12 } })
   const section = inspector.getByRole('region', { name: /^Workholding/ })
   await expect(section).toBeVisible()
   const item = (name: string) => section.getByRole('group', { name: `Item ${name}` })

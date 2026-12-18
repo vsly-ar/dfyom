@@ -103,6 +103,24 @@
   min-height: 0;
 }
 
+/* DF893 PR9: the navigator's sections reach the panel's edges (their rules full width, one
+   --space-3 inset for their content, not the panel body's and the section's both) */
+.navigator {
+  margin: calc(-1 * var(--space-4)) calc(-1 * var(--space-3)) 0;
+}
+
+/* DF893 PR9: a new selection's inspector (keyed by the item) fades in over --motion-fast, so a
+   click in the tree reads as one change, not a jump; reduced motion zeroes it */
+.inspector {
+  animation: inspector-in var(--motion-fast) var(--ease-standard);
+}
+
+@keyframes inspector-in {
+  from {
+    opacity: 0.35;
+  }
+}
+
 .partHeader {
   display: grid;
   gap: var(--space-0-5);
@@ -182,7 +200,9 @@
   grid-template-columns: minmax(0, 1fr);
   align-items: center;
   border-left: 2px solid transparent;
-  transition: background-color var(--motion-fast) var(--ease-standard);
+  transition:
+    background-color var(--motion-fast) var(--ease-standard),
+    border-left-color var(--motion-fast) var(--ease-standard);
 }
 
 /* alignment aids (alignment.md S13): an `--aid` edge and icon, so they read as not part of the design */
@@ -383,6 +403,8 @@
   border-bottom: 1px solid var(--border);
 }
 
+/* DF893 PR9: set as the inspector's group titles (InspectorGroup: bold, --text, 0.06em), one
+   header level across both side panels; the concept icon stays muted */
 .sectionTitle {
   display: flex;
   align-items: center;
@@ -390,9 +412,13 @@
   margin: 0;
   font-size: var(--text-xs);
   line-height: var(--lh-xs);
-  font-weight: var(--weight-medium);
+  font-weight: var(--weight-bold);
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.06em;
+  color: var(--text);
+}
+
+.sectionTitle > svg {
   color: var(--text-muted);
 }
 
@@ -1497,6 +1523,27 @@ button.deviationRow[aria-pressed='true'] {
    Doc: docs/plans/proposal-plan-ui-revamp.md#navigator-pr4 */
 .planRootRow {
   margin-bottom: var(--space-1);
+}
+
+/* DF893 PR9: the tree's rows reach the panel's edges (a desktop tree: hover and selection wash
+   edge to edge, no inset boxes), their content where it was: the bleed joins the grip slot every
+   row offset is measured from (NavigatorSection flush) */
+.section[data-flush] > .planRootRow,
+.section[data-flush] > .setups {
+  margin-inline: calc(-1 * var(--space-3));
+}
+
+.section[data-flush] > .planRootRow > .setupSelect {
+  padding-left: calc(var(--space-3) + var(--space-1));
+}
+
+.section[data-flush] > .setups {
+  --grip-slot: var(--space-3);
+}
+
+.section[data-flush] > .setups.gripped,
+.section[data-flush] > .setups .gripped {
+  --grip-slot: calc(14px + var(--space-3));
 }
 
 /* the setup's chevron at the row's end (its icon keeps the outdent, and a click at the icon
