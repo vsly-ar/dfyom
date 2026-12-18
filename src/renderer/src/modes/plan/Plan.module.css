@@ -1492,15 +1492,24 @@ button.deviationRow[aria-pressed='true'] {
 }
 
 /* DF893 PR4 (user TG #1055): the Operations tree. The plan's own row, then each setup with its
-   chevron in the start padding and its icon at --space-3; its operations one indent step in, on
+   chevron at the row's end; its operations one indent step in, on
    a guide line under the setup's icon. A collapsed setup's operations slide shut.
    Doc: docs/plans/proposal-plan-ui-revamp.md#navigator-pr4 */
 .planRootRow {
   margin-bottom: var(--space-1);
 }
 
+/* the setup's chevron at the row's end (its icon keeps the outdent, and a click at the icon
+   selects as before) */
 .setupSelect.planRow {
-  padding-left: calc(var(--grip-slot, 0px) + var(--space-3));
+  grid-template-columns: var(--icon-lg) minmax(0, 1fr) auto;
+}
+
+.setupSelect > .chevron {
+  position: static;
+  order: 3;
+  height: auto;
+  transform: none;
 }
 
 .setupSelect .setupName {
@@ -1518,7 +1527,7 @@ button.deviationRow[aria-pressed='true'] {
 }
 
 .setupOps {
-  --tree-indent: 24px;
+  --tree-indent: var(--space-4);
   position: relative;
   min-height: 0;
   overflow: hidden;
@@ -1529,7 +1538,7 @@ button.deviationRow[aria-pressed='true'] {
   position: absolute;
   top: 0;
   bottom: var(--space-1);
-  left: calc(var(--grip-slot, 0px) + var(--space-3) + var(--icon-lg) / 2);
+  left: calc(var(--grip-slot, 0px) + var(--space-1) + var(--icon-lg) / 2);
   border-left: 1px solid var(--border);
   pointer-events: none;
 }

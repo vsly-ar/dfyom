@@ -24,11 +24,7 @@ import {
   useRememberedTab,
 } from '../../../ui'
 import { planStepScale } from '../machine-limits'
-import {
-  allPlanOperations,
-  planOperationName,
-  type PlanOperationView,
-} from '../model'
+import { allPlanOperations, planOperationName, type PlanOperationView } from '../model'
 import { usePlanData, usePlanState, usePlanStore } from '../plan-store'
 import { useChosenPlan, usePlanSelection } from '../usePlan'
 import { OperationDrawing } from './drawing/OperationDrawing'
@@ -78,13 +74,7 @@ export function PlanWorkbench({
   const view = data?.operations?.find((o) => o.id === op.id)
   return (
     <StepScaleProvider scale={planStepScale(doc, plan)}>
-      <Workbench
-        doc={doc}
-        plan={plan}
-        op={op}
-        view={view}
-        insetRight={insetRight}
-      />
+      <Workbench doc={doc} plan={plan} op={op} view={view} insetRight={insetRight} />
     </StepScaleProvider>
   )
 }

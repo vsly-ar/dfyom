@@ -195,7 +195,7 @@ test('setup inspector: tool changes listed, a run reordered as a block (DF66, DF
   await page.keyboard.press('Alt+ArrowDown')
   await expect(runs.nth(0)).toContainText('Flat 3')
   await expect(runs.nth(1)).toBeFocused()
-  await expect(title).toContainText('2 tool changes')
+  await expect(title).toContainText('2 changes')
   await expect(inspector.getByText('Moved Flat 6 to position 2 of 2.')).toBeAttached()
 
   // back by the grip (held for the renders)

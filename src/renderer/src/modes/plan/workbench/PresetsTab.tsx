@@ -135,7 +135,10 @@ export function PresetsTab({
   // a laser pass's presets are the machine's, in the Passes tab
   if (pass === undefined || pass.type === 'mark' || isLaserType(pass.type))
     return (
-      <InspectorGroup title={w.presets} {...(collapsible ? { collapsible, rememberKey: PRESETS_KEY } : {})}>
+      <InspectorGroup
+        title={w.presets}
+        {...(collapsible ? { collapsible, rememberKey: PRESETS_KEY } : {})}
+      >
         <LabelInfo
           className={styles['muted']}
           label={planMessages.about(w.noParams)}
