@@ -262,65 +262,64 @@ export function SetupInspector({
           {failed ? (
             <ErrorMessage error={failed} title={planMessages.inspector.commandFailed} />
           ) : null}
-          <div className={styles['setupFacts']}>
-            <DirectionIcon direction={direction} className={styles['dirIconLg']} />
-            <dl className={styles['facts']}>
-              {/* DF228: label: value rows, the sentences behind their (i) */}
+          {/* DF228: label: value rows, the sentences behind their (i); DF898: in the property
+              grid's columns (label | value), the up face's drawing as its label's illustration */}
+          <dl className={styles['setupFacts']}>
+            <FactRow
+              label={m.direction}
+              illustration={<DirectionIcon direction={direction} className={styles['dirIcon']} />}
+              fact={{
+                value: m.directionValue(face),
+                hint: m.directionHint(face),
+                topic: 'upFace',
+              }}
+            />
+            {stock !== undefined ? (
               <FactRow
-                label={m.direction}
+                label={m.workOffset}
+                fact={(() => {
+                  const zero = setupZeroWords(setup, stock, info, (mm) => formatHeight(mm, units))
+                  return {
+                    value: m.workOffsetValue(m.rowZero(zero)),
+                    hint: m.workOffsetHint(zero, face),
+                    topic: 'workZero',
+                  }
+                })()}
+              />
+            ) : null}
+            {tiltPlane !== undefined ? (
+              <FactRow
+                label={m.tilt}
                 fact={{
-                  value: m.directionValue(face),
-                  hint: m.directionHint(face),
-                  topic: 'upFace',
+                  value: m.tiltValue(
+                    DIRECTION_LABEL[tiltPlane.face],
+                    angleText(planeAngle(tiltPlane)),
+                    hingeLabel(tiltPlane.face, tiltPlane.hinge),
+                    tiltPlane.name,
+                  ),
+                  hint: m.tiltHint(tiltPlane.name),
+                  topic: 'tilted',
                 }}
               />
-              {stock !== undefined ? (
-                <FactRow
-                  label={m.workOffset}
-                  fact={(() => {
-                    const zero = setupZeroWords(setup, stock, info, (mm) => formatHeight(mm, units))
-                    return {
-                      value: m.workOffsetValue(m.rowZero(zero)),
-                      hint: m.workOffsetHint(zero, face),
-                      topic: 'workZero',
-                    }
-                  })()}
+            ) : null}
+            <FactRow label={m.reach} fact={reach} />
+            <FactRow label={m.links} fact={linksText} />
+            {headroom !== undefined ? <FactRow label={m.zHeadroom} fact={headroom} /> : null}
+            <dt>{m.time}</dt>
+            <dd>
+              {totals === undefined ? (
+                <FactValue
+                  fact={{ value: m.notGenerated, hint: m.timeUnknownHint, topic: 'setupTime' }}
+                  label={m.time}
                 />
-              ) : null}
-              {tiltPlane !== undefined ? (
-                <FactRow
-                  label={m.tilt}
-                  fact={{
-                    value: m.tiltValue(
-                      DIRECTION_LABEL[tiltPlane.face],
-                      angleText(planeAngle(tiltPlane)),
-                      hingeLabel(tiltPlane.face, tiltPlane.hinge),
-                      tiltPlane.name,
-                    ),
-                    hint: m.tiltHint(tiltPlane.name),
-                    topic: 'tilted',
-                  }}
-                />
-              ) : null}
-              <FactRow label={m.reach} fact={reach} />
-              <FactRow label={m.links} fact={linksText} />
-              {headroom !== undefined ? <FactRow label={m.zHeadroom} fact={headroom} /> : null}
-              <dt>{m.time}</dt>
-              <dd>
-                {totals === undefined ? (
-                  <FactValue
-                    fact={{ value: m.notGenerated, hint: m.timeUnknownHint, topic: 'setupTime' }}
-                    label={m.time}
-                  />
-                ) : (
-                  <>
-                    {m.timeValue(formatDuration(totals.seconds))}
-                    <ClassBreakdown classes={totals.classes} units={units} layout="grid" />
-                  </>
-                )}
-              </dd>
-            </dl>
-          </div>
+              ) : (
+                <>
+                  {m.timeValue(formatDuration(totals.seconds))}
+                  <ClassBreakdown classes={totals.classes} units={units} layout="grid" />
+                </>
+              )}
+            </dd>
+          </dl>
           {setup.plane !== undefined ? (
             <>
               <div data-setup-field="fixture">
@@ -696,10 +695,21 @@ function FactValue({ fact, label }: { fact: Fact; label: string }): React.JSX.El
   )
 }
 
-function FactRow({ label, fact }: { label: string; fact: Fact }): React.JSX.Element {
+function FactRow({
+  label,
+  fact,
+  illustration,
+}: {
+  label: string
+  fact: Fact
+  illustration?: React.ReactNode
+}): React.JSX.Element {
   return (
     <>
-      <dt>{label}</dt>
+      <dt>
+        {illustration}
+        <span>{label}</span>
+      </dt>
       <dd>
         <FactValue fact={fact} label={label} />
       </dd>
