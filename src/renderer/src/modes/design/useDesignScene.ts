@@ -54,7 +54,7 @@ import { isSelectedOwner } from '../../viewport/colours'
 import { useSplitScene } from './useSplitScene'
 import { slotDimension } from './slot-dimension'
 import { constructionOverlays } from './construction-view'
-import { angleText, hingeLabel, planeAngle, planeOverlay } from './plane-view'
+import { angleText, fallText, planeAngle, planeOverlay } from './plane-view'
 import { instanceId, instanceOfOperation } from './clones-view'
 import {
   useDesignEvaluation,
@@ -534,7 +534,7 @@ export function useDesignScene(): SceneProps {
                   selectedPlane.name,
                   DIRECTION_LABEL[selectedPlane.face],
                   angleText(planeAngle(selectedPlane)),
-                  hingeLabel(selectedPlane.face, selectedPlane.hinge),
+                  fallText(selectedPlane),
                 ),
             clones.summary,
             splitScene.summary,

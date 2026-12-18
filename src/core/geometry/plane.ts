@@ -27,6 +27,14 @@ export const PLANE_ID_PATTERN = /^plane[1-9]\d{0,5}$/
 export const PLANE_HINGES = ['uMin', 'uMax', 'vMin', 'vMax'] as const
 export type PlaneHinge = (typeof PLANE_HINGES)[number]
 
+/**
+ * DF890: the edge opposite `edge` of the face. A plane falls **toward** the edge opposite its
+ * hinge (the face beyond the hinge goes into the stock), so `toward = oppositeEdge(hinge)` and back.
+ * Doc: docs/plans/proposal-plane-placement.md#say-where-it-falls-not-where-it-turns
+ */
+export const oppositeEdge = (edge: PlaneHinge): PlaneHinge =>
+  edge === 'uMin' ? 'uMax' : edge === 'uMax' ? 'uMin' : edge === 'vMin' ? 'vMax' : 'vMin'
+
 /** A plane resolved to float64: the base face, the hinge edge and the angle (degrees, 0 < a < 90). */
 export interface PlaneGeometry {
   readonly id: string

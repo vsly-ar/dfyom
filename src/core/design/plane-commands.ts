@@ -3,8 +3,10 @@
  * (`remove: true`) a user plane, a stock face tilted about one of its edges. The record's rules are
  * `planesFromDTO`'s (unique id, 0° < angle < 90°); the part is settled as after any edit, so an
  * operation on the plane that no longer fits (`aboveStockBottom`) refuses the change, and a plane
- * operations stand on cannot be removed (`design.referenced`).
- * Doc: docs/architecture/stock-model.md#sm-10e-implemented
+ * operations stand on cannot be removed (`design.referenced`). DF890: `toward` (the edge it falls
+ * toward) sets the opposite `hinge`; the record keeps `hinge` (rule `towardAndHinge` for both).
+ * Doc: docs/architecture/stock-model.md#sm-10e-implemented,
+ * docs/plans/proposal-plane-placement.md#agent-api
  */
 import { z } from 'zod'
 import type { Draft } from 'immer'
@@ -12,7 +14,7 @@ import { Err, fail, Ok, type AppResult } from '../../shared/result'
 import { defineCommand, type AnyCommand } from '../commands/define'
 import { quantityFromSource } from '../expression/quantity'
 import { DIRECTIONS } from '../geometry/face'
-import { PLANE_HINGES } from '../geometry/plane'
+import { oppositeEdge, PLANE_HINGES } from '../geometry/plane'
 import type { ProjectDoc } from '../project/document'
 import { load, settle, shapeEnv, Src } from './commands'
 import { fieldContext } from './operation'
@@ -50,7 +52,9 @@ const planeSet = defineCommand({
     hinge: z
       .enum(PLANE_HINGES)
       .optional()
-      .describe('Edge it turns about, face frame: uMin left, uMax right, vMin front, vMax back'),
+      .describe('Edge it turns about (uMin left, uMax right, vMin front, vMax back)'),
+    // DF890: the edge it falls toward, the hinge's opposite (exclusive with hinge)
+    toward: z.enum(PLANE_HINGES).optional().describe('Or the edge it falls toward'),
     angle: Src.optional().describe('0°–90° exclusive, into the stock; default 15°'),
     remove: z.literal(true).optional(),
   }),
@@ -68,6 +72,15 @@ const planeSet = defineCommand({
         issues: [{ path: ['planeId'], rule: 'required', message: 'which plane to remove' }],
         where,
       })
+    // DF890: toward names the hinge's opposite edge; both given is ambiguous
+    if (args.toward !== undefined && args.hinge !== undefined)
+      return fail('input.malformed', 'give toward or hinge, not both', {
+        issues: [
+          { path: ['toward'], rule: 'towardAndHinge', message: 'toward is the opposite of hinge' },
+        ],
+        where,
+      })
+    const hinge = args.toward === undefined ? args.hinge : oppositeEdge(args.toward)
     let next: UserPlaneDTO[]
     let planeId: string
     if (args.remove === true) {
@@ -90,7 +103,7 @@ const planeSet = defineCommand({
         id: planeId,
         name: args.name ?? prev?.name ?? `Plane ${planeId.slice('plane'.length)}`,
         face: args.face ?? prev?.face ?? PLANE_DEFAULTS.face,
-        hinge: args.hinge ?? prev?.hinge ?? PLANE_DEFAULTS.hinge,
+        hinge: hinge ?? prev?.hinge ?? PLANE_DEFAULTS.hinge,
         angle: angle!,
       }
       next = index < 0 ? [...before, plane] : before.map((p, i) => (i === index ? plane : p))

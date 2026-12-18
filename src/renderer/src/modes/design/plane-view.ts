@@ -13,6 +13,7 @@ import {
 } from '../../../../core/geometry/face'
 import { applyPlacement, type Vec3 } from '../../../../core/geometry/model'
 import {
+  oppositeEdge,
   planeFrame,
   planeSection,
   type PlaneGeometry,
@@ -42,9 +43,16 @@ export function hingeSide(face: Direction, hinge: PlaneHinge): Direction {
         : sideOf(d.v, 1)
 }
 
-/** "Front edge". */
+/** "Front edge": any edge of the face named by its part side (a hinge, or the edge it falls toward). */
 export const hingeLabel = (face: Direction, hinge: PlaneHinge): string =>
   p.edge(hingeSide(face, hinge))
+
+/** DF890: the edge a plane falls toward (the hinge's opposite). */
+export const towardOf = (dto: Pick<UserPlaneDTO, 'hinge'>): PlaneHinge => oppositeEdge(dto.hinge)
+
+/** DF890: "falls toward back". */
+export const fallText = (dto: Pick<UserPlaneDTO, 'face' | 'hinge'>): string =>
+  p.fallsToward(hingeSide(dto.face, towardOf(dto)))
 
 /** The plane's angle in degrees (NaN while it does not read). */
 export const planeAngle = (dto: UserPlaneDTO): number => quantityOf(dto.angle)?.canonical ?? NaN
@@ -52,9 +60,9 @@ export const planeAngle = (dto: UserPlaneDTO): number => quantityOf(dto.angle)?.
 /** "15°", "12.5°". */
 export const angleText = (deg: number): string => `${Math.round(deg * 100) / 100}°`
 
-/** The row's read-out, the face first (DF306): "Top · 15° · Front edge". */
+/** The row's read-out, the face first (DF306), then the fall (DF890): "Top · 15° · falls toward back". */
 export const planeReadout = (dto: UserPlaneDTO): string =>
-  p.readout(DIRECTION_LABEL[dto.face], angleText(planeAngle(dto)), hingeLabel(dto.face, dto.hinge))
+  p.readout(DIRECTION_LABEL[dto.face], angleText(planeAngle(dto)), fallText(dto))
 
 export const planeGeometryOf = (dto: UserPlaneDTO): PlaneGeometry => ({
   id: dto.id,

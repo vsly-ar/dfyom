@@ -1,6 +1,8 @@
 // design.plane.set (SM-10e): add, update, remove; the record's rules; operations on the plane keep
 // it from going and refuse a change they no longer fit. Doc: docs/architecture/stock-model.md#sm-10e-implemented
 import { describe, expect, it } from 'vitest'
+import { expectOk } from '../../shared/testing/result'
+import { oppositeEdge, PLANE_HINGES } from '../geometry/plane'
 import { designSetup } from './design.fixture'
 
 const pocket = (partId: string, depth = '6') => ({
@@ -136,5 +138,32 @@ describe('design.plane.set', () => {
     ).toMatchObject({ operationIds: expect.arrayContaining(['hole2_drill']) })
     const chamfer = s.part().operations.find((o) => o.kind === 'chamfer' && o.on === 'plane1')
     expect(chamfer).toBeDefined()
+  })
+
+  it('DF890: toward sets the opposite hinge, both ways; with hinge it is refused; design.part.get carries it', async () => {
+    for (const h of PLANE_HINGES) expect(oppositeEdge(oppositeEdge(h))).toBe(h)
+    expect(PLANE_HINGES.map(oppositeEdge)).toEqual(['uMax', 'uMin', 'vMax', 'vMin'])
+    const s = await designSetup({ thickness: '30' })
+    const { partId } = s
+    await s.run('design.plane.set', { partId, toward: 'vMin', angle: '20' })
+    expect(s.part().planes?.[0]).toMatchObject({ hinge: 'vMax' })
+    await s.run('design.plane.set', { partId, planeId: 'plane1', toward: 'uMax' })
+    expect(s.part().planes?.[0]).toMatchObject({ hinge: 'uMin' })
+    // one undo step
+    await s.undo()
+    expect(s.part().planes?.[0]).toMatchObject({ hinge: 'vMax' })
+    const e = await s.fail(
+      'design.plane.set',
+      { partId, planeId: 'plane1', toward: 'uMin', hinge: 'uMax' },
+      'input.malformed',
+    )
+    expect(e.issues).toEqual([
+      expect.objectContaining({ path: ['toward'], rule: 'towardAndHinge' }),
+    ])
+    // the record keeps only hinge; the agent's read carries toward beside it
+    expect(s.part().planes?.[0]).not.toHaveProperty('toward')
+    const got = expectOk(s.d.query('design.part.get', { partId }, { kind: 'ui', id: 'test' }))
+      .value as { part: { planes: { hinge: string; toward: string }[] } }
+    expect(got.part.planes[0]).toMatchObject({ hinge: 'vMax', toward: 'vMin' })
   })
 })
