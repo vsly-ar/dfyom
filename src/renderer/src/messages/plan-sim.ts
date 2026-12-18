@@ -81,6 +81,19 @@ export const planSimMessages = {
     /** The rows' tooltips (they seek). */
     seekChange: 'Go to the tool change',
     seekPass: 'Go to the pass start',
+    /** SV4: the Show group's switches (one word each). */
+    switches: {
+      tool: 'Tool',
+      holder: 'Holder',
+      projection: 'Projection',
+      ahead: 'Toolpath ahead',
+      behind: 'Toolpath behind',
+      rapids: 'Rapids',
+      others: 'Other toolpaths',
+      stock: 'Stock',
+      part: 'Part',
+      workholding: 'Workholding',
+    },
     /** The groups' (i)s. */
     tips: {
       tool: {
@@ -91,6 +104,11 @@ export const planSimMessages = {
       pass: {
         what: 'The pass cutting at the time shown, with its time span, and the next pass.',
         why: 'Click a pass to go to its start, the next tool to go to the change.',
+        more: { article: 'plan-simulation' },
+      } satisfies HelpTip,
+      show: {
+        what: 'What the view draws while the simulation plays: the tool and its holder, the toolpath ahead of and behind the time, the other toolpaths of the setup, the stock, the part as a see-through ghost, the workholding.',
+        why: 'Hide what is in the way. Kept for this window.',
         more: { article: 'plan-simulation' },
       } satisfies HelpTip,
     },

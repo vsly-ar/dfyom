@@ -34,6 +34,7 @@ export function ToolMarker({
   shape,
   palette,
   top = 0,
+  projection = true,
 }: {
   at: readonly [number, number, number]
   /** The current tool's shape; absent: unknown, the generic marker (and no projection). */
@@ -41,6 +42,8 @@ export function ToolMarker({
   palette: Palette
   /** DF672: the scene Z the projection lies on (the stock top, the setup frame's Z 0). */
   top?: number
+  /** SV4: draw the projection rings (Plan's Simulation Show › Projection); default on. */
+  projection?: boolean
 }): React.JSX.Element {
   const tones = useMemo(
     () => ({
@@ -81,7 +84,7 @@ export function ToolMarker({
   return (
     <>
       <group position={[at[0], at[1], top]} raycast={noRaycast} name="tool-projection">
-        {rings.map((r) =>
+        {(projection ? rings : []).map((r) =>
           r.kind === 'cutting' ? (
             <Line
               key={r.kind}

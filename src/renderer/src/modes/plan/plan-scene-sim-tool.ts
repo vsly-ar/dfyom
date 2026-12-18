@@ -105,7 +105,7 @@ export function unitHolderGhost(
   if (t === undefined || t.holder === undefined || tip === null) return undefined
   const from = t.stickout + t.holder.nutLength
   return {
-    key: `sim:${tip.join(',')}`,
+    key: 'sim-holder',
     tip,
     parts: [
       {

@@ -24,7 +24,9 @@
 //   framing is workbench/usePlanFocus.ts.
 // - v0.7 PW10: the workbench's Simulation view: the simulated stock (Run's `SimStockLayer`, fed by
 //   workbench/sim/plan-sim-store.ts) instead of the part, and the tool marker at the playhead
-//   (DF614: the playhead operation's tool shape, plan-scene-sim-tool.ts).
+//   (DF614: the playhead operation's tool shape, plan-scene-sim-tool.ts). SV4: the Show switches
+//   (workbench/sim/sim-show.ts) decide what it draws; its toolpath is the scope's, split at the
+//   playhead (workbench/sim/sim-lines.ts), the setup's other toolpaths faded beside it.
 // The snapshot scene's part is usePlanPartScene.ts, the deviation marker usePlanDeviationScene.ts.
 // Docs: docs/conventions/ui.md#plan-mode-task-37, docs/modes/plan-v0.2.md#plan-only-edits-and-the-snapshot-scene,
 // docs/modes/z-reference.md#implementation-notes-df69, docs/modes/workholding.md#ui-summary,
@@ -46,7 +48,7 @@ import { usePlanSelection } from './usePlan'
 import { usePlanCommand, usePlanData, usePlanState, usePlanStore } from './plan-store'
 import { holderOverlay } from './plan-scene-holder'
 import { placementOverlays } from './plan-scene-placement'
-import { playheadUnit, unitToolShape } from './plan-scene-sim-tool'
+import { playheadUnit, unitHolderGhost, unitTool, unitToolShape } from './plan-scene-sim-tool'
 import { setupPose } from './plan-scene-pose'
 import {
   decoratedFloors,
@@ -62,6 +64,9 @@ import { useClampDrag } from './useClampDrag'
 import { useDecorOverlays } from './useDecorOverlays'
 import { useInProcessStock } from './useInProcessStock'
 import { planSimStore, usePlanSim } from './workbench/sim/plan-sim-store'
+import { simDone, simLines } from './workbench/sim/sim-lines'
+import { useSimShow } from './workbench/sim/sim-show'
+import { ownerPlanOperation } from '../../../../core/plan/passes/roughing'
 import { useScenePlan } from './useScenePlan'
 import { useZRefOverlay } from './useZRefOverlay'
 
@@ -158,10 +163,35 @@ export function usePlanScene(mode: AppMode): RunScene | null {
   usePlanSim((s) => s.key)
   const simJob = simTool === null ? undefined : sim.job()
   const simUnit = simJob === undefined ? undefined : playheadUnit(simJob.units, simTime)
+  // SV4: the Show switches (view state, remembered per window)
+  const [show] = useSimShow()
+  const simHolder = simActive && show.has('holder')
   const simToolShape = useMemo(
-    () => (doc === undefined || plan === undefined ? undefined : unitToolShape(doc, plan, simUnit)),
-    [doc, plan, simUnit],
+    () =>
+      doc === undefined || plan === undefined
+        ? undefined
+        : unitToolShape(doc, plan, simUnit, simHolder),
+    [doc, plan, simUnit, simHolder],
   )
+  const simUnitTool = useMemo(
+    () =>
+      doc === undefined || plan === undefined || !simHolder
+        ? undefined
+        : unitTool(doc, plan, simUnit),
+    [doc, plan, simUnit, simHolder],
+  )
+  // SV4: the scope's toolpath as the simulation plays it, split at the playhead
+  const simScope = useMemo(() => (simJob === undefined ? null : simLines(simJob)), [simJob])
+  const simScopeOps = useMemo(
+    () =>
+      new Set(
+        simJob?.units
+          .filter((u) => u.inScope)
+          .map((u) => ownerPlanOperation(u.planOperationId) ?? u.planOperationId),
+      ),
+    [simJob],
+  )
+  const simDoneAt = simScope === null ? 0 : simDone(simScope.ends, simTime)
   // PW14b: the decorative passes' reliefs: in the Simulation view those cut by the playhead (a
   // tilted job's truth is drawn as it is), in the 3D view every generated one
   const decorAll = useDecorOverlays(doc, plan, setup, data)
@@ -263,33 +293,71 @@ export function usePlanScene(mode: AppMode): RunScene | null {
     const fixture =
       stockSize === undefined ? undefined : fixtureGlyph(setup, plan.design.part.planes, stockSize)
     const posed = setupPose(plan, setup, stockSize)
+    // SV4: the Simulation view draws the scope's toolpath (split at the playhead) and, by the
+    // Show switches, the setup's other toolpaths faded beside it; until its job is ready, the
+    // setup's as elsewhere
+    const scoped = simActive && simScope !== null
+    const others = toolpaths.filter((_, i) => !simScopeOps.has(ids[i]!))
+    const toolShown = !simActive || show.has('tool')
+    const shownTool = toolShown ? simTool : null
+    const simHolderGhost = shownTool === null ? undefined : unitHolderGhost(simUnitTool, shownTool)
+    const stockShown = !simActive || show.has('stock')
+    const holdingShown = !simActive || show.has('workholding')
+    const toolpathView: Pick<
+      RunScene,
+      | 'lines'
+      | 'done'
+      | 'doneShown'
+      | 'aheadShown'
+      | 'fadedLines'
+      | 'hiddenGroups'
+      | 'outdated'
+      | 'focused'
+      | 'onToolpathClick'
+    > = scoped
+      ? {
+          lines: simScope.lines,
+          done: simDoneAt,
+          doneShown: show.has('behind'),
+          aheadShown: show.has('ahead'),
+          ...(show.has('others') && others.length > 0 ? { fadedLines: toolpathLines(others) } : {}),
+          ...(show.has('rapids') ? {} : { hiddenGroups: ['nonCutting'] }),
+        }
+      : {
+          lines: toolpaths.length === 0 ? null : toolpathLines(toolpaths),
+          done: 0,
+          ...(outdated.some(Boolean) ? { outdated } : {}),
+          ...(focused < 0 ? {} : { focused }),
+          ...(ids.length === 0 ? {} : { onToolpathClick: (i: number) => pickToolpath(ids[i]) }),
+        }
     return {
-      lines: toolpaths.length === 0 ? null : toolpathLines(toolpaths),
-      done: 0,
-      tool: simTool,
-      ...(simTool === null || simToolShape === undefined ? {} : { toolShape: simToolShape }),
-      ...(outdated.some(Boolean) ? { outdated } : {}),
-      ...(focused < 0 ? {} : { focused }),
-      ...(ids.length === 0 ? {} : { onToolpathClick: (i: number) => pickToolpath(ids[i]) }),
+      ...toolpathView,
+      tool: shownTool,
+      ...(shownTool === null || simToolShape === undefined ? {} : { toolShape: simToolShape }),
+      ...(simActive && !show.has('projection') ? { toolProjection: false } : {}),
+      ...(simActive ? { simPart: show.has('part') ? 'ghost' : 'hidden' } : {}),
       ...placement,
       ...(zRef === undefined ? {} : { zRef }),
       ...(alignment.length === 0 ? {} : { alignment }),
       ...(targets.length === 0 ? {} : { alignmentTargets: targets }),
       ...(flipAxes.length === 0 ? {} : { flipAxes }),
       ...(aids === undefined ? {} : { aids }),
-      ...(workholding === undefined ? {} : { workholding }),
+      ...(workholding === undefined || !holdingShown ? {} : { workholding }),
       ...(rest === undefined ? {} : { rest: { patch: rest.patch, level: rest.level } }),
       ...(ghost === undefined ? {} : { holder: ghost }),
-      ...(fixture === undefined ? {} : { fixture }),
+      ...(simHolderGhost === undefined ? {} : { holder: simHolderGhost }),
+      ...(fixture === undefined || !holdingShown ? {} : { fixture }),
       // DF306: a tilted setup is shown as it lies on its fixture (the scene in its WCS); DF560:
       // so is a bottom, side or turned setup, with its chip
       ...(posed === undefined ? {} : { pose: posed.pose, poseLabel: posed.label }),
-      ...(simMesh !== undefined
-        ? { inProcessStock: { mesh: simMesh, operations: 1, solid: true } }
-        : inProcessStock === undefined
-          ? {}
-          : { inProcessStock }),
-      ...simLayer,
+      ...(!stockShown
+        ? {}
+        : simMesh !== undefined
+          ? { inProcessStock: { mesh: simMesh, operations: 1, solid: true } }
+          : inProcessStock === undefined
+            ? {}
+            : { inProcessStock }),
+      ...(stockShown ? simLayer : {}),
       ...(simMarks === undefined || simMarks.length === 0
         ? {}
         : { simFindings: { points: simMarks } }),
@@ -307,6 +375,11 @@ export function usePlanScene(mode: AppMode): RunScene | null {
     simActive,
     simTool,
     simToolShape,
+    simUnitTool,
+    simScope,
+    simScopeOps,
+    simDoneAt,
+    show,
     placementPreview,
     bedPicks,
     bedHolePick,

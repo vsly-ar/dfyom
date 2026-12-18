@@ -6,7 +6,7 @@
 // 3D view; axe on each state. The 3D canvas is stubbed.
 // Doc: docs/plans/proposal-plan-workbench.md#implementation-pw10
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
-import type { ReactNode } from 'react'
+import { useEffect, type ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Ok } from '../../../../../../shared/result'
 import { expectOk } from '../../../../../../shared/testing/result'
@@ -20,6 +20,8 @@ import { createShell, ShellProvider } from '../../../../shell/ShellContext'
 import { createFakeBridge } from '../../../../test/bridge'
 import { setViewportWidth } from '../../../../test/media'
 import { expectNoAxeViolations, renderUi } from '../../../../test/render'
+import type { RunScene } from '../../../../viewport'
+import { usePlanScene } from '../../usePlanScene'
 import { planSimStore, resetPlanSimStore } from './plan-sim-store'
 import { nextPass, nowUnit, passOf } from './sim-panel-model'
 
@@ -32,6 +34,16 @@ vi.mock('../../../../viewport/Scene', () => ({
   Scene: () => null,
   CameraControlsImpl: { ACTION: { NONE: 0, ROTATE: 1, TRUCK: 2, DOLLY: 16 } },
 }))
+
+/** The Plan scene as composed for the 3D view (SV4: what the Show switches leave). */
+const probe: { scene: RunScene | null } = { scene: null }
+function SceneProbe(): null {
+  const scene = usePlanScene('plan')
+  useEffect(() => {
+    probe.scene = scene
+  }, [scene])
+  return null
+}
 
 const fs = (
   globalThis as unknown as {
@@ -112,6 +124,7 @@ async function renderSim({
   const r = renderUi(
     <ShellProvider shell={shell}>
       <App />
+      <SceneProbe />
     </ShellProvider>,
   )
   const nav = () => screen.getByRole('navigation', { name: 'Navigator' })
@@ -277,6 +290,73 @@ describe('Plan simulation (v0.7 PW10)', () => {
     // gone with the Simulation view
     await t.user.click(within(t.canvas()).getByRole('radio', { name: '3D' }))
     expect(screen.queryByRole('region', { name: 'Simulation panel' })).toBeNull()
+  })
+
+  it('SV4: each Show switch hides its object; the toolpath split at the time; remembered', async () => {
+    const t = await renderSim({ twoTools: true })
+    await t.user.click(within(t.canvas()).getByRole('radio', { name: 'Simulation' }))
+    await waitFor(() => expect(t.bar()).toHaveAttribute('data-status', 'ready'), {
+      timeout: 10_000,
+    })
+    const sim = planSimStore()
+    const scene = () => probe.scene!
+    const sw = (name: string) => screen.getByRole('switch', { name })
+    // the defaults: tool, projection, toolpath ahead, rapids, stock, workholding
+    await waitFor(() => expect(scene().simStock).toBeDefined())
+    expect(scene().tool).not.toBeNull()
+    expect(scene().toolShape?.nut).toBeUndefined()
+    expect(scene().toolProjection).toBeUndefined()
+    expect(scene().simPart).toBe('hidden')
+    expect(scene().aheadShown).toBe(true)
+    expect(scene().doneShown).toBe(false)
+    expect(scene().hiddenGroups).toBeUndefined()
+    expect(scene().fadedLines).toBeUndefined()
+    for (const on of ['Tool', 'Projection', 'Toolpath ahead', 'Rapids', 'Stock', 'Workholding'])
+      expect(sw(on)).toBeChecked()
+    for (const off of ['Holder', 'Toolpath behind', 'Other toolpaths', 'Part'])
+      expect(sw(off)).not.toBeChecked()
+    // the scope's toolpath (Pocket 1's), split at the time: nothing done at 0, all at the end
+    const job = sim.job()!
+    const scoped = job.units.filter((u) => u.inScope).reduce((n, u) => n + u.to - u.from, 0)
+    expect(scene().lines?.segments).toBe(scoped)
+    expect(scene().done).toBe(0)
+    act(() => sim.getState().seek(job.duration))
+    await waitFor(() => expect(scene().done).toBe(scoped))
+    // each switch
+    await t.user.click(sw('Tool'))
+    await waitFor(() => expect(scene().tool).toBeNull())
+    await t.user.click(sw('Projection'))
+    await waitFor(() => expect(scene().toolProjection).toBe(false))
+    await t.user.click(sw('Toolpath ahead'))
+    await waitFor(() => expect(scene().aheadShown).toBe(false))
+    await t.user.click(sw('Toolpath behind'))
+    await waitFor(() => expect(scene().doneShown).toBe(true))
+    await t.user.click(sw('Rapids'))
+    await waitFor(() => expect(scene().hiddenGroups).toEqual(['nonCutting']))
+    await t.user.click(sw('Other toolpaths'))
+    // Pocket 2's toolpath, outside the Operation scope
+    await waitFor(() => expect(scene().fadedLines?.segments).toBeGreaterThan(0))
+    await t.user.click(sw('Stock'))
+    await waitFor(() => expect(scene().simStock).toBeUndefined())
+    await t.user.click(sw('Part'))
+    await waitFor(() => expect(scene().simPart).toBe('ghost'))
+    await t.user.click(sw('Workholding'))
+    await waitFor(() => expect(scene().workholding).toBeUndefined())
+    await expectNoAxeViolations()
+    // remembered for the window: back from 3D, the same switches
+    await t.user.click(within(t.canvas()).getByRole('radio', { name: '3D' }))
+    // the 3D view is not the Simulation's: the part and the toolpaths as before
+    await waitFor(() => expect(scene().simPart).toBeUndefined())
+    expect(scene().aheadShown).toBeUndefined()
+    await t.user.click(within(t.canvas()).getByRole('radio', { name: 'Simulation' }))
+    await waitFor(() => expect(t.bar()).toHaveAttribute('data-status', 'ready'), {
+      timeout: 10_000,
+    })
+    expect(sw('Tool')).not.toBeChecked()
+    expect(sw('Part')).toBeChecked()
+    expect(sw('Other toolpaths')).toBeChecked()
+    await waitFor(() => expect(scene().simPart).toBe('ghost'))
+    expect(scene().tool).toBeNull()
   })
 
   it('without toolpaths: the No toolpath chip with its (i), nothing to play', async () => {

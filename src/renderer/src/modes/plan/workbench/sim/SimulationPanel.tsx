@@ -22,7 +22,9 @@ import {
   IconButton,
   InspectorGroup,
   StatusChip,
+  Switch,
   Tooltip,
+  type IconName,
   useInspectorMemory,
   useRememberedTab,
 } from '../../../../ui'
@@ -30,6 +32,7 @@ import type { PlanData } from '../../plan-store'
 import { unitTool } from '../../plan-scene-sim-tool'
 import { planSimStore, usePlanSim } from './plan-sim-store'
 import { nextChange, nextPass, nowUnit, passOf, unitName } from './sim-panel-model'
+import { SIM_SHOW, useSimShow, type SimShow } from './sim-show'
 import styles from './SimulationPanel.module.css'
 
 const m = planSimMessages
@@ -257,8 +260,46 @@ export function SimulationPanel({
             )}
           </Row>
         </InspectorGroup>
+        <ShowGroup />
         {children}
       </div>
     </div>
+  )
+}
+
+const SHOW_ICON: Readonly<Record<SimShow, IconName>> = {
+  tool: 'flat-end-mill',
+  holder: 'spindle-off',
+  projection: 'kind-circle',
+  ahead: 'toolpath',
+  behind: 'history',
+  rapids: 'jog',
+  others: 'layer-joint',
+  stock: 'stock',
+  part: 'part-new',
+  workholding: 'vise',
+}
+
+/** SV4: the Show group's switches, remembered for the window (sim-show.ts). */
+function ShowGroup(): React.JSX.Element {
+  const p = planSimMessages.panel
+  const [show, setShow] = useSimShow()
+  const id = useId()
+  return (
+    <InspectorGroup title={p.show} info={p.tips.show} infoId={`${id}-show`}>
+      <ul className={styles['switches']} data-testid="plan-sim-show">
+        {SIM_SHOW.map((k) => (
+          <li key={k} className={styles['switch']}>
+            <Icon name={SHOW_ICON[k]} />
+            <Switch
+              label={p.switches[k]}
+              checked={show.has(k)}
+              onCheckedChange={(on) => setShow(k, on)}
+              data-testid={`plan-sim-show-${k}`}
+            />
+          </li>
+        ))}
+      </ul>
+    </InspectorGroup>
   )
 }

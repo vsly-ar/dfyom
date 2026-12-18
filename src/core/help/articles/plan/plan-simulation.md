@@ -18,6 +18,10 @@ The time is the plan's estimate of the machine's time, with its [[acceleration]]
 
 A panel on the canvas's left follows the time. **Tool** shows the tool cutting **Now** (its diameter and type, its planned stickout with the stickout the deepest cut needs, red when too short, and its holder; **No holder** when neither the tool nor the machine has a collet nut size, so none is drawn) and the **Next** tool after a change with the time to it. **Pass** shows the pass cutting **Now** with its time span and the **Next** pass with the time to it. Click a pass to go to its start, the next tool to go to the change. The panel's button folds it to a narrow strip.
 
+## Show
+
+The panel's **Show** switches choose what the view draws while the simulation plays: the **Tool**; its **Holder** (the collet nut and a stub of the spindle body); the tool's **Projection** on the stock top; the **Toolpath ahead** of the time and the **Toolpath behind** it (dimmed); the **Rapids**; the setup's **Other toolpaths**, faded; the simulated **Stock**; the design **Part** as a see-through ghost, to see what is left to cut; the **Workholding**. The window keeps them.
+
 ## Limits
 
 The simulated stock is cut from the top or from the bottom: a side setup cannot be simulated yet (a [[plan-setups#tilted-setups|tilted setup]] plays on the stock model instead, **Tilted**), and an earlier side setup's cut is in the stock only where it opens the top or the bottom. A toolpath that is not current is simulated as last generated and marked **Outdated**.

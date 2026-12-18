@@ -3,6 +3,7 @@
 // job of a scope (every pass before it as the start stock, its own segments timed by the
 // planner) and the column map swept along it, against the offline cut map (`simulateHeightmap`,
 // the sweep oracle): forward, back, to a time; the frames of a bottom and a turned setup.
+import { MOVE_ROLES } from '../../toolpath/model'
 import { describe, expect, it } from 'vitest'
 import { Ok } from '../../../shared/result'
 import { expectOk } from '../../../shared/testing/result'
@@ -124,6 +125,13 @@ describe('Plan simulation (PW10): the job', () => {
     expect(p.units.at(-1)!.end).toBeCloseTo(p.duration, 6)
     expect(p.fromBelow).toBe(false)
     expect(p.cell).toBe(0.25)
+    // SV4: per segment its move's role, as the line map codes it (a rapid's is a rapid role)
+    expect(p.role).toHaveLength(p.ends.length)
+    for (let k = 0; k < p.role.length; k++) {
+      expect(p.role[k]!).toBeGreaterThan(0)
+      if (p.rapid[k] === 1)
+        expect(['approach', 'retract', 'traverse', 'drill']).toContain(MOVE_ROLES[p.role[k]! - 1])
+    }
     // the same toolpaths: the same key
     expect(job({ kind: 'operation', planOperationId: pocket }).key).toBe(p.key)
     expect(whole.key).not.toBe(p.key)

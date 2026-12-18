@@ -156,3 +156,25 @@
     transition: none;
   }
 }
+
+/* SV4: the Show group: icon + one word + switch per row */
+.switches {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.switch {
+  display: grid;
+  grid-template-columns: 1rem minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+.switch > span {
+  min-height: 24px;
+  color: var(--text);
+}

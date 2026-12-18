@@ -5,7 +5,8 @@
 // hit, colliding; with the 36 mm the read-out names, at the stickout reason's move, neutral. None
 // with nothing or the setup selected, and none on a machine without a holder; H6: a tool's own
 // holder draws its nut on a machine without one. DF887: none in the Simulation view, where the
-// playhead's tool marker is the one tool.
+// playhead's tool marker is the one tool; SV4: its Show › Holder puts the nut on the marker and
+// the spindle body's stub above it.
 // Doc: docs/modes/tool-holder.md#implementation-h5
 import { act, screen, waitFor, within } from '@testing-library/react'
 import { useEffect, type ReactNode } from 'react'
@@ -206,10 +207,20 @@ describe('plan scene holder ghost (DF132 H5)', () => {
     })
     await waitFor(() => expect(probe.scene?.tool).toBeDefined())
     expect(probe.scene!.tool).not.toBeNull()
-    // the marker: the Flat 6 at its stickout, the machine's ER11 nut on it
+    // the marker: the Flat 6 at its stickout; SV4: the holder only with Show › Holder
     expect(probe.scene!.toolShape?.cuttingRadius).toBe(3)
-    expect(probe.scene!.toolShape?.nut).toBeDefined()
+    expect(probe.scene!.toolShape?.nut).toBeUndefined()
     expect(probe.scene!.holder).toBeUndefined()
+    await user.click(screen.getByRole('switch', { name: 'Holder' }))
+    // … the machine's ER11 nut on it, the spindle body's stub above as a ghost without a chip
+    await waitFor(() => expect(probe.scene!.toolShape?.nut).toBeDefined())
+    const body = probe.scene!.holder!
+    expect(body.parts.map((p) => p.part)).toEqual(['body'])
+    expect(body.label).toBe('')
+    // from the nut's top (at or above the nut stub's), on the tip
+    const nutTop = Math.max(...probe.scene!.toolShape!.nut!.map((q) => q[1]))
+    expect(body.parts[0]!.zFrom).toBeGreaterThanOrEqual(nutTop - 1e-6)
+    expect(body.tip).toEqual(probe.scene!.tool)
     await user.click(within(canvas()).getByRole('radio', { name: '3D' }))
     await waitFor(() => expect(probe.scene?.holder).toBeDefined())
     expect(probe.scene!.tool ?? null).toBeNull()

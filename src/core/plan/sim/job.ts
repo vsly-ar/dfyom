@@ -26,6 +26,7 @@ import { resolveSetupFrame, sideFamilies } from '../../toolpath/setup-frame'
 import type { SetupFrame } from '../../stock/query'
 import { setupTilt } from '../inputs'
 import { arcSweep, expandDrill, feedLength } from '../../toolpath/stats'
+import { roleCode } from '../../post/program'
 import { fromWcs, setupWcs, toWcs } from '../../toolpath/wcs'
 import { simulationCell, type SimPreset } from '../../run/sim/column-map'
 import { setupAlignment } from '../alignment'
@@ -117,6 +118,11 @@ export interface PlanSimJob {
   readonly tool: Uint8Array
   /** Per segment 1 for a rapid. */
   readonly rapid: Uint8Array
+  /**
+   * SV4: per segment its move's role code (`roleCode`, the line map's; a drill cycle's moves
+   * `drill`), so the Simulation view draws the scope's toolpath with the 3D view's role colours.
+   */
+  readonly role: Uint8Array
   /** Per segment the time its end is reached (s, from the scope's start). */
   readonly ends: Float64Array
   readonly units: readonly PlanSimUnit[]
@@ -389,6 +395,9 @@ export function planSimInput(
   const seg: number[] = []
   const segTool: number[] = []
   const segRapid: number[] = []
+  const segRole: number[] = []
+  /** The role code of the move being pushed (a drill cycle's expanded moves: `drill`). */
+  let code = 0
   /** Per segment the move it came from (a move's time is split over its chords by length). */
   const segMove: number[] = []
   const segLen: number[] = []
@@ -412,16 +421,24 @@ export function planSimInput(
       seg.push(sa[0], sa[1], sa[2], sb[0], sb[1], sb[2])
       segTool.push(byte)
       segRapid.push(rapid ? 1 : 0)
+      segRole.push(code)
       segMove.push(move)
       segLen.push(Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]))
     }
     const visit = (m: Move): void => {
       if (m.kind === 'drill') {
         pos ??= [m.at[0], m.at[1], m.retract]
-        for (const e of expandDrill(m)) visit(e)
+        for (const e of expandDrill(m)) {
+          code = roleCode('drill')
+          visitOne(e)
+        }
         pos = [m.at[0], m.at[1], m.retract]
         return
       }
+      code = roleCode(m.role)
+      visitOne(m)
+    }
+    const visitOne = (m: Exclude<Move, { kind: 'drill' }>): void => {
       if (pos === undefined) {
         pos = m.to
         return
@@ -520,6 +537,7 @@ export function planSimInput(
       segments: Float64Array.from(seg),
       tool: Uint8Array.from(segTool),
       rapid: Uint8Array.from(segRapid),
+      role: Uint8Array.from(segRole),
       ends,
       units: out,
       duration: t,
