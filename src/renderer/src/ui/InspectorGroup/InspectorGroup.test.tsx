@@ -112,6 +112,16 @@ describe('InspectorGroup collapsible (accordion)', () => {
     ).toBeInTheDocument()
   })
 
+  it('an always-open group marks a problem inside after its title (DF893 PR9)', () => {
+    renderUi(
+      <InspectorGroup title="Feeds" severity="warning">
+        {field('Feed rate')}
+      </InspectorGroup>,
+    )
+    const heading = screen.getByRole('heading', { name: /^Feeds/ })
+    expect(within(heading).getByRole('img', { name: 'has warnings' })).toBeInTheDocument()
+  })
+
   it('remembers its open state by key, across mounts (another selection)', async () => {
     const { user, unmount } = renderUi(
       <InspectorGroup title="Defaults" collapsible rememberKey="hole.defaults">

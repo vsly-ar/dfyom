@@ -821,6 +821,13 @@ describe('Plan mode', () => {
     expect(groups.indexOf(checks)).toBeLessThan(
       groups.indexOf(within(t.inspector()).getByRole('region', { name: 'Tool' })),
     )
+    // DF893 PR9: the always-open Feeds group marks its findings (the dock's tab dot before PR8)
+    const feeds = within(t.inspector()).getByRole('region', { name: 'Feeds and speeds' })
+    expect(
+      within(within(feeds).getByRole('heading', { name: /^Feeds and speeds/ })).getByRole('img', {
+        name: 'has errors',
+      }),
+    ).toBeInTheDocument()
     // a second click keeps it selected
     await t.user.click(count)
     expect(row).toHaveAttribute('aria-pressed', 'true')

@@ -150,6 +150,14 @@
   color: var(--warning);
 }
 
+/* an always-open group's title with its severity icon (DF893 PR9) */
+.titleLine {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  max-width: 100%;
+}
+
 /* closed: the values that matter, muted, in sentence case on one line */
 .separator {
   flex: none;

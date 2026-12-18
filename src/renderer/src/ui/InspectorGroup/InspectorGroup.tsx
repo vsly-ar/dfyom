@@ -69,7 +69,11 @@ export interface InspectorGroupProps extends DisclosureProps, SectionAttributes 
   collapsible?: boolean
   /** Muted text after the title while closed: the values that matter ("0° · Centre"). */
   summary?: string | undefined
-  /** A problem inside: its icon shows in the header of a closed accordion. */
+  /**
+   * A problem inside: its icon shows after the title of a closed accordion, and of a group that
+   * is always open (DF893 PR9: the Plan operation editor's Passes and Feeds); an open accordion
+   * shows it at the fields.
+   */
   severity?: GroupSeverity | undefined
   /** A count or state chip at the header's end (`3 rows`), muted. */
   meta?: ReactNode
@@ -259,6 +263,18 @@ function InspectorGroupRoot({
                 </>
               ) : null}
             </button>
+          ) : severity !== undefined ? (
+            // DF893 PR9: an always-open group marks a problem inside too (the Plan dock's tab dots)
+            <span className={styles['titleLine']}>
+              {heading ?? title}
+              <Icon
+                name={severity}
+                size="sm"
+                label={m.severity[severity]}
+                className={styles['severity']}
+                data-severity={severity}
+              />
+            </span>
           ) : (
             (heading ?? title)
           )}

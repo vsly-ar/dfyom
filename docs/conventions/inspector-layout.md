@@ -212,6 +212,7 @@ The hole type cards are a `SegmentedControl wrap` laid out by `.holeTypes` (`Des
 - Separator: a 1 px `--border` rule above each group except the first, full inspector width (bleeds into the inspector's padding).
 - Spacing: `--space-5` above the rule, `--space-3` from the rule to the title, `--space-3` from the title to the first field; fields inside keep their `--space-2` gap. The last group ends with `--space-4`.
 - Optional at the right of the title: a count or state chip (`3 rows`, `2 errors`) in `--text-muted`, and the group's (i).
+- A problem inside (`severity`): its icon (error red, warning yellow) after the title, on a closed accordion and on an always-open group (DF893 PR9: the Plan operation editor's Passes and Feeds and speeds, whose markers were the dock's tab dots); an open accordion shows it at its fields only.
 - Headings stay `h3` (`h4` inside a nested feature body) with the section's `aria-label` = title, so `getByRole('region', …)` / `group` queries keep working.
 
 ### Accordions
