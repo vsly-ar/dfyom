@@ -28,6 +28,11 @@ describe('labelWidth (PW11)', () => {
     expect(labelWidth([row(200, 170)])).toBe(LABEL_WIDTH)
   })
 
+  it('leaves a segmented control its width (DF896)', () => {
+    // 360 px field, four options 170 px wide: 360 − 32 − 170 = 158 px for the label
+    expect(labelWidth([{ ...row(360, 200), input: 170 }])).toBe(158)
+  })
+
   it('takes the default column in px from the caller (9.5 rem at the root font, DF393)', () => {
     expect(LABEL_WIDTH).toBe(152)
     expect(labelWidth([row(300, 90)], 123.5)).toBe(124)

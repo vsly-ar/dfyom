@@ -327,7 +327,8 @@ export function Field({
     return () => clearTimeout(t)
   }, [infoFocus])
   const focusHandlers =
-    info === undefined
+    // a full-width field's (i) is its group's (DF181, DF896): no tip of its own on focus
+    info === undefined || layout === 'full'
       ? {}
       : {
           onFocus: (e: React.FocusEvent<HTMLDivElement>) => {
@@ -437,7 +438,7 @@ export function Field({
                 {info}
               </ActiveInfo>
             </InfoSlot>
-          ) : tip !== undefined ? (
+          ) : tip !== undefined && layout !== 'full' ? (
             <Tooltip
               content={
                 infoFocus && labelClipped && typeof label === 'string' ? (

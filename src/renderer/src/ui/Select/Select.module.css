@@ -19,6 +19,12 @@
     box-shadow var(--motion-base);
 }
 
+/* DF896: with its Field's tag (field-tag.tsx), a container: the tag shortens to its initial in a
+   narrow trigger (Field.module.css, select-box) */
+.trigger:has(> [data-short]) {
+  container: select-box / inline-size;
+}
+
 .trigger:hover {
   border-color: color-mix(in oklab, var(--border-control), var(--text) 25%);
 }

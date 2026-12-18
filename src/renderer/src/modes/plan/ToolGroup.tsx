@@ -111,15 +111,13 @@ export function ToolGroup({
     .filter((x) => x !== undefined)
     .join(' ')
 
+  const tip = toolInfo === '' ? t.tips.tool : planTip('toolChoice', toolInfo)
   return (
-    <InspectorGroup title={t.groups.tool}>
+    // DF896: the picker takes the group's width under its title (DF181), so a long tool name
+    // shows whole; its (i) is the group's, its text still the picker's description
+    <InspectorGroup title={t.groups.tool} info={tip}>
       <Slot field="tool">
-        <Field
-          label={t.tool}
-          messages={toolMessages}
-          readOnly={readOnly}
-          info={toolInfo === '' ? t.tips.tool : planTip('toolChoice', toolInfo)}
-        >
+        <Field label={t.tool} layout="full" messages={toolMessages} readOnly={readOnly} info={tip}>
           <Select
             placeholder={t.toolPlaceholder}
             options={toolOptions}

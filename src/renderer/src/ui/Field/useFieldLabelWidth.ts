@@ -15,14 +15,25 @@ export const MIN_INPUT = 112
 /** The lock column and the two column gaps (Field.module.css). */
 const LOCK_AND_GAPS = 20 + 2 * 6
 
-/** The label column for `fields` (each `[field, label, text]`): widest natural, capped. */
+/**
+ * The label column for `fields` (each `[field, label, text]`): widest natural, capped. `input`:
+ * a control that needs more than `MIN_INPUT` (a segmented control's options, DF896).
+ */
 export function labelWidth(
-  fields: readonly { field: number; label: number; text: number; textNatural: number }[],
+  fields: readonly {
+    field: number
+    label: number
+    text: number
+    textNatural: number
+    input?: number | undefined
+  }[],
   min = LABEL_WIDTH,
 ): number {
   if (fields.length === 0) return min
   const natural = Math.max(...fields.map((f) => f.label - f.text + f.textNatural))
-  const room = Math.min(...fields.map((f) => f.field - LOCK_AND_GAPS - MIN_INPUT))
+  const room = Math.min(
+    ...fields.map((f) => f.field - LOCK_AND_GAPS - Math.max(MIN_INPUT, f.input ?? 0)),
+  )
   return Math.ceil(Math.max(min, Math.min(natural, room)))
 }
 
@@ -43,12 +54,18 @@ export function useFieldLabelWidth(): (el: HTMLElement | null) => void {
         if (!label || !text || label.offsetWidth >= field.clientWidth - 1) return []
         // the clipping element is the text's own (TruncatedText's span), else the text box
         const clip = (text.firstElementChild as HTMLElement | null) ?? text
+        // DF896: a segmented control keeps its options' width (it does not shrink): its column
+        // must hold it, so a long label clips instead of pushing the options out of the pane
+        // (its options' extent from its start: the root is their offset parent, 2 px padding)
+        const options = field.querySelectorAll<HTMLElement>(':scope > div > * > [role="radio"]')
+        const last = options[options.length - 1]
         return [
           {
             field: field.clientWidth,
             label: label.offsetWidth,
             text: clip.offsetWidth,
             textNatural: clip.scrollWidth,
+            input: last === undefined ? undefined : last.offsetLeft + last.offsetWidth + 2,
           },
         ]
       })

@@ -131,6 +131,27 @@
   }
 }
 
+/* DF896: a Select's tag (Select.module.css names its trigger select-box) takes its initial while
+   the trigger is too narrow for its value and the word ("Conservative" and Custom in the 24 rem
+   inspector's value column) */
+@container select-box (max-width: 13rem) {
+  .boxTag::before {
+    content: attr(data-short);
+  }
+  .boxTag {
+    display: inline-grid;
+    place-items: center;
+    min-width: 14px;
+    height: 14px;
+    padding: 0 2px;
+    margin-left: 0;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-xs);
+    font-size: var(--text-xs);
+    line-height: 1;
+  }
+}
+
 .field:focus-within .illustration [data-accent] {
   stroke-width: 1.6px;
 }
