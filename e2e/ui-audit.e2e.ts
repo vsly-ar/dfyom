@@ -307,7 +307,11 @@ test('run: Stop stays put through a Tab walk, 44 px targets, (i)s on their rows 
   // (DF30) barely ticks in a hidden window: end it, so the panel is where it stays
   await page
     .locator('[data-side="navigator"]')
-    .evaluate((e) => e.getAnimations({ subtree: true }).forEach((a) => a.finish()))
+    .evaluate((e) =>
+      (e as unknown as { getAnimations(o: object): { finish(): void }[] })
+        .getAnimations({ subtree: true })
+        .forEach((a) => a.finish()),
+    )
   const rows = await hitProbes(
     page,
     ['[data-run-target] button:not([data-info-trigger])', '[data-jog-steps] [role="radio"]'],

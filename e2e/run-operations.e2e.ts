@@ -587,12 +587,12 @@ test('run: the tool panels are tabs of the dock; the jog pad never moves (DF228 
       const jog = nav.getByRole('button', { name: 'Jog X+' })
       // its settled box (the window's first layout may still be moving in; the mode switch's
       // slide-in, DF30, barely ticks in a hidden window: end it)
-      await nav.evaluate((e) =>
-        e
-          .closest('[data-side]')
-          ?.getAnimations({ subtree: true })
-          .forEach((a) => a.finish()),
-      )
+      await nav.evaluate((e) => {
+        const side = e.closest('[data-side]') as unknown as {
+          getAnimations(o: object): { finish(): void }[]
+        } | null
+        side?.getAnimations({ subtree: true }).forEach((a) => a.finish())
+      })
       let at = await jog.boundingBox()
       await expect
         .poll(async () => {
