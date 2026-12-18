@@ -64,6 +64,11 @@ export interface PlanSimUnit {
   readonly planOperationId: string
   /** The machining pass (a roughing pass's: `<op>_rough.<type>`); absent: untagged. */
   readonly passId?: string
+  /**
+   * DF888: the plan tool it cuts with (its machining operation's, else its toolpath's): a
+   * roughing or decorative pass's own tool. Doc: docs/conventions/ui.md#tool-shape-df614-df615
+   */
+  readonly toolId: string
   /** Part of the scope (else cut in no time between two of the scope's units). */
   readonly inScope: boolean
   /** Its segments `[from, to)`. */
@@ -458,6 +463,7 @@ export function planSimInput(
     setupId: p.unit.setup.id,
     planOperationId: p.unit.planOperationId,
     ...(p.unit.passId === undefined ? {} : { passId: p.unit.passId }),
+    toolId: p.unit.tool.id,
     inScope: p.on,
     from: p.from,
     to: p.to,
