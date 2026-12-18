@@ -7,7 +7,7 @@
 // Doc: docs/plans/proposal-adaptive-clearing.md#ac6-implementation-notes
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, test } from './app.fixture'
+import { expect, test, openInspectorGroup } from './app.fixture'
 
 const SHOTS = process.env['DFYOM_AC6_SHOTS']
 const SIZES = [
@@ -121,11 +121,11 @@ test('AC6: an adaptive built-in preset, the optimal load views and the engagemen
     .getByRole('list', { name: 'Plan operations in machining order' })
     .getByRole('button', { name: /^Pocket 1/ })
     .click()
-  const dock = page.getByRole('region', { name: 'Dock' })
+  const dock = page.getByRole('complementary', { name: 'Inspector' })
 
   // ── Presets: the adaptive built-in turns the clearing pass adaptive ───────────────────────
-  await dock.getByRole('tab', { name: /^Presets/ }).click()
-  const presets = dock.locator('[data-plan-tab="presets"]')
+  await openInspectorGroup(dock, 'Presets')
+  const presets = dock.getByRole('region', { name: 'Presets', exact: true })
   await expect(presets.getByRole('list', { name: 'Clearing presets' })).toBeVisible()
   await presets
     .getByRole('listitem')
@@ -145,7 +145,6 @@ test('AC6: an adaptive built-in preset, the optimal load views and the engagemen
   await shoot(page, 'preset')
 
   // ── Feeds: the optimal load line; its (i): the sketch, then the chip thinning chart ───────
-  await dock.getByRole('tab', { name: /^Feeds\b/ }).click()
   const line = dock.getByTestId('optimal-load')
   await expect(line).toHaveText(/Optimal load [\d.]+ mm · φ \d+° · × [\d.]+/)
   const info = line.getByRole('button', { name: 'About optimal load' })

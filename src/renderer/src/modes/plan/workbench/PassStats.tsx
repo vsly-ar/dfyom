@@ -46,6 +46,21 @@ const rows = (units: UnitSystem): Row[] => [
   })),
 ]
 
+/**
+ * DF893 PR3: the closed Stats accordion's summary: the shown pass's time ("Not generated",
+ * "Outdated" without a current toolpath).
+ */
+export function passStatsSummary(
+  toolpath: Toolpath | null | undefined,
+  passType: string,
+  outdated: boolean,
+): string {
+  const info =
+    toolpath == null ? undefined : (toolpathInfo(toolpath, passType) ?? toolpathInfo(toolpath))
+  if (info === undefined) return m.notGenerated
+  return outdated ? `${formatDuration(info.seconds)} · ${m.outdated}` : formatDuration(info.seconds)
+}
+
 export function PassStats({
   toolpath,
   passType,

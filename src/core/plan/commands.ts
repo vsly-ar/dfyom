@@ -194,6 +194,7 @@ import { DEFAULT_RIGIDITY } from '../feeds-speeds/data'
 import { snapLoad } from '../feeds-speeds/levels'
 import { machineLimits } from '../feeds-speeds/suggest'
 import { checkAllowed, nextStatus } from './status'
+import { splitDismissed } from './finding-key'
 import { cutIds, cutLocked, firstCut } from './cut'
 import { defaultOrder, operationDependencies } from './order'
 import { toolRuns } from './tool-runs'
@@ -486,17 +487,30 @@ const planUpdate = defineCommand({
   kind: 'document',
   name: 'plan.update',
   summary: 'Rename a plan.',
-  title: (a) => (a.disabled !== undefined ? 'Disable in plan' : 'Rename plan'),
+  title: (a) =>
+    a.disabled !== undefined
+      ? 'Disable in plan'
+      : a.dismissed !== undefined
+        ? 'Dismiss finding'
+        : 'Rename plan',
   machine: false,
   args: z.object({
     ...PlanArg,
     name: z.string().min(1).max(NAME_MAX).optional(),
     disabled: z.array(z.string().min(1)).optional().describe('Design ids off in this plan only'),
+    dismissed: z
+      .array(z.string().min(1))
+      .optional()
+      .describe('Dismissed finding keys: code|rule|planOperationId|field|setupId'),
   }),
   result: Empty,
   run(draft, args, ctx) {
     const where = 'plan.update'
-    const found = planFor(draft, args.planId, where)
+    // DF893 PR2: dismissing findings alone changes no toolpath, so it is allowed in every status
+    const only = args.name === undefined && args.disabled === undefined
+    const found = only
+      ? findPlanDTO(draft as ProjectDoc, args.planId, where)
+      : planFor(draft, args.planId, where)
     if (found.isErr()) return found
     if (args.disabled !== undefined) {
       // DF106 (plan-v0.4.md#disabling-in-a-plan-df106): checked against the plan's own snapshot,
@@ -520,6 +534,16 @@ const planUpdate = defineCommand({
         )
         if (rebuilt.isErr()) return rebuilt
         writePlan(draft, rebuilt.unwrap())
+      }
+    }
+    if (args.dismissed !== undefined) {
+      // DF893 PR2 (docs/plans/proposal-plan-ui-revamp.md): the plan's dismissed findings, by
+      // `findingKey` (code|rule|planOperationId|field|setupId); the list replaces the old one
+      const list = [...new Set(args.dismissed)]
+      const plan = draft.plans[args.planId]!
+      if (!sameValue(plan.dismissed ?? [], list)) {
+        if (list.length === 0) delete plan.dismissed
+        else plan.dismissed = list
       }
     }
     if (args.name !== undefined) draft.plans[args.planId]!.name = args.name
@@ -3187,6 +3211,9 @@ const warningList = defineQuery({
   args: z.object(PlanArg),
   result: z.object({
     warnings: z.array(PlanWarningSchema),
+    dismissed: z
+      .array(PlanWarningSchema)
+      .describe('Findings dismissed in this plan (DF893 PR2): out of warnings and every count'),
     pendingApply: z
       .boolean()
       .describe('Its inputs have changes not applied yet: the checks are outdated until Apply'),
@@ -3365,11 +3392,15 @@ const warningList = defineQuery({
         )
     }
     if (loaded.isOk()) findings.push(...roughPassFindings(dto.unwrap(), loaded.unwrap().tools))
+    // DF893 PR2: the plan's dismissed findings apart, out of every count
+    const named = namedPlanMessages(dto.unwrap(), ownerFindings(findings)).map((w) => ({
+      ...w,
+      params: { ...w.params },
+    }))
+    const split = splitDismissed(named, dto.unwrap().dismissed)
     return Ok({
-      warnings: namedPlanMessages(dto.unwrap(), ownerFindings(findings)).map((w) => ({
-        ...w,
-        params: { ...w.params },
-      })),
+      warnings: split.active,
+      dismissed: split.dismissed,
       pendingApply: planPendingApply(dto.unwrap(), ctx.apply?.pending() ?? []),
       zRefs: runs
         .filter((r) => r.run >= 0)
@@ -3420,6 +3451,7 @@ const warningList = defineQuery({
   // DF630: findings computed through a 2D-library trap are not shown; the plan reads unchecked
   trapped: (e) => ({
     warnings: [trapFinding(e)],
+    dismissed: [],
     pendingApply: false,
     zRefs: [],
     links: [],

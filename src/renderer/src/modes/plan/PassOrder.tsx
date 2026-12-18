@@ -8,6 +8,11 @@
 // more. PW8: a shared pass's row names its targets; "Share where safe" (`passOrder: 'share'`)
 // joins the passes that may share. Doc: docs/plans/proposal-plan-workbench.md#implementation-pw7,
 // #implementation-pw8
+// DF893 PR7 (user TG #1055): rows also drag by their grip (`ui/Reorder`, as the tool runs; a
+// refused drop goes back and shakes with the core's reason); adjacent passes of one operation
+// read as a group: the first row names the operation, the rows after it only their pass, one
+// indent step in on a guide line (their full name stays the accessible one).
+// Doc: docs/plans/proposal-plan-ui-revamp.md#pass-order-pr7
 import { useRef, useState, type KeyboardEvent } from 'react'
 import type { PlanDTO, SetupDTO } from '../../../../core/plan/plan.dto'
 import { orderedPasses } from '../../../../core/plan/passes/persisted'
@@ -17,7 +22,16 @@ import { operationDependencies } from '../../../../core/plan/order'
 import { partFromDTO } from '../../../../core/design/operation'
 import { planMessages, sentence } from '../../messages/plan'
 import { planTip } from '../../messages/plan-help'
-import { Button, Icon, IconButton, InspectorGroup, ReorderStatus, Tooltip } from '../../ui'
+import {
+  Button,
+  DragGrip,
+  Icon,
+  IconButton,
+  InspectorGroup,
+  ReorderStatus,
+  Tooltip,
+  useReorder,
+} from '../../ui'
 import { allows, planOperationName } from './model'
 import { usePlanCommand } from './plan-store'
 import styles from './ToolChanges.module.css'
@@ -36,7 +50,6 @@ export function PassOrder({
   const [refusal, setRefusal] = useState<{ label: string; reason: string } | undefined>(undefined)
   const [announcement, setAnnouncement] = useState('')
   const rows = useRef(new Map<number, HTMLLIElement>())
-  if (setup.operations.length < 2 || setup.passes.length < 2) return null
   const passes = orderedPasses(setup)
   const canMove = allows(plan, 'plan.setup.update')
   const together = wholeOperations(
@@ -79,15 +92,33 @@ export function PassOrder({
     setRefusal(undefined)
     return true
   }
+  /** Moves pass `from` to index `to` (a drag, a button, Alt+Arrow); false when refused. */
+  const passTo = async (from: number, to: number): Promise<boolean> => {
+    if (to === from) return false
+    const ids = passes.map((p) => p.id)
+    const [moved] = ids.splice(from, 1)
+    ids.splice(to, 0, moved!)
+    if (!(await send(ids))) return false
+    setAnnouncement(planMessages.reorder.moved(label(from), to + 1, passes.length))
+    rows.current.get(to)?.focus()
+    return true
+  }
   const step = async (i: number, by: -1 | 1) => {
     const to = i + by
     if (to < 0 || to >= passes.length) return
-    const ids = passes.map((p) => p.id)
-    ;[ids[i], ids[to]] = [ids[to]!, ids[i]!]
-    if (await send(ids)) {
-      setAnnouncement(planMessages.reorder.moved(label(i), to + 1, passes.length))
-      rows.current.get(to)?.focus()
-    }
+    reorder.glide(i, to)
+    if (!(await passTo(i, to))) reorder.shake(i)
+  }
+  // adjacent passes of one operation: the first row names it, the rest only their pass
+  const opOf = (i: number) => passes[i]?.targets.map((t) => t.op).join('+')
+  const passOnly = (i: number): { op: string; pass: string } | undefined => {
+    const p = passes[i]!
+    if (i === 0 || opOf(i - 1) !== opOf(i) || p.targets.length !== 1) return undefined
+    const op = setup.operations.find((o) => o.id === p.targets[0]?.op)
+    const kind = plan.design.part.operations.find((o) => o.id === op?.designOperationIds[0])?.kind
+    return op === undefined || kind === undefined
+      ? undefined
+      : { op: planOperationName(plan, op), pass: passName(p.type, kind) }
   }
   const onKey = (e: KeyboardEvent, i: number) => {
     if (e.target !== e.currentTarget) return
@@ -97,6 +128,13 @@ export function PassOrder({
     if (e.altKey && canMove) void step(i, by)
     else rows.current.get(i + by)?.focus()
   }
+  const reorder = useReorder({
+    count: passes.length,
+    order: passes.map((p) => p.id).join(' '),
+    onMove: passTo,
+  })
+  const { attachList } = reorder
+  if (setup.operations.length < 2 || setup.passes.length < 2) return null
   return (
     <InspectorGroup
       title={m.title}
@@ -123,43 +161,67 @@ export function PassOrder({
         ) : undefined
       }
     >
-      <ol className={styles['runs']} aria-label={m.listLabel(setup.name)}>
-        {passes.map((p, i) => (
-          <li
-            key={p.id}
-            ref={(el) => {
-              if (el) rows.current.set(i, el)
-              else rows.current.delete(i)
-            }}
-            className={styles['run']}
-            tabIndex={0}
-            aria-keyshortcuts={canMove ? 'Alt+ArrowUp Alt+ArrowDown' : undefined}
-            onKeyDown={(e) => onKey(e, i)}
-            data-off={p.enabled ? undefined : ''}
-          >
-            <span className={styles['number']}>{i + 1}</span>
-            <span className={styles['icon']} aria-hidden="true" />
-            <span className={styles['body']}>
-              <span className={styles['ops']}>{label(i)}</span>
-            </span>
-            {canMove ? (
-              <span>
-                <IconButton
-                  label={m.earlier}
-                  icon={<Icon name="arrow-up" />}
-                  disabled={i === 0}
-                  onClick={() => void step(i, -1)}
+      <ol
+        ref={attachList}
+        className={`${styles['runs']} ${canMove ? styles['gripped'] : ''} ${reorder.listClass}`}
+        aria-label={m.listLabel(setup.name)}
+        {...reorder.listProps}
+      >
+        {passes.map((p, i) => {
+          const short = passOnly(i)
+          return (
+            <li
+              key={p.id}
+              {...reorder.itemProps(i)}
+              ref={(el) => {
+                if (el) rows.current.set(i, el)
+                else rows.current.delete(i)
+              }}
+              className={styles['run']}
+              tabIndex={0}
+              aria-keyshortcuts={canMove ? 'Alt+ArrowUp Alt+ArrowDown' : undefined}
+              onKeyDown={(e) => onKey(e, i)}
+              data-off={p.enabled ? undefined : ''}
+              data-pass-of-group={short === undefined ? undefined : ''}
+            >
+              {canMove ? (
+                <DragGrip
+                  title={planMessages.reorder.grip}
+                  className={styles['grip']}
+                  {...reorder.gripProps(i)}
                 />
-                <IconButton
-                  label={m.later}
-                  icon={<Icon name="arrow-down" />}
-                  disabled={i === passes.length - 1}
-                  onClick={() => void step(i, 1)}
-                />
+              ) : null}
+              <span className={styles['number']}>{i + 1}</span>
+              <span className={styles['icon']} aria-hidden="true" />
+              <span className={styles['body']}>
+                {short === undefined ? (
+                  <span className={styles['ops']}>{label(i)}</span>
+                ) : (
+                  <span className={styles['ops']}>
+                    <span className={styles['srOnly']}>{`${short.op} · `}</span>
+                    {short.pass}
+                  </span>
+                )}
               </span>
-            ) : null}
-          </li>
-        ))}
+              {canMove ? (
+                <span>
+                  <IconButton
+                    label={m.earlier}
+                    icon={<Icon name="arrow-up" />}
+                    disabled={i === 0}
+                    onClick={() => void step(i, -1)}
+                  />
+                  <IconButton
+                    label={m.later}
+                    icon={<Icon name="arrow-down" />}
+                    disabled={i === passes.length - 1}
+                    onClick={() => void step(i, 1)}
+                  />
+                </span>
+              ) : null}
+            </li>
+          )
+        })}
       </ol>
       <ReorderStatus
         refusal={refusal?.label}

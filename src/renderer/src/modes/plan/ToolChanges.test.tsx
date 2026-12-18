@@ -144,8 +144,8 @@ describe('Tool changes (DF66)', () => {
     expect(runs[1]).toHaveTextContent('Drill 6')
     expect(runs[1]).toHaveTextContent('Drilling 1, Drilling 3, Drilling 4')
     expect(runs[4]).toHaveTextContent('Profile 1')
-    expect(within(t.inspector()).getByRole('region', { name: 'Tool changes' })).toHaveTextContent(
-      '4 tool changes',
+    expect(within(t.inspector()).getByRole('region', { name: 'Tools' })).toHaveTextContent(
+      '4 changes',
     )
     // every toolpath is current: 2 × 65 s for the drill run
     await waitFor(() => expect(runs[1]).toHaveTextContent('2 min 10 s'))
@@ -381,5 +381,21 @@ describe('Pass order (Plan workbench PW7)', () => {
     await t.user.click(within(t.inspector()).getByRole('button', { name: 'By operation' }))
     await waitFor(() => expect(names()[walls]).toContain('Pocket 1 · Walls'))
     await expectNoAxeViolations(t.container)
+  })
+
+  it('DF893 PR7: an operation’s adjacent passes read as a group; every row drags by its grip', async () => {
+    const t = await renderTop()
+    const list = within(t.inspector()).getByRole('list', {
+      name: 'Passes of Top in machining order',
+    })
+    const rows = [...list.querySelectorAll<HTMLElement>(':scope > li')]
+    const walls = rows.find((r) => (r.textContent ?? '').includes('Pocket 1 · Walls'))!
+    // after its Clearing: only the pass on screen, the operation for assistive tech
+    expect(walls).toHaveAttribute('data-pass-of-group')
+    expect(within(walls).getByText('Pocket 1 ·', { exact: false })).toHaveClass('srOnly')
+    const first = rows.find((r) => (r.textContent ?? '').includes('Pocket 1 · Clearing'))!
+    expect(first).not.toHaveAttribute('data-pass-of-group')
+    // ui/Reorder's grip on each row of an editable plan
+    for (const r of rows) expect(r.querySelector('[data-reorder-grip]')).not.toBeNull()
   })
 })

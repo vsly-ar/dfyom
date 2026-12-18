@@ -171,6 +171,8 @@ export const planMessages = {
     /** A machine copy whose snapshot has no name (never its library id, DF43). */
     unnamed: 'Unnamed machine',
     label: 'Machine',
+    /** DF893 PR4: the menu after the chosen machine (Edit in library, New machine…). */
+    actions: 'Machine actions',
     placeholder: 'Choose a machine',
     /** Plan start card, several machines and none remembered (DF45): why Create plan waits. */
     choose: 'Choose the machine to plan for.',
@@ -425,8 +427,16 @@ export const planMessages = {
     },
   },
   setup: {
-    title: 'Setups',
+    /** DF893 PR4 (user TG #1055): the navigator's tree of setups and their operations. */
+    title: 'Operations',
     listLabel: 'Setups in machining order',
+    /** DF893 PR4: the plan's own row, over the setups. */
+    planMeta: (setups: number, operations: number) =>
+      `${plural(setups, 'setup', 'setups')} · ${plural(operations, 'operation', 'operations')}`,
+    /** A collapsed setup's meta ends with what it hides. */
+    hidden: (n: number) => plural(n, 'operation', 'operations'),
+    expand: (name: string) => `Show the operations of ${name}`,
+    collapse: (name: string) => `Hide the operations of ${name}`,
     inspector: 'Setup',
     name: 'Setup name',
     position: (i: number, n: number) => `${i} of ${n}`,
@@ -476,16 +486,11 @@ export const planMessages = {
     /** S5: the setup inspector's groups (inspector-layout.md § Per-inspector target layout). */
     setupGroup: 'Overview',
     linksGroup: 'Links and heights',
-    linksSummary: (
-      retract: string | undefined,
-      full: boolean,
-      rotation: number,
-      moduleOff: boolean,
-    ) =>
+    // DF893 PR5: the rotation moved to On the machine
+    linksSummary: (retract: string | undefined, full: boolean, moduleOff: boolean) =>
       [
         retract === undefined ? undefined : `Retract ${retract}`,
         full ? 'Full' : 'Minimum',
-        `${rotation}°`,
         moduleOff ? 'Laser module off' : undefined,
       ]
         .filter((x) => x !== undefined)
@@ -953,14 +958,18 @@ export const planMessages = {
     refused: (message: string) => `Not moved: ${message}`,
   },
   toolChanges: {
-    title: 'Tool changes',
+    /**
+     * DF893 PR5 (user TG #1055): the group is "Tools", one row per tool run; its meta counts the
+     * changes between them ("2 changes"), never the tools.
+     */
+    title: 'Tools',
     /** QoL DF369: the run's tool menu (one assignment for the whole run). */
     replaceTool: 'Replace tool',
     replaceToolOf: (tool: string, n: number) =>
       `Replace ${tool} in ${plural(n, 'operation', 'operations')}`,
     toolsLoading: 'Loading tools',
     noTools: 'No suitable tool',
-    count: (n: number) => (n === 0 ? 'No tool change' : plural(n, 'tool change', 'tool changes')),
+    count: (n: number) => (n === 0 ? 'No change' : plural(n, 'change', 'changes')),
     listLabel: (setup: string) => `Tool runs of ${setup} in machining order`,
     /** "Ø 6 mm · Flat end mill" */
     toolMeta: (diameter: string | undefined, type: string | undefined) =>
@@ -2204,6 +2213,8 @@ export const planMessages = {
     /** DF257: the shown pass's toolpath numbers (PassStats.tsx). */
     stats: {
       title: 'Toolpath',
+      /** DF893 PR3 (user TG #1055): the closed accordion holding the pass's and the operation's numbers. */
+      group: 'Stats',
       about: 'toolpath numbers',
       hint: 'From the generated toolpath: the shown pass, and the whole operation beside it. X, Y, Z: the tool tip’s lowest and highest position in work coordinates. Plunges · ramps: entries straight down and fed down while moving.',
       pass: 'Pass',

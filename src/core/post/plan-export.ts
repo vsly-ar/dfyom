@@ -41,6 +41,7 @@ import { placementZero } from '../plan/tiling'
 import { runStickoutNeeded, toolRuns } from '../plan/tool-runs'
 import { chooseSetup, setupStockSize } from '../plan/setups'
 import { checkAllowed } from '../plan/status'
+import { splitDismissed } from '../plan/finding-key'
 import { setupZReferences, zRefText } from '../plan/z-reference'
 import type { ProjectDoc } from '../project/document'
 import type { PartDTO } from '../design/part.dto'
@@ -1051,13 +1052,16 @@ export async function exportPlan(
       ...e,
       ...(files === undefined ? {} : { split: files }),
       // DF702: first that the program is for another stock than the part now has; TV-2's warnings
-      // (DF225 T1) after the machine checks; they never block
-      warnings: [
-        ...stockChangedFindings(plan.dto, doc, services.region2d),
-        ...e.warnings,
-        ...engagements,
-        ...unfinishedWarnings,
-      ],
+      // (DF225 T1) after the machine checks; they never block. DF893 PR2: not the dismissed
+      warnings: splitDismissed(
+        [
+          ...stockChangedFindings(plan.dto, doc, services.region2d),
+          ...e.warnings,
+          ...engagements,
+          ...unfinishedWarnings,
+        ],
+        plan.dto.dismissed,
+      ).active,
       apart: [...new Set(apart)],
       startAtLine: (
         line: number,

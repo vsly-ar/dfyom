@@ -6,7 +6,7 @@
 // Doc: docs/plans/proposal-plan-workbench.md#implementation-pw12
 import type { Locator, Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, test } from './app.fixture'
+import { expect, test, openInspectorGroup } from './app.fixture'
 
 const SHOTS = process.env['DFYOM_PW12_SHOTS']
 
@@ -93,9 +93,9 @@ async function presetsOf(page: Page, n: number): Promise<Locator> {
   const list = navigator.getByRole('list', { name: 'Plan operations in machining order' })
   await list.getByRole('button', { name: new RegExp(`^Pocket ${n}`) }).click()
   await expect(inspector.getByRole('heading', { name: `Pocket ${n}` })).toBeVisible()
-  const dock = page.getByRole('region', { name: 'Dock' })
-  await dock.getByRole('tab', { name: /^Presets/ }).click()
-  const tab = dock.locator('[data-plan-tab="presets"]')
+  const dock = page.getByRole('complementary', { name: 'Inspector' })
+  await openInspectorGroup(dock, 'Presets')
+  const tab = dock.getByRole('region', { name: 'Presets', exact: true })
   await expect(tab.getByRole('list', { name: 'Clearing presets' })).toBeVisible()
   return tab
 }

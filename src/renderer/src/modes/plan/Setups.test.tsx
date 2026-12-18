@@ -182,6 +182,37 @@ describe('Setup panel', () => {
     await waitFor(() => expect(op).toHaveAttribute('aria-pressed', 'false'))
   })
 
+  it('DF893 PR4: the Operations tree – the plan row selects nothing, setups collapse, empty space deselects', async () => {
+    const t = await renderSetups()
+    const section = within(t.nav()).getByRole('region', { name: 'Operations' })
+    const planRow = within(section).getAllByRole('button', { pressed: true })[0]!
+    expect(planRow).toHaveTextContent(/2 setups · \d+ operations/)
+    // a setup selected: the plan row lets go; a click on it shows the plan's settings again
+    await t.user.click(t.setupRows()[1]!)
+    await waitFor(() => expect(planRow).toHaveAttribute('aria-pressed', 'false'))
+    await t.user.click(planRow)
+    await waitFor(() => expect(planRow).toHaveAttribute('aria-pressed', 'true'))
+    expect(t.setupRows()[1]).toHaveAttribute('aria-pressed', 'false')
+    // a click on the list's empty space deselects too
+    await t.user.click(t.setupRows()[1]!)
+    await t.user.click(within(t.nav()).getByRole('list', { name: 'Setups in machining order' }))
+    await waitFor(() => expect(t.setupRows()[1]).toHaveAttribute('aria-pressed', 'false'))
+    // Top collapses by its chevron (← on the row by key) and says what it hides
+    const top = t.setupRows()[1]!
+    expect(top).toHaveAttribute('aria-expanded', 'true')
+    top.focus()
+    await t.user.keyboard('{ArrowLeft}')
+    await waitFor(() => expect(t.setupRows()[1]).toHaveAttribute('aria-expanded', 'false'))
+    expect(t.setupRows()[1]).toHaveTextContent(/\d+ operations?/)
+    expect(
+      screen.queryByRole('list', { name: 'Plan operations of Top in machining order' }),
+    ).toBeNull()
+    t.setupRows()[1]!.focus()
+    await t.user.keyboard('{ArrowRight}')
+    await waitFor(() => expect(t.setupRows()[1]).toHaveAttribute('aria-expanded', 'true'))
+    expect(t.opsOf('Top')).toBeVisible()
+  })
+
   it('reorders setups from their menu and with Alt+↑/↓; ↑/↓ move the focus over every row', async () => {
     const t = await renderSetups()
     const [bottom, top] = t.plan().setups
@@ -476,7 +507,13 @@ describe('Setup panel', () => {
     expect(
       within(insp).getAllByRole('button', { name: 'About Work zero' })[0],
     ).toHaveAccessibleDescription(/^G54 at the back left corner of the bottom/)
-    // S5: rotation, retract height and links are in the closed "Links and heights" accordion
+    // DF893 PR5: the rotation is On the machine (open), the retract height and links in the
+    // closed "Links and heights" accordion
+    expect(
+      within(within(insp).getByRole('region', { name: 'On the machine' })).getByRole('radiogroup', {
+        name: 'Rotation on the table',
+      }),
+    ).toBeVisible()
     await openInspectorGroup(t.user, insp, 'Links and heights')
     // DF45: a labelled field, its hint in the support area describes the choice
     expect(
@@ -1166,7 +1203,8 @@ describe('Aid parameters (DF83)', () => {
     )
     // its cut is fixed: its pass has no params (Plan dock, v0.7 PW5)
     const markPasses = await openDockTab('Passes')
-    expect(within(markPasses).getByText('No parameters')).toBeInTheDocument()
+    const markParams = markPasses.querySelector<HTMLElement>('[data-pass-params]')!
+    expect(within(markParams).getByText('No parameters')).toBeInTheDocument()
     await expectNoAxeViolations()
 
     // the hole: depth into the spoilboard, and the drilling's tool, strategy and feeds groups

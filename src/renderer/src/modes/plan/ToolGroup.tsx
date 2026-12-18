@@ -1,7 +1,7 @@
 // The operation inspector's Tool group: the tool picker (library tools that pass the checks,
 // ranked, with their reasons: `plan.tool.suggest`), a Library link, the new-tool dialog and "Why
 // this tool"; `PresetField`, the cutting preset (Default, Auto, then the tool copy's presets), is
-// the Plan dock's Presets tab since v0.7 PW5 (workbench/PlanDock.tsx).
+// the Presets accordion of the operation editor (workbench/OperationEditor.tsx, DF893 PR8).
 // Docs: docs/modes/plan-v0.1.md#tool-assignment-and-checks, docs/modes/plan-v0.2.md#tool-resolution-from-the-design-tool-field,
 // docs/architecture/library.md#recommended-presets
 import { useEffect, useState } from 'react'
@@ -171,7 +171,7 @@ export function ToolGroup({
 
 /**
  * The cutting preset of the operation (its cutting pass's feeds, PW4): Default, Auto (calculator)
- * or a preset of the tool copy; one `plan.operation.update` per choice. The Plan dock's Presets
+ * or a preset of the tool copy; one `plan.operation.update` per choice. The operation editor's Presets
  * tab (v0.7 PW5) until ranked presets (PW12).
  */
 export function PresetField({

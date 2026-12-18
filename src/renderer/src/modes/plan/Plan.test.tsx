@@ -225,12 +225,17 @@ describe('Plan mode', () => {
     await t.user.click(t.rows()[0]!)
     const insp = t.inspector()
     await within(insp).findByRole('heading', { name: 'Facing 1' })
-    const feeds = await openDockTab('Feeds')
+    await openDockTab('Feeds')
+    const feeds = await within(insp).findByRole('region', { name: 'Feeds and speeds' })
     await within(feeds).findByLabelText('Feed rate', { selector: 'input' })
     for (const scope of [feeds, insp, t.nav()]) {
+      // the plan list's and the pass list's enable boxes are named by their row (a tooltip, not
+      // a field)
       const r = untipped(
         scope,
-        (el) => el.closest('[aria-label="Plan operations in machining order"]') !== null,
+        (el) =>
+          el.closest('[aria-label="Plan operations in machining order"]') !== null ||
+          el.closest('[aria-label="Passes of the operation"]') !== null,
       )
       expect(r.missing).toEqual([])
     }
@@ -417,7 +422,7 @@ describe('Plan mode', () => {
     }
   })
 
-  it('S5: a finding about a field reveals it – the dock’s Feeds tab from Checks and from the plan list', async () => {
+  it('S5: a finding about a field reveals it – the inspector’s feeds field from Checks and from the plan list', async () => {
     const t = await renderPlan({
       setup: async (s) => {
         const planId = Object.keys(s.d.doc.plans)[0]!
@@ -433,34 +438,24 @@ describe('Plan mode', () => {
     })
     await waitFor(() => expect(t.rows().length).toBeGreaterThan(0))
     const insp = t.inspector()
-    // v0.7 PW5: the feeds are on the Plan dock's Feeds tab
-    const tab = (name: string) =>
-      within(planDock()).getByRole('tab', { name: new RegExp(`^${name}`) })
-
     // no selection: the plan's checks; the drill's missing spindle speed names its operation
     // (DF654: one card with the two-hole drilling's same finding: its subject lists them)
     const subject = await within(insp).findAllByRole('button', { name: /^Drilling 1, / })
     await t.user.click(subject[0]!)
     await t.user.click(within(insp).getByRole('button', { name: 'Drilling 1' }))
     await within(insp).findByRole('heading', { name: /^Drilling 1/ })
-    // the field it is about is shown: its tab selected, the field focused
-    await waitFor(() => expect(tab('Feeds')).toHaveAttribute('aria-selected', 'true'))
+    // the field it is about is shown: focused (DF893 PR8: the feeds group is always open in the
+    // inspector, its fields carry their own findings; no tab dot)
     await waitFor(() =>
       expect(document.activeElement).toHaveAccessibleName(
         /^(Spindle speed|Feed rate|Plunge rate)$/,
       ),
     )
-    // the Feeds tab says it has errors
-    expect(tab('Feeds')).toHaveAccessibleName(/has errors/)
 
-    // from the operation's own Checks: back on Passes, the finding's field name reveals it again
-    await openDockTab('Passes')
-    expect(
-      within(planDock()).getByLabelText('Spindle speed', { selector: 'input' }),
-    ).not.toBeVisible()
+    // from the operation's own Checks: focus elsewhere, the finding's field name reveals it again
+    ;(document.activeElement as HTMLElement | null)?.blur()
     const checks = within(insp).getByRole('region', { name: 'Checks' })
     await t.user.click(within(checks).getAllByRole('button', { name: 'Spindle speed' })[0]!)
-    await waitFor(() => expect(tab('Feeds')).toHaveAttribute('aria-selected', 'true'))
     await waitFor(() =>
       expect(document.activeElement).toBe(
         within(planDock()).getByLabelText('Spindle speed', { selector: 'input' }),

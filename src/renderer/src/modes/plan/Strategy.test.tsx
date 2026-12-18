@@ -13,7 +13,7 @@ import { App } from '../../App'
 import { createShell, ShellProvider } from '../../shell/ShellContext'
 import { createFakeBridge, WINDOW_SOURCE, type FakeBridge } from '../../test/bridge'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
-import { openDockTab, showPass, typeInDock } from '../../test/inspector'
+import { openDockTab, showPass, shownPassParams, typeInDock } from '../../test/inspector'
 import { untipped } from '../../test/help-coverage'
 import { flatOperation } from '../../../../core/plan/passes/persisted'
 
@@ -70,8 +70,7 @@ async function renderPlan(
     await r.user.click(row)
     await within(inspector()).findByRole('heading', { name })
     if (pass !== undefined) return showPass(r.user, pass)
-    const tab = await openDockTab('Passes')
-    return within(tab).findByRole('region', { name: /./ })
+    return shownPassParams()
   }
   const strategyOf = (design: string) =>
     flatOperation(s.plan(planId), planOp(s, planId, design)).strategy

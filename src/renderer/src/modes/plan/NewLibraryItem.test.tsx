@@ -134,7 +134,10 @@ describe('New machine', () => {
 
   it('shows the core’s issues at their field and keeps the dialog open; added machines are set on the plan', async () => {
     const t = await renderPlan()
-    await t.user.click(await within(t.nav()).findByRole('button', { name: 'New machine…' }))
+    // DF893 PR4: with a machine chosen, "New machine…" waits in the Machine actions menu
+    ;(await within(t.nav()).findByRole('button', { name: 'Machine actions' })).focus()
+    await t.user.keyboard('{Enter}')
+    await t.user.click(await screen.findByRole('menuitem', { name: 'New machine…' }))
     const dialog = await screen.findByRole('dialog', { name: 'New machine' })
     await fill(t, dialog, 'Travel Y', '0')
     await fill(t, dialog, 'Min spindle speed', '40000')
@@ -166,7 +169,10 @@ describe('New machine', () => {
 
   it('saves an optional field emptied after typing as unset (known issue, 3.13)', async () => {
     const t = await renderPlan()
-    await t.user.click(await within(t.nav()).findByRole('button', { name: 'New machine…' }))
+    // DF893 PR4: with a machine chosen, "New machine…" waits in the Machine actions menu
+    ;(await within(t.nav()).findByRole('button', { name: 'Machine actions' })).focus()
+    await t.user.keyboard('{Enter}')
+    await t.user.click(await screen.findByRole('menuitem', { name: 'New machine…' }))
     const dialog = await screen.findByRole('dialog', { name: 'New machine' })
     await fill(t, dialog, 'Min spindle speed', '8000')
     await fill(t, dialog, 'Spindle power', '800')

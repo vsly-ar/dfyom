@@ -126,7 +126,7 @@ async function selectPocket(page: Page): Promise<Locator> {
   const list = navigator.getByRole('list', { name: 'Plan operations in machining order' })
   await list.getByRole('button', { name: /^Pocket 1/ }).click()
   await expect(inspector.getByRole('heading', { name: 'Pocket 1' })).toBeVisible()
-  return page.getByRole('region', { name: 'Dock' })
+  return page.getByRole('complementary', { name: 'Inspector' })
 }
 
 /**
@@ -164,14 +164,12 @@ test('PW11: the dock keeps field labels on one line (Feeds and Walls) @plan', as
   await pocketPlan(page, true)
   const dock = await selectPocket(page)
 
-  await dock.getByRole('tab', { name: /^Feeds/ }).click()
-  const feeds = dock.locator('[data-plan-tab="feeds"]')
+  const feeds = dock
   await expect(feeds.getByLabel('Spindle speed', { exact: true }).first()).toBeVisible()
   await shoot(page, 'pw11-dock-feeds-labels')
   // polled: the label column takes its width over a few frames (useFieldLabelWidth)
   await expect.poll(() => wrappedLabels(feeds)).toEqual([])
 
-  await dock.getByRole('tab', { name: /^Passes/ }).click()
   const passes = dock.getByRole('list', { name: 'Passes of the operation' })
   await passes.getByRole('button', { name: /^Walls/ }).click()
   const walls = dock.getByRole('region', { name: 'Walls' })
@@ -195,8 +193,7 @@ test('PW11: the Feeds tab’s level changes the cut; gauge, time, the levels cha
   const navigator = page.getByRole('navigation', { name: 'Navigator' })
   await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
   await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 90_000 })
-  await dock.getByRole('tab', { name: /^Feeds/ }).click()
-  const feeds = dock.locator('[data-plan-tab="feeds"]')
+  const feeds = dock
   const level = feeds.getByRole('combobox', { name: 'Level' })
   await expect(level).toHaveText('Normal')
   await expect(level.locator('[data-field-tag="Machine"]')).toBeVisible()

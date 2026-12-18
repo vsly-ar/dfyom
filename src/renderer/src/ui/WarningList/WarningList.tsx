@@ -11,6 +11,9 @@
 // Plan's findings, Design's DFM warnings and reference warnings all have titles. Hardening DF300
 // (UX audit 2026-12-08 #5): a group of one cause on several operations (`group.operations`) names
 // its operations, lists them on request, and carries one fix for all of them (`group.fix`).
+// Hardening DF893 PR2: with `dismissal` the caller keeps the dismissals (Plan: on the plan, saved,
+// undoable): soft and hard rows whose items carry a `dismissKey` have the ×, and the caller's
+// dismissed items show behind "n dismissed · Show", each with Restore.
 // Doc: docs/conventions/ui.md#warnings-and-dfm, #inventory-v01, #labels-not-sentences-df228
 import { Icon, type IconName } from '../icons/Icon'
 import { Info } from '../info/Info'
@@ -25,6 +28,8 @@ export type WarningTier = 'soft' | 'hard' | 'error'
 export interface WarningView {
   /** Stable id (code + operation + parameter), so a dismissal survives re-renders. */
   id: string
+  /** DF893 PR2: the key a `dismissal` stores (Plan's `findingKey`); none: not dismissible there. */
+  dismissKey?: string
   tier: WarningTier
   /**
    * Hardening DF228 RL10: the finding's short label ("Breakthrough over C3", no full stop); the
@@ -106,6 +111,8 @@ export interface WarningListLabels {
   list: string
   dismiss: string
   dismissed: (n: number) => string
+  /** DF893 PR2: a dismissed item's button (`WarningListProps.dismissal`). */
+  restore?: string
   show: string
   hide: string
   tier: Record<WarningTier, string>
@@ -155,6 +162,28 @@ export interface WarningListProps {
    */
   sentence?: 'info' | 'visible'
   className?: string | undefined
+  /**
+   * DF893 PR2: dismissals kept by the caller: `items` are the dismissed ones (not in `items`
+   * above); `onDismiss` / `onRestore` get the keys of a row's items (one undo step each).
+   */
+  dismissal?: WarningDismissal | undefined
+}
+
+/** DF893 PR2: dismissals the caller keeps (`WarningListProps.dismissal`). */
+export interface WarningDismissal {
+  readonly items: readonly WarningView[]
+  readonly onDismiss: (keys: readonly string[]) => void
+  readonly onRestore: (keys: readonly string[]) => void
+}
+
+/** The dismiss keys of a row's items; none when one of them has no key or it is an error. */
+function rowKeys(row: {
+  item: WarningView
+  members: readonly WarningView[]
+}): string[] | undefined {
+  if (row.item.tier === 'error') return undefined
+  const keys = row.members.map((m) => m.dismissKey)
+  return keys.every((k): k is string => k !== undefined) ? [...new Set(keys)] : undefined
 }
 
 export function WarningItem({
@@ -163,10 +192,13 @@ export function WarningItem({
   onDismiss,
   members = [item],
   sentence = 'info',
+  onRestore,
 }: {
   item: WarningView
   labels: WarningListLabels
   onDismiss?: (() => void) | undefined
+  /** DF893 PR2: a dismissed row's Restore. */
+  onRestore?: (() => void) | undefined
   /** DF182: the items this row stands for (two or more: a collapsed repeat group). */
   members?: readonly WarningView[]
   /** DF228 RL10: a titled item's sentence behind the (i) or visible (`WarningListProps`). */
@@ -214,6 +246,7 @@ export function WarningItem({
       data-tier={item.tier}
       data-pending={item.pendingApply !== undefined || undefined}
       data-titled={title !== undefined || undefined}
+      data-dismissed={onRestore !== undefined || undefined}
       aria-describedby={title === undefined ? undefined : textId}
     >
       <Icon name={icon} className={styles['icon']} />
@@ -332,6 +365,11 @@ export function WarningItem({
           </div>
         ) : null}
       </div>
+      {onRestore ? (
+        <Button size="sm" variant="ghost" className={styles['restore']} onClick={onRestore}>
+          {labels.restore ?? 'Restore'}
+        </Button>
+      ) : null}
       {onDismiss ? (
         <IconButton
           label={labels.dismiss}
@@ -352,16 +390,46 @@ export function WarningList({
   outdated,
   sentence = 'info',
   className,
+  dismissal,
 }: WarningListProps): React.JSX.Element {
   const [dismissed, setDismissed] = useState<ReadonlySet<string>>(new Set())
   const [showDismissed, setShowDismissed] = useState(false)
   // DF182: one row per repeat group; a dismissal hides the whole row
-  const rows = groupRows(items, labels.group !== undefined).map((r) => ({
-    ...r,
-    id: r.members.length > 1 ? `group:${r.item.id}` : r.item.id,
-  }))
-  const hidden = rows.filter((r) => r.item.tier === 'soft' && dismissed.has(r.id))
-  const shown = showDismissed ? rows : rows.filter((r) => !hidden.includes(r))
+  const toRows = (list: readonly WarningView[]) =>
+    groupRows(list, labels.group !== undefined).map((r) => ({
+      ...r,
+      id: r.members.length > 1 ? `group:${r.item.id}` : r.item.id,
+    }))
+  const rows = toRows(items)
+  // DF893 PR2: the caller's dismissed rows, after the active ones while shown
+  const kept = dismissal === undefined ? [] : toRows(dismissal.items)
+  const hidden =
+    dismissal !== undefined
+      ? kept
+      : rows.filter((r) => r.item.tier === 'soft' && dismissed.has(r.id))
+  const shown =
+    dismissal !== undefined
+      ? showDismissed
+        ? [...rows, ...kept]
+        : rows
+      : showDismissed
+        ? rows
+        : rows.filter((r) => !hidden.includes(r))
+  const dismissOf = (row: (typeof rows)[number]): (() => void) | undefined => {
+    if (dismissal !== undefined) {
+      if (kept.includes(row)) return undefined
+      const keys = rowKeys(row)
+      return keys === undefined ? undefined : () => dismissal.onDismiss(keys)
+    }
+    return row.item.tier === 'soft' && !dismissed.has(row.id)
+      ? () => setDismissed((d) => new Set([...d, row.id]))
+      : undefined
+  }
+  const restoreOf = (row: (typeof rows)[number]): (() => void) | undefined => {
+    if (dismissal === undefined || !kept.includes(row)) return undefined
+    const keys = rowKeys(row)
+    return keys === undefined ? undefined : () => dismissal.onRestore(keys)
+  }
   return (
     <div
       className={[styles['root'], className].filter(Boolean).join(' ')}
@@ -382,11 +450,8 @@ export function WarningList({
               members={row.members}
               labels={labels}
               sentence={sentence}
-              onDismiss={
-                row.item.tier === 'soft' && !dismissed.has(row.id)
-                  ? () => setDismissed((d) => new Set([...d, row.id]))
-                  : undefined
-              }
+              onDismiss={dismissOf(row)}
+              onRestore={restoreOf(row)}
             />
           ))}
         </ul>

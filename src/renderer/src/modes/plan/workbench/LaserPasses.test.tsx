@@ -11,7 +11,7 @@ import { App } from '../../../App'
 import { createShell, ShellProvider } from '../../../shell/ShellContext'
 import { createFakeBridge } from '../../../test/bridge'
 import { untipped } from '../../../test/help-coverage'
-import { openDockTab, typeInDock } from '../../../test/inspector'
+import { openDockTab, planDock, typeInDock } from '../../../test/inspector'
 import { expectNoAxeViolations, renderUi } from '../../../test/render'
 
 vi.mock('@react-three/fiber', () => ({
@@ -67,20 +67,19 @@ async function renderLaser(
 }
 
 describe('laser passes in the workbench (DF234 LZ6)', () => {
-  it('a laser line: added, the cut off, its preset chosen; only the Passes tab is left', async () => {
+  it('a laser line: added, the cut off, its preset chosen; only the passes are left', async () => {
     const t = await renderLaser()
     await t.select('Line 1')
     await openDockTab('Passes')
     await t.add('Laser line')
     await waitFor(() => expect(t.types('line1')).toEqual(['engrave off', 'laserLine']))
-    const dock = screen.getByRole('region', { name: 'Dock' })
+    // DF893 PR8: the operation editor keeps the passes alone: no feeds, no presets (no tool)
+    const dock = planDock()
     await waitFor(() =>
-      expect(
-        within(dock)
-          .getAllByRole('tab')
-          .map((e) => e.textContent?.split(',')[0]),
-      ).toEqual(['Passes']),
+      expect(within(dock).queryByRole('region', { name: 'Feeds and speeds' })).toBeNull(),
     )
+    expect(within(dock).queryByRole('region', { name: 'Presets' })).toBeNull()
+    expect(within(dock).getByRole('region', { name: 'Passes' })).toBeInTheDocument()
     ;(await screen.findByRole('combobox', { name: 'Laser preset' })).focus()
     await t.user.keyboard('{Enter}')
     await t.user.click(await screen.findByRole('option', { name: 'Marks' }))
@@ -103,8 +102,13 @@ describe('laser passes in the workbench (DF234 LZ6)', () => {
     await t.add('Laser fill')
     await waitFor(() => expect(t.types('pocket1')).toContain('laserFill'))
     expect(t.types('pocket1')).toContain('clear')
-    const dock = screen.getByRole('region', { name: 'Dock' })
-    await t.user.click(await within(dock).findByRole('button', { name: /^Laser fill/ }))
+    const dock = planDock()
+    await t.user.click(
+      await within(within(dock).getByRole('list', { name: 'Passes of the operation' })).findByRole(
+        'button',
+        { name: /^Laser fill/ },
+      ),
+    )
     const interval = await within(dock).findByLabelText('Line interval', { selector: 'input' })
     await typeInDock(t.user, interval, '{Control>}a{/Control}0.4{Enter}')
     await waitFor(() =>

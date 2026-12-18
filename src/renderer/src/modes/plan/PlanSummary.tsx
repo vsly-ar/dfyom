@@ -28,6 +28,7 @@ import { fieldLabel } from './operation-fields'
 import styles from './Plan.module.css'
 import { usePlanCommand, usePlanData, usePlanStore } from './plan-store'
 import { planWarningLabels, planWarningViews } from './plan-warnings'
+import { usePlanDismissal } from './usePlanDismissal'
 import { useFindingFixes } from './useFindingFixes'
 import { usePlanSelection } from './usePlan'
 
@@ -57,6 +58,8 @@ export function PlanSummary({
   const [, select] = usePlanSelection()
   const store = usePlanStore()
   const data = usePlanData(plan.id)
+  // DF893 PR2: the plan's dismissed findings, behind "n dismissed · Show"
+  const dismissal = usePlanDismissal(plan, undefined, units)
   // DF300: one-click fixes of the findings (spindle range, recommended feed, slope finish)
   const apply = useFindingFixes(editable(plan) ? plan : undefined)
   const [failed, setFailed] = useState<AppErrorData | undefined>(undefined)
@@ -132,6 +135,7 @@ export function PlanSummary({
               apply,
             })}
             empty={m.warnings.none}
+            dismissal={dismissal}
             outdated={outdated ? applyMessages.checksOutdated : undefined}
           />
         </InspectorGroup>

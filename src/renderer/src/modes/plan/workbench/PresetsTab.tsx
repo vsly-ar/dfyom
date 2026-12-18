@@ -35,6 +35,7 @@ import {
   Icon,
   IconButton,
   InspectorGroup,
+  type GroupSeverity,
   LabelInfo,
   StatusChip,
   Tooltip,
@@ -69,6 +70,9 @@ function valuesInUse(
   return out
 }
 
+/** DF893 PR8: the Presets accordion's remembered open state. */
+const PRESETS_KEY = 'plan.presets'
+
 export function PresetsTab({
   plan,
   op,
@@ -80,6 +84,8 @@ export function PresetsTab({
   findings,
   onUpdate,
   onPasses,
+  collapsible = false,
+  severity,
 }: {
   plan: PlanDTO
   op: PlanOperationDTO
@@ -91,6 +97,12 @@ export function PresetsTab({
   findings: readonly PlanWarning[]
   onUpdate: (args: object) => void
   onPasses: (passes: readonly PassArg[]) => void
+  /**
+   * DF893 PR8: in the inspector's one column the group is an accordion, closed until opened
+   * (remembered), its summary the applied preset.
+   */
+  collapsible?: boolean
+  severity?: GroupSeverity | undefined
 }): React.JSX.Element {
   const lib = useLibraryPresets()
   const [all, setAll] = useState(false)
@@ -123,7 +135,10 @@ export function PresetsTab({
   // a laser pass's presets are the machine's, in the Passes tab
   if (pass === undefined || pass.type === 'mark' || isLaserType(pass.type))
     return (
-      <InspectorGroup title={w.presets}>
+      <InspectorGroup
+        title={w.presets}
+        {...(collapsible ? { collapsible, rememberKey: PRESETS_KEY } : {})}
+      >
         <LabelInfo
           className={styles['muted']}
           label={planMessages.about(w.noParams)}
@@ -156,7 +171,17 @@ export function PresetsTab({
   const toolPreset = isCut && op.tool !== undefined && applied === undefined
 
   return (
-    <InspectorGroup title={w.presets}>
+    <InspectorGroup
+      title={w.presets}
+      {...(collapsible
+        ? {
+            collapsible,
+            rememberKey: PRESETS_KEY,
+            severity,
+            summary: applied?.name,
+          }
+        : {})}
+    >
       {/* DF307: the tool's preset choice first, apart from the pass presets; an applied pass
           preset stands in for it until removed */}
       {toolPreset ? (

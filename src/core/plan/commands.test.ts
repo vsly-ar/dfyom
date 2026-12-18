@@ -22,6 +22,8 @@ import {
   type PlanSetup,
 } from './plan.fixture'
 import { TRANSITIONS } from './status'
+import type { PlanWarning } from './checks'
+import { findingKey, splitDismissed } from './finding-key'
 import { flatOperation } from './passes/persisted'
 
 const ui = uiSource()
@@ -944,6 +946,45 @@ describe('queries', () => {
       'plan.machine:maxFeedRate',
       'plan.machine:spindleRange',
     ])
+  })
+
+  it('plan.update { dismissed } (DF893 PR2): a dismissed warning leaves warnings for dismissed, in every status; errors stay; restore brings it back', async () => {
+    const s = await planSetup()
+    const planId = await s.create({ machineLibraryItemId: s.machineId })
+    const drill1 = opsOf(s.plan(planId)).find((o) => o.designOperationIds[0] === 'drill1')!.id
+    await s.run('plan.operation.update', {
+      planId,
+      planOperationId: drill1,
+      passes: [
+        { feeds: { overrides: { spindleSpeed: '40000', feedRate: '100', plungeRate: '9000' } } },
+      ],
+    })
+    type W = { code: string; rule: string; severity: string; params: Record<string, unknown> }
+    const list = () => s.query('plan.warning.list', { planId }) as { warnings: W[]; dismissed: W[] }
+    const range = list().warnings.find((w) => w.rule === 'spindleRange')!
+    const key = findingKey(range as PlanWarning)
+    expect(key).toBe(`plan.machine|spindleRange|${drill1}|spindleSpeed|`)
+    const before = list().warnings.length
+    await s.toStatus(planId, 'finalized')
+    // a rename stays refused in a finalized plan; dismissing is not
+    await s.failWith('plan.update', { planId, name: 'X', dismissed: [] }, 'plan.status')
+    await expectUndoRedo(s, 'plan.update', { planId, dismissed: [key, key] })
+    expect(s.plan(planId).dismissed).toEqual([key])
+    expect(list().warnings.length).toBe(before - 1)
+    expect(list().dismissed.map((w) => w.rule)).toEqual(['spindleRange'])
+    // an error's key is never dismissed
+    const error = {
+      code: 'plan.check',
+      rule: 'unresolved',
+      severity: 'error',
+      message: '',
+      params: {},
+    } satisfies PlanWarning
+    expect(splitDismissed([error], [findingKey(error)]).active).toEqual([error])
+    await expectUndoRedo(s, 'plan.update', { planId, dismissed: [] })
+    expect(s.plan(planId).dismissed).toBeUndefined()
+    expect(list().warnings.length).toBe(before)
+    expect(list().dismissed).toEqual([])
   })
 
   it('plan.get returns the record; unknown plans are input.malformed', async () => {

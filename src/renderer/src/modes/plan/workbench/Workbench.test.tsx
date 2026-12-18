@@ -66,7 +66,7 @@ async function renderWorkbench(
 }
 
 describe('Plan workbench (v0.7 PW5)', () => {
-  it('shows the dock and the canvas control only with an operation; the inspector keeps the operation level', async () => {
+  it('shows the operation editor and the canvas control only with an operation', async () => {
     const t = await renderWorkbench()
     await waitFor(() =>
       expect(
@@ -75,31 +75,28 @@ describe('Plan workbench (v0.7 PW5)', () => {
         }),
       ).toBeInTheDocument(),
     )
-    expect(screen.queryByRole('region', { name: 'Dock' })).toBeNull()
+    expect(screen.queryByRole('list', { name: 'Passes of the operation' })).toBeNull()
     expect(t.canvas()).toBeNull()
 
     await t.select('Pocket 1')
-    const dock = await screen.findByRole('region', { name: 'Dock' })
-    expect(
-      within(dock)
-        .getAllByRole('tab')
-        .map((e) => e.textContent),
-    ).toEqual(['Passes', 'Feeds', 'Presets'])
-    // PW9: the Drawing by default
-    expect(within(t.canvas()!).getByRole('radio', { name: 'Drawing' })).toBeChecked()
-    // the inspector: the operation, its tool and tool setup; no tabs, no strategy, no feeds
+    // DF893 PR8: the inspector holds the operation editor: the passes, the feeds, the presets
+    // (closed); no tabs
     const insp = t.inspector()
+    await within(insp).findByRole('list', { name: 'Passes of the operation' })
     expect(within(insp).queryByRole('tablist')).toBeNull()
     expect(within(insp).getByRole('region', { name: 'Tool' })).toBeInTheDocument()
-    expect(within(insp).queryByRole('region', { name: 'Feeds and speeds' })).toBeNull()
-    expect(within(insp).queryByRole('combobox', { name: 'Tool preset' })).toBeNull()
+    expect(within(insp).getByRole('region', { name: 'Passes' })).toBeInTheDocument()
+    expect(within(insp).getByRole('region', { name: 'Feeds and speeds' })).toBeInTheDocument()
+    expect(
+      within(insp).getByRole('combobox', { name: 'Tool preset', hidden: true }),
+    ).not.toBeVisible()
+    // PW9: the Drawing by default
+    expect(within(t.canvas()!).getByRole('radio', { name: 'Drawing' })).toBeChecked()
     await expectNoAxeViolations()
 
-    // the Feeds and Presets tabs hold today's feeds card and the cutting preset
-    const feeds = await openDockTab('Feeds')
-    expect(within(feeds).getByRole('region', { name: 'Feeds and speeds' })).toBeInTheDocument()
+    // the Presets accordion opens to the cutting preset
     const presets = await openDockTab('Presets')
-    expect(within(presets).getByRole('combobox', { name: 'Tool preset' })).toBeInTheDocument()
+    expect(within(presets).getByRole('combobox', { name: 'Tool preset' })).toBeVisible()
     await expectNoAxeViolations()
   })
 
@@ -468,7 +465,10 @@ describe('Plan workbench (v0.7 PW5)', () => {
     await expectNoAxeViolations()
     await t.user.click(within(tip).getByRole('button', { name: /More/ }))
     expect(t.bridge.helpOpens.at(-1)).toBe('plan-passes#rework')
-    expect(tab.querySelector('[title]')).toBeNull()
+    // no native title tooltips in the pass list or the pass's params (the inspector's own heading
+    // keeps its title for a long name)
+    expect(list.querySelector('[title]')).toBeNull()
+    expect(tab.querySelector('[data-pass-params]')!.querySelector('[title]')).toBeNull()
     await expectNoAxeViolations()
   })
 

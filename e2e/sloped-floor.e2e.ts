@@ -7,7 +7,7 @@
 // Doc: docs/modes/sloped-floor.md#drawing-simulation-and-design
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, test, planDockTab } from './app.fixture'
+import { expect, test } from './app.fixture'
 
 const SHOTS = process.env['DFYOM_SLOPE_SHOTS']
 
@@ -177,10 +177,9 @@ test('DF280: a sloped pocket floor, its plane, the slope finish with a V-bit fla
   // ── Plan: DF299 the new plan's slope finish took the V-bit by itself ─────────────────────────
   await page.keyboard.press('ControlOrMeta+2')
   await expect(page.getByRole('radio', { name: 'Plan' })).toBeChecked()
-  const dock = page.getByRole('region', { name: 'Dock' })
+  const dock = page.getByRole('complementary', { name: 'Inspector' })
   const list = navigator.getByRole('list', { name: 'Plan operations in machining order' })
   await list.getByRole('button', { name: /^Pocket 1/ }).click()
-  await dock.getByRole('tab', { name: planDockTab('Passes') }).click()
   const passes = dock.getByRole('list', { name: 'Passes of the operation' })
   await dock.getByRole('button', { name: 'Add pass' }).click()
   // slice 3: a roughing pass of its own tool is offered too (DF304: under Machining); the slope
@@ -249,9 +248,9 @@ test('DF280: a sloped pocket floor, its plane, the slope finish with a V-bit fla
   await expect.poll(async () => (await ops()).some((id) => id.endsWith('_slope'))).toBe(true)
 
   // ── the ball instead: a raster across the slope ──────────────────────────────────────────────
-  await dock.getByRole('tab', { name: planDockTab('Passes') }).click()
   await passes.getByRole('button', { name: /^Slope finish/ }).click()
-  await dock.getByRole('combobox', { name: 'Tool' }).click()
+  // the pass's own Tool (DF893 PR8: after the operation's in the inspector)
+  await dock.getByRole('combobox', { name: 'Tool' }).last().click()
   await page.getByRole('option', { name: 'Ball 6', exact: true }).click()
   await expect(passes.getByRole('button', { name: /^Slope finish/ })).toContainText('Ball 6')
   await generateAndSimulate('ball-raster')

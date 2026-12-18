@@ -43,8 +43,8 @@
   --danger: #c9363a;
   --danger-text: #a6051d;
   --danger-subtle: #fdecec;
-  --warning: #c96a00;
-  --warning-subtle: #fff0e3;
+  --warning: #ad8e00;
+  --warning-subtle: #fdf5d2;
   --success: #1f7d49;
   --success-subtle: #e6f5ec;
   --info: #2f6fc0;
@@ -156,8 +156,8 @@
     --danger: #ff7475;
     --danger-text: #ffcecb;
     --danger-subtle: #45272a;
-    --warning: #f2993a;
-    --warning-subtle: #42331c;
+    --warning: #e6c440;
+    --warning-subtle: #3a3519;
     --success: #4cc387;
     --success-subtle: #233d30;
     --info: #85c1ff;
@@ -262,8 +262,8 @@
   --danger: #ff7475;
   --danger-text: #ffcecb;
   --danger-subtle: #45272a;
-  --warning: #f2993a;
-  --warning-subtle: #42331c;
+  --warning: #e6c440;
+  --warning-subtle: #3a3519;
   --success: #4cc387;
   --success-subtle: #233d30;
   --info: #85c1ff;

@@ -1,4 +1,5 @@
-// Hardening DF198 SP4: the setup inspector's On the machine group, below Work zero: where the
+// Hardening DF198 SP4: the setup inspector's On the machine group, below Work zero: the setup's
+// rotation on the table (DF893 PR5, from Links and heights), then where the
 // stock sits on the machine per axis (Stock left edge, Stock front edge; blank = anywhere), the
 // reach on the stock it gives ("X −22.8 – 277.2 mm (right 10.8 mm out) · Y anywhere"), Clear and
 // "Take from Run" (enabled while Run, connected and homed with this plan and setup, has X/Y zero
@@ -121,6 +122,7 @@ export function Placement({
   onPreview,
   onRemember,
   onUpdate,
+  rotation,
 }: {
   setup: SetupDTO
   units: UnitSystem
@@ -144,6 +146,8 @@ export function Placement({
   /** BH3: an applied pick (not stored in the plan). */
   onRemember?: (memory: BedPickMemory) => void
   onUpdate: (args: object) => void
+  /** DF893 PR5: the setup's rotation on the table, first in the group. */
+  rotation?: React.ReactNode
 }): React.JSX.Element {
   const runWhy = useId()
   const [picking, setPicking] = useState(false)
@@ -198,6 +202,7 @@ export function Placement({
       : placementMatch(bed, placement, stock, memory)
   return (
     <InspectorGroup title={m.group} info={planTip('placement', m.info)}>
+      {rotation}
       {stepped('x')}
       {stepped('y')}
       {hasMachine ? (

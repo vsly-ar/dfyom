@@ -155,12 +155,11 @@ test('LZ7: Add › Mark in Design to a simulated laser run, nothing milled @desi
         (w) => w.code === 'plan.laser' || w.rule === 'noFittingTool' || w.rule === 'untargeted',
       )
       .map((w) => `${w.code}:${w.rule}`)
-  const dock = page.getByRole('region', { name: 'Dock' })
+  const dock = page.getByRole('complementary', { name: 'Inspector' })
   await navigator
     .getByRole('button', { name: /^Mark 1/ })
     .first()
     .click()
-  await dock.getByRole('tab', { name: /^Passes/ }).click()
   const passes = dock.getByRole('list', { name: 'Passes of the operation' })
   await expect(passes.getByRole('button')).toHaveCount(1)
   await passes.getByRole('button', { name: /^Laser line/ }).click()

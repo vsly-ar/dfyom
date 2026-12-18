@@ -16,6 +16,11 @@
 // exported.
 // Doc: docs/conventions/ui.md#design-and-plan-controls-v02,
 // docs/modes/plan-v0.2.md#merge-split-reorder, docs/conventions/ui.md#reordering-lists-d45
+// DF893 PR4 (user TG #1055): the panel is the Operations tree: the plan's own row first (selected
+// while nothing else is: a click on it, on the list's empty space or Esc shows the plan's
+// settings), then the setups, each collapsible by its chevron (remembered per plan for this
+// window) with its operations one indent step in on a guide line.
+// Doc: docs/plans/proposal-plan-ui-revamp.md#navigator-pr4
 import {
   useId,
   useRef,
@@ -61,6 +66,7 @@ import {
   isWarning,
   laserDrawn,
   operationStep,
+  planLabel,
   planOperationName,
   planStockSize,
   roughingBefore,
@@ -75,6 +81,9 @@ import { findingCards } from './plan-warnings'
 import { usePlanCommand, usePlanState, usePlanStore, type PlanData } from './plan-store'
 import styles from './Plan.module.css'
 import { findingsOf, useCurrentSetup, usePlanSelection } from './usePlan'
+
+/** DF893 PR4: the setups shown collapsed, per plan, for this window (not saved). */
+const collapsedSetups = new Map<string, ReadonlySet<string>>()
 
 const m = planMessages
 
@@ -197,6 +206,25 @@ export function SetupList({
   ])
   const focus = (id: string) => rows.current.get(id)?.focus()
   const [announcement, setAnnouncement] = useState('')
+  // DF893 PR4: collapsed setups; the selected operation's setup always shows it
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(
+    () => collapsedSetups.get(plan.id) ?? new Set(),
+  )
+  const [collapsedPlan, setCollapsedPlan] = useState(plan.id)
+  if (collapsedPlan !== plan.id) {
+    setCollapsedPlan(plan.id)
+    setCollapsed(collapsedSetups.get(plan.id) ?? new Set())
+  }
+  const holdsSelection = (setup: SetupDTO) =>
+    selected !== null && setup.operations.some((o) => o.id === selected)
+  const isCollapsed = (setup: SetupDTO) => collapsed.has(setup.id) && !holdsSelection(setup)
+  const collapse = (setup: SetupDTO, shut: boolean) => {
+    const next = new Set(collapsed)
+    if (shut) next.add(setup.id)
+    else next.delete(setup.id)
+    collapsedSetups.set(plan.id, next)
+    setCollapsed(next)
+  }
 
   /** Setup `from` to index `to` (a drop or Alt+↑/↓): one `plan.setup.move`; false: refused. */
   const setupTo = async (from: number, to: number) => {
@@ -276,16 +304,47 @@ export function SetupList({
 
   return (
     <>
+      {/* DF893 PR4: the plan's own row; selected while nothing else is (its settings show) */}
+      <div
+        className={`${styles['op']} ${styles['planRootRow']}`}
+        data-selected={selected === null ? '' : undefined}
+      >
+        <button
+          type="button"
+          className={`${styles['opSelect']} ${styles['setupSelect']}`}
+          aria-pressed={selected === null}
+          onClick={() => select(null)}
+        >
+          <Icon name="plan" className={styles['dirIcon']} />
+          <span className={styles['opText']}>
+            <TruncatedText className={styles['setupName']}>{planLabel(doc, plan)}</TruncatedText>
+            <span className={styles['opMeta']}>
+              <TruncatedText className={styles['opTool']}>
+                {m.setup.planMeta(
+                  plan.setups.length,
+                  plan.setups.reduce((n, s) => n + s.operations.length, 0),
+                )}
+              </TruncatedText>
+            </span>
+          </span>
+        </button>
+      </div>
       <ol
         ref={attachSetups}
         className={`${styles['setups']} ${canMove ? styles['gripped'] : ''} ${setupReorder.listClass}`}
         aria-label={m.setup.listLabel}
         {...setupReorder.listProps}
+        // DF893 PR4: a click on the list's empty space selects nothing (the plan's settings)
+        onClick={(e) => {
+          if (e.target === e.currentTarget) select(null)
+        }}
       >
         {plan.setups.map((setup, si) => {
           const name = setup.name
           const merges = sameDirectionSetups(plan, setup)
           const isCurrent = several && setup.id === current.id
+          const shut = several && isCollapsed(setup)
+          const opsId = `${hintId}-ops-${setup.id}`
           const meta = setupMeta(
             doc,
             plan,
@@ -347,12 +406,36 @@ export function SetupList({
                   <button
                     type="button"
                     ref={ref(setup.id)}
-                    className={`${styles['opSelect']} ${styles['setupSelect']}`}
+                    className={`${styles['opSelect']} ${styles['setupSelect']} ${styles['planRow']}`}
                     aria-pressed={selected === setup.id}
+                    {...(several ? { 'aria-expanded': !shut, 'aria-controls': opsId } : {})}
                     {...menuKeys}
                     onClick={() => select(selected === setup.id ? null : setup.id)}
-                    onKeyDown={(e) => onKey(e, setup.id, (by) => void moveSetup(setup, by))}
+                    onKeyDown={(e) =>
+                      onKey(
+                        e,
+                        setup.id,
+                        (by) => void moveSetup(setup, by),
+                        several ? (right) => collapse(setup, !right) : undefined,
+                      )
+                    }
                   >
+                    {several ? (
+                      <Tooltip content={shut ? m.setup.expand(name) : m.setup.collapse(name)}>
+                        <span
+                          className={styles['chevron']}
+                          data-chevron=""
+                          data-open={!shut || undefined}
+                          onClick={(e) => {
+                            // part of the row's toggle (pointer); ← / → on the row by key
+                            e.stopPropagation()
+                            collapse(setup, !shut)
+                          }}
+                        >
+                          <Icon name="chevron-down" />
+                        </span>
+                      </Tooltip>
+                    ) : null}
                     <DirectionIcon
                       direction={directionOfSetup(setup)}
                       className={styles['dirIcon']}
@@ -367,7 +450,9 @@ export function SetupList({
                             {m.tiling.badge(setup.tile.index + 1, setup.tile.count)}
                           </span>
                         )}
-                        <TruncatedText className={styles['opTool']}>{meta}</TruncatedText>
+                        <TruncatedText className={styles['opTool']}>
+                          {shut ? `${meta} · ${m.setup.hidden(setup.operations.length)}` : meta}
+                        </TruncatedText>
                       </span>
                     </span>
                     {isCurrent ? <span className={styles['srOnly']}>{m.setup.shown}</span> : null}
@@ -375,6 +460,8 @@ export function SetupList({
                 </div>
               </RowMenu>
               <SetupOperations
+                id={opsId}
+                shut={shut}
                 label={several ? m.operations.setupListLabel(name) : m.operations.listLabel}
                 setup={setup}
                 canMove={canMove}
@@ -554,12 +641,17 @@ function RowGrip({ grip }: { grip: { onPointerDown(e: PointerEvent): void } }): 
 
 /** A setup's plan operations: their own reorderable list (a drag stays within the setup). */
 function SetupOperations({
+  id,
+  shut,
   label,
   setup,
   canMove,
   onMove,
   children,
 }: {
+  id: string
+  /** DF893 PR4: collapsed: slides shut, inert and hidden. */
+  shut: boolean
   label: string
   setup: SetupDTO
   canMove: boolean
@@ -576,14 +668,22 @@ function SetupOperations({
   })
   const { attachList } = reorder
   return (
-    <ol
-      ref={attachList}
-      className={`${styles['ops']} ${canMove ? styles['gripped'] : ''} ${reorder.listClass}`}
-      aria-label={label}
-      {...reorder.listProps}
+    <div
+      className={styles['setupOpsWrap']}
+      data-open={!shut || undefined}
+      inert={shut}
+      aria-hidden={shut || undefined}
     >
-      {setup.operations.map((op, i) => children(op, reorder, i))}
-    </ol>
+      <ol
+        id={id}
+        ref={attachList}
+        className={`${styles['ops']} ${styles['setupOps']} ${canMove ? styles['gripped'] : ''} ${reorder.listClass}`}
+        aria-label={label}
+        {...reorder.listProps}
+      >
+        {setup.operations.map((op, i) => children(op, reorder, i))}
+      </ol>
+    </div>
   )
 }
 

@@ -3,7 +3,8 @@
 // `Split` in an extra wide window; Drawing by default, Split where offered; the choice is
 // remembered per window size class), the operation drawing over the 3D view while Drawing is
 // chosen (drawing/OperationDrawing.tsx, PW9) or beside it in the split (PW10), the simulated stock
-// and its playback bar while Simulation is (sim/, PW10) and the Plan dock below (PlanDock.tsx);
+// and its playback bar while Simulation is (sim/, PW10); since DF893 PR8 no dock below: the pass
+// level is the inspector's (OperationEditor.tsx), the canvas has the viewport's full height;
 // nothing, a setup or the summary selected: the 3D view as before, no dock. Keys while it shows,
 // never in a text field or under a dialog: `W` to the 3D view and back, `[`/`]` show the previous
 // / next pass. Mounted by `ShellViewport` in plan mode.
@@ -23,17 +24,11 @@ import {
   useRememberedTab,
 } from '../../../ui'
 import { planStepScale } from '../machine-limits'
-import {
-  allPlanOperations,
-  loadedPlanOf,
-  planOperationName,
-  type PlanOperationView,
-} from '../model'
+import { allPlanOperations, planOperationName, type PlanOperationView } from '../model'
 import { usePlanData, usePlanState, usePlanStore } from '../plan-store'
-import { findingsOf, useChosenPlan, usePlanSelection } from '../usePlan'
+import { useChosenPlan, usePlanSelection } from '../usePlan'
 import { OperationDrawing } from './drawing/OperationDrawing'
 import type { PlanSimScope } from '../../../../../core/plan/sim/job'
-import { PlanDock } from './PlanDock'
 import { SimulationBar, type SimScopeKind } from './sim/SimulationBar'
 import { usePlanSimulation } from './sim/usePlanSimulation'
 import { filletOp, passName } from './PassesTab'
@@ -79,14 +74,7 @@ export function PlanWorkbench({
   const view = data?.operations?.find((o) => o.id === op.id)
   return (
     <StepScaleProvider scale={planStepScale(doc, plan)}>
-      <Workbench
-        doc={doc}
-        plan={plan}
-        op={op}
-        view={view}
-        findings={findingsOf(data?.warnings ?? [], op.id)}
-        insetRight={insetRight}
-      />
+      <Workbench doc={doc} plan={plan} op={op} view={view} insetRight={insetRight} />
     </StepScaleProvider>
   )
 }
@@ -96,14 +84,12 @@ function Workbench({
   plan,
   op,
   view,
-  findings,
   insetRight,
 }: {
   doc: ProjectDoc
   plan: PlanDTO
   op: PlanOperationDTO
   view: PlanOperationView | undefined
-  findings: Parameters<typeof PlanDock>[0]['findings']
   insetRight: number
 }): React.JSX.Element {
   const [canvas, setCanvas] = useCanvasView()
@@ -197,19 +183,6 @@ function Workbench({
           split={split}
         />
       ) : null}
-      <PlanDock
-        plan={plan}
-        op={op}
-        view={view}
-        units={doc.unitSystem}
-        findings={findings}
-        insetRight={insetRight}
-        toolDiameter={
-          op.tool === undefined
-            ? undefined
-            : loadedPlanOf(doc, plan)?.tools.get(op.tool)?.diameter.canonical
-        }
-      />
     </>
   )
 }

@@ -4,6 +4,7 @@
 // Docs: docs/conventions/ui.md#plan-mode-task-37, docs/modes/features.md#findings-of-clone-groups-hardening-df182
 import { createElement } from 'react'
 import type { PlanWarning } from '../../../../core/plan/checks'
+import { findingKey } from '../../../../core/plan/finding-key'
 import { cloneGroupOf, groupInstances } from '../../../../core/plan/labels'
 import type { PlanDTO } from '../../../../core/plan/plan.dto'
 import type { UnitSystem } from '../../../../core/project/document'
@@ -22,6 +23,7 @@ export const planWarningLabels: WarningListLabels = {
   list: m.warnings.title,
   dismiss: 'Dismiss',
   dismissed: (n: number) => `${n} dismissed`,
+  restore: 'Restore',
   show: 'Show',
   hide: 'Hide',
   tier: m.warnings.severity,
@@ -55,6 +57,8 @@ export function planWarningView(
       : undefined
   return {
     id: `${w.code}:${w.planOperationId ?? ''}:${w.field ?? ''}:${w.rule}:${index}`,
+    // DF893 PR2: warnings and notes are dismissed on the plan by this key; errors never
+    ...(w.severity === 'error' ? {} : { dismissKey: findingKey(w) }),
     tier: TIER[w.severity],
     // DF228 RL10: a short title, the sentence behind its (i)
     title: findingTitle(w),

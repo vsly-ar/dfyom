@@ -9,6 +9,7 @@ import {
   fixtureDispatcher,
   type FakeBridge,
 } from '../test/bridge'
+import { cssRule } from '../test/css'
 import { untipped } from '../test/help-coverage'
 import { expectNoAxeViolations, renderUi } from '../test/render'
 import { createShell, ShellProvider } from './ShellContext'
@@ -65,6 +66,19 @@ describe('AppShell', () => {
     expect(await within(status).findByText('No project')).toBeInTheDocument()
     expect(await screen.findByRole('heading', { name: 'No project open' })).toBeInTheDocument()
     expect(document.title).toBe('DFYOM')
+  })
+
+  it('paints the side background on the side panels’ scroll box (DF893 PR6)', () => {
+    renderShell()
+    // the scroll box is the resizable panel around each side: content past the first screen
+    // height lies on it, so it carries the side's background (it showed the window's before)
+    // (jsdom's window is narrow: the inspector overlays there, so the navigator stands for both)
+    expect(screen.getByRole('navigation', { name: 'Navigator' }).parentElement).toHaveClass(
+      'sidePanel',
+    )
+    expect(cssRule('src/renderer/src/shell/AppShell.module.css', '.sidePanel')).toEqual({
+      background: 'var(--bg-app)',
+    })
   })
 
   it('switches modes by the switcher and by Ctrl/Cmd+1/2/3, not while typing', async () => {

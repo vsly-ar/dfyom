@@ -1,10 +1,11 @@
 // The Plan inspector for a selected plan operation (task 3.7), at the operation level since v0.7
 // PW5: header, read-only note, the Checks block with all of the operation's findings (DF67; a
 // navigator row's error or warning count focuses it), alignment-aid fields (AidFields.tsx), the
-// Tool group (ToolGroup.tsx), the Tool setup accordion (ToolSetupGroup.tsx) and the Design
-// accordion (the plan copy of the part, PlanCopyGroup.tsx). The pass level (the passes' params,
-// feeds, the cutting preset) is the Plan dock's (workbench/PlanDock.tsx); a finding about one of
-// those fields is revealed there. Commits are one command each.
+// Tool group (ToolGroup.tsx), then the pass level (DF893 PR8: the operation editor,
+// workbench/OperationEditor.tsx: passes, the shown pass's params, feeds, presets; it reveals a
+// finding about one of those fields itself), the Tool setup accordion (ToolSetupGroup.tsx) and
+// the Design accordion (the plan copy of the part, PlanCopyGroup.tsx). Commits are one command
+// each.
 // Docs: docs/conventions/ui.md#plan-mode-task-37, docs/conventions/inspector-layout.md#per-inspector-target-layout,
 // docs/plans/proposal-plan-workbench.md#inspector-versus-dock
 import { useEffect, useRef } from 'react'
@@ -16,11 +17,20 @@ import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
 import { planMessages } from '../../messages/plan'
 import { planTip } from '../../messages/plan-help'
 import { useCancelGesture } from '../../shell/hooks'
+import { usePlanDismissal } from './usePlanDismissal'
 import { ErrorMessage, InspectorGroup, LabelInfo, PanelHeader, WarningList } from '../../ui'
 import { AidFields } from './AidFields'
 import { revealPlanField } from './field-slot'
-import { editable, laserDrawn, planOperationName, type PlanOperationView } from './model'
-import { fieldLabel } from './operation-fields'
+import {
+  editable,
+  laserDrawn,
+  loadedPlanOf,
+  planOperationName,
+  type PlanOperationView,
+} from './model'
+import { FEED_FIELDS, fieldLabel } from './operation-fields'
+import { OperationEditor } from './workbench/OperationEditor'
+import { dockTabOfField } from './workbench/workbench-model'
 import styles from './Plan.module.css'
 import { PlanCopyGroup } from './PlanCopyGroup'
 import { usePlanCommand, usePlanState, usePlanStore } from './plan-store'
@@ -73,6 +83,8 @@ export function OperationInspector({
   const laserPass = operationPasses(plan, op).find((p) => p.enabled && isLaserWorkType(p.type))
   // DF300: the findings' one-click fixes (spindle range, recommended feed, slope finish)
   const apply = useFindingFixes(plan)
+  // DF893 PR2: this operation's dismissed findings, behind "n dismissed · Show"
+  const dismissal = usePlanDismissal(plan, (w) => w.planOperationId === op.id, units)
 
   // a navigator row's error or warning count was clicked (DF67): focus the Checks block, once
   const store = usePlanStore()
@@ -86,16 +98,21 @@ export function OperationInspector({
     store.getState().findingsShown()
   }, [request, op.id, store])
   // a plan finding with a field was chosen (S5): reveal and focus it once it is there; a pass
-  // field (params, feeds, the preset) is the Plan dock's to reveal (PW5, PlanDock.tsx)
+  // field (params, feeds, the preset) is the operation editor's to reveal (its pass first)
   const rootRef = useRef<HTMLDivElement>(null)
   const fieldRequest = usePlanState((s) => s.fieldRequest)
   useEffect(() => {
     if (fieldRequest?.planOperationId !== op.id) return
+    if (dockTabOfField(fieldRequest.field, FEED_FIELDS) !== undefined) return
     if (revealPlanField(rootRef.current, fieldRequest.field)) store.getState().fieldShown()
   }, [fieldRequest, op.id, store, view])
-  /** A finding's field: here when the inspector has it, else in the dock. */
+  /** A finding's field: by a request, so the editor chooses a pass field's pass first. */
   const reveal = (field: string) => {
-    if (!revealPlanField(rootRef.current, field)) store.getState().revealField(op.id, field)
+    if (
+      dockTabOfField(field, FEED_FIELDS) !== undefined ||
+      !revealPlanField(rootRef.current, field)
+    )
+      store.getState().revealField(op.id, field)
   }
 
   const flat = flatOperation(plan, op)
@@ -219,14 +236,14 @@ export function OperationInspector({
         ) : null}
         {failed ? <ErrorMessage error={failed} title={t.commandFailed} /> : null}
 
-        {checks.length > 0 ? (
+        {checks.length > 0 || (dismissal?.items.length ?? 0) > 0 ? (
           <InspectorGroup
             ref={checksRef}
             tabIndex={-1}
             className={styles['checks']}
             title={t.checks}
           >
-            <WarningList labels={planWarningLabels} items={checks} />
+            <WarningList labels={planWarningLabels} items={checks} dismissal={dismissal} />
           </InspectorGroup>
         ) : null}
 
@@ -267,6 +284,21 @@ export function OperationInspector({
             }}
           />
         )}
+
+        {/* DF893 PR8: the pass level, one column under the tool */}
+        <OperationEditor
+          plan={plan}
+          op={op}
+          view={view}
+          units={units}
+          findings={findings}
+          root={rootRef}
+          toolDiameter={
+            op.tool === undefined
+              ? undefined
+              : loadedPlanOf(doc, plan)?.tools.get(op.tool)?.diameter.canonical
+          }
+        />
 
         {current !== null ? (
           <ToolSetupGroup

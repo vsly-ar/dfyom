@@ -168,7 +168,10 @@ export interface PlanData {
   /** `undefined` while loading or when the plan does not load (`error`). */
   readonly operations: readonly PlanOperationView[] | undefined
   readonly error?: AppErrorData | undefined
+  /** The plan's active findings (DF893 PR2: the dismissed ones are not here, nor in any count). */
   readonly warnings: readonly PlanWarning[]
+  /** DF893 PR2: the findings dismissed on the plan, listed on request only. */
+  readonly dismissed: readonly PlanWarning[]
   /** DF69: the Z reference per tool run, by its first plan operation. */
   readonly zRefs: readonly ZRefRunView[]
   /** DF64: the links per setup. */
@@ -950,6 +953,7 @@ export function createPlanStore(bridge: Pick<PreloadApi, 'call' | 'files'>): Pla
       operations,
       error: ops.ok ? undefined : ops.error,
       warnings: value<{ warnings: PlanWarning[] }>(warnings)?.warnings ?? [],
+      dismissed: value<{ dismissed?: PlanWarning[] }>(warnings)?.dismissed ?? [],
       zRefs: value<{ zRefs?: ZRefRunView[] }>(warnings)?.zRefs ?? [],
       links: value<{ links?: SetupLinksView[] }>(warnings)?.links ?? [],
       alignment: value<{ alignment?: SetupAlignmentView[] }>(warnings)?.alignment ?? [],

@@ -13,7 +13,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, test, planDockTab } from './app.fixture'
+import { expect, test } from './app.fixture'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
@@ -146,8 +146,7 @@ test('a run-cut pocket widened: the clearing reworks only the margin above the o
     .getByRole('button', { name: /^Pocket 1/ })
     .first()
     .click()
-  const dock = page.getByRole('region', { name: 'Dock' })
-  await dock.getByRole('tab', { name: planDockTab('Passes') }).click()
+  const dock = page.getByRole('complementary', { name: 'Inspector' })
   const passes = dock.getByRole('list', { name: 'Passes of the operation' })
   const clearing = passes.getByRole('button', { name: /^Clearing, .*Rework from 4\.5 mm/ })
   await expect(clearing).toBeVisible({ timeout: 30_000 })

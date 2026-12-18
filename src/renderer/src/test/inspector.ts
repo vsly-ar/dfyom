@@ -42,17 +42,48 @@ export async function openInspectorMore(
   if (button.getAttribute('aria-expanded') === 'false') await user.click(button)
 }
 
-/** v0.7 PW5: the Plan dock under the 3D view (a plan operation selected). */
-export const planDock = (): HTMLElement => screen.getByRole('region', { name: 'Dock' })
+/**
+ * The pass level of a selected plan operation: the Plan inspector since DF893 PR8 (the operation
+ * editor, one column under the Tool group; it was the dock under the 3D view since v0.7 PW5).
+ */
+export const planDock = (): HTMLElement => screen.getByRole('complementary', { name: 'Inspector' })
 
-/** v0.7 PW5: selects the Plan dock's tab `name` ("Feeds"); returns the tab's content. */
+/**
+ * The Plan inspector, opened first where it is closed (test windows are narrow: the inspector is
+ * an overlay there, opened by its toggle).
+ */
+export async function openPlanInspector(): Promise<HTMLElement> {
+  if (screen.queryByRole('complementary', { name: 'Inspector' }) === null)
+    fireEvent.click(screen.getByRole('button', { name: 'Inspector' }))
+  return screen.findByRole('complementary', { name: 'Inspector' })
+}
+
+/**
+ * The operation editor's part named `name` (it was the Plan dock's tab): Passes and Feeds are the
+ * inspector, all shown; Presets opens its closed accordion and returns it (DF893 PR8).
+ */
 export async function openDockTab(name: string): Promise<HTMLElement> {
-  const dock = await screen.findByRole('region', { name: 'Dock' })
-  // Radix selects on mousedown; jsdom's panel group prevents the pointerdown (as in Run's tests)
-  const tab = within(dock).getByRole('tab', { name: new RegExp(`^${name}\\b`) })
-  if (tab.getAttribute('aria-selected') !== 'true') fireEvent.mouseDown(tab, { button: 0 })
-  await waitFor(() => expect(tab).toHaveAttribute('aria-selected', 'true'))
-  return dock.querySelector<HTMLElement>(`[data-plan-tab='${name.toLowerCase()}']`)!
+  const inspector = await openPlanInspector()
+  if (name !== 'Presets') return inspector
+  const region = within(inspector).getByRole('region', { name: 'Presets' })
+  const toggle = region.querySelector<HTMLElement>(
+    ':scope > div > :is(h3, h4) > button[aria-expanded]',
+  )
+  if (toggle?.getAttribute('aria-expanded') === 'false') fireEvent.click(toggle)
+  await waitFor(() => expect(toggle?.getAttribute('aria-expanded') ?? 'true').toBe('true'))
+  return region
+}
+
+/**
+ * DF893 PR8: the shown pass's params in the operation editor (its first group: the region named
+ * after the pass).
+ */
+export async function shownPassParams(): Promise<HTMLElement> {
+  const inspector = await openPlanInspector()
+  await waitFor(() => expect(inspector.querySelector('[data-pass-params]')).not.toBeNull())
+  return within(inspector.querySelector<HTMLElement>('[data-pass-params]')!).findByRole('region', {
+    name: /./,
+  })
 }
 
 /**
