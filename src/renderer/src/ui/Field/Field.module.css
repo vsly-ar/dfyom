@@ -169,6 +169,13 @@
   min-width: 0;
 }
 
+/* DF893 PR9: a segmented control in the property grid's value column (24 rem inspector) sets its
+   options 8 px in, so four short options ("0° 90° 180° 270°") or Helix/Ramp/Plunge fit the
+   column instead of overflowing the inspector */
+.control {
+  --seg-pad: 8px;
+}
+
 .field[data-kind='toggle'] .control > * {
   flex: 0 0 auto;
 }
