@@ -2861,6 +2861,8 @@ export const FINDING_TITLES: Readonly<
       // DF891: a slope finish's pass margin
       slopeMargin: 'Slope left short',
       slopeMarginEmpty: 'Margin leaves no slope',
+      // DF904: the slope finish takes the clearing's steps in layers first
+      slopeLayers: 'Slope steps taken in layers',
       notASide: 'Not a side',
       decorTool: 'Wrong tool for the finish',
       decorDepth: 'Finish too deep for the tool',

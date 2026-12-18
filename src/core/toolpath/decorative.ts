@@ -61,6 +61,21 @@ export interface DecorOperation {
    * min u, min v, max u, max v), the sides a pass margin is measured from; absent without one.
    */
   readonly bounds?: readonly [number, number, number, number]
+  /**
+   * DF904: the slope finish's step layers, highest first: before its finishing rows the pass
+   * runs its rows again `lift` above them, over `area` only (where the material stands higher
+   * than that), so no row meets more than its cutting height. Absent: none.
+   * Doc: docs/modes/sloped-floor.md#taking-the-steps-df904
+   */
+  readonly layers?: readonly SlopeLayer[]
+}
+
+/** DF904: one step layer of the slope finish (`DecorOperation.layers`). */
+export interface SlopeLayer {
+  /** How far above the finishing rows its rows run (mm, vertical). */
+  readonly lift: number
+  /** Where it cuts: the part of the tool-centre area under material above its rows. */
+  readonly area: Region
 }
 
 /** A decorative pass's resolved params (mm, degrees, fractions 0–1). */

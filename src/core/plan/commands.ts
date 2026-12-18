@@ -77,7 +77,7 @@ import { PROVENANCES } from '../library/cutting-preset.dto'
 import { fieldsOf, isCutType, ownsTool } from './passes/fields'
 import { DECOR_TOOLS, decorStrategyView, decorTool } from './passes/decor'
 import { isDecorType } from './passes/model'
-import { slopeOf, slopeTool } from './passes/slope'
+import { slopeLayerFindings, slopeOf, slopeTool } from './passes/slope'
 import { passName } from './passes/sections'
 import { passTypes } from './passes/types-query'
 import {
@@ -3374,6 +3374,14 @@ const warningList = defineQuery({
                     ctx.services.region2d,
                   )
                 : undefined,
+            ),
+          )
+        // DF904: a slope finish that takes the clearing's steps in layers says so
+        if (inputs !== undefined && cache !== undefined)
+          findings.push(
+            ...slopeLayerFindings(
+              inputs.filter((i) => i.setup.id === s.id),
+              (i) => cache.get(i.inputHash),
             ),
           )
         // SM-9: the nut, body and a wider shank against the stock as cut, once current; the plane

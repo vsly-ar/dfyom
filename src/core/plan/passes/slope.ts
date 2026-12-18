@@ -7,8 +7,10 @@ import type { Part } from '../../design/operation'
 import type { LibraryItem } from '../../library/library-item'
 import { Tool } from '../../library/tool'
 import type { DecorStrategy } from '../../toolpath/decorative'
-import type { ToolpathTool, ToolpathToolType } from '../../toolpath/model'
+import type { Toolpath, ToolpathTool, ToolpathToolType } from '../../toolpath/model'
 import type { MarginSide } from '../../toolpath/slope-finish'
+import type { PlanWarning } from '../checks'
+import type { PlanOperationInput } from '../inputs'
 import type { DecorIssue } from './decor'
 
 /** The tool types the slope finish takes: ball contact, or a flank on the slope. */
@@ -117,6 +119,32 @@ export function slopeIssues(
       params: { margin, sides: sides.join(',') },
     })
   return out
+}
+
+/**
+ * DF904: the note of a slope finish that takes the clearing's steps in layers before its
+ * finishing rows (info `slopeLayers`, params `layers`): its current toolpath says how many.
+ * Doc: docs/modes/sloped-floor.md#taking-the-steps-df904
+ */
+export function slopeLayerFindings(
+  inputs: readonly PlanOperationInput[],
+  current: (input: PlanOperationInput) => Toolpath | undefined,
+): PlanWarning[] {
+  return inputs.flatMap((input): PlanWarning[] => {
+    if (input.decor?.type !== 'slope') return []
+    const layers = current(input)?.slopeLayers ?? 0
+    if (layers === 0) return []
+    return [
+      {
+        code: 'plan.check',
+        severity: 'info',
+        message: `the slope finish takes the clearing’s steps in ${layers} more ${layers === 1 ? 'pass' : 'passes'} before its finish, each at most its cone can take`,
+        planOperationId: input.planOperationId,
+        rule: 'slopeLayers',
+        params: { layers },
+      },
+    ]
+  })
 }
 
 /** DF891: a margin side's name, as the face sees it (Left, Right, Front, Back). */

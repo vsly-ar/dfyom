@@ -224,6 +224,11 @@ export interface Toolpath {
    * `trimAir` (`src/core/stock/air-trim.ts`). Doc: docs/architecture/stock-model.md#air-cut-trimming-sm-13
    */
   readonly trimmed?: AirTrim
+  /**
+   * DF904: a slope finish's step layers (how many ran before its finishing rows; absent: none).
+   * Doc: docs/modes/sloped-floor.md#taking-the-steps-df904
+   */
+  readonly slopeLayers?: number
 }
 
 /** SM-13: what a trim did to a toolpath. */
