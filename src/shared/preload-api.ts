@@ -512,6 +512,8 @@ export const MENU_ACTIONS = [
   'view.navigator',
   'view.inspector',
   'view.dock',
+  // hardening DF677: View › Jog (the jog overlay, docs/conventions/ui.md#jog-overlay-df677)
+  'view.jog',
   'view.dockMaximise',
   'help.open',
   'help.shortcuts',

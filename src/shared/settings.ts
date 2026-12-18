@@ -14,15 +14,17 @@ import { APP_MODES } from '../core/modes'
 import { BACK_OFF_DEFAULT_MM, BACK_OFF_MAX_MM, BACK_OFF_MIN_MM } from '../core/run/back-off'
 import { BED_MAP_AGE } from '../core/run/bed-map'
 import { SIM_PRESETS, type SimPreset } from '../core/run/sim/column-map'
+import { CHORD_PATTERN, HOTKEY_IDS, JOG_DIRS, JOG_KEY_PATTERN } from './hotkeys'
 
 export const THEMES = ['system', 'light', 'dark'] as const
 export type ThemeSetting = (typeof THEMES)[number]
 
 /**
  * Jog hotkey styles in Run mode (DF88, docs/conventions/ui.md#jog-hotkeys): videogame (WASD,
- * Shift/Space for Z), gSender's defaults, arrow keys, or none. Custom keys are backlog.
+ * Shift/Space for Z), gSender's defaults, arrow keys, the user's own keys (`customJogKeys`,
+ * hardening DF677) or none.
  */
-export const JOG_KEY_STYLES = ['game', 'gsender', 'arrows', 'off'] as const
+export const JOG_KEY_STYLES = ['game', 'gsender', 'arrows', 'custom', 'off'] as const
 export type JogKeyStyle = (typeof JOG_KEY_STYLES)[number]
 
 /** DF140: the `jogFeed` / `jogStep` key while no library machine is known. */
@@ -259,6 +261,14 @@ const fields = {
   /** Jog hotkey style in Run mode (DF88, docs/conventions/ui.md#jog-hotkeys). */
   jogKeys: z.enum(JOG_KEY_STYLES),
   /**
+   * Hardening DF677: the app hotkeys the user changed in Settings › Hotkeys (action → chord, e.g.
+   * `stop` → `Mod+Period`); an action not listed has its default (`HOTKEYS`, src/shared/hotkeys.ts).
+   * Replaced whole by each change (Reset drops an entry).
+   */
+  hotkeys: z.partialRecord(z.enum(HOTKEY_IDS), z.string().regex(CHORD_PATTERN)),
+  /** Hardening DF677: the custom jog style's keys (direction → `code`), as `hotkeys`. */
+  customJogKeys: z.partialRecord(z.enum(JOG_DIRS), z.string().regex(JOG_KEY_PATTERN)),
+  /**
    * Library machine ids whose real-machine Home confirmation was turned off with "Don't ask again"
    * (DF88, docs/conventions/ui.md#jog-position-and-probing-df88); the settings dialog clears it.
    */
@@ -388,6 +398,8 @@ export const AppSettingsSchema = z.object({
   lastMachine: fields.lastMachine.default(null),
   lastStock: fields.lastStock.catch(null).default(null),
   jogKeys: fields.jogKeys.default('game'),
+  hotkeys: fields.hotkeys.catch({}).default({}),
+  customJogKeys: fields.customJogKeys.catch({}).default({}),
   skipHomeConfirm: fields.skipHomeConfirm.default([]),
   autoReconnect: fields.autoReconnect.default(true),
   advancedUser: fields.advancedUser.default(false),
@@ -444,6 +456,8 @@ export function mergeSettings(
     lastMachine: patch.lastMachine === undefined ? current.lastMachine : patch.lastMachine,
     lastStock: patch.lastStock === undefined ? current.lastStock : patch.lastStock,
     jogKeys: patch.jogKeys ?? current.jogKeys,
+    hotkeys: patch.hotkeys ?? current.hotkeys,
+    customJogKeys: patch.customJogKeys ?? current.customJogKeys,
     skipHomeConfirm: patch.skipHomeConfirm ?? current.skipHomeConfirm,
     autoReconnect: patch.autoReconnect ?? current.autoReconnect,
     advancedUser: patch.advancedUser ?? current.advancedUser,

@@ -8,6 +8,7 @@
 // Doc: docs/conventions/ui.md#app-shell, #keyboard-shortcuts, #project-files
 import { app, BrowserWindow, Menu, type MenuItemConstructorOptions } from 'electron'
 import { IPC, type MenuAction } from '../shared/preload-api'
+import { chordAccelerator, hotkeyChords, type HotkeyId } from '../shared/hotkeys'
 
 /** Menu actions that act without a window: New / Open open an empty one (its start panel offers both), DFYOM Help the Help window. */
 const WITHOUT_WINDOW: readonly MenuAction[] = ['project.new', 'project.open', 'help.open']
@@ -40,6 +41,11 @@ export interface MenuHooks {
    * items it does not handle to a project window. Default: the focused, else the first window.
    */
   readonly target?: (action: MenuAction) => BrowserWindow | undefined
+  /**
+   * Hardening DF677: the app hotkeys chosen in Settings › Hotkeys (`settings.hotkeys`): View › Jog
+   * and Dock show them as accelerators; the menu is built again when they change.
+   */
+  readonly hotkeys?: Readonly<Partial<Record<HotkeyId, string>>>
 }
 
 const focusedOrFirst = (): BrowserWindow | undefined =>
@@ -96,6 +102,10 @@ export function menuTemplate(
     click: () => sendMenuAction(action, noWindow, hooks.target),
     ...(accelerator === undefined ? {} : { accelerator }),
   })
+  // DF677: the chosen keys of Jog and Dock (src/shared/hotkeys.ts)
+  const chords = hotkeyChords(hooks.hotkeys ?? {})
+  const jogKey = chordAccelerator(chords.jog)
+  const dockKey = chordAccelerator(chords.dock)
   // Settings… opens the settings dialog like the toolbar button (ui.md#keyboard-shortcuts)
   const settings = item('Settings…', 'app.settings', 'CmdOrCtrl+,')
   const template: MenuItemConstructorOptions[] = []
@@ -166,9 +176,12 @@ export function menuTemplate(
         { type: 'separator' },
         item('Navigator', 'view.navigator'),
         item('Inspector', 'view.inspector'),
-        // DF228 RL1: the dock under the 3D view (docs/modes/run-layout.md#34-splitter-keys-double-click)
-        item('Dock', 'view.dock', 'CmdOrCtrl+J'),
-        item('Maximise dock', 'view.dockMaximise', 'CmdOrCtrl+Shift+J'),
+        // DF677: the jog overlay from every mode (docs/conventions/ui.md#jog-overlay-df677)
+        item('Jog', 'view.jog', jogKey),
+        // DF228 RL1: the dock under the 3D view (docs/modes/run-layout.md#34-splitter-keys-double-click);
+        // DF677 (HKQ1): Ctrl/Cmd+Shift+J, Maximise without a key
+        item('Dock', 'view.dock', dockKey),
+        item('Maximise dock', 'view.dockMaximise'),
         { type: 'separator' },
         { role: 'resetZoom' },
         { role: 'zoomIn' },
