@@ -3,7 +3,7 @@
 // editor, L4) that adds the machine with `library.machine.add` and hands its id to `onAdded`. The
 // core validates; its issues show at their field, the rest above the fields.
 // Doc: docs/conventions/ui.md#plan-mode-task-37, docs/conventions/ui-library-window.md
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { UnitSystem } from '../../../core/project/document'
 import type { AppErrorData } from '../../../shared/errors/app-error'
 import { libraryMessages } from '../messages/library'
@@ -20,11 +20,19 @@ export function NewMachineDialog({
   units,
   onAdded,
   disabled = false,
+  open: controlled,
+  onOpenChange,
 }: {
   units: UnitSystem
   /** Called with the new machine's library id; an error it returns is shown in the form. */
   onAdded: (machineLibraryItemId: string) => Promise<AppErrorData | undefined>
   disabled?: boolean
+  /**
+   * Controlled, without its own button (DF893 PR4: opened from the Plan navigator's Machine
+   * actions menu); `onOpenChange` hears it close.
+   */
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
 }): React.JSX.Element {
   const call = useCall()
   const [values, setValues] = useState<MachineDraft>(() => defaultMachineValues(units))
@@ -34,6 +42,20 @@ export function NewMachineDialog({
     if (o) setValues(defaultMachineValues(units))
     f.setOpen(o)
   }
+  // a controlled open (the menu item) resets the values as the button does; a close of the form
+  // (Cancel, Escape, a successful add) reaches the owner
+  const [asked, setAsked] = useState(false)
+  if ((controlled === true) !== asked) {
+    setAsked(controlled === true)
+    if (controlled === true) {
+      setValues(defaultMachineValues(units))
+      f.setOpen(true)
+    }
+  }
+  useEffect(() => {
+    if (controlled === true && !f.open) onOpenChange?.(false)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a close of the form reports
+  }, [f.open])
 
   const submit = () =>
     f.submit(async () => {
@@ -51,11 +73,15 @@ export function NewMachineDialog({
         about={{ label: m.aboutNew, more: { article: 'library-machine' } }}
         open={f.open}
         onOpenChange={open}
-        trigger={
-          <Button size="sm" icon={<Icon name="add" />} disabled={disabled}>
-            {m.open}
-          </Button>
-        }
+        {...(controlled === undefined
+          ? {
+              trigger: (
+                <Button size="sm" icon={<Icon name="add" />} disabled={disabled}>
+                  {m.open}
+                </Button>
+              ),
+            }
+          : {})}
         footer={
           <>
             <DialogClose>

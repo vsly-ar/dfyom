@@ -171,6 +171,8 @@ export const planMessages = {
     /** A machine copy whose snapshot has no name (never its library id, DF43). */
     unnamed: 'Unnamed machine',
     label: 'Machine',
+    /** DF893 PR4: the menu after the chosen machine (Edit in library, New machine…). */
+    actions: 'Machine actions',
     placeholder: 'Choose a machine',
     /** Plan start card, several machines and none remembered (DF45): why Create plan waits. */
     choose: 'Choose the machine to plan for.',
@@ -425,8 +427,16 @@ export const planMessages = {
     },
   },
   setup: {
-    title: 'Setups',
+    /** DF893 PR4 (user TG #1055): the navigator's tree of setups and their operations. */
+    title: 'Operations',
     listLabel: 'Setups in machining order',
+    /** DF893 PR4: the plan's own row, over the setups. */
+    planMeta: (setups: number, operations: number) =>
+      `${plural(setups, 'setup', 'setups')} · ${plural(operations, 'operation', 'operations')}`,
+    /** A collapsed setup's meta ends with what it hides. */
+    hidden: (n: number) => plural(n, 'operation', 'operations'),
+    expand: (name: string) => `Show the operations of ${name}`,
+    collapse: (name: string) => `Hide the operations of ${name}`,
     inspector: 'Setup',
     name: 'Setup name',
     position: (i: number, n: number) => `${i} of ${n}`,

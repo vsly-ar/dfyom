@@ -1490,3 +1490,66 @@ button.deviationRow[aria-pressed='true'] {
   justify-content: space-between;
   gap: var(--space-2);
 }
+
+/* DF893 PR4 (user TG #1055): the Operations tree. The plan's own row, then each setup with its
+   chevron in the start padding and its icon at --space-3; its operations one indent step in, on
+   a guide line under the setup's icon. A collapsed setup's operations slide shut.
+   Doc: docs/plans/proposal-plan-ui-revamp.md#navigator-pr4 */
+.planRootRow {
+  margin-bottom: var(--space-1);
+}
+
+.setupSelect.planRow {
+  padding-left: calc(var(--grip-slot, 0px) + var(--space-3));
+}
+
+.setupSelect .setupName {
+  font-weight: var(--weight-bold);
+}
+
+.setupOpsWrap {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows var(--motion-base) var(--ease-standard);
+}
+
+.setupOpsWrap[data-open] {
+  grid-template-rows: 1fr;
+}
+
+.setupOps {
+  --tree-indent: 24px;
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.setupOps::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: var(--space-1);
+  left: calc(var(--grip-slot, 0px) + var(--space-3) + var(--icon-lg) / 2);
+  border-left: 1px solid var(--border);
+  pointer-events: none;
+}
+
+.setupOps .opSelect.planRow {
+  padding-left: calc(var(--grip-slot, 0px) + var(--space-3) + var(--tree-indent));
+}
+
+.setupOps .opSelect > .chevron {
+  left: calc(var(--grip-slot, 0px) + var(--tree-indent));
+}
+
+.setupOps .instanceSelect {
+  padding-left: calc(
+    var(--grip-slot, 0px) + var(--space-3) + var(--tree-indent) + var(--icon-md) + var(--space-2)
+  );
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .setupOpsWrap {
+    transition: none;
+  }
+}

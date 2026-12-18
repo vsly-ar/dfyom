@@ -37,8 +37,8 @@ import {
 } from '../../ui'
 import { ExportDialog } from './ExportDialog'
 import { blankText } from '../../messages/shape'
-import { LibraryLink } from '../../library/LibraryLink'
 import { NewMachineDialog } from '../../library/NewMachineDialog'
+import { libraryMessages } from '../../messages/library'
 import {
   allPlanOperations,
   allows,
@@ -504,7 +504,7 @@ function MachineSection({
 }): React.JSX.Element {
   const call = usePlanCommand()
   // the machine chosen here is the Plan start card's next preselection (DF45, `lastMachine`)
-  const { settings } = useShell()
+  const { settings, bridge } = useShell()
   const remember = (id: string) => settings.getState().update({ lastMachine: id })
   const canSet = allows(plan, 'plan.machine.set')
   const machines = useLibraryItems('machine', plan.machine)
@@ -514,6 +514,7 @@ function MachineSection({
     found?.libraryItemId === undefined
       ? undefined
       : { id: found.id, libraryItemId: found.libraryItemId }
+  const [newOpen, setNewOpen] = useState(false)
   const options = (machines ?? []).map((i) => ({ value: i.id, label: i.name }))
   if (copy !== undefined && !options.some((o) => o.value === copy.libraryItemId))
     options.push({
@@ -531,7 +532,41 @@ function MachineSection({
           {m.machine.none}
         </LabelInfo>
       ) : (
-        <TipRow tip={m.navTips.machine} label={m.machine.label}>
+        <TipRow
+          tip={m.navTips.machine}
+          label={m.machine.label}
+          className={styles['pickerRowActions']}
+          // DF893 PR4 (user TG #1055): with a machine chosen, Edit in library and New machine…
+          // wait in its actions menu, as the plan's
+          {...(copy === undefined
+            ? {}
+            : {
+                after: (
+                  <Menu
+                    label={m.machine.actions}
+                    items={[
+                      {
+                        label: libraryMessages.links.edit,
+                        icon: <Icon name="library" />,
+                        onSelect: () =>
+                          void bridge.library.open({
+                            kind: 'machine',
+                            itemId: copy.libraryItemId,
+                          }),
+                      },
+                      {
+                        label: libraryMessages.machine.open,
+                        icon: <Icon name="add" />,
+                        disabled: !canSet,
+                        onSelect: () => setNewOpen(true),
+                      },
+                    ]}
+                  >
+                    <IconButton label={m.machine.actions} icon={<Icon name="more" />} />
+                  </Menu>
+                ),
+              })}
+        >
           {(describedBy) => (
             <Select
               aria-label={m.machine.label}
@@ -549,12 +584,10 @@ function MachineSection({
         </TipRow>
       )}
       <div className={styles['libraryActions']}>
-        {copy !== undefined ? (
-          <LibraryLink target={{ kind: 'machine', itemId: copy.libraryItemId }} />
-        ) : null}
         {canSet ? (
           <NewMachineDialog
             units={units}
+            {...(copy === undefined ? {} : { open: newOpen, onOpenChange: setNewOpen })}
             onAdded={async (id) => {
               const r = await call('plan.machine.set', {
                 planId: plan.id,
