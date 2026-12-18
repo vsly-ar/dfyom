@@ -58,6 +58,7 @@ import {
   type Clones,
 } from './clones'
 import { mirrorRefIssues } from './mirror'
+import { carrySources, type CommandLookup } from './carry'
 
 const count = z.number().int().min(1).max(CLONE_ROW_MAX)
 const skip = z.array(z.number().int().min(0)).max(CLONE_ROW_MAX).optional()
@@ -300,16 +301,26 @@ function holdsNestedClones(draft: Draft<ProjectDoc>): boolean {
   )
 }
 
-/** After every document command (commands.md#document-hooks). */
-export const clonesFollowHook: DocumentHook = {
-  name: 'design.clonesFollow',
-  after: (draft, command, ctx) =>
-    // every part with Clones is loaded, from cached models of its unchanged records, and a Clones
-    // whose inputs are all unchanged is skipped (P5); `design.clones.*` already wrote the expansion,
-    // unless a Clones holds another one (G4: the outer follows the edited inner)
-    command.name.startsWith('design.clones.') && !holdsNestedClones(draft)
-      ? Ok(undefined)
-      : followClones(draft, ctx),
+/**
+ * After every document command (commands.md#document-hooks). With `lookup` (the registry's
+ * commands) a source split over two faces by an `on` change first moves as one (DF685, carry.ts).
+ */
+export function clonesFollowHookWith(lookup?: CommandLookup): DocumentHook {
+  return {
+    name: 'design.clonesFollow',
+    after: (draft, command, ctx) => {
+      if (lookup !== undefined) {
+        const carried = carrySources(draft, command, ctx, lookup)
+        if (carried.isErr()) return carried
+      }
+      // every part with Clones is loaded, from cached models of its unchanged records, and a
+      // Clones whose inputs are all unchanged is skipped (P5); `design.clones.*` already wrote the
+      // expansion, unless a Clones holds another one (G4: the outer follows the edited inner)
+      return command.name.startsWith('design.clones.') && !holdsNestedClones(draft)
+        ? Ok(undefined)
+        : followClones(draft, ctx)
+    },
+  }
 }
 
 /** After the tool choice on Apply: instances take their source's new tool (C3). */

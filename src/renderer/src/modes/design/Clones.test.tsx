@@ -630,6 +630,33 @@ describe('the inspector of a feature that is a Clones source (DF681)', () => {
     expect(cutAway()).toEqual([])
   })
 
+  it('DF685: a source of several items moves to the new face as one', async () => {
+    const { user, open, on, part } = await renderSource(
+      'Bolt hole 1',
+      { featureIds: ['hole1'], operationIds: ['pocket1'] },
+      async (add) => {
+        await add('design.hole.add', {
+          on: 'stock.top',
+          center: ['20', '20'],
+          type: 'counterbore',
+          fastener: 'M5',
+        })
+        await add('design.pocket.add', {
+          on: 'stock.top',
+          shape: { kind: 'circle', center: ['20', '40'], diameter: '8' },
+          depth: '2',
+        })
+      },
+    )
+    const list = await open('On')
+    await user.click(within(list).getByRole('option', { name: 'Facing 1 floor' }))
+    await waitFor(() => expect(on('hole1_counterbore')).toBe('facing1.floor'))
+    expect(on('pocket1')).toBe('facing1.floor')
+    expect(on('clones1_2_pocket1')).toBe('facing1.floor')
+    expect(part().features?.find((f) => f.id === 'clones1')?.on).toBe('facing1.floor')
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
   it('a bolt hole shows the findings and tools of its own operations', async () => {
     await renderSource('Bolt hole 1', { featureId: 'hole1' }, (add) =>
       add('design.hole.add', { center: ['20', '20'], diameter: '1' }),

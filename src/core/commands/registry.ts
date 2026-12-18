@@ -24,7 +24,7 @@ import {
   CLONES_COMMANDS,
   CLONES_QUERIES,
   clonesFollowApply,
-  clonesFollowHook,
+  clonesFollowHookWith,
 } from '../design/clones/commands'
 import { HOLE_COMMANDS } from '../design/hole-commands'
 import { PATTERN_COMMANDS } from '../design/pattern/commands'
@@ -157,6 +157,11 @@ export const MACHINE_SCOPE_COMMANDS: readonly AnyCommand[] = [
   ...MANUAL_RUN_COMMANDS,
 ]
 export const MACHINE_SCOPE_QUERIES: readonly AnyQueryDef[] = [jobGet, jobList, ...RUN_QUERIES]
+let byName: ReadonlyMap<string, AnyCommand> | undefined
+/** The project commands by name, built on first use (the hooks run after the module loaded). */
+const projectCommandsByName = (): ReadonlyMap<string, AnyCommand> =>
+  (byName ??= new Map(PROJECT_COMMANDS.map((c) => [c.name, c])))
+
 /**
  * Document hooks of the app (docs/architecture/commands.md#document-hooks): Clones instances
  * follow an edited source in the same command (`design.clonesFollow`, v0.4 F5), patterns their
@@ -165,7 +170,8 @@ export const MACHINE_SCOPE_QUERIES: readonly AnyQueryDef[] = [jobGet, jobList, .
  * auto-rebuild moved behind Apply in v0.2 P2 (`plan.draftFollow`).
  */
 export const APP_HOOKS: readonly DocumentHook[] = [
-  clonesFollowHook,
+  // a source split over two faces by an `on` change moves as one first (DF685)
+  clonesFollowHookWith((name) => projectCommandsByName().get(name)),
   // edge breaks follow targets moved before or after them (proposal-edge-finishes.md EB1)
   edgeBreakFollowHook,
   patternFollowHook,
