@@ -163,9 +163,21 @@ button.instance:hover {
   margin: -4px -4px 0 0;
 }
 
-/* DF893 PR2: a dismissed finding shown on request: muted, with its Restore */
+/* DF893 PR2: a dismissed finding shown on request: muted, with its Restore; PR9: it slides in
+   under the active ones when Show reveals it (reduced motion: at once) */
+.item[data-dismissed] {
+  animation: dismissed-in var(--motion-base) var(--ease-emphasized);
+}
+
 .item[data-dismissed] > :not(.restore) {
   opacity: 0.6;
+}
+
+@keyframes dismissed-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
 }
 
 .empty,

@@ -17,7 +17,7 @@ import {
 import { Icon } from '../icons/Icon'
 import type { TipContent } from '../info/help-tip'
 import { Info } from '../info/Info'
-import { useReducedMotion } from '../motion'
+import { motionMs, useReducedMotion } from '../motion'
 import { Tooltip } from '../Tooltip/Tooltip'
 import { dropGap, dropIndex, edgeScrollSpeed, movedFrom } from './drop'
 import styles from './Reorder.module.css'
@@ -133,6 +133,8 @@ export function useReorder(options: ReorderOptions): Reorder {
     if (g === null || (g.when === 'order' && g.order === order)) return
     glideRef.current = null
     if (reduced) return
+    // DF893 PR9: the moved row settles with a short accent wash that fades to its own background
+    if (g.from !== g.to) settle(items()[g.to])
     for (const [j, el] of items().entries()) {
       const old = g.tops[movedFrom(j, g.from, g.to)]
       if (old === undefined) continue
@@ -368,4 +370,13 @@ export function ReorderStatus({
       </p>
     </>
   )
+}
+
+/** The moved row's settle wash (`--accent-subtle` fading out over --motion-emphasis), if any motion. */
+function settle(el: HTMLElement | undefined): void {
+  const ms = motionMs('--motion-emphasis')
+  if (el === undefined || ms === 0 || typeof el.animate !== 'function') return
+  const wash = getComputedStyle(el).getPropertyValue('--accent-subtle').trim()
+  if (wash === '') return
+  el.animate([{ backgroundColor: wash, offset: 0 }], { duration: ms, easing: 'ease-out' })
 }

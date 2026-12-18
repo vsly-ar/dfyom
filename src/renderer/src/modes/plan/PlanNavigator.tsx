@@ -249,7 +249,7 @@ function PlanView({
       </NavigatorSection>
 
       <MachineSection plan={plan} send={send} units={doc.unitSystem} />
-      <NavigatorSection title={m.setup.title} icon="setups">
+      <NavigatorSection title={m.setup.title} icon="setups" flush>
         <SetupList doc={doc} plan={plan} data={data} />
       </NavigatorSection>
       <ToolpathSection doc={doc} plan={plan} data={data} />

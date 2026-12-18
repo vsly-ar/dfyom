@@ -275,6 +275,8 @@
   font: inherit;
   font-size: var(--text-sm);
   line-height: var(--lh-sm);
+  /* a long list of names wraps flush left under the chevron's line, not centred (DF893 PR9) */
+  text-align: start;
   cursor: pointer;
   transition: color var(--motion-fast);
 }
