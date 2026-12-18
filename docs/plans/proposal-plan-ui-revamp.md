@@ -1,6 +1,6 @@
 # Proposal: Plan mode UI revamp
 
-Status: draft (2026-12-18, user TG #1055; slices **PR**, questions **PRQ**) · Tracked as hardening [DF893](hardening.md#intake-user-feedback-goes-here) · Stage: 6, first ([next.md](next.md)) · Builds on: [ui.md § Plan mode](../conventions/ui.md#plan-mode-task-37), [ui.md § Warnings and DFM](../conventions/ui.md#warnings-and-dfm), [proposal-plan-workbench.md § Layout](proposal-plan-workbench.md#layout), [inspector-layout.md](../conventions/inspector-layout.md)
+Status: accepted (2026-12-18, user TG #1055/#1057/#1059; slices **PR**, questions **PRQ**; PR1–PR8 built; PRQ1–PRQ4 taken as recommended, no reply in 10 min to TG #1063) · Tracked as hardening [DF893](hardening.md#intake-user-feedback-goes-here) · Stage: 6, first ([next.md](next.md)) · Builds on: [ui.md § Plan mode](../conventions/ui.md#plan-mode-task-37), [ui.md § Warnings and DFM](../conventions/ui.md#warnings-and-dfm), [proposal-plan-workbench.md § Layout](proposal-plan-workbench.md#layout), [inspector-layout.md](../conventions/inspector-layout.md)
 
 **Proposal, not a plan of record.** The items the user asked for are built on a branch, each slice its own commit so a veto is a clean revert. TG #1057 opened the layout ("redesign it from scratch, leaving only the left sidepanel and the 3D view with its modes"), so the recommended layout (PR8) is built as the main slice; TG #1059 sets the rule for all of it: a desktop app, not a website ([ui.md decision 29](../conventions/ui.md#decisions)).
 
