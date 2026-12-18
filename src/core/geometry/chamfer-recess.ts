@@ -458,10 +458,21 @@ export interface TipRoom {
   readonly slot?: number
   /** A bottom chamfer between tabs (E4b): keeps half the tab clearance. */
   readonly tabs?: true
+  /**
+   * An inside edge: the largest radius a disc can have and still reach every place of the air
+   * (its opening radius: half the narrowest width across, or the smallest corner it turns round,
+   * mm). 0 when not known.
+   */
+  readonly narrow?: number
+  /**
+   * The air faces an edge this chamfer leaves sharp (chosen loops, E4a): across a narrow place
+   * the cone's far side meets a plain wall at the face, not a bevel.
+   */
+  readonly facing?: true
 }
 
 /** Why a chamfer's tip offset is smaller than asked (DF886). */
-export type TipOffsetLimit = 'air' | 'edge' | 'corner' | 'slot' | 'tabs' | 'walls'
+export type TipOffsetLimit = 'air' | 'edge' | 'corner' | 'narrow' | 'slot' | 'tabs' | 'walls'
 
 /** A chamfer's tip offset as used (mm below the bevel's bottom), and why it is smaller. */
 export interface TipOffset {
@@ -476,7 +487,8 @@ const TAB_KEEP = 0.5
  * DF886: the tip offset a contoured bevel runs with: `wanted` (mm below the bevel's bottom), no
  * more than the air under the edge (and the through limit, DF678), the cutting edge (one ring:
  * (DC − dt) / 2 ≥ width + o·t; in levels the last ring's edge still reaches the level above), the
- * air's corners (dt/2 + o·t ≤ R − 0.1 mm), a slot's width (the cone's far side reaches no farther
+ * air's corners (dt/2 + o·t ≤ R − 0.1 mm), the air's narrowest width (the cone's far side
+ * reaches 2·o·t farther), a slot's width (the cone's far side reaches no farther
  * than before), the tabs and the walls around (`wallHit`); never less than a recess's own drop
  * (DF429). The ring moves o·t further into the air and o deeper: the cone's flank on the bevel is
  * the same line. 0 without a room or a cutting edge.
@@ -503,6 +515,14 @@ export function tipOffsetOf(
     ['edge', c / t - (h - above)],
   ]
   if (room?.corner !== undefined) limits.push(['corner', (room.corner - LEAST_RING - r0) / t])
+  // across a narrow place the cone's far side moves 2·o·t too: where both sides are bevelled
+  // they run parallel, so dt + 2·o·t must fit across the air; against a plain wall the face's
+  // dt + w + 2·o·t (the reach before was dt + w)
+  if (room?.narrow !== undefined)
+    limits.push([
+      'narrow',
+      Math.max(0, room.narrow - LEAST_RING - r0 - (room.facing === true ? op.width / 2 : 0)) / t,
+    ])
   if (room?.slot !== undefined)
     limits.push(['slot', Math.max(0, (room.slot - 2 * r0 - op.width) / 2) / t])
   if (room?.tabs === true) limits.push(['tabs', TAB_KEEP / t])

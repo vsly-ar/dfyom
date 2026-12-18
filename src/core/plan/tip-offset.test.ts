@@ -10,7 +10,7 @@ import { expectOk } from '../../shared/testing/result'
 import { createInProcessWorkers } from '../commands/jobs'
 import { uiSource } from '../commands/testing'
 import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
-import { deg, len, libraryInput, num } from '../library/library.fixture'
+import { deg, feed, len, libraryInput, num } from '../library/library.fixture'
 import { createToolpathCache } from '../toolpath/cache'
 import type { Toolpath } from '../toolpath/model'
 import type { PlanWarning } from './checks'
@@ -22,10 +22,15 @@ const ui = uiSource()
 interface OpView {
   id: string
   strategy: Record<string, number | string>
+  feeds: Record<string, { value: number } | null>
 }
 
 /** A part 3 mm thick with `cut` (a pocket or a profile) and a 1 × 45° chamfer on its edge. */
-async function chamferPlan(cut: (s: Awaited<ReturnType<typeof planSetup>>) => Promise<unknown>) {
+async function chamferPlan(
+  cut: (s: Awaited<ReturnType<typeof planSetup>>) => Promise<unknown>,
+  chamferArgs: object = {},
+  toolExtra: object = {},
+) {
   const svc = {
     region2d,
     toolpaths: createToolpathCache(),
@@ -43,10 +48,11 @@ async function chamferPlan(cut: (s: Awaited<ReturnType<typeof planSetup>>) => Pr
       fluteCount: num('2'),
       toolMaterial: 'carbide' as const,
       presets: [],
+      ...toolExtra,
     }),
   })
   const edgeOf = (await cut(s)) as string
-  await s.run('design.chamfer.add', { partId: s.partId, edgeOf, width: '1' })
+  await s.run('design.chamfer.add', { partId: s.partId, edgeOf, width: '1', ...chamferArgs })
   await s.run('project.apply', {})
   const planId = await s.create({ machineLibraryItemId: s.machineId })
   const chamfer = opsOf(s.plan(planId)).find((o) => o.designOperationIds.includes('chamfer1'))!.id
@@ -54,10 +60,9 @@ async function chamferPlan(cut: (s: Awaited<ReturnType<typeof planSetup>>) => Pr
     (s.query('plan.operation.list', { planId }) as { operations: OpView[] }).operations.find(
       (o) => o.id === chamfer,
     )!
-  const errors = () =>
-    (s.query('plan.warning.list', { planId }) as { warnings: PlanWarning[] }).warnings.filter(
-      (w) => w.severity === 'error',
-    )
+  const warnings = () =>
+    (s.query('plan.warning.list', { planId }) as { warnings: PlanWarning[] }).warnings
+  const errors = () => warnings().filter((w) => w.severity === 'error')
   const lowest = async () => {
     const { jobId } = expectOk(await s.d.dispatch('plan.toolpath.generate', { planId }, ui))
       .value as { jobId: string }
@@ -69,7 +74,7 @@ async function chamferPlan(cut: (s: Awaited<ReturnType<typeof planSetup>>) => Pr
       ...tp.passes.flatMap((p) => p.moves.flatMap((m) => ('to' in m ? [m.to[2]] : []))),
     )
   }
-  return { s, planId, chamfer, view, errors, lowest }
+  return { s, planId, chamfer, view, warnings, errors, lowest }
 }
 
 const pocket = (depth: string) => async (s: Awaited<ReturnType<typeof planSetup>>) => {
@@ -83,6 +88,23 @@ const pocket = (depth: string) => async (s: Awaited<ReturnType<typeof planSetup>
       cornerRadius: '3',
     },
     depth,
+  })
+  return 'pocket1'
+}
+
+/** A 40 × 24 R3 pocket with a Ø `island` island at its centre: gaps of (24 − island) / 2. */
+const ringPocket = (island: string) => async (s: Awaited<ReturnType<typeof planSetup>>) => {
+  await s.run('design.shape.add', {
+    partId: s.partId,
+    items: [
+      { kind: 'rectangle', center: ['0', '0'], length: '40', width: '24', cornerRadius: '3' },
+      { kind: 'circle', center: ['0', '0'], diameter: island, op: 'subtract' },
+    ],
+  })
+  await s.run('design.pocket.add', {
+    partId: s.partId,
+    shape: { kind: 'named', shapeId: 'shape1', center: ['50', '30'] },
+    depth: '2',
   })
   return 'pocket1'
 }
@@ -134,6 +156,31 @@ describe('chamfer tip offset in a plan (DF886)', () => {
     })
     expect(t.view().strategy['cutDepth']).toBeCloseTo(1, 9)
     expect(await t.lowest()).toBeCloseTo(-1, 6)
+  })
+
+  it('a shallow bevel’s feed rises with De; the chip stays in the data band and the tool cap holds', async () => {
+    const t = await chamferPlan(pocket('2'))
+    const codes = t.warnings().map((w) => w.code)
+    expect(codes).not.toContain('feeds.chipLoadHigh')
+    expect(codes).not.toContain('feeds.rubbing')
+    const capped = await chamferPlan(pocket('2'), {}, { maxFeedRate: feed('400') })
+    expect(capped.view().feeds['feedRate']!.value).toBeCloseTo(400, 6)
+    // DF860: the tool's max feed holds the risen feed
+    expect(t.view().feeds['feedRate']!.value).toBeGreaterThan(400)
+  })
+
+  it('a narrow gap: both sides bevelled keep 0.5; against a sharp island it is made smaller', async () => {
+    // 1.6 mm gaps between the rim and a Ø 20.8 island: both bevelled, the cones' far sides run
+    // parallel to the other bevel (0.8 − 0.1 ≥ 0.5)
+    const both = await chamferPlan(ringPocket('20.8'))
+    expect(both.view().strategy).toMatchObject({ tipOffsetUsed: 0.5 })
+    // the rim only: the far side meets the island's plain wall at the face, dt + w + 2·o ≤ 1.6
+    const rim = await chamferPlan(ringPocket('20.8'), { loops: [0] })
+    expect(rim.view().strategy).toMatchObject({ tipOffsetLimit: 'narrow' })
+    expect(Number(rim.view().strategy['tipOffsetUsed'])).toBeCloseTo(0.8 - 0.1 - 0.5, 2)
+    // a 0.6 mm gap with the rim only: nothing fits, 0
+    const tight = await chamferPlan(ringPocket('22.8'), { loops: [0] })
+    expect(tight.view().strategy).toMatchObject({ tipOffsetUsed: 0, tipOffsetLimit: 'narrow' })
   })
 
   it('a blind pocket floor 0.2 mm under the bevel: 0.2 mm, the tip at the floor', async () => {

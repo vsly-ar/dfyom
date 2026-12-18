@@ -60,6 +60,24 @@ describe('tipOffsetOf', () => {
     })
   })
 
+  it('narrow: across the air the far side moves 2·o·t; against a plain wall w more', () => {
+    // a 3 mm slot bevelled both sides (opening radius 1.5): the far side parallel to the other
+    // bevel, dt + 2·o·t ≤ 3 − 0.2: 0.5 kept
+    expect(tipOffsetOf(bevel, vbit, 0.5, { air: 10, narrow: 1.5 })).toEqual({ offset: 0.5 })
+    // a 0.8 mm one: 0.4 − 0.1 = 0.3
+    const r = tipOffsetOf(bevel, vbit, 0.5, { air: 10, narrow: 0.4 })
+    expect(r.offset).toBeCloseTo(0.3, 9)
+    expect(r.limit).toBe('narrow')
+    // against a sharp island (chosen loops): 0.8 − 0.1 − w / 2 = 0.2
+    const f = tipOffsetOf(bevel, vbit, 0.5, { air: 10, narrow: 0.8, facing: true })
+    expect(f.offset).toBeCloseTo(0.2, 9)
+    // unknown (no 2D port): 0
+    expect(tipOffsetOf(bevel, vbit, 0.5, { air: 10, narrow: 0 })).toEqual({
+      offset: 0,
+      limit: 'narrow',
+    })
+  })
+
   it('slot: the cone’s far side stays in a profile’s slot', () => {
     // dt + w + 2·o·t ≤ slot: (1.6 − 1) / 2 = 0.3
     expect(tipOffsetOf(bevel, vbit, 0.5, { air: 10, slot: 1.6 }).offset).toBeCloseTo(0.3, 9)

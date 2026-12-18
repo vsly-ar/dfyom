@@ -8,7 +8,8 @@
 import { chamferHole } from '../design/chamfer-recess'
 import { isStockEdgeId, type Operation, type Part } from '../design/operation'
 import { SurfaceTable } from '../design/surfaces'
-import { regionLoops } from '../geometry/2d/model'
+import { regionArea, regionLoops, type Region } from '../geometry/2d/model'
+import type { Region2dPort } from '../geometry/2d/port'
 import type { TipRoom } from '../geometry/chamfer-recess'
 import { edgeTopRange } from '../geometry/edge-top'
 import {
@@ -35,6 +36,7 @@ export function tipRoomsOf(
   stock: Stock,
   input: PartGeometryInput,
   before: (a: { readonly id: string }, b: { readonly id: string }) => boolean,
+  port?: Region2dPort,
 ): TipRooms {
   const ops = part.operations
   const out = new Map<string, TipRoom>()
@@ -47,7 +49,7 @@ export function tipRoomsOf(
     const edge = ops.find((o) => o.id === op.edgeOf)
     if (!stockEdge && (edge === undefined || !before({ id: edge.id }, g))) continue
     table ??= SurfaceTable.of(ops, stock, part.planes)
-    const room = tipRoom(g, op, edge, materialBelow(table, op.on, stock))
+    const room = tipRoom(g, op, edge, materialBelow(table, op.on, stock), port)
     if (room !== undefined) out.set(g.id, room)
   }
   return out
@@ -67,6 +69,7 @@ function tipRoom(
   op: Extract<Operation, { kind: 'chamfer' }>,
   edge: Operation | undefined,
   below: number,
+  port: Region2dPort | undefined,
 ): TipRoom | undefined {
   // a through cut's air ends at its tabs' tops (or its onion skin) and at the through limit
   const held =
@@ -101,9 +104,19 @@ function tipRoom(
               (c) => c.radius,
             ),
           )
+    // an inside edge's air may narrow (a slot-like pocket, a gap to an island): the cone's far
+    // side must still fit across it; not known without the 2D port: no room
+    const inside = e.stock === undefined && e.side === 'inside'
+    const narrow = !inside
+      ? undefined
+      : port === undefined
+        ? 0
+        : openingRadius(port, loopChamferRegion(g))
     return {
       air,
       ...(corner === undefined ? {} : { corner }),
+      ...(narrow === undefined ? {} : { narrow }),
+      ...(narrow !== undefined && e.loops !== undefined ? { facing: true as const } : {}),
       ...slot,
       ...(bottom ? { tabs: true as const } : {}),
     }
@@ -121,3 +134,31 @@ const hasTabs = (p: Extract<Operation, { kind: 'profile' }>): boolean =>
 
 const smallest = (xs: readonly number[]): number | undefined =>
   xs.length === 0 ? undefined : Math.min(...xs)
+
+/** Beyond this the opening radius does not matter to a V-bit's tip offset (mm). */
+const OPENING_MAX = 10
+
+/**
+ * The largest radius `r` (to 0.001 mm, at most `OPENING_MAX`) whose opening of `air` (shrunk by r,
+ * grown back by r) loses none of it: half the narrowest width across, or the smallest corner the
+ * air turns round. 0 when the port fails.
+ */
+export function openingRadius(port: Region2dPort, air: Region): number {
+  const area = regionArea(air)
+  if (!(area > 0)) return 0
+  const tol = 1e-4 * area + 1e-4
+  const keeps = (r: number): boolean =>
+    port
+      .offset(air, r)
+      .andThen((inner) => port.offset(inner, -r))
+      .mapOr(false, (opened) => area - regionArea(opened) <= tol)
+  if (keeps(OPENING_MAX)) return OPENING_MAX
+  let lo = 0
+  let hi = OPENING_MAX
+  while (hi - lo > 1e-3) {
+    const mid = (lo + hi) / 2
+    if (keeps(mid)) lo = mid
+    else hi = mid
+  }
+  return lo
+}

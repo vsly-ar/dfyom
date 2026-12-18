@@ -127,7 +127,7 @@ function derived(plan: LoadedPlan, port: Region2dPort | undefined, truth?: Truth
         // openings count from the next setup on (the slug may still sit in its slot in its own)
         bands,
         recesses: recessesOf(plan, input, earlier(indexOf)),
-        tipRooms: tipRoomsOf(plan.part, plan.stock, input, earlier(indexOf)),
+        tipRooms: tipRoomsOf(plan.part, plan.stock, input, earlier(indexOf), port),
         waste: (d) =>
           wastes.has(d)
             ? wastes.get(d)

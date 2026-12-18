@@ -23,6 +23,8 @@ import {
   type EdgeChamferOperation,
 } from './edge-chamfer'
 import { asCutLevel } from './chamfer'
+import { tipOffsetOf } from '../geometry/chamfer-recess'
+import { openingRadius } from '../plan/tip-room'
 import { generateRequest, GeneratorRequestSchema } from './request'
 import { chamferMill, HEIGHTS, RATES } from './testing/fixtures'
 import { Heightmap, samples, steps } from './testing/oracles'
@@ -64,29 +66,32 @@ const input = (
   maxFeedRate: RATES,
 })
 
-const edgeDistance = (p: Vec2): number => port.distance(regionLoops(AIR), p)!.distance
+const edgeDistance = (p: Vec2, air: Region = AIR): number =>
+  port.distance(regionLoops(air), p)!.distance
 
-/** The heightmap after the toolpath vs the bevel: depth below the face = (w − d) / tan(α/2). */
-function checkSurface(i: EdgeChamferInput, tol: number): void {
+/**
+ * The heightmap after the toolpath vs the bevel: depth below the face = (w − d) / tan(α/2).
+ * `air`: the edge's air (default `AIR`); `clean` false returns the surface's faults instead.
+ */
+function checkSurface(i: EdgeChamferInput, tol: number, air: Region = AIR, clean = true): string[] {
   const o = i.operation
   const tp = generateEdgeChamfer(i, port).unwrap()
   // DF886: the tip offset's ring runs that much·tan(α/2) further into the air, that much deeper
   const drop = i.strategy.tipOffset ?? 0
   const tipR = (i.tool.tipDiameter ?? 0) / 2 + drop * Math.tan((o.angle * Math.PI) / 360)
-  expect(
-    violations(tp, {
-      feedRate: i.cutting.feedRate,
-      plungeRate: i.cutting.plungeRate,
-      verticalAtMostPlunge: true,
-      retractZ: o.onZ + i.heights.retractHeight,
-      clearanceZ: i.heights.clearanceHeight,
-      targetZ: edgeChamferTipZ(o) - drop,
-      // the tip stays in the air, a tip radius from the edge
-      contains: (p) =>
-        p[2] > o.onZ ||
-        (port.contains(AIR, [p[0], p[1]]) && edgeDistance([p[0], p[1]]) >= tipR - 1e-6),
-    }),
-  ).toEqual([])
+  const broken = violations(tp, {
+    feedRate: i.cutting.feedRate,
+    plungeRate: i.cutting.plungeRate,
+    verticalAtMostPlunge: true,
+    retractZ: o.onZ + i.heights.retractHeight,
+    clearanceZ: i.heights.clearanceHeight,
+    targetZ: edgeChamferTipZ(o) - drop,
+    // the tip stays in the air, a tip radius from the edge
+    contains: (p) =>
+      p[2] > o.onZ ||
+      (port.contains(air, [p[0], p[1]]) && edgeDistance([p[0], p[1]], air) >= tipR - 1e-6),
+  })
+  if (clean) expect(broken).toEqual([])
   const map = new Heightmap(stock.length, stock.width, 0.08)
   map.z.fill(o.onZ)
   map.sweep(i.tool, tp, 0.04)
@@ -95,14 +100,15 @@ function checkSurface(i: EdgeChamferInput, tol: number): void {
   for (let a = 0; a < map.nx; a++)
     for (let b = 0; b < map.ny; b++) {
       const [x, y] = map.center(a, b)
-      if (port.contains(AIR, [x, y])) continue
-      const d = edgeDistance([x, y])
+      if (port.contains(air, [x, y])) continue
+      const d = edgeDistance([x, y], air)
       const h = map.z[b * map.nx + a]!
       const bevel = d >= o.width ? o.onZ : o.onZ - (o.width - d) / tan
       if (h < bevel - 1e-6) wrong.push(`gouge at ${x},${y}: ${h} < ${bevel}`)
       if (h > bevel + tol) wrong.push(`left at ${x},${y}: ${h} > ${bevel}`)
     }
-  expect(wrong.slice(0, 3)).toEqual([])
+  if (clean) expect(wrong.slice(0, 3)).toEqual([])
+  return wrong
 }
 
 describe('generateEdgeChamfer', () => {
@@ -127,6 +133,41 @@ describe('generateEdgeChamfer', () => {
       )
     expect(lowest(input())).toBeCloseTo(-1, 9)
     expect(lowest(tipped)).toBeCloseTo(-1.5, 9)
+  })
+
+  it('DF886: across a narrow slot the far side runs parallel to the other bevel; too far, it fails', () => {
+    // a 3 mm slot with R1.5 ends, both sides bevelled 1 × 45° (one loop): o = 0.5 keeps the bevel
+    const slot = (width: number): Region =>
+      numberRegion({
+        pieces: [
+          {
+            outer: roundedRectLoop(10, 20 - width / 2, 50, 20 + width / 2, width / 2),
+            holes: [],
+          },
+        ],
+      })
+    const inSlot = (width: number, tipOffset: number): EdgeChamferInput => {
+      const i = input(chamferMill(6, 90, 0), {
+        edge: {
+          shape: { center: [0, 0], contour: { kind: 'region', region: slot(width) } },
+          side: 'inside',
+        },
+      })
+      return { ...i, strategy: { direction: 'climb', tipOffset } }
+    }
+    checkSurface(inSlot(3, 0.5), 0.12, slot(3))
+    // a 0.8 mm slot: its opening radius 0.4 leaves o · tan 45° ≤ 0.4 − 0.1
+    const narrow = openingRadius(port, slot(0.8))
+    expect(narrow).toBeCloseTo(0.4, 2)
+    const used = tipOffsetOf({ width: 1, angle: 90 }, chamferMill(6, 90, 0), 0.5, {
+      air: 10,
+      narrow,
+    })
+    expect(used.limit).toBe('narrow')
+    expect(used.offset).toBeCloseTo(0.3, 2)
+    checkSurface(inSlot(0.8, used.offset), 0.12, slot(0.8))
+    // the 0.5 asked would not fit across: the ring is lost and the bevel left uncut
+    expect(checkSurface(inSlot(0.8, 0.5), 0.12, slot(0.8), false).length).toBeGreaterThan(0)
   })
 
   it('DF886: in levels only the last ring (on the edge) moves', () => {
