@@ -204,11 +204,21 @@ test('run: trace the outline from the pre-flight, then run (DF172 OT2) @run', as
     })
     expect(checked.outline.hull.length).toBeGreaterThanOrEqual(3)
 
+    // DF704: in a window 868 px high Start run? scrolled sideways ("Trace job outline…" was wider
+    // than its column beside "Work zero (G54, machine coordinates)")
+    const width = await page.evaluate(
+      () => (globalThis as unknown as { innerWidth: number }).innerWidth,
+    )
+    await page.setViewportSize({ width, height: 868 })
     await inspector.getByRole('button', { name: 'Start run' }).click()
     await chooseCut(page)
     const preflight = page.getByRole('dialog', { name: 'Start run?' })
     const traceButton = preflight.getByRole('button', { name: 'Trace job outline…' })
     await expect(traceButton).toBeEnabled()
+    const body = preflight.locator('[data-dialog-scroll]')
+    expect(await body.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0)
+    const [b, d] = [(await traceButton.boundingBox())!, (await body.boundingBox())!]
+    expect(b.x + b.width).toBeLessThanOrEqual(d.x + d.width)
     await traceButton.click()
     const trace = page.getByRole('dialog', { name: 'Trace job outline' })
     await expect(trace).toBeVisible()

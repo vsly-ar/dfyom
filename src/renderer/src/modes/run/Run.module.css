@@ -1114,6 +1114,16 @@ p.endNote {
   justify-self: end;
 }
 
+/* DF704: the Outline row's "Trace job outline…" and its reason the same way: in a window 868 px
+   high the values' column beside "Work zero (G54, machine coordinates)" was narrower than the
+   button, so the dialog scrolled sideways */
+.preflightRowAction {
+  grid-column: 1 / -1;
+  display: grid;
+  justify-items: end;
+  gap: var(--space-1);
+}
+
 .findings,
 .tools,
 .steps {

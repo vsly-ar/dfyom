@@ -12,6 +12,7 @@ import type { CallReply } from '../../../../shared/preload-api'
 import { App } from '../../App'
 import { createShell, ShellProvider } from '../../shell/ShellContext'
 import { createFakeBridge } from '../../test/bridge'
+import { cssRule } from '../../test/css'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
 import { runStoreOf } from './run-store'
 
@@ -135,6 +136,16 @@ describe('Trace outline (DF172 OT1)', () => {
     ).toBeVisible()
     const button = within(pre).getByRole('button', { name: 'Trace job outline…' })
     await waitFor(() => expect(button).toBeEnabled())
+    // DF704: the button spans both columns at the end edge, never wider than the values' column
+    const action = button.closest('[data-outline-action]')!
+    expect(action.tagName).toBe('DD')
+    expect(action.previousElementSibling).toHaveAttribute('data-outline-row')
+    expect(
+      cssRule('src/renderer/src/modes/run/Run.module.css', `.${action.className}`),
+    ).toMatchObject({
+      'grid-column': '1 / -1',
+      'justify-items': 'end',
+    })
     await expectNoAxeViolations()
     // the gate: a spindle reported on disables it with the reason
     t.push({ spindle: 12000 })

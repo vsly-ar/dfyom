@@ -158,7 +158,7 @@ Every jog is a machine target (`$J=G21 G53 G90 X… Y… Z… F…`), so the bui
 
 ### UI sketch
 
-- **Pre-flight ("Start run?"):** a row **"Outline"** under the soft-limit row: "Trace where the job cuts, spindle off, at Z 10.000 above the stock top." and a button **"Trace outline…"** (enabled with the gates above, else disabled with the reason). On a real connection the air-cut hint gains "… or trace the outline first." The trace is optional ([RQ10](#questions-for-the-user)).
+- **Pre-flight ("Start run?"):** a row **"Outline"** under the soft-limit row: "Trace where the job cuts, spindle off, at Z 10.000 above the stock top." and a button **"Trace outline…"** (enabled with the gates above, else disabled with the reason; since hardening DF704 on a line of its own across both columns at the end edge, as the Placement row's button: beside "Work zero (G54, machine coordinates)" the values' column was narrower than it, and Start run? scrolled sideways in a window 868 px high). On a real connection the air-cut hint gains "… or trace the outline first." The trace is optional ([RQ10](#questions-for-the-user)).
 - **Pressing it** closes the pre-flight and opens the **trace dialog** at the window's end edge without a scrim (as Go to and Check alignment), so the 3D view and the DRO stay visible:
   - **Shape** segmented control "Hull" / "Rectangle"; **Height above the stock top** (quantity field); the facts: vertices, length, feed, "about 25 s".
   - **Steps list:** "1 · Up to Z 10.000 · 2 · To the start corner X 12.000 Y 4.000 · 3 · Around the outline, 14 corners, 486.000 mm".
