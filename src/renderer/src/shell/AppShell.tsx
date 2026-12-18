@@ -55,6 +55,12 @@ export const WIDE_QUERY = '(min-width: 1280px)'
  * Design's and Plan's panels lay out narrower than both.
  */
 export const SIDE_MIN = { navigator: '12rem', inspector: '16rem' } as const
+/**
+ * The side panels' default widths (a saved layout wins). The inspector's 24 rem leaves its field
+ * lists over the Field's 20 rem narrow rule, so they lay out label | value on one row, a CAD
+ * property grid (PRQ4, docs/plans/proposal-plan-ui-revamp.md; ui.md#panels-and-inspectors).
+ */
+export const SIDE_DEFAULT = { navigator: '16rem', inspector: '24rem' } as const
 /** Saved layouts wait this long after the last resize. */
 const LAYOUT_SAVE_MS = 400
 
@@ -308,7 +314,7 @@ export function AppShell(): React.JSX.Element {
           <PanelGroup id="shell" defaultLayout={layouts[groupId]} onLayoutChanged={onLayoutChanged}>
             <Panel
               id="navigator"
-              defaultSize="16rem"
+              defaultSize={SIDE_DEFAULT.navigator}
               minSize={SIDE_MIN.navigator}
               maxSize="40%"
               collapsible
@@ -338,7 +344,7 @@ export function AppShell(): React.JSX.Element {
                 <PanelResizeHandle label={m.resize.inspector} />
                 <Panel
                   id="inspector"
-                  defaultSize="20rem"
+                  defaultSize={SIDE_DEFAULT.inspector}
                   minSize={SIDE_MIN.inspector}
                   maxSize="45%"
                   collapsible

@@ -196,6 +196,10 @@ All in `src/renderer/src/ui/` (S2), replacing the five local group implementatio
 | **Tabs**         | `ui/Tabs` inside the inspector body   | two or three distinct concerns in one long inspector (Plan op: Cut / Feeds)     |
 | **Advanced row** | inside a group, `InspectorGroup.More` | one to three rarely used fields of an otherwise common group (Rotation, Anchor) |
 
+### Property grid (DF893 PRQ4)
+
+The inspector opens 24 rem wide (`SIDE_DEFAULT`, [ui.md § Panels](ui.md#panels-and-inspectors)), so a group's fields lay out as a property grid: the label left in its column (9.5 rem, widened to the widest label by `useFieldLabelWidth`), the lock column, the value right, one row per field; a longer label clips with "…" and keeps its full text in the (i) or the focus reveal. Below 20 rem of content (a panel dragged narrower, the navigator) the Field's narrow rule stacks the label above the value. Shared: `Field.module.css`, no per-inspector rule; Design, Plan and Run inspectors gain it alike, and a saved panel width wins.
+
 ### Full-width field (DF181)
 
 `Field layout="full"`: the control and its support area take the whole row and the label is visually hidden (it stays in the DOM as the control's label; the field's messages still describe the control). Only for a control the group title already names and that needs the width: the Bolt hole's **Type** cards (five icon cards under the group title TYPE). Never for a value input, which keeps its label beside it.

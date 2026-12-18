@@ -9,6 +9,7 @@ import { fittingSlopeAngle, NEW_SLOPE_ANGLE } from '../../../../core/design/slop
 import { STOCK_FACE } from '../../../../core/geometry/face'
 import { designMessages } from '../../messages/design'
 import { Button, Field, SegmentedControl, Select, type FieldMessage } from '../../ui'
+import styles from './Design.module.css'
 import type { OperationFieldsContext } from './OperationFields'
 import { surfaceDirection } from './model'
 import { planeReadout } from './plane-view'
@@ -90,7 +91,7 @@ export function SlopeField({ ctx }: { ctx: OperationFieldsContext }): React.JSX.
       </Field>
       {slope === undefined ? null : (
         <Field label={p.slopePlane} info={p.tips.slopePlane} readOnly={ctx.readOnly}>
-          <div data-slope-plane="" style={{ display: 'flex', gap: 'var(--space-2, 6px)' }}>
+          <div data-slope-plane="" className={styles['slopePlane']}>
             <Select
               options={planes.map((x) => ({
                 value: x.id,

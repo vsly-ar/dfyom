@@ -180,7 +180,8 @@
   top: 0;
   right: 0;
   bottom: 0;
-  width: min(20rem, 45%);
+  /* the docked inspector's default (SIDE_DEFAULT, PRQ4) */
+  width: min(24rem, 45%);
   flex: none;
   border-left: 1px solid var(--border);
   box-shadow: var(--shadow-2);
