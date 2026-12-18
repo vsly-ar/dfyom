@@ -113,6 +113,13 @@
   flex: 1;
 }
 
+/* the side panels' scroll box (the resizable panel) paints the side's background too: a side
+   taller than the window scrolls in it, and content past the first screen height lay on the
+   window's lighter background (DF893 PR6, user TG #1055) */
+.sidePanel {
+  background: var(--bg-app);
+}
+
 .side {
   display: flex;
   flex-direction: column;

@@ -315,6 +315,7 @@ export function AppShell(): React.JSX.Element {
               fixedOnResize
               panelRef={navigator}
               onCollapsedChange={(c) => setNavOpen(!c)}
+              className={styles['sidePanel']}
             >
               <nav
                 aria-label={m.regions.navigator}
@@ -344,6 +345,7 @@ export function AppShell(): React.JSX.Element {
                   fixedOnResize
                   panelRef={inspector}
                   onCollapsedChange={(c) => setInspectorOpen(!c)}
+                  className={styles['sidePanel']}
                 >
                   <aside
                     aria-label={m.regions.inspector}

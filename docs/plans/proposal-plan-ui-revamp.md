@@ -65,7 +65,7 @@ Before: `.continuous/research/shots-plan-revamp/before-*.png` (40_clamp, 1920 ×
 | PR3 | Stats behind a closed disclosure                                      | 3     | todo            |
 | PR4 | Operations tree: plan row, collapsible setups, machine menu, deselect | 4, 5  | todo            |
 | PR5 | Tools group with "n changes"; Rotation in On the machine              | 7, 8  | todo            |
-| PR6 | Side panel background past the first screen                           | 9     | todo            |
+| PR6 | Side panel background past the first screen                           | 9     | built (branch)  |
 | PR7 | Pass order drag and drop, grouped by operation                        | 6     | todo            |
 | PR8 | Operation editor in the inspector (PRQ1)                              | 1     | waits for PRQ1  |
 | PR9 | Polish and motion, then a UX audit                                    | 10    | after PR8       |
