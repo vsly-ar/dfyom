@@ -16,21 +16,19 @@
   transform: translate(-50%, -50%);
   width: min(420px, calc(100% - 32px));
   max-height: calc(100% - 32px);
-  overflow: auto;
-  /* a themed thin scroll bar (it was the light classic bar in dark, squaring the corner; UI audit
-     #16, DF392) */
-  scrollbar-width: thin;
-  scrollbar-color: var(--border-control) transparent;
+  /* UI audit #16 (DF392): the title and the footer stay put, only the body between them scrolls
+     (.scroll), so the scroll bar never runs past the rounded corners or behind the footer */
+  overflow: hidden;
   border-radius: var(--radius-lg);
   background: var(--bg-raised);
   color: var(--text);
   border: 1px solid var(--border);
   box-shadow: var(--shadow-3);
-  display: grid;
-  /* hardening DF632 (UX audit 2026-12-12 H3): the one column never grows past the dialog's width
-     for a wide child (a footer of four buttons widened the Scratch outline dialog past the window,
-     with a sideways scroll bar); the child wraps or clips inside it instead */
-  grid-template-columns: minmax(0, 1fr);
+  /* title, body, footer; hardening DF632 (UX audit 2026-12-12 H3): each is the dialog's width,
+     never wider for a wide child (a footer of four buttons widened the Scratch outline dialog past
+     the window, with a sideways scroll bar); the child wraps or clips inside it instead */
+  display: flex;
+  flex-direction: column;
   animation: dialog-in var(--motion-slow) var(--ease-emphasized);
 }
 
@@ -48,13 +46,24 @@
   width: min(720px, calc(100% - 32px));
 }
 
-/* a focused or scrolled-to item stops above the sticky footer, never under it (P11: the presets' last row) */
-.content:has(> .footer) {
-  scroll-padding-bottom: 64px;
-}
-
 .content:focus-visible {
   outline: none;
+}
+
+.content > * {
+  flex: none;
+  min-width: 0;
+}
+
+/* DF392: the description and the body, between the title and the footer: the one part that scrolls,
+   with a thin themed bar (the classic bar was light in dark, UI audit #16) */
+.content > .scroll {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-control) transparent;
 }
 
 .title {
@@ -83,10 +92,7 @@
 }
 
 .footer {
-  /* pinned to the bottom edge while a tall body scrolls: the actions stay in view (ui.md#radix-wrapping-pattern) */
-  position: sticky;
-  z-index: 1;
-  bottom: 0;
+  /* under the scrolling body: the actions stay in view (ui.md#radix-wrapping-pattern) */
   display: flex;
   /* DF632: more buttons than fit wrap to a second row; the last (primary) one stays at the end */
   flex-wrap: wrap;
@@ -101,7 +107,7 @@
 /* DF128 GT2: at the bottom of the end edge, over the inspector's lower groups, the scrim clear: the
    3D view (the Go to dialog's path preview) and the Position table above it stay visible. DF632:
    a tall one (Scratch outline's summary) stops below the Position table's X, Y and Z rows (about
-   300 px from the window's top) and scrolls under its sticky footer; a short window keeps 360 px */
+   300 px from the window's top) and scrolls its body above the footer; a short window keeps 360 px */
 .overlay[data-placement='end'] {
   background: transparent;
   animation: none;
