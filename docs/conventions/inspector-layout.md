@@ -198,7 +198,7 @@ All in `src/renderer/src/ui/` (S2), replacing the five local group implementatio
 
 ### Property grid (DF893 PRQ4)
 
-The inspector opens 24 rem wide (`SIDE_DEFAULT`, [ui.md § Panels](ui.md#panels-and-inspectors)), so a group's fields lay out as a property grid: the label left in its column (9.5 rem, widened to the widest label by `useFieldLabelWidth`), the lock column, the value right, one row per field; a longer label clips with "…" and keeps its full text in the (i) or the focus reveal. Below 20 rem of content (a panel dragged narrower, the navigator) the Field's narrow rule stacks the label above the value. Shared: `Field.module.css`, no per-inspector rule; Design, Plan and Run inspectors gain it alike, and a saved panel width wins.
+The inspector opens 24 rem wide (`SIDE_DEFAULT`, [ui.md § Panels](ui.md#panels-and-inspectors)), so a group's fields lay out as a property grid: the label left in its column (9.5 rem, widened to the widest label by `useFieldLabelWidth`, which the shell runs on the inspector panel and its overlay since the Plan dock that ran it is gone, PR9), the lock column, the value right, one row per field; a longer label clips with "…" and keeps its full text in the (i) or the focus reveal. Below 20 rem of content (a panel dragged narrower, the navigator) the Field's narrow rule stacks the label above the value. Shared: `Field.module.css`, no per-inspector rule; Design, Plan and Run inspectors gain it alike, and a saved panel width wins.
 
 ### Full-width field (DF181)
 

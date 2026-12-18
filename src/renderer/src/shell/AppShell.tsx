@@ -23,6 +23,7 @@ import {
   ToolbarButton,
   ToolbarSeparator,
   UndoRedo,
+  useFieldLabelWidth,
   usePanelRef,
   type PanelGroupLayout,
 } from '../ui'
@@ -105,7 +106,22 @@ export function AppShell(): React.JSX.Element {
   // narrow windows: the overlaid inspector starts closed and is opened on demand
   const [overlayOpen, setOverlayOpen] = useState(false)
   // its width: the view cube and its toolbar move left beside it (ui-view-cube.md § Rendering)
-  const [overlayWidth, overlayRef] = useWidth()
+  const [overlayWidth, overlayWidthRef] = useWidth()
+  // DF893 PR9: the inspector's label column fits its labels (PW11's rule, the Plan dock's until
+  // PR8), so the 24 rem property grid clips a label only where the panel has no room for it
+  const fitLabels = useFieldLabelWidth()
+  const fitOverlayLabels = useFieldLabelWidth()
+  const overlayRef = useCallback(
+    (el: HTMLElement | null) => {
+      fitOverlayLabels(el)
+      const done = overlayWidthRef(el)
+      return () => {
+        done?.()
+        fitOverlayLabels(null)
+      }
+    },
+    [fitOverlayLabels, overlayWidthRef],
+  )
 
   // Save a layout the user made (drag, keyboard, toggles), not the one restored at mount; wide
   // and narrow windows keep their own (different panel sets).
@@ -354,6 +370,7 @@ export function AppShell(): React.JSX.Element {
                   className={styles['sidePanel']}
                 >
                   <aside
+                    ref={fitLabels}
                     aria-label={m.regions.inspector}
                     className={styles['side']}
                     {...region}
