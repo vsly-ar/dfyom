@@ -223,3 +223,18 @@ button.zValue[data-state='open'] {
 .zFinding[data-severity='warning'] {
   color: var(--warning);
 }
+
+/* DF893 PR7: in Pass order, a pass after another of its operation shows only its pass name, one
+   indent step in on a guide line, so the operation's passes read as one group */
+.run[data-pass-of-group] {
+  position: relative;
+}
+
+.run[data-pass-of-group] > .body {
+  padding-left: var(--space-3);
+  border-left: 1px solid var(--border);
+}
+
+.run[data-pass-of-group]:not(:last-child) {
+  border-bottom-color: transparent;
+}

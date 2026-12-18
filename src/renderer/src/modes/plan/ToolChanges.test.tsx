@@ -382,4 +382,20 @@ describe('Pass order (Plan workbench PW7)', () => {
     await waitFor(() => expect(names()[walls]).toContain('Pocket 1 · Walls'))
     await expectNoAxeViolations(t.container)
   })
+
+  it('DF893 PR7: an operation’s adjacent passes read as a group; every row drags by its grip', async () => {
+    const t = await renderTop()
+    const list = within(t.inspector()).getByRole('list', {
+      name: 'Passes of Top in machining order',
+    })
+    const rows = [...list.querySelectorAll<HTMLElement>(':scope > li')]
+    const walls = rows.find((r) => (r.textContent ?? '').includes('Pocket 1 · Walls'))!
+    // after its Clearing: only the pass on screen, the operation for assistive tech
+    expect(walls).toHaveAttribute('data-pass-of-group')
+    expect(within(walls).getByText('Pocket 1 ·', { exact: false })).toHaveClass('srOnly')
+    const first = rows.find((r) => (r.textContent ?? '').includes('Pocket 1 · Clearing'))!
+    expect(first).not.toHaveAttribute('data-pass-of-group')
+    // ui/Reorder's grip on each row of an editable plan
+    for (const r of rows) expect(r.querySelector('[data-reorder-grip]')).not.toBeNull()
+  })
 })
