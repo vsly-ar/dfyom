@@ -476,7 +476,13 @@ describe('Setup panel', () => {
     expect(
       within(insp).getAllByRole('button', { name: 'About Work zero' })[0],
     ).toHaveAccessibleDescription(/^G54 at the back left corner of the bottom/)
-    // S5: rotation, retract height and links are in the closed "Links and heights" accordion
+    // DF893 PR5: the rotation is On the machine (open), the retract height and links in the
+    // closed "Links and heights" accordion
+    expect(
+      within(within(insp).getByRole('region', { name: 'On the machine' })).getByRole('radiogroup', {
+        name: 'Rotation on the table',
+      }),
+    ).toBeVisible()
     await openInspectorGroup(t.user, insp, 'Links and heights')
     // DF45: a labelled field, its hint in the support area describes the choice
     expect(

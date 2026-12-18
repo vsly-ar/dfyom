@@ -476,16 +476,11 @@ export const planMessages = {
     /** S5: the setup inspector's groups (inspector-layout.md § Per-inspector target layout). */
     setupGroup: 'Overview',
     linksGroup: 'Links and heights',
-    linksSummary: (
-      retract: string | undefined,
-      full: boolean,
-      rotation: number,
-      moduleOff: boolean,
-    ) =>
+    // DF893 PR5: the rotation moved to On the machine
+    linksSummary: (retract: string | undefined, full: boolean, moduleOff: boolean) =>
       [
         retract === undefined ? undefined : `Retract ${retract}`,
         full ? 'Full' : 'Minimum',
-        `${rotation}°`,
         moduleOff ? 'Laser module off' : undefined,
       ]
         .filter((x) => x !== undefined)
@@ -953,14 +948,18 @@ export const planMessages = {
     refused: (message: string) => `Not moved: ${message}`,
   },
   toolChanges: {
-    title: 'Tool changes',
+    /**
+     * DF893 PR5 (user TG #1055): the group is "Tools", one row per tool run; its meta counts the
+     * changes between them ("2 changes"), never the tools.
+     */
+    title: 'Tools',
     /** QoL DF369: the run's tool menu (one assignment for the whole run). */
     replaceTool: 'Replace tool',
     replaceToolOf: (tool: string, n: number) =>
       `Replace ${tool} in ${plural(n, 'operation', 'operations')}`,
     toolsLoading: 'Loading tools',
     noTools: 'No suitable tool',
-    count: (n: number) => (n === 0 ? 'No tool change' : plural(n, 'tool change', 'tool changes')),
+    count: (n: number) => (n === 0 ? 'No change' : plural(n, 'change', 'changes')),
     listLabel: (setup: string) => `Tool runs of ${setup} in machining order`,
     /** "Ø 6 mm · Flat end mill" */
     toolMeta: (diameter: string | undefined, type: string | undefined) =>

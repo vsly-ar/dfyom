@@ -144,8 +144,8 @@ describe('Tool changes (DF66)', () => {
     expect(runs[1]).toHaveTextContent('Drill 6')
     expect(runs[1]).toHaveTextContent('Drilling 1, Drilling 3, Drilling 4')
     expect(runs[4]).toHaveTextContent('Profile 1')
-    expect(within(t.inspector()).getByRole('region', { name: 'Tool changes' })).toHaveTextContent(
-      '4 tool changes',
+    expect(within(t.inspector()).getByRole('region', { name: 'Tools' })).toHaveTextContent(
+      '4 changes',
     )
     // every toolpath is current: 2 × 65 s for the drill run
     await waitFor(() => expect(runs[1]).toHaveTextContent('2 min 10 s'))

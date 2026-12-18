@@ -248,7 +248,7 @@ export function SetupInspector({
       <PanelHeader title={m.inspector} meta={m.position(index + 1, plan.setups.length)} />
       <div className={styles['fields']}>
         {/* S5 (inspector-layout.md § Per-inspector target layout): Setup, Work zero, Links and
-            heights (closed), Alignment points, Alignment aids (closed), Tool changes */}
+            heights (closed), Alignment points, Alignment aids (closed), Tools (DF893 PR5: was Tool changes) */}
         <InspectorGroup title={m.setupGroup}>
           <NameField
             label={m.name}
@@ -409,6 +409,27 @@ export function SetupInspector({
                 memory={bedMemory}
                 onPreview={previewPlacement}
                 onRemember={(pick) => planStore.getState().rememberBedPick(setup.id, pick)}
+                rotation={
+                  // DF893 PR5: how the stock sits on the table, first in On the machine
+                  <Field
+                    label={m.rotation}
+                    kind="toggle"
+                    illustration={<FieldIcon name="rotation" />}
+                    readOnly={readOnly}
+                    info={planTip('rotation', m.rotationHint)}
+                  >
+                    <SegmentedControl<string>
+                      label={m.rotation}
+                      options={SETUP_ROTATIONS.map((r) => ({ value: String(r), label: `${r}°` }))}
+                      value={String(setup.rotation ?? 0)}
+                      disabled={readOnly}
+                      onValueChange={(v) => {
+                        const rotation = Number(v) as SetupRotation
+                        if (rotation !== (setup.rotation ?? 0)) void update({ rotation })
+                      }}
+                    />
+                  </Field>
+                }
                 onUpdate={(args) => void update(args)}
               />
               <InspectorGroup
@@ -418,7 +439,6 @@ export function SetupInspector({
                 summary={m.linksSummary(
                   quantityOf(setup.retractHeight)?.source,
                   retraction === 'full',
-                  setup.rotation ?? 0,
                   hasLaser && !drawnOnly && setup.moduleOff === true,
                 )}
                 severity={
@@ -550,24 +570,6 @@ export function SetupInspector({
                     />
                   </Field>
                 ) : null}
-                <Field
-                  label={m.rotation}
-                  kind="toggle"
-                  illustration={<FieldIcon name="rotation" />}
-                  readOnly={readOnly}
-                  info={planTip('rotation', m.rotationHint)}
-                >
-                  <SegmentedControl<string>
-                    label={m.rotation}
-                    options={SETUP_ROTATIONS.map((r) => ({ value: String(r), label: `${r}°` }))}
-                    value={String(setup.rotation ?? 0)}
-                    disabled={readOnly}
-                    onValueChange={(v) => {
-                      const rotation = Number(v) as SetupRotation
-                      if (rotation !== (setup.rotation ?? 0)) void update({ rotation })
-                    }}
-                  />
-                </Field>
               </InspectorGroup>
             </>
           }

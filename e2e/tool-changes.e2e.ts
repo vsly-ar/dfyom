@@ -166,13 +166,13 @@ test('setup inspector: tool changes listed, a run reordered as a block (DF66, DF
   const list = inspector.getByRole('list', { name: 'Tool runs of Top in machining order' })
   const runs = list.locator(':scope > li')
   // the count is the group header's meta (S5), beside the heading
-  const title = inspector.getByRole('region', { name: 'Tool changes' })
+  const title = inspector.getByRole('region', { name: 'Tools', exact: true })
   // DF65: Flat 6 stays in the spindle from Bottom, so the top starts with it
   await expect(runs).toHaveCount(2)
   await expect(runs.nth(0)).toContainText('Flat 6')
   await expect(runs.nth(0)).toContainText('Stays in the spindle from Bottom')
   await expect(runs.nth(1)).toContainText('Flat 3')
-  await expect(title).toContainText('1 tool change')
+  await expect(title).toContainText('1 change')
   await expect(runs.nth(0)).toContainText(/\d+ (min|s)/)
   // DF130: each run's minimum stickout: the 1 mm pockets + 5 mm for the collet nut
   await expect(runs.nth(0)).toContainText('Needs ≥ 6 mm stickout')
@@ -218,7 +218,7 @@ test('setup inspector: tool changes listed, a run reordered as a block (DF66, DF
   await render(page, 'df66-tool-changes-drag')
   await page.mouse.up()
   await expect(runs.nth(0)).toContainText('Flat 6')
-  await expect(title).toContainText('1 tool change')
+  await expect(title).toContainText('1 change')
   expect(dfyom.rendererErrors).toEqual([])
 })
 

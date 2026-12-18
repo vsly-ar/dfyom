@@ -31,7 +31,7 @@ Before: `.continuous/research/shots-plan-revamp/before-*.png` (40_clamp, 1920 ×
 ### Inspector and dock (items 3, 7, 8, 9)
 
 - **PR3 – Stats closed by default.** The Passes tab's pass stats (DF257) and the operation's metrics are one closed disclosure "Stats", its summary the pass time ("Stats · 2:14"), remembered open or closed (`rememberKey`).
-- **PR5 – Tools, Rotation.** The setup's "Tool changes" group is "Tools": one row per tool run, the meta "2 changes" (none: "No change"); the export dialog and the plan total say "changes" the same way. "Rotation on the table" moves from Links and heights to On the machine (after the stock edges); Links and heights' summary drops it.
+- **PR5 – Tools, Rotation.** The setup's "Tool changes" group is "Tools": one row per tool run, the meta "2 changes" (none: "No change"); the export dialog and the plan total say "changes" the same way. "Rotation on the table" moves from Links and heights to On the machine (first: how the stock sits, then where); Links and heights' summary drops it.
 - **PR6 – Side panel background.** The side panels' scroll box (the resizable panel) paints `--bg-app`, so content past the first screen height has the panel's background, not the window's.
 
 ### Navigator (items 4, 5)
@@ -64,7 +64,7 @@ Before: `.continuous/research/shots-plan-revamp/before-*.png` (40_clamp, 1920 ×
 | PR2 | Dismissed findings: on the plan, out of every count                   | 2     | todo            |
 | PR3 | Stats behind a closed disclosure                                      | 3     | todo            |
 | PR4 | Operations tree: plan row, collapsible setups, machine menu, deselect | 4, 5  | todo            |
-| PR5 | Tools group with "n changes"; Rotation in On the machine              | 7, 8  | todo            |
+| PR5 | Tools group with "n changes"; Rotation in On the machine              | 7, 8  | built (branch)  |
 | PR6 | Side panel background past the first screen                           | 9     | built (branch)  |
 | PR7 | Pass order drag and drop, grouped by operation                        | 6     | todo            |
 | PR8 | Operation editor in the inspector (PRQ1)                              | 1     | waits for PRQ1  |
