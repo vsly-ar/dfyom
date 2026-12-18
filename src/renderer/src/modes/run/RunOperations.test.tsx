@@ -146,7 +146,7 @@ describe('Run: operations in the Run group (DF226 RO2)', () => {
     // RL3: the card above the list, the current row in the list in the accent
     const card = screen.getByRole('region', { name: 'Current operation' })
     expect(list).not.toContainElement(card)
-    expect(within(list).getByRole('button', { name: /^Pocket 2, Running, 62 %/ })).toHaveAttribute(
+    expect(within(list).getByRole('button', { name: /^Pocket 2 .*62 %, Running/ })).toHaveAttribute(
       'aria-current',
       'step',
     )
@@ -161,7 +161,7 @@ describe('Run: operations in the Run group (DF226 RO2)', () => {
     )
     expect(card).toHaveAttribute('data-cutting')
     // done above the card, pending below with their estimated times
-    const rows = within(list).getAllByRole('button', { name: /^[^,]+, (Done|Pending)/ })
+    const rows = within(list).getAllByRole('button', { name: /^[^,]+ (Done|.+, Pending)/ })
     expect(rows.map((b) => b.getAttribute('data-status'))).toEqual([
       'done',
       'done',
@@ -170,9 +170,9 @@ describe('Run: operations in the Run group (DF226 RO2)', () => {
       'pending',
     ])
     expect(rows[0]).toHaveTextContent('Done')
-    expect(rows[2]).toHaveTextContent('Drill 1T3< 1 min')
-    expect(rows[2]).toHaveAccessibleName('Drill 1, Pending, < 1 min, Tool 3: Drill 3')
-    expect(rows[4]).toHaveTextContent(`Profile 1T2${duration(200)}`)
+    expect(rows[2]).toHaveTextContent('Drill 1 T3 < 1 min')
+    expect(rows[2]).toHaveAccessibleName('Drill 1 T3 < 1 min, Pending, Tool 3: Drill 3')
+    expect(rows[4]).toHaveTextContent(`Profile 1 T2 ${duration(200)}`)
     // announced once per operation
     expect(within(card).getByRole('status')).toHaveTextContent('Pocket 2 started')
     await expectNoAxeViolations(t.container)
@@ -195,7 +195,7 @@ describe('Run: operations in the Run group (DF226 RO2)', () => {
     expect(card).toHaveTextContent('Laser: IR 2 W')
     expect(within(card).getByText('IR 2 W').tagName).toBe('STRONG')
     expect(card).not.toHaveTextContent('Tool')
-    const row = screen.getByRole('button', { name: /^Witness mark 1, Pending/ })
+    const row = screen.getByRole('button', { name: /^Witness mark 1 .*, Pending/ })
     expect(row).toHaveAccessibleName(/, Laser: IR 2 W$/)
     expect(row).toHaveTextContent('IR 2 W')
     expect(row).not.toHaveTextContent('T2')
@@ -319,7 +319,7 @@ describe('Run: operations in the Run group (DF226 RO2)', () => {
     const t = await renderOps()
     t.bridge.setRunProgram(program(true))
     t.emit(job({ executing: 5, secondsLeft: 700 }))
-    const row = await screen.findByRole('button', { name: /Pocket 2, Pending/ })
+    const row = await screen.findByRole('button', { name: /^Pocket 2 .*, Pending/ })
     await t.user.click(row)
     const s = t.store.getState()
     expect(s.focusedOperation).toEqual({ jobId: 'run-1', index: 2, id: 'p2' })
@@ -340,7 +340,7 @@ describe('Run: operations in the Run group (DF226 RO2)', () => {
     await screen.findByRole('list', { name: 'Operations' })
     t.store.setState({ ended: { jobId: 'run-1', kind: 'stopped' } })
     t.emit({ ...closedStatus(), lastRun: { jobId: 'run-1', outcome: 'stopped' } } as RunStatus)
-    const row = await screen.findByRole('button', { name: /Pocket 2, Not finished/ })
+    const row = await screen.findByRole('button', { name: /^Pocket 2 .*Not finished/ })
     expect(row).toHaveAttribute('data-status', 'unfinished')
     // RL3: the card keeps its box, on the operation the run ended in, without its button
     const card = screen.getByRole('region', { name: 'Current operation' })
@@ -355,7 +355,9 @@ describe('Run: operations in the Run group (DF226 RO2)', () => {
         summary: { lines: 61, elapsedSeconds: 900 },
       } as never,
     })
-    await waitFor(() => expect(screen.getAllByRole('button', { name: /, Done/ })).toHaveLength(6))
+    await waitFor(() =>
+      expect(screen.getAllByRole('button', { name: / Done(,|$)/ })).toHaveLength(6),
+    )
     expect(screen.queryByRole('button', { name: /Pending|Not finished/ })).toBeNull()
     expect(screen.getByRole('region', { name: 'Current operation' })).toHaveTextContent('Profile 1')
   })
@@ -393,7 +395,7 @@ describe('Run: operations in the Run group (DF226 RO2)', () => {
       lastRun: { jobId: 'run-1', outcome: 'stopped' },
       operationRecord,
     } as RunStatus)
-    const stopped = await screen.findByRole('button', { name: /^Pocket 2, Stopped/ })
+    const stopped = await screen.findByRole('button', { name: /^Pocket 2 .*· stopped,/ })
     expect(stopped).toHaveAttribute('data-status', 'stopped')
     expect(stopped).toHaveTextContent('62 % · stopped')
     expect(stopped).toHaveTextContent('Line 4,705')
@@ -402,13 +404,13 @@ describe('Run: operations in the Run group (DF226 RO2)', () => {
     const card = screen.getByRole('region', { name: 'Current operation' })
     expect(card).toHaveTextContent('Stopped')
     expect(card).toHaveTextContent('Line 4,705')
-    const completed = screen.getByRole('button', { name: /^Pocket 1, Completed \(stopped\)/ })
+    const completed = screen.getByRole('button', { name: /^Pocket 1 .*Completed \(stopped\)/ })
     expect(completed).toHaveTextContent('Line 19')
-    expect(screen.getByRole('button', { name: /^Drill 1, Skipped/ })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: /^Drill 1 .*Skipped/ })).toHaveAttribute(
       'data-status',
       'skipped',
     )
-    expect(screen.getByRole('button', { name: /^Drill 2, Pending/ })).toHaveTextContent(
+    expect(screen.getByRole('button', { name: /^Drill 2 .*, Pending/ })).toHaveTextContent(
       duration(30),
     )
     await expectNoAxeViolations(t.container)
@@ -418,7 +420,7 @@ describe('Run: operations in the Run group (DF226 RO2)', () => {
       lastRun: { jobId: 'run-1', outcome: 'stopped' },
       operationRecord: { ...operationRecord, jobId: 'run-2' },
     } as RunStatus)
-    expect(await screen.findByRole('button', { name: /^Pocket 2, Not finished/ })).toBeVisible()
+    expect(await screen.findByRole('button', { name: /^Pocket 2 .*Not finished/ })).toBeVisible()
   })
 
   it('RO3: a re-entry lists the record’s earlier operations, without lines to show', async () => {
@@ -438,7 +440,7 @@ describe('Run: operations in the Run group (DF226 RO2)', () => {
       })),
     }
     t.emit({ ...job({ executing: 22, secondsLeft: 600 }), operationRecord } as RunStatus)
-    const earlier = await screen.findByRole('button', { name: /^Pocket 1, Stopped/ })
+    const earlier = await screen.findByRole('button', { name: /^Pocket 1 .*· stopped,/ })
     expect(earlier).toHaveAttribute('aria-disabled', 'true')
     expect(screen.getAllByRole('listitem')).toHaveLength(6)
   })
@@ -519,7 +521,7 @@ describe('Run: operations in the Run group (DF226 RO2)', () => {
     act(() => t.store.getState().setPreflightOpen(false))
     expect(t.store.getState().stopResume).toBeUndefined()
     // the row's context menu has the same entry
-    const row = screen.getByRole('button', { name: /^Pocket 2, Stopped/ })
+    const row = screen.getByRole('button', { name: /^Pocket 2 .*· stopped,/ })
     fireEvent.contextMenu(row)
     await t.user.click(
       await screen.findByRole('menuitem', { name: 'Resume from where it stopped…' }),
@@ -567,7 +569,7 @@ describe('Run: operations in the Run group (DF226 RO2)', () => {
       lastRun: { jobId: 'run-1', outcome: 'stopped' },
       operationRecord,
     } as RunStatus)
-    await screen.findByRole('button', { name: /^Pocket 2, Stopped/ })
+    await screen.findByRole('button', { name: /^Pocket 2 .*· stopped,/ })
     expect(screen.queryByRole('button', { name: /from where it stopped/ })).toBeNull()
     act(() =>
       t.store.setState({
@@ -653,7 +655,7 @@ describe('Run: operations in the Run group (DF226 RO2)', () => {
     const list = await screen.findByRole('list', { name: 'Operations' })
     const rows = within(list).getAllByRole('button')
     expect(rows.map((r) => r.getAttribute('data-status'))).toEqual(['pending', 'pending'])
-    expect(rows[0]).toHaveAccessibleName('Contour1, Pending, Tool 1: Flat 6')
+    expect(rows[0]).toHaveAccessibleName('Contour1 T1, Pending, Tool 1: Flat 6')
     expect(screen.queryByRole('region', { name: 'Current operation' })).toBeNull()
     await t.user.click(rows[1]!)
     // the file's operation starts at its tool change
@@ -699,7 +701,7 @@ describe('Run: operations in the Run group (DF226 RO2)', () => {
     const rows = within(list).getAllByRole('button')
     expect(rows.map((b) => b.hasAttribute('data-pass-row'))).toEqual([true, false, true])
     expect(rows[2]!.querySelector('[data-op-pass]')).toHaveTextContent(/^Walls$/)
-    expect(rows[2]).toHaveTextContent(/^Pocket 1T1Walls/)
+    expect(rows[2]).toHaveTextContent(/^Pocket 1 T1 Walls/)
     expect(rows[1]).toHaveTextContent(/^Drill 1/)
     const card = screen.getByRole('region', { name: 'Current operation' })
     expect(card).toHaveTextContent('Pass 3 of 3')
@@ -730,13 +732,13 @@ describe('Run: operations in the Run group (DF226 RO2)', () => {
         ],
       },
     } as RunStatus)
-    const walls = await screen.findByRole('button', { name: /^Pocket 1 · Walls, Completed/ })
+    const walls = await screen.findByRole('button', { name: /^Pocket 1 T\d+ Walls .*Completed/ })
     // the stop line beside the pass's name, the status on the operation's line
     expect(walls.querySelector('[data-stop-line="59"]')!.parentElement).toHaveTextContent(
       'Walls · Line 59',
     )
     expect(walls).toHaveTextContent('Completed (stopped)')
-    expect(screen.getByRole('button', { name: /^Pocket 1 · Clearing, Done/ })).toBeVisible()
+    expect(screen.getByRole('button', { name: /^Pocket 1 T\d+ Clearing Done/ })).toBeVisible()
     await expectNoAxeViolations(t.container)
   })
 

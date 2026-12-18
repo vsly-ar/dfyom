@@ -1327,9 +1327,14 @@ describe('Run mode: operations at the top of the navigator (DF228 RL3)', () => {
     const rows = within(list).getAllByRole('button')
     expect(rows).toHaveLength(expected.length)
     expect(rows.map((r) => r.getAttribute('data-status'))).toEqual(expected.map(() => 'pending'))
-    expect(rows[0]).toHaveAccessibleName(
-      `${expected[0]!.label}, Pending, Tool ${expected[0]!.tool}: ${expected[0]!.toolName}`,
-    )
+    // DF387: the shown text first ("Pocket 1 T1 Clearing 2 min"), then the status and the tool
+    const name = rows[0]!.getAttribute('aria-label')!
+    const opName = expected[0]!.label.split(' · ')[0]!
+    expect(name.startsWith(`${opName} T${expected[0]!.tool}`), name).toBe(true)
+    expect(
+      name.endsWith(`, Pending, Tool ${expected[0]!.tool}: ${expected[0]!.toolName}`),
+      name,
+    ).toBe(true)
     expect(screen.queryByRole('region', { name: 'Current operation' })).toBeNull()
     // more than five: a viewport with Show all
     expect(list).toHaveAttribute('data-viewport')

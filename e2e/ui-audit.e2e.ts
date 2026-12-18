@@ -339,9 +339,13 @@ test('run: Stop stays put through a Tab walk, 44 px targets, (i)s on their rows 
   expect(spread.length).toBeGreaterThanOrEqual(1)
   for (const s of spread) expect(s).toBeLessThan(12)
 
-  // DF387: visible text is part of each accessible name; the operation rows (name "Pocket 1 ·
-  // Clearing, Pending, Tool 1: …" over "Pocket 1 T1 Clearing 1 min") are still open (DF387 notes)
-  expect((await nameMismatches(page)).filter((html) => !html.includes('opRow'))).toEqual([])
+  // DF387: visible text is part of each accessible name, the operation rows' too ("Pocket 1 T1
+  // Clearing 1 min, Pending, Tool 1: …")
+  // (in view: axe reads the text of a row half under the navigator's edge as its visible part)
+  await page
+    .getByRole('list', { name: 'Passes' })
+    .evaluate((e) => e.scrollIntoView({ block: 'center' }))
+  expect(await nameMismatches(page)).toEqual([])
 
   // DF382: a long Tab walk scrolls nothing; Stop keeps its box
   await page.locator('body').click({ position: { x: 700, y: 400 } })

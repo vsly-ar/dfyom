@@ -133,10 +133,10 @@ test('run: a clone group’s passes cut in turns, the card follows the executing
   // before connecting: the plan's two passes
   const section = navigator.getByRole('region', { name: 'Passes' })
   await expect(
-    section.getByRole('button', { name: /^Pocket 1 × 2 · Clearing, Pending/ }),
+    section.getByRole('button', { name: /^Pocket 1 × 2 T\d+ Clearing\b.*, Pending/ }),
   ).toBeVisible()
   await expect(
-    section.getByRole('button', { name: /^Pocket 1 × 2 · Walls, Pending/ }),
+    section.getByRole('button', { name: /^Pocket 1 × 2 T\d+ Walls\b.*, Pending/ }),
   ).toBeVisible()
 
   await navigator.getByRole('radio', { name: 'Simulation' }).click()
@@ -219,7 +219,7 @@ test('run: a clone group’s passes cut in turns, the card follows the executing
   await expect(card).toContainText('Pocket 1 × 2 · Walls')
   seen.push(await cardText())
   await expect(
-    list.getByRole('button', { name: /^Pocket 1 × 2 · Clearing, Running/ }),
+    list.getByRole('button', { name: /^Pocket 1 × 2 T\d+ Clearing .*, Running/ }),
   ).toBeVisible()
   await machine.getByRole('button', { name: 'Resume', exact: true }).click()
   // the second pocket's clearing: pass 1 of 2 again
@@ -241,7 +241,7 @@ test('run: a clone group’s passes cut in turns, the card follows the executing
     if (await complete.isVisible()) break
     await continueWait()
   }
-  await expect(list.getByRole('button', { name: /, Done/ })).toHaveCount(2)
+  await expect(list.getByRole('button', { name: / Done(,|$)/ })).toHaveCount(2)
   await navigator.getByRole('button', { name: 'Stop simulation' }).click()
   expect(dfyom.rendererErrors).toEqual([])
 })

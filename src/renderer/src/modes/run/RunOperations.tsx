@@ -736,21 +736,18 @@ function OperationRow({
       data-op-index={o?.index}
       aria-pressed={pressed}
       aria-current={status === 'running' ? 'step' : undefined}
-      aria-label={[
-        row.label,
-        row.air === true && status === 'done' ? m.passed : m.statusLabel[status],
-        ...((status === 'pending' || status === 'running') && text !== '' ? [text] : []),
-        ...(stop === undefined ? [] : [stop]),
-        ...(made === undefined ? [] : [made.text]),
-      ].join(', ')}
+      aria-label={rowName(row, text, stop, made)}
       aria-describedby={hintId}
       aria-disabled={onChoose === undefined ? true : undefined}
       onClick={onChoose}
     >
+      {/* DF387: a space between the parts (no layout in a grid or flex box), so the text read out
+          of the row is "Pocket 1 T1 Clearing", as its name begins (axe joins nodes without one) */}
       <StatusIcon status={status} />
       {split === undefined ? (
         <span className={styles['opLabel']}>
           {row.label}
+          {stop === undefined ? null : ' '}
           {stop === undefined ? null : (
             <Tooltip content={stop} side="top">
               <span className={styles['opStopLine']} data-stop-line={row.stopLine}>
@@ -765,7 +762,7 @@ function OperationRow({
         <TruncatedText className={styles['opLabel']} full={row.label}>
           {split.name}
         </TruncatedText>
-      )}
+      )}{' '}
       {made === undefined ? (
         <span className={styles['opToolSlot']} />
       ) : (
@@ -774,7 +771,7 @@ function OperationRow({
             {made.short}
           </span>
         </Tooltip>
-      )}
+      )}{' '}
       {split === undefined ? (
         <span className={styles['opStatus']}>{text}</span>
       ) : (
@@ -786,12 +783,39 @@ function OperationRow({
                 <span data-stop-line={row.stopLine}>{` · ${m.stopLineShort(row.stopLine!)}`}</span>
               </Tooltip>
             )}
-          </span>
+          </span>{' '}
           <span className={styles['opStatus']}>{text}</span>
         </span>
       )}
     </button>
   )
+}
+
+/**
+ * A row's accessible name (UI audit 2026-12-08 #9, DF387; axe `label-content-name-mismatch`): the
+ * text it shows, in its order ("Pocket 1 T1 Clearing 1 min"), then what the eye gets from the icon
+ * and the tooltips: the status (unless the shown text says it), the stop line and the tool
+ * ("…, Pending, Tool 1: Flat 6"; docs/conventions/ui.md#keyboard-and-focus).
+ */
+function rowName(
+  row: Row,
+  text: string,
+  stop: string | undefined,
+  made: { text: string; short: string } | undefined,
+): string {
+  const short = stop === undefined ? undefined : m.stopLineShort(row.stopLine!)
+  const shown = (
+    row.split === undefined
+      ? [row.label, short, made?.short, text]
+      : [row.split.name, made?.short, row.split.pass, short, text]
+  ).filter((p): p is string => p !== undefined && p !== '')
+  const status = row.air === true && row.status === 'done' ? m.passed : m.statusLabel[row.status]
+  return [
+    shown.join(' '),
+    ...(text.toLowerCase().includes(status.toLowerCase()) ? [] : [status]),
+    ...(stop === undefined ? [] : [stop]),
+    ...(made === undefined ? [] : [made.text]),
+  ].join(', ')
 }
 
 /** A row's status text, right-aligned (docs/modes/run-operations.md#ui-sketch). */
