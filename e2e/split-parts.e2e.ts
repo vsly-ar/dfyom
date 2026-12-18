@@ -454,7 +454,8 @@ test('edge chamfer: Chamfer on the enclosure outline from its row menu, planned 
   await expect(planned).toBeVisible()
   await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
   await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 60_000 })
-  // the chamfer's toolpath: its bevel's tip on the faced top (−9.738 − 1.5)
+  // the chamfer's toolpath: its bevel's tip on the faced top (−9.738 − 1.5), run 0.5 mm deeper
+  // into the profile's slot by the default tip offset (DF886)
   const { plans } = await call<{ plans: { id: string }[] }>('plan.list')
   const ops = (
     await call<{
@@ -467,6 +468,6 @@ test('edge chamfer: Chamfer on the enclosure outline from its row menu, planned 
     { planId: plans[0]!.id, planOperationId: op.id },
   )
   const zs = tp.toolpath.passes.flatMap((p) => p.moves.map((m) => m.to[2]!))
-  expect(Math.min(...zs)).toBeCloseTo(-11.238, 3)
+  expect(Math.min(...zs)).toBeCloseTo(-11.738, 3)
   expect(dfyom.rendererErrors).toEqual([])
 })
