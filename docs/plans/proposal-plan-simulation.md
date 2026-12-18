@@ -1,0 +1,104 @@
+# Proposal: Plan's Simulation view (tool marker, side panel, show/hide, stock cut so far)
+
+Status: draft (proposed 2026-12-18 from the user's TG #1044; awaits [SVQ1–SVQ4](#questions-for-the-user)) · Tracked as hardening [DF889](hardening.md#intake-user-feedback-goes-here) (the panel), with the display bugs [DF887](hardening.md#intake-user-feedback-goes-here) and [DF888](hardening.md#intake-user-feedback-goes-here) · Stage: 6, the UX round ([next.md](next.md)) · Builds on: [proposal-plan-workbench.md § Simulation in Plan](proposal-plan-workbench.md#simulation-in-plan) and [§ Implementation (PW10)](proposal-plan-workbench.md#implementation-pw10), [ui.md § Tool shape](../conventions/ui.md#tool-shape-df614-df615), [§ Tool projection](../conventions/ui.md#tool-projection-df672), [tool-holder.md § Viewport holder ghost](../modes/tool-holder.md#viewport-holder-ghost), [run-simulation.md](../modes/run-simulation.md) (the column map, `SimStockLayer`), [cut-state.md § In-process stock display (C5)](../modes/cut-state.md#in-process-stock-display-c5), [stock-model.md](../architecture/stock-model.md) · UI: [ui.md](../conventions/ui.md) · Terms: [glossary.md](../glossary.md)
+
+The user's request (TG #1044), about the Simulation view of Plan's operation workbench:
+
+1. Two tools are drawn at times: a second tool with its stickout chip intrudes.
+2. A panel on the left with the current and next tools (tool changes marked on the timeline too), the current and next passes, and switches to show or hide parts of the 3D view; and a way to see the stock as already cut before.
+3. Tools are drawn wrongly and unevenly: some with the collet nut, some without, and a flat end mill as a pointed tool.
+
+## What exists
+
+| Area          | Today (PW10, DF614, DF672)                                                                                                                                                                                                                      | Missing                                                          |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| Scope         | `Operation` or `Pass` (`SimulationBar`, remembered as `plan.sim.scope`)                                                                                                                                                                         | A scope with more than one tool: tool changes never show         |
+| Timeline      | Scrubber with ticks where each pass starts; time; speed; state chips                                                                                                                                                                            | Tool-change marks; a jump to the next mark                       |
+| Tool marker   | The playhead operation's tool (`plan-scene-sim-tool.ts`), its planned stickout and its holder's nut; the projection rings                                                                                                                       | Right for every unit ([DF888](#the-two-display-bugs))            |
+| Holder        | The selected operation's holder ghost (DF132 H5) with the chip "Stickout 25 mm · needs 36 mm", drawn in every view                                                                                                                              | Kept out of the Simulation view ([DF887](#the-two-display-bugs)) |
+| Start stock   | **Already "cut so far":** every pass machined before the scope, earlier top and bottom setups included, swept offline (`simulateHeightmap`) with C4's as-cut stamps and laid on the column map (`columnsOf`). Earlier side setups are not in it | Visible as such; a choice of raw; the same in the 3D view        |
+| Scene options | None in Simulation: the toolpaths stay drawn, Run's layer hides the part and C5's in-process stock                                                                                                                                              | Show/hide switches                                               |
+
+## The two display bugs
+
+Both are fixed first (slice SV1), before the panel; they are hardening rows of their own.
+
+- **DF887, a second tool.** `usePlanScene` adds the holder ghost (`holderOverlay`, DF132 H5) for the selected operation in every canvas view. In Simulation the playhead's tool marker is drawn too, so the ghost (its tool cylinder, nut, spindle stub and stickout chip, standing at the move that decides the minimum stickout) is a second tool. **Fix:** no holder ghost while Simulation shows; the marker is the one tool. The holder is drawn at the marker by the **Holder** switch ([§ Show and hide](#show-and-hide)), and the stickout moves into the panel's tool row. A `holder` collision keeps its finding and its `--danger` ring.
+- **DF888, wrong and uneven tool shapes.** `operationToolShape` looks the playhead unit's `planOperationId` up among the plan operations and takes that operation's tool. A roughing or decorative unit (`<op>_rough`, `<op>_texture`) is no plan operation, so the lookup fails and the **generic marker** is drawn: a cone with a shank, pointed whatever the tool (the "square end mill drawn pointy"); a roughing pass with its own tool would also get the finishing tool's shape. The nut is drawn only when a holder resolves (the tool's own, else the machine's): the generic marker never has one. **Fix:** the shape comes from the unit's own tool (the job's unit already carries its toolpath's `tool`) at that unit's stickout (the pass's or its operation's, `stickoutOf`), and the holder per [SVQ3](#questions-for-the-user); the generic marker only for a tool that does not load. A test walks every unit of the fixture plans and asserts a known shape of the unit's tool type.
+
+## The panel
+
+A **Simulation panel** floats over the left edge of the canvas while the Simulation view shows ([SVQ4](#questions-for-the-user)): a quiet `--bg-raised` card, 240 px, collapsible to a narrow strip (its state remembered for the window). It never covers the scrubber. Four groups, each with its (i):
+
+| Group     | Rows                                                                                                                                                                                                                                                      |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Tool**  | **Now:** tool type glyph, name, "Ø 6 mm · Flat end mill", stickout "Stickout 25 mm · needs 22 mm" (`--danger` when too short), holder. **Next:** the next tool after a change and the time to it ("in 1:42"), or "–". A click on Next seeks to the change |
+| **Pass**  | **Now:** operation · pass type ("Pocket 1 · Walls"), its time span. **Next:** the next pass and the time to it. A click on either seeks to that pass's start                                                                                              |
+| **Show**  | The switches of [§ Show and hide](#show-and-hide), as a compact list of `Switch` rows (icon + one word)                                                                                                                                                   |
+| **Stock** | `SegmentedControl` **Cut so far** · **Raw** ([§ Stock as cut so far](#stock-as-cut-so-far)); the chips that today sit on the bar about the stock (**Laying stock**, **Side setups**) move here                                                            |
+
+The playback bar keeps play/pause, scrubber, time, speed and scope.
+
+## Scope and tool-change marks
+
+An operation has one tool, so tool changes need a wider scope. The scope control gains **Setup** (every unit of the shown setup, in machining order) beside Operation and Pass ([SVQ2](#questions-for-the-user)); the engine is unchanged (a setup is one frame and one column map; the job already resets the position at a tool change and stops the planner timer there). Operation stays the default.
+
+On the scrubber, a **tool change** is a mark distinct from the pass ticks: a taller tick in `--text-muted` with a small notch, its tooltip "T2 · Flat 6 mm"; the pass ticks stay. `PageDown`/`PageUp` on the focused scrubber jump to the next/previous mark (tool change or pass start), listed in the shortcut list ([proposal-hotkeys.md](proposal-hotkeys.md) registry, not configurable). The time at a change counts no change time (as today).
+
+## Show and hide
+
+Switches in the panel's Show group, remembered per window (as `plan.sim.scope`), defaults in bold:
+
+| Switch          | What it draws                                                                            | Default |
+| --------------- | ---------------------------------------------------------------------------------------- | ------- |
+| Tool            | The marker at the playhead (its shape, DF614)                                            | **on**  |
+| Holder          | The collet nut and a stub of the spindle body at the marker (DF132's parts, translucent) | off     |
+| Projection      | The tool's rings on the stock top (DF672)                                                | **on**  |
+| Toolpath ahead  | The scope's moves after the playhead                                                     | **on**  |
+| Toolpath behind | The moves already cut (dimmed, as Run's `advancePlayback`)                               | off     |
+| Rapids          | The rapid role group (DF225 U1) of the shown toolpath                                    | **on**  |
+| Other toolpaths | The setup's toolpaths outside the scope                                                  | off     |
+| Stock           | The simulated stock                                                                      | **on**  |
+| Part            | The design part as a see-through ghost (to see what is left to cut)                      | off     |
+| Workholding     | The setup's items (clamps, vise, surface hold) and a tilted setup's fixture              | **on**  |
+
+Toolpath ahead/behind need the playhead split of the toolpath lines that Run already does (`advancePlayback`); Plan's scene passes `done: 0` today. The switches change the view only: no plan data, no command.
+
+## Stock as cut so far
+
+The simulated stock **already starts cut so far**: PW10 lays every pass machined before the scope (earlier top and bottom setups turned into this setup's frame, already-cut operations included, C4's as-cut stamps on top), so the user sees the stock as it is when the scope starts, then the playhead cuts it. What is missing:
+
+- **Being visible as such.** The Stock group says **Cut so far**; with a wider scope (Setup) it covers everything before the setup.
+- **Raw.** The scope cut from the raw blank, to see everything the scope removes or check a first setup alone. Computed by laying the raw stock instead of the start stock (no offline sweep).
+- **In the 3D view ([SVQ1](#questions-for-the-user)).** Outside Simulation, Plan draws C5's in-process stock (only operations marked cut). A **Stock: cut so far** toggle in the 3D view would draw the stock as it is before the selected operation, from the same start-stock code (PW10's offline sweep per direction, `columnsOf`) through `SimStockLayer` without a playhead, in the window's simulation worker. Budget as PW10: first frame ≤ 1 s for a typical setup.
+- **Limits.** Side setups are not in the start stock (a Z-dexel, chip **Side setups**); tilted setups use the tri-dexel truth as today (`tilt-truth.ts`). Both stay as they are until the stock model carries side work ([stock-model.md](../architecture/stock-model.md)).
+
+## UI rules
+
+- [ui.md](../conventions/ui.md): serious desktop CAD look, neutral chrome, the accent only for the current pass's highlight; no sentences on screen, each group's help under its (i) with More › to the help article [`plan/plan-simulation`](../../src/core/help/articles/plan/plan-simulation.md) (updated by each slice).
+- Controls from the shared kit (`Switch`, `SegmentedControl`, `IconButton`, `Tooltip`); every control has its tooltip and accessible name; axe on the panel.
+- Motion: the panel slides in with the Simulation view (`--motion-base`, none under reduced motion); Now/Next rows cross-fade when they change, not per frame.
+- Cost: the panel reads the playhead at the bar's rate; Now/Next change only at a unit boundary, so a frame of play re-renders nothing in the panel but the times.
+
+## Agent API
+
+None: view state only (scope, switches, stock choice). tools/list is unchanged.
+
+## Questions for the user
+
+| #    | Question                             | Options (recommended first)                                                                                                                        |
+| ---- | ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| SVQ1 | "Stock as already cut" where?        | (a) the Simulation view's **Cut so far / Raw** and a **cut so far** toggle in the 3D view for the selected operation; (b) the Simulation view only |
+| SVQ2 | A scope with tool changes            | (a) add **Setup** now (one frame, the engine as is); a whole-plan scope across setup changes later; (b) Setup and Plan now                         |
+| SVQ3 | A tool with no holder known anywhere | (a) no nut for any such tool, a **No holder** tag in the Tool row (even, nothing invented); (b) a default ER20 nut for every tool                  |
+| SVQ4 | Where the panel sits                 | (a) floating on the canvas's left in Simulation, collapsible; (b) a tab of the Plan dock                                                           |
+
+## Slices
+
+| Slice | What                                                                                                     | Tests                                                                                                      |
+| ----- | -------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| SV1   | DF887 (no holder ghost in Simulation) and DF888 (the unit's own tool and stickout, even holder per SVQ3) | Unit: every unit of the fixture plans gets its tool's shape; renderer: one tool in the scene while playing |
+| SV2   | Setup scope; tool-change marks on the scrubber; `PageUp`/`PageDown` jumps                                | Job: units and changes of a two-tool setup; renderer: marks and jumps; e2e hidden                          |
+| SV3   | The panel: Tool and Pass Now/Next, click to seek, stickout in the Tool row                               | Renderer: rows at boundaries, seek; axe; e2e hidden with captures light and dark                           |
+| SV4   | Show group: the switches, toolpath ahead/behind split, part ghost                                        | Renderer: each switch hides its object; remembered                                                         |
+| SV5   | Stock group: Cut so far / Raw; with SVQ1 (a), the 3D view's cut-so-far toggle                            | Core: raw start = blank; 3D view stock equals the simulation's start for the same operation; perf ≤ 1 s    |
