@@ -161,9 +161,13 @@ test('SM-10e: a plane in Design, its pocket in a tilted setup, the stock after i
   await page.getByRole('menuitem', { name: 'Plane' }).click()
   const planeInspector = inspector.locator('[data-plane-inspector]')
   await expect(planeInspector).toBeVisible()
-  await expect(planeInspector.locator('[data-plane-readout]')).toHaveText('Top · 15° · Front edge')
+  await expect(planeInspector.locator('[data-plane-readout]')).toHaveText(
+    'Top · 15° · falls toward back',
+  )
   await setField(planeInspector, 'Angle', '12')
-  await expect(planeInspector.locator('[data-plane-readout]')).toHaveText('Top · 12° · Front edge')
+  await expect(planeInspector.locator('[data-plane-readout]')).toHaveText(
+    'Top · 12° · falls toward back',
+  )
   await expect(navigator.locator('[data-plane-row]')).toHaveCount(1)
   await expect(viewport.getByTestId('plane-angle-chip')).toHaveText('12°')
   // a pocket on the plane (positions on it), one on the top

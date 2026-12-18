@@ -1,6 +1,6 @@
-// The plane inspector (stock model SM-10e): a selected user plane's name, its base face, the hinge
-// edge it turns about (named by the side of the part it lies on) and its angle, each one
-// `design.plane.set` (one undo step); the buttons that put a facing, a pocket or a drilling on it;
+// The plane inspector (stock model SM-10e): a selected user plane's name, its base face, the edge
+// it falls toward (DF890: the hinge's opposite, named by the side of the part it lies on) and its
+// angle, each one `design.plane.set` (one undo step); the buttons that put a facing, a pocket or a drilling on it;
 // Remove (disabled with the reason while operations stand on it). Help under (i).
 // Doc: docs/architecture/stock-model.md#sm-10e-implemented, docs/conventions/ui.md#panels-and-inspectors
 import { useState } from 'react'
@@ -31,7 +31,7 @@ import { faceOf } from './face-selection'
 import { defaultUnit, quantityOf, type DesignPart } from './model'
 import { NameField } from './NameField'
 import { placeErrors, refusalText, type FieldError } from './OperationFields'
-import { planeReadout, hingeLabel } from './plane-view'
+import { hingeLabel, planeReadout, towardOf } from './plane-view'
 import { planeUsers } from './PlanesGroup'
 import type { AddOperation } from './useAddOperation'
 import { useCommand, useDesignSelection } from './useDesign'
@@ -121,13 +121,14 @@ export function PlaneInspector({
             />
           </Field>
         </div>
-        <div data-plane-field="hinge">
-          <Field label={p.hinge} messages={messagesAt('hinge')} info={p.tips.hinge}>
+        {/* DF890: the edge it falls toward; the command stores the opposite hinge */}
+        <div data-plane-field="toward">
+          <Field label={p.toward} messages={messagesAt('toward')} info={p.tips.toward}>
             <Select
               options={PLANE_HINGES.map((h) => ({ value: h, label: hingeLabel(plane.face, h) }))}
-              value={plane.hinge}
+              value={towardOf(plane)}
               onValueChange={(v) => {
-                if (v !== plane.hinge) void update({ hinge: v }, 'hinge')
+                if (v !== towardOf(plane)) void update({ toward: v }, 'toward')
               }}
             />
           </Field>

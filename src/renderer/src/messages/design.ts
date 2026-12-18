@@ -2432,7 +2432,8 @@ export const designMessages = {
     describe:
       'A stock face tilted about one of its edges, cut in a tilted setup on a fixture (3+2).',
     face: 'Face',
-    hinge: 'Hinge edge',
+    /** DF890: the edge the plane goes down toward (the hinge's opposite; the record keeps the hinge). */
+    toward: 'Falls toward',
     angle: 'Angle',
     /** An edge named by the side of the part it lies on. */
     edge: (side: Direction) =>
@@ -2444,9 +2445,15 @@ export const designMessages = {
         '+y': 'Back edge',
         '-x': 'Left edge',
       })[side],
-    /** The row's and the header's read-out, the face named first: "Front · 15° · Top edge" (DF306). */
-    readout: (face: string, angle: string, edge: string) =>
-      `${face.charAt(0).toUpperCase()}${face.slice(1)} · ${angle} · ${edge}`,
+    /** DF890: the read-out's fall, by the part side of the edge it falls toward ("falls toward back"). */
+    fallsToward: (side: Direction) =>
+      `falls toward ${({ '+z': 'top', '-z': 'bottom', '-y': 'front', '+x': 'right', '+y': 'back', '-x': 'left' } as const)[side]}`,
+    /**
+     * The row's and the header's read-out, the face named first (DF306), then the fall (DF890):
+     * "Bottom · 45° · falls toward back".
+     */
+    readout: (face: string, angle: string, fall: string) =>
+      `${face.charAt(0).toUpperCase()}${face.slice(1)} · ${angle} · ${fall}`,
     remove: 'Remove plane',
     removed: (name: string) => `${name} removed`,
     /** Add's reason for kinds a plane does not take (a label: why it is disabled). */
@@ -2463,8 +2470,8 @@ export const designMessages = {
         what: 'The stock face the plane tilts from.',
         more: at('face', 'planes'),
       },
-      hinge: {
-        what: 'The edge of that face the plane turns about; it stays on the plane, the far side goes into the stock.',
+      toward: {
+        what: 'The edge the plane goes down toward. The opposite edge stays on the face; a sloped floor on the plane falls the same way.',
         more: at('face', 'planes'),
       },
       angle: {
@@ -2479,7 +2486,7 @@ export const designMessages = {
         more: at('slope', 'sloped-floor'),
       },
       slopePlane: {
-        what: 'The plane the floor is parallel to: its angle, and the edge it falls away from. Depth is read at the floor’s shallowest point.',
+        what: 'The plane the floor is parallel to: its angle, and the edge it falls toward. Depth is read at the floor’s shallowest point.',
         more: at('slope', 'sloped-floor'),
       },
     } satisfies Record<string, HelpTip>,
@@ -2491,8 +2498,8 @@ export const designMessages = {
     newPlane: 'New plane',
     editPlane: 'Edit plane',
     /** The viewport's text summary. */
-    summary: (name: string, face: string, angle: string, edge: string) =>
-      `${name}: the ${face} tilted ${angle} about its ${edge.toLowerCase()}, shown translucent.`,
+    summary: (name: string, face: string, angle: string, fall: string) =>
+      `${name}: the ${face} tilted ${angle}, ${fall}, shown translucent.`,
   },
 
   /**

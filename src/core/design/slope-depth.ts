@@ -132,3 +132,32 @@ export function fittingSlopeAngle(
   const angle = Math.floor((Math.atan(Math.max(0, room) / span) * 180) / Math.PI)
   return Math.max(1, Math.min(NEW_SLOPE_ANGLE, angle))
 }
+
+/**
+ * DF890 (PP3): the stock edge of the operation's face its region lies nearest (face frame:
+ * `uMin` left … `vMax` back, as a plane's hinge), the edge a new plane of its sloped floor falls
+ * toward; undefined when two edges are as near (a centred region, a whole-face facing) or the
+ * region or `on` is not known here: the new plane keeps the default hinge.
+ * Doc: docs/plans/proposal-plane-placement.md#a-new-slopes-plane-falls-toward-its-edge
+ */
+export function nearestEdge(
+  op: Sloping,
+  table: SurfaceTable,
+  stock: Stock,
+): PlaneHinge | undefined {
+  const on = table.get(op.on).unwrapOr(undefined as unknown as SurfaceEntry)
+  if (on === undefined) return undefined
+  const face = faceOf(on, stock)
+  const u = slopeRange(op, 'uMin', face)
+  const v = slopeRange(op, 'vMin', face)
+  if (u === undefined || v === undefined) return undefined
+  const gaps: [PlaneHinge, number][] = [
+    ['uMin', u[0]],
+    ['uMax', face.length - u[1]],
+    ['vMin', v[0]],
+    ['vMax', face.width - v[1]],
+  ]
+  const least = Math.min(...gaps.map((g) => g[1]))
+  const at = gaps.filter((g) => g[1] - least < 1e-6)
+  return at.length === 1 ? at[0]![0] : undefined
+}

@@ -97,6 +97,7 @@ import {
   LINE_PATHS_MAX,
   SurfaceIdSchema,
   type OperationKind,
+  UserPlaneDtoSchema,
 } from './part.dto'
 import { checkReferences, recalculate, STOCK_TOP, SurfaceTable } from './surfaces'
 import { checkOperations, operationIssues } from './validate'
@@ -118,7 +119,7 @@ import { cutEdgeLoops, toGeometryInput } from './geometry-input'
 import { parameterChecks, tabWidths } from '../geometry/dfm'
 import { localStock } from '../geometry/face'
 import { FEWEST_TABS, fittingTabs, slotCovers } from '../geometry/tab-gaps'
-import { PLANE_ID_PATTERN } from '../geometry/plane'
+import { oppositeEdge, PLANE_HINGES, PLANE_ID_PATTERN } from '../geometry/plane'
 import { Tool } from '../library/tool'
 import { reanchor, shapeCentre, type Extents } from './anchor'
 import type { Region2dPort } from '../geometry/2d/port'
@@ -2566,11 +2567,27 @@ const partList = defineQuery({
   },
 })
 
+/**
+ * DF890: the part as `design.part.get` gives it: each plane carries `toward` (the edge it falls
+ * toward, the hinge's opposite) beside the stored `hinge`. Not stored; a part read back drops it.
+ * Doc: docs/plans/proposal-plane-placement.md#agent-api
+ */
+const PartGetDtoSchema = PartDtoSchema.extend({
+  planes: z.array(UserPlaneDtoSchema.extend({ toward: z.enum(PLANE_HINGES) })).optional(),
+})
+
+const withToward = (part: PartDTO): z.output<typeof PartGetDtoSchema> => {
+  const { planes, ...rest } = part
+  return planes === undefined
+    ? rest
+    : { ...rest, planes: planes.map((p) => ({ ...p, toward: oppositeEdge(p.hinge) })) }
+}
+
 const partGet = defineQuery({
   name: 'design.part.get',
   summary: 'Get a part with its operations and its stock snapshot.',
   args: z.object(PartArg),
-  result: z.object({ part: PartDtoSchema, stock: SnapshotDtoSchema }),
+  result: z.object({ part: PartGetDtoSchema, stock: SnapshotDtoSchema }),
   run(doc, args) {
     const part = Object.hasOwn(doc.parts, args.partId) ? doc.parts[args.partId] : undefined
     if (part === undefined) return unknownPart(args.partId, 'design.part.get')
@@ -2579,7 +2596,7 @@ const partGet = defineQuery({
       return fail('input.malformed', `stock snapshot ${part.stock} is missing`, {
         where: 'design.part.get',
       })
-    return Ok({ part, stock })
+    return Ok({ part: withToward(part), stock })
   },
 })
 
