@@ -65,13 +65,6 @@ export interface ModePanelProps {
   onMode: (mode: AppMode) => void
 }
 
-const NavigatorIcon = (
-  <svg viewBox="0 0 16 16" aria-hidden="true">
-    <rect x="2.5" y="3.5" width="11" height="9" rx="2" />
-    <path data-accent="" d="M5.5 8h5M8 5.5v5" />
-  </svg>
-)
-
 export function ModeNavigator({ mode, doc, onMode }: ModePanelProps): React.JSX.Element {
   const title = shellMessages.modes[mode]
   // run mode UI (3.12): without a plan it is manual control (DF31), also without a project (DF80)
@@ -97,7 +90,7 @@ export function ModeNavigator({ mode, doc, onMode }: ModePanelProps): React.JSX.
       case 'plan':
         return parts.length === 0 ? (
           <EmptyState
-            icon={NavigatorIcon}
+            icon={<Icon name="part-new" />}
             title={m.plan.noPart.title}
             description={m.plan.noPart.description}
             action={{

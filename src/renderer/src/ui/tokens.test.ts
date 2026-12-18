@@ -116,6 +116,7 @@ const SHARED = [
   ...['xs', 'sm', 'md', 'lg', 'full'].map((s) => `--radius-${s}`),
   '--control-sm',
   '--control-md',
+  '--control-row',
   '--control-lg',
   '--target-run',
   ...['sm', 'md', 'lg', 'xl'].map((s) => `--icon-${s}`),
@@ -315,6 +316,16 @@ describe('tokens.css', () => {
   it('keeps the Run pointer target at 44 px whatever the root font', () => {
     expect(shared.get('--target-run')).toBe('44px')
   })
+
+  // UI audit 2026-12-08 #18 (DF391): menu and list rows take the row token, not a 26 px literal
+  it.each(['./Menu/Menu.module.css', './Select/Select.module.css'])(
+    '%s sizes its rows with --control-row',
+    (path) => {
+      const src = readFileSync(new URL(path, import.meta.url), 'utf8')
+      expect(src).not.toMatch(/\b26px/)
+      expect(src).toMatch(/height: var\(--control-row\)/)
+    },
+  )
 
   it.each([
     ['OS', find(':root', '@media (prefers-reduced-motion: reduce)')],

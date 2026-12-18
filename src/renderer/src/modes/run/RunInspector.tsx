@@ -74,14 +74,6 @@ import styles from './Run.module.css'
 
 const m = runMessages.progress
 
-/** The run section's empty-state icon: a program sheet with the run arrow in the accent. */
-const RunIcon = (
-  <svg viewBox="0 0 16 16" aria-hidden="true">
-    <rect x="2.5" y="2.5" width="11" height="11" rx="2" />
-    <path data-accent="" d="M6.5 5.5v5l4-2.5z" />
-  </svg>
-)
-
 /**
  * DF129 RC6 (Q171): the Position header's menu, "The machine lost power…" while connected, homed
  * and idle: confirmed, then the position counts as lost (home before moving). The dialog opens
@@ -447,7 +439,7 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
           ) : null}
           {job === undefined && doc === undefined && file === undefined ? (
             <EmptyState
-              icon={RunIcon}
+              icon={<Icon name="program" />}
               title={m.noProject.title}
               description={m.noProject.description}
               headingLevel={4}
