@@ -3,12 +3,15 @@
 // depth test, as the section lies inside the stock), its hinge edge drawn heavier, and, on the
 // selected plane, the angle's dimension (the base face's line, the arc to the plane, the angle
 // chip in the measure tool's style). A click on a plane selects it (or picks it as On); the
-// navigator's Planes rows select it too. SM-10f: the plane's border (its outline and hinge edge,
+// navigator's Planes rows select it too. DF890: a plane sloped floors use is drawn through a slope
+// (`plane-sheets.ts`), its start line that floor's shallowest line, and the selected or hovered
+// plane carries a fall arrow down it. SM-10f: the plane's border (its outline and hinge edge,
 // a few pixels wide) is picked through the part, as it is drawn over it: a hit on it comes before
 // any face (the CAD datum-plane habit), and hovering it lights the plane; the fill is picked
 // where nothing lies in front of it. Fades in with the construction surfaces' fade (at once under
 // reduced motion).
-// Doc: docs/architecture/stock-model.md#sm-10e-implemented, #sm-10f-implemented
+// Doc: docs/architecture/stock-model.md#sm-10e-implemented, #sm-10f-implemented,
+// docs/plans/proposal-plane-placement.md#draw-it-through-its-slope
 import { Html, Line } from '@react-three/drei'
 import { useThree, type ThreeEvent } from '@react-three/fiber'
 import { useEffect, useMemo, useRef } from 'react'
@@ -34,11 +37,18 @@ import styles from './Viewport.module.css'
 /** One plane as the viewport draws it (part frame, mm): `plane-view.ts` builds it. */
 export interface PlaneView {
   readonly id: string
+  /** DF890: unique per drawn sheet (a plane drawn through several slopes). */
+  readonly key: string
+  /** DF890: drawn from its hinge or through a sloped floor (`data-plane-sheets`). */
+  readonly through: 'hinge' | 'slope'
   readonly outline: readonly Vec3[]
   readonly fill: Float32Array
+  /** The start line: the hinge edge, or the slope's shallowest line. */
   readonly hinge: readonly [Vec3, Vec3]
   readonly arc: readonly Vec3[]
   readonly leg: readonly [Vec3, Vec3]
+  /** DF890: the fall arrow (shaft, head), on the selected or hovered plane. */
+  readonly fall: { readonly shaft: readonly [Vec3, Vec3]; readonly head: readonly Vec3[] }
   readonly labelAt: Vec3
   readonly label: string
   readonly normal: Vec3
@@ -80,7 +90,8 @@ export function PlaneLayer({
   onClick: (target: SurfaceTarget, event: ThreeEvent<MouseEvent>) => void
 }): React.JSX.Element {
   const group = useRef<Group>(null)
-  const key = planes.map((p) => p.id).join('\n')
+  // DF890: a sheet moved to another slope fades in again there
+  const key = planes.map((p) => p.key).join('\n')
   useFadeIn(key, reducedMotion, (t) => {
     group.current?.traverse((o) => {
       const m = (o as { material?: Material }).material
@@ -94,7 +105,7 @@ export function PlaneLayer({
     <group ref={group} userData={{ planes: true }}>
       {planes.map((p) => (
         <Plane
-          key={p.id}
+          key={p.key}
           plane={p}
           palette={palette}
           hot={p.id === hovered}
@@ -196,6 +207,27 @@ function Plane({
         renderOrder={5}
         raycast={noRaycast}
       />
+      {/* DF890: the fall arrow, down the plane toward the edge it falls toward */}
+      {plane.selected || hot ? (
+        <group userData={{ planeFall: plane.id }}>
+          <Line
+            points={plane.fall.shaft.map(xyz)}
+            color={accent}
+            lineWidth={2}
+            depthTest={false}
+            renderOrder={6}
+            raycast={noRaycast}
+          />
+          <Line
+            points={plane.fall.head.map(xyz)}
+            color={accent}
+            lineWidth={2}
+            depthTest={false}
+            renderOrder={6}
+            raycast={noRaycast}
+          />
+        </group>
+      ) : null}
       {plane.selected ? (
         <group userData={{ planeAngle: true }}>
           <Line

@@ -1178,6 +1178,12 @@ export function Viewport({
       data-coordinates={coordOn ? coordContext.frame : undefined}
       data-hover={hovered && (!pick || pick.eligible.has(hovered.surface)) ? '' : undefined}
       data-posed={pose ? '' : undefined}
+      // DF890: how each drawn plane sheet lies ("plane1@slope": through a sloped floor)
+      data-plane-sheets={
+        planes && planes.length > 0
+          ? [...new Set(planes.map((p) => `${p.id}@${p.through}`))].join(' ')
+          : undefined
+      }
       // DF560: the part direction that points up in the posed scene ("-z" for a bottom setup)
       data-pose-up={pose ? poseUp(pose) : undefined}
       // the run scene for tests (DF129 RC6): segments drawn, how many dimmed as done, the ghost

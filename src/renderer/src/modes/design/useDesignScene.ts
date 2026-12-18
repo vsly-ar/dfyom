@@ -54,7 +54,8 @@ import { isSelectedOwner } from '../../viewport/colours'
 import { useSplitScene } from './useSplitScene'
 import { slotDimension } from './slot-dimension'
 import { constructionOverlays } from './construction-view'
-import { angleText, fallText, planeAngle, planeOverlay } from './plane-view'
+import { angleText, fallText, planeAngle, planeOverlays } from './plane-view'
+import { shownSheets, slopeSheets } from './plane-sheets'
 import { instanceId, instanceOfOperation } from './clones-view'
 import {
   useDesignEvaluation,
@@ -330,15 +331,23 @@ export function useDesignScene(): SceneProps {
       labels: designMessages.inspector.frameAxes,
     }
   }, [faceId, part])
-  // SM-10e: the part's planes, translucent; the selected one with its angle
+  // SM-10e: the part's planes, translucent; the selected one with its angle. DF890: a plane sloped
+  // floors use is drawn through a slope (the selected one's, else the first; all of the selected
+  // plane's, up to 4)
   const planes = useMemo(() => {
     const size = part === undefined ? undefined : stockSizeOf(part)
-    if (size === undefined || (part?.dto.planes ?? []).length === 0) return null
-    return (part?.dto.planes ?? []).flatMap((p) => {
-      const o = planeOverlay(p, size, faceId === p.id)
-      return o === undefined ? [] : [o]
-    })
-  }, [part, faceId])
+    if (part === undefined || size === undefined || (part.dto.planes ?? []).length === 0)
+      return null
+    const sheets = slopeSheets(part, port)
+    return (part.dto.planes ?? []).flatMap((p) =>
+      planeOverlays(
+        p,
+        size,
+        faceId === p.id,
+        shownSheets(sheets.get(p.id) ?? [], shown, faceId === p.id),
+      ),
+    )
+  }, [part, faceId, port, shown])
   const selectedPlane = part?.dto.planes?.find((p) => p.id === faceId)
   const selectedDto = part?.dto.operations.find((o) => o.id === shown)
   const tabs = useTabMarkers(part, selectedDto)

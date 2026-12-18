@@ -126,6 +126,68 @@ export function planeSection(
 }
 
 /**
+ * DF890: the plane's section of the stock at a signed `offset` along its normal (plane frame:
+ * w = offset, u and v as the plane's): the stock box clipped by that plane, a convex polygon of
+ * 3–6 corners counter-clockwise about `n`, float64; empty when the plane misses the stock. At
+ * offset 0 its corners are `planeSection`'s rectangle. A sloped floor's sheet is drawn through it.
+ * Doc: docs/plans/proposal-plane-placement.md#draw-it-through-its-slope
+ */
+export function planeSectionAt(
+  plane: PlaneGeometry,
+  stock: StockSize,
+  offset: number,
+): readonly Vec2[] {
+  return sectionPolygon(planeFrame(plane, stock), stock, offset)
+}
+
+/** The stock box cut by the plane w = `offset` of `frame`, as its (u, v) polygon (CCW). */
+export function sectionPolygon(frame: Placement, stock: StockSize, offset: number): Vec2[] {
+  const corners: Vec3[] = []
+  for (const x of [0, stock.length])
+    for (const y of [0, stock.width])
+      for (const z of [-stock.thickness, 0]) corners.push(unapplyPlacement(frame, [x, y, z]))
+  const scale = Math.max(stock.length, stock.width, stock.thickness, 1)
+  const eps = 1e-9 * scale
+  const at: Vec2[] = []
+  const w = (c: Vec3) => c[2] - offset
+  for (const c of corners) if (Math.abs(w(c)) <= eps) at.push([c[0], c[1]])
+  for (let a = 0; a < 8; a++)
+    for (let b = a + 1; b < 8; b++) {
+      if ([1, 2, 4].every((bit) => (a ^ b) !== bit)) continue
+      const p = corners[a]!
+      const q = corners[b]!
+      const wp = w(p)
+      const wq = w(q)
+      if ((wp < -eps && wq > eps) || (wp > eps && wq < -eps)) {
+        const t = wp / (wp - wq)
+        at.push([p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])])
+      }
+    }
+  // one point per corner (a box vertex on the plane is met by three edges)
+  const pts: Vec2[] = []
+  for (const p of at)
+    if (!pts.some((q) => Math.abs(q[0] - p[0]) <= eps && Math.abs(q[1] - p[1]) <= eps)) pts.push(p)
+  if (pts.length < 3) return []
+  const cu = pts.reduce((s, p) => s + p[0], 0) / pts.length
+  const cv = pts.reduce((s, p) => s + p[1], 0) / pts.length
+  return pts.sort((p, q) => Math.atan2(p[1] - cv, p[0] - cu) - Math.atan2(q[1] - cv, q[0] - cu))
+}
+
+/**
+ * DF890: where a sloped floor lies along its plane's normal (mm, plane frame w): the floor
+ * `slope` (in the base face's frame, `slope.ts` `SlopeFloor`) is parallel to the plane, so every
+ * point of it has this w. The sheet drawn through a slope is `planeSectionAt` at it.
+ */
+export function slopeOffset(
+  plane: PlaneGeometry,
+  stock: StockSize,
+  slope: { readonly z0: number },
+): number {
+  const p = applyPlacement(faceFrame(plane.face, stock), [0, 0, slope.z0])
+  return unapplyPlacement(planeFrame(plane, stock), p)[2]
+}
+
+/**
  * The stock's section by the plane w = 0 of `frame`, as the box of its (u, v), and the deepest
  * material below the plane (−w): general, from the frame alone (the box's edges cut by the plane).
  */
