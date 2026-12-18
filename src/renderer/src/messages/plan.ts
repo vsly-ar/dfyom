@@ -1492,6 +1492,8 @@ export const planMessages = {
     /** RL10: a feed's short notes (with their fix); `lockedHint`, `unresolvedHint` their (i). */
     entered: (recommended: string) => `Entered · recommended ${recommended}`,
     useRecommended: (value: string) => `Use ${value}`,
+    /** DF897: the visible label of `useRecommended` beside `entered`, which names the value. */
+    use: 'Use',
     locked: 'Locked',
     lockedHint: 'Locked: the other values follow it.',
     reset: 'Reset',

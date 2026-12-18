@@ -743,35 +743,49 @@
 }
 
 .setupFacts {
+  /* DF898: the setup's Overview read-outs as property-grid rows, in the Field's columns (the
+     label column the inspector sizes, the lock column, the value; Field.module.css) */
   display: grid;
-  grid-template-columns: var(--icon-xl) minmax(0, 1fr);
-  gap: var(--space-3);
-  align-items: start;
+  grid-template-columns: var(--field-label-width, 9.5rem) 20px minmax(0, 1fr);
+  gap: 4px 6px;
+  margin: 0;
 }
 
-.dirIconLg {
+.setupFacts dt {
+  grid-column: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: var(--control-sm);
+  color: var(--text-muted);
+}
+
+.setupFacts dt > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.setupFacts dd {
+  grid-column: 3;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+  min-height: var(--control-sm);
+  margin: 0;
+  color: var(--text);
+}
+
+/* the up face's drawing: a Field illustration's size, overhanging the row instead of growing it */
+.dirIcon {
+  flex: none;
   width: var(--icon-xl);
   height: var(--icon-xl);
+  margin-block: calc((var(--control-sm) - var(--icon-xl)) / 2);
   color: var(--text-muted);
-}
-
-.facts {
-  display: grid;
-  gap: var(--space-1);
-  margin: 0;
-  font-size: var(--text-sm);
-  line-height: var(--lh-sm);
-}
-
-.facts dt {
-  font-size: var(--text-xs);
-  line-height: var(--lh-xs);
-  color: var(--text-muted);
-}
-
-.facts dd {
-  margin: 0 0 var(--space-1);
-  color: var(--text);
 }
 
 /* DF228: an Overview value with its sentence behind an (i) */

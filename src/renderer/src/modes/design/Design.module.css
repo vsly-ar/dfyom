@@ -930,14 +930,26 @@
 /* the On field: its select and notes full width like every other control, the pick toggle at
    the end of its title row (design review R16: a grid column for the button left the select and
    its note box about 26 px short) */
+/* the On field and its pick button: in the property grid (label | value) the button follows the
+   value on its row, so it never lies over the select's chevron (CI 50267978460: the chevron took
+   its clicks); with the label above (a narrow list) it sits at the label row's end */
 .onRow {
   position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px;
+  align-items: start;
 }
 
-.pickButton {
-  position: absolute;
-  top: 0;
-  right: 0;
+@container (max-width: 20rem) {
+  .onRow {
+    display: block;
+  }
+  .pickButton {
+    position: absolute;
+    top: 0;
+    right: 0;
+  }
 }
 
 .statusSlot {

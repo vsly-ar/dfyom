@@ -760,20 +760,29 @@ describe('Plan mode', () => {
     await t.user.click(t.rows()[0]!)
     const insp = t.inspector()
     await within(insp).findByRole('heading', { name: 'Facing 1' })
-    // RL10: short notes; the sentences are the Tool field's (i)
+    // RL10: short notes; the sentences are the Tool group's (i) and the picker's description
+    // (DF896: the picker spans the group, its (i) is the group's)
     expect(await within(insp).findByText('Design tool changed')).toBeVisible()
-    expect(await within(insp).findByText(/^From the design’s tool field\./)).toBeInTheDocument()
-    expect(
-      await within(insp).findByText(/The design’s tool field changed since this plan was made\./),
-    ).toBeInTheDocument()
+    const picker = within(insp).getByRole('combobox', { name: 'Tool' })
+    await waitFor(() =>
+      expect(picker).toHaveAccessibleDescription(/From the design’s tool field\./),
+    )
+    expect(picker).toHaveAccessibleDescription(
+      /The design’s tool field changed since this plan was made\./,
+    )
+    expect(within(insp).getByRole('region', { name: 'Tool' })).toHaveAccessibleDescription(
+      /^From the design’s tool field\./,
+    )
+    // the sentences render once, under the group's (i) (golden path: getByText is strict)
+    expect(within(insp).getAllByText(/^From the design’s tool field\./)).toHaveLength(1)
     // a tool chosen in the plan is kept
     await t.user.click(within(insp).getByRole('combobox', { name: 'Tool' }))
     await t.user.click(await screen.findByRole('option', { name: /^Flat 4/ }))
-    expect(
-      await within(insp).findByText(
-        'Chosen in this plan. The design’s tool field changed. This plan keeps the tool chosen here.',
+    await waitFor(() =>
+      expect(within(insp).getByRole('combobox', { name: 'Tool' })).toHaveAccessibleDescription(
+        /Chosen in this plan\. The design’s tool field changed\. This plan keeps the tool chosen here\./,
       ),
-    ).toBeInTheDocument()
+    )
   })
 
   it('shows an operation’s findings first in its inspector; a row’s count focuses them (DF67)', async () => {

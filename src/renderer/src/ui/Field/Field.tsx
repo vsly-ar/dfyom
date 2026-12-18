@@ -80,7 +80,18 @@ export interface FieldMessage {
    * check (it settles the value); `icon` replaces it for a fix that adds something (a plus for
    * "Add to library").
    */
-  fix?: { label: string; onApply: () => void; icon?: ReactNode; plain?: boolean }
+  fix?: {
+    label: string
+    onApply: () => void
+    icon?: ReactNode
+    plain?: boolean
+    /**
+     * DF897: a shorter visible label where the message's text already names the value ("Use"
+     * after "Entered · recommended 1.445 mm"), so the message keeps one row; `label` stays the
+     * button's accessible name and its tooltip.
+     */
+    short?: string
+  }
   /**
    * A second, plain action after the fix (e.g. "Add to library" beside "Use wexme 1/4″ 1F"):
    * shown only with a `fix`, on a non-error message.
@@ -153,6 +164,11 @@ export interface FieldProps {
    */
   info?: TipContent
   /**
+   * The id of `info`'s text when another element renders it (a full-width field's group, DF896):
+   * the field describes its control by it and renders no copy of its own. Not with `views`.
+   */
+  infoId?: string
+  /**
    * v0.7 PW16: the active (i)'s views (a `sketch` of what the value means from real data); with
    * `viewsId`, its stable id (`plan.param.stepover`). Needs `info` (the hover text).
    */
@@ -207,6 +223,7 @@ export function Field({
   kind = 'value',
   children,
   info,
+  infoId: infoIdProp,
   views,
   viewsId,
   code,
@@ -225,7 +242,7 @@ export function Field({
   const secondId = `${base}-second`
   const moreId = `${base}-more`
   const lockReasonId = `${base}-lock-reason`
-  const infoId = `${base}-info`
+  const infoId = infoIdProp ?? `${base}-info`
   const tagId = `${base}-tag`
   const labelTextId = `${base}-label`
   const host = useInfoSlotHost()
@@ -316,7 +333,8 @@ export function Field({
     return () => clearTimeout(t)
   }, [infoFocus])
   const focusHandlers =
-    info === undefined
+    // a full-width field's (i) is its group's (DF181, DF896): no tip of its own on focus
+    info === undefined || layout === 'full'
       ? {}
       : {
           onFocus: (e: React.FocusEvent<HTMLDivElement>) => {
@@ -426,7 +444,7 @@ export function Field({
                 {info}
               </ActiveInfo>
             </InfoSlot>
-          ) : tip !== undefined ? (
+          ) : tip !== undefined && layout !== 'full' ? (
             <Tooltip
               content={
                 infoFocus && labelClipped && typeof label === 'string' ? (
@@ -462,7 +480,7 @@ export function Field({
             </Tooltip>
           ) : null}
         </label>
-        {tip !== undefined && !active ? (
+        {tip !== undefined && !active && infoIdProp === undefined ? (
           <span id={infoId} hidden>
             {tip.text}
           </span>
@@ -525,14 +543,7 @@ export function Field({
                             {primary.fix.label}
                           </Button>
                         ) : (
-                          <Button
-                            size="sm"
-                            variant="primary"
-                            icon={primary.fix.icon ?? <Icon name="check" />}
-                            onClick={primary.fix.onApply}
-                          >
-                            {primary.fix.label}
-                          </Button>
+                          <FixButton fix={primary.fix} />
                         )
                       ) : null}
                       {primary.fix && primary.alternative && primary.severity !== 'error' ? (
@@ -620,6 +631,22 @@ export function Field({
       </div>
     </>
   )
+}
+
+/** A warning's or note's fix: the suggested action (primary, a check); DF897: its short label. */
+function FixButton({ fix }: { fix: NonNullable<FieldMessage['fix']> }): React.JSX.Element {
+  const button = (
+    <Button
+      size="sm"
+      variant="primary"
+      icon={fix.icon ?? <Icon name="check" />}
+      onClick={fix.onApply}
+      {...(fix.short === undefined ? {} : { 'aria-label': fix.label })}
+    >
+      {fix.short ?? fix.label}
+    </Button>
+  )
+  return fix.short === undefined ? button : <Tooltip content={fix.label}>{button}</Tooltip>
 }
 
 /**

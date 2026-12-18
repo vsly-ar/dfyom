@@ -18,6 +18,30 @@ const note: FieldMessage = { id: 'rec', severity: 'note', text: 'Recommended 0.6
 const agent: FieldMessage = { id: 'agent', severity: 'info', text: 'Changed by agent 2 min ago' }
 
 describe('Field', () => {
+  it('DF897: a fix with a short label shows it; its full label stays the name', async () => {
+    const onApply = vi.fn()
+    renderUi(
+      <Field
+        label="Stepdown"
+        messages={[
+          {
+            id: 'source',
+            severity: 'note',
+            text: 'Entered · recommended 1.445 mm',
+            fix: { label: 'Use 1.445 mm', short: 'Use', onApply },
+          },
+        ]}
+      >
+        <input defaultValue="2.13" />
+      </Field>,
+    )
+    const use = screen.getByRole('button', { name: 'Use 1.445 mm' })
+    expect(use).toHaveTextContent(/^Use$/)
+    use.click()
+    expect(onApply).toHaveBeenCalledOnce()
+    await expectNoAxeViolations()
+  })
+
   it('full layout (DF181): marks the field, keeps the label and the messages for the control', async () => {
     renderUi(
       <Field label="Depth" layout="full" messages={[soft]}>

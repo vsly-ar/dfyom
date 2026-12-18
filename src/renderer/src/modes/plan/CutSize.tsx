@@ -56,7 +56,10 @@ export function CutSizeLine({
   if (rows.length === 0 && !named) return null
   return (
     <Field label={m.label} kind="toggle" readOnly info={m.tip}>
-      <div className={styles['cutSize']} data-testid="cut-size">
+      {/* a toggle Field keeps its control at its own width; the read-out and Measured… fill the
+          property grid's value column instead and wrap there (CI 50267978460: "Measured…" ended
+          8 px past the 24 rem inspector) */}
+      <div className={styles['cutSize']} data-testid="cut-size" style={{ flex: '1 1 auto' }}>
         <span className={styles['cutSizeValues']}>
           {rows.length === 0 ? (
             <span>{current === 0 ? m.drawn : m.named(signed(current / 2, units))}</span>

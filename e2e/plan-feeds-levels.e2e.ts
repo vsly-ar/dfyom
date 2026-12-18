@@ -142,10 +142,13 @@ async function wrappedLabels(scope: Locator): Promise<string[]> {
         clientWidth: number
         getBoundingClientRect(): { height: number; width: number }
         querySelector(s: string): Box | null
+        closest(s: string): Box | null
       }
       const label = l as unknown as Box
       const text = label.querySelector('[data-label-text]')!
       if (label.getBoundingClientRect().width === 0) return []
+      // a full-width field's label is visually hidden (DF181; the Tool picker, DF896)
+      if (label.closest('[data-layout="full"]') !== null) return []
       const name = (label.textContent ?? '').trim()
       const inner = text.querySelector('span') ?? text
       // one line: the text's box is one line high; whole: nothing clipped

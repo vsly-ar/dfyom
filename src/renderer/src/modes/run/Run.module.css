@@ -25,6 +25,22 @@
   padding: var(--space-3);
 }
 
+/* DF895 (since DF383's 44 px machine rows the navigator outgrew an ~870 px window and the jog
+   pad began below the fold): the Jog section sticks to the panel's bottom edge while the sections
+   above it scroll under it, on the panel's background with a hairline above; scrolled to the end
+   it sits in its place, the safety panels after it. It never moves when they come and go (DF34):
+   content added after it leaves a pinned section where it is */
+.panel > [data-run-jog] {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  margin-inline: calc(-1 * var(--space-3));
+  margin-top: calc(-1 * var(--space-2));
+  padding: var(--space-3);
+  border-top: 1px solid var(--border);
+  background: var(--bg-app);
+}
+
 /* "Connect" fits one line; a larger font wraps it rather than overflowing */
 .wrapButton {
   height: auto;
