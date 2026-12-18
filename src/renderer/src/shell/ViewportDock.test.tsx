@@ -4,7 +4,8 @@
 // layout remembered in the app settings, a hidden tab's summary, a user-initiated reveal, a tab's
 // click on a collapsed dock, and the motion order (inset after sliding up, before sliding down).
 // RL2: portal mounting (a tab's content keeps its DOM node and state across collapse, maximise
-// and another tab appearing before it) and a tab shown only at times.
+// and another tab appearing before it) and a tab shown only at times. DF690: a tab no pane shows
+// holds its run view still (no re-render per status push) and catches up when shown.
 // Doc: docs/modes/run-layout.md#33-states, #34-splitter-keys-double-click, #39-accessibility,
 // #310-motion
 // RL6: panes side by side (split menu, context-menu moves, Close pane, the pane splitter, fold and
@@ -19,6 +20,8 @@ import { createFakeBridge } from '../test/bridge'
 import { expectNoAxeViolations, renderUi } from '../test/render'
 import { createShell, ShellProvider } from './ShellContext'
 import { ViewportDock, type DockTab } from './ViewportDock'
+import { closedStatus } from '../../../core/run/service'
+import { useRun } from '../modes/run/run-store'
 
 function tabs(summary = true): DockTab[] {
   return [
@@ -410,6 +413,47 @@ describe('ViewportDock panes (DF228 RL6)', () => {
     return { ...r, bridge, layout, resize }
   }
   const lists = () => screen.getAllByRole('tablist').map((l) => l.getAttribute('aria-label'))
+
+  it('DF690: a tab no pane shows holds its run view still and catches up when shown', async () => {
+    // each tab's renders counted, with the feed it shows
+    const renders: Record<string, number> = { probing: 0, gcode: 0 }
+    function Feed({ id }: { id: string }): React.JSX.Element {
+      const feed = useRun((s) => s.status.feed)
+      renders[id]! += 1
+      return <p>{`${id} feed ${feed}`}</p>
+    }
+    const bridge = createFakeBridge()
+    const shell = createShell(bridge)
+    const list: DockTab[] = [
+      { id: 'probing', minWidthRem: 18, label: 'Probing', content: <Feed id="probing" /> },
+      {
+        id: 'gcode',
+        minWidthRem: 28,
+        notDefault: true,
+        label: 'gCode',
+        content: <Feed id="gcode" />,
+      },
+    ]
+    const r = renderUi(
+      <ShellProvider shell={shell}>
+        <main aria-label="Viewport">
+          <ViewportDock mode="run" tabs={list} />
+        </main>
+      </ShellProvider>,
+    )
+    const dock = screen.getByRole('region', { name: 'Dock' })
+    expect(within(dock).getByRole('tab', { name: 'Probing' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    const hidden = renders['gcode']!
+    for (const feed of [100, 200, 300]) act(() => bridge.emitRunStatus({ ...closedStatus(), feed }))
+    expect(within(dock).getByText('probing feed 300')).toBeVisible()
+    // the hidden gCode tab did not re-render for the pushes
+    expect(renders['gcode']).toBe(hidden)
+    await r.user.click(within(dock).getByRole('tab', { name: 'gCode' }))
+    expect(within(dock).getByText('gcode feed 300')).toBeVisible()
+  })
 
   it('shows a tab beside the pane from the split menu, announced; its content keeps its node and state', async () => {
     const t = renderPanes()

@@ -96,6 +96,7 @@ import {
   type DockState,
   type DockTabSpec,
 } from './dock-layout'
+import { DockTabShown } from './dock-tab-shown'
 import { useMediaQuery } from './hooks'
 import { useShell, useUi } from './ShellContext'
 import { REGION_ATTR } from './shortcuts'
@@ -1205,11 +1206,17 @@ export function ViewportDock({
       <span role="status" className={styles['srOnly']}>
         {said}
       </span>
-      {/* RL2: every shown tab's content, once, into its host wherever the host is placed */}
+      {/* RL2: every shown tab's content, once, into its host wherever the host is placed;
+          DF690: a tab no pane shows is told so (its run view held still) */}
       {tabs
         .filter((t) => t.hidden !== true)
         .map((t) => (
-          <Fragment key={t.id}>{createPortal(t.content, hostOf(t.id))}</Fragment>
+          <Fragment key={t.id}>
+            {createPortal(
+              <DockTabShown value={visible.has(t.id)}>{t.content}</DockTabShown>,
+              hostOf(t.id),
+            )}
+          </Fragment>
         ))}
     </section>
   )

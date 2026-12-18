@@ -5,7 +5,7 @@
 // One store per bridge, started while a component uses it.
 // Doc: docs/modes/run-v0.1.md#status, docs/conventions/ui.md#run-mode-safety-ui,
 // docs/modes/plan-v0.2.md#setup-change-in-run
-import { useEffect } from 'react'
+import { useContext, useEffect, useMemo } from 'react'
 import { useStore } from 'zustand'
 import { createStore, type StoreApi } from 'zustand/vanilla'
 import type { TimeScale } from '../../../../core/run/clock'
@@ -26,6 +26,8 @@ import type { AppErrorData } from '../../../../shared/errors/app-error'
 import type { RememberedPort } from '../../../../shared/remembered-views'
 import type { CallReply, PreloadApi, RunRecoveryAction } from '../../../../shared/preload-api'
 import { useSettings, useShell } from '../../shell/ShellContext'
+import { pacedView, type PacedView } from '../../state/paced-view'
+import { DockTabShown } from '../../shell/dock-tab-shown'
 import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
 import { activeJob, isConnected, isHeld } from './machine-state'
 import { stopAndStartNextFlag, type SkipTarget } from './run-skip'
@@ -3047,8 +3049,45 @@ export function useRunStore(): RunStore {
   return e.store
 }
 
+/**
+ * Hardening DF690: what React renders of the store, at the pace the window can afford (status
+ * pushes coalesced while the last render's cost has not passed; `paced-view.ts`). Component tests
+ * render every change at once, inside `act`.
+ */
+const views = new WeakMap<RunStore, PacedView<RunState>>()
+function viewOf(store: RunStore): PacedView<RunState> {
+  let view = views.get(store)
+  if (view === undefined) {
+    view = pacedView(store, { enabled: import.meta.env.MODE !== 'test' })
+    views.set(store, view)
+  }
+  return view
+}
+
+/**
+ * A slice of the run state for a component, re-rendered at the window's pace (DF690); actions
+ * and event handlers read the live store (`useRunStore().getState()`), never a rendered copy.
+ * Inside a dock tab no pane shows, the slice holds still at the state the tab was hidden with
+ * (`DockTabShown`) and catches up when the tab shows.
+ */
 export function useRun<T>(selector: (s: RunState) => T): T {
-  return useStore(useRunStore(), selector)
+  const view = viewOf(useRunStore())
+  const shown = useContext(DockTabShown)
+  const held = useMemo(
+    () =>
+      shown
+        ? view
+        : (() => {
+            const state = view.getState()
+            return {
+              getState: () => state,
+              getInitialState: () => state,
+              subscribe: () => () => {},
+            }
+          })(),
+    [shown, view],
+  )
+  return useStore(held as unknown as StoreApi<RunState>, selector)
 }
 
 /**
