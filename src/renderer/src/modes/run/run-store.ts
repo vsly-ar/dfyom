@@ -1261,6 +1261,11 @@ export interface OverrideChange {
 export type RunStore = StoreApi<RunState> & {
   /** Follows main (status push, progress poll); returns the stop function. */
   start(): () => void
+  /**
+   * DF690: whether the change being made comes from the machine (a status push, a progress
+   * poll), which React may render late (`useRun`'s paced view), not from the user.
+   */
+  fromMachine(): boolean
 }
 
 /** Key of the wait the job is at, if any (`toolChange:2`, `pause:1`). */
@@ -1332,6 +1337,16 @@ export function createRunStore(
   preparer: FilePreparer = defaultFilePreparer(),
 ): RunStore {
   let poll: ReturnType<typeof setTimeout> | undefined
+  // DF690: inside a machine-driven change (`machine`), for the paced view
+  let machineDepth = 0
+  const machine = (fn: () => void): void => {
+    machineDepth++
+    try {
+      fn()
+    } finally {
+      machineDepth--
+    }
+  }
   let polling: string | undefined
   let live = false
   /** The continuous jog of this window: still being accepted, and whether released meanwhile. */
@@ -2868,7 +2883,7 @@ export function createRunStore(
           return
         }
         const info = r.value as JobInfo
-        if (info.progress) store.setState({ progress: info.progress })
+        if (info.progress) machine(() => store.setState({ progress: info.progress }))
         if (info.state !== 'finished' || info.outcome === undefined) {
           poll = setTimeout(read, RUN_PROGRESS_POLL_MS)
           return
@@ -2987,17 +3002,18 @@ export function createRunStore(
   }
 
   return Object.assign(store, {
+    fromMachine: () => machineDepth > 0,
     start(): () => void {
       live = true
       let pushed = false
       const off = bridge.run.onStatus((s) => {
         pushed = true
-        onStatus(s)
+        machine(() => onStatus(s))
       })
       const offLibrary = bridge.library.onChanged(() => void recheckSettings())
       // the mirror as it is now (a push that arrived meanwhile is newer)
       void bridge.call('run.status.get', {}).then((r) => {
-        if (live && !pushed && r.ok) onStatus(r.value as RunStatus)
+        if (live && !pushed && r.ok) machine(() => onStatus(r.value as RunStatus))
       })
       const id = store.getState().jobId
       if (id !== undefined && store.getState().ended === undefined) {
@@ -3050,15 +3066,19 @@ export function useRunStore(): RunStore {
 }
 
 /**
- * Hardening DF690: what React renders of the store, at the pace the window can afford (status
- * pushes coalesced while the last render's cost has not passed; `paced-view.ts`). Component tests
- * render every change at once, inside `act`.
+ * Hardening DF690: what React renders of the store, at the pace the window can afford: the
+ * machine's changes (status pushes, progress polls) coalesced while the last render's cost has
+ * not passed (`paced-view.ts`); the user's own render at once, with any held push. Component
+ * tests render every change at once, inside `act`.
  */
 const views = new WeakMap<RunStore, PacedView<RunState>>()
 function viewOf(store: RunStore): PacedView<RunState> {
   let view = views.get(store)
   if (view === undefined) {
-    view = pacedView(store, { enabled: import.meta.env.MODE !== 'test' })
+    view = pacedView(store, {
+      enabled: import.meta.env.MODE !== 'test',
+      deferrable: store.fromMachine,
+    })
     views.set(store, view)
   }
   return view

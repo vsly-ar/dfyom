@@ -6,7 +6,9 @@
 // rendered when the wait ends (coalesced, never a queue of stale ones). Each render is timed to
 // the end of React's commit (a microtask after the one React renders in), so renders take at
 // most about half the window's time and input runs in the other half. A fast window renders
-// every change at once (a render of a few ms delays the next by as much).
+// every change at once (a render of a few ms delays the next by as much). Only the machine's
+// changes wait: the user's own (a click on a checkbox, a dialog opened) render at once, taking
+// any held push with them.
 // The store itself stays live: actions and plain `store.subscribe` listeners (guards, the probe
 // beep) see every push as it comes; only what React draws is paced.
 // Doc: docs/modes/run-v0.1.md#the-windows-pace-df690
@@ -43,11 +45,17 @@ export interface PaceOptions {
   readonly clock?: PaceClock
   /** Off: every change goes to React at once (component tests, which render inside `act`). */
   readonly enabled?: boolean
+  /**
+   * Whether the change being made may wait (the machine's: a status push, a poll); one that may
+   * not (the user's: a click, a key) renders at once, with whatever was held. Default: all may.
+   */
+  readonly deferrable?: () => boolean
 }
 
 export function pacedView<S>(store: StoreApi<S>, opts: PaceOptions = {}): PacedView<S> {
   const clock = opts.clock ?? browserPaceClock
   const enabled = opts.enabled ?? true
+  const deferrable = opts.deferrable ?? (() => true)
   let snapshot = store.getState()
   const listeners = new Set<() => void>()
   let cost = 0
@@ -86,10 +94,12 @@ export function pacedView<S>(store: StoreApi<S>, opts: PaceOptions = {}): PacedV
       return
     }
     dirty = true
-    if (measuring || timer !== undefined) return
-    const wait = nextAt - clock.now()
-    if (wait <= 0) flush()
-    else timer = clock.setTimeout(flush, wait)
+    if (measuring) return
+    const wait = deferrable() ? nextAt - clock.now() : 0
+    if (wait <= 0) {
+      if (timer !== undefined) clock.clearTimeout(timer)
+      flush()
+    } else timer ??= clock.setTimeout(flush, wait)
   }
 
   store.subscribe(changed)

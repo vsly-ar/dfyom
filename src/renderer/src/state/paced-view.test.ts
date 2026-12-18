@@ -102,6 +102,29 @@ describe('pacedView (DF690)', () => {
     expect(view.getState().n).toBe(3)
   })
 
+  it("the user's change renders at once, with the held push; only the machine's wait", () => {
+    const store = createStore(() => ({ n: 0, ticked: false }))
+    const clock = fakeClock()
+    clock.cost = 200
+    let machine = true
+    const view = pacedView(store, { clock, deferrable: () => machine })
+    const seen: string[] = []
+    view.subscribe(() => seen.push(`${view.getState().n}${view.getState().ticked ? '+' : ''}`))
+    store.setState({ n: 1 })
+    clock.advance(50)
+    // a push within the last render's cost waits
+    store.setState({ n: 2 })
+    expect(seen).toEqual(['1'])
+    // a click: rendered at once, the held push with it
+    machine = false
+    store.setState({ ticked: true })
+    machine = true
+    expect(seen).toEqual(['1', '2+'])
+    // the held push's timer does not render it again
+    clock.advance(1000)
+    expect(seen).toEqual(['1', '2+'])
+  })
+
   it('off: every change goes to React at once (component tests)', () => {
     const store = createStore(() => ({ n: 0 }))
     const clock = fakeClock()
