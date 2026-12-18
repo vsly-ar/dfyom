@@ -20,7 +20,15 @@
 // continuous jog and the alarm panel: docs/modes/run-machine.md#machine-readiness-m3; DF227 SM1:
 // Simulate beside Connect, Restart and Stop simulation, a plan change restarting the simulation
 // (docs/modes/run-simulation.md#implementation-sm1)
-import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type Ref } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ButtonHTMLAttributes,
+  type Ref,
+} from 'react'
 import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
 import type { RunStatus } from '../../../../core/run/service'
 import type { TimeScale } from '../../../../core/run/clock'
@@ -317,7 +325,29 @@ function Why({ id, reason }: { id: string; reason: string | null }) {
 }
 
 /** `doc` undefined: no project (DF80), manual control with a library machine only. */
+/**
+ * DF895: the pinned Jog section's height as the panel's bottom scroll padding, so a control
+ * scrolled into view (focus, a find, a test's click) stops above the section instead of under it.
+ */
+function usePinnedJog(): (panel: HTMLDivElement | null) => void {
+  const cleanup = useRef<(() => void) | undefined>(undefined)
+  return useCallback((panel: HTMLDivElement | null) => {
+    cleanup.current?.()
+    cleanup.current = undefined
+    const jog = panel?.querySelector<HTMLElement>(':scope > [data-run-jog]')
+    if (!panel || !jog || typeof ResizeObserver === 'undefined') return
+    const set = () => {
+      panel.style.scrollPaddingBottom = `${jog.offsetHeight}px`
+    }
+    const ro = new ResizeObserver(set)
+    ro.observe(jog)
+    set()
+    cleanup.current = () => ro.disconnect()
+  }, [])
+}
+
 export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element {
+  const pinJog = usePinnedJog()
   const store = useRunStore()
   const status = useRun((s) => s.status)
   const planId = useRun((s) => s.planId)
@@ -464,7 +494,7 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
   }
 
   return (
-    <div className={styles['panel']}>
+    <div className={styles['panel']} ref={pinJog}>
       {doc === undefined ? (
         // no project (DF80): nothing to run, only the machine to control
         <Section
@@ -894,9 +924,12 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
         />
       </Section>
 
+      {/* DF895: pinned to the panel's bottom edge while the sections above scroll (Run.module.css
+          [data-run-jog]), so the pad shows whole in a short window */}
       <Section
         title={m.jog}
         info={runTips.jog}
+        data-run-jog=""
         menu={
           <JogMenu
             gate={goToOpenGate(status, goToOptions)}
