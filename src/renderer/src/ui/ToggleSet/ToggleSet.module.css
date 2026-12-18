@@ -1,0 +1,42 @@
+/* ToggleSet: several toggles of a set, each on or off (a slope margin's sides, DF891). Look:
+   SegmentedControl's track, each pressed item its own accent. Doc: docs/conventions/ui.md#buttons */
+.root {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-active);
+}
+
+.item {
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  height: calc(var(--control-md) - 4px);
+  padding: 0 var(--seg-pad, 10px);
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
+  transition:
+    color var(--motion-fast),
+    background var(--motion-fast);
+}
+
+.item:hover {
+  color: var(--text);
+}
+
+.item[data-state='on'] {
+  color: var(--text-on-accent);
+  background: var(--accent);
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 0.14),
+    inset 0 0 0 1px var(--accent-border);
+}
+
+.item[data-disabled] {
+  color: var(--text-faint);
+  cursor: not-allowed;
+}

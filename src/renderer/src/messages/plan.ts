@@ -1680,6 +1680,17 @@ export const planMessages = {
       } as Record<string, Record<string, string>>,
       /** DF280 slice 2: the slope finish's pass direction (its `angle`). */
       slopeDirection: 'Direction',
+      /** DF891 PM3: the slope pass margin's sides, as the face sees them; each its tooltip. */
+      marginSide: { uMin: 'Left', uMax: 'Right', vMin: 'Front', vMax: 'Back' } as Record<
+        string,
+        string
+      >,
+      marginSideTip: {
+        uMin: 'Stop short of the left side',
+        uMax: 'Stop short of the right side',
+        vMin: 'Stop short of the front side',
+        vMax: 'Stop short of the back side',
+      } as Record<string, string>,
       /** FR1: the walls pass's cut size line and its Measured… helper (CutSize.tsx). */
       cutSize: {
         label: 'Cut size',
@@ -2850,6 +2861,7 @@ export const FINDING_TITLES: Readonly<
       // DF891: a slope finish's pass margin
       slopeMargin: 'Slope left short',
       slopeMarginEmpty: 'Margin leaves no slope',
+      notASide: 'Not a side',
       decorTool: 'Wrong tool for the finish',
       decorDepth: 'Finish too deep for the tool',
       decorThrough: 'Finish near the far side',

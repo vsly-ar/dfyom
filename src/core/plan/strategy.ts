@@ -419,7 +419,7 @@ export function applyStrategyArgs(
       if (bad.length > 0)
         issues.push({
           path: ['strategy', key],
-          rule: 'invalid',
+          rule: 'notASide',
           message: `not a side: ${bad.join(', ')} (uMin, uMax, vMin, vMax)`,
           params: { allowed: MARGIN_SIDES.join(',') },
         })

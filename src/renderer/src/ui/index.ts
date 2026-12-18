@@ -156,6 +156,7 @@ export {
 } from './Reorder/Reorder'
 export { dropGap, dropIndex, movedFrom, moveItem } from './Reorder/drop'
 export { SegmentedControl, type SegmentedControlProps } from './SegmentedControl/SegmentedControl'
+export { ToggleSet, type ToggleSetOption, type ToggleSetProps } from './ToggleSet/ToggleSet'
 export { Slider, type SliderMajorMark, type SliderProps } from './Slider/Slider'
 export { groupOptions, Select, type SelectOption, type SelectProps } from './Select/Select'
 export { StatusChip, type StatusChipProps, type StatusTone } from './StatusChip/StatusChip'
