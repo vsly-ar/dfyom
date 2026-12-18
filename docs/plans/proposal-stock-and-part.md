@@ -1,6 +1,6 @@
 # Proposal: stock size and part size (the part frame)
 
-Status: draft (2026-12-18, user TG #1050; slices **PF**, questions **PFQ**; nothing built; awaits [PFQ1–PFQ7](#questions-for-the-user)) · Tracked as hardening [DF892](hardening.md#intake-user-feedback-goes-here) · Stage: 7 ([next.md](next.md)) · Builds on: [design.md § Part and stock](../modes/design.md#part-and-stock-v01), [split-parts.md](../modes/split-parts.md) (blanks, margins, the piece `offset`), [plan-v0.3.md § Open sides](../modes/plan-v0.3.md#open-sides-df61), [stock-model.md](../architecture/stock-model.md), [alignment.md § Frames](../modes/alignment.md#frames), [cut-state.md](../modes/cut-state.md) · Terms: [glossary.md](../glossary.md)
+Status: accepted (2026-12-18, user TG #1050; slices **PF**, questions **PFQ**; nothing built; [answers](#answers) TG #1053: PFQ3 (a) within one project, PFQ5 default Profile on the part's border, PFQ6 (b), the rest (a)) · Tracked as hardening [DF892](hardening.md#intake-user-feedback-goes-here) · Stage: 7 ([next.md](next.md)) · Builds on: [design.md § Part and stock](../modes/design.md#part-and-stock-v01), [split-parts.md](../modes/split-parts.md) (blanks, margins, the piece `offset`), [plan-v0.3.md § Open sides](../modes/plan-v0.3.md#open-sides-df61), [stock-model.md](../architecture/stock-model.md), [alignment.md § Frames](../modes/alignment.md#frames), [cut-state.md](../modes/cut-state.md) · Terms: [glossary.md](../glossary.md)
 
 **Proposal, not a plan of record.** It separates the stock (the blank) from the part (a region reserved inside it), lets toolpaths use the waste between them, and lets several parts share one stock.
 
@@ -56,7 +56,7 @@ TG #1050 (2026-12-18):
 - **Navigator line:** "Stock 140 × 100 × 18 · Part 120 × 80" (one line; "Stock 120 × 80 × 18" when the part is the whole stock).
 - **Viewport:** the stock as today's blank, the waste tinted, the part frame outlined; neighbours on a shared stock as ghosts. In Top, the frame has move and resize handles (snap to the stock's edges and centre, the neighbours' edges); a drag is one undo step, as any field edit.
 - **References:** `stock.top` and `stock.bottom` keep their meaning (the part spans the stock's thickness, [PFQ1](#questions-for-the-user)); the frame adds `part.side[0..3]` and `part.center` for side faces, anchors, band facings and Clones/mirror references. New items default to the part's; stored `stock.side[i]` references keep pointing at the stock's sides (identical when there is no frame).
-- **Cut free** ([PFQ5](#questions-for-the-user)): a part whose frame is smaller than the stock and has no through outline (outside profile or cut-off) is not separated from the stock; info `notCutFree` with the fix "Add an outline" (an outside profile on the frame's rectangle, tabs by default).
+- **Cut free** ([PFQ5](#questions-for-the-user)): a part whose frame is smaller than the stock and has no through outline (outside profile or cut-off) is not separated from the stock; info `notCutFree` with the fix "Add an outline" (an outside profile on the frame's rectangle, tabs by default). No outline is generated; only a new Profile operation's default position is the part's border (user, PFQ5).
 - **Findings:** `partOutsideStock` (the frame leaves the stock), `outsidePart` (an operation's finished part lies outside its frame; its slot, lead-ins or waste-only cuts do not count), `partsOverlap` and `cutsOtherPart` (a cut, its slot or its tool reach enters another part's frame). All findings, never refusals, as DF95.
 - **Cut marks:** a part with cut operations cannot be moved or resized on its stock (`model.invariant`, rule `frameCut`: "Lid is already cut on this stock: clear the cut marks to move it"); the material is where it was cut (DF250).
 
@@ -68,7 +68,7 @@ The workpiece view puts every operation in stock coordinates, so the stock model
 - **Facing:** a whole-face facing faces the part frame plus its overshoot, not the whole stock (less time; the waste stays at the stock's height and links climb over it as over any uncut stock).
 - **Entries and lead-ins:** pockets, profiles and adaptive clearing enter from the waste or from outside the stock where the region is open into it (a straight entry at level instead of a helix or ramp inside the part); an outline's lead-in and lead-out arcs lie in the waste.
 - **Adaptive:** the cleared-area seed takes the stock edge and cleared waste as open; constant engagement is kept in the waste (it is material). Cleared waste and the outside of the stock are air: air feed as SM-13 and AC's air-cut trimming.
-- **How much waste** ([PFQ6](#questions-for-the-user)): a band of the tool's reach around the part's own cuts (DF61's `reach`, about 0.85 D, plus the outline's slot), never wholesale clearing; clearing more waste is an explicit operation.
+- **How much waste** ([PFQ6](#questions-for-the-user), user: (b)): all of it. Toolpaths may use and clear any waste on the stock (an adaptive may clear it as it goes), staying clear of other parts' frames, workholding and the waste that holds tabs.
 - **Keep-outs:** other parts' frames, workholding items (the collision check that exists; clamps and screws sit in the waste) and the waste that holds tabs and onion skin. Without a workholding model, the reach band is the limit (as open sides and facing overshoot assume today).
 - **Plans of several parts:** plan operations are grouped by part in the navigator; pass order and sharing work across parts; the program header names the parts ("Lid, Base on Plywood 600 × 400 × 18").
 
@@ -137,6 +137,15 @@ Order: PF0 → PF1 → PF2 → PF3 → PF4 → PF5 → PF6 → PF7; PF8 later.
 | PFQ5 | Cutting a framed part free       | (a) no automatic outline: `notCutFree` with a fix that adds an outside profile on the frame; (b) a generated outline whenever the frame is smaller than the stock                                                                                                                                                  |
 | PFQ6 | How much waste toolpaths may use | (a) a band of the tool's reach around the part's cuts (entries, lead-ins, open sides, overshoot); clearing more is an explicit operation; (b) all of it (an adaptive may clear any waste if that is shorter)                                                                                                       |
 | PFQ7 | Plans on a shared stock          | (a) together by default (one plan for every part on the stock), **only this part** on choice; (b) separately by default                                                                                                                                                                                            |
+
+### Answers
+
+User, TG #1053 (2026-12-18):
+
+- **PFQ3:** (a), and a stock is shared only inside one project.
+- **PFQ5:** no generated outline. A new Profile operation's default position is the part's border.
+- **PFQ6:** (b), all of the waste.
+- **PFQ1, PFQ2, PFQ4, PFQ7:** (a), taken as recommended.
 
 ## Out of scope
 
