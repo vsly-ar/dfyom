@@ -25,7 +25,7 @@ Before: `.continuous/research/shots-plan-revamp/before-*.png` (40_clamp, 1920 ×
 
 ### Findings (items 2)
 
-- **PR1 – Warnings are yellow.** `--warning` (icon, card bar, status-bar triangle) and `--warning-subtle` (card) become a yellow (light `#a87d00` on `#fff6d4`, dark `#e8c040` on `#3b3418`), held to the same APCA pairs as before (`tokens.test.ts`). Hard warnings stay apart from the amber accent by their triangle icon and their yellow-green-free tint; errors stay red. The token is shared: Design's DFM cards and Run's warning rows turn yellow too.
+- **PR1 – Warnings are yellow.** `--warning` (icon, card bar, status-bar triangle) and `--warning-subtle` (card) become a yellow (light `#ad8e00` on `#fdf5d2`, dark `#e6c440` on `#3a3519`), held to the same APCA pairs as before (`tokens.test.ts`). Hard warnings stay apart from the amber accent by hue (a greener yellow), usage and the triangle icon; errors stay red. The token is shared: Design's DFM cards and Run's warning rows turn yellow too.
 - **PR2 – A dismissed finding is gone everywhere.** Dismiss (×) on a plan's soft note **and hard warning** (errors are never dismissible) stores the finding's key on the plan (`plan.dismissed`, saved with the project, undoable; `plan.findings.dismiss`, allowed in every status: dismissing changes no toolpath). The plan's findings split once, in the plan store: the active ones feed every count, dot and badge (status bar, navigator row badges, dock tab dots, field support areas, viewport markers, export blocks); the dismissed ones show only behind "n dismissed · Show" in the lists, each with Restore. A finding's key is its code, rule, operation, field and setup (`findingKey`), so it outlives a regeneration and returns when its cause changes place. Amends [ui.md decision 21](../conventions/ui.md#decisions) (hard warnings were not dismissible) for Plan; Design's DFM keeps its session dismissals.
 
 ### Inspector and dock (items 3, 7, 8, 9)
@@ -60,7 +60,7 @@ Before: `.continuous/research/shots-plan-revamp/before-*.png` (40_clamp, 1920 ×
 | #   | Slice                                                                 | Items | Status          |
 | --- | --------------------------------------------------------------------- | ----- | --------------- |
 | PR0 | This proposal, intake row DF893, next.md stage 6                      | –     | done 2026-12-18 |
-| PR1 | Warning tokens yellow                                                 | 2     | todo            |
+| PR1 | Warning tokens yellow                                                 | 2     | built (branch)  |
 | PR2 | Dismissed findings: on the plan, out of every count                   | 2     | todo            |
 | PR3 | Stats behind a closed disclosure                                      | 3     | todo            |
 | PR4 | Operations tree: plan row, collapsible setups, machine menu, deselect | 4, 5  | todo            |

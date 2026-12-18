@@ -47,7 +47,7 @@ Task 1.16, **approved by the user on 2026-11-20**. The reference is [ui-design-s
 - **Accepted (2026-11-21):** the user reviewed the colours after the APCA pass (split tokens, secondary text, `--vp-plunge`) and accepted them as is ([ADR 0018](../decisions/0018-danger-text-and-secondary-text-role.md)).
 
 - **Base colours (from the user):** dark theme background Jet `#272d2d`, light theme background Ghost White `#f6f8ff`; neutrals lean slightly towards them.
-- **Accent:** Amber `#f5b700` (option D of four). It shares a hue with feed hold and warnings, so they are separated by hue (both orange, `#c96a00` / `#f2993a` for warnings), by usage (the accent never fills a badge, a warning or a button) and by shape (triangle for warnings, pause bars for hold).
+- **Accent:** Amber `#f5b700` (option D of four). It shares a hue with feed hold and warnings, so they are separated by hue (warnings yellow, `#ad8e00` / `#e6c440` with `#fdf5d2` / `#3a3519` cards since DF893 PR1, user TG #1055: the earlier orange `#c96a00` / `#f2993a` read too close to the error red), by usage (the accent never fills a badge, a warning or a button) and by shape (triangle for warnings, pause bars for hold).
 - Safety tokens stay reserved for the machine state badge, the stop control and run dialogs. Every machine state has a **label and a shape** ([run safety](#run-mode-safety-ui)), so no state depends on telling two hues apart.
 - The App shell section of the page is an illustration, not a layout decision; the window layout is designed in 3.3 against [layout](#layout).
 - The segmented control's selected thumb stays amber with dark text (`--text-on-accent`).
