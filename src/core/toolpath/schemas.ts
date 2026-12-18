@@ -134,6 +134,7 @@ export const ToolpathSchema: z.ZodType<Toolpath> = z
       .readonly()
       .exactOptional(),
     trimmed: AirTrimSchema.exactOptional(),
+    slopeLayers: z.number().exactOptional(),
   })
   .describe('Toolpath of one plan operation: float64 mm in the setup WCS, feeds in mm/min')
 
@@ -171,6 +172,7 @@ export const ToolpathSpotSchema: z.ZodType<Toolpath> = z.object({
     .readonly()
     .exactOptional(),
   trimmed: AirTrimSchema.exactOptional(),
+  slopeLayers: z.number().exactOptional(),
 })
 
 export const ToolpathToolSchema: z.ZodType<ToolpathTool> = z.object({
@@ -488,6 +490,10 @@ export const DecorInputSchema: z.ZodType<DecorInput> = z.object({
     area: RegionSchema,
     slope: z.object({ gradient: Vec2Schema, z0: z.number() }).exactOptional(),
     bounds: z.tuple([z.number(), z.number(), z.number(), z.number()]).exactOptional(),
+    layers: z
+      .array(z.object({ lift: z.number(), area: RegionSchema }))
+      .readonly()
+      .exactOptional(),
   }),
   strategy: z.object({
     pattern: z.enum(DECOR_PATTERNS),

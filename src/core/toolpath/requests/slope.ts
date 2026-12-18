@@ -23,8 +23,10 @@ import { regionRange, SLOPE_BREAKOUT, slopeUphill, type SlopeFloor } from '../..
 import type { DerivedPass, PassOfType, WallsParams } from '../../plan/passes/model'
 import { levels } from '../common'
 import { facingRegion, keepOutRegion, regionFacingArea, type Unmachined } from '../keep-out'
-import { marginBox, restOffset, type Box } from '../slope-finish'
-import { AIR_EPS, materialIn, truthTop } from '../slope-truth'
+import type { SlopeLayer } from '../decorative'
+import { cuttingHeight } from '../material-check'
+import { layerDepth, marginBox, restOffset, type Box } from '../slope-finish'
+import { AIR_EPS, materialIn, truthTop, type SlopeTruth } from '../slope-truth'
 import { toolProfile } from '../tool-profile'
 import type { GeneratorRequest } from '../request'
 import type { RegionPocketInput } from '../region-pocket'
@@ -33,6 +35,8 @@ import { paramsOf, wallsOf } from './params'
 
 /** Far enough to stand for the half-plane's open sides (mm). */
 const FAR = 1e5
+/** DF904: a layer depth below this (mm) cannot take a step: no layers. */
+const LEAST_LAYER = 0.05
 /** A level's region smaller than this (mm²) after the tool's inset clears nothing. */
 const LEAST_AREA = 1e-4
 /** Ramp angle of a sloped facing's levels (degrees, as a facing around workholding). */
@@ -414,6 +418,12 @@ export function slopeRequest(
           (s.scallop ?? 0.02) + AIR_EPS,
         ).andThen((m) => (m.pieces.length === 0 ? Ok(m) : port.intersect(m, kept.unwrap())))
   if (area.isErr()) return Err(area.unwrapErr())
+  // DF904: the steps the clearing left, taken in layers before the finish
+  const layers =
+    truth === undefined || area.unwrap().pieces.length === 0
+      ? Ok([])
+      : stepLayers(port, truth, region, area.unwrap(), tool, slope, g)
+  if (layers.isErr()) return Err(layers.unwrapErr())
   // DF891: a pass margin keeps the tool centre short of the chosen sides of the tool-centre
   // region's box (measured before the material and the workholding cut it down); one that leaves
   // nothing of an area that had something to finish is refused
@@ -453,6 +463,7 @@ export function slopeRequest(
             area: area.unwrap(),
             slope: { gradient: op.slope.gradient, z0: op.slope.z0 },
             ...(b === undefined ? {} : { bounds: b }),
+            ...(layers.unwrap().length === 0 ? {} : { layers: layers.unwrap() }),
           },
           strategy: {
             pattern: 'slope',
@@ -469,6 +480,46 @@ export function slopeRequest(
       ],
     }),
   )
+}
+
+/**
+ * DF904: the slope finish's step layers over the truth before it: layer k rides `k · c` above the
+ * finishing rows (`c` = `layerDepth`, what one layer may take) over the part of `area` within the
+ * tool's reach of material standing higher than that; as many as the material needs, none higher
+ * than the tool's cutting height (a clearing that leaves more is still refused by the check).
+ * Highest first. None when one layer cannot help (`c` = 0) or the finish takes it all.
+ * Doc: docs/modes/sloped-floor.md#taking-the-steps-df904
+ */
+function stepLayers(
+  port: Region2dPort,
+  truth: SlopeTruth,
+  region: Region,
+  area: Region,
+  tool: RequestContext['tool'],
+  slope: SlopeFloor,
+  g: number,
+): AppResult<SlopeLayer[]> {
+  const c = layerDepth(tool, g)
+  if (!(c > LEAST_LAYER)) return Ok([])
+  const profile = toolProfile(tool)
+  const off = restOffset(profile, g)
+  const top = Math.floor(cuttingHeight(tool) / c + 1e-9)
+  const reach = tool.diameter / 2 + 2 * truth.sample.cell
+  const out: SlopeLayer[] = []
+  for (let k = 1; k <= top; k++) {
+    const lift = k * c
+    const m = materialIn(
+      port,
+      truth,
+      region,
+      (u, v) => slope.z0 + slope.gradient[0] * u + slope.gradient[1] * v + off + lift,
+      reach,
+    ).andThen((x) => (x.pieces.length === 0 ? Ok(x) : port.intersect(x, area)))
+    if (m.isErr()) return Err(m.unwrapErr())
+    if (regionArea(m.unwrap()) < LEAST_AREA) break
+    out.push({ lift, area: m.unwrap() })
+  }
+  return Ok(out.reverse())
 }
 
 /**

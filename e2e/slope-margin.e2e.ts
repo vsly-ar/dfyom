@@ -1,7 +1,9 @@
-// Hardening DF891 (TG #1048, 40_clamp): the 90° V-bit slope finish on Pocket 1 is refused as "Cut
-// under uncut material" (its row 2 runs under the clearing's floor); the finding's **Add margin**
-// sets the least slope margin that clears it (2.5 mm at Front), the refusal goes, the bottom setup
-// exports; the Passes tab shows the Margin row with the side on. The fixture is copied first
+// Hardening DF891 (TG #1048, 40_clamp): the 90° V-bit slope finish on Pocket 1 refused as "Cut
+// under uncut material"; the finding's **Add margin** sets the least slope margin that clears it,
+// the refusal goes, the bottom setup exports; the Passes tab shows the Margin row with the side on.
+// Since DF904 the slope pass takes the clearing's steps in layers and the clamp as it stands plans
+// clean (the first test checks that, and the note), so the refusal comes from an entered 6 mm
+// stepdown on the clearing (the slope left to the V-bit): Add margin says 4 mm at Front. The fixture is copied first
 // (opening writes beside it). With DFYOM_DF891_SHOTS=<dir> it writes the captures (1280 × 800) in
 // DFYOM_DF891_THEME (light, the default, or dark), set before Plan shows: with this part the
 // hidden window may stop giving frames after the scene's first change (DF883), so a capture after
@@ -96,13 +98,27 @@ test('40_clamp: Add margin clears the slope finish’s refusal; the setup export
 }) => {
   test.setTimeout(240_000)
   const { page, raw, call, planId } = await open(dfyom)
+  // DF904: as it stands the clamp plans clean, the slope pass taking the steps in layers
+  const clean = await planChecks(page)
+  await expect(
+    clean.getByRole('listitem').filter({ hasText: 'Slope steps taken in layers' }),
+  ).toBeVisible({
+    timeout: 60_000,
+  })
+  expect(await refusals(call, planId)).toEqual([])
+  // an entered stepdown deeper than the slope: more than the V-bit takes even in layers
+  await call('plan.operation.update', {
+    planId,
+    planOperationId: POCKET_1,
+    passes: [{ type: 'clear', feeds: { overrides: { stepdown: '6 mm' } } }],
+  })
   const checks = await planChecks(page)
   const card = checks.getByRole('listitem').filter({ hasText: 'Cut under uncut material' })
   await expect(card).toBeVisible({ timeout: 60_000 })
   const found = await refusals(call, planId)
   expect(
     found.map((w) => [w.planOperationId, w.params['fixMargin'], w.params['fixSides']]),
-  ).toEqual([[POCKET_1, 2.5, 'vMin']])
+  ).toEqual([[POCKET_1, 4, 'vMin']])
   const setupId = found[0]!.params['setupId'] as string
   const target = join(dfyom.dataDir, 'bottom.nc')
   // refused before
@@ -129,7 +145,7 @@ test('40_clamp: the slope pass’s Margin row shows the margin and its side (DF8
 }) => {
   test.setTimeout(240_000)
   const { page, call, planId } = await open(dfyom)
-  // the fix as an agent applies it, before Plan shows
+  // a margin as an agent sets it, before Plan shows
   await call('plan.operation.update', {
     planId,
     planOperationId: POCKET_1,
@@ -137,6 +153,7 @@ test('40_clamp: the slope pass’s Margin row shows the margin and its side (DF8
   })
   const checks = await planChecks(page)
   await expect(checks.getByText('Cut under uncut material')).toHaveCount(0)
+  await expect.poll(async () => (await refusals(call, planId)).length, { timeout: 60_000 }).toBe(0)
   // the note on the pass opens its Margin field
   const note = checks.getByRole('listitem').filter({ hasText: 'Slope left short' })
   await expect(note).toBeVisible({ timeout: 60_000 })

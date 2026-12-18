@@ -15,7 +15,9 @@ import { commonIssues, toolpath } from './common'
 import { clipLine, flattenRegion, segmentInside } from './decor-geometry'
 import type { DecorInput } from './decorative'
 import type { Toolpath, Vec2, Vec3 } from './model'
+import { cuttingHeight, FOOTPRINT_INSET } from './material-check'
 import { MoveBuilder } from './path'
+import { STOCK_CELL } from './stock-heights'
 import { toolProfile, type ToolProfile } from './tool-profile'
 
 /**
@@ -196,18 +198,18 @@ export function slopePlan(
 }
 
 /**
- * The passes over `loops` along direction `u`, stepping along its normal from `from` (the side
- * the first pass is on: +1 or −1) at most `spacing` apart, the outermost ones `TRIM` inside the
- * area's extent; per pass its spans.
+ * The rows over `loops` along direction `u`, stepping along its normal from `from` (the side the
+ * first row is on: +1 or −1) at most `spacing` apart, the outermost ones `TRIM` inside the area's
+ * extent: each row's base point (its line is `p + t u`). DF891: rows outside the pass margin's
+ * `box` are left out.
  */
-function passes(
+function rowLines(
   loops: readonly Vec2[][],
   u: Vec2,
   spacing: number,
   from: 1 | -1,
-  /** DF891: the pass margin's box: rows outside it dropped, the rest cut to it. */
   box?: Box,
-): [Vec2, Vec2][][] {
+): Vec2[] {
   const n: Vec2 = [-u[1], u[0]]
   let lo = Infinity
   let hi = -Infinity
@@ -226,11 +228,27 @@ function passes(
   hi -= TRIM
   if (!(hi >= lo)) return []
   const count = Math.max(1, Math.ceil((hi - lo) / spacing - 1e-9)) + 1
-  const out: [Vec2, Vec2][][] = []
+  const out: Vec2[] = []
   for (let k = 0; k < count; k++) {
     const f = count === 1 ? 0.5 : k / (count - 1)
     const s = from > 0 ? hi - (hi - lo) * f : lo + (hi - lo) * f
-    const p: Vec2 = [n[0] * s, n[1] * s]
+    out.push([n[0] * s, n[1] * s])
+  }
+  return out
+}
+
+/**
+ * Per row of `lines` its spans inside `loops` (and the margin's `box`) and the row's index in
+ * `lines`; empty rows left out.
+ */
+function rowSpans(
+  loops: readonly Vec2[][],
+  lines: readonly Vec2[],
+  u: Vec2,
+  box?: Box,
+): { readonly spans: [Vec2, Vec2][]; readonly line: number }[] {
+  const out: { spans: [Vec2, Vec2][]; line: number }[] = []
+  for (const [line, p] of lines.entries()) {
     const spans = clipLine(loops, p, u)
       .filter(([t0, t1]) => t1 - t0 > 2 * TRIM)
       .map(([t0, t1]): [Vec2, Vec2] => [
@@ -242,7 +260,7 @@ function passes(
         const kept = clipToBox(a, c, box)
         return kept === undefined ? [] : [kept]
       })
-    if (spans.length > 0) out.push(spans)
+    if (spans.length > 0) out.push({ spans, line })
   }
   return out
 }
@@ -253,7 +271,9 @@ function passes(
  * pass's points on the plane raised by the rest offset; zigzag, a link staying down on the plane
  * where its straight line lies in the area, else up to the retract height. One `finish` pass.
  * DF891: with a pass margin, the rows stay inside its box (`marginBox`); links stay down inside it
- * too (the box is convex).
+ * too (the box is convex). DF904: the step layers (`operation.layers`) first, highest first: the
+ * same rows lifted, those whose line meets the layer's area, each whole; between layers the tool
+ * goes up to the retract height.
  */
 export function generateSlopeFinish(
   input: DecorInput,
@@ -278,31 +298,79 @@ export function generateSlopeFinish(
   // DF891: a pass margin stops the rows short of the chosen sides (a side across them shortens
   // each row, one along them drops rows)
   const box = marginBox(input.operation.bounds, s.margin, s.marginSides)
-  const rows = passes(loops, u, plan.spacing, along ? 1 : -1, box)
-  const at = (q: Vec2): Vec3 => [q[0], q[1], slopeZ(slope, q) + plan.offset]
+  const lines = rowLines(loops, u, plan.spacing, along ? 1 : -1, box)
   const { feedRate, plungeRate } = input.cutting
   const { clearanceHeight, retractHeight } = input.heights
   const b = new MoveBuilder()
   b.pass('finish')
   let last: Vec3 | undefined
-  rows.forEach((spans, k) => {
-    const ordered = k % 2 === 0 ? spans : [...spans].reverse().map(([a, c]): [Vec2, Vec2] => [c, a])
-    for (const [a, c] of ordered) {
-      const first = at(a)
-      if (last === undefined) {
-        b.rapid([a[0], a[1], clearanceHeight], 'traverse')
-        b.rapid([a[0], a[1], retractHeight], 'approach')
-        b.line(first, plungeRate, 'plunge')
-      } else if (segmentInside(loops, [last[0], last[1]], a)) b.line(first, feedRate, 'link')
-      else {
-        b.rapid([last[0], last[1], retractHeight], 'retract')
-        b.rapid([a[0], a[1], retractHeight], 'traverse')
-        b.line(first, plungeRate, 'plunge')
-      }
-      last = at(c)
-      b.line(last, feedRate, 'cut')
-    }
-  })
+  // DF904: the step layers first, highest first: each runs the finish's own rows and links
+  // lifted (so what a row meets was cut by the same row a layer higher), the rows that come
+  // within reach of its material only; a link only between neighbouring rows
+  const finish = rowSpans(loops, lines, u, box)
+  const sets = [
+    ...(input.operation.layers ?? []).map((l) => {
+      const near = flattenRegion(l.area)
+      const rows = finish.filter((r) => clipLine(near, lines[r.line]!, u).length > 0)
+      return { lift: l.lift, rows }
+    }),
+    { lift: 0, rows: finish },
+  ]
+  const layered = sets.length > 1
+  for (const set of sets) {
+    const at = (q: Vec2): Vec3 => [q[0], q[1], slopeZ(slope, q) + plan.offset + set.lift]
+    // the row before in this set; `begun` once the set has cut (between sets the tool goes up)
+    let previous: number | undefined
+    let begun = false
+    set.rows.forEach(({ spans, line }, i) => {
+      // with layers a row runs the same way in each (its index among all rows)
+      const k = layered ? line : i
+      const ordered =
+        k % 2 === 0 ? spans : [...spans].reverse().map(([a, c]): [Vec2, Vec2] => [c, a])
+      ordered.forEach(([a, c], j) => {
+        const first = at(a)
+        const linked =
+          begun &&
+          (j > 0 || !layered || line === previous! + 1) &&
+          segmentInside(loops, [last![0], last![1]], a)
+        if (last === undefined) {
+          b.rapid([a[0], a[1], clearanceHeight], 'traverse')
+          b.rapid([a[0], a[1], retractHeight], 'approach')
+          b.line(first, plungeRate, 'plunge')
+        } else if (linked) b.line(first, feedRate, 'link')
+        else {
+          b.rapid([last[0], last[1], retractHeight], 'retract')
+          b.rapid([a[0], a[1], retractHeight], 'traverse')
+          b.line(first, plungeRate, 'plunge')
+        }
+        last = at(c)
+        b.line(last, feedRate, 'cut')
+        begun = true
+      })
+      previous = line
+    })
+  }
   if (last !== undefined) b.rapid([last[0], last[1], clearanceHeight], 'retract')
-  return Ok(toolpath(input, b.build()))
+  const layers = (input.operation.layers ?? []).length
+  const tp = toolpath(input, b.build())
+  return Ok(layers === 0 ? tp : { ...tp, slopeLayers: layers })
+}
+
+/**
+ * DF904: how much one layer of the slope finish may take (mm, vertical, above the surface its
+ * rows ride on): what a row meets within the material check's footprint (`FOOTPRINT_INSET` inside
+ * the radius) stays under its cutting height: material a layer higher, up the slope (`R g`) or
+ * left by the layer above's row end at the cone's own height there (`s(R)`), less a cell's rise
+ * on the plane or the cone (the check's cells hold their highest material). 0: layers cannot help.
+ * Doc: docs/modes/sloped-floor.md#taking-the-steps-df904
+ */
+export function layerDepth(tool: DecorInput['tool'], g: number): number {
+  const p = toolProfile(tool)
+  const height = cuttingHeight(tool)
+  if (!Number.isFinite(height)) return 0
+  const r = Math.max(0, p.radius - FOOTPRINT_INSET)
+  // the check's cells hold their highest material: up to a cell's rise on the plane or the cone
+  const cone = r >= STOCK_CELL ? (p.surface(r) - p.surface(r - STOCK_CELL)) / STOCK_CELL : 0
+  const slack = STOCK_CELL * Math.max(g, cone)
+  return Math.max(0, height - Math.max(r * g, p.surface(r)) - slack)
 }
