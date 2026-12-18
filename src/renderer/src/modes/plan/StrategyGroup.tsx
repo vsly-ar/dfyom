@@ -130,6 +130,7 @@ type QuantityStrategyKey = Exclude<
   | 'laserPreset'
   | 'outline'
   | 'toolOut'
+  | 'marginSides'
   | NumberKey
 >
 
@@ -177,6 +178,8 @@ const STRATEGY_STEP: Record<QuantityStrategyKey, StepKind> = {
   tipOffset: 'fit',
   strokeLength: 'small',
   boundaryOffset: 'small',
+  // DF891
+  margin: 'small',
   angle: 'angle',
   angle2: 'angle',
   // PW15

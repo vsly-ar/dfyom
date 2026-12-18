@@ -21,6 +21,7 @@ import { LOAD_MAX, LOAD_MIN, LOAD_STEP } from '../feeds-speeds/levels'
 import { SnapshotDtoSchema } from '../library/snapshot'
 import { VariablesDtoSchema } from '../design/variables'
 import { RETRACTIONS } from '../toolpath/links'
+import { MARGIN_SIDES, type MarginSide } from '../toolpath/slope-finish'
 import {
   AidDtoSchema,
   ALIGNMENT_POINTS_MAX,
@@ -141,6 +142,8 @@ export const CLEARINGS = ['offset', 'adaptive'] as const
 export const BOTH_WAYS = ['off', 'on'] as const
 /** A pass option that is on or off. */
 export const OFF_ON = ['off', 'on'] as const
+/** DF891: the sides a slope finish's pass margin applies to (toolpath/slope-finish.ts). */
+export { MARGIN_SIDES, type MarginSide }
 /**
  * DF256: a facing's toolpath clipped to the machine's work area on X, Y or both (machine axes):
  * the overshoot (and the rows) stop at the reach less a safety margin; `off` (the default) keeps
@@ -206,6 +209,9 @@ export const StrategyDtoSchema = z
     scallop: length().optional(),
     // DF886: a chamfer's V-bit point below the bevel (docs/modes/edge-chamfers.md#tip-offset-df886)
     tipOffset: length().optional(),
+    // DF891: a slope finish's margin and the sides it applies to (docs/plans/proposal-pass-margins.md)
+    margin: length().optional(),
+    marginSides: z.array(z.enum(MARGIN_SIDES)).max(4).optional(),
     angle: quantityDto('angle').optional(),
     angle2: quantityDto('angle').optional(),
     strokeLength: length().optional(),

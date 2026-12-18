@@ -8,6 +8,7 @@ import type { LibraryItem } from '../../library/library-item'
 import { Tool } from '../../library/tool'
 import type { DecorStrategy } from '../../toolpath/decorative'
 import type { ToolpathTool, ToolpathToolType } from '../../toolpath/model'
+import type { MarginSide } from '../../toolpath/slope-finish'
 import type { DecorIssue } from './decor'
 
 /** The tool types the slope finish takes: ball contact, or a flank on the slope. */
@@ -96,7 +97,34 @@ export function slopeIssues(
       message: 'the scallop must be more than 0',
       params: { scallop: r.scallop },
     })
+  // DF891: a pass margin can't be negative; one that applies leaves a strip (an info note)
+  const margin = r.margin ?? 0
+  const sides = r.marginSides ?? []
+  if (margin < 0)
+    out.push({
+      field: 'margin',
+      rule: 'nonNegative',
+      severity: 'error',
+      message: 'the margin must be 0 or more',
+      params: { margin },
+    })
+  else if (margin > 0 && sides.length > 0)
+    out.push({
+      field: 'margin',
+      rule: 'slopeMargin',
+      severity: 'info',
+      message: `slope left short: ${fmt(margin)} mm at ${sides.map((x) => SIDE_NAMES[x]).join(', ')}; a later operation must cut what it leaves there`,
+      params: { margin, sides: sides.join(',') },
+    })
   return out
+}
+
+/** DF891: a margin side's name, as the face sees it (Left, Right, Front, Back). */
+export const SIDE_NAMES: Readonly<Record<MarginSide, string>> = {
+  uMin: 'left',
+  uMax: 'right',
+  vMin: 'front',
+  vMax: 'back',
 }
 
 /**

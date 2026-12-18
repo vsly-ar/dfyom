@@ -31,7 +31,7 @@ import type { CuttingParams, GeneratorInput, Toolpath, ToolpathTool, Vec2, Vec3 
 import { MoveBuilder } from './path'
 import { toolProfile } from './tool-profile'
 import type { SlopeFloor } from '../geometry/slope'
-import { generateSlopeFinish } from './slope-finish'
+import { generateSlopeFinish, type MarginSide } from './slope-finish'
 
 export const DECOR_PATTERNS = [
   'texture',
@@ -56,6 +56,11 @@ export interface DecorOperation {
   readonly area: Region
   /** DF280: the slope finish's sloped floor (face frame); `surface` its shallowest z. */
   readonly slope?: SlopeFloor
+  /**
+   * DF891: the box of the tool-centre region before it was cut down to the material (face frame:
+   * min u, min v, max u, max v), the sides a pass margin is measured from; absent without one.
+   */
+  readonly bounds?: readonly [number, number, number, number]
 }
 
 /** A decorative pass's resolved params (mm, degrees, fractions 0–1). */
@@ -100,6 +105,12 @@ export interface DecorStrategy {
   readonly scallop?: number
   /** DF280 slope: the stock the clearing left on the slope (normal, mm). */
   readonly stockAxial?: number
+  /**
+   * DF891 slope: how far short of the region's chosen sides (`marginSides`, face frame) the tool
+   * centre stops (mm, horizontal); absent or 0: none.
+   */
+  readonly margin?: number
+  readonly marginSides?: readonly MarginSide[]
 }
 
 export type DecorCutting = Pick<CuttingParams, 'spindleSpeed' | 'feedRate' | 'plungeRate'>

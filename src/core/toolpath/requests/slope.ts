@@ -7,7 +7,14 @@
  * docs/modes/sloped-floor.md#finishing-the-slope-pass
  */
 import { Err, fail, Ok, type AppResult } from '../../../shared/result'
-import { line, regionArea, reverseLoop, signedArea, type Region } from '../../geometry/2d/model'
+import {
+  chainBounds,
+  line,
+  regionArea,
+  reverseLoop,
+  signedArea,
+  type Region,
+} from '../../geometry/2d/model'
 import type { Region2dPort } from '../../geometry/2d/port'
 import type { OperationGeometry, Vec2 } from '../../geometry/model'
 import { openRegion, opensStock } from '../../geometry/open-sides'
@@ -16,7 +23,7 @@ import { regionRange, SLOPE_BREAKOUT, slopeUphill, type SlopeFloor } from '../..
 import type { DerivedPass, PassOfType, WallsParams } from '../../plan/passes/model'
 import { levels } from '../common'
 import { facingRegion, keepOutRegion, regionFacingArea, type Unmachined } from '../keep-out'
-import { restOffset } from '../slope-finish'
+import { marginBox, restOffset, type Box } from '../slope-finish'
 import { AIR_EPS, materialIn, truthTop } from '../slope-truth'
 import { toolProfile } from '../tool-profile'
 import type { GeneratorRequest } from '../request'
@@ -65,6 +72,32 @@ function slopeRegion(
       ? Ok(facingRegion(ctx.stock.length, ctx.stock.width, overshoot))
       : regionFacingArea(port, op.region, ctx.stock, overshoot)
   return area.map((region) => ({ region, onZ: 0 }))
+}
+
+/** DF891: the box of a region (face frame: min u, min v, max u, max v). */
+function boxOf(r: AppResult<Region>): AppResult<Box> {
+  return r.map((region) => {
+    const b = chainBounds(region.pieces.flatMap((p) => p.outer.elements))
+    return b === undefined ? [0, 0, 0, 0] : [b.min[0], b.min[1], b.max[0], b.max[1]]
+  })
+}
+
+/** DF891: `box` as a region, its unbounded sides `FAR` past `bounds`. */
+function boxRegion(box: Box, bounds: Box): Region {
+  const [u0, v0, u1, v1] = [
+    Math.max(box[0], bounds[0] - FAR),
+    Math.max(box[1], bounds[1] - FAR),
+    Math.min(box[2], bounds[2] + FAR),
+    Math.min(box[3], bounds[3] + FAR),
+  ]
+  if (!(u1 > u0 && v1 > v0)) return { pieces: [] }
+  const p: Vec2[] = [
+    [u0, v0],
+    [u1, v0],
+    [u1, v1],
+    [u0, v1],
+  ]
+  return { pieces: [{ outer: { elements: p.map((a, i) => line(a, p[(i + 1) % 4]!)) }, holes: [] }] }
 }
 
 /** DF572: the lowest Z a sloped floor's cut goes to: `SLOPE_BREAKOUT` below the stock bottom. */
@@ -347,6 +380,31 @@ export function slopeRequest(
           (s.scallop ?? 0.02) + AIR_EPS,
         ).andThen((m) => (m.pieces.length === 0 ? Ok(m) : port.intersect(m, kept.unwrap())))
   if (area.isErr()) return Err(area.unwrapErr())
+  // DF891: a pass margin keeps the tool centre short of the chosen sides of the tool-centre
+  // region's box (measured before the material and the workholding cut it down); one that leaves
+  // nothing of an area that had something to finish is refused
+  const sides = s.marginSides ?? []
+  const bounds = sides.length === 0 ? undefined : boxOf(op.kind === 'pocket' ? centre : Ok(region))
+  if (bounds?.isErr()) return Err(bounds.unwrapErr())
+  const b = bounds?.unwrap()
+  const box = marginBox(b, s.margin, sides)
+  if (box !== undefined && area.unwrap().pieces.length > 0) {
+    const left = port.intersect(area.unwrap(), boxRegion(box, b!))
+    if (left.isErr()) return Err(left.unwrapErr())
+    if (regionArea(left.unwrap()) < LEAST_AREA)
+      return fail('plan.check', 'the margin leaves no slope to finish', {
+        issues: [
+          {
+            path: [ctx.id],
+            rule: 'slopeMarginEmpty',
+            message: 'margin leaves no slope to finish',
+            params: { margin: s.margin ?? 0 },
+          },
+        ],
+        where: WHERE,
+        data: { planOperationId: ctx.id },
+      })
+  }
   return cutting(pass.feeds, ['spindleSpeed', 'feedRate', 'plungeRate'], ctx.id).map(
     (c): GeneratorRequest => ({
       kind: 'decor',
@@ -360,6 +418,7 @@ export function slopeRequest(
             surface: onZ - op.depth,
             area: area.unwrap(),
             slope: { gradient: op.slope.gradient, z0: op.slope.z0 },
+            ...(b === undefined ? {} : { bounds: b }),
           },
           strategy: {
             pattern: 'slope',
@@ -369,6 +428,7 @@ export function slopeRequest(
             angle: s.angle,
             ...(s.scallop === undefined ? {} : { scallop: s.scallop }),
             ...(s.stockAxial === undefined ? {} : { stockAxial: s.stockAxial }),
+            ...(sides.length === 0 ? {} : { margin: s.margin ?? 0, marginSides: sides }),
             seed: 0,
           },
         },

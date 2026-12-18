@@ -54,6 +54,7 @@ import {
   WORK_AREA_CLIPS,
   LEADS,
   CUT_ORDERS,
+  MARGIN_SIDES,
   type StrategyDTO,
 } from './plan.dto'
 
@@ -93,6 +94,9 @@ export const STRATEGY_KEYS: Readonly<Record<OperationKind, readonly StrategyKey[
     'hub',
     'spot',
     'ramp',
+    // DF891: a slope finish's margin (passes/decor.ts)
+    'margin',
+    'marginSides',
     ...LASER_FILL_KEYS,
   ],
   pocket: [
@@ -142,6 +146,9 @@ export const STRATEGY_KEYS: Readonly<Record<OperationKind, readonly StrategyKey[
     'hub',
     'spot',
     'ramp',
+    // DF891: a slope finish's margin (passes/decor.ts)
+    'margin',
+    'marginSides',
     ...LASER_FILL_KEYS,
   ],
   drilling: [
@@ -214,6 +221,7 @@ const LENGTH_KEYS = [
   'tipOffset',
   'strokeLength',
   'boundaryOffset',
+  'margin',
   'centreX',
   'centreY',
   'hub',
@@ -338,6 +346,13 @@ export const StrategyArgSchema = z
     boundaryOffset: clear(Src).describe(
       'Decorative: margin kept from the walls beyond the tool radius; default 0',
     ),
+    // DF891: described in plan.pass.types only (docs/plans/proposal-pass-margins.md#agent-api)
+    margin: clear(Src).describe(
+      'Slope: the tool stops this far short of the marginSides; default 0',
+    ),
+    marginSides: clear(Src).describe(
+      'Slope: sides of the region the margin applies to, comma-separated uMin, uMax, vMin, vMax (face frame: left, right, front, back); default none',
+    ),
     seed: clear(Src).describe(
       'Decorative: random seed 0–999999; default from the pass id (same seed, same toolpath)',
     ),
@@ -394,7 +409,22 @@ export function applyStrategyArgs(
     }
     const range = NUMBER_KEYS[key]
     if (value === null) delete next[key]
-    else if (range !== undefined) {
+    else if (key === 'marginSides') {
+      // DF891: "uMin,vMax" (or an empty text: none), each side once, in their order
+      const given = String(value)
+        .split(',')
+        .map((x) => x.trim())
+        .filter((x) => x !== '')
+      const bad = given.filter((x) => !(MARGIN_SIDES as readonly string[]).includes(x))
+      if (bad.length > 0)
+        issues.push({
+          path: ['strategy', key],
+          rule: 'invalid',
+          message: `not a side: ${bad.join(', ')} (uMin, uMax, vMin, vMax)`,
+          params: { allowed: MARGIN_SIDES.join(',') },
+        })
+      else next[key] = MARGIN_SIDES.filter((x) => given.includes(x))
+    } else if (range !== undefined) {
       const n = Number(String(value).trim().replace(/%$/, ''))
       const [min, max, whole] = range
       if (!Number.isFinite(n) || n < min || n > max || (whole === true && !Number.isInteger(n)))

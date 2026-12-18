@@ -33,6 +33,7 @@ import type { EdgeChamferInput } from './edge-chamfer'
 import type { MarkInput } from './mark'
 import type { LineInput } from './line'
 import { DECOR_PATTERNS, type DecorInput } from './decorative'
+import { MARGIN_SIDES } from './slope-finish'
 import type { RegionPocketInput } from './region-pocket'
 import type { RegionProfileInput } from './region-profile'
 
@@ -486,6 +487,7 @@ export const DecorInputSchema: z.ZodType<DecorInput> = z.object({
     surface: z.number(),
     area: RegionSchema,
     slope: z.object({ gradient: Vec2Schema, z0: z.number() }).exactOptional(),
+    bounds: z.tuple([z.number(), z.number(), z.number(), z.number()]).exactOptional(),
   }),
   strategy: z.object({
     pattern: z.enum(DECOR_PATTERNS),
@@ -507,6 +509,8 @@ export const DecorInputSchema: z.ZodType<DecorInput> = z.object({
     ramp: z.number().exactOptional(),
     scallop: z.number().exactOptional(),
     stockAxial: z.number().exactOptional(),
+    margin: z.number().exactOptional(),
+    marginSides: z.array(z.enum(MARGIN_SIDES)).exactOptional(),
   }),
 })
 
