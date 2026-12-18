@@ -46,7 +46,7 @@ import { usePlanSelection } from './usePlan'
 import { usePlanCommand, usePlanData, usePlanState, usePlanStore } from './plan-store'
 import { holderOverlay } from './plan-scene-holder'
 import { placementOverlays } from './plan-scene-placement'
-import { operationToolShape, playheadOperation } from './plan-scene-sim-tool'
+import { playheadUnit, unitToolShape } from './plan-scene-sim-tool'
 import { setupPose } from './plan-scene-pose'
 import {
   decoratedFloors,
@@ -151,17 +151,16 @@ export function usePlanScene(mode: AppMode): RunScene | null {
   }, [sim, simActive, simStockId, simMaterial])
   const simTool =
     simActive && (simStockId !== undefined || simMesh !== undefined) ? (simTip ?? null) : null
-  // DF614: the tool marker is the playhead operation's tool (by id, so a frame of play rebuilds
-  // nothing until the operation changes)
+  // DF614, DF888: the tool marker is the tool of the playhead's unit (a roughing pass's own), by
+  // unit, so a frame of play rebuilds nothing until the unit changes
   const simTime = usePlanSim((s) => s.time)
   // (a new job comes with a new key: read again)
   usePlanSim((s) => s.key)
   const simJob = simTool === null ? undefined : sim.job()
-  const simOp = simJob === undefined ? undefined : playheadOperation(simJob.units, simTime)
+  const simUnit = simJob === undefined ? undefined : playheadUnit(simJob.units, simTime)
   const simToolShape = useMemo(
-    () =>
-      doc === undefined || plan === undefined ? undefined : operationToolShape(doc, plan, simOp),
-    [doc, plan, simOp],
+    () => (doc === undefined || plan === undefined ? undefined : unitToolShape(doc, plan, simUnit)),
+    [doc, plan, simUnit],
   )
   // PW14b: the decorative passes' reliefs: in the Simulation view those cut by the playhead (a
   // tilted job's truth is drawn as it is), in the 3D view every generated one
@@ -254,8 +253,11 @@ export function usePlanScene(mode: AppMode): RunScene | null {
     })
     // DF122: the selected owner's (or its roughing's) rest region
     const rest = shownRest(plan, setup, selected, data.toolpaths)
-    // DF132 H5: the shown operation's holder ghost
-    const ghost = holderOverlay({ doc, plan, setup, selected, preview, data, units })
+    // DF132 H5: the shown operation's holder ghost; DF887: none in the Simulation view (the
+    // playhead's tool marker is the one tool there)
+    const ghost = simActive
+      ? undefined
+      : holderOverlay({ doc, plan, setup, selected, preview, data, units })
     // SM-10e: a tilted setup's fixture under the stock
     const stockSize = planStockSize(doc, plan)
     const fixture =
@@ -302,6 +304,7 @@ export function usePlanScene(mode: AppMode): RunScene | null {
     inProcessStock,
     simMesh,
     simLayer,
+    simActive,
     simTool,
     simToolShape,
     placementPreview,

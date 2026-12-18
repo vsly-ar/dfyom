@@ -4,11 +4,12 @@
 // ER11 holder). With the tool's 25 mm stickout the ghost stands at the holder collision's first
 // hit, colliding; with the 36 mm the read-out names, at the stickout reason's move, neutral. None
 // with nothing or the setup selected, and none on a machine without a holder; H6: a tool's own
-// holder draws its nut on a machine without one.
+// holder draws its nut on a machine without one. DF887: none in the Simulation view, where the
+// playhead's tool marker is the one tool.
 // Doc: docs/modes/tool-holder.md#implementation-h5
-import { act, waitFor } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import { useEffect, type ReactNode } from 'react'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Ok } from '../../../../shared/result'
 import { expectOk } from '../../../../shared/testing/result'
 import { createInProcessWorkers } from '../../../../core/commands/jobs'
@@ -23,6 +24,7 @@ import { createFakeBridge } from '../../test/bridge'
 import { renderUi } from '../../test/render'
 import type { RunScene } from '../../viewport'
 import { usePlanScene } from './usePlanScene'
+import { planSimStore, resetPlanSimStore } from './workbench/sim/plan-sim-store'
 
 vi.mock('@react-three/fiber', () => ({
   Canvas: ({ children: _c, ...rest }: { children: ReactNode; 'data-testid'?: string }) => (
@@ -44,6 +46,8 @@ const nodeRegion2d = () =>
   loadRegion2dSync(fs.readFileSync('vendor/cavalier-contours/cavalier_contours.wasm')).expect(
     'the vendored 2D module loads',
   )
+
+afterEach(() => resetPlanSimStore())
 
 const probe: { scene: RunScene | null } = { scene: null }
 function SceneProbe(): null {
@@ -133,14 +137,14 @@ async function holderScene(holder: object | undefined, toolHolder?: object) {
   bridge.bind(s.d)
   const shell = createShell(bridge)
   shell.ui.getState().setMode('plan')
-  renderUi(
+  const r = renderUi(
     <ShellProvider shell={shell}>
       <App />
       <SceneProbe />
     </ShellProvider>,
   )
   const select = (id: string | null) => act(() => shell.ui.getState().select('plan', id))
-  return { s, planId, setupId: setup.id, opId: op.id, select, generate }
+  return { s, planId, setupId: setup.id, opId: op.id, select, generate, user: r.user }
 }
 
 describe('plan scene holder ghost (DF132 H5)', () => {
@@ -189,6 +193,26 @@ describe('plan scene holder ghost (DF132 H5)', () => {
       ['nut', 16, 25],
       ['body', 32.5, 43],
     ])
+  })
+
+  it('DF887: none in the Simulation view, the tool marker the one tool; back in 3D', async () => {
+    const { opId, select, user } = await holderScene({ preset: 'er11' })
+    select(opId)
+    await waitFor(() => expect(probe.scene?.holder).toBeDefined())
+    const canvas = () => screen.getByRole('radiogroup', { name: 'Canvas view' })
+    await user.click(within(canvas()).getByRole('radio', { name: 'Simulation' }))
+    await waitFor(() => expect(planSimStore().getState().status).toBe('ready'), {
+      timeout: 10_000,
+    })
+    await waitFor(() => expect(probe.scene?.tool).toBeDefined())
+    expect(probe.scene!.tool).not.toBeNull()
+    // the marker: the Flat 6 at its stickout, the machine's ER11 nut on it
+    expect(probe.scene!.toolShape?.cuttingRadius).toBe(3)
+    expect(probe.scene!.toolShape?.nut).toBeDefined()
+    expect(probe.scene!.holder).toBeUndefined()
+    await user.click(within(canvas()).getByRole('radio', { name: '3D' }))
+    await waitFor(() => expect(probe.scene?.holder).toBeDefined())
+    expect(probe.scene!.tool ?? null).toBeNull()
   })
 
   it('none on a machine without a holder', async () => {

@@ -1186,6 +1186,9 @@ export function Viewport({
       // v0.7 PW5: the selected plan operation's toolpath (the others faded)
       data-toolpath-focused={run?.focused}
       data-ghost={run?.ghost ? '' : undefined}
+      // DF888: the tool marker's shape (its key; "generic": the stand-in cone); DF887: a holder ghost
+      data-tool-shape={run?.tool ? (run.toolShape?.key ?? 'generic') : undefined}
+      data-holder-ghost={run?.holder ? '' : undefined}
       // DF135 C5: the in-process stock drawn, by its already-cut operations
       data-in-process-stock={run?.inProcessStock?.operations}
       // STQ10: the simulation's finding rings drawn (a tilted playback's rapid marks)
