@@ -26,7 +26,9 @@
 //   workbench/sim/plan-sim-store.ts) instead of the part, and the tool marker at the playhead
 //   (DF614: the playhead operation's tool shape, plan-scene-sim-tool.ts). SV4: the Show switches
 //   (workbench/sim/sim-show.ts) decide what it draws; its toolpath is the scope's, split at the
-//   playhead (workbench/sim/sim-lines.ts), the setup's other toolpaths faded beside it.
+//   playhead (workbench/sim/sim-lines.ts), the setup's other toolpaths faded beside it. SV5: the 3D
+//   view's Stock cut so far: the same simulated stock held at the operation's start (`still`), the
+//   3D view's toolpaths, part ghost and holder ghost as without it.
 // The snapshot scene's part is usePlanPartScene.ts, the deviation marker usePlanDeviationScene.ts.
 // Docs: docs/conventions/ui.md#plan-mode-task-37, docs/modes/plan-v0.2.md#plan-only-edits-and-the-snapshot-scene,
 // docs/modes/z-reference.md#implementation-notes-df69, docs/modes/workholding.md#ui-summary,
@@ -134,6 +136,9 @@ export function usePlanScene(mode: AppMode): RunScene | null {
   // simulation's source; its pose is the setup's WCS) and the tool at the playhead
   const sim = planSimStore()
   const simActive = usePlanSim((s) => s.active)
+  // SV5: the Simulation view itself (not the 3D view's still cut-so-far stock): its tool marker,
+  // its Show switches, its scope's toolpath
+  const simView = usePlanSim((s) => s.active && !s.still)
   const simStockId = usePlanSim((s) => s.stockId)
   const simTip = usePlanSim((s) => s.tip)
   const simMaterial = usePlanSim((s) => s.material)
@@ -155,7 +160,7 @@ export function usePlanScene(mode: AppMode): RunScene | null {
     }
   }, [sim, simActive, simStockId, simMaterial])
   const simTool =
-    simActive && (simStockId !== undefined || simMesh !== undefined) ? (simTip ?? null) : null
+    simView && (simStockId !== undefined || simMesh !== undefined) ? (simTip ?? null) : null
   // DF614, DF888: the tool marker is the tool of the playhead's unit (a roughing pass's own), by
   // unit, so a frame of play rebuilds nothing until the unit changes
   const simTime = usePlanSim((s) => s.time)
@@ -165,7 +170,7 @@ export function usePlanScene(mode: AppMode): RunScene | null {
   const simUnit = simJob === undefined ? undefined : playheadUnit(simJob.units, simTime)
   // SV4: the Show switches (view state, remembered per window)
   const [show] = useSimShow()
-  const simHolder = simActive && show.has('holder')
+  const simHolder = simView && show.has('holder')
   const simToolShape = useMemo(
     () =>
       doc === undefined || plan === undefined
@@ -285,7 +290,7 @@ export function usePlanScene(mode: AppMode): RunScene | null {
     const rest = shownRest(plan, setup, selected, data.toolpaths)
     // DF132 H5: the shown operation's holder ghost; DF887: none in the Simulation view (the
     // playhead's tool marker is the one tool there)
-    const ghost = simActive
+    const ghost = simView
       ? undefined
       : holderOverlay({ doc, plan, setup, selected, preview, data, units })
     // SM-10e: a tilted setup's fixture under the stock
@@ -296,13 +301,13 @@ export function usePlanScene(mode: AppMode): RunScene | null {
     // SV4: the Simulation view draws the scope's toolpath (split at the playhead) and, by the
     // Show switches, the setup's other toolpaths faded beside it; until its job is ready, the
     // setup's as elsewhere
-    const scoped = simActive && simScope !== null
+    const scoped = simView && simScope !== null
     const others = toolpaths.filter((_, i) => !simScopeOps.has(ids[i]!))
-    const toolShown = !simActive || show.has('tool')
+    const toolShown = !simView || show.has('tool')
     const shownTool = toolShown ? simTool : null
     const simHolderGhost = shownTool === null ? undefined : unitHolderGhost(simUnitTool, shownTool)
-    const stockShown = !simActive || show.has('stock')
-    const holdingShown = !simActive || show.has('workholding')
+    const stockShown = !simView || show.has('stock')
+    const holdingShown = !simView || show.has('workholding')
     const toolpathView: Pick<
       RunScene,
       | 'lines'
@@ -334,8 +339,8 @@ export function usePlanScene(mode: AppMode): RunScene | null {
       ...toolpathView,
       tool: shownTool,
       ...(shownTool === null || simToolShape === undefined ? {} : { toolShape: simToolShape }),
-      ...(simActive && !show.has('projection') ? { toolProjection: false } : {}),
-      ...(simActive ? { simPart: show.has('part') ? 'ghost' : 'hidden' } : {}),
+      ...(simView && !show.has('projection') ? { toolProjection: false } : {}),
+      ...(simView ? { simPart: show.has('part') ? 'ghost' : 'hidden' } : {}),
       ...placement,
       ...(zRef === undefined ? {} : { zRef }),
       ...(alignment.length === 0 ? {} : { alignment }),
@@ -373,6 +378,7 @@ export function usePlanScene(mode: AppMode): RunScene | null {
     simMesh,
     simLayer,
     simActive,
+    simView,
     simTool,
     simToolShape,
     simUnitTool,

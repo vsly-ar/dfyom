@@ -2,9 +2,11 @@
  * Plan simulation's first frame (v0.7 PW10, proposal § Simulation in Plan: "first frame ≤ 1 s for
  * a typical operation"): a 250 × 200 × 20 mm board faced, then a 120 × 80 mm pocket 8 deep; the
  * pocket's simulation built (`planSimInput`), its start stock laid (the facing swept offline at
- * Balanced), every tile taken once and the first second of cutting swept. Outside
- * `npm run check` (timings are flaky under load). Run: `npm run perf`.
- * Doc: docs/plans/proposal-plan-workbench.md#implementation-pw10
+ * Balanced), every tile taken once and the first second of cutting swept. SV5: the same job is
+ * the 3D view's Stock cut so far (held at its start); Raw (the blank, no start stock) is timed
+ * too. Outside `npm run check` (timings are flaky under load). Run: `npm run perf`.
+ * Docs: docs/plans/proposal-plan-workbench.md#implementation-pw10,
+ * docs/plans/proposal-plan-simulation.md#stock-as-cut-so-far
  */
 import { expect, it } from 'vitest'
 import { Ok } from '../../../shared/result'
@@ -58,13 +60,14 @@ it('shows the first frame of a pocket on a faced board within 1 s', async () => 
     s.query('plan.toolpath.get', { planId, planOperationId }) as CutToolpathEntry
   const dto = s.plan(planId)
   const pocket = dto.setups[0]!.operations[1]!.id
-  const first = () => {
+  const first = (raw = false) => {
     const t0 = performance.now()
     const input = planSimInput(
       expectOk(loadMachiningPlan(dto, 'mm', 'perf')),
       dto,
       { kind: 'operation', planOperationId: pocket },
       toolpathOf,
+      { raw },
     )
     if (input.kind !== 'ready') throw new Error(input.kind)
     const built = performance.now()
@@ -84,8 +87,12 @@ it('shows the first frame of a pocket on a faced board within 1 s', async () => 
     }
   }
   first() // warm-up
-  const runs = [first(), first(), first()]
-  const best = runs.reduce((a, b) => (b.total < a.total ? b : a))
-  console.log('PW10 first frame', best)
+  const fastest = (runs: ReturnType<typeof first>[]) =>
+    runs.reduce((a, b) => (b.total < a.total ? b : a))
+  const best = fastest([first(), first(), first()])
+  console.log('PW10 / SV5 cut so far first frame', best)
   expect(best.total).toBeLessThan(1000)
+  const raw = fastest([first(true), first(true), first(true)])
+  console.log('SV5 raw first frame', raw)
+  expect(raw.total).toBeLessThan(1000)
 })

@@ -59,7 +59,8 @@ afterEach(() => {
 async function renderSim({
   generate = true,
   twoTools = false,
-}: { generate?: boolean; twoTools?: boolean } = {}) {
+  row = 'Pocket 1',
+}: { generate?: boolean; twoTools?: boolean; row?: string } = {}) {
   const region2d = loadRegion2dSync(
     fs.readFileSync('vendor/cavalier-contours/cavalier_contours.wasm'),
   ).expect('the vendored 2D module loads')
@@ -133,7 +134,7 @@ async function renderSim({
       .getByRole('list', { name: 'Plan operations in machining order' })
       .querySelectorAll(':scope > li > button')
   await waitFor(() => expect(rows().length).toBeGreaterThan(0))
-  await r.user.click([...rows()].find((b) => (b.textContent ?? '').startsWith('Pocket 1'))!)
+  await r.user.click([...rows()].find((b) => (b.textContent ?? '').startsWith(row))!)
   const canvas = () => screen.getByRole('radiogroup', { name: 'Canvas view' })
   const bar = () => screen.getByRole('group', { name: 'Simulation' })
   return { ...r, s, planId, op, canvas, bar }
@@ -357,6 +358,56 @@ describe('Plan simulation (v0.7 PW10)', () => {
     expect(sw('Other toolpaths')).toBeChecked()
     await waitFor(() => expect(scene().simPart).toBe('ghost'))
     expect(scene().tool).toBeNull()
+  })
+
+  it('SV5: Cut so far or Raw; the 3D view’s cut so far is the Simulation’s start; axe', async () => {
+    const t = await renderSim({ twoTools: true, row: 'Pocket 2' })
+    await t.user.click(within(t.canvas()).getByRole('radio', { name: 'Simulation' }))
+    await waitFor(() => expect(t.bar()).toHaveAttribute('data-status', 'ready'), {
+      timeout: 10_000,
+    })
+    const sim = planSimStore()
+    const stock = () => screen.getByRole('radiogroup', { name: 'Stock at the start' })
+    // cut so far (the default): Pocket 1 in the start stock
+    expect(within(stock()).getByRole('radio', { name: 'Cut so far' })).toBeChecked()
+    const soFar = sim.getState().key!
+    expect(sim.job()!.start?.setups[0]!.toolpaths).toHaveLength(1)
+    // Raw: the blank, another job
+    await t.user.click(within(stock()).getByRole('radio', { name: 'Raw' }))
+    await waitFor(() => expect(sim.getState().key).not.toBe(soFar))
+    await waitFor(() => expect(t.bar()).toHaveAttribute('data-status', 'ready'), {
+      timeout: 10_000,
+    })
+    expect(sim.job()!.start).toBeUndefined()
+    // the bar keeps no stock chip: the Stock group has them
+    expect(within(t.bar()).queryByText('Laying stock')).toBeNull()
+    await expectNoAxeViolations()
+    act(() => sim.getState().seek(sim.getState().duration / 2))
+    // the 3D view: the C5 view until its Stock cut so far is on
+    await t.user.click(within(t.canvas()).getByRole('radio', { name: '3D' }))
+    const toggle = () => screen.getByRole('button', { name: 'Stock cut so far' })
+    expect(toggle()).toHaveAttribute('aria-pressed', 'false')
+    await waitFor(() => expect(sim.getState().active).toBe(false))
+    expect(probe.scene!.simStock).toBeUndefined()
+    await t.user.click(toggle())
+    expect(toggle()).toHaveAttribute('aria-pressed', 'true')
+    // the same job as the Simulation's Operation scope, cut so far (not its Raw), at its start
+    await waitFor(() => expect(sim.getState().key).toBe(soFar))
+    await waitFor(() => expect(sim.getState().status).toBe('ready'), { timeout: 10_000 })
+    expect(sim.getState().still).toBe(true)
+    expect(sim.getState().time).toBe(0)
+    await waitFor(() => expect(probe.scene!.simStock).toBeDefined())
+    // no playhead: no tool marker; the 3D view's toolpaths, the part under the stock
+    expect(probe.scene!.tool).toBeNull()
+    expect(probe.scene!.simPart).toBeUndefined()
+    expect(probe.scene!.aheadShown).toBeUndefined()
+    act(() => sim.getState().play())
+    expect(sim.getState().playing).toBe(false)
+    await expectNoAxeViolations()
+    // off: the C5 view again
+    await t.user.click(toggle())
+    await waitFor(() => expect(sim.getState().active).toBe(false))
+    expect(probe.scene!.simStock).toBeUndefined()
   })
 
   it('without toolpaths: the No toolpath chip with its (i), nothing to play', async () => {

@@ -18,6 +18,8 @@ import { planSimMessages as simM } from '../../../messages/plan-sim'
 import { isEditableTarget } from '../../../shell/shortcuts'
 import { useDockSizeClass } from '../../../shell/ViewportDock'
 import {
+  Icon,
+  IconButton,
   modalDialogOpen,
   SegmentedControl,
   StepScaleProvider,
@@ -36,7 +38,7 @@ import { useChosenPlan, usePlanSelection } from '../usePlan'
 import { OperationDrawing } from './drawing/OperationDrawing'
 import type { PlanSimScope } from '../../../../../core/plan/sim/job'
 import { SimulationBar, type SimScopeKind } from './sim/SimulationBar'
-import { SimulationPanel } from './sim/SimulationPanel'
+import { SimulationPanel, useSimStockStart } from './sim/SimulationPanel'
 import { usePlanSimulation } from './sim/usePlanSimulation'
 import { filletOp, passName } from './PassesTab'
 import {
@@ -64,6 +66,8 @@ export function useCanvasView(): [CanvasView, (v: CanvasView) => void] {
 
 /** PW10: the simulation's scope (remembered for the window, `inspectorTabs`). */
 const SIM_SCOPE_KEY = 'plan.sim.scope'
+/** SV5: the 3D view's Stock cut so far toggle, remembered for the window (`'on'`). */
+const CUT_SO_FAR_KEY = 'plan.3d.cutSoFar'
 
 export function PlanWorkbench({
   doc,
@@ -124,7 +128,19 @@ function Workbench({
       : scopeKind === 'setup' && setup !== undefined
         ? { kind: 'setup', setupId: setup.id }
         : { kind: 'operation', planOperationId: op.id }
-  usePlanSimulation(plan, doc.unitSystem, simScope, canvas === 'simulation')
+  // SV5: the stock as cut so far or the raw blank (the panel's Stock group); the 3D view's cut so
+  // far is the same job as the Simulation's Operation scope, cut so far, held at its start
+  const stockStart = useSimStockStart()
+  const threeD = canvas === '3d' || canvas === 'split'
+  const cutSoFar = useRememberedTab(CUT_SO_FAR_KEY) === 'on'
+  const still = threeD && cutSoFar
+  usePlanSimulation(
+    plan,
+    doc.unitSystem,
+    still ? { kind: 'operation', planOperationId: op.id } : simScope,
+    canvas === 'simulation' || still,
+    { raw: !still && stockStart === 'raw', still },
+  )
 
   // PW10: the split's 3D view takes the right half (AppShell's `.viewportCanvas` reads the inset)
   const controlRef = useRef<HTMLDivElement>(null)
@@ -174,6 +190,16 @@ function Workbench({
           value={canvas}
           onValueChange={setCanvas}
         />
+        {threeD ? (
+          <IconButton
+            label={simM.cutSoFar}
+            icon={<Icon name="stock" />}
+            pressed={cutSoFar}
+            tooltipSide="bottom"
+            onClick={() => memory.setTab(CUT_SO_FAR_KEY, cutSoFar ? 'off' : 'on')}
+            data-testid="plan-cut-so-far"
+          />
+        ) : null}
       </div>
       {canvas === 'simulation' ? <SimulationPanel doc={doc} plan={plan} data={planData} /> : null}
       {canvas === 'simulation' ? (

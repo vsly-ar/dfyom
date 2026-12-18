@@ -12,7 +12,7 @@ import { nodeRegion2d } from '../../geometry/2d/testing/node-wasm'
 import { exportPlan } from '../../post/plan-export'
 import { createToolpathCache } from '../../toolpath/cache'
 import { simulateHeightmap } from '../../toolpath/simulate'
-import type { CutToolpathEntry } from '../in-process-stock'
+import type { AsCutStamp, CutToolpathEntry } from '../in-process-stock'
 import { loadMachiningPlan } from '../plan'
 import { planSetup } from '../plan.fixture'
 import { PlanSimulation, segmentAt, tipAt } from './engine'
@@ -21,6 +21,7 @@ import {
   setupFrames,
   simToolChanges,
   type PlanSimJob,
+  type PlanSimOptions,
   type PlanSimScope,
 } from './job'
 
@@ -69,8 +70,8 @@ async function pocketPlan() {
     s.query('plan.toolpath.get', { planId, planOperationId }) as CutToolpathEntry
   const dto = () => s.plan(planId)
   const loaded = () => expectOk(loadMachiningPlan(dto(), 'mm', 'test'))
-  const job = (scope: PlanSimScope): PlanSimJob => {
-    const input = planSimInput(loaded(), dto(), scope, toolpathOf)
+  const job = (scope: PlanSimScope, opts?: PlanSimOptions): PlanSimJob => {
+    const input = planSimInput(loaded(), dto(), scope, toolpathOf, opts)
     if (input.kind !== 'ready') throw new Error(`not ready: ${JSON.stringify(input)}`)
     return input.job
   }
@@ -149,6 +150,27 @@ describe('Plan simulation (PW10): the job', () => {
       const ids = one.start!.setups[0]!.toolpaths.map((t) => t.toolpath.planOperationId)
       expect(ids).toContain(pocket)
     }
+  }, 120_000)
+
+  it('SV5: Raw starts from the blank: no start stock, no as-cut stamps; its own key', async () => {
+    const { job, pocket, facing } = await pocketPlan()
+    const scope = { kind: 'operation', planOperationId: pocket } as const
+    // a recut unit's as-cut stamp: the whole face lowered by 1 mm (C4)
+    const stamp: AsCutStamp = { unit: 'x', direction: '+z', region: 'face', floor: -1, on: 0 }
+    const soFar = job(scope, { stamps: [stamp] })
+    expect(soFar.start?.setups[0]!.toolpaths.map((t) => t.toolpath.planOperationId)).toEqual([
+      facing,
+    ])
+    expect(soFar.stamps).toHaveLength(1)
+    const raw = job(scope, { stamps: [stamp], raw: true })
+    expect(raw.start).toBeUndefined()
+    expect(raw.stamps).toEqual([])
+    expect(raw.sides).toBe(false)
+    // the same segments and clock, laid on another stock
+    expect(raw.segments).toEqual(soFar.segments)
+    expect(raw.duration).toBe(soFar.duration)
+    expect(raw.key).not.toBe(soFar.key)
+    expect(job(scope, { raw: true }).key).toBe(job(scope, { raw: true }).key)
   }, 120_000)
 
   it('waits for a missing toolpath, is empty for an unknown pass', async () => {

@@ -16,11 +16,14 @@ import type { ProjectDoc } from '../../../../../../core/project/document'
 import { TOOL_TYPE_ICON } from '../../../../library/toolTypeIcon'
 import { lengthSource } from '../../../../messages/dfm'
 import { libraryMessages } from '../../../../messages/library'
+import { planTip } from '../../../../messages/plan-help'
 import { planSimMessages } from '../../../../messages/plan-sim'
 import {
   Icon,
   IconButton,
   InspectorGroup,
+  Info,
+  SegmentedControl,
   StatusChip,
   Switch,
   Tooltip,
@@ -261,6 +264,7 @@ export function SimulationPanel({
           </Row>
         </InspectorGroup>
         <ShowGroup />
+        <StockGroup />
         {children}
       </div>
     </div>
@@ -300,6 +304,61 @@ function ShowGroup(): React.JSX.Element {
           </li>
         ))}
       </ul>
+    </InspectorGroup>
+  )
+}
+
+/** SV5: the Stock group's start, remembered for the window (`'raw'`; else cut so far). */
+export const SIM_STOCK_KEY = 'plan.sim.stock'
+export type SimStockStart = 'cut' | 'raw'
+
+/** The window's stock start (the Stock group's; the workbench lays the job by it). */
+export function useSimStockStart(): SimStockStart {
+  return useRememberedTab(SIM_STOCK_KEY) === 'raw' ? 'raw' : 'cut'
+}
+
+/**
+ * SV5: the Stock group: Cut so far · Raw, and the stock's chips (moved from the bar): Laying
+ * stock while it lays, Side setups when an earlier side setup is only partly in it.
+ */
+function StockGroup(): React.JSX.Element {
+  const m = planSimMessages
+  const p = m.panel
+  const memory = useInspectorMemory()
+  const start = useSimStockStart()
+  const laying = usePlanSim((s) => s.status === 'laying')
+  const sides = usePlanSim((s) => s.status === 'ready' && s.sides)
+  const id = useId()
+  return (
+    <InspectorGroup title={p.stock} info={p.tips.stock} infoId={`${id}-stock`}>
+      <div className={styles['stock']}>
+        <SegmentedControl<SimStockStart>
+          label={p.stockStart}
+          size="sm"
+          options={[
+            { value: 'cut', label: p.stockModes.cut },
+            { value: 'raw', label: p.stockModes.raw },
+          ]}
+          value={start}
+          onValueChange={(v) => memory.setTab(SIM_STOCK_KEY, v)}
+        />
+        {laying ? (
+          <span className={styles['chip']} data-testid="plan-sim-laying">
+            <StatusChip tone="busy">{m.laying}</StatusChip>
+            <Info label={m.laying} align="end">
+              {planTip('simulation', start === 'raw' ? m.layingRawHint : m.layingHint)}
+            </Info>
+          </span>
+        ) : null}
+        {sides ? (
+          <span className={styles['chip']} data-testid="plan-sim-sides">
+            <StatusChip tone="neutral">{m.sides}</StatusChip>
+            <Info label={m.sides} align="end">
+              {planTip('simulationLimits', m.sidesHint)}
+            </Info>
+          </span>
+        ) : null}
+      </div>
     </InspectorGroup>
   )
 }

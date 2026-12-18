@@ -2,8 +2,8 @@
 // foot while the Simulation view shows. Play/pause, the time scrubber (ticks where the scope's
 // passes start, SV2 taller marks where the tool changes; arrow keys step it, PageDown/PageUp jump
 // to the next/previous mark), the time, the speed, the scope (Operation · Pass · Setup) and the
-// (i); a state chip with its own (i) while the stock is laid, a toolpath is missing, the setup is
-// a side one or the toolpaths are outdated; SM-10f: "Tilted" while a tilted setup plays on the
+// (i); a state chip with its own (i) while a toolpath is missing, the setup is a side one or the
+// toolpaths are outdated (SV5: Laying stock and Side setups are the panel's Stock group's); SM-10f: "Tilted" while a tilted setup plays on the
 // stock model. Labels only; sentences under (i).
 // Doc: docs/plans/proposal-plan-workbench.md#implementation-pw10,
 // docs/plans/proposal-plan-simulation.md#scope-and-tool-change-marks
@@ -35,8 +35,7 @@ function chipOf(
   status: PlanSimStatus,
 ): { label: string; tone: StatusTone; hint?: string } | undefined {
   switch (status) {
-    case 'laying':
-      return { label: m.laying, tone: 'busy', hint: m.layingHint }
+    // SV5: Laying stock is the panel's Stock group's chip
     case 'waiting':
       return { label: m.waiting, tone: 'warning', hint: m.waitingHint }
     case 'side':
@@ -75,7 +74,6 @@ export function SimulationBar({
   const marks = usePlanSim((s) => s.marks)
   const toolChanges = usePlanSim((s) => s.toolChanges)
   const outdated = usePlanSim((s) => s.outdated)
-  const sides = usePlanSim((s) => s.sides)
   const tilted = usePlanSim((s) => s.tilted)
   const ready = status === 'ready'
   const chip = chipOf(status)
@@ -175,14 +173,6 @@ export function SimulationBar({
           <StatusChip tone="neutral">{m.tilted}</StatusChip>
           <Info label={m.tilted} align="end">
             {planTip('tilted', m.tiltedHint)}
-          </Info>
-        </span>
-      ) : null}
-      {ready && sides ? (
-        <span className={styles['state']}>
-          <StatusChip tone="neutral">{m.sides}</StatusChip>
-          <Info label={m.sides} align="end">
-            {planTip('simulationLimits', m.sidesHint)}
           </Info>
         </span>
       ) : null}

@@ -154,6 +154,11 @@ export interface PlanSimOptions {
   readonly zeroOf?: (setup: SetupDTO) => Vec2
   readonly stamps?: readonly AsCutStamp[]
   readonly preset?: SimPreset
+  /**
+   * SV5 (the Stock group's **Raw**): the scope cut from the raw blank: no start stock and no
+   * as-cut stamps. Default: cut so far. Doc: docs/plans/proposal-plan-simulation.md#stock-as-cut-so-far
+   */
+  readonly raw?: boolean
 }
 
 interface Unit {
@@ -352,7 +357,7 @@ export function planSimInput(
 
   // ── the start stock: the units before the scope's first, by setup, a section's passes together
   const setups: SimulateSetup[] = []
-  let at = 0
+  let at = opts.raw === true ? first : 0
   while (at < first) {
     const setup = units[at]!.setup
     const toolpaths: SimulateSetup['toolpaths'][number][] = []
@@ -373,7 +378,7 @@ export function planSimInput(
       toolpaths,
     })
   }
-  const stamps = opts.stamps ?? []
+  const stamps = opts.raw === true ? [] : (opts.stamps ?? [])
   for (const st of stamps)
     if (!setups.some((s) => s.direction === st.direction))
       setups.push({ direction: st.direction, rotation: 0, zero: [0, 0], toolpaths: [] })
@@ -521,6 +526,7 @@ export function planSimInput(
         `${u.setup.id}:${u.planOperationId}:${u.passId ?? ''}:${u.tool.id}:${u.toolpath.stats.estimatedSeconds}:${u.pass.moves.length}`,
     ),
     stamps.length === 0 ? '' : JSON.stringify(stamps),
+    opts.raw === true ? 'raw' : '',
   ].join('|')
   return {
     kind: 'ready',

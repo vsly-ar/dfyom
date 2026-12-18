@@ -35,6 +35,10 @@ export const planSimMessages = {
   laying: 'Laying stock',
   layingHint:
     'The stock is being cut up to this pass: every pass before it, earlier setups included.',
+  /** SV5: the raw blank laid instead (the Stock group's Raw). */
+  layingRawHint: 'The raw stock is being laid, nothing cut before the scope.',
+  /** SV5: the 3D view's toggle (an icon button; its tooltip). */
+  cutSoFar: 'Stock cut so far',
   waiting: 'No toolpath',
   waitingHint:
     'A pass up to this one has no toolpath yet. Generate toolpaths to simulate it (press W for the 3D view).',
@@ -94,6 +98,9 @@ export const planSimMessages = {
       part: 'Part',
       workholding: 'Workholding',
     },
+    /** SV5: the Stock group's start: the stock as cut so far, or the raw blank. */
+    stockStart: 'Stock at the start',
+    stockModes: { cut: 'Cut so far', raw: 'Raw' },
     /** The groups' (i)s. */
     tips: {
       tool: {
@@ -104,6 +111,11 @@ export const planSimMessages = {
       pass: {
         what: 'The pass cutting at the time shown, with its time span, and the next pass.',
         why: 'Click a pass to go to its start, the next tool to go to the change.',
+        more: { article: 'plan-simulation' },
+      } satisfies HelpTip,
+      stock: {
+        what: 'The stock the scope starts from. Cut so far: every pass before the scope already cut, earlier setups and the operations marked cut included. Raw: the blank, to see all the scope removes.',
+        why: 'The 3D view shows the same cut-so-far stock with its Stock cut so far button.',
         more: { article: 'plan-simulation' },
       } satisfies HelpTip,
       show: {
