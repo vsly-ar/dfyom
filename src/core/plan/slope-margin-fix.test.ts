@@ -1,7 +1,9 @@
 // @module-tag heavy
 // DF891 PM2: Add margin on the 40_clamp (`e2e/fixtures/clamp-40.dfyom`, the user's file): Pocket 1's
 // slope finish (90° V-bit on a 45° slope) is refused as Cut under uncut material, its row 2 under
-// the clearing's floor at Z −2.44 (the clearing stops at its first level: DF903). The finding
+// the clearing's floor at Z −2.44 (until DF903 the clearing stopped at its first level; since, it
+// cuts −4.48 and −6.52 too, and the step that leaves at Y 3.14 still stands over the cone: DF904,
+// the same hit and margin). The finding
 // carries the least margin that clears it, on the side the search finds (the foot, Front); applied
 // with the same `plan.operation.update` an agent or the fix button sends, the plan has no
 // cutIntoMaterial left and the setup exports.

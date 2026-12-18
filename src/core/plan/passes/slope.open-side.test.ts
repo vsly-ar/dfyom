@@ -1,0 +1,56 @@
+// @module-tag heavy
+// DF903: a sloped pocket falling to an open side whose strip between the stock edge and the slope
+// gets narrower than the clearing tool (plus its allowance) further down: every level the tool
+// can reach is cleared (the tool runs past the stock edge into air there), not only the ones
+// whose strip fits the tool inside the region opened by R + allowance. No gouge of the slope, the
+// stock outside the pocket (past its closed sides) untouched.
+// One file of the slope*.test.ts family; the plan, the height field and the tools: slope.fixture.ts.
+// Spec: docs/modes/sloped-floor.md#roughing-stepped-levels
+import { describe, expect, it } from 'vitest'
+import { Field, sloped, toolOf } from './slope.fixture'
+
+describe('a sloped pocket on an open side (DF903)', () => {
+  it('clears every level down to the stock edge, past the edge into air only', async () => {
+    // 40 × 10 at the back edge (u 20 … 60, v 40 … 50), 1 deep at v = 40, 45° falling to the
+    // back (open) side: the plane is at Z −11 on the stock edge
+    const { ops, update, feeds, toolpath, request } = await sloped([
+      { center: ['40', '45'], length: '40', width: '10', depth: '1', angle: '45°' },
+    ])
+    const pocket = ops()[0]!
+    // the slope finish (the ball): the clearing leaves its stock on the slope
+    await update(pocket.id, { passes: [{ type: 'slope', feeds }] })
+    const req = request(pocket.id) as unknown as {
+      inputs: readonly { operation: { onZ: number; depth: number } }[]
+    }
+    const floors = req.inputs.map((i) => i.operation.onZ - i.operation.depth)
+    // the whole region to the shallowest point + the leave, then equal steps down to the last
+    // level with material at the stock edge (the next, −10.84, lies wholly past it): before DF903
+    // the clearing stopped at −5.78, where the strip got narrower than the tool + allowance
+    expect(floors).toHaveLength(6)
+    expect(Math.min(...floors)).toBeCloseTo(-9.1547, 3)
+    const rough = toolpath(pocket.id)
+    const plane = (v: number) => -1 - (v - 40)
+    const leave = 0.2 * Math.SQRT2
+    const f = new Field(0.1, [80, 50])
+    expect(f.sweep(rough, toolOf(rough))).toBeLessThanOrEqual(1e-6)
+    // within the pocket (away from the closed ends, whose corners with a level's step edge a flat
+    // tool cannot reach): never below the plane + the leave, at most one level step above it
+    const step = Math.max(...floors.slice(1).map((z, i) => floors[i]! - z))
+    let lowest = Infinity
+    let highest = -Infinity
+    for (let u = 30.05; u < 50; u += 0.1)
+      for (let v = 40.05; v < 50; v += 0.1) {
+        const d = f.at(u, v) - plane(v)
+        lowest = Math.min(lowest, d)
+        highest = Math.max(highest, d)
+      }
+    expect(lowest).toBeGreaterThanOrEqual(leave - 0.02)
+    expect(highest).toBeLessThanOrEqual(step + leave + 0.15)
+    // outside the pocket (past its closed sides): untouched
+    let outside = -Infinity
+    for (let u = 0.05; u < 80; u += 0.1)
+      for (let v = 0.05; v < 50; v += 0.1)
+        if (u < 19.9 || u > 60.1 || v < 39.9) outside = Math.max(outside, -f.at(u, v))
+    expect(outside).toBeLessThanOrEqual(1e-9)
+  }, 180_000)
+})
