@@ -315,4 +315,52 @@ describe('plan findings of one cause (DF300)', () => {
       { planOperationId: 'op1', overrides: { spindleSpeed: '12000 rpm' }, passType: 'rough' },
     ])
   })
+
+  it('DF891: Add margin on a slope finish’s Cut under uncut material, its tip, one edit', async () => {
+    const apply = vi.fn()
+    const refused: PlanWarning = {
+      code: 'plan.check',
+      severity: 'error',
+      rule: 'cutIntoMaterial',
+      planOperationId: 'op1',
+      message: 'the tool cuts at X 0.001 Y 2.261 Z -5.737 under material up to Z -2.44',
+      params: { setupId: 's1', x: 0.001, y: 2.261, z: -5.737, material: -2.44, role: 'link' },
+    }
+    // without the core's fix (another pass, or none found): no button
+    expect(findingFix(refused, [], 'mm')).toBeUndefined()
+    const fixable = { ...refused, params: { ...refused.params, fixMargin: 2.5, fixSides: 'vMin' } }
+    expect(findingFix(fixable, [], 'mm')).toEqual({
+      label: 'Add margin',
+      kind: 'margin',
+      tip: '2.5 mm at Front',
+      edits: [
+        {
+          planOperationId: 'op1',
+          passes: [{ type: 'slope', params: { margin: '2.5 mm', marginSides: 'vMin' } }],
+        },
+      ],
+    })
+    expect(
+      findingFix(
+        { ...fixable, params: { ...fixable.params, fixMargin: 4, fixSides: 'uMin,uMax' } },
+        [],
+        'inch',
+      )?.tip,
+    ).toBe('0.1575 in at Left, Right')
+    const items = planWarningViews([fixable], plan, { apply })
+    const { user, container } = renderUi(<WarningList labels={planWarningLabels} items={items} />)
+    const button = screen.getByRole('button', { name: 'Add margin' })
+    await user.hover(button)
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('2.5 mm at Front')
+    await user.click(button)
+    // one gesture: the slope pass's two params in one update
+    expect(apply).toHaveBeenCalledTimes(1)
+    expect(apply).toHaveBeenCalledWith([
+      {
+        planOperationId: 'op1',
+        passes: [{ type: 'slope', params: { margin: '2.5 mm', marginSides: 'vMin' } }],
+      },
+    ])
+    await expectNoAxeViolations(container)
+  })
 })

@@ -56,7 +56,7 @@ Default 0 and no sides: every existing plan and golden is unchanged ([PMQ2](#que
 
 The `cutIntoMaterial` finding of a slope pass gains the fix **Add margin** ([PMQ3](#questions-for-the-user)):
 
-- Core `slopeMarginFix(pass, hits)`: each hit's point, put into the operation's face frame, picks the region side nearest it; the margin is the least multiple of 0.5 mm for which the pass's moves pass the cutting-height check over the same field (only this pass re-checked, stepping up to the region's half-width). None found: no fix (the finding stays as today).
+- Core `slopeMarginFix`: the least multiple of 0.5 mm for which the pass's moves pass the cutting-height check over the same field (only this pass re-checked). As built the sides are searched (each alone, then both ends of an axis), not taken from the hit's nearest side: the check reports the first hit only, which on the clamp is a row's end of a row hit along its length ([sloped-floor.md § Add margin](../modes/sloped-floor.md#add-margin-df891)). None found: no fix (the finding stays as today).
 - The fix is one `plan.operation.update` (`passes: [{ type: 'slope', params: { margin, marginSides } }]`), one undo step; a group of such findings gets **All n** as other fixes do.
 - Label "Add margin"; its tooltip "4 mm at Left, Right".
 
@@ -74,7 +74,7 @@ The `cutIntoMaterial` finding of a slope pass gains the fix **Add margin** ([PMQ
 
 ## Agent API
 
-No new tool. `plan.operation.update` takes `margin` (a length source) and `marginSides` (array of the four sides) in a slope pass's `params`; `plan_get` returns them; the `cutIntoMaterial` finding's params gain `fix: { margin, sides }` when one exists, so an agent applies it with the same update. tools/list unchanged.
+No new tool. `plan.operation.update` takes `margin` (a length source) and `marginSides` (as built: a comma-separated text of the four sides, as every pass param is a text) in a slope pass's `params`; `plan_get` returns them (the sides as an array); the `cutIntoMaterial` finding's params gain `fixMargin` and `fixSides` when one exists (as built: flat, finding params are numbers and texts), so an agent applies it with the same update. tools/list unchanged.
 
 ## Questions for the user
 

@@ -2393,6 +2393,13 @@ export const planMessages = {
       slope: 'Add slope finish',
       /** FR3: the roughing pass of a `plan.roughSuggestion` note. */
       rough: 'Add roughing',
+      /** DF891 PM2: a slope finish's margin on a `cutIntoMaterial` refusal. */
+      margin: 'Add margin',
+      marginTip: (margin: string, sides: string) => `${margin} at ${sides}`,
+      marginSides: { uMin: 'Left', uMax: 'Right', vMin: 'Front', vMax: 'Back' } as Record<
+        string,
+        string
+      >,
       /** DF653 (QoL 2026-12-12 Q1): the fix for every operation with the finding, one undo step. */
       all: (n: number) => `All ${n}`,
       allTip: (fix: string, n: number) => `${fix} on ${n} operations`,

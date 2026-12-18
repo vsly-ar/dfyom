@@ -53,6 +53,7 @@ import type { PlanWarning } from './checks'
 import { planOperationInputs, type PlanOperationInput } from './inputs'
 import type { LoadedPlan } from './plan'
 import type { SetupDTO } from './plan.dto'
+import { slopeMarginFix, type SlopeMarginFix } from './slope-margin-fix'
 
 type Frame = PlanOperationInput['setup']
 
@@ -444,6 +445,24 @@ function checkSetup(
 ): AppResult<MaterialCheck> {
   const first = all[0]
   if (first === undefined) return Ok(EMPTY)
+  const { field, ops } = setupField(plan, all, paths, generated, before, claims, measure)
+  return materialCheck(field, ops).mapErr(ctx('checkSetup', { setupId: first.setup.id }))
+}
+
+/**
+ * The field a setup's program is checked over (its stock, the earlier setups' cuts and the
+ * claims) and its operations as the check takes them (`checkSetup`); `all` is not empty.
+ */
+function setupField(
+  plan: LoadedPlan,
+  all: readonly PlanOperationInput[],
+  paths: readonly (Toolpath | undefined)[],
+  generated: readonly Toolpath[],
+  before: readonly Before[],
+  claims: SetupClaims | undefined,
+  measure = false,
+): { readonly field: ReturnType<typeof materialField>; readonly ops: MaterialOperation[] } {
+  const first = all[0]!
   const earlier = earlierOf(plan, first.setup, before)
   // DF252: a recut unit starts from its as-cut state, which the field holds as the claims (a
   // wrong claim then shows as material under its rapids); a recut Line or chamfer (no region),
@@ -494,7 +513,7 @@ function checkSetup(
         input.cut === true ? [{ tool: ops[i]!.tool, toolpath: generated[i]! }] : [],
       ),
     )
-  return materialCheck(field, ops).mapErr(ctx('checkSetup', { setupId: first.setup.id }))
+  return { field, ops }
 }
 
 /**
@@ -631,6 +650,41 @@ export function currentSetupMaterial(
   links: SetupLinks | undefined,
   port?: Region2dPort,
 ): AppResult<MaterialCheck> | undefined {
+  const c = currentSetup(plan, inputs, toolpaths, setup, links, port)
+  if (c === undefined) return undefined
+  const hit = cache.get(c.key)
+  if (hit !== undefined && hit.paths.every((t, i) => t === c.objects[i])) {
+    cache.delete(c.key)
+    cache.set(c.key, hit)
+    return hit.check
+  }
+  const check = checkSetup(plan, c.own, c.paths, c.generated, c.before, c.claims)
+  cache.delete(c.key)
+  cache.set(c.key, { paths: c.objects, check })
+  if (cache.size > CACHE_SIZE) cache.delete(cache.keys().next().value!)
+  return check
+}
+
+/** A setup's check inputs from the toolpath cache (`currentSetupMaterial`); undefined until current. */
+interface CurrentSetup {
+  readonly own: readonly PlanOperationInput[]
+  readonly generated: readonly Toolpath[]
+  readonly paths: readonly (Toolpath | undefined)[]
+  readonly before: readonly Before[]
+  readonly claims: SetupClaims | undefined
+  /** Their identity, and the objects a cached result was made of. */
+  readonly key: string
+  readonly objects: readonly Toolpath[]
+}
+
+function currentSetup(
+  plan: LoadedPlan,
+  inputs: readonly PlanOperationInput[],
+  toolpaths: ToolpathCache,
+  setup: SetupDTO,
+  links: SetupLinks | undefined,
+  port: Region2dPort | undefined,
+): CurrentSetup | undefined {
   const own = inputs.filter((i) => i.setup.id === setup.id)
   if (own.length === 0 || own.length !== milledOperations(setup).length) return undefined
   const generated: Toolpath[] = []
@@ -655,18 +709,58 @@ export function currentSetupMaterial(
     before.map((b) => b.input.inputHash),
     claims === undefined ? null : claims.key,
   ])
-  const hit = cache.get(key)
-  if (hit !== undefined && hit.paths.every((t, i) => t === objects[i])) {
-    cache.delete(key)
-    cache.set(key, hit)
-    return hit.check
-  }
-  const check = checkSetup(plan, own, paths, generated, before, claims)
-  cache.delete(key)
-  cache.set(key, { paths: objects, check })
-  if (cache.size > CACHE_SIZE) cache.delete(cache.keys().next().value!)
-  return check
+  return { own, generated, paths, before, claims, key, objects }
 }
+
+const fixCache = new Map<
+  string,
+  { paths: readonly Toolpath[]; fixes: ReadonlyMap<number, SlopeMarginFix> }
+>()
+
+/**
+ * DF891 PM2: the **Add margin** fixes of a setup's `cutIntoMaterial` hits on slope finishes
+ * (`slopeMarginFix`, by the hit's operation index): each over the field as the program leaves it
+ * just before that pass, the pass alone re-checked. Cached as the check is; empty until current
+ * or without the 2D port.
+ * Doc: docs/modes/sloped-floor.md#add-margin-df891
+ */
+export function currentSlopeMarginFixes(
+  plan: LoadedPlan,
+  inputs: readonly PlanOperationInput[],
+  toolpaths: ToolpathCache,
+  setup: SetupDTO,
+  links: SetupLinks | undefined,
+  check: MaterialCheck,
+  port?: Region2dPort,
+): ReadonlyMap<number, SlopeMarginFix> {
+  const none = new Map<number, SlopeMarginFix>()
+  if (port === undefined) return none
+  const hits = check.hits.filter((h) => h.kind === 'cut' && isSlopeFinish(inputs, setup, h.index))
+  if (hits.length === 0) return none
+  const c = currentSetup(plan, inputs, toolpaths, setup, links, port)
+  if (c === undefined) return none
+  const key = JSON.stringify([c.key, hits.map((h) => h.index)])
+  const hit = fixCache.get(key)
+  if (hit !== undefined && hit.paths.every((t, i) => t === c.objects[i])) return hit.fixes
+  const fixes = new Map<number, SlopeMarginFix>()
+  for (const h of hits) {
+    const { field, ops } = setupField(plan, c.own, c.paths, c.generated, c.before, c.claims)
+    // the program up to the pass cuts the field as the check does
+    if (materialCheck(field, ops.slice(0, h.index)).isErr()) continue
+    const fix = slopeMarginFix(c.own[h.index]!, ops[h.index]!.tool, field, port)
+    if (fix !== undefined) fixes.set(h.index, fix)
+  }
+  fixCache.delete(key)
+  fixCache.set(key, { paths: c.objects, fixes })
+  if (fixCache.size > CACHE_SIZE) fixCache.delete(fixCache.keys().next().value!)
+  return fixes
+}
+
+const isSlopeFinish = (
+  inputs: readonly PlanOperationInput[],
+  setup: SetupDTO,
+  index: number,
+): boolean => inputs.filter((i) => i.setup.id === setup.id)[index]?.decor?.type === 'slope'
 
 const round = (v: number) => Math.round(v * 1000) / 1000
 const where = (at: readonly number[]) => `X ${round(at[0]!)} Y ${round(at[1]!)} Z ${round(at[2]!)}`
@@ -735,6 +829,8 @@ export function materialFindings(
   setupId: string,
   own: readonly PlanOperationInput[],
   result: AppResult<MaterialCheck>,
+  /** DF891 PM2: Add margin of a slope finish's cutting hit, by operation index. */
+  fixes?: ReadonlyMap<number, SlopeMarginFix>,
 ): PlanWarning[] {
   const id = (index: number) => own[index]!.planOperationId
   if (result.isErr()) {
@@ -762,8 +858,17 @@ export function materialFindings(
       message: materialMessage(h),
       planOperationId: id(h.index),
       rule: h.kind === 'travel' ? 'travelIntoMaterial' : 'cutIntoMaterial',
-      params: { setupId, ...materialParams(h) },
+      params: { setupId, ...materialParams(h), ...fixParams(h, fixes) },
     })),
     ...check.engagements.map((e) => engagementFinding(setupId, id(e.index), e)),
   ]
+}
+
+/** DF891 PM2: a cutting hit's Add margin as finding params: `fixMargin` (mm), `fixSides`. */
+function fixParams(
+  h: MaterialHit,
+  fixes: ReadonlyMap<number, SlopeMarginFix> | undefined,
+): Record<string, number | string> {
+  const fix = h.kind === 'cut' ? fixes?.get(h.index) : undefined
+  return fix === undefined ? {} : { fixMargin: fix.margin, fixSides: fix.sides.join(',') }
 }

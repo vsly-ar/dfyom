@@ -6,7 +6,9 @@
 // - `feeds.rubbing` `finishRubbing` with a spindle speed that makes a real chip (auto mode, DF571):
 //   that speed, locked, so the roughing feed follows it and keeps its chip load;
 // - `plan.check` `slopeSteps`: a slope finish (its automatic tool, `plan.operation.update`);
-// - `plan.roughSuggestion` (FR3): the suggested roughing pass with its library tool.
+// - `plan.roughSuggestion` (FR3): the suggested roughing pass with its library tool;
+// - `plan.check` `cutIntoMaterial` of a slope finish with `fixMargin`, `fixSides` (DF891 PM2):
+//   **Add margin**, the slope pass's margin and sides.
 // A group's fix sends one command per operation as one gesture (one undo step).
 // Doc: docs/conventions/ui.md#warnings-and-dfm, docs/modes/sloped-floor.md#finishing-the-slope-pass,
 // docs/modes/rough-suggestion.md#ui
@@ -17,7 +19,8 @@ import type { PartDTO } from '../../../../core/design/part.dto'
 import { qdto, roundingToolPrefill, type ToolPrefill } from '../../library/form'
 import { quantityOf } from '../design/model'
 import { planMessages } from '../../messages/plan'
-import { feedQuantity, type PlanOperationView } from './model'
+import { feedQuantity, strategyQuantity, type PlanOperationView } from './model'
+import type { MarginSide } from '../../../../core/plan/plan.dto'
 
 /**
  * One operation's edit: flat feeds overrides (of the cutting pass, or with `passType` of the
@@ -37,8 +40,10 @@ export type FindingEdit =
 export interface FindingFix {
   readonly label: string
   /** The kind of fix: a group's members share one fix only when their kinds match. */
-  readonly kind: 'spindle' | 'feed' | 'slope' | 'rough'
+  readonly kind: 'spindle' | 'feed' | 'slope' | 'rough' | 'margin'
   readonly edits: readonly FindingEdit[]
+  /** DF891: what the fix sets, as its tooltip ("2.5 mm at Front"). */
+  readonly tip?: string
 }
 
 const f = planMessages.warnings.fixes
@@ -117,6 +122,29 @@ export function findingFix(
       label: f.rough,
       kind: 'rough',
       edits: [{ planOperationId: id, passes: [{ type: 'rough', tool }] }],
+    }
+  }
+  if (w.code === 'plan.check' && w.rule === 'cutIntoMaterial') {
+    // DF891 PM2: the least margin that clears it, on the sides the core found
+    const margin = p['fixMargin']
+    const sides = p['fixSides']
+    if (typeof margin !== 'number' || typeof sides !== 'string') return undefined
+    const q = strategyQuantity('margin', margin, units)
+    if (q === undefined) return undefined
+    const names = sides
+      .split(',')
+      .map((x) => f.marginSides[x as MarginSide] ?? x)
+      .join(', ')
+    return {
+      label: f.margin,
+      kind: 'margin',
+      tip: f.marginTip(q.source, names),
+      edits: [
+        {
+          planOperationId: id,
+          passes: [{ type: 'slope', params: { margin: q.source, marginSides: sides } }],
+        },
+      ],
     }
   }
   if (w.code === 'plan.check' && w.rule === 'slopeSteps')

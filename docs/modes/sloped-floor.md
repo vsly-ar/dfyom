@@ -87,7 +87,16 @@ The pass can stop short of chosen sides of its region and leave them to a later 
 - **Refused** when the margin leaves nothing of an area that had something to finish: error `slopeMarginEmpty` ("Margin leaves no slope to finish") from the request.
 - **Noted** while it applies: info `slopeMargin` on the pass field `margin` ("Slope left short"), params `margin` (mm) and `sides`; its (i) says a later operation must cut the strip.
 - **Stock:** nothing new: the simulation, Run's stock and the material check sweep the toolpaths, so the strip stands where the margin left it and later operations are checked against it. Design readers keep the flat-at-the-shallowest view (SF6).
-- **Add margin** on `cutIntoMaterial` of a slope pass: [proposal § Add margin](../plans/proposal-pass-margins.md#add-margin).
+- **Add margin** on `cutIntoMaterial` of a slope pass: [§ Add margin](#add-margin-df891).
+
+### Add margin (DF891)
+
+The material check's `cutIntoMaterial` of a slope pass ([safe-links.md § Material check](safe-links.md#material-check-df224)) carries the one-click fix **Add margin** when a margin clears it (PMQ3 (a); `core/plan/slope-margin-fix.ts`):
+
+- **Search.** Over the field as the program leaves it just before the pass (the check's own field, the program up to the pass cut into it), the pass alone is generated again and re-checked: each side alone first (Left, Right, Front, Back), then both ends of an axis (Left and Right, Front and Back); margins in steps of 0.5 mm, up to the tool-centre region's extent across the side (half of it for both ends). The least margin wins, ties in that side order; the pass's own margin and sides are kept (a fix only adds). None clears it: no fix, the finding stays.
+- **Why searched, not the side nearest the hit.** The check reports an operation's first hit only. On the 40_clamp ([proposal § The case](../plans/proposal-pass-margins.md#the-case)) that is a row's end, while the whole row runs under the clearing's floor; only the foot's margin (Front, 2.5 mm) clears it.
+- **Finding params:** `fixMargin` (mm) and `fixSides` (comma-separated) beside the hit's `x y z material role` (flat, as every finding's params); an agent applies them with the same update. Cached with the check (`currentSlopeMarginFixes`).
+- **The fix** (`finding-fixes.ts`, DF300): one `plan.operation.update { passes: [{ type: 'slope', params: { margin, marginSides } }] }`, one undo step; label **Add margin**, tooltip "2.5 mm at Front"; a group of such findings gets **All n** as other fixes do.
 
 ### Tool rules (`slopeTool`)
 

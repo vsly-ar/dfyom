@@ -41,8 +41,11 @@ export interface WarningView {
   /** What it is about ("Pocket 1"); a button when `onSelect` is given. */
   subject?: string
   onSelect?: () => void
-  /** One-click fix, dispatched by the caller as one command (one undo step). */
-  fix?: { label: string; onApply: () => void }
+  /**
+   * One-click fix, dispatched by the caller as one command (one undo step); `tip` (DF891: what it
+   * sets, "2.5 mm at Front") its tooltip.
+   */
+  fix?: { label: string; onApply: () => void; tip?: string }
   /**
    * Further one-click fixes after `fix` (DF198 BH3: the whole-pitch placement next to the exact
    * one), each one command.
@@ -72,7 +75,7 @@ export interface WarningView {
     /** DF300: the collapsed row's sentence (each operation's own when they differ). */
     text?: ReactNode
     /** DF300: the collapsed row's fix, for every member at once (one undo step). */
-    fix?: { label: string; onApply: () => void }
+    fix?: { label: string; onApply: () => void; tip?: string }
   }
 }
 
@@ -336,9 +339,17 @@ export function WarningItem({
         {fix !== undefined || (item.moreFixes?.length ?? 0) > 0 ? (
           <div className={styles['fixes']}>
             {fix ? (
-              <Button size="sm" className={styles['fix']} onClick={fix.onApply}>
-                {fix.label}
-              </Button>
+              fix.tip === undefined ? (
+                <Button size="sm" className={styles['fix']} onClick={fix.onApply}>
+                  {fix.label}
+                </Button>
+              ) : (
+                <Tooltip content={fix.tip}>
+                  <Button size="sm" className={styles['fix']} onClick={fix.onApply}>
+                    {fix.label}
+                  </Button>
+                </Tooltip>
+              )
             ) : null}
             {item.moreFixes?.map((f) => {
               const button = (
