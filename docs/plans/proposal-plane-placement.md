@@ -1,6 +1,6 @@
 # Proposal: placing, setting and drawing a Plane by the way it slopes
 
-Status: draft (2026-12-18, written for hardening [DF890](hardening.md#intake-user-feedback-goes-here); awaits answers to [PLQ1–PLQ4](#questions-for-the-user)) · Stage: 6, the UX round ([next.md](next.md)) · Builds on: [stock-model.md § The user plane](../architecture/stock-model.md#the-user-plane-design), [§ SM-10e implemented](../architecture/stock-model.md#sm-10e-implemented), [sloped-floor.md § Model](../modes/sloped-floor.md#model) and [§ Drawing, simulation and Design](../modes/sloped-floor.md#drawing-simulation-and-design) · UI: [ui.md](../conventions/ui.md) · Terms: [glossary.md](../glossary.md)
+Status: accepted (2026-12-18, PLQ1–PLQ4 taken as (a): no reply in 10 min to TG #1071; hardening [DF890](hardening.md#intake-user-feedback-goes-here)) · Stage: 6, the UX round ([next.md](next.md)) · Builds on: [stock-model.md § The user plane](../architecture/stock-model.md#the-user-plane-design), [§ SM-10e implemented](../architecture/stock-model.md#sm-10e-implemented), [sloped-floor.md § Model](../modes/sloped-floor.md#model) and [§ Drawing, simulation and Design](../modes/sloped-floor.md#drawing-simulation-and-design) · UI: [ui.md](../conventions/ui.md) · Terms: [glossary.md](../glossary.md)
 
 The user's report (TG #1048, the 40_clamp part): a Plane takes 0–90° only, so a slope that falls the other way must be hung on the opposite edge. It cuts right, but the plane is drawn from that opposite edge, nowhere near the slope.
 
