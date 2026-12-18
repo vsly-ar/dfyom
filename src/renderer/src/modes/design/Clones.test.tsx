@@ -660,7 +660,7 @@ describe('the inspector of a feature that is a Clones source (DF681)', () => {
   })
 
   it('a chamfer feature cloned with its edge is one row and offers an earlier facing’s floor', async () => {
-    const { open } = await renderSource(
+    const { open, user, part } = await renderSource(
       'Chamfer 1',
       { featureIds: ['edgeBreak1'], operationIds: ['pocket1'] },
       async (add) => {
@@ -675,6 +675,17 @@ describe('the inspector of a feature that is a Clones source (DF681)', () => {
     // one row, inside the Clones: not a second, empty one at the end of the list
     expect(within(navigator()).getAllByRole('button', { name: /^Chamfer 1,/ })).toHaveLength(1)
     expect(optionNames(await open('On'))).toContain('Facing 1 floor')
+    await user.keyboard('{Escape}')
+    // DF684: its edits are taken (they were refused), the copy follows
+    const width = within(inspector()).getByLabelText('Width', { selector: 'input' })
+    await user.clear(width)
+    await user.type(width, '0.8{Enter}')
+    const widthOf = (id: string) =>
+      (part().operations.find((o) => o.id === id) as { width?: { source: string } } | undefined)
+        ?.width?.source
+    await waitFor(() => expect(widthOf('edgeBreak1_edge1')).toBe('0.8'))
+    expect(widthOf('clones1_2_edgeBreak1_edge1')).toBe('0.8')
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 
   it('a layer joint never offers its own steps as walls', async () => {
