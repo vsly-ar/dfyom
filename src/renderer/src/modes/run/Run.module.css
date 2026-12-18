@@ -133,6 +133,37 @@
   text-align: start;
 }
 
+/* DF383 (UI audit 2026-12-08 #5, decision 9): the navigator's machine rows (Home, Unlock, Go to
+   work zero; Restart and Stop simulation; Simulate a lost connection) keep the control height and
+   reach Run's 44 px target with a transparent hit area. The row's padding and the gap between
+   wrapped lines hold it, so no hit area reaches a neighbour (ui.md#spacing-radii-sizes) */
+.buttons[data-run-target] {
+  --hit-pad: max(0px, calc((var(--target-run) - var(--control-md)) / 2));
+  padding-block: var(--hit-pad);
+  row-gap: max(var(--space-2), calc(var(--hit-pad) * 2));
+}
+
+.buttons[data-run-target] button:not([data-info-trigger]) {
+  position: relative;
+}
+
+.buttons[data-run-target] button:not([data-info-trigger])::before {
+  content: '';
+  position: absolute;
+  inset: min(0px, calc((100% - var(--target-run)) / 2)) 0;
+}
+
+/* icon only (Go to work zero): 44 px across too, its margins keep the hit area off its neighbours
+   (the (i) after it reaches 6 px out of its box with its own 24 px hit area, Info.module.css) */
+.buttons[data-run-target] button.iconOnly {
+  margin-inline: max(0px, calc(var(--hit-pad) - var(--space-1)))
+    max(6px, calc(var(--hit-pad) - var(--space-1) + 6px));
+}
+
+.buttons[data-run-target] button.iconOnly::before {
+  inset: min(0px, calc((100% - var(--target-run)) / 2));
+}
+
 /* DF262: Home as a split button on an `H` build: the main part and its caret share one edge */
 .split {
   display: inline-flex;

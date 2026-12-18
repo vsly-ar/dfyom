@@ -27,11 +27,14 @@
 }
 
 .grid {
+  /* DF383 (decision 9): the cells' 44 px hit areas reach into this transparent padding above and
+     below the track (the row scrolls, so a hit area outside it would be clipped) */
+  --hit-pad: max(0px, calc((var(--target-run) - var(--control-sm) - 8px) / 2));
   /* the offset parent of the cells (keepInView) */
   position: relative;
   display: flex;
   gap: 2px;
-  padding: 2px;
+  padding: var(--hit-pad) 0;
   overflow-x: auto;
   overflow-y: hidden;
   overscroll-behavior-x: contain;
@@ -39,8 +42,19 @@
      too), lay over the cells and took their clicks; the faded ends show there is more, the wheel
      scrolls the row sideways (JogStepPicker) */
   scrollbar-width: none;
-  border-radius: var(--radius-sm);
+  /* the track is the content box: the cells and their 2 px margins; the vertical radius less the
+     padding leaves the track's own --radius-sm corners */
+  border-radius: var(--radius-sm) / calc(var(--radius-sm) + var(--hit-pad));
   background: var(--bg-active);
+  background-clip: content-box;
+}
+
+/* the track's 2 px at both ends (the row's gap beside these empty items) */
+.grid::before,
+.grid::after {
+  content: '';
+  flex: none;
+  width: 0;
 }
 
 /* cells out of view at an end: that end fades out (DF102) */
@@ -66,15 +80,35 @@
    dialogs' jog column, the navigator): the presets keep one row and the custom field takes a row of
    its own under them, whole, never scrolled out of view behind the fade */
 @container (max-width: 319.98px) {
+  /* DF383: the presets are the track (no scrolling here, so the cells' hit areas reach past it);
+     the field sits under it, apart by the hit areas' reach */
   .grid,
   .grid[data-more] {
-    flex-wrap: wrap;
-    overflow-x: visible;
+    flex-direction: column;
+    gap: var(--hit-pad);
+    padding-bottom: 0;
+    overflow: visible;
     mask-image: none;
+    background: none;
   }
 
-  .custom {
-    flex: 1 0 100%;
+  .grid::before,
+  .grid::after {
+    display: none;
+  }
+
+  .grid > .presets {
+    display: flex;
+    gap: 2px;
+    padding-inline: 2px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-active);
+  }
+
+  .grid > .custom {
+    flex: none;
+    width: auto;
+    margin-block: 0;
   }
 }
 
@@ -86,6 +120,7 @@
 .cell,
 .custom {
   height: calc(var(--control-sm) + 4px);
+  margin-block: 2px;
   min-width: 0;
   border-radius: 4px;
   font-family: var(--font-mono);
@@ -94,6 +129,8 @@
 }
 
 .cell {
+  /* DF383: a 44 px tall hit area (the row is 44 px with the grid's padding) */
+  position: relative;
   /* as wide as its label, shared out when the row has room */
   flex: 1 0 auto;
   min-width: 28px;
@@ -106,6 +143,12 @@
     background-color var(--motion-fast) var(--ease-standard),
     color var(--motion-fast) var(--ease-standard),
     box-shadow var(--motion-fast) var(--ease-standard);
+}
+
+.cell::before {
+  content: '';
+  position: absolute;
+  inset: min(0px, calc((100% - var(--target-run)) / 2)) 0;
 }
 
 .cell:hover:not(:disabled) {
@@ -133,6 +176,8 @@
 }
 
 .custom {
+  /* above the cells' hit areas where they reach it (the wrapped layout) */
+  position: relative;
   flex: 1.5 0 56px;
   width: 56px;
   padding: 0 var(--space-1);

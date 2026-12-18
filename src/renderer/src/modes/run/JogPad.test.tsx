@@ -182,10 +182,33 @@ describe('JogPad', () => {
     const src = readFileSync(css, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
     const narrow = /@container \(max-width: 319\.98px\) \{([\s\S]*?\n)\}/.exec(src)?.[1]
     expect(narrow).toBeDefined()
+    // DF383: the presets are the track and the field sits under it, apart by the hit areas' reach
     expect(narrow).toMatch(
-      /\.grid,\s*\.grid\[data-more\] \{[^}]*flex-wrap: wrap;[^}]*mask-image: none;/,
+      /\.grid,\s*\.grid\[data-more\] \{[^}]*flex-direction: column;\s*gap: var\(--hit-pad\);[^}]*overflow: visible;\s*mask-image: none;/,
     )
-    expect(narrow).toMatch(/\.custom \{\s*flex: 1 0 100%;\s*\}/)
+    expect(narrow).toMatch(/\.grid > \.presets \{\s*display: flex;/)
+  })
+
+  it('gives each step cell a 44 px tall hit area inside the scrolled row (DF383)', () => {
+    // the row scrolls sideways, so it clips: the hit areas reach into its transparent padding,
+    // and the track is its content box with the --radius-sm corners
+    const css = 'src/renderer/src/modes/run/JogStepPicker.module.css'
+    expect(cssRule(css, '.grid')).toMatchObject({
+      '--hit-pad': 'max(0px, calc((var(--target-run) - var(--control-sm) - 8px) / 2))',
+      padding: 'var(--hit-pad) 0',
+      'background-clip': 'content-box',
+      'border-radius': 'var(--radius-sm) / calc(var(--radius-sm) + var(--hit-pad))',
+    })
+    expect(cssRule(css, '.cell')).toMatchObject({ position: 'relative' })
+    expect(cssRule(css, '.cell::before')).toMatchObject({
+      position: 'absolute',
+      inset: 'min(0px, calc((100% - var(--target-run)) / 2)) 0',
+    })
+    // the cell (control-sm + 4 px) and its 2 px margins fill the track, the padding the rest
+    expect(cssRule(css, '.cell, .custom')).toMatchObject({
+      height: 'calc(var(--control-sm) + 4px)',
+      'margin-block': '2px',
+    })
   })
 
   it('scrolls the row sideways with a plain mouse wheel while it can move (DF148)', () => {

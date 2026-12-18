@@ -10,6 +10,7 @@ import { closedStatus } from '../../../../core/run/service'
 import { App } from '../../App'
 import { createShell, ShellProvider } from '../../shell/ShellContext'
 import { createFakeBridge } from '../../test/bridge'
+import { cssRule } from '../../test/css'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
 import { libraryInput, machineValues } from '../../../../core/library/library.fixture'
 import { ok, scriptMachine, renderRun, machineGroup, connectAndHome } from './run-mode.fixture'
@@ -117,6 +118,23 @@ describe('Run mode: simulation (hardening DF227 SM1)', () => {
     expect(nav.queryByRole('button', { name: 'Disconnect' })).toBeNull()
     expect(nav.queryByRole('button', { name: 'Connect' })).toBeNull()
     expect(nav.getByRole('combobox', { name: 'Time scale' })).toBeInTheDocument()
+    // DF383: the machine rows' buttons have Run's 44 px hit areas (Run.module.css; e2e presses them)
+    for (const name of [
+      'Home',
+      'Unlock',
+      'Go to work zero',
+      'Restart simulation',
+      'Stop simulation',
+      'Simulate a lost connection',
+    ])
+      expect(nav.getByRole('button', { name }).closest('[data-run-target]'), name).not.toBeNull()
+    const css = 'src/renderer/src/modes/run/Run.module.css'
+    expect(
+      cssRule(css, '.buttons[data-run-target] button:not([data-info-trigger])::before'),
+    ).toMatchObject({ inset: 'min(0px, calc((100% - var(--target-run)) / 2)) 0' })
+    expect(cssRule(css, '.buttons[data-run-target]')).toMatchObject({
+      'padding-block': 'var(--hit-pad)',
+    })
     await expectNoAxeViolations(t.container)
     // the run dialogs carry the tag beside the title; the dialog's name stays the title
     await t.user.click(nav.getByRole('button', { name: 'Home' }))
