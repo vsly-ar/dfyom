@@ -9,7 +9,9 @@ const two = (n: number) => String(n).padStart(2, '0')
 export const planSimMessages = {
   bar: 'Simulation',
   scope: 'Scope',
-  scopes: { operation: 'Operation', pass: 'Pass' },
+  scopes: { operation: 'Operation', pass: 'Pass', setup: 'Setup' },
+  /** SV2: a tool change mark's tooltip: "T2 · Flat 6". */
+  toolChange: (n: number, name: string) => (n > 0 ? `T${n} · ${name}` : name),
   play: 'Play',
   pause: 'Pause',
   time: 'Time',
@@ -25,8 +27,8 @@ export const planSimMessages = {
   /** The scrubber's spoken value. */
   timeText: (t: string, total: string) => `${t} of ${total}`,
   info: {
-    what: 'Cuts the stock along the operation’s passes, or the shown pass, as the program will: every pass before it is already cut.',
-    why: 'Drag the time to see the stock at any point; play runs it at the speed chosen.',
+    what: 'Cuts the stock along the operation’s passes, the shown pass or the whole setup, as the program will: every pass before it is already cut.',
+    why: 'Drag the time to see the stock at any point; play runs it at the speed chosen. Page Down and Page Up jump to the next or previous pass start or tool change.',
     more: { article: 'plan-simulation' },
   } satisfies HelpTip,
   infoLabel: 'About the simulation',

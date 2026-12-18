@@ -14,6 +14,7 @@ import { useEffect, useLayoutEffect, useRef } from 'react'
 import type { PlanDTO, PlanOperationDTO } from '../../../../../core/plan/plan.dto'
 import type { ProjectDoc } from '../../../../../core/project/document'
 import { planMessages } from '../../../messages/plan'
+import { planSimMessages as simM } from '../../../messages/plan-sim'
 import { isEditableTarget } from '../../../shell/shortcuts'
 import { useDockSizeClass } from '../../../shell/ViewportDock'
 import {
@@ -24,7 +25,12 @@ import {
   useRememberedTab,
 } from '../../../ui'
 import { planStepScale } from '../machine-limits'
-import { allPlanOperations, planOperationName, type PlanOperationView } from '../model'
+import {
+  allPlanOperations,
+  loadedPlanOf,
+  planOperationName,
+  type PlanOperationView,
+} from '../model'
 import { usePlanData, usePlanState, usePlanStore } from '../plan-store'
 import { useChosenPlan, usePlanSelection } from '../usePlan'
 import { OperationDrawing } from './drawing/OperationDrawing'
@@ -100,13 +106,22 @@ function Workbench({
   const rows = passRows(plan, op)
   const shown = shownPass(rows, chosen)
 
-  // PW10: the simulation of the operation or the shown pass while Simulation shows
+  // PW10: the simulation of the operation or the shown pass while Simulation shows; SV2: or the
+  // operation's whole setup
+  const setup = plan.setups.find((s) => s.operations.some((o) => o.id === (op.tileOf ?? op.id)))
+  const remembered = useRememberedTab(SIM_SCOPE_KEY)
   const scopeKind: SimScopeKind =
-    useRememberedTab(SIM_SCOPE_KEY) === 'pass' && shown !== undefined ? 'pass' : 'operation'
+    remembered === 'pass' && shown !== undefined
+      ? 'pass'
+      : remembered === 'setup' && setup !== undefined
+        ? 'setup'
+        : 'operation'
   const simScope: PlanSimScope =
     scopeKind === 'pass' && shown !== undefined
       ? { kind: 'pass', passId: shown.id }
-      : { kind: 'operation', planOperationId: op.id }
+      : scopeKind === 'setup' && setup !== undefined
+        ? { kind: 'setup', setupId: setup.id }
+        : { kind: 'operation', planOperationId: op.id }
   usePlanSimulation(plan, doc.unitSystem, simScope, canvas === 'simulation')
 
   // PW10: the split's 3D view takes the right half (AppShell's `.viewportCanvas` reads the inset)
@@ -147,7 +162,6 @@ function Workbench({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [canvas, cls, rowsKey, shown?.id, op.id, store])
 
-  const setup = plan.setups.find((s) => s.operations.some((o) => o.id === (op.tileOf ?? op.id)))
   return (
     <>
       <div ref={controlRef} className={styles['canvasControl']} data-canvas={canvas}>
@@ -164,6 +178,9 @@ function Workbench({
           scope={scopeKind}
           onScope={(s) => memory.setTab(SIM_SCOPE_KEY, s)}
           passDisabled={shown === undefined}
+          toolLabel={(id, n) =>
+            simM.toolChange(n, loadedPlanOf(doc, plan)?.tools.get(id)?.name ?? id)
+          }
           insetRight={insetRight}
         />
       ) : null}

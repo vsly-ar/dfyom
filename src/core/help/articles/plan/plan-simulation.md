@@ -8,11 +8,11 @@ With an operation selected in Plan, **Simulation** in the canvas control cuts a 
 
 ## What it cuts
 
-**Scope** chooses what is played: **Operation** plays every pass of the operation, **Pass** only the pass shown in the dock (a shared pass with all its operations). Everything machined before it is already cut when it starts: the earlier passes of the setup and the earlier setups, in the machining order the program has. The cut is the [[simulation|Run simulation]]'s: the same grid, the same sweep of the tool's shape, [[g0|rapids]] included. The tool changes, the links between operations and the program's start and end are not played.
+**Scope** chooses what is played: **Operation** plays every pass of the operation, **Pass** only the pass shown in the inspector (a shared pass with all its operations), **Setup** every pass of the operation's setup in machining order, so its tool changes show. Everything machined before it is already cut when it starts: the earlier passes of the setup and the earlier setups, in the machining order the program has. The cut is the [[simulation|Run simulation]]'s: the same grid, the same sweep of the tool's shape, [[g0|rapids]] included. The tool changes, the links between operations and the program's start and end are not played.
 
 ## Time and playback
 
-The time is the plan's estimate of the machine's time, with its [[acceleration]] (an assumed one when the machine has none). **Play** runs it at the **Speed** chosen; drag the time to see the stock at any point, or step it with the arrow keys. The ticks on the time mark where each pass starts.
+The time is the plan's estimate of the machine's time, with its [[acceleration]] (an assumed one when the machine has none). **Play** runs it at the **Speed** chosen; drag the time to see the stock at any point, or step it with the arrow keys. The ticks on the time mark where each pass starts; a taller tick with a notch marks a tool change (its tooltip names the tool, "T2 · Flat 6"). With the time focused, **Page Down** and **Page Up** jump to the next or previous mark. The time counts no tool change.
 
 ## Limits
 

@@ -1,0 +1,169 @@
+// The Simulation view's panel and scrubber (slices SV2–SV5 of the Simulation proposal) in the
+// built app, hidden like every window: the user's lid, a pocket roughed by its own Ø 8 flat end
+// mill and finished by a Ø 3. SV2: the tool change marked on the scrubber, PageDown/PageUp jump
+// between the marks, the Setup scope. With DFYOM_SIMPANEL_SHOTS=<dir> each capture test writes one
+// capture (1280 × 800; hidden windows take one screenshot per launch).
+// Doc: docs/plans/proposal-plan-simulation.md#implementation
+import type { Page } from '@playwright/test'
+import type { CallReply, PreloadApi } from '../src/shared/preload-api'
+import { expect, test } from './app.fixture'
+
+const SHOTS = process.env['DFYOM_SIMPANEL_SHOTS']
+
+async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
+  // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
+  const r = await page.evaluate(
+    ([n, a]) => (globalThis as unknown as { dfyom: PreloadApi }).dfyom.call(n, a),
+    [name, args] as const,
+  )
+  expect(r.ok, `${name}: ${JSON.stringify(r)}`).toBe(true)
+  return (r as Extract<CallReply, { ok: true }>).value as T
+}
+
+const PRESETS = [
+  {
+    name: 'Walnut',
+    materialClass: 'hardwood',
+    spindleSpeed: '18000',
+    feedRate: '1200',
+    plungeRate: '300',
+    stepdown: '2',
+    stepover: '1.2',
+  },
+]
+
+/** The lid: a 60 × 40 pocket (R 1.5 corners, 8 deep), roughed by its own end mill. */
+async function lidPlan(page: Page): Promise<void> {
+  const call = <T>(name: string, args: object = {}) => bridgeCall<T>(page, name, args)
+  const stock = await call<{ id: string }>('library.stock.add', {
+    values: {
+      name: 'Lid',
+      shape: 'block',
+      length: '80',
+      width: '50',
+      thickness: '12',
+      material: { name: 'Walnut', class: 'hardwood' },
+    },
+  })
+  const tool = (values: object) =>
+    call<{ id: string }>('library.tool.add', {
+      values: {
+        type: 'flatEndMill',
+        fluteCount: '2',
+        toolMaterial: 'carbide',
+        presets: PRESETS,
+        ...values,
+      },
+    })
+  await tool({ name: 'Flat 3', diameter: '3', fluteLength: '12', overallLength: '38' })
+  await tool({ name: 'Flat 8', diameter: '8', fluteLength: '22', overallLength: '60' })
+  const machine = await call<{ id: string }>('library.machine.add', {
+    values: {
+      name: 'Shapeoko',
+      controller: 'grbl',
+      travel: { x: '800', y: '800', z: '100' },
+      maxFeedRate: { x: '5000', y: '5000', z: '1000' },
+      spindle: { control: 'gcode', maxSpeed: '24000' },
+      programUnits: 'mm',
+      toolChanger: 'none',
+      holder: { preset: 'er11' },
+    },
+  })
+  await call('project.create', { name: 'Roughed lid', unitSystem: 'mm' })
+  const { partId } = await call<{ partId: string }>('design.part.add', {
+    name: 'Lid',
+    stockLibraryItemId: stock.id,
+  })
+  await call('design.pocket.add', {
+    partId,
+    shape: {
+      kind: 'rectangle',
+      center: ['40', '25'],
+      length: '60',
+      width: '40',
+      cornerRadius: '1.5',
+    },
+    depth: '8',
+  })
+  await call('project.apply', {})
+  const { planId } = await call<{ planId: string }>('plan.create', {
+    partId,
+    machineLibraryItemId: machine.id,
+  })
+  const { plan } = await call<{ plan: { setups: { operations: { id: string }[] }[] } }>(
+    'plan.get',
+    { planId },
+  )
+  // the pocket's rough pass, its tool the auto choice (the Flat 8)
+  await call('plan.operation.update', {
+    planId,
+    planOperationId: plan.setups[0]!.operations[0]!.id,
+    passes: [{ type: 'rough' }],
+  })
+}
+
+/** The lid planned and generated, Pocket 1 selected in the Simulation view, ready. */
+async function openSimulation(page: Page): Promise<void> {
+  await page.waitForLoadState('domcontentloaded')
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await lidPlan(page)
+  await page.keyboard.press('ControlOrMeta+2')
+  await expect(page.getByRole('radio', { name: 'Plan' })).toBeChecked()
+  const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
+  await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 90_000 })
+  await navigator
+    .getByRole('list', { name: 'Plan operations in machining order' })
+    .locator(':scope > li > button')
+    .filter({ hasText: /^Pocket 1/ })
+    .first()
+    .click()
+  const canvas = page.getByRole('radiogroup', { name: 'Canvas view' })
+  await canvas.getByRole('radio', { name: 'Simulation' }).click()
+  await expect(page.getByRole('group', { name: 'Simulation' })).toHaveAttribute(
+    'data-status',
+    'ready',
+    { timeout: 30_000 },
+  )
+}
+
+test('SV2: the tool change on the scrubber; PageDown/PageUp jump between marks; Setup scope @plan', async ({
+  dfyom,
+}) => {
+  test.setTimeout(240_000)
+  const page = await dfyom.app.firstWindow()
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await openSimulation(page)
+  const view = page.getByRole('region', { name: '3D viewport' })
+  const bar = page.getByRole('group', { name: 'Simulation' })
+  // the roughing's Ø 8, then the Ø 3: one tool-change mark
+  const major = bar.locator('[data-slider-major]')
+  await expect(major).toHaveCount(1)
+  await major.hover()
+  await expect(page.getByRole('tooltip')).toHaveText(/^T2 · Flat 3/)
+  await page.mouse.move(1, 1)
+  const slider = bar.getByRole('slider', { name: 'Time' })
+  await slider.focus()
+  await page.keyboard.press('Home')
+  await expect(view).toHaveAttribute('data-tool-shape', /^\["flatEndMill",8,/)
+  // PageDown until the tool is the Ø 3: the jump lands on the change, never past a mark
+  const times: number[] = []
+  for (let i = 0; i < 40; i++) {
+    await page.keyboard.press('PageDown')
+    times.push(Number(await slider.getAttribute('aria-valuenow')))
+    if (/^\["flatEndMill",3,/.test((await view.getAttribute('data-tool-shape')) ?? '')) break
+  }
+  await expect(view).toHaveAttribute('data-tool-shape', /^\["flatEndMill",3,/)
+  expect(times.length).toBeGreaterThan(0)
+  for (let i = 1; i < times.length; i++) expect(times[i]!).toBeGreaterThan(times[i - 1]!)
+  // PageUp: the previous mark, the Ø 8 again
+  await page.keyboard.press('PageUp')
+  await expect(view).toHaveAttribute('data-tool-shape', /^\["flatEndMill",8,/)
+  // the Setup scope: the same one operation, the same change
+  await bar.getByRole('radio', { name: 'Setup' }).click()
+  await expect(bar.getByRole('radio', { name: 'Setup' })).toBeChecked()
+  await expect(bar).toHaveAttribute('data-status', 'ready', { timeout: 30_000 })
+  await expect(major).toHaveCount(1)
+  expect(errors).toEqual([])
+})

@@ -8,7 +8,12 @@
 // Doc: docs/plans/proposal-plan-workbench.md#implementation-pw10
 import { createStore, useStore, type StoreApi } from 'zustand'
 import { tipAt } from '../../../../../../core/plan/sim/engine'
-import type { PlanSimInput, PlanSimJob } from '../../../../../../core/plan/sim/job'
+import {
+  simToolChanges,
+  type PlanSimInput,
+  type PlanSimJob,
+  type PlanSimToolChange,
+} from '../../../../../../core/plan/sim/job'
 import type { InProcessStockMesh } from '../../../../../../core/stock/mesh'
 import { applySimTiles, type SimSurfaceData } from '../../../../viewport/sim-surface'
 import type { SimMaterialRef } from '../../../../viewport/sim-looks'
@@ -50,6 +55,8 @@ export interface PlanSimState {
   readonly speed: SimSpeed
   /** Where each of the scope's passes starts (s), for the scrubber's ticks. */
   readonly marks: readonly number[]
+  /** SV2: the scope's tool changes (the scrubber's tool-change marks). */
+  readonly toolChanges: readonly PlanSimToolChange[]
   /** The tool tip at the playhead, in the setup's WCS (the scene's tool marker). */
   readonly tip: readonly [number, number, number] | undefined
   readonly outdated: boolean
@@ -70,7 +77,25 @@ export interface PlanSimState {
   play(): void
   pause(): void
   seek(t: number): void
+  /**
+   * SV2 (`PageDown`/`PageUp` on the scrubber): paused, to the next (1) or previous (−1) mark, a
+   * pass start or a tool change; past the last one the end, before the first the start.
+   */
+  jump(dir: 1 | -1): void
   setSpeed(speed: SimSpeed): void
+}
+
+/** SV2: the time `dir` jumps to from `t` over the marks (pass starts, tool changes). Pure. */
+export function markJump(
+  t: number,
+  dir: 1 | -1,
+  marks: readonly number[],
+  duration: number,
+): number {
+  const eps = 1e-6
+  const stops = [...new Set([0, ...marks, duration])].sort((a, b) => a - b)
+  if (dir > 0) return stops.find((x) => x > t + eps) ?? duration
+  return [...stops].reverse().find((x) => x < t - eps) ?? 0
 }
 
 export type PlanSimStore = StoreApi<PlanSimState> & {
@@ -203,6 +228,7 @@ export function createPlanSimStore(
       time: 0,
       playing: false,
       marks: [],
+      toolChanges: [],
       tip: undefined,
       outdated: false,
       sides: false,
@@ -224,6 +250,7 @@ export function createPlanSimStore(
     playing: false,
     speed: DEFAULT_SIM_SPEED,
     marks: [],
+    toolChanges: [],
     tip: undefined,
     outdated: false,
     sides: false,
@@ -265,6 +292,7 @@ export function createPlanSimStore(
         time: 0,
         playing: false,
         marks,
+        toolChanges: simToolChanges(j.units),
         tip: tipOf(0),
         outdated: j.outdated,
         sides: j.sides,
@@ -296,6 +324,14 @@ export function createPlanSimStore(
     seek(t) {
       if (job === undefined) return
       move(Math.max(0, Math.min(get().duration, t)))
+    },
+    jump(dir) {
+      const s = get()
+      if (job === undefined) return
+      stopLoop()
+      set({ playing: false })
+      const marks = [...s.marks, ...s.toolChanges.map((c) => c.at)]
+      move(markJump(s.time, dir, marks, s.duration))
     },
     setSpeed(speed) {
       set({ speed })

@@ -43,7 +43,10 @@ afterEach(() => {
   setViewportWidth(0)
 })
 
-async function renderSim({ generate = true }: { generate?: boolean } = {}) {
+async function renderSim({
+  generate = true,
+  twoTools = false,
+}: { generate?: boolean; twoTools?: boolean } = {}) {
   const region2d = loadRegion2dSync(
     fs.readFileSync('vendor/cavalier-contours/cavalier_contours.wasm'),
   ).expect('the vendored 2D module loads')
@@ -67,6 +70,20 @@ async function renderSim({ generate = true }: { generate?: boolean } = {}) {
     depth: '4',
     floorRadius: '0',
   })
+  // SV2: a second pocket with its own Ø 4: one tool change in the setup
+  if (twoTools)
+    await s.run('design.pocket.add', {
+      partId: s.partId,
+      shape: {
+        kind: 'rectangle',
+        center: ['80', '30'],
+        length: '20',
+        width: '20',
+        cornerRadius: '3',
+      },
+      depth: '3',
+      floorRadius: '0',
+    })
   await s.run('project.apply', {})
   const planId = await s.create({ machineLibraryItemId: s.machineId })
   const op = s.plan(planId).setups[0]!.operations[0]!
@@ -75,6 +92,13 @@ async function renderSim({ generate = true }: { generate?: boolean } = {}) {
     planOperationId: op.id,
     toolLibraryItemId: s.tools.flat6,
   })
+  const second = s.plan(planId).setups[0]!.operations[1]
+  if (twoTools && second !== undefined)
+    await s.run('plan.tool.assign', {
+      planId,
+      planOperationId: second.id,
+      toolLibraryItemId: s.tools.flat4,
+    })
   if (generate) {
     const { jobId } = expectOk(await s.d.dispatch('plan.toolpath.generate', { planId }, uiSource()))
       .value as { jobId: string }
@@ -154,6 +178,47 @@ describe('Plan simulation (v0.7 PW10)', () => {
     await t.user.click(within(t.canvas()).getByRole('radio', { name: 'Drawing' }))
     await waitFor(() => expect(sim.getState().active).toBe(false))
     expect(sim.source.get()).toBeUndefined()
+  })
+
+  it('SV2: the Setup scope marks the tool change; PageDown/PageUp jump between marks', async () => {
+    const t = await renderSim({ twoTools: true })
+    await t.user.click(within(t.canvas()).getByRole('radio', { name: 'Simulation' }))
+    await waitFor(() => expect(t.bar()).toHaveAttribute('data-status', 'ready'), {
+      timeout: 10_000,
+    })
+    const sim = planSimStore()
+    // one operation: no tool change
+    expect(sim.getState().toolChanges).toEqual([])
+    expect(t.bar().querySelectorAll('[data-slider-major]')).toHaveLength(0)
+    const opKey = sim.getState().key
+    await t.user.click(within(t.bar()).getByRole('radio', { name: 'Setup' }))
+    await waitFor(() => expect(sim.getState().key).not.toBe(opKey))
+    await waitFor(() => expect(t.bar()).toHaveAttribute('data-status', 'ready'))
+    const changes = sim.getState().toolChanges
+    expect(changes).toHaveLength(1)
+    expect(changes[0]!.toolNumber).toBe(2)
+    const major = t.bar().querySelectorAll('[data-slider-major]')
+    expect(major).toHaveLength(1)
+    // its tooltip names the tool
+    await t.user.hover(major[0]!)
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(/^T2 · /)
+    await t.user.unhover(major[0]!)
+    // PageDown walks the marks (pass starts, the change) to the end; PageUp back to 0
+    const slider = within(t.bar()).getByRole('slider', { name: 'Time' })
+    const stops = [...new Set([...sim.getState().marks, changes[0]!.at])].sort((a, b) => a - b)
+    const seen: number[] = []
+    for (let i = 0; i <= stops.length; i++) {
+      fireEvent.keyDown(slider, { key: 'PageDown' })
+      seen.push(sim.getState().time)
+    }
+    expect(seen).toEqual([...stops, sim.getState().duration])
+    expect(seen).toContain(changes[0]!.at)
+    fireEvent.keyDown(slider, { key: 'PageUp' })
+    expect(sim.getState().time).toBe(stops.at(-1))
+    for (let i = 0; i < stops.length; i++) fireEvent.keyDown(slider, { key: 'PageUp' })
+    expect(sim.getState().time).toBe(0)
+    expect(sim.getState().playing).toBe(false)
+    await expectNoAxeViolations()
   })
 
   it('without toolpaths: the No toolpath chip with its (i), nothing to play', async () => {
