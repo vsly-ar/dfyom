@@ -256,7 +256,7 @@ Measured at `a1248bbc`: 119,242 of 120,000 characters, so 758 are free. The stag
 
 ## Out of scope
 
-V-carving and inlay (stage 7), nesting several parts, keyhole, T-slot and thread milling, 3D finishing, a constraint solver. Also later: cutting only the walls again after measuring (FR1 repeats the whole operation, mostly in air), and a measured cutter diameter for worn tools.
+V-carving and inlay (stage 8), nesting several parts, keyhole, T-slot and thread milling, 3D finishing, a constraint solver. Also later: cutting only the walls again after measuring (FR1 repeats the whole operation, mostly in air), and a measured cutter diameter for worn tools.
 
 ## Risks at the machine
 
