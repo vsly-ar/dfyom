@@ -144,7 +144,14 @@ test('cut state: mark a pocket already cut in Design, add a pocket in it, export
 
   // ── Design: Pocket 1 is already cut; a pocket in it, below its floor ───────────────────────
   await page.keyboard.press('ControlOrMeta+1')
-  const pocket1 = navigator.getByRole('button', { name: /^Pocket 1(?! ·)/ })
+  // Design's rows: not Plan's ("Pocket 1 · …") nor Run's ("Pocket 1 T1 Clearing …", DF387)
+  const pocket1 = navigator.getByRole('button', { name: /^Pocket 1(?! ·| T\d)/ })
+  // the side panels slide (DF30): the old mode's rows stay in the navigator until its content has
+  // slid out, so a switch from Run waits for Design's tree (its Add button)
+  const toDesign = async (): Promise<void> => {
+    await page.keyboard.press('ControlOrMeta+1')
+    await expect(navigator.getByRole('button', { name: 'Add', exact: true })).toBeVisible()
+  }
   await pocket1.click({ button: 'right' })
   const menu = page.getByRole('menu', { name: 'Actions for Pocket 1' })
   await menu.getByRole('menuitem', { name: 'Mark as already cut' }).click()
@@ -191,8 +198,8 @@ test('cut state: mark a pocket already cut in Design, add a pocket in it, export
   await shoot(page, 'c5-run', C5_SHOTS)
 
   // ── Q199: everything cut; Clear cut marks in Design (and Undo) ─────────────────────────────
-  await page.keyboard.press('ControlOrMeta+1')
-  const pocket2 = navigator.getByRole('button', { name: /^Pocket 2(?! ·)/ })
+  await toDesign()
+  const pocket2 = navigator.getByRole('button', { name: /^Pocket 2(?! ·| T\d)/ })
   await pocket2.click({ button: 'right' })
   await page
     .getByRole('menu', { name: 'Actions for Pocket 2' })
@@ -236,7 +243,7 @@ test('cut state: mark a pocket already cut in Design, add a pocket in it, export
     timeout: 60_000,
   })
   await closeDialog(preflight, 'Cancel')
-  await page.keyboard.press('ControlOrMeta+1')
+  await toDesign()
   await expect(pocket1).not.toContainText('Cut')
   await expect(pocket2).not.toContainText('Cut')
 
