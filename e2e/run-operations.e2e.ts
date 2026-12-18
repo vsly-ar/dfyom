@@ -381,9 +381,12 @@ test('run: the navigator shows the operations, the current one as a card (DF226 
       { timeout: 180_000 },
     )
     .toContain('Pass 2 of 2')
-  await expect(list.getByRole('button', { name: /, Done/, includeHidden: true })).toHaveCount(1, {
-    timeout: 60_000,
-  })
+  await expect(list.getByRole('button', { name: / Done(,|$)/, includeHidden: true })).toHaveCount(
+    1,
+    {
+      timeout: 60_000,
+    },
+  )
   await expect(card.locator('strong[data-tool-name]')).toHaveText(/^Chamfer 6/)
   expect(await opsHeight()).toBe(opsAt)
   await bridgeCall(page, 'run.override.set', { feed: 100 })
@@ -396,7 +399,7 @@ test('run: the navigator shows the operations, the current one as a card (DF226 
     await continueWait()
   }
   // after the run: every operation done; RL3: the card keeps its box, on the last one, done
-  await expect(list.getByRole('button', { name: /, Done/ })).toHaveCount(2)
+  await expect(list.getByRole('button', { name: / Done(,|$)/ })).toHaveCount(2)
   await expect(card).toHaveAttribute('data-phase', 'rest')
   await expect(card).toContainText('Done')
   expect(await opsHeight()).toBe(opsAt)
@@ -444,7 +447,9 @@ test('run: a stopped operation keeps its percentage and stop line in the list (D
   await captureSizes(page, 'running')
   // Stop: hold, standstill, reset; the record says where it stopped
   await machine.getByRole('button', { name: 'Stop' }).click()
-  const stopped = list.getByRole('button', { name: /^Pocket \d+, (Stopped|Completed \(stopped\))/ })
+  const stopped = list.getByRole('button', {
+    name: /^Pocket \d+ .*(· stopped|Completed \(stopped\))/,
+  })
   await expect(stopped).toBeVisible({ timeout: 30_000 })
   await expect(stopped).toContainText(/\d+ % · stopped|Completed \(stopped\)/)
   await expect(stopped).toContainText(/Line [\d,]+/)
@@ -543,8 +548,8 @@ test('run: a stopped operation resumes from where it stopped and stops after it 
     await waits().getByRole('button', { name: 'Continue' }).click()
   }
   // ended with the spindle off, the pocket done, the chamfer left out (skipped)
-  await expect(list.getByRole('button', { name: /^Pocket \d+, Done/ })).toBeVisible()
-  await expect(list.getByRole('button', { name: /^Chamfer \d+, Skipped/ })).toBeVisible()
+  await expect(list.getByRole('button', { name: /^Pocket \d+ .*Done/ })).toBeVisible()
+  await expect(list.getByRole('button', { name: /^Chamfer \d+ .*Skipped/ })).toBeVisible()
   await expect(machine.getByText('Idle')).toBeVisible()
   await navigator.getByRole('button', { name: 'Stop simulation' }).click()
   expect(dfyom.rendererErrors).toEqual([])
@@ -580,7 +585,14 @@ test('run: the tool panels are tabs of the dock; the jog pad never moves (DF228 
       await expect(probing.getByRole('button', { name: 'Set X/Y zero…' })).toBeDisabled()
       // the jog pad keeps its place whatever the dock shows
       const jog = nav.getByRole('button', { name: 'Jog X+' })
-      // its settled box (the window's first layout may still be moving in)
+      // its settled box (the window's first layout may still be moving in; the mode switch's
+      // slide-in, DF30, barely ticks in a hidden window: end it)
+      await nav.evaluate((e) => {
+        const side = e.closest('[data-side]') as unknown as {
+          getAnimations(o: object): { finish(): void }[]
+        } | null
+        side?.getAnimations({ subtree: true }).forEach((a) => a.finish())
+      })
       let at = await jog.boundingBox()
       await expect
         .poll(async () => {
@@ -684,10 +696,13 @@ test('run: the Passes list shows the pocket roughed, its walls, the chamfer; a s
   await expect(list.getByRole('button')).toHaveCount(3)
   await expect(list.getByRole('button').nth(0)).toHaveAttribute(
     'aria-label',
-    /^Pocket 1 · Clearing,/,
+    /^Pocket 1 T\d+ Clearing\b/,
   )
-  await expect(list.getByRole('button').nth(1)).toHaveAttribute('aria-label', /^Pocket 1 · Walls,/)
-  await expect(list.getByRole('button').nth(2)).toHaveAttribute('aria-label', /^Chamfer 1,/)
+  await expect(list.getByRole('button').nth(1)).toHaveAttribute(
+    'aria-label',
+    /^Pocket 1 T\d+ Walls\b/,
+  )
+  await expect(list.getByRole('button').nth(2)).toHaveAttribute('aria-label', /^Chamfer 1 /)
   // the pocket's passes: the operation's name, the pass's under it, neither cut short
   const walls = list.getByRole('button').nth(1)
   await expect(walls).toHaveAttribute('data-pass-row', '')
@@ -699,11 +714,11 @@ test('run: the Passes list shows the pocket roughed, its walls, the chamfer; a s
   await untilFired(page, held)
   await expect(machine.getByRole('button', { name: 'Resume', exact: true })).toBeEnabled()
   await expect(card).toContainText('Pass 2 of 3')
-  await expect(list.getByRole('button', { name: /^Pocket 1 · Clearing, Done/ })).toBeVisible()
+  await expect(list.getByRole('button', { name: /^Pocket 1 T\d+ Clearing Done/ })).toBeVisible()
   await capture(page, 'pw7-passes-running', false)
   await machine.getByRole('button', { name: 'Stop' }).click()
   await expect(
-    list.getByRole('button', { name: /^Pocket 1 · Walls, (Stopped|Completed \(stopped\))/ }),
+    list.getByRole('button', { name: /^Pocket 1 T\d+ Walls .*(· stopped|Completed \(stopped\))/ }),
   ).toBeVisible({ timeout: 30_000 })
   await capture(page, 'pw7-passes-stopped', false)
   await navigator.getByRole('button', { name: 'Stop simulation' }).click()

@@ -54,7 +54,9 @@ async function fitsWindow(page: Page, buttons: readonly Locator[]): Promise<void
   expect(box.y).toBeGreaterThanOrEqual(0)
   expect(box.x + box.width).toBeLessThanOrEqual(view.width)
   expect(box.y + box.height).toBeLessThanOrEqual(view.height)
-  expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0)
+  // DF392: the body between the title and the footer is the part that scrolls
+  for (const el of [dialog, dialog.locator('[data-dialog-scroll]')])
+    expect(await el.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0)
   for (const button of buttons) {
     await expect(button).toBeVisible()
     const b = (await button.boundingBox())!

@@ -198,7 +198,7 @@ test('run: a start after a stopped run asks which piece it is; a new one is sent
   await untilFired(page, () => complete.isVisible())
   await expect(
     navigator.getByRole('list', { name: 'Passes' }).getByRole('button', {
-      name: /^Pocket 1 · Clearing, Done/,
+      name: /^Pocket 1 T\d+ Clearing Done/,
     }),
   ).toBeVisible()
   await navigator.getByRole('button', { name: 'Stop simulation' }).click()

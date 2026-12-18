@@ -200,6 +200,7 @@ export function Dialog({
       armedAt.current = performance.now() + (primaryKey === 'armed' ? PRIMARY_KEY_ARM_MS : 0)
   }, [isOpen, primaryKey])
   const keys = modal && primaryKey !== false
+  const shownDescription = description !== undefined && !inInfo && !hideDescription
   return (
     <RadixDialog.Root modal={modal} open={isOpen} onOpenChange={setOpen}>
       {trigger ? <RadixDialog.Trigger asChild>{trigger}</RadixDialog.Trigger> : null}
@@ -248,22 +249,26 @@ export function Dialog({
                   ) : undefined
                 }
               />
-              {description !== undefined && !inInfo ? (
-                hideDescription ? (
-                  <VisuallyHidden.Root asChild>
-                    <RadixDialog.Description>{description}</RadixDialog.Description>
-                  </VisuallyHidden.Root>
-                ) : (
-                  <RadixDialog.Description className={styles['body']}>
-                    {description}
-                  </RadixDialog.Description>
-                )
+              {description !== undefined && !inInfo && hideDescription ? (
+                <VisuallyHidden.Root asChild>
+                  <RadixDialog.Description>{description}</RadixDialog.Description>
+                </VisuallyHidden.Root>
               ) : null}
-              {/* dialogs hold local form state: Enter in their fields never applies (apply.md#keyboard) */}
-              {children ? (
-                <ApplyScope onApply={null}>
-                  <div className={styles['body']}>{children}</div>
-                </ApplyScope>
+              {/* DF392: only the description and the body scroll, between the title and the footer */}
+              {shownDescription || children ? (
+                <div className={styles['scroll']} data-dialog-scroll="">
+                  {shownDescription ? (
+                    <RadixDialog.Description className={styles['body']}>
+                      {description}
+                    </RadixDialog.Description>
+                  ) : null}
+                  {/* dialogs hold local form state: Enter in their fields never applies (apply.md#keyboard) */}
+                  {children ? (
+                    <ApplyScope onApply={null}>
+                      <div className={styles['body']}>{children}</div>
+                    </ApplyScope>
+                  ) : null}
+                </div>
               ) : null}
               {/* a context menu opened in the dialog keeps clear of it (Menu.tsx, design review R21) */}
               {footer ? (

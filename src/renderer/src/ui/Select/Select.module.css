@@ -92,7 +92,7 @@
   position: relative;
   display: flex;
   align-items: center;
-  height: 26px;
+  height: var(--control-row);
   padding: 0 28px 0 8px;
   border-radius: 4px;
   cursor: pointer;
@@ -105,7 +105,7 @@
   align-items: flex-start;
   justify-content: center;
   height: auto;
-  min-height: 26px;
+  min-height: var(--control-row);
   padding-top: 3px;
   padding-bottom: 3px;
 }

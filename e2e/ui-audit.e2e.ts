@@ -138,6 +138,62 @@ async function tabWalk(page: Page, n: number): Promise<number> {
   })
 }
 
+/**
+ * DF383: for each element matching `selectors`, the points of the 44 px square around its centre
+ * that miss it (`wide`: the full 44 px across too, else at most its own width).
+ */
+async function hitProbes(
+  page: Page,
+  selectors: readonly string[],
+  wide: boolean,
+): Promise<string[]> {
+  return page.evaluate(
+    ([sels, WIDE]) => {
+      const doc = (
+        globalThis as unknown as {
+          document: {
+            querySelectorAll(s: string): Iterable<{
+              getBoundingClientRect(): { x: number; y: number; width: number; height: number }
+              scrollIntoView(o: object): void
+              contains(o: unknown): boolean
+              getAttribute(n: string): string | null
+              textContent: string | null
+            }>
+            elementFromPoint(x: number, y: number): unknown
+          }
+        }
+      ).document
+      const els = (sels as string[]).flatMap((s) => [...doc.querySelectorAll(s)])
+      const h = 21
+      const pts = [
+        [-h, -h],
+        [h, -h],
+        [-h, h],
+        [h, h],
+        [0, -h],
+        [0, h],
+        [-h, 0],
+        [h, 0],
+      ] as const
+      return els.map((el) => {
+        // the navigator scrolls: Stop jog sits below the fold at 1440 × 900
+        el.scrollIntoView({ block: 'center' })
+        const r = el.getBoundingClientRect()
+        const cx = r.x + r.width / 2
+        const cy = r.y + r.height / 2
+        // WIDE: the full 44 px across too (the designed 16 px root, DF393, gives the quick slots
+        // the room; at a 13 px root they sat closer than 44 px)
+        const w = WIDE ? h : Math.min(h, r.width / 2 - 1)
+        const misses = pts.filter(
+          ([dx, dy]) => !el.contains(doc.elementFromPoint(cx + Math.sign(dx) * w, cy + dy)),
+        )
+        return `${el.getAttribute('aria-label') ?? el.textContent}: ${misses.length} misses`
+      })
+    },
+    [selectors, wide] as const,
+  )
+}
+
 /** axe-core's label-content-name-mismatch violations (the visible text, the name). */
 async function nameMismatches(page: Page): Promise<string[]> {
   const src = readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8')
@@ -239,54 +295,33 @@ test('run: Stop stays put through a Tab walk, 44 px targets, (i)s on their rows 
   await capture(page, 'run-idle-1440')
 
   // DF383: every small control answers in the 44 px square around its centre
-  const probes = await page.evaluate((WIDE) => {
-    const doc = (
-      globalThis as unknown as {
-        document: {
-          querySelectorAll(s: string): Iterable<{
-            getBoundingClientRect(): { x: number; y: number; width: number; height: number }
-            scrollIntoView(o: object): void
-            contains(o: unknown): boolean
-            getAttribute(n: string): string | null
-            textContent: string | null
-          }>
-          elementFromPoint(x: number, y: number): unknown
-        }
-      }
-    ).document
-    const els = [
-      ...doc.querySelectorAll('button[class*="droZero"]'),
-      ...doc.querySelectorAll('[class*="quickSlots"] button'),
-      ...doc.querySelectorAll('button[class*="jogStop"]'),
-    ]
-    const h = 21
-    const pts = [
-      [-h, -h],
-      [h, -h],
-      [-h, h],
-      [h, h],
-      [0, -h],
-      [0, h],
-      [-h, 0],
-      [h, 0],
-    ] as const
-    return els.map((el) => {
-      // the navigator scrolls: Stop jog sits below the fold at 1440 × 900
-      el.scrollIntoView({ block: 'center' })
-      const r = el.getBoundingClientRect()
-      const cx = r.x + r.width / 2
-      const cy = r.y + r.height / 2
-      // WIDE: the full 44 px across too (the designed 16 px root, DF393, gives the quick slots
-      // the room; at a 13 px root they sat closer than 44 px)
-      const w = WIDE ? h : Math.min(h, r.width / 2 - 1)
-      const misses = pts.filter(
-        ([dx, dy]) => !el.contains(doc.elementFromPoint(cx + Math.sign(dx) * w, cy + dy)),
-      )
-      return `${el.getAttribute('aria-label') ?? el.textContent}: ${misses.length} misses`
-    })
-  }, true)
+  const probes = await hitProbes(
+    page,
+    ['button[class*="droZero"]', '[class*="quickSlots"] button', 'button[class*="jogStop"]'],
+    true,
+  )
   expect(probes.length).toBeGreaterThanOrEqual(6 + 8 + 1)
   for (const p of probes) expect(p).toMatch(/: 0 misses$/)
+  // DF383 leftovers: the navigator's machine rows and the jog step cells, 44 px tall (narrower
+  // controls across their own width; Go to work zero 44 px across). The navigator's slide-in
+  // (DF30) barely ticks in a hidden window: end it, so the panel is where it stays
+  await page
+    .locator('[data-side="navigator"]')
+    .evaluate((e) =>
+      (e as unknown as { getAnimations(o: object): { finish(): void }[] })
+        .getAnimations({ subtree: true })
+        .forEach((a) => a.finish()),
+    )
+  const rows = await hitProbes(
+    page,
+    ['[data-run-target] button:not([data-info-trigger])', '[data-jog-steps] [role="radio"]'],
+    false,
+  )
+  expect(rows.length).toBeGreaterThanOrEqual(3 + 7)
+  for (const p of rows) expect(p).toMatch(/: 0 misses$/)
+  expect(await hitProbes(page, ['button[data-go-zero]'], true)).toEqual([
+    'Go to work zero: 0 misses',
+  ])
   const slider = page.getByRole('slider', { name: /^Jog feed/ })
   const track = (await slider.evaluate((t) => {
     const r = t.closest('[data-size="run"]')!.getBoundingClientRect()
@@ -308,9 +343,13 @@ test('run: Stop stays put through a Tab walk, 44 px targets, (i)s on their rows 
   expect(spread.length).toBeGreaterThanOrEqual(1)
   for (const s of spread) expect(s).toBeLessThan(12)
 
-  // DF387: visible text is part of each accessible name; the operation rows (name "Pocket 1 ·
-  // Clearing, Pending, Tool 1: …" over "Pocket 1 T1 Clearing 1 min") are still open (DF387 notes)
-  expect((await nameMismatches(page)).filter((html) => !html.includes('opRow'))).toEqual([])
+  // DF387: visible text is part of each accessible name, the operation rows' too ("Pocket 1 T1
+  // Clearing 1 min, Pending, Tool 1: …")
+  // (in view: axe reads the text of a row half under the navigator's edge as its visible part)
+  await page
+    .getByRole('list', { name: 'Passes' })
+    .evaluate((e) => e.scrollIntoView({ block: 'center' }))
+  expect(await nameMismatches(page)).toEqual([])
 
   // DF382: a long Tab walk scrolls nothing; Stop keeps its box
   await page.locator('body').click({ position: { x: 700, y: 400 } })

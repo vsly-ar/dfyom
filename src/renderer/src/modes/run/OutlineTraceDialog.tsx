@@ -138,6 +138,10 @@ export function OutlineRow({
             ? p.outlineNone
             : p.outlineHint(formatLength(height, units), runMessages.dro.units[units])}
         </p>
+      </dd>
+      {/* DF704: the button on a line of its own across both columns, at the end edge, as the
+          Placement row's (DF639): beside the long labels its column is narrower than the button */}
+      <dd className={styles['preflightRowAction']} data-outline-action="">
         <Button
           size="sm"
           icon={<Icon name="jog" />}

@@ -65,17 +65,48 @@ describe('Dialog', () => {
 describe('Dialog layout (hardening DF632)', () => {
   const css = 'src/renderer/src/ui/Dialog/Dialog.module.css'
 
-  it('never grows past its width for a wide child: one minmax column, a wrapping footer', () => {
+  it('never grows past its width for a wide child: a column of full-width parts, a wrapping footer', () => {
     // UX audit 2026-12-12 H3: four footer buttons widened the 420 px Scratch outline dialog past
     // the window (a sideways scroll bar, the primary button off screen)
     expect(cssRule(css, '.content')).toMatchObject({
-      display: 'grid',
-      'grid-template-columns': 'minmax(0, 1fr)',
+      display: 'flex',
+      'flex-direction': 'column',
     })
+    expect(cssRule(css, '.content > *')).toMatchObject({ 'min-width': '0' })
     expect(cssRule(css, '.footer')).toMatchObject({
       'flex-wrap': 'wrap',
       'justify-content': 'flex-end',
     })
+  })
+
+  it('scrolls only the body between the title and the footer (UI audit #16, DF392)', () => {
+    renderUi(
+      <Dialog
+        title="Export"
+        description="Writes the plan."
+        defaultOpen
+        footer={<Button>Save</Button>}
+      >
+        <p>Body</p>
+      </Dialog>,
+    )
+    const dialog = screen.getByRole('dialog', { name: 'Export' })
+    const scroll = dialog.querySelector('[data-dialog-scroll]')!
+    // title, the scrolling part (description and body), the footer, in that order
+    expect(scroll.parentElement).toBe(dialog)
+    expect(scroll).toContainElement(screen.getByText('Writes the plan.'))
+    expect(scroll).toContainElement(screen.getByText('Body'))
+    expect(scroll).not.toContainElement(screen.getByRole('heading', { name: 'Export' }))
+    expect(scroll.nextElementSibling).toHaveAttribute('data-dialog-footer')
+    expect(dialog).toHaveAccessibleDescription('Writes the plan.')
+    // the dialog clips to its rounded corners; the part between title and footer scrolls
+    expect(cssRule(css, '.content')).toMatchObject({ overflow: 'hidden' })
+    expect(cssRule(css, '.content > .scroll')).toMatchObject({
+      'min-height': '0',
+      overflow: 'auto',
+      'scrollbar-width': 'thin',
+    })
+    expect(cssRule(css, '.footer')).not.toHaveProperty('position')
   })
 
   it('an end-placed dialog stops below the Position table and keeps 360 px in a short window', () => {

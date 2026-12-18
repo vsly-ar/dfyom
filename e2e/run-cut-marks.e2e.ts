@@ -280,7 +280,7 @@ test('run: a Stop above 90 % offers the pocket not ticked, with its percentage (
     await machine.getByRole('button', { name: 'Stop' }).click()
     const list = navigator.getByRole('list', { name: 'Passes' })
     await expect(
-      list.getByRole('button', { name: /^Pocket 1 · Walls, Completed \(stopped\)/ }),
+      list.getByRole('button', { name: /^Pocket 1 T\d+ Walls .*Completed \(stopped\)/ }),
     ).toBeVisible({ timeout: 30_000 })
 
     // ── the offer: the pocket not ticked with its percentage, the chamfer not offered ──────────

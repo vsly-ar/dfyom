@@ -91,10 +91,13 @@ export function ConfirmDialog({
             <DialogHead
               title={<AlertDialog.Title className={styles['title']}>{title}</AlertDialog.Title>}
             />
-            <AlertDialog.Description className={styles['body']}>
-              {description}
-            </AlertDialog.Description>
-            {extra === undefined ? null : <div className={styles['body']}>{extra}</div>}
+            {/* DF392: only the description and the extra scroll, between the title and the footer */}
+            <div className={styles['scroll']} data-dialog-scroll="">
+              <AlertDialog.Description className={styles['body']}>
+                {description}
+              </AlertDialog.Description>
+              {extra === undefined ? null : <div className={styles['body']}>{extra}</div>}
+            </div>
             <div className={styles['footer']}>
               {/* without the Enter key Radix focuses Cancel first: the safe choice */}
               <AlertDialog.Cancel asChild>

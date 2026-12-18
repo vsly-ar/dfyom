@@ -630,7 +630,8 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
         {simulating ? (
           // DF227 SM1: "Simulation" and its time scale above, then Restart and Stop simulation
           <>
-            <div className={styles['buttons']}>
+            {/* DF383: 44 px hit areas (Run.module.css [data-run-target]) */}
+            <div className={styles['buttons']} data-run-target="">
               <Tooltip content={s.restart} line={runMessages.controlTips.restartSim} side="top">
                 <Button
                   icon={<Icon name="refresh" />}
@@ -659,7 +660,7 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
             {/* RL4: always in a simulation (disabled outside a run, saying so), so the
                 navigator keeps its height when a run starts and ends */}
             {
-              <div className={styles['buttons']} data-keep-info="">
+              <div className={styles['buttons']} data-keep-info="" data-run-target="">
                 <Button
                   disabled={status.job === undefined}
                   aria-describedby={status.job === undefined ? ids.simulateLost : undefined}
@@ -773,7 +774,7 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
         infoId={RUN_INFO.homing}
         data-run-homing=""
       >
-        <div className={styles['buttons']} data-keep-info="">
+        <div className={styles['buttons']} data-keep-info="" data-run-target="">
           {/* DF262: on an `H` build Home is a split button; its caret's menu homes one axis
               (DF173 G6: $HX, $HY, $HZ), with Home's gate and confirmation */}
           <span className={styles['split']}>

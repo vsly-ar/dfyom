@@ -944,6 +944,20 @@ export const ICON_SET = {
     src: 'b22',
     parts: [{ d: DOC }, { d: 'M10.2 8.25A2.5 2.5 0 1 0 10.5 10H8.5', a: true }],
   },
+  // UI audit 2026-12-08 #18 (DF391): the two empty-state drawings that sat inline in their screens
+  // (Plan without a part, Run without a project), moved here (corners rx 1.5, as the set)
+  'part-new': {
+    label: 'New part',
+    group: 'cnc',
+    src: 'approved',
+    parts: [{ rect: [2.5, 3.5, 11, 9, 1.5] }, { d: 'M5.5 8h5M8 5.5v5', a: true }],
+  },
+  program: {
+    label: 'Program',
+    group: 'cnc',
+    src: 'approved',
+    parts: [{ rect: [2.5, 2.5, 11, 11, 1.5] }, { d: 'M6.5 5.5v5l4-2.5z', a: true }],
+  },
   run: {
     label: 'Run',
     group: 'cnc',
