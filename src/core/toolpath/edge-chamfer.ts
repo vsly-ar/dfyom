@@ -119,6 +119,12 @@ export interface EdgeChamferStrategy {
    * to the round (mm); absent = `FILLET_SCALLOP`.
    */
   readonly scallop?: number
+  /**
+   * DF886: a V-bit's tip this far below the bevel's bottom (mm, ≥ 0), as the plan clamped it
+   * (`tipOffsetOf`): the ring on the edge runs deeper and further into the air, the cone's side
+   * cuts the same bevel. Absent = 0 (the point on the bevel's bottom edge).
+   */
+  readonly tipOffset?: number
 }
 
 export { FILLET_SCALLOP }
@@ -202,6 +208,8 @@ export interface EdgeChamferRing {
   readonly depth: number
   /** The ring whose cone touches the bevel (a `finish` pass; the corner lifts run on it). */
   readonly bevel: boolean
+  /** DF886: how much of `depth` is the tip offset below the bevel (mm); absent = none. */
+  readonly drop?: number
 }
 
 /**
@@ -210,11 +218,14 @@ export interface EdgeChamferRing {
  * n levels of tip depth k·h/n, Δ = c/t − cusp apart, each from the edge's ring (dt/2 in the air)
  * out into the material in steps ≤ c to the ring touching the bevel. Empty without a cutting edge.
  * Beside a wall the one ring moves into the hole, deeper (DF429), and the levels go where their
- * cone keeps off it (DF680, `levelDepths`).
+ * cone keeps off it (DF680, `levelDepths`). DF886: `tipOffset` (as `tipOffsetOf` gives it, mm
+ * below the bevel) moves the ring on the edge (the one ring, or the last level's) that much deeper
+ * and `tipOffset`·tan(α/2) further into the air: the same bevel, cut by the cone's side.
  */
 export function edgeChamferPasses(
   op: RecessedBevel,
   tool: { readonly diameter: number; readonly tipDiameter?: number; readonly angle?: number },
+  tipOffset = 0,
 ): EdgeChamferRing[][] {
   const dt = tool.tipDiameter ?? 0
   const r0 = dt / 2
@@ -222,9 +233,22 @@ export function edgeChamferPasses(
   const h = loopChamferDepth(op)
   if (!(c > 0)) return []
   const n = bevelLevels(op, tool)
+  // DF886: the tip offset as a shift along the bevel's line
+  const tipShift = tipOffset > 0 ? tipOffset * Math.tan((op.angle * Math.PI) / 360) : 0
   if (n === 1) {
-    const shift = recessShift(op, tool) ?? 0
-    return [[{ offset: r0 + shift, depth: h + recessDrop(op, shift), bevel: true }]]
+    const walls = recessShift(op, tool) ?? 0
+    const shift = Math.max(walls, tipShift)
+    const drop = recessDrop(op, shift)
+    return [
+      [
+        {
+          offset: r0 + shift,
+          depth: h + drop,
+          bevel: true,
+          ...(tipShift > walls ? { drop } : {}),
+        },
+      ],
+    ]
   }
   const levels: EdgeChamferRing[][] = []
   // refused by the checks before (rule `recess`) when no levels keep off the walls
@@ -241,6 +265,17 @@ export function edgeChamferPasses(
         bevel: level.bevel && j === m,
       })
     levels.push(rings)
+  }
+  // DF886: the last level is the ring on the edge (the bevel's bottom): it moves along the bevel
+  const last = levels.at(-1)
+  if (
+    tipShift > 0 &&
+    last?.length === 1 &&
+    last[0]!.bevel &&
+    Math.abs(last[0]!.offset - r0) < 1e-9
+  ) {
+    const drop = recessDrop(op, tipShift)
+    last[0] = { offset: r0 + tipShift, depth: last[0]!.depth + drop, bevel: true, drop }
   }
   return levels
 }
@@ -478,6 +513,10 @@ export function generateEdgeChamfer(
     issues.rule('invariant', 'operation.angle', 'range', 'angle must be in (0°, 180°)', {
       angle: op.angle,
     })
+  if (st.tipOffset !== undefined && !(st.tipOffset >= 0))
+    issues.rule('invariant', 'strategy.tipOffset', 'range', 'tipOffset must be ≥ 0', {
+      tipOffset: st.tipOffset,
+    })
   // DF601: a flat end mill's terraces; its "tip" is its whole flat bottom. EB6: a fillet's ball
   // end mill fits the air whole (its ring there is a ball radius into the air)
   const rough = st.rough
@@ -569,7 +608,7 @@ export function generateEdgeChamfer(
         ? ball
           ? filletBallPasses(fillet, tool.diameter / 2, st.scallop ?? FILLET_SCALLOP, op.edge.depth)
           : filletRoundingPasses(fillet, tip)
-        : edgeChamferPasses(op, cone)
+        : edgeChamferPasses(op, cone, st.tipOffset)
   // DF135 C4 follow-up: a recut chamfer drops the rough rings that lie in its as-cut bevel
   const asCut =
     rough !== undefined || fillet !== undefined
@@ -656,7 +695,8 @@ export function generateEdgeChamfer(
                 offset: ring.offset,
                 runOut,
                 z,
-                depth: ring.bevel ? ring.depth : 0,
+                // DF886: the ramp rises the bevel's depth (the tip ends its offset below the face)
+                depth: ring.bevel ? ring.depth - (ring.drop ?? 0) : 0,
               }),
             )
         : rings

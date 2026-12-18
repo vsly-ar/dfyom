@@ -49,6 +49,7 @@ import { loadPlan, setupOf, type LoadedPlan } from './plan'
 import {
   planMaterialBands,
   planRecesses,
+  planTipRooms,
   planThroughDepths,
   wallSlot,
   withoutCuts,
@@ -59,6 +60,7 @@ import { hashJson } from './snapshot'
 import { setupZero } from './alignment'
 import type { Vec2 } from '../geometry/model'
 import type { ChamferRecesses, ResolvedStrategy } from './strategy'
+import type { TipRooms } from './tip-room'
 import type { KeepOut } from '../toolpath/keep-out'
 import { setupWorkholding } from './workholding/setup'
 import { SINGLE_KINDS } from '../toolpath/inputs'
@@ -172,6 +174,11 @@ export interface PlanOperationInput {
    * one not listed has none. Absent = the design's order.
    */
   readonly recesses?: ChamferRecesses
+  /**
+   * DF886: a chamfer's: what the cuts before it in this plan's order leave its tip below the bevel
+   * (`planTipRooms`); one not listed has none. Absent = none (no tip offset).
+   */
+  readonly tipRooms?: TipRooms
   /**
    * The material earlier cuts of the plan left over the region of a facing, pocket or profile
    * (DF61, `planMaterialBands`): its toolpath skips the passes that lie wholly in air. Absent =
@@ -680,6 +687,7 @@ export function planOperationInputs(
       machine: plan.machine,
       ...(throughDepths.size === 0 ? {} : { throughDepths }),
       ...(chamfers && op.aid === undefined ? { recesses: planRecesses(before, port) } : {}),
+      ...(chamfers && op.aid === undefined ? { tipRooms: planTipRooms(before, port) } : {}),
       ...(material === undefined ? {} : { material }),
       ...(materials.size === 0 ? {} : { materials }),
       ...(previousPlanOperationId === undefined ? {} : { previousPlanOperationId }),

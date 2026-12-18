@@ -42,7 +42,8 @@ export interface ChamferCut {
  * Plunged: the tip where the tool's cone has the chamfer's Ø at the face. Contoured: the tip at
  * the chamfer's depth on the ring of radius (d − dt) / 2, where the tool's cone lies on the
  * chamfer's cone from d to D (equal angles). On a recess's floor the ring moves into the hole and
- * down the same cone as far as the recess wall asks (DF429, `recessShift`).
+ * down the same cone as far as the recess wall asks (DF429, `recessShift`), and as far as the tip
+ * offset asks (DF886, `strategy.tipOffset`).
  */
 export function chamferCut(
   input: Pick<ChamferInput, 'operation' | 'tool' | 'strategy'>,
@@ -51,7 +52,9 @@ export function chamferCut(
   const tip = input.tool.tipDiameter ?? 0
   if (input.strategy.entry === 'plunge')
     return { ringRadius: 0, tipZ: op.onZ - chamferDepth({ ...op, edgeDiameter: tip }) }
-  const shift = recessShift(roundBevel(op), input.tool) ?? 0
+  // DF886: the tip offset moves the ring along the countersink's cone, as a recess does
+  const tipShift = (input.strategy.tipOffset ?? 0) * Math.tan((op.angle * Math.PI) / 360)
+  const shift = Math.max(recessShift(roundBevel(op), input.tool) ?? 0, tipShift)
   return {
     ringRadius: (op.edgeDiameter - tip) / 2 - shift,
     tipZ: op.onZ - chamferDepth(op) - recessDrop(op, shift),
@@ -68,6 +71,10 @@ export function generateChamfer(input: ChamferInput, steps: Steps = noSteps): Ap
   const { tool, cutting, heights, operation: op, strategy: st } = input
   const issues = commonIssues(input)
   issues.positive('operation.edgeDiameter', op.edgeDiameter)
+  if (st.entry === 'contour' && st.tipOffset !== undefined && !(st.tipOffset >= 0))
+    issues.rule('invariant', 'strategy.tipOffset', 'range', 'tipOffset must be ≥ 0', {
+      tipOffset: st.tipOffset,
+    })
   if (!(op.diameter > op.edgeDiameter))
     issues.rule('invariant', 'operation.diameter', 'greaterThanEdge', 'diameter must be > edge Ø', {
       diameter: op.diameter,
@@ -164,7 +171,7 @@ export function generateChamfer(input: ChamferInput, steps: Steps = noSteps): Ap
     return Ok(toolpath(input, b.build()))
   }
 
-  const levels = chamferLevels(op, tool)
+  const levels = chamferLevels(op, tool, st.tipOffset)
   if (levels.length > 1) return Ok(toolpath(input, levelMoves(input, levels).build()))
 
   // Contour: down into the hole to the face (the tool touches nothing there), ramp along the ring
@@ -203,8 +210,9 @@ export function generateChamfer(input: ChamferInput, steps: Steps = noSteps): Ap
 export function chamferLevels(
   op: Pick<ChamferInput['operation'], 'edgeDiameter' | 'diameter' | 'angle' | 'recess'>,
   tool: { readonly diameter: number; readonly tipDiameter?: number; readonly angle?: number },
+  tipOffset?: number,
 ): EdgeChamferRing[][] {
-  return edgeChamferPasses(roundBevel(op), tool)
+  return edgeChamferPasses(roundBevel(op), tool, tipOffset)
 }
 
 /**
@@ -238,13 +246,19 @@ function levelMoves(input: ChamferInput, all: EdgeChamferRing[][]): MoveBuilder 
   let z = asCutLevel(op, input.material?.top, tool.angle)
   b.line(at(r0, z), cutting.plungeRate, 'approach')
   const kindOf = (g: EdgeChamferRing) => (g.bevel ? 'finish' : 'rough')
+  // DF886: the last level's ring on the edge runs further into the hole (the tip offset): the
+  // tool moves there across the hole at the level above and ramps down on it
+  let home = r0
   for (const rings of levels) {
     const tipZ = op.onZ - rings[0]!.depth
     // the ramp belongs to the level's first ring
     if (kindOf(rings[0]!) !== kind) b.pass((kind = kindOf(rings[0]!)))
-    if (z > tipZ + 1e-9) rampRing(b, ring(r0), z, tipZ, input)
+    const moved = rings[0]!.drop !== undefined ? op.edgeDiameter / 2 - rings[0]!.offset : r0
+    if (Math.abs(moved - home) > 1e-9) b.line(at(moved, z), cutting.feedRate, 'link')
+    home = moved
+    if (z > tipZ + 1e-9) rampRing(b, ring(home), z, tipZ, input)
     z = tipZ
-    let r = r0
+    let r = home
     for (const g of rings) {
       const rg = op.edgeDiameter / 2 - g.offset
       if (kindOf(g) !== kind) b.pass((kind = kindOf(g)))
@@ -253,17 +267,17 @@ function levelMoves(input: ChamferInput, all: EdgeChamferRing[][]): MoveBuilder 
       if (r >= HELIX_MIN_RADIUS)
         for (const s of flat([ring(r)], z)) b.seg(s, cutting.feedRate, 'cut')
     }
-    if (Math.abs(r - r0) > 1e-9) b.line(at(r0, z), cutting.feedRate, 'link')
+    if (Math.abs(r - home) > 1e-9) b.line(at(home, z), cutting.feedRate, 'link')
   }
   // the last level is the edge ring: leave on a tangent half circle into the centre, as one ring
   const exit: Seg = {
     kind: 'arc',
-    center: [c[0], c[1] - r0 / 2],
-    radius: r0 / 2,
+    center: [c[0], c[1] - home / 2],
+    radius: home / 2,
     start: -Math.PI / 2,
     sweep: sweep / 2,
   }
-  if (r0 < HELIX_MIN_RADIUS) b.line([c[0], c[1], z], cutting.feedRate, 'leadOut')
+  if (home < HELIX_MIN_RADIUS) b.line([c[0], c[1], z], cutting.feedRate, 'leadOut')
   else for (const s of flat([exit], z)) b.seg(s, cutting.feedRate, 'leadOut')
   b.rapid([c[0], c[1], heights.clearanceHeight], 'retract')
   return b

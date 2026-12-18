@@ -62,7 +62,8 @@ describe('M6 countersink in levels (DF142)', () => {
     ).warnings.filter((w) => w.severity === 'error')
     expect(errors).toEqual([])
     const out = expectOk(await exportPlan(s.d.doc, planId, services as never))
-    // the countersink's last level: (13.84 − 6.4) / 2 = 3.72 below the top
-    expect(out.text).toMatch(/Z-3\.72\b/)
+    // the countersink's last level: (13.84 − 6.4) / 2 = 3.72 below the top, its point 0.5 mm
+    // lower in the bore (DF886)
+    expect(out.text).toMatch(/Z-4\.22\b/)
   })
 })

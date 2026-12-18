@@ -2764,6 +2764,8 @@ const operationFeedsGet = defineQuery({
           plungeEdgeDiameter: Num.optional().describe(
             'Plunged chamfer: the hole Ø; power is the annulus at the plunge rate, mm',
           ),
+          offset: Num.optional().describe('Contoured chamfer: tip below the bevel (DF886), mm'),
+          offsetLimit: z.string().optional().describe('Why the tip offset is smaller than asked'),
         }),
         rigidity: z.string().describe('Machine rigidity (default without a machine)'),
         spindlePower: Num.nullable().describe('W; null: power check skipped'),
@@ -2874,6 +2876,8 @@ const operationFeedsGet = defineQuery({
                           ...(g.plunge === undefined
                             ? {}
                             : { plungeEdgeDiameter: g.plunge.edgeDiameter }),
+                          ...(g.offset === undefined ? {} : { offset: g.offset }),
+                          ...(g.offsetLimit === undefined ? {} : { offsetLimit: g.offsetLimit }),
                         }
                       : g.kind === 'taper'
                         ? { kind: g.kind, depth: g.depth }

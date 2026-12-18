@@ -462,6 +462,11 @@ export interface ChamferStrategy {
   readonly rampAngle: number
   /** Ring direction (contour); not settable, always `climb`. */
   readonly direction: CutDirection
+  /**
+   * DF886, contour only: the tip this far below the countersink (mm, ≥ 0) as the plan clamped it
+   * (`tipOffsetOf`), the ring that much·tan(α/2) smaller; absent = 0.
+   */
+  readonly tipOffset?: number
 }
 
 export interface ProfileStrategy {

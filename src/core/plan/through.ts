@@ -25,12 +25,15 @@ import { asCutRemovals, asCutTops } from './as-cut'
 import { regionStackFlag } from './flags'
 import type { LoadedPlan } from './plan'
 import type { ChamferRecesses } from './strategy'
+import { tipRoomsOf, type TipRooms } from './tip-room'
 
 interface Derived {
   readonly through: ReadonlyMap<string, number>
   readonly bands: ReadonlyMap<string, MaterialCover>
   readonly waste: (direction: Direction) => FaceWaste | undefined
   readonly recesses: ChamferRecesses
+  /** DF886: the chamfers' tip rooms (`planTipRooms`). */
+  readonly tipRooms: TipRooms
 }
 
 const memo = new WeakMap<LoadedPlan, Map<Region2dPort | undefined, Derived>>()
@@ -84,6 +87,7 @@ function derived(plan: LoadedPlan, port: Region2dPort | undefined, truth?: Truth
       bands: new Map(),
       waste: () => undefined,
       recesses: new Map(),
+      tipRooms: new Map(),
     }
     out = toGeometryInput(plan.part, plan.stock, port).mapOr(none, (input): Derived => {
       const wastes = new Map<Direction, FaceWaste | undefined>()
@@ -123,6 +127,7 @@ function derived(plan: LoadedPlan, port: Region2dPort | undefined, truth?: Truth
         // openings count from the next setup on (the slug may still sit in its slot in its own)
         bands,
         recesses: recessesOf(plan, input, earlier(indexOf)),
+        tipRooms: tipRoomsOf(plan.part, plan.stock, input, earlier(indexOf), port),
         waste: (d) =>
           wastes.has(d)
             ? wastes.get(d)
@@ -216,6 +221,14 @@ export function planThroughDepths(
  */
 export function planRecesses(plan: LoadedPlan, port?: Region2dPort): ChamferRecesses {
   return derived(plan, port).recesses
+}
+
+/**
+ * DF886: what the cuts before each chamfer in this plan's order leave its V-bit's point below the
+ * bevel (`tipRoomsOf`); empty without the geometry (no tip offset then).
+ */
+export function planTipRooms(plan: LoadedPlan, port?: Region2dPort): TipRooms {
+  return derived(plan, port).tipRooms
 }
 
 /**

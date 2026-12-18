@@ -1020,6 +1020,8 @@ export function shownStrategyKeys(
       case 'chamfer':
         // EB7: the scallop of a fillet's ball end mill rings only
         if (key === 'scallop') return resolved['scallop'] !== undefined
+        // DF886: a V-bit contour's tip offset only
+        if (key === 'tipOffset') return resolved['tipOffset'] !== undefined
         return key !== 'rampAngle' || entry === 'contour'
       case 'line':
         // DF147 SL3: breakthrough for a through Line only

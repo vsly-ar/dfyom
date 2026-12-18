@@ -107,7 +107,8 @@ describe('edge chamfers in a plan (E1)', () => {
     expect(t.errors()).toEqual([])
     const v = t.view()
     expect(v.strategy).toMatchObject({ entry: 'contour' })
-    expect(v.strategy['cutDepth']).toBeCloseTo(1, 9)
+    // DF886: the point 0.5 mm below the bevel, in the 4 mm deep pocket
+    expect(v.strategy['cutDepth']).toBeCloseTo(1.5, 9)
     for (const f of ['spindleSpeed', 'feedRate', 'plungeRate']) expect(v.feeds[f], f).not.toBeNull()
     const e = await t.s.failWith(
       'plan.operation.update',
@@ -126,7 +127,8 @@ describe('edge chamfers in a plan (E1)', () => {
     const tp = t.toolpath()
     expect(new Set(tp.passes.map((p) => p.kind))).toEqual(new Set(['rough', 'finish']))
     const zs = tp.passes.flatMap((p) => p.moves.map((m) => (m.kind === 'drill' ? 0 : m.to[2])))
-    expect(Math.min(...zs)).toBeCloseTo(-3.5, 9)
+    // DF886: the last level's point 0.5 mm lower, in the pocket
+    expect(Math.min(...zs)).toBeCloseTo(-4, 9)
   })
 
   it('E4a: corner lift and chosen loops go through the design and the plan', async () => {
@@ -152,9 +154,9 @@ describe('edge chamfers in a plan (E1)', () => {
     const generated = await t.generate()
     expect(generated.operations.every((o) => o.status === 'generated')).toBe(true)
     const tp = t.toolpath()
-    // one ring around the rim, one around the island, at tip Z = −1
+    // one ring around the rim, one around the island, at tip Z = −1 − 0.5 (DF886's tip offset)
     const zs = tp.passes.flatMap((p) => p.moves.map((m) => (m.kind === 'drill' ? 0 : m.to[2])))
-    expect(Math.min(...zs)).toBeCloseTo(-1, 9)
+    expect(Math.min(...zs)).toBeCloseTo(-1.5, 9)
     const e = expectOk(await exportPlan(t.s.d.doc, t.planId, t.svc))
     expect(e.regenerated).toEqual([])
     expect(e.lines.some((l) => /Z-1(\.0+)?\b/.test(l))).toBe(true)
@@ -234,7 +236,8 @@ describe('edge chamfers in a plan (E2, outside edges)', () => {
     // the bevel sits on the faced top (−9.738), not on the stock top the outline starts from
     const tp = chamferToolpath(s, planId)
     const zs = tp.passes.flatMap((p) => p.moves.map((m) => (m.kind === 'drill' ? 0 : m.to[2])))
-    expect(Math.min(...zs)).toBeCloseTo(-9.738 - 1.5, 6)
+    // DF886: the point 0.5 mm lower, in the outline's slot
+    expect(Math.min(...zs)).toBeCloseTo(-9.738 - 1.5 - 0.5, 6)
     const machine = loadPlan(s.d.doc, planId, 'test').unwrap().machine.unwrap()
     const lines: string[] = []
     for (const setup of s.plan(planId).setups) {
@@ -244,8 +247,9 @@ describe('edge chamfers in a plan (E2, outside edges)', () => {
       expect(run.lines).toBe(e.lines.length)
       lines.push(...e.lines)
     }
-    // the chamfer mill touches off on the faced top: the bevel's tip is Z−1.5 in its program
-    expect(lines.some((l) => /Z-1\.5\b/.test(l))).toBe(true)
+    // the chamfer mill touches off on the faced top: the bevel's tip is Z−1.5 in its program, its
+    // point 0.5 lower (DF886)
+    expect(lines.some((l) => /Z-2(\.0+)?\b/.test(l))).toBe(true)
     // heavy (hardening DF430): the whole enclosure generated (≈ 1.4 s), two setups exported with
     // their link and material checks (≈ 1.8 s) and 16 000 lines streamed through the emulator
     // (≈ 1.7 s): ≈ 4.5 s alone at load 20, every step part of the exit criterion
@@ -369,8 +373,9 @@ describe('edge chamfers in a plan (E4b, bottom edges)', () => {
     const cuts = tp.passes.flatMap((p) =>
       p.moves.filter((m) => m.kind === 'line' || m.kind === 'arc').map((m) => m.to),
     )
-    // tip Z −1 below the bottom face (the setup's Z0); in the bottom's frame v = 60 − y
-    expect(Math.min(...cuts.map((p) => p[2]))).toBeCloseTo(-1, 9)
+    // tip Z −1 below the bottom face (the setup's Z0), 0.5 lower in the slot (DF886: tabs keep
+    // o · tan 45° ≤ 0.5); in the bottom's frame v = 60 − y
+    expect(Math.min(...cuts.map((p) => p[2]))).toBeCloseTo(-1.5, 9)
     // the tool lifts over the 4 tabs (front, right, back, left middles): no cut within the gap
     const tabs = [
       [50, 50],
@@ -422,7 +427,8 @@ describe('edge chamfers in a plan (E4b, bottom edges)', () => {
     const zs = toolpathOf(s, fresh, 'chamfer2').passes.flatMap((p) =>
       p.moves.map((m) => (m.kind === 'drill' ? 0 : m.to[2])),
     )
-    expect(Math.min(...zs)).toBeCloseTo(-9.738 - 1, 6)
+    // DF886: the point 0.5 mm lower, in the outline's slot
+    expect(Math.min(...zs)).toBeCloseTo(-9.738 - 1 - 0.5, 6)
   })
 
   it('plan.design.operation.update takes loops and cornerLift (E4a gap)', async () => {

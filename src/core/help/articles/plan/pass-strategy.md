@@ -107,3 +107,11 @@ Typical: off; on for walls that must be exact. See [[spring-pass]].
 The material the clearing leaves on the floor for a floor pass. Only with a floor pass.
 
 Typical: 0.2 mm.
+
+## Tip offset
+
+A V-bit's point has no surface speed: it scrapes rather than cuts. A chamfer's tip offset runs the point this far below the bevel, in air the earlier cuts left (the pocket or hole below, the slot of a profile), and moves the path out by the same amount × tan(half the angle), so the side of the cone cuts the same bevel.
+
+The offset used is never deeper than the air: a floor, a tab or the board's bottom under the edge, the cutting edge's length, the edge's corners, a narrow place across the air, the profile's slot, a bottom chamfer's tabs and the walls around make it smaller, down to 0. The field shows the default as used; the feeds calculation shows the offset used (o), why (limit), and the smallest diameter in contact (Dmin) with its surface speed. Plunged countersinks, Lines and witness marks cut with the point and have none.
+
+Typical: 0.5 mm (default) · 0.2–1 mm.

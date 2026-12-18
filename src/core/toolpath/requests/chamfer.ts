@@ -16,6 +16,7 @@ import {
 } from '../edge-chamfer'
 import { keepOutZones } from '../keep-out'
 import type { BevelRoughInput } from '../../plan/inputs'
+import { chamferTipOffset } from '../../plan/strategy'
 import type { ChamferInput, ChamferOperation, ChamferStrategy } from '../model'
 import type { GeneratorRequest } from '../request'
 import { wallChamferRings } from '../wall-chamfer'
@@ -50,11 +51,13 @@ function loopChamferOf(
 function stockKeepOut(
   ctx: RequestContext,
   op: EdgeChamferOperation,
+  tipOffset: number,
 ): AppResult<{ zones: StockKeepOut[]; held: StockHeld[] } | undefined> {
   const { input, region2d, wcs, tool } = ctx
   if (op.edge.stock === undefined || input.keepOut === undefined || region2d === undefined)
     return Ok(undefined)
-  const deepest = edgeChamferTipZ(op)
+  // DF886: the tip runs its offset below the bevel
+  const deepest = edgeChamferTipZ(op) - tipOffset
   const zones: StockKeepOut[] = []
   for (const itemId of new Set(input.keepOut.zones.map((z) => z.itemId))) {
     const r = keepOutZones(
@@ -69,6 +72,28 @@ function stockKeepOut(
   }
   if (zones.length === 0) return Ok(undefined)
   return stockHeld(op, zones, tool, region2d).map((held) => ({ zones, held }))
+}
+
+/**
+ * DF886: the tip offset chamfer `id` runs with (mm below its bevel), as the plan's depths have it
+ * (`chamferTipOffset`); 0 without one asked, for a plunge or another tool.
+ */
+function tipOffsetFor(ctx: RequestContext, id: string, wanted: number | undefined): number {
+  const { input } = ctx
+  const op = input.operations.find((o) => o.id === id)
+  if (wanted === undefined || op?.kind !== 'chamfer' || input.tool.type !== 'chamferMill') return 0
+  return chamferTipOffset(
+    op,
+    {
+      allOps: input.part.operations,
+      stock: input.stock,
+      planes: input.part.planes,
+      ...(input.recesses === undefined ? {} : { recesses: input.recesses }),
+      ...(input.tipRooms === undefined ? {} : { tipRooms: input.tipRooms }),
+    },
+    input.tool,
+    wanted,
+  ).offset
 }
 
 /** DF601: the edge chamfer strategy's roughing field (edge-chamfers.md § Roughing a wide bevel). */
@@ -125,9 +150,13 @@ export function chamferRequest(
   // a general edge (edge-chamfers.md E1): never grouped, its own generator in the face frame
   if (targets.some((o) => o.kind === 'chamfer' && isLoopChamfer(o)))
     return single(ctx, 'chamfer').andThen((op) =>
-      loopChamferOf(op, id).andThen((operation: EdgeChamferOperation) =>
+      loopChamferOf(op, id).andThen((operation: EdgeChamferOperation) => {
+        const tipOffset =
+          input.bevelRough?.role === 'rough'
+            ? 0
+            : tipOffsetFor(ctx, op.id, s.tipOffsetAsked ?? s.tipOffset)
         // EB3b: a stock outline lifts over the setup's workholding (its keep-out, face frame)
-        stockKeepOut(ctx, operation).andThen((keepOut) =>
+        return stockKeepOut(ctx, operation, tipOffset).andThen((keepOut) =>
           cutting(pass.feeds, SPF, id).map((c): GeneratorRequest => ({
             kind: 'edgeChamfer',
             ...turned,
@@ -151,12 +180,14 @@ export function chamferRequest(
                   ...(keepOut === undefined ? {} : { keepOut: keepOut.zones }),
                   // EB7: a fillet's ball end mill rings, stepped by the pass's scallop
                   ...(s.scallop === undefined ? {} : { scallop: s.scallop }),
+                  // DF886: the V-bit's point below the bevel, in air already cut
+                  ...(tipOffset > 0 ? { tipOffset } : {}),
                 },
               },
             ],
           })),
-        ),
-      ),
+        )
+      }),
     )
   const chamfers = targets.filter(
     (o): o is ChamferOperation => o.kind === 'chamfer' && !isLoopChamfer(o) && !isWallChamfer(o),
@@ -169,11 +200,19 @@ export function chamferRequest(
   )
   // one ring in climb direction (plan-v0.4.md § Chamfer toolpath); entry resolved by the plan,
   // per chamfer `stepped` when it has a stepdown (F7)
-  const strategyOf = (op: ChamferOperation): ChamferStrategy => ({
-    entry: op.stepdown !== undefined ? 'stepped' : s.entry === 'stepped' ? 'contour' : s.entry,
-    rampAngle: s.rampAngle,
-    direction: 'climb',
-  })
+  const strategyOf = (op: ChamferOperation): ChamferStrategy => {
+    const entry =
+      op.stepdown !== undefined ? 'stepped' : s.entry === 'stepped' ? 'contour' : s.entry
+    // DF886: a contour runs its point below the countersink, in the hole
+    const tipOffset =
+      entry === 'contour' ? tipOffsetFor(ctx, op.id, s.tipOffsetAsked ?? s.tipOffset) : 0
+    return {
+      entry,
+      rampAngle: s.rampAngle,
+      direction: 'climb',
+      ...(tipOffset > 0 ? { tipOffset } : {}),
+    }
+  }
   return cutting(pass.feeds, SPF, id).map((c) => ({
     kind: 'chamfer',
     ...turned,

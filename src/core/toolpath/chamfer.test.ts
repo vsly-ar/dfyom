@@ -3,7 +3,7 @@
 // rules, the edge case of a cutting edge that just covers the slant, refusals, and the request.
 // Spec: docs/modes/plan-v0.4.md#chamfer-toolpath, #tests
 import { describe, expect, it } from 'vitest'
-import { chamferCut, generateChamfer } from './chamfer'
+import { chamferCut, chamferLevels, generateChamfer } from './chamfer'
 import type { ChamferInput, ChamferOperation, ToolpathTool } from './model'
 import { generateRequest, GeneratorRequestSchema } from './request'
 import { chamferInput, chamferMill } from './testing/fixtures'
@@ -107,6 +107,52 @@ describe('generateChamfer', () => {
       ),
       0.03,
     )
+  })
+
+  it('DF886: a tip offset runs the ring o·tan(α/2) smaller and o deeper; the cone the same', () => {
+    const input = chamferInput(stock, chamfer({ center: [7, 7] }), chamferMill(6), {
+      tipOffset: 0.5,
+    })
+    expect(chamferCut(input).ringRadius).toBeCloseTo(2.5, 12)
+    expect(chamferCut(input).tipZ).toBeCloseTo(-2, 12)
+    checkSurface(input, 0.02)
+    const tp = generateChamfer(input).unwrap()
+    expect(
+      Math.min(...tp.passes.flatMap((p) => p.moves.flatMap((m) => ('to' in m ? [m.to[2]] : [])))),
+    ).toBeCloseTo(-2, 9)
+    // in levels (a 3.5 mm wide countersink, Ø6 mill): the last ring moves, the bevel stays
+    const wide = chamferInput(
+      stock,
+      chamfer({ center: [10, 10], edgeDiameter: 6, diameter: 13 }),
+      chamferMill(6),
+      { tipOffset: 0.3 },
+    )
+    const zs = (i: ChamferInput) =>
+      [
+        ...new Set(
+          generateChamfer(i)
+            .unwrap()
+            .passes.flatMap((p) => p.moves.flatMap((m) => ('to' in m ? [m.to[2]] : []))),
+        ),
+      ]
+        .filter((z) => z < -0.5)
+        .sort((a, b) => a - b)
+    const plain = zs({ ...wide, strategy: { ...wide.strategy, tipOffset: 0 } })
+    const deep = zs(wide)
+    expect(deep[0]).toBeCloseTo(-0.5 - 3.5 - 0.3, 9)
+    expect(plain[0]).toBeCloseTo(-0.5 - 3.5, 9)
+    // the levels above are the same
+    const op13 = wide.operation
+    const levels = chamferLevels(op13, wide.tool)
+    const tipped = chamferLevels(op13, wide.tool, 0.3)
+    expect(tipped.slice(0, -1)).toEqual(levels.slice(0, -1))
+    expect(tipped.at(-1)![0]!.depth - levels.at(-1)![0]!.depth).toBeCloseTo(0.3, 9)
+    // a plunge is unchanged
+    const plunge = chamferInput(stock, chamfer(), chamferMill(10), {
+      entry: 'plunge',
+      tipOffset: 1,
+    })
+    expect(chamferCut(plunge).tipZ).toBeCloseTo(-0.5 - 4, 12)
   })
 
   it('contour: a cutting edge that just covers the slant still reaches the chamfer Ø', () => {

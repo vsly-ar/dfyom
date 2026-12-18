@@ -266,7 +266,8 @@ describe('cut state C4 follow-up: recut Lines and chamfers cut the difference', 
     const zs = cutZs(tp)
     expect(zs[0]).toBeCloseTo(-0.5, 6)
     expect(Math.max(...zs)).toBeCloseTo(-0.5, 6)
-    expect(Math.min(...zs)).toBeCloseTo(-1.5, 6)
+    // DF886: the point 0.5 mm below the new bevel, in the pocket
+    expect(Math.min(...zs)).toBeCloseTo(-2, 6)
     const o = oracle(r.before, r.after.text, r.reference)
     expect(o.gouge).toBe(0)
     expect(o.left).toBeLessThan(0.5)

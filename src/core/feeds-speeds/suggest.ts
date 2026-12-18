@@ -85,6 +85,12 @@ export type Engagement =
        */
       readonly ap?: number
       readonly plunge?: { readonly edgeDiameter: number }
+      /**
+       * DF886: the tip runs this far below the bevel (mm): the cone cuts from Ø dt + 2·o·tan(α/2)
+       * up to De, the point not at all; with `offsetLimit`, why it is smaller than asked.
+       */
+      readonly offset?: number
+      readonly offsetLimit?: string
     }
   /**
    * A tapered ball end mill cutting a Line `depth` mm deep (F11: speed and chip load at the groove
@@ -306,6 +312,7 @@ export type StepId =
   | 'F14'
   | 'stickout'
   | 'toolCap'
+  | 'contactSpeed'
 
 /** One step of an explanation: rendered as a formula/tooltip, returned verbatim to agents. */
 export interface DerivationStep {
@@ -540,7 +547,7 @@ function contextOf(input: CuttingInput, data: readonly MaterialRow[]): Lookup {
   // diameter at the depth
   const chamfer =
     engagement.kind === 'chamfer'
-      ? chamferStep(tool, engagement.depth)
+      ? chamferStep(tool, engagement.depth, engagement.offset, engagement.offsetLimit)
       : engagement.kind === 'taper'
         ? taperStep(tool, engagement.depth)
         : undefined
@@ -598,18 +605,54 @@ export const SMALL_CHART_DIAMETER = 1.5875
 /** End mills below this diameter (mm) get no calculator data: slender tools break (DF39). */
 export const MIN_END_MILL_DIAMETER = 1
 
-/** F10: the chamfer mill's effective diameter at `depth` below its tip. */
-function chamferStep(tool: Tool, depth: number): DerivationStep {
+/**
+ * F10: the chamfer mill's effective diameter at `depth` below its tip. DF886: with a tip offset
+ * `o` the cone is in contact from Ø dt + 2·o·tan(α/2) (`Dmin`) up to De, and `limit` says why `o`
+ * is smaller than asked.
+ */
+function chamferStep(tool: Tool, depth: number, offset?: number, limit?: string): DerivationStep {
   const DC = tool.diameter.canonical
   const dt = tool.tipDiameterMm
   const angle = tool.angle.mapOr(90, (q) => q.canonical)
+  const result = chamferEffectiveDiameter(dt, depth, angle, DC)
+  if (offset === undefined || !(offset > 0))
+    return {
+      step: 'F10',
+      formula: 'De = dt + 2·depth·tan(α/2), ≤ DC',
+      inputs: { dt, depth, angle, DC, ...(limit === undefined ? {} : { o: 0, limit }) },
+      result,
+      unit: 'mm',
+    }
   return {
     step: 'F10',
-    formula: 'De = dt + 2·depth·tan(α/2), ≤ DC',
-    inputs: { dt, depth, angle, DC },
-    result: chamferEffectiveDiameter(dt, depth, angle, DC),
+    formula: 'De = dt + 2·depth·tan(α/2), ≤ DC; contact from Dmin = dt + 2·o·tan(α/2)',
+    inputs: {
+      dt,
+      depth,
+      angle,
+      DC,
+      o: offset,
+      Dmin: chamferEffectiveDiameter(dt, offset, angle, DC),
+      ...(limit === undefined ? {} : { limit }),
+    },
+    result,
     unit: 'mm',
   }
+}
+
+/** DF886: the surface speed at a tip-offset chamfer's smallest contact Ø (after F1). */
+function contactSpeedStep(chamfer: DerivationStep | undefined, n: number): DerivationStep[] {
+  const Dmin = chamfer?.inputs['Dmin']
+  if (typeof Dmin !== 'number') return []
+  return [
+    {
+      step: 'contactSpeed',
+      formula: 'vc at Dmin = π·Dmin·n / 1000',
+      inputs: { Dmin, n },
+      result: (Math.PI * Dmin * n) / 1000,
+      unit: 'm/min',
+    },
+  ]
 }
 
 /** F11: the tapered ball end mill's effective diameter, the groove width at `depth`. */
@@ -1135,6 +1178,8 @@ function millAt(
     const speed = dataSpeed(c, speedPos(c), dCalc, f4)
     nSteps = speed.steps
     n = clampRpm(speed.n0, machine, nSteps, warnings)
+    // DF886: the point no longer cuts: the slowest edge in contact
+    nSteps.push(...contactSpeedStep(c.chamfer, n))
   }
 
   // Feed rate: locked; or F2 → clamp (an unlocked n is lowered to keep fz while ≥ minSpeed).

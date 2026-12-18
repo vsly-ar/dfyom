@@ -171,7 +171,8 @@ export const PASS_FIELDS: {
     ],
   },
   // EB7: a fillet's ball end mill rings' scallop (resolved and shown only then)
-  chamfer: { chamfer: ['entry', 'rampAngle', 'scallop'] },
+  // DF886: a V-bit contour's tip offset below the bevel (resolved and shown only then)
+  chamfer: { chamfer: ['entry', 'rampAngle', 'scallop', 'tipOffset'] },
   engrave: { line: ['entry', 'rampAngle', 'breakthrough'] },
   // a witness mark (alignment aid S14) is planned as a chamfer-kind operation with a V-bit
   mark: { chamfer: [] },

@@ -279,13 +279,14 @@ describe('patterns P3 exit', () => {
       }
     ).toolpath
     const zs = tp.passes.flatMap((p) => p.moves.map((m) => (m.kind === 'drill' ? 0 : m.to[2])))
-    expect(Math.min(...zs)).toBeCloseTo(-0.5, 9)
-    // one plunge to the bevel's depth per cell
+    // DF886: the point 0.5 mm below the bevel, in the cell
+    expect(Math.min(...zs)).toBeCloseTo(-1, 9)
+    // one plunge to the point's depth (the bevel's + DF886's 0.5) per cell
     let z = Infinity
     let plunges = 0
     for (const m of tp.passes.flatMap((p) => p.moves)) {
       if (m.kind === 'drill') continue
-      if (m.kind === 'line' && Math.abs(m.to[2] + 0.5) < 1e-9 && z > m.to[2] + 1e-9) plunges++
+      if (m.kind === 'line' && Math.abs(m.to[2] + 1) < 1e-9 && z > m.to[2] + 1e-9) plunges++
       z = m.to[2]
     }
     expect(plunges).toBe(11)
@@ -561,8 +562,9 @@ describe('patterns P5 exit', () => {
       operations: { status: string }[]
     }
     expect(gen.operations.every((o) => o.status === 'generated')).toBe(true)
-    // the bottom bevel: tip at Z −0.5 below the bottom face, one ring per cell
-    expect(lowestZ(s, planId, 'pattern1_bottomChamfer').z).toBeCloseTo(-0.5, 9)
+    // the bottom bevel: tip at Z −0.5 below the bottom face, 0.5 lower in the cell (DF886), one
+    // ring per cell
+    expect(lowestZ(s, planId, 'pattern1_bottomChamfer').z).toBeCloseTo(-1, 9)
     const machine = loadPlan(s.d.doc, planId, 'test').unwrap().machine.unwrap()
     for (const [i, setup] of setups.entries()) {
       const e = expectOk(await exportPlan(s.d.doc, planId, svc as never, { setupId: setup.id }))

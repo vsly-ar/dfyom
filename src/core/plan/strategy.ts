@@ -20,7 +20,16 @@ import {
 import type { OperationKind } from '../design/part.dto'
 import { chamferEdge } from '../design/geometry-input'
 import { chamferTipLimit } from '../design/chamfer-tip-limit'
-import { recessDrop, recessShift, tipWithin, type ChamferRecess } from '../geometry/chamfer-recess'
+import {
+  recessDrop,
+  recessShift,
+  tipOffsetOf,
+  tipWithin,
+  type ChamferRecess,
+  type TipOffset,
+  type TipOffsetLimit,
+} from '../geometry/chamfer-recess'
+import type { TipRooms } from './tip-room'
 import { SurfaceTable } from '../design/surfaces'
 import { SIZE_ADJUSTMENT_MAX } from '../design/cut-size'
 import { chamferDepth, chamferTerraces, loopChamferDepth, type Vec2 } from '../geometry/model'
@@ -174,7 +183,8 @@ export const STRATEGY_KEYS: Readonly<Record<OperationKind, readonly StrategyKey[
   // plan-v0.4.md § Chamfer toolpath; `dwell` is later (needs a dwell move, T1); DF601: a bevel
   // roughing's stock to leave, normal to the bevel (its `rough` pass's)
   // EB7: a fillet's ball end mill rings' scallop (resolved only then)
-  chamfer: ['entry', 'rampAngle', 'stockAxial', 'scallop', ...LASER_KEYS],
+  // DF886: a V-bit's tip offset below the bevel
+  chamfer: ['entry', 'rampAngle', 'stockAxial', 'scallop', 'tipOffset', ...LASER_KEYS],
   // Line (engraved-patterns.md § Toolpath): ramp-back (default) or plunge (V-bits, tapered balls)
   line: ['entry', 'rampAngle', 'breakthrough', ...LASER_KEYS, 'toolOut'],
   // DF234 LZ7: a mark has only its laser pass's keys (docs/modes/design-mark.md#plan)
@@ -201,6 +211,7 @@ const LENGTH_KEYS = [
   'depthMax',
   'pitch',
   'scallop',
+  'tipOffset',
   'strokeLength',
   'boundaryOffset',
   'centreX',
@@ -296,6 +307,7 @@ export const StrategyArgSchema = z
       'Drilling (helix): default preset stepdown, else 0.25 DC (auto, metal: ≤ 2 × slot stepdown)',
     ),
     breakthrough: clear(Src).describe('Through cuts: default 0.5 mm / 0.02"'),
+    tipOffset: clear(Src).describe('Chamfer V-bit: tip below the bevel, in air; default 0.5 mm'),
     stockRadial: clear(Src).describe(
       'Roughing: stock to leave on the walls; default the finishing allowance',
     ),
@@ -433,6 +445,8 @@ const DEF = {
   chipBreakBack: { mm: 0.5, inch: 0.508 },
   floorAllowance: { mm: 0.2, inch: 0.2032 },
   breakthrough: { mm: 0.5, inch: 0.508 },
+  /** DF886: a chamfer's V-bit point below the bevel, 0.5 mm / 0.02″. */
+  tipOffset: { mm: 0.5, inch: 0.508 },
 } as const
 const RAMP_ANGLE = 3
 /** A Line's default ramp angle (engraved-patterns.md § Line operation, the chamfer's range). */
@@ -474,6 +488,17 @@ export type ResolvedStrategy =
        * default `FILLET_SCALLOP`); absent for any other chamfer or tool.
        */
       readonly scallop?: number
+      /**
+       * DF886: a contour with a chamfer mill: the tip offset entered (mm; by default the one used,
+       * 0.5 mm / 0.02″ or less where the air needs it), the one the first chamfer runs with
+       * (`tipOffsetOf`) and why it is smaller than asked; absent for a
+       * plunge, a stepped chamfer, a fillet or a witness mark.
+       */
+      readonly tipOffset?: number
+      /** DF886: the offset asked (entered or the default), which each chamfer clamps for itself. */
+      readonly tipOffsetAsked?: number
+      readonly tipOffsetUsed?: number
+      readonly tipOffsetLimit?: TipOffsetLimit
     }
   | {
       readonly kind: 'facing'
@@ -619,6 +644,8 @@ export interface StrategyContext {
   readonly rotation?: 0 | 90 | 180 | 270
   /** DF679: the walls around the part's chamfers (`planRecesses`). */
   readonly recesses?: ChamferRecesses
+  /** DF886: what the cuts before the part's chamfers leave their tips (`planTipRooms`). */
+  readonly tipRooms?: TipRooms
 }
 
 /** The walls around chamfers, by design operation id; one without walls is absent. */
@@ -911,13 +938,39 @@ export function resolveStrategy(
         tool?.type === 'ballEndMill' &&
         c.ops.length > 0 &&
         c.ops.every((o) => o.kind === 'chamfer' && o.radius !== undefined)
+      // DF886: a V-bit's contour runs its point below the bevel, in air already cut
+      const wanted =
+        entry === 'contour' &&
+        tool?.type === 'chamferMill' &&
+        op?.kind === 'chamfer' &&
+        op.radius === undefined &&
+        // single sides (EB3d) ramp out to the face at their ends: the point stays on the bevel
+        op.sides.isNone()
+          ? mm(s.tipOffset).unwrapOr(DEF.tipOffset[u])
+          : undefined
+      const tip =
+        wanted === undefined || op?.kind !== 'chamfer' || tool === undefined
+          ? undefined
+          : chamferTipOffset(op, c, tool, wanted)
+      // the point that much deeper; the cone in contact from the offset up
+      const tipped =
+        tip === undefined ? cutDepth : Math.max(cutDepth, bevelDepth(op, c) + tip.offset)
       return {
         kind,
         entry,
         rampAngle,
-        cutDepth,
-        passDepth,
+        cutDepth: tipped,
+        passDepth: Math.min(passDepth, tipped - (tip?.offset ?? 0)),
         ...(ballFillet ? { scallop: mm(s.scallop).unwrapOr(FILLET_SCALLOP) } : {}),
+        ...(wanted === undefined
+          ? {}
+          : {
+              // the default (0.5 mm or the safer air there) shows as used; an entered value as is
+              tipOffset: s.tipOffset === undefined ? (tip?.offset ?? 0) : wanted,
+              tipOffsetAsked: wanted,
+              tipOffsetUsed: tip?.offset ?? 0,
+              ...(tip?.limit === undefined ? {} : { tipOffsetLimit: tip.limit }),
+            }),
       }
     }
   }
@@ -925,6 +978,43 @@ export function resolveStrategy(
 
 /** Float slack for comparisons of derived float64 values. */
 const EPS = 1e-9
+
+/** A contoured chamfer's bevel depth below its face (mm): width / tan(α/2) of the bevel or mouth. */
+function bevelDepth(op: Operation | undefined, c: StrategyContext): number {
+  if (op?.kind !== 'chamfer') return 0
+  const bevel = chamferBevel(op, c.allOps)
+  return bevel === undefined ? 0 : loopChamferDepth(bevel)
+}
+
+/** A chamfer's bevel: a loop chamfer's width, a round one's (D − d) / 2; with its angle. */
+function chamferBevel(
+  op: Extract<Operation, { kind: 'chamfer' }>,
+  allOps: readonly Operation[],
+): { readonly width: number; readonly angle: number } | undefined {
+  const angle = op.angle.canonical
+  if (isLoopChamferOp(op, allOps)) return { width: op.width.canonical, angle }
+  const edge = chamferEdge(allOps, op.edgeOf)
+  const edgeOp = allOps.find((o) => o.id === op.edgeOf)
+  if (edge === undefined || edgeOp === undefined) return undefined
+  return { width: (chamferDiameter(op, edgeOp)!.toNumber() - edge.diameter) / 2, angle }
+}
+
+/**
+ * DF886: the tip offset chamfer `op` runs with in this plan (`tipOffsetOf` with its walls, through
+ * limit and tip room); 0 without a bevel.
+ * Doc: docs/modes/edge-chamfers.md#tip-offset-df886
+ */
+export function chamferTipOffset(
+  op: Extract<Operation, { kind: 'chamfer' }>,
+  c: Pick<StrategyContext, 'allOps' | 'stock' | 'planes' | 'recesses' | 'tipRooms'>,
+  tool: Tool,
+  wanted: number,
+): TipOffset {
+  const bevel = chamferBevel(op, c.allOps)
+  if (bevel === undefined) return { offset: 0 }
+  const room = toolRoom(op, c.allOps, c.stock, c.planes, c.recesses)
+  return tipOffsetOf({ ...bevel, ...room }, coneOf(tool), wanted, c.tipRooms?.get(op.id))
+}
 /** Tool sizes compare within this (mm), as the fit rule (tool-fit.ts). */
 const FIT_TOL = 0.01
 
@@ -1106,6 +1196,8 @@ export function strategyIssues(
     )
   if (r.kind === 'chamfer' && r.scallop !== undefined && !(r.scallop > 0))
     bad('scallop', 'positive', 'must be > 0')
+  if (r.kind === 'chamfer' && r.tipOffset !== undefined && !(r.tipOffset >= 0))
+    bad('tipOffset', 'nonNegative', 'must be ≥ 0')
   if ('rampAngle' in r && (r.rampAngle < 0.5 || r.rampAngle > 30))
     bad('rampAngle', 'range', 'must be 0.5° to 30°', { min: 0.5, max: 30 })
   if ('helixAngle' in r && r.helixAngle !== undefined && (r.helixAngle < 0.5 || r.helixAngle > 30))

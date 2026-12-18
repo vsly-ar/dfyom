@@ -123,6 +123,11 @@ export interface FeedsInput {
   /** DF157: a chamfer cut in levels: one level's depth (mm), F6's `ap` (`passDepth`). */
   readonly chamferPassDepth?: number
   /**
+   * DF886: a contoured chamfer's tip offset below the bevel (mm, the resolved `tipOffsetUsed`) and
+   * why it is smaller than asked: the F10 step shows the contact range.
+   */
+  readonly chamferOffset?: { readonly offset: number; readonly limit?: string }
+  /**
    * DF141: a chamfer plunged by a chamfer mill into an edge (hole) of this Ø (0: solid, a witness
    * mark): its power is F12 at the plunge rate (feeds-speeds.md § Plunged chamfers).
    */
@@ -557,7 +562,13 @@ const ADAPTIVE_FALLBACK_LOAD = 0.1
 function engagementOf(
   i: Pick<
     FeedsInput,
-    'kind' | 'tool' | 'helixPitch' | 'chamferDepth' | 'chamferPassDepth' | 'chamferPlunge'
+    | 'kind'
+    | 'tool'
+    | 'helixPitch'
+    | 'chamferDepth'
+    | 'chamferPassDepth'
+    | 'chamferPlunge'
+    | 'chamferOffset'
   > &
     Partial<Pick<FeedsInput, 'clearing' | 'overrides'>>,
 ): Engagement {
@@ -596,6 +607,14 @@ function engagementOf(
             depth: i.chamferDepth ?? 0,
             ...(i.chamferPassDepth === undefined ? {} : { ap: i.chamferPassDepth }),
             ...(i.chamferPlunge === undefined ? {} : { plunge: i.chamferPlunge }),
+            ...(i.chamferOffset === undefined
+              ? {}
+              : {
+                  offset: i.chamferOffset.offset,
+                  ...(i.chamferOffset.limit === undefined
+                    ? {}
+                    : { offsetLimit: i.chamferOffset.limit }),
+                }),
           }
     case 'line':
       // engraved-patterns.md § Toolpath: a V-bit by F10 at the deepest point, a tapered ball by F11

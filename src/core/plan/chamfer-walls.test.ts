@@ -250,9 +250,10 @@ describe('a bevel in levels beside a wall (DF680)', () => {
       for (const out of [0.011, 0.1, 0.5, 1, 2])
         expect(cutDownTo(r.toolpath!, r.mill, at(recess + out))).toBeGreaterThanOrEqual(0)
       const z = depths(r.toolpath!)
-      expect(z.at(-1)).toBeCloseTo(-5.72, 6)
+      // DF886: the last level's point 0.5 mm below the bevel, in the hole
+      expect(z.at(-1)).toBeCloseTo(-6.22, 6)
       if (r.strategy.kind !== 'chamfer') throw new Error('no chamfer')
-      expect(r.strategy.cutDepth).toBeCloseTo(3.72, 6)
+      expect(r.strategy.cutDepth).toBeCloseTo(4.22, 6)
       // no level deeper than the cutting edge less its cusp: the body stays out of the material
       const steps = [...z].sort((a, b) => b - a).map((x, i, all) => (all[i - 1] ?? -2) - x)
       expect(Math.max(...steps)).toBeLessThanOrEqual(3.175 / 2 + 1e-6)
@@ -272,6 +273,7 @@ describe('a bevel in levels beside a wall (DF680)', () => {
       })
     })
     expect(r.errors).toEqual([])
-    expect(depths(r.toolpath!).map((z) => +z.toFixed(4))).toEqual([-1.24, -2.48, -3.72])
+    // DF886: the last level's point 0.5 mm below the bevel, in the hole
+    expect(depths(r.toolpath!).map((z) => +z.toFixed(4))).toEqual([-1.24, -2.48, -4.22])
   })
 })
