@@ -280,7 +280,9 @@ describe('Feeds level in the Plan dock (PW11)', () => {
   it('every Feeds control has its tip; the source tag sits in the input box', async () => {
     const t = await renderFeeds()
     await within(t.feeds).findByRole('combobox', { name: 'Level' })
-    expect(untipped(t.feeds).missing).toEqual([])
+    // DF893 PR8: the feeds group of the inspector (the pass list's own tips are Workbench.test's)
+    const group = within(t.feeds).getByRole('region', { name: 'Feeds and speeds' })
+    expect(untipped(group).missing).toEqual([])
     const speed = within(t.feeds).getAllByLabelText('Spindle speed', { selector: 'input' })[0]!
     const box =
       speed.closest('span')!.parentElement!.closest('[class*="box"]') ?? speed.parentElement!

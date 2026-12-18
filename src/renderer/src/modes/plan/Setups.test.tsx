@@ -1172,7 +1172,8 @@ describe('Aid parameters (DF83)', () => {
     )
     // its cut is fixed: its pass has no params (Plan dock, v0.7 PW5)
     const markPasses = await openDockTab('Passes')
-    expect(within(markPasses).getByText('No parameters')).toBeInTheDocument()
+    const markParams = markPasses.querySelector<HTMLElement>('[data-pass-params]')!
+    expect(within(markParams).getByText('No parameters')).toBeInTheDocument()
     await expectNoAxeViolations()
 
     // the hole: depth into the spoilboard, and the drilling's tool, strategy and feeds groups

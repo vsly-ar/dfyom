@@ -13,7 +13,7 @@
 import { join } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, test } from './app.fixture'
+import { expect, test, openInspectorGroup } from './app.fixture'
 import { chooseCut } from './run-start'
 
 const SHOTS = process.env['DFYOM_DF256_SHOTS']
@@ -114,8 +114,7 @@ async function selectFacing(page: Page): Promise<Locator> {
   const list = navigator.getByRole('list', { name: 'Plan operations in machining order' })
   await list.getByRole('button', { name: /^Facing 1/ }).click()
   await expect(inspector.getByRole('heading', { name: 'Facing 1' })).toBeVisible()
-  const dock = page.getByRole('region', { name: 'Dock' })
-  await dock.getByRole('tab', { name: /^Passes/ }).click()
+  const dock = page.getByRole('complementary', { name: 'Inspector' })
   return dock
 }
 
@@ -201,7 +200,10 @@ test('DF255–DF258: 999 mm overshoot refused, clipped to the work area, stats, 
   })
 
   // DF257: the pass's toolpath numbers under its params, X within the travel less the margins
-  const stats = dock.getByRole('table', { name: 'toolpath numbers' })
+  // DF893 PR3: in the closed Stats accordion
+  const stats = (await openInspectorGroup(dock, 'Stats')).getByRole('table', {
+    name: 'toolpath numbers',
+  })
   await expect(stats).toBeVisible()
   await expect(stats.getByRole('rowheader', { name: 'Levels' })).toBeVisible()
   const range = await stats.locator('tr[data-stat="X"] td').first().innerText()
@@ -213,8 +215,7 @@ test('DF255–DF258: 999 mm overshoot refused, clipped to the work area, stats, 
   await shoot(page, 'df256-clip-and-stats', stats)
 
   // DF258: the stepover takes 40 % of the tool diameter
-  await dock.getByRole('tab', { name: /^Feeds/ }).click()
-  const feeds = dock.locator('[data-plan-tab="feeds"]')
+  const feeds = dock
   const stepover = feeds.getByLabel('Stepover', { exact: true }).and(feeds.locator('input'))
   await stepover.fill('40%')
   await expect(feeds.getByText('= 2.532 mm (40 % of Ø 6.33 mm)')).toBeVisible()
@@ -291,7 +292,10 @@ test('DF259: a facing clipped to the work area starts with the zero at the left 
   await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
   await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 90_000 })
   // the pass's X: from the plate's left edge, 299 mm (the travel less 0.5 mm at each end)
-  const stats = dock.getByRole('table', { name: 'toolpath numbers' })
+  // DF893 PR3: in the closed Stats accordion
+  const stats = (await openInspectorGroup(dock, 'Stats')).getByRole('table', {
+    name: 'toolpath numbers',
+  })
   const xRange = (await stats.locator('tr[data-stat="X"] td').first().innerText())
     .replace(/ mm$/, '')
     .split(' … ')

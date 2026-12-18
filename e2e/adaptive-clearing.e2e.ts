@@ -6,7 +6,7 @@
 // Doc: docs/plans/proposal-adaptive-clearing.md#ac1-implementation-notes, #ac3-implementation-notes
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, test, planDockTab } from './app.fixture'
+import { expect, test } from './app.fixture'
 
 const SHOTS = process.env['DFYOM_AC3_SHOTS']
 
@@ -110,8 +110,7 @@ test('AC1: Strategy › Adaptive on the pocket’s clearing pass; generated, dra
     .click()
 
   // ── the Clearing pass's Strategy: Offset by default, Adaptive chosen ──────────────────────
-  const dock = page.getByRole('region', { name: 'Dock' })
-  await dock.getByRole('tab', { name: planDockTab('Passes') }).click()
+  const dock = page.getByRole('complementary', { name: 'Inspector' })
   await dock
     .getByRole('list', { name: 'Passes of the operation' })
     .getByRole('button', { name: /^Clearing/ })
@@ -156,7 +155,6 @@ test('AC1: Strategy › Adaptive on the pocket’s clearing pass; generated, dra
   // regenerated: the time changes ──────────────────────────────────────────────────────────
   // the tab may carry ", has warnings": the preset's 900 mm/min at 18 000 rpm rubs (feeds.rubbing),
   // a finding plan.warning.list reports since AC4 (before, it threw on the fit's km-radius arcs)
-  await dock.getByRole('tab', { name: /^Feeds\b/ }).click()
   const load = dock.getByRole('slider', { name: 'Cut load' })
   await expect(load).toHaveAttribute('aria-valuetext', '50 % · Custom')
   await expect(dock.getByTestId('cut-load-value')).toHaveText('50 %')

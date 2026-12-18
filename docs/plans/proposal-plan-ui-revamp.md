@@ -2,7 +2,7 @@
 
 Status: draft (2026-12-18, user TG #1055; slices **PR**, questions **PRQ**) · Tracked as hardening [DF893](hardening.md#intake-user-feedback-goes-here) · Stage: 6, first ([next.md](next.md)) · Builds on: [ui.md § Plan mode](../conventions/ui.md#plan-mode-task-37), [ui.md § Warnings and DFM](../conventions/ui.md#warnings-and-dfm), [proposal-plan-workbench.md § Layout](proposal-plan-workbench.md#layout), [inspector-layout.md](../conventions/inspector-layout.md)
 
-**Proposal, not a plan of record.** The clear items (PR1–PR7) were asked for by the user and are built on a branch right away; the layout (PR8) and the overall polish (PR9) wait for the answers below.
+**Proposal, not a plan of record.** The items the user asked for are built on a branch, each slice its own commit so a veto is a clean revert. TG #1057 opened the layout ("redesign it from scratch, leaving only the left sidepanel and the 3D view with its modes"), so the recommended layout (PR8) is built as the main slice; TG #1059 sets the rule for all of it: a desktop app, not a website ([ui.md decision 29](../conventions/ui.md#decisions)).
 
 ## The user's request
 
@@ -34,26 +34,26 @@ Before: `.continuous/research/shots-plan-revamp/before-*.png` (40_clamp, 1920 ×
 - **PR5 – Tools, Rotation.** The setup's "Tool changes" group is "Tools": one row per tool run, the meta "2 changes" (none: "No change"); the export dialog and the plan total say "changes" the same way. "Rotation on the table" moves from Links and heights to On the machine (first: how the stock sits, then where); Links and heights' summary drops it.
 - **PR6 – Side panel background.** The side panels' scroll box (the resizable panel) paints `--bg-app`, so content past the first screen height has the panel's background, not the window's.
 
-### Navigator (items 4, 5)
+### Navigator (PR4)
 
-- **PR4 – Operations tree.** The navigator's "Setups" section is "Operations": a root row for the plan (its name; selected while nothing else is: the plan's settings in the inspector), the setups under it, each with a disclosure chevron (collapsed setups keep their operation count and warning badge on the row; remembered per plan, this window), the operations indented under their setup with a guide line. Setup rows are set heavier (600, `--text`), operation rows regular. Escape (already, DF580), a click on the plan row, or a click on the empty space under the tree clears the selection. With a machine chosen, "Edit in library" and "New machine…" move into the machine row's "Machine actions" (⋯) menu; without one, "New machine…" stays a button.
+- **PR4 – Operations tree.** The navigator's "Setups" section is "Operations": a root row for the plan (its name; selected while nothing else is: the plan's settings in the inspector), the setups under it, each with a disclosure chevron (a collapsed setup's meta ends with its operation count; remembered per plan, this window; the selected operation's setup stays open), the operations indented under their setup with a guide line. Setup rows are set heavier (600, `--text`), operation rows regular. Escape (already, DF580), a click on the plan row, or a click on the empty space under the tree clears the selection. With a machine chosen, "Edit in library" and "New machine…" move into the machine row's "Machine actions" (⋯) menu; without one, "New machine…" stays a button.
 
-### Pass order (item 6)
+### Pass order (PR7)
 
-- **PR7 – Drag and drop, grouped.** The setup's Pass order rows drag by their grip (`ui/Reorder`, as the tool runs) besides Alt+↑/↓ and the buttons; a refused drop shakes and says why (the core's order rule, as today). Adjacent passes of one operation are one group: the operation's name once on a group header, the passes indented under it by pass name ("Clearing", "Walls"); a pass alone keeps "Pocket 1 · Walls".
+- **PR7 – Drag and drop, grouped.** The setup's Pass order rows drag by their grip (`ui/Reorder`, as the tool runs) besides Alt+↑/↓ and the buttons; a refused drop shakes and says why (the core's order rule, as today). Adjacent passes of one operation read as one group: the first row names it ("Pocket 1 · Clearing"), the rows after it only their pass ("Walls"), one indent step in on a guide line, the full name kept for assistive tech; no separate header row, so every row stays one drag item.
 
-### Layout and polish (items 1, 10): proposed, not built
+### Layout (PR8)
 
-- **PR8 – One operation editor.** See [PRQ1](#questions-for-the-user). Recommended (a): a selected operation edits in one column in the inspector, as CAM programs do (Fusion's operation dialog, Carbide Create's toolpath panel): the operation's tool and tool setup on top, then a pass strip (one chip per pass, with Add pass), then the chosen pass's parameters, its feeds and speeds as the next group, presets as a "Presets ▾" menu on the pass header; the bottom dock goes away in Plan and the canvas (Drawing, Simulation, 3D) gets the full height. On a wide window (≥ 1680 px) the inspector opens at 26 rem instead of 20 rem. Run keeps its dock.
-- **PR9 – Polish and motion.** After PR8: one spacing scale for group headers, rows and fields in Plan; a short ease on selection changes (row wash, inspector cross-fade), the disclosure chevrons and the collapsing setups (`--motion-base`), and a grow-in for a dragged pass; nothing animates with reduced motion. A UX audit of the result ([UX audits](hardening.md#intake-user-feedback-goes-here)).
+- **PR8 – One operation editor, no dock in Plan.** Kept as they are: the left navigator (apart from PR4) and the canvas with its views (Drawing, Simulation, 3D, Split). Changed: a selected operation edits in **one column in the inspector**, as CAM programs do (Fusion's operation panel, Carbide Create's toolpath panel), and the bottom dock goes away in Plan, so the canvas has the viewport's full height. Top to bottom: the operation header and its Checks; **Tool** (picker, Edit in library, New tool); **Passes** (a group: the pass list in machining order, enable box, icon, name, own-tool chip, Add pass `+` in the group header); the **shown pass's params** (its group, named after the pass: "Clearing"); its **Stats** (PR3, closed); **Feeds and speeds** of the cutting pass and each finishing pass's own; **Presets** (closed accordion, its summary the applied preset); **Tool setup** and **Part (plan copy)** (closed). A finding about a pass field chooses its pass and opens its group (as the dock's tab reveal did); the dock's tab dots go (every group is in view; a closed accordion shows its severity). `[` / `]` still step the shown pass, `W` the canvas. Run keeps its dock. Recommended next (PR9): the Plan inspector 24 rem by default on a wide window (≥ 1680 px), where it is 20 rem now.
+- **PR9 – Polish and motion.** After PR8, under [decision 29](../conventions/ui.md#decisions) (desktop, not a website): one compact spacing scale for group headers, rows and fields in Plan (property-grid rows, 24 px list rows, no card boxes); a short ease on selection changes (row wash, inspector cross-fade), the disclosure chevrons and the collapsing setups (`--motion-base`), and a grow-in for a dragged pass; nothing animates with reduced motion. A UX audit of the result.
 
 ## Questions for the user
 
-| #    | Question                                            | Options                                                                                                                                                                                                                                                                                         |
-| ---- | --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| PRQ1 | Where does a selected operation's editing live?     | **(a) recommended:** one column in the inspector (tool, pass strip, pass params, feeds, presets menu), no dock in Plan, full-height canvas; (b) keep the dock but one pane at a time (tabs Passes / Feeds / Presets across its full width); (c) keep today's three side-by-side panes, restyled |
-| PRQ2 | "Tool changes": which reading? (built as (a))       | **(a) built:** the group is "Tools", one row per tool run, the meta counts changes ("2 changes"); (b) keep "Tool changes" and list only the changes (one row less than the tools)                                                                                                               |
-| PRQ3 | Dismissed warnings: per plan, saved? (built as (a)) | **(a) built:** stored on the plan, saved and undoable, until restored; (b) for this window only, back on reopen                                                                                                                                                                                 |
+| #    | Question                                                                 | Options                                                                                                                                                                                                                                                                                    |
+| ---- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| PRQ1 | Where does a selected operation's editing live? (built as (a), TG #1057) | **(a) built:** one column in the inspector (tool, passes, pass params, feeds, presets accordion), no dock in Plan, full-height canvas; (b) keep the dock but one pane at a time (tabs Passes / Feeds / Presets across its full width); (c) keep today's three side-by-side panes, restyled |
+| PRQ2 | "Tool changes": which reading? (built as (a))                            | **(a) built:** the group is "Tools", one row per tool run, the meta counts changes ("2 changes"); (b) keep "Tool changes" and list only the changes (one row less than the tools)                                                                                                          |
+| PRQ3 | Dismissed warnings: per plan, saved? (built as (a))                      | **(a) built:** stored on the plan, saved and undoable, until restored; (b) for this window only, back on reopen                                                                                                                                                                            |
 
 ## Slices
 
@@ -61,13 +61,13 @@ Before: `.continuous/research/shots-plan-revamp/before-*.png` (40_clamp, 1920 ×
 | --- | --------------------------------------------------------------------- | ----- | --------------- |
 | PR0 | This proposal, intake row DF893, next.md stage 6                      | –     | done 2026-12-18 |
 | PR1 | Warning tokens yellow                                                 | 2     | built (branch)  |
-| PR2 | Dismissed findings: on the plan, out of every count                   | 2     | todo            |
-| PR3 | Stats behind a closed disclosure                                      | 3     | todo            |
-| PR4 | Operations tree: plan row, collapsible setups, machine menu, deselect | 4, 5  | todo            |
+| PR2 | Dismissed findings: on the plan, out of every count                   | 2     | built (branch)  |
+| PR3 | Stats behind a closed disclosure                                      | 3     | built (branch)  |
+| PR4 | Operations tree: plan row, collapsible setups, machine menu, deselect | 4, 5  | built (branch)  |
 | PR5 | Tools group with "n changes"; Rotation in On the machine              | 7, 8  | built (branch)  |
 | PR6 | Side panel background past the first screen                           | 9     | built (branch)  |
-| PR7 | Pass order drag and drop, grouped by operation                        | 6     | todo            |
-| PR8 | Operation editor in the inspector (PRQ1)                              | 1     | waits for PRQ1  |
+| PR7 | Pass order drag and drop, grouped by operation                        | 6     | built (branch)  |
+| PR8 | Operation editor in the inspector, no dock in Plan                    | 1     | built (branch)  |
 | PR9 | Polish and motion, then a UX audit                                    | 10    | after PR8       |
 
 ## Out of scope

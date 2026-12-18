@@ -28,8 +28,10 @@ import {
   Checkbox,
   Icon,
   IconButton,
+  InspectorGroup,
   LabelInfo,
   Menu,
+  type GroupSeverity,
   StatusChip,
   Tooltip,
   TruncatedText,
@@ -45,13 +47,15 @@ import { RoughPass } from './RoughPass'
 import { LaserPass } from './LaserPass'
 import { SkinPass } from './SkinPass'
 import { DecorPass } from './DecorPass'
-import { PassStats } from './PassStats'
+import { PassStats, passStatsSummary } from './PassStats'
 import { usePassLearning } from './learning'
 import { OperationMetrics } from '../Metrics'
 import type { Toolpath } from '../../../../../core/toolpath/model'
 import styles from './Workbench.module.css'
 
 const w = planMessages.workbench
+/** DF893 PR3: the Stats accordion's remembered open state (closed until opened once). */
+const STATS_KEY = 'plan.stats'
 
 /**
  * A pass type's icon: the operation icons for the cutting passes (a facing operation's clearing
@@ -127,6 +131,8 @@ export function PassesTab({
   onCancelGesture,
   toolpath,
   toolpathOutdated = false,
+  stacked = false,
+  severity,
 }: {
   plan: PlanDTO
   op: FlatOperation
@@ -148,6 +154,13 @@ export function PassesTab({
   /** DF257: the operation's toolpath (its numbers under the shown pass), if generated. */
   toolpath?: Toolpath | null | undefined
   toolpathOutdated?: boolean
+  /**
+   * DF893 PR8: in the inspector's one column: the pass list is its own group ("Passes", Add pass
+   * in its header) above the shown pass's params, instead of a list column beside them.
+   */
+  stacked?: boolean
+  /** A finding about one of the passes' fields (the group header's icon). */
+  severity?: GroupSeverity | undefined
 }): React.JSX.Element {
   const kind = view?.kind
   const fillet = filletOp(plan, op)
@@ -159,236 +172,283 @@ export function PassesTab({
   // DF246: the depth a recut pocket's clearing starts at (docs/modes/cut-state.md#rework-margin-df246)
   const rework =
     view?.rework === undefined || view.rework === null ? undefined : lengthText(view.rework, units)
+  const addMenu = (
+    <>
+      {addable.length > 0 && !readOnly ? (
+        <Menu
+          label={w.addPass}
+          open={addOpen}
+          onOpenChange={setAddOpen}
+          items={PASS_GROUPS.flatMap(([group, types]) => {
+            const items = types
+              .filter((t) => addable.includes(t))
+              .map((t) => ({
+                label: passName(t, kind, fillet),
+                icon: <Icon name={passIcon(t, kind, fillet)} />,
+                onSelect: () => onPasses([{ type: t }]),
+              }))
+            return items.length === 0 ? [] : [{ group: w.passGroups[group], items }]
+          })}
+        >
+          <IconButton icon={<Icon name="add" />} label={w.addPass} line={w.controlTips.addPass} />
+        </Menu>
+      ) : null}
+    </>
+  )
+  const list = (
+    <>
+      <ul className={styles['passList']} aria-label={w.passList}>
+        {rows.map((r) => {
+          const name = passName(r.type, kind, fillet)
+          const selected = r.id === shown?.id
+          // PW8: a roughing pass shows its own tool
+          // PW14: so does a decorative pass
+          const tool = ownsTool(r.type)
+            ? (roughToolName(plan, r.id) ?? (r.type === 'skin' ? opTool : undefined))
+            : opTool
+          return (
+            <li key={r.id} className={styles['passRow']} data-selected={selected ? '' : undefined}>
+              {r.toggles ? (
+                <Checkbox
+                  label={w.passOn(name)}
+                  hideLabel
+                  checked={r.enabled}
+                  disabled={readOnly}
+                  onCheckedChange={(c) => onPasses([{ id: r.id, enabled: c === true }])}
+                />
+              ) : (
+                // HL5: the kept cutting pass's reason as a control tooltip (no native title)
+                <Tooltip content={w.passOn(name)} line={w.controlTips.lastCut}>
+                  <span className={styles['lastCut']}>
+                    <Checkbox label={w.passOn(name)} hideLabel checked={r.enabled} disabled />
+                  </span>
+                </Tooltip>
+              )}
+              <button
+                type="button"
+                className={styles['passButton']}
+                aria-current={selected ? 'true' : undefined}
+                // the chips read as parts of the name ("Walls, Bull 6, ⧉ 2, Off")
+                aria-label={[
+                  name,
+                  tool,
+                  rework !== undefined && r.type === 'clear' ? w.reworkTip(rework) : undefined,
+                  r.targets > 1 ? w.sharedTip(r.targets) : undefined,
+                  r.enabled ? undefined : w.off,
+                ]
+                  .filter((x) => x !== undefined)
+                  .join(', ')}
+                data-pass={r.id}
+                onClick={() => onChoose(r.id)}
+              >
+                <Icon name={passIcon(r.type, kind, fillet)} className={styles['passIcon']} />
+                <span className={styles['passName']}>{name}</span>
+                {/* PW8: the chip only for a pass with a tool of its own (the operation's is the
+                    inspector's), so a narrow list keeps the name and share count legible */}
+                {tool === undefined || tool === opTool ? null : (
+                  <TruncatedText className={styles['toolChip']}>{tool}</TruncatedText>
+                )}
+                {r.targets > 1 ? (
+                  <Tooltip content={w.sharedTip(r.targets)}>
+                    <span className={styles['sharedChip']}>{w.shared(r.targets)}</span>
+                  </Tooltip>
+                ) : null}
+                {/* DF246: a recut pocket's clearing re-clears only from just above the old floor */}
+                {rework !== undefined && r.type === 'clear' ? (
+                  <Tooltip content={w.reworkTip(rework)} line={w.controlTips.rework}>
+                    <span className={styles['sharedChip']} data-rework="">
+                      {w.rework}
+                    </span>
+                  </Tooltip>
+                ) : null}
+                {r.enabled ? null : <span className={styles['offChip']}>{w.off}</span>}
+              </button>
+            </li>
+          )
+        })}
+      </ul>
+    </>
+  )
+  // DF257 the shown pass's toolpath numbers, SM-11 the operation's metrics
+  const stats =
+    shown === undefined ? null : (
+      <>
+        {shown.enabled ? (
+          <PassStats
+            toolpath={toolpath}
+            passType={shown.type}
+            outdated={toolpathOutdated}
+            units={units}
+          />
+        ) : null}
+        <OperationMetrics plan={plan} planOperationId={op.id} units={units} />
+      </>
+    )
+  const paramsBody = (
+    <>
+      {shown === undefined ? (
+        <LabelInfo
+          className={styles['muted']}
+          label={planMessages.about(w.noPass)}
+          info={planTip('addPass', w.noPassHint)}
+        >
+          {w.noPass}
+        </LabelInfo>
+      ) : view === undefined ? null : keys.length === 0 ? (
+        <LabelInfo
+          className={styles['muted']}
+          label={planMessages.about(w.noParams)}
+          info={planTip('witnessMarks', w.noParamsHint)}
+        >
+          {w.noParams}
+        </LabelInfo>
+      ) : (
+        <>
+          {shown.enabled ? null : (
+            <LabelInfo
+              className={styles['muted']}
+              label={planMessages.about(w.off)}
+              info={planTip('passOff', w.offHint)}
+            >
+              <StatusChip>{w.off}</StatusChip>
+            </LabelInfo>
+          )}
+          {rework !== undefined && shown.type === 'clear' ? (
+            <LabelInfo
+              className={styles['muted']}
+              label={planMessages.about(w.rework)}
+              info={planTip('rework', w.reworkHint)}
+            >
+              <StatusChip>{w.reworkTip(rework)}</StatusChip>
+            </LabelInfo>
+          ) : null}
+          {/* a skin pass takes in every skinned profile of the setup by itself */}
+          {shown.type === 'skin' && shown.targets < 2 ? null : (
+            <ShareBar
+              plan={plan}
+              op={op}
+              row={shown}
+              readOnly={readOnly}
+              separates={shown.type !== 'skin'}
+              onPasses={onPasses}
+            />
+          )}
+          {shown.type === 'rough' ? (
+            <RoughPass
+              plan={plan}
+              op={op}
+              view={view}
+              pass={passOf(plan, shown.id)!}
+              units={units}
+              readOnly={readOnly || !shown.enabled}
+              title={passName('clear', kind, fillet)}
+              onPasses={onPasses}
+              onCancelGesture={onCancelGesture}
+              passInfo={learning.passInfo}
+              paramViews={learning.paramViews}
+            />
+          ) : shown.type === 'skin' ? (
+            <SkinPass
+              plan={plan}
+              op={op}
+              view={view}
+              pass={passOf(plan, shown.id)!}
+              units={units}
+              readOnly={readOnly || !shown.enabled}
+              title={passName('skin', kind)}
+              onPasses={onPasses}
+              onCancelGesture={onCancelGesture}
+              passInfo={learning.passInfo}
+              paramViews={learning.paramViews}
+            />
+          ) : isLaserType(shown.type) ? (
+            <LaserPass
+              plan={plan}
+              type={shown.type}
+              pass={passOf(plan, shown.id)!}
+              units={units}
+              readOnly={readOnly || !shown.enabled}
+              title={passName(shown.type, kind)}
+              findings={findings}
+              onPasses={onPasses}
+              onCancelGesture={onCancelGesture}
+              passInfo={learning.passInfo}
+            />
+          ) : isDecorType(shown.type) ? (
+            <DecorPass
+              plan={plan}
+              op={op}
+              view={view}
+              pass={passOf(plan, shown.id)!}
+              type={shown.type}
+              units={units}
+              readOnly={readOnly || !shown.enabled}
+              title={passName(shown.type, kind, fillet)}
+              findings={findings}
+              onPasses={onPasses}
+              onCancelGesture={onCancelGesture}
+              passInfo={learning.passInfo}
+              paramViews={learning.paramViews}
+            />
+          ) : (
+            <StrategyGroup
+              plan={plan}
+              op={op}
+              view={view}
+              units={units}
+              readOnly={readOnly || !shown.enabled}
+              findings={findings}
+              passKeys={keys}
+              title={passName(shown.type, kind, fillet)}
+              onUpdate={onUpdate}
+              onCancelGesture={onCancelGesture}
+              passInfo={learning.passInfo}
+              paramViews={learning.paramViews}
+            />
+          )}
+          {stacked ? null : stats}
+        </>
+      )}
+    </>
+  )
+  if (stacked)
+    return (
+      <>
+        <InspectorGroup
+          title={w.tabs.passes}
+          meta={rows.length}
+          severity={severity}
+          actions={addMenu}
+          className={styles['passGroup']}
+        >
+          {list}
+        </InspectorGroup>
+        <div key={shown?.id} className={styles['passParamsStacked']} data-pass-params="">
+          {paramsBody}
+        </div>
+        {/* DF893 PR3 (user TG #1055): the numbers wait behind a closed, remembered accordion */}
+        {shown === undefined ? null : (
+          <InspectorGroup
+            title={w.stats.group}
+            collapsible
+            rememberKey={STATS_KEY}
+            summary={
+              shown.enabled ? passStatsSummary(toolpath, shown.type, toolpathOutdated) : undefined
+            }
+          >
+            {stats}
+          </InspectorGroup>
+        )}
+      </>
+    )
   return (
     <div className={styles['passes']}>
       <div className={styles['passColumn']}>
-        <ul className={styles['passList']} aria-label={w.passList}>
-          {rows.map((r) => {
-            const name = passName(r.type, kind, fillet)
-            const selected = r.id === shown?.id
-            // PW8: a roughing pass shows its own tool
-            // PW14: so does a decorative pass
-            const tool = ownsTool(r.type)
-              ? (roughToolName(plan, r.id) ?? (r.type === 'skin' ? opTool : undefined))
-              : opTool
-            return (
-              <li
-                key={r.id}
-                className={styles['passRow']}
-                data-selected={selected ? '' : undefined}
-              >
-                {r.toggles ? (
-                  <Checkbox
-                    label={w.passOn(name)}
-                    hideLabel
-                    checked={r.enabled}
-                    disabled={readOnly}
-                    onCheckedChange={(c) => onPasses([{ id: r.id, enabled: c === true }])}
-                  />
-                ) : (
-                  // HL5: the kept cutting pass's reason as a control tooltip (no native title)
-                  <Tooltip content={w.passOn(name)} line={w.controlTips.lastCut}>
-                    <span className={styles['lastCut']}>
-                      <Checkbox label={w.passOn(name)} hideLabel checked={r.enabled} disabled />
-                    </span>
-                  </Tooltip>
-                )}
-                <button
-                  type="button"
-                  className={styles['passButton']}
-                  aria-current={selected ? 'true' : undefined}
-                  // the chips read as parts of the name ("Walls, Bull 6, ⧉ 2, Off")
-                  aria-label={[
-                    name,
-                    tool,
-                    rework !== undefined && r.type === 'clear' ? w.reworkTip(rework) : undefined,
-                    r.targets > 1 ? w.sharedTip(r.targets) : undefined,
-                    r.enabled ? undefined : w.off,
-                  ]
-                    .filter((x) => x !== undefined)
-                    .join(', ')}
-                  data-pass={r.id}
-                  onClick={() => onChoose(r.id)}
-                >
-                  <Icon name={passIcon(r.type, kind, fillet)} className={styles['passIcon']} />
-                  <span className={styles['passName']}>{name}</span>
-                  {/* PW8: the chip only for a pass with a tool of its own (the operation's is the
-                      inspector's), so a narrow list keeps the name and share count legible */}
-                  {tool === undefined || tool === opTool ? null : (
-                    <TruncatedText className={styles['toolChip']}>{tool}</TruncatedText>
-                  )}
-                  {r.targets > 1 ? (
-                    <Tooltip content={w.sharedTip(r.targets)}>
-                      <span className={styles['sharedChip']}>{w.shared(r.targets)}</span>
-                    </Tooltip>
-                  ) : null}
-                  {/* DF246: a recut pocket's clearing re-clears only from just above the old floor */}
-                  {rework !== undefined && r.type === 'clear' ? (
-                    <Tooltip content={w.reworkTip(rework)} line={w.controlTips.rework}>
-                      <span className={styles['sharedChip']} data-rework="">
-                        {w.rework}
-                      </span>
-                    </Tooltip>
-                  ) : null}
-                  {r.enabled ? null : <span className={styles['offChip']}>{w.off}</span>}
-                </button>
-              </li>
-            )
-          })}
-        </ul>
-        {addable.length > 0 && !readOnly ? (
-          <Menu
-            label={w.addPass}
-            open={addOpen}
-            onOpenChange={setAddOpen}
-            items={PASS_GROUPS.flatMap(([group, types]) => {
-              const items = types
-                .filter((t) => addable.includes(t))
-                .map((t) => ({
-                  label: passName(t, kind, fillet),
-                  icon: <Icon name={passIcon(t, kind, fillet)} />,
-                  onSelect: () => onPasses([{ type: t }]),
-                }))
-              return items.length === 0 ? [] : [{ group: w.passGroups[group], items }]
-            })}
-          >
-            <IconButton icon={<Icon name="add" />} label={w.addPass} line={w.controlTips.addPass} />
-          </Menu>
-        ) : null}
+        {list}
+        {addMenu}
       </div>
       <div key={shown?.id} className={styles['passParams']}>
-        {shown === undefined ? (
-          <LabelInfo
-            className={styles['muted']}
-            label={planMessages.about(w.noPass)}
-            info={planTip('addPass', w.noPassHint)}
-          >
-            {w.noPass}
-          </LabelInfo>
-        ) : view === undefined ? null : keys.length === 0 ? (
-          <LabelInfo
-            className={styles['muted']}
-            label={planMessages.about(w.noParams)}
-            info={planTip('witnessMarks', w.noParamsHint)}
-          >
-            {w.noParams}
-          </LabelInfo>
-        ) : (
-          <>
-            {shown.enabled ? null : (
-              <LabelInfo
-                className={styles['muted']}
-                label={planMessages.about(w.off)}
-                info={planTip('passOff', w.offHint)}
-              >
-                <StatusChip>{w.off}</StatusChip>
-              </LabelInfo>
-            )}
-            {rework !== undefined && shown.type === 'clear' ? (
-              <LabelInfo
-                className={styles['muted']}
-                label={planMessages.about(w.rework)}
-                info={planTip('rework', w.reworkHint)}
-              >
-                <StatusChip>{w.reworkTip(rework)}</StatusChip>
-              </LabelInfo>
-            ) : null}
-            {/* a skin pass takes in every skinned profile of the setup by itself */}
-            {shown.type === 'skin' && shown.targets < 2 ? null : (
-              <ShareBar
-                plan={plan}
-                op={op}
-                row={shown}
-                readOnly={readOnly}
-                separates={shown.type !== 'skin'}
-                onPasses={onPasses}
-              />
-            )}
-            {shown.type === 'rough' ? (
-              <RoughPass
-                plan={plan}
-                op={op}
-                view={view}
-                pass={passOf(plan, shown.id)!}
-                units={units}
-                readOnly={readOnly || !shown.enabled}
-                title={passName('clear', kind, fillet)}
-                onPasses={onPasses}
-                onCancelGesture={onCancelGesture}
-                passInfo={learning.passInfo}
-                paramViews={learning.paramViews}
-              />
-            ) : shown.type === 'skin' ? (
-              <SkinPass
-                plan={plan}
-                op={op}
-                view={view}
-                pass={passOf(plan, shown.id)!}
-                units={units}
-                readOnly={readOnly || !shown.enabled}
-                title={passName('skin', kind)}
-                onPasses={onPasses}
-                onCancelGesture={onCancelGesture}
-                passInfo={learning.passInfo}
-                paramViews={learning.paramViews}
-              />
-            ) : isLaserType(shown.type) ? (
-              <LaserPass
-                plan={plan}
-                type={shown.type}
-                pass={passOf(plan, shown.id)!}
-                units={units}
-                readOnly={readOnly || !shown.enabled}
-                title={passName(shown.type, kind)}
-                findings={findings}
-                onPasses={onPasses}
-                onCancelGesture={onCancelGesture}
-                passInfo={learning.passInfo}
-              />
-            ) : isDecorType(shown.type) ? (
-              <DecorPass
-                plan={plan}
-                op={op}
-                view={view}
-                pass={passOf(plan, shown.id)!}
-                type={shown.type}
-                units={units}
-                readOnly={readOnly || !shown.enabled}
-                title={passName(shown.type, kind, fillet)}
-                findings={findings}
-                onPasses={onPasses}
-                onCancelGesture={onCancelGesture}
-                passInfo={learning.passInfo}
-                paramViews={learning.paramViews}
-              />
-            ) : (
-              <StrategyGroup
-                plan={plan}
-                op={op}
-                view={view}
-                units={units}
-                readOnly={readOnly || !shown.enabled}
-                findings={findings}
-                passKeys={keys}
-                title={passName(shown.type, kind, fillet)}
-                onUpdate={onUpdate}
-                onCancelGesture={onCancelGesture}
-                passInfo={learning.passInfo}
-                paramViews={learning.paramViews}
-              />
-            )}
-            {shown.enabled ? (
-              <PassStats
-                toolpath={toolpath}
-                passType={shown.type}
-                outdated={toolpathOutdated}
-                units={units}
-              />
-            ) : null}
-            {/* SM-11: the operation's metrics */}
-            <OperationMetrics plan={plan} planOperationId={op.id} units={units} />
-          </>
-        )}
+        {paramsBody}
       </div>
     </div>
   )

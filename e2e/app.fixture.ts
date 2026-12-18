@@ -526,13 +526,14 @@ export const planDockTab = (name: 'Passes' | 'Feeds' | 'Presets'): RegExp =>
   new RegExp(`^${name}(\\s*, has (warnings|errors))?$`)
 
 /**
- * v0.7 PW5: selects tab `name` ("Feeds") of the Plan dock under the 3D view (a plan operation
- * selected) unless it is selected; returns the dock. Doc: docs/plans/proposal-plan-workbench.md
+ * The pass level of the selected plan operation (it was the Plan dock's tab `name`): the Plan
+ * inspector since DF893 PR8 (the operation editor, one column); "Presets" opens its closed
+ * accordion. Returns the inspector. Doc: docs/plans/proposal-plan-ui-revamp.md
  */
 export async function openDockTab(page: Page, name: string): Promise<Locator> {
-  const dock = page.getByRole('region', { name: 'Dock' })
-  await openInspectorTab(dock, name)
-  return dock
+  const inspector = page.getByRole('complementary', { name: 'Inspector' })
+  if (name === 'Presets') await openInspectorGroup(inspector, 'Presets')
+  return inspector
 }
 
 /** Opens the closed inspector accordion `title` ("Tool setup") in `scope`; returns its region. */

@@ -1,13 +1,13 @@
-// The Plan dock (v0.7 PW5, proposal § The dock in Plan): Run's `ViewportDock` with Plan's tab
-// registry (`PLAN_DOCK_TABS`: Passes, Feeds, Presets) and its own layouts (`dockLayouts['plan.*']`),
-// shown while a plan operation is selected. Passes: the operation's pass list and the shown pass's
-// params (PassesTab.tsx); Feeds: today's feeds-and-speeds card of the operation's cutting pass
-// (FeedsGroup.tsx), a decorative pass's own when it is the shown pass (DecorFeeds.tsx, PW14b); Presets: the shown pass's ranked presets, the applied one and Save as preset
-// (PresetsTab.tsx, PW12). A finding about one of these fields (the inspector's Checks, the plan's list)
-// shows its tab (the dock's `reveal`, a user's action), selects its pass and focuses the field.
-// Doc: docs/plans/proposal-plan-workbench.md#the-dock-in-plan, #implementation-pw5,
-// docs/modes/run-layout.md#311-implementation-notes
-import { useCallback, useEffect, useRef, useState } from 'react'
+// The operation editor (DF893 PR8, user TG #1055/#1057; was the Plan dock of v0.7 PW5): the pass
+// level of a selected plan operation, one column in the Plan inspector under its Tool group, so the
+// canvas (Drawing, Simulation, 3D, Split) keeps the viewport's full height. In order: Passes (the
+// operation's pass list with Add pass, PassesTab.tsx), the shown pass's params, its Stats (closed),
+// Feeds and speeds of the operation's cutting pass (FeedsGroup.tsx; a decorative or skin pass's own
+// when it is the shown pass, DecorFeeds.tsx) with each finishing pass's own (FinishFeeds.tsx), then
+// Presets, closed (PresetsTab.tsx, PW12). A finding about one of these fields (the inspector's
+// Checks, the plan's list) chooses its pass and focuses the field (its closed group opens).
+// Doc: docs/plans/proposal-plan-ui-revamp.md#layout-pr8, docs/plans/proposal-plan-workbench.md#the-dock-in-plan
+import { useEffect, type RefObject } from 'react'
 import type { PlanWarning } from '../../../../../core/plan/checks'
 import { isDecorType } from '../../../../../core/plan/passes/model'
 import { flatOperation, operationPasses } from '../../../../../core/plan/passes/persisted'
@@ -16,8 +16,7 @@ import type { UnitSystem } from '../../../../../core/project/document'
 import { planMessages } from '../../../messages/plan'
 import { planTip } from '../../../messages/plan-help'
 import { useCancelGesture } from '../../../shell/hooks'
-import { ViewportDock, type DockTab } from '../../../shell/ViewportDock'
-import { ErrorMessage, InspectorGroup, LabelInfo, useFieldLabelWidth } from '../../../ui'
+import { ErrorMessage, InspectorGroup, LabelInfo } from '../../../ui'
 import { laserPlanOperationId } from '../../../../../core/plan/passes/laser'
 import { skinPlanOperationId } from '../../../../../core/plan/passes/skin'
 import { engagementFeedApplies } from '../../../../../core/toolpath/engagement-feed'
@@ -46,9 +45,7 @@ import {
   dockTabOfField,
   passOfField,
   passRows,
-  PLAN_DOCK_TABS,
   shownPass,
-  type PlanDockTab,
 } from './workbench-model'
 import styles from './Workbench.module.css'
 
@@ -57,22 +54,22 @@ const t = planMessages.inspector
 /** Passes that do not carry the operation's cutting feeds (PW11: the level's pass time). */
 const NOT_CUTTING = new Set(['walls', 'floor', 'rough', 'skin', 'laserLine', 'laserFill'])
 
-export function PlanDock({
+export function OperationEditor({
   plan,
   op,
   view,
   units,
   findings,
-  insetRight = 0,
   toolDiameter,
+  root,
 }: {
   plan: PlanDTO
   op: PlanOperationDTO
   view: PlanOperationView | undefined
   units: UnitSystem
   findings: readonly PlanWarning[]
-  /** Px covered by the narrow-window inspector overlay: the dock ends beside it. */
-  insetRight?: number
+  /** The inspector's root: a field to reveal is looked for in it. */
+  root: RefObject<HTMLElement | null>
   /** AC6: the operation's tool Ø (mm), for an adaptive pass's optimal load line. */
   toolDiameter?: number | undefined
 }): React.JSX.Element {
@@ -115,46 +112,38 @@ export function PlanDock({
   const toolpathOutdated =
     toolpathEntry !== undefined && (toolpathEntry.stale || toolpathEntry.pendingApply === true)
 
-  // a finding's field in the dock (the inspector forwards what it does not hold): its tab shows
-  // (a user-initiated reveal), its pass is chosen, then the field is focused once it is there
+  // a finding's field here (the inspector forwards the pass level's): its pass is chosen, then the
+  // field is focused once it is there (its closed group opens)
   const fieldRequest = usePlanState((s) => s.fieldRequest)
-  const [reveal, setReveal] = useState<{ tab: PlanDockTab; seq: number } | undefined>(undefined)
-  const roots = useRef<Partial<Record<PlanDockTab, HTMLDivElement | null>>>({})
-  const requestTab =
-    fieldRequest?.planOperationId === op.id && kind !== undefined
-      ? dockTabOfField(fieldRequest.field, FEED_FIELDS)
+  const requested =
+    fieldRequest?.planOperationId === op.id &&
+    kind !== undefined &&
+    dockTabOfField(fieldRequest.field, FEED_FIELDS) !== undefined
+      ? fieldRequest.field
       : undefined
-  // the tab once per request (state adjusted while rendering, not in an effect)
-  // (DF880: once its tab is known: the operation's view may arrive a render after the request)
-  const [seen, setSeen] = useState<typeof fieldRequest>(undefined)
-  if (seen !== fieldRequest && requestTab !== undefined) {
-    setSeen(fieldRequest)
-    const tab = requestTab
-    setReveal((r) => ({ tab, seq: (r?.seq ?? 0) + 1 }))
-  }
   // its pass chosen (the plan store lives outside React state); DF880: an own-tool pass's
-  // feeds too (`passes.<type>.feedRate` on the Feeds tab)
+  // feeds too (`passes.<type>.feedRate`)
   useEffect(() => {
-    if (requestTab === undefined || kind === undefined || fieldRequest === undefined) return
-    const pass = passOfField(rows, kind, fieldRequest.field)
+    if (requested === undefined || kind === undefined) return
+    const pass = passOfField(rows, kind, requested)
     if (pass !== undefined) store.getState().choosePass(op.id, pass)
     // once per request (rows are recomputed each render)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fieldRequest, requestTab, op.id, kind, store])
+  }, [fieldRequest, requested, op.id, kind, store])
   useEffect(() => {
-    if (reveal === undefined || fieldRequest?.planOperationId !== op.id) return
+    if (requested === undefined) return
     // DF880: an own-tool pass's field by its slot in the pass's groups, once its pass shows (the
     // cutting pass's own field of that name is not it)
     const pass =
-      kind !== undefined && passField(fieldRequest.field) !== undefined
-        ? passOfField(rows, kind, fieldRequest.field)
+      kind !== undefined && passField(requested) !== undefined
+        ? passOfField(rows, kind, requested)
         : undefined
     if (pass !== undefined && shown?.id !== pass) return
-    const field = dockSlotOfField(fieldRequest.field, FEED_FIELDS)
+    const field = dockSlotOfField(requested, FEED_FIELDS)
     let tries = 0
     let frame = 0
     const attempt = () => {
-      if (revealPlanField(roots.current[reveal.tab] ?? null, field)) {
+      if (revealPlanField(root.current, field)) {
         store.getState().fieldShown()
         return
       }
@@ -162,20 +151,11 @@ export function PlanDock({
     }
     attempt()
     return () => cancelAnimationFrame(frame)
-    // the field once its tab was revealed (and after each render until it is there)
+    // the field once its pass shows (and after each render until it is there)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [reveal, view, shown?.id])
+  }, [fieldRequest, view, shown?.id])
 
-  const onRoot = useCallback((id: PlanDockTab, el: HTMLDivElement | null) => {
-    roots.current[id] = el
-  }, [])
   const failure = failed ? <ErrorMessage error={failed} title={t.commandFailed} /> : null
-  const tab = (id: PlanDockTab, body: React.ReactNode) => (
-    <DockTabRoot id={id} onRoot={onRoot}>
-      {failure}
-      {body}
-    </DockTabRoot>
-  )
   const noTool = (
     <LabelInfo
       className={styles['muted']}
@@ -185,10 +165,17 @@ export function PlanDock({
       {w.noTool}
     </LabelInfo>
   )
-  const content: Record<PlanDockTab, React.ReactNode> = {
-    passes: tab(
-      'passes',
+  // a group with a finding about one of its fields shows its severity (as the dock's tab dots did)
+  const severity = (id: 'passes' | 'feeds' | 'presets') =>
+    severityOf(
+      findings.filter((f) => f.field !== undefined && dockTabOfField(f.field, FEED_FIELDS) === id),
+    )
+  return (
+    <>
+      {failure}
       <PassesTab
+        stacked
+        severity={severity('passes')}
         plan={plan}
         op={flat}
         view={view}
@@ -204,11 +191,9 @@ export function PlanDock({
         onCancelGesture={cancelGesture}
         toolpath={passEntry?.toolpath}
         toolpathOutdated={passEntry?.stale === true || passEntry?.pendingApply === true}
-      />,
-    ),
-    feeds: tab(
-      'feeds',
-      decorPass !== undefined && ownType !== undefined ? (
+      />
+      {/* no tool (a laser mark, a drawn line or area): no feeds, no cutting presets */}
+      {drawn ? null : decorPass !== undefined && ownType !== undefined ? (
         <DecorFeeds
           plan={plan}
           op={flat}
@@ -267,12 +252,11 @@ export function PlanDock({
             />
           ) : null}
         </>
-      ),
-    ),
-    presets: tab(
-      'presets',
-      hasTool ? (
+      )}
+      {drawn ? null : hasTool ? (
         <PresetsTab
+          collapsible
+          severity={severity('presets')}
           plan={plan}
           op={op}
           flat={flat}
@@ -286,50 +270,8 @@ export function PlanDock({
         />
       ) : (
         <InspectorGroup title={w.presets}>{noTool}</InspectorGroup>
-      ),
-    ),
-  }
-  // a tab with a finding about one of its fields shows its severity (S5's tab dots)
-  const severity = (id: PlanDockTab) =>
-    severityOf(
-      findings.filter((f) => f.field !== undefined && dockTabOfField(f.field, FEED_FIELDS) === id),
-    )
-  // no tool: no feeds, no cutting presets
-  const specs = PLAN_DOCK_TABS.filter((spec) => !drawn || spec.id === 'passes')
-  const tabs: DockTab[] = specs.map((spec) => ({
-    ...spec,
-    label: w.tabs[spec.id],
-    severity: severity(spec.id),
-    content: content[spec.id],
-  }))
-  // DF880: a finding's subject mounts this dock and asks for its field's tab in one render
-  return (
-    <ViewportDock mode="plan" tabs={tabs} reveal={reveal} revealOnMount insetRight={insetRight} />
-  )
-}
-
-/** A dock tab's scroll root; its fields' label column fits their labels (PW11). */
-function DockTabRoot({
-  id,
-  onRoot,
-  children,
-}: {
-  id: PlanDockTab
-  onRoot: (id: PlanDockTab, el: HTMLDivElement | null) => void
-  children: React.ReactNode
-}): React.JSX.Element {
-  const fit = useFieldLabelWidth()
-  const ref = useCallback(
-    (el: HTMLDivElement | null) => {
-      onRoot(id, el)
-      fit(el)
-    },
-    [id, onRoot, fit],
-  )
-  return (
-    <div ref={ref} className={styles['dockTab']} data-plan-tab={id}>
-      {children}
-    </div>
+      )}
+    </>
   )
 }
 

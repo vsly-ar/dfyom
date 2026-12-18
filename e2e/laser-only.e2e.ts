@@ -142,12 +142,11 @@ test('DF831: a plate etch: Z0 by the laser leg, the laser file alone, run with n
   await page.keyboard.press('ControlOrMeta+2')
   await expect(page.getByRole('radio', { name: 'Plan' })).toBeChecked()
   if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
-  const dock = page.getByRole('region', { name: 'Dock' })
+  const dock = page.getByRole('complementary', { name: 'Inspector' })
   await navigator
     .getByRole('button', { name: /^Line 1/ })
     .first()
     .click()
-  await dock.getByRole('tab', { name: /^Passes/ }).click()
   await dock.getByRole('button', { name: 'Add pass' }).click()
   await page.getByRole('menuitem', { name: 'Laser line' }).click()
   await dock

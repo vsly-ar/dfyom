@@ -13,7 +13,7 @@ import { copyFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import type { Page } from '@playwright/test'
 import type { PreloadApi } from '../src/shared/preload-api'
-import { expect, test, type AppFixture, planDockTab } from './app.fixture'
+import { expect, test, type AppFixture } from './app.fixture'
 
 const FIXTURE = resolve('e2e/fixtures/clamp-40.dfyom')
 const SHOTS = process.env['DFYOM_DF880_SHOTS']
@@ -218,8 +218,7 @@ test('a decorative pass’s finding opens its pass’s Feeds with the field focu
     .getByRole('button', { name: 'Pocket 1 · Crosshatch' })
   await expect(subject).toBeVisible()
   await subject.click()
-  const dock = page.getByRole('region', { name: 'Dock' })
-  await expect(dock.getByRole('tab', { name: /^Feeds/ })).toHaveAttribute('aria-selected', 'true')
+  const dock = page.getByRole('complementary', { name: 'Inspector' })
   const feeds = dock.locator('[data-decor-feeds="crosshatch"]')
   await expect(feeds).toBeVisible()
   // the crosshatch's own Feed rate holds the focus (its first control), not the cutting pass's
@@ -256,8 +255,6 @@ test('40_clamp: the aluminium built-in on the 1/8" end mill trips no check (DF88
     .getByRole('button', { name: /^Pocket 3 × 2/ })
     .first()
     .click({ force: true })
-  const dock = page.getByRole('region', { name: 'Dock' })
-  await dock.getByRole('tab', { name: planDockTab('Feeds') }).click({ force: true })
   await shoot(page, 'df882-preset-feeds')
   expect(dfyom.rendererErrors).toEqual([])
 })

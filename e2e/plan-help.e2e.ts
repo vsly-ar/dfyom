@@ -5,7 +5,7 @@
 // 1280 × 800.
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, test, planDockTab } from './app.fixture'
+import { expect, test } from './app.fixture'
 
 const SHOTS = process.env['DFYOM_HL5_SHOTS']
 
@@ -116,12 +116,11 @@ test('HL5: a pass field (i) More › opens its article; the Feeds tab has its ti
   const list = navigator.getByRole('list', { name: 'Plan operations in machining order' })
   await list.getByRole('button', { name: /^Pocket 1/ }).click()
   await expect(inspector.getByRole('heading', { name: 'Pocket 1' })).toBeVisible()
-  const dock = page.getByRole('region', { name: 'Dock' })
+  const dock = page.getByRole('complementary', { name: 'Inspector' })
   // the open tooltip (a closed one may linger in a hidden dock tab)
   const tip = page.locator('[role=tooltip][data-state$="open"]')
 
   // the Feeds tab: the spindle speed's tip names its typical values; the chip load has its own
-  await dock.getByRole('tab', { name: planDockTab('Feeds') }).click()
   const rpm = dock.getByLabel('Spindle speed', { exact: true }).first()
   const rpmField = rpm.locator('xpath=ancestor::*[@data-help-article][1]')
   await expect(rpmField).toHaveAttribute('data-help-article', 'feeds-and-speeds#spindle-speed')
@@ -138,7 +137,6 @@ test('HL5: a pass field (i) More › opens its article; the Feeds tab has its ti
   await page.mouse.move(640, 790)
 
   // the Walls pass's Finishing allowance: a compact tip; More › opens Help on its article
-  await dock.getByRole('tab', { name: planDockTab('Passes') }).click()
   const passes = dock.getByRole('list', { name: 'Passes of the operation' })
   await passes.getByRole('button', { name: /^Walls/ }).click()
   const walls = dock.getByRole('region', { name: 'Walls' })

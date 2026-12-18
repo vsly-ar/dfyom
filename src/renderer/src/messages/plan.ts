@@ -2203,6 +2203,8 @@ export const planMessages = {
     /** DF257: the shown pass's toolpath numbers (PassStats.tsx). */
     stats: {
       title: 'Toolpath',
+      /** DF893 PR3 (user TG #1055): the closed accordion holding the pass's and the operation's numbers. */
+      group: 'Stats',
       about: 'toolpath numbers',
       hint: 'From the generated toolpath: the shown pass, and the whole operation beside it. X, Y, Z: the tool tip’s lowest and highest position in work coordinates. Plunges · ramps: entries straight down and fed down while moving.',
       pass: 'Pass',
