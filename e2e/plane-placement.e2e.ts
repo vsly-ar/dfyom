@@ -76,9 +76,10 @@ for (const theme of ['light', 'dark'] as const) {
     dfyom,
   }) => {
     const page = await open(dfyom, theme)
+    // the bevel pocket: "Slope" in the user's project, "Pocket 1" in the fixture
     const navigator = page.getByRole('navigation', { name: 'Navigator' })
     await navigator
-      .getByRole('button', { name: /^Slope\b/ })
+      .getByRole('button', { name: /^(Slope|Pocket 1)\b/ })
       .first()
       .click()
     const viewport = page.getByRole('region', { name: '3D viewport' })
