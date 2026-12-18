@@ -18,7 +18,7 @@
 import type { Page } from '@playwright/test'
 import type { RunStatus } from '../src/core/run/service'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, softwareRenderer, test } from './app.fixture'
+import { expect, selectDockTab, softwareRenderer, test } from './app.fixture'
 import { chooseCut } from './run-start'
 
 /** Waits until the window has drawn some frames. */
@@ -505,7 +505,9 @@ test('run: findings on screen, the stock kept across a lost connection, one card
       return s.state === 'Run' && s.spindle > 0 && (s.simulation?.removedVolume ?? 0) > 200
     })
     .toBe(true)
-  await dock.getByRole('tab', { name: /^Spindle/ }).click()
+  // mid-run the strip keeps the gCode line count whole (DF717), so with the 24 rem inspector
+  // (DF893 PRQ4) the Spindle tab may sit in "More tabs" (CI 50267978460)
+  await selectDockTab(page, /^Spindle/)
   await expect(presets.getByRole('button', { name: '12000 rpm' })).toHaveAttribute(
     'aria-pressed',
     'true',

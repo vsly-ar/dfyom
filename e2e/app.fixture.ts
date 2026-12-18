@@ -204,14 +204,20 @@ export const test = base.extend<{ dfyom: AppFixture }>({
  * strip has no room for it (at the designed 16 px root, DF393, the default 1440 px window's dock
  * lists Machine settings there). Doc: docs/conventions/inspector-layout.md (Overflow, DF172)
  */
-export async function selectDockTab(page: Page, name: string): Promise<void> {
+export async function selectDockTab(page: Page, name: string | RegExp): Promise<void> {
   const dock = page.getByRole('region', { name: 'Dock' })
-  const tab = dock.getByRole('tab', { name, exact: true })
+  // a RegExp for a tab whose name carries its live state ("Spindle, on")
+  const tab =
+    typeof name === 'string'
+      ? dock.getByRole('tab', { name, exact: true })
+      : dock.getByRole('tab', { name })
   if ((await tab.count()) === 0) {
     const panes = dock.getByRole('button', { name: 'More tabs' })
     for (let i = 0; i < (await panes.count()); i++) {
       await panes.nth(i).click()
-      const item = page.getByRole('menuitem', { name: new RegExp(`^${name}`) })
+      const item = page.getByRole('menuitem', {
+        name: typeof name === 'string' ? new RegExp(`^${name}`) : name,
+      })
       if ((await item.count()) > 0) {
         await item.click()
         break
