@@ -80,7 +80,18 @@ export interface FieldMessage {
    * check (it settles the value); `icon` replaces it for a fix that adds something (a plus for
    * "Add to library").
    */
-  fix?: { label: string; onApply: () => void; icon?: ReactNode; plain?: boolean }
+  fix?: {
+    label: string
+    onApply: () => void
+    icon?: ReactNode
+    plain?: boolean
+    /**
+     * DF897: a shorter visible label where the message's text already names the value ("Use"
+     * after "Entered · recommended 1.445 mm"), so the message keeps one row; `label` stays the
+     * button's accessible name and its tooltip.
+     */
+    short?: string
+  }
   /**
    * A second, plain action after the fix (e.g. "Add to library" beside "Use wexme 1/4″ 1F"):
    * shown only with a `fix`, on a non-error message.
@@ -525,14 +536,7 @@ export function Field({
                             {primary.fix.label}
                           </Button>
                         ) : (
-                          <Button
-                            size="sm"
-                            variant="primary"
-                            icon={primary.fix.icon ?? <Icon name="check" />}
-                            onClick={primary.fix.onApply}
-                          >
-                            {primary.fix.label}
-                          </Button>
+                          <FixButton fix={primary.fix} />
                         )
                       ) : null}
                       {primary.fix && primary.alternative && primary.severity !== 'error' ? (
@@ -620,6 +624,22 @@ export function Field({
       </div>
     </>
   )
+}
+
+/** A warning's or note's fix: the suggested action (primary, a check); DF897: its short label. */
+function FixButton({ fix }: { fix: NonNullable<FieldMessage['fix']> }): React.JSX.Element {
+  const button = (
+    <Button
+      size="sm"
+      variant="primary"
+      icon={fix.icon ?? <Icon name="check" />}
+      onClick={fix.onApply}
+      {...(fix.short === undefined ? {} : { 'aria-label': fix.label })}
+    >
+      {fix.short ?? fix.label}
+    </Button>
+  )
+  return fix.short === undefined ? button : <Tooltip content={fix.label}>{button}</Tooltip>
 }
 
 /**

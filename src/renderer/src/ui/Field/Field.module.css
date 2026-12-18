@@ -35,13 +35,6 @@
     opacity var(--motion-slow);
 }
 
-/* a label that wraps runs on beside the support area, so the support area stays tucked under the
-   input (DF27); without a support area the label keeps one row (no empty gap track) */
-.field:has(> .support) > .label {
-  grid-row: 1 / span 2;
-  align-self: start;
-}
-
 /* (i): the info icon, a 24 × 24 px hit area centred on the label's line, no box; not a Tab stop */
 .info {
   display: inline-grid;
@@ -345,22 +338,20 @@
   font-size: var(--text-sm);
 }
 
-/* support area: pulled out from under the input (no top corners, inset from its rounding, a small
-   shadow from the input), slides in with --motion-base */
+/* support area (DF897): in the property grid a compact row under the whole field, from the label
+   column's edge to the value's end, so a note and its fix ("Entered · recommended 1.445 mm" and
+   Use) keep one line instead of wrapping in the value column; a 2 px rail in the tier's colour,
+   no box. A narrow field list (label above, the container rule below) keeps the box pulled out
+   from under the input. Slides in with --motion-base */
 .support {
-  grid-column: 3;
+  grid-column: 1 / -1;
   grid-row: 2;
   display: grid;
   gap: 1px;
-  margin: -5px var(--radius-sm) 0;
-  padding: 5px 8px 4px 10px;
-  border: 1px solid var(--border);
-  border-top: 0;
-  border-radius: 0 0 var(--radius-sm) var(--radius-sm);
-  background: var(--bg-chrome);
-  box-shadow:
-    inset 2px 0 0 var(--border),
-    inset 0 7px 6px -6px rgb(0 0 0 / 0.22);
+  margin: -2px 0 0;
+  padding: 1px 0 1px 8px;
+  border-radius: 0 var(--radius-xs) var(--radius-xs) 0;
+  box-shadow: inset 2px 0 0 var(--border);
   transform-origin: top;
   animation: pull var(--motion-base) var(--ease-emphasized);
   transition:
@@ -375,36 +366,31 @@
   grid-column: 1 / -1;
   grid-row: auto;
   margin: 0;
-  border-top: 1px solid var(--border);
+  padding: 5px 8px 4px 10px;
+  border: 1px solid var(--border);
   border-radius: var(--radius-sm);
+  background: var(--bg-chrome);
   animation: none;
 }
 
 .support[data-tier='soft'] {
-  box-shadow:
-    inset 2px 0 0 var(--border-control),
-    inset 0 7px 6px -6px rgb(0 0 0 / 0.22);
+  box-shadow: inset 2px 0 0 var(--border-control);
 }
 
 .support[data-tier='hard'] {
   background: var(--warning-subtle);
-  box-shadow:
-    inset 2px 0 0 var(--warning),
-    inset 0 7px 6px -6px rgb(0 0 0 / 0.22);
+  box-shadow: inset 2px 0 0 var(--warning);
 }
 
 .support[data-tier='error'] {
   background: color-mix(in oklab, var(--danger) 7%, var(--bg-chrome));
-  box-shadow:
-    inset 2px 0 0 var(--danger),
-    inset 0 7px 6px -6px rgb(0 0 0 / 0.22);
+  box-shadow: inset 2px 0 0 var(--danger);
 }
 
 .field[data-readonly] .support {
   opacity: 0.6;
   background: transparent;
   border-style: dashed;
-  box-shadow: inset 0 7px 6px -6px rgb(0 0 0 / 0.12);
 }
 
 @keyframes pull {
@@ -572,8 +558,7 @@
   .field {
     grid-template-columns: auto minmax(0, 1fr);
   }
-  .label,
-  .field:has(> .support) > .label {
+  .label {
     grid-column: 1 / -1;
     grid-row: 1;
   }
@@ -588,6 +573,40 @@
   .support {
     grid-column: 2;
     grid-row: 3;
+  }
+  /* the support area pulled out from under the input: no top corners, inset from its rounding,
+     a small shadow from it */
+  .support:not([data-hosted]) {
+    margin: -5px var(--radius-sm) 0;
+    padding: 5px 8px 4px 10px;
+    border: 1px solid var(--border);
+    border-top: 0;
+    border-radius: 0 0 var(--radius-sm) var(--radius-sm);
+    background: var(--bg-chrome);
+    box-shadow:
+      inset 2px 0 0 var(--border),
+      inset 0 7px 6px -6px rgb(0 0 0 / 0.22);
+  }
+  .support:not([data-hosted])[data-tier='soft'] {
+    box-shadow:
+      inset 2px 0 0 var(--border-control),
+      inset 0 7px 6px -6px rgb(0 0 0 / 0.22);
+  }
+  .support:not([data-hosted])[data-tier='hard'] {
+    background: var(--warning-subtle);
+    box-shadow:
+      inset 2px 0 0 var(--warning),
+      inset 0 7px 6px -6px rgb(0 0 0 / 0.22);
+  }
+  .support:not([data-hosted])[data-tier='error'] {
+    background: color-mix(in oklab, var(--danger) 7%, var(--bg-chrome));
+    box-shadow:
+      inset 2px 0 0 var(--danger),
+      inset 0 7px 6px -6px rgb(0 0 0 / 0.22);
+  }
+  .field[data-readonly] .support:not([data-hosted]) {
+    background: transparent;
+    box-shadow: inset 0 7px 6px -6px rgb(0 0 0 / 0.12);
   }
   /* without a lock the input and its support area start at the label's edge (no empty lock
      column indenting them by the column gap) */

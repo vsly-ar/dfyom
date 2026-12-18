@@ -101,7 +101,10 @@ export function FeedField({
           id: 'source',
           severity: 'note',
           text: t.entered(recommended),
-          ...(readOnly ? {} : { fix: { label: t.useRecommended(recommended), onApply: clear } }),
+          // DF897: the text names the value, so the button says "Use" (its name the full label)
+          ...(readOnly
+            ? {}
+            : { fix: { label: t.useRecommended(recommended), short: t.use, onApply: clear } }),
         }
       : {
           id: 'source',
@@ -127,7 +130,12 @@ export function FeedField({
       : host < 0
         ? [...fromFindings, note]
         : [
-            ...fromFindings.map((m, i) => (i === host ? { ...m, fix: note.fix! } : m)),
+            // the way back on a warning names its value ("Use 1.445 mm"): no short label there
+            ...fromFindings.map((m, i) =>
+              i === host
+                ? { ...m, fix: { label: note.fix!.label, onApply: note.fix!.onApply } }
+                : m,
+            ),
             { id: note.id, severity: note.severity, text: note.text },
           ]
   const lock = resolved?.lock
