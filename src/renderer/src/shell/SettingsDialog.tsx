@@ -1,9 +1,9 @@
 // Settings dialog: theme (Light / Dark / System), reduced motion, "Allow local agents to connect",
 // the default placement anchor of new pockets and profiles (task F2), the snap grid per unit
-// system (task U3), the jog hotkey style and "Ask again" for the skipped homing confirmations
-// (DF88). Hardening DF248: with a project open, a first group Project holds its own settings
+// system (task U3), "Ask again" for the skipped homing confirmations (DF88); hardening DF677:
+// Hotkeys, the jog hotkey style (with Custom) and the app hotkeys (`HotkeysSettings.tsx`). Hardening DF248: with a project open, a first group Project holds its own settings
 // (`project.settings.update`, one undo step, saved with the project): "Mark as cut after a run".
-// The rows are grouped (Appearance, Editing, Run, Agents) with the inspectors' group
+// The rows are grouped (Appearance, Editing, Run, Hotkeys, Agents) with the inspectors' group
 // header style (DF110 S6, docs/conventions/inspector-layout.md#group-header-style).
 // Changes apply at once to every window and persist (main's settings store). Each setting explains
 // itself in a help tip behind its (i), More › to the App settings article (DF229 HL7).
@@ -40,6 +40,7 @@ import type { HelpTip } from '../ui/info/help-tip'
 import styles from './AppShell.module.css'
 import { marksCutAfterRun } from '../../../core/project/document'
 import { useCall } from './hooks'
+import { HotkeyRows } from './HotkeysSettings'
 import { useReplica, useSettings, useShell, useUi } from './ShellContext'
 
 const m = shellMessages.settingsDialog
@@ -257,21 +258,6 @@ export function SettingsDialog(): React.JSX.Element {
           </div>
         </InspectorGroup>
         <InspectorGroup title={m.groups.run} className={styles['settingsGroup']}>
-          <ValueRow label={m.jogKeys} infoId={hint('jogKeys')} tip={tips.jogKeys} fill>
-            <Select<string>
-              aria-label={m.jogKeys}
-              aria-describedby={hint('jogKeys')}
-              options={[
-                ...JOG_KEY_STYLES.map((s) => ({ value: s, label: m.jogKeyStyles[s] })),
-                { value: 'custom', label: m.jogKeysCustom, disabled: true },
-              ]}
-              value={settings.jogKeys}
-              onValueChange={(v) => {
-                const style = JOG_KEY_STYLES.find((s) => s === v)
-                if (style !== undefined) update({ jogKeys: style })
-              }}
-            />
-          </ValueRow>
           <ValueRow label={m.homeConfirm} infoId={hint('home')} tip={homeTip}>
             <Button
               disabled={settings.skipHomeConfirm.length === 0}
@@ -349,6 +335,27 @@ export function SettingsDialog(): React.JSX.Element {
               onValueChange={(v) => update({ bedMapMaxAge: Number(v) })}
             />
           </ValueRow>
+        </InspectorGroup>
+        {/* DF677: the jog keys and the app hotkeys (docs/conventions/ui.md#app-hotkeys-df677) */}
+        <InspectorGroup
+          title={m.groups.hotkeys}
+          className={styles['settingsGroup']}
+          info={tips.hotkeys}
+          data-help-article={tipArticle(tips.hotkeys)}
+        >
+          <ValueRow label={m.jogKeys} infoId={hint('jogKeys')} tip={tips.jogKeys} fill>
+            <Select<string>
+              aria-label={m.jogKeys}
+              aria-describedby={hint('jogKeys')}
+              options={JOG_KEY_STYLES.map((s) => ({ value: s, label: m.jogKeyStyles[s] }))}
+              value={settings.jogKeys}
+              onValueChange={(v) => {
+                const style = JOG_KEY_STYLES.find((s) => s === v)
+                if (style !== undefined) update({ jogKeys: style })
+              }}
+            />
+          </ValueRow>
+          <HotkeyRows custom={settings.jogKeys === 'custom'} />
         </InspectorGroup>
         <InspectorGroup title={m.groups.agents} className={styles['settingsGroup']}>
           <SwitchRow

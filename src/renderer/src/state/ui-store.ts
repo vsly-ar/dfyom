@@ -158,6 +158,23 @@ export interface UiState {
   readonly dockRequest: { readonly action: 'toggle' | 'maximise'; readonly seq: number } | null
   requestDock(action: 'toggle' | 'maximise'): void
   /**
+   * Hardening DF677: the jog overlay (`Ctrl/Cmd+J` in every mode, View › Jog), a floating panel
+   * with the jog pad (docs/conventions/ui.md#jog-overlay-df677).
+   */
+  readonly jogOverlayOpen: boolean
+  setJogOverlayOpen(open: boolean): void
+  /**
+   * DF677: a hotkey whose button is disabled or not shown says why in a short notice (`seq` makes
+   * a repeat a new notice); null: none.
+   */
+  readonly hotkeyNotice: {
+    readonly action: string
+    readonly text: string
+    readonly seq: number
+  } | null
+  notifyHotkey(action: string, text: string): void
+  dismissHotkeyNotice(): void
+  /**
    * QoL DF368: a keyboard or menu action the shown mode runs (Add…, Duplicate, Generate, Export);
    * `seq` makes a repeat a new request.
    */
@@ -479,6 +496,12 @@ export function createUiStore(initial: Partial<Pick<UiState, 'mode'>> = {}): UiS
     dockRequest: null,
     requestDock: (action) =>
       set((s) => ({ dockRequest: { action, seq: (s.dockRequest?.seq ?? 0) + 1 } })),
+    jogOverlayOpen: false,
+    setJogOverlayOpen: (jogOverlayOpen) => set({ jogOverlayOpen }),
+    hotkeyNotice: null,
+    notifyHotkey: (action, text) =>
+      set((s) => ({ hotkeyNotice: { action, text, seq: (s.hotkeyNotice?.seq ?? 0) + 1 } })),
+    dismissHotkeyNotice: () => set({ hotkeyNotice: null }),
     actionRequest: null,
     requestAction: (action) =>
       set((s) => ({

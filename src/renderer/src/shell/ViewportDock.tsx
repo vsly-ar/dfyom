@@ -98,7 +98,8 @@ import {
 } from './dock-layout'
 import { useMediaQuery } from './hooks'
 import { useShell, useUi } from './ShellContext'
-import { REGION_ATTR, shortcutLabel } from './shortcuts'
+import { REGION_ATTR } from './shortcuts'
+import { useHotkey } from './app-hotkeys'
 import styles from './ViewportDock.module.css'
 
 const m = shellMessages.dock
@@ -339,6 +340,8 @@ export function ViewportDock({
 
   const rootRef = useRef<HTMLElement>(null)
   const dockId = useId()
+  // DF677: the dock's key as chosen in Settings › Hotkeys
+  const toggleKey = useHotkey('dock')
   const labelOf = (id: string): string => tabs.find((t) => t.id === id)?.label ?? id
 
   // RL6: the dock's width (rem) decides which panes fold; 0 until measured (nothing folds)
@@ -1019,16 +1022,16 @@ export function ViewportDock({
         )
       })}
       {splitButton(v)}
+      {/* DF677: no key (Ctrl/Cmd+Shift+J is the dock's, Ctrl/Cmd+J the jog overlay's) */}
       <IconButton
         label={m.maximise}
-        shortcut={shortcutLabel('J', { shift: true })}
         pressed={maximised}
         icon={<Icon name={maximised ? 'restore' : 'maximise'} />}
         onClick={() => change(toggleMaximised)}
       />
       <IconButton
         label={m.toggle}
-        shortcut={shortcutLabel('J')}
+        shortcut={toggleKey.shortcut}
         aria-expanded={!collapsed}
         aria-controls={dockId}
         icon={<Icon name="chevron-down" className={styles['chevron']} />}

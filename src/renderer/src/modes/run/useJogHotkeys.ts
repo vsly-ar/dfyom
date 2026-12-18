@@ -9,12 +9,12 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ProjectDoc } from '../../../../core/project/document'
 import { useSettings } from '../../shell/ShellContext'
-import { endsPress, jogKeyOf, jogTargetAllowed } from './jog-keys'
+import { endsPress, jogKeyOf, jogTargetAllowed, type JogKeySet } from './jog-keys'
+import { useJogKeySet } from './useJogKeySet'
 import { createJogPress, type JogPressHandlers } from './jog-press'
 import { useJogControls, type JogControls } from './JogPad'
 import { isEditableTarget } from '../../shell/shortcuts'
 import { activeJob, goToOpenGate, isConnected, runGates, type GoToOptions } from './machine-state'
-import type { JogKeyStyle } from '../../../../shared/settings'
 import type { RunStatus } from '../../../../core/run/service'
 import { useRun, useRunStore } from './run-store'
 import { useJogGuardSync } from './useJogGuardSync'
@@ -88,7 +88,7 @@ export function jobAllowsJog(status: RunStatus): boolean {
  * Whether jog hotkeys may jog now: connected, no run job or at a tool-change wait (DF612), the jog
  * gate open (Idle or Jog, as the jog pads).
  */
-export function jogHotkeysActive(status: RunStatus, style: JogKeyStyle): boolean {
+export function jogHotkeysActive(status: RunStatus, style: JogKeySet): boolean {
   return (
     style !== 'off' &&
     isConnected(status) &&
@@ -102,8 +102,13 @@ export function jogHotkeysActive(status: RunStatus, style: JogKeyStyle): boolean
  * wait); `jogging` says whether the machine jogs now.
  */
 export function useJogHotkeyListener(opts: {
-  style: JogKeyStyle
+  style: JogKeySet
   active: boolean
+  /**
+   * DF677: the jog overlay outside Run mode: keys jog only with the focus inside this element (in
+   * Design and Plan the letters are their own keys); absent: anywhere (Run mode).
+   */
+  within?: () => Element | null
   /** Connected without a run job or at a tool-change wait: Escape may stop a jog. */
   canStop: boolean
   jogging: boolean
@@ -136,6 +141,12 @@ export function useJogHotkeyListener(opts: {
         return
       }
       const pressed = press.active()
+      // DF677: a modifier pressed after a jog key (Shift, Z− in the videogame style, then Ctrl/Cmd
+      // for Ctrl/Cmd+Shift+J) drops the press: inside the delay it never jogs, a hold stops
+      if (pressed !== undefined && (e.ctrlKey || e.metaKey || e.altKey)) {
+        press.abort()
+        return
+      }
       if (pressed !== undefined && e.code === pressed.id) {
         // auto-repeat of the held key: nothing new, and no button press or page scroll
         e.preventDefault()
@@ -144,6 +155,12 @@ export function useJogHotkeyListener(opts: {
       if (!o.active || e.repeat) return
       const key = jogKeyOf(e, o.style)
       if (key === undefined || !jogTargetAllowed(e.target, key.code)) return
+      const within = o.within?.()
+      if (
+        o.within !== undefined &&
+        (within == null || !(e.target instanceof Node) || !within.contains(e.target))
+      )
+        return
       e.preventDefault()
       press.press(key.code, key.axis, key.sign)
     }
@@ -182,7 +199,7 @@ export function useJogHotkeyListener(opts: {
  * keeps the jog guard's setup current (DF133 RW3). No key bypasses the guard.
  */
 export function JogHotkeys({ doc }: { doc: ProjectDoc | undefined }): null {
-  const style = useSettings((s) => s.settings.jogKeys)
+  const style = useJogKeySet()
   const status = useRun((s) => s.status)
   const controls = useJogControls(doc)
   // DF128: off while the Go to dialog is open, wherever the focus is (run-goto.md#keyboard);

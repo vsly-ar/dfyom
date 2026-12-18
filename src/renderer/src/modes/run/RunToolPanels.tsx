@@ -37,7 +37,7 @@ import styles from './Run.module.css'
 const m = runMessages.navigator
 
 /** Manual control (no plan, DF31), as the navigator chooses it: the chosen plan, else the first. */
-function useManual(doc: ProjectDoc | undefined): boolean {
+export function useManualControl(doc: ProjectDoc | undefined): boolean {
   const planId = useRun((s) => s.planId)
   const plans = doc === undefined ? [] : runnablePlans(doc)
   const chosen =
@@ -68,7 +68,7 @@ export function ProbingPanel({ doc }: { doc: ProjectDoc | undefined }): React.JS
   const lastScratch = useRun((s) => s.lastScratch)
   const units = useRunUnits(doc)
   const plate = usePlateThickness(doc)
-  const manual = useManual(doc)
+  const manual = useManualControl(doc)
   const trace = useTraceOutline(doc)
   const base = useId()
   const gates = runGates(status, { planChosen: !manual })
@@ -220,7 +220,7 @@ export function ProbingPanel({ doc }: { doc: ProjectDoc | undefined }): React.JS
 export function CalibrationPanel({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element {
   const a = useRunStore().getState()
   const status = useRun((s) => s.status)
-  const manual = useManual(doc)
+  const manual = useManualControl(doc)
   const gate = !isConnected(status)
     ? runMessages.why.notConnected
     : activeJob(status) !== undefined

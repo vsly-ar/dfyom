@@ -1,11 +1,15 @@
-// The keyboard shortcut list (`?`, Help → Keyboard shortcuts; ui.md#accessibility).
+// The keyboard shortcut list (`?`, Help → Keyboard shortcuts; ui.md#accessibility). Hardening
+// DF677: the Dock and Machine keys are the ones chosen in Settings › Hotkeys.
 // Doc: docs/conventions/ui.md#keyboard-shortcuts
-import type { JogKeyStyle } from '../../../shared/settings'
+import { chordLabel, type Chord, type HotkeyId } from '../../../shared/hotkeys'
 import { projectMessages } from '../messages/project'
-import { JOG_KEY_LABELS } from '../modes/run/jog-keys'
+import { runMessages } from '../messages/run'
+import { jogKeyLabels, type JogKeySet } from '../modes/run/jog-keys'
+import { useJogKeySet } from '../modes/run/useJogKeySet'
+import { useHotkeyChords } from './app-hotkeys'
 import { Button, Dialog, DialogClose } from '../ui'
 import styles from './AppShell.module.css'
-import { useSettings, useUi } from './ShellContext'
+import { useUi } from './ShellContext'
 import { APPLY_SHORTCUT, IS_MAC, shortcutLabel } from './shortcuts'
 
 const m = projectMessages.shortcuts
@@ -41,9 +45,6 @@ export const SHORTCUTS: readonly { group: keyof typeof m.groups; items: [string,
     group: 'modes',
     items: [
       [`${shortcutLabel('1')} ${shortcutLabel('2')} ${shortcutLabel('3')}`, m.what.modes],
-      // DF228 RL1 (docs/modes/run-layout.md#34-splitter-keys-double-click)
-      [shortcutLabel('J'), m.what.dock],
-      [shortcutLabel('J', { shift: true }), m.what.dockMaximise],
       ['F6', m.what.regions],
       ['?', m.what.list],
     ],
@@ -114,19 +115,52 @@ export const SHORTCUTS: readonly { group: keyof typeof m.groups; items: [string,
 ]
 
 /** DF88: the chosen jog hotkey style's keys and Escape (docs/conventions/ui.md#jog-hotkeys). */
-export function jogShortcuts(style: JogKeyStyle): [string, string][] {
+export function jogShortcuts(style: JogKeySet): [string, string][] {
   const keys: [string, string][] =
     style === 'off'
       ? [['–', m.what.jogOff]]
-      : JOG_KEY_LABELS[style].map(([dir, key]) => [key, m.what.jog(dir)])
+      : jogKeyLabels(style).map(([dir, key]) => [key, m.what.jog(dir)])
   return [...keys, ['Esc', m.what.stopJog], ['G', m.what.goTo]]
+}
+
+/**
+ * Hardening DF677: the app hotkeys with their chosen keys (Settings › Hotkeys): the dock among the
+ * panels, the machine keys in their own group with Pause (`Esc`, fixed).
+ */
+export function hotkeyShortcuts(chords: Readonly<Record<HotkeyId, Chord>>): {
+  readonly dock: [string, string]
+  readonly machine: [string, string][]
+} {
+  const key = (id: HotkeyId) => chordLabel(chords[id], IS_MAC)
+  return {
+    // DF228 RL1 (docs/modes/run-layout.md#34-splitter-keys-double-click)
+    dock: [key('dock'), m.what.dock],
+    machine: [
+      [key('jog'), m.what.jogOverlay],
+      [key('start'), m.what.startRun],
+      [runMessages.controls.feedHoldShortcut, m.what.pause],
+      [key('stop'), m.what.stopMachine],
+      [key('goToZero'), m.what.goToZero],
+      [key('probeZ'), m.what.probeZ],
+      [key('home'), m.what.home],
+    ],
+  }
 }
 
 export function ShortcutsDialog(): React.JSX.Element {
   const open = useUi((s) => s.shortcutsOpen)
   const setOpen = useUi((s) => s.setShortcutsOpen)
-  const jogKeys = useSettings((s) => s.settings.jogKeys)
-  const groups = [...SHORTCUTS, { group: 'runJog' as const, items: jogShortcuts(jogKeys) }]
+  const jogKeys = useJogKeySet()
+  const hotkeys = hotkeyShortcuts(useHotkeyChords())
+  const groups = [
+    ...SHORTCUTS.map((g) =>
+      g.group === 'modes'
+        ? { ...g, items: [...g.items.slice(0, 1), hotkeys.dock, ...g.items.slice(1)] }
+        : g,
+    ),
+    { group: 'machine' as const, items: hotkeys.machine },
+    { group: 'runJog' as const, items: jogShortcuts(jogKeys) },
+  ]
   return (
     <Dialog
       open={open}

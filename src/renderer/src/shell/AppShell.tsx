@@ -39,6 +39,8 @@ import { ToolbarOverflow } from './ToolbarOverflow'
 import { ProjectDialogs } from './project/ProjectDialogs'
 import { ShellViewport } from './ShellViewport'
 import { ShortcutsDialog } from './ShortcutsDialog'
+import { HotkeyNotice } from './HotkeyNotice'
+import { JogOverlay } from '../modes/run/JogOverlay'
 import { ConnectAgentDialog } from './ConnectAgentDialog'
 import { useAppCommands } from './useAppCommands'
 import { useProjectView } from './useProjectView'
@@ -377,6 +379,9 @@ export function AppShell(): React.JSX.Element {
         <CloseProjectDialog />
         <ProjectDialogs />
         <ShortcutsDialog />
+        {/* DF677: Ctrl/Cmd+J's jog overlay over any mode, and a hotkey's notice */}
+        <JogOverlay doc={doc} />
+        <HotkeyNotice />
         <ConnectAgentDialog />
         <ModeDialogs mode={mode} doc={doc} />
         {/* DF356: an undo or redo that changed another mode says which, with Show (mounted only

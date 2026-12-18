@@ -443,3 +443,81 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+/* Hardening DF677: Settings › Hotkeys (HotkeysSettings.tsx): caption | key | Record | Reset, in
+   the value rows' label column; a refusal or conflict under the row, at its end */
+.hotkeyRows {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.hotkeyRow {
+  display: grid;
+  grid-template-columns: calc(var(--setting-label-width) + 26px) minmax(5rem, 1fr) auto auto;
+  column-gap: var(--space-2);
+  row-gap: var(--space-1);
+  align-items: center;
+  min-height: var(--control-md);
+}
+
+.hotkeyKey {
+  justify-self: start;
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-chrome);
+  font: var(--text-xs) / var(--lh-xs) var(--font-mono);
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.hotkeyKey[data-recording] {
+  border-color: var(--accent-border);
+  background: var(--accent-subtle);
+}
+
+.hotkeyOffer {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.hotkeyResetAll {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: var(--space-1);
+}
+
+/* DF677: a hotkey's notice (shell/HotkeyNotice.tsx): above the status bar, centred */
+.hotkeyNotice {
+  position: fixed;
+  z-index: var(--z-toast);
+  inset-block-end: 2.25rem;
+  inset-inline-start: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  max-width: min(32rem, calc(100% - 2 * var(--space-4)));
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-3);
+  font-size: var(--text-sm);
+  animation: hotkey-notice-in var(--motion-fast) var(--ease-standard);
+}
+
+.hotkeyNotice strong {
+  font-weight: var(--weight-bold);
+  white-space: nowrap;
+}
+
+@keyframes hotkey-notice-in {
+  from {
+    opacity: 0;
+  }
+}

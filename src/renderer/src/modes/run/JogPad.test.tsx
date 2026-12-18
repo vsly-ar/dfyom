@@ -3,7 +3,7 @@
 import { act, fireEvent, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { closedStatus, type RunStatus } from '../../../../core/run/service'
-import type { JogKeyStyle } from '../../../../shared/settings'
+import type { JogKeySet } from './jog-keys'
 import { readFileSync } from 'node:fs'
 import { cssRule } from '../../test/css'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
@@ -240,12 +240,7 @@ describe('JogPad', () => {
   })
 })
 
-function Hotkeys(props: {
-  style: JogKeyStyle
-  c: JogControls
-  active?: boolean
-  jogging?: boolean
-}) {
+function Hotkeys(props: { style: JogKeySet; c: JogControls; active?: boolean; jogging?: boolean }) {
   useJogHotkeyListener({
     style: props.style,
     active: props.active ?? true,

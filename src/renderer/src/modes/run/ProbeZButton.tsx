@@ -33,6 +33,7 @@ import { useRetractAsk, useVirtualTouch } from './ProbeInput'
 import { probeTouching } from './probe-check'
 import { probeViews, RUN_INFO } from './runInfoViews'
 import styles from './Run.module.css'
+import { useHotkey } from '../../shell/app-hotkeys'
 
 const m = runMessages.probe
 
@@ -77,6 +78,8 @@ export function ProbeZButton({
   const [open, setOpen] = useState(false)
   const retractAsk = useRetractAsk(doc)
   const slot = useInfoSlotHost()
+  // DF677: Alt+P presses it (focuses the inline one of a dialog), shell/app-hotkeys.ts
+  const hotkey = useHotkey('probeZ')
   if (thickness === undefined) return null
   if (inline)
     return (
@@ -89,6 +92,7 @@ export function ProbeZButton({
         busy={busy}
         onProbe={onProbe}
         retractAsk={retractAsk}
+        hotkey={hotkey.attrs}
         {...(touch === undefined ? {} : { shared: touch })}
       />
     )
@@ -99,15 +103,18 @@ export function ProbeZButton({
   return (
     <>
       <div className={styles['buttons']}>
-        <Button
-          size="lg"
-          icon={<Icon name="probe" />}
-          disabled={disabled}
-          {...(why === undefined ? {} : { 'aria-describedby': why })}
-          onClick={() => setOpen(true)}
-        >
-          {m.button}
-        </Button>
+        <Tooltip content={m.button} shortcut={hotkey.shortcut}>
+          <Button
+            size="lg"
+            icon={<Icon name="probe" />}
+            disabled={disabled}
+            {...(why === undefined ? {} : { 'aria-describedby': why })}
+            {...hotkey.attrs}
+            onClick={() => setOpen(true)}
+          >
+            {m.button}
+          </Button>
+        </Tooltip>
       </div>
       {hint ? (
         <>
@@ -339,7 +346,10 @@ function InlineProbeZ({
   onProbe,
   retractAsk,
   shared,
+  hotkey,
 }: {
+  /** DF677: the hotkey's marks (`data-hotkey`, `aria-keyshortcuts`). */
+  hotkey: { readonly 'data-hotkey': string; readonly 'aria-keyshortcuts': string }
   thickness: number
   units: UnitSystem
   surface: string | undefined
@@ -382,6 +392,7 @@ function InlineProbeZ({
           icon={<Icon name="probe" />}
           disabled={disabled}
           {...(why === undefined ? {} : { 'aria-describedby': why })}
+          {...hotkey}
           onClick={() => {
             touch.reset()
             onProbe(thickness)

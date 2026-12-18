@@ -2,6 +2,7 @@
 // sentences as functions with typed params). Doc: docs/conventions/ui.md#internationalization
 import type { AppMode } from '../../../core/modes'
 import type { UnitSystem } from '../../../core/project/document'
+import type { HotkeyId, JogDir } from '../../../shared/hotkeys'
 import type { ThemeSetting } from '../../../shared/settings'
 import type { HelpTip } from '../ui/info/help-tip'
 
@@ -182,6 +183,89 @@ export const shellMessages = {
     close: 'Close',
   },
 
+  /** Hardening DF677: app hotkeys (docs/conventions/ui.md#app-hotkeys-df677). */
+  hotkeys: {
+    actions: {
+      jog: 'Jog',
+      dock: 'Dock',
+      start: 'Start run',
+      stop: 'Stop',
+      goToZero: 'Go to work zero',
+      probeZ: 'Probe Z',
+      home: 'Home',
+    } satisfies Record<HotkeyId, string>,
+    jogDirs: {
+      'x-': 'Jog X−',
+      'x+': 'Jog X+',
+      'y-': 'Jog Y−',
+      'y+': 'Jog Y+',
+      'z-': 'Jog Z−',
+      'z+': 'Jog Z+',
+    } satisfies Record<JogDir, string>,
+    /** The notice of a key whose button is nowhere in the window. */
+    notShown: 'Not shown',
+    /** The notice of a key whose button is disabled without a stated reason. */
+    unavailable: 'Not available now',
+    record: 'Record',
+    recordName: (action: string) => `Record a key for ${action}`,
+    recording: 'Press a key',
+    reset: 'Reset',
+    resetName: (action: string) => `Reset ${action} to its default key`,
+    resetAll: 'Reset all',
+    swap: 'Swap',
+    cancel: 'Cancel',
+    /** Short refusals and conflicts beside the recorded key. */
+    problems: {
+      modifier: 'Needs Ctrl/Cmd or Alt',
+      jogModifier: 'One key, no modifier',
+      shift: 'No Shift on a machine key',
+      reserved: (what: string) => `Taken: ${what}`,
+      inUse: (other: string) => `In use: ${other}`,
+    },
+    /** The names of reserved keys (src/shared/hotkeys.ts RESERVED_CHORDS, RESERVED_JOG_CODES). */
+    reserved: {
+      selectAll: 'Select all',
+      copy: 'Copy',
+      paste: 'Paste',
+      cut: 'Cut',
+      undo: 'Undo',
+      redo: 'Redo',
+      quit: 'Quit',
+      closeWindow: 'Close window',
+      hide: 'Hide',
+      minimise: 'Minimise',
+      reload: 'Reload',
+      find: 'Find',
+      newProject: 'New project',
+      openProject: 'Open project',
+      save: 'Save',
+      saveAs: 'Save as',
+      importFile: 'Import',
+      settings: 'Settings',
+      modes: 'Modes',
+      canvasFit: 'Fit',
+      canvasZoom: 'Zoom',
+      duplicate: 'Duplicate',
+      add: 'Add',
+      generate: 'Generate toolpaths',
+      exportGcode: 'Export gCode',
+      openLibrary: 'Library',
+      openShapeEditor: 'Shape Editor',
+      apply: 'Apply',
+      back: 'Back',
+      forward: 'Forward',
+      move: 'Move up or down',
+      system: 'System',
+      escape: 'Stop jog',
+      commit: 'Confirm',
+      help: 'Help',
+      regions: 'Next region',
+      goTo: 'Go to',
+      coordinates: 'Coordinates',
+      rowMenu: 'Row menu',
+    } as Readonly<Record<string, string>>,
+  },
+
   settingsDialog: {
     title: 'Settings',
     description: 'Settings apply to every window and are kept for the next start.',
@@ -190,6 +274,8 @@ export const shellMessages = {
       editing: 'Editing',
       run: 'Run',
       agents: 'Agents',
+      /** Hardening DF677 (docs/conventions/ui.md#app-hotkeys-df677). */
+      hotkeys: 'Hotkeys',
       /** Hardening DF248: the open project's own settings, saved with it. */
       project: 'Project',
     },
@@ -218,9 +304,9 @@ export const shellMessages = {
       game: 'Videogame (WASD, Shift/Space for Z)',
       gsender: 'gSender (Shift+arrows, Shift+Page Up/Down)',
       arrows: "Arrow keys (/ and ' for Z)",
+      custom: 'Custom',
       off: 'Off',
     },
-    jogKeysCustom: 'Custom (coming later)',
     homeConfirm: 'Homing confirmation',
     homeConfirmReset: 'Ask again for every machine',
     /** DF129 RC4 (docs/modes/run-recovery.md#auto-reconnect). */
@@ -273,9 +359,15 @@ export const shellMessages = {
         more: settingsAt('snap-grid'),
       },
       jogKeys: {
-        what: 'Keys that [[jog]] the machine in Run mode while connected and no run is going.',
-        why: 'A short press jogs one step, holding jogs until released; Escape stops a jog.',
+        what: 'Keys that [[jog]] the machine in Run and in the jog panel.',
+        why: 'A short press jogs one step, holding jogs until released; Escape stops. Custom: one key each.',
         more: settingsAt('jog-keys'),
+      },
+      /** DF677: Settings › Hotkeys. */
+      hotkeys: {
+        what: 'Keys for Jog, Start run, Stop, Go to work zero, Probe Z and Home.',
+        why: 'A key does what its button does, with its checks. Machine keys need Ctrl/Cmd or Alt, no Shift.',
+        more: settingsAt('hotkeys'),
       },
       autoReconnect: {
         what: 'After a connection lost during a run, DFYOM connects to the same machine again for up to 2 minutes.',

@@ -46,6 +46,7 @@ import {
 } from '../../ui'
 import { AlarmPanel, DoorPanel, LostConnectionWarning, ReconnectStatus } from './AlarmPanel'
 import { JogPad, useJogControls, useMachineJog } from './JogPad'
+import { useHotkey } from '../../shell/app-hotkeys'
 import { planLabel } from '../plan/model'
 import { useLibraryItems } from '../plan/usePlan'
 import {
@@ -327,6 +328,8 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
   const guardOff = useRun((s) => s.guardOff)
   const machineKey = useMachineJog(doc).key
   const skipHome = useSettings((s) => s.settings.skipHomeConfirm)
+  // DF677: Alt+H presses Home (shell/app-hotkeys.ts)
+  const homeKey = useHotkey('home')
   // DF143: an advanced user homes, unlocks and starts the spindle without confirmations
   const advanced = useSettings((s) => s.settings.advancedUser)
   const goToOptions = useGoToOptions()
@@ -774,21 +777,24 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
           {/* DF262: on an `H` build Home is a split button; its caret's menu homes one axis
               (DF173 G6: $HX, $HY, $HZ), with Home's gate and confirmation */}
           <span className={styles['split']}>
-            <Button
-              // the next step while GRBL's start-up lock holds (DF46): one primary in the panel
-              // DF134: also after a reset from a hard or soft limit (Home recommended over Unlock)
-              {...(needsHoming(status) || isResetAlarm(status)
-                ? { variant: 'primary' as const }
-                : {})}
-              icon={<Icon name="home" />}
-              disabled={gates.home !== null || busy('run.machine.home')}
-              {...(gates.home === null ? {} : { 'aria-describedby': ids.home })}
-              // a real machine not yet homed moves to its corner: confirmed once (run.md § Safety 3)
-              // DF88: unless "Don't ask again" was checked for this library machine
-              onClick={() => void askHome()}
-            >
-              {m.home}
-            </Button>
+            <Tooltip content={m.home} shortcut={homeKey.shortcut} side="top">
+              <Button
+                // the next step while GRBL's start-up lock holds (DF46): one primary in the panel
+                // DF134: also after a reset from a hard or soft limit (Home recommended over Unlock)
+                {...(needsHoming(status) || isResetAlarm(status)
+                  ? { variant: 'primary' as const }
+                  : {})}
+                icon={<Icon name="home" />}
+                disabled={gates.home !== null || busy('run.machine.home')}
+                {...(gates.home === null ? {} : { 'aria-describedby': ids.home })}
+                {...homeKey.attrs}
+                // a real machine not yet homed moves to its corner: confirmed once (run.md § Safety 3)
+                // DF88: unless "Don't ask again" was checked for this library machine
+                onClick={() => void askHome()}
+              >
+                {m.home}
+              </Button>
+            </Tooltip>
             {singleAxis ? (
               <HomeAxesMenu
                 disabled={gates.home !== null || busy('run.machine.home')}
@@ -986,7 +992,7 @@ function StoredWorkZero({
  * the homing row at the default size, always shown; its hint is the tooltip, and why it cannot go
  * is its description (the reason chip says the short word), no reserved line under it.
  */
-function GoToWorkZero({
+export function GoToWorkZero({
   status,
   units,
   options,
@@ -1022,11 +1028,13 @@ function GoToWorkZero({
         ? runMessages.controlTips.goToWorkZero(x!, y!, unit)
         : runMessages.controlTips.goToWorkZeroBare
   const zeroViews = useWorkZeroViews(gate === null)
+  // DF677: Alt+0 presses it (shell/app-hotkeys.ts)
+  const hotkey = useHotkey('goToZero')
   return (
     <>
       {/* RL4: icon only, so Home, Unlock, it and its (i) fit one row of the navigator (the row
           never wraps, DF385); the name is the tooltip's first line */}
-      <Tooltip content={m.goToWorkZero} line={line} side="top">
+      <Tooltip content={m.goToWorkZero} line={line} side="top" shortcut={hotkey.shortcut}>
         <Button
           icon={<Icon name="work-zero" />}
           className={styles['iconOnly']}
@@ -1034,6 +1042,7 @@ function GoToWorkZero({
           disabled={gate !== null}
           aria-describedby={whyId}
           data-go-zero=""
+          {...hotkey.attrs}
           onClick={onGoTo}
         />
       </Tooltip>

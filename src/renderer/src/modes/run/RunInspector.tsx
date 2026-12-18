@@ -42,6 +42,7 @@ import {
   TruncatedText,
 } from '../../ui'
 import { useShell } from '../../shell/ShellContext'
+import { useHotkey } from '../../shell/app-hotkeys'
 import { headOf } from './LaserHead'
 import { AirPassChip, AirPassEndNote } from './AirPass'
 import { AlignmentPanel } from './AlignmentPanel'
@@ -238,6 +239,7 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
   const setupId = useRun((s) => s.setupId)
   const startedHere = useRun((s) => s.startedHere)
   const file = useRun((s) => s.file)
+  const startKey = useHotkey('start')
   const startWhy = useId()
   const idleId = useId()
   const resetWhy = useId()
@@ -499,25 +501,34 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
 
           {startable ? (
             <>
-              <Button
-                size="lg"
-                variant="primary"
-                icon={<Icon name="run" />}
-                disabled={gates.start !== null || pending.includes('run.job.start')}
-                {...(gates.start === null
-                  ? {}
-                  : { 'aria-describedby': repeatsConnect && !ended ? idleId : startWhy })}
-                onClick={() =>
-                  // between setups, Start goes through the setup-change prompt (task E2)
-                  cutAfter !== undefined
-                    ? a.openCut(cutAfter.planId, cutAfter.setupId)
-                    : setupChange === undefined || file !== undefined
-                      ? a.setPreflightOpen(true)
-                      : a.setSetupChangeOpen(true)
-                }
+              <Tooltip
+                content={cutAfter === undefined ? m.startRun : runMessages.airPass.startCut}
+                shortcut={startKey.shortcut}
+                side="top"
               >
-                {cutAfter === undefined ? m.startRun : runMessages.airPass.startCut}
-              </Button>
+                <Button
+                  size="lg"
+                  variant="primary"
+                  icon={<Icon name="run" />}
+                  disabled={gates.start !== null || pending.includes('run.job.start')}
+                  {...(gates.start === null
+                    ? {}
+                    : { 'aria-describedby': repeatsConnect && !ended ? idleId : startWhy })}
+                  // DF677: Cmd/Ctrl+Enter presses it in Run while nothing waits to apply; it opens
+                  // Start run? (or the setup change), never starts by itself (HKQ2)
+                  {...startKey.attrs}
+                  onClick={() =>
+                    // between setups, Start goes through the setup-change prompt (task E2)
+                    cutAfter !== undefined
+                      ? a.openCut(cutAfter.planId, cutAfter.setupId)
+                      : setupChange === undefined || file !== undefined
+                        ? a.setPreflightOpen(true)
+                        : a.setSetupChangeOpen(true)
+                  }
+                >
+                  {cutAfter === undefined ? m.startRun : runMessages.airPass.startCut}
+                </Button>
+              </Tooltip>
               {resumable ? (
                 <Button
                   size="lg"
