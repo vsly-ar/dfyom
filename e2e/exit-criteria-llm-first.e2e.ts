@@ -484,7 +484,7 @@ test('v0.4-llm-first exit criteria through the UI: the enclosure base from its S
   const names = ['Bottom', 'Top'] as const
   const setupRow = (i: number) =>
     setups.getByRole('button', { name: new RegExp(`^${i + 1}\\. ${names[i]}`) })
-  const pickSetup = (i: number) => setupRow(i).click({ position: { x: 24, y: 12 } })
+  const pickSetup = (i: number) => setupRow(i).click({ position: { x: 64, y: 12 } })
   for (const i of [0, 1]) await expect(setupRow(i)).toBeVisible()
 
   const generate = async () => {

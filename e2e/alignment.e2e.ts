@@ -186,7 +186,7 @@ test('alignment phase 1: aids for the flipped setup, picking, the alignment step
   const setups = navigator.getByRole('list', { name: 'Setups in machining order' })
   const top = setups.getByRole('button', { name: /^1\. Top/ })
   const bottom = setups.getByRole('button', { name: /^2\. Bottom/ })
-  await top.click({ position: { x: 24, y: 12 } })
+  await top.click({ position: { x: 64, y: 12 } })
   const inspector = page.getByRole('complementary', { name: 'Inspector' })
   if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
   const aids = await openInspectorGroup(inspector, 'Alignment aids')
@@ -282,7 +282,7 @@ test('alignment phase 1: aids for the flipped setup, picking, the alignment step
   expect(pecked.some((l) => /(^|\s)G[23](\s|$)/.test(l))).toBe(false)
 
   // ── the Bottom aligns on them; one more point picked in the viewport ───────────────────────
-  await bottom.click({ position: { x: 24, y: 12 } })
+  await bottom.click({ position: { x: 64, y: 12 } })
   const list = inspector.getByRole('list', {
     name: 'Alignment points in the order the spindle visits them',
   })

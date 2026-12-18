@@ -539,6 +539,9 @@ export async function openDockTab(page: Page, name: string): Promise<Locator> {
 /** Opens the closed inspector accordion `title` ("Tool setup") in `scope`; returns its region. */
 export async function openInspectorGroup(scope: Locator, title: string): Promise<Locator> {
   const region = scope.getByRole('region', { name: title, exact: true })
+  // the group may be re-rendering (a library change just landed): wait for it, or the count
+  // below reads 0 and the accordion stays closed
+  await expect(region).toBeVisible()
   const toggle = region.locator(':scope > div > :is(h3, h4) > button[aria-expanded]')
   if ((await toggle.count()) > 0 && (await toggle.getAttribute('aria-expanded')) === 'false')
     await toggle.click()

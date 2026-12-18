@@ -116,7 +116,7 @@ test('setup inspector: toe clamps added and edited, the facing clears around the
   await page.getByRole('radio', { name: 'Plan' }).click()
   const navigator = page.getByRole('navigation', { name: 'Navigator' })
   const setups = navigator.getByRole('list', { name: 'Setups in machining order' })
-  await setups.getByRole('button', { name: /^Top G54/ }).click({ position: { x: 24, y: 12 } })
+  await setups.getByRole('button', { name: /^Top G54/ }).click({ position: { x: 64, y: 12 } })
   const inspector = page.getByRole('complementary', { name: 'Inspector' })
   if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
 
@@ -167,7 +167,7 @@ test('setup inspector: toe clamps added and edited, the facing clears around the
   await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 30_000 })
   // generating keeps the setup selected; select it again only if it is not
   if (!(await inspector.getByRole('heading', { name: 'Setup', exact: true }).isVisible()))
-    await setups.getByRole('button', { name: /^Top G54/ }).click({ position: { x: 24, y: 12 } })
+    await setups.getByRole('button', { name: /^Top G54/ }).click({ position: { x: 64, y: 12 } })
   const checks = inspector.getByRole('region', { name: 'Setup checks' })
   // design review R13: one grouped finding for the facing, naming both clamps
   await expect(checks).toContainText(/uncut under Toe clamp 1 \(.*\) and Toe clamp 2 \(/)
@@ -205,7 +205,7 @@ test('held pieces (W5): an outline without tabs comes loose under clamps, tape h
   await page.getByRole('radio', { name: 'Plan' }).click()
   const navigator = page.getByRole('navigation', { name: 'Navigator' })
   const setups = navigator.getByRole('list', { name: 'Setups in machining order' })
-  await setups.getByRole('button', { name: /^Top G54/ }).click({ position: { x: 24, y: 12 } })
+  await setups.getByRole('button', { name: /^Top G54/ }).click({ position: { x: 64, y: 12 } })
   const inspector = page.getByRole('complementary', { name: 'Inspector' })
   if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
   const section = inspector.getByRole('region', { name: /^Workholding/ })
@@ -291,9 +291,9 @@ test('arrange automatically (W6): four toe clamps in the waste, clear of the too
   const inspector = page.getByRole('complementary', { name: 'Inspector' })
   const selectTop = async () => {
     if (!(await inspector.getByRole('heading', { name: 'Setup', exact: true }).isVisible()))
-      await setups.getByRole('button', { name: /^Top G54/ }).click({ position: { x: 24, y: 12 } })
+      await setups.getByRole('button', { name: /^Top G54/ }).click({ position: { x: 64, y: 12 } })
   }
-  await setups.getByRole('button', { name: /^Top G54/ }).click({ position: { x: 24, y: 12 } })
+  await setups.getByRole('button', { name: /^Top G54/ }).click({ position: { x: 64, y: 12 } })
   if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
   const section = inspector.getByRole('region', { name: /^Workholding/ })
   const arrange = section.getByRole('button', { name: 'Arrange automatically' })
@@ -366,7 +366,7 @@ test('arrange automatically (W6): four toe clamps in the waste, clear of the too
   await render(page, 'q131-open-clamp')
   if (RENDERS) {
     // design review R8: an operation selected, the clamps faint behind its toolpath
-    await navigator.getByRole('button', { name: /^Pocket 1/ }).click({ position: { x: 24, y: 12 } })
+    await navigator.getByRole('button', { name: /^Pocket 1/ }).click({ position: { x: 64, y: 12 } })
     await page.getByRole('button', { name: 'Fit' }).click()
     await render(page, 'r8-operation-selected')
   }
@@ -436,7 +436,7 @@ test('toe clamp dragged in the viewport onto the profile: the collision in red, 
   const inspector = page.getByRole('complementary', { name: 'Inspector' })
   const selectTop = async () => {
     if (!(await inspector.getByRole('heading', { name: 'Setup', exact: true }).isVisible()))
-      await setups.getByRole('button', { name: /^Top G54/ }).click({ position: { x: 24, y: 12 } })
+      await setups.getByRole('button', { name: /^Top G54/ }).click({ position: { x: 64, y: 12 } })
   }
   await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
   await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 30_000 })
@@ -508,7 +508,7 @@ test('toe clamp dragged in the viewport onto the profile: the collision in red, 
   // design review R8 (D75): with an operation selected the clamps are faint ghosts that do not
   // take the pointer: no anchor, no grab cursor over the clamp, a press there does not open it
   const profileRow = navigator.getByRole('button', { name: /^Profile 1/ })
-  await profileRow.click({ position: { x: 24, y: 12 } })
+  await profileRow.click({ position: { x: 64, y: 12 } })
   await expect(profileRow).toHaveAttribute('aria-pressed', 'true')
   await expect(anchor).toHaveCount(0)
   const cursor = () =>
@@ -557,7 +557,7 @@ test('workholding library in the setup inspector (WL4): the default clamp, detac
   await page.getByRole('radio', { name: 'Plan' }).click()
   const navigator = page.getByRole('navigation', { name: 'Navigator' })
   const setups = navigator.getByRole('list', { name: 'Setups in machining order' })
-  await setups.getByRole('button', { name: /^Top G54/ }).click({ position: { x: 24, y: 12 } })
+  await setups.getByRole('button', { name: /^Top G54/ }).click({ position: { x: 64, y: 12 } })
   const inspector = page.getByRole('complementary', { name: 'Inspector' })
   if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
   const section = inspector.getByRole('region', { name: /^Workholding/ })
@@ -643,7 +643,7 @@ test('measured from (DF125): a clamp entered from the work zero and the stock bo
   await page.getByRole('radio', { name: 'Plan' }).click()
   const navigator = page.getByRole('navigation', { name: 'Navigator' })
   const setups = navigator.getByRole('list', { name: 'Setups in machining order' })
-  await setups.getByRole('button', { name: /^Top G54/ }).click({ position: { x: 24, y: 12 } })
+  await setups.getByRole('button', { name: /^Top G54/ }).click({ position: { x: 64, y: 12 } })
   const inspector = page.getByRole('complementary', { name: 'Inspector' })
   if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
   const section = inspector.getByRole('region', { name: /^Workholding/ })

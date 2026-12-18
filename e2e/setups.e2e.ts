@@ -131,7 +131,7 @@ test('setup panel: setups in machining order, reorder, rotation and one program 
   const setups = navigator.getByRole('list', { name: 'Setups in machining order' })
   const setupRow = (name: RegExp) => setups.getByRole('button', { name })
   /** Clicks a row at its start: with keyboard focus its move and menu buttons overlay its end. */
-  const pick = (name: RegExp) => setupRow(name).click({ position: { x: 24, y: 12 } })
+  const pick = (name: RegExp) => setupRow(name).click({ position: { x: 64, y: 12 } })
   await expect(setupRow(/^1\. Bottom/)).toContainText('G54 back left · 0°')
   await expect(setupRow(/^2\. Top/)).toContainText('G54 front left · 0°')
   await expect(
@@ -196,7 +196,7 @@ test('setup panel: setups in machining order, reorder, rotation and one program 
   // hovered (no action button; the row menu is its context menu), and a click on it shows the
   // operation's findings first in its inspector
   const pocketRow = navigator.getByRole('button', { name: /^Pocket 1/ })
-  await pocketRow.click({ position: { x: 24, y: 12 } })
+  await pocketRow.click({ position: { x: 64, y: 12 } })
   // v0.7 PW5: the feeds are in the Plan dock's Feeds tab
   // PW6: the cutting pass's feeds come first (the walls pass's below)
   const feed = (await openDockTab(page, 'Feeds')).getByLabel('Feed rate', { exact: true }).first()
@@ -205,7 +205,7 @@ test('setup panel: setups in machining order, reorder, rotation and one program 
   // HL5: the count's tooltip (a control tooltip, no native title) says what a click does
   const count = pocketRow.locator('[data-findings]').first()
   await expect(count).toBeVisible()
-  await pocketRow.click({ position: { x: 24, y: 12 } }) // deselect
+  await pocketRow.click({ position: { x: 64, y: 12 } }) // deselect
   const before = (await count.boundingBox())!
   await pocketRow.hover()
   expect(await count.boundingBox()).toEqual(before)
@@ -234,7 +234,7 @@ test('setup panel: setups in machining order, reorder, rotation and one program 
   const back = navigator.getByRole('button', { name: /^Pocket 1/ })
   // still selected from before (a click would deselect it)
   if ((await back.getAttribute('aria-pressed')) !== 'true')
-    await back.click({ position: { x: 24, y: 12 } })
+    await back.click({ position: { x: 64, y: 12 } })
   await expect(
     (await openDockTab(page, 'Feeds')).getByLabel('Feed rate', { exact: true }).first(),
   ).toHaveValue(/^9000/)
@@ -261,7 +261,7 @@ test('setup work zero and alignment points: inspector, viewport marker, program 
   const navigator = page.getByRole('navigation', { name: 'Navigator' })
   const setups = navigator.getByRole('list', { name: 'Setups in machining order' })
   const top = setups.getByRole('button', { name: /^2\. Top/ })
-  await top.click({ position: { x: 24, y: 12 } })
+  await top.click({ position: { x: 64, y: 12 } })
   const inspector = page.getByRole('complementary', { name: 'Inspector' })
   if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
   await expect(inspector.getByRole('heading', { name: 'Work zero' })).toBeVisible()
@@ -303,7 +303,7 @@ test('setup work zero and alignment points: inspector, viewport marker, program 
   await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
   await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 30_000 })
   if (!(await inspector.getByRole('heading', { name: 'Work zero' }).isVisible()))
-    await top.click({ position: { x: 24, y: 12 } })
+    await top.click({ position: { x: 64, y: 12 } })
   await expect(inspector.getByText('Link time')).toBeVisible()
   if (RENDERS) {
     // tall enough for the whole setup inspector: heights, links, work zero, alignment points,
@@ -343,7 +343,7 @@ test('DF560: a Bottom setup is shown bottom up, with its chip @plan', async ({ d
   const navigator = page.getByRole('navigation', { name: 'Navigator' })
   const setups = navigator.getByRole('list', { name: 'Setups in machining order' })
   const setupRow = (name: RegExp) => setups.getByRole('button', { name })
-  const pick = (name: RegExp) => setupRow(name).click({ position: { x: 24, y: 12 } })
+  const pick = (name: RegExp) => setupRow(name).click({ position: { x: 64, y: 12 } })
   await setupRow(/^1\. Bottom/).focus()
   await page.keyboard.press('Alt+ArrowDown')
   await expect(setupRow(/^2\. Bottom/)).toBeFocused()

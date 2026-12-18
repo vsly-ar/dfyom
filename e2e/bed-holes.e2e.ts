@@ -116,7 +116,7 @@ test('bed holes (DF198 BH2): drawn in Plan through the placement and in Run in t
   await page.getByRole('radio', { name: 'Plan' }).click()
   const navigator = page.getByRole('navigation', { name: 'Navigator' })
   const setups = navigator.getByRole('list', { name: 'Setups in machining order' })
-  await setups.getByRole('button', { name: /^Top G54/ }).click({ position: { x: 24, y: 12 } })
+  await setups.getByRole('button', { name: /^Top G54/ }).click({ position: { x: 64, y: 12 } })
   expect(await bedToggle(page)).toBe('true')
   const viewport = page.getByRole('region', { name: '3D viewport' })
   await viewport.getByRole('button', { name: 'Views' }).click()

@@ -111,11 +111,24 @@ test('DF616: Plan reads work coordinates, pins, copies, removes; a pin reads the
   const cy = canvas.y + canvas.height / 2
 
   // ── hover reads the stock top live, in work coordinates ─────────────────────────────────
-  await page.mouse.move(cx - 20, cy + 10)
-  await page.mouse.move(cx, cy)
   const readout = view.getByTestId('coord-readout')
-  await expect(readout).toContainText('Work · mm')
-  const live = values((await readout.getByTestId('coord-text').textContent())!)
+  // the view may still be settling (the framing ease, a late resize): read until two hovers agree
+  let live: number[] = []
+  await expect
+    .poll(
+      async () => {
+        await page.mouse.move(cx - 20, cy + 10)
+        await page.mouse.move(cx, cy)
+        if (!((await readout.textContent()) ?? '').includes('Work · mm')) return false
+        const now = values((await readout.getByTestId('coord-text').textContent())!)
+        const same =
+          now.length === live.length && now.every((v, i) => Math.abs(v - live[i]!) < 0.05)
+        live = now
+        return same
+      },
+      { intervals: [300] },
+    )
+    .toBe(true)
   expect(live).toHaveLength(3)
   // the Top setup's work zero is on the stock top: Z 0 there, X Y inside the 100 × 60 block
   expect(live[2]).toBe(0)

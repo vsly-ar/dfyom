@@ -117,7 +117,7 @@ test('setup inspector: link time, clamp height and full retraction (DF64) @plan'
   const setups = navigator.getByRole('list', { name: 'Setups in machining order' })
   await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
   await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 30_000 })
-  await setups.getByRole('button', { name: /^Top/ }).click({ position: { x: 24, y: 12 } })
+  await setups.getByRole('button', { name: /^Top/ }).click({ position: { x: 64, y: 12 } })
   const inspector = page.getByRole('complementary', { name: 'Inspector' })
   if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
 

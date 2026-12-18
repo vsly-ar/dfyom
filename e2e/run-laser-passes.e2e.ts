@@ -150,7 +150,8 @@ test('DF234 LZ6: a laser line and a laser fill: planned, exported as two files, 
   await page.keyboard.press('ControlOrMeta+2')
   await expect(page.getByRole('radio', { name: 'Plan' })).toBeChecked()
   if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
-  const dock = page.getByRole('region', { name: 'Dock' })
+  // DF893 PR8: the pass level is in the inspector (no Plan dock)
+  const dock = inspector
   const choosePreset = async (pass: Locator) => {
     await pass.getByRole('combobox', { name: 'Laser preset' }).click()
     await page.getByRole('option', { name: 'Marks' }).click()
@@ -161,7 +162,6 @@ test('DF234 LZ6: a laser line and a laser fill: planned, exported as two files, 
       .getByRole('button', { name: new RegExp(`^${operation}`) })
       .first()
       .click()
-    await dock.getByRole('tab', { name: /^Passes/ }).click()
     await dock.getByRole('button', { name: 'Add pass' }).click()
     await page.getByRole('menuitem', { name: type }).click()
     await dock
@@ -173,7 +173,9 @@ test('DF234 LZ6: a laser line and a laser fill: planned, exported as two files, 
     return pass
   }
   await add('Line 1', 'Laser line')
-  await expect(dock.getByRole('tab')).toHaveCount(1)
+  // a drawn line has no tool: no feeds, no presets (the dock had its Passes tab only)
+  await expect(dock.getByRole('region', { name: 'Feeds and speeds' })).toHaveCount(0)
+  await expect(dock.getByRole('region', { name: 'Presets' })).toHaveCount(0)
   await capture(page, 'line')
   const fill = await add('Pocket 1', 'Laser fill')
   const interval = fill.getByLabel('Line interval', { exact: true }).first()

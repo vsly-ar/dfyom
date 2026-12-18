@@ -149,7 +149,7 @@ async function topSetup(page: Page): Promise<{ inspector: Locator; navigator: Lo
     await navigator
       .getByRole('list', { name: 'Setups in machining order' })
       .getByRole('button', { name: /^Top G54/ })
-      .click({ position: { x: 24, y: 12 } })
+      .click({ position: { x: 64, y: 12 } })
   await expect(inspector.getByRole('heading', { name: 'Setup', exact: true })).toBeVisible()
   return { inspector, navigator }
 }

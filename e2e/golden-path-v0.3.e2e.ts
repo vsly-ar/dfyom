@@ -659,8 +659,8 @@ test('v0.3 golden path through the UI: shapes, Shape Editor, snap and measure, t
   const setups = navigator.getByRole('list', { name: 'Setups in machining order' })
   const setupRow = (i: number) =>
     setups.getByRole('button', { name: new RegExp(`^${i + 1}\\. ${SETUPS[i]}`) })
-  /** Clicks a setup row at its start (with focus, its move and menu buttons overlay its end). */
-  const pickSetup = (i: number) => setupRow(i).click({ position: { x: 24, y: 12 } })
+  /** Clicks a setup row at its name (its grip is at its start since PR4, its chevron at its end). */
+  const pickSetup = (i: number) => setupRow(i).click({ position: { x: 64, y: 12 } })
   for (const i of [0, 1]) await expect(setupRow(i)).toBeVisible()
   // the tools the design chose from the library (X1: the cavity's 12, the notch's and groove's 6)
   await expect(setupOps(page, 'Bottom')).toHaveText([
@@ -900,7 +900,7 @@ test('v0.3 golden path through the UI: shapes, Shape Editor, snap and measure, t
     for (const i of SETUPS.keys()) {
       await setups2
         .getByRole('button', { name: new RegExp(`^${i + 1}\\. ${SETUPS[i]}`) })
-        .click({ position: { x: 24, y: 12 } })
+        .click({ position: { x: 64, y: 12 } })
       expect(await exportSetup(page2, i)).toBe(programs[i])
     }
     expect(second.rendererErrors).toEqual([])

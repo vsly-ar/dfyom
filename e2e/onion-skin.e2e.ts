@@ -222,7 +222,13 @@ test('onion skin: parts stay in the sheet until the skin pass after its pause @d
   for (;;) {
     await expect(waits.or(complete)).toBeVisible({ timeout: 180_000 })
     expect(await complete.isVisible(), 'the run stops before the skin pass').toBe(false)
-    if (await skinPause.isVisible()) break
+    // the dialog names the line's operation once the run's progress catches up (it can open
+    // with the previous label): a moment before a pause is taken for another one
+    const skin = await skinPause.waitFor({ timeout: 2_000 }).then(
+      () => true,
+      () => false,
+    )
+    if (skin) break
     const title = (await waits.getByRole('heading').first().textContent()) ?? ''
     await waits.getByRole('button', { name: 'Continue' }).click()
     await expect(page.getByRole('dialog', { name: title })).toBeHidden()
