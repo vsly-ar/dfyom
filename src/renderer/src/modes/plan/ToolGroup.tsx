@@ -4,7 +4,7 @@
 // the Presets accordion of the operation editor (workbench/OperationEditor.tsx, DF893 PR8).
 // Docs: docs/modes/plan-v0.1.md#tool-assignment-and-checks, docs/modes/plan-v0.2.md#tool-resolution-from-the-design-tool-field,
 // docs/architecture/library.md#recommended-presets
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import type { PlanWarning } from '../../../../core/plan/checks'
 import type { PlanDTO } from '../../../../core/plan/plan.dto'
 import type { UnitSystem } from '../../../../core/project/document'
@@ -112,12 +112,20 @@ export function ToolGroup({
     .join(' ')
 
   const tip = toolInfo === '' ? t.tips.tool : planTip('toolChoice', toolInfo)
+  const tipId = useId()
   return (
     // DF896: the picker takes the group's width under its title (DF181), so a long tool name
-    // shows whole; its (i) is the group's, its text still the picker's description
-    <InspectorGroup title={t.groups.tool} info={tip}>
+    // shows whole; its (i) is the group's, whose text (rendered once) describes the picker
+    <InspectorGroup title={t.groups.tool} info={tip} infoId={tipId}>
       <Slot field="tool">
-        <Field label={t.tool} layout="full" messages={toolMessages} readOnly={readOnly} info={tip}>
+        <Field
+          label={t.tool}
+          layout="full"
+          messages={toolMessages}
+          readOnly={readOnly}
+          info={tip}
+          infoId={tipId}
+        >
           <Select
             placeholder={t.toolPlaceholder}
             options={toolOptions}

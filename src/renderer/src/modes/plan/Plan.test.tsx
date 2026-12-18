@@ -773,6 +773,8 @@ describe('Plan mode', () => {
     expect(within(insp).getByRole('region', { name: 'Tool' })).toHaveAccessibleDescription(
       /^From the design’s tool field\./,
     )
+    // the sentences render once, under the group's (i) (golden path: getByText is strict)
+    expect(within(insp).getAllByText(/^From the design’s tool field\./)).toHaveLength(1)
     // a tool chosen in the plan is kept
     await t.user.click(within(insp).getByRole('combobox', { name: 'Tool' }))
     await t.user.click(await screen.findByRole('option', { name: /^Flat 4/ }))

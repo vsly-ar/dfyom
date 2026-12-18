@@ -82,6 +82,11 @@ export interface InspectorGroupProps extends DisclosureProps, SectionAttributes 
   /** The group's static explanation as an (i) tip in the header (DF105 rule 7); a `HelpTip` (DF229). */
   info?: TipContent
   /**
+   * The id of `info`'s hidden text, for a control it also explains to point its
+   * `aria-describedby` at (DF896: a full-width field's (i) is its group's); default a fresh id.
+   */
+  infoId?: string
+  /**
    * Hardening DF228 RL4: the (i) is a section's plain (i), a Tab stop with this name ("About
    * Overrides"), instead of DF105's group tip (docs/conventions/info-tips.md#plain-i); Run only.
    */
@@ -191,6 +196,7 @@ function InspectorGroupRoot({
   meta,
   actions,
   info,
+  infoId: infoIdProp,
   infoLabel,
   views,
   viewsId,
@@ -205,7 +211,8 @@ function InspectorGroupRoot({
 }: InspectorGroupProps): React.JSX.Element {
   const Heading = level === 3 ? 'h3' : 'h4'
   const bodyId = useId()
-  const infoId = useId()
+  const ownInfoId = useId()
+  const infoId = infoIdProp ?? ownInfoId
   const ref = useRef<HTMLElement>(null)
   const { open, anim, set } = useDisclosure(
     { rememberKey, defaultOpen, open: openProp, onOpenChange, forceOpen },

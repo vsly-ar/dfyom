@@ -164,6 +164,11 @@ export interface FieldProps {
    */
   info?: TipContent
   /**
+   * The id of `info`'s text when another element renders it (a full-width field's group, DF896):
+   * the field describes its control by it and renders no copy of its own. Not with `views`.
+   */
+  infoId?: string
+  /**
    * v0.7 PW16: the active (i)'s views (a `sketch` of what the value means from real data); with
    * `viewsId`, its stable id (`plan.param.stepover`). Needs `info` (the hover text).
    */
@@ -218,6 +223,7 @@ export function Field({
   kind = 'value',
   children,
   info,
+  infoId: infoIdProp,
   views,
   viewsId,
   code,
@@ -236,7 +242,7 @@ export function Field({
   const secondId = `${base}-second`
   const moreId = `${base}-more`
   const lockReasonId = `${base}-lock-reason`
-  const infoId = `${base}-info`
+  const infoId = infoIdProp ?? `${base}-info`
   const tagId = `${base}-tag`
   const labelTextId = `${base}-label`
   const host = useInfoSlotHost()
@@ -474,7 +480,7 @@ export function Field({
             </Tooltip>
           ) : null}
         </label>
-        {tip !== undefined && !active ? (
+        {tip !== undefined && !active && infoIdProp === undefined ? (
           <span id={infoId} hidden>
             {tip.text}
           </span>
