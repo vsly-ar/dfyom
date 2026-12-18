@@ -60,6 +60,8 @@ describe('settings store', () => {
       simQuality: 'balanced',
       simPractice: false,
       homingRepeatability: {},
+      hotkeys: {},
+      customJogKeys: {},
       calibration: {},
       surfaceMaps: {},
       surfaceMapMaxRange: 1,

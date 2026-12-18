@@ -4236,3 +4236,61 @@ p.endNote {
   block-size: 1px;
   background: currentColor;
 }
+
+/* Hardening DF677: the jog overlay (JogOverlay.tsx; docs/conventions/ui.md#jog-overlay-df677): a
+   small floating panel at the window's top end edge, under the toolbar, over any mode and any
+   dialog (opened after it, so it paints on top at the dialog layer) */
+.jogOverlay {
+  position: fixed;
+  z-index: var(--z-dialog);
+  inset-block-start: 3.5rem;
+  inset-inline-end: var(--space-4);
+  width: min(18rem, calc(100% - 2 * var(--space-4)));
+  max-height: calc(100% - 3.5rem - var(--space-4));
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-control) transparent;
+  border-radius: var(--radius-lg);
+  background: var(--bg-raised);
+  color: var(--text);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-3);
+  animation: jog-overlay-in var(--motion-slow) var(--ease-emphasized);
+}
+
+.jogOverlay:focus-visible {
+  outline: none;
+}
+
+@keyframes jog-overlay-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
+.jogOverlayBody {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4) var(--space-4);
+}
+
+.jogOverlayHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.jogOverlayTitle {
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: var(--weight-bold);
+}
+
+.jogOverlayActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}

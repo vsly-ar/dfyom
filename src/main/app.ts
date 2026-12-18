@@ -561,6 +561,7 @@ void app.whenReady().then(async () => {
     const labels = recentMenuLabels(paths, home)
     installAppMenu({
       ...menuHooks,
+      hotkeys: settings.get().hotkeys,
       recent: {
         items: paths.map((path, i) => ({ path, label: labels[i] ?? path })),
         open: (path) => fileQueue.push(path),
@@ -573,6 +574,10 @@ void app.whenReady().then(async () => {
     })
   }
   installMenu()
+  // DF677: View › Jog and Dock show the keys chosen in Settings › Hotkeys
+  settings.onChange((next, previous) => {
+    if (next.hotkeys !== previous.hotkeys) installMenu()
+  })
   host.onProjectFile((file) => {
     appState.rememberProject(file, Date.now())
     // the OS list (Dock menu, Finder's recent items) only for the installed app, never test runs

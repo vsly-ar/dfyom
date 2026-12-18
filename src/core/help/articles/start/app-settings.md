@@ -39,10 +39,6 @@ How far apart the grid points are that handles and tab markers [[snap]] to when 
 
 ## Run
 
-### Jog keys
-
-The keys that [[jog]] the machine in Run mode while it is connected and no run is going: Videogame (WASD, Shift and Space for Z), gSender (Shift and the arrows, Shift and Page Up/Down for Z), the arrow keys, or Off. A short press jogs one step, holding jogs until you let go; Escape stops a jog. Never while you type in a field.
-
 ### Homing confirmation
 
 [[homing|Homing]] a real machine asks first. "Don't ask again" in that dialog turns it off for one machine; **Ask again for every machine** brings it back for all of them.
@@ -74,6 +70,28 @@ A run follows a stock surface map only when its heights vary by at most this muc
 ### Bed map age
 
 A bed map older than this shows a warning but is still used: spoilboards move with humidity and get surfaced. 30 days by default.
+
+## Hotkeys
+
+The keys of the machine actions and of jogging. A key does what its button does, with the same checks and confirmations; when the button cannot be used now, the key says why at the bottom of the window.
+
+| Action          | Default            | Where                                                              |
+| --------------- | ------------------ | ------------------------------------------------------------------ |
+| Jog             | `Ctrl/Cmd+J`       | Every mode: the open dialog's jog pad, else the jog panel          |
+| Dock            | `Ctrl/Cmd+Shift+J` | Plan and Run: folds or opens the dock                              |
+| Start run       | `Ctrl/Cmd+Enter`   | Run, when nothing waits to apply: opens **Start run?**, never runs |
+| Stop            | `Ctrl/Cmd+.`       | Everywhere, also in a field or a dialog                            |
+| Go to work zero | `Alt+0`            | Run                                                                |
+| Probe Z         | `Alt+P`            | Run: opens **Probe Z?**                                            |
+| Home            | `Alt+H`            | Run                                                                |
+
+**Record** takes the next key you press (Escape cancels). Machine keys need `Ctrl/Cmd` or `Alt` and no `Shift` (Shift alone jogs Z down in the videogame keys), and keys that copy, paste, undo or that DFYOM already uses are refused. A key another action has offers **Swap**. **Reset** puts one key back, **Reset all** every one. `Alt` keys do nothing while you type in a field; held keys never repeat an action. Pause stays `Escape`.
+
+The jog panel (`Ctrl/Cmd+J`) floats over any mode and over a dialog, with the position, the jog pad, Stop, Go to work zero and Probe Z. `Ctrl/Cmd+J` again or Escape closes it; Escape while jogging stops the jog first.
+
+### Jog keys
+
+The keys that [[jog]] the machine in Run mode, and in the jog panel, while it is connected and no run is going: Videogame (WASD, Shift and Space for Z), gSender (Shift and the arrows, Shift and Page Up/Down for Z), the arrow keys, Custom, or Off. **Custom** shows a row per direction: record one key each, without modifiers. A short press jogs one step, holding jogs until you let go; Escape stops a jog. Never while you type in a field.
 
 ## Agents
 

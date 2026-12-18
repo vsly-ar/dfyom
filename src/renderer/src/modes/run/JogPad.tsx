@@ -11,13 +11,14 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
 import { runMessages } from '../../messages/run'
-import { NO_MACHINE_KEY, type JogKeyStyle } from '../../../../shared/settings'
+import { NO_MACHINE_KEY } from '../../../../shared/settings'
 import { useSettings } from '../../shell/ShellContext'
 import { Button, Slider, Tooltip } from '../../ui'
 import { useLibraryItems } from '../plan/usePlan'
-import { jogKeyHint, keyLayout } from './jog-keys'
+import { jogKeyHint, keyLayout, type JogKeySet } from './jog-keys'
 import { createJogPress, type JogPressHandlers } from './jog-press'
 import { JogStepPicker } from './JogStepPicker'
+import { useJogKeySet } from './useJogKeySet'
 import {
   aimStepMm,
   aimWait,
@@ -68,7 +69,7 @@ export interface JogControls {
    * DF140: the jog hotkey style (the app setting): the buttons' key badges and tooltips, and the
    * 2-row key layout for the videogame and arrow-key styles. Absent: no keys shown.
    */
-  readonly keys?: JogKeyStyle
+  readonly keys?: JogKeySet
   /**
    * DF133 RW3: the workholding guard while it is on (the notice line is reserved then): its
    * notice and "Jog past once" (offered after a stop). DF213: "Turn the guard off" beside it, and
@@ -110,7 +111,7 @@ export function useJogControls(doc: ProjectDoc | undefined): JogControls {
   const cutting = useRun((s) => s.status.spindle > 0)
   const steps = useSettings((s) => s.settings.jogStep)
   const update = useSettings((s) => s.update)
-  const keys = useSettings((s) => s.settings.jogKeys)
+  const keys = useJogKeySet()
   const machine = useMachineJog(doc)
   const key = machine.key ?? NO_MACHINE_KEY
   const feedRange = jogFeedRange(units, machine.maxFeed)

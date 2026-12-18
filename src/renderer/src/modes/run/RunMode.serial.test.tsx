@@ -63,7 +63,7 @@ describe('Run mode: simulation (hardening DF227 SM1)', () => {
     )
   })
 
-  it("the dock (DF228 RL1): Ctrl+J and Ctrl+Shift+J, F6, the bottom inset beside the banner's top", async () => {
+  it("the dock (DF228 RL1, DF677): Ctrl+Shift+J, Maximise, F6, the bottom inset beside the banner's top", async () => {
     const t = await renderRun()
     const nav = within(t.nav())
     const viewport = screen.getByRole('main', { name: 'Viewport' })
@@ -74,19 +74,19 @@ describe('Run mode: simulation (hardening DF227 SM1)', () => {
       'true',
     )
     expect(viewport.style.getPropertyValue('--viewport-inset-bottom')).toBe('15rem')
-    // View › Dock by key: collapsed to its strip, then expanded with the focus on its tab
-    await t.user.keyboard('{Control>}j{/Control}')
+    // DF677 HK1: View › Dock by Ctrl+Shift+J: collapsed to its strip, then expanded with the focus on its tab
+    await t.user.keyboard('{Control>}{Shift>}J{/Shift}{/Control}')
     expect(within(dock).getByRole('button', { name: 'Dock' })).toHaveAttribute(
       'aria-expanded',
       'false',
     )
     expect(viewport.style.getPropertyValue('--viewport-inset-bottom')).toBe('2rem')
-    await t.user.keyboard('{Control>}j{/Control}')
-    expect(within(dock).getByRole('tab', { name: 'Probing' })).toHaveFocus()
-    // View › Maximise dock: the 3D view hides under it
-    await t.user.keyboard('{Control>}{Shift>}j{/Shift}{/Control}')
-    expect(viewport).toHaveAttribute('data-dock', 'maximised')
     await t.user.keyboard('{Control>}{Shift>}J{/Shift}{/Control}')
+    expect(within(dock).getByRole('tab', { name: 'Probing' })).toHaveFocus()
+    // View › Maximise dock (menu only since DF677): the 3D view hides under it
+    act(() => t.shell.ui.getState().requestDock('maximise'))
+    expect(viewport).toHaveAttribute('data-dock', 'maximised')
+    act(() => t.shell.ui.getState().requestDock('maximise'))
     expect(viewport).not.toHaveAttribute('data-dock')
     // F6 from the dock goes on to the inspector or the toolbar, not back into the dock
     await t.user.keyboard('{F6}')

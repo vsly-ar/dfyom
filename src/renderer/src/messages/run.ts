@@ -294,6 +294,13 @@ export const runMessages = {
     step: (n: number) => `About step ${n}`,
   },
 
+  /** Hardening DF677: the jog overlay (docs/conventions/ui.md#jog-overlay-df677). */
+  jogOverlay: {
+    title: 'Jog',
+    close: 'Close jog',
+    /** DF128: the jog keys and pad rest while Go to is open. */
+    goToOpen: 'Go to is open',
+  },
   controls: {
     /** DF210: the badge of a waiting tool or setup change opens its dialog again. */
     showChange: 'Show the instructions',

@@ -1559,7 +1559,7 @@ describe('Run mode: help tips and control tooltips (DF229 HL4)', () => {
     expect(tips.setZero).toBe('Set X zeroWork X 0 here (G54) · nothing moves')
     expect(tips.goZero).toBe('Go to work Z zeroMoves Z only')
     expect(tips.jog).toMatch(/^Jog X\+/)
-    expect(tips.goToWorkZero).toMatch(/^Go to work zeroSafe height, then/)
+    expect(tips.goToWorkZero).toMatch(/^Go to work zeroAlt\+0Safe height, then/)
     expect(tips.reset).toBe('Reset (immediate)Alarm 3 if moving · home again')
     for (const text of Object.values(tips)) expect(text).not.toMatch(/\.$/)
     // the explanation stays the control's description

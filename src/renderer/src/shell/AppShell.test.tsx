@@ -251,7 +251,7 @@ describe('AppShell', () => {
       within(dialog)
         .getAllByRole('heading', { level: 3 })
         .map((h) => h.textContent),
-    ).toEqual(['Appearance', 'Editing', 'Run', 'Agents'])
+    ).toEqual(['Appearance', 'Editing', 'Run', 'Hotkeys', 'Agents'])
     expect(
       within(within(dialog).getByRole('region', { name: 'Appearance' })).getByRole('switch', {
         name: 'Reduce motion',
@@ -327,6 +327,8 @@ describe('AppShell', () => {
         lastMachine: null,
         lastStock: null,
         jogKeys: 'game',
+        hotkeys: {},
+        customJogKeys: {},
         skipHomeConfirm: [],
         autoReconnect: true,
         holdSpindleStop: false,
@@ -515,6 +517,69 @@ describe('AppShell', () => {
     expect(screen.getByRole('navigation', { name: 'Navigator' })).toContainElement(
       document.activeElement as HTMLElement,
     )
+  })
+
+  // hardening DF677 (docs/conventions/ui.md#app-hotkeys-df677)
+  it('Settings › Hotkeys: records a key, refuses some, swaps a key in use, resets; custom jog keys', async () => {
+    const { user, bridge, shell } = renderShell()
+    await user.click(screen.getByRole('button', { name: 'Settings' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Settings' })
+    const group = within(within(dialog).getByRole('region', { name: 'Hotkeys' }))
+    const row = (name: string) =>
+      group.getByRole('button', { name: `Record a key for ${name}` }).closest('[data-hotkey-row]')!
+    expect(row('Home')).toHaveTextContent('Alt+H')
+    // a key without Ctrl/Cmd or Alt is refused, and so is Shift on a machine key
+    await user.click(group.getByRole('button', { name: 'Record a key for Home' }))
+    expect(row('Home')).toHaveTextContent('Press a key')
+    await user.keyboard('k')
+    expect(row('Home')).toHaveTextContent('Needs Ctrl/Cmd or Alt')
+    await user.click(group.getByRole('button', { name: 'Record a key for Home' }))
+    await user.keyboard('{Alt>}{Shift>}K{/Shift}{/Alt}')
+    expect(row('Home')).toHaveTextContent('No Shift on a machine key')
+    // a system key is refused, named
+    await user.click(group.getByRole('button', { name: 'Record a key for Jog' }))
+    await user.keyboard('{Control>}c{/Control}')
+    expect(row('Jog')).toHaveTextContent('Taken: Copy')
+    expect(bridge.settingsPatches).toEqual([])
+    // Escape cancels a recording and keeps the dialog
+    await user.click(group.getByRole('button', { name: 'Record a key for Home' }))
+    await user.keyboard('{Escape}')
+    expect(dialog).toBeInTheDocument()
+    expect(row('Home')).toHaveTextContent('Alt+H')
+    // a free key is taken
+    await user.click(group.getByRole('button', { name: 'Record a key for Home' }))
+    await user.keyboard('{Alt>}k{/Alt}')
+    expect(bridge.settingsPatches.at(-1)).toEqual({ hotkeys: { home: 'Alt+KeyK' } })
+    expect(row('Home')).toHaveTextContent('Alt+K')
+    // another action's key: Swap gives that action the old key
+    await user.click(group.getByRole('button', { name: 'Record a key for Probe Z' }))
+    await user.keyboard('{Alt>}k{/Alt}')
+    expect(row('Probe Z')).toHaveTextContent('In use: Home')
+    await user.click(group.getByRole('button', { name: 'Swap' }))
+    expect(bridge.settingsPatches.at(-1)).toEqual({
+      hotkeys: { home: 'Alt+KeyP', probeZ: 'Alt+KeyK' },
+    })
+    // reset one, then all
+    await user.click(group.getByRole('button', { name: 'Reset Home to its default key' }))
+    expect(bridge.settingsPatches.at(-1)).toEqual({ hotkeys: { probeZ: 'Alt+KeyK' } })
+    await user.click(group.getByRole('button', { name: 'Reset all' }))
+    expect(bridge.settingsPatches.at(-1)).toEqual({ hotkeys: {}, customJogKeys: {} })
+    // while recording, no app hotkey acts (the jog overlay stays closed)
+    await user.click(group.getByRole('button', { name: 'Record a key for Dock' }))
+    await user.keyboard('{Control>}j{/Control}')
+    expect(shell.ui.getState().jogOverlayOpen).toBe(false)
+    expect(row('Dock')).toHaveTextContent('In use: Jog')
+    // the custom jog style: a row per direction, one plain key each
+    await user.click(group.getByRole('combobox', { name: 'Jog keys' }))
+    await user.click(await screen.findByRole('option', { name: 'Custom' }))
+    expect(bridge.settingsPatches.at(-1)).toEqual({ jogKeys: 'custom' })
+    await user.click(group.getByRole('button', { name: 'Record a key for Jog X+' }))
+    await user.keyboard('l')
+    expect(bridge.settingsPatches.at(-1)).toEqual({ customJogKeys: { 'x+': 'KeyL' } })
+    await user.click(group.getByRole('button', { name: 'Record a key for Jog X−' }))
+    await user.keyboard('g')
+    expect(row('Jog X−')).toHaveTextContent('Taken')
+    await expectNoAxeViolations()
   })
 
   it('HL7: every setting has its help tip with More ›; no hint lines under the controls', async () => {

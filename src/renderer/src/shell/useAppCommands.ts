@@ -1,9 +1,10 @@
 // The window's app commands from the native menu and the keyboard (task 3.6): New / Open / Save /
 // Save as (Ctrl/Cmd+N, O, S, Shift+S), File › Import… (Ctrl/Cmd+I, v0.6 IM9; without a project the reference-first start, UX audit 3 H1), undo/redo, modes, panel toggles, the shortcut list (`?`)
 // Apply (Ctrl/Cmd+Enter, task P3), Settings (Ctrl/Cmd+,), Help → Connect an agent… (A4), Window →
-// Shape Editor (DF94: the project's Shape Editor window on the shown part), View › Dock and
-// Maximise dock (Ctrl/Cmd+J, Ctrl/Cmd+Shift+J; DF228 RL1, docs/modes/run-layout.md) and files
-// handed over by main to open (U5). Menu items and keys run the same handlers as the buttons. A key the window handled is not
+// Shape Editor (DF94: the project's Shape Editor window on the shown part), View › Jog, Dock and
+// Maximise dock (DF228 RL1, docs/modes/run-layout.md; hardening DF677: Jog Ctrl/Cmd+J, Dock
+// Ctrl/Cmd+Shift+J, Maximise without a key), the app hotkeys (Start, Stop, Go to work zero, Probe Z,
+// Home: `app-hotkeys.ts`) and files handed over by main to open (U5). Menu items and keys run the same handlers as the buttons. A key the window handled is not
 // run again when the menu's accelerator reports it too (platforms differ in who sees it first).
 // Doc: docs/conventions/ui.md#app-shell, #keyboard-shortcuts
 import { useEffect, useRef } from 'react'
@@ -17,6 +18,8 @@ import { useShell } from './ShellContext'
 import { runStoreOf } from '../modes/run/run-store'
 import { startFromFile } from './project/start-from-file'
 import { IS_MAC, isEditableTarget } from './shortcuts'
+import { appHotkeyKeydown, stopKeydown, toggleJog, type HotkeyContext } from './app-hotkeys'
+import { hotkeyChords } from '../../../shared/hotkeys'
 
 export interface AppCommandHandlers {
   onMode(mode: AppMode): void
@@ -29,7 +32,7 @@ export interface AppCommandHandlers {
 }
 
 export function useAppCommands(handlers: AppCommandHandlers): void {
-  const { bridge, files, ui, replica, settings } = useShell()
+  const { bridge, files, ui, replica, settings, pending } = useShell()
   const latest = useRef(handlers)
   useEffect(() => {
     latest.current = handlers
@@ -77,6 +80,14 @@ export function useAppCommands(handlers: AppCommandHandlers): void {
         case 'view.dockMaximise':
           if (modalDialogOpen()) return
           return ui.getState().requestDock(action === 'view.dock' ? 'toggle' : 'maximise')
+        // DF677: the jog overlay; a key without Ctrl/Cmd chosen for it is the field's while typing
+        case 'view.jog':
+          if (
+            !hotkeyChords(settings.getState().settings.hotkeys).jog.mod &&
+            isEditableTarget(document.activeElement)
+          )
+            return
+          return toggleJog(ui)
         case 'help.open':
           // F1 / Help → DFYOM Help: HelpRoot opens the focused field's article (DF229)
           return
@@ -154,7 +165,12 @@ export function useAppCommands(handlers: AppCommandHandlers): void {
     // (docs/modes/run-recovery.md#implementation-rc6)
     const offRecovery = bridge.run.onShowRecovery(() => latest.current.onMode('run'))
 
+    // DF677: the app hotkeys; Stop in the capture phase, before any control or dialog
+    const hotkeys: HotkeyContext = { ui, run: runStoreOf(bridge), pending, settings }
+    const onStopKey = (e: KeyboardEvent) => void stopKeydown(e, hotkeys)
     const onKey = (e: KeyboardEvent) => {
+      // Jog, Dock, Start (Cmd/Ctrl+Enter in Run with nothing to apply), Go to work zero, Probe Z
+      if (appHotkeyKeydown(e, hotkeys)) return
       const mod = IS_MAC ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey
       // Cmd/Ctrl+Enter anywhere = Apply; a field already applied it with its commit (it
       // prevented the default), so only the menu's echo is noted then
@@ -181,19 +197,15 @@ export function useAppCommands(handlers: AppCommandHandlers): void {
                     : 'project.save'
                   : key === ',' && !e.shiftKey
                     ? 'app.settings'
-                    : key === 'j'
-                      ? e.shiftKey
-                        ? 'view.dockMaximise'
-                        : 'view.dock'
-                      : key === 'd' && !e.shiftKey
-                        ? 'edit.duplicate'
-                        : key === 'a' && e.shiftKey
-                          ? 'edit.add'
-                          : key === 'g' && !e.shiftKey
-                            ? 'plan.generate'
-                            : key === 'e' && !e.shiftKey
-                              ? 'plan.export'
-                              : undefined
+                    : key === 'd' && !e.shiftKey
+                      ? 'edit.duplicate'
+                      : key === 'a' && e.shiftKey
+                        ? 'edit.add'
+                        : key === 'g' && !e.shiftKey
+                          ? 'plan.generate'
+                          : key === 'e' && !e.shiftKey
+                            ? 'plan.export'
+                            : undefined
         if (action === undefined) return
         e.preventDefault()
         noteKeyAction(action)
@@ -206,13 +218,15 @@ export function useAppCommands(handlers: AppCommandHandlers): void {
         run('help.shortcuts')
       }
     }
+    window.addEventListener('keydown', onStopKey, true)
     window.addEventListener('keydown', onKey)
     return () => {
+      window.removeEventListener('keydown', onStopKey, true)
       offMenu()
       offOpenFile()
       offRunFile()
       offRecovery()
       window.removeEventListener('keydown', onKey)
     }
-  }, [bridge, files, ui, replica, settings])
+  }, [bridge, files, ui, replica, settings, pending])
 }

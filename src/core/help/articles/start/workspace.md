@@ -19,7 +19,7 @@ The navigator lists what the mode is made of: Design's operations, Plan's setups
 
 ## Dock
 
-In Run, the dock under the 3D view holds Probing, Calibration, Spindle, Quick cuts and the gCode in tabs. It folds to its tab strip (`Ctrl/Cmd+J`), resizes and maximises (`Ctrl/Cmd+Shift+J`). A wide window shows two or more tabs side by side in **panes**: drag a tab to an edge, or use its menu.
+In Run, the dock under the 3D view holds Probing, Calibration, Spindle, Quick cuts and the gCode in tabs. It folds to its tab strip (`Ctrl/Cmd+Shift+J`), resizes and maximises (View › Maximise dock). A wide window shows two or more tabs side by side in **panes**: drag a tab to an edge, or use its menu.
 
 ## Status bar
 

@@ -1,7 +1,7 @@
 // Jog hotkey styles and focus rules (DF88): docs/conventions/ui.md#jog-hotkeys
 import { describe, expect, it } from 'vitest'
 import { jogShortcuts } from '../../shell/ShortcutsDialog'
-import { endsPress, jogKeyOf, jogTargetAllowed } from './jog-keys'
+import { endsPress, jogKeyOf, jogKeySet, jogTargetAllowed } from './jog-keys'
 
 describe('jogShortcuts (the shortcut list, DF88)', () => {
   it('lists the chosen style and Escape; Off says where to turn them on', () => {
@@ -133,5 +133,21 @@ describe('jogTargetAllowed', () => {
         'KeyW',
       ),
     ).toBe(true)
+  })
+})
+
+// hardening DF677: the custom jog style (Settings › Hotkeys)
+describe('custom jog keys (DF677)', () => {
+  const custom = jogKeySet('custom', { 'x+': 'KeyL', 'z-': 'ShiftRight' })
+  it('the chosen keys over the videogame defaults; no modifiers; either Shift is Shift', () => {
+    expect(jog(key('KeyL'), custom)).toBe('x+')
+    expect(jog(key('KeyD'), custom)).toBeUndefined()
+    expect(jog(key('KeyA'), custom)).toBe('x-')
+    expect(jog(key('KeyL', { ctrl: true }), custom)).toBeUndefined()
+    expect(jog(key('KeyL', { shift: true }), custom)).toBeUndefined()
+    expect(jog(key('ShiftLeft', { shift: true }), custom)).toBe('z-')
+  })
+  it('lists them in the shortcut list', () => {
+    expect(jogShortcuts(custom)[1]).toEqual(['L', 'Jog X+ (tap: one step, hold: until released)'])
   })
 })

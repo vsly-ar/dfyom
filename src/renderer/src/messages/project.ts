@@ -165,6 +165,8 @@ export const projectMessages = {
       plan: 'Plan: selected operation',
       library: 'Library window',
       runJog: 'Run: jog (connected, no run going)',
+      /** Hardening DF677: the app hotkeys (Settings › Hotkeys). */
+      machine: 'Machine',
     },
     what: {
       /** DF88 (docs/conventions/ui.md#jog-hotkeys). */
@@ -173,6 +175,14 @@ export const projectMessages = {
       /** DF128 GT2 (docs/modes/run-goto.md#keyboard). */
       goTo: 'Go to coordinates…',
       jogOff: 'Jog keys are off (Settings → Jog keys)',
+      /** Hardening DF677 (docs/conventions/ui.md#app-hotkeys-df677). */
+      jogOverlay: 'Jog: the open dialog’s jog pad, else the jog overlay (every mode; again: close)',
+      startRun: 'Start run? (Run, nothing to apply; the dialog then starts)',
+      pause: 'Pause: feed hold (while a program streams)',
+      stopMachine: 'Stop (every mode, also in a text field)',
+      goToZero: 'Go to work zero: X and Y, the safe height first (Run)',
+      probeZ: 'Probe Z? (Run; in a dialog: its Probe Z)',
+      home: 'Home (Run; with its confirmation)',
       newProject: 'New project',
       openProject: 'Open project',
       save: 'Save',
@@ -192,7 +202,6 @@ export const projectMessages = {
       regions: 'Next region (Shift+F6: previous)',
       /** DF228 RL1: the dock under the 3D view (Run; Plan with an operation selected, PW5). */
       dock: 'Collapse or expand the dock (Run, Plan)',
-      dockMaximise: 'Maximise the dock or restore it (Run, Plan)',
       /** v0.7 PW5 (docs/plans/proposal-plan-workbench.md#keyboard). */
       canvasView: '3D view, or back to the drawing',
       stepPass: 'Previous or next pass',

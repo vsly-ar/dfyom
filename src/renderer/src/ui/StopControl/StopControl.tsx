@@ -12,6 +12,11 @@ export interface StopControlProps {
   onStop: () => void
   /** Visible label and accessible name. */
   label?: string
+  /**
+   * Hardening DF677: its hotkey (`Ctrl/Cmd+.` by default): the tooltip's shortcut and
+   * `aria-keyshortcuts`.
+   */
+  shortcut?: { readonly text: string; readonly aria: string } | undefined
   /** Why there is nothing to stop; set = disabled (clicks do nothing). */
   disabledReason?: string | null | undefined
   /** Layout only; appended to the button's class. */
@@ -25,6 +30,7 @@ export function StopControl({
   disabledReason,
   className,
   ref,
+  shortcut,
 }: StopControlProps): React.JSX.Element {
   const reasonId = useId()
   const disabled = disabledReason !== undefined && disabledReason !== null
@@ -37,6 +43,7 @@ export function StopControl({
       className={[styles['stop'], className].filter(Boolean).join(' ')}
       aria-disabled={disabled || undefined}
       aria-describedby={disabled ? reasonId : undefined}
+      aria-keyshortcuts={shortcut?.aria}
       onClick={() => {
         if (!disabled) onStop()
       }}
@@ -47,7 +54,14 @@ export function StopControl({
       {label}
     </button>
   )
-  if (!disabled) return button
+  if (!disabled)
+    return shortcut === undefined ? (
+      button
+    ) : (
+      <Tooltip content={label} shortcut={shortcut.text}>
+        {button}
+      </Tooltip>
+    )
   return (
     <>
       <Tooltip content={disabledReason}>{button}</Tooltip>

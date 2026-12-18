@@ -4,6 +4,17 @@
 import { useEffect, useRef, type RefObject } from 'react'
 import { MODAL_ATTR as MODAL_DIALOG_ATTR } from '../ApplyButton/ApplyScope'
 
+/**
+ * Hardening DF677: marks the jog overlay, a floating panel that may open on top of a modal dialog
+ * (docs/conventions/ui.md#jog-overlay-df677): a click in it never closes the dialog under it.
+ */
+export const JOG_OVERLAY_ATTR = 'data-jog-overlay'
+
+/** Whether an outside event of a modal dialog happened in the jog overlay (the dialog stays). */
+export function inJogOverlay(target: EventTarget | null): boolean {
+  return target instanceof Element && target.closest(`[${JOG_OVERLAY_ATTR}]`) !== null
+}
+
 /** Marks a modal dialog's footer: a context menu opened in the dialog never covers it (R21). */
 export const DIALOG_FOOTER_ATTR = 'data-dialog-footer'
 
