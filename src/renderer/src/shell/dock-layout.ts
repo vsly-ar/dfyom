@@ -285,7 +285,7 @@ export function revealTab(layout: DockLayout, tab: string): DockLayout {
   return selected.state === 'collapsed' ? { ...selected, state: 'expanded' } : selected
 }
 
-/** `Ctrl/Cmd+J`, the strip's collapse button: collapsed ↔ expanded (maximised collapses). */
+/** View › Dock (`Ctrl/Cmd+Shift+J`, DF677), the strip's collapse button: collapsed ↔ expanded (maximised collapses). */
 export function toggleCollapsed(layout: DockLayout): DockLayout {
   return { ...layout, state: layout.state === 'collapsed' ? 'expanded' : 'collapsed' }
 }

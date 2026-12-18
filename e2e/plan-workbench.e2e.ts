@@ -2,7 +2,7 @@
 // selected plan operation opens the Plan dock (Passes · Feeds · Presets) under the 3D view and the
 // canvas control at its top left; the inspector keeps the operation level (no Cut / Feeds / Design
 // tabs); the pass list shows the pocket's Clearing and Walls passes, `[`/`]` step them and Walls
-// shows its own params; `W` toggles the Drawing (the default, PW9) and the 3D view; Ctrl/Cmd+J collapses
+// shows its own params; `W` toggles the Drawing (the default, PW9) and the 3D view; Ctrl/Cmd+Shift+J collapses
 // the dock; a setup selected hides it; a click on a toolpath in the 3D view selects its operation,
 // whose toolpath then stands out. With DFYOM_PW5_SHOTS=<dir> it writes the review captures
 // (1280 × 800 light and dark: nothing selected, a setup, an operation on each dock tab, the
@@ -824,11 +824,11 @@ test('PW5: the operation workbench – dock, canvas control, keys, inspector, 3D
   await canvas.getByRole('radio', { name: '3D' }).click()
   await expect(sheet).toHaveCount(0)
 
-  // ── Ctrl/Cmd+J collapses and expands the Plan dock ─────────────────────────────────────────
+  // ── Ctrl/Cmd+Shift+J (DF677) collapses and expands the Plan dock ───────────────────────────
   await expect(dock).toHaveAttribute('data-state', 'expanded')
-  await page.keyboard.press('ControlOrMeta+J')
+  await page.keyboard.press('ControlOrMeta+Shift+J')
   await expect(dock).toHaveAttribute('data-state', 'collapsed')
-  await page.keyboard.press('ControlOrMeta+J')
+  await page.keyboard.press('ControlOrMeta+Shift+J')
   await expect(dock).toHaveAttribute('data-state', 'expanded')
 
   // ── narrow: the inspector overlays, the dock ends beside it ────────────────────────────────

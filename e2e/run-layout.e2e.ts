@@ -91,10 +91,12 @@ async function quickCutsAt(
   const pane = dock
     .locator('[data-dock-pane]')
     .filter({ has: page.getByRole('tabpanel', { name: 'Quick cuts' }) })
-  await page.keyboard.press('ControlOrMeta+Shift+J')
+  // DF677: maximise has no key, its strip button
+  const maximise = dock.getByRole('button', { name: 'Maximise dock' })
+  await maximise.click()
   await expect(dock).toHaveAttribute('data-state', 'maximised')
   await capture(page, `quick-cuts-${width}`, pane)
-  await page.keyboard.press('ControlOrMeta+Shift+J')
+  await maximise.click()
   await expect(dock).toHaveAttribute('data-state', 'expanded')
 }
 

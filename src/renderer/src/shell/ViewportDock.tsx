@@ -4,7 +4,7 @@
 // region below the simulation banner (the 3D view hidden and paused). The top edge is a WAI-ARIA
 // window splitter (drag, arrows, Shift+arrows, Home/End, Enter collapses or restores; a double-click
 // resets the height); a double-click on the strip's empty space toggles maximise. View › Dock
-// (`Ctrl/Cmd+J`) and View › Maximise dock (`Ctrl/Cmd+Shift+J`) arrive as the ui store's
+// (`Ctrl/Cmd+Shift+J` since DF677) and View › Maximise dock (no key) arrive as the ui store's
 // `dockRequest`; Escape is never bound here (feed hold while a job streams). The dock sets
 // `--viewport-inset-bottom` on the viewport so the canvas ends above it: after the dock has slid
 // up, before it slides down, so the WebGL buffer resizes once per change. A hidden tab may show a
@@ -601,7 +601,7 @@ export function ViewportDock({
   const selectedTab = (): HTMLElement | null =>
     rootRef.current?.querySelector<HTMLElement>('[role="tab"][data-state="active"]') ?? null
 
-  // View › Dock and Maximise dock (Ctrl/Cmd+J, Ctrl/Cmd+Shift+J); requests made before the dock
+  // View › Dock and Maximise dock (Ctrl/Cmd+Shift+J, no key; DF677); requests made before the dock
   // showed are not this dock's
   const request = useUi((s) => s.dockRequest)
   const handledRequest = useRef(request?.seq)

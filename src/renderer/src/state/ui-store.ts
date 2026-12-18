@@ -151,8 +151,8 @@ export interface UiState {
   readonly shortcutsOpen: boolean
   setShortcutsOpen(open: boolean): void
   /**
-   * Hardening DF228 RL1: View › Dock (`Ctrl/Cmd+J`, collapsed ↔ expanded) and View › Maximise
-   * dock (`Ctrl/Cmd+Shift+J`) for the shown mode's dock; `seq` makes each a new request
+   * Hardening DF228 RL1: View › Dock (`Ctrl/Cmd+Shift+J` since DF677, collapsed ↔ expanded)
+   * and View › Maximise dock (no key) for the shown mode's dock; `seq` makes each a new request
    * (docs/modes/run-layout.md#34-splitter-keys-double-click).
    */
   readonly dockRequest: { readonly action: 'toggle' | 'maximise'; readonly seq: number } | null

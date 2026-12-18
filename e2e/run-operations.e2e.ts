@@ -338,7 +338,7 @@ test('run: the navigator shows the operations, the current one as a card (DF226 
   // a row's click shows the dock's gCode tab at the operation's first line (DF228 RL1: it expands
   // a collapsed dock)
   const dock = page.getByRole('region', { name: 'Dock' })
-  await page.keyboard.press('ControlOrMeta+j')
+  await page.keyboard.press('ControlOrMeta+Shift+J')
   await expect(dock.getByRole('button', { name: 'Dock', exact: true })).toHaveAttribute(
     'aria-expanded',
     'false',

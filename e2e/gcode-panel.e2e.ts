@@ -2,8 +2,8 @@
 // bridge runs on the virtual machine; the panel shows the streamed program, highlights the
 // executing line as it advances and scrolls to follow it; the user's wheel turns Follow off, the
 // Follow button brings it back. Hardening DF228 RL1: the panel is the gCode tab of the dock under
-// the 3D view, expanded in a new window; Ctrl/Cmd+J collapses it to its strip, whose summary
-// follows the run while the tab is hidden, and expands it again; Ctrl/Cmd+Shift+J maximises it;
+// the 3D view, expanded in a new window; Ctrl/Cmd+Shift+J (DF677) collapses it to its strip, whose
+// summary follows the run while the tab is hidden, and expands it again; its button maximises it;
 // the 3D view ends above it. With DFYOM_SHOTS the RL1 captures (1280 × 800 and 1920 × 1080, light
 // and dark, collapsed, expanded and maximised during the run) go to <dir>/rl1-*.png.
 // Hardening DF225 U1: Plan draws the toolpath in four role groups with a legend that hides one;
@@ -274,7 +274,7 @@ test('run: the gCode panel follows the executing line and stops following on a s
   const box = await dock.boundingBox()
   expect(view!.y + view!.height).toBeLessThanOrEqual(box!.y + 1)
   // collapsed by key to its strip: the 3D view grows down to it; expanded again
-  await page.keyboard.press('ControlOrMeta+j')
+  await page.keyboard.press('ControlOrMeta+Shift+J')
   await expect(disclosure).toHaveAttribute('aria-expanded', 'false')
   await expect(panel).toBeHidden()
   await expect
@@ -282,7 +282,7 @@ test('run: the gCode panel follows the executing line and stops following on a s
       async () => (await page.getByRole('region', { name: '3D viewport' }).boundingBox())!.height,
     )
     .toBeGreaterThan(view!.height + 100)
-  await page.keyboard.press('ControlOrMeta+j')
+  await page.keyboard.press('ControlOrMeta+Shift+J')
   await expect(panel).toBeVisible()
 
   // a serial port is the default connection (DF101): choose the virtual machine
@@ -372,7 +372,7 @@ test('run: the gCode panel follows the executing line and stops following on a s
 
   // DF228 RL1: the tab hidden (the dock collapsed), the strip's summary follows the run and the
   // run never expands the dock by itself; its click shows the tab again
-  await page.keyboard.press('ControlOrMeta+j')
+  await page.keyboard.press('ControlOrMeta+Shift+J')
   const summary = dock.getByRole('status', { name: 'gCode place' }).getByRole('button')
   const summaryLine = async (): Promise<number> =>
     Number(/^Line ([\d,]+) /.exec((await summary.textContent()) ?? '')?.[1]?.replace(/,/g, '') ?? 0)
@@ -414,14 +414,12 @@ test('run: the gCode panel follows the executing line and stops following on a s
   await page.setViewportSize(size)
   await summary.click()
   await expect(panel).toBeVisible()
-  // maximised: the 3D view hides under the dock; restored
-  await page.keyboard.press('ControlOrMeta+Shift+j')
-  await expect(dock.getByRole('button', { name: 'Maximise dock' })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  )
+  // maximised (its strip button; no key since DF677): the 3D view hides under the dock; restored
+  const maximiseButton = dock.getByRole('button', { name: 'Maximise dock' })
+  await maximiseButton.click()
+  await expect(maximiseButton).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByRole('region', { name: '3D viewport' })).toBeHidden()
-  await page.keyboard.press('ControlOrMeta+Shift+j')
+  await maximiseButton.click()
   await expect(page.getByRole('region', { name: '3D viewport' })).toBeVisible()
   if (SHOTS !== undefined) await dockShots(page, dock, SHOTS)
 
