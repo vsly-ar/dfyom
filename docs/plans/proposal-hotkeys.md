@@ -1,6 +1,6 @@
 # Proposal: app hotkeys and their settings
 
-Status: accepted (2026-12-13, user: "HK ok", option (a) of [HKQ1–HKQ5](#questions-for-the-user)); being built (2026-12-17, [§ Implementation](#implementation)) · Tracked as hardening [DF677](hardening.md#intake-user-feedback-goes-here) · Stage: first part of the UX round ([next.md](next.md)) · Builds on: [ui.md § Keyboard shortcuts](../conventions/ui.md#keyboard-shortcuts), [§ Jog hotkeys](../conventions/ui.md#jog-hotkeys), [§ Keyboard and focus](../conventions/ui.md#keyboard-and-focus) · Safety: [run.md § Confirmations before motion](../modes/run.md#3-confirmations-before-motion)
+Status: implemented (2026-12-17, [§ Implementation](#implementation)); accepted 2026-12-13 (user: "HK ok", option (a) of [HKQ1–HKQ5](#questions-for-the-user)) · Tracked as hardening [DF677](hardening.md#intake-user-feedback-goes-here) · Stage: first part of the UX round ([next.md](next.md)) · Builds on: [ui.md § Keyboard shortcuts](../conventions/ui.md#keyboard-shortcuts), [§ Jog hotkeys](../conventions/ui.md#jog-hotkeys), [§ Keyboard and focus](../conventions/ui.md#keyboard-and-focus) · Safety: [run.md § Confirmations before motion](../modes/run.md#3-confirmations-before-motion)
 
 The user's request: a key that opens or focuses the jog controls from anywhere in Run, also while a dialog is open (tool change, setup change), maybe from the other modes too; keys for Z probing, go to work zero, start, pause and stop; hotkeys configurable in the app settings; Enter confirms dialogs.
 
@@ -65,4 +65,11 @@ Answered 2026-12-13: option (a) of every row.
 
 ## Implementation
 
-Started 2026-12-17 (stage 6 of [next.md](next.md)).
+Done 2026-12-17 (stage 6 of [next.md](next.md)), HK1–HK4. The behaviour as built is in [ui.md § App hotkeys](../conventions/ui.md#app-hotkeys-df677) and [§ Jog overlay](../conventions/ui.md#jog-overlay-df677).
+
+- **HK1:** `HOTKEYS` in `src/shared/hotkeys.ts` (default, where, machine flag), the chord format (`Mod+`, `Alt+`, `Shift+`, a `KeyboardEvent.code`), matching, labels, accelerators and the refusal rules; the `hotkeys` and `customJogKeys` settings. The native menu has View › Jog and View › Dock with accelerators from the settings and is rebuilt when they change; the machine keys are not menu items (a menu accelerator would fire while typing and over dialogs, past the guards).
+- **HK2:** `JogOverlay` on a new `FloatingPanel` (`ui/Dialog`, a non-modal dialog): position, jog pad, Stop, Go to work zero, Probe Z. Home is not in it: `Alt+H` presses the navigator's Home, which is always mounted in Run.
+- **HK3:** buttons carry `data-hotkey`; the key `click()`s the button, so gates and confirmations are the click's. Stop calls the store's `stop()` behind `stopGate` from the capture phase, so it works in every mode. A disabled button's key shows a notice with the button's reason (a status line above the status bar, not a toast: one toast region at a time).
+- **HK4:** Settings › Hotkeys (`HotkeysSettings.tsx`), the Jog keys select moved there with Custom enabled.
+- **Decisions:** Start with the inspector collapsed shows it first (the key otherwise had nothing to press); Go to work zero and Probe Z with no button shown open the overlay and press its button. In a modal dialog only Probe Z acts (it focuses the dialog's own Probe Z); Stop acts everywhere.
+- **Tests:** `src/shared/hotkeys.test.ts`, `shell/app-hotkeys.test.tsx` (every guard: Stop everywhere and not on repeat, Start opens the pre-flight and yields to Apply, Alt keys not while typing nor on repeat nor with Shift, Probe Z's confirmation, the overlay over Design and over a modal dialog, Shift then Ctrl drops the jog), `jog-keys.test.tsx` (custom keys), `AppShell.test.tsx` (Settings › Hotkeys), `RunMode.serial.test.tsx` (the dock's new key), `e2e/hotkeys.e2e.ts` (the overlay on the virtual machine, Settings; captures with `DFYOM_HK_SHOTS=<dir>`).
