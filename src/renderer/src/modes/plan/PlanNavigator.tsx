@@ -178,7 +178,8 @@ function PlanView({
 
   return (
     <div className={styles['navigator']}>
-      <NavigatorSection title={m.picker.label}>
+      {/* DF900: the panel header says PLAN; the picker's section repeats no title */}
+      <NavigatorSection title={m.picker.label} titleHidden>
         <TipRow
           tip={m.navTips.picker}
           label={m.picker.label}
