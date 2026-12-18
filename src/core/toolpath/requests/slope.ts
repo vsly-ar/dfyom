@@ -17,7 +17,7 @@ import {
 } from '../../geometry/2d/model'
 import type { Region2dPort } from '../../geometry/2d/port'
 import type { OperationGeometry, Vec2 } from '../../geometry/model'
-import { openRegion, opensStock } from '../../geometry/open-sides'
+import { faceRectangle, ON_EDGE, openRegion, opensStock } from '../../geometry/open-sides'
 import { pocketRegion } from '../../geometry/outline'
 import { regionRange, SLOPE_BREAKOUT, slopeUphill, type SlopeFloor } from '../../geometry/slope'
 import type { DerivedPass, PassOfType, WallsParams } from '../../plan/passes/model'
@@ -58,13 +58,14 @@ function slopeRegion(
   op: Sloped,
   reach: number,
   overshoot: number,
-): AppResult<{ readonly region: Region; readonly onZ: number }> {
+): AppResult<{ readonly region: Region; readonly onZ: number; readonly open?: true }> {
   if (op.kind === 'pocket') {
     const o = pocketRegion(op)
     const open = o.region.pieces.length > 0 && opensStock(port, o.region, ctx.stock)
     return (open ? openRegion(port, o.region, ctx.stock, reach) : Ok(o.region)).map((region) => ({
       region,
       onZ: o.onZ,
+      ...(open ? { open: true as const } : {}),
     }))
   }
   const area =
@@ -122,11 +123,22 @@ function below(slope: SlopeFloor, z: number): Region {
 }
 
 /**
+ * DF903: how far past an open side a sloped pocket's level may grow when its strip of the region
+ * (open by `R + allowance`) is too narrow for the tool: `2 (R + allowance)` (+ `ON_EDGE`), so the
+ * tool centre can stand `R + allowance` past the stock edge and its edge still reach a strip of
+ * material down to nothing wide. Outside the stock only (`openRegion`): never past a closed side.
+ */
+export const narrowReach = (r: number, allowance: number): number => 2 * (r + allowance) + ON_EDGE
+
+/**
  * DF280: a sloped pocket's or facing's clearing: from the cut top down to the floor's
  * shallowest point plus the leave over the whole region, then one level per stepdown down the
  * slope, each over the region ∩ the half-plane where the slope plus the leave (vertical: the
  * normal leave / cos θ) is at or below the level, its material top the level above. The tool
- * stays inside each level's region (its radius inset), so no level reaches the slope.
+ * stays inside each level's region (its radius inset), so no level reaches the slope. DF903: on
+ * a pocket's open side a level whose strip is too narrow for the tool runs over the region
+ * opened by `narrowReach` instead (the tool partly in air past the stock edge), when the tool
+ * then reaches the stock there.
  */
 export function slopeRoughRequest(
   ctx: RequestContext,
@@ -149,7 +161,12 @@ export function slopeRoughRequest(
   const R = tool.diameter / 2
   const where = slopeRegion(ctx, port, op, R + allowance, s.overshoot ?? 0)
   if (where.isErr()) return Err(where.unwrapErr())
-  const { region, onZ } = where.unwrap()
+  const { region, onZ, open } = where.unwrap()
+  // DF903: the region opened far enough for a narrow level on an open side (made when needed)
+  let wide: AppResult<Region> | undefined
+  const wideRegion = (): AppResult<Region> =>
+    (wide ??= slopeRegion(ctx, port, op, narrowReach(R, allowance), 0).map((w) => w.region))
+  const stockFace = faceRectangle(ctx.stock)
   const { g, up } = slopeUphill(op.slope)
   // slice 3: a sloped pocket's roughing operation (its `rough` pass) leaves its floor stock on
   // top of the slope pass's, and no finishing ring (its walls keep their roughing margin)
@@ -282,13 +299,30 @@ export function slopeRoughRequest(
     }
     // then down the slope: equal steps from there to the deepest point plus the leave
     let above = Math.min(top, shallow)
+    const levelPart = (r: Region, z: number) =>
+      port.intersect(r, below(op.slope, z - leave)).andThen((x) => around(x, z))
     for (const z of g < 1e-9 ? [] : levels(shallow, deep, c.stepdown)) {
       if (z >= above - 1e-9) continue
-      const part = port.intersect(region, below(op.slope, z - leave)).andThen((r) => around(r, z))
+      let part = levelPart(region, z)
       if (part.isErr()) return Err(part.unwrapErr())
-      const inset = port.offset(part.unwrap(), R + allowance)
+      let inset = port.offset(part.unwrap(), R + allowance)
       if (inset.isErr()) return Err(inset.unwrapErr())
-      if (regionArea(inset.unwrap()) < LEAST_AREA) continue
+      if (regionArea(inset.unwrap()) < LEAST_AREA) {
+        // DF903: on an open side, the strip between the stock edge and the slope narrower than
+        // the tool: the level over the wider open region, kept when the tool's edge then reaches
+        // the stock (else the level lies wholly past the edge: air)
+        if (open !== true) continue
+        part = wideRegion().andThen((w) => levelPart(w, z))
+        if (part.isErr()) return Err(part.unwrapErr())
+        inset = port.offset(part.unwrap(), R + allowance)
+        if (inset.isErr()) return Err(inset.unwrapErr())
+        if (regionArea(inset.unwrap()) < LEAST_AREA) continue
+        const reached = port
+          .offset(inset.unwrap(), -R)
+          .andThen((foot) => port.intersect(foot, stockFace))
+        if (reached.isErr()) return Err(reached.unwrapErr())
+        if (regionArea(reached.unwrap()) < LEAST_AREA) continue
+      }
       const got = level(part.unwrap(), z, above)
       if (got.isErr()) return Err(got.unwrapErr())
       above = z
