@@ -695,6 +695,12 @@ export const PlanDtoSchema = z.object({
     .array(OperationIdSchema)
     .optional()
     .describe('Design operation/feature ids switched off in this plan only'),
+  /**
+   * Hardening DF893 PR2: the keys (`findingKey`, core/plan/finding-key.ts) of the warnings and
+   * notes dismissed in this plan; out of `plan.warning.list`'s `warnings` and every count, listed
+   * as its `dismissed`. Errors are never dismissed. Absent = none.
+   */
+  dismissed: z.array(z.string().min(1)).optional().describe('Keys of dismissed findings'),
   parked: z
     .array(ParkedOperationDtoSchema)
     .optional()

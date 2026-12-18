@@ -12,6 +12,7 @@ import { isError, isWarning } from './model'
 import { fieldLabel } from './operation-fields'
 import { usePlanData, usePlanState, usePlanStore } from './plan-store'
 import { planWarningLabels, planWarningViews } from './plan-warnings'
+import { usePlanDismissal } from './usePlanDismissal'
 import styles from './Plan.module.css'
 import { useChosenPlan, usePlanSelection } from './usePlan'
 
@@ -35,6 +36,8 @@ export function PlanStatus({ doc }: { doc: ProjectDoc }): React.JSX.Element | nu
   const store = usePlanStore()
   const generating = useLate(usePlanState((s) => s.generating) !== undefined)
   const [open, setOpen] = useState(false)
+  // DF893 PR2: the plan's dismissed findings, behind "n dismissed · Show"; out of the count
+  const dismissal = usePlanDismissal(plan, undefined, doc.unitSystem)
   if (plan === undefined) return null
   const warnings = data?.warnings ?? []
   const errors = warnings.filter(isError).length
@@ -70,6 +73,7 @@ export function PlanStatus({ doc }: { doc: ProjectDoc }): React.JSX.Element | nu
                 units: doc.unitSystem,
               })}
               empty={planMessages.warnings.none}
+              dismissal={dismissal}
               outdated={data?.pendingApply === true ? applyMessages.checksOutdated : undefined}
             />
           </div>

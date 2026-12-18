@@ -83,6 +83,7 @@ import styles from './Plan.module.css'
 import { NameField } from '../design/NameField'
 import { angleText, hingeLabel, planeAngle } from '../design/plane-view'
 import { planWarningLabels, planWarningView } from './plan-warnings'
+import { usePlanDismissal } from './usePlanDismissal'
 import { Tiling } from './Tiling'
 import { ClassBreakdown } from './ClassBreakdown'
 import { setupTotals, ToolChanges } from './ToolChanges'
@@ -133,6 +134,8 @@ export function SetupInspector({
       : plan.design.part.planes?.find((p) => p.id === setup.plane)
   // per-setup machine checks carry the setup (plan-v0.2.md#implementation-task-e1)
   const mine = warnings.filter((w) => w.params['setupId'] === setup.id)
+  // DF893 PR2: this setup's dismissed findings, behind "n dismissed · Show"
+  const dismissal = usePlanDismissal(plan, (w) => w.params['setupId'] === setup.id, units)
   const headroom = zHeadroomText(plan, mine, warnings)
   const reach = reachText(setupOverreach(setup, toolpaths), units)
   const info = usePlanState((s) => s.data?.alignment.find((a) => a.setupId === setup.id))
@@ -591,10 +594,11 @@ export function SetupInspector({
         {setup.plane === undefined ? (
           <Workholding doc={doc} plan={plan} setup={setup} warnings={mine} />
         ) : null}
-        {mine.length > 0 ? (
+        {mine.length > 0 || (dismissal?.items.length ?? 0) > 0 ? (
           <InspectorGroup title={m.findings}>
             <WarningList
               labels={planWarningLabels}
+              dismissal={dismissal}
               items={mine.map((w, i) => {
                 const view = planWarningView(w, plan, select, i, units)
                 // DF228 RL10: the setup is the one shown: no setup subject

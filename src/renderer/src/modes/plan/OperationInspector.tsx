@@ -17,6 +17,7 @@ import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
 import { planMessages } from '../../messages/plan'
 import { planTip } from '../../messages/plan-help'
 import { useCancelGesture } from '../../shell/hooks'
+import { usePlanDismissal } from './usePlanDismissal'
 import { ErrorMessage, InspectorGroup, LabelInfo, PanelHeader, WarningList } from '../../ui'
 import { AidFields } from './AidFields'
 import { revealPlanField } from './field-slot'
@@ -82,6 +83,8 @@ export function OperationInspector({
   const laserPass = operationPasses(plan, op).find((p) => p.enabled && isLaserWorkType(p.type))
   // DF300: the findings' one-click fixes (spindle range, recommended feed, slope finish)
   const apply = useFindingFixes(plan)
+  // DF893 PR2: this operation's dismissed findings, behind "n dismissed · Show"
+  const dismissal = usePlanDismissal(plan, (w) => w.planOperationId === op.id, units)
 
   // a navigator row's error or warning count was clicked (DF67): focus the Checks block, once
   const store = usePlanStore()
@@ -233,14 +236,14 @@ export function OperationInspector({
         ) : null}
         {failed ? <ErrorMessage error={failed} title={t.commandFailed} /> : null}
 
-        {checks.length > 0 ? (
+        {checks.length > 0 || (dismissal?.items.length ?? 0) > 0 ? (
           <InspectorGroup
             ref={checksRef}
             tabIndex={-1}
             className={styles['checks']}
             title={t.checks}
           >
-            <WarningList labels={planWarningLabels} items={checks} />
+            <WarningList labels={planWarningLabels} items={checks} dismissal={dismissal} />
           </InspectorGroup>
         ) : null}
 

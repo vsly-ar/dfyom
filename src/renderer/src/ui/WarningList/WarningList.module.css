@@ -158,8 +158,14 @@ button.instance:hover {
   color: var(--text);
 }
 
-.dismiss {
+.dismiss,
+.restore {
   margin: -4px -4px 0 0;
+}
+
+/* DF893 PR2: a dismissed finding shown on request: muted, with its Restore */
+.item[data-dismissed] > :not(.restore) {
+  opacity: 0.6;
 }
 
 .empty,

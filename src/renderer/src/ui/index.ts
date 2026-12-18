@@ -191,6 +191,7 @@ export {
   groupRows,
   type MoreFix,
   type WarningGroupLabels,
+  type WarningDismissal,
   type WarningListLabels,
   type WarningListProps,
   type WarningTier,
