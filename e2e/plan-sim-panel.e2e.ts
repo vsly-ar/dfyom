@@ -3,14 +3,15 @@
 // mill and finished by a Ø 3. SV2: the tool change marked on the scrubber, PageDown/PageUp jump
 // between the marks, the Setup scope. SV3: the panel's Tool and Pass rows, a click seeks. SV4: a
 // Show switch hides the stock. SV5: Raw; the 3D view's Stock cut so far. With
-// DFYOM_SIMPANEL_SHOTS=<dir> each capture test writes one capture (1280 × 800; hidden windows take
+// DFYOM_REVIEW_DIR=<dir> each capture test writes one capture (1280 × 800; hidden windows take
 // one screenshot per launch); without it they are skipped.
 // Doc: docs/plans/proposal-plan-simulation.md#implementation
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
+import { can } from '../src/shared/testing/capabilities'
 import { expect, test } from './app.fixture'
 
-const SHOTS = process.env['DFYOM_SIMPANEL_SHOTS']
+const SHOTS = process.env['DFYOM_REVIEW_DIR']
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
@@ -244,7 +245,7 @@ test('SV4, SV5: a Show switch hides the stock; Raw; the 3D view’s Stock cut so
 
 for (const theme of ['light', 'dark'] as const)
   test(`SV5 capture: the 3D view with its Stock cut so far (${theme}) @plan`, async ({ dfyom }) => {
-    test.skip(SHOTS === undefined, 'a capture: only with DFYOM_SIMPANEL_SHOTS')
+    test.skip(!can.reviewDir.available, can.reviewDir.reason)
     test.setTimeout(240_000)
     const page = await dfyom.app.firstWindow()
     await openSimulation(page, theme)
@@ -265,7 +266,7 @@ for (const theme of ['light', 'dark'] as const)
   test(`SV3–SV5 capture: the Simulation view with its panel (${theme}) @plan`, async ({
     dfyom,
   }) => {
-    test.skip(SHOTS === undefined, 'a capture: only with DFYOM_SIMPANEL_SHOTS')
+    test.skip(!can.reviewDir.available, can.reviewDir.reason)
     test.setTimeout(240_000)
     const page = await dfyom.app.firstWindow()
     await openSimulation(page, theme)
