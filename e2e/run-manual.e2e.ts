@@ -139,6 +139,10 @@ test('manual control without a plan: home top right, jog to the travel end, zero
   await page.addStyleTag({ content: '::-webkit-scrollbar { width: 15px; height: 15px }' })
   await navigator.getByRole('radio', { name: '0.1 mm' }).click()
   const jogX = navigator.getByRole('button', { name: 'Jog X+' })
+  // DF383: with the machine rows' 44 px hit areas the pad sits partly below the panel's fold in
+  // this window, and the first click scrolled it into view (y 847 → 718): bring it in first, so
+  // the box is where the pointer jogs from
+  await jogX.scrollIntoViewIfNeeded()
   const box = await jogX.boundingBox()
   for (let i = 0; i < 10; i++) await jogX.click()
   await expect(cell('Machine position X')).toHaveText('0.000')
