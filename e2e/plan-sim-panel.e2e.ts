@@ -4,7 +4,7 @@
 // between the marks, the Setup scope. SV3: the panel's Tool and Pass rows, a click seeks. SV4: a
 // Show switch hides the stock. SV5: Raw; the 3D view's Stock cut so far. With
 // DFYOM_SIMPANEL_SHOTS=<dir> each capture test writes one capture (1280 × 800; hidden windows take
-// one screenshot per launch).
+// one screenshot per launch); without it they are skipped.
 // Doc: docs/plans/proposal-plan-simulation.md#implementation
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
@@ -243,7 +243,8 @@ test('SV4, SV5: a Show switch hides the stock; Raw; the 3D view’s Stock cut so
 })
 
 for (const theme of ['light', 'dark'] as const)
-  test(`SV5 capture: the 3D view with its Stock cut so far (${theme})`, async ({ dfyom }) => {
+  test(`SV5 capture: the 3D view with its Stock cut so far (${theme}) @plan`, async ({ dfyom }) => {
+    test.skip(SHOTS === undefined, 'a capture: only with DFYOM_SIMPANEL_SHOTS')
     test.setTimeout(240_000)
     const page = await dfyom.app.firstWindow()
     await openSimulation(page, theme)
@@ -261,7 +262,10 @@ for (const theme of ['light', 'dark'] as const)
   })
 
 for (const theme of ['light', 'dark'] as const)
-  test(`SV3–SV5 capture: the Simulation view with its panel (${theme})`, async ({ dfyom }) => {
+  test(`SV3–SV5 capture: the Simulation view with its panel (${theme}) @plan`, async ({
+    dfyom,
+  }) => {
+    test.skip(SHOTS === undefined, 'a capture: only with DFYOM_SIMPANEL_SHOTS')
     test.setTimeout(240_000)
     const page = await dfyom.app.firstWindow()
     await openSimulation(page, theme)
@@ -275,6 +279,5 @@ for (const theme of ['light', 'dark'] as const)
     await expect(page.getByRole('region', { name: 'Simulation panel' })).toBeVisible()
     await page.mouse.move(1, 1)
     await page.waitForTimeout(1000)
-    if (SHOTS !== undefined)
-      await page.screenshot({ path: `${SHOTS}/after-simulation-${theme}.png` })
+    await page.screenshot({ path: `${SHOTS}/after-simulation-${theme}.png` })
   })
