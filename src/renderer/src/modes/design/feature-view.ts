@@ -670,14 +670,25 @@ export function clonesSource(
   const c = designMessages.features.cloneReasons
   const no = (reason: string): ClonesSourceChoice => ({ ok: false, reason })
   const units = operationUnits(part)
-  const nestedIn = (id: string) =>
-    units.find(
-      (u): u is FeatureUnit =>
-        u.kind === 'feature' &&
+  // the Clones holding `id` in its source, at any level (DF686: an item of a member Clones'
+  // source is held by that one, two levels down)
+  const nestedIn = (
+    id: string,
+    among: readonly OperationUnit[] = units,
+  ): FeatureUnit | undefined => {
+    for (const u of among) {
+      if (u.kind !== 'feature') continue
+      if (
         u.nested.some(
           (n) => n.id === id || (n.kind === 'feature' && n.ops.some((o) => o.id === id)),
-        ),
-    )
+        )
+      )
+        return nestedIn(id, u.nested) ?? u
+      const inner = nestedIn(id, u.nested)
+      if (inner !== undefined) return inner
+    }
+    return undefined
+  }
   const op = part.dto.operations.find((o) => o.id === selected)
   const featureId = op !== undefined ? op.featureId : selected
   const feature = part.dto.features?.find((f) => f.id === featureId)

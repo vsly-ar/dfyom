@@ -222,4 +222,40 @@ describe('clones view', () => {
     expect(readoutOf(data)).toMatchObject({ instances: 3, onLine: 1, mirrored: true })
     expect(mirrorReadout(data, 1)).toEqual({ mirrors: 1, onLine: 1 })
   })
+
+  it('DF686 Clones in Clones: no Make Clones two levels down, no outer Clones as a mirror reference', async () => {
+    const p = await part(async (d, partId) => {
+      await ok(d, 'design.pocket.add', pocket(partId, ['20', '20']))
+      await ok(d, 'design.pocket.add', pocket(partId, ['80', '45']))
+      await ok(d, 'design.clones.add', {
+        partId,
+        source: { operationIds: ['pocket1'] },
+        rows: [{ kind: 'offset', count: 1, du: '20', dv: '0' }],
+      })
+      await ok(d, 'design.clones.add', {
+        partId,
+        source: { featureIds: ['clones1'] },
+        rows: [{ kind: 'offset', count: 1, du: '0', dv: '20' }],
+      })
+    })
+    // the inner source's pocket is held by the inner Clones; the inner one by the outer
+    expect(clonesSource(p, 'pocket1')).toEqual({
+      ok: false,
+      reason: 'Pocket 1 is already cloned by Pocket 1 clones.',
+    })
+    expect(clonesSource(p, 'clones1')).toEqual({
+      ok: false,
+      reason: 'Pocket 1 clones is already cloned by Pocket 1 clones 2.',
+    })
+    expect(clonesSource(p, 'clones2')).toMatchObject({ ok: true })
+    // the inner Clones' mirror: its own source and the other items, never the outer Clones
+    expect(mirrorRefs(p, 'stock.top', 'clones1').refs.map((r) => r.value)).toEqual([
+      'pocket1',
+      'pocket2',
+    ])
+    expect(mirrorRefs(p, 'stock.top', 'clones2').refs.map((r) => r.value)).toEqual([
+      'clones1',
+      'pocket2',
+    ])
+  })
 })

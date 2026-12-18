@@ -34,6 +34,7 @@ import type { ClonesDraftState, ClonesRowArg } from '../../state/ui-store'
 import type { IconName } from '../../ui'
 import type { ClonePathData } from '../../viewport/clone-path'
 import {
+  findUnit,
   operationUnits,
   unitOperations,
   type ClonesSourceChoice,
@@ -381,9 +382,17 @@ export function mirrorRefs(
 ): { refs: MirrorRef[]; owners: ReadonlyMap<string, string> } {
   const ops = part.loaded?.part.operations ?? []
   const face = stockFaceOf(on, ops)
-  const units = operationUnits(part).flatMap((u) =>
-    u.kind === 'feature' && u.id === self ? u.nested : [u],
-  )
+  // `self` and every Clones holding it (DF686: an outer Clones repeats this one's instances, so
+  // it is never a reference) are replaced by their source items
+  const open = (list: readonly OperationUnit[]): OperationUnit[] =>
+    list.flatMap((u) =>
+      u.kind === 'feature' && self !== undefined && findUnit([u], self) !== undefined
+        ? u.id === self
+          ? u.nested
+          : open(u.nested)
+        : [u],
+    )
+  const units = open(operationUnits(part))
   const refs: MirrorRef[] = []
   const owners = new Map<string, string>()
   for (const u of units) {

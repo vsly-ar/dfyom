@@ -244,4 +244,60 @@ describe('edge breaks on Clones (EB5)', () => {
     ])
     expect(owned(s).at(-1)!.id).toBe('edgeBreak1_edge1_clones2n2_clones1n2')
   })
+  it('DF684: an edge break inside a Clones source stays editable; every copy follows', async () => {
+    const s = await setup()
+    await s.run('design.hole.add', {
+      partId: s.partId,
+      center: ['20', '20'],
+      fastener: 'M4',
+      type: 'counterbore',
+    })
+    await topChamfers(s, [{ edgeOf: 'hole1_counterbore' }])
+    await s.run('design.clones.add', {
+      partId: s.partId,
+      source: { featureIds: ['hole1', 'edgeBreak1'] },
+      rows: [{ kind: 'offset', count: 2, du: '25', dv: '0' }],
+    })
+    const ids = s.part().operations.map((o) => o.id)
+    await s.run('design.edgeBreak.update', {
+      partId: s.partId,
+      featureId: 'edgeBreak1',
+      width: '0.8',
+    })
+    // the edge break stays in the source (not moved after the copies), the copies follow
+    expect(s.part().operations.map((o) => o.id)).toEqual(ids)
+    const widths = s
+      .part()
+      .operations.filter((o): o is ChamferDTO => o.kind === 'chamfer')
+      .map((o) => [o.id, o.width.source])
+    expect(widths).toEqual([
+      ['edgeBreak1_edge1', '0.8'],
+      ['clones1_2_edgeBreak1_edge1', '0.8'],
+      ['clones1_3_edgeBreak1_edge1', '0.8'],
+    ])
+    await s.undo()
+    expect(s.op('clones1_3_edgeBreak1_edge1')).toMatchObject({ width: { source: '0.5' } })
+
+    // an edge after the Clones would take the edge break out of the source: refused by name
+    await s.run('design.hole.add', {
+      partId: s.partId,
+      center: ['20', '60'],
+      fastener: 'M4',
+      type: 'counterbore',
+    })
+    const r = await s.d.dispatch(
+      'design.edgeBreak.update',
+      {
+        partId: s.partId,
+        featureId: 'edgeBreak1',
+        targets: [{ edgeOf: 'hole1_counterbore' }, { edgeOf: 'hole2_counterbore' }],
+      },
+      ui,
+    )
+    expect(r.isErr() && r.unwrapErr().issues[0]).toMatchObject({
+      rule: 'edgeBreakInClones',
+      path: ['targets', 1, 'edgeOf'],
+      params: { clonesId: 'clones1' },
+    })
+  })
 })

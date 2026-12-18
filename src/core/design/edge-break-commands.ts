@@ -574,15 +574,40 @@ const spec: FeatureCommandSpec<typeof params, EdgeBreak> = {
     const issues = targetIssues(e, prev, rest, features, stock)
     if (issues.length > 0) return invalid(issues, 'design.edgeBreak')
     if (prev === undefined) return Ok({ ops, start: block.start, end: block.end })
-    const units = spanUnits(rest, features)
+    // DF684: a span holding this edge break (a Clones whose source it is in) is not a unit to
+    // move past: it stays in that source, after its targets there
+    const own = new Set(ops.slice(block.start, block.end).map((o) => o.id))
+    const holding = (lf: LoadedFeature) =>
+      (lf.spec.nested?.(lf.feature, ops) ?? []).some((id) => own.has(id))
+    // the innermost Clones holding it (an outer one nests the inner one's source too)
+    const held = features
+      .filter(holding)
+      .map((lf) => ({ lf, n: lf.spec.nested!(lf.feature, ops).length }))
+      .sort((a, b) => a.n - b.n)
+      .map((h) => h.lf)
+    const units = spanUnits(
+      rest,
+      features.filter((lf) => !holding(lf)),
+    )
     let after = 0
-    for (const t of e.targets) {
+    const late: Issue[] = []
+    for (const [i, t] of e.targets.entries()) {
       const k = rest.findIndex((o) => o.id === t.edgeOf)
       if (k < 0) continue
       let end = k + 1
       while (units[k] !== undefined && end < rest.length && units[end] === units[k]) end++
       after = Math.max(after, end)
+      // an edge after the source it is in would take it out of that Clones (and every copy
+      // would break the same outside edge again)
+      if (end > block.start && held.length > 0)
+        late.push({
+          path: ['targets', i, 'edgeOf'],
+          rule: 'edgeBreakInClones',
+          message: `${e.name} is in the source of ${held[0]!.feature.name}; take it out of that source to break an edge after it`,
+          params: { edgeOf: t.edgeOf, clonesId: held[0]!.feature.id },
+        })
     }
+    if (late.length > 0) return invalid(late, 'design.edgeBreak')
     if (after <= block.start) return Ok({ ops, start: block.start, end: block.end })
     const owned = ops.slice(block.start, block.end)
     const moved = [...rest.slice(0, after), ...owned, ...rest.slice(after)]

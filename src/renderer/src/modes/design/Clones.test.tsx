@@ -630,6 +630,33 @@ describe('the inspector of a feature that is a Clones source (DF681)', () => {
     expect(cutAway()).toEqual([])
   })
 
+  it('DF685: a source of several items moves to the new face as one', async () => {
+    const { user, open, on, part } = await renderSource(
+      'Bolt hole 1',
+      { featureIds: ['hole1'], operationIds: ['pocket1'] },
+      async (add) => {
+        await add('design.hole.add', {
+          on: 'stock.top',
+          center: ['20', '20'],
+          type: 'counterbore',
+          fastener: 'M5',
+        })
+        await add('design.pocket.add', {
+          on: 'stock.top',
+          shape: { kind: 'circle', center: ['20', '40'], diameter: '8' },
+          depth: '2',
+        })
+      },
+    )
+    const list = await open('On')
+    await user.click(within(list).getByRole('option', { name: 'Facing 1 floor' }))
+    await waitFor(() => expect(on('hole1_counterbore')).toBe('facing1.floor'))
+    expect(on('pocket1')).toBe('facing1.floor')
+    expect(on('clones1_2_pocket1')).toBe('facing1.floor')
+    expect(part().features?.find((f) => f.id === 'clones1')?.on).toBe('facing1.floor')
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
   it('a bolt hole shows the findings and tools of its own operations', async () => {
     await renderSource('Bolt hole 1', { featureId: 'hole1' }, (add) =>
       add('design.hole.add', { center: ['20', '20'], diameter: '1' }),
@@ -660,7 +687,7 @@ describe('the inspector of a feature that is a Clones source (DF681)', () => {
   })
 
   it('a chamfer feature cloned with its edge is one row and offers an earlier facing’s floor', async () => {
-    const { open } = await renderSource(
+    const { open, user, part } = await renderSource(
       'Chamfer 1',
       { featureIds: ['edgeBreak1'], operationIds: ['pocket1'] },
       async (add) => {
@@ -675,6 +702,17 @@ describe('the inspector of a feature that is a Clones source (DF681)', () => {
     // one row, inside the Clones: not a second, empty one at the end of the list
     expect(within(navigator()).getAllByRole('button', { name: /^Chamfer 1,/ })).toHaveLength(1)
     expect(optionNames(await open('On'))).toContain('Facing 1 floor')
+    await user.keyboard('{Escape}')
+    // DF684: its edits are taken (they were refused), the copy follows
+    const width = within(inspector()).getByLabelText('Width', { selector: 'input' })
+    await user.clear(width)
+    await user.type(width, '0.8{Enter}')
+    const widthOf = (id: string) =>
+      (part().operations.find((o) => o.id === id) as { width?: { source: string } } | undefined)
+        ?.width?.source
+    await waitFor(() => expect(widthOf('edgeBreak1_edge1')).toBe('0.8'))
+    expect(widthOf('clones1_2_edgeBreak1_edge1')).toBe('0.8')
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 
   it('a layer joint never offers its own steps as walls', async () => {
