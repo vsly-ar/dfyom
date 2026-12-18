@@ -434,6 +434,8 @@ export const ChamferInputSchema: z.ZodType<ChamferInput> = z.object({
     entry: z.enum(['plunge', 'contour', 'stepped']),
     rampAngle: z.number(),
     direction: Direction,
+    // DF886: the V-bit's point below the bevel, in air already cut (edge-chamfers.md)
+    tipOffset: z.number().exactOptional(),
   }),
 })
 
@@ -457,6 +459,8 @@ export const EdgeChamferInputSchema: z.ZodType<EdgeChamferInput> = z.object({
       .exactOptional(),
     // EB6: a fillet's ball end mill's scallop
     scallop: z.number().exactOptional(),
+    // DF886: the V-bit's point below the bevel, in air already cut (edge-chamfers.md)
+    tipOffset: z.number().exactOptional(),
   }),
 })
 

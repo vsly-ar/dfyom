@@ -117,7 +117,8 @@ describe('chamfer plan operations', () => {
     await t.assign(t.tools.cm6)
     expect(t.errors()).toEqual([])
     expect(t.view().strategy).toMatchObject({ entry: 'contour' })
-    expect(t.view().strategy['cutDepth']).toBeCloseTo(2, 9)
+    // DF886: the tip 0.5 mm below the 2 mm bevel, in the hole
+    expect(t.view().strategy['cutDepth']).toBeCloseTo(2.5, 9)
     const explained = t.s.query('plan.operation.feeds.get', {
       planId: t.planId,
       planOperationId: t.chamfer,
@@ -126,7 +127,7 @@ describe('chamfer plan operations', () => {
     expect(explained.inputs.engagement).not.toHaveProperty('plungeEdgeDiameter')
     await t.generate()
     const tp = t.toolpath()
-    expect(deepest(tp)).toBeCloseTo(-2.5, 9)
+    expect(deepest(tp)).toBeCloseTo(-3, 9)
     expect(tp.passes.flatMap((p) => p.moves).some((m) => m.kind === 'arc')).toBe(true)
     // a plunge needs DC ≥ the chamfer Ø; a chamfer takes no helix; no stepdown
     const refuse = async (args: object) =>

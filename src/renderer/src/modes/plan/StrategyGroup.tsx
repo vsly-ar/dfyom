@@ -104,6 +104,8 @@ const ICON: Partial<Record<StrategyKey, FieldIconName>> = {
   lineInterval: 'stepover',
   overscan: 'length',
   scallop: 'allowance',
+  // DF886
+  tipOffset: 'depth',
   strokeLength: 'length',
   boundaryOffset: 'allowance',
   angle: 'chamfer',
@@ -172,6 +174,7 @@ const STRATEGY_STEP: Record<QuantityStrategyKey, StepKind> = {
   depthMax: 'fit',
   pitch: 'small',
   scallop: 'fit',
+  tipOffset: 'fit',
   strokeLength: 'small',
   boundaryOffset: 'small',
   angle: 'angle',

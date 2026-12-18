@@ -50,7 +50,7 @@ import type { Machine } from '../library/machine'
 import { clipShortfall, setupWindow } from '../toolpath/facing-clip'
 import { bothAxesFinding, freesProfileInTile, isTileAid, tileReach, tilingFindings } from './tiling'
 import { holdsOnSurface } from './workholding/items'
-import { planFaceWaste, planRecesses, planThroughDepths } from './through'
+import { planFaceWaste, planRecesses, planThroughDepths, planTipRooms } from './through'
 import { zHeadroomFindings, zHeadroomUnknown, type ZHeadroomTool } from './z-headroom'
 import { checkPartFits } from './validity'
 import { shapeToolFindings } from './shape-checks'
@@ -297,6 +297,9 @@ export function evaluateOperation(
       : None
   const recesses =
     kind === 'chamfer' && aid === undefined ? planRecesses(plan, wallsPort) : undefined
+  // DF886: what the cuts before each chamfer leave its tip
+  const tipRooms =
+    kind === 'chamfer' && aid === undefined ? planTipRooms(plan, wallsPort) : undefined
   const sctx: StrategyContext = {
     ops,
     allOps: plan.part.operations,
@@ -312,6 +315,7 @@ export function evaluateOperation(
     // DF671: a facing's default rows follow the stock's length on the machine
     rotation: setupRotation(setup ?? setupOf(plan, op.id)),
     ...(recesses === undefined ? {} : { recesses }),
+    ...(tipRooms === undefined ? {} : { tipRooms }),
   }
   const markDepth =
     aid?.kind === 'witnessMark'
@@ -542,6 +546,17 @@ export function evaluateOperation(
       ? { chamferDepth: decor.params.depthMax }
       : {}),
     ...(decor?.type === 'slope' ? { chamferPassDepth: decor.params.stockAxial } : {}),
+    // DF886: a contour's tip offset (the cone in contact from it up)
+    ...(strategy.kind === 'chamfer' &&
+    strategy.tipOffsetUsed !== undefined &&
+    (strategy.tipOffsetUsed > 0 || strategy.tipOffsetLimit !== undefined)
+      ? {
+          chamferOffset: {
+            offset: strategy.tipOffsetUsed,
+            ...(strategy.tipOffsetLimit === undefined ? {} : { limit: strategy.tipOffsetLimit }),
+          },
+        }
+      : {}),
     // DF157: a chamfer in levels meets one level per pass (F6's ap)
     ...(strategy.kind === 'chamfer' && strategy.passDepth < strategy.cutDepth
       ? { chamferPassDepth: strategy.passDepth }

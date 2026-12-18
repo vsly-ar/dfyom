@@ -133,13 +133,14 @@ async function board(
 
 describe('a countersink in a through hole stays in the board (DF678)', () => {
   it('plain: plunged while within the limit, contoured in a thinner board', async () => {
-    // plunged 5.8 deep, contoured 3.05; the limit is the thickness + 0.5
+    // plunged 5.8 deep, contoured 3.05 with its point 0.5 lower (DF886); the limit is the thickness
+    // + 0.5
     const thick = await board('6')
     expect(thick.rules()).toEqual([])
     expect(await thick.cut()).toEqual({ entry: 'plunge', z: -5.8 })
     const thin = await board('5')
     expect(thin.rules()).toEqual([])
-    expect(await thin.cut()).toEqual({ entry: 'contour', z: -3.05 })
+    expect(await thin.cut()).toEqual({ entry: 'contour', z: -3.55 })
   }, 120_000)
 
   it('recessed: plunged, contoured off the wall, or refused', async () => {
@@ -159,15 +160,15 @@ describe('a countersink in a through hole stays in the board (DF678)', () => {
     const t = await board('5')
     const { ok, text } = await t.program()
     expect(ok).toBe(true)
-    expect(text).toContain('Z-3.05')
+    expect(text).toContain('Z-3.55')
     expect(text).not.toContain('Z-5.8')
   }, 120_000)
 
   it('from the opposite face, and with that face faced', async () => {
     const bottom = await board('5', { hole: { on: 'stock.bottom' } })
-    expect(await bottom.cut()).toEqual({ entry: 'contour', z: -3.05 })
+    expect(await bottom.cut()).toEqual({ entry: 'contour', z: -3.55 })
     const faced = await board('5.5', { bottomFacing: '0.5' })
-    expect(await faced.cut()).toEqual({ entry: 'contour', z: -3.05 })
+    expect(await faced.cut()).toEqual({ entry: 'contour', z: -3.55 })
   }, 120_000)
 
   it('an explicit plunge beyond the limit is refused, never changed', async () => {
@@ -197,7 +198,7 @@ describe('a countersink in a through hole stays in the board (DF678)', () => {
     const t = await board('8', { hole: { bottom: 'flat', depth: '6' } })
     expect(await t.cut()).toEqual({ entry: 'plunge', z: -5.8 })
     const shallow = await board('8', { hole: { bottom: 'flat', depth: '5' } })
-    expect(await shallow.cut()).toEqual({ entry: 'contour', z: -3.05 })
+    expect(await shallow.cut()).toEqual({ entry: 'contour', z: -3.55 })
   }, 120_000)
 
   it('on a tilted plane: the least material under the hole decides', async () => {

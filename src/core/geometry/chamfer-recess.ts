@@ -436,3 +436,103 @@ export const plungeHit = (
     coneHalfWidth(tool, c.angle),
     0,
   )
+
+// ── the tip below the bevel (DF886) ─────────────────────────────────────────────────────────
+
+/**
+ * DF886: what an edge leaves a chamfer's point below the bevel (`planTipRooms`): absent = nothing
+ * known, so no tip offset.
+ */
+export interface TipRoom {
+  /** How deep below the chamfer's face the air earlier cuts left under the edge reaches (mm). */
+  readonly air: number
+  /**
+   * The smallest radius the air turns round at the chamfered loops (a pocket's corner, a hole's
+   * radius; 0: a sharp corner); absent = none (an outside edge's convex corners only).
+   */
+  readonly corner?: number
+  /**
+   * The width of the air beside the edge where something stays across it (a profile's slot, mm);
+   * absent = open.
+   */
+  readonly slot?: number
+  /** A bottom chamfer between tabs (E4b): keeps half the tab clearance. */
+  readonly tabs?: true
+}
+
+/** Why a chamfer's tip offset is smaller than asked (DF886). */
+export type TipOffsetLimit = 'air' | 'edge' | 'corner' | 'slot' | 'tabs' | 'walls'
+
+/** A chamfer's tip offset as used (mm below the bevel's bottom), and why it is smaller. */
+export interface TipOffset {
+  readonly offset: number
+  readonly limit?: TipOffsetLimit
+}
+
+/** What the tabs leave a bottom chamfer's cone: half the 1 mm tab clearance (mm, E4b). */
+const TAB_KEEP = 0.5
+
+/**
+ * DF886: the tip offset a contoured bevel runs with: `wanted` (mm below the bevel's bottom), no
+ * more than the air under the edge (and the through limit, DF678), the cutting edge (one ring:
+ * (DC − dt) / 2 ≥ width + o·t; in levels the last ring's edge still reaches the level above), the
+ * air's corners (dt/2 + o·t ≤ R − 0.1 mm), a slot's width (the cone's far side reaches no farther
+ * than before), the tabs and the walls around (`wallHit`); never less than a recess's own drop
+ * (DF429). The ring moves o·t further into the air and o deeper: the cone's flank on the bevel is
+ * the same line. 0 without a room or a cutting edge.
+ * Doc: docs/modes/edge-chamfers.md#tip-offset-df886
+ */
+export function tipOffsetOf(
+  op: RecessedBevel,
+  tool: Cone,
+  wanted: number,
+  room: TipRoom | undefined,
+): TipOffset {
+  const n = bevelLevels(op, tool)
+  const base = n === 1 ? recessShift(op, tool) : 0
+  if (n === 0 || base === undefined || !(wanted > 0)) return { offset: 0 }
+  const t = tanHalf(op.angle)
+  const h = op.width / t
+  const r0 = (tool.tipDiameter ?? 0) / 2
+  const c = edgeSpan(tool)
+  const levels = n === 1 ? undefined : levelDepths(op, tool)
+  if (n > 1 && levels === undefined) return { offset: 0 }
+  const above = levels === undefined ? 0 : (levels[levels.length - 2]?.depth ?? 0)
+  const limits: [TipOffsetLimit, number][] = [
+    ['air', Math.min(room?.air ?? 0, op.tipLimit ?? Infinity) - h],
+    ['edge', c / t - (h - above)],
+  ]
+  if (room?.corner !== undefined) limits.push(['corner', (room.corner - LEAST_RING - r0) / t])
+  if (room?.slot !== undefined)
+    limits.push(['slot', Math.max(0, (room.slot - 2 * r0 - op.width) / 2) / t])
+  if (room?.tabs === true) limits.push(['tabs', TAB_KEEP / t])
+  let offset = wanted
+  let limit: TipOffsetLimit | undefined
+  for (const [why, most] of limits)
+    if (most < offset - 1e-9) {
+      offset = Math.max(0, most)
+      limit = why
+    }
+  // DF429: a ring the walls move deeper keeps that drop
+  const least = base / t
+  if (offset <= least + 1e-9) return { offset: least, ...(limit === undefined ? {} : { limit }) }
+  // DF429, DF679: the ring keeps off the walls around (only nearer ones across the air can come)
+  if (op.recess !== undefined) {
+    const cone = coneHalfWidth(tool, op.angle)
+    const runOut = runOutOf(tool.diameter, op.width)
+    const hits = (o: number) =>
+      wallHit(wallsOf(op.recess), [{ offset: r0 + o * t, depth: h + o }], cone, runOut) !==
+      undefined
+    if (hits(offset)) {
+      let lo = least
+      let hi = offset
+      for (let i = 0; i < 20; i++) {
+        const mid = (lo + hi) / 2
+        if (hits(mid)) hi = mid
+        else lo = mid
+      }
+      return { offset: lo, limit: 'walls' }
+    }
+  }
+  return { offset, ...(limit === undefined ? {} : { limit }) }
+}

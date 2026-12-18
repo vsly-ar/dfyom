@@ -70,7 +70,9 @@ const edgeDistance = (p: Vec2): number => port.distance(regionLoops(AIR), p)!.di
 function checkSurface(i: EdgeChamferInput, tol: number): void {
   const o = i.operation
   const tp = generateEdgeChamfer(i, port).unwrap()
-  const tipR = (i.tool.tipDiameter ?? 0) / 2
+  // DF886: the tip offset's ring runs that much·tan(α/2) further into the air, that much deeper
+  const drop = i.strategy.tipOffset ?? 0
+  const tipR = (i.tool.tipDiameter ?? 0) / 2 + drop * Math.tan((o.angle * Math.PI) / 360)
   expect(
     violations(tp, {
       feedRate: i.cutting.feedRate,
@@ -78,7 +80,7 @@ function checkSurface(i: EdgeChamferInput, tol: number): void {
       verticalAtMostPlunge: true,
       retractZ: o.onZ + i.heights.retractHeight,
       clearanceZ: i.heights.clearanceHeight,
-      targetZ: edgeChamferTipZ(o),
+      targetZ: edgeChamferTipZ(o) - drop,
       // the tip stays in the air, a tip radius from the edge
       contains: (p) =>
         p[2] > o.onZ ||
@@ -110,6 +112,40 @@ describe('generateEdgeChamfer', () => {
 
   it('a 60° bit with a 0.4 tip, conventional', () => {
     checkSurface(input(chamferMill(8, 60, 0.4), { angle: 60, width: 0.8 }, 'conventional'), 0.2)
+  })
+
+  it('DF886: a tip offset keeps the bevel, runs 0.5 deeper and 0.5·tan(α/2) further into the air', () => {
+    const tipped = { ...input(), strategy: { direction: 'climb' as const, tipOffset: 0.5 } }
+    checkSurface(tipped, 0.12)
+    const v60 = input(chamferMill(8, 60, 0.4), { angle: 60, width: 0.8 })
+    checkSurface({ ...v60, strategy: { direction: 'climb', tipOffset: 0.3 } }, 0.2)
+    const lowest = (i: EdgeChamferInput) =>
+      Math.min(
+        ...generateEdgeChamfer(i, port)
+          .unwrap()
+          .passes.flatMap((p) => p.moves.flatMap((m) => ('to' in m ? [m.to[2]] : []))),
+      )
+    expect(lowest(input())).toBeCloseTo(-1, 9)
+    expect(lowest(tipped)).toBeCloseTo(-1.5, 9)
+  })
+
+  it('DF886: in levels only the last ring (on the edge) moves', () => {
+    const plain = edgeChamferPasses({ width: 3.5, angle: 90 }, { diameter: 6, tipDiameter: 0 })
+    const tipped = edgeChamferPasses(
+      { width: 3.5, angle: 90 },
+      { diameter: 6, tipDiameter: 0 },
+      0.4,
+    )
+    expect(tipped.slice(0, -1)).toEqual(plain.slice(0, -1))
+    expect(plain.at(-1)).toHaveLength(1)
+    expect(plain.at(-1)![0]!.depth).toBeCloseTo(3.5, 9)
+    expect(tipped.at(-1)![0]!.offset).toBeCloseTo(0.4, 9)
+    expect(tipped.at(-1)![0]!.depth).toBeCloseTo(3.9, 9)
+    // the one ring of a narrow bevel moves along the bevel's line
+    const one = edgeChamferPasses({ width: 1, angle: 60 }, { diameter: 6, tipDiameter: 0.2 }, 0.5)
+    expect(one[0]![0]!.offset).toBeCloseTo(0.1 + 0.5 * Math.tan(Math.PI / 6), 9)
+    expect(one[0]![0]!.depth).toBeCloseTo(1 / Math.tan(Math.PI / 6) + 0.5, 9)
+    expect(one[0]![0]!.drop).toBeCloseTo(0.5, 9)
   })
 
   it('one ring per loop, one finish pass, at tip Z = face − w / tan(α/2)', () => {

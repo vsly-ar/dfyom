@@ -204,6 +204,8 @@ export const StrategyDtoSchema = z
     depthMin: z.number().min(0).max(100).optional(),
     pitch: length().optional(),
     scallop: length().optional(),
+    // DF886: a chamfer's V-bit point below the bevel (docs/modes/edge-chamfers.md#tip-offset-df886)
+    tipOffset: length().optional(),
     angle: quantityDto('angle').optional(),
     angle2: quantityDto('angle').optional(),
     strokeLength: length().optional(),

@@ -1618,6 +1618,8 @@ export const planMessages = {
         depthMin: 'Min depth, %',
         pitch: 'Pitch',
         scallop: 'Scallop',
+        // DF886
+        tipOffset: 'Tip offset',
         angle: 'Angle',
         angle2: 'Second angle',
         strokeLength: 'Stroke length',
@@ -1776,6 +1778,11 @@ export const planMessages = {
           what: 'Depth per turn when an end mill bores the hole on a helix.',
           typical: 'The preset stepdown, else 0.25 × D (default): 1.5 mm on 6 mm',
           more: { article: 'pass-strategy', anchor: 'drilling-cycle' },
+        },
+        tipOffset: {
+          what: 'How far a V-bit’s point runs below the bevel, in air already cut, so the cone’s side cuts; less where the air, a corner, tab or wall needs it.',
+          typical: '0.5 mm (default) · 0.2–1 mm',
+          more: { article: 'pass-strategy', anchor: 'tip-offset' },
         },
         breakthrough: {
           what: 'How far a through cut goes below the stock bottom so no skin is left; it cuts into the [[spoilboard]].',
