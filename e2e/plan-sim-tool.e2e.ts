@@ -132,7 +132,7 @@ test('SV1: one tool in the Simulation, the roughing’s own flat end mill, then 
   await expect(bar).toHaveAttribute('data-status', 'ready', { timeout: 30_000 })
   // DF887: the marker is the one tool
   await expect(view).toHaveAttribute('data-tool-shape', /.+/)
-  await expect(view).not.toHaveAttribute('data-holder-ghost')
+  await expect(view).not.toHaveAttribute('data-holder-ghost-shown')
   // DF888: at 0 the roughing's Ø 8 flat end mill with the machine's ER11 nut, not the cone
   await expect(view).toHaveAttribute('data-tool-shape', /^\["flatEndMill",8,.*,19,\d+(\.\d+)?\]$/)
 
@@ -141,7 +141,7 @@ test('SV1: one tool in the Simulation, the roughing’s own flat end mill, then 
   await page.keyboard.press('End')
   // at the end the pocket's Ø 3
   await expect(view).toHaveAttribute('data-tool-shape', /^\["flatEndMill",3,/)
-  await expect(view).not.toHaveAttribute('data-holder-ghost')
+  await expect(view).not.toHaveAttribute('data-holder-ghost-shown')
 
   // a tenth of the way in: the roughing, zoomed in for the capture (the bar's step is 0.1 % of
   // the time, at least 0.01 s; Page Up is ten)
