@@ -1,12 +1,17 @@
 // DF280: a pocket's or facing's Floor, Flat | Sloped, in its Depth group: Sloped shows the Plane
-// (the part's planes on the operation's face), New plane (the front edge, made by
-// `design.plane.set`) and Edit plane (selects it: the plane inspector); each choice is one update
-// (`slope`), help under (i). DF572: a new plane's angle fits the operation (`fittingSlopeAngle`),
+// (the part's planes on the operation's face), New plane (DF890: falling toward the stock edge
+// nearest the region, else the front hinge; made by `design.plane.set`) and Edit plane (selects
+// it: the plane inspector); each choice is one update (`slope`), help under (i). DF572: a new plane's angle fits the operation (`fittingSlopeAngle`),
 // and a refused slope keeps the plane chosen on screen so its angle or hinge can be fixed.
 // Doc: docs/modes/sloped-floor.md#drawing-simulation-and-design
 import { useState } from 'react'
-import { fittingSlopeAngle, NEW_SLOPE_ANGLE } from '../../../../core/design/slope-depth'
+import {
+  fittingSlopeAngle,
+  nearestEdge,
+  NEW_SLOPE_ANGLE,
+} from '../../../../core/design/slope-depth'
 import { STOCK_FACE } from '../../../../core/geometry/face'
+import { oppositeEdge } from '../../../../core/geometry/plane'
 import { designMessages } from '../../messages/design'
 import { Button, Field, SegmentedControl, Select, type FieldMessage } from '../../ui'
 import styles from './Design.module.css'
@@ -42,19 +47,23 @@ export function SlopeField({ ctx }: { ctx: OperationFieldsContext }): React.JSX.
     .filter((e) => e.path === 'slope')
     .map((e, i): FieldMessage => ({ id: `error-${i}`, severity: 'error', text: e.text }))
   const create = async () => {
-    // DF572: steep enough to see, shallow enough that the floor stays in the stock
     const loaded = ctx.part.loaded
     const core = loaded?.part.operations.find((o) => o.id === op.id)
-    const angle =
+    const known =
       loaded !== undefined &&
       ctx.part.table !== undefined &&
       (core?.kind === 'pocket' || core?.kind === 'facing')
-        ? fittingSlopeAngle(core, ctx.part.table, loaded.stock, 'vMin')
-        : NEW_SLOPE_ANGLE
+    // DF890: falls toward the stock edge nearest the region; as near one as another: the default
+    const toward = known ? nearestEdge(core, ctx.part.table!, loaded.stock) : undefined
+    const hinge = toward === undefined ? 'vMin' : oppositeEdge(toward)
+    // DF572: steep enough to see, shallow enough that the floor stays in the stock
+    const angle = known
+      ? fittingSlopeAngle(core, ctx.part.table!, loaded.stock, hinge)
+      : NEW_SLOPE_ANGLE
     const r = await call('design.plane.set', {
       partId: ctx.part.dto.id,
       face,
-      hinge: 'vMin',
+      ...(toward === undefined ? { hinge } : { toward }),
       angle: `${angle}°`,
     })
     if (r.ok) slopeOn((r.value as { planeId: string }).planeId)
