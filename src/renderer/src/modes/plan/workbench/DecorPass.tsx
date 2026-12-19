@@ -18,6 +18,7 @@ import { Field, Select } from '../../../ui'
 import { fieldMessages } from '../fieldMessages'
 import type { PlanOperationView } from '../model'
 import { usePlanData } from '../plan-store'
+import { Slot } from '../field-slot'
 import { StrategyGroup } from '../StrategyGroup'
 import { useLibraryItems } from '../usePlan'
 import { passKeys } from './workbench-model'
@@ -96,19 +97,21 @@ export function DecorPass({
       <StrategyGroup
         // U9: the pass's own tool first in its group, under the pass's title
         lead={
-          <Field
-            label={w.decorTool}
-            info={w.tips.decorTool}
-            messages={fieldMessages(own, 'strategy.tool', units)}
-          >
-            <Select
-              aria-label={w.decorTool}
-              options={options}
-              value={known ? current : AUTO}
-              disabled={readOnly}
-              onValueChange={(v) => onPasses([{ id: pass.id, tool: v === AUTO ? null : v }])}
-            />
-          </Field>
+          <Slot field={`passes.${type}.tool`}>
+            <Field
+              label={w.decorTool}
+              info={w.tips.decorTool}
+              messages={fieldMessages(own, 'strategy.tool', units)}
+            >
+              <Select
+                aria-label={w.decorTool}
+                options={options}
+                value={known ? current : AUTO}
+                disabled={readOnly}
+                onValueChange={(v) => onPasses([{ id: pass.id, tool: v === AUTO ? null : v }])}
+              />
+            </Field>
+          </Slot>
         }
         plan={plan}
         op={decorOp}

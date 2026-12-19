@@ -87,6 +87,26 @@ export interface OperationSettings {
 export const BEVEL_LEAVE = 0.2
 
 /**
+ * DF950: a bevel roughing's stepdown without an entered one, × its tool's Ø: steps this high
+ * leave the V-bit small triangles on the bevel, whatever the bevel's depth.
+ */
+export const BEVEL_STEPDOWN = 0.1
+
+/**
+ * The stepdown and stepover (mm) a bevel roughing's terraces take without entered ones, with an
+ * end mill of Ø `diameter`: `BEVEL_STEPDOWN` (a `fillet`'s: half) and 0.4 × its Ø. The feeds
+ * resolve to them (DF959), so the panel, the load and the toolpath have the same values.
+ * Doc: docs/modes/edge-chamfers.md#the-roughings-feeds-df959
+ */
+export const bevelTerraces = (
+  diameter: number,
+  fillet: boolean,
+): { readonly stepdown: number; readonly stepover: number } => ({
+  stepdown: (fillet ? 0.5 : BEVEL_STEPDOWN) * diameter,
+  stepover: 0.4 * diameter,
+})
+
+/**
  * DF601: whether `d` is a chamfer along a general edge (edge-chamfers.md E1: a pocket or an inside
  * or outside profile not a circle), the chamfers a `rough` pass may rough (BR-A); circular mouths
  * and one-sided wall chamfers keep the V-bit alone, and so do single sides of a loop (EB3d: their

@@ -342,6 +342,7 @@ export function PassesTab({
               units={units}
               readOnly={readOnly || !shown.enabled}
               title={passName('clear', kind, fillet)}
+              findings={findings}
               onPasses={onPasses}
               onCancelGesture={onCancelGesture}
               passInfo={learning.passInfo}

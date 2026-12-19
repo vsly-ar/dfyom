@@ -15,8 +15,8 @@ export interface OperationUpdate {
   send(cmd: string, args: object, gesture?: string): Promise<void>
   /** A flat edit; `gesture` for a live adjust-panel step (one undo step per panel session). */
   update(args: object, gesture?: string): void
-  /** Explicit pass edits (enable, add a default pass). */
-  passes(passes: readonly PassArg[]): void
+  /** Explicit pass edits (enable, add a default pass); `gesture` as in `update`. */
+  passes(passes: readonly PassArg[], gesture?: string): void
 }
 
 export function useOperationUpdate(
@@ -57,6 +57,6 @@ export function useOperationUpdate(
     failed,
     send,
     update,
-    passes: (passes) => void send('plan.operation.update', { passes }),
+    passes: (passes, gesture) => void send('plan.operation.update', { passes }, gesture),
   }
 }

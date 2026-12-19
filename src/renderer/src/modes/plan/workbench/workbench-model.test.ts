@@ -118,6 +118,8 @@ describe('passes', () => {
     // the slot in the pass's own groups (DecorFeeds' Feeds group, DecorPass's params)
     expect(dockSlotOfField('passes.slope.spindleSpeed', feeds)).toBe('spindleSpeed')
     expect(dockSlotOfField('passes.crosshatch.depthMax', feeds)).toBe('strategy.depthMax')
+    // DF959: a pass's tool, apart from the operation's own (`tool`)
+    expect(dockSlotOfField('passes.rough.tool', feeds)).toBe('passes.rough.tool')
     expect(dockSlotOfField('strategy.stepover', feeds)).toBe('strategy.stepover')
   })
 })

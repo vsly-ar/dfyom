@@ -78,7 +78,7 @@ import type { AidCapsule } from '../toolpath/widen-slot'
 import type { TileClip } from '../toolpath/tile-clip'
 import { standingHoles } from './pin-holes'
 import { tileClipOf, tileDeferred } from './tiling'
-import { settingsOf } from './passes/persisted'
+import { bevelTerraces, settingsOf } from './passes/persisted'
 import { planSizeAdjustment } from './fits'
 import type { Rational } from '../quantity/rational'
 
@@ -856,15 +856,9 @@ export interface BevelRoughInput {
 }
 
 /**
- * DF950: a bevel roughing's stepdown without an entered one, × its tool's Ø: steps this high
- * leave the V-bit small triangles on the bevel, whatever the bevel's depth.
- */
-export const BEVEL_STEPDOWN = 0.1
-
-/**
  * DF601: the bevel roughing of `op`'s chamfer: the roughing operation's (`<op>_rough`) tool and
- * resolved stepdown and stepover (absent: `BEVEL_STEPDOWN`, a fillet's half, and 0.4 × its Ø), the
- * stock its pass leaves, and the V-bit after it (DF950).
+ * resolved stepdown and stepover (without entered ones `bevelTerraces`, DF959), the stock its pass
+ * leaves, and the V-bit after it (DF950).
  */
 function bevelRoughOf(plan: LoadedPlan, op: PlanOperationDTO): BevelRoughInput | undefined {
   const own = settingsOf(plan.dto, op).bevelRough
@@ -875,21 +869,16 @@ function bevelRoughOf(plan: LoadedPlan, op: PlanOperationDTO): BevelRoughInput |
   const e = evaluateOperation(plan, rough)
   if (e.tool.isNone()) return undefined
   const d = e.tool.unwrap().diameter.canonical
-  const field = (f: 'stepdown' | 'stepover') =>
-    e.feeds.isSome()
-      ? e.feeds
-          .unwrap()
-          .fields[f].map((v) => v.value)
-          .unwrapOr(0)
-      : 0
-  const stepdown = field('stepdown')
-  const stepover = field('stepover')
   const fillet = e.ops.some((o) => o.kind === 'chamfer' && o.radius !== undefined)
+  const defaults = bevelTerraces(d, fillet)
+  // the feeds resolve them too (`FeedsInput.terraces`); the default stands in without feeds
+  const field = (f: 'stepdown' | 'stepover') =>
+    e.feeds.andThen((r) => r.fields[f]).mapOr(defaults[f], (v) => v.value)
   const finish = bevelFinisher(plan, op)
   return {
     role: own.role,
-    stepdown: stepdown > 0 ? stepdown : d * (fillet ? 0.5 : BEVEL_STEPDOWN),
-    stepover: stepover > 0 ? stepover : 0.4 * d,
+    stepdown: field('stepdown'),
+    stepover: field('stepover'),
     leave: own.leave,
     diameter: d,
     ...(finish === undefined ? {} : { finish }),

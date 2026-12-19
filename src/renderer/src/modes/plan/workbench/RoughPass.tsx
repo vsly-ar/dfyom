@@ -3,16 +3,17 @@
 // the defaults: the operation's finishing allowance, 0 / a through profile's skin), then its
 // clearing values (direction, entry, helix Ø, ramp angle, corner radius, breakthrough) as the
 // Clearing pass's field group (StrategyGroup with the Clearing keys), each default resolved for
-// the roughing tool: the machining view's `<op>_rough` row of `plan.operation.list`; its own feeds
-// level (PW11).
+// the roughing tool: the machining view's `<op>_rough` row of `plan.operation.list`. Its feeds
+// (level, speed, feeds, stepdown, stepover) are the Feeds group's while it is shown (DF959,
+// DecorFeeds.tsx). Findings about its fields show on them.
 // DF601: a loop chamfer's roughing (a bevel's terraces) takes a flat end mill and leaves stock on
 // the bevel only (`stockAxial`); it has no clearing values.
 // Doc: docs/plans/proposal-plan-workbench.md#implementation-pw8
 import type { ComponentProps } from 'react'
-import { FEEDS_LEVELS, type FeedsLevel } from '../../../../../core/library/machine.dto'
 import type { PassArg } from '../../../../../core/plan/passes/edit'
 import type { FlatOperation } from '../../../../../core/plan/passes/persisted'
 import { fieldsOf } from '../../../../../core/plan/passes/fields'
+import type { PlanWarning } from '../../../../../core/plan/checks'
 import { roughPlanOperationId } from '../../../../../core/plan/passes/roughing'
 import type { PassDTO, PlanDTO, StrategyDTO } from '../../../../../core/plan/plan.dto'
 import type { UnitSystem } from '../../../../../core/project/document'
@@ -20,7 +21,9 @@ import { Quantity } from '../../../../../core/quantity/quantity'
 import { planMessages } from '../../../messages/plan'
 import { Field, FieldIcon, QuantityInput, Select } from '../../../ui'
 import { defaultUnit } from '../../design/model'
-import { machineFeedsLevel, type PlanOperationView } from '../model'
+import { fieldMessages } from '../fieldMessages'
+import { Slot } from '../field-slot'
+import type { PlanOperationView } from '../model'
 import { usePlanData } from '../plan-store'
 import { StrategyGroup } from '../StrategyGroup'
 import { useLibraryItems } from '../usePlan'
@@ -28,9 +31,9 @@ import { roughClearingKeys, roughPassArgs, roughPassValues } from './workbench-m
 import styles from './Workbench.module.css'
 
 const w = planMessages.workbench
-const lv = planMessages.inspector.level
 const AUTO = '__auto'
-const MACHINE = '__machine'
+/** A roughing pass's findings on its operation (`ownerFindings`). */
+const PREFIX = 'passes.rough.'
 const END_MILLS = new Set(['flatEndMill', 'bullNoseEndMill'])
 
 /** A stored stock value as the field's quantity (its source as entered). */
@@ -56,6 +59,7 @@ export function RoughPass({
   units,
   readOnly,
   title,
+  findings,
   onPasses,
   onCancelGesture,
   passInfo,
@@ -71,6 +75,7 @@ export function RoughPass({
   readOnly: boolean
   /** The clearing group's title (the Clearing pass's name). */
   title: string
+  findings: readonly PlanWarning[]
   onPasses: (passes: readonly PassArg[]) => void
   onCancelGesture: (gesture: string) => Promise<boolean>
   /** PW16: the pass's (i) and its fields' sketches (learning.tsx), for its field group. */
@@ -92,6 +97,12 @@ export function RoughPass({
     ...(pass.tool === undefined ? {} : { tool: pass.tool }),
     strategy: roughPassValues(pass, target) as StrategyDTO,
   }
+  // the operation's `passes.rough.<field>` findings as the group's `strategy.<field>`
+  const about = findings.flatMap((f) =>
+    f.field?.startsWith(PREFIX) === true
+      ? [{ ...f, field: `strategy.${f.field.slice(PREFIX.length)}` }]
+      : [],
+  )
   const tools = useLibraryItems('tool')
   const own = fieldsOf('rough', view.kind) as readonly string[]
   const clearing = roughClearingKeys(view.kind)
@@ -106,60 +117,45 @@ export function RoughPass({
   ]
   const known = current !== undefined && options.some((o) => o.value === current)
   const stock = (key: 'stockRadial' | 'stockAxial', label: string) => (
-    <QuantityInput
-      label={label}
-      kind="length"
-      defaultUnit={defaultUnit('length', units)}
-      value={stockValue(pass, key, units)}
-      optional
-      stepKind="fit"
-      stepKey={`plan.strategy.${key}`}
-      placeholder={w.roughDefault}
-      illustration={<FieldIcon name="allowance" />}
-      info={planMessages.inspector.strategy.tips[key]}
-      readOnly={readOnly}
-      onCommit={(q) => onPasses([{ id: pass.id, params: { [key]: q?.source ?? null } }])}
-    />
+    <Slot field={`strategy.${key}`}>
+      <QuantityInput
+        label={label}
+        messages={fieldMessages(about, `strategy.${key}`, units)}
+        kind="length"
+        defaultUnit={defaultUnit('length', units)}
+        value={stockValue(pass, key, units)}
+        optional
+        stepKind="fit"
+        stepKey={`plan.strategy.${key}`}
+        placeholder={w.roughDefault}
+        illustration={<FieldIcon name="allowance" />}
+        info={planMessages.inspector.strategy.tips[key]}
+        readOnly={readOnly}
+        onCommit={(q) => onPasses([{ id: pass.id, params: { [key]: q?.source ?? null } }])}
+      />
+    </Slot>
   )
   const fields = (
     <>
-      <Field label={w.roughTool} info={w.tips.roughTool}>
-        <Select
-          aria-label={w.roughTool}
-          options={options}
-          value={known ? current : AUTO}
-          disabled={readOnly}
-          onValueChange={(v) => onPasses([{ id: pass.id, tool: v === AUTO ? null : v }])}
-        />
-      </Field>
+      <Slot field="passes.rough.tool">
+        <Field
+          label={w.roughTool}
+          info={w.tips.roughTool}
+          messages={fieldMessages(about, 'strategy.tool', units)}
+        >
+          <Select
+            aria-label={w.roughTool}
+            options={options}
+            value={known ? current : AUTO}
+            disabled={readOnly}
+            onValueChange={(v) => onPasses([{ id: pass.id, tool: v === AUTO ? null : v }])}
+          />
+        </Field>
+      </Slot>
       {own.includes('stockRadial') ? stock('stockRadial', w.stockRadial) : null}
       {own.includes('stockAxial')
         ? stock('stockAxial', view.kind === 'chamfer' ? w.stockBevel : w.stockAxial)
         : null}
-      {/* PW11: the roughing pass's own feeds level (its feeds are its own, `<op>_rough`) */}
-      <Field
-        label={lv.roughLabel}
-        info={planMessages.inspector.tips.level}
-        {...(pass.feeds?.level === undefined
-          ? { tag: { text: lv.machineTag, title: lv.machineTip } }
-          : {})}
-      >
-        <Select
-          options={[
-            {
-              value: MACHINE,
-              label: lv.names[machineFeedsLevel(plan)] ?? '',
-              description: lv.machineOption,
-            },
-            ...FEEDS_LEVELS.map((v) => ({ value: v, label: lv.names[v] ?? v })),
-          ]}
-          value={pass.feeds?.level ?? MACHINE}
-          disabled={readOnly}
-          onValueChange={(v) =>
-            onPasses([{ id: pass.id, feeds: { level: v === MACHINE ? null : (v as FeedsLevel) } }])
-          }
-        />
-      </Field>
     </>
   )
   // U9: the pass's own fields first in its group, under the pass's title (not above it)
@@ -175,7 +171,7 @@ export function RoughPass({
           view={roughView}
           units={units}
           readOnly={readOnly}
-          findings={[]}
+          findings={about}
           passKeys={clearing}
           title={title}
           onUpdate={(args) => {

@@ -41,7 +41,7 @@ import {
   Tooltip,
   TruncatedText,
 } from '../../../ui'
-import type { PlanOperationView } from '../model'
+import { feedFields, type PlanOperationView } from '../model'
 import { usePlanData } from '../plan-store'
 import { PresetField } from '../ToolGroup'
 import { SavePresetDialog } from './SavePresetDialog'
@@ -65,8 +65,11 @@ function valuesInUse(
     return out
   }
   const row = ownsTool(pass.type) ? rough : view
+  // DF959: a bevel roughing's terrace steps are its chamfer's, no ratio for another pass: a preset
+  // neither gives them (`applyPreset`) nor keeps them
+  const fields: readonly string[] = view === undefined ? [] : feedFields(view.kind)
   for (const [f, v] of Object.entries(row?.feeds ?? {}))
-    if (v !== null) out[f as FeedField] = v.value
+    if (v !== null && fields.includes(f)) out[f as FeedField] = v.value
   return out
 }
 
