@@ -171,9 +171,34 @@ export function regionFacingArea(
   region: Shape,
   stock: { readonly length: number; readonly width: number },
   overshoot: number,
+  /** PF3: the part frame on the face (its sides open into the waste); absent = the stock. */
+  part?: { readonly at: Vec2; readonly length: number; readonly width: number },
 ): AppResult<Region> {
   const o = shapeOutline(region)
   if (o.kind !== 'region') return Ok({ pieces: [] })
+  if (part !== undefined) {
+    const [x, y] = part.at
+    const box = (g: number): Region => {
+      const p: Vec2[] = [
+        [x - g, y - g],
+        [x + part.length + g, y - g],
+        [x + part.length + g, y + part.width + g],
+        [x - g, y + part.width + g],
+      ]
+      return {
+        pieces: [{ outer: { elements: p.map((a, i) => line(a, p[(i + 1) % 4]!)) }, holes: [] }],
+      }
+    }
+    const own = port.intersect(o.region, box(0))
+    if (own.isErr()) return own
+    const grown = port.offset(own.unwrap(), -overshoot)
+    if (grown.isErr()) return grown
+    const rest = port.difference(box(0), own.unwrap())
+    if (rest.isErr()) return rest
+    const open = port.difference(grown.unwrap(), rest.unwrap())
+    if (open.isErr()) return open
+    return port.intersect(open.unwrap(), box(overshoot))
+  }
   const face = facingRegion(stock.length, stock.width, 0)
   const own = port.intersect(o.region, face)
   if (own.isErr()) return own

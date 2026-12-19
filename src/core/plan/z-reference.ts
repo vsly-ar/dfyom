@@ -552,7 +552,9 @@ function runReference(r: RunInput): ToolRunZRef {
     let latest = -1
     for (const c of candidates) {
       const owner = patchOf.get(c.surface)?.owner
-      const g = owner === undefined ? undefined : r.byId.get(owner)
+      // the design's operation: PF3's frame facing is a region facing in the workpiece
+      // (`frameFacing`) but a whole-face facing of the part
+      const g = owner === undefined ? undefined : plan.part.operations.find((o) => o.id === owner)
       const at = owner === undefined ? undefined : r.cutBy.get(owner)
       // DF145: a region facing's floor is no default (only a whole-face facing's)
       // DF280: nor a sloped facing's

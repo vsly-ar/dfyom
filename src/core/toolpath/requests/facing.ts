@@ -14,6 +14,9 @@ import type { PlanOperationInput } from '../../plan/inputs'
 import { faceWindow, setupSize, setupWindow, type ClipAxes } from '../facing-clip'
 import { faceAxisOf } from '../wcs'
 import { floorCutting, milling, single, type RequestContext } from './context'
+import { shapeOutline } from '../../geometry/outline'
+import type { FaceRect } from '../../geometry/open-sides'
+import { openFaceFor, openFaceOf, wasteBand } from './waste'
 import { floorOf, paramsOf } from './params'
 import { flatAgainstTruth, slopedOf, slopeRoughRequest } from './slope'
 
@@ -112,7 +115,26 @@ function facingOf(
   passes: readonly DerivedPass[],
   operation: FacingOperation,
 ): AppResult<GeneratorRequest> {
-  const { input, region2d, stock, wcs, turned, tool, base, material, machine } = ctx
+  const { input, region2d, stock, wcs, turned, tool, base, machine } = ctx
+  // PF3: a region facing on a framed part's top or bottom (a whole-face facing faces the frame,
+  // workpiece.ts) runs its overshoot past the frame into the waste, which stands at the stock face
+  const asked = openFaceOf(ctx.waste, stock, 0, -operation.depth, ctx.band, false)
+  const outline = operation.region === undefined ? undefined : shapeOutline(operation.region)
+  const opened: { readonly face: FaceRect; readonly waste: boolean } =
+    region2d === undefined || outline?.kind !== 'region'
+      ? { face: stock, waste: false }
+      : openFaceFor(region2d, outline.region, asked, stock)
+  const part =
+    opened.waste && opened.face.at !== undefined
+      ? { at: opened.face.at, length: opened.face.length, width: opened.face.width }
+      : undefined
+  const material =
+    part === undefined
+      ? ctx.material
+      : (() => {
+          const b = wasteBand(ctx.band)
+          return Object.keys(b).length === 0 ? {} : { material: b }
+        })()
   return paramsOf(pass, 'facing', ctx.id).andThen((s) =>
     (Ok(operation) as AppResult<FacingOperation>).andThen((operation) =>
       milling(pass, passes, ctx.id, ctx.tool).andThen((c): AppResult<GeneratorRequest> => {
@@ -128,7 +150,7 @@ function facingOf(
             ? undefined
             : operation.region === undefined
               ? Ok(facingRegion(stock.length, stock.width, s.overshoot))
-              : regionFacingArea(region2d, operation.region, stock, s.overshoot)
+              : regionFacingArea(region2d, operation.region, stock, s.overshoot, part)
         if (area?.isErr()) return Err(area.unwrapErr())
         // DF256: around workholding the pocket keeps its centre in the window (its edge R past)
         const clipped =
@@ -183,6 +205,7 @@ function facingOf(
               ...base,
               ...material,
               ...(travel === undefined ? {} : { travel }),
+              ...(part === undefined ? {} : { part }),
               cutting: c,
               operation,
               strategy: {

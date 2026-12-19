@@ -39,7 +39,7 @@ import {
 } from '../../../../core/geometry/face'
 import type { Stock } from '../../../../core/library/stock'
 import type { OutlineLoop, Vec3 } from '../../viewport'
-import { isStockTied, tableFrame, tableShift } from './part-frame'
+import { isFrameFacing, isStockTied, tableFrame, tableShift } from './part-frame'
 
 /** Segments per quarter circle (corner arcs) and per full circle. */
 const ARC_SEGMENTS = 8
@@ -660,15 +660,19 @@ export function operationOutline(
   switch (op.kind) {
     case 'facing': {
       const floor = face.w - op.depth.canonical
+      // PF3: a whole-face facing of the top or bottom faces the part frame (`part`: the stock
+      // face without one)
       if (op.region === undefined)
         return place(face, [
-          rectangleLoop(
-            face.stockAt[0],
-            face.stockAt[1],
-            face.stockAt[0] + face.local.length,
-            face.stockAt[1] + face.local.width,
-            floor,
-          ),
+          isFrameFacing(op)
+            ? rectangleLoop(0, 0, face.part.length, face.part.width, floor)
+            : rectangleLoop(
+                face.stockAt[0],
+                face.stockAt[1],
+                face.stockAt[0] + face.local.length,
+                face.stockAt[1] + face.local.width,
+                floor,
+              ),
         ])
       // DF145: the region's inner sides at the face and at the new floor (the open sides are the
       // dashed guide, `facingRegionSides`)

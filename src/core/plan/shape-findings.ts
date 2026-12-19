@@ -15,7 +15,8 @@ import type { Region2dPort } from '../geometry/2d/port'
 import { isAnalyticOperation, type OperationGeometry } from '../geometry/model'
 import { pocketRegion } from '../geometry/outline'
 import { localStock } from '../geometry/face'
-import { openReach, openRegion, opensStock } from '../geometry/open-sides'
+import { openReach, openRegion, opensStock, type FaceRect } from '../geometry/open-sides'
+import { partFace } from '../design/workpiece'
 import type { Region } from '../geometry/2d/model'
 import { Ok, type AppResult } from '../../shared/result'
 import { toolpathTool } from '../toolpath/inputs'
@@ -106,11 +107,14 @@ export function shapeFindings(plan: LoadedPlan, port: Region2dPort): PlanWarning
         face,
         port,
       ).region
+      // PF3: on a framed part's top or bottom the open sides are the frame's (the waste past it)
+      const sides: FaceRect = partFace(plan.part.frame, plan.stock, g.direction ?? '+z') ?? face
+      const [x0, y0] = sides.at ?? [0, 0]
       const inFace = (p: readonly number[]) =>
-        p[0]! >= 0 && p[0]! <= face.length && p[1]! >= 0 && p[1]! <= face.width
-      const open = opensStock(port, own, face)
+        p[0]! >= x0 && p[0]! <= x0 + sides.length && p[1]! >= y0 && p[1]! <= y0 + sides.width
+      const open = opensStock(port, own, sides)
       const region: AppResult<Region> = open
-        ? openRegion(port, own, face, openReach(R, 0))
+        ? openRegion(port, own, sides, openReach(R, 0))
         : Ok(own)
       const rest = region
         .andThen((region) => findRestMaterial(port, region, R))

@@ -551,6 +551,12 @@ export type FacingInput = GeneratorInput<FacingOperation, FacingStrategy> & {
    * Doc: docs/modes/plan-v0.1.md#leads-links-and-u-turns-df220-a2
    */
   readonly travel?: Vec2
+  /**
+   * PF3: a framed part's frame on the face (face frame, mm): a region facing's sides on it are
+   * open into the waste (its overshoot runs past them, as past the stock edge); absent = the
+   * stock face. Doc: docs/plans/proposal-stock-and-part.md#implementation-pf3
+   */
+  readonly part?: { readonly at: Vec2; readonly length: number; readonly width: number }
 }
 export type PocketInput = GeneratorInput<PocketOperation, PocketStrategy>
 export type DrillingInput = GeneratorInput<DrillingOperation, DrillingStrategy, DrillCuttingParams>

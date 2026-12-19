@@ -18,6 +18,7 @@ import type { PlannerSettings } from '../motion-time'
 import type { GeneratorRequest } from '../request'
 import type { SetupWcs } from '../wcs'
 import { engagementDeg, engagementFeedApplies } from '../engagement-feed'
+import type { FrameWaste } from './waste'
 
 export const WHERE = 'toGeneratorInputs'
 
@@ -55,6 +56,11 @@ export interface RequestContext {
    * face frame), for a widened roughing slot's keep-outs.
    */
   readonly partOperations: ReadonlyMap<string, OperationGeometry>
+  /**
+   * PF3: a framed part's waste on the setup's face (its frame's sides open into it); absent
+   * without a frame, on a side face or a tilted setup (docs/plans/proposal-stock-and-part.md).
+   */
+  readonly waste?: FrameWaste
 }
 
 /** A pass generator: the request of one pass over its targets (`passes`: its operation's). */

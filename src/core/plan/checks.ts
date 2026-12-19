@@ -12,6 +12,8 @@ import { operationBox, planeAbove, SurfaceTable } from '../design/surfaces'
 import { SLOPE_BREAKOUT } from '../geometry/slope'
 import type { Machine } from '../library/machine'
 import type { Stock } from '../library/stock'
+import { partFace } from '../design/workpiece'
+import type { PartFrame } from '../design/operation'
 import type { ToolType } from '../library/tool.dto'
 import type { Tool } from '../library/tool'
 import type { Quantity } from '../quantity/quantity'
@@ -295,7 +297,6 @@ export function toolFindings(i: ToolCheckInput): Finding[] {
       overallLength: oal,
     })
   const table = SurfaceTable.of(part.operations, stock, part.planes)
-  const thickness = stock.thickness.canonical
   for (const op of i.ops) {
     switch (op.kind) {
       case 'facing':
@@ -314,7 +315,8 @@ export function toolFindings(i: ToolCheckInput): Finding[] {
           // nor do relieved corners count; the rest of them only warn (shape-checks.ts)
           !relievesCorners(op) &&
           D / 2 > s.cornerRadius.canonical + EPS &&
-          // corners on or beyond the stock edge are open (DF61 follow-up)
+          // corners on or beyond the stock edge are open (DF61 follow-up); PF3: on a framed
+          // part's top or bottom, on or beyond the part frame (stored positions are in it)
           rectangleWallCorner(
             shapeCentre(s),
             {
@@ -322,13 +324,10 @@ export function toolFindings(i: ToolCheckInput): Finding[] {
               width: s.width.canonical,
               cornerRadius: s.cornerRadius.canonical,
             },
-            localStock(
+            cornerFace(
               table.get(op.on).mapOr('+z' as Direction, (e) => e.direction),
-              {
-                length: stock.length.canonical,
-                width: stock.width.canonical,
-                thickness,
-              },
+              part,
+              stock,
             ),
           )
         )
@@ -896,4 +895,23 @@ export function feedFindings(feeds: ResolvedFeeds, machine: Machine): Finding[] 
       })
   })
   return out
+}
+
+/**
+ * The face a rectangle pocket's stored corners are tested against (`rectangleWallCorner`): the
+ * stock face, or (PF3) on a framed part's top or bottom the part frame from part zero, whose
+ * sides open into the waste. Doc: docs/plans/proposal-stock-and-part.md#implementation-pf3
+ */
+function cornerFace(
+  direction: Direction,
+  part: { readonly frame?: PartFrame | undefined },
+  stock: Stock,
+): { readonly length: number; readonly width: number } {
+  const framed = partFace(part.frame, stock, direction)
+  if (framed !== undefined) return { length: framed.length, width: framed.width }
+  return localStock(direction, {
+    length: stock.length.canonical,
+    width: stock.width.canonical,
+    thickness: stock.thickness.canonical,
+  })
 }

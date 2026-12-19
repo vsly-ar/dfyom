@@ -226,7 +226,8 @@ export function Scene(props: SceneProps): React.JSX.Element {
     props
   const span = bounds ? Math.max(...bounds.max.map((m, i) => m - bounds.min[i]!)) : 50
   // PF2: the waste tint's uniforms, one set while the part has a frame (the drag moves them)
-  const framed = props.partFrame != null && !props.split && props.run == null
+  // PF3: Plan and its Simulation draw it too (outline and tint, no handles: `editable` false)
+  const framed = props.partFrame != null && !props.split
   const waste = useMemo(
     () => (framed ? wasteUniforms(palette.background) : null),
     [framed, palette],
@@ -381,7 +382,14 @@ export function Scene(props: SceneProps): React.JSX.Element {
       {/* the floor and the axes stay on the table: `bounds` is already posed (DF306); a framed
           part's axes stand at part zero, the frame's corner (stock and part PF2) */}
       {bounds ? <Floor bounds={bounds} palette={palette} /> : null}
-      <group position={framed ? [props.partFrame!.rect.x, props.partFrame!.rect.y, 0] : [0, 0, 0]}>
+      {/* in Plan the axes stay on the stock corner, the work zero's default (PFQ2) */}
+      <group
+        position={
+          framed && props.run == null
+            ? [props.partFrame!.rect.x, props.partFrame!.rect.y, 0]
+            : [0, 0, 0]
+        }
+      >
         <Axes bounds={bounds} palette={palette} />
       </group>
     </>

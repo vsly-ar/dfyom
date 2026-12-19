@@ -73,11 +73,23 @@ export function tableFrame(table: SurfaceTable): FrameRect | undefined {
 }
 
 /**
- * What stays on the stock when the frame moves (workpiece.ts `shiftOperation`): a whole-face
- * facing and a band facing (from a stock edge). Drawn in the stock's face frame.
+ * What stays on the stock when the frame moves (workpiece.ts `shiftOperation`): a band facing
+ * (from a stock edge) and a whole-face facing of a side face, a floor or a sloped one. Drawn in
+ * the stock's face frame. PF3: a whole-face facing of the stock's top or bottom faces the part
+ * frame (`isFrameFacing`), drawn on it.
  */
 export function isStockTied(op: Operation): boolean {
-  return op.kind === 'facing' && op.region?.kind !== 'shape'
+  return op.kind === 'facing' && op.region?.kind !== 'shape' && !isFrameFacing(op)
+}
+
+/** PF3 (workpiece.ts `frameFacing`): a whole-face facing that faces a framed part's frame. */
+export function isFrameFacing(op: Operation): boolean {
+  return (
+    op.kind === 'facing' &&
+    op.region === undefined &&
+    op.slope === undefined &&
+    (op.on === 'stock.top' || op.on === 'stock.bottom')
+  )
 }
 
 // ── the Stock and part dialog ─────────────────────────────────────────────────────────────

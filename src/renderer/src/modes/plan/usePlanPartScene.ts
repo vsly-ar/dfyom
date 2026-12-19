@@ -6,7 +6,9 @@ import { useMemo } from 'react'
 import type { EvaluationStatus } from '../../../../core/design/evaluation'
 import type { AppMode } from '../../../../core/modes'
 import { usePlanEvaluation, useReplica, useUi } from '../../shell/ShellContext'
-import type { Box, ViewportMesh } from '../../viewport'
+import type { Box, PartFrameView, ViewportMesh } from '../../viewport'
+import { designMessages } from '../../messages/design'
+import { frameRect } from '../design/part-frame'
 import { editedOperations, planPart } from './model'
 import { shownInstance, usePlanState } from './plan-store'
 import { useScenePlan } from './useScenePlan'
@@ -24,6 +26,11 @@ export interface PlanPartScene {
    * instance row of a group, else the chosen one while its group is selected; null when none.
    */
   readonly selectedOperation: string | null
+  /**
+   * PF3: the plan's part frame on its stock, outlined (no handles: the frame is Design's), the
+   * waste tinted; null without a frame. Doc: docs/conventions/ui.md#part-frame-pf2
+   */
+  readonly partFrame: PartFrameView | null
 }
 
 /** The snapshot scene's part, or null (not in plan mode, or no plan). */
@@ -38,7 +45,23 @@ export function usePlanPartScene(mode: AppMode): PlanPartScene | null {
     if (plan === undefined || doc === undefined) return undefined
     const s = planPart(doc, plan).loaded?.stock
     const edited = editedOperations(plan)
+    const loaded = planPart(doc, plan).loaded
+    const rect = loaded === undefined ? undefined : frameRect(loaded.part.frame, loaded.stock)
     return {
+      partFrame:
+        rect === undefined || s === undefined
+          ? null
+          : {
+              stock: {
+                length: s.length.canonical,
+                width: s.width.canonical,
+                thickness: s.thickness.canonical,
+              },
+              rect,
+              editable: false,
+              grid: null,
+              labels: { grips: designMessages.partFrame.grips, chip: () => '' },
+            },
       stock:
         s === undefined
           ? null
@@ -56,5 +79,6 @@ export function usePlanPartScene(mode: AppMode): PlanPartScene | null {
     status: evaluation?.status ?? 'pending',
     tinted: shape.tinted,
     selectedOperation: instance ?? null,
+    partFrame: shape.partFrame,
   }
 }

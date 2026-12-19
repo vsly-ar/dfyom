@@ -49,6 +49,21 @@ const rect = (u0: number, v0: number, u1: number, v1: number): Region => {
   }
 }
 
+/**
+ * The face whose sides are open (face frame): the stock face, or (PF3) the part frame of a
+ * framed part, past which lies the waste. Without `part` exactly the stock's `0 … length`.
+ */
+function openFace(input: Pick<FacingInput, 'stock' | 'part'>): {
+  u0: number
+  v0: number
+  u1: number
+  v1: number
+} {
+  const p = input.part
+  if (p === undefined) return { u0: 0, v0: 0, u1: input.stock.length, v1: input.stock.width }
+  return { u0: p.at[0], v0: p.at[1], u1: p.at[0] + p.length, v1: p.at[1] + p.width }
+}
+
 /** `steps.step()` before every level. */
 export function generateRegionFacing(
   input: FacingInput,
@@ -97,19 +112,24 @@ export function generateRegionFacing(
   // rows over the tool centres above the face: an end on a stock edge or on the rows' ends there
   // is open (the outer row puts the flat edge `overshoot` past the stock, as a whole facing's),
   // else an inner side bounds it
-  const onFace = port.intersect(C, rect(0, 0, stock.length, stock.width))
+  // PF3: on a framed part the face is the part frame (its sides open into the waste)
+  const pf = openFace(input)
+  const onFace = port.intersect(C, rect(pf.u0, pf.v0, pf.u1, pf.v1))
   if (onFace.isErr()) return Err(onFace.unwrapErr())
   const box =
     chainBounds(onFace.unwrap().pieces.flatMap((p) => p.outer.elements)) ??
     chainBounds(C.pieces.flatMap((p) => p.outer.elements))!
-  const size = vAxis === 1 ? stock.width : stock.length
+  const lowEdge = vAxis === 1 ? pf.v0 : pf.u0
+  const size = vAxis === 1 ? pf.v1 : pf.u1
   const edge = Math.max(0, -open) + EPSILON
   // DF256: the window across the rows bounds them (C is already within it)
   const wAlong = st.window?.[st.axis === 'x' ? 'u' : 'v']
   const wAcross = st.window?.[st.axis === 'x' ? 'v' : 'u']
   const rows =
     clipRows(
-      box.min[vAxis] <= edge ? ownBox.min[vAxis] - st.overshoot + flatRadius : box.min[vAxis],
+      box.min[vAxis] <= lowEdge + edge
+        ? ownBox.min[vAxis] - st.overshoot + flatRadius
+        : box.min[vAxis],
       box.max[vAxis] >= size - edge
         ? ownBox.max[vAxis] + st.overshoot - flatRadius
         : box.max[vAxis],
@@ -130,6 +150,14 @@ export function generateRegionFacing(
           : p[1] >= stock.width + R + EPSILON
             ? 'v1'
             : undefined
+  // PF3: a tool position past the part frame but over the stock (in the waste); never without one
+  const inWaste = (p: Vec2): boolean =>
+    input.part !== undefined &&
+    offStock(p) === undefined &&
+    (p[0] < pf.u0 - EPSILON ||
+      p[0] > pf.u1 + EPSILON ||
+      p[1] < pf.v0 - EPSILON ||
+      p[1] > pf.v1 + EPSILON)
   // the cuts of a level in order: each row's spans in the row's direction; a span too short to
   // ramp along with both ends over the stock is left to the boundary pass, which runs over it
   const cuts: { v: number; from: number; to: number }[] = []
@@ -159,7 +187,7 @@ export function generateRegionFacing(
     const d = port.distance(sides, m)
     if (d === undefined || Math.abs(d.distance - R) > 1e-3) return false
     const [x, y] = d.point
-    return x > EPSILON && x < stock.length - EPSILON && y > EPSILON && y < stock.width - EPSILON
+    return x > pf.u0 + EPSILON && x < pf.u1 - EPSILON && y > pf.v0 + EPSILON && y < pf.v1 - EPSILON
   }
   const boundary = boundaryChains(C, touches, cuts, st.axis, st.direction === 'climb')
 
@@ -223,7 +251,10 @@ export function generateRegionFacing(
       if (uTurned) {
         const out = xy(prev!.to > prev!.from ? 1 : -1, 0)
         b.seg({ seg: uTurn(last!, from, out), z0: z, z1: z }, cutting.feedRate, 'link')
-      } else if (linked) b.line(at(from, z), cutting.feedRate, 'link')
+      } else if (linked)
+        // PF3: a link along the rows' ends in the waste cuts it (the waste is material, the band
+        // is the operation's): a cut, as the rows are
+        b.line(at(from, z), cutting.feedRate, inWaste(last!) || inWaste(from) ? 'cut' : 'link')
       else {
         if (last !== undefined) b.rapid(at(last, retract), 'retract')
         enter(from, to, z, top)
@@ -253,10 +284,11 @@ export function generateRegionFacing(
  * fits nowhere or the region misses the face.
  */
 export function centreRegion(
-  input: Pick<FacingInput, 'tool' | 'stock' | 'operation' | 'strategy' | 'cutting'>,
+  input: Pick<FacingInput, 'tool' | 'stock' | 'operation' | 'strategy' | 'cutting' | 'part'>,
   port: Region2dPort,
 ): AppResult<{ region: Region; own: Region; open: number; forbidden: Region } | undefined> {
-  const { tool, stock, operation: op, strategy: st } = input
+  const { tool, operation: op, strategy: st } = input
+  const pf = openFace(input)
   const R = tool.diameter / 2
   const flatRadius = R - tool.cornerRadius
   // how far C reaches past an open stock edge (negative: it stops inside it), DF176
@@ -265,7 +297,7 @@ export function centreRegion(
     flatRadius,
     Math.min(input.cutting.stepover, 2 * flatRadius),
   )
-  const face = rect(0, 0, stock.length, stock.width)
+  const face = rect(pf.u0, pf.v0, pf.u1, pf.v1)
   const outline = op.region === undefined ? face : regionOf(op.region)
   const own = port.intersect(outline, face)
   if (own.isErr()) return Err(own.unwrapErr())
@@ -281,7 +313,7 @@ export function centreRegion(
   // the face grown by `open` (the rows' ends at the stock edges) and by `g` (the most C may reach)
   const free = (d: number) =>
     port
-      .difference(rect(-d, -d, stock.length + d, stock.width + d), grown.unwrap())
+      .difference(rect(pf.u0 - d, pf.v0 - d, pf.u1 + d, pf.v1 + d), grown.unwrap())
       .andThen((f) => port.intersect(f, reach))
   const reached = port.offset(own.unwrap(), -g)
   if (reached.isErr()) return Err(reached.unwrapErr())

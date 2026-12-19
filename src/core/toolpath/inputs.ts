@@ -34,6 +34,8 @@ import { resolveSetupFrame } from './setup-frame'
 import { simulateTilt } from './simulate'
 import { tiltedTargets } from './tilt'
 import { machinePlanner } from './motion-time'
+import { frameWaste } from './requests/waste'
+import { partFace } from '../design/workpiece'
 
 /**
  * The plan's tool copy in canonical mm/degrees; corner radius 0 flat, RE bull nose, D/2 ball, the
@@ -437,12 +439,23 @@ function requestOf(
       : {}),
     ...(input.material?.bottom === undefined ? {} : { bottom: input.material.bottom }),
   }
+  // PF3: a framed part's waste on the top or bottom (not on a tilted setup)
+  const waste =
+    lifted === undefined
+      ? frameWaste(
+          partFace(input.part.frame, input.stock, input.setup.direction),
+          input.setup.direction,
+          byId.values(),
+          partStock,
+        )
+      : undefined
   const ctx: RequestContext = {
     input,
     region2d,
     id,
     targets: targetsOf(pass, ops),
     partOperations: byId,
+    ...(waste === undefined ? {} : { waste }),
     stock,
     wcs,
     turned: wcs === undefined ? {} : { wcs },

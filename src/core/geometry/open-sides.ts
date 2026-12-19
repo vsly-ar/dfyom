@@ -15,13 +15,24 @@ import type { StockGeometry, Vec2 } from './model'
 /** A wall this close to the stock edge (mm) lies on it: the side is open. */
 export const ON_EDGE = 1e-3
 
-/** The face rectangle `[lo, lo] … [length − lo, width − lo]` as a region. */
-export function faceRectangle(face: Pick<StockGeometry, 'length' | 'width'>, lo = 0): Region {
+/**
+ * The rectangle whose sides are the open edges: the stock face (`at` absent, its corner at the
+ * origin) or, on a framed part's top or bottom (stock and part PF3), the part frame there: the
+ * waste beyond it is free to cut (docs/plans/proposal-stock-and-part.md#implementation-pf3).
+ */
+export type FaceRect = Pick<StockGeometry, 'length' | 'width'> & {
+  /** The rectangle's low corner in the face frame; absent = the origin (the stock face). */
+  readonly at?: Vec2
+}
+
+/** The face rectangle `[lo, lo] … [length − lo, width − lo]` (from `at`) as a region. */
+export function faceRectangle(face: FaceRect, lo = 0): Region {
+  const [x, y] = face.at ?? [0, 0]
   const [a, b, c, d] = [
-    [lo, lo],
-    [face.length - lo, lo],
-    [face.length - lo, face.width - lo],
-    [lo, face.width - lo],
+    [x + lo, y + lo],
+    [x + face.length - lo, y + lo],
+    [x + face.length - lo, y + face.width - lo],
+    [x + lo, y + face.width - lo],
   ] as const
   return {
     pieces: [
@@ -44,11 +55,7 @@ export function faceRectangle(face: Pick<StockGeometry, 'length' | 'width'>, lo 
  * Whether `region` (in the face frame of `face`) reaches the stock edge: some of it lies on the
  * edge (within `ON_EDGE`) or beyond it. A port failure answers no (the closed pocket, as before).
  */
-export function opensStock(
-  port: Region2dPort,
-  region: Region,
-  face: Pick<StockGeometry, 'length' | 'width'>,
-): boolean {
+export function opensStock(port: Region2dPort, region: Region, face: FaceRect): boolean {
   if (face.length <= 2 * ON_EDGE || face.width <= 2 * ON_EDGE) return false
   return port
     .difference(region, faceRectangle(face, ON_EDGE))
@@ -71,21 +78,27 @@ export function openReach(r: number, allowance: number): number {
  * radius) keeps every point of the tool inside the stock within the pocket (the band lies wholly
  * outside the stock), and with `reach` ≥ `openReach` reaches every point of the pocket along an
  * open side and its corners with the real walls. A region wholly outside the stock is
- * returned unchanged (it cuts only air; DFM warns `dfm.shapeOutsideFace`).
+ * returned unchanged (it cuts only air; DFM warns `dfm.shapeOutsideFace`). On a part frame
+ * (`face.at`, PF3) the band lies in the waste, and the region's own part there is kept.
  */
 export function openRegion(
   port: Region2dPort,
   region: Region,
-  face: Pick<StockGeometry, 'length' | 'width'>,
+  face: FaceRect,
   reach: number,
 ): AppResult<Region> {
   const stock = faceRectangle(face)
   return port.intersect(region, stock).andThen((inside) => {
     if (inside.pieces.length === 0) return Ok(region)
-    return port
-      .offset(inside, -reach)
-      .andThen((grown) => port.difference(grown, stock))
-      .andThen((band) => port.union(inside, band))
+    return (
+      port
+        .offset(inside, -reach)
+        .andThen((grown) => port.difference(grown, stock))
+        .andThen((band) => port.union(inside, band))
+        // PF3: past a part frame lies the waste (material): what the region itself has there
+        // is cut too (past the stock edge it is air, left out as before)
+        .andThen((open) => (face.at === undefined ? Ok(open) : port.union(open, region)))
+    )
   })
 }
 
@@ -161,11 +174,13 @@ export function withinAllowance(
 export function rectangleWallCorner(
   center: readonly [number, number],
   rect: { readonly length: number; readonly width: number; readonly cornerRadius: number },
-  face: Pick<StockGeometry, 'length' | 'width'>,
+  face: FaceRect,
   onPart: (p: Vec2) => boolean = () => true,
 ): boolean {
+  const [x, y] = face.at ?? [0, 0]
   return rectangleCorners(center, rect).some(
-    ([u, v]) => Math.min(u, v, face.length - u, face.width - v) > ON_EDGE && onPart([u, v]),
+    ([u, v]) =>
+      Math.min(u - x, v - y, x + face.length - u, y + face.width - v) > ON_EDGE && onPart([u, v]),
   )
 }
 
