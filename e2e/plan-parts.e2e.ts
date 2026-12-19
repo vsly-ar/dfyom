@@ -3,8 +3,10 @@
 // top, Bracket's open into the waste towards Lid. The Plan the part card offers Cut: All parts on
 // this stock; the plan cuts both (operations named with their part), its program names both parts
 // and runs to the end on the virtual machine. Plan's 3D view outlines both parts' frames, named
-// (DF919). The run marks both parts cut (DF930: the test seam DFYOM_TEST_VIRTUAL_CUT_MARKS=1 counts
-// the virtual machine as real; Mark cut, one step, each part by run). Then Lid's marks are
+// (DF919). Settled, Lid's pocket is moved for this plan only in Lid's own frame (DF916: the plan
+// copy's Position X reads 20, not the stock's 75). The run marks both parts cut (DF930: the test
+// seam DFYOM_TEST_VIRTUAL_CUT_MARKS=1 counts the virtual machine as real; Mark cut, one step, each
+// part by run), Lid's pocket as the plan moved it (DF937). Then Lid's marks are
 // cleared and Lid planned alone from New plan for › Lid: the plan keeps Bracket's frame out, its 3D
 // view draws Bracket's dashed. With DFYOM_PF6_SHOTS=<dir> it writes the review captures
 // (pf6-*.png).
@@ -17,7 +19,15 @@ import type { Locator, Page } from '@playwright/test'
 import type { PartDTO } from '../src/core/design/part.dto'
 import type { RunStatus } from '../src/core/run/service'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { closeApp, elementShot, expect, homeAndWait, launchApp, test } from './app.fixture'
+import {
+  closeApp,
+  elementShot,
+  expect,
+  homeAndWait,
+  launchApp,
+  openInspectorGroup,
+  test,
+} from './app.fixture'
 import { chooseCut } from './run-start'
 
 const SHOTS = process.env['DFYOM_PF6_SHOTS']
@@ -46,6 +56,11 @@ interface PlanView {
     setups: { id: string; name: string }[]
   }
   operationParts?: Record<string, string[]>
+}
+
+/** An operation with a shape, as far as these checks read it. */
+interface Centred {
+  shape: { center: { source: string; exact: { num: string; den: string } }[] }
 }
 
 /** The library, a project and the two parts on one block, Design showing Bracket. */
@@ -168,6 +183,33 @@ async function together(
   await page.mouse.move(1, 1)
   await shot(navigator, 'pf6-plan-together')
   const viewport = page.getByRole('region', { name: '3D viewport' })
+
+  // ── DF916: a plan-only edit of Lid's pocket, in Lid's frame (stock X 75 is frame X 20) ──────
+  await call('plan.status.set', { planId, status: 'settledDesign' })
+  const lidPocket = got.plan.design.part.operations.find((o) => o.name === 'Pocket 1 · Lid')!.id
+  await navigator.getByText('Pocket 1 · Lid').first().click()
+  const inspector = page.getByRole('complementary', { name: 'Inspector' })
+  if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
+  const planCopy = await openInspectorGroup(inspector, 'Part (plan copy)')
+  const posX = planCopy.getByLabel('Position X', { exact: true }).and(planCopy.locator('input'))
+  await expect(posX).toHaveValue(/^20(\.0+)?$/)
+  await posX.fill('22')
+  await posX.press('Enter')
+  await posX.blur()
+  await expect(planCopy.getByText('Edited in plan')).toBeVisible()
+  await shot(inspector, 'df916-plan-copy')
+  const edited = await call<
+    PlanView & { partOperations: Record<string, { part: string; operation: Centred }> }
+  >('plan.get', { planId })
+  expect(edited.partOperations[lidPocket]).toMatchObject({
+    part: lid,
+    operation: { id: 'pocket1' },
+  })
+  expect(edited.partOperations[lidPocket]!.operation.shape.center[0]!.source).toBe('22')
+  const merged = edited.plan.design.part.operations.find(
+    (o) => o.id === lidPocket,
+  ) as unknown as Centred
+  expect(merged.shape.center[0]!.exact).toEqual({ num: '77', den: '1' })
   await call('plan.toolpath.generate', { planId })
   // DF919: both parts' frames outlined in Plan's 3D view, named; none left out
   await expect(viewport.locator('[data-planned-part]')).toHaveText(['Bracket', 'Lid'])
@@ -187,7 +229,6 @@ async function together(
   await expect(page.getByRole('radio', { name: 'Run' })).toBeChecked()
   await call('run.connection.open', { target: 'virtual', planId, timeScale: 'max', prepare: true })
   await homeAndWait(page, navigator.getByRole('button', { name: 'Home' }))
-  const inspector = page.getByRole('complementary', { name: 'Inspector' })
   if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
   await inspector.getByRole('button', { name: 'Start run' }).click()
   await chooseCut(page)
@@ -227,6 +268,10 @@ async function together(
       fingerprint: expect.any(String),
     })
   }
+  // DF937: Lid's as-cut pocket is the plan's, edited, in Lid's frame
+  const asCut = (await part(lid)).alreadyCutMarks?.['pocket1']?.asCut ?? []
+  const cutPocket = asCut.find((o) => o.id === 'pocket1') as unknown as Centred
+  expect(cutPocket.shape.center[0]!.source).toBe('22')
   await call('run.connection.close', {})
 
   // ── Lid's marks cleared; Lid planned alone keeps Bracket's frame out ────────────────────────

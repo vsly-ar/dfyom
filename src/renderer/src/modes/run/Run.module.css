@@ -1363,6 +1363,22 @@ p.endNote {
   stroke-linejoin: round;
 }
 
+/* DF936: a part the plan leaves out, as Plan draws a neighbour (ui.md § Part frame) */
+.neighbourFrame {
+  fill: none;
+  stroke: var(--text-faint);
+  stroke-width: 1;
+  stroke-dasharray: 2 3;
+  stroke-linejoin: round;
+}
+
+/* DF936: a planned part's name at its frame's centre (a plan of several parts) */
+.partName {
+  fill: var(--text-muted);
+  font-size: 9px;
+  dominant-baseline: middle;
+}
+
 .workZeroRing {
   fill: none;
   stroke: var(--vp-tool);

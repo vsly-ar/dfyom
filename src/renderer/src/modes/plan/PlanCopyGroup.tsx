@@ -22,7 +22,7 @@ import {
   type FieldError,
   type OperationFieldsContext,
 } from '../design/OperationFields'
-import { allows, editedOperations, planPart } from './model'
+import { allows, editedOperations, partConstruction, planPartView } from './model'
 import { usePlanCommand } from './plan-store'
 import styles from './Plan.module.css'
 
@@ -44,10 +44,11 @@ export function PlanCopyGroup({
   const [summary, setSummary] = useState<AppErrorData | undefined>(undefined)
   // the plan part's construction surfaces (last good evaluation), as the design's warning list has them
   const construction = usePlanEvaluation(plan.id)?.mesh?.construction
-  const part = planPart(doc, plan)
+  // DF916: each operation in its own part (a plan of several parts: that part's frame, ids, names)
   const ops = op.designOperationIds.flatMap((id) => {
-    const o = part.dto.operations.find((d) => d.id === id)
-    return o === undefined ? [] : [o]
+    const view = planPartView(doc, plan, id)
+    const o = view?.part.dto.operations.find((d) => d.id === view.toPart(id))
+    return view === undefined || o === undefined ? [] : [{ id, o, view }]
   })
   if (ops.length === 0) return null
   const canEdit = allows(plan, 'plan.design.operation.update')
@@ -88,13 +89,14 @@ export function PlanCopyGroup({
         </Button>
       ) : null}
       {summary ? <ErrorMessage error={summary} title={m.inspector.commandFailed} /> : null}
-      {ops.map((o) => {
+      {ops.map(({ id, o, view }) => {
+        const part = view.part
         const ctx: OperationFieldsContext = {
           part,
           op: o,
           units: part.units,
           warnings: [],
-          construction,
+          construction: partConstruction(view, construction),
           errors,
           readOnly: !canEdit,
           // the plan scene has no pick mode: references come from the field's list
@@ -102,13 +104,13 @@ export function PlanCopyGroup({
           send: (args, path, gesture) =>
             void call(
               'plan.design.operation.update',
-              { planId: plan.id, operationId: o.id, ...args },
+              { planId: plan.id, operationId: id, ...args },
               gesture === undefined ? undefined : { gesture },
             ).then((r) => settle(r, path)),
           cancelGesture,
         }
         return (
-          <div key={o.id} className={styles['planCopyOperation']}>
+          <div key={id} className={styles['planCopyOperation']}>
             {ops.length > 1 ? <h4 className={styles['groupTitle']}>{o.name}</h4> : null}
             <OperationFields ctx={ctx} level={4} />
           </div>

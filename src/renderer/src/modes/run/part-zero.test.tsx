@@ -1,7 +1,8 @@
 // @module-tag heavy
 // Stock and part PF4: Run's setup change with the zero on the part frame's corner says both the
 // part corner and its offset from the stock corner (the header's words), and the setup picture
-// draws the frame on the stock's top. Without a frame neither shows. axe.
+// draws the frame on the stock's top. Without a frame neither shows. DF936: a plan of several parts
+// draws each planned part's frame, named, and the parts it leaves out, dashed. axe.
 // Doc: docs/plans/proposal-stock-and-part.md#implementation-pf4
 import { screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
@@ -74,5 +75,51 @@ describe('Run: the Part corner zero (PF4)', () => {
     )
     renderUi(<SetupPicture orientation={placed.orientation} zero={placed.zero} />)
     expect(screen.getByRole('img').querySelector('[data-part-frame]')).toBeNull()
+  }, 60_000)
+
+  it('DF936: a plan of several parts draws each planned frame, named, and the part left out, dashed', async () => {
+    const s = await planSetup()
+    await s.run('design.part.update', {
+      partId: s.partId,
+      name: 'Bracket',
+      frame: { size: ['40', '40'], at: ['5', '10'] },
+    })
+    const added = async (name: string, at: string) => {
+      const { partId } = (await s.run('design.part.add', {
+        name,
+        onStockOf: s.partId,
+        frame: { size: ['20', '20'], at: [at, '10'] },
+      })) as { partId: string }
+      await s.run('design.facing.add', { partId, depth: '0.5' })
+      return partId
+    }
+    const lid = await added('Lid', '50')
+    const tag = await added('Tag', '75')
+    await s.run('project.apply', {})
+    const planId = await s.create({ machineLibraryItemId: s.machineId, parts: [s.partId, lid] })
+    const dto = s.plan(planId)
+    const placed = setupPlacement(dto, dto.setups[0]!.id, 'mm')!
+    // the merged part has no frame of its own: each part's instead
+    expect(placed.partRect).toBeUndefined()
+    expect(placed.partRects).toEqual([
+      { id: s.partId, name: 'Bracket', rect: [5, 10, 45, 50] },
+      { id: lid, name: 'Lid', rect: [50, 10, 70, 30] },
+      { id: tag, name: 'Tag', rect: [75, 10, 95, 30], left: true },
+    ])
+    renderUi(
+      <SetupPicture
+        orientation={placed.orientation}
+        zero={placed.zero}
+        partRects={placed.partRects}
+      />,
+    )
+    const svg = screen.getByRole('img')
+    const planned = [...svg.querySelectorAll('[data-part-frame]')]
+    expect(planned.map((g) => g.getAttribute('data-part-frame'))).toEqual([s.partId, lid])
+    expect(planned.map((g) => g.querySelector('text')?.textContent)).toEqual(['Bracket', 'Lid'])
+    const left = svg.querySelector(`[data-neighbour="${tag}"]`)!
+    expect(left.querySelector('title')?.textContent).toBe('Tag')
+    expect(left.querySelector('text')).toBeNull()
+    await expectNoAxeViolations()
   }, 60_000)
 })

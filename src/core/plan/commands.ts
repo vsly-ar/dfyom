@@ -32,7 +32,7 @@ import { standingSkins } from '../design/already-cut'
 import { checkDisabledList } from '../design/disabled'
 import { fieldContext, partFromDTO } from '../design/operation'
 import { VariableTable } from '../design/variables'
-import { OperationIdSchema, PartIdSchema } from '../design/part.dto'
+import { OperationDtoSchema, OperationIdSchema, PartIdSchema } from '../design/part.dto'
 import { ItemIdSchema, NAME_MAX, type LibraryItemKind } from '../library/item'
 import type { LibraryItem } from '../library/library-item'
 import { Tool } from '../library/tool'
@@ -161,7 +161,15 @@ import { moduleFindings } from './module-clearance'
 import { RETRACTIONS } from '../toolpath/links'
 import { RapidMoveSchema } from '../toolpath/schemas'
 import { designChanged, hasPlanEdits, planStale, stockChangedFindings } from './snapshot'
-import { operationParts, partsToPlan, planFollowsPart } from './plan-parts'
+import {
+  mergedOperations,
+  operationParts,
+  partDesignView,
+  partOfOperation,
+  partOperations,
+  partsToPlan,
+  planFollowsPart,
+} from './plan-parts'
 import { shapeFindings } from './shape-findings'
 import { tabFindings } from './tab-findings'
 import { roughSuggestionFindings } from './rough-suggestion'
@@ -757,7 +765,7 @@ const designOperationUpdate = defineCommand({
   kind: 'document',
   name: 'plan.design.operation.update',
   summary:
-    "Edit an operation of the plan's design snapshot for this plan only (settledDesign), as design.<kind>.update.",
+    "Edit an operation of the plan's design copy for this plan only (settledDesign), as design.<kind>.update on its part (frame, ids).",
   title: () => 'Edit operation in plan',
   machine: false,
   args: z.object({ ...PlanArg, operationId: OperationIdSchema, ...OPERATION_UPDATE_ARGS }),
@@ -781,6 +789,20 @@ const designOperationUpdate = defineCommand({
     // FR7: formulas read the plan's own copy of the variables
     const variables = VariableTable.fromDTO(l.dto.design.variables)
     if (variables.isErr()) return Err(variables.unwrapErr().withContext(where))
+    // DF916: a plan of several parts edits an operation in its part's own frame, ids and names
+    if (
+      l.dto.design.parts !== undefined &&
+      l.dto.design.part.operations.some((o) => o.id === operationId)
+    )
+      return updatePartOperation(
+        draft,
+        l,
+        variables.unwrap(),
+        operationId,
+        params,
+        ctx.services.region2d,
+        where,
+      )
     const ops = updateOperation(
       // plan-only edits work per owned operation (features.md § Plan): no feature checks here
       {
@@ -801,6 +823,69 @@ const designOperationUpdate = defineCommand({
     return Ok({})
   },
 })
+
+/**
+ * Hardening DF916: `plan.design.operation.update` of operation `operationId` (the merged part's id)
+ * of a plan of several parts: the args are read in the operation's part (`partDesignView`: its
+ * frame, ids and names), as `design.<kind>.update` reads them on that part; what changes is written
+ * back into the merged part (`mergedOperations`), which must still fit the plan's stock.
+ * Doc: docs/plans/proposal-stock-and-part.md#plan-only-edits-per-part-df916
+ */
+function updatePartOperation(
+  draft: Draft<ProjectDoc>,
+  l: LoadedPlan,
+  variables: VariableTable,
+  operationId: string,
+  params: Readonly<Record<string, unknown>>,
+  region2d: Region2dPort | undefined,
+  where: string,
+): AppResult<Record<string, never>> {
+  const plan = l.dto
+  const partId = partOfOperation(plan, operationId)
+  const found = partDesignView(plan, partId, l.stock)
+  if (found.isErr()) return Err(found.unwrapErr().withContext(where))
+  const view = found.unwrap()
+  if (view === undefined) return fail('internal.unexpected', `no part of ${operationId}`, { where })
+  const part = partFromDTO(view.dto)
+  if (part.isErr()) return Err(part.unwrapErr().withContext(where))
+  const ops = updateOperation(
+    {
+      dto: view.dto,
+      part: part.unwrap(),
+      stock: l.stock,
+      units: l.units,
+      features: [],
+      variables: variables.withFrame(part.unwrap().frame),
+    },
+    view.toPart(operationId),
+    params,
+    where,
+    region2d,
+  )
+  if (ops.isErr()) return ops
+  const own = [...view.dto.operations]
+  writeOperationList(own, ops.unwrap())
+  const merged = mergedOperations(plan, view, own, l.stock)
+  if (merged.isErr()) return Err(merged.unwrapErr().withContext(where))
+  const next = plainCopy(plan.design.part)
+  const changed: number[] = []
+  own.forEach((o, k) => {
+    if (o === view.dto.operations[k]) return
+    const m = merged.unwrap()[k]!
+    const at = next.operations.findIndex((x) => x.id === m.id)
+    if (at < 0 || sameValue(next.operations[at], m)) return
+    next.operations[at] = m
+    changed.push(at)
+  })
+  if (changed.length === 0) return Ok({})
+  const loaded = partFromDTO(next)
+  if (loaded.isErr()) return Err(loaded.unwrapErr().withContext(where))
+  const ok = checkPart(loaded.unwrap(), l.stock, region2d)
+  if (ok.isErr()) return Err(ok.unwrapErr().withContext(where))
+  const target = draft.plans[plan.id]!.design.part.operations
+  for (const at of changed) target[at] = next.operations[at]!
+  return Ok({})
+}
 
 /**
  * Copies the `taken` version of a plan operation's design operations back into the plan's part
@@ -2320,6 +2405,13 @@ const planGet = defineQuery({
       .record(z.string(), z.array(PartIdSchema))
       .optional()
       .describe('A plan of several parts: the parts each plan operation cuts'),
+    // DF916: docs/plans/proposal-stock-and-part.md#plan-only-edits-per-part-df916
+    partOperations: z
+      .record(z.string(), z.object({ part: PartIdSchema, operation: OperationDtoSchema }))
+      .optional()
+      .describe(
+        "A plan of several parts: by design.part's operation id, its part and the operation in that part's frame, ids and names, as plan.design.operation.update takes its args",
+      ),
   }),
   run(doc, args, ctx) {
     const where = 'plan.get'
@@ -2332,10 +2424,17 @@ const planGet = defineQuery({
         ...(reach.length === 0 ? {} : { reach }),
         ...(metrics === null ? {} : { metrics }),
         ...(plan.design.parts === undefined ? {} : { operationParts: operationParts(plan) }),
+        ...partOperationsOf(plan),
       }
     })
   },
 })
+
+/** DF916: `plan.get`'s `partOperations` (a plan of several parts), else nothing. */
+function partOperationsOf(plan: PlanDTO): { partOperations?: ReturnType<typeof partOperations> } {
+  const ops = partOperations(plan)
+  return ops === undefined ? {} : { partOperations: ops }
+}
 
 /**
  * The reach of each placed setup (DF198, docs/modes/stock-placement.md#agent-api): none without

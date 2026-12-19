@@ -10,7 +10,12 @@ import type { SetupHeader } from '../../../../core/post/program'
 import { planSetupHeader } from '../../../../core/plan/setup-header'
 import { laserDrawn } from '../plan/model'
 import { fixtureGlyph } from '../plan/plan-scene-fixture'
-import { headerZero, setupAlignment, setupPartRect } from '../../../../core/plan/alignment'
+import {
+  headerZero,
+  setupAlignment,
+  setupFrameRect,
+  setupPartRect,
+} from '../../../../core/plan/alignment'
 import {
   drawnOperations,
   laserPlanOperationId,
@@ -21,7 +26,7 @@ import { laserOnly, zeroToolOf } from '../../../../core/plan/laser-marks'
 import { planOpLabel } from '../../../../core/plan/labels'
 import { orderedPasses } from '../../../../core/plan/passes/persisted'
 import { passName } from '../../../../core/plan/passes/sections'
-import { loadPlanDTO } from '../../../../core/plan/plan'
+import { loadPlanDTO, type LoadedPlan } from '../../../../core/plan/plan'
 import {
   HomingCornerSchema,
   PROBE_KINDS,
@@ -332,6 +337,12 @@ export interface SetupPlacement {
    * frame (mm); absent without a frame, or on a side or tilted setup.
    */
   readonly partRect?: readonly [number, number, number, number]
+  /**
+   * Hardening DF936: the other frames on the up face (setup frame, mm): a plan of several parts'
+   * planned parts (`partRect` is then absent), and on a shared stock the parts the plan leaves out
+   * (`left`, those with a frame). Absent when there is none, or on a side or tilted setup.
+   */
+  readonly partRects?: readonly PartRectOnStock[]
   /** DF227 SM4b: the stock's library Material (the simulated stock's look). */
   readonly material: StockMaterial
   /**
@@ -344,6 +355,29 @@ export interface SetupPlacement {
     readonly n: number
     readonly at: Vec2
   }[]
+}
+
+/** DF936: a part's frame on the up face of a setup's picture (`SetupPlacement.partRects`). */
+export interface PartRectOnStock {
+  readonly id: string
+  readonly name: string
+  /** `[x0, y0, x1, y1]` in the setup frame (mm). */
+  readonly rect: readonly [number, number, number, number]
+  /** A part on the shared stock that the plan leaves out (drawn dashed, as Plan draws it). */
+  readonly left?: true
+}
+
+/** DF936: the planned parts' frames (several parts) and the left-out parts' (with a frame). */
+function partRectsOf(loaded: LoadedPlan, setup: SetupDTO): PartRectOnStock[] {
+  const planned = (loaded.parts ?? []).flatMap((p): PartRectOnStock[] => {
+    const rect = setupFrameRect(loaded, setup, p.frame)
+    return rect === undefined ? [] : [{ id: p.id, name: p.name, rect }]
+  })
+  const left = (loaded.others ?? []).flatMap((p): PartRectOnStock[] => {
+    const rect = p.frame === undefined ? undefined : setupFrameRect(loaded, setup, p.frame)
+    return rect === undefined ? [] : [{ id: p.id, name: p.name, rect, left: true }]
+  })
+  return [...planned, ...left]
 }
 
 /** `undefined` when the plan's stock copy does not load. */
@@ -367,6 +401,7 @@ export function setupPlacement(
   const point = a.points.find((p) => p.id === a.zeroPoint)
   const partRect =
     loaded.unwrap().part.frame === undefined ? undefined : setupPartRect(loaded.unwrap(), setup)
+  const partRects = partRectsOf(loaded.unwrap(), setup)
   return {
     // SM-10e: a tilted setup's WCS is its plane's (the resolved frame)
     frame:
@@ -378,6 +413,7 @@ export function setupPlacement(
     ...(point === undefined ? {} : { zeroPoint: point.name }),
     corner: setupZeroCorner(direction, rotation, stock),
     ...(partRect === undefined ? {} : { partRect }),
+    ...(partRects.length === 0 ? {} : { partRects }),
     material: s.material,
     points: a.points.flatMap((p, i) =>
       p.frame === undefined

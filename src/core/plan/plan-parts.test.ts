@@ -302,6 +302,7 @@ describe('stock and part PF6: planning together or separately', () => {
     })
     // each part's own ids, from its view of the plan
     const lidView = partPlanView(p, s.lid)!
+    // without a plan-only edit, the part's copy as taken
     expect(lidView.plan.design.part).toBe(p.design.parts![1]!.taken)
     expect(lidView.toPart(lidPocket)).toBe('pocket1')
     expect(lidView.toMerged('pocket1')).toBe(lidPocket)
@@ -393,6 +394,109 @@ describe('stock and part PF6: planning together or separately', () => {
     expect(planned).not.toContain('pocket1')
     expect(planned).toContain(lidPocket)
   }, 120_000)
+
+  it('DF916: a plan-only edit of a plan of several parts reads and writes in the part frame and ids', async () => {
+    const s = await sheet(10)
+    const planId = await created(s, { partId: s.partId })
+    await s.run('plan.status.set', { planId, status: 'settledDesign' })
+    const lidPocket = `pocket${1 + PART_ID_STEP}`
+    type View = { part: string; operation: { id: string; name: string; on: string } }
+    const views = () =>
+      (s.query('plan.get', { planId }) as { partOperations: Record<string, View> }).partOperations
+    const centre = (o: unknown) =>
+      (o as { shape: { center: { exact: unknown }[] } }).shape.center.map((q) => q.exact)
+    const exact = (n: number) => ({ num: String(n), den: '1' })
+    // read: the Lid's pocket in its own frame (5, 20), ids and name, as the design has it
+    const before = views()[lidPocket]!
+    expect(before.part).toBe(s.lid)
+    expect(before.operation).toEqual(s.d.doc.parts[s.lid]!.operations[1])
+    expect(before.operation.id).toBe('pocket1')
+    // write: its centre in the frame, a reference by the Lid's own ids, a name without the part
+    await s.run('plan.design.operation.update', {
+      planId,
+      operationId: lidPocket,
+      on: 'facing1.floor',
+      name: 'Slot',
+      shape: {
+        kind: 'rectangle',
+        center: ['8', '20'],
+        length: '10',
+        width: '12',
+        cornerRadius: '4',
+      },
+    })
+    const merged = s.plan(planId).design.part.operations.find((o) => o.id === lidPocket)!
+    // the Lid's frame is at [55, 10] on the stock: the merged part holds stock coordinates
+    expect(centre(merged)).toEqual([exact(63), exact(30)])
+    expect((merged as { on: string }).on).toBe(`facing${1 + PART_ID_STEP}.floor`)
+    expect(merged.name).toBe('Slot · Lid')
+    const after = views()[lidPocket]!
+    expect(centre(after.operation)).toEqual([exact(8), exact(20)])
+    expect(after.operation).toMatchObject({ id: 'pocket1', name: 'Slot', on: 'facing1.floor' })
+    // the Bracket's pocket is untouched and still its copy as taken
+    expect(views()['pocket1']!.operation).toEqual(s.d.doc.parts[s.partId]!.operations[1])
+    // a whole-face facing stays one in its part (the merged part faces the Lid's frame)
+    const lidFacing = `facing${1 + PART_ID_STEP}`
+    await s.run('plan.design.operation.update', { planId, operationId: lidFacing, depth: '0.7' })
+    expect(s.plan(planId).design.part.operations.find((o) => o.id === lidFacing)).toHaveProperty(
+      'region',
+    )
+    expect(views()[lidFacing]!.operation).toEqual({
+      ...s.d.doc.parts[s.lid]!.operations[0],
+      depth: expect.objectContaining({ source: '0.7' }),
+    })
+    // Revert gives the design's operation back
+    const planOp = s
+      .plan(planId)
+      .setups.flatMap((x) => x.operations)
+      .find((o) => o.designOperationIds.includes(lidPocket))!
+    await s.run('plan.design.operation.revert', { planId, planOperationId: planOp.id })
+    expect(views()[lidPocket]!.operation).toEqual(before.operation)
+  }, 120_000)
+
+  it('DF937: a run of a plan of several parts marks the plan-only edits as cut, as a plan of the part alone does', async () => {
+    const s = await sheet(10)
+    const run = (plan: PlanDTO): LastRun => ({
+      jobId: 'j',
+      planId: plan.id,
+      setupId: plan.setups[0]!.id,
+      outcome: 'done',
+      planHash: runPlanHash(plan, plan.setups[0]!.id),
+      finished: machiningDTO(plan).setups[0]!.operations.map((o) => o.id),
+      real: true,
+    })
+    const edit = { center: ['8', '20'], length: '10', width: '12', cornerRadius: '4' }
+    const lidMark = async (planId: string, operationId: string) => {
+      await s.run('plan.status.set', { planId, status: 'settledDesign' })
+      await s.run('plan.design.operation.update', {
+        planId,
+        operationId,
+        depth: '4',
+        shape: { kind: 'rectangle', ...edit },
+      })
+      const p = s.plan(planId)
+      const r = runCutMarks(run(p), p, s.d.doc.parts[s.lid], undefined, true, s.d.doc.parts)
+      expect(r.kind).toBe('mark')
+      const { marks } = runMarkUpdates(p, s.d.doc.parts, r.kind === 'mark' ? r.units : [])
+      await s.run('design.cutMarks.update', { marks, cutByRun: planId })
+      const { at: _, ...mark } = s.d.doc.parts[s.lid]!.alreadyCutMarks!['pocket1']!
+      await s.run('design.part.update', { partId: s.partId, alreadyCut: [] })
+      await s.run('design.part.update', { partId: s.lid, alreadyCut: [] })
+      await s.run('project.apply', {})
+      return mark
+    }
+    const together = await lidMark(
+      await created(s, { partId: s.partId }),
+      `pocket${1 + PART_ID_STEP}`,
+    )
+    // the as-cut pocket is the edited one, in the Lid's frame and ids
+    const asCut = together.asCut!.find((o) => o.id === 'pocket1')!
+    expect((asCut as { shape: { center: { source: string }[] } }).shape.center[0]!.source).toBe('8')
+    expect((asCut as { depth: { source: string } }).depth.source).toBe('4')
+    // the oracle: the Lid planned alone with the same plan-only edit, run and marked
+    const alone = await lidMark(await created(s, { partId: s.lid, parts: [s.lid] }), 'pocket1')
+    expect(together).toEqual(alone)
+  }, 240_000)
 
   it('refuses parts of another stock and repeated parts', async () => {
     const s = await sheet(10)

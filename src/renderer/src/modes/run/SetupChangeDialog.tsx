@@ -49,6 +49,7 @@ import {
   setupChangeTools,
   setupInstructions,
   setupPlacement,
+  type PartRectOnStock,
   type PosedStock,
 } from './plan-info'
 import { ChangeLayout, StepCards, type StepCardView } from './ChangeLayout'
@@ -352,6 +353,7 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
               : { posed: instructions.posed, tilt: tilt?.fixture })}
             points={placed.points}
             partRect={placed.partRect}
+            partRects={placed.partRects}
             current={pointerAt(stepOf(status.alignment, planId, info.setup.id), status.wpos)}
             caption={planPartName(doc, plan)}
           />
@@ -542,6 +544,7 @@ export function SetupPicture({
   posed,
   tilt,
   partRect,
+  partRects = [],
 }: {
   orientation: SetupOrientation
   /** DF78 (N7): the work zero from the front-left corner of the top (mm); the ring is drawn there. */
@@ -572,6 +575,12 @@ export function SetupPicture({
    * a dashed outline; not on a posed (tilted) stock.
    */
   partRect?: readonly [number, number, number, number] | undefined
+  /**
+   * Hardening DF936: the other frames on the top (`SetupPlacement.partRects`): a plan of several
+   * parts' planned parts, outlined and named, and the parts it leaves out, dashed; not on a posed
+   * stock.
+   */
+  partRects?: readonly PartRectOnStock[] | undefined
 }): React.JSX.Element {
   const [X, Y, Z] = orientation.size
   const fixture = posed?.fixture
@@ -667,6 +676,37 @@ export function SetupPicture({
             ])}
           />
         )}
+        {posed !== undefined
+          ? null
+          : partRects.map((r) => {
+              const [x0, y0, x1, y1] = r.rect
+              const [cx, cy] = at([(x0 + x1) / 2, (y0 + y1) / 2, 0])
+                .split(',')
+                .map(Number) as [number, number]
+              return (
+                <g
+                  key={r.id}
+                  data-part-frame={r.left ? undefined : r.id}
+                  data-neighbour={r.left ? r.id : undefined}
+                >
+                  <title>{r.name}</title>
+                  <polygon
+                    className={styles[r.left ? 'neighbourFrame' : 'partFrame']}
+                    points={face([
+                      [x0, y0, 0],
+                      [x1, y0, 0],
+                      [x1, y1, 0],
+                      [x0, y1, 0],
+                    ])}
+                  />
+                  {r.left ? null : (
+                    <text className={styles['partName']} x={cx} y={cy} textAnchor="middle">
+                      {r.name}
+                    </text>
+                  )}
+                </g>
+              )
+            })}
         {points.map((p) => {
           const [cx, cy] = at([p.at[0], p.at[1], 0]).split(',').map(Number) as [number, number]
           const r = p.id === current ? 5.5 : 4
