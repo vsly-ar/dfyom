@@ -14,6 +14,8 @@ export const LABEL_WIDTH = LABEL_WIDTH_REM * 16
 export const MIN_INPUT = 112
 /** The lock column and the two column gaps (Field.module.css). */
 const LOCK_AND_GAPS = 20 + 2 * 6
+/** The narrowest label column a wide control may leave (U9: the slope margin's four sides). */
+export const MIN_LABEL = 96
 
 /**
  * The label column for `fields` (each `[field, label, text]`): widest natural, capped. `input`:
@@ -34,7 +36,15 @@ export function labelWidth(
   const room = Math.min(
     ...fields.map((f) => f.field - LOCK_AND_GAPS - Math.max(MIN_INPUT, f.input ?? 0)),
   )
-  return Math.ceil(Math.max(min, Math.min(natural, room)))
+  const column = Math.max(min, Math.min(natural, room))
+  // U9: a control wider than the default column leaves (four segments or toggles) narrows the
+  // labels below the default, down to MIN_LABEL, instead of running out of the pane
+  const wide = Math.min(
+    ...fields.flatMap((f) =>
+      (f.input ?? 0) > MIN_INPUT ? [f.field - LOCK_AND_GAPS - f.input!] : [],
+    ),
+  )
+  return Math.ceil(Math.min(column, Math.max(MIN_LABEL, wide)))
 }
 
 /** A ref for the container of a field list whose label column fits its labels. */
@@ -56,8 +66,11 @@ export function useFieldLabelWidth(): (el: HTMLElement | null) => void {
         const clip = (text.firstElementChild as HTMLElement | null) ?? text
         // DF896: a segmented control keeps its options' width (it does not shrink): its column
         // must hold it, so a long label clips instead of pushing the options out of the pane
-        // (its options' extent from its start: the root is their offset parent, 2 px padding)
-        const options = field.querySelectorAll<HTMLElement>(':scope > div > * > [role="radio"]')
+        // (its options' extent from its start: the root is their offset parent, 2 px padding);
+        // U9: a ToggleSet's toggles alike (the slope margin's four sides)
+        const options = field.querySelectorAll<HTMLElement>(
+          ':scope > div > * > [role="radio"], :scope > div > [data-toggle-set] > button',
+        )
         const last = options[options.length - 1]
         return [
           {

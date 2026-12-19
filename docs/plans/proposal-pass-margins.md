@@ -92,3 +92,7 @@ No new tool. `plan.operation.update` takes `margin` (a length source) and `margi
 | PM1   | `margin`, `marginSides` in the slope pass (persisted, resolved, cache key), the generator's band; the `slopeMargin` note; glossary "Pass margin" | Toolpath: across and along, each side shortens or drops rows, no point of a row within `margin` + R of a chosen side; margin 0 byte-identical goldens; persisted round trip |
 | PM2   | `slopeMarginFix` and **Add margin** (finding params, `finding-fixes.ts`, group fix)                                                              | Core: the clamp fixture (`e2e/fixtures/clamp-40.dfyom`) gets a fix whose margin clears every `cutIntoMaterial` of its slope pass; renderer: one click, one undo step; axe   |
 | PM3   | The Margin row in the Passes tab, help article                                                                                                   | Renderer: the row writes both params, toggles by part side, remembered per pass; e2e hidden on the clamp: refused, fixed, export passes; captures light and dark            |
+
+## Design review (U9 batch 2, 2026-12-19)
+
+At the inspector's 24 rem the four **Margin sides** toggles overflowed the value column: Back was cut off and the inspector scrolled sideways. The label column now narrows for a `ToggleSet` as for a segmented control, below the default 9.5 rem where it must (down to 6 rem, `useFieldLabelWidth`), so the four sides fit and a long label clips instead. [Findings](../research/2026-12-19-design-review-plan-revamp.md).

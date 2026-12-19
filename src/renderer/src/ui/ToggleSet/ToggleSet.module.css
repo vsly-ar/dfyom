@@ -1,6 +1,8 @@
 /* ToggleSet: several toggles of a set, each on or off (a slope margin's sides, DF891). Look:
    SegmentedControl's track, each pressed item its own accent. Doc: docs/conventions/ui.md#buttons */
 .root {
+  /* the toggles' offset parent: useFieldLabelWidth measures their extent from here (U9) */
+  position: relative;
   display: inline-flex;
   gap: 2px;
   padding: 2px;
