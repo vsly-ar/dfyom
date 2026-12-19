@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, launchApp, test } from './app.fixture'
+import { expect, launchApp, selectDockTab, test } from './app.fixture'
 
 const SHOTS = process.env['DFYOM_RV78_SHOTS']
 
@@ -136,7 +136,9 @@ async function runTest(scatter: string | undefined, shotName: string | undefined
     if (shotName !== undefined) await shot(page, shotName)
     await dialog.getByRole('button', { name: 'Close' }).first().click()
     await expect(dialog).toHaveCount(0)
-    // kept per machine with the date
+    // kept per machine with the date, in the Machine settings tab (DF690: a dock tab no pane
+    // shows is not re-rendered meanwhile, so it is read shown)
+    await selectDockTab(page, 'Machine settings')
     await expect(page.locator('[data-repeatability-summary]').first()).toContainText(
       scatter === undefined ? 'Pass' : 'Over',
     )
