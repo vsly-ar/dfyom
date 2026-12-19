@@ -114,4 +114,11 @@ describe('pointCoordinates', () => {
     expect(r.at[1]).toBe(0.3)
     expect(r.at[2]).toBe(0)
   })
+
+  it("reads Design from the part frame's corner (stock and part PF2)", () => {
+    expect(pointCoordinates([22, 19, -4], { frame: 'part', partZero: [12, 9, 0] })).toEqual({
+      frame: 'part',
+      at: [10, 10, -4],
+    })
+  })
 })

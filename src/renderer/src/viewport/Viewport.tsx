@@ -20,6 +20,7 @@ import { Coord3d } from './Coord3d'
 import { copyReading, reading3d } from './CoordinateTool'
 import { NO_PINS, pinsReducer, type PinState } from './coordinate-pins'
 import type { CoordinateContext } from '../../../core/geometry/coordinates'
+import type { PartFrameView } from './PartFrameLayer'
 import {
   Menu,
   Toolbar,
@@ -160,6 +161,12 @@ export interface ViewportProps {
   mesh: ViewportMesh | null
   /** Stock box in the part frame, drawn as a dashed outline. */
   stock?: Box | null
+  /**
+   * Stock and part PF2: a framed part's frame (stock coordinates): outlined, the waste outside it
+   * tinted, with move and resize handles in a top view while `editable`; the coordinate readout
+   * reads from its corner (part zero).
+   */
+  partFrame?: PartFrameView | null
   /** Evaluation status (ui.md#evaluation-status-pending-outdated-failed). */
   status?: EvaluationStatus
   /** Operation (or `stock`) shown as selected; a new selection pulses (`--motion-emphasis`). */
@@ -393,6 +400,7 @@ export function Viewport({
   selectedAlso = null,
   outlineOnly = null,
   clonePath = null,
+  partFrame = null,
   announcement = null,
   onSelect,
   onHover,
@@ -824,6 +832,13 @@ export function Viewport({
   const runWcs = run?.frame
   const zeroLevel = machine?.zeroLevel
   const machineOffset = machine?.offset
+  // PF2: Design reads a framed part from its frame's corner (part zero)
+  const frameX = partFrame?.rect.x
+  const frameY = partFrame?.rect.y
+  const partZero = useMemo(
+    () => (frameX === undefined || frameY === undefined ? undefined : ([frameX, frameY] as const)),
+    [frameX, frameY],
+  )
   const coordContext = useMemo(
     (): CoordinateContext =>
       hasRun
@@ -834,8 +849,10 @@ export function Viewport({
             zeroLevel: zeroLevel ?? 0,
             machineOffset: machineOffset ?? null,
           }
-        : { frame: 'part' },
-    [hasRun, pose, runWcs, zeroLevel, machineOffset],
+        : partZero === undefined
+          ? { frame: 'part' }
+          : { frame: 'part', partZero: [partZero[0], partZero[1], 0] },
+    [hasRun, pose, runWcs, zeroLevel, machineOffset, partZero],
   )
   const readPoint = useCallback(
     (p: Vec3) => reading3d(p, coordContext, units),
@@ -1258,6 +1275,7 @@ export function Viewport({
           pivot={pivot}
           mesh={mesh}
           stock={stock}
+          partFrame={pick ? null : partFrame}
           bounds={bounds}
           palette={palette}
           surfaceState={surfaceState}

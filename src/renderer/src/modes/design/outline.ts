@@ -39,6 +39,7 @@ import {
 } from '../../../../core/geometry/face'
 import type { Stock } from '../../../../core/library/stock'
 import type { OutlineLoop, Vec3 } from '../../viewport'
+import { isStockTied, tableFrame, tableShift } from './part-frame'
 
 /** Segments per quarter circle (corner arcs) and per full circle. */
 const ARC_SEGMENTS = 8
@@ -208,21 +209,64 @@ const stockSize = (stock: Stock): StockSize => ({
 /** The face an operation starts from. */
 export interface OperationFace {
   readonly direction: Direction
-  /** The frame at the stock face of the direction (`w` = 0 there, negative below it). */
+  /**
+   * The frame at the stock face of the direction (`w` = 0 there, negative below it). With a part
+   * frame (PF2) it is the part's face frame: its origin is the part frame's face corner, so stored
+   * positions (part frame) map to where the workpiece cuts them.
+   */
   readonly frame: FaceFrame
+  /**
+   * The stock's face frame (no part frame's shift): where positions of the evaluated geometry,
+   * the DFM findings and the toolpaths lie (the workpiece's, stock coordinates). `frame` itself
+   * without a part frame.
+   */
+  readonly stockFrame: FaceFrame
   /** `w` of the `on` face: 0 on the stock face, −depth on a floor below it. */
   readonly w: number
   /** Stock size seen in the face frame (`length` along `u`, `width` along `v`, `thickness` along `n`). */
   readonly local: StockSize
+  /** The stock face's lower-left corner `[u, v]` in `frame`: `[0, 0]` without a part frame. */
+  readonly stockAt: readonly [number, number]
+  /**
+   * The part's face rectangle in `frame` (`u` from 0 to `length`, `v` from 0 to `width`): the part
+   * frame's sides on that face (PF2), else the stock face (`local`'s).
+   */
+  readonly part: { readonly length: number; readonly width: number }
 }
 
-/** The `on` face of an operation; the stock top when the surface is unknown. */
+/**
+ * The face in the stock's face frame (`frame` = `stockFrame`): for positions of the evaluated
+ * geometry (the workpiece's, stock coordinates, PF1).
+ */
+export function stockFace(face: OperationFace): OperationFace {
+  return face.frame === face.stockFrame
+    ? face
+    : {
+        ...face,
+        frame: face.stockFrame,
+        stockAt: [0, 0],
+        part: { length: face.local.length, width: face.local.width },
+      }
+}
+
+/**
+ * The `on` face of an operation; the stock top when the surface is unknown. A whole-face or band
+ * facing is the stock's (it stays when the frame moves, part-frame.ts `isStockTied`).
+ */
 export function operationFace(op: Operation, stock: Stock, table: SurfaceTable): OperationFace {
-  return surfaceFace(op.on, stock, table)
+  return surfaceFace(op.on, stock, table, isStockTied(op))
 }
 
-/** The face of a surface id (a face target, or a selected face, DF22); the stock top when unknown. */
-export function surfaceFace(on: string, stock: Stock, table: SurfaceTable): OperationFace {
+/**
+ * The face of a surface id (a face target, or a selected face, DF22); the stock top when unknown.
+ * In the part frame (PF2: the table's `registerFrame`) unless `ofStock`; a user plane's is its own.
+ */
+export function surfaceFace(
+  on: string,
+  stock: Stock,
+  table: SurfaceTable,
+  ofStock = false,
+): OperationFace {
   const entry = table.get(on).or(table.get(STOCK_FACE['+z']))
   const direction = entry.mapOr<Direction>('+z', (e) => e.direction)
   const size = stockSize(stock)
@@ -230,25 +274,49 @@ export function surfaceFace(on: string, stock: Stock, table: SurfaceTable): Oper
   // SM-10e: a surface on a user plane is drawn in the plane's frame (its w is the plane frame's)
   const plane = entry.mapOr<string | undefined>(undefined, (e) => e.plane)
   const tilted = plane === undefined ? undefined : table.planeFrame(plane)
+  const base = tilted ?? faceFrame(direction, size)
+  // PF2: the part frame's face corner (a plane stays on the stock, DF909)
+  const [du, dv] = tilted !== undefined || ofStock ? [0, 0] : tableShift(table, direction)
+  const frame =
+    du === 0 && dv === 0
+      ? base
+      : {
+          ...base,
+          origin: [0, 1, 2].map(
+            (i) => base.origin[i]! + du! * base.u[i]! + dv! * base.v[i]!,
+          ) as unknown as Vec3,
+        }
+  const local = { length: size[d.uSize], width: size[d.vSize], thickness: size[d.extent] }
+  const rect = tilted !== undefined || ofStock ? undefined : tableFrame(table)
+  const partSize = {
+    ...size,
+    ...(rect === undefined ? {} : { length: rect.length, width: rect.width }),
+  }
   return {
     direction,
-    frame: tilted ?? faceFrame(direction, size),
+    frame,
+    stockFrame: base,
     w: entry.mapOr(0, (e) => e.faceZ.toNumber()),
-    local: { length: size[d.uSize], width: size[d.vSize], thickness: size[d.extent] },
+    local,
+    stockAt: [-du! || 0, -dv! || 0],
+    part: { length: partSize[d.uSize], width: partSize[d.vSize] },
   }
 }
 
 /** Distance (mm) within which a point of a region's boundary is on a stock edge. */
 const ON_EDGE = 1e-6
 
-/** A closed loop (face frame) clipped to the face rectangle `[0, L] × [0, W]` (Sutherland–Hodgman). */
-function clipToFace(loop: readonly Vec3[], L: number, W: number): Vec3[] {
+/**
+ * A closed loop (face frame) clipped to the face rectangle `[u0, u0 + L] × [v0, v0 + W]`
+ * (Sutherland–Hodgman); `[u0, v0]` is the stock face's corner (PF2: not 0 in a part frame).
+ */
+function clipToFace(loop: readonly Vec3[], u0: number, v0: number, L: number, W: number): Vec3[] {
   const planes: [(p: Vec3) => number, (a: Vec3, b: Vec3) => Vec3][] = (
     [
-      [0, 0, 1],
-      [0, L, -1],
-      [1, 0, 1],
-      [1, W, -1],
+      [0, u0, 1],
+      [0, u0 + L, -1],
+      [1, v0, 1],
+      [1, v0 + W, -1],
     ] as const
   ).map(([axis, at, sign]) => {
     const d = (p: Vec3) => sign * (p[axis] - at)
@@ -287,8 +355,10 @@ export function facingRegionSides(
   ctx?: ShapeContext,
 ): { inner: OutlineLoop[]; open: OutlineLoop[] } {
   const { length: L, width: W } = face.local
+  // the stock face's corner (PF2: a shape region is in the part frame, the stock edges are not)
+  const [u0, v0] = face.stockAt
   const region = op.region
-  if (region === undefined) return { inner: [], open: [rectangleLoop(0, 0, L, W, w)] }
+  if (region === undefined) return { inner: [], open: [rectangleLoop(u0, v0, u0 + L, v0 + W, w)] }
   let loops: (readonly Vec3[])[]
   if (region.kind === 'band') {
     const b = region.width.canonical
@@ -298,21 +368,21 @@ export function facingRegionSides(
       left: [0, 0, b, W],
       right: [L - b, 0, L, W],
     }[region.edge]
-    loops = [rectangleLoop(box[0]!, box[1]!, box[2]!, box[3]!, w)]
+    loops = [rectangleLoop(u0 + box[0]!, v0 + box[1]!, u0 + box[2]!, v0 + box[3]!, w)]
   } else loops = shapeLoops(region.shape, w, ctx).filter((l) => l.open !== true)
   const onEdge = (a: Vec3, b: Vec3) =>
     [
-      [0, 0],
-      [0, L],
-      [1, 0],
-      [1, W],
+      [0, u0],
+      [0, u0 + L],
+      [1, v0],
+      [1, v0 + W],
     ].some(
       ([axis, at]) => Math.abs(a[axis!]! - at!) < ON_EDGE && Math.abs(b[axis!]! - at!) < ON_EDGE,
     )
   const inner: OutlineLoop[] = []
   const open: OutlineLoop[] = []
   for (const raw of loops) {
-    const pts = clipToFace(raw, L, W)
+    const pts = clipToFace(raw, u0, v0, L, W)
     const n = pts.length
     if (n < 3) continue
     const kinds = pts.map((p, i) => onEdge(p, pts[(i + 1) % n]!))
@@ -414,6 +484,7 @@ export function findingRings(
   table: SurfaceTable,
   points: readonly number[],
 ): OutlineLoop[] {
+  // the findings are the workpiece's (stock coordinates, PF1): the stock's face frame
   const face = operationFace(op, stock, table)
   const out: OutlineLoop[] = []
   for (let k = 0; k + 1 < points.length; k += 2) {
@@ -422,7 +493,7 @@ export function findingRings(
     out.push(
       Array.from({ length: 24 }, (_, i) => {
         const t = (i / 24) * 2 * Math.PI
-        return toPartFrame(face.frame, [
+        return toPartFrame(face.stockFrame, [
           u + LINE_MERGE_MARKER * Math.cos(t),
           v + LINE_MERGE_MARKER * Math.sin(t),
           face.w,
@@ -511,7 +582,8 @@ const STOCK_LINE_LIFT = 0.05
  * in its face frame), each an open line at the face. Part frame.
  */
 export function stockSideLines(face: string, stock: Stock, table: SurfaceTable): OutlineLoop[] {
-  const f = surfaceFace(face, stock, table)
+  // the stock's own edges (PF2: not the part frame's)
+  const f = surfaceFace(face, stock, table, true)
   // on the block's silhouette the line ties in depth with the faces meeting there: lifted a hair
   // off both (into the air) it draws in front of them
   const o = STOCK_LINE_LIFT
@@ -539,7 +611,7 @@ const place = (face: OperationFace, loops: OutlineLoop[]): OutlineLoop[] =>
  * the thickness, lifted a hair off both faces meeting there (diagonally into the air). Part frame.
  */
 export function stockCornerLines(stock: Stock, table: SurfaceTable): OutlineLoop[] {
-  const f = surfaceFace('stock.top', stock, table)
+  const f = surfaceFace('stock.top', stock, table, true)
   const o = STOCK_LINE_LIFT
   const L = f.local.length
   const W = f.local.width
@@ -589,7 +661,15 @@ export function operationOutline(
     case 'facing': {
       const floor = face.w - op.depth.canonical
       if (op.region === undefined)
-        return place(face, [rectangleLoop(0, 0, face.local.length, face.local.width, floor)])
+        return place(face, [
+          rectangleLoop(
+            face.stockAt[0],
+            face.stockAt[1],
+            face.stockAt[0] + face.local.length,
+            face.stockAt[1] + face.local.width,
+            floor,
+          ),
+        ])
       // DF145: the region's inner sides at the face and at the new floor (the open sides are the
       // dashed guide, `facingRegionSides`)
       return place(face, [
@@ -673,7 +753,11 @@ export function markerPoint(
   const at = (u: number, v: number, w = face.w) => toPartFrame(face.frame, [u, v, w])
   switch (op.kind) {
     case 'facing':
-      return at(face.local.length / 2, face.local.width / 2, face.w - op.depth.canonical)
+      return at(
+        face.stockAt[0] + face.local.length / 2,
+        face.stockAt[1] + face.local.width / 2,
+        face.w - op.depth.canonical,
+      )
     case 'pocket':
     case 'profile':
     case 'mark':

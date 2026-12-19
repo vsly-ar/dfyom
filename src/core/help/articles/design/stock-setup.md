@@ -8,7 +8,7 @@ The stock setup picks the block a part is cut from: a Library stock or the part'
 
 ## In DFYOM
 
-Part setup › **Stock** opens the dialog. A new part starts as the whole stock; every operation removes material from it. **Part zero** is the top face's front-left corner: X to the right, Y to the back, Z up, so the stock lies between 0 and its thickness below zero.
+Part setup › **Stock** opens the dialog. The stock is the block you clamp; the part is the area of it you cut the part from, 5 mm in from each side by default. **Part zero** is the part's front-left top corner: X to the right, Y to the back, Z up, so the stock lies between 0 and its thickness below zero.
 
 ## From the Library
 
@@ -17,6 +17,12 @@ Part setup › **Stock** opens the dialog. A new part starts as the whole stock;
 ## Size and material
 
 Length (X), width (Y) and thickness (Z) are the block as you measure it, not the finished part. Measure the thickness with calipers in several places: sheet goods are rarely their nominal size (18 mm plywood is often 17.5–18.3 mm). The [[material-class|material class]] sets the feeds and speeds in Plan; the material name is only shown.
+
+## The part on the stock
+
+The **Part** group sets the part's length and width and where it sits: **Centred** keeps it in the middle when the stock changes, **At corner** places its front-left corner at Corner X and Corner Y from the stock's. Every operation is measured from part zero, so moving or resizing the part carries the operations with it. The part as large as the stock is the whole block, as before.
+
+The stock around the part is waste: the 3D view draws it lighter. With the part selected in a top view, drag its handles to move or resize it; the sides snap to the stock's edges and centre, else to the snap grid (hold Alt to drag freely). A part with cut operations stays where it was cut: clear the cut marks to move it. A part smaller than its stock is cut free by an outside profile; the check says so until there is one.
 
 ## Changing the stock
 

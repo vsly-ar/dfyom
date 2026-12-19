@@ -60,7 +60,8 @@ export function edgeSideGeometry(
   let out: EdgeSideGeometry | undefined
   if (g?.kind === 'chamfer' && 'wall' in g && g.wall !== undefined && op !== undefined) {
     const face = operationFace(op, loaded.stock, part.table)
-    out = sideGeometry(g.wall, (p) => toPartFrame(face.frame, [p[0], p[1], face.w]))
+    // the geometry input is the workpiece's (stock coordinates, PF1)
+    out = sideGeometry(g.wall, (p) => toPartFrame(face.stockFrame, [p[0], p[1], face.w]))
   }
   byOp.set(key, out ?? null)
   return out

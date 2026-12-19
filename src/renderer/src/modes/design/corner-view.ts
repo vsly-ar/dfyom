@@ -151,7 +151,8 @@ export function cornerMarkers(
     return r === undefined
       ? undefined
       : chainPoints(reliefLoop(r.relief, r.radius).elements, (u, v) =>
-          toPartFrame(face.frame, [u, v, face.w]),
+          // the geometry input is the workpiece's (stock coordinates, PF1)
+          toPartFrame(face.stockFrame, [u, v, face.w]),
         )
   }
   return cornerRows(part, op, port).flatMap((row): CornerMarker[] => {

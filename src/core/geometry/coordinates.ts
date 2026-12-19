@@ -29,6 +29,11 @@ export interface CoordinateContext {
    * machine coordinates unknown.
    */
   readonly machineOffset?: Vec3 | null | undefined
+  /**
+   * Design with a part frame (stock and part PF2): part zero in the scene (the frame's front-left
+   * top corner, stock coordinates); absent: the scene's origin.
+   */
+  readonly partZero?: Vec3 | null | undefined
 }
 
 /** A point's reading: its main frame and, when known, machine coordinates. */
@@ -52,7 +57,13 @@ export function partToScene(p: Vec3, pose?: Placement | null): Vec3 {
 
 /** A part-frame point read in the context's frames. */
 export function pointCoordinates(part: Vec3, ctx: CoordinateContext): PointCoordinates {
-  if (ctx.frame === 'part') return { frame: 'part', at: clean(part) }
+  if (ctx.frame === 'part') {
+    const z = ctx.partZero
+    return {
+      frame: 'part',
+      at: clean(z ? [part[0] - z[0], part[1] - z[1], part[2] - z[2]] : part),
+    }
+  }
   const s = ctx.wcs ? unapplyPlacement(ctx.wcs, part) : part
   const at: Vec3 = [s[0], s[1], s[2] - (ctx.zeroLevel ?? 0)]
   const o = ctx.machineOffset
