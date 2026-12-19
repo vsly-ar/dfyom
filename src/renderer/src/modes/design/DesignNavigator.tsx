@@ -57,7 +57,7 @@ import { OperationList } from './OperationList'
 import { ImportsGroup } from './ImportsGroup'
 import { operationUnits } from './feature-view'
 import { stockReadout } from './PartSetupDialogs'
-import { partMenuOrder, piecesOf } from './split-view'
+import { partMenuGroups, piecesOf } from './split-view'
 import { useSplitEntry } from './SplitSection'
 import { useCommand, useDesignEvaluation, useDesignSelection, useDesignWarnings } from './useDesign'
 
@@ -139,7 +139,8 @@ function useClearCutEntry(part: DesignPart): MenuEntry {
  * shown one checked (window state, ui-store `designPart`); New part… (the Stock dialog for
  * another part) and Remove <part> (`design.part.remove`: an undo toast, or a confirmation when
  * the part's plans go too; refused with the reason while one is in use). Pieces of a split (4a)
- * will list indented under their source.
+ * list indented under their source. PF5: the parts of a shared stock list under it ("On <stock>"),
+ * and New part on this stock… puts a part on the shown part's stock.
  */
 function PartMenu({ part }: { part: DesignPart }): React.JSX.Element {
   const call = useCommand()
@@ -165,20 +166,36 @@ function PartMenu({ part }: { part: DesignPart }): React.JSX.Element {
     setPart(null)
     setRemovedToast(m.navigator.removed(part.dto.name))
   }
+  const split = piece || part.dto.split !== undefined
+  // the group labels are unique (Menu keys its groups by label): a second stock of the same name
+  // is numbered
+  const seen = new Map<string, number>()
+  const label = (stock: string | undefined) => {
+    const base = stock === undefined ? pm.group : pm.sharedGroup(stock)
+    const n = (seen.get(base) ?? 0) + 1
+    seen.set(base, n)
+    return n === 1 ? base : `${base} (${n})`
+  }
   const items: MenuEntry[] = [
-    {
-      group: pm.group,
-      // pieces of a split indented under their source (split parts 4a)
-      items: partMenuOrder(part.doc).map(({ part: p, inset }) => ({
+    // pieces of a split indented under their source (split parts 4a); PF5: one group per stock
+    ...partMenuGroups(part.doc).map((g): MenuEntry => ({
+      group: label(g.stock),
+      items: g.parts.map(({ part: p, inset }) => ({
         id: p.id,
         label: p.name,
         inset,
         checked: p.id === part.dto.id,
         onSelect: () => setPart(p.id),
       })),
-    },
+    })),
     'separator',
     { label: pm.newPart, icon: <Icon name="add" />, onSelect: () => openDialog('newPart') },
+    {
+      label: pm.newOnStock,
+      icon: <Icon name="stock" />,
+      disabledReason: split ? pm.splitStock : undefined,
+      onSelect: () => openDialog('newPartOnStock'),
+    },
     // Split part… / Edit the split (split parts 4a polish; also the part row's context menu)
     splitEntry,
     clearCut,

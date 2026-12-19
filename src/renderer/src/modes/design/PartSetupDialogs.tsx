@@ -19,6 +19,7 @@ import type { DesignPart } from './model'
 import { partReferences } from './reference-view'
 import { ShapeList } from './ShapeList'
 import { frameRect, frameSizeText } from './part-frame'
+import { SharedStockDialog } from './SharedStockDialog'
 import { StockSetup, type StockEdit } from './StockSetup'
 import { useDesignPartOf, useDesignSelection } from './useDesign'
 
@@ -206,6 +207,21 @@ export function PartSetupDialogs({
             onCloseAutoFocus: returnFocus,
           }}
         />
+      ) : dialog === 'newPartOnStock' && part.loaded !== undefined ? (
+        // PF5: another part on this part's stock (shared stock)
+        <SharedStockDialog
+          part={part}
+          projectName={doc.name}
+          partName={designMessages.parts.nextName(
+            doc.name,
+            Object.values(doc.parts).map((p) => p.name),
+          )}
+          onCreated={(partId) => {
+            setDesignPart(partId)
+            close()
+          }}
+          dialog={{ open: true, onOpenChange, onCloseAutoFocus: returnFocus }}
+        />
       ) : dialog === 'stock' && part.dto.derivedFrom === undefined && part.loaded !== undefined ? (
         // DF95: the part's stock, editable; mounted while open, so it starts from the part's copy
         <StockSetup
@@ -280,6 +296,10 @@ function stockEdit(part: DesignPart): StockEdit {
     // PF2: the part frame, kept in place while operations are marked cut (`frameCut`)
     ...(frame === undefined ? {} : { frame: { size: frame.size, at: frame.at } }),
     ...((part.dto.alreadyCut?.length ?? 0) > 0 ? { frameLocked: true } : {}),
+    // PF5: the other parts on a shared stock change with it
+    ...(part.loaded!.neighbours === undefined
+      ? {}
+      : { sharedWith: part.loaded!.neighbours.map((n) => n.name) }),
   }
 }
 

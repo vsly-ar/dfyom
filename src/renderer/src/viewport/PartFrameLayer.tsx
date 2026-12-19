@@ -4,8 +4,10 @@
 // selected, the frame's handles: a move grip at its centre and a resize grip at each corner and
 // side. A drag previews the frame (outline, tint and a size chip follow it), snapped to the
 // stock's edges and centre lines, else to the snap grid (Alt: free), and ends in one commit (one
-// undo step); Escape cancels it.
-// Doc: docs/plans/proposal-stock-and-part.md#implementation-pf2, docs/conventions/ui.md#part-frame-pf2
+// undo step); Escape cancels it. PF5: the other parts on a shared stock (neighbours) are drawn
+// dashed on the stock's top with their names, and a drag snaps to their edges too.
+// Doc: docs/plans/proposal-stock-and-part.md#implementation-pf2, #implementation-pf5,
+// docs/conventions/ui.md#part-frame-pf2
 import { Html } from '@react-three/drei'
 import { useFrame, useThree } from '@react-three/fiber'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -36,6 +38,12 @@ export interface PartFrameView {
   readonly grid: number | null
   /** A drag ended with the frame changed: commit it (one undo step); false: refused. */
   readonly onCommit?: (d: FrameDrag) => Promise<boolean> | void
+  /** PF5: the other parts on a shared stock: their names and frames (stock coordinates, mm). */
+  readonly neighbours?: readonly {
+    readonly id: string
+    readonly name: string
+    readonly rect: FrameRect
+  }[]
   /** The handles' names and the drag chip's text. */
   readonly labels: {
     readonly grips: Readonly<Record<FrameGrip, string>>
@@ -164,6 +172,21 @@ function rings(r: FrameRect, t: number): [number, number, number][] {
   ]
 }
 
+/** A neighbour's frame on the stock's top (segment pairs). */
+function topRing(r: FrameRect): [number, number, number][] {
+  const [x0, y0, x1, y1] = [r.x, r.y, r.x + r.length, r.y + r.width]
+  return [
+    [x0, y0, LIFT],
+    [x1, y0, LIFT],
+    [x1, y0, LIFT],
+    [x1, y1, LIFT],
+    [x1, y1, LIFT],
+    [x0, y1, LIFT],
+    [x0, y1, LIFT],
+    [x0, y0, LIFT],
+  ]
+}
+
 const sameRect = (a: FrameRect, b: FrameRect) =>
   a.x === b.x && a.y === b.y && a.length === b.length && a.width === b.width
 
@@ -245,6 +268,7 @@ export function PartFrameLayer({
     const p = onTop(e.clientX, e.clientY)
     if (p === null) return null
     const free = e.altKey || view.grid === null
+    const others = view.neighbours ?? []
     return dragFrame(
       d.grip,
       rect,
@@ -254,6 +278,10 @@ export function PartFrameLayer({
       view.stock.width,
       free ? 0 : SNAP_PX * d.mmPerPx,
       free ? 1e-3 : view.grid!,
+      {
+        xs: others.flatMap((n) => [n.rect.x, n.rect.x + n.rect.length]),
+        ys: others.flatMap((n) => [n.rect.y, n.rect.y + n.rect.width]),
+      },
     )
   }
   const release = () => {
@@ -329,6 +357,10 @@ export function PartFrameLayer({
     return new Color().setRGB(k[0], k[1], k[2], SRGBColorSpace)
   }, [lit, palette])
   const points = useMemo(() => rings(shown, view.stock.thickness), [shown, view.stock.thickness])
+  const neighbourColour = useMemo(() => {
+    const k = palette.edge
+    return new Color().setRGB(k[0], k[1], k[2], SRGBColorSpace)
+  }, [palette])
   const handles = view.editable && top
   const at = (g: FrameGrip): [number, number, number] => [
     shown.x + GRIP_AT[g][0] * shown.length,
@@ -347,6 +379,32 @@ export function PartFrameLayer({
         renderOrder={3}
         raycast={() => undefined}
       />
+      {(view.neighbours ?? []).map((n) => (
+        <group key={n.id}>
+          <Line
+            points={topRing(n.rect)}
+            segments
+            color={neighbourColour}
+            lineWidth={1}
+            dashed
+            dashSize={2}
+            gapSize={1.5}
+            transparent
+            opacity={0.7}
+            renderOrder={3}
+            raycast={() => undefined}
+          />
+          <Html
+            position={[n.rect.x + n.rect.length / 2, n.rect.y + n.rect.width / 2, LIFT]}
+            zIndexRange={[21, 11]}
+            className={styles['frameAnchor']}
+          >
+            <span className={styles['neighbourChip']} data-neighbour={n.id}>
+              {n.name}
+            </span>
+          </Html>
+        </group>
+      ))}
       {handles
         ? (Object.keys(GRIP_AT) as FrameGrip[]).map((g) => (
             <Html key={g} position={at(g)} zIndexRange={[22, 12]} className={styles['frameAnchor']}>

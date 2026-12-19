@@ -112,6 +112,41 @@ describe('part menu (split parts S0)', () => {
     ])
   })
 
+  it('PF5: New part on this stock… puts a part on the shown stock; the menu groups it', async () => {
+    const t = await renderParts()
+    const menu = await t.openMenu()
+    await t.user.click(within(menu).getByRole('menuitem', { name: 'New part on this stock…' }))
+    const dialog = await screen.findByRole('dialog', { name: 'New part on this stock' })
+    expect(within(dialog).getByRole('textbox', { name: 'Part name' })).toHaveValue('Bracket 3')
+    expect(within(dialog).getByRole('textbox', { name: 'Stock' })).toHaveAttribute('readonly')
+    await expectNoAxeViolations()
+    await t.user.click(within(dialog).getByRole('button', { name: 'Create part' }))
+    await waitFor(() => expect(dialog).not.toBeInTheDocument())
+    await waitFor(() => expect(Object.keys(t.s.d.doc.parts)).toHaveLength(3))
+    expect(t.callsOf('design.part.add')).toEqual([
+      expect.objectContaining({
+        name: 'Bracket 3',
+        onStockOf: t.s.partId,
+        frame: { size: [expect.any(String), expect.any(String)], at: expect.any(Array) },
+      }),
+    ])
+    expect(Object.keys(t.s.d.doc.workpieces ?? {})).toHaveLength(1)
+    expect(within(t.partRow()).getByRole('button', { name: 'Bracket 3' })).toBeVisible()
+    // Lid on its own stock under Parts, the two on the shared stock under it
+    const again = await t.openMenu()
+    expect(
+      within(within(again).getByRole('group', { name: 'Parts' }))
+        .getAllByRole('menuitemradio')
+        .map((i) => i.textContent),
+    ).toEqual(['Lid'])
+    expect(
+      within(within(again).getByRole('group', { name: /^On / }))
+        .getAllByRole('menuitemradio')
+        .map((i) => i.textContent),
+    ).toEqual(['Bracket', 'Bracket 3'])
+    await expectNoAxeViolations()
+  })
+
   it('removes a part without plans with an undo toast; undo brings it back', async () => {
     const t = await renderParts()
     t.shell.ui.getState().setDesignPart(t.lid!)

@@ -45,6 +45,7 @@ import { ToolField } from './ToolField'
 import type { DesignPart } from './model'
 import { useCommand, useDesignSelection, type DesignWarnings } from './useDesign'
 import { CutField } from './CutField'
+import { borderProfileArgs } from './useAddOperation'
 
 const m = designMessages
 const f = m.features
@@ -65,10 +66,25 @@ function useOpenFeature(): (featureId: string, field: string | undefined) => voi
  * The fix of a finding with a suggestion on a feature or one of its owned operations: "Fix in
  * Hole 1" selects the feature and focuses the mapped field, where the fix is (ui.md § Owned
  * operations and clone instances); undefined for plain operations and findings without one.
+ * PFQ5 (stock and part PF5): `notCutFree`'s fix **Add outline** adds the outside profile on the
+ * part's border (tabs by default) and selects it.
  */
 export function useFixIn(part: DesignPart | undefined): FixIn {
   const open = useOpenFeature()
+  const call = useCommand()
+  const [, select] = useDesignSelection()
   return (w) => {
+    if (part !== undefined && w.code === 'dfm.notCutFree') {
+      const border = borderProfileArgs(part)
+      if (border === undefined) return undefined
+      return {
+        label: dfmMessages.addOutline,
+        onApply: () =>
+          void call('design.profile.add', { partId: part.dto.id, ...border }).then((r) => {
+            if (r.ok) select((r.value as { operationId: string }).operationId)
+          }),
+      }
+    }
     if (part === undefined || w.suggestion === undefined) return undefined
     const feature = featureOfWarning(part, w)
     if (feature === undefined) return undefined
