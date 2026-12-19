@@ -19,6 +19,8 @@
 
 .content[data-state='closed'] {
   animation: fade var(--motion-fast) var(--ease-exit) forwards;
+  /* DF958: a help tip on its way out takes no click meant for the control under it */
+  pointer-events: none;
 }
 
 /* a control's tooltip never takes a click meant for the control under it and goes at once, no

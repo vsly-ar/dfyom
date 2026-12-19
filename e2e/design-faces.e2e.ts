@@ -95,9 +95,17 @@ test('face picking and anchors: on by direction, side-face fields, anchor picker
     .getByTestId('field-info')
     .hover()
   await expect(page.getByRole('tooltip')).toHaveCount(1)
+  // DF958: the pointer leaves the (i) first, so the tip is closing when the button is clicked; the
+  // tip may lie over the button and must let the click through. Radix closes a hoverable tip on the
+  // second move away from it (the first only starts its grace area)
+  const tip = page.locator('[data-side][data-state="closed"]')
+  await viewport.hover()
+  await viewport.hover({ position: { x: 40, y: 40 } })
+  await expect(tip).toHaveCount(1)
+  await expect(tip).toHaveCSS('pointer-events', 'none')
   await inspector.getByRole('button', { name: 'Pick the surface in the viewport' }).click()
   await expect(viewport.getByRole('status')).toHaveText('Pick a surface for On · Esc to cancel')
-  await expect(page.locator('[data-side][data-state="closed"]')).toHaveCount(1)
+  await expect(tip).toHaveCount(1)
   await page.keyboard.press('Escape')
   await expect(viewport.getByRole('status')).toHaveCount(0)
   await expect(viewport.getByText('Pick cancelled.')).toBeAttached()

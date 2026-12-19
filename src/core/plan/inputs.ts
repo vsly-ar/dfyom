@@ -60,7 +60,7 @@ import { airTrimFlag } from './flags'
 import { hashJson } from './snapshot'
 import { setupZero } from './alignment'
 import type { Vec2 } from '../geometry/model'
-import type { ChamferRecesses, ResolvedStrategy } from './strategy'
+import { coneOf, type ChamferRecesses, type ResolvedStrategy } from './strategy'
 import type { TipRooms } from './tip-room'
 import type { KeepOut } from '../toolpath/keep-out'
 import { setupWorkholding } from './workholding/setup'
@@ -567,6 +567,9 @@ export function planOperationInputs(
     const used = plan.dto.snapshots.filter(
       (s) => s.id === op.tool || s.id === plan.dto.design.part.stock || s.id === plan.dto.machine,
     )
+    // DF950: a bevel roughing's terraces follow the V-bit cut after it
+    const finish =
+      settingsOf(plan.dto, op).bevelRough?.role === 'rough' ? bevelFinisher(plan, op) : undefined
     chain = hashJson({
       previous: chain,
       index,
@@ -585,6 +588,9 @@ export function planOperationInputs(
       // strategy defaults depend on the unit system (e.g. overshoot 1 mm vs 0.04")
       units: plan.units,
       ...(sizeAdjustment === undefined ? {} : { sizeAdjustment: sizeAdjustment.toString() }),
+      ...(finish === undefined
+        ? {}
+        : { bevelFinish: { ...coneOf(finish.tool), tipOffset: finish.tipOffset } }),
     })
     const previousPlanOperationId = previous
     previous = op.id
@@ -842,11 +848,23 @@ export interface BevelRoughInput {
   readonly leave: number
   /** The roughing tool's Ø. */
   readonly diameter: number
+  /**
+   * DF950: the V-bit that cuts the bevel after it and the tip offset it asks for (mm): the
+   * terraces get floors where its cone's widest part passes. Absent for another finishing tool.
+   */
+  readonly finish?: { readonly tool: Tool; readonly tipOffset: number }
 }
 
 /**
+ * DF950: a bevel roughing's stepdown without an entered one, × its tool's Ø: steps this high
+ * leave the V-bit small triangles on the bevel, whatever the bevel's depth.
+ */
+export const BEVEL_STEPDOWN = 0.1
+
+/**
  * DF601: the bevel roughing of `op`'s chamfer: the roughing operation's (`<op>_rough`) tool and
- * resolved stepdown and stepover (absent: half and 0.4 × its Ø), the stock its pass leaves.
+ * resolved stepdown and stepover (absent: `BEVEL_STEPDOWN`, a fillet's half, and 0.4 × its Ø), the
+ * stock its pass leaves, and the V-bit after it (DF950).
  */
 function bevelRoughOf(plan: LoadedPlan, op: PlanOperationDTO): BevelRoughInput | undefined {
   const own = settingsOf(plan.dto, op).bevelRough
@@ -866,12 +884,34 @@ function bevelRoughOf(plan: LoadedPlan, op: PlanOperationDTO): BevelRoughInput |
       : 0
   const stepdown = field('stepdown')
   const stepover = field('stepover')
+  const fillet = e.ops.some((o) => o.kind === 'chamfer' && o.radius !== undefined)
+  const finish = bevelFinisher(plan, op)
   return {
     role: own.role,
-    stepdown: stepdown > 0 ? stepdown : d / 2,
+    stepdown: stepdown > 0 ? stepdown : d * (fillet ? 0.5 : BEVEL_STEPDOWN),
     stepover: stepover > 0 ? stepover : 0.4 * d,
     leave: own.leave,
     diameter: d,
+    ...(finish === undefined ? {} : { finish }),
+  }
+}
+
+/** DF950: the V-bit of the chamfer a bevel roughing (or the chamfer itself) belongs to. */
+function bevelFinisher(
+  plan: LoadedPlan,
+  op: PlanOperationDTO,
+): { readonly tool: Tool; readonly tipOffset: number } | undefined {
+  const own = settingsOf(plan.dto, op).bevelRough
+  if (own === undefined) return undefined
+  const id = own.role === 'rough' ? op.id.slice(0, -'_rough'.length) : op.id
+  const after = plan.operations.find((p) => p.id === id)
+  if (after === undefined) return undefined
+  const e = evaluateOperation(plan, after)
+  if (e.tool.isNone() || e.tool.unwrap().type !== 'chamferMill') return undefined
+  const s = e.strategy
+  return {
+    tool: e.tool.unwrap(),
+    tipOffset: s.kind === 'chamfer' ? (s.tipOffsetAsked ?? 0) : 0,
   }
 }
 

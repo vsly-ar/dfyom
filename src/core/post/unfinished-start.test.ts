@@ -59,6 +59,12 @@ const lid = (adaptive: boolean) =>
     },
   )
 
+/**
+ * DF956: planning the seeded adaptive rest takes about 30 s alone (the `heavy` tag's 60 s failed in
+ * every full check on a busy machine), so the cases with it get their own limit.
+ */
+const LID_TIMEOUT = 120_000
+
 const ids = (b: Built) => b.inputs().map((i) => i.planOperationId)
 
 describe('a start past an unfinished operation (DF691)', () => {
@@ -168,20 +174,24 @@ describe('a start past an unfinished operation (DF691)', () => {
   it.each([
     ['offset rest (SM-13 links)', false],
     ['seeded adaptive rest (SM-8)', true],
-  ])('the Ø 3 after an unfinished Ø 8 roughing: %s', async (_, adaptive) => {
-    const b = await lid(adaptive)
-    await b.generate()
-    const [rough, rest] = ids(b)
-    const ordered = expectOk(await exported(b, { resumeFrom: rest!, earlier: cuts([rough!]) }))
-    expect(new Stock().run(ordered.lines, 1.5).length).toBeGreaterThan(0)
-    const e = expectOk(await exported(b, { resumeFrom: rest!, earlier: cuts([]) }))
-    expect(new Stock().run(e.lines, 1.5)).toEqual([])
-    expect(e.warnings.map((w) => w.rule)).toContain('earlierUnfinished')
-    // the plan's own toolpath is untouched by it
-    expect(
-      expectOk(await exported(b, { resumeFrom: rest!, earlier: cuts([rough!]) })).lines,
-    ).toEqual(ordered.lines)
-  })
+  ])(
+    'the Ø 3 after an unfinished Ø 8 roughing: %s',
+    async (_, adaptive) => {
+      const b = await lid(adaptive)
+      await b.generate()
+      const [rough, rest] = ids(b)
+      const ordered = expectOk(await exported(b, { resumeFrom: rest!, earlier: cuts([rough!]) }))
+      expect(new Stock().run(ordered.lines, 1.5).length).toBeGreaterThan(0)
+      const e = expectOk(await exported(b, { resumeFrom: rest!, earlier: cuts([]) }))
+      expect(new Stock().run(e.lines, 1.5)).toEqual([])
+      expect(e.warnings.map((w) => w.rule)).toContain('earlierUnfinished')
+      // the plan's own toolpath is untouched by it
+      expect(
+        expectOk(await exported(b, { resumeFrom: rest!, earlier: cuts([rough!]) })).lines,
+      ).toEqual(ordered.lines)
+    },
+    LID_TIMEOUT,
+  )
 
   it('a rapid down to a faced floor that was never faced is refused', async () => {
     const b = await built(block(), async (run, partId) => {
@@ -262,6 +272,7 @@ describe('a start past an unfinished operation (DF691)', () => {
         if (!adaptive) expect(deepest(planned.lines, 1.5)).toBeGreaterThan(limit)
         expect(deepest(e.lines, 1.5)).toBeLessThan(limit)
       },
+      LID_TIMEOUT,
     )
 
     it('a pocket on a thin facing that was not cut is refused', async () => {

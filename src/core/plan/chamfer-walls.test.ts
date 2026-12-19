@@ -250,19 +250,22 @@ describe('a bevel in levels beside a wall (DF680)', () => {
       for (const out of [0.011, 0.1, 0.5, 1, 2])
         expect(cutDownTo(r.toolpath!, r.mill, at(recess + out))).toBeGreaterThanOrEqual(0)
       const z = depths(r.toolpath!)
-      // DF886: the last level's point 0.5 mm below the bevel, in the hole
-      expect(z.at(-1)).toBeCloseTo(-6.22, 6)
+      // DF886: the deepest level's point 0.5 mm below the bevel, in the hole
+      expect(Math.min(...z)).toBeCloseTo(-6.22, 6)
+      // DF950: after it the last position, its widest part over the rim, under the recess's wall
+      // at most half of what the wall leaves (none: the wall as wide as the countersink)
+      const over = z.at(-1)! + 3.175 - -2
+      expect(over).toBeCloseTo(Math.min(0.3175, (recess - 6.92) / 2), 6)
       if (r.strategy.kind !== 'chamfer') throw new Error('no chamfer')
       expect(r.strategy.cutDepth).toBeCloseTo(4.22, 6)
-      // no level deeper than the cutting edge less its cusp: the body stays out of the material
-      const steps = [...z].sort((a, b) => b - a).map((x, i, all) => (all[i - 1] ?? -2) - x)
-      expect(Math.max(...steps)).toBeLessThanOrEqual(3.175 / 2 + 1e-6)
-      // the feeds see the deepest level
-      expect(r.strategy.passDepth).toBeCloseTo(Math.max(...steps), 6)
+      // the feeds see one of the levels the bevel would be cut in from the top, no deeper than the
+      // cutting edge less its cusp
+      expect(r.strategy.passDepth).toBeLessThanOrEqual(3.175 / 2 + 1e-6)
+      expect(r.strategy.passDepth).toBeGreaterThanOrEqual(3.72 / 3 - 1e-6)
     },
   )
 
-  it('a plain countersink keeps its equal levels', async () => {
+  it('a plain countersink: layers down in the hole, then up the cone (DF950)', async () => {
     const r = await cut('hole1_countersink', quarter, async (run, p) => {
       await run('design.hole.add', {
         partId: p,
@@ -273,7 +276,11 @@ describe('a bevel in levels beside a wall (DF680)', () => {
       })
     })
     expect(r.errors).toEqual([])
-    // DF886: the last level's point 0.5 mm below the bevel, in the hole
-    expect(depths(r.toolpath!).map((z) => +z.toFixed(4))).toEqual([-1.24, -2.48, -4.22])
+    // the point 0.5 mm below the bevel's line, in the hole, at 3.72 · √(i / 5); then with the cone's
+    // widest part 0.1 of its height over the face
+    const z = [1, 2, 3, 4, 5].map((i) => -0.5 - 3.72 * Math.sqrt(i / 5))
+    expect(depths(r.toolpath!).map((v) => +v.toFixed(4))).toEqual(
+      [...z, -3.175 * 0.9].map((v) => +v.toFixed(4)),
+    )
   })
 })

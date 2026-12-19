@@ -308,6 +308,7 @@ export type StepId =
   | 'F12'
   | 'taperAp'
   | 'fzScale'
+  | 'chipFloor'
   | 'optimalLoad'
   | 'F14'
   | 'stickout'
@@ -572,7 +573,19 @@ function contextOf(input: CuttingInput, data: readonly MaterialRow[]): Lookup {
     return none(`no ${isDrill ? 'fn' : 'fz'} data for a ${D} mm tool`, { diameter: D })
   const factor = D / chartD
   const fzScale = scaled ? { chart, factor, chartDiameter: chartD } : undefined
-  const range = fzScale === undefined ? chart : { min: chart.min * factor, max: chart.max * factor }
+  const byDiameter =
+    fzScale === undefined ? chart : { min: chart.min * factor, max: chart.max * factor }
+  // DF951: a chamfer mill's chip has a least thickness its edge can cut, whatever De is
+  const floored =
+    isChamfer && engagement.kind === 'chamfer'
+      ? flooredRange(row, chart, byDiameter, D, engagement.depth)
+      : undefined
+  const range = floored?.range ?? byDiameter
+  // under it the edge only ploughs; router rows (wood, plastic) have no limit of their own
+  const rubbing =
+    isChamfer && row.chart === 'machining'
+      ? Math.max(range.min, Math.min(chart.min, RUBBING_CHIP))
+      : range.min
   const rigidity = input.machine.mapOr(DEFAULT_RIGIDITY, (m) => m.rigidity)
   const locked = input.locked ?? {}
   return {
@@ -582,13 +595,48 @@ function contextOf(input: CuttingInput, data: readonly MaterialRow[]): Lookup {
       speed,
       band,
       range,
+      rubbing,
       rigidity,
       D,
       locked,
       ...(chamfer && { chamfer }),
       ...(fzScale && { fzScale }),
+      ...(floored && { chipFloor: { scaled: byDiameter, ceiling: floored.ceiling } }),
     },
   }
+}
+
+/**
+ * The least chip load (mm/tooth) suggested for a chamfer mill (DF951): the edge's minimum chip with
+ * a margin. Doc: docs/architecture/feeds-speeds.md#chamfer-mills-v04, "Least chip".
+ */
+export const CHIP_FLOOR = 0.01
+/** Chip load (mm/tooth) below which a worn edge only ploughs metal (DF951). */
+export const RUBBING_CHIP = 0.007
+/** Bending stress (N/mm²) allowed in a V-bit's point at the range's bottom and top (DF951). */
+const POINT_STRESS: Range = { min: 2000, max: 2500 }
+
+/**
+ * DF951: a chamfer's chip load range raised to the least chip its edge cuts, as far as the point
+ * holds it: the tooth's force at half the depth bends the cone's section at the face,
+ * fz ≤ 2·σ·W / (kc·depth²), W = π·De³/32. Undefined where the range scaled by De is not raised.
+ */
+function flooredRange(
+  row: MaterialRow,
+  chart: Range,
+  scaled: Range,
+  De: number,
+  depth: number,
+): { readonly range: Range; readonly ceiling: number } | undefined {
+  const W = (Math.PI * De ** 3) / 32
+  // u in W·s/mm³ is kc in kN/mm²
+  const kc = 1000 * row.u * feedFactor(CHIP_FLOOR)
+  const holds = (stress: number) => (2 * stress * W) / (kc * depth ** 2)
+  const ceiling = holds(POINT_STRESS.min)
+  const min = Math.min(CHIP_FLOOR, chart.min, ceiling)
+  if (!(min > scaled.min)) return undefined
+  const max = Math.min((chart.max * min) / chart.min, holds(POINT_STRESS.max))
+  return { range: { min, max: Math.max(scaled.max, max) }, ceiling }
 }
 
 /**
@@ -677,6 +725,8 @@ interface Ctx {
   readonly band: BandData
   /** `fz` (end mill) or `fn` (drill) range of the band. */
   readonly range: Range
+  /** The chip below which `feeds.rubbing` fires: the range's minimum, or DF951's limit above it. */
+  readonly rubbing: number
   readonly rigidity: Rigidity
   /** Tool diameter, or a chamfer mill's effective diameter De (F10). */
   readonly D: number
@@ -692,6 +742,8 @@ interface Ctx {
     readonly factor: number
     readonly chartDiameter: number
   }
+  /** DF951: the range scaled by De that the least chip raised, and the most the point holds. */
+  readonly chipFloor?: { readonly scaled: Range; readonly ceiling: number }
   /** DF876: the depths without the tool's max feed (a cap never deepens the cut). */
   readonly uncapped?: { readonly ap?: number; readonly ae?: number }
 }
@@ -1115,6 +1167,23 @@ function millAt(
               c.chamfer === undefined
                 ? { fz: pick(c.fzScale.chart, pos), D, factor: c.fzScale.factor }
                 : { fz: pick(c.fzScale.chart, pos), De: D, factor: c.fzScale.factor },
+            result: pick(c.chipFloor?.scaled ?? c.range, pos),
+            unit: 'mm',
+          },
+        ]),
+    ...(c.chipFloor === undefined
+      ? []
+      : [
+          {
+            step: 'chipFloor' as const,
+            formula: 'fz ≥ least chip the edge cuts, ≤ 2·σ·W / (kc·depth²) the point holds',
+            inputs: {
+              fz: pick(c.chipFloor.scaled, pos),
+              floor: CHIP_FLOOR,
+              ceiling: c.chipFloor.ceiling,
+              min: c.range.min,
+              max: c.range.max,
+            },
             result: fz,
             unit: 'mm',
           },
@@ -1298,7 +1367,7 @@ function millAt(
   }
 
   const fzActual = vf / (n * z * k)
-  warnings.push(...chipLoadWarnings(fzActual, c.range, false))
+  warnings.push(...chipLoadWarnings(fzActual, c.range, false, c.rubbing))
 
   // Plunge: F9 → clamp to Z.
   const pr0 = plungeRate(row.kPlunge, vf)
@@ -1513,9 +1582,14 @@ function drill(c: Ctx): CuttingSuggestion {
  */
 const ROUNDING = 1e-3
 
-/** `feeds.rubbing` below the data range, `feeds.chipLoadHigh` above it. */
-function chipLoadWarnings(actual: number, range: Range, isDrill: boolean): CuttingWarning[] {
-  if (actual < range.min * (1 - ROUNDING))
+/** `feeds.rubbing` below the data range (or `rubbing`, DF951), `feeds.chipLoadHigh` above it. */
+function chipLoadWarnings(
+  actual: number,
+  range: Range,
+  isDrill: boolean,
+  rubbing = range.min,
+): CuttingWarning[] {
+  if (actual < rubbing * (1 - ROUNDING))
     return [
       isDrill
         ? warn('feeds.rubbing', 'Feed per revolution is below the data minimum: the drill rubs.', {
@@ -1527,7 +1601,7 @@ function chipLoadWarnings(actual: number, range: Range, isDrill: boolean): Cutti
             'Chips are thinner than the data minimum: the tool rubs and heats.',
             {
               chipLoad: actual,
-              minimum: range.min,
+              minimum: rubbing,
             },
           ),
     ]
@@ -1576,6 +1650,8 @@ export interface CheckModel {
   readonly row: MaterialRow
   /** `fz` (milling, mm/tooth) or `fn` (drilling, mm/rev) range of the band. */
   readonly range: Range
+  /** The chip below which the cut rubs (DF951); the range's minimum for most cuts. */
+  readonly rubbing: number
   readonly isDrill: boolean
   /** The axial engagement fixed by the strategy (helix pitch, chamfer depth); else the stepdown. */
   readonly fixedAp: number | undefined
@@ -1619,6 +1695,7 @@ export function checkModel(
   return Some({
     row: c.row,
     range: c.range,
+    rubbing: c.rubbing,
     isDrill,
     fixedAp: fixedAp(e),
     plunged: edge !== undefined,
@@ -1661,9 +1738,12 @@ export function checkCutting(
   const on =
     (field: CheckWarning['field']) =>
     (w: CuttingWarning): CheckWarning => ({ ...w, field })
-  const out: CheckWarning[] = chipLoadWarnings(m.chipLoad(values), m.range, m.isDrill).map(
-    on('feedRate'),
-  )
+  const out: CheckWarning[] = chipLoadWarnings(
+    m.chipLoad(values),
+    m.range,
+    m.isDrill,
+    m.rubbing,
+  ).map(on('feedRate'))
   m.power(values).map(({ pc, budget }) => {
     if (pc > budget * (1 + EPS))
       out.push({

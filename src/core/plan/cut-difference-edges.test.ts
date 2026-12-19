@@ -280,8 +280,8 @@ describe('cut state C4 follow-up: recut Lines and chamfers cut the difference', 
     )
   }, 240_000)
 
-  it('an edge chamfer widened 1 → 2.5 mm in levels drops the rings in the old bevel', async () => {
-    const r = await recut(beveled, ['pocket1', 'chamfer1'], chamferWidth('2.5'))
+  it('an edge chamfer widened 1 → 2.2 mm in levels drops the rings in the old bevel', async () => {
+    const r = await recut(beveled, ['pocket1', 'chamfer1'], chamferWidth('2.2'))
     // one rapid up to clearance per ring run; the chamfer mill is the last tool of both programs
     const rings = (text: string) =>
       programCuts(text)
@@ -293,7 +293,17 @@ describe('cut state C4 follow-up: recut Lines and chamfers cut the difference', 
     expect(o.gouge).toBe(0)
     expect(o.left).toBeLessThan(0.5)
     expect(o.rapidsInMaterial).toBe(0)
-    const full = oracle(r.before, r.reference, r.reference, cones)
-    expect(o.air).toBeLessThan(full.air)
+    // DF950: five layers down to the new bevel without an old one (2.2 · √(i / 5) below the face at
+    // the edge); the first, 0.98 mm, lies in the old 1 mm bevel and is not cut again
+    const cut = programCuts(r.after.text)
+      .at(-1)!
+      .tp.passes.flatMap((p) => p.moves)
+    const tips = new Set(cut.flatMap((m) => ('to' in m && m.to[2] < 0 ? [-m.to[2]] : [])))
+    const drop = Math.max(...tips) - 2.2
+    const layers = [1, 2, 3, 4, 5].map((i) => drop + 2.2 * Math.sqrt(i / 5))
+    const has = (d: number) => [...tips].some((t) => Math.abs(t - d) < 2e-3)
+    expect(layers.map(has)).toEqual([false, true, true, true, true])
+    // only the ways in and the arcs' ends run in air
+    expect(o.air).toBeLessThan(20)
   }, 240_000)
 })

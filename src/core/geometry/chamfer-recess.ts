@@ -120,6 +120,8 @@ export interface Cone {
   readonly tipDiameter?: number
   /** Included angle (°); absent = the chamfer's. */
   readonly angle?: number
+  /** The cutting edge's listed length (mm, DF950); absent = none known above the cone. */
+  readonly fluteLength?: number
 }
 
 /** Sizes compare within this (mm), as every fit rule. */
@@ -392,6 +394,98 @@ export function levelDepths(op: RecessedBevel, tool: Cone): BevelLevel[] | undef
     ? levels
     : undefined
 }
+
+// ── a bevel cut by the cone's side only (DF950) ─────────────────────────────────────────────
+
+/** DF950: a tip offset smaller than this (mm) leaves the point on the bevel's bottom edge. */
+const LEAST_TIP_AIR = 0.05
+/** DF950: two neighbouring wall positions are at most this share of the cone's height apart. */
+const FLANK_STEP = 0.75
+/** DF950: the last position's widest part stands this share of the cone's height over the face. */
+const RIM_OVER = 0.1
+
+/** DF950: what a flat end mill's terraces left for the V-bit. */
+export interface FlankRoughing {
+  /** The stock left on the bevel, normal to it (mm). */
+  readonly leave: number
+}
+
+/** DF950: where the V-bit stands on a bevel wider than its cutting edge (`flankPositions`). */
+export interface FlankPositions {
+  /** Tip depths below the face, deepest first; each flank lies on the bevel. */
+  readonly depths: readonly number[]
+  /** The depth each position's flank starts at (its cone's widest part), 0 at the last. */
+  readonly tops: readonly number[]
+}
+
+/** How far the flutes go on above the cone (mm): the listed edge less the cone's slant. */
+export const fluteAboveCone = (tool: Cone, angle: number): number => {
+  const slant = edgeSpan(tool) / Math.sin(((tool.angle ?? angle) * Math.PI) / 360)
+  return Math.max(0, (tool.fluteLength ?? 0) - slant)
+}
+
+/**
+ * DF950: the wall positions that cut a bevel wider than the cutting edge with the cone's side
+ * alone: the deepest first, its point `tipOffset` below the bevel in the air beside the edge, then
+ * up the bevel, the last with the cone's widest part just over the face (under a wall, at most half
+ * of what it leaves, `coneRise`), so that an error in Z leaves no lip at the rim; each position's
+ * point then lies on bevel the one before finished. Above its cone every position but the last
+ * passes stock: all the bevel above its flank without `roughed`, else no higher than the leave
+ * (terraces at `terraceFloors` cleared the rest). Undefined, so the levels of `levelDepths` stay, when one ring
+ * cuts the bevel, without a tip offset, when the flutes do not reach that stock (the body would
+ * rub), or when a position would meet a wall.
+ * Doc: docs/modes/edge-chamfers.md#the-point-off-the-metal-df950
+ */
+export function flankPositions(
+  op: RecessedBevel,
+  tool: Cone,
+  tipOffset: number,
+  roughed?: FlankRoughing,
+): FlankPositions | undefined {
+  if (!(tipOffset >= LEAST_TIP_AIR) || bevelLevels(op, tool) < 2) return undefined
+  const t = tanHalf(op.angle)
+  const cone = edgeSpan(tool) / t
+  const rise = coneRise(op)
+  if (rise === undefined) return undefined
+  const deepest = op.width / t + tipOffset
+  const last = cone - Math.min(RIM_OVER * cone, rise / 2)
+  const n = Math.ceil((deepest - last) / (FLANK_STEP * cone) - 1e-9)
+  const depths = Array.from({ length: n + 1 }, (_, i) => deepest - ((deepest - last) * i) / n)
+  const tops = depths.map((d) => Math.max(0, d - cone))
+  const stock = roughed === undefined ? tops[0]! : Math.min(tops[0]!, leaveDepth(op, roughed.leave))
+  if (stock > fluteAboveCone(tool, op.angle) + 1e-9) return undefined
+  const tip = (tool.tipDiameter ?? 0) / 2
+  const stands = depths.map((depth) => ({ offset: tip - (op.width - depth * t), depth }))
+  // the rings on the edge the others are entered from
+  for (const depth of depths.slice(1)) stands.push({ offset: tip, depth })
+  const hit = wallHit(
+    wallsOf(op.recess),
+    stands,
+    coneHalfWidth(tool, op.angle),
+    runOutOf(tool.diameter, op.width),
+  )
+  return hit === undefined && mitreHit(op, coneHalfWidth(tool, op.angle)) === undefined
+    ? { depths, tops }
+    : undefined
+}
+
+/** The stock `leave` (normal to the bevel) measured along the depth (mm): leave / sin(α/2). */
+const leaveDepth = (op: { readonly angle: number }, leave: number): number =>
+  Math.max(0, leave) / Math.sin((op.angle * Math.PI) / 360)
+
+/**
+ * DF950: the depths a roughing must have a terrace floor at, so that above each flank position's
+ * cone only the leave stands (`flankPositions`): its top less the leave's depth; shallow first.
+ */
+export const terraceFloors = (
+  op: { readonly angle: number },
+  positions: FlankPositions,
+  leave: number,
+): number[] =>
+  positions.tops
+    .map((z) => z - leaveDepth(op, leave))
+    .filter((z) => z > TOL)
+    .sort((a, b) => a - b)
 
 /** The wall the end of a corner lift would go into, the tip at the face on the mitre. */
 const mitreHit = (op: RecessedBevel, cone: HalfWidth): WallHit | undefined =>

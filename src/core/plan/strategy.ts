@@ -1120,10 +1120,12 @@ function contourDrop(
   return recessDrop(bevel, recessShift({ ...bevel, ...room }, coneOf(tool)) ?? 0)
 }
 
-const coneOf = (tool: Tool) => ({
+/** The tool as the chamfer geometry reads it (`geometry/chamfer-recess.ts`). */
+export const coneOf = (tool: Tool) => ({
   diameter: tool.diameter.canonical,
   tipDiameter: tool.tipDiameterMm,
   ...(tool.angle.isSome() ? { angle: tool.angle.unwrap().canonical } : {}),
+  fluteLength: tool.fluteLength.canonical,
 })
 
 /** A chamfer's cuts with `tool` (mm below its face); undefined when the edge is not round. */
