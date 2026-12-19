@@ -51,4 +51,15 @@ describe('part frame drag', () => {
   it('with no snap and a fine step follows the pointer', () => {
     expect(drag('move', 0.1234, 0, 0, 1e-3)).toMatchObject({ x: 10.123 })
   })
+
+  it("PF5: snaps a move and a side to a neighbour's edges", () => {
+    const lines = { xs: [55, 95], ys: [10, 50] }
+    const start = { x: 5, y: 10, length: 40, width: 40 }
+    // the right side (45 + 8.6 = 53.6) onto the neighbour's left edge (55)
+    expect(dragFrame('move', start, 8.6, 0, 200, 60, 2, 1, lines)).toMatchObject({ x: 15 })
+    // the left side onto the neighbour's right edge (95)
+    expect(dragFrame('move', start, 89, 0, 200, 60, 2, 1, lines)).toMatchObject({ x: 95 })
+    // a resized side onto it
+    expect(dragFrame('e', start, 8.6, 0, 200, 60, 2, 1, lines)).toMatchObject({ length: 50 })
+  })
 })

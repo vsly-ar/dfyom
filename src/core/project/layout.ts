@@ -41,9 +41,12 @@ export interface ProjectLayout {
   readonly collections: readonly string[]
 }
 
-/** v0.1: `parts` and `snapshots` (task 2.5), `plans` (task 2.13); v0.2: `references` (R1). */
+/**
+ * v0.1: `parts` and `snapshots` (task 2.5), `plans` (task 2.13); v0.2: `references` (R1); stock
+ * and part PF5: `workpieces` (shared stocks).
+ */
 export const PROJECT_LAYOUT: ProjectLayout = {
-  collections: ['parts', 'snapshots', 'plans', 'references'],
+  collections: ['parts', 'snapshots', 'plans', 'references', 'workpieces'],
 }
 
 export const PROJECT_FILE = 'project.json'
@@ -239,7 +242,8 @@ export function loadProjectFilesReset(
     return fail('input.malformed', 'project.json is missing or not an object', { where })
   const p = project as Record<string, unknown>
   // the plans load on their own (PW4): one that doesn't fit blocks only itself
-  const { plans: oldPlans = {}, ...others } = raw
+  // PF5: no shared stock, no `workpieces` key (the document as before)
+  const { plans: oldPlans = {}, workpieces = {}, ...others } = raw
   // PW8: Design's former roughing is dropped (roughing is a Plan pass now); a plan's roughing
   // operations become Roughing passes, so it cuts as before
   const roughing = dropDesignRoughing(others['parts'] ?? {})
@@ -259,7 +263,11 @@ export function loadProjectFilesReset(
     const name = typeof converted['name'] === 'string' ? converted['name'] : id
     dropped.set(partId, { ...entry, plans: [...(entry.plans ?? []), { planId: id, name }] })
   }
-  const rest = { ...others, parts: roughing.parts }
+  const rest = {
+    ...others,
+    parts: roughing.parts,
+    ...(Object.keys(workpieces).length > 0 ? { workpieces } : {}),
+  }
   const base = parseProjectDoc({ ...p, ...rest, plans: {} }, where).mapErr((e) =>
     e.withContext(INCOMPATIBLE_PROJECT, {
       ...(typeof p['name'] === 'string' ? { name: p['name'] } : {}),

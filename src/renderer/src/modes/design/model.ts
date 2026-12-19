@@ -405,6 +405,8 @@ export interface SurfaceChoice {
  */
 export function itemName(part: PartDTO, id: string): string {
   if (id === 'stock') return m.stockName
+  // a finding on the part itself (PF1 notCutFree, PF5 partsOverlap) names the part
+  if (id === part.id) return part.name
   // EB3b: a stock face's outline (an edge break's `edgeOf`)
   if (id === 'stock.top' || id === 'stock.bottom') return surfaceLabel(part, id)
   return (

@@ -21,6 +21,27 @@ export function partMenuOrder(doc: ProjectDoc): { part: PartDTO; inset: boolean 
   return out
 }
 
+/**
+ * PF5 (ui.md § Part menu): the part menu's groups: the parts on their own stock (`stock`
+ * undefined, "Parts"), then each shared stock's parts under it, in document order; pieces of a
+ * split inset under their source, as `partMenuOrder`.
+ */
+export function partMenuGroups(
+  doc: ProjectDoc,
+): { workpiece?: string; stock?: string; parts: { part: PartDTO; inset: boolean }[] }[] {
+  const order = partMenuOrder(doc)
+  const own = order.filter(({ part }) => part.workpiece === undefined)
+  const shared = [...new Set(order.flatMap(({ part }) => part.workpiece ?? []))].map(
+    (workpiece) => {
+      const parts = order.filter(({ part }) => part.workpiece === workpiece)
+      const snap = doc.snapshots[parts[0]!.part.stock]
+      const name = (snap?.values as { name?: unknown } | undefined)?.name
+      return { workpiece, stock: typeof name === 'string' ? name : workpiece, parts }
+    },
+  )
+  return [...(own.length === 0 ? [] : [{ parts: own }]), ...shared]
+}
+
 /** A source's pieces by number. */
 export function piecesOf(doc: ProjectDoc, sourceId: string): PartDTO[] {
   return Object.values(doc.parts)

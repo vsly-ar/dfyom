@@ -120,6 +120,8 @@ export interface StockEdit {
   frame?: { size: readonly [Quantity, Quantity]; at?: readonly [Quantity, Quantity] | undefined }
   /** PF2: the part has already-cut operations: its frame cannot change (`frameCut`). */
   frameLocked?: boolean
+  /** PF5: the other parts on the part's shared stock (a stock change is theirs too). */
+  sharedWith?: readonly string[]
 }
 
 /** The dialog's own props (title, description, open state, focus return). */
@@ -658,6 +660,11 @@ export function StockSetup({
           </div>
           {/* DF95: what a changed stock does to the operations */}
           {edit !== undefined ? <p className={styles['setupEmpty']}>{m.editNote}</p> : null}
+          {edit?.sharedWith !== undefined ? (
+            <p className={styles['setupEmpty']} data-shared-stock="">
+              {designMessages.parts.sharedNote(edit.sharedWith.join(', '))}
+            </p>
+          ) : null}
           {rest !== undefined ? <ErrorMessage error={rest} /> : null}
         </section>
         {item !== undefined ? (

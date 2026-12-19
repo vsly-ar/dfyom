@@ -1601,6 +1601,18 @@ export const designMessages = {
     newTitle: 'New part',
     newDescription: 'Another part of this project, cut from its own block.',
     newInfo: 'About new parts',
+    /** PF5: a part on the shown part's stock (shared stock). */
+    newOnStock: 'New part on this stock…',
+    newOnStockTitle: 'New part on this stock',
+    newOnStockDescription: 'Another part cut from the same block, beside the parts on it.',
+    newOnStockInfo: 'About several parts on one stock',
+    /** "On Birch plywood 600 × 400 × 18": the parts of one shared stock in the part menu. */
+    sharedGroup: (stock: string) => `On ${stock}`,
+    splitStock: "Split: the pieces are cut from their own blanks, so this stock isn't shared.",
+    /** The new part's stock in its dialog (read-only). */
+    stock: 'Stock',
+    /** The Stock dialog of a part on a shared stock. */
+    sharedNote: (names: string) => `Shared with ${names}: a change is theirs too.`,
     /** "<project> <n>" with the first number no part uses yet. */
     nextName: (project: string, used: readonly string[]) => {
       const base = project.trim() === '' ? 'Part' : project.trim()
@@ -2582,6 +2594,8 @@ export const designMessages = {
     /** The viewport's description. */
     summary: (size: string, handles: boolean) =>
       `Part ${size} on the stock, the waste around it tinted.${handles ? ' Drag its handles to move or resize it.' : ''}`,
+    /** PF5: the other parts on a shared stock, drawn dashed. */
+    neighbours: (names: readonly string[]) => `Also on the stock: ${names.join(', ')}.`,
   },
 
   viewportSummary: (p: { operations: number; warnings: number; status: EvaluationStatus }) => {

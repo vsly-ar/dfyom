@@ -2,6 +2,7 @@
  * Loading a part and its stock snapshot from the project document (or a command's draft).
  * Doc: docs/modes/design.md#implementation-task-25
  */
+import { neighboursOf, type Neighbour } from './shared-stock'
 import { Err, fail, Ok, type AppResult } from '../../shared/result'
 import type { Region2dPort } from '../geometry/2d/port'
 import type { PartGeometryInput } from '../geometry/model'
@@ -31,6 +32,11 @@ export interface LoadedPart {
    * resolver is built with them (docs/modes/variables.md).
    */
   readonly variables: VariableTable
+  /**
+   * PF5: the other parts on the part's shared stock with their frames (shared-stock.ts); absent
+   * on its own stock.
+   */
+  readonly neighbours?: readonly Neighbour[]
 }
 
 export function unknownPart(partId: string, where: string): AppResult<never> {
@@ -97,8 +103,10 @@ export function loadPart(
     return Err(features.unwrapErr().prefixIssues('parts', partId).withContext(where, { partId }))
   const variables = VariableTable.fromDTO(doc.variables)
   if (variables.isErr()) return Err(variables.unwrapErr().withContext(where))
+  const neighbours = neighboursOf(doc, dto, stock.unwrap())
   return Ok({
     variables: variables.unwrap().withFrame(part.unwrap().frame),
+    ...(neighbours.length === 0 ? {} : { neighbours }),
     dto,
     part: withReliefTools(part.unwrap(), { dto: records, snapshots: doc.snapshots }),
     stock: stock.unwrap(),

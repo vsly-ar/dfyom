@@ -91,6 +91,7 @@ import {
   OperationIdSchema,
   DerivedFromDtoSchema,
   PartDtoSchema,
+  PartFrameDtoSchema,
   type PartDTO,
   type PartFrameDTO,
   PartIdSchema,
@@ -110,6 +111,7 @@ import {
   partEvaluate,
   warningsWithEvaluation,
 } from './evaluation'
+import { partsOnWorkpiece } from './shared-stock'
 import { DfmWarningSchema, libraryTools, partWarnings } from './warnings'
 import { derivedPartError } from './split/derived'
 import { splitWarnings } from './split/findings'
@@ -813,6 +815,7 @@ export function withWarnings<R extends object>(
           ctx.services.region2d,
           features,
           loaded.dto.shapes,
+          loaded.neighbours,
         ),
       )
       // DF106: a disabled item has no warnings (the dto is the draft's, after the command)
@@ -2130,7 +2133,8 @@ const frameDto = (p: readonly [Quantity, Quantity]) => [p[0].toDTO(), p[1].toDTO
 const partAdd = defineCommand({
   kind: 'document',
   name: 'design.part.add',
-  summary: 'Create a part from a library block (stockLibraryItemId) or its own block (stock).',
+  summary:
+    "Create a part from a library block (stockLibraryItemId), its own block (stock) or a part's (onStockOf: shared).",
   title: () => 'Add part',
   machine: false,
   args: z.object({
@@ -2138,6 +2142,7 @@ const partAdd = defineCommand({
     stockLibraryItemId: ItemIdSchema.optional().describe('Library stock to take a snapshot of'),
     stock: StockArg.optional() as z.ZodOptional<z.ZodType<object>>,
     frame: FrameArg.optional(),
+    onStockOf: PartIdSchema.optional().describe('Part whose stock it shares'),
   }),
   // the stock values are listed in full on library.stock.add (tools/list budget); validated in full
   listedArgs: {
@@ -2147,17 +2152,35 @@ const partAdd = defineCommand({
   result: z.object({ partId: PartIdSchema }),
   run(draft, args, ctx) {
     const where = 'design.part.add'
-    if ((args.stockLibraryItemId === undefined) === (args.stock === undefined))
-      return fail('input.malformed', 'pass exactly one of stockLibraryItemId and stock', {
-        issues: [
-          {
-            path: ['stock'],
-            rule: 'stockSource',
-            message: 'pass exactly one of stockLibraryItemId and stock',
-          },
-        ],
-        where,
-      })
+    const sources = [args.stockLibraryItemId, args.stock, args.onStockOf]
+    if (sources.filter((x) => x !== undefined).length !== 1)
+      return fail(
+        'input.malformed',
+        'pass exactly one of stockLibraryItemId, stock and onStockOf',
+        {
+          issues: [
+            {
+              path: ['stock'],
+              rule: 'stockSource',
+              message: 'pass exactly one of stockLibraryItemId, stock and onStockOf',
+            },
+          ],
+          where,
+        },
+      )
+    if (args.onStockOf !== undefined) {
+      // PF5: a part on another part's stock (a shared stock, proposal-stock-and-part.md#implementation-pf5)
+      const shared = shareStock(draft, args.onStockOf, ctx, where)
+      if (shared.isErr()) return shared
+      const { workpiece, stock } = shared.unwrap()
+      const partId = ctx.ids.next('part')
+      draft.parts[partId] = { id: partId, name: args.name, stock, workpiece, operations: [] }
+      if (args.frame !== undefined && args.frame !== null) {
+        const framed = applyFrame(draft, partId, args.frame, ctx, where)
+        if (framed.isErr()) return framed
+      }
+      return Ok({ partId })
+    }
     const snapshotId = freshId(ctx.ids, 'snapshot', (x) => Object.hasOwn(draft.snapshots, x))
     const snap = stockSnapshot(draft, args, snapshotId, ctx, where)
     if (snap.isErr()) return snap
@@ -2171,6 +2194,57 @@ const partAdd = defineCommand({
     return Ok({ partId })
   },
 })
+
+/**
+ * PF5: the workpiece of `sourceId`'s stock, made when the source still has its own stock (the
+ * source then names it); a split source or piece does not share its stock (its pieces have their
+ * own blanks). Doc: docs/plans/proposal-stock-and-part.md#implementation-pf5
+ */
+function shareStock(
+  draft: Draft<ProjectDoc>,
+  sourceId: string,
+  ctx: CommandContext,
+  where: string,
+): AppResult<{ workpiece: string; stock: string }> {
+  const source = Object.hasOwn(draft.parts, sourceId) ? draft.parts[sourceId] : undefined
+  if (source === undefined)
+    return malformed(
+      [{ path: ['onStockOf'], rule: 'unknownPart', message: `part ${sourceId} does not exist` }],
+      where,
+    )
+  if (source.derivedFrom !== undefined || source.split !== undefined)
+    return invalid(
+      [
+        {
+          path: ['onStockOf'],
+          rule: 'splitStock',
+          message: `${source.name} is split: its pieces have their own blanks, so its stock is not shared`,
+        },
+      ],
+      where,
+    )
+  if (source.workpiece !== undefined)
+    return Ok({ workpiece: source.workpiece, stock: source.stock })
+  draft.workpieces ??= {}
+  const workpieces = draft.workpieces
+  const workpiece = freshId(ctx.ids, 'workpiece', (x) => Object.hasOwn(workpieces, x))
+  workpieces[workpiece] = { id: workpiece, stock: source.stock }
+  source.workpiece = workpiece
+  return Ok({ workpiece, stock: source.stock })
+}
+
+/**
+ * PF5: after parts left workpiece `id`, a workpiece with one part or none is gone: a last part
+ * has its own stock again (its file as before sharing).
+ */
+export function dropLoneWorkpiece(draft: Draft<ProjectDoc>, id: string | undefined): void {
+  if (id === undefined || draft.workpieces === undefined) return
+  const on = Object.values(draft.parts).filter((p) => p.workpiece === id)
+  if (on.length > 1) return
+  for (const p of on) delete p.workpiece
+  delete draft.workpieces[id]
+  if (Object.keys(draft.workpieces).length === 0) delete draft.workpieces
+}
 
 /**
  * A part's stock snapshot `snapshotId` from exactly one of `stock` (the project's own block,
@@ -2294,9 +2368,15 @@ const partUpdate = defineCommand({
       if (prev?.libraryItemId !== next.libraryItemId || !deepEqual(prev?.values, next.values)) {
         draft.snapshots[target.stock] = next
         // DF249: a new stock is a new plate; the run marks keep only their latest run
-        // (cut-state.md#run-marks-remember-every-run-df249)
-        const latest = withoutEarlierRuns(target.alreadyCutMarks)
-        if (latest !== undefined) target.alreadyCutMarks = latest
+        // (cut-state.md#run-marks-remember-every-run-df249); PF5: of every part on a shared one
+        const on =
+          target.workpiece === undefined
+            ? [target]
+            : Object.values(draft.parts).filter((p) => p.workpiece === target.workpiece)
+        for (const p of on) {
+          const latest = withoutEarlierRuns(p.alreadyCutMarks)
+          if (latest !== undefined) p.alreadyCutMarks = latest
+        }
       }
     }
     const loaded = restock ? load(draft, args.partId, where) : first
@@ -2520,7 +2600,10 @@ const partRemove = defineCommand({
         q.operations.flatMap((o) => (o.tool?.kind === 'specific' ? [o.tool.snapshotId] : [])),
       ),
     )
+    const workpieces = new Set(removed.map((q) => q.workpiece))
     for (const id of gone) delete draft.parts[id]
+    // PF5: a shared stock left with one part is that part's own again
+    for (const w of workpieces) dropLoneWorkpiece(draft, w)
     for (const p of plans) delete draft.plans[p.id]
     for (const r of Object.values(draft.references))
       if (gone.has(r.partId)) delete draft.references[r.id]
@@ -2713,7 +2796,14 @@ const partGet = defineQuery({
   name: 'design.part.get',
   summary: 'Get a part with its operations and its stock snapshot.',
   args: z.object(PartArg),
-  result: z.object({ part: PartGetDtoSchema, stock: SnapshotDtoSchema }),
+  result: z.object({
+    part: PartGetDtoSchema,
+    stock: SnapshotDtoSchema,
+    neighbours: z
+      .array(z.object({ id: PartIdSchema, name: z.string(), frame: PartFrameDtoSchema.optional() }))
+      .optional()
+      .describe('PF5: the other parts on its shared stock (part.workpiece); absent = own stock'),
+  }),
   run(doc, args) {
     const part = Object.hasOwn(doc.parts, args.partId) ? doc.parts[args.partId] : undefined
     if (part === undefined) return unknownPart(args.partId, 'design.part.get')
@@ -2722,7 +2812,21 @@ const partGet = defineQuery({
       return fail('input.malformed', `stock snapshot ${part.stock} is missing`, {
         where: 'design.part.get',
       })
-    return Ok({ part: withToward(part), stock })
+    const neighbours =
+      part.workpiece === undefined
+        ? []
+        : partsOnWorkpiece(doc, part.workpiece)
+            .filter((p) => p.id !== part.id)
+            .map((p) => ({
+              id: p.id,
+              name: p.name,
+              ...(p.frame === undefined ? {} : { frame: p.frame }),
+            }))
+    return Ok({
+      part: withToward(part),
+      stock,
+      ...(neighbours.length === 0 ? {} : { neighbours }),
+    })
   },
 })
 
@@ -2857,7 +2961,7 @@ const warningList = defineQuery({
       return fail('internal.unexpected', 'no library service configured', { where })
     const loaded = loadEnabledPart(doc, args.partId, where)
     if (loaded.isErr()) return loaded
-    const { part, stock, units, features, dto } = loaded.unwrap()
+    const { part, stock, units, features, dto, neighbours } = loaded.unwrap()
     const state = ctx.services.evaluations?.state(doc, args.partId) ?? { status: 'pending' }
     const again = choosesAgain(doc.parts[args.partId]!, args.partId, ctx.apply?.pending() ?? [])
     return partWarnings(
@@ -2869,6 +2973,7 @@ const warningList = defineQuery({
       ctx.services.region2d,
       features,
       dto.shapes,
+      neighbours,
     )
       .map((warnings) => {
         const r = warningsWithEvaluation(doc, args.partId, warnings, state)

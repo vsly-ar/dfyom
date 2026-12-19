@@ -201,10 +201,15 @@ export function useDesignScene(): SceneProps {
   const gridSetting = useSettings((s) => s.settings.snapGrid)
   const announceUi = useUi((s) => s.announce)
   const framePart = part?.loaded
-  const rect = useMemo(
-    () => (framePart === undefined ? undefined : frameRect(framePart.part.frame, framePart.stock)),
-    [framePart],
-  )
+  // PF5: a part on a shared stock without a frame of its own is drawn as the whole stock, so its
+  // neighbours show (and it can be resized off them)
+  const rect = useMemo(() => {
+    if (framePart === undefined) return undefined
+    const own = frameRect(framePart.part.frame, framePart.stock)
+    if (own !== undefined || framePart.neighbours === undefined) return own
+    const st = framePart.stock
+    return { x: 0, y: 0, length: st.length.canonical, width: st.width.canonical }
+  }, [framePart])
   const frameEditable =
     selected === null &&
     multi === null &&
@@ -224,6 +229,7 @@ export function useDesignScene(): SceneProps {
     return {
       stock: { length: L, width: W, thickness: st.thickness.canonical },
       rect,
+      ...(framePart.neighbours === undefined ? {} : { neighbours: framePart.neighbours }),
       editable: frameEditable,
       grid: snapOn ? snapGridMm(gridSetting, units) : null,
       onCommit: (d) =>
@@ -575,6 +581,9 @@ export function useDesignScene(): SceneProps {
                   frameSizeText(partFrame.rect, part.units),
                   partFrame.editable,
                 ),
+            partFrame?.neighbours === undefined
+              ? undefined
+              : designMessages.partFrame.neighbours(partFrame.neighbours.map((n) => n.name)),
             slot === null ? undefined : designMessages.slotTravel(slot.label),
             editedUsers === null || editedName === undefined
               ? undefined

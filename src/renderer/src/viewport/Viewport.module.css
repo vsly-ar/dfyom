@@ -771,6 +771,23 @@ button.cloneMarker:not([aria-disabled='true']):hover .cloneDot {
   }
 }
 
+/* Stock and part PF5: a neighbour's name in the middle of its frame on a shared stock: quiet,
+   muted text on the raised background, never the accent */
+.neighbourChip {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform: translate(-50%, -50%);
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-xs);
+  background: color-mix(in oklab, var(--bg-raised) 80%, transparent);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+  white-space: nowrap;
+  user-select: none;
+}
+
 /* the part frame's drag chip: centred above the frame's back side, on one line */
 .frameChip {
   left: 0;

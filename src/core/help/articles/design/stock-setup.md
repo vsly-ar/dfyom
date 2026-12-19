@@ -22,7 +22,11 @@ Length (X), width (Y) and thickness (Z) are the block as you measure it, not the
 
 The **Part** group sets the part's length and width and where it sits: **Centred** keeps it in the middle when the stock changes, **At corner** places its front-left corner at Corner X and Corner Y from the stock's. Every operation is measured from part zero, so moving or resizing the part carries the operations with it. The part as large as the stock is the whole block, as before.
 
-The stock around the part is waste: the 3D view draws it lighter. With the part selected in a top view, drag its handles to move or resize it; the sides snap to the stock's edges and centre, else to the snap grid (hold Alt to drag freely). A part with cut operations stays where it was cut: clear the cut marks to move it. A part smaller than its stock is cut free by an outside profile; the check says so until there is one.
+The stock around the part is waste: the 3D view draws it lighter. With the part selected in a top view, drag its handles to move or resize it; the sides snap to the stock's edges and centre, else to the snap grid (hold Alt to drag freely). A part with cut operations stays where it was cut: clear the cut marks to move it. A part smaller than its stock is cut free by an outside profile; the check says so until there is one, and its **Add outline** adds one on the part's border. A new Profile on such a part starts on its border too.
+
+## Several parts on one stock
+
+**New part on this stock…** in the part menu puts another part on the shown part's stock: one sheet, each part in its own frame. It starts beside the parts already there. The part menu lists the parts of a shared stock under it; the 3D view draws the other parts' frames dashed with their names, and a dragged frame snaps to their edges. A change of the stock is every part's on it. The checks say when two parts overlap or a cut reaches into another part. Each part is planned on its own for now.
 
 ## Changing the stock
 

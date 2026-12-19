@@ -10,7 +10,7 @@ import { freeze } from 'immer'
 import { z } from 'zod'
 import { parseWith } from '../../shared/parse'
 import type { AppResult } from '../../shared/result'
-import { PartDtoSchema } from '../design/part.dto'
+import { PartDtoSchema, WorkpieceDtoSchema } from '../design/part.dto'
 import { SnapshotDtoSchema } from '../library/snapshot'
 import { PlanDtoSchema } from '../plan/plan.dto'
 import { ReferenceDtoSchema } from '../design/reference.dto'
@@ -40,7 +40,7 @@ export const marksCutAfterRun = (doc: Pick<ProjectDoc, 'settings'>): boolean =>
   doc.settings?.markCutAfterRun === true
 
 /**
- * Shape of the document. `parts`, `snapshots`, `plans` and `references` are record collections
+ * Shape of the document. `parts`, `snapshots`, `plans`, `references` and `workpieces` are record collections
  * keyed by id (docs/architecture/persistence.md#working-folder-layout; parts:
  * docs/modes/design.md; plans: docs/modes/plan-v0.1.md#plan-record; references:
  * docs/modes/reference-model.md#data-model).
@@ -61,6 +61,14 @@ export const ProjectDocSchema = z.object({
     .record(z.string(), ReferenceDtoSchema)
     .default({})
     .describe('Reference models by id, each belonging to a part (never input to the design)'),
+  /**
+   * Stock and part PF5 (docs/plans/proposal-stock-and-part.md#implementation-pf5): shared stocks
+   * by id; absent = none (every older project); no `schemaVersion` change (pre-alpha).
+   */
+  workpieces: z
+    .record(z.string(), WorkpieceDtoSchema)
+    .optional()
+    .describe('Shared stocks by id: one stock snapshot several parts sit on'),
   settings: ProjectSettingsSchema.optional(),
   /** FR7 (docs/modes/variables.md#data): absent = none; no `schemaVersion` change (pre-alpha). */
   variables: VariablesDtoSchema.optional(),

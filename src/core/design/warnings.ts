@@ -14,7 +14,8 @@ import type { Stock } from '../library/stock'
 import { Tool } from '../library/tool'
 import type { ProjectDoc, UnitSystem } from '../project/document'
 import { toGeometryInput } from './geometry-input'
-import { frameFindings } from './frame-findings'
+import { frameFindings, neighbourFindings } from './frame-findings'
+import type { Neighbour } from './shared-stock'
 import { workpiecePart } from './workpiece'
 import { featureBlock, ownedOperationId, type LoadedFeature, type SpanGeometry } from './feature'
 import type { Part } from './operation'
@@ -48,12 +49,16 @@ export function partWarnings(
   region2d?: Region2dPort,
   features: readonly LoadedFeature[] = [],
   shapes: readonly ShapeDTO[] = [],
+  /** PF5: the other parts on the part's shared stock (`LoadedPart.neighbours`); none: own stock. */
+  neighbours: readonly Neighbour[] = [],
 ): AppResult<DfmWarning[]> {
   // PF1: the checks read the workpiece (stock coordinates), as the geometry; the frame's own
-  // findings come first (frame-findings.ts)
+  // findings come first (frame-findings.ts), then the shared stock's (PF5)
   const part = workpiecePart(framed, stock)
+  const own = neighbours.length === 0 ? {} : operationTools(part.operations, snapshots)
   return toGeometryInput(part, stock, region2d, snapshots).map((input) => [
     ...frameFindings(framed, part, stock, input),
+    ...neighbourFindings(framed, stock, input, neighbours, (id) => own[id]?.tool.diameter),
     ...namedMessages(
       part.operations,
       insertInOrder(

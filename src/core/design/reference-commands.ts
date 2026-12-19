@@ -1039,6 +1039,13 @@ export function partForBody(
     const old = part.stock
     part.name = name
     part.stock = snapshotId
+    // PF5: a shared stock changes for every part on it
+    if (part.workpiece !== undefined) {
+      for (const p of Object.values(draft.parts))
+        if (p.workpiece === part.workpiece) p.stock = snapshotId
+      const w = draft.workpieces?.[part.workpiece]
+      if (w !== undefined) w.stock = snapshotId
+    }
     if (!Object.values(draft.parts).some((p) => p.stock === old)) delete draft.snapshots[old]
     return loadPart(draft as ProjectDoc, into, where).map((l) => ({ partId: into, l }))
   }

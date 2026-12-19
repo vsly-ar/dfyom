@@ -590,12 +590,29 @@ export const PartFrameDtoSchema = z.object({
 })
 export type PartFrameDTO = z.output<typeof PartFrameDtoSchema>
 
+/**
+ * A shared stock (stock and part PF5, docs/plans/proposal-stock-and-part.md#implementation-pf5,
+ * record `workpieces/<id>.json`): one block stock snapshot several parts of the project sit on,
+ * each in its own frame. Its parts name it by `workpiece` and keep `stock` equal to its `stock`.
+ */
+export const WorkpieceDtoSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1).max(NAME_MAX).optional(),
+  stock: z.string().min(1).describe('Id of the block stock snapshot the parts share'),
+})
+export type WorkpieceDTO = z.output<typeof WorkpieceDtoSchema>
+
 export const PartDtoSchema = z.object({
   id: PartIdSchema,
   name: z.string().min(1).max(NAME_MAX),
   stock: z.string().min(1).describe('Id of the block stock snapshot (snapshots/<id>.json)'),
   /** PF1: the part's region of the stock; absent = the whole stock (every older file). */
   frame: PartFrameDtoSchema.optional().describe('Part frame in the stock; absent = whole stock'),
+  /**
+   * PF5: the shared stock the part sits on (`workpieces/<id>.json`); absent = its own stock (every
+   * older file). `stock` is then the workpiece's snapshot, the same id on every part on it.
+   */
+  workpiece: z.string().min(1).optional().describe('Shared stock (workpiece id); absent = own'),
   generalTolerance: GeneralToleranceDtoSchema.optional(),
   /** Named shapes (v0.3, docs/modes/design-v0.3.md#persistence); absent = none. */
   shapes: z.array(ShapeDtoSchema).optional().describe('Named shapes operations place'),

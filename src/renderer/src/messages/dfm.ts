@@ -217,6 +217,11 @@ const TEXT: Readonly<Record<DfmWarningCode, Render>> = {
     'This cut lies partly outside the part frame. Move it, or resize the frame.',
   'dfm.notCutFree': () =>
     'Nothing cuts the part free of the larger stock. Add an outline on the part frame.',
+  // shared stock PF5 (proposal-stock-and-part.md#implementation-pf5)
+  'dfm.partsOverlap': (p) =>
+    `The part frame overlaps ${String(p['partName'])}'s on the shared stock. Move or resize one of them.`,
+  'dfm.cutsOtherPart': (p) =>
+    `This cut reaches into ${String(p['partName'])}, another part on the shared stock. Move it, or move the parts apart.`,
   'dfm.tabsNoHold': (p) =>
     Array.isArray(p['indices'])
       ? `${num(p['count']) - num(p['held'])} of ${num(p['count'])} tabs lie where the slot leaves no stock beyond the cut, so they hold nothing. Move them to a side with stock.`
@@ -714,6 +719,8 @@ export const DFM_TITLES: Readonly<Record<DfmWarningCode, string>> = {
   'dfm.partOutsideStock': 'Part outside the stock',
   'dfm.outsidePart': 'Cut outside the part',
   'dfm.notCutFree': 'Part not cut free',
+  'dfm.partsOverlap': 'Parts overlap',
+  'dfm.cutsOtherPart': 'Cuts another part',
 }
 export const UNKNOWN_DFM_TITLE = 'Check'
 
@@ -807,6 +814,8 @@ export const dfmMessages = {
   /** Fix button: "Use ≥ 3.2 mm" ("Apply" names only project Apply, apply.md#keyboard). */
   useValue: (relation: 'atLeast' | 'atMost', source: string): string =>
     `Use ${relation === 'atLeast' ? '≥' : '≤'} ${source}`,
+  /** PFQ5 (stock and part PF5): `notCutFree`'s fix, an outside profile on the part's border. */
+  addOutline: 'Add outline',
   listTitle: 'Warnings',
   none: 'No warnings',
   checksPending: 'Geometry checks pending',

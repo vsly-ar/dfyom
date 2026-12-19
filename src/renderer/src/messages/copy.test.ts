@@ -276,6 +276,10 @@ const DESIGN_EXEMPT: Readonly<Record<string, string>> = {
   'designMessages.split.readOnly': 'the “Read-only piece” (i) and a menu entry’s disabled reason',
   'designMessages.split.noStock': 'a menu entry’s disabled reason',
   'designMessages.split.viewportSummary': SR_SUMMARY,
+  // stock and part PF5 (proposal-stock-and-part.md#implementation-pf5)
+  'designMessages.partFrame.neighbours': SR_SUMMARY,
+  'designMessages.parts.splitStock': 'the disabled New part on this stock…’s tooltip',
+  'designMessages.parts.sharedNote': 'the Stock dialog’s note on a shared stock (a dialog)',
   'chamferMessages.edgeBreak.pickSummary': SR_SUMMARY,
   'cornerReliefMessages.pickSummary': SR_SUMMARY,
   'chamferMessages.edgeBreak.selectSummary': SR_SUMMARY,

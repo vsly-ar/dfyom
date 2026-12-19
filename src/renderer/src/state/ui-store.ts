@@ -475,7 +475,7 @@ export type LastImport = SharedImport
 
 /** Design mode's part-setup dialogs (D45): set once per project, opened from the toolbar. */
 /** `newPart`: the Stock dialog creating another part (split parts S0). */
-export type DesignDialog = 'stock' | 'shapes' | 'newPart'
+export type DesignDialog = 'stock' | 'shapes' | 'newPart' | 'newPartOnStock'
 
 /** A reference's placement while Fit mode previews it (mm, degrees; DF5). */
 export interface ReferencePreview {

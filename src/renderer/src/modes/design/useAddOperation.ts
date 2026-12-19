@@ -4,6 +4,7 @@
 // docs/conventions/ui.md#selection-and-picking
 import type { OperationKind } from '../../../../core/design/part.dto'
 import { engravingAddArgs, patternAddArgs } from '../../../../core/design/pattern/add-defaults'
+import { frameRectOf } from '../../../../core/design/shared-stock'
 import { STOCK_TOP } from '../../../../core/design/surfaces'
 import { useSettings, useUi } from '../../shell/ShellContext'
 import { chamferMessages } from '../../messages/chamfer'
@@ -20,12 +21,37 @@ import {
   useDesignSelection,
 } from './useDesign'
 
-/** The stock's size (mm) new operations are placed in; a default block without a stock. */
+/**
+ * The room (mm) new operations are placed in: the part (PF5, PFQ5: its frame on a framed part,
+ * the stock when it has none); a default block without a stock.
+ */
 export function stockDims(part: DesignPart): { length: number; width: number; thickness: number } {
   const s = part.loaded?.stock
-  return s
-    ? { length: s.length.canonical, width: s.width.canonical, thickness: s.thickness.canonical }
-    : { length: 100, width: 60, thickness: 20 }
+  if (s === undefined) return { length: 100, width: 60, thickness: 20 }
+  const r = frameRectOf(part.dto, s)
+  return { length: r.length, width: r.width, thickness: s.thickness.canonical }
+}
+
+/**
+ * PFQ5 (stock and part PF5): a new Profile on a framed part is an outside profile on the part's
+ * border (the frame's rectangle, part coordinates), which cuts it free; none on a part without a
+ * frame (the inset default).
+ */
+export function borderProfileArgs(part: DesignPart): Record<string, unknown> | undefined {
+  if (part.dto.frame === undefined || part.loaded === undefined) return undefined
+  const { length, width } = frameRectOf(part.dto, part.loaded.stock)
+  // the frame's own numbers, in the project's unit (no rounding: it is the border)
+  const lengthSource = (mm: number, units: DesignPart['units']) =>
+    units === 'mm' ? `${+mm.toFixed(4)} mm` : `${+(mm / 25.4).toFixed(5)}"`
+  return {
+    shape: {
+      kind: 'rectangle',
+      center: [lengthSource(length / 2, part.units), lengthSource(width / 2, part.units)],
+      length: lengthSource(length, part.units),
+      width: lengthSource(width, part.units),
+    },
+    side: 'outside',
+  }
 }
 
 export interface AddOperation {
@@ -78,9 +104,10 @@ export function useAddOperation(part: DesignPart): AddOperation {
         return
       }
     }
+    const border = kind === 'profile' && onTop ? borderProfileArgs(part) : undefined
     const r = await call(`design.${kind}.add`, {
       partId: part.dto.id,
-      ...addArgs(kind, room, part.units, defaultAnchor),
+      ...(border ?? addArgs(kind, room, part.units, defaultAnchor)),
       ...paths,
       ...(target !== undefined ? { on: target.on } : {}),
       ...(facingDepth !== undefined ? { depth: facingDepth.source } : {}),
