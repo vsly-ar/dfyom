@@ -56,7 +56,7 @@ import { checkPartFits } from './validity'
 import { shapeToolFindings } from './shape-checks'
 import type { Region2dPort } from '../geometry/2d/port'
 import { laserFindings } from './laser-marks'
-import { designOperations, setupOf, type LoadedPlan } from './plan'
+import { designOperations, operationFrames, setupOf, type LoadedPlan } from './plan'
 import {
   aidDrilling,
   aidOf,
@@ -597,6 +597,10 @@ export function evaluateOperation(
     ops,
     part: plan.part,
     stock: plan.stock,
+    // PF6: each operation's part's frame in a plan of several parts
+    ...(plan.parts === undefined
+      ? {}
+      : { partFrameOf: (id: string) => operationFrames(plan, id).frame }),
     throughDepths: planThroughDepths(plan, port),
     ...(recesses === undefined ? {} : { recesses }),
     tool: t,

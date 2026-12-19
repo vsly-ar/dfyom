@@ -141,6 +141,7 @@ import type { Reliefs } from './reliefs'
 import { plannedDiameter } from '../plan/relief-tools'
 import type { PlanDTO } from '../plan/plan.dto'
 import { loadPlan } from '../plan/plan'
+import { planPartIds, plansPart } from '../plan/plan-parts'
 import { Machine } from '../library/machine'
 import type { Library } from '../library/library'
 import { slotWidthByTime } from './slot-time'
@@ -1559,7 +1560,7 @@ function librarySlotWidth(
  * Doc: docs/modes/design-v0.2.md#tool-choice-fixes
  */
 function partMachine(doc: ProjectDoc, partId: string, library: Library): Option<Machine> {
-  const plans = Object.keys(doc.plans).filter((id) => doc.plans[id]!.design.partId === partId)
+  const plans = Object.keys(doc.plans).filter((id) => plansPart(doc.plans[id]!, partId))
   for (const id of plans.reverse()) {
     const m = loadPlan(doc, id, 'design.profile.add').map((p) => p.machine)
     if (m.isOk() && m.unwrap().isSome()) return m.unwrap()
@@ -2570,7 +2571,10 @@ const partRemove = defineCommand({
         .filter((p) => p.derivedFrom?.partId === args.partId)
         .map((p) => p.id),
     ])
-    const plans = Object.values(draft.plans).filter((p) => gone.has(p.design.partId))
+    // PF6: a plan of several parts goes with any of them
+    const plans = Object.values(draft.plans).filter((p) =>
+      planPartIds(p).some((id) => gone.has(id)),
+    )
     const inUse = plans.find((p) => p.status === 'inUse')
     if (inUse !== undefined)
       return invalid(

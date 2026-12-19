@@ -204,6 +204,11 @@ export interface ToolCheckInput {
   readonly part: Part
   readonly stock: Stock
   /**
+   * PF6: in a plan of several parts (whose `part` has no frame and holds stock positions), the
+   * frame of an operation's part. Absent = `part`'s frame, positions in it.
+   */
+  readonly partFrameOf?: (operationId: string) => PartFrame | undefined
+  /**
    * Through depth (mm) by design operation id of the through profiles (DF50), through holes
    * (DF61) and through pockets (patterns P4) over material an earlier setup cleared
    * (`planThroughDepths`); the others cut the stock thickness.
@@ -317,18 +322,17 @@ export function toolFindings(i: ToolCheckInput): Finding[] {
           D / 2 > s.cornerRadius.canonical + EPS &&
           // corners on or beyond the stock edge are open (DF61 follow-up); PF3: on a framed
           // part's top or bottom, on or beyond the part frame (stored positions are in it)
-          rectangleWallCorner(
+          wallCorner(
             shapeCentre(s),
             {
               length: s.length.canonical,
               width: s.width.canonical,
               cornerRadius: s.cornerRadius.canonical,
             },
-            cornerFace(
-              table.get(op.on).mapOr('+z' as Direction, (e) => e.direction),
-              part,
-              stock,
-            ),
+            table.get(op.on).mapOr('+z' as Direction, (e) => e.direction),
+            i.partFrameOf === undefined ? part : { frame: i.partFrameOf(op.id) },
+            stock,
+            i.partFrameOf !== undefined,
           )
         )
           add('tool', 'cornerRadius', 'tool radius must be at most the corner radius', {
@@ -895,6 +899,24 @@ export function feedFindings(feeds: ResolvedFeeds, machine: Machine): Finding[] 
       })
   })
   return out
+}
+
+/**
+ * `rectangleWallCorner` on `cornerFace`; PF6: with `atStock` (a plan of several parts) the centre
+ * is a stock position, so the face is the frame's rectangle where it lies on the face.
+ */
+function wallCorner(
+  centre: readonly [number, number],
+  rect: Parameters<typeof rectangleWallCorner>[1],
+  direction: Direction,
+  part: { readonly frame?: PartFrame | undefined },
+  stock: Stock,
+  atStock: boolean,
+): boolean {
+  const face =
+    (atStock ? partFace(part.frame, stock, direction) : undefined) ??
+    cornerFace(direction, part, stock)
+  return rectangleWallCorner(centre, rect, face)
 }
 
 /**

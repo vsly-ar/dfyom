@@ -94,6 +94,7 @@ import {
 } from './reference-compare-plan'
 import { planOperationInputs } from '../plan/inputs'
 import { designOperations, loadPlan } from '../plan/plan'
+import { plansPart } from '../plan/plan-parts'
 import { setupDirection } from '../plan/setups'
 import { SimStockMapSchema } from '../run/sim/tiles'
 import { designColumns, simulationCompareMaps } from './reference-compare-sim'
@@ -1069,7 +1070,7 @@ export function isEmptyPart(doc: ProjectDoc, partId: string): boolean {
     p.derivedFrom === undefined &&
     !Object.values(doc.parts).some((q) => q.derivedFrom?.partId === partId) &&
     !Object.values(doc.references).some((r) => r.partId === partId) &&
-    !Object.values(doc.plans).some((x) => x.design.partId === partId)
+    !Object.values(doc.plans).some((x) => plansPart(x, partId))
   )
 }
 
@@ -2015,7 +2016,7 @@ const referenceCompare = defineCommand({
   kind: 'job',
   name: 'design.reference.compare',
   summary:
-    'Compare the evaluated part (source plan: its simulated cut, |dev| statistics, causes) with its reference (part frame, mm): missing and extra regions over threshold, with surfaces and operations touched.',
+    'Compare the evaluated part (plan: its simulated cut, |dev| stats, causes) with its reference (part frame, mm): missing and extra regions over threshold, surfaces and operations touched.',
   title: () => 'Compare with reference',
   machine: false,
   args: z.object({
@@ -2168,12 +2169,17 @@ async function comparePlan(
       issues: [{ path: ['source', 'planId'], rule: 'required', message: 'the plan to compare' }],
     })
   const plan = doc.plans[planId]
-  if (plan !== undefined && plan.design.partId !== args.partId)
+  // PF6: a plan of several parts cuts in stock coordinates: not compared (hardening DF929)
+  if (plan !== undefined && (plan.design.partId !== args.partId || plan.design.parts !== undefined))
     return fail('input.malformed', `${planId} machines another part`, {
       where,
       data: { planId, partId: args.partId },
       issues: [
-        { path: ['source', 'planId'], rule: 'otherPart', message: `not a plan of ${args.partId}` },
+        {
+          path: ['source', 'planId'],
+          rule: 'otherPart',
+          message: `not a plan of ${args.partId} alone`,
+        },
       ],
     })
   const found = targetReference(doc, args.partId, args.referenceId, where)
@@ -2317,7 +2323,7 @@ async function compareSimulation(
   const loaded = loadPlan(doc, planId, where)
   if (loaded.isErr()) return loaded
   const plan = loaded.unwrap()
-  if (plan.dto.design.partId !== args.partId)
+  if (plan.dto.design.partId !== args.partId || plan.dto.design.parts !== undefined)
     return fail('input.malformed', `the simulation machines another part (${planId})`, {
       where,
       data: { planId, partId: args.partId },

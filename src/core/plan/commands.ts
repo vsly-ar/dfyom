@@ -161,6 +161,7 @@ import { moduleFindings } from './module-clearance'
 import { RETRACTIONS } from '../toolpath/links'
 import { RapidMoveSchema } from '../toolpath/schemas'
 import { designChanged, hasPlanEdits, planStale, stockChangedFindings } from './snapshot'
+import { operationParts, partsToPlan, planFollowsPart } from './plan-parts'
 import { shapeFindings } from './shape-findings'
 import { tabFindings } from './tab-findings'
 import { roughSuggestionFindings } from './rough-suggestion'
@@ -439,10 +440,17 @@ const planCreate = defineCommand({
     partId: PartIdSchema,
     name: z.string().min(1).max(NAME_MAX).optional().describe('Default "Plan <n>"'),
     machineLibraryItemId: ItemIdSchema.optional().describe('Library machine to take a copy of'),
+    // PF6: docs/plans/proposal-stock-and-part.md#implementation-pf6
+    parts: z
+      .union([z.literal('all'), z.array(PartIdSchema)])
+      .optional()
+      .describe('Shared stock: all (default) or part ids planned together'),
   }),
   result: z.object({ planId: PlanIdSchema, setupIds: z.array(PlanRecordIdSchema) }),
   run(draft, args, ctx) {
     const where = 'plan.create'
+    const parts = partsToPlan(draft as ProjectDoc, args.partId, args.parts, where)
+    if (parts.isErr()) return parts
     let machine: LibraryItem | undefined
     if (args.machineLibraryItemId !== undefined) {
       const m = libraryItem(
@@ -458,9 +466,10 @@ const planCreate = defineCommand({
     const plan = createPlan(
       draft as ProjectDoc,
       {
-        partId: args.partId,
+        partId: parts.unwrap()[0]!,
         ...(args.name === undefined ? {} : { name: args.name }),
         ...(machine === undefined ? {} : { machine }),
+        ...(parts.unwrap().length > 1 ? { parts: parts.unwrap() } : {}),
       },
       buildContext(ctx, draft.unitSystem),
       where,
@@ -2217,7 +2226,9 @@ export const planDraftFollow: ApplyHook = {
       let plan = plainCopy(current)
       let status: PlanApply['status'] | undefined
       const reasons: string[] = []
-      const follows = parts.has(plan.design.partId) || plans.has(plan.id)
+      // PF6: a change of any part it cuts, or on its shared stock
+      const follows =
+        [...parts].some((x) => planFollowsPart(plan, draft as ProjectDoc, x)) || plans.has(plan.id)
       if (follows && designChanged(plan, draft as ProjectDoc)) {
         const rebuilt = rebuild(draft, plan, ctx, where)
         if (rebuilt.isOk()) {
@@ -2304,6 +2315,11 @@ const planGet = defineQuery({
       ),
     // SM-11: docs/architecture/stock-model.md#optimisation-metrics-sm-11 (never sweeps here)
     metrics: PlanMetricsSchema.optional(),
+    // PF6: docs/plans/proposal-stock-and-part.md#implementation-pf6
+    operationParts: z
+      .record(z.string(), z.array(PartIdSchema))
+      .optional()
+      .describe('A plan of several parts: the parts each plan operation cuts'),
   }),
   run(doc, args, ctx) {
     const where = 'plan.get'
@@ -2315,6 +2331,7 @@ const planGet = defineQuery({
         effectiveClearance: effectiveClearances(plan, doc.unitSystem),
         ...(reach.length === 0 ? {} : { reach }),
         ...(metrics === null ? {} : { metrics }),
+        ...(plan.design.parts === undefined ? {} : { operationParts: operationParts(plan) }),
       }
     })
   },

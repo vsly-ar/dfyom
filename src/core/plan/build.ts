@@ -47,6 +47,7 @@ import {
 } from './plan.dto'
 import { defaultSetupIndex, deriveSetups, newSetup, setupApproach } from './setups'
 import { takeDesignSnapshot } from './snapshot'
+import { designRecords, planPartIds } from './plan-parts'
 import { partStockChanged, replaceStockCopy } from './stock-copy'
 import { designToolField, sameDesignToolField } from './design-tool'
 import { resolveTool } from './tool-resolution'
@@ -407,11 +408,17 @@ function partOf(plan: PlanDTO): AppResult<Part> {
  */
 export function createPlan(
   doc: ProjectDoc,
-  args: { partId: string; name?: string; machine?: LibraryItem },
+  args: {
+    partId: string
+    name?: string
+    machine?: LibraryItem
+    /** PF6: the parts planned together (`partIds`, plan-parts.ts); absent = `partId` alone. */
+    parts?: readonly string[]
+  },
   c: BuildContext,
   where: string,
 ): AppResult<PlanDTO> {
-  const taken = takeDesignSnapshot(doc, args.partId, c.now, where)
+  const taken = takeDesignSnapshot(doc, args.partId, c.now, where, [], args.parts)
   if (taken.isErr()) return Err(taken.unwrapErr())
   const { design, stock, tools } = taken.unwrap()
   const part = partFromDTO(design.part)
@@ -637,7 +644,15 @@ export function rebuildPlan(
 ): AppResult<PlanDTO> {
   const taken = own
     ? Ok(ownSnapshot(current, doc))
-    : takeDesignSnapshot(doc, current.design.partId, c.now, where, current.disabled)
+    : takeDesignSnapshot(
+        doc,
+        current.design.partId,
+        c.now,
+        where,
+        current.disabled,
+        // PF6: the same parts, in the same order (their ids stay)
+        current.design.parts === undefined ? undefined : planPartIds(current),
+      )
   if (taken.isErr()) return Err(taken.unwrapErr())
   const { design, stock, tools } = taken.unwrap()
   const plan = copy(current)
@@ -671,11 +686,10 @@ export function rebuildPlan(
   const cutOps = alreadyCutOperations(plan.design.part)
   // DF106: design operations that still exist but are off (in the design or in this plan); a
   // plan operation of only such operations is parked, not dropped, and comes back when they do
-  const record = Object.hasOwn(doc.parts, current.design.partId)
-    ? doc.parts[current.design.partId]
-    : undefined
+  // PF6: each planned part's record with the plan's ids
+  const records = designRecords(current, doc)
   const exists = new Set([
-    ...(record?.operations ?? []).map((o) => o.id),
+    ...records.flatMap((r) => r.operations.map((o) => o.id)),
     ...(own ? current.design.taken.operations.map((o) => o.id) : []),
   ])
   const isOff = (ids: readonly string[]) =>

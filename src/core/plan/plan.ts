@@ -5,7 +5,7 @@
  */
 import { Err, fail, None, Ok, Some, type AppResult, type Option } from '../../shared/result'
 import { toGeometryInput } from '../design/geometry-input'
-import { partFromDTO, type Operation, type Part } from '../design/operation'
+import { partFromDTO, type Operation, type Part, type PartFrame } from '../design/operation'
 import type { Region2dPort } from '../geometry/2d/port'
 import type { PartGeometryInput } from '../geometry/model'
 import { Machine } from '../library/machine'
@@ -19,6 +19,7 @@ import { planOpLabel } from './labels'
 import { machiningDTO, uncutPartOf } from './passes/roughing'
 import type { PlanDTO, PlanOperationDTO, SetupDTO } from './plan.dto'
 import { withPlanReliefs } from './relief-tools'
+import { partIndexOf, planPartFrames, type PlanPartFrame } from './plan-parts'
 
 export interface LoadedPlan {
   readonly dto: PlanDTO
@@ -48,6 +49,13 @@ export interface LoadedPlan {
    * is without them (docs/modes/laser-passes.md#model).
    */
   readonly uncut?: Part
+  /**
+   * PF6: a plan of several parts: each part's id, name and frame, in the plan's order (`part` is
+   * their merged part, without a frame). Absent for a plan of one part.
+   */
+  readonly parts?: readonly PlanPartFrame[]
+  /** PF6 (DF917): the parts on the shared stock the plan leaves out (keep-outs). */
+  readonly others?: readonly PlanPartFrame[]
 }
 
 /** Where a plan operation is: its setup and its index in that setup. */
@@ -202,6 +210,8 @@ export function loadPlanDTO(
     drawn === undefined ? Ok(undefined) : partFromDTO(drawn)
   if (uncut.isErr()) return Err(uncut.unwrapErr().prefixIssues('design', 'part').withContext(where))
   const whole = uncut.unwrap()
+  const frames = planPartFrames(plan)
+  if (frames.isErr()) return Err(frames.unwrapErr().prefixIssues('design').withContext(where))
   return Ok({
     dto: plan,
     part: relieved,
@@ -212,7 +222,26 @@ export function loadPlanDTO(
     setups,
     operations,
     ...(whole === undefined ? {} : { uncut: whole }),
+    ...frames.unwrap(),
   })
+}
+
+/**
+ * PF6: the frame of the part design operation `id` belongs to (a plan of several parts: its
+ * part's; else the plan's part's), and the frames of every other part on the stock (the other
+ * planned parts and those left out): where its toolpath may not go.
+ */
+export function operationFrames(
+  plan: Pick<LoadedPlan, 'part' | 'parts' | 'others' | 'dto'>,
+  id: string,
+): { readonly frame?: PartFrame; readonly others: readonly PartFrame[] } {
+  const parts = plan.parts
+  const own = parts === undefined ? undefined : parts[partIndexOf(id)]
+  const frame = parts === undefined ? plan.part.frame : own?.frame
+  const others = [...(parts ?? []).filter((p) => p !== own), ...(plan.others ?? [])].flatMap((p) =>
+    p.frame === undefined ? [] : [p.frame],
+  )
+  return { ...(frame === undefined ? {} : { frame }), others }
 }
 
 /**

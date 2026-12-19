@@ -35,6 +35,7 @@ import { completeDowels } from './dowels'
 import { blankValues, libraryStockOptions, resolveBlank, type ResolvedBlank } from './blanks'
 import { DOWEL_DEPTH_MAX, DOWEL_DIAMETER_MAX, DOWEL_DIAMETER_MIN } from '../dowel'
 import { hasClearance, KEY_CLEARANCE_DEFAULT, KEY_CLEARANCE_MAX } from './keys'
+import { planPartIds, plansPart } from '../../plan/plan-parts'
 
 export { derivedPartError }
 
@@ -112,7 +113,7 @@ function removePieces(
   where: string,
 ): AppResult<string[]> {
   const ids = new Set(pieces.map((p) => p.id))
-  const plans = Object.values(draft.plans).filter((p) => ids.has(p.design.partId))
+  const plans = Object.values(draft.plans).filter((p) => planPartIds(p).some((id) => ids.has(id)))
   const inUse = plans.find((p) => p.status === 'inUse')
   if (inUse !== undefined)
     return invalid(
@@ -126,7 +127,7 @@ function removePieces(
       where,
     )
   if (plans.length > 0 && !confirm) {
-    const names = pieces.filter((p) => plans.some((q) => q.design.partId === p.id))
+    const names = pieces.filter((p) => plans.some((q) => plansPart(q, p.id)))
     return fail(
       'input.malformed',
       `${names.map((p) => p.name).join(', ')} ha${names.length === 1 ? 's' : 've'} ${plans.length} plan(s); pass confirm: true to remove them with the piece(s)`,

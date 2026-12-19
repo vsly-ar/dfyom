@@ -150,7 +150,7 @@ function lookup<K extends 'tool' | 'machine'>(
 export const feedsSpeedsSuggest = defineQuery({
   name: 'feedsSpeeds.suggest',
   summary:
-    'Suggest spindle speed, feed, plunge rate and stepdown for a library tool in a material class, optionally around locked values; derivations and warnings.',
+    'Suggest spindle speed, feed, plunge rate and stepdown for a library tool in a material class, around any locked values; derivations and warnings.',
   readsDocument: false,
   args: z.object({
     toolLibraryItemId: ItemIdSchema,

@@ -10,6 +10,7 @@ import type { PendingSource } from '../commands/define'
 import { withBuiltinWorkholding } from '../library/workholding-builtins'
 import type { ProjectDoc } from '../project/document'
 import { planOperationInputs } from './inputs'
+import { planFollowsPart, plansPart } from './plan-parts'
 import { UNKNOWN_OPERATION } from './labels'
 import type { PlanDTO } from './plan.dto'
 import { settingsOf } from './passes/persisted'
@@ -242,7 +243,7 @@ export const draftPlanPending: PendingSource = {
       .filter(
         (p) =>
           p.status === 'draft' &&
-          !parts.has(p.design.partId) &&
+          ![...parts].some((x) => planFollowsPart(p, doc, x)) &&
           designChanged(p, doc) &&
           rebuildBlocker(p, doc, ctx.services.region2d) === undefined,
       )
@@ -305,7 +306,7 @@ export function planPendingApply(plan: PlanDTO, pending: readonly PendingChange[
   return pending.some(
     (c) =>
       (c.kind === 'plan' && c.planId === plan.id) ||
-      (draft && c.kind === 'design' && c.partId === plan.design.partId) ||
+      (draft && c.kind === 'design' && c.partId !== undefined && plansPart(plan, c.partId)) ||
       (draft &&
         c.kind === 'library' &&
         plan.snapshots.some((s) => s.libraryItemId === c.libraryItemId)),

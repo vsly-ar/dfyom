@@ -237,12 +237,14 @@ function partZeroRefusal(
   part: string,
   where: string,
 ): AppResult<never> | undefined {
-  if (part !== plan.part.id)
-    return fail('plan.alignment', `this plan's part is ${plan.part.id}, not ${part}`, {
+  // PF6: any part a plan of several parts cuts
+  const ids = plan.parts?.map((p) => p.id) ?? [plan.part.id]
+  if (!ids.includes(part))
+    return fail('plan.alignment', `this plan's parts are ${ids.join(', ')}, not ${part}`, {
       where,
       issues: [{ path: ['zero', 'part'], rule: 'unknownPart', message: "not this plan's part" }],
     })
-  if (setupPartRect(plan, setup) === undefined)
+  if (setupPartRect(plan, setup, part) === undefined)
     return fail(
       'plan.alignment',
       `${setup.name} faces a side or a plane: a part corner is a zero of the top or bottom only`,

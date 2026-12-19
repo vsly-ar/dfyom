@@ -7,6 +7,7 @@ import { z } from 'zod'
 import {
   OperationDtoSchema,
   PartDtoSchema,
+  PartFrameDtoSchema,
   PartIdSchema,
   OperationIdSchema,
   RECORD_ID_PATTERN,
@@ -66,6 +67,25 @@ export const PlanStatusSchema = z.enum(PLAN_STATUSES).describe('Plan status')
  * (`plan.design.operation.update`), so `editedInPlan` is derived by comparing the two.
  * `part.stock` is the id of the stock copy in the plan's `snapshots`.
  */
+/**
+ * Stock and part PF6: one part of a plan of several parts on one shared stock, its enabled copy as
+ * taken (in its own frame and ids); the plan's `part` is their merged part (plan-parts.ts).
+ * Doc: docs/plans/proposal-stock-and-part.md#implementation-pf6
+ */
+export const PlanPartDtoSchema = z.object({
+  id: PartIdSchema,
+  taken: PartDtoSchema,
+})
+export type PlanPartDTO = z.output<typeof PlanPartDtoSchema>
+
+/** PF6 (DF917): a part on the plan's shared stock the plan leaves out: its frame is a keep-out. */
+export const PlanOtherPartDtoSchema = z.object({
+  id: PartIdSchema,
+  name: z.string().min(1).max(NAME_MAX),
+  frame: PartFrameDtoSchema.optional(),
+})
+export type PlanOtherPartDTO = z.output<typeof PlanOtherPartDtoSchema>
+
 export const DesignSnapshotDtoSchema = z.object({
   partId: PartIdSchema,
   takenAt: z.iso.datetime({ offset: true }).describe('When the design was copied'),
@@ -80,6 +100,17 @@ export const DesignSnapshotDtoSchema = z.object({
   variables: VariablesDtoSchema.optional().describe(
     'The project variables as taken, so a plan-only edit evaluates; absent = none',
   ),
+  // PF6: docs/plans/proposal-stock-and-part.md#implementation-pf6
+  parts: z
+    .array(PlanPartDtoSchema)
+    .min(2)
+    .optional()
+    .describe('Parts planned together, in order; absent = the one part partId'),
+  others: z
+    .array(PlanOtherPartDtoSchema)
+    .min(1)
+    .optional()
+    .describe('Parts on the shared stock left out: keep-outs; absent = none'),
 })
 export type DesignSnapshotDTO = z.output<typeof DesignSnapshotDtoSchema>
 

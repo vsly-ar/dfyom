@@ -55,10 +55,9 @@ export function partWarnings(
   // PF1: the checks read the workpiece (stock coordinates), as the geometry; the frame's own
   // findings come first (frame-findings.ts), then the shared stock's (PF5)
   const part = workpiecePart(framed, stock)
-  const own = neighbours.length === 0 ? {} : operationTools(part.operations, snapshots)
   return toGeometryInput(part, stock, region2d, snapshots).map((input) => [
     ...frameFindings(framed, part, stock, input),
-    ...neighbourFindings(framed, stock, input, neighbours, (id) => own[id]?.tool.diameter),
+    ...neighbourFindings(framed, stock, input, neighbours, region2d),
     ...namedMessages(
       part.operations,
       insertInOrder(

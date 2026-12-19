@@ -14,6 +14,7 @@ import { registerFrame } from '../design/part-frame'
 import type { Direction, StockSize } from '../../../../core/geometry/face'
 import type { Placement } from '../../../../core/geometry/model'
 import { loadPlanDTO, type LoadedPlan } from '../../../../core/plan/plan'
+import { designRecords, planPartIds } from '../../../../core/plan/plan-parts'
 import { fieldsOf } from '../../../../core/plan/passes/fields'
 import { isLaserType } from '../../../../core/plan/passes/model'
 import { machiningDTO, roughPlanOperationId } from '../../../../core/plan/passes/roughing'
@@ -77,8 +78,12 @@ export function planLabel(doc: ProjectDoc, plan: PlanDTO): string {
 /** The plan's part name while the project has several parts (split parts S0), else undefined. */
 export function planPartName(doc: ProjectDoc, plan: PlanDTO): string | undefined {
   if (Object.keys(doc.parts).length < 2) return undefined
-  const id = plan.design.partId
-  return Object.hasOwn(doc.parts, id) ? doc.parts[id]!.name : plan.design.part.name
+  // PF6: a plan of several parts names them all
+  const name = (id: string) =>
+    Object.hasOwn(doc.parts, id)
+      ? doc.parts[id]!.name
+      : (plan.design.parts?.find((p) => p.id === id)?.taken.name ?? plan.design.part.name)
+  return planPartIds(plan).map(name).join(', ')
 }
 
 /** The plan the window shows: the chosen one if it still exists, else the first offered. */
@@ -721,9 +726,8 @@ export interface OffItem {
  * row with "Off in design" instead).
  */
 export function offItems(doc: ProjectDoc, plan: PlanDTO): OffItem[] {
-  const record = Object.hasOwn(doc.parts, plan.design.partId)
-    ? doc.parts[plan.design.partId]
-    : undefined
+  // PF6: each planned part's record, with the plan's ids
+  const records = designRecords(plan, doc)
   const item = (part: PartDTO, id: string, where: OffItem['where']): OffItem | undefined => {
     const operation = part.operations.find((o) => o.id === id || o.featureId === id)
     const name =
@@ -735,12 +739,11 @@ export function offItems(doc: ProjectDoc, plan: PlanDTO): OffItem[] {
   const own = mine.flatMap((id) => item(plan.design.taken, id, 'plan') ?? [])
   const copied = (id: string) =>
     plan.design.part.operations.some((o) => o.id === id || o.featureId === id)
-  const design =
-    record === undefined
-      ? []
-      : [...disabledState(record).roots]
-          .filter((id) => !mine.includes(id) && !copied(id))
-          .flatMap((id) => item(record, id, 'design') ?? [])
+  const design = records.flatMap((record) =>
+    [...disabledState(record).roots]
+      .filter((id) => !mine.includes(id) && !copied(id))
+      .flatMap((id) => item(record, id, 'design') ?? []),
+  )
   return [...own, ...design]
 }
 

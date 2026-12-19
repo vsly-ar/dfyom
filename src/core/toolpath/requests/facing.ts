@@ -16,7 +16,7 @@ import { faceAxisOf } from '../wcs'
 import { floorCutting, milling, single, type RequestContext } from './context'
 import { shapeOutline } from '../../geometry/outline'
 import type { FaceRect } from '../../geometry/open-sides'
-import { openFaceFor, openFaceOf, wasteBand } from './waste'
+import { keptFromOthers, openFaceFor, openFaceOf, othersNear, wasteBand } from './waste'
 import { floorOf, paramsOf } from './params'
 import { flatAgainstTruth, slopedOf, slopeRoughRequest } from './slope'
 
@@ -145,8 +145,14 @@ function facingOf(
             : facingWindow(s.workAreaClip, machine, input.setup, [stock.length, stock.width])
         // WH-D: around the workholding, a facing clears its region as a pocket does
         // DF145: a region facing's is its region within the face grown by the overshoot
+        // PF6 (DF917): a facing whose overshoot past its frame reaches another part's frame
+        // clears its area as a pocket does, without the other parts' frames
+        const near =
+          part !== undefined &&
+          ctx.waste !== undefined &&
+          othersNear(opened.face, ctx.waste.others, s.overshoot + tool.diameter / 2)
         const area =
-          region2d === undefined || input.keepOut === undefined
+          region2d === undefined || (input.keepOut === undefined && !near)
             ? undefined
             : operation.region === undefined
               ? Ok(facingRegion(stock.length, stock.width, s.overshoot))
@@ -163,7 +169,12 @@ function facingOf(
             ? Ok(undefined)
             : keepOutRegion(region2d, clipped.unwrap(), input.keepOut, -operation.depth, wcs)
         if (kept.isErr()) return Err(kept.unwrapErr())
-        const around = kept.unwrap()
+        let around = kept.unwrap()
+        if (near && region2d !== undefined && clipped !== undefined) {
+          const away = keptFromOthers(region2d, around?.region ?? clipped.unwrap(), ctx.waste)
+          if (away.isErr()) return Err(away.unwrapErr())
+          around = { region: away.unwrap(), unmachined: around?.unmachined ?? [] }
+        }
         if (around !== undefined)
           return Ok({
             kind: 'regionPocket',

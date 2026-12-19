@@ -13,6 +13,7 @@ import { regionArea, type Region } from '../../geometry/2d/model'
 import type { Region2dPort } from '../../geometry/2d/port'
 import type { Direction } from '../../geometry/face'
 import type { MaterialBand } from '../../geometry/through-depth'
+import { Ok, type AppResult } from '../../../shared/result'
 
 /** Levels this close (mm) count as the stock face, or as a holding level's top. */
 const LEVEL_EPS = 1e-6
@@ -28,6 +29,11 @@ export interface FrameWaste {
    * another face (its tabs lie at this face): nothing opens.
    */
   readonly holdZ: number | undefined
+  /**
+   * PF6 (DF917): the frames of the other parts on the stock in the face frame: what the cut takes
+   * of the waste keeps out of them. Empty = none.
+   */
+  readonly others: readonly FaceRect[]
 }
 
 /** Whether a profile holds the part by tabs or an onion skin that stays. */
@@ -46,6 +52,7 @@ export function frameWaste(
   direction: Direction,
   operations: Iterable<OperationGeometry>,
   stock: StockGeometry,
+  others: readonly FaceRect[] = [],
 ): FrameWaste | undefined {
   if (face === undefined) return undefined
   let holdZ: number | undefined = -Infinity
@@ -59,7 +66,7 @@ export function frameWaste(
     const top = bottom + (o.skin !== undefined ? o.skin.thickness : o.tabs.thickness)
     holdZ = Math.max(holdZ, top)
   }
-  return { face, holdZ }
+  return { face, holdZ, others }
 }
 
 /**
@@ -104,4 +111,37 @@ export function openFaceFor(
   if (!opened.waste) return opened
   const inFrame = port.intersect(region, faceRectangle(opened.face)).mapOr(0, (r) => regionArea(r))
   return inFrame > 0 ? opened : { face: stock, waste: false }
+}
+
+/**
+ * PF6 (DF917): `region` (what a cut opened into the waste takes, face frame) without the other
+ * parts' frames, so no tool reaches into another part beyond the design's own cut. `region` itself
+ * when no frame touches it.
+ */
+export function keptFromOthers(
+  port: Region2dPort,
+  region: Region,
+  waste: FrameWaste | undefined,
+): AppResult<Region> {
+  if (waste === undefined || waste.others.length === 0) return Ok(region)
+  let out = region
+  for (const r of waste.others) {
+    const d = port.difference(out, faceRectangle(r))
+    if (d.isErr()) return d
+    out = d.unwrap()
+  }
+  return Ok(out)
+}
+
+/** Whether a frame of `others` comes within `reach` of rectangle `face` (face frame, mm). */
+export function othersNear(face: FaceRect, others: readonly FaceRect[], reach: number): boolean {
+  const [x0, y0] = face.at ?? [0, 0]
+  const x1 = x0 + face.length
+  const y1 = y0 + face.width
+  return others.some((o) => {
+    const [a0, b0] = o.at ?? [0, 0]
+    return (
+      a0 < x1 + reach && a0 + o.length > x0 - reach && b0 < y1 + reach && b0 + o.width > y0 - reach
+    )
+  })
 }

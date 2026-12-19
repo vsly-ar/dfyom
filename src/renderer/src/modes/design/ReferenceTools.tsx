@@ -14,6 +14,7 @@
 import { useEffect, useId, useMemo, useState } from 'react'
 import { STOCK_FACE, faceFrame, type Direction } from '../../../../core/geometry/face'
 import { setupDirection } from '../../../../core/plan/setups'
+import { plansPart } from '../../../../core/plan/plan-parts'
 import { Quantity } from '../../../../core/quantity/quantity'
 import type { QuantityDTO } from '../../../../core/quantity/quantity.dto'
 import type { ReferenceDTO } from '../../../../core/design/reference.dto'
@@ -72,7 +73,7 @@ export interface SetupFace {
 /** The setups of the plans of `part`, in plan then machining order. */
 export function partSetups(part: DesignPart): SetupFace[] {
   return Object.values(part.doc.plans ?? {}).flatMap((p) =>
-    p.design.partId !== part.dto.id
+    !plansPart(p, part.dto.id)
       ? []
       : p.setups.map((x) => ({
           id: x.id,

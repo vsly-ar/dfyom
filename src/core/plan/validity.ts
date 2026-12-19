@@ -21,6 +21,7 @@ import type { ProjectDoc } from '../project/document'
 import type { PlanDTO } from './plan.dto'
 import { partStockChanged, replaceStockCopy } from './stock-copy'
 import { reresolveCopy } from './workholding/devices'
+import { currentMerged } from './plan-parts'
 
 export { sameValue } from './same-value'
 
@@ -161,9 +162,13 @@ export function rebuildBlocker(
   doc: ProjectDoc,
   port?: Region2dPort,
 ): Blocker | undefined {
-  const record = Object.hasOwn(doc.parts, plan.design.partId)
-    ? doc.parts[plan.design.partId]
-    : undefined
+  // PF6: a plan of several parts rebuilds their merged part
+  const record =
+    plan.design.parts !== undefined
+      ? currentMerged(plan, doc)
+      : Object.hasOwn(doc.parts, plan.design.partId)
+        ? doc.parts[plan.design.partId]
+        : undefined
   if (record === undefined) return undefined
   // DF106: the rebuild takes the enabled part (items disabled in the design or plan left out)
   const part = enabledPart(enabledPart(record), plan.disabled ?? [])
