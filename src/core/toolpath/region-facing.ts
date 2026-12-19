@@ -150,14 +150,16 @@ export function generateRegionFacing(
           : p[1] >= stock.width + R + EPSILON
             ? 'v1'
             : undefined
-  // PF3: a tool position past the part frame but over the stock (in the waste); never without one
+  // PF3: a tool position whose disc reaches past the part frame over the stock (into the waste);
+  // never without one. DF913: the disc, not the centre: with a stepover over the radius the rows'
+  // ends stop inside the frame (DF176), and a link there still sweeps the waste by its edge
   const inWaste = (p: Vec2): boolean =>
     input.part !== undefined &&
     offStock(p) === undefined &&
-    (p[0] < pf.u0 - EPSILON ||
-      p[0] > pf.u1 + EPSILON ||
-      p[1] < pf.v0 - EPSILON ||
-      p[1] > pf.v1 + EPSILON)
+    (p[0] - R < pf.u0 - EPSILON ||
+      p[0] + R > pf.u1 + EPSILON ||
+      p[1] - R < pf.v0 - EPSILON ||
+      p[1] + R > pf.v1 + EPSILON)
   // the cuts of a level in order: each row's spans in the row's direction; a span too short to
   // ramp along with both ends over the stock is left to the boundary pass, which runs over it
   const cuts: { v: number; from: number; to: number }[] = []
@@ -252,8 +254,8 @@ export function generateRegionFacing(
         const out = xy(prev!.to > prev!.from ? 1 : -1, 0)
         b.seg({ seg: uTurn(last!, from, out), z0: z, z1: z }, cutting.feedRate, 'link')
       } else if (linked)
-        // PF3: a link along the rows' ends in the waste cuts it (the waste is material, the band
-        // is the operation's): a cut, as the rows are
+        // PF3: a link along the rows' ends that reaches the waste cuts it (the waste is material,
+        // the band is the operation's): a cut, as the rows are
         b.line(at(from, z), cutting.feedRate, inWaste(last!) || inWaste(from) ? 'cut' : 'link')
       else {
         if (last !== undefined) b.rapid(at(last, retract), 'retract')

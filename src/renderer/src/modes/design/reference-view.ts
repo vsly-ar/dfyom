@@ -4,7 +4,8 @@
 // Doc: docs/modes/reference-model.md#display, #placement-math-task-r2
 import {
   exceedsStock,
-  fitPosition,
+  fitAreaOf,
+  fitAreaPosition,
   fitScale,
   ghostMatrix,
   guessUnit,
@@ -164,9 +165,13 @@ export interface FitSettings {
 export function fitPreview(
   bounds: Box,
   p: Placement,
-  stock: StockSize,
+  whole: StockSize,
   f: FitSettings,
+  frame?: { x: number; y: number; length: number; width: number },
 ): { ok: true; placement: Placement } | { ok: false; problem: FitScaleProblem } {
+  // DF912: on a framed part the fit fills the part frame (as the command's)
+  const area = fitAreaOf(whole, frame)
+  const stock = area.size
   if (2 * f.margin >= stock.length || 2 * f.margin >= stock.width)
     return { ok: false, problem: 'marginTooLarge' }
   let scale = p.scale
@@ -176,7 +181,7 @@ export function fitPreview(
     scale = roundScaleDown(k.scale)
   }
   const next = { ...p, scale }
-  const position = fitPosition(placedExtent(bounds, next), stock, f.anchor, f.z, f.margin)
+  const position = fitAreaPosition(placedExtent(bounds, next), area, f.anchor, f.z, f.margin)
   return { ok: true, placement: { ...next, position } }
 }
 

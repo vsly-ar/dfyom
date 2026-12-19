@@ -60,6 +60,7 @@ import {
 import styles from './Design.module.css'
 import { defaultUnit, quantityOf, type DesignPart } from './model'
 import { placeErrors, type FieldError } from './OperationFields'
+import { frameRect } from './part-frame'
 import { isStepFile, useModelImport } from './ModelImportDialog'
 import { useFlatEndMills } from './PatternPresetsDialog'
 import { ReferenceTools } from './ReferenceTools'
@@ -669,19 +670,30 @@ function ReferenceFit({
   useEffect(() => first.current?.focus(), [])
 
   const stock = useMemo(() => stockSizeOf(part), [part])
+  const frame = useMemo(
+    () =>
+      part.loaded === undefined ? undefined : frameRect(part.loaded.part.frame, part.loaded.stock),
+    [part],
+  )
   const placement = useMemo(() => referencePlacement(ref), [ref])
   const marginMm = margin.canonical
   const preview = useMemo(
     () =>
       stock === undefined || placement === undefined
         ? undefined
-        : fitPreview(ref.asset.bounds, placement, stock, {
-            anchor: { u: anchor.u, v: anchor.v },
-            z: height,
-            margin: Math.max(0, marginMm),
-            scaleTo: scaleOn ? axes : null,
-          }),
-    [ref, stock, placement, anchor.u, anchor.v, height, marginMm, scaleOn, axes],
+        : fitPreview(
+            ref.asset.bounds,
+            placement,
+            stock,
+            {
+              anchor: { u: anchor.u, v: anchor.v },
+              z: height,
+              margin: Math.max(0, marginMm),
+              scaleTo: scaleOn ? axes : null,
+            },
+            frame,
+          ),
+    [ref, stock, frame, placement, anchor.u, anchor.v, height, marginMm, scaleOn, axes],
   )
   useEffect(() => {
     setPreview(preview?.ok ? { referenceId: ref.id, placement: preview.placement } : null)

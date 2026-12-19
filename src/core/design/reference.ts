@@ -249,6 +249,43 @@ export function fitPosition(
   }
 }
 
+/**
+ * DF912: what a fit fills: the stock, or on a framed part the part frame (its front-left corner
+ * `at` in stock coordinates, mm; `size` the frame's length and width with the stock's thickness).
+ * The fitted position stays the stock's (the reference is placed on the stock).
+ */
+export interface FitArea {
+  readonly at: readonly [number, number]
+  readonly size: StockSize
+}
+
+/** The fit area of `stock` with the part frame `frame` (stock coordinates, mm; none: the stock). */
+export function fitAreaOf(
+  stock: StockSize,
+  frame: { x: number; y: number; length: number; width: number } | undefined,
+): FitArea {
+  return frame === undefined
+    ? { at: [0, 0], size: stock }
+    : {
+        at: [frame.x, frame.y],
+        size: { length: frame.length, width: frame.width, thickness: stock.thickness },
+      }
+}
+
+/** `fitPosition` in a fit area: the position on its size, moved to its corner. */
+export function fitAreaPosition(
+  extent: Xyz,
+  area: FitArea,
+  anchor: Anchor,
+  z: FitZ,
+  margin = 0,
+): Xyz {
+  const p = fitPosition(extent, area.size, anchor, z, margin)
+  return area.at[0] === 0 && area.at[1] === 0
+    ? p
+    : { x: p.x + area.at[0], y: p.y + area.at[1], z: p.z }
+}
+
 export const FIT_AXES = ['x', 'y', 'z'] as const
 export type FitAxis = (typeof FIT_AXES)[number]
 

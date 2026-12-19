@@ -16,13 +16,12 @@ import type { ReferenceResolver } from '../expression/evaluate'
 import { quantityFromSource } from '../expression/quantity'
 import {
   DIRECTIONS,
-  faceFrame,
   localStock,
   STOCK_FACE,
   type Direction,
   type StockSize,
 } from '../geometry/face'
-import { applyPlacement, unapplyPlacement, type Vec3 } from '../geometry/model'
+import { applyPlacement, unapplyPlacement, type Vec2, type Vec3 } from '../geometry/model'
 import { setupDirection, setupRotation } from '../plan/setups'
 import type { ProjectDoc, UnitSystem } from '../project/document'
 import { setupFrame, type WcsRotation } from '../toolpath/wcs'
@@ -53,6 +52,7 @@ import {
   type SectionFitOptions,
 } from './reference-section'
 import { SurfaceTable } from './surfaces'
+import { partFaceFrame } from './workpiece'
 
 /** Opposite stock face of each direction. */
 const OPPOSITE: Readonly<Record<Direction, Direction>> = {
@@ -179,14 +179,21 @@ export interface ReferenceView {
   readonly wcs?: (p: Vec3) => Vec3
 }
 
+/**
+ * The reference read from the stock face of `direction`. The reference is placed on the stock
+ * (its position is the stock's); DF912: on a framed part every point read from it is in the part
+ * frame's face frame (`shift`, `partFaceShift`), as the positions an operation stores, so an
+ * operation made from it lands on the reference. The `wcs` map and the depths are the stock's.
+ */
 export function referenceView(
   ref: ReferenceDTO,
   placement: Placement,
   stock: StockSize,
   direction: Direction,
   wcsRotation?: WcsRotation,
+  shift: Vec2 = [0, 0],
 ): ReferenceView {
-  const frame = faceFrame(direction, stock)
+  const frame = partFaceFrame(direction, stock, shift)
   const setup = wcsRotation === undefined ? undefined : setupFrame(direction, wcsRotation, stock)
   return {
     ref,

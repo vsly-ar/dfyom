@@ -6,12 +6,8 @@
 // Doc: docs/conventions/ui.md#reference-tools-df60, docs/modes/reference-tools.md#ui
 import { levelTriangles, type MeshLevel } from '../../../../core/design/mesh-levels'
 import type { FittedLoop } from '../../../../core/design/reference-section'
-import {
-  faceFrame,
-  toPartFrame,
-  type Direction,
-  type StockSize,
-} from '../../../../core/geometry/face'
+import { partFaceFrame } from '../../../../core/design/workpiece'
+import { toPartFrame, type Direction, type StockSize } from '../../../../core/geometry/face'
 import type { Vec3 } from '../../../../core/geometry/model'
 import { flattenLoop } from '../../../../core/geometry/prism'
 import type { ReferenceOverlayView } from '../../viewport/ReferenceOverlay'
@@ -52,6 +48,11 @@ export function fittedSegments(loops: readonly FittedLoop[] | undefined): Float3
 export interface ReferenceOverlayState {
   readonly referenceId: string
   readonly direction: Direction
+  /**
+   * DF912: the part frame's face shift (workpiece.ts `partFaceShift`, mm): the loops and holes
+   * are in the part's face frame; absent: none (no frame).
+   */
+  readonly shift?: readonly [number, number]
   /** Below the face (mm). */
   readonly depth: number
   /** The fitted loops shown in the list (face frame), or null while none were read. */
@@ -83,7 +84,7 @@ export function overlayView(
     readonly faceMatrix: readonly number[]
   },
 ): ReferenceOverlayView {
-  const frame = faceFrame(state.direction, stock)
+  const frame = partFaceFrame(state.direction, stock, state.shift ?? [0, 0])
   const w = -state.depth
   const at = (u: number, v: number): Vec3 => toPartFrame(frame, [u, v, w])
   const lines: number[] = []

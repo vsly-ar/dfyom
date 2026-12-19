@@ -87,6 +87,7 @@ import {
 } from './reference-find'
 import type { FittedLoop } from './reference-section'
 import { sectionShapes } from './section-shapes'
+import { partFaceShift } from './workpiece'
 import { chainBounds, type ArcElement } from '../geometry/2d/model'
 import { SvgImportReportSchema } from '../import/svg/task'
 import { DxfImportReportSchema } from '../import/dxf/task'
@@ -1049,7 +1050,16 @@ const shapeImport = defineCommand({
         width: l.stock.width.canonical,
         thickness: l.stock.thickness.canonical,
       }
-      const view = referenceView(ref.unwrap(), p.unwrap(), stock, face.unwrap().direction)
+      const direction = face.unwrap().direction
+      // DF912: read in the part frame's face frame, so `placeAt` is where an operation stores it
+      const view = referenceView(
+        ref.unwrap(),
+        p.unwrap(),
+        stock,
+        direction,
+        undefined,
+        partFaceShift(l, direction),
+      )
       const fit = fitOptions({ tolerance: from.tolerance })
       const found = await fittedSection(ctx, view, depth.unwrap(), fit, where)
       if (found.isErr()) return found
