@@ -80,6 +80,8 @@ export const ALWAYS_LISTED_AREAS = ['history', 'job'] as const
  * without `type`, descriptions the primer says).
  * Headroom 6: 119,989 → 114,708 for 162 tools (the listing form without implied types, no hints at
  * the MCP default, descriptions the primer says; DF602's hole texts restored).
+ * PF0 (proposal-stock-and-part.md#room-pf0): 119,961 → 119,273 (workholding items in the full
+ * schema, the heatsink recipe in the primer).
  * Raise it deliberately.
  */
 export const TOOLS_LIST_BUDGET_CHARS = 120_000

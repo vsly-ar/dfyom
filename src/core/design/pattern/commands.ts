@@ -111,9 +111,10 @@ const spec: FeatureCommandSpec<typeof params, Pattern> = {
   ...patternSpec,
   params,
   required: [],
-  // the heatsink recipe (pattern-presets.md § Agent API, Q210: no preset argument)
+  // the heatsink recipe is in the primer (pattern-presets.md § Agent API, Q210: no preset
+  // argument; PF0 moved it out of tools/list)
   addSummary:
-    'Add a pattern feature and its operations at the end of the part. Heatsink fins: rectangle cell (length = face, width = slot, rotation 90°), square lattice, gap = fin, margin [wall, 0]; pins: pin cell (square/circle), square or staggered lattice, gap = channel, margin 0, invert; radial fins: slot cell, radial, radius = mid-slot.',
+    'Add a pattern feature and its operations at the end of the part (heatsinks: the primer).',
   addParams: { reliefs: RELIEFS_LISTED.other },
   // listed as sketches: the full args are add's (tools/list budget, P2)
   updateParams: {

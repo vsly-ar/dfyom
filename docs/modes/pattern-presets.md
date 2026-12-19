@@ -92,7 +92,7 @@ Follows [ui.md § Pattern inspector (P1)](../conventions/ui.md#pattern-inspector
 `tools/list` was at **118,418 of 120,000** chars (118,539 after DF135 C1); after H1 it is **118,810** (margin pair +0.07 K, the recipe sentence +0.2 K); after H2 **118,895** (the pin recipe, +85). Presets stay UI only (as Q125's): an agent sets the fields, which are few for a heatsink.
 
 - `design.pattern.add` / `.update`: `margin` also takes `[u, v]` (≈ +0.05 K); `lattice` gains `radial`, with optional `count` and `radius` (≈ +0.15 K). Estimate **≈ 118.6 K**.
-- The heatsink recipe (slot cell, `gap` = fin, `margin: [wall, 0]`; pins = `invert`) goes into the existing `design_pattern_add` description in one sentence, inside the estimate.
+- The heatsink recipe (slot cell, `gap` = fin, `margin: [wall, 0]`; pins = `invert`) goes into the existing `design_pattern_add` description in one sentence, inside the estimate. Since PF0 ([proposal-stock-and-part.md](../plans/proposal-stock-and-part.md#agent-api), room in `tools/list`) the sentence is in the agent primer and the description points there.
 - `dfm.patternTallWeb` comes back in `warnings` with the measured ratio and the suggested depth; `dryRun: true` (built on patterns since P2) lets an agent try a fin thickness without changing the part.
 
 ## Testing

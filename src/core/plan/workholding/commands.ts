@@ -118,8 +118,15 @@ const PARAMS: Readonly<Record<WorkholdingKind, readonly string[]>> = {
 }
 const ALL_PARAMS = [...new Set(Object.values(PARAMS).flat())]
 
+/**
+ * The items' full help: `dfyom://schema/plan.workholding.set` serves it; `tools/list` lists the
+ * shorter ITEMS_LISTED (PF0, proposal-stock-and-part.md#agent-api, llm-api.md#schemas).
+ */
 const ITEMS_HELP =
   'Whole list (replaces it), setup frame. toeClamp: edge (uMin left, uMax right, vMin front, vMax back), at (centre along edge, default middle), width 30, grip 10 (onto stock), reach 50 (past edge), top 25 (above Z0). vise: axis u|v (jaws close along it), protrusion 5 (stock above jaws), jawLength 150, jawThickness 20, soft. screw: center [x, y] or hole (bed hole label; bed bolt size, top derived), headDiameter 8, top 0. block: center, length, width, rotation 0, bottom (default table), top. base: type spoilboard|fixturePlate. surface: type tape|vacuum|glue, holds pieces cut free. With id: kind and omitted parameters kept. libraryItemId: place that library device (its sizes; a differing size detaches).'
+
+const ITEMS_LISTED =
+  "Whole list (replaces it), setup frame; each kind's fields, meanings, defaults: dfyom://schema/plan.workholding.set (refusals name them). With id: kind and omitted parameters kept. libraryItemId: place that library device (its sizes; a differing size detaches)."
 
 /** The parsed item, or issues at `items.<n>.<param>`. */
 function parseItem(
@@ -441,6 +448,9 @@ export const workholdingSet = defineCommand({
     "Set a setup's workholding (clamps, vise, screws, blocks, base, tape): obstacles toolpaths avoid and every move is checked against; clearance height follows.",
   title: () => 'Set workholding',
   machine: false,
+  listedArgs: {
+    items: z.array(WorkholdingItemArgSchema).max(64).optional().describe(ITEMS_LISTED),
+  },
   args: z.object({
     planId: PlanIdSchema,
     setupId: PlanRecordIdSchema,
