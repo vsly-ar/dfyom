@@ -3,8 +3,8 @@
 // mill and finished by a Ø 3. SV2: the tool change marked on the scrubber, PageDown/PageUp jump
 // between the marks, the Setup scope. SV3: the panel's Tool and Pass rows, a click seeks. SV4: a
 // Show switch hides the stock. SV5: Raw; the 3D view's Stock cut so far. With
-// DFYOM_REVIEW_DIR=<dir> each capture test writes one capture (1280 × 800; hidden windows take
-// one screenshot per launch); without it they are skipped.
+// DFYOM_REVIEW_DIR=<dir> each capture test writes one capture (1280 × 800); without it they are
+// skipped.
 // Doc: docs/plans/proposal-plan-simulation.md#implementation
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'

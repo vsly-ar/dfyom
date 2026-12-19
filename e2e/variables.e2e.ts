@@ -3,8 +3,8 @@
 // formula variable `lid_gap = wall / 10` shows its result. The pocket's Depth offers `wall` while
 // a name is typed and takes it; the row then counts 2 uses (the depth and lid_gap), and wall = 4 mm
 // deepens the pocket in one undo step. Delete is disabled while used. With DFYOM_SHOTS=<dir>:
-// <dir>/variables-{group,autocomplete}-{light,dark}.png, one per run (DFYOM_SHOTS_ONLY=<name>-<theme>;
-// an autocomplete run ends at its capture). Windows stay hidden (fixture).
+// <dir>/variables-{group,autocomplete}-{light,dark}.png (DFYOM_SHOTS_ONLY=<name>-<theme>: that
+// one alone). Windows stay hidden (fixture).
 // Doc: docs/modes/variables.md, docs/conventions/testing.md#end-to-end
 import type { Locator, Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
@@ -24,7 +24,7 @@ const SHOTS = process.env['DFYOM_SHOTS']
 
 /**
  * Both themes of the page, the window kept hidden. `DFYOM_SHOTS_ONLY=<name>-<theme>` takes that
- * one alone: a hidden window paints only once, so one run per capture.
+ * one alone.
  */
 async function shots(page: Page, name: string): Promise<void> {
   if (SHOTS === undefined) return
@@ -133,8 +133,6 @@ test('variables: add, rename and set one in Design; a pocket depth follows it @d
   const option = page.getByRole('option', { name: /wall/ })
   await expect(option).toBeVisible()
   await shots(page, 'autocomplete')
-  // a hidden window paints only once after a capture: later clicks would wait for it forever
-  if (process.env['DFYOM_SHOTS_ONLY']?.startsWith('autocomplete-') === true) return
   await option.click()
   await expect(depth).toHaveValue('wall')
   await depth.press('Enter')

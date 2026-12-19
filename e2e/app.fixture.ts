@@ -1,7 +1,7 @@
 // Launches the built app (out/main/index.js, or a packaged app: DFYOM_E2E_APP) isolated from the
 // developer's app data.
 // Doc: docs/conventions/testing.md#end-to-end
-import { cp, mkdtemp, realpath, rm } from 'node:fs/promises'
+import { cp, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -70,6 +70,7 @@ export async function launchApp(
   const watch = (page: Page) => {
     if (watched.has(page)) return
     watched.add(page)
+    appOf.set(page, app)
     page.on('console', (m) => {
       if (m.type() === 'error') rendererErrors.push(`${page.url()}: ${m.text()}`)
     })
@@ -80,6 +81,38 @@ export async function launchApp(
   await stubMessageBoxes(app)
   if (TRACE) await app.context().tracing.start({ screenshots: true, snapshots: true })
   return { app, rendererErrors }
+}
+
+/** The app each window belongs to (`elementShot` captures through it). */
+const appOf = new WeakMap<Page, ElectronApplication>()
+
+/**
+ * A PNG of `target`'s box, through Electron's `webContents.capturePage`, written to `path` if
+ * given. Use it instead of `locator.screenshot()` (or `page.screenshot({ clip })`): hidden windows
+ * draw off screen (hardening DF901), and there a clipped DevTools capture leaves the 3D view's
+ * WebGL canvas out, and blank in later captures until it draws again. A full `page.screenshot()`
+ * is fine. Doc: docs/conventions/testing.md#app-playwright-for-electron
+ */
+export async function elementShot(target: Locator, opts: { path?: string } = {}): Promise<Buffer> {
+  const page = target.page()
+  const app = appOf.get(page)
+  if (app === undefined) throw new Error('elementShot: the page is not an app window')
+  await target.scrollIntoViewIfNeeded()
+  const box = await target.boundingBox()
+  if (box === null) throw new Error('elementShot: the target has no box')
+  const win = await app.browserWindow(page)
+  const png = await win.evaluate(async (w, b) => {
+    const rect = {
+      x: Math.round(b.x),
+      y: Math.round(b.y),
+      width: Math.round(b.width),
+      height: Math.round(b.height),
+    }
+    return (await w.webContents.capturePage(rect)).toPNG().toString('base64')
+  }, box)
+  const buffer = Buffer.from(png, 'base64')
+  if (opts.path !== undefined) await writeFile(opts.path, buffer)
+  return buffer
 }
 
 /** What the stubbed native message boxes were asked (main process global, see stubMessageBoxes). */

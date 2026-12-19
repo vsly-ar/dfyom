@@ -4,7 +4,7 @@
 // Docs: docs/modes/design.md#facing-region-hardening-df145
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, test } from './app.fixture'
+import { elementShot, expect, test } from './app.fixture'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
   const r = await page.evaluate(
@@ -47,7 +47,7 @@ test('Facing region: a 22 mm band along the front edge, from the inspector (DF14
   await expect(inspector.getByRole('heading', { name: 'Facing 1' })).toBeVisible()
   await expect(inspector.getByRole('radio', { name: 'Whole face' })).toBeChecked()
   await page.waitForTimeout(500)
-  const before = await viewport.screenshot()
+  const before = await elementShot(viewport)
 
   await inspector.getByRole('radio', { name: 'Band' }).click()
   const width = inspector.getByLabel('Width', { exact: true }).and(inspector.locator('input'))
@@ -66,5 +66,5 @@ test('Facing region: a 22 mm band along the front edge, from the inspector (DF14
   })
   // the band's inner side and dashed open sides replace the whole face's outline
   await page.waitForTimeout(500)
-  expect(Buffer.compare(await viewport.screenshot(), before)).not.toBe(0)
+  expect(Buffer.compare(await elementShot(viewport), before)).not.toBe(0)
 })
