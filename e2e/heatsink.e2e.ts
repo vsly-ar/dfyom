@@ -17,7 +17,7 @@ import { mkdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
 import type { PreloadApi } from '../src/shared/preload-api'
-import { expect, test } from './app.fixture'
+import { expect, test, wholeStockPart } from './app.fixture'
 
 const SHOTS = process.env['DFYOM_HEATSINK_DIR'] ?? process.env['DFYOM_H1_DIR']
 
@@ -97,6 +97,7 @@ test('heatsink: straight fins through the Presets dialog @design', async ({ dfyo
   await setField(setup, 'Length (X)', '40')
   await setField(setup, 'Width (Y)', '40')
   await setField(setup, 'Thickness (Z)', '14')
+  await wholeStockPart(stock)
   await stock.getByRole('button', { name: 'Create part' }).click()
   await expect(stock).toBeHidden()
   await navigator.getByRole('button', { name: 'Add', exact: true }).click()
@@ -182,6 +183,7 @@ test('heatsink: square pin fins through the Presets dialog (H2) @design', async 
   await setField(setup, 'Length (X)', '40')
   await setField(setup, 'Width (Y)', '40')
   await setField(setup, 'Thickness (Z)', '14')
+  await wholeStockPart(stock)
   await stock.getByRole('button', { name: 'Create part' }).click()
   await expect(stock).toBeHidden()
   await navigator.getByRole('button', { name: 'Add', exact: true }).click()
@@ -274,6 +276,7 @@ test('heatsink: radial fins on a round part through the Presets dialog (H3) @des
   await setField(setup, 'Length (X)', '80')
   await setField(setup, 'Width (Y)', '80')
   await setField(setup, 'Thickness (Z)', '12')
+  await wholeStockPart(stock)
   await stock.getByRole('button', { name: 'Create part' }).click()
   await expect(stock).toBeHidden()
   const parts = await call('design.part.list', {})

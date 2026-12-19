@@ -10,7 +10,7 @@ import { mkdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, makeClones, test } from './app.fixture'
+import { expect, makeClones, test, wholeStockPart } from './app.fixture'
 
 const SHOTS = process.env['DFYOM_DF240_DIR']
 
@@ -85,6 +85,7 @@ test('clones UX: an empty draft made on leaving, source-named rows with its icon
   await setField(setup, 'Length (X)', '100')
   await setField(setup, 'Width (Y)', '60')
   await setField(setup, 'Thickness (Z)', '12')
+  await wholeStockPart(stock)
   await stock.getByRole('button', { name: 'Create part' }).click()
   await expect(stock).toBeHidden()
   const addPocket = async (n: number, y: string) => {
@@ -188,6 +189,7 @@ test('QoL 2026-12-12: a hole from the last one, Make Clones ▸ Corners, Add edg
   await setField(setup, 'Length (X)', '200')
   await setField(setup, 'Width (Y)', '150')
   await setField(setup, 'Thickness (Z)', '12')
+  await wholeStockPart(stock)
   await stock.getByRole('button', { name: 'Create part' }).click()
   await expect(stock).toBeHidden()
   const partId = (await bridgeCall<{ parts: { id: string }[] }>(page, 'design.part.list')).parts[0]!

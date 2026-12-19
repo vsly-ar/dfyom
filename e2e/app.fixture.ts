@@ -288,6 +288,29 @@ export async function openPartSetup(page: Page, name: 'Stock' | 'Shapes'): Promi
   return dialog
 }
 
+/**
+ * Makes the Stock dialog's part the whole stock (no part frame), as every part was before stock
+ * and part PF2: a new part otherwise starts 5 mm in from each side. Call it in the dialog's form
+ * after the stock's sizes are set, before Create part. Specs written for a part that is its stock
+ * (stored positions = stock positions, goldens of files without a frame) use it.
+ * Doc: docs/plans/proposal-stock-and-part.md#implementation-pf2
+ */
+export async function wholeStockPart(form: Locator): Promise<void> {
+  for (const [stock, part] of [
+    ['Length (X)', 'Part length (X)'],
+    ['Width (Y)', 'Part width (Y)'],
+  ] as const) {
+    const size = await form
+      .getByLabel(stock, { exact: true })
+      .and(form.locator('input'))
+      .inputValue()
+    const field = form.getByLabel(part, { exact: true }).and(form.locator('input'))
+    await field.fill(size)
+    await field.press('Enter')
+    await field.blur()
+  }
+}
+
 /** The Shape Editor windows open now (window kind `shapes`), oldest first. */
 export async function shapeEditorWindows(app: ElectronApplication): Promise<Page[]> {
   const found: Page[] = []
