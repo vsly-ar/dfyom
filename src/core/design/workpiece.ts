@@ -7,11 +7,20 @@
  * toolpaths and programs stay byte-identical.
  * Doc: docs/plans/proposal-stock-and-part.md#implementation-pf1
  */
+import { None } from '../../shared/result'
 import { Rational } from '../quantity/rational'
 import { Quantity } from '../quantity/quantity'
 import { Stock } from '../library/stock'
 import { DIRECTION, type Direction } from '../geometry/face'
-import type { Operation, Part, PartFrame, Point, Shape } from './operation'
+import type { FaceRect } from '../geometry/open-sides'
+import {
+  CENTRE_ANCHOR,
+  type Operation,
+  type Part,
+  type PartFrame,
+  type Point,
+  type Shape,
+} from './operation'
 import { frameBoxOf, SurfaceTable } from './surfaces'
 
 /** The frame in stock coordinates (exact mm): its front-left corner and its size. */
@@ -49,6 +58,28 @@ export function faceShift(direction: Direction, box: FrameBox, stock: Stock): [R
     return a[i]! > 0 ? dMin[i]! : dMax[i]!.neg()
   }
   return [along(u), along(v)]
+}
+
+/**
+ * PF3: the part frame's rectangle in the face frame of `direction` (mm), where its sides are
+ * open into the waste (docs/plans/proposal-stock-and-part.md#implementation-pf3). Only the top
+ * and the bottom have one (the frame spans the thickness, PFQ1: on a side face the part's sides
+ * are inside the stock); undefined without a frame or when the frame is the whole stock.
+ */
+export function partFace(
+  frame: PartFrame | undefined,
+  stock: Stock,
+  direction: Direction,
+): FaceRect | undefined {
+  if (frame === undefined || (direction !== '+z' && direction !== '-z')) return undefined
+  const box = frameBox(frame, stock)
+  if (isWholeStock(box, stock)) return undefined
+  const [du, dv] = faceShift(direction, box, stock)
+  return {
+    at: [du.toNumber(), dv.toNumber()],
+    length: box.length.toNumber(),
+    width: box.width.toNumber(),
+  }
 }
 
 /** A stock-sized block the size of the frame (its thickness the stock's): what features fill. */
@@ -137,6 +168,47 @@ function shiftOperation(op: Operation, d: readonly [Rational, Rational]): Operat
 
 const memo = new WeakMap<Part, WeakMap<Stock, Part>>()
 
+/** `like`'s kind, unit and tolerance at the exact value `exact` (display source: the number). */
+function lengthAt(like: Quantity, exact: Rational): Quantity {
+  return Quantity.create({
+    kind: like.kind,
+    source: like.source,
+    defaultUnit: like.defaultUnit,
+    exact,
+    tolerance: like.tolerance,
+  }).unwrap()
+}
+
+/**
+ * PF3: a whole-face facing of the stock's top or bottom on a framed part faces the part frame
+ * (its region the frame's rectangle, in stock coordinates of the face): the waste stays at the
+ * stock's height, and the toolpath runs its overshoot past the frame into the waste (open sides
+ * at the frame). A sloped facing keeps the whole face.
+ */
+function frameFacing(
+  op: Extract<Operation, { kind: 'facing' }>,
+  frame: PartFrame,
+  box: FrameBox,
+  stock: Stock,
+  direction: Direction,
+): Operation {
+  const [du, dv] = faceShift(direction, box, stock)
+  const half = Rational.create(1n, 2n).unwrap()
+  const shape: Shape = {
+    kind: 'rectangle',
+    center: [
+      lengthAt(frame.size[0], du.add(box.length.mul(half))),
+      lengthAt(frame.size[1], dv.add(box.width.mul(half))),
+    ],
+    anchor: CENTRE_ANCHOR,
+    length: lengthAt(frame.size[0], box.length),
+    width: lengthAt(frame.size[1], box.width),
+    cornerRadius: lengthAt(frame.size[0], Rational.ZERO),
+    rotation: None,
+  }
+  return { ...op, region: { kind: 'shape', shape } }
+}
+
 /**
  * The workpiece view of a part: its operations in stock coordinates, no frame. A part without a
  * frame is returned as it is. An operation on a user plane keeps its position: a plane is a
@@ -159,6 +231,14 @@ export function workpiecePart(part: Part, stock: Stock): Part {
     if (e.isNone()) return op
     const entry = e.unwrap()
     if (entry.plane !== undefined) return op
+    if (
+      op.kind === 'facing' &&
+      op.region === undefined &&
+      op.slope === undefined &&
+      (op.on === 'stock.top' || op.on === 'stock.bottom') &&
+      !isWholeStock(box, stock)
+    )
+      return frameFacing(op, part.frame!, box, stock, entry.direction)
     return shiftOperation(op, shiftOf(entry.direction))
   })
   const { frame: _frame, ...rest } = part

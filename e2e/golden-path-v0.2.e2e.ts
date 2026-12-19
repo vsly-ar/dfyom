@@ -28,6 +28,7 @@ import {
   revealField,
   samePiece,
   test,
+  wholeStockPart,
   zeroXyz,
 } from './app.fixture'
 import { chooseCut } from './run-start'
@@ -142,6 +143,9 @@ test('v0.2 golden path through the UI: reference, faces, setups, export and run 
   await setup.getByRole('textbox', { name: 'Material name' }).fill('Walnut')
   await setup.getByRole('combobox', { name: 'Material class' }).click()
   await page.getByRole('option', { name: 'Hardwood' }).click()
+  // the enclosure is placed on the whole board (its reference fills the stock; PF3: a framed part
+  // would face only the frame)
+  await wholeStockPart(page.getByRole('dialog', { name: 'Stock' }))
   await page
     .getByRole('dialog', { name: 'Stock' })
     .getByRole('button', { name: 'Create part' })

@@ -57,6 +57,8 @@ describe('overlays of a framed part (PF2)', () => {
     const plain = SurfaceTable.build(wp.operations, loaded.stock, wp.shapes, wp.planes)
     for (const [i, op] of loaded.part.operations.entries()) {
       const ref = wp.operations[i]!
+      // PF3: the whole facing faces the frame (the workpiece's is a region facing): below
+      if (i === 0) continue
       const ctx = { port: region2d, shapes: loaded.part.shapes }
       expect(round(operationOutline(op, loaded.stock, part.table!, ctx))).toEqual(
         round(operationOutline(ref, loaded.stock, plain, ctx)),
@@ -81,14 +83,17 @@ describe('overlays of a framed part (PF2)', () => {
     expect(cx).toBeCloseTo(37)
   })
 
-  it('keeps what is the stock on the stock: whole and band facings, stock edges', async () => {
+  it('keeps what is the stock on the stock: band facings, stock edges; faces the frame', async () => {
     const s = await framed({ size: ['70', '40'], at: ['12', '9'] })
     const part = designPart(s.d.doc)!
     const loaded = part.loaded!
     const [whole, band] = loaded.part.operations
+    // PF3: the whole-face facing of the top faces the part frame, x 12…82, y 9…49
     const wholeLoop = operationOutline(whole!, loaded.stock, part.table!)[0]!
-    expect(Math.min(...wholeLoop.map((p) => p[0]))).toBeCloseTo(0)
-    expect(Math.max(...wholeLoop.map((p) => p[0]))).toBeCloseTo(100)
+    expect(Math.min(...wholeLoop.map((p) => p[0]))).toBeCloseTo(12)
+    expect(Math.max(...wholeLoop.map((p) => p[0]))).toBeCloseTo(82)
+    expect(Math.min(...wholeLoop.map((p) => p[1]))).toBeCloseTo(9)
+    expect(Math.max(...wholeLoop.map((p) => p[1]))).toBeCloseTo(49)
     // the band's inner side: 8 mm in from the stock's front edge, not the frame's
     const bandLoop = operationOutline(band!, loaded.stock, part.table!)[0]!
     expect(bandLoop.every((p) => Math.abs(p[1] - 8) < 1e-9)).toBe(true)

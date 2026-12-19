@@ -23,6 +23,7 @@ import { cutTop, levels } from '../common'
 import { keepOutRegion } from '../keep-out'
 import type { GeneratorRequest } from '../request'
 import { floorCutting, milling, single, type RequestContext } from './context'
+import { openFaceFor, openFaceOf, wasteBand } from './waste'
 import { floorOf, paramsOf, wallsOf } from './params'
 import { flatAgainstTruth, slopedOf, slopeRoughRequest } from './slope'
 
@@ -81,7 +82,7 @@ function pocketOf(
   pass: PassOfType<'clear'>,
   passes: readonly DerivedPass[],
 ): AppResult<GeneratorRequest> {
-  const { input, region2d, stock, wcs, turned, tool, base, band, material } = ctx
+  const { input, region2d, stock, wcs, turned, tool, base, band } = ctx
   const params = paramsOf(pass, 'pocket', ctx.id).andThen((s) =>
     wallsOf(passes, ctx.id).map((w) => ({ s, w })),
   )
@@ -167,14 +168,40 @@ function pocketOf(
               }),
         }
         // open sides (DF61): a pocket reaching the stock edge is cut as its open region, so the
-        // tool runs past the edge there
+        // tool runs past the edge there; PF3: on a framed part's top or bottom, past the part
+        // frame into the waste (the reach band), unless what holds the part is below its floor.
+        // The waste stands at the stock face: a pocket on a floor (a faced top) opened into it is
+        // cut from the stock face (`lifted`; its levels over the floor cut air), not with rest
+        // machining (its floor depth is the pocket's own)
+        const deepest = placed.onZ - placed.depth
+        const asked = openFaceOf(
+          ctx.waste,
+          stock,
+          rest.restAfter === undefined ? 0 : placed.onZ,
+          deepest,
+          band,
+          input.material?.partial !== undefined,
+        )
+        const opened =
+          region2d === undefined ? asked : openFaceFor(region2d, placed.region, asked, stock)
+        const face = opened.face
         const open =
           region2d !== undefined &&
           placed.region.pieces.length > 0 &&
-          opensStock(region2d, placed.region, stock)
+          opensStock(region2d, placed.region, face)
+        const lifted =
+          open && opened.waste && placed.onZ < 0 ? { ...placed, onZ: 0, depth: -deepest } : placed
+        // PF3: the waste stands at the stock face: a pocket opened into it starts there
+        const material =
+          open && opened.waste
+            ? (() => {
+                const b = wasteBand(band)
+                return Object.keys(b).length === 0 ? {} : { material: b }
+              })()
+            : ctx.material
         // WH-D: the clearing goes around the workholding (no partial-cover split then)
         if (region2d !== undefined && input.keepOut !== undefined) {
-          const whole = open ? openRegion(region2d, placed.region, stock, reach) : Ok(placed.region)
+          const whole = open ? openRegion(region2d, placed.region, face, reach) : Ok(placed.region)
           const kept = whole.andThen((r) =>
             keepOutRegion(region2d, r, input.keepOut!, placed.onZ - placed.depth, wcs),
           )
@@ -190,7 +217,7 @@ function pocketOf(
                   ...base,
                   ...material,
                   cutting: c,
-                  operation: { ...placed, region: around.region, ...rest },
+                  operation: { ...lifted, region: around.region, ...rest },
                   strategy,
                 },
               ],
@@ -210,9 +237,9 @@ function pocketOf(
           : strategy
         const partial = input.material?.partial
         if (region2d !== undefined && (open || partial !== undefined))
-          return (open ? openRegion(region2d, placed.region, stock, reach) : Ok(placed.region)).map(
+          return (open ? openRegion(region2d, placed.region, face, reach) : Ok(placed.region)).map(
             (region): GeneratorRequest => {
-              const whole = { ...placed, region, ...rest }
+              const whole = { ...lifted, region, ...rest }
               // partly cleared (DF61 follow-up): the uncovered part down to the cleared level,
               // then the whole region from there; no split when it could skip material. DF246: a
               // recut pocket whose added material lies within the walls' allowance has nothing for
