@@ -29,8 +29,9 @@
    pad began below the fold): the Jog section sticks to the panel's bottom edge while the sections
    above it scroll under it, on the panel's background with a hairline above; scrolled to the end
    it sits in its place, the safety panels after it. It never moves when they come and go (DF34):
-   content added after it leaves a pinned section where it is */
-.panel > [data-run-jog] {
+   content added after it leaves a pinned section where it is. U9: only while connected
+   (`data-pinned`): disconnected the pad is disabled and, pinned, covered the Connect button */
+.panel > [data-run-jog][data-pinned] {
   position: sticky;
   bottom: 0;
   z-index: 2;

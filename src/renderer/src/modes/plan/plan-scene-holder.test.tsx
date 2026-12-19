@@ -4,7 +4,8 @@
 // ER11 holder). With the tool's 25 mm stickout the ghost stands at the holder collision's first
 // hit, colliding; with the 36 mm the read-out names, at the stickout reason's move, neutral. None
 // with nothing or the setup selected, and none on a machine without a holder; H6: a tool's own
-// holder draws its nut on a machine without one. DF887: none in the Simulation view, where the
+// holder draws its nut on a machine without one. U9: none under the Drawing, which covers the 3D
+// view. DF887: none in the Simulation view, where the
 // playhead's tool marker is the one tool; SV4: its Show › Holder puts the nut on the marker and
 // the spindle body's stub above it.
 // Doc: docs/modes/tool-holder.md#implementation-h5
@@ -145,13 +146,39 @@ async function holderScene(holder: object | undefined, toolHolder?: object) {
     </ShellProvider>,
   )
   const select = (id: string | null) => act(() => shell.ui.getState().select('plan', id))
-  return { s, planId, setupId: setup.id, opId: op.id, select, generate, user: r.user }
+  // U9: the workbench's Drawing (jsdom's default canvas) covers the 3D view: no ghost there, so
+  // an operation is shown in the 3D view (remembered for the window once chosen)
+  const canvas = () => screen.getByRole('radiogroup', { name: 'Canvas view' })
+  const show = async (view: 'Drawing' | '3D') =>
+    r.user.click(within(await waitFor(canvas)).getByRole('radio', { name: view }))
+  const selectIn3d = async (id: string) => {
+    select(id)
+    await show('3D')
+  }
+  return {
+    s,
+    planId,
+    setupId: setup.id,
+    opId: op.id,
+    select,
+    selectIn3d,
+    show,
+    generate,
+    user: r.user,
+  }
 }
 
 describe('plan scene holder ghost (DF132 H5)', () => {
   it('at the holder collision, red; at the reason move once the stickout clears it', async () => {
-    const { s, planId, setupId, opId, select, generate } = await holderScene({ preset: 'er11' })
-    select(opId)
+    const { s, planId, setupId, opId, select, selectIn3d, show, generate } = await holderScene({
+      preset: 'er11',
+    })
+    await selectIn3d(opId)
+    await waitFor(() => expect(probe.scene?.holder).toBeDefined())
+    // U9: none under the Drawing, which covers the 3D view (its chip showed on the drawing)
+    await show('Drawing')
+    await waitFor(() => expect(probe.scene?.holder).toBeUndefined())
+    await show('3D')
     await waitFor(() => expect(probe.scene?.holder).toBeDefined())
     const hit = probe.scene!.holder!
     expect(hit.colliding).toBe(true)
@@ -184,8 +211,8 @@ describe('plan scene holder ghost (DF132 H5)', () => {
   })
 
   it("a tool's own holder (H6): the ghost on a machine without one, with the tool's nut", async () => {
-    const { opId, select } = await holderScene(undefined, { preset: 'er16' })
-    select(opId)
+    const { opId, selectIn3d } = await holderScene(undefined, { preset: 'er16' })
+    await selectIn3d(opId)
     await waitFor(() => expect(probe.scene?.holder).toBeDefined())
     const ghost = probe.scene!.holder!
     expect(ghost.colliding).toBe(true)
@@ -197,8 +224,8 @@ describe('plan scene holder ghost (DF132 H5)', () => {
   })
 
   it('DF887: none in the Simulation view, the tool marker the one tool; back in 3D', async () => {
-    const { opId, select, user } = await holderScene({ preset: 'er11' })
-    select(opId)
+    const { opId, selectIn3d, user } = await holderScene({ preset: 'er11' })
+    await selectIn3d(opId)
     await waitFor(() => expect(probe.scene?.holder).toBeDefined())
     const canvas = () => screen.getByRole('radiogroup', { name: 'Canvas view' })
     await user.click(within(canvas()).getByRole('radio', { name: 'Simulation' }))

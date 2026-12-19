@@ -238,3 +238,28 @@ button.zValue[data-state='open'] {
 .run[data-pass-of-group]:not(:last-child) {
   border-bottom-color: transparent;
 }
+
+/* U9: the group's first row ("Pocket 1 · Clearing") joins its passes too: no rule between them */
+.run:has(+ .run[data-pass-of-group]) {
+  border-bottom-color: transparent;
+}
+
+/* U9 (decision 29: tight list rows): a pass row is one line, its name the row's text, centred on
+   its move buttons, instead of a tool run's two-line block (45 px a pass) */
+.passRows .run {
+  align-items: center;
+  padding-block: 2px;
+}
+
+.passRows .number {
+  padding-top: 0;
+}
+
+.passRows .ops {
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

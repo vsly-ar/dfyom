@@ -263,8 +263,9 @@ export function SimulationPanel({
             )}
           </Row>
         </InspectorGroup>
-        <ShowGroup />
+        {/* U9: Stock before the long Show list, so its start choice stays in a 900 px window */}
         <StockGroup />
+        <ShowGroup />
         {children}
       </div>
     </div>

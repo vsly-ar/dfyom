@@ -2676,11 +2676,20 @@
   cursor: pointer;
 }
 
-.planeButton[aria-pressed='true'] .importName {
-  text-decoration: underline;
-  text-decoration-color: var(--accent);
-  text-decoration-thickness: 2px;
-  text-underline-offset: 3px;
+/* U9: a selected plane's row reads as a selected operation's (the wash and the accent edge),
+   not the part name's underline */
+[data-plane-row] {
+  border-left: 2px solid transparent;
+  transition: background-color var(--motion-fast) var(--ease-standard);
+}
+
+[data-plane-row]:hover {
+  background: var(--bg-hover);
+}
+
+[data-plane-row]:has(> .planeButton[aria-pressed='true']) {
+  border-left-color: var(--accent);
+  background: var(--accent-subtle);
 }
 
 .planeButton:focus-visible {

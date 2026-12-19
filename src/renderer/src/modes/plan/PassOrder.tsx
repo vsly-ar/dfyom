@@ -163,7 +163,7 @@ export function PassOrder({
     >
       <ol
         ref={attachList}
-        className={`${styles['runs']} ${canMove ? styles['gripped'] : ''} ${reorder.listClass}`}
+        className={`${styles['runs']} ${styles['passRows']} ${canMove ? styles['gripped'] : ''} ${reorder.listClass}`}
         aria-label={m.listLabel(setup.name)}
         {...reorder.listProps}
       >

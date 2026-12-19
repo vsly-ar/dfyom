@@ -2,7 +2,7 @@
 // Dismissed findings on the plan (hardening DF893 PR2, user TG #1055) against the fake bridge
 // bound to a real project runtime: a hard warning's × stores its key on the plan
 // (`plan.update { dismissed }`), it leaves the list and the status bar's count, shows behind
-// "1 dismissed · Show" with Restore, and Restore brings it back. Errors have no ×.
+// the disclosure "1 dismissed" with Restore, and Restore brings it back. Errors have no ×.
 // Doc: docs/conventions/ui.md#warnings-and-dfm, docs/plans/proposal-plan-ui-revamp.md
 import { screen, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
@@ -61,15 +61,12 @@ describe('dismissed findings (DF893 PR2)', () => {
     await waitFor(() => expect(cards().length).toBe(before - 1))
     expect(hard().length).toBe(hardBefore - 1)
     expect(s.plan(planId).dismissed?.length).toBeGreaterThan(0)
-    const collapsed = within(inspector()).getByText(
-      (_, el) => el?.tagName === 'P' && /^1 dismissed · Show$/.test(el.textContent ?? ''),
-    )
-    await r.user.click(within(collapsed).getByRole('button', { name: 'Show' }))
+    await r.user.click(within(inspector()).getByRole('button', { name: '1 dismissed' }))
     const shown = cards().filter((c) => c.dataset['dismissed'] !== undefined)
     expect(shown).toHaveLength(1)
     await r.user.click(within(shown[0]!).getByRole('button', { name: 'Restore' }))
     await waitFor(() => expect(s.plan(planId).dismissed).toBeUndefined())
     await waitFor(() => expect(hard().length).toBe(hardBefore))
-    expect(within(inspector()).queryByText(/dismissed ·/)).toBeNull()
+    expect(within(inspector()).queryByRole('button', { name: /dismissed$/ })).toBeNull()
   })
 })

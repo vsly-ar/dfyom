@@ -13,7 +13,8 @@
 // its operations, lists them on request, and carries one fix for all of them (`group.fix`).
 // Hardening DF893 PR2: with `dismissal` the caller keeps the dismissals (Plan: on the plan, saved,
 // undoable): soft and hard rows whose items carry a `dismissKey` have the ×, and the caller's
-// dismissed items show behind "n dismissed · Show", each with Restore.
+// dismissed items show behind the disclosure "n dismissed" (U9; was "n dismissed · Show"), each
+// with Restore.
 // Doc: docs/conventions/ui.md#warnings-and-dfm, #inventory-v01, #labels-not-sentences-df228
 import { Icon, type IconName } from '../icons/Icon'
 import { Info } from '../info/Info'
@@ -470,16 +471,19 @@ export function WarningList({
         <p className={styles['empty']}>{empty}</p>
       ) : null}
       {hidden.length > 0 ? (
-        <p className={styles['collapsed']}>
-          {labels.dismissed(hidden.length)} ·{' '}
-          <button
-            type="button"
-            className={styles['link']}
-            onClick={() => setShowDismissed((s) => !s)}
-          >
-            {showDismissed ? labels.hide : labels.show}
-          </button>
-        </p>
+        // U9 (decision 29: no link-styled text actions): a disclosure row, as an inspector
+        // group's More row, its chevron turning open
+        <button
+          type="button"
+          className={styles['collapsed']}
+          aria-expanded={showDismissed}
+          onClick={() => setShowDismissed((s) => !s)}
+        >
+          <span className={styles['chevron']} data-open={showDismissed || undefined}>
+            <Icon name="chevron-down" size="sm" />
+          </span>
+          {labels.dismissed(hidden.length)}
+        </button>
       ) : null}
       {note !== undefined ? <p className={styles['note']}>{note}</p> : null}
     </div>

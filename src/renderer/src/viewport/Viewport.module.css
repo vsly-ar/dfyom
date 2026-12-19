@@ -470,7 +470,8 @@ button.cloneMarker:not([aria-disabled='true']):hover .cloneDot {
   position: absolute;
   left: var(--space-3);
   right: var(--space-3);
-  bottom: var(--space-3);
+  /* U9: above a playback bar at the foot (Plan's Simulation sets the lift) */
+  bottom: calc(var(--space-3) + var(--view-bottom-lift, 0px));
   z-index: var(--z-toolbar);
   display: flex;
   flex-wrap: wrap-reverse;

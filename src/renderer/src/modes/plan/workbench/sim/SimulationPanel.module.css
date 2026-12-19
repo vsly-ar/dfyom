@@ -98,6 +98,8 @@
   font-size: var(--text-xs);
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
+  /* U9: "Stickout 31 mm · needs 12.9 mm" breaks before a part, never leaving "mm" alone */
+  text-wrap: pretty;
 }
 
 .meta[data-short] {

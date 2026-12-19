@@ -121,8 +121,8 @@ export function RoughPass({
       onCommit={(q) => onPasses([{ id: pass.id, params: { [key]: q?.source ?? null } }])}
     />
   )
-  return (
-    <div className={styles['roughPass']}>
+  const fields = (
+    <>
       <Field label={w.roughTool} info={w.tips.roughTool}>
         <Select
           aria-label={w.roughTool}
@@ -160,8 +160,16 @@ export function RoughPass({
           }
         />
       </Field>
-      {clearing.length === 0 ? null : (
+    </>
+  )
+  // U9: the pass's own fields first in its group, under the pass's title (not above it)
+  return (
+    <div className={styles['roughPass']}>
+      {clearing.length === 0 ? (
+        fields
+      ) : (
         <StrategyGroup
+          lead={fields}
           plan={plan}
           op={roughOp}
           view={roughView}

@@ -14,6 +14,7 @@ import {
   type PlanSimInput,
   type PlanSimJob,
   type PlanSimToolChange,
+  type PlanSimUnit,
 } from '../../../../../../core/plan/sim/job'
 import type { InProcessStockMesh } from '../../../../../../core/stock/mesh'
 import { applySimTiles, type SimSurfaceData } from '../../../../viewport/sim-surface'
@@ -90,6 +91,24 @@ export interface PlanSimState {
    */
   jump(dir: 1 | -1): void
   setSpeed(speed: SimSpeed): void
+}
+
+/**
+ * The scrubber's pass ticks: where a pass of the scope starts, once per pass (U9: a unit is a
+ * pass of one section, so a setup's drillings, clones and layers ticked every few pixels and hid
+ * the tool-change marks). A unit starts a pass when its operation or pass differs from the scope's
+ * unit before it. Pure.
+ */
+export function passMarks(units: readonly PlanSimUnit[]): number[] {
+  const marks: number[] = []
+  let last: string | undefined
+  for (const u of units) {
+    if (!u.inScope) continue
+    const pass = `${u.planOperationId}\u0000${u.passId ?? ''}`
+    if (pass !== last && u.start > 0 && marks[marks.length - 1] !== u.start) marks.push(u.start)
+    last = pass
+  }
+  return marks
 }
 
 /** SV2: the time `dir` jumps to from `t` over the marks (pass starts, tool changes). Pure. */
@@ -297,9 +316,7 @@ export function createPlanSimStore(
       stopLoop()
       job = j
       id = nextId++
-      const marks = [
-        ...new Set(j.units.filter((u) => u.inScope && u.start > 0).map((u) => u.start)),
-      ]
+      const marks = passMarks(j.units)
       set({
         status: 'laying',
         error: undefined,

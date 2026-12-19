@@ -134,7 +134,7 @@ export function SetupInspector({
       : plan.design.part.planes?.find((p) => p.id === setup.plane)
   // per-setup machine checks carry the setup (plan-v0.2.md#implementation-task-e1)
   const mine = warnings.filter((w) => w.params['setupId'] === setup.id)
-  // DF893 PR2: this setup's dismissed findings, behind "n dismissed · Show"
+  // DF893 PR2: this setup's dismissed findings, behind the disclosure "n dismissed"
   const dismissal = usePlanDismissal(plan, (w) => w.params['setupId'] === setup.id, units)
   const headroom = zHeadroomText(plan, mine, warnings)
   const reach = reachText(setupOverreach(setup, toolpaths), units)
@@ -313,12 +313,16 @@ export function SetupInspector({
                   label={m.time}
                 />
               ) : (
-                <>
-                  {m.timeValue(formatDuration(totals.seconds))}
-                  <ClassBreakdown classes={totals.classes} units={units} layout="grid" />
-                </>
+                m.timeValue(formatDuration(totals.seconds))
               )}
             </dd>
+            {/* U9: the time by class under the whole row (label column included), so its three
+                columns never overflow the value column */}
+            {totals === undefined ? null : (
+              <dd className={styles['factWide']}>
+                <ClassBreakdown classes={totals.classes} units={units} layout="grid" />
+              </dd>
+            )}
           </dl>
           {setup.plane !== undefined ? (
             <>

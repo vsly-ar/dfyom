@@ -46,6 +46,8 @@ export function ToggleSet<V extends string>({
       value={[...value]}
       disabled={disabled}
       className={styles['root']}
+      // its toggles' width counts as the property grid's input (useFieldLabelWidth, U9)
+      data-toggle-set=""
       onValueChange={(next) =>
         onValueChange(options.map((o) => o.value).filter((v) => next.includes(v)))
       }

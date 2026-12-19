@@ -37,6 +37,17 @@ const TIER: Record<PlanWarning['severity'], WarningTier> = {
   info: 'soft',
 }
 
+const SEVERITY_ORDER: Record<PlanWarning['severity'], number> = { error: 0, warning: 1, info: 2 }
+
+/**
+ * The findings errors first, then warnings, then notes, each tier in the core's order (a stable
+ * sort): every plan list reads alike (the operation's Checks since DF67; U9: the plan's list and
+ * the status bar's, where an error came after the notes). Pure.
+ */
+export function bySeverity(warnings: readonly PlanWarning[]): PlanWarning[] {
+  return [...warnings].sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity])
+}
+
 /** View of one plan finding for the warning lists. */
 export function planWarningView(
   w: PlanWarning,
