@@ -530,8 +530,9 @@ describe('Plan workbench (v0.7 PW5)', () => {
     const group = await within(tab).findByRole('region', { name: 'Clearing' })
     const direction = within(group).getByRole('radiogroup', { name: 'Cut direction' })
     expect(within(group).getByRole('radiogroup', { name: 'Entry' })).toBeInTheDocument()
-    // the stock to leave stays the roughing pass's own field, not in the group
-    expect(within(group).queryByLabelText('Stock to leave, walls')).toBeNull()
+    // U9: the roughing pass's own fields (tool, stock to leave) lead its group, under its title
+    expect(within(group).getByRole('combobox', { name: 'Roughing tool' })).toBeInTheDocument()
+    expect(within(group).getByLabelText('Stock to leave, walls')).toBeInTheDocument()
     await expectNoAxeViolations()
     await t.user.click(within(direction).getByRole('radio', { name: 'Conventional' }))
     await waitFor(() =>

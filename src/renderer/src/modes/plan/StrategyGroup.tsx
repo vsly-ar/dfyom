@@ -7,6 +7,7 @@
 // `fieldsOf`), titled by the pass; v0.7 PW16: the pass's (i) on the title (its views, `passInfo`)
 // and its fields' sketches (`paramViews`). Doc: docs/conventions/ui.md#plan-mode-task-37
 // (Strategy), docs/modes/plan-v0.1.md#pass-strategies-v01
+import type { ReactNode } from 'react'
 import type { PlanWarning } from '../../../../core/plan/checks'
 import type { PlanDTO } from '../../../../core/plan/plan.dto'
 import type { StrategyKey } from '../../../../core/plan/strategy'
@@ -222,6 +223,7 @@ export function StrategyGroup({
   slope = false,
   paramViews,
   passInfo,
+  lead,
 }: {
   plan: PlanDTO
   op: FlatOperation
@@ -245,6 +247,11 @@ export function StrategyGroup({
   /** PW16: the pass's active (i) on the title: its tip, views and stable id. */
   passInfo?:
     { tip: TipContent; label: string; views: readonly ActiveView[]; id: string } | undefined
+  /**
+   * U9: the pass's own fields before its params, inside the group under its title (a roughing
+   * or decorative pass's Tool), not above the title where they read as the operation's.
+   */
+  lead?: ReactNode
   /** One `plan.operation.update`; `gesture` for a live adjust-panel step. */
   onUpdate: (args: object, gesture?: string) => void
   /** Escape in a field's adjust popover (QuantityInput `onCancelGesture`). */
@@ -495,6 +502,7 @@ export function StrategyGroup({
             viewsId: passInfo.id,
           })}
     >
+      {lead}
       {keys.filter((k) => !rareKeys.has(k)).map(field)}
       {rare.length > 0 ? (
         <InspectorGroup.More

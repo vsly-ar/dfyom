@@ -93,20 +93,23 @@ export function DecorPass({
   const known = current !== undefined && options.some((o) => o.value === current)
   return (
     <div className={styles['roughPass']} data-decor={type}>
-      <Field
-        label={w.decorTool}
-        info={w.tips.decorTool}
-        messages={fieldMessages(own, 'strategy.tool', units)}
-      >
-        <Select
-          aria-label={w.decorTool}
-          options={options}
-          value={known ? current : AUTO}
-          disabled={readOnly}
-          onValueChange={(v) => onPasses([{ id: pass.id, tool: v === AUTO ? null : v }])}
-        />
-      </Field>
       <StrategyGroup
+        // U9: the pass's own tool first in its group, under the pass's title
+        lead={
+          <Field
+            label={w.decorTool}
+            info={w.tips.decorTool}
+            messages={fieldMessages(own, 'strategy.tool', units)}
+          >
+            <Select
+              aria-label={w.decorTool}
+              options={options}
+              value={known ? current : AUTO}
+              disabled={readOnly}
+              onValueChange={(v) => onPasses([{ id: pass.id, tool: v === AUTO ? null : v }])}
+            />
+          </Field>
+        }
         plan={plan}
         op={decorOp}
         view={decorView}
