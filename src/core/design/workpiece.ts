@@ -11,7 +11,14 @@ import { None } from '../../shared/result'
 import { Rational } from '../quantity/rational'
 import { Quantity } from '../quantity/quantity'
 import { Stock } from '../library/stock'
-import { DIRECTION, type Direction } from '../geometry/face'
+import {
+  DIRECTION,
+  faceFrame,
+  type Direction,
+  type FaceFrame,
+  type StockSize,
+} from '../geometry/face'
+import type { Vec2 } from '../geometry/model'
 import type { FaceRect } from '../geometry/open-sides'
 import {
   CENTRE_ANCHOR,
@@ -58,6 +65,35 @@ export function faceShift(direction: Direction, box: FrameBox, stock: Stock): [R
     return a[i]! > 0 ? dMin[i]! : dMax[i]!.neg()
   }
   return [along(u), along(v)]
+}
+
+/**
+ * DF912: the shift `[du, dv]` (mm) from the part frame's face frame of `direction` to the stock's
+ * (`faceShift`, workpiece.ts): `[0, 0]` without a frame or with one that is the whole stock.
+ */
+export function partFaceShift(
+  l: { readonly part: Pick<Part, 'frame'>; readonly stock: Stock },
+  direction: Direction,
+): Vec2 {
+  const frame = l.part.frame
+  if (frame === undefined) return [0, 0]
+  const box = frameBox(frame, l.stock)
+  if (isWholeStock(box, l.stock)) return [0, 0]
+  const [du, dv] = faceShift(direction, box, l.stock)
+  return [du.toNumber(), dv.toNumber()]
+}
+
+/**
+ * The face frame of `direction` with its origin at the part frame's face corner (moved by `shift`,
+ * `partFaceShift`): what a reference read in it gives is in the part's face frame, where stored
+ * operation positions are (PF1). The stock's own frame without a shift.
+ */
+export function partFaceFrame(direction: Direction, stock: StockSize, shift: Vec2): FaceFrame {
+  const frame = faceFrame(direction, stock)
+  if (shift[0] === 0 && shift[1] === 0) return frame
+  const { origin: o, u, v } = frame
+  const at = (i: number) => o[i]! + shift[0] * u[i]! + shift[1] * v[i]!
+  return { ...frame, origin: [at(0), at(1), at(2)] }
 }
 
 /**

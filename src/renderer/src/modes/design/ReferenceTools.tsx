@@ -57,6 +57,7 @@ import { useCommand } from './useDesign'
 import { ReferenceCompare } from './ReferenceCompare'
 import { TipCheckbox } from './TipCheckbox'
 import { useShapeList, type ShapeRow } from './useShapes'
+import { partFaceFrame, partFaceShift } from '../../../../core/design/workpiece'
 
 const t = referenceMessages.tools
 
@@ -162,6 +163,7 @@ const newGestureId = (): string =>
     ? crypto.randomUUID()
     : `holes-gesture-${++gestureCounter}`
 const r3 = (v: number) => Math.round(v * 1000) / 1000
+const NO_SHIFT: readonly [number, number] = [0, 0]
 const mm = (v: number) => `${r3(v)} mm`
 /** A length at full precision (X2-1): 0.001 mm, 0.0001″ (the results' own rounding). */
 export const exactLength = (v: number, units: DesignPart['units']): string =>
@@ -303,7 +305,10 @@ export function ReferenceTools({
     (stock !== undefined && box !== undefined
       ? middleDepth(box, faceFrame(direction, stock), 0)
       : 0)
-  // what the reads depend on: the record (placement, asset), the stock and the face
+  // DF912: what the core reads (holes, sections) is in the part frame's face frame; the loops
+  // fitted here too, so the Shape Editor's backdrop and "Place as drawn" agree
+  const [su, sv] = part.loaded === undefined ? NO_SHIFT : partFaceShift(part.loaded, direction)
+  // what the reads depend on: the record (placement, asset), the stock, the frame and the face
   const base =
     stock === undefined
       ? null
@@ -314,6 +319,7 @@ export function ReferenceTools({
           ref.position,
           ref.sourceUnit,
           stock,
+          [su, sv],
           face,
           setupId ?? null,
         ])
@@ -339,7 +345,7 @@ export function ReferenceTools({
           referenceId: ref.id,
           matrix: sectionMatrix(
             ghostMatrix(ref.asset.bounds, placement),
-            faceFrame(direction, stock),
+            partFaceFrame(direction, stock, [su, sv]),
           ),
           level: -depth,
         },
@@ -350,6 +356,7 @@ export function ReferenceTools({
     setOverlay({
       referenceId: ref.id,
       direction,
+      ...(su === 0 && sv === 0 ? {} : { shift: [su, sv] }),
       depth,
       loops: fitted === null ? null : fitted.filter((l) => keepLoop(l, loops)),
       hover,
@@ -361,7 +368,7 @@ export function ReferenceTools({
             ),
           }),
     })
-  }, [setOverlay, ref.id, direction, depth, fitted, loops, hover, holeGroups])
+  }, [setOverlay, ref.id, direction, su, sv, depth, fitted, loops, hover, holeGroups])
   useEffect(() => () => setOverlay(null), [setOverlay])
   const radius = roundRadius ?? (endMill !== undefined ? lengthQuantity(endMill, units) : undefined)
 

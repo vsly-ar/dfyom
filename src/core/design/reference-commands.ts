@@ -42,7 +42,8 @@ import {
   FIT_AXES,
   ghostMatrix,
   FIT_Z,
-  fitPosition,
+  fitAreaOf,
+  fitAreaPosition,
   fitScale,
   guessUnit,
   placedBox,
@@ -50,11 +51,13 @@ import {
   ReferenceWarningSchema,
   roundScaleDown,
   suggestFacingDepth,
+  type FitArea,
   type Placement,
   type ReferenceWarning,
   type StockSize,
   UNIT_MM,
 } from './reference'
+import { frameBox, isWholeStock, partFaceShift } from './workpiece'
 import { ReferenceDtoSchema, type ReferenceDTO } from './reference.dto'
 import {
   HOLE_LIMIT,
@@ -202,6 +205,23 @@ const stockSize = (l: LoadedPart): StockSize => ({
   thickness: l.stock.thickness.canonical,
 })
 
+/** The fit area of a part (`fitAreaOf`): its frame, or the stock without one. */
+function fitArea(l: LoadedPart): FitArea {
+  const frame = l.part.frame
+  const box = frame === undefined ? undefined : frameBox(frame, l.stock)
+  return fitAreaOf(
+    stockSize(l),
+    box === undefined || isWholeStock(box, l.stock)
+      ? undefined
+      : {
+          x: box.x.toNumber(),
+          y: box.y.toNumber(),
+          length: box.length.toNumber(),
+          width: box.width.toNumber(),
+        },
+  )
+}
+
 /** A length in mm written as a source in the project's units (0.0001 mm / 0.00001 in). */
 function lengthSource(mm: number, units: UnitSystem): string {
   const trim = (s: string) => {
@@ -252,7 +272,9 @@ function fitted(
   fit: FitInput,
   where: string,
 ): AppResult<Fitted> {
-  const stock = stockSize(l)
+  // DF912: on a framed part the fit fills the part frame
+  const area = fitArea(l)
+  const stock = area.size
   const refused = (path: string, rule: string, message: string) =>
     fail('model.invariant', `fit.${path}: ${message}`, {
       issues: [{ path: ['fit', path], rule, message }],
@@ -282,9 +304,9 @@ function fitted(
     scale = dto.unwrap() as ReferenceDTO['scale']
     placement = { ...p, scale: factor }
   }
-  const pos = fitPosition(
+  const pos = fitAreaPosition(
     placedExtent(ref.asset.bounds, placement),
-    stock,
+    area,
     fit.anchor ?? {},
     fit.z ?? 'top',
     margin,
@@ -1686,8 +1708,12 @@ async function recognise(
         top = Math.min(top, d)
         bottom = Math.max(bottom, d)
       }
-  const opposite = referenceView(ref, placement, stock, oppositeDirection(view.direction))
-  const map = faceToFace(view.direction, oppositeDirection(view.direction), stock)
+  // DF912: both faces in the part frame's face frames (no shift without a frame)
+  const other = oppositeDirection(view.direction)
+  const [su, sv] = partFaceShift(l, view.direction)
+  const [ou, ov] = partFaceShift(l, other)
+  const opposite = referenceView(ref, placement, stock, other, undefined, [ou, ov])
+  const map = faceToFace(view.direction, other, stock)
   const fit = fitOptions({ tolerance: args.tolerance })
   return recogniseOperations(
     {
@@ -1697,10 +1723,15 @@ async function recognise(
       body: { top: Math.max(0, top), bottom: Math.min(view.extent, bottom) },
       levels: levels.unwrap().levels,
       holes: groups,
-      toOpposite: (p) => [
-        map.m[0][0] * p[0] + map.m[0][1] * p[1] + map.t[0],
-        map.m[1][0] * p[0] + map.m[1][1] * p[1] + map.t[1],
-      ],
+      toOpposite: (q) => {
+        const framed = su !== 0 || sv !== 0 || ou !== 0 || ov !== 0
+        const p = framed ? ([q[0] + su, q[1] + sv] as const) : q
+        const to: [number, number] = [
+          map.m[0][0] * p[0] + map.m[0][1] * p[1] + map.t[0],
+          map.m[1][0] * p[0] + map.m[1][1] * p[1] + map.t[1],
+        ]
+        return framed ? [to[0] - ou, to[1] - ov] : to
+      },
       tolerance: fit.tolerance,
       minArea,
     },
@@ -1791,6 +1822,7 @@ const referenceFind = defineAsyncQuery({
       stockSize(l),
       direction,
       args.frame === 'setup' ? setup?.rotation : undefined,
+      partFaceShift(l, direction),
     )
     const head = {
       referenceId: ref.id,
