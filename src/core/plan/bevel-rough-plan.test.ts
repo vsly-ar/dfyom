@@ -95,7 +95,8 @@ describe('bevel roughing in a plan (DF601)', () => {
     const run = await t.generate()
     expect(run.operations.find((o) => o.planOperationId === rough)?.status).toBe('generated')
     const terraces = t.toolpath(rough)
-    expect(new Set(zs(terraces).filter((z) => z < -0.01)).size).toBe(1)
+    // DF950: steps of at most a tenth of the Ø 6 end mill down to the leave (2 − 0.3·√2 mm)
+    expect(new Set(zs(terraces).filter((z) => z < -0.01)).size).toBe(2)
     expect(Math.min(...zs(terraces))).toBeGreaterThan(-2 - 1e-6)
     // the finish no longer starts from the air at full width
     expect(JSON.stringify(t.toolpath(t.chamfer))).not.toBe(JSON.stringify(before))

@@ -125,7 +125,8 @@ describe('edge chamfers in a plan (E1)', () => {
     const generated = await t.generate()
     expect(generated.operations.every((o) => o.status === 'generated')).toBe(true)
     const tp = t.toolpath()
-    expect(new Set(tp.passes.map((p) => p.kind))).toEqual(new Set(['rough', 'finish']))
+    // DF950: after the roughing one ring per position, each on the bevel: no rough ring left
+    expect(new Set(tp.passes.map((p) => p.kind))).toEqual(new Set(['finish']))
     const zs = tp.passes.flatMap((p) => p.moves.map((m) => (m.kind === 'drill' ? 0 : m.to[2])))
     // DF886: the last level's point 0.5 mm lower, in the pocket
     expect(Math.min(...zs)).toBeCloseTo(-4, 9)

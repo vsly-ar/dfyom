@@ -136,7 +136,7 @@ The same rule, with walls it did not see before:
 
 ### A bevel in levels beside a wall (DF680)
 
-Status: implemented (2026-12-13). An M6 recessed countersink (Ø6.4 → Ø13.84 in a Ø14.84 recess) was refused for the user's 1/4″ 90° V-bit: the cutting edge (3.175 mm) is shorter than the bevel is wide (3.72 mm), so it is cut in [levels](plan-v0.4.md#chamfers-wider-than-the-cutting-edge-hardening-df142), and the first level stands so high that the cone's widest part is 1.44 mm inside the recess wall. The levels are placed lower.
+Status: implemented (2026-12-13). An M6 recessed countersink (Ø6.4 → Ø13.84 in a Ø14.84 recess) was refused for the user's 1/4″ 90° V-bit: the cutting edge (3.175 mm) is shorter than the bevel is wide (3.72 mm), so it is cut in [levels](plan-v0.4.md#chamfers-wider-than-the-cutting-edge-hardening-df142), and the first level stands so high that the cone's widest part is 1.44 mm inside the recess wall. The levels are placed lower. These are the levels of a bevel whose point cannot be kept [off the metal](edge-chamfers.md#the-point-off-the-metal-df950) (DF950); where it can, the cone's side alone cuts it from the bottom up, with the same check against the walls.
 
 With t = tan(α / 2), bevel width w and depth h = w / t, cutting edge c = (DC − dt) / 2 across, and Δ = c / t − cusp, the largest step between levels ([E4a](edge-chamfers.md#implementation-e4a)):
 

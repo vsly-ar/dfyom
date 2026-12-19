@@ -141,10 +141,11 @@ describe('generateChamfer', () => {
     const deep = zs(wide)
     expect(deep[0]).toBeCloseTo(-0.5 - 3.5 - 0.3, 9)
     expect(plain[0]).toBeCloseTo(-0.5 - 3.5, 9)
-    // the levels above are the same
+    // flutes that end at the cone (its slant 4.24): the levels above are the same (DF950)
     const op13 = wide.operation
-    const levels = chamferLevels(op13, wide.tool)
-    const tipped = chamferLevels(op13, wide.tool, 0.3)
+    const short = { ...wide.tool, fluteLength: 4.3 }
+    const levels = chamferLevels(op13, short)
+    const tipped = chamferLevels(op13, short, 0.3)
     expect(tipped.slice(0, -1)).toEqual(levels.slice(0, -1))
     expect(tipped.at(-1)![0]!.depth - levels.at(-1)![0]!.depth).toBeCloseTo(0.3, 9)
     // a plunge is unchanged

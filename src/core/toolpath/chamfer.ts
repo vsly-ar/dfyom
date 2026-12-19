@@ -22,6 +22,7 @@ import {
   recessShift,
   roundBevel,
   tipWithin,
+  type Cone,
 } from '../geometry/chamfer-recess'
 import { noSteps, type Steps } from '../workers/steps'
 import { commonIssues, toolpath } from './common'
@@ -204,12 +205,13 @@ export function generateChamfer(input: ChamferInput, steps: Steps = noSteps): Ap
 /**
  * The rings of a contoured chamfer by level (DF142): E4a's `edgeChamferPasses` with the width
  * (D − d) / 2, so one level of the one ring when the cutting edge covers the slant, else levels
- * from the edge ring (offset dt/2 into the hole) out to the ring touching the countersink. A ring
+ * from the edge ring (offset dt/2 into the hole) out to the ring touching the countersink, or
+ * (DF950) the cone's side alone, the bottom first, then up the countersink. A ring
  * at offset o has its axis on the circle of radius d / 2 − o.
  */
 export function chamferLevels(
   op: Pick<ChamferInput['operation'], 'edgeDiameter' | 'diameter' | 'angle' | 'recess'>,
-  tool: { readonly diameter: number; readonly tipDiameter?: number; readonly angle?: number },
+  tool: Cone,
   tipOffset?: number,
 ): EdgeChamferRing[][] {
   return edgeChamferPasses(roundBevel(op), tool, tipOffset)
@@ -219,7 +221,8 @@ export function chamferLevels(
  * The moves of a chamfer in levels (DF142, plan-v0.4.md § Chamfers wider than the cutting edge):
  * down into the hole at the edge ring's start to the face (or a recut's as-cut level); per level
  * a ramp along the edge ring from the level above, then each ring of the level after a radial
- * feed outward at depth, and a radial feed back to the edge ring (cleared); at the end the
+ * feed outward at depth, and a radial feed back to the edge ring (cleared); to a level further up
+ * (DF950) straight up on the ring in the hole; at the end the
  * tangent half circle into the centre and out. Inner rings `rough`, bevel rings `finish`; a
  * recut drops the rings within its as-cut cone (`withoutAsCut`).
  */
@@ -246,17 +249,27 @@ function levelMoves(input: ChamferInput, all: EdgeChamferRing[][]): MoveBuilder 
   let z = asCutLevel(op, input.material?.top, tool.angle)
   b.line(at(r0, z), cutting.plungeRate, 'approach')
   const kindOf = (g: EdgeChamferRing) => (g.bevel ? 'finish' : 'rough')
-  // DF886: the last level's ring on the edge runs further into the hole (the tip offset): the
-  // tool moves there across the hole at the level above and ramps down on it
+  // DF886: a ring with the tip offset runs further into the hole: the tool moves there across the
+  // hole at the level above and ramps down on it
   let home = r0
   for (const rings of levels) {
     const tipZ = op.onZ - rings[0]!.depth
     // the ramp belongs to the level's first ring
     if (kindOf(rings[0]!) !== kind) b.pass((kind = kindOf(rings[0]!)))
-    const moved = rings[0]!.drop !== undefined ? op.edgeDiameter / 2 - rings[0]!.offset : r0
+    // DF950: every ring in the hole's air runs on its own radius; a level further up the cone is
+    // entered from where the tool is
+    const { offset } = rings[0]!
+    const up = tipZ > z + 1e-9
+    const moved =
+      up || offset < tip / 2 - 1e-9
+        ? home
+        : offset > tip / 2 + 1e-9
+          ? op.edgeDiameter / 2 - offset
+          : r0
     if (Math.abs(moved - home) > 1e-9) b.line(at(moved, z), cutting.feedRate, 'link')
     home = moved
-    if (z > tipZ + 1e-9) rampRing(b, ring(home), z, tipZ, input)
+    if (up) b.line(at(home, tipZ), cutting.plungeRate, 'link')
+    else if (z > tipZ + 1e-9) rampRing(b, ring(home), z, tipZ, input)
     z = tipZ
     let r = home
     for (const g of rings) {
@@ -269,7 +282,7 @@ function levelMoves(input: ChamferInput, all: EdgeChamferRing[][]): MoveBuilder 
     }
     if (Math.abs(r - home) > 1e-9) b.line(at(home, z), cutting.feedRate, 'link')
   }
-  // the last level is the edge ring: leave on a tangent half circle into the centre, as one ring
+  // the tool is back on the ring in the hole: leave on a tangent half circle into the centre, as one ring
   const exit: Seg = {
     kind: 'arc',
     center: [c[0], c[1] - home / 2],

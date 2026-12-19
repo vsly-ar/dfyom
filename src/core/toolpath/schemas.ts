@@ -460,7 +460,13 @@ export const ChamferInputSchema: z.ZodType<ChamferInput> = z.object({
 })
 
 /** DF601: a bevel's roughing with a flat end mill (edge-chamfers.md § Roughing a wide bevel). */
-const BevelRoughSchema = z.object({ stepdown: z.number(), stepover: z.number(), leave: z.number() })
+const BevelRoughSchema = z.object({
+  stepdown: z.number(),
+  stepover: z.number(),
+  leave: z.number(),
+  // DF950: depths that get a terrace floor of their own
+  floors: z.array(z.number()).readonly().exactOptional(),
+})
 
 /** An edge chamfer along a general edge (E1), placed in the face frame. */
 export const EdgeChamferInputSchema: z.ZodType<EdgeChamferInput> = z.object({

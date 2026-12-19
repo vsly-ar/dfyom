@@ -4,7 +4,9 @@
  * nearest-neighbour order (plan-v0.4.md § Chamfer toolpath).
  */
 import { Err, fail, Ok, type AppResult } from '../../../shared/result'
+import { flankPositions, terraceFloors } from '../../geometry/chamfer-recess'
 import { isLoopChamfer, isWallChamfer, type OperationGeometry } from '../../geometry/model'
+import type { Tool } from '../../library/tool'
 import type { PassOfType } from '../../plan/passes/model'
 import {
   edgeChamferTipZ,
@@ -16,7 +18,7 @@ import {
 } from '../edge-chamfer'
 import { keepOutZones } from '../keep-out'
 import type { BevelRoughInput } from '../../plan/inputs'
-import { chamferTipOffset } from '../../plan/strategy'
+import { chamferTipOffset, coneOf } from '../../plan/strategy'
 import type { ChamferInput, ChamferOperation, ChamferStrategy } from '../model'
 import type { GeneratorRequest } from '../request'
 import { wallChamferRings } from '../wall-chamfer'
@@ -78,10 +80,15 @@ function stockKeepOut(
  * DF886: the tip offset chamfer `id` runs with (mm below its bevel), as the plan's depths have it
  * (`chamferTipOffset`); 0 without one asked, for a plunge or another tool.
  */
-function tipOffsetFor(ctx: RequestContext, id: string, wanted: number | undefined): number {
+function tipOffsetFor(
+  ctx: RequestContext,
+  id: string,
+  wanted: number | undefined,
+  tool: Tool = ctx.input.tool,
+): number {
   const { input } = ctx
   const op = input.operations.find((o) => o.id === id)
-  if (wanted === undefined || op?.kind !== 'chamfer' || input.tool.type !== 'chamferMill') return 0
+  if (wanted === undefined || op?.kind !== 'chamfer' || tool.type !== 'chamferMill') return 0
   return chamferTipOffset(
     op,
     {
@@ -91,15 +98,37 @@ function tipOffsetFor(ctx: RequestContext, id: string, wanted: number | undefine
       ...(input.recesses === undefined ? {} : { recesses: input.recesses }),
       ...(input.tipRooms === undefined ? {} : { tipRooms: input.tipRooms }),
     },
-    input.tool,
+    tool,
     wanted,
   ).offset
 }
 
-/** DF601: the edge chamfer strategy's roughing field (edge-chamfers.md § Roughing a wide bevel). */
-function bevelStrategy(b: BevelRoughInput | undefined): Partial<EdgeChamferStrategy> {
+/**
+ * DF601: the edge chamfer strategy's roughing field (edge-chamfers.md § Roughing a wide bevel);
+ * DF950: its terraces get floors where the V-bit's widest part passes, the same for both.
+ */
+function bevelStrategy(
+  ctx: RequestContext,
+  op: EdgeChamferOperation,
+  b: BevelRoughInput | undefined,
+): Partial<EdgeChamferStrategy> {
   if (b === undefined) return {}
-  const rough = { stepdown: b.stepdown, stepover: b.stepover, leave: b.leave }
+  const positions =
+    b.finish === undefined || op.radius !== undefined
+      ? undefined
+      : flankPositions(
+          op,
+          coneOf(b.finish.tool),
+          tipOffsetFor(ctx, op.id, b.finish.tipOffset, b.finish.tool),
+          { leave: b.leave },
+        )
+  const floors = positions === undefined ? [] : terraceFloors(op, positions, b.leave)
+  const rough = {
+    stepdown: b.stepdown,
+    stepover: b.stepover,
+    leave: b.leave,
+    ...(floors.length === 0 ? {} : { floors }),
+  }
   return b.role === 'rough' ? { rough } : { roughed: { ...rough, diameter: b.diameter } }
 }
 
@@ -176,7 +205,7 @@ export function chamferRequest(
                 // a bevel roughing's terraces, or the V-bit after them
                 strategy: {
                   direction: 'climb',
-                  ...bevelStrategy(input.bevelRough),
+                  ...bevelStrategy(ctx, operation, input.bevelRough),
                   ...(keepOut === undefined ? {} : { keepOut: keepOut.zones }),
                   // EB7: a fillet's ball end mill rings, stepped by the pass's scallop
                   ...(s.scallop === undefined ? {} : { scallop: s.scallop }),
