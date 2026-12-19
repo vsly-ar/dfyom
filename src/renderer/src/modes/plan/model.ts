@@ -14,7 +14,15 @@ import { registerFrame } from '../design/part-frame'
 import type { Direction, StockSize } from '../../../../core/geometry/face'
 import type { Placement } from '../../../../core/geometry/model'
 import { loadPlanDTO, type LoadedPlan } from '../../../../core/plan/plan'
-import { designRecords, planPartIds } from '../../../../core/plan/plan-parts'
+import {
+  designRecords,
+  partDesignView,
+  partIndexOf,
+  partOfOperation,
+  planPartIds,
+} from '../../../../core/plan/plan-parts'
+import { partFromDTO } from '../../../../core/design/operation'
+import type { ConstructionEntry } from '../../../../core/design/evaluation'
 import { fieldsOf } from '../../../../core/plan/passes/fields'
 import { isLaserType } from '../../../../core/plan/passes/model'
 import { machiningDTO, roughPlanOperationId } from '../../../../core/plan/passes/roughing'
@@ -163,6 +171,101 @@ export function planPart(doc: ProjectDoc, plan: PlanDTO): DesignPart {
   }
   partCache.set(plan, part)
   return part
+}
+
+const partViewCache = new WeakMap<PlanDTO, Map<string, PlanPartView | null>>()
+
+/** DF916: one part's design fields in a plan (`planPartView`). */
+export interface PlanPartView {
+  /** The part as the field components read it: its frame, ids and names. */
+  readonly part: DesignPart
+  /** The plan's (merged part's) id of an operation id of the part. */
+  readonly toMerged: (id: string) => string
+  /** The part's own id of a plan's operation id. */
+  readonly toPart: (id: string) => string
+  /** The part's place in the plan (`design.parts`); undefined for a plan of one part. */
+  readonly index?: number
+}
+
+/**
+ * DF916: the plan part's construction surfaces as part `view` reads them: those its operations
+ * refer to, in its own ids. A plan of one part: all of them.
+ */
+export function partConstruction(
+  view: PlanPartView,
+  construction: readonly ConstructionEntry[] | undefined,
+): readonly ConstructionEntry[] | undefined {
+  const i = view.index
+  if (i === undefined || construction === undefined) return construction
+  const own = (id: string) => partIndexOf(id) === i
+  return construction.flatMap((c) => {
+    const referencedBy = c.referencedBy
+      .filter((r) => own(r.operationId))
+      .map((r) => ({ ...r, operationId: view.toPart(r.operationId) }))
+    if (referencedBy.length === 0) return []
+    return [
+      {
+        ...c,
+        surface: view.toPart(c.surface),
+        referencedBy,
+        consumedBy: c.consumedBy.filter(own).map(view.toPart),
+      },
+    ]
+  })
+}
+
+/**
+ * Hardening DF916: the part of design operation `operationId` (the plan's id) as the plan has it,
+ * for the "Part (plan copy)" fields: a plan of several parts shows it in that part's frame, ids
+ * and names (`partDesignView`); a plan of one part, its part (`planPart`). Memoized per plan record.
+ * Doc: docs/plans/proposal-stock-and-part.md#plan-only-edits-per-part-df916
+ */
+export function planPartView(
+  doc: ProjectDoc,
+  plan: PlanDTO,
+  operationId: string,
+): PlanPartView | undefined {
+  if (plan.design.parts === undefined)
+    return { part: planPart(doc, plan), toMerged: (id) => id, toPart: (id) => id }
+  const partId = partOfOperation(plan, operationId)
+  let byPart = partViewCache.get(plan)
+  if (byPart === undefined) partViewCache.set(plan, (byPart = new Map()))
+  const hit = byPart.get(partId)
+  if (hit !== undefined) return hit ?? undefined
+  const r = loadedPlanOf(doc, plan)
+  const view =
+    r === undefined ? undefined : partDesignView(plan, partId, r.stock).mapOr(undefined, (v) => v)
+  const part = view === undefined ? undefined : partFromDTO(view.dto).mapOr(undefined, (p) => p)
+  let out: PlanPartView | null = null
+  if (r !== undefined && view !== undefined && part !== undefined) {
+    // FR7: the plan's own copy of the variables; `part.*` reads the part's frame (PF1)
+    const variables = VariableTable.fromDTO(plan.design.variables)
+      .unwrapOr(VariableTable.EMPTY)
+      .withFrame(part.frame)
+    const loaded = {
+      variables,
+      dto: view.dto,
+      part,
+      stock: r.stock,
+      units: doc.unitSystem,
+      features: [],
+    }
+    out = {
+      part: {
+        doc,
+        units: doc.unitSystem,
+        dto: view.dto,
+        loaded,
+        variables,
+        table: framedTable(loaded),
+      },
+      toMerged: view.toMerged,
+      toPart: view.toPart,
+      index: view.index,
+    }
+  }
+  byPart.set(partId, out)
+  return out ?? undefined
 }
 
 const editedCache = new WeakMap<PlanDTO, ReadonlySet<string>>()

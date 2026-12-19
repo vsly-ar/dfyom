@@ -19,10 +19,11 @@ import { cutChangedUnits } from '../design/already-cut'
 import { enabledPart } from '../design/disabled'
 import { baseOf, snapshotFromRecord } from '../design/frozen-memo'
 import { frameFromDTO, operationToDTO, partFromDTO, type PartFrame } from '../design/operation'
-import type { CutMarkDTO, PartDTO, PartFrameDTO } from '../design/part.dto'
+import type { CutMarkDTO, OperationDTO, PartDTO, PartFrameDTO } from '../design/part.dto'
 import { partsOnWorkpiece } from '../design/shared-stock'
-import { workpiecePart } from '../design/workpiece'
+import { framePart, workpiecePart } from '../design/workpiece'
 import { NAME_MAX } from '../library/item'
+import { Snapshot } from '../library/snapshot'
 import { Stock } from '../library/stock'
 import type { ProjectDoc } from '../project/document'
 import type { PlanDTO, PlanOtherPartDTO, PlanPartDTO } from './plan.dto'
@@ -214,13 +215,7 @@ export function mergeParts(parts: readonly PartDTO[], stock: Stock): AppResult<P
   const all = moved.unwrap()
   const tolerance = first.generalTolerance
   const operations = all.flatMap((p, i) =>
-    p.operations.map((o) => ({
-      ...o,
-      name: partName(o.name, parts[i]!.name),
-      ...(o.generalTolerance === undefined && !sameValue(p.generalTolerance, tolerance)
-        ? { generalTolerance: p.generalTolerance ?? {} }
-        : {}),
-    })),
+    p.operations.map((o) => mergedOperation(o, parts[i]!, tolerance)),
   )
   const features = all.flatMap((p, i) =>
     (p.features ?? []).map((f) => ({ ...f, name: partName(f.name, parts[i]!.name) })),
@@ -246,6 +241,25 @@ export function mergeParts(parts: readonly PartDTO[], stock: Stock): AppResult<P
     operations,
   }
   return Ok(out)
+}
+
+/**
+ * Operation `o` of `part` (moved and renamed) as the merged part holds it: its name says its part;
+ * without a tolerance of its own it takes its part's when that differs from the first part's
+ * (`first`), the merged part's.
+ */
+function mergedOperation(
+  o: OperationDTO,
+  part: Pick<PartDTO, 'name' | 'generalTolerance'>,
+  first: PartDTO['generalTolerance'],
+): OperationDTO {
+  return {
+    ...o,
+    name: partName(o.name, part.name),
+    ...(o.generalTolerance === undefined && !sameValue(part.generalTolerance, first)
+      ? { generalTolerance: part.generalTolerance ?? {} }
+      : {}),
+  }
 }
 
 /** `p` with its marks as plain marks (`plainMarks`). */
@@ -475,6 +489,152 @@ function renamerBack(dto: PartDTO, offset: number): (text: string) => string {
     })
 }
 
+/**
+ * Hardening DF916: one part's own view of a plan's design (`partDesignView`): its record as the
+ * plan has it, in its frame, ids and names; `toMerged` and `toPart` rename an id of the part
+ * between the merged part's and its own.
+ */
+export interface PartDesignView {
+  readonly partId: string
+  /** The part's place in the plan (`design.parts`; 0 for one part). */
+  readonly index: number
+  /**
+   * The part's copy as taken with its operations as the plan has them now (plan-only edits in),
+   * in its own frame, ids and names; the copy as taken itself without a plan-only edit.
+   */
+  readonly dto: PartDTO
+  readonly toMerged: (id: string) => string
+  readonly toPart: (id: string) => string
+}
+
+/**
+ * DF916: merged operation `m` (`mt` as the plan took it) of a part (`t` its own as taken) back in
+ * the part's ids and names, still in stock coordinates; what the merge added and the plan did not
+ * edit is taken away (the part's tolerance, a whole-face facing's frame region).
+ */
+function ownOperation(
+  m: OperationDTO,
+  mt: OperationDTO,
+  t: OperationDTO,
+  toPart: (id: string) => string,
+  part: string,
+): OperationDTO {
+  const back = renameValue(m, toPart) as OperationDTO
+  const suffix = ` · ${part}`
+  const name =
+    m.name === mt.name ? t.name : m.name.endsWith(suffix) ? m.name.slice(0, -suffix.length) : m.name
+  const out: Record<string, unknown> = { ...back, name }
+  if (t.generalTolerance === undefined && sameValue(m.generalTolerance, mt.generalTolerance))
+    delete out['generalTolerance']
+  if (
+    t.kind === 'facing' &&
+    t.region === undefined &&
+    m.kind === 'facing' &&
+    mt.kind === 'facing' &&
+    sameValue(m.region, mt.region)
+  )
+    delete out['region']
+  return out as OperationDTO
+}
+
+/**
+ * Hardening DF916: part `partId`'s own view of `plan`'s design (`PartDesignView`): for a plan of
+ * several parts, each of its operations as the merged part has it now, renamed back and moved into
+ * its frame (exactly) – an operation without a plan-only edit is its copy as taken. A plan of one
+ * part: its part itself. Undefined for a part the plan does not cut.
+ * Doc: docs/plans/proposal-stock-and-part.md#plan-only-edits-per-part-df916
+ */
+export function partDesignView(
+  plan: Pick<PlanDTO, 'design'>,
+  partId: string,
+  stock: Stock,
+): AppResult<PartDesignView | undefined> {
+  const parts = plan.design.parts
+  if (parts === undefined)
+    return Ok(
+      partId === plan.design.partId
+        ? { partId, index: 0, dto: plan.design.part, toMerged: (id) => id, toPart: (id) => id }
+        : undefined,
+    )
+  const i = parts.findIndex((p) => p.id === partId)
+  if (i < 0) return Ok(undefined)
+  const taken = parts[i]!.taken
+  const toPart = renamerBack(taken, i * PART_ID_STEP)
+  const toMerged = i === 0 ? (id: string) => id : renamer(ownedIds(taken), i * PART_ID_STEP)
+  const now = new Map(plan.design.part.operations.map((o) => [o.id, o]))
+  const asTaken = new Map(plan.design.taken.operations.map((o) => [o.id, o]))
+  const edited: number[] = []
+  const mixed = taken.operations.map((t, k) => {
+    const m = now.get(toMerged(t.id))
+    const mt = asTaken.get(toMerged(t.id))
+    if (m === undefined || mt === undefined || sameValue(m, mt)) return t
+    edited.push(k)
+    return ownOperation(m, mt, t, toPart, taken.name)
+  })
+  const view = { partId, index: i, toMerged, toPart }
+  if (edited.length === 0) return Ok({ ...view, dto: taken })
+  // the edited ones are in stock coordinates: back into the frame (the others are as taken)
+  const loaded = partFromDTO({ ...taken, operations: mixed })
+  if (loaded.isErr()) return Err(loaded.unwrapErr())
+  const moved = framePart(loaded.unwrap(), stock)
+  const operations = [...mixed]
+  for (const k of edited) operations[k] = operationToDTO(moved.operations[k]!)
+  return Ok({ ...view, dto: { ...taken, operations } })
+}
+
+/**
+ * DF916: part `view`'s operations (`operations`, in its frame and ids, as `view.dto`'s) as the
+ * merged part of `plan` holds them: in stock coordinates, renamed, named after their part
+ * (`mergeParts`' rules). A plan of one part: `operations` themselves.
+ */
+export function mergedOperations(
+  plan: Pick<PlanDTO, 'design'>,
+  view: PartDesignView,
+  operations: readonly OperationDTO[],
+  stock: Stock,
+): AppResult<OperationDTO[]> {
+  const parts = plan.design.parts
+  if (parts === undefined) return Ok([...operations])
+  const dto: PartDTO = { ...view.dto, operations: [...operations] }
+  const first = parts[0]!.taken.generalTolerance
+  return toStockCoordinates(dto, stock).map((s) =>
+    renamePartIds(s, view.index * PART_ID_STEP).operations.map((o) =>
+      mergedOperation(o, view.dto, first),
+    ),
+  )
+}
+
+/** The plan's stock copy (its snapshot), undefined when it does not load. */
+function planStock(plan: Pick<PlanDTO, 'design' | 'snapshots'>): Stock | undefined {
+  const dto = plan.snapshots.find((s) => s.id === plan.design.part.stock)
+  const values =
+    dto === undefined ? undefined : Snapshot.fromDTO(dto).mapOr(undefined, (s) => s.values)
+  return values instanceof Stock ? values : undefined
+}
+
+/**
+ * DF916: `plan.get`'s view of a plan of several parts' design: by the merged part's operation id,
+ * its part and the operation in that part's frame, ids and names (`partDesignView`), as
+ * `plan.design.operation.update` reads its args. Undefined for a plan of one part, or when its
+ * stock copy does not load.
+ */
+export function partOperations(
+  plan: Pick<PlanDTO, 'design' | 'snapshots'>,
+): Record<string, { part: string; operation: OperationDTO }> | undefined {
+  const parts = plan.design.parts
+  const stock = parts === undefined ? undefined : planStock(plan)
+  if (parts === undefined || stock === undefined) return undefined
+  const out: Record<string, { part: string; operation: OperationDTO }> = {}
+  for (const p of parts) {
+    const view = partDesignView(plan, p.id, stock)
+    if (view.isErr() || view.unwrap() === undefined) return undefined
+    const v = view.unwrap()!
+    for (const operation of v.dto.operations)
+      out[v.toMerged(operation.id)] = { part: p.id, operation }
+  }
+  return out
+}
+
 /** Hardening DF930: one part's own view of a plan (`partPlanView`). */
 export interface PartPlanView {
   readonly partId: string
@@ -485,10 +645,10 @@ export interface PartPlanView {
 
 /**
  * Hardening DF930: one part's own view of a plan of several parts, as a plan of that part alone
- * would be: `design.part` its copy as taken (its frame and ids), each plan operation machining only
- * that part's design operations (renamed back). `toMerged` and `toPart` rename an id of the part
- * between the two. For a plan of one part, the plan itself. Undefined for a part the plan does
- * not cut. (Plan-only edits of the merged part are not in the copy as taken.)
+ * would be: `design.part` the part's record as the plan has it (`partDesignView`: its frame and
+ * ids, plan-only edits in, DF937), each plan operation machining only that part's design
+ * operations (renamed back). `toMerged` and `toPart` rename an id of the part between the two. For
+ * a plan of one part, the plan itself. Undefined for a part the plan does not cut.
  */
 export function partPlanView(plan: PlanDTO, partId: string): PartPlanView | undefined {
   const parts = plan.design.parts
@@ -501,6 +661,12 @@ export function partPlanView(plan: PlanDTO, partId: string): PartPlanView | unde
   const taken = parts[i]!.taken
   const toPart = renamerBack(taken, i * PART_ID_STEP)
   const toMerged = i === 0 ? (id: string) => id : renamer(ownedIds(taken), i * PART_ID_STEP)
+  // DF937: the plan-only edits are in (a stock that does not load: the copy as taken)
+  const stock = planStock(plan)
+  const own =
+    stock === undefined
+      ? taken
+      : partDesignView(plan, partId, stock).mapOr(taken, (v) => v?.dto ?? taken)
   const { parts: _parts, ...design } = plan.design
   return {
     partId,
@@ -508,7 +674,7 @@ export function partPlanView(plan: PlanDTO, partId: string): PartPlanView | unde
     toPart,
     plan: {
       ...plan,
-      design: { ...design, part: taken },
+      design: { ...design, part: own },
       setups: plan.setups.map((s) => ({
         ...s,
         operations: s.operations.map((o) => ({

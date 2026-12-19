@@ -284,3 +284,22 @@ export function workpiecePart(part: Part, stock: Stock): Part {
   byStock.set(stock, out)
   return out
 }
+
+/**
+ * Hardening DF916: the inverse of `workpiecePart` for operations held in stock coordinates (a plan
+ * of several parts' merged part): `part`'s operations moved back into its frame by their face's
+ * shift, exactly (rationals). A whole-face facing that `workpiecePart` gave the frame's region is
+ * not undone here (its region stays; the caller knows the design's). Without a frame, `part`.
+ */
+export function framePart(part: Part, stock: Stock): Part {
+  if (part.frame === undefined) return part
+  const box = frameBox(part.frame, stock)
+  const table = SurfaceTable.build(part.operations, stock, undefined, part.planes)
+  const operations = part.operations.map((op) => {
+    const e = table.get(op.on)
+    if (e.isNone() || e.unwrap().plane !== undefined) return op
+    const [du, dv] = faceShift(e.unwrap().direction, box, stock)
+    return shiftOperation(op, [du.neg(), dv.neg()])
+  })
+  return { ...part, operations }
+}

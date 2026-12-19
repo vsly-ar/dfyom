@@ -22,6 +22,7 @@ import {
 import { shapeOutline } from '../geometry/outline'
 import { setupFrame, setupWcs, toWcs } from '../toolpath/wcs'
 import { partFace } from '../design/workpiece'
+import type { PartFrame } from '../design/operation'
 import {
   STOCK_CORNERS,
   STOCK_EDGES,
@@ -108,14 +109,26 @@ export function setupPartRect(
   /** PF6: in a plan of several parts, the part whose frame it is (absent: the first). */
   partId?: string,
 ): readonly [number, number, number, number] | undefined {
-  const direction = setupDirection(setup)
-  if (setup.plane !== undefined || (direction !== '+z' && direction !== '-z')) return undefined
-  const stock = stockSize(plan)
-  const face = localStock(direction, stock)
   const frame =
     plan.parts === undefined
       ? plan.part.frame
       : (plan.parts.find((p) => p.id === partId) ?? plan.parts[0])?.frame
+  return setupFrameRect(plan, setup, frame)
+}
+
+/**
+ * `setupPartRect` of any frame on the plan's stock (DF936: a part the plan leaves out too):
+ * absent = the whole stock.
+ */
+export function setupFrameRect(
+  plan: Pick<LoadedPlan, 'part' | 'stock'>,
+  setup: Pick<SetupDTO, 'direction' | 'rotation' | 'plane'>,
+  frame: PartFrame | undefined,
+): readonly [number, number, number, number] | undefined {
+  const direction = setupDirection(setup)
+  if (setup.plane !== undefined || (direction !== '+z' && direction !== '-z')) return undefined
+  const stock = stockSize(plan)
+  const face = localStock(direction, stock)
   const r = partFace(frame, plan.stock, direction) ?? {
     at: [0, 0] as const,
     length: face.length,
