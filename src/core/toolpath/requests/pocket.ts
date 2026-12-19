@@ -225,9 +225,9 @@ function pocketOf(
               ],
             })
         }
-        // AC1: adaptive clearing in a closed pocket only (open sides, workholding and a partly
-        // cleared region keep the rings: AC2, but SM-8's rework of a recut below); the floor pass
-        // stays offset (`withFloor`)
+        // AC1: adaptive clearing in a closed pocket; open sides since PF7 and DF931 (entered from
+        // outside, below); workholding and a partly cleared region keep the rings (but SM-8's
+        // rework of a recut below); the floor pass stays offset (`withFloor`)
         const adaptive = s.clearing === 'adaptive'
         const closed = adaptive
           ? {
@@ -266,9 +266,16 @@ function pocketOf(
                       ? { pieces: [] }
                       : uncoveredRegion(region2d, region, partial.region, reach, R)
                 // PF7: open into the waste at the frame, adaptive: cleared adaptively, entered from
-                // outside the stock or from the waste (an unframed part's open pocket keeps the
-                // rings: AC2b, DF931)
-                if (partial === undefined && adaptive && opened.waste)
+                // outside the stock or from the waste; DF931 (AC2b): open at the stock's edge (a
+                // part without a frame, or the waste not usable), entered from outside the stock
+                // (the frame is the stock face: its pad lies in the air). A rest machining pass
+                // there keeps the rings
+                if (
+                  partial === undefined &&
+                  adaptive &&
+                  open &&
+                  (opened.waste || rest.restAfter === undefined)
+                )
                   return {
                     kind: 'regionPocket',
                     ...turned,
@@ -280,7 +287,9 @@ function pocketOf(
                         operation: {
                           ...whole,
                           entryFrom: {
-                            frame: opened.face,
+                            frame: opened.waste
+                              ? opened.face
+                              : { length: stock.length, width: stock.width },
                             stock: { length: stock.length, width: stock.width },
                             // its pad keeps out of the other parts' frames (DF917)
                             ...(ctx.waste !== undefined && ctx.waste.others.length > 0

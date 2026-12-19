@@ -15,7 +15,10 @@
  * part. What it sweeps (and the air past the stock) seeds the level (SM-8's generator from a
  * seed); the first pass starts where it ended, back along the line, with the material on its
  * cutting side.
- * Doc: docs/plans/proposal-stock-and-part.md#implementation-pf7
+ * DF931: a pocket open at the stock's edge passes the stock face as its frame: every line lies
+ * past the edge, so it is always entered from outside.
+ * Doc: docs/plans/proposal-stock-and-part.md#implementation-pf7,
+ * docs/plans/proposal-stock-and-part.md#open-at-the-stock-edge-df931
  *
  * Pure, headless; the 2D port is passed in.
  */

@@ -136,7 +136,8 @@ export interface RegionPocketOperation {
   readonly seed?: AdaptiveSeed | undefined
   /**
    * Stock and part PF7: an adaptive pocket opened into the waste at its part frame (PF3): the
-   * frame and the stock face (face frame). Each piece is entered from outside the stock or from
+   * frame and the stock face (face frame); DF931: open at the stock's edge, the frame is the
+   * stock face (every pad in the air). Each piece is entered from outside the stock or from
    * the waste (`openEntry`), the level seeded with what the entry swept, the air past the stock
    * and `seed` (the truth's cleared area) when read. Absent: as before (closed pockets only).
    * Doc: docs/plans/proposal-stock-and-part.md#implementation-pf7
@@ -1021,8 +1022,10 @@ export function generateRegionPocket(
   /**
    * PF7: a level's entry from outside the stock (a plunge in the air at the line's end) or from
    * the waste (a ramp at the ramp angle along its line, back and forth, then once along it at the
-   * level, so the slot's floor is flat; with the entry Plunge, a plunge and a cut along it). At the slot feed when the pass is rated
-   * as adaptive (a ramp's slot is a full-width cut, as the helix bore).
+   * level, so the slot's floor is flat: back from where the ramp ended to the start, a link over
+   * that floor and on to the end, DF934; with the entry Plunge, a plunge and a cut along it). At
+   * the slot feed when the pass is rated as adaptive (a ramp's slot is a full-width cut, as the
+   * helix bore).
    */
   const cutEntry = (e: OpenEntry, z: number, top: number) => {
     const { a: from, b: to } = e
@@ -1054,8 +1057,14 @@ export function generateRegionPocket(
       b.line([from[0] + u[0] * pos, from[1] + u[1] * pos, zz], f, 'ramp')
       if (walked < ramp - 1e-9) forward = !forward
     }
-    if (pos > 1e-9) b.line(at(from, z), f, 'cut')
-    b.line(at(to, z), f, 'cut')
+    // the floor flattened back to the line's start, then (DF934) back over that cleared floor to
+    // where the ramp ended as a stay-down link at the link feed, and on to its end
+    const ended: Vec2 = [from[0] + u[0] * pos, from[1] + u[1] * pos]
+    if (pos > 1e-9) {
+      b.line(at(from, z), f, 'cut')
+      stayLink([], z, ended)
+    }
+    if (len - pos > 1e-9) b.line(at(to, z), f, 'cut')
   }
   /** AC1: an adaptive piece's helix bore at level z from `top` (AC2: stay-down from above). */
   const cutHelix = (
