@@ -154,6 +154,17 @@ function Workbench({
     }
   }, [split])
 
+  // U9: the 3D view's bottom row (the pose chip) stands above the Simulation's playback bar
+  const simulation = canvas === 'simulation'
+  useLayoutEffect(() => {
+    const parent = controlRef.current?.parentElement
+    if (!simulation || parent === null || parent === undefined) return
+    parent.style.setProperty('--view-bottom-lift', 'calc(2.75rem + var(--space-2))')
+    return () => {
+      parent.style.removeProperty('--view-bottom-lift')
+    }
+  }, [simulation])
+
   // W, [ and ] (proposal § Keyboard): not while typing, not under a dialog, no modifiers
   const rowsKey = rows.map((r) => r.id).join('|')
   useEffect(() => {

@@ -1162,7 +1162,7 @@ export function Viewport({
   ]
     .filter(Boolean)
     .join(' ')
-  const showLegend = Boolean(run?.lines && run.lines.segments > 0)
+  const showLegend = Boolean(run?.lines && run.lines.segments > 0 && run.noLegend !== true)
   const showPoseChip = Boolean(pose && run?.poseLabel)
 
   return (

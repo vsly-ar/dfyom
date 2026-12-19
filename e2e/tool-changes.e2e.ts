@@ -269,6 +269,11 @@ test('setup inspector: a clamp under the holder decides a run’s stickout; the 
   // DF132 H5: the wide pocket selected, its holder ghost stands at the deciding move, neutral
   const ops = navigator.getByRole('list', { name: 'Plan operations of Top in machining order' })
   await ops.getByRole('button', { name: /^Pocket 2/ }).click()
+  // (in the 3D view: the Drawing covers it and draws no ghost, U9)
+  await page
+    .getByRole('radiogroup', { name: 'Canvas view' })
+    .getByRole('radio', { name: '3D' })
+    .click()
   const chip = page.locator('[data-holder-ghost]')
   await expect(chip).toHaveText(/^Stickout 20 mm · needs [\d.]+ mm$/)
   await expect(chip).not.toHaveAttribute('data-colliding')

@@ -242,6 +242,11 @@ export interface RunScene {
    */
   readonly poseLabel?: string | undefined
   /**
+   * U9: no toolpath legend (Plan's Simulation view: its panel's Show switches say what is drawn,
+   * and its playback bar sits where the legend would); absent: the legend with the toolpath.
+   */
+  readonly noLegend?: true | undefined
+  /**
    * Hardening DF227 SM4: the simulated stock as cut, laid at its pose (work coordinates through
    * the offset), drawn instead of the part (docs/modes/run-simulation.md#implementation-sm4);
    * absent: not simulating, or no stock.

@@ -68,6 +68,7 @@ import { useInProcessStock } from './useInProcessStock'
 import { planSimStore, usePlanSim } from './workbench/sim/plan-sim-store'
 import { simDone, simLines } from './workbench/sim/sim-lines'
 import { useSimShow } from './workbench/sim/sim-show'
+import { useCanvasView } from './workbench/PlanWorkbench'
 import { ownerPlanOperation } from '../../../../core/plan/passes/roughing'
 import { useScenePlan } from './useScenePlan'
 import { useZRefOverlay } from './useZRefOverlay'
@@ -171,6 +172,8 @@ export function usePlanScene(mode: AppMode): RunScene | null {
   // SV4: the Show switches (view state, remembered per window)
   const [show] = useSimShow()
   const simHolder = simView && show.has('holder')
+  // U9: the workbench's Drawing covers the 3D view (not Split, which shows it beside)
+  const drawingCovers = useCanvasView()[0] === 'drawing'
   const simToolShape = useMemo(
     () =>
       doc === undefined || plan === undefined
@@ -289,10 +292,12 @@ export function usePlanScene(mode: AppMode): RunScene | null {
     // DF122: the selected owner's (or its roughing's) rest region
     const rest = shownRest(plan, setup, selected, data.toolpaths)
     // DF132 H5: the shown operation's holder ghost; DF887: none in the Simulation view (the
-    // playhead's tool marker is the one tool there)
-    const ghost = simView
-      ? undefined
-      : holderOverlay({ doc, plan, setup, selected, preview, data, units })
+    // playhead's tool marker is the one tool there); U9: none under the Drawing, whose sheet
+    // covers the 3D view but not its chips (the stickout chip showed, clipped, on the drawing)
+    const ghost =
+      simView || drawingCovers
+        ? undefined
+        : holderOverlay({ doc, plan, setup, selected, preview, data, units })
     // SM-10e: a tilted setup's fixture under the stock
     const stockSize = planStockSize(doc, plan)
     const fixture =
@@ -355,6 +360,8 @@ export function usePlanScene(mode: AppMode): RunScene | null {
       // DF306: a tilted setup is shown as it lies on its fixture (the scene in its WCS); DF560:
       // so is a bottom, side or turned setup, with its chip
       ...(posed === undefined ? {} : { pose: posed.pose, poseLabel: posed.label }),
+      // U9: the Simulation's panel and bar replace the legend (the bar covered it)
+      ...(simView ? { noLegend: true as const } : {}),
       ...(!stockShown
         ? {}
         : simMesh !== undefined
@@ -379,6 +386,7 @@ export function usePlanScene(mode: AppMode): RunScene | null {
     simLayer,
     simActive,
     simView,
+    drawingCovers,
     simTool,
     simToolShape,
     simUnitTool,
