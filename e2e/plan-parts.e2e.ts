@@ -2,16 +2,22 @@
 // walnut block (Bracket 40 × 40 at (5, 10), Lid 40 × 40 at (55, 10)), each with a pocket on its
 // top, Bracket's open into the waste towards Lid. The Plan the part card offers Cut: All parts on
 // this stock; the plan cuts both (operations named with their part), its program names both parts
-// and runs to the end on the virtual machine. Then Bracket is marked cut and Lid planned alone from
-// New plan for › Lid: the plan keeps Bracket's frame out. With DFYOM_PF6_SHOTS=<dir> it writes the
-// review captures (pf6-*.png).
-// Doc: docs/plans/proposal-stock-and-part.md#implementation-pf6
+// and runs to the end on the virtual machine. Plan's 3D view outlines both parts' frames, named
+// (DF919). The run marks both parts cut (DF930: the test seam DFYOM_TEST_VIRTUAL_CUT_MARKS=1 counts
+// the virtual machine as real; Mark cut, one step, each part by run). Then Lid's marks are
+// cleared and Lid planned alone from New plan for › Lid: the plan keeps Bracket's frame out, its 3D
+// view draws Bracket's dashed. With DFYOM_PF6_SHOTS=<dir> it writes the review captures
+// (pf6-*.png).
+// Doc: docs/plans/proposal-stock-and-part.md#implementation-pf6, #run-marks-df930
 import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { mkdtemp, realpath, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
+import type { PartDTO } from '../src/core/design/part.dto'
 import type { RunStatus } from '../src/core/run/service'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { elementShot, expect, homeAndWait, test } from './app.fixture'
+import { closeApp, elementShot, expect, homeAndWait, launchApp, test } from './app.fixture'
 import { chooseCut } from './run-start'
 
 const SHOTS = process.env['DFYOM_PF6_SHOTS']
@@ -112,11 +118,27 @@ async function sheet(page: Page): Promise<{ bracket: string; lid: string }> {
   return { bracket, lid }
 }
 
-test('PF6: two parts on one stock planned together, run; then one planned alone @plan @run', async ({
-  dfyom,
-}) => {
+test('PF6: two parts on one stock planned together, run and marked; then one planned alone @plan @run', async () => {
   test.setTimeout(300_000)
-  const page = await dfyom.app.firstWindow()
+  const dataDir = await realpath(await mkdtemp(join(tmpdir(), 'dfyom-e2e-')))
+  // only this launch: the virtual machine's runs count as real for the marks (the test seam)
+  process.env['DFYOM_TEST_VIRTUAL_CUT_MARKS'] = '1'
+  const dfyom = await launchApp(dataDir).finally(() => {
+    delete process.env['DFYOM_TEST_VIRTUAL_CUT_MARKS']
+  })
+  try {
+    await together(dfyom.app, dfyom.rendererErrors)
+  } finally {
+    await closeApp(dfyom.app)
+    await rm(dataDir, { recursive: true, force: true })
+  }
+})
+
+async function together(
+  app: Awaited<ReturnType<typeof launchApp>>['app'],
+  rendererErrors: readonly string[],
+): Promise<void> {
+  const page = await app.firstWindow()
   await page.waitForLoadState('domcontentloaded')
   await page.setViewportSize({ width: 1280, height: 900 })
   const call = <T>(name: string, args: object = {}) => bridgeCall<T>(page, name, args)
@@ -147,6 +169,9 @@ test('PF6: two parts on one stock planned together, run; then one planned alone 
   await shot(navigator, 'pf6-plan-together')
   const viewport = page.getByRole('region', { name: '3D viewport' })
   await call('plan.toolpath.generate', { planId })
+  // DF919: both parts' frames outlined in Plan's 3D view, named; none left out
+  await expect(viewport.locator('[data-planned-part]')).toHaveText(['Bracket', 'Lid'])
+  await expect(viewport.locator('[data-neighbour]')).toHaveCount(0)
   await page.waitForTimeout(1500)
   await shot(viewport, 'pf6-plan-together-3d')
 
@@ -183,10 +208,29 @@ test('PF6: two parts on one stock planned together, run; then one planned alone 
   expect(status.lastRun?.planId).toBe(planId)
   expect(status.lastRun?.outcome).toBe('done')
   await shot(viewport, 'pf6-run-done')
+
+  // ── DF930: the run marks both parts cut, each by run, in one step ──────────────────────────
+  const part = async (partId: string) =>
+    (await call<{ part: PartDTO }>('design.part.get', { partId })).part
+  const offer = inspector.getByRole('group', { name: 'Already cut' })
+  await expect(offer).toContainText(/^Cut: 2 operations/)
+  await expect(offer.getByRole('checkbox', { name: 'Pocket 1 · Bracket' })).toBeChecked()
+  await expect(offer.getByRole('checkbox', { name: 'Pocket 1 · Lid' })).toBeChecked()
+  await offer.getByRole('button', { name: 'Mark cut' }).click()
+  await expect(inspector.getByRole('status', { name: 'Already cut' })).toContainText(
+    'Marked 2 operations as already cut in Design.',
+  )
+  for (const id of [bracket, lid]) {
+    await expect.poll(async () => (await part(id)).alreadyCut).toEqual(['pocket1'])
+    expect((await part(id)).alreadyCutMarks?.['pocket1']).toMatchObject({
+      by: 'run',
+      fingerprint: expect.any(String),
+    })
+  }
   await call('run.connection.close', {})
 
-  // ── Bracket marked cut; Lid planned alone keeps Bracket's frame out ─────────────────────────
-  await call('design.part.update', { partId: bracket, alreadyCut: ['pocket1'] })
+  // ── Lid's marks cleared; Lid planned alone keeps Bracket's frame out ────────────────────────
+  await call('design.part.update', { partId: lid, alreadyCut: [] })
   await page.getByRole('radio', { name: 'Plan' }).click()
   await navigator.getByRole('button', { name: 'Plan actions' }).click()
   const menu = page.getByRole('menu', { name: 'Plan actions' })
@@ -200,6 +244,9 @@ test('PF6: two parts on one stock planned together, run; then one planned alone 
   const lidPlan = await call<PlanView>('plan.get', { planId: alone })
   expect(lidPlan.plan.design.parts).toBeUndefined()
   expect(lidPlan.plan.design.others).toEqual([expect.objectContaining({ id: bracket })])
+  // DF919: Bracket's frame drawn dashed, named, as Design draws a neighbour
+  await expect(viewport.locator('[data-neighbour]')).toHaveText(['Bracket'])
+  await expect(viewport.locator('[data-planned-part]')).toHaveCount(0)
   const aloneNc = test.info().outputPath('lid-alone.nc')
   await call('plan.export', {
     planId: alone,
@@ -213,5 +260,5 @@ test('PF6: two parts on one stock planned together, run; then one planned alone 
   expect(aloneText).not.toMatch(/Bracket/)
   await page.mouse.move(1, 1)
   await shot(navigator, 'pf6-plan-alone')
-  expect(dfyom.rendererErrors).toEqual([])
-})
+  expect(rendererErrors).toEqual([])
+}

@@ -23,6 +23,7 @@ import { topLevelUnits, unitOfOperation } from '../design/disabled'
 import type { PartDTO } from '../design/part.dto'
 import { machiningDTO, ownerPlanOperation } from '../plan/passes/roughing'
 import { skinnedPlanOperation } from '../plan/passes/skin'
+import { idsByPart, partPlanView, planPartIds } from '../plan/plan-parts'
 import type { PlanDTO, PlanOperationDTO } from '../plan/plan.dto'
 import type { OperationRecord, RecordEntry } from './operation-record'
 import { runPlanHash } from './plan-hash'
@@ -280,7 +281,7 @@ export function foldRoughing(
 }
 
 /** Why a run marks nothing (Run's notice says it where it helps). */
-/** `severalParts`: a plan of several parts (PF6) is not marked from Run yet (hardening DF930). */
+/** `severalParts`: a plan of several parts (PF6) without the design's parts to mark (DF930). */
 export type NoMarkReason =
   'notReal' | 'notPlan' | 'changed' | 'nothing' | 'resumePending' | 'severalParts'
 
@@ -329,13 +330,21 @@ export function runCutMarks(
   live: PartDTO | undefined,
   record?: OperationRecord,
   autoMark = true,
+  /**
+   * DF930: the design's parts as they are now (`doc.parts`), for a plan of several parts: each
+   * part's units as a plan of it alone gives them, in the merged part's ids; absent, such a plan
+   * marks nothing (`severalParts`).
+   */
+  parts?: Readonly<Record<string, PartDTO | undefined>>,
 ): RunCutMarks {
   if (lastRun === undefined || lastRun.planId === undefined || lastRun.setupId === undefined)
     return { kind: 'none', reason: 'notPlan' }
   if (lastRun.real !== true) return { kind: 'none', reason: 'notReal' }
   if (plan === undefined || live === undefined || plan.id !== lastRun.planId)
     return { kind: 'none', reason: 'notPlan' }
-  if (plan.design.parts !== undefined) return { kind: 'none', reason: 'severalParts' }
+  // DF930: a plan of several parts marks each part, given the design's parts
+  if (plan.design.parts !== undefined && parts === undefined)
+    return { kind: 'none', reason: 'severalParts' }
   if (lastRun.planHash === undefined || lastRun.planHash !== runPlanHash(plan, lastRun.setupId))
     return { kind: 'none', reason: 'changed' }
   if (lastRun.outcome !== 'done' && lastRun.interruption !== undefined)
@@ -346,9 +355,14 @@ export function runCutMarks(
     lastRun.finished ?? [],
     completedStoppedOperations(lastRun, record),
   )
-  const units = finishedUnits(plan, finished, live, skins)
+  const { units, partial } =
+    plan.design.parts === undefined || parts === undefined
+      ? {
+          units: finishedUnits(plan, finished, live, skins),
+          partial: partialUnits(plan, finished, stopped, live),
+        }
+      : severalPartsUnits(plan, finished, stopped, skins, parts)
   const freed = skins.length === 0 ? {} : { skins }
-  const partial = partialUnits(plan, finished, stopped, live)
   if (units.length === 0 && partial.length === 0) return { kind: 'none', reason: 'nothing' }
   if (lastRun.outcome === 'done' && partial.length === 0)
     return autoMark
@@ -361,6 +375,100 @@ export function runCutMarks(
     ...freed,
     ...(partial.length === 0 ? {} : { partial }),
   }
+}
+
+/**
+ * DF930: the finished and completed (stopped) units of a plan of several parts, part by part
+ * (`partPlanView`: each part's copy as taken, its plan operations' design ids renamed back, its live
+ * record), renamed into the merged part's ids, in part order. A part gone from the design is left out.
+ * Doc: docs/plans/proposal-stock-and-part.md#run-marks-df930
+ */
+function severalPartsUnits(
+  plan: PlanDTO,
+  finished: readonly string[],
+  stopped: ReadonlyMap<string, number>,
+  skins: readonly string[],
+  parts: Readonly<Record<string, PartDTO | undefined>>,
+): { units: string[]; partial: PartialUnit[] } {
+  const units: string[] = []
+  const partial: PartialUnit[] = []
+  const skinsOf = new Map(idsByPart(plan, skins).map((g) => [g.partId, g.ids]))
+  for (const id of planPartIds(plan)) {
+    const view = partPlanView(plan, id)
+    const live = Object.hasOwn(parts, id) ? parts[id] : undefined
+    if (view === undefined || live === undefined) continue
+    units.push(...finishedUnits(view.plan, finished, live, skinsOf.get(id)).map(view.toMerged))
+    partial.push(
+      ...partialUnits(view.plan, finished, stopped, live).map((u) => ({
+        ...u,
+        unit: view.toMerged(u.unit),
+      })),
+    )
+  }
+  return { units, partial }
+}
+
+/** One part's marks to set (`design.cutMarks.update`'s entry, `design.part.update`'s fields). */
+export interface PartMarks {
+  readonly partId: string
+  readonly alreadyCut: string[]
+  readonly recut?: string[]
+  readonly skinsCut?: string[]
+}
+
+/**
+ * DF930: `runMarkUpdate` for each part of `plan` (several parts: `units` and `skins` in the merged
+ * part's ids, split by part and renamed back; one part: its own), on the design's `parts` as they
+ * are now; parts without a unit are left out. `recut`: the units (as given) marked anew.
+ */
+export function runMarkUpdates(
+  plan: PlanDTO,
+  parts: Readonly<Record<string, PartDTO | undefined>>,
+  units: readonly string[],
+  skins: readonly string[] = [],
+): { marks: PartMarks[]; recut: string[] } {
+  const skinsOf = new Map(idsByPart(plan, skins).map((g) => [g.partId, g.ids]))
+  const marks: PartMarks[] = []
+  const recut: string[] = []
+  for (const g of idsByPart(plan, units)) {
+    const live = Object.hasOwn(parts, g.partId) ? parts[g.partId] : undefined
+    const view = partPlanView(plan, g.partId)
+    if (live === undefined || view === undefined) continue
+    const update = runMarkUpdate(live, g.ids, skinsOf.get(g.partId))
+    marks.push({ partId: g.partId, ...update })
+    recut.push(...(update.recut ?? []).map(view.toMerged))
+  }
+  return { marks, recut }
+}
+
+/**
+ * DF930: what Undo of a run's marks of `plan` sets on each part (`units`, `recut` and `skins` as
+ * `runMarkUpdates` took and gave them): each part's list without the units the run added (a recut
+ * unit keeps its new mark), and its cut skins without the run's.
+ */
+export function runMarkUndo(
+  plan: PlanDTO,
+  parts: Readonly<Record<string, PartDTO | undefined>>,
+  units: readonly string[],
+  recut: readonly string[] = [],
+  skins: readonly string[] = [],
+): PartMarks[] {
+  const again = new Set(recut)
+  const skinsOf = new Map(idsByPart(plan, skins).map((g) => [g.partId, g.ids]))
+  return idsByPart(plan, units).flatMap((g): PartMarks[] => {
+    const live = Object.hasOwn(parts, g.partId) ? parts[g.partId] : undefined
+    const view = partPlanView(plan, g.partId)
+    if (live === undefined || view === undefined) return []
+    const added = new Set(g.ids.filter((id) => !again.has(view.toMerged(id))))
+    const own = skinsOf.get(g.partId) ?? []
+    return [
+      {
+        partId: g.partId,
+        alreadyCut: (live.alreadyCut ?? []).filter((id) => !added.has(id)),
+        ...(own.length === 0 ? {} : { skinsCut: cutSkins(live).filter((d) => !own.includes(d)) }),
+      },
+    ]
+  })
 }
 
 /**

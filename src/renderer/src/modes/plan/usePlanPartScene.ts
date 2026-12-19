@@ -1,10 +1,14 @@
 // The plan scene's part (snapshot scene, task E3b): the plan's part (its design snapshot with
 // plan-only edits, evaluated as the plan's own subject) on the plan's stock copy, its edited
-// operations tinted; DF146: the highlighted instance of a group.
+// operations tinted; DF146: the highlighted instance of a group. DF919: a plan of several parts
+// outlines each part it cuts, and every plan the parts on its shared stock it leaves out.
 // Doc: docs/modes/plan-v0.2.md#plan-only-edits-and-the-snapshot-scene
 import { useMemo } from 'react'
 import type { EvaluationStatus } from '../../../../core/design/evaluation'
+import type { Stock } from '../../../../core/library/stock'
 import type { AppMode } from '../../../../core/modes'
+import { planPartFrames, type PlanPartFrame } from '../../../../core/plan/plan-parts'
+import type { PlanDTO } from '../../../../core/plan/plan.dto'
 import { usePlanEvaluation, useReplica, useUi } from '../../shell/ShellContext'
 import type { Box, PartFrameView, ViewportMesh } from '../../viewport'
 import { designMessages } from '../../messages/design'
@@ -33,6 +37,45 @@ export interface PlanPartScene {
   readonly partFrame: PartFrameView | null
 }
 
+type Rect = PartFrameView['rect']
+interface NamedRect {
+  readonly id: string
+  readonly name: string
+  readonly rect: Rect
+}
+
+const wholeStock = (s: Stock): Rect => ({
+  x: 0,
+  y: 0,
+  length: s.length.canonical,
+  width: s.width.canonical,
+})
+
+/**
+ * Hardening DF919: the frames of the parts a plan of several parts cuts (`planned`, its order) and
+ * of the parts on its shared stock it leaves out (`neighbours`, keep-outs, PF6), as Design draws
+ * them; a part without a frame is the whole stock. Undefined when the plan has neither.
+ */
+function framesOf(
+  plan: PlanDTO,
+  stock: Stock | undefined,
+): { planned?: readonly NamedRect[]; neighbours?: readonly NamedRect[] } | undefined {
+  if (stock === undefined) return undefined
+  const frames = planPartFrames(plan)
+  if (frames.isErr()) return undefined
+  const { parts, others } = frames.unwrap()
+  const named = (p: PlanPartFrame): NamedRect => ({
+    id: p.id,
+    name: p.name,
+    rect: frameRect(p.frame, stock) ?? wholeStock(stock),
+  })
+  if (parts === undefined && others === undefined) return undefined
+  return {
+    ...(parts === undefined ? {} : { planned: parts.map(named) }),
+    ...(others === undefined ? {} : { neighbours: others.map(named) }),
+  }
+}
+
 /** The snapshot scene's part, or null (not in plan mode, or no plan). */
 export function usePlanPartScene(mode: AppMode): PlanPartScene | null {
   const replica = useReplica()
@@ -46,7 +89,12 @@ export function usePlanPartScene(mode: AppMode): PlanPartScene | null {
     const s = planPart(doc, plan).loaded?.stock
     const edited = editedOperations(plan)
     const loaded = planPart(doc, plan).loaded
-    const rect = loaded === undefined ? undefined : frameRect(loaded.part.frame, loaded.stock)
+    const frames = framesOf(plan, s)
+    const rect =
+      frames?.planned?.[0]?.rect ??
+      (loaded === undefined ? undefined : frameRect(loaded.part.frame, loaded.stock)) ??
+      // a part on a shared stock without a frame: the whole stock, so the others show
+      (frames?.neighbours === undefined || s === undefined ? undefined : wholeStock(s))
     return {
       partFrame:
         rect === undefined || s === undefined
@@ -58,6 +106,8 @@ export function usePlanPartScene(mode: AppMode): PlanPartScene | null {
                 thickness: s.thickness.canonical,
               },
               rect,
+              ...(frames?.planned === undefined ? {} : { planned: frames.planned }),
+              ...(frames?.neighbours === undefined ? {} : { neighbours: frames.neighbours }),
               editable: false,
               grid: null,
               labels: { grips: designMessages.partFrame.grips, chip: () => '' },

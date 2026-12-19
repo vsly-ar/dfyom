@@ -107,6 +107,8 @@ export type CutMarksState =
       readonly jobId: string
       readonly kind: 'marked'
       readonly partId: string
+      /** DF930: the run's plan (a plan of several parts marks, and Undo unmarks, each part). */
+      readonly planId?: string
       readonly units: readonly string[]
       /** DF135 C4: the listed (recut) units among `units` the run marked anew; Undo keeps them. */
       readonly recut?: readonly string[]

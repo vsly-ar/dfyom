@@ -15,10 +15,15 @@ import { workpieceGeometry } from '../design/workpiece-geometry'
 import { createToolpathCache } from '../toolpath/cache'
 import type { Toolpath } from '../toolpath/model'
 import { exportPlan } from '../post/plan-export'
-import { runCutMarks } from '../run/cut-marks'
+import { cutChangedUnits } from '../design/already-cut'
+import type { CutMarkDTO } from '../design/part.dto'
+import { runCutMarks, runMarkUndo, runMarkUpdates } from '../run/cut-marks'
+import { runPlanHash } from '../run/plan-hash'
+import type { LastRun } from '../run/service'
+import { machiningDTO } from './passes/roughing'
 import { loadPlan, planGeometryInput } from './plan'
 import { planSetup } from './plan.fixture'
-import { PART_ID_STEP, renamePartIds } from './plan-parts'
+import { idsByPart, PART_ID_STEP, partPlanView, renamePartIds } from './plan-parts'
 import type { PlanDTO } from './plan.dto'
 
 const region2d = nodeRegion2d()
@@ -261,12 +266,102 @@ describe('stock and part PF6: planning together or separately', () => {
     )
     expect(cutOps.length).toBeGreaterThan(0)
     for (const o of cutOps) expect(exported.has(o.id)).toBe(false)
-    // a run of a plan of several parts marks nothing from Run yet (hardening DF930)
+    // without the design's parts, a run of a plan of several parts marks nothing (DF930)
     const lastRun = { jobId: 'j', planId: both, setupId: plan.setups[0]!.id, real: true }
     expect(runCutMarks(lastRun as never, plan, s.d.doc.parts[s.lid])).toEqual({
       kind: 'none',
       reason: 'severalParts',
     })
+  }, 240_000)
+
+  it('DF930: a run of a plan of several parts marks each part as a run of it alone does', async () => {
+    const s = await sheet(10)
+    const both = await created(s, { partId: s.partId })
+    const p = s.plan(both)
+    // a real run to the end of the stored plan's program (the machining view's ids)
+    const run = (plan: PlanDTO): LastRun => ({
+      jobId: 'j',
+      planId: plan.id,
+      setupId: plan.setups[0]!.id,
+      outcome: 'done',
+      planHash: runPlanHash(plan, plan.setups[0]!.id),
+      finished: machiningDTO(plan).setups[0]!.operations.map((o) => o.id),
+      real: true,
+    })
+    expect(p.setups).toHaveLength(1)
+    const bracket = s.d.doc.parts[s.partId]
+    // without the design's parts it still marks nothing
+    expect(runCutMarks(run(p), p, bracket)).toEqual({ kind: 'none', reason: 'severalParts' })
+    const lidFacing = `facing${1 + PART_ID_STEP}`
+    const lidPocket = `pocket${1 + PART_ID_STEP}`
+    const r = runCutMarks(run(p), p, bracket, undefined, true, s.d.doc.parts)
+    expect(r).toEqual({
+      kind: 'mark',
+      planId: both,
+      units: ['facing1', 'pocket1', lidFacing, lidPocket],
+    })
+    // each part's own ids, from its view of the plan
+    const lidView = partPlanView(p, s.lid)!
+    expect(lidView.plan.design.part).toBe(p.design.parts![1]!.taken)
+    expect(lidView.toPart(lidPocket)).toBe('pocket1')
+    expect(lidView.toMerged('pocket1')).toBe(lidPocket)
+    expect(idsByPart(p, ['pocket1', lidPocket])).toEqual([
+      { partId: s.partId, ids: ['pocket1'] },
+      { partId: s.lid, ids: ['pocket1'] },
+    ])
+    const units = r.kind === 'mark' ? r.units : []
+    const { marks, recut } = runMarkUpdates(p, s.d.doc.parts, units)
+    expect(recut).toEqual([])
+    expect(marks).toEqual([
+      { partId: s.partId, alreadyCut: ['facing1', 'pocket1'] },
+      { partId: s.lid, alreadyCut: ['facing1', 'pocket1'] },
+    ])
+    // both parts in one undo step, by the run
+    const depth = s.d.history.undoable.length
+    await s.run('design.cutMarks.update', { marks, cutByRun: both })
+    expect(s.d.history.undoable.length).toBe(depth + 1)
+    const marksOf = (id: string) => {
+      const part = s.d.doc.parts[id]!
+      expect(cutChangedUnits(part).size).toBe(0)
+      return Object.fromEntries(
+        Object.entries(part.alreadyCutMarks!).map(([k, m]): [string, Omit<CutMarkDTO, 'at'>] => {
+          const { at: _, ...rest } = m
+          return [k, rest]
+        }),
+      )
+    }
+    const together = { bracket: marksOf(s.partId), lid: marksOf(s.lid) }
+    expect(together.lid['pocket1']).toMatchObject({ by: 'run', fingerprint: expect.any(String) })
+    expect(together.lid['pocket1']!.asCut?.length).toBeGreaterThan(0)
+    // Undo from Run: both lists as before, one step
+    expect(runMarkUndo(p, s.d.doc.parts, units, recut)).toEqual([
+      { partId: s.partId, alreadyCut: [] },
+      { partId: s.lid, alreadyCut: [] },
+    ])
+    await s.run('design.cutMarks.update', { marks: runMarkUndo(p, s.d.doc.parts, units, recut) })
+    expect(s.d.doc.parts[s.lid]!.alreadyCut).toBeUndefined()
+    expect(s.d.doc.parts[s.partId]!.alreadyCut).toBeUndefined()
+    // the oracle: each part planned alone, run and marked, gets the same marks
+    for (const [id, got] of [
+      [s.partId, together.bracket],
+      [s.lid, together.lid],
+    ] as const) {
+      await s.run('design.part.update', { partId: s.partId, alreadyCut: [] })
+      await s.run('design.part.update', { partId: s.lid, alreadyCut: [] })
+      await s.run('project.apply', {})
+      const alone = s.plan(await created(s, { partId: id, parts: [id] }))
+      const ra = runCutMarks(run(alone), alone, s.d.doc.parts[id])
+      expect(ra).toEqual({ kind: 'mark', planId: alone.id, units: ['facing1', 'pocket1'] })
+      await s.run('design.part.update', {
+        partId: id,
+        alreadyCut: ['facing1', 'pocket1'],
+        cutByRun: alone.id,
+      })
+      expect(marksOf(id)).toEqual(got)
+    }
+    // design.part.update takes a plan of several parts' run for its second part too
+    await s.run('design.part.update', { partId: s.lid, alreadyCut: ['pocket1'], cutByRun: both })
+    expect(s.d.doc.parts[s.lid]!.alreadyCutMarks!['pocket1']).toMatchObject({ by: 'run' })
   }, 240_000)
 
   it('a design change of a part or of its neighbour makes the plan follow', async () => {
