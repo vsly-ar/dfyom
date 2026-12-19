@@ -9,7 +9,7 @@ import {
   selectSteps,
   statusLine,
 } from './check.mjs'
-import { ESLINT_CACHE, eslintArgs, isCI } from './eslint.mjs'
+import { ESLINT_CACHE, eslintArgs, isCI, LINT_GROUPS, lintRuns } from './eslint.mjs'
 
 const ok = (name, ms = 1000) => ({ name, code: 0, signal: null, ms, output: `${name} said ok\n` })
 const bad = (name, ms = 1000) => ({ name, code: 2, signal: null, ms, output: `${name} broke\n` })
@@ -81,6 +81,27 @@ describe('lint cache', () => {
     ])
     expect(eslintArgs(['--fix'], { CI: 'true' })).toEqual(['.', '--fix'])
     expect(eslintArgs(['src/core', '--fix'], { CI: '1' })).toEqual(['src/core', '--fix'])
+  })
+
+  it('lints the repo in three groups, a given target in one run', () => {
+    const ci = lintRuns(['--fix'], { CI: 'true' })
+    expect(ci).toHaveLength(LINT_GROUPS.length)
+    expect(ci[0]).toEqual(['src/renderer', '--fix'])
+    expect(ci[2]).toEqual([
+      '.',
+      '--ignore-pattern',
+      'src/renderer/**',
+      '--ignore-pattern',
+      'src/core/**',
+      '--fix',
+    ])
+    const local = lintRuns([], {})
+    expect(local.map((r) => r[r.length - 1])).toEqual([
+      `${ESLINT_CACHE}renderer/`,
+      `${ESLINT_CACHE}core/`,
+      `${ESLINT_CACHE}rest/`,
+    ])
+    expect(lintRuns(['src/core'], { CI: '1' })).toEqual([['src/core']])
   })
 
   it('reads CI like GitHub Actions sets it', () => {

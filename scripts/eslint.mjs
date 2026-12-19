@@ -1,4 +1,7 @@
 // `npm run lint` / `lint:fix`: ESLint over the repo with an 8 GB heap, cached locally, uncached in CI.
+// The whole repo runs as three ESLint processes one after the other (LINT_GROUPS): typed linting
+// of every project in one process peaked at 8.6 GB uncached (2026-12-19) and ran out of heap in CI
+// (run 50491995845); each group peaks near 4.8 GB on its own (renderer 4.9, core 4.7, rest 4.8).
 // Docs: docs/conventions/testing.md#commands; plan: docs/plans/proposal-test-tiers.md (TT2, S2).
 //
 // The cache is keyed on each file's own content, so a typed rule can go stale when another file's
@@ -30,17 +33,46 @@ export function eslintArgs(args, env) {
   return [...targets, '--cache', '--cache-strategy', 'content', '--cache-location', ESLINT_CACHE]
 }
 
+/** The repo's lint, split so no one process holds every TypeScript program (see the header). */
+export const LINT_GROUPS = [
+  { name: 'renderer', targets: ['src/renderer'] },
+  { name: 'core', targets: ['src/core'] },
+  {
+    name: 'rest',
+    targets: ['.', '--ignore-pattern', 'src/renderer/**', '--ignore-pattern', 'src/core/**'],
+  },
+]
+
+/**
+ * The ESLint runs for `args`: one run when targets are given, else one per LINT_GROUPS entry, each
+ * with its own cache folder so the groups do not evict each other's entries.
+ * @param {string[]} args
+ * @param {Record<string, string | undefined>} env
+ * @returns {string[][]}
+ */
+export function lintRuns(args, env) {
+  if (args.some((a) => !a.startsWith('-'))) return [eslintArgs(args, env)]
+  return LINT_GROUPS.map((g) => {
+    const run = eslintArgs([...g.targets, ...args], env)
+    return isCI(env) ? run : run.map((a) => (a === ESLINT_CACHE ? `${ESLINT_CACHE}${g.name}/` : a))
+  })
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const pkg = createRequire(import.meta.url).resolve('eslint/package.json')
   const bin = join(dirname(pkg), 'bin/eslint.js')
-  // Typed linting of every project peaked at ≈ 4.5 GB (2026-11-25), past Node's default heap.
-  const child = spawn(
-    process.execPath,
-    ['--max-old-space-size=8192', bin, ...eslintArgs(process.argv.slice(2), process.env)],
-    { stdio: 'inherit' },
-  )
-  for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => child.kill(s))
-  child.on('close', (code, signal) => {
-    process.exitCode = code ?? (signal ? 1 : 0)
-  })
+  let child
+  for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => child?.kill(s))
+  let failed = false
+  for (const run of lintRuns(process.argv.slice(2), process.env)) {
+    // Typed linting of one group peaks near 5 GB (2026-12-19), past Node's default heap.
+    child = spawn(process.execPath, ['--max-old-space-size=8192', bin, ...run], {
+      stdio: 'inherit',
+    })
+    const code = await new Promise((resolve) =>
+      child.on('close', (c, signal) => resolve(c ?? (signal ? 1 : 0))),
+    )
+    if (code !== 0) failed = true
+  }
+  process.exitCode = failed ? 1 : 0
 }
