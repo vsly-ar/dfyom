@@ -163,6 +163,18 @@ export interface AdaptiveInput {
    * the level starts from the helix bore alone (AC1).
    */
   readonly seed?: Region
+  /**
+   * Stock and part PF7: with a seed, where the tool stands at the level before the passes (an
+   * entry from the waste or from outside the stock ended there, its disc in the seed): the first
+   * pass is reached from it by a stay-down link where one runs, else over the top. Absent: the
+   * first pass is entered over the top (SM-8).
+   */
+  readonly from?: Vec2
+  /**
+   * PF7: the first pass's heading from `from` (an entry's line, back along it): tried first,
+   * then its reverse, with the material on the cutting side. Absent: the frontier's starts.
+   */
+  readonly fromHeading?: number
   /** Smallest radius of the tool-centre path inside a pass (mm; default 0.1 D). */
   readonly minCuttingRadius?: number
   /** Raster cell (mm; default D/100, at least 0.01, coarser to stay under 16 M cells). */
@@ -1028,9 +1040,12 @@ export function adaptivePiece(
   let stepCount = 0
   let passMax = 0
   // SM-8: a seeded level starts where its seed meets material, nearest the piece's middle
-  let here: Vec2 = seeded ? [(box.min[0] + box.max[0]) / 2, (box.min[1] + box.max[1]) / 2] : start
-  /** The tool stands at `here` (a seeded level: after its first cut). */
-  let started = !seeded
+  // PF7: one entered from the waste or outside the stock starts where its entry ended
+  let here: Vec2 = seeded
+    ? (input.from ?? [(box.min[0] + box.max[0]) / 2, (box.min[1] + box.max[1]) / 2])
+    : start
+  /** The tool stands at `here` (a seeded level: after its first cut, or its PF7 entry). */
+  let started = !seeded || input.from !== undefined
   let bored = false
   const tick = (): AppResult<void> =>
     ++stepCount % STEP_BATCH === 0
@@ -1534,6 +1549,28 @@ export function adaptivePiece(
     const first = bore()
     if (first.isErr()) return Err(first.unwrapErr())
     back = backFrom(first.unwrap())
+  } else if (input.from !== undefined && input.fromHeading !== undefined) {
+    // PF7: the first pass from where the entry ended, along its line (its slot is cleared)
+    for (const h of [input.fromHeading, input.fromHeading + Math.PI]) {
+      if (!hasWork(input.from, h)) continue
+      const r = runPass(input.from, h, tm, limit)
+      if (r.isErr()) return Err(r.unwrapErr())
+      const tr = r.unwrap()
+      links.changed()
+      if (tr.points.length <= 1) continue
+      if (tr.removed >= MIN_PASS_SHARE * ae * R) tracks.push(tr)
+      here = tr.points.at(-1)!
+      const lead = tr.lead
+      cuts.push({
+        kind: 'pass',
+        points: lead === 0 ? tr.points : tr.points.slice(lead),
+        deg: lead === 0 ? tr.deg : [0, ...tr.deg.slice(lead + 1)],
+        link: { kind: 'stay', path: lead === 0 ? [input.from] : [input.from, tr.points[lead]!] },
+        free: free(here),
+      })
+      back = backFrom(tr)
+      break
+    }
   }
 
   // later passes: the latest track's first point that still sees material, else older tracks'
@@ -2150,6 +2187,12 @@ export function adaptivePlans(
     readonly steps?: Steps
     /** SM-8: the area cleared down to the level before the pass (`AdaptiveInput.seed`). */
     readonly seed?: Region
+    /** PF7: where the tool stands before the passes (`AdaptiveInput.from`; with a seed). */
+    readonly from?: Vec2
+    /** PF7: the heading of the first pass from `from` (`AdaptiveInput.fromHeading`). */
+    readonly fromHeading?: number
+    /** PF7: no early exit at sharp corners (the loop's limit still decides). */
+    readonly anyCorner?: boolean
   },
 ): AppResult<AdaptivePieces> {
   const plans = new Map<RingNode, { plan: AdaptivePlan; passes: Seg[][] }>()
@@ -2167,7 +2210,10 @@ export function adaptivePlans(
     }
     // AC2 early exit: a corner of T this sharp leaves its loop over the limit whatever the
     // passes do, so they are not generated
-    if (sharpestCorner(n.piece, MIN_CUTTING_RADIUS * 2 * o.radius) < EARLY_CORNER_DEG) {
+    if (
+      o.anyCorner !== true &&
+      sharpestCorner(n.piece, MIN_CUTTING_RADIUS * 2 * o.radius) < EARLY_CORNER_DEG
+    ) {
       fallbacks.push({ node: n, reason: 'boundary' })
       continue
     }
@@ -2181,6 +2227,8 @@ export function adaptivePlans(
         ...(o.bothWays === true ? { bothWays: true } : {}),
         helix: { center: point, radius: Math.min(o.helixRadius, radius) },
         ...(o.seed === undefined ? {} : { seed: o.seed }),
+        ...(o.seed === undefined || o.from === undefined ? {} : { from: o.from }),
+        ...(o.fromHeading === undefined ? {} : { fromHeading: o.fromHeading }),
       },
       o.steps,
     )

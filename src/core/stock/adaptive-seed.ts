@@ -48,12 +48,15 @@ export const SEED_QUANTUM = 1e-3
 /** Cells of the truth's window round the ROI's box (its erosion's ring and one more). */
 const WINDOW_CELLS = 2
 
-/** Whether a region pocket input reads the truth (SM-8's opt-in: adaptive after a rest). */
+/**
+ * Whether a region pocket input reads the truth (SM-8's opt-in: adaptive after a rest; PF7: an
+ * adaptive pocket opened into the waste, whose seed holds the waste earlier cuts cleared).
+ */
 export function opts(input: RegionPocketInput): boolean {
   return (
     truthSeedFlag.adaptive &&
     input.strategy.clearing === 'adaptive' &&
-    input.operation.restAfter !== undefined
+    (input.operation.restAfter !== undefined || input.operation.entryFrom !== undefined)
   )
 }
 
