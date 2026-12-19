@@ -73,7 +73,7 @@ import {
   type PlanOperationDTO,
   type StrategyDTO,
 } from './plan.dto'
-import { cutPassOf, settingsOf, type OperationSettings } from './passes/persisted'
+import { bevelTerraces, cutPassOf, settingsOf, type OperationSettings } from './passes/persisted'
 import {
   materialBelow,
   resolveStrategy,
@@ -555,6 +555,15 @@ export function evaluateOperation(
             offset: strategy.tipOffsetUsed,
             ...(strategy.tipOffsetLimit === undefined ? {} : { limit: strategy.tipOffsetLimit }),
           },
+        }
+      : {}),
+    // DF959: a bevel roughing's stepdown and stepover, entered or its terraces' own
+    ...(settings.bevelRough?.role === 'rough'
+      ? {
+          terraces: bevelTerraces(
+            t.diameter.canonical,
+            ops.some((o) => o.kind === 'chamfer' && o.radius !== undefined),
+          ),
         }
       : {}),
     // DF157: a chamfer in levels meets one level per pass (F6's ap)

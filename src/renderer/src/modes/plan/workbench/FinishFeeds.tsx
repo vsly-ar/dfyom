@@ -39,7 +39,7 @@ export function FinishFeeds({
   view: PlanOperationView
   units: UnitSystem
   readOnly: boolean
-  onPasses: (passes: readonly PassArg[]) => void
+  onPasses: (passes: readonly PassArg[], gesture?: string) => void
   onCancelGesture: (gesture: string) => Promise<boolean>
 }): React.JSX.Element | null {
   const finishing = operationPasses(plan, planOp).filter(
@@ -79,8 +79,8 @@ export function FinishFeeds({
                       units={units}
                       readOnly={readOnly}
                       findings={[]}
-                      onSet={(source) =>
-                        onPasses([{ id: p.id, feeds: { overrides: { [f]: source } } }])
+                      onSet={(source, gesture) =>
+                        onPasses([{ id: p.id, feeds: { overrides: { [f]: source } } }], gesture)
                       }
                       onLock={() => undefined}
                       onCancelGesture={onCancelGesture}

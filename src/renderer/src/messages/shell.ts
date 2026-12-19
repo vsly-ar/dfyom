@@ -269,6 +269,8 @@ export const shellMessages = {
   settingsDialog: {
     title: 'Settings',
     description: 'Settings apply to every window and are kept for the next start.',
+    /** DF962: the app and its version, in the footer. */
+    appVersion: (version: string) => `DFYOM ${version}`,
     groups: {
       appearance: 'Appearance',
       editing: 'Editing',

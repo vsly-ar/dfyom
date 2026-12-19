@@ -2,8 +2,8 @@
 // level of a selected plan operation, one column in the Plan inspector under its Tool group, so the
 // canvas (Drawing, Simulation, 3D, Split) keeps the viewport's full height. In order: Passes (the
 // operation's pass list with Add pass, PassesTab.tsx), the shown pass's params, its Stats (closed),
-// Feeds and speeds of the operation's cutting pass (FeedsGroup.tsx; a decorative or skin pass's own
-// when it is the shown pass, DecorFeeds.tsx) with each finishing pass's own (FinishFeeds.tsx), then
+// Feeds and speeds of the operation's cutting pass (FeedsGroup.tsx; a roughing, decorative or skin
+// pass's own when it is the shown pass, DecorFeeds.tsx) with each finishing pass's own (FinishFeeds.tsx), then
 // Presets, closed (PresetsTab.tsx, PW12). A finding about one of these fields (the inspector's
 // Checks, the plan's list) chooses its pass and focuses the field (its closed group opens).
 // Doc: docs/plans/proposal-plan-ui-revamp.md#layout-pr8, docs/plans/proposal-plan-workbench.md#the-dock-in-plan
@@ -19,7 +19,6 @@ import { useCancelGesture } from '../../../shell/hooks'
 import { ErrorMessage, InspectorGroup, LabelInfo } from '../../../ui'
 import { laserPlanOperationId } from '../../../../../core/plan/passes/laser'
 import { skinPlanOperationId } from '../../../../../core/plan/passes/skin'
-import { engagementFeedApplies } from '../../../../../core/toolpath/engagement-feed'
 import { FeedsGroup } from '../FeedsGroup'
 import { revealPlanField, severityOf } from '../field-slot'
 import {
@@ -30,13 +29,13 @@ import {
   type PlanOperationView,
 } from '../model'
 import { machineValues } from '../snapshot-values'
-import type { AdaptiveInput } from '../../../explain'
 import { FeedsLevel } from '../FeedsLevel'
 import { FEED_FIELDS, passField } from '../operation-fields'
 import { usePlanData, usePlanState, usePlanStore } from '../plan-store'
 import { useOperationUpdate } from '../useOperationUpdate'
 import { DecorFeeds } from './DecorFeeds'
 import { FinishFeeds } from './FinishFeeds'
+import { adaptiveInput, byEngagement } from './level-inputs'
 import { PassesTab } from './PassesTab'
 import { PresetsTab } from './PresetsTab'
 import {
@@ -83,9 +82,11 @@ export function OperationEditor({
   const chosen = usePlanState((s) => s.passChoice[op.id])
   const shown = shownPass(rows, chosen)
   // PW14b: a decorative pass shown: the Feeds tab shows its own feeds
-  // (a skin pass with a tool or feeds of its own likewise; else it cuts with the profile's)
+  // (a skin pass with a tool or feeds of its own likewise; else it cuts with the profile's);
+  // DF959: a roughing pass its own too
   const ownType =
-    shown !== undefined && (isDecorType(shown.type) || shown.type === 'skin')
+    shown !== undefined &&
+    (isDecorType(shown.type) || shown.type === 'skin' || shown.type === 'rough')
       ? shown.type
       : undefined
   const ownPass =
@@ -274,30 +275,4 @@ export function OperationEditor({
       )}
     </>
   )
-}
-
-/** AC6: an adaptive clearing pass's optimal load inputs (Ø, a_e, chip load); else undefined. */
-/** DF165: whether the cutting pass feeds by its measured engagement. */
-function byEngagement(plan: PlanDTO, view: PlanOperationView): boolean {
-  const tool = plan.snapshots.find((x) => x.id === view.tool?.snapshotId)?.values as
-    { type?: string } | undefined
-  const feed = view.feeds.feedRate
-  return engagementFeedApplies({
-    kind: view.kind,
-    clearing: view.strategy['clearing'] === 'adaptive' ? 'adaptive' : 'offset',
-    toolType: tool?.type,
-    feedSource: feed?.source,
-    locked: feed?.locked === true,
-  })
-}
-
-function adaptiveInput(
-  view: PlanOperationView,
-  diameter: number | undefined,
-): AdaptiveInput | undefined {
-  const ae = view.feeds.stepover?.value
-  if (view.strategy['clearing'] !== 'adaptive' || diameter === undefined || !(diameter > 0))
-    return undefined
-  if (ae === undefined || !(ae > 0)) return undefined
-  return { diameter, ae, ...(view.chipLoad != null ? { chipLoad: view.chipLoad } : {}) }
 }

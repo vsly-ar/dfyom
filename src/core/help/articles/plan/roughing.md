@@ -6,7 +6,7 @@ aliases: rough pass, roughing pass, rest machining, stock to leave
 
 Roughing removes most of an operation's material with a larger tool, so the operation's own, smaller tool only cuts what is left.
 
-Pockets, patterns and inside or outside profiles can have a roughing [[plan-passes|pass]]; facings, drillings, chamfers and grooves do not.
+Pockets, patterns, inside or outside profiles and chamfers along an edge can have a roughing [[plan-passes|pass]]; facings, drillings, round chamfers and grooves do not.
 
 ## Roughing tool
 
@@ -22,6 +22,14 @@ What the roughing leaves for the operation's own tool:
 - **Floor**: by default 0, since a flat end mill cuts the floor to size. A through profile keeps a thin skin above the stock bottom, so nothing comes loose before the operation's own [[tabs]] are there.
 
 Typical: walls 0.2 mm (0.5 mm in wood); floor 0, through profiles 0.5 mm.
+
+## Feeds and stepdown
+
+With the Roughing pass chosen, the feeds below are its own: level, speed, feeds, [[stepdown]] and [[stepover]] for the roughing tool. The operation's cutting pass keeps its values.
+
+A chamfer is roughed in terraces. The stepdown is the most one terrace is high: a smaller one leaves the V-bit less to cut and takes longer. A preset or the feeds level does not change it.
+
+Typical: 0.1 × the tool diameter for a chamfer.
 
 ## Rest machining
 

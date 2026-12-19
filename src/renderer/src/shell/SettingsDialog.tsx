@@ -7,6 +7,7 @@
 // header style (DF110 S6, docs/conventions/inspector-layout.md#group-header-style).
 // Changes apply at once to every window and persist (main's settings store). Each setting explains
 // itself in a help tip behind its (i), More › to the App settings article (DF229 HL7).
+// The footer names the app and its version (DF962).
 // Doc: docs/conventions/ui.md#settings
 import { useEffect, useId, useState } from 'react'
 import type { LocalHttpState } from '../../../shared/preload-api'
@@ -152,9 +153,15 @@ export function SettingsDialog(): React.JSX.Element {
       // no longer fit the 420 px dialog
       size="lg"
       footer={
-        <DialogClose>
-          <Button>{m.done}</Button>
-        </DialogClose>
+        <>
+          {/* DF962: in view without scrolling, where a window manager hides the title */}
+          <span className={styles['appVersion']} data-app-version>
+            {m.appVersion(bridge.versions.app)}
+          </span>
+          <DialogClose>
+            <Button>{m.done}</Button>
+          </DialogClose>
+        </>
       }
     >
       <div className={styles['settings']}>

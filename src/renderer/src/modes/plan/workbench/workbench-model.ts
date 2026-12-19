@@ -221,13 +221,14 @@ export function passOfField(
 /**
  * DF880: the field slot (`data-plan-field`) a finding's field has in the dock while its pass is
  * shown: an own-tool pass's (`passes.<type>.<field>`) as its pass's own groups name it (a feeds
- * field bare, as DecorFeeds' Feeds group; a param `strategy.<field>`, as DecorPass's); every other
- * field as it is.
+ * field bare, as DecorFeeds' Feeds group; a param `strategy.<field>`, as DecorPass's; its tool
+ * `passes.<type>.tool`, as `tool` is the operation's own); every other field as it is.
  */
 export function dockSlotOfField(field: string, feedFields: ReadonlySet<string>): string {
   const pass = passField(field)
   if (pass === undefined) return field
-  return feedFields.has(pass.field) || pass.field === 'tool' ? pass.field : `strategy.${pass.field}`
+  if (pass.field === 'tool') return field
+  return feedFields.has(pass.field) ? pass.field : `strategy.${pass.field}`
 }
 
 /**

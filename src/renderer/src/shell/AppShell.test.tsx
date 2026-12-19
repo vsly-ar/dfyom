@@ -260,6 +260,8 @@ describe('AppShell', () => {
     const { user, bridge } = renderShell()
     await user.click(screen.getByRole('button', { name: 'Settings' }))
     const dialog = await screen.findByRole('dialog', { name: 'Settings' })
+    // DF962: the version, without scrolling, in the footer
+    expect(within(dialog).getByText('DFYOM 1.2.3')).toBeVisible()
     // grouped with the inspectors' group header style (DF110 S6)
     expect(
       within(dialog)

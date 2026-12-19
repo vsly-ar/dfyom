@@ -1741,6 +1741,18 @@ const operationUpdate = defineCommand({
     for (const { index: ai, passId, feeds: fa } of feedEdits) {
       const at = (...path: (string | number)[]) => ['passes', ai, 'feeds', ...path]
       const f = feedsOf(passId)
+      const edited = work.find((x) => x.id === passId)!
+      // DF959: a pass of its own tool is checked against that tool, never the cutting pass's; one
+      // chosen in the same edit is not resolved yet (the plan's findings check it)
+      const cutter = !ownsTool(edited.type)
+        ? tool
+        : argPasses[ai]?.tool !== undefined
+          ? undefined
+          : edited.tool !== undefined
+            ? plan.tools.get(edited.tool)
+            : edited.type === 'skin'
+              ? tool
+              : undefined
       const both = [
         typeof fa.preset === 'string',
         typeof fa.presetName === 'string',
@@ -1868,11 +1880,14 @@ const operationUpdate = defineCommand({
           unlock(f, field)
           continue
         }
-        if (!feedFieldsOf(kind).includes(field)) {
+        if (!feedFieldsOf(kind, edited.type).includes(field)) {
           issues.push({
             path: at('overrides', field),
             rule: 'notForKind',
-            message: `${kind} has no stepdown/stepover (see the pass parameters)`,
+            message:
+              kind === 'chamfer'
+                ? "a chamfer's cutting pass has no stepdown/stepover; its rough pass has"
+                : `${kind} has no stepdown/stepover (see the pass parameters)`,
           })
           continue
         }
@@ -1884,8 +1899,8 @@ const operationUpdate = defineCommand({
           f.overrides[field] = v.toDTO() as never // kind fixed by parseContexts
           if (v.canonical <= 0)
             issues.push({ path: at('overrides', field), rule: 'positive', message: 'must be > 0' })
-          if (tool === undefined) return
-          const D = tool.diameter.canonical
+          if (cutter === undefined) return
+          const D = cutter.diameter.canonical
           if (field === 'stepover') {
             const max = kind === 'profile' ? D : 0.9 * D
             if (v.canonical > max)
@@ -1896,12 +1911,16 @@ const operationUpdate = defineCommand({
                 params: { max },
               })
           }
-          if (field === 'stepdown' && kind !== 'facing' && v.canonical > tool.fluteLength.canonical)
+          if (
+            field === 'stepdown' &&
+            kind !== 'facing' &&
+            v.canonical > cutter.fluteLength.canonical
+          )
             issues.push({
               path: at('overrides', field),
               rule: 'fluteLength',
               message: 'must be at most the flute length',
-              params: { max: tool.fluteLength.canonical },
+              params: { max: cutter.fluteLength.canonical },
             })
         })
       }

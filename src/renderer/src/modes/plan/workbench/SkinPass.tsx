@@ -13,6 +13,7 @@ import { planMessages } from '../../../messages/plan'
 import { Field, Select } from '../../../ui'
 import type { PlanOperationView } from '../model'
 import { usePlanData } from '../plan-store'
+import { Slot } from '../field-slot'
 import { StrategyGroup } from '../StrategyGroup'
 import { useLibraryItems } from '../usePlan'
 import { roughPassArgs, roughPassValues } from './workbench-model'
@@ -67,15 +68,17 @@ export function SkinPass({
     })
   return (
     <div className={styles['roughPass']}>
-      <Field label={w.skinTool} info={w.tips.skinTool}>
-        <Select
-          aria-label={w.skinTool}
-          options={options}
-          value={pass.tool === undefined ? PROFILES : (current ?? pass.tool)}
-          disabled={readOnly}
-          onValueChange={(v) => onPasses([{ id: pass.id, tool: v === PROFILES ? null : v }])}
-        />
-      </Field>
+      <Slot field="passes.skin.tool">
+        <Field label={w.skinTool} info={w.tips.skinTool}>
+          <Select
+            aria-label={w.skinTool}
+            options={options}
+            value={pass.tool === undefined ? PROFILES : (current ?? pass.tool)}
+            disabled={readOnly}
+            onValueChange={(v) => onPasses([{ id: pass.id, tool: v === PROFILES ? null : v }])}
+          />
+        </Field>
+      </Slot>
       <StrategyGroup
         plan={plan}
         op={{

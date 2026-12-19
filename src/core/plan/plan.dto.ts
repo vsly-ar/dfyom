@@ -127,10 +127,12 @@ export type FeedField = (typeof FEED_FIELDS)[number]
 /**
  * The feeds fields an operation kind takes (an override of another is `notForKind`): a drilling
  * and a chamfer have no stepdown or stepover (their passes follow from the strategy and the tool;
- * hardening DF142, TG #490: the Plan inspector offers only these).
+ * hardening DF142, TG #490: the Plan inspector offers only these). DF959: a chamfer's `rough` pass
+ * (`passType`) mills terraces with a flat end mill: it takes both
+ * (docs/modes/edge-chamfers.md#the-roughings-feeds-df959).
  */
-export function feedFieldsOf(kind: string): readonly FeedField[] {
-  return kind === 'drilling' || kind === 'chamfer'
+export function feedFieldsOf(kind: string, passType?: string): readonly FeedField[] {
+  return kind === 'drilling' || (kind === 'chamfer' && passType !== 'rough')
     ? ['spindleSpeed', 'feedRate', 'plungeRate']
     : FEED_FIELDS
 }

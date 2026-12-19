@@ -1379,8 +1379,6 @@ export const planMessages = {
     /** v0.7 PW11: the cutting pass's feeds level, its gauge, time, Why and chart. */
     level: {
       label: 'Level',
-      /** The roughing pass's own level (its feeds are its own). */
-      roughLabel: 'Roughing level',
       /** The option that clears the pass's own level (the machine's), its tag and tooltip. */
       machineOption: 'Machine default',
       machineTag: 'Machine',
@@ -1538,7 +1536,7 @@ export const planMessages = {
      */
     tips: {
       feedsGroup: {
-        what: 'Speed, feed and depths of the cutting pass: from the tool’s preset or the calculator, adapted to the machine.',
+        what: 'Speed, feed and depths of the pass: from its tool’s preset or the calculator, adapted to the machine.',
         more: PLAN_ARTICLES.feedSource,
       },
       spindleSpeed: {

@@ -107,6 +107,18 @@ Pockets and profiles carry nearly all bulk volume of the parts DFYOM makes today
 - **Owner:** unchanged: its clearing rings at its feed, its finishing pass at the DF74 finishing feed. **Later:** the owner's rest runs engage at most the wall margin radially plus the corners, so radial chip thinning would allow a faster feed there (as DF74 for the finishing pass); measured after R3.
 - **Time estimate:** the plan's time comes from the toolpaths, so it drops with the skipped or clipped moves; a plan with roughing shows both operations' times.
 
+### The roughing pass's feeds (DF959)
+
+Status: **built** (2026-12-19, hardening [DF959](../plans/hardening.md#intake-user-feedback-goes-here)). In Plan the Feeds group belongs to the shown pass:
+
+- **Roughing shown:** the group "Roughing feeds" has the roughing's level, cut load, spindle speed, feed rate, plunge rate, stepdown and stepover, each with its source, and its load, time and chip load, from the `<op>_rough` row of `plan.operation.list` (`DecorFeeds.tsx`, the group decorative and skin passes already had). The level is only here, no longer among the pass's params too. Before, the group kept showing the cutting pass's values.
+- **An edit** goes to the rough pass (`plan.operation.update { passes: [{ id, feeds }] }`): values, locks, level, load; a reset sends `null`. The cutting pass is untouched, and its values show again when it is chosen. A live step of a field's adjust panel carries its gesture, so a session is one undo step. A roughing shared by several operations has one set of feeds.
+- **Checks on entry** (`stepoverMax`, `fluteLength`) use the pass's own tool, as for every pass with a tool of its own; before, the operation's smaller tool refused values that fit the roughing's.
+- **A finding** on a roughing field (`passes.rough.<field>`) chooses the pass and focuses the field, its tool and stock to leave included (`dockSlotOfField`), and its message shows there.
+- **Switched off,** the pass has no machining operation and so no values: the group says Off.
+- **A chamfer's roughing** has the same fields: [edge-chamfers.md](edge-chamfers.md#the-roughings-feeds-df959).
+- **Tests:** `plan/bevel-rough-feeds.test.ts`, `workbench/RoughFeeds.test.tsx`.
+
 ## Patterns
 
 The pattern's `roughing: boolean` stays (DF108) and also takes the margins: `roughing: true | { wall?, floor? }`, the same object as the operations'. Its owned pocket `<id>_roughing` becomes an instance of this model (the owner is the pattern's pocket; `roughingOf: '<id>_pocket'`). Its tool rules, DFM and rest machining are the shared code. R1 keeps `pattern-honeycomb-roughing.nc` byte-equal; R3 (clipping) changes it, which is allowed (roughing on) and re-measured.

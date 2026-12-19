@@ -228,6 +228,16 @@ The gain is the V-bit's load and wear (under a third of the material, on its fla
 
 **Tests.** `toolpath/bevel-rough.test.ts` (the core); `plan/bevel-rough-plan.test.ts` (a pocket rim: `<op>_rough` right before the chamfer, generated in terraces, the V-bit's path changed; BR-E on a 4 mm bevel with a Ø 6 V-bit; a V-bit as roughing tool is `toolType`; an outside profile cut with Ø 4 and roughed with Ø 6 gives `roughSlot`); `Workbench.test.tsx` (DF601: Add pass › Roughing on a chamfer, flat end mills only, the bevel's stock, no clearing group, axe). No e2e: the Plan UI test covers the flow headless (an Electron e2e would add a minute for the same assertions).
 
+### The roughing's feeds (DF959)
+
+Status: **built** (2026-12-19). A chamfer's cutting pass has no stepdown or stepover ([DF142](plan-v0.4.md#implementation-df142)); its `rough` pass has both, as a pocket's ([roughing.md](roughing.md#the-roughing-passs-feeds-df959) has the panel).
+
+- **One value for panel, load and toolpath.** Without entered ones the feeds of `<op>_rough` resolve to `bevelTerraces` (source `strategy`, "Default"): the terrace height above and 0.4 × the end mill's Ø. The terraces read the resolved feeds, so the panel shows what is cut.
+- **Only an entry changes them.** A preset, the calculator and the feeds level set the roughing's speed and feeds, not its terraces: their height is chosen for the triangles left to the V-bit. For the same reason a preset saved from this pass leaves them out.
+- **The stepdown is the most between two terraces;** the steps may be smaller to come out equal.
+- **Load and calculator** take the end mill in a full slot, one stepdown deep (at most the bevel's depth). Before, they took the whole bevel's depth, so the load was too high and a weak spindle's feed too low. The stepover does not lower the load: the first ring of a terrace may be a slot.
+- **Agents:** `plan_operation_update { passes: [{ type: 'rough', feeds: { overrides: { stepdown: '0.4' } } }] }`; on the `chamfer` pass it is refused (`notForKind`) and the message names the rough pass.
+
 ## Edge height (DF668)
 
 Status: **built** (2026-12-12, hardening [DF668](../plans/hardening.md#intake-user-feedback-goes-here)). User: "depth seems to vary depending on from which surface the feature/operation started … use real Z of the picked edge, because the depth may vary, esp. with slopes."

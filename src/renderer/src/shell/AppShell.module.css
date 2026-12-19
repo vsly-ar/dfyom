@@ -374,6 +374,14 @@
 }
 
 /* Settings dialog */
+/* DF962: the app's version at the start of the Settings footer; selectable, to copy into a report */
+.appVersion {
+  margin-right: auto;
+  align-self: center;
+  color: var(--text-muted);
+  user-select: text;
+}
+
 .settings {
   display: grid;
   gap: var(--space-4);

@@ -132,6 +132,12 @@ export interface FeedsInput {
    * mark): its power is F12 at the plunge rate (feeds-speeds.md § Plunged chamfers).
    */
   readonly chamferPlunge?: { readonly edgeDiameter: number }
+  /**
+   * DF959: a bevel roughing (`<op>_rough`, a flat end mill): the stepdown and stepover its terraces
+   * take without entered ones (mm, `bevelTerraces`). Both then apply, only entered or these: no
+   * preset, calculator or level gives them. Doc: docs/modes/edge-chamfers.md#the-roughings-feeds-df959
+   */
+  readonly terraces?: { readonly stepdown: number; readonly stepover: number }
   /** The plan's unit system: the rounding of adapted recommended presets (DF139); default mm. */
   readonly units?: UnitSystem
   /**
@@ -443,9 +449,10 @@ export function pickPreset(
 /** Strategy fallback (stepdown/stepover only), docs/modes/plan-v0.1.md#pass-strategies-v01. */
 function fallback(
   field: 'stepdown' | 'stepover',
-  i: Pick<FeedsInput, 'kind' | 'tool' | 'facingDepth' | 'clearing'>,
+  i: Pick<FeedsInput, 'kind' | 'tool' | 'facingDepth' | 'clearing' | 'terraces'>,
 ): Option<number> {
   const D = i.tool.diameter.canonical
+  if (i.terraces !== undefined) return Some(i.terraces[field])
   if (i.kind === 'drilling' || i.kind === 'chamfer') return None
   // AC3: adaptive's optimal load without calculator data: the hobby metal default
   if (field === 'stepover')
@@ -569,6 +576,7 @@ function engagementOf(
     | 'chamferPassDepth'
     | 'chamferPlunge'
     | 'chamferOffset'
+    | 'terraces'
   > &
     Partial<Pick<FeedsInput, 'clearing' | 'overrides'>>,
 ): Engagement {
@@ -597,11 +605,12 @@ function engagementOf(
     case 'chamfer':
       // F10: the effective diameter at the deepest point of the cut (plan-v0.4.md P-D); a stepped
       // chamfer's end mill (F7) as helical boring, one terrace deep; EB6: a fillet's corner
-      // rounding end mill or ball end mill as a full slot of its DC (the conservative chip load)
+      // rounding end mill or ball end mill as a full slot of its DC (the conservative chip load);
+      // DF959: a bevel roughing at the stepdown its terraces take, at most the bevel's depth
       if (i.tool.type === 'cornerRoundingMill' || i.tool.type === 'ballEndMill')
         return { kind: 'slot' }
       return i.tool.type === 'flatEndMill'
-        ? { kind: 'helix', ap: i.chamferDepth ?? 0.25 * D }
+        ? { kind: 'helix', ap: terraceDepth(i) ?? i.chamferDepth ?? 0.25 * D }
         : {
             kind: 'chamfer',
             depth: i.chamferDepth ?? 0,
@@ -628,6 +637,17 @@ function engagementOf(
       // DF234 LZ7: never asked (a mark has no tool); a slot keeps the type total
       return { kind: 'slot' }
   }
+}
+
+/** DF959: the depth one terrace of a bevel roughing cuts (mm); undefined for any other pass. */
+function terraceDepth(
+  i: Pick<FeedsInput, 'terraces' | 'chamferDepth'> & Partial<Pick<FeedsInput, 'overrides'>>,
+): number | undefined {
+  if (i.terraces === undefined) return undefined
+  return Math.min(
+    i.overrides?.stepdown?.canonical ?? i.terraces.stepdown,
+    i.chamferDepth ?? Infinity,
+  )
 }
 
 /** DF880: a pocket's or facing's operation cut by a cone: a decorative or slope pass's. */
@@ -733,12 +753,18 @@ function resolveAtLevel(
   const { level } = scale
   // DF880: a decorative or slope pass's cone cuts at its speed, feed and plunge only (its
   // generator reads those, toolpath/requests/decor.ts), as a chamfer
+  // DF959: a bevel roughing's terraces have a stepdown and a stepover
   const applicable =
-    i.kind === 'drilling' || i.kind === 'chamfer' || conePass(i)
-      ? DRILLING
-      : i.kind === 'line'
-        ? LINE
-        : MILLING
+    i.terraces !== undefined
+      ? MILLING
+      : i.kind === 'drilling' || i.kind === 'chamfer' || conePass(i)
+        ? DRILLING
+        : i.kind === 'line'
+          ? LINE
+          : MILLING
+  /** DF959: the terraces' steps, which only an entry changes. */
+  const terraced = (f: FeedField): boolean =>
+    i.terraces !== undefined && (f === 'stepdown' || f === 'stepover')
   const noData = calculatorNoData(i, data)
   const auto: AutoState = noData.isSome()
     ? { unavailable: noData.unwrap().message }
@@ -795,7 +821,10 @@ function resolveAtLevel(
       ? // AC3: adaptive's default stepover is the calculator's optimal load at the level
         run({}).stepover.map((v) => ({ ...given(v.value, 'strategy', f) }))
       : f === 'stepdown' || f === 'stepover'
-        ? fallback(f, i).map((v) => leveled(f, given(v, 'strategy', f)))
+        ? fallback(f, i).map((v) => {
+            const r = given(v, 'strategy', f)
+            return terraced(f) ? r : leveled(f, r)
+          })
         : None
   const or = (a: Option<ResolvedFeed>, b: () => Option<ResolvedFeed>) => (a.isSome() ? a : b())
   const warnings: FeedWarning[] = []
@@ -810,7 +839,8 @@ function resolveAtLevel(
     // DF882: a built-in's stepdown no deeper than the reach limit DF877/DF884 warn past
     const preset = presetUse(i, engagement, data, () => stickoutLimit(i, () => run({})))
     presetPowerExceeded = preset.powerExceeded
-    const presetValue = (f: FeedField) => preset.value(f).map((r) => leveled(f, r))
+    const presetValue = (f: FeedField) =>
+      terraced(f) ? None : preset.value(f).map((r) => leveled(f, r))
     fields = perField((f) =>
       applicable.includes(f) ? or(entered(f), () => or(presetValue(f), () => strategy(f))) : None,
     )
@@ -844,6 +874,7 @@ function resolveAtLevel(
     if (active['ae'] !== undefined && engagement.kind === 'stepover')
       lockEngagement = { kind: 'stepover', ae: active['ae'] }
     const recommendation = (sugg: CuttingSuggestion, f: FeedField): Option<ResolvedFeed> => {
+      if (terraced(f)) return strategy(f)
       // AC3: adaptive's stepover is the calculator's optimal load
       if (f === 'stepover' && !(adaptive && sugg.stepover.isSome())) return strategy(f)
       const calc = sugg[f].map((v): ResolvedFeed => ({

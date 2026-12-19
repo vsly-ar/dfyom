@@ -377,7 +377,7 @@ export function createFakeBridge(
     settingsPatches,
     closeCalls,
     windowKind,
-    versions: { electron: 'test', chrome: 'test', node: 'test' },
+    versions: { app: '1.2.3', electron: 'test', chrome: 'test', node: 'test' },
     log: { level: 'info', send: () => {} },
     run: {
       onStatus: runStatus.on,

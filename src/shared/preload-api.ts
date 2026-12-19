@@ -612,6 +612,8 @@ export interface PreloadApi {
   /** Which window this is (window argument `--dfyom-window`; `project` when absent). */
   readonly windowKind: WindowKind
   readonly versions: {
+    /** The app's version (package.json's), shown in Settings (DF962). */
+    readonly app: string
     readonly electron: string
     readonly chrome: string
     readonly node: string
