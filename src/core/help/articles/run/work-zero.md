@@ -29,4 +29,4 @@ Once X and Y are zeroed, the Position panel shows where the stock corner sits on
 
 ## Zero at home corner
 
-A work zero still at machine 0 is a warning: jog to the stock's zero corner and set it.
+A work zero still at machine 0 is a warning: set it where the setup puts it on the stock.

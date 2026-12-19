@@ -120,7 +120,7 @@ A checklist the user ticks (not enforced, but the next step says when something 
 - "The controller kept the work zero: **X −412.300 Y −233.000 Z −88.100** (G54), the same as during the run." (or, in warning tone, "The work zero differs from the run's: X −410.000 now, −412.300 during the run. Set it back?" with "Restore the run's work zero", which writes the journal's G54 with `run.workZero.set`; confirmed.)
 - **"Go to the last position, above the stock"**: a [Go to](run-goto.md) prefilled with the last seen X/Y at the safe height: the bit should hang right above the cut it was making. **"Go to the work zero"** the same for the zero corner. Both open the Go to dialog (preview, Enter), never move directly.
 - If the bit was changed or slipped: Z is set again at the tool wait of the resume (Probe Z or "Set Z zero here"), so this step does not ask for it.
-- If the stock moved (step 3 unticked): "Jog to the stock's zero corner and set X and Y zero" with the zero buttons; resuming after a moved stock is at the user's risk, and the step says so.
+- If the stock moved (step 3 unticked): "set X and Y zero again where the setup puts it" (Set X/Y zero; DF915: never "the stock's zero corner", which a part or offset zero is not); resuming after a moved stock is at the user's risk, and the step says so.
 
 ### Step 6 · Choose how to continue
 

@@ -1,11 +1,13 @@
 // Hardening DF227 SM6: the setup-change dialog's simulation note against the fake bridge: the
 // stock laid for the setup when the dialog opens, Zero at stock corner on the laid setup's work
 // zero, a side setup's "How did you turn the stock?" and its choices, a tilted setup laid on its
-// fixture (STQ10), nothing on a real connection; axe. Spec: docs/modes/run-simulation.md#implementation-sm6
+// fixture (STQ10), nothing on a real connection; axe. DF915: the action and its chip name what the
+// setup's zero is on (a part corner, "as planned"), never the stock corner they do not set.
+// Spec: docs/modes/run-simulation.md#implementation-sm6
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { ColumnMap } from '../../../../core/run/sim/column-map'
-import { takeTiles, type SimTilesHeader } from '../../../../core/run/sim/tiles'
+import { takeTiles, type SimTilesHeader, type SimZeroOn } from '../../../../core/run/sim/tiles'
 import type { Direction } from '../../../../core/geometry/face'
 import { closedStatus, type RunStatus } from '../../../../core/run/service'
 import { createShell, ShellProvider } from '../../shell/ShellContext'
@@ -34,7 +36,7 @@ function status(
   } as RunStatus
 }
 
-function tiles(id: number, fromBelow: boolean) {
+function tiles(id: number, fromBelow: boolean, zeroOn?: SimZeroOn | 'unknown') {
   const map = new ColumnMap(STOCK, 0.5)
   const header: SimTilesHeader = {
     id,
@@ -46,6 +48,7 @@ function tiles(id: number, fromBelow: boolean) {
     pose: [1, 0, 0, -300, 0, -1, 0, -140, 0, 0, -1, -40],
     fromBelow,
     workZero: WORK_ZERO,
+    ...(zeroOn === 'unknown' ? {} : { zeroOn: zeroOn ?? 'stockCorner' }),
   }
   return takeTiles(map, header, true, 1e9)!
 }
@@ -170,6 +173,43 @@ describe('Run: the setup change in a simulation (DF227 SM6)', () => {
     expect(screen.getByRole('button', { name: 'Zero at stock corner' })).toBeInTheDocument()
     await expectNoAxeViolations(t.container)
   })
+
+  it("DF915: a Part corner zero: the action and its chip name the part's corner, never the stock's", async () => {
+    // PF4: the setup's zero on the part frame's back-left corner; the laid stock's work zero is
+    // that corner (the header's zeroOn comes from the same resolution as its workZero)
+    const t = renderNote('-z', 'virtual', false, { zeroedHere: false })
+    act(() => t.bridge.emitSimTiles(tiles(2, true, 'backLeft')))
+    const button = await screen.findByRole('button', { name: 'Zero at part back-left corner' })
+    expect(screen.queryByRole('button', { name: 'Zero at stock corner' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'About Simulation' })).toHaveAccessibleDescription(
+      /or zero at the part's back-left corner\./,
+    )
+    fireEvent.click(button)
+    await waitFor(() =>
+      expect(calls(t.bridge, 'run.workZero.set')).toEqual([
+        { axes: ['x', 'y', 'z'], values: [50, 30, 20] },
+      ]),
+    )
+    await expectNoAxeViolations(t.container)
+  })
+
+  it("DF915: zeroed on the part's corner: the chip names it", async () => {
+    const t = renderNote('-z', 'virtual', false, { zeroedHere: true, workZero: WORK_ZERO })
+    act(() => t.bridge.emitSimTiles(tiles(2, true, 'frontRight')))
+    expect(await screen.findByText("Zero on the part's front-right corner")).toBeVisible()
+    expect(screen.queryByText('Zero on the stock corner')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Zero at part front-right corner' })).toBeDisabled()
+  })
+
+  it.each(['planned', 'unknown'] as const)(
+    'DF915: a zero off the corners (%s) is "Zero as planned", no corner named',
+    async (on) => {
+      const t = renderNote()
+      act(() => t.bridge.emitSimTiles(tiles(2, true, on)))
+      expect(await screen.findByRole('button', { name: 'Zero as planned' })).toBeEnabled()
+      expect(screen.queryByRole('button', { name: /corner/ })).toBeNull()
+    },
+  )
 
   it('shows nothing on a real connection', () => {
     const t = renderNote('-z', 'serial')

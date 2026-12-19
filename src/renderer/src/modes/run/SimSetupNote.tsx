@@ -96,7 +96,7 @@ export function SimSetupNote({
         {side ? null : (
           <span data-sim-laid={tilted ? 'tilted' : 'flat'}>
             <Info label={runMessages.about(m.title)} align="start">
-              {runTip('simStock', tilted ? m.tilted : m.turned)}
+              {runTip('simStock', (tilted ? m.tilted : m.turned)(zero.on))}
             </Info>
           </span>
         )}
@@ -139,10 +139,10 @@ export function SimSetupNote({
                 {...(zero.gate === null ? {} : { 'aria-describedby': ids.zero })}
                 data-sim-zero=""
               >
-                {simulationMessages.zeroAtCorner}
+                {zero.label}
               </Button>
               <span role="status" data-sim-zeroed={zeroed || undefined}>
-                {zeroed ? <StatusChip tone="success">{m.zeroed}</StatusChip> : null}
+                {zeroed ? <StatusChip tone="success">{zero.doneLabel}</StatusChip> : null}
               </span>
             </div>
           ) : null}

@@ -150,7 +150,7 @@ export function SimulationPanel(): React.JSX.Element | null {
           </span>
           {zero.offered ? (
             <Tooltip
-              content={m.zeroAtCorner}
+              content={zero.label}
               line={zero.gate ?? runMessages.controlTips.zeroAtCorner}
               side="top"
             >
@@ -161,7 +161,7 @@ export function SimulationPanel(): React.JSX.Element | null {
                 aria-describedby={zeroHint}
                 data-sim-zero=""
               >
-                {m.zeroAtCorner}
+                {zero.label}
               </Button>
             </Tooltip>
           ) : null}

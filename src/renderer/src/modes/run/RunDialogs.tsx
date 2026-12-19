@@ -714,17 +714,17 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
       {/* DF227 SM4b: in a simulation the work zero is still where the user left it (often 0):
           the quick way out of the soft-limit refusal, beside jogging and zeroing by hand */}
       {zero.offered && !zero.done && shownGate === m.softLimitsFix ? (
-        <div className={styles['notice']} role="group" aria-label={simulationMessages.zeroAtCorner}>
+        <div className={styles['notice']} role="group" aria-label={zero.label}>
           <Icon name="work-zero" />
           <div>
-            <p className={styles['why']}>{simulationMessages.zeroAtCornerPreflight}</p>
+            <p className={styles['why']}>{simulationMessages.zeroAtPreflight(zero.on)}</p>
             <Button
               icon={<Icon name="work-zero" />}
               disabled={zero.busy || zero.gate !== null}
               onClick={() => void zero.run()}
               data-preflight-sim-zero=""
             >
-              {simulationMessages.zeroAtCorner}
+              {zero.label}
             </Button>
             {zero.error === undefined ? null : <ErrorMessage error={zero.error} />}
           </div>

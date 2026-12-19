@@ -9,7 +9,18 @@
  * Pure and headless: the host builds the message, the renderer applies it.
  */
 import { z } from 'zod'
+import { PART_CORNERS } from '../../plan/alignment.dto'
 import { type ColumnMap, SIM_PRESETS, SIM_TILE, type SimPreset } from './column-map'
+
+/**
+ * Hardening DF915: what a laid setup's work zero is on, as the plan resolves it
+ * (`setupAlignment`): the stock corner (the up face's front-left one, the default zero), a corner
+ * of the part frame (PF4, as the up face lies on the machine), or elsewhere (an X/Y offset or an
+ * alignment point). The simulation's "Zero at …" action is labelled by it, so its label and the
+ * G54 it sets come from one resolution (docs/modes/run-simulation.md#implementation-sm4b).
+ */
+export const SIM_ZERO_ON = ['stockCorner', ...PART_CORNERS, 'planned'] as const
+export type SimZeroOn = (typeof SIM_ZERO_ON)[number]
 
 /** The tile stream's byte budget per second (docs/modes/run-simulation.md#performance-budget). */
 export const SIM_TILE_BYTES_PER_S = 1_000_000
@@ -55,9 +66,11 @@ export const SimTilesHeaderSchema = z.object({
   fromBelow: z.boolean(),
   /**
    * DF227 SM4b: the setup's work zero on the laid stock (MPos, mm; `SimulationSetup.workZero`),
-   * for "Zero at stock corner"; absent: unknown.
+   * for "Zero at …"; absent: unknown.
    */
   workZero: z.tuple([Num, Num, Num]).exactOptional(),
+  /** Hardening DF915: what `workZero` is on; the action's label names it. */
+  zeroOn: z.enum(SIM_ZERO_ON).exactOptional(),
   /**
    * DF227 SM7: the tool ids by the `tool` byte (index 0 is byte 1, plan-wide), for the Tool
    * colours' legend; absent: none cut yet.

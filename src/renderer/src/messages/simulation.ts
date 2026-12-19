@@ -6,8 +6,25 @@
 import type { MotionKind } from '../../../core/run/grbl/emulator/motion-tap'
 import type { SimPreset } from '../../../core/run/sim/column-map'
 import type { FindingKind, SimTurn } from '../../../core/run/sim/stock-simulation'
+import type { SimZeroOn } from '../../../core/run/sim/tiles'
 import type { SimColourMode } from '../viewport/sim-colours'
 import { deviationMessages } from './deviation'
+
+/** DF915: a part corner as it lies on the machine, in a label ("front-left"). */
+const simZeroCorner: Record<Exclude<SimZeroOn, 'stockCorner' | 'planned'>, string> = {
+  frontLeft: 'front-left',
+  frontRight: 'front-right',
+  backLeft: 'back-left',
+  backRight: 'back-right',
+}
+
+/** DF915: where "Zero at …" puts G54, in a sentence ("at the part's front-left corner"). */
+const simZeroWhere = (on: SimZeroOn | undefined): string =>
+  on === 'stockCorner'
+    ? 'at the stock corner'
+    : on === undefined || on === 'planned'
+      ? 'where the setup puts it'
+      : `at the part's ${simZeroCorner[on]} corner`
 
 export const simulationMessages = {
   /** The navigator tab and the panel's name. */
@@ -24,13 +41,30 @@ export const simulationMessages = {
   noTool: 'None',
   reset: 'Reset stock',
   resetHint: 'Raw stock again, findings cleared. The machine, homing and work zero stay.',
-  /** SM4b: G54 X, Y and Z on the simulated stock, where the setup's work zero lies. */
-  zeroAtCorner: 'Zero at stock corner',
+  /**
+   * SM4b: G54 X, Y and Z on the simulated stock, where the setup's work zero lies. Hardening
+   * DF915: named by what that zero is on (the laid stock's `zeroOn`, the plan's resolution): the
+   * stock corner, the part's corner (PF4) or, for an offset or a point, "as planned"; unknown is
+   * "as planned" too, never a corner it may not be.
+   */
+  zeroAt: (on: SimZeroOn | undefined) =>
+    on === 'stockCorner'
+      ? 'Zero at stock corner'
+      : on === undefined || on === 'planned'
+        ? 'Zero as planned'
+        : `Zero at part ${simZeroCorner[on]} corner`,
+  /** DF633, DF915: the setup change's chip once G54 is there (a label). */
+  zeroedAt: (on: SimZeroOn | undefined) =>
+    on === 'stockCorner'
+      ? 'Zero on the stock corner'
+      : on === undefined || on === 'planned'
+        ? 'Zero as planned'
+        : `Zero on the part's ${simZeroCorner[on]} corner`,
   zeroAtCornerHint:
     'Sets the work zero (X, Y and Z) where the setup puts it on the simulated stock, as jogging and zeroing on the real stock would.',
   /** The pre-flight's refusal in a simulation (a dialog: sentences). */
-  zeroAtCornerPreflight:
-    'The work zero is not on the simulated stock. Zero at the stock corner, or jog and zero yourself.',
+  zeroAtPreflight: (on: SimZeroOn | undefined) =>
+    `The work zero is not on the simulated stock. Zero ${simZeroWhere(on)}, or jog and zero yourself.`,
   quality: 'Quality',
   qualityInfo:
     'The grid the stock is cut on. Finer shows V-bit lines and small slots better and needs more memory. Changing it lays the stock raw again.',
@@ -69,14 +103,12 @@ export const simulationMessages = {
    */
   setupChange: {
     title: 'Simulation',
-    turned:
-      'The simulated stock was turned and laid as this setup says, with the cuts so far. Set the work zero on it, or zero at the stock corner.',
-    /** DF633: a chip (a label), not a sentence. */
-    zeroed: 'Zero on the stock corner',
+    turned: (on: SimZeroOn | undefined) =>
+      `The simulated stock was turned and laid as this setup says, with the cuts so far. Set the work zero on it, or zero ${simZeroWhere(on)}.`,
     side: 'Side setups are not simulated yet: the stock stays as it lies and this setup cuts it there.',
     /** STQ10: a tilted setup is laid on its fixture. */
-    tilted:
-      'The simulated stock was laid on the fixture as this setup says, with the cuts so far. Set the work zero on it, or zero at the stock corner.',
+    tilted: (on: SimZeroOn | undefined) =>
+      `The simulated stock was laid on the fixture as this setup says, with the cuts so far. Set the work zero on it, or zero ${simZeroWhere(on)}.`,
     howTurned: 'How did you turn the stock?',
     choices: {
       keep: 'Keep as it is',
