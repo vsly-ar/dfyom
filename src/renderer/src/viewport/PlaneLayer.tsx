@@ -166,7 +166,9 @@ function Plane({
         <meshBasicMaterial
           color={accent}
           transparent
-          opacity={plane.selected || hot ? MIX.pickHover : MIX.pickEligible}
+          // U9: the selection's light tint (MIX.selected), as a selected face's: at the pick
+          // hover's 0.4 the sheet drawn through a slope was a large amber fill (decision 18)
+          opacity={plane.selected || hot ? MIX.selected : MIX.pickEligible}
           depthWrite={false}
           depthTest={false}
           side={DoubleSide}
