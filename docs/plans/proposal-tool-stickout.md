@@ -1,6 +1,6 @@
 # Proposal: recommended stickout instead of stickout warnings
 
-Status: draft (2026-12-19, user TG #1093; questions [TSQ1–TSQ4](#open-questions-for-the-user) open, nothing built) · Tracked as hardening [DF945](hardening.md#intake-user-feedback-goes-here) · Stage: 7a ([next.md](next.md)) · Builds on: [Minimum stickout](../modes/plan-v0.1.md#minimum-stickout-hardening-df130), [tool-holder.md](../modes/tool-holder.md), [Long stickout](../architecture/feeds-speeds.md#long-stickout-hardening-df877-df884) · Closes [DF708](hardening.md#intake-user-feedback-goes-here)
+Status: accepted (2026-12-19, user TG #1093, #1103: [TSQ1–TSQ4](#open-questions-for-the-user) all as recommended, (a)), not built yet · Tracked as hardening [DF945](hardening.md#intake-user-feedback-goes-here) · Stage: 7a ([next.md](next.md)) · Builds on: [Minimum stickout](../modes/plan-v0.1.md#minimum-stickout-hardening-df130), [tool-holder.md](../modes/tool-holder.md), [Long stickout](../architecture/feeds-speeds.md#long-stickout-hardening-df877-df884) · Closes [DF708](hardening.md#intake-user-feedback-goes-here)
 
 ## The user's request
 

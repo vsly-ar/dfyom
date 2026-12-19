@@ -93,8 +93,10 @@ export function PresetsDialog<P extends { readonly id: string }>({
     const id = requestAnimationFrame(() => {
       const card = cards.current[Math.max(current, 0)]
       card?.scrollIntoView?.({ block: 'nearest' })
-      // a header (H1's group control) comes first in the tab order: the card still takes focus
-      if (header !== undefined) card?.focus()
+      // a header (H1's group control) comes first in the tab order: the card still takes focus,
+      // unless the user already went to another one (DF957: a fast Enter applied the wrong card)
+      const onCard = cards.current.some((c) => c !== null && c === document.activeElement)
+      if (header !== undefined && !onCard) card?.focus()
     })
     return () => cancelAnimationFrame(id)
     // on open only: choosing a group keeps the focus on the group control

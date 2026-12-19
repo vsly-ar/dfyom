@@ -4,7 +4,7 @@
 // Escape or the footer's Close (P10) closes without applying; the polar preview's ring guides (P10).
 // Doc: docs/modes/patterns.md#presets-dialog-and-more-presets-df107
 import { untipped } from '../../test/help-coverage'
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import type { FeatureDTO } from '../../../../core/design/feature.dto'
 import { PATTERN_PRESETS } from '../../../../core/design/pattern/presets'
@@ -219,6 +219,26 @@ describe('PatternPresetsDialog (DF107)', () => {
         margin: ['1.5 mm', '0 mm'],
         depth: '10 mm',
       })
+    })
+
+    it('DF957: a card focused before the opening frame keeps the focus', async () => {
+      const { user } = setup()
+      const frames: FrameRequestCallback[] = []
+      const raf = vi
+        .spyOn(globalThis, 'requestAnimationFrame')
+        .mockImplementation((f) => frames.push(f))
+      try {
+        await user.click(screen.getByRole('button', { name: 'Presets…' }))
+        // under the group control the first card gets the focus a frame after opening
+        for (const card of document.querySelectorAll('[role=radio][aria-label]'))
+          expect(card).not.toHaveFocus()
+        const grille = screen.getByRole('radio', { name: 'Grille' })
+        act(() => grille.focus())
+        act(() => frames.splice(0).forEach((f) => f(0)))
+        expect(grille).toHaveFocus()
+      } finally {
+        raf.mockRestore()
+      }
     })
 
     it('opens on Heatsink when the pattern is straight fins; the step starts from its sizes', async () => {
