@@ -35,7 +35,7 @@ import {
   type WallHit,
 } from './chamfer-recess'
 import { filletHit } from './fillet-tool'
-import { rectangleCorners, rectangleWallCorner } from './open-sides'
+import { rectangleCorners, rectangleWallCorner, type FaceRect } from './open-sides'
 import { FIT_SLACK, smallestWallCorner, type ShapeMeasure } from './shape-measure'
 import type { FaceWaste } from './waste'
 
@@ -209,7 +209,9 @@ const endMill = (t: DfmTool) => t.type === 'flatEndMill' || t.type === 'bullNose
  * passes. `flutes` (DF89) applies to the wall-following cuts: pocket, profile and hole.
  * `measure` holds a general shape's width and inside corners (`shapeMeasure`). With `waste` (the
  * face's offcut and frame, D4: docs/modes/design-llm-first.md#dfm-in-waste) corners whose leftover
- * lies wholly in waste do not count for the `cornerRadius` rule.
+ * lies wholly in waste do not count for the `cornerRadius` rule. `sides` (DF911) is the rectangle
+ * whose sides a pocket's corners open on: the part frame when it opens into the waste
+ * (design/open-faces.ts); absent = the stock face (`stock`).
  */
 export function toolFit(
   tool: DfmTool,
@@ -218,11 +220,14 @@ export function toolFit(
   unitSystem: 'metric' | 'inch',
   measure?: ShapeMeasure,
   waste?: FaceWaste,
+  sides?: FaceRect,
 ): ToolUnfit | undefined {
   // DF234 LZ7: a mark has no tool (the laser draws it): every tool is beside the point
   if (op.kind === 'mark') return undefined
   const dc = tool.diameter
   const onPart = (p: readonly [number, number]): boolean => !(waste?.covers(p, dc / 2) ?? false)
+  // DF911: a pocket's corners open on the part frame's sides (the waste past them)
+  const open: FaceRect = op.kind === 'pocket' ? (sides ?? stock) : stock
   const corner = (cornerRadius: number): ToolUnfit | undefined =>
     dc / 2 <= cornerRadius + TOL
       ? undefined
@@ -248,7 +253,7 @@ export function toolFit(
     // with corner reliefs a sharp corner left out keeps the tool's radius, as the user chose: it
     // only warns (docs/modes/corner-reliefs.md#checks-dfm)
     const of = 'relief' in op && op.relief !== undefined ? withoutSharp(m) : m
-    const r = smallestWallCorner(of, op.shape.center, stock, dc / 2, waste)
+    const r = smallestWallCorner(of, op.shape.center, open, dc / 2, waste)
     return Number.isFinite(r) ? corner(r) : undefined
   }
   // a text's letters keep the tool's radius in their corners; the strokes must take the tool
@@ -324,7 +329,7 @@ export function toolFit(
             : c.kind === 'rectangle' || c.kind === 'circle'
               ? (wider(2 * inradius(c), 'pocket at its narrowest', 'pocket') ??
                 // a corner on or beyond the stock edge is open (DF61 follow-up)
-                (c.kind === 'rectangle' && rectangleWallCorner(op.shape.center, c, stock, onPart)
+                (c.kind === 'rectangle' && rectangleWallCorner(op.shape.center, c, open, onPart)
                   ? corner(c.cornerRadius)
                   : undefined))
               : undefined

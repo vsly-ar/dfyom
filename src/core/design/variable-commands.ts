@@ -17,9 +17,11 @@ import { shapeEnv, settle, writeFeatures, writeOperations } from './commands'
 import { settleFeatures } from './feature-sync'
 import { loadPart } from './load'
 import { planesFromDTO } from './plane'
+import { carryReferences } from './reference-follow'
 import { AdjustedSchema, type Adjusted } from './round'
 import { shapesAfterVariables } from './shape-commands'
 import { recalculateVariables, SurfaceTable } from './surfaces'
+import { frameBox } from './workpiece'
 import {
   bareNamesOf,
   evaluateVariables,
@@ -142,6 +144,10 @@ function followPart(
   const loaded = loadPart(draft as ProjectDoc, partId, WHERE)
   if (loaded.isErr()) return err(loaded)
   const p = loaded.unwrap()
+  // DF914: a frame the variable moved carries the part's references (reference-follow.ts)
+  const [was, now] = [frameBox(l.part.frame, l.stock), frameBox(p.part.frame, p.stock)]
+  const carried = carryReferences(draft, partId, was, now, p.units, WHERE)
+  if (carried.isErr()) return err(carried)
   const ops = recalculateVariables(
     p.part.operations,
     p.stock,

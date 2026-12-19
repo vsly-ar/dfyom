@@ -25,6 +25,7 @@ import {
 import { FIT_SLACK, shapeMeasure, type ShapeMeasure } from '../geometry/shape-measure'
 import { chamferInOnePass, shankClears, toolFit, type ToolUnfit } from '../geometry/tool-fit'
 import { faceWaste, type FaceWaste } from '../geometry/waste'
+import type { FaceRect } from '../geometry/open-sides'
 import { MATERIAL_CLASS_WORDS, type MaterialClass } from '../library/item'
 import type { LibraryItem } from '../library/library-item'
 import { snapshotFromRecord } from './frozen-memo'
@@ -141,6 +142,11 @@ export interface ChoiceInput {
    * do not count for fit and ranking; absent = nothing is waste.
    */
   readonly waste?: FaceWaste
+  /**
+   * DF911: the part frame's rectangle when the pocket's sides and corners open on it into the
+   * waste (`pocketSides`, open-faces.ts); absent = the stock face.
+   */
+  readonly sides?: FaceRect
 }
 
 /**
@@ -182,6 +188,9 @@ function localOf(input: ChoiceInput): StockGeometry {
   return localStock(input.geometry.direction ?? '+z', input.stock)
 }
 
+/** The rectangle the operation's pocket sides open on (DF911): the part frame, else the stock. */
+const sidesOf = (input: ChoiceInput): FaceRect => input.sides ?? localOf(input)
+
 /** The measures of the operation's general shape (cached per shape); undefined for v0.1 ones. */
 export function measureOf(input: ChoiceInput): ShapeMeasure | undefined {
   const g = input.geometry
@@ -191,7 +200,7 @@ export function measureOf(input: ChoiceInput): ShapeMeasure | undefined {
   // cutter into their corners, so those count by the measure even before there is a tool
   return isAnalyticOperation(g) && g.relief === undefined
     ? undefined
-    : shapeMeasure(input.region2d, g, localOf(input))
+    : shapeMeasure(input.region2d, g, sidesOf(input), localOf(input))
 }
 
 /** The failed fit rule of a tool for the operation, or undefined when it fits. */
@@ -203,6 +212,7 @@ export function fitOf(tool: DfmTool, input: ChoiceInput): ToolUnfit | undefined 
     metricOf(input.units),
     measureOf(input),
     input.waste,
+    sidesOf(input),
   )
   if (own !== undefined) return own
   for (const g of input.also ?? []) {

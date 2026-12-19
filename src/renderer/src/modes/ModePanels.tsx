@@ -16,6 +16,7 @@ import { useDesignPartOf } from './design/useDesign'
 import { useFieldVariablesOf } from './design/variables-view'
 import { useDesignScene, type SceneProps } from './design/useDesignScene'
 import { useRunCoordinates } from './run/useRunCoordinates'
+import { useRunPlanFrame } from './run/useRunPlanFrame'
 import styles from './ModePanels.module.css'
 import type { PartFrameView } from '../viewport'
 import {
@@ -185,6 +186,8 @@ export function useModeScene(mode: AppMode): SceneProps {
   const run = useRunScene(mode)
   // hardening DF617: the coordinate tool's machine line
   const machine = useRunCoordinates(mode)
+  // DF938: a plan of several parts draws each part's frame, as Plan does (DF919)
+  const runPlanFrame = useRunPlanFrame(mode)
   // DF227 SM4: a finding chosen in the Simulation tab is framed
   const runFocus = useRunFocus(run)
   const plan = usePlanScene(mode)
@@ -195,8 +198,10 @@ export function useModeScene(mode: AppMode): SceneProps {
   if (mode === 'design') return design
   const base = { mesh: design.mesh, stock: design.stock ?? null, status: design.status ?? 'done' }
   // stock and part PF4: Run draws the part frame on its stock outline, read-only (no grips)
-  if (mode === 'run')
-    return { ...base, partFrame: readOnlyFrame(design.partFrame), run, machine, ...runFocus }
+  if (mode === 'run') {
+    const partFrame = runPlanFrame ?? readOnlyFrame(design.partFrame)
+    return { ...base, partFrame, run, machine, ...runFocus }
+  }
   // snapshot scene (E3b): the plan's own part on its stock copy, edited operations tinted; the
   // deviation panel's chosen region marked and framed (U4 follow-up)
   const { focus: _, ...marker } = deviation

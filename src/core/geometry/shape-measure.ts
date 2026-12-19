@@ -22,8 +22,8 @@ import type { Region2dPort } from './2d/port'
 import { keepable, keepUnlessTrapped, trapCount } from './2d/traps'
 import { translateRegion } from './2d/place'
 import { findRestMaterial, type RestPiece } from './2d/rest-material'
-import type { OperationGeometry, StockGeometry, Vec2 } from './model'
-import { ON_EDGE, openReach, openRegion, opensStock } from './open-sides'
+import type { OperationGeometry, Vec2 } from './model'
+import { ON_EDGE, openReach, openRegion, opensStock, type FaceRect } from './open-sides'
 import { pocketRegion, profileChain, shapeOutline } from './outline'
 import { reliefTakes, withoutReliefs } from './relief'
 import { slotSplit } from './slots'
@@ -62,17 +62,19 @@ const spreadOf = (turn: number): number => {
  * Whether the leftover a tool of radius `r` leaves in corner `c` lies wholly beyond the stock:
  * its point, placed by the shape's `center` in the face frame, lies at least `r · spread`
  * outside the face rectangle of `face` (the local stock; `r` 0: just outside it). Such a corner
- * leaves material only in air, so it is not a wall corner (hardening DF53).
+ * leaves material only in air, so it is not a wall corner (hardening DF53). On a framed part's top
+ * or bottom (`face.at`, the part frame, DF911) beyond it lies the waste, free to cut as air.
  * Doc: docs/modes/design-v0.3.md#dfm-checks-for-shapes
  */
 export function openCorner(
   c: InsideCorner,
   center: readonly [number, number],
-  face: Pick<StockGeometry, 'length' | 'width'>,
+  face: FaceRect,
   r: number,
 ): boolean {
-  const u = c.at[0] + center[0]
-  const v = c.at[1] + center[1]
+  const [x, y] = face.at ?? [0, 0]
+  const u = c.at[0] + center[0] - x
+  const v = c.at[1] + center[1] - y
   const du = Math.max(-u, 0, u - face.length)
   const dv = Math.max(-v, 0, v - face.width)
   const outside = Math.hypot(du, dv)
@@ -88,7 +90,7 @@ const OPEN_EPSILON = 1e-6
 export function wallCorners(
   m: ShapeMeasure,
   center: readonly [number, number],
-  face: Pick<StockGeometry, 'length' | 'width'>,
+  face: FaceRect,
   r: number,
   waste?: FaceWaste,
 ): InsideCorner[] {
@@ -103,7 +105,7 @@ export function wallCorners(
 export function smallestWallCorner(
   m: ShapeMeasure,
   center: readonly [number, number],
-  face: Pick<StockGeometry, 'length' | 'width'>,
+  face: FaceRect,
   r: number,
   waste?: FaceWaste,
 ): number {
@@ -153,12 +155,15 @@ const byGeometry = new WeakMap<OperationGeometry, ShapeMeasure | null>()
  * A port failure leaves the affected answer at its harmless side (fits, no rest material): the
  * region already resolved and normalised, so it is a library fault the evaluation reports.
  * With `face` (the local stock of the operation's direction) a pocket that reaches the stock edge
- * is measured with its open sides (DF61, `openMeasure`).
+ * is measured with its open sides (DF61, `openMeasure`); DF911: on a framed part's top or bottom
+ * `face` is the part frame (`partFace`, `at` set), whose sides open into the waste; `stock` is
+ * then the stock face, which Plan's slot rule reads (`closedSlotRest`).
  */
 export function shapeMeasure(
   port: Region2dPort,
   op: OperationGeometry,
-  face?: Pick<StockGeometry, 'length' | 'width'>,
+  face?: FaceRect,
+  stock: FaceRect | undefined = face,
 ): ShapeMeasure | undefined {
   if (op.kind !== 'pocket' && op.kind !== 'profile') return undefined
   // its width, corners and rest material are the outline's without reliefs, less the corners that
@@ -167,7 +172,7 @@ export function shapeMeasure(
     const known = relievedMeasures.get(op)?.get(faceKey(face))
     if (known !== undefined) return known
     const before = trapCount(port)
-    const bare = shapeMeasure(port, withoutReliefs(op), face)
+    const bare = shapeMeasure(port, withoutReliefs(op), face, stock)
     const m = bare && withoutCorners(bare, reliefTakes(op))
     if (m === undefined || !keepable(port, before)) return m
     if (!relievedMeasures.has(op)) relievedMeasures.set(op, new Map())
@@ -190,15 +195,17 @@ export function shapeMeasure(
   if (!byFace.has(key)) {
     const placed = pocketRegion(op).region
     const before = trapCount(port)
-    const open = opensStock(port, placed, face) ? openMeasure(port, m, op, face) : m
+    const open = opensStock(port, placed, face) ? openMeasure(port, m, op, face, stock ?? face) : m
     if (!keepable(port, before)) return open
     byFace.set(key, open)
   }
   return byFace.get(key)
 }
 
-const faceKey = (face: Pick<StockGeometry, 'length' | 'width'> | undefined): string =>
-  face === undefined ? '' : `${face.length}×${face.width}`
+const faceKey = (face: FaceRect | undefined): string =>
+  face === undefined
+    ? ''
+    : `${face.length}×${face.width}${face.at === undefined ? '' : `@${face.at[0]},${face.at[1]}`}`
 
 /** `m` without the corners at `taken`. */
 function withoutCorners(m: ShapeMeasure, taken: readonly Vec2[]): ShapeMeasure {
@@ -228,15 +235,19 @@ function openMeasure(
   port: Region2dPort,
   base: ShapeMeasure,
   op: Extract<OperationGeometry, { kind: 'pocket' }>,
-  face: Pick<StockGeometry, 'length' | 'width'>,
+  face: FaceRect,
+  stock: FaceRect,
 ): ShapeMeasure {
   const restMemo = new Map<number, readonly RestPiece[]>()
   const [cu, cv] = op.shape.center
-  const inFace = (p: Vec2) => p[0] >= 0 && p[0] <= face.length && p[1] >= 0 && p[1] <= face.width
+  // DF911: on a part frame (`face.at`) its rectangle, past which lies the waste
+  const [x, y] = face.at ?? [0, 0]
+  const inFace = (p: Vec2) =>
+    p[0] >= x && p[0] <= x + face.length && p[1] >= y && p[1] <= y + face.width
   // a corner on the stock edge (or beyond it) is reached from outside the stock
   const inside = (c: InsideCorner) => {
-    const u = c.at[0] + cu
-    const v = c.at[1] + cv
+    const u = c.at[0] + cu - x
+    const v = c.at[1] + cv - y
     return Math.min(u, v, face.length - u, face.width - v) > ON_EDGE
   }
   const corners = base.corners.filter(inside)
@@ -253,7 +264,9 @@ function openMeasure(
         port,
         () => {
           // H1 slot rule: slots as wide as the tool are cut along their centre line, nothing left
-          const { region } = slotSplit(pocketRegion(op).region, 2 * (r + FIT_SLACK), 0, face)
+          const whole = pocketRegion(op).region
+          const { region } = slotSplit(whole, 2 * (r + FIT_SLACK), 0, stock)
+          const left = face.at === undefined ? [] : closedSlotRest(whole, r, stock)
           return (
             region.pieces.length === 0
               ? Ok([])
@@ -262,6 +275,7 @@ function openMeasure(
                 )
           )
             .unwrapOr([])
+            .concat(left)
             .filter((p) => inFace(p.at))
             .map((p): RestPiece => ({ area: p.area, at: [p.at[0] - cu, p.at[1] - cv] }))
         },
@@ -269,6 +283,23 @@ function openMeasure(
       )
     },
   }
+}
+
+/** The widest finishing allowance (mm) a slot Plan may take as one is looked for with (DF164). */
+const SLOT_ALLOWANCE = 0.5
+
+/**
+ * DF911: what a tool of radius `r` leaves at the ends of the slots Plan cuts with closed ends: its
+ * slot rule opens an end on the stock edge only (DF943), so a sharp end on the part frame, or
+ * less than `r` past it, keeps its corners in the part. Each is placed at the slot pass's end
+ * (face frame), so one whose leftover lies wholly past the frame is dropped with the waste's.
+ */
+function closedSlotRest(region: Region, r: number, stock: FaceRect): RestPiece[] {
+  return region.pieces
+    .filter((p) => p.outer.elements.every((e) => e.kind === 'line'))
+    .flatMap((p) => slotSplit({ pieces: [p] }, 2 * (r + FIT_SLACK), SLOT_ALLOWANCE, stock).slots)
+    .flatMap((s) => [...(s.openA ? [] : [s.a]), ...(s.openB ? [] : [s.b])])
+    .map((at): RestPiece => ({ area: 2 * (1 - Math.PI / 4) * r * r, at }))
 }
 
 function measureOf(

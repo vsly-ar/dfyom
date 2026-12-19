@@ -564,3 +564,57 @@ describe('design.reference.update / remove / list', () => {
     expect(s.d.doc).toEqual(before)
   })
 })
+
+describe('DF914: the reference follows the part frame', () => {
+  it("moves by the frame corner's move, one undo step; a resize at the corner keeps it", async () => {
+    const { s } = await setup()
+    const { referenceId } = await importRef(s, { path: BOX, sourceUnit: 'mm' })
+    const pos = () => {
+      const p = ref(s, referenceId).position
+      return [src(p.x), src(p.y), src(p.z)]
+    }
+    const [x0, y0, z0] = pos().map((v) => parseFloat(v))
+    const frame = (f: object | null) => s.run('design.part.update', { partId: s.partId, frame: f })
+    // a frame where there was none: the corner moves from the stock's (0, 0) to (10, 8)
+    await frame({ size: ['60', '40'], at: ['10', '8'] })
+    expect(pos()).toEqual([`${x0! + 10} mm`, `${y0! + 8} mm`, `${z0} mm`])
+    const before = pos()
+    await frame({ at: ['15', '8'] })
+    expect(pos()).toEqual([`${x0! + 15} mm`, before[1], before[2]])
+    // a resize that keeps the corner moves nothing
+    const moved = s.d.doc.references[referenceId]
+    await frame({ size: ['70', '50'] })
+    expect(s.d.doc.references[referenceId]).toBe(moved)
+    // undo the resize, then the move: the reference back with the frame, in one step
+    await s.undo()
+    await s.undo()
+    expect(pos()).toEqual(before)
+    // the frame removed: back on the stock's corner
+    await frame(null)
+    expect(pos().map((v) => parseFloat(v))).toEqual([x0, y0, z0])
+  })
+
+  it('follows a frame moved by a variable, and a centred one when the stock changes', async () => {
+    const { s } = await setup()
+    const { referenceId } = await importRef(s, { path: BOX, sourceUnit: 'mm' })
+    const pos = () => {
+      const p = ref(s, referenceId).position
+      return [src(p.x), src(p.y)].map((v) => parseFloat(v))
+    }
+    await s.run('project.variable.set', { name: 'margin', value: '10' })
+    await s.run('design.part.update', {
+      partId: s.partId,
+      frame: { size: ['60', '40'], at: ['margin', '8'] },
+    })
+    const [x, y] = pos()
+    await s.run('project.variable.set', { name: 'margin', value: '14' })
+    expect(pos()).toEqual([x! + 4, y])
+    await s.undo()
+    expect(pos()).toEqual([x, y])
+    // centred: 20 mm more stock length moves the frame's corner by 10
+    await s.run('design.part.update', { partId: s.partId, frame: { at: null } })
+    const [cx, cy] = pos()
+    await s.run('design.part.update', { partId: s.partId, stock: { length: '120' } })
+    expect(pos()).toEqual([cx! + 10, cy])
+  })
+})

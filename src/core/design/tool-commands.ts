@@ -52,6 +52,7 @@ import {
   unfitLibraryTools,
   type ChoiceInput,
 } from './tool-choice'
+import { pocketSides } from './open-faces'
 
 const OpArg = { partId: PartIdSchema, operationId: OperationIdSchema }
 
@@ -71,9 +72,12 @@ function choiceInputs(
 ): AppResult<(index: number, op?: Operation) => ChoiceInput> {
   return toGeometryInput(loaded.part, loaded.stock, region2d).map((input) => {
     const wasteOf = partWaste(input, region2d)
+    // DF911: the pockets whose sides open on the part frame into the waste
+    const open = pocketSides(loaded.part, loaded.stock, input, loaded.neighbours, region2d)
     return (index, op) => {
       const id = loaded.part.operations[index]!.id
       const waste = wasteOf(input.operations[index]!)
+      const sides = open.get(id)
       // F7: a drilling under a stepped chamfer is bored by the chamfer's end mill
       const also = input.operations.filter(
         (g) => g.kind === 'chamfer' && g.stepdown !== undefined && g.edgeOf === id,
@@ -89,6 +93,7 @@ function choiceInputs(
         ...(region2d !== undefined && { region2d }),
         ...(also.length > 0 && { also }),
         ...(waste !== undefined && { waste }),
+        ...(sides !== undefined && { sides }),
       }
     }
   })
