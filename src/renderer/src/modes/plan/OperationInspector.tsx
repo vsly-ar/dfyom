@@ -34,7 +34,7 @@ import { dockTabOfField } from './workbench/workbench-model'
 import styles from './Plan.module.css'
 import { PlanCopyGroup } from './PlanCopyGroup'
 import { usePlanCommand, usePlanState, usePlanStore } from './plan-store'
-import { planWarningLabels, operationWarningViews } from './plan-warnings'
+import { bySeverity, planWarningLabels, operationWarningViews } from './plan-warnings'
 import { findingFix, fixForAll, presetCapTarget } from './finding-fixes'
 import { useShell } from '../../shell/ShellContext'
 import type { MoreFix } from '../../ui'
@@ -46,8 +46,6 @@ import { useOperationUpdate } from './useOperationUpdate'
 const m = planMessages
 const t = m.inspector
 const fixes = m.warnings.fixes
-
-const SEVERITY_ORDER: Record<PlanWarning['severity'], number> = { error: 0, warning: 1, info: 2 }
 
 export function OperationInspector({
   doc,
@@ -83,7 +81,7 @@ export function OperationInspector({
   const laserPass = operationPasses(plan, op).find((p) => p.enabled && isLaserWorkType(p.type))
   // DF300: the findings' one-click fixes (spindle range, recommended feed, slope finish)
   const apply = useFindingFixes(plan)
-  // DF893 PR2: this operation's dismissed findings, behind "n dismissed · Show"
+  // DF893 PR2: this operation's dismissed findings, behind the disclosure "n dismissed"
   const dismissal = usePlanDismissal(plan, (w) => w.planOperationId === op.id, units)
 
   // a navigator row's error or warning count was clicked (DF67): focus the Checks block, once
@@ -120,9 +118,7 @@ export function OperationInspector({
   const current = view?.tool ?? null
 
   // the Checks block (DF67): every finding, errors first; "Unlock" on an inactive lock
-  const sorted = [...findings].sort(
-    (a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity],
-  )
+  const sorted = bySeverity(findings)
   // (DF761: one cause in many places is one card; the navigator row's counts are these cards)
   const views = operationWarningViews(sorted, plan, units)
   const checks = sorted.map((w, i) => {

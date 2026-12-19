@@ -69,7 +69,7 @@ describe('WarningList', () => {
     await expectNoAxeViolations()
   })
 
-  it('collapses dismissed soft warnings to "n dismissed · Show"', async () => {
+  it('collapses dismissed soft warnings behind the disclosure "n dismissed"', async () => {
     const { user } = renderUi(
       <WarningList
         labels={labels}
@@ -79,8 +79,10 @@ describe('WarningList', () => {
     )
     await user.click(screen.getByRole('button', { name: 'Dismiss' }))
     expect(screen.queryByText('Needs pecking.')).not.toBeInTheDocument()
-    expect(screen.getByText(/1 dismissed/)).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Show' }))
+    const toggle = screen.getByRole('button', { name: '1 dismissed' })
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    await user.click(toggle)
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
     expect(screen.getByText('Needs pecking.')).toBeInTheDocument()
   })
 

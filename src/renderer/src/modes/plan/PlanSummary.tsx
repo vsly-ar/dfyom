@@ -27,7 +27,7 @@ import { allPlanOperations, editable, pieceBlank, planStockSize, snapshotName } 
 import { fieldLabel } from './operation-fields'
 import styles from './Plan.module.css'
 import { usePlanCommand, usePlanData, usePlanStore } from './plan-store'
-import { planWarningLabels, planWarningViews } from './plan-warnings'
+import { bySeverity, planWarningLabels, planWarningViews } from './plan-warnings'
 import { usePlanDismissal } from './usePlanDismissal'
 import { useFindingFixes } from './useFindingFixes'
 import { usePlanSelection } from './usePlan'
@@ -58,7 +58,7 @@ export function PlanSummary({
   const [, select] = usePlanSelection()
   const store = usePlanStore()
   const data = usePlanData(plan.id)
-  // DF893 PR2: the plan's dismissed findings, behind "n dismissed · Show"
+  // DF893 PR2: the plan's dismissed findings, behind the disclosure "n dismissed"
   const dismissal = usePlanDismissal(plan, undefined, units)
   // DF300: one-click fixes of the findings (spindle range, recommended feed, slope finish)
   const apply = useFindingFixes(editable(plan) ? plan : undefined)
@@ -123,7 +123,7 @@ export function PlanSummary({
           <WarningList
             labels={planWarningLabels}
             // DF300: one cause on several operations is one card, with one fix for all
-            items={planWarningViews(warnings, plan, {
+            items={planWarningViews(bySeverity(warnings), plan, {
               onSelect: (id, w) => {
                 select(id)
                 // a finding about a field opens it in the operation's inspector (S5)

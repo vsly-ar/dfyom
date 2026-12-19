@@ -182,12 +182,61 @@ button.instance:hover {
 }
 
 .empty,
-.note,
-.collapsed {
+.note {
   margin: 0;
   font-size: var(--text-sm);
   line-height: var(--lh-sm);
   color: var(--text-muted);
+}
+
+/* U9: "n dismissed" as a disclosure row (an inspector group's More row), not a link */
+.collapsed {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: color var(--motion-fast);
+}
+
+.collapsed:hover {
+  color: var(--text);
+}
+
+.collapsed:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: var(--radius-xs);
+}
+
+.chevron {
+  display: inline-grid;
+  place-items: center;
+  width: 12px;
+}
+
+.chevron > svg {
+  width: 10px;
+  height: 10px;
+  transform: rotate(-90deg);
+  transition: transform var(--motion-base) var(--ease-standard);
+}
+
+.chevron[data-open] > svg {
+  transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chevron > svg {
+    transition: none;
+  }
 }
 
 .link {
