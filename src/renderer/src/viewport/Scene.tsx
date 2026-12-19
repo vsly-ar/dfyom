@@ -4,6 +4,7 @@
 import { CameraControls, CameraControlsImpl, Line } from '@react-three/drei'
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, type Ref } from 'react'
+import { FramePace } from './frame-pace'
 import {
   BufferAttribute,
   BufferGeometry,
@@ -217,6 +218,8 @@ export function Scene(props: SceneProps): React.JSX.Element {
   return (
     <>
       <Unpause paused={props.paused === true} />
+      {/* DF690: slow frames hold the next one (frame-pace.ts) */}
+      <FramePace />
       <CameraControls
         ref={controlsRef}
         makeDefault

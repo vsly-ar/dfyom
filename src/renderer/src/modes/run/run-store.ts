@@ -5,7 +5,7 @@
 // One store per bridge, started while a component uses it.
 // Doc: docs/modes/run-v0.1.md#status, docs/conventions/ui.md#run-mode-safety-ui,
 // docs/modes/plan-v0.2.md#setup-change-in-run
-import { useEffect } from 'react'
+import { useContext, useEffect, useMemo } from 'react'
 import { useStore } from 'zustand'
 import { createStore, type StoreApi } from 'zustand/vanilla'
 import type { TimeScale } from '../../../../core/run/clock'
@@ -26,6 +26,8 @@ import type { AppErrorData } from '../../../../shared/errors/app-error'
 import type { RememberedPort } from '../../../../shared/remembered-views'
 import type { CallReply, PreloadApi, RunRecoveryAction } from '../../../../shared/preload-api'
 import { useSettings, useShell } from '../../shell/ShellContext'
+import { pacedView, type PacedView } from '../../state/paced-view'
+import { DockTabShown } from '../../shell/dock-tab-shown'
 import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
 import { activeJob, isConnected, isHeld } from './machine-state'
 import { stopAndStartNextFlag, type SkipTarget } from './run-skip'
@@ -1259,6 +1261,11 @@ export interface OverrideChange {
 export type RunStore = StoreApi<RunState> & {
   /** Follows main (status push, progress poll); returns the stop function. */
   start(): () => void
+  /**
+   * DF690: whether the change being made comes from the machine (a status push, a progress
+   * poll), which React may render late (`useRun`'s paced view), not from the user.
+   */
+  fromMachine(): boolean
 }
 
 /** Key of the wait the job is at, if any (`toolChange:2`, `pause:1`). */
@@ -1330,6 +1337,16 @@ export function createRunStore(
   preparer: FilePreparer = defaultFilePreparer(),
 ): RunStore {
   let poll: ReturnType<typeof setTimeout> | undefined
+  // DF690: inside a machine-driven change (`machine`), for the paced view
+  let machineDepth = 0
+  const machine = (fn: () => void): void => {
+    machineDepth++
+    try {
+      fn()
+    } finally {
+      machineDepth--
+    }
+  }
   let polling: string | undefined
   let live = false
   /** The continuous jog of this window: still being accepted, and whether released meanwhile. */
@@ -2866,7 +2883,7 @@ export function createRunStore(
           return
         }
         const info = r.value as JobInfo
-        if (info.progress) store.setState({ progress: info.progress })
+        if (info.progress) machine(() => store.setState({ progress: info.progress }))
         if (info.state !== 'finished' || info.outcome === undefined) {
           poll = setTimeout(read, RUN_PROGRESS_POLL_MS)
           return
@@ -2985,17 +3002,18 @@ export function createRunStore(
   }
 
   return Object.assign(store, {
+    fromMachine: () => machineDepth > 0,
     start(): () => void {
       live = true
       let pushed = false
       const off = bridge.run.onStatus((s) => {
         pushed = true
-        onStatus(s)
+        machine(() => onStatus(s))
       })
       const offLibrary = bridge.library.onChanged(() => void recheckSettings())
       // the mirror as it is now (a push that arrived meanwhile is newer)
       void bridge.call('run.status.get', {}).then((r) => {
-        if (live && !pushed && r.ok) onStatus(r.value as RunStatus)
+        if (live && !pushed && r.ok) machine(() => onStatus(r.value as RunStatus))
       })
       const id = store.getState().jobId
       if (id !== undefined && store.getState().ended === undefined) {
@@ -3047,8 +3065,49 @@ export function useRunStore(): RunStore {
   return e.store
 }
 
+/**
+ * Hardening DF690: what React renders of the store, at the pace the window can afford: the
+ * machine's changes (status pushes, progress polls) coalesced while the last render's cost has
+ * not passed (`paced-view.ts`); the user's own render at once, with any held push. Component
+ * tests render every change at once, inside `act`.
+ */
+const views = new WeakMap<RunStore, PacedView<RunState>>()
+function viewOf(store: RunStore): PacedView<RunState> {
+  let view = views.get(store)
+  if (view === undefined) {
+    view = pacedView(store, {
+      enabled: import.meta.env.MODE !== 'test',
+      deferrable: store.fromMachine,
+    })
+    views.set(store, view)
+  }
+  return view
+}
+
+/**
+ * A slice of the run state for a component, re-rendered at the window's pace (DF690); actions
+ * and event handlers read the live store (`useRunStore().getState()`), never a rendered copy.
+ * Inside a dock tab no pane shows, the slice holds still at the state the tab was hidden with
+ * (`DockTabShown`) and catches up when the tab shows.
+ */
 export function useRun<T>(selector: (s: RunState) => T): T {
-  return useStore(useRunStore(), selector)
+  const view = viewOf(useRunStore())
+  const shown = useContext(DockTabShown)
+  const held = useMemo(
+    () =>
+      shown
+        ? view
+        : (() => {
+            const state = view.getState()
+            return {
+              getState: () => state,
+              getInitialState: () => state,
+              subscribe: () => () => {},
+            }
+          })(),
+    [shown, view],
+  )
+  return useStore(held as unknown as StoreApi<RunState>, selector)
 }
 
 /**
