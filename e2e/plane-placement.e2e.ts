@@ -3,9 +3,7 @@
 // bevel's shallowest line instead of from its hinge; selecting the Slope pocket draws it through
 // that pocket. With DFYOM_DF890_SHOTS=<dir> it writes the captures (1280 × 800, light and dark;
 // DFYOM_DF890_FILE opens another copy of the clamp, e.g. the user's project, copied first).
-// The theme is set before the project opens: with this part the hidden window may stop giving
-// frames after the scene's first change (DF883), so a capture without a frame is skipped, never a
-// failure. Windows stay hidden (app.fixture.ts).
+// The theme is set before the project opens. Windows stay hidden (app.fixture.ts).
 // Doc: docs/plans/proposal-plane-placement.md#slices
 import { copyFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -19,9 +17,7 @@ const SHOTS = process.env['DFYOM_DF890_SHOTS']
 async function shoot(page: Page, name: string): Promise<void> {
   if (SHOTS === undefined) return
   await page.waitForTimeout(800)
-  await page.screenshot({ path: `${SHOTS}/${name}.png`, timeout: 15_000 }).catch(() => {
-    console.log(`DF883: no frame for ${name}`)
-  })
+  await page.screenshot({ path: `${SHOTS}/${name}.png` })
 }
 
 /** The clamp opened in Design (a copy: opening writes beside it), in `theme`. */
@@ -89,7 +85,7 @@ for (const theme of ['light', 'dark'] as const) {
 
   test(`DF890: the plane seen from the right (${theme}) @design`, async ({ dfyom }) => {
     const page = await open(dfyom, theme)
-    // the right view first: the hidden window may stop giving frames after a later change (DF883)
+    // the right view first
     await page.getByRole('region', { name: '3D viewport' }).focus()
     await page.keyboard.press('3')
     await page

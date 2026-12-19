@@ -8,7 +8,7 @@
 import { resolve } from 'node:path'
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, test } from './app.fixture'
+import { elementShot, expect, test } from './app.fixture'
 
 const RENDERS = process.env['DFYOM_RENDERS'] === '1'
 const rendersDir =
@@ -147,7 +147,7 @@ test('hole type cards: labels never overlap or clip at the minimum inspector wid
     await settings.getByRole('button', { name: 'Done' }).click()
     await expect(settings).toBeHidden()
     await page.waitForTimeout(400)
-    await inspector.getByRole('region', { name: 'Type' }).screenshot({
+    await elementShot(inspector.getByRole('region', { name: 'Type' }), {
       path: `${rendersDir}/hole-types-min-dark.png`,
     })
   }

@@ -12,7 +12,15 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, jogToStart, launchApp, selectDockTab, test, zeroXyz } from './app.fixture'
+import {
+  elementShot,
+  expect,
+  jogToStart,
+  launchApp,
+  selectDockTab,
+  test,
+  zeroXyz,
+} from './app.fixture'
 import { chooseCut } from './run-start'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
@@ -42,7 +50,7 @@ async function render(page: Page, name: string, clip?: Locator): Promise<void> {
     await page.waitForTimeout(300)
     const path = `${rendersDir}/${name}-${theme}.png`
     if (clip === undefined) await page.screenshot({ path })
-    else await clip.screenshot({ path })
+    else await elementShot(clip, { path })
   }
 }
 

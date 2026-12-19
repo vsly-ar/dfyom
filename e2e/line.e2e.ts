@@ -9,7 +9,7 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
 import type { PreloadApi } from '../src/shared/preload-api'
-import { closeDialog, expect, openPartSetup, test } from './app.fixture'
+import { closeDialog, elementShot, expect, openPartSetup, test } from './app.fixture'
 
 async function setField(scope: Locator, label: string, value: string): Promise<void> {
   const field = scope.getByLabel(label, { exact: true }).and(scope.locator('input'))
@@ -35,7 +35,7 @@ async function shootPanel(page: Page, panel: Locator, name: string): Promise<voi
       doc.documentElement.setAttribute('data-theme', t)
     }, theme)
     await page.waitForTimeout(400)
-    await panel.screenshot({ path: join(dir, `${name}-${theme}.png`) })
+    await elementShot(panel, { path: join(dir, `${name}-${theme}.png`) })
   }
 }
 

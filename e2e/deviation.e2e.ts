@@ -219,7 +219,6 @@ test('deviation panel (DF854): a region of an adjusted operation names its size 
   if (shots !== undefined) {
     await panel.scrollIntoViewIfNeeded()
     await page.waitForTimeout(300)
-    // one capture per run (a second hangs in hidden runs: DF873)
     await page.screenshot({ path: join(shots, 'df854-adjusted.png') })
   }
   expect(dfyom.rendererErrors).toEqual([])

@@ -27,7 +27,7 @@ import type { Locator, Page } from '@playwright/test'
 import type { PlanDTO } from '../src/core/plan/plan.dto'
 import type { RunStatus } from '../src/core/run/service'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, samePiece, selectDockTab, test } from './app.fixture'
+import { elementShot, expect, samePiece, selectDockTab, test } from './app.fixture'
 import { chooseCut } from './run-start'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
@@ -227,7 +227,7 @@ test('run: scratch the stock outline on the simulated machine (SO4) @run', async
     dialog.getByText('No part outline', { exact: true }),
   ])
   await shot(page, 'dialog-preview')
-  if (SHOTS !== undefined) await dialog.screenshot({ path: `${SHOTS}/so4-dialog.png` })
+  if (SHOTS !== undefined) await elementShot(dialog, { path: `${SHOTS}/so4-dialog.png` })
 
   // Scratch: the simulated stock loses the groove
   await scratch.click()
@@ -313,7 +313,7 @@ test('run: the setup change hands over to Scratch outline and back (SO5) @run', 
   await expect(note.getByText('Zero on the stock corner')).toBeVisible()
   await expect(scratchButton).toBeEnabled()
   await shot(page, 'setup-change', 'so5')
-  if (SHOTS !== undefined) await change.screenshot({ path: `${SHOTS}/so5-setup-change-card.png` })
+  if (SHOTS !== undefined) await elementShot(change, { path: `${SHOTS}/so5-setup-change-card.png` })
 
   // the hand-over: the scratch dialog on the Top setup's stock, the tool in the spindle
   await scratchButton.click()
@@ -452,7 +452,7 @@ test('run: Trace first and the surface map (SO6) @run', async ({ dfyom }) => {
   const scratch = dialog.getByRole('button', { name: 'Scratch', exact: true })
   await expect(scratch).toBeEnabled({ timeout: 30_000 })
   await shot(page, 'mapped', 'so6')
-  if (SHOTS !== undefined) await dialog.screenshot({ path: `${SHOTS}/so6-dialog.png` })
+  if (SHOTS !== undefined) await elementShot(dialog, { path: `${SHOTS}/so6-dialog.png` })
 
   // the scratch follows the map: deeper where the map is low (the flat line removes ≈ 173 mm³)
   await scratch.click()

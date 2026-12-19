@@ -5,9 +5,7 @@
 // clean (the first test checks that, and the note), so the refusal comes from an entered 6 mm
 // stepdown on the clearing (the slope left to the V-bit): Add margin says 4 mm at Front. The fixture is copied first
 // (opening writes beside it). With DFYOM_DF891_SHOTS=<dir> it writes the captures (1280 × 800) in
-// DFYOM_DF891_THEME (light, the default, or dark), set before Plan shows: with this part the
-// hidden window may stop giving frames after the scene's first change (DF883), so a capture after
-// one is skipped, never a failure. Windows stay hidden (app.fixture.ts).
+// DFYOM_DF891_THEME (light, the default, or dark). Windows stay hidden (app.fixture.ts).
 // Docs: docs/modes/sloped-floor.md#add-margin-df891, docs/modes/sloped-floor.md#pass-margin-df891
 import { copyFileSync, existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -20,13 +18,11 @@ const SHOTS = process.env['DFYOM_DF891_SHOTS']
 const THEME = process.env['DFYOM_DF891_THEME'] === 'dark' ? 'dark' : 'light'
 const POCKET_1 = 'planOp-071645a4-5863-457d-bbf7-b5b3b6ca5644'
 
-/** `name`-<theme>.png, only with DFYOM_DF891_SHOTS; skipped without a frame (DF883). */
+/** `name`-<theme>.png, only with DFYOM_DF891_SHOTS. */
 async function shoot(page: Page, name: string): Promise<void> {
   if (SHOTS === undefined) return
   await page.waitForTimeout(800)
-  await page
-    .screenshot({ path: `${SHOTS}/${name}-${THEME}.png`, timeout: 15_000 })
-    .catch(() => console.log(`DF883: no frame for ${name}`))
+  await page.screenshot({ path: `${SHOTS}/${name}-${THEME}.png` })
 }
 
 type Reply = { ok: boolean; value?: unknown; error?: { code: string } }
@@ -125,8 +121,7 @@ test('40_clamp: Add margin clears the slope finish’s refusal; the setup export
   const before = await raw('plan.export', { planId, setupId, target, confirm: true })
   expect(before.ok).toBe(false)
   await shoot(page, 'df891-refused')
-  // force: the hidden window may give no frames to wait for stable on (DF883)
-  await card.getByRole('button', { name: 'Add margin' }).click({ force: true })
+  await card.getByRole('button', { name: 'Add margin' }).click()
   await expect(card).toHaveCount(0, { timeout: 120_000 })
   await expect.poll(async () => (await refusals(call, planId)).length, { timeout: 60_000 }).toBe(0)
   type Plan = { setups: { passes: { type: string; params?: Record<string, unknown> }[] }[] }

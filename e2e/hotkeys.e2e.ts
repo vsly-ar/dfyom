@@ -2,7 +2,7 @@
 // machine (Ctrl/Cmd+J opens it with the focus, D jogs X+, Ctrl/Cmd+J closes it; Stop's key in
 // Design), and Settings › Hotkeys (record a key, a refusal, Reset all). Windows stay hidden
 // (fixture). With DFYOM_HK_SHOTS=<dir> each test writes one capture (light): hk-overlay.png,
-// hk-settings.png (a hidden window takes one screenshot per launch reliably, DF873).
+// hk-settings.png.
 // Docs: docs/conventions/ui.md#app-hotkeys-df677, #jog-overlay-df677, docs/plans/proposal-hotkeys.md
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'

@@ -4,9 +4,8 @@
 // opens the pass's field in the dock; the aluminium clearing built-in on the 1/8" end mill gives
 // no check warning. The fixture is copied first (opening writes beside it). With
 // DFYOM_DF880_SHOTS=<dir> it writes the review captures (1280 × 800, light).
-// Each state is set up before Plan shows: with this part the hidden window stops giving frames
-// after its scene's first change (a theme switch, an edit; DF883, pre-existing), so a capture
-// after one is skipped, never a failure. Windows stay hidden (app.fixture.ts).
+// Windows stay hidden (app.fixture.ts; drawn off screen since DF901, so a capture after a scene
+// change no longer waits for ever, DF883).
 // Docs: docs/conventions/ui.md#warnings-and-dfm,
 // docs/architecture/feeds-speeds.md#built-in-presets-fitted-to-the-plan-hardening-df882
 import { copyFileSync } from 'node:fs'
@@ -20,13 +19,11 @@ const SHOTS = process.env['DFYOM_DF880_SHOTS']
 const POCKET_1 = 'planOp-071645a4-5863-457d-bbf7-b5b3b6ca5644'
 const POCKET_3 = 'planOp-ae022ea4-d6c7-4fec-a863-15050a49422a'
 
-/** `name`.png in the default (light) theme, only with DFYOM_DF880_SHOTS; skipped without a frame. */
+/** `name`.png in the default (light) theme, only with DFYOM_DF880_SHOTS. */
 async function shoot(page: Page, name: string): Promise<void> {
   if (SHOTS === undefined) return
   await page.waitForTimeout(500)
-  await page.screenshot({ path: `${SHOTS}/${name}.png`, timeout: 15_000 }).catch(() => {
-    console.log(`DF883: no frame for ${name}`)
-  })
+  await page.screenshot({ path: `${SHOTS}/${name}.png` })
 }
 
 type Call = <T>(name: string, args: object) => Promise<T>
@@ -254,7 +251,7 @@ test('40_clamp: the aluminium built-in on the 1/8" end mill trips no check (DF88
     .getByRole('navigation', { name: 'Navigator' })
     .getByRole('button', { name: /^Pocket 3 × 2/ })
     .first()
-    .click({ force: true })
+    .click()
   await shoot(page, 'df882-preset-feeds')
   expect(dfyom.rendererErrors).toEqual([])
 })

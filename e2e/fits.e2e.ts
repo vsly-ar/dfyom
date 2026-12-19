@@ -2,7 +2,7 @@
 // pass shows Size adjustment (default 0) and the Cut size line, Ø 22.015 with its limits; Measured…
 // with 21.96 adds wanted − measured, +0.055, in one command; the cut size follows and the design
 // keeps its size. With DFYOM_SHOTS=<dir>: <dir>/fits-{walls,measured,adjusted}-{light,dark}.png
-// (DFYOM_SHOTS_ONLY=<name>-<theme> for one per run). FR2 (docs/modes/fits.md#bores-fr2): a
+// (DFYOM_SHOTS_ONLY=<name>-<theme> for one). FR2 (docs/modes/fits.md#bores-fr2): a
 // Ø 10 +0.02/+0.01 bore by the Ø 6 end mill has its walls pass by itself, with the cut size
 // Ø 10.015 (shots fits-bore-{light,dark}.png). FR4 (docs/modes/design-v0.2.md#tool-choice-fixes-df51-df52-df54-df55):
 // a profile added in a hardwood lid with a 1/4" and a 1/8" end mill in the library gets a 6.35 mm
@@ -26,7 +26,7 @@ const SHOTS = process.env['DFYOM_SHOTS']
 
 /**
  * Both themes of the page, the window kept hidden. `DFYOM_SHOTS_ONLY=<name>-<theme>` takes that
- * one alone: where a hidden window paints only once, one run per capture.
+ * one alone.
  */
 async function shots(page: Page, name: string): Promise<void> {
   if (SHOTS === undefined) return
