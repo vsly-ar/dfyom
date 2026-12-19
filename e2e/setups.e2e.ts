@@ -152,11 +152,15 @@ test('setup panel: setups in machining order, reorder, rotation and one program 
   const items = setups.locator(':scope > li')
   await items.first().hover()
   const grip = (await items.first().locator('[data-reorder-grip]').first().boundingBox())!
-  const below = (await items.nth(1).boundingBox())!
   await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2)
   await page.mouse.down()
-  await page.mouse.move(grip.x + grip.width / 2, below.y + below.height - 4, { steps: 8 })
-  await expect(items.nth(1)).toHaveAttribute('data-drop', 'after')
+  // The rows can still move as the drag starts (slow frames on CI, run 50476719154):
+  // aim at the second row where it is now, and again until it shows the drop line.
+  await expect(async () => {
+    const below = (await items.nth(1).boundingBox())!
+    await page.mouse.move(grip.x + grip.width / 2, below.y + below.height - 4, { steps: 8 })
+    await expect(items.nth(1)).toHaveAttribute('data-drop', 'after', { timeout: 1_000 })
+  }).toPass({ timeout: 15_000 })
   await render(page, 'hu3-plan-drag')
   await page.mouse.up()
   await expect(setupRow(/^1\. Top/)).toBeVisible()
