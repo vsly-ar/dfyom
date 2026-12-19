@@ -37,11 +37,35 @@ async function addLid(s: PlanSetup): Promise<string> {
   return (expectOk(r).value as { partId: string }).partId
 }
 
+/** PF6: "Lid" on the first part's stock (one shared stock), both framed 40 × 40. */
+async function addLidOnStock(s: PlanSetup): Promise<string> {
+  const ui = uiSource()
+  expectOk(
+    await s.d.dispatch(
+      'design.part.update',
+      { partId: s.partId, frame: { size: ['40', '40'], at: ['5', '10'] } },
+      ui,
+    ),
+  )
+  const r = await s.d.dispatch(
+    'design.part.add',
+    { name: 'Lid', onStockOf: s.partId, frame: { size: ['40', '40'], at: ['55', '10'] } },
+    ui,
+  )
+  return (expectOk(r).value as { partId: string }).partId
+}
+
 async function renderParts(
-  opts: { lid?: boolean; mode?: 'design' | 'plan'; plan?: 'bracket' | 'lid' } = {},
+  opts: {
+    lid?: boolean
+    mode?: 'design' | 'plan'
+    plan?: 'bracket' | 'lid'
+    shared?: boolean
+  } = {},
 ) {
   const s = await planSetup()
-  const lid = opts.lid === false ? undefined : await addLid(s)
+  const lid =
+    opts.lid === false ? undefined : opts.shared === true ? await addLidOnStock(s) : await addLid(s)
   if (opts.plan !== undefined)
     await s.create({
       machineLibraryItemId: s.machineId,
@@ -241,6 +265,42 @@ describe('plans pick their part (split parts S0)', () => {
     await waitFor(() => expect(Object.keys(t.s.d.doc.plans)).toHaveLength(2))
     expect(t.callsOf('plan.create').at(-1)).toMatchObject({ partId: t.lid })
     // the new plan is shown (its view remounts per plan)
+    await waitFor(() =>
+      expect(within(t.nav()).getByRole('combobox', { name: 'Plan' })).toHaveTextContent(
+        'Plan 2 · Lid',
+      ),
+    )
+  })
+
+  it('PF6: a shared stock plans its parts together or one alone', async () => {
+    const t = await renderParts({ mode: 'plan', shared: true })
+    const card = await screen.findByRole('dialog', { name: 'Plan the part' })
+    const cut = within(card).getByRole('combobox', { name: 'Cut' })
+    expect(cut).toHaveTextContent('All parts on this stock')
+    await expectNoAxeViolations()
+    const create = within(card).getByRole('button', { name: 'Create plan' })
+    await waitFor(() => expect(create).toBeEnabled())
+    await t.user.click(create)
+    await waitFor(() => expect(Object.keys(t.s.d.doc.plans)).toHaveLength(1))
+    expect(t.callsOf('plan.create')).toEqual([
+      { partId: t.s.partId, machineLibraryItemId: t.s.machineId },
+    ])
+    const picker = await within(t.nav()).findByRole('combobox', { name: 'Plan' })
+    await waitFor(() => expect(picker).toHaveTextContent('Plan 1 · Bracket, Lid'))
+    // New plan for: the parts together, then each alone
+    within(t.nav()).getByRole('button', { name: 'Plan actions' }).focus()
+    await t.user.keyboard('{Enter}')
+    const menu = await screen.findByRole('menu', { name: 'Plan actions' })
+    const group = within(menu).getByRole('group', { name: 'New plan for' })
+    expect(
+      within(group)
+        .getAllByRole('menuitem')
+        .map((i) => i.textContent),
+    ).toEqual(['Bracket + Lid', 'Bracket', 'Lid'])
+    await expectNoAxeViolations()
+    await t.user.click(within(group).getByRole('menuitem', { name: 'Lid' }))
+    await waitFor(() => expect(Object.keys(t.s.d.doc.plans)).toHaveLength(2))
+    expect(t.callsOf('plan.create').at(-1)).toMatchObject({ partId: t.lid, parts: [t.lid] })
     await waitFor(() =>
       expect(within(t.nav()).getByRole('combobox', { name: 'Plan' })).toHaveTextContent(
         'Plan 2 · Lid',

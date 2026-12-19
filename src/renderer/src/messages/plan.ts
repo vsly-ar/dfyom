@@ -78,6 +78,10 @@ export const planMessages = {
     navigatorHint: 'Create the plan in the view, on the Plan the part card.',
     /** The card's Part field with several parts (split parts S0). */
     part: 'Part',
+    /** PF6: a part on a shared stock: plan every part on it together, or this part alone. */
+    cut: 'Cut',
+    together: 'All parts on this stock',
+    alone: (part: string) => `Only ${part}`,
   },
 
   picker: {
@@ -86,6 +90,8 @@ export const planMessages = {
     create: 'New plan',
     /** With several parts New plan asks for the part (split parts S0): a group of parts. */
     createFor: 'New plan for',
+    /** PF6: the parts on a shared stock planned together ("Bracket + Lid"). */
+    together: (parts: readonly string[]) => parts.join(' + '),
     /** "Plan 1 · Enclosure 1": a plan with its part, while the project has several. */
     withPart: (plan: string, part: string) => `${plan} · ${part}`,
     duplicate: 'Duplicate plan',

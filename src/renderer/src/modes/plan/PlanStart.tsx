@@ -7,7 +7,8 @@
 // it still orbits, the toolbar and panels stay usable, and nothing closes it but a plan. The
 // navigator says where to look. DF657 (QoL 2026-12-12 Q2): shown while focus is on nothing (Cmd 2)
 // or on the mode switcher, the card takes it: Create plan, or without a machine its first control;
-// Escape in the card gives it back to the mode switcher. Doc: docs/conventions/ui.md#plan-start-df29
+// Escape in the card gives it back to the mode switcher. PF6: a part on a shared stock has a Cut
+// field (all parts on this stock, or only this part). Doc: docs/conventions/ui.md#plan-start-df29
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import type { ProjectDoc } from '../../../../core/project/document'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
@@ -143,9 +144,20 @@ function PlanStartCard({
 
   useStartFocus(cardRef, createRef, machines !== undefined)
 
+  // PF6: a part on a shared stock is planned with every part on it, or alone
+  const record = doc.parts[partId]
+  const shared =
+    record?.workpiece === undefined
+      ? []
+      : parts.filter((p) => p.workpiece === record.workpiece && p.id !== partId)
+  const [alone, setAlone] = useState(false)
   const create = async () => {
     if (machineId === undefined) return
-    const r = await call('plan.create', { partId, machineLibraryItemId: machineId })
+    const r = await call('plan.create', {
+      partId,
+      machineLibraryItemId: machineId,
+      ...(shared.length > 0 && alone ? { parts: [partId] } : {}),
+    })
     setError(r.ok ? undefined : r.error)
     if (!r.ok) return
     settings.getState().update({ lastMachine: machineId })
@@ -197,6 +209,20 @@ function PlanStartCard({
                   options={parts.map((p) => ({ value: p.id, label: p.name }))}
                   value={partId}
                   onValueChange={setPart}
+                />
+              </Field>
+            </div>
+          ) : null}
+          {shared.length > 0 && record !== undefined ? (
+            <div className={styles['startMachine']}>
+              <Field label={m.cut} kind="toggle" className={styles['startField']}>
+                <Select
+                  options={[
+                    { value: 'all', label: m.together },
+                    { value: 'alone', label: m.alone(record.name) },
+                  ]}
+                  value={alone ? 'alone' : 'all'}
+                  onValueChange={(v) => setAlone(v === 'alone')}
                 />
               </Field>
             </div>
