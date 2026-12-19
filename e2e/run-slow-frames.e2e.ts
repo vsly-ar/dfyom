@@ -9,7 +9,7 @@
 import type { ElectronApplication, Locator, Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
 import { IPC, RUN_STATUS_IPC_CHANNEL } from '../src/shared/preload-api'
-import { expect, test } from './app.fixture'
+import { expect, homeAndWait, test } from './app.fixture'
 import { chooseCut } from './run-start'
 
 /** How much slower the window's CPU is made (DF687 measured its 38 s at 6×). */
@@ -356,7 +356,7 @@ test('run: slow 3D frames keep the status, Feed hold and Stop live (DF690) @run'
     prepare: true,
   })
   await expect(machine.getByText('Simulation · 1×')).toBeVisible()
-  await navigator.getByRole('button', { name: 'Home' }).click()
+  await homeAndWait(page, navigator.getByRole('button', { name: 'Home' }))
   await expect(machine.getByText('Idle')).toBeVisible({ timeout: 60_000 })
   await inspector.getByRole('button', { name: 'Start run' }).click()
   await chooseCut(page)

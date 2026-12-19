@@ -11,6 +11,7 @@ import type { Locator, Page } from '@playwright/test'
 import type { PartDTO, ReliefsDTO } from '../src/core/design/part.dto'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
 import { expect, openInspectorGroup, test } from './app.fixture'
+import { restingAnchors } from './pick-anchors'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
@@ -112,13 +113,17 @@ interface Anchor {
   readonly y: number
 }
 
-/** Where a ring is on screen once the view rests (the canvas's `data-pick-anchors`, EdgePick3d). */
+/**
+ * Where a ring is on screen once the view rests (the canvas's `data-pick-anchors`, EdgePick3d):
+ * the camera at its end pose (DF926) and the same anchors on two reads.
+ */
 async function ring(canvas: Locator, label: string): Promise<Anchor> {
   let last = ''
   let found: Anchor | undefined
   await expect(async () => {
-    const raw = (await canvas.getAttribute('data-pick-anchors')) ?? '[]'
-    found = (JSON.parse(raw) as Anchor[]).find((a) => a.label === label)
+    const list = await restingAnchors(canvas)
+    const raw = JSON.stringify(list)
+    found = list?.find((a) => a.label === label)
     const still = raw === last
     last = raw
     expect(found, `${label} in ${raw}`).toBeDefined()

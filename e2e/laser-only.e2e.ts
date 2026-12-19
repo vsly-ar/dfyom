@@ -10,7 +10,7 @@ import { join } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
 import type { RunStatus } from '../src/core/run/service'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, test } from './app.fixture'
+import { expect, homeAndWait, test } from './app.fixture'
 import { chooseCut } from './run-start'
 
 const SHOTS = process.env['DFYOM_SHOTS']
@@ -200,7 +200,7 @@ test('DF831: a plate etch: Z0 by the laser leg, the laser file alone, run with n
     timeScale: 10,
     prepare: true,
   })
-  await navigator.getByRole('button', { name: 'Home' }).click()
+  await homeAndWait(page, navigator.getByRole('button', { name: 'Home' }))
   await expect(machine.getByText('Idle')).toBeVisible({ timeout: 60_000 })
   await expect(page.locator('[data-module-off]')).toHaveCount(0)
   await inspector.getByRole('button', { name: 'Start run' }).click()

@@ -6,7 +6,8 @@
 // row (eb2-inspector.png, eb2-plan-row.png). EB3: Add › Chamfer starts Pick edges; hovering a loop
 // in the 3D view shows its chip, clicks pick three edges, a second click takes one out; DF669: from
 // below, the outline's bottom loop is picked too (a target on the stock bottom); Esc ends it; the
-// clicks aim at the canvas's `data-pick-anchors` (each loop's point nearest the camera); shots
+// clicks aim at the canvas's `data-pick-anchors` (each loop's point nearest the camera), read
+// once the camera rests (`restingAnchor`, DF926: a view key's turn outlasts "View: Bottom."); shots
 // eb3-hover-chip.png, eb3-picked-loops.png, eb3-bottom-face.png.
 // EB3b: on a blank without an outline, a click picks the stock top's front side, then the right
 // (one target, `sides` [0, 1]), the Edges row names them, the stock bottom's sides stay free;
@@ -51,6 +52,7 @@
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
 import { elementShot, expect, test } from './app.fixture'
+import { restingAnchor, type PickAnchor } from './pick-anchors'
 
 const SHOTS = process.env['DFYOM_EB2_SHOTS']
 const EB3B_SHOTS = process.env['DFYOM_EB3B_SHOTS']
@@ -213,14 +215,6 @@ test('edge breaks: Add › Chamfer, three edges from the dropdown, one Plan oper
   expect(dfyom.rendererErrors).toEqual([])
 })
 
-/** A pickable loop's anchor on screen (the canvas's `data-pick-anchors`, EdgePick3d). */
-interface Anchor {
-  readonly label: string
-  readonly state: string
-  readonly x: number
-  readonly y: number
-}
-
 test('edge breaks EB3: Pick edges by clicking loops in the 3D view @design', async ({ dfyom }) => {
   test.setTimeout(150_000)
   const page = await dfyom.app.firstWindow()
@@ -237,17 +231,9 @@ test('edge breaks EB3: Pick edges by clicking loops in the 3D view @design', asy
 
   /** The loop named `label`'s anchor in page px, once it is in the given state. */
   const anchor = async (label: string, state: string) => {
-    let found: Anchor | undefined
-    await expect
-      .poll(async () => {
-        const raw = await canvas.getAttribute('data-pick-anchors')
-        const list = raw === null ? [] : (JSON.parse(raw) as Anchor[])
-        found = list.find((a) => a.label === label && a.state === state)
-        return found !== undefined
-      })
-      .toBe(true)
+    const found = await restingAnchor(canvas, (a) => a.label === label && a.state === state)
     const box = (await canvas.boundingBox())!
-    return { x: box.x + found!.x, y: box.y + found!.y }
+    return { x: box.x + found.x, y: box.y + found.y }
   }
   const chip = viewport.getByTestId('pick-edge-chip')
   const status = viewport.getByRole('status').filter({ hasText: /^Pick edges/ })
@@ -355,17 +341,9 @@ test('edge breaks EB3b: pick sides of the stock outline in the 3D view @design',
   if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
   const canvas = viewport.locator('canvas').first()
   const anchor = async (label: string, state: string) => {
-    let found: Anchor | undefined
-    await expect
-      .poll(async () => {
-        const raw = await canvas.getAttribute('data-pick-anchors')
-        const list = raw === null ? [] : (JSON.parse(raw) as Anchor[])
-        found = list.find((a) => a.label === label && a.state === state)
-        return found !== undefined
-      })
-      .toBe(true)
+    const found = await restingAnchor(canvas, (a) => a.label === label && a.state === state)
     const box = (await canvas.boundingBox())!
-    return { x: box.x + found!.x, y: box.y + found!.y }
+    return { x: box.x + found.x, y: box.y + found.y }
   }
   const chip = viewport.getByTestId('pick-edge-chip')
 
@@ -435,17 +413,9 @@ test('edge breaks EB3d: Alt picks one side of the outline; Plan cuts it @design'
   if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
   const canvas = viewport.locator('canvas').first()
   const anchor = async (label: string, state: string) => {
-    let found: Anchor | undefined
-    await expect
-      .poll(async () => {
-        const raw = await canvas.getAttribute('data-pick-anchors')
-        const list = raw === null ? [] : (JSON.parse(raw) as Anchor[])
-        found = list.find((a) => a.label === label && a.state === state)
-        return found !== undefined
-      })
-      .toBe(true)
+    const found = await restingAnchor(canvas, (a) => a.label === label && a.state === state)
     const box = (await canvas.boundingBox())!
-    return { x: box.x + found!.x, y: box.y + found!.y }
+    return { x: box.x + found.x, y: box.y + found.y }
   }
   const chip = viewport.getByTestId('pick-edge-chip')
 
@@ -543,19 +513,13 @@ test('edge breaks EB5: a cloned counterbored hole chamfered once, every copy bev
   const canvas = viewport.locator('canvas').first()
   const anchors = async () => {
     const raw = await canvas.getAttribute('data-pick-anchors')
-    return raw === null ? [] : (JSON.parse(raw) as Anchor[])
+    return raw === null ? [] : (JSON.parse(raw) as PickAnchor[])
   }
   /** The anchor of the loop whose label matches, once it is in `state`. */
   const anchor = async (label: RegExp, state: string) => {
-    let found: Anchor | undefined
-    await expect
-      .poll(async () => {
-        found = (await anchors()).find((a) => label.test(a.label) && a.state === state)
-        return found !== undefined
-      })
-      .toBe(true)
+    const found = await restingAnchor(canvas, (a) => label.test(a.label) && a.state === state)
     const box = (await canvas.boundingBox())!
-    return { x: box.x + found!.x, y: box.y + found!.y }
+    return { x: box.x + found.x, y: box.y + found.y }
   }
   const counterbores = async (state: string) =>
     (await anchors()).filter((a) => /counterbore/.test(a.label) && a.state === state).length
@@ -644,17 +608,9 @@ test('edge breaks EB4: select edges first, then Chamfer and Add to @design', asy
   if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
   const canvas = viewport.locator('canvas').first()
   const anchor = async (label: string, state: string) => {
-    let found: Anchor | undefined
-    await expect
-      .poll(async () => {
-        const raw = await canvas.getAttribute('data-pick-anchors')
-        const list = raw === null ? [] : (JSON.parse(raw) as Anchor[])
-        found = list.find((a) => a.label === label && a.state === state)
-        return found !== undefined
-      })
-      .toBe(true)
+    const found = await restingAnchor(canvas, (a) => a.label === label && a.state === state)
     const box = (await canvas.boundingBox())!
-    return { x: box.x + found!.x, y: box.y + found!.y }
+    return { x: box.x + found.x, y: box.y + found.y }
   }
   const shiftClick = async (p: { x: number; y: number }) => {
     await page.keyboard.down('Shift')
@@ -936,17 +892,9 @@ test('edge breaks EB3c: pick the vertical stock corners; Plan cuts them before a
   if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
   const canvas = viewport.locator('canvas').first()
   const anchor = async (label: string, state: string) => {
-    let found: Anchor | undefined
-    await expect
-      .poll(async () => {
-        const raw = await canvas.getAttribute('data-pick-anchors')
-        const list = raw === null ? [] : (JSON.parse(raw) as Anchor[])
-        found = list.find((a) => a.label === label && a.state === state)
-        return found !== undefined
-      })
-      .toBe(true)
+    const found = await restingAnchor(canvas, (a) => a.label === label && a.state === state)
     const box = (await canvas.boundingBox())!
-    return { x: box.x + found!.x, y: box.y + found!.y }
+    return { x: box.x + found.x, y: box.y + found.y }
   }
   const chip = viewport.getByTestId('pick-edge-chip')
 

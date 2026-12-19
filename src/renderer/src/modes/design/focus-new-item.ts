@@ -24,8 +24,11 @@ export function focusNewItem(
 ): void {
   const tryFocus = (left: number) => {
     const active = document.activeElement
+    // DF926: the closing menu moves focus from its item to its own content (the item's pointer
+    // leave), after `from` was read; under slow frames before the first try. Still the add's.
+    const inMenu = (active?.closest('[role="menu"]') ?? null) !== null
     // the user or a dialog moved focus: leave it
-    if (active !== null && active !== document.body && !from.includes(active)) return
+    if (active !== null && active !== document.body && !from.includes(active) && !inMenu) return
     // DF658 (QoL 2026-12-12 Q5): a closing menu still traps the focus until it leaves (its exit
     // motion): a field focused meanwhile lost it to the body (Add › Pocket by click)
     if (left > 0 && document.querySelector('[role="menu"]') !== null)

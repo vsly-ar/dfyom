@@ -7,7 +7,7 @@
 import type { Locator, Page } from '@playwright/test'
 import type { RunStatus } from '../src/core/run/service'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, test } from './app.fixture'
+import { expect, homeAndWait, test } from './app.fixture'
 
 const SHOTS = process.env['DFYOM_SHOTS']
 type Root = { document: { documentElement: { setAttribute(n: string, v: string): void } } }
@@ -95,7 +95,7 @@ test('DF234 LZ5: laser calibration: offset, focus lines, material grid, preset @
     timeScale: 10,
     prepare: true,
   })
-  await navigator.getByRole('button', { name: 'Home' }).click()
+  await homeAndWait(page, navigator.getByRole('button', { name: 'Home' }))
   await expect(page.getByRole('group', { name: 'Machine' }).getByText('Idle')).toBeVisible({
     timeout: 60_000,
   })

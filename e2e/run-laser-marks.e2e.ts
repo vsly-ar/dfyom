@@ -7,7 +7,7 @@
 import type { Page } from '@playwright/test'
 import type { RunStatus } from '../src/core/run/service'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, test } from './app.fixture'
+import { expect, homeAndWait, test } from './app.fixture'
 import { chooseCut } from './run-start'
 
 const SHOTS = process.env['DFYOM_SHOTS']
@@ -171,7 +171,7 @@ test('DF234 LZ4: a laser witness mark: planned, milled, switched, aimed, marked,
     timeScale: 10,
     prepare: true,
   })
-  await navigator.getByRole('button', { name: 'Home' }).click()
+  await homeAndWait(page, navigator.getByRole('button', { name: 'Home' }))
   await expect(machine.getByText('Idle')).toBeVisible({ timeout: 60_000 })
   const badge = page.locator('[data-laser-badge]')
   await expect(badge).toHaveCount(0)

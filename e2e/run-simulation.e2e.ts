@@ -30,7 +30,7 @@ import { join, resolve } from 'node:path'
 import type { Page } from '@playwright/test'
 import type { RunStatus } from '../src/core/run/service'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { elementShot, expect, samePiece, test } from './app.fixture'
+import { elementShot, expect, homeAndWait, samePiece, test } from './app.fixture'
 import { chooseCut } from './run-start'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
@@ -366,7 +366,7 @@ test('run: the simulated stock is cut by the run and drawn (DF227 SM4) @run', as
     prepare: true,
   })
   await expect(machine.getByText('Simulation · 10×')).toBeVisible()
-  await navigator.getByRole('button', { name: 'Home' }).click()
+  await homeAndWait(page, navigator.getByRole('button', { name: 'Home' }))
   await expect(machine.getByText('Idle')).toBeVisible()
   const raw = (await status()).simulation!
   expect(raw.removedVolume).toBe(0)
@@ -735,7 +735,7 @@ test('run: practice errors misplace the simulated stock; probing finds it, Lay s
     prepare: true,
   })
   await expect(machine.getByText('Simulation · 100×')).toBeVisible()
-  await navigator.getByRole('button', { name: 'Home' }).click()
+  await homeAndWait(page, navigator.getByRole('button', { name: 'Home' }))
   await expect(machine.getByText('Idle')).toBeVisible()
   await dock.getByRole('tab', { name: 'Simulation' }).click()
   const practice = dock.getByRole('region', { name: 'Practice' })
