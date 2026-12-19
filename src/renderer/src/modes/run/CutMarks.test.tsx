@@ -280,4 +280,43 @@ describe('Run: already-cut marks (DF135 C2)', () => {
     expect(within(offer).getAllByRole('checkbox').at(-1)).not.toBeChecked()
     expect(t.updates()).toEqual([])
   })
+
+  it('DF930: a run of a plan of several parts marks each part by run in one step; Undo unmarks both', async () => {
+    let lid = ''
+    const t = await renderRun(async (s) => {
+      lid = (
+        (await s.run('design.part.add', { name: 'Lid', onStockOf: s.partId })) as {
+          partId: string
+        }
+      ).partId
+      await s.run('design.pocket.add', {
+        partId: lid,
+        shape: { kind: 'circle', center: ['20', '20'], diameter: '10' },
+        depth: '2',
+      })
+      await s.run('project.apply', {})
+    })
+    expect(t.plan().design.parts?.map((p) => p.id)).toEqual([t.s.partId, lid])
+    await act(async () => {
+      await t.s.run('project.settings.update', { markCutAfterRun: true })
+    })
+    runStoreOf(t.bridge).setState({ startedHere: 'job-1' })
+    t.ended({})
+    const notice = await screen.findByRole('status', { name: 'Already cut' })
+    // the units named as the plan names them
+    expect(within(notice).getByText(/Pocket 1 · Lid/)).toBeInTheDocument()
+    const lidPart = () => t.s.d.doc.parts[lid]!
+    await waitFor(() => expect(lidPart().alreadyCut).toEqual(['pocket1']))
+    expect(lidPart().alreadyCutMarks?.['pocket1']?.by).toBe('run')
+    expect(t.part().alreadyCut?.length).toBeGreaterThan(0)
+    for (const id of t.part().alreadyCut!) expect(t.part().alreadyCutMarks?.[id]?.by).toBe('run')
+    const marks = () => t.bridge.calls.filter((c) => c.name === 'design.cutMarks.update')
+    expect(marks()).toHaveLength(1)
+    expect(marks()[0]!.args).toMatchObject({ cutByRun: t.planId })
+    expect(t.updates()).toEqual([])
+    await t.user.click(within(notice).getByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(lidPart().alreadyCut).toBeUndefined())
+    expect(t.part().alreadyCut).toBeUndefined()
+    expect(marks()).toHaveLength(2)
+  })
 })

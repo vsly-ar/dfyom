@@ -141,7 +141,7 @@ import type { Reliefs } from './reliefs'
 import { plannedDiameter } from '../plan/relief-tools'
 import type { PlanDTO } from '../plan/plan.dto'
 import { loadPlan } from '../plan/plan'
-import { planPartIds, plansPart } from '../plan/plan-parts'
+import { partPlanView, planPartIds, plansPart } from '../plan/plan-parts'
 import { Machine } from '../library/machine'
 import type { Library } from '../library/library'
 import { slotWidthByTime } from './slot-time'
@@ -2398,54 +2398,14 @@ const partUpdate = defineCommand({
       else if (!deepEqual(target.disabled, list)) target.disabled = list
     }
     if (args.alreadyCut !== undefined) {
-      // DF135 (cut-state.md#marking): material already gone from the stock, one undo step
-      // a nested id listed before its item went into a Clones stays (cut-state.md#marks-on-clones)
-      const { list, issues } = checkCutList(baseOf(target), args.alreadyCut, 'alreadyCut')
-      const unknown = issues.filter((i) => i.rule === 'unknownItem')
-      if (unknown.length > 0) return malformed(unknown, where)
-      if (issues.length > 0)
-        return invalid(
-          issues.map((i) => ({
-            ...i,
-            message: `${String(i.params?.['id'])} is part of ${String(i.params?.['featureId'])}: mark ${String(i.params?.['featureId'])} instead`,
-          })),
-          where,
-        )
-      // C2: who marked each id and when; a run mark keeps the geometry as the run cut it (the
-      // plan's design copy), so a later edit warns (cut-state.md#editing-an-already-cut-operation)
-      let runPart: PartDTO | undefined
-      let runPlan: PlanDTO | undefined
-      if (args.cutByRun !== undefined) {
-        const plan = draft.plans[args.cutByRun]
-        if (plan === undefined || plan.design.part.id !== args.partId)
-          return malformed(
-            [
-              {
-                path: ['cutByRun'],
-                rule: 'unknownPlan',
-                message: `${args.cutByRun} is no plan of ${args.partId}`,
-                params: { planId: args.cutByRun },
-              },
-            ],
-            where,
-          )
-        runPlan = baseOf(plan)
-        runPart = runPlan.design.part
-      }
-      // C4: recut units the run cut again take a new run mark (cut-state.md#cutting-only-the-difference-c4)
-      const marks = cutMarksFor(
-        baseOf(target),
-        list,
-        runPart,
-        new Date(ctx.clock.now()).toISOString(),
-        args.recut ?? [],
-        args.skinsCut,
-        (id) => (runPlan === undefined ? undefined : plannedDiameter(runPlan, id)),
+      const set = setCutList(
+        draft,
+        args.partId,
+        { ...args, alreadyCut: args.alreadyCut },
+        ctx,
+        where,
       )
-      if (list.length === 0) delete target.alreadyCut
-      else if (!deepEqual(target.alreadyCut, list)) target.alreadyCut = list
-      if (marks === undefined) delete target.alreadyCutMarks
-      else if (!deepEqual(target.alreadyCutMarks, marks)) target.alreadyCutMarks = marks
+      if (set.isErr()) return set
     }
     if (args.name !== undefined) target.name = args.name
     if (args.blank !== undefined) {
@@ -2467,6 +2427,118 @@ const partUpdate = defineCommand({
       return withWarnings({}, after.unwrap(), after.unwrap().part.operations, ctx, where)
     }
     return withWarnings({}, loaded.unwrap(), part.operations, ctx, where)
+  },
+})
+
+/**
+ * `design.part.update`'s marks (DF135, cut-state.md#marking): part `partId`'s already-cut list
+ * replaced by `alreadyCut`, its marks kept or made (by `cutByRun`'s plan, else by hand). One undo
+ * step with the command that calls it. DF930: the run's plan may be a plan of several parts; the
+ * marks then take the part's own view of it (`partPlanView`), as after a plan of the part alone.
+ */
+function setCutList(
+  draft: Draft<ProjectDoc>,
+  partId: string,
+  args: {
+    readonly alreadyCut: readonly string[]
+    readonly cutByRun?: string | undefined
+    readonly recut?: readonly string[] | undefined
+    readonly skinsCut?: readonly string[] | undefined
+  },
+  ctx: CommandContext,
+  where: string,
+): AppResult<void> {
+  const target = draft.parts[partId]!
+  // DF135 (cut-state.md#marking): material already gone from the stock, one undo step
+  // a nested id listed before its item went into a Clones stays (cut-state.md#marks-on-clones)
+  const { list, issues } = checkCutList(baseOf(target), [...args.alreadyCut], 'alreadyCut')
+  const unknown = issues.filter((i) => i.rule === 'unknownItem')
+  if (unknown.length > 0) return malformed(unknown, where)
+  if (issues.length > 0)
+    return invalid(
+      issues.map((i) => ({
+        ...i,
+        message: `${String(i.params?.['id'])} is part of ${String(i.params?.['featureId'])}: mark ${String(i.params?.['featureId'])} instead`,
+      })),
+      where,
+    )
+  // C2: who marked each id and when; a run mark keeps the geometry as the run cut it (the
+  // plan's design copy), so a later edit warns (cut-state.md#editing-an-already-cut-operation)
+  let runPart: PartDTO | undefined
+  let runPlan: PlanDTO | undefined
+  if (args.cutByRun !== undefined) {
+    const plan = draft.plans[args.cutByRun]
+    // DF930: a plan of several parts marks each of its parts by its own view
+    const view = plan === undefined ? undefined : partPlanView(baseOf(plan), partId)
+    if (view === undefined)
+      return malformed(
+        [
+          {
+            path: ['cutByRun'],
+            rule: 'unknownPlan',
+            message: `${args.cutByRun} is no plan of ${partId}`,
+            params: { planId: args.cutByRun },
+          },
+        ],
+        where,
+      )
+    runPlan = view.plan
+    runPart = runPlan.design.part
+  }
+  // C4: recut units the run cut again take a new run mark (cut-state.md#cutting-only-the-difference-c4)
+  const marks = cutMarksFor(
+    baseOf(target),
+    list,
+    runPart,
+    new Date(ctx.clock.now()).toISOString(),
+    args.recut ?? [],
+    args.skinsCut,
+    (id) => (runPlan === undefined ? undefined : plannedDiameter(runPlan, id)),
+  )
+  if (list.length === 0) delete target.alreadyCut
+  else if (!deepEqual(target.alreadyCut, list)) target.alreadyCut = list
+  if (marks === undefined) delete target.alreadyCutMarks
+  else if (!deepEqual(target.alreadyCutMarks, marks)) target.alreadyCutMarks = marks
+  return Ok(undefined)
+}
+
+/**
+ * Hardening DF930: the marks of several parts in one undo step (a run of a plan of several parts
+ * marks, or Undo unmarks, each of its parts): each entry as `design.part.update`'s `alreadyCut`,
+ * `recut` and `skinsCut`, all by `cutByRun`'s run when given. UI first (Run): not an agent tool
+ * (`design.part.update` marks a part; tools/list budget).
+ * Doc: docs/plans/proposal-stock-and-part.md#run-marks-df930
+ */
+const cutMarksUpdate = defineCommand({
+  kind: 'document',
+  name: 'design.cutMarks.update',
+  summary: 'Set the already-cut marks of several parts at once.',
+  title: () => 'Mark as cut',
+  machine: false,
+  agentTool: false,
+  args: z.object({
+    marks: z
+      .array(
+        z.object({
+          ...PartArg,
+          alreadyCut: z.array(z.string().min(1)),
+          recut: z.array(z.string().min(1)).optional(),
+          skinsCut: z.array(z.string().min(1)).optional(),
+        }),
+      )
+      .min(1),
+    cutByRun: z.string().min(1).optional(),
+  }),
+  result: z.object({}),
+  run(draft, args, ctx) {
+    const where = 'design.cutMarks.update'
+    for (const m of args.marks) {
+      const loaded = load(draft, m.partId, where)
+      if (loaded.isErr()) return loaded
+      const set = setCutList(draft, m.partId, { ...m, cutByRun: args.cutByRun }, ctx, where)
+      if (set.isErr()) return set
+    }
+    return Ok({})
   },
 })
 
@@ -3170,6 +3242,7 @@ export function updateOperation(
 export const DESIGN_COMMANDS: readonly AnyCommand[] = [
   partAdd,
   partUpdate,
+  cutMarksUpdate,
   partRemove,
   ...kindCommands(facingSpec),
   ...kindCommands(pocketSpec),

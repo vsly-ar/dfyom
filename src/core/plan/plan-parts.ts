@@ -462,3 +462,81 @@ export function operationParts(plan: Pick<PlanDTO, 'design' | 'setups'>): Record
       out[o.id] = [...new Set(o.designOperationIds.map((id) => partOfOperation(plan, id)))]
   return out
 }
+
+/** A merged id's renaming back to part `dto`'s own (`renamePartIds` undone): `offset` 0 is none. */
+function renamerBack(dto: PartDTO, offset: number): (text: string) => string {
+  if (offset === 0) return (text) => text
+  const owned = ownedIds(dto)
+  const token = /(?<![A-Za-z0-9])([a-z][a-zA-Z]*)([1-9]\d*)(?![a-z0-9])/g
+  return (text) =>
+    text.replace(token, (whole, prefix: string, n: string) => {
+      const back = `${prefix}${Number(n) - offset}`
+      return Number(n) > offset && owned.has(back) ? back : whole
+    })
+}
+
+/** Hardening DF930: one part's own view of a plan (`partPlanView`). */
+export interface PartPlanView {
+  readonly partId: string
+  readonly plan: PlanDTO
+  readonly toMerged: (id: string) => string
+  readonly toPart: (id: string) => string
+}
+
+/**
+ * Hardening DF930: one part's own view of a plan of several parts, as a plan of that part alone
+ * would be: `design.part` its copy as taken (its frame and ids), each plan operation machining only
+ * that part's design operations (renamed back). `toMerged` and `toPart` rename an id of the part
+ * between the two. For a plan of one part, the plan itself. Undefined for a part the plan does
+ * not cut. (Plan-only edits of the merged part are not in the copy as taken.)
+ */
+export function partPlanView(plan: PlanDTO, partId: string): PartPlanView | undefined {
+  const parts = plan.design.parts
+  if (parts === undefined)
+    return partId === plan.design.partId
+      ? { partId, plan, toMerged: (id) => id, toPart: (id) => id }
+      : undefined
+  const i = parts.findIndex((p) => p.id === partId)
+  if (i < 0) return undefined
+  const taken = parts[i]!.taken
+  const toPart = renamerBack(taken, i * PART_ID_STEP)
+  const toMerged = i === 0 ? (id: string) => id : renamer(ownedIds(taken), i * PART_ID_STEP)
+  const { parts: _parts, ...design } = plan.design
+  return {
+    partId,
+    toMerged,
+    toPart,
+    plan: {
+      ...plan,
+      design: { ...design, part: taken },
+      setups: plan.setups.map((s) => ({
+        ...s,
+        operations: s.operations.map((o) => ({
+          ...o,
+          designOperationIds: o.designOperationIds
+            .filter((id) => partIndexOf(id) === i)
+            .map(toPart),
+        })),
+      })),
+    },
+  }
+}
+
+/**
+ * DF930: ids of a plan's merged part (units, skinned profiles) by the part they belong to, each
+ * renamed back to its part's own id, in the plan's part order; parts without any left out. A plan of
+ * one part gives its part all of them.
+ */
+export function idsByPart(
+  plan: Pick<PlanDTO, 'design'>,
+  ids: readonly string[],
+): { readonly partId: string; readonly ids: string[] }[] {
+  const parts = plan.design.parts
+  if (parts === undefined)
+    return ids.length === 0 ? [] : [{ partId: plan.design.partId, ids: [...ids] }]
+  return parts.flatMap((p, i) => {
+    const back = renamerBack(p.taken, i * PART_ID_STEP)
+    const own = ids.filter((id) => partIndexOf(id) === i).map(back)
+    return own.length === 0 ? [] : [{ partId: p.id, ids: own }]
+  })
+}

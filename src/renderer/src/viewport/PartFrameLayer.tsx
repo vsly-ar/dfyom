@@ -5,7 +5,8 @@
 // side. A drag previews the frame (outline, tint and a size chip follow it), snapped to the
 // stock's edges and centre lines, else to the snap grid (Alt: free), and ends in one commit (one
 // undo step); Escape cancels it. PF5: the other parts on a shared stock (neighbours) are drawn
-// dashed on the stock's top with their names, and a drag snaps to their edges too.
+// dashed on the stock's top with their names, and a drag snaps to their edges too. DF919: a plan
+// of several parts outlines every part it cuts (named), the waste tint leaving them all out.
 // Doc: docs/plans/proposal-stock-and-part.md#implementation-pf2, #implementation-pf5,
 // docs/conventions/ui.md#part-frame-pf2
 import { Html } from '@react-three/drei'
@@ -44,6 +45,16 @@ export interface PartFrameView {
     readonly name: string
     readonly rect: FrameRect
   }[]
+  /**
+   * Hardening DF919: a plan of several parts (PF6): every part it cuts, in its order, named, the
+   * first's frame `rect`; each outlined like it (read-only), and the waste tint leaves them all
+   * out. Absent: the one part of `rect`.
+   */
+  readonly planned?: readonly {
+    readonly id: string
+    readonly name: string
+    readonly rect: FrameRect
+  }[]
   /** The handles' names and the drag chip's text. */
   readonly labels: {
     readonly grips: Readonly<Record<FrameGrip, string>>
@@ -51,12 +62,18 @@ export interface PartFrameView {
   }
 }
 
+/** DF919: how many other planned parts' frames the tint leaves out (more: their bounding box). */
+export const MORE_BOXES = 7
+
 /** How much the waste's colour moves toward the viewport background. */
 export const WASTE_MIX = 0.45
 
 /** The waste tint's uniforms, shared by the part's material and the drag preview. */
 export interface WasteUniforms {
   readonly wasteBox: { value: Vector4 }
+  /** DF919: the other planned parts' frames, not waste either (the first `wasteMoreCount`). */
+  readonly wasteMore: { value: Vector4[] }
+  readonly wasteMoreCount: { value: number }
   readonly wasteColour: { value: Color }
   readonly wasteMix: { value: number }
 }
@@ -65,12 +82,38 @@ export function wasteUniforms(colour: Rgb): WasteUniforms {
   return {
     // nothing tinted until the frame layer sets the box (it does as it mounts)
     wasteBox: { value: new Vector4(-Infinity, -Infinity, Infinity, Infinity) },
+    wasteMore: { value: Array.from({ length: MORE_BOXES }, () => new Vector4()) },
+    wasteMoreCount: { value: 0 },
     wasteColour: { value: new Color().setRGB(colour[0], colour[1], colour[2], SRGBColorSpace) },
     wasteMix: { value: WASTE_MIX },
   }
 }
 
 const boxOf = (r: FrameRect) => new Vector4(r.x, r.y, r.x + r.length, r.y + r.width)
+
+/**
+ * DF919: the other planned parts' boxes for the tint, at most `MORE_BOXES` (the last one then
+ * spans the rest).
+ */
+export function moreBoxes(rects: readonly FrameRect[]): Vector4[] {
+  const boxes = rects.map(boxOf)
+  if (boxes.length <= MORE_BOXES) return boxes
+  const rest = boxes.slice(MORE_BOXES - 1)
+  const span = new Vector4(
+    Math.min(...rest.map((b) => b.x)),
+    Math.min(...rest.map((b) => b.y)),
+    Math.max(...rest.map((b) => b.z)),
+    Math.max(...rest.map((b) => b.w)),
+  )
+  return [...boxes.slice(0, MORE_BOXES - 1), span]
+}
+
+/** DF919: the tint's other planned frames set to `rects` (the uniforms are shared, mutable). */
+function setMoreBoxes(u: WasteUniforms, rects: readonly FrameRect[]): void {
+  const more = moreBoxes(rects)
+  more.forEach((b, i) => u.wasteMore.value[i]!.copy(b))
+  u.wasteMoreCount.value = more.length
+}
 
 /**
  * The shader hook of the part's material: fragments outside the frame (by their x and y in the
@@ -94,6 +137,8 @@ export function wasteShader(u: WasteUniforms): {
             '#include <common>',
             'varying vec3 vWastePos;',
             'uniform vec4 wasteBox;',
+            `uniform vec4 wasteMore[${MORE_BOXES}];`,
+            'uniform int wasteMoreCount;',
             'uniform vec3 wasteColour;',
             'uniform float wasteMix;',
           ].join('\n'),
@@ -103,9 +148,15 @@ export function wasteShader(u: WasteUniforms): {
           [
             '#include <color_fragment>',
             'float wasteEps = 1e-3;',
-            'if (vWastePos.x < wasteBox.x - wasteEps || vWastePos.x > wasteBox.z + wasteEps ||',
-            '    vWastePos.y < wasteBox.y - wasteEps || vWastePos.y > wasteBox.w + wasteEps)',
-            '  diffuseColor.rgb = mix(diffuseColor.rgb, wasteColour, wasteMix);',
+            'bool wasteOut = vWastePos.x < wasteBox.x - wasteEps || vWastePos.x > wasteBox.z + wasteEps ||',
+            '    vWastePos.y < wasteBox.y - wasteEps || vWastePos.y > wasteBox.w + wasteEps;',
+            `for (int i = 0; i < ${MORE_BOXES}; i++) {`,
+            '  if (i >= wasteMoreCount) break;',
+            '  vec4 b = wasteMore[i];',
+            '  if (vWastePos.x >= b.x - wasteEps && vWastePos.x <= b.z + wasteEps &&',
+            '      vWastePos.y >= b.y - wasteEps && vWastePos.y <= b.w + wasteEps) wasteOut = false;',
+            '}',
+            'if (wasteOut) diffuseColor.rgb = mix(diffuseColor.rgb, wasteColour, wasteMix);',
           ].join('\n'),
         )
     },
@@ -214,11 +265,17 @@ export function PartFrameLayer({
   // the grip held (state: the render reads it, the drag ref is for the pointer handlers)
   const [held, setHeld] = useState<FrameGrip | null>(null)
   const shown = draft ?? rect
+  // DF919: the other parts a plan of several parts cuts (the first is `rect`'s)
+  const others = useMemo(() => (view.planned ?? []).slice(1), [view.planned])
   useEffect(() => {
     if (waste === null) return
     waste.wasteBox.value.copy(boxOf(shown))
+    setMoreBoxes(
+      waste,
+      others.map((p) => p.rect),
+    )
     invalidate()
-  }, [waste, shown, invalidate])
+  }, [waste, shown, others, invalidate])
 
   // a top view: the camera looks down (within ≈ 18°)
   const [top, setTop] = useState(false)
@@ -379,6 +436,31 @@ export function PartFrameLayer({
         renderOrder={3}
         raycast={() => undefined}
       />
+      {others.map((p) => (
+        <Line
+          key={p.id}
+          points={rings(p.rect, view.stock.thickness)}
+          segments
+          color={c}
+          lineWidth={1}
+          transparent
+          opacity={0.8}
+          renderOrder={3}
+          raycast={() => undefined}
+        />
+      ))}
+      {(view.planned ?? []).map((p) => (
+        <Html
+          key={p.id}
+          position={[p.rect.x + p.rect.length / 2, p.rect.y + p.rect.width / 2, LIFT]}
+          zIndexRange={[21, 11]}
+          className={styles['frameAnchor']}
+        >
+          <span className={styles['neighbourChip']} data-planned-part={p.id}>
+            {p.name}
+          </span>
+        </Html>
+      ))}
       {(view.neighbours ?? []).map((n) => (
         <group key={n.id}>
           <Line

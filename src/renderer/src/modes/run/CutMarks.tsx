@@ -9,14 +9,22 @@
 // run" (off by default: a batch cuts the same design on every blank); off, a run to the end offers
 // its operations, ticked, with "Mark cut".
 // Doc: docs/modes/cut-state.md#marking, #implementation-c2, #a-new-blank-q199,
-// #mark-as-cut-after-a-run-df248, docs/modes/run-operations.md#implementation-ro6
+// #mark-as-cut-after-a-run-df248, docs/modes/run-operations.md#implementation-ro6. Hardening DF930:
+// a plan of several parts (stock and part PF6) marks each of its parts in one step
+// (`design.cutMarks.update`), the notice naming the units as the plan does ("Pocket 1 · Lid").
+// Doc: docs/plans/proposal-stock-and-part.md#run-marks-df930
 import { useEffect, useId, useState } from 'react'
 import { cutSkins } from '../../../../core/design/already-cut'
 import { unitOfOperation } from '../../../../core/design/disabled'
 import type { PartDTO } from '../../../../core/design/part.dto'
 import type { PlanDTO } from '../../../../core/plan/plan.dto'
 import { marksCutAfterRun, type ProjectDoc } from '../../../../core/project/document'
-import { runCutMarks, runMarkUpdate } from '../../../../core/run/cut-marks'
+import {
+  runCutMarks,
+  runMarkUndo,
+  runMarkUpdate,
+  runMarkUpdates,
+} from '../../../../core/run/cut-marks'
 import { planMessages } from '../../messages/plan'
 import { runMessages, runTip } from '../../messages/run'
 import { useCall } from '../../shell/hooks'
@@ -54,7 +62,7 @@ export function useRunCutMarks(doc: ProjectDoc | undefined): void {
     const plan = lastRun.planId === undefined ? undefined : doc.plans[lastRun.planId]
     const live = livePart(doc, lastRun.planId)
     // DF248: the project's setting decides whether a run to the end marks by itself
-    const r = runCutMarks(lastRun, plan, live, record, marksCutAfterRun(doc))
+    const r = runCutMarks(lastRun, plan, live, record, marksCutAfterRun(doc), doc.parts)
     const jobId = lastRun.jobId
     if (r.kind === 'none') {
       const kind =
@@ -83,6 +91,24 @@ export function useRunCutMarks(doc: ProjectDoc | undefined): void {
     // automatic only in the window that started the run (others say nothing)
     if (startedHere !== jobId) {
       store.getState().setCutMarks({ jobId, kind: 'none' })
+      return
+    }
+    // DF930: a plan of several parts marks each part, one step
+    if (plan?.design.parts !== undefined) {
+      const { marks, recut } = runMarkUpdates(plan, doc.parts, r.units, r.skins)
+      store.getState().setCutMarks({
+        jobId,
+        kind: 'marked',
+        partId: live.id,
+        planId: r.planId,
+        units: r.units,
+        ...(recut.length === 0 ? {} : { recut }),
+        ...(r.skins === undefined ? {} : { skins: r.skins }),
+      })
+      if (marks.length === 0) return
+      void call('design.cutMarks.update', { marks, cutByRun: r.planId }).then((reply) => {
+        if (!reply.ok) store.getState().setCutMarks({ jobId, kind: 'none' })
+      })
       return
     }
     const update = runMarkUpdate(live, r.units, r.skins)
@@ -128,7 +154,28 @@ export function CutMarksNote({ doc }: { doc: ProjectDoc | undefined }): React.JS
   const running = useRun((s) => s.status.job !== undefined)
   const lastJob = useRun((s) => s.status.lastRun?.jobId)
   if (running || state === undefined || state.jobId !== lastJob) return null
-  return <CutMarksView key={state.jobId} state={state} part={partOf(doc, state)} />
+  return (
+    <CutMarksView
+      key={state.jobId}
+      state={state}
+      part={partOf(doc, state)}
+      several={severalOf(doc, state)}
+    />
+  )
+}
+
+/** DF930: the plan of several parts the marks are of, with the design's parts now. */
+interface SeveralParts {
+  readonly plan: PlanDTO
+  readonly parts: Readonly<Record<string, PartDTO | undefined>>
+}
+
+function severalOf(doc: ProjectDoc | undefined, state: CutMarksState): SeveralParts | undefined {
+  const planId = 'planId' in state ? state.planId : undefined
+  const plan = planId === undefined ? undefined : doc?.plans[planId]
+  return plan?.design.parts === undefined || doc === undefined
+    ? undefined
+    : { plan, parts: doc.parts }
 }
 
 function partOf(doc: ProjectDoc | undefined, state: CutMarksState): PartDTO | undefined {
@@ -139,9 +186,12 @@ function partOf(doc: ProjectDoc | undefined, state: CutMarksState): PartDTO | un
 export function CutMarksView({
   state,
   part,
+  several,
 }: {
   state: CutMarksState
   part: PartDTO | undefined
+  /** DF930: a plan of several parts: its units are the merged part's, each part marked. */
+  several?: SeveralParts | undefined
 }): React.JSX.Element | null {
   const store = useRunStore()
   const call = useCall()
@@ -166,7 +216,9 @@ export function CutMarksView({
       </div>
     )
   if (state.kind !== 'marked' && state.kind !== 'offer') return null
-  const list = names(part, state.units, state.skins)
+  // DF930: the merged part names its units with their part
+  const named = several === undefined ? part : several.plan.design.part
+  const list = names(named, state.units, state.skins)
   // C4: Undo takes back the ids the run added; a recut unit keeps its new mark (without any it
   // would be cut in full again), Design's Undo takes that back
   const recut = state.kind === 'marked' ? (state.recut ?? []) : []
@@ -200,6 +252,18 @@ export function CutMarksView({
                   onClick={() => {
                     if (part === undefined) return
                     const skins = state.skins ?? []
+                    if (several !== undefined) {
+                      const marks = runMarkUndo(
+                        several.plan,
+                        several.parts,
+                        state.units,
+                        recut,
+                        skins,
+                      )
+                      if (marks.length > 0) void call('design.cutMarks.update', { marks })
+                      store.getState().setCutMarks({ ...state, undone: true })
+                      return
+                    }
                     void call('design.part.update', {
                       partId: part.id,
                       alreadyCut: without,
@@ -220,7 +284,7 @@ export function CutMarksView({
     )
   const partial = state.partial ?? []
   const partialNames = names(
-    part,
+    named,
     partial.map((u) => u.unit),
     state.skins,
   )
@@ -282,6 +346,26 @@ export function CutMarksView({
             disabled={part === undefined || chosen.length === 0}
             onClick={() => {
               if (part === undefined || chosen.length === 0) return
+              if (several !== undefined) {
+                const { marks, recut: again } = runMarkUpdates(
+                  several.plan,
+                  several.parts,
+                  chosen,
+                  state.skins,
+                )
+                if (marks.length > 0)
+                  void call('design.cutMarks.update', { marks, cutByRun: state.planId })
+                store.getState().setCutMarks({
+                  jobId: state.jobId,
+                  kind: 'marked',
+                  partId: part.id,
+                  planId: state.planId,
+                  units: chosen,
+                  ...(again.length === 0 ? {} : { recut: again }),
+                  ...(state.skins === undefined ? {} : { skins: state.skins }),
+                })
+                return
+              }
               const update = runMarkUpdate(part, chosen, state.skins)
               void call('design.part.update', {
                 partId: part.id,
