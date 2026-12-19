@@ -265,6 +265,33 @@ function pocketOf(
                     : within || clippedUpper
                       ? { pieces: [] }
                       : uncoveredRegion(region2d, region, partial.region, reach, R)
+                // PF7: open into the waste at the frame, adaptive: cleared adaptively, entered from
+                // outside the stock or from the waste (an unframed part's open pocket keeps the
+                // rings: AC2b, DF931)
+                if (partial === undefined && adaptive && opened.waste)
+                  return {
+                    kind: 'regionPocket',
+                    ...turned,
+                    inputs: [
+                      {
+                        ...base,
+                        ...material,
+                        cutting: c,
+                        operation: {
+                          ...whole,
+                          entryFrom: {
+                            frame: opened.face,
+                            stock: { length: stock.length, width: stock.width },
+                            // its pad keeps out of the other parts' frames (DF917)
+                            ...(ctx.waste !== undefined && ctx.waste.others.length > 0
+                              ? { others: ctx.waste.others }
+                              : {}),
+                          },
+                        },
+                        strategy: closed,
+                      },
+                    ],
+                  }
                 if (
                   partial === undefined ||
                   uncovered === undefined ||

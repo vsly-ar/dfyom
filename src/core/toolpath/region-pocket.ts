@@ -80,6 +80,16 @@ import type { SlotFinish, SlotPass } from '../geometry/slots'
 import { engagedPieces, pieceFeed } from './wall-engagement'
 import { helixTurns } from './entry-geometry'
 import {
+  airAround,
+  entryEnd,
+  entrySwept,
+  entryHeading,
+  openPad,
+  padRegion,
+  type OpenEntry,
+  type OpenEntryFrame,
+} from './region-open-entry'
+import {
   adaptivePlans,
   engagementFeedFactor,
   LINK_LIFT,
@@ -124,6 +134,14 @@ export interface RegionPocketOperation {
    * Doc: docs/architecture/stock-model.md#adaptive-seeding-sm-8
    */
   readonly seed?: AdaptiveSeed | undefined
+  /**
+   * Stock and part PF7: an adaptive pocket opened into the waste at its part frame (PF3): the
+   * frame and the stock face (face frame). Each piece is entered from outside the stock or from
+   * the waste (`openEntry`), the level seeded with what the entry swept, the air past the stock
+   * and `seed` (the truth's cleared area) when read. Absent: as before (closed pockets only).
+   * Doc: docs/plans/proposal-stock-and-part.md#implementation-pf7
+   */
+  readonly entryFrom?: OpenEntryFrame | undefined
   /**
    * DF280 slice 2: the truth before the operation holds no material in the region (every level
    * already cut by earlier operations): nothing is cut, the input yields no pass.
@@ -478,6 +496,8 @@ export function generateRegionPocket(
   const fallbacks: AdaptiveFallback[] = []
   // SM-8: a seeded rest's plans per roughing level (one per distinct seed)
   let seededPlans: Map<RingNode, { plan: AdaptivePlan; passes: Seg[][] }>[] | undefined
+  // PF7: the entries of a pocket opened into the waste, per piece (`entryFrom`)
+  let openEntries: Map<RingNode, OpenEntry> | undefined
   if (seeded) {
     const byRegion = new Map<string, Map<RingNode, { plan: AdaptivePlan; passes: Seg[][] }>>()
     seededPlans = []
@@ -506,6 +526,105 @@ export function generateRegionPocket(
     // a piece that keeps offset rings at some level: the whole pass is the offset rest (P3)
     if (fallbacks.length > 0) {
       const { seed: _seed, ...plain } = op
+      const off = generateRegionPocket(
+        {
+          ...input,
+          operation: plain,
+          cutting: cutting.adaptive === undefined ? cutting : offsetCutting(cutting),
+          strategy: withoutClearing(st),
+        },
+        port,
+        steps,
+      )
+      return off.map((tp) => ({ ...tp, adaptiveFallbacks: fallbacks }))
+    }
+  } else if (
+    st.clearing === 'adaptive' &&
+    op.restAfter === undefined &&
+    op.entryFrom !== undefined
+  ) {
+    // PF7: open into the waste: each piece entered from outside the stock or from the waste, its
+    // levels seeded with the entry's sweep, the air past the stock and the truth's cleared area
+    const from = op.entryFrom
+    openEntries = new Map()
+    const swept = new Map<RingNode, Region>()
+    // the field's piece: the root and its pad in the waste (the entry's line in it)
+    const fieldOf = new Map<RingNode, RingNode>()
+    for (const n of tree) {
+      fieldOf.set(n, n)
+      const got = openPad(
+        { pieces: [n.piece] },
+        { ...from, radius: R, allowance: a, climb: !cw, plunge: !allowed.includes('ramp') },
+      )
+      if (got === undefined) continue
+      const padR = padRegion(port, got.pad)
+      if (padR.isErr()) return Err(padR.unwrapErr())
+      const grown = port.union(op.region, padR.unwrap()).andThen((u) => port.offset(u, R + a))
+      if (grown.isErr()) return Err(grown.unwrapErr())
+      const e = got.entry
+      const field = grown.unwrap().pieces.find((p) => port.contains({ pieces: [p] }, e.b))
+      // the pad joins this root alone (else the root keeps its helix)
+      const first = (q: RegionPiece) => q.outer.elements[0]!.a
+      const one = (q: RegionPiece) =>
+        field !== undefined && port.contains({ pieces: [field] }, first(q))
+      if (field === undefined || !one(n.piece) || tree.some((m) => m !== n && one(m.piece)))
+        continue
+      fieldOf.set(n, { piece: field, region: { pieces: [field] }, offset: n.offset, children: [] })
+      const sw = entrySwept(port, e, R)
+      if (sw.isErr()) return Err(sw.unwrapErr())
+      openEntries.set(n, e)
+      swept.set(n, sw.unwrap())
+    }
+    const airR = airAround(
+      port,
+      tree.map((n) => n.piece),
+      from.stock,
+      2 * R + 1,
+    )
+    if (airR.isErr()) return Err(airR.unwrapErr())
+    const air = airR.unwrap()
+    const join = (a: Region, b: Region | undefined): AppResult<Region> =>
+      b === undefined || b.pieces.length === 0
+        ? Ok(a)
+        : a.pieces.length === 0
+          ? Ok(b)
+          : port.union(a, b)
+    const byRegion = new Map<string, Map<RingNode, { plan: AdaptivePlan; passes: Seg[][] }>>()
+    seededPlans = []
+    for (const z of regionPocketLevels(input)) {
+      const cleared = op.seed?.levels.find((l) => Math.abs(l.z - z) <= 1e-6)?.cleared
+      const key = cleared === undefined ? '' : JSON.stringify(cleared)
+      let plans = byRegion.get(key)
+      if (plans === undefined) {
+        plans = new Map()
+        for (const n of tree) {
+          const seedR = join(air, cleared).andThen((r) => join(r, swept.get(n)))
+          if (seedR.isErr()) return Err(seedR.unwrapErr())
+          const seed = seedR.unwrap()
+          const e = openEntries.get(n)
+          const got = adaptivePlans(port, [fieldOf.get(n)!], {
+            radius: R,
+            optimalLoad: step,
+            climb: !cw,
+            ...(st.bothWays === true ? { bothWays: true } : {}),
+            helixRadius: Math.min(st.helixDiameter, tool.diameter) / 2,
+            steps,
+            ...(seed.pieces.length === 0 ? {} : { seed }),
+            ...(e === undefined ? {} : { from: entryEnd(e), fromHeading: entryHeading(e) }),
+            anyCorner: true,
+          })
+          if (got.isErr()) return Err(got.unwrapErr())
+          for (const [, plan] of got.unwrap().plans) plans.set(n, plan)
+          for (const x of got.unwrap().fallbacks)
+            if (!fallbacks.includes(x.reason)) fallbacks.push(x.reason)
+        }
+        byRegion.set(key, plans)
+      }
+      seededPlans.push(plans)
+    }
+    // a piece adaptive cannot cut: the whole pass is the open pocket's offset rings, as before
+    if (fallbacks.length > 0) {
+      const { seed: _seed, entryFrom: _from, ...plain } = op
       const off = generateRegionPocket(
         {
           ...input,
@@ -887,9 +1006,56 @@ export function generateRegionPocket(
    * through it to the helix (no lift).
    */
   const ad = cutting.adaptive
-  const cutAdaptive = (a: { plan: AdaptivePlan; passes: Seg[][] }, z: number, top: number) => {
+  const cutAdaptive = (
+    a: { plan: AdaptivePlan; passes: Seg[][] },
+    z: number,
+    top: number,
+    entry?: OpenEntry,
+  ) => {
+    // PF7: the entry its seed holds swept, before anything of the level (none: nothing to cut)
+    if (entry !== undefined && (a.plan.cuts.length > 0 || a.plan.helix !== undefined))
+      cutEntry(entry, z, top)
     if (a.plan.helix !== undefined) cutHelix(a.plan.helix, a.plan.toNextLevel, z, top)
     cutPlan(a, z, top)
+  }
+  /**
+   * PF7: a level's entry from outside the stock (a plunge in the air at the line's end) or from
+   * the waste (a ramp at the ramp angle along its line, back and forth, then once along it at the
+   * level, so the slot's floor is flat; with the entry Plunge, a plunge and a cut along it). At the slot feed when the pass is rated
+   * as adaptive (a ramp's slot is a full-width cut, as the helix bore).
+   */
+  const cutEntry = (e: OpenEntry, z: number, top: number) => {
+    const { a: from, b: to } = e
+    const f = ad === undefined ? feed : ad.slotFeedRate
+    if (e.outside) {
+      approach(to)
+      b.line(at(to, z), cutting.plungeRate, 'plunge')
+      return
+    }
+    if (e.kind === 'plunge') {
+      approach(from)
+      b.line(at(from, z), cutting.plungeRate, 'plunge')
+      b.line(at(to, z), f, 'cut')
+      return
+    }
+    approach(from)
+    if (b.position![2] > top + 1e-9) b.line(at(from, top), cutting.plungeRate, 'approach')
+    const len = Math.hypot(to[0] - from[0], to[1] - from[1])
+    const u: Vec2 = [(to[0] - from[0]) / len, (to[1] - from[1]) / len]
+    const ramp = (top - z) / tan
+    let walked = 0
+    let pos = 0
+    let forward = true
+    while (walked < ramp - 1e-9) {
+      const d = Math.min(ramp - walked, forward ? len - pos : pos)
+      pos += forward ? d : -d
+      walked += d
+      const zz = top - (top - z) * (walked / ramp)
+      b.line([from[0] + u[0] * pos, from[1] + u[1] * pos, zz], f, 'ramp')
+      if (walked < ramp - 1e-9) forward = !forward
+    }
+    if (pos > 1e-9) b.line(at(from, z), f, 'cut')
+    b.line(at(to, z), f, 'cut')
   }
   /** AC1: an adaptive piece's helix bore at level z from `top` (AC2: stay-down from above). */
   const cutHelix = (
@@ -1223,7 +1389,12 @@ export function generateRegionPocket(
       linkZ = same && rest === undefined && lz < retract - 1e-9 ? lz : undefined
       // an adaptive piece's own stay-down between levels (AC2) replaces DF241's for the whole pocket
       stayDownLevel =
-        same && rest === undefined && clipped === undefined && whole === tree && adaptive.size === 0
+        same &&
+        rest === undefined &&
+        clipped === undefined &&
+        whole === tree &&
+        adaptive.size === 0 &&
+        openEntries === undefined
       adaptiveDown = same && rest === undefined && clipped === undefined && whole === tree
       if (whole === tree) leaves = treeLeaves.unwrap()
       else {
@@ -1264,7 +1435,7 @@ export function generateRegionPocket(
           const r = nearestFirst(left)!
           left.splice(left.indexOf(r), 1)
           const a = (seededPlans?.[k] ?? adaptive).get(r)
-          if (a !== undefined) cutAdaptive(a, z, top)
+          if (a !== undefined) cutAdaptive(a, z, top, openEntries?.get(r))
           else visit(r, z, top)
         }
       }

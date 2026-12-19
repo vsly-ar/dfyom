@@ -330,6 +330,22 @@ export const RegionPocketInputSchema: z.ZodType<RegionPocketInput> = z.object({
     seed: z
       .object({ levels: z.array(z.object({ z: z.number(), cleared: RegionSchema })) })
       .optional(),
+    // PF7: an adaptive pocket opened into the waste: the part frame and the stock face
+    entryFrom: z
+      .object({
+        frame: z.object({
+          length: z.number(),
+          width: z.number(),
+          at: Vec2Schema.exactOptional(),
+        }),
+        stock: z.object({ length: z.number(), width: z.number(), at: Vec2Schema.exactOptional() }),
+        others: z
+          .array(
+            z.object({ length: z.number(), width: z.number(), at: Vec2Schema.exactOptional() }),
+          )
+          .exactOptional(),
+      })
+      .optional(),
     // DF280 slice 2: the truth before the operation left nothing to cut here
     air: z.literal(true).optional(),
     // DF280 slice 2: the finishing ring only where its tool reaches material

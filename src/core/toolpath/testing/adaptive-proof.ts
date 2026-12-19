@@ -84,6 +84,11 @@ export function proveAdaptive(
     readonly sampling?: EngagementOptions
     /** SM-8: the material an earlier tool left (`rasterMaterial`'s `heights()`, same grid). */
     readonly initial?: Float32Array
+    /**
+     * PF7: the entries' lines (a ramp's slot, cut at the level along them): their cuts count as
+     * the bore (a slot, as the helix).
+     */
+    readonly entries?: readonly (readonly [Vec2, Vec2])[]
   },
 ): AdaptiveProof {
   const r = measureEngagement(
@@ -115,6 +120,11 @@ export function proveAdaptive(
     }
     if (m.role === 'ramp') bore.add(m)
     if (m.role !== 'cut') continue
+    const onEntry = (p: Vec2) => (o.entries ?? []).some(([a, b]) => distToPolys([[a, b]], p) < 1e-6)
+    if (mv.kind === 'line' && onEntry([s.from[0], s.from[1]]) && onEntry([mv.to[0], mv.to[1]])) {
+      bore.add(m)
+      continue
+    }
     if (
       mv.kind === 'arc' &&
       ramp !== undefined &&
