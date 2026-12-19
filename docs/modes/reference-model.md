@@ -79,7 +79,19 @@ All are `document` commands (undoable, one gesture = one command; names per [com
 - `margin` (a length quantity, default 0, ≥ 0; formulas on stock faces resolve as in `position`) is kept free on each side in X and Y: the fit rectangle is the stock's top face shrunk by `margin` on every side, for placing and for scaling. Z is not shrunk (the faced top usually is the model's top). A margin that leaves no room (`2 × margin ≥` length or width) is refused (`model.invariant`, rule `marginTooLarge`, path `fit.margin`); a negative one too (rule `nonNegative`).
 - `scaleTo` (a non-empty list of distinct axes `'x'`, `'y'`, `'z'`) scales the reference first: the new `scale` is the largest factor whose placed box fits the fit rectangle (X, Y) and the stock thickness (Z) along every listed axis, i.e. the minimum over the axes of available size ÷ placed extent at scale 1 (source unit and rotation as they are). It is written as a plain number rounded **down** to 6 significant digits, so the fitted box never sticks out; then the position is fitted with that scale. An axis along which the placed box has no extent is skipped; if none is left the fit is refused (rule `zeroExtent`, path `fit.scaleTo`). Without `scaleTo` the scale never changes.
 - The math is pure core (`fitScale`, `fitPosition` in `src/core/design/reference.ts`), so the Reference panel's live preview uses exactly what the command writes, up to rounding.
-- **A framed part** ([stock and part](../plans/proposal-stock-and-part.md), DF912): the fit fills the **part frame**, not the whole stock: the fit rectangle is the frame (shrunk by `margin`), the anchor points are the frame's, `scaleTo` fits the frame's length and width and the stock's thickness (`fitAreaOf`, `fitAreaPosition`). The written `position` stays on the stock (the frame's corner added), so the reference does not move when the frame does; fit it again after moving the frame. The default import fit centres it on the frame. Without a frame nothing changes.
+- **A framed part** ([stock and part](../plans/proposal-stock-and-part.md), DF912): the fit fills the **part frame**, not the whole stock: the fit rectangle is the frame (shrunk by `margin`), the anchor points are the frame's, `scaleTo` fits the frame's length and width and the stock's thickness (`fitAreaOf`, `fitAreaPosition`). The written `position` stays on the stock (the frame's corner added); it follows the frame when the frame moves ([below](#the-reference-follows-the-part-frame-df914)). The default import fit centres it on the frame. Without a frame nothing changes.
+
+### The reference follows the part frame (DF914)
+
+Decided 2026-12-19: a reference stays with the operations made from it. They are stored in the part frame, the reference on the stock, so `design.part.update { frame }` moves the part's references by the move of the frame's front-left corner on the stock, in the same undo step (`carryReferences`, `src/core/design/reference-follow.ts`):
+
+- **A move** (`at`) carries every reference of the part by the corner's move in X and Y; Z never changes.
+- **A resize** that keeps the corner (`size` alone with `at` kept) moves nothing; a centred frame (`at` absent) moves its corner when its size changes, and the references with it.
+- **Adding or removing a frame** moves the corner from or to the stock's (0, 0), as it moves the operations.
+- **A frame moved by a variable** (`project.variable.set`) **or by a new stock** (a centred frame) carries the references of each part it moves the same way.
+- A moved axis of `position` is written as a literal in the project's units, as a fit writes it (0.0001 mm / 0.00001 in); an axis that does not move keeps its value and source (a formula stays). Scale and rotation never change.
+
+Test: `src/core/design/reference-commands.test.ts` › DF914.
 
 ### Stock to model
 

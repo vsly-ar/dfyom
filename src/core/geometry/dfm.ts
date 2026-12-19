@@ -61,7 +61,7 @@ import { bandLeft } from './band-left'
 import { planeLocal } from './plane'
 import { reliefTakes } from './relief'
 import { thinReliefs } from './relief-checks'
-import { rectangleCorners, rectangleWallCorner } from './open-sides'
+import { rectangleCorners, rectangleWallCorner, type FaceRect } from './open-sides'
 import { pocketRegion, profileChain, profileOutlines, regionPocket } from './outline'
 import { SHAPE_CHORD_BUDGET, shapeChords } from './shape-solids'
 import { fittingTabs, slotCovers, tabGaps } from './tab-gaps'
@@ -136,6 +136,12 @@ export interface ParameterCheckOptions {
   readonly operationTools?: Readonly<Record<string, OperationTool>>
   /** The 2D port for general shapes (v0.3); absent = their region rules are skipped. */
   readonly region2d?: Region2dPort
+  /**
+   * DF911: the part frame's rectangle for each pocket (by operation id) whose sides and corners
+   * open on it into the waste (`pocketSides`, design/open-faces.ts); absent = the stock face.
+   * Doc: docs/plans/proposal-stock-and-part.md#open-sides-in-design-df911
+   */
+  readonly pocketSides?: ReadonlyMap<string, FaceRect>
 }
 
 /** A tool matches a nominal size within this (mm): a drill's diameter, a bull-nose radius. */
@@ -276,7 +282,7 @@ export function parameterChecks(
     if (op.plane !== undefined) {
       const local = planeLocal({ ...op, plane: op.plane }, input.stock)
       return [
-        ...operationChecks(local.op, local.stock, undefined),
+        ...operationChecks(local.op, local.stock, undefined, local.stock),
         ...reliefRules(local.op, sameFace(op, input), local.stock),
       ].map((w) => shifted(w, local.shift))
     }
@@ -295,6 +301,8 @@ export function parameterChecks(
     op: OperationGeometry,
     stock = localStock(directionOf(op), input.stock),
     waste = wasteOf(directionOf(op)),
+    // DF911: a pocket that opens into the waste has its open sides on the part frame
+    sides: FaceRect = options.pocketSides?.get(op.id) ?? stock,
   ): DfmWarning[] {
     const own = Object.hasOwn(tools, op.id) ? tools[op.id] : undefined
     // general shapes only: v0.1 contours keep their analytic rules
@@ -302,12 +310,12 @@ export function parameterChecks(
       options.region2d !== undefined && (op.kind === 'pocket' || op.kind === 'profile')
         ? isAnalyticOperation(op) && op.relief === undefined
           ? undefined
-          : shapeMeasure(options.region2d, op, stock)
+          : shapeMeasure(options.region2d, op, sides, stock)
         : undefined
     const tool = [
       ...(own === undefined
         ? []
-        : ownTool(op, own, stock, lib, options, notInLibrary, measure, waste)),
+        : ownTool(op, own, stock, lib, options, notInLibrary, measure, waste, sides)),
       ...roughingNoGain(op, own, tools),
     ]
     // `dfm.shapeHeavy`: a general shape's chords over the evaluation budget (G1, D29)
@@ -327,8 +335,8 @@ export function parameterChecks(
           ...(roughing
             ? []
             : isAnalyticOperation(op)
-              ? pocket(op, stock, lib, waste)
-              : shapePocket(op, stock, lib, measure, waste)),
+              ? pocket(op, sides, lib, waste)
+              : shapePocket(op, stock, lib, measure, waste, sides)),
           ...reach(op, stock, lib, own, options.unitSystem, measure),
           ...heavy,
           ...tool,
@@ -497,9 +505,10 @@ function ownTool(
   notInLibrary: Set<string>,
   measure: ShapeMeasure | undefined,
   waste: FaceWaste | undefined,
+  sides: FaceRect,
 ): DfmWarning[] {
   const out: DfmWarning[] = []
-  const unfit = toolFit(own.tool, op, stock, options.unitSystem, measure, waste)
+  const unfit = toolFit(own.tool, op, stock, options.unitSystem, measure, waste, sides)
   if (unfit !== undefined)
     out.push(
       warning(
@@ -762,7 +771,7 @@ const narrowest = (op: Op<'pocket'> | Op<'profile'>): number =>
 function corners(
   op: Op<'pocket'> | Op<'profile'>,
   lib: Library,
-  stock: StockGeometry | undefined,
+  stock: FaceRect | undefined,
   waste: FaceWaste | undefined,
 ): DfmWarning[] {
   const c = op.shape.contour
@@ -805,7 +814,7 @@ function corners(
 
 function pocket(
   op: AnalyticOperation<'pocket'>,
-  stock: StockGeometry,
+  sides: FaceRect,
   lib: Library,
   waste: FaceWaste | undefined,
 ): DfmWarning[] {
@@ -836,7 +845,7 @@ function pocket(
         { suggestion: atMost(deepest) },
       ),
     )
-  out.push(...corners(op, lib, stock, waste), ...floorRadiusRule(op, lib))
+  out.push(...corners(op, lib, sides, waste), ...floorRadiusRule(op, lib))
   return out
 }
 
@@ -1746,7 +1755,7 @@ function shapeCorners(
   op: Op<'pocket'> | Op<'profile'>,
   m: ShapeMeasure,
   lib: Library,
-  stock: StockGeometry,
+  stock: FaceRect,
   waste: FaceWaste | undefined,
 ): DfmWarning[] {
   const min = lib.minEndMill === undefined ? undefined : lib.minEndMill / 2
@@ -1812,6 +1821,7 @@ function shapePocket(
   lib: Library,
   m: ShapeMeasure | undefined,
   waste: FaceWaste | undefined,
+  sides: FaceRect,
 ): DfmWarning[] {
   if (m === undefined) return []
   // EB3c: an edge break's corner pocket is open into the air by design
@@ -1846,7 +1856,7 @@ function shapePocket(
     )
   }
   // every letter has sharp corners that take the tool's radius: no finding says so per corner
-  if (op.letters !== true) out.push(...shapeCorners(op, m, lib, stock, waste))
+  if (op.letters !== true) out.push(...shapeCorners(op, m, lib, sides, waste))
   out.push(...floorRadiusRule(op, lib))
   return out
 }

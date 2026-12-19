@@ -238,6 +238,52 @@ describe('ring pockets round the stock edge (DF53)', () => {
     expect(codes).not.toContain('dfm.restMaterial')
   })
 
+  it("DF911: on a framed part the ring round the frame opens into the waste, as Plan's", async () => {
+    // the frame x 20…80, y 10…50 of the 100 × 60 stock; the ring 3 mm past it into the waste and
+    // 2 mm into it: a 5 mm strip wholly inside the stock, its sharp outer corners in the waste
+    const s = await setup()
+    await s.run('design.part.update', {
+      partId: s.partId,
+      frame: { size: ['60', '40'], at: ['20', '10'] },
+    })
+    await s.run('design.shape.add', { partId: s.partId, items: ring(['66', '46'], ['56', '36']) })
+    await s.run('design.pocket.add', {
+      partId: s.partId,
+      shape: { kind: 'named', shapeId: 'shape2', center: ['30', '20'] },
+      depth: '2',
+    })
+    await s.run('project.apply', {})
+    const codes = s.warnings().map((w) => w.code)
+    expect(codes).not.toContain('dfm.cornerSharp')
+    expect(codes).not.toContain('dfm.restMaterial')
+    // the frame's 2 mm strip is narrower than the 3 mm tool, yet every tool fits from the waste
+    const c = expectOk(
+      s.d.query('design.tool.candidates', { partId: s.partId, operationId: 'pocket1' }, ui),
+    ).value as { fitting: { toolLibraryItemId: string }[] }
+    expect(c.fitting.map((f) => f.toolLibraryItemId)).toEqual([s.tools['6'], s.tools['3']])
+  })
+
+  it("DF911: a slot as wide as the tool keeps its ends on the frame (Plan's slot rule)", async () => {
+    const s = await setup()
+    await s.run('design.part.update', {
+      partId: s.partId,
+      frame: { size: ['60', '40'], at: ['20', '10'] },
+    })
+    const item = { kind: 'rectangle', center: ['0', '0'], length: '6', width: '40' }
+    await s.run('design.shape.add', { partId: s.partId, items: [{ ...item, cornerRadius: '0' }] })
+    await s.run('design.pocket.add', {
+      partId: s.partId,
+      shape: { kind: 'named', shapeId: 'shape2', center: ['30', '20'] },
+      depth: '2',
+    })
+    const c = expectOk(
+      s.d.query('design.tool.candidates', { partId: s.partId, operationId: 'pocket1' }, ui),
+    ).value as { fitting: { toolLibraryItemId: string; reasons: string[] }[] }
+    // the 6 mm tool would stop inside the frame and leave the ends' corners: the 3 mm one first
+    expect(c.fitting.map((f) => f.toolLibraryItemId)).toEqual([s.tools['3'], s.tools['6']])
+    expect(c.fitting[1]!.reasons).toContain('leaves rest material')
+  })
+
   it('a shape wholly outside the face warns that it cuts nothing', async () => {
     const s = await setup()
     const r = (await s.run('design.pocket.add', {

@@ -420,6 +420,15 @@ export function depthToReference(
 
 const trimNumber = (s: string) => (s.includes('.') ? s.replace(/0+$/, '').replace(/\.$/, '') : s)
 
+/** A length in mm written as a source in the project's units (0.0001 mm / 0.00001 in). */
+export function lengthSource(mm: number, units: UnitSystem): string {
+  const trim = (s: string) => {
+    const t = s.includes('.') ? s.replace(/0+$/, '').replace(/\.$/, '') : s
+    return t === '-0' ? '0' : t
+  }
+  return units === 'mm' ? `${trim(mm.toFixed(4))} mm` : `${trim((mm / 25.4).toFixed(5))}"`
+}
+
 /**
  * A facing depth (mm) as a literal in the project's units, **rounded down** to 0.001 mm or
  * 0.0001 in so the facing never reaches into the reference: "0.48 mm", `0.0189"`.

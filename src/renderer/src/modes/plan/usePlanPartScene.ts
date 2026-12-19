@@ -9,6 +9,7 @@ import type { Stock } from '../../../../core/library/stock'
 import type { AppMode } from '../../../../core/modes'
 import { planPartFrames, type PlanPartFrame } from '../../../../core/plan/plan-parts'
 import type { PlanDTO } from '../../../../core/plan/plan.dto'
+import type { ProjectDoc } from '../../../../core/project/document'
 import { usePlanEvaluation, useReplica, useUi } from '../../shell/ShellContext'
 import type { Box, PartFrameView, ViewportMesh } from '../../viewport'
 import { designMessages } from '../../messages/design'
@@ -76,6 +77,37 @@ function framesOf(
   }
 }
 
+/**
+ * The plan's part frame as the plan scene draws it (PF3, DF919): the plan's part frame on its
+ * stock, outlined (no grips), with every part a plan of several parts cuts (`planned`) and the
+ * parts on its shared stock it leaves out (`neighbours`, dashed); null without either. Run's 3D
+ * view draws a plan of several parts with it too (DF938).
+ */
+export function planFrameView(doc: ProjectDoc, plan: PlanDTO): PartFrameView | null {
+  const loaded = planPart(doc, plan).loaded
+  const s = loaded?.stock
+  const frames = framesOf(plan, s)
+  const rect =
+    frames?.planned?.[0]?.rect ??
+    (loaded === undefined ? undefined : frameRect(loaded.part.frame, loaded.stock)) ??
+    // a part on a shared stock without a frame: the whole stock, so the others show
+    (frames?.neighbours === undefined || s === undefined ? undefined : wholeStock(s))
+  if (rect === undefined || s === undefined) return null
+  return {
+    stock: {
+      length: s.length.canonical,
+      width: s.width.canonical,
+      thickness: s.thickness.canonical,
+    },
+    rect,
+    ...(frames?.planned === undefined ? {} : { planned: frames.planned }),
+    ...(frames?.neighbours === undefined ? {} : { neighbours: frames.neighbours }),
+    editable: false,
+    grid: null,
+    labels: { grips: designMessages.partFrame.grips, chip: () => '' },
+  }
+}
+
 /** The snapshot scene's part, or null (not in plan mode, or no plan). */
 export function usePlanPartScene(mode: AppMode): PlanPartScene | null {
   const replica = useReplica()
@@ -88,30 +120,8 @@ export function usePlanPartScene(mode: AppMode): PlanPartScene | null {
     if (plan === undefined || doc === undefined) return undefined
     const s = planPart(doc, plan).loaded?.stock
     const edited = editedOperations(plan)
-    const loaded = planPart(doc, plan).loaded
-    const frames = framesOf(plan, s)
-    const rect =
-      frames?.planned?.[0]?.rect ??
-      (loaded === undefined ? undefined : frameRect(loaded.part.frame, loaded.stock)) ??
-      // a part on a shared stock without a frame: the whole stock, so the others show
-      (frames?.neighbours === undefined || s === undefined ? undefined : wholeStock(s))
     return {
-      partFrame:
-        rect === undefined || s === undefined
-          ? null
-          : {
-              stock: {
-                length: s.length.canonical,
-                width: s.width.canonical,
-                thickness: s.thickness.canonical,
-              },
-              rect,
-              ...(frames?.planned === undefined ? {} : { planned: frames.planned }),
-              ...(frames?.neighbours === undefined ? {} : { neighbours: frames.neighbours }),
-              editable: false,
-              grid: null,
-              labels: { grips: designMessages.partFrame.grips, chip: () => '' },
-            },
+      partFrame: planFrameView(doc, plan),
       stock:
         s === undefined
           ? null

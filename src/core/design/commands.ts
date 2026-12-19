@@ -58,6 +58,7 @@ import {
   isBottomChamfer,
   isInlinePath,
   operationToDTO,
+  frameFromDTO,
   isGeneralShape,
   patternCells,
   recordOf,
@@ -78,6 +79,8 @@ import {
   type Shape,
 } from './operation'
 import { planesFromDTO } from './plane'
+import { carryReferences } from './reference-follow'
+import { frameBox } from './workpiece'
 import { checkDisabledList, disabledState, dropDisabledWarnings } from './disabled'
 import { checkCutList, cutMarksFor, withoutEarlierRuns } from './already-cut'
 import { baseOf } from './frozen-memo'
@@ -2104,6 +2107,18 @@ function applyFrame(
   if (deepEqual(prev, next)) return Ok(undefined)
   if (next === undefined) delete target.frame
   else target.frame = next
+  // DF914: the part's references move with the frame's corner (reference-follow.ts)
+  const nextFrame = frameFromDTO(next)
+  if (nextFrame.isErr()) return Err(nextFrame.unwrapErr().withContext(where))
+  const carried = carryReferences(
+    draft,
+    partId,
+    frameBox(l.part.frame, l.stock),
+    frameBox(nextFrame.unwrap(), l.stock),
+    l.units,
+    where,
+  )
+  if (carried.isErr()) return carried
   // the follow: what reads the frame, as a variable's follow (variable-commands.ts followPart)
   const loaded = load(draft, partId, where)
   if (loaded.isErr()) return loaded
@@ -2374,9 +2389,18 @@ const partUpdate = defineCommand({
           target.workpiece === undefined
             ? [target]
             : Object.values(draft.parts).filter((p) => p.workpiece === target.workpiece)
+        const was = first.unwrap().stock
         for (const p of on) {
           const latest = withoutEarlierRuns(p.alreadyCutMarks)
           if (latest !== undefined) p.alreadyCutMarks = latest
+          // DF914: a centred frame's corner moves with the stock's size, the references with it
+          if (p.frame === undefined) continue
+          const l = load(draft, p.id, where)
+          if (l.isErr()) return l
+          const { part, stock, units } = l.unwrap()
+          const [a, b] = [frameBox(part.frame, was), frameBox(part.frame, stock)]
+          const carried = carryReferences(draft, p.id, a, b, units, where)
+          if (carried.isErr()) return carried
         }
       }
     }

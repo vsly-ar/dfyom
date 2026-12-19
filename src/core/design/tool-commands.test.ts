@@ -1172,3 +1172,88 @@ describe('DF89: the flutes must cut the walls', () => {
     expect(order.slice(0, 4)).toEqual([lib.finishing, lib.wexme, lib.long6f, lib.extralong])
   })
 })
+
+describe("DF911: a pocket's corners on the part frame open into the waste", () => {
+  // the frame x 20…80, y 10…50 of the 100 × 60 stock; the pocket runs across it, front to back,
+  // 2 mm past it into the waste, so its four corners lie there (inside the stock)
+  const across = (cornerRadius: string) => ({
+    ...rect('10', '44', cornerRadius),
+    center: ['0', '20'],
+  })
+  const framed = async () => {
+    const s = await setup()
+    await s.run('design.part.update', {
+      partId: s.partId,
+      frame: { size: ['60', '40'], at: ['20', '10'] },
+    })
+    return s
+  }
+
+  it('no corner finding and the auto choice is not held to the corner radius', async () => {
+    const s = await framed()
+    await s.pocket({ shape: across('0') })
+    expect(s.warnings().filter((w) => w.code === 'dfm.cornerSharp')).toEqual([])
+    await s.run('design.pocket.update', {
+      partId: s.partId,
+      operationId: 'pocket1',
+      shape: across('1'),
+    })
+    await s.apply()
+    // a 2 mm tool would be the corner radius's; the 10 mm width takes more
+    const d = parseFloat(src((toolOf(s, 'pocket1') as { diameter: unknown }).diameter))
+    expect(d).toBe(10)
+    // it reaches into the waste (dfm.outsidePart) and its tool is generalized: nothing else
+    const own = s.warnings().filter((w) => w.operation === 'pocket1')
+    expect(own.map((w) => w.code)).toEqual(['dfm.outsidePart', 'dfm.toolNotInLibrary'])
+  })
+
+  /** The corner findings of pocket1. */
+  const sharp = (s: Awaited<ReturnType<typeof framed>>) =>
+    s.warnings().filter((w) => w.code === 'dfm.cornerSharp' && w.operation === 'pocket1').length
+
+  it('as Plan, closed down to the tabs that hold the part, open above them', async () => {
+    const s = await framed()
+    await s.run('design.profile.add', {
+      partId: s.partId,
+      shape: { ...rect('60', '40', '3'), center: ['30', '20'] },
+      side: 'outside',
+      slotWidth: '8',
+      tabs: { count: '4', width: '6', thickness: '3' },
+    })
+    // sharp corners on the frame's front and back sides
+    await s.pocket({ shape: { ...rect('10', '40', '0'), center: ['30', '20'] }, depth: '18' })
+    const { operations } = s.d.doc.parts[s.partId]!
+    const id = operations.find((o) => o.kind === 'pocket')!.id
+    const found = () =>
+      s.warnings().filter((w) => w.code === 'dfm.cornerSharp' && w.operation === id).length
+    expect(found()).toBeGreaterThan(0)
+    await s.run('design.pocket.update', { partId: s.partId, operationId: id, depth: '3' })
+    expect(found()).toBe(0)
+  })
+
+  it('closed near another part on the shared stock', async () => {
+    const s = await framed()
+    await s.pocket({ shape: across('0') })
+    expect(sharp(s)).toBe(0)
+    await s.run('design.part.add', {
+      name: 'Lid',
+      onStockOf: s.partId,
+      frame: { size: ['30', '5'], at: ['15', '2'] },
+    })
+    expect(sharp(s)).toBeGreaterThan(0)
+  })
+
+  it('closed where another pocket clears part of it first', async () => {
+    const s = await framed()
+    await s.pocket({ shape: across('0'), depth: '6' })
+    expect(sharp(s)).toBe(0)
+    await s.pocket({ shape: { ...rect('20', '20'), center: ['5', '20'] }, depth: '3' })
+    expect(sharp(s)).toBeGreaterThan(0)
+  })
+
+  it('a pocket inside the frame keeps its corner finding', async () => {
+    const s = await framed()
+    await s.pocket({ shape: { ...rect('10', '20', '0'), center: ['20', '20'] } })
+    expect(s.warnings().map((w) => w.code)).toContain('dfm.cornerSharp')
+  })
+})

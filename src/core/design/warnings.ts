@@ -16,6 +16,7 @@ import type { ProjectDoc, UnitSystem } from '../project/document'
 import { toGeometryInput } from './geometry-input'
 import { frameFindings, neighbourFindings } from './frame-findings'
 import type { Neighbour } from './shared-stock'
+import { pocketSides, type PocketSides } from './open-faces'
 import { workpiecePart } from './workpiece'
 import { featureBlock, ownedOperationId, type LoadedFeature, type SpanGeometry } from './feature'
 import type { Part } from './operation'
@@ -55,30 +56,45 @@ export function partWarnings(
   // PF1: the checks read the workpiece (stock coordinates), as the geometry; the frame's own
   // findings come first (frame-findings.ts), then the shared stock's (PF5)
   const part = workpiecePart(framed, stock)
-  return toGeometryInput(part, stock, region2d, snapshots).map((input) => [
-    ...frameFindings(framed, part, stock, input),
-    ...neighbourFindings(framed, stock, input, neighbours, region2d),
-    ...namedMessages(
-      part.operations,
-      insertInOrder(
+  return toGeometryInput(part, stock, region2d, snapshots).map((input) => {
+    // DF911: the pockets whose sides open on the part frame into the waste
+    const sides = pocketSides(framed, stock, input, neighbours, region2d)
+    return [
+      ...frameFindings(framed, part, stock, input),
+      ...neighbourFindings(framed, stock, input, neighbours, region2d),
+      ...namedMessages(
         part.operations,
-        parameterChecks(input, {
-          tools,
-          unitSystem: units === 'inch' ? 'inch' : 'metric',
-          operationTools: operationTools(part.operations, snapshots),
-          ...(region2d !== undefined && { region2d }),
-        }),
-        [
-          ...featureWarnings(part.operations, features, stock, units, shapes, {
-            operations: input.operations,
-            region2d,
+        insertInOrder(
+          part.operations,
+          parameterChecks(input, {
+            tools,
+            unitSystem: units === 'inch' ? 'inch' : 'metric',
+            operationTools: operationTools(part.operations, snapshots),
+            ...(region2d !== undefined && { region2d }),
+            pocketSides: sides,
           }),
-          ...noToolWarnings(part, input, stock, units, tools, snapshots, features, region2d),
-          ...stockLimitWarnings(part, stock, region2d),
-        ],
+          [
+            ...featureWarnings(part.operations, features, stock, units, shapes, {
+              operations: input.operations,
+              region2d,
+            }),
+            ...noToolWarnings(
+              part,
+              input,
+              stock,
+              units,
+              tools,
+              snapshots,
+              features,
+              region2d,
+              sides,
+            ),
+            ...stockLimitWarnings(part, stock, region2d),
+          ],
+        ),
       ),
-    ),
-  ])
+    ]
+  })
 }
 
 /**
@@ -224,6 +240,7 @@ function noToolWarnings(
   snapshots: ProjectDoc['snapshots'],
   features: readonly LoadedFeature[],
   region2d: Region2dPort | undefined,
+  pockets: PocketSides,
 ): DfmWarning[] {
   const readOnly = new Set(
     features.filter((f) => f.spec.readOnly === true).map((f) => f.feature.id),
@@ -232,6 +249,7 @@ function noToolWarnings(
   return part.operations.flatMap((op, i): DfmWarning[] => {
     if (op.tool.isSome() || op.owner.mapOr(false, (o) => readOnly.has(o.featureId))) return []
     const waste = wasteOf(input.operations[i]!)
+    const sides = pockets.get(op.id)
     // F7: a drilling under a stepped chamfer is bored by the chamfer's end mill
     const also = input.operations.filter(
       (g) => g.kind === 'chamfer' && g.stepdown !== undefined && g.edgeOf === op.id,
@@ -248,6 +266,7 @@ function noToolWarnings(
         ...(region2d !== undefined && { region2d }),
         ...(also.length > 0 && { also }),
         ...(waste !== undefined && { waste }),
+        ...(sides !== undefined && { sides }),
       },
       tools,
     )

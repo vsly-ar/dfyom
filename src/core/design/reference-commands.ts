@@ -46,6 +46,7 @@ import {
   fitAreaPosition,
   fitScale,
   guessUnit,
+  lengthSource,
   placedBox,
   placedExtent,
   ReferenceWarningSchema,
@@ -221,15 +222,6 @@ function fitArea(l: LoadedPart): FitArea {
           width: box.width.toNumber(),
         },
   )
-}
-
-/** A length in mm written as a source in the project's units (0.0001 mm / 0.00001 in). */
-function lengthSource(mm: number, units: UnitSystem): string {
-  const trim = (s: string) => {
-    const t = s.includes('.') ? s.replace(/0+$/, '').replace(/\.$/, '') : s
-    return t === '-0' ? '0' : t
-  }
-  return units === 'mm' ? `${trim(mm.toFixed(4))} mm` : `${trim((mm / 25.4).toFixed(5))}"`
 }
 
 const literal = (source: string, kind: FieldKind, units: UnitSystem) =>

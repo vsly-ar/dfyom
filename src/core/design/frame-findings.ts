@@ -7,7 +7,13 @@
  */
 import { regionArea } from '../geometry/2d/model'
 import type { Region2dPort } from '../geometry/2d/port'
-import { faceFrame, localStock, toPartFrame, type StockSize } from '../geometry/face'
+import {
+  faceFrame,
+  localStock,
+  toPartFrame,
+  type Direction,
+  type StockSize,
+} from '../geometry/face'
 import type { DfmWarning, OperationGeometry, PartGeometryInput } from '../geometry/model'
 import { faceRectangle, type FaceRect } from '../geometry/open-sides'
 import { operationFootprint } from '../toolpath/widen-slot'
@@ -205,6 +211,14 @@ function cutEnters(
   // the footprint, face frame, against the neighbour's frame read in the face frame
   const footprint = operationFootprint(port, g)
   if (footprint.isErr() || footprint.unwrap() === undefined) return true
+  return port
+    .intersect(footprint.unwrap()!, faceRectangle(rectOnFace(rect, direction, stock)))
+    .mapOr(true, (i) => regionArea(i) > TOUCH)
+}
+
+/** A rectangle of the stock's top (stock coordinates) in the face frame of `direction` (±z). */
+export function rectOnFace(rect: StockRect, direction: Direction, stock: StockSize): FaceRect {
+  const frame = faceFrame(direction, stock)
   const us: number[] = []
   const vs: number[] = []
   for (const x of [rect.x, rect.x + rect.length])
@@ -213,14 +227,11 @@ function cutEnters(
       us.push(d[0]! * frame.u[0] + d[1]! * frame.u[1] + d[2]! * frame.u[2])
       vs.push(d[0]! * frame.v[0] + d[1]! * frame.v[1] + d[2]! * frame.v[2])
     }
-  const r: FaceRect = {
+  return {
     at: [Math.min(...us), Math.min(...vs)],
     length: Math.max(...us) - Math.min(...us),
     width: Math.max(...vs) - Math.min(...vs),
   }
-  return port
-    .intersect(footprint.unwrap()!, faceRectangle(r))
-    .mapOr(true, (i) => regionArea(i) > TOUCH)
 }
 
 /** How far a cut on a side face goes (face frame w, < 0); undefined: through (or not known). */
