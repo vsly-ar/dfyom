@@ -5,7 +5,7 @@
 // Doc: docs/modes/module-clearance.md
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, test } from './app.fixture'
+import { expect, homeAndWait, test } from './app.fixture'
 import { chooseCut } from './run-start'
 
 const SHOTS = process.env['DFYOM_SHOTS']
@@ -200,7 +200,7 @@ test('DF832: the module meets the stock; taken off, the error goes and the pre-f
     timeScale: 10,
     prepare: true,
   })
-  await navigator.getByRole('button', { name: 'Home' }).click()
+  await homeAndWait(page, navigator.getByRole('button', { name: 'Home' }))
   await expect(page.getByRole('group', { name: 'Machine' }).getByText('Idle')).toBeVisible({
     timeout: 60_000,
   })

@@ -11,7 +11,7 @@ import type { Locator, Page } from '@playwright/test'
 import type { PartDTO } from '../src/core/design/part.dto'
 import type { RunStatus } from '../src/core/run/service'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, test } from './app.fixture'
+import { expect, homeAndWait, test } from './app.fixture'
 import { chooseCut } from './run-start'
 
 const SHOTS = process.env['DFYOM_SHOTS']
@@ -203,7 +203,7 @@ test('LZ7: Add › Mark in Design to a simulated laser run, nothing milled @desi
     timeScale: 10,
     prepare: true,
   })
-  await navigator.getByRole('button', { name: 'Home' }).click()
+  await homeAndWait(page, navigator.getByRole('button', { name: 'Home' }))
   await expect(machine.getByText('Idle')).toBeVisible({ timeout: 60_000 })
   await inspector.getByRole('button', { name: 'Start run' }).click()
   await chooseCut(page)

@@ -551,6 +551,47 @@ export async function jogToStart(page: Page): Promise<void> {
 }
 
 /**
+ * Clicks `home` (Run's Home button) and waits for that homing to have run: a new
+ * `run.machine.home` job finished without error (`job.list`), then the machine Idle. "Idle" on
+ * screen alone does not say so: a machine `run.connection.open { prepare: true }` already homed is
+ * Idle before the homing starts, and the next command met state Home (hardening DF926: "cannot jog
+ * in state Home", "Start run" in Home).
+ */
+export async function homeAndWait(page: Page, home: Locator): Promise<void> {
+  // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
+  const call = async <T>(name: string): Promise<T> => {
+    const r = await page.evaluate(
+      (n) =>
+        (
+          globalThis as unknown as {
+            dfyom: { call(n: string, a: object): Promise<{ ok: boolean; value?: unknown }> }
+          }
+        ).dfyom.call(n, {}),
+      name,
+    )
+    expect(r.ok, `${name} ${JSON.stringify(r)}`).toBe(true)
+    return r.value as T
+  }
+  type Job = { jobId: string; name: string; state: string; outcome?: { ok: boolean } }
+  const homings = async () =>
+    (await call<{ jobs: Job[] }>('job.list')).jobs.filter((j) => j.name === 'run.machine.home')
+  const before = new Set((await homings()).map((j) => j.jobId))
+  await home.click()
+  await expect
+    .poll(
+      async () => {
+        const job = (await homings()).find((j) => !before.has(j.jobId))
+        if (job === undefined) return 'not started'
+        if (job.state !== 'finished') return `homing ${job.state}`
+        if (job.outcome?.ok !== true) return `homing failed ${JSON.stringify(job.outcome)}`
+        return (await call<{ state: string }>('run.status.get')).state
+      },
+      { timeout: 60_000 },
+    )
+    .toBe('Idle')
+}
+
+/**
  * Shows an inspector field kept behind a closed More row, accordion or tab (DF110: Anchor,
  * Rotation, Floor fillet radius, Slot width, tab positions) the way a message's target is shown:
  * the field sends the reveal event (`revealInInspector`), every closed disclosure around it opens.

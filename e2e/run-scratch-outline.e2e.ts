@@ -27,7 +27,7 @@ import type { Locator, Page } from '@playwright/test'
 import type { PlanDTO } from '../src/core/plan/plan.dto'
 import type { RunStatus } from '../src/core/run/service'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { elementShot, expect, samePiece, selectDockTab, test } from './app.fixture'
+import { elementShot, expect, homeAndWait, samePiece, selectDockTab, test } from './app.fixture'
 import { chooseCut } from './run-start'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
@@ -198,7 +198,7 @@ test('run: scratch the stock outline on the simulated machine (SO4) @run', async
     prepare: true,
   })
   await expect(machine.getByText('Simulation · 10×')).toBeVisible()
-  await navigator.getByRole('button', { name: 'Home' }).click()
+  await homeAndWait(page, navigator.getByRole('button', { name: 'Home' }))
   await expect(machine.getByText('Idle')).toBeVisible()
   expect((await status()).workZero.some((v) => v !== 0)).toBe(true)
   expect((await status()).simulation?.removedVolume).toBe(0)
@@ -279,7 +279,7 @@ test('run: the setup change hands over to Scratch outline and back (SO5) @run', 
     prepare: true,
   })
   await expect(machine.getByText('Simulation · 100×')).toBeVisible()
-  await navigator.getByRole('button', { name: 'Home' }).click()
+  await homeAndWait(page, navigator.getByRole('button', { name: 'Home' }))
   await expect(machine.getByText('Idle')).toBeVisible()
 
   // setup 1 (the bottom) runs to its end
@@ -390,7 +390,7 @@ test('run: Trace first and the surface map (SO6) @run', async ({ dfyom }) => {
     prepare: true,
   })
   await expect(machine.getByText('Simulation · 10×')).toBeVisible()
-  await navigator.getByRole('button', { name: 'Home' }).click()
+  await homeAndWait(page, navigator.getByRole('button', { name: 'Home' }))
   await expect(machine.getByText('Idle')).toBeVisible()
 
   await selectDockTab(page, 'Probing')

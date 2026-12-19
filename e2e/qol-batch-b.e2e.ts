@@ -187,8 +187,9 @@ test('QoL batch B: stock memory, Add from the last, Duplicate, Replace tool, App
   const replace = runs.first().getByRole('button', { name: /^Replace .+ in \d+ operations?$/ })
   const from = (await replace.getAttribute('aria-label'))!
   await replace.click()
+  // an enabled item: while the library loads the menu holds a disabled "Loading tools" (DF926)
   const other = page
-    .getByRole('menuitem')
+    .getByRole('menuitem', { disabled: false })
     .filter({ hasNotText: from.replace(/^Replace (.+) in .*$/, '$1') })
     .first()
   await expect(other).toBeVisible()

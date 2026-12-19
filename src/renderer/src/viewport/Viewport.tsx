@@ -706,7 +706,9 @@ export function Viewport({
       // frame: now (`data-camera-distance`, `-target`) and where it is heading (`-end`, the
       // controls' end pose), and `data-camera-framed` once the first fit stands. A check waits
       // for now = end at a new end, not for time: the frame loop may run at 1 Hz in a hidden
-      // window, so a dolly's tail stood still for over 600 ms (DF850)
+      // window, so a dolly's tail stood still for over 600 ms (DF850). A view change turns the
+      // camera at one distance and target: its position now and at the end pose
+      // (`data-camera-position`, `-position-end`) tell when it rests (DF926)
       const c = controls.current
       const el = regionRef.current
       if (c && el) {
@@ -717,6 +719,8 @@ export function Viewport({
         el.dataset['cameraDistance'] = c.distance.toFixed(3)
         el.dataset['cameraTarget'] = xyz(t)
         el.dataset['cameraEnd'] = `${pe.distanceTo(te).toFixed(3)}|${xyz(te)}`
+        el.dataset['cameraPosition'] = xyz(c.getPosition(new Vector3()))
+        el.dataset['cameraPositionEnd'] = xyz(pe)
         if (firstFit.current) el.dataset['cameraFramed'] = ''
       }
       const next = shownView(axes, setup)
