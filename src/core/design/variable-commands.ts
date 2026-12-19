@@ -114,7 +114,11 @@ function followPart(
     adjusted.push(...s.adjusted)
   }
   // the part's other fields read the stock's faces, as when they were typed
-  const stockResolver = SurfaceTable.build(l.part.operations, l.stock).resolver(0, l.variables)
+  // (PF1: the frame itself is in stock coordinates)
+  const stockResolver = SurfaceTable.build(l.part.operations, l.stock).resolver(
+    0,
+    l.variables.withFrame(undefined),
+  )
   for (const key of Object.keys(l.dto)) {
     if (key === 'operations' || key === 'features' || key === 'shapes') continue
     const copy = plainCopy({ [key]: (l.dto as Record<string, unknown>)[key] })

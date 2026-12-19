@@ -39,6 +39,7 @@ import {
   withParam,
   type Operation,
   type Part,
+  type PartFrame,
   type Shape,
 } from './operation'
 
@@ -424,9 +425,15 @@ export class SurfaceTable {
    * the part's (`LoadedPart.variables`), or `VariableTable.EMPTY` where formulas take none.
    */
   resolver(index: number, variables: ReferenceResolver): ReferenceResolver {
+    // PF1: the part frame the formulas are read in (`VariableTable.frame`); none = the stock
+    const frame = (variables as { readonly frame?: PartFrame }).frame
+    const L = this.levels.extent('+x').value
+    const W = this.levels.extent('+y').value
+    const box = frameBoxOf(frame, L, W)
     return {
       resolve: (name) => {
         if (!name.includes('.')) return variables.resolve(name)
+        if (name.startsWith(PART_PREFIX)) return partReference(name, box)
         const m = /^(.+)\.([xyz])(?:\.(min|max))?$/.exec(name)
         if (m === null) return None
         const e = this.entries.get(m[1]!)
@@ -434,11 +441,80 @@ export class SurfaceTable {
         // SM-10b: a plane's surfaces lie on no part-frame axis
         if (e.plane !== undefined) return None
         if (DIRECTION[e.direction].axis !== (m[2] as Axis)) return None
-        return surfaceQuantity(name, coordinate(e), m[3] as 'min' | 'max' | undefined)
+        const q = surfaceQuantity(name, coordinate(e), m[3] as 'min' | 'max' | undefined)
+        // PF1: an x or y coordinate from part zero (the frame's corner)
+        const shift = m[2] === 'x' ? box.x : m[2] === 'y' ? box.y : Rational.ZERO
+        return frame === undefined || shift.equals(Rational.ZERO)
+          ? q
+          : q.map((v) => shiftQuantity(v, shift.neg()))
       },
     }
   }
 }
+
+/** PF1: references to the part frame start so (`part.side[1].x`, `part.center.y`). */
+export const PART_PREFIX = 'part.'
+
+const HALF = Rational.create(1n, 2n).unwrap()
+
+/**
+ * PF1: the frame's box in stock coordinates (exact mm): absent `at` = centred in the `L` × `W`
+ * stock; no frame = the whole stock.
+ */
+export function frameBoxOf(
+  frame: PartFrame | undefined,
+  L: Rational,
+  W: Rational,
+): { x: Rational; y: Rational; length: Rational; width: Rational } {
+  if (frame === undefined) return { x: Rational.ZERO, y: Rational.ZERO, length: L, width: W }
+  const length = frame.size[0].exact
+  const width = frame.size[1].exact
+  return {
+    x: frame.at === undefined ? L.sub(length).mul(HALF) : frame.at[0].exact,
+    y: frame.at === undefined ? W.sub(width).mul(HALF) : frame.at[1].exact,
+    length,
+    width,
+  }
+}
+
+function shiftQuantity(q: Quantity, d: Rational): Quantity {
+  return Quantity.create({
+    kind: q.kind,
+    source: q.source,
+    defaultUnit: q.defaultUnit,
+    exact: q.exact.add(d),
+    tolerance: q.tolerance,
+  }).unwrap()
+}
+
+/**
+ * PF1 (docs/plans/proposal-stock-and-part.md#implementation-pf1): `part.side[0..3].x|y` (0 front
+ * y = 0, 1 right x = length, 2 back y = width, 3 left x = 0) and `part.center.x|y`, in the part
+ * frame; a side on another axis, or any other `part.` name, is unknown.
+ */
+function partReference(name: string, box: { length: Rational; width: Rational }): Option<Quantity> {
+  const m = /^part\.(?:side\[([0-3])\]|(center))\.([xy])(?:\.(?:min|max))?$/.exec(name)
+  if (m === null) return None
+  const axis = m[3] as 'x' | 'y'
+  let exact: Rational | undefined
+  if (m[2] !== undefined) exact = (axis === 'x' ? box.length : box.width).mul(HALF)
+  else {
+    const side = Number(m[1])
+    const sideAxis = side % 2 === 0 ? 'y' : 'x'
+    if (sideAxis !== axis) return None
+    exact = side === 0 || side === 3 ? Rational.ZERO : side === 1 ? box.length : box.width
+  }
+  return Quantity.create({
+    kind: 'length',
+    source: name.slice(0, 256),
+    defaultUnit: 'mm',
+    exact,
+    tolerance: None,
+  }).ok()
+}
+
+/** Is a formula reference one of the part frame's (`part.…`)? */
+export const isPartReference = (ref: string): boolean => ref.startsWith(PART_PREFIX)
 
 /** Part-frame coordinate of a surface on its normal's axis (`sign · level`). */
 export function coordinate(e: SurfaceEntry): SurfaceLevel {
@@ -505,8 +581,10 @@ export function operationReferences(op: Operation): AppResult<OperationReference
     const refs = referencesOf(p.value)
     if (refs.isErr()) return Err(refs.unwrapErr().withContext('operationReferences', { op: op.id }))
     for (const r of refs.unwrap())
-      // FR7: a bare name is a project variable, not a surface (checked when it is evaluated)
-      if (r.includes('.')) out.push({ param: p.path, reference: r, surface: surfaceOfReference(r) })
+      // FR7: a bare name is a project variable, not a surface (checked when it is evaluated);
+      // PF1: `part.…` names the part frame, always there (no surface)
+      if (r.includes('.') && !isPartReference(r))
+        out.push({ param: p.path, reference: r, surface: surfaceOfReference(r) })
   }
   return Ok(out)
 }
@@ -668,6 +746,29 @@ export function recalculateVariables(
   planes?: Part['planes'],
 ): AppResult<Operation[]> {
   return recalculateFrom(ops, stock, names, variables, planes)
+}
+
+/**
+ * PF1: after the part frame changed, every formula parameter that reads it re-evaluated (a
+ * `part.…` reference, or an `.x`/`.y` coordinate, which is read from part zero), with what
+ * depends on them (as `recalculate`); `variables` carries the new frame.
+ */
+export function recalculateFrame(
+  ops: readonly Operation[],
+  stock: Stock,
+  variables: ReferenceResolver,
+  planes?: Part['planes'],
+): AppResult<Operation[]> {
+  const names = new Set<string>()
+  for (const op of ops)
+    for (const p of quantityParams(op)) {
+      const refs = referencesOf(p.value)
+      if (refs.isErr()) return Err(refs.unwrapErr())
+      for (const r of refs.unwrap())
+        if (isPartReference(r) || /\.[xy](\.(min|max))?$/.test(r)) names.add(r)
+    }
+  if (names.size === 0) return Ok([...ops])
+  return recalculateFrom(ops, stock, [...names], variables, planes)
 }
 
 function recalculateFrom(

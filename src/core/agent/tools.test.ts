@@ -608,6 +608,7 @@ describe('agent tools', () => {
       'library.tool.update',
       'library.workholding.update',
       'plan.design.operation.update',
+      'plan.workholding.set',
     ])
     for (const def of [...app.commands, ...app.queries, ...project.commands, ...project.queries]) {
       if (def.listedArgs === undefined) continue
@@ -675,6 +676,19 @@ describe('agent tools', () => {
         if (def.name === 'design.text.set') {
           expect(full[key], key).toBeDefined()
           expect(PRIMER.split('\n').find((l) => l.startsWith('- design_text_set'))).toContain(key)
+          continue
+        }
+        // PF0: workholding items list every field; their meanings are in the full schema
+        if (def.name === 'plan.workholding.set') {
+          const items = (listed[key] as JsonObject)['items'] as JsonObject
+          const fullItems = (full[key] as JsonObject)['items'] as JsonObject
+          expect(Object.keys(items['properties'] as JsonObject)).toEqual(
+            Object.keys(fullItems['properties'] as JsonObject),
+          )
+          expect(String(listed[key]?.['description'])).toContain(
+            'dfyom://schema/plan.workholding.set',
+          )
+          expect(String((full[key] as JsonObject)['description'])).toContain('uMin left')
           continue
         }
         // the sketch names the tool that lists the arg in full, and it exists

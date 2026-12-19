@@ -78,6 +78,7 @@ import { placeShape } from './placement'
 import { cutShapeOf, type CutShape } from './cut-size'
 import { relieved } from './relief-tools'
 import { inlineGeometry } from './line-inline'
+import { workpiecePart } from './workpiece'
 import {
   operationBox,
   operationReferences,
@@ -163,7 +164,7 @@ function analyticShape(
  * of the input, so the evaluation hash follows every shape edit.
  */
 export function toGeometryInput(
-  part: Part,
+  framed: Part,
   stock: Stock,
   port?: Region2dPort,
   /**
@@ -172,6 +173,8 @@ export function toGeometryInput(
    */
   snapshots?: ProjectDoc['snapshots'],
 ): AppResult<PartGeometryInput> {
+  // PF1: geometry is made of the workpiece (stock coordinates); no frame = the part itself
+  const part = workpiecePart(framed, stock)
   const table = SurfaceTable.build(part.operations, stock, part.shapes, part.planes)
   const operations: OperationGeometry[] = []
   const references: SurfaceReference[] = []
@@ -235,12 +238,14 @@ export function toGeometryInput(
  * profiles read no earlier operation's geometry); through depths are the plan's (`targetGeometry`).
  */
 export function cutOperationGeometry(
-  part: Part,
+  framed: Part,
   stock: Stock,
   port: Region2dPort | undefined,
   id: string,
   adjustment: Rational,
 ): AppResult<OperationGeometry | undefined> {
+  // PF1: the workpiece, as toGeometryInput
+  const part = workpiecePart(framed, stock)
   const index = part.operations.findIndex((o) => o.id === id)
   const op = part.operations[index]
   if (op === undefined || (op.kind !== 'pocket' && op.kind !== 'profile')) return Ok(undefined)

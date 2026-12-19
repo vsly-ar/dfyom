@@ -12,6 +12,7 @@ import { faceSizeOf } from './clones/mirror'
 import { toGeometryInput } from './geometry-input'
 import type { Operation, Part } from './operation'
 import { placedOf } from './placed'
+import { partBoxStock } from './workpiece'
 
 /** The gap between the original and its copy: 5 mm / 0.2″. */
 export const BESIDE_GAP_MM: Readonly<Record<UnitSystem, number>> = { mm: 5, inch: 5.08 }
@@ -48,6 +49,12 @@ function boxesOf(
   ids: readonly string[],
   port?: Region2dPort,
 ): { box: Box; others: Box[]; size: [number, number]; slot?: number } | undefined {
+  // PF1: boxes in the part frame, on the part's box (the frame's size)
+  if (part.frame !== undefined) {
+    stock = partBoxStock(stock, part.frame)
+    const { frame: _frame, ...rest } = part
+    part = rest
+  }
   const input = toGeometryInput(part, stock, port)
   if (input.isErr()) return undefined
   const { operations, stock: geometryStock } = input.unwrap()

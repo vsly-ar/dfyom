@@ -927,6 +927,11 @@ export const DFM_WARNING_CODES = [
   'dfm.patternTallWeb',
   // split parts 4a (`operation` = the split id, `params.rule` the rule): docs/modes/split-parts.md#dfm-near-a-split
   'design.split',
+  // part frame PF1 (`operation` = the part id, except outsidePart's):
+  // docs/plans/proposal-stock-and-part.md#implementation-pf1
+  'dfm.partOutsideStock',
+  'dfm.outsidePart',
+  'dfm.notCutFree',
 ] as const
 export type DfmWarningCode = (typeof DFM_WARNING_CODES)[number]
 

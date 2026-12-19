@@ -780,7 +780,7 @@ const designOperationUpdate = defineCommand({
         stock: l.stock,
         units: l.units,
         features: [],
-        variables: variables.unwrap(),
+        variables: variables.unwrap().withFrame(l.part.frame),
       },
       operationId,
       params,

@@ -25,6 +25,7 @@ import { grooveWidth, lineMaxDepth } from '../geometry/line'
 import { wallBounds, wallChamferDepth } from '../geometry/wall-chamfer'
 import type { Operation, Part } from './operation'
 import type { Stock } from '../library/stock'
+import { faceShift, frameBox } from './workpiece'
 
 export interface Placed {
   /** The `on` surface. */
@@ -51,7 +52,7 @@ export const PlacedSchema = z
 const r3 = (v: number): number => Math.round(v * 1000) / 1000 + 0
 
 /** The outline's bounds relative to nothing (face frame), before any slot. */
-function outline(g: OperationGeometry, stock: StockGeometry): Bounds2 {
+export function outline(g: OperationGeometry, stock: StockGeometry): Bounds2 {
   const disc = (c: Vec2, d: number): Bounds2 => ({
     min: [c[0] - d / 2, c[1] - d / 2],
     max: [c[0] + d / 2, c[1] + d / 2],
@@ -245,5 +246,19 @@ export function placedOperation(
   const g = input.unwrap().operations.find((o) => o.id === id)
   const op = part.operations.find((o: Operation) => o.id === id)
   if (g === undefined || op === undefined) return undefined
-  return placedOf(g, input.unwrap().stock, op.on)
+  const placed = placedOf(g, input.unwrap().stock, op.on)
+  // PF1: geometry is the workpiece's; results stay in the part frame (a plane's are the stock's)
+  if (part.frame === undefined || g.plane !== undefined) return placed
+  const box = frameBox(part.frame, stock)
+  const [du, dv] = faceShift(g.direction ?? '+z', box, stock).map((d) => d.toNumber())
+  const [dx, dy] = [box.x.toNumber(), box.y.toNumber()]
+  return {
+    face: placed.face,
+    min: [r3(placed.min[0] - du!), r3(placed.min[1] - dv!)],
+    max: [r3(placed.max[0] - du!), r3(placed.max[1] - dv!)],
+    box: {
+      min: [r3(placed.box.min[0] - dx), r3(placed.box.min[1] - dy), placed.box.min[2]],
+      max: [r3(placed.box.max[0] - dx), r3(placed.box.max[1] - dy), placed.box.max[2]],
+    },
+  }
 }

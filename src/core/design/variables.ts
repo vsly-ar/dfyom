@@ -19,6 +19,7 @@ import { parseLiteral, type ParseContext } from '../quantity/parse'
 import { Quantity } from '../quantity/quantity'
 import { QuantityDtoSchema, type QuantityDTO } from '../quantity/quantity.dto'
 import { unitFromSpelling, type QuantityKind } from '../quantity/units'
+import type { PartFrame } from './operation'
 
 /** Longest name (characters). */
 export const VARIABLE_NAME_MAX = 32
@@ -67,9 +68,21 @@ export class VariableTable implements ReferenceResolver {
   static readonly EMPTY = new VariableTable([])
   private readonly byName: ReadonlyMap<string, Variable>
 
-  private constructor(readonly list: readonly Variable[]) {
+  private constructor(
+    readonly list: readonly Variable[],
+    /**
+     * PF1: the part frame the part's formulas are read in (`part.*`, every `.x`/`.y` coordinate
+     * from part zero; SurfaceTable.resolver). Absent: the part is its stock.
+     */
+    readonly frame?: PartFrame,
+  ) {
     this.byName = new Map(list.map((v) => [v.name, v]))
     Object.freeze(this)
+  }
+
+  /** The same variables, read for a part with `frame` (PF1); itself when there is none. */
+  withFrame(frame: PartFrame | undefined): VariableTable {
+    return frame === this.frame ? this : new VariableTable(this.list, frame)
   }
 
   /**

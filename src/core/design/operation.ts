@@ -661,11 +661,22 @@ export function chamferDiameter(c: Chamfer, edge: Operation | undefined): Ration
   return edgeD?.exact.add(c.width.exact.add(c.width.exact))
 }
 
+/**
+ * The part frame (PF1, workpiece.ts): size and the front-left corner in the stock (absent =
+ * centred). Part zero is its front-left top corner.
+ */
+export interface PartFrame {
+  readonly size: Point
+  readonly at?: Point
+}
+
 export interface Part {
   readonly id: string
   readonly name: string
   /** Stock snapshot id. */
   readonly stock: string
+  /** PF1: absent = the whole stock (positions are the stock's). */
+  readonly frame?: PartFrame
   readonly generalTolerance: GeneralTolerance
   readonly operations: readonly Operation[]
   /**
@@ -1568,14 +1579,28 @@ export function partFromDTO(dto: PartDTO): AppResult<Part> {
   )
   const shapes = referencedShapes(dto)
   const planes = planesFromDTO(dto.planes)
-  return collect<unknown>([tol, ops, shapes, planes]).map(() => ({
+  const frame = frameFromDTO(dto.frame)
+  return collect<unknown>([tol, ops, shapes, planes, frame]).map(() => ({
     id: dto.id,
     name: dto.name,
     stock: dto.stock,
+    ...(frame.unwrap() === undefined ? {} : { frame: frame.unwrap()! }),
     generalTolerance: tol.unwrap(),
     operations: ops.unwrap(),
     ...(shapes.unwrap().size === 0 ? {} : { shapes: shapes.unwrap() }),
     ...(planes.unwrap().length === 0 ? {} : { planes: planes.unwrap() }),
+  }))
+}
+
+/** PF1: the stored frame as quantities; undefined when there is none. */
+export function frameFromDTO(dto: PartDTO['frame']): AppResult<PartFrame | undefined> {
+  if (dto === undefined) return Ok(undefined)
+  const size = pointFromDTO(dto.size, 'frame', 'size')
+  const at: AppResult<Point | undefined> =
+    dto.at === undefined ? Ok(undefined) : pointFromDTO(dto.at, 'frame', 'at')
+  return collect<unknown>([size, at]).map(() => ({
+    size: size.unwrap(),
+    ...(at.unwrap() === undefined ? {} : { at: at.unwrap()! }),
   }))
 }
 

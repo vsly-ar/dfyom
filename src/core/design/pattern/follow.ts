@@ -24,6 +24,7 @@ import {
 import { placeFeature, writePlaced } from '../feature-commands'
 import { baseOf, isFrozenRecord } from '../frozen-memo'
 import type { LoadedPart } from '../load'
+import { partBoxStock } from '../workpiece'
 import { operationToDTO } from '../operation'
 
 const WHERE = 'design.patternFollow'
@@ -45,7 +46,8 @@ function isCurrent(
   const { start, end } = featureBlock(ops, feature.id)
   const ctx: ExpansionContext = {
     units: l.units,
-    stock: l.stock,
+    // PF1: a pattern fills the part (its frame's box)
+    stock: partBoxStock(l.stock, l.part.frame),
     before: ops.slice(0, start),
     ownedId: (role) => ownedOperationId(feature.id, role),
     shapes: l.dto.shapes ?? [],

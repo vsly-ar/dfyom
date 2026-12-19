@@ -92,6 +92,7 @@ import {
   DerivedFromDtoSchema,
   PartDtoSchema,
   type PartDTO,
+  type PartFrameDTO,
   PartIdSchema,
   PROFILE_SIDES,
   LINE_PATHS_MAX,
@@ -99,7 +100,7 @@ import {
   type OperationKind,
   UserPlaneDtoSchema,
 } from './part.dto'
-import { checkReferences, recalculate, STOCK_TOP, SurfaceTable } from './surfaces'
+import { checkReferences, recalculate, recalculateFrame, STOCK_TOP, SurfaceTable } from './surfaces'
 import { checkOperations, operationIssues } from './validate'
 import { knownIssues, withoutKnown } from './known-issues'
 import {
@@ -2015,6 +2016,117 @@ const StockPatchArg = (valuesInputSchema(STOCK_VALUES.partial()) as z.ZodObject)
   .strict()
   .describe('Values that change; the rest are kept from the current stock')
 
+/**
+ * PF1: the part frame arg (docs/plans/proposal-stock-and-part.md#implementation-pf1): sizes and
+ * the corner from the stock top's front-left corner; `at: null` centres it, `frame: null` removes
+ * it (the part is its stock).
+ */
+const FrameArg = z
+  .object({
+    size: PointArg.optional(),
+    at: PointArg.nullable().optional(),
+  })
+  .strict()
+  .nullable()
+  .describe('Part frame in the stock: size [l, w], at [x, y] (null centres); null = whole stock')
+
+/**
+ * PF1: sets, moves, resizes or removes part `partId`'s frame in the draft (one undo step with the
+ * command). Writes no operation position: formulas that read the frame (`part.*`, `.x`/`.y`)
+ * are evaluated again and features expand again. A part with already-cut operations refuses
+ * (`frameCut`): the material is where it was cut.
+ */
+function applyFrame(
+  draft: Draft<ProjectDoc>,
+  partId: string,
+  arg: z.output<typeof FrameArg>,
+  ctx: CommandContext,
+  where: string,
+): AppResult<void> {
+  const first = load(draft, partId, where)
+  if (first.isErr()) return first
+  const l = first.unwrap()
+  const target = draft.parts[partId]!
+  const prev = l.dto.frame
+  if ((target.alreadyCut?.length ?? 0) > 0)
+    return invalid(
+      [
+        {
+          path: ['frame'],
+          rule: 'frameCut',
+          message: `${target.name} is already cut on this stock: clear the cut marks to move it`,
+        },
+      ],
+      where,
+    )
+  let next: PartDTO['frame']
+  if (arg !== null) {
+    const size = arg.size ?? undefined
+    if (size === undefined && prev === undefined)
+      return malformed(
+        [{ path: ['frame', 'size'], rule: 'required', message: 'a new frame needs its size' }],
+        where,
+      )
+    // the frame itself is in stock coordinates: its formulas read the stock, not the old frame
+    const f = new Fields(
+      l.units,
+      SurfaceTable.build(l.part.operations, l.stock).resolver(0, l.variables.withFrame(undefined)),
+    )
+    const pt = (key: string, p: readonly [string, string]) =>
+      [f.q(`frame.${key}.0`, 'length', p[0]), f.q(`frame.${key}.1`, 'length', p[1])] as const
+    const sz = size === undefined ? undefined : pt('size', size)
+    const at = arg.at === undefined || arg.at === null ? undefined : pt('at', arg.at)
+    const parsed = f.done()
+    if (parsed.isErr()) return Err(parsed.unwrapErr().withContext(where))
+    const issues: Issue[] = []
+    for (const [i, q] of (sz ?? []).entries())
+      if (q.exact.compare(Rational.ZERO) <= 0)
+        issues.push({
+          path: ['frame', 'size', i],
+          rule: 'positive',
+          message: 'the part frame needs a size above zero',
+        })
+    if (issues.length > 0) return invalid(issues, where)
+    const keptAt = arg.at === undefined ? prev?.at : undefined
+    next = {
+      size: sz === undefined ? prev!.size : (frameDto(sz) as PartFrameDTO['size']),
+      ...(at !== undefined
+        ? { at: frameDto(at) as PartFrameDTO['size'] }
+        : keptAt === undefined
+          ? {}
+          : { at: keptAt }),
+    }
+  }
+  if (deepEqual(prev, next)) return Ok(undefined)
+  if (next === undefined) delete target.frame
+  else target.frame = next
+  // the follow: what reads the frame, as a variable's follow (variable-commands.ts followPart)
+  const loaded = load(draft, partId, where)
+  if (loaded.isErr()) return loaded
+  const p = loaded.unwrap()
+  const ops = recalculateFrame(p.part.operations, p.stock, p.variables, p.part.planes)
+  if (ops.isErr()) return Err(ops.unwrapErr().withContext(where))
+  const env = shapeEnv(p, ctx.services.region2d)
+  const synced = settleFeatures(ops.unwrap(), p.features, p.stock, p.units, where, env)
+  if (synced.isErr()) return synced
+  const { features, changed } = synced.unwrap()
+  const settled = settle(
+    synced.unwrap().ops,
+    p.stock,
+    undefined,
+    false,
+    where,
+    { ...env, features },
+    p.part.operations,
+  )
+  if (settled.isErr()) return settled
+  writeOperations(draft, partId, settled.unwrap())
+  writeFeatures(draft, partId, features, changed)
+  return Ok(undefined)
+}
+
+const frameDto = (p: readonly [Quantity, Quantity]) => [p[0].toDTO(), p[1].toDTO()]
+
 const partAdd = defineCommand({
   kind: 'document',
   name: 'design.part.add',
@@ -2025,10 +2137,12 @@ const partAdd = defineCommand({
     name: NameArg,
     stockLibraryItemId: ItemIdSchema.optional().describe('Library stock to take a snapshot of'),
     stock: StockArg.optional() as z.ZodOptional<z.ZodType<object>>,
+    frame: FrameArg.optional(),
   }),
   // the stock values are listed in full on library.stock.add (tools/list budget); validated in full
   listedArgs: {
     stock: listedAs('object', 'library.stock.add values: own block, bare numbers in project units'),
+    frame: listedAs('object', 'design.part.update frame'),
   },
   result: z.object({ partId: PartIdSchema }),
   run(draft, args, ctx) {
@@ -2050,6 +2164,10 @@ const partAdd = defineCommand({
     const partId = ctx.ids.next('part')
     draft.snapshots[snapshotId] = snap.unwrap()
     draft.parts[partId] = { id: partId, name: args.name, stock: snapshotId, operations: [] }
+    if (args.frame !== undefined && args.frame !== null) {
+      const framed = applyFrame(draft, partId, args.frame, ctx, where)
+      if (framed.isErr()) return framed
+    }
     return Ok({ partId })
   },
 })
@@ -2102,7 +2220,7 @@ const partUpdate = defineCommand({
   kind: 'document',
   name: 'design.part.update',
   summary:
-    "Rename the part, change its stock or general tolerance, a split piece's blank, or detach a piece.",
+    "Rename the part, change its stock, frame or general tolerance, a split piece's blank, or detach a piece.",
   title: () => 'Update part',
   machine: false,
   args: z.object({
@@ -2116,6 +2234,7 @@ const partUpdate = defineCommand({
       .optional()
       .describe('Split piece: auto, own block or a library stock'),
     detach: z.literal(true).optional().describe('Split piece: make it a plain part'),
+    frame: FrameArg.optional(),
     disabled: z.array(z.string().min(1)).optional().describe('Ids switched off (replaces list)'),
     alreadyCut: z
       .array(z.string().min(1))
@@ -2259,6 +2378,13 @@ const partUpdate = defineCommand({
     const dto = generalToleranceToDTO(tol)
     if (dto === undefined) delete target.generalTolerance
     else if (!deepEqual(target.generalTolerance, dto)) target.generalTolerance = dto
+    if (args.frame !== undefined) {
+      const framed = applyFrame(draft, args.partId, args.frame, ctx, where)
+      if (framed.isErr()) return framed
+      const after = load(draft, args.partId, where)
+      if (after.isErr()) return after
+      return withWarnings({}, after.unwrap(), after.unwrap().part.operations, ctx, where)
+    }
     return withWarnings({}, loaded.unwrap(), part.operations, ctx, where)
   },
 })

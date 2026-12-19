@@ -14,7 +14,8 @@ import type { UnitSystem } from '../project/document'
 import type { ShapeEnv } from './commands'
 import type { ShapeDTO } from './shape.dto'
 import { featureBlock, materialize, ownedOperationId, type LoadedFeature } from './feature'
-import { shapesOf, type Operation } from './operation'
+import { shapesOf, type Operation, type PartFrame } from './operation'
+import { partBoxStock } from './workpiece'
 import { planesFromDTO } from './plane'
 import { shapeFacts } from './placement'
 import { recalculate, SurfaceTable } from './surfaces'
@@ -101,7 +102,8 @@ export function recalculateFeatures(
       })
     const expanded = spec.expand(f, {
       units,
-      stock,
+      // PF1: the part's box; `variables` carries the frame (VariableTable.frame)
+      stock: partBoxStock(stock, (variables as { readonly frame?: PartFrame }).frame),
       before: next.slice(0, start),
       ownedId: (role) => ownedOperationId(feature.id, role),
       shapes,
