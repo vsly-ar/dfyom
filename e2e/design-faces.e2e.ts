@@ -43,7 +43,7 @@ test('face picking and anchors: on by direction, side-face fields, anchor picker
   // ── F1: the `on` dropdown groups the face targets by direction ───────────────────────────
   await navigator.getByRole('button', { name: 'Add pocket' }).click()
   await expect(inspector.getByRole('heading', { name: 'Pocket 1' })).toBeVisible()
-  await expect(input(inspector, 'Position X')).toHaveValue('50 mm')
+  await expect(input(inspector, 'Position X')).toHaveValue('45 mm')
   await inspector.getByRole('combobox', { name: 'On', exact: true }).click()
   const list = page.getByRole('listbox')
   await expect(list.getByRole('group')).toHaveCount(6)
@@ -161,9 +161,10 @@ test('face picking and anchors: on by direction, side-face fields, anchor picker
       .getByRole('radiogroup', { name: 'Anchor' })
       .getByRole('radio', { name: 'Front left' }),
   ).toBeChecked()
-  // still centred at (50, 30), 33 × 20: the position is its front-left corner
-  await expect(input(inspector, 'Position X')).toHaveValue('33.5 mm')
-  await expect(input(inspector, 'Position Y')).toHaveValue('20 mm')
+  // still centred on the part (45, 25; PF5: the room is the part, 90 × 50), 30 × 17: the position
+  // is its front-left corner
+  await expect(input(inspector, 'Position X')).toHaveValue('30 mm')
+  await expect(input(inspector, 'Position Y')).toHaveValue('16.5 mm')
 
   expect(dfyom.rendererErrors).toEqual([])
 })

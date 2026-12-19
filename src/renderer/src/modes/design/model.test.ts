@@ -152,6 +152,8 @@ describe('design model', () => {
     for (const label of labels) expect(label).not.toMatch(/stock\.|facing1|pocket1/)
     expect(surfaceLabel(part.dto, 'gone1.floor')).toBe('Unknown operation floor')
     expect(itemName(part.dto, 'hole9')).toBe('Unknown operation')
+    // a finding on the part itself (notCutFree, partsOverlap) names the part
+    expect(itemName(part.dto, part.dto.id)).toBe(part.dto.name)
     expect(axisNames('+z')).toEqual({ u: 'X', v: 'Y' })
     expect(axisNames('+x')).toEqual({ u: 'u', v: 'v' })
   })
