@@ -22,12 +22,14 @@ import { MATERIAL_DATA } from './data'
 import { TEST_DATA } from './data.fixture'
 import { availablePower, plungedRemovalRate, rctf } from './formulas'
 import {
+  CHIP_FLOOR,
   checkCutting,
   cuttingAt,
   finishingAt,
   helixPitchCap,
   machineLimits,
   noDataFor,
+  RUBBING_CHIP,
   suggestCutting,
   type CuttingInput,
   type CuttingSuggestion,
@@ -629,13 +631,13 @@ describe('suggestCutting: engagement and chip thinning', () => {
   })
 
   it('chamfer: De below the smallest charted diameter scales that chip load by De / 3.175', () => {
-    // pointed 90° V-bit 0.5 mm deep: De = 1 mm (the ≤ 3 mm band is empty); fz = 0.02 · 1 / 3.175
-    const s = suggest({ tool: vbit(), engagement: { kind: 'chamfer', depth: 0.5 } })
+    // pointed 90° V-bit 1 mm deep: De = 2 mm (the ≤ 3 mm band is empty); fz = 0.02 · 2 / 3.175
+    const s = suggest({ tool: vbit(), engagement: { kind: 'chamfer', depth: 1 } })
     expect(codes(s)).not.toContain('feeds.noData')
-    const n = (100 * 1000) / Math.PI
+    const n = (100 * 1000) / (Math.PI * 2)
     expect(value(s.spindleSpeed)).toBeCloseTo(n, 6)
-    expect(s.display.unwrap().fz).toBeCloseTo(0.02 / 3.175, 9)
-    expect(value(s.feedRate)).toBeCloseTo((n * 2 * 0.02) / 3.175, 6)
+    expect(s.display.unwrap().fz).toBeCloseTo((0.02 * 2) / 3.175, 9)
+    expect(value(s.feedRate)).toBeCloseTo((n * 2 * 0.02 * 2) / 3.175, 6)
     expect(s.feedRate.unwrap().derivation.map((d) => d.step)).toContain('fzScale')
     // continuous at the charted diameter: De = 3.175 takes the chart value unscaled
     const at = suggest({ tool: vbit(), engagement: { kind: 'chamfer', depth: 3.175 / 2 } })
@@ -643,7 +645,7 @@ describe('suggestCutting: engagement and chip thinning', () => {
   })
 
   it('DF123: a 15° engraving V-bit at a shallow depth: tiny De, the spindle clamp, a modest feed', () => {
-    // Ø3.175, 15°, 0.5 mm deep: De = 2 · 0.5 · tan 7.5° = 0.132 mm, fz scaled by De / 3.175
+    // Ø3.175, 15°, 0.5 mm deep: De = 2 · 0.5 · tan 7.5° = 0.132 mm
     const v15 = vbit({ diameter: len('3.175'), angle: deg('15') })
     const v60 = vbit({ diameter: len('3.175'), angle: deg('60') })
     const de = Math.tan((7.5 * Math.PI) / 180)
@@ -655,11 +657,106 @@ describe('suggestCutting: engagement and chip thinning', () => {
     expect(s.display.unwrap().dCalc).toBeCloseTo(de, 9)
     expect(value(s.spindleSpeed)).toBe(24_000)
     expect(value(s60.spindleSpeed)).toBe(24_000)
-    // chip load (and so the feed at the clamped speed) in proportion to De: never above a 60° bit's
-    const ratio = de / (2 * 0.5 * Math.tan(Math.PI / 6))
-    expect(s.display.unwrap().fz / s60.display.unwrap().fz).toBeCloseTo(ratio, 9)
-    expect(value(s.feedRate) / value(s60.feedRate)).toBeCloseTo(ratio, 9)
-    expect(value(s.feedRate)).toBeLessThan(150) // mm/min in aluminium: a light engraving feed
+    // DF951: the 60° bit at the least chip's range, the 15° one at what its thin point holds
+    expect(s60.display.unwrap().fz).toBeGreaterThanOrEqual(CHIP_FLOOR)
+    expect(s.display.unwrap().fz).toBeLessThan(0.5 * CHIP_FLOOR)
+    expect(value(s.feedRate)).toBeLessThan(value(s60.feedRate))
+    expect(value(s.feedRate)).toBeLessThan(200) // mm/min in aluminium (2 flutes): a light engraving feed
+  })
+
+  describe('DF951: the least chip of a chamfer mill', () => {
+    const cone = (angle: string, over: Record<string, unknown> = {}) =>
+      vbit({ diameter: len('6.35'), angle: deg(angle), fluteCount: num('1'), ...over })
+    const shipped = (i: CuttingInput) => suggestCutting(i)
+    const router = limits({ maxSpeed: 29_300, rigidity: 'hobby' })
+    const input = (
+      angle: string,
+      depth: number,
+      materialClass: CuttingInput['materialClass'] = 'aluminum',
+    ): CuttingInput => ({
+      tool: cone(angle),
+      materialClass,
+      engagement: { kind: 'chamfer', depth },
+      machine: router,
+    })
+    const fzOf = (i: CuttingInput) => shipped(i).display.unwrap().fz
+    const floorStep = (i: CuttingInput) =>
+      shipped(i)
+        .feedRate.unwrap()
+        .derivation.find((d) => d.step === 'chipFloor')
+    /** The chip load scaled by De alone, at the hobby position (0.25 router, 0.1 metal). */
+    const scaled = (min: number, max: number, pos: number, De: number) =>
+      ((min + pos * (max - min)) * De) / 3.175
+
+    it('the reviewed engraving: 30°, 0.2 mm in aluminium: what the point holds, no F13.8', () => {
+      const i = input('30', 0.2)
+      const s = shipped(i)
+      expect(codes(s)).not.toContain('feeds.rubbing')
+      const fz = fzOf(i)
+      expect(fz).toBeGreaterThan(RUBBING_CHIP)
+      expect(fz).toBeLessThan(CHIP_FLOOR)
+      expect(value(s.feedRate)).toBeCloseTo(29_300 * fz, 6)
+      expect(value(s.feedRate)).toBeGreaterThan(270)
+      expect(value(s.feedRate)).toBeLessThan(290)
+      // bending at the face: kc · fz · depth² / 2 / W, under 2500 N/mm²
+      const W = (Math.PI * (0.4 * Math.tan(Math.PI / 12)) ** 3) / 32
+      const kc = 682.5 * (0.3048 / CHIP_FLOOR) ** 0.19
+      const stress = (kc * fz * 0.2 ** 2) / 2 / W
+      expect(stress).toBeGreaterThan(1990)
+      expect(stress).toBeLessThan(2500)
+      expect(floorStep(i)!.inputs).toMatchObject({ floor: CHIP_FLOOR })
+      // the recommended values pass the final check, rounded to whole mm/min too
+      expect(checkCutting(i, { n: 29_300, vf: value(s.feedRate) })).toEqual([])
+      expect(checkCutting(i, { n: 29_300, vf: Math.round(value(s.feedRate)) })).toEqual([])
+    })
+
+    it('rubbing fires: the old feed, half the chip, and a point too thin for a proper chip', () => {
+      const i = input('30', 0.2)
+      const found = (vf: number) => checkCutting(i, { n: 29_300, vf }).map((w) => w.code)
+      expect(found(13.8)).toEqual(['feeds.rubbing'])
+      expect(found(140)).toEqual(['feeds.rubbing'])
+      expect(found(900)).toEqual(['feeds.chipLoadHigh'])
+      const thin = input('15', 0.5)
+      const s = shipped(thin)
+      expect(codes(s)).toContain('feeds.rubbing')
+      const own = checkCutting(thin, { n: 29_300, vf: value(s.feedRate) })
+      expect(own.map((w) => [w.code, w.params['minimum']])).toEqual([
+        ['feeds.rubbing', RUBBING_CHIP],
+      ])
+    })
+
+    it('small chamfers in aluminium get the floor; from De 2.5 mm nothing changes', () => {
+      const small = fzOf(input('90', 0.5))
+      expect(small).toBeCloseTo(CHIP_FLOOR * 1.1, 9)
+      for (const depth of [1.26, 1.5, 2, 3]) {
+        const i = input('90', depth)
+        expect(floorStep(i)).toBeUndefined()
+        if (2 * depth < 3.175)
+          expect(fzOf(i)).toBeCloseTo(scaled(0.0127, 0.0254, 0.1, 2 * depth), 9)
+      }
+      // steel: never above the chart's own 1/8" minimum
+      expect(fzOf(input('90', 0.5, 'steel'))).toBeLessThan(CHIP_FLOOR)
+      expect(codes(shipped(input('90', 0.5, 'steel')))).not.toContain('feeds.rubbing')
+    })
+
+    it.each(['softwood', 'hardwood', 'sheetGood', 'plastic'] as const)(
+      '%s: never a lower feed than the scaled one, V-carving unchanged, no rubbing of its own',
+      (materialClass) => {
+        const chart = MATERIAL_DATA.find((r) => r.materialClass === materialClass)!
+        const band = chart.bands.find((b) => b.maxDiameter === 6)!.fz!
+        for (const angle of [15, 30, 60, 90])
+          for (const depth of [0.1, 0.2, 0.5, 1, 2, 3]) {
+            const De = 2 * depth * Math.tan((angle * Math.PI) / 360)
+            if (De >= 3.175) continue
+            const i = input(String(angle), depth, materialClass)
+            const was = scaled(band.min, band.max, 0.25, De)
+            const fz = fzOf(i)
+            expect(fz, `${angle}° ${depth}`).toBeGreaterThanOrEqual(was * (1 - 1e-9))
+            if (De > 0.7) expect(fz, `${angle}° ${depth}`).toBeCloseTo(was, 9)
+            expect(codes(shipped(i))).not.toContain('feeds.rubbing')
+          }
+      },
+    )
   })
 
   it('chamfer engagement needs a chamfer mill, and a chamfer mill a chamfer engagement', () => {
