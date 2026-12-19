@@ -1,7 +1,7 @@
 // The three.js scene inside the viewport canvas: part mesh coloured per surface, feature edges,
 // selection outline, stock outline, grid, axes, lights and camera controls. Everything it shows
 // comes from props; it computes no geometry (ADR 0010). Doc: docs/conventions/ui.md#selection-and-picking
-import { CameraControls, CameraControlsImpl, Line } from '@react-three/drei'
+import { CameraControls, CameraControlsImpl } from '@react-three/drei'
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, type Ref } from 'react'
 import { FramePace } from './frame-pace'
@@ -53,6 +53,7 @@ import { SplitLayer, type SplitOverlay } from './SplitLayer'
 import { ConstructionLayer, type ConstructionOverlay } from './ConstructionLayer'
 import { PlaneLayer, type PlaneView } from './PlaneLayer'
 import { EdgePick3d, type LoopPickView } from './EdgePick3d'
+import { Line } from './Line'
 
 export interface SceneProps {
   /** DF228 RL1: the frame loop is paused (Run's maximised dock covers the view). */

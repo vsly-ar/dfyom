@@ -7,13 +7,13 @@
 // stays visible over the part and in a pocket.
 // Meshes and rings are built per shape (`tool-mesh.ts`): a move only changes the groups' positions.
 // Doc: docs/conventions/ui.md#tool-shape-df614-df615, #tool-projection-df672
-import { Line } from '@react-three/drei'
 import { useMemo } from 'react'
 import { Color, SRGBColorSpace } from 'three'
 import type { ToolShape } from '../../../core/library/tool-shape'
 import { mix, type Palette, type Rgb } from './colours'
 import { toolMeshes } from './tool-mesh'
 import { projectionRings, ringDash, ringPoints } from './tool-projection'
+import { Line } from './Line'
 
 /** How far the shank fades from `--vp-tool` towards the background (steel grey, shading reads). */
 export const SHANK_MIX = 0.3

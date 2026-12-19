@@ -4,7 +4,7 @@
 // labelled, at the frame origin) and the anchor marker (an amber ring with ticks in the face
 // plane). They draw what they are given; positions come from the pure modules (mesh.ts) and the
 // caller. Doc: docs/conventions/ui.md#design-and-plan-controls-v02
-import { Html, Line } from '@react-three/drei'
+import { Html } from '@react-three/drei'
 import { useFrame, useThree } from '@react-three/fiber'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Color, Quaternion, SRGBColorSpace, Vector3 } from 'three'
@@ -12,6 +12,7 @@ import type { Palette, Rgb } from './colours'
 import { frameAxisLabel } from './frame-axis-label'
 import type { SurfaceGlyph, Vec3 } from './mesh'
 import styles from './Viewport.module.css'
+import { Line } from './Line'
 
 const noRaycast = (): void => {}
 

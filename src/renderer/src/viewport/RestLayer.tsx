@@ -4,11 +4,11 @@
 // `--vp-selected` fill at the roughing's lowest level with a hairline outline, never picked, no
 // depth write. Props only.
 // Doc: docs/modes/roughing.md#plan-viewport-rest-shading, docs/conventions/ui.md#plan-mode-task-37
-import { Line } from '@react-three/drei'
 import { useEffect, useMemo } from 'react'
 import { Color, DoubleSide, ShapeGeometry, SRGBColorSpace } from 'three'
 import type { Palette } from './colours'
 import { patchShapes, type ZRefPolygon } from './ZRefLayer'
+import { Line } from './Line'
 
 /** What the run layer shades for an operation after its roughing (`RunScene.rest`). */
 export interface RestOverlay {

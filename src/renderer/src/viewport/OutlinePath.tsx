@@ -6,11 +6,11 @@
 // where the job lands on the stock. Short vertical ticks at the corners tie the two together. A
 // new outline fades in (`--motion-fast`; none under reduced motion). Props only.
 // Doc: docs/modes/run-tool-setter-outline.md#ui-sketch-1
-import { Line } from '@react-three/drei'
 import { useFrame, useThree } from '@react-three/fiber'
 import { useEffect, useMemo, useRef } from 'react'
 import { Color, SRGBColorSpace, type Group, type Material, type Mesh } from 'three'
 import type { Palette } from './colours'
+import { Line } from './Line'
 
 /** What the run layer draws for the outline (`RunScene.outline`), in work coordinates (mm). */
 export interface OutlineOverlay {

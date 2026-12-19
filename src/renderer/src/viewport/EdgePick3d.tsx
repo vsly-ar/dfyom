@@ -8,7 +8,7 @@
 // side of a cut loop (`narrow`) is snapped to only while Alt is held (the whole loop otherwise) and
 // drawn only picked or hovered.
 // Doc: docs/conventions/ui.md#pick-edges-eb3
-import { Html, Line } from '@react-three/drei'
+import { Html } from '@react-three/drei'
 import { useFrame, useThree } from '@react-three/fiber'
 import { loopStyle } from './edge-pick-style'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -26,6 +26,7 @@ import type { Palette, Rgb } from './colours'
 import { nearestLoop, type ScreenLoop, type ScreenPoint } from './loop-snap'
 import type { Vec3 } from './mesh'
 import styles from './Viewport.module.css'
+import { Line } from './Line'
 
 /** One loop Pick edges offers. */
 /**

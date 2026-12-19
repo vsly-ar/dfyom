@@ -4,7 +4,6 @@
 // `--vp-hover` (drawn with the ghost's matrix). Drawn over everything, never pickable; it fades
 // in like the ghost. The caller computes the geometry (ADR 0010).
 // Doc: docs/conventions/ui.md#reference-tools-df60
-import { Line } from '@react-three/drei'
 import { useFrame, useThree } from '@react-three/fiber'
 import { useEffect, useMemo, useRef } from 'react'
 import {
@@ -18,6 +17,7 @@ import {
 } from 'three'
 import type { Palette, Rgb } from './colours'
 import type { Vec3 } from './mesh'
+import { Line } from './Line'
 
 /** The overlay as the viewport draws it. */
 export interface ReferenceOverlayView {

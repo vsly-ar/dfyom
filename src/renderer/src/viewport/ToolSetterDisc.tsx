@@ -3,11 +3,12 @@
 // accent), its rim and, with a reference, a cross at the setter height where the bit touches; the
 // label "Tool setter" while hovered. No depth test on the rim, so it stays visible beside the
 // stock. Props only. Doc: docs/modes/run-tool-setter-outline.md#ui-sketch
-import { Html, Line } from '@react-three/drei'
+import { Html } from '@react-three/drei'
 import { useMemo, useState } from 'react'
 import { Color, DoubleSide, SRGBColorSpace } from 'three'
 import type { Palette } from './colours'
 import styles from './Viewport.module.css'
+import { Line } from './Line'
 
 type P3 = readonly [number, number, number]
 

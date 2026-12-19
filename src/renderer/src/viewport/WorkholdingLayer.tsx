@@ -19,7 +19,7 @@
 // (under 2 × margin) in `--warning`, at or within the margin in `--danger` (`close`, `colliding`).
 // Doc: docs/modes/workholding.md#toe-clamp-drag-x2-6, docs/conventions/ui.md#workholding,
 // docs/modes/run-workholding.md#scene
-import { Html, Line, type CameraControlsImpl } from '@react-three/drei'
+import { Html, type CameraControlsImpl } from '@react-three/drei'
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
@@ -36,6 +36,7 @@ import {
 } from 'three'
 import type { Palette, Rgb } from './colours'
 import styles from './Viewport.module.css'
+import { Line } from './Line'
 
 type P = readonly [number, number]
 

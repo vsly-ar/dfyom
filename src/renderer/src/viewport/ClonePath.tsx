@@ -10,7 +10,7 @@
 // is focused) with its label chip ("Mirror · stock centre") at the far end. Everything comes from
 // props (`clonePathOverlay`).
 // Doc: docs/conventions/ui.md#clone-path-in-the-viewport, docs/modes/clones-mirror.md#ui
-import { Html, Line } from '@react-three/drei'
+import { Html } from '@react-three/drei'
 import { useFrame, useThree } from '@react-three/fiber'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Color, SRGBColorSpace, Vector3 } from 'three'
@@ -18,6 +18,7 @@ import type { Palette, Rgb } from './colours'
 import { chipsShown, type ClonePathOverlay } from './clone-path'
 import { OverlayTip } from './OverlayTip'
 import styles from './Viewport.module.css'
+import { Line } from './Line'
 
 const noRaycast = (): void => {}
 

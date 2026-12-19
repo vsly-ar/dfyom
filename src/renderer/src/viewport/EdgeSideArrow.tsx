@@ -5,13 +5,14 @@
 // pointer passes to the canvas) named "<side> stays", pressed for the kept side; Enter or Space
 // picks it. Locked (a Clones instance): the arrow only. Positions come from `edge-side.ts`.
 // Doc: docs/conventions/ui.md#chamfer-inspector, docs/modes/engraved-patterns.md#implementation-sl3sl4
-import { Html, Line } from '@react-three/drei'
+import { Html } from '@react-three/drei'
 import { useThree, type ThreeEvent } from '@react-three/fiber'
 import { useEffect, useMemo, useState } from 'react'
 import { BufferAttribute, BufferGeometry, Color, DoubleSide, SRGBColorSpace } from 'three'
 import type { Palette, Rgb } from './colours'
 import type { Vec3 } from './mesh'
 import styles from './Viewport.module.css'
+import { Line } from './Line'
 
 export type EdgeSideKey = 'left' | 'right'
 
