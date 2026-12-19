@@ -71,8 +71,9 @@ export function DeviationPanel({
   const [, select] = usePlanSelection()
   const basis = useDeviationBasis(plan.id)
   const partId = plan.design.partId
+  // PF6: a plan of several parts is not compared with a reference (hardening DF929)
   const references = Object.values(doc.references)
-    .filter((r) => r.partId === partId)
+    .filter((r) => r.partId === partId && plan.design.parts === undefined)
     .sort((a, b) => a.name.localeCompare(b.name))
   const [referenceId, setReferenceId] = useState<string | undefined>(undefined)
   const [threshold, setThreshold] = useState(DEVIATION_THRESHOLD_MM)

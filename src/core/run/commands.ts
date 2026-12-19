@@ -315,7 +315,7 @@ export const runConnectionOpen = defineCommand({
   kind: 'effect',
   name: 'run.connection.open',
   summary:
-    "Connect to the virtual machine emulating the plan's machine copy (planId) or a library machine (machineId, no plan needed). target 'serial' (real GRBL on path): user, in the app only.",
+    "Connect to the virtual machine of the plan's machine copy (planId) or a library machine (machineId, no plan needed). target 'serial' (real GRBL on path): user, in the app only.",
   title: (a) =>
     (a as { target?: string }).target === 'serial'
       ? 'Connect to the machine'
@@ -538,7 +538,7 @@ export const runMachineResetUnlock = defineCommand({
   kind: 'effect',
   name: 'run.machine.resetUnlock',
   summary:
-    'After a hard or soft limit alarm: reset the controller if it still waits for one, then unlock ($X). Moves nothing; after a hard limit homed stays but unverified (home before a run).',
+    'After a hard or soft limit alarm: reset the controller if it still waits for one, then unlock ($X). Moves nothing; after a hard limit, homed but unverified (home before a run).',
   title: () => 'Reset and unlock',
   machine: true,
   args: Empty,
@@ -555,7 +555,7 @@ export const runMachineBackOff = defineCommand({
   kind: 'job',
   name: 'run.machine.backOff',
   summary:
-    "After a jog's hard limit (ALARM:1): reset if needed, unlock ($X), jog distance mm off the switch against the last jog, slowly. Homed stays but unverified: home before a run.",
+    "After a jog's hard limit (ALARM:1): reset if needed, unlock ($X), jog distance mm off the switch against the last jog, slowly. Homed but unverified: home before a run.",
   title: () => 'Unlock and back off',
   machine: true,
   pause: {
@@ -1349,7 +1349,7 @@ export const runMachineProbeZ = defineCommand({
   kind: 'job',
   name: 'run.machine.probeZ',
   summary:
-    'Touch plate: probe Z down (G38.2 seek, back off, slow G38.2), set G54 Z so plate top = plateThickness, retract. From any height: homed, the seek may reach Z travel bottom (or 1 mm above a known bed). Idle or at a tool change; a miss is ALARM:5.',
+    'Touch plate: probe Z down (G38.2 seek, back off, slow G38.2), set G54 Z so plate top = plateThickness, retract. Homed: the seek may reach Z travel bottom (or 1 mm above a known bed). Idle or at a tool change; a miss is ALARM:5.',
   title: () => 'Probe Z',
   machine: true,
   // job.pause is a feed hold, paused once the controller reports Hold:0 (DF82)

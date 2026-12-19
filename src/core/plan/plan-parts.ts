@@ -1,0 +1,464 @@
+/**
+ * Plans of several parts (stock and part PF6): the parts on one shared stock planned together, as
+ * one workpiece. The plan keeps one part, as every plan does: the **merged part**, every planned
+ * part's operations in stock coordinates (the workpiece view, workpiece.ts), so setups, order,
+ * tools, the stock model, the toolpaths and the export work on it unchanged and share tools and
+ * setups across the parts. Each part's own copy as taken stays beside it (`design.parts`), for its
+ * frame, its name and its cut marks.
+ *
+ * Ids: the first part keeps its ids; part `i` (from 0) adds `i × PART_ID_STEP` to the number of
+ * every id it owns (operations, features, shapes, planes: `pocket1` → `pocket10001`), everywhere
+ * the id appears (references, roles, lists), so the merged part's ids are unique and stable while
+ * the parts keep their order. Names say their part ("Pocket 1 · Lid").
+ *
+ * The parts on the stock left out of a plan (`design.others`) keep their frames as keep-outs.
+ * Doc: docs/plans/proposal-stock-and-part.md#implementation-pf6
+ */
+import { Err, fail, Ok, collect, type AppResult } from '../../shared/result'
+import { cutChangedUnits } from '../design/already-cut'
+import { enabledPart } from '../design/disabled'
+import { baseOf, snapshotFromRecord } from '../design/frozen-memo'
+import { frameFromDTO, operationToDTO, partFromDTO, type PartFrame } from '../design/operation'
+import type { CutMarkDTO, PartDTO, PartFrameDTO } from '../design/part.dto'
+import { partsOnWorkpiece } from '../design/shared-stock'
+import { workpiecePart } from '../design/workpiece'
+import { NAME_MAX } from '../library/item'
+import { Stock } from '../library/stock'
+import type { ProjectDoc } from '../project/document'
+import type { PlanDTO, PlanOtherPartDTO, PlanPartDTO } from './plan.dto'
+import { sameValue } from './same-value'
+
+/** What part `i` adds to the number of each id it owns. */
+export const PART_ID_STEP = 10000
+
+/** The parts a plan cuts, in its order: its `design.parts`, else its one part. */
+export function planPartIds(plan: Pick<PlanDTO, 'design'>): string[] {
+  return plan.design.parts?.map((p) => p.id) ?? [plan.design.partId]
+}
+
+/** Whether `plan` cuts part `partId`. */
+export const plansPart = (plan: Pick<PlanDTO, 'design'>, partId: string): boolean =>
+  planPartIds(plan).includes(partId)
+
+/** The leading number of an id (`pocket10002_rough` → 10002); undefined for none. */
+function idNumber(id: string): number | undefined {
+  const m = /^[a-z][a-zA-Z]*([1-9]\d*)/.exec(id)
+  return m === null ? undefined : Number(m[1])
+}
+
+/**
+ * The index (in `design.parts`) of the part a merged id belongs to: its leading number over
+ * `PART_ID_STEP` (a plan's own derived ids, `<op>_rough`, `<op>_skin`, go with their operation).
+ */
+export function partIndexOf(id: string): number {
+  const n = idNumber(id)
+  return n === undefined ? 0 : Math.floor(n / PART_ID_STEP)
+}
+
+/** The part (its id) of design operation `id` of `plan`'s part; the plan's part for one part. */
+export function partOfOperation(plan: Pick<PlanDTO, 'design'>, id: string): string {
+  const parts = plan.design.parts
+  if (parts === undefined) return plan.design.partId
+  return parts[partIndexOf(id)]?.id ?? plan.design.partId
+}
+
+/** Keys whose values are no ids (texts, dates, hashes, library and snapshot ids). */
+const NOT_IDS = new Set([
+  'name',
+  'notes',
+  'text',
+  'font',
+  'at',
+  'fingerprint',
+  'context',
+  'snapshotId',
+  'libraryItemId',
+  'stock',
+  'workpiece',
+])
+
+/** The ids part `dto` owns, by their leading token (prefix and number). */
+function ownedIds(dto: PartDTO): Set<string> {
+  const out = new Set<string>()
+  const add = (id: string) => {
+    const m = /^[a-z][a-zA-Z]*[1-9]\d*/.exec(id)
+    if (m !== null) out.add(m[0])
+  }
+  for (const o of dto.operations) add(o.id)
+  for (const f of dto.features ?? []) add(f.id)
+  for (const s of dto.shapes ?? []) add(s.id)
+  for (const p of dto.planes ?? []) add(p.id)
+  return out
+}
+
+/** Whether every id `dto` owns has a number below `PART_ID_STEP` (the renaming stays unique). */
+function idsInRange(dto: PartDTO): boolean {
+  return [...ownedIds(dto)].every((id) => (idNumber(id) ?? 0) < PART_ID_STEP)
+}
+
+/** A token renamer: every owned id in a text, wherever it stands (`clones1_3_pocket2`). */
+function renamer(owned: ReadonlySet<string>, offset: number): (text: string) => string {
+  const token = /(?<![A-Za-z0-9])([a-z][a-zA-Z]*)([1-9]\d*)(?![a-z0-9])/g
+  return (text) =>
+    text.replace(token, (whole, prefix: string, n: string) =>
+      owned.has(whole) ? `${prefix}${Number(n) + offset}` : whole,
+    )
+}
+
+function renameValue(value: unknown, rename: (t: string) => string, key?: string): unknown {
+  if (typeof value === 'string')
+    return key !== undefined && NOT_IDS.has(key) ? value : rename(value)
+  if (Array.isArray(value)) return value.map((v) => renameValue(v, rename, key))
+  if (typeof value !== 'object' || value === null) return value
+  // quantities and numbers carry no ids
+  const out: Record<string, unknown> = {}
+  for (const [k, v] of Object.entries(value)) out[k] = renameValue(v, rename, k)
+  return out
+}
+
+/** `dto`'s ids moved by `offset` (part `i`'s: `i × PART_ID_STEP`); `dto` itself for 0. */
+export function renamePartIds(dto: PartDTO, offset: number): PartDTO {
+  if (offset === 0) return dto
+  const rename = renamer(ownedIds(dto), offset)
+  const marks =
+    dto.alreadyCutMarks === undefined
+      ? undefined
+      : Object.fromEntries(
+          Object.entries(dto.alreadyCutMarks).map(([id, m]) => [
+            rename(id),
+            renameValue(m, rename) as CutMarkDTO,
+          ]),
+        )
+  return {
+    ...dto,
+    operations: renameValue(dto.operations, rename) as PartDTO['operations'],
+    ...(dto.features === undefined
+      ? {}
+      : { features: renameValue(dto.features, rename) as NonNullable<PartDTO['features']> }),
+    ...(dto.shapes === undefined
+      ? {}
+      : { shapes: renameValue(dto.shapes, rename) as NonNullable<PartDTO['shapes']> }),
+    ...(dto.planes === undefined
+      ? {}
+      : { planes: renameValue(dto.planes, rename) as NonNullable<PartDTO['planes']> }),
+    ...(dto.disabled === undefined ? {} : { disabled: dto.disabled.map(rename) }),
+    ...(dto.alreadyCut === undefined ? {} : { alreadyCut: dto.alreadyCut.map(rename) }),
+    ...(marks === undefined ? {} : { alreadyCutMarks: marks }),
+  }
+}
+
+/**
+ * `dto`'s operations in stock coordinates (the workpiece view, workpiece.ts), without its frame:
+ * an operation the frame does not move keeps its record. `dto` itself without a frame.
+ */
+export function toStockCoordinates(dto: PartDTO, stock: Stock): AppResult<PartDTO> {
+  if (dto.frame === undefined) return Ok(dto)
+  const part = partFromDTO(dto)
+  if (part.isErr()) return Err(part.unwrapErr())
+  const view = workpiecePart(part.unwrap(), stock)
+  const { frame: _frame, ...rest } = dto
+  return Ok({
+    ...rest,
+    operations: dto.operations.map((o, i) => {
+      const moved = view.operations[i]
+      return moved === undefined || moved === part.unwrap().operations[i]
+        ? o
+        : operationToDTO(moved)
+    }),
+  })
+}
+
+/** `name · part`, within the name limit. */
+function partName(name: string, part: string): string {
+  const full = `${name} · ${part}`
+  return full.length <= NAME_MAX ? full : `${full.slice(0, NAME_MAX - 1)}…`
+}
+
+/**
+ * The marks of a part in a plan of several parts: plain marks (by hand, its skins as they stand).
+ * A run mark's fingerprint and as-cut geometry are in the part's own frame and ids, so they do
+ * not carry over; a unit a run cut and that changed since (`cutChangedUnits`) is left out of the
+ * list: the plan cuts it again in full (as an unmarked run's; it cuts air where it was cut).
+ */
+function plainMarks(dto: PartDTO): Pick<PartDTO, 'alreadyCut' | 'alreadyCutMarks'> {
+  if (dto.alreadyCut === undefined) return {}
+  const changed = cutChangedUnits(dto)
+  const list = dto.alreadyCut.filter((id) => !changed.has(id))
+  const marks: Record<string, CutMarkDTO> = {}
+  for (const id of list) {
+    const m = dto.alreadyCutMarks?.[id]
+    marks[id] = {
+      by: 'hand',
+      at: m?.at ?? '',
+      ...(m?.toSkin === undefined ? {} : { toSkin: m.toSkin }),
+    }
+  }
+  return list.length === 0 ? {} : { alreadyCut: list, alreadyCutMarks: marks }
+}
+
+/**
+ * The merged part of `parts` (each its enabled copy as taken, in the plan's order) on `stock`:
+ * every part's operations in stock coordinates and with its ids moved (`renamePartIds`), in part
+ * order; names say their part; the first part's id, stock and general tolerance (a part with
+ * another one gives it to its operations without their own).
+ */
+export function mergeParts(parts: readonly PartDTO[], stock: Stock): AppResult<PartDTO> {
+  const first = parts[0]
+  if (first === undefined) return fail('internal.unexpected', 'no part to merge', {})
+  const moved = collect(
+    parts.map((p, i) =>
+      toStockCoordinates(withPlainMarks(p), stock).map((s) => renamePartIds(s, i * PART_ID_STEP)),
+    ),
+  )
+  if (moved.isErr()) return Err(moved.unwrapErr())
+  const all = moved.unwrap()
+  const tolerance = first.generalTolerance
+  const operations = all.flatMap((p, i) =>
+    p.operations.map((o) => ({
+      ...o,
+      name: partName(o.name, parts[i]!.name),
+      ...(o.generalTolerance === undefined && !sameValue(p.generalTolerance, tolerance)
+        ? { generalTolerance: p.generalTolerance ?? {} }
+        : {}),
+    })),
+  )
+  const features = all.flatMap((p, i) =>
+    (p.features ?? []).map((f) => ({ ...f, name: partName(f.name, parts[i]!.name) })),
+  )
+  const shapes = all.flatMap((p) => p.shapes ?? [])
+  const planes = all.flatMap((p) => p.planes ?? [])
+  const alreadyCut = all.flatMap((p) => p.alreadyCut ?? [])
+  const marks = Object.assign({}, ...all.map((p) => p.alreadyCutMarks ?? {})) as Record<
+    string,
+    CutMarkDTO
+  >
+  const name = parts.map((p) => p.name).join(', ')
+  const out: PartDTO = {
+    id: first.id,
+    name: name.length <= NAME_MAX ? name : `${name.slice(0, NAME_MAX - 1)}…`,
+    stock: first.stock,
+    ...(first.workpiece === undefined ? {} : { workpiece: first.workpiece }),
+    ...(tolerance === undefined ? {} : { generalTolerance: tolerance }),
+    ...(shapes.length === 0 ? {} : { shapes }),
+    ...(planes.length === 0 ? {} : { planes }),
+    ...(features.length === 0 ? {} : { features }),
+    ...(alreadyCut.length === 0 ? {} : { alreadyCut, alreadyCutMarks: marks }),
+    operations,
+  }
+  return Ok(out)
+}
+
+/** `p` with its marks as plain marks (`plainMarks`). */
+function withPlainMarks(p: PartDTO): PartDTO {
+  const { alreadyCut: _a, alreadyCutMarks: _m, ...rest } = p
+  return { ...rest, ...plainMarks(p) }
+}
+
+/** The block stock of `dto` in `doc` (its snapshot), or `input.malformed`. */
+export function partStock(doc: ProjectDoc, dto: PartDTO, where: string): AppResult<Stock> {
+  const snap = Object.hasOwn(doc.snapshots, dto.stock)
+    ? baseOf(doc.snapshots[dto.stock])
+    : undefined
+  if (snap === undefined || snap.kind !== 'stock')
+    return fail('input.malformed', `stock snapshot ${dto.stock} of part ${dto.id} is missing`, {
+      where,
+      data: { partId: dto.id, snapshotId: dto.stock },
+    })
+  return snapshotFromRecord(snap).andThen((s) =>
+    s.values instanceof Stock
+      ? Ok(s.values)
+      : fail('input.malformed', 'part stock is not a stock snapshot', { where }),
+  )
+}
+
+/** Refusal of a plan of parts that are not all on one shared stock, or unknown. */
+function refuse(rule: string, message: string, where: string): AppResult<never> {
+  return fail('input.malformed', message, {
+    issues: [{ path: ['parts'], rule, message }],
+    where,
+  })
+}
+
+/**
+ * The parts a new plan of `partId` cuts (PF6, PFQ7 (a)): `parts` given, those (with `partId`
+ * first unless it is not among them: then their order); absent or `'all'`, every part on
+ * `partId`'s shared stock, `partId` first (just `partId` on its own stock). Refused: an unknown part
+ * (`unknownPart`), a part on another stock (`otherStock`), a repeated one (`repeated`).
+ */
+export function partsToPlan(
+  doc: ProjectDoc,
+  partId: string,
+  parts: 'all' | readonly string[] | undefined,
+  where: string,
+): AppResult<string[]> {
+  const part = Object.hasOwn(doc.parts, partId) ? doc.parts[partId] : undefined
+  if (part === undefined)
+    return fail('input.malformed', `part ${partId} does not exist`, {
+      issues: [{ path: ['partId'], rule: 'unknownPart', message: 'no such part' }],
+      where,
+    })
+  const onStock =
+    part.workpiece === undefined ? [partId] : partsOnWorkpiece(doc, part.workpiece).map((p) => p.id)
+  if (parts === undefined || parts === 'all')
+    return Ok([partId, ...onStock.filter((id) => id !== partId)])
+  if (parts.length === 0) return Ok([partId])
+  if (new Set(parts).size !== parts.length)
+    return refuse('repeated', 'a part is listed twice', where)
+  for (const id of parts) {
+    if (!Object.hasOwn(doc.parts, id))
+      return refuse('unknownPart', `part ${id} does not exist`, where)
+    if (!onStock.includes(id))
+      return refuse('otherStock', `${id} is not on the stock of ${partId}`, where)
+  }
+  return Ok(parts.includes(partId) ? [partId, ...parts.filter((id) => id !== partId)] : [...parts])
+}
+
+/** The other parts on the shared stock of `partIds` (none on an own stock): keep-outs. */
+export function otherParts(doc: ProjectDoc, partIds: readonly string[]): PlanOtherPartDTO[] {
+  const first = Object.hasOwn(doc.parts, partIds[0] ?? '') ? doc.parts[partIds[0]!] : undefined
+  if (first?.workpiece === undefined) return []
+  return partsOnWorkpiece(doc, first.workpiece)
+    .filter((p) => !partIds.includes(p.id))
+    .map((p) => ({
+      id: p.id,
+      name: p.name,
+      ...(p.frame === undefined ? {} : { frame: copy(p.frame) }),
+    }))
+}
+
+const copy = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T
+
+/**
+ * The enabled copies of `partIds` and their merged part (`mergeParts`), as a plan takes them.
+ * Refused: a part with an id numbered `PART_ID_STEP` or more (`idRange`).
+ */
+export function takeParts(
+  doc: ProjectDoc,
+  partIds: readonly string[],
+  where: string,
+): AppResult<{ parts: PlanPartDTO[]; merged: PartDTO }> {
+  const records: PartDTO[] = []
+  for (const id of partIds) {
+    const r = Object.hasOwn(doc.parts, id) ? doc.parts[id] : undefined
+    if (r === undefined)
+      return fail('input.malformed', `part ${id} does not exist`, {
+        issues: [{ path: ['partId'], rule: 'unknownPart', message: 'no such part' }],
+        where,
+      })
+    const enabled = copy(enabledPart(r))
+    if (!idsInRange(enabled))
+      return refuse('idRange', `${r.name} has an id numbered ${PART_ID_STEP} or more`, where)
+    records.push(enabled)
+  }
+  const stock = partStock(doc, records[0]!, where)
+  if (stock.isErr()) return Err(stock.unwrapErr())
+  return mergeParts(records, stock.unwrap()).map((merged) => ({
+    parts: records.map((taken) => ({ id: taken.id, taken })),
+    merged,
+  }))
+}
+
+/** Memo of `currentMerged`: per plan record, the part records and stock it was built from. */
+const mergedMemo = new WeakMap<
+  object,
+  { readonly inputs: readonly unknown[]; readonly out: PartDTO | undefined }
+>()
+
+/**
+ * The merged part of a plan of several parts as the current design gives it (as `takeParts`
+ * would take it now): undefined when a planned part is gone or does not load.
+ */
+export function currentMerged(plan: Pick<PlanDTO, 'design'>, doc: ProjectDoc): PartDTO | undefined {
+  const ids = planPartIds(plan)
+  const records = ids.map((id) => (Object.hasOwn(doc.parts, id) ? doc.parts[id] : undefined))
+  if (records.some((r) => r === undefined)) return undefined
+  const stockId = records[0]!.stock
+  const inputs = [...records, Object.hasOwn(doc.snapshots, stockId) ? doc.snapshots[stockId] : 0]
+  const known = mergedMemo.get(plan.design)
+  if (
+    known !== undefined &&
+    known.inputs.length === inputs.length &&
+    known.inputs.every((v, i) => v === inputs[i])
+  )
+    return known.out
+  const taken = takeParts(doc, ids, 'currentMerged')
+  const out = taken.isOk() ? taken.unwrap().merged : undefined
+  mergedMemo.set(plan.design, { inputs, out })
+  return out
+}
+
+/** A planned part as a loaded plan sees it: its id, name and frame (absent = the whole stock). */
+export interface PlanPartFrame {
+  readonly id: string
+  readonly name: string
+  readonly frame?: PartFrame
+}
+
+/** Frames of the parts a plan cuts (several) and of those it leaves out on the stock. */
+export function planPartFrames(plan: Pick<PlanDTO, 'design'>): AppResult<{
+  readonly parts?: readonly PlanPartFrame[]
+  readonly others?: readonly PlanPartFrame[]
+}> {
+  const load = (id: string, name: string, dto: PartFrameDTO | undefined) =>
+    frameFromDTO(dto).map((frame): PlanPartFrame => ({
+      id,
+      name,
+      ...(frame === undefined ? {} : { frame }),
+    }))
+  const parts = collect(
+    (plan.design.parts ?? []).map((p) => load(p.id, p.taken.name, p.taken.frame)),
+  )
+  if (parts.isErr()) return Err(parts.unwrapErr())
+  const others = collect((plan.design.others ?? []).map((p) => load(p.id, p.name, p.frame)))
+  if (others.isErr()) return Err(others.unwrapErr())
+  return Ok({
+    ...(plan.design.parts === undefined ? {} : { parts: parts.unwrap() }),
+    ...(plan.design.others === undefined ? {} : { others: others.unwrap() }),
+  })
+}
+
+/**
+ * The plan's design records as they are now, raw (switched-off items in), with the plan's ids:
+ * the one part's record, or each planned part's moved by its ids (`renamePartIds`); positions are
+ * not moved (for ids and lists only). Empty when the part is gone.
+ */
+export function designRecords(plan: Pick<PlanDTO, 'design'>, doc: ProjectDoc): PartDTO[] {
+  return planPartIds(plan).flatMap((id, i) => {
+    const r = Object.hasOwn(doc.parts, id) ? doc.parts[id] : undefined
+    if (r === undefined) return []
+    return [plan.design.parts === undefined ? r : renamePartIds(r, i * PART_ID_STEP)]
+  })
+}
+
+/** Whether the parts left out on the stock (`design.others`) differ from the design's now. */
+export function othersChanged(plan: Pick<PlanDTO, 'design'>, doc: ProjectDoc): boolean {
+  if (!planPartIds(plan).every((id) => Object.hasOwn(doc.parts, id))) return false
+  return !sameValue(plan.design.others ?? [], otherParts(doc, planPartIds(plan)))
+}
+
+/**
+ * Whether a design change of part `partId` concerns `plan`: one of its parts, or (PF6) a part on
+ * its shared stock (its frame is a keep-out, or it joins the stock).
+ */
+export function planFollowsPart(
+  plan: Pick<PlanDTO, 'design'>,
+  doc: Pick<ProjectDoc, 'parts'>,
+  partId: string,
+): boolean {
+  if (plansPart(plan, partId)) return true
+  if (plan.design.others?.some((o) => o.id === partId) === true) return true
+  const own = Object.hasOwn(doc.parts, plan.design.partId)
+    ? doc.parts[plan.design.partId]
+    : undefined
+  const other = Object.hasOwn(doc.parts, partId) ? doc.parts[partId] : undefined
+  return own?.workpiece !== undefined && own.workpiece === other?.workpiece
+}
+
+/** PF6: the parts each plan operation of a plan of several parts cuts, by plan operation id. */
+export function operationParts(plan: Pick<PlanDTO, 'design' | 'setups'>): Record<string, string[]> {
+  const out: Record<string, string[]> = {}
+  for (const s of plan.setups)
+    for (const o of s.operations)
+      out[o.id] = [...new Set(o.designOperationIds.map((id) => partOfOperation(plan, id)))]
+  return out
+}

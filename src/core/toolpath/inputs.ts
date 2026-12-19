@@ -443,10 +443,16 @@ function requestOf(
   const waste =
     lifted === undefined
       ? frameWaste(
-          partFace(input.part.frame, input.stock, input.setup.direction),
+          // PF6: in a plan of several parts, the operation's own part's frame
+          partFace(input.partFrame ?? input.part.frame, input.stock, input.setup.direction),
           input.setup.direction,
           byId.values(),
           partStock,
+          // PF6 (DF917): the other parts' frames on the stock, kept out of
+          (input.otherFrames ?? []).flatMap((f) => {
+            const r = partFace(f, input.stock, input.setup.direction)
+            return r === undefined ? [] : [r]
+          }),
         )
       : undefined
   const ctx: RequestContext = {

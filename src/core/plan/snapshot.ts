@@ -3,7 +3,7 @@
  * the stale indicators of operations and library copies (derived, never stored).
  * Doc: docs/modes/plan-v0.1.md#plans-are-snapshots
  */
-import { fail, Ok, type AppResult } from '../../shared/result'
+import { Err, fail, Ok, type AppResult } from '../../shared/result'
 import { disabledState, enabledPart } from '../design/disabled'
 import { placedShapeIds } from '../design/operation'
 import type { PartDTO } from '../design/part.dto'
@@ -24,6 +24,7 @@ import type { DesignSnapshotDTO, PlanDTO, PlanStatus } from './plan.dto'
 import { sameDesignToolField } from './design-tool'
 import { partStockChanged, stockDifference, type StockDifference } from './stock-copy'
 import { libraryUpdateBlocker, rebuildBlocker, sameValue } from './validity'
+import { currentMerged, designRecords, otherParts, othersChanged, takeParts } from './plan-parts'
 
 /** Hash of a part DTO (the design snapshot's `hash`). */
 export const hashPart = (part: PartDTO): string => hashJson(part)
@@ -58,10 +59,22 @@ export function takeDesignSnapshot(
   where: string,
   /** The plan's own disabled list (DF106): left out of `part`, kept in `taken`. */
   planDisabled: readonly string[] = [],
+  /**
+   * PF6: the parts planned together (`partId` first), absent or one = `partId` alone. Several:
+   * `taken` is their merged part (plan-parts.ts) and `parts` each one's copy.
+   */
+  partIds?: readonly string[],
 ): AppResult<{ design: DesignSnapshotDTO; stock: SnapshotDTO; tools: SnapshotDTO[] }> {
+  const several = partIds !== undefined && partIds.length > 1
   const record = Object.hasOwn(doc.parts, partId) ? doc.parts[partId] : undefined
   // DF106: the plan copies the enabled part; items disabled in the design are not in it
-  const part = record === undefined ? undefined : enabledPart(record)
+  const merged = several ? takeParts(doc, partIds, where) : undefined
+  if (merged?.isErr() === true) return Err(merged.unwrapErr())
+  const part = several
+    ? merged!.unwrap().merged
+    : record === undefined
+      ? undefined
+      : enabledPart(record)
   if (part === undefined)
     return fail('input.malformed', `part ${partId} does not exist`, {
       issues: [{ path: ['partId'], rule: 'unknownPart', message: 'no such part' }],
@@ -80,6 +93,8 @@ export function takeDesignSnapshot(
     const s = Object.hasOwn(doc.snapshots, id) ? doc.snapshots[id] : undefined
     return s?.kind === 'tool' ? [copy(s)] : []
   })
+  // PF6 (DF917): the parts on the stock left out keep their frames as keep-outs
+  const others = otherParts(doc, several ? partIds : [partId])
   return Ok({
     design: {
       partId,
@@ -91,6 +106,8 @@ export function takeDesignSnapshot(
       ...(doc.variables === undefined || doc.variables.length === 0
         ? {}
         : { variables: copy(doc.variables) }),
+      ...(several ? { parts: copy(merged!.unwrap().parts) } : {}),
+      ...(others.length === 0 ? {} : { others }),
     },
     stock: copy(stock),
     tools,
@@ -175,10 +192,12 @@ export function planStale(
   }
   const takenById = byId(plan.design.taken.operations)
   const nowById = byId(current?.operations)
-  const record = Object.hasOwn(doc.parts, plan.design.partId)
-    ? doc.parts[plan.design.partId]
-    : undefined
-  const offInDesign = record === undefined ? undefined : disabledState(record).operations
+  // PF6: a plan of several parts reads each part's record with the plan's ids
+  const records = designRecords(plan, doc)
+  const offInDesign =
+    records.length === 0
+      ? undefined
+      : new Set(records.flatMap((r) => [...disabledState(r).operations]))
   for (const op of plan.design.part.operations) {
     const taken = takenById.get(op.id)
     const now = nowById.get(op.id)
@@ -241,8 +260,13 @@ export function planStale(
               ),
           )
   // a new stock keeps its snapshot's id, so the part record alone does not show it (DF697)
+  // PF6 (DF917): the parts left out on the stock moved, so the keep-outs did
   const partChanged = [
-    ...new Set([...fields, ...(stock?.state === 'changed' ? ['stock'] : [])]),
+    ...new Set([
+      ...fields,
+      ...(stock?.state === 'changed' ? ['stock'] : []),
+      ...(current !== undefined && othersChanged(plan, doc) ? ['others'] : []),
+    ]),
   ].sort()
   const blocker =
     plan.status === 'draft' && designChanged(plan, doc)
@@ -330,7 +354,10 @@ function shapeChanged(
  */
 export function designChanged(plan: PlanDTO, doc: ProjectDoc): boolean {
   const part = designPart(plan, doc)
-  return part !== undefined && (!sameValue(plan.design.taken, part) || partStockChanged(plan, doc))
+  return (
+    part !== undefined &&
+    (!sameValue(plan.design.taken, part) || partStockChanged(plan, doc) || othersChanged(plan, doc))
+  )
 }
 
 /**
@@ -338,6 +365,8 @@ export function designChanged(plan: PlanDTO, doc: ProjectDoc): boolean {
  * in the design (DF106); undefined when the part is gone.
  */
 export function designPart(plan: PlanDTO, doc: ProjectDoc): PartDTO | undefined {
+  // PF6: a plan of several parts compares with their merged part as it would be taken now
+  if (plan.design.parts !== undefined) return currentMerged(plan, doc)
   const part = Object.hasOwn(doc.parts, plan.design.partId)
     ? doc.parts[plan.design.partId]
     : undefined

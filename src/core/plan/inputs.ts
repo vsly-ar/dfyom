@@ -16,6 +16,7 @@ import {
   roughingOwnerId,
   type Operation,
   type Part,
+  type PartFrame,
 } from '../design/operation'
 import { reliefsOf } from '../design/relief-tools'
 import { roughingSkin } from '../design/roughing'
@@ -45,7 +46,7 @@ import type { TiltTruth } from '../toolpath/tilt'
 import type { SlopeTruth } from '../toolpath/slope-truth'
 import { setupTilt } from './setup-frame'
 import { isLaserMark } from './aids'
-import { loadPlan, setupOf, type LoadedPlan } from './plan'
+import { loadPlan, operationFrames, setupOf, type LoadedPlan } from './plan'
 import {
   planMaterialBands,
   planRecesses,
@@ -199,6 +200,17 @@ export interface PlanOperationInput {
    * Doc: docs/modes/workholding.md#keep-out-in-toolpaths
    */
   readonly keepOut?: KeepOut
+  /**
+   * Stock and part PF6: in a plan of several parts (whose `part` has no frame), the frame of the
+   * part this operation belongs to: where its sides open into the waste (PF3). Absent = `part`'s.
+   * Doc: docs/plans/proposal-stock-and-part.md#implementation-pf6
+   */
+  readonly partFrame?: PartFrame
+  /**
+   * PF6 (DF917): the frames of the other parts on the shared stock (planned with it or left
+   * out): a facing's or pocket's reach into the waste keeps out of them. Absent = none.
+   */
+  readonly otherFrames?: readonly PartFrame[]
   /**
    * AC7b: an adaptive through outside roughing profile (`widens`): the setup's alignment aids as
    * capsules in the face frame, which its widened slot keeps out of (with `keepOut`, its setup's
@@ -509,11 +521,21 @@ export function planOperationInputs(
   // C4: except the as-cut operations of recut units (their removal shapes the toolpaths; only
   // when there are any, so every other plan keeps its hashes)
   const recut = recutAsCut(plan.dto.design.part)
+  // PF6: the frames of the parts planned together and of those left out (only when there are any,
+  // so every other plan keeps its hashes)
+  const frames =
+    plan.dto.design.parts === undefined && plan.dto.design.others === undefined
+      ? undefined
+      : {
+          parts: plan.dto.design.parts?.map((p) => p.taken.frame ?? null),
+          others: plan.dto.design.others,
+        }
   const part = hashJson({
     ...plan.dto.design.part,
     alreadyCut: undefined,
     alreadyCutMarks: undefined,
     ...(Object.keys(recut).length === 0 ? {} : { recut }),
+    ...(frames === undefined ? {} : { frames }),
   })
   // a relief's size comes from the tool of its own operation, whose other readers (a chamfer, a
   // pocket beside it) hash only their own: it joins every operation's key
@@ -661,6 +683,9 @@ export function planOperationInputs(
         : undefined
     const edgeSlot = e.kind === 'chamfer' ? wallSlot(plan, e.ops[0]) : undefined
     const bevelRough = e.kind === 'chamfer' ? bevelRoughOf(plan, op) : undefined
+    // PF6: its part's frame in a plan of several parts, the other parts' frames as keep-outs
+    const framed =
+      frames === undefined ? undefined : operationFrames(plan, op.designOperationIds[0] ?? '')
     const input: PlanOperationInput = {
       planId,
       planOperationId: op.id,
@@ -694,6 +719,10 @@ export function planOperationInputs(
       ...(planeFaced === undefined ? {} : { planeFaced }),
       ...(isCut(op) ? { cut: true as const } : {}),
       ...(keepOut === undefined ? {} : { keepOut }),
+      ...(plan.parts === undefined || framed?.frame === undefined
+        ? {}
+        : { partFrame: framed.frame }),
+      ...(framed === undefined || framed.others.length === 0 ? {} : { otherFrames: framed.others }),
       ...(widenAids === undefined || widenAids.length === 0 ? {} : { widenAids }),
       ...(aid === undefined ? {} : { aid }),
       ...(restAfter === undefined ? {} : { restAfter }),

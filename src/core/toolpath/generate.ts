@@ -607,7 +607,7 @@ export const toolpathGenerateJob = defineCommand({
       .boolean()
       .optional()
       .describe(
-        'Generate the operations without error findings and report the others skipped with their errors; default false fails the job on any error finding',
+        'Generate operations without error findings, report the others skipped with their errors; default false fails the job on any error finding',
       ),
   }),
   result: z.object({ operations: z.array(OperationOutcome) }),

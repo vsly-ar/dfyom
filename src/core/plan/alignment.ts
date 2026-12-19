@@ -90,6 +90,8 @@ export interface SetupAlignment {
   readonly zeroPoint?: string
   /** PF4: the part frame's corner the zero is on (`{ part, corner }`), if any. */
   readonly zeroPart?: PartCorner
+  /** PF6: the part whose corner it is (in a plan of several parts, one of them). */
+  readonly zeroPartId?: string
   readonly points: readonly AlignmentPosition[]
 }
 
@@ -101,14 +103,20 @@ export interface SetupAlignment {
  * Doc: docs/plans/proposal-stock-and-part.md#implementation-pf4
  */
 export function setupPartRect(
-  plan: Pick<LoadedPlan, 'part' | 'stock'>,
+  plan: Pick<LoadedPlan, 'part' | 'stock' | 'parts'>,
   setup: Pick<SetupDTO, 'direction' | 'rotation' | 'plane'>,
+  /** PF6: in a plan of several parts, the part whose frame it is (absent: the first). */
+  partId?: string,
 ): readonly [number, number, number, number] | undefined {
   const direction = setupDirection(setup)
   if (setup.plane !== undefined || (direction !== '+z' && direction !== '-z')) return undefined
   const stock = stockSize(plan)
   const face = localStock(direction, stock)
-  const r = partFace(plan.part.frame, plan.stock, direction) ?? {
+  const frame =
+    plan.parts === undefined
+      ? plan.part.frame
+      : (plan.parts.find((p) => p.id === partId) ?? plan.parts[0])?.frame
+  const r = partFace(frame, plan.stock, direction) ?? {
     at: [0, 0] as const,
     length: face.length,
     width: face.width,
@@ -140,16 +148,18 @@ export const PART_CORNER_WORDS: Readonly<Record<PartCorner, string>> = {
  * corner, the point it is on, or the part frame's corner it is on.
  */
 export function headerZero(
-  plan: Pick<LoadedPlan, 'part'>,
+  plan: Pick<LoadedPlan, 'part' | 'parts'>,
   a: SetupAlignment,
 ): { zero: Vec2; zeroOn?: string; zeroPart?: { part: string; corner: string } } {
   const zeroOn = a.points.find((p) => p.id === a.zeroPoint)?.name
+  // PF6: the named part of a plan of several parts
+  const name = plan.parts?.find((p) => p.id === a.zeroPartId)?.name ?? plan.part.name
   return {
     zero: a.zero,
     ...(zeroOn === undefined ? {} : { zeroOn }),
     ...(a.zeroPart === undefined
       ? {}
-      : { zeroPart: { part: plan.part.name, corner: PART_CORNER_WORDS[a.zeroPart] } }),
+      : { zeroPart: { part: name, corner: PART_CORNER_WORDS[a.zeroPart] } }),
   }
 }
 
@@ -429,12 +439,14 @@ function alignmentOf(plan: LoadedPlan, setup: SetupDTO, port?: Region2dPort): Se
   let zero: Vec2 = [0, 0]
   let zeroPoint: string | undefined
   let zeroPart: PartCorner | undefined
+  let zeroPartId: string | undefined
   if (z !== undefined && 'at' in z) zero = [z.at[0], z.at[1]]
   else if (z !== undefined && 'part' in z) {
     // PF4: the frame's corner; a setup that cannot show the frame keeps the stock corner
-    const rect = setupPartRect(plan, setup)
+    const rect = setupPartRect(plan, setup, z.part)
     if (rect !== undefined) {
       zeroPart = z.corner
+      if (plan.parts !== undefined) zeroPartId = z.part
       zero = partCornerAt(rect, z.corner)
     }
   } else if (z !== undefined) {
@@ -452,6 +464,7 @@ function alignmentOf(plan: LoadedPlan, setup: SetupDTO, port?: Region2dPort): Se
     zero,
     ...(zeroPoint === undefined ? {} : { zeroPoint }),
     ...(zeroPart === undefined ? {} : { zeroPart }),
+    ...(zeroPartId === undefined ? {} : { zeroPartId }),
     points,
   }
 }

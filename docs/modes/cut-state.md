@@ -246,6 +246,10 @@ The recut operation's **as-cut twin** is its as-cut removal (`asCutRemovals`) of
 
 **Edits inside what was cut** (a shallower Line, a smaller chamfer): as for pockets, the recut keeps one pass – a Line its last pass, a chamfer its ring – in the air.
 
+### Parts on a shared stock (stock and part PF6)
+
+Marks are a part's. A plan of several parts ([PF6](../plans/proposal-stock-and-part.md#implementation-pf6)) carries each part's marks into its merged part, renamed with its ids, as **hand marks**: a run mark's fingerprint is its part's, so a unit whose run mark changed since is planned whole, not by its difference ([DF927](../plans/hardening.md#intake-user-feedback-goes-here)). A part planned alone keeps the other parts' frames out of its toolpaths, marked or not. After a real run of a plan of several parts Run does not mark yet: mark the parts in Design ([DF930](../plans/hardening.md#intake-user-feedback-goes-here)).
+
 ## In-process stock display (C5)
 
 Status: accepted by delegation (DF135 C5; the slice row's "height map of the cut toolpaths", decided with the implementation). The user sees the partly cut blank: the material the next cut really meets, apart from the toolpaths still to run.

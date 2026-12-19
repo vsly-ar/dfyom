@@ -120,7 +120,7 @@ describe('shared stock PF5', () => {
     expect(bare(sheetGeometry.operations)).toEqual(bare(one.operations))
   })
 
-  it('findings: partsOverlap on both parts, cutsOtherPart by outline, slot and reach band', async () => {
+  it('findings: partsOverlap on both parts, cutsOtherPart by footprint, slot and side depth', async () => {
     const s = await sheet()
     expect(codes(await warningsOf(s, s.partId), 'dfm.partsOverlap')).toEqual([])
     // a pocket well inside Bracket and one touching its right side with a 6 mm tool (reach
@@ -149,7 +149,8 @@ describe('shared stock PF5', () => {
       tool: { kind: 'generalized', type: 'flatEndMill', diameter: '6' },
     })
     expect(codes(await warningsOf(s, s.partId), 'dfm.cutsOtherPart')).toEqual([])
-    // a 12 mm tool's reach band (10.2 mm past the side) enters Lid
+    // DF918: a 12 mm tool's reach band (10.2 mm past the side) is not counted: the plan keeps it
+    // out of Lid's frame (PF6, DF917)
     await s.run('design.pocket.add', {
       partId: s.partId,
       shape: {
@@ -161,6 +162,47 @@ describe('shared stock PF5', () => {
       },
       depth: '3',
       tool: { kind: 'generalized', type: 'flatEndMill', diameter: '12' },
+    })
+    expect(codes(await warningsOf(s, s.partId), 'dfm.cutsOtherPart')).toEqual([])
+    // a round pocket by Lid's corner: its box enters Lid's frame, the disc does not (5 mm from the
+    // corner, radius 4.5); at radius 5.5 it does
+    await s.run('design.pocket.add', {
+      partId: s.partId,
+      shape: { kind: 'circle', center: ['46', '43'], diameter: '9' },
+      depth: '3',
+    })
+    expect(codes(await warningsOf(s, s.partId), 'dfm.cutsOtherPart')).toEqual([])
+    await s.run('design.pocket.update', {
+      partId: s.partId,
+      operationId: 'pocket4',
+      shape: { kind: 'circle', center: ['46', '43'], diameter: '11' },
+    })
+    expect(codes(await warningsOf(s, s.partId), 'dfm.cutsOtherPart')).toEqual([['pocket4', s.lid]])
+    await s.run('design.operation.remove', { partId: s.partId, operationId: 'pocket4' })
+    // a hole into the left side: 30 mm deep stays in Bracket, 60 mm reaches Lid (from x = 55)
+    await s.run('design.drilling.add', {
+      partId: s.partId,
+      on: 'stock.side[3]',
+      center: ['30', '10'],
+      diameter: '6',
+      bottom: 'flat',
+      depth: '30',
+    })
+    expect(codes(await warningsOf(s, s.partId), 'dfm.cutsOtherPart')).toEqual([])
+    await s.run('design.drilling.update', { partId: s.partId, operationId: 'drill1', depth: '60' })
+    expect(codes(await warningsOf(s, s.partId), 'dfm.cutsOtherPart')).toEqual([['drill1', s.lid]])
+    await s.run('design.operation.remove', { partId: s.partId, operationId: 'drill1' })
+    // a cut that runs into Lid's frame
+    await s.run('design.pocket.update', {
+      partId: s.partId,
+      operationId: 'pocket3',
+      shape: {
+        kind: 'rectangle',
+        center: ['50', '32'],
+        length: '20',
+        width: '6',
+        cornerRadius: '1',
+      },
     })
     expect(codes(await warningsOf(s, s.partId), 'dfm.cutsOtherPart')).toEqual([['pocket3', s.lid]])
     // an outside profile on Lid's border: its 6 mm slot stays in the 10 mm of waste, a 12 mm one

@@ -11,6 +11,7 @@
 // Doc: docs/conventions/ui.md#design-sidebar-and-setup-dialogs-v04-d45, #panels-and-inspectors,
 // #confirmations, #undo-and-redo, #part-menu-split-parts-s0; docs/modes/design.md#ordering-and-composition
 import { useEffect, useRef, useState } from 'react'
+import { planPartIds } from '../../../../core/plan/plan-parts'
 import { designMessages } from '../../messages/design'
 import { importMessages } from '../../messages/import'
 import { shortcutLabel } from '../../shell/shortcuts'
@@ -152,7 +153,9 @@ function PartMenu({ part }: { part: DesignPart }): React.JSX.Element {
   const parts = Object.values(part.doc.parts)
   // a source's plans and its pieces' go with it (split parts 4a)
   const gone = new Set([part.dto.id, ...piecesOf(part.doc, part.dto.id).map((p) => p.id)])
-  const plans = Object.values(part.doc.plans).filter((p) => gone.has(p.design.partId))
+  const plans = Object.values(part.doc.plans).filter((p) =>
+    planPartIds(p).some((id) => gone.has(id)),
+  )
   const piece = part.dto.derivedFrom !== undefined
   const inUse = plans.find((p) => p.status === 'inUse')
   const splitEntry = useSplitEntry(part)

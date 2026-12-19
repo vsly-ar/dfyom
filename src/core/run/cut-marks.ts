@@ -280,7 +280,9 @@ export function foldRoughing(
 }
 
 /** Why a run marks nothing (Run's notice says it where it helps). */
-export type NoMarkReason = 'notReal' | 'notPlan' | 'changed' | 'nothing' | 'resumePending'
+/** `severalParts`: a plan of several parts (PF6) is not marked from Run yet (hardening DF930). */
+export type NoMarkReason =
+  'notReal' | 'notPlan' | 'changed' | 'nothing' | 'resumePending' | 'severalParts'
 
 /** What Run does with the design marks after run `lastRun` (docs/modes/cut-state.md#marking). */
 export type RunCutMarks =
@@ -333,6 +335,7 @@ export function runCutMarks(
   if (lastRun.real !== true) return { kind: 'none', reason: 'notReal' }
   if (plan === undefined || live === undefined || plan.id !== lastRun.planId)
     return { kind: 'none', reason: 'notPlan' }
+  if (plan.design.parts !== undefined) return { kind: 'none', reason: 'severalParts' }
   if (lastRun.planHash === undefined || lastRun.planHash !== runPlanHash(plan, lastRun.setupId))
     return { kind: 'none', reason: 'changed' }
   if (lastRun.outcome !== 'done' && lastRun.interruption !== undefined)

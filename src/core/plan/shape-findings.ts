@@ -27,7 +27,7 @@ import { slotSplit } from '../geometry/slots'
 import { patternWebUnder } from '../design/pattern/pattern'
 import type { PlanWarning } from './checks'
 import { evaluateOperation } from './evaluate'
-import type { LoadedPlan } from './plan'
+import { operationFrames, type LoadedPlan } from './plan'
 
 /**
  * Q208: a web this thin or thinner is finished in levels of at most this much (mm): a free-standing
@@ -108,7 +108,8 @@ export function shapeFindings(plan: LoadedPlan, port: Region2dPort): PlanWarning
         port,
       ).region
       // PF3: on a framed part's top or bottom the open sides are the frame's (the waste past it)
-      const sides: FaceRect = partFace(plan.part.frame, plan.stock, g.direction ?? '+z') ?? face
+      const sides: FaceRect =
+        partFace(operationFrames(plan, g.id).frame, plan.stock, g.direction ?? '+z') ?? face
       const [x0, y0] = sides.at ?? [0, 0]
       const inFace = (p: readonly number[]) =>
         p[0]! >= x0 && p[0]! <= x0 + sides.length && p[1]! >= y0 && p[1]! <= y0 + sides.width

@@ -23,6 +23,7 @@ import {
 } from '../geometry/face'
 import { applyPlacement, unapplyPlacement, type Vec2, type Vec3 } from '../geometry/model'
 import { setupDirection, setupRotation } from '../plan/setups'
+import { plansPart } from '../plan/plan-parts'
 import type { ProjectDoc, UnitSystem } from '../project/document'
 import { setupFrame, type WcsRotation } from '../toolpath/wcs'
 import { Tool } from '../library/tool'
@@ -95,7 +96,7 @@ export function resolveFace(
     return d.isErr() ? d : Ok({ direction: d.unwrap() })
   }
   for (const plan of Object.values(doc.plans)) {
-    if (plan.design.partId !== partId) continue
+    if (!plansPart(plan, partId)) continue
     const setup = plan.setups.find((x) => x.id === face.setupId)
     if (setup !== undefined)
       return Ok({

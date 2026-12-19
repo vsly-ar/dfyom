@@ -7,6 +7,7 @@
 // machining order); toolpath generation and the gCode export (of the window's setup when the plan
 // has several). Doc: docs/conventions/ui.md#plan-mode-task-37,
 // docs/modes/plan-v0.1.md#commands-and-queries-v01
+import type { PartDTO } from '../../../../core/design/part.dto'
 import { useEffect, useId, useRef, useState } from 'react'
 import { cutIds } from '../../../../core/plan/cut'
 import type { PlanDTO, PlanStatus } from '../../../../core/plan/plan.dto'
@@ -79,10 +80,11 @@ export function PlanNavigator({ doc }: { doc: ProjectDoc }): React.JSX.Element {
   const machines = useLibraryItems('machine')
 
   // a new plan of the given part (split parts S0: the plan menu asks for it when there are several)
-  const create = async (partId: string) => {
+  const create = async (partId: string, parts?: 'all' | string[]) => {
     const machine = machines?.[0]
     const r = await call('plan.create', {
       partId,
+      ...(parts === undefined ? {} : { parts }),
       ...(machine === undefined ? {} : { machineLibraryItemId: machine.id }),
     })
     if (r.ok) choose((r.value as { planId: string }).planId)
@@ -114,7 +116,7 @@ function PlanView({
   doc: ProjectDoc
   plan: PlanDTO
   choose: (planId: string) => void
-  onCreate: (partId: string) => Promise<void>
+  onCreate: (partId: string, parts?: 'all' | string[]) => Promise<void>
 }): React.JSX.Element {
   const call = usePlanCommand()
   const data = usePlanData(plan.id)
@@ -142,11 +144,11 @@ function PlanView({
         parts.length > 1
           ? {
               group: m.picker.createFor,
-              items: parts.map((p) => ({
-                id: p.id,
-                label: p.name,
+              items: createItems(parts).map((c) => ({
+                id: c.id,
+                label: c.label,
                 icon: <Icon name="add" />,
-                onSelect: () => void onCreate(p.id),
+                onSelect: () => void onCreate(c.partId, c.parts),
               })),
             }
           : {
@@ -852,4 +854,28 @@ function ToolpathSection({
       </div>
     </NavigatorSection>
   )
+}
+
+/**
+ * New plan's items with several parts: each part (alone when it shares its stock, PF6), and before
+ * the first part of a shared stock the parts on it together ("Bracket + Lid").
+ */
+function createItems(
+  parts: readonly PartDTO[],
+): { id: string; label: string; partId: string; parts?: 'all' | string[] }[] {
+  const seen = new Set<string>()
+  return parts.flatMap((p) => {
+    const group = p.workpiece === undefined ? [] : parts.filter((q) => q.workpiece === p.workpiece)
+    if (group.length < 2) return [{ id: p.id, label: p.name, partId: p.id }]
+    const alone = { id: p.id, label: p.name, partId: p.id, parts: [p.id] }
+    if (seen.has(p.workpiece!)) return [alone]
+    seen.add(p.workpiece!)
+    const together = {
+      id: `together:${p.workpiece!}`,
+      label: m.picker.together(group.map((q) => q.name)),
+      partId: p.id,
+      parts: 'all' as const,
+    }
+    return [together, alone]
+  })
 }
