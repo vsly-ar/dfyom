@@ -10,7 +10,7 @@
  */
 import type { Region2dPort } from '../../geometry/2d/port'
 import type { Machine } from '../../library/machine'
-import { setupZero } from '../../plan/alignment'
+import { setupAlignment, setupZero } from '../../plan/alignment'
 import { setupDirection, setupRotation, setupStockSize } from '../../plan/setups'
 import type { LoadedPlan } from '../../plan/plan'
 import type { SetupDTO } from '../../plan/plan.dto'
@@ -24,6 +24,7 @@ import { toolpathTool } from '../../toolpath/inputs'
 import type { ToolpathTool, Vec3 } from '../../toolpath/model'
 import { simulationCell } from './column-map'
 import type { SimulationLayout, SimulationSetup, TiltedLayout } from './stock-simulation'
+import type { SimZeroOn } from './tiles'
 import { inProcessCell } from '../../plan/in-process-stock'
 import { DIRECTION } from '../../geometry/face'
 import { setupFixtureHeight } from '../../plan/posed-size'
@@ -153,7 +154,20 @@ export function simulationLayoutOf(
     tools,
     ...(tools.length > 0 ? { spindle: 1 } : {}),
     workZero: [corner[0] + zero[0], corner[1] + zero[1], corner[2]],
+    zeroOn: simZeroOn(plan, setup, port),
   }
+}
+
+/**
+ * Hardening DF915: what `setup`'s work zero is on, from the same resolution `setupZero` reads
+ * (`setupAlignment`): a part frame's corner (PF4; a side or tilted setup keeps the stock corner),
+ * the stock corner (no zero, or one at 0, 0), else `planned` (an offset or an alignment point).
+ */
+export function simZeroOn(plan: LoadedPlan, setup: SetupDTO, port?: Region2dPort): SimZeroOn {
+  if (setup.zero === undefined) return 'stockCorner'
+  const a = setupAlignment(plan, setup, port)
+  if (a.zeroPart !== undefined) return a.zeroPart
+  return Math.abs(a.zero[0]) < 1e-9 && Math.abs(a.zero[1]) < 1e-9 ? 'stockCorner' : 'planned'
 }
 
 /**
@@ -290,6 +304,7 @@ export function tiltedLayoutOf(
     setupId: setup.id,
     pose: { lay, ...(fixture === undefined ? {} : { fixture }) },
     workZero: run.workZero,
+    zeroOn: simZeroOn(plan, setup, port),
     tools: run.tools,
     ...(run.spindle === undefined ? {} : { spindle: run.spindle }),
     ...(run.fixtureHeight === undefined ? {} : { fixtureHeight: run.fixtureHeight }),

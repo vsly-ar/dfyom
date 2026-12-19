@@ -641,6 +641,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
       pose: sim.pose(),
       fromBelow: sim.fromBelow,
       ...(workZero === undefined ? {} : { workZero: [workZero[0], workZero[1], workZero[2]] }),
+      ...(sim.zeroOn === undefined ? {} : { zeroOn: sim.zeroOn }),
       // DF227 SM8: the Simulation tab's practice errors and start state
       ...(sim.practice ? { practice: true as const } : {}),
       ...(sim.asCut ? { asCut: true as const } : {}),

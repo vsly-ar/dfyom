@@ -3,9 +3,14 @@
 // laid corner plus the setup's zero, the same `prepareWorkZero` the stock's pose comes from).
 // UI-only: it reuses `run.workZero.set` with the work coordinates the current position gets
 // (MPos − the target), so no new command or agent tool. The Simulation tab and the pre-flight's
-// soft-limit refusal offer it. Doc: docs/modes/run-simulation.md#implementation-sm4b
+// soft-limit refusal offer it. Hardening DF915: the action is labelled by what that zero is on
+// (the header's `zeroOn`, resolved with the work zero itself): "Zero at stock corner", "Zero at
+// part front-left corner" or "Zero as planned" (`label`), never a corner it does not set.
+// Doc: docs/modes/run-simulation.md#implementation-sm4b
 import { useState } from 'react'
+import type { SimZeroOn } from '../../../../core/run/sim/tiles'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
+import { simulationMessages } from '../../messages/simulation'
 import { useShell } from '../../shell/ShellContext'
 import { runGates } from './machine-state'
 import { useRun, useRunStore } from './run-store'
@@ -66,8 +71,14 @@ export interface ZeroAtStockCorner {
   readonly offStock: boolean
   /** Why it can't run now (the work-zero gate: homing, a run, motion); null: it can. */
   readonly gate: string | null
-  /** G54 lies on the stock corner already. */
+  /** G54 lies on the setup's work zero already. */
   readonly done: boolean
+  /** DF915: what the setup's work zero is on (undefined: unknown). */
+  readonly on: SimZeroOn | undefined
+  /** DF915: the action's label, naming what it zeroes on ("Zero at part front-left corner"). */
+  readonly label: string
+  /** DF915: the chip once G54 is there ("Zero on the part's front-left corner"). */
+  readonly doneLabel: string
   readonly busy: boolean
   readonly error: AppErrorData | undefined
   run(): Promise<void>
@@ -96,6 +107,9 @@ export function useZeroAtStockCorner(): ZeroAtStockCorner {
       !zeroOnStock(status.workZero, header.stock, header.pose),
     gate: runGates(status, { planChosen: true }).workZero,
     done: target !== undefined && atCorner(status.workZero, target),
+    on: header?.zeroOn,
+    label: simulationMessages.zeroAt(header?.zeroOn),
+    doneLabel: simulationMessages.zeroedAt(header?.zeroOn),
     busy,
     error,
     async run() {

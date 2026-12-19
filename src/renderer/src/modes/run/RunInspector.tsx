@@ -25,7 +25,6 @@
 import { useId, useRef, useState } from 'react'
 import type { ProjectDoc } from '../../../../core/project/document'
 import { runMessages, runTip, runTips } from '../../messages/run'
-import { simulationMessages } from '../../messages/simulation'
 import {
   Button,
   ConfirmDialog,
@@ -195,7 +194,7 @@ export function Readiness({
             <span className={styles['srOnly']}>: {r.offStock}</span>
           </StatusChip>
           <Tooltip
-            content={simulationMessages.zeroAtCorner}
+            content={zero.label}
             line={zero.gate ?? runMessages.controlTips.zeroAtCorner}
             side="top"
           >
@@ -206,7 +205,7 @@ export function Readiness({
               disabled={zero.busy || zero.gate !== null}
               data-sim-zero=""
             >
-              {simulationMessages.zeroAtCorner}
+              {zero.label}
             </Button>
           </Tooltip>
         </li>

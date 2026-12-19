@@ -24,6 +24,7 @@ import {
   type ClearanceSegment,
 } from '../../stock/clearance'
 import { ToolpathToolSchema } from '../../toolpath/schemas'
+import { SIM_ZERO_ON, type SimZeroOn } from './tiles'
 import { cutGridSize, SIMULATE_CELL_MIN, SIMULATE_CELLS_MAX } from '../../toolpath/simulate'
 import { toolProfile, type ToolProfile } from '../../toolpath/tool-profile'
 import type { ToolpathTool, Vec3 } from '../../toolpath/model'
@@ -145,9 +146,12 @@ export const SimulationLayoutSchema = z.object({
   spindle: z.number().int().min(1).max(255).exactOptional(),
   /**
    * DF227 SM4b: the setup's work zero on the laid stock (MPos, mm): `corner` plus the setup's
-   * zero, as `prepareWorkZero` gives it; "Zero at stock corner" sets G54 there. Absent: unknown.
+   * zero, as `prepareWorkZero` gives it; "Zero at …" (DF915: named by `zeroOn`) sets G54 there.
+   * Absent: unknown.
    */
   workZero: Vec3Schema.exactOptional(),
+  /** DF915: what `workZero` is on (`SimZeroOn`), so the action setting it names it. */
+  zeroOn: z.enum(SIM_ZERO_ON).exactOptional(),
 })
 export type SimulationLayout = z.output<typeof SimulationLayoutSchema>
 
@@ -178,6 +182,8 @@ export const TiltedLayoutSchema = z.object({
       .exactOptional(),
   }),
   workZero: Vec3Schema,
+  /** DF915: what `workZero` is on. */
+  zeroOn: z.enum(SIM_ZERO_ON).exactOptional(),
   tools: SimulationLayoutSchema.shape.tools,
   spindle: z.number().int().min(1).max(255).exactOptional(),
   fixtureHeight: z.number().min(0).max(10_000).exactOptional(),
@@ -517,11 +523,12 @@ export class StockSimulation implements ProbeSurface {
   layTilted(layout: TiltedLayout): boolean {
     if (layout.setupId !== undefined && layout.setupId === this.laid.setupId) return false
     const start = this.posed?.run.truth() ?? columnsToTruth(this.grid, layout.cell)
-    const { setupId: _id, workZero: _zero, spindle: _spindle, ...rest } = this.laid
+    const { setupId: _id, workZero: _zero, zeroOn: _on, spindle: _spindle, ...rest } = this.laid
     this.laid = {
       ...rest,
       ...(layout.setupId === undefined ? {} : { setupId: layout.setupId }),
       workZero: layout.workZero,
+      ...(layout.zeroOn === undefined ? {} : { zeroOn: layout.zeroOn }),
       tools: layout.tools,
       ...(layout.spindle === undefined ? {} : { spindle: layout.spindle }),
     }
@@ -668,7 +675,7 @@ export class StockSimulation implements ProbeSurface {
     const corner: Vec3 = [0, 1, 2].map(
       (i) => centre[i]! + r[i]! * (c[i]! - centre[i]!) || 0,
     ) as unknown as Vec3
-    const { setupId: _id, workZero: _zero, ...rest } = this.laid
+    const { setupId: _id, workZero: _zero, zeroOn: _on, ...rest } = this.laid
     this.laid = { ...rest, corner }
     this.place()
     this.open.clear()
@@ -995,6 +1002,11 @@ export class StockSimulation implements ProbeSurface {
   get workZero(): Vec3 | undefined {
     const w = this.laid.workZero
     return w === undefined ? undefined : this.misplace(w)
+  }
+
+  /** DF915: what the laid setup's work zero is on; undefined with no known work zero. */
+  get zeroOn(): SimZeroOn | undefined {
+    return this.laid.workZero === undefined ? undefined : this.laid.zeroOn
   }
 
   /**

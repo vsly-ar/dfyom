@@ -10,6 +10,7 @@ import { createInProcessWorkers } from '../commands/jobs'
 import { uiSource } from '../commands/testing'
 import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
 import { exportPlan } from '../post/plan-export'
+import { simulationLayoutOf } from '../run/sim/plan-setup'
 import { createToolpathCache } from '../toolpath/cache'
 import type { Toolpath } from '../toolpath/model'
 import { partCornerAt, setupAlignment, setupPartRect } from './alignment'
@@ -148,6 +149,35 @@ describe('PF4: plan.setup.update { zero: { part, corner } }', () => {
     expect(zeroOf().zero).toEqual([70, 48])
     await s.run('plan.setup.update', { planId, setupId, zero: null })
     expect(s.plan(planId).setups[0]!.zero).toBeUndefined()
+  }, 60_000)
+
+  it("DF915: the simulation's laid work zero says what it is on, from the same resolution", async () => {
+    // "Zero at …" in a simulation sets G54 on the layout's workZero and is labelled by zeroOn:
+    // the two must name the same point (a part corner, the stock corner, or "as planned")
+    const { s, partId, planId, setupId } = await framed()
+    const layout = () => {
+      const plan = loadPlan(s.d.doc, planId, 'test').unwrap()
+      return simulationLayoutOf(plan, plan.machine.unwrap(), plan.setups[0]!, region2d)!
+    }
+    const corner = layout().corner
+    const at = (l: ReturnType<typeof layout>) => [
+      l.workZero![0] - corner[0],
+      l.workZero![1] - corner[1],
+    ]
+    expect(layout().zeroOn).toBe('stockCorner')
+    expect(at(layout())).toEqual([0, 0])
+    await s.run('plan.setup.update', {
+      planId,
+      setupId,
+      zero: { part: partId, corner: 'backRight' },
+    })
+    expect(layout().zeroOn).toBe('backRight')
+    expect(at(layout())).toEqual([70, 48])
+    await s.run('plan.setup.update', { planId, setupId, zero: { at: ['5', '6'] } })
+    expect(layout().zeroOn).toBe('planned')
+    expect(at(layout())).toEqual([5, 6])
+    await s.run('plan.setup.update', { planId, setupId, zero: { at: ['0', '0'] } })
+    expect(layout().zeroOn).toBe('stockCorner')
   }, 60_000)
 
   it('refuses another part (unknownPart)', async () => {

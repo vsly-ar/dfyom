@@ -351,7 +351,7 @@ export const runMessages = {
     slot: (kind: 'zero' | 'position', coords: string, unit: string) =>
       `${coords} ${unit} · click ${kind === 'zero' ? 'sets G54' : 'goes to X Y'}`,
     goLast: 'Above the stock, over the last cut',
-    goZero0: 'Above the zero corner',
+    goZero0: 'Above the work zero',
     restartSim: 'Not homed, as after power-on',
     homeAnyway: 'Only if the pressed switch is a homing switch',
     resetUnlock: 'Soft reset, then $X · nothing moves',
@@ -413,7 +413,7 @@ export const runMessages = {
       unverified:
         'The machine backed off a limit switch without homing, so steps may be lost: re-home before cutting.',
       zeroAtHome:
-        'The work zero is at machine 0, the home corner: jog to the stock’s zero corner and set it.',
+        'The work zero is at machine 0, the home corner: set it where the setup puts it on the stock.',
       noMachines:
         'No machine in the library yet. Add one with New machine…, or in the Library window.',
       ready: 'Ready to jog.',
@@ -2099,7 +2099,7 @@ export const runMessages = {
     notEditableShort: 'Comparison only',
     tileCopyShort: 'Tile copy',
     info: {
-      at: "The stock's zero corner on the machine, measured from the travel's left and front ends, against the setup's planned placement.",
+      at: "The stock's front-left corner (of the up face) on the machine, measured from the travel's left and front ends, against the setup's planned placement.",
       notEditable: 'The plan is not editable: the comparison only.',
       tileCopy: "A tile copy follows tile 1's placement: save it on tile 1.",
       /** DF639: Start run?'s Placement row's (i). */
@@ -3576,10 +3576,10 @@ export const runMessages = {
       goLast: 'Go to the last position',
       goLastHint: 'Above the stock: the bit should hang right over the cut it was making.',
       goZero: 'Go to the work zero',
-      goZeroHint: 'Above the zero corner, to see that it lines up.',
+      goZeroHint: 'Above the work zero, to see that it lines up.',
       moved: 'Stock moved · set X and Y zero',
       movedHint:
-        'You did not tick “the stock has not moved”: jog to the stock’s zero corner and set X and Y zero. Resuming after the stock moved may leave a visible step.',
+        'You did not tick “the stock has not moved”: set X and Y zero again where the setup puts it (Set X/Y zero touches off the stock and moves by the plan’s offset). Resuming after the stock moved may leave a visible step.',
       movedInfo: 'About the moved stock',
       z: 'Z zero: at the tool wait',
       zNoteHint:

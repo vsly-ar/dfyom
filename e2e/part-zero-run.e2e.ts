@@ -238,6 +238,10 @@ test('part frame PF4: the Part corner zero; the program moves by the frame; Run 
   await expect(change.locator('[data-zero-to-set]')).toHaveText(
     'X0 Y0 on the front-left corner of Lid: X 20.000 mm, Y 10.000 mm from the back-left corner of the bottom face (front left on the machine) · Z0 on the bottom face',
   )
+  // DF915: the simulation's zero action names the corner it sets: the part's, never the stock's
+  const note = change.getByRole('region', { name: 'Simulation' })
+  await expect(note.getByRole('button', { name: 'Zero at part front-left corner' })).toBeVisible()
+  await expect(note.getByRole('button', { name: 'Zero at stock corner' })).toHaveCount(0)
   const picture = change.getByRole('img', { name: /front-left corner of Lid/ })
   await expect(picture.locator('[data-part-frame]')).toHaveCount(1)
   await picture.scrollIntoViewIfNeeded()

@@ -8,7 +8,7 @@ Work coordinates count from the **work zero** you set on the stock. The program'
 
 ## G54 and G53
 
-- **G54** (work): X 0 Y 0 Z 0 is the stock's zero corner and top, as the plan places it.
+- **G54** (work): X 0 Y 0 Z 0 is the setup's work zero (the stock's front-left corner, or a part corner or point the plan names) on the top, as the plan places it.
 - **G53** (machine): counts from machine zero, found by [[homing]]; it does not move when you zero.
 
 Work position = machine position − G54 offset. The [[dro|Position]] table shows both.

@@ -55,7 +55,7 @@ function tiles(
     stock: STOCK,
     pose: [1, 0, 0, -300, 0, 1, 0, -200, 0, 0, 1, -52],
     fromBelow: false,
-    ...(workZero === undefined ? {} : { workZero }),
+    ...(workZero === undefined ? {} : { workZero, zeroOn: 'stockCorner' as const }),
   }
   return takeTiles(map, header, true, 1e9)!
 }
