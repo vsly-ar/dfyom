@@ -4,7 +4,7 @@
 // mm²); the repeat handle dragged further right lengthens the step; Polar shows its copies about
 // the centre; Mirror draws its line; None removes the repeat. With DFYOM_SHOTS=<dir>:
 // <dir>/shape-repeat-<linear|mirror>.png (DFYOM_SHOTS_ONLY=linear|mirror, default linear), one per
-// run: a hidden window paints only once after a capture, so a run ends at its capture.
+// run (the run ends at its capture).
 // Docs: docs/modes/design-v0.3.md#repeat-and-mirror-fr8, docs/conventions/ui.md#shape-editor
 import type { Locator, Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'

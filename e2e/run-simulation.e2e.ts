@@ -30,7 +30,7 @@ import { join, resolve } from 'node:path'
 import type { Page } from '@playwright/test'
 import type { RunStatus } from '../src/core/run/service'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, samePiece, test } from './app.fixture'
+import { elementShot, expect, samePiece, test } from './app.fixture'
 import { chooseCut } from './run-start'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
@@ -788,7 +788,7 @@ test('run: practice errors misplace the simulated stock; probing finds it, Lay s
       await page.waitForTimeout(400)
       await page.screenshot({ path: `${SHOTS}/sm8-misplaced-${theme}.png` })
       await practice.scrollIntoViewIfNeeded()
-      await practice.screenshot({ path: `${SHOTS}/sm8-practice-${theme}.png` })
+      await elementShot(practice, { path: `${SHOTS}/sm8-practice-${theme}.png` })
     }
     await setTheme(page, 'light')
   }

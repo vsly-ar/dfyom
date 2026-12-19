@@ -9,7 +9,7 @@
 // Doc: docs/conventions/ui.md#shape-previews-df450
 import type { Locator, Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, openPartSetup, shapeEditorWindow, test } from './app.fixture'
+import { elementShot, expect, openPartSetup, shapeEditorWindow, test } from './app.fixture'
 
 const SHOTS = process.env['DFYOM_SE_SHOTS']
 
@@ -36,7 +36,7 @@ async function shot(page: Page, target: Locator, name: string): Promise<void> {
     }, theme)
     await page.waitForTimeout(400)
     const suffix = theme === 'light' ? 'after' : 'after-dark'
-    await target.screenshot({ path: `${SHOTS}/${name}-${suffix}.png` })
+    await elementShot(target, { path: `${SHOTS}/${name}-${suffix}.png` })
   }
   await page.evaluate(() => {
     ;(

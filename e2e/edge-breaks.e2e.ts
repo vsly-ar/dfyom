@@ -50,7 +50,7 @@
 // docs/plans/proposal-edge-finishes.md#implementation-eb3c
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, test } from './app.fixture'
+import { elementShot, expect, test } from './app.fixture'
 
 const SHOTS = process.env['DFYOM_EB2_SHOTS']
 const EB3B_SHOTS = process.env['DFYOM_EB3B_SHOTS']
@@ -181,7 +181,7 @@ test('edge breaks: Add › Chamfer, three edges from the dropdown, one Plan oper
     await expect(page.getByRole('tooltip')).toHaveCount(0)
     await page.screenshot({ path: `${SHOTS}/eb2-inspector.png` })
     await edges.scrollIntoViewIfNeeded()
-    await inspector.screenshot({ path: `${SHOTS}/eb2-inspector-edges.png` })
+    await elementShot(inspector, { path: `${SHOTS}/eb2-inspector-edges.png` })
   }
 
   // ── Plan: one plan operation for the three edges, its toolpath generated ──────────────────
@@ -478,7 +478,7 @@ test('edge breaks EB3d: Alt picks one side of the outline; Plan cuts it @design'
   if (EB3D_SHOTS !== undefined) {
     await page.mouse.move(640, 790)
     await page.screenshot({ path: `${EB3D_SHOTS}/eb3d-picked-side.png` })
-    await inspector.screenshot({ path: `${EB3D_SHOTS}/eb3d-inspector.png` })
+    await elementShot(inspector, { path: `${EB3D_SHOTS}/eb3d-inspector.png` })
   }
 
   const partId = (await bridgeCall<{ parts: { id: string }[] }>(page, 'design.part.list')).parts[0]!
@@ -610,7 +610,7 @@ test('edge breaks EB5: a cloned counterbored hole chamfered once, every copy bev
   await expect(inspector.getByText('5 edges', { exact: true })).toBeVisible()
   if (EB5_SHOTS !== undefined) {
     await edges.scrollIntoViewIfNeeded()
-    await inspector.screenshot({ path: `${EB5_SHOTS}/eb5-inspector-edges.png` })
+    await elementShot(inspector, { path: `${EB5_SHOTS}/eb5-inspector-edges.png` })
   }
 
   // ── Plan: one plan operation over the five counterbores, its toolpath generated ──────────
@@ -694,7 +694,7 @@ test('edge breaks EB4: select edges first, then Chamfer and Add to @design', asy
   if (EB4_SHOTS !== undefined) {
     await page.mouse.move(640, 790)
     await page.screenshot({ path: `${EB4_SHOTS}/eb4-selected.png` })
-    await inspector.screenshot({ path: `${EB4_SHOTS}/eb4-inspector.png` })
+    await elementShot(inspector, { path: `${EB4_SHOTS}/eb4-inspector.png` })
   }
 
   // ── from below, the outline's bottom loop: two faces, Chamfer waits ──────────────────────
@@ -843,14 +843,14 @@ test('edge breaks EB7: "Top rounds" R 2 on the outline with a library corner rou
   if (EB7_SHOTS !== undefined) {
     await page.mouse.move(600, 790)
     await page.screenshot({ path: `${EB7_SHOTS}/eb7-inspector.png` })
-    await inspector.screenshot({ path: `${EB7_SHOTS}/eb7-inspector-panel.png` })
+    await elementShot(inspector, { path: `${EB7_SHOTS}/eb7-inspector-panel.png` })
     // the round in the 3D view, close up on a corner of the outline
     // (the toward-the-cursor zoom: the outline's front right corner, Top rounds still selected)
     const viewport = page.getByRole('region', { name: '3D viewport' })
     await page.mouse.move(668, 568)
     for (let i = 0; i < 3; i++) await page.mouse.wheel(0, -200)
     await page.waitForTimeout(600)
-    await viewport.screenshot({ path: `${EB7_SHOTS}/eb7-3d-round.png` })
+    await elementShot(viewport, { path: `${EB7_SHOTS}/eb7-3d-round.png` })
   }
 
   // ── Plan: the "Fillet" pass of Top rounds with the corner rounding end mill, generated ─────
@@ -906,7 +906,7 @@ test('edge breaks DF642: a fillet with no rounding tool warns and offers the too
   await expect(fix).toBeVisible()
   if (UXFIX_SHOTS !== undefined) {
     await page.mouse.move(600, 790)
-    await inspector.screenshot({ path: `${UXFIX_SHOTS}/uxfix-eb-fillet-no-tool.png` })
+    await elementShot(inspector, { path: `${UXFIX_SHOTS}/uxfix-eb-fillet-no-tool.png` })
   }
   await fix.click()
   const dialog = page.getByRole('dialog')

@@ -49,7 +49,13 @@ export function createLicencesWindow(opts: {
         minHeight: 320,
         show: false,
         title: 'Open-source licences',
-        webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
+        webPreferences: {
+          sandbox: true,
+          contextIsolation: true,
+          nodeIntegration: false,
+          // hidden test runs draw off screen, as the app's windows (app.ts, hardening DF901)
+          offscreen: opts.hidden,
+        },
       })
       win = created
       // the text has no links to follow; nothing navigates away or opens windows

@@ -6,7 +6,7 @@
 import { resolve } from 'node:path'
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, test } from './app.fixture'
+import { elementShot, expect, test } from './app.fixture'
 
 const RENDERS = process.env['DFYOM_RENDERS'] === '1'
 const rendersDir =
@@ -81,7 +81,7 @@ test('Round corners: a length below twice the radius turns Round on and the 3D v
   await expect(round).not.toBeChecked()
   // let the part settle, then remember the view
   await page.waitForTimeout(500)
-  const before = await viewport.screenshot()
+  const before = await elementShot(viewport)
 
   // the user's case: a 5.5 mm slot with R 3
   const input = (label: string) =>
@@ -120,7 +120,7 @@ test('Round corners: a length below twice the radius turns Round on and the 3D v
   }
   // the 3D view follows the narrowed pocket
   await expect(async () => {
-    expect((await viewport.screenshot()).equals(before)).toBe(false)
+    expect((await elementShot(viewport)).equals(before)).toBe(false)
   }).toPass({ timeout: 10_000 })
   await render(page, 'round-corners', async () => {
     await expect(round).toBeChecked()

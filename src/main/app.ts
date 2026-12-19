@@ -151,6 +151,11 @@ function createAppWindow(
       nodeIntegration: false,
       // a hidden test window must keep rendering and running timers at full rate
       backgroundThrottling: !hideWindows,
+      // ... and drawing: a window never shown gets frames (and takes mouse input) only about once a
+      // second, so each Playwright action waited 1–4 s and screenshots hung (hardening DF901, DF873,
+      // DF883). Rendered off screen it draws at 60 frames a second when anything changes, idle
+      // otherwise (docs/conventions/testing.md#app-playwright-for-electron). Test runs only.
+      offscreen: hideWindows,
       // Read by the preload: renderers forward entries at the instance level, and apply the
       // settings (theme, motion, layout) before the first render; the window kind picks the screen.
       additionalArguments: [

@@ -17,7 +17,13 @@ const CPU_RATE = 6
 /** What one drawn frame costs in this test (ms): three of DF687's 100 ms cliff. */
 const FRAME_MS = 300
 /** How long the window is watched while slow before the clicks (ms). */
-const WATCH_MS = 8_000
+const WATCH_MS = 10_000
+/**
+ * The first part of the watch that is not judged (ms): the throttle's own start stalls the window
+ * once (up to 2.6 s in its first second on a never-shown window; drawn off screen since DF901, one
+ * gap of 2.7–3.4 s between 1.5 and 4.2 s), then it catches up within a push or two.
+ */
+const SETTLE_MS = 5_000
 /** The bound on a push's lag and a click's way to main (ms). */
 const BOUND_MS = 1_000
 // The DRO's lag: about 0.8 s locally, 3.2 s on a CI runner (2 cores, run 50419585094); about 40
@@ -378,12 +384,13 @@ test('run: slow 3D frames keep the status, Feed hold and Stop live (DF690) @run'
   // asked from main, as `windowClick` asks (no Playwright action, so no trace snapshot)
   const roundTrip = await windowRoundTrip(app, windowId)
   const seen = await windowProbe(app, windowId)
-  // after the first second: the throttle's own start can stall the window once (up to 2.6 s
-  // seen, then caught up within a push or two); a backlog grows instead (DF687: 38 s). Up to the
-  // watch's end: then the harness acts, and with tracing on (CI) its first action stalled the
-  // window about 1 s (the last push or two ~1 s late, not seen without tracing; DF908)
+  // after SETTLE_MS: the throttle's start stalls the window once; a backlog grows instead (DF687:
+  // 38 s). Up to the watch's end: then the harness acts, and with tracing on (CI) its first action
+  // stalled the window about 1 s (the last push or two ~1 s late, not seen without tracing; DF908)
   const settled = (xs: { at: number; lag: number }[]) =>
-    xs.filter((x) => x.at - seen.since >= 1_000 && x.at - seen.since <= WATCH_MS).map((x) => x.lag)
+    xs
+      .filter((x) => x.at - seen.since >= SETTLE_MS && x.at - seen.since <= WATCH_MS)
+      .map((x) => x.lag)
   const taken = settled(seen.pushes)
   const shown = settled(seen.shown)
   console.log(
@@ -393,8 +400,8 @@ test('run: slow 3D frames keep the status, Feed hold and Stop live (DF690) @run'
       `round trip ${roundTrip} ms`,
   )
   // the window kept up: pushes came and were shown, none over the bound behind
-  expect(taken.length).toBeGreaterThan(WATCH_MS / 1000)
-  expect(shown.length).toBeGreaterThan(WATCH_MS / 2000)
+  expect(taken.length).toBeGreaterThan((WATCH_MS - SETTLE_MS) / 1000)
+  expect(shown.length).toBeGreaterThan((WATCH_MS - SETTLE_MS) / 2000)
   expect(Math.max(...taken)).toBeLessThan(BOUND_MS)
   expect(Math.max(...shown)).toBeLessThan(DRO_BOUND_MS)
   expect(roundTrip).toBeLessThan(BOUND_MS)
