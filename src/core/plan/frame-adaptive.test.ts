@@ -111,7 +111,7 @@ function rapidsIntoMaterial(tp: Toolpath, R: number): Vec3[] {
  * The part's material a tool disc at `p` cuts (stock frame; the frame at `f`): a point of the
  * disc's rim in the frame but not in the pocket (its open side: the frame's left edge).
  */
-function gouges(p: Vec3, R: number, f: Vec2): boolean {
+function gouges(p: Vec3, R: number, f: Vec2, size: Vec2 = [60, 40]): boolean {
   const inPocket = (x: number, y: number) => {
     const y0 = f[1] + POCKET.y0
     const y1 = f[1] + POCKET.y1
@@ -122,7 +122,8 @@ function gouges(p: Vec3, R: number, f: Vec2): boolean {
     const cy = y < y0 + POCKET.r ? y0 + POCKET.r : y > y1 - POCKET.r ? y1 - POCKET.r : y
     return x <= cx || Math.hypot(x - cx, y - cy) <= POCKET.r
   }
-  const inFrame = (x: number, y: number) => x > f[0] && x < f[0] + 60 && y > f[1] && y < f[1] + 40
+  const inFrame = (x: number, y: number) =>
+    x > f[0] && x < f[0] + size[0] && y > f[1] && y < f[1] + size[1]
   for (let k = 0; k < 64; k++) {
     const t = (k / 64) * 2 * Math.PI
     const x = p[0] + (R - 1e-3) * Math.cos(t)
@@ -194,6 +195,15 @@ describe('part frame PF7: adaptive clearing enters from the waste', () => {
     for (const e of ramps) expect(e.p[0] + r.R).toBeLessThanOrEqual(20 + 1e-6)
     // no plunge, no helix: the roughing's levels are entered by the ramp alone
     expect(fed.some((e) => e.role === 'plunge')).toBe(false)
+    // DF934: after each ramp the floor is flattened back to the line's start, then a link (not a
+    // cut) runs back over it to where the ramp ended
+    const moves = r.tp.passes.flatMap((p) => p.moves).filter((m) => 'to' in m)
+    const afterRamps = moves.flatMap((m, i) =>
+      m.role === 'ramp' && moves[i + 1]?.role !== 'ramp' ? [moves[i + 1]!, moves[i + 2]!] : [],
+    )
+    expect(afterRamps.length).toBeGreaterThan(0)
+    for (let k = 0; k < afterRamps.length; k += 2)
+      expect([afterRamps[k]!.role, afterRamps[k + 1]!.role]).toEqual(['cut', 'link'])
     for (const e of fedEnds(r.tp)) expect(gouges(e.p, r.R, [20, 10]), JSON.stringify(e)).toBe(false)
     expect(rapidsIntoMaterial(r.tp, r.R)).toEqual([])
     expect(r.warnings).toEqual([])
@@ -229,9 +239,30 @@ describe('part frame PF7: adaptive clearing enters from the waste', () => {
     expect(proof.bore.samples).toBe(0)
   }, 300_000)
 
-  it('without a frame the stock-edge pocket keeps its offset rings (as before)', async () => {
+  it('without a frame (DF931, AC2b): the stock-edge pocket enters from outside the stock', async () => {
     const r = await plan(undefined)
-    expect(r.req.operation.entryFrom).toBeUndefined()
-    expect(fedEnds(r.tp).some((e) => e.role === 'ramp' || e.role === 'plunge')).toBe(true)
+    // the frame is the stock face (100 × 60): its pad lies in the air past the edge
+    expect(r.req.operation.entryFrom).toEqual({
+      frame: { length: 100, width: 60 },
+      stock: { length: 100, width: 60 },
+    })
+    expect(r.tp.adaptiveFallbacks).toBeUndefined()
+    const fed = fedEnds(r.tp, true)
+    const plunges = fed.filter((e) => e.role === 'plunge')
+    expect(plunges.length).toBeGreaterThan(0)
+    // the plunge's disc lies past the stock's edge (x 0): in the air, never into the part
+    for (const e of plunges) expect(e.p[0] + r.R).toBeLessThan(0)
+    expect(fed.some((e) => e.role === 'ramp')).toBe(false)
+    for (const e of fedEnds(r.tp))
+      expect(gouges(e.p, r.R, [0, 0], [100, 60]), JSON.stringify(e)).toBe(false)
+    expect(rapidsIntoMaterial(r.tp, r.R)).toEqual([])
+    expect(r.warnings).toEqual([])
+    const { proof } = prove(r)
+    expect(proof.passes.p99).toBeLessThanOrEqual(proof.limit + 1)
+    expect(proof.passes.max, proof.explain(proof.passes)).toBeLessThanOrEqual(proof.limit + 4)
+    expect(proof.links.p99).toBeLessThanOrEqual(1)
+    expect(proof.links.max, proof.explain(proof.links)).toBeLessThanOrEqual(proof.limit)
+    expect(proof.rapidsInMaterial).toBe(0)
+    expect(proof.bore.samples).toBe(0)
   }, 300_000)
 })
