@@ -10,6 +10,7 @@ import type { FeedField, PlanStatus } from '../../../core/plan/plan.dto'
 import type { StrategyKey } from '../../../core/plan/strategy'
 import { LASER_CLEARANCE } from '../../../core/plan/laser-marks'
 import type { PassType } from '../../../core/plan/passes/model'
+import type { PartCorner } from '../../../core/plan/alignment.dto'
 import type { UnitSystem } from '../../../core/project/document'
 import type { WarningTier } from '../ui'
 import type { HelpTip } from '../ui/info/help-tip'
@@ -453,25 +454,31 @@ export const planMessages = {
         readonly corner: string
         readonly offset?: readonly [string, string]
         readonly point?: string
+        readonly part?: string
       },
       face: string,
     ) =>
       zero.point !== undefined
         ? `G54 on ${zero.point}.`
-        : zero.offset !== undefined
-          ? `G54 at X ${zero.offset[0]}, Y ${zero.offset[1]} from the ${zero.corner} corner of the ${face} (front left on the machine).`
-          : `G54 at the ${zero.corner} corner of the ${face}; on the machine, the front-left corner of the top.`,
+        : zero.part !== undefined
+          ? `G54 on the part's ${zero.part} corner${zero.offset === undefined ? '' : `, X ${zero.offset[0]}, Y ${zero.offset[1]} from the stock's front-left corner on the machine`}.`
+          : zero.offset !== undefined
+            ? `G54 at X ${zero.offset[0]}, Y ${zero.offset[1]} from the ${zero.corner} corner of the ${face} (front left on the machine).`
+            : `G54 at the ${zero.corner} corner of the ${face}; on the machine, the front-left corner of the top.`,
     /** A setup row's work zero: "front left", "X 40 mm Y 25 mm", "on Hole 1". */
     rowZero: (zero: {
       readonly corner: string
       readonly offset?: readonly [string, string]
       readonly point?: string
+      readonly part?: string
     }) =>
       zero.point !== undefined
         ? `on ${zero.point}`
-        : zero.offset !== undefined
-          ? `X ${zero.offset[0]} Y ${zero.offset[1]}`
-          : zero.corner,
+        : zero.part !== undefined
+          ? `part ${zero.part}`
+          : zero.offset !== undefined
+            ? `X ${zero.offset[0]} Y ${zero.offset[1]}`
+            : zero.corner,
     /** The face is left out when the setup's name already says it ("Top" over "G54 front left · 0°"). */
     rowMeta: (face: string, corner: string | undefined, rotation: number, name?: string) =>
       [
@@ -515,6 +522,11 @@ export const planMessages = {
         typical: '0 mm (the corner)',
         more: PLAN_ARTICLES.workZero,
       },
+      zeroOn: {
+        what: 'The stock’s corner, or a corner of the part frame as it lies on the machine. A part corner follows the part when it moves on the stock; in Run you touch off the stock corner and move by the X and Y shown.',
+        typical: 'Stock',
+        more: PLAN_ARTICLES.workZero,
+      },
       retractHeight: {
         what: 'Height above the cut stock that low links between cuts travel at.',
         typical: '2–5 mm',
@@ -524,6 +536,17 @@ export const planMessages = {
     zeroHint:
       'From the front-left corner of the up face on the machine; negative or past the stock is fine.',
     zeroOnPoint: (name: string) => `On ${name}`,
+    /** PF4: the zero on the part frame's corner (docs/plans/proposal-stock-and-part.md#implementation-pf4). */
+    zeroOn: 'Zero on',
+    zeroOnStock: 'Stock',
+    zeroOnPart: {
+      frontLeft: 'Part · front left',
+      frontRight: 'Part · front right',
+      backLeft: 'Part · back left',
+      backRight: 'Part · back right',
+    } satisfies Record<PartCorner, string>,
+    zeroOnPartNote: 'Follows the part',
+    zeroOnPartHint: 'A new X or Y takes the work zero off the part corner.',
     zeroOnPointHint: 'A new X or Y takes the work zero off the point.',
     zeroReset: 'Reset to corner',
     zeroResetDone: 'The work zero is at the corner',

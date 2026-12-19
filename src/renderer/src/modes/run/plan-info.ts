@@ -10,7 +10,7 @@ import type { SetupHeader } from '../../../../core/post/program'
 import { planSetupHeader } from '../../../../core/plan/setup-header'
 import { laserDrawn } from '../plan/model'
 import { fixtureGlyph } from '../plan/plan-scene-fixture'
-import { setupAlignment } from '../../../../core/plan/alignment'
+import { headerZero, setupAlignment, setupPartRect } from '../../../../core/plan/alignment'
 import {
   drawnOperations,
   laserPlanOperationId,
@@ -327,6 +327,11 @@ export interface SetupPlacement {
   readonly zeroPoint?: string
   /** The part corner at the work zero, e.g. "back left" (M7). */
   readonly corner: string
+  /**
+   * Stock and part PF4: a framed part's frame on the up face, `[x0, y0, x1, y1]` in the setup
+   * frame (mm); absent without a frame, or on a side or tilted setup.
+   */
+  readonly partRect?: readonly [number, number, number, number]
   /** DF227 SM4b: the stock's library Material (the simulated stock's look). */
   readonly material: StockMaterial
   /**
@@ -360,6 +365,8 @@ export function setupPlacement(
   const rotation = setupRotation(setup)
   const a = setupAlignment(loaded.unwrap(), setup)
   const point = a.points.find((p) => p.id === a.zeroPoint)
+  const partRect =
+    loaded.unwrap().part.frame === undefined ? undefined : setupPartRect(loaded.unwrap(), setup)
   return {
     // SM-10e: a tilted setup's WCS is its plane's (the resolved frame)
     frame:
@@ -370,6 +377,7 @@ export function setupPlacement(
     zero: a.zero,
     ...(point === undefined ? {} : { zeroPoint: point.name }),
     corner: setupZeroCorner(direction, rotation, stock),
+    ...(partRect === undefined ? {} : { partRect }),
     material: s.material,
     points: a.points.flatMap((p, i) =>
       p.frame === undefined
@@ -432,11 +440,7 @@ export function setupInstructions(
   const lp = loaded.unwrap()
   const setup = runSetup(plan, setupId)
   const a = setupAlignment(lp, setup)
-  const zeroOn = a.points.find((p) => p.id === a.zeroPoint)?.name
-  const header = planSetupHeader(lp, setup, {
-    zero: a.zero,
-    ...(zeroOn === undefined ? {} : { zeroOn }),
-  })
+  const header = planSetupHeader(lp, setup, headerZero(lp, a))
   if (setup.plane === undefined || header.tilt === undefined) {
     const d = setupDirection(setup)
     return d === '+z' || d === '-z'

@@ -206,8 +206,20 @@ export interface SetupZero {
   readonly corner: string
   readonly offset?: readonly [string, string]
   readonly point?: string
+  /**
+   * Stock and part PF4: the zero on a corner of the part frame ("front left" as it lies on the
+   * machine) of the part named; `offset` is then the frame's corner from the stock's, so the
+   * operator touches off the stock corner and moves by it.
+   */
+  readonly part?: { readonly part: string; readonly corner: string }
   readonly tilt?: { readonly below: string; readonly end?: 'left' | 'front' }
 }
+
+/** PF4: "X 10 mm, Y 8 mm from the front-left corner of the top face" (none at that corner). */
+const partOffset = (z: SetupZero): string =>
+  z.offset === undefined
+    ? `on the ${z.corner.replace(' ', '-')} corner of the ${z.up} face`
+    : `X ${z.offset[0]}, Y ${z.offset[1]} from the ${z.corner.replace(' ', '-')} corner of the ${z.up} face`
 
 /** DF291: a tilted setup's first step: the fixture, its angle and the hinge edge's place. */
 export interface SetupTiltStep {
@@ -2946,13 +2958,15 @@ export const runMessages = {
     pictureZero: (z: SetupZero) =>
       z.point !== undefined
         ? `on ${z.point}`
-        : z.tilt !== undefined
-          ? z.offset === undefined && z.tilt.end !== undefined
-            ? `the ${z.tilt.end} end of the hinge edge`
-            : 'the front-left corner of the stock seen from above'
-          : z.offset === undefined
-            ? `the ${z.corner.replace(' ', '-')} corner of the ${z.up} face`
-            : `X ${z.offset[0]}, Y ${z.offset[1]} from the ${z.corner.replace(' ', '-')} corner of the ${z.up} face`,
+        : z.part !== undefined
+          ? `the ${z.part.corner.replace(' ', '-')} corner of ${z.part.part}, ${partOffset(z)}`
+          : z.tilt !== undefined
+            ? z.offset === undefined && z.tilt.end !== undefined
+              ? `the ${z.tilt.end} end of the hinge edge`
+              : 'the front-left corner of the stock seen from above'
+            : z.offset === undefined
+              ? `the ${z.corner.replace(' ', '-')} corner of the ${z.up} face`
+              : `X ${z.offset[0]}, Y ${z.offset[1]} from the ${z.corner.replace(' ', '-')} corner of the ${z.up} face`,
     faces: { up: 'Up', front: 'Front', right: 'Right' },
     workZero: 'Work zero',
     /** The zero to set (M7, docs/modes/run-machine.md#run-status-and-the-zero-to-set-m7). */
@@ -2965,19 +2979,21 @@ export const runMessages = {
     zeroFact: (z: SetupZero) =>
       z.point !== undefined
         ? `X0 Y0 on ${z.point} · Z0 on the ${z.up} face`
-        : z.tilt !== undefined
-          ? `${
-              z.offset !== undefined
-                ? `X0 Y0 at X ${z.offset[0]}, Y ${z.offset[1]} from the front-left corner seen from above`
-                : z.tilt.end !== undefined
-                  ? `X0 Y0 at the ${z.tilt.end} end of the hinge edge`
-                  : 'X0 Y0 at the front-left corner seen from above'
-            } · Z0 on the plane, ${z.tilt.below} below the highest point`
-          : `${
-              z.offset !== undefined
-                ? `X0 Y0 at X ${z.offset[0]}, Y ${z.offset[1]} from the ${z.corner.replace(' ', '-')} corner of the ${z.up} face`
-                : `X0 Y0 at the ${z.corner.replace(' ', '-')} corner of the ${z.up} face`
-            } (front left on the machine) · Z0 on the ${z.up} face`,
+        : z.part !== undefined
+          ? `X0 Y0 on the ${z.part.corner.replace(' ', '-')} corner of ${z.part.part}: ${partOffset(z)} (front left on the machine) · Z0 on the ${z.up} face`
+          : z.tilt !== undefined
+            ? `${
+                z.offset !== undefined
+                  ? `X0 Y0 at X ${z.offset[0]}, Y ${z.offset[1]} from the front-left corner seen from above`
+                  : z.tilt.end !== undefined
+                    ? `X0 Y0 at the ${z.tilt.end} end of the hinge edge`
+                    : 'X0 Y0 at the front-left corner seen from above'
+              } · Z0 on the plane, ${z.tilt.below} below the highest point`
+            : `${
+                z.offset !== undefined
+                  ? `X0 Y0 at X ${z.offset[0]}, Y ${z.offset[1]} from the ${z.corner.replace(' ', '-')} corner of the ${z.up} face`
+                  : `X0 Y0 at the ${z.corner.replace(' ', '-')} corner of the ${z.up} face`
+              } (front left on the machine) · Z0 on the ${z.up} face`,
     stockOnMachine: 'Stock on the machine',
     /** SM-10e: a tilted setup's fixture, tilt and height. */
     fixture: 'Fixture',
@@ -3021,25 +3037,30 @@ export const runMessages = {
             bold: `Set the work zero on ${z.point}`,
             rest: `: X and Y on the mark, Z on the ${z.up} face.`,
           }
-        : z.tilt !== undefined
+        : z.part !== undefined
           ? {
-              bold: 'Set the work zero',
-              rest: `: X0 Y0 ${
-                z.offset !== undefined
-                  ? `at X ${z.offset[0]}, Y ${z.offset[1]} from the front-left corner of the stock seen from above`
-                  : z.tilt.end !== undefined
-                    ? `at the ${z.tilt.end} end of the hinge edge (the front-left corner seen from above)`
-                    : 'at the front-left corner of the stock seen from above'
-              }, Z0 on the plane: on the hinge edge, ${z.tilt.below} below the stock’s highest point.`,
+              bold: `Set the work zero on the ${z.part.corner.replace(' ', '-')} corner of ${z.part.part}`,
+              rest: `: touch off the ${z.corner.replace(' ', '-')} corner of the ${z.up} face (front left on the machine)${z.offset === undefined ? '' : `, then X0 Y0 at X ${z.offset[0]}, Y ${z.offset[1]} from it`} (Set X/Y zero does both), Z0 on its surface.`,
             }
-          : {
-              bold: 'Set the work zero',
-              rest: ` on the ${z.up} face: X0 Y0 ${
-                z.offset !== undefined
-                  ? `at X ${z.offset[0]}, Y ${z.offset[1]} from its ${z.corner.replace(' ', '-')} corner`
-                  : `at its ${z.corner.replace(' ', '-')} corner`
-              } (front left on the machine), Z0 on its surface.`,
-            },
+          : z.tilt !== undefined
+            ? {
+                bold: 'Set the work zero',
+                rest: `: X0 Y0 ${
+                  z.offset !== undefined
+                    ? `at X ${z.offset[0]}, Y ${z.offset[1]} from the front-left corner of the stock seen from above`
+                    : z.tilt.end !== undefined
+                      ? `at the ${z.tilt.end} end of the hinge edge (the front-left corner seen from above)`
+                      : 'at the front-left corner of the stock seen from above'
+                }, Z0 on the plane: on the hinge edge, ${z.tilt.below} below the stock’s highest point.`,
+              }
+            : {
+                bold: 'Set the work zero',
+                rest: ` on the ${z.up} face: X0 Y0 ${
+                  z.offset !== undefined
+                    ? `at X ${z.offset[0]}, Y ${z.offset[1]} from its ${z.corner.replace(' ', '-')} corner`
+                    : `at its ${z.corner.replace(' ', '-')} corner`
+                } (front left on the machine), Z0 on its surface.`,
+              },
     ],
     /**
      * DF208: the last card: the tools and what Start does. `change`: another tool is in the spindle

@@ -17,6 +17,7 @@ import { useFieldVariablesOf } from './design/variables-view'
 import { useDesignScene, type SceneProps } from './design/useDesignScene'
 import { useRunCoordinates } from './run/useRunCoordinates'
 import styles from './ModePanels.module.css'
+import type { PartFrameView } from '../viewport'
 import {
   PlanInspector,
   PlanNavigator,
@@ -166,6 +167,13 @@ export function ModeStatus({
   return mode === 'design' ? <DesignStatus /> : null
 }
 
+/** PF4: Design's part frame without its grips (Run draws the outline and the waste tint). */
+function readOnlyFrame(f: PartFrameView | null | undefined): PartFrameView | null {
+  if (f == null) return null
+  const { onCommit: _, ...rest } = f
+  return { ...rest, editable: false, grid: null }
+}
+
 /**
  * The scene of the one shared viewport per mode (ui.md#app-shell: one canvas, the mode decides
  * the scene). Run (3.12) adds its toolpath playback, tool marker and work zero (`run`); plan
@@ -186,7 +194,9 @@ export function useModeScene(mode: AppMode): SceneProps {
   const planFocus = usePlanFocus(plan, deviation.focus)
   if (mode === 'design') return design
   const base = { mesh: design.mesh, stock: design.stock ?? null, status: design.status ?? 'done' }
-  if (mode === 'run') return { ...base, run, machine, ...runFocus }
+  // stock and part PF4: Run draws the part frame on its stock outline, read-only (no grips)
+  if (mode === 'run')
+    return { ...base, partFrame: readOnlyFrame(design.partFrame), run, machine, ...runFocus }
   // snapshot scene (E3b): the plan's own part on its stock copy, edited operations tinted; the
   // deviation panel's chosen region marked and framed (U4 follow-up)
   const { focus: _, ...marker } = deviation

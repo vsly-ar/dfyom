@@ -6,7 +6,7 @@
  */
 import { z } from 'zod'
 import { DOWEL_DEFAULT, dowelHole } from '../design/dowel'
-import { RECORD_ID_PATTERN } from '../design/part.dto'
+import { PartIdSchema, RECORD_ID_PATTERN } from '../design/part.dto'
 
 /** The eight stock corners by part faces: top/bottom, front/back, left/right. */
 export const STOCK_CORNERS = [
@@ -96,14 +96,33 @@ export type AlignmentPointDTO = z.output<typeof AlignmentPointDtoSchema>
 const coord = z.number().min(-ZERO_LIMIT_MM).max(ZERO_LIMIT_MM)
 
 /**
+ * Stock and part PF4: the part frame's corners a work zero may sit on, as the up face lies on the
+ * machine (the setup frame: front = machine −Y, left = machine −X).
+ */
+export const PART_CORNERS = ['frontLeft', 'frontRight', 'backLeft', 'backRight'] as const
+export type PartCorner = (typeof PART_CORNERS)[number]
+
+/** PF4: a work zero on a corner of the part frame (it follows the frame). */
+export const PartZeroDtoSchema = z
+  .object({
+    part: PartIdSchema.describe("The plan's part"),
+    corner: z.enum(PART_CORNERS).describe('As it lies on the machine'),
+  })
+  .strict()
+export type PartZeroDTO = z.output<typeof PartZeroDtoSchema>
+
+/**
  * The setup's work zero G54 X0 Y0 (Q61): `at` in the setup frame (mm from the front-left corner of
- * the up face, any value, negative too), or on one of the setup's alignment points.
+ * the up face, any value, negative too), on one of the setup's alignment points, or (stock and
+ * part PF4, docs/plans/proposal-stock-and-part.md#implementation-pf4) on a corner of the part
+ * frame of a top or bottom setup.
  */
 export const SetupZeroDtoSchema = z.union([
   z.object({ at: z.tuple([coord, coord]).describe('X, Y in mm from the corner') }).strict(),
   z
     .object({ point: AlignmentIdSchema.describe("One of the setup's alignment point ids") })
     .strict(),
+  PartZeroDtoSchema,
 ])
 export type SetupZeroDTO = z.output<typeof SetupZeroDtoSchema>
 

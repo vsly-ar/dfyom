@@ -252,6 +252,12 @@ export interface SetupHeader {
   /** The alignment point the zero is on, by name. */
   readonly zeroOn?: string
   /**
+   * Stock and part PF4: the part frame's corner the zero is on ("front left", as it lies on the
+   * machine) and the part's name; `zero` then says how far it lies from the stock corner, so the
+   * operator touches the stock corner and moves by the frame's position.
+   */
+  readonly zeroPart?: { readonly part: string; readonly corner: string }
+  /**
    * Tiling (DF184): the tile's place in its group and the push before it (mm along the setup
    * axis, the stock moving towards −axis); docs/modes/tiling.md#run-t5.
    */

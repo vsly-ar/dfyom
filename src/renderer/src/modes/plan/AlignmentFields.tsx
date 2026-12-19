@@ -5,9 +5,16 @@
 // `plan.alignment.set` with the whole list. Focusing a point marks it in the viewport. The aids
 // section's helpers place two marks or holes for the next setup with the chosen edges, holes on
 // the flip axis or at corners, and an inset (DF83; `plan.aid.set { place, edges, holesAt, inset }`).
-// Doc: docs/modes/alignment.md#plan-ui, docs/conventions/ui.md#design-and-plan-controls-v02
+// Stock and part PF4: on a framed part's top or bottom setup, "Zero on" puts the zero on a corner
+// of the part frame (`zero: { part, corner }`, it follows the frame) or back on the stock.
+// Doc: docs/modes/alignment.md#plan-ui, docs/conventions/ui.md#design-and-plan-controls-v02,
+// docs/plans/proposal-stock-and-part.md#implementation-pf4
 import { useEffect, useState, type ReactNode } from 'react'
-import type { AlignmentPointDTO } from '../../../../core/plan/alignment.dto'
+import {
+  PART_CORNERS,
+  type AlignmentPointDTO,
+  type PartCorner,
+} from '../../../../core/plan/alignment.dto'
 import type { PlanWarning } from '../../../../core/plan/checks'
 import type { PlanDTO, SetupDTO } from '../../../../core/plan/plan.dto'
 import type { UnitSystem } from '../../../../core/project/document'
@@ -21,6 +28,7 @@ import { useCancelGesture } from '../../shell/hooks'
 import {
   Button,
   ErrorMessage,
+  Field,
   FieldIcon,
   Icon,
   IconButton,
@@ -29,6 +37,7 @@ import {
   Menu,
   QuantityInput,
   SegmentedControl,
+  Select,
   type FieldMessage,
   type MenuEntry,
   Tooltip,
@@ -82,6 +91,13 @@ export function AlignmentFields({
   const zero = setupZeroOf(setup, info)
   const points = setup.alignment ?? []
   const onPoint = setup.zero !== undefined && 'point' in setup.zero ? setup.zero.point : undefined
+  // PF4: a framed part's top or bottom setup offers its corners (the frame spans the thickness)
+  const onPart = setup.zero !== undefined && 'part' in setup.zero ? setup.zero.corner : undefined
+  const direction = setup.direction ?? '+z'
+  const partCorners =
+    plan.design.part.frame !== undefined &&
+    setup.plane === undefined &&
+    (direction === '+z' || direction === '-z')
   const pointName = (id: string) => info?.points.find((p) => p.id === id)?.name ?? id
 
   const done = (r: { ok: true } | { ok: false; error: AppErrorData }) => {
@@ -202,6 +218,36 @@ export function AlignmentFields({
         {failed ? (
           <ErrorMessage error={failed} title={planMessages.inspector.commandFailed} />
         ) : null}
+        {partCorners || onPart !== undefined ? (
+          <Field
+            label={m.zeroOn}
+            illustration={<FieldIcon name="positionX" />}
+            readOnly={readOnly}
+            messages={errors
+              .filter((i) => i.path[0] === 'zero' && i.path[1] === 'part')
+              .map((i, n) => ({
+                id: `zero-part-${n}`,
+                severity: 'error',
+                text: sentence(i.message),
+              }))}
+            info={m.tips.zeroOn}
+          >
+            <Select<'stock' | PartCorner>
+              aria-label={m.zeroOn}
+              options={[
+                { value: 'stock', label: m.zeroOnStock },
+                ...PART_CORNERS.map((c) => ({ value: c, label: m.zeroOnPart[c] })),
+              ]}
+              value={onPart ?? 'stock'}
+              disabled={readOnly}
+              onValueChange={(v) => {
+                if (v === 'stock') {
+                  if (onPart !== undefined) void setZero(null)
+                } else if (v !== onPart) void setZero({ part: plan.design.part.id, corner: v })
+              }}
+            />
+          </Field>
+        ) : null}
         {([0, 1] as const).map((k) => (
           <QuantityInput
             key={k}
@@ -223,13 +269,18 @@ export function AlignmentFields({
                     },
                   ]
                 : []),
+              ...(k === 1 && onPart !== undefined
+                ? [{ id: 'zeroOnPart', severity: 'note' as const, text: m.zeroOnPartNote }]
+                : []),
             ]}
             info={
               k === 1 && onPoint !== undefined
                 ? { ...m.tips.zeroY, why: m.zeroOnPointHint }
-                : k === 0
-                  ? m.tips.zeroX
-                  : m.tips.zeroY
+                : k === 1 && onPart !== undefined
+                  ? { ...m.tips.zeroY, why: m.zeroOnPartHint }
+                  : k === 0
+                    ? m.tips.zeroX
+                    : m.tips.zeroY
             }
             onCommit={(q, gesture) => commitAxis(k, q.source, gesture)}
             onCancelGesture={cancelGesture}

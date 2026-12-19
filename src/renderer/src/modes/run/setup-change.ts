@@ -27,6 +27,7 @@ export function setupChangeWords(
       ? {}
       : { offset: [lengthText(header.zero[0], units), lengthText(header.zero[1], units)] }),
     ...(header.zeroOn === undefined ? {} : { point: header.zeroOn }),
+    ...(header.zeroPart === undefined ? {} : { part: header.zeroPart }),
     ...(t === undefined
       ? {}
       : {

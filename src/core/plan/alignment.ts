@@ -20,12 +20,14 @@ import {
   type Vec3,
 } from '../geometry/model'
 import { shapeOutline } from '../geometry/outline'
-import { setupFrame } from '../toolpath/wcs'
+import { setupFrame, setupWcs, toWcs } from '../toolpath/wcs'
+import { partFace } from '../design/workpiece'
 import {
   STOCK_CORNERS,
   STOCK_EDGES,
   type AlignmentPointDTO,
   type AlignmentSourceDTO,
+  type PartCorner,
   type SetupZeroDTO,
 } from './alignment.dto'
 import type { PlanWarning } from './checks'
@@ -86,7 +88,79 @@ export interface SetupAlignment {
   readonly zero: Vec2
   /** The point the zero is on (`{ point }`), if any. */
   readonly zeroPoint?: string
+  /** PF4: the part frame's corner the zero is on (`{ part, corner }`), if any. */
+  readonly zeroPart?: PartCorner
   readonly points: readonly AlignmentPosition[]
+}
+
+/**
+ * Stock and part PF4: the part frame on a setup's up face, in the setup frame (mm, the stock's
+ * front-left corner of the up face at 0, 0, as the face lies on the machine): `[x0, y0, x1, y1]`.
+ * A part without a frame is its stock (the whole face). Undefined for a side or tilted setup: the
+ * frame spans the stock's thickness (PFQ1), so only the top and bottom show it.
+ * Doc: docs/plans/proposal-stock-and-part.md#implementation-pf4
+ */
+export function setupPartRect(
+  plan: Pick<LoadedPlan, 'part' | 'stock'>,
+  setup: Pick<SetupDTO, 'direction' | 'rotation' | 'plane'>,
+): readonly [number, number, number, number] | undefined {
+  const direction = setupDirection(setup)
+  if (setup.plane !== undefined || (direction !== '+z' && direction !== '-z')) return undefined
+  const stock = stockSize(plan)
+  const face = localStock(direction, stock)
+  const r = partFace(plan.part.frame, plan.stock, direction) ?? {
+    at: [0, 0] as const,
+    length: face.length,
+    width: face.width,
+  }
+  const wcs = setupWcs(direction, setupRotation(setup), stock)
+  const turn = (p: Vec2): Vec2 => (wcs === undefined ? p : toWcs(p, wcs))
+  const [x, y] = r.at ?? [0, 0]
+  const a = turn([x, y])
+  const b = turn([x + r.length, y + r.width])
+  const c = (v: number) => Math.round(v * 1e9) / 1e9 || 0
+  return [
+    c(Math.min(a[0], b[0])),
+    c(Math.min(a[1], b[1])),
+    c(Math.max(a[0], b[0])),
+    c(Math.max(a[1], b[1])),
+  ]
+}
+
+/** PF4: a part corner in words, as it lies on the machine ("front left"). */
+export const PART_CORNER_WORDS: Readonly<Record<PartCorner, string>> = {
+  frontLeft: 'front left',
+  frontRight: 'front right',
+  backLeft: 'back left',
+  backRight: 'back right',
+}
+
+/**
+ * The zero as a program header names it (alignment phase 1; PF4): its offset from the stock
+ * corner, the point it is on, or the part frame's corner it is on.
+ */
+export function headerZero(
+  plan: Pick<LoadedPlan, 'part'>,
+  a: SetupAlignment,
+): { zero: Vec2; zeroOn?: string; zeroPart?: { part: string; corner: string } } {
+  const zeroOn = a.points.find((p) => p.id === a.zeroPoint)?.name
+  return {
+    zero: a.zero,
+    ...(zeroOn === undefined ? {} : { zeroOn }),
+    ...(a.zeroPart === undefined
+      ? {}
+      : { zeroPart: { part: plan.part.name, corner: PART_CORNER_WORDS[a.zeroPart] } }),
+  }
+}
+
+/** PF4: a corner of `setupPartRect` (setup frame, mm). */
+export function partCornerAt(
+  rect: readonly [number, number, number, number],
+  corner: PartCorner,
+): Vec2 {
+  const right = corner === 'frontRight' || corner === 'backRight'
+  const back = corner === 'backLeft' || corner === 'backRight'
+  return [right ? rect[2] : rect[0], back ? rect[3] : rect[1]]
 }
 
 /** The plan's setups with the laser's marks, also on a plan without them (`millingPlan`). */
@@ -354,8 +428,16 @@ function alignmentOf(plan: LoadedPlan, setup: SetupDTO, port?: Region2dPort): Se
   const z: SetupZeroDTO | undefined = setup.zero
   let zero: Vec2 = [0, 0]
   let zeroPoint: string | undefined
+  let zeroPart: PartCorner | undefined
   if (z !== undefined && 'at' in z) zero = [z.at[0], z.at[1]]
-  else if (z !== undefined) {
+  else if (z !== undefined && 'part' in z) {
+    // PF4: the frame's corner; a setup that cannot show the frame keeps the stock corner
+    const rect = setupPartRect(plan, setup)
+    if (rect !== undefined) {
+      zeroPart = z.corner
+      zero = partCornerAt(rect, z.corner)
+    }
+  } else if (z !== undefined) {
     zeroPoint = z.point
     const p = raw.find((x) => x.id === z.point)?.frame
     if (p !== undefined) zero = [p[0], p[1]]
@@ -369,6 +451,7 @@ function alignmentOf(plan: LoadedPlan, setup: SetupDTO, port?: Region2dPort): Se
     setupId: setup.id,
     zero,
     ...(zeroPoint === undefined ? {} : { zeroPoint }),
+    ...(zeroPart === undefined ? {} : { zeroPart }),
     points,
   }
 }

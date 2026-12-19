@@ -97,6 +97,7 @@ export function AlignmentPanel({ doc }: { doc: ProjectDoc }): React.JSX.Element 
           zero={placed.zero}
           zeroText={zeroText}
           points={placed.points}
+          partRect={placed.partRect}
           current={pointerAt(step, status.wpos)}
           compact
         />
