@@ -82,6 +82,13 @@ const hideWindows = process.env['DFYOM_HIDE_WINDOWS'] === '1'
 if (hideWindows && process.platform === 'darwin') app.setActivationPolicy('accessory')
 // Hidden test runs are silent too: no probe beeps (probe-beep.ts) or other page audio from the app under test.
 if (hideWindows) app.commandLine.appendSwitch('mute-audio')
+// DFYOM_SWIFTSHADER=1 (the e2e fixture sets it on CI): SwiftShader is the GPU, so a machine without
+// one still composites on the GPU path. Without a GPU, Chromium composites in software, and an
+// off-screen (hidden test) window's software output crashes the GPU process when a resize races a
+// frame's draw (Electron 45, `SoftwareOutputDeviceProxy::DrawAck`), losing every WebGL context
+// (hardening DF925, docs/conventions/testing.md#app-playwright-for-electron).
+if (process.env['DFYOM_SWIFTSHADER'] === '1')
+  app.commandLine.appendSwitch('use-angle', 'swiftshader')
 
 /** Windows that fired `ready-to-show` (true) or not yet (false). */
 const ready = new WeakMap<BrowserWindow, boolean>()
@@ -304,6 +311,13 @@ void app.whenReady().then(async () => {
   // a second instance quits without starting anything
   if (!primary) return
   const { log, level, instance, forward, report } = await startLogging()
+  // A GPU process crash (a driver reset, DF925) loses every window's WebGL context; three.js
+  // restores it when Chromium has restarted the process. Logged so a blank or redrawn 3D view has
+  // its cause in the log. Only the GPU's: the app ends its own utility processes.
+  app.on('child-process-gone', (_e, d) => {
+    if (d.type !== 'GPU' || d.reason === 'clean-exit') return
+    log.warn({ reason: d.reason, exitCode: d.exitCode }, 'GPU process gone')
+  })
   // The 2D port: synchronously for the dispatcher, the same bytes for the worker lanes
   // (docs/architecture/shapes.md#where-the-2d-layer-runs). The module ships with the app.
   const region2d = loadHostRegion2d(CAVALIER_WASM_PATH, log)

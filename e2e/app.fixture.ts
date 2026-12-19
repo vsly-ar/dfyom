@@ -35,6 +35,10 @@ export function launchEnv(): Record<string, string> {
   )
   // Windows stay hidden (no pop-ups, no focus stealing); DFYOM_E2E_SHOW=1 shows them for debugging.
   if (process.env['DFYOM_E2E_SHOW'] !== '1') env['DFYOM_HIDE_WINDOWS'] = '1'
+  // CI has no GPU: SwiftShader as the app's GPU keeps the off-screen windows' compositing off the
+  // software path that crashes Electron's GPU process on a resize (hardening DF925). Set it to 1
+  // for a CI-like run locally.
+  if (process.env['CI']) env['DFYOM_SWIFTSHADER'] = '1'
   return env
 }
 
