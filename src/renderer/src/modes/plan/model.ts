@@ -22,6 +22,8 @@ import { isLaserMark } from '../../../../core/plan/aids'
 import { planOpLabel } from '../../../../core/plan/labels'
 import { sameValue } from '../../../../core/plan/validity'
 import type { PlanWarning } from '../../../../core/plan/checks'
+import { PART_CORNER_WORDS } from '../../../../core/plan/alignment'
+import type { PartCorner } from '../../../../core/plan/alignment.dto'
 import type {
   FeedField,
   LaserWork,
@@ -315,6 +317,8 @@ export function setupPlacement(
 export interface SetupAlignmentInfo {
   readonly zero: readonly [number, number]
   readonly zeroPoint?: string | undefined
+  /** PF4: the part frame's corner the zero is on. */
+  readonly zeroPart?: PartCorner | undefined
   readonly points: readonly {
     readonly id: string
     readonly name: string
@@ -354,7 +358,8 @@ export function pointsWithAdded(
 
 /**
  * The work zero as words (N6): the part corner when it is one ("front left"), else the offset
- * from it or the point it is on; `length` formats mm in the user's units.
+ * from it or the point it is on; `length` formats mm in the user's units. PF4: a zero on the part
+ * frame's corner (`part`, "front left" as it lies on the machine) with its offset from the stock's.
  */
 export function setupZeroWords(
   setup: SetupDTO,
@@ -365,12 +370,16 @@ export function setupZeroWords(
   readonly corner: string
   readonly offset?: readonly [string, string]
   readonly point?: string
+  readonly part?: string
 } {
   const corner = setupCorner(setup, stock)
   const point = info?.points.find((p) => p.id === info.zeroPoint)
   if (point !== undefined) return { corner, point: point.name }
   const [x, y] = setupZeroOf(setup, info)
-  return x === 0 && y === 0 ? { corner } : { corner, offset: [length(x), length(y)] }
+  const part = info?.zeroPart === undefined ? {} : { part: PART_CORNER_WORDS[info.zeroPart] }
+  return x === 0 && y === 0
+    ? { corner, ...part }
+    : { corner, offset: [length(x), length(y)], ...part }
 }
 
 /**

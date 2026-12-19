@@ -24,7 +24,7 @@ import {
   planLaser,
   type LaserMark,
 } from '../plan/laser-marks'
-import { setupAlignment, setupAlignmentErrors, setupZero } from '../plan/alignment'
+import { headerZero, setupAlignment, setupAlignmentErrors, setupZero } from '../plan/alignment'
 import type { Region2dPort } from '../geometry/2d/port'
 import type { ProgramTool, SetupHeader } from './program'
 import { SKIN_PAUSE, skinPauseAt } from '../plan/passes/skin'
@@ -1671,12 +1671,10 @@ function headerAlignment(
   plan: LoadedPlan,
   setup: SetupDTO,
   port: Region2dPort | undefined,
-): Pick<SetupHeader, 'zero' | 'zeroOn' | 'alignment'> {
+): Pick<SetupHeader, 'zero' | 'zeroOn' | 'zeroPart' | 'alignment'> {
   const a = setupAlignment(plan, setup, port)
-  const zeroOn = a.points.find((p) => p.id === a.zeroPoint)?.name
   return {
-    zero: a.zero,
-    ...(zeroOn === undefined ? {} : { zeroOn }),
+    ...headerZero(plan, a),
     alignment: a.points.flatMap((p) =>
       p.wcs === undefined ? [] : [{ name: p.name, at: [p.wcs[0], p.wcs[1]] as const }],
     ),

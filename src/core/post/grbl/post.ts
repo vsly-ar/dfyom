@@ -454,7 +454,7 @@ class Writer {
       if (h.overreach !== undefined) this.reachComments(h.overreach, h.workholding === undefined)
       return
     }
-    if (h.zero === undefined && h.zeroOn === undefined)
+    if (h.zero === undefined && h.zeroOn === undefined && h.zeroPart === undefined)
       this.comment(`Work zero G54 X0 Y0: ${corner} corner of the ${h.up} face`)
     else this.comment(`Corner: ${corner} corner of the ${h.up} face`)
     // tiling (DF184): docs/modes/tiling.md#run-t5
@@ -504,12 +504,17 @@ class Writer {
    */
   private alignmentComments(h: SetupHeader): void {
     const unit = this.p.units
-    if (h.zero !== undefined || h.zeroOn !== undefined) {
+    if (h.zero !== undefined || h.zeroOn !== undefined || h.zeroPart !== undefined) {
       const [x, y] = (h.zero ?? [0, 0]).map((v) => this.coord(v))
       this.comment(`Work zero G54 X0 Y0: X ${x} Y ${y} ${unit} from that corner`)
     }
     if (h.zeroOn !== undefined)
       this.out(`(${fitName('Work zero on ', h.zeroOn, '', MAX_LINE_BYTES - 2)})`)
+    // PF4: the part frame's corner (the offset above is the frame's position from the stock's)
+    if (h.zeroPart !== undefined)
+      this.out(
+        `(${fitName(`Work zero on the ${h.zeroPart.corner.replace(' ', '-')} corner of part `, h.zeroPart.part, '', MAX_LINE_BYTES - 2)})`,
+      )
     const points = h.alignment ?? []
     if (points.length === 0) return
     const n = points.length

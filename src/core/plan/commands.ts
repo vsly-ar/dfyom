@@ -1175,7 +1175,7 @@ const setupUpdate = defineCommand({
       .describe('Laser-only: Z0 tool (copy/library id); null = laser leg'),
     zeroStickout: Src.nullable().optional().describe("Its stickout; null = tool's"),
     zero: SetupZeroArgSchema.optional().describe(
-      '[x, y] from up face front-left corner, or a point; null = corner',
+      '[x, y] from up face front-left corner, a point, or a part corner; null = corner',
     ),
     tiling: TilingArgSchema.nullable()
       .optional()

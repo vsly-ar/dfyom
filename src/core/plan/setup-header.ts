@@ -169,7 +169,7 @@ export function setupTiltLines(
 export function planSetupHeader(
   plan: Pick<LoadedPlan, 'stock' | 'part' | 'setups'>,
   setup: SetupDTO,
-  alignment?: Pick<SetupHeader, 'zero' | 'zeroOn' | 'alignment'>,
+  alignment?: Pick<SetupHeader, 'zero' | 'zeroOn' | 'zeroPart' | 'alignment'>,
 ): SetupHeader {
   const index = Math.max(
     0,
@@ -292,7 +292,7 @@ export function setupHeader(
   index: number,
   stock: StockSize,
   overreach?: Overreach,
-  alignment?: Pick<SetupHeader, 'zero' | 'zeroOn' | 'alignment'>,
+  alignment?: Pick<SetupHeader, 'zero' | 'zeroOn' | 'zeroPart' | 'alignment'>,
   workholding?: SetupHeader['workholding'],
   tilt?: SetupHeader['tilt'],
 ): SetupHeader {
@@ -312,6 +312,7 @@ export function setupHeader(
       ? {}
       : { zero: alignment.zero }),
     ...(alignment?.zeroOn === undefined ? {} : { zeroOn: alignment.zeroOn }),
+    ...(alignment?.zeroPart === undefined ? {} : { zeroPart: alignment.zeroPart }),
     ...(alignment?.alignment === undefined || alignment.alignment.length === 0
       ? {}
       : { alignment: alignment.alignment }),

@@ -66,6 +66,7 @@ export function zeroOf(plan: PlanDTO, setup: SetupDTO): [number, number] {
   const z = setup.zero
   if (z === undefined) return [0, 0]
   if ('at' in z) return [z.at[0], z.at[1]]
+  if ('part' in z) throw new Error('tiling does not zero on a part corner')
   const point = setup.alignment?.find((p) => p.id === z.point)
   const source = point?.source
   if (source === undefined || !('aid' in source)) throw new Error('zero on an unknown point')

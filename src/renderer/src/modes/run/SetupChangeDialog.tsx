@@ -351,6 +351,7 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
               ? {}
               : { posed: instructions.posed, tilt: tilt?.fixture })}
             points={placed.points}
+            partRect={placed.partRect}
             current={pointerAt(stepOf(status.alignment, planId, info.setup.id), status.wpos)}
             caption={planPartName(doc, plan)}
           />
@@ -540,6 +541,7 @@ export function SetupPicture({
   caption,
   posed,
   tilt,
+  partRect,
 }: {
   orientation: SetupOrientation
   /** DF78 (N7): the work zero from the front-left corner of the top (mm); the ring is drawn there. */
@@ -565,6 +567,11 @@ export function SetupPicture({
   posed?: PosedStock | undefined
   /** DF291: the fixture's word for the picture's label ("wedge"). */
   tilt?: string | undefined
+  /**
+   * Stock and part PF4: the part frame on the top (setup frame, mm, `[x0, y0, x1, y1]`), drawn as
+   * a dashed outline; not on a posed (tilted) stock.
+   */
+  partRect?: readonly [number, number, number, number] | undefined
 }): React.JSX.Element {
   const [X, Y, Z] = orientation.size
   const fixture = posed?.fixture
@@ -647,6 +654,18 @@ export function SetupPicture({
               ])}
             />
           </>
+        )}
+        {posed !== undefined || partRect === undefined ? null : (
+          <polygon
+            className={styles['partFrame']}
+            data-part-frame=""
+            points={face([
+              [partRect[0], partRect[1], 0],
+              [partRect[2], partRect[1], 0],
+              [partRect[2], partRect[3], 0],
+              [partRect[0], partRect[3], 0],
+            ])}
+          />
         )}
         {points.map((p) => {
           const [cx, cy] = at([p.at[0], p.at[1], 0]).split(',').map(Number) as [number, number]

@@ -14,16 +14,18 @@ import { defineCommand } from '../commands/define'
 import type { Region2dPort } from '../geometry/2d/port'
 import type { ProjectDoc } from '../project/document'
 import { planFlipAxes } from './aids'
-import { alignmentFindings, setupAlignment, setupZero } from './alignment'
+import { alignmentFindings, setupAlignment, setupPartRect, setupZero } from './alignment'
 import {
   ALIGNMENT_POINTS_MAX,
   AlignmentSourceDtoSchema,
+  PART_CORNERS,
   ZERO_LIMIT_MM,
   type AlignmentPointDTO,
   type SetupZeroDTO,
 } from './alignment.dto'
 import { findPlanDTO, loadPlanDTO, type LoadedPlan } from './plan'
-import { PlanIdSchema, PlanRecordIdSchema, type PlanDTO } from './plan.dto'
+import { PlanIdSchema, PlanRecordIdSchema, type PlanDTO, type SetupDTO } from './plan.dto'
+import { PartIdSchema } from '../design/part.dto'
 import { unknownSetup } from './setups'
 import { checkAllowed } from './status'
 
@@ -34,6 +36,7 @@ export const SetupAlignmentSchema = z.object({
   setupId: z.string(),
   zero: z.tuple([z.number(), z.number()]).describe('Work zero X, Y in the setup frame (mm)'),
   zeroPoint: z.string().optional().describe('The alignment point the zero is on'),
+  zeroPart: z.enum(PART_CORNERS).optional().describe("The part frame's corner the zero is on"),
   points: z.array(
     z.object({
       id: z.string(),
@@ -93,6 +96,7 @@ export function alignmentView(
         setupId: s.id,
         zero: [r3(a.zero[0]), r3(a.zero[1])],
         ...(a.zeroPoint === undefined ? {} : { zeroPoint: a.zeroPoint }),
+        ...(a.zeroPart === undefined ? {} : { zeroPart: a.zeroPart }),
         points: a.points.map((p) => ({
           id: p.id,
           name: p.name,
@@ -138,6 +142,7 @@ export const SetupZeroArgSchema = z
   .union([
     z.object({ at: z.tuple([Src, Src]) }).strict(),
     z.object({ point: PlanRecordIdSchema }).strict(),
+    z.object({ part: PartIdSchema, corner: z.enum(PART_CORNERS).optional() }).strict(),
   ])
   .nullable()
 export type SetupZeroArg = z.output<typeof SetupZeroArgSchema>
@@ -149,6 +154,7 @@ function parseZero(
   where: string,
 ): AppResult<SetupZeroDTO | null> {
   if (arg === null || 'point' in arg) return Ok(arg)
+  if ('part' in arg) return Ok({ part: arg.part, corner: arg.corner ?? 'frontLeft' })
   const xy = collect(
     arg.at.map((src, k) =>
       Quantity.parse(src, fieldContext('length', units)).mapErr((e) =>
@@ -196,10 +202,20 @@ export function applySetupZero(
       where,
       issues: [{ path: ['zero', 'point'], rule: 'unknownPoint', message: 'no such point here' }],
     })
+  if (zero !== null && 'part' in zero) {
+    const refused = partZeroRefusal(before.unwrap(), setup, zero.part, where)
+    if (refused !== undefined) return refused
+  }
   const old = setupZero(before.unwrap(), setup, port)
   const target = draft.plans[planId]!.setups.find((s) => s.id === setupId)!
   if (zero === null || ('at' in zero && zero.at[0] === 0 && zero.at[1] === 0)) delete target.zero
-  else target.zero = 'at' in zero ? { at: [zero.at[0], zero.at[1]] } : { point: zero.point }
+  else
+    target.zero =
+      'at' in zero
+        ? { at: [zero.at[0], zero.at[1]] }
+        : 'part' in zero
+          ? { part: zero.part, corner: zero.corner }
+          : { point: zero.point }
   const after = loaded(draft, planId, where)
   if (after.isErr()) return Err(after.unwrapErr())
   const now = setupZero(after.unwrap(), target, port)
@@ -209,6 +225,33 @@ export function applySetupZero(
     for (const op of target.operations)
       if (op.zRef?.at !== undefined) op.zRef.at = [r3(op.zRef.at[0] + dx), r3(op.zRef.at[1] + dy)]
   return Ok(undefined)
+}
+
+/**
+ * PF4: a part-corner zero names the plan's part (`unknownPart`) on a top or bottom setup that is
+ * not tilted (`partCornerFace`: the frame spans the thickness, so a side face has no part corner).
+ */
+function partZeroRefusal(
+  plan: LoadedPlan,
+  setup: SetupDTO,
+  part: string,
+  where: string,
+): AppResult<never> | undefined {
+  if (part !== plan.part.id)
+    return fail('plan.alignment', `this plan's part is ${plan.part.id}, not ${part}`, {
+      where,
+      issues: [{ path: ['zero', 'part'], rule: 'unknownPart', message: "not this plan's part" }],
+    })
+  if (setupPartRect(plan, setup) === undefined)
+    return fail(
+      'plan.alignment',
+      `${setup.name} faces a side or a plane: a part corner is a zero of the top or bottom only`,
+      {
+        where,
+        issues: [{ path: ['zero', 'part'], rule: 'partCornerFace', message: 'top or bottom only' }],
+      },
+    )
+  return undefined
 }
 
 const PointInputSchema = z.object({
