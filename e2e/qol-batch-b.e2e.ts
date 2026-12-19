@@ -6,7 +6,7 @@
 // Doc: docs/plans/hardening.md (DF365–DF370)
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, test } from './app.fixture'
+import { expect, test, wholeStockPart } from './app.fixture'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
@@ -96,7 +96,7 @@ test('QoL batch B: stock memory, Add from the last, Duplicate, Replace tool, App
   await call('project.create', { name: 'QoL 1', unitSystem: 'mm' })
   let dialog = page.getByRole('dialog', { name: 'Stock' })
   await expect(dialog).toBeVisible()
-  await dialog.getByRole('combobox', { name: 'Length (X)' }).fill('150')
+  await dialog.getByRole('combobox', { name: 'Length (X)', exact: true }).fill('150')
   await dialog.getByRole('combobox', { name: 'Thickness (Z)' }).fill('18')
   // no memory yet: the library has no stock, so the default is birch plywood (DF358, DF366)
   await expect(dialog.getByRole('textbox', { name: 'Material name' })).toHaveValue('Birch plywood')
@@ -108,10 +108,12 @@ test('QoL batch B: stock memory, Add from the last, Duplicate, Replace tool, App
   await call('project.create', { name: 'QoL 2', unitSystem: 'mm' })
   dialog = page.getByRole('dialog', { name: 'Stock' })
   await expect(dialog).toBeVisible()
-  await expect(dialog.getByRole('combobox', { name: 'Length (X)' })).toHaveValue('150')
+  await expect(dialog.getByRole('combobox', { name: 'Length (X)', exact: true })).toHaveValue('150')
   await expect(dialog.getByRole('combobox', { name: 'Thickness (Z)' })).toHaveValue('18')
   await expect(dialog.getByRole('textbox', { name: 'Material name' })).toHaveValue('6061-T6')
   await shoot(page, 'df366-stock-memory')
+  // the part is its stock: the copies below are placed beside each other on the whole top
+  await wholeStockPart(dialog)
   await dialog.getByRole('button', { name: 'Create part' }).click()
   await expect(dialog).toBeHidden()
   const partId = (await call<{ parts: { id: string }[] }>('design.part.list')).parts[0]!.id

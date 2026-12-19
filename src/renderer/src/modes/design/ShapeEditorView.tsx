@@ -115,7 +115,8 @@ export function faceContext(
   return {
     context: {
       placement,
-      stock: { length: f.local.length, width: f.local.width },
+      // PF2: the part's face (its frame), where the placement is measured from
+      stock: f.part,
       axes: [names.u.toLowerCase(), names.v.toLowerCase()],
     },
     face: f.direction === '+z' || f.direction === '-z' ? `${d} face` : d,

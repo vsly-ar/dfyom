@@ -26,7 +26,7 @@ import type { TabDragInfo } from '../../viewport/TabMarkers'
 import { snapGridMm, type SnapKind } from '../../viewport/snap'
 import type { Vec3 } from '../../viewport/mesh'
 import type { DesignPart } from './model'
-import { operationFace } from './outline'
+import { operationFace, stockFace } from './outline'
 import { clampTab, pointAlong, profileTabs, snapAlong, type ProfileTabs } from './tabs-model'
 import { registerTabKeyRun } from './tab-key-run'
 import { SHAPE_COMMIT_MS } from './useShapeDrag'
@@ -164,7 +164,8 @@ export function useTabMarkers(
   const face = useMemo(
     () =>
       loadedOp !== undefined && part?.loaded !== undefined && part.table !== undefined
-        ? operationFace(loadedOp, part.loaded.stock, part.table)
+        ? // the tabs' outline is the geometry input's (the workpiece's, stock coordinates, PF1)
+          stockFace(operationFace(loadedOp, part.loaded.stock, part.table))
         : undefined,
     [loadedOp, part],
   )

@@ -31,6 +31,7 @@ import {
   samePiece,
   shapeEditorWindow,
   test,
+  wholeStockPart,
   zeroXyz,
 } from './app.fixture'
 import { withoutAppVersion } from '../src/core/post/plan-export'
@@ -306,6 +307,7 @@ test('v0.3 golden path through the UI: shapes, Shape Editor, snap and measure, t
   await setup.getByRole('textbox', { name: 'Material name' }).fill('Walnut')
   await setup.getByRole('combobox', { name: 'Material class' }).click()
   await page.getByRole('option', { name: 'Hardwood' }).click()
+  await wholeStockPart(page.getByRole('dialog', { name: 'Stock' }))
   await page
     .getByRole('dialog', { name: 'Stock' })
     .getByRole('button', { name: 'Create part' })

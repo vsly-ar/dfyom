@@ -117,7 +117,7 @@ test('stock dialog: library stock, save as variant, own block, part row above Op
   // DF95: the Stock dialog of the part changes its stock (one undo step)
   stock = await openPartSetup(page, 'Stock')
   const change = page.getByRole('region', { name: 'Change the stock' })
-  await expect(change.getByRole('combobox', { name: 'Length (X)' })).toHaveValue('50')
+  await expect(change.getByRole('combobox', { name: 'Length (X)', exact: true })).toHaveValue('50')
   await setField(change, 'Length (X)', '80')
   if (RENDERS)
     for (const t of ['light', 'dark'] as const) {

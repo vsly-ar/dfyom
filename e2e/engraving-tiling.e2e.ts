@@ -11,7 +11,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
 import type { PreloadApi } from '../src/shared/preload-api'
-import { expect, test } from './app.fixture'
+import { expect, test, wholeStockPart } from './app.fixture'
 
 const SHOTS = process.env['DFYOM_E4_SHOTS']
 
@@ -79,6 +79,7 @@ test('engraving: a tile preset tiles the face, many grooves in Plan (E4) @design
   const created = page.getByRole('dialog', { name: 'New project' })
   await created.getByRole('textbox', { name: 'Project name' }).fill('Tiles')
   await created.getByRole('button', { name: 'Create project' }).click()
+  await wholeStockPart(page.getByRole('dialog', { name: 'Stock' }))
   await page
     .getByRole('dialog', { name: 'Stock' })
     .getByRole('button', { name: 'Create part' })

@@ -52,6 +52,13 @@ import { RunLayer, type RunScene, type ToolpathView } from './RunLayer'
 import { SplitLayer, type SplitOverlay } from './SplitLayer'
 import { ConstructionLayer, type ConstructionOverlay } from './ConstructionLayer'
 import { PlaneLayer, type PlaneView } from './PlaneLayer'
+import {
+  PartFrameLayer,
+  wasteShader,
+  wasteUniforms,
+  type PartFrameView,
+  type WasteUniforms,
+} from './PartFrameLayer'
 import { EdgePick3d, type LoopPickView } from './EdgePick3d'
 import { Line } from './Line'
 
@@ -60,6 +67,8 @@ export interface SceneProps {
   paused?: boolean
   mesh: ViewportMesh | null
   stock: Box | null
+  /** Stock and part PF2: a framed part's frame (outline, waste tint, handles). */
+  partFrame?: PartFrameView | null
   bounds: Box | undefined
   palette: Palette
   surfaceState: SurfaceState
@@ -216,6 +225,12 @@ export function Scene(props: SceneProps): React.JSX.Element {
   const { mesh, stock, bounds, palette, controlsRef, outline, marker, glyphs, frame, anchor } =
     props
   const span = bounds ? Math.max(...bounds.max.map((m, i) => m - bounds.min[i]!)) : 50
+  // PF2: the waste tint's uniforms, one set while the part has a frame (the drag moves them)
+  const framed = props.partFrame != null && !props.split && props.run == null
+  const waste = useMemo(
+    () => (framed ? wasteUniforms(palette.background) : null),
+    [framed, palette],
+  )
   return (
     <>
       <Unpause paused={props.paused === true} />
@@ -251,7 +266,10 @@ export function Scene(props: SceneProps): React.JSX.Element {
             props.run?.simPart === undefined &&
             props.run?.simStock === undefined &&
             props.run?.inProcessStock?.solid !== true ? (
-              <PartMesh {...props} mesh={mesh} />
+              <PartMesh {...props} mesh={mesh} waste={waste} />
+            ) : null}
+            {framed ? (
+              <PartFrameLayer view={props.partFrame!} palette={palette} waste={waste} />
             ) : null}
             {/* DF227 SM4b: not over the simulated stock (its dashed edges read as seams there) */}
             {/* SV4: nor in Plan's Simulation, where Show › Stock decides */}
@@ -360,9 +378,12 @@ export function Scene(props: SceneProps): React.JSX.Element {
           />
         ) : null}
       </PoseGroup>
-      {/* the floor and the axes stay on the table: `bounds` is already posed (DF306) */}
+      {/* the floor and the axes stay on the table: `bounds` is already posed (DF306); a framed
+          part's axes stand at part zero, the frame's corner (stock and part PF2) */}
       {bounds ? <Floor bounds={bounds} palette={palette} /> : null}
-      <Axes bounds={bounds} palette={palette} />
+      <group position={framed ? [props.partFrame!.rect.x, props.partFrame!.rect.y, 0] : [0, 0, 0]}>
+        <Axes bounds={bounds} palette={palette} />
+      </group>
     </>
   )
 }
@@ -417,8 +438,11 @@ function PartMesh({
   reducedMotion = false,
   onHover,
   onClick,
-}: SceneProps & { mesh: ViewportMesh }): React.JSX.Element {
+  waste = null,
+}: SceneProps & { mesh: ViewportMesh; waste?: WasteUniforms | null }): React.JSX.Element {
   const invalidate = useThree((s) => s.invalidate)
+  // PF2: the waste outside the part frame tinted toward the background (PartFrameLayer.tsx)
+  const tint = useMemo(() => (waste === null ? {} : wasteShader(waste)), [waste])
   // One BufferGeometry per evaluation (geometry.md#worker-and-renderer); replaced ones are disposed.
   const geometry = useMemo(() => {
     const b = expandMesh(mesh)
@@ -521,7 +545,8 @@ function PartMesh({
       >
         <meshStandardMaterial
           // a new material when see-through flips: three compiles transparency per material
-          key={seeThrough ? 'see-through' : 'solid'}
+          key={`${seeThrough ? 'see-through' : 'solid'}${waste === null ? '' : ':waste'}`}
+          {...tint}
           vertexColors
           transparent={seeThrough}
           opacity={seeThrough ? SEE_THROUGH_OPACITY : 1}

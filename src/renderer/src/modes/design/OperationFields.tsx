@@ -811,7 +811,8 @@ function faceSize(ctx: OperationFieldsContext): readonly [number, number] {
   const { loaded, table } = ctx.part
   if (loaded === undefined || table === undefined) return [100, 100]
   const face = surfaceFace(ctx.op.on ?? 'stock.top', loaded.stock, table)
-  return [face.local.length, face.local.width]
+  // PF2: the part's face (its frame's sides), where positions are measured from
+  return [face.part.length, face.part.width]
 }
 
 /**

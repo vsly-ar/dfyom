@@ -1503,6 +1503,43 @@ export const designMessages = {
     summary: (l: string, w: string, t: string) => `${l} × ${w} × ${t}`,
     material_: (name: string) => `Material: ${name}`,
     /**
+     * Stock and part PF2 (docs/conventions/ui.md#stock-dialog-df11df13): the part's frame on the
+     * stock, the dialog's Part group. Its labels differ from the stock's sizes (one dialog).
+     */
+    part: {
+      group: 'Part',
+      length: 'Part length (X)',
+      width: 'Part width (Y)',
+      position: 'Position',
+      positions: { centred: 'Centred', corner: 'At corner' },
+      cornerX: 'Corner X',
+      cornerY: 'Corner Y',
+      /** `frameCut`: a part with cut operations keeps its place (cut-state.md). */
+      locked: 'Already cut on this stock: clear the cut marks to move the part',
+      tips: {
+        length: {
+          what: 'The [[stock-setup#the-part-on-the-stock|part frame]] along X: the region of the stock kept for the part.',
+          why: 'The waste around it is free for entries, lead-ins and clamps.',
+          typical: 'The stock less 5 mm per side',
+          more: { ...DESIGN_ARTICLES.stock, anchor: 'the-part-on-the-stock' },
+        },
+        width: {
+          what: 'The part frame along Y.',
+          typical: 'The stock less 5 mm per side',
+          more: { ...DESIGN_ARTICLES.stock, anchor: 'the-part-on-the-stock' },
+        },
+        position: {
+          what: 'Where the part sits on the stock: centred, or its front-left corner at X and Y.',
+          why: 'Part zero is that corner: operations move with it.',
+          more: { ...DESIGN_ARTICLES.stock, anchor: 'the-part-on-the-stock' },
+        },
+        corner: {
+          what: "The part's front-left corner, from the stock's front-left corner.",
+          more: { ...DESIGN_ARTICLES.stock, anchor: 'the-part-on-the-stock' },
+        },
+      } satisfies Record<string, HelpTip>,
+    },
+    /**
      * DF229 HL6: the Stock dialog's help tips; the size and material fields share the Library
      * stock form's (libraryMessages.stock.tips).
      */
@@ -1547,8 +1584,9 @@ export const designMessages = {
     noPart: 'Set up the stock first: every part starts from a stock block.',
     setUpStock: 'Set up stock…',
     emptyTitle: 'Set up the stock',
-    readout: (summary: string, material: string | undefined) =>
-      `Stock: ${summary}${material === undefined ? '' : ` · ${material}`}`,
+    /** PF2: a framed part's size follows the stock's ("Stock: 140 × 100 × 18 · Part 120 × 80 · Birch"). */
+    readout: (summary: string, material: string | undefined, part?: string) =>
+      `Stock: ${summary}${part === undefined ? '' : ` · Part ${part}`}${material === undefined ? '' : ` · ${material}`}`,
     cancel: 'Cancel',
   },
 
@@ -2523,6 +2561,27 @@ export const designMessages = {
     /** The viewport's text summary. */
     summary: (surface: string, by: readonly string[]) =>
       `${surface}, cut away by ${by.length === 0 ? 'a later operation' : nameList(by)}, shown as an outline.`,
+  },
+
+  /** Stock and part PF2: the part frame in the 3D view (PartFrameLayer). */
+  partFrame: {
+    grips: {
+      move: 'Move the part on the stock',
+      n: 'Resize the part: back side',
+      s: 'Resize the part: front side',
+      e: 'Resize the part: right side',
+      w: 'Resize the part: left side',
+      ne: 'Resize the part: back-right corner',
+      nw: 'Resize the part: back-left corner',
+      se: 'Resize the part: front-right corner',
+      sw: 'Resize the part: front-left corner',
+    },
+    /** The drag chip: "120 × 80 · X 10 Y 10" (or "· centred"). */
+    chip: (size: string, at: string | undefined) =>
+      `${size}${at === undefined ? ' · centred' : ` · ${at}`}`,
+    /** The viewport's description. */
+    summary: (size: string, handles: boolean) =>
+      `Part ${size} on the stock, the waste around it tinted.${handles ? ' Drag its handles to move or resize it.' : ''}`,
   },
 
   viewportSummary: (p: { operations: number; warnings: number; status: EvaluationStatus }) => {

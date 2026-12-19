@@ -10,8 +10,12 @@
 // (`edit`): it starts from the part's copy, and "Update stock" sends `design.part.update` with the
 // new stock (one undo step; operations that no longer fit show as warnings). Since DF96 a block's
 // automatic name is its material class (not Other) and material, then its size. Since DF110 (S6)
-// the sizes and the material are the groups Size and Material (inspector-layout.md).
+// the sizes and the material are the groups Size and Material (inspector-layout.md). Since stock and
+// part PF2 the group Part sets the part frame: its size (a new part: the stock less 5 mm per side,
+// PFQ4, following the stock until edited; an unframed part: the whole stock) and its position
+// (Centred, or its front-left corner at X and Y), sent as `frame` with Create part / Update stock.
 // Doc: docs/conventions/ui.md#stock-dialog-df11df13, docs/modes/design.md#workflow,
+// docs/plans/proposal-stock-and-part.md#implementation-pf2,
 // docs/architecture/library.md#stock-variants-df13, docs/conventions/ui.md#radix-wrapping-pattern
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { MATERIAL_CLASSES, type MaterialClass } from '../../../../core/library/item'
@@ -46,6 +50,7 @@ import {
   FieldInput,
   InspectorGroup,
   QuantityInput,
+  SegmentedControl,
   Select,
   type SelectOption,
   Tooltip,
@@ -53,9 +58,11 @@ import {
 } from '../../ui'
 import styles from './Design.module.css'
 import { defaultUnit } from './model'
+import { bareLength, newPartSize } from './part-frame'
 import { useCommand } from './useDesign'
 
 const m = designMessages.stock
+const mp = m.part
 
 /** The size a new part starts from without a remembered stock (also a reference-first start's placeholder). */
 export const DEFAULT_SIZE: Record<UnitSystem, [string, string, string]> = {
@@ -68,6 +75,8 @@ type LibraryStock = StockValuesDTO & { id: string; revision: number; parentId?: 
 /** The stock values the size fields edit (issue paths of `library.stock.*` and `stock.*`). */
 const SIZE_FIELDS = ['length', 'width', 'thickness'] as const
 const SIZE_ICONS = ['stock-length', 'stock-width', 'stock-thickness'] as const
+/** PF2: the part frame's issue paths, by field (Part length, Part width, Corner X, Corner Y). */
+const FRAME_FIELDS = ['frame.size.0', 'frame.size.1', 'frame.at.0', 'frame.at.1'] as const
 /** The From library list's "Not selected" (Radix Select values must not be empty). */
 const NONE = '\u0000none'
 
@@ -107,6 +116,10 @@ export interface StockEdit {
   material: { name: string; class: MaterialClass }
   /** The library stock the part's copy was taken from, if any. */
   libraryItemId?: string
+  /** PF2: the part's frame; absent = the whole stock. */
+  frame?: { size: readonly [Quantity, Quantity]; at?: readonly [Quantity, Quantity] | undefined }
+  /** PF2: the part has already-cut operations: its frame cannot change (`frameCut`). */
+  frameLocked?: boolean
 }
 
 /** The dialog's own props (title, description, open state, focus return). */
@@ -167,6 +180,15 @@ export function StockSetup({
   const allStock = useRef<readonly LibraryItemDTO[]>([])
   // the last library stock is chosen once, when the list first loads
   const preselected = useRef(false)
+  // PF2: the part frame. `partSize` null: it follows the stock (a new part: less the margin,
+  // PFQ4; an unframed part: the whole stock); `partAt` null while centred
+  const [partSize, setPartSize] = useState<readonly [Quantity, Quantity] | null>(
+    edit?.frame?.size ?? null,
+  )
+  const [centred, setCentred] = useState(edit?.frame?.at === undefined)
+  const [partAt, setPartAt] = useState<readonly [Quantity, Quantity] | null>(
+    edit?.frame?.at ?? null,
+  )
   const [error, setError] = useState<AppErrorData | undefined>(undefined)
   const [busy, setBusy] = useState(false)
   const [failures, setFailures] = useState(0)
@@ -254,6 +276,44 @@ export function StockSetup({
     material: { name: material.trim() || m.classes[materialClass], class: materialClass },
   })
 
+  // PF2: the part's size and position (mm) as the fields show them
+  const L = l.canonical
+  const W = w.canonical
+  const autoSize: [number, number] = edit === undefined ? newPartSize(L, W, units) : [L, W]
+  const sizeMm: [number, number] =
+    partSize === null ? autoSize : [partSize[0].canonical, partSize[1].canonical]
+  const atMm: [number, number] =
+    centred || partAt === null
+      ? [(L - sizeMm[0]) / 2, (W - sizeMm[1]) / 2]
+      : [partAt[0].canonical, partAt[1].canonical]
+  const lengthQ = (mm: number) => parseLength(bareLength(mm, units), units)
+  const src = (q: Quantity | undefined, mm: number) => q?.source ?? bareLength(mm, units)
+  /** The `frame` of the fields: null when the part is the whole stock. */
+  const frameValue = (): { size: [string, string]; at: [string, string] | null } | null => {
+    const close = (a: number, b: number) => Math.abs(a - b) < 1e-9
+    const whole =
+      close(sizeMm[0], L) && close(sizeMm[1], W) && close(atMm[0], 0) && close(atMm[1], 0)
+    if (whole) return null
+    return {
+      size: [src(partSize?.[0], sizeMm[0]), src(partSize?.[1], sizeMm[1])],
+      at: centred ? null : [src(partAt?.[0], atMm[0]), src(partAt?.[1], atMm[1])],
+    }
+  }
+  /** Has the frame changed from the edited part's? */
+  const frameChanged = (e: StockEdit): boolean => {
+    const next = frameValue()
+    const prev = e.frame
+    if (prev === undefined) return next !== null
+    if (next === null) return true
+    const mm = (v: string) => parseLength(v, units).canonical
+    const same = (a: readonly [Quantity, Quantity], b: readonly [string, string]) =>
+      Math.abs(a[0].canonical - mm(b[0])) < 1e-9 && Math.abs(a[1].canonical - mm(b[1])) < 1e-9
+    if (!same(prev.size, next.size)) return true
+    if (prev.at === undefined || next.at === null)
+      return (prev.at === undefined) !== (next.at === null)
+    return !same(prev.at, next.at)
+  }
+
   const failed = (e: AppErrorData) => {
     setError(e)
     setFailures((n) => n + 1)
@@ -263,12 +323,16 @@ export function StockSetup({
     setBusy(true)
     setError(undefined)
     const name = partName.trim() || fallbackName
-    const r = await call(
-      'design.part.add',
-      item !== undefined && !changed
+    const frame = frameValue()
+    const r = await call('design.part.add', {
+      ...(item !== undefined && !changed
         ? { name, stockLibraryItemId: item.id }
-        : { name, stock: blockValues(autoName()) },
-    )
+        : { name, stock: blockValues(autoName()) }),
+      // PF2: the part frame (PFQ4: a new part starts inside a margin); none = the whole stock
+      ...(frame === null
+        ? {}
+        : { frame: { size: frame.size, ...(frame.at === null ? {} : { at: frame.at }) } }),
+    })
     setBusy(false)
     if (!r.ok) return failed(r.error)
     settings.getState().update({
@@ -297,6 +361,8 @@ export function StockSetup({
         : item !== undefined && !changed
           ? { stockLibraryItemId: item.id }
           : { stock: blockValues(autoName()) }),
+      // PF2: the frame only when it changed (a locked one is never sent)
+      ...(e.frameLocked !== true && frameChanged(e) ? { frame: frameValue() } : {}),
     }
     if (Object.keys(args).length === 0) return onUpdated?.()
     setBusy(true)
@@ -356,7 +422,7 @@ export function StockSetup({
       : issues.length === 0
         ? error
         : (() => {
-            const left = unmatchedIssues(issues, SIZE_FIELDS)
+            const left = unmatchedIssues(issues, [...SIZE_FIELDS, ...FRAME_FIELDS])
             return left.length > 0 ? { ...error, issues: left } : undefined
           })()
   const sizeField = (i: 0 | 1 | 2, label: string) => (
@@ -384,6 +450,57 @@ export function StockSetup({
           )
           return left.length === 0 ? undefined : { ...e, issues: left }
         })
+      }}
+    />
+  )
+
+  // PF2: the Part group's fields; a part with cut operations keeps its frame (`frameCut`)
+  const frameLocked = edit?.frameLocked === true
+  const lockNote = frameLocked
+    ? [{ id: 'frameLocked', severity: 'note' as const, text: mp.locked }]
+    : []
+  /** Drops the stale issues of a field just edited. */
+  const clearIssues = (path: string) =>
+    setError((e) => {
+      if (e === undefined || e.issues.length === 0) return e
+      const left = e.issues.filter((x) => issuesAt([x], path).length === 0)
+      return left.length === 0 ? undefined : { ...e, issues: left }
+    })
+  const frameField = (i: 0 | 1) => (
+    <QuantityInput
+      // a size that follows the stock shows its new value when the stock changes
+      key={`part-${i}-${partSize === null ? `${L}x${W}` : 'set'}`}
+      label={i === 0 ? mp.length : mp.width}
+      kind="length"
+      defaultUnit={defaultUnit('length', units)}
+      value={partSize?.[i] ?? lengthQ(sizeMm[i]!)}
+      stepKind="xy"
+      illustration={<FieldIcon name={i === 0 ? 'stock-length' : 'stock-width'} />}
+      info={i === 0 ? mp.tips.length : mp.tips.width}
+      readOnly={frameLocked}
+      messages={[...issueMessages(issues, FRAME_FIELDS[i]), ...(i === 0 ? lockNote : [])]}
+      onCommit={(q) => {
+        const both = partSize ?? [lengthQ(sizeMm[0]), lengthQ(sizeMm[1])]
+        setPartSize(i === 0 ? [q, both[1]] : [both[0], q])
+        clearIssues(FRAME_FIELDS[i])
+      }}
+    />
+  )
+  const cornerField = (i: 0 | 1) => (
+    <QuantityInput
+      key={`corner-${i}`}
+      label={i === 0 ? mp.cornerX : mp.cornerY}
+      kind="length"
+      defaultUnit={defaultUnit('length', units)}
+      value={partAt?.[i] ?? lengthQ(atMm[i]!)}
+      stepKind="xy"
+      info={mp.tips.corner}
+      readOnly={frameLocked}
+      messages={issueMessages(issues, FRAME_FIELDS[2 + i]!)}
+      onCommit={(q) => {
+        const both = partAt ?? [lengthQ(atMm[0]), lengthQ(atMm[1])]
+        setPartAt(i === 0 ? [q, both[1]] : [both[0], q])
+        clearIssues(FRAME_FIELDS[2 + i]!)
       }}
     />
   )
@@ -483,6 +600,35 @@ export function StockSetup({
                 onValueChange={setMaterialClass}
               />
             </Field>
+          </InspectorGroup>
+          {/* PF2: the part frame on the stock */}
+          <InspectorGroup title={mp.group}>
+            {frameField(0)}
+            {frameField(1)}
+            <Field label={mp.position} kind="toggle" info={mp.tips.position} readOnly={frameLocked}>
+              <SegmentedControl<'centred' | 'corner'>
+                label={mp.position}
+                options={(['centred', 'corner'] as const).map((v) => ({
+                  value: v,
+                  label: mp.positions[v],
+                }))}
+                value={centred ? 'centred' : 'corner'}
+                disabled={frameLocked}
+                onValueChange={(v) => {
+                  if ((v === 'centred') === centred) return
+                  // At corner starts where the centred part is
+                  if (v === 'corner' && partAt === null)
+                    setPartAt([lengthQ(atMm[0]), lengthQ(atMm[1])])
+                  setCentred(v === 'centred')
+                }}
+              />
+            </Field>
+            {centred ? null : (
+              <>
+                {cornerField(0)}
+                {cornerField(1)}
+              </>
+            )}
           </InspectorGroup>
           {/* the two library actions in one row, each with its own icon (DF48) */}
           <div className={styles['setupButtons']}>

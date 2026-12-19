@@ -17,10 +17,12 @@ import { patternFacts } from '../../../../core/design/pattern/pattern'
 import { placedBox } from '../../../../core/design/reference'
 import { DIRECTION_LABEL, faceFrame, toPartFrame } from '../../../../core/geometry/face'
 import { unapplyPlacement } from '../../../../core/geometry/model'
-import { useRegion2d, useUi } from '../../shell/ShellContext'
+import { useRegion2d, useSettings, useUi } from '../../shell/ShellContext'
+import { snapGridMm } from '../../viewport/snap'
+import { bareLength, frameArg, frameRect, frameSizeText } from './part-frame'
 import { designMessages } from '../../messages/design'
 import { referenceMessages } from '../../messages/reference'
-import type { OutlineLoop, ViewportProps } from '../../viewport'
+import type { OutlineLoop, PartFrameView, ViewportProps } from '../../viewport'
 import { disabledOf, failingOperation, itemName, surfaceLabel } from './model'
 import {
   anchorPoint,
@@ -63,6 +65,7 @@ import {
   useDesignReferences,
   useDesignSelection,
   useDesignWarnings,
+  useCommand,
 } from './useDesign'
 
 /** EB4: the Edges filter picks no surface. */
@@ -191,6 +194,53 @@ export function useDesignScene(): SceneProps {
           max: [s.length.canonical, s.width.canonical, 0] as const,
         }
   }, [part])
+
+  // PF2: a framed part's frame: outlined, the waste tinted; handles while the part itself is
+  // selected (nothing else, no pick, no panel) and its frame may move (no cut marks, no piece)
+  const call = useCommand()
+  const gridSetting = useSettings((s) => s.settings.snapGrid)
+  const announceUi = useUi((s) => s.announce)
+  const framePart = part?.loaded
+  const rect = useMemo(
+    () => (framePart === undefined ? undefined : frameRect(framePart.part.frame, framePart.stock)),
+    [framePart],
+  )
+  const frameEditable =
+    selected === null &&
+    multi === null &&
+    pick === null &&
+    !edgeFilterOn &&
+    !panel &&
+    part !== undefined &&
+    part.dto.derivedFrom === undefined &&
+    (part.dto.alreadyCut?.length ?? 0) === 0
+  const partId = part?.dto.id
+  const units = part?.units ?? 'mm'
+  const partFrame = useMemo((): PartFrameView | null => {
+    if (rect === undefined || framePart === undefined || partId === undefined) return null
+    const st = framePart.stock
+    const L = st.length.canonical
+    const W = st.width.canonical
+    return {
+      stock: { length: L, width: W, thickness: st.thickness.canonical },
+      rect,
+      editable: frameEditable,
+      grid: snapOn ? snapGridMm(gridSetting, units) : null,
+      onCommit: (d) =>
+        call('design.part.update', { partId, frame: frameArg(d, L, W, units) }).then((r) => {
+          if (!r.ok) announceUi(r.error.message)
+          return r.ok
+        }),
+      labels: {
+        grips: designMessages.partFrame.grips,
+        chip: (d) =>
+          designMessages.partFrame.chip(
+            frameSizeText(d, units),
+            d.centred ? undefined : `X ${bareLength(d.x, units)} Y ${bareLength(d.y, units)}`,
+          ),
+      },
+    }
+  }, [rect, framePart, partId, frameEditable, snapOn, gridSetting, units, call, announceUi])
 
   const ops = part?.loaded?.part.operations
   // DF106: a disabled item is not in the 3D view: no outline, axes, tab markers or clones
@@ -478,6 +528,7 @@ export function useDesignScene(): SceneProps {
   return {
     mesh: evaluation?.mesh ?? null,
     stock,
+    partFrame,
     status,
     selectedOperation: selected,
     outline: overlays?.outline ?? null,
@@ -518,6 +569,12 @@ export function useDesignScene(): SceneProps {
               status,
             }),
             overlays?.describe,
+            partFrame === null
+              ? undefined
+              : designMessages.partFrame.summary(
+                  frameSizeText(partFrame.rect, part.units),
+                  partFrame.editable,
+                ),
             slot === null ? undefined : designMessages.slotTravel(slot.label),
             editedUsers === null || editedName === undefined
               ? undefined

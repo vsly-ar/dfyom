@@ -39,7 +39,7 @@ test('Keyboard: Cmd/Ctrl+Enter creates the part, Cmd/Ctrl+Shift+A then "p" adds 
   const create = stock.getByRole('button', { name: 'Create part' })
   await expect(create).toHaveAttribute('aria-keyshortcuts', /^Enter (Meta|Control)\+Enter$/)
   // ── Q3: a typed length, then Cmd/Ctrl+Enter: the length commits and the part is created ──
-  await stock.getByRole('combobox', { name: 'Length (X)' }).focus()
+  await stock.getByRole('combobox', { name: 'Length (X)', exact: true }).focus()
   await page.keyboard.press('ControlOrMeta+A')
   await page.keyboard.type('120')
   await page.keyboard.press('ControlOrMeta+Enter')

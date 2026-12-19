@@ -702,3 +702,79 @@ button.cloneMarker:not([aria-disabled='true']):hover .cloneDot {
     animation: none;
   }
 }
+
+/* Stock and part PF2: the part frame's grips (PartFrameLayer) – neutral squares on the frame's
+   corners and sides, a ring with a dot at its centre for the move; the accent only while hovered
+   or held; they scale in when a top view shows them */
+.frameAnchor {
+  position: relative;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.frameGrip,
+.frameMove {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1px solid var(--text-muted);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-1);
+  pointer-events: auto;
+  touch-action: none;
+  animation: frame-grip-in var(--motion-base) var(--ease-emphasized) both;
+  transition:
+    transform var(--motion-fast) var(--ease-standard),
+    border-color var(--motion-fast) var(--ease-standard),
+    background var(--motion-fast) var(--ease-standard);
+}
+
+.frameGrip {
+  left: -4px;
+  top: -4px;
+  width: 8px;
+  height: 8px;
+  border-radius: 1px;
+}
+
+.frameMove {
+  left: -8px;
+  top: -8px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--text-muted) 0 2px, var(--bg-raised) 2.5px);
+}
+
+.frameGrip:hover,
+.frameMove:hover,
+.frameGrip[data-dragging],
+.frameMove[data-dragging] {
+  border-color: var(--accent-border);
+  transform: scale(1.25);
+}
+
+.frameGrip:hover,
+.frameGrip[data-dragging] {
+  background: var(--accent);
+}
+
+.frameMove:hover,
+.frameMove[data-dragging] {
+  background: radial-gradient(circle, var(--accent) 0 3px, var(--bg-raised) 3.5px);
+}
+
+@keyframes frame-grip-in {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+}
+
+/* the part frame's drag chip: centred above the frame's back side, on one line */
+.frameChip {
+  left: 0;
+  bottom: 12px;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}

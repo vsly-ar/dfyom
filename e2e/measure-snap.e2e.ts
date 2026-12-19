@@ -5,7 +5,7 @@
 // (app.fixture.ts).
 // Docs: docs/conventions/ui.md#snap-and-measure, docs/modes/design-v0.3.md#implementation-u3
 import type { Locator } from '@playwright/test'
-import { expect, shapeEditorWindow, test } from './app.fixture'
+import { expect, shapeEditorWindow, test, wholeStockPart } from './app.fixture'
 
 async function setField(scope: Locator, label: string, value: string): Promise<void> {
   const field = input(scope, label)
@@ -32,6 +32,7 @@ test('snap a handle to a stock edge, then measure two points @design', async ({ 
   await setField(setup, 'Length (X)', '100')
   await setField(setup, 'Width (Y)', '60')
   await setField(setup, 'Thickness (Z)', '20')
+  await wholeStockPart(page.getByRole('dialog', { name: 'Stock' }))
   await page
     .getByRole('dialog', { name: 'Stock' })
     .getByRole('button', { name: 'Create part' })

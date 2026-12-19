@@ -9,6 +9,8 @@ import { disabledState, unitOfOperation } from '../../../../core/design/disabled
 import type { OperationKind, PartDTO, UserPlaneDTO } from '../../../../core/design/part.dto'
 import { SurfaceTable } from '../../../../core/design/surfaces'
 import { VariableTable } from '../../../../core/design/variables'
+import type { LoadedPart } from '../../../../core/design/load'
+import { registerFrame } from '../design/part-frame'
 import type { Direction, StockSize } from '../../../../core/geometry/face'
 import type { Placement } from '../../../../core/geometry/model'
 import { loadPlanDTO, type LoadedPlan } from '../../../../core/plan/plan'
@@ -114,6 +116,18 @@ export function loadedPlanOf(
  * plan-only edits, on the plan's stock copy (docs/modes/plan-v0.2.md#plan-only-edits-and-the-snapshot-scene).
  * Memoized per plan record (records are immutable; `doc` is not read by the field components).
  */
+/** The copy's surface table, its faces the part frame's (PF2, as Design's `designPart`). */
+function framedTable(loaded: Pick<LoadedPart, 'part' | 'stock'>): SurfaceTable {
+  const table = SurfaceTable.build(
+    loaded.part.operations,
+    loaded.stock,
+    loaded.part.shapes,
+    loaded.part.planes,
+  )
+  registerFrame(table, loaded.stock, loaded.part.frame)
+  return table
+}
+
 export function planPart(doc: ProjectDoc, plan: PlanDTO): DesignPart {
   const hit = partCache.get(plan)
   if (hit !== undefined) return hit
@@ -138,15 +152,7 @@ export function planPart(doc: ProjectDoc, plan: PlanDTO): DesignPart {
     dto: plan.design.part,
     loaded,
     variables,
-    table:
-      loaded === undefined
-        ? undefined
-        : SurfaceTable.build(
-            loaded.part.operations,
-            loaded.stock,
-            loaded.part.shapes,
-            loaded.part.planes,
-          ),
+    table: loaded === undefined ? undefined : framedTable(loaded),
   }
   partCache.set(plan, part)
   return part

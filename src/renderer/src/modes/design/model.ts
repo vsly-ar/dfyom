@@ -35,6 +35,7 @@ import { Quantity } from '../../../../core/quantity/quantity'
 import type { QuantityDTO } from '../../../../core/quantity/quantity.dto'
 import type { UnitId } from '../../../../core/quantity/units'
 import { VariableTable } from '../../../../core/design/variables'
+import { registerFrame } from './part-frame'
 import { designMessages as m } from '../../messages/design'
 import type { DfmNames } from '../../messages/dfm'
 
@@ -63,6 +64,21 @@ export function disabledOf(part: Pick<DesignPart, 'dto'>): DisabledState {
 }
 
 /**
+ * The part's surface table; with a part frame (PF2) its faces are the part's (part-frame.ts
+ * `registerFrame`), so overlays drawn from stored positions line up with the workpiece's mesh.
+ */
+function partTable(loaded: LoadedPart): SurfaceTable {
+  const table = SurfaceTable.build(
+    loaded.part.operations,
+    loaded.stock,
+    loaded.part.shapes,
+    loaded.part.planes,
+  )
+  registerFrame(table, loaded.stock, loaded.part.frame)
+  return table
+}
+
+/**
  * The part Design shows: `partId` while the document has it, else the first part (split parts S0:
  * the window's part choice, ui-store `designPart`); memoized per immutable document and part.
  */
@@ -84,15 +100,7 @@ export function designPart(doc: ProjectDoc, partId?: string | null): DesignPart 
     loaded,
     variables:
       loaded?.variables ?? VariableTable.fromDTO(doc.variables).unwrapOr(VariableTable.EMPTY),
-    table:
-      loaded === undefined
-        ? undefined
-        : SurfaceTable.build(
-            loaded.part.operations,
-            loaded.stock,
-            loaded.part.shapes,
-            loaded.part.planes,
-          ),
+    table: loaded === undefined ? undefined : partTable(loaded),
   }
   parts.set(dto.id, part)
   return part

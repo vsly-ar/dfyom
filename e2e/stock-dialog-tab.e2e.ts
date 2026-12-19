@@ -17,8 +17,8 @@ test('Stock dialog: Tab from the first field reaches Width; the typed width is a
   await project.getByRole('button', { name: 'Create project' }).click()
   const stock = page.getByRole('dialog', { name: 'Stock' })
   const partName = stock.getByRole('textbox', { name: 'Part name' })
-  const length = stock.getByRole('combobox', { name: 'Length (X)' })
-  const width = stock.getByRole('combobox', { name: 'Width (Y)' })
+  const length = stock.getByRole('combobox', { name: 'Length (X)', exact: true })
+  const width = stock.getByRole('combobox', { name: 'Width (Y)', exact: true })
   const thickness = stock.getByRole('combobox', { name: 'Thickness (Z)' })
   await partName.focus()
   // the empty library's From library is disabled: Part name → Length → Width

@@ -9,7 +9,14 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
 import type { PreloadApi } from '../src/shared/preload-api'
-import { closeDialog, elementShot, expect, openPartSetup, test } from './app.fixture'
+import {
+  closeDialog,
+  elementShot,
+  expect,
+  openPartSetup,
+  test,
+  wholeStockPart,
+} from './app.fixture'
 
 async function setField(scope: Locator, label: string, value: string): Promise<void> {
   const field = scope.getByLabel(label, { exact: true }).and(scope.locator('input'))
@@ -67,6 +74,7 @@ async function newProject(page: Page): Promise<void> {
   const dialog = page.getByRole('dialog', { name: 'New project' })
   await dialog.getByRole('textbox', { name: 'Project name' }).fill('Lines')
   await dialog.getByRole('button', { name: 'Create project' }).click()
+  await wholeStockPart(page.getByRole('dialog', { name: 'Stock' }))
   await page
     .getByRole('dialog', { name: 'Stock' })
     .getByRole('button', { name: 'Create part' })

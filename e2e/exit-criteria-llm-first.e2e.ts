@@ -29,7 +29,7 @@ import {
   EXIT_STOCK,
 } from '../src/core/design/enclosure-exit.testing'
 import { withoutAppVersion } from '../src/core/post/plan-export'
-import { expect, openReferencePanel, revealField, test } from './app.fixture'
+import { expect, openReferencePanel, revealField, test, wholeStockPart } from './app.fixture'
 
 const STL = resolve('src/core/design/__fixtures__/enclosure-wood-base.stl')
 /** X1's golden programs, in machining order: the same part through the UI exports the same bytes. */
@@ -263,6 +263,7 @@ test('v0.4-llm-first exit criteria through the UI: the enclosure base from its S
   await setup.getByRole('textbox', { name: 'Material name' }).fill(EXIT_STOCK.material.name)
   await setup.getByRole('combobox', { name: 'Material class' }).click()
   await page.getByRole('option', { name: 'Hardwood' }).click()
+  await wholeStockPart(page.getByRole('dialog', { name: 'Stock' }))
   await page
     .getByRole('dialog', { name: 'Stock' })
     .getByRole('button', { name: 'Create part' })

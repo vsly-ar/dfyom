@@ -279,7 +279,8 @@ function faceSize(ctx: OperationFieldsContext, op: LineDTO): { length: number; w
   const table = ctx.part.table
   if (stock === undefined || table === undefined) return { length: 100, width: 60 }
   const f = surfaceFace(op.on, stock, table)
-  return { length: f.local.length, width: f.local.width }
+  // PF2: the part's face (its frame's sides), where Line positions are measured from
+  return f.part
 }
 
 /**

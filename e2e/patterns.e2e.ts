@@ -10,7 +10,7 @@
 // #implementation-p5, #implementation-df107df109,
 // docs/conventions/ui.md
 import type { Locator } from '@playwright/test'
-import { expect, revealField, test } from './app.fixture'
+import { expect, revealField, test, wholeStockPart } from './app.fixture'
 
 async function setField(scope: Locator, label: string, value: string): Promise<void> {
   const field = scope.getByLabel(label, { exact: true }).and(scope.locator('input'))
@@ -36,6 +36,7 @@ test('patterns: add a pattern, change its lattice and cell @design', async ({ df
   await setField(setup, 'Length (X)', '100')
   await setField(setup, 'Width (Y)', '72')
   await setField(setup, 'Thickness (Z)', '12')
+  await wholeStockPart(stock)
   await stock.getByRole('button', { name: 'Create part' }).click()
   await expect(stock).toBeHidden()
   await navigator.getByRole('button', { name: 'Add pocket' }).click()

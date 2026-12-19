@@ -121,6 +121,12 @@ describe('design mode', () => {
     ).toBeInTheDocument()
     const length = within(form).getByRole('combobox', { name: 'Length (X)' })
     await retype(user, length, '120{Enter}')
+    // PF2 (PFQ4): the part is the stock less 5 mm per side, centred, following the stock's size
+    const partGroup = within(form).getByRole('region', { name: 'Part' })
+    expect(within(partGroup).getByRole('combobox', { name: 'Part length (X)' })).toHaveValue('110')
+    expect(within(partGroup).getByRole('combobox', { name: 'Part width (Y)' })).toHaveValue('50')
+    expect(within(partGroup).getByRole('radio', { name: 'Centred' })).toBeChecked()
+    expect(within(partGroup).queryByRole('combobox', { name: 'Corner X' })).toBeNull()
     // the primary Create part is in the footer beside Cancel, not in the body (DF12 re-report)
     const create = within(dialog).getByRole('button', { name: 'Create part' })
     const cancel = within(dialog).getByRole('button', { name: 'Cancel' })
@@ -156,10 +162,13 @@ describe('design mode', () => {
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy()
     expect(
-      within(navigator()).getByText(/^Stock: 120 × 60 × 20 · Birch plywood$/),
+      within(navigator()).getByText(/^Stock: 120 × 60 × 20 · Part 110 × 50 · Birch plywood$/),
     ).toBeInTheDocument()
     const part = Object.values(d.doc.parts)[0]!
     expect(part.name).toBe('Bracket 1')
+    // PF2: the frame went with Create part, centred (no corner: it follows the stock)
+    expect(part.frame?.size.map((q) => q.source)).toEqual(['110', '50'])
+    expect(part.frame?.at).toBeUndefined()
     const snap = d.doc.snapshots[part.stock]!
     expect((snap.values as { length: { source: string } }).length.source).toBe('120')
     // the project's own block: nothing was added to the library (DF13)
@@ -205,6 +214,9 @@ describe('design mode', () => {
       w.getByRole('combobox', { name: 'Thickness (Z)' }),
       w.getByRole('textbox', { name: 'Material name' }),
       w.getByRole('combobox', { name: 'Material class' }),
+      w.getByRole('combobox', { name: 'Part length (X)' }),
+      w.getByRole('combobox', { name: 'Part width (Y)' }),
+      w.getByRole('radio', { name: 'Centred' }),
       w.getByRole('button', { name: 'Open library' }),
       w.getByRole('button', { name: 'Save to library' }),
       w.getByRole('button', { name: 'Cancel' }),

@@ -18,6 +18,7 @@ import styles from './Design.module.css'
 import type { DesignPart } from './model'
 import { partReferences } from './reference-view'
 import { ShapeList } from './ShapeList'
+import { frameRect, frameSizeText } from './part-frame'
 import { StockSetup, type StockEdit } from './StockSetup'
 import { useDesignPartOf, useDesignSelection } from './useDesign'
 
@@ -65,9 +66,12 @@ export function PartSetupTools({ doc }: { doc: ProjectDoc }): React.JSX.Element 
 export function stockReadout(part: DesignPart): string | undefined {
   const st = part.loaded?.stock
   if (st === undefined) return undefined
+  // PF2: a framed part's size ("· Part 120 × 80"); none when the part is its whole stock
+  const frame = frameRect(part.loaded?.part.frame, st)
   return m.readout(
     s.summary(st.length.source, st.width.source, st.thickness.source),
     st.material.name,
+    frame === undefined ? undefined : frameSizeText(frame, part.units),
   )
 }
 
@@ -264,6 +268,7 @@ export function PartSetupDialogs({
 function stockEdit(part: DesignPart): StockEdit {
   const st = part.loaded!.stock
   const libraryItemId = part.doc.snapshots[part.dto.stock]?.libraryItemId
+  const frame = part.loaded!.part.frame
   return {
     partId: part.dto.id,
     partName: part.dto.name,
@@ -272,6 +277,9 @@ function stockEdit(part: DesignPart): StockEdit {
     thickness: st.thickness,
     material: { name: st.material.name, class: st.material.class },
     ...(libraryItemId === undefined ? {} : { libraryItemId }),
+    // PF2: the part frame, kept in place while operations are marked cut (`frameCut`)
+    ...(frame === undefined ? {} : { frame: { size: frame.size, at: frame.at } }),
+    ...((part.dto.alreadyCut?.length ?? 0) > 0 ? { frameLocked: true } : {}),
   }
 }
 
