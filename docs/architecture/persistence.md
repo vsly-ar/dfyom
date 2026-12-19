@@ -45,15 +45,16 @@ The archive holds no undo history and no action log in v0.1.
 
 One JSON file per top-level record of `ProjectDoc`:
 
-| File                   | Content                                                                                                           |
-| ---------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `project.json`         | Project-level fields of `ProjectDoc` (name, unit system, …); id and revision are in the manifest and `state.json` |
-| `parts/<id>.json`      | One part with its operations                                                                                      |
-| `plans/<id>.json`      | One plan: status, design snapshot, own library copies, setups ([plan-v0.1.md](../modes/plan-v0.1.md#plan-record)) |
-| `snapshots/<id>.json`  | One library-item snapshot used by the design (below)                                                              |
-| `references/<id>.json` | One reference model record (v0.2, [below](#assets-and-references-v02))                                            |
+| File                   | Content                                                                                                                                                              |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `project.json`         | Project-level fields of `ProjectDoc` (name, unit system, …); id and revision are in the manifest and `state.json`                                                    |
+| `parts/<id>.json`      | One part with its operations                                                                                                                                         |
+| `plans/<id>.json`      | One plan: status, design snapshot, own library copies, setups ([plan-v0.1.md](../modes/plan-v0.1.md#plan-record))                                                    |
+| `snapshots/<id>.json`  | One library-item snapshot used by the design (below)                                                                                                                 |
+| `references/<id>.json` | One reference model record (v0.2, [below](#assets-and-references-v02))                                                                                               |
+| `workpieces/<id>.json` | One shared stock: `{ id, name?, stock }`, the snapshot several parts sit on (stock and part PF5, [proposal](../plans/proposal-stock-and-part.md#implementation-pf5)) |
 
-The mapping is generic: `layout.ts` lists the `ProjectDoc` keys that are record collections (`<key>/<id>.json`, ids must match `[A-Za-z0-9_-]`); every other field goes to `project.json`. `parts` and `snapshots` are registered (task 2.5), `plans` with task 2.13, `references` with v0.2 task R1. Besides these and `assets/` ([below](#assets-and-references-v02)), any other file in an archive or `work/` is `input.malformed`.
+The mapping is generic: `layout.ts` lists the `ProjectDoc` keys that are record collections (`<key>/<id>.json`, ids must match `[A-Za-z0-9_-]`); every other field goes to `project.json`. `parts` and `snapshots` are registered (task 2.5), `plans` with task 2.13, `references` with v0.2 task R1, `workpieces` with stock and part PF5 (a project without a shared stock has none). Besides these and `assets/` ([below](#assets-and-references-v02)), any other file in an archive or `work/` is `input.malformed`.
 
 ### Library references
 

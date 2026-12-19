@@ -714,7 +714,7 @@ export const partEvaluate = defineCommand({
     if (loaded.isErr()) return Err(loaded.unwrapErr())
     const state = await evaluations.evaluate(args.partId, ctx.signal)
     if (state.isErr()) return Err(state.unwrapErr())
-    const { part, stock, units, features, dto } = loaded.unwrap()
+    const { part, stock, units, features, dto, neighbours } = loaded.unwrap()
     const library = ctx.services.library
     const tools = library === undefined ? [] : libraryTools(library)
     const parameter = partWarnings(
@@ -726,6 +726,7 @@ export const partEvaluate = defineCommand({
       ctx.services.region2d,
       features,
       dto.shapes,
+      neighbours,
     )
 
     if (parameter.isErr()) return Err(parameter.unwrapErr().withContext(where))

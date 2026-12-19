@@ -932,6 +932,10 @@ export const DFM_WARNING_CODES = [
   'dfm.partOutsideStock',
   'dfm.outsidePart',
   'dfm.notCutFree',
+  // shared stock PF5 (`operation` = the part id for partsOverlap, the operation's for
+  // cutsOtherPart): docs/plans/proposal-stock-and-part.md#implementation-pf5
+  'dfm.partsOverlap',
+  'dfm.cutsOtherPart',
 ] as const
 export type DfmWarningCode = (typeof DFM_WARNING_CODES)[number]
 
