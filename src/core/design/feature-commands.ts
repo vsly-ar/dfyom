@@ -52,6 +52,7 @@ import {
 } from './feature'
 import { FeatureDtoSchema, FeatureIdSchema, type FeatureDTO } from './feature.dto'
 import type { LoadedPart } from './load'
+import { partBoxStock } from './workpiece'
 import { operationToDTO, shapesOf, type Operation } from './operation'
 import { planesFromDTO } from './plane'
 import { OperationIdSchema, PartIdSchema, type OperationDTO, type PartDTO } from './part.dto'
@@ -189,9 +190,11 @@ export function placeFeature<F extends FeatureBase>(
     })
   if (arranged.isErr()) return Err(arranged.unwrapErr().withContext(where))
   const { ops, start, end } = arranged.unwrap()
+  // PF1: a feature fills the part (its frame's box), workpiece.ts
+  const boxStock = partBoxStock(stock, part.frame)
   const expanded = spec.expand(feature, {
     units,
-    stock,
+    stock: boxStock,
     before: ops.slice(0, start),
     ownedId: (role) => ownedOperationId(feature.id, role),
     shapes: env.dto.shapes ?? [],
@@ -204,7 +207,7 @@ export function placeFeature<F extends FeatureBase>(
   const ownedShapes: AppResult<readonly ShapeDTO[] | undefined> =
     spec.ownedShapes?.(feature, {
       units,
-      stock,
+      stock: boxStock,
       before: ops.slice(0, start),
       ownedId: (role) => ownedOperationId(feature.id, role),
       shapes: env.dto.shapes ?? [],

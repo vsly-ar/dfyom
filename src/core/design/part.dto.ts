@@ -579,10 +579,23 @@ export const UserPlaneDtoSchema = z.object({
 })
 export type UserPlaneDTO = z.output<typeof UserPlaneDtoSchema>
 
+/**
+ * The part frame (stock and part PF1, docs/plans/proposal-stock-and-part.md#implementation-pf1):
+ * the region of the stock reserved for the part, from the stock top's front-left corner; part zero
+ * is its front-left top corner. `at` absent = centred in the stock.
+ */
+export const PartFrameDtoSchema = z.object({
+  size: z.tuple([length(), length()]),
+  at: z.tuple([length(), length()]).optional(),
+})
+export type PartFrameDTO = z.output<typeof PartFrameDtoSchema>
+
 export const PartDtoSchema = z.object({
   id: PartIdSchema,
   name: z.string().min(1).max(NAME_MAX),
   stock: z.string().min(1).describe('Id of the block stock snapshot (snapshots/<id>.json)'),
+  /** PF1: the part's region of the stock; absent = the whole stock (every older file). */
+  frame: PartFrameDtoSchema.optional().describe('Part frame in the stock; absent = whole stock'),
   generalTolerance: GeneralToleranceDtoSchema.optional(),
   /** Named shapes (v0.3, docs/modes/design-v0.3.md#persistence); absent = none. */
   shapes: z.array(ShapeDtoSchema).optional().describe('Named shapes operations place'),

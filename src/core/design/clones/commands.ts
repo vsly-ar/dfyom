@@ -34,6 +34,7 @@ import {
 import { featureKindCommands, type FeatureCommandSpec } from '../feature-commands'
 import { FeatureIdSchema } from '../feature.dto'
 import { loadPart } from '../load'
+import { partBoxStock } from '../workpiece'
 import { operationToDTO, recordOf } from '../operation'
 import { baseOf, isFrozenRecord } from '../frozen-memo'
 import { ShapeIdSchema } from '../shape.dto'
@@ -226,7 +227,8 @@ export function followClones(draft: Draft<ProjectDoc>, ctx: CommandContext): App
       const before = trapCount(ctx.services.region2d)
       const expanded = expandClones(c, {
         units: l.units,
-        stock: l.stock,
+        // PF1: the part's box (a mirror about the centre is the part's)
+        stock: partBoxStock(l.stock, l.part.frame),
         before: ops.slice(0, span.ownedStart),
         ownedId: (role) => ownedOperationId(c.id, role),
         shapes: l.dto.shapes ?? [],

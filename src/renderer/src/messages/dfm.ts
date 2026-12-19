@@ -211,6 +211,12 @@ const TEXT: Readonly<Record<DfmWarningCode, Render>> = {
   'dfm.tabsRelocated': (p) =>
     `${num(p['moved'])} of ${num(p['count'])} tabs moved off sides where the slot leaves no stock beyond the cut.`,
   'design.split': (p, L, name) => splitText(p, L, name),
+  // part frame PF1 (proposal-stock-and-part.md#implementation-pf1)
+  'dfm.partOutsideStock': () => 'The part frame reaches outside the stock. Move or resize it.',
+  'dfm.outsidePart': () =>
+    'This cut lies partly outside the part frame. Move it, or resize the frame.',
+  'dfm.notCutFree': () =>
+    'Nothing cuts the part free of the larger stock. Add an outline on the part frame.',
   'dfm.tabsNoHold': (p) =>
     Array.isArray(p['indices'])
       ? `${num(p['count']) - num(p['held'])} of ${num(p['count'])} tabs lie where the slot leaves no stock beyond the cut, so they hold nothing. Move them to a side with stock.`
@@ -705,6 +711,9 @@ export const DFM_TITLES: Readonly<Record<DfmWarningCode, string>> = {
   'dfm.patternCutsInto': 'Cells cut into a feature',
   'dfm.patternTallWeb': 'Tall web',
   'design.split': 'Near a split',
+  'dfm.partOutsideStock': 'Part outside the stock',
+  'dfm.outsidePart': 'Cut outside the part',
+  'dfm.notCutFree': 'Part not cut free',
 }
 export const UNKNOWN_DFM_TITLE = 'Check'
 

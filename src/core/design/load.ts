@@ -15,6 +15,7 @@ import { partFromDTO, type Part } from './operation'
 import type { PartDTO } from './part.dto'
 import { withReliefTools } from './relief-tools'
 import { VariableTable } from './variables'
+import { partBoxStock } from './workpiece'
 
 export interface LoadedPart {
   readonly dto: PartDTO
@@ -86,7 +87,8 @@ export function loadPart(
   const features = checkFeatures(
     dto,
     part.unwrap().operations,
-    stock.unwrap(),
+    // PF1: features fill the part (its frame's box), workpiece.ts
+    partBoxStock(stock.unwrap(), part.unwrap().frame),
     doc.unitSystem,
     frozenRecords(records, snap),
     following,
@@ -96,7 +98,7 @@ export function loadPart(
   const variables = VariableTable.fromDTO(doc.variables)
   if (variables.isErr()) return Err(variables.unwrapErr().withContext(where))
   return Ok({
-    variables: variables.unwrap(),
+    variables: variables.unwrap().withFrame(part.unwrap().frame),
     dto,
     part: withReliefTools(part.unwrap(), { dto: records, snapshots: doc.snapshots }),
     stock: stock.unwrap(),

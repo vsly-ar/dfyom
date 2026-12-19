@@ -14,6 +14,8 @@ import type { Stock } from '../library/stock'
 import { Tool } from '../library/tool'
 import type { ProjectDoc, UnitSystem } from '../project/document'
 import { toGeometryInput } from './geometry-input'
+import { frameFindings } from './frame-findings'
+import { workpiecePart } from './workpiece'
 import { featureBlock, ownedOperationId, type LoadedFeature, type SpanGeometry } from './feature'
 import type { Part } from './operation'
 import { shapeFacts } from './placement'
@@ -38,7 +40,7 @@ export function libraryTools(library: Library): DfmTool[] {
  * tool field resolve in `snapshots`.
  */
 export function partWarnings(
-  part: Part,
+  framed: Part,
   stock: Stock,
   units: UnitSystem,
   tools: readonly DfmTool[],
@@ -47,8 +49,12 @@ export function partWarnings(
   features: readonly LoadedFeature[] = [],
   shapes: readonly ShapeDTO[] = [],
 ): AppResult<DfmWarning[]> {
-  return toGeometryInput(part, stock, region2d, snapshots).map((input) =>
-    namedMessages(
+  // PF1: the checks read the workpiece (stock coordinates), as the geometry; the frame's own
+  // findings come first (frame-findings.ts)
+  const part = workpiecePart(framed, stock)
+  return toGeometryInput(part, stock, region2d, snapshots).map((input) => [
+    ...frameFindings(framed, part, stock, input),
+    ...namedMessages(
       part.operations,
       insertInOrder(
         part.operations,
@@ -68,7 +74,7 @@ export function partWarnings(
         ],
       ),
     ),
-  )
+  ])
 }
 
 /**

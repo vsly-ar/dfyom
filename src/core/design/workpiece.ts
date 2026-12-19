@@ -1,0 +1,170 @@
+/**
+ * The part frame and the workpiece view (stock and part PF1): a part's frame is the region of its
+ * stock reserved for it; part zero is the frame's front-left top corner, so every operation
+ * position is in the frame. The workpiece view puts the operations into stock coordinates (each
+ * position moved by its face's shift), once, at the boundary to geometry, Plan and export.
+ * Without a frame the part is its stock: the view is the part itself (same object), so geometry,
+ * toolpaths and programs stay byte-identical.
+ * Doc: docs/plans/proposal-stock-and-part.md#implementation-pf1
+ */
+import { Rational } from '../quantity/rational'
+import { Quantity } from '../quantity/quantity'
+import { Stock } from '../library/stock'
+import { DIRECTION, type Direction } from '../geometry/face'
+import type { Operation, Part, PartFrame, Point, Shape } from './operation'
+import { frameBoxOf, SurfaceTable } from './surfaces'
+
+/** The frame in stock coordinates (exact mm): its front-left corner and its size. */
+export type FrameBox = ReturnType<typeof frameBoxOf>
+
+/** The frame's box: absent `at` = centred in the stock; no frame = the whole stock. */
+export function frameBox(frame: PartFrame | undefined, stock: Stock): FrameBox {
+  return frameBoxOf(frame, stock.length.exact, stock.width.exact)
+}
+
+/** Is the box the whole stock (a frame that changes nothing)? */
+export function isWholeStock(box: FrameBox, stock: Stock): boolean {
+  return (
+    box.x.equals(Rational.ZERO) &&
+    box.y.equals(Rational.ZERO) &&
+    box.length.equals(stock.length.exact) &&
+    box.width.equals(stock.width.exact)
+  )
+}
+
+/**
+ * The shift `[du, dv]` from a position in the part frame's face frame of `direction` to the
+ * stock's: the face frame's origin is the face's lower-left corner seen from outside, of the
+ * frame's box (part) or of the stock's (design-v0.2.md § Face frame). Exact.
+ */
+export function faceShift(direction: Direction, box: FrameBox, stock: Stock): [Rational, Rational] {
+  const { u, v } = DIRECTION[direction]
+  const L = stock.length.exact
+  const W = stock.width.exact
+  // per axis: the frame's min and max minus the stock's (z: the frame spans the thickness)
+  const dMin = [box.x, box.y, Rational.ZERO]
+  const dMax = [box.x.add(box.length).sub(L), box.y.add(box.width).sub(W), Rational.ZERO]
+  const along = (a: readonly number[]): Rational => {
+    const i = a.findIndex((c) => c !== 0)
+    return a[i]! > 0 ? dMin[i]! : dMax[i]!.neg()
+  }
+  return [along(u), along(v)]
+}
+
+/** A stock-sized block the size of the frame (its thickness the stock's): what features fill. */
+export function partBoxStock(stock: Stock, frame: PartFrame | undefined): Stock {
+  if (frame === undefined) return stock
+  const box = frameBox(frame, stock)
+  if (box.length.equals(stock.length.exact) && box.width.equals(stock.width.exact)) return stock
+  return Stock.create({
+    name: stock.name,
+    notes: stock.notes,
+    shape: stock.shape,
+    length: frame.size[0],
+    width: frame.size[1],
+    thickness: stock.thickness,
+    material: stock.material,
+  }).unwrapOr(stock)
+}
+
+function shifted(q: Quantity, d: Rational): Quantity {
+  if (d.equals(Rational.ZERO)) return q
+  // the source is display only; geometry reads `exact` (and `canonical`)
+  return Quantity.create({
+    kind: q.kind,
+    source: q.source,
+    defaultUnit: q.defaultUnit,
+    exact: q.exact.add(d),
+    tolerance: q.tolerance,
+  }).unwrap()
+}
+
+const shiftPoint = (p: Point, d: readonly [Rational, Rational]): Point => [
+  shifted(p[0], d[0]),
+  shifted(p[1], d[1]),
+]
+
+function shiftShape<S extends Shape>(s: S, d: readonly [Rational, Rational]): S {
+  return { ...s, center: shiftPoint(s.center, d) }
+}
+
+/**
+ * One operation's positions moved by `d` (its face's shift). What is tied to the stock itself
+ * stays: a band facing (from a stock edge), a whole-face facing, a chamfer on a stock edge or on
+ * another operation's edge (that operation moves). Depths and levels never move.
+ */
+function shiftOperation(op: Operation, d: readonly [Rational, Rational]): Operation {
+  switch (op.kind) {
+    case 'facing':
+      return op.region?.kind === 'shape'
+        ? { ...op, region: { kind: 'shape', shape: shiftShape(op.region.shape, d) } }
+        : op
+    case 'pocket':
+    case 'profile':
+    case 'mark':
+      return { ...op, shape: shiftShape(op.shape, d) } as Operation
+    case 'drilling':
+      return { ...op, center: shiftPoint(op.center, d) }
+    case 'chamfer':
+      return op.sourceEdge.isSome()
+        ? {
+            ...op,
+            sourceEdge: op.sourceEdge.map((e) => ({
+              shape: shiftShape(e.shape, d),
+              within: { min: shiftPoint(e.within.min, d), max: shiftPoint(e.within.max, d) },
+            })),
+          }
+        : op
+    case 'line':
+      return {
+        ...op,
+        paths: op.paths.map((p) =>
+          p.kind === 'named'
+            ? shiftShape(p, d)
+            : p.kind === 'segment'
+              ? { ...p, start: shiftPoint(p.start, d), end: shiftPoint(p.end, d) }
+              : {
+                  ...p,
+                  start: shiftPoint(p.start, d),
+                  through: shiftPoint(p.through, d),
+                  end: shiftPoint(p.end, d),
+                },
+        ),
+        within: op.within.map((w) => ({ min: shiftPoint(w.min, d), max: shiftPoint(w.max, d) })),
+      }
+  }
+}
+
+const memo = new WeakMap<Part, WeakMap<Stock, Part>>()
+
+/**
+ * The workpiece view of a part: its operations in stock coordinates, no frame. A part without a
+ * frame is returned as it is. An operation on a user plane keeps its position: a plane is a
+ * tilted stock face, fixed to the stock (PF1 limit, proposal § Implementation (PF1)).
+ */
+export function workpiecePart(part: Part, stock: Stock): Part {
+  if (part.frame === undefined) return part
+  const cached = memo.get(part)?.get(stock)
+  if (cached !== undefined) return cached
+  const box = frameBox(part.frame, stock)
+  const table = SurfaceTable.build(part.operations, stock, undefined, part.planes)
+  const shifts = new Map<Direction, [Rational, Rational]>()
+  const shiftOf = (d: Direction) => {
+    let s = shifts.get(d)
+    if (s === undefined) shifts.set(d, (s = faceShift(d, box, stock)))
+    return s
+  }
+  const operations = part.operations.map((op) => {
+    const e = table.get(op.on)
+    if (e.isNone()) return op
+    const entry = e.unwrap()
+    if (entry.plane !== undefined) return op
+    return shiftOperation(op, shiftOf(entry.direction))
+  })
+  const { frame: _frame, ...rest } = part
+  const out: Part = { ...rest, operations }
+  let byStock = memo.get(part)
+  if (byStock === undefined) memo.set(part, (byStock = new WeakMap()))
+  byStock.set(stock, out)
+  return out
+}
