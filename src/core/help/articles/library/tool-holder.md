@@ -16,6 +16,7 @@ Pick your collet system (ER11, ER16, ER20, a trim or plunge router's collet) to 
 - **Nut length**: from the nut face, where the [[stickout]] is measured, up to the spindle body.
 - **Body diameter**: the spindle or router body above the nut, at least the nut diameter.
 - **Max shank**: the largest [[shank-diameter|shank]] the collet takes; plans flag a tool with a thicker one. Empty: not checked.
+- **Collet depth**: how far a shank goes in from the nut face before it stops; it gives each tool's min stickout. No preset fills it: [[collet-depth#measuring-it|measure yours]].
 
 | Preset      | Nut Ø × length | Body Ø | Max shank |
 | ----------- | -------------- | ------ | --------- |

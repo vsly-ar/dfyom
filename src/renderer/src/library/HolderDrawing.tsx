@@ -1,10 +1,10 @@
 // The machine editor's holder drawing (hardening DF132 H1): a side view of the spindle body (cut
 // off at the top: it counts to infinity upward), the collet nut under it and a tool in the collet,
-// with the four holder dimensions and the spindle nose (the nut face, where stickout and the nose
-// to table distance are measured). Schematic: the proportions are fixed, the fields carry the
+// with the holder dimensions, the shank as deep in the bore as it goes (dashed, DF945) and the
+// spindle nose (the nut face, where stickout and the nose to table distance are measured). Schematic: the proportions are fixed, the fields carry the
 // values. The focused field's dimension is drawn amber, as in the tool drawing; a legend under it
 // names each label. Doc: docs/modes/tool-holder.md#implementation-h1
-import type { HolderSize } from '../../../core/library/holder'
+import { HOLDER_LENGTHS, type HolderLength } from '../../../core/library/holder'
 import { libraryMessages } from '../messages/library'
 import styles from './LibraryWindow.module.css'
 
@@ -20,6 +20,8 @@ const BODY_TOP = 30
 const NUT_TOP = 92
 const NOSE = 132
 const TIP = 196
+/** Where a shank stops in the bore: the collet depth up from the nose. */
+const STOP = 56
 
 /** The top edge of the body as a break line (zigzag): the body goes on upward. */
 const BREAK = (() => {
@@ -37,8 +39,8 @@ function Dim({
   anchor = 'middle',
   d,
 }: {
-  id: HolderSize
-  focused: HolderSize | undefined
+  id: HolderLength
+  focused: HolderLength | undefined
   label: string
   lx: number
   ly: number
@@ -61,7 +63,11 @@ function Dim({
   )
 }
 
-export function HolderDrawing({ focused }: { focused: HolderSize | undefined }): React.JSX.Element {
+export function HolderDrawing({
+  focused,
+}: {
+  focused: HolderLength | undefined
+}): React.JSX.Element {
   const bl = AX - BODY_R
   const br = AX + BODY_R
   const nl = AX - NUT_R
@@ -88,6 +94,11 @@ export function HolderDrawing({ focused }: { focused: HolderSize | undefined }):
         <path
           className={styles['toolBody']}
           d={`M${sl} ${NOSE}H${sr}V${TIP - SHANK_R}L${AX} ${TIP}L${sl} ${TIP - SHANK_R}Z`}
+        />
+        <path
+          className={styles['flutes']}
+          strokeDasharray="3 2"
+          d={`M${sl} ${NOSE}V${STOP}H${sr}V${NOSE}`}
         />
         {/* the spindle nose: the nut face */}
         <path
@@ -138,10 +149,19 @@ export function HolderDrawing({ focused }: { focused: HolderSize | undefined }):
           ly={TIP + 26}
           d={`M${sl} ${TIP - 12}V${TIP + 16}M${sr} ${TIP - 12}V${TIP + 16}M${sl} ${TIP + 12}H${sr}`}
         />
+        <Dim
+          id="colletDepth"
+          focused={focused}
+          label={H.symbols.colletDepth}
+          lx={bl - 20}
+          ly={(STOP + NOSE) / 2}
+          anchor="end"
+          d={`M${sl - 3} ${STOP}H${bl - 18}M${bl - 8} ${NOSE}H${bl - 18}M${bl - 14} ${STOP}V${NOSE}`}
+        />
       </svg>
       <figcaption>
         <dl className={styles['legend']} aria-label={H.legend}>
-          {(['nutDiameter', 'nutLength', 'bodyDiameter', 'maxShank'] as const).map((d) => (
+          {HOLDER_LENGTHS.map((d) => (
             <div key={d} data-active={focused === d || undefined}>
               <dt>{H.symbols[d]}</dt>
               <dd>{H.labels[d]}</dd>

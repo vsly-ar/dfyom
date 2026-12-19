@@ -11,6 +11,7 @@ import { materialUnder, slopeDeepest } from '../design/slope-depth'
 import { operationBox, planeAbove, SurfaceTable } from '../design/surfaces'
 import { SLOPE_BREAKOUT } from '../geometry/slope'
 import type { Machine } from '../library/machine'
+import { FLUTE_COLLET_CLEARANCE, MIN_GRIP_SHANKS } from '../library/stickout'
 import type { Stock } from '../library/stock'
 import { partFace } from '../design/workpiece'
 import type { PartFrame } from '../design/operation'
@@ -544,14 +545,6 @@ export function toolFindings(i: ToolCheckInput): Finding[] {
 export const STICKOUT_CLEARANCE = 5
 
 /**
- * The least shank length the collet must hold, in shank diameters (hardening DF138 F2): 3 × the
- * shank Ø (the cutting Ø without one), the common router-bit and end mill rule. A stickout
- * suggestion never goes beyond the tool's usable length, OAL − this grip.
- * Doc: docs/modes/plan-v0.1.md#minimum-stickout-hardening-df130
- */
-export const MIN_GRIP_SHANKS = 3
-
-/**
  * DF166 R3: a small tool (Ø below this, mm) warns `longStickout` when it is set out much longer
  * than the cut needs. Doc: docs/modes/plan-v0.1.md#long-stickout-of-a-small-tool-hardening-df166
  */
@@ -571,13 +564,6 @@ export const SLENDER_STICKOUT = 4
  * many times stiffer (bending stiffness ∝ 1/stickout³).
  */
 export const STIFFNESS_GAIN = 2
-
-/**
- * Shank kept between the flutes and the collet nut face by every stickout suggestion (mm, hardening
- * DF707): a collet on the flutes grips badly and is damaged by them.
- * Doc: docs/modes/plan-v0.1.md#no-suggestion-on-the-flutes-hardening-df707
- */
-export const FLUTE_COLLET_CLEARANCE = 1
 
 /** The shortest stickout ever suggested for a tool (mm, DF707): its flutes + the clearance. */
 export const shortestStickout = (fluteLength: number): number =>

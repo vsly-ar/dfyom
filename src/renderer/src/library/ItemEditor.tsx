@@ -28,6 +28,7 @@ import {
 import { useStore } from 'zustand'
 import {
   draftIssues,
+  machineColletDepths,
   nameTaken,
   unmatchedIssues,
   type MachineDraft,
@@ -260,6 +261,7 @@ export function ItemEditor({
                 onChange={(v: ToolDraft) => s.edit(v)}
                 autoName={d.autoName}
                 takenNames={taken}
+                colletDepths={machineColletDepths(s.lists.machine.items)}
                 onNameTyped={() => s.edit(d.values, { nameTyped: true })}
                 detailsOpen={s.toolDetailsOpen}
                 onDetailsOpenChange={(open) => s.setToolDetailsOpen(open)}

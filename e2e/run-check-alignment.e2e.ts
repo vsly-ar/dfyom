@@ -58,7 +58,7 @@ test('check alignment (v0.5 RV6): perimeter trace at the gap, Measure a turned s
       diameter: '6',
       fluteLength: '20',
       overallLength: '50',
-      stickout: '30',
+      maxStickout: '30',
       fluteCount: '2',
       toolMaterial: 'carbide',
     },

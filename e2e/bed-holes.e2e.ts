@@ -72,7 +72,7 @@ test('bed holes (DF198 BH2): drawn in Plan through the placement and in Run in t
       diameter: '6',
       fluteLength: '20',
       overallLength: '50',
-      stickout: '30',
+      maxStickout: '30',
       fluteCount: '2',
       toolMaterial: 'carbide',
     },

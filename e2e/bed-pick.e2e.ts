@@ -68,7 +68,7 @@ test('bed pick (DF198 BH3): the placement picked from the bed holes, stepped by 
       diameter: '6',
       fluteLength: '20',
       overallLength: '50',
-      stickout: '30',
+      maxStickout: '30',
       fluteCount: '2',
       toolMaterial: 'carbide',
     },

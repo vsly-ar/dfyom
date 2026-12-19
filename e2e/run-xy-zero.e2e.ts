@@ -58,7 +58,7 @@ test('set X/Y zero (v0.5 RV4/RV5): corner probe with the bit, →0 on the corner
       diameter: '6',
       fluteLength: '20',
       overallLength: '50',
-      stickout: '30',
+      maxStickout: '30',
       fluteCount: '2',
       toolMaterial: 'carbide',
     },

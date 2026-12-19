@@ -3,10 +3,16 @@
 // partial acceleration is an issue, stored sources stay as they are (L5), and a command error's
 // issues map to form fields. Doc: docs/conventions/ui-library-window.md, docs/conventions/ui.md#plan-mode-task-37
 import { describe, expect, it } from 'vitest'
+import { presetHolderDTO } from '../../../core/library/holder'
 import { valuesFromDTO, type ItemValuesDTO } from '../../../core/library/library-item'
 import { MachineValuesDtoSchema } from '../../../core/library/machine.dto'
 import { StockValuesDtoSchema } from '../../../core/library/stock.dto'
-import { TOOL_TYPES, ToolValuesDtoSchema } from '../../../core/library/tool.dto'
+import {
+  ToolApiValuesDtoSchema,
+  toolFromApi,
+  type ToolApiValuesDTO,
+} from '../../../core/library/tool-api'
+import { TOOL_TYPES } from '../../../core/library/tool.dto'
 import { valuesFromInput, valuesInputSchema } from '../../../core/library/values-input'
 import type { UnitSystem } from '../../../core/project/document'
 import {
@@ -29,14 +35,16 @@ import {
   toolName,
   uniqueName,
   nameTaken,
+  machineColletDepths,
+  stickoutPlaceholders,
   unmatchedIssues,
-  withQuickOverall,
   withToolType,
+  type ToolDraft,
 } from './form'
 import { chipLoad } from './PresetTable'
 
 const SCHEMAS = {
-  tool: ToolValuesDtoSchema.omit({ kind: true }),
+  tool: ToolApiValuesDtoSchema.omit({ kind: true }),
   machine: MachineValuesDtoSchema.omit({ kind: true }),
   stock: StockValuesDtoSchema.omit({ kind: true }),
 }
@@ -46,7 +54,11 @@ const valid = (kind: keyof typeof SCHEMAS, input: { values: object; units: UnitS
   const schema = SCHEMAS[kind]
   const parsed = valuesInputSchema(schema).parse(input.values)
   const r = valuesFromInput(schema, parsed, input.units, ['values']).andThen((v) =>
-    valuesFromDTO({ ...(v as object), kind } as ItemValuesDTO),
+    valuesFromDTO(
+      kind === 'tool'
+        ? toolFromApi({ ...(v as object), kind } as ToolApiValuesDTO)
+        : ({ ...(v as object), kind } as ItemValuesDTO),
+    ),
   )
   if (r.isErr()) throw new Error(JSON.stringify(r.unwrapErr().issues))
   return r.unwrap()
@@ -67,21 +79,77 @@ describe('library forms', () => {
     expect(draftIssues(defaultToolValues(units), true)).toEqual([])
   })
 
-  it('keeps the quick dialog’s hidden overall length longer than stickout and flutes (DF26)', () => {
-    const mm = defaultToolValues('mm')
-    expect(withQuickOverall({ ...mm, stickout: qdto('length', '30', 'mm') }, 'mm')).toEqual({
-      ...mm,
-      stickout: qdto('length', '30', 'mm'),
+  describe('max and min stickout placeholders (DF945)', () => {
+    const l = (n: string, u: UnitSystem = 'mm') => qdto('length', n, u)
+    const eighth: ToolDraft = {
+      ...defaultToolValues('mm'),
+      diameter: l('3.175'),
+      shankDiameter: l('3.175'),
+      fluteLength: l('12.7'),
+      overallLength: l('38.1'),
+    }
+
+    it('the computed max rounds down, the min up, from the one known collet depth', () => {
+      expect(stickoutPlaceholders(eighth, [25], 'mm')).toEqual({
+        max: 'Default: 28.5 mm',
+        min: 'Default: 13.7 mm',
+      })
+      const quarter = {
+        ...eighth,
+        diameter: l('6.35'),
+        shankDiameter: l('6.35'),
+        fluteLength: l('25.4'),
+        overallLength: l('63.5'),
+      }
+      expect(stickoutPlaceholders(quarter, [25, 25], 'mm')).toEqual({
+        max: 'Default: 44.4 mm',
+        min: 'Default: 38.5 mm',
+      })
+      expect(stickoutPlaceholders(quarter, [40], 'mm').min).toBe('Default: 26.4 mm')
     })
-    const long = withQuickOverall({ ...mm, stickout: qdto('length', '55.2', 'mm') }, 'mm')
-    expect(long.overallLength).toEqual(qdto('length', '66', 'mm'))
-    valid('tool', commandInput(long, { units: 'mm', autoName: true }))
-    const flutes = withQuickOverall({ ...mm, fluteLength: qdto('length', '60', 'mm') }, 'mm')
-    expect(flutes.overallLength).toEqual(qdto('length', '70', 'mm'))
-    const inch = defaultToolValues('inch')
-    const i = withQuickOverall({ ...inch, stickout: qdto('length', '2', 'inch') }, 'inch')
-    expect(i.overallLength).toEqual(qdto('length', '2.5', 'inch'))
-    valid('tool', commandInput(i, { units: 'inch', autoName: true }))
+
+    it('machines of different collet depths (or one without) read "Per machine"; none known, no value', () => {
+      expect(stickoutPlaceholders(eighth, [25, 40], 'mm').min).toBe('Per machine')
+      expect(stickoutPlaceholders(eighth, [25, undefined], 'mm').min).toBe('Per machine')
+      expect(stickoutPlaceholders(eighth, [undefined], 'mm').min).toBe('No collet depth')
+      expect(stickoutPlaceholders(eighth, [], 'mm').min).toBe('No collet depth')
+      // the max needs no collet depth
+      expect(stickoutPlaceholders(eighth, [25, 40], 'mm').max).toBe('Default: 28.5 mm')
+    })
+
+    it('the tool’s own holder decides, not the machines’', () => {
+      const own = { ...eighth, holder: { ...presetHolderDTO('er20'), colletDepth: l('10') } }
+      expect(stickoutPlaceholders(own, [25, 40], 'mm').min).toBe('Default: 28.1 mm')
+      const unknown = { ...eighth, holder: presetHolderDTO('er20') }
+      expect(stickoutPlaceholders(unknown, [25], 'mm').min).toBe('No collet depth')
+    })
+
+    it('an entered one moves the other’s; inches round to 0.01″; unreadable lengths show no value', () => {
+      expect(stickoutPlaceholders({ ...eighth, maxStickout: l('10') }, [25], 'mm').min).toBe(
+        'Default: 13.1 mm',
+      )
+      expect(stickoutPlaceholders(eighth, [25], 'inch')).toEqual({
+        max: 'Default: 1.12"',
+        min: 'Default: 0.54"',
+      })
+      expect(
+        stickoutPlaceholders({ ...eighth, fluteLength: { ...l('12.7'), source: '' } }, [25], 'mm'),
+      ).toEqual({
+        max: 'Default',
+        min: 'Default',
+      })
+    })
+
+    it('reads each machine’s collet depth', () => {
+      const machine = (holder?: object) =>
+        ({ ...defaultMachineValues('mm'), ...(holder && { holder }) }) as never
+      expect(
+        machineColletDepths([
+          machine(),
+          machine({ ...presetHolderDTO('er11'), colletDepth: l('1', 'inch') }),
+        ]),
+      ).toEqual([undefined, 25.4])
+    })
   })
 
   it('makes a suggested name unique among the other items (DF47)', () => {

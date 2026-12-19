@@ -8,7 +8,7 @@ The overall length (OAL) is the whole tool from tip to the end of the shank.
 
 ## In DFYOM
 
-It bounds the [[stickout]]: the stickout must be shorter, so part of the shank stays in the collet. It sits under **Details** in the tool form, as you rarely need it.
+It bounds the [[stickout]]: the max and min stickout must be shorter, so part of the shank stays in the collet, and empty ones are computed from it. It sits under **Details** in the tool form, as you rarely need it.
 
 ## Typical values
 

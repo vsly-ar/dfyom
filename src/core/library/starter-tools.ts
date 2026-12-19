@@ -15,13 +15,13 @@ export interface StarterTool {
   readonly values: Readonly<Record<string, unknown>>
 }
 
-const flat = (name: string, d: string, lcf: string, oal: string, stickout?: string) => ({
+const flat = (name: string, d: string, lcf: string, oal: string, maxStickout?: string) => ({
   name,
   type: 'flatEndMill',
   diameter: d,
   fluteLength: lcf,
   overallLength: oal,
-  ...(stickout === undefined ? {} : { stickout }),
+  ...(maxStickout === undefined ? {} : { maxStickout }),
   fluteCount: '2',
   toolMaterial: 'carbide',
   presets: [],

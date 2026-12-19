@@ -54,7 +54,7 @@ async function toolPlan(page: Page): Promise<{ planId: string; ball: string }> {
     diameter: '6',
     fluteLength: '20',
     overallLength: '60',
-    stickout: '28',
+    maxStickout: '28',
   })
   const ball = await tool({
     name: 'Ball 6',
@@ -62,7 +62,7 @@ async function toolPlan(page: Page): Promise<{ planId: string; ball: string }> {
     diameter: '6',
     fluteLength: '18',
     overallLength: '60',
-    stickout: '26',
+    maxStickout: '26',
   })
   await tool({
     name: 'V-bit 90 × 10',
@@ -72,7 +72,7 @@ async function toolPlan(page: Page): Promise<{ planId: string; ball: string }> {
     fluteLength: '5',
     overallLength: '45',
     shankDiameter: '6',
-    stickout: '20',
+    maxStickout: '20',
   })
   const machine = await call<{ id: string }>('library.machine.add', {
     values: {

@@ -103,6 +103,7 @@ export const MACHINE_FIELDS: readonly string[] = [
   'holder.nutLength',
   'holder.bodyDiameter',
   'holder.maxShank',
+  'holder.colletDepth',
   // DF198 BH1: the bed hole pattern (Machine tab)
   ...BED_FIELDS,
   // DF234 LZ2: the laser head (Laser tab)

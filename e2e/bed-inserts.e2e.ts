@@ -81,7 +81,7 @@ test('flush inserts (DF198 BH8): the machine switch; a through profile over a ho
       diameter: '6',
       fluteLength: '20',
       overallLength: '50',
-      stickout: '30',
+      maxStickout: '30',
       fluteCount: '2',
       toolMaterial: 'carbide',
     },

@@ -27,8 +27,14 @@ export interface Holder {
   readonly bodyDiameter: Quantity
   /** Largest shank the collet system takes (warning only, Q183). */
   readonly maxShank: Option<Quantity>
+  /**
+   * How far a shank goes in from the nut face before it stops (DF945). No preset fills it: ER sizes
+   * standardise the collet, not the bore behind it.
+   */
+  readonly colletDepth: Option<Quantity>
 }
 
+/** The sizes a preset fills. */
 export type HolderSize = 'nutDiameter' | 'nutLength' | 'bodyDiameter' | 'maxShank'
 export const HOLDER_SIZES: readonly HolderSize[] = [
   'nutDiameter',
@@ -36,6 +42,9 @@ export const HOLDER_SIZES: readonly HolderSize[] = [
   'bodyDiameter',
   'maxShank',
 ]
+/** Every length of a holder: the preset sizes and the collet depth, in form order. */
+export type HolderLength = HolderSize | 'colletDepth'
+export const HOLDER_LENGTHS: readonly HolderLength[] = [...HOLDER_SIZES, 'colletDepth']
 const REQUIRED: readonly HolderSize[] = ['nutDiameter', 'nutLength', 'bodyDiameter']
 
 /**
@@ -125,6 +134,8 @@ export function checkHolder(c: InvariantChecker, path: readonly string[], h: Hol
   checkPositive(c, [...path, 'nutLength'], h.nutLength, 'length')
   checkPositive(c, [...path, 'bodyDiameter'], h.bodyDiameter, 'length')
   if (h.maxShank.isSome()) checkPositive(c, [...path, 'maxShank'], h.maxShank.unwrap(), 'length')
+  if (h.colletDepth.isSome())
+    checkPositive(c, [...path, 'colletDepth'], h.colletDepth.unwrap(), 'length')
   if (
     checkKind(c, [...path, 'bodyDiameter'], h.bodyDiameter, 'length') &&
     h.nutDiameter.kind === 'length'
@@ -159,6 +170,7 @@ export function holderFromDTO(dto: HolderDTO, ...path: string[]): AppResult<Hold
     nutLength: size('nutLength'),
     bodyDiameter: size('bodyDiameter'),
     maxShank: size('maxShank'),
+    colletDepth: optionalQuantityFromDTO(dto.colletDepth, ...path, 'colletDepth'),
   }).map((q) => ({
     preset: dto.preset === undefined ? None : Some(dto.preset),
     // present: given or from the preset (checked above)
@@ -166,6 +178,7 @@ export function holderFromDTO(dto: HolderDTO, ...path: string[]): AppResult<Hold
     nutLength: q.nutLength.unwrap(),
     bodyDiameter: q.bodyDiameter.unwrap(),
     maxShank: q.maxShank,
+    colletDepth: q.colletDepth,
   }))
 }
 
@@ -177,12 +190,14 @@ export function holderToDTO(h: Holder): HolderDTO {
     nutLength: h.nutLength.toDTO(),
     bodyDiameter: h.bodyDiameter.toDTO(),
     ...optionalQuantityDTO('maxShank', h.maxShank),
+    ...optionalQuantityDTO('colletDepth', h.colletDepth),
   } as HolderDTO
 }
 
 /**
  * Whether a holder's sizes differ from its preset's ("ER11, edited"); false without a preset.
- * Compares exact values, so a preset entered in inches is not "edited".
+ * Compares exact values, so a preset entered in inches is not "edited"; the
+ * collet depth is no preset size, so entering it is no edit.
  */
 export function holderEdited(dto: HolderDTO): boolean {
   if (dto.preset === undefined) return false

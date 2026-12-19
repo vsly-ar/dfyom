@@ -24,11 +24,12 @@ export const HolderPresetIdSchema = z.enum(HOLDER_PRESET_IDS)
 // Agent API); the model always stores all three, so a stored holder has them.
 export const HolderDtoSchema = z
   .object({
-    preset: HolderPresetIdSchema.optional().describe('Fills the sizes not given'),
+    preset: HolderPresetIdSchema.optional().describe('Fills sizes not given'),
     nutDiameter: quantityDto('length').optional(),
     nutLength: quantityDto('length').optional().describe('Nut face (nose) up to body'),
     bodyDiameter: quantityDto('length').optional().describe('≥ nutDiameter'),
     maxShank: quantityDto('length').optional(),
+    colletDepth: quantityDto('length').optional().describe('How deep a shank goes in'),
   })
   .describe('Collet nut and spindle body, for clamp checks')
 

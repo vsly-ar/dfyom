@@ -414,8 +414,8 @@ describe('DFM with the tool through the commands', () => {
       severity: 'info',
       params: { tool: '8 mm flat end mill' },
     })
-    const short = await s.addTool('flatEndMill', '6', { stickout: '12' })
-    await s.addTool('flatEndMill', '5', { stickout: '30' })
+    const short = await s.addTool('flatEndMill', '6', { maxStickout: '12' })
+    await s.addTool('flatEndMill', '5', { maxStickout: '30' })
     await s.run('design.pocket.update', { partId: s.partId, operationId: 'pocket1', depth: '15' })
     // generalized 8 mm: no matching library tool → no reach reading
     expect(s.warnings().map((w) => w.code)).not.toContain('dfm.reach')
@@ -509,7 +509,7 @@ describe('design.tool.candidates', () => {
       fluteCount: '1',
       // DF89: the real 20 mm flutes do not cut the 20 mm stock + breakthrough (shank 6.35 > 6.22)
       fluteLength: '22',
-      stickout: '30.9',
+      maxStickout: '30.9',
       shankDiameter: '6.35',
     })
     const c = s.candidates('profile1')
@@ -845,7 +845,7 @@ describe('design.snapshot.update', () => {
     await s.run('library.tool.update', {
       id,
       revision: item.revision,
-      values: toolInput('flatEndMill', '6', { name: 'renamed', stickout: '30' }),
+      values: toolInput('flatEndMill', '6', { name: 'renamed', maxStickout: '30' }),
     })
     // library edits never change the design's copy
     expect(snapshotOf(s, 'pocket1')).toMatchObject({ values: { name: '6 mm flatEndMill' } })
@@ -919,13 +919,13 @@ describe('tool choice fixes (DF51, DF52, DF54, DF55)', () => {
       name: 'wexme 1/4 1F',
       fluteCount: '1',
       fluteLength: '22',
-      stickout: wexmeStickout,
+      maxStickout: wexmeStickout,
       overallLength: '50',
     }),
     extralong: await s.addTool('flatEndMill', '6.31', {
       name: 'extralong 1/4',
       fluteLength: '45',
-      stickout: '62',
+      maxStickout: '62',
       overallLength: '100',
     }),
   })
@@ -1049,7 +1049,7 @@ describe('tool choice fixes (DF51, DF52, DF54, DF55)', () => {
   it('DF55: within a size the shortest reach wins, the size first', async () => {
     const s = await setup()
     const { wexme, extralong } = await quarterInch(s)
-    const eighth = await s.addTool('flatEndMill', '3.175', { stickout: '12' })
+    const eighth = await s.addTool('flatEndMill', '3.175', { maxStickout: '12' })
     await s.run('design.facing.add', { partId: s.partId, depth: '1' })
     await s.apply()
     expect(snapshotOf(s, 'facing1')).toMatchObject({ libraryItemId: wexme })
@@ -1068,39 +1068,39 @@ describe('DF89: the flutes must cut the walls', () => {
       name: 'wexme 1/4 1F',
       fluteCount: '1',
       fluteLength: '20',
-      stickout: '31',
+      maxStickout: '31',
       shankDiameter: '6.35',
     }),
     finishing: await s.addTool('flatEndMill', '6.35', {
       name: 'Finishing 1/4 3F',
       fluteCount: '3',
       fluteLength: '20',
-      stickout: '31',
+      maxStickout: '31',
     }),
     long6f: await s.addTool('flatEndMill', '6.35', {
       name: 'WEXME 1/4 6F Long Finishing',
       fluteCount: '6',
       fluteLength: '25',
-      stickout: '35',
+      maxStickout: '35',
       overallLength: '75',
     }),
     eighth: await s.addTool('flatEndMill', '3.175', {
       name: 'Wexme 1/8 4F',
       fluteCount: '4',
       fluteLength: '13',
-      stickout: '31',
+      maxStickout: '31',
     }),
     eighth22: await s.addTool('flatEndMill', '3.175', {
       name: 'WEXME 1/8 22mm 1F',
       fluteCount: '1',
       fluteLength: '22',
-      stickout: '31',
+      maxStickout: '31',
     }),
     ...(withExtralong && {
       extralong: await s.addTool('flatEndMill', '6.31', {
         name: 'extralong 1/4',
         fluteLength: '50',
-        stickout: '52',
+        maxStickout: '52',
         overallLength: '100',
       }),
     }),

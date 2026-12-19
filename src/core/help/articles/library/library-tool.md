@@ -10,7 +10,7 @@ A tool in the Library is a cutter you own, with its sizes and its cutting preset
 
 - [[tool-type|Type]]: the shape of the end; it decides which sizes show.
 - [[tool-diameter|Diameter]] (DC), [[corner-radius|corner radius]] (RE), [[v-angle|included angle]] and tip diameter, [[point-angle|point angle]].
-- [[flute-length|Flute length]] (LCF), [[stickout]] and [[shank-diameter|shank diameter]].
+- [[flute-length|Flute length]] (LCF), [[stickout#max-and-min|max and min stickout]] and [[shank-diameter|shank diameter]].
 - [[flute-count|Flutes]]: the feed follows from them.
 - A [[tapered-ball-end-mill|tapered ball end mill]] has its tip, taper angle and large end.
 - A corner rounding end mill has its radius and pilot (below).

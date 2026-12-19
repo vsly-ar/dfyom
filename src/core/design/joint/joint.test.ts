@@ -274,7 +274,7 @@ describe('layer joint (DF185)', () => {
           fluteLength,
           overallLength: '75',
           fluteCount: '1',
-          stickout,
+          maxStickout: stickout,
         },
       }) as Promise<{ id: string }>
     const long = await tool('1/4 long', '6.35', '25', '40')

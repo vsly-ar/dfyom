@@ -9,7 +9,7 @@
 // docs/modes/workholding-library.md#library-window-tab
 import { Fragment, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import type { LibraryTabKind } from '../../../core/library/item'
-import type { LibraryItemDTO } from '../../../core/library/library-item'
+import type { LibraryItemApiDTO } from '../../../core/library/tool-api'
 import { TOOL_TYPES, type ToolType } from '../../../core/library/tool.dto'
 import { WORKHOLDING_TYPES, type WorkholdingType } from '../../../core/library/workholding.dto'
 import type { UnitSystem } from '../../../core/project/document'
@@ -35,7 +35,7 @@ const wh = libraryMessages.workholding
 const ALL = 'all'
 
 /** A listing row as a workholding device's values (undefined for the other kinds). */
-const device = (i: LibraryItemDTO) => asWorkholding(i) as WorkholdingDraft | undefined
+const device = (i: LibraryItemApiDTO) => asWorkholding(i) as WorkholdingDraft | undefined
 
 /** A device's main size for sorting: its first length (strap width, jaw width, head Ø …). */
 function mainSize(v: WorkholdingDraft): number {
@@ -46,9 +46,9 @@ function mainSize(v: WorkholdingDraft): number {
 interface Column {
   readonly key: string
   readonly label: string
-  readonly text: (i: LibraryItemDTO) => string
+  readonly text: (i: LibraryItemApiDTO) => string
   /** Sort key: a number (quantities by their canonical value) or text. */
-  readonly sort: (i: LibraryItemDTO) => number | string
+  readonly sort: (i: LibraryItemApiDTO) => number | string
   readonly numeric?: boolean
 }
 
@@ -202,10 +202,10 @@ function columns(kind: LibraryTabKind, units: UnitSystem): Column[] {
  * case-insensitive) and the type filter.
  */
 export function filterItems(
-  items: readonly LibraryItemDTO[],
+  items: readonly LibraryItemApiDTO[],
   search: string,
   type: ToolType | WorkholdingType | typeof ALL = ALL,
-): LibraryItemDTO[] {
+): LibraryItemApiDTO[] {
   const q = search.trim().toLocaleLowerCase()
   return items.filter(
     (i) =>
@@ -226,9 +226,9 @@ export function filterItems(
  * rows in the order of their roots, each root followed by its variants in the same order; a
  * variant whose parent is not listed counts as a root.
  */
-export function withVariants(sorted: readonly LibraryItemDTO[]): LibraryItemDTO[] {
+export function withVariants(sorted: readonly LibraryItemApiDTO[]): LibraryItemApiDTO[] {
   const ids = new Set(sorted.map((i) => i.id))
-  const isRoot = (i: LibraryItemDTO) => i.parentId === undefined || !ids.has(i.parentId)
+  const isRoot = (i: LibraryItemApiDTO) => i.parentId === undefined || !ids.has(i.parentId)
   return sorted
     .filter(isRoot)
     .flatMap((r) => [r, ...sorted.filter((i) => !isRoot(i) && i.parentId === r.id)])
@@ -293,7 +293,7 @@ export function ItemTable({
     })
     if (kind !== 'workholding') return withVariants(sorted)
     // workholding: by device type, the built-ins after the user's items of their type (WL3)
-    const typeAt = (i: LibraryItemDTO) => WORKHOLDING_TYPES.indexOf(device(i)!.type)
+    const typeAt = (i: LibraryItemApiDTO) => WORKHOLDING_TYPES.indexOf(device(i)!.type)
     const builtins = listing.items.filter(isBuiltIn)
     return sorted.sort(
       (a, b) =>
@@ -306,7 +306,7 @@ export function ItemTable({
   const errors = search.trim() === '' ? listing.errors : []
   const ids = [...(selected === NEW ? [NEW] : []), ...rows.map((r) => r.id)]
   /** A workholding row that starts its device type's group (its heading row goes before it). */
-  const groupStart = (i: LibraryItemDTO, n: number): WorkholdingType | undefined => {
+  const groupStart = (i: LibraryItemApiDTO, n: number): WorkholdingType | undefined => {
     if (!grouped) return undefined
     const t = device(i)?.type
     return t !== undefined && (n === 0 || device(rows[n - 1]!)?.type !== t) ? t : undefined

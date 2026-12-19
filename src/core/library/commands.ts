@@ -20,7 +20,6 @@ import {
   type ItemValues,
   type ItemValuesDTO,
   type LibraryItem,
-  type LibraryItemDTO,
 } from './library-item'
 import {
   applySettingsChanges,
@@ -37,7 +36,13 @@ import { MachineValuesDtoSchema, type MachineValuesDTO } from './machine.dto'
 import { parseSettingsText } from '../run/grbl/settings'
 import { PassPresetValuesDtoSchema } from './cutting-preset.dto'
 import { StockValuesDtoSchema } from './stock.dto'
-import { ToolValuesDtoSchema } from './tool.dto'
+import {
+  itemToApi,
+  ToolApiValuesDtoSchema,
+  toolFromApi,
+  type LibraryItemApiDTO,
+  type ToolApiValuesDTO,
+} from './tool-api'
 import { followRecommended } from '../feeds-speeds/preset'
 import { valuesFromInput, valuesInputSchema } from './values-input'
 import {
@@ -57,7 +62,7 @@ import { UnitSystemSchema, type ProjectDoc, type UnitSystem } from '../project/d
 /** Stored values without `kind` (the command name says it). */
 const VALUES = {
   stock: StockValuesDtoSchema.omit({ kind: true }),
-  tool: ToolValuesDtoSchema.omit({ kind: true }),
+  tool: ToolApiValuesDtoSchema.omit({ kind: true }),
   machine: MachineValuesDtoSchema.omit({ kind: true }),
   workholding: WorkholdingValuesDtoSchema.omit({ kind: true }),
   cuttingPreset: PassPresetValuesDtoSchema.omit({ kind: true }),
@@ -71,7 +76,7 @@ const UNITS_ARG = LIBRARY_UNITS.default('mm')
 
 const ITEM_RESULTS = {
   stock: StockValuesDtoSchema.extend(ItemMetaDtoSchema.shape),
-  tool: ToolValuesDtoSchema.extend(ItemMetaDtoSchema.shape),
+  tool: ToolApiValuesDtoSchema.extend(ItemMetaDtoSchema.shape),
   // DF231: results carry the controller's `$$` snapshot (output only: no tools/list cost)
   machine: MachineValuesDtoSchema.extend(ItemMetaDtoSchema.shape).extend({
     controllerSettings: ControllerSettingsDtoSchema.optional().describe(
@@ -98,10 +103,10 @@ const MachineGetResult = ITEM_RESULTS.machine.extend({
 })
 
 /** The item as `get` returns it: a machine with a bed pattern adds its holes. */
-function getResult(item: LibraryItem): LibraryItemDTO {
-  const dto = item.toDTO()
+function getResult(item: LibraryItem): LibraryItemApiDTO {
+  const dto = itemToApi(item.toDTO())
   if (item.values.kind !== 'machine' || item.values.bed.isNone()) return dto
-  return { ...dto, holes: item.values.bedHoles() } as unknown as LibraryItemDTO
+  return { ...dto, holes: item.values.bedHoles() } as unknown as LibraryItemApiDTO
 }
 
 const LABEL: Record<LibraryItemKind, string> = {
@@ -210,8 +215,12 @@ function forKind(kind: LibraryItemKind): { commands: AnyCommand[]; queries: Quer
       if (dto.kind === 'workholding') dto = withTypeDefaults(dto)
       return valuesFromDTO(dto).mapErr((e) => e.prefixIssues('values'))
     })
-  const itemResult: z.ZodType<LibraryItemDTO> = ITEM_RESULTS[kind]
-  const toValuesDTO = (v: object) => ({ ...v, kind }) as ItemValuesDTO
+  const itemResult: z.ZodType<LibraryItemApiDTO> = ITEM_RESULTS[kind]
+  const toValuesDTO = (v: object) =>
+    // a tool's `maxStickout` is stored as `stickout` (DF945)
+    kind === 'tool'
+      ? toolFromApi({ ...v, kind } as ToolApiValuesDTO)
+      : ({ ...v, kind } as ItemValuesDTO)
   const now = (ms: number) => new Date(ms).toISOString()
 
   const addArgs = z.object({
@@ -271,7 +280,7 @@ function forKind(kind: LibraryItemKind): { commands: AnyCommand[]; queries: Quer
         updatedAt: now(ctx.clock.now()),
         parentId: args.parentId,
       })
-      return item.map((i) => i.toDTO()).mapErr((e) => e.withContext(where))
+      return item.map((i) => itemToApi(i.toDTO())).mapErr((e) => e.withContext(where))
     },
   })
 
@@ -302,7 +311,7 @@ function forKind(kind: LibraryItemKind): { commands: AnyCommand[]; queries: Quer
       const item = await lib
         .unwrap()
         .update(args.id, args.revision, values.unwrap(), now(ctx.clock.now()))
-      return item.map((i) => i.toDTO())
+      return item.map((i) => itemToApi(i.toDTO()))
     },
   })
 
@@ -333,7 +342,7 @@ function forKind(kind: LibraryItemKind): { commands: AnyCommand[]; queries: Quer
     summary: `Get one library ${label} with its revision.`,
     readsDocument: false,
     args: z.object({ id: ItemIdSchema }),
-    result: kind === 'machine' ? (MachineGetResult as z.ZodType<LibraryItemDTO>) : itemResult,
+    result: kind === 'machine' ? (MachineGetResult as z.ZodType<LibraryItemApiDTO>) : itemResult,
     run(_doc, args, ctx) {
       const where = `library.${kind}.get`
       const lib = libraryOf(ctx.services, where)
@@ -368,7 +377,7 @@ function forKind(kind: LibraryItemKind): { commands: AnyCommand[]; queries: Quer
       if (lib.isErr()) return lib
       const l = lib.unwrap().list(kind)
       return Ok({
-        items: l.items.map((i) => i.toDTO()),
+        items: l.items.map((i) => itemToApi(i.toDTO())),
         errors: l.errors.map((e) => ({ id: e.id, code: e.error.code, message: e.error.message })),
       })
     },

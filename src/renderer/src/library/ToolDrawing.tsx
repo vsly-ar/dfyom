@@ -1,5 +1,6 @@
 // The tool editor's drawing: a side view of the tool type (flat, bull nose, ball, drill, chamfer
-// mill) with its ISO 13399 dimensions (DC, RE, LCF, OAL, SIG, DMM, DCN, stickout). A chamfer mill
+// mill) with its ISO 13399 dimensions (DC, RE, LCF, OAL, SIG, DMM, DCN, and OHX and
+// OHN, the max and min overhang: the max and min stickout). A chamfer mill
 // (task U4) is a shank with a wider head ending in a cone with a tip flat: DC across the top of the
 // cone, the included angle as an arc between the flanks, the tip (DCN) the flat at the bottom, LCF
 // along the flank. A tapered ball end mill (DF124 T3) is the shank narrowing in a cone to a ball
@@ -21,7 +22,8 @@ export type ToolDimension =
   | 'cornerRadius'
   | 'fluteLength'
   | 'overallLength'
-  | 'stickout'
+  | 'maxStickout'
+  | 'minStickout'
   | 'shankDiameter'
   | 'pointAngle'
   | 'angle'
@@ -31,7 +33,7 @@ export type ToolDimension =
 const S = libraryMessages.tool.symbols
 const T = libraryMessages.tool
 
-/** The symbols a type's drawing shows, in reading order (the stickout is labelled in words). */
+/** The symbols a type's drawing shows, in reading order. */
 function shown(type: ToolType): ToolDimension[] {
   return [
     'diameter',
@@ -44,12 +46,15 @@ function shown(type: ToolType): ToolDimension[] {
     ...(type === 'drill' ? (['pointAngle'] as const) : []),
     'fluteLength',
     'overallLength',
+    'maxStickout',
+    'minStickout',
     'shankDiameter',
   ]
 }
 
 // geometry (viewBox 220 × 250): the tool axis at x = AX, shank above the flutes, tip below;
-// lengths on the left (LCF inside, OAL outside), the stickout on the right, diameters above/below
+// lengths on the left (LCF inside, OAL outside), the stickouts on the right (min
+// inside, max outside), diameters above/below
 const AX = 110
 const R = 12
 const X0 = AX - R
@@ -58,6 +63,8 @@ const TOP = 26
 const FLUTE = 108
 const TIP = 196
 const COLLET = 70
+/** The collet face at the min stickout: just clear of the flutes. */
+const COLLET_MIN = 96
 // chamfer mill: the head (half-width CR) from HEAD to CONE, then the 90°-looking cone to the tip
 // flat (half-width CT) at CTIP
 const CR = 22
@@ -97,6 +104,9 @@ const FLANK = (() => {
 })()
 /** The taper angle's arc radius about the flank's top. */
 const TA_R = 40
+
+/** From the min stickout's line to the max's. */
+const OUT = 34
 
 function body(type: ToolType): string {
   if (type === 'taperedBallEndMill') {
@@ -164,8 +174,8 @@ export function ToolDrawing({
   const chamfer = type === 'chamferMill'
   const tapered = type === 'taperedBallEndMill'
   const rounding = type === 'cornerRoundingMill'
-  // the stickout line: beside the shank, or beside a chamfer mill's wider head (a tapered ball's
-  // clears the taper angle's label)
+  // the min stickout line (the max's is OUT further right): beside the shank, or beside a chamfer
+  // mill's wider head (a tapered ball's clears the taper angle's label)
   const sx = chamfer || rounding ? AX + CR + 30 : tapered ? X1 + 30 : X1 + 20
   // a tapered ball's flutes end where the cone meets the shank; a corner rounding end mill's
   // cut on its head
@@ -187,7 +197,7 @@ export function ToolDrawing({
         data-focused={focused}
       >
         {/* collet face */}
-        <path className={styles['collet']} d={`M${X0 - 22} ${COLLET}H${X1 + 40}`} />
+        <path className={styles['collet']} d={`M${X0 - 22} ${COLLET}H${sx + OUT + 4}`} />
         <path className={styles['toolBody']} d={body(type)} />
         {/* flutes: helix hints below the shank (a chamfer mill: one flute edge on the cone) */}
         {chamfer ? (
@@ -238,16 +248,26 @@ export function ToolDrawing({
           </Dim>
         )}
         <Dim
-          id="stickout"
+          id="minStickout"
           focused={focused}
-          label={S.stickout}
-          lx={sx + 6}
-          ly={(COLLET + tip) / 2}
+          label={S.minStickout}
+          lx={sx + 4}
+          ly={(COLLET_MIN + tip) / 2}
           anchor="start"
         >
           <path
-            d={`M${sx} ${COLLET}V${tip}M${sx - (chamfer || tapered || rounding ? 4 : 16)} ${tip}H${sx + 4}`}
+            d={`M${X1 + 4} ${COLLET_MIN}H${sx + 4}M${sx} ${COLLET_MIN}V${tip}M${sx - (chamfer || tapered || rounding ? 4 : 16)} ${tip}H${sx + 4}`}
           />
+        </Dim>
+        <Dim
+          id="maxStickout"
+          focused={focused}
+          label={S.maxStickout}
+          lx={sx + OUT + 4}
+          ly={(COLLET + tip) / 2}
+          anchor="start"
+        >
+          <path d={`M${sx + OUT} ${COLLET}V${tip}M${sx + 8} ${tip}H${sx + OUT + 4}`} />
         </Dim>
         <Dim id="shankDiameter" focused={focused} label={S.shankDiameter} lx={AX} ly={10}>
           <path

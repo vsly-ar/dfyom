@@ -73,7 +73,7 @@ async function library(page: Page): Promise<{ stock: { id: string }; machine: { 
       diameter: '6',
       fluteLength: '20',
       overallLength: '50',
-      stickout: '30',
+      maxStickout: '30',
       fluteCount: '2',
       toolMaterial: 'carbide',
     },

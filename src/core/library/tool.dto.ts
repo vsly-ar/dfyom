@@ -51,12 +51,12 @@ export const COATING_MAX = 60
 
 export const CuttingPresetDtoSchema = z.object({
   name: z.string().min(1).max(PRESET_NAME_MAX).describe('Unique per tool'),
-  materialClass: MaterialClassSchema.optional().describe('None = any material'),
+  materialClass: MaterialClassSchema.optional().describe('Absent = any'),
   spindleSpeed: quantityDto('spindleSpeed'),
   feedRate: quantityDto('feedRate'),
   plungeRate: quantityDto('feedRate'),
   stepdown: quantityDto('length').optional(),
-  stepover: quantityDto('length').optional().describe('At most tool diameter'),
+  stepover: quantityDto('length').optional().describe('≤ DC'),
   recommended: z
     .boolean()
     .optional()
@@ -70,15 +70,18 @@ export const ToolValuesDtoSchema = z.object({
   kind: z.literal('tool'),
   ...commonValuesShape,
   type: z.enum(TOOL_TYPES),
-  diameter: quantityDto('length').describe('DC: cutting diameter'),
+  diameter: quantityDto('length').describe('DC'),
   cornerRadius: quantityDto('length')
     .optional()
     .describe(
       'RE: bull nose (0 < RE < DC/2; flat 0, ball DC/2 derived); cornerRoundingMill its concave R',
     ),
-  fluteLength: quantityDto('length').describe('LCF: length of cut'),
-  overallLength: quantityDto('length').describe('OAL: greater than flute length'),
-  stickout: quantityDto('length').optional().describe('Default length below collet'),
+  fluteLength: quantityDto('length').describe('LCF'),
+  overallLength: quantityDto('length').describe('OAL > LCF'),
+  // the MAX stickout: the file keeps its old name (DF945 TSQ4), everything else says `maxStickout`
+  // (tool-api.ts; docs/architecture/library.md#max-and-min-stickout-df945)
+  stickout: quantityDto('length').optional().describe('Farthest out of collet'),
+  minStickout: quantityDto('length').optional().describe('Farthest in'),
   shankDiameter: quantityDto('length').optional(),
   fluteCount: quantityDto('scalar').describe('NOF: whole number ≥ 1'),
   pointAngle: quantityDto('angle').optional().describe('SIG: drill only, 0° < SIG < 180°'),
@@ -94,10 +97,10 @@ export const ToolValuesDtoSchema = z.object({
   toolMaterial: z.enum(TOOL_MATERIALS).optional(),
   coating: z.string().max(COATING_MAX).optional(),
   // per-tool holder override (docs/modes/tool-holder.md#model, hardening DF132 H6)
-  holder: HolderDtoSchema.optional().describe("Overrides machine's holder for this tool"),
+  holder: HolderDtoSchema.optional().describe("Overrides machine's holder"),
   // DF860: hard caps (docs/architecture/feeds-speeds.md#tool-max-feed-hardening-df860)
   maxFeedRate: quantityDto('feedRate').optional().describe('Cap on every feed'),
   maxPlungeRate: quantityDto('feedRate').optional(),
-  presets: z.array(CuttingPresetDtoSchema).default([]).describe('Feeds-and-speeds presets'),
+  presets: z.array(CuttingPresetDtoSchema).default([]),
 })
 export type ToolValuesDTO = z.output<typeof ToolValuesDtoSchema>

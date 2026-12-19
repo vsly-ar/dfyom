@@ -74,7 +74,7 @@ test('run scene workholding (DF133 RW1–RW6): trust states, guarded jogs and Go
       diameter: '6',
       fluteLength: '20',
       overallLength: '50',
-      stickout: '30',
+      maxStickout: '30',
       fluteCount: '2',
       toolMaterial: 'carbide',
     },

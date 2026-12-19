@@ -5,7 +5,7 @@
 // #internationalization
 import type { LibraryTabKind, MaterialClass } from '../../../core/library/item'
 import type { SkipRule } from '../../../core/library/grbl-import'
-import type { HolderSize } from '../../../core/library/holder'
+import type { HolderLength } from '../../../core/library/holder'
 import type { HolderPresetId } from '../../../core/library/holder.dto'
 import type {
   FeedsLevel,
@@ -344,12 +344,18 @@ const toolTips = {
     typical: '2–4 × the diameter: 12–22 mm on a 6 mm cutter',
     more: { article: 'flute-length' },
   },
-  stickout: {
-    what: 'How far the tool hangs out of the [[er-collet|collet]]; plans check depth and Z headroom with it.',
-    why: 'Shorter is stiffer; a plan may override it.',
-    typical: 'Flute length + 2–5 mm',
-    unset: 'the flute length',
-    more: { article: 'stickout' },
+  maxStickout: {
+    what: 'The farthest the tool may hang out of the [[er-collet|collet]]; a plan may set its own [[stickout]].',
+    why: 'The rest of the shank is what the collet grips.',
+    typical: 'OAL − 3 × shank Ø: 42 mm on a 60 mm long 6 mm cutter',
+    unset: 'computed; plans still use the flute length',
+    more: { article: 'stickout', anchor: 'max-and-min' },
+  },
+  minStickout: {
+    what: 'The farthest in the tool goes: its shank at the end of the bore ([[collet-depth|collet depth]]) or its flutes at the nut.',
+    typical: 'The larger of flute length + 1 mm and OAL − collet depth',
+    unset: 'computed from the collet depth',
+    more: { article: 'stickout', anchor: 'max-and-min' },
   },
   shankDiameter: {
     what: 'The plain part held in the [[er-collet|collet]] ([[shank-diameter|DMM]]); plans check it fits the holder.',
@@ -369,7 +375,7 @@ const toolTips = {
     more: { article: 'point-angle' },
   },
   overallLength: {
-    what: 'The whole tool, shank included ([[overall-length|OAL]]); the stickout must be shorter.',
+    what: 'The whole tool, shank included ([[overall-length|OAL]]); the max and min [[stickout]] count from it.',
     typical: '38–75 mm on 3–6 mm cutters',
     more: { article: 'overall-length' },
   },
@@ -500,6 +506,12 @@ const holderTips = {
     typical: '7 mm (ER11) · 10 mm (ER16) · 13 mm (ER20) · 6.35 mm (1/4″ router)',
     unset: 'not checked',
     more: { article: 'tool-holder', anchor: 'sizes' },
+  },
+  colletDepth: {
+    what: 'How far a shank goes in from the nut face before it stops; gives a tool’s min [[stickout]].',
+    why: 'Nut loose, push a long shank in, mark it at the nut and measure.',
+    unset: 'no min stickout is computed from it',
+    more: { article: 'collet-depth' },
   },
 } satisfies Record<string, HelpTip>
 
@@ -1007,10 +1019,14 @@ export const libraryMessages = {
     cornerRadius: 'Corner radius',
     fluteLength: 'Flute length',
     overallLength: 'Overall length',
-    stickout: 'Stickout',
-    /** The empty stickout's value, marked as a default (DF48: "Flute length" read like a value). */
-    stickoutPlaceholder: (flute: string | undefined) =>
-      flute === undefined ? 'Default' : `Default: ${flute}`,
+    maxStickout: 'Max stickout',
+    minStickout: 'Min stickout',
+    /** An empty stickout's computed value, marked as a default (DF48: a bare one read as entered). */
+    computed: (value: string | undefined) =>
+      value === undefined ? 'Default' : `Default: ${value}`,
+    /** The empty min stickout: the machines' collet depths differ; none is entered (DF945). */
+    minPerMachine: 'Per machine',
+    minNoDepth: 'No collet depth',
     shankDiameter: 'Shank diameter',
     /** The tool's own holder in Details (tool-holder.md § Implementation (H6), DF132). */
     holder: {
@@ -1070,7 +1086,8 @@ export const libraryMessages = {
       cornerRadius: 'RE',
       fluteLength: 'LCF',
       overallLength: 'OAL',
-      stickout: 'Stickout',
+      maxStickout: 'OHX',
+      minStickout: 'OHN',
       shankDiameter: 'DMM',
       pointAngle: 'SIG',
       angle: 'SIG',
@@ -1299,7 +1316,8 @@ export const libraryMessages = {
         nutLength: 'Nut length',
         bodyDiameter: 'Body diameter',
         maxShank: 'Max shank',
-      } satisfies Record<HolderSize, string>,
+        colletDepth: 'Collet depth',
+      } satisfies Record<HolderLength, string>,
       /** DF229 HL3: the group's help tips, by field (`holderTips`). */
       tips: holderTips,
       /** The drawing's short labels, named in its legend. */
@@ -1308,7 +1326,8 @@ export const libraryMessages = {
         nutLength: 'LN',
         bodyDiameter: 'ØB',
         maxShank: 'ØS',
-      } satisfies Record<HolderSize, string>,
+        colletDepth: 'LC',
+      } satisfies Record<HolderLength, string>,
       nose: 'nose',
       legend: 'Dimensions in the holder drawing',
       drawing: (focused: string | undefined) =>
