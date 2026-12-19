@@ -328,6 +328,7 @@ function Why({ id, reason }: { id: string; reason: string | null }) {
 /**
  * DF895: the pinned Jog section's height as the panel's bottom scroll padding, so a control
  * scrolled into view (focus, a find, a test's click) stops above the section instead of under it.
+ * U9: none while it is not pinned (`data-pinned`: connected).
  */
 function usePinnedJog(): (panel: HTMLDivElement | null) => void {
   const cleanup = useRef<(() => void) | undefined>(undefined)
@@ -337,12 +338,19 @@ function usePinnedJog(): (panel: HTMLDivElement | null) => void {
     const jog = panel?.querySelector<HTMLElement>(':scope > [data-run-jog]')
     if (!panel || !jog || typeof ResizeObserver === 'undefined') return
     const set = () => {
-      panel.style.scrollPaddingBottom = `${jog.offsetHeight}px`
+      panel.style.scrollPaddingBottom = jog.hasAttribute('data-pinned')
+        ? `${jog.offsetHeight}px`
+        : ''
     }
     const ro = new ResizeObserver(set)
     ro.observe(jog)
+    const pinned = new MutationObserver(set)
+    pinned.observe(jog, { attributes: true, attributeFilter: ['data-pinned'] })
     set()
-    cleanup.current = () => ro.disconnect()
+    cleanup.current = () => {
+      ro.disconnect()
+      pinned.disconnect()
+    }
   }, [])
 }
 
@@ -925,11 +933,13 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
       </Section>
 
       {/* DF895: pinned to the panel's bottom edge while the sections above scroll (Run.module.css
-          [data-run-jog]), so the pad shows whole in a short window */}
+          [data-run-jog]), so the pad shows whole in a short window; U9: only while connected
+          (a simulation too), where it jogs: disconnected it is disabled and covered Connect */}
       <Section
         title={m.jog}
         info={runTips.jog}
         data-run-jog=""
+        data-pinned={connected ? '' : undefined}
         menu={
           <JogMenu
             gate={goToOpenGate(status, goToOptions)}
