@@ -3,11 +3,11 @@
 // plane's angle, in the part frame; a quiet neutral solid with its edges, dashed while the
 // fixture height is unknown (the foot is nominal then). Never picked. Props only.
 // Doc: docs/architecture/stock-model.md#sm-10e-implemented
-import { Line } from '@react-three/drei'
 import { useThree } from '@react-three/fiber'
 import { useEffect, useMemo } from 'react'
 import { BufferAttribute, BufferGeometry, Color, DoubleSide, SRGBColorSpace } from 'three'
 import type { Palette } from './colours'
+import { Line } from './Line'
 
 /** What the scenes draw of a tilted setup's fixture (`RunScene.fixture`, part frame, mm). */
 export interface FixtureView {

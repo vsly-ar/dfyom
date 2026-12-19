@@ -5,7 +5,7 @@
 // spindle glyph on the setup's up face. Translucent until the pointer is over its square (DF19):
 // a depth-only pass of the regions first, so only the front faces blend with the scene. Colours come from tokens (props); what a click does is
 // the Viewport's business. Doc: docs/conventions/ui-view-cube.md, ADR 0010
-import { Hud, Line, OrthographicCamera } from '@react-three/drei'
+import { Hud, OrthographicCamera } from '@react-three/drei'
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
 import { useEffect, useMemo, useRef } from 'react'
 import {
@@ -42,6 +42,7 @@ import {
   type CubeColours,
   type CubeRegion,
 } from './view-cube'
+import { Line } from './Line'
 
 export interface ViewCubeProps {
   colours: CubeColours

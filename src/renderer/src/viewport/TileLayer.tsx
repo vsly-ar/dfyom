@@ -3,10 +3,10 @@
 // group's ownership boundaries dashed in `--aid` across the stock. Never picked, no depth write.
 // Props only.
 // Doc: docs/modes/tiling.md#ui
-import { Line } from '@react-three/drei'
 import { useEffect, useMemo } from 'react'
 import { Color, DoubleSide, PlaneGeometry, SRGBColorSpace } from 'three'
 import type { Palette } from './colours'
+import { Line } from './Line'
 
 /** The shown tile's window and its group's boundaries (`RunScene.tileWindow`), WCS mm. */
 export interface TileWindowOverlay {

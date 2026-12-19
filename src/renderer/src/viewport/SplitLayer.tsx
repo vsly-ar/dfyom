@@ -7,7 +7,7 @@
 // along its normal by the pointer's travel; the caller snaps the value and commits; Escape cancels.
 // Camera controls are off while one is held. Props only.
 // Doc: docs/conventions/ui.md#split-part-split-parts-4a, docs/modes/split-parts.md#implementation-4a-polish
-import { Html, Line, type CameraControlsImpl } from '@react-three/drei'
+import { Html, type CameraControlsImpl } from '@react-three/drei'
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
@@ -27,6 +27,7 @@ import {
 import type { Palette, Rgb } from './colours'
 import { CREASE_ANGLE_DEG, expandMesh, triangleCount, type Box, type ViewportMesh } from './mesh'
 import styles from './Viewport.module.css'
+import { Line } from './Line'
 
 type V3 = readonly [number, number, number]
 

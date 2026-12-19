@@ -12,7 +12,7 @@
 // reduced motion).
 // Doc: docs/architecture/stock-model.md#sm-10e-implemented, #sm-10f-implemented,
 // docs/plans/proposal-plane-placement.md#draw-it-through-its-slope
-import { Html, Line } from '@react-three/drei'
+import { Html } from '@react-three/drei'
 import { useThree, type ThreeEvent } from '@react-three/fiber'
 import { useEffect, useMemo, useRef } from 'react'
 import {
@@ -33,6 +33,7 @@ import { useFadeIn } from './DeviationLayer'
 import type { SurfaceTarget, Vec3 } from './mesh'
 import chip from './SnapGlyph.module.css'
 import styles from './Viewport.module.css'
+import { Line } from './Line'
 
 /** One plane as the viewport draws it (part frame, mm): `plane-view.ts` builds it. */
 export interface PlaneView {

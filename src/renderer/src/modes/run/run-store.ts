@@ -1387,12 +1387,15 @@ export function createRunStore(
         queued = undefined
         stopNotice = undefined
       }
+      // sent before the store changes (DF908): its listeners and React's selectors run in
+      // `set`, so a Stop or Feed hold reaches main without waiting for them
+      const reply = bridge.call(name, args)
       set((s) =>
         opts.keepError === true
           ? { pending: [...s.pending, name] }
           : { pending: [...s.pending, name], actionError: undefined },
       )
-      const r = await bridge.call(name, args)
+      const r = await reply
       // SO5: a zero set again on the same G54 counts for the setup change too
       if (r.ok && name === 'run.workZero.set')
         get().markZeroed((args as { axes?: readonly string[] }).axes ?? [])
@@ -2763,16 +2766,20 @@ export function createRunStore(
        * disabled, `stopGate`, DF35).
        */
       async stop() {
-        // DF226 RO4: Stop during "Stop and start next" cancels it: nothing starts after the stop
-        if (get().skip !== undefined) set({ skip: undefined })
         const s = get().status
         const id = activeJob(s)?.jobId ?? (polling === get().jobId ? get().jobId : undefined)
-        if (id !== undefined) {
-          await call('job.abort', { jobId: id })
-          return
-        }
-        if (s.state.startsWith('Jog')) await call('run.machine.jogCancel')
-        else if (/^(Home|Run|Hold|Door)/.test(s.state)) await call('run.machine.reset')
+        // the command first (DF908: before any store change), then the store
+        const sent =
+          id !== undefined
+            ? call('job.abort', { jobId: id })
+            : s.state.startsWith('Jog')
+              ? call('run.machine.jogCancel')
+              : /^(Home|Run|Hold|Door)/.test(s.state)
+                ? call('run.machine.reset')
+                : undefined
+        // DF226 RO4: Stop during "Stop and start next" cancels it: nothing starts after the stop
+        if (get().skip !== undefined) set({ skip: undefined })
+        await sent
       },
       async continueWait(opts = {}) {
         const job = activeJob(get().status)

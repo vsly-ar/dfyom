@@ -9,7 +9,7 @@
 // design side. Task U3: a drag also reports the screen scale at the point and whether Alt is held,
 // so the design side can snap; the snap glyph is drawn at the snapped point.
 // Doc: docs/conventions/ui.md#tab-markers, #snap-and-measure
-import { Html, Line, type CameraControlsImpl } from '@react-three/drei'
+import { Html, type CameraControlsImpl } from '@react-three/drei'
 import { useThree, type ThreeEvent } from '@react-three/fiber'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
@@ -28,6 +28,7 @@ import { nudgeStep } from './shape-handles'
 import type { SnapKind } from './snap'
 import { SnapGlyph } from './SnapGlyph'
 import styles from './Viewport.module.css'
+import { Line } from './Line'
 
 /** One tab: its quad on the face (part frame, counter-clockwise) and its accessible name. */
 export interface TabMarkerView {

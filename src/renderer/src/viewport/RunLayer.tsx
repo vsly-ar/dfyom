@@ -18,7 +18,6 @@
 // inside an item, DF133 RW5). Props only.
 // Doc: docs/conventions/ui.md#viewport-task-35 (run scene), #run-mode-safety-ui
 import { useThree } from '@react-three/fiber'
-import { Line } from '@react-three/drei'
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { BufferAttribute, BufferGeometry, Color, Matrix4, SRGBColorSpace, type Group } from 'three'
 import type { Placement } from '../../../core/geometry/model'
@@ -67,6 +66,7 @@ import {
   type SimFindingsView,
   type SimStockView,
 } from './SimStockLayer'
+import { Line } from './Line'
 
 /** What the run scene shows (`Viewport` prop `run`). */
 export interface RunScene {

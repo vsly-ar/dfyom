@@ -10,13 +10,14 @@
 // 6 mm past it at both ends, with a small chip naming the other setup at its far end; it draws
 // itself in from the middle (`--motion-slow`; none under reduced motion). Props only.
 // Doc: docs/modes/alignment.md#plan-ui, docs/conventions/ui.md#design-and-plan-controls-v02
-import { Html, Line } from '@react-three/drei'
+import { Html } from '@react-three/drei'
 import { useFrame, useThree } from '@react-three/fiber'
 import { useMemo, useRef } from 'react'
 import { Color, SRGBColorSpace, type Group } from 'three'
 import type { Palette, Rgb } from './colours'
 import { OverlayTip } from './OverlayTip'
 import styles from './Viewport.module.css'
+import { Line } from './Line'
 
 /** One alignment point as the run layer draws it (`RunScene.alignment`). */
 export interface AlignmentMarker {

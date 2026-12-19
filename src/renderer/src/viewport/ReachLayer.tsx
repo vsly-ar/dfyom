@@ -3,11 +3,11 @@
 // ends dashed in `--info` (as Run's work area), the stock past the reach tinted in `--warning`.
 // Never picked, no depth write. Props only.
 // Doc: docs/modes/stock-placement.md#ui-sketch
-import { Line } from '@react-three/drei'
 import { useEffect, useMemo } from 'react'
 import { Color, DoubleSide, PlaneGeometry, SRGBColorSpace } from 'three'
 import type { Palette } from './colours'
 import { TILE_FILL, type TileBand } from './TileLayer'
+import { Line } from './Line'
 
 /** A line on the up face: two `[x, y]` points, WCS mm. */
 export type ReachSegment = readonly [readonly [number, number], readonly [number, number]]

@@ -4,7 +4,7 @@
 // pickable. Positions come from `slot-dimension.ts` (part frame).
 // Doc: docs/conventions/ui.md#section-illustration,
 // docs/modes/hole-slots-and-round-corners.md#viewport-slot-dimension
-import { Html, Line } from '@react-three/drei'
+import { Html } from '@react-three/drei'
 import { useThree } from '@react-three/fiber'
 import { useEffect, useMemo } from 'react'
 import { Color, SRGBColorSpace } from 'three'
@@ -12,6 +12,7 @@ import type { Palette } from './colours'
 import type { Vec3 } from './mesh'
 import chip from './SnapGlyph.module.css'
 import styles from './Viewport.module.css'
+import { Line } from './Line'
 
 /** What the viewport draws of a slotted hole (part frame, mm): `slot-dimension.ts`. */
 export interface SlotDimensionView {

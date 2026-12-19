@@ -6,7 +6,7 @@
 // pointer and reports that point (WCS x, y), the caller snaps it and commits on release. Camera
 // controls are off while the spot is held; Escape cancels. Props only.
 // Doc: docs/conventions/ui.md#design-and-plan-controls-v02, docs/modes/z-reference.md#implementation-notes-df69
-import { Html, Line, type CameraControlsImpl } from '@react-three/drei'
+import { Html, type CameraControlsImpl } from '@react-three/drei'
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
@@ -22,6 +22,7 @@ import {
 } from 'three'
 import type { Palette, Rgb } from './colours'
 import styles from './Viewport.module.css'
+import { Line } from './Line'
 
 type P = readonly [number, number]
 

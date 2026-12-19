@@ -4,13 +4,14 @@
 // for the homing corner, the travel box's edges in the accent. No depth test, so it shows through
 // the stock. It pulses once when it turns on (`--motion-emphasis`, the ring grows from 1.8× to its
 // size while it fades in); none under reduced motion. Props only.
-import { Html, Line } from '@react-three/drei'
+import { Html } from '@react-three/drei'
 import { useFrame, useThree } from '@react-three/fiber'
 import { useEffect, useMemo, useRef } from 'react'
 import { Color, SRGBColorSpace, type Group, type Material, type Mesh } from 'three'
 import { boxEdges } from './RunLayer'
 import type { Palette } from './colours'
 import styles from './Viewport.module.css'
+import { Line } from './Line'
 
 type P3 = readonly [number, number, number]
 

@@ -4,10 +4,10 @@
 // the start point as a small ring with a short tick up, where the first plunge goes. The program's
 // own path is drawn as a quick cut's moves beside it. Props only.
 // Doc: docs/plans/proposal-scratch-outline.md#the-scratch-dialog
-import { Line } from '@react-three/drei'
 import { useMemo } from 'react'
 import { Color, SRGBColorSpace } from 'three'
 import type { Palette } from './colours'
+import { Line } from './Line'
 
 /** What the run layer draws for a scratch (`RunScene.scratch`), work X/Y (mm), scene Z. */
 export interface ScratchOverlay {

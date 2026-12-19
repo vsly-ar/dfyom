@@ -1,12 +1,13 @@
 // The paced React view of a store (hardening DF690) and the 3D view's frame pace: a change right
 // after a slow render waits that render's cost and is then rendered once, at its latest state; a
 // fast window renders each change at once; a store listener sees every change. A slow frame holds
-// the next request as long as it took, a fast one does not.
+// the next request as long as it took, a fast one does not. Renders and frames share one budget
+// (DF908): each waits for the cost of the last paced work of either kind.
 // Doc: docs/modes/run-v0.1.md#the-windows-pace-df690
 import { describe, expect, it } from 'vitest'
 import { createStore } from 'zustand/vanilla'
 import { framePacer, SLOW_FRAME_MS } from '../viewport/frame-pace'
-import { pacedView, type PaceClock } from './paced-view'
+import { paceBudget, pacedView, type PaceClock } from './paced-view'
 
 /** A fake clock: `cost` ms pass in each render; timers run when `advance` passes them. */
 function fakeClock(): PaceClock & { t: number; cost: number; advance(ms: number): void } {
@@ -179,5 +180,55 @@ describe('framePacer (DF690)', () => {
     pacer.dispose()
     clock.advance(1000)
     expect(requests).toEqual([])
+  })
+})
+
+describe('one budget for renders and frames (DF908)', () => {
+  it('a render and a slow frame take turns, each followed by its cost free', () => {
+    const clock = fakeClock()
+    const budget = paceBudget()
+    const store = createStore(() => ({ n: 0 }))
+    clock.cost = 200
+    const view = pacedView(store, { clock, budget })
+    const work: string[] = []
+    const pacer = framePacer(() => work.push(`frame ${clock.t}`), clock, budget)
+    view.subscribe(() => {
+      work.push(`render ${clock.t}`)
+      // the render's commit asks for a frame: not drawn right after the render
+      pacer.invalidate()
+    })
+    // a push renders (0–200); the frame it asks for waits until 400
+    store.setState({ n: 1 })
+    expect(work).toEqual(['render 0'])
+    clock.advance(200)
+    expect(work).toEqual(['render 0', 'frame 400'])
+    // the frame costs 300 (400–700): a push meanwhile renders at 1000, not at 400 + 200
+    pacer.timed(() => {
+      clock.t += 300
+    })
+    store.setState({ n: 2 })
+    clock.advance(299)
+    expect(work).toEqual(['render 0', 'frame 400'])
+    clock.advance(1)
+    expect(work).toEqual(['render 0', 'frame 400', 'render 1000'])
+    // its frame at 1000 + 2 × 200
+    clock.advance(400)
+    expect(work).toEqual(['render 0', 'frame 400', 'render 1000', 'frame 1400'])
+  })
+
+  it('a held request whose turn another took waits again', () => {
+    const clock = fakeClock()
+    const budget = paceBudget()
+    const requests: number[] = []
+    const pacer = framePacer(() => requests.push(clock.t), clock, budget)
+    budget.spent(0, 100)
+    pacer.invalidate()
+    // other paced work (100–250) before the request's turn at 200
+    clock.advance(100)
+    budget.spent(100, 250)
+    clock.advance(150)
+    expect(requests).toEqual([])
+    clock.advance(150)
+    expect(requests).toEqual([400])
   })
 })

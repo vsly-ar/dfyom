@@ -3,7 +3,6 @@
 // write – from the evaluation's patches (the mesh has none of it). In pick mode the fill takes
 // hover and clicks like an eligible face. Fades in (`DEVIATION_FADE_MS`), at once under reduced
 // motion. Doc: docs/modes/construction-surfaces.md#ui, docs/conventions/ui.md#construction-surfaces-df118
-import { Line } from '@react-three/drei'
 import { useThree, type ThreeEvent } from '@react-three/fiber'
 import { useEffect, useMemo, useRef } from 'react'
 import {
@@ -19,6 +18,7 @@ import type { Palette, Rgb } from './colours'
 import { MIX } from './colours'
 import { useFadeIn } from './DeviationLayer'
 import { surfaceOwner, type SurfaceTarget, type Vec3 } from './mesh'
+import { Line } from './Line'
 
 /** One construction surface as the viewport draws it (part frame, mm). */
 export interface ConstructionOverlay {

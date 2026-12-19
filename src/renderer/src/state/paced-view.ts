@@ -11,6 +11,11 @@
 // any held push with them.
 // The store itself stays live: actions and plain `store.subscribe` listeners (guards, the probe
 // beep) see every push as it comes; only what React draws is paced.
+// One budget for the window (hardening DF908): the paced renders and the 3D view's slow frames
+// (viewport/frame-pace.ts) wait on the same `PaceBudget`, so paced work of either kind waits for
+// the cost of the last paced work of any kind. Each paced on its own, the two took half the
+// window's time each, back to back: in a window slowed 6× a 220 ms render and a 330 ms frame
+// alternated with no gap, and a click waited up to a second for its turn.
 // Doc: docs/modes/run-v0.1.md#the-windows-pace-df690
 import type { StoreApi } from 'zustand/vanilla'
 
@@ -32,6 +37,44 @@ export const browserPaceClock: PaceClock = {
   afterRender: (fn) => queueMicrotask(fn),
 }
 
+/** The window's time for paced work: renders and slow frames take turns with free time. */
+export interface PaceBudget {
+  /** No paced work before this time: the last paced work's end plus its cost (the clock's ms). */
+  readonly nextAt: number
+  /**
+   * Paced work is running and not yet spent (a render until its commit): a request now waits
+   * for it (a frame asked for in a render's commit would otherwise follow it at once).
+   */
+  readonly open: boolean
+  /** Paced work begins (`open` until `spent`). */
+  begin(): void
+  /** Paced work ran from `start` to `end`. */
+  spent(start: number, end: number): void
+}
+
+export function paceBudget(): PaceBudget {
+  let nextAt = -Infinity
+  let open = false
+  return {
+    get nextAt() {
+      return nextAt
+    },
+    get open() {
+      return open
+    },
+    begin() {
+      open = true
+    },
+    spent(start, end) {
+      open = false
+      nextAt = Math.max(nextAt, end + (end - start))
+    },
+  }
+}
+
+/** The window's one budget: every paced view and the 3D view's frames (browser clock). */
+export const windowPaceBudget = paceBudget()
+
 /** What React's `useStore` needs of a store. */
 export interface PacedView<S> {
   getState(): S
@@ -50,6 +93,8 @@ export interface PaceOptions {
    * not (the user's: a click, a key) renders at once, with whatever was held. Default: all may.
    */
   readonly deferrable?: () => boolean
+  /** The budget it shares; default the window's with the browser clock, its own with `clock`. */
+  readonly budget?: PaceBudget
 }
 
 export function pacedView<S>(store: StoreApi<S>, opts: PaceOptions = {}): PacedView<S> {
@@ -58,15 +103,15 @@ export function pacedView<S>(store: StoreApi<S>, opts: PaceOptions = {}): PacedV
   const deferrable = opts.deferrable ?? (() => true)
   let snapshot = store.getState()
   const listeners = new Set<() => void>()
+  const budget = opts.budget ?? (opts.clock === undefined ? windowPaceBudget : paceBudget())
   let cost = 0
-  /** No render before this time (the last render's end plus its cost). */
-  let nextAt = -Infinity
   let timer: unknown
   /** A render is being timed: a change meanwhile waits for its result. */
   let measuring = false
   let dirty = false
 
   const flush = (): void => {
+    if (timer !== undefined) clock.clearTimeout(timer)
     timer = undefined
     dirty = false
     const state = store.getState()
@@ -78,11 +123,12 @@ export function pacedView<S>(store: StoreApi<S>, opts: PaceOptions = {}): PacedV
     }
     const start = clock.now()
     measuring = true
+    budget.begin()
     for (const l of [...listeners]) l()
     clock.afterRender(() => {
       const end = clock.now()
       cost = end - start
-      nextAt = end + cost
+      budget.spent(start, end)
       measuring = false
       if (dirty) changed()
     })
@@ -95,11 +141,18 @@ export function pacedView<S>(store: StoreApi<S>, opts: PaceOptions = {}): PacedV
     }
     dirty = true
     if (measuring) return
-    const wait = deferrable() ? nextAt - clock.now() : 0
-    if (wait <= 0) {
-      if (timer !== undefined) clock.clearTimeout(timer)
-      flush()
-    } else timer ??= clock.setTimeout(flush, wait)
+    const wait = deferrable() ? budget.nextAt - clock.now() : 0
+    if (wait <= 0) flush()
+    else timer ??= clock.setTimeout(due, wait)
+  }
+
+  /** A held change's wait ended: rendered, unless other paced work took the time meanwhile. */
+  const due = (): void => {
+    timer = undefined
+    if (!dirty) return
+    const wait = budget.nextAt - clock.now()
+    if (wait > 0) timer = clock.setTimeout(due, wait)
+    else flush()
   }
 
   store.subscribe(changed)

@@ -5,12 +5,13 @@
 // move is a `holder` collision. A chip beside the nut face gives "Stickout 25 mm · needs 36 mm".
 // Never pickable. Props only.
 // Doc: docs/modes/tool-holder.md#implementation-h5, docs/conventions/ui.md#workholding
-import { Html, Line } from '@react-three/drei'
+import { Html } from '@react-three/drei'
 import { useThree } from '@react-three/fiber'
 import { useEffect, useMemo } from 'react'
 import { Color, SRGBColorSpace } from 'three'
 import type { Palette } from './colours'
 import styles from './Viewport.module.css'
+import { Line } from './Line'
 
 /** What the run layer draws for the shown operation's holder (`RunScene.holder`). */
 export interface HolderGhostOverlay {

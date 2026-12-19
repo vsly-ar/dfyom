@@ -58,6 +58,17 @@ const radixImports = {
   message: 'Only src/renderer/src/ui/ imports Radix and react-resizable-panels; use ui/.',
 }
 
+/**
+ * drei's `Line` recompiles its shader whenever its points array is new (hardening DF908); the
+ * viewport's own `Line` (viewport/Line.tsx) keeps it.
+ */
+const dreiLineImport = {
+  name: '@react-three/drei',
+  importNames: ['Line'],
+  message:
+    "Use the viewport's Line (src/renderer/src/viewport/Line.tsx): drei's recompiles (DF908).",
+}
+
 /** Electron and Node-only modules; `src/core` and `src/shared` must run anywhere. */
 const nodeOnlyImports = {
   paths: ['electron', ...builtinModules.filter((m) => !m.startsWith('_'))].map((name) => ({
@@ -154,7 +165,9 @@ export default defineConfig(
   {
     files: ['src/main/**', 'src/preload/**', 'src/renderer/**', 'scripts/**'],
     ignores: ['src/renderer/src/ui/**'],
-    rules: { 'no-restricted-imports': ['error', { patterns: [radixImports] }] },
+    rules: {
+      'no-restricted-imports': ['error', { patterns: [radixImports], paths: [dreiLineImport] }],
+    },
   },
   {
     files: ['src/renderer/**/*.tsx'],

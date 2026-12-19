@@ -2,10 +2,10 @@
 // part. Plan draws a mark's with the aid's handle, Run as part of the program: the program's own lines
 // follow the spindle axis, beside the marks by the laser's offset. Never picked. Props only.
 // Doc: docs/modes/laser-passes.md#in-the-views, docs/modes/alignment.md#laser-witness-marks
-import { Line } from '@react-three/drei'
 import { useMemo } from 'react'
 import { Color, SRGBColorSpace } from 'three'
 import type { Palette } from './colours'
+import { Line } from './Line'
 
 type P = readonly [number, number]
 /** Start and end of one stroke, mm. */

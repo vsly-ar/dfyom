@@ -9,7 +9,7 @@
 // Hardening DF619: in a posed Plan scene (DF560) the stock's targets are posed with it; the
 // distance and its parts are the scene's, the posed setup's axes.
 // Doc: docs/conventions/ui.md#snap-and-measure
-import { Html, Line } from '@react-three/drei'
+import { Html } from '@react-three/drei'
 import { useThree } from '@react-three/fiber'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Color, SRGBColorSpace, Vector3 } from 'three'
@@ -24,6 +24,7 @@ import { createSnapPicker, snapLabel, type PointerState } from './snap-pick'
 import type { SnapKind } from './snap'
 import { SnapGlyph } from './SnapGlyph'
 import styles from './Viewport.module.css'
+import { Line } from './Line'
 
 export interface MeasurePoints {
   readonly a: Vec3 | null

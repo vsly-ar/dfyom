@@ -7,13 +7,14 @@
 // anchor's new place (WCS x, y), the caller snaps it and commits on release. Camera controls are
 // off while one is held; Escape cancels. The ring of a held aid fills lightly. Props only.
 // Doc: docs/modes/alignment.md#implementation-df83, docs/conventions/ui.md#design-and-plan-controls-v02
-import { Html, Line, type CameraControlsImpl } from '@react-three/drei'
+import { Html, type CameraControlsImpl } from '@react-three/drei'
 import { useThree, type ThreeEvent } from '@react-three/fiber'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Color, DoubleSide, Matrix4, SRGBColorSpace, type Group } from 'three'
 import type { Palette, Rgb } from './colours'
 import { LaserMarks, type LaserStroke } from './LaserMarks'
 import styles from './Viewport.module.css'
+import { Line } from './Line'
 
 type P = readonly [number, number]
 

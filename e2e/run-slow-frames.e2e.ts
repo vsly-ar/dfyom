@@ -116,8 +116,10 @@ interface MainProbe {
  * carried by the structured clone), keeps the last one, and logs when the window's bridge calls
  * arrive, so the test reads the machine's side without waiting for the window.
  */
-async function probeMain(app: ElectronApplication, page: Page): Promise<() => Promise<MainProbe>> {
-  const windowId = await (await app.browserWindow(page)).evaluate((w) => w.id)
+async function probeMain(
+  app: ElectronApplication,
+  windowId: number,
+): Promise<() => Promise<MainProbe>> {
   await app.evaluate(
     ({ BrowserWindow, ipcMain }, { windowId, channels }) => {
       type Handler = (event: object, name: string, args: object) => Promise<unknown>
@@ -235,25 +237,92 @@ async function landed(
 }
 
 /**
- * Clicks `target` in the window and returns how long after main received the window's call
- * `name` (ms). The click is dispatched in the window (a task queued behind whatever the window is
- * doing, as an operator's click is), not as mouse input: a hidden window takes mouse input at its
- * frame rate, about once a second, so a press and a release took 1 s each even in an idle,
- * unthrottled window, which an operator's display does not.
+ * Has main run `script` in `page`'s window (`webContents.executeJavaScript`, not awaited) and
+ * returns main's time when it asked (ms, `Date.now()`). Main asks the window as the operator's
+ * click comes: a message from the browser process queued as a task behind whatever the window is
+ * doing. Not a Playwright action: with tracing on (CI) every page action first takes a DOM
+ * snapshot in the window, which in this window, slowed 6×, took seconds (6.5 s for a
+ * `dispatchEvent` on CI, run 50422316464), so the clock would have measured the harness.
+ */
+async function askWindow(app: ElectronApplication, windowId: number, script: string) {
+  return app.evaluate(
+    ({ BrowserWindow }, { windowId, script }) => {
+      const at = Date.now()
+      void BrowserWindow.fromId(windowId)!.webContents.executeJavaScript(script)
+      return at
+    },
+    { windowId, script },
+  )
+}
+
+/** Main's round trip to the window (ms): asks it for nothing and waits for its answer. */
+async function windowRoundTrip(app: ElectronApplication, windowId: number): Promise<number> {
+  return app.evaluate(async ({ BrowserWindow }, windowId) => {
+    const at = Date.now()
+    await BrowserWindow.fromId(windowId)!.webContents.executeJavaScript('0')
+    return Date.now() - at
+  }, windowId)
+}
+
+/** Where a click's time went in the window (ms, `Date.now()`). */
+interface ClickTimes {
+  /** The click's task began (after the window's queue). */
+  ran: number
+  /** Its handlers returned (the bridge call sent). */
+  done: number
+}
+
+/**
+ * Clicks `target` in the window and returns how long after main asked for the click main
+ * received the window's call `name` (ms). Main asks the window to click (`askWindow`), as an
+ * operator's click comes, not mouse input: a hidden window takes mouse input at its frame rate,
+ * about once a second, so a press and a release took 1 s each even in an idle, unthrottled window,
+ * which an operator's display does not. Logs where the time went: the window's queue before the
+ * click ran, then main's receipt after it ran (of that, the click's handlers, which send the call).
  */
 async function windowClick(
+  app: ElectronApplication,
+  windowId: number,
   target: Locator,
   readMain: () => Promise<MainProbe>,
   name: string,
 ): Promise<number> {
   await expect(target).toBeVisible()
-  const at = Date.now()
-  await target.dispatchEvent('click')
-  return landed(readMain, name, at)
+  // marked before the clock: the click finds it without a query of its own
+  await target.evaluate((el, n) => el.setAttribute('data-e2e-click', n), name)
+  // and the window past the harness's own work (a trace snapshot it may still owe)
+  await windowRoundTrip(app, windowId)
+  const at = await askWindow(
+    app,
+    windowId,
+    `{ const ran = Date.now()
+      document.querySelector('[data-e2e-click="${name}"]').click()
+      globalThis.dfyomE2eClick = { ran, done: Date.now() } }`,
+  )
+  const ms = await landed(readMain, name, at)
+  // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
+  const t = await target
+    .page()
+    .evaluate(() => (globalThis as unknown as { dfyomE2eClick: ClickTimes }).dfyomE2eClick)
+  console.log(
+    `DF690: ${name} landed after ${ms} ms: queued ${t.ran - at} ms, ` +
+      `in main ${at + ms - t.ran} ms after the click ran (handlers ${t.done - t.ran} ms)`,
+  )
+  return ms
 }
 
-const windowProbe = (page: Page): Promise<WindowProbe> =>
-  page.evaluate(() => (globalThis as unknown as { dfyomWindowProbe: WindowProbe }).dfyomWindowProbe)
+/**
+ * The window's log, read from main (a Playwright `evaluate` would first take a trace snapshot in
+ * the window, about a second here, and the pushes queued behind it would count as the app's lag).
+ */
+const windowProbe = (app: ElectronApplication, windowId: number): Promise<WindowProbe> =>
+  app.evaluate(
+    ({ BrowserWindow }, windowId) =>
+      BrowserWindow.fromId(windowId)!.webContents.executeJavaScript(
+        'globalThis.dfyomWindowProbe',
+      ) as Promise<WindowProbe>,
+    windowId,
+  )
 
 test('run: slow 3D frames keep the status, Feed hold and Stop live (DF690) @run', async ({
   dfyom,
@@ -270,7 +339,8 @@ test('run: slow 3D frames keep the status, Feed hold and Stop live (DF690) @run'
   const inspector = page.getByRole('complementary', { name: 'Inspector' })
   if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
   const machine = page.getByRole('group', { name: 'Machine' })
-  const readMain = await probeMain(app, page)
+  const windowId = await (await app.browserWindow(page)).evaluate((w) => w.id)
+  const readMain = await probeMain(app, windowId)
 
   // a pocket at 1×: minutes of cutting, ten reports a second
   await bridgeCall(page, 'run.connection.open', {
@@ -305,13 +375,15 @@ test('run: slow 3D frames keep the status, Feed hold and Stop live (DF690) @run'
   // the window slowed; watched for WATCH_MS (the measured interval, as `idleActivity`'s)
   await slowWindow(page, CPU_RATE, FRAME_MS)
   await new Promise((r) => setTimeout(r, WATCH_MS))
-  const askedAt = Date.now()
-  const seen = await windowProbe(page)
-  const roundTrip = Date.now() - askedAt
+  // asked from main, as `windowClick` asks (no Playwright action, so no trace snapshot)
+  const roundTrip = await windowRoundTrip(app, windowId)
+  const seen = await windowProbe(app, windowId)
   // after the first second: the throttle's own start can stall the window once (up to 2.6 s
-  // seen, then caught up within a push or two); a backlog grows instead (DF687: 38 s)
+  // seen, then caught up within a push or two); a backlog grows instead (DF687: 38 s). Up to the
+  // watch's end: then the harness acts, and with tracing on (CI) its first action stalled the
+  // window about 1 s (the last push or two ~1 s late, not seen without tracing; DF908)
   const settled = (xs: { at: number; lag: number }[]) =>
-    xs.filter((x) => x.at - seen.since >= 1_000).map((x) => x.lag)
+    xs.filter((x) => x.at - seen.since >= 1_000 && x.at - seen.since <= WATCH_MS).map((x) => x.lag)
   const taken = settled(seen.pushes)
   const shown = settled(seen.shown)
   console.log(
@@ -329,16 +401,14 @@ test('run: slow 3D frames keep the status, Feed hold and Stop live (DF690) @run'
 
   // Feed hold: the click reaches main within the bound
   const hold = machine.getByRole('button', { name: 'Feed hold', exact: true })
-  const holdLanded = await windowClick(hold, readMain, 'job.pause')
-  console.log(`DF690: Feed hold landed after ${holdLanded} ms`)
+  const holdLanded = await windowClick(app, windowId, hold, readMain, 'job.pause')
   expect(holdLanded).toBeLessThan(BOUND_MS)
   await expect.poll(async () => (await readMain()).last?.state).toMatch(/^Hold/)
   await expect(machine.getByRole('button', { name: 'Resume' })).toBeVisible()
 
   // Stop: the click reaches main within the bound
   const stop = machine.getByRole('button', { name: 'Stop' })
-  const stopLanded = await windowClick(stop, readMain, 'job.abort')
-  console.log(`DF690: Stop landed after ${stopLanded} ms`)
+  const stopLanded = await windowClick(app, windowId, stop, readMain, 'job.abort')
   expect(stopLanded).toBeLessThan(BOUND_MS)
   await expect(machine.getByText('Idle')).toBeVisible({ timeout: 30_000 })
 })

@@ -7,12 +7,13 @@
 // turns `--danger` from the contact on, the target marker too. Props only.
 // Doc: docs/modes/run-goto.md#preview, docs/conventions/ui.md#jog-position-and-probing-df88,
 // docs/modes/run-workholding.md#scene
-import { Html, Line } from '@react-three/drei'
+import { Html } from '@react-three/drei'
 import { useFrame, useThree } from '@react-three/fiber'
 import { useEffect, useMemo, useRef } from 'react'
 import { Color, SRGBColorSpace, type Group, type Material, type Mesh } from 'three'
 import type { Palette } from './colours'
 import styles from './Viewport.module.css'
+import { Line } from './Line'
 
 type P3 = readonly [number, number, number]
 

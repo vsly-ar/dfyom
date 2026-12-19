@@ -5,7 +5,6 @@
 // nothing is planned yet). No depth test, so a target inside the stock stays visible. Fades in over
 // `--motion-fast`; none under reduced motion. Props only; geometry in hover-target.ts.
 // Doc: docs/modes/run-goto.md#hover-preview-df218
-import { Line } from '@react-three/drei'
 import { useFrame, useThree } from '@react-three/fiber'
 import { useEffect, useMemo, useRef } from 'react'
 import {
@@ -19,6 +18,7 @@ import {
 } from 'three'
 import type { Palette, Rgb } from './colours'
 import { ARROW_HEAD, hoverGuides } from './hover-target'
+import { Line } from './Line'
 
 type P3 = readonly [number, number, number]
 
