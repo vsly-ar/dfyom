@@ -182,6 +182,7 @@ export const ProfileGeometrySchema = z.object({
       thickness: z.number(),
       pass: z.boolean(),
       extent: z.number(),
+      lift: z.number().exactOptional(),
     } satisfies Record<keyof ProfileSkin, z.ZodType>)
     .exactOptional(),
   relief: ReliefSchema,

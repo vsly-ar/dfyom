@@ -24,6 +24,7 @@ import {
   materialBands,
   tabLifts,
   throughDepths,
+  withThroughDepths,
   type MaterialCover,
 } from '../geometry/through-depth'
 import { asCutRemovals, asCutTops } from './as-cut'
@@ -124,22 +125,32 @@ function derived(plan: LoadedPlan, port: Region2dPort | undefined, truth?: Truth
                 truth: (op) => truth.before(op.id.replace(/#asCut\d*$/, '')),
                 ...(truth.refuted === undefined ? {} : { refuted: truth.refuted }),
               })
+      const before = earlier(setupOf)
+      const through = visible(throughDepths(ops, input.stock, port, before, asCut))
+      const lifts = visible(tabLifts(ops, input.stock, port, through, before, asCut))
+      // DF964: a skin's top in this plan's setup order, as its toolpath leaves it
+      const planned = withThroughDepths(input.operations, through, lifts)
+      const cuts = [...planned, ...removals.map((r) => r.geometry)]
       const bands = visible(
-        materialBands(ops, input.stock, port, earlier(indexOf), earlier(setupOf), asCut, stack),
+        materialBands(cuts, input.stock, port, earlier(indexOf), earlier(setupOf), asCut, stack),
       )
       // C4 follow-up: a recut Line or chamfer starts on what its as-cut twin left (bands have no
       // Lines or chamfers otherwise)
       for (const [id, top] of asCutTops(input.operations, removals)) bands.set(id, top)
-      const before = earlier(setupOf)
-      const through = visible(throughDepths(ops, input.stock, port, before, asCut))
-      const lifts = visible(tabLifts(ops, input.stock, port, through, before, asCut))
       return {
         through,
         lifts,
         // openings count from the next setup on (the slug may still sit in its slot in its own)
         bands,
         recesses: recessesOf(plan, input, earlier(indexOf)),
-        tipRooms: tipRoomsOf(plan.part, plan.stock, input, earlier(indexOf), port, lifts),
+        tipRooms: tipRoomsOf(
+          plan.part,
+          plan.stock,
+          { ...input, operations: planned },
+          earlier(indexOf),
+          port,
+          lifts,
+        ),
         waste: (d) =>
           wastes.has(d)
             ? wastes.get(d)
@@ -228,7 +239,8 @@ export function planThroughDepths(
 /**
  * DF953: how far (mm) the bottom at the tabs of a through profile lies above the level its slot is
  * cut to, by design operation id (`tabLifts`, in the plan's setup order): its tabs end that much
- * higher, so they are as thick as entered. Not listed = 0.
+ * higher, so they are as thick as entered. A skinned profile's: its skin's lift (DF964). Not
+ * listed = 0.
  */
 export function planTabLifts(plan: LoadedPlan, port?: Region2dPort): ReadonlyMap<string, number> {
   return derived(plan, port).lifts

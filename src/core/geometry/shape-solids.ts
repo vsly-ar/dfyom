@@ -18,6 +18,7 @@ import {
 } from './local-solids'
 import {
   OVERSHOOT,
+  skinHeight,
   tabHeight,
   type OperationGeometry,
   type StockGeometry,
@@ -261,8 +262,9 @@ function outlineSolids(
   // onion skin: what holds the part while the program runs, whether it stays (`pass` false) or a
   // skin pass cuts it at the end; another operation that cuts it frees the part early
   if (op.skin !== undefined && rings[0] !== undefined) {
-    const under = -(op.throughDepth ?? T)
-    const skinTop = under + op.skin.thickness
+    // on the bottom as the earlier setups leave it (DF50; `skin.lift`, DF964)
+    const skinTop = -(op.throughDepth ?? T) + skinHeight(op.skin)
+    const under = skinTop - op.skin.thickness
     const all = { wall: () => AIR, top: AIR, bottom: AIR }
     const skin = prism(rings[0], 'shrink', skinTop, under, all, ctx)
     if (skin.isErr()) return Err(skin.unwrapErr())

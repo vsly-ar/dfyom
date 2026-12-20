@@ -359,7 +359,19 @@ export interface ProfileSkin {
   readonly pass: boolean
   /** The stock extent along the normal: the skin stands on it, or on `throughDepth` (DF50). */
   readonly extent: number
+  /**
+   * DF964: as `tabs.lift`: how far (mm) an earlier setup cut the bottom up anywhere at the slot
+   * above the level the slot is cut to (`tabLifts`). Absent = 0.
+   */
+  readonly lift?: number
 }
+
+/**
+ * DF964: how far an onion skin's top lies above the level its slot is cut to (mm), as `tabHeight`.
+ * Doc: docs/modes/onion-skin.md#geometry
+ */
+export const skinHeight = (skin: Pick<ProfileSkin, 'thickness' | 'lift'>): number =>
+  skin.thickness + (skin.lift ?? 0)
 
 /**
  * A Line's cutter (engraved-patterns.md § Line operation): the tool shape its groove takes, mm

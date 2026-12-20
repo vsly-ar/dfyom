@@ -36,6 +36,7 @@ import {
   isWallChamfer,
   loopChamferDepth,
   loopChamferTabGap,
+  skinHeight,
   tabHeight,
   type CircleChamferGeometry,
   type LoopChamferGeometry,
@@ -1606,15 +1607,21 @@ function skinRules(
         { suggestion: atLeast(least) },
       ),
     ]
-  if (!skin.pass && t > most + EPSILON)
+  // DF964: thicker than set where the bottom is lower than an earlier setup cut it elsewhere
+  const height = skinHeight(skin)
+  const lift = height - t
+  if (!skin.pass && height > most + EPSILON)
     return [
       warning(
         'dfm.skinThick',
         op,
         'skin.thickness',
-        `a ${mm(t)} skin is hard to cut by hand: use at most ${mm(most)}, or a skin pass`,
-        { thickness: t, limit: most },
-        { suggestion: atMost(most) },
+        lift > EPSILON
+          ? `a ${mm(t)} skin is ${mm(height)} thick where an earlier setup did not cut the bottom ` +
+              `up, hard to cut by hand: use a skin pass`
+          : `a ${mm(t)} skin is hard to cut by hand: use at most ${mm(most)}, or a skin pass`,
+        { thickness: t, limit: most, ...(lift > EPSILON ? { lift } : {}) },
+        most - lift >= least ? { suggestion: atMost(most - lift) } : {},
       ),
     ]
   return []

@@ -15,14 +15,14 @@ export const DEFAULT_SKIN: Readonly<Record<UnitSystem, number>> = { mm: 0.5, inc
  * How far above its floor a roughing profile stops (mm): its `leave.floor`, by default 0 for a
  * step and the skin (`DEFAULT_SKIN`) for a through profile. A through profile with tabs stops at
  * least at the tabs' top, so the owner's tabs keep their thickness and stay the only tabs (nothing
- * comes loose before they exist); `tabLift` as in `tabHeight` (DF953). Doc: docs/modes/roughing.md#implementation-r4
+ * comes loose before they exist); `tabLift` as in `tabHeight` (DF953) and `skinHeight` (DF964). Doc: docs/modes/roughing.md#implementation-r4
  */
 export function roughingSkin(op: Profile, units: UnitSystem, tabLift = 0): number {
   const set = op.leave?.floor?.canonical
   if (op.depth.isSome()) return set ?? 0
   // an onion skin stays whole under the roughing, as tabs do
   if (op.skin !== undefined)
-    return Math.max(set ?? DEFAULT_SKIN[units], op.skin.thickness.canonical)
+    return Math.max(set ?? DEFAULT_SKIN[units], op.skin.thickness.canonical + tabLift)
   const tabs = op.tabs.positions.isSome()
     ? op.tabs.positions.unwrap().length > 0
     : op.tabs.count.canonical > 0

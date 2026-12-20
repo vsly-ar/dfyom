@@ -7,7 +7,12 @@
  * their top), and workholding (`keepOut`, applied after).
  * Doc: docs/plans/proposal-stock-and-part.md#implementation-pf3
  */
-import { tabHeight, type OperationGeometry, type StockGeometry } from '../../geometry/model'
+import {
+  skinHeight,
+  tabHeight,
+  type OperationGeometry,
+  type StockGeometry,
+} from '../../geometry/model'
 import { faceRectangle, type FaceRect } from '../../geometry/open-sides'
 import { regionArea, type Region } from '../../geometry/2d/model'
 import type { Region2dPort } from '../../geometry/2d/port'
@@ -63,7 +68,7 @@ export function frameWaste(
       break
     }
     const bottom = -(o.throughDepth ?? stock.thickness)
-    const top = bottom + (o.skin !== undefined ? o.skin.thickness : tabHeight(o))
+    const top = bottom + (o.skin !== undefined ? skinHeight(o.skin) : tabHeight(o))
     holdZ = Math.max(holdZ, top)
   }
   return { face, holdZ, others }

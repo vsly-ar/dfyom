@@ -78,7 +78,7 @@ function tipRoom(
   const held =
     edge?.kind === 'profile' && edge.depth.isNone()
       ? edge.skin !== undefined
-        ? edge.skin.thickness.canonical
+        ? edge.skin.thickness.canonical + (lifts.get(edge.id) ?? 0)
         : hasTabs(edge)
           ? edge.tabs.thickness.canonical + (lifts.get(edge.id) ?? 0)
           : 0

@@ -276,4 +276,26 @@ describe('findings', () => {
     expect(e.pieces).toBe(1)
     expect(Math.abs(e.volume - (200 * 100 * 4 - slotArea(60, 40) * 3.5))).toBeLessThan(5)
   })
+
+  it('warns of a hand-freed skin thick where the bottom was not cut up (DF964)', async () => {
+    const s = await sheet()
+    await outline(s, 60, 40, ['50', '50'], { skin: { pass: false } })
+    await s.run('design.pocket.add', {
+      partId: s.partId,
+      on: 'stock.bottom',
+      shape: {
+        kind: 'rectangle',
+        center: ['50', '50'],
+        length: '60',
+        width: '40',
+        cornerRadius: '4',
+      },
+      depth: '1',
+    })
+    expect(dfm(s).find((w) => w.code === 'dfm.skinThick')?.params).toMatchObject({
+      thickness: 0.3,
+      lift: 1,
+    })
+    expect(codes(dfm(s))).not.toContain('dfm.retainedRemoved')
+  })
 })

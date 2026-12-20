@@ -450,3 +450,73 @@ describe('tabLifts (DF953)', () => {
     expect(lifts([pocket, bare])).toEqual(new Map())
   })
 })
+
+// Spec: docs/modes/onion-skin.md#geometry (the skin over a bottom cut up)
+describe('an onion skin’s lift (DF964)', () => {
+  const skinned = (pass: boolean): OperationGeometry => ({
+    ...outline,
+    shape: {
+      center: [125, 50],
+      contour: { kind: 'rectangle', length: 135, width: 60, cornerRadius: 4 },
+    },
+    tabs: { count: 0, width: 8, thickness: 2 },
+    skin: { thickness: 0.3, pass, extent: 40 },
+    ...(pass ? {} : { depth: 39.7 }),
+  })
+  const placed = (ops: OperationGeometry[]) => {
+    const through = throughDepths(ops, STOCK, port)
+    return withThroughDepths(ops, through, tabLifts(ops, STOCK, port, through))
+  }
+
+  it('a pocket up to the outline lifts the skin, and the cut that leaves it', () => {
+    const pocket = bottomPocket('pocket1', 135, 60, { depth: 0.5 })
+    const [, held] = placed([pocket, skinned(false)])
+    expect(held).toMatchObject({ skin: { thickness: 0.3, lift: 0.5 } })
+    expect((held as { depth: number }).depth).toBeCloseTo(39.2, 9)
+    // a skin pass cuts it: the finished profile stays through
+    const [, freed] = placed([pocket, skinned(true)])
+    expect(freed).toMatchObject({ skin: { lift: 0.5 } })
+    expect(freed).not.toHaveProperty('depth')
+    // and back without the pocket: no field left
+    expect(placed([held!])).toEqual([skinned(false)])
+  })
+
+  it('adds to what is cleared under the whole slot, never twice', () => {
+    const whole = bottomPocket('pocket1', 152, 108, { depth: 7 })
+    expect(placed([whole, skinned(false)])[1]).toEqual({
+      ...skinned(false),
+      throughDepth: 33,
+      depth: 32.7,
+    })
+    const deeper = bottomPocket('pocket3', 135, 60, { onZ: -7, depth: 1.5 })
+    const both = placed([whole, deeper, skinned(false)])[2] as { depth: number }
+    expect(both.depth).toBeCloseTo(33 - 1.5 - 0.3, 9)
+  })
+
+  it('none from a pocket clear of the slot and wall, or with no room for the skin', () => {
+    for (const pocket of [
+      bottomPocket('pocket1', 80, 20, { depth: 5 }),
+      bottomPocket('pocket1', 135, 60, { depth: 39.8 }),
+    ])
+      expect(placed([pocket, skinned(false)])[1]).toEqual(skinned(false))
+  })
+
+  it('a bevel on the edge keeps above the lifted skin', () => {
+    const bevel = {
+      kind: 'chamfer',
+      id: 'chamfer1',
+      onZ: 0,
+      edgeOf: 'profile1',
+      edge: {
+        shape: (skinned(false) as { shape: unknown }).shape,
+        side: 'outside',
+        depth: 39.7,
+      },
+      width: 1,
+      angle: 90,
+    } as OperationGeometry
+    const pocket = bottomPocket('pocket1', 135, 60, { depth: 0.5 })
+    const out = placed([pocket, skinned(false), bevel])[2] as { edge: { depth: number } }
+    expect(out.edge.depth).toBeCloseTo(39.2, 9)
+  })
+})

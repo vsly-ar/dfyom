@@ -173,7 +173,8 @@ export interface PlanOperationInput {
   readonly throughDepths?: ReadonlyMap<string, number>
   /**
    * DF953: how far the bottom at a tabbed profile's tabs lies above the level its slot is cut to
-   * (mm) by design operation id (`planTabLifts`). Absent or not listed = 0.
+   * (mm) by design operation id (`planTabLifts`); a skinned one's, its skin's lift (DF964). Absent
+   * or not listed = 0.
    */
   readonly tabLifts?: ReadonlyMap<string, number>
   /**
