@@ -25,6 +25,7 @@ import { isLaserMark, lasersLast, mmLength } from '../aids'
 import { Quantity } from '../../quantity/quantity'
 import { writtenTolerance } from '../../design/cut-size'
 import { SLOPE_LEAVE } from './slope'
+import { toolFinishStepover } from './facing-finish'
 import { fieldsOf, isCutType, SHAREABLE } from './fields'
 import { joinTarget, sameCutOf, separateUnlike } from './share'
 import { hasSkinPass } from './skin'
@@ -783,6 +784,7 @@ export function syncPasses(plan: PlanDTO, before?: PlanDTO): void {
     }
     addSkinPasses(plan, s, sameCut)
     addBoreWalls(plan, s, before)
+    followFinishStepover(plan, s, before)
     cutUndrawn(s)
     const ordered = orderedPasses(s)
     if (ordered.some((p, i) => p !== s.passes[i])) s.passes = ordered
@@ -823,6 +825,32 @@ function addBoreWalls(plan: PlanDTO, setup: SetupDTO, before: PlanDTO | undefine
     const was = before?.setups.flatMap((x) => x.operations).find((x) => x.id === o.id)
     if (before !== undefined && was !== undefined && boreTakesWalls(before, was)) continue
     setup.passes.push(defaultPass(o, 'walls', new Set(setup.passes.map((p) => p.id))))
+  }
+}
+
+/**
+ * DF988: the stepover a new metal facing's floor pass got with its tool (`addFacingFinishes`) is
+ * the new tool's after a tool change; one the user entered stays. Mutates `setup`.
+ * Doc: docs/modes/plan-v0.1.md#a-face-that-stays-df988
+ */
+function followFinishStepover(plan: PlanDTO, setup: SetupDTO, before: PlanDTO | undefined): void {
+  if (before === undefined) return
+  for (const o of setup.operations) {
+    const was = before.setups.flatMap((x) => x.operations).find((x) => x.id === o.id)
+    if (was === undefined || was.tool === o.tool) continue
+    const design = plan.design.part.operations.find((d) => d.id === o.designOperationIds[0])
+    if (design?.kind !== 'facing') continue
+    const pass = setup.passes.find((p) => p.type === 'floor' && targetOf(p, o.id) !== undefined)
+    const { stepover: own, ...others } = pass?.feeds?.overrides ?? {}
+    const cut = setup.passes.find((p) => p.type === 'clear' && targetOf(p, o.id) !== undefined)
+    if (pass === undefined || (own === undefined && cut?.params.pattern !== 'oneWay')) continue
+    const units = (own ?? setup.retractHeight).defaultUnit === 'in' ? 'inch' : 'mm'
+    if (own?.source !== toolFinishStepover(before, was.tool, units)?.source) continue
+    const stepover = toolFinishStepover(plan, o.tool, units)
+    pass.feeds = {
+      ...pass.feeds,
+      overrides: { ...others, ...(stepover === undefined ? {} : { stepover }) },
+    }
   }
 }
 

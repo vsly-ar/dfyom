@@ -4,11 +4,17 @@
  * (`FacingClosed`). Doc: docs/plans/proposal-stock-and-part.md#a-facing-and-the-hold-of-the-other-face-df998
  */
 import type { Region2dPort } from '../geometry/2d/port'
+import { Quantity } from '../quantity/quantity'
 import type { FacingClosed } from '../toolpath/requests/waste'
 import type { PlanWarning } from './checks'
 import { evaluateOperation } from './evaluate'
+import { faceStays, toolFinishStepover } from './passes/facing-finish'
+import { isDecorType, isLaserWorkType } from './passes/model'
+import { settingsOf } from './passes/persisted'
 import type { LoadedPlan } from './plan'
 import { planFacingClosed } from './pocket-opening'
+import { METALS } from './strategy'
+import { setupWorkholding } from './workholding/setup'
 
 const WHY: Record<FacingClosed['reason'], (profile: string) => string> = {
   order: (p) => `${p}, whose tabs or skin hold the part, is not cut after it`,
@@ -45,3 +51,60 @@ export function facingFindings(plan: LoadedPlan, port?: Region2dPort): PlanWarni
     }),
   )
 }
+
+/**
+ * `plan.facingFinish` (DF988, info): a metal facing whose face stays and whose last level is cut
+ * both ways, at the pattern's default: plans made before DF988. A pattern the user set, a
+ * decorative pass on the face and a facing around workholding (cut in rings) are left alone.
+ * Doc: docs/modes/plan-v0.1.md#a-face-that-stays-df988
+ */
+export function facingFinishFindings(plan: LoadedPlan): PlanWarning[] {
+  if (!METALS.has(plan.stock.material.class)) return []
+  const all = plan.dto.design.part.operations
+  return plan.setups.flatMap((setup) => {
+    const own = plan.operations.filter((o) => setup.operations.some((x) => x.id === o.id))
+    const faced = own.filter((o) =>
+      faceStays(
+        all.find((d) => d.id === o.designOperationIds[0]),
+        all,
+      ),
+    )
+    if (faced.length === 0 || setupWorkholding(setup, plan).prisms.length > 0) return []
+    return faced.flatMap((op): PlanWarning[] => {
+      // in the machining view a decorative or laser pass cuts an operation of its own
+      const over = setup.passes.some(
+        (p) =>
+          p.enabled &&
+          (isDecorType(p.type) || isLaserWorkType(p.type)) &&
+          p.targets.some((t) => t.op === op.id || t.op === `${op.id}_${p.type}`),
+      )
+      if (over) return []
+      if (settingsOf(plan.dto, op).strategy.pattern !== undefined) return []
+      const { strategy, passFeeds } = evaluateOperation(plan, op)
+      if (strategy.kind !== 'facing' || strategy.pattern !== 'zigzag') return []
+      const last = passFeeds.find((p) => p.pass === 'floor') ?? passFeeds[0]
+      const stepover = last?.fields.stepover.mapOr(undefined, (v) => v.value)
+      const own = toolFinishStepover(plan.dto, op.tool, plan.units)
+      const finish =
+        own === undefined ? stepover : Quantity.fromDTO(own).mapOr(stepover, (q) => q.canonical)
+      if (stepover === undefined || finish === undefined) return []
+      const id = op.designOperationIds[0]!
+      return [
+        {
+          code: 'plan.facingFinish',
+          severity: 'info',
+          planOperationId: op.id,
+          field: 'strategy.pattern',
+          rule: 'bothWays',
+          message:
+            `the last level of ${id} is cut both ways, rows up to ${num(stepover)} mm apart: ` +
+            `in metal the face may come out rough. Finish it one way: pass clear with pattern ` +
+            `oneWay and a floor pass with stepover ${num(finish)} mm`,
+          params: { operation: id, finish, stepover },
+        },
+      ]
+    })
+  })
+}
+
+const num = (v: number) => String(Math.round(v * 1000) / 1000)

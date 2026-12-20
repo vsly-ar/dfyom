@@ -69,6 +69,8 @@ import {
   targetOf,
 } from './passes/persisted'
 import { orderSkins } from './passes/skin-order'
+import { faceStays, toolFinishStepover } from './passes/facing-finish'
+import { METALS } from './strategy'
 import { operationEdgeTools, orderPassesByTool, placeNewPasses } from './pass-order'
 import { slopeOf, slopeTool } from './passes/slope'
 
@@ -470,6 +472,7 @@ export function createPlan(
   // DF299: a sloped floor's slope finish by default
   const slope = addSlopeFinishes(plan, part.unwrap(), new Set(operations.map((o) => o.id)), c)
   if (slope.isErr()) return Err(slope.unwrapErr().withContext(where))
+  addFacingFinishes(plan, new Set(operations.map((o) => o.id)), c.units)
   // DF984: with every pass known, the ones with their own tool count in the order
   orderPassesByTool(plan, part.unwrap(), c.region2d)
   return Ok(plan)
@@ -597,6 +600,46 @@ export function addSlopeFinishes(
     if (added) s.passes = orderedPasses(s)
   }
   return Ok(undefined)
+}
+
+/**
+ * DF988: each listed (new) plan operation that faces metal and leaves the face (`faceStays`) is cut
+ * One way and gets a floor pass with rows `FACE_FINISH_STEPOVER` × its tool apart. Stored values: an
+ * operation the plan has keeps its passes. Mutates `plan`.
+ * Doc: docs/modes/plan-v0.1.md#a-face-that-stays-df988
+ */
+export function addFacingFinishes(
+  plan: PlanDTO,
+  planOperationIds: ReadonlySet<string>,
+  units: UnitSystem,
+): void {
+  const stock = plan.snapshots.find((x) => x.id === plan.design.part.stock)
+  if (stock?.kind !== 'stock' || !METALS.has(stock.values.material.class)) return
+  const all = plan.design.part.operations
+  for (const s of plan.setups) {
+    let added = false
+    for (const o of s.operations) {
+      if (!planOperationIds.has(o.id) || o.tileOf !== undefined || o.aid !== undefined) continue
+      const design = all.find((d) => d.id === o.designOperationIds[0])
+      if (!faceStays(design, all)) continue
+      let cut = s.passes.find((p) => p.type === 'clear' && targetOf(p, o.id) !== undefined)
+      if (cut === undefined) continue
+      // a clearing shared with an operation the plan had keeps its pattern: this one gets its own
+      if (cut.targets.some((t) => !planOperationIds.has(t.op))) {
+        cut.targets = cut.targets.filter((t) => t.op !== o.id)
+        cut = defaultPass(o, 'clear', new Set(s.passes.map((p) => p.id)))
+        s.passes.push(cut)
+      }
+      cut.params = { pattern: 'oneWay', ...cut.params }
+      if (s.passes.some((p) => p.type === 'floor' && targetOf(p, o.id) !== undefined)) continue
+      const pass = defaultPass(o, 'floor', new Set(s.passes.map((p) => p.id)))
+      const stepover = toolFinishStepover(plan, o.tool, units)
+      if (stepover !== undefined) pass.feeds = { overrides: { stepover } }
+      insertPass(s.passes, pass, o.id)
+      added = true
+    }
+    if (added) s.passes = orderedPasses(s)
+  }
 }
 
 /** The default clearance height (plan.setup.update's `auto` restores it, WH-C). */
@@ -928,6 +971,7 @@ export function rebuildPlan(
   ])
   const slope = addSlopeFinishes(synced, part.unwrap(), slopeIds, c)
   if (slope.isErr()) return Err(slope.unwrapErr().withContext(where))
+  addFacingFinishes(synced, new Set(freshIds), c.units)
   // DF984: a new pass with its own tool joins that tool's run where the order allows
   const keptPasses = new Set(current.setups.flatMap((s) => s.passes.map((p) => p.id)))
   for (const p of current.parked ?? []) for (const q of p.passes ?? []) keptPasses.add(q.id)

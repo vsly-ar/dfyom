@@ -61,6 +61,9 @@ function flatFacing(
   // PW6: a floor pass: the facing stops its allowance above the face depth, then one more
   // level at the depth at the floor pass's feeds (its passes are `floor`)
   const lift = floor?.params.floorAllowance ?? 0
+  // DF988: an allowance of the whole depth: the floor pass is the only level
+  if (floor !== undefined && lift >= face.depth - 1e-9)
+    return floorOnly(ctx, pass, passes, face, floor)
   const main = facingOf(
     ctx,
     pass,
@@ -102,6 +105,35 @@ function flatFacing(
               strategy: { ...i.strategy, finishStepdown: face.depth, floorPass: true },
             },
           ],
+        }
+      }
+      return r
+    }),
+  )
+}
+
+/** DF988: the facing as its floor pass alone, at that pass's feeds. */
+function floorOnly(
+  ctx: RequestContext,
+  pass: PassOfType<'clear'>,
+  passes: readonly DerivedPass[],
+  face: FacingOperation,
+  floor: PassOfType<'floor'>,
+): AppResult<GeneratorRequest> {
+  return facingOf(ctx, pass, passes, face, -face.depth).andThen((r) =>
+    floorCutting(floor, ctx.id, ctx.tool).map((c): GeneratorRequest => {
+      if (r.kind === 'facing') {
+        const i = r.inputs[0]!
+        return {
+          ...r,
+          inputs: [{ ...i, cutting: c, strategy: { ...i.strategy, floorPass: true } }],
+        }
+      }
+      if (r.kind === 'regionPocket') {
+        const i = r.inputs[0]!
+        return {
+          ...r,
+          inputs: [{ ...i, cutting: c, strategy: { ...i.strategy, floorPass: true } }],
         }
       }
       return r
