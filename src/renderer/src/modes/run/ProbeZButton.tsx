@@ -78,7 +78,7 @@ export function ProbeZButton({
   const [open, setOpen] = useState(false)
   const retractAsk = useRetractAsk(doc)
   const slot = useInfoSlotHost()
-  // DF677: Alt+P presses it (focuses the inline one of a dialog), shell/app-hotkeys.ts
+  // DF677: Alt+P presses it, in a dialog the inline one (DF980), shell/app-hotkeys.ts
   const hotkey = useHotkey('probeZ')
   if (thickness === undefined) return null
   if (inline)
@@ -163,6 +163,8 @@ export interface RetractConfirm {
 
 /** DF168 inline: the touch since mount or the last probe, and whether it allows a probe now. */
 export interface ProbeTouch {
+  /** The id of the touch group's line (`FreshTouch` `id`): what a disabled Probe Z waits for. */
+  readonly lineId: string
   readonly fresh: Fresh
   readonly touching: boolean
   /**
@@ -192,6 +194,7 @@ export const retractOk = (r: RetractConfirm | undefined): boolean => r === undef
 export function useProbeTouch(retractAsk = false): ProbeTouch {
   const { fresh, touching, reset } = useFreshTouch()
   const retract = useRetractConfirm(retractAsk)
+  const lineId = useId()
   const probing = useRun((s) => s.probeJobId !== undefined)
   const was = useRef(probing)
   useEffect(() => {
@@ -199,6 +202,7 @@ export function useProbeTouch(retractAsk = false): ProbeTouch {
     was.current = probing
   })
   return {
+    lineId,
     fresh,
     touching,
     ready: fresh === 'seen' && !touching && retractOk(retract),
@@ -364,27 +368,24 @@ function InlineProbeZ({
 }): React.JSX.Element {
   const own = useProbeTouch(retractAsk)
   const touch = shared ?? own
-  const lineId = useId()
   const probing = useRun((s) => s.probeJobId !== undefined)
   const plate = `${formatLength(thickness, units)} ${runMessages.dro.units[units]}`
   // DF244: the touch since the dialog opened is the probe check (no session check besides)
   const ready = touch.ready
   const disabled = gate !== null || !ready || busy || probing
-  const why = gate !== null ? reasonId : !ready ? lineId : undefined
+  const why = gate !== null ? reasonId : !ready ? touch.lineId : undefined
   return (
     <>
       {shared === undefined ? (
         <FreshTouch
           fresh={touch.fresh}
           touching={touch.touching}
-          id={lineId}
+          id={touch.lineId}
           plate={m.confirmDescription(plate, surface)}
           retract={touch.retract}
         />
       ) : (
-        <p id={lineId} className={styles['hint']}>
-          {m.confirmDescription(plate, surface)}
-        </p>
+        <p className={styles['hint']}>{m.confirmDescription(plate, surface)}</p>
       )}
       <div className={styles['buttons']}>
         <Button
