@@ -7,7 +7,8 @@
  */
 import { Err, Ok, type AppResult } from '../../../shared/result'
 import { toGeometryInput } from '../../design/geometry-input'
-import { partFromDTO } from '../../design/operation'
+import { pocketSides } from '../../design/open-faces'
+import { partFromDTO, type Part } from '../../design/operation'
 import type { OperationDTO } from '../../design/part.dto'
 import {
   dfmTool,
@@ -16,14 +17,21 @@ import {
   partWaste,
   type ChoiceInput,
 } from '../../design/tool-choice'
+import { partFace } from '../../design/workpiece'
+import { regionArea, type Region } from '../../geometry/2d/model'
 import type { Region2dPort } from '../../geometry/2d/port'
 import { isRegion2dTrap } from '../../geometry/2d/traps'
+import type { PartGeometryInput } from '../../geometry/model'
+import { faceRectangle, openReach, openRegion, type FaceRect } from '../../geometry/open-sides'
+import { pocketRegion } from '../../geometry/outline'
+import { ROUGHING_SHARE } from '../../geometry/tool-fit'
 import type { LibraryItem } from '../../library/library-item'
 import { Snapshot } from '../../library/snapshot'
 import { Stock } from '../../library/stock'
 import { Tool } from '../../library/tool'
 import type { UnitSystem } from '../../project/document'
 import type { PlanDTO } from '../plan.dto'
+import { partIndexOf, planPartFrames } from '../plan-parts'
 import { withPlanReliefs } from '../relief-tools'
 import { Quantity } from '../../quantity/quantity'
 import { bevelRoughables, roughable } from './persisted'
@@ -120,9 +128,11 @@ function roughingFits(
     return isRegion2dTrap(geometry.unwrapErr()) ? Err(geometry.unwrapErr()) : Ok(undefined)
   const input = geometry.unwrap()
   const wasteOf = partWaste(input, c.region2d)
+  const sides = frameSides(plan, p, st, input, c.region2d)
   const inputs: ChoiceInput[] = roughIds.map((id) => {
     const i = p.operations.findIndex((o) => o.id === id)
     const waste = wasteOf(input.operations[i]!)
+    const open = sides(id)
     return {
       op: p.operations[i]!,
       geometry: input.operations[i]!,
@@ -133,9 +143,11 @@ function roughingFits(
       snapshots: {},
       ...(c.region2d !== undefined && { region2d: c.region2d }),
       ...(waste !== undefined && { waste }),
+      ...(open !== undefined && { sides: open }),
     }
   })
-  const fitsAll = (t: Tool) => inputs.every((i) => fitOf(dfmTool(t), i) === undefined)
+  const fitsAll = (t: Tool) =>
+    inputs.every((i) => fitOf(dfmTool(t), i) === undefined && roughsOpen(t, i))
   const items = fittingLibraryTools(inputs[0]!)
     .filter((x) => fitsAll(x.tool))
     .map((x) => x.item)
@@ -147,6 +159,61 @@ function roughingFits(
     if (tool !== undefined && fitsAll(tool)) return Ok({ items, hexCopy: drill!.tool! })
   }
   return Ok({ items })
+}
+
+/**
+ * DF941: the part frame a roughing pocket's sides open on into the waste (`pocketSides`, by its own
+ * part's frame, clear of the other parts'), as its toolpath cuts it; undefined: they don't open. Its
+ * own pocket is left out of what may clear part of it first: that one is cut after it.
+ */
+function frameSides(
+  plan: PlanDTO,
+  part: Part,
+  stock: Stock,
+  input: PartGeometryInput,
+  port: Region2dPort | undefined,
+): (roughId: string) => FaceRect | undefined {
+  const loaded = planPartFrames(plan)
+  if (loaded.isErr()) return () => undefined
+  const { parts, others = [] } = loaded.unwrap()
+  return (roughId) => {
+    const own = parts?.[partIndexOf(roughId)]
+    const frame = parts === undefined ? part.frame : own?.frame
+    if (frame === undefined) return undefined
+    const neighbours = [...(parts ?? []).filter((x) => x !== own), ...others].flatMap((x) => {
+      const f = partFace(x.frame, stock, '+z')
+      if (f === undefined) return []
+      const [left, front] = f.at ?? [0, 0]
+      const rect = { x: left, y: front, length: f.length, width: f.width }
+      return [{ id: x.id, name: x.name, rect }]
+    })
+    const op = part.operations.find((o) => o.id === roughId)
+    const owner = op !== undefined && 'roughingOf' in op ? op.roughingOf : undefined
+    const operations = input.operations.filter((o) => o.id !== owner)
+    return pocketSides({ frame }, stock, { ...input, operations }, neighbours, port).get(roughId)
+  }
+}
+
+/**
+ * DF941: every tool fits a pocket with open sides (it enters from outside), so a tool that fits only
+ * thanks to them must also clear it: at most `ROUGHING_SHARE` of the open pocket's width over at
+ * least half of what the pocket has in the part.
+ */
+function roughsOpen(tool: Tool, i: ChoiceInput): boolean {
+  const { sides, ...closed } = i
+  const { region2d: port, geometry: g } = i
+  if (sides === undefined || port === undefined || g.kind !== 'pocket') return true
+  if (fitOf(dfmTool(tool), closed) === undefined) return true
+  // the radius a pocket just wide enough for the tool has
+  const half = tool.diameter.canonical / 2 / ROUGHING_SHARE
+  const inPart = (r: Region) => port.intersect(r, faceRectangle(sides)).map(regionArea)
+  const region = pocketRegion(g).region
+  return openRegion(port, region, sides, openReach(half, 0))
+    .andThen((open) => port.offset(open, half))
+    .andThen((inner) => (inner.pieces.length === 0 ? Ok(inner) : port.offset(inner, -half)))
+    .andThen(inPart)
+    .andThen((cleared) => inPart(region).map((whole) => cleared >= whole / 2))
+    .unwrapOr(false)
 }
 
 /** DF601: a loop chamfer's bevel depth below its face (mm); undefined when unreadable. */

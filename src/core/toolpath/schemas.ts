@@ -320,6 +320,8 @@ export const RegionPocketInputSchema: z.ZodType<RegionPocketInput> = z.object({
           b: Vec2Schema,
           openA: z.boolean(),
           openB: z.boolean(),
+          wasteA: z.literal(true).optional(),
+          wasteB: z.literal(true).optional(),
           finish: z
             .object({ offset: z.number(), roundA: z.boolean(), roundB: z.boolean() })
             .optional(),
@@ -503,6 +505,13 @@ export const LineInputSchema: z.ZodType<LineInput> = z.object({
   strategy: z.object({ entry: z.enum(['ramp', 'plunge']), rampAngle: z.number() }),
 })
 
+/** DF982: one run of a slope finish (slope-finish.ts). */
+const SlopeRowSchema = z.object({
+  from: Vec2Schema,
+  to: Vec2Schema,
+  entry: z.number().exactOptional(),
+})
+
 /** PW14: a decorative pass: its surface, the tool-centre area and the resolved params. */
 export const DecorInputSchema: z.ZodType<DecorInput> = z.object({
   ...base,
@@ -513,8 +522,9 @@ export const DecorInputSchema: z.ZodType<DecorInput> = z.object({
     area: RegionSchema,
     slope: z.object({ gradient: Vec2Schema, z0: z.number() }).exactOptional(),
     bounds: z.tuple([z.number(), z.number(), z.number(), z.number()]).exactOptional(),
+    rows: z.array(SlopeRowSchema).readonly().exactOptional(),
     layers: z
-      .array(z.object({ lift: z.number(), area: RegionSchema }))
+      .array(z.object({ lift: z.number(), rows: z.array(SlopeRowSchema).readonly() }))
       .readonly()
       .exactOptional(),
   }),

@@ -57,6 +57,7 @@ import { setupTilt } from './setup-frame'
 import { setupDirection, setupRotation } from './setups'
 import { coneOf } from './strategy'
 import { planGeometry, planThroughDepths, wholePlan } from './through'
+import { framedWallCorner, planPocketOpening } from './pocket-opening'
 import { setStickoutOf } from './set-stickout'
 import { segmentDistance, type Prism } from './workholding/obstacles'
 import { setupWorkholding } from './workholding/setup'
@@ -112,6 +113,12 @@ export function cutCheckInput(
     ...(plan.parts === undefined
       ? {}
       : { partFrameOf: (id: string) => operationFrames(plan, id).frame }),
+    // DF942: a framed part's pocket corners by the toolpath's own rule
+    framedCorner: (id, diameter) => {
+      const opening = planPocketOpening(plan, id, cut.strategy, port)
+      const allowance = cut.strategy.kind === 'pocket' ? cut.strategy.finishAllowance : 0
+      return opening && framedWallCorner(opening, diameter, allowance, port)
+    },
     throughDepths: planThroughDepths(plan, port),
     ...(cut.recesses === undefined ? {} : { recesses: cut.recesses }),
     tool,

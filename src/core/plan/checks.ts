@@ -210,6 +210,12 @@ export interface ToolCheckInput {
    */
   readonly partFrameOf?: (operationId: string) => PartFrame | undefined
   /**
+   * DF942: whether a tool of this Ø (mm) leaves material at a corner of rectangle pocket
+   * `operationId` on a framed part, by its toolpath's rule (`framedWallCorner`, pocket-opening.ts);
+   * undefined for a pocket without a part frame on its face.
+   */
+  readonly framedCorner?: (operationId: string, diameter: number) => boolean | undefined
+  /**
    * Through depth (mm) by design operation id of the through profiles (DF50), through holes
    * (DF61) and through pockets (patterns P4) over material an earlier setup cleared
    * (`planThroughDepths`); the others cut the stock thickness.
@@ -327,19 +333,21 @@ export function toolFindings(i: ToolCheckInput): Finding[] {
           !relievesCorners(op) &&
           D / 2 > s.cornerRadius.canonical + EPS &&
           // corners on or beyond the stock edge are open (DF61 follow-up); PF3: on a framed
-          // part's top or bottom, on or beyond the part frame (stored positions are in it)
-          wallCorner(
-            shapeCentre(s),
-            {
-              length: s.length.canonical,
-              width: s.width.canonical,
-              cornerRadius: s.cornerRadius.canonical,
-            },
-            table.get(op.on).mapOr('+z' as Direction, (e) => e.direction),
-            i.partFrameOf === undefined ? part : { frame: i.partFrameOf(op.id) },
-            stock,
-            i.partFrameOf !== undefined,
-          )
+          // part's top or bottom, on or beyond the part frame (stored positions are in it), where
+          // the toolpath opens them into the waste (DF942)
+          (i.framedCorner?.(op.id, D) ??
+            wallCorner(
+              shapeCentre(s),
+              {
+                length: s.length.canonical,
+                width: s.width.canonical,
+                cornerRadius: s.cornerRadius.canonical,
+              },
+              table.get(op.on).mapOr('+z' as Direction, (e) => e.direction),
+              i.partFrameOf === undefined ? part : { frame: i.partFrameOf(op.id) },
+              stock,
+              i.partFrameOf !== undefined,
+            ))
         )
           add('tool', 'cornerRadius', 'tool radius must be at most the corner radius', {
             radius: D / 2,

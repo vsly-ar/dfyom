@@ -16,10 +16,10 @@ import { isAnalyticOperation, type OperationGeometry } from '../geometry/model'
 import { pocketRegion } from '../geometry/outline'
 import { localStock } from '../geometry/face'
 import { openReach, openRegion, opensStock, type FaceRect } from '../geometry/open-sides'
-import { partFace } from '../design/workpiece'
 import type { Region } from '../geometry/2d/model'
 import { Ok, type AppResult } from '../../shared/result'
 import { toolpathTool } from '../toolpath/inputs'
+import { keptFromOthers } from '../toolpath/requests/waste'
 import { clearingStep, stepoverClamped } from '../toolpath/region-pocket'
 import { profileStep, profileStepClamped } from '../toolpath/region-profile'
 import { findRestMaterial } from '../geometry/2d/rest-material'
@@ -27,7 +27,8 @@ import { slotSplit } from '../geometry/slots'
 import { patternWebUnder } from '../design/pattern/pattern'
 import type { PlanWarning } from './checks'
 import { evaluateOperation } from './evaluate'
-import { operationFrames, type LoadedPlan } from './plan'
+import type { LoadedPlan } from './plan'
+import { closedFrameEnds, keptByOthers, planPocketOpening } from './pocket-opening'
 
 /**
  * Q208: a web this thin or thinner is finished in levels of at most this much (mm): a free-standing
@@ -100,26 +101,40 @@ export function shapeFindings(plan: LoadedPlan, port: Region2dPort): PlanWarning
       // H3: the slot rule's slots (as wide as the tool, DF164: or narrow) leave nothing: taken
       // out first, as the DFM's rest check does (shape-measure.ts); a closed one's round ends
       // are the tool's own
-      const own = slotSplit(
-        pocketRegion(g).region,
-        tool.diameter,
-        'finishAllowance' in e.strategy ? e.strategy.finishAllowance : 0,
-        face,
-        port,
-      ).region
-      // PF3: on a framed part's top or bottom the open sides are the frame's (the waste past it)
-      const sides: FaceRect =
-        partFace(operationFrames(plan, g.id).frame, plan.stock, g.direction ?? '+z') ?? face
+      const allowance = 'finishAllowance' in e.strategy ? e.strategy.finishAllowance : 0
+      // PF3: on a framed part's top or bottom the open sides are the frame's (the waste past it),
+      // where the toolpath opens them (DF942)
+      const framed = planPocketOpening(plan, g.id, e.strategy, port)
+      const whole = pocketRegion(g).region
+      const own = slotSplit(whole, tool.diameter, allowance, face, port, framed?.slots).region
+      const sides: FaceRect = framed?.sides ?? face
       const [x0, y0] = sides.at ?? [0, 0]
       const inFace = (p: readonly number[]) =>
         p[0]! >= x0 && p[0]! <= x0 + sides.length && p[1]! >= y0 && p[1]! <= y0 + sides.width
       const open = opensStock(port, own, sides)
       const region: AppResult<Region> = open
-        ? openRegion(port, own, sides, openReach(R, 0))
+        ? openRegion(port, own, sides, openReach(R, 0)).andThen((r) =>
+            keptFromOthers(port, r, framed?.waste),
+          )
         : Ok(own)
       const rest = region
         .andThen((region) => findRestMaterial(port, region, R))
         .map((pieces) => (open ? pieces.filter((p) => inFace(p.at)) : pieces))
+      // DF942: what stays at the part frame where the tool can't run past it
+      if (framed !== undefined)
+        for (const piece of [
+          ...closedFrameEnds(whole, tool.diameter, allowance, framed),
+          ...keptByOthers(port, own, R, allowance, framed),
+        ])
+          out.push({
+            code: 'plan.restMaterial',
+            severity: 'warning',
+            planOperationId,
+            field: 'tool',
+            rule: 'restAtFrame',
+            message: `${mm(piece.area)} mm² of ${g.id} near (${mm(piece.at[0])}, ${mm(piece.at[1])}) stays uncut: the tool can't run past the part frame there`,
+            params: { operation: g.id, area: piece.area, u: piece.at[0], v: piece.at[1] },
+          })
       if (rest.isErr()) continue
       for (const piece of rest.unwrap())
         out.push({

@@ -23,7 +23,7 @@ import { cutTop, levels } from '../common'
 import { keepOutRegion } from '../keep-out'
 import type { GeneratorRequest } from '../request'
 import { floorCutting, milling, single, type RequestContext } from './context'
-import { keptFromOthers, openFaceFor, openFaceOf, wasteBand } from './waste'
+import { keptFromOthers, openFaceFor, openFaceOf, slotFrameOf, wasteBand } from './waste'
 import { floorOf, paramsOf, wallsOf } from './params'
 import { flatAgainstTruth, slopedOf, slopeRoughRequest } from './slope'
 
@@ -135,16 +135,28 @@ function pocketOf(
         // allowance) are taken out of the region (before its open region is built) and cut
         // along their centre lines; not with workholding keep-outs or a partly cleared region
         // (those keep the rings), nor in v0.1 shapes the v0.1 generator cuts (closed, blind)
+        // DF943: on a framed part an end on the frame runs into the waste (`slotFrameOf`)
+        const after = input.restAfter
+        const startZ = after === undefined ? 0 : deep.onZ
+        const deepest = deep.onZ - deep.depth
+        const partly = input.material?.partial !== undefined
         const slotted =
           region2d !== undefined &&
           op.roughing !== true &&
           floorCut === undefined &&
           input.keepOut === undefined &&
-          input.material?.partial === undefined &&
+          !partly &&
           (!isAnalyticOperation(op) ||
             op.through === true ||
             opensStock(region2d, deep.region, stock))
-            ? slotSplit(deep.region, tool.diameter, w.finishAllowance, stock, region2d)
+            ? slotSplit(
+                deep.region,
+                tool.diameter,
+                w.finishAllowance,
+                stock,
+                region2d,
+                slotFrameOf(ctx.waste, stock, startZ, deepest, band, partly),
+              )
             : undefined
         const slots = slotted === undefined || slotted.slots.length === 0 ? undefined : slotted
         const placed = slots === undefined ? deep : { ...deep, region: slots.region }
@@ -152,7 +164,6 @@ function pocketOf(
         const reach = openReach(R, w.finishAllowance)
         // DF108: a roughing pocket, and its pocket's rest machining after it (DF122: down to
         // the roughing's floor)
-        const after = input.restAfter
         const rest = {
           ...(op.roughing === true ? { roughing: true as const } : {}),
           ...(slots === undefined ? {} : { slots: slots.slots }),
@@ -173,15 +184,7 @@ function pocketOf(
         // The waste stands at the stock face: a pocket on a floor (a faced top) opened into it is
         // cut from the stock face (`lifted`; its levels over the floor cut air), not with rest
         // machining (its floor depth is the pocket's own)
-        const deepest = placed.onZ - placed.depth
-        const asked = openFaceOf(
-          ctx.waste,
-          stock,
-          rest.restAfter === undefined ? 0 : placed.onZ,
-          deepest,
-          band,
-          input.material?.partial !== undefined,
-        )
+        const asked = openFaceOf(ctx.waste, stock, startZ, deepest, band, partly)
         const opened =
           region2d === undefined ? asked : openFaceFor(region2d, placed.region, asked, stock)
         const face = opened.face
@@ -189,16 +192,17 @@ function pocketOf(
           region2d !== undefined &&
           placed.region.pieces.length > 0 &&
           opensStock(region2d, placed.region, face)
-        const lifted =
-          open && opened.waste && placed.onZ < 0 ? { ...placed, onZ: 0, depth: -deepest } : placed
+        const intoWaste =
+          (open && opened.waste) ||
+          (slots?.slots.some((sl) => sl.wasteA === true || sl.wasteB === true) ?? false)
+        const lifted = intoWaste && placed.onZ < 0 ? { ...placed, onZ: 0, depth: -deepest } : placed
         // PF3: the waste stands at the stock face: a pocket opened into it starts there
-        const material =
-          open && opened.waste
-            ? (() => {
-                const b = wasteBand(band)
-                return Object.keys(b).length === 0 ? {} : { material: b }
-              })()
-            : ctx.material
+        const material = intoWaste
+          ? (() => {
+              const b = wasteBand(band)
+              return Object.keys(b).length === 0 ? {} : { material: b }
+            })()
+          : ctx.material
         // WH-D: the clearing goes around the workholding (no partial-cover split then)
         if (region2d !== undefined && input.keepOut !== undefined) {
           const whole = (
@@ -399,7 +403,7 @@ function pocketOf(
                     ...base,
                     ...material,
                     cutting: c,
-                    operation: { ...placed, ...rest },
+                    operation: { ...lifted, ...rest },
                     strategy: closed,
                   },
                 ],

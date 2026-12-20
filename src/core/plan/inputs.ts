@@ -223,6 +223,11 @@ export interface PlanOperationInput {
    */
   readonly otherFrames?: readonly PartFrame[]
   /**
+   * DF943: the part has recut units (DF135 C4): what their earlier versions cut is not in `part`,
+   * so where tabs and skins end is not known from it. In the hash by the recut units.
+   */
+  readonly recutPart?: true
+  /**
    * AC7b: an adaptive through outside roughing profile (`widens`): the setup's alignment aids as
    * capsules in the face frame, which its widened slot keeps out of (with `keepOut`, its setup's
    * workholding). Absent for every other operation (their hashes unchanged).
@@ -762,6 +767,7 @@ export function planOperationInputs(
         ? {}
         : { partFrame: framed.frame }),
       ...(framed === undefined || framed.others.length === 0 ? {} : { otherFrames: framed.others }),
+      ...(Object.keys(recut).length === 0 ? {} : { recutPart: true as const }),
       ...(widenAids === undefined || widenAids.length === 0 ? {} : { widenAids }),
       ...(aid === undefined ? {} : { aid }),
       ...(restAfter === undefined ? {} : { restAfter }),

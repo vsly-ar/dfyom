@@ -498,6 +498,25 @@ Status: implemented (hardening DF860). Source: FR3's test with the user's extra-
 
 **Tests:** `library/tool.test.ts` (positive, stored only when set), `plan/tool-cap.test.ts` (a preset, an entered and a locked feed above the cap; the calculator's speed lowered with the feed; a finishing pass's entry; no plan machine; the findings), `toolpath/tool-cap.test.ts` (moves, plunges, drill cycles, unchanged without a cap), the property test `plan/tool-cap.property.test.ts` (random caps, presets and pockets with feed by engagement on: no posted `F` above the cap, no plunge above the plunge cap), `post/export.test.ts` (the program's guard), `rough-suggestion.test.ts` (the capped 1/4" times at 500 mm/min, and its roughing pass added by Add never above it), `ToolFields` in `LibraryWindow.test.tsx`, `e2e/library-max-feed.e2e.ts`.
 
+### The speed at a cone's max feed (hardening DF981)
+
+Status: implemented (hardening DF981, 2026-12-20). Source: the user's first real cut of a 45° slope in aluminium (TG #1123) with the Ø6.35 90° V-bit, 3 flutes, max feed 500 mm/min, on the 3020 (6200–29,300 rpm, 700 W). [DF56](#feed-clamp-and-chip-load-hardening-df56)'s rule kept the 0.028 mm chip by lowering the speed 15,279 → 6200 rpm, the spindle's minimum; the cut chattered and was hard on the machine.
+
+**Why DF56's rule is not enough here.** It treats the chip load as the only thing to keep. But a router spindle has constant torque at best, so its power falls with the speed ([DF131](#hobby-metal-cutting-hardening-df131), cause 1), and at a fixed feed every tooth then takes a thicker chip with more force. Too high a speed is wrong as well: below a least chip the edge only ploughs ([DF951](#chamfer-mills-v04): 0.007 mm per tooth, 0.01 with a margin).
+
+**Rule.** When the tool's max feed holds the feed of a `chamferMill` that **contours** metal (a slope or decorative pass, a chamfer, a Line), the speed comes down only as far as
+
+`n = max(n_DF56, min(n₀, 0.5 · maxSpeed, vf / (z · k · 0.01 mm)))`
+
+with `n₀` the data's speed: not below half the spindle's top speed (`TORQUE_SPEED_SHARE`, half the rated power at constant torque), unless the chip would get thinner than `CHIP_FLOOR` (or the chart's own minimum, if smaller). It never runs slower than DF56's rule and never faster than the data's speed. The half is a judgement, not a sourced value; the user's +50 % override (9300 rpm) was still too slow. It uses only the machine's speed range and the tool's record.
+
+- **Findings.** `feeds.feedClamped` is then a note (`info`): the calculator chose the thinner chip. `feeds.rubbing` at the max feed fires below that least chip, not below the data range; at a lower entered feed as before.
+- **The user's slope pass:** 6200 → 14,650 rpm, 500 mm/min both, chip 0.0269 → 0.0114 mm per tooth, spindle load 12.1 → 6.0 %. The same V-bit's contoured countersink gets the same values.
+- **Unchanged:** a locked or entered speed, every preset, a locked feed (its speed follows the chip); the machine's own X/Y limit; a plunged chamfer (its chip comes from the plunge rate, already thin); wood and plastic; end mills, balls and tapered balls.
+- **Wider option, not built:** the same for end mills in metal. Their data minimum (half the printed chip) leaves about 10 % of speed at `hobby`, so it needs a least chip for them first, and it changes every roughing pass with a capped tool.
+
+**Tests:** `feeds-speeds/suggest.test.ts` (DF981).
+
 ### A tool cap never deepens the cut (hardening DF876)
 
 Status: implemented (hardening DF876). Source: a regression run on the user's enclosure projects. The extra-long 1/4" compression bit (Ø 6.31, 62 mm stickout, hardwood, the 3020 at `hobby`, 700 W, 3000 mm/min X/Y) with Max feed 500: the calculator lowered the speed 10,737 → 6,200 rpm with the feed, and at 500 mm/min the power (F7) no longer bound the stepdown, so it **rose** from 0.95 mm to the rigidity's 3.155 mm (0.5 D). A cap set to spare a fragile tool made its passes 3.3 × deeper.

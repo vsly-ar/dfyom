@@ -2775,7 +2775,7 @@ export function findingText(
         typeof v !== 'number'
       )
         return sentence(message)
-      return `${areaText(area, units)} of ${names.design(op)} near (${lengthText(u, units)}, ${lengthText(v, units)}) stays uncut: a neck is narrower than the tool.`
+      return `${areaText(area, units)} of ${names.design(op)} near (${lengthText(u, units)}, ${lengthText(v, units)}) stays uncut: ${w.rule === 'restAtFrame' ? 'the tool can’t run past the part frame there' : 'a neck is narrower than the tool'}.`
     }
     case 'plan.check': {
       if (w.rule === 'cornerRadius') {

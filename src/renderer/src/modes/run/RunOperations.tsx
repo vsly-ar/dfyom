@@ -28,7 +28,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { ProjectDoc } from '../../../../core/project/document'
 import type { PlanDTO } from '../../../../core/plan/plan.dto'
-import { orderedPasses } from '../../../../core/plan/passes/persisted'
 import { passSeconds } from '../../../../core/plan/passes/sections'
 import { roleOfCode } from '../../../../core/post/program'
 import { operationStatuses, type RunOperation } from '../../../../core/run/operations'
@@ -50,7 +49,7 @@ import {
   useReducedMotion,
 } from '../../ui'
 import { useDwell, PHRASE_DWELL_MS } from './GcodePanel'
-import { resumePoints, runSetup } from './plan-info'
+import { resumePoints } from './plan-info'
 import { PREVIEW_JOB, useRun, useRunProgram, useRunStore, type RunEnd } from './run-store'
 import { withToolName } from './ToolName'
 import { SkipButton } from './RunSkip'
@@ -276,13 +275,7 @@ function usePreviewRows(
   const seconds = read.of === points ? read.seconds : undefined
   return useMemo((): Row[] => {
     if (plan !== undefined) {
-      // PW7: in the pass order, as the program machines them (passes may be apart)
-      const order = orderedPasses(runSetup(plan, setupId)).map((x) => x.id)
-      const at = (id: string | undefined) => (id === undefined ? -1 : order.indexOf(id))
-      const sorted = points.every((p) => at(p.passId) >= 0)
-        ? [...points].sort((a, b) => at(a.passId) - at(b.passId))
-        : points
-      return sorted.map((p) => {
+      return points.map((p) => {
         // an operation of several passes has a row per pass, with the pass's share of its time
         const time = seconds?.get(p.planOperationId)
         const own = p.pass !== undefined && p.passType !== undefined
@@ -312,7 +305,7 @@ function usePreviewRows(
       progress: 0,
       preview: { first: o.first },
     }))
-  }, [plan, setupId, points, seconds, fileOps])
+  }, [plan, points, seconds, fileOps])
 }
 
 export interface RunOperationsViewProps {

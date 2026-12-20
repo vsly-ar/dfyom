@@ -45,6 +45,7 @@ import {
 } from './machine-state'
 import {
   canResume,
+  pointAt,
   manualSpindle,
   planRunInfo,
   resumeChanges,
@@ -255,8 +256,9 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
   // resume mode (M5): the setup's operation starts, the stopped one preselected
   const points = plan !== undefined && resumeFrom !== undefined ? resumePoints(plan, setupId) : []
   const resume = points.length > 0
-  const stoppedIn = status.lastRun?.passId ?? status.lastRun?.planOperationId
-  const from = points.find((x) => x.from === resumeFrom) ?? points[0]
+  const stoppedIn = pointAt(points, status.lastRun?.passId ?? status.lastRun?.planOperationId)
+  const asked = pointAt(points, resumeFrom)
+  const from = asked ?? points[0]
   // DF85: the plan may have been edited (back to Settled design, fixed, finalized) since the stop
   const changes = useMemo(
     () => (resume && plan !== undefined ? resumeChanges(status.lastRun, plan, setupId) : undefined),
@@ -267,7 +269,7 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
   const mapping = resume
     ? resumeMapping(from, startProgram?.points, {
         changed: changes?.changed === true,
-        stopGone: changes?.removed === true && !points.some((x) => x.from === resumeFrom),
+        stopGone: changes?.removed === true && asked === undefined,
       })
     : undefined
   const settingsCheck = useRun((s) => s.settingsCheck)
@@ -474,7 +476,7 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
                     : m.resumePointLaser(x.label, x.laser)
                 return {
                   value: x.from,
-                  label: x.from === stoppedIn ? m.stoppedHere(label) : label,
+                  label: x === stoppedIn ? m.stoppedHere(label) : label,
                 }
               })}
               // DF248: nothing maps to a stop in a removed operation: no start until one is chosen
