@@ -12,12 +12,12 @@ Plywood and MDF cut-outs on a spoilboard: instead of tabs, a through profile sto
 
 ## Model
 
-| Field            | Kind / values                                                                                                                                           | Default         |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
-| `skin`           | Absent = tabs. Present: `{ thickness, pass, pause }`; tabs are not built (their fields are kept and not checked, so switching back restores them)       | absent          |
-| `skin.thickness` | Length > 0, < the stock along the profile's normal; measured up from the slot's bottom (the stock bottom, or what an earlier setup left, DF50, as tabs) | 0.3 mm / 0.012″ |
-| `skin.pass`      | Boolean: a [skin pass](#plan) cuts the skin at the end of the setup; `false`: it stays, the user frees the part by hand                                 | `true`          |
-| `skin.pause`     | Boolean: a program pause before the skin pass (unused without one)                                                                                      | `true`          |
+| Field            | Kind / values                                                                                                                                     | Default         |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
+| `skin`           | Absent = tabs. Present: `{ thickness, pass, pause }`; tabs are not built (their fields are kept and not checked, so switching back restores them) | absent          |
+| `skin.thickness` | Length > 0, < the stock along the profile's normal; measured up from [the bottom as the earlier setups leave it](#the-skins-bottom)               | 0.3 mm / 0.012″ |
+| `skin.pass`      | Boolean: a [skin pass](#plan) cuts the skin at the end of the setup; `false`: it stays, the user frees the part by hand                           | `true`          |
+| `skin.pause`     | Boolean: a program pause before the skin pass (unused without one)                                                                                | `true`          |
 
 - Only for **through** profiles (`outside` or `inside` without `depth`). A blind profile, a profile `on`, or an `inside` profile whose slot clears the whole opening (no offcut, [design.md](design.md#profile-with-tabs)) refuses `skin` (`model.invariant`, rule `skinNotThrough`). A named or turned opening that its slot covers is accepted: its width is a 2D-layer check, and the skin then covers the whole opening.
 - A profile on a user plane refuses it (the slot's bottom is oblique there, as for tabs, [stock-model.md](../architecture/stock-model.md#features-on-a-plane-df405df408)).
@@ -31,6 +31,17 @@ Plywood and MDF cut-outs on a spoilboard: instead of tabs, a through profile sto
 - **`skin.pass: true`**: the design solid is the finished part (no skin): the skin is a plan-time **stage**, as roughing stock is. The loose-piece check joins the pieces a skinned profile separates (they hang together until the skin pass), and reports only what nothing holds.
 - **Retained region:** either way the slot footprint one skin thick is checked as tabs are (`dfm.retainedRemoved`, region `skin`): another operation that cuts it frees the part early. Another skin pass does not count, it runs at the end too.
 - `skin` crosses the worker boundary in `ProfileGeometrySchema` (typed against `ProfileSkin`, so a missing field does not compile).
+
+### The skin's bottom
+
+Hardening DF964, the skin's counterpart of the tabs' [DF953](plan-v0.2.md#material-removed-by-earlier-setups). The slot's bottom is its through depth: only what earlier setups cleared under the **whole** slot raises it. A facing inside a part frame or a pocket up to the outline does not, but the part the skin holds then has a higher bottom: before DF964 a 0.3 mm skin after a 0.5 mm facing was cut through 0.2 mm above the part's bottom, and the part was loose before the pause.
+
+- **Measure:** `tabLifts` takes the deepest opposite clearing of the earlier setups that reaches any of the slot or 0.1 mm into the part along it. The skin's top is `thickness + lift` above the slot's bottom (`skinHeight`); the slot's depth, and the skin pass's, do not change.
+- **One height per profile:** the skin is **nowhere thinner than set**. Where the bottom is lower (waste still on the raw bottom, a pocket under part of the slot) it is thicker, by up to the lift. The skin pass cuts a thick one in levels of its stepdown; freed by hand, `dfm.skinThick` counts the full height.
+- **Order:** the design reads the default setup order, the plan its own, for the skin's top and for what the skin pass finds cut. A skin that **stays** after the run (no skin pass in the plan, or one switched off) also counts what **later** setups clear (`beforeSkin`): it is thicker until they run and as set at the end. One with a skin pass is gone by then; a later setup then works on a loose part (`plan.cutoutBeforeSetup`).
+- **What follows it:** the profile's toolpath (so the program and the simulation), its roughing, the kept skin's solid and the retained region, the tip room of a bevel on the profile's edge. The waste an open pocket may cut does not see a skin at all yet (DF970).
+- **No room** (`skinsGone`): a clearing that leaves no more than the skin's thickness is not counted, so the profile cuts through there. Never silently: `plan.skinGone` in the plan, `dfm.skinThick` in the design (a clearing through the whole stock: `dfm.retainedRemoved`). When the whole slot has no room, the toolpath is refused as well.
+- Without the 2D port only whole facings count.
 
 ## Plan
 
@@ -60,9 +71,10 @@ What it cannot do: a part that tips or lifts can still touch the tool in the las
 | Rule                      | Level   | When / text                                                                                                                                                                                           |
 | ------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `dfm.skinThin`            | warning | `thickness` < 0.2 mm / 0.008″: the tool may break through where the stock or spoilboard is low (a surface map is run data the design does not see, so it is not compared)                             |
-| `dfm.skinThick`           | warning | > 1 mm / 0.04″ without a skin pass: hard to free by hand; or the skin reaches the stock face (an earlier setup left no more under the slot)                                                           |
+| `dfm.skinThick`           | warning | > 1 mm / 0.04″ (with its [lift](#the-skins-bottom)) without a skin pass: hard to free by hand; or the skin reaches the stock face (an earlier setup left no more under the slot)                      |
 | `plan.skinLoose`          | info    | With a skin pass, unless a surface (tape, vacuum, glue) holds them: "Parts come loose in the skin pass (setup n): hold them down" – the counterpart of tabs' "the piece comes loose at the last pass" |
 | `plan.skinByHand`         | info    | Without a skin pass: "Free the parts by hand after the run; the bottom keeps a 0.3 mm skin"                                                                                                           |
+| `plan.skinGone`           | warning | Another setup leaves no more than the skin at a place of the slot or the part's wall: "Another setup leaves only 0.2 mm at the slot, no room for the 0.3 mm skin: the part comes loose there"         |
 | existing `dfm.tabsUnused` | –       | Not raised while `skin` is set (tabs are off by design)                                                                                                                                               |
 
 Findings appear on the profile (Design) and in Plan's findings, grouped as other findings ([plan-v0.1.md](plan-v0.1.md#plan-record)).
@@ -106,6 +118,7 @@ Findings appear on the profile (Design) and in Plan's findings, grouped as other
 ## Testing
 
 - **Oracle** ([`skin.fixture.ts`](../../src/core/plan/skin.fixture.ts)): a sheet is planned by the commands, its toolpaths made behind the worker's zod schemas, its program exported; then only the program's text is read. Its moves sweep a height field of the sheet: the deepest point before the pause, the pieces the sheet falls into, and every point where the tool is over a part already loose.
+- `onion-skin-faced.test.ts` (plan): both setups' programs swept, the skin measured between the two faces ([the skin's bottom](#the-skins-bottom)).
 - `onion-skin.test.ts` (design): model, solid, checks. `onion-skin-plan.test.ts`, `onion-skin-combinations.test.ts` (plan): order, depth, links, every row of [the table above](#with-other-features). `onion-skin-run.test.ts` (run): marks, the next program, starts.
 
 ## Builds on

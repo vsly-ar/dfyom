@@ -36,6 +36,7 @@ import {
   isWallChamfer,
   loopChamferDepth,
   loopChamferTabGap,
+  skinHeight,
   tabHeight,
   type CircleChamferGeometry,
   type LoopChamferGeometry,
@@ -67,7 +68,7 @@ import { pocketRegion, profileChain, profileOutlines, regionPocket } from './out
 import { SHAPE_CHORD_BUDGET, shapeChords } from './shape-solids'
 import { fittingTabs, slotCovers, tabGaps } from './tab-gaps'
 import { resolveProfileTabs } from './tab-hold'
-import { skinTopDepth } from './through-depth'
+import { defaultBeforeSkin, skinsGone, skinTopDepth } from './through-depth'
 import { FIT_SLACK, shapeMeasure, wallCorners, type ShapeMeasure } from './shape-measure'
 import {
   chamferIncomplete,
@@ -275,7 +276,12 @@ export function parameterChecks(
     return wastes.get(d)
   }
   const perOperation = input.operations.flatMap((whole) => perOutline(whole, checkOne))
-  return [...perOperation, ...setups(input), ...neighbourWarnings(input)]
+  return [
+    ...perOperation,
+    ...skinRoom(input, options.region2d, perOperation),
+    ...setups(input),
+    ...neighbourWarnings(input),
+  ]
 
   function checkOne(op: OperationGeometry): DfmWarning[] {
     // SM-10b: on a user plane, checked in the plane's frame against its section of the stock
@@ -1583,18 +1589,7 @@ function skinRules(
   const least = SKIN_MIN[unitSystem]
   const most = SKIN_BY_HAND_MAX[unitSystem]
   const material = op.throughDepth ?? skin.extent
-  if (t >= material - EPSILON)
-    return [
-      warning(
-        'dfm.skinThick',
-        op,
-        'skin.thickness',
-        `the ${mm(t)} skin reaches the stock face: an earlier setup leaves only ${mm(material)} ` +
-          `of material under the slot`,
-        { thickness: t, material },
-        { suggestion: atMost(material) },
-      ),
-    ]
+  if (t >= material - EPSILON) return [skinReachesFace(op, skin, material)]
   if (t < least - EPSILON)
     return [
       warning(
@@ -1606,19 +1601,56 @@ function skinRules(
         { suggestion: atLeast(least) },
       ),
     ]
-  if (!skin.pass && t > most + EPSILON)
+  // DF964: thicker than set where the bottom is lower than an earlier setup cut it elsewhere
+  const height = skinHeight(skin)
+  const lift = height - t
+  if (!skin.pass && height > most + EPSILON)
     return [
       warning(
         'dfm.skinThick',
         op,
         'skin.thickness',
-        `a ${mm(t)} skin is hard to cut by hand: use at most ${mm(most)}, or a skin pass`,
-        { thickness: t, limit: most },
-        { suggestion: atMost(most) },
+        lift > EPSILON
+          ? `a ${mm(t)} skin is ${mm(height)} thick where an earlier setup did not cut the bottom ` +
+              `up, hard to cut by hand: use a skin pass`
+          : `a ${mm(t)} skin is hard to cut by hand: use at most ${mm(most)}, or a skin pass`,
+        { thickness: t, limit: most, ...(lift > EPSILON ? { lift } : {}) },
+        most - lift >= least ? { suggestion: atMost(most - lift) } : {},
       ),
     ]
   return []
 }
+
+/**
+ * DF964: `dfm.skinThick` for a skin with no room over a part of its slot or at the part's wall only
+ * (`skinRules` sees the whole slot's; one cut away whole is `dfm.retainedRemoved`).
+ */
+function skinRoom(
+  input: PartGeometryInput,
+  port: Region2dPort | undefined,
+  found: readonly DfmWarning[],
+): DfmWarning[] {
+  if (!input.operations.some((o) => o.kind === 'profile' && o.skin !== undefined)) return []
+  const gone = skinsGone(input.operations, input.stock, port, defaultBeforeSkin)
+  return input.operations.flatMap((op) => {
+    const left = gone.get(op.id)
+    if (op.kind !== 'profile' || op.skin === undefined || left === undefined || left === 0)
+      return []
+    if (found.some((w) => w.code === 'dfm.skinThick' && w.operation === op.id)) return []
+    return [skinReachesFace(op, op.skin, left)]
+  })
+}
+
+const skinReachesFace = (op: Op<'profile'>, skin: ProfileSkin, material: number): DfmWarning =>
+  warning(
+    'dfm.skinThick',
+    op,
+    'skin.thickness',
+    `the ${mm(skin.thickness)} skin reaches the stock face: an earlier setup leaves only ` +
+      `${mm(material)} of material under the slot`,
+    { thickness: skin.thickness, material },
+    { suggestion: atMost(material) },
+  )
 
 /** The operations on `op`'s face or user plane, in that frame. */
 function sameFace(op: OperationGeometry, input: PartGeometryInput): readonly OperationGeometry[] {

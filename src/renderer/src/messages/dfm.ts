@@ -188,7 +188,9 @@ const TEXT: Readonly<Record<DfmWarningCode, Render>> = {
   'dfm.skinThick': (p, L) =>
     typeof p['material'] === 'number'
       ? `The skin of ${L(p['thickness'])} reaches the stock face: an earlier setup leaves only ${L(p['material'])} of material under the slot. Make it thinner.`
-      : `A skin of ${L(p['thickness'])} is hard to cut by hand. Use at most ${L(p['limit'])}, or a skin pass.`,
+      : typeof p['lift'] === 'number'
+        ? `A skin of ${L(p['thickness'])} is ${L(Number(p['thickness']) + p['lift'])} thick where an earlier setup did not cut the bottom up: hard to cut by hand. Use a skin pass.`
+        : `A skin of ${L(p['thickness'])} is hard to cut by hand. Use at most ${L(p['limit'])}, or a skin pass.`,
   // corner reliefs (docs/modes/corner-reliefs.md#checks-dfm)
   'dfm.reliefNoTool': () =>
     'The corner reliefs take their size from the tool. No tool is chosen yet: Apply chooses one, or pick it under Tool.',

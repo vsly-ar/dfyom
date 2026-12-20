@@ -342,8 +342,9 @@ function targetGeometry(
     if (local.kind === 'profile' || local.kind === 'drilling' || local.kind === 'pocket') {
       const { throughDepth: __, ...rest } = local
       const t = input.throughDepths?.get(op.id)
-      const own = rest.kind === 'profile' ? withTabLift(rest, input.tabLifts?.get(op.id)) : rest
-      ops.push(t === undefined ? own : { ...own, throughDepth: t })
+      const own = t === undefined ? rest : { ...rest, throughDepth: t }
+      // a skin's top follows both (DF964)
+      ops.push(own.kind === 'profile' ? withTabLift(own, input.tabLifts?.get(op.id)) : own)
     } else if (local.kind === 'chamfer' && input.recesses !== undefined) {
       // DF709: the walls the plan's order leaves, as its depths and checks read them
       const { recess: __, ...rest } = local

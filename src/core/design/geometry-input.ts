@@ -68,7 +68,13 @@ import {
   type Shape,
   roughingOwnerId,
 } from './operation'
-import { skinTopDepth, tabLifts, throughDepths, withThroughDepths } from '../geometry/through-depth'
+import {
+  defaultBeforeSkin,
+  skinTopDepth,
+  tabLifts,
+  throughDepths,
+  withThroughDepths,
+} from '../geometry/through-depth'
 import { chamferHole } from './chamfer-recess'
 import { chamferTipLimit } from './chamfer-tip-limit'
 import type { ChamferRecess } from '../geometry/chamfer-recess'
@@ -224,11 +230,11 @@ export function toGeometryInput(
   return Ok({
     stock: stockGeometry,
     // through profiles over material an earlier setup cleared (DF50), their tabs on the bottom it
-    // left (DF953), in the default setup order
+    // left (DF953), in the default setup order; a skin that stays, on what every setup leaves
     operations: withThroughDepths(
       operations,
       depths,
-      tabLifts(operations, stockGeometry, port, depths),
+      tabLifts(operations, stockGeometry, port, depths, defaultBeforeSkin),
     ),
     references,
     ...(Object.keys(dependants.unwrap()).length === 0 ? {} : { dependants: dependants.unwrap() }),

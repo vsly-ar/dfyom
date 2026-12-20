@@ -25,7 +25,9 @@ import {
 } from './2d/model'
 import {
   EPSILON,
+  isLoopChamfer,
   onAxisFace,
+  skinHeight,
   type OperationGeometry,
   type ProfileSkin,
   type StockGeometry,
@@ -100,7 +102,7 @@ const isHeld = (op: OperationGeometry): op is Profile & { readonly skin: Profile
 
 /** How deep a profile cuts to leave its skin on `through` mm of material (nothing left: 0). */
 export const skinTopDepth = (skin: ProfileSkin, through = skin.extent): number =>
-  Math.max(0, through - skin.thickness)
+  Math.max(0, through - skinHeight(skin))
 
 /** A pattern's through pocket (patterns P4). */
 const isThroughPocket = (op: OperationGeometry): op is Pocket =>
@@ -392,6 +394,23 @@ function tabRoots(op: Profile, stock: StockGeometry, port: Region2dPort): Region
 }
 
 /**
+ * DF964: what an onion skin must hold: the whole slot of a profile and `TAB_ROOT` into the part, in
+ * its face frame. Empty when the port fails.
+ */
+function skinRoot(op: Profile, stock: StockGeometry, port: Region2dPort): Region[] {
+  const { region: loop } = profileLoops(op)
+  const local = localStock(op.direction ?? '+z', stock)
+  // `offset` > 0 = into the loop; the part lies inside an outside profile's, outside an opening's
+  const [outer, inner] =
+    op.side === 'outside' ? [-op.slotWidth, TAB_ROOT] : [-TAB_ROOT, op.slotWidth]
+  return port
+    .offset(loop, outer)
+    .andThen((o) => port.offset(loop, inner).andThen((i) => port.difference(o, i)))
+    .andThen((r) => port.intersect(r, rectangle(local.length, local.width)))
+    .mapOr<Region[]>([], (r) => [r])
+}
+
+/**
  * DF953: how far (mm) the bottom at the tabs of every tabbed through profile lies above the level
  * its slot is cut to (`through`: its `throughDepths`, else the stock extent), where an earlier setup
  * cleared it from the opposite face: a facing inside the part frame leaves the waste beside it
@@ -399,6 +418,9 @@ function tabRoots(op: Profile, stock: StockGeometry, port: Region2dPort): Region
  * whose bottom is higher. The highest of the profile's tabs counts for all of them (one tab top per
  * profile). A clearing that leaves no room for the tab below the stock face does not count (it
  * cuts the tab away, `dfm.retainedRemoved`). Profiles without a lift are left out.
+ * DF964: an onion skin's lift too, from the bottom anywhere under its slot or at its part's wall, so
+ * the skin is nowhere thinner than set (thicker where the bottom is lower). `before` for it:
+ * `beforeSkin`.
  */
 export function tabLifts(
   ops: readonly OperationGeometry[],
@@ -413,7 +435,9 @@ export function tabLifts(
   if (port === undefined) return out
   ops = ops.filter(onAxisFace)
   for (const op of ops) {
-    if (!isThroughGeometry(op) || op.skin !== undefined) continue
+    // a held skin's profile is blind, one with a skin pass is through
+    if (!isThroughGeometry(op) && !isHeld(op)) continue
+    const thickness = op.skin?.thickness ?? op.tabs.thickness
     const direction = op.direction ?? '+z'
     const extent = localStock(direction, stock).thickness
     const clears = clearsOf(
@@ -426,14 +450,74 @@ export function tabLifts(
       before,
       undefined,
       asCut,
-    ).filter((c) => extent - c.bottom > op.tabs.thickness + MIN_THROUGH)
-    if (clears.length === 0) continue
-    const bottom = Math.max(
-      0,
-      ...tabRoots(op, stock, port).map((r) => stackTouchedDepth(clears, r, port)),
+    ).filter(
+      (c) =>
+        extent - c.bottom >
+        // less over a skin is `skinsGone`'s: any cut that leaves it whole is right
+        thickness + (op.skin === undefined ? MIN_THROUGH : EPSILON),
     )
+    if (clears.length === 0) continue
+    const held = op.skin === undefined ? tabRoots(op, stock, port) : skinRoot(op, stock, port)
+    const bottom = Math.max(0, ...held.map((r) => stackTouchedDepth(clears, r, port)))
     const lift = bottom - (extent - (through.get(op.id) ?? extent))
     if (lift > EPSILON) out.set(op.id, lift)
+  }
+  return out
+}
+
+/**
+ * DF964: the clearings a skin is measured from. One that stays after the run (`stays`) keeps its
+ * thickness only when the later setups' count as well (`placed`: in the plan at all); one a skin
+ * pass cuts is gone by then.
+ */
+export const beforeSkin =
+  (
+    before: RunsBefore,
+    stays: (op: OperationGeometry) => boolean,
+    placed: RunsBefore = () => true,
+  ): RunsBefore =>
+  (a, b) =>
+    stays(b) ? placed(a, b) : before(a, b)
+
+/** The design's reading: its default setup order, a skin without a skin pass staying. */
+export const defaultBeforeSkin: RunsBefore = beforeSkin(defaultRunsBefore, isHeld)
+
+/**
+ * DF964: the least material (mm) the opposite clearings leave at the slot or the part's wall of every
+ * skinned profile where that is no more than its skin: cutting to the skin's top goes through there
+ * (0: nothing was left to hold). `before` as in `tabLifts`. Without the port whole facings count.
+ */
+export function skinsGone(
+  ops: readonly OperationGeometry[],
+  stock: StockGeometry,
+  port: Region2dPort | undefined,
+  before: RunsBefore,
+  asCut?: ReadonlySet<string>,
+): Map<string, number> {
+  const out = new Map<string, number>()
+  ops = ops.filter(onAxisFace)
+  for (const op of ops) {
+    if (op.kind !== 'profile' || op.skin === undefined || op.roughing === true) continue
+    const direction = op.direction ?? '+z'
+    const extent = localStock(direction, stock).thickness
+    const clears = clearsOf(
+      ops,
+      OPPOSITE[direction],
+      direction,
+      op,
+      stock,
+      port,
+      before,
+      undefined,
+      asCut,
+    )
+    if (clears.length === 0) continue
+    const bottom =
+      port === undefined
+        ? stackClearedDepth(clears, () => undefined, port)
+        : Math.max(0, ...skinRoot(op, stock, port).map((r) => stackTouchedDepth(clears, r, port)))
+    const left = extent - bottom
+    if (left <= op.skin.thickness + EPSILON) out.set(op.id, left < MIN_THROUGH ? 0 : left)
   }
   return out
 }
@@ -621,31 +705,51 @@ function stackDepths(
 
 /**
  * Profiles, drillings and pockets with their `throughDepth` set from `depths` (others: without
- * one), tabbed profiles with their tabs' `lift` from `lifts` (`tabLifts`).
+ * one), tabbed and skinned profiles with their `lift` from `lifts` (`tabLifts`). A bevel on a
+ * skinned profile's edge ends above the skin's new top (DF964).
  */
 export function withThroughDepths(
   ops: readonly OperationGeometry[],
   depths: ReadonlyMap<string, number>,
   lifts: ReadonlyMap<string, number> = new Map(),
 ): OperationGeometry[] {
-  return ops.map((op) => {
-    const o = op.kind === 'profile' ? withTabLift(op, lifts.get(op.id)) : op
-    if (o.kind !== 'profile' && o.kind !== 'drilling' && o.kind !== 'pocket') return o
-    const d = depths.get(o.id)
-    // the skin's top follows the material left under the slot
-    const skinTop = isHeld(o) ? { depth: skinTopDepth(o.skin, d) } : {}
-    if (d === undefined) {
-      if (o.throughDepth === undefined) return o
-      const { throughDepth: _, ...rest } = o
-      return { ...rest, ...skinTop }
+  // how far each skin's top moved up
+  const raised = new Map<string, number>()
+  const out = ops.map((op) => {
+    if (op.kind !== 'profile' && op.kind !== 'drilling' && op.kind !== 'pocket') return op
+    const { throughDepth, ...rest } = op
+    const d = depths.get(op.id)
+    const cut = throughDepth === d ? op : d === undefined ? rest : { ...rest, throughDepth: d }
+    if (cut.kind !== 'profile') return cut
+    const o = withTabLift(cut, lifts.get(op.id))
+    if (op.kind === 'profile' && op.skin !== undefined && o.skin !== undefined) {
+      const by = skinTopDepth(op.skin, throughDepth) - skinTopDepth(o.skin, d)
+      if (by !== 0) raised.set(op.id, by)
     }
-    return o.throughDepth === d ? o : { ...o, throughDepth: d, ...skinTop }
+    return o
+  })
+  if (raised.size === 0) return out
+  return out.map((op) => {
+    if (op.kind !== 'chamfer' || !isLoopChamfer(op) || op.edge.depth === undefined) return op
+    const by = raised.get(op.edgeOf)
+    if (by === undefined) return op
+    return { ...op, edge: { ...op.edge, depth: Math.max(op.edge.depth - by, MIN_THROUGH) } }
   })
 }
 
-/** The profile with its tabs' `lift` (DF953; undefined: none). */
+/**
+ * The profile with the `lift` of its tabs (DF953) or of its onion skin (DF964; undefined: none); a
+ * profile its skin holds is cut to the skin's top over its `throughDepth`.
+ */
 export function withTabLift(op: Profile, lift: number | undefined): Profile {
-  if (op.tabs.lift === lift) return op
-  const { lift: _, ...tabs } = op.tabs
-  return { ...op, tabs: lift === undefined ? tabs : { ...tabs, lift } }
+  if (op.skin === undefined) {
+    if (op.tabs.lift === lift) return op
+    const { lift: _, ...tabs } = op.tabs
+    return { ...op, tabs: lift === undefined ? tabs : { ...tabs, lift } }
+  }
+  const { lift: was, ...bare } = op.skin
+  const skin = was === lift ? op.skin : lift === undefined ? bare : { ...bare, lift }
+  const depth = isHeld(op) ? skinTopDepth(skin, op.throughDepth) : op.depth
+  if (skin === op.skin && depth === op.depth) return op
+  return { ...op, skin, ...(depth === undefined ? {} : { depth }) }
 }

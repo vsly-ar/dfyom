@@ -13,6 +13,38 @@ import { toolpathTool } from '../toolpath/inputs'
 import type { PlanWarning } from './checks'
 import { evaluateOperation } from './evaluate'
 import type { LoadedPlan } from './plan'
+import { planSkinsGone } from './through'
+
+/**
+ * `plan.skinGone` (DF964, warning): another setup leaves no more than the skin at a skinned
+ * profile's slot, so nothing of it holds the part there.
+ * Doc: docs/modes/onion-skin.md#checks-and-findings
+ */
+export function skinGoneFindings(plan: LoadedPlan, port?: Region2dPort): PlanWarning[] {
+  const gone = planSkinsGone(plan, port)
+  if (gone.size === 0) return []
+  return plan.operations.flatMap((op) =>
+    op.designOperationIds.flatMap((id): PlanWarning[] => {
+      const left = gone.get(id)
+      const d = plan.part.operations.find((o) => o.id === id)
+      if (left === undefined || d?.kind !== 'profile' || d.skin === undefined) return []
+      const thickness = d.skin.thickness.canonical
+      const mm = (v: number) => `${Math.round(v * 1000) / 1000} mm`
+      return [
+        {
+          code: 'plan.skinGone',
+          severity: 'warning',
+          planOperationId: op.id,
+          rule: 'skinGone',
+          message:
+            `${id}: another setup leaves ${left === 0 ? 'nothing' : `only ${mm(left)}`} at the slot, ` +
+            `no room for the ${mm(thickness)} skin: the part comes loose there`,
+          params: { operation: id, left, thickness },
+        },
+      ]
+    }),
+  )
+}
 
 export function tabFindings(plan: LoadedPlan, port?: Region2dPort): PlanWarning[] {
   const tabbed = new Set(
