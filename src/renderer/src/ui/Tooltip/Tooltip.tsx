@@ -7,7 +7,14 @@
 // `hoverable` keeps Radix's hoverable content for text the user reads ((i), terms).
 // Doc: docs/conventions/ui.md#radix-wrapping-pattern
 import { Tooltip as RadixTooltip } from 'radix-ui'
-import { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react'
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactElement,
+  type ReactNode,
+} from 'react'
 import { usePortalContainer } from '../UiProvider/UiProvider'
 import styles from './Tooltip.module.css'
 
@@ -75,6 +82,30 @@ export function escapeTakenOnlyByTooltip(e: Event): boolean {
 /** Where focus goes when a trigger opens something: its tooltip stays down meanwhile. */
 const POPUP = '[role="menu"], [role="dialog"], [role="alertdialog"], [role="listbox"]'
 
+/** The scroll offsets of an element's ancestors. */
+type Offsets = ReadonlyMap<Element, { readonly left: number; readonly top: number }>
+
+function scrollOffsets(of: Element | null): Offsets {
+  const at = new Map<Element, { left: number; top: number }>()
+  for (let el = of?.parentElement; el; el = el.parentElement)
+    at.set(el, { left: el.scrollLeft, top: el.scrollTop })
+  return at
+}
+
+/**
+ * Radix closes a tooltip on any `scroll` event around its trigger, but the event comes a frame
+ * after the scroll: one from just before the tooltip opened (a click right after a scroll, or focus
+ * that scrolled its control into view) would close it again (DF976). True for such an event: its
+ * scroller stands where it stood when the tooltip opened.
+ */
+function scrolledBefore(e: Event | undefined, opened: Offsets): boolean {
+  if (e?.type !== 'scroll') return false
+  const el = e.target instanceof Document ? e.target.scrollingElement : e.target
+  if (!(el instanceof Element)) return false
+  const at = opened.get(el)
+  return at !== undefined && at.left === el.scrollLeft && at.top === el.scrollTop
+}
+
 export function Tooltip({
   content,
   shortcut,
@@ -93,8 +124,15 @@ export function Tooltip({
   const shown = open ?? inner
   // the trigger was pressed: no tooltip until a new hover or focus on another control (DF48)
   const pressed = useRef(false)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const opened = useRef<Offsets>(new Map())
+  useLayoutEffect(() => {
+    if (shown) opened.current = scrollOffsets(trigger.current)
+  }, [shown])
   const change = (o: boolean) => {
     if (o && pressed.current) return
+    // Radix does not say why it closes: the event being dispatched does
+    if (!o && scrolledBefore(window.event, opened.current)) return
     setInner(o)
     onOpenChange?.(o)
   }
@@ -117,6 +155,7 @@ export function Tooltip({
     <RadixTooltip.Root open={shown} onOpenChange={change} disableHoverableContent={!hoverable}>
       <RadixTooltip.Trigger
         asChild
+        ref={trigger}
         onPointerDown={press}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') press()

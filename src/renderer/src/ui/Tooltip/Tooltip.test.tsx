@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useRef, useState } from 'react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
@@ -223,6 +223,38 @@ describe('Tooltip', () => {
       expect(content()).not.toHaveAttribute('data-control')
       await user.hover(content() as HTMLElement)
       expect(screen.getByRole('tooltip')).toBeInTheDocument()
+    })
+  })
+
+  // DF976: a scroller's `scroll` event comes a frame after it scrolled
+  describe('a scroll (DF976)', () => {
+    const open = async () => {
+      const { user } = renderUi(
+        <div data-testid="scroller">
+          <Tooltip content="Stepdown: 1.5 mm per pass" hoverable>
+            <span tabIndex={0}>Stepdown</span>
+          </Tooltip>
+        </div>,
+      )
+      const scroller = screen.getByTestId('scroller')
+      scroller.scrollTop = 12
+      await user.tab()
+      expect(screen.getByRole('tooltip')).toBeInTheDocument()
+      return scroller
+    }
+
+    it('from before it opened does not close it', async () => {
+      const scroller = await open()
+      fireEvent.scroll(scroller)
+      expect(screen.getByRole('tooltip')).toBeInTheDocument()
+    })
+
+    it('of the trigger after it opened closes it', async () => {
+      const scroller = await open()
+      fireEvent.scroll(scroller)
+      scroller.scrollTop = 40
+      fireEvent.scroll(scroller)
+      await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
     })
   })
 })

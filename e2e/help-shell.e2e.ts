@@ -66,6 +66,71 @@ test('HL7: a Settings row explains itself behind its (i), with More › to its a
   await expect(dialog).toBeVisible()
 })
 
+test('DF976: a tip opened right after a scroll stays open, by click and by keyboard @shell', async ({
+  dfyom,
+}) => {
+  test.setTimeout(90_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.getByRole('button', { name: 'Settings' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Settings' })
+  await expect(dialog.getByRole('radio', { checked: true }).first()).toBeFocused()
+  const scroller = dialog.locator('[data-dialog-scroll]')
+  const info = dialog.getByRole('button', { name: 'About Snap grid' })
+  /** Resolves once the scroller's next scroll event was dispatched and React drew its outcome. */
+  const watchScroll = () =>
+    scroller.evaluate((el) => {
+      const w = globalThis as unknown as {
+        scrolled: Promise<void>
+        requestAnimationFrame(f: () => void): void
+      }
+      w.scrolled = new Promise((done) => {
+        el.addEventListener(
+          'scroll',
+          () => w.requestAnimationFrame(() => w.requestAnimationFrame(() => done())),
+          { once: true },
+        )
+      })
+    })
+  const scrolled = () =>
+    page.evaluate(() => (globalThis as unknown as { scrolled: Promise<void> }).scrolled)
+
+  // scroll and click in one task: the scroll's event comes after the tip opened
+  await watchScroll()
+  await info.evaluate((el) => {
+    const box = el.closest('[data-dialog-scroll]')
+    if (box === null) throw new Error('no scroller')
+    box.scrollTop += 12
+    ;(el as unknown as { click(): void }).click()
+  })
+  await scrolled()
+  await expect(info).toHaveAttribute('data-open', 'true')
+
+  // a scroll after it opened still closes it
+  await scroller.evaluate((el) => {
+    el.scrollTop += 12
+  })
+  await expect(info).not.toHaveAttribute('data-open')
+
+  // Shift+Tab back onto the (i) above the visible part: the focus scrolls it into view
+  await info.focus()
+  await page.keyboard.press('Tab')
+  await expect(info).not.toBeFocused()
+  await watchScroll()
+  await scroller.evaluate((el) => {
+    el.scrollTop = el.scrollHeight
+  })
+  await scrolled()
+  await expect(info).not.toBeInViewport()
+  await watchScroll()
+  await page.keyboard.press('Shift+Tab')
+  await scrolled()
+  await expect(info).toBeFocused()
+  await expect(info).toBeInViewport()
+  await expect(info).toHaveAttribute('data-open', 'true')
+})
+
 test('HL7: a name cut short shows in full in the shared tooltip, on hover and keyboard focus @shell', async ({
   dfyom,
 }) => {
