@@ -11,6 +11,7 @@
  * docs/modes/design-llm-first.md#rule-as-built-d4-slice-lf3
  */
 import { chamferRecess, toGeometryInput } from '../design/geometry-input'
+import { alreadyCutOperations } from '../design/already-cut'
 import { chamferEdgeKind, type Operation } from '../design/operation'
 import { SurfaceTable } from '../design/surfaces'
 import type { ChamferRecess } from '../geometry/chamfer-recess'
@@ -21,12 +22,14 @@ import { isWallChamfer, type OperationGeometry, type PartGeometryInput } from '.
 import { truthStackSource, type TruthBefore } from '../stock/region-stack'
 import { faceWaste, type FaceWaste } from '../geometry/waste'
 import {
-  beforeSkin,
+  beforeStaying,
   materialBands,
   skinsGone,
   tabLifts,
+  tabsGone,
   throughDepths,
   withThroughDepths,
+  type TabsGone,
   type MaterialCover,
 } from '../geometry/through-depth'
 import { asCutRemovals, asCutTops } from './as-cut'
@@ -34,6 +37,11 @@ import { regionStackFlag } from './flags'
 import type { LoadedPlan } from './plan'
 import type { ChamferRecesses } from './strategy'
 import { tipRoomsOf, type TipRooms } from './tip-room'
+
+/** Tabs another setup cuts away, and the setups (indices) in which that lets them go. */
+export interface PlanTabsGone extends TabsGone {
+  readonly setups: readonly number[]
+}
 
 interface Derived {
   /** The part's operations in their face frames, by id (`planGeometry`). */
@@ -43,6 +51,8 @@ interface Derived {
   readonly lifts: ReadonlyMap<string, number>
   /** DF964: what is left at the skins that have no room (`planSkinsGone`). */
   readonly skinsGone: ReadonlyMap<string, number>
+  /** DF971: the tabs another setup cuts away (`planTabsGone`). */
+  readonly tabsGone: ReadonlyMap<string, PlanTabsGone>
   readonly bands: ReadonlyMap<string, MaterialCover>
   readonly waste: (direction: Direction) => FaceWaste | undefined
   readonly recesses: ChamferRecesses
@@ -107,6 +117,7 @@ function derived(plan: LoadedPlan, port: Region2dPort | undefined, truth?: Truth
       through: new Map(),
       lifts: new Map(),
       skinsGone: new Map(),
+      tabsGone: new Map(),
       bands: new Map(),
       waste: () => undefined,
       recesses: new Map(),
@@ -141,18 +152,25 @@ function derived(plan: LoadedPlan, port: Region2dPort | undefined, truth?: Truth
               })
       const before = earlier(setupOf)
       const through = visible(throughDepths(ops, input.stock, port, before, asCut))
-      // DF964: a skin no skin pass of the plan cuts stays through every setup
+      // DF964, DF971: tabs, and a skin no skin pass of the plan cuts, stay through every setup
       const cutSkins = new Set(
         plan.part.operations.flatMap((o) =>
           o.kind === 'profile' && o.skinOf !== undefined ? [o.skinOf] : [],
         ),
       )
-      const skinBefore = beforeSkin(
-        before,
-        (op) => op.kind === 'profile' && op.skin !== undefined && !cutSkins.has(op.id),
+      // DF971: what is already cut went before anything that is not, wherever its setup stands
+      const cut = alreadyCutOperations(plan.dto.design.part)
+      const stayingBefore = beforeStaying(
+        (a, b) =>
+          before(a, b) ||
+          (cut.has(a.id) &&
+            !cut.has(b.id) &&
+            setupOf.has(a.id) &&
+            setupOf.get(a.id) !== setupOf.get(b.id)),
+        (op) => op.kind === 'profile' && (op.skin === undefined || !cutSkins.has(op.id)),
         (a, b) => setupOf.has(a.id) && setupOf.has(b.id),
       )
-      const lifts = visible(tabLifts(ops, input.stock, port, through, skinBefore, asCut))
+      const lifts = visible(tabLifts(ops, input.stock, port, through, stayingBefore, asCut))
       // DF964: a skin's top in this plan's setup order, as its toolpath leaves it
       const planned = withThroughDepths(input.operations, through, lifts)
       const cuts = [...planned, ...removals.map((r) => r.geometry)]
@@ -166,7 +184,17 @@ function derived(plan: LoadedPlan, port: Region2dPort | undefined, truth?: Truth
         geometry: new Map(input.operations.map((o) => [o.id, o])),
         through,
         lifts,
-        skinsGone: visible(skinsGone(ops, input.stock, port, skinBefore, asCut)),
+        tabsGone: new Map(
+          [...visible(tabsGone(ops, input.stock, port, through, lifts, stayingBefore, asCut))].map(
+            ([id, g]) => {
+              const own = setupOf.get(id) ?? 0
+              // the setup each clearing lets the tab go in: the later of the two
+              const at = (by: string) => (cut.has(by) ? own : Math.max(own, setupOf.get(by) ?? own))
+              return [id, { ...g, setups: [...new Set(g.by.map(at))] }]
+            },
+          ),
+        ),
+        skinsGone: visible(skinsGone(ops, input.stock, port, stayingBefore, asCut)),
         // openings count from the next setup on (the slug may still sit in its slot in its own)
         bands,
         recesses: recessesOf(plan, input, earlier(indexOf)),
@@ -290,6 +318,14 @@ export function planGeometry(
  */
 export function planSkinsGone(plan: LoadedPlan, port?: Region2dPort): ReadonlyMap<string, number> {
   return derived(plan, port).skinsGone
+}
+
+/** DF971: the tabs another setup cuts away, by design operation id (`tabsGone`). */
+export function planTabsGone(
+  plan: LoadedPlan,
+  port?: Region2dPort,
+): ReadonlyMap<string, PlanTabsGone> {
+  return derived(plan, port).tabsGone
 }
 
 /**

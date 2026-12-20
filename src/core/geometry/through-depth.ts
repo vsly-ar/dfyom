@@ -412,15 +412,15 @@ function skinRoot(op: Profile, stock: StockGeometry, port: Region2dPort): Region
 
 /**
  * DF953: how far (mm) the bottom at the tabs of every tabbed through profile lies above the level
- * its slot is cut to (`through`: its `throughDepths`, else the stock extent), where an earlier setup
+ * its slot is cut to (`through`: its `throughDepths`, else the stock extent), where another setup
  * cleared it from the opposite face: a facing inside the part frame leaves the waste beside it
  * standing on the raw bottom, so the slot still cuts the whole stock, but the tabs join a part
  * whose bottom is higher. The highest of the profile's tabs counts for all of them (one tab top per
  * profile). A clearing that leaves no room for the tab below the stock face does not count (it
- * cuts the tab away, `dfm.retainedRemoved`). Profiles without a lift are left out.
+ * cuts the tab away: `tabsGone`). Profiles without a lift are left out.
  * DF964: an onion skin's lift too, from the bottom anywhere under its slot or at its part's wall, so
- * the skin is nowhere thinner than set (thicker where the bottom is lower). `before` for it:
- * `beforeSkin`.
+ * the skin is nowhere thinner than set (thicker where the bottom is lower). `before` for
+ * both: `beforeStaying`.
  */
 export function tabLifts(
   ops: readonly OperationGeometry[],
@@ -431,8 +431,6 @@ export function tabLifts(
   asCut?: ReadonlySet<string>,
 ): Map<string, number> {
   const out = new Map<string, number>()
-  // without the port only whole facings count, and the through depth has those
-  if (port === undefined) return out
   ops = ops.filter(onAxisFace)
   for (const op of ops) {
     // a held skin's profile is blind, one with a skin pass is through
@@ -450,27 +448,100 @@ export function tabLifts(
       before,
       undefined,
       asCut,
-    ).filter(
-      (c) =>
-        extent - c.bottom >
-        // less over a skin is `skinsGone`'s: any cut that leaves it whole is right
-        thickness + (op.skin === undefined ? MIN_THROUGH : EPSILON),
     )
+      // less is `tabsGone`'s or `skinsGone`'s: any cut that leaves the hold whole is right
+      .filter((c) => extent - c.bottom > thickness + EPSILON)
     if (clears.length === 0) continue
-    const held = op.skin === undefined ? tabRoots(op, stock, port) : skinRoot(op, stock, port)
-    const bottom = Math.max(0, ...held.map((r) => stackTouchedDepth(clears, r, port)))
+    const bottom =
+      port === undefined
+        ? // only whole facings count
+          op.skin === undefined && !hasTabs(op)
+          ? 0
+          : stackClearedDepth(clears, () => undefined, port)
+        : Math.max(
+            0,
+            ...(op.skin === undefined ? tabRoots : skinRoot)(op, stock, port).map((r) =>
+              stackTouchedDepth(clears, r, port),
+            ),
+          )
     const lift = bottom - (extent - (through.get(op.id) ?? extent))
     if (lift > EPSILON) out.set(op.id, lift)
   }
   return out
 }
 
+const hasTabs = (op: Profile): boolean => op.tabs.count > 0 || (op.tabs.positions?.length ?? 0) > 0
+
+/** What `tabsGone` finds at a profile's tabs. */
+export interface TabsGone {
+  /** The least material (mm) left at a tab. */
+  readonly left: number
+  /** Of it, what the profile leaves as the tab (mm); 0: it is cut off. */
+  readonly holds: number
+  /** The tabs it happens to, of the profile's `count`. */
+  readonly tabs: number
+  readonly count: number
+  /** The clearings that leave so little (operation ids). */
+  readonly by: readonly string[]
+}
+
 /**
- * DF964: the clearings a skin is measured from. One that stays after the run (`stays`) keeps its
- * thickness only when the later setups' count as well (`placed`: in the plan at all); one a skin
- * pass cuts is gone by then.
+ * DF971: the tabbed through profiles with a tab where the opposite clearings leave no more than its
+ * thickness, so it ends thinner than set or cut off. Not where the slot's own bottom (`through`) is
+ * that high: the tab then keeps all that is left (`dfm.tabsThick`). `lifts`: `tabLifts`.
  */
-export const beforeSkin =
+export function tabsGone(
+  ops: readonly OperationGeometry[],
+  stock: StockGeometry,
+  port: Region2dPort | undefined,
+  through: ReadonlyMap<string, number>,
+  lifts: ReadonlyMap<string, number>,
+  before: RunsBefore,
+  asCut?: ReadonlySet<string>,
+): Map<string, TabsGone> {
+  const out = new Map<string, TabsGone>()
+  ops = ops.filter(onAxisFace)
+  for (const op of ops) {
+    if (!isThroughGeometry(op) || op.skin !== undefined || !hasTabs(op)) continue
+    const { thickness } = op.tabs
+    const direction = op.direction ?? '+z'
+    const extent = localStock(direction, stock).thickness
+    const from = OPPOSITE[direction]
+    const clears = clearsOf(ops, from, direction, op, stock, port, before, undefined, asCut)
+    const deep = clears.filter((c) => extent - c.bottom <= thickness + EPSILON)
+    if (deep.length === 0) continue
+    const rest = clears.filter((c) => !deep.includes(c))
+    // the deepest level each tab is cleared to
+    const reach = (layers: RegionLayer[]): number[] =>
+      port === undefined
+        ? [stackClearedDepth(layers, () => undefined, port)]
+        : tabRoots(op, stock, port).map((r) => stackTouchedDepth(layers, r, port))
+    const all = reach(clears)
+    const tabTop = thickness + (lifts.get(op.id) ?? 0) - (through.get(op.id) ?? extent)
+    const gone = all.filter(
+      (b) => extent - b <= thickness + EPSILON && tabTop + extent - b < thickness - EPSILON,
+    )
+    if (gone.length === 0) continue
+    const left = extent - Math.max(...gone)
+    out.set(op.id, {
+      left: left < MIN_THROUGH ? 0 : left,
+      holds: Math.max(0, tabTop + left),
+      tabs: gone.length,
+      count: all.length,
+      by: deep
+        .filter((d) => reach([...rest, d]).some((b) => b >= d.bottom - EPSILON))
+        .map((d) => d.id),
+    })
+  }
+  return out
+}
+
+/**
+ * DF964, DF971: the clearings tabs and skins are measured from. What stays after the run (`stays`:
+ * tabs, a skin no pass cuts) keeps its thickness only when the later setups' count as well
+ * (`placed`: in the plan at all); a skin its skin pass cuts is gone by then.
+ */
+export const beforeStaying =
   (
     before: RunsBefore,
     stays: (op: OperationGeometry) => boolean,
@@ -479,8 +550,11 @@ export const beforeSkin =
   (a, b) =>
     stays(b) ? placed(a, b) : before(a, b)
 
-/** The design's reading: its default setup order, a skin without a skin pass staying. */
-export const defaultBeforeSkin: RunsBefore = beforeSkin(defaultRunsBefore, isHeld)
+/** The design's reading: its default setup order; tabs and a skin without a skin pass stay. */
+export const defaultBeforeStaying: RunsBefore = beforeStaying(
+  defaultRunsBefore,
+  (op) => op.kind === 'profile' && (op.skin === undefined || isHeld(op)),
+)
 
 /**
  * DF964: the least material (mm) the opposite clearings leave at the slot or the part's wall of every

@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, launchApp, selectDockTab, test } from './app.fixture'
+import { expect, jogAndWait, launchApp, selectDockTab, test } from './app.fixture'
 
 const SHOTS = process.env['DFYOM_RV78_SHOTS']
 
@@ -95,9 +95,7 @@ async function runTest(scatter: string | undefined, shotName: string | undefined
     await navigator.getByRole('button', { name: 'Home' }).click()
     await expect(machine.getByText('Idle')).toBeVisible()
     // above the target: the virtual operator lays the Z plate 5 mm under the start
-    expect((await call(page, 'run.machine.jog', { to: [-300, -200, -20], feed: 5000 })).ok).toBe(
-      true,
-    )
+    await jogAndWait(page, { to: [-300, -200, -20], feed: 5000 })
     await expect(machine.getByText('Idle')).toBeVisible()
 
     // DF215: in the navigator's Calibration tab

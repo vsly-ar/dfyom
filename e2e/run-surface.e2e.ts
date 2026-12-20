@@ -9,7 +9,7 @@
 import type { Page } from '@playwright/test'
 import type { RunStatus } from '../src/core/run/service'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, test, zeroXyz } from './app.fixture'
+import { expect, jogAndWait, test, zeroXyz } from './app.fixture'
 import { chooseCut } from './run-start'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
@@ -111,11 +111,11 @@ test('run: map the stock surface, follow it, run to the end (RV10) @run', async 
   await bridgeCall(page, 'run.connection.open', { target: 'virtual', machineId, timeScale: 'max' })
   await navigator.getByRole('button', { name: 'Home' }).click()
   await expect(machine.getByText('Idle')).toBeVisible()
-  await bridgeCall(page, 'run.machine.jog', { to: [-500, -400, -60], feed: 5000 })
+  await jogAndWait(page, { to: [-500, -400, -60], feed: 5000 })
   await expect(machine.getByText('Idle')).toBeVisible()
   // Z0 on the stock top here (the virtual top lies at G54 Z), then up above the first point
   await zeroXyz(page)
-  await bridgeCall(page, 'run.machine.jog', { to: [-495, -395, -55], feed: 5000 })
+  await jogAndWait(page, { to: [-495, -395, -55], feed: 5000 })
   await expect(machine.getByText('Idle')).toBeVisible()
   const plain = await bridgeCall<{ program: { lines: string[] } }>(page, 'run.job.check', {
     planId,

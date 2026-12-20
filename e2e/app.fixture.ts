@@ -511,12 +511,16 @@ export async function zeroXyz(page: Page): Promise<void> {
 }
 
 /**
- * The homed virtual machine to where the Run flows set their work zero: 400 mm X− and Y−, then
- * 50 mm Z−, as eight 100 mm and five 10 mm jog-pad clicks did, as two jogs through the bridge
- * (DF437: thirteen clicks, each waiting for Idle, cost 15–25 s a test on a software renderer; the
- * jog pad has its own tests, run-jog and run-manual). Waits for Idle after each.
+ * Jogs the idle machine `to` a machine position (or `by` a step) through the bridge and waits until
+ * it is there and Idle. "Idle" on screen alone does not say so: the jog replies once GRBL took it,
+ * before the machine moved, so the next command met state Jog (hardening DF975).
  */
-export async function jogToStart(page: Page): Promise<void> {
+export async function jogAndWait(
+  page: Page,
+  jog: ({ readonly to: readonly number[] } | { readonly by: readonly number[] }) & {
+    readonly feed: number
+  },
+): Promise<void> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
   const call = (name: string, args: object) =>
     page.evaluate(
@@ -532,22 +536,29 @@ export async function jogToStart(page: Page): Promise<void> {
     )
   type Status = { state: string; mpos: number[] }
   const status = async () => (await call('run.status.get', {})).value as Status
-  for (const by of [
-    [-400, -400, 0],
-    [0, 0, -50],
-  ]) {
-    const from = (await status()).mpos
-    const to = from.map((v, i) => v + by[i]!)
-    const r = await call('run.machine.jog', { by, feed: 3000 })
-    expect(r.ok, `run.machine.jog ${JSON.stringify(r)}`).toBe(true)
-    // there and Idle: the reply comes once GRBL took the jog, before it moved
-    await expect
-      .poll(async () => {
+  const to = 'to' in jog ? jog.to : (await status()).mpos.map((v, i) => v + jog.by[i]!)
+  const r = await call('run.machine.jog', jog)
+  expect(r.ok, `run.machine.jog ${JSON.stringify(r)}`).toBe(true)
+  await expect
+    .poll(
+      async () => {
         const s = await status()
         return s.state === 'Idle' && s.mpos.every((v, i) => Math.abs(v - to[i]!) < 0.01)
-      })
-      .toBe(true)
-  }
+      },
+      { timeout: 30_000 },
+    )
+    .toBe(true)
+}
+
+/**
+ * The homed virtual machine to where the Run flows set their work zero: 400 mm X− and Y−, then
+ * 50 mm Z−, as eight 100 mm and five 10 mm jog-pad clicks did, as two jogs through the bridge
+ * (DF437: thirteen clicks, each waiting for Idle, cost 15–25 s a test on a software renderer; the
+ * jog pad has its own tests, run-jog and run-manual).
+ */
+export async function jogToStart(page: Page): Promise<void> {
+  await jogAndWait(page, { by: [-400, -400, 0], feed: 3000 })
+  await jogAndWait(page, { by: [0, 0, -50], feed: 3000 })
 }
 
 /**

@@ -11,7 +11,7 @@
 import type { Page } from '@playwright/test'
 import type { RunStatus } from '../src/core/run/service'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, launchApp, selectDockTab, test, zeroXyz } from './app.fixture'
+import { expect, jogAndWait, launchApp, selectDockTab, test, zeroXyz } from './app.fixture'
 import { chooseCut } from './run-start'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
@@ -179,7 +179,7 @@ test('run: map the bed, relaunch, compensate a thin sheet with it (RV11) @run', 
     const planId = await sheetPlan(page2, lib)
     const { navigator, inspector, machine } = await connectAndHome(page2)
     await expect((await settingsTab(page2)).getByText(/5 × 4, range/)).toBeVisible()
-    await bridgeCall(page2, 'run.machine.jog', { to: [-500, -400, -60], feed: 5000 })
+    await jogAndWait(page2, { to: [-500, -400, -60], feed: 5000 })
     await expect(machine.getByText('Idle')).toBeVisible()
     await zeroXyz(page2)
     const plain = await bridgeCall<{ program: { lines: string[] } }>(page2, 'run.job.check', {
