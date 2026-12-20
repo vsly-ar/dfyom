@@ -238,12 +238,13 @@ test('setup inspector: a clamp under the holder decides a run’s stickout; the 
     planId,
   })
   const top = plan.setups.find((s) => s.name === 'Top')!
-  // a 25 mm toe clamp at the front, 13 mm from the wide pocket’s wall pass
+  // a toe clamp at the front, 13 mm from the wide pocket’s wall pass, tall enough (32 mm) to need
+  // more than the 21 mm the tool goes out at least, and less than its max of 32 mm
   await call('plan.workholding.set', {
     planId,
     setupId: top.id,
     items: [
-      { kind: 'toeClamp', edge: 'vMin', at: '65', width: '28', grip: '10', reach: '18', top: '25' },
+      { kind: 'toeClamp', edge: 'vMin', at: '65', width: '28', grip: '10', reach: '18', top: '32' },
     ],
   })
 

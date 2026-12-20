@@ -299,8 +299,9 @@ test('exit criteria through the UI: design, plan, export, run, save, close and r
   await inspector.getByRole('button', { name: 'Start run' }).click()
   const preflight = page.getByRole('dialog', { name: 'Start run?' })
   await expect(preflight.getByText('Shapeoko')).toBeVisible()
+  // DF945: the first tool with the stickout to set before Start
   await expect(preflight.getByRole('listitem')).toHaveText([
-    'Flat 6',
+    'Flat 6 · stickout 26 mm',
     'Drill 6',
     'Bull 6',
     'Flat 6',
