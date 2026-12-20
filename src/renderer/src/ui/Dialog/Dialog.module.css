@@ -80,6 +80,13 @@
   padding: 14px 16px 6px;
 }
 
+/* DF989: the window's own button (minimize) at the row's end */
+.headEnd {
+  flex: none;
+  margin-inline-start: auto;
+  margin-block: -4px;
+}
+
 .head > .title {
   padding: 0;
   min-width: 0;

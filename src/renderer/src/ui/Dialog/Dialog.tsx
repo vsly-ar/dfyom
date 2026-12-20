@@ -19,6 +19,8 @@ import {
 import { ApplyScope, MODAL_ATTR } from '../ApplyButton/ApplyScope'
 import type { HelpTip } from '../info/help-tip'
 import { Info } from '../info/Info'
+import { Icon } from '../icons/Icon'
+import { IconButton } from '../IconButton/IconButton'
 import { usePortalContainer } from '../UiProvider/UiProvider'
 import styles from './Dialog.module.css'
 import { useFocusMoveGuard } from './focus-guard'
@@ -70,18 +72,22 @@ export function DialogTagProvider({
 export function DialogHead({
   title,
   info,
+  end,
 }: {
   title: ReactElement
   info?: ReactNode
+  /** At the row's end: the window's own button (DF989: minimize). */
+  end?: ReactNode
 }): React.JSX.Element {
   const tag = useContext(DialogTagContext)
   const noTag = tag === undefined || tag === null || tag === false
-  if (noTag && info === undefined) return title
+  if (noTag && info === undefined && end === undefined) return title
   return (
     <div className={styles['head']}>
       {title}
       {info}
       {noTag ? null : tag}
+      {end === undefined ? null : <span className={styles['headEnd']}>{end}</span>}
     </div>
   )
 }
@@ -138,6 +144,11 @@ export interface DialogProps {
    * keys (Space: Z+) jog instead of pressing a focused control. Default `'first'`.
    */
   initialFocus?: 'first' | 'dialog'
+  /**
+   * DF989: a dialog the run waits in closes to a `MinimizedPanel` its owner shows: a Minimize button
+   * in the title row (`line`: what the wait does meanwhile); Escape does the same.
+   */
+  minimize?: { readonly label: string; readonly line: string; readonly onMinimize: () => void }
 }
 
 /** Keyboard-reachable elements, in document order (Radix's own first-focus choice, roughly). */
@@ -184,6 +195,7 @@ export function Dialog({
   placement = 'center',
   primaryKey = true,
   initialFocus = 'first',
+  minimize,
 }: DialogProps): React.JSX.Element {
   const container = usePortalContainer()
   const [isOpen, setOpen] = useOpenState(open, defaultOpen, onOpenChange)
@@ -247,6 +259,17 @@ export function Dialog({
                       {{ what: description, more: about.more }}
                     </Info>
                   ) : undefined
+                }
+                end={
+                  minimize === undefined ? undefined : (
+                    <IconButton
+                      label={minimize.label}
+                      line={minimize.line}
+                      shortcut="Esc"
+                      icon={<Icon name="minimize" />}
+                      onClick={minimize.onMinimize}
+                    />
+                  )
                 }
               />
               {description !== undefined && !inInfo && hideDescription ? (

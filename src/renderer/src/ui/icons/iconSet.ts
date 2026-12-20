@@ -1195,6 +1195,8 @@ export const ICON_SET = {
     src: 'redraw',
     parts: [{ d: 'M2.5 4h11M6 4V2.5h4V4M3.8 4l.7 9.5h7l.7-9.5M6.6 6.8v4M9.4 6.8v4' }],
   },
+  // DF989: a window made small (the waiting run dialogs)
+  minimize: { label: 'Minimize', group: 'action', src: 'redraw', parts: [{ d: 'M3.5 11.5h9' }] },
   close: { label: 'Close', group: 'action', src: 'redraw', parts: [{ d: 'M4 4l8 8M12 4l-8 8' }] },
   check: { label: 'Done', group: 'action', src: 'redraw', parts: [{ d: 'M3 8.5l3.2 3.2L13 4.8' }] },
   'check-all': {

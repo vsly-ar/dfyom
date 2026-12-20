@@ -5,7 +5,8 @@
 // the tool-change dialog, never while typing in its fields. Hardening DF634 (UX audit 2026-12-12
 // M8): at 1280 × 800 the jog step row (its Custom field) fits the dialog's jog column; DF673:
 // Shift and Space jog Z with the focus on the dialog; DF674: Enter does not continue while Z is
-// not set for the new tool; DF972: the inspector's Tools group lists both tools; with
+// not set for the new tool; DF972: the inspector's Tools group lists both tools; DF989: the
+// dialog minimized to its panel and opened again; with
 // DFYOM_SHOTS=<dir> both go to <dir>/{toolchange-dialog,run-tools-{closed,open,marked}}-{light,dark}.png.
 // Windows stay hidden (fixture).
 // Docs: docs/architecture/grbl.md#tool-change-position-hardening-df166
@@ -256,6 +257,23 @@ test('run: a tool change waits at the machine tool-change Z and says so (DF169) 
     await page.keyboard.press('Enter')
     await page.waitForTimeout(300)
     await expect(change).toBeVisible()
+    // DF989: minimized, a small panel names the wait in every mode; the run stays paused
+    await change.getByRole('button', { name: 'Minimize' }).click()
+    await expect(change).toHaveCount(0)
+    const small = page.getByRole('group', { name: /^Tool change \d+$/ })
+    await expect(small).toContainText('Chamfer 6')
+    await expect(small.getByRole('button', { name: 'Show instructions' })).toBeFocused()
+    await shot(page, 'minimized-run')
+    await page.getByRole('radio', { name: 'Design' }).click()
+    await expect(small).toBeVisible()
+    await page.keyboard.press('Control+Enter')
+    await page.waitForTimeout(300)
+    expect((await bridgeCall<{ job?: { phase: string } }>(page, 'run.status.get')).job?.phase).toBe(
+      'toolChange',
+    )
+    await shot(page, 'minimized-design')
+    await small.getByRole('button', { name: 'Show instructions' }).click()
+    await expect(small).toHaveCount(0)
     await change.getByRole('button', { name: 'Continue' }).click()
     await expect(page.getByText(/^Run complete: \d+ lines in/)).toBeVisible({ timeout: 120_000 })
     await navigator.getByRole('button', { name: 'Stop simulation' }).click()

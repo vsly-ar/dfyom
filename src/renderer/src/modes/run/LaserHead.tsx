@@ -22,6 +22,7 @@ import {
   ErrorMessage,
   Field,
   FieldInput,
+  focusMinimized,
   Icon,
   LabelInfo,
   StatusChip,
@@ -37,6 +38,7 @@ import {
   type RunGates,
 } from './machine-state'
 import { useRun, useRunStore, type LaserFactsView, type PreflightCheck } from './run-store'
+import { MinimizedWait, minimizeTo } from './MinimizedWait'
 import { RunDialogFooter } from './RunStop'
 import styles from './Run.module.css'
 
@@ -81,18 +83,20 @@ export function HeadChangeDialog({
   const toLaser = change.to === 'laser'
   const switching = change.stage === 'switching' || busy
   const asked = change.powerCheck
-  return (
+  const title = m.title(change.n, headOf(change))
+  const dialog = (
     <Dialog
       open={open}
+      minimize={minimizeTo(onLater)}
+      onCloseAutoFocus={focusMinimized}
       primaryKey={false}
       initialFocus="dialog"
       onOpenChange={(o) => (o ? onOpen() : onLater())}
-      title={m.title(change.n, headOf(change))}
+      title={title}
       description={m.description}
       about={{ label: m.info, more: { article: 'laser-head', anchor: 'in-run' } }}
       footer={
         <RunDialogFooter>
-          <Button onClick={onLater}>{runMessages.toolChange.later}</Button>
           <Button
             variant="primary"
             icon={<Icon name="run" />}
@@ -134,6 +138,12 @@ export function HeadChangeDialog({
         {error === undefined || !tried ? null : <ErrorMessage error={error} />}
       </div>
     </Dialog>
+  )
+  return (
+    <>
+      {open ? null : <MinimizedWait title={title} onOpen={onOpen} />}
+      {dialog}
+    </>
   )
 }
 
@@ -187,7 +197,7 @@ export function LaserStepsDialog({
     setTried(true)
     void store.getState().measureLaser(part)
   }
-  /** Close while it fires ends the run: the beam never stays on behind a closed dialog. */
+  /** Minimize while it fires ends the run: the beam never stays on behind a closed dialog. */
   const leave = () => {
     if (running === 'testFire') void store.getState().stop()
     onLater()
@@ -198,19 +208,24 @@ export function LaserStepsDialog({
     </Button>
   )
   const shift = steps?.focusShift
-  return (
+  const title = m.title(change.n, headOf(change))
+  const dialog = (
     <Dialog
       open={open}
+      minimize={minimizeTo(
+        leave,
+        running === 'testFire' ? runMessages.waitPanel.endsRun : runMessages.waitPanel.staysPaused,
+      )}
+      onCloseAutoFocus={focusMinimized}
       primaryKey={false}
       initialFocus="dialog"
       // while it fires a click beside it leaves it open; Esc is the toolbar's Stop, which ends the run
       onOpenChange={(o) => (o ? onOpen() : running === 'testFire' ? undefined : onLater())}
-      title={m.title(change.n, headOf(change))}
+      title={title}
       description={test === undefined ? m.startDescription : m.testDescription}
       about={{ label: m.info, more: { article: 'laser-head', anchor: 'in-run' } }}
       footer={
         <RunDialogFooter>
-          <Button onClick={leave}>{runMessages.toolChange.later}</Button>
           <Button
             variant="primary"
             icon={<Icon name="run" />}
@@ -320,6 +335,12 @@ export function LaserStepsDialog({
         {refused === undefined || !tried ? null : <ErrorMessage error={refused} />}
       </div>
     </Dialog>
+  )
+  return (
+    <>
+      {open ? null : <MinimizedWait title={title} onOpen={onOpen} />}
+      {dialog}
+    </>
   )
 }
 

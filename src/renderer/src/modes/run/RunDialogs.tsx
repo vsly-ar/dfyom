@@ -23,6 +23,7 @@ import {
   Dialog,
   DialogClose,
   ErrorMessage,
+  focusMinimized,
   LabelInfo,
   Select,
   TruncatedText,
@@ -71,6 +72,7 @@ import { TouchOffButton } from './TouchOffButton'
 import { guardActive } from './run-guard'
 import { guardToolLabel } from './run-workholding'
 import { useFirstTool, useRunWorkholding } from './useRunWorkholding'
+import { MinimizedWait, minimizeTo } from './MinimizedWait'
 import { RunDialogFooter } from './RunStop'
 import { SetupChangeDialog } from './SetupChangeDialog'
 import { ChangeLayout, StepCards } from './ChangeLayout'
@@ -978,6 +980,7 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
   if (key === undefined || job === undefined) return null
   const open = dismissed !== key
   const later = () => a.dismissWait(key)
+  const reopen = () => a.dismissWait(undefined)
   const continuing = pending.includes('run.job.continue')
   const gates = runGates(status, { planChosen: true })
   const air = job.airPass !== undefined
@@ -1000,21 +1003,22 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
       tc.raisedTo === undefined
         ? undefined
         : `${withMinus(formatLength(tc.raisedTo, units))} ${runMessages.dro.units[units]}`
-    return (
-      // DF635 (UX audit 2026-12-12 L2): the description behind the title's (i); the cards say it
+    const title = air ? runMessages.airPass.toolChange(tc.n) : m.title(tc.n)
+    // DF635 (UX audit 2026-12-12 L2): the description behind the title's (i); the cards say it
+    const dialog = (
       <Dialog
         open={open}
+        minimize={minimizeTo(later)}
+        onCloseAutoFocus={focusMinimized}
         size="xl"
         primaryKey={zUnset ? false : 'armed'}
         initialFocus="dialog"
-        onOpenChange={(o) => (o ? a.dismissWait(undefined) : later())}
-        title={air ? runMessages.airPass.toolChange(tc.n) : m.title(tc.n)}
+        onOpenChange={(o) => (o ? reopen() : later())}
+        title={title}
         description={m.description(tc.name)}
         about={{ label: m.info, more: { article: 'tool-change' } }}
         footer={
           <RunDialogFooter>
-            {/* DF206: outlined, so Continue never reads as the way out */}
-            <Button onClick={later}>{m.later}</Button>
             {/* docs/modes/run-air-pass.md#keep-this-tool-ap2 */}
             {job.mayKeepTool === true ? (
               <Tooltip content={runMessages.airPass.keepToolHint}>
@@ -1112,6 +1116,12 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
         </ChangeLayout>
       </Dialog>
     )
+    return (
+      <>
+        {open ? null : <MinimizedWait title={title} detail={tc.name} onOpen={reopen} />}
+        {dialog}
+      </>
+    )
   }
 
   if (job.phase === 'headChange' && job.headChange?.stage === 'laser')
@@ -1124,7 +1134,7 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
         gates={gates}
         units={units}
         onLater={later}
-        onOpen={() => a.dismissWait(undefined)}
+        onOpen={reopen}
       />
     )
   if (job.phase === 'headChange' && job.headChange)
@@ -1137,25 +1147,27 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
         busy={pending.includes('run.job.headChange')}
         error={refused}
         onLater={later}
-        onOpen={() => a.dismissWait(undefined)}
+        onOpen={reopen}
         onConfirm={(powerOff) => void a.changeHead(powerOff)}
       />
     )
 
   const m = runMessages.pause
   const message = pauseMessage(progress?.label)
-  return (
+  const title = m.title(job.pause ?? 0)
+  const dialog = (
     <Dialog
+      minimize={minimizeTo(later)}
+      onCloseAutoFocus={focusMinimized}
       // DF674: Enter continues, armed a moment after the pause opened it by itself
       primaryKey="armed"
       initialFocus="dialog"
       open={open}
-      onOpenChange={(o) => (o ? a.dismissWait(undefined) : later())}
-      title={m.title(job.pause ?? 0)}
+      onOpenChange={(o) => (o ? reopen() : later())}
+      title={title}
       description={m.description(message)}
       footer={
         <RunDialogFooter>
-          <Button onClick={later}>{m.later}</Button>
           <Button
             variant="primary"
             icon={<Icon name="run" />}
@@ -1170,6 +1182,12 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
       {/* the gCode term, for who wants it (DF46) */}
       <p className={styles['hint']}>{m.details}</p>
     </Dialog>
+  )
+  return (
+    <>
+      {open ? null : <MinimizedWait title={title} detail={message} onOpen={reopen} />}
+      {dialog}
+    </>
   )
 }
 
