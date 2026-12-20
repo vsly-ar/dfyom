@@ -8,7 +8,7 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { loadRegion2dSync } from '../../../../core/geometry/2d/cavalier'
-import { planSetup, type PlanSetup } from '../../../../core/plan/plan.fixture'
+import { addRoughPass, planSetup, type PlanSetup } from '../../../../core/plan/plan.fixture'
 import type { CallReply } from '../../../../shared/preload-api'
 import { App } from '../../App'
 import { createShell, ShellProvider } from '../../shell/ShellContext'
@@ -62,6 +62,7 @@ async function renderTop(
   opts: {
     zRefs?: boolean
     bridge?: (b: ReturnType<typeof createFakeBridge>, s: PlanSetup, planId: string) => void
+    plan?: (s: PlanSetup, planId: string) => Promise<void>
   } = {},
 ) {
   // DF69: Z references need the 2D regions (without them `zRefs` is empty: no "Z from")
@@ -69,6 +70,7 @@ async function renderTop(
   await s.run('design.facing.add', { partId: s.partId, on: 'stock.bottom', depth: '0.5' })
   await setup?.(s, '')
   const planId = await s.create({ machineLibraryItemId: s.machineId })
+  await opts.plan?.(s, planId)
   const bridge = createFakeBridge()
   bridge.bind(s.d)
   bridge.handle('plan.toolpath.get', () => ok({ toolpath, stale: false }))
@@ -289,6 +291,58 @@ describe('Tool changes (DF66)', () => {
     const again = await screen.findByRole('menu')
     await t.user.click(within(again).getByRole('menuitem', { name: /^Default/ }))
     await waitFor(() => expect(t.plan().setups[1]!.operations[1]!.zRef).toBeUndefined())
+  })
+
+  it('DF979: a pass’s own tool is a run with its change; it follows its operation', async () => {
+    const t = await renderTop(undefined, {
+      zRefs: true,
+      plan: async (s, planId) => {
+        const pocket = s
+          .plan(planId)
+          .setups[1]!.operations.find((o) => o.designOperationIds[0] === 'pocket1')!
+        const pass = await addRoughPass(s, planId, [pocket.id])
+        await s.run('plan.operation.update', {
+          planId,
+          planOperationId: pocket.id,
+          passes: [{ id: pass, tool: s.tools.flat6 }],
+        })
+      },
+    })
+    const pocket = t.top().operations.find((o) => o.designOperationIds[0] === 'pocket1')!
+    // Flat 6 · Drill 6 · Flat 4 · Flat 6 (the pocket's roughing) · Bull 6 (pocket) · Flat 6
+    await waitFor(() => expect(t.runs()).toHaveLength(6))
+    const rough = t.runs()[3]!
+    expect(rough).toHaveTextContent('Flat 6')
+    expect(rough).toHaveTextContent('Pocket 1 · Roughing')
+    expect(rough).toHaveTextContent('Moves with Pocket 1')
+    expect(rough).toHaveTextContent(/Stickout [\d.]+ mm/)
+    await waitFor(() => expect(rough).toHaveTextContent('1 min 5 s'))
+    expect(within(t.inspector()).getByRole('region', { name: 'Tools' })).toHaveTextContent(
+      '5 changes',
+    )
+    expect(within(t.inspector()).getByRole('region', { name: 'Overview' })).toHaveTextContent(
+      'About 7 min 35 s',
+    )
+    // no grip, no key, no tool or reference menu that could not work
+    expect(rough.querySelector('[data-reorder-grip]')).toBeNull()
+    expect(rough).not.toHaveAttribute('aria-keyshortcuts')
+    await waitFor(() => expect(rough).toHaveTextContent('Z from'))
+    expect(within(rough).queryByRole('button', { name: /^(Z from|Replace)/ })).toBeNull()
+    rough.focus()
+    await t.user.keyboard('{Alt>}{ArrowUp}{/Alt}')
+    expect(t.callsOf('plan.operation.move')).toEqual([])
+    // the pocket moves past its own roughing to the next place, the roughing comes along
+    t.runs()[4]!.focus()
+    await t.user.keyboard('{Alt>}{ArrowUp}{/Alt}')
+    await waitFor(() =>
+      expect(t.callsOf('plan.operation.move')).toEqual([
+        { planId: t.planId, planOperationId: pocket.id, count: 1, toIndex: 3 },
+      ]),
+    )
+    await waitFor(() => expect(t.runs()[2]).toHaveTextContent('Pocket 1 · Roughing'))
+    expect(document.activeElement).toBe(t.runs()[3])
+    expect(await screen.findByText('Moved Bull 6 to position 4 of 6.')).toBeInTheDocument()
+    await expectNoAxeViolations(t.inspector())
   })
 
   it('shows the list read-only outside draft and settled design', async () => {

@@ -1012,6 +1012,16 @@ export const planMessages = {
     carried: (setup: string) => `Stays in the spindle from ${setup}`,
     carriedHint: 'No tool change at the setup start: the tool is already in the spindle.',
     refused: (message: string) => `Not moved: ${message}`,
+    /** DF979: part of an operation, "Pocket 1 · Clearing, Walls". */
+    part: (operation: string, passes: readonly string[]) =>
+      passes.length === 0 ? operation : `${operation} · ${passes.join(', ')}`,
+    /** DF979: a run that has no place of its own in the operations' order; its (i). */
+    movesWith: (operations: readonly string[]) =>
+      operations.length === 0 ? 'Moves with its operations' : `Moves with ${operations.join(', ')}`,
+    movesWithHint:
+      'This run is a pass with its own tool, or part of an operation, so it has no place of its own in the operations. Move the operation under Operations, or the pass under Passes.',
+    /** A run dropped where only such a run lies between. */
+    staysWith: 'A pass stays with its operation',
     /** DF69: the tool run's Z reference surface (docs/modes/z-reference.md#ui). */
     zFrom: 'Z from',
     /** "Facing 1 floor · −0.5 mm" */

@@ -5,6 +5,7 @@
 // Doc: docs/modes/z-reference.md#implementation-notes-df69
 import { useEffect, useMemo, useState } from 'react'
 import type { PlanDTO, SetupDTO } from '../../../../core/plan/plan.dto'
+import { ownerPlanOperation } from '../../../../core/plan/passes/roughing'
 import type { UnitSystem } from '../../../../core/project/document'
 import { lengthSource } from '../../messages/dfm'
 import { planMessages } from '../../messages/plan'
@@ -82,7 +83,8 @@ export function useZRefOverlay({
         lengthSource(at[0], units),
         lengthSource(at[1], units),
       ),
-      draggable: allows(plan, 'plan.operation.update'),
+      // DF979: a pass's own tool run keeps the default reference (nothing stores another)
+      draggable: allows(plan, 'plan.operation.update') && ownerPlanOperation(run) === undefined,
       dragging: held !== null && held.run === run && held.dragging,
       onDrag(phase, point) {
         if (phase === 'cancel') return setHeld(null)

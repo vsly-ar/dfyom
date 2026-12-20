@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest'
 import { expectErrCode, expectOk } from '../../shared/testing/result'
 import { fail, Ok, type AppResult } from '../../shared/result'
 import { Warnings } from '../design/commands'
+import { addRoughPass, planSetup } from '../plan/plan.fixture'
 import { CLONES_QUERIES } from '../design/clones/commands'
 import { compact, ResultShaper, splitDetail, type ShaperSession, type View } from './shape'
 import type { SessionCallResult } from './session'
@@ -806,6 +807,55 @@ describe('plan.get', () => {
   })
 
   // DF64 L3: docs/modes/safe-links.md#where-it-runs; DF225 U2: plan-v0.1.md#time-and-length-by-class
+  it('DF979: a pass with its own tool is a run, in the times and the tool changes', async () => {
+    const s = await planSetup()
+    const planId = await s.create({ machineLibraryItemId: s.machineId })
+    const pocket = s
+      .plan(planId)
+      .setups[0]!.operations.find((o) => o.designOperationIds[0] === 'pocket1')!
+    const summary = () => {
+      const plan = s.plan(planId)
+      const stats = { estimatedSeconds: 10, byClass: NO_CLASS_STATS }
+      const ids = plan.setups[0]!.operations.flatMap((o) => [o.id, `${o.id}_rough`])
+      const peeks = Object.fromEntries(
+        ids.map((id) => [
+          `plan.toolpath.get ${JSON.stringify({ planId, planOperationId: id })}`,
+          { toolpath: { stats }, stale: false },
+        ]),
+      )
+      const r = new ResultShaper(fakeSession(peeks)).shape(
+        call('plan.get', { plan }),
+        { planId },
+        SUMMARY,
+      )
+      return (
+        valueOf(r) as {
+          plan: {
+            setups: {
+              seconds: number
+              toolChanges: number
+              toolRuns: { operations: string[]; seconds: number }[]
+            }[]
+          }
+        }
+      ).plan.setups[0]!
+    }
+    const before = summary()
+    const pass = await addRoughPass(s, planId, [pocket.id])
+    await s.run('plan.operation.update', {
+      planId,
+      planOperationId: pocket.id,
+      passes: [{ id: pass, tool: s.tools.flat6 }],
+    })
+    const after = summary()
+    expect(after.toolRuns).toContainEqual(
+      expect.objectContaining({ operations: [`${pocket.id}_rough`], seconds: 10 }),
+    )
+    expect(after.toolRuns).toHaveLength(before.toolRuns.length + 1)
+    expect(after.toolChanges).toBe(before.toolChanges + 1)
+    expect(after.seconds).toBe(before.seconds + 10)
+  })
+
   it('times setups and tool runs with the links and keeps the lowered moves out', () => {
     const tool = (id: string, d: string) => ({
       id,

@@ -3,9 +3,9 @@
 // holder-ghost.ts) with the tool's own holder, else the machine's (H6).
 // Docs: docs/modes/tool-holder.md#implementation-h5, docs/modes/tool-holder.md#viewport
 import { resolveHolder } from '../../../../core/library/holder'
-import { unmilledTest } from '../../../../core/plan/passes/laser'
+import { setupProgram } from '../../../../core/plan/program-tools'
 import type { PlanDTO, PlanOperationDTO, SetupDTO } from '../../../../core/plan/plan.dto'
-import { runStickoutNeeded, toolRuns } from '../../../../core/plan/tool-runs'
+import { runStickoutNeeded, type ToolRun } from '../../../../core/plan/tool-runs'
 import { holderSizes, stickoutReason } from '../../../../core/plan/workholding/findings'
 import { operationNeeds } from '../../../../core/plan/stickout'
 import type { LoadedPlan } from '../../../../core/plan/plan'
@@ -29,13 +29,10 @@ export function shownHolderOperation(
   selected: string | null,
   preview: string | undefined,
   data: Pick<PlanData, 'operations' | 'warnings'>,
-  /** DF135: already-cut operations are in no tool run. */
-  isCut: (op: PlanOperationDTO) => boolean = () => false,
+  /** The setup's program's tool runs (DF979: own-tool passes are operations of theirs). */
+  runs: readonly ToolRun[],
 ): PlanOperationDTO | undefined {
-  const run =
-    preview === undefined
-      ? undefined
-      : toolRuns(setup.operations, isCut).find((r) => r.operations[0]?.id === preview)
+  const run = preview === undefined ? undefined : runs.find((r) => r.operations[0]?.id === preview)
   if (run === undefined) return setup.operations.find((o) => o.id === selected)
   const colliding = run.operations.find((o) =>
     data.warnings.some(
@@ -89,7 +86,13 @@ export function holderOverlay({
   units: UnitSystem
   port?: Region2dPort | undefined
 }): RunScene['holder'] {
-  const ghostOp = shownHolderOperation(setup, selected, preview, data, unmilledTest(plan))
+  const ghostOp = shownHolderOperation(
+    setup,
+    selected,
+    preview,
+    data,
+    setupProgram(plan, setup.id)?.runs ?? [],
+  )
   const loaded = ghostOp === undefined ? undefined : loadedPlanOf(doc, plan)
   const tool = ghostOp?.tool === undefined ? undefined : loaded?.tools.get(ghostOp.tool)
   // H6: the tool's own holder, else the machine's
