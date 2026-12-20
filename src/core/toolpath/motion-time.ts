@@ -5,7 +5,9 @@
  * (`$110–$112`), junction-deviation corner speeds (`$11`), arcs cut into `$12` chords as mc_arc(),
  * and the 15-block look-ahead: each block is planned with the 14 behind it and must be able to
  * stop at the end of the buffer, as when a sender keeps the planner full.
- * Doc: docs/modes/plan-v0.1.md#time-estimate, model: docs/architecture/grbl.md#motion-timing
+ * The serial link (DF1043, `SerialLink`): lines arrive at the baud rate through the RX buffer.
+ * Doc: docs/modes/plan-v0.1.md#time-estimate, model: docs/architecture/grbl.md#motion-timing,
+ * serial: docs/architecture/grbl.md#serial-throughput-df1043
  */
 import type { Machine } from '../library/machine'
 import type { Vec3 } from './model'
@@ -18,6 +20,11 @@ export interface PlannerSettings {
   readonly junctionDeviation: number
   /** `$12`, mm. */
   readonly arcTolerance: number
+  /**
+   * DF1043: the planner blocks a block is planned with (the block count `[OPT:]` reports; GRBL
+   * 1.1's 15 when absent). Only the serial measurement sets it so far.
+   */
+  readonly blocks?: number
 }
 
 /** GRBL's default `$11` (mm): a machine copy without one runs with it (as the virtual machine). */
@@ -49,8 +56,23 @@ export function machinePlanner(m: Machine): PlannerSettings {
   }
 }
 
+/**
+ * The serial link a program is streamed over (hardening DF1043): its byte rate and the controller's
+ * RX buffer, which the sender fills by character counting (`sender.ts`, DF174).
+ * Model: docs/architecture/grbl.md#serial-throughput-df1043
+ */
+export interface SerialLink {
+  /** Bytes per second the link carries: the baud rate / 10 (8N1: a start and a stop bit). */
+  readonly bytesPerSecond: number
+  /** `RX_BUFFER_SIZE` (bytes): what character counting may have sent ahead of the parser. */
+  readonly rxBytes: number
+}
+
+/** GRBL 1.1 over USB at its default 115200 baud with the default 128-byte RX buffer. */
+export const DEFAULT_SERIAL: SerialLink = { bytesPerSecond: 115_200 / 10, rxBytes: 128 }
+
 /** Free blocks of GRBL's planner (BLOCK_BUFFER_SIZE 16, one kept empty; the emulator's). */
-const BLOCKS = 15
+export const PLANNER_BLOCKS = 15
 /** GRBL's MINIMUM_FEED_RATE, 1 mm/min, in mm/s. */
 const MIN_SPEED = 1 / 60
 const LARGE = 1e38
@@ -106,23 +128,35 @@ function trapezoidSeconds(
  * `tag` (0 … tags − 1, e.g. a role class); `stop` empties the planner (the machine stops: a
  * spindle change, a dwell, a pause, the end, or a move from an unknown position). `seconds` holds
  * the time per tag of every block timed so far; call `stop` before reading it.
+ *
+ * With a `serial` link (DF1043) the program also streams: `send(bytes)` starts each text line,
+ * and the moves after it are its blocks. A line arrives `bytes / bytesPerSecond` after it is sent;
+ * it is sent once the RX buffer has room (character counting: the lines not yet parsed hold their
+ * bytes) and parsed once a planner block is free. A block cannot start before its line has
+ * arrived: the machine waits, and the wait goes to `starved` (per tag, not in `seconds`). Blocks
+ * keep their full-buffer profile, so a starved stretch is timed as gaps, not as GRBL's slower
+ * motion with a short look-ahead: `starved` is a lower bound of the loss.
  */
 export class PlannerTimer {
   /** Seconds per tag. */
   readonly seconds: number[]
+  /** Seconds per tag a block waited for its line to arrive over `serial` (DF1043). */
+  readonly starved: number[]
   private readonly accel: Vec3
   private readonly maxRate: Vec3
   private readonly junctionDeviation: number
   private readonly arcTolerance: number
-  // the pending blocks, a ring of BLOCKS: length, acceleration, nominal speed, max entry speed²,
+  /** Planner blocks (`PLANNER_BLOCKS` unless `settings.blocks`). */
+  private readonly blocks: number
+  // the pending blocks, a ring of `blocks`: length, acceleration, nominal speed, max entry speed²,
   // reach, tag
-  private readonly len = new Float64Array(BLOCKS)
-  private readonly acc = new Float64Array(BLOCKS)
-  private readonly nom = new Float64Array(BLOCKS)
-  private readonly maxEntrySq = new Float64Array(BLOCKS)
+  private readonly len: Float64Array
+  private readonly acc: Float64Array
+  private readonly nom: Float64Array
+  private readonly maxEntrySq: Float64Array
   /** 2 · acceleration · length: the speed² a block can gain or lose. */
-  private readonly reach = new Float64Array(BLOCKS)
-  private readonly tag = new Int32Array(BLOCKS)
+  private readonly reach: Float64Array
+  private readonly tag: Int32Array
   private head = 0
   private count = 0
   /** Entry speed of the oldest pending block (mm/s). */
@@ -133,14 +167,93 @@ export class PlannerTimer {
   private uz = 0
   private lastNominal = -1
   private readonly ends = { exit: 0 }
+  // DF1043, with `serial` only: the clock (s) where the last executed block ended; per slot the
+  // arrival of the block's line and the end of the block that held the slot before (the block
+  // `blocks` earlier: its end frees the planner slot the next one is parsed into)
+  private readonly serial: SerialLink | undefined
+  private clock = 0
+  private readonly avail: Float64Array
+  private readonly endAt: Float64Array
+  /** Arrival of the current line (s); the latest slot-free time its blocks needed. */
+  private lineArrival = 0
+  private lineSlotFree = 0
+  private lineOpen = false
+  /** GRBL parses lines in order: the last line's parse time (s). */
+  private lastParsed = 0
+  /** Where the last byte sent so far ends on the wire (s). */
+  private wireFree = 0
+  /** The planner emptied here (`stop`): later lines parse after it (GRBL's sync commands). */
+  private parseFloor = 0
+  // the lines sent and still holding RX bytes, oldest first: a ring of bytes and parse times (each
+  // line holds a byte at least, so the ring never holds more lines than the buffer has bytes)
+  private readonly rxBytes: Float64Array
+  private readonly rxParsed: Float64Array
+  private rxHead = 0
+  private rxCount = 0
+  private rxUsed = 0
 
-  /** `maxRate`: `$110–$112` (mm/min). */
-  constructor(maxRate: Vec3, settings: PlannerSettings, tags = 1) {
+  /** `maxRate`: `$110–$112` (mm/min); `serial`: also time the stream (DF1043, `send`). */
+  constructor(maxRate: Vec3, settings: PlannerSettings, tags = 1, serial?: SerialLink) {
     this.maxRate = maxRate
     this.accel = settings.acceleration
     this.junctionDeviation = settings.junctionDeviation
     this.arcTolerance = settings.arcTolerance
     this.seconds = new Array<number>(tags).fill(0)
+    this.starved = new Array<number>(tags).fill(0)
+    this.serial = serial
+    const ring = serial === undefined ? 1 : Math.ceil(serial.rxBytes) + 2
+    this.rxBytes = new Float64Array(ring)
+    this.rxParsed = new Float64Array(ring)
+    const n = Math.max(2, settings.blocks ?? PLANNER_BLOCKS)
+    this.blocks = n
+    this.len = new Float64Array(n)
+    this.acc = new Float64Array(n)
+    this.nom = new Float64Array(n)
+    this.maxEntrySq = new Float64Array(n)
+    this.reach = new Float64Array(n)
+    this.tag = new Int32Array(n)
+    this.avail = new Float64Array(n)
+    this.endAt = new Float64Array(n)
+  }
+
+  /**
+   * DF1043: a text line of `bytes` (its line end included) is streamed; the moves added after it,
+   * up to the next `send`, are its blocks. A line without moves (a comment, `G54`) only takes its
+   * bytes. Nothing without `serial`.
+   */
+  send(bytes: number): void {
+    const link = this.serial
+    if (link === undefined) return
+    this.closeLine()
+    const n = Math.max(1, bytes)
+    const ring = this.rxBytes.length
+    // the RX buffer frees a line's bytes when it is parsed; wait until this one fits
+    let t = this.wireFree
+    while (this.rxCount > 0) {
+      const h = this.rxHead
+      const parsed = this.rxParsed[h]!
+      if (parsed > t && this.rxUsed + n <= link.rxBytes) break
+      if (parsed > t) t = parsed
+      this.rxUsed -= this.rxBytes[h]!
+      this.rxHead = h + 1 === ring ? 0 : h + 1
+      this.rxCount--
+    }
+    this.wireFree = t + n / link.bytesPerSecond
+    this.lineArrival = this.wireFree
+    this.lineSlotFree = 0
+    this.lineOpen = true
+    const k = (this.rxHead + this.rxCount) % ring
+    this.rxBytes[k] = n
+    this.rxParsed[k] = 0
+    this.rxCount++
+    this.rxUsed += n
+  }
+
+  /** Total seconds blocks waited for the serial link (call `stop` first). */
+  get totalStarved(): number {
+    let t = 0
+    for (const s of this.starved) t += s
+    return t
   }
 
   /** A straight move; `feed` in mm/min, undefined for a rapid. */
@@ -204,6 +317,23 @@ export class PlannerTimer {
     while (this.count > 0) this.execute()
     this.v = 0
     this.lastNominal = -1
+    if (this.serial !== undefined) {
+      this.closeLine()
+      this.parseFloor = this.clock
+    }
+  }
+
+  /**
+   * The current line is parsed when it has arrived, its last block found a free slot and the line
+   * before it was parsed (and not before the last stop): its RX bytes free then.
+   */
+  private closeLine(): void {
+    if (!this.lineOpen) return
+    this.lineOpen = false
+    const at = Math.max(this.lineArrival, this.lineSlotFree, this.parseFloor, this.lastParsed)
+    const ring = this.rxBytes.length
+    this.rxParsed[(this.rxHead + this.rxCount - 1) % ring] = at
+    this.lastParsed = at
   }
 
   /** The sum over all tags (call `stop` first). */
@@ -234,16 +364,21 @@ export class PlannerTimer {
     this.uy = y
     this.uz = z
     this.lastNominal = nominal
-    const k = (this.head + this.count) % BLOCKS
+    const k = (this.head + this.count) % this.blocks
     this.len[k] = length
     this.acc[k] = accel
     this.nom[k] = nominal
     this.maxEntrySq[k] = maxEntrySq
     this.reach[k] = 2 * accel * length
     this.tag[k] = tag
+    if (this.serial !== undefined) {
+      // the slot is free once the block `blocks` before this one ended
+      if (this.endAt[k]! > this.lineSlotFree) this.lineSlotFree = this.endAt[k]!
+      this.avail[k] = this.lineArrival
+    }
     this.count++
     // the buffer is full: the oldest block's look-ahead is complete, it runs and frees a slot
-    if (this.count === BLOCKS) this.execute()
+    if (this.count === this.blocks) this.execute()
   }
 
   /** Junction-deviation corner speed² from the last block's direction to `(x, y, z)` (planner.c). */
@@ -268,12 +403,12 @@ export class PlannerTimer {
     const h = this.head
     let rev = 0
     let k = h + this.count - 1
-    if (k >= BLOCKS) k -= BLOCKS
+    if (k >= this.blocks) k -= this.blocks
     while (k !== h) {
       const r = rev + this.reach[k]!
       const m = this.maxEntrySq[k]!
       rev = r < m ? r : m
-      k = k === 0 ? BLOCKS - 1 : k - 1
+      k = k === 0 ? this.blocks - 1 : k - 1
     }
     const v0 = this.v
     const t = trapezoidSeconds(
@@ -285,8 +420,14 @@ export class PlannerTimer {
       this.ends,
     )
     this.seconds[this.tag[h]!]! += t
+    if (this.serial !== undefined) {
+      const start = Math.max(this.clock, this.avail[h]!)
+      this.starved[this.tag[h]!]! += start - this.clock
+      this.clock = start + t
+      this.endAt[h] = this.clock
+    }
     this.v = this.ends.exit
-    this.head = h + 1 === BLOCKS ? 0 : h + 1
+    this.head = h + 1 === this.blocks ? 0 : h + 1
     this.count--
   }
 }
@@ -314,4 +455,67 @@ export function rapidPathSeconds(
     s += Math.max(...[0, 1, 2].map((k) => Math.abs(b[k]! - a[k]!) / rates[k]!)) * 60
   }
   return s
+}
+
+/** Characters of `v` as the post writes it with `decimals` (`formatNumber`: no trailing zeros). */
+export function numberChars(v: number, decimals: number): number {
+  let n = Math.round(Math.abs(v) * 10 ** decimals)
+  if (n === 0) return 1
+  let frac = decimals
+  while (frac > 0 && n % 10 === 0) {
+    n /= 10
+    frac--
+  }
+  // the digits of n, with a leading 0 when it has no more than the decimals (0.5)
+  let digits = 1
+  for (let m = n; m >= 10; m = Math.floor(m / 10)) digits++
+  return (v < 0 ? 1 : 0) + Math.max(digits, frac + 1) + (frac > 0 ? 1 : 0)
+}
+
+/**
+ * The bytes of each move's line as the GRBL post writes it in mm (DF1043; docs/architecture/grbl.md
+ * § Numbers, lines and comments): the motion word when it changes, each axis whose written value
+ * changes (3 decimals), `I J` on arcs, `F` when the feed changes (1 decimal), words apart by one
+ * space, and the line end. An estimate for timing the serial link from moves without the text
+ * (`toolpathStats`); a program's text is counted as it is.
+ */
+export class LineBytes {
+  private motion = -1
+  private feed = Number.NaN
+  private readonly at = [Number.NaN, Number.NaN, Number.NaN]
+
+  /** The bytes of a move to `to` (`G0` without `feed`, `G2/G3` with `arc`), its line end included. */
+  move(
+    to: Vec3,
+    feed: number | undefined,
+    arc?: { readonly from: Vec3; readonly center: readonly number[]; readonly cw: boolean },
+  ): number {
+    const motion = feed === undefined ? 0 : arc === undefined ? 1 : arc.cw ? 2 : 3
+    let chars = 0
+    let words = 0
+    if (motion !== this.motion) {
+      chars += 2
+      words++
+      this.motion = motion
+    }
+    for (let k = 0; k < 3; k++) {
+      const w = Math.round(to[k]! * 1000)
+      if (w !== this.at[k]) {
+        chars += 1 + numberChars(to[k]!, 3)
+        words++
+        this.at[k] = w
+      }
+    }
+    if (arc !== undefined) {
+      chars += 2 + numberChars(arc.center[0]! - arc.from[0], 3)
+      chars += numberChars(arc.center[1]! - arc.from[1], 3)
+      words += 2
+    }
+    if (feed !== undefined && Math.round(feed * 10) !== Math.round(this.feed * 10)) {
+      chars += 1 + numberChars(feed, 1)
+      words++
+      this.feed = feed
+    }
+    return chars + Math.max(0, words - 1) + 1
+  }
 }

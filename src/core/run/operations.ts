@@ -13,7 +13,7 @@ import type { ProgramToolChange } from '../post/export'
 import { parseHeadChange } from '../post/grbl/head-change'
 import type { ProgramPass } from './grbl/sender'
 import type { PlannerSettings } from '../toolpath/motion-time'
-import { PlannerTimer } from '../toolpath/motion-time'
+import { PlannerTimer, type SerialLink } from '../toolpath/motion-time'
 import { DEFAULT_ARC_TOLERANCE, normalize } from './executing'
 import { initialParserState, parseBlock, type ParserState } from './grbl/emulator/gcode'
 import type { Vec3 } from './grbl/emulator/planner'
@@ -38,6 +38,11 @@ export interface ProgramTiming {
    * the export's estimate without the Z headroom fields (plan-v0.1.md#time-estimate).
    */
   readonly frame?: { readonly mpos: Vec3; readonly workZero: Vec3 } | undefined
+  /**
+   * DF1043: the serial link the program streams over; with it (and `planner`) each line's time
+   * includes the waits for its bytes (docs/architecture/grbl.md#serial-throughput-df1043).
+   */
+  readonly serial?: SerialLink | undefined
 }
 
 /** The timing of a controller's `$$` (mm/min, mm/s², mm); undefined without `$110–$112`. */
@@ -90,7 +95,7 @@ export class ProgramTimer {
     this.planner =
       timing.planner === undefined
         ? undefined
-        : new PlannerTimer(timing.maxRate, timing.planner, Math.max(1, lines.length))
+        : new PlannerTimer(timing.maxRate, timing.planner, Math.max(1, lines.length), timing.serial)
     this.arcTolerance = timing.arcTolerance ?? timing.planner?.arcTolerance ?? DEFAULT_ARC_TOLERANCE
     this.timedG53 = timing.frame !== undefined
     const wco = timing.frame?.workZero ?? [0, 0, 0]
@@ -123,7 +128,8 @@ export class ProgramTimer {
     const planner = this.planner
     if (planner !== undefined) {
       planner.stop()
-      for (let i = 0; i < this.perLine.length; i++) this.perLine[i]! += planner.seconds[i] ?? 0
+      for (let i = 0; i < this.perLine.length; i++)
+        this.perLine[i]! += (planner.seconds[i] ?? 0) + (planner.starved[i] ?? 0)
     }
     let sum = 0
     const out = new Float64Array(this.perLine.length)
@@ -132,7 +138,9 @@ export class ProgramTimer {
   }
 
   private line(i: number): void {
-    const text = normalize(this.lines[i] ?? '')
+    const raw = this.lines[i] ?? ''
+    this.planner?.send(raw.length + 1)
+    const text = normalize(raw)
     if (text === '' || text.startsWith('$')) return
     const parsed = parseBlock(text, this.state, { arcTolerance: this.arcTolerance })
     if (parsed.isErr()) return

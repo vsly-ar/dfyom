@@ -2265,10 +2265,12 @@ export const planMessages = {
       /** DF893 PR3 (user TG #1055): the closed accordion holding the pass's and the operation's numbers. */
       group: 'Stats',
       about: 'toolpath numbers',
-      hint: 'From the generated toolpath: the shown pass, and the whole operation beside it. X, Y, Z: the tool tip’s lowest and highest position in work coordinates. Plunges · ramps: entries straight down and fed down while moving.',
+      hint: 'From the generated toolpath: the shown pass, and the whole operation beside it. Serial wait: time the machine would wait for lines over a 115200-baud USB link, on top of the time. X, Y, Z: the tool tip’s lowest and highest position in work coordinates. Plunges · ramps: entries straight down and fed down while moving.',
       pass: 'Pass',
       operation: 'Operation',
       time: 'Time',
+      /** DF1043: waits for lines over the serial link, on top of the time. */
+      serialWait: 'Serial wait',
       cut: 'Cut length',
       rapid: 'Rapid length',
       levels: 'Levels',
