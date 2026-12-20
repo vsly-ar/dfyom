@@ -43,6 +43,7 @@ import { ShortcutsDialog } from './ShortcutsDialog'
 import { HotkeyNotice } from './HotkeyNotice'
 import { JogOverlay } from '../modes/run/JogOverlay'
 import { ConnectAgentDialog } from './ConnectAgentDialog'
+import { AboutDialog } from './AboutDialog'
 import { useAppCommands } from './useAppCommands'
 import { useProjectView } from './useProjectView'
 import { sidePanelsOf, useModePanels } from './useModePanels'
@@ -408,6 +409,7 @@ export function AppShell(): React.JSX.Element {
         <JogOverlay doc={doc} />
         <HotkeyNotice />
         <ConnectAgentDialog />
+        <AboutDialog />
         <ModeDialogs mode={mode} doc={doc} />
         {/* DF356: an undo or redo that changed another mode says which, with Show (mounted only
             then: one notifications region at a time, the mode's own is not shown) */}

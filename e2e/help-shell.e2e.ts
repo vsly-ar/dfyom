@@ -2,8 +2,10 @@
 // Settings row explains itself behind its (i), with More › to the App settings article, and a name
 // cut short with "…" shows in full in the shared tooltip on hover and on its row's keyboard focus
 // (TruncatedText), never in a native title. Windows stay hidden (fixture).
-// With DFYOM_HL7_SHOTS=<dir>: hl7-settings-tip and hl7-truncated-name, light and dark, 1280 × 800.
+// DF960: Help → About DFYOM names the version, selectable (docs/conventions/ui.md#about-dfyom-df960).
+// With DFYOM_HL7_SHOTS=<dir>: hl7-settings-tip, hl7-truncated-name and df960-about, light and dark, 1280 × 800.
 import type { Page } from '@playwright/test'
+import { version } from '../package.json'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
 import { expect, test } from './app.fixture'
 
@@ -186,4 +188,40 @@ test('HL7: a name cut short shows in full in the shared tooltip, on hover and ke
   await page.keyboard.press('Shift+Tab')
   await page.keyboard.press('Tab')
   await expect(page.getByRole('tooltip')).toContainText(long)
+})
+
+test('DF960: Help → About DFYOM shows the version, selectable, and the licences @shell', async ({
+  dfyom,
+}) => {
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible()
+  await dfyom.app.evaluate(({ Menu }) => {
+    const help = Menu.getApplicationMenu()?.items.find((i) => i.role === 'help')
+    help?.submenu?.items.find((i) => i.label === 'About DFYOM')?.click()
+  })
+  const dialog = page.getByRole('dialog', { name: 'About DFYOM' })
+  await expect(dialog).toBeVisible()
+  const value = dialog.locator('[data-about-version]')
+  await expect(value).toHaveText(version)
+  await value.click({ clickCount: 3 })
+  // a triple click selects the line, ready to copy
+  expect(
+    await page.evaluate(() =>
+      (globalThis as unknown as { getSelection(): object }).getSelection().toString().trim(),
+    ),
+  ).toBe(version)
+  await shoot(page, 'df960-about', () => expect(dialog).toBeVisible())
+  const opened = dfyom.app.waitForEvent('window')
+  await dialog.getByRole('button', { name: 'Open-source licences' }).click()
+  await opened
+  await expect(dialog).toBeVisible()
+  expect(
+    await dfyom.app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows().map((w) => ({ title: w.getTitle(), shown: w.isVisible() })),
+    ),
+  ).toContainEqual({ title: 'Open-source licences', shown: false })
+  await dialog.getByRole('button', { name: 'Close' }).click()
+  await expect(dialog).toBeHidden()
 })

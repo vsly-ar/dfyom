@@ -205,6 +205,8 @@ export interface FakeBridge extends PreloadApi {
   emitLibraryCloseRequest(request: LibraryCloseRequest): void
   /** `help.open` requests (their target; null: the contents), in order (DF229). */
   readonly helpOpens: (string | null)[]
+  /** How often the Open-source licences window was asked for (DF960). */
+  readonly licencesOpens: { count: number }
   /** Sets (and pushes) the Help window's target; `seq` grows by itself. */
   emitHelpTarget(target: string | null): void
   /** `shapeEditor.open` requests of a project window, in order (DF94). */
@@ -267,6 +269,7 @@ export function createFakeBridge(
   const libraryCloses: boolean[] = []
   const shapeEditorOpens: { partId: string; shapeId: string | null }[] = []
   const helpOpens: (string | null)[] = []
+  const licencesOpens = { count: 0 }
   const helpTargets = channel<HelpTarget>()
   let helpTarget: HelpTarget | null = null
   const shapeEditorTargets = channel<ShapeEditorTarget>()
@@ -654,8 +657,13 @@ export function createFakeBridge(
       },
       target: () => Promise.resolve(helpTarget),
       onTarget: helpTargets.on,
+      openLicences() {
+        licencesOpens.count++
+        return Promise.resolve()
+      },
     },
     helpOpens,
+    licencesOpens,
     emitHelpTarget(target) {
       helpTarget = { target, seq: (helpTarget?.seq ?? 0) + 1 }
       helpTargets.emit(helpTarget)

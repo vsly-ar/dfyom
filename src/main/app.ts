@@ -1,7 +1,7 @@
 // Electron main process, loaded by src/main/index.ts (the boot entry) once --data-dir and the hidden-run crash guard are set. Process model: docs/architecture/overview.md
 // The app host (projects, library, dispatchers) is shared with the headless CLI/MCP entry
 // (src/main/cli); the GUI adds windows, project IPC and local HTTP (docs/architecture/llm-api.md).
-import { app, BrowserWindow, dialog, screen } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, screen } from 'electron'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { RENDERER_LOG_LEVEL_ARG, type Logger, type LogLevel } from '../shared/logging'
@@ -515,6 +515,10 @@ void app.whenReady().then(async () => {
     path: noticesPath(app.isPackaged, process.resourcesPath, app.getAppPath()),
     hidden: hideWindows,
   })
+  // About DFYOM's Open-source licences button (DF960)
+  ipcMain.handle(IPC.licencesOpen, (event) => {
+    if (sessions.isWindow(event.sender.id)) licences.open()
+  })
   // The one Help window (DF229, docs/conventions/ui.md#help-window-df229)
   const helpWindows = createHelpWindows(sessions, {
     create: () => windows.createHelp(),
@@ -537,6 +541,17 @@ void app.whenReady().then(async () => {
     noWindow: () => sessions.open(),
     openLicences: () => licences.open(),
     openHelp: () => helpWindows.open(),
+    // DF960: no project window to show the dialog in (docs/conventions/ui.md#about-dfyom-df960)
+    openAbout: () => {
+      if (hideWindows) return
+      app.setAboutPanelOptions({
+        applicationName: 'DFYOM',
+        applicationVersion: APP_VERSION,
+        version: '',
+        copyright: 'GPL-3.0-or-later',
+      })
+      app.showAboutPanel()
+    },
     openRunFile: () => {
       const focused = BrowserWindow.getFocusedWindow() ?? undefined
       const asking =

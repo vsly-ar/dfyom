@@ -114,10 +114,10 @@ export interface DialogProps {
    */
   onCloseAutoFocus?: (event: Event) => void
   /**
-   * Width: `md` 420 px (default); `lg` 560 px for reports with a list beside a picture (DF48);
+   * Width: `sm` 340 px (confirmations, About); `md` 420 px (default); `lg` 560 px for reports with a list beside a picture (DF48);
    * `xl` 720 px for a grid of picture cards (DF107: pattern presets).
    */
-  size?: 'md' | 'lg' | 'xl'
+  size?: 'sm' | 'md' | 'lg' | 'xl'
   /**
    * `center` (default): centred over the dimming scrim. `end` (DF128 GT2): at the bottom of the
    * window's end edge, the scrim clear (it still takes outside clicks), so the view beside it
