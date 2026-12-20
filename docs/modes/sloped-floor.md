@@ -74,10 +74,19 @@ Between two neighbouring passes the cusp is computed numerically from the profil
 ### Passes
 
 - The **tool-centre area**: a pocket's outline inset by the tool's radius (the tool never touches a wall); a facing's region grown by the radius on its open (stock-edge) sides so the contact reaches the edge.
-- Across: lines along the hinge, from the shallowest to the deepest, zigzag; along: lines along the fall, zigzag. A link between neighbouring passes stays down on the plane when the straight link lies in the area, else it retracts.
-- Entry: a rapid to the clearance and retract heights, then a feed down to the first point at the plunge rate (the clearing left at most one step there). No rapid in material.
+- Across: lines along the hinge, from the shallowest to the deepest; along: lines along the fall. Every row runs the same way, in climb milling ([§ One way, climb](#one-way-climb-df982)).
+- Entry of each row: rapids to the retract height, across, and down to 1 mm over the material the truth before the pass holds under the tool (`clearTip`; without a truth the retract height), then a feed down to the row at the plunge rate. No rapid in material.
 - **Breakout** (SF8): the tool's tip stops `SLOPE_BREAKOUT` below the stock bottom: the pass leaves out the axis positions whose tip, resting on the plane, would go lower (the area loses the half-plane where `plane + rest offset` is below that; the clearing cut through there). Chosen over running those positions at the clamp height: simpler, no moves in air, and the same surface, since a tool held at the clamp cannot reach lower on the plane either. Left at the foot of the bevel: the plane within `R(1 − cos θ)` (a ball's) of the clamp, i.e. up to `R(1 − cos θ) − 0.5` mm above the stock bottom (a Ø6 ball on 45°: 0.38 mm; a Ø3 ball or a V-bit whose flank matches: none).
 - **Walls:** the vertical walls are finished by the clearing's walls pass level by level. At the foot of a wall the slope pass leaves the tool's shape (a ball's radius, a V-bit's cone), as a floor fillet; documented, not a finding.
+
+### One way, climb (DF982)
+
+The rows were cut zigzag: every second one conventional. On a light router the cutter is pushed off the slope in one direction and pulled into it in the other, so neighbouring rows differ in height and finish (the user's 40_clamp slope in aluminium). Every row now runs the same way, the finishing rows and the step layers alike:
+
+- **Which way is climb** (`rowDirection`, `core/toolpath/slope-finish.ts`). The spindle turns clockwise seen from above (M3), so the cutter climbs when the material it takes is on the **right** of its way (as a pocket's walls do, cut counter-clockwise). **Across:** the tool rests on the plane uphill of its axis and the standing step is uphill too, so uphill is on the right. **Along:** the rows go **up** the fall, so the tool meets the slope with its flank and not with its tip, and step from left to right: what is not cut yet lies on the right. The first row along opens the slope on both sides.
+- **Between rows** the tool goes straight up to the retract height, across and down by rapids. Nothing is fed but a row and its plunge, so no link can meet standing material, in any layer. (A fed link down on the plane cut the closed ends conventionally, up to 0.5 mm deep.)
+- **No zigzag option.** A finishing pass that cuts half its rows conventional has no use on these machines, and the time it saved is small.
+- **Cost:** one retract, rapid back and plunge per row. The 40_clamp's Bottom setup: 1893 → 1936 s with its 21 rows.
 
 ### Taking the steps (DF904)
 
@@ -85,9 +94,9 @@ Each clearing level leaves a step standing up to one stepdown + the leave above 
 
 The pass takes the steps itself (hardening DF904, option (b) of the row):
 
-- **Layers.** Before its finishing rows the pass runs **step layers**: its own rows and links again, lifted by `k · c` (k = n … 1, highest first) above the surface the finishing rows ride on, so each layer meets at most `c` more than the one above it left. Over the truth before the pass (slice 2's `slopeTruth`), layer k runs only the rows that come within the tool's reach (R + 2 cells) of material standing more than `k · c` above that surface; n is the highest k with such material, at most the tool's cutting height ÷ `c` (none higher than the cone). The finishing rows are those without layers, unchanged.
+- **Layers.** Before its finishing rows the pass runs **step layers**: its own rows again, lifted by `k · c` (k = n … 1, highest first) above the surface the finishing rows ride on, so each layer meets at most `c` more than the one above it left. Over the truth before the pass (slice 2's `slopeTruth`), layer k runs only the rows that come within the tool's reach (R + 2 cells) of material standing more than `k · c` above that surface; n is the highest k with such material, at most the tool's cutting height ÷ `c` (none higher than the cone). The finishing rows are those without layers, unchanged.
 - **Layer depth** `c` (`layerDepth`, `core/toolpath/slope-finish.ts`): the cutting height H (a V-bit's cone, else the flute length) less what a row meets within the check's footprint (`FOOTPRINT_INSET` inside the radius, `r = R − 1 mm`): material up the slope (`r · g`) or left by the layer above's row end at the cone's height there (`s(r)`), the larger; less a cell's rise on the plane or the cone (`0.5 mm · max(g, cone slope)`: the check's cells hold their highest material). A Ø6.35 90° V-bit on 45°: 3.175 − 2.175 − 0.5 = 0.5 mm. A ball's flutes are long, so it gets no layers in practice; a tool without a flute length none.
-- **Why the same rows.** A layer runs the rows of the finish (the same lines, each row the same way in every layer), and a row joins the next by a link only when the next row is its neighbour, as in the finish. So what a row meets beyond its ends and along its links was cut by the same row and link one layer higher, by at most `c` more; partial rows cut to each layer's material broke that at the end walls on the clamp.
+- **Why the same rows.** A layer runs the rows of the finish whole. A row moves nowhere but along itself and straight down at its start, so what it meets, its ends and its plunge included, was cut by the same row one layer higher, to at most `c` above it. The direction plays no part in that, and since DF982 there are no fed links to account for.
 - **Why not cap the clearing's stepdown** (option (a)). Measured on the clamp (`e2e/fixtures/clamp-40.dfyom`, Pocket 1): with the stepdown capped the refusal moves to the steps' corners at the closed right end and goes only at 0.5 mm, where the clearing takes 3694 s instead of 739 s (2.13 mm). The layers cost the slope pass 82 s there (13 → 95 s, 6 layers) and keep the user's stepdown, entered or the calculator's.
 - **Still refused** when the clearing leaves more than the layers take (more than the cone + one layer above the slope: an entered stepdown deeper than the slope, a clearing turned off): **Add margin** stays the fallback ([§ Add margin](#add-margin-df891); its search tries the pass without layers, over the same field).
 - **Noted:** info `slopeLayers` on the slope operation ("Slope steps taken in layers"), param `layers` (how many), from its current toolpath (`Toolpath.slopeLayers`).
@@ -128,7 +137,7 @@ The material check's `cutIntoMaterial` of a slope pass ([safe-links.md § Materi
 
 ## Verification
 
-Against the stock truth (as the stock-consistency tests): rough + finish of a sloped pocket on a fixture swept on a fine height field; (a) no point of the truth below the sloped plane by more than the sampling tolerance (no gouge), (b) inside the finish area the material above the plane is within `scallop` + tolerance, (c) no rapid in material, (d) flat floors: every golden byte-identical.
+Against the stock truth (as the stock-consistency tests): rough + finish of a sloped pocket on a fixture swept on a fine height field; (a) no point of the truth below the sloped plane by more than the sampling tolerance (no gouge), (b) inside the finish area the material above the plane is within `scallop` + tolerance, (c) no rapid in material, (d) flat floors: every golden byte-identical. The direction (DF982): the volume each row takes on the stock lies right of its way (`plan/passes/slope.climb.test.ts`).
 
 ## Overlapping slopes and operations over a slope
 

@@ -19,14 +19,28 @@ import type { Region2dPort } from '../../geometry/2d/port'
 import type { OperationGeometry, Vec2 } from '../../geometry/model'
 import { faceRectangle, ON_EDGE, openRegion, opensStock } from '../../geometry/open-sides'
 import { pocketRegion } from '../../geometry/outline'
-import { regionRange, SLOPE_BREAKOUT, slopeUphill, type SlopeFloor } from '../../geometry/slope'
+import {
+  regionRange,
+  SLOPE_BREAKOUT,
+  slopeUphill,
+  slopeZ,
+  type SlopeFloor,
+} from '../../geometry/slope'
 import type { DerivedPass, PassOfType, WallsParams } from '../../plan/passes/model'
 import { levels } from '../common'
 import { facingRegion, keepOutRegion, regionFacingArea, type Unmachined } from '../keep-out'
-import type { SlopeLayer } from '../decorative'
-import { cuttingHeight } from '../material-check'
-import { layerDepth, marginBox, restOffset, type Box } from '../slope-finish'
-import { AIR_EPS, materialIn, truthTop, type SlopeTruth } from '../slope-truth'
+import { clipLine, flattenRegion } from '../decor-geometry'
+import type { DecorOperation, SlopeLayer } from '../decorative'
+import { APPROACH_MARGIN, cuttingHeight, TRAVEL_MARGIN } from '../material-check'
+import {
+  layerDepth,
+  marginBox,
+  restOffset,
+  slopeRows,
+  type Box,
+  type SlopeRow,
+} from '../slope-finish'
+import { AIR_EPS, clearTip, materialIn, truthTop, type SlopeTruth } from '../slope-truth'
 import { toolProfile } from '../tool-profile'
 import type { GeneratorRequest } from '../request'
 import type { RegionPocketInput } from '../region-pocket'
@@ -418,12 +432,6 @@ export function slopeRequest(
           (s.scallop ?? 0.02) + AIR_EPS,
         ).andThen((m) => (m.pieces.length === 0 ? Ok(m) : port.intersect(m, kept.unwrap())))
   if (area.isErr()) return Err(area.unwrapErr())
-  // DF904: the steps the clearing left, taken in layers before the finish
-  const layers =
-    truth === undefined || area.unwrap().pieces.length === 0
-      ? Ok([])
-      : stepLayers(port, truth, region, area.unwrap(), tool, slope, g)
-  if (layers.isErr()) return Err(layers.unwrapErr())
   // DF891: a pass margin keeps the tool centre short of the chosen sides of the tool-centre
   // region's box (measured before the material and the workholding cut it down); one that leaves
   // nothing of an area that had something to finish is refused
@@ -449,6 +457,33 @@ export function slopeRequest(
         data: { planOperationId: ctx.id },
       })
   }
+  // DF904: the steps the clearing left, taken in layers before the finish; DF982: every row entered
+  // by a rapid down to just over the material
+  const strategy = {
+    angle: s.angle,
+    ...(s.scallop === undefined ? {} : { scallop: s.scallop }),
+    ...(sides.length === 0 ? {} : { margin: s.margin ?? 0, marginSides: sides }),
+  }
+  const runs: AppResult<SlopeRuns> =
+    truth === undefined || area.unwrap().pieces.length === 0
+      ? Ok({})
+      : overTruth(
+          port,
+          truth,
+          region,
+          area.unwrap(),
+          tool,
+          slope,
+          g,
+          slopeRows({
+            tool,
+            slope,
+            area: area.unwrap(),
+            ...(b === undefined ? {} : { bounds: b }),
+            strategy,
+          }),
+        )
+  if (runs.isErr()) return Err(runs.unwrapErr())
   return cutting(pass.feeds, ['spindleSpeed', 'feedRate', 'plungeRate'], ctx.id).map(
     (c): GeneratorRequest => ({
       kind: 'decor',
@@ -463,17 +498,15 @@ export function slopeRequest(
             area: area.unwrap(),
             slope: { gradient: op.slope.gradient, z0: op.slope.z0 },
             ...(b === undefined ? {} : { bounds: b }),
-            ...(layers.unwrap().length === 0 ? {} : { layers: layers.unwrap() }),
+            ...runs.unwrap(),
           },
           strategy: {
             pattern: 'slope',
             depthMax: 0,
             depthMin: 1,
             pitch: 0,
-            angle: s.angle,
-            ...(s.scallop === undefined ? {} : { scallop: s.scallop }),
+            ...strategy,
             ...(s.stockAxial === undefined ? {} : { stockAxial: s.stockAxial }),
-            ...(sides.length === 0 ? {} : { margin: s.margin ?? 0, marginSides: sides }),
             seed: 0,
           },
         },
@@ -482,15 +515,19 @@ export function slopeRequest(
   )
 }
 
+/** The slope finish's runs of a pass that knows the truth before it (`DecorOperation`). */
+type SlopeRuns = Pick<DecorOperation, 'rows' | 'layers'>
+
 /**
- * DF904: the slope finish's step layers over the truth before it: layer k rides `k · c` above the
- * finishing rows (`c` = `layerDepth`, what one layer may take) over the part of `area` within the
- * tool's reach of material standing higher than that; as many as the material needs, none higher
- * than the tool's cutting height (a clearing that leaves more is still refused by the check).
- * Highest first. None when one layer cannot help (`c` = 0) or the finish takes it all.
- * Doc: docs/modes/sloped-floor.md#taking-the-steps-df904
+ * The slope finish's runs over the truth before it: its finishing rows and (DF904) its step layers,
+ * each entered by a rapid to just over the material (DF982). Layer k rides `k · c` above the
+ * finishing rows (`c` = `layerDepth`, what one layer may take) and runs the rows within the tool's
+ * reach of material standing higher than that, each whole; as many as the material needs, none
+ * higher than the tool's cutting height (a clearing that leaves more is still refused by the
+ * check). Highest first. None when one layer cannot help (`c` = 0) or the finish takes it all.
+ * Doc: docs/modes/sloped-floor.md#taking-the-steps-df904, #one-way-climb-df982
  */
-function stepLayers(
+function overTruth(
   port: Region2dPort,
   truth: SlopeTruth,
   region: Region,
@@ -498,28 +535,45 @@ function stepLayers(
   tool: RequestContext['tool'],
   slope: SlopeFloor,
   g: number,
-): AppResult<SlopeLayer[]> {
-  const c = layerDepth(tool, g)
-  if (!(c > LEAST_LAYER)) return Ok([])
+  finish: ReturnType<typeof slopeRows>,
+): AppResult<SlopeRuns> {
   const profile = toolProfile(tool)
-  const off = restOffset(profile, g)
+  const clear = clearTip(truth, profile)
+  const entered = (rows: readonly SlopeRow[], lift: number): SlopeRow[] =>
+    rows.map(({ from, to }) => ({
+      from,
+      to,
+      entry: Math.max(
+        slopeZ(slope, from) + finish.offset + lift + APPROACH_MARGIN,
+        clear(from[0], from[1]) + TRAVEL_MARGIN,
+      ),
+    }))
+  const rows = entered(finish.rows, 0)
+  const c = layerDepth(tool, g)
+  if (!(c > LEAST_LAYER)) return Ok({ rows })
   const top = Math.floor(cuttingHeight(tool) / c + 1e-9)
   const reach = tool.diameter / 2 + 2 * truth.sample.cell
-  const out: SlopeLayer[] = []
+  const way = (r: SlopeRow): Vec2 => {
+    const l = Math.hypot(r.to[0] - r.from[0], r.to[1] - r.from[1])
+    return [(r.to[0] - r.from[0]) / l, (r.to[1] - r.from[1]) / l]
+  }
+  const layers: SlopeLayer[] = []
   for (let k = 1; k <= top; k++) {
     const lift = k * c
     const m = materialIn(
       port,
       truth,
       region,
-      (u, v) => slope.z0 + slope.gradient[0] * u + slope.gradient[1] * v + off + lift,
+      (a, b) => slopeZ(slope, [a, b]) + finish.offset + lift,
       reach,
     ).andThen((x) => (x.pieces.length === 0 ? Ok(x) : port.intersect(x, area)))
     if (m.isErr()) return Err(m.unwrapErr())
     if (regionArea(m.unwrap()) < LEAST_AREA) break
-    out.push({ lift, area: m.unwrap() })
+    const near = flattenRegion(m.unwrap())
+    const met = finish.rows.filter((r) => clipLine(near, r.from, way(r)).length > 0)
+    layers.push({ lift, rows: entered(met, lift) })
   }
-  return Ok(out.reverse())
+  return Ok(layers.length === 0 ? { rows } : { rows, layers: layers.reverse() })
 }
 
 /**

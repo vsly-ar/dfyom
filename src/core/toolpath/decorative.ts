@@ -31,7 +31,7 @@ import type { CuttingParams, GeneratorInput, Toolpath, ToolpathTool, Vec2, Vec3 
 import { MoveBuilder } from './path'
 import { toolProfile } from './tool-profile'
 import type { SlopeFloor } from '../geometry/slope'
-import { generateSlopeFinish, type MarginSide } from './slope-finish'
+import { generateSlopeFinish, type MarginSide, type SlopeRow } from './slope-finish'
 
 export const DECOR_PATTERNS = [
   'texture',
@@ -62,9 +62,15 @@ export interface DecorOperation {
    */
   readonly bounds?: readonly [number, number, number, number]
   /**
+   * DF982: the slope finish's rows (`slopeRows` of this operation) with the entries the truth
+   * before the pass allows; absent: the generator makes them, entered from the retract height.
+   * Doc: docs/modes/sloped-floor.md#one-way-climb-df982
+   */
+  readonly rows?: readonly SlopeRow[]
+  /**
    * DF904: the slope finish's step layers, highest first: before its finishing rows the pass
-   * runs its rows again `lift` above them, over `area` only (where the material stands higher
-   * than that), so no row meets more than its cutting height. Absent: none.
+   * runs its rows again `lift` above them, so no row meets more than its cutting height. Absent:
+   * none.
    * Doc: docs/modes/sloped-floor.md#taking-the-steps-df904
    */
   readonly layers?: readonly SlopeLayer[]
@@ -74,8 +80,8 @@ export interface DecorOperation {
 export interface SlopeLayer {
   /** How far above the finishing rows its rows run (mm, vertical). */
   readonly lift: number
-  /** Where it cuts: the part of the tool-centre area under material above its rows. */
-  readonly area: Region
+  /** The runs it cuts, in cutting order. */
+  readonly rows: readonly SlopeRow[]
 }
 
 /** A decorative pass's resolved params (mm, degrees, fractions 0–1). */
