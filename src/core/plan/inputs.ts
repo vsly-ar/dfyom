@@ -52,6 +52,7 @@ import { loadPlan, operationFrames, setupOf, type LoadedPlan } from './plan'
 import {
   planEarlierCuts,
   planMaterialBands,
+  planProfilesAfter,
   planRecesses,
   planTipRooms,
   planTabLifts,
@@ -229,6 +230,11 @@ export interface PlanOperationInput {
    * end (`frameWaste`); absent = nothing. In the hash by the recut units.
    */
   readonly earlierCuts?: EarlierCuts
+  /**
+   * DF998: a framed part's facing: the profiles the plan cuts after it (`planProfilesAfter`), over
+   * whose tabs and skins it may run past the frame. In its own hash. Absent = none.
+   */
+  readonly cutAfter?: readonly string[]
   /**
    * AC7b: an adaptive through outside roughing profile (`widens`): the setup's alignment aids as
    * capsules in the face frame, which its widened slot keeps out of (with `keepOut`, its setup's
@@ -732,6 +738,14 @@ export function planOperationInputs(
     // PF6: its part's frame in a plan of several parts, the other parts' frames as keep-outs
     const framed =
       frames === undefined ? undefined : operationFrames(plan, op.designOperationIds[0] ?? '')
+    // DF998: what a facing over the part frame may lift; later setups, so not in the chain
+    const after =
+      e.kind === 'facing' &&
+      !tilted &&
+      operationFrames(plan, e.ops[0]?.id ?? '').frame !== undefined
+        ? planProfilesAfter(plan, e.ops[0]?.id ?? '', port)
+        : []
+    const cutAfter = after.length === 0 ? undefined : after
     const input: PlanOperationInput = {
       planId,
       planOperationId: op.id,
@@ -772,6 +786,7 @@ export function planOperationInputs(
         : { partFrame: framed.frame }),
       ...(framed === undefined || framed.others.length === 0 ? {} : { otherFrames: framed.others }),
       ...(Object.keys(recut).length === 0 ? {} : { earlierCuts: planEarlierCuts(plan, port) }),
+      ...(cutAfter === undefined ? {} : { cutAfter }),
       ...(widenAids === undefined || widenAids.length === 0 ? {} : { widenAids }),
       ...(aid === undefined ? {} : { aid }),
       ...(restAfter === undefined ? {} : { restAfter }),
@@ -785,11 +800,13 @@ export function planOperationInputs(
         : { tileClip: tileClipOf(own.tile, zero, tileDeferred(own, op.id)) }),
       // the keep-out joins this operation's hash, not the chain (later operations keep theirs)
       ...served(
-        widenAids !== undefined && widenAids.length > 0
-          ? hashJson({ chain, keepOut, widenAids })
-          : keepOut === undefined
-            ? chain
-            : hashJson({ chain, keepOut }),
+        cutAfter !== undefined
+          ? hashJson({ chain, keepOut, cutAfter })
+          : widenAids !== undefined && widenAids.length > 0
+            ? hashJson({ chain, keepOut, widenAids })
+            : keepOut === undefined
+              ? chain
+              : hashJson({ chain, keepOut }),
       ),
     }
     if (asked(op.id)) out.push(input)

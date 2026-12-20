@@ -1,6 +1,6 @@
 // Hardening DF300: sends a plan finding's fix (finding-fixes.ts): one `plan.operation.update` per
 // operation, a feeds override turned into the cutting pass's edit (`passArgsFor`), all as one
-// gesture so the fix is one undo step.
+// gesture (DF984: a setup's pass order by `plan.setup.update`) so the fix is one undo step.
 // Doc: docs/conventions/ui.md#warnings-and-dfm
 import { useCallback } from 'react'
 import { passArgsFor } from '../../../../core/plan/passes/edit'
@@ -22,6 +22,11 @@ export function useFindingFixes(
       const gesture = `finding-fix-${++fixes}`
       void (async () => {
         for (const e of edits) {
+          if ('setupId' in e) {
+            const r = await call('plan.setup.update', { planId: plan.id, ...e }, { gesture })
+            if (!r.ok) break
+            continue
+          }
           const op = allPlanOperations(plan).find((o) => o.id === e.planOperationId)
           if (op === undefined) continue
           let passes = 'passes' in e ? e.passes : undefined

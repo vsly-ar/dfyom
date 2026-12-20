@@ -2425,6 +2425,8 @@ export const planMessages = {
       slope: 'Add slope finish',
       /** FR3: the roughing pass of a `plan.roughSuggestion` note. */
       rough: 'Add roughing',
+      /** DF984: the setup's default pass order of a `plan.toolOrder` note. */
+      order: 'Group by tool',
       /** DF891 PM2: a slope finish's margin on a `cutIntoMaterial` refusal. */
       margin: 'Add margin',
       marginTip: (margin: string, sides: string) => `${margin} at ${sides}`,
@@ -2647,6 +2649,18 @@ export function findingText(
       if (skin === undefined) return sentence(message)
       return `A skin of ${lengthText(skin, units)} stays after the run: free the part by hand.${str('tiled') === undefined ? '' : ' A tiled setup makes no skin pass.'}`
     }
+    case 'plan.facingClosed': {
+      const by = str('profile') === undefined ? undefined : names.design(str('profile')!)
+      const why = {
+        order: `${by} isn’t cut after it: its tabs or skin must be cut over the faced bottom. Move its setup after this one`,
+        depth: 'it reaches the tabs or skin that hold the part',
+        region: `it covers only a part of the frame, over the tabs or skin of ${by}`,
+        otherFace: `${by} holds the part from another face`,
+        earlier: 'what earlier runs cut there isn’t known',
+      }[w.rule ?? '']
+      if (why === undefined) return sentence(message)
+      return `Stops at the part frame, without its overshoot, and leaves the frame’s corners round: ${why}.`
+    }
     case 'plan.skinGone': {
       const [left, skin] = [p['left'], p['thickness']]
       if (typeof left !== 'number' || typeof skin !== 'number') return sentence(message)
@@ -2713,6 +2727,11 @@ export function findingText(
         return sentence(message)
       return `Roughing with ${name} (Ø ${lengthText(d, units)}) first: ${formatDuration(after)} instead of ${formatDuration(now)}, saves ${formatDuration(saved)}.`
     }
+    // DF984 (docs/modes/plan-v0.4.md#passes-with-their-own-tool-df984)
+    case 'plan.toolOrder':
+      return typeof p['saved'] === 'number'
+        ? `Grouping the passes by tool saves ${plural(p['saved'], 'tool change', 'tool changes')} in this setup.`
+        : sentence(message)
     // FR1 (docs/modes/fits.md#findings)
     case 'plan.fit.depth': {
       const [nominal, low, high] = [p['nominal'], p['low'], p['high']]
@@ -2944,6 +2963,7 @@ export const FINDING_TITLES: Readonly<
   'plan.skinGone': { default: 'Onion skin cut away' },
   'plan.tabsGone': { default: 'Tabs cut away' },
   'plan.skinByHand': { default: 'Skin left to free by hand' },
+  'plan.facingClosed': { default: 'Facing stops at the part frame' },
   'plan.machine': {
     default: 'Machine limit',
     rules: {
@@ -2985,6 +3005,8 @@ export const FINDING_TITLES: Readonly<
   'plan.roughingNoGain': { default: 'Roughing tool not larger' },
   // FR3
   'plan.roughSuggestion': { default: 'Rough first to save time' },
+  // DF984
+  'plan.toolOrder': { default: 'Fewer tool changes possible' },
   'plan.thinWallFinish': { default: 'Thin walls in deep levels' },
   'plan.stepoverClamped': { default: 'Stepover clamped' },
   'plan.designToolReplaced': { default: 'Design tool replaced' },

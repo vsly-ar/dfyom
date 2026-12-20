@@ -16,7 +16,6 @@ import { Heightmap } from '../toolpath/testing/oracles'
 import type { PlanWarning } from './checks'
 import { loadPlan } from './plan'
 import { planSetup } from './plan.fixture'
-import { cut, skinSheet } from './skin.fixture'
 
 const region2d = nodeRegion2d()
 const ui = uiSource()
@@ -236,38 +235,5 @@ describe('DF970: what holds the part is not cut', () => {
     expect(await corner({ ...skin, depth: '18.5' })).toEqual([])
     expect(await corner({ ...tabs, depth: '17.1' })).toEqual([['error', 'cornerRadius']])
     expect(await corner({ ...tabs, depth: '16.9' })).toEqual([])
-  })
-
-  it('a facing over the whole frame faces its corners, and the hold of the other face stays', async () => {
-    const holds = [
-      ['tabs', 1.2, { skin: null, tabs: { count: '4', width: '6 mm', thickness: '1.2 mm' } }],
-      ['skin', 0.3, { skin: { thickness: '0.3 mm', pass: false } }],
-    ] as const
-    for (const [name, thickness, extra] of holds)
-      for (const topFirst of [false, true]) {
-        const s = await skinSheet()
-        const partId = s.partId
-        // the part 80 x 60 at (100, 60)
-        const frame = { size: ['80 mm', '60 mm'], at: ['60 mm', '30 mm'] }
-        await s.run('design.part.update', { partId, frame })
-        await s.run('design.facing.add', { partId, on: 'stock.bottom', depth: '0.5 mm' })
-        await s.outline([40, 30], 80, 60, extra)
-        await s.planIt()
-        const top = s.plan(s.planId).setups.find((x) => x.name === 'Top')!.id
-        if (topFirst) await s.run('plan.setup.move', { planId: s.planId, setupId: top, toIndex: 0 })
-        const c = await cut(s)
-        for (const x of [60.25, 139.75])
-          for (const y of [30.25, 89.75]) expect(c.bottom(x, y), name).toBeCloseTo(-5.5, 6)
-        // what the slot leaves against the part's own bottom: the tabs' or the skin's thickness
-        const left: number[] = []
-        for (let x = 55.25; x < 145; x += 0.5)
-          for (let y = 25.25; y < 95; y += 0.5) {
-            if (x > 60 && x < 140 && y > 30 && y < 90) continue
-            if (c.top(x, y) < -1 && c.left(x, y) > 0.01) left.push(c.left(x, y))
-          }
-        expect(left.length, name).toBeGreaterThan(100)
-        expect(Math.min(...left), name).toBeGreaterThanOrEqual(thickness - 1e-6)
-        expect(c.pieces, name).toBe(1)
-      }
   })
 })

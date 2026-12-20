@@ -45,6 +45,8 @@ A pocket a run already cut and that was edited since (wider, deeper) is cut agai
 
 The setup's **Pass order** lists every pass of the setup in the order the program cuts them. **Move earlier** and **Move later** (Alt+↑ and Alt+↓) move the selected pass; **By operation** returns to the order of the operations; **Share where safe** joins passes of the same type and tool where the order allows ([[shared-passes#share-where-safe|shared passes]]). A move is refused when a walls or floor pass would come before the cut it finishes, or before the passes of an operation it starts from ("Needs … first").
 
+A new plan orders its passes for the fewest [[tool-change|tool changes]]. A pass with its own tool, such as a roughing or a slope finish, may then stand apart from its operation. When another order of an existing plan would save tool changes, a note on the setup says how many; **Group by tool** takes that order.
+
 ## Toolpath numbers
 
 Under a pass's parameters, the numbers of its generated toolpath: time, cut length (fed moves), rapid length, levels (cutting depths), plunges and ramps (entries straight down, and fed down while moving), retracts and holes. X, Y and Z give the tool tip's lowest and highest position in work coordinates, so you can compare them with the machine's travel. When the operation has more passes, its totals show beside the pass's. **Outdated** means the plan changed since the toolpath was generated; **Not generated** means there is none yet.

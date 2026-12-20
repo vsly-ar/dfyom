@@ -256,7 +256,7 @@ Built 2026-12-20. A cut opens into the waste (its sides, its slots' ends, a regi
 - **What counts:** a through profile's tabs, and every [onion skin](../modes/onion-skin.md), whether a skin pass or the user's hand cuts it later.
 - **At the highest any setup order leaves them:** tabs and skins count their thickness from the bottom the opposite cuts leave there (`tabLifts`, DF953). Here every opposite cut that reaches them counts, before or after, so moving a setup never makes an open cut unsafe. A cut from the other side that misses them changes nothing.
 - **What earlier runs cut** in another version (DF135 C4) counts too (`planEarlierCuts`, `src/core/plan/through.ts`); where such a cut can't be placed any more, nothing opens on a part that tabs or a skin hold. Design does not know earlier runs; Plan's checks do.
-- **A hold on another face** closes all: its tabs or skin lie at this one. Only a facing over the whole frame opens (`facingWaste`) while it leaves the opposite face's hold whole: that hold is lifted by this very facing. Closed, the facing left the frame's corners unfaced, as it did on a part with tabs before. A region facing that stays closed has no finding in Plan yet ([DF974](hardening.md#intake-user-feedback-goes-here)).
+- **A hold on another face** closes all: its tabs or skin lie at this one. Only a facing over the whole frame may open ([below](#a-facing-and-the-hold-of-the-other-face-df998)).
 - **The true floor is compared:** with a floor pass that pass's, not the main cut's, which ends the floor allowance higher.
 
 A pocket that stays closed keeps its corners as at a wall, and [Plan's checks](#plans-checks-at-the-frame-df942) and Design's DFM say what is left there.
@@ -264,6 +264,18 @@ A pocket that stays closed keeps its corners as at a wall, and [Plan's checks](#
 Before, the sides missed every skin in Plan (a 19.3 mm pocket cut 0.3 mm off a 1 mm skin in 20 mm stock), stopped at the main cut's floor (a floor pass cut 0.1 mm off the tabs) and took the tabs in the design's setup order. Plans with a skin keep more pockets closed than before: a skin on the other face closes them, as tabs did.
 
 Tests: `src/core/plan/frame-holds.test.ts` (the height field: what holds the part is not lowered, and a pocket just above it still opens).
+
+#### A facing and the hold of the other face (DF998)
+
+Built 2026-12-20. User (TG #1135): a facing's overshoot did not leave the part on the Bottom of a part whose outline, with its tabs, is cut from the top. The hold of the other face closed the facing: 0 and 5 mm cut the same area, and the tool's radius stayed uncut in the frame's corners (0.4 mm high there).
+
+- **Opens** (`facingOpening`, `src/core/toolpath/requests/waste.ts`): a facing over the whole part frame that the plan cuts **before** every profile whose tabs or skin hold the part from the opposite face, and that leaves more than their thickness. The profile then counts its tabs or skin from the faced bottom (`tabLifts`, DF953, DF964), so they get their full thickness.
+- **Stays closed**, and the plan says so (`plan.facingClosed`, info; the rule is the reason): `order` (a profile cut before it, already cut or not in the plan), `depth` (it reaches what holds the part), `region` (it covers only a part of the frame, over a hold of the opposite face), `otherFace` (a hold from a side face or a plane), `earlier` (earlier runs cut there and where is not known). Only for a facing with a side on the frame and waste beside it. The finding and the toolpath ask the same function.
+- **No rows off the stock on one side:** closed, the waste beside the frame is kept like an inner side. With 1 mm of waste at the stock's left edge, an overshoot of 15 mm reached past that strip, and rows ran there in air, on that side only. A framed facing that stays closed drops such pieces (`reaching`, `src/core/toolpath/keep-out.ts`). A region facing without a part frame can still do it ([DF1001](hardening.md#intake-user-feedback-goes-here)).
+- **As before:** other parts' frames, the workholding keep-out and the work area clip.
+- **Pockets** close over a hold of the other face too, and stay so: a pocket lifts a tab only where its own outline reaches it, but its reach into the waste could thin a tab beside it ([DF1000](hardening.md#intake-user-feedback-goes-here)).
+
+Tests: `src/core/plan/frame-facing.test.ts` (the reach on each side, and both setups' height fields: the tabs and the skin as thick as set).
 
 #### Plan's checks at the frame (DF942)
 
