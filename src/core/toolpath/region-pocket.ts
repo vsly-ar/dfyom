@@ -162,6 +162,21 @@ export interface RegionPocketOperation {
    * Absent: from the retract plane, as before.
    */
   readonly finishKeepTop?: number | undefined
+  /**
+   * DF995: the rest of a partly cleared pocket, whose pieces lie on both sides of what an earlier
+   * operation cleared. `claim`: that region (the bands' partial cover), cleared down to this
+   * operation's floor. `cleared`: the part of it the stock before the operation confirms
+   * (`src/core/stock/adaptive-seed.ts`); absent: not read, nothing is proven. The levels cross it
+   * at depth where the tool fits, else each piece is cut down to the floor before the next.
+   * Doc: docs/modes/plan-v0.3.md#across-an-earlier-cut-df995
+   */
+  readonly across?: AcrossCut | undefined
+}
+
+/** DF995: the gap an earlier cut left between the pieces of a pocket's rest (face frame). */
+export interface AcrossCut {
+  readonly claim: Region
+  readonly cleared?: Region | undefined
 }
 
 /**
@@ -284,11 +299,46 @@ function withoutClearing(st: PocketStrategy): PocketStrategy {
   return rest
 }
 
-/** `steps.step()` while building the ring tree and before every roughing and finishing level. */
+/** Rapids across above the work (lifts to the retract plane or higher) in the roughing passes. */
+const crossingLifts = (tp: Toolpath): number =>
+  tp.passes.reduce(
+    (n, p) =>
+      p.kind === 'rough'
+        ? n + p.moves.filter((m) => m.kind === 'rapid' && m.role === 'traverse').length
+        : n,
+    0,
+  )
+
+/**
+ * `steps.step()` while building the ring tree and before every roughing and finishing level.
+ *
+ * DF995: the rest on both sides of an earlier cut (`across`) is cut level by level across the gap
+ * where that lifts no more often than one side after the other, else one side after the other.
+ */
 export function generateRegionPocket(
   input: RegionPocketInput,
   port: Region2dPort,
   steps: Steps = noSteps,
+): AppResult<Toolpath> {
+  const across = input.operation.across
+  if (across === undefined || input.strategy.order === 'region')
+    return cutRegionPocket(input, port, steps)
+  const aside = cutRegionPocket(
+    { ...input, strategy: { ...input.strategy, order: 'region' } },
+    port,
+    steps,
+  )
+  if (aside.isErr() || across.cleared === undefined || across.cleared.pieces.length === 0)
+    return aside
+  return cutRegionPocket(input, port, steps).map((over) =>
+    crossingLifts(over) <= crossingLifts(aside.unwrap()) ? over : aside.unwrap(),
+  )
+}
+
+function cutRegionPocket(
+  input: RegionPocketInput,
+  port: Region2dPort,
+  steps: Steps,
 ): AppResult<Toolpath> {
   const { tool, cutting, heights, operation: op, strategy: st } = input
   const where = 'generateRegionPocket'
@@ -755,10 +805,35 @@ export function generateRegionPocket(
   // AC2: the level's adaptive pieces enter from where the level above ended (`cutAdaptive`)
   let adaptiveDown = false
   let rootRings: Seg[][] | undefined
+  // DF995: the tool positions whose disc lies in what the rings and the confirmed earlier cut
+  // clear together. From a level's top down to the level a straight way in it meets only material
+  // the level cuts anyway (the first level's too: above its top everything is gone).
+  let gap: { region: Region; rings: Seg[][] } | undefined
+  const crossed = op.across?.cleared
+  if (
+    crossed !== undefined &&
+    crossed.pieces.length > 0 &&
+    tree.length > 1 &&
+    op.restAfter === undefined &&
+    slots.length === 0 &&
+    st.clearing !== 'adaptive'
+  ) {
+    const region = port
+      .offset(roots, -R)
+      .andThen((swept) => port.union(swept, crossed))
+      .andThen((clear) => port.offset(clear, R - REST_TOLERANCE))
+    if (region.isErr()) return Err(region.unwrapErr())
+    gap = {
+      region: region.unwrap(),
+      rings: regionLoops(region.unwrap()).map((l) => loopRing(l)),
+    }
+  }
   const stayClear = (p: Vec2, q: Vec2): boolean => {
-    if (!stayDownLevel) return false
-    rootRings ??= regionLoops(roots).map((l) => loopRing(l))
-    return linkInside(port, roots, rootRings, p, q)
+    if (stayDownLevel) {
+      rootRings ??= regionLoops(roots).map((l) => loopRing(l))
+      if (linkInside(port, roots, rootRings, p, q)) return true
+    }
+    return gap !== undefined && linkInside(port, gap.region, gap.rings, p, q)
   }
   /** The tool stands between the level being cut (`levelZ`) and the level above. */
   const onLevel = (): boolean => {

@@ -17,6 +17,7 @@ import { pocketRegion } from '../../geometry/outline'
 import { slotSplit } from '../../geometry/slots'
 import type { MaterialBand } from '../../geometry/through-depth'
 import { regionArea, type Region } from '../../geometry/2d/model'
+import type { Region2dPort } from '../../geometry/2d/port'
 import { truthSeedFlag } from '../../plan/flags'
 import type { DerivedPass, PassOfType } from '../../plan/passes/model'
 import { cutTop, levels } from '../common'
@@ -55,6 +56,10 @@ function splitSaves(
   const split = n(top, level) * regionArea(rest) + n(level, floor) * whole
   return split < n(top, floor) * whole * (1 - SPLIT_GAIN)
 }
+
+/** DF995: whether a tool's centre region in `region` has more than one piece (at any `inset`). */
+const inPieces = (port: Region2dPort, region: Region, insets: readonly number[]): boolean =>
+  insets.some((d) => port.offset(region, d).mapOr(false, (r) => r.pieces.length > 1))
 
 export function pocketRequest(
   ctx: RequestContext,
@@ -373,6 +378,10 @@ function pocketOf(
                     onZ: placed.onZ,
                     depth: placed.onZ - partial.level,
                     ...rest,
+                    ...(rest.restAfter === undefined &&
+                    inPieces(region2d, uncovered, [R, R + w.finishAllowance])
+                      ? { across: { claim: partial.region } }
+                      : {}),
                   },
                   strategy,
                 }
