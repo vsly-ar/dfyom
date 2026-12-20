@@ -13,7 +13,7 @@ import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { FINDING_TITLES, findingText, findingTitle, planMessages } from '../../messages/plan'
 import type { PlanWarning } from '../../../../core/plan/checks'
-import { runMessages, runTip } from '../../messages/run'
+import { runMessages, runTip, topName, topPlaceText } from '../../messages/run'
 import { stickoutMessages, stickoutValue } from '../../messages/stickout'
 import {
   Icon,
@@ -35,7 +35,14 @@ import type { Interruption } from '../../../../core/run/interruption'
 import type { RunStatus } from '../../../../core/run/service'
 import { reasonText } from './RecoveryPanel'
 import { JogPad, useJogControls } from './JogPad'
-import { activeJob, formatLength, runGates, surfaceName, withMinus } from './machine-state'
+import {
+  activeJob,
+  formatLength,
+  runGates,
+  surfaceName,
+  topPlace,
+  withMinus,
+} from './machine-state'
 import {
   canResume,
   manualSpindle,
@@ -1083,7 +1090,15 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
           <StepCards
             label={m.steps}
             cards={m
-              .cards(tc.name, tc.surface, tc.spot, raisedTo, setterCard, air)
+              .cards(
+                tc.name,
+                tc.surface,
+                tc.spot,
+                raisedTo,
+                setterCard,
+                air,
+                tc.place === undefined ? undefined : topPlace(tc.place, units),
+              )
               .map((c) =>
                 c.tool === true && tc.stickout !== undefined
                   ? { ...c, extra: <ToolStickout tc={tc} units={units} /> }
@@ -1186,7 +1201,16 @@ function ChangeZero({
   const setter = useToolSetter(doc)
   // hardening DF172: with a 3D probe on the carriage the shared touch asks it retracted
   const touch = useProbeTouch(useRetractAsk(doc))
-  const surface = tc.surface === undefined ? undefined : surfaceName(tc.surface)
+  const top = tc.place === undefined ? undefined : topPlace(tc.place, units)
+  const surface =
+    tc.surface === undefined
+      ? top === undefined
+        ? undefined
+        : topName(top)
+      : surfaceName(tc.surface)
+  // DF978: the plate goes on the named spot, not on the faced surface beside it
+  const plateOn =
+    tc.surface !== undefined || top === undefined ? surface : topPlaceText(top, tc.spot)
   return (
     <div className={styles['changeZero']}>
       {setter === undefined ? null : (
@@ -1214,7 +1238,7 @@ function ChangeZero({
         busy={probing}
         hint={false}
         inline
-        {...(surface === undefined ? {} : { surface })}
+        {...(plateOn === undefined ? {} : { surface: plateOn })}
         {...(setter === undefined ? {} : { touch })}
         onProbe={onProbe}
       />

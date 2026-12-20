@@ -49,6 +49,7 @@ import { toolRuns } from './tool-runs'
 import { asCutRemovals } from './as-cut'
 import { cutTest } from './cut'
 import { tileClipOf, tileDeferred } from './tiling'
+import { machiningSections, sectionOperations, wholeOperations } from './passes/sections'
 import type { TileDTO } from './tiling.dto'
 import { takenByText, zeroCutAway } from './zero-cut-away'
 
@@ -157,9 +158,12 @@ export interface ZRefOutline {
 
 // per plan and port; DF631: never a value made through a 2D-library trap
 const memo = portMemo<LoadedPlan, PlanReferences>()
+const sectionMemo = portMemo<LoadedPlan, PlanReferences>()
 
 interface PlanReferences {
   readonly runs: readonly ToolRunZRef[]
+  /** DF978: the faces of each setup while it is machined. */
+  readonly faces: ReadonlyMap<string, SetupFaces>
   /** DF952: the setups whose work zero an earlier setup cut away (`zeroCutAway`). */
   readonly zeros: readonly PlanWarning[]
 }
@@ -180,6 +184,50 @@ export function planZReferences(plan: LoadedPlan, port?: Region2dPort): readonly
  */
 export function zeroCutAwayFindings(plan: LoadedPlan, port?: Region2dPort): readonly PlanWarning[] {
   return port === undefined ? [] : memo(plan, port, () => compute(plan, port)).zeros
+}
+
+/** A facing of a setup's face and whether its floor is flat (hardening DF978). */
+export interface FacingCut {
+  /** Its floor's surface id. */
+  readonly surface: string
+  readonly label: string
+  readonly flat: boolean
+}
+
+/**
+ * DF978: the upward surfaces of a setup as its program cuts them, for the touch-off places of
+ * `touch-off.ts`: in machining order, one step per section (`machiningSections`).
+ */
+export interface SetupFaces {
+  readonly direction: Direction
+  readonly frame: SpotFrame
+  readonly grid: number
+  readonly plate: number
+  readonly bridge: number
+  /** The plan operation of each step. */
+  readonly operations: readonly PlanOperationDTO[]
+  /** The surfaces left before step `k`; one more entry after the last step. */
+  readonly surfaces: readonly (readonly FlatSurface[])[]
+  /** The facings of this face done before step `k` (earlier setups' too), as `surfaces`. */
+  readonly facings: readonly (readonly FacingCut[])[]
+}
+
+/**
+ * DF978: the faces of setup `setupId` step by step; undefined when the geometry is not known. The
+ * references themselves take the operations in their list order; an operation whose passes are
+ * apart is cut in several steps here.
+ */
+export function setupFaces(
+  plan: LoadedPlan,
+  setupId: string,
+  port?: Region2dPort,
+): SetupFaces | undefined {
+  if (port === undefined) return undefined
+  const whole = plan.setups.every((s) => wholeOperations(s, machiningSections(s)))
+  const found = whole
+    ? memo(plan, port, () => compute(plan, port))
+    : sectionMemo(plan, port, () => compute(plan, port, true))
+  return found.faces.get(setupId)
 }
 
 /** The `plan.zRef` findings of every tool run, plus `inert` for stored choices off a run start. */
@@ -229,9 +277,10 @@ export function storedSurfaceId(plan: LoadedPlan, surface: string): string {
   return floors.length === 1 && ids.length === 1 ? `${floors[0]!}.floor` : surface
 }
 
-function compute(plan: LoadedPlan, port: Region2dPort): PlanReferences {
+/** `bySection` (DF978): the operations as the program cuts them, one whose passes are apart in steps. */
+function compute(plan: LoadedPlan, port: Region2dPort, bySection = false): PlanReferences {
   const input = toGeometryInput(plan.part, plan.stock, port)
-  if (input.isErr()) return { runs: [], zeros: [] }
+  if (input.isErr()) return { runs: [], zeros: [], faces: new Map() }
   const { operations, stock } = input.unwrap()
   const byId = new Map<string, OperationGeometry>(operations.map((g) => [g.id, g]))
   // all six faces: a setup's zero stands on the sides of the face it has up (DF952)
@@ -246,7 +295,8 @@ function compute(plan: LoadedPlan, port: Region2dPort): PlanReferences {
   const bridge = plateKind ? (plate > 0 ? plate : BRIDGE_PLATE_DEFAULT) : 0
   // the plan operation that cut each floor, and its machining index
   const cutBy = new Map<string, { op: PlanOperationDTO; index: number; flat: boolean }>()
-  let index = 0
+  // the index of the setup's first operation
+  let base = 0
   // DF135: a cut operation has run before (docs/modes/cut-state.md#setups-and-work-zero)
   let afterCut = false
   const isCut = cutTest(plan.dto.design.part)
@@ -258,6 +308,8 @@ function compute(plan: LoadedPlan, port: Region2dPort): PlanReferences {
   const cutOffs: CutOffSoFar[] = []
   const out: ToolRunZRef[] = []
   const zeros: PlanWarning[] = []
+  const faces = new Map<string, SetupFaces>()
+  const facings: (FacingCut & { readonly direction: Direction })[] = []
   for (const setup of plan.setups) {
     const direction = setupDirection(setup)
     const zero = setupZero(plan, setup, port)
@@ -275,13 +327,23 @@ function compute(plan: LoadedPlan, port: Region2dPort): PlanReferences {
     const tile = setup.tile
     const clearBand = tile === undefined ? undefined : tileBand(tile, zero, frame, 'clear')
     const numbers = new Map<string, number>()
-    const runs = toolRuns(setup.operations, isCut)
+    const steps = bySection ? sectionOperations(setup) : setup.operations
+    const runs = toolRuns(steps, isCut)
+    const surfacesAt: (readonly FlatSurface[])[] = []
+    const facingsAt: (readonly FacingCut[])[] = []
+    const snapshot = () => {
+      surfacesAt.push(inBand(port, patches.of(direction), band))
+      facingsAt.push(facings.filter((f) => f.direction === direction))
+    }
     const starts = new Map(runs.map((r, i) => [r.start, i]))
     // DF952: what took the whole up face before this setup
     let faceTakenBy: readonly string[] | undefined
-    setup.operations.forEach((op, i) => {
+    steps.forEach((op, i) => {
+      const index = base + (bySection ? setup.operations.indexOf(op) : i)
+      const again = bySection && steps.indexOf(op) < i
+      const more = bySection && steps.lastIndexOf(op) > i
       for (const r of removals)
-        if (r.index === index) {
+        if (r.index === index && !again) {
           patches.apply(r.geometry, false)
           afterCut = true
         }
@@ -294,6 +356,7 @@ function compute(plan: LoadedPlan, port: Region2dPort): PlanReferences {
           if (f !== undefined) zeros.push(f)
         }
       }
+      snapshot()
       const run = starts.get(i)
       if (run !== undefined) {
         const tool = op.tool === undefined ? undefined : plan.tools.get(op.tool)
@@ -353,7 +416,8 @@ function compute(plan: LoadedPlan, port: Region2dPort): PlanReferences {
       for (const id of op.designOperationIds) {
         const g = byId.get(id)
         if (g === undefined) continue
-        const flat = flatTool && (g.kind !== 'profile' || g.depth !== undefined)
+        // cut from its first step on, its floor there after its last
+        const flat = flatTool && !more && (g.kind !== 'profile' || g.depth !== undefined)
         // DF224: a deferred operation's paths stop a tool radius short of the seam past the
         // later boundary (docs/modes/tiling.md#material-past-the-boundary-df224)
         const within =
@@ -367,6 +431,14 @@ function compute(plan: LoadedPlan, port: Region2dPort): PlanReferences {
                 })
         patches.apply(g, flat, within)
         cutBy.set(id, { op, index, flat })
+        if (again) continue
+        if (g.kind === 'facing')
+          facings.push({
+            surface: `${id}.floor`,
+            label: surfaceLabel(plan, { owner: id, direction }),
+            flat: flatTool && g.slope === undefined,
+            direction: g.direction ?? '+z',
+          })
         // DF151: a cut-off frees its offcut: no later touch-off spot on it
         if (g.kind === 'line' && g.through === true && (g.direction ?? '+z') === direction) {
           const face = localStock(direction, stock)
@@ -380,10 +452,21 @@ function compute(plan: LoadedPlan, port: Region2dPort): PlanReferences {
         }
       }
       if (isCut(op)) afterCut = true
-      index++
+    })
+    snapshot()
+    base += setup.operations.length
+    faces.set(setup.id, {
+      direction,
+      frame,
+      grid,
+      plate,
+      bridge,
+      operations: steps,
+      surfaces: surfacesAt,
+      facings: facingsAt,
     })
   }
-  return { runs: out, zeros }
+  return { runs: out, zeros, faces }
 }
 
 interface RunInput {
@@ -486,6 +569,39 @@ export function zRefText(z: Pick<ZRefCandidate, 'label' | 'top'>): string {
   return z.top ? `the ${z.label.toLowerCase()}` : z.label
 }
 
+/** Who touches off: the tool's radius, the plate, the bridging plate and the spot grid (mm). */
+export interface TouchOffRoom {
+  readonly toolRadius: number
+  readonly plate: number
+  readonly bridge: number
+  readonly grid: number
+  readonly frame: SpotFrame
+}
+
+/** Clearance around a spot that the tool alone needs (mm). */
+export const toolClearance = (toolRadius: number): number => toolRadius + SPOT_MARGIN
+
+/**
+ * The default spot of a flat patch: with room for the plate, else with the plate across small cuts
+ * (`area`: where it may lie, DF670), else with room for the tool only (`small`).
+ */
+export function surfaceSpot(
+  port: Region2dPort,
+  patch: Region,
+  r: TouchOffRoom,
+): { readonly spot: TouchSpot; readonly small: boolean; readonly area?: Region } | undefined {
+  const bare = toolClearance(r.toolRadius)
+  const full = Math.max(bare, r.plate / 2 + SPOT_MARGIN)
+  const clear = touchOffSpot(port, patch, full, r.grid, r.frame)
+  if (clear !== undefined) return { spot: clear, small: false }
+  if (r.bridge > 0) {
+    const b = bridgedSpot(port, patch, r.bridge, SPOT_MARGIN, r.grid, r.frame)
+    if (b !== undefined) return { spot: b.spot, small: false, area: b.area }
+  }
+  const spot = full > bare ? touchOffSpot(port, patch, bare, r.grid, r.frame) : undefined
+  return spot === undefined ? undefined : { spot, small: true }
+}
+
 function runReference(r: RunInput): ToolRunZRef {
   const { plan, port, frame } = r
   const full = Math.max(r.toolRadius, r.plate / 2) + SPOT_MARGIN
@@ -496,22 +612,10 @@ function runReference(r: RunInput): ToolRunZRef {
   // DF670: where a bridged spot may lie, per surface
   const bridgedArea = new Map<string, Region>()
   for (const s of r.surfaces) {
-    let spot = touchOffSpot(port, s.patch, full, r.grid, frame)
-    let small = false
-    let bridged = false
-    if (spot === undefined && r.bridge > 0) {
-      const b = bridgedSpot(port, s.patch, r.bridge, SPOT_MARGIN, r.grid, frame)
-      if (b !== undefined) {
-        spot = b.spot
-        bridged = true
-        bridgedArea.set(s.id, b.area)
-      }
-    }
-    if (spot === undefined && full > bare) {
-      spot = touchOffSpot(port, s.patch, bare, r.grid, frame)
-      small = spot !== undefined
-    }
-    if (spot === undefined) continue
+    const found = surfaceSpot(port, s.patch, r)
+    if (found === undefined) continue
+    const { spot, small, area } = found
+    if (area !== undefined) bridgedArea.set(s.id, area)
     patchOf.set(s.id, s)
     candidates.push({
       surface: s.id,
@@ -521,7 +625,7 @@ function runReference(r: RunInput): ToolRunZRef {
       area: regionArea(s.patch),
       small,
       top: s.id === top,
-      bridged,
+      bridged: area !== undefined,
     })
   }
   // whether a WCS point lies in candidate `c`'s spot area

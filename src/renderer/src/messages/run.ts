@@ -184,6 +184,34 @@ const zeroPlace = (surface: string | undefined, spot: string | undefined): strin
   return spot === undefined ? '' : ` on the stock top at ${spot}`
 }
 
+/**
+ * Hardening DF978: the stock top as a touch-off place: `uncut` nothing has cut the spot; `faced`
+ * the faced surface beside it and how much lower it is ("0.40 mm").
+ */
+export interface TopPlace {
+  readonly uncut: boolean
+  readonly faced?: { readonly label: string; readonly lower?: string }
+}
+
+/** DF978: "the stock top", "the uncut stock top" beside a faced surface. */
+export const topName = (top: TopPlace | undefined): string =>
+  top?.uncut === true && top.faced !== undefined ? 'the uncut stock top' : 'the stock top'
+
+const notFaced = ({ faced }: TopPlace): string =>
+  faced === undefined
+    ? ''
+    : `not ${faced.label}${faced.lower === undefined ? '' : `, ${faced.lower} lower`}`
+
+/** DF978: the stock top, its spot and the faced surface it is not, for a sentence. */
+export const topPlaceText = (top: TopPlace, spot: string | undefined): string =>
+  `${topName(top)}${spot === undefined ? '' : ` at ${spot}`}${top.faced === undefined ? '' : ` (${notFaced(top)})`}`
+
+/** DF978: the (i) of a touch-off beside a faced surface. */
+const facedInfo = ({ faced, uncut }: TopPlace, spot: string | undefined): string =>
+  faced === undefined
+    ? ''
+    : `Z0 is the stock top. ${faced.label} is ${faced.lower === undefined ? 'lower' : `${faced.lower} lower`}: zeroed there, the tool cuts ${faced.lower ?? 'that much'} too deep.${uncut && spot !== undefined ? ` Nothing cuts the stock at ${spot} before or during this tool.` : ''}`
+
 /** DF226 RO2: an estimated duration in whole minutes ("< 1 min", "3 min", "1 h 05 min"). */
 export function duration(seconds: number): string {
   const min = Math.round(Math.max(0, seconds) / 60)
@@ -2890,6 +2918,8 @@ export const runMessages = {
       setter?: { readonly mode: 'rezero'; readonly since: string } | { readonly mode: 'measure' },
       /** In an air pass: the spindle stays off, and a floor to touch off on is not cut yet. */
       air = false,
+      /** DF978: the place on the stock top, as the plan knows it (with no `surface`). */
+      top?: TopPlace,
     ): StepCard[] => [
       ...(setter?.mode === 'measure'
         ? [
@@ -2913,12 +2943,15 @@ export const runMessages = {
       setter?.mode === 'rezero'
         ? {
             bold: 'Re-zero the new tool on the tool setter',
-            rest: ` · Z for ${surface ?? 'the stock top'}`,
-            info: `DFYOM moves to the setter, probes and sets Z for ${surface ?? 'the stock top'}. The plate must not have moved since ${setter.since}.${spot === undefined ? '' : ` Or touch off on ${surface ?? 'the stock top'} at ${spot}.`}`,
+            rest: ` · Z for ${surface ?? topName(top)}`,
+            info: `DFYOM moves to the setter, probes and sets Z for ${surface ?? topName(top)}. The plate must not have moved since ${setter.since}.${spot === undefined ? '' : ` Or touch off on ${surface ?? (top === undefined ? topName(top) : topPlaceText(top, undefined))} at ${spot}.`}`,
           }
         : {
             bold: 'Touch off the new tool',
-            rest: ` · ${surface === undefined ? (spot === undefined ? '' : `on the stock top at ${spot} · `) : `on ${surface}${spot === undefined ? '' : ` at ${spot}`} · `}set Z zero`,
+            rest: ` · ${surface === undefined ? (spot === undefined && top === undefined ? '' : `on ${topName(top)}${spot === undefined ? '' : ` at ${spot}`} · ${top?.faced === undefined ? '' : `${notFaced(top)} · `}`) : `on ${surface}${spot === undefined ? '' : ` at ${spot}`} · `}set Z zero`,
+            ...(surface === undefined && top?.faced !== undefined
+              ? { info: facedInfo(top, spot) }
+              : {}),
             ...(air && surface !== undefined
               ? {
                   info: `An air pass cuts nothing, so ${surface} may not be cut yet: touch off on the stock there. The tool then only runs higher.`,
@@ -3010,6 +3043,17 @@ export const runMessages = {
                   ? `X0 Y0 at X ${z.offset[0]}, Y ${z.offset[1]} from the ${z.corner.replace(' ', '-')} corner of the ${z.up} face`
                   : `X0 Y0 at the ${z.corner.replace(' ', '-')} corner of the ${z.up} face`
               } (front left on the machine) · Z0 on the ${z.up} face`,
+    /** DF978: where the setup's first tool touches off Z. */
+    touchOff: 'Touch off Z',
+    touchOffValue: (top: TopPlace, spot: string | undefined) =>
+      [
+        topName(top).replace(/^the (.)/, (_, c: string) => c.toUpperCase()),
+        ...(spot === undefined ? [] : [spot]),
+        ...(top.faced === undefined ? [] : [notFaced(top)]),
+      ].join(' · '),
+    touchOffInfo: facedInfo,
+    /** DF978: the first tool zeroes on another surface: the run waits for it (DF69). */
+    touchOffLater: (surface: string, spot: string) => `${surface} · ${spot} · at tool change 1`,
     stockOnMachine: 'Stock on the machine',
     /** SM-10e: a tilted setup's fixture, tilt and height. */
     fixture: 'Fixture',

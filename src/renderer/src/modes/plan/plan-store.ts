@@ -11,6 +11,7 @@ import { createStore, type StoreApi } from 'zustand/vanilla'
 import type { AlignmentSourceDTO } from '../../../../core/plan/alignment.dto'
 import type { PlanWarning } from '../../../../core/plan/checks'
 import type { PlacementDTO } from '../../../../core/plan/plan.dto'
+import type { TouchOffPlace } from '../../../../core/plan/touch-off'
 import type { LinkEdit } from '../../../../core/toolpath/links'
 import type { TravelEdit } from '../../../../core/toolpath/travel'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
@@ -67,6 +68,8 @@ export interface ZRefRunView {
         readonly manual?: boolean
       })
     | null
+  /** DF978: where the run touches off on the stock top. */
+  readonly place?: TouchOffPlace
   readonly candidates: readonly ZRefCandidateView[]
   /** DF670: surfaces to pick and confirm; only with a Z reference error or a confirmed choice. */
   readonly pickable?: readonly ZRefPickableView[]

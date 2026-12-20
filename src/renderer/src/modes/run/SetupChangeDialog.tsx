@@ -37,14 +37,14 @@ import { formatHeight, planMessages } from '../../messages/plan'
 import { quantityOf } from '../design/model'
 import { angleText, hingeLabel, planeAngle } from '../design/plane-view'
 import { planPartName } from '../plan/model'
-import { runMessages, runTip, type SetupZero } from '../../messages/run'
+import { runMessages, runTip, topPlaceText, type SetupZero } from '../../messages/run'
 import { stickoutMessages, stickoutValue } from '../../messages/stickout'
 import { scratchDepth } from '../../../../core/run/scratch-outline'
 import { setupChangeWords } from './setup-change'
 import { Icon, Button, Dialog, Info } from '../../ui'
 import { LaserSafetyList, ModuleOffRow, useLaserSafety } from './LaserHead'
 import { JogPad, useJogControls } from './JogPad'
-import { formatLength, hhmm, runGates } from './machine-state'
+import { formatLength, hhmm, runGates, spotText, topPlace } from './machine-state'
 import {
   planRunInfo,
   setupChangeTools,
@@ -64,7 +64,7 @@ import { RunDialogFooter } from './RunStop'
 import { pointerAt, stepOf } from './AlignmentStep'
 import { useFirstTool, useRunWorkholding } from './useRunWorkholding'
 import { SimSetupNote } from './SimSetupNote'
-import { PlanErrorsList, setupErrors, StockChangedCheck, usePlanFindings } from './PlanChecks'
+import { PlanErrorsList, setupErrors, StockChangedCheck, usePlanCheck } from './PlanChecks'
 import { withToolName } from './ToolName'
 import styles from './Run.module.css'
 
@@ -110,7 +110,8 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
   const wh = useRunWorkholding()
   const plan = planId === undefined ? undefined : doc.plans[planId]
   // DF550: the setup's open plan errors (read while the prompt is open)
-  const allFindings = usePlanFindings(plan?.id, open && setupId !== undefined)
+  const planCheck = usePlanCheck(plan?.id, open && setupId !== undefined)
+  const allFindings = planCheck?.warnings
   // DF291: the export's header for the setup (faces, corner, zero, tilt) and a tilted pose
   const instructions = useMemo(
     () =>
@@ -146,6 +147,8 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
   const checked = canCheck && check.state !== 'idle' && check.key === checkKey ? check : undefined
   const safety = useLaserSafety(checked, open)
   const firstTool = useFirstTool(doc, plan, setupId)
+  // DF978: where the setup's first tool run touches off Z, as the plan knows it
+  const touchOff = planCheck?.zRefs.find((r) => r.setupId === setupId)
   if (setupId === undefined || plan === undefined) return null
   const a = store.getState()
   const info = planRunInfo(plan, setupId)
@@ -158,6 +161,12 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
   // SM-10e: a tilted setup's fixture and tilt ("Wedge · 15° · Front edge · 25 mm")
   const tilted = tiltedFixtureText(plan, info.setup.id, doc.unitSystem)
   const units = doc.unitSystem
+  const top =
+    touchOff?.place === undefined || info.legZero === true
+      ? undefined
+      : topPlace(touchOff.place, units)
+  const topAt = touchOff?.place?.at
+  const spot = topAt === undefined ? undefined : spotText(topAt, units)
   const starting = pending.includes('run.job.start')
   const startGate =
     gates.start ??
@@ -315,6 +324,7 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
                 busy={pending.includes('run.machine.probeZ')}
                 hint={false}
                 inline
+                {...(top === undefined ? {} : { surface: topPlaceText(top, spot) })}
                 onProbe={(t) => void a.probeZ(t)}
               />
             </div>
@@ -363,6 +373,29 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
         <dl className={styles['facts']}>
           <dt>{m.zeroToSet}</dt>
           <dd data-zero-to-set="">{m.zeroFact(zero)}</dd>
+          {top !== undefined ? (
+            <>
+              <dt>{m.touchOff}</dt>
+              <dd data-touch-off="">
+                {m.touchOffValue(top, spot)}
+                {top.faced === undefined ? null : (
+                  <>
+                    {' '}
+                    <Info label={runMessages.about(m.touchOff)} align="start">
+                      {m.touchOffInfo(top, spot)}
+                    </Info>
+                  </>
+                )}
+              </dd>
+            </>
+          ) : touchOff?.zRef != null && !touchOff.zRef.top ? (
+            <>
+              <dt>{m.touchOff}</dt>
+              <dd data-touch-off="">
+                {m.touchOffLater(touchOff.zRef.label, spotText(touchOff.zRef.at, units))}
+              </dd>
+            </>
+          ) : null}
           {placed ? (
             <>
               <dt>{m.stockOnMachine}</dt>

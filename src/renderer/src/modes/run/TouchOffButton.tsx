@@ -1,5 +1,5 @@
-// "Move to touch-off spot" with its confirmation, in the tool-change dialog when the tool run's Z
-// reference is a surface other than the stock top (DF69) and the machine is not at its spot (the
+// "Move to touch-off spot" with its confirmation, in the tool-change dialog when the tool run's
+// spot is known (another surface, DF69; the stock top, DF978) and the machine is not at it (the
 // operator jogged away to change the tool): up to the clearance height if lower, then X Y.
 // DF133 RW4: the move through the workholding guard with the incoming tool's envelope; a contact is
 // a finding in the confirmation with "Go anyway" (reset when the move changes), the button disabled.
@@ -11,10 +11,10 @@ import type { ProjectDoc } from '../../../../core/project/document'
 import type { ToolChangeInfo } from '../../../../core/run/grbl/sender'
 import type { GoToStep, Vec3 } from '../../../../core/run/goto'
 import { lengthSource } from '../../messages/dfm'
-import { runMessages } from '../../messages/run'
+import { runMessages, topPlaceText } from '../../messages/run'
 import { Button, ConfirmDialog, Icon } from '../../ui'
 import { JOG_FEED } from './JogPad'
-import { formatLength, surfaceName, touchOffMoves } from './machine-state'
+import { formatLength, surfaceName, topPlace, touchOffMoves } from './machine-state'
 import { findingText, mayGo, MoveGuardFinding, useGoAnyway, useMoveGuard } from './MoveGuardFinding'
 import { setupClearance } from './plan-info'
 import { NO_PLAN, useRun, useRunStore, useRunUnits } from './run-store'
@@ -45,7 +45,7 @@ export function TouchOffButton({
   const clearance = plan === undefined ? undefined : setupClearance(plan, setupId)
   const units = useRunUnits(doc)
   const findingId = useId()
-  const { at, spot, surface } = toolChange
+  const { at, spot, surface, place } = toolChange
   const moves =
     at === undefined || clearance === undefined ? [] : touchOffMoves(status, at, clearance)
   // DF133 RW4: the steps through the guard ("Go anyway" for this very move)
@@ -64,7 +64,12 @@ export function TouchOffButton({
     status.mpos[2] - status.wpos[2],
   ]
   const shown = (mm: number, axis: number) => formatLength(mm - wco[axis]!, units)
-  const where = surface === undefined ? '' : surfaceName(surface)
+  const where =
+    surface !== undefined
+      ? surfaceName(surface)
+      : place === undefined
+        ? ''
+        : topPlaceText(topPlace(place, units), undefined)
   const go = () =>
     // recomputed at the confirmation: the machine may have moved meanwhile; the store guards
     // it again (DF133 RW4) unless "Go anyway" was ticked

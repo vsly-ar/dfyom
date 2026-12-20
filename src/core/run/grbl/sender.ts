@@ -12,6 +12,7 @@ import { AppError } from '../../../shared/errors/app-error'
 import { noopLogger, type Logger } from '../../../shared/logging'
 import { Err, fail, Ok, type AppResult, type AsyncAppResult } from '../../../shared/result'
 import type { Vec3 } from '../../toolpath/model'
+import { placeNow, type TouchOffPlace } from '../../plan/touch-off'
 import type { ProgramToolChange } from '../../post/export'
 import { parseStickoutLine, splitStickout } from '../../post/grbl/stickout-text'
 import {
@@ -194,7 +195,10 @@ export interface SenderProgram {
   readonly linePasses?: Int32Array
   /** PW7: the setup's passes in program order (`ProgramExport.passes`), with their labels. */
   readonly passes?: readonly ProgramPass[]
-  /** DF225 R2, DFYOM programs only: the tool changes from the line map; absent: read from the text. */
+  /**
+   * DF225 R2, DFYOM programs only: the tool changes from the line map; absent: read from the text.
+   * The host gets them for their `place` (DF978).
+   */
   readonly toolChanges?: readonly ProgramToolChange[]
   /**
    * DF712: a program without a tool change cuts with this tool (`spindleToolKey`); absent: the
@@ -240,6 +244,11 @@ export interface ToolChangeInfo {
    * `G53 G0 Z…`, the tool-change position); absent = the program did not (an external file).
    */
   readonly raisedTo?: number
+  /**
+   * DF978: where to touch off on the stock top (with no `surface`), as the plan knows it;
+   * absent = not known (an external file). Its spot is in `at` and `spot` too.
+   */
+  readonly place?: TouchOffPlace
 }
 
 /** mm per program unit at line `i`: the last `G20`/`G21` before it (none = mm). */
@@ -283,6 +292,29 @@ function toolChangeAt(lines: readonly string[], i: number, m: RegExpExecArray): 
     ...stickout,
     ...(lift === undefined ? {} : { raisedTo: Number(lift) * k }),
   }
+}
+
+/**
+ * DF978: the tool change on 0-based line `i` with the place the plan gives its stock top; the
+ * place's spot goes before the program's (a run stopped and started again still finds it uncut).
+ */
+export function withPlace(
+  tc: ToolChangeInfo,
+  program: Pick<SenderProgram, 'lines' | 'toolChanges'>,
+  i: number,
+): ToolChangeInfo {
+  const found = program.toolChanges?.find((c) => c.line === i + 1)?.place
+  if (found === undefined || tc.surface !== undefined) return tc
+  const place = placeNow(found)
+  const { at } = place
+  if (at === undefined) return { ...tc, place }
+  return { ...tc, place, at, spot: spotWords(at, programPerUnit(program.lines, i)) }
+}
+
+/** `X120 Y45` in program units (`k` mm each), as the post writes a spot. */
+function spotWords(at: readonly [number, number], k: number): string {
+  const n = (v: number) => String(Number((v / k).toFixed(k === 1 ? 3 : 4)) || 0)
+  return `X${n(at[0])} Y${n(at[1])}`
 }
 
 /**
@@ -1255,7 +1287,7 @@ export class GrblSender {
       if (line === undefined) return
       const m = MARKER.exec(line)
       if (m && MARKER_PAUSE.test(lines[run.next + 1] ?? '')) {
-        run.pendingToolChange = toolChangeAt(lines, run.next, m)
+        run.pendingToolChange = withPlace(toolChangeAt(lines, run.next, m), run.program, run.next)
         this.log.debug({ tool: run.pendingToolChange.n, line: run.next + 1 }, 'tool change ahead')
         this.awaitFresh()
         return
