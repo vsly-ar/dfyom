@@ -357,6 +357,7 @@ export function PassesTab({
               units={units}
               readOnly={readOnly || !shown.enabled}
               title={passName('skin', kind)}
+              findings={findings}
               onPasses={onPasses}
               onCancelGesture={onCancelGesture}
               passInfo={learning.passInfo}

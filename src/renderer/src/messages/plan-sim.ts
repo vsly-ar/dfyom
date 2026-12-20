@@ -76,9 +76,6 @@ export const planSimMessages = {
     span: (from: string, to: string) => `${from}–${to}`,
     /** "Ø 6 mm · Flat end mill" */
     toolMeta: (diameter: string, type: string) => `Ø ${diameter} · ${type}`,
-    /** "Stickout 25 mm · needs 22 mm" */
-    stickout: (stickout: string, needed: string | undefined) =>
-      needed === undefined ? `Stickout ${stickout}` : `Stickout ${stickout} · needs ${needed}`,
     /** A holder without a preset name: "Nut Ø 19 mm". */
     nut: (diameter: string) => `Nut Ø ${diameter}`,
     noHolder: 'No holder',
@@ -104,7 +101,7 @@ export const planSimMessages = {
     /** The groups' (i)s. */
     tips: {
       tool: {
-        what: 'The tool cutting at the time shown, at its planned stickout, and the next tool after a change.',
+        what: 'The tool cutting at the time shown, at its stickout in the plan, and the next tool after a change.',
         why: 'No holder: neither the tool nor the machine has a collet nut size, so none is drawn.',
         more: { article: 'plan-simulation' },
       } satisfies HelpTip,

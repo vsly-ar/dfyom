@@ -297,7 +297,7 @@ export function usePlanScene(mode: AppMode): RunScene | null {
     const ghost =
       simView || drawingCovers
         ? undefined
-        : holderOverlay({ doc, plan, setup, selected, preview, data, units })
+        : holderOverlay({ doc, plan, setup, selected, preview, data, units, port: region2d })
     // SM-10e: a tilted setup's fixture under the stock
     const stockSize = planStockSize(doc, plan)
     const fixture =
@@ -417,5 +417,6 @@ export function usePlanScene(mode: AppMode): RunScene | null {
     clamps,
     showCut,
     pickToolpath,
+    region2d,
   ])
 }

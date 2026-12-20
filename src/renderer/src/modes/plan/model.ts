@@ -661,9 +661,9 @@ export interface FeedView {
   readonly lock: LockView
 }
 
-/** `plan.operation.list`'s `stickoutReason` (DF132 H3). */
+/** `plan.operation.list`'s `stickoutReason`: what decides the recommended one (DF945). */
 export interface StickoutReasonView {
-  readonly kind: 'cut' | 'workholding'
+  readonly kind: 'cut' | 'workholding' | 'min' | 'max' | 'stop'
   readonly planOperationId: string
   /** `none`: no holder or no items. */
   readonly clamps: 'checked' | 'none'
@@ -687,13 +687,17 @@ export interface PlanOperationView {
   readonly presetName: string | null
   /** Auto mode (calculator): on, off (a preset is used), or unavailable with the reason. */
   readonly auto: 'on' | 'off' | { readonly unavailable: string }
+  /** mm: its tool's in the plan, set or recommended. */
   readonly stickout: number | null
+  readonly stickoutSource?: 'set' | 'recommended' | null
+  /** mm; only when one is set. */
+  readonly recommendedStickout?: number
   /**
    * The stickout it needs (mm, not rounded): max(deepest cut, clamp under the holder) + 5 mm; null
    * without a tool.
    */
   readonly stickoutNeeded?: number | null
-  /** DF132 H3: what decides it (docs/modes/tool-holder.md#minimum-stickout-gains-the-clamp-term). */
+  /** What decides the recommended one (docs/modes/plan-v0.1.md#stickout-in-the-plan-df945). */
   readonly stickoutReason?: StickoutReasonView | null
   readonly feeds: Readonly<Record<FeedField, FeedView | null>>
   readonly chipLoad: number | null

@@ -234,11 +234,13 @@ describe('a setup that mills nothing, a Z0 tool named instead: its program (DF83
         await exportPlan(p.s.d.doc, p.planId, services() as never, { setupId: p.afterId! }),
       ).lines
     }
-    expect((await milled('25')).some((l) => /^\(Tool 1: .*stickout 25 mm exact\)$/.test(l))).toBe(
-      true,
-    )
-    // put in at another stickout for the laser: installed anew, so this one is not the focus's
-    expect((await milled('30')).some((l) => /^\(Tool 1: .*stickout 25 mm\)$/.test(l))).toBe(true)
+    // one stickout per tool copy (DF945 TS3): the one set for zeroing Z counts where it mills too
+    for (const mm of ['25', '30'])
+      expect(
+        (await milled(mm)).filter(
+          (l) => l.startsWith('(Tool 1: ') && l.endsWith(` stickout ${mm} mm exact)`),
+        ),
+      ).toHaveLength(1)
   })
 
   it('a setup that mills nothing after a milled one and before one', async () => {

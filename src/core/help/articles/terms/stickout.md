@@ -12,7 +12,7 @@ A plan recommends one stickout for each tool, enough for all its cuts in all set
 
 The exported program and Run's tool change name the same number. It reads "exact" where a laser's focus counts from that tool's tip: then no longer and no shorter.
 
-You can set another one under **Tool setup**: it then counts for that tool in the whole plan. Empty the field to go back to the recommended one.
+You can set another one under **Tool setup**, or beside a pass's own tool: it then counts for that tool in the whole plan. Empty the field, or choose **Use recommended**, to go back. It can't be shorter than where the shank stops in the collet bore (overall length minus [[collet-depth|collet depth]]).
 
 A cut deeper than the tool's max is an error: use a longer tool. When a cut only just fits the max there is little room under the nut; enter the collet nut size in the [[tool-holder|holder]] to have it checked exactly.
 

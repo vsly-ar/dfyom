@@ -220,7 +220,11 @@ export class ResultShaper {
       planOperationId: id,
       ...(row === undefined
         ? {}
-        : { stickout: row['stickout'], stickoutNeeded: row['stickoutNeeded'] }),
+        : {
+            stickout: row['stickout'],
+            stickoutSource: row['stickoutSource'],
+            stickoutNeeded: row['stickoutNeeded'],
+          }),
       findings,
       counts,
     }
@@ -585,17 +589,17 @@ export class ResultShaper {
         const neededOf = (id: string) =>
           ops.get(id)?.['stickoutNeeded'] as number | null | undefined
         const needed = runStickoutNeeded(r.operations.map((o) => neededOf(o.id)))
-        // DF132 H3: what decides the run's number (tool-holder.md#agent-api)
-        const reason = stickoutReasonOf(
-          r.operations.map((o) => ops.get(o.id)?.['stickoutReason']),
-          r.operations.findIndex((o) => needed !== undefined && neededOf(o.id) === needed),
-          length,
-        )
+        // DF945: the tool's one stickout in the plan and what decides it, the same on all its rows
+        const row = ops.get(r.operations[0]!.id)
+        const stickout = row?.['stickout']
+        const reason = stickoutReasonOf(row?.['stickoutReason'], length)
         return {
           tool: nameOf(r.tool),
           operations: r.operations.map((o) => o.id),
           seconds,
           byClass: classesOut(classes),
+          stickout: typeof stickout === 'number' ? length(stickout) : null,
+          stickoutSource: row?.['stickoutSource'] ?? null,
           stickoutNeeded: needed === undefined ? null : shownStickout(needed, inch),
           ...(reason === undefined ? {} : { stickoutReason: reason }),
           ...(z === undefined
@@ -722,19 +726,14 @@ function tileRow(t: TileDTO, length: (v: number) => number) {
  * (DF59, llm-api.md#result-size).
  */
 /**
- * A tool run's `stickoutReason` (DF132 H3, docs/modes/tool-holder.md#agent-api) from its
- * operations' `plan.operation.list` reasons and the index of the one deciding the number: kind,
- * operation, the item and part with the point (display units) when a clamp decides. Omitted when the deepest cut
- * decides and nothing is checked (no holder or no items): DF130's number, nothing to explain.
+ * A tool run's `stickoutReason` (DF945, docs/modes/tool-holder.md#agent-api) from the one of
+ * `plan.operation.list`: kind, the operation with the tool's largest need, and the item and part
+ * with the point (display units) when a clamp decides. Omitted when the deepest cut decides and
+ * nothing is checked (no holder or no items): nothing to explain.
  */
-function stickoutReasonOf(
-  reasons: readonly unknown[],
-  decides: number,
-  length: (v: number) => number,
-): Obj | undefined {
-  const r = reasons[decides]
+function stickoutReasonOf(r: unknown, length: (v: number) => number): Obj | undefined {
   if (!isObj(r)) return undefined
-  if (r['kind'] !== 'workholding' && r['clamps'] !== 'checked') return undefined
+  if (r['kind'] === 'cut' && r['clamps'] !== 'checked') return undefined
   const num = (k: string) => (typeof r[k] === 'number' ? length(r[k] as number) : undefined)
   const x = num('x')
   const y = num('y')

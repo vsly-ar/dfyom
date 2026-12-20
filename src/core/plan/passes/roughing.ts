@@ -12,6 +12,7 @@ import type { OperationDTO, PartDTO } from '../../design/part.dto'
 import type { LengthDTO, PassDTO, PlanDTO, PlanOperationDTO, SetupDTO } from '../plan.dto'
 import type { PlanWarning } from '../checks'
 import { seedOf } from '../../toolpath/decorative'
+import { passStickout } from '../set-stickout'
 import { fieldsOf, typeKeys } from './fields'
 import { DECOR_TYPES, isDecorType, LASER_WORK_TYPES, type DecorType } from './model'
 import { BEVEL_LEAVE, bevelRoughables, defaultPassTypes, roughable, targetOf } from './persisted'
@@ -202,7 +203,7 @@ function expandOwnTools(plan: PlanDTO): PlanDTO {
             designOperationIds: bevels.map((b) => b.id),
             tool: pass.tool!,
             toolSource: 'plan',
-            ...stickoutOf(target, pass),
+            ...passStickout(target, pass),
           }
           added.push(op)
           passes.push({
@@ -237,7 +238,7 @@ function expandOwnTools(plan: PlanDTO): PlanDTO {
           designOperationIds: ids,
           tool: pass.tool!,
           toolSource: 'plan',
-          ...stickoutOf(target, pass),
+          ...passStickout(target, pass),
         }
         added.push(op)
         const values = { ...pass.params, ...t.overrides }
@@ -262,10 +263,6 @@ function expandOwnTools(plan: PlanDTO): PlanDTO {
   return out
 }
 
-/** A pass's own operation keeps its target's set stickout only with the same tool copy (DF945). */
-const stickoutOf = (target: PlanOperationDTO, pass: PassDTO): Pick<PlanOperationDTO, 'stickout'> =>
-  target.stickout === undefined || target.tool !== pass.tool ? {} : { stickout: target.stickout }
-
 /**
  * PW14: a decorative pass's operations, one per target (`<op>_<type>`): the target's design
  * operations with the pass's tool, cut by one pass of the type with the pass's params (its
@@ -283,7 +280,7 @@ function decorOperations(setup: SetupDTO, pass: PassDTO, passes: PassDTO[]): Pla
       designOperationIds: [...target.designOperationIds],
       tool: pass.tool!,
       toolSource: 'plan',
-      ...stickoutOf(target, pass),
+      ...passStickout(target, pass),
     }
     out.push(op)
     passes.push({

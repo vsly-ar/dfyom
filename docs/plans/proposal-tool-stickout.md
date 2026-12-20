@@ -1,6 +1,6 @@
 # Proposal: recommended stickout instead of stickout warnings
 
-Status: accepted (2026-12-19, user TG #1093, #1103: [TSQ1–TSQ4](#open-questions-for-the-user) all as recommended, (a)), TS1, TS2 and TS4 built (2026-12-19), TS3 not yet · Tracked as hardening [DF945](hardening.md#intake-user-feedback-goes-here) · Stage: 7a ([next.md](next.md)) · Builds on: [Minimum stickout](../modes/plan-v0.1.md#minimum-stickout-hardening-df130), [tool-holder.md](../modes/tool-holder.md), [Long stickout](../architecture/feeds-speeds.md#long-stickout-hardening-df877-df884) · Closes [DF708](hardening.md#intake-user-feedback-goes-here)
+Status: accepted (2026-12-19, user TG #1093, #1103: [TSQ1–TSQ4](#open-questions-for-the-user) all as recommended, (a)), implemented (TS1–TS4, 2026-12-19) · Hardening [DF945](hardening-log.md#intake-rows) · Stage: 7a ([next.md](next.md)) · Builds on: [Minimum stickout](../modes/plan-v0.1.md#minimum-stickout-hardening-df130), [tool-holder.md](../modes/tool-holder.md), [Long stickout](../architecture/feeds-speeds.md#long-stickout-hardening-df877-df884) · Closes [DF708](hardening-log.md#intake-rows)
 
 ## The user's request
 
@@ -151,7 +151,7 @@ No sentence on screen. The (i) says what decides it (cut, clamp by name, flutes,
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
 | **TS1** (built 2026-12-19) | Library: the three fields, formulas in `core/library`, form, drawings, help, API. Plans still read max as their stickout                    | the worked example; each conflict rule; validation; form placeholders                                                                        |
 | **TS2** (built 2026-12-19) | Core: recommendation, plan stickout, clamp term before toolpaths, hash, feeds, reach against max; the removed and reworded checks, together | property: at the recommended stickout, unless max limits it, no holder hit on stock or clamps; generating never changes it; goldens reviewed |
-| **TS3**                    | Plan UI and agent output                                                                                                                    | component tests; agent shape tests                                                                                                           |
+| **TS3** (built 2026-12-19) | Plan UI and agent output                                                                                                                    | component tests; agent shape tests                                                                                                           |
 | **TS4** (built 2026-12-19) | Program text and Run's tool change, first tool, laser "exact"                                                                               | post goldens; sender parse; hidden e2e: the same number in Plan, the file and the dialog                                                     |
 
 The warnings go in TS2, not before: without the recommendation nothing would tell the user how far out to set the tool.

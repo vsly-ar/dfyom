@@ -16,7 +16,7 @@ export function stickoutWhy(plan: LoadedPlan, s: PlanStickout, port?: Region2dPo
   const { cause } = s.need
   const op = plan.setups.flatMap((x) => x.operations).find((o) => o.id === cause.planOperationId)
   if (op === undefined) return m.what
-  const reason = stickoutReason(plan, op, cause, port)
+  const reason = stickoutReason(plan, op, s, port)
   return reason.kind === 'workholding' && reason.itemName !== undefined
     ? m.why.workholding(reason.part ?? 'nut', reason.itemName)
     : m.why.cut(planOpLabel(plan.dto.design.part, op))

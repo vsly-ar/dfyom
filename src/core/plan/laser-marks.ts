@@ -58,6 +58,7 @@ import { setupPosedSize } from './posed-size'
 import { setupDirection } from './setups'
 import type { Footprint } from './workholding/obstacles'
 import { setupWorkholding } from './workholding/setup'
+import { stickoutIssue } from './set-stickout'
 import { toolStickout } from './stickout'
 import { zHeadroomFindings } from './z-headroom'
 
@@ -353,6 +354,20 @@ function laserMark(
         : `${name}: ${setup.name} cuts nothing before the laser, so no tool has taken Z0: the focus height is unknown`,
       'setup',
     )
+  // DF945: a milled tool's is checked with its operation
+  const zeroing = carried?.zeroing === 'tool' ? setup.zeroTool : undefined
+  if (zeroing?.stickout !== undefined && carried?.stickout !== undefined) {
+    const issue = stickoutIssue(carried.stickout, plan.tools.get(zeroing.tool), plan.machine, [
+      'zeroStickout',
+    ])
+    if (issue !== undefined)
+      refuse(
+        issue.rule,
+        `${name}: the stickout set for ${carried.name}, ${r2(carried.stickout)} mm, can't be used: ${issue.message}`,
+        'setup',
+        { stickout: carried.stickout },
+      )
+  }
   if (
     findings.some((f) => f.severity === 'error') ||
     params.isErr() ||
@@ -726,7 +741,7 @@ function milledTool(
     const tool = snapshotId === undefined ? undefined : plan.tools.get(snapshotId)
     // an operation without a tool is an error of its own (`noTool`)
     if (snapshotId === undefined || tool === undefined) return undefined
-    return carriedOf(plan, op.id, snapshotId, tool, setStickout(op), port)
+    return carriedOf(plan, op.id, snapshotId, tool, port)
   }
   return undefined
 }
@@ -736,17 +751,17 @@ const carriedOf = (
   planOperationId: string,
   snapshotId: string,
   tool: Tool,
-  set: number | undefined,
   port: Region2dPort | undefined,
 ): CarriedTool => ({
   planOperationId,
   snapshotId,
   name: tool.name,
   radius: toolRadius(tool),
-  // DF945: set, else the plan's; a tool put in only to take Z0 cuts nothing: its min
-  stickout:
-    set ??
-    toolStickout(plan, snapshotId, port).mapOr<number | undefined>(undefined, (s) => s.stickout),
+  // DF945: the plan's; a tool put in only to take Z0 cuts nothing: its min unless set
+  stickout: toolStickout(plan, snapshotId, port).mapOr<number | undefined>(
+    undefined,
+    (s) => s.stickout,
+  ),
 })
 
 /**
@@ -778,7 +793,7 @@ export function zeroToolOf(
     return {
       set: true,
       tool: {
-        ...carriedOf(plan, '', own.tool, tool, setStickout(own), port),
+        ...carriedOf(plan, '', own.tool, tool, port),
         zeroing: 'tool',
       },
     }
@@ -831,12 +846,6 @@ const toolRadius = (tool: Tool): number =>
     tool.diameter.canonical,
     tool.shankDiameter.mapOr(0, (q) => q.canonical),
   ) / 2
-
-/** A stickout set in the plan (mm). */
-const setStickout = (op: Pick<PlanOperationDTO, 'stickout'>): number | undefined =>
-  op.stickout === undefined
-    ? undefined
-    : Quantity.fromDTO(op.stickout).mapOr<number | undefined>(undefined, (q) => q.canonical)
 
 export interface Way {
   readonly name: string

@@ -11,7 +11,16 @@
 import type { Draft } from 'immer'
 import { z } from 'zod'
 import { type Issue, issueSummary } from '../../shared/errors/app-error'
-import { collect, Err, fail, Ok, type AppResult, type Option as Opt } from '../../shared/result'
+import {
+  collect,
+  Err,
+  fail,
+  None,
+  Ok,
+  Some,
+  type AppResult,
+  type Option as Opt,
+} from '../../shared/result'
 import type { CommandContext, Services } from '../commands/context'
 import {
   defineCommand,
@@ -35,6 +44,7 @@ import { VariableTable } from '../design/variables'
 import { OperationDtoSchema, OperationIdSchema, PartIdSchema } from '../design/part.dto'
 import { ItemIdSchema, NAME_MAX, type LibraryItemKind } from '../library/item'
 import type { LibraryItem } from '../library/library-item'
+import { Machine } from '../library/machine'
 import { Tool } from '../library/tool'
 import { isBuiltinWorkholding, withBuiltinWorkholding } from '../library/workholding-builtins'
 import { deepEqual, refreshSnapshot, Snapshot, takeSnapshot } from '../library/snapshot'
@@ -51,6 +61,7 @@ import {
   type BuildContext,
   toolCopyOf,
 } from './build'
+import { changeTool, setStickoutOf, setToolStickout, stickoutIssue } from './set-stickout'
 import { roughingTool } from './passes/rough-tool'
 import {
   machiningDTO,
@@ -132,6 +143,7 @@ import {
   SETUP_ROTATIONS,
   TILT_FIXTURES,
   type FeedField,
+  type LengthDTO,
   type OverridesDTO,
   type PassDTO,
   type PassFeedsDTO,
@@ -208,7 +220,7 @@ import { cutIds, cutLocked, firstCut } from './cut'
 import { defaultOrder, operationDependencies } from './order'
 import { applyStrategyArgs, strategyIssues, resolveStrategy } from './strategy'
 import { suggestTools } from './suggest'
-import { operationNeeds } from './stickout'
+import { operationNeeds, type PlanStickout } from './stickout'
 import { designToolFindings, dropShadowedNoTool } from './tool-resolution'
 import { alignmentFindings, alignmentSources, setupZero } from './alignment'
 import { placementZero } from './tiling'
@@ -1165,6 +1177,45 @@ function byOperationOrder(setup: SetupDTO): PassDTO[] {
     .map((x) => x.p)
 }
 
+/** DF945: a stickout entered for tool copy `toolId` (null: the recommended one), checked. */
+function parseStickout(
+  plan: PlanDTO,
+  toolId: string,
+  text: string | null,
+  units: UnitSystem,
+  path: (string | number)[],
+  where: string,
+): AppResult<LengthDTO | undefined> {
+  if (text === null) return Ok(undefined)
+  const q = Quantity.parse(text, fieldContext('length', units))
+  if (q.isErr())
+    return Err(
+      q
+        .unwrapErr()
+        .prefixIssues(...path)
+        .withContext(where),
+    )
+  // from the draft: the copy may have joined the plan in this very edit
+  const values = (id: string | undefined) => {
+    const dto = plan.snapshots.find((s) => s.id === id)
+    return dto === undefined
+      ? undefined
+      : Snapshot.fromDTO(plainCopy(dto)).mapOr<Snapshot['values'] | undefined>(
+          undefined,
+          (s) => s.values,
+        )
+  }
+  const tool = values(toolId)
+  const machine = values(plan.machine)
+  const issue = stickoutIssue(
+    q.unwrap().canonical,
+    tool instanceof Tool ? tool : undefined,
+    machine instanceof Machine ? Some(machine) : None,
+    path,
+  )
+  return issue === undefined ? Ok(lengthDTO(q.unwrap())) : invalid([issue], where)
+}
+
 /**
  * DF831: `zeroTool` and `zeroStickout` of `plan.setup.update` (docs/modes/laser-passes.md#a-setup-that-mills-nothing-df831).
  * Absent, the laser's leg takes Z0. A library tool takes a copy; a stickout needs a tool; another
@@ -1196,28 +1247,27 @@ function setZeroTool(
       if (taken.isErr()) return Err(taken.unwrapErr().withContext(where))
       id = taken.unwrap()
     }
-    if (id !== tool) stickout = undefined
+    if (id !== tool) stickout = setStickoutOf(plan, id)
     tool = id
   }
   if (args.zeroStickout === null) stickout = undefined
   else if (args.zeroStickout !== undefined) {
-    const q = Quantity.parse(args.zeroStickout, fieldContext('length', units))
-    if (q.isErr()) return Err(q.unwrapErr().prefixIssues('zeroStickout').withContext(where))
-    if (q.unwrap().canonical <= 0)
-      return invalid(
-        [{ path: ['zeroStickout'], rule: 'stickoutRange', message: 'must be > 0' }],
-        where,
-      )
-    stickout = lengthDTO(q.unwrap())
     // the leg (no zeroTool) has no stickout: it holds the module at its focus
     if (tool === undefined)
       return invalid(
         [{ path: ['zeroStickout'], rule: 'noTool', message: 'choose the tool first (zeroTool)' }],
         where,
       )
+    const set = parseStickout(plan, tool, args.zeroStickout, units, ['zeroStickout'], where)
+    if (set.isErr()) return set
+    stickout = set.unwrap()
   }
   if (tool === undefined) delete target.zeroTool
-  else target.zeroTool = { tool, ...(stickout === undefined ? {} : { stickout }) }
+  else {
+    target.zeroTool = { tool, ...(stickout === undefined ? {} : { stickout }) }
+    // DF945: one stickout per tool, also where the same copy mills
+    if (args.zeroStickout !== undefined) setToolStickout(plan, tool, stickout)
+  }
   pruneSnapshots(plan)
   return Ok(undefined)
 }
@@ -1262,7 +1312,7 @@ const setupUpdate = defineCommand({
     zeroTool: Src.nullable()
       .optional()
       .describe('Laser-only: Z0 tool (copy/library id); null = laser leg'),
-    zeroStickout: Src.nullable().optional().describe('Its stickout; null = its recommended one'),
+    zeroStickout: Src.nullable().optional().describe('null = recommended'),
     zero: SetupZeroArgSchema.optional().describe(
       '[x, y] from up face front-left corner, a point, or a part corner; null = corner',
     ),
@@ -1538,13 +1588,8 @@ const operationUpdate = defineCommand({
   machine: false,
   args: z.object({
     ...PlanOpArg,
-    passes: z
-      .array(PassArgSchema)
-      .optional()
-      .describe('Edits of its passes, in order (plan_get setups[].passes)'),
-    stickout: Src.nullable()
-      .optional()
-      .describe('Everywhere its tool is used in the plan; null = recommended'),
+    passes: z.array(PassArgSchema).optional().describe('Edits, in order'),
+    stickout: Src.nullable().optional().describe('Its tool’s, plan-wide; null = recommended'),
     zRef: z
       .object({
         surface: z
@@ -1715,14 +1760,8 @@ const operationUpdate = defineCommand({
       parsed.push(q)
       q.map((v) => {
         op.stickout = lengthDTO(v)
-        const oal = tool?.overallLength.canonical ?? Infinity
-        if (v.canonical <= 0 || v.canonical >= oal)
-          issues.push({
-            path: ['stickout'],
-            rule: 'stickoutRange',
-            message: 'must be > 0 and < the overall length',
-            params: { max: oal },
-          })
+        const issue = stickoutIssue(v.canonical, tool, plan.machine, ['stickout'])
+        if (issue !== undefined) issues.push(issue)
       })
     }
     const contexts = parseContexts(units)
@@ -2087,11 +2126,11 @@ const operationUpdate = defineCommand({
             ? work.find((x) => x.type === a.type && targetOf(x, op.id) !== undefined)
             : undefined
       if (p === undefined || !ownsTool(p.type)) {
-        if (a.tool !== undefined)
+        if (a.tool !== undefined || a.stickout !== undefined)
           return fail('plan.pass', 'only a rough, skin or decorative pass has its own tool', {
             issues: [
               {
-                path: ['passes', ai, 'tool'],
+                path: ['passes', ai, a.tool !== undefined ? 'tool' : 'stickout'],
                 rule: 'notForPass',
                 message: 'not a rough, skin or decorative pass',
               },
@@ -2102,7 +2141,7 @@ const operationUpdate = defineCommand({
       }
       if (a.tool === undefined && (p.tool !== undefined || p.type === 'skin')) continue
       if (p.type === 'skin' && a.tool === null) {
-        delete p.tool
+        changeTool(draftPlan as PlanDTO, p, undefined)
         continue
       }
       const c = buildContext(ctx, units)
@@ -2124,7 +2163,7 @@ const operationUpdate = defineCommand({
           })
         const id = toolCopyOf(draftPlan as PlanDTO, item.unwrap(), c)
         if (id.isErr()) return Err(id.unwrapErr().withContext(where))
-        p.tool = id.unwrap()
+        changeTool(draftPlan as PlanDTO, p, id.unwrap())
         continue
       }
       // PW14: a decorative pass's automatic tool (passes/decor.ts `decorTool`); DF280: the
@@ -2136,11 +2175,11 @@ const operationUpdate = defineCommand({
           p.type === 'slope' && tilt !== undefined
             ? slopeTool(tilt.angle, tilt.widest, c.tools)
             : decorTool(p.type, c.tools)
-        if (item === undefined) delete p.tool
+        if (item === undefined) changeTool(draftPlan as PlanDTO, p, undefined)
         else {
           const id = toolCopyOf(draftPlan as PlanDTO, item, c)
           if (id.isErr()) return Err(id.unwrapErr().withContext(where))
-          p.tool = id.unwrap()
+          changeTool(draftPlan as PlanDTO, p, id.unwrap())
         }
         continue
       }
@@ -2151,13 +2190,28 @@ const operationUpdate = defineCommand({
       )
       if (choice.isErr()) return Err(choice.unwrapErr().withContext(where))
       const found = choice.unwrap()
-      if (found === undefined) delete p.tool
-      else if (found.kind === 'copy') p.tool = found.snapshotId
+      if (found === undefined) changeTool(draftPlan as PlanDTO, p, undefined)
+      else if (found.kind === 'copy') changeTool(draftPlan as PlanDTO, p, found.snapshotId)
       else {
         const id = toolCopyOf(draftPlan as PlanDTO, found.item, c)
         if (id.isErr()) return Err(id.unwrapErr().withContext(where))
-        p.tool = id.unwrap()
+        changeTool(draftPlan as PlanDTO, p, id.unwrap())
       }
+    }
+    // DF966: the stickout of a pass's own tool (a skin pass without one: the profile's)
+    const stickouts = new Map<string, LengthDTO | undefined>()
+    for (const [ai, a] of argPasses.entries()) {
+      if (a.stickout === undefined) continue
+      const p = work.find((x) =>
+        a.id !== undefined ? x.id === a.id : x.type === a.type && targetOf(x, op.id) !== undefined,
+      )
+      const path = ['passes', ai, 'stickout']
+      const toolId = p?.tool ?? (p?.type === 'skin' ? op.tool : undefined)
+      if (toolId === undefined)
+        return invalid([{ path, rule: 'noTool', message: 'choose the tool first' }], where)
+      const set = parseStickout(draftPlan as PlanDTO, toolId, a.stickout, units, path, where)
+      if (set.isErr()) return set
+      stickouts.set(toolId, set.unwrap())
     }
     const target = draftPlan.setups[setup]!.operations
     if (!deepEqual(target[i], op)) target[i] = op
@@ -2167,13 +2221,9 @@ const operationUpdate = defineCommand({
       if (!deepEqual(dp.passes, ordered)) writeDiff(dp.passes, ordered)
     }
     // DF945: a tool has one stickout in the plan (docs/modes/plan-v0.1.md#stickout-in-the-plan-df945)
-    if (args.stickout !== undefined)
-      for (const other of draftPlan.setups.flatMap((s) => s.operations)) {
-        if (other.id === op.id || other.tool === undefined || other.tool !== op.tool) continue
-        if (deepEqual(other.stickout, op.stickout)) continue
-        if (op.stickout === undefined) delete other.stickout
-        else other.stickout = plainCopy(op.stickout)
-      }
+    if (args.stickout !== undefined && op.tool !== undefined)
+      setToolStickout(draftPlan as PlanDTO, op.tool, op.stickout)
+    for (const [id, set] of stickouts) setToolStickout(draftPlan as PlanDTO, id, set)
     return Ok(presetsDropped.length > 0 ? { presetsDropped } : {})
   },
 })
@@ -2573,10 +2623,14 @@ const lockDTO = (l: LockState) =>
     ? { state: l.state, rule: l.rule, reason: l.reason }
     : { state: l.state }
 
-/** What decides the stickout an operation needs (docs/modes/plan-v0.1.md#stickout-in-the-plan-df945). */
+/** What decides a tool's recommended stickout (docs/modes/plan-v0.1.md#stickout-in-the-plan-df945). */
 const StickoutReasonDTO = z.object({
-  kind: z.enum(['cut', 'workholding']),
-  planOperationId: z.string(),
+  kind: z
+    .enum(['cut', 'workholding', 'min', 'max', 'stop'])
+    .describe(
+      "cut, workholding: the tool's largest need; min, max: the tool's; stop: the shank at the bottom of the collet bore",
+    ),
+  planOperationId: z.string().describe('The one with the largest need'),
   clamps: z.enum(['checked', 'none']).describe('none: no holder or no items'),
   itemId: z.string().optional(),
   itemName: z.string().optional(),
@@ -2631,13 +2685,18 @@ const operationList = defineQuery({
         auto: AutoDTO.describe(
           'Auto mode (calculator): on, off (a preset is used) or unavailable (no data) with the reason',
         ),
-        stickout: z.number().nullable().describe('mm; the set one, else the recommended one'),
+        stickout: z
+          .number()
+          .nullable()
+          .describe("mm; its tool's in the plan: the set one, else the recommended one"),
+        stickoutSource: z.enum(['set', 'recommended']).nullable(),
+        recommendedStickout: z.number().optional().describe('mm; only when one is set'),
         stickoutNeeded: z
           .number()
           .nullable()
           .describe('mm: max(deepest cut, clamp under the holder) + 5 mm; null without a tool'),
         stickoutReason: StickoutReasonDTO.nullable().describe(
-          'What decides stickoutNeeded; null without a tool',
+          'What decides the recommended stickout; null without a tool',
         ),
         feeds: z.object(
           Object.fromEntries(FEED_FIELDS.map((f) => [f, FeedValue])) as Record<
@@ -2703,6 +2762,7 @@ const operationList = defineQuery({
         .map((op) => {
           const e = evaluateOperation(plan, op, undefined, undefined, port)
           const need = needs.get(op.tileOf ?? op.id)
+          const planned = e.stickoutPlan.mapOr<PlanStickout | undefined>(undefined, (s) => s)
           const snap = plan.dto.snapshots.find((s) => s.id === op.tool)
           const feeds = Object.fromEntries(
             FEED_FIELDS.map((f) => [
@@ -2743,8 +2803,10 @@ const operationList = defineQuery({
             presetName: e.preset.mapOr(null, (p) => p.name),
             auto,
             stickout: e.stickout.unwrapOr(null as unknown as number),
+            stickoutSource: planned?.source ?? null,
+            ...(planned?.source === 'set' ? { recommendedStickout: planned.recommended } : {}),
             stickoutNeeded: need?.needed ?? null,
-            stickoutReason: need === undefined ? null : stickoutReason(plan, op, need.cause, port),
+            stickoutReason: planned === undefined ? null : stickoutReason(plan, op, planned, port),
             feeds,
             chipLoad: e.feeds.andThen((f) => f.chipLoad).unwrapOr(null as unknown as number),
             finishFeeds: finishFeedsOf(e),

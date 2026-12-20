@@ -4,7 +4,7 @@
 // operations and time, the count (the tool kept from Bottom is no change), a run reordered as a
 // block by Alt+↑/↓ and by its grip (one `plan.operation.move { count }`), a refused move, read-only.
 // Doc: docs/conventions/ui.md#design-and-plan-controls-v02, docs/modes/plan-v0.4.md#tool-changes-per-setup-hardening-df66
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { loadRegion2dSync } from '../../../../core/geometry/2d/cavalier'
@@ -162,80 +162,37 @@ describe('Tool changes (DF66)', () => {
     await expectNoAxeViolations(t.inspector())
   })
 
-  // DF130: docs/modes/plan-v0.1.md#minimum-stickout-hardening-df130
-  it('shows each run’s minimum stickout: its deepest operation’s, rounded up to 0.1 mm', async () => {
+  // DF945: docs/modes/plan-v0.1.md#stickout-in-the-plan-df945
+  it('shows each run’s stickout in the plan, what decides it behind the (i); a set one too', async () => {
     const t = await renderTop()
-    const rows = (
-      t.s.query('plan.operation.list', { planId: t.planId }) as {
-        operations: { id: string; stickoutNeeded: number | null }[]
-      }
-    ).operations
-    const needed = (ids: readonly string[]) =>
-      Math.max(...ids.map((id) => rows.find((r) => r.id === id)!.stickoutNeeded!))
     const top = t.top().operations
-    // the drill run: Drilling 1 and Drillings 3+4; the largest of the two
-    const drill = needed([top[1]!.id, top[2]!.id])
-    expect(drill).toBeGreaterThan(5)
-    const shown = (mm: number) => `Needs ≥ ${Math.ceil(mm * 10 - 1e-6) / 10} mm stickout`
-    await waitFor(() => expect(t.runs()[1]).toHaveTextContent(shown(drill)))
-    expect(t.runs()[0]).toHaveTextContent(shown(needed([top[0]!.id])))
-    expect(t.runs()[4]).toHaveTextContent(shown(needed([top[5]!.id])))
-    const text = within(t.runs()[1]!).getByText(shown(drill))
-    expect(text).not.toHaveAttribute('title')
-    await t.user.hover(text)
-    expect(
-      await screen.findByRole('tooltip', {
-        name: 'Deepest cut of this tool run + 5 mm for the collet nut: chuck the tool with at least this much out.',
-      }),
-    ).toBeInTheDocument()
-    await t.user.unhover(text)
-  })
+    const stickout = (id: string) =>
+      (
+        t.s.query('plan.operation.list', { planId: t.planId }) as {
+          operations: { id: string; stickout: number }[]
+        }
+      ).operations.find((r) => r.id === id)!.stickout
+    await waitFor(() =>
+      expect(t.runs()[1]).toHaveTextContent(`Stickout ${stickout(top[1]!.id)} mm`),
+    )
+    expect(t.runs()[0]).toHaveTextContent(`Stickout ${stickout(top[0]!.id)} mm`)
+    expect(t.runs()[4]).toHaveTextContent(`Stickout ${stickout(top[5]!.id)} mm`)
+    // never a need beside it, never "exact" without a laser
+    for (const run of t.runs()) expect(run).not.toHaveTextContent(/needs|exact/i)
+    const info = within(t.runs()[1]!).getByRole('button', { name: 'About Stickout' })
+    expect(info).toHaveAccessibleDescription(/This tool goes [\d.]+ mm to [\d.]+ mm out\./)
 
-  // DF132 H3: docs/modes/tool-holder.md#minimum-stickout-gains-the-clamp-term
-  it('names the clamp under the collet nut that decides a run’s stickout', async () => {
-    type Row = { id: string; stickoutNeeded: number | null; stickoutReason: unknown }
-    const t = await renderTop(undefined, {
-      bridge: (b, s, planId) =>
-        b.handle('plan.operation.list', () => {
-          const rows = (s.query('plan.operation.list', { planId }) as { operations: Row[] })
-            .operations
-          const top = s.plan(planId).setups[1]!.operations
-          // the facing run: a clamp decides
-          return ok({
-            operations: rows.map((r) =>
-              r.id === top[0]!.id
-                ? {
-                    ...r,
-                    stickoutNeeded: 36,
-                    stickoutReason: {
-                      kind: 'workholding',
-                      planOperationId: r.id,
-                      clamps: 'checked',
-                      itemId: 'wh1',
-                      itemName: 'Toe clamp 1',
-                      part: 'nut',
-                      x: 20,
-                      y: 66.5,
-                    },
-                  }
-                : r,
-            ),
-          })
-        }),
-    })
-    const clamp = 'Needs ≥ 36 mm stickout: the collet nut must clear Toe clamp 1'
-    await waitFor(() => expect(t.runs()[0]).toHaveTextContent(clamp))
-    const clampText = within(t.runs()[0]!).getByText(clamp)
-    expect(clampText).not.toHaveAttribute('title')
-    await t.user.hover(clampText)
-    expect(
-      await screen.findByRole('tooltip', {
-        name: 'Toe clamp 1 under the collet nut + 5 mm: chuck the tool with at least this much out.',
+    await act(() =>
+      t.s.run('plan.operation.update', {
+        planId: t.planId,
+        planOperationId: top[1]!.id,
+        stickout: '33',
       }),
-    ).toBeInTheDocument()
-    await t.user.unhover(clampText)
-    // no holder or no items: DF130's read-out unchanged
-    expect(t.runs()[4]).not.toHaveTextContent(/clamp/)
+    )
+    await waitFor(() => expect(t.runs()[1]).toHaveTextContent('Stickout 33 mm'))
+    expect(
+      within(t.runs()[1]!).getByRole('button', { name: 'About Stickout' }),
+    ).toHaveAccessibleDescription(/Set in the plan\. Recommended: [\d.]+ mm\./)
     await expectNoAxeViolations(t.inspector())
   })
 

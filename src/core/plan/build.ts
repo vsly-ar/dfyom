@@ -36,6 +36,7 @@ import {
   surfaceDirection,
   surfacePlane,
 } from './order'
+import { changeTool } from './set-stickout'
 import { findPlanOperation, loadPlanDTO, type PlanLoadCache } from './plan'
 import {
   lengthDTO,
@@ -324,7 +325,7 @@ export function assignTool(
     snap = taken.unwrap().toDTO()
     plan.snapshots.push(snap)
   }
-  op.tool = snap.id
+  changeTool(plan, op, snap.id)
   clearPreset(plan, op)
   pruneSnapshots(plan)
   return Ok(undefined)
@@ -353,11 +354,10 @@ function equalCopy(plan: PlanDTO, item: LibraryItem): PlanDTO['snapshots'][numbe
   )
 }
 
-/** Sets the tool copy; a different tool resets `presetName` (the same one keeps it). */
+/** Sets the tool copy; a different tool resets `presetName` and the set stickout (`changeTool`). */
 function setTool(plan: PlanDTO, op: PlanOperationDTO, snapshotId: string | undefined): void {
   if (op.tool === snapshotId) return
-  if (snapshotId === undefined) delete op.tool
-  else op.tool = snapshotId
+  changeTool(plan, op, snapshotId)
   clearPreset(plan, op)
 }
 
@@ -492,11 +492,11 @@ export function chooseRoughTools(
       if (choice.isErr()) return Err(choice.unwrapErr())
       const found = choice.unwrap()
       if (found === undefined) continue
-      if (found.kind === 'copy') p.tool = found.snapshotId
+      if (found.kind === 'copy') changeTool(plan, p, found.snapshotId)
       else {
         const id = toolCopyOf(plan, found.item, c)
         if (id.isErr()) return Err(id.unwrapErr())
-        p.tool = id.unwrap()
+        changeTool(plan, p, id.unwrap())
       }
     }
   return Ok(undefined)
@@ -587,7 +587,8 @@ export function addSlopeFinishes(
       if (id.isErr()) return Err(id.unwrapErr())
       const pass = defaultPass(o, 'slope', new Set(s.passes.map((p) => p.id)))
       // where a pass the user adds goes: right after the operation's last pass
-      insertPass(s.passes, { ...pass, tool: id.unwrap() }, o.id)
+      changeTool(plan, pass, id.unwrap())
+      insertPass(s.passes, pass, o.id)
       added = true
     }
     if (added) s.passes = orderedPasses(s)

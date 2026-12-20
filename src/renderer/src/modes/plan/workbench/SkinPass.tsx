@@ -3,6 +3,7 @@
 // each default resolved by the machining view's `<op>_skin` row of `plan.operation.list`.
 // Doc: docs/modes/onion-skin.md#plan
 import type { ComponentProps } from 'react'
+import type { PlanWarning } from '../../../../../core/plan/checks'
 import type { PassArg } from '../../../../../core/plan/passes/edit'
 import { fieldsOf } from '../../../../../core/plan/passes/fields'
 import type { FlatOperation } from '../../../../../core/plan/passes/persisted'
@@ -11,9 +12,11 @@ import type { PassDTO, PlanDTO, StrategyDTO } from '../../../../../core/plan/pla
 import type { UnitSystem } from '../../../../../core/project/document'
 import { planMessages } from '../../../messages/plan'
 import { Field, Select } from '../../../ui'
+import { fieldMessages } from '../fieldMessages'
 import type { PlanOperationView } from '../model'
 import { usePlanData } from '../plan-store'
 import { Slot } from '../field-slot'
+import { StickoutField } from '../StickoutField'
 import { StrategyGroup } from '../StrategyGroup'
 import { useLibraryItems } from '../usePlan'
 import { roughPassArgs, roughPassValues } from './workbench-model'
@@ -31,6 +34,7 @@ export function SkinPass({
   units,
   readOnly,
   title,
+  findings,
   onPasses,
   onCancelGesture,
   passInfo,
@@ -43,6 +47,7 @@ export function SkinPass({
   units: UnitSystem
   readOnly: boolean
   title: string
+  findings: readonly PlanWarning[]
   onPasses: (passes: readonly PassArg[]) => void
   onCancelGesture: (gesture: string) => Promise<boolean>
   passInfo?: ComponentProps<typeof StrategyGroup>['passInfo']
@@ -79,6 +84,18 @@ export function SkinPass({
           />
         </Field>
       </Slot>
+      {pass.tool === undefined ? null : (
+        <Slot field="passes.skin.stickout">
+          <StickoutField
+            plan={plan}
+            toolId={pass.tool}
+            units={units}
+            readOnly={readOnly}
+            messages={fieldMessages(findings, 'passes.skin.stickout', units)}
+            onSet={(stickout) => onPasses([{ id: pass.id, stickout }])}
+          />
+        </Slot>
+      )}
       <StrategyGroup
         plan={plan}
         op={{

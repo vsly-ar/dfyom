@@ -381,6 +381,8 @@ describe('plan.get', () => {
         {
           id: 'op1',
           kind: 'pocket',
+          stickout: 23,
+          stickoutSource: 'recommended',
           stickoutNeeded: 12.34,
           feeds: {
             spindleSpeed: { value: 18000, unit: 'rpm' },
@@ -472,6 +474,8 @@ describe('plan.get', () => {
                 operations: ['op1'],
                 seconds: 30,
                 byClass: null,
+                stickout: 23,
+                stickoutSource: 'recommended',
                 stickoutNeeded: 12.4,
               },
               {
@@ -479,6 +483,8 @@ describe('plan.get', () => {
                 operations: ['op2'],
                 seconds: null,
                 byClass: null,
+                stickout: null,
+                stickoutSource: null,
                 stickoutNeeded: null,
               },
             ],
@@ -492,7 +498,7 @@ describe('plan.get', () => {
   })
 
   // DF132 H3: docs/modes/tool-holder.md#agent-api
-  it('gives a tool run the reason of its minimum stickout when a holder is checked', () => {
+  it('gives a tool run its stickout and what decides it', () => {
     const key = 'plan.operation.list {"planId":"plan-1"}'
     const rows = (reason: object) => ({
       ...peeks,
@@ -525,6 +531,8 @@ describe('plan.get', () => {
       operations: ['op1'],
       seconds: 30,
       byClass: null,
+      stickout: 23,
+      stickoutSource: 'recommended',
       stickoutNeeded: 36,
       stickoutReason: {
         kind: 'workholding',
@@ -535,7 +543,12 @@ describe('plan.get', () => {
         at: [20, 66.5],
       },
     })
-    // nothing to check (no holder or no items): DF130's number alone
+    // DF945: the tool itself decides: said also with nothing to check
+    for (const kind of ['min', 'max', 'stop'])
+      expect(runOf({ kind, planOperationId: 'op1', clamps: 'none' })).toMatchObject({
+        stickoutReason: { kind, operationId: 'op1' },
+      })
+    // the deepest cut decides and nothing to check (no holder or no items): the number alone
     expect(runOf({ kind: 'cut', planOperationId: 'op1', clamps: 'none' })).not.toHaveProperty(
       'stickoutReason',
     )
@@ -666,6 +679,8 @@ describe('plan.get', () => {
             operations: ['op1'],
             seconds: 30,
             byClass: null,
+            stickout: 23,
+            stickoutSource: 'recommended',
             stickoutNeeded: 12.4,
           },
         ],
@@ -678,6 +693,8 @@ describe('plan.get', () => {
             operations: ['op2'],
             seconds: null,
             byClass: null,
+            stickout: null,
+            stickoutSource: null,
             stickoutNeeded: null,
           },
         ],
@@ -856,6 +873,8 @@ describe('plan.get', () => {
         operations: ['op1', 'op2'],
         seconds: 38,
         byClass,
+        stickout: 23,
+        stickoutSource: 'recommended',
         stickoutNeeded: 12.4,
       },
     ])

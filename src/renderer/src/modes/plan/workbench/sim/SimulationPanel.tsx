@@ -2,7 +2,7 @@
 // canvas's left edge while the Simulation view shows, collapsible to a narrow strip (remembered
 // for the window, `plan.sim.panel`), above the playback bar. Its groups, each with its (i):
 // - **Tool:** Now – the playhead unit's tool (type glyph, name, "Ø 6 mm · Flat end mill", its
-//   planned stickout "Stickout 25 mm · needs 22 mm", `--danger` when short, and its holder or the
+//   stickout in the plan "Stickout 27 mm" ("· exact" for a laser's focus), and its holder or the
 //   **No holder** tag, SVQ3); Next – the tool after the next change and the time to it, a click
 //   seeks to the change.
 // - **Pass:** Now – the unit cutting ("Pocket 1 · Walls") and its time span; Next – the next unit
@@ -18,6 +18,7 @@ import { lengthSource } from '../../../../messages/dfm'
 import { libraryMessages } from '../../../../messages/library'
 import { planTip } from '../../../../messages/plan-help'
 import { planSimMessages } from '../../../../messages/plan-sim'
+import { stickoutMessages, stickoutValue } from '../../../../messages/stickout'
 import {
   Icon,
   IconButton,
@@ -32,7 +33,6 @@ import {
   useRememberedTab,
 } from '../../../../ui'
 import { useRegion2d } from '../../../../shell/ShellContext'
-import type { PlanData } from '../../plan-store'
 import { unitTool } from '../../plan-scene-sim-tool'
 import { planSimStore, usePlanSim } from './plan-sim-store'
 import { nextChange, nextPass, nowUnit, passOf, unitName } from './sim-panel-model'
@@ -99,12 +99,10 @@ function SeekButton({
 export function SimulationPanel({
   doc,
   plan,
-  data,
   children,
 }: {
   doc: ProjectDoc
   plan: PlanDTO
-  data: PlanData | undefined
   /** SV4, SV5: the Show and Stock groups. */
   children?: ReactNode
 }): React.JSX.Element {
@@ -137,11 +135,7 @@ export function SimulationPanel({
           },
           port,
         )
-  const len = (mm: number, mode?: 'up') => lengthSource(mm, doc.unitSystem, mode)
-  const needed =
-    nowU === undefined
-      ? undefined
-      : (data?.operations?.find((o) => o.id === nowU.planOperationId)?.stickoutNeeded ?? undefined)
+  const len = (mm: number) => lengthSource(mm, doc.unitSystem)
   const holder = toolNow?.holder
 
   if (collapsed)
@@ -194,9 +188,9 @@ export function SimulationPanel({
                   )}
                 </span>
                 <span className={styles['meta']} data-testid="plan-sim-stickout">
-                  {p.stickout(
-                    len(toolNow.stickout),
-                    needed === undefined ? undefined : len(needed, 'up'),
+                  {stickoutMessages.text(
+                    stickoutValue(toolNow.stickout, doc.unitSystem),
+                    toolNow.exact,
                   )}
                 </span>
                 {holder === undefined ? (

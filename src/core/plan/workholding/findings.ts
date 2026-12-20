@@ -23,7 +23,7 @@ import { aidName, planOpLabel } from '../labels'
 import { milledOperations } from '../aids'
 import type { LoadedPlan } from '../plan'
 import type { PlanOperationDTO, SetupDTO } from '../plan.dto'
-import type { StickoutCause } from '../stickout'
+import type { PlanStickout } from '../stickout'
 import { offBedSide } from './bed-bolts'
 import { INSERT_RING_MARGIN, insertHits } from './bed-inserts'
 import { checkWorkholding, type CheckOperation, type Collision } from './check'
@@ -252,13 +252,13 @@ export function moveFindings(
   const out: PlanWarning[] = []
   const holderOf = (id: string) => operations.find((o) => o.planOperationId === id)?.tool.holder
   // DF138 F2: a stickout remedy beyond the tool's usable length is replaced by moving the item
-  // or a longer tool
+  // or a longer tool; DF945: the recommended stickout first
   const remedy = (id: string, needed: number) => {
     const tool = operations.find((o) => o.planOperationId === id)?.tool
     const fix = stickoutRemedy(needed, tool?.usable, tool?.recommended)
     return fix.tooLong
       ? `${fix.text}: move the item further from the cut or use a longer tool`
-      : `${fix.text} or move the item`
+      : `${fix.text}, or move the item`
   }
   // DF132 H3: the minimum stickout with the clamp term names the stickout that clears the holder
   const needs = stickoutsOf(h, operations, zero)
@@ -401,7 +401,7 @@ const maxTop = (h: SetupWorkholding, itemId: string) =>
  * Doc: docs/modes/tool-holder.md#minimum-stickout-gains-the-clamp-term
  */
 export interface StickoutReason {
-  readonly kind: 'cut' | 'workholding'
+  readonly kind: 'cut' | 'workholding' | 'min' | 'max' | 'stop'
   readonly planOperationId: string
   readonly itemId?: string
   readonly itemName?: string
@@ -457,13 +457,14 @@ function stickoutsOf(
 }
 
 /**
- * `plan.operation.list`'s reason of an operation's need (`operationNeeds`): the item named, the
- * point in the WCS of its setup. `clamps`: whether items count for the operation at all.
+ * `plan.operation.list`'s reason of the stickout recommended for an operation's tool: its limit
+ * (min, max, stop) or the largest need over the tool's operations, with the item named and the
+ * point in the WCS of its setup. `clamps`: whether items count for this operation at all.
  */
 export function stickoutReason(
   plan: LoadedPlan,
   op: PlanOperationDTO,
-  cause: StickoutCause,
+  stickout: Pick<PlanStickout, 'limit' | 'need'>,
   port?: Region2dPort,
 ): StickoutReason & { readonly clamps: 'checked' | 'none' } {
   const own = plan.setups.find((s) => s.operations.some((o) => o.id === op.id))
@@ -473,13 +474,16 @@ export function stickoutReason(
     setupWorkholding(own, plan).prisms.length > 0
       ? 'checked'
       : 'none'
+  const { cause } = stickout.need
+  const planOperationId = cause.planOperationId === '' ? op.id : cause.planOperationId
+  if (stickout.limit !== 'need') return { kind: stickout.limit, planOperationId, clamps }
   const setup = plan.setups.find((s) => s.id === cause.setupId)
   if (setup === undefined || cause.itemId === undefined || cause.at === undefined)
-    return { kind: 'cut', planOperationId: op.id, clamps }
+    return { kind: 'cut', planOperationId, clamps }
   const zero = setupZero(plan, setup, port)
   return {
     kind: 'workholding',
-    planOperationId: op.id,
+    planOperationId,
     clamps,
     itemId: cause.itemId,
     itemName: itemName(setupWorkholding(setup, plan), cause.itemId),

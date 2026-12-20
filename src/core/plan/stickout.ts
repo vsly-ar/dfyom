@@ -57,6 +57,7 @@ import { setupTilt } from './setup-frame'
 import { setupDirection, setupRotation } from './setups'
 import { coneOf } from './strategy'
 import { planGeometry, planThroughDepths, wholePlan } from './through'
+import { setStickoutOf } from './set-stickout'
 import { segmentDistance, type Prism } from './workholding/obstacles'
 import { setupWorkholding } from './workholding/setup'
 
@@ -490,10 +491,16 @@ interface PlanNeeds {
   readonly byTool: ReadonlyMap<string, PlanStickout>
 }
 
-const setOf = (op: Pick<PlanOperationDTO, 'stickout'>): number | undefined =>
+const setOf = (op: {
+  readonly stickout?: PlanOperationDTO['stickout'] | undefined
+}): number | undefined =>
   op.stickout === undefined
     ? undefined
     : Quantity.fromDTO(op.stickout).mapOr<number | undefined>(undefined, (q) => q.canonical)
+
+/** The stickout set for tool copy `toolId` (mm). */
+const setFor = (plan: LoadedPlan, toolId: string): number | undefined =>
+  setOf({ stickout: setStickoutOf(plan.dto, toolId) })
 
 /** A tool's stickout from what its operations need and the one set for it. */
 function resolved(
@@ -528,23 +535,17 @@ function planNeeds(plan: LoadedPlan, port: Region2dPort | undefined): PlanNeeds 
   const view = machinedPlan(plan)
   return memo(view, port, () => {
     const byOperation = new Map<string, OperationNeed>()
-    const ofTool = new Map<string, { needs: OperationNeed[]; set: number | undefined }>()
+    const ofTool = new Map<string, OperationNeed[]>()
     for (const op of view.operations) {
       const tool = op.tool === undefined ? undefined : view.tools.get(op.tool)
       if (tool === undefined || isLaserMark(op)) continue
       const need = needOf(view, op, tool, port)
       byOperation.set(op.id, need)
-      const own = ofTool.get(op.tool!) ?? { needs: [], set: undefined }
-      own.needs.push(need)
-      // one tool has one stickout; a plan saved with several keeps the longest, which reaches
-      // every cut that was planned with it
-      const set = setOf(op)
-      if (set !== undefined) own.set = Math.max(own.set ?? 0, set)
-      ofTool.set(op.tool!, own)
+      ofTool.set(op.tool!, [...(ofTool.get(op.tool!) ?? []), need])
     }
     const byTool = new Map<string, PlanStickout>()
-    for (const [id, { needs, set }] of ofTool)
-      byTool.set(id, resolved(view, view.tools.get(id)!, needs, set))
+    for (const [id, needs] of ofTool)
+      byTool.set(id, resolved(view, view.tools.get(id)!, needs, setFor(view, id)))
     return { byOperation, byTool }
   })
 }
@@ -557,7 +558,9 @@ export function toolStickout(
 ): Option<PlanStickout> {
   const known = planNeeds(plan, port).byTool.get(toolId)
   if (known !== undefined) return Some(known)
-  return Option.nonNull(plan.tools.get(toolId)).map((tool) => resolved(plan, tool, [], undefined))
+  return Option.nonNull(plan.tools.get(toolId)).map((tool) =>
+    resolved(plan, tool, [], setFor(wholePlan(plan), toolId)),
+  )
 }
 
 /** What each plan operation needs (mm, not rounded), by id; laser marks and toolless ones absent. */

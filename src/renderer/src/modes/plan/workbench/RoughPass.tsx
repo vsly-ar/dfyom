@@ -25,6 +25,7 @@ import { fieldMessages } from '../fieldMessages'
 import { Slot } from '../field-slot'
 import type { PlanOperationView } from '../model'
 import { usePlanData } from '../plan-store'
+import { StickoutField } from '../StickoutField'
 import { StrategyGroup } from '../StrategyGroup'
 import { useLibraryItems } from '../usePlan'
 import { roughClearingKeys, roughPassArgs, roughPassValues } from './workbench-model'
@@ -152,6 +153,18 @@ export function RoughPass({
           />
         </Field>
       </Slot>
+      {pass.tool === undefined ? null : (
+        <Slot field="passes.rough.stickout">
+          <StickoutField
+            plan={plan}
+            toolId={pass.tool}
+            units={units}
+            readOnly={readOnly}
+            messages={fieldMessages(about, 'strategy.stickout', units)}
+            onSet={(stickout) => onPasses([{ id: pass.id, stickout }])}
+          />
+        </Slot>
+      )}
       {own.includes('stockRadial') ? stock('stockRadial', w.stockRadial) : null}
       {own.includes('stockAxial')
         ? stock('stockAxial', view.kind === 'chamfer' ? w.stockBevel : w.stockAxial)

@@ -104,7 +104,6 @@ function Workbench({
   insetRight: number
 }): React.JSX.Element {
   const [canvas, setCanvas] = useCanvasView()
-  const planData = usePlanData(plan.id)
   const cls = useDockSizeClass()
   const store = usePlanStore()
   const memory = useInspectorMemory()
@@ -212,7 +211,7 @@ function Workbench({
           />
         ) : null}
       </div>
-      {canvas === 'simulation' ? <SimulationPanel doc={doc} plan={plan} data={planData} /> : null}
+      {canvas === 'simulation' ? <SimulationPanel doc={doc} plan={plan} /> : null}
       {canvas === 'simulation' ? (
         <SimulationBar
           scope={scopeKind}

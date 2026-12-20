@@ -42,6 +42,7 @@ import { skinFindings } from './passes/skin'
 import type { DecorType } from './passes/model'
 import { toolpathTool } from '../toolpath/inputs'
 import { operationBase, operationCut, type EvaluatedOperation } from './operation-cut'
+import { stickoutIssue } from './set-stickout'
 import { cutCheckInput, operationStickout, type PlanStickout } from './stickout'
 import { orderFindings } from './order'
 import { placementFindings, type ToolpathExtent } from './placement'
@@ -526,6 +527,21 @@ export function evaluateOperation(
     if (decor !== undefined && f.field !== 'stickout') continue
     else if (truthDecides && f.field === 'stickout' && f.rule === 'reach') continue
     else push(f)
+  // DF945: a stored stickout the holder no longer allows (its collet depth or the tool changed)
+  if (planned.source === 'set') {
+    const issue = stickoutIssue(stickout, t, plan.machine, ['stickout'])
+    if (issue?.rule === 'stickoutStop')
+      push(
+        {
+          field: 'stickout',
+          rule: issue.rule,
+          message: `the stickout set, ${Math.round(stickout * 100) / 100} mm, can't be reached: ${issue.message}`,
+          params: { stickout, stop: planned.range.stop.unwrapOr(0) },
+        },
+        'plan.check',
+        'error',
+      )
+  }
   // DF601 (BR-F): a profile's slot is the air beside its edge; a roughing end mill wider than the
   // profile's tool plunges partly into the material across the slot (an outside profile's offcut)
   if (settings.bevelRough?.role === 'rough') {

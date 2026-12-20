@@ -681,7 +681,6 @@ export const planMessages = {
     zeroToolHint:
       'This setup mills nothing. Laser leg: with no tool in the spindle, lower the leg onto the stock, touch off or probe Z there, and raise the leg; Z0 is then the focus on the surface. Or choose a tool: you put it in only to zero Z with, and the focus counts from its tip.',
     zeroStickout: 'Z0 tool stickout',
-    zeroStickoutHint: 'How far the Z0 tool sticks out of the collet. Empty: the recommended one.',
     /** DF64: the setup's links as a fact. */
     links: 'Link time',
     linksValue: (low: number, count: number, saved: string | undefined) =>
@@ -1012,17 +1011,6 @@ export const planMessages = {
     /** RL10: "Stays in the spindle from Bottom"; `carriedHint` is its (i). */
     carried: (setup: string) => `Stays in the spindle from ${setup}`,
     carriedHint: 'No tool change at the setup start: the tool is already in the spindle.',
-    /** DF130: the run's minimum stickout (docs/modes/plan-v0.1.md#minimum-stickout-hardening-df130). */
-    stickout: (length: string) => `Needs ≥ ${length} stickout`,
-    stickoutTip:
-      'Deepest cut of this tool run + 5 mm for the collet nut: chuck the tool with at least this much out.',
-    /** DF132 H3: a clamp under the holder decides (docs/modes/tool-holder.md#minimum-stickout-gains-the-clamp-term). */
-    stickoutClamp: (length: string, part: 'nut' | 'body', item: string) =>
-      `Needs ≥ ${length} stickout: the ${part === 'nut' ? 'collet nut' : 'spindle body'} must clear ${item}`,
-    stickoutClampTip: (part: 'nut' | 'body', item: string) =>
-      `${item} under the ${part === 'nut' ? 'collet nut' : 'spindle body'} + 5 mm: chuck the tool with at least this much out.`,
-    /** DF132 H5: the holder ghost's chip in the plan viewport (docs/modes/tool-holder.md#implementation-h5). */
-    holderGhost: (stickout: string, needed: string) => `Stickout ${stickout} · needs ${needed}`,
     refused: (message: string) => `Not moved: ${message}`,
     /** DF69: the tool run's Z reference surface (docs/modes/z-reference.md#ui). */
     zFrom: 'Z from',
@@ -1594,11 +1582,8 @@ export const planMessages = {
         more: PLAN_ARTICLES.preset,
       },
       stickout: {
-        what: 'How far the tool sticks out of the collet; the checks use it for deep cuts and clamps.',
-        typical:
-          'The recommended one: the tool’s deepest cut in the plan + 5 mm, clear of the clamps',
-        unset:
-          'Recommended from all of the tool’s operations; a set one counts for all of them too',
+        what: 'How far the tool sticks out of the collet, everywhere the plan uses it.',
+        unset: 'The recommended one',
         more: PLAN_ARTICLES.toolSetup,
       },
       zFrom: {
@@ -2461,6 +2446,7 @@ export const planMessages = {
 const CHECK: Readonly<Record<string, string>> = {
   toolType: 'is the wrong tool type for the operation',
   stickoutRange: 'has a stickout out of range',
+  stickoutStop: 'can’t go that far into the collet',
   fluteLength: 'has too short a flute',
   cornerRadius: 'is too wide for the corner radius',
   pocketSize: 'is too wide for the pocket',
@@ -2789,6 +2775,8 @@ export function findingText(
           return sentence(message)
         return `Tool radius ${lengthText(radius, units)} is above the smallest inside corner of ${names.design(op)} (${corner === 0 ? 'sharp' : lengthText(corner, units)}): that corner keeps the tool radius.`
       }
+      if (w.rule === 'stickoutStop' && typeof p['stop'] === 'number')
+        return `Set to ${lengthText(p['stickout'] as number, units)}, but the tool goes no further in than ${lengthText(p['stop'], units)} out: its shank ends at the bottom of the collet bore there.`
       // the width rules carry the tool diameter and the narrowest width (mm) in their params
       const target = w.rule === 'openingSize' ? 'opening' : w.rule === 'pocketSize' ? 'pocket' : ''
       const width = p[target]
@@ -2867,6 +2855,7 @@ export const FINDING_TITLES: Readonly<
       drillDecides: 'The drill decides the size',
       earlierUnfinished: 'Earlier operation not finished',
       stickoutRange: 'Stickout out of range',
+      stickoutStop: 'Stickout shorter than the collet allows',
       fluteLength: 'Flutes too short',
       cornerRadius: 'Tool radius above a corner',
       pocketSize: 'Tool too wide for the pocket',

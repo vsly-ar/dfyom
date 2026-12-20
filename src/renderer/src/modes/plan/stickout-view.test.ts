@@ -38,7 +38,8 @@ describe('the first tool’s stickout before Start', () => {
       return firstToolStickout(loaded(p), setup, setup.operations[0]!.tool)
     }
     expect(await first('25')).toEqual({ stickout: 25, exact: true })
-    expect(await first('30')).toEqual({ stickout: 25, exact: false })
+    // one stickout per tool copy: set for zeroing Z, it counts where the tool mills too
+    expect(await first('30')).toEqual({ stickout: 30, exact: true })
     expect(await first()).toEqual({ stickout: 25, exact: false })
   })
 })

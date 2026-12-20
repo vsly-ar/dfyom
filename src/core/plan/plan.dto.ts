@@ -349,7 +349,8 @@ export const PlanOperationDtoSchema = z
       .literal(true)
       .optional()
       .describe("A rebuild kept this plan-assigned tool although the design's tool field changed"),
-    stickout: length().optional().describe("Default: the tool's stickout, else its flute length"),
+    // DF945: the same on every user of the tool copy (plan/set-stickout.ts)
+    stickout: length().optional().describe('Set by the user; absent = the recommended one'),
     zRef: ZRefDtoSchema.optional().describe(
       'Z reference of the tool run this operation starts; absent = the default rule',
     ),
@@ -478,6 +479,10 @@ export const PassDtoSchema = z
       .min(1)
       .optional()
       .describe("Roughing, decorative, skin: id of its tool copy in the plan's snapshots"),
+    // DF966: the stickout set for its own tool, as an operation's
+    stickout: length()
+      .optional()
+      .describe('Of its own tool, set by the user; absent = recommended'),
   })
   .superRefine((p, ctx) => {
     // PW14: a decorative pass has its own tool too, a skin pass may
@@ -486,6 +491,12 @@ export const PassDtoSchema = z
         code: 'custom',
         path: ['tool'],
         message: 'only a roughing, decorative or skin pass has a tool',
+      })
+    if (p.stickout !== undefined && p.tool === undefined)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['stickout'],
+        message: 'only a pass with its own tool has a stickout',
       })
     // the params a type owns, the overridable ones per target (passes/fields.ts)
     const own = typeKeys(p.type)
@@ -595,7 +606,7 @@ export const SetupDtoSchema = z
     zeroTool: z
       .object({
         tool: z.string().min(1).describe("Id of the tool copy in the plan's snapshots"),
-        stickout: length().optional().describe("Absent: the tool's own"),
+        stickout: length().optional().describe('Set by the user; absent = the recommended one'),
       })
       .strict()
       .optional()

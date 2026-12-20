@@ -87,7 +87,7 @@ A part's stock snapshot is replaced in place, its id kept ([design.md](design.md
 
 ## Tool assignment and checks
 
-`plan.tool.suggest` filters the tool library by the [design's tool requirement](design.md#generalized-tools) (v0.2: also the design's tool field, [plan-v0.2.md](plan-v0.2.md#tool-resolution-from-the-design-tool-field)) and the checks below, then ranks by: has a preset for the stock's material class → already used in this plan (fewer tool changes) → largest diameter. Each suggestion's reasons are visible text and name the material class in words, never its key ("has a preset for sheet good", `MATERIAL_CLASS_WORDS` in `core/library/item.ts`; DF44); so do the design tool field's reasons and the calculator's no-data warnings ("no data for HSS in sheet good"). `plan.create` and `plan.rebuild` assign the first suggestion to new plan operations; none → "no tool" and generation fails for it. `stickout` (length, per plan operation) defaults to the tool's `stickout`, else its `fluteLength`; > 0, < `overallLength`.
+`plan.tool.suggest` filters the tool library by the [design's tool requirement](design.md#generalized-tools) (v0.2: also the design's tool field, [plan-v0.2.md](plan-v0.2.md#tool-resolution-from-the-design-tool-field)) and the checks below, then ranks by: has a preset for the stock's material class → already used in this plan (fewer tool changes) → largest diameter. Each suggestion's reasons are visible text and name the material class in words, never its key ("has a preset for sheet good", `MATERIAL_CLASS_WORDS` in `core/library/item.ts`; DF44); so do the design tool field's reasons and the calculator's no-data warnings ("no data for HSS in sheet good"). `plan.create` and `plan.rebuild` assign the first suggestion to new plan operations; none → "no tool" and generation fails for it. `stickout` (length) is the tool's in the plan, recommended unless set ([below](#stickout-in-the-plan-df945)); > 0, < `overallLength`.
 
 | Operation | Tool type                        | Checks (failing = `plan.check` error)                                                                                                                                                                          |
 | --------- | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -109,7 +109,7 @@ Source: the first real hardwood cut ([research note](../research/2026-11-24-hard
 
 ### Stickout in the plan (DF945)
 
-Status: implemented in core (stage TS2 of the [tool stickout proposal](../plans/proposal-tool-stickout.md); the program text and Run in TS4; the plan's UI and agent output follow in TS3). Code: [`plan/stickout.ts`](../../src/core/plan/stickout.ts) (`toolStickout`, `operationNeeds`) over the library's formulas ([library.md § Max and min stickout](../architecture/library.md#max-and-min-stickout-df945)).
+Status: implemented (stages TS2–TS4 of the [tool stickout proposal](../plans/proposal-tool-stickout.md)). Code: [`plan/stickout.ts`](../../src/core/plan/stickout.ts) (`toolStickout`, `operationNeeds`), [`plan/set-stickout.ts`](../../src/core/plan/set-stickout.ts) (setting it) over the library's formulas ([library.md § Max and min stickout](../architecture/library.md#max-and-min-stickout-df945)).
 
 **The plan's stickout** of a tool is the one the user set, else the **recommended** one; never the library's max or the flute length. Everything about where the nut and the tip are reads it: holder checks, links, Z headroom, laser focus, feeds, simulation. Whether a tool can reach a cut at all compares with its **max**.
 
@@ -122,7 +122,13 @@ Status: implemented in core (stage TS2 of the [tool stickout proposal](../plans/
 
 **It is known before the toolpaths.** It reads the operations' outlines and depths, never finished toolpaths or feeds, so generating cannot change it. Where an outline is not known it takes the stock's whole rectangle. The safer (longer) reading is used wherever the exact one is not known yet: a drill's point and a chamfer's tip offset count as depth, a decoration counts at its full depth, and in a tilted setup every item counts.
 
-**Set by the user** (`plan.operation.update { stickout }`, a value or `null`): applies to every operation of the same tool copy in the plan; `null` returns to the recommended one. (Until DF945 it applied to one tool run, DF201.) Older plans can hold different values for one tool: the longest one counts until it is set again.
+**Set by the user** (a value, or `null` for the recommended one), **per tool copy** (DF966): `plan.operation.update { stickout }` for an operation's tool, `{ passes: [{ id, stickout }] }` for a roughing, decorative or skin pass's own tool, `plan.setup.update { zeroStickout }` for a [Z0 tool](laser-passes.md#a-setup-that-mills-nothing-df831). Each writes every place in the plan that uses the copy. (Until DF945 it applied to one tool run, DF201.) Older plans can hold different values for one tool: the longest one counts until it is set again. Giving an operation, pass or setup **another tool** drops the stickout set for the one before and takes the one the new copy has.
+
+**Never shorter than the stop.** The shank ends at the bottom of the collet bore there, so a shorter one is refused (`stickoutStop`, naming the stop). A stored one that falls below it later, after the collet depth or the overall length changed, is an error finding with the same rule (`plan.check`; `plan.laser` for a Z0 tool); the plan loads and the export is blocked until it is set again.
+
+**In Plan.** The **Stickout** field stands in Tool setup, beside a pass's own tool and under a setup's Z0 tool ([`StickoutField.tsx`](../../src/renderer/src/modes/plan/StickoutField.tsx)): empty, with the recommended value as its placeholder, from which the arrow keys step; when set, **Use recommended** empties it. Its (i) says what decides the recommended one (the cut, a clamp by name, the tool's min or max, the collet bore) and the tool's range. The setup inspector's tool rows, the Simulation panel and the [holder ghost](tool-holder.md#viewport-holder-ghost) show the same number, never in red, with "· exact" in the rows and the panel where a laser's focus counts from the tip.
+
+**Agent output.** `plan.operation.list` rows: `stickout` (resolved), `stickoutSource` (`set`, `recommended`), `recommendedStickout` (only beside a set one), `stickoutNeeded` (the operation's own need, unrounded) and `stickoutReason`, whose `kind` is `cut`, `workholding`, `min`, `max` or `stop`. `plan_get`'s tool runs carry `stickout`, `stickoutSource` and the reason in project units.
 
 **In the hash.** The resolved number joins each operation's toolpath input hash in place of the set field. A change elsewhere in the plan makes a toolpath outdated only when the rounded number changes.
 
@@ -132,7 +138,7 @@ Status: implemented in core (stage TS2 of the [tool stickout proposal](../plans/
 
 **Removed:** the warnings `shortStickout` (cut and clamp), `longStickout`, the pending `reach`, `feeds.stickoutDepth` and the "check the stickout" line in Show calculation. **What no check can see:** a tool chucked shorter than the number shown.
 
-**Tests:** `plan/stickout.test.ts`, `workholding/holder-case.test.ts`, `stickout-advice.test.ts`.
+**Tests:** `plan/stickout.test.ts`, `plan/set-stickout.test.ts`, `StickoutField.test.tsx`, `workholding/holder-case.test.ts`, `stickout-advice.test.ts`.
 
 ### Minimum stickout (hardening DF130)
 
@@ -140,7 +146,7 @@ Status: implemented (hardening DF130), now the **needed stickout** that feeds th
 
 - **Per plan operation** (`neededStickout` in [`checks.ts`](../../src/core/plan/checks.ts), `OperationEvaluation.stickoutNeeded`): the deepest cut below the stock top (facing depth, pocket floor with a through pocket's breakthrough, hole depth with breakthrough, profile cut with breakthrough, chamfer tip, line depth) plus **5 mm** (`STICKOUT_CLEARANCE`) for the collet nut above the stock top (research 2026-11-24 § 3). Every tool type, drills included. Not rounded in core.
 - **Per tool run** (`runStickoutNeeded` in [`tool-runs.ts`](../../src/core/plan/tool-runs.ts); [tool runs](plan-v0.4.md#tool-changes-per-setup-hardening-df66)): the largest of its operations'.
-- **Shown, rounded up** to 0.1 mm (0.01″ in inch programs), until TS3 replaces it with the plan's stickout: the setup inspector's tool-change rows ("Needs ≥ 25.5 mm stickout", [ui.md](../conventions/ui.md#design-and-plan-controls-v02)); `plan_get`'s tool runs (`stickoutNeeded`) and `plan.operation.list` rows (`stickoutNeeded`, mm, unrounded, null without a tool).
+- **Agents only** since TS3 (people see the plan's stickout): `plan_get`'s tool runs (`stickoutNeeded`, rounded up to 0.1 mm or 0.01″) and `plan.operation.list` rows (`stickoutNeeded`, mm, unrounded, null without a tool).
 - **Minimum grip (hardening DF138 F2, the X3 agent rerun):** **3 × the shank Ø** (the cutting Ø without one; `MIN_GRIP_SHANKS`) stays in the collet: the common rule for router bits and end mills (a 1/4″ bit at least 3/4″ deep). It bounds a tool's computed max, and no remedy goes past the max. X3's 69.5 mm on a 75 mm Ø6 tool left 5.5 mm in the collet.
 
 ### Long stickout of a small tool (hardening DF166)

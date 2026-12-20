@@ -127,7 +127,7 @@ describe('a clamp the Ø6 tool clears but the ER11 nut hits (DF132 H2)', () => {
     expect(warnings().map((w) => w.code)).not.toContain('plan.holder.unknown')
     const err = expectErrCode(await exportPlan(s.d.doc, planId, services()), 'plan.check')
     expect(err.message).toMatch(
-      /^Pocket 1: the collet nut \(ER11, Ø19\) at Z[\d.]+ hits Toe clamp 1 near X[\d.]+ Y[\d.]+ \(tip Z-[\d.]+, Toe clamp 1 top Z25, margin 2 mm\): use the recommended stickout, 36 mm or move the item$/,
+      /^Pocket 1: the collet nut \(ER11, Ø19\) at Z[\d.]+ hits Toe clamp 1 near X[\d.]+ Y[\d.]+ \(tip Z-[\d.]+, Toe clamp 1 top Z25, margin 2 mm\): use the recommended stickout, 36 mm, or move the item$/,
     )
     expect(err.issues).toEqual([
       expect.objectContaining({
@@ -194,7 +194,8 @@ describe('the minimum stickout with the clamp under the ER11 nut (DF132 H3)', ()
     await generate(s, planId)
     const row = rowOf(s, planId)
     expect(row.stickoutNeeded).toBe(11)
-    expect(row.stickoutReason).toEqual({ kind: 'cut', planOperationId: row.id, clamps: 'none' })
+    // DF945: the tool's min is more than the cut needs
+    expect(row.stickoutReason).toEqual({ kind: 'min', planOperationId: row.id, clamps: 'none' })
     const text = withoutAppVersion(expectOk(await exportPlan(s.d.doc, planId, services())).text)
     // DF945: nothing set: the recommended one
     expect(text).toMatch(/\(Tool 1: [^)]*, stickout \d+ mm\)/)
@@ -393,7 +394,7 @@ describe("a tool's own holder overrides the machine's (DF132 H6)", () => {
       }
     ).operations[0]!
     expect(row.stickoutNeeded).toBe(11)
-    expect(row.stickoutReason).toMatchObject({ kind: 'cut', planOperationId, clamps: 'checked' })
+    expect(row.stickoutReason).toMatchObject({ kind: 'min', planOperationId, clamps: 'checked' })
     // the program names the tool's holder, not the machine's no operation runs in
     const text = withoutAppVersion(expectOk(await exportPlan(s.d.doc, planId, services())).text)
     expect(text).toContain('(Holder T1: Nut dia 10 x 50 mm, body dia 52 mm)')

@@ -18,6 +18,7 @@ const WRAPPED: Readonly<Record<string, readonly string[]>> = {
   'TipRow.tsx': ['tip'], // its `tip` prop is typed HelpTip
   'workbench/sim/SimulationBar.tsx': ['m.info'], // plan-sim's `info` is a HelpTip
   'SetupInspector.tsx': ['info'], // AlignmentFields' `info` is the setup's alignment, not an (i)
+  'ToolChanges.tsx': ['stickout.info'], // `useStickout`'s HelpTip
   'Workholding.tsx': ['info'], // `fromInfo` or a bed bolt's `planTip`
 }
 

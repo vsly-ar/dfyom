@@ -13,6 +13,7 @@ import { holderSizes } from '../../../../core/plan/workholding/findings'
 import type { HolderGhostOverlay } from '../../viewport'
 import { bodyShown } from './holder-ghost'
 import type { Region2dPort } from '../../../../core/geometry/2d/port'
+import { focusCountsFrom } from '../../../../core/plan/laser-marks'
 import { toolStickout } from '../../../../core/plan/stickout'
 import type { PlanDTO } from '../../../../core/plan/plan.dto'
 import type { PlanSimUnit } from '../../../../core/plan/sim/job'
@@ -41,6 +42,8 @@ export interface UnitTool {
   readonly tool: Tool
   /** The tool's stickout in the plan (mm). */
   readonly stickout: number
+  /** A laser's focus counts from its tip: no longer and no shorter. */
+  readonly exact: boolean
   /** Its holder (the tool's own, else the machine's); absent: none known anywhere (SVQ3). */
   readonly holder: HolderSizes | undefined
 }
@@ -58,7 +61,8 @@ export function unitTool(
   if (loaded === undefined || tool === undefined) return undefined
   const stickout = toolStickout(loaded, unit.toolId, port).mapOr(0, (s) => s.stickout)
   const holder = resolveHolder(tool, loaded.machine).mapOr(undefined, holderSizes)
-  return { tool, stickout, holder }
+  const exact = focusCountsFrom(loaded, unit.toolId, stickout, port)
+  return { tool, stickout, exact, holder }
 }
 
 /**

@@ -499,6 +499,21 @@ describe('QuantityInput: optional (empty = unset)', () => {
     expect(onCommit.mock.calls[0]![0]!.exact.toString()).not.toBe('0')
   })
 
+  it('DF945: an empty optional field steps from its `stepFrom`, the value it stands for', async () => {
+    const { user, input, onCommit } = setup({
+      optional: true,
+      initial: undefined,
+      stepFrom: '39 mm',
+      placeholder: '39 mm',
+    })
+    await user.click(input)
+    await user.click(screen.getByRole('button', { name: 'Increase' }))
+    expect(onCommit).toHaveBeenCalledTimes(1)
+    const value = Number(onCommit.mock.calls[0]![0]!.exact.toString())
+    expect(value).toBeGreaterThan(39)
+    expect(value).toBeLessThan(50)
+  })
+
   it('DF512: a shorter label on screen keeps the full accessible name', () => {
     setup({ shownLabel: 'Radius' })
     expect(screen.getByText('Radius')).toBeInTheDocument()

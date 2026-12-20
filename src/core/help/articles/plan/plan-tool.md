@@ -20,7 +20,7 @@ The **Tool preset** (the tool's own [[cutting-presets|cutting preset]]) gives th
 
 ## Tool setup
 
-How far the tool sticks out of the collet and which holder it sits in matter for depth and clearance. The plan recommends a [[stickout]] for the tool; one you set counts for the tool in the whole plan. See also the [[tool-holder]].
+How far the tool sticks out of the collet and which holder it sits in matter for depth and clearance. **Stickout** shows the plan's recommended [[stickout]] while it is empty; one you set counts for the tool in the whole plan, and **Use recommended** takes it back. A pass with its own tool has its own field beside that tool. See also the [[tool-holder]].
 
 ## Starter tools
 

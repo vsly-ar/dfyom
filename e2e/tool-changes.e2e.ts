@@ -12,10 +12,10 @@
 // after a jog away, and Probe Z lays the virtual plate on the floor (G54 Z 0.5 mm lower).
 // DF170: that Probe Z starts at the tool-change height (machine Z −1), far above the plate, and
 // seeks down to it; the run then continues to the end.
-// DF130: each run shows its minimum stickout ("Needs ≥ 6 mm stickout"; renders df130-stickout-*.png).
+// DF945: each run shows its tool's stickout in the plan ("Stickout 21 mm"; renders df130-stickout-*.png).
 // DF225 U2: each run's time and length by move class and the setup's Time in the Overview
 // (render df225-u2-setup-time-*.png).
-// DF132 H3: with an ER11 holder and a toe clamp, the run names the clamp under the holder, before
+// DF132 H3: with an ER11 holder and a toe clamp, the run's stickout (i) names the clamp under the holder, before
 // the toolpaths too (DF945). DF132 H5: the selected pocket's holder
 // ghost and its chip, red at a holder collision (renders df132-holder-ghost{,-collision}-*.png).
 // Windows stay hidden (fixture). Selectors are roles and accessible names.
@@ -174,9 +174,9 @@ test('setup inspector: tool changes listed, a run reordered as a block (DF66, DF
   await expect(runs.nth(1)).toContainText('Flat 3')
   await expect(title).toContainText('1 change')
   await expect(runs.nth(0)).toContainText(/\d+ (min|s)/)
-  // DF130: each run's minimum stickout: the 1 mm pockets + 5 mm for the collet nut
-  await expect(runs.nth(0)).toContainText('Needs ≥ 6 mm stickout')
-  await expect(runs.nth(1)).toContainText('Needs ≥ 6 mm stickout')
+  // DF945: each tool's stickout in the plan: its 20 mm flutes + 1 mm, more than the 1 mm cuts need
+  await expect(runs.nth(0)).toContainText('Stickout 21 mm')
+  await expect(runs.nth(1)).toContainText('Stickout 21 mm')
   // the inspector is taller than the window since DF64/DF78: the section in view for the renders
   await list.scrollIntoViewIfNeeded()
   await render(page, 'df66-tool-changes')
@@ -257,11 +257,13 @@ test('setup inspector: a clamp under the holder decides a run’s stickout; the 
     .getByRole('list', { name: 'Tool runs of Top in machining order' })
     .locator(':scope > li')
   // the Flat 6 run: the clamp under the holder; the Flat 3 run: its pocket is out of reach
-  await expect(runs.nth(0)).toContainText(
-    /Needs ≥ [\d.]+ mm stickout: the (collet nut|spindle body) must clear Toe clamp 1/,
+  const about = (i: number) => runs.nth(i).getByRole('button', { name: 'About Stickout' })
+  await expect(runs.nth(0)).toContainText(/Stickout (2[2-9]|3\d) mm/)
+  await expect(about(0)).toHaveAccessibleDescription(
+    /The (collet nut|spindle body) must clear Toe clamp 1\./,
   )
-  await expect(runs.nth(1)).toContainText('Needs ≥ 6 mm stickout')
-  await expect(runs.nth(1)).not.toContainText('clamp')
+  await expect(runs.nth(1)).toContainText('Stickout 21 mm')
+  await expect(about(1)).not.toHaveAccessibleDescription(/clamp/)
   await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
   await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 30_000 })
 
@@ -274,7 +276,7 @@ test('setup inspector: a clamp under the holder decides a run’s stickout; the 
     .getByRole('radio', { name: '3D' })
     .click()
   const chip = page.locator('[data-holder-ghost]')
-  await expect(chip).toHaveText(/^Stickout [\d.]+ mm · needs [\d.]+ mm$/)
+  await expect(chip).toHaveText(/^Stickout [\d.]+ mm$/)
   await expect(chip).not.toHaveAttribute('data-colliding')
   await render(page, 'df132-holder-ghost')
   // a short stickout: the spindle body hits the clamp, the ghost turns red at the first hit
@@ -287,7 +289,7 @@ test('setup inspector: a clamp under the holder decides a run’s stickout; the 
   const generate = navigator.getByRole('button', { name: 'Generate toolpaths' })
   if (await generate.isVisible()) await generate.click()
   await expect(chip).toHaveAttribute('data-colliding', '', { timeout: 30_000 })
-  await expect(chip).toHaveText(/^Stickout 8 mm · needs [\d.]+ mm$/)
+  await expect(chip).toHaveText('Stickout 8 mm')
   await render(page, 'df132-holder-ghost-collision')
   expect(dfyom.rendererErrors).toEqual([])
 })
