@@ -172,7 +172,7 @@ import {
   planFollowsPart,
 } from './plan-parts'
 import { shapeFindings } from './shape-findings'
-import { skinGoneFindings, tabFindings } from './tab-findings'
+import { skinGoneFindings, tabFindings, tabsGoneFindings } from './tab-findings'
 import { roughSuggestionFindings } from './rough-suggestion'
 import { planFitFindings } from './fits'
 import { checkPart, sameValue } from './validity'
@@ -3404,6 +3404,7 @@ const warningList = defineQuery({
           ...pinHoleFindings(loaded.unwrap(), ctx.services.region2d),
           ...tabFindings(loaded.unwrap(), ctx.services.region2d),
           ...skinGoneFindings(loaded.unwrap(), ctx.services.region2d),
+          ...tabsGoneFindings(loaded.unwrap(), ctx.services.region2d),
           // FR1: docs/modes/fits.md#findings
           ...planFitFindings(loaded.unwrap()),
           ...planWorkholdingFindings(doc, loaded.unwrap(), ctx.services),

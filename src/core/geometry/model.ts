@@ -305,22 +305,7 @@ export type OperationGeometry = FacePlacement &
          * the stock extent along the normal. Tabs stand on this level.
          */
         readonly throughDepth?: number
-        readonly tabs: {
-          readonly count: number
-          readonly width: number
-          readonly thickness: number
-          /**
-           * DF953: how far (mm) an earlier setup cut the part's bottom up at a tab above the level
-           * the slot is cut to (`tabLifts`): the tabs end `lift + thickness` above that level
-           * (`tabHeight`). Absent = 0, the tabs stand on the slot's bottom.
-           */
-          readonly lift?: number
-          /**
-           * v0.3: tab centres as distances along the loop from its start point (mm); present =
-           * replaces `count`. Absent on v0.1/v0.2 inputs (byte-identical).
-           */
-          readonly positions?: readonly number[]
-        }
+        readonly tabs: ProfileTabs
         /**
          * DF122 R4: a roughing profile: removes nothing of its own, is no through cut (its skin
          * holds), cuts no tabs; its owner in `roughingOf`.
@@ -343,9 +328,27 @@ export type OperationGeometry = FacePlacement &
     | MarkFields
   )
 
+/** The tabs of a through profile (mm). docs/modes/design.md */
+export interface ProfileTabs {
+  readonly count: number
+  readonly width: number
+  readonly thickness: number
+  /**
+   * DF953: how far (mm) another setup cut the part's bottom up at a tab above the level
+   * the slot is cut to (`tabLifts`): the tabs end `lift + thickness` above that level
+   * (`tabHeight`). Absent = 0, the tabs stand on the slot's bottom.
+   */
+  readonly lift?: number
+  /**
+   * v0.3: tab centres as distances along the loop from its start point (mm); present =
+   * replaces `count`. Absent on v0.1/v0.2 inputs (byte-identical).
+   */
+  readonly positions?: readonly number[]
+}
+
 /**
  * DF953: how far a profile's tabs end above the level its slot is cut to (mm): their thickness,
- * counted from the bottom as the earlier setups leave it (`tabs.lift`).
+ * counted from the bottom as the other setups leave it (`tabs.lift`).
  * Doc: docs/modes/plan-v0.2.md#material-removed-by-earlier-setups
  */
 export const tabHeight = (op: {
@@ -360,7 +363,7 @@ export interface ProfileSkin {
   /** The stock extent along the normal: the skin stands on it, or on `throughDepth` (DF50). */
   readonly extent: number
   /**
-   * DF964: as `tabs.lift`: how far (mm) an earlier setup cut the bottom up anywhere at the slot
+   * DF964: as `tabs.lift`: how far (mm) another setup cut the bottom up anywhere at the slot
    * above the level the slot is cut to (`tabLifts`). Absent = 0.
    */
   readonly lift?: number

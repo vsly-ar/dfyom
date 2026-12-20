@@ -69,7 +69,7 @@ import {
   roughingOwnerId,
 } from './operation'
 import {
-  defaultBeforeSkin,
+  defaultBeforeStaying,
   skinTopDepth,
   tabLifts,
   throughDepths,
@@ -229,12 +229,12 @@ export function toGeometryInput(
   const depths = throughDepths(operations, stockGeometry, port)
   return Ok({
     stock: stockGeometry,
-    // through profiles over material an earlier setup cleared (DF50), their tabs on the bottom it
-    // left (DF953), in the default setup order; a skin that stays, on what every setup leaves
+    // through profiles over material an earlier setup cleared (DF50), in the default setup
+    // order; their tabs (DF953, DF971) and a skin that stays, on the bottom every setup leaves
     operations: withThroughDepths(
       operations,
       depths,
-      tabLifts(operations, stockGeometry, port, depths, defaultBeforeSkin),
+      tabLifts(operations, stockGeometry, port, depths, defaultBeforeStaying),
     ),
     references,
     ...(Object.keys(dependants.unwrap()).length === 0 ? {} : { dependants: dependants.unwrap() }),

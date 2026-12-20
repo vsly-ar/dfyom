@@ -537,12 +537,21 @@ export function planOperationInputs(
           parts: plan.dto.design.parts?.map((p) => p.taken.frame ?? null),
           others: plan.dto.design.others,
         }
+  // DF971: cut operations in a setup after work still to be cut: skins there count them as gone
+  const isCut = cutTest(plan.dto.design.part)
+  const firstUncut = plan.setups.findIndex((s) => s.operations.some((o) => !isCut(o)))
+  const cutLater = plan.setups.flatMap((s, i) =>
+    firstUncut < 0 || i <= firstUncut
+      ? []
+      : s.operations.filter(isCut).flatMap((o) => o.designOperationIds),
+  )
   const part = hashJson({
     ...plan.dto.design.part,
     alreadyCut: undefined,
     alreadyCutMarks: undefined,
     ...(Object.keys(recut).length === 0 ? {} : { recut }),
     ...(frames === undefined ? {} : { frames }),
+    ...(cutLater.length === 0 ? {} : { cutLater }),
   })
   // a relief's size comes from the tool of its own operation, whose other readers (a chamfer, a
   // pocket beside it) hash only their own: it joins every operation's key
@@ -550,7 +559,6 @@ export function planOperationInputs(
     const r = reliefsOf(o)
     return r === undefined ? [] : [[o.id, r.toolRadius ?? null]]
   })
-  const isCut = cutTest(plan.dto.design.part)
   // SM-13 (DF419): a facing's or pocket's served key adds what its trim reads from the truth
   const truth = truthKey(plan.dto.design.part)
   let chain = ''

@@ -204,11 +204,11 @@ describe('tabs over a bottom an earlier setup faced (DF953)', () => {
     expect(flats(tp)).not.toContain(-18.8)
   })
 
-  it('in the plan’s setup order: with the top first the bottom is still whole', async () => {
+  it('with the top first too: the facing after it cuts the tabs to their thickness (DF971)', async () => {
     const { s, planId } = await facedFrame()
     const top = s.plan(planId).setups.find((x) => x.name === 'Top')!.id
     await s.run('plan.setup.move', { planId, setupId: top, toIndex: 0 })
-    expect(flats(profileToolpath(s, planId))).toContain(-18.8)
+    expect(flats(profileToolpath(s, planId))).toContain(-18.3)
   })
 
   it('a general outline too (the region generator)', async () => {

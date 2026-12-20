@@ -7,63 +7,21 @@ import { partGeometryInput } from '../design/load'
 import { parameterChecks } from '../geometry/dfm'
 import { expectOk } from '../../shared/testing/result'
 import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
-import { frameMap } from '../geometry/through-depth'
 import { planOperationInputs } from './inputs'
 import { addRoughPass } from './plan.fixture'
 import {
-  Field,
+  cut,
   motions,
   rect,
   SHEET,
   skinPauseLine,
   skinSheet,
+  type Sheet,
   type SkinSheet,
 } from './skin.fixture'
 
 const T = SHEET.thickness
 const SKIN = 0.3
-const toBottom = frameMap('+z', '-z', SHEET)
-
-const radiusAt = (lines: readonly string[], line: number): number => {
-  for (let i = line; i >= 0; i--) {
-    const m = /^\(DFYOM TOOL CHANGE \d+: .*?, ([\d.]+) mm /.exec(lines[i]!)
-    if (m !== null) return Number(m[1]) / 2
-  }
-  throw new Error('no tool')
-}
-
-/** Material between the two faces at (x, y) (mm, ≤ 0: cut through), and the bottom's height. */
-interface Sheet {
-  left(x: number, y: number): number
-  bottom(x: number, y: number): number
-  top(x: number, y: number): number
-  /** Pieces the stock is in. */
-  pieces: number
-}
-
-/** Both programs cut: the top one up to its skin pass, or all of it (`whole`); `only`: one of them. */
-async function cut(s: SkinSheet, whole = false, only?: 'Top' | 'Bottom'): Promise<Sheet> {
-  const face = { Top: new Field(), Bottom: new Field() }
-  for (const x of s.plan(s.planId).setups) {
-    const e = await s.program({ setupId: x.id })
-    const pause = skinPauseLine(e.lines)
-    const until = x.name === 'Top' && !whole && pause > 0 ? pause : Infinity
-    if (only !== undefined && x.name !== only) continue
-    for (const m of motions(e.lines))
-      if (m.line < until) face[x.name as 'Top' | 'Bottom'].cut(m, radiusAt(e.lines, m.line))
-  }
-  const top = (x: number, y: number) => face.Top.at(x, y)
-  const bottom = (x: number, y: number) => {
-    const [u, v] = toBottom.at([x, y])
-    return -T - face.Bottom.at(u, v)
-  }
-  const left = (x: number, y: number) => top(x, y) - bottom(x, y)
-  const both = new Field()
-  for (let j = 0; j < both.ny; j++)
-    for (let i = 0; i < both.nx; i++)
-      if (left((i + 0.5) * both.cell, (j + 0.5) * both.cell) <= 1e-6) both.z[j * both.nx + i] = -T
-  return { left, bottom, top, pieces: both.pieces().sizes.filter((n) => n > 20).length }
-}
 
 /** The part 80 × 60 at (100, 60), its slot 6 wide: the least and most skin, and that at its wall. */
 function skinOf(c: Sheet) {

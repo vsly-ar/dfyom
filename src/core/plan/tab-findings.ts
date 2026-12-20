@@ -13,7 +13,8 @@ import { toolpathTool } from '../toolpath/inputs'
 import type { PlanWarning } from './checks'
 import { evaluateOperation } from './evaluate'
 import type { LoadedPlan } from './plan'
-import { planSkinsGone } from './through'
+import { planSkinsGone, planTabsGone } from './through'
+import { holdsOnSurface } from './workholding/items'
 
 /**
  * `plan.skinGone` (DF964, warning): another setup leaves no more than the skin at a skinned
@@ -40,6 +41,41 @@ export function skinGoneFindings(plan: LoadedPlan, port?: Region2dPort): PlanWar
             `${id}: another setup leaves ${left === 0 ? 'nothing' : `only ${mm(left)}`} at the slot, ` +
             `no room for the ${mm(thickness)} skin: the part comes loose there`,
           params: { operation: id, left, thickness },
+        },
+      ]
+    }),
+  )
+}
+
+/**
+ * `plan.tabsGone` (DF971, warning): another setup leaves no more than the tabs' thickness at a tab, so
+ * it is thinner than set or cut off. Not when the setup that lets it go holds the pieces on a
+ * surface (tape, vacuum, glue), as `plan.cutoutBeforeSetup`.
+ * Doc: docs/modes/plan-v0.2.md#material-removed-by-earlier-setups
+ */
+export function tabsGoneFindings(plan: LoadedPlan, port?: Region2dPort): PlanWarning[] {
+  const gone = planTabsGone(plan, port)
+  if (gone.size === 0) return []
+  const mm = (v: number) => `${Math.round(v * 1000) / 1000} mm`
+  return plan.operations.flatMap((op) =>
+    op.designOperationIds.flatMap((id): PlanWarning[] => {
+      const g = gone.get(id)
+      const d = plan.part.operations.find((o) => o.id === id)
+      if (g === undefined || d?.kind !== 'profile') return []
+      if (g.setups.every((i) => holdsOnSurface(plan.setups[i]!))) return []
+      const { left, holds, tabs, count } = g
+      const thickness = d.tabs.thickness.canonical
+      return [
+        {
+          code: 'plan.tabsGone',
+          severity: 'warning',
+          planOperationId: op.id,
+          rule: 'tabsGone',
+          message:
+            `${id}: another setup leaves ${left === 0 ? 'nothing' : `only ${mm(left)}`} at ${tabs} of ` +
+            `${count} tabs, no room for their ${mm(thickness)}: ` +
+            (holds === 0 ? 'they are cut off' : `they hold with ${mm(holds)}`),
+          params: { operation: id, left, holds, tabs, count, thickness },
         },
       ]
     }),
