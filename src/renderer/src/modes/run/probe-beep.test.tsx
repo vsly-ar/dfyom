@@ -1,51 +1,171 @@
-// Hardening DF205: the probe beep (docs/modes/run-probing.md#probe-beep-df205)
-import { describe, expect, it, vi } from 'vitest'
-import { BEEP_GAP_MS, beepGate, createBeeper } from './probe-beep'
+// Hardening DF205, DF986: the probe tone (docs/modes/run-probing.md#probe-tone-df205-df986)
+import { act } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createProbeTone, TONE_FADE_S, TONE_MIN_S } from './probe-beep'
+import { connectAndHome, renderRun } from './run-mode.fixture'
+import { runStoreOf } from './run-store'
 
-describe('beepGate', () => {
-  it('beeps on open → touching only, at most once per gap, so a chattering input does not buzz', () => {
-    const gate = beepGate()
-    expect(gate(false, 0)).toBe(false)
-    expect(gate(true, 10)).toBe(true)
-    // still touching: no new beep
-    expect(gate(true, 20)).toBe(false)
-    // chatter: open, touching, open, touching within the gap
-    expect(gate(false, 30)).toBe(false)
-    expect(gate(true, 40)).toBe(false)
-    expect(gate(false, 50)).toBe(false)
-    expect(gate(true, 60)).toBe(false)
-    // a new touch after the gap beeps again
-    expect(gate(false, 100)).toBe(false)
-    expect(gate(true, 10 + BEEP_GAP_MS)).toBe(true)
+/** Web Audio's parts the tone uses, with a clock of our own and the gain's automation. */
+class FakeContext {
+  static all: FakeContext[] = []
+  state = 'running'
+  currentTime = 1
+  destination = {}
+  oscillators: { playing: boolean }[] = []
+  events: { value: number; at: number }[] = []
+  resume = () => Promise.resolve()
+  closed = false
+  constructor() {
+    FakeContext.all.push(this)
+  }
+  close() {
+    this.closed = true
+    return Promise.resolve()
+  }
+  createOscillator() {
+    const o = { playing: false }
+    this.oscillators.push(o)
+    return {
+      type: '',
+      frequency: { value: 0 },
+      connect: (n: unknown) => n,
+      disconnect: () => undefined,
+      start: () => void (o.playing = true),
+      stop: () => void (o.playing = false),
+    }
+  }
+  createGain() {
+    const { events } = this
+    const add = (value: number, at: number) => void events.push({ value, at })
+    return {
+      connect: (n: unknown) => n,
+      disconnect: () => undefined,
+      gain: {
+        value: 0,
+        setValueAtTime: add,
+        linearRampToValueAtTime: add,
+        cancelScheduledValues: (t: number) => {
+          this.events.splice(0, events.length, ...events.filter((e) => e.at < t))
+        },
+      },
+    }
+  }
+  /** The time of the scheduled silence; undefined: none, it goes on. */
+  get silentAt() {
+    const last = this.events.at(-1)
+    return last?.value === 0 ? last.at : undefined
+  }
+  get playing() {
+    return this.oscillators.filter((o) => o.playing).length
+  }
+}
+const Ctor = FakeContext as unknown as new () => AudioContext
+
+describe('createProbeTone', () => {
+  beforeEach(() => {
+    FakeContext.all = []
+    vi.useFakeTimers()
+  })
+  afterEach(() => void vi.useRealTimers())
+
+  it('sounds as long as the contact lasts, then fades and stops', () => {
+    const tone = createProbeTone(Ctor)
+    tone.on()
+    const ctx = FakeContext.all[0]!
+    ctx.currentTime = 6
+    vi.advanceTimersByTime(5000)
+    tone.on()
+    expect(ctx.playing).toBe(1)
+    expect(ctx.silentAt).toBeUndefined()
+    tone.off()
+    expect(ctx.silentAt).toBeCloseTo(6 + TONE_FADE_S)
+    vi.advanceTimersByTime(100)
+    expect(ctx.playing).toBe(0)
+    expect(ctx.oscillators).toHaveLength(1)
+  })
+
+  it('a short touch sounds at least 100 ms', () => {
+    const tone = createProbeTone(Ctor)
+    tone.on()
+    const ctx = FakeContext.all[0]!
+    ctx.currentTime = 1.02
+    tone.off()
+    tone.off()
+    expect(TONE_MIN_S).toBe(0.1)
+    expect(ctx.silentAt).toBeCloseTo(1 + TONE_MIN_S + TONE_FADE_S)
+    vi.advanceTimersByTime(80)
+    expect(ctx.playing).toBe(1)
+    vi.advanceTimersByTime(60)
+    expect(ctx.playing).toBe(0)
+  })
+
+  it('a chattering input holds one oscillator', () => {
+    const tone = createProbeTone(Ctor)
+    for (let i = 0; i < 50; i++) {
+      tone.on()
+      tone.off()
+      vi.advanceTimersByTime(5)
+      FakeContext.all[0]!.currentTime += 0.005
+    }
+    const ctx = FakeContext.all[0]!
+    expect(FakeContext.all).toHaveLength(1)
+    expect(ctx.oscillators).toHaveLength(1)
+    expect(ctx.playing).toBe(1)
+    vi.advanceTimersByTime(200)
+    expect(ctx.playing).toBe(0)
+  })
+
+  it('dispose is silent at once, for good; nothing without Web Audio', () => {
+    const tone = createProbeTone(Ctor)
+    tone.on()
+    tone.dispose()
+    tone.on()
+    const ctx = FakeContext.all[0]!
+    expect(ctx.playing).toBe(0)
+    expect(ctx.closed).toBe(true)
+    expect(FakeContext.all).toHaveLength(1)
+    const none = createProbeTone(undefined)
+    expect(() => (none.on(), none.off(), none.dispose())).not.toThrow()
   })
 })
 
-describe('createBeeper', () => {
-  it('plays a short oscillator tone; nothing without Web Audio', () => {
-    const start = vi.fn()
-    const stop = vi.fn()
-    const param = () => ({
-      value: 0,
-      setValueAtTime: vi.fn(),
-      exponentialRampToValueAtTime: vi.fn(),
+describe('useProbeBeep', () => {
+  beforeEach(() => {
+    FakeContext.all = []
+    vi.stubGlobal('AudioContext', FakeContext)
+  })
+  afterEach(() => void vi.unstubAllGlobals())
+
+  const playing = () => FakeContext.all.reduce((n, c) => n + c.playing, 0)
+  const faded = () => vi.waitFor(() => expect(playing()).toBe(0))
+
+  it('follows the input; a lost connection, a reset of the status and unmounting stop it', async () => {
+    const t = await renderRun()
+    await connectAndHome(t)
+    expect(playing()).toBe(0)
+    t.machine.push({ pins: 'P' })
+    expect(playing()).toBe(1)
+    t.machine.push({ state: 'Run' })
+    expect(playing()).toBe(1)
+    t.machine.push({ pins: '' })
+    await faded()
+    // a lost connection whose last report still reads touching
+    t.machine.push({ pins: 'P' })
+    expect(playing()).toBe(1)
+    t.machine.push({ connection: { state: 'closed', timeScale: 1 } })
+    await faded()
+    t.machine.push({ connection: { state: 'open', target: 'virtual', timeScale: 1 } })
+    expect(playing()).toBe(1)
+    // a status set back, without the input
+    act(() => {
+      const run = runStoreOf(t.bridge)
+      const { pins: _pins, ...status } = run.getState().status
+      run.setState({ status })
     })
-    class FakeContext {
-      state = 'running'
-      currentTime = 1
-      destination = {}
-      resume = vi.fn()
-      createOscillator() {
-        return { type: '', frequency: param(), connect: (n: unknown) => n, start, stop }
-      }
-      createGain() {
-        return { gain: param(), connect: (n: unknown) => n }
-      }
-    }
-    const beep = createBeeper(FakeContext as unknown as new () => AudioContext)
-    beep()
-    beep()
-    expect(start).toHaveBeenCalledTimes(2)
-    expect(stop.mock.calls[0]![0]).toBeLessThan(1.2)
-    expect(() => createBeeper(undefined)()).not.toThrow()
+    await faded()
+    t.machine.push({ pins: 'P' })
+    expect(playing()).toBe(1)
+    act(() => t.unmount())
+    expect(playing()).toBe(0)
   })
 })
