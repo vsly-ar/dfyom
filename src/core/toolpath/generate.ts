@@ -46,7 +46,7 @@ import { asCutStamps, type AsCutStamp } from '../plan/in-process-stock'
 import { truthBeforeInput, type UpstreamEntry } from '../plan/truth-before'
 import { mayReadSlopeTruth, readsSlopeTruth, slopeTruth, tiltTruth } from '../plan/tilt-truth'
 import { hashJson } from '../plan/snapshot'
-import { readsTruth } from '../stock/adaptive-seed'
+import { readsSeed, readsTruth } from '../stock/adaptive-seed'
 import type { GeneratorRequest } from './request'
 import type { ToolpathCache } from './cache'
 import { toGeneratorInputs } from './inputs'
@@ -496,6 +496,9 @@ export async function ensureToolpath(
   if (request.isErr()) return request
   let req = request.unwrap()
   let view: string | undefined
+  // DF995: what the truth says of the cut a pocket crosses is in the toolpath, not in its
+  // generation key
+  const crossing = seeds(input, req) && !readsSeed(req)
   // SM-10c: on a tilted setup the seed is not read (its field is a face frame's): the pass is cut
   // from its assumed rest (P3), as before SM-8
   if (seeds(input, req)) {
@@ -503,6 +506,8 @@ export async function ensureToolpath(
     if (got.isErr() && passedOn(got.unwrapErr())) return got
     if (got.isOk()) {
       req = got.unwrap()
+    }
+    if (got.isOk() && !crossing) {
       // the generator's whole input: equal keys, equal toolpaths
       view = hashJson({ request: req, passes: derivePasses(input), kind: input.strategy.kind })
       const was = cache.view(view)
@@ -523,7 +528,7 @@ export async function ensureToolpath(
   // reuses a toolpath across upstream edits)
   if (view === undefined) {
     // the generation on its own key: a change of the truth alone only trims again
-    if (input.generationHash !== input.inputHash)
+    if (input.generationHash !== input.inputHash && !crossing)
       cache.set(input.planId, input.planOperationId, input.generationHash, toolpath)
     const trimmed = await airTrimmed(cache, workers, input, toolpath, req, ctl, region2d, upstream)
     if (trimmed.isErr()) return trimmed

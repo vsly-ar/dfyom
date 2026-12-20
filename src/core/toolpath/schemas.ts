@@ -355,6 +355,8 @@ export const RegionPocketInputSchema: z.ZodType<RegionPocketInput> = z.object({
     finishKeep: RegionSchema.optional(),
     // DF280 slice 3: the highest material over the walls' region (the partial runs' entries)
     finishKeepTop: z.number().optional(),
+    // DF995: the earlier cut between the pieces of a partly cleared pocket's rest
+    across: z.object({ claim: RegionSchema, cleared: RegionSchema.optional() }).optional(),
   }),
   strategy: PocketStrategySchema,
 })

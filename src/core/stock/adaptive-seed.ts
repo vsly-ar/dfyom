@@ -16,6 +16,9 @@
  *   (the truth wins, STQ3);
  * - clipped to the ROI and quantised to 1 µm (`SEED_QUANTUM`).
  *
+ * DF995: the rest of a pocket on both sides of an earlier cut (`across`) reads the truth too, for
+ * the part of that cut the tool may cross at depth (`crossable`).
+ *
  * The seeded request is what the generator reads, so its hash is the pass's early-cutoff key
  * (`roiHash`): an upstream edit that leaves the seed alone keeps the cache hit.
  * Doc: docs/architecture/stock-model.md#adaptive-seeding-sm-8
@@ -60,11 +63,22 @@ export function opts(input: RegionPocketInput): boolean {
   )
 }
 
-const singleReads = (r: SingleRequest): boolean => r.kind === 'regionPocket' && r.inputs.some(opts)
+/** DF995: whether an input crosses an earlier cut, which the truth has to confirm. */
+const crosses = (input: RegionPocketInput): boolean => input.operation.across !== undefined
+
+const reads = (input: RegionPocketInput): boolean => opts(input) || crosses(input)
+
+const singleReads = (r: SingleRequest): boolean => r.kind === 'regionPocket' && r.inputs.some(reads)
 
 /** Whether a request has a pass that reads the truth (its generation waits for the ones before). */
 export function readsTruth(request: GeneratorRequest): boolean {
   return request.kind === 'group' ? request.parts.some(singleReads) : singleReads(request)
+}
+
+/** Whether a request has an adaptive pass seeded from the truth (SM-8's early cutoff is for it). */
+export function readsSeed(request: GeneratorRequest): boolean {
+  const own = (r: SingleRequest) => r.kind === 'regionPocket' && r.inputs.some(opts)
+  return request.kind === 'group' ? request.parts.some(own) : own(request)
 }
 
 export interface SeedContext {
@@ -99,9 +113,16 @@ function seedSingle(
   o: SeedContext,
   field: HeightField | undefined,
 ): AppResult<SingleRequest> {
-  if (request.kind !== 'regionPocket' || !request.inputs.some(opts)) return Ok(request)
+  if (request.kind !== 'regionPocket' || !request.inputs.some(reads)) return Ok(request)
   const inputs: RegionPocketInput[] = []
   for (const input of request.inputs) {
+    if (crosses(input)) {
+      const cleared = crossable(input, o.port, field)
+      if (cleared.isErr()) return Err(cleared.unwrapErr())
+      const across = { claim: input.operation.across!.claim, cleared: cleared.unwrap() }
+      inputs.push({ ...input, operation: { ...input.operation, across } })
+      continue
+    }
     if (!opts(input)) {
       inputs.push(input)
       continue
@@ -214,6 +235,31 @@ export function confirms(
       if (port.contains(inside, p)) return Ok(false)
     }
   return Ok(true)
+}
+
+/**
+ * DF995: what the truth confirms of the earlier cut between a rest's pieces, down to the
+ * operation's floor: the whole claim (its exact outline), else the truth's contours inside it (a
+ * cell short), nothing without a cut.
+ * Doc: docs/modes/plan-v0.3.md#across-an-earlier-cut-df995
+ */
+function crossable(
+  input: RegionPocketInput,
+  port: Region2dPort,
+  field: HeightField | undefined,
+): AppResult<Region> {
+  const op = input.operation
+  const claim = op.across!.claim
+  const depth = op.depth - op.onZ
+  const box = chainBounds(claim.pieces.flatMap((p) => p.outer.elements))
+  if (field === undefined || box === undefined) return Ok({ pieces: [] })
+  return confirms(port, field, claim, depth).andThen((ok) =>
+    ok
+      ? Ok(claim)
+      : windowRegion(port, field, depth, windowOf(field, box)).andThen((r) =>
+          r.pieces.length === 0 ? Ok(r) : port.intersect(r, claim),
+        ),
+  )
 }
 
 /** The claim a rest pass makes (`restAfter`): the region and the depth it is cleared to. */
