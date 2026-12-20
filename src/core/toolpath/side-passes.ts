@@ -1,0 +1,722 @@
+/**
+ * Side passes (proposal-side-entry SE-b): an open strip too narrow for adaptive clearing, cut
+ * from its open side inward at a bounded load. Headless, and not wired into any operation yet.
+ *
+ * The passes of a level are curves at a constant distance from what must stand (closed walls, a
+ * slope's step, islands), from the farthest that still touches material to the wall less its
+ * allowance. After the pass at distance d only material nearer than d − R to what stands is left,
+ * so every pass cuts a shell as thick as the spacing, with air on its other side: no slot, no
+ * helix. Each pass starts and ends in the air past the stock's edge, `TRAVEL_MARGIN` clear of it,
+ * where the tool comes down and travels back.
+ *
+ * The engagement is measured along every pass against the exact cut of the passes before it.
+ * Over the load it is allowed in inside corners alone, up to `SIDE_CORNER_DEG`, with the feed
+ * lowered. A stretch that would pass that (a channel behind an island, a mouth narrower than what
+ * lies behind it) is not cut: it counts as standing and is reported as `held`.
+ * Doc: docs/plans/proposal-side-entry.md#se-b-implementation-notes
+ *
+ * Pure, headless; the 2D port is passed in.
+ */
+import { EPSILON, type Vec2 } from '../geometry/model'
+import { arc, line, regionArea, regionLoops, type Region } from '../geometry/2d/model'
+import type { Region2dPort } from '../geometry/2d/port'
+import { faceRectangle } from '../geometry/open-sides'
+import { Err, Ok, type AppResult } from '../../shared/result'
+import { noSteps, type Steps } from '../workers/steps'
+import { BESIDE_MARGIN } from './beside-stock'
+import { commonIssues, toolpath } from './common'
+import { mergeShort } from './engagement-feed'
+import type { GeneratorInput, Toolpath } from './model'
+import { concaveArcFeed, MoveBuilder, segLength, segPoint, type Seg } from './path'
+import {
+  engagementFeedFactor,
+  FEED_RAISE_MAX,
+  flattenLoop,
+  LOOP_MAX_DEG,
+  MIN_CUTTING_RADIUS,
+  probeLimit,
+  sliceSegs,
+} from './region-adaptive'
+import { loopRing } from './region-rings'
+
+/** The first pass of a level takes this share of the load: the stock's real edge is not known. */
+export const FIRST_LOAD = 0.6
+/** The engagement allowed in inside corners (degrees): adaptive's corner allowance. */
+export const SIDE_CORNER_DEG = LOOP_MAX_DEG
+/** The tool comes down at rapid to this far above a level (mm), the rest at the plunge feed. */
+const PLUNGE_FROM = 0.5
+/** Sampling along a pass (mm). */
+const STEP = 0.1
+/** The probe circle's inset (mm): material thinner than this at the rim does not count. */
+const INSET = 0.0015
+const PROBES = 360
+/** Engagement up to this (degrees) is air. */
+const AIR_DEG = 2
+/** No feed piece is shorter than this (mm). */
+const MIN_PIECE = 0.5
+/** How far the way to and from the air may turn off the pass (radians). */
+const WAYS = [0, Math.PI / 6, Math.PI / 3, Math.PI / 2]
+/** Two cuts of a pass this many radii apart are two runs, else one. */
+const GAP = 4
+/** The search for the way to the air: its steps (mm) and probes. */
+const WAY_STEP = 0.5
+const WAY_PROBES = 120
+/** Most corner radii tried for one distance. */
+const MAX_CORNERS = 200
+/** Two corner radii this close (mm) are the same. */
+const CORNER_END = 0.02
+/** Most stretches set aside as held per level before the rest is given up. */
+const MAX_HELD = 60
+
+/** One level, in machining order. */
+export interface SideLevel {
+  readonly z: number
+  /** The highest material over the region (the level above, or the stock's top there). */
+  readonly top: number
+  /** What the level may clear (face frame); past the stock's edge it does not matter. */
+  readonly region: Region
+  /** Where material stands above `z`; absent: the whole stock face. */
+  readonly present?: Region
+}
+
+export interface SidePassOperation {
+  readonly levels: readonly SideLevel[]
+  /** Never entered or crossed, at any height: workholding with its margin, other parts. */
+  readonly blocked?: Region
+}
+
+export interface SidePassStrategy {
+  /** Left on what stands (mm). */
+  readonly allowance: number
+  readonly direction: 'climb' | 'conventional'
+  /** The first pass's share of the load; absent: `FIRST_LOAD`. */
+  readonly firstLoad?: number
+}
+
+/** `cutting.stepover` is the load (mm), `feedRate` and `stepdown` rated for it. */
+export type SidePassInput = GeneratorInput<SidePassOperation, SidePassStrategy>
+
+export interface SideLevelReport {
+  readonly z: number
+  readonly passes: number
+  /** The largest engagement measured (degrees), and the load's. */
+  readonly maxDeg: number
+  readonly limitDeg: number
+  /**
+   * Not cut from the side: the stretches set aside, what lies behind them, and what stands under
+   * those of the levels above. What the tool cannot enter at all (a gap narrower than
+   * it, the tips of sharp corners) is not in it.
+   */
+  readonly held: Region
+}
+
+export interface SidePasses {
+  readonly toolpath: Toolpath
+  readonly levels: readonly SideLevelReport[]
+}
+
+const NONE: Region = { pieces: [] }
+
+/** What the passes have cut: their paths, found by the squares of a grid they pass near. */
+class Swept {
+  private readonly cells = new Map<string, Seg[]>()
+  constructor(private readonly R: number) {}
+  add(segs: readonly Seg[]): void {
+    for (const s of segs) {
+      const n = Math.max(1, Math.ceil(segLength(s) / this.R))
+      const keys = new Set<string>()
+      for (let k = 0; k <= n; k++) {
+        const [x, y] = segPoint(s, k / n)
+        for (let i = -2; i <= 2; i++)
+          for (let j = -2; j <= 2; j++)
+            keys.add(`${Math.floor(x / this.R) + i} ${Math.floor(y / this.R) + j}`)
+      }
+      for (const k of keys) {
+        const at = this.cells.get(k)
+        if (at === undefined) this.cells.set(k, [s])
+        else at.push(s)
+      }
+    }
+  }
+  near(p: Vec2): readonly Seg[] {
+    return this.cells.get(`${Math.floor(p[0] / this.R)} ${Math.floor(p[1] / this.R)}`) ?? []
+  }
+}
+
+const TAU = 2 * Math.PI
+
+/** The distance from `p` to a piece, without the points `segClosest` makes (the hot loop). */
+function distanceTo(s: Seg, p: Vec2): number {
+  if (s.kind === 'line') {
+    const dx = s.to[0] - s.from[0]
+    const dy = s.to[1] - s.from[1]
+    const wx = p[0] - s.from[0]
+    const wy = p[1] - s.from[1]
+    const l2 = dx * dx + dy * dy
+    const u = l2 === 0 ? 0 : Math.max(0, Math.min(1, (wx * dx + wy * dy) / l2))
+    return Math.hypot(wx - u * dx, wy - u * dy)
+  }
+  const x = p[0] - s.center[0]
+  const y = p[1] - s.center[1]
+  const w = s.sweep >= 0 ? 1 : -1
+  const rel = ((((Math.atan2(y, x) - s.start) * w) % TAU) + TAU) % TAU
+  if (rel <= Math.abs(s.sweep)) return Math.abs(Math.hypot(x, y) - s.radius)
+  const end = s.start + s.sweep
+  return Math.min(
+    Math.hypot(x - s.radius * Math.cos(s.start), y - s.radius * Math.sin(s.start)),
+    Math.hypot(x - s.radius * Math.cos(end), y - s.radius * Math.sin(end)),
+  )
+}
+
+/** A region's even-odd test over its loops' chords. */
+function insideTest(r: Region): (x: number, y: number) => boolean {
+  const edges: number[][] = []
+  let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity]
+  for (const l of regionLoops(r)) {
+    const pts = flattenLoop(l, 0.001)
+    pts.forEach((a, i) => {
+      const b = pts[(i + 1) % pts.length]!
+      edges.push([a[0], a[1], b[0], b[1]])
+      x0 = Math.min(x0, a[0])
+      y0 = Math.min(y0, a[1])
+      x1 = Math.max(x1, a[0])
+      y1 = Math.max(y1, a[1])
+    })
+  }
+  return (x, y) => {
+    if (x < x0 || x > x1 || y < y0 || y > y1) return false
+    let inside = false
+    for (const e of edges) {
+      const [ax, ay, bx, by] = e as [number, number, number, number]
+      if (ay > y !== by > y && x < ax + ((y - ay) / (by - ay)) * (bx - ax)) inside = !inside
+    }
+    return inside
+  }
+}
+
+/** Points of `segs` every `STEP`, with their distance along them. */
+function samples(segs: readonly Seg[]): { p: Vec2; s: number; t: Vec2 }[] {
+  const out: { p: Vec2; s: number; t: Vec2 }[] = []
+  let s0 = 0
+  for (const sg of segs) {
+    const L = segLength(sg)
+    const n = Math.max(1, Math.ceil(L / STEP))
+    for (let k = out.length === 0 ? 0 : 1; k <= n; k++) {
+      const u = k / n
+      let t: Vec2
+      if (sg.kind === 'line') t = [(sg.to[0] - sg.from[0]) / L, (sg.to[1] - sg.from[1]) / L]
+      else {
+        const a = sg.start + sg.sweep * u
+        const w = Math.sign(sg.sweep)
+        t = [-Math.sin(a) * w, Math.cos(a) * w]
+      }
+      out.push({ p: segPoint(sg, u), s: s0 + L * u, t })
+    }
+    s0 += L
+  }
+  return out
+}
+
+/** A run of one pass: its path from air to air, with the engagement at its samples. */
+interface Run {
+  readonly segs: readonly Seg[]
+  readonly at: readonly { readonly p: Vec2; readonly s: number }[]
+  readonly deg: readonly number[]
+}
+
+/** One level's geometry and what is left of its material. */
+class Level {
+  private readonly swept: Swept
+  private readonly inM: (x: number, y: number) => boolean
+  private standSegs: Seg[] = []
+  private readonly matSegs: Seg[]
+  private readonly bounds: [number, number, number, number]
+  readonly held: Region[] = []
+  constructor(
+    private readonly port: Region2dPort,
+    private readonly R: number,
+    private readonly allowance: number,
+    private readonly climb: boolean,
+    readonly material: Region,
+    private stand: Region,
+    /** Clear of the stock and of what is blocked: where the tool comes down and travels. */
+    readonly inAir: (p: Vec2) => boolean,
+  ) {
+    this.swept = new Swept(R)
+    this.inM = insideTest(material)
+    this.matSegs = regionLoops(material).flatMap((l) => loopRing(l))
+    const pts = samples(this.matSegs).map((x) => x.p)
+    this.bounds = [
+      pts.reduce((a, q) => Math.min(a, q[0]), Infinity),
+      pts.reduce((a, q) => Math.min(a, q[1]), Infinity),
+      pts.reduce((a, q) => Math.max(a, q[0]), -Infinity),
+      pts.reduce((a, q) => Math.max(a, q[1]), -Infinity),
+    ]
+    this.setStand(stand)
+  }
+
+  private setStand(r: Region): void {
+    this.stand = r
+    this.standSegs = regionLoops(r).flatMap((l) => loopRing(l))
+  }
+
+  standing(p: Vec2): number {
+    return this.standSegs.reduce((d, s) => Math.min(d, distanceTo(s, p)), Infinity)
+  }
+
+  /** The farthest the material reaches from what stands. */
+  farthest(): number {
+    let far = 0
+    const add = (p: Vec2) => (far = Math.max(far, this.standing(p)))
+    let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity]
+    for (const l of regionLoops(this.material))
+      for (const { p } of samples(loopRing(l))) {
+        add(p)
+        x0 = Math.min(x0, p[0])
+        y0 = Math.min(y0, p[1])
+        x1 = Math.max(x1, p[0])
+        y1 = Math.max(y1, p[1])
+      }
+    const cell = Math.max(0.25, Math.sqrt(((x1 - x0) * (y1 - y0)) / 10_000))
+    for (let x = x0; x <= x1; x += cell)
+      for (let y = y0; y <= y1; y += cell) if (this.inM(x, y)) add([x, y])
+    return far
+  }
+
+  /** The engagement (degrees) at `p`; `trail`: this pass's positions before it, up to `upTo`. */
+  engaged(p: Vec2, trail: readonly { readonly p: Vec2 }[] = [], upTo = 0, probes = PROBES): number {
+    const { R } = this
+    if (!this.reaches(p)) return 0
+    const near = this.swept.near(p).filter((s) => distanceTo(s, p) < 2 * R)
+    const from = Math.max(0, upTo - Math.ceil((4 * R) / STEP))
+    const r2 = R * R
+    let n = 0
+    // neighbouring probes lie in the same cut: the one that had the last probe is asked first
+    let hit: Seg | undefined
+    let hitAt = -1
+    for (let k = 0; k < probes; k++) {
+      const a = ((k + 0.5) * TAU) / probes
+      const q: Vec2 = [p[0] + (R - INSET) * Math.cos(a), p[1] + (R - INSET) * Math.sin(a)]
+      if (hit !== undefined && distanceTo(hit, q) < R - 1e-4) continue
+      const over = (i: number): boolean => {
+        const t = trail[i]!.p
+        return (t[0] - q[0]) ** 2 + (t[1] - q[1]) ** 2 < r2
+      }
+      if (hitAt >= 0 && over(hitAt)) continue
+      if (!this.inM(q[0], q[1])) continue
+      const found = near.find((s) => distanceTo(s, q) < R - 1e-4)
+      if (found !== undefined) {
+        hit = found
+        continue
+      }
+      let gone = false
+      // every other position: the scallop between them is below the inset
+      for (let i = upTo - 1; i >= from && !gone; i -= 2)
+        if (over(i)) {
+          gone = true
+          hitAt = i
+        }
+      if (!gone) n++
+    }
+    return (n * 360) / probes
+  }
+
+  /** Material within the tool's disc, by its bounds and edges. */
+  private reaches(p: Vec2): boolean {
+    const [x0, y0, x1, y1] = this.bounds
+    const { R } = this
+    if (p[0] < x0 - R || p[0] > x1 + R || p[1] < y0 - R || p[1] > y1 + R) return false
+    return this.inM(p[0], p[1]) || this.matSegs.some((s) => distanceTo(s, p) < R)
+  }
+
+  cut(runs: readonly Run[]): void {
+    for (const r of runs) this.swept.add(r.segs)
+  }
+
+  /** Sets the stretch of `at` aside: it stands from now on. */
+  hold(at: readonly { readonly p: Vec2 }[]): AppResult<void> {
+    // discs half a radius apart, as much larger as covers the swath between them
+    const every = Math.max(1, Math.floor(this.R / 2 / STEP))
+    const pts = at.filter((_, i) => i % every === 0 || i === at.length - 1).map((x) => x.p)
+    let swath: AppResult<Region> = Ok(NONE)
+    for (const p of pts) swath = swath.andThen((s) => this.port.union(s, disc(p, 1.04 * this.R)))
+    return swath
+      .andThen((s) => this.port.intersect(s, this.material))
+      .andThen((h) => {
+        this.held.push(h)
+        return this.port.union(this.stand, h)
+      })
+      .map((s) => this.setStand(s))
+  }
+
+  /** What of the material the tool can cut with its centre `d` or more from what stands. */
+  reach(d: number, round: number): AppResult<Region> {
+    const [x0, y0, x1, y1] = this.bounds
+    const m = 4 * this.R
+    const corners: Vec2[] = [
+      [x0 - m, y0 - m],
+      [x1 + m, y0 - m],
+      [x1 + m, y1 + m],
+      [x0 - m, y1 + m],
+    ]
+    const around: Region = {
+      pieces: [
+        { outer: { elements: corners.map((c, i) => line(c, corners[(i + 1) % 4]!)) }, holes: [] },
+      ],
+    }
+    return this.port
+      .offset(this.stand, -(d + round))
+      .andThen((g) => this.port.offset(g, round))
+      .andThen((g) => this.port.difference(around, g))
+      .andThen((free) => this.port.offset(free, -this.R))
+      .andThen((c) => this.port.intersect(this.material, c))
+  }
+
+  /** The curves at distance `d` from what stands, their inside corners rounded to `round`. */
+  private curves(d: number, round: number): AppResult<Seg[][]> {
+    return this.port
+      .offset(this.stand, -(d + round))
+      .andThen((g) => this.port.offset(g, round))
+      .map((g) =>
+        // climb: what stands lies right of the travel, so clockwise round it
+        regionLoops(g)
+          .map((l) => loopRing(l, this.climb))
+          .filter((r) => r.length > 0),
+      )
+  }
+
+  /**
+   * The shortest way from the air to sample `i` of a pass: along its curve, then straight on from
+   * where the straight way out is clear. `sign` −1: backwards (the way in), 1: the way out.
+   */
+  private way(
+    at: readonly { p: Vec2; s: number; t: Vec2 }[],
+    i: number,
+    sign: 1 | -1,
+  ): { readonly index: number; readonly end: Vec2 } | undefined {
+    let best: { index: number; end: Vec2; length: number } | undefined
+    const skip = sign * Math.round(WAY_STEP / STEP)
+    for (let j = i; j >= 0 && j < at.length; j += skip) {
+      const { p, t, s } = at[j]!
+      const along = Math.abs(s - at[i]!.s)
+      if (best !== undefined && along >= best.length) break
+      const most = best === undefined ? 6 * this.R : best.length - along
+      // straight on, or turned away from what stands (over cleared area alone)
+      for (const turn of j === i ? WAYS.slice(0, 1) : WAYS) {
+        const a = turn * (this.climb ? 1 : -1) * sign
+        const [c, w] = [Math.cos(a) * sign, Math.sin(a) * sign]
+        const u: Vec2 = [c * t[0] - w * t[1], w * t[0] + c * t[1]]
+        for (let L = 0; L <= most; L += WAY_STEP) {
+          if (best !== undefined && along + L >= best.length) break
+          const q: Vec2 = [p[0] + u[0] * L, p[1] + u[1] * L]
+          if (this.standing(q) < this.R + this.allowance - 1e-4) break
+          if (L > 0 && this.engaged(q, [], 0, WAY_PROBES) > 0) break
+          if (!this.inAir(q)) continue
+          best = { index: j, end: q, length: along + L }
+          break
+        }
+      }
+    }
+    return best
+  }
+
+  /**
+   * The runs of the pass at distance `d`, each from air to air; undefined when a stretch had to
+   * be set aside (what stands has changed: ask again).
+   */
+  pass(d: number, round: number, last: boolean): AppResult<Run[] | 'corner' | 'held'> {
+    const rings = this.curves(d, round)
+    if (rings.isErr()) return Err(rings.unwrapErr())
+    const runs: Run[] = []
+    for (const ring of rings.unwrap()) {
+      const at0 = samples(ring)
+      const deg0 = at0.map((x) => this.engaged(x.p))
+      if (!deg0.some((x) => x > AIR_DEG)) continue
+      // from a place in the air (else the middle of the longest cleared stretch, so the ways in and
+      // out have curve to follow) round to it again
+      let from0 = at0.findIndex((x, i) => deg0[i]! <= AIR_DEG && this.inAir(x.p))
+      if (from0 < 0) from0 = longestClear(deg0)
+      if (from0 < 0) return this.hold(at0).map(() => 'held' as const)
+      const total = segsTotal(ring)
+      const s0 = at0[from0]!.s
+      const turned = [...sliceSegs(ring, s0, total), ...sliceSegs(ring, 0, s0)]
+      const round2 = [...at0.slice(from0), ...at0.slice(1, from0 + 1)].map((x) => ({
+        ...x,
+        s: x.s >= s0 - 1e-9 ? x.s - s0 : x.s + total - s0,
+      }))
+      round2[round2.length - 1] = { ...round2.at(-1)!, s: total }
+      const touch = [...deg0.slice(from0), ...deg0.slice(1, from0 + 1)].map((x) => x > AIR_DEG)
+      // a cleared stretch longer than `GAP` radii is left through the air
+      const spans: [number, number][] = []
+      touch.forEach((t, k) => {
+        if (!t) return
+        const prev = spans.at(-1)
+        if (prev !== undefined && round2[k]!.s - round2[prev[1]]!.s <= GAP * this.R) prev[1] = k
+        else spans.push([k, k])
+      })
+      for (const [a, b] of spans) {
+        const into = this.way(round2, Math.max(0, a - 1), -1)
+        const out = this.way(round2, Math.min(round2.length - 1, b + 1), 1)
+        if (into === undefined || out === undefined)
+          return this.hold(round2.slice(a, b + 1)).map(() => 'held' as const)
+        const from = round2[into.index]!
+        const to = round2[out.index]!
+        const segs: Seg[] = [
+          { kind: 'line' as const, from: into.end, to: from.p },
+          ...sliceSegs(turned, from.s, to.s),
+          { kind: 'line' as const, from: to.p, to: out.end },
+        ].filter((s) => segLength(s) > 1e-6)
+        const path = samples(segs)
+        // `cut` after each run: two runs of one pass do not count each other's metal
+        const deg: number[] = []
+        for (const [i, x] of path.entries()) {
+          deg.push(this.engaged(x.p, path, i))
+          if (!last && deg[i]! > SIDE_CORNER_DEG) return Ok('corner')
+        }
+        const over = deg.findIndex((x) => x > SIDE_CORNER_DEG)
+        if (over >= 0) {
+          let end = over
+          while (end + 1 < deg.length && deg[end + 1]! > SIDE_CORNER_DEG) end++
+          return this.hold(path.slice(over, end + 1)).map(() => 'held' as const)
+        }
+        runs.push({ segs, at: path, deg })
+      }
+    }
+    return Ok(runs)
+  }
+}
+
+/** A full circle of two arcs. */
+const disc = (c: Vec2, r: number): Region => {
+  const a: Vec2 = [c[0] + r, c[1]]
+  const b: Vec2 = [c[0] - r, c[1]]
+  return { pieces: [{ outer: { elements: [arc(a, b, c, true), arc(b, a, c, true)] }, holes: [] }] }
+}
+
+/** The middle of the longest run of a ring's samples in no material; −1: none. */
+function longestClear(deg: readonly number[]): number {
+  const n = deg.length
+  let best = 0
+  let at = -1
+  let run = 0
+  for (let i = 0; i < 2 * n; i++) {
+    run = deg[i % n]! <= AIR_DEG ? Math.min(n, run + 1) : 0
+    if (run > best) {
+      best = run
+      at = (i - Math.floor(run / 2) + n) % n
+    }
+  }
+  return at
+}
+
+const segsTotal = (segs: readonly Seg[]): number => segs.reduce((a, s) => a + segLength(s), 0)
+
+/**
+ * The side passes of every level, levels down. `steps.step()` before every pass.
+ */
+export function generateSidePasses(
+  input: SidePassInput,
+  port: Region2dPort,
+  steps: Steps = noSteps,
+): AppResult<SidePasses> {
+  const { tool, cutting, heights, operation: op, strategy: st } = input
+  const R = tool.diameter / 2
+  const where = 'generateSidePasses'
+  const issues = commonIssues(input)
+  issues.nonNegative('strategy.allowance', st.allowance)
+  if (tool.type !== 'flatEndMill')
+    issues.rule('check', 'tool', 'flatEndMill', 'side passes are cut with a flat end mill', {
+      type: tool.type,
+    })
+  if (cutting.stepover > R + EPSILON)
+    issues.rule('invariant', 'cutting.stepover', 'atMost', 'the load must be ≤ the tool radius', {
+      stepover: cutting.stepover,
+      max: R,
+    })
+  for (const l of op.levels) {
+    // each cut within the depth its feed is rated for, and within the flutes
+    const most = Math.min(cutting.stepdown, tool.fluteLength)
+    if (l.top - l.z > most + 1e-6)
+      issues.rule('check', 'operation.levels', 'atMost', 'a level is deeper than its feed allows', {
+        z: l.z,
+        depth: l.top - l.z,
+        max: most,
+      })
+  }
+  const ok = issues.result(where, input.planOperationId)
+  if (ok.isErr()) return Err(ok.unwrapErr())
+
+  const face = faceRectangle(input.stock)
+  const { length, width } = input.stock
+  const blocked = op.blocked ?? NONE
+  const blockedSegs = regionLoops(blocked).flatMap((l) => loopRing(l))
+  const free = R + BESIDE_MARGIN
+  const inAir = (p: Vec2): boolean => {
+    const dx = Math.max(-p[0], p[0] - length, 0)
+    const dy = Math.max(-p[1], p[1] - width, 0)
+    if (Math.hypot(dx, dy) < free) return false
+    if (blockedSegs.length === 0) return true
+    return !port.contains(blocked, p) && blockedSegs.every((s) => distanceTo(s, p) >= R)
+  }
+  const clear = (a: Vec2, b: Vec2): boolean => {
+    const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / STEP))
+    for (let k = 0; k <= n; k++)
+      if (!inAir([a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n])) return false
+    return true
+  }
+
+  const limit = probeLimit(cutting.stepover, R)
+  const climb = st.direction === 'climb'
+  const linkFeed = Math.min(
+    cutting.feedRate * FEED_RAISE_MAX,
+    cutting.adaptive?.maxFeed ?? cutting.feedRate,
+  )
+  const arcs = { diameter: tool.diameter, floor: cutting.plungeRate }
+  const b = new MoveBuilder()
+  const reports: SideLevelReport[] = []
+
+  const emit = (run: Run, z: number): void => {
+    const start = run.at[0]!.p
+    const pos = b.position
+    const over: [number, number] = [start[0], start[1]]
+    if (pos === undefined) b.rapid([...over, heights.clearanceHeight], 'traverse')
+    else if (!clear([pos[0], pos[1]], start)) {
+      b.rapid([pos[0], pos[1], heights.retractHeight], 'retract')
+      b.rapid([...over, heights.retractHeight], 'traverse')
+      // in the air past the edge at the level the tool is on: straight back to the next start
+    } else b.rapid([...over, pos[2]], 'traverse')
+    if (b.position![2] > z + PLUNGE_FROM) b.rapid([...over, z + PLUNGE_FROM], 'approach')
+    b.line([...over, z], cutting.plungeRate, 'plunge')
+    // pieces of one feed factor (2: air), each sample's the largest engagement next to it
+    const k = run.deg.map((_, i) => {
+      const deg = Math.max(...run.deg.slice(Math.max(0, i - 1), i + 2))
+      return deg <= AIR_DEG ? 2 : Math.min(1, engagementFeedFactor(deg, limit))
+    })
+    const pieces = k.slice(1).map((f, i) => ({
+      u0: run.at[i]!.s,
+      u1: run.at[i + 1]!.s,
+      k: Math.min(f, k[i]!),
+    }))
+    mergeShort(pieces, MIN_PIECE)
+    const firstCut = pieces.findIndex((p) => p.k !== 2)
+    const lastCut = pieces.findLastIndex((p) => p.k !== 2)
+    pieces.forEach((p, i) => {
+      for (const seg of sliceSegs(run.segs, p.u0, p.u1)) {
+        const s3 = { seg, z0: z, z1: z }
+        if (p.k === 2)
+          b.seg(s3, linkFeed, i < firstCut ? 'leadIn' : i > lastCut ? 'leadOut' : 'link')
+        else
+          b.seg(
+            s3,
+            Math.min(
+              Math.max(cutting.plungeRate, cutting.feedRate * p.k),
+              concaveArcFeed(seg, !climb, cutting.feedRate, arcs),
+            ),
+            'cut',
+          )
+      }
+    })
+  }
+
+  // what a level leaves stands for the levels below: cut there, it would be deeper than rated
+  let left: Region = NONE
+  for (const l of op.levels) {
+    const geometry = port
+      .intersect(l.region, face)
+      .andThen((own) => port.intersect(own, l.present ?? face))
+      .andThen((own) =>
+        left.pieces.length === 0
+          ? Ok({ material: own, inherited: NONE })
+          : port
+              .difference(own, left)
+              .andThen((material) =>
+                port.intersect(own, left).map((inherited) => ({ material, inherited })),
+              ),
+      )
+      .andThen(({ material, inherited }) =>
+        port
+          .difference(face, l.region)
+          .andThen((s) => (blocked.pieces.length === 0 ? Ok(s) : port.union(s, blocked)))
+          .andThen((s) => (left.pieces.length === 0 ? Ok(s) : port.union(s, left)))
+          .map((stand) => ({ material, inherited, stand })),
+      )
+    if (geometry.isErr()) return Err(geometry.unwrapErr())
+    const { material, inherited, stand } = geometry.unwrap()
+    if (material.pieces.length === 0 || regionArea(material) < 1e-6) {
+      if (inherited.pieces.length > 0)
+        reports.push({ z: l.z, passes: 0, maxDeg: 0, limitDeg: limit, held: inherited })
+      continue
+    }
+    if (stand.pieces.length === 0) {
+      // nothing stands: no side to follow (a whole open face is a facing's)
+      left = material
+      reports.push({ z: l.z, passes: 0, maxDeg: 0, limitDeg: limit, held: material })
+      continue
+    }
+    const level = new Level(port, R, st.allowance, climb, material, stand, inAir)
+    const wall = R + st.allowance
+    const load = cutting.stepover
+    const outer = level.farthest() + R - (st.firstLoad ?? FIRST_LOAD) * load
+    const n = Math.max(0, Math.ceil((outer - wall) / load - 1e-9))
+    const ds = Array.from({ length: n + 1 }, (_, i) =>
+      i === n ? wall : outer - ((outer - wall) * i) / n,
+    )
+    const least = MIN_CUTTING_RADIUS * tool.diameter
+    const whole = level.reach(wall, least)
+    let passes = 0
+    let maxDeg = 0
+    b.pass('rough')
+    b.engagementLimit(limit)
+    for (const [i, d] of ds.entries()) {
+      const step = steps.step({ done: i, total: ds.length, label: `pass ${i + 1}/${ds.length}` })
+      if (step.isErr()) return Err(step.unwrapErr())
+      // the tightest corner the engagement allows, then tighter ones, down to the least radius:
+      // `fits` was cut, `over` was too tight; doubled until one fits, then halved between them
+      let tries = 0
+      let fits: number | undefined
+      let over = least
+      for (let round = least; level.held.length <= MAX_HELD;) {
+        tries++
+        const last =
+          round >= 4 * R || tries > MAX_CORNERS || (fits !== undefined && fits - over < CORNER_END)
+        const got = level.pass(d, round, last)
+        if (got.isErr()) return Err(got.unwrapErr())
+        const runs = got.unwrap()
+        if (runs === 'held') continue
+        if (runs === 'corner') {
+          over = round
+          round = fits === undefined ? round + Math.max(load / 2, round - least) : (over + fits) / 2
+          continue
+        }
+        for (const r of runs) {
+          emit(r, l.z)
+          passes++
+          maxDeg = Math.max(maxDeg, ...r.deg)
+        }
+        level.cut(runs)
+        if (round === least) break
+        fits = round
+        over = least
+        round = least
+      }
+    }
+    let held: AppResult<Region> = Ok(NONE)
+    // given up: nothing of the level counts as cut
+    if (level.held.length > MAX_HELD) held = Ok(material)
+    else if (level.held.length > 0) {
+      // what stands behind the stretches set aside is not cut either
+      const cut = level.reach(wall, least)
+      held = whole.andThen((w) => cut.andThen((c) => port.difference(w, c)))
+      for (const h of level.held) held = held.andThen((r) => port.union(r, h))
+    }
+    if (inherited.pieces.length > 0) held = held.andThen((x) => port.union(x, inherited))
+    if (held.isErr()) return Err(held.unwrapErr())
+    const rest = port.union(left, held.unwrap())
+    if (rest.isErr()) return Err(rest.unwrapErr())
+    left = rest.unwrap()
+    reports.push({ z: l.z, passes, maxDeg, limitDeg: limit, held: held.unwrap() })
+  }
+  const end = b.position
+  if (end !== undefined) b.rapid([end[0], end[1], heights.clearanceHeight], 'retract')
+  return Ok({ toolpath: toolpath(input, b.build()), levels: reports })
+}
