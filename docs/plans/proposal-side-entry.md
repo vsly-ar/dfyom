@@ -1,0 +1,154 @@
+# Proposal: side entry and stepping up (open sides, steady engagement)
+
+Status: draft (2026-12-20, hardening [DF985](hardening.md#intake-user-feedback-goes-here), user TG #1123; nothing built; slices **SE-a** to **SE-g**, questions **SEQ** open) · Stage: 2 ([next.md](next.md)) · Takes in: [DF932](hardening.md#intake-user-feedback-goes-here) (offset rings of an open pocket enter inside), [DF934](hardening.md#intake-user-feedback-goes-here) (air at cutting feed) · Builds on: [sloped-floor.md § Roughing](../modes/sloped-floor.md#roughing-stepped-levels), [plan-v0.3.md § Open sides](../modes/plan-v0.3.md#open-sides-df61), [proposal-adaptive-clearing.md](proposal-adaptive-clearing.md) (equal force, AC2b), [proposal-stock-and-part.md § PF7](proposal-stock-and-part.md#implementation-pf7) and [DF931](proposal-stock-and-part.md#open-at-the-stock-edge-df931), [safe-links.md](../modes/safe-links.md)
+
+The user, after cutting the 40_clamp in 6063 on a 3020: "roughing of the slope was good, esp. the last 2-3 steps since it entered from the side, instead from the top. It was a joy seeing good and steady tool engagement and properly sized chips. Wanna see more tool engagement like this (and enters from the side) where the stock allows. I'd even like to start this particular pocket from the bottom side and step up through the pocket."
+
+**In short.** The cut the user liked is an accident of two rules, not a strategy. Make it one: cut a narrow open strip by passes from its open side inward, at a bounded load, at every level. On this slope that is about 160 s of clearing in place of 360 s, with no ramp in the metal. Stepping up saves nothing by itself: at the same cutting force it takes as long as stepping down or longer, and at full height in one pass it loads this tool up to 3.6 times its rating. What stepping up is good for is **finer steps** on the slope after the levels, which the finish then has less to remove from.
+
+## What was measured
+
+The user's plan (a copy), Bottom setup, operation **Slope**: a 70 mm long 45° floor, closed at both ends and at its top, open at the front stock edge; Ø6.22 one-flute end mill (20 mm flutes, 21 mm stickout), 6063, machine class hobby, 700 W. Regenerated with the app's own code and swept move by move over a 0.1 mm height map of the stock (0.25 mm steps): the engagement is the arc of the tool's rim in material. Times are the planner model's ([motion-time.ts](../../src/core/toolpath/motion-time.ts), the machine's accelerations).
+
+The clearing takes 447 s in four levels 1.7 mm apart:
+
+| Level (Z) | Strip of stock it cuts | How it enters                                       | Engagement, median | Depth per pass | Removal rate, median | Time       |
+| --------- | ---------------------- | --------------------------------------------------- | ------------------ | -------------- | -------------------- | ---------- |
+| −2.1      | 5.6 mm wide            | a helix in the strip, then 6 ring laps, each ramped | 132° (to 178°)     | 0.28 mm        | 381 mm³/min          | 144 + 46 s |
+| −3.8      | 3.9 mm                 | a ramp in the strip from the level above, 6 laps    | 84° (to 118°)      | 0.28 mm        | 319 mm³/min          | 131 + 43 s |
+| −5.5      | 2.2 mm                 | **from the front, past the stock edge**, one pass   | **70°**, steady    | **1.7 mm**     | **759 mm³/min**      | 31 s       |
+| −7.2      | 0.5 mm                 | from the front, one pass                            | 28°                | 1.7 mm         | 165 mm³/min          | 29 s       |
+
+The second figure of a time is the walls pass round the level. About a third of the rings' length on the first two levels cuts nothing.
+
+## What the code does today
+
+| Clearing      | Entry                                                                                                                                                                                                                          | From an open side?                                                                                                                            |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| Offset rings  | [`region-pocket.ts`](../../src/core/toolpath/region-pocket.ts) `leafMap`: a helix, ramp or plunge at the **innermost** ring, rings outward. Later levels ramp down inside what the level above cleared (DF241)                 | No (DF932). The open region only lets the rings run past the edge. Slots as wide as the tool do enter at an open end (`cutSlots`)             |
+| Adaptive      | Closed: helix, spiral out. Open: `openPad` ([`region-open-entry.ts`](../../src/core/toolpath/region-open-entry.ts)), a plunge past the stock edge, or a ramp in the waste; the air and the truth's cleared area seed the level | Yes (PF7, DF931), when the request passes `entryFrom`. Not with keep-outs, a partly cleared region or rest (DF933), **nor on a sloped floor** |
+| Sloped levels | [`requests/slope.ts`](../../src/core/toolpath/requests/slope.ts) `slopeRoughRequest`: each level is a region pocket of its own, never with `entryFrom`. Open sides are read at the stock's edge only, not at a part frame      | Only by accident, below                                                                                                                       |
+| Facing        | [`facing.ts`](../../src/core/toolpath/facing.ts) `enterRow`: a plunge where the tool's disc is clear of the stock, else a 3° ramp along the row                                                                                | Yes where a row starts past the edge. A row ending just inside the edge ramps, though the air is a few mm away (this plan's Facing 2)         |
+| Profile       | [`region-profile.ts`](../../src/core/toolpath/region-profile.ts): a ramp along the ring, or a plunge; adaptive profiles a helix in the slot; the finishing pass leads in from roughed air                                      | No                                                                                                                                            |
+
+**Why the last levels entered from the side and the first did not:**
+
+1. The clearing is set to Adaptive, but every level falls back to offset rings with reason `narrow`: adaptive needs a tool-centre region that holds a circle of the tool's own radius (`ADAPTIVE_NARROW`), and the widest strip here leaves 2.3 mm. The rings run at the slot values, so each 1.7 mm level becomes six laps of 0.28 mm. Passing `entryFrom` does not help: tried on all four levels, the same fallback and the same times.
+2. On the first two levels the tool fits between the slope's step and the reach band, so the ring generator runs, and it enters at the deepest point of its region, over the stock.
+3. On the last two the strip is too narrow for that, so DF903 widens the region past the edge. An earlier operation (Facing 2) makes the plan read the real stock (`slopeTruth`), and the part of the level that still holds material, grown by the tool's reach, is then narrower than the tool (strips under about R less the allowance). `slopeRoughRequest` therefore leaves the **roughing out** and keeps only the walls pass, clipped to where it meets material (`keptRuns`). That run starts and ends in the air in front of the part.
+
+So the good cut is a **finishing ring taking a whole roughing strip** at 1.7 mm deep and the finishing feed (202 mm/min, 38–71 mm/min round the ends), which was rated for a 0.2 mm skim. Two consequences:
+
+- It depends on the operation before it. The same two levels generated without the stock read (a slope with nothing before it) take 266 s and 225 s by ring laps instead of 31 s and 29 s.
+- Its force happens to be right: about 0.93 of the slot's rated mean force. Its chip is thin, about 0.012 mm against the rated 0.028 mm, near the 0.013 mm the calculator treats as the least for small tools. The user judged the chips good; the calculator would feed faster.
+
+## Design
+
+### Side passes: the new way to cut an open strip
+
+For a level's region with at least one open side that is too narrow for adaptive:
+
+- The passes are curves at constant distance from what must stand (the closed walls, the step's edge, islands), from the farthest that still touches material to the wall less its allowance. This is the family `region-facing.ts` already builds (the material outside, grown by R). Each is clipped to where the tool meets present material, plus a run-in and run-out.
+- **Outermost first.** Every pass then cuts with air on its other side: no slot, no helix, and no thin web left standing at the open edge, which rings from the inside leave until their last lap.
+- **Load.** The spacing is adaptive's optimal load, the feed and stepdown its equal-force rating ([F14](proposal-adaptive-clearing.md#stepdown-and-feed-the-equal-force-rule)). Inside corners at the pocket's ends are rounded and slowed as the walls pass does now (`engagedPieces`).
+- **One way** (climb), with the return in the air in front of the part or through cleared area, as a link. Both ways follows adaptive's own option.
+- **Entry and exit:** straight down in the clear, then into the cut along an arc. Straight moves into the corner peaked at about 120° in the sweep, so the arc is part of the slice, not a later polish.
+
+An open region wide enough for adaptive keeps adaptive, entered from outside. A pocket set to Offset gets the same order: that is DF932's answer.
+
+### Where a side counts as open
+
+Read per level from the stock at that moment, in this order of preference:
+
+| Open to                                           | Entry                                                   | State today                                                                   |
+| ------------------------------------------------- | ------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| The stock's edge                                  | straight down in the air                                | built for adaptive; missing for slopes, rings and profiles                    |
+| A region already cut to this level or below       | straight down in it, or a link along its floor          | the seed (`AdaptiveSeed`, `slopeTruth`) knows it; no generator enters from it |
+| The waste round a part frame, where it may be cut | a ramp in the waste, outside the part, then in sideways | built for adaptive (PF7); missing for slopes and rings                        |
+| None of these                                     | helix or ramp, as now                                   | a closed pocket always needs one entry from the top per level                 |
+
+An earlier **level** of the same pocket never opens a side for the next one down: it leaves a floor there, not air. Only an earlier operation that went as deep, or an order that cuts the deep part first, does.
+
+### Stepping up the slope
+
+Stepping up means cutting the low end first: the strip by the open edge down to its floor, then the next strip uphill, and so on to the top. The slope's section is the same triangle either way, so the metal removed is the same; only its slicing changes. Simulated on this slope with straight one-way passes at a 0.56 mm load, the walls pass left out:
+
+| Order                                                   | Depth per pass | Clearing time | Mean force against the rating | Peak tooth force (estimate) |
+| ------------------------------------------------------- | -------------- | ------------- | ----------------------------- | --------------------------- |
+| Today, its rings and the last two levels                | 0.28 / 1.7 mm  | 358 s¹        | 0.6–0.9                       | 11–33 N                     |
+| **A.** Side entry, levels down                          | 1.7 mm         | **162 s**     | 0.9                           | 64 N                        |
+| **B.** Step up, each strip in 1.7 mm depths             | 1.7 mm         | 170 s         | 0.9                           | 64 N                        |
+| **C.** Step up, full height, load cut to hold the force | up to 6.8 mm   | 214 s         | at most 1.0                   | not comparable²             |
+| **D.** Step up, full height, same load                  | up to 6.8 mm   | 77 s          | **0.9–3.6**                   | up to **255 N**             |
+| **E.** A, then two finer step-ups on every step         | 1.7 mm         | 224 s         | up to 0.9                     | 64 N                        |
+
+¹ 447 s less the walls pass of the first two levels. A–E would add a walls pass over the three closed sides, about 90 s (estimate), so A is about 250 s against 447 s. ² At 5.1 mm the load is 0.08 mm, at 6.8 mm 0.05 mm: both past the calculator's chip-thinning limit of ×3, so the chip is 70 % and 50 % of the rated one.
+
+What that says:
+
+- **B equals A.** The same blocks in another order, plus a few vertical moves. It also rubs the fresh wall above each deeper pass a second time. No reason to build it.
+- **C is slower.** At equal mean force the removal rate is the same whatever the depth, while the passes multiply and each brings a return. Above 11.7 × the rated slot stepdown (here 3.5 mm, 0.56 D) the feed can no longer make up the thin chip, and the tool starts to rub.
+- **D is the tempting one**, and the wrong one here. The flutes (20 mm) and the power (65 W of 298 W available at 15 600 rpm) allow it, so neither check would stop it. The load on the tool would: about 43 µm of bending of the tool alone at 255 N, against 11 µm at 64 N and 6 µm in the cut the user liked (estimates: a 5 mm solid carbide core, 21 mm out, the force at the tip; the machine's own give comes on top and is not known). A one-flute tool takes that as a blow once per turn. Deep contact is also what starts chatter on a light frame.
+- **Low speed makes it worse.** The spindle's torque is about 0.18 Nm at any speed in the calculator's model, so the 298 W at 15 600 rpm are 118 W at 6200 rpm, and at the same feed the chip is 2.5 times thicker there. A side cut needs the speed kept up: the thinned feed (761 mm/min here) must never be reached by lowering the speed. Where a tool's max feed is below it, the load goes up and the chip thinning down, as adaptive already does for the machine's limit (`rctfInverse`).
+- **E is where stepping up earns its place.** It leaves steps of 0.57 mm in place of 1.7 mm for 62 s more. The slope finish now takes the tall steps in six extra layers ([DF904](../modes/sloped-floor.md#taking-the-steps-df904)), about 25 s each (estimate from the program). Net gain perhaps 50–90 s (estimate), and a gentler V-bit cut. [DF983](hardening.md#intake-user-feedback-goes-here), in work, may remove some of those layers for free: measure again after it.
+
+This matches how 3D roughing is usually done: deep levels down first, then smaller **step-ups** on what they left.
+
+**Full-height step-up must not be used** when any of these holds:
+
+- the strip is taller than the equal-force stepdown at the load used (the chip-thinning limit included), or than the flutes less 0.5 mm. A shank wider than the cutter rubs any wall above the flutes, and this tool's is (6.35 on 6.22 mm);
+- the low side is not open to air: a closed low end needs a full-depth entry from the top;
+- the pocket's low end or what stands beside it is a thin wall, or the waste in front of it holds the part;
+- the tool is long for its diameter (the calculator's [long-stickout derate](../architecture/feeds-speeds.md#long-stickout-hardening-df877-df884) applies first, and lowers the limit).
+
+It stays sensible for shallow slopes, where the whole height fits in one rated pass: there it is the same cut as A with fewer levels.
+
+## Safety
+
+- **Beside standing stock.** Coming straight down past the edge, the tool passes a full-height side. Today's program does this at rapid with its edge **0.3 mm** from the nominal stock side (X 74.3, Y −3.41, to Z −3.3), and `openPad` aims for 0.02 D plus the allowance. A stock 0.3 mm oversize or set slightly askew turns that into a rapid plunge into metal. The material check does not see it: it reads the height under the tool, 1 mm inside its radius, not the gap beside it. Rule: a rapid below the top of material within `TRAVEL_MARGIN` (1 mm) sideways is not allowed; the tool goes down 1 mm clear, or at the plunge feed.
+- **Links and returns** in front of the part stay at the level only where the tool's whole path is past the edge by that margin or over area cut to the level; else they lift ([safe-links.md](../modes/safe-links.md)).
+- **Workholding.** A side entry reaches about a tool diameter and 1 mm past the edge, farther than the reach band. A side whose entry or return meets a keep-out, with its margin, is not open: try the next side, then enter from the top. Without a workholding model the header's "Tool reaches past stock" line carries the new reach (here about 7.2 mm in front, 6.6 mm today).
+- **Tabs and skin.** The waste is open only above what holds the part (`openFaceOf`, `holdZ`), as now. A region an earlier through cut freed is never entered: its piece may have moved.
+- **Other parts'** frames on a shared stock stay closed (`keptFromOthers`).
+- **Checks that must hold,** on the exported program: no gouge into the slope plus its leave; no rapid into or beside material; no fed move meeting material above the flutes; engagement within the limit except the named corner allowance; every level's plunge in clear air; each cut within the depth its feeds were rated for. The last one is new, and would have caught today's walls pass doing the roughing.
+
+## Decisions
+
+| #    | Decision                                                                                                              | Why                                                                                      |
+| ---- | --------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| SED1 | Side entry is automatic wherever a side is open; no new switch. Entry (Helix, Ramp, Plunge) stays, for closed regions | It is safer and faster in every case measured; nobody should have to ask for it          |
+| SED2 | Narrow open strips are cut by side passes, outermost first; wide ones by adaptive                                     | Adaptive cannot turn in a strip under 2 D; its proofs stay untouched                     |
+| SED3 | Roughing is never left to the walls pass. A strip wider than the walls' allowance gets side passes at roughing values | Removes the dependence on the operation before                                           |
+| SED4 | Levels go down by default; the step-up is the finer second stage (E), not a reversed order                            | A and B are equal, C slower, D over the rating                                           |
+| SED5 | The load is the calculator's adaptive rating, and follows the feeds levels and the load slider                        | One source of cutting values. The rating's own test cut (AC3t) is still open, hence SEQ1 |
+
+## Questions for the user
+
+| #    | Question                                        | Options                                                                                                                                                                                                                                                                                                           | Recommended                                 |
+| ---- | ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| SEQ1 | How hard should side passes cut at first?       | (a) the calculator's rating: many light passes, 0.56 mm wide at 761 mm/min, full chips; (b) like the cut you liked: up to 2.2 mm wide, 1.7 mm deep at about 200 mm/min, thin chips, known to work on your machine. Both remove about the same per minute; (a) has about twice the peak force per tooth (estimate) | (a), first cut at 60 % load                 |
+| SEQ2 | Stepping up the slope from its low side         | (a) levels down, all from the side, then finer step-ups on the steps; (b) also an Order option, Step up, that cuts each strip at full height from the low end and is offered only where that stays within the tool's rating: on this slope it would refuse                                                        | (a); (b) later if shallow slopes ask for it |
+| SEQ3 | How much room in front of an open side is free? | (a) assume it is free unless a clamp is modelled there, as now, and say the reach in Plan and the header; (b) ask for the free distance per setup                                                                                                                                                                 | (a)                                         |
+
+## Slices
+
+Each slice updates [sloped-floor.md](../modes/sloped-floor.md), [plan-v0.3.md](../modes/plan-v0.3.md) and the goldens it changes. "Changes gCode" names existing programs.
+
+| Slice | Content                                                                                                                                                                  | Tests                                                                                                                                                                                     | Changes gCode                                                                                                    |
+| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| SE-a  | [DF987](hardening.md#intake-user-feedback-goes-here). Descents beside stock: the 1 mm sideways rule in the generators that enter past an edge, and in the material check | A rapid 0.3 mm beside a full-height side is reported, 1 mm is not; the clamp's two deep levels and DF931's pocket come down clear                                                         | Entries of open adaptive pockets and sloped levels; stock-edge pockets' low entries                              |
+| SE-b  | Side passes as a generator of its own (region, walls, present material, load), headless, not wired                                                                       | Strip, strip with closed ends, L, island at the edge; seeded random strips: no gouge, everything reachable cut, engagement within the limit, first contact from the air                   | None                                                                                                             |
+| SE-c  | Sloped levels open at the stock's edge use it at every level, with or without the stock read; roughing no longer left to the walls pass                                  | The clamp: no ramp or helix in metal, four side-entered levels, same slope left for the finish, the setup exports; levels alike with and without Facing 2; time recorded before and after | Sloped pockets and facings open at a side: all levels. Closed ones byte-equal                                    |
+| SE-d  | Offset and narrow adaptive pockets open at the stock's edge (DF932), and pass ends trimmed where they cut under 0.01 mm³/mm (DF934)                                      | PF7's test pocket with rings: no entry over the pocket; air at cutting feed before and after; DF931's oracles                                                                             | Open offset pockets (the enclosure's relief, ring pockets and notch among them); open adaptive ones by pass ends |
+| SE-e  | Open to the waste at a part frame, and to regions cut by earlier operations (read from the seed)                                                                         | Framed slope and ring pocket; a pocket beside a deeper one enters from it; tabs, skin, keep-outs and a freed piece each close the side                                                    | Framed pockets on rings; pockets next to deeper cuts                                                             |
+| SE-f  | Finer step-ups on the slope's steps, sized so the finish needs no layers where that is shorter; after DF983                                                              | Steps at most the set height; clearing and finish time together less than without, else not done; the clamp's layers before and after                                                     | Sloped floors with a slope pass whose steps now need layers                                                      |
+| SE-g  | Facing rows that end within reach of the air start there; profiles and their adaptive slots within reach of an edge enter from it                                        | Facing 2 of the clamp: no ramp where the air is in reach; an outline beside the stock edge; goldens reviewed one by one                                                                   | Region facings and outside profiles near an edge                                                                 |
+
+Order: SE-a first (it also makes today's programs safer), then SE-b and SE-c, which give the user this cut on every level; a real cut of the clamp's slope before SE-d. SE-d to SE-g each stand alone. The sloped-floor, pocket and feeds code is being changed by DF981–DF983 now; SE-c starts from their result.
+
+## Not covered or not known
+
+- Measured: today's toolpath and the sweeps above. The alternatives A–E are hand-built straight passes, not a generator's output, so corners and entry arcs will cost a little more.
+- Forces are the calculator's power model turned into a tooth force. The frame's stiffness, real chatter limits and the spindle's real torque curve are not measured.
+- Which steps the user means by "the last 2-3" is read from the program: two levels enter from the front; the third from last is already open on one side.
+- Closed strips too narrow for adaptive, ball and bull-nose tools, and tilted setups are left as they are.
