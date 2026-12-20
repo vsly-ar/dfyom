@@ -213,7 +213,7 @@ Built 2026-12-19, decisions taken by delegation (the developer's brief: Plan use
 - **Where the waste opens:** on a framed part's top and bottom setups (`partFace`, `src/core/design/workpiece.ts`: the frame's rectangle in the face frame). The side faces get none (the frame spans the thickness, PFQ1), nor a tilted setup or a user plane ([DF909](hardening-log.md#intake-rows): a plane is a tilted stock face, fixed to the stock). Without a frame nothing is computed: inputs, toolpaths and programs are byte-identical and no golden changed.
 - **Open sides at the frame:** a pocket whose region reaches a frame side is cut as its open region past it, by the tool's reach (`openRegion` over the frame: `FaceRect`, `src/core/geometry/open-sides.ts`), as at a stock edge (DF61). The waste is material standing at the stock face: a pocket opened into it is cut from the stock face, also when it sits on a faced floor (its levels over the floor cut air), never from a faced level inside the frame (`requests/waste.ts`, `wasteBand`). A region wholly in the waste keeps the stock's open sides.
 - **Facing on the frame:** a whole-face facing of the stock's top or bottom (no slope) faces the frame plus its overshoot, as a region facing of the frame's rectangle (`frameFacing`, `workpiece.ts`); the waste past the overshoot stays at the stock's height (one oracle case: 155 → 62 s on a 100 × 60 block with a 60 × 40 frame). Band facings, sloped facings, facings of floors and side faces, and stock-edge chamfers stay on the stock (PF2). Design draws such a facing on the frame (`isFrameFacing`, `part-frame.ts`).
-- **Keep-outs:** the waste that holds the part. A cut whose floor reaches the top of a through profile's tabs or onion skin on that face keeps its frame sides closed (`frameWaste`: `holdZ`); a holding profile cut from another face closes them all. Workholding stays the WH-D keep-out (it is applied after, around clamps in the waste). Other parts' frames come with PF5 (one part per stock until then).
+- **Keep-outs:** the waste that holds the part. A cut that reaches what holds the part keeps its frame sides closed ([below](#what-holds-the-part-df970)). Workholding stays the WH-D keep-out (it is applied after, around clamps in the waste). Other parts' frames come with PF5 (one part per stock until then).
 - **Entries and lead-ins:** an outline's lead-in and lead-out already lie outside it, in the waste. A pocket's entry from the waste (a straight entry at level) was tried and left: in the reach band a helix never fits and the generator's leaves are the innermost rings, so it needs the entry rework of **PF7** ("entries from the waste and from outside", with adaptive's; built for adaptive clearing, [PF7](#implementation-pf7): a pad in the waste; offset rings keep the entry inside, [DF932](hardening.md#intake-user-feedback-goes-here)).
 - **Time:** an open pocket cuts the band too, so it can take longer than the closed one (a 10 × 12 pocket at the frame edge on a faced top: 24.5 → 56.1 s, its levels from the stock face and the band); the gain is the wall on the frame side, as at a stock edge (DF61). Air feed through the waste is SM-13's as before.
 - **Links in the waste:** a framed facing's link along the rows' ends that reaches the waste is a cut (role `cut`), not a link: the waste is material and the band is the operation's, so the material check does not take it for an unplanned cut. It is the tool's disc that decides, not its centre ([DF913](hardening-log.md#intake-rows)): with a stepover over the tool's radius the rows' ends stop inside the frame (DF176), and a link there still sweeps the waste by its edge (the v0.2 golden path's Top setup: 2.25 mm³ of waste at the facing's floor, no gouge; `frame-golden-path.test.ts`).
@@ -230,11 +230,10 @@ Built 2026-12-19. Design's DFM (`dfm.ts`: the rectangle corner rule, a shape poc
 
 **Never a real wall taken as open.** A pocket keeps its walls on the frame where Plan keeps them closed, or may:
 
-- its floor reaches the top of the tabs or onion skin that hold the part, or the part is held from another face (`holdZ`);
+- it reaches [what holds the part](#what-holds-the-part-df970) (`holdZ`);
 - a side face, a user plane or a sloped floor; a pocket wholly in the waste;
 - another cut from the same face may clear part of it first, or it sits on a floor and has a roughing pass (read from bounds, so it may close one that Plan opens);
-- another part's frame on the shared stock is within the reach of a 1 inch tool (Plan keeps the cut out of it, DF917);
-- a sharp rectangle the slot rule may cut, where that rule's ends stay closed ([below](#slot-ends-at-the-frame-df943)). A general shape's slot as wide as the tool reports such ends' corners as rest material instead (`slotsClosed`, `closedSlotRest`), so the automatic choice prefers a smaller tool.
+- another part's frame on the shared stock is within the reach of a 1 inch tool (Plan keeps the cut out of it, DF917).
 
 Tests: `tool-commands.test.ts` › DF911, `shape-dfm.test.ts` › DF911, DF943.
 
@@ -242,13 +241,29 @@ Tests: `tool-commands.test.ts` › DF911, `shape-dfm.test.ts` › DF911, DF943.
 
 Built 2026-12-20. The [slot rule](../modes/pattern-presets.md#plan) cuts a slot as wide as the tool (or a little wider, DF164) along its centre line. A square end on the part frame, or less than the tool's radius past it, stopped inside the frame and left its two corners in the part. Such an end now runs past the frame side into the waste by `openReach` less the radius, the reach of an open side (`SlotFrame`, `src/core/geometry/slots.ts`); the tool stays between the slot's own walls.
 
-- **Where:** only where a pocket's sides may open (`openFaceOf`), and more strictly (`slotFrameOf`, `src/core/toolpath/requests/waste.ts`): every onion skin holds the part, which the sides' rule misses ([DF970](hardening.md#intake-user-feedback-goes-here)), and tabs and skins count at the highest any setup order can lift them to (`slotHoldZ`). A part with recut operations and tabs or a skin keeps its ends closed. What DF970 covers for the sides, read in the code: in Plan every skin is cut by a pass of its own (`passes/skin.ts`), so none counts there; tabs are lifted in the design's setup order; and with a floor pass the rule reads the floor less that pass's allowance, so the floor pass may reach that much below the tabs' tops.
+- **Where:** exactly where a pocket's sides may open (`openFaceOf`, `slotFrameOf`, `src/core/toolpath/requests/waste.ts`): above [what holds the part](#what-holds-the-part-df970).
 - **Other parts:** the run is shortened to keep the tool out of another part's frame; where it then can't reach the frame side, the end stays closed.
 - **Entry:** the waste is material, so the tool enters such an end as a closed one (a ramp along the centre line), never by the plunge of an end past the stock edge. A slot on a faced floor is cut from the stock face, as PF3's pockets are.
 - **Unchanged:** an end at least the radius past the frame (the part has no corners left), round ends, a slot not square to the frame ([DF969](hardening.md#intake-user-feedback-goes-here)), and everything without a frame.
 - **Design** asks the same rule: no rest material at ends now cut. It does not know recut operations; Plan's rest finding does.
 
 Tests: `src/core/plan/frame-slots.test.ts` sweeps the generated toolpaths through a height field of the stock (the corners cut, nothing cut beside the slot or past the reach band, no rapid or plunge into material; tabs, lifted tabs, skins, a clamp, a partly cleared slot, another part).
+
+#### What holds the part (DF970)
+
+Built 2026-12-20. A cut opens into the waste (its sides, its slots' ends, a region facing's overshoot) only while its floor stays above what holds the part. One height per face says where that ends, `holdZ` (`frameWaste`, `src/core/toolpath/requests/waste.ts`):
+
+- **What counts:** a through profile's tabs, and every [onion skin](../modes/onion-skin.md), whether a skin pass or the user's hand cuts it later.
+- **At the highest any setup order leaves them:** tabs and skins count their thickness from the bottom the opposite cuts leave there (`tabLifts`, DF953). Here every opposite cut that reaches them counts, before or after, so moving a setup never makes an open cut unsafe. A cut from the other side that misses them changes nothing.
+- **What earlier runs cut** in another version (DF135 C4) counts too (`planEarlierCuts`, `src/core/plan/through.ts`); where such a cut can't be placed any more, nothing opens on a part that tabs or a skin hold. Design does not know earlier runs; Plan's checks do.
+- **A hold on another face** closes all: its tabs or skin lie at this one. Only a facing over the whole frame opens (`facingWaste`) while it leaves the opposite face's hold whole: that hold is lifted by this very facing. Closed, the facing left the frame's corners unfaced, as it did on a part with tabs before. A region facing that stays closed has no finding in Plan yet ([DF974](hardening.md#intake-user-feedback-goes-here)).
+- **The true floor is compared:** with a floor pass that pass's, not the main cut's, which ends the floor allowance higher.
+
+A pocket that stays closed keeps its corners as at a wall, and [Plan's checks](#plans-checks-at-the-frame-df942) and Design's DFM say what is left there.
+
+Before, the sides missed every skin in Plan (a 19.3 mm pocket cut 0.3 mm off a 1 mm skin in 20 mm stock), stopped at the main cut's floor (a floor pass cut 0.1 mm off the tabs) and took the tabs in the design's setup order. Plans with a skin keep more pockets closed than before: a skin on the other face closes them, as tabs did.
+
+Tests: `src/core/plan/frame-holds.test.ts` (the height field: what holds the part is not lowered, and a pocket just above it still opens).
 
 #### Plan's checks at the frame (DF942)
 

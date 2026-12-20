@@ -6,22 +6,12 @@
  * Doc: docs/plans/proposal-stock-and-part.md#open-sides-in-design-df911
  */
 import { localStock, type Direction } from '../geometry/face'
-import {
-  isAnalyticOperation,
-  type OperationGeometry,
-  type PartGeometryInput,
-} from '../geometry/model'
+import { type OperationGeometry, type PartGeometryInput } from '../geometry/model'
 import { openReach, type FaceRect } from '../geometry/open-sides'
 import { pocketRegion } from '../geometry/outline'
 import type { Region2dPort } from '../geometry/2d/port'
 import type { Stock } from '../library/stock'
-import {
-  frameWaste,
-  openFaceFor,
-  openFaceOf,
-  othersNear,
-  slotFrameOf,
-} from '../toolpath/requests/waste'
+import { frameWaste, openFaceFor, openFaceOf, othersNear } from '../toolpath/requests/waste'
 import { rectOnFace } from './frame-findings'
 import type { Part } from './operation'
 import { outline } from './placed'
@@ -84,9 +74,8 @@ function mayPartlyClear(o: OperationGeometry, g: Pocket, floor: number, input: P
  * frame's rectangle in its face frame. Closed (absent): a side face, a user plane, a sloped floor;
  * a floor down to the tabs or onion skin that hold the part, or a part held from another face; a
  * pocket on a floor with a roughing pass (its rest is cut from there); one another cut may partly
- * clear; one near another part's frame on the shared stock; one wholly in the waste. Where the slot
- * rule's ends stay closed though the sides open (DF943, `slotFrameOf`), a sharp v0.1 rectangle it
- * may cut is closed too, and any other pocket's rectangle says so (`slotsClosed`).
+ * clear; one near another part's frame on the shared stock; one wholly in the waste. The ends of the
+ * slots open where the sides do (DF943).
  */
 export function pocketSides(
   framed: Pick<Part, 'frame'>,
@@ -104,7 +93,7 @@ export function pocketSides(
     if (face === undefined) continue
     const local = localStock(direction, input.stock)
     const floor = g.through === true ? -(g.throughDepth ?? local.thickness) : g.onZ - g.depth
-    const waste = frameWaste(face, direction, input.operations, local)
+    const waste = frameWaste(face, direction, input.operations, input.stock, [], port)
     const asked = openFaceOf(waste, local, 0, floor, undefined, false)
     if (!asked.waste) continue
     const own = boundsOn(g, input)
@@ -118,23 +107,7 @@ export function pocketSides(
     if (g.onZ < -EPS && input.operations.some((o) => 'roughingOf' in o && o.roughingOf === g.id))
       continue
     if (input.operations.some((o) => mayPartlyClear(o, g, floor, input))) continue
-    const slotsClosed = slotFrameOf(waste, local, 0, floor, undefined, false) === undefined
-    if (slotsClosed && mayBeSlot(g, own, local)) continue
-    out.set(g.id, slotsClosed ? { ...face, slotsClosed } : face)
+    out.set(g.id, face)
   }
   return out
-}
-
-/** A sharp v0.1 rectangle the slot rule may take: through, or reaching the stock edge. */
-function mayBeSlot(g: Pocket, own: FaceRect, stock: FaceRect): boolean {
-  const c = g.shape.contour
-  if (!isAnalyticOperation(g) || c.kind !== 'rectangle' || c.cornerRadius > EPS) return false
-  const [x, y] = own.at!
-  return (
-    g.through === true ||
-    x <= EPS ||
-    y <= EPS ||
-    x + own.length >= stock.length - EPS ||
-    y + own.width >= stock.width - EPS
-  )
 }

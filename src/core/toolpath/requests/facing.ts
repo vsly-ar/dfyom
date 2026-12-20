@@ -16,7 +16,14 @@ import { faceAxisOf } from '../wcs'
 import { floorCutting, milling, single, type RequestContext } from './context'
 import { shapeOutline } from '../../geometry/outline'
 import type { FaceRect } from '../../geometry/open-sides'
-import { keptFromOthers, openFaceFor, openFaceOf, othersNear, wasteBand } from './waste'
+import {
+  facingWaste,
+  keptFromOthers,
+  openFaceFor,
+  openFaceOf,
+  othersNear,
+  wasteBand,
+} from './waste'
 import { floorOf, paramsOf } from './params'
 import { flatAgainstTruth, slopedOf, slopeRoughRequest } from './slope'
 
@@ -66,6 +73,7 @@ function flatFacing(
     pass,
     passes,
     floor === undefined ? face : { ...face, depth: face.depth - lift },
+    -face.depth,
   )
   if (floor === undefined || main.isErr()) return main
   const top = Math.min(ctx.band.top ?? Infinity, -face.depth + lift)
@@ -114,12 +122,19 @@ function facingOf(
   pass: PassOfType<'clear'>,
   passes: readonly DerivedPass[],
   operation: FacingOperation,
+  /** The face's z: with a floor pass that pass's (DF970). */
+  lowest: number,
 ): AppResult<GeneratorRequest> {
   const { input, region2d, stock, wcs, turned, tool, base, machine } = ctx
   // PF3: a region facing on a framed part's top or bottom (a whole-face facing faces the frame,
   // workpiece.ts) runs its overshoot past the frame into the waste, which stands at the stock face
-  const asked = openFaceOf(ctx.waste, stock, 0, -operation.depth, ctx.band, false)
   const outline = operation.region === undefined ? undefined : shapeOutline(operation.region)
+  // DF970: one over the whole frame opens over tabs and skins of the other face, which it lifts
+  const waste =
+    region2d === undefined || outline?.kind !== 'region'
+      ? ctx.waste
+      : facingWaste(region2d, outline.region, ctx.waste)
+  const asked = openFaceOf(waste, stock, 0, lowest, ctx.band, false)
   const opened: { readonly face: FaceRect; readonly waste: boolean } =
     region2d === undefined || outline?.kind !== 'region'
       ? { face: stock, waste: false }

@@ -132,6 +132,23 @@ export function asCutRemovals(plan: LoadedPlan, port: Region2dPort | undefined):
   return out
 }
 
+/**
+ * DF970: whether a run of a recut unit cut something `removals` (`asCutRemovals`) has no place for:
+ * it is gone from the stock all the same.
+ */
+export function asCutUnplaced(plan: LoadedPlan, removals: readonly AsCutRemoval[]): boolean {
+  const part = plan.dto.design.part
+  return [...recutUnits(part)].some((unit) => {
+    const runs = asCutRuns(part.alreadyCutMarks?.[unit]).filter((r) => r.length > 0)
+    const placed = new Set(
+      removals.flatMap((r) =>
+        r.unit === unit ? [r.geometry.id.slice(r.geometry.id.lastIndexOf('#'))] : [],
+      ),
+    )
+    return placed.size < runs.length
+  })
+}
+
 /** The fields that make two Lines the same grooves (centrelines and cutter), depth aside. */
 const lineKey = (g: Extract<OperationGeometry, { kind: 'line' }>): string =>
   JSON.stringify([g.direction ?? '+z', g.onZ, g.paths, g.within ?? null, g.cutter])
