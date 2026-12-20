@@ -213,5 +213,5 @@ After RN-e, a check on the user's machine: an air pass of one operation, then a 
 - Read from the code and docs, not run: no program was exported for this design.
 - Whether a pass in today's generators ever begins with a feed move at depth was not measured; RN-a's test over all passes will show it. The entry is specified either way.
 - How far a second touch-off differs from the first on the user's machine is unknown.
-- DF987 (a rapid descent 0.3 mm beside standing stock) applies to these entries too; its fix comes with the [side entry work](proposal-side-entry.md#slices).
+- DF987 (a rapid descent 0.3 mm beside standing stock) is fixed in every toolpath, so in these entries too ([safe-links.md § Beside the stock](../modes/safe-links.md#beside-the-stock-df987)); an entry RN-a adds after generation must keep the rule itself, and the material check reports one that does not.
 - Later, if asked for: several picks, laser marks, a proof per pass, files.

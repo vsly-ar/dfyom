@@ -15,6 +15,7 @@ import { createToolpathCache } from '../toolpath/cache'
 import { toGeneratorInputs } from '../toolpath/inputs'
 import type { Toolpath, Vec3 } from '../toolpath/model'
 import { openPad, padRegion } from '../toolpath/region-open-entry'
+import { rapidsBesideStock } from '../toolpath/testing/beside-stock-oracle'
 import { proveAdaptive } from '../toolpath/testing/adaptive-proof'
 import { rasterMaterial } from '../toolpath/testing/engagement'
 import { exportPlan } from '../post/plan-export'
@@ -255,6 +256,8 @@ describe('part frame PF7: adaptive clearing enters from the waste', () => {
     expect(fed.some((e) => e.role === 'ramp')).toBe(false)
     for (const e of fedEnds(r.tp))
       expect(gouges(e.p, r.R, [0, 0], [100, 60]), JSON.stringify(e)).toBe(false)
+    // DF987: down beside the stock's standing side at the feed, or in a column it has cleared
+    expect(rapidsBesideStock(r.tp, r.R, [100, 60])).toEqual([])
     expect(rapidsIntoMaterial(r.tp, r.R)).toEqual([])
     expect(r.warnings).toEqual([])
     const { proof } = prove(r)

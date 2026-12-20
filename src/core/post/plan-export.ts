@@ -106,6 +106,7 @@ import {
   engagementFinding,
   exportTravel,
   materialMessage,
+  materialRule,
   materialParams,
   setupMaterialCheck,
 } from '../plan/material-check'
@@ -711,7 +712,7 @@ export async function exportPlan(
         data: { planId, setupId: setup.id },
         issues: blocked.map((h) => ({
           path: [all[h.index]!.planOperationId, h.kind === 'travel' ? 'travel' : 'cut'],
-          rule: h.kind === 'travel' ? 'travelIntoMaterial' : 'cutIntoMaterial',
+          rule: materialRule(h),
           message: `${generated[h.index]!.label}: ${materialMessage(h)}`,
           params: { ...materialParams(h), ...afterOf(names) },
         })),
