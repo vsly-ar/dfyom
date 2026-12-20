@@ -301,6 +301,7 @@ export function slopeRoughRequest(
           operation: {
             ...operation,
             restAfter: { cleared: operation.region, floorDepth: operation.depth },
+            afterSide: true as const,
           },
           strategy: offsetOnly(strategy),
         })
@@ -370,6 +371,7 @@ export function slopeRoughRequest(
             finishKeep: keep.unwrap(),
             // slice 3: the partial runs enter from just above the material over the region
             ...(wallTop === undefined ? {} : { finishKeepTop: Math.min(t, wallTop) }),
+            ...(from0 === undefined ? {} : { afterSide: true as const }),
           },
           // the walls only (everything counts as cleared): offset, never seeded (SM-8 would
           // re-clear from the truth before the operation)

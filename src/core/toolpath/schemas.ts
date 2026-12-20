@@ -364,6 +364,8 @@ export const RegionPocketInputSchema: z.ZodType<RegionPocketInput> = z.object({
         last: z.literal(true).optional(),
       })
       .optional(),
+    // SE-c: the walls' ring after side passes
+    afterSide: z.literal(true).optional(),
   }),
   strategy: PocketStrategySchema,
 })

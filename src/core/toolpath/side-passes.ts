@@ -7,8 +7,15 @@
  * slope's step, islands), from the farthest that still touches material to the wall less its
  * allowance. After the pass at distance d only material nearer than d − R to what stands is left,
  * so every pass cuts a shell as thick as the spacing, with air on its other side: no slot, no
- * helix. Each pass starts and ends in the air past the stock's edge, `TRAVEL_MARGIN` clear of it,
- * where the tool comes down and travels back.
+ * helix. Each pass starts and ends in the air just past the stock's edge, as near as the
+ * other entries from there (`openPad`).
+ *
+ * The room past the edge is never taken as free at depth: no setup says what stands there unless
+ * its workholding is modelled, and even then not all of it. Every return lifts to the retract
+ * height (the clearance height where a zone is blocked), and the tool goes down at rapid only in
+ * a column a fed move of this operation has cleared, to 0.5 mm above where it was; from there it
+ * is fed down and on to the next start, at most a load away. Anywhere else it is fed straight
+ * down from the retract height.
  *
  * The engagement is measured along every pass against the exact cut of the passes before it.
  * Over the load it is allowed in inside corners alone, up to `SIDE_CORNER_DEG`, with the feed
@@ -24,10 +31,9 @@ import type { Region2dPort } from '../geometry/2d/port'
 import { faceRectangle } from '../geometry/open-sides'
 import { Err, Ok, type AppResult } from '../../shared/result'
 import { noSteps, type Steps } from '../workers/steps'
-import { BESIDE_MARGIN } from './beside-stock'
 import { commonIssues, toolpath } from './common'
 import { mergeShort } from './engagement-feed'
-import type { GeneratorInput, Toolpath } from './model'
+import type { GeneratorInput, Toolpath, Vec3 } from './model'
 import { concaveArcFeed, MoveBuilder, segLength, segPoint, segSlice, type Seg } from './path'
 import {
   engagementFeedFactor,
@@ -38,14 +44,23 @@ import {
   probeLimit,
   sliceSegs,
 } from './region-adaptive'
+import { PAD_SHARE } from './region-open-entry'
 import { loopRing } from './region-rings'
 
 /** The first pass of a level takes this share of the load: the stock's real edge is not known. */
 export const FIRST_LOAD = 0.6
 /** The engagement allowed in inside corners (degrees): adaptive's corner allowance. */
 export const SIDE_CORNER_DEG = LOOP_MAX_DEG
-/** The tool comes down at rapid to this far above a level (mm), the rest at the plunge feed. */
-const PLUNGE_FROM = 0.5
+/**
+ * The widest sliver (mm) a fed way at a level from where the tool has been to a pass's start may
+ * sweep past the two columns at its ends; a twentieth of a millimetre, far inside the 1 mm the
+ * stock's sides are trusted to (`BESIDE_MARGIN`).
+ */
+export const RETURN_SLIVER = 0.05
+/** The longest such way (mm) for a tool of radius `R`: its sliver is way² / 8R. */
+export const linkMost = (R: number): number => Math.sqrt(8 * R * RETURN_SLIVER)
+/** The last of a way down where the tool has been is fed (mm): the machine does not stop there. */
+const LAST_FED = 0.5
 /** Sampling along a pass's arcs (mm), and along its straights. */
 const STEP = 0.1
 const LINE_STEP = 0.3
@@ -453,7 +468,15 @@ class Level {
           if (this.standing(q) < this.R + this.allowance - 1e-4) break
           if (L > 0 && this.touches(q)) break
           if (!this.inAir(q)) continue
-          best = { index: j, end: q, length: along + L }
+          // no farther past the edge than it must
+          let [lo, hi] = [Math.max(0, L - WAY_STEP), L]
+          while (hi - lo > 1e-3) {
+            const mid = (lo + hi) / 2
+            if (this.inAir([p[0] + u[0] * mid, p[1] + u[1] * mid])) hi = mid
+            else lo = mid
+          }
+          const end: Vec2 = L === 0 ? p : [p[0] + u[0] * hi, p[1] + u[1] * hi]
+          best = { index: j, end, length: along + hi }
           break
         }
       }
@@ -595,7 +618,7 @@ export function generateSidePasses(
   const { length, width } = input.stock
   const blocked = op.blocked ?? NONE
   const blockedSegs = regionLoops(blocked).flatMap((l) => loopRing(l))
-  const free = R + BESIDE_MARGIN
+  const free = R + PAD_SHARE * tool.diameter + st.allowance
   const inAir = (p: Vec2): boolean => {
     const dx = Math.max(-p[0], p[0] - length, 0)
     const dy = Math.max(-p[1], p[1] - width, 0)
@@ -621,19 +644,39 @@ export function generateSidePasses(
   const arcs = { diameter: tool.diameter, floor: cutting.plungeRate }
   const b = new MoveBuilder()
   const reports: SideLevelReport[] = []
+  const most = linkMost(R)
+  /** Where fed moves have had the tool, past the edge: there it may go down at rapid. */
+  const been: Vec3[] = []
 
   const emit = (run: Run, z: number): void => {
     const start = run.at[0]!.p
+    const end = run.at.at(-1)!.p
+    // down where the quickest fed way to the start begins: at it, or where the tool has been,
+    // at most `linkMost` away: the way over sweeps no more than the plunge at the start would,
+    // but a sliver. A longer way in front of the part would cross room nobody said was free (no
+    // clamp modelled is not no clamp), so the tool comes down at the start instead
+    let down: { readonly p: Vec2; readonly from: number } = { p: start, from: lift }
+    let least = (lift - z) / cutting.plungeRate
+    for (const [x, y, from] of been) {
+      const way = Math.hypot(x - start[0], y - start[1])
+      const time = (from - z) / cutting.plungeRate + way / linkFeed
+      if (way > most + 1e-9 || time >= least || !clear([x, y], start)) continue
+      least = time
+      down = { p: [x, y], from }
+    }
+    const [x, y] = down.p
     const pos = b.position
-    const over: [number, number] = [start[0], start[1]]
-    if (pos === undefined) b.rapid([...over, heights.clearanceHeight], 'traverse')
-    else if (!clear([pos[0], pos[1]], start)) {
+    if (pos === undefined) b.rapid([x, y, heights.clearanceHeight], 'traverse')
+    else {
       b.rapid([pos[0], pos[1], lift], 'retract')
-      b.rapid([...over, lift], 'traverse')
-      // in the air past the edge at the level the tool is on: straight back to the next start
-    } else b.rapid([...over, pos[2]], 'traverse')
-    if (b.position![2] > z + PLUNGE_FROM) b.rapid([...over, z + PLUNGE_FROM], 'approach')
-    b.line([...over, z], cutting.plungeRate, 'plunge')
+      b.rapid([x, y, lift], 'traverse')
+    }
+    b.rapid([x, y, Math.min(lift, down.from + LAST_FED)], 'approach')
+    // to where the tool has been it goes through air
+    if (down.from < lift) b.line([x, y, down.from], linkFeed, 'leadIn')
+    b.line([x, y, z], cutting.plungeRate, 'plunge')
+    b.line([start[0], start[1], z], linkFeed, 'link')
+    been.push([start[0], start[1], z], [end[0], end[1], z])
     // pieces of one feed factor (2: air), each sample's the largest engagement next to it
     const k = run.deg.map((_, i) => {
       const deg = Math.max(...run.deg.slice(Math.max(0, i - 1), i + 2))

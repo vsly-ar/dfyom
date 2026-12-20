@@ -169,6 +169,13 @@ export interface RegionPocketOperation {
    * Doc: docs/plans/proposal-side-entry.md#se-c-implementation-notes
    */
   readonly side?: SideClearing | undefined
+  /**
+   * SE-c: the walls' ring after the input before it, a level cleared by side passes. When they
+   * cut it whole, the ring is cut only in its runs whose tool reaches what they leave (the
+   * clearing's `keep`, as `finishKeep`): not through what they cut. Absent: as before.
+   * Doc: docs/plans/proposal-side-entry.md#se-c-implementation-notes
+   */
+  readonly afterSide?: true | undefined
 }
 
 /** SE-c: what a level cleared by side passes needs besides the region to clear. */

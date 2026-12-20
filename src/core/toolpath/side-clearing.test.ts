@@ -9,7 +9,7 @@ import { rect } from '../geometry/2d/testing/fixtures'
 import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
 import type { Toolpath } from './model'
 import { generateRegionPocket, type RegionPocketInput, type SideClearing } from './region-pocket'
-import { generateSideClearing } from './side-clearing'
+import { afterSide, generateSideClearing } from './side-clearing'
 import { clampInput } from './testing/clamp-slope'
 
 const port = nodeRegion2d()
@@ -44,28 +44,45 @@ function run(region: Region, side: Partial<SideClearing> = {}) {
       clearing: 'adaptive',
     },
   }
-  const parts = expectOk(
+  const made = expectOk(
     generateSideClearing(
       { ...input, operation: { ...input.operation, side: { region, ...side } } },
       { region, ...side },
       port,
     ),
   )
+  const parts = made.toolpaths
   const rings = expectOk(generateRegionPocket(input, port))
-  // the walls pass that follows both
+  // the walls pass that follows both; after the side passes only where they leave material
   const { roughing: _, ...whole } = input.operation
   const { clearing: _c, ...offset } = input.strategy
-  const walls = expectOk(
-    generateRegionPocket(
-      {
-        ...input,
-        operation: { ...whole, restAfter: { cleared: region, floorDepth: -Z } },
-        strategy: offset,
-      },
+  const wallsInput: RegionPocketInput = {
+    ...input,
+    operation: { ...whole, restAfter: { cleared: region, floorDepth: -Z } },
+    strategy: offset,
+  }
+  const walls = expectOk(generateRegionPocket(wallsInput, port))
+  const after = expectOk(
+    afterSide(
+      { ...wallsInput, operation: { ...wallsInput.operation, afterSide: true } },
+      made.keep,
       port,
     ),
   )
-  return { parts, rings, walls }
+  const trimmed = expectOk(generateRegionPocket(after, port))
+  return { parts, rings, walls, trimmed, keep: made.keep }
+}
+
+/** Length of a toolpath's cutting moves (mm). */
+const cutLength = (tp: Toolpath): number => {
+  let at: readonly number[] | undefined
+  let sum = 0
+  for (const m of tp.passes.flatMap((p) => p.moves)) {
+    if (m.kind === 'drill') continue
+    if (at !== undefined && m.role === 'cut') sum += Math.hypot(m.to[0] - at[0]!, m.to[1] - at[1]!)
+    at = m.to
+  }
+  return sum
 }
 
 /** The toolpaths' level cuts as a set of cells (0.2 mm) at the floor. */
@@ -130,6 +147,16 @@ describe('generateSideClearing (SE-c)', () => {
     expect(ramped(parts)).toEqual([])
   })
 
+  it('the walls ring after them cuts the walls, not the open side the passes cut', () => {
+    // closed at both ends and along the back: the ring's back and ends, not its 53 mm in front
+    const { parts, rings, walls, trimmed, keep } = run(box(20, -3.4, 60, 10.4))
+    expect(keep).toBeDefined()
+    expect(cutLength(walls)).toBeGreaterThan(110)
+    expect(cutLength(trimmed)).toBeLessThan(0.65 * cutLength(walls))
+    expect(cutLength(trimmed)).toBeGreaterThan(53)
+    expect(missing(floorCut([...parts, trimmed]), floorCut([rings, walls]))).toBe(0)
+  })
+
   it('a mouth the tool would slot: the rings cut the piece whole, from above', () => {
     // 8.5 wide at the edge: room for the tool and its allowances (no neck), yet a slot; a strip behind
     const r = join(box(40, -3.4, 8.5, 13.4), box(25, 6, 40, 9))
@@ -149,8 +176,11 @@ describe('generateSideClearing (SE-c)', () => {
   it('a wide piece stays adaptive; the narrow one beside it is cut from the side', () => {
     // the wide one at the stock's corner: side passes could cut it too
     const r = join(box(-3.4, -3.4, 22, 20), box(60, -3.4, 40, 9.4))
-    const { parts, rings, walls } = run(r)
+    const { parts, rings, walls, trimmed, keep } = run(r)
     expect(parts).toHaveLength(2)
+    // the rings cut a piece: anything may stand anywhere, the walls ring is whole
+    expect(keep).toBeUndefined()
+    expect(trimmed).toEqual(walls)
     // the side passes first, then the wide piece from above
     expect(ramped(parts.slice(0, 1))).toEqual([])
     expect(ramped(parts.slice(1)).length).toBeGreaterThan(0)

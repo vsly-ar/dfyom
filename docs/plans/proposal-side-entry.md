@@ -159,7 +159,7 @@ How it fills in the sections above:
 - **The curves** are the boundary of what stands, grown by the pass's distance and rounded inside to adaptive's minimum cutting radius. The distances are spread evenly, so the spacing is at most the load.
 - **Corner passes.** At an even spacing the corners of the clamp's pocket read 96° to 125°. Where a corner would pass the allowance, the pass first takes a wider corner, then the same distance again with a tighter one, cutting in the corner alone. The wall's own corner is reached last.
 - **Corner allowance:** 90°, adaptive's `LOOP_MAX_DEG`, with the feed lowered by the measured engagement. At 65° the clamp takes 75 s longer; at 50° it cannot be cut this way.
-- **Entry and exit.** The tool comes down with its edge 1 mm past the stock's, so SE-a's rule keeps the rapid there. The entry arc is the curve's own rounded corner; a strip without closed ends is entered along the pass. Cleared area is crossed by the shortest way out, and passes are joined in front of the part at the level, else over the retract height.
+- **Entry and exit.** The tool comes down with its edge 1 mm past the stock's, so SE-a's rule keeps the rapid there. The entry arc is the curve's own rounded corner; a strip without closed ends is entered along the pass. Cleared area is crossed by the shortest way out, and passes are joined in front of the part at the level, else over the retract height (SE-c: always over the retract height, [Returns](#se-c-implementation-notes)).
 - **Held.** A stretch that would pass the allowance (a mouth the tool would slot, a channel behind an island) is not cut. It and what lies behind it are reported as `held` and stand for every level below, so no level cuts deeper than its feed is rated for. SE-c gives these to today's entry from the top.
 
 Decided here, where the text above left it open:
@@ -168,7 +168,7 @@ Decided here, where the text above left it open:
 | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | SEQ1's "first cut at 60 % load"           | The first pass of **every level** takes 60 % of the load (`FIRST_LOAD`): the stock's real edge is not known. Whether the user's first real cut also runs the whole operation at 60 % is a setting of the load slider, not of the generator |
 | SEQ3                                      | Room in front is free unless `blocked` says otherwise; a blocked place is never entered, at any height                                                                                                                                     |
-| Return in the air at the level            | At rapid: wholly 1 mm past the stock's edge                                                                                                                                                                                                |
+| Return in the air at the level            | At rapid: wholly 1 mm past the stock's edge. Replaced in SE-c: every return lifts ([SE-c notes](#se-c-implementation-notes))                                                                                                               |
 | A level deeper than the feed's stepdown   | Refused (`atMost`), not cut slower                                                                                                                                                                                                         |
 | Both ways, waste and earlier cuts as open | Not built: one way only, and only the stock's edge is open (SE-e)                                                                                                                                                                          |
 
@@ -193,7 +193,9 @@ Built 2026-12-20: `slopeRoughRequest` ([requests/slope.ts](../../src/core/toolpa
 - **Which levels.** Open at the stock's edge, the pass set to Adaptive, the level too narrow for it (`ADAPTIVE_NARROW`, the generator's own test), a flat end mill. A framed part's waste stands unless the level's region covers it (opening into it: SE-e). Generated as before, byte-equal: closed levels, levels wide enough for adaptive (SED2), offset clearing and facings, tilted and tiled setups, other tools, and levels below the stock's bottom, whose returns would run at rapid in what the stock lies on.
 - **Nothing counts as cut that stands.** A piece of a level is cut by the rings, whole, when anything of it is `held`, or when the rings would reach material the side passes do not: a neck the tool passes only without the walls' allowances (the walls pass would slot it), and, where no walls pass follows (a `rough` pass), a corner the side passes round more than the rings. Proven on a height field over the complete operation, walls pass included, against the same operation without side passes.
 - **Workholding.** Every zone that reaches down to the level, with its margin, is never entered or crossed, in front of the part too; over one the tool lifts to the clearance height, not the retract height.
-- **Reach.** The returns in front run at rapid at the level and count in "Tool reaches past stock" in the header and in Plan (`toolpathOverreach` takes every move below the stock's top). With no clamp modelled, that room is assumed free (SEQ3).
+- **Returns.** The room in front of the part is never taken as free at depth: with no clamp modelled a clamp may still stand there (SEQ3 covers the entries, not travel). Every return lifts to the retract height (the clearance height where a zone is blocked) and comes down at rapid only in a column a fed move of the operation cleared, to 0.5 mm above where it was; from there it is fed down and on to the next start, at most √(8 R · 0.05 mm) away (1.1 mm for Ø6.22), so the way over sweeps no more than a plunge at the start would but a sliver of 0.05 mm (`RETURN_SLIVER`). Anywhere else the tool is fed straight down from the retract height. A pass starts as close past the edge as the other entries from there (`openPad`: 0.02 D + the allowance), no longer 1 mm out: its column is fed first, and SE-a's rule lets a later rapid use it.
+- **Reach.** The entries count in "Tool reaches past stock" in the header and in Plan (`toolpathOverreach` takes every move below the stock's top).
+- **Walls.** When side passes cut every piece of a level whole, the walls' ring after them (`afterSide`) cuts only its runs whose tool reaches what stands, grown by R, the allowance and 0.2 D for the passes' corners (`SideClearingResult.keep`, used as `finishKeep`): not along the open side, which they cut. A piece the rings cut keeps the whole ring.
 
 Decided here: the slice's "all levels" is read with SED2 and SED5. Forced on every open level, side passes were slower where adaptive has no rating or has room (walnut, Ø6 mm, the whole clearing with its walls):
 
@@ -225,6 +227,20 @@ On the real part, whole setups as exported, walls and returns included:
 | Reach past the stock, the fixture   | left 6.7, right 4.3, front 6.3, back 1 mm | left 7.6, right 4.3, front 7.5, back 1 mm      |
 
 The user's plan gains 47 s, not the 220 s of the clearing alone: the walls pass stays as long as it was, though on the two deep levels it no longer does the roughing, and the returns in front are about 2.2 m at rapid. The deepest level alone takes longer than before (36 s against 30 s of feed): it was one walls pass at full roughing width. The Top and Front setups do not change.
+
+After review, the returns lift and the walls' ring is trimmed (both above). Measured the same ways:
+
+| Measure                                                      | At rapid at the level, whole ring | Returns lifted, ring trimmed |
+| ------------------------------------------------------------ | --------------------------------- | ---------------------------- |
+| The user's slope, side passes alone (clamp-slope.ts): passes | 162.0 s                           | 157.3 s                      |
+| Its returns: up, down, across, plunges, fed tails, links     | 62.7 s (59 s across at depth)     | 104.7 s (31 s up and down)   |
+| Generating its four levels                                   | 0.6–0.8 s                         | 0.6–0.65 s                   |
+| The fixture's Pocket 1, its first walls ring                 | 64.1 s                            | 36.5 s                       |
+| The fixture's Bottom setup as exported                       | 1777.5 s                          | 1757.4 s                     |
+| Reach past the stock, the fixture                            | left 7.6, front 7.5 mm            | left 6.7, front 6.6 mm       |
+| 40 × 10 mm strip at 45° (walls included; 112 s before SE-c)  | 84 s                              | 93 s                         |
+
+In the fixture the passes start past the front and end past the left side, so its returns already crossed over the retract height; there the change is the nearer entries and the shorter ring. Where starts and ends lie on one side, as on the user's slope, the lift costs about 42 s; [DF1030](hardening.md#intake-user-feedback-goes-here) holds the option of low returns over what is proven clear.
 
 ## Not covered or not known
 
