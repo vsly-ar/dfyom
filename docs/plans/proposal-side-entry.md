@@ -184,7 +184,7 @@ Measured on the clamp's slope, the geometry, tool, feeds and machine of the user
 
 - The side passes leave the walls' 0.2 mm; today's program takes it in its walls passes. Those take 164 s today, two of them doing the roughing of the two deep levels. With the 90 s estimated above, the new total is about 315 s; with all 164 s, 388 s.
 - 225 s is more than the 162 s simulated for A: the corner passes and the returns are the difference.
-- Generating the four levels takes about 5 s, too slow for wiring as it is; SE-c should make the corner search cheaper.
+- Generating the four levels took about 5 s; since SE-c's first commit it takes 0.7 s (0.9 s cold) with the same passes and engagement: corners are tested first, straights sampled every 0.3 mm, and a pass's own cut is read from its pieces.
 
 ## Not covered or not known
 
