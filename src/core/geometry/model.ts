@@ -310,6 +310,12 @@ export type OperationGeometry = FacePlacement &
           readonly width: number
           readonly thickness: number
           /**
+           * DF953: how far (mm) an earlier setup cut the part's bottom up at a tab above the level
+           * the slot is cut to (`tabLifts`): the tabs end `lift + thickness` above that level
+           * (`tabHeight`). Absent = 0, the tabs stand on the slot's bottom.
+           */
+          readonly lift?: number
+          /**
            * v0.3: tab centres as distances along the loop from its start point (mm); present =
            * replaces `count`. Absent on v0.1/v0.2 inputs (byte-identical).
            */
@@ -336,6 +342,15 @@ export type OperationGeometry = FacePlacement &
     | LineFields
     | MarkFields
   )
+
+/**
+ * DF953: how far a profile's tabs end above the level its slot is cut to (mm): their thickness,
+ * counted from the bottom as the earlier setups leave it (`tabs.lift`).
+ * Doc: docs/modes/plan-v0.2.md#material-removed-by-earlier-setups
+ */
+export const tabHeight = (op: {
+  readonly tabs: { readonly thickness: number; readonly lift?: number }
+}): number => op.tabs.thickness + (op.tabs.lift ?? 0)
 
 /** The onion skin of a through profile (mm). docs/modes/onion-skin.md#model */
 export interface ProfileSkin {

@@ -7,6 +7,7 @@ import { Err, Ok, type AppResult } from '../../../shared/result'
 import type { Region } from '../../geometry/2d/model'
 import {
   isAnalyticOperation,
+  tabHeight,
   type OperationGeometry,
   type StockGeometry,
 } from '../../geometry/model'
@@ -63,7 +64,8 @@ export function regionProfileOperation(
       positions: tabbed ? [...resolveProfileTabs(op, stock).centres] : [],
       ...(relieved ? { bands: tabOutline(op, stock) } : {}),
       width: op.tabs.width,
-      thickness: op.tabs.thickness,
+      // above the slot's bottom (DF953: counted from the part's, which may lie higher)
+      thickness: tabHeight(op),
     },
   }
 }
@@ -87,7 +89,7 @@ function widenRoughing(
     return Ok(undefined)
   const skin = input.roughingFloor ?? 0
   const tabbed = owner.tabs.count > 0 || (owner.tabs.positions?.length ?? 0) > 0
-  if (tabbed && skin < owner.tabs.thickness - 1e-9) return Ok(undefined)
+  if (tabbed && skin < tabHeight(owner) - 1e-9) return Ok(undefined)
   const own = new Set([...input.operations.map((o) => o.id), owner.id, owner.roughingOf ?? ''])
   const others = [...ctx.partOperations.values()].filter(
     (o) =>

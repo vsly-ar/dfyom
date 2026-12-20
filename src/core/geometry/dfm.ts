@@ -36,6 +36,7 @@ import {
   isWallChamfer,
   loopChamferDepth,
   loopChamferTabGap,
+  tabHeight,
   type CircleChamferGeometry,
   type LoopChamferGeometry,
   CHORD_TOLERANCE,
@@ -1535,17 +1536,29 @@ function tabRules(
     // DF90: tabs stand on the slot's bottom; past half the material they hold most of the wall
     // (often a thickness meant from another level, e.g. a floor of an earlier setup)
     const cut = material ?? stockThickness
-    const tall = op.tabs.thickness > cut / 2 + EPSILON && op.tabs.thickness > TAB_TALL[unitSystem]
+    // DF953: the tabs' full height, from the slot's bottom (an earlier setup may have cut the
+    // part's bottom up)
+    const height = tabHeight(op)
+    const lift = height - op.tabs.thickness
+    const tall = height > cut / 2 + EPSILON && height > TAB_TALL[unitSystem]
     if (tall && !(material !== undefined && op.tabs.thickness >= material - EPSILON))
       out.push(
         warning(
           'dfm.tabsTall',
           op,
           'tabs.thickness',
-          `tabs.thickness ${mm(op.tabs.thickness)} is over half the ${mm(cut)} of material the ` +
-            `slot cuts (tabs stand on the slot's bottom, not on a face)`,
-          { thickness: op.tabs.thickness, material: cut },
-          { suggestion: atMost(cut / 2) },
+          lift > EPSILON
+            ? `tabs of ${mm(op.tabs.thickness)} end ${mm(height)} above the slot's bottom, over ` +
+                `half the ${mm(cut)} of material it cuts (an earlier setup cut the bottom ` +
+                `${mm(lift)} up at them)`
+            : `tabs.thickness ${mm(op.tabs.thickness)} is over half the ${mm(cut)} of material the ` +
+                `slot cuts (tabs stand on the slot's bottom, not on a face)`,
+          {
+            thickness: op.tabs.thickness,
+            material: cut,
+            ...(lift > EPSILON ? { lift } : {}),
+          },
+          cut / 2 - lift > 0 ? { suggestion: atMost(cut / 2 - lift) } : {},
         ),
       )
   }

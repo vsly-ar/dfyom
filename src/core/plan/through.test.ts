@@ -14,7 +14,7 @@ import type { Toolpath } from '../toolpath/model'
 import { Heightmap } from '../toolpath/testing/oracles'
 import type { PlanWarning } from './checks'
 import { planOperationInputs } from './inputs'
-import { planSetup, type PlanSetup } from './plan.fixture'
+import { addRoughPass, planSetup, type PlanSetup } from './plan.fixture'
 
 const region2d = nodeRegion2d()
 
@@ -147,6 +147,103 @@ describe('through profiles after an earlier setup (DF50)', () => {
     expect(out.warnings.filter((w) => w.code === 'dfm.tabsThick')).toEqual([
       expect.objectContaining({ params: { thickness: 16, material: 15 } }),
     ])
+  })
+})
+
+/**
+ * A part framed 60 × 40 at (20, 10) on the 100 × 60 × 20 block: its bottom faced 0.5 (inside the
+ * frame only: the waste keeps the stock's bottom), then its outline cut out on tabs 1.2 thick.
+ */
+async function facedFrame(
+  opts: { rough?: boolean; shape?: object } = {},
+): Promise<{ s: PlanSetup; planId: string }> {
+  const s = await planSetup({ part: false, services: { region2d } })
+  const partId = s.partId
+  await s.run('design.part.update', { partId, frame: { size: ['60', '40'], at: ['20', '10'] } })
+  await s.run('design.facing.add', { partId, on: 'stock.bottom', depth: '0.5' })
+  await s.run('design.profile.add', {
+    partId,
+    shape: opts.shape ?? {
+      kind: 'rectangle',
+      center: ['30', '20'],
+      length: '60',
+      width: '40',
+      cornerRadius: '3',
+    },
+    slotWidth: '6.4',
+    tabs: { count: '4', width: '8', thickness: '1.2' },
+  })
+  await s.run('project.apply', {})
+  const planId = await s.create({ machineLibraryItemId: s.machineId })
+  return { s, planId }
+}
+
+/** The Z levels a toolpath runs at (moves that keep their Z), each once. */
+const flats = (tp: Toolpath): number[] => {
+  const out = new Set<number>()
+  let last: number | undefined
+  for (const m of tp.passes.flatMap((p) => p.moves)) {
+    if (m.kind === 'drill') continue
+    if (m.kind !== 'rapid' && last !== undefined && Math.abs(m.to[2] - last) < 1e-9)
+      out.add(Math.round(last * 1e6) / 1e6)
+    last = m.to[2]
+  }
+  return [...out]
+}
+
+describe('tabs over a bottom an earlier setup faced (DF953)', () => {
+  it('count their thickness from the faced bottom; the slot still cuts the whole stock', async () => {
+    const { s, planId } = await facedFrame()
+    expect(s.plan(planId).setups.map((x) => x.name)).toEqual(['Bottom', 'Top'])
+    // the waste beside the part still stands on the stock's bottom
+    expect(listed(s, planId)).toBe(20)
+    const tp = profileToolpath(s, planId)
+    expect(Math.min(...zs(tp))).toBeCloseTo(-20.5, 9)
+    // the part's bottom is at −19.5: a 1.2 mm tab ends at −18.3 (it was −18.8, 0.7 mm thick)
+    expect(flats(tp)).toContain(-18.3)
+    expect(flats(tp)).not.toContain(-18.8)
+  })
+
+  it('in the plan’s setup order: with the top first the bottom is still whole', async () => {
+    const { s, planId } = await facedFrame()
+    const top = s.plan(planId).setups.find((x) => x.name === 'Top')!.id
+    await s.run('plan.setup.move', { planId, setupId: top, toIndex: 0 })
+    expect(flats(profileToolpath(s, planId))).toContain(-18.8)
+  })
+
+  it('a general outline too (the region generator)', async () => {
+    const s = await planSetup({ part: false, services: { region2d } })
+    const partId = s.partId
+    await s.run('design.part.update', { partId, frame: { size: ['60', '40'], at: ['20', '10'] } })
+    await s.run('design.facing.add', { partId, on: 'stock.bottom', depth: '0.5' })
+    await s.run('design.shape.add', {
+      partId,
+      items: [
+        { kind: 'rectangle', center: ['0', '0'], length: '60', width: '20', cornerRadius: '0' },
+        { kind: 'rectangle', center: ['0', '0'], length: '30', width: '40', cornerRadius: '0' },
+      ],
+    })
+    await s.run('design.profile.add', {
+      partId,
+      shape: { kind: 'named', shapeId: 'shape1', center: ['30', '20'] },
+      slotWidth: '6.4',
+      tabs: { count: '4', width: '6', thickness: '1.2' },
+    })
+    await s.run('project.apply', {})
+    const planId = await s.create({ machineLibraryItemId: s.machineId })
+    expect(inputOf(s, planId, 'profile1').tabLifts?.get('profile1')).toBeCloseTo(0.5, 9)
+    const z = flats(toolpathOf(s, planId, 'profile1'))
+    expect(z).toContain(-18.3)
+    expect(z).not.toContain(-18.8)
+  })
+
+  it('a roughing pass stops at the lifted tabs’ tops', async () => {
+    const { s, planId } = await facedFrame()
+    await addRoughPass(s, planId, [profileOp(s, planId).id])
+    const inputs = expectOk(planOperationInputs(s.d.doc, planId, undefined, region2d))
+    const rough = inputs.find((i) => i.operations[0]?.id === 'profile1_roughing')!
+    // 0.5 + 1.2 above the slot's bottom (the skin's default is 0.5)
+    expect(rough.roughingFloor).toBeCloseTo(1.7, 9)
   })
 })
 

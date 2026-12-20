@@ -17,7 +17,7 @@ import {
   type OperationGeometry,
   type StockGeometry,
 } from '../geometry/model'
-import type { MaterialBand } from '../geometry/through-depth'
+import { withTabLift, type MaterialBand } from '../geometry/through-depth'
 import type { Tool } from '../library/tool'
 import { Rational } from '../quantity/rational'
 import type { PlanOperationInput } from '../plan/inputs'
@@ -342,7 +342,8 @@ function targetGeometry(
     if (local.kind === 'profile' || local.kind === 'drilling' || local.kind === 'pocket') {
       const { throughDepth: __, ...rest } = local
       const t = input.throughDepths?.get(op.id)
-      ops.push(t === undefined ? rest : { ...rest, throughDepth: t })
+      const own = rest.kind === 'profile' ? withTabLift(rest, input.tabLifts?.get(op.id)) : rest
+      ops.push(t === undefined ? own : { ...own, throughDepth: t })
     } else if (local.kind === 'chamfer' && input.recesses !== undefined) {
       // DF709: the walls the plan's order leaves, as its depths and checks read them
       const { recess: __, ...rest } = local
