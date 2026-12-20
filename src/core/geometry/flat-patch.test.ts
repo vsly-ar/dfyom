@@ -3,7 +3,16 @@
 import { describe, expect, it } from 'vitest'
 import { chainBounds, regionArea, regionLoops, type Region } from './2d/model'
 import { nodeRegion2d } from './2d/testing/node-wasm'
-import { bridgedPatch, solidShare, spotFits, spotIndex, touchOffSpot } from './flat-patch'
+import { DIRECTIONS, faceFrame, localStock, oppositeDirection, toPartFrame } from './face'
+import type { OperationGeometry, Vec2, Vec3 } from './model'
+import {
+  bridgedPatch,
+  FlatPatches,
+  solidShare,
+  spotFits,
+  spotIndex,
+  touchOffSpot,
+} from './flat-patch'
 import { rectangle } from './through-depth'
 
 const port = nodeRegion2d()
@@ -136,3 +145,73 @@ function rectangleAt(x: number, y: number, w: number, h: number): Region {
     })),
   } as Region
 }
+
+// DF952: an outline whose slot runs off the stock takes the stock's side there
+// Spec: docs/modes/z-reference.md#cuts-from-the-sides-df952
+describe('cuts from the sides', () => {
+  const STOCK = { length: 100, width: 60, thickness: 20 }
+  const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+  /** A 6 (along the edge) × 8 pocket, 4 deep, centred `t` along the edge `at` of axis `axis`. */
+  const pocket = (
+    direction: (typeof DIRECTIONS)[number],
+    axis: 0 | 1,
+    at: number,
+    t: number,
+  ): OperationGeometry => ({
+    id: 'pocket1',
+    kind: 'pocket',
+    direction,
+    shape: {
+      center: axis === 0 ? [at, t] : [t, at],
+      contour: {
+        kind: 'rectangle',
+        length: axis === 0 ? 8 : 6,
+        width: axis === 0 ? 6 : 8,
+        cornerRadius: 0.5,
+      },
+    },
+    depth: 4,
+    floorRadius: 0,
+    onZ: 0,
+  })
+
+  const pairs = DIRECTIONS.flatMap((cut) =>
+    DIRECTIONS.filter((s) => s !== cut && s !== oppositeDirection(cut)).map((s) => [cut, s]),
+  ) as [(typeof DIRECTIONS)[number], (typeof DIRECTIONS)[number]][]
+
+  it.each(pairs)('a pocket in %s over the edge takes its strip of %s', (cut, side) => {
+    const c = faceFrame(cut, STOCK)
+    const s = faceFrame(side, STOCK)
+    const size = localStock(cut, STOCK)
+    const axis = dot(s.n, c.u) !== 0 ? 0 : 1
+    const up = dot(s.n, axis === 0 ? c.u : c.v) > 0
+    const edge = up ? (axis === 0 ? size.length : size.width) : 0
+    const along = axis === 0 ? size.width : size.length
+    const patches = new FlatPatches(STOCK, port, DIRECTIONS)
+    const whole = regionArea(patches.stockFace(side)!.patch)
+    patches.apply(pocket(cut, axis, edge, 5), false)
+    const left = patches.stockFace(side)!
+    expect(left.takenBy).toEqual(['pocket1'])
+    expect(whole - regionArea(left.patch)).toBeCloseTo(6 * 4, 6)
+    // where it lies: 2 below the cut's face at its middle; nothing gone at the other end
+    const seen = (t: number): Vec2 => {
+      const p = toPartFrame(c, axis === 0 ? [edge, t, -2] : [t, edge, -2])
+      const d: Vec3 = [p[0] - s.origin[0], p[1] - s.origin[1], p[2] - s.origin[2]]
+      return [dot(d, s.u), dot(d, s.v)]
+    }
+    expect(port.contains(left.patch, seen(5))).toBe(false)
+    expect(port.contains(left.patch, seen(along - 5))).toBe(true)
+    // the other three sides of the pocket's face are whole
+    const others = DIRECTIONS.filter((d) => ![cut, side, oppositeDirection(cut)].includes(d))
+    for (const d of others) expect(patches.stockFace(d)!.takenBy).toEqual([])
+  })
+
+  it('a cut up to the side takes it, one that leaves a wall does not', () => {
+    const patches = new FlatPatches(STOCK, port, DIRECTIONS)
+    patches.apply(pocket('+z', 0, 4, 30), false)
+    expect(patches.stockFace('-x')!.takenBy).toEqual(['pocket1'])
+    const short = new FlatPatches(STOCK, port, DIRECTIONS)
+    short.apply(pocket('+z', 0, 4.1, 30), false)
+    expect(short.stockFace('-x')!.takenBy).toEqual([])
+  })
+})
