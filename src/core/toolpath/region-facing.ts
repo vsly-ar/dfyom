@@ -26,6 +26,7 @@ import {
   uTurn,
   uTurnsFit,
 } from './facing'
+import { reaching } from './keep-out'
 import type { FacingInput, Toolpath } from './model'
 import { MoveBuilder, segLength, segPoint, segReverse, type Seg } from './path'
 import { elementSeg } from './region-rings'
@@ -286,7 +287,10 @@ export function generateRegionFacing(
  * fits nowhere or the region misses the face.
  */
 export function centreRegion(
-  input: Pick<FacingInput, 'tool' | 'stock' | 'operation' | 'strategy' | 'cutting' | 'part'>,
+  input: Pick<
+    FacingInput,
+    'tool' | 'stock' | 'operation' | 'strategy' | 'cutting' | 'part' | 'framedClosed'
+  >,
   port: Region2dPort,
 ): AppResult<{ region: Region; own: Region; open: number; forbidden: Region } | undefined> {
   const { tool, operation: op, strategy: st } = input
@@ -339,6 +343,7 @@ export function centreRegion(
     if (more.isErr()) return Err(more.unwrapErr())
     c = more.unwrap()
   }
+  if (input.framedClosed === true) c = reaching(port, c, own.unwrap(), R - SLACK)
   // DF256: the tool centre within the work area's window
   const w = st.window
   if (w !== undefined && c.pieces.length > 0) {

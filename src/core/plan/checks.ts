@@ -38,6 +38,8 @@ export const PLAN_WARNING_CODES = [
   'plan.skinByHand',
   'plan.skinGone',
   'plan.tabsGone',
+  // DF998: docs/plans/proposal-stock-and-part.md#a-facing-and-the-hold-of-the-other-face-df998
+  'plan.facingClosed',
   'plan.cutoutBeforeSetup',
   'plan.machine',
   'plan.restMaterial',
