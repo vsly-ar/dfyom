@@ -205,7 +205,7 @@ export function shapeMeasure(
 const faceKey = (face: FaceRect | undefined): string =>
   face === undefined
     ? ''
-    : `${face.length}×${face.width}${face.at === undefined ? '' : `@${face.at[0]},${face.at[1]}`}${face.slotsClosed === true ? '|' : ''}`
+    : `${face.length}×${face.width}${face.at === undefined ? '' : `@${face.at[0]},${face.at[1]}`}`
 
 /** `m` without the corners at `taken`. */
 function withoutCorners(m: ShapeMeasure, taken: readonly Vec2[]): ShapeMeasure {
@@ -290,13 +290,13 @@ const SLOT_ALLOWANCE = 0.5
 
 /**
  * DF911: what a tool of radius `r` leaves at the ends of the slots Plan cuts with closed ends: a
- * sharp end inside the part frame, and one on it or less than `r` past it that the slot rule does
- * not run into the waste (DF943: `face.slotsClosed`, or a slot not square to the frame), keep their
- * corners in the part. Each is placed at the slot pass's end (face frame), so one whose leftover
- * lies wholly past the frame is dropped with the waste's.
+ * sharp end inside the part frame, and one on it or less than `r` past it of a slot not square to
+ * the frame (the others run into the waste, DF943), keep their corners in the part. Each is placed
+ * at the slot pass's end (face frame), so one whose leftover lies wholly past the frame is dropped
+ * with the waste's.
  */
 function closedSlotRest(region: Region, r: number, stock: FaceRect, face: FaceRect): RestPiece[] {
-  const frame = face.slotsClosed === true ? undefined : { face, others: [] }
+  const frame = { face, others: [] }
   return region.pieces
     .filter((p) => p.outer.elements.every((e) => e.kind === 'line'))
     .flatMap(
