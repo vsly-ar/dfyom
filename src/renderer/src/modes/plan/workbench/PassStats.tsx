@@ -1,6 +1,7 @@
 // Hardening DF257: the shown pass's toolpath numbers under its params in the Passes tab (and the
-// operation's beside them when it has more than one pass): time, cut and rapid length, levels,
-// plunges and ramps, retracts, holes, and the tool-tip extent per axis in work coordinates.
+// operation's beside them when it has more than one pass): time, the serial wait (DF1043), cut and
+// rapid length, levels, plunges and ramps, retracts, holes, and the tool-tip extent per axis in
+// work coordinates.
 // Doc: docs/plans/proposal-plan-workbench.md#pass-stats-df257
 import { toolpathInfo, type ToolpathInfo } from '../../../../../core/toolpath/info'
 import type { Toolpath } from '../../../../../core/toolpath/model'
@@ -28,6 +29,15 @@ type Row = { key: string; label: string; value: (i: ToolpathInfo) => string | un
 
 const rows = (units: UnitSystem): Row[] => [
   { key: 'time', label: m.time, value: (i) => formatDuration(i.seconds) },
+  // DF1043: only when the serial link would hold the machine up (rounds to 1 s or more)
+  {
+    key: 'serialWait',
+    label: m.serialWait,
+    value: (i) =>
+      i.starvedSeconds !== undefined && i.starvedSeconds >= 0.5
+        ? `+${formatDuration(i.starvedSeconds)}`
+        : undefined,
+  },
   { key: 'cut', label: m.cut, value: (i) => statLength(i.cutLength, units) },
   { key: 'rapid', label: m.rapid, value: (i) => statLength(i.rapidLength, units) },
   { key: 'levels', label: m.levels, value: (i) => (i.levels > 0 ? String(i.levels) : undefined) },

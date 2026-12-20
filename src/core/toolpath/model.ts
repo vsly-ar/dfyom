@@ -192,6 +192,12 @@ export interface ToolpathStats {
    * `cutLength + rapidLength`, the times to `estimatedSeconds`.
    */
   readonly byClass: ClassStats
+  /**
+   * Hardening DF1043: seconds the moves would wait for their lines over GRBL's default serial link
+   * (115200 baud, 128-byte RX buffer), on top of `estimatedSeconds`; set when the planner model
+   * timed the moves (docs/architecture/grbl.md#serial-throughput-df1043).
+   */
+  readonly starvedSeconds?: number
 }
 
 /** Length (mm) and time (s) of the moves of one role class. */

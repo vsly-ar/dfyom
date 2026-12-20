@@ -17,7 +17,13 @@ import {
   type ToolpathStats,
   type Vec3,
 } from './model'
-import { PlannerTimer, type PlannerSettings } from './motion-time'
+import {
+  DEFAULT_SERIAL,
+  LineBytes,
+  PlannerTimer,
+  type PlannerSettings,
+  type SerialLink,
+} from './motion-time'
 
 /** Rapid back down to this far above the last peck depth (mm; grbl.md: 0.5 mm / 0.02″). */
 export const PECK_CLEARANCE = 0.5
@@ -150,12 +156,15 @@ const CLASSES: readonly MoveRoleClass[] = ['cutting', 'entry', 'nonCutting']
  * rapids are `drill`, so cutting). The position before the first move is unknown, so the first
  * move (the horizontal rapid at clearance height) is not counted. Time
  * (plan-v0.1.md#time-estimate): with `maxFeedRate` and `planner` GRBL's planner model from rest
- * to rest (DF220 A7), each block's time in its move's class; else no acceleration.
+ * to rest (DF220 A7), each block's time in its move's class, and the seconds the moves wait for
+ * their lines over `serial`, GRBL's default link unless given (`starvedSeconds`, DF1043: each move
+ * one line, its bytes as the post would write it); else no acceleration.
  */
 export function toolpathStats(
   passes: readonly Pass[],
   maxFeedRate?: Vec3,
   planner?: PlannerSettings,
+  serial: SerialLink = DEFAULT_SERIAL,
 ): ToolpathStats {
   let cut = 0
   let rapid = 0
@@ -168,7 +177,8 @@ export function toolpathStats(
   const timer =
     maxFeedRate === undefined || planner === undefined
       ? undefined
-      : new PlannerTimer(maxFeedRate, planner, CLASSES.length)
+      : new PlannerTimer(maxFeedRate, planner, CLASSES.length, serial)
+  const bytes = new LineBytes()
   let pos: Vec3 | undefined
   const visit = (m: Move): void => {
     if (m.kind === 'drill') {
@@ -187,17 +197,24 @@ export function toolpathStats(
         byClass[k].seconds += t
       } else {
         const tag = CLASSES.indexOf(k)
+        const feed = m.kind === 'rapid' ? undefined : m.feed
+        timer.send(bytes.move(m.to, feed, m.kind === 'arc' ? { from: pos, ...m } : undefined))
         if (m.kind === 'arc') timer.arc(pos, m.to, m.center, m.cw, m.feed, tag)
-        else timer.line(pos, m.to, m.kind === 'rapid' ? undefined : m.feed, tag)
+        else timer.line(pos, m.to, feed, tag)
       }
     }
     pos = m.to
   }
   for (const p of passes) for (const m of p.moves) visit(m)
-  if (timer !== undefined) {
-    timer.stop()
-    CLASSES.forEach((k, i) => (byClass[k].seconds = timer.seconds[i]!))
-    seconds = timer.total
+  if (timer === undefined)
+    return { cutLength: cut, rapidLength: rapid, estimatedSeconds: seconds, byClass }
+  timer.stop()
+  CLASSES.forEach((k, i) => (byClass[k].seconds = timer.seconds[i]!))
+  return {
+    cutLength: cut,
+    rapidLength: rapid,
+    estimatedSeconds: timer.total,
+    byClass,
+    starvedSeconds: timer.totalStarved,
   }
-  return { cutLength: cut, rapidLength: rapid, estimatedSeconds: seconds, byClass }
 }

@@ -21,6 +21,7 @@ describe('toolpathInfo', () => {
     expect(i.cutLength).toBe(tp.stats.cutLength)
     expect(i.rapidLength).toBe(tp.stats.rapidLength)
     expect(i.seconds).toBe(tp.stats.estimatedSeconds)
+    expect(i.starvedSeconds).toBe(tp.stats.starvedSeconds)
     // stepdown 0.5 to a depth of 1: two levels
     expect(i.levels).toBe(2)
     const moves = tp.passes.flatMap((p) => p.moves).flatMap((m) => (m.kind === 'drill' ? [] : [m]))
@@ -48,6 +49,8 @@ describe('toolpathInfo', () => {
     const walls = toolpathInfo(tagged, 'walls')
     if (rest.length > 0) expect(walls!.cutLength).toBeGreaterThan(0)
     expect(toolpathInfo(tagged, 'drill')).toBeUndefined()
+    // DF1043: the serial wait is the whole toolpath's only
+    if (rest.length > 0) expect(clear.starvedSeconds).toBeUndefined()
     // the shares add up to the toolpath's time
     expect(clear.seconds + (walls?.seconds ?? 0)).toBeCloseTo(tp.stats.estimatedSeconds, 6)
   })

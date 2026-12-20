@@ -101,6 +101,10 @@ export const ToolpathStatsSchema = z.object({
     entry: ClassAmountSchema,
     nonCutting: ClassAmountSchema,
   }),
+  starvedSeconds: z
+    .number()
+    .exactOptional()
+    .describe('Seconds waiting for lines over a 115200-baud serial link (DF1043)'),
 })
 
 const PassEngagementSchema = z

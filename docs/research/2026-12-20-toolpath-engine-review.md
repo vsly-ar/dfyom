@@ -1,6 +1,6 @@
 # Toolpath generation: where we stand, gaps, ranked next steps
 
-Status: research note (2026-12-20, read-only on code and plans) · For: stage 2 "Toolpath engine" ([next.md](../plans/next.md)) · Machine in view: 3020 Nova, GRBL 1.1f over USB at 115200, 700 W spindle with little torque at low rpm, 6063 and wood. The user's planner values in the clamp fixture: 150/150/100 mm/s², `$11` 0.01, `$12` 0.002, max 3000 mm/min (`src/core/toolpath/testing/clamp-slope.ts:77-78`).
+Status: draft (research note, 2026-12-20, read-only on code and plans) · For: stage 2 "Toolpath engine" ([next.md](../plans/next.md)) · Machine in view: 3020 Nova, GRBL 1.1f over USB at 115200, 700 W spindle with little torque at low rpm, 6063 and wood. The user's planner values in the clamp fixture: 150/150/100 mm/s², `$11` 0.01, `$12` 0.002, max 3000 mm/min (`src/core/toolpath/testing/clamp-slope.ts:77-78`).
 
 ## 1. What the engine does today (short)
 
@@ -99,6 +99,7 @@ Ranked by the real-cut gain (time, finish, tool safety) per unit of effort.
   - Ask for the journal or `$$` from the 40_clamp run.
   - Compare per-operation pace against `PlannerTimer` for the same program.
   - Record the result in a research note.
+- **Outcome (DF1041, 2026-12-20):** the `$$` values (150/150/100 mm/s², `$11` 0.01 mm) are the controller's own, and the completed Bottom run took 0.9 % longer than its estimate. The clamp's aluminium feeds leave acceleration untested, so the rankings above are not calibrated yet (DF1050). [Note](2026-12-20-time-model-vs-real-run.md).
 
 ### F6. Keep moving through link/cut junctions and reversals in adaptive
 
@@ -124,6 +125,7 @@ Ranked by the real-cut gain (time, finish, tool safety) per unit of effort.
   - Add a bytes-per-second limit to `PlannerTimer`: the baud rate, the line's bytes and character counting.
   - Report "starved" seconds per operation.
   - Where it matters, coarsen the adaptive fit tolerance in proportion to the feed.
+- **Outcome (DF1043, 2026-12-20):** built and measured; the premise does not hold. The 15-block look-ahead already holds 0.07 mm lines to about 400 per second at 400 mm/s² (each block must be able to stop at the buffer's end), and adaptive's short lines sit between arcs. No golden operation waits more than 0.5 s, the adaptive pockets at 3000–5000 mm/min under 0.1 s, so the fit tolerance stays. Model and numbers: [grbl.md § Serial throughput](../architecture/grbl.md#serial-throughput-df1043).
 
 ### F8. Trim air at cutting feed in open adaptive and other passes
 

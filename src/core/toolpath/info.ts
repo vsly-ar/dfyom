@@ -17,6 +17,11 @@ export interface ToolpathInfo {
   readonly rapidLength: number
   /** Estimated time (s): the toolpath's, a pass type's share of it (`passSeconds`). */
   readonly seconds: number
+  /**
+   * DF1043: seconds the moves wait for their lines over the serial link (`stats.starvedSeconds`),
+   * for the whole toolpath only (the stats are not split by pass); undefined otherwise.
+   */
+  readonly starvedSeconds: number | undefined
   /** Distinct Z levels of the cutting moves (`cut` at constant Z). */
   readonly levels: number
   /** Fed entries straight down (`plunge`) and fed down while moving (`ramp`, helices). */
@@ -84,6 +89,7 @@ export function toolpathInfo(tp: Toolpath, passType?: string): ToolpathInfo | un
     cutLength: lengths.cutLength,
     rapidLength: lengths.rapidLength,
     seconds,
+    starvedSeconds: passes.length === tp.passes.length ? tp.stats.starvedSeconds : undefined,
     levels: zs.size,
     plunges,
     ramps,
