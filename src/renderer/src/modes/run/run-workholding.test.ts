@@ -5,10 +5,12 @@
 import { describe, expect, it } from 'vitest'
 import { libraryInput, machineValues } from '../../../../core/library/library.fixture'
 import { loadPlanDTO } from '../../../../core/plan/plan'
-import { planSetup } from '../../../../core/plan/plan.fixture'
+import { addRoughPass, flat6, planSetup } from '../../../../core/plan/plan.fixture'
+import { programToolOrder } from '../../../../core/plan/program-tools'
 import { setupWorkholding } from '../../../../core/plan/workholding/setup'
 import { closedStatus, type RunStatus } from '../../../../core/run/service'
 import { shiftOverlay, workholdingOverlay } from '../plan/workholding-scene'
+import { planRunInfo } from './plan-info'
 import {
   guardTool,
   runHolderGhost,
@@ -127,6 +129,33 @@ describe('guardTool and the holder ghost (Q189)', () => {
     expect(ghost.parts[2]!.zTo - ghost.parts[2]!.zFrom).toBeCloseTo(15.6, 6)
     // no position (not homed): none
     expect(runHolderGhost(first, null, () => '')).toBeUndefined()
+  })
+
+  it('DF972: a roughing pass’s own tool is numbered as in the program', async () => {
+    const { s, loaded, setup } = await plan()
+    const planId = loaded.dto.id
+    const pocket = setup.operations.find((o) => o.designOperationIds[0]!.startsWith('pocket'))!
+    const before = programToolOrder(loaded.dto, setup.id)
+    const pass = await addRoughPass(s, planId, [pocket.id])
+    const tool = (
+      (await s.run('library.tool.add', {
+        values: libraryInput({ ...flat6(), name: 'Rougher' }),
+      })) as { id: string }
+    ).id
+    await s.run('plan.operation.update', {
+      planId,
+      planOperationId: pocket.id,
+      passes: [{ id: pass, tool }],
+    })
+    const now = loadPlanDTO(s.plan(planId), 'mm', 'test').unwrap()
+    const order = programToolOrder(now.dto, setup.id)
+    expect(order).toHaveLength(before.length + 1)
+    const n = order.findIndex((id) => now.tools.get(id)!.name === 'Rougher') + 1
+    expect(n).toBeGreaterThan(1)
+    expect(guardTool(now, now.setups[0]!, n)).toMatchObject({ n, tool: { name: 'Rougher' } })
+    // the pocket's own tool comes after it
+    expect(guardTool(now, now.setups[0]!, n + 1)!.tool).toBe(now.tools.get(pocket.tool!))
+    expect(planRunInfo(now.dto, setup.id).tools).toContain('Rougher')
   })
 
   it('no holder on the machine: no ghost (the tool marker alone)', async () => {

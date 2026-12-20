@@ -5,9 +5,9 @@
 // the tool-change dialog, never while typing in its fields. Hardening DF634 (UX audit 2026-12-12
 // M8): at 1280 × 800 the jog step row (its Custom field) fits the dialog's jog column; DF673:
 // Shift and Space jog Z with the focus on the dialog; DF674: Enter does not continue while Z is
-// not set for the new tool; with
-// DFYOM_SHOTS=<dir> the dialog goes to <dir>/toolchange-dialog-{light,dark}.png. Windows stay
-// hidden (fixture).
+// not set for the new tool; DF972: the inspector's Tools group lists both tools; with
+// DFYOM_SHOTS=<dir> both go to <dir>/{toolchange-dialog,run-tools-{closed,open,marked}}-{light,dark}.png.
+// Windows stay hidden (fixture).
 // Docs: docs/architecture/grbl.md#tool-change-position-hardening-df166
 import { mkdtemp, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -158,12 +158,31 @@ test('run: a tool change waits at the machine tool-change Z and says so (DF169) 
     await expect(machine.getByText('Idle')).toBeVisible()
     await jogToStart(page)
     await zeroXyz(page)
+    // DF972: the setup's tools, closed with their number, then each with the program's stickout
+    const tools = inspector.getByRole('region', { name: 'Tools' })
+    const toggle = tools.getByRole('button', { name: /^Tools/ })
+    await expect(toggle).toHaveText(/^Tools\s*· 2$/)
+    await expect(tools.getByRole('listitem')).toHaveCount(0)
+    await tools.scrollIntoViewIfNeeded()
+    await shot(page, 'run-tools-closed')
+    await toggle.click()
+    await expect(tools.getByRole('listitem')).toHaveText([
+      /^T1\s*Flat 6\s*Ø6 mm · stickout 21 mm$/,
+      /^T2\s*Chamfer 6\s*Ø6 mm · stickout 9 mm$/,
+    ])
+    await tools.scrollIntoViewIfNeeded()
+    await shot(page, 'run-tools-open')
     await inspector.getByRole('button', { name: 'Start run' }).click()
     await chooseCut(page)
     const preflight = page.getByRole('dialog', { name: 'Start run?' })
     // DF945: how far to set the first tool out: the flutes' 20 mm + 1
     await expect(preflight.locator('[data-first-stickout]')).toHaveText(/stickout 21 mm$/)
     await preflight.getByRole('button', { name: 'Start simulation' }).click()
+    // DF972: the tool in the spindle is marked while it cuts
+    const marked = page.locator('[data-run-tools] li[aria-current]')
+    await expect(marked).toHaveText(/^T1\s*Flat 6\s*In spindle/, { timeout: 30_000 })
+    await marked.scrollIntoViewIfNeeded()
+    await shot(page, 'run-tools-marked')
 
     const change = page.getByRole('dialog', { name: /^Tool change \d+$/ })
     await expect(change).toBeVisible({ timeout: 120_000 })
@@ -172,6 +191,9 @@ test('run: a tool change waits at the machine tool-change Z and says so (DF169) 
     await expect(page.locator('[data-expected-tool]')).toContainText(
       'Chamfer 6 (T2) · stickout 9 mm',
     )
+    // DF972: while the change waits no listed tool is marked as in the spindle
+    await expect(page.locator('[data-run-tools] li')).toHaveCount(2)
+    await expect(marked).toHaveCount(0)
     // DF206: the last card says where it waits and that Continue goes back down (DF635: as facts)
     await expect(change.getByRole('list', { name: 'Steps' })).toContainText(
       'Continue · spindle on, down from machine Z −5.000 mm',

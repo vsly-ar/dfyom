@@ -12,6 +12,7 @@ import { unmilledTest } from '../../../../core/plan/passes/laser'
 import type { Region2dPort } from '../../../../core/geometry/2d/port'
 import { overridesOf } from '../../../../core/plan/evaluate'
 import { focusCountsFrom } from '../../../../core/plan/laser-marks'
+import { programToolOrder } from '../../../../core/plan/program-tools'
 import { toolStickout } from '../../../../core/plan/stickout'
 import { pickPreset } from '../../../../core/plan/feeds'
 import type { LoadedPlan } from '../../../../core/plan/plan'
@@ -105,26 +106,22 @@ export function guardTool(
   port?: Region2dPort,
   units: UnitSystem = 'mm',
 ): GuardTool | undefined {
-  // the first operation of each tool, by first use; a copy that does not load keeps its number
-  const firsts: { op: SetupDTO['operations'][number]; tool: Tool | undefined }[] = []
-  const seen = new Set<string>()
-  // DF137: already-cut operations are not in the program, so they number no tool
-  const isCut = unmilledTest(plan.dto)
-  for (const op of setup.operations) {
-    if (op.tool === undefined || seen.has(op.tool) || isCut(op)) continue
-    seen.add(op.tool)
-    firsts.push({ op, tool: plan.tools.get(op.tool) })
-  }
-  const index = n !== undefined && n >= 1 && n <= firsts.length ? n - 1 : 0
-  const hit = firsts[index]
-  if (hit?.tool === undefined) return undefined
-  const holder = resolveHolder(hit.tool, plan.machine).mapOr(undefined, holderSizes)
-  const rpm = plannedRpm(plan, hit.op, hit.tool)
-  const planned = toolStickout(plan, hit.op.tool!, port)
-  const exact = planned.mapOr(false, (s) => focusCountsFrom(plan, hit.op.tool!, s.stickout, port))
+  // DF972: the program's own numbering; a copy that does not load keeps its number
+  const order = programToolOrder(plan.dto, setup.id)
+  const index = n !== undefined && n >= 1 && n <= order.length ? n - 1 : 0
+  const toolId = order[index]
+  const tool = toolId === undefined ? undefined : plan.tools.get(toolId)
+  if (toolId === undefined || tool === undefined) return undefined
+  // (a pass's own tool has no operation of its own here, so no planned speed)
+  const unmilled = unmilledTest(plan.dto)
+  const op = setup.operations.find((o) => o.tool === toolId && !unmilled(o))
+  const holder = resolveHolder(tool, plan.machine).mapOr(undefined, holderSizes)
+  const rpm = op === undefined ? undefined : plannedRpm(plan, op, tool)
+  const planned = toolStickout(plan, toolId, port)
+  const exact = planned.mapOr(false, (s) => focusCountsFrom(plan, toolId, s.stickout, port))
   return {
     n: index + 1,
-    tool: hit.tool,
+    tool,
     stickout: planned.mapOr(0, (s) => s.stickout),
     ...(exact ? { exact: true as const } : {}),
     ...planned.mapOr<{ stickoutInfo?: string }>({}, (s) => ({

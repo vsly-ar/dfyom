@@ -636,6 +636,7 @@ describe('Run mode', () => {
     // DF228 RL8: Machine settings is a dock tab
     expect(inspector.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual([
       'Run',
+      'Tools· 4',
       'Overrides',
     ])
     expect(inspector.getByRole('region', { name: 'Reset (immediate)' })).toBeInTheDocument()

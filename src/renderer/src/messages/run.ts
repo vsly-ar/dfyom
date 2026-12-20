@@ -1,5 +1,6 @@
 // User-facing strings of run mode (task 3.12; English only in v0.1, whole sentences as functions).
 // Doc: docs/conventions/ui.md#run-mode-safety-ui, #internationalization
+import { formatNumber } from '../../../core/post/grbl/format'
 import type { UnitSystem } from '../../../core/project/document'
 import type { MoveRole } from '../../../core/toolpath/model'
 import type { HelpTip } from '../ui/info/help-tip'
@@ -122,6 +123,10 @@ export const runTips = {
   position: {
     what: 'Work ([[work-coordinates|G54]]) and machine ([[machine-coordinates|G53]]) position; =0 sets an axis’s work zero, →0 goes to it.',
     more: RUN_ARTICLES.position,
+  },
+  toolList: {
+    what: 'The setup’s tools in the order the program first uses them, with the stickout to set. Exact: no longer, no shorter; the laser’s focus counts from the tip.',
+    more: RUN_ARTICLES.stickout,
   },
   overrides: {
     what: 'Scale the running program’s feed, spindle speed and rapids without changing it, until reset or the program ends.',
@@ -1722,6 +1727,15 @@ export const runMessages = {
     /** The tool-change dialog of a lead-in. */
     waitNote:
       'This is the start’s tool wait: check the bit is intact and tight, set Z zero, then continue. The spindle starts and the machine moves to the start line after it.',
+  },
+
+  /** DF972: the tools of the chosen setup (docs/modes/run-layout.md#tools-of-the-setup-df972). */
+  toolList: {
+    title: 'Tools',
+    /** "Ø6 mm", `Ø0.125"`: the decimals of the program's header. */
+    diameter: (mm: number, units: UnitSystem) =>
+      units === 'mm' ? `Ø${formatNumber(mm, 3)} mm` : `Ø${formatNumber(mm / 25.4, 4)}"`,
+    inSpindle: 'In spindle',
   },
 
   /** Feed, spindle and rapid overrides (docs/modes/run-machine.md#overrides-m6). */
