@@ -67,7 +67,7 @@ describe('the head-change dialog', () => {
     const second = await screen.findByRole('dialog', { name: 'Head change 2: spindle' })
     expect(within(second).getByRole('checkbox', { name: 'Laser power off' })).not.toBeChecked()
     expect(within(second).getByRole('button', { name: 'Continue with spindle' })).toBeDisabled()
-    await t.user.click(within(second).getByRole('button', { name: 'Close (stay paused)' }))
+    await t.user.click(within(second).getByRole('button', { name: 'Minimize' }))
     expect(screen.queryByRole('dialog')).toBeNull()
     await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
     const inspector = screen.getByRole('complementary', { name: 'Inspector' })

@@ -46,6 +46,8 @@ export const SHORTCUTS: readonly { group: keyof typeof m.groups; items: [string,
     items: [
       [`${shortcutLabel('1')} ${shortcutLabel('2')} ${shortcutLabel('3')}`, m.what.modes],
       ['F6', m.what.regions],
+      // DF990: the focus in a dialog, the Jog window or a minimized panel
+      [`${alt}← ${alt}→ ${alt}↑ ${alt}↓`, m.what.moveDialog],
       ['?', m.what.list],
     ],
   },

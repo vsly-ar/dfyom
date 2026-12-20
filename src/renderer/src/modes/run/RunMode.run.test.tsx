@@ -342,7 +342,7 @@ describe('Run mode', () => {
     await expectNoAxeViolations()
   })
 
-  it('tool change: dialog with steps, Close to the inspector, Continue names the wait', async () => {
+  it('tool change: dialog with steps, Minimize, Continue names the wait', async () => {
     const t = await renderRun()
     await connectAndHome(t)
     t.machine.push({
@@ -382,14 +382,9 @@ describe('Run mode', () => {
     expect(cards[3]).toHaveTextContent('Z not set for this tool · set Z zero or probe Z')
     const controls = within(dialog).getByRole('region', { name: 'Jog and Z zero' })
     expect(within(controls).getByRole('button', { name: 'Jog Z+' })).toBeEnabled()
-    // DF206: Close is an outlined button, not a text link
-    expect(within(dialog).getByRole('button', { name: 'Close (stay paused)' })).toHaveAttribute(
-      'data-variant',
-      'default',
-    )
     expect(within(machineGroup()!).getByText('Tool change')).toHaveAttribute('data-state', 'action')
     await expectNoAxeViolations()
-    await t.user.click(within(dialog).getByRole('button', { name: 'Close (stay paused)' }))
+    await t.user.click(within(dialog).getByRole('button', { name: 'Minimize' }))
     expect(screen.queryByRole('dialog', { name: 'Tool change 2' })).toBeNull()
     // DF210: the badge brings it back, switching to Run mode from another mode
     t.shell.ui.getState().setMode('design')
@@ -398,7 +393,7 @@ describe('Run mode', () => {
     )
     expect(t.shell.ui.getState().mode).toBe('run')
     const back = await screen.findByRole('dialog', { name: 'Tool change 2' })
-    await t.user.click(within(back).getByRole('button', { name: 'Close (stay paused)' }))
+    await t.user.click(within(back).getByRole('button', { name: 'Minimize' }))
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Tool change 2' })).toBeNull())
 
     await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
@@ -413,7 +408,7 @@ describe('Run mode', () => {
     // DF674: Z set (the work zero's Z moved), the dialog shown again: focused on itself; Enter
     // continues, but only once the dialog has been open PRIMARY_KEY_ARM_MS
     t.machine.push({ state: 'Idle', workZero: [0, 0, -3] })
-    await t.user.click(within(again).getByRole('button', { name: 'Close (stay paused)' }))
+    await t.user.click(within(again).getByRole('button', { name: 'Minimize' }))
     await t.user.click(within(inspector).getByRole('button', { name: 'Show instructions' }))
     const set = screen.getByRole('dialog', { name: 'Tool change 2' })
     await waitFor(() => expect(set).toHaveFocus())
@@ -1049,8 +1044,8 @@ describe('Run mode', () => {
     )
     expect(t.callsOf('run.job.start')).toHaveLength(1)
 
-    // Later puts it off to the inspector; Show instructions brings it back
-    await t.user.click(within(prompt).getByRole('button', { name: 'Close (start later)' }))
+    // Minimize puts it off; Show instructions brings it back
+    await t.user.click(within(prompt).getByRole('button', { name: 'Minimize' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     await t.user.click(within(inspector).getByRole('button', { name: 'Show instructions' }))
     const again = await screen.findByRole('dialog', { name: 'Setup change: setup 2, Top' })
@@ -1249,7 +1244,7 @@ describe('Run mode', () => {
     t.machine.push({ state: 'Run', ...t.machine.job('streaming') })
     t.machine.push({ state: 'Idle', ...t.machine.job('done') })
     const prompt = await screen.findByRole('dialog', { name: 'Setup change: setup 2, Top' })
-    await t.user.click(within(prompt).getByRole('button', { name: 'Close (start later)' }))
+    await t.user.click(within(prompt).getByRole('button', { name: 'Minimize' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     t.shell.ui.getState().setMode('plan')
     await t.user.click(

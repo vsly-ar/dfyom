@@ -1,0 +1,50 @@
+/* The small panel of a minimized dialog (DF989). Doc: docs/modes/run.md#a-minimized-wait-df989 */
+.panel {
+  position: fixed;
+  /* over the window's content, under dialogs and the jog overlay */
+  z-index: calc(var(--z-dialog) - 1);
+  inset-block-start: 6rem;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: min(22rem, calc(100% - 2 * var(--space-4)));
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-raised);
+  color: var(--text);
+  box-shadow: var(--shadow-3);
+  cursor: move;
+  user-select: none;
+  touch-action: none;
+  animation: minimized-in var(--motion-slow) var(--ease-emphasized);
+}
+
+.text {
+  display: grid;
+  min-width: 0;
+}
+
+.title,
+.detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.title {
+  font-weight: var(--weight-bold);
+}
+
+.detail {
+  color: var(--text-muted);
+}
+
+@keyframes minimized-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -6px);
+  }
+}

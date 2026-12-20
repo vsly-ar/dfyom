@@ -13,7 +13,7 @@ import type { ProjectDoc } from '../../../../core/project/document'
 import { runMessages } from '../../messages/run'
 import { useUi } from '../../shell/ShellContext'
 import { useHotkey } from '../../shell/app-hotkeys'
-import { FloatingPanel, FloatingPanelTitle, Icon, IconButton } from '../../ui'
+import { FloatingPanel, FloatingPanelTitle, Icon, IconButton, MOVE_HANDLE } from '../../ui'
 import { Dro } from './Dro'
 import { JogPad, useJogControls } from './JogPad'
 import { isConnected, runGates } from './machine-state'
@@ -44,6 +44,7 @@ export function JogOverlay({ doc }: { doc: ProjectDoc | undefined }): React.JSX.
       open={open}
       onOpenChange={setOpen}
       className={styles['jogOverlay']}
+      remember="jog"
       onEscapeKeyDown={(e) => {
         // Escape stops the jog (the jog keys' listener); a second one closes
         if (jogging) e.preventDefault()
@@ -95,7 +96,7 @@ function OverlayBody({
   return (
     <div ref={body} className={styles['jogOverlayBody']}>
       {outsideRun ? <GuardSync /> : null}
-      <div className={styles['jogOverlayHead']}>
+      <div className={styles['jogOverlayHead']} {...MOVE_HANDLE}>
         <FloatingPanelTitle className={styles['jogOverlayTitle']}>{m.title}</FloatingPanelTitle>
         <IconButton
           label={m.close}

@@ -180,6 +180,27 @@ describe('plan status', () => {
       })
     }
 
+  it('DF991: a draft is finalized in one undo step, as through settled design', async () => {
+    const direct = await planIn('draft')
+    const steps = await planIn('settledDesign')
+    const design = direct.s.plan(direct.planId).design
+    await expectUndoRedo(direct.s, 'plan.status.set', {
+      planId: direct.planId,
+      status: 'finalized',
+    })
+    await steps.s.run('plan.status.set', { planId: steps.planId, status: 'finalized' })
+    // the design frozen as settling freezes it, read-only, and back to settled design only
+    expect(direct.s.plan(direct.planId)).toEqual(steps.s.plan(steps.planId))
+    expect(direct.s.plan(direct.planId).design).toEqual(design)
+    await direct.s.failWith('plan.rebuild', { planId: direct.planId }, 'plan.status')
+    await direct.s.failWith(
+      'plan.status.set',
+      { planId: direct.planId, status: 'draft' },
+      'plan.status',
+    )
+    await direct.s.run('plan.status.set', { planId: direct.planId, status: 'settledDesign' })
+  })
+
   it('archive stores the previous status; un-archive restores it and clears the field', async () => {
     const { s, planId } = await planIn('inUse')
     await expectUndoRedo(s, 'plan.status.set', { planId, status: 'archived' })

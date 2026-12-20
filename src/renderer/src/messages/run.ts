@@ -294,6 +294,14 @@ const DOING: Record<MoveRole, readonly [string, string]> = {
 }
 
 export const runMessages = {
+  /** DF989: a minimized wait; the lines are the Minimize button's tooltip. */
+  waitPanel: {
+    minimize: 'Minimize',
+    staysPaused: 'The run stays paused',
+    startLater: 'The setup starts later',
+    /** A test fire ends with its dialog: the beam is never on without it. */
+    endsRun: 'Stops the run: the laser fires',
+  },
   state: {
     offline: 'Not connected',
     connecting: 'Connecting…',
@@ -2976,7 +2984,6 @@ export const runMessages = {
     zUnset: 'Z not set for this tool · set Z zero or probe Z',
     setZ: 'Set Z zero here',
     continue: 'Continue',
-    later: 'Close (stay paused)',
     /** DF206: the left column's regions. */
     controls: 'Jog and Z zero',
     steps: 'Steps',
@@ -3229,8 +3236,6 @@ export const runMessages = {
       backToChange: (n: number) => `Back to the setup change (start setup ${n})`,
       setupFor: (n: number, name: string) => `Setup ${n}, ${name}`,
     },
-    /** Like the pauses' "Close (stay paused)" (DF46): says what closing does (DF48). */
-    later: 'Close (start later)',
     announce: (n: number, name: string) =>
       `Setup ${n - 1} done. Setup change to setup ${n}, ${name}: check the stock and set the work zero.`,
   },
@@ -3437,9 +3442,8 @@ export const runMessages = {
     title: (n: number) => `Program pause ${n}`,
     description: (message: string) => `The program paused the run: ${message}`,
     details:
-      'Program pause (M0) in the gCode. Continue runs the next line; Close keeps the run paused, and the Run inspector shows it.',
+      'Program pause (M0) in the gCode. Continue runs the next line; Minimize keeps the run paused.',
     continue: 'Continue',
-    later: 'Close (stay paused)',
     announce: (message: string) => `Program paused: ${message}`,
   },
 

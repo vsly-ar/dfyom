@@ -19,6 +19,8 @@ export { Checkbox, type CheckboxProps, type CheckedState } from './Checkbox/Chec
 export { ConfirmDialog, type ConfirmDialogProps } from './ConfirmDialog/ConfirmDialog'
 export { Dialog, DialogClose, DialogTagProvider, type DialogProps } from './Dialog/Dialog'
 export { FloatingPanel, FloatingPanelTitle, type FloatingPanelProps } from './Dialog/FloatingPanel'
+export { focusMinimized, MinimizedPanel, type MinimizedPanelProps } from './Dialog/MinimizedPanel'
+export { MOVE_HANDLE } from './Dialog/movable'
 export { dialogTookKey } from './Dialog/primary-key'
 export { EmptyState, type EmptyStateProps } from './EmptyState/EmptyState'
 export { ErrorMessage, errorDetails, type ErrorMessageProps } from './ErrorMessage/ErrorMessage'

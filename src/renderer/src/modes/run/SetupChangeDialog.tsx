@@ -3,7 +3,7 @@
 // steps (turn and clamp the stock, set the work zero at the front-left corner of the new top or
 // where the setup moved it, DF78 N7; start), the zero to set and the part corner it is (M7), jog
 // and work-zero controls inside, "Start setup n" as the only primary action and the run dialogs'
-// Stop. It never continues by itself; "Close (start later)" puts it off to the inspector. A setup
+// Stop. It never continues by itself; Minimize (DF989) puts it off to a small panel. A setup
 // with alignment points aligns in the docked Run panel (AlignmentPanel, Q107 assumed): the prompt
 // says so with "Align in the Run panel" and keeps "Start setup n" disabled until it is confirmed.
 // DF206/DF207: laid out like the tool-change dialog (controls left, step cards right); the stock's
@@ -41,10 +41,11 @@ import { runMessages, runTip, topPlaceText, type SetupZero } from '../../message
 import { stickoutMessages, stickoutValue } from '../../messages/stickout'
 import { scratchDepth } from '../../../../core/run/scratch-outline'
 import { setupChangeWords } from './setup-change'
-import { Icon, Button, Dialog, Info } from '../../ui'
+import { Icon, Button, Dialog, focusMinimized, Info } from '../../ui'
+import { MinimizedWait, minimizeTo } from './MinimizedWait'
 import { LaserSafetyList, ModuleOffRow, useLaserSafety } from './LaserHead'
 import { JogPad, useJogControls } from './JogPad'
-import { formatLength, hhmm, runGates, spotText, topPlace } from './machine-state'
+import { activeJob, formatLength, hhmm, runGates, spotText, topPlace } from './machine-state'
 import {
   planRunInfo,
   setupChangeTools,
@@ -254,16 +255,19 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
     scratched !== undefined && scratched.setupId === info.setup.id
       ? m.scratch.scratched(hhmm(scratched.at))
       : undefined
-  return (
+  const title = m.title(n, info.setup.name)
+  const dialog = (
     <Dialog
       open={open}
       size="xl"
+      minimize={minimizeTo(() => a.setSetupChangeOpen(false), runMessages.waitPanel.startLater)}
+      onCloseAutoFocus={focusMinimized}
       // DF674: opens by itself between setups: Enter starts, armed a moment after it opened;
       // DF673: focused on itself (not the jog step), so Space jogs Z+
       primaryKey="armed"
       initialFocus="dialog"
       onOpenChange={(o) => a.setSetupChangeOpen(o)}
-      title={m.title(n, info.setup.name)}
+      title={title}
       description={m.description(
         n,
         up,
@@ -272,8 +276,6 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
       about={{ label: m.info, more: { article: 'plan-setups' } }}
       footer={
         <RunDialogFooter>
-          {/* DF206: outlined, so Start never reads as the way out */}
-          <Button onClick={() => a.setSetupChangeOpen(false)}>{m.later}</Button>
           <Button
             variant="primary"
             icon={<Icon name="run" />}
@@ -509,6 +511,15 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
         />
       </ChangeLayout>
     </Dialog>
+  )
+  // minimized: not while another job runs (the scratch outline, SO5); it comes back after it
+  return (
+    <>
+      {open || activeJob(status) !== undefined ? null : (
+        <MinimizedWait title={title} onOpen={() => a.setSetupChangeOpen(true)} />
+      )}
+      {dialog}
+    </>
   )
 }
 

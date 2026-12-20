@@ -5,12 +5,13 @@
 // focused first and no key confirms (Apple HIG: a destructive action is never the default).
 // Doc: docs/conventions/ui.md#confirmations (decision 11), #keyboard-and-focus
 import { AlertDialog } from 'radix-ui'
-import { useRef, type ReactElement, type ReactNode } from 'react'
+import { useCallback, useRef, type ReactElement, type ReactNode } from 'react'
 import { Button } from '../Button/Button'
 import { DialogHead, useOpenState } from '../Dialog/Dialog'
 import styles from '../Dialog/Dialog.module.css'
 import { useFocusMoveGuard } from '../Dialog/focus-guard'
 import { useModalStack } from '../Dialog/modal-stack'
+import { MOVE_HANDLE, useMovable } from '../Dialog/movable'
 import { InDialogContext } from '../Dialog/in-dialog'
 import { MODAL_ATTR } from '../ApplyButton/ApplyScope'
 import { focusDialog } from '../Dialog/Dialog'
@@ -62,6 +63,15 @@ export function ConfirmDialog({
   const container = usePortalContainer()
   const [isOpen, setOpen] = useOpenState(open, defaultOpen, onOpenChange)
   const content = useRef<HTMLDivElement>(null)
+  const movable = useMovable()
+  const moveRef = movable.attach
+  const setContent = useCallback(
+    (el: HTMLDivElement | null) => {
+      content.current = el
+      moveRef(el)
+    },
+    [moveRef],
+  )
   const confirm = useRef<HTMLButtonElement>(null)
   useModalStack(isOpen, content, () => setOpen(false))
   const focusGuard = useFocusMoveGuard()
@@ -71,26 +81,28 @@ export function ConfirmDialog({
       <AlertDialog.Portal container={container}>
         <AlertDialog.Overlay className={styles['overlay']} />
         <AlertDialog.Content
-          ref={content}
+          ref={setContent}
+          onPointerDown={movable.onPointerDown}
           className={styles['content']}
           {...focusGuard}
           data-size="sm"
           {...{ [MODAL_ATTR]: '' }}
-          {...(enterKey
-            ? {
-                // DF674: Enter confirms, so no button holds the focus (Space presses nothing)
-                onOpenAutoFocus: focusDialog,
-                onKeyDown: (e: React.KeyboardEvent) =>
-                  onDialogPrimaryKey(e.nativeEvent, content.current, () =>
-                    enabledButton(confirm.current),
-                  ),
-              }
-            : {})}
+          // DF674: Enter confirms, so no button holds the focus (Space presses nothing)
+          {...(enterKey ? { onOpenAutoFocus: focusDialog } : {})}
+          onKeyDown={(e) => {
+            movable.onKeyDown(e)
+            if (enterKey)
+              onDialogPrimaryKey(e.nativeEvent, content.current, () =>
+                enabledButton(confirm.current),
+              )
+          }}
         >
           <InDialogContext.Provider value={true}>
-            <DialogHead
-              title={<AlertDialog.Title className={styles['title']}>{title}</AlertDialog.Title>}
-            />
+            <div className={styles['handle']} {...MOVE_HANDLE}>
+              <DialogHead
+                title={<AlertDialog.Title className={styles['title']}>{title}</AlertDialog.Title>}
+              />
+            </div>
             {/* DF392: only the description and the extra scroll, between the title and the footer */}
             <div className={styles['scroll']} data-dialog-scroll="">
               <AlertDialog.Description className={styles['body']}>

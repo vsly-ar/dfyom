@@ -210,7 +210,7 @@ describe('the Offset test', () => {
     await expectNoAxeViolations(back)
   })
 
-  it.each(['Close (stay paused)', 'Escape'])('%s while it fires ends the run', async (how) => {
+  it.each(['Minimize', 'Escape'])('%s while it fires ends the run', async (how) => {
     const t = await renderTest()
     const d = await t.dialog()
     await t.tick(d)

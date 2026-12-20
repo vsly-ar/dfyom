@@ -1,6 +1,5 @@
 // Hardening DF143: "Finalize and start" in the real-machine pre-flight: a draft (or settled) plan
-// is finalized through `plan.status.set` (draft → settledDesign → finalized, the plan's own
-// transitions), then the pre-flight continues its checks and starts once they pass; any refusal
+// is finalized through `plan.status.set` (one step, DF991), then the pre-flight continues its checks and starts once they pass; any refusal
 // (the settings check, the soft limits, the check failing) leaves the dialog open with its reason.
 // Doc: docs/modes/run-machine.md#pre-flight-on-a-real-machine
 import { useEffect, useState } from 'react'
@@ -53,14 +52,11 @@ export function useFinalizeAndStart(opts: {
       if (plan === undefined || !offered || phase !== 'idle') return
       setError(undefined)
       setPhase('finalizing')
-      const steps = plan.status === 'draft' ? ['settledDesign', 'finalized'] : ['finalized']
-      for (const status of steps) {
-        const r = await call('plan.status.set', { planId: plan.id, status })
-        if (!r.ok) {
-          setError(r.error)
-          setPhase('idle')
-          return
-        }
+      const r = await call('plan.status.set', { planId: plan.id, status: 'finalized' })
+      if (!r.ok) {
+        setError(r.error)
+        setPhase('idle')
+        return
       }
       setPhase('waiting')
     },

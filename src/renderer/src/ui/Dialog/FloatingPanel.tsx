@@ -9,6 +9,7 @@ import { useRef, type ReactNode } from 'react'
 import { usePortalContainer } from '../UiProvider/UiProvider'
 import { focusDialog } from './Dialog'
 import { InDialogContext } from './in-dialog'
+import { useMovable } from './movable'
 import { JOG_OVERLAY_ATTR } from './modal-stack'
 
 export interface FloatingPanelProps {
@@ -18,6 +19,11 @@ export interface FloatingPanelProps {
   className?: string | undefined
   /** Escape: `preventDefault()` keeps it open (the jog overlay while a jog runs). */
   onEscapeKeyDown?: (event: KeyboardEvent) => void
+  /**
+   * DF990: it moves by its title row (`MOVE_HANDLE`) and opens again where it was left, under this
+   * name, until the window closes.
+   */
+  remember: string
   children: ReactNode
 }
 
@@ -26,15 +32,20 @@ export function FloatingPanel({
   onOpenChange,
   className,
   onEscapeKeyDown,
+  remember,
   children,
 }: FloatingPanelProps): React.JSX.Element {
   const container = usePortalContainer()
+  const { attach, onPointerDown, onKeyDown } = useMovable({ remember, belowToolbar: true })
   // the focus before opening, given back on close (the panel has no trigger)
   const before = useRef<Element | null>(null)
   return (
     <RadixDialog.Root modal={false} open={open} onOpenChange={onOpenChange}>
       <RadixDialog.Portal container={container}>
         <RadixDialog.Content
+          ref={attach}
+          onPointerDown={onPointerDown}
+          onKeyDown={onKeyDown}
           className={className}
           {...{ [JOG_OVERLAY_ATTR]: '' }}
           aria-describedby={undefined}

@@ -633,7 +633,7 @@ describe('Run mode: serial port (docs/modes/run-machine.md#ports-and-the-port-pi
     expect(within(preflight).getByText('Plan status')).toBeInTheDocument()
     expect(within(preflight).getByText('Draft')).toBeInTheDocument()
     // a draft plan does not run on a real machine as it is (said before the click); DF143:
-    // "Finalize and start" finalizes it (draft → settled → finalized), then the checks continue
+    // "Finalize and start" finalizes it (one step, DF991), then the checks continue
     expect(within(preflight).queryByRole('button', { name: 'Start on the machine' })).toBeNull()
     const finalize = within(preflight).getByRole('button', { name: 'Finalize and start' })
     const why = within(preflight).getByText(/A real machine runs only finalized plans/)
@@ -642,7 +642,6 @@ describe('Run mode: serial port (docs/modes/run-machine.md#ports-and-the-port-pi
     await t.user.click(finalize)
     await waitFor(() =>
       expect(t.callsOf('plan.status.set')).toEqual([
-        { planId: expect.any(String), status: 'settledDesign' },
         { planId: expect.any(String), status: 'finalized' },
       ]),
     )

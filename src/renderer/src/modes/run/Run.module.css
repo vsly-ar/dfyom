@@ -4406,6 +4406,10 @@ p.endNote {
 }
 
 .jogOverlayHead {
+  /* DF990: it moves the panel */
+  cursor: move;
+  user-select: none;
+  touch-action: none;
   display: flex;
   align-items: center;
   justify-content: space-between;

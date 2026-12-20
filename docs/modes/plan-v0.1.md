@@ -42,17 +42,19 @@ A part's stock snapshot is replaced in place, its id kept ([design.md](design.md
 
 ### Plan status
 
-| Status          | Meaning                               | Allowed                                                                                    | Next                                 |
-| --------------- | ------------------------------------- | ------------------------------------------------------------------------------------------ | ------------------------------------ |
-| `draft`         | Follows the design                    | Plan edits; **auto-rebuild** on every design change and **auto-update** on library changes | `settledDesign`, `archived`          |
-| `settledDesign` | Design frozen as the snapshot; tuning | Plan edits, snapshot edits, rebuild, library updates                                       | `draft`¹, `finalized`, `archived`    |
-| `finalized`     | Verified, ready to run                | Read-only except status; generate, export, run                                             | `settledDesign`, `inUse`, `archived` |
-| `inUse`         | In production; never steps back       | As `finalized`; change it via `plan.duplicate`                                             | `archived`                           |
-| `archived`      | Retired                               | Read-only; hidden in `plan.list` unless `includeArchived`; no export                       | the status before archiving²         |
+| Status          | Meaning                               | Allowed                                                                                    | Next                                      |
+| --------------- | ------------------------------------- | ------------------------------------------------------------------------------------------ | ----------------------------------------- |
+| `draft`         | Follows the design                    | Plan edits; **auto-rebuild** on every design change and **auto-update** on library changes | `settledDesign`, `finalized`³, `archived` |
+| `settledDesign` | Design frozen as the snapshot; tuning | Plan edits, snapshot edits, rebuild, library updates                                       | `draft`¹, `finalized`, `archived`         |
+| `finalized`     | Verified, ready to run                | Read-only except status; generate, export, run                                             | `settledDesign`, `inUse`, `archived`      |
+| `inUse`         | In production; never steps back       | As `finalized`; change it via `plan.duplicate`                                             | `archived`                                |
+| `archived`      | Retired                               | Read-only; hidden in `plan.list` unless `includeArchived`; no export                       | the status before archiving²              |
 
 ¹ Rebuilds from the current design; with plan edits it requires `discardPlanEdits: true`. Commands not allowed in the current status fail with `plan.status` (issue names status and command); setting the current status is a no-op. Per-command statuses: [Implementation](#implementation-task-213). `plan.create` and `plan.duplicate` start in `draft` and `settledDesign` respectively.
 
 ² Archiving stores `statusBeforeArchive`; un-archiving (`plan.status.set` without `status`) restores it and clears the field. An `inUse` plan has no way back to `finalized` or earlier: its only exit is `archived`, un-archiving returns it to `inUse`, and any change needs `plan.duplicate`.
+
+³ DF991: in one `plan.status.set` and one undo step; the design is frozen as `settledDesign` freezes it. No transition checks the plan: its findings show in Plan in every status, and what blocks them is the [export](#commands-and-queries-v01) and Run's [pre-flight](run-machine.md#pre-flight-on-a-real-machine), the same either way.
 
 ### v0.1 cut
 

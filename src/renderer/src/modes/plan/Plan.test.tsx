@@ -903,6 +903,24 @@ describe('Plan mode', () => {
     await expectNoAxeViolations()
   })
 
+  it('DF991: a draft is finalized directly from the status, in one command', async () => {
+    const t = await renderPlan({})
+    within(t.nav()).getByRole('combobox', { name: 'Plan status' }).focus()
+    await t.user.keyboard('{Enter}')
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual([
+      'Draft',
+      'Settled design',
+      'Finalized',
+      'Archived',
+    ])
+    // (by key: Radix can swallow the first pointerup after opening in jsdom)
+    await t.user.keyboard('{ArrowDown}{ArrowDown}{Enter}')
+    await within(t.nav()).findByText(/Finalized plans are read-only/)
+    expect(t.callsOf('plan.status.set')).toEqual([
+      { planId: expect.any(String), status: 'finalized' },
+    ])
+  })
+
   it('shows a finalized plan read-only with the way out', async () => {
     const t = await renderPlan({
       setup: async (s) => s.toStatus(Object.keys(s.d.doc.plans)[0]!, 'finalized'),
