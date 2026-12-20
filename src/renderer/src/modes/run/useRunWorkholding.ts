@@ -15,7 +15,7 @@ import type { SetupDTO } from '../../../../core/plan/plan.dto'
 import type { SetupWorkholding } from '../../../../core/plan/workholding/setup'
 import { runPlacement, runWorkholding } from '../../../../core/run/run-bed-bolts'
 import { runMessages } from '../../messages/run'
-import { useReplica } from '../../shell/ShellContext'
+import { useRegion2d, useReplica } from '../../shell/ShellContext'
 import { loadedPlanOf } from '../plan/model'
 import { activeJob } from './machine-state'
 import { runSetup } from './plan-info'
@@ -66,6 +66,7 @@ export const trustLine: Readonly<Record<WorkholdingTrust, string | undefined>> =
 
 export function useRunWorkholding(): RunWorkholding | undefined {
   const replica = useReplica()
+  const port = useRegion2d()
   const status = useRun((s) => s.status)
   const planId = useRun((s) => s.planId)
   const chosenSetup = useRun((s) => s.setupId)
@@ -110,8 +111,8 @@ export function useRunWorkholding(): RunWorkholding | undefined {
   const off = useRun((s) => s.guardOff)
   const zUnset = useRun((s) => s.zUnset)
   const tool = useMemo(
-    () => (base === undefined ? undefined : guardTool(base.plan, base.setup, n)),
-    [base, n],
+    () => (base === undefined ? undefined : guardTool(base.plan, base.setup, n, port)),
+    [base, n, port],
   )
   return useMemo(() => {
     if (base === undefined || holding === undefined || trust === undefined) return undefined

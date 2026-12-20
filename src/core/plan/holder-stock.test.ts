@@ -105,18 +105,10 @@ const OUTSIDE = [
 ] as const
 
 describe('the ER11 nut dips into a wide cavity (SM-9)', () => {
-  it('in the cavity’s middle: a pending warning, then clear; exported, the oracle clears the nut', async () => {
+  it('in the cavity’s middle: nothing to say before or after; exported, the oracle clears the nut', async () => {
     const { s, planId, deep, warnings, generate } = await holderStockCase('middle')
-    // before the toolpaths: the plane rule waits for the truth as a warning (generation goes on)
-    expect(reachOf(warnings(), deep)).toEqual([
-      expect.objectContaining({
-        severity: 'warning',
-        params: expect.objectContaining({ depth: 25, stickout: 20, stock: 'pending' }),
-      }),
-    ])
-    expect(reachOf(warnings(), deep)[0]!.message).toMatch(
-      /collet nut dips 5 mm below the stock top/,
-    )
+    // before the toolpaths nothing is said (DF945); the truth decides once they exist
+    expect(reachOf(warnings(), deep)).toEqual([])
     await generate()
     const ws = warnings()
     expect(reachOf(ws, deep)).toEqual([])
@@ -146,7 +138,7 @@ describe('the ER11 nut dips into a wide cavity (SM-9)', () => {
       }),
     ])
     expect(hits[0]!.message).toMatch(
-      /the collet nut \(ER11, Ø19\) dips to Z-[\d.]+ and meets the stock as cut near X[\d.]+ Y[\d.]+: material up to Z0 lies within 1 mm of it \(tip Z-[\d.]+\).*chuck the tool with at least 26 mm out \(clear of its flutes\)/,
+      /the collet nut \(ER11, Ø19\) dips to Z-[\d.]+ and meets the stock as cut near X[\d.]+ Y[\d.]+: material up to Z0 lies within 1 mm of it \(tip Z-[\d.]+\).*use the recommended stickout, 30 mm, or cut it in a wider cavity/,
     )
     const err = expectErrCode(await exportPlan(s.d.doc, planId, services()), 'plan.check')
     expect(err.message).toMatch(/^Pocket 2: the collet nut \(ER11, Ø19\)/)
@@ -166,7 +158,7 @@ describe('the ER11 nut dips into a wide cavity (SM-9)', () => {
     expect(reachOf(warnings(), deep)).toEqual([
       expect.objectContaining({
         severity: 'error',
-        message: expect.stringMatching(/pocket depth must be at most the stickout$/),
+        message: expect.stringContaining('the cut is 25 mm deep, Flat 6 reaches 20 mm'),
       }),
     ])
     expectErrCode(await exportPlan(s.d.doc, planId, services()), 'plan.check')

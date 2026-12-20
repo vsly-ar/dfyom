@@ -65,11 +65,11 @@ describe('libraryTools: library items → DfmTool (mm)', () => {
     await add(stockValues(), 'stock')
     expect(lib.list('tool').errors.map((e) => e.id)).toEqual(['broken'])
     expect(libraryTools(lib)).toEqual([
-      // reach: the stickout, else the flute length (20 mm here); no shank Ø given
-      { type: 'flatEndMill', diameter: 6.35, reach: 20, fluteLength: 20 },
+      // reach: the max stickout, 50 mm overall less 3 × Ø (DF945)
+      { type: 'flatEndMill', diameter: 6.35, reach: expect.closeTo(30.95, 9), fluteLength: 20 },
       { type: 'bullNoseEndMill', diameter: 10, cornerRadius: 1, reach: 20, fluteLength: 20 },
-      { type: 'ballEndMill', diameter: 6, reach: 20, fluteLength: 20 },
-      { type: 'drill', diameter: 5, reach: 20, fluteLength: 20 },
+      { type: 'ballEndMill', diameter: 6, reach: 32, fluteLength: 20 },
+      { type: 'drill', diameter: 5, reach: 35, fluteLength: 20 },
     ])
   })
 })

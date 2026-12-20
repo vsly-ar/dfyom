@@ -71,7 +71,7 @@ describe('the laser leg takes Z0 where nothing is milled (DF831)', () => {
       expect(zeroOf(p)!.tool.zeroing).toBe('leg')
       expect(markOf(p).focusZ).toBe(0)
     }
-    // a pocket milled in the same setup: the pocket's tool (stickout 25), not the leg
+    // a pocket milled in the same setup: the pocket's tool (its set stickout 25), not the leg
     const milled = markOf(await plateEtch({ after: true, keep: true }))
     expect(milled.tool.zeroing).toBeUndefined()
     expect([milled.focusZ, milled.travelZ]).toEqual([NOSE - 25, CLEARANCE + NOSE - 25])
@@ -97,14 +97,12 @@ describe('a tool named instead of the leg (DF831)', () => {
     expect(markOf(p).travelZ).toBe(CLEARANCE + 13.25)
   })
 
-  it('without a stickout the plan or the tool knows, its Z0 stickout is asked for', async () => {
+  it('without a set stickout: the one the plan recommends, its min (DF945)', async () => {
     const p = await plateEtch()
     await p.zero({ zeroTool: p.copy })
-    const f = p.findings().find((x) => x.rule === 'stickoutUnknown')!
-    expect(f).toMatchObject({ severity: 'error', field: 'zeroStickout' })
-    expect(f.params).toMatchObject({ tool: 'Flat 6' })
-    await p.zero({ zeroStickout: '30' })
     expect(rules(p)).toEqual([])
+    // it mills nothing: the 25 mm flutes + 1
+    expect(markOf(p).tool).toMatchObject({ name: 'Flat 6', stickout: 26 })
   })
 
   it('a library tool is copied; another tool drops the stickout; null goes back to the leg', async () => {

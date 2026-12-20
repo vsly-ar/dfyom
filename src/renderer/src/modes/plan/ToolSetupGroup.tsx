@@ -1,5 +1,5 @@
 // The operation inspector's Tool setup accordion (Cut tab, closed by default): the stickout (the
-// tool's default or the user's) and the Z reference of the tool run the operation starts
+// recommended one or the user's, for the tool's whole plan) and the Z reference of the tool run the operation starts
 // (ZRefFields.tsx, DF69). Docs: docs/conventions/inspector-layout.md#per-inspector-target-layout,
 // docs/modes/z-reference.md#implementation-notes-df69
 import type { PlanWarning } from '../../../../core/plan/checks'
@@ -81,7 +81,7 @@ export function ToolSetupGroup({
                       ? {}
                       : {
                           fix: {
-                            label: t.useToolDefault,
+                            label: t.useRecommendedStickout,
                             onApply: () => onUpdate({ stickout: null }),
                           },
                         }),

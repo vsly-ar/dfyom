@@ -665,8 +665,8 @@ export interface FeedView {
 export interface StickoutReasonView {
   readonly kind: 'cut' | 'workholding'
   readonly planOperationId: string
-  /** `pending`: a toolpath is not current, the clamps are not yet checked. */
-  readonly clamps: 'checked' | 'pending' | 'none'
+  /** `none`: no holder or no items. */
+  readonly clamps: 'checked' | 'none'
   readonly itemId?: string
   readonly itemName?: string
   readonly part?: 'nut' | 'body'
@@ -689,7 +689,7 @@ export interface PlanOperationView {
   readonly auto: 'on' | 'off' | { readonly unavailable: string }
   readonly stickout: number | null
   /**
-   * Minimum stickout (mm, DF130; DF132 H3): max(deepest cut, clamp under the holder) + 5 mm; null
+   * The stickout it needs (mm, not rounded): max(deepest cut, clamp under the holder) + 5 mm; null
    * without a tool.
    */
   readonly stickoutNeeded?: number | null

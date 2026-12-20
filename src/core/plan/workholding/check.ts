@@ -36,6 +36,8 @@ export interface CheckTool {
    * remedies stay within them; absent = not bounded.
    */
   readonly usable?: UsableStickout
+  /** The recommended stickout (mm) when another one is set: the remedy where it clears the item. */
+  readonly recommended?: number
 }
 
 /** One operation of the program, in machining order. */

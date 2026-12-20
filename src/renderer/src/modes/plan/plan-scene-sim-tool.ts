@@ -12,8 +12,8 @@ import type { HolderSizes } from '../../../../core/plan/workholding/envelope'
 import { holderSizes } from '../../../../core/plan/workholding/findings'
 import type { HolderGhostOverlay } from '../../viewport'
 import { bodyShown } from './holder-ghost'
-import { stickoutOf } from '../../../../core/plan/evaluate'
-import { machiningDTO } from '../../../../core/plan/passes/roughing'
+import type { Region2dPort } from '../../../../core/geometry/2d/port'
+import { toolStickout } from '../../../../core/plan/stickout'
 import type { PlanDTO } from '../../../../core/plan/plan.dto'
 import type { PlanSimUnit } from '../../../../core/plan/sim/job'
 import type { ProjectDoc } from '../../../../core/project/document'
@@ -36,18 +36,10 @@ export function playheadUnit<U extends Pick<PlanSimUnit, 'inScope' | 'start'>>(
   return hit
 }
 
-/** The machining view of each stored plan (`<op>_rough` and decorative operations added). */
-const machiningCache = new WeakMap<PlanDTO, PlanDTO>()
-function machiningOf(plan: PlanDTO): PlanDTO {
-  let hit = machiningCache.get(plan)
-  if (hit === undefined) machiningCache.set(plan, (hit = machiningDTO(plan)))
-  return hit
-}
-
 /** What the marker and the panel's Tool row know of a unit's tool. */
 export interface UnitTool {
   readonly tool: Tool
-  /** The stickout planned for the unit's machining operation (mm). */
+  /** The tool's stickout in the plan (mm). */
   readonly stickout: number
   /** Its holder (the tool's own, else the machine's); absent: none known anywhere (SVQ3). */
   readonly holder: HolderSizes | undefined
@@ -58,18 +50,13 @@ export function unitTool(
   doc: Pick<ProjectDoc, 'unitSystem'>,
   plan: PlanDTO,
   unit: SimToolUnit | undefined,
+  port?: Region2dPort,
 ): UnitTool | undefined {
   if (unit === undefined || unit.toolId === '') return undefined
   const loaded = loadedPlanOf(doc, plan)
   const tool = loaded?.tools.get(unit.toolId)
   if (loaded === undefined || tool === undefined) return undefined
-  const op = machiningOf(plan)
-    .setups.flatMap((s) => s.operations)
-    .find((o) => o.id === unit.planOperationId)
-  const stickout =
-    op === undefined
-      ? tool.stickout.mapOr(tool.fluteLength.canonical, (q) => q.canonical)
-      : stickoutOf(op, tool)
+  const stickout = toolStickout(loaded, unit.toolId, port).mapOr(0, (s) => s.stickout)
   const holder = resolveHolder(tool, loaded.machine).mapOr(undefined, holderSizes)
   return { tool, stickout, holder }
 }
@@ -84,8 +71,9 @@ export function unitToolShape(
   plan: PlanDTO,
   unit: SimToolUnit | undefined,
   nut = true,
+  port?: Region2dPort,
 ): ToolShape | undefined {
-  const t = unitTool(doc, plan, unit)
+  const t = unitTool(doc, plan, unit, port)
   if (t === undefined) return undefined
   const stub =
     !nut || t.holder === undefined

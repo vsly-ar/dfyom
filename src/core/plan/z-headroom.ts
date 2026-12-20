@@ -8,7 +8,7 @@
  * Pure; values in mm. A live work zero's `softLimit` check (Run) stays authoritative.
  */
 import type { Machine } from '../library/machine'
-import { shortestStickout, type PlanWarning } from './checks'
+import type { PlanWarning } from './checks'
 
 /** Distance kept below the tip's height at Z home (mm). */
 export const Z_HEADROOM_MARGIN = 1
@@ -22,8 +22,8 @@ export interface ZHeadroomTool {
   readonly toolName: string
   /** Stickout below the spindle nose (mm). */
   readonly stickout: number
-  /** Flute length (mm): a shorter stickout is only suggested clear of the flutes (DF707). */
-  readonly fluteLength?: number
+  /** The recommended stickout (mm) when another one is set: the remedy when that is the cause. */
+  readonly recommendedStickout?: number
   /** Lowest program Z of the tool (mm, Z0 = stock top); undefined = not known (no toolpath). */
   readonly zMin?: number
 }
@@ -105,10 +105,17 @@ export function zHeadroomFindings(machine: Machine, input: ZHeadroomInput): Plan
       ...(boardKnown ? { spoilboardThickness: board } : {}),
     }
     if (needed > atHome + EPS) {
-      // DF707: only where the stickout that clears it keeps the collet off the flutes
-      const shorter =
-        t.fluteLength === undefined ||
-        t.stickout - (needed - atHome) >= shortestStickout(t.fluteLength) - EPS
+      // DF150: the profile is more often wrong than the tool, so a stickout is only named when the
+      // set one is the cause
+      const set = t.recommendedStickout
+      const clears =
+        t.laser !== true && set !== undefined && set <= t.stickout - (needed - atHome) + EPS
+      const fix =
+        t.laser === true
+          ? `Lower the clearance height, or enter the laser's distance from its nozzle to the focus`
+          : clears
+            ? `Use the recommended stickout, ${mm(set)} mm, or lower the clearance height`
+            : 'Lower the clearance height, or use a shorter tool'
       out.push({
         code: 'plan.machine',
         severity: 'warning',
@@ -119,16 +126,14 @@ export function zHeadroomFindings(machine: Machine, input: ZHeadroomInput): Plan
           `${t.toolName} at ${mm(t.stickout)} mm stickout: the clearance height ${mm(input.clearance)} mm ` +
           `needs ${mm(needed)} mm above the stock top, the machine has ${mm(atHome)} mm with Z homed ` +
           `(short by ${mm(needed - atHome)} mm): retracts and tool changes would hit the Z+ limit. ` +
-          (t.laser === true
-            ? `Lower the clearance height, or enter the laser's distance from its nozzle to the focus`
-            : `Lower the clearance height, use a ${shorter ? 'shorter stickout' : 'tool with shorter flutes'}`) +
+          fix +
           (boardKnown ? '' : ', or enter the spoilboard thickness (checked as if there were none)'),
         params: {
           ...base,
           clearanceHeight: input.clearance,
           needed,
           available: atHome,
-          ...(shorter ? {} : { fluteLength: t.fluteLength! }),
+          ...(clears ? { recommendedStickout: set } : {}),
         },
       })
     }
@@ -167,17 +172,27 @@ function zReachFinding(short: readonly ZReachShort[]): PlanWarning | undefined {
     short.length === 1
       ? `${t.toolName} at ${mm(t.stickout)} mm stickout`
       : `${short.length} tools cannot reach their lowest Z; ${t.toolName} at ${mm(t.stickout)} mm stickout`
+  const set = t.recommendedStickout
+  const cures = set !== undefined && set >= t.stickout + by - EPS
+  const fix = cures ? `Use the recommended stickout, ${mm(set)} mm, or r` : 'R'
   return {
     code: 'plan.machine',
     severity: 'warning',
     planOperationId: t.planOperationId,
-    field: 'stickout',
+    field: 'setup',
     rule: 'zReach',
     message:
       `${head}: the program goes down to Z${mm(t.zMin!)} mm, the Z travel ends at Z${mm(lowest)} mm ` +
       `(short by ${mm(by)} mm${short.length === 1 ? '' : `, the others by at least ${mm(shortMin)} mm`}). ` +
-      `Use a longer stickout or raise the stock on a thicker spoilboard. ${Z_REACH_MEASURE}`,
-    params: { ...worst.base, zMin: t.zMin!, lowest, toolsShort: short.length, shortMin },
+      `${fix}aise the stock on a thicker spoilboard. ${Z_REACH_MEASURE}`,
+    params: {
+      ...worst.base,
+      zMin: t.zMin!,
+      lowest,
+      toolsShort: short.length,
+      shortMin,
+      ...(cures ? { recommendedStickout: set } : {}),
+    },
   }
 }
 

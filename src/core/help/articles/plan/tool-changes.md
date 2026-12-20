@@ -12,7 +12,7 @@ A tool run is the consecutive operations of a setup cut with one tool. The first
 
 ## Minimum stickout
 
-How far the tool must stick out of the collet to reach the deepest cut of its run without the collet nut touching the stock: the deepest cut plus 5 mm, more where a clamp would come under the collet nut or spindle body. See [[stickout]].
+How far the tool must stick out of the collet to reach the deepest cut of its run without the collet nut touching the stock: the deepest cut plus 5 mm, more where a clamp would come under the collet nut or spindle body. This is what the cut needs; the plan's recommended [[stickout]] also keeps the collet off the flutes and counts the tool's other runs.
 
 Typical: the deepest cut + 5 mm.
 

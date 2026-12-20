@@ -17,7 +17,10 @@ import type { OperationGeometry, PartGeometryInput } from '../geometry/model'
 import { profileLoops } from '../geometry/outline'
 import { machineLimits } from '../feeds-speeds/suggest'
 import type { Machine } from '../library/machine'
+import { resolveHolder } from '../library/holder'
+import { recommendedStickout, stickoutRange, toolLengthsOf } from '../library/stickout'
 import { Tool } from '../library/tool'
+import { STICKOUT_CLEARANCE } from '../plan/checks'
 import { pickPreset, resolveFeeds } from '../plan/feeds'
 import { operationFootprint } from '../toolpath/widen-slot'
 import {
@@ -69,8 +72,15 @@ export function slotSecondsPerMm(
     // as the plan: auto mode when the tool has no preset for the material
     auto: preset.isNone(),
     units: input.units,
-    // DF877: the tool's stickout derates a long tool's depth, as in the plan (setStickoutOf)
-    ...(tool.stickout.isSome() ? { deflectionStickout: tool.stickout.unwrap().canonical } : {}),
+    // DF877, DF945: the stickout the plan recommends for this cut alone, without its clamps
+    stickout: recommendedStickout(
+      depth + STICKOUT_CLEARANCE,
+      stickoutRange(
+        toolLengthsOf(tool),
+        resolveHolder(tool, input.machine).andThen((h) => h.colletDepth.map((q) => q.canonical)),
+      ),
+      input.units,
+    ).stickout,
     ...(level.isSome() ? { level: level.unwrap(), levelSource: 'machine' as const } : {}),
   })
   const feed = feeds.fields.feedRate.map((f) => f.value).unwrapOr(0)

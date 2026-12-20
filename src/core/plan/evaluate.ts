@@ -20,7 +20,7 @@ import { Quantity } from '../quantity/quantity'
 import {
   feedFindings,
   neededStickout,
-  reachPendingOf,
+  reachFinding,
   rigidityFindings,
   stockFindings,
   toolFindings,
@@ -41,55 +41,34 @@ import { decorIssues, resolveDecor } from './passes/decor'
 import { skinFindings } from './passes/skin'
 import type { DecorType } from './passes/model'
 import { toolpathTool } from '../toolpath/inputs'
+import { operationBase, operationCut, type EvaluatedOperation } from './operation-cut'
+import { cutCheckInput, operationStickout, type PlanStickout } from './stickout'
 import { orderFindings } from './order'
 import { placementFindings, type ToolpathExtent } from './placement'
-import { setupFindings, setupRotation } from './setups'
+import { setupFindings } from './setups'
 import { setupPosedSize } from './posed-size'
 import type { SetupDTO } from './plan.dto'
 import type { Machine } from '../library/machine'
 import { clipShortfall, setupWindow } from '../toolpath/facing-clip'
 import { bothAxesFinding, freesProfileInTile, isTileAid, tileReach, tilingFindings } from './tiling'
 import { holdsOnSurface } from './workholding/items'
-import { planFaceWaste, planRecesses, planThroughDepths, planTipRooms } from './through'
+import { planFaceWaste } from './through'
 import { zHeadroomFindings, zHeadroomUnknown, type ZHeadroomTool } from './z-headroom'
 import { checkPartFits } from './validity'
 import { shapeToolFindings } from './shape-checks'
 import type { Region2dPort } from '../geometry/2d/port'
 import { laserFindings } from './laser-marks'
-import { designOperations, operationFrames, setupOf, type LoadedPlan } from './plan'
-import {
-  aidDrilling,
-  aidOf,
-  aidPlacementFindings,
-  isLaserMark,
-  markDepthWith,
-  mmLength,
-  spoilboardDepth,
-} from './aids'
+import { type LoadedPlan } from './plan'
+import { aidPlacementFindings, isLaserMark } from './aids'
 import { setupWorkholding } from './workholding/setup'
-import {
-  FEED_FIELDS,
-  type AppliedPresetDTO,
-  type PlanOperationDTO,
-  type StrategyDTO,
-} from './plan.dto'
-import { bevelTerraces, cutPassOf, settingsOf, type OperationSettings } from './passes/persisted'
-import {
-  materialBelow,
-  resolveStrategy,
-  strategyIssues,
-  type ResolvedStrategy,
-  type StrategyContext,
-} from './strategy'
+import { FEED_FIELDS, type AppliedPresetDTO, type PlanOperationDTO } from './plan.dto'
+import { bevelTerraces, cutPassOf, type OperationSettings } from './passes/persisted'
+import { materialBelow, strategyIssues, type ResolvedStrategy } from './strategy'
 
 /** AC3: the metal stock classes (the calculator's machining rows): adaptive starts at 50 % there. */
 const METALS: ReadonlySet<string> = new Set(['aluminum', 'brass', 'steel'])
 
-/**
- * A plan operation to evaluate: its DTO, optionally with the settings to evaluate it with instead
- * of its passes' (a command's state before it writes them, `plan.operation.update`).
- */
-export type EvaluatedOperation = PlanOperationDTO & { readonly settings?: OperationSettings }
+export type { EvaluatedOperation } from './operation-cut'
 
 export interface OperationEvaluation {
   readonly planOperation: PlanOperationDTO
@@ -100,8 +79,10 @@ export interface OperationEvaluation {
   readonly preset: Option<CuttingPreset>
   /** Auto mode requested: chosen, or the default because the tool has no preset. */
   readonly autoRequested: boolean
-  /** Resolved stickout (mm): the plan's, else the tool's stickout, else its flute length. */
+  /** The stickout the operation runs with (mm): the set one, else the recommended one (`plan/stickout.ts`). */
   readonly stickout: Option<number>
+  /** How the stickout came about (set or recommended, the need, the tool's range). */
+  readonly stickoutPlan: Option<PlanStickout>
   /**
    * Minimum stickout (mm, DF130): the deepest cut + the collet nut clearance (`neededStickout`);
    * None without a tool. Doc: docs/modes/plan-v0.1.md#minimum-stickout-hardening-df130
@@ -187,32 +168,6 @@ export function overridesOf(settings: Pick<OperationSettings, 'overrides'>): Ove
 }
 
 /**
- * DF877: the stickout set for the operation (the plan's, else the tool's), without the flute
- * length that stands in for an unknown one: the long-stickout derating needs a real number.
- * Doc: docs/architecture/feeds-speeds.md#long-stickout-hardening-df877-df884
- */
-export function setStickoutOf(op: PlanOperationDTO, tool: Tool): number | undefined {
-  if (op.stickout !== undefined) {
-    const q = Quantity.fromDTO(op.stickout)
-    if (q.isOk()) return q.unwrap().canonical
-  }
-  return tool.stickout.mapOr(undefined, (q) => q.canonical)
-}
-
-export function stickoutOf(op: PlanOperationDTO, tool: Tool): number {
-  if (op.stickout !== undefined) {
-    const q = Quantity.fromDTO(op.stickout)
-    if (q.isOk()) return q.unwrap().canonical
-  }
-  return tool.stickout.mapOr(tool.fluteLength.canonical, (q) => q.canonical)
-}
-
-/**
- * Evaluates one plan operation with `tool` (its own, or a candidate for `plan.tool.suggest`).
- * With the 2D port the tool checks of general shapes run too (`shapeToolFindings`); `wallsPort`
- * alone reads the walls around chamfers of parts with such shapes (DF679), without those checks.
- */
-/**
  * DF601 (BR-F): `roughSlot` when chamfer `op`'s edge is a profile cut by a tool narrower than the
  * roughing end mill's Ø `d` (edge-chamfers.md § Roughing a wide bevel).
  */
@@ -237,6 +192,11 @@ function bevelSlotFinding(
   }
 }
 
+/**
+ * Evaluates one plan operation with `tool` (its own, or a candidate for `plan.tool.suggest`).
+ * With the 2D port the tool checks of general shapes run too (`shapeToolFindings`); `wallsPort`
+ * alone reads the walls around chamfers of parts with such shapes (DF679), without those checks.
+ */
 export function evaluateOperation(
   plan: LoadedPlan,
   op: EvaluatedOperation,
@@ -245,19 +205,8 @@ export function evaluateOperation(
   port?: Region2dPort,
   wallsPort: Region2dPort | undefined = port,
 ): OperationEvaluation {
-  // PW4: the values live in the setup's passes (an operation's view: `settingsOf`)
-  const settings = op.settings ?? settingsOf(plan.dto, op)
-  const stored: StrategyDTO = settings.wallsOff
-    ? { ...settings.strategy, finishAllowance: mmLength(0) }
-    : settings.strategy
-  // alignment aids (S14): a registration hole is a through drilling on the setup's stock face, a
-  // witness mark a V-bit cut fed as a chamfer of its depth
-  const aid = aidOf(op)
-  const setup = aid === undefined ? undefined : setupOf(plan, op.id)
-  const hole = setup === undefined ? undefined : aidDrilling(plan, setup, op)
-  const ops = hole !== undefined ? [hole] : designOperations(plan, op)
-  const kind: OperationKind =
-    aid?.kind === 'witnessMark' ? 'chamfer' : (op.laser?.kind ?? ops[0]?.kind ?? 'facing')
+  const base = operationBase(plan, op)
+  const { settings, stored, aid, setup, ops, kind } = base
   const tool: Option<Tool> =
     candidate !== undefined
       ? Some(candidate)
@@ -295,49 +244,8 @@ export function evaluateOperation(
           )
           .andThen((t) => helixPitchCap({ tool: t, materialClass, machine }, data))
       : None
-  const recesses =
-    kind === 'chamfer' && aid === undefined ? planRecesses(plan, wallsPort) : undefined
-  // DF886: what the cuts before each chamfer leave its tip
-  const tipRooms =
-    kind === 'chamfer' && aid === undefined ? planTipRooms(plan, wallsPort) : undefined
-  const sctx: StrategyContext = {
-    ops,
-    allOps: plan.part.operations,
-    stock: plan.stock,
-    planes: plan.part.planes,
-    units: plan.units,
-    tool,
-    preset,
-    ...(pitchCap.isSome() ? { helixPitchCap: pitchCap.unwrap() } : {}),
-    ...(settings.floor === true ? { floor: true } : {}),
-    // FR2: a helical bore's lap (docs/modes/fits.md#bores-fr2)
-    ...(settings.boreWalls === true ? { walls: true } : {}),
-    // DF671: a facing's default rows follow the stock's length on the machine
-    rotation: setupRotation(setup ?? setupOf(plan, op.id)),
-    ...(recesses === undefined ? {} : { recesses }),
-    ...(tipRooms === undefined ? {} : { tipRooms }),
-  }
-  const markDepth =
-    aid?.kind === 'witnessMark'
-      ? markDepthWith(aid, tool.isSome() ? tool.unwrap() : undefined)
-      : undefined
-  const strategy: ResolvedStrategy =
-    // LZ6: a laser pass's operation has no cut to resolve either
-    aid?.kind === 'witnessMark' || op.laser !== undefined
-      ? {
-          kind: 'chamfer',
-          entry: 'plunge',
-          rampAngle: 3,
-          cutDepth: markDepth ?? 0,
-          passDepth: markDepth ?? 0,
-        }
-      : resolveStrategy(
-          kind,
-          aid?.kind === 'registrationHole'
-            ? { ...stored, breakthrough: mmLength(spoilboardDepth(aid)) }
-            : stored,
-          sctx,
-        )
+  const cut = operationCut(plan, op, base, tool, wallsPort, { preset, helixPitchCap: pitchCap })
+  const { sctx, strategy, markDepth } = cut
   const findings: PlanWarning[] = []
   const push = (
     f: Omit<PlanWarning, 'code' | 'severity' | 'planOperationId'>,
@@ -373,6 +281,7 @@ export function evaluateOperation(
       preset,
       autoRequested,
       stickout: None,
+      stickoutPlan: None,
       stickoutNeeded: None,
       strategy,
       feeds: None,
@@ -436,8 +345,9 @@ export function evaluateOperation(
       message: issue.message,
       params: {},
     })
-  const stickout = stickoutOf(op, t)
-  const setStickout = setStickoutOf(op, t)
+  // DF945: one stickout per tool copy over the whole plan; a candidate's for this operation alone
+  const planned = operationStickout(plan, op, t, wallsPort, candidate !== undefined)
+  const { stickout, reach } = planned
   const holes = ops.flatMap((o) => (o.kind === 'drilling' ? [o.diameter.canonical] : []))
   // PW3: feeds per pass, from the passes the plan operation derives (plan/passes/derive.ts);
   // DF861: a roughing pocket or profile cuts no finishing ring or pass (roughing.md § Toolpath:
@@ -469,7 +379,7 @@ export function evaluateOperation(
     auto: autoRequested,
     locked: settings.locked ?? [],
     stickout,
-    ...(setStickout === undefined ? {} : { deflectionStickout: setStickout }),
+    reach,
     // PW12 follow-up: a preset saved from the calculator is fitted to the machine as the
     // calculator's own values are (docs/architecture/feeds-speeds.md, DF139)
     ...(applied.isSome() && settings.preset?.provenance === 'recommended'
@@ -602,34 +512,19 @@ export function evaluateOperation(
         params: {},
       })
   const stepdown = feeds.fields.stepdown.map((v) => v.value)
-  const checkInput = {
-    ops,
-    part: plan.part,
-    stock: plan.stock,
-    // PF6: each operation's part's frame in a plan of several parts
-    ...(plan.parts === undefined
-      ? {}
-      : { partFrameOf: (id: string) => operationFrames(plan, id).frame }),
-    throughDepths: planThroughDepths(plan, port),
-    ...(recesses === undefined ? {} : { recesses }),
-    tool: t,
-    stickout,
-    strategy,
-    ...(settings.bevelRough === undefined ? {} : { bevelRough: settings.bevelRough.role }),
-  }
-  // SM-9: with the holder's sizes known, a cut past the stickout is the stock's to decide (the
-  // nut may dip into a cavity wide enough for it): the plane rule's `reach` waits as a warning
-  // until the toolpath is checked against the truth (`holder-stock.ts`); a candidate tool
-  // (`plan.tool.suggest`) keeps the plane rule
+  const checkInput = { ...cutCheckInput(plan, base, cut, t, port), stickout }
+  // SM-9: with the holder's sizes known, a cut past the reach is the stock's to decide (the nut may
+  // dip into a cavity wide enough for it): `holderStock` once the toolpath exists, and the export
+  // always; a candidate tool (`plan.tool.suggest`) keeps the plane rule
   const truthDecides = candidate === undefined && resolveHolder(t, plan.machine).isSome()
   for (const f of toolFindings({
     ...checkInput,
+    reach,
     ...(stepdown.isSome() ? { stepdown: stepdown.unwrap() } : {}),
   }))
     // PW14: a decorative operation is not its pocket's clearing: only its reach applies
     if (decor !== undefined && f.field !== 'stickout') continue
-    else if (truthDecides && f.field === 'stickout' && f.rule === 'reach')
-      push(reachPendingOf(f), 'plan.check', 'warning')
+    else if (truthDecides && f.field === 'stickout' && f.rule === 'reach') continue
     else push(f)
   // DF601 (BR-F): a profile's slot is the air beside its edge; a roughing end mill wider than the
   // profile's tool plunges partly into the material across the slot (an outside profile's offcut)
@@ -638,8 +533,8 @@ export function evaluateOperation(
     if (slot !== undefined) push(slot, 'plan.check', 'warning')
   }
   if (aid?.kind === 'witnessMark')
-    for (const f of markToolFindings(t, stickout, markDepth)) push(f, f.code, 'error')
-  // DF75, DF130: warnings, never disqualifying (plan-v0.1.md § Reach and rigidity warnings)
+    for (const f of markToolFindings(t, reach, markDepth)) push(f, f.code, 'error')
+  // DF75: warnings, never disqualifying (plan-v0.1.md § Reach and rigidity warnings)
   for (const f of rigidityFindings(checkInput)) push(f, 'plan.check', 'warning')
   if (port !== undefined && decor === undefined)
     for (const { severity, ...f } of shapeToolFindings(
@@ -681,6 +576,7 @@ export function evaluateOperation(
     preset,
     autoRequested,
     stickout: Some(stickout),
+    stickoutPlan: Some(planned),
     stickoutNeeded: Some(neededStickout(checkInput)),
     strategy,
     feeds: Some(feeds),
@@ -716,11 +612,11 @@ function shankFinding(
 
 /**
  * The V-bit checks of a witness mark (S14): a pointed chamfer mill (`plan.aid`, rule
- * `pointedVBit`), its depth within the flute length and the stickout.
+ * `pointedVBit`), its depth within the flute length and the reach.
  */
 function markToolFindings(
   tool: Tool,
-  stickout: number,
+  reach: number,
   depth: number | undefined,
 ): (Omit<PlanWarning, 'severity' | 'planOperationId'> & { code: PlanWarning['code'] })[] {
   const tip = tool.tipDiameter.mapOr(0, (q) => q.canonical)
@@ -745,14 +641,7 @@ function markToolFindings(
       message: 'mark depth must be at most the flute length',
       params: { depth, fluteLength: flute },
     })
-  if (depth > stickout + 1e-9)
-    out.push({
-      code: 'plan.check',
-      field: 'stickout',
-      rule: 'reach',
-      message: 'mark depth must be at most the stickout',
-      params: { depth, stickout },
-    })
+  if (depth > reach + 1e-9) out.push({ code: 'plan.check', ...reachFinding(tool, depth, reach) })
   return out
 }
 
@@ -804,6 +693,10 @@ function roughingFindings(plan: LoadedPlan): PlanWarning[] {
  * `shapeFindings`' (plan.warning.list only). `toolpaths`: the extents of setups whose toolpaths
  * are current, for the placement findings (`placementFindings`, DF198).
  */
+/** The recommended stickout of a tool with a set one (the remedy "use the recommended stickout"). */
+export const recommendedOf = (p: Option<PlanStickout>): { readonly recommendedStickout?: number } =>
+  p.mapOr({}, (s) => (s.source === 'set' ? { recommendedStickout: s.recommended } : {}))
+
 export function planFindings(
   plan: LoadedPlan,
   data?: readonly MaterialRow[],
@@ -824,7 +717,7 @@ export function planFindings(
         planOperationId: op.id,
         toolName: e.tool.unwrap().name,
         stickout: e.stickout.unwrap(),
-        fluteLength: e.tool.unwrap().fluteLength.canonical,
+        ...recommendedOf(e.stickoutPlan),
       })
   }
   out.push(...roughingFindings(plan))

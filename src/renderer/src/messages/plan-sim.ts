@@ -105,7 +105,7 @@ export const planSimMessages = {
     tips: {
       tool: {
         what: 'The tool cutting at the time shown, at its planned stickout, and the next tool after a change.',
-        why: 'The stickout turns red when it is shorter than the deepest cut needs. No holder: neither the tool nor the machine has a collet nut size, so none is drawn.',
+        why: 'No holder: neither the tool nor the machine has a collet nut size, so none is drawn.',
         more: { article: 'plan-simulation' },
       } satisfies HelpTip,
       pass: {

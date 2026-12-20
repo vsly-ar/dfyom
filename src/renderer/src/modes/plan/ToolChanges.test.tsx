@@ -192,7 +192,7 @@ describe('Tool changes (DF66)', () => {
   })
 
   // DF132 H3: docs/modes/tool-holder.md#minimum-stickout-gains-the-clamp-term
-  it('names the clamp under the collet nut that decides a run’s stickout, or that clamps are not yet checked', async () => {
+  it('names the clamp under the collet nut that decides a run’s stickout', async () => {
     type Row = { id: string; stickoutNeeded: number | null; stickoutReason: unknown }
     const t = await renderTop(undefined, {
       bridge: (b, s, planId) =>
@@ -200,7 +200,7 @@ describe('Tool changes (DF66)', () => {
           const rows = (s.query('plan.operation.list', { planId }) as { operations: Row[] })
             .operations
           const top = s.plan(planId).setups[1]!.operations
-          // the facing run: a clamp decides; the drill run: its toolpath is not current yet
+          // the facing run: a clamp decides
           return ok({
             operations: rows.map((r) =>
               r.id === top[0]!.id
@@ -218,12 +218,7 @@ describe('Tool changes (DF66)', () => {
                       y: 66.5,
                     },
                   }
-                : r.id === top[1]!.id
-                  ? {
-                      ...r,
-                      stickoutReason: { kind: 'cut', planOperationId: r.id, clamps: 'pending' },
-                    }
-                  : r,
+                : r,
             ),
           })
         }),
@@ -239,7 +234,6 @@ describe('Tool changes (DF66)', () => {
       }),
     ).toBeInTheDocument()
     await t.user.unhover(clampText)
-    expect(t.runs()[1]).toHaveTextContent(/Needs ≥ [\d.]+ mm stickout \(clamps not yet checked\)/)
     // no holder or no items: DF130's read-out unchanged
     expect(t.runs()[4]).not.toHaveTextContent(/clamp/)
     await expectNoAxeViolations(t.inspector())

@@ -71,7 +71,7 @@ export interface ExportOperation {
   /** The tool's stickout (mm), for the Z headroom check (DF68); absent = not checked. */
   readonly stickout?: number
   /** The tool's flute length (mm), for that check's remedy (DF707). */
-  readonly fluteLength?: number
+  readonly recommendedStickout?: number
   /** The program stops before this operation with this text (the skin pass); absent = it does not. */
   readonly pauseBefore?: string
   /** Z reference of the tool run this operation starts (DF69); absent = the up face, no spot. */
@@ -1270,7 +1270,9 @@ function zHeadroomChecks(input: ExportInput, p: MachiningProgram, machine: Machi
       planOperationId: op.toolpath.planOperationId,
       toolName: name,
       stickout: op.stickout,
-      ...(op.fluteLength === undefined ? {} : { fluteLength: op.fluteLength }),
+      ...(op.recommendedStickout === undefined
+        ? {}
+        : { recommendedStickout: op.recommendedStickout }),
       ...(Number.isFinite(zMin) ? { zMin } : {}),
     })
   }

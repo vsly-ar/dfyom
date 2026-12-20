@@ -48,6 +48,7 @@ import {
 } from '../../messages/plan'
 import { planTip, type PlanTopic } from '../../messages/plan-help'
 import { useCancelGesture } from '../../shell/hooks'
+import { useRegion2d } from '../../shell/ShellContext'
 import {
   Button,
   ErrorMessage,
@@ -172,6 +173,7 @@ export function SetupInspector({
       : clampHeight === undefined
         ? m.clampHeightNoteUnknownHint
         : m.clampHeightNoteHint
+  const port = useRegion2d()
   const links = usePlanState((s) => s.data?.links.find((l) => l.setupId === setup.id)?.links)
   // DF198 SP4: the stock on the machine (docs/modes/stock-placement.md#ui-sketch)
   const machine: Option<Machine> = loadedPlanOf(doc, plan)?.machine ?? None
@@ -199,7 +201,8 @@ export function SetupInspector({
   // tool's put in only for it
   const drawnOnly = hasLaser && laserOnly(setup)
   const moduleState = setup.moduleOff === true ? 'off' : 'mounted'
-  const zero = drawnOnly && planLoaded !== undefined ? zeroToolOf(planLoaded, setup) : undefined
+  const zero =
+    drawnOnly && planLoaded !== undefined ? zeroToolOf(planLoaded, setup, port) : undefined
   const zeroStickout =
     setup.zeroTool?.stickout === undefined ? undefined : quantityOf(setup.zeroTool.stickout)
   const bedMemory = usePlanState((s) => s.bedPicks[setup.id])

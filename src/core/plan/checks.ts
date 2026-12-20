@@ -11,14 +11,14 @@ import { materialUnder, slopeDeepest } from '../design/slope-depth'
 import { operationBox, planeAbove, SurfaceTable } from '../design/surfaces'
 import { SLOPE_BREAKOUT } from '../geometry/slope'
 import type { Machine } from '../library/machine'
-import { FLUTE_COLLET_CLEARANCE, MIN_GRIP_SHANKS } from '../library/stickout'
+import { stickoutRange, toolLengthsOf } from '../library/stickout'
 import type { Stock } from '../library/stock'
 import { partFace } from '../design/workpiece'
 import type { PartFrame } from '../design/operation'
 import type { ToolType } from '../library/tool.dto'
 import type { Tool } from '../library/tool'
 import type { Quantity } from '../quantity/quantity'
-import type { Option } from '../../shared/result'
+import { None } from '../../shared/result'
 import type { AppError } from '../../shared/errors/app-error'
 import type { ResolvedFeeds } from './feeds'
 import type { ChamferRecesses, ResolvedStrategy } from './strategy'
@@ -117,8 +117,6 @@ export const PLAN_WARNING_CODES = [
   'feeds.noData',
   'feeds.manyFlutes',
   'feeds.lockInactive',
-  // DF877: docs/architecture/feeds-speeds.md#long-stickout-hardening-df877-df884
-  'feeds.stickoutDepth',
 ] as const
 export type PlanWarningCode = (typeof PLAN_WARNING_CODES)[number]
 
@@ -218,8 +216,13 @@ export interface ToolCheckInput {
   /** DF679: the walls around the part's chamfers (`planRecesses`). */
   readonly recesses?: ChamferRecesses
   readonly tool: Tool
-  /** Resolved stickout, mm. */
+  /** The stickout the tool runs with in the plan, mm (`plan/stickout.ts`). */
   readonly stickout: number
+  /**
+   * How deep the tool reaches below the stock top before its nut meets it, mm: its max stickout, or
+   * the set one. Absent = `stickout`.
+   */
+  readonly reach?: number
   /** Resolved stepdown (facing), mm; None when not resolved. */
   readonly stepdown?: number
   /** Resolved strategy (breakthrough of profiles and through holes). */
@@ -251,7 +254,7 @@ const profileMaterial = (
  * DF409: the stock above an unfaced plane the operation's tool cuts through before the plane (mm,
  * `planeAbove`; 0 off a plane or once the plane is faced).
  */
-const aboveOf = (op: Operation, part: Part, table: SurfaceTable): number =>
+export const aboveOf = (op: Operation, part: Part, table: SurfaceTable): number =>
   planeAbove(
     op,
     part.operations.findIndex((o) => o.id === op.id),
@@ -355,15 +358,6 @@ export function toolFindings(i: ToolCheckInput): Finding[] {
             })
         } else if (tool.type !== 'flatEndMill')
           add('tool', 'floorRadius', 'a sharp floor needs a flat end mill', { floorRadius })
-        const depth =
-          aboveOf(op, part, table) +
-          (slopedBelowTop(op, table, stock) ?? pocketFloor(op, i, table)) +
-          pocketBreakthrough(op, i)
-        if (depth > i.stickout + EPS)
-          add('stickout', 'reach', 'pocket depth must be at most the stickout', {
-            depth,
-            stickout: i.stickout,
-          })
         break
       }
       case 'drilling': {
@@ -378,7 +372,6 @@ export function toolFindings(i: ToolCheckInput): Finding[] {
         const breakthrough = through && i.strategy.kind === 'drilling' ? i.strategy.breakthrough : 0
         // DF409: through the stock above an unfaced plane first
         const above = aboveOf(op, part, table)
-        const fromTop = above + belowTop(table, op.on) + depth + breakthrough
         if (tool.type === 'drill') {
           if (!withinTolerance(D, op.diameter, op, part))
             add('tool', 'drillDiameter', 'drill diameter must equal the hole diameter', {
@@ -411,11 +404,6 @@ export function toolFindings(i: ToolCheckInput): Finding[] {
             })
           if (op.bottom === 'drillPoint')
             add('tool', 'drillPoint', 'an end mill cannot make a drill point bottom')
-          if (fromTop > i.stickout + EPS)
-            add('stickout', 'reach', 'hole depth must be at most the stickout', {
-              depth: fromTop,
-              stickout: i.stickout,
-            })
         }
         break
       }
@@ -437,11 +425,6 @@ export function toolFindings(i: ToolCheckInput): Finding[] {
             depth: cut,
             fluteLength: flute,
           })
-        if (cut > i.stickout + EPS)
-          add('stickout', 'reach', `${what} must be at most the stickout`, {
-            depth: cut,
-            stickout: i.stickout,
-          })
         break
       }
       case 'chamfer': {
@@ -450,16 +433,10 @@ export function toolFindings(i: ToolCheckInput): Finding[] {
         const loop = loopCut(op, part.operations, stock, tool, part.planes, i.recesses)
         if (loop !== undefined && i.bevelRough === 'rough') {
           // DF601: the terraces reach the bevel's depth with the flutes (BR-B)
-          const depth = belowTop(table, op.on) + loop
           if (loop > flute + EPS)
             add('tool', 'fluteLength', 'chamfer depth must be at most the flute length', {
               depth: loop,
               fluteLength: flute,
-            })
-          if (depth > i.stickout + EPS)
-            add('stickout', 'reach', 'chamfer depth must be at most the stickout', {
-              depth,
-              stickout: i.stickout,
             })
           break
         }
@@ -490,12 +467,6 @@ export function toolFindings(i: ToolCheckInput): Finding[] {
             },
           )
           if (unfit !== undefined) add('tool', unfit.rule, unfit.detail, numeric(unfit.values))
-          const depth = belowTop(table, op.on) + loop
-          if (depth > i.stickout + EPS)
-            add('stickout', 'reach', 'chamfer depth must be at most the stickout', {
-              depth,
-              stickout: i.stickout,
-            })
           break
         }
         const cut = chamferCuts(op, part.operations, stock, tool, part.planes, i.recesses)
@@ -524,18 +495,38 @@ export function toolFindings(i: ToolCheckInput): Finding[] {
           plunged ? 'plunge' : 'contour',
         )
         if (unfit !== undefined) add('tool', unfit.rule, unfit.detail, numeric(unfit.values))
-        const depth = belowTop(table, op.on) + (plunged ? cut.plungeDepth : cut.contourDepth)
-        if (depth > i.stickout + EPS)
-          add('stickout', 'reach', 'chamfer depth must be at most the stickout', {
-            depth,
-            stickout: i.stickout,
-          })
         break
       }
     }
   }
+  const reach = i.reach ?? i.stickout
+  for (const op of i.ops) {
+    // a drill's point goes below the full Ø
+    const depth = reachDepth(op, i, table) + (op.kind === 'drilling' ? drillPoint(tool) : 0)
+    if (depth > reach + EPS) out.push(reachFinding(tool, depth, reach))
+  }
   return out
 }
+
+/** `reach`: a cut deeper than the tool goes with its nut above the stock top. */
+export function reachFinding(tool: Pick<Tool, 'name'>, depth: number, reach: number): Finding {
+  const cut = Math.round(depth * 100) / 100
+  const most = Math.floor(reach * 10 + 1e-6) / 10
+  return {
+    field: 'stickout',
+    rule: 'reach',
+    message: `the cut is ${cut} mm deep, ${tool.name} reaches ${most} mm`,
+    params: { depth, reach },
+  }
+}
+
+/** A drill's point below its full Ø (mm); 0 for every other tool. */
+export const drillPoint = (tool: Tool): number =>
+  tool.type === 'drill'
+    ? tool.diameter.canonical /
+      2 /
+      Math.tan((tool.pointAngle.mapOr(118, (q) => q.canonical) * Math.PI) / 360)
+    : 0
 
 /**
  * Room above the stock top the stickout needs beyond the deepest cut (mm): the collet nut
@@ -544,87 +535,50 @@ export function toolFindings(i: ToolCheckInput): Finding[] {
  */
 export const STICKOUT_CLEARANCE = 5
 
-/**
- * DF166 R3: a small tool (Ø below this, mm) warns `longStickout` when it is set out much longer
- * than the cut needs. Doc: docs/modes/plan-v0.1.md#long-stickout-of-a-small-tool-hardening-df166
- */
-export const SMALL_TOOL_DIAMETER = 4
-
-/**
- * DF166 R3: `longStickout` only for end mills, which cut with their sides (drills cut axially; a
- * chamfer mill's or tapered ball's body is thicker than its tip).
- */
-const SIDE_CUTTING: ReadonlySet<string> = new Set(['flatEndMill', 'bullNoseEndMill', 'ballEndMill'])
-
-/** DF166 R3: `longStickout` only for a slender tool: stickout above this many diameters. */
-export const SLENDER_STICKOUT = 4
-
-/**
- * DF166 R3: `longStickout` when chucking at the suggested stickout would make the tool at least this
- * many times stiffer (bending stiffness ∝ 1/stickout³).
- */
-export const STIFFNESS_GAIN = 2
-
-/** The shortest stickout ever suggested for a tool (mm, DF707): its flutes + the clearance. */
-export const shortestStickout = (fluteLength: number): number =>
-  fluteLength + FLUTE_COLLET_CLEARANCE
-
-/** What a stickout suggestion must keep to (mm, `usableStickout`). */
+/** How far out a tool may be set (mm, `usableStickout`). */
 export interface UsableStickout {
-  /** The shortest suggestion (DF707, `shortestStickout`), at most `max`. */
+  /** Clear of its flutes (DF707), at most `max`. */
   readonly min: number
-  /** The longest one, with `grip` in the collet (DF138 F2). */
+  /** Its max stickout: the entered one, else with `MIN_GRIP_SHANKS` left in the collet. */
   readonly max: number
-  readonly grip: number
-  readonly overallLength: number
 }
 
+/** The stickouts a tool can be told to take in a remedy (mm); the collet depth is not read here. */
+export function usableStickout(tool: Parameters<typeof toolLengthsOf>[0]): UsableStickout {
+  const { min, max } = stickoutRange(toolLengthsOf(tool), None)
+  return { min: Math.min(min, max), max }
+}
+
+const r2 = (v: number) => Math.round(v * 100) / 100
+
 /**
- * The stickouts a tool can be suggested (mm): clear of its flutes (DF707) up to the longest one
- * with `MIN_GRIP_SHANKS` in the collet; where both do not fit, the grip decides.
+ * The remedy of a nut, body or module that meets something because the tool is not far enough out:
+ * the recommended stickout when a shorter one was set and the recommended one clears it, else the
+ * needed length, else (`tooLong`) that the tool does not go that far.
  */
-export function usableStickout(tool: {
-  readonly diameter: Quantity
-  readonly shankDiameter: Option<Quantity>
-  readonly fluteLength: Quantity
-  readonly overallLength: Quantity
-}): UsableStickout {
-  const shank = tool.shankDiameter.mapOr(tool.diameter.canonical, (s) => s.canonical)
-  const grip = MIN_GRIP_SHANKS * shank
-  const overallLength = tool.overallLength.canonical
-  const max = overallLength - grip
+export function stickoutRemedy(
+  needed: number,
+  usable: UsableStickout | undefined,
+  recommended?: number,
+): { readonly text: string; readonly tooLong: boolean } {
+  if (recommended !== undefined && recommended >= needed - EPS)
+    return { text: `use the recommended stickout, ${r2(recommended)} mm`, tooLong: false }
+  if (usable !== undefined && needed > usable.max + 1e-6)
+    return { text: tooShortText(usable), tooLong: true }
+  // DF707: never one that puts the collet on the flutes
+  const least = Math.max(needed, usable?.min ?? 0)
   return {
-    min: Math.min(shortestStickout(tool.fluteLength.canonical), max),
-    max,
-    grip,
-    overallLength,
+    text: `set the stickout to at least ${Math.ceil(least * 10 - 1e-6) / 10} mm`,
+    tooLong: false,
   }
 }
 
-/**
- * The remedy of a stickout that is too short (the collet nut meets or nears something): at least
- * the needed one, never one that puts the collet on the flutes (DF707). Callers check `max` first.
- */
-export function chuckAtLeastText(needed: number, usable: UsableStickout | undefined): string {
-  const up = (v: number) => Math.ceil(v * 10 - 1e-6) / 10
-  const min = usable?.min ?? 0
-  return up(min) > up(needed)
-    ? `chuck the tool with at least ${up(min)} mm out (clear of its flutes)`
-    : `chuck the tool with at least ${up(needed)} mm out`
-}
-
-/**
- * The remedy text when a needed stickout is beyond the tool's usable length (DF138 F2): "the tool
- * is too short for that (75 mm long, at most 57 mm out with 18 mm (3 x shank) in the collet)".
- */
-export function tooShortText(u: Omit<UsableStickout, 'min'>): string {
-  const r = (v: number) => String(Math.floor(v * 10 + 1e-6) / 10)
-  const g = (v: number) => String(Math.round(v * 10) / 10)
-  return `the tool is too short for that (${g(u.overallLength)} mm long, at most ${r(Math.max(0, u.max))} mm out with ${g(u.grip)} mm (${MIN_GRIP_SHANKS} × shank Ø) in the collet)`
-}
+/** "the tool goes at most 28.5 mm out": a needed stickout past its max (DF138 F2). */
+export const tooShortText = (u: Pick<UsableStickout, 'max'>): string =>
+  `the tool goes at most ${Math.floor(Math.max(0, u.max) * 10 + 1e-6) / 10} mm out`
 
 /** A through pocket's breakthrough (patterns P4; its floor is the opposite face); else 0. */
-const pocketBreakthrough = (op: Operation, i: ToolCheckInput): number =>
+const pocketBreakthrough = (op: Operation, i: Pick<ToolCheckInput, 'strategy'>): number =>
   op.kind === 'pocket' && op.through === true && i.strategy.kind === 'pocket'
     ? (i.strategy.breakthrough ?? 0)
     : 0
@@ -648,7 +602,11 @@ function slopedBelowTop(op: Operation, table: SurfaceTable, stock: Stock): numbe
  * A pocket's floor below the stock face (mm): a through pocket's the material an earlier setup
  * left under it (`throughDepths`, DF50), else its floor surface.
  */
-const pocketFloor = (op: Operation, i: ToolCheckInput, table: SurfaceTable): number =>
+const pocketFloor = (
+  op: Operation,
+  i: Pick<ToolCheckInput, 'throughDepths'>,
+  table: SurfaceTable,
+): number =>
   (op.kind === 'pocket' && op.through === true ? i.throughDepths?.get(op.id) : undefined) ??
   belowTop(table, `${op.id}.floor`)
 
@@ -656,7 +614,11 @@ const pocketFloor = (op: Operation, i: ToolCheckInput, table: SurfaceTable): num
  * The depth of each cut below the stock face the `reach` rule compares with the stickout (mm):
  * pocket floor, hole (with breakthrough), profile cut, chamfer tip, facing depth.
  */
-function reachDepth(op: Operation, i: ToolCheckInput, table: SurfaceTable): number {
+function reachDepth(
+  op: Operation,
+  i: Omit<ToolCheckInput, 'stepdown' | 'stickout'>,
+  table: SurfaceTable,
+): number {
   const { part, stock, tool } = i
   switch (op.kind) {
     case 'facing':
@@ -705,45 +667,41 @@ function reachDepth(op: Operation, i: ToolCheckInput, table: SurfaceTable): numb
 }
 
 /**
- * Stock model SM-9: the plane rule's `reach` finding when the holder's sizes are known – a
- * warning that waits for the truth (`params.stock` `pending`): the collet nut goes below the stock
- * face, which is right in a cavity wider than the nut, and the toolpath's check against the stock
- * as cut (`plan/holder-stock.ts`) replaces it with its hits or clears it.
- * Doc: docs/modes/tool-holder.md#holder-against-the-stock
- */
-export function reachPendingOf(f: Finding): Finding {
-  const depth = typeof f.params['depth'] === 'number' ? f.params['depth'] : 0
-  const stickout = typeof f.params['stickout'] === 'number' ? f.params['stickout'] : 0
-  const r2 = (v: number) => Math.round(v * 100) / 100
-  return {
-    ...f,
-    message: `the cut goes ${r2(depth)} mm deep with a ${r2(stickout)} mm stickout: the collet nut dips ${r2(depth - stickout)} mm below the stock top, which is checked against the stock as cut once the toolpath is generated`,
-    params: { ...f.params, stock: 'pending' },
-  }
-}
-
-/**
- * The minimum stickout of a plan operation (hardening DF130, mm): its deepest cut below the stock
+ * The stickout a plan operation's cut needs (hardening DF130, mm): its deepest cut below the stock
  * top (as the `reach` check measures it) + `STICKOUT_CLEARANCE` for the collet nut; 0 without
  * operations. Not rounded. Doc: docs/modes/plan-v0.1.md#minimum-stickout-hardening-df130
  */
-export function neededStickout(i: Omit<ToolCheckInput, 'stepdown'>): number {
+export function neededStickout(i: Omit<ToolCheckInput, 'stepdown' | 'stickout'>): number {
   if (i.ops.length === 0) return 0
   const table = SurfaceTable.of(i.part.operations, i.stock, i.part.planes)
   return Math.max(...i.ops.map((op) => reachDepth(op, i, table))) + STICKOUT_CLEARANCE
 }
 
 /**
- * The reach and rigidity warnings (hardening DF75, DF130): a pocket deeper than the flutes (the
- * shank rubs the wall) and a stickout that reaches the deepest cut but leaves the collet nut less
- * than `STICKOUT_CLEARANCE` above the stock top (`shortStickout`; shorter than the cut is the
- * `reach` error), and a small tool set out much longer than the cut and its flutes need
- * (`longStickout`, DF166 R3, DF707).
- * Warnings: they never disqualify a tool. DF73's excess stickout warning for every tool is gone
- * (DF130: the minimum stickout is a read-out instead).
+ * The wall a shank as wide as the cutter rubs where it is deeper than the flutes (mm): a pocket's,
+ * and since DF945, when reach began to count to the max stickout instead of the flutes, that of a
+ * hole bored or a line slotted with an end mill. (A drill and a profile must have the flutes.)
+ */
+function rubbedWall(
+  op: Operation,
+  i: Omit<ToolCheckInput, 'stepdown' | 'stickout'>,
+  table: SurfaceTable,
+): { readonly what: string; readonly depth: number } | undefined {
+  if (op.kind === 'pocket') return { what: 'pocket', depth: belowTop(table, `${op.id}.floor`) }
+  const endMill = i.tool.type.endsWith('EndMill') && i.tool.type !== 'taperedBallEndMill'
+  if (!endMill || (op.kind !== 'drilling' && op.kind !== 'line')) return undefined
+  return {
+    what: op.kind === 'line' ? 'line' : 'hole',
+    depth: reachDepth(op, i, table) - belowTop(table, op.on),
+  }
+}
+
+/**
+ * The rigidity warning (hardening DF75): a pocket, bore or line deeper than the flutes, where the
+ * shank rubs the wall. It never disqualifies a tool.
  * Doc: docs/modes/plan-v0.1.md#reach-and-rigidity-warnings-hardening-df73-df75
  */
-export function rigidityFindings(i: Omit<ToolCheckInput, 'stepdown'>): Finding[] {
+export function rigidityFindings(i: Omit<ToolCheckInput, 'stepdown' | 'stickout'>): Finding[] {
   const out: Finding[] = []
   const { tool } = i
   const table = SurfaceTable.of(i.part.operations, i.stock, i.part.planes)
@@ -754,60 +712,17 @@ export function rigidityFindings(i: Omit<ToolCheckInput, 'stepdown'>): Finding[]
   const reduced = tool.shankDiameter.mapOr(false, (s) => s.canonical < D - 0.01)
   if (!reduced)
     for (const op of i.ops) {
-      if (op.kind !== 'pocket') continue
-      const depth = belowTop(table, `${op.id}.floor`)
+      const wall = rubbedWall(op, i, table)
+      if (wall === undefined) continue
+      const { what, depth } = wall
       if (depth > flute + EPS)
         out.push({
           field: 'tool',
           rule: 'shankRub',
-          message: `pocket depth ${r2(depth)} mm is deeper than the flute length (${r2(flute)} mm): below the flutes the shank rubs the wall; check the flute length in the library or use a tool with longer flutes`,
+          message: `${what} depth ${r2(depth)} mm is deeper than the flute length (${r2(flute)} mm): below the flutes the shank rubs the wall; check the flute length in the library or use a tool with longer flutes`,
           params: { depth, fluteLength: flute },
         })
     }
-  // DF130: the collet nut passes within the clearance of the stock top
-  if (i.ops.length === 0) return out
-  const needed = neededStickout(i)
-  const depth = needed - STICKOUT_CLEARANCE
-  if (i.stickout < needed - EPS && i.stickout >= depth - EPS) {
-    const at = Math.ceil(needed * 10 - 1e-6) / 10
-    // DF138 F2: never suggest more than the tool gives with its minimum grip in the collet
-    const usable = usableStickout(tool)
-    const fix =
-      needed > usable.max + EPS
-        ? `${tooShortText(usable)}: use a longer tool`
-        : chuckAtLeastText(needed, usable)
-    out.push({
-      field: 'stickout',
-      rule: 'shortStickout',
-      message: `stickout ${r2(i.stickout)} mm is shorter than the ${at} mm the deepest cut (${r2(depth)} mm) needs: the collet nut passes within ${STICKOUT_CLEARANCE} mm of the stock top; ${fix}`,
-      params: { stickout: i.stickout, depth, needed },
-    })
-  }
-  // DF166 R3: a small, slender tool set out much longer than the cut needs (warning only: no
-  // derate of the feeds, plan-v0.1.md § Long stickout of a small tool)
-  // DF707: the suggestion keeps the collet off the flutes
-  const clear = shortestStickout(flute)
-  const suggested = Math.max(needed, clear)
-  const gain = (i.stickout / suggested) ** 3
-  if (
-    SIDE_CUTTING.has(tool.type) &&
-    D < SMALL_TOOL_DIAMETER &&
-    i.stickout > SLENDER_STICKOUT * D + EPS &&
-    gain >= STIFFNESS_GAIN
-  ) {
-    const at = Math.ceil(suggested * 10 - 1e-6) / 10
-    const why =
-      clear > needed + EPS
-        ? `but can go down to ${at} mm with the collet clear of its ${r2(flute)} mm flutes`
-        : `but the deepest cut needs ${at} mm`
-    const r1 = (v: number) => String(Math.round(v * 10) / 10)
-    out.push({
-      field: 'stickout',
-      rule: 'longStickout',
-      message: `the Ø${r2(D)} mm tool is set ${r2(i.stickout)} mm out (${r1(i.stickout / D)} × Ø) ${why}: chucked at ${at} mm it is ${r1(gain)} × stiffer and deflects that much less; chuck it shorter and set the stickout, or set the stickout to how it is chucked`,
-      params: { stickout: i.stickout, suggested, diameter: D, stiffnessGain: gain },
-    })
-  }
   return out
 }
 

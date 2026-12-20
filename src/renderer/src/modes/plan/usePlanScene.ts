@@ -75,6 +75,7 @@ import { useZRefOverlay } from './useZRefOverlay'
 
 export function usePlanScene(mode: AppMode): RunScene | null {
   const replica = useReplica()
+  const region2d = useRegion2d()
   const plan = useScenePlan(mode)
   const data = usePlanData(plan?.id)
   const selected = useUi((s) => s.selection.plan)
@@ -178,15 +179,15 @@ export function usePlanScene(mode: AppMode): RunScene | null {
     () =>
       doc === undefined || plan === undefined
         ? undefined
-        : unitToolShape(doc, plan, simUnit, simHolder),
-    [doc, plan, simUnit, simHolder],
+        : unitToolShape(doc, plan, simUnit, simHolder, region2d),
+    [doc, plan, simUnit, simHolder, region2d],
   )
   const simUnitTool = useMemo(
     () =>
       doc === undefined || plan === undefined || !simHolder
         ? undefined
-        : unitTool(doc, plan, simUnit),
-    [doc, plan, simUnit, simHolder],
+        : unitTool(doc, plan, simUnit, region2d),
+    [doc, plan, simUnit, simHolder, region2d],
   )
   // SV4: the scope's toolpath as the simulation plays it, split at the playhead
   const simScope = useMemo(() => (simJob === undefined ? null : simLines(simJob)), [simJob])
@@ -214,7 +215,6 @@ export function usePlanScene(mode: AppMode): RunScene | null {
   }, [decorAll, simActive, simTilted, simStockId, simTime, sim])
   // LZ6: what the laser passes draw (a mark's strokes come with its aid's handle): in the
   // Simulation view as far as the playhead has run
-  const region2d = useRegion2d()
   const zero = setup === undefined ? undefined : setupZeroOf(setup, info)
   const [zeroX, zeroY] = zero ?? [0, 0]
   const machining = useMemo(

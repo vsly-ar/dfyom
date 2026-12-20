@@ -12,7 +12,6 @@ import { ToolValuesDtoSchema } from '../library/tool.dto'
 import {
   STICKOUT_FACTOR_FLOOR,
   stickoutFactor,
-  stickoutSuspect,
   suggestCutting,
   withToolCaps,
   withoutToolFeedCap,
@@ -176,13 +175,6 @@ describe("the reach limit: the maker's depth × the factor, beside the machine's
     })
     const t = run({ tool: taper, engagement: { kind: 'taper', depth: 1 }, stickout: 40 })
     if (t.stepdown.isSome()) expect(steps(t)).not.toContain('stickout')
-  })
-
-  it('a stickout over twice the flutes or past 12 × D is suspect (DF884)', () => {
-    expect(stickoutSuspect(3.1, 12, 32)).toBe(true)
-    expect(stickoutSuspect(6.31, 50, 62)).toBe(false)
-    expect(stickoutSuspect(6, 50, 80)).toBe(true)
-    expect(stickoutSuspect(6, 5, 15)).toBe(false)
   })
 })
 

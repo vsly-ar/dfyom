@@ -33,9 +33,11 @@ import { cutTest } from './cut'
 import {
   evaluateOperation,
   planFindings,
+  recommendedOf,
   type DecorSpec,
   type OperationEvaluation,
 } from './evaluate'
+import { toolStickout } from './stickout'
 import { namedPlanMessages } from './labels'
 import type { PassFeeds, ResolvedFeeds } from './feeds'
 import type { PlanOperationDTO, SetupDTO, SetupRotation } from './plan.dto'
@@ -145,6 +147,8 @@ export interface PlanOperationInput {
   readonly stickout: number
   /** Minimum stickout (mm, DF130, `OperationEvaluation.stickoutNeeded`); not in the hash. */
   readonly stickoutNeeded?: number
+  /** The recommended stickout (mm) when another one is set; not in the hash. */
+  readonly recommendedStickout?: number
   /** Every applicable field resolved (unresolved ones fail with `plan.check` first). */
   readonly feeds: ResolvedFeeds
   /**
@@ -583,7 +587,16 @@ export function planOperationInputs(
       ...(reliefs.length === 0 ? {} : { reliefs }),
       // the Z reference (DF69) moves only the exported program, never the toolpath
       // the drawing's dimension layout (PW9) is not a toolpath input
-      planOperation: { ...op, zRef: undefined, drawing: undefined },
+      planOperation: { ...op, zRef: undefined, drawing: undefined, stickout: undefined },
+      // DF945: the stickout it runs with, set or recommended: the feeds read it, and it follows the
+      // tool's other operations and the clamps (docs/modes/plan-v0.1.md#stickout-in-the-plan-df945)
+      stickout:
+        op.tool === undefined
+          ? undefined
+          : toolStickout(plan, op.tool, port).mapOr<number | undefined>(
+              undefined,
+              (s) => s.stickout,
+            ),
       settings: settingsOf(plan.dto, op),
       snapshots: used,
       // the links (DF64) change only the exported program, never the toolpaths;
@@ -697,7 +710,7 @@ export function planOperationInputs(
           )
         : undefined
     const edgeSlot = e.kind === 'chamfer' ? wallSlot(plan, e.ops[0]) : undefined
-    const bevelRough = e.kind === 'chamfer' ? bevelRoughOf(plan, op) : undefined
+    const bevelRough = e.kind === 'chamfer' ? bevelRoughOf(plan, op, port) : undefined
     // PF6: its part's frame in a plan of several parts, the other parts' frames as keep-outs
     const framed =
       frames === undefined ? undefined : operationFrames(plan, op.designOperationIds[0] ?? '')
@@ -712,6 +725,7 @@ export function planOperationInputs(
       tool: e.tool.unwrap(),
       toolSnapshotId,
       stickout: e.stickout.unwrap(),
+      ...recommendedOf(e.stickoutPlan),
       ...e.stickoutNeeded.mapOr<{ stickoutNeeded?: number }>({}, (stickoutNeeded) => ({
         stickoutNeeded,
       })),
@@ -810,7 +824,7 @@ function roughingBefore(
   if (id === undefined || notCut.has(id)) return undefined
   const at = plan.operations.findIndex((p) => p.designOperationIds.includes(id))
   if (at < 0 || at >= index) return undefined
-  const e = evaluateOperation(plan, plan.operations[at]!)
+  const e = evaluateOperation(plan, plan.operations[at]!, undefined, undefined, undefined, port)
   const leave = roughingLeave(plan, e.ops[0], port)
   if (e.tool.isNone() || leave === undefined) return undefined
   const tool = e.tool.unwrap()
@@ -847,7 +861,9 @@ export function roughingLeave(
   )
   const own = plan.operations.find((p) => p.designOperationIds.includes(op.id))
   const s =
-    (owner ?? own) === undefined ? undefined : evaluateOperation(plan, (owner ?? own)!).strategy
+    (owner ?? own) === undefined
+      ? undefined
+      : evaluateOperation(plan, (owner ?? own)!, undefined, undefined, undefined, port).strategy
   return { wall: s?.kind === 'pocket' || s?.kind === 'profile' ? s.finishAllowance : 0, floor }
 }
 
@@ -875,13 +891,17 @@ export interface BevelRoughInput {
  * resolved stepdown and stepover (without entered ones `bevelTerraces`, DF959), the stock its pass
  * leaves, and the V-bit after it (DF950).
  */
-function bevelRoughOf(plan: LoadedPlan, op: PlanOperationDTO): BevelRoughInput | undefined {
+function bevelRoughOf(
+  plan: LoadedPlan,
+  op: PlanOperationDTO,
+  port: Region2dPort | undefined,
+): BevelRoughInput | undefined {
   const own = settingsOf(plan.dto, op).bevelRough
   if (own === undefined) return undefined
   const roughId = own.role === 'rough' ? op.id : `${op.id}_rough`
   const rough = plan.operations.find((p) => p.id === roughId)
   if (rough === undefined) return undefined
-  const e = evaluateOperation(plan, rough)
+  const e = evaluateOperation(plan, rough, undefined, undefined, undefined, port)
   if (e.tool.isNone()) return undefined
   const d = e.tool.unwrap().diameter.canonical
   const fillet = e.ops.some((o) => o.kind === 'chamfer' && o.radius !== undefined)

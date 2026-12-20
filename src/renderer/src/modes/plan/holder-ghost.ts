@@ -2,8 +2,7 @@
 // stickout), the collet nut and the spindle body as stacked cylinders with the tip at the move
 // that decides its minimum stickout (`stickoutReason`: the clamp-deciding move, or the deepest
 // point of its toolpath when the cut decides), or at the first hit of its `holder` collision,
-// marked colliding. None without a holder on the machine, a tool or a stickout, or while the
-// clamps are not yet checked (a toolpath of the run is missing or outdated). Pure.
+// marked colliding. None without a holder on the machine, a tool or a stickout. Pure.
 // Doc: docs/modes/tool-holder.md#implementation-h5, docs/conventions/ui.md#workholding
 import type { PlanWarning } from '../../../../core/plan/checks'
 import { toolEnvelope, type HolderSizes } from '../../../../core/plan/workholding/envelope'
@@ -55,8 +54,7 @@ export function holderGhost(input: HolderGhostInput): HolderGhostOverlay | undef
   const stickout = op.stickout
   const needed = op.stickoutNeeded
   const reason = op.stickoutReason
-  if (stickout == null || needed == null || reason == null || reason.clamps === 'pending')
-    return undefined
+  if (stickout == null || needed == null || reason == null) return undefined
   // a holder collision of the operation: the ghost at its first hit, colliding
   const hit = input.warnings.find(
     (w) =>

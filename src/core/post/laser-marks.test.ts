@@ -164,7 +164,6 @@ describe('what a laser program refuses (DF234 LZ4)', () => {
     ['an unset offset', { laser: { offset: undefined } }, 'unmeasured'],
     ['an unset focus height', { laser: { focusBelowNose: undefined } }, 'unmeasured'],
     ['no power and speed', { params: { passes: '1' } }, 'noParams'],
-    ['an unknown stickout', { stickout: null }, 'stickoutUnknown'],
     ['the tool in the way', { stickout: '44' }, 'toolInTheWay'],
   ] as const)('%s', async (_, opts, rule) => {
     await refused(await laserPlan(opts), 'plan.check', rule)

@@ -240,7 +240,7 @@ describe('reach on an unfaced plane (DF409)', () => {
     return snap?.values.name
   }
 
-  it('the tool cuts through the stock above the plane first: none reaches, and it says why', async () => {
+  it('the tool cuts through the stock above the plane first: no drill reaches, and it says why', async () => {
     const t = await tiltedPlan({
       extra: async (run: Run, partId: string) => {
         await run('design.hole.add', { partId, on: 'plane1', center: ['30', '40'], diameter: '6' })
@@ -262,8 +262,14 @@ describe('reach on an unfaced plane (DF409)', () => {
     const plan = expectOk(t.d.query('plan.warning.list', { planId: t.planId }, ui)).value as {
       warnings: { code: string; rule?: string; message: string }[]
     }
+    // the Flat 4 goes 42 mm out (60 mm less 3 × its shank) and bores it, with its 25 mm flutes a
+    // warning (DF945; until then it counted as reaching the flutes only)
+    expect(toolName(t, 'hole1_drill')).toBe('Flat 4')
     expect(plan.warnings).toContainEqual(
-      expect.objectContaining({ code: 'plan.toolUnresolved', rule: 'noFittingTool' }),
+      expect.objectContaining({
+        rule: 'shankRub',
+        message: expect.stringContaining('hole depth 33.17 mm is deeper than the flute length'),
+      }),
     )
   }, 240_000)
 

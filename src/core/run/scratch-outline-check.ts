@@ -15,7 +15,7 @@ import { resolveHolder } from '../library/holder'
 import { setupXY, stockSizeOf } from '../plan/aids'
 import { setupAlignment } from '../plan/alignment'
 import { cutTest } from '../plan/cut'
-import { stickoutOf } from '../plan/evaluate'
+import { toolStickout } from '../plan/stickout'
 import { loadPlan, type LoadedPlan } from '../plan/plan'
 import { PlanIdSchema, PlanRecordIdSchema, type SetupDTO } from '../plan/plan.dto'
 import { toolEnvelope } from '../plan/workholding/envelope'
@@ -113,7 +113,6 @@ export function checkScratchOutline(
   const holding = setupWorkholding(setup, plan)
   let outline = loops.unwrap()
   if (holding.prisms.length > 0) {
-    const op = plan.setups.flatMap((s) => s.operations).find((o) => o.tool === toolId)
     const holder = resolveHolder(planTool, plan.machine).mapOr(undefined, holderSizes)
     const split = skipKeepOuts(outline, {
       envelope: toolEnvelope(
@@ -123,7 +122,7 @@ export function checkScratchOutline(
             shankDiameter: q.canonical,
           })),
         },
-        op === undefined ? undefined : stickoutOf(op, planTool),
+        toolStickout(plan, toolId, port).mapOr<number | undefined>(undefined, (s) => s.stickout),
         holder,
       ),
       prisms: holding.prisms,

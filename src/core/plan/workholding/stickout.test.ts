@@ -6,8 +6,6 @@ import type { Move } from '../../toolpath/model'
 import { checkWorkholding, type CheckOperation, type CheckTool } from './check'
 import type { HolderSizes } from './envelope'
 import type { Prism } from './obstacles'
-import type { PlanWarning } from '../checks'
-import { dropShadowedShortStickout } from './findings'
 import { clampTerms, stickoutNeed } from './stickout'
 
 const ER11: HolderSizes = { nutDiameter: 19, nutLength: 12, bodyDiameter: 52, name: 'ER11' }
@@ -115,26 +113,5 @@ describe('stickoutNeed', () => {
     expect(stickoutNeed(11, clamp)).toEqual({ needed: 36, kind: 'workholding', clamp })
     expect(stickoutNeed(40, clamp)).toEqual({ needed: 40, kind: 'cut' })
     expect(stickoutNeed(36, clamp)).toEqual({ needed: 36, kind: 'cut' })
-  })
-})
-
-describe('dropShadowedShortStickout', () => {
-  const short = (planOperationId: string, params: PlanWarning['params']): PlanWarning => ({
-    code: 'plan.check',
-    severity: 'warning',
-    message: '',
-    planOperationId,
-    field: 'stickout',
-    rule: 'shortStickout',
-    params,
-  })
-
-  it('keeps one per operation: the clamp’s where it decides, DF130’s elsewhere', () => {
-    const cut1 = short('op1', { stickout: 8, depth: 6, needed: 11 })
-    const clamp1 = short('op1', { stickout: 8, needed: 36, itemId: 'wh1' })
-    const cut2 = short('op2', { stickout: 8, depth: 6, needed: 11 })
-    const list = [cut1, clamp1, cut2]
-    dropShadowedShortStickout(list)
-    expect(list).toEqual([clamp1, cut2])
   })
 })

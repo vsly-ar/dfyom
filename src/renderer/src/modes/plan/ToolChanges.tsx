@@ -11,8 +11,7 @@
 // run's first operation); a `plan.zRef` finding of the run shows its icon beside it. Hovering
 // "Z from" or focusing a row shows that run's reference in the viewport (`previewZRef`).
 // DF130: each run's minimum stickout under its operations ("Needs ≥ 25.5 mm stickout"); DF132 H3:
-// the clamp under the collet nut that decides it, or "Clamps not yet checked" while a toolpath is
-// not current (docs/modes/tool-holder.md#minimum-stickout-gains-the-clamp-term).
+// the clamp under the collet nut that decides it (docs/modes/tool-holder.md#minimum-stickout-gains-the-clamp-term).
 // Doc: docs/conventions/ui.md#design-and-plan-controls-v02, docs/modes/plan-v0.4.md#tool-changes-per-setup-hardening-df66,
 // docs/modes/z-reference.md#ui
 import { useRef, useState, type KeyboardEvent } from 'react'
@@ -532,7 +531,6 @@ export function ToolChanges({
           const reason = rowsOf.find(
             (r) => needed !== undefined && r?.stickoutNeeded === needed,
           )?.stickoutReason
-          const pending = rowsOf.some((r) => r?.stickoutReason?.clamps === 'pending')
           const shown = (mm: number) =>
             stickoutText(shownStickout(mm, units === 'inch'), units === 'inch')
           const clamp =
@@ -586,17 +584,13 @@ export function ToolChanges({
                     content={
                       clamp !== undefined
                         ? m.stickoutClampTip(clamp.part, clamp.item)
-                        : pending
-                          ? m.stickoutPendingTip
-                          : m.stickoutTip
+                        : m.stickoutTip
                     }
                   >
                     <span className={styles['stickout']}>
                       {clamp !== undefined
                         ? m.stickoutClamp(shown(needed), clamp.part, clamp.item)
-                        : pending
-                          ? m.stickoutPending(shown(needed))
-                          : m.stickout(shown(needed))}
+                        : m.stickout(shown(needed))}
                     </span>
                   </Tooltip>
                 )}

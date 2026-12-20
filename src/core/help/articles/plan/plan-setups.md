@@ -58,7 +58,7 @@ A setup that mills nothing, only laser work, has no module field: nothing milled
 
 A setup that mills nothing, only laser work, still needs Z0. By default the **Laser leg** takes it: with no tool in the spindle, lower the laser module's leg onto the stock, touch off or probe Z there, and raise the leg. Z0 is then the focus on the surface, and the laser's heights count from it. The spindle never starts.
 
-Without a leg, choose a tool instead: you put it in only to zero Z with, and the focus counts from its tip, so its **Z0 tool stickout** matters. The program asks for the tool when it is not already in the spindle; you can take it out before the laser runs.
+Without a leg, choose a tool instead: you put it in only to zero Z with, and the focus counts from its tip, so set it to exactly its **Z0 tool stickout**; left empty, the plan's [[stickout]] for that tool counts. The program asks for the tool when it is not already in the spindle; you can take it out before the laser runs.
 
 ## Z headroom
 

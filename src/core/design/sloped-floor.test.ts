@@ -221,7 +221,6 @@ function reach(s: DesignSetup): number {
     part,
     stock,
     tool: {} as never,
-    stickout: 30,
     strategy: { kind: 'pocket' } as never,
   })
 }

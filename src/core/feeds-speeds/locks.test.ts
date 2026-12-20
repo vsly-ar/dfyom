@@ -30,7 +30,7 @@ const machine: Option<MachineLimits> = Some({
 const limits = (over: Partial<LockLimits> = {}): LockLimits => ({
   tool,
   machine,
-  stickout: 15,
+  maxStickout: 15,
   drill: false,
   ...over,
 })
@@ -60,12 +60,12 @@ describe('lockIssue', () => {
     expect(rule(lockIssue('vf', 2000, limits()))).toBeNull()
   })
 
-  it('toolLength: deeper than the flute length or the stickout', () => {
+  it('toolLength: deeper than the flute length or the max stickout', () => {
     const flute = tool.fluteLength.canonical
-    expect(lockIssue('ap', flute + 1, limits({ stickout: 100 })).unwrap().reason).toMatch(
+    expect(lockIssue('ap', flute + 1, limits({ maxStickout: 100 })).unwrap().reason).toMatch(
       /deeper than the flute length/,
     )
-    expect(lockIssue('ap', 16, limits({ stickout: 15 })).unwrap().reason).toMatch(/stickout/)
+    expect(lockIssue('ap', 16, limits({ maxStickout: 15 })).unwrap().reason).toMatch(/stickout/)
     expect(rule(lockIssue('ap', 2, limits()))).toBeNull()
   })
 

@@ -214,21 +214,6 @@ export function stickoutFactor(D: number, L: number): number {
   return Math.max(STICKOUT_FACTOR_FLOOR, (ref / L) ** STICKOUT_EXPONENT)
 }
 
-/**
- * DF884: a stickout this many times the flute length (or past 12 × D) is more likely a stored
- * value longer than the chucked one: the Why line asks to check it.
- */
-export const STICKOUT_CHECK_FLUTES = 2
-
-/** DF884: whether a stickout `L` of a tool Ø `D` with flutes `fluteLength` long looks too long. */
-export function stickoutSuspect(D: number, fluteLength: number, L: number): boolean {
-  return (
-    L > STICKOUT_REFERENCE_DIAMETERS * D &&
-    (L > STICKOUT_FLOOR_DIAMETERS * D ||
-      (fluteLength > 0 && L > STICKOUT_CHECK_FLUTES * fluteLength))
-  )
-}
-
 export function machineLimits(m: Machine): MachineLimits {
   return {
     minSpeed: m.spindle.minSpeed.mapOr(0, (q) => q.canonical),
@@ -379,8 +364,8 @@ export interface CuttingSuggestion {
   readonly warnings: readonly CuttingWarning[]
   /**
    * DF884: the deepest calculator-owned stepdown the tool's reach allows (mm): the maker's depth
-   * × `stickoutFactor`, when the stickout derates; the stepdown is at most this. Presets are
-   * capped and warned against it (`feeds.stickoutDepth`).
+   * × `stickoutFactor`, when the stickout derates; the stepdown is at most this. Built-in
+   * presets are capped at it.
    */
   readonly stickoutLimit?: number
 }

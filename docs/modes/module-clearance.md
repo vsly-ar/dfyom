@@ -27,17 +27,17 @@ The check needs current toolpaths, like the holder's. 2 mm (`LASER_CLEARANCE.mar
 
 Code `plan.laser`, at most one per operation and rule; the worst move is named.
 
-| Rule              | Severity | When                                                                                                                        |
-| ----------------- | -------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `moduleStock`     | error    | The nozzle goes below the material (or the base) under the module                                                           |
-| `moduleStock`     | warning  | It clears, but by less than 2 mm; or the stickout is not stated (the flute length stands in for it); or the setup is tilted |
-| `moduleClamp`     | same     | The same against the workholding; the items are named                                                                       |
-| `moduleUnchecked` | warning  | `focusDistance` is not entered and the module would hit if its nozzle hung at the focus, the lowest it can. Once per setup  |
-| `moduleUnchecked` | info     | `offset` or `focusBelowNose` is not entered: where the module is, is not known. Once per setup                              |
+| Rule              | Severity | When                                                                                                                       |
+| ----------------- | -------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `moduleStock`     | error    | The nozzle goes below the material (or the base) under the module                                                          |
+| `moduleStock`     | warning  | It clears, but by less than 2 mm; or the setup is tilted                                                                   |
+| `moduleClamp`     | same     | The same against the workholding; the items are named                                                                      |
+| `moduleUnchecked` | warning  | `focusDistance` is not entered and the module would hit if its nozzle hung at the focus, the lowest it can. Once per setup |
+| `moduleUnchecked` | info     | `offset` or `focusBelowNose` is not entered: where the module is, is not known. Once per setup                             |
 
 - An error refuses the export and run of its setup (`plan.check`); the toolpaths still generate.
 - Only a known collision is an error. A guess never blocks, and a module that clears even at its lowest says nothing.
-- Each finding gives how much is missing and the stickout that clears by 2 mm, or says that the tool is too short for it.
+- Each finding gives how much is missing and the stickout that clears by 2 mm (the recommended one when a shorter one was set), or that the tool does not go that far. The [recommendation](plan-v0.1.md#stickout-in-the-plan-df945) does not count the module: raising or taking it off is usually the better answer.
 
 **A setup that mills nothing** ([laser-passes.md](laser-passes.md#a-setup-that-mills-nothing-df831)) has nothing to check: no finding, not even `moduleUnchecked`, and **Laser module** is not offered for it. A `moduleOff` stored there is ignored: the header has no line for it and the program no stop to mount the module.
 

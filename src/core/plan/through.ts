@@ -33,6 +33,8 @@ import type { ChamferRecesses } from './strategy'
 import { tipRoomsOf, type TipRooms } from './tip-room'
 
 interface Derived {
+  /** The part's operations in their face frames, by id (`planGeometry`). */
+  readonly geometry: ReadonlyMap<string, OperationGeometry>
   readonly through: ReadonlyMap<string, number>
   /** DF953: how far the bottom at a profile's tabs lies above its through depth (`planTabLifts`). */
   readonly lifts: ReadonlyMap<string, number>
@@ -63,8 +65,14 @@ export type PlanTruth = (designOperationId: string) => TruthBefore | undefined
 export const withoutCuts = (plan: LoadedPlan, absent: ReadonlySet<string>): LoadedPlan => {
   const out = { ...plan }
   notCut.set(out, absent)
+  whole.set(out, wholePlan(plan))
   return out
 }
+const whole = new WeakMap<LoadedPlan, LoadedPlan>()
+
+/** The plan a `withoutCuts` view was made of; any other plan is itself. */
+export const wholePlan = (plan: LoadedPlan): LoadedPlan => whole.get(plan) ?? plan
+
 const notCut = new WeakMap<LoadedPlan, ReadonlySet<string>>()
 
 function derived(plan: LoadedPlan, port: Region2dPort | undefined, truth?: TruthStack): Derived {
@@ -90,6 +98,7 @@ function derived(plan: LoadedPlan, port: Region2dPort | undefined, truth?: Truth
       }
     })
     const none: Derived = {
+      geometry: new Map(),
       through: new Map(),
       lifts: new Map(),
       bands: new Map(),
@@ -134,6 +143,7 @@ function derived(plan: LoadedPlan, port: Region2dPort | undefined, truth?: Truth
       const through = visible(throughDepths(ops, input.stock, port, before, asCut))
       const lifts = visible(tabLifts(ops, input.stock, port, through, before, asCut))
       return {
+        geometry: new Map(input.operations.map((o) => [o.id, o])),
         through,
         lifts,
         // openings count from the next setup on (the slug may still sit in its slot in its own)
@@ -232,6 +242,17 @@ export function planThroughDepths(
  */
 export function planTabLifts(plan: LoadedPlan, port?: Region2dPort): ReadonlyMap<string, number> {
   return derived(plan, port).lifts
+}
+
+/**
+ * The part's operations in their face frames by design operation id; empty when the part has named
+ * or general shapes and there is no 2D port.
+ */
+export function planGeometry(
+  plan: LoadedPlan,
+  port?: Region2dPort,
+): ReadonlyMap<string, OperationGeometry> {
+  return derived(plan, port).geometry
 }
 
 /**

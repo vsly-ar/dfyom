@@ -216,10 +216,8 @@ test('exit criteria through the UI: design, plan, export, run, save, close and r
   const lengths = [['Flute length', '25']] as const
   await planRows(page).nth(0).click()
   await expect(inspector.getByRole('heading', { name: 'Facing 1' })).toBeVisible()
-  // set out 30 mm: the profile goes 20.5 mm down (20 mm stock + 0.5 mm breakthrough), so its
-  // flute length (25 mm, the stickout default) would leave the collet nut within 5 mm of the stock
-  // top (shortStickout, plan-v0.1.md#minimum-stickout-hardening-df130); the golden flow stays
-  // warning-free, so Start run? (DF292) lists the tools alone
+  // its max 30 mm: room for the 5 mm kept over the profile's 20.5 mm (20 mm stock + 0.5 mm
+  // breakthrough, plan-v0.1.md#stickout-in-the-plan-df945)
   await newTool(page, inspector, {
     values: [['Diameter', '6'], ...lengths, ['Max stickout', '30']],
   })

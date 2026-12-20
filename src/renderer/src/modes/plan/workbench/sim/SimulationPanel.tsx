@@ -31,6 +31,7 @@ import {
   useInspectorMemory,
   useRememberedTab,
 } from '../../../../ui'
+import { useRegion2d } from '../../../../shell/ShellContext'
 import type { PlanData } from '../../plan-store'
 import { unitTool } from '../../plan-scene-sim-tool'
 import { planSimStore, usePlanSim } from './plan-sim-store'
@@ -108,6 +109,7 @@ export function SimulationPanel({
   children?: ReactNode
 }): React.JSX.Element {
   const memory = useInspectorMemory()
+  const port = useRegion2d()
   const collapsed = useRememberedTab(SIM_PANEL_KEY) === 'closed'
   const store = planSimStore()
   const ready = usePlanSim((s) => s.status === 'ready')
@@ -122,20 +124,24 @@ export function SimulationPanel({
   const nowU = now === undefined ? undefined : units[now]
   const nextU = next === undefined ? undefined : units[next.from]
   const id = useId()
-  const toolNow = unitTool(doc, plan, nowU)
+  const toolNow = unitTool(doc, plan, nowU, port)
   const toolNext =
     change === undefined
       ? undefined
-      : unitTool(doc, plan, {
-          planOperationId: units[change.unit]?.planOperationId ?? '',
-          toolId: change.toolId,
-        })
+      : unitTool(
+          doc,
+          plan,
+          {
+            planOperationId: units[change.unit]?.planOperationId ?? '',
+            toolId: change.toolId,
+          },
+          port,
+        )
   const len = (mm: number, mode?: 'up') => lengthSource(mm, doc.unitSystem, mode)
   const needed =
     nowU === undefined
       ? undefined
       : (data?.operations?.find((o) => o.id === nowU.planOperationId)?.stickoutNeeded ?? undefined)
-  const short = toolNow !== undefined && needed !== undefined && toolNow.stickout < needed - 1e-6
   const holder = toolNow?.holder
 
   if (collapsed)
@@ -187,11 +193,7 @@ export function SimulationPanel({
                     libraryMessages.tool.types[toolNow.tool.type],
                   )}
                 </span>
-                <span
-                  className={styles['meta']}
-                  data-short={short ? '' : undefined}
-                  data-testid="plan-sim-stickout"
-                >
+                <span className={styles['meta']} data-testid="plan-sim-stickout">
                   {p.stickout(
                     len(toolNow.stickout),
                     needed === undefined ? undefined : len(needed, 'up'),

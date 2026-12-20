@@ -27,7 +27,7 @@ export function tabFindings(plan: LoadedPlan, port?: Region2dPort): PlanWarning[
   if (geometry.isErr()) return []
   const { operations, stock } = geometry.unwrap()
   return mine.flatMap((op): PlanWarning[] => {
-    const e = evaluateOperation(plan, op)
+    const e = evaluateOperation(plan, op, undefined, undefined, undefined, port)
     if (e.kind !== 'profile' || e.tool.isNone()) return []
     const { diameter } = toolpathTool(e.tool.unwrap(), op.tool ?? '')
     return e.ops.flatMap((o): PlanWarning[] => {

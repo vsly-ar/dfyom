@@ -52,7 +52,6 @@ import {
   toolCopyOf,
 } from './build'
 import { roughingTool } from './passes/rough-tool'
-import { unmilledTest } from './passes/laser'
 import {
   machiningDTO,
   ownerFindings,
@@ -157,7 +156,7 @@ import {
   currentSlopeMarginFixes,
   materialFindings,
 } from './material-check'
-import { currentSetupHolder, dropCheckedReach, holderStockFindings } from './holder-stock'
+import { currentSetupHolder, holderStockFindings } from './holder-stock'
 import { moduleFindings } from './module-clearance'
 import { RETRACTIONS } from '../toolpath/links'
 import { RapidMoveSchema } from '../toolpath/schemas'
@@ -181,12 +180,7 @@ import { workholdingSet } from './workholding/commands'
 import { replaceStockCopy } from './stock-copy'
 import { reresolveCopy } from './workholding/devices'
 import { followBedHoles } from './workholding/bed-bolts'
-import {
-  dropShadowedShortStickout,
-  planHasHolder,
-  planStickouts,
-  workholdingFindings,
-} from './workholding/findings'
+import { stickoutReason, workholdingFindings } from './workholding/findings'
 import { setupPosedSize } from './posed-size'
 import { setupWorkholding } from './workholding/setup'
 import { defaultClearance } from './build'
@@ -212,9 +206,9 @@ import { checkAllowed, nextStatus } from './status'
 import { splitDismissed } from './finding-key'
 import { cutIds, cutLocked, firstCut } from './cut'
 import { defaultOrder, operationDependencies } from './order'
-import { toolRuns } from './tool-runs'
 import { applyStrategyArgs, strategyIssues, resolveStrategy } from './strategy'
 import { suggestTools } from './suggest'
+import { operationNeeds } from './stickout'
 import { designToolFindings, dropShadowedNoTool } from './tool-resolution'
 import { alignmentFindings, alignmentSources, setupZero } from './alignment'
 import { placementZero } from './tiling'
@@ -1268,7 +1262,7 @@ const setupUpdate = defineCommand({
     zeroTool: Src.nullable()
       .optional()
       .describe('Laser-only: Z0 tool (copy/library id); null = laser leg'),
-    zeroStickout: Src.nullable().optional().describe("Its stickout; null = tool's"),
+    zeroStickout: Src.nullable().optional().describe('Its stickout; null = its recommended one'),
     zero: SetupZeroArgSchema.optional().describe(
       '[x, y] from up face front-left corner, a point, or a part corner; null = corner',
     ),
@@ -1550,7 +1544,7 @@ const operationUpdate = defineCommand({
       .describe('Edits of its passes, in order (plan_get setups[].passes)'),
     stickout: Src.nullable()
       .optional()
-      .describe("For its tool run; null = tool's stickout, else flute length"),
+      .describe('Everywhere its tool is used in the plan; null = recommended'),
     zRef: z
       .object({
         surface: z
@@ -2172,18 +2166,14 @@ const operationUpdate = defineCommand({
       const dp = draftPlan.setups[passSetupIndex]!
       if (!deepEqual(dp.passes, ordered)) writeDiff(dp.passes, ordered)
     }
-    // DF201: the tool is chucked once per tool change, so a stickout is its whole tool run's
-    // (docs/modes/plan-v0.1.md#minimum-stickout-hardening-df130)
-    if (args.stickout !== undefined) {
-      const run = toolRuns(target, unmilledTest(draftPlan as PlanDTO)).find((r) =>
-        r.operations.some((o) => o.id === op.id),
-      )
-      for (const other of run?.operations ?? []) {
-        if (other.id === op.id || deepEqual(other.stickout, op.stickout)) continue
+    // DF945: a tool has one stickout in the plan (docs/modes/plan-v0.1.md#stickout-in-the-plan-df945)
+    if (args.stickout !== undefined)
+      for (const other of draftPlan.setups.flatMap((s) => s.operations)) {
+        if (other.id === op.id || other.tool === undefined || other.tool !== op.tool) continue
+        if (deepEqual(other.stickout, op.stickout)) continue
         if (op.stickout === undefined) delete other.stickout
         else other.stickout = plainCopy(op.stickout)
       }
-    }
     return Ok(presetsDropped.length > 0 ? { presetsDropped } : {})
   },
 })
@@ -2583,13 +2573,11 @@ const lockDTO = (l: LockState) =>
     ? { state: l.state, rule: l.rule, reason: l.reason }
     : { state: l.state }
 
-/** DF132 H3: what decides a minimum stickout (docs/modes/tool-holder.md#minimum-stickout-gains-the-clamp-term). */
+/** What decides the stickout an operation needs (docs/modes/plan-v0.1.md#stickout-in-the-plan-df945). */
 const StickoutReasonDTO = z.object({
   kind: z.enum(['cut', 'workholding']),
   planOperationId: z.string(),
-  clamps: z
-    .enum(['checked', 'pending', 'none'])
-    .describe('pending: toolpaths not current, clamps not yet checked; none: no holder or items'),
+  clamps: z.enum(['checked', 'none']).describe('none: no holder or no items'),
   itemId: z.string().optional(),
   itemName: z.string().optional(),
   part: z.enum(['nut', 'body']).optional(),
@@ -2643,7 +2631,7 @@ const operationList = defineQuery({
         auto: AutoDTO.describe(
           'Auto mode (calculator): on, off (a preset is used) or unavailable (no data) with the reason',
         ),
-        stickout: z.number().nullable().describe('mm'),
+        stickout: z.number().nullable().describe('mm; the set one, else the recommended one'),
         stickoutNeeded: z
           .number()
           .nullable()
@@ -2700,19 +2688,8 @@ const operationList = defineQuery({
     if (loaded.isErr()) return loaded
     const plan = loaded.unwrap()
     const port = ctx.services.region2d
-    // DF132 H3: the clamp term over the current toolpaths (tool-holder.md#minimum-stickout-gains-the-clamp-term)
-    const cache = ctx.services.toolpaths
-    // H6: a tool's own holder counts as the machine's does
-    const holderChecked = planHasHolder(plan)
-    const inputs =
-      holderChecked && cache !== undefined
-        ? planOperationInputs(doc, args.planId, undefined, port).mapOr<
-            PlanOperationInput[] | undefined
-          >(undefined, (v) => v)
-        : undefined
-    const stickouts = holderChecked
-      ? planStickouts(plan, inputs, (i) => cache?.get(i.inputHash), port)
-      : new Map()
+    // DF945: what each operation needs, from its outline (docs/modes/plan-v0.1.md#stickout-in-the-plan-df945)
+    const needs = operationNeeds(plan, port)
     // LZ6: the fills drawn beside a cut, operations of the laser's own in the machining view
     const fills = new Map(
       machiningDTO(plan.dto)
@@ -2725,7 +2702,7 @@ const operationList = defineQuery({
         .flatMap((x) => x.operations)
         .map((op) => {
           const e = evaluateOperation(plan, op, undefined, undefined, port)
-          const so = stickouts.get(op.id)
+          const need = needs.get(op.tileOf ?? op.id)
           const snap = plan.dto.snapshots.find((s) => s.id === op.tool)
           const feeds = Object.fromEntries(
             FEED_FIELDS.map((f) => [
@@ -2766,19 +2743,8 @@ const operationList = defineQuery({
             presetName: e.preset.mapOr(null, (p) => p.name),
             auto,
             stickout: e.stickout.unwrapOr(null as unknown as number),
-            stickoutNeeded:
-              so?.clamps === 'checked' && e.stickoutNeeded.isSome()
-                ? so.needed
-                : e.stickoutNeeded.unwrapOr(null as unknown as number),
-            stickoutReason: e.stickoutNeeded.isNone()
-              ? null
-              : so?.clamps === 'checked'
-                ? { ...so.reason, clamps: 'checked' as const }
-                : {
-                    kind: 'cut' as const,
-                    planOperationId: op.id,
-                    clamps: so === undefined ? ('none' as const) : ('pending' as const),
-                  },
+            stickoutNeeded: need?.needed ?? null,
+            stickoutReason: need === undefined ? null : stickoutReason(plan, op, need.cause, port),
             feeds,
             chipLoad: e.feeds.andThen((f) => f.chipLoad).unwrapOr(null as unknown as number),
             finishFeeds: finishFeedsOf(e),
@@ -3417,7 +3383,6 @@ const warningList = defineQuery({
             params: {},
           },
         ]
-    dropShadowedShortStickout(findings)
     dropShadowedNoTool(findings)
     // DF135: an already-cut operation keeps its errors (they block its removal) and its cut
     // findings only (docs/modes/cut-state.md#what-a-cut-operation-means-in-its-plan)
@@ -3521,14 +3486,12 @@ const warningList = defineQuery({
               (i) => cache.get(i.inputHash),
             ),
           )
-        // SM-9: the nut, body and a wider shank against the stock as cut, once current; the plane
-        // rule's pending `reach` gives way to its hits
+        // SM-9: the nut, body and a wider shank against the stock as cut, once current
         const holder =
           inputs === undefined || cache === undefined
             ? undefined
             : currentSetupHolder(plan, inputs, cache, s, own, ctx.services.region2d)
         if (holder !== undefined) {
-          dropCheckedReach(findings, holder.checked)
           findings.push(
             ...holderStockFindings(
               s.id,

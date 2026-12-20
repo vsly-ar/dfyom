@@ -202,7 +202,7 @@ function expandOwnTools(plan: PlanDTO): PlanDTO {
             designOperationIds: bevels.map((b) => b.id),
             tool: pass.tool!,
             toolSource: 'plan',
-            ...(target.stickout === undefined ? {} : { stickout: target.stickout }),
+            ...stickoutOf(target, pass),
           }
           added.push(op)
           passes.push({
@@ -237,7 +237,7 @@ function expandOwnTools(plan: PlanDTO): PlanDTO {
           designOperationIds: ids,
           tool: pass.tool!,
           toolSource: 'plan',
-          ...(target.stickout === undefined ? {} : { stickout: target.stickout }),
+          ...stickoutOf(target, pass),
         }
         added.push(op)
         const values = { ...pass.params, ...t.overrides }
@@ -262,6 +262,10 @@ function expandOwnTools(plan: PlanDTO): PlanDTO {
   return out
 }
 
+/** A pass's own operation keeps its target's set stickout only with the same tool copy (DF945). */
+const stickoutOf = (target: PlanOperationDTO, pass: PassDTO): Pick<PlanOperationDTO, 'stickout'> =>
+  target.stickout === undefined || target.tool !== pass.tool ? {} : { stickout: target.stickout }
+
 /**
  * PW14: a decorative pass's operations, one per target (`<op>_<type>`): the target's design
  * operations with the pass's tool, cut by one pass of the type with the pass's params (its
@@ -279,7 +283,7 @@ function decorOperations(setup: SetupDTO, pass: PassDTO, passes: PassDTO[]): Pla
       designOperationIds: [...target.designOperationIds],
       tool: pass.tool!,
       toolSource: 'plan',
-      ...(target.stickout === undefined ? {} : { stickout: target.stickout }),
+      ...stickoutOf(target, pass),
     }
     out.push(op)
     passes.push({

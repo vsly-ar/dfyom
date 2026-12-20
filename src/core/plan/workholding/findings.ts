@@ -15,13 +15,7 @@ import type { Toolpath } from '../../toolpath/model'
 import { toGeneratorInputs } from '../../toolpath/inputs'
 import { setupWcs, toWcs, turnToolpath } from '../../toolpath/wcs'
 import { setupZero } from '../alignment'
-import {
-  chuckAtLeastText,
-  STICKOUT_CLEARANCE,
-  tooShortText,
-  usableStickout,
-  type PlanWarning,
-} from '../checks'
+import { stickoutRemedy, usableStickout, type PlanWarning } from '../checks'
 import { HOLDER_PRESET_NAMES, resolveHolder, type Holder } from '../../library/holder'
 import type { Option } from '../../../shared/result'
 import type { PlanOperationInput } from '../inputs'
@@ -29,6 +23,7 @@ import { aidName, planOpLabel } from '../labels'
 import { milledOperations } from '../aids'
 import type { LoadedPlan } from '../plan'
 import type { PlanOperationDTO, SetupDTO } from '../plan.dto'
+import type { StickoutCause } from '../stickout'
 import { offBedSide } from './bed-bolts'
 import { INSERT_RING_MARGIN, insertHits } from './bed-inserts'
 import { checkWorkholding, type CheckOperation, type Collision } from './check'
@@ -172,6 +167,9 @@ export function checkOperations(
           ? { stickout: input.stickout, holder: holderSizes(holder.unwrap()) }
           : {}),
         usable: usableStickout(input.tool),
+        ...(input.recommendedStickout === undefined
+          ? {}
+          : { recommended: input.recommendedStickout }),
       },
       moves: back(toolpath).passes.flatMap((p) => p.moves),
       ...(input.stickoutNeeded === undefined ? {} : { stickoutNeeded: input.stickoutNeeded }),
@@ -185,11 +183,6 @@ export function checkOperations(
  */
 export function operationHolder(plan: LoadedPlan, op: PlanOperationDTO): Option<Holder> {
   return resolveHolder(op.tool === undefined ? undefined : plan.tools.get(op.tool), plan.machine)
-}
-
-/** Whether any plan operation's tool runs in a holder (H6: its own or the machine's). */
-export function planHasHolder(plan: LoadedPlan): boolean {
-  return plan.operations.some((op) => operationHolder(plan, op).isSome())
 }
 
 /** A holder's sizes in mm and its short name for messages (tool-holder.md § Checks). */
@@ -261,14 +254,14 @@ export function moveFindings(
   // DF138 F2: a stickout remedy beyond the tool's usable length is replaced by moving the item
   // or a longer tool
   const remedy = (id: string, needed: number) => {
-    const usable = operations.find((o) => o.planOperationId === id)?.tool.usable
-    return usable !== undefined && needed > usable.max + 1e-6
-      ? `${tooShortText(usable)}: move the item further from the cut or use a longer tool`
-      : `${chuckAtLeastText(needed, usable)} or move the item`
+    const tool = operations.find((o) => o.planOperationId === id)?.tool
+    const fix = stickoutRemedy(needed, tool?.usable, tool?.recommended)
+    return fix.tooLong
+      ? `${fix.text}: move the item further from the cut or use a longer tool`
+      : `${fix.text} or move the item`
   }
   // DF132 H3: the minimum stickout with the clamp term names the stickout that clears the holder
   const needs = stickoutsOf(h, operations, zero)
-  const shown = (v: number) => Math.ceil(v * 10 - 1e-6) / 10
   for (const c of result.collisions) {
     const name = itemName(h, c.itemId)
     if (c.kind === 'holder' && c.part !== undefined) {
@@ -304,39 +297,6 @@ export function moveFindings(
       planOperationId: c.planOperationId,
       rule: c.kind,
       params: params(c),
-    })
-  }
-  // DF132 H3: `shortStickout` when the clamp term decides and the nut or body clears the item
-  // only by less than STICKOUT_CLEARANCE (inside the margin it is the collision above)
-  const collided = new Set(result.collisions.map((c) => c.planOperationId))
-  for (const o of operations) {
-    const need = needs?.get(o.planOperationId)
-    const stickout = o.tool.stickout
-    if (need === undefined || need.reason.kind !== 'workholding' || stickout === undefined) continue
-    if (collided.has(o.planOperationId) || stickout >= need.needed - 1e-6) continue
-    const { itemId, part } = need.reason
-    const word = PART_WORD[part ?? 'nut']
-    const at = shown(need.needed)
-    out.push({
-      code: 'plan.check',
-      severity: 'warning',
-      message: `stickout ${mm(stickout)} mm is shorter than the ${at} mm ${itemName(h, itemId ?? '')} needs under the ${word}: the ${word} passes within ${STICKOUT_CLEARANCE} mm of its top; ${
-        o.tool.usable !== undefined && need.needed > o.tool.usable.max + 1e-6
-          ? `${tooShortText(o.tool.usable)}: move the item further from the cut or use a longer tool`
-          : chuckAtLeastText(need.needed, o.tool.usable)
-      }`,
-      planOperationId: o.planOperationId,
-      field: 'stickout',
-      rule: 'shortStickout',
-      params: {
-        setupId: setup.id,
-        stickout,
-        needed: need.needed,
-        itemId: itemId ?? '',
-        part: part ?? 'nut',
-        x: need.reason.x ?? 0,
-        y: need.reason.y ?? 0,
-      },
     })
   }
   for (const c of result.breakthrough)
@@ -509,41 +469,38 @@ export function setupStickouts(
   return stickoutsOf(setupWorkholding(setup, plan), operations, zero)
 }
 
-/** The read-out's minimum stickout of one plan operation (`planStickouts`). */
-export type PlanStickout =
-  ({ readonly clamps: 'checked' } & OperationStickout) | { readonly clamps: 'pending' }
-
 /**
- * The read-out's minimum stickout per plan operation (DF132 H3) over the cached toolpaths:
- * `checked` with the clamp term where the operation's toolpath is current; `pending` (the caller
- * keeps DF130's value: "clamps not yet checked") where it is missing or stale, in a setup that has
- * items with a prism on a machine with a holder. Operations not listed: DF130's value, nothing to
- * check.
+ * `plan.operation.list`'s reason of an operation's need (`operationNeeds`): the item named, the
+ * point in the WCS of its setup. `clamps`: whether items count for the operation at all.
  */
-export function planStickouts(
+export function stickoutReason(
   plan: LoadedPlan,
-  inputs: readonly PlanOperationInput[] | undefined,
-  current: (input: PlanOperationInput) => Toolpath | undefined,
+  op: PlanOperationDTO,
+  cause: StickoutCause,
   port?: Region2dPort,
-): Map<string, PlanStickout> {
-  const out = new Map<string, PlanStickout>()
-  if (!planHasHolder(plan)) return out
-  for (const setup of plan.setups) {
-    if (setupWorkholding(setup, plan).prisms.length === 0) continue
-    const ready = (inputs ?? []).flatMap((input) => {
-      const toolpath = input.setup.id === setup.id ? current(input) : undefined
-      return toolpath === undefined ? [] : [{ input, toolpath }]
-    })
-    const zero = setupZero(plan, setup, port)
-    const needs = setupStickouts(plan, setup, checkOperations(ready, zero), zero)
-    for (const op of milledOperations(setup)) {
-      // H6: an operation whose tool runs in no holder keeps DF130's number (nothing to check)
-      if (operationHolder(plan, op).isNone()) continue
-      const need = needs?.get(op.id)
-      out.set(op.id, need === undefined ? { clamps: 'pending' } : { ...need, clamps: 'checked' })
-    }
+): StickoutReason & { readonly clamps: 'checked' | 'none' } {
+  const own = plan.setups.find((s) => s.operations.some((o) => o.id === op.id))
+  const clamps =
+    own !== undefined &&
+    operationHolder(plan, op).isSome() &&
+    setupWorkholding(own, plan).prisms.length > 0
+      ? 'checked'
+      : 'none'
+  const setup = plan.setups.find((s) => s.id === cause.setupId)
+  if (setup === undefined || cause.itemId === undefined || cause.at === undefined)
+    return { kind: 'cut', planOperationId: op.id, clamps }
+  const zero = setupZero(plan, setup, port)
+  return {
+    kind: 'workholding',
+    planOperationId: op.id,
+    clamps,
+    itemId: cause.itemId,
+    itemName: itemName(setupWorkholding(setup, plan), cause.itemId),
+    ...(cause.part === undefined ? {} : { part: cause.part }),
+    x: cause.at[0] - zero[0],
+    y: cause.at[1] - zero[1],
+    z: cause.at[2],
   }
-  return out
 }
 
 /**
@@ -746,22 +703,4 @@ export function checkedWorkholdingFindings(
       )
   }
   return { findings: out, unchecked }
-}
-
-/**
- * DF132 H3: one `shortStickout` per operation. Where the clamp term decides (the workholding
- * check's finding, with `params.itemId`), DF130's deepest-cut finding of the same operation is
- * dropped: the clamp's number is the larger. In place.
- * Doc: docs/modes/tool-holder.md#minimum-stickout-gains-the-clamp-term
- */
-export function dropShadowedShortStickout(findings: PlanWarning[]): void {
-  const short = (f: PlanWarning) => f.code === 'plan.check' && f.rule === 'shortStickout'
-  const clamped = new Set(
-    findings.filter((f) => short(f) && 'itemId' in f.params).map((f) => f.planOperationId),
-  )
-  if (clamped.size === 0) return
-  const keep = findings.filter(
-    (f) => !(short(f) && !('itemId' in f.params) && clamped.has(f.planOperationId)),
-  )
-  findings.splice(0, findings.length, ...keep)
 }

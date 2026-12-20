@@ -2,7 +2,7 @@
 // FR3 (docs/modes/rough-suggestion.md): a roughing pass suggested by the time of a generated
 // trial. The measured case of proposal-fits-and-repeats.md § 2 (the typical-parts research of
 // 2026-12-14): a 92 × 62 × 21 mm ABS cavity with R 2 corners on the 3020 router, the research's
-// library; the Flat 1/8 long alone takes about 3494 s, a 1/4" roughing pass brings it under
+// library; the Flat 1/8 long alone took about 3494 s (4550 s since DF945), a 1/4" roughing pass brings it under
 // 950 s. Each case generates the plan's toolpaths in process (about 1–3 s).
 import { describe, expect, it } from 'vitest'
 import { Ok } from '../../shared/result'
@@ -154,7 +154,7 @@ async function cavity(tools: readonly object[], pockets: readonly Pocket[] = [CA
 }
 
 describe('roughing suggestion (FR3)', () => {
-  it('the measured cavity: 3494 s with the Flat 1/8 long, at most 950 s after one click', async () => {
+  it('the measured cavity: 4550 s with the Flat 1/8 long, at most 950 s after one click', async () => {
     const c = await cavity([QUARTER, EIGHTH, EIGHTH_LONG, ...SMALL])
     // nothing is suggested before a toolpath exists
     expect(c.suggestions()).toEqual([])
@@ -162,9 +162,10 @@ describe('roughing suggestion (FR3)', () => {
     const before = c.times()
     const [opId] = Object.keys(before)
     expect(before[opId!]!.tool).toBe('Flat 1/8 long')
-    // the research's 3494 s on app 0.5.448
-    expect(before[opId!]!.seconds).toBeGreaterThan(3400)
-    expect(before[opId!]!.seconds).toBeLessThan(3600)
+    // the research's 3494 s on app 0.5.448; 4550 s since DF945: at its 26 mm stickout (8.2 × D)
+    // the long-stickout derate makes its levels shallower
+    expect(before[opId!]!.seconds).toBeGreaterThan(4450)
+    expect(before[opId!]!.seconds).toBeLessThan(4650)
     const [w, ...more] = c.suggestions()
     expect(more).toEqual([])
     expect(w).toMatchObject({

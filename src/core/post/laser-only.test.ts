@@ -198,14 +198,6 @@ describe('a setup that mills nothing, a Z0 tool named instead: its program (DF83
     await p.zero({ moduleOff: true })
     expect(expectOk(await exportOf(p)).text).toBe(plain)
   })
-
-  it('refused like any program when the Z0 is not known', async () => {
-    const p = await plateEtch()
-    await p.zero({ zeroTool: p.copy })
-    const e = await exportOf(p)
-    expect(e.isErr()).toBe(true)
-    expect(e.unwrapErr().issues.map((i) => i.rule)).toContain('stickoutUnknown')
-  })
 })
 
 describe('plan.export of a setup that mills nothing (DF831)', () => {

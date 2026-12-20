@@ -9,7 +9,9 @@ import type { Tool } from '../../../../core/library/tool'
 import type { UnitSystem } from '../../../../core/project/document'
 import { resolveHolder } from '../../../../core/library/holder'
 import { unmilledTest } from '../../../../core/plan/passes/laser'
-import { overridesOf, stickoutOf } from '../../../../core/plan/evaluate'
+import type { Region2dPort } from '../../../../core/geometry/2d/port'
+import { overridesOf } from '../../../../core/plan/evaluate'
+import { toolStickout } from '../../../../core/plan/stickout'
 import { pickPreset } from '../../../../core/plan/feeds'
 import type { LoadedPlan } from '../../../../core/plan/plan'
 import type { SetupDTO } from '../../../../core/plan/plan.dto'
@@ -93,6 +95,7 @@ export function guardTool(
   plan: LoadedPlan,
   setup: SetupDTO,
   n: number | undefined,
+  port?: Region2dPort,
 ): GuardTool | undefined {
   // the first operation of each tool, by first use; a copy that does not load keeps its number
   const firsts: { op: SetupDTO['operations'][number]; tool: Tool | undefined }[] = []
@@ -112,7 +115,7 @@ export function guardTool(
   return {
     n: index + 1,
     tool: hit.tool,
-    stickout: stickoutOf(hit.op, hit.tool),
+    stickout: toolStickout(plan, hit.op.tool!, port).mapOr(0, (s) => s.stickout),
     ...(holder === undefined ? {} : { holder }),
     ...(rpm === undefined ? {} : { rpm }),
   }

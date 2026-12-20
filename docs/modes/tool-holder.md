@@ -62,7 +62,7 @@ Presets are built-in constants that fill the fields, except the collet depth: ER
 ### Holder against the stock
 
 - **Material under the nut ([Q177](#open-questions-for-the-user), option 3 since stock model SM-9):** the check reads the stock **as cut**: the nut, the body and a shank wider than the cut, each at the move's lowest point, against the material within its radius + 1 mm. The nut may dip into a cavity wide enough for it; a wall within the margin is a hit (`holderStock`). The truth is the face's earlier operations swept in machining order, the operation's own moves before the one checked, and what runs cut ([stock-model.md § Holder and shank vs stock](../architecture/stock-model.md#holder-and-shank-vs-stock-sm-9)).
-- **The plane rule is the fallback:** without a holder the `reach` error (depth > stickout) stays and blocks generation. With a holder, `reach` is a warning ("checked against the stock as cut once the toolpath is generated") until the toolpaths are current; then the check decides. The read-out's minimum stickout keeps DF130's plane rule (the deepest cut + 5).
+- **The plane rule is the fallback:** without a holder the `reach` error (depth > stickout) stays and blocks generation. With a holder, nothing is said until the toolpaths are current ([DF945](plan-v0.1.md#stickout-in-the-plan-df945) removed the pending warning); then the check decides, and the export always runs it. The needed stickout keeps DF130's plane rule (the deepest cut + 5).
 
 A laser module beside the spindle is checked in the same sweep: [module-clearance.md](module-clearance.md).
 
@@ -70,7 +70,7 @@ A laser module beside the spindle is checked in the same sweep: [module-clearanc
 
 - The workholding collision check ([workholding.md § Collision check](workholding.md#collision-check)) walks every move with the envelope instead of the cylinder: feeds, links, hops, rapids, leads, pecks and tool-change moves.
 - A hit by the nut or the body is `plan.workholding.collision` with a new kind `holder` and `params.part` (`nut` or `body`). One code keeps the agent API small. The message names the part, the item, the place and the fix: "Collet nut (ER11, Ø19) passes 9 mm into Toe clamp 2 near X42 Y8 (tip Z−6, nut Z14, clamp top Z25): chuck the tool ≥ 37 mm out or move the clamp".
-- **Keep-out ([Q179](#open-questions-for-the-user)):** unchanged. Regions keep the tool radius off the clamp. The clamp term in the minimum stickout tells the operator how long to chuck, and the check blocks the export when the set stickout is still too short.
+- **Keep-out ([Q179](#open-questions-for-the-user)):** unchanged. Regions keep the tool radius off the clamp. The clamp term makes the [recommended stickout](plan-v0.1.md#stickout-in-the-plan-df945) long enough, and the check blocks the export when a set one, or the tool's max, is still too short.
 - **Margin ([Q178](#open-questions-for-the-user)):** the check uses the setup's `workholdingMargin` (2 mm), as for the tool.
 
 ### Travel links at clearance
@@ -80,35 +80,32 @@ A laser module beside the spindle is checked in the same sweep: [module-clearanc
 
 ## Minimum stickout gains the clamp term
 
-DF130 ([plan-v0.1.md § Minimum stickout](plan-v0.1.md#minimum-stickout-hardening-df130)) computes needed = deepest cut + 5 mm. With a holder and workholding items:
+DF130 ([plan-v0.1.md § Minimum stickout](plan-v0.1.md#minimum-stickout-hardening-df130)) computes needed = deepest cut + 5 mm. With a holder and workholding items each item the nut or the body can pass over asks for its own:
 
 ```
-needed stickout = max(deepest cut, clamp term) + 5 mm (STICKOUT_CLEARANCE)
-clamp term      = max over the moves below the clearance height whose nut disc
-                  (nutDiameter / 2 + workholdingMargin) meets a prism footprint:
-                  prism.zMax − tip Z
-                  (the body: prism.zMax − tip Z − nutLength, over bodyDiameter / 2 + margin)
+nut:  item top above the tip at its deepest + max(5 mm, workholdingMargin)
+body: the same − nutLength
 ```
 
-- **Source:** the setup's current toolpaths (feeds and the links between them). While a toolpath is missing or stale, the run falls back to DF130's value and the read-out says "(clamps not yet checked)". It is per tool run, as today ([plan-v0.4.md § Tool changes](plan-v0.4.md#tool-changes-per-setup-hardening-df66)).
-- **Reason:** `stickoutReason` `{ kind: 'cut' | 'workholding', itemId?, operationId, x, y }`: the move that decides the number, also used by the [ghost](#viewport-holder-ghost).
-- **`shortStickout`** (warning, existing) now compares with this value. Its message names the clamp when the clamp term wins: "stickout 25 mm is shorter than the 37 mm Toe clamp 2 needs under the collet nut".
-- **Margins ([Q178](#open-questions-for-the-user)):** the read-out adds 5 mm to both terms, and the check errors only inside the 2 mm workholding margin. Between the two the operator gets the `shortStickout` warning, never a silent pass.
-- Without a holder or without items the value is exactly DF130's. Goldens and read-outs do not change.
+- **Source (DF945, TS2):** the operation's outline (`operationFootprint`; the stock's rectangle where it has none) grown by the radius of the nut or the body and the margin, at its deepest cut, so it is known **before the toolpaths** (`clampNeed` in [`plan/stickout.ts`](../../src/core/plan/stickout.ts)). It can ask for a little more than the moves need. Links at the retract height between operations and the hops inside one count too. Until TS2 it read the finished moves, and the read-out said "(clamps not yet checked)".
+- **Use:** it is part of the needed stickout, so of the [recommended one](plan-v0.1.md#stickout-in-the-plan-df945).
+- **Reason:** `stickoutReason` `{ kind: 'cut' | 'workholding', itemId?, operationId, x, y }`: what decides the number and where, also used by the [ghost](#viewport-holder-ghost).
+- **Margins ([Q178](#open-questions-for-the-user)):** the recommendation keeps 5 mm; the check over the final moves errors inside the workholding margin (2 mm). Between the two, with a shorter set stickout or the max in the way, nothing is said ([TSQ3](../plans/proposal-tool-stickout.md#open-questions-for-the-user)).
+- **Automatic clamps** are placed against the recommended stickouts, which may grow up to each tool's max for them; they are refused only where that does not clear the nut either, or where a set stickout is too short.
+- Without a holder or without items the value is exactly DF130's.
 
 ## Findings
 
-| Code                                  | Severity | When                                                                                                                                                             |
-| ------------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `reach` (existing)                    | error    | Depth > stickout: the nut would be in the stock. With a holder a warning (`params.stock: "pending"`) until the toolpaths are current, then `holderStock` decides |
-| `plan.check` `holderStock` (SM-9)     | error    | The nut, body or a wider shank meets the stock as cut (within 1 mm); blocks `plan.export`; names the stickout that clears it                                     |
-| `plan.workholding.collision` `holder` | error    | With the stickout as set, the nut or body enters a prism + margin on any move; blocks `plan.export` and `run.job.start`                                          |
-| `plan.links.collision` (existing)     | error    | Export guard: a link misses the holder floor (a bug)                                                                                                             |
-| `shortStickout` (existing)            | warning  | Stickout under the needed stickout above (deepest cut or clamp term + 5 mm), no collision                                                                        |
-| `plan.holder.shankTooLarge`           | warning  | The tool's shank is over the holder's `maxShank` ([Q183](#open-questions-for-the-user))                                                                          |
-| `plan.holder.unknown`                 | info     | A setup with workholding items on a machine without a holder: "Enter the collet nut size to check it against the clamps" ([Q181](#open-questions-for-the-user))  |
+| Code                                  | Severity | When                                                                                                                                                            |
+| ------------------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `reach` (existing)                    | error    | Without a holder: the cut is deeper than the tool's max or its set stickout. With a holder `holderStock` decides                                                |
+| `plan.check` `holderStock` (SM-9)     | error    | The nut, body or a wider shank meets the stock as cut (within 1 mm); blocks `plan.export`; names the stickout that clears it                                    |
+| `plan.workholding.collision` `holder` | error    | With the stickout as set, the nut or body enters a prism + margin on any move; blocks `plan.export` and `run.job.start`                                         |
+| `plan.links.collision` (existing)     | error    | Export guard: a link misses the holder floor (a bug)                                                                                                            |
+| `plan.holder.shankTooLarge`           | warning  | The tool's shank is over the holder's `maxShank` ([Q183](#open-questions-for-the-user))                                                                         |
+| `plan.holder.unknown`                 | info     | A setup with workholding items on a machine without a holder: "Enter the collet nut size to check it against the clamps" ([Q181](#open-questions-for-the-user)) |
 
-Errors are only real hits. Everything the operator can fix by chucking differently stays a warning, as [workholding.md](workholding.md#collision-check) does with `close`.
+Errors are only real hits, as [workholding.md](workholding.md#collision-check) does with `close`.
 
 ## Run mode
 
@@ -183,11 +180,13 @@ Decisions where the doc left room:
 - **`plan.holder.unknown`** (info, `field: 'machine.holder'`, `params.setupId`): per setup with at least one item that has a prism (clamps, vises, screws, blocks; a spoilboard or a surface alone does not), on a plan whose machine has no holder; none without a machine. The app's text names the Holder group of the machine's Spindle tab in the Library.
 - **`plan.holder.shankTooLarge`** (warning, per operation, `field: 'tool'`, `params { shank, maxShank }`): the shank is the shank Ø, or the cutting Ø when none is entered (as WH-F does; the message says so); none when the holder has no `maxShank`.
 - **Auto-arrange** (`auto: 'toeClamps'`) still places clamps by the tool radius; a placement the nut hits is then a `holder` error to fix by the stickout ([Q179](#open-questions-for-the-user) keeps keep-outs at the tool radius). **Superseded by hardening DF138 F1** (the X3 agent rerun: on a Ø52 body the automatic clamps always collided): auto-arrange keeps the nut and body clear at the planned stickout, and says which stickout makes room when only the holder blocks ([workholding.md W6-J](workholding.md#automatic-arrangement-w6)). Keep-outs of pockets and facings stay at the tool radius (Q179).
-- **Stickout remedies (DF138 F2):** the `holder` collision's and `shortStickout`'s "chuck the tool with at least N mm out" is given only while N is within the tool's usable length (OAL − 3 × shank Ø, [plan-v0.1.md § Minimum stickout](plan-v0.1.md#minimum-stickout-hardening-df130)); N is never under the flute length + 1 mm ([DF707](plan-v0.1.md#no-suggestion-on-the-flutes-hardening-df707)); beyond it the message says "the tool is too short for that (75 mm long, at most 57 mm out with 18 mm (3 × shank Ø) in the collet): move the item further from the cut or use a longer tool".
+- **Stickout remedies (DF138 F2; reworded and bound to the tool's max by [DF945](plan-v0.1.md#stickout-in-the-plan-df945)):** the `holder` collision's and `shortStickout`'s "chuck the tool with at least N mm out" is given only while N is within the tool's usable length (OAL − 3 × shank Ø, [plan-v0.1.md § Minimum stickout](plan-v0.1.md#minimum-stickout-hardening-df130)); N is never under the flute length + 1 mm ([DF707](plan-v0.1.md#no-suggestion-on-the-flutes-hardening-df707)); beyond it the message says "the tool is too short for that (75 mm long, at most 57 mm out with 18 mm (3 × shank Ø) in the collet): move the item further from the cut or use a longer tool".
 - **Agent API:** findings only; `tools/list` measured **117,954** chars, unchanged (the finding code enum is not in the schemas), logged in [llm-api.md](../architecture/llm-api.md).
 - **Viewport:** the existing collision marker shows a `holder` collision at the tip's point and paints the item red; the ghost is H5.
 
 ## Implementation (H3)
+
+**Changed by [DF945](plan-v0.1.md#stickout-in-the-plan-df945)** (TS2): `plan.operation.list` computes the clamp term from the outlines, before the toolpaths, so `clamps` is `checked` or `none`, never `pending`; the clamp's `shortStickout`, `dropShadowedShortStickout` and `planStickouts` are gone; the collision names the recommended stickout when a shorter one was set. `plan.export` still computes the run's number over the final moves (`clampTerms`) until TS4.
 
 Done 2026-11-27. Code: [`stickout.ts`](../../src/core/plan/workholding/stickout.ts) (`clampTerms`, `stickoutNeed`), [`findings.ts`](../../src/core/plan/workholding/findings.ts) (`setupStickouts`, `planStickouts`, the holder collision's number, the clamp's `shortStickout`, `dropShadowedShortStickout`), `plan.operation.list` in [`commands.ts`](../../src/core/plan/commands.ts) (`stickoutNeeded` with the clamp term, `stickoutReason`), [`plan-export.ts`](../../src/core/post/plan-export.ts) (the run's number over the final moves, its reason, the holder line), [`post.ts`](../../src/core/post/grbl/post.ts) (the reason comment, the `Holder:` line), the sender's [`toolChangeAt`](../../src/core/run/grbl/sender.ts) (`toolChange.stickoutReason`), [`shape.ts`](../../src/core/agent/shape.ts) (`plan_get`'s `toolRuns[].stickoutReason`), the setup inspector's [`ToolChanges.tsx`](../../src/renderer/src/modes/plan/ToolChanges.tsx) and Run's [`RunDialogs.tsx`](../../src/renderer/src/modes/run/RunDialogs.tsx). Tests: `stickout.test.ts` (the analytic nut and body terms, out of reach, no holder or items, a margin over 5 mm, the term clears `checkWorkholding` and 3.5 mm less does not, `stickoutNeed` and its tie, the dedupe), `holder-case.test.ts` (H2's case: DF130's 11 mm with `clamps: "pending"` before the toolpath, then 36 mm with the reason Toe clamp 1 under the nut; the collision names 36; a 34 mm stickout gets the clamp's `shortStickout` and no error; the export's `min stickout 36 mm` and holder line; without a holder 11 mm and no holder line; at 8 mm the collision and only DF130's warning), `post.test.ts` (the reason line, a long item name cut, none for a loaded first tool), `sender.test.ts` (the reason read with the Z reference lines), `shape.test.ts` (the run's reason, pending, omitted without a holder), `ToolChanges.test.tsx` and `RunMode.test.tsx` (read-out and dialog, axe). Hidden e2e `e2e/tool-changes.e2e.ts` (its DF130 read-out test extended by one: an ER11 machine and a toe clamp, "(clamps not yet checked)" before Generate toolpaths, then the Flat 6 run names Toe clamp 1 and the Flat 3 run keeps DF130's text). Programs without a holder are byte-identical (goldens unchanged).
 

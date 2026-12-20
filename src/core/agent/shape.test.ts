@@ -535,9 +535,6 @@ describe('plan.get', () => {
         at: [20, 66.5],
       },
     })
-    expect(
-      runOf({ kind: 'cut', planOperationId: 'op1', clamps: 'pending' })['stickoutReason'],
-    ).toEqual({ kind: 'cut', operationId: 'op1', clamps: 'pending' })
     // nothing to check (no holder or no items): DF130's number alone
     expect(runOf({ kind: 'cut', planOperationId: 'op1', clamps: 'none' })).not.toHaveProperty(
       'stickoutReason',

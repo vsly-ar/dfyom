@@ -71,7 +71,8 @@ const CLAMP = {
   top: '25',
 }
 
-async function holderScene(holder: object | undefined, toolHolder?: object) {
+/** The pocket beside the clamp; `stickout` is set (the recommended one would clear it, DF945). */
+async function holderScene(holder: object | undefined, toolHolder?: object, stickout = '25') {
   const region2d = nodeRegion2d()
   const svc = {
     region2d,
@@ -128,6 +129,7 @@ async function holderScene(holder: object | undefined, toolHolder?: object) {
           })) as { id: string }
         ).id
   await s.run('plan.tool.assign', { planId, planOperationId: op.id, toolLibraryItemId: toolId })
+  await s.run('plan.operation.update', { planId, planOperationId: op.id, stickout })
   await s.run('plan.workholding.set', { planId, setupId: setup.id, items: [CLAMP] })
   const generate = async () => {
     const { jobId } = expectOk(await s.d.dispatch('plan.toolpath.generate', { planId }, uiSource()))

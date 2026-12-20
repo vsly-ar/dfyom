@@ -132,13 +132,12 @@ describe('holder ghost (DF132 H5)', () => {
     )
   })
 
-  it('is hidden without a holder, a tool, a stickout, or while the clamps are pending', () => {
+  it('is hidden without a holder, a tool or a stickout', () => {
     expect(holderGhost(base({ holder: undefined }))).toBeUndefined()
     expect(holderGhost(base({ tool: undefined }))).toBeUndefined()
     expect(holderGhost(base({ op: undefined }))).toBeUndefined()
     expect(holderGhost(base({ op: row('op1', null, 36, {}) }))).toBeUndefined()
     expect(holderGhost(base({ op: row('op1', 20, null, null) }))).toBeUndefined()
-    expect(holderGhost(base({ op: row('op1', 20, 7, { clamps: 'pending' }) }))).toBeUndefined()
   })
 
   it('the rims close at each part’s bottom and top', () => {

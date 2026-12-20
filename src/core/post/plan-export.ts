@@ -935,7 +935,9 @@ export async function exportPlan(
           : {}),
       },
       stickout: input.stickout,
-      fluteLength: input.tool.fluteLength.canonical,
+      ...(input.recommendedStickout === undefined
+        ? {}
+        : { recommendedStickout: input.recommendedStickout }),
       label,
       ...textNote(part, ids),
       ...(i === pauseAt ? { pauseBefore: SKIN_PAUSE } : {}),

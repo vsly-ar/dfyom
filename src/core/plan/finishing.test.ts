@@ -8,7 +8,10 @@
 // GRBL router (spindle 6200–29 300 rpm, 800 W), hardwood stock.
 import { describe, expect, it } from 'vitest'
 import { feed, len, libraryInput, machineValues, num, rpm, watt } from '../library/library.fixture'
+import { expectOk } from '../../shared/testing/result'
+import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
 import type { PlanWarning } from './checks'
+import { planOperationInputs } from './inputs'
 import { flat6, planSetup, type PlanSetup } from './plan.fixture'
 
 const finishing3F = () => ({
@@ -122,7 +125,7 @@ const strategyOf = (c: Case, op: string) =>
   ).operations.find((o) => o.id === op)!.strategy
 
 describe('the first hardwood cut (DF73–DF76, DF130)', () => {
-  it('DF130: no excess stickout warning; the minimum stickout per operation; a short one warns', async () => {
+  it('DF130: no stickout warning; the needed stickout per operation, and the max that limits one (DF945)', async () => {
     const c = await setup2()
     const all = () => [...findings(c, c.outline), ...findings(c, c.cavity)]
     expect(all().map((f) => f.rule)).not.toContain('excessStickout')
@@ -135,27 +138,16 @@ describe('the first hardwood cut (DF73–DF76, DF130)', () => {
     // through 31 mm + 0.5 mm breakthrough + 5 mm collet nut; the cavity 30.54 + 5
     expect(needed(c.outline)).toBeCloseTo(36.5, 6)
     expect(needed(c.cavity)).toBeCloseTo(35.54, 6)
-    // 62 mm over 36.5 needed: the operator's choice, quiet
-    expect(findings(c, c.outline).map((f) => f.rule)).not.toContain('shortStickout')
-    // 31.7 mm reaches the 30.54 mm cavity but leaves the collet nut 1.16 mm over the stock
-    const short = findings(c, c.cavity).filter((w) => w.rule === 'shortStickout')
-    expect(short).toHaveLength(1)
-    expect(short[0]).toMatchObject({ code: 'plan.check', severity: 'warning', field: 'stickout' })
-    expect(short[0]!.params).toEqual({ stickout: 31.7, depth: 30.54, needed: 35.54 })
-    expect(short[0]!.message).toContain(
-      'stickout 31.7 mm is shorter than the 35.6 mm the deepest cut (30.54 mm) needs',
-    )
-    // DF138 F2: 35.6 mm is beyond the 50 mm tool's usable 31 mm (19 mm, 3 × the 1/4" shank, held)
-    expect(short[0]!.message).toContain(
-      'the tool is too short for that (50 mm long, at most 31 mm out with 19 mm (3 × shank Ø) in the collet): use a longer tool',
-    )
-    // chucked at 36 mm: quiet
-    await c.s.run('plan.operation.update', {
-      planId: c.planId,
-      planOperationId: c.cavity,
-      stickout: '36',
-    })
-    expect(findings(c, c.cavity).map((f) => f.rule)).not.toContain('shortStickout')
+    // 62 mm over 36.5 needed, 31.7 mm 1.16 mm over the cavity's depth: quiet
+    expect(all().filter((f) => f.field === 'stickout')).toEqual([])
+    const cavity = () =>
+      expectOk(planOperationInputs(c.s.d.doc, c.planId, [c.cavity], nodeRegion2d()))[0]!
+    const set = (stickout: string | null) =>
+      c.s.run('plan.operation.update', { planId: c.planId, planOperationId: c.cavity, stickout })
+    await set(null)
+    expect(cavity().stickout).toBeGreaterThanOrEqual(30.54)
+    await set('36')
+    expect(cavity().stickout).toBe(36)
   })
 
   it('DF75: the 30.54 mm cavity is deeper than the 20 mm flutes (warning); finishing stays within them', async () => {

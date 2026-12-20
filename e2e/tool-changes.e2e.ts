@@ -15,8 +15,8 @@
 // DF130: each run shows its minimum stickout ("Needs ≥ 6 mm stickout"; renders df130-stickout-*.png).
 // DF225 U2: each run's time and length by move class and the setup's Time in the Overview
 // (render df225-u2-setup-time-*.png).
-// DF132 H3: with an ER11 holder and a toe clamp, the run names the clamp under the holder once the
-// toolpaths are current ("(clamps not yet checked)" before). DF132 H5: the selected pocket's holder
+// DF132 H3: with an ER11 holder and a toe clamp, the run names the clamp under the holder, before
+// the toolpaths too (DF945). DF132 H5: the selected pocket's holder
 // ghost and its chip, red at a holder collision (renders df132-holder-ghost{,-collision}-*.png).
 // Windows stay hidden (fixture). Selectors are roles and accessible names.
 // Docs: docs/conventions/ui.md#design-and-plan-controls-v02, docs/modes/plan-v0.4.md#tool-changes-per-setup-hardening-df66,
@@ -256,15 +256,14 @@ test('setup inspector: a clamp under the holder decides a run’s stickout; the 
   const runs = inspector
     .getByRole('list', { name: 'Tool runs of Top in machining order' })
     .locator(':scope > li')
-  await expect(runs.nth(0)).toContainText('Needs ≥ 6 mm stickout (clamps not yet checked)')
-  await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
-  await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 30_000 })
   // the Flat 6 run: the clamp under the holder; the Flat 3 run: its pocket is out of reach
   await expect(runs.nth(0)).toContainText(
     /Needs ≥ [\d.]+ mm stickout: the (collet nut|spindle body) must clear Toe clamp 1/,
   )
   await expect(runs.nth(1)).toContainText('Needs ≥ 6 mm stickout')
   await expect(runs.nth(1)).not.toContainText('clamp')
+  await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
+  await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 30_000 })
 
   // DF132 H5: the wide pocket selected, its holder ghost stands at the deciding move, neutral
   const ops = navigator.getByRole('list', { name: 'Plan operations of Top in machining order' })
@@ -275,7 +274,7 @@ test('setup inspector: a clamp under the holder decides a run’s stickout; the 
     .getByRole('radio', { name: '3D' })
     .click()
   const chip = page.locator('[data-holder-ghost]')
-  await expect(chip).toHaveText(/^Stickout 20 mm · needs [\d.]+ mm$/)
+  await expect(chip).toHaveText(/^Stickout [\d.]+ mm · needs [\d.]+ mm$/)
   await expect(chip).not.toHaveAttribute('data-colliding')
   await render(page, 'df132-holder-ghost')
   // a short stickout: the spindle body hits the clamp, the ghost turns red at the first hit

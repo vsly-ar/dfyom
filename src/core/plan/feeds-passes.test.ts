@@ -237,7 +237,7 @@ describe('resolvePassFeeds: a pocket’s rough and walls passes (PW3)', () => {
       maxFeedRate: feed('500'),
     })
     const { passes } = resolvePassFeeds(
-      input({ tool: t, machine: Some(router), deflectionStickout: 62 }),
+      input({ tool: t, machine: Some(router), stickout: 62 }),
       shapesOf(pocket(0.2)),
     )
     const rub = byId(passes, 'walls').warnings.filter((w) => w.rule === 'finishRubbing')

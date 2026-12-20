@@ -3,7 +3,10 @@
  * and min stickout, entered or computed from the tool's lengths and the holder's collet depth.
  * Doc: docs/architecture/library.md#max-and-min-stickout-df945
  *
- * Pure and headless; mm. Plans do not read the computed values yet (proposal-tool-stickout.md, TS2).
+ * Plans set every tool to its recommended stickout (`recommendedStickout`, TS2) unless one is set:
+ * docs/modes/plan-v0.1.md#stickout-in-the-plan-df945
+ *
+ * Pure and headless; mm.
  */
 import { None, Some, type Option } from '../../shared/result'
 import type { Quantity } from '../quantity/quantity'
@@ -85,4 +88,45 @@ export function stickoutRange(t: ToolLengths, colletDepth: Option<number>): Stic
   if (bottom > max) return { min: bottom, max: bottom, stop }
   const min = t.minStickout ?? Math.max(t.fluteLength + FLUTE_COLLET_CLEARANCE, bottom)
   return { min: Math.min(min, max), max, stop }
+}
+
+/** The steps a recommended stickout is given in (mm): 1 mm, or 1/16″ in inch projects. */
+const STEP = { mm: 1, inch: 25.4 / 16 } as const
+/** The steps the max is rounded down to when it limits the recommendation (mm): 0.1 mm or 0.01″. */
+const MAX_STEP = { mm: 0.1, inch: 0.254 } as const
+
+/** Float noise (mm) a rounding ignores. */
+const NOISE = 1e-6
+
+const up = (v: number, step: number) => Math.ceil(v / step - NOISE) * step
+const down = (v: number, step: number) => Math.floor(v / step + NOISE) * step
+/** Multiples of a step without their float tail, so equal numbers hash equally. */
+const clean = (v: number) => Math.round(v * 1e6) / 1e6
+
+/** What decides a recommended stickout. */
+export type StickoutLimit = 'need' | 'min' | 'max' | 'stop'
+
+/**
+ * The stickout to set a tool to for `need` (mm): the larger of the need and the tool's min, rounded
+ * up to a whole step, at most its max (rounded down). The stop wins over everything: a shank that
+ * has bottomed out goes no further in, whatever min was entered (then rounded up to `MAX_STEP`).
+ */
+export function recommendedStickout(
+  need: number,
+  range: StickoutRange,
+  units: 'mm' | 'inch',
+): { readonly stickout: number; readonly limit: StickoutLimit } {
+  const stop = up(range.stop.unwrapOr(0), MAX_STEP[units])
+  const min = Math.max(range.min, range.stop.unwrapOr(0))
+  const wanted = up(Math.max(need, min), STEP[units])
+  const max = down(range.max, MAX_STEP[units])
+  if (wanted > max + NOISE)
+    return stop >= max - NOISE && stop > 0
+      ? { stickout: clean(stop), limit: 'stop' }
+      : { stickout: clean(max), limit: 'max' }
+  if (need >= min - NOISE) return { stickout: clean(wanted), limit: 'need' }
+  return {
+    stickout: clean(wanted),
+    limit: range.stop.mapOr(false, (s) => s >= range.min - NOISE) ? 'stop' : 'min',
+  }
 }

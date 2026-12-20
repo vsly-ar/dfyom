@@ -15,9 +15,9 @@ import type { Move, Toolpath, Vec3 } from '../toolpath/model'
 import type { CutGrid } from '../toolpath/simulate'
 import { moveEnd } from '../toolpath/stats'
 import { faceVectorOf } from '../toolpath/wcs'
-import { chuckAtLeastText, tooShortText, usableStickout, type PlanWarning } from './checks'
+import { stickoutRemedy, usableStickout, type PlanWarning } from './checks'
 import type { PlanOperationInput } from './inputs'
-import { knownStickout, LASER_CLEARANCE, millsNothing, planLaser } from './laser-marks'
+import { LASER_CLEARANCE, millsNothing, planLaser } from './laser-marks'
 import type { LoadedPlan } from './plan'
 import type { SetupDTO } from './plan.dto'
 import { checkMoves, moveSegments } from './workholding/check'
@@ -34,8 +34,6 @@ export interface ModulePose {
   readonly above: number
   /** `focusDistance` is not entered: the nozzle is taken at the focus. */
   readonly lowest: boolean
-  /** The plan or the tool states the stickout (else its flute length stands in). */
-  readonly stickoutKnown: boolean
 }
 
 /** The module during `input`'s moves; undefined: none on the machine, taken off, or not measured. */
@@ -45,7 +43,6 @@ export function modulePose(plan: LoadedPlan, input: PlanOperationInput): ModuleP
   if (laser === undefined || laser.offset.isNone() || laser.focusBelowNose.isNone())
     return undefined
   const { x, y } = laser.offset.unwrap()
-  const op = setup?.operations.find((o) => o.id === input.planOperationId)
   return {
     offset: [x.canonical, y.canonical],
     above:
@@ -53,7 +50,6 @@ export function modulePose(plan: LoadedPlan, input: PlanOperationInput): ModuleP
       laser.focusBelowNose.unwrap().canonical +
       laser.focusDistance.mapOr(0, (d) => d.canonical),
     lowest: laser.focusDistance.isNone(),
-    stickoutKnown: knownStickout(op ?? {}, input.tool) !== undefined,
   }
 }
 
@@ -421,25 +417,22 @@ export function moduleFindings(
     if (input === undefined) return []
     const usable = usableStickout(input.tool)
     const needed = input.stickout + h.lift
-    const short = needed > usable.max + 1e-9
+    const longer = stickoutRemedy(needed, usable, input.recommendedStickout)
     const what = itemIds === undefined ? 'the stock or its base' : itemIds.map(name).join(', ')
     const where = `with the tool at X${mm(h.at[0])} Y${mm(h.at[1])}`
-    const guess = h.pose.stickoutKnown
-      ? ''
-      : `; the stickout is not entered, ${mm(input.stickout)} mm (the flute length) is assumed`
     const fix = [
-      short ? tooShortText(usable) : chuckAtLeastText(needed, usable),
+      longer.text,
       ...(itemIds === undefined ? [] : ['move the item']),
       'raise the module, or take it off for the milling and say so in the setup',
     ]
     return [
       {
         ...base,
-        severity: h.inside && h.pose.stickoutKnown && h.box !== true ? 'error' : 'warning',
+        severity: h.inside && h.box !== true ? 'error' : 'warning',
         planOperationId: h.planOperationId,
         field: 'stickout',
         rule: itemIds === undefined ? 'moduleStock' : 'moduleClamp',
-        message: `the laser module beside the spindle ${h.inside ? 'meets' : `comes within ${MARGIN} mm of`} ${what} ${where}: its nozzle goes down to Z${mm(h.nozzleZ)}, the top there is at Z${mm(h.top)}; it must be ${mm(h.lift)} mm higher to keep ${MARGIN} mm${guess}. To clear: ${fix.join('; or ')}`,
+        message: `the laser module beside the spindle ${h.inside ? 'meets' : `comes within ${MARGIN} mm of`} ${what} ${where}: its nozzle goes down to Z${mm(h.nozzleZ)}, the top there is at Z${mm(h.top)}; it must be ${mm(h.lift)} mm higher to keep ${MARGIN} mm. To clear: ${fix.join('; or ')}`,
         params: {
           ...base.params,
           x: round(h.at[0]),
@@ -448,9 +441,8 @@ export function moduleFindings(
           top: round(h.top),
           missing: round(h.lift),
           neededStickout: round(needed),
-          ...(short ? { maxStickout: round(usable.max) } : {}),
+          ...(longer.tooLong ? { maxStickout: round(usable.max) } : {}),
           inside: h.inside ? 1 : 0,
-          ...(h.pose.stickoutKnown ? {} : { assumedStickout: round(input.stickout) }),
           ...(h.box === true ? { tilted: 1 } : {}),
           ...(itemIds === undefined ? {} : { items: itemIds.map(name).join(', ') }),
         },

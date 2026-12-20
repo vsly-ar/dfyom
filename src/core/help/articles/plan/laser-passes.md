@@ -37,7 +37,7 @@ Choose a **Laser preset** of the machine, or enter **Power** and **Speed**. DFYO
 
 ## Focus and tool
 
-The focus height counts from the tip of the setup's last tool, so the laser's **Offset** and **Focus below nose** and that tool's [[stickout]] must be entered. The tool stays in the collet. When it would reach the stock or a clamp beside the beam, **Take tool out first** stops the program so you can take it out. Do not zero again after that.
+The focus height counts from the tip of the setup's last tool, so the laser's **Offset** and **Focus below nose** must be entered, and that tool must be set to exactly the plan's [[stickout]]. The tool stays in the collet. When it would reach the stock or a clamp beside the beam, **Take tool out first** stops the program so you can take it out. Do not zero again after that.
 
 The surface should be flat: the focus stays at one height, and a finding says when the drawing crosses a step.
 

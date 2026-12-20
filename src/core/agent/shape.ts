@@ -724,8 +724,7 @@ function tileRow(t: TileDTO, length: (v: number) => number) {
 /**
  * A tool run's `stickoutReason` (DF132 H3, docs/modes/tool-holder.md#agent-api) from its
  * operations' `plan.operation.list` reasons and the index of the one deciding the number: kind,
- * operation, the item and part with the point (display units) when a clamp decides,
- * `clamps: "pending"` while an operation's toolpath is not current. Omitted when the deepest cut
+ * operation, the item and part with the point (display units) when a clamp decides. Omitted when the deepest cut
  * decides and nothing is checked (no holder or no items): DF130's number, nothing to explain.
  */
 function stickoutReasonOf(
@@ -735,8 +734,7 @@ function stickoutReasonOf(
 ): Obj | undefined {
   const r = reasons[decides]
   if (!isObj(r)) return undefined
-  const pending = reasons.some((x) => isObj(x) && x['clamps'] === 'pending')
-  if (r['kind'] !== 'workholding' && !pending && r['clamps'] !== 'checked') return undefined
+  if (r['kind'] !== 'workholding' && r['clamps'] !== 'checked') return undefined
   const num = (k: string) => (typeof r[k] === 'number' ? length(r[k] as number) : undefined)
   const x = num('x')
   const y = num('y')
@@ -746,7 +744,6 @@ function stickoutReasonOf(
     ...(r['itemId'] === undefined ? {} : { itemId: r['itemId'], item: r['itemName'] }),
     ...(r['part'] === undefined ? {} : { part: r['part'] }),
     ...(x === undefined || y === undefined ? {} : { at: [x, y] }),
-    ...(pending ? { clamps: 'pending' } : {}),
   }
 }
 

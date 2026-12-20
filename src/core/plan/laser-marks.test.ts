@@ -8,6 +8,7 @@ import { isLaserMark, milledOperations } from './aids'
 import { laserMarks, millingPlan } from './laser-marks'
 import { loadPlan } from './plan'
 import { planOperationInputs } from './inputs'
+import { toolStickout } from './stickout'
 import { toolRuns } from './tool-runs'
 import { expectOk } from '../../shared/testing/result'
 
@@ -234,10 +235,12 @@ describe('laser mark checks (DF234 LZ4)', () => {
     expect(marksOf(p)[0]!.mark.unwrap().params.s).toBe(153)
   })
 
-  it('stickoutUnknown: a tool without one is refused, not taken by its flute', async () => {
+  it('a tool without a set stickout counts with its recommended one (DF945)', async () => {
     const p = await laserPlan({ stickout: null })
-    expect(errors(p)).toEqual(['stickoutUnknown'])
-    expect(none(p)).toBe(true)
+    expect(errors(p)).toEqual([])
+    const { tool } = marksOf(p)[0]!.mark.unwrap()
+    const plan = expectOk(loadPlan(p.s.d.doc, p.planId, 'test'))
+    expect(tool.stickout).toBe(toolStickout(plan, tool.snapshotId, undefined).unwrap().recommended)
   })
 
   it('noZero: no cut before the marks', async () => {
