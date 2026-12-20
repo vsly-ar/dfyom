@@ -131,7 +131,7 @@
   overflow-wrap: anywhere;
 }
 
-/* DF130: the run's minimum stickout, a quiet fact under its operations */
+/* DF945: the tool's stickout in the plan, a quiet fact under its operations */
 .stickout {
   font-size: var(--text-xs);
   line-height: var(--lh-xs);

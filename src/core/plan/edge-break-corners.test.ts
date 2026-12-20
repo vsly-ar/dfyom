@@ -146,7 +146,7 @@ describe('vertical stock corners in a plan (EB3c)', () => {
     )
     // one per corner pocket
     expect(reach).toHaveLength(4)
-    expect(reach[0]!.params).toMatchObject({ stickout: 10 })
+    expect(reach[0]!.params).toMatchObject({ reach: 10 })
     expect(reach[0]!.params!['depth']).toBeGreaterThan(12)
   })
 })

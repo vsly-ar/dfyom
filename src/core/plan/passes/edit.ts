@@ -113,6 +113,7 @@ export const PassArgSchema = z.object({
     .nullable()
     .optional()
     .describe('Rough/decorative/skin: library tool id; null = auto (skin: the profile’s)'),
+  stickout: Src.nullable().optional().describe('That tool’s; null = auto'),
 })
 export type PassArg = z.output<typeof PassArgSchema>
 

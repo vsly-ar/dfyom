@@ -11,6 +11,7 @@ import type { HostStatus, LaserReading } from '../../../../core/run/host/protoco
 import type { RunStatus } from '../../../../core/run/service'
 import type { SettingChange } from '../../../../core/run/grbl/settings-write'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
+import { stickoutMessages, stickoutValue } from '../../messages/stickout'
 import { runMessages, runTip } from '../../messages/run'
 import { useShell } from '../../shell/ShellContext'
 import {
@@ -30,8 +31,6 @@ import { JogPad, type JogControls } from './JogPad'
 import {
   activeJob,
   formatLength,
-  formatStep,
-  fromMm,
   isConnected,
   toMm,
   withMinus,
@@ -307,15 +306,11 @@ export function LaserStepsDialog({
         {steps?.planned === undefined ? null : (
           <LabelInfo
             as="span"
-            label={runMessages.about(m.plannedStickout)}
-            info={runTip('laser', m.plannedStickoutHint)}
+            label={runMessages.about(stickoutMessages.label)}
+            info={runTip('laser', m.stickoutHint)}
           >
             <span data-planned-stickout="">
-              {`${m.plannedStickout}: `}
-              <span className={styles['mono']}>
-                {`${formatStep(fromMm(steps.planned.stickout, units))} ${runMessages.dro.units[units]}`}
-              </span>
-              {`, ${steps.planned.tool}`}
+              {`${stickoutMessages.text(stickoutValue(steps.planned.stickout, units), true)}, ${steps.planned.tool}`}
             </span>
           </LabelInfo>
         )}

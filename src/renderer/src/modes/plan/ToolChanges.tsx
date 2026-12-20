@@ -10,9 +10,8 @@
 // a menu of the eligible surfaces with "Default" on top (`plan.operation.update { zRef }` on the
 // run's first operation); a `plan.zRef` finding of the run shows its icon beside it. Hovering
 // "Z from" or focusing a row shows that run's reference in the viewport (`previewZRef`).
-// DF130: each run's minimum stickout under its operations ("Needs ≥ 25.5 mm stickout"); DF132 H3:
-// the clamp under the collet nut that decides it, or "Clamps not yet checked" while a toolpath is
-// not current (docs/modes/tool-holder.md#minimum-stickout-gains-the-clamp-term).
+// DF945: each run's tool's stickout in the plan under its operations ("Stickout 27 mm · exact"), what
+// decides it under the (i) (docs/modes/plan-v0.1.md#stickout-in-the-plan-df945).
 // Doc: docs/conventions/ui.md#design-and-plan-controls-v02, docs/modes/plan-v0.4.md#tool-changes-per-setup-hardening-df66,
 // docs/modes/z-reference.md#ui
 import { useRef, useState, type KeyboardEvent } from 'react'
@@ -23,9 +22,7 @@ import {
   runClassStats,
   runLinkSavings,
   runRaisedSeconds,
-  runStickoutNeeded,
   setupToolChanges,
-  shownStickout,
   toolRuns,
 } from '../../../../core/plan/tool-runs'
 import { unmilledTest } from '../../../../core/plan/passes/laser'
@@ -40,6 +37,8 @@ import { lengthSource } from '../../messages/dfm'
 import { libraryMessages } from '../../messages/library'
 import { areaText, planMessages, sentence } from '../../messages/plan'
 import { planTip } from '../../messages/plan-help'
+import { stickoutMessages, stickoutValue } from '../../messages/stickout'
+import { useStickout } from './StickoutField'
 import {
   DragGrip,
   Icon,
@@ -209,9 +208,6 @@ const zValue = (c: ZRefCandidateView, units: UnitSystem): string =>
 
 const NO_LINKS: readonly LoweredLinkView[] = []
 const NO_RAISED: readonly RaisedRunView[] = []
-
-/** "25.5 mm" or '1.01"' as `lengthSource` writes lengths (already rounded up, DF130). */
-const stickoutText = (v: number, inch: boolean): string => (inch ? `${v}"` : `${v} mm`)
 
 const SEVERITY_RANK: Readonly<Record<string, number>> = { error: 3, warning: 2, info: 1 }
 
@@ -452,7 +448,7 @@ export function ToolChanges({
   const store = usePlanStore()
   const zRefs = usePlanState((s) => s.data?.zRefs)
   const warnings = usePlanState((s) => s.data?.warnings)
-  const opRows = usePlanState((s) => s.data?.operations)
+  const stickoutOf = useStickout(plan, units)
   const links = usePlanState((s) => s.data?.links.find((l) => l.setupId === setup.id)?.links)
   const canZ = allows(plan, 'plan.operation.update')
   const canAssign = allows(plan, 'plan.tool.assign')
@@ -522,23 +518,7 @@ export function ToolChanges({
           const seconds = totals?.seconds
           const names = run.operations.map((o) => planOperationName(plan, o))
           const isCarried = i === 0 && carried !== undefined && before !== undefined
-          // DF130: the run's minimum stickout, rounded up as the program writes it
-          const rowsOf = run.operations.map((o) => opRows?.find((r) => r.id === o.id))
-          const needed =
-            run.tool === undefined
-              ? undefined
-              : runStickoutNeeded(rowsOf.map((r) => r?.stickoutNeeded))
-          // DF132 H3: what decides it (the first operation with the run's number)
-          const reason = rowsOf.find(
-            (r) => needed !== undefined && r?.stickoutNeeded === needed,
-          )?.stickoutReason
-          const pending = rowsOf.some((r) => r?.stickoutReason?.clamps === 'pending')
-          const shown = (mm: number) =>
-            stickoutText(shownStickout(mm, units === 'inch'), units === 'inch')
-          const clamp =
-            reason?.kind === 'workholding'
-              ? { part: reason.part ?? 'nut', item: reason.itemName ?? '' }
-              : undefined
+          const stickout = stickoutOf(run.tool)
           return (
             <li
               key={run.operations.map((o) => o.id).join('+')}
@@ -581,24 +561,18 @@ export function ToolChanges({
                   {tool.meta !== '' ? <span className={styles['meta']}>{tool.meta}</span> : null}
                 </span>
                 <span className={styles['ops']}>{names.join(', ')}</span>
-                {needed === undefined ? null : (
-                  <Tooltip
-                    content={
-                      clamp !== undefined
-                        ? m.stickoutClampTip(clamp.part, clamp.item)
-                        : pending
-                          ? m.stickoutPendingTip
-                          : m.stickoutTip
-                    }
+                {stickout === undefined ? null : (
+                  <LabelInfo
+                    as="span"
+                    className={styles['stickout']}
+                    label={planMessages.about(stickoutMessages.label)}
+                    info={stickout.info}
                   >
-                    <span className={styles['stickout']}>
-                      {clamp !== undefined
-                        ? m.stickoutClamp(shown(needed), clamp.part, clamp.item)
-                        : pending
-                          ? m.stickoutPending(shown(needed))
-                          : m.stickout(shown(needed))}
-                    </span>
-                  </Tooltip>
+                    {stickoutMessages.text(
+                      stickoutValue(stickout.planned.stickout, units),
+                      stickout.exact,
+                    )}
+                  </LabelInfo>
                 )}
                 {zRun(run.operations[0]!.id) === undefined ? null : (
                   <ZFrom

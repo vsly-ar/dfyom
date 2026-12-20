@@ -42,17 +42,17 @@ describe('zHeadroomFindings (DF68)', () => {
       params: { setupId: 's2', tool: 'extralong 1/4"', needed: 21, available: 11 },
     })
     expect(w!.message).toContain('short by 10 mm')
-    expect(w!.message).toContain('Lower the clearance height, use a shorter stickout')
+    expect(w!.message).toContain('Lower the clearance height, or use a shorter tool')
   })
 
-  it('DF707: no shorter stickout suggested where it would put the collet on the flutes', () => {
+  it('names a stickout only when the set one is the cause (DF945, DF150)', () => {
     // 62 mm out, 10 mm short: 52 mm clears it
-    const at = (fluteLength: number) => check(machine(), [{ ...extralong, fluteLength }])[0]!
-    expect(at(51).message).toContain('use a shorter stickout')
-    expect(at(51).params).not.toHaveProperty('fluteLength')
-    expect(at(51.5).message).toContain('Lower the clearance height, use a tool with shorter flutes')
-    expect(at(51.5).message).not.toContain('shorter stickout')
-    expect(at(51.5).params).toMatchObject({ fluteLength: 51.5 })
+    const at = (recommendedStickout: number) =>
+      check(machine(), [{ ...extralong, recommendedStickout }])[0]!
+    expect(at(52).message).toContain('Use the recommended stickout, 52 mm, or lower the clearance')
+    expect(at(52).params).toMatchObject({ recommendedStickout: 52 })
+    expect(at(53).message).not.toContain('recommended')
+    expect(at(53).params).not.toHaveProperty('recommendedStickout')
   })
 
   it('a shorter stickout or a lower clearance clears it', () => {
@@ -97,10 +97,16 @@ describe('zHeadroomFindings (DF68)', () => {
     const [w] = check(machine(), [stub], 5)
     expect(w).toMatchObject({
       rule: 'zReach',
-      field: 'stickout',
+      field: 'setup',
       params: { lowest: -26, zMin: -30 },
     })
     expect(w!.message).toContain('short by 4 mm')
+    expect(w!.message).toContain('Raise the stock on a thicker spoilboard')
+    expect(w!.message).not.toContain('stickout or')
+    // a set stickout 4 mm shorter than the recommended one is the cause
+    expect(check(machine(), [{ ...stub, recommendedStickout: 14 }], 5)[0]!.message).toContain(
+      'Use the recommended stickout, 14 mm, or raise the stock',
+    )
     expect(check(machine(), [{ ...stub, zMin: -26 }], 5)).toEqual([])
     // unknown spoilboard: the reach is not checked (a spoilboard would lower the stock)
     expect(check(machine({ noseToTable: len('113') }), [stub], 5)).toEqual([])

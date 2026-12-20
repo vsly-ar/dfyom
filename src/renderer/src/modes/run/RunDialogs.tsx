@@ -14,8 +14,10 @@ import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { FINDING_TITLES, findingText, findingTitle, planMessages } from '../../messages/plan'
 import type { PlanWarning } from '../../../../core/plan/checks'
 import { runMessages, runTip } from '../../messages/run'
+import { stickoutMessages, stickoutValue } from '../../messages/stickout'
 import {
   Icon,
+  Info,
   Button,
   Checkbox,
   Dialog,
@@ -60,7 +62,7 @@ import type { ToolChangeInfo } from '../../../../core/run/grbl/sender'
 import { TouchOffButton } from './TouchOffButton'
 import { guardActive } from './run-guard'
 import { guardToolLabel } from './run-workholding'
-import { useRunWorkholding } from './useRunWorkholding'
+import { useFirstTool, useRunWorkholding } from './useRunWorkholding'
 import { RunDialogFooter } from './RunStop'
 import { SetupChangeDialog } from './SetupChangeDialog'
 import { ChangeLayout, StepCards } from './ChangeLayout'
@@ -287,6 +289,7 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
     // DF248: the stopped operation is gone: nothing maps until the user chooses a start
     (mapping?.kind === 'none' ? m.resumeNotMapped : null)
   const units = doc.unitSystem
+  const firstTool = useFirstTool(doc, plan, info?.setup.id)
   // DF172 OT1: the trace's default height and the radius it names
   const traceSetup = info?.setup.id
   const clearance = plan === undefined ? undefined : setupClearance(plan, traceSetup)
@@ -655,7 +658,18 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
           ) : (
             <ol className={styles['tools']}>
               {info.tools.map((t, i) => (
-                <li key={`${i}-${t}`}>{t}</li>
+                <li key={`${i}-${t}`}>
+                  {t}
+                  {/* DF945: what to set the first tool to before Start */}
+                  {i === 0 && firstTool !== undefined ? (
+                    <span data-first-stickout="">
+                      {stickoutMessages.after(
+                        stickoutValue(firstTool.stickout, units),
+                        firstTool.exact,
+                      )}
+                    </span>
+                  ) : null}
+                </li>
               ))}
             </ol>
           )}
@@ -898,6 +912,38 @@ export function SoftLimitResult({
   )
 }
 
+/**
+ * DF945: how far the new tool sticks out, the largest figure on its card, as the program says it;
+ * the plan's reason behind the (i) while the plan still gives that number.
+ * Doc: docs/modes/tool-holder.md#run-mode
+ */
+function ToolStickout({
+  tc,
+  units,
+}: {
+  tc: ToolChangeInfo
+  units: UnitSystem
+}): React.JSX.Element | null {
+  const planned = useRunWorkholding()?.tool
+  if (tc.stickout === undefined) return null
+  const same =
+    planned !== undefined &&
+    planned.n === tc.n &&
+    stickoutValue(planned.stickout, units) === stickoutValue(tc.stickout, units)
+  const why = same ? planned.stickoutInfo : tc.exact === true ? stickoutMessages.exact : undefined
+  return (
+    <p className={styles['toolStickout']} data-tool-stickout="">
+      <span>{stickoutMessages.text(stickoutValue(tc.stickout, units), tc.exact)}</span>{' '}
+      <Info label={runMessages.about(stickoutMessages.label)} align="start">
+        {runTip(
+          'stickout',
+          why === undefined ? stickoutMessages.what : `${stickoutMessages.what} ${why}`,
+        )}
+      </Info>
+    </p>
+  )
+}
+
 /** Tool change or program pause: instructions, jog and Z zero inside; Continue is the primary. */
 function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element | null {
   const units = doc?.unitSystem ?? 'mm'
@@ -1034,18 +1080,15 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
               </div>
             </div>
           ) : null}
-          {/* DF132 H3: the clamp under the collet nut that decides the stickout (tool-holder.md#run-mode) */}
-          {tc.stickoutReason === undefined ? null : (
-            <div className={styles['notice']} role="note">
-              <Icon name="info" />
-              <div>
-                <p className={styles['why']}>{m.stickoutReason(tc.stickoutReason)}</p>
-              </div>
-            </div>
-          )}
           <StepCards
             label={m.steps}
-            cards={m.cards(tc.name, tc.surface, tc.spot, raisedTo, setterCard, air)}
+            cards={m
+              .cards(tc.name, tc.surface, tc.spot, raisedTo, setterCard, air)
+              .map((c) =>
+                c.tool === true && tc.stickout !== undefined
+                  ? { ...c, extra: <ToolStickout tc={tc} units={units} /> }
+                  : c,
+              )}
             last={<ZUnsetLine />}
             note={status.connection.target === 'serial' ? runMessages.savedHere : undefined}
           />

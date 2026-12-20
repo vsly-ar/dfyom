@@ -8,13 +8,13 @@
 (Tool stays within the stock outline)
 (Keep clamps below clearance Z 10 mm)
 (Units: mm)
-(Tool 1: Flat 4, dia 4 mm, min stickout 17 mm)
+(Tool 1: Flat 4, dia 4 mm, stickout 26 mm)
 (Generator: DFYOM)
 G90 G94 G17 G21
 G54
 G0 Z10
 (Drilling 1)
-(DFYOM TOOL CHANGE 1: Flat 4, 4 mm flat, min stickout 17 mm)
+(DFYOM TOOL CHANGE 1: Flat 4, 4 mm flat, stickout 26 mm)
 M3 S24255
 (Set spindle to 24255 rpm)
 M0 ;Set spindle to 24255 rpm

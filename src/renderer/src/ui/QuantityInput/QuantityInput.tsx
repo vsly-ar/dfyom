@@ -166,6 +166,8 @@ export interface QuantityInputBaseProps {
   percentOf?: number | undefined
   /** Shown while empty: what applies without a value ("None: values are exact"). */
   placeholder?: string
+  /** An empty optional field's −/+ step from this value (its placeholder's), not from 0. */
+  stepFrom?: string
   /** Recommended value: the adjust panel offers "Use …". */
   recommended?: { source: string; text: ReactNode }
   /**
@@ -304,6 +306,7 @@ export function QuantityInput(props: QuantityInputProps): React.JSX.Element {
     inheritedTolerance,
     percentOf,
     placeholder,
+    stepFrom = '0',
     recommended,
     onCancelGesture,
     onPick,
@@ -621,8 +624,8 @@ export function QuantityInput(props: QuantityInputProps): React.JSX.Element {
     setList(null)
   }
 
-  // DF512: an empty optional field steps from 0 (it reads as none), so −/+ give it a value
-  const stepText = props.optional === true && text.trim() === '' ? '0' : text
+  // DF512: an empty optional field steps from 0 (it reads as none) or its `stepFrom`, so −/+ give it a value
+  const stepText = props.optional === true && text.trim() === '' ? stepFrom : text
   const steppable = stepSource(stepText, ctx, Rational.ONE, prec).isSome()
 
   /** ↑/↓ in the field change the text only; a panel step (`live`) commits it with the gesture. */

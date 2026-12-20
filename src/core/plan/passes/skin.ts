@@ -10,6 +10,7 @@ import { NO_TABS, type OperationDTO } from '../../design/part.dto'
 import { Quantity } from '../../quantity/quantity'
 import type { PlanWarning } from '../checks'
 import type { PassDTO, PlanDTO, PlanOperationDTO, SetupDTO } from '../plan.dto'
+import { passStickout } from '../set-stickout'
 import { fieldsOf, isCutType } from './fields'
 
 type ProfileDTO = Extract<OperationDTO, { kind: 'profile' }>
@@ -87,7 +88,7 @@ export function expandSkins(plan: PlanDTO): PlanDTO {
             designOperationIds: own.map((d) => d.id),
             tool,
             toolSource: 'plan',
-            ...(tool !== of.tool || of.stickout === undefined ? {} : { stickout: of.stickout }),
+            ...passStickout(of, pass),
           }
           operations.push(op)
           passes.push(machinedPass(setup, pass, of, op, tool === of.tool))

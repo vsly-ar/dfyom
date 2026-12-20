@@ -151,7 +151,8 @@ test('run scene workholding (DF133 RW1–RW6): trust states, guarded jogs and Go
   await expect.poll(() => at('Work position Z')).toBeCloseTo(25, 3)
   await expect(machineGroup.getByText('Idle')).toBeVisible()
   const chip = page.locator('[data-holder-ghost]')
-  await expect(chip).toHaveText('T1 Ø6 mm · stickout 30 mm · ER11')
+  // the recommended stickout (DF945): 0.5 + 22 + 5 mm under the front clamp, rounded up
+  await expect(chip).toHaveText('T1 Ø6 mm · stickout 28 mm · ER11')
   await page.getByRole('button', { name: 'Fit' }).click()
   await render(page, 'df133-rw1-solid')
 

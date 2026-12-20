@@ -141,7 +141,8 @@ describe('the user\'s extra-long 1/4" with its 500 mm/min max feed (DF876, DF877
   it('runs no deeper than without the cap, within its reach limit, every F ≤ 500', async () => {
     const free = await run(false)
     const capped = await run(true)
-    // DF884: 62 mm = 9.8 × D: the reach limit 6.31 × (3·D / 62)^1.5 = 1.06 mm is below the
+    // DF945: 62 mm is its max; the plan recommends 51 mm (50 mm flutes + 1), 8.1 × D.
+    // DF884: the reach limit 6.31 × (3·D / 51)^1.5 = 1.43 mm is below the
     // rigidity's 0.5 D, the power's 0.952 mm binds; with the cap the same (the cap moves no
     // depth, DF876). Before DF884: × 0.25 → 0.789 mm.
     expect(free.stepdown).toBeCloseTo(0.952, 3)
@@ -149,8 +150,8 @@ describe('the user\'s extra-long 1/4" with its 500 mm/min max feed (DF876, DF877
     expect(capped.stepdown).toBeLessThanOrEqual(free.stepdown)
     expect(free).toMatchObject({ feedRate: 3000 })
     expect(capped).toMatchObject({ feedRate: 500, spindleSpeed: 6200 })
-    expect(capped.why).toContainEqual({ factor: 'Long stickout', effect: 'Stepdown 1.065 mm' })
-    // 50 mm flutes: a real 62 mm stickout, no check asked
+    expect(capped.why).toContainEqual({ factor: 'Long stickout', effect: 'Stepdown 1.427 mm' })
+    // DF945: nothing to check about a stickout
     expect(capped.why.some((w) => w.effect.includes('check the stickout'))).toBe(false)
     // every posted F at most the cap
     const fs = feeds(capped.gcode)

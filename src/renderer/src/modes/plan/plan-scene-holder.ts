@@ -6,20 +6,22 @@ import { resolveHolder } from '../../../../core/library/holder'
 import { unmilledTest } from '../../../../core/plan/passes/laser'
 import type { PlanDTO, PlanOperationDTO, SetupDTO } from '../../../../core/plan/plan.dto'
 import { runStickoutNeeded, toolRuns } from '../../../../core/plan/tool-runs'
-import { holderSizes } from '../../../../core/plan/workholding/findings'
+import { holderSizes, stickoutReason } from '../../../../core/plan/workholding/findings'
+import { operationNeeds } from '../../../../core/plan/stickout'
+import type { LoadedPlan } from '../../../../core/plan/plan'
+import type { Region2dPort } from '../../../../core/geometry/2d/port'
 import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
 import type { Toolpath } from '../../../../core/toolpath/model'
-import { lengthSource } from '../../messages/dfm'
-import { planMessages } from '../../messages/plan'
+import { stickoutMessages, stickoutValue } from '../../messages/stickout'
 import type { RunScene } from '../../viewport'
-import { holderGhost } from './holder-ghost'
+import { holderGhost, type HolderGhostInput } from './holder-ghost'
 import { loadedPlanOf } from './model'
 import type { PlanData } from './plan-store'
 
 /**
  * The operation whose holder ghost the plan scene shows (DF132 H5, tool-holder.md § Viewport): the
  * tool run whose tool-change row is hovered or focused (`preview`, its first operation's id) by
- * the operation that decides the run's minimum stickout (one with a `holder` collision first);
+ * the operation with the run's largest stickout need (one with a `holder` collision first);
  * else the selected plan operation; only in the scene's setup.
  */
 export function shownHolderOperation(
@@ -49,6 +51,23 @@ export function shownHolderOperation(
   return run.operations.find((_, i) => needed !== undefined && rows[i]?.stickoutNeeded === needed)
 }
 
+/**
+ * What decides the operation's own need in this setup: the list's reason is the tool's over the
+ * whole plan, whose point may lie in another operation or setup.
+ */
+function ownReason(
+  loaded: LoadedPlan,
+  setup: SetupDTO,
+  op: PlanOperationDTO,
+  port: Region2dPort | undefined,
+): HolderGhostInput['reason'] {
+  const need = operationNeeds(loaded, port).get(op.tileOf ?? op.id)
+  if (need === undefined) return undefined
+  return need.cause.setupId === undefined || need.cause.setupId === setup.id
+    ? stickoutReason(loaded, op, { limit: 'need', need }, port)
+    : { kind: 'cut' }
+}
+
 /** The shown operation's holder ghost in the window's setup, or undefined. */
 export function holderOverlay({
   doc,
@@ -58,6 +77,7 @@ export function holderOverlay({
   preview,
   data,
   units,
+  port,
 }: {
   doc: ProjectDoc
   plan: PlanDTO
@@ -67,6 +87,7 @@ export function holderOverlay({
   preview: string | undefined
   data: PlanData
   units: UnitSystem
+  port?: Region2dPort | undefined
 }): RunScene['holder'] {
   const ghostOp = shownHolderOperation(setup, selected, preview, data, unmilledTest(plan))
   const loaded = ghostOp === undefined ? undefined : loadedPlanOf(doc, plan)
@@ -95,10 +116,10 @@ export function holderOverlay({
           },
     toolpath: current,
     warnings: data.warnings,
-    label: (stickout, needed) =>
-      planMessages.toolChanges.holderGhost(
-        lengthSource(stickout, units),
-        lengthSource(needed, units, 'up'),
-      ),
+    reason:
+      loaded === undefined || ghostOp === undefined
+        ? undefined
+        : ownReason(loaded, setup, ghostOp, port),
+    label: (stickout) => stickoutMessages.text(stickoutValue(stickout, units)),
   })
 }

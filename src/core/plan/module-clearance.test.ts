@@ -179,7 +179,6 @@ describe('where the module is', () => {
       offset: [-45, 0],
       above: 6,
       lowest: false,
-      stickoutKnown: true,
     })
     expect((await pose({ stickout: 30, nose: 45, nozzle: 12 }))!.above).toBe(-3)
     expect((await pose({ stickout: 22.5, nose: 40, nozzle: 30.5 }))!.above).toBe(13)
@@ -209,7 +208,7 @@ describe('the module against the stock', () => {
       params: { nozzleZ: -2, top: 0, missing: 4, neededStickout: 34, inside: 1 },
     })
     expect(f!.message).toMatch(
-      /^Pocket 1 \(.*\): the laser module beside the spindle meets the stock or its base with the tool at X1[45][\d.]* Y[\d.]+: its nozzle goes down to Z-2, the top there is at Z0; it must be 4 mm higher to keep 2 mm\. To clear: chuck the tool with at least 34 mm out; or raise the module, or take it off for the milling and say so in the setup$/,
+      /^Pocket 1 \(.*\): the laser module beside the spindle meets the stock or its base with the tool at X1[45][\d.]* Y[\d.]+: its nozzle goes down to Z-2, the top there is at Z0; it must be 4 mm higher to keep 2 mm\. To clear: set the stickout to at least 34 mm; or raise the module, or take it off for the milling and say so in the setup$/,
     )
     const e = expectErrCode(await p.program(), 'plan.check')
     expect(e.message).toMatch(/^Pocket 1: the laser module/)
@@ -236,14 +235,14 @@ describe('the module against the stock', () => {
     const p = await milled({ pockets: [ONE], nozzle: 9 })
     const [f] = p.findings()
     expect(f!.params).toMatchObject({ missing: 16, neededStickout: 46, maxStickout: 42 })
-    expect(f!.message).toContain('the tool is too short for that (60 mm long')
+    expect(f!.message).toContain('the tool goes at most 42 mm out')
   })
 
-  it('a stickout nobody entered is never an error', async () => {
+  it('a stickout nobody entered is the recommended one: a hit is an error (DF945)', async () => {
     const p = await milled({ pockets: [ONE], stickout: null })
-    // the flute length, 25 mm, stands in: the nozzle 1 above the tip
-    expect(rows(p.findings())).toEqual([['moduleStock', 'warning', 9]])
-    expect(p.findings()[0]!.message).toContain('25 mm (the flute length) is assumed')
+    // 26 mm (25 mm flutes + 1): the nozzle 2 above the tip, 6 into the stock
+    expect(rows(p.findings())).toEqual([['moduleStock', 'error', 8]])
+    expect(p.findings()[0]!.params).toMatchObject({ neededStickout: 34 })
   })
 
   it('a cavity cut before has room for it; the same pocket in uncut stock does not', async () => {
@@ -282,7 +281,7 @@ describe('other moves and setups', () => {
     for (let k = 0; k < grid.h.length; k++)
       if (Math.abs(((k % grid.nu) + 0.5) * 0.5 - 100) > 10) grid.h[k] = -12
     const input = { planOperationId: 'op', setup: { rotation: 0 } } as PlanOperationInput
-    const pose = { offset: [0, 0], above: -4, lowest: false, stickoutKnown: true } as const
+    const pose = { offset: [0, 0], above: -4, lowest: false } as const
     const watch = new ModuleWatch(grid, -20, input, pose)
     const drill = { kind: 'drill', cycle: 'simple', at: [180, 30], retract: 1, bottom: -3 }
     watch.see([20, 30, 5], { ...drill, feed: 100 } as unknown as Move, [180, 30, 1])
@@ -300,7 +299,7 @@ describe('other moves and setups', () => {
         if (Math.abs(x - 100) > 2 || Math.abs(y - 90) > 2) grid.h[k] = -12
       }
       const input = { planOperationId: 'op', setup: { rotation: 0 } } as PlanOperationInput
-      const pose = { offset: [0, 0], above: 0, lowest: false, stickoutKnown: true } as const
+      const pose = { offset: [0, 0], above: 0, lowest: false } as const
       return new ModuleWatch(grid, -20, input, pose)
     }
     // a half circle R40 from (60, 40) over (100, 80) to (140, 40): both ends 64 mm from the island
@@ -432,7 +431,7 @@ describe('the module against the workholding', () => {
           {
             input: { planOperationId: 'op', setup: {} } as PlanOperationInput,
             toolpath: { passes: [{ kind: 'rough', moves }] } as unknown as Toolpath,
-            pose: { offset: [0, 0], above: 0, lowest: false, stickoutKnown: true },
+            pose: { offset: [0, 0], above: 0, lowest: false },
           },
         ],
         [{ itemId: 'post', footprint, zMin: 0, zMax: 5 }],

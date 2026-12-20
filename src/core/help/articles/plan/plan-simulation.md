@@ -16,7 +16,7 @@ The time is the plan's estimate of the machine's time, with its [[acceleration]]
 
 ## The panel
 
-A panel on the canvas's left follows the time. **Tool** shows the tool cutting **Now** (its diameter and type, its planned stickout with the stickout the deepest cut needs, red when too short, and its holder; **No holder** when neither the tool nor the machine has a collet nut size, so none is drawn) and the **Next** tool after a change with the time to it. **Pass** shows the pass cutting **Now** with its time span and the **Next** pass with the time to it. Click a pass to go to its start, the next tool to go to the change. The panel's button folds it to a narrow strip.
+A panel on the canvas's left follows the time. **Tool** shows the tool cutting **Now** (its diameter and type, its [[stickout]] in the plan, and its holder; **No holder** when neither the tool nor the machine has a collet nut size, so none is drawn) and the **Next** tool after a change with the time to it. **Pass** shows the pass cutting **Now** with its time span and the **Next** pass with the time to it. Click a pass to go to its start, the next tool to go to the change. The panel's button folds it to a narrow strip.
 
 ## Stock
 

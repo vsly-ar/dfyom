@@ -29,6 +29,10 @@ const rules = (p: PlateEtch, severity = 'error') => [
       .map((f) => f.rule),
   ),
 ]
+const overallOf = (p: PlateEtch) => {
+  const copy = p.plan().snapshots.find((x) => x.id === p.copy)!
+  return Number((copy.values as { overallLength: { source: string } }).overallLength.source)
+}
 // the fixture's laser: focus 45 mm below the nose, no nozzle distance; the setup's clearance 10 mm
 const NOSE = 45
 const CLEARANCE = 10
@@ -58,7 +62,7 @@ describe('the laser leg takes Z0 where nothing is milled (DF831)', () => {
 
   it('no tool is in the spindle: no tool-in-the-way finding, no take-the-tool-out', async () => {
     // a long tool named instead would reach the stock beside the laser
-    const named = await plateEtch({ stickout: '60' })
+    const named = await plateEtch({ stickout: '59' })
     expect(rules(named)).toContain('toolInTheWay')
     await named.zero({ zeroTool: null })
     expect(rules(named)).toEqual([])
@@ -71,7 +75,7 @@ describe('the laser leg takes Z0 where nothing is milled (DF831)', () => {
       expect(zeroOf(p)!.tool.zeroing).toBe('leg')
       expect(markOf(p).focusZ).toBe(0)
     }
-    // a pocket milled in the same setup: the pocket's tool (stickout 25), not the leg
+    // a pocket milled in the same setup: the pocket's tool (its set stickout 25), not the leg
     const milled = markOf(await plateEtch({ after: true, keep: true }))
     expect(milled.tool.zeroing).toBeUndefined()
     expect([milled.focusZ, milled.travelZ]).toEqual([NOSE - 25, CLEARANCE + NOSE - 25])
@@ -97,14 +101,12 @@ describe('a tool named instead of the leg (DF831)', () => {
     expect(markOf(p).travelZ).toBe(CLEARANCE + 13.25)
   })
 
-  it('without a stickout the plan or the tool knows, its Z0 stickout is asked for', async () => {
+  it('without a set stickout: the one the plan recommends, its min (DF945)', async () => {
     const p = await plateEtch()
     await p.zero({ zeroTool: p.copy })
-    const f = p.findings().find((x) => x.rule === 'stickoutUnknown')!
-    expect(f).toMatchObject({ severity: 'error', field: 'zeroStickout' })
-    expect(f.params).toMatchObject({ tool: 'Flat 6' })
-    await p.zero({ zeroStickout: '30' })
     expect(rules(p)).toEqual([])
+    // it mills nothing: the 25 mm flutes + 1
+    expect(markOf(p).tool).toMatchObject({ name: 'Flat 6', stickout: 26 })
   })
 
   it('a library tool is copied; another tool drops the stickout; null goes back to the leg', async () => {
@@ -150,6 +152,57 @@ describe('a tool named instead of the leg (DF831)', () => {
       'model.invariant',
     )
     expect(leg.plan().setups[0]!.zeroTool).toBeUndefined()
+  })
+})
+
+describe('one stickout per tool copy, never below its stop (DF945)', () => {
+  it('a Z0 tool shorter than the stop is refused; a stored one is an error once the bore is shallower', async () => {
+    const machine = (colletDepth: string) => ({ holder: { preset: 'er11', colletDepth } })
+    const p = await plateEtch({ machine: machine('25') })
+    const stop = overallOf(p) - 25
+    await p.zero({ zeroTool: p.copy })
+    const e = await p.s.failWith(
+      'plan.setup.update',
+      { planId: p.planId, setupId: p.etchId, zeroStickout: String(stop - 1) },
+      'model.invariant',
+    )
+    expect(e.issues[0]).toMatchObject({ rule: 'stickoutStop', params: { stop } })
+    await p.zero({ zeroStickout: String(stop) })
+    expect(markOf(p).focusZ).toBe(NOSE - stop)
+    expect(rules(p)).not.toContain('stickoutStop')
+    const copy = p.plan().snapshots.find((x) => x.id === p.plan().machine)!
+    await p.s.run('library.machine.update', {
+      id: copy.libraryItemId,
+      revision: 1,
+      values: { ...libraryInput(copy.values), ...machine('20') },
+    })
+    await p.s.run('plan.libraryItem.update', { planId: p.planId, snapshotId: copy.id })
+    expect(rules(p)).toContain('stickoutStop')
+  })
+
+  it('the focus counts with the stickout of a last pass’s own tool, not the operation’s', async () => {
+    const p = await plateEtch({ after: true, keep: true })
+    const setup = () => p.plan().setups[0]!
+    const pocket = setup().operations.find((o) => o.id !== p.line)!
+    const { id } = (await p.s.run('library.tool.add', {
+      values: libraryInput({
+        ...flat6(),
+        name: 'Ball 5',
+        type: 'ballEndMill',
+        diameter: len('5'),
+        presets: [],
+      }),
+    })) as { id: string }
+    // a texture on the pocket's floor, cut last
+    const feeds = { overrides: { spindleSpeed: '18000', feedRate: '1200', plungeRate: '300' } }
+    await p.s.run('plan.operation.update', {
+      planId: p.planId,
+      planOperationId: pocket.id,
+      passes: [{ type: 'raster', tool: id, feeds, stickout: '33' }],
+    })
+    expect(pocket.stickout?.source).toBe('25')
+    expect(markOf(p).tool).toMatchObject({ name: 'Ball 5', stickout: 33 })
+    expect(markOf(p).focusZ).toBe(NOSE - 33)
   })
 })
 

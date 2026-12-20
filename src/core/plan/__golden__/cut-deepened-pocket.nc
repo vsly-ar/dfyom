@@ -8,7 +8,7 @@
 (Tool stays within the stock outline)
 (Keep clamps below clearance Z 10 mm)
 (Units: mm)
-(Tool 1: Flat 6, dia 6 mm, Z0 on Facing 1 floor, min stickout 13.5 mm)
+(Tool 1: Flat 6, dia 6 mm, Z0 on Facing 1 floor, stickout 26 mm)
 (Generator: DFYOM)
 G90 G94 G17 G21
 G54
@@ -18,7 +18,8 @@ X10 Y25
 G53 G0 Z-1
 (Z0 for tool 1: Facing 1 floor, 0.50 below the stock top)
 (Touch off Z here, X10 Y25: set Z0 on that surface)
-(DFYOM TOOL CHANGE 1: Flat 6, 6 mm flat, min stickout 13.5 mm)
+(Stickout 26 mm)
+(DFYOM TOOL CHANGE 1: Flat 6, 6 mm flat, stickout 26 mm)
 M0 ;Install T1 Flat 6, 6 mm flat, then zero Z on Facing 1 floor
 G90 G94 G17 G21
 G54

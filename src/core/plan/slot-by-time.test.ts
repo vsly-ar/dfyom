@@ -144,7 +144,7 @@ describe('slot of a new outline by time (FR4 acceptance)', () => {
     expect(slot(s)).toBe('6')
     const { seconds, d } = await cut(s, machineId)
     expect(d).toBeCloseTo(3.175, 6)
-    // 549.5 s at 0.5.481 (the typical-parts lid measured 505 s)
+    // 754 s since DF945 derates its 26.4 mm stickout (549.5 s at 0.5.481)
     expect(seconds).toBeGreaterThan(500)
   }, 60_000)
 })
@@ -156,14 +156,15 @@ describe('when the slot stays 6 mm', () => {
     expect(slot(s)).toBe('6 mm')
   })
 
-  it('a 1/4" held at 500 mm/min by its preset is slower than the 1/8": no wider slot', async () => {
+  it('a 1/4" held at 250 mm/min by its preset is slower than the 1/8": no wider slot', async () => {
     // the user's extra-long 1/4" compression bit: its preset caps the feed the plan would use
     const capped = flat('Compression 1/4 XL', '1/4"', '1 1/4"', '3"', [
       {
         name: 'Hardwood',
         materialClass: 'hardwood',
         spindleSpeed: rpm('18000'),
-        feedRate: feed('500'),
+        // DF945: at 500 it beats the 1/8", whose 26.4 mm stickout (8.3 × D) now limits its depth
+        feedRate: feed('250'),
         plungeRate: feed('200'),
         stepdown: len('1.5'),
       },
@@ -258,18 +259,18 @@ describe('a tool max feed (DF860) in the timing', () => {
   it('times the capped bit at its cap and cuts it there', async () => {
     const { s, machineId } = await lid([capped, EIGHTH, EIGHTH_LONG])
     await outline(s)
-    // DF876: the cap no longer deepens the cut (before, at 500 mm/min the power stopped binding
-    // and the calculator's 1.9 mm stepdown beat the 1/8": 499.8 s against 549.5 s at 0.5.482); at
-    // the uncapped stepdown the capped 1/4" is slower than the 1/8", so the slot stays 6 mm
-    expect(slot(s)).toBe('6 mm')
-    const typed = await lid([capped, EIGHTH, EIGHTH_LONG])
-    await outline(typed.s, { slotWidth: '6.35' })
-    const wide = await cut(typed.s, typed.machineId)
+    // DF876: the cap does not deepen the cut. DF945: the 1/8" long reaches 26.4 mm out (8.3 × D)
+    // and cuts shallower for it, so the capped 1/4" is the faster one
+    expect(slot(s)).toBe('6.35 mm')
+    const wide = await cut(s, machineId)
     expect(wide.d).toBeCloseTo(6.35, 6)
     expect(wide.fastest).toBeLessThanOrEqual(500 + 1e-9)
-    const narrow = await cut(s, machineId)
+    const typed = await lid([capped, EIGHTH, EIGHTH_LONG])
+    await outline(typed.s, { slotWidth: '6' })
+    const narrow = await cut(typed.s, typed.machineId)
     expect(narrow.d).toBeCloseTo(3.175, 6)
-    expect(wide.seconds).toBeGreaterThan(narrow.seconds)
+    // 599 s against 754 s
+    expect(wide.seconds).toBeLessThan(narrow.seconds)
   }, 60_000)
 
   it('a lower cap makes it slower than the 1/8": the slot stays 6 mm', async () => {

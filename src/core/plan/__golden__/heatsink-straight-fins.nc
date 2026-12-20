@@ -8,13 +8,13 @@
 (Tool reaches past stock: front 2, back 2 mm)
 (Keep clamps clear of those sides, below clearance Z 10 mm)
 (Units: mm)
-(Tool 1: Flat 2 x 12, dia 2 mm, min stickout 15 mm)
+(Tool 1: Flat 2 x 12, dia 2 mm, stickout 15 mm)
 (Generator: DFYOM)
 G90 G94 G17 G21
 G54
 G0 Z10
 (Heatsink - pocket)
-(DFYOM TOOL CHANGE 1: Flat 2 x 12, 2 mm flat, min stickout 15 mm)
+(DFYOM TOOL CHANGE 1: Flat 2 x 12, 2 mm flat, stickout 15 mm)
 M3 S18000
 (Set spindle to 18000 rpm)
 M0 ;Set spindle to 18000 rpm

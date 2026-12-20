@@ -176,8 +176,8 @@ test('roughing: a Plan pass of the pocket, its own tool and stock, export @plan 
   })
   const file = readdirSync(dfyom.dataDir).find((f) => f.endsWith('.nc'))!
   const program = readFileSync(join(dfyom.dataDir, file), 'utf8')
-  expect(program).toContain('(Tool 1: Flat 8, dia 8 mm, min stickout ')
-  expect(program).toContain('(Tool 2: Flat 3, dia 3 mm, min stickout ')
+  expect(program).toContain('(Tool 1: Flat 8, dia 8 mm, stickout ')
+  expect(program).toContain('(Tool 2: Flat 3, dia 3 mm, stickout ')
   expect(program.indexOf('(Pocket 1 - roughing)')).toBeLessThan(program.indexOf('(Pocket 1)'))
   expect(dfyom.rendererErrors).toEqual([])
 })

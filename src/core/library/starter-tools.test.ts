@@ -104,7 +104,6 @@ describe('starterTools (DF310)', () => {
     }
     const own = warnings.filter((w) => w.planOperationId === profile.id)
     expect(own.filter((w) => w.severity === 'error')).toEqual([])
-    expect(own.map((w) => w.rule)).not.toContain('shortStickout')
   })
 
   it('DF540: the drill presets are per material class, in the unit system', () => {

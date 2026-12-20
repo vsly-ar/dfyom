@@ -8,13 +8,13 @@
 (Tool reaches past stock: left 8.3, right 8.3 mm)
 (Keep clamps clear of those sides, below clearance Z 10 mm)
 (Units: mm)
-(Tool 1: Wexme 1/4in 1F, dia 6.22 mm, min stickout 15.4 mm)
+(Tool 1: Wexme 1/4in 1F, dia 6.22 mm, stickout 23 mm)
 (Generator: DFYOM)
 G90 G94 G17 G21
 G54
 G0 Z10
 (Line 1)
-(DFYOM TOOL CHANGE 1: Wexme 1/4in 1F, 6.22 mm flat)
+(DFYOM TOOL CHANGE 1: Wexme 1/4in 1F, 6.22 mm flat, stickout 23 mm)
 M3 S18000
 (Set spindle to 18000 rpm)
 M0 ;Set spindle to 18000 rpm

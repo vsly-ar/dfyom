@@ -79,14 +79,14 @@ v0.1 has the first four types above; v0.4 adds `chamferMill` (task C1, amendment
 
 ### Max and min stickout (DF945)
 
-Status: implemented (stage TS1 of the [tool stickout proposal](../plans/proposal-tool-stickout.md)). Code: `src/core/library/stickout.ts` (`maxStickout`, `stickoutStop`, `stickoutRange`), tested with the proposal's [worked example](../plans/proposal-tool-stickout.md#worked-example). All in mm, from the tool's lengths and the collet depth of the [holder](../modes/tool-holder.md#model) it sits in (its own, else the machine's):
+Status: implemented (stages TS1 and TS2 of the [tool stickout proposal](../plans/proposal-tool-stickout.md)). Code: `src/core/library/stickout.ts` (`maxStickout`, `stickoutStop`, `stickoutRange`), tested with the proposal's [worked example](../plans/proposal-tool-stickout.md#worked-example). All in mm, from the tool's lengths and the collet depth of the [holder](../modes/tool-holder.md#model) it sits in (its own, else the machine's):
 
 - **max** = entered, else `max(fluteLength, overallLength − 3 × shank Ø)` (cutting Ø without a shank Ø).
 - **stop** = `overallLength − colletDepth`, where the shank bottoms out; none without a collet depth or when the whole tool fits in.
 - **min** = entered, else `max(fluteLength + 1, stop)`.
 - **Conflicts:** the flutes + 1 give way to the max; a computed max gives way to a larger entered min; any max gives way to the stop, which is then the only stickout.
 
-**Plans do not use the computed values yet** (TS2): they read an entered max as the tool's stickout, else the flute length, as before.
+**In a plan** the max, entered or computed, says what the tool can reach; how far out it is set is the plan's own [stickout](../modes/plan-v0.1.md#stickout-in-the-plan-df945), recommended between min and max (`recommendedStickout`).
 
 **Name:** the stored field keeps its old name `stickout`, so library files and the tool copies in plans load unchanged ([TSQ4](../plans/proposal-tool-stickout.md#open-questions-for-the-user)). The `library.tool.*` commands take and return it as `maxStickout`, and model issues name that path; the one place that renames is `src/core/library/tool-api.ts`. `plan.get` still shows a tool copy as stored.
 

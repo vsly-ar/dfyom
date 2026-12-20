@@ -17,7 +17,7 @@ import type { SetupDTO } from '../../plan/plan.dto'
 import { setupWorkholding } from '../../plan/workholding/setup'
 import { stockEnvelope } from '../../plan/workholding/envelope'
 import { holderSizes } from '../../plan/workholding/findings'
-import { stickoutOf } from '../../plan/evaluate'
+import { toolStickout } from '../../plan/stickout'
 import { resolveHolder } from '../../library/holder'
 import type { ClearanceSegment } from '../../stock/clearance'
 import { toolpathTool } from '../../toolpath/inputs'
@@ -79,6 +79,7 @@ export function simulatedStockCorner(plan: LoadedPlan, machine: Machine, setup: 
 export function setupTools(
   plan: LoadedPlan,
   setup: SetupDTO,
+  port?: Region2dPort,
 ): { readonly n: number; readonly tool: ToolpathTool; readonly envelope?: ClearanceSegment[] }[] {
   const out: { n: number; tool: ToolpathTool; envelope?: ClearanceSegment[] }[] = []
   const seen = new Set<string>()
@@ -88,9 +89,7 @@ export function setupTools(
     const tool = plan.tools.get(id)
     if (tool === undefined) continue
     seen.add(id)
-    const stickout = Math.min(
-      ...setup.operations.filter((o) => o.tool === id).map((o) => stickoutOf(o, tool)),
-    )
+    const stickout = toolStickout(plan, id, port).mapOr(0, (s) => s.stickout)
     const envelope = stockEnvelope(
       {
         diameter: tool.diameter.canonical,
@@ -128,7 +127,7 @@ export function simulationLayoutOf(
   const direction = setupDirection(setup)
   // a tilted setup is no column map's: it is laid on its fixture (`tiltedLayoutOf`, STQ10)
   if ((direction !== '+z' && direction !== '-z') || setup.plane !== undefined) return undefined
-  const tools = setupTools(plan, setup)
+  const tools = setupTools(plan, setup, port)
   if (tools.length > 255) return undefined
   const corner = simulatedStockCorner(plan, machine, setup)
   const zero = setupZero(plan, setup, port)
@@ -180,8 +179,9 @@ function rawLayoutOf(
   plan: LoadedPlan,
   machine: Machine,
   setup: SetupDTO,
+  port: Region2dPort | undefined,
 ): SimulationLayout | undefined {
-  const tools = setupTools(plan, setup)
+  const tools = setupTools(plan, setup, port)
   if (tools.length > 255) return undefined
   return {
     direction: '+z',
@@ -206,7 +206,7 @@ export function simulationSetupOf(
   if (setup === undefined) return undefined
   const layout =
     simulationLayoutOf(plan, machine, setup, port) ??
-    (setup.plane === undefined ? undefined : rawLayoutOf(plan, machine, setup))
+    (setup.plane === undefined ? undefined : rawLayoutOf(plan, machine, setup, port))
   if (layout === undefined) return undefined
   const stock = {
     length: plan.stock.length.canonical,
@@ -269,7 +269,7 @@ export function tiltedRunOf(
   const clearance = setupWorkholding(setup, plan).clearance
   const top = laidTopZ(machine, clearance, b.max[2] - b.min[2])
   const workZero: Vec3 = [place(0), place(1), top - b.max[2]]
-  const tools = setupTools(plan, setup)
+  const tools = setupTools(plan, setup, opts.port)
   return {
     pose: at(workZero, opts.angleError ?? 0),
     frame,

@@ -322,75 +322,41 @@ describe('feedModeIssues (invariants)', () => {
 
 // Spec: docs/architecture/feeds-speeds.md#long-stickout-hardening-df877-df884: the calculator derates
 // its own stepdown for a long stickout (auto mode, Why "Long stickout"); a preset's or entered
-// deeper stepdown is kept and warns `feeds.stickoutDepth`.
+// deeper stepdown is kept, without a warning (DF945).
 describe('long stickout (DF877, DF884)', () => {
   // hardwood, 6 mm flat (25 mm flutes), no machine (the lowest rigidity preset, 0.3 × the maker's
   // 1 D, no power fit); the reach limit is the maker's 6 mm × (3·D / L)^1.5: 2.12 mm at 36 mm
   // out (6 × D, above the rigidity's 1.8 mm: no derate), 0.986 mm at 60 mm (10 × D)
   const hardwood = (over: Partial<FeedsInput> = {}) =>
     resolveFeeds(input({ materialClass: 'hardwood', ...over }))
-  const stickoutWarnings = (r: ReturnType<typeof resolveFeeds>) =>
-    r.warnings.filter((w) => w.code === 'feeds.stickoutDepth')
 
   it("auto mode: the calculator stepdown at most the maker's depth × the reach factor", () => {
-    const short = hardwood({ deflectionStickout: 18 })
-    const mid = hardwood({ deflectionStickout: 36 })
-    const long = hardwood({ deflectionStickout: 60 })
+    const short = hardwood({ stickout: 18 })
+    const mid = hardwood({ stickout: 36 })
+    const long = hardwood({ stickout: 60 })
     expect(val(short.fields.stepdown)).toBeCloseTo(1.8, 9)
     // the machine's own limit is the tighter one at 6 × D: kept
     expect(val(mid.fields.stepdown)).toBe(val(short.fields.stepdown))
     expect(val(long.fields.stepdown)).toBeCloseTo(6 * 0.3 ** 1.5, 9)
     expect(src(long.fields.stepdown)).toBe('calculator')
-    expect(stickoutWarnings(long)).toEqual([])
     expect(val(hardwood().fields.stepdown)).toBe(val(short.fields.stepdown))
   })
 
-  it('an entered stepdown deeper than the reach limit warns; within it, nothing', () => {
-    const limit = 6 * 0.3 ** 1.5
-    const deep = hardwood({ deflectionStickout: 60, overrides: { stepdown: q(len('2')) } })
+  it('an entered stepdown deeper than the reach limit is kept, without a warning (DF945)', () => {
+    const deep = hardwood({ stickout: 60, overrides: { stepdown: q(len('2')) } })
     expect(val(deep.fields.stepdown)).toBe(2)
-    const [w, ...more] = stickoutWarnings(deep)
-    expect(more).toEqual([])
-    expect(w).toMatchObject({
-      code: 'feeds.stickoutDepth',
-      severity: 'warning',
-      field: 'stepdown',
-      params: { stepdown: 2, stickout: 60, ratio: 10 },
-    })
-    expect(w!.params['max']).toBeCloseTo(limit, 9)
-    expect(w!.message).toBe(
-      `Stepdown 2 mm is deeper than ${String(Number(limit.toFixed(2)))} mm, the most for a 60 mm stickout (10 × D): the tool deflects. Chuck it shorter or cut shallower.`,
-    )
-    const within = hardwood({
-      deflectionStickout: 60,
-      overrides: { stepdown: q(len((Math.floor(limit * 1000) / 1000).toFixed(3))) },
-    })
-    expect(stickoutWarnings(within)).toEqual([])
-    // DF884: the limit is the tool's, not the machine's: 2 mm at 6 × D (limit 2.12) is within it
-    expect(
-      stickoutWarnings(hardwood({ deflectionStickout: 36, overrides: { stepdown: q(len('2')) } })),
-    ).toEqual([])
-    // the same 2 mm at a short stickout: nothing
-    expect(
-      stickoutWarnings(hardwood({ deflectionStickout: 18, overrides: { stepdown: q(len('2')) } })),
-    ).toEqual([])
+    expect(deep.warnings.filter((w) => w.field === 'stepdown')).toEqual([])
   })
 
-  it('a stickout over twice the flutes or 12 × D asks to check it in Why (DF884)', () => {
+  it('a long stickout is an explanation in Why, with nothing to check (DF945)', () => {
     const clear = { id: 'clear', type: 'clear', enabled: true } as unknown as PassShape
-    const why = (L: number) =>
-      resolvePassFeeds(input({ materialClass: 'hardwood', deflectionStickout: L }), [
-        clear,
-      ]).passes[0]!.why.filter((w) => w.factor === 'Long stickout' && w.effect.includes('check'))
-    // 25 mm flutes: 36 mm is fine, 60 mm is 2.4 × the flutes
-    expect(why(36)).toEqual([])
-    expect(why(60)).toContainEqual({
-      factor: 'Long stickout',
-      effect: '60 mm is 10 × D: check the stickout',
-    })
+    const why = resolvePassFeeds(input({ materialClass: 'hardwood', stickout: 60 }), [clear])
+      .passes[0]!.why
+    expect(why.map((w) => w.factor)).toContain('Long stickout')
+    expect(why.filter((w) => w.effect.includes('check'))).toEqual([])
   })
 
-  it("a preset's stepdown is kept and warns too", () => {
+  it("a preset's stepdown is kept too", () => {
     const t = tool({
       ...flat6(),
       presets: [
@@ -408,10 +374,10 @@ describe('long stickout (DF877, DF884)', () => {
       tool: t,
       auto: false,
       preset: pickPreset(t, 'hardwood', undefined),
-      deflectionStickout: 60,
+      stickout: 60,
     })
     expect(src(r.fields.stepdown)).toBe('preset')
     expect(val(r.fields.stepdown)).toBe(3)
-    expect(stickoutWarnings(r)).toHaveLength(1)
+    expect(r.warnings.filter((w) => w.field === 'stepdown')).toEqual([])
   })
 })

@@ -102,10 +102,6 @@
   text-wrap: pretty;
 }
 
-.meta[data-short] {
-  color: var(--danger);
-}
-
 .seek {
   display: grid;
   gap: 2px;

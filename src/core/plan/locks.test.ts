@@ -250,7 +250,7 @@ describe('locks', () => {
     // D4: plan.warning.list names the operation first
     expect(w?.message).toBe(
       `Pocket 1 (${pocket}): ` +
-        'Stepdown lock is inactive: Stepdown 20 mm is deeper than the stickout (15 mm).',
+        'Stepdown lock is inactive: Stepdown 20 mm is deeper than the max stickout (15 mm).',
     )
     expect(view(pocket).feeds['stepdown']).toMatchObject({
       locked: true,

@@ -1,6 +1,6 @@
 /**
  * Holder and shank against the stock as cut (stock model SM-9): a setup's operations whose
- * collet nut, spindle body or wider shank goes below the stock face (the plane rule's `reach`)
+ * collet nut, spindle body or wider shank goes below the stock face
  * are walked move by move over the truth of their face – the earlier operations of the face
  * swept in machining order, what runs cut, the recut units' as-cut stamps – so the nut may dip
  * into a cavity wide enough for it, and a wall it meets is a hit. Plan shows the hits once the
@@ -38,7 +38,7 @@ import type { TiltGeometry } from '../geometry/plane'
 import { groundTopOver, tiltGround, type TiltTruth } from '../toolpath/tilt'
 import { tiltTruth } from './tilt-truth'
 import { milledOperations, stockSizeOf } from './aids'
-import { chuckAtLeastText, usableStickout, type PlanWarning } from './checks'
+import { stickoutRemedy, usableStickout, type PlanWarning } from './checks'
 import { asCutStamps, type AsCutStamp } from './in-process-stock'
 import type { PlanOperationInput } from './inputs'
 import { LASER_CLEARANCE } from './laser-marks'
@@ -91,8 +91,7 @@ export interface HolderStockHit extends ClearanceHit {
 export interface HolderStockResult {
   readonly hits: readonly HolderStockHit[]
   /**
-   * The operations checked against the truth (they have a nut or a wider shank): their plane-rule
-   * `reach` gives way to the hits.
+   * The operations checked against the truth (they have a nut or a wider shank).
    */
   readonly checked: ReadonlySet<string>
   /** The truth was swept (some part went below the face); false: the plane rule cleared all. */
@@ -459,7 +458,12 @@ export function holderStockMessage(h: HolderStockHit, input: PlanOperationInput)
   const what = [holder?.name, size === undefined ? undefined : `Ø${mm(size)}`]
     .filter((x) => x !== undefined)
     .join(', ')
-  return `the ${PART_WORD[h.part]}${what === '' ? '' : ` (${what})`} dips to Z${mm(h.partZ)} and meets the stock as cut ${where}: ${met}; ${chuckAtLeastText(h.neededStickout ?? 0, usableStickout(input.tool))}, or cut it in a wider cavity`
+  const fix = stickoutRemedy(
+    h.neededStickout ?? 0,
+    usableStickout(input.tool),
+    input.recommendedStickout,
+  )
+  return `the ${PART_WORD[h.part]}${what === '' ? '' : ` (${what})`} dips to Z${mm(h.partZ)} and meets the stock as cut ${where}: ${met}; ${fix.text}${fix.tooLong ? ': use a longer tool' : ''}, or cut it in a wider cavity`
 }
 
 /** Plan's error per hit operation: `plan.check`, rule `holderStock` (the export refuses it). */
@@ -498,19 +502,3 @@ export function holderStockFindings(
 }
 
 const round = (v: number) => Math.round(v * 1000) / 1000 || 0
-
-/**
- * The plane rule's `reach` finding of an operation the truth decides (`reachPending`: a nut or a
- * wider shank, depth past the stickout), dropped where the check ran (`checked`). In place.
- */
-export function dropCheckedReach(findings: PlanWarning[], checked: ReadonlySet<string>): void {
-  const keep = findings.filter(
-    (f) => !(reachPending(f) && f.planOperationId !== undefined && checked.has(f.planOperationId)),
-  )
-  findings.splice(0, findings.length, ...keep)
-}
-
-/** The plane rule's `reach` finding waiting for the truth (a warning with `params.stock`). */
-export function reachPending(f: PlanWarning): boolean {
-  return f.code === 'plan.check' && f.rule === 'reach' && f.params['stock'] === 'pending'
-}

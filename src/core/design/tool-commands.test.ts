@@ -1055,7 +1055,7 @@ describe('tool choice fixes (DF51, DF52, DF54, DF55)', () => {
     expect(snapshotOf(s, 'facing1')).toMatchObject({ libraryItemId: wexme })
     const c = s.candidates('facing1')
     expect(c.fitting.map((f) => f.toolLibraryItemId)).toEqual([wexme, extralong, eighth])
-    expect(c.fitting[0]!.reasons).toContain('stickout 31 mm')
+    expect(c.fitting[0]!.reasons).toContain('reaches 31 mm')
   })
 })
 

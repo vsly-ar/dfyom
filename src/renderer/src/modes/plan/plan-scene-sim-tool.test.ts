@@ -118,8 +118,10 @@ describe('unitToolShape (DF888)', () => {
     for (const [i, u] of units.entries())
       expect(shapes[i]!.cuttingRadius, u.planOperationId).toBe(rough.includes(u) ? 4 : 1.5)
     expect(shapes.every(flatEnd)).toBe(true)
-    // at the operation's stickout (the roughing takes its target's)
-    expect(shapes.every((sh) => sh.length === 20)).toBe(true)
+    // each tool at its own stickout in the plan (DF945): the pocket's is set, the Ø 8 of the
+    // roughing has the recommended one (its 25 mm flutes + 1 mm)
+    for (const [i, u] of units.entries())
+      expect(shapes[i]!.length, u.planOperationId).toBe(rough.includes(u) ? 26 : 20)
     // the playhead walks from the roughing's tool to the pocket's at the tool change
     const atStart = playheadUnit(input.job.units, 0)!
     const atEnd = playheadUnit(input.job.units, input.job.duration)!

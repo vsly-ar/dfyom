@@ -45,7 +45,7 @@ const mm = (v: number): string => String(Math.round(v * 1000) / 1000)
  */
 export function shapeFindings(plan: LoadedPlan, port: Region2dPort): PlanWarning[] {
   const general = plan.operations
-    .map((op) => evaluateOperation(plan, op))
+    .map((op) => evaluateOperation(plan, op, undefined, undefined, undefined, port))
     .filter((e) => (e.kind === 'pocket' || e.kind === 'profile') && e.tool.isSome())
   if (general.length === 0) return []
   // only parts with a general shape pay for the geometry mapping

@@ -160,13 +160,18 @@ test('run: a tool change waits at the machine tool-change Z and says so (DF169) 
     await zeroXyz(page)
     await inspector.getByRole('button', { name: 'Start run' }).click()
     await chooseCut(page)
-    await page
-      .getByRole('dialog', { name: 'Start run?' })
-      .getByRole('button', { name: 'Start simulation' })
-      .click()
+    const preflight = page.getByRole('dialog', { name: 'Start run?' })
+    // DF945: how far to set the first tool out: the flutes' 20 mm + 1
+    await expect(preflight.locator('[data-first-stickout]')).toHaveText(/stickout 21 mm$/)
+    await preflight.getByRole('button', { name: 'Start simulation' }).click()
 
     const change = page.getByRole('dialog', { name: /^Tool change \d+$/ })
     await expect(change).toBeVisible({ timeout: 120_000 })
+    // DF945: the new tool's stickout on its card: the flutes' 8 mm + 1; the same in the Position panel
+    await expect(change.locator('[data-tool-stickout]')).toContainText('Stickout 9 mm')
+    await expect(page.locator('[data-expected-tool]')).toContainText(
+      'Chamfer 6 (T2) · stickout 9 mm',
+    )
     // DF206: the last card says where it waits and that Continue goes back down (DF635: as facts)
     await expect(change.getByRole('list', { name: 'Steps' })).toContainText(
       'Continue · spindle on, down from machine Z −5.000 mm',

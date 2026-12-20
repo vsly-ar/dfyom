@@ -77,10 +77,9 @@ describe('plan finding texts', () => {
     expect(inch).toContain('Z -0.100 in')
     expect(inch).toContain('1.500 in stickout')
     expect(inch).not.toContain('mm')
-    const clamp = text('moduleClamp', { items: 'Clamp 1', maxStickout: 32, assumedStickout: 20 })
+    const clamp = text('moduleClamp', { items: 'Clamp 1', maxStickout: 32 })
     expect(clamp).toContain('and Clamp 1 under it')
-    expect(clamp).toContain('Stickout not entered: 20.00 mm assumed.')
-    expect(clamp).toContain('too short (at most 32.00 mm stickout)')
+    expect(clamp).toContain('The tool goes at most 32.00 mm out: use a longer one')
     expect(clamp).toContain('or move Clamp 1.')
     expect(text('moduleUnchecked', { missing: 'focusDistance' })).toContain(
       'Nozzle to focus is not entered',
@@ -286,9 +285,7 @@ describe('plan finding texts', () => {
           params: { check: 'reach', designTool: 'Flat 6', tool: 'Flat 6 long' },
         }),
       ),
-    ).toBe(
-      'The design’s tool, the Flat 6, does not reach the depth with its stickout: Flat 6 long is used instead.',
-    )
+    ).toBe('The design’s tool, the Flat 6, does not reach the depth: Flat 6 long is used instead.')
     expect(
       findingText(
         finding({
@@ -298,7 +295,7 @@ describe('plan finding texts', () => {
         }),
       ),
     ).toBe(
-      'The design’s locked tool, the Flat 6, has too short a flute. Tools that fit: Flat 4, Flat 3. Assign another tool here, change the machine, extend the stickout, or change the design.',
+      'The design’s locked tool, the Flat 6, has too short a flute. Tools that fit: Flat 4, Flat 3. Assign another tool here, change the machine, or change the design.',
     )
     expect(
       findingText(
@@ -379,7 +376,7 @@ describe('plan status texts', () => {
     )
   })
 
-  it('zHeadroom: a shorter stickout only where the collet stays off the flutes (DF707)', () => {
+  it('zHeadroom: a stickout only where the recommended one clears it (DF945)', () => {
     const params = {
       tool: 'Flat 1F',
       stickout: 62,
@@ -390,9 +387,9 @@ describe('plan status texts', () => {
     }
     const w = (p: PlanWarning['params']) =>
       findingText(finding({ code: 'plan.machine', rule: 'zHeadroom', message: 'core', params: p }))
-    expect(w(params)).toContain('lower the clearance height or use a shorter stickout.')
-    expect(w({ ...params, fluteLength: 51.5 })).toContain(
-      'lower the clearance height or use a tool with shorter flutes.',
+    expect(w(params)).toContain('lower the clearance height or use a shorter tool.')
+    expect(w({ ...params, recommendedStickout: 52 })).toContain(
+      'lower the clearance height or use the recommended stickout, 52.00 mm.',
     )
   })
 
@@ -401,7 +398,7 @@ describe('plan status texts', () => {
       code: 'plan.machine',
       severity: 'warning',
       rule: 'zReach',
-      field: 'stickout',
+      field: 'setup',
       message: 'core text',
       params: {
         tool: 'Flat 1F',
@@ -413,7 +410,7 @@ describe('plan status texts', () => {
       },
     })
     expect(findingText(w)).toBe(
-      'Flat 1F at 29.70 mm stickout cannot reach Z-10.50 mm: the Z travel ends at Z8.20 mm. 2 other tools are short too (by at least 8.40 mm). Use a longer stickout or raise the stock on a thicker spoilboard. If this machine does cut there, the machine profile is off: with Z homed, measure from the collet nut face down to the bare table and enter it as Spindle nose to table under Z height in the machine (Library); check the Z travel and the spoilboard thickness too.',
+      'Flat 1F at 29.70 mm stickout cannot reach Z-10.50 mm: the Z travel ends at Z8.20 mm. 2 other tools are short too (by at least 8.40 mm). Raise the stock on a thicker spoilboard. If this machine does cut there, the machine profile is off: with Z homed, measure from the collet nut face down to the bare table and enter it as Spindle nose to table under Z height in the machine (Library); check the Z travel and the spoilboard thickness too.',
     )
   })
 

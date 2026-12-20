@@ -8,13 +8,13 @@
 (Tool stays within the stock outline)
 (Keep clamps below clearance Z 10 mm)
 (Units: mm)
-(Tool 1: Chamfer 6 tip 0, dia 6 mm, min stickout 6.5 mm)
+(Tool 1: Chamfer 6 tip 0, dia 6 mm, stickout 9 mm)
 (Generator: DFYOM)
 G90 G94 G17 G21
 G54
 G0 Z10
 (Chamfer 1)
-(DFYOM TOOL CHANGE 1: Chamfer 6 tip 0, 6 mm chamfer)
+(DFYOM TOOL CHANGE 1: Chamfer 6 tip 0, 6 mm chamfer, stickout 9 mm)
 M3 S18000
 (Set spindle to 18000 rpm)
 M0 ;Set spindle to 18000 rpm

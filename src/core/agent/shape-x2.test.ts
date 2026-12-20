@@ -272,9 +272,9 @@ describe('plan_operation_update returns the updated operation (DF138 F7)', () =>
     const view: View = { detail: 'summary', from: 0, count: 0 }
     const value = expectOk(shaper.shape(call, args, view).result).value as Record<string, unknown>
     expect(value).toMatchObject({ planOperationId: op.id, stickout: 8, stickoutNeeded: 11 })
-    // 8 mm reaches the 6 mm floor but leaves the nut within 5 mm of the stock top
+    // 8 mm reaches the 6 mm floor; the nut within 5 mm of the stock top is no finding (DF945)
     const findings = value['findings'] as { rule: string; message: string }[]
-    expect(findings.map((f) => f.rule)).toContain('shortStickout')
-    expect(value['counts']).toEqual(expect.objectContaining({ warning: expect.any(Number) }))
+    expect(findings.filter((f) => f.rule.endsWith('tickout'))).toEqual([])
+    expect(value['counts']).toEqual(expect.objectContaining({ info: expect.any(Number) }))
   })
 })

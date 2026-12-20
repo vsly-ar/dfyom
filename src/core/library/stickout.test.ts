@@ -4,7 +4,13 @@ import { describe, expect, it } from 'vitest'
 import { None, Some } from '../../shared/result'
 import { expectOk } from '../../shared/testing/result'
 import { flatEndMillValues, len } from './library.fixture'
-import { maxStickout, stickoutRange, stickoutStop, toolLengthsOf } from './stickout'
+import {
+  maxStickout,
+  recommendedStickout,
+  stickoutRange,
+  stickoutStop,
+  toolLengthsOf,
+} from './stickout'
 import { Tool } from './tool'
 
 const EIGHTH = { diameter: 3.175, shankDiameter: 3.175, fluteLength: 12.7, overallLength: 38.1 }
@@ -89,5 +95,46 @@ describe('max and min stickout (DF945)', () => {
       maxStickout: 31,
       minStickout: 25.4,
     })
+  })
+})
+
+describe('the recommended stickout (DF945 TS2)', () => {
+  const recommend = (
+    need: number,
+    tool: Parameters<typeof stickoutRange>[0],
+    depth: Parameters<typeof stickoutRange>[1] = None,
+    units: 'mm' | 'inch' = 'mm',
+  ) => {
+    const r = recommendedStickout(need, stickoutRange(tool, depth), units)
+    return [r.stickout, r.limit]
+  }
+
+  // a cut needs its depth + 5 mm: 11 for 6 mm, 31 for 26 mm
+  it.each([
+    ['1/8″, ER11, 6 mm cut', 11, EIGHTH, ER11, [14, 'min']],
+    ['1/8″, ER20, 6 mm cut', 11, EIGHTH, ER20, [14, 'min']],
+    ['1/8″, ER11, 26 mm cut: the max, under the need', 31, EIGHTH, ER11, [28.5, 'max']],
+    ['1/8″, ER20, 26 mm cut: the max, under the need', 31, EIGHTH, ER20, [28.5, 'max']],
+    ['1/4″, ER11, 6 mm cut: where the shank stops', 11, QUARTER, ER11, [39, 'stop']],
+    ['1/4″, ER20, 6 mm cut', 11, QUARTER, ER20, [27, 'min']],
+    ['1/4″, ER11, 26 mm cut', 31, QUARTER, ER11, [39, 'stop']],
+    ['1/4″, ER20, 26 mm cut', 31, QUARTER, ER20, [31, 'need']],
+  ] as const)('worked example: %s', (_, need, tool, depth, expected) => {
+    expect(recommend(need, tool, depth)).toEqual(expected)
+  })
+
+  it('never below the stop, whatever min or max was entered', () => {
+    expect(recommend(11, { ...QUARTER, minStickout: 30 }, ER11)).toEqual([39, 'stop'])
+    expect(recommend(11, { ...QUARTER, maxStickout: 30 }, ER11)).toEqual([38.5, 'stop'])
+    // the max rounds down, the stop up: a stop of 38.55 is not recommended as 38.5
+    expect(recommend(11, { ...QUARTER, maxStickout: 38.58 }, Some(24.95))).toEqual([38.6, 'stop'])
+  })
+
+  it('rounds up in 1 mm and 1/16″ steps, the max down to 0.1 mm and 0.01″', () => {
+    expect(recommend(31.01, QUARTER, ER20)).toEqual([32, 'need'])
+    expect(recommend(31.75, QUARTER, ER20, 'inch')).toEqual([31.75, 'need'])
+    expect(recommend(31.8, QUARTER, ER20, 'inch')).toEqual([33.3375, 'need'])
+    expect(recommend(60, QUARTER, ER20, 'inch')).toEqual([44.45, 'max'])
+    expect(recommend(60, QUARTER, ER20)).toEqual([44.4, 'max'])
   })
 })

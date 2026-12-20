@@ -8,14 +8,14 @@
 (Tool stays within the stock outline)
 (Keep clamps below clearance Z 10 mm)
 (Units: mm)
-(Tool 1: Flat 4, dia 4 mm, min stickout 7 mm)
-(Tool 2: V-bit 90 deg, dia 6 mm, min stickout 5.5 mm)
+(Tool 1: Flat 4, dia 4 mm, stickout 26 mm)
+(Tool 2: V-bit 90 deg, dia 6 mm, stickout 9 mm)
 (Generator: DFYOM)
 G90 G94 G17 G21
 G54
 G0 Z10
 (Honeycomb - pocket)
-(DFYOM TOOL CHANGE 1: Flat 4, 4 mm flat, min stickout 7 mm)
+(DFYOM TOOL CHANGE 1: Flat 4, 4 mm flat, stickout 26 mm)
 M3 S18000
 (Set spindle to 18000 rpm)
 M0 ;Set spindle to 18000 rpm
@@ -1629,8 +1629,9 @@ Z10
 M5
 X10 Y25
 G53 G0 Z-1
+(Stickout 9 mm)
 (Stop the spindle)
-(DFYOM TOOL CHANGE 2: V-bit 90 deg, 6 mm chamfer, min stickout 5.5 mm)
+(DFYOM TOOL CHANGE 2: V-bit 90 deg, 6 mm chamfer, stickout 9 mm)
 M0 ;Stop spindle, install T2 V-bit 90 deg, 6 mm chamfer, then zero Z
 G90 G94 G17 G21
 G54

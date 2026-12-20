@@ -681,7 +681,6 @@ export const planMessages = {
     zeroToolHint:
       'This setup mills nothing. Laser leg: with no tool in the spindle, lower the leg onto the stock, touch off or probe Z there, and raise the leg; Z0 is then the focus on the surface. Or choose a tool: you put it in only to zero Z with, and the focus counts from its tip.',
     zeroStickout: 'Z0 tool stickout',
-    zeroStickoutHint: "How far the Z0 tool sticks out of the collet. Empty: the tool's own.",
     /** DF64: the setup's links as a fact. */
     links: 'Link time',
     linksValue: (low: number, count: number, saved: string | undefined) =>
@@ -1012,20 +1011,6 @@ export const planMessages = {
     /** RL10: "Stays in the spindle from Bottom"; `carriedHint` is its (i). */
     carried: (setup: string) => `Stays in the spindle from ${setup}`,
     carriedHint: 'No tool change at the setup start: the tool is already in the spindle.',
-    /** DF130: the run's minimum stickout (docs/modes/plan-v0.1.md#minimum-stickout-hardening-df130). */
-    stickout: (length: string) => `Needs ≥ ${length} stickout`,
-    stickoutTip:
-      'Deepest cut of this tool run + 5 mm for the collet nut: chuck the tool with at least this much out.',
-    /** DF132 H3: a clamp under the holder decides (docs/modes/tool-holder.md#minimum-stickout-gains-the-clamp-term). */
-    stickoutClamp: (length: string, part: 'nut' | 'body', item: string) =>
-      `Needs ≥ ${length} stickout: the ${part === 'nut' ? 'collet nut' : 'spindle body'} must clear ${item}`,
-    stickoutClampTip: (part: 'nut' | 'body', item: string) =>
-      `${item} under the ${part === 'nut' ? 'collet nut' : 'spindle body'} + 5 mm: chuck the tool with at least this much out.`,
-    /** DF132 H5: the holder ghost's chip in the plan viewport (docs/modes/tool-holder.md#implementation-h5). */
-    holderGhost: (stickout: string, needed: string) => `Stickout ${stickout} · needs ${needed}`,
-    stickoutPending: (length: string) => `Needs ≥ ${length} stickout (clamps not yet checked)`,
-    stickoutPendingTip:
-      'Deepest cut of this tool run + 5 mm for the collet nut. Generate the toolpaths to check the collet nut against the workholding.',
     refused: (message: string) => `Not moved: ${message}`,
     /** DF69: the tool run's Z reference surface (docs/modes/z-reference.md#ui). */
     zFrom: 'Z from',
@@ -1524,7 +1509,7 @@ export const planMessages = {
     locked: 'Locked',
     lockedHint: 'Locked: the other values follow it.',
     reset: 'Reset',
-    useToolDefault: 'Use tool default',
+    useRecommendedStickout: 'Use recommended',
     unlock: 'Unlock',
     /** The operation's findings at the top of its inspector (DF67). */
     checks: 'Checks',
@@ -1597,9 +1582,8 @@ export const planMessages = {
         more: PLAN_ARTICLES.preset,
       },
       stickout: {
-        what: 'How far the tool sticks out of the collet; the checks use it for deep cuts and clamps.',
-        typical: 'At least the tool run’s minimum: deepest cut + 5 mm',
-        unset: 'The tool’s own stickout, else its flute length',
+        what: 'How far the tool sticks out of the collet, everywhere the plan uses it.',
+        unset: 'The recommended one',
         more: PLAN_ARTICLES.toolSetup,
       },
       zFrom: {
@@ -2462,6 +2446,7 @@ export const planMessages = {
 const CHECK: Readonly<Record<string, string>> = {
   toolType: 'is the wrong tool type for the operation',
   stickoutRange: 'has a stickout out of range',
+  stickoutStop: 'can’t go that far into the collet',
   fluteLength: 'has too short a flute',
   cornerRadius: 'is too wide for the corner radius',
   pocketSize: 'is too wide for the pocket',
@@ -2474,7 +2459,7 @@ const CHECK: Readonly<Record<string, string>> = {
   helixDiameter: 'does not suit helical boring of the hole',
   drillPoint: 'cannot make a drill point',
   slotWidth: 'is wider than the slot',
-  reach: 'does not reach the depth with its stickout',
+  reach: 'does not reach the depth',
   // chamfer mills (v0.4 T1)
   angle: 'does not match the chamfer angle',
   tip: 'has a tip too wide for the edge',
@@ -2485,8 +2470,7 @@ const CHECK: Readonly<Record<string, string>> = {
   through: 'would go through the board: the chamfer is deeper than it',
 }
 
-const FIXES =
-  'Assign another tool here, change the machine, extend the stickout, or change the design.'
+const FIXES = 'Assign another tool here, change the machine, or change the design.'
 
 /** "Tools that fit: Flat 3, Flat 4." or "No library tool fits." */
 const fitting = (alternatives: unknown): string =>
@@ -2560,16 +2544,12 @@ export function findingText(
       const items = str('items')
       const what = items ?? 'the stock'
       const head = `With the tool at X ${mm('x')}, Y ${mm('y')} the nozzle is at Z ${mm('nozzleZ')} and ${what} under it at Z ${mm('top')}: ${mm('missing')} short of a ${lengthText(LASER_CLEARANCE.margin, units)} gap.`
-      const guess =
-        mm('assumedStickout') === undefined
-          ? ''
-          : ` Stickout not entered: ${mm('assumedStickout')} assumed.`
       const stickout =
         mm('maxStickout') === undefined
           ? `Use at least ${mm('neededStickout')} stickout`
-          : `The tool is too short (at most ${mm('maxStickout')} stickout): use a longer one`
+          : `The tool goes at most ${mm('maxStickout')} out: use a longer one`
       const tilted = p['tilted'] === 1 ? ' Checked against the whole block.' : ''
-      return `${head}${guess}${tilted} ${stickout}, raise the module or take it off${items === undefined ? '' : `, or move ${items}`}.`
+      return `${head}${tilted} ${stickout}, raise the module or take it off${items === undefined ? '' : `, or move ${items}`}.`
     }
     case 'plan.aid': {
       // DF78 S17: the depth into the table in project units; the other rules carry no length
@@ -2605,7 +2585,7 @@ export function findingText(
         // DF541: a depth no tool reaches names the closest tool and the lengths
         const [needed, has] = [p['needed'], p['has']]
         if (typeof needed === 'number' && typeof has === 'number') {
-          const what = p['check'] === 'reach' ? 'stickout' : 'flute'
+          const what = p['check'] === 'reach' ? 'reaches' : 'flute'
           return `No library tool passes the plan checks: the closest, ${String(p['closest'])}, ${check} (${what} ${lengthText(has, units)}, needs ${lengthText(needed, units)}). Add a tool with a longer ${what === 'flute' ? 'flute' : 'reach'} to the library, or change the design.`
         }
         return `No library tool passes the plan checks: the smallest, ${String(p['closest'])}, ${check}. Add a tool that fits to the library, or change the design.`
@@ -2795,6 +2775,8 @@ export function findingText(
           return sentence(message)
         return `Tool radius ${lengthText(radius, units)} is above the smallest inside corner of ${names.design(op)} (${corner === 0 ? 'sharp' : lengthText(corner, units)}): that corner keeps the tool radius.`
       }
+      if (w.rule === 'stickoutStop' && typeof p['stop'] === 'number')
+        return `Set to ${lengthText(p['stickout'] as number, units)}, but the tool goes no further in than ${lengthText(p['stop'], units)} out: its shank ends at the bottom of the collet bore there.`
       // the width rules carry the tool diameter and the narrowest width (mm) in their params
       const target = w.rule === 'openingSize' ? 'opening' : w.rule === 'pocketSize' ? 'pocket' : ''
       const width = p[target]
@@ -2835,7 +2817,7 @@ export function findingText(
       if (named === undefined || num('stickout') === undefined) return sentence(message)
       const head = `${named} at ${len('stickout')} stickout`
       if (w.rule === 'zHeadroom' && num('needed') !== undefined && num('available') !== undefined)
-        return `${head}: the clearance height ${len('clearanceHeight')} needs ${len('needed')} above the stock top, but with Z homed the tool tip is only ${len('available')} above it. Retracts and tool changes would hit the Z+ limit: lower the clearance height or use a ${num('fluteLength') === undefined ? 'shorter stickout' : 'tool with shorter flutes'}${num('spoilboardThickness') === undefined ? ', and enter the spoilboard thickness (checked as 0)' : ''}.`
+        return `${head}: the clearance height ${len('clearanceHeight')} needs ${len('needed')} above the stock top, but with Z homed the tool tip is only ${len('available')} above it. Retracts and tool changes would hit the Z+ limit: lower the clearance height${num('recommendedStickout') === undefined ? ' or use a shorter tool' : ` or use the recommended stickout, ${len('recommendedStickout')}`}${num('spoilboardThickness') === undefined ? ', and enter the spoilboard thickness (checked as 0)' : ''}.`
       if (w.rule === 'zReach' && num('zMin') !== undefined && num('lowest') !== undefined) {
         // DF150: once per setup; when every tool is short the profile is the likely error
         const n = num('toolsShort') ?? 1
@@ -2843,7 +2825,7 @@ export function findingText(
           n > 1 && num('shortMin') !== undefined
             ? ` ${n - 1} other tool${n > 2 ? 's are' : ' is'} short too (by at least ${len('shortMin')}).`
             : ''
-        return `${head} cannot reach Z${len('zMin')}: the Z travel ends at Z${len('lowest')}.${others} Use a longer stickout or raise the stock on a thicker spoilboard. If this machine does cut there, the machine profile is off: with Z homed, measure from the collet nut face down to the bare table and enter it as Spindle nose to table under Z height in the machine (Library); check the Z travel and the spoilboard thickness too.`
+        return `${head} cannot reach Z${len('zMin')}: the Z travel ends at Z${len('lowest')}.${others} ${num('recommendedStickout') === undefined ? 'R' : `Use the recommended stickout, ${len('recommendedStickout')}, or r`}aise the stock on a thicker spoilboard. If this machine does cut there, the machine profile is off: with Z homed, measure from the collet nut face down to the bare table and enter it as Spindle nose to table under Z height in the machine (Library); check the Z travel and the spoilboard thickness too.`
       }
       return sentence(message)
     }
@@ -2873,6 +2855,7 @@ export const FINDING_TITLES: Readonly<
       drillDecides: 'The drill decides the size',
       earlierUnfinished: 'Earlier operation not finished',
       stickoutRange: 'Stickout out of range',
+      stickoutStop: 'Stickout shorter than the collet allows',
       fluteLength: 'Flutes too short',
       cornerRadius: 'Tool radius above a corner',
       pocketSize: 'Tool too wide for the pocket',
@@ -2884,13 +2867,11 @@ export const FINDING_TITLES: Readonly<
       helixDiameter: 'Helix Ø out of range',
       drillPoint: 'No drill point with an end mill',
       slotWidth: 'Tool wider than the slot',
-      reach: 'Depth past the stickout',
+      reach: 'Deeper than the tool reaches',
       angle: 'Chamfer angle mismatch',
       tip: 'Tip too wide for the edge',
       slant: 'Cutting edge too short',
       shankRub: 'Shank rubs the wall',
-      shortStickout: 'Stickout too short',
-      longStickout: 'Stickout longer than needed',
       fits: 'Helix too wide for the pocket',
       clampsAboveClearance: 'Clamps above the clearance height',
       cutIntoMaterial: 'Cut under uncut material',
@@ -3070,7 +3051,6 @@ export const FINDING_TITLES: Readonly<
       laserSpeed: 'Speed not set',
       laserStep: 'Focus step below 0',
       noZero: 'No cut before the laser',
-      stickoutUnknown: 'Stickout not set',
       toolInTheWay: 'Tool in the way',
       headInTheWay: 'Head too low',
       clampInTheWay: 'Workholding in the way',
@@ -3146,7 +3126,6 @@ export const FINDING_TITLES: Readonly<
   'feeds.noData': { default: 'No feeds and speeds data' },
   'feeds.manyFlutes': { default: 'Too many flutes' },
   'feeds.lockInactive': { default: 'Lock inactive' },
-  'feeds.stickoutDepth': { default: 'Too deep for the stickout' },
 }
 
 /** A finding's title for a code the catalogue does not know (a newer core). */

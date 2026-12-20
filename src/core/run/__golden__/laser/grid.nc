@@ -11,7 +11,7 @@ G90 G94 G17 G21
 G54
 G0 Z60
 M4 S0
-(Focus height: stickout 30 mm of the tool in the spindle)
+(Focus height: stickout 30 mm exact, the tool in the spindle)
 X148 Y48
 Z17
 G1 Y50 F500 S1000

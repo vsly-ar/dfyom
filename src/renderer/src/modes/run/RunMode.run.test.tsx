@@ -518,28 +518,30 @@ describe('Run mode', () => {
     expect(within(confirm).getByText(/moves to X50 Y30 over the stock top\./)).toBeInTheDocument()
   })
 
-  // docs/modes/tool-holder.md#run-mode (DF132 H3)
-  it('tool change whose stickout a clamp decides shows the reason line', async () => {
+  // docs/modes/tool-holder.md#run-mode (DF945)
+  it('a tool change shows the stickout of the new tool on its card, exact for a laser', async () => {
     const t = await renderRun()
     await connectAndHome(t)
-    t.machine.push({
-      state: 'Idle',
-      ...t.machine.job('toolChange', {
-        toolChange: {
-          n: 2,
-          name: 'Flat 6, 6 mm flat, min stickout 36 mm',
-          stickoutReason: 'Collet nut must clear Toe clamp 1, holder ER11',
-        },
-      }),
-    })
+    const at = (toolChange: { stickout?: number; exact?: true }) =>
+      t.machine.push({
+        state: 'Idle',
+        ...t.machine.job('toolChange', {
+          toolChange: { n: 2, name: 'Flat 6, 6 mm flat', ...toolChange },
+        }),
+      })
+    at({ stickout: 27 })
     const dialog = await screen.findByRole('dialog', { name: 'Tool change 2' })
-    expect(
-      within(dialog).getByText(
-        'Collet nut must clear Toe clamp 1, holder ER11: chuck the tool with at least the stickout above.',
-      ),
-    ).toBeInTheDocument()
-    expect(within(dialog).getByRole('note')).toHaveTextContent('Collet nut must clear')
+    const card = within(dialog).getByText('Change to Flat 6, 6 mm flat').closest('li')!
+    expect(card).toHaveTextContent('Stickout 27 mm')
+    expect(card).not.toHaveTextContent('exact')
+    expect(within(card).getByRole('button', { name: 'About Stickout' })).toBeInTheDocument()
+    expect(within(dialog).queryByText(/must clear/)).toBeNull()
     await expectNoAxeViolations()
+    at({ stickout: 27, exact: true })
+    await waitFor(() => expect(card).toHaveTextContent('Stickout 27 mm · exact'))
+    // a program that does not say it: no figure
+    at({})
+    await waitFor(() => expect(dialog.querySelector('[data-tool-stickout]')).toBeNull())
   })
 
   it('a failed run opens a blocking dialog with what happened and what to do next', async () => {

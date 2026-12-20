@@ -62,7 +62,7 @@ export function starterTools(units: UnitSystem): readonly StarterTool[] {
     // DF542 (UX audit 3 H4c): a 25 mm (1″) flute cuts a 20 mm (¾″) board through with its
     // breakthrough; a 6 × 25 × 60 two-flute end mill is a common hobby size, and its 6 mm shank fits
     // an ER11 collet. Chucked 30 mm (1¼″) out: the collet nut clears the stock top by 5 mm at
-    // the full flute depth (shortStickout), with 30 mm (3 × shank) still in the collet
+    // the full flute depth, with 30 mm (3 × shank) still in the collet
     {
       values: mm
         ? flat('Flat 6', '6', '25', '60', '30')

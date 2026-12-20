@@ -48,6 +48,7 @@ import {
 } from '../../messages/plan'
 import { planTip, type PlanTopic } from '../../messages/plan-help'
 import { useCancelGesture } from '../../shell/hooks'
+import { useRegion2d } from '../../shell/ShellContext'
 import {
   Button,
   ErrorMessage,
@@ -74,6 +75,7 @@ import {
   setupZeroWords,
   type ToolpathEntry,
 } from './model'
+import { StickoutField } from './StickoutField'
 import { AlignmentFields } from './AlignmentFields'
 import { useStockCorner } from '../run/useStockCorner'
 import { Placement } from './Placement'
@@ -172,6 +174,7 @@ export function SetupInspector({
       : clampHeight === undefined
         ? m.clampHeightNoteUnknownHint
         : m.clampHeightNoteHint
+  const port = useRegion2d()
   const links = usePlanState((s) => s.data?.links.find((l) => l.setupId === setup.id)?.links)
   // DF198 SP4: the stock on the machine (docs/modes/stock-placement.md#ui-sketch)
   const machine: Option<Machine> = loadedPlanOf(doc, plan)?.machine ?? None
@@ -199,9 +202,8 @@ export function SetupInspector({
   // tool's put in only for it
   const drawnOnly = hasLaser && laserOnly(setup)
   const moduleState = setup.moduleOff === true ? 'off' : 'mounted'
-  const zero = drawnOnly && planLoaded !== undefined ? zeroToolOf(planLoaded, setup) : undefined
-  const zeroStickout =
-    setup.zeroTool?.stickout === undefined ? undefined : quantityOf(setup.zeroTool.stickout)
+  const zero =
+    drawnOnly && planLoaded !== undefined ? zeroToolOf(planLoaded, setup, port) : undefined
   const bedMemory = usePlanState((s) => s.bedPicks[setup.id])
   const planStore = usePlanStore()
   const previewPlacement = useCallback(
@@ -534,22 +536,14 @@ export function SetupInspector({
                       />
                     </Field>
                     {zero?.set !== true ? null : (
-                      <QuantityInput
-                        label={m.zeroStickout}
-                        stepKind="depth"
-                        kind="length"
-                        optional
-                        {...(zero?.tool.stickout === undefined
-                          ? {}
-                          : { placeholder: formatHeight(zero.tool.stickout, units) })}
-                        defaultUnit={defaultUnit('length', units)}
-                        value={zeroStickout}
+                      <StickoutField
+                        plan={plan}
+                        toolId={setup.zeroTool?.tool}
+                        units={units}
                         readOnly={readOnly}
+                        label={m.zeroStickout}
                         messages={messages('zeroStickout')}
-                        info={planTip('zeroTool', m.zeroStickoutHint)}
-                        onCommit={(q, gesture) =>
-                          void update({ zeroStickout: q?.source ?? null }, gesture)
-                        }
+                        onSet={(source, gesture) => void update({ zeroStickout: source }, gesture)}
                         onCancelGesture={cancelGesture}
                       />
                     )}

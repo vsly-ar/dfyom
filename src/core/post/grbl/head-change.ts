@@ -6,6 +6,7 @@
  * Doc: docs/modes/run-laser.md#the-marker
  */
 import { fail, Ok, type AppResult } from '../../../shared/result'
+import { stickoutOfMatch, stickoutText } from './stickout-text'
 
 export type Head = 'spindle' | 'laser'
 
@@ -67,20 +68,20 @@ export function parseHeadChange(line: string): HeadChange | undefined {
 
 /** How far the tool sticks out for the focus height to be right. */
 export interface FocusStickout {
-  /** mm, in a program in inches too. */
+  /** mm */
   readonly stickout: number
   readonly tool: string
 }
 
 /** The comment a laser stretch says it with (docs/architecture/grbl.md#laser-marks), read by Run. */
-export const focusComment = (f: FocusStickout): string =>
-  `Focus height: stickout ${Math.round(f.stickout * 100) / 100} mm of ${f.tool}`
+export const focusComment = (f: FocusStickout, units: 'mm' | 'in' = 'mm'): string =>
+  `Focus height: ${stickoutText({ stickout: f.stickout, exact: true }, units)}, ${f.tool}`
 
-const FOCUS = /^\s*\(Focus height: stickout (\d+(?:\.\d+)?) mm of ([^()]+)\)\s*$/
+const FOCUS = /^\s*\(Focus height: stickout (\d+(?:\.\d+)?) (mm|in) exact, ([^()]+)\)\s*$/
 
 export function parseFocusComment(line: string): FocusStickout | undefined {
   const m = FOCUS.exec(line)
-  return m === null ? undefined : { stickout: Number(m[1]), tool: m[2]!.trim() }
+  return m === null ? undefined : { stickout: stickoutOfMatch(m, 1).stickout, tool: m[3]!.trim() }
 }
 
 const TOOL_CHANGE = /^\(DFYOM TOOL CHANGE \d+:/

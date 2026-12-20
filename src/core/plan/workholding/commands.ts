@@ -831,10 +831,19 @@ function autoItems(
   const found = arrangeToeClamps(arrangeInput)
   // DF138 F1: blocked only by the collet nut or spindle body: say which stickouts make room
   const room = 'clamps' in found ? undefined : stickoutForRoom(arrangeInput)
-  // the exact check clears that placement at the planned stickouts already: take it
-  const arrangement =
-    room !== undefined && room.stickouts.size === 0 ? { clamps: room.clamps } : found
-  if (room !== undefined && room.stickouts.size > 0) {
+  // the exact check clears that placement at the planned stickouts already, or the recommended
+  // ones grow to what it needs, each up to its tool's max (DF945): take it
+  const grows = (id: string, need: number) => {
+    const own = cutting.find((p) => p.input.planOperationId === id)?.input
+    return (
+      own !== undefined &&
+      own.recommendedStickout === undefined &&
+      need <= Math.floor(usableStickout(own.tool).max * 10) / 10
+    )
+  }
+  const fits = room !== undefined && [...room.stickouts].every(([id, need]) => grows(id, need))
+  const arrangement = fits ? { clamps: room.clamps } : found
+  if (room !== undefined && !fits) {
     const stickouts = [...room.stickouts].map(([id, need]) => {
       const pair = cutting.find((p) => p.input.planOperationId === id)
       const label = planOpLabel(plan.dto.design.part, {
@@ -850,11 +859,11 @@ function autoItems(
       return { id, label, need, usable, text }
     })
     const short = stickouts.filter((s) => s.usable !== undefined && s.need > s.usable.max + 1e-6)
-    const needs = stickouts.map((s) => `${s.label} chucked at least ${s.text} out`).join(', ')
+    const needs = stickouts.map((s) => `${s.label} ${s.text} out`).join(', ')
     const fix =
       short.length > 0
         ? `${short.map((s) => `${s.label}: ${tooShortText(s.usable!)}`).join('; ')}: use a longer tool, place the clamps by hand (items) or hold the stock with a vise, screws or tape`
-        : 'set the stickout (plan_operation_update) and arrange again, or place them by hand (items)'
+        : 'use the recommended stickout (plan_operation_update stickout null) and arrange again, or place them by hand (items)'
     return fail(
       'plan.workholding',
       `Four ${what} do not fit in ${setup.name} clear of the collet nut and spindle body at the planned stickouts; they fit with ${needs}: ${fix}`,

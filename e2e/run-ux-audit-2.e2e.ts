@@ -474,7 +474,7 @@ test('run: findings on screen, the stock kept across a lost connection, one card
   await expect(crash.getByText(/^Spindle off in material · Jog · /)).toBeVisible()
   const checks = preflight.locator('[data-plan-checks-list]')
   await expect(checks).toBeVisible()
-  for (const title of ['Tool rubs', 'Stickout longer than needed', 'Spindle power not set'])
+  for (const title of ['Tool rubs', 'Spindle power not set'])
     expect(await checks.getByText(title, { exact: true }).count()).toBeLessThanOrEqual(1)
   await capture(page, 'df341-start-run')
   await crash.getByRole('button', { name: 'Reset stock' }).click()

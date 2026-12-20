@@ -13,6 +13,7 @@ import { noopLogger, type Logger } from '../../../shared/logging'
 import { Err, fail, Ok, type AppResult, type AsyncAppResult } from '../../../shared/result'
 import type { Vec3 } from '../../toolpath/model'
 import type { ProgramToolChange } from '../../post/export'
+import { parseStickoutLine, splitStickout } from '../../post/grbl/stickout-text'
 import {
   headChangeLine,
   parseHeadChange,
@@ -157,16 +158,11 @@ const ZREF_LEVEL = /, (\d+(?:\.\d+)?) below the stock top$/
 const SPOT_XY = /^X(-?\d+(?:\.\d+)?) Y(-?\d+(?:\.\d+)?)$/
 /** A units word in a line's code (comments stripped). */
 const UNITS_WORD = /G2([01])(?![0-9.])/i
-/**
- * DF132 H3: the clamp that decides the tool run's stickout, before a marker
- * (docs/modes/tool-holder.md#run-mode).
- */
-const STICKOUT_REASON_LINE = /^\(((?:Collet nut|Spindle body) must clear [^()]*)\)$/
 /** DF169: the lift to the tool-change position before a marker (machine Z, program units). */
 const LIFT_LINE = /^G53 G0 Z(-?\d+(?:\.\d+)?)$/
 /**
- * Lines before a marker searched for them (the manual spindle's stop comment and the stickout
- * reason sit between; DF169: the lift and its X Y move before the Z reference lines).
+ * Lines before a marker searched for them (the manual spindle's stop comment and the stickout's
+ * line sit between; DF169: the lift and its X Y move before the Z reference lines).
  */
 const ZREF_LOOKBACK = 7
 
@@ -235,8 +231,10 @@ export interface ToolChangeInfo {
   readonly level?: number
   /** DF69: the spot in work coordinates (mm), with `spot`. */
   readonly at?: readonly [number, number]
-  /** DF132 H3: "Collet nut must clear Toe clamp 2, holder ER11" when a clamp decides the stickout. */
-  readonly stickoutReason?: string
+  /** DF945: the tool's stickout in the plan (mm), as the marker or the line before it says. */
+  readonly stickout?: number
+  /** A laser's focus counts from the tool's tip: the stickout is exact. */
+  readonly exact?: true
   /**
    * DF169: the machine Z (mm) the program raised the spindle to before the marker (its
    * `G53 G0 Z…`, the tool-change position); absent = the program did not (an external file).
@@ -258,13 +256,16 @@ function programPerUnit(lines: readonly string[], i: number): number {
 function toolChangeAt(lines: readonly string[], i: number, m: RegExpExecArray): ToolChangeInfo {
   let surface: string | undefined
   let spot: string | undefined
-  let reason: string | undefined
+  const { name, stickout: onMarker } = splitStickout(m[2] ?? '')
+  let stickout = onMarker
   let lift: string | undefined
   for (let k = Math.max(0, i - ZREF_LOOKBACK); k < i; k++) {
     const line = lines[k] ?? ''
     surface = ZREF_LINE.exec(line)?.[1] ?? surface
     spot = SPOT_LINE.exec(line)?.[1] ?? spot
-    reason = STICKOUT_REASON_LINE.exec(line)?.[1] ?? reason
+    // another tool change in between: what came before it is that tool's
+    if (onMarker === undefined)
+      stickout = MARKER.test(line) ? undefined : (parseStickoutLine(line) ?? stickout)
     lift = LIFT_LINE.exec(line.trim())?.[1] ?? lift
   }
   const k =
@@ -274,25 +275,26 @@ function toolChangeAt(lines: readonly string[], i: number, m: RegExpExecArray): 
   const xy = spot === undefined ? null : SPOT_XY.exec(spot)
   return {
     n: Number(m[1]),
-    name: m[2] ?? '',
+    name,
     ...(surface === undefined ? {} : { surface }),
     ...(spot === undefined ? {} : { spot }),
     ...(level == null ? {} : { level: -Number(level[1]) * k || 0 }),
     ...(xy === null ? {} : { at: [Number(xy[1]) * k, Number(xy[2]) * k] as const }),
-    ...(reason === undefined ? {} : { stickoutReason: reason }),
+    ...stickout,
     ...(lift === undefined ? {} : { raisedTo: Number(lift) * k }),
   }
 }
 
 /**
  * DF718: the lines before the marker on 1-based line `line` that say where that tool run touches
- * off (its Z reference surface and spot, DF69), as the program writes them; none on the stock top.
+ * off (its Z reference surface and spot, DF69; none on the stock top), and its stickout when it has
+ * a line of its own (DF945), as the program writes them.
  * A resume's lead-in repeats them before its own tool wait (docs/modes/run-recovery.md#the-lead-in).
  */
 export function touchOffLines(lines: readonly string[], line: number): string[] {
   return lines
     .slice(Math.max(0, line - 1 - ZREF_LOOKBACK), line - 1)
-    .filter((l) => ZREF_LINE.test(l) || SPOT_LINE.test(l))
+    .filter((l) => ZREF_LINE.test(l) || SPOT_LINE.test(l) || parseStickoutLine(l) !== undefined)
 }
 
 /** The tool change whose marker is on 1-based line `line` (DF718: also a lead-in's). */

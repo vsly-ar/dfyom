@@ -81,10 +81,8 @@ test('40_clamp: the slope finish’s V-bit has feeds, no value left unset (DF880
   test.setTimeout(120_000)
   const { page } = await open(dfyom)
   const checks = await planChecks(page)
-  // the 1/8" at 32 mm (10.3 × D) keeps its stickout check; DF884: its calculated 0.186 mm stepdown
-  // is within its reach limit (before DF884 the derate allowed 0.046 mm: "Too deep for the stickout")
-  await expect(checks.getByText('Stickout longer than needed')).toBeVisible()
-  await expect(checks.getByText('Too deep for the stickout')).toHaveCount(0)
+  // no warning about a stickout, however long (DF945)
+  await expect(checks.getByText(/stickout/i)).toHaveCount(0)
   await expect(checks.getByText('Value not set')).toHaveCount(0)
   await expect(checks.getByText('No feeds and speeds data')).toHaveCount(0)
   await shoot(page, 'df880-plan-checks')

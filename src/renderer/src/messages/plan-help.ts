@@ -130,7 +130,6 @@ const SETUP = {
   registrationHoles: { article: 'alignment-aids', anchor: 'registration-holes' },
   toolChanges: { article: 'tool-changes' },
   toolRuns: { article: 'tool-changes', anchor: 'tool-runs' },
-  minStickout: { article: 'tool-changes', anchor: 'minimum-stickout' },
   zReference: { article: 'tool-changes', anchor: 'z-reference' },
 } as const satisfies Readonly<Record<string, More>>
 

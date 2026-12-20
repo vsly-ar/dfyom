@@ -30,26 +30,13 @@ export interface ProgramTool {
   readonly tipDiameter?: number
   readonly taperAngle?: number
   /**
-   * The tool run's minimum stickout (mm, hardening DF130) for the header tool line and the
-   * tool-change messages; absent = not written (grbl.md#pause-messages-hardening-df63).
+   * The tool's stickout in the plan (mm), set or recommended (hardening DF945), for the header tool
+   * line and the tool-change messages; absent = not written
+   * (grbl.md#pause-messages-hardening-df63).
    */
-  readonly stickoutNeeded?: number
-  /**
-   * DF202: the stickouts the plan sets on the tool run's operations (mm, distinct, ascending), for
-   * the header tool line: what the operator sets, which the checks and Z headroom assume; absent
-   * = none set (the library tool's own stickout applies; grbl.md#pause-messages-hardening-df63).
-   */
-  readonly stickouts?: readonly number[]
-  /**
-   * DF132 H3: the workholding item under the collet nut or spindle body that decides
-   * `stickoutNeeded`, and the holder's preset name; written as a comment before the tool-change
-   * marker for Run mode's dialog (docs/modes/tool-holder.md#run-mode). Absent = the deepest cut.
-   */
-  readonly stickoutReason?: {
-    readonly part: 'nut' | 'body'
-    readonly item: string
-    readonly holder?: string
-  }
+  readonly stickout?: number
+  /** The focus of the program's laser work counts from this tool's tip: its stickout is exact. */
+  readonly stickoutExact?: true
   /**
    * DF132 H6: the tool's own holder (a library tool's override), as the header's holder line
    * ("ER16 nut dia 32 x 18 mm, body dia 65 mm"); absent = the machine's (`workholding.holder`).

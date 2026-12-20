@@ -71,7 +71,7 @@ export interface ExportOperation {
   /** The tool's stickout (mm), for the Z headroom check (DF68); absent = not checked. */
   readonly stickout?: number
   /** The tool's flute length (mm), for that check's remedy (DF707). */
-  readonly fluteLength?: number
+  readonly recommendedStickout?: number
   /** The program stops before this operation with this text (the skin pass); absent = it does not. */
   readonly pauseBefore?: string
   /** Z reference of the tool run this operation starts (DF69); absent = the up face, no spot. */
@@ -540,7 +540,12 @@ export function toMachiningProgram(
     blocks.push({ kind: 'toolChange', number: 1, tool: zeroOnly, op: 0, pass: 0 })
   if (input.laser !== undefined)
     blocks.push(
-      ...laserBlocks(input.laser, input.operations.length, exportPasses(input.operations).length),
+      ...laserBlocks(
+        input.laser,
+        input.operations.length,
+        exportPasses(input.operations).length,
+        units,
+      ),
     )
   return Ok({
     name: input.name,
@@ -563,7 +568,7 @@ export const TOOL_OUT_PAUSE = TOOL_OUT_TEXT
  * The laser stretch (DF234 LZ4, docs/architecture/grbl.md#laser-marks): the stops to take the tool
  * out and to mount a module that was off for the milling (DF832), the head change, each mark with its facts as comments, and the change back.
  */
-function laserBlocks(l: ExportLaser, op0: number, pass0: number): Block[] {
+function laserBlocks(l: ExportLaser, op0: number, pass0: number, units: 'mm' | 'in'): Block[] {
   const first = { op: op0, pass: pass0 }
   const out: Block[] = []
   if (l.toolOut)
@@ -573,7 +578,7 @@ function laserBlocks(l: ExportLaser, op0: number, pass0: number): Block[] {
   out.push({ kind: 'head', head: 'laser', n: 1, name: l.name, z: l.travelZ, ...first })
   // DF831: the leg's Z0 is the focus itself: no stickout to set
   const text =
-    l.zero === 'leg' ? FOCUS_LEG_TEXT : focusComment({ stickout: l.stickout, tool: l.tool })
+    l.zero === 'leg' ? FOCUS_LEG_TEXT : focusComment({ stickout: l.stickout, tool: l.tool }, units)
   out.push({ kind: 'comment', text, ...first })
   l.marks.forEach((m, k) => {
     const at = { op: op0 + k, pass: pass0 + k }
@@ -1270,7 +1275,9 @@ function zHeadroomChecks(input: ExportInput, p: MachiningProgram, machine: Machi
       planOperationId: op.toolpath.planOperationId,
       toolName: name,
       stickout: op.stickout,
-      ...(op.fluteLength === undefined ? {} : { fluteLength: op.fluteLength }),
+      ...(op.recommendedStickout === undefined
+        ? {}
+        : { recommendedStickout: op.recommendedStickout }),
       ...(Number.isFinite(zMin) ? { zMin } : {}),
     })
   }

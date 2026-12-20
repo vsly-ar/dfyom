@@ -10,11 +10,9 @@ A setup's tool changes list each tool in the order it is used, with what it cuts
 
 A tool run is the consecutive operations of a setup cut with one tool. The first starts with the setup, each later one with a [[tool-change|tool change]]: the program stops, the operator changes the tool and sets its Z, then starts again. Fewer tool runs mean fewer stops; the [[plan-passes#pass-order|pass order]] decides how many there are.
 
-## Minimum stickout
+## Stickout
 
-How far the tool must stick out of the collet to reach the deepest cut of its run without the collet nut touching the stock: the deepest cut plus 5 mm, more where a clamp would come under the collet nut or spindle body. See [[stickout]].
-
-Typical: the deepest cut + 5 mm.
+Each row shows how far to set the tool out of the collet: the plan's [[stickout]] for it, the same at every change to that tool. Its (i) says what decides the number: the deepest cut, a clamp under the collet nut or spindle body, or the tool itself. "Exact" means no longer and no shorter, because a laser's focus counts from that tool's tip.
 
 ## Z reference
 

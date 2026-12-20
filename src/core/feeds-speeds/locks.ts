@@ -38,8 +38,8 @@ export interface LockIssue {
 export interface LockLimits {
   readonly tool: Tool
   readonly machine: Option<MachineLimits>
-  /** Resolved stickout of the plan operation (mm), if known. */
-  readonly stickout?: number
+  /** How far out the tool goes (mm): its max stickout or the set one, if known. */
+  readonly maxStickout?: number
   /** Drilling with a drill: the feed limit is `maxFeedRate.z`. */
   readonly drill: boolean
 }
@@ -105,11 +105,11 @@ export function lockIssue(
           `Stepdown ${num(value, 3)} mm is deeper than the flute length (${num(flute, 3)} mm).`,
           { stepdown: value, max: flute },
         )
-      if (l.stickout !== undefined && value > l.stickout + EPS)
+      if (l.maxStickout !== undefined && value > l.maxStickout + EPS)
         return issue(
           'toolLength',
-          `Stepdown ${num(value, 3)} mm is deeper than the stickout (${num(l.stickout, 3)} mm).`,
-          { stepdown: value, max: l.stickout },
+          `Stepdown ${num(value, 3)} mm is deeper than the max stickout (${num(l.maxStickout, 3)} mm).`,
+          { stepdown: value, max: l.maxStickout },
         )
       return None
     }

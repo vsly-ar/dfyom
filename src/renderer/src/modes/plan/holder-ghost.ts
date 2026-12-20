@@ -1,16 +1,15 @@
 // The plan scene's holder ghost (hardening DF132 H5): for the shown operation, the tool (its
 // stickout), the collet nut and the spindle body as stacked cylinders with the tip at the move
-// that decides its minimum stickout (`stickoutReason`: the clamp-deciding move, or the deepest
+// that decides its own need (`stickoutReason`: the clamp-deciding move, or the deepest
 // point of its toolpath when the cut decides), or at the first hit of its `holder` collision,
-// marked colliding. None without a holder on the machine, a tool or a stickout, or while the
-// clamps are not yet checked (a toolpath of the run is missing or outdated). Pure.
+// marked colliding. None without a holder on the machine, a tool or a stickout. Pure.
 // Doc: docs/modes/tool-holder.md#implementation-h5, docs/conventions/ui.md#workholding
 import type { PlanWarning } from '../../../../core/plan/checks'
 import { toolEnvelope, type HolderSizes } from '../../../../core/plan/workholding/envelope'
 import { expandDrill } from '../../../../core/toolpath/stats'
 import type { Toolpath, Vec3 } from '../../../../core/toolpath/model'
 import type { HolderGhostOverlay } from '../../viewport'
-import type { PlanOperationView } from './model'
+import type { PlanOperationView, StickoutReasonView } from './model'
 
 /**
  * How much of the spindle body is drawn (mm; the body counts to infinity): a stub of 0.3 × its
@@ -44,8 +43,10 @@ export interface HolderGhostInput {
   /** Its toolpath while current (WCS); undefined when missing or outdated. */
   readonly toolpath: Toolpath | undefined
   readonly warnings: readonly PlanWarning[]
-  /** The dimension label ("Stickout 25 mm · needs 36 mm"). */
-  label(stickout: number, needed: number): string
+  /** What decides this operation's own need and where (WCS of its setup). */
+  readonly reason: Pick<StickoutReasonView, 'kind' | 'x' | 'y' | 'z'> | undefined
+  /** The dimension label ("Stickout 27 mm"). */
+  label(stickout: number): string
 }
 
 /** The ghost of the shown operation, or undefined (see the header). */
@@ -53,10 +54,8 @@ export function holderGhost(input: HolderGhostInput): HolderGhostOverlay | undef
   const { op, holder, tool } = input
   if (op === undefined || holder === undefined || tool === undefined) return undefined
   const stickout = op.stickout
-  const needed = op.stickoutNeeded
-  const reason = op.stickoutReason
-  if (stickout == null || needed == null || reason == null || reason.clamps === 'pending')
-    return undefined
+  const { reason } = input
+  if (stickout == null || reason === undefined) return undefined
   // a holder collision of the operation: the ghost at its first hit, colliding
   const hit = input.warnings.find(
     (w) =>
@@ -90,6 +89,6 @@ export function holderGhost(input: HolderGhostInput): HolderGhostOverlay | undef
     tip: at,
     parts,
     colliding: hit !== undefined,
-    label: input.label(stickout, needed),
+    label: input.label(stickout),
   }
 }

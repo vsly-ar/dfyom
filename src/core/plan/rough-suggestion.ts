@@ -30,6 +30,7 @@ import { roughingTools } from './passes/rough-tool'
 import { roughPlanOperationId } from './passes/roughing'
 import { loadPlan, type LoadedPlan } from './plan'
 import type { PlanDTO, PlanOperationDTO } from './plan.dto'
+import { changeTool } from './set-stickout'
 
 /** An operation whose generated toolpath is shorter (s) is not looked at. */
 export const SUGGEST_MIN_SECONDS = 180
@@ -114,7 +115,7 @@ export function roughTrialDoc(
     now: TRIAL_NOW,
   })
   if (copy.isErr()) return Err(copy.unwrapErr())
-  pass.tool = copy.unwrap()
+  changeTool(trial, pass, copy.unwrap())
   return Ok({ doc: { ...doc, plans: { ...doc.plans, [trialPlanId]: trial } }, trialPlanId })
 }
 

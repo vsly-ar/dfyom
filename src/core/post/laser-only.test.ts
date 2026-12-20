@@ -27,6 +27,12 @@ const exportOf = (p: PlateEtch, opts: object = {}) =>
   exportPlan(p.s.d.doc, p.planId, services() as never, { setupId: p.etchId, ...opts })
 const MANUAL = { spindle: { control: 'manual', maxSpeed: rpm('30000') } }
 const GCODE = { spindle: { control: 'gcode', maxSpeed: rpm('30000') } }
+const ER11 = {
+  nutDiameter: len('19'),
+  nutLength: len('18'),
+  bodyDiameter: len('65'),
+  maxShank: len('7'),
+}
 const at = (lines: readonly string[], text: string) => lines.findIndex((l) => l.includes(text))
 
 describe('a setup that mills nothing, the laser leg: its program (DF831)', () => {
@@ -86,21 +92,27 @@ describe('a setup that mills nothing, a Z0 tool named instead: its program (DF83
     for (const machine of [MANUAL, GCODE]) {
       const p = await plateEtch({ stickout: '30', machine })
       const e = expectOk(await exportOf(p, { firstToolLoaded: false }))
-      expect(e.lines).toContain('(Tool 1: Flat 6, dia 6 mm, stickout 30 mm)')
+      expect(e.lines).toContain('(Tool 1: Flat 6, dia 6 mm, stickout 30 mm exact)')
       expect(e.lines).toContain('(Laser only: zero Z with T1, the spindle stays off)')
       // the manual spindle's stop says nothing of a spindle that never turned
-      expect(e.lines).toContain('M0 ;Install T1 Flat 6, 6 mm flat, then zero Z')
+      expect(e.lines).toContain(
+        'M0 ;Install T1 Flat 6, 6 mm flat, stickout 30 mm exact, then zero Z',
+      )
       expect(e.text).not.toMatch(/\bM3\b/)
       expect(e.text).not.toContain('Stop the spindle')
       expect(e.lines.every((l) => Buffer.byteLength(l) <= MAX_LINE_BYTES)).toBe(true)
       expect(at(e.lines, 'TOOL CHANGE 1')).toBeLessThan(at(e.lines, 'HEAD CHANGE 1'))
       expect(headChanges(e.lines).isOk()).toBe(true)
       // the laser counts from that tip: 45 below the nose − 30
-      expect(e.lines).toContain('(Focus height: stickout 30 mm of Flat 6)')
+      expect(e.lines).toContain('(Focus height: stickout 30 mm exact, Flat 6)')
       expect(e.lines).toContain('Z15')
       // Run's Expected tool and pre-flight read the zeroing tool, and its key
       const [first] = programToolChanges(e)
-      expect(first).toMatchObject({ n: 1, name: 'Flat 6, 6 mm flat', pauses: true })
+      expect(first).toMatchObject({
+        n: 1,
+        name: 'Flat 6, 6 mm flat, stickout 30 mm exact',
+        pauses: true,
+      })
       expect(first!.key).toMatch(/@30$/)
       // not one Z below the laser's travel while the module hangs beside the tool
       const zs = e.lines.flatMap((l) => /^G0 Z([\d.]+)$/.exec(l)?.slice(1).map(Number) ?? [])
@@ -137,7 +149,7 @@ describe('a setup that mills nothing, a Z0 tool named instead: its program (DF83
     expect(e.text).toContain('stickout 1 in')
     for (const f of [e.lines, e.split!.laser.lines])
       expect(f.filter((l) => Buffer.byteLength(l) > MAX_LINE_BYTES)).toEqual([])
-    expect(e.split!.laser.lines).toContain('(Stickout 1 in: the focus counts from its tip)')
+    expect(e.split!.laser.lines).toContain('(Stickout 1 in exact: the focus counts from its tip)')
     expect(
       e.split!.laser.lines.some((l) => l.startsWith('(LASER FILE: zero X Y, and Z with Very')),
     ).toBe(true)
@@ -167,20 +179,78 @@ describe('a setup that mills nothing, a Z0 tool named instead: its program (DF83
     expect(e.split!.milling).toBeUndefined()
     const laser = e.split!.laser
     expect(laser.lines).toContain('(LASER FILE: zero X Y, and Z with Flat 6)')
-    expect(laser.lines).toContain('(Stickout 30 mm: the focus counts from its tip)')
+    expect(laser.lines).toContain('(Stickout 30 mm exact: the focus counts from its tip)')
     expect(laser.text).not.toContain('run it after the milling file')
     expect(laser.text).not.toContain('HEAD CHANGE')
     expect(laser.lines).toContain('Z15')
   })
 
+  // DF945: nobody measures the tool the focus counts from, so each place that installs it says
+  // "exact", also where the recommended number comes from a limit and not from a need
+  it.each([
+    // flutes 12 + 1 = 13
+    { by: 'min', tool: { fluteLength: '12', overallLength: '60' }, holder: {}, stickout: '13' },
+    // the collet stays off 25 mm of flutes, but the tool goes 20.55 mm out at most
+    {
+      by: 'max',
+      tool: { fluteLength: '25', overallLength: '60', maxStickout: '20.55' },
+      holder: {},
+      stickout: '20.5',
+    },
+    // 60 − 21.75 in the bore: 38.25, up to the next whole one
+    {
+      by: 'stop',
+      tool: { fluteLength: '12', overallLength: '60' },
+      holder: { colletDepth: len('21.75') },
+      stickout: '39',
+    },
+  ])(
+    'a Z0 tool at its recommended stickout, decided by its $by: exactly $stickout mm',
+    async ({ tool, holder, stickout }) => {
+      const p = await plateEtch({ machine: { ...MANUAL, holder: { ...ER11, ...holder } } })
+      const { id } = (await p.s.run('library.tool.add', {
+        values: { name: 'Zero pin', type: 'flatEndMill', diameter: '6', fluteCount: '2', ...tool },
+      })) as { id: string }
+      await p.zero({ zeroTool: id })
+      const e = expectOk(await exportOf(p, { firstToolLoaded: false, split: true }))
+      const said = `stickout ${stickout} mm exact`
+      expect(e.lines).toContain(`(Tool 1: Zero pin, dia 6 mm, ${said})`)
+      expect(e.lines).toContain(`(DFYOM TOOL CHANGE 1: Zero pin, 6 mm flat, ${said})`)
+      expect(e.lines.some((l) => l.startsWith('M0 ;Install') && l.includes(said))).toBe(true)
+      expect(e.lines).toContain(`(Focus height: ${said}, Zero pin)`)
+      expect(e.split!.laser.lines).toContain(
+        `(Stickout ${stickout} mm exact: the focus counts from its tip)`,
+      )
+      // and the laser goes to the focus of that very number: 45 below the nose − it
+      expect(e.lines).toContain(`Z${Math.round((45 - Number(stickout)) * 1000) / 1000}`)
+      expect(programToolChanges(e)[0]!.key).toMatch(new RegExp(`@${stickout}$`))
+    },
+  )
+
+  it('a tool the laser counts from is exact in the milled setup it is put in for too', async () => {
+    const milled = async (zeroStickout: string) => {
+      const p = await plateEtch({ after: true, stickout: zeroStickout })
+      return expectOk(
+        await exportPlan(p.s.d.doc, p.planId, services() as never, { setupId: p.afterId! }),
+      ).lines
+    }
+    // one stickout per tool copy (DF945 TS3): the one set for zeroing Z counts where it mills too
+    for (const mm of ['25', '30'])
+      expect(
+        (await milled(mm)).filter(
+          (l) => l.startsWith('(Tool 1: ') && l.endsWith(` stickout ${mm} mm exact)`),
+        ),
+      ).toHaveLength(1)
+  })
+
   it('a setup that mills nothing after a milled one and before one', async () => {
     const before = await plateEtch({ before: true, stickout: '40' })
     const b = expectOk(await exportOf(before, { firstToolLoaded: false }))
-    expect(b.lines.some((l) => /^\(Tool 1: .*stickout 40 mm\)$/.test(l))).toBe(true)
+    expect(b.lines.some((l) => /^\(Tool 1: .*stickout 40 mm exact\)$/.test(l))).toBe(true)
     expect(b.lines).toContain('Z5')
     const after = await plateEtch({ after: true, stickout: '25' })
     const a = expectOk(await exportOf(after, { firstToolLoaded: false }))
-    expect(a.lines.some((l) => /^\(Tool 1: .*stickout 25 mm\)$/.test(l))).toBe(true)
+    expect(a.lines.some((l) => /^\(Tool 1: .*stickout 25 mm exact\)$/.test(l))).toBe(true)
     expect(a.lines).toContain('Z20')
     // the milled setup after it exports as before: its own tool, the spindle on
     const milled = expectOk(
@@ -197,14 +267,6 @@ describe('a setup that mills nothing, a Z0 tool named instead: its program (DF83
     const plain = expectOk(await exportOf(p)).text
     await p.zero({ moduleOff: true })
     expect(expectOk(await exportOf(p)).text).toBe(plain)
-  })
-
-  it('refused like any program when the Z0 is not known', async () => {
-    const p = await plateEtch()
-    await p.zero({ zeroTool: p.copy })
-    const e = await exportOf(p)
-    expect(e.isErr()).toBe(true)
-    expect(e.unwrapErr().issues.map((i) => i.rule)).toContain('stickoutUnknown')
   })
 })
 

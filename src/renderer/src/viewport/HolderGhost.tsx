@@ -1,8 +1,8 @@
 // The holder ghost (hardening DF132 H5), drawn by the run layer in the setup's WCS: the shown
 // operation's tool (up to its stickout), collet nut and spindle body (broken off) as translucent
 // neutral cylinders (`--vp-edge`, no depth write, so the clamps and toolpaths read through) with
-// their rims outlined, the tip at the move that decides the minimum stickout; `--danger` when that
-// move is a `holder` collision. A chip beside the nut face gives "Stickout 25 mm · needs 36 mm".
+// their rims outlined, the tip at the move that decides the stickout it needs; `--danger` when that
+// move is a `holder` collision. A chip beside the nut face gives "Stickout 27 mm", never red.
 // Never pickable. Props only.
 // Doc: docs/modes/tool-holder.md#implementation-h5, docs/conventions/ui.md#workholding
 import { Html } from '@react-three/drei'

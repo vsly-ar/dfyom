@@ -99,7 +99,7 @@ async function bores(stickout?: string) {
   const tp = expectOk(generateRequest(req, undefined, () => Ok(region2d)))
   const warnings = (
     s.query('plan.warning.list', { planId }) as {
-      warnings: { code: string; rule?: string; planOperationId?: string; message: string }[]
+      warnings: { code: string; rule: string; planOperationId?: string; message: string }[]
     }
   ).warnings.filter((w) => w.planOperationId === op.id)
   return { explained, tp, warnings }
@@ -155,25 +155,11 @@ describe('the user\'s 1/8" bores (DF166)', () => {
     expect(tp.stats.estimatedSeconds).toBeLessThan(450)
   })
 
-  it('R3: the Ø 3.1 set 32 mm out, its 22 mm flutes clear at 23 mm, warns with the stiffness to gain', async () => {
-    const { warnings } = await bores()
-    const long = warnings.filter((w) => w.rule === 'longStickout')
-    expect(long).toHaveLength(1)
-    expect(long[0]).toMatchObject({ code: 'plan.check', severity: 'warning', field: 'stickout' })
-    expect(long[0]!.message).toContain(
-      'the Ø3.1 mm tool is set 32 mm out (10.3 × Ø) but can go down to 23 mm with the collet clear of its 22 mm flutes: chucked at 23 mm it is 2.7 × stiffer and deflects that much less; chuck it shorter and set the stickout, or set the stickout to how it is chucked',
-    )
-    // no derate: the feeds stay the band minimum at the edge (R1) whatever the stickout
-    const { explained } = await bores('17')
-    expect(explained.arc!.feedRate).toBeCloseTo((372.11 * 2.4) / 5.5, 1)
-  })
-
-  it('R3: no warning chucked near the need, nor within 4 × Ø', async () => {
-    // 17 mm is below the 23 mm its flutes allow (DF707)
-    expect((await bores('17')).warnings.filter((w) => w.rule === 'longStickout')).toEqual([])
-    // 12.4 = 4 × Ø: not slender (and shorter than the need: shortStickout instead)
-    const short = (await bores('12.4')).warnings
-    expect(short.filter((w) => w.rule === 'longStickout')).toEqual([])
-    expect(short.some((w) => w.rule === 'shortStickout')).toBe(true)
+  it('R3: the stickout, however long, neither warns nor derates the bores (DF945)', async () => {
+    for (const stickout of [undefined, '17', '32']) {
+      const { explained, warnings } = await bores(stickout)
+      expect(warnings.filter((w) => w.rule.endsWith('Stickout'))).toEqual([])
+      expect(explained.arc!.feedRate).toBeCloseTo((372.11 * 2.4) / 5.5, 1)
+    }
   })
 })

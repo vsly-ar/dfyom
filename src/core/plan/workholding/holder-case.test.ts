@@ -45,7 +45,7 @@ const ORACLE_BOX = [{ x: [-18, 10], y: [36, 64], top: 25 }] as const
 
 /**
  * A 6 mm deep pocket X16–54: its wall pass runs 9 mm from the clamp, so the Ø6 tool keeps 6 mm,
- * the Ø19 ER11 nut (25 mm stickout: the tool's flute length) none.
+ * the Ø19 ER11 nut none 25 mm out; the recommended stickout (36 mm) carries it over the clamp.
  */
 async function holderCase(
   holder: object | undefined,
@@ -121,12 +121,13 @@ describe('a clamp the Ø6 tool clears but the ER11 nut hits (DF132 H2)', () => {
     expect(gcodeClearance(text, ORACLE_BOX, 3)).toBeGreaterThanOrEqual(2 - 0.011)
   })
 
-  it('with an ER11: a holder collision blocks the export; a longer stickout exports and the oracle clears the nut', async () => {
+  it('with an ER11 set too short: a holder collision blocks the export; the recommended stickout exports and the oracle clears the nut', async () => {
     const { s, planId, planOperationId, warnings } = await holderCase({ preset: 'er11' })
+    await s.run('plan.operation.update', { planId, planOperationId, stickout: '25' })
     expect(warnings().map((w) => w.code)).not.toContain('plan.holder.unknown')
     const err = expectErrCode(await exportPlan(s.d.doc, planId, services()), 'plan.check')
     expect(err.message).toMatch(
-      /^Pocket 1: the collet nut \(ER11, Ø19\) at Z[\d.]+ hits Toe clamp 1 near X[\d.]+ Y[\d.]+ \(tip Z-[\d.]+, Toe clamp 1 top Z25, margin 2 mm\): chuck the tool with at least 36 mm out or move the item$/,
+      /^Pocket 1: the collet nut \(ER11, Ø19\) at Z[\d.]+ hits Toe clamp 1 near X[\d.]+ Y[\d.]+ \(tip Z-[\d.]+, Toe clamp 1 top Z25, margin 2 mm\): use the recommended stickout, 36 mm, or move the item$/,
     )
     expect(err.issues).toEqual([
       expect.objectContaining({
@@ -142,7 +143,7 @@ describe('a clamp the Ø6 tool clears but the ER11 nut hits (DF132 H2)', () => {
     const hit = err.issues[0]!.params as Record<string, number>
     expect(hit['partZ']! - hit['lowestZ']!).toBe(25)
     // what the oracle says of the program the check refused: the tool clears, the nut does not
-    await s.run('plan.operation.update', { planId, planOperationId, stickout: '36' })
+    await s.run('plan.operation.update', { planId, planOperationId, stickout: null })
     const text = withoutAppVersion(expectOk(await exportPlan(s.d.doc, planId, services())).text)
     const envelope = (stickout: number) => [
       { radius: 3, above: 0 },
@@ -151,7 +152,7 @@ describe('a clamp the Ø6 tool clears but the ER11 nut hits (DF132 H2)', () => {
     ]
     expect(gcodeClearance(text, ORACLE_BOX, 3)).toBeGreaterThanOrEqual(2 - 0.011)
     expect(gcodeClearance(text, ORACLE_BOX, envelope(25))).toBeLessThan(2)
-    // with the stickout the finding names: the nut is above the clamp + margin on every move
+    // with the recommended stickout: the nut is above the clamp + margin on every move
     expect(gcodeClearance(text, ORACLE_BOX, envelope(36))).toBeGreaterThanOrEqual(2 - 0.011)
   })
 
@@ -193,26 +194,25 @@ describe('the minimum stickout with the clamp under the ER11 nut (DF132 H3)', ()
     await generate(s, planId)
     const row = rowOf(s, planId)
     expect(row.stickoutNeeded).toBe(11)
-    expect(row.stickoutReason).toEqual({ kind: 'cut', planOperationId: row.id, clamps: 'none' })
+    // DF945: the tool's min is more than the cut needs
+    expect(row.stickoutReason).toEqual({ kind: 'min', planOperationId: row.id, clamps: 'none' })
     const text = withoutAppVersion(expectOk(await exportPlan(s.d.doc, planId, services())).text)
-    expect(text).toContain('min stickout 11 mm')
-    // DF202: no stickout set in the plan: the library tool's applies, the header names none
-    expect(text).not.toContain(', stickout ')
+    // DF945: nothing set: the recommended one
+    expect(text).toMatch(/\(Tool 1: [^)]*, stickout \d+ mm\)/)
+    expect(text).not.toContain('min stickout')
     expect(text).not.toContain('(Holder:')
   })
 
-  it('with an ER11: DF130 until the toolpath is current, then the clamp under the nut decides', async () => {
+  it('with an ER11: the clamp under the nut decides, before and after the toolpath (DF945)', async () => {
     const { s, planId, planOperationId, warnings } = await holderCase(
       { preset: 'er11' },
       { toolpaths: true },
     )
-    expect(rowOf(s, planId)).toMatchObject({
-      stickoutNeeded: 11,
-      stickoutReason: { kind: 'cut', clamps: 'pending' },
-    })
+    const before = rowOf(s, planId)
     await generate(s, planId)
     // clamp top 25 − the pocket floor −6 + 5 mm, beside the wall pass 9 mm from the clamp
     const row = rowOf(s, planId)
+    expect(row).toEqual(before)
     expect(row.stickoutNeeded).toBeCloseTo(36, 6)
     expect(row.stickoutReason).toEqual({
       kind: 'workholding',
@@ -226,52 +226,36 @@ describe('the minimum stickout with the clamp under the ER11 nut (DF132 H3)', ()
       // DF132 H5: the tip at the deciding move (the ghost stands there): the pocket's floor
       z: -6,
     })
-    // the collision names the same number
-    const hit = warnings().find((w) => w.code === 'plan.workholding.collision')!
-    expect(hit.message).toContain('chuck the tool with at least 36 mm out')
-    expect(hit.params['neededStickout']).toBeCloseTo(36, 6)
-    // between the check's 2 mm margin and the read-out's 5 mm: the shortStickout warning names the clamp
+    // 2 mm over the clamp (the check's margin) but under the 5 mm kept: nothing is said (TSQ3)
     await s.run('plan.operation.update', { planId, planOperationId, stickout: '34' })
     await generate(s, planId)
-    const short = warnings().filter((w) => w.rule === 'shortStickout')
-    expect(short).toEqual([
-      expect.objectContaining({
-        code: 'plan.check',
-        severity: 'warning',
-        field: 'stickout',
-        planOperationId,
-        message: expect.stringContaining(
-          'stickout 34 mm is shorter than the 36 mm Toe clamp 1 needs under the collet nut: the collet nut passes within 5 mm of its top; chuck the tool with at least 36 mm out',
-        ),
-        params: expect.objectContaining({ stickout: 34, needed: 36, part: 'nut' }),
-      }),
-    ])
+    expect(warnings().filter((w) => w.field === 'stickout')).toEqual([])
     expect(warnings().map((w) => w.code)).not.toContain('plan.workholding.collision')
     // the program: the run's number in the header and marker, the holder line after the items
     await s.run('plan.operation.update', { planId, planOperationId, stickout: '36' })
     const text = withoutAppVersion(expectOk(await exportPlan(s.d.doc, planId, services())).text)
-    expect(text).toContain('min stickout 36 mm')
-    // DF202: the header names the stickout the plan sets, beside the minimum
-    expect(text).toMatch(/\(Tool 1: [^)]*, stickout 36 mm, min stickout 36 mm\)/)
+    expect(text).toMatch(/\(Tool 1: [^)]*, stickout 36 mm\)/)
+    expect(text).not.toContain('min stickout')
     expect(text).toMatch(
       /\(Workholding: Toe clamp 1[^)]*\)\n\(Holder: ER11 nut dia 19 x 12 mm, body dia 52 mm\)\n/,
     )
-    expect(warnings().filter((w) => w.rule === 'shortStickout')).toEqual([])
   })
 
-  it('a stickout inside the margin: the collision, and only DF130’s own shortStickout', async () => {
+  it('a stickout inside the margin: only the collision', async () => {
     const { s, planId, planOperationId, warnings } = await holderCase(
       { preset: 'er11' },
       { toolpaths: true },
     )
     await s.run('plan.operation.update', { planId, planOperationId, stickout: '8' })
     await generate(s, planId)
-    expect(warnings().filter((w) => w.rule === 'shortStickout')).toEqual([
-      expect.objectContaining({ params: { stickout: 8, depth: 6, needed: 11 } }),
-    ])
-    expect(warnings().filter((w) => w.code === 'plan.workholding.collision')).toEqual([
-      expect.objectContaining({ message: expect.stringContaining('at least 36 mm out') }),
-    ])
+    expect(
+      warnings()
+        .filter((w) => w.field === 'stickout')
+        .map((w) => w.code),
+    ).toEqual(['plan.workholding.collision'])
+    expect(warnings().find((w) => w.code === 'plan.workholding.collision')!.message).toContain(
+      'use the recommended stickout, 36 mm',
+    )
   })
 })
 
@@ -299,7 +283,7 @@ describe('auto clamps and stickout remedies with the holder (DF138 F1, F2)', () 
     ).toEqual([])
   })
 
-  it('F2: a needed stickout beyond OAL − 3 × shank Ø says the tool is too short instead', async () => {
+  it('F2: a needed stickout beyond the tool’s max says the tool does not go that far', async () => {
     const { s, planId, planOperationId } = await holderCase({ preset: 'er11' })
     const short = (
       (await s.run('library.tool.add', {
@@ -308,11 +292,11 @@ describe('auto clamps and stickout remedies with the holder (DF138 F1, F2)', () 
     ).id
     await s.run('plan.tool.assign', { planId, planOperationId, toolLibraryItemId: short })
     const hit = expectErrCode(await exportPlan(s.d.doc, planId, services()), 'plan.check')
-    // 36 mm needed, 40 − 18 = 22 mm usable
+    // 36 mm needed; 40 − 18 = 22 mm leaves the grip, its 25 mm flutes are the max
     expect(hit.message).toContain(
-      'the tool is too short for that (40 mm long, at most 22 mm out with 18 mm (3 × shank Ø) in the collet): move the item further from the cut or use a longer tool',
+      'the tool goes at most 25 mm out: move the item further from the cut or use a longer tool',
     )
-    expect(hit.message).not.toContain('chuck the tool')
+    expect(hit.message).not.toContain('recommended')
   })
 })
 
@@ -371,11 +355,10 @@ describe('a link beside the clamp under the ER11 nut (DF132 H4)', () => {
     const er11 = await linkCase({ preset: 'er11' })
     // the nut's bottom at the clamp's top + 5 mm: the link at 25 + 5 − 20
     expect(er11.text).toContain('X18\nY5.5 F4962.6\nG0 Z2\nZ10\nY94\n(Pocket 2)\n')
-    // the H2 check agrees: no holder finding, no clamp shortStickout, the export passes
+    // the H2 check agrees: no holder finding, the export passes
     expect(er11.warnings.map((w) => w.code)).not.toContain('plan.workholding.collision')
-    expect(er11.warnings.filter((w) => w.rule === 'shortStickout')).toEqual([])
-    // the link keeps the nut the read-out's 5 mm above the clamp: the number stays the stickout
-    expect(er11.text).toContain('min stickout 20 mm')
+    // the set stickout, whatever the links
+    expect(er11.text).toContain('stickout 20 mm')
     expect(gcodeClearance(er11.text, ORACLE_BOX, nut)).toBeGreaterThanOrEqual(2 - 0.011)
   })
 })
@@ -384,12 +367,15 @@ describe('a link beside the clamp under the ER11 nut (DF132 H4)', () => {
 // links and the program (tool-holder.md#model, § Implementation (H6)).
 describe("a tool's own holder overrides the machine's (DF132 H6)", () => {
   it('an ER11 on the tool alone: the collision as with the machine ER11, no unknown info, its header line', async () => {
-    const { s, planId, warnings } = await holderCase(undefined, { toolHolder: { preset: 'er11' } })
+    const { s, planId, planOperationId, warnings } = await holderCase(undefined, {
+      toolHolder: { preset: 'er11' },
+    })
+    await s.run('plan.operation.update', { planId, planOperationId, stickout: '25' })
     // every tool of the setup has its own holder: nothing is left unchecked
     expect(warnings().map((w) => w.code)).not.toContain('plan.holder.unknown')
     const err = expectErrCode(await exportPlan(s.d.doc, planId, services()), 'plan.check')
     expect(err.message).toContain('the collet nut (ER11, Ø19)')
-    expect(err.message).toContain('at least 36 mm out')
+    expect(err.message).toContain('use the recommended stickout, 36 mm')
   })
 
   it("a slim extension on the tool clears the clamp the machine's ER11 nut hits", async () => {
@@ -401,14 +387,14 @@ describe("a tool's own holder overrides the machine's (DF132 H6)", () => {
       .value as { jobId: string }
     expectOk(await s.d.job(jobId).unwrap().result)
     expect(warnings().map((w) => w.code)).not.toContain('plan.workholding.collision')
-    // the read-out is the cut's (DF130's 11 mm), checked against the clamps with the tool's holder
+    // the need is the cut's (DF130's 11 mm), checked against the clamps with the tool's holder
     const row = (
       s.query('plan.operation.list', { planId }) as {
         operations: { stickoutNeeded: number; stickoutReason: unknown }[]
       }
     ).operations[0]!
     expect(row.stickoutNeeded).toBe(11)
-    expect(row.stickoutReason).toMatchObject({ kind: 'cut', planOperationId, clamps: 'checked' })
+    expect(row.stickoutReason).toMatchObject({ kind: 'min', planOperationId, clamps: 'checked' })
     // the program names the tool's holder, not the machine's no operation runs in
     const text = withoutAppVersion(expectOk(await exportPlan(s.d.doc, planId, services())).text)
     expect(text).toContain('(Holder T1: Nut dia 10 x 50 mm, body dia 52 mm)')

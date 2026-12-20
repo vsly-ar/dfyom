@@ -11,7 +11,6 @@
 import type { Issue } from '../../../shared/errors/app-error'
 import { fail, Ok, type AppResult } from '../../../shared/result'
 import type { MoveRole, Vec3 } from '../../toolpath/model'
-import { shownStickout } from '../../plan/tool-runs'
 import {
   drillBlocks,
   NO_ROLE,
@@ -40,6 +39,7 @@ import {
   pauseLine,
   toolChangeMarker,
 } from './format'
+import { stickoutLine, stickoutText } from './stickout-text'
 
 export interface PostOptions {
   /** Generator string for the header (e.g. `DFYOM 0.1.42`); tests pass a fixed one. */
@@ -319,47 +319,31 @@ class Writer {
     this.comment(`Units: ${p.units === 'in' ? 'inch' : 'mm'}`)
     if (p.laserFile !== undefined) this.laserFileComments(p.laserFile)
     const seen = new Set<number>()
-    // DF130: a tool's minimum stickout over all its runs in the program
-    const needed = new Map<number, number>()
-    // DF202: the stickouts the plan sets on its runs (what the operator sets)
-    const planned = new Map<number, number[]>()
-    for (const b of p.blocks) {
-      if (b.kind !== 'toolChange') continue
-      if (b.tool.stickoutNeeded !== undefined)
-        needed.set(b.number, Math.max(needed.get(b.number) ?? 0, b.tool.stickoutNeeded))
-      if (b.tool.stickouts !== undefined)
-        planned.set(b.number, [...(planned.get(b.number) ?? []), ...b.tool.stickouts])
-    }
     for (const b of p.blocks) {
       if (b.kind !== 'toolChange' || seen.has(b.number)) continue
       seen.add(b.number)
       const d = this.coord(b.tool.diameter)
-      const s = needed.get(b.number)
-      const stickout = s === undefined ? '' : this.minStickout(s)
-      const set = planned.get(b.number)
-      const values = [...new Set((set ?? []).sort((x, y) => x - y).map((v) => this.coord(v)))]
-      const plannedText = set === undefined ? '' : `, stickout ${values.join('/')} ${p.units}`
+      const set = this.stickout(b.tool)
+      const stickout = set === undefined ? '' : `, ${set}`
       // DF69: a reference off the up face is named (the run where the tool first comes in)
       const z0 = b.zRef !== undefined && !b.zRef.top ? `, Z0 on ${b.zRef.label}` : ''
       const head = `Tool ${b.number}: `
       const dia = `, dia ${d} ${p.units}`
       const room = MAX_LINE_BYTES - 2
       const whole = (tail: string) => fitName(head, b.tool.name, tail, 999).length <= room
-      if (z0 === '' && stickout === '' && plannedText === '')
-        this.comment(`${head}${b.tool.name}${dia}`)
-      else if (whole(dia + z0 + plannedText + stickout))
-        this.out(`(${fitName(head, b.tool.name, dia + z0 + plannedText + stickout, room)})`)
+      if (z0 === '' && stickout === '') this.comment(`${head}${b.tool.name}${dia}`)
+      else if (whole(dia + z0 + stickout))
+        this.out(`(${fitName(head, b.tool.name, dia + z0 + stickout, room)})`)
       else {
         // DF138 F6: the name is never cut for the optional facts; they go on a second line
-        // (the stickouts stay on the first while they fit, the set one first)
+        // (the stickout stays on the first while it fits)
         let first = dia
         const rest: string[] = []
-        for (const t of [plannedText, stickout].filter((x) => x !== ''))
-          if (rest.length === 0 && whole(first + t)) first += t
-          else rest.push(t)
+        if (whole(first + stickout)) first += stickout
+        else rest.push(stickout)
         if (z0 !== '') rest.push(z0)
         this.out(`(${fitName(head, b.tool.name, first, room)})`)
-        // one line while they fit, else one more line each (DF202: the set stickout adds one)
+        // one line while they fit, else one more line each
         const more = `Tool ${b.number} `
         let line = ''
         for (const t of rest.map((x) => x.slice(2))) {
@@ -406,7 +390,7 @@ class Writer {
         `(${fitName('LASER FILE: zero X Y, and Z with ', f.zero.name, '', MAX_LINE_BYTES - 2)})`,
       )
       this.comment(
-        `Stickout ${this.coord(f.zero.stickout)} ${this.p.units}: the focus counts from its tip`,
+        `S${stickoutText({ stickout: f.zero.stickout, exact: true }, this.p.units).slice(1)}: the focus counts from its tip`,
       )
     }
     this.comment('Spindle at rest and switched off, laser safety glasses on')
@@ -649,31 +633,44 @@ class Writer {
     // DF169: the spot (DF69), then up to the tool-change position (G53), then the spot's lines
     if (pauses && zRef !== undefined) this.touchOff(number, zRef)
     else if (pauses) this.toolChangeLift()
-    // DF132 H3: what decides the stickout when a clamp does, for Run mode's tool-change dialog
-    // (docs/modes/tool-holder.md#run-mode); the M0 text keeps only the number
-    const why = tool.stickoutReason
-    if (pauses && why !== undefined) {
-      const head = `${why.part === 'nut' ? 'Collet nut' : 'Spindle body'} must clear `
-      const tail = why.holder === undefined ? '' : `, holder ${why.holder}`
-      this.out(`(${fitName(head, why.item, tail, MAX_LINE_BYTES - 2)})`)
-    }
-    // Before the marker: the marker line must be followed directly by M0 (sender rule).
-    if (!first && manual) this.comment('Stop the spindle')
     const spec = `, ${this.coord(tool.diameter)} ${this.p.units} ${TYPE_WORD[tool.type]}${this.taper(tool)}`
-    // DF130: the minimum stickout after the type, only while the whole name still fits
-    const stickout = tool.stickoutNeeded === undefined ? '' : this.minStickout(tool.stickoutNeeded)
+    // the stickout after the type (DF130, DF945), only while the whole name still fits
+    const set = this.stickout(tool)
+    const stickout = set === undefined ? '' : `, ${set}`
     const whole = (head: string, tail: string, room: number) =>
       fitName(head, tool.name, tail, 999).length <= room
-    const markerHead = `DFYOM TOOL CHANGE ${number}: `
-    const markerSpec =
-      stickout !== '' && whole(markerHead, spec + stickout, MAX_LINE_BYTES - 2)
-        ? spec + stickout
-        : spec
+    const markerFits = whole(`DFYOM TOOL CHANGE ${number}: `, spec + stickout, MAX_LINE_BYTES - 2)
+    const markerSpec = markerFits ? spec + stickout : spec
+    const message = this.installMessage(number, tool, zRef, spec, stickout, manual && !first)
+    // DF945: the number is never missing: on its own line when one of the two has no room for it
+    if (set !== undefined && (!markerFits || (pauses && !message.includes(stickout))))
+      this.out(stickoutLine(set))
+    // Before the marker: the marker line must be followed directly by M0 (sender rule).
+    if (!first && manual) this.comment('Stop the spindle')
     this.at = block
     this.out(toolChangeMarker(number, tool.name, markerSpec))
     if (!pauses) return
+    this.out(message)
+    this.level = zRef?.level ?? 0
+    // The user jogged and re-zeroed Z while paused: forget the position and modal motion/feed,
+    // and go back to clearance in the new WCS before the spindle starts.
+    // (or left other modes: MDI in G91, another WCS): `restate`.
+    this.turning = false
+    this.restate()
+    this.clearance()
+  }
+
+  /** `M0 ;Install Tn …`: the tool, its stickout and what to zero Z on, as much as fits whole. */
+  private installMessage(
+    number: number,
+    tool: ProgramTool,
+    zRef: ProgramZRef | undefined,
+    spec: string,
+    stickout: string,
+    stop: boolean,
+  ): string {
     const head = `M0 ;`
-    const verb = manual && !first ? `Stop spindle, install T${number} ` : `Install T${number} `
+    const verb = stop ? `Stop spindle, install T${number} ` : `Install T${number} `
     const room = MAX_LINE_BYTES - head.length
     // DF69: the surface on the pause message when the whole name still fits (before the stickout)
     const surface = zRef !== undefined && !zRef.top ? ` on ${zRef.label}` : ''
@@ -682,9 +679,11 @@ class Writer {
     const typed = TYPE_WORD[tool.type]
     const bare = `, ${this.coord(tool.diameter)} ${this.p.units}${this.taper(tool)}`
     const short = tool.name.toLowerCase().includes(typed) ? bare : spec
+    const whole = (tail: string) => fitName(verb, tool.name, tail, 999).length <= room
     const tails = [
       `${spec}${stickout}, then zero Z${surface}`,
       `${short}${stickout}, then zero Z${surface}`,
+      `${bare}${stickout}, then zero Z${surface}`,
       `${spec}, then zero Z${surface}`,
       `${short}, then zero Z${surface}`,
       `${spec}${stickout}, then zero Z`,
@@ -693,15 +692,8 @@ class Writer {
       // the marker line above keeps the type: the name before the type word
       `${bare}, then zero Z`,
     ]
-    const tail = tails.find((t) => whole(verb, t, room)) ?? `${spec}, then zero Z`
-    this.out(head + fitName(verb, tool.name, tail, room))
-    this.level = zRef?.level ?? 0
-    // The user jogged and re-zeroed Z while paused: forget the position and modal motion/feed,
-    // and go back to clearance in the new WCS before the spindle starts.
-    // (or left other modes: MDI in G91, another WCS): `restate`.
-    this.turning = false
-    this.restate()
-    this.clearance()
+    const tail = tails.find(whole) ?? `${spec}, then zero Z`
+    return head + fitName(verb, tool.name, tail, room)
   }
 
   /**
@@ -992,10 +984,17 @@ class Writer {
     })
   }
 
-  /** `, min stickout 25.5 mm` (DF130): rounded up to 0.1 mm or 0.01 in. */
-  private minStickout(mm: number): string {
-    const inch = this.p.units === 'in'
-    return `, min stickout ${formatNumber(shownStickout(mm, inch), 2)} ${this.p.units}`
+  /** `stickout 27 mm`: the tool's stickout in the plan (DF945); undefined: not known. */
+  private stickout(tool: ProgramTool): string | undefined {
+    return tool.stickout === undefined
+      ? undefined
+      : stickoutText(
+          {
+            stickout: tool.stickout,
+            ...(tool.stickoutExact === undefined ? {} : { exact: tool.stickoutExact }),
+          },
+          this.p.units,
+        )
   }
 
   /** A length (mm) in text units. */

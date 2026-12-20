@@ -207,7 +207,7 @@ describe('chamfer plan operations', () => {
 })
 
 // hardening DF201 (jewellery box layer 3): a ridge's two bevels are two plan operations of one
-// V-bit run; a stickout set on one left the other at the tool's and its shortStickout listed
+// V-bit run; a stickout set on one left the other at the tool's. DF945: it is the tool's in the whole plan
 describe('the stickout of a tool run (DF201)', () => {
   it('a stickout set on one chamfer is its whole tool run’s; null resets the run', async () => {
     const s = await planSetup()
@@ -228,19 +228,9 @@ describe('the stickout of a tool run (DF201)', () => {
       await s.run('plan.tool.assign', { planId, planOperationId, toolLibraryItemId: vbit })
     const ops = opsOf(s.plan(planId)).map((o) => o.id)
     expect(Math.abs(ops.indexOf(a) - ops.indexOf(b))).toBe(1)
-    const short = () =>
-      (s.query('plan.warning.list', { planId }) as { warnings: PlanWarning[] }).warnings
-        .filter((w) => w.rule === 'shortStickout' && [a, b].includes(w.planOperationId!))
-        .map((w) => [w.planOperationId, w.params['stickout']])
-    expect(short()).toEqual([
-      [a, 5],
-      [b, 5],
-    ])
     await s.run('plan.operation.update', { planId, planOperationId: a, stickout: '20' })
     expect(planOp('chamfer2').stickout).toMatchObject({ source: '20' })
-    expect(short()).toEqual([])
     await s.run('plan.operation.update', { planId, planOperationId: b, stickout: null })
     expect(planOp('chamfer1').stickout).toBeUndefined()
-    expect(short()).toHaveLength(2)
   })
 })

@@ -71,7 +71,8 @@ const CLAMP = {
   top: '25',
 }
 
-async function holderScene(holder: object | undefined, toolHolder?: object) {
+/** The pocket beside the clamp; `stickout` is set (the recommended one would clear it, DF945). */
+async function holderScene(holder: object | undefined, toolHolder?: object, stickout = '25') {
   const region2d = nodeRegion2d()
   const svc = {
     region2d,
@@ -128,6 +129,7 @@ async function holderScene(holder: object | undefined, toolHolder?: object) {
           })) as { id: string }
         ).id
   await s.run('plan.tool.assign', { planId, planOperationId: op.id, toolLibraryItemId: toolId })
+  await s.run('plan.operation.update', { planId, planOperationId: op.id, stickout })
   await s.run('plan.workholding.set', { planId, setupId: setup.id, items: [CLAMP] })
   const generate = async () => {
     const { jobId } = expectOk(await s.d.dispatch('plan.toolpath.generate', { planId }, uiSource()))
@@ -170,9 +172,10 @@ async function holderScene(holder: object | undefined, toolHolder?: object) {
 
 describe('plan scene holder ghost (DF132 H5)', () => {
   it('at the holder collision, red; at the reason move once the stickout clears it', async () => {
-    const { s, planId, setupId, opId, select, selectIn3d, show, generate } = await holderScene({
-      preset: 'er11',
-    })
+    const { s, planId, setupId, opId, select, selectIn3d, show, generate, user } =
+      await holderScene({
+        preset: 'er11',
+      })
     await selectIn3d(opId)
     await waitFor(() => expect(probe.scene?.holder).toBeDefined())
     // U9: none under the Drawing, which covers the 3D view (its chip showed on the drawing)
@@ -189,7 +192,7 @@ describe('plan scene holder ghost (DF132 H5)', () => {
       ['nut', 9.5, 25],
       ['body', 26, 37],
     ])
-    expect(hit.label).toBe('Stickout 25 mm · needs 36 mm')
+    expect(hit.label).toBe('Stickout 25 mm')
     // the setup selected, or nothing: no ghost
     select(setupId)
     await waitFor(() => expect(probe.scene?.holder).toBeUndefined())
@@ -201,13 +204,20 @@ describe('plan scene holder ghost (DF132 H5)', () => {
       await generate()
     })
     select(opId)
-    await waitFor(() => expect(probe.scene?.holder?.label).toBe('Stickout 36 mm · needs 36 mm'))
+    await waitFor(() => expect(probe.scene?.holder?.label).toBe('Stickout 36 mm'))
     const clear = probe.scene!.holder!
     expect(clear.colliding).toBe(false)
     // the reason's move: the deepest stepdown beside the clamp (25 + 6 + 5 = 36)
     expect(clear.tip[2]).toBeCloseTo(-6, 6)
     expect(clear.tip[0]).toBeGreaterThan(10)
     expect(clear.parts[1]).toEqual({ part: 'nut', radius: 9.5, zFrom: 36, zTo: 48 })
+
+    // DF945: the setup's tool row names the clamp behind the number in its (i)
+    select(setupId)
+    await user.click(screen.getByRole('button', { name: 'Inspector' }))
+    const inspector = screen.getByRole('complementary', { name: 'Inspector' })
+    const about = await within(inspector).findByRole('button', { name: 'About Stickout' })
+    expect(about).toHaveAccessibleDescription(/The collet nut must clear Toe clamp 1\./)
   })
 
   it("a tool's own holder (H6): the ghost on a machine without one, with the tool's nut", async () => {

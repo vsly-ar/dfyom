@@ -1,5 +1,5 @@
 // The plan scene's holder ghost (hardening DF132 H5): placed at the clamp-deciding move of the
-// stickout reason, at the deepest point of the toolpath when the cut decides, at the first hit of
+// operation's own need, at the deepest point of the toolpath when the cut decides, at the first hit of
 // a `holder` collision (marked colliding); tool, nut and body stacked from the tip by the
 // operation's stickout, the body cut off; none without a holder, a tool or a stickout, while the
 // clamps are pending, or (the cut deciding) without a current toolpath. A hovered tool-change row
@@ -47,20 +47,13 @@ const toolpath: Toolpath = {
 } as unknown as Toolpath
 
 const base = (over: Partial<HolderGhostInput> = {}): HolderGhostInput => ({
-  op: row('op1', 20, 36, {
-    kind: 'workholding',
-    itemId: 'wh1',
-    itemName: 'Toe clamp 1',
-    part: 'nut',
-    x: 12,
-    y: 40,
-    z: -6,
-  }),
+  op: row('op1', 20, 36, {}),
+  reason: { kind: 'workholding', x: 12, y: 40, z: -6 },
   holder: ER11,
   tool: { diameter: 6 },
   toolpath,
   warnings: [],
-  label: (s, n) => `Stickout ${s} mm · needs ${n} mm`,
+  label: (s) => `Stickout ${s} mm`,
   ...over,
 })
 
@@ -78,7 +71,7 @@ describe('holder ghost (DF132 H5)', () => {
     const g = holderGhost(base())!
     expect(g.tip).toEqual([12, 40, -6])
     expect(g.colliding).toBe(false)
-    expect(g.label).toBe('Stickout 20 mm · needs 36 mm')
+    expect(g.label).toBe('Stickout 20 mm')
     expect(g.parts).toEqual([
       { part: 'tool', radius: 3, zFrom: 0, zTo: 20 },
       { part: 'nut', radius: 9.5, zFrom: 20, zTo: 32 },
@@ -90,10 +83,10 @@ describe('holder ghost (DF132 H5)', () => {
 
   it('stands at the deepest point of the toolpath when the cut decides', () => {
     expect(deepestPoint(toolpath)).toEqual([30, 10, -2])
-    const g = holderGhost(base({ op: row('op1', 20, 7, { kind: 'cut', clamps: 'none' }) }))!
+    const g = holderGhost(base({ reason: { kind: 'cut' } }))!
     expect(g.tip).toEqual([30, 10, -2])
     // without a current toolpath there is nowhere to stand
-    expect(holderGhost(base({ op: row('op1', 20, 7, {}), toolpath: undefined }))).toBeUndefined()
+    expect(holderGhost(base({ reason: { kind: 'cut' }, toolpath: undefined }))).toBeUndefined()
   })
 
   it('a drill cycle’s bottom is its deepest point', () => {
@@ -132,13 +125,12 @@ describe('holder ghost (DF132 H5)', () => {
     )
   })
 
-  it('is hidden without a holder, a tool, a stickout, or while the clamps are pending', () => {
+  it('is hidden without a holder, a tool or a stickout', () => {
     expect(holderGhost(base({ holder: undefined }))).toBeUndefined()
     expect(holderGhost(base({ tool: undefined }))).toBeUndefined()
     expect(holderGhost(base({ op: undefined }))).toBeUndefined()
     expect(holderGhost(base({ op: row('op1', null, 36, {}) }))).toBeUndefined()
-    expect(holderGhost(base({ op: row('op1', 20, null, null) }))).toBeUndefined()
-    expect(holderGhost(base({ op: row('op1', 20, 7, { clamps: 'pending' }) }))).toBeUndefined()
+    expect(holderGhost(base({ reason: undefined }))).toBeUndefined()
   })
 
   it('the rims close at each part’s bottom and top', () => {

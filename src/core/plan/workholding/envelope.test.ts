@@ -112,7 +112,7 @@ describe('checkWorkholding with a holder', () => {
   it('margins: an error only inside the 2 mm margin above the clamp; between 2 and 5 mm no error', () => {
     // nut bottom at Z26.5: under 25 + 2
     expect(check(cutAt(20, -1), er11(27.5)).collisions).toHaveLength(1)
-    // nut bottom at Z28: above the margin, under the 5 mm read-out (H3's shortStickout warns)
+    // nut bottom at Z28: above the margin, under the 5 mm the recommended stickout keeps (DF945)
     expect(check(cutAt(20, -1), er11(29)).collisions).toEqual([])
     // the stickout the finding names clears it
     expect(check(cutAt(20, -1), er11(31)).collisions).toEqual([])

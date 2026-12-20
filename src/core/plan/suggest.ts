@@ -35,7 +35,7 @@ export interface ToolSuggestion {
 const DISQUALIFYING = new Set(['tool', 'stickout', 'stepdown'])
 
 /**
- * The first check `tool` fails for the plan operation (judged with its own default stickout and
+ * The first check `tool` fails for the plan operation (judged with its max stickout and its own
  * preset), or undefined when it passes. Without `tool`: the operation as assigned (its tool,
  * stickout and preset). With the 2D port the width checks of general shapes count (T3).
  */
