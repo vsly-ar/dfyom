@@ -21,7 +21,9 @@ import { isWallChamfer, type OperationGeometry, type PartGeometryInput } from '.
 import { truthStackSource, type TruthBefore } from '../stock/region-stack'
 import { faceWaste, type FaceWaste } from '../geometry/waste'
 import {
+  beforeSkin,
   materialBands,
+  skinsGone,
   tabLifts,
   throughDepths,
   withThroughDepths,
@@ -37,6 +39,8 @@ interface Derived {
   readonly through: ReadonlyMap<string, number>
   /** DF953: how far the bottom at a profile's tabs lies above its through depth (`planTabLifts`). */
   readonly lifts: ReadonlyMap<string, number>
+  /** DF964: what is left at the skins that have no room (`planSkinsGone`). */
+  readonly skinsGone: ReadonlyMap<string, number>
   readonly bands: ReadonlyMap<string, MaterialCover>
   readonly waste: (direction: Direction) => FaceWaste | undefined
   readonly recesses: ChamferRecesses
@@ -93,6 +97,7 @@ function derived(plan: LoadedPlan, port: Region2dPort | undefined, truth?: Truth
     const none: Derived = {
       through: new Map(),
       lifts: new Map(),
+      skinsGone: new Map(),
       bands: new Map(),
       waste: () => undefined,
       recesses: new Map(),
@@ -127,7 +132,18 @@ function derived(plan: LoadedPlan, port: Region2dPort | undefined, truth?: Truth
               })
       const before = earlier(setupOf)
       const through = visible(throughDepths(ops, input.stock, port, before, asCut))
-      const lifts = visible(tabLifts(ops, input.stock, port, through, before, asCut))
+      // DF964: a skin no skin pass of the plan cuts stays through every setup
+      const cutSkins = new Set(
+        plan.part.operations.flatMap((o) =>
+          o.kind === 'profile' && o.skinOf !== undefined ? [o.skinOf] : [],
+        ),
+      )
+      const skinBefore = beforeSkin(
+        before,
+        (op) => op.kind === 'profile' && op.skin !== undefined && !cutSkins.has(op.id),
+        (a, b) => setupOf.has(a.id) && setupOf.has(b.id),
+      )
+      const lifts = visible(tabLifts(ops, input.stock, port, through, skinBefore, asCut))
       // DF964: a skin's top in this plan's setup order, as its toolpath leaves it
       const planned = withThroughDepths(input.operations, through, lifts)
       const cuts = [...planned, ...removals.map((r) => r.geometry)]
@@ -140,6 +156,7 @@ function derived(plan: LoadedPlan, port: Region2dPort | undefined, truth?: Truth
       return {
         through,
         lifts,
+        skinsGone: visible(skinsGone(ops, input.stock, port, skinBefore, asCut)),
         // openings count from the next setup on (the slug may still sit in its slot in its own)
         bands,
         recesses: recessesOf(plan, input, earlier(indexOf)),
@@ -244,6 +261,14 @@ export function planThroughDepths(
  */
 export function planTabLifts(plan: LoadedPlan, port?: Region2dPort): ReadonlyMap<string, number> {
   return derived(plan, port).lifts
+}
+
+/**
+ * DF964: the material left (mm) at every onion skin that has no room, by design operation id
+ * (`skinsGone`, in the plan's setups): its profile cuts through there.
+ */
+export function planSkinsGone(plan: LoadedPlan, port?: Region2dPort): ReadonlyMap<string, number> {
+  return derived(plan, port).skinsGone
 }
 
 /**

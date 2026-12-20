@@ -2657,6 +2657,11 @@ export function findingText(
       if (skin === undefined) return sentence(message)
       return `A skin of ${lengthText(skin, units)} stays after the run: free the part by hand.${str('tiled') === undefined ? '' : ' A tiled setup makes no skin pass.'}`
     }
+    case 'plan.skinGone': {
+      const [left, skin] = [p['left'], p['thickness']]
+      if (typeof left !== 'number' || typeof skin !== 'number') return sentence(message)
+      return `Another setup leaves ${left === 0 ? 'nothing' : `only ${lengthText(left, units)}`} at the slot, no room for the ${lengthText(skin, units)} skin: the part comes loose there. Cut less from the other side${left === 0 ? '' : ' or make the skin thinner'}.`
+    }
     // DF136 H2 (Q208): thin webs or pins finished in deep levels
     case 'plan.thinWallFinish': {
       const [web, steps, suggested] = [p['web'], p['finishStepdown'], p['suggested']]
@@ -2927,6 +2932,7 @@ export const FINDING_TITLES: Readonly<
   },
   'plan.cutoutBeforeSetup': { default: 'Cut out before the next setup' },
   'plan.skinLoose': { default: 'Parts come loose' },
+  'plan.skinGone': { default: 'Onion skin cut away' },
   'plan.skinByHand': { default: 'Skin left to free by hand' },
   'plan.machine': {
     default: 'Machine limit',

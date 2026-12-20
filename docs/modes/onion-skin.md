@@ -38,9 +38,10 @@ Hardening DF964, the skin's counterpart of the tabs' [DF953](plan-v0.2.md#materi
 
 - **Measure:** `tabLifts` takes the deepest opposite clearing of the earlier setups that reaches any of the slot or 0.1 mm into the part along it. The skin's top is `thickness + lift` above the slot's bottom (`skinHeight`); the slot's depth, and the skin pass's, do not change.
 - **One height per profile:** the skin is **nowhere thinner than set**. Where the bottom is lower (waste still on the raw bottom, a pocket under part of the slot) it is thicker, by up to the lift. The skin pass cuts a thick one in levels of its stepdown; freed by hand, `dfm.skinThick` counts the full height.
-- **Order:** the design reads the default setup order, the plan its own, for the skin's top and for what the skin pass finds cut.
+- **Order:** the design reads the default setup order, the plan its own, for the skin's top and for what the skin pass finds cut. A skin that **stays** after the run (no skin pass in the plan, or one switched off) also counts what **later** setups clear (`beforeSkin`): it is thicker until they run and as set at the end. One with a skin pass is gone by then; a later setup then works on a loose part (`plan.cutoutBeforeSetup`).
 - **What follows it:** the profile's toolpath (so the program and the simulation), its roughing, the kept skin's solid and the retained region, the tip room of a bevel on the profile's edge. The waste an open pocket may cut does not see a skin at all yet (DF970).
-- **Not counted**, as for tabs: a clearing that leaves no room for the skin (it cuts the skin away: `dfm.retainedRemoved`), and everything but whole facings without the 2D port.
+- **No room** (`skinsGone`): a clearing that leaves no more than the skin's thickness is not counted, so the profile cuts through there. Never silently: `plan.skinGone` in the plan, `dfm.skinThick` in the design (a clearing through the whole stock: `dfm.retainedRemoved`). When the whole slot has no room, the toolpath is refused as well.
+- Without the 2D port only whole facings count.
 
 ## Plan
 
@@ -73,6 +74,7 @@ What it cannot do: a part that tips or lifts can still touch the tool in the las
 | `dfm.skinThick`           | warning | > 1 mm / 0.04″ (with its [lift](#the-skins-bottom)) without a skin pass: hard to free by hand; or the skin reaches the stock face (an earlier setup left no more under the slot)                      |
 | `plan.skinLoose`          | info    | With a skin pass, unless a surface (tape, vacuum, glue) holds them: "Parts come loose in the skin pass (setup n): hold them down" – the counterpart of tabs' "the piece comes loose at the last pass" |
 | `plan.skinByHand`         | info    | Without a skin pass: "Free the parts by hand after the run; the bottom keeps a 0.3 mm skin"                                                                                                           |
+| `plan.skinGone`           | warning | Another setup leaves no more than the skin at a place of the slot or the part's wall: "Another setup leaves only 0.2 mm at the slot, no room for the 0.3 mm skin: the part comes loose there"         |
 | existing `dfm.tabsUnused` | –       | Not raised while `skin` is set (tabs are off by design)                                                                                                                                               |
 
 Findings appear on the profile (Design) and in Plan's findings, grouped as other findings ([plan-v0.1.md](plan-v0.1.md#plan-record)).

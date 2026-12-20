@@ -419,7 +419,8 @@ function skinRoot(op: Profile, stock: StockGeometry, port: Region2dPort): Region
  * profile). A clearing that leaves no room for the tab below the stock face does not count (it
  * cuts the tab away, `dfm.retainedRemoved`). Profiles without a lift are left out.
  * DF964: an onion skin's lift too, from the bottom anywhere under its slot or at its part's wall, so
- * the skin is nowhere thinner than set (thicker where the bottom is lower).
+ * the skin is nowhere thinner than set (thicker where the bottom is lower). `before` for it:
+ * `beforeSkin`.
  */
 export function tabLifts(
   ops: readonly OperationGeometry[],
@@ -449,12 +450,74 @@ export function tabLifts(
       before,
       undefined,
       asCut,
-    ).filter((c) => extent - c.bottom > thickness + MIN_THROUGH)
+    ).filter(
+      (c) =>
+        extent - c.bottom >
+        // less over a skin is `skinsGone`'s: any cut that leaves it whole is right
+        thickness + (op.skin === undefined ? MIN_THROUGH : EPSILON),
+    )
     if (clears.length === 0) continue
     const held = op.skin === undefined ? tabRoots(op, stock, port) : skinRoot(op, stock, port)
     const bottom = Math.max(0, ...held.map((r) => stackTouchedDepth(clears, r, port)))
     const lift = bottom - (extent - (through.get(op.id) ?? extent))
     if (lift > EPSILON) out.set(op.id, lift)
+  }
+  return out
+}
+
+/**
+ * DF964: the clearings a skin is measured from. One that stays after the run (`stays`) keeps its
+ * thickness only when the later setups' count as well (`placed`: in the plan at all); one a skin
+ * pass cuts is gone by then.
+ */
+export const beforeSkin =
+  (
+    before: RunsBefore,
+    stays: (op: OperationGeometry) => boolean,
+    placed: RunsBefore = () => true,
+  ): RunsBefore =>
+  (a, b) =>
+    stays(b) ? placed(a, b) : before(a, b)
+
+/** The design's reading: its default setup order, a skin without a skin pass staying. */
+export const defaultBeforeSkin: RunsBefore = beforeSkin(defaultRunsBefore, isHeld)
+
+/**
+ * DF964: the least material (mm) the opposite clearings leave at the slot or the part's wall of every
+ * skinned profile where that is no more than its skin: cutting to the skin's top goes through there
+ * (0: nothing was left to hold). `before` as in `tabLifts`. Without the port whole facings count.
+ */
+export function skinsGone(
+  ops: readonly OperationGeometry[],
+  stock: StockGeometry,
+  port: Region2dPort | undefined,
+  before: RunsBefore,
+  asCut?: ReadonlySet<string>,
+): Map<string, number> {
+  const out = new Map<string, number>()
+  ops = ops.filter(onAxisFace)
+  for (const op of ops) {
+    if (op.kind !== 'profile' || op.skin === undefined || op.roughing === true) continue
+    const direction = op.direction ?? '+z'
+    const extent = localStock(direction, stock).thickness
+    const clears = clearsOf(
+      ops,
+      OPPOSITE[direction],
+      direction,
+      op,
+      stock,
+      port,
+      before,
+      undefined,
+      asCut,
+    )
+    if (clears.length === 0) continue
+    const bottom =
+      port === undefined
+        ? stackClearedDepth(clears, () => undefined, port)
+        : Math.max(0, ...skinRoot(op, stock, port).map((r) => stackTouchedDepth(clears, r, port)))
+    const left = extent - bottom
+    if (left <= op.skin.thickness + EPSILON) out.set(op.id, left < MIN_THROUGH ? 0 : left)
   }
   return out
 }
