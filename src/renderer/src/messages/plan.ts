@@ -1474,8 +1474,8 @@ export const planMessages = {
       reasonTip: {
         spindleRange: (range: string | undefined, follows: boolean) =>
           `${range === undefined ? 'Outside the spindle range.' : `Spindle range ${range}.`}${follows ? ' The feed follows the speed, so the chip load stays.' : ''}`,
-        maxFeedRate: (max: string | undefined, follows: boolean) =>
-          `${max === undefined ? 'Above the X/Y max feed.' : `X/Y max feed ${max}.`}${follows ? ' The speed follows the feed, so the chip load stays.' : ''}`,
+        maxFeedRate: (max: string | undefined, follows: boolean, torque = false) =>
+          `${max === undefined ? 'Above the X/Y max feed.' : `X/Y max feed ${max}.`}${torque ? ' The speed stays up for the spindle’s torque, so the chips get thinner.' : follows ? ' The speed follows the feed, so the chip load stays.' : ''}`,
         maxFeedRateZ: (max: string | undefined) =>
           max === undefined ? 'Above the Z max feed.' : `Z max feed ${max}.`,
         power: (power: string | undefined) =>

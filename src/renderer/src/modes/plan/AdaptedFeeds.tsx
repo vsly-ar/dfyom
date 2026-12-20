@@ -20,6 +20,8 @@ export interface AdaptedFeed {
   readonly from: number
   readonly to: number
   readonly reason: AdaptReason
+  /** DF993: the speed held up for the spindle's torque. */
+  readonly torque?: true | undefined
 }
 
 /** The plan machine's limits the tooltips name (canonical; absent = not set). */
@@ -50,6 +52,7 @@ function tip(a: AdaptedFeed, limits: AdaptLimits, units: UnitSystem): string {
       return t.reasonTip.maxFeedRate(
         limits.maxFeedXY === undefined ? undefined : withUnit('feedRate', limits.maxFeedXY, units),
         a.field === 'spindleSpeed',
+        a.torque === true,
       )
     case 'maxFeedRateZ':
       return t.reasonTip.maxFeedRateZ(

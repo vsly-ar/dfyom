@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { parseWith } from '../../shared/parse'
 import { None, Some } from '../../shared/result'
 import { expectOk } from '../../shared/testing/result'
-import { feed, qty, rpm } from '../library/library.fixture'
+import { feed, len, qty, rpm } from '../library/library.fixture'
 import { Tool } from '../library/tool'
 import { ToolValuesDtoSchema } from '../library/tool.dto'
 import type { MachineLimits } from '../feeds-speeds/suggest'
@@ -192,5 +192,77 @@ describe('tool max feed (DF860)', () => {
     )
     expect(r.fields.feedRate.unwrap().value).toBe(1800)
     expect(r.warnings.filter((w) => w.code === 'feeds.feedClamped')).toEqual([])
+  })
+
+  // Doc: docs/architecture/feeds-speeds.md#the-speed-of-end-mills-and-locked-feeds-hardening-df993
+  describe('DF993: in metal the capped feed keeps the spindle’s speed up', () => {
+    const NOVA: MachineLimits = {
+      minSpeed: 6200,
+      maxSpeed: 29300,
+      maxFeedXY: 3000,
+      maxFeedZ: 1000,
+      power: Some(700),
+      rigidity: 'hobby',
+    }
+    const bit = (presets: object[] = []) =>
+      tool({ ...flat6(), diameter: len('6.31'), presets, maxFeedRate: feed('500') })
+    const passes = [
+      { id: 'clear', type: 'clear', enabled: true, targets: [], tool: 't', params: {} },
+      {
+        id: 'walls',
+        type: 'walls',
+        enabled: true,
+        targets: [],
+        tool: 't',
+        params: { finishAllowance: 0.2, finishStepdown: 0.3 },
+      },
+    ] as never
+    const run = (over: Partial<FeedsInput> = {}) =>
+      resolvePassFeeds(
+        input({ tool: bit(), materialClass: 'aluminum', machine: Some(NOVA), ...over }),
+        passes,
+      )
+    const speed = (f: { fields: ReturnType<typeof resolveFeeds>['fields'] }) =>
+      f.fields.spindleSpeed.unwrap().value
+
+    it('the finishing pass keeps the slower speed: its thinned chip would rub at the new one', () => {
+      const r = run()
+      expect(speed(r.feeds)).toBe(14_650)
+      const walls = r.passes[1]!
+      expect(speed(walls)).toBeCloseTo(500 / (2 * 0.02794), 6) // as before the rule
+      expect(walls.finish.unwrap().fz).toBeGreaterThan(0.0095) // 0.006 at 14,650 rpm
+      expect(walls.chipLoad.unwrap()).toBeCloseTo(500 / (2 * speed(walls)), 9)
+      // an entered speed is the operation's, the finishing pass's too
+      const own = run({ overrides: { spindleSpeed: q(rpm('12000')) } })
+      expect(own.passes.map(speed)).toEqual([12_000, 12_000])
+      // without a cap nothing moves
+      const free = run({ tool: tool({ ...flat6(), diameter: len('6.31'), presets: [] }) })
+      expect(speed(free.passes[1]!)).toBe(speed(free.feeds))
+    })
+
+    it('a recommended preset and a locked feed at the cap run at the same speed', () => {
+      const t = bit([
+        {
+          name: 'Alu',
+          recommended: true,
+          materialClass: 'aluminum',
+          spindleSpeed: rpm('15000'),
+          feedRate: feed('840'),
+          plungeRate: feed('100'),
+        },
+      ])
+      const preset = run({ tool: t, preset: pickPreset(t, 'aluminum', undefined), auto: false })
+      expect(speed(preset.feeds)).toBe(14_650)
+      expect(speed(preset.passes[1]!)).toBeLessThan(9000)
+      expect(preset.feeds.warnings.filter((w) => w.rule !== 'finishRubbing')).toEqual([])
+      const locked = run({ overrides: { feedRate: q(feed('500')) }, locked: ['feedRate'] })
+      expect(speed(locked.feeds)).toBe(14_650)
+      expect(speed(locked.passes[1]!)).toBeLessThan(9000)
+      expect(locked.passes[0]!.why).toContainEqual({
+        factor: 'Spindle torque',
+        effect: 'Spindle speed 14650 rpm',
+      })
+      expect(locked.feeds.warnings.filter((w) => w.rule !== 'finishRubbing')).toEqual([])
+    })
   })
 })

@@ -104,7 +104,7 @@ export function FeedsGroup({
               const v = view.feeds[f]
               return v?.adapted === undefined || op.overrides[f] !== undefined
                 ? []
-                : [{ field: f, from: v.adapted.from, to: v.value, reason: v.adapted.reason }]
+                : [{ field: f, to: v.value, ...v.adapted }]
             })}
             limits={adaptLimits(plan)}
             units={units}
