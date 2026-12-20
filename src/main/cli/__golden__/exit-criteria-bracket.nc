@@ -78,7 +78,7 @@ G53 G0 Z-1
 (Stickout 31 mm)
 (Stop the spindle)
 (DFYOM TOOL CHANGE 2: Drill 6, 6 mm drill, stickout 31 mm)
-M0 ;Stop spindle, install T2 Drill 6, 6 mm drill, then zero Z
+M0 ;Stop spindle, install T2 Drill 6, 6 mm, zero Z on Facing 1 floor
 G90 G94 G17 G21
 G54
 G0 Z10.5
@@ -117,9 +117,10 @@ X50 Y30
 G53 G0 Z-1
 (Z0 for tool 3: Facing 1 floor, 0.50 below the stock top)
 (Touch off Z here, X50 Y30: set Z0 on that surface)
+(Stickout 26 mm)
 (Stop the spindle)
 (DFYOM TOOL CHANGE 3: Flat 4, 4 mm flat, stickout 26 mm)
-M0 ;Stop spindle, install T3 Flat 4, 4 mm, stickout 26 mm, then zero Z
+M0 ;Stop spindle, install T3 Flat 4, 4 mm, zero Z on Facing 1 floor
 G90 G94 G17 G21
 G54
 G0 Z10.5
@@ -217,7 +218,7 @@ G53 G0 Z-1
 (Stickout 26 mm)
 (Stop the spindle)
 (DFYOM TOOL CHANGE 4: Bull 6, 6 mm bull nose, stickout 26 mm)
-M0 ;Stop spindle, install T4 Bull 6, 6 mm bull nose, then zero Z
+M0 ;Stop spindle, install T4 Bull 6, 6 mm, zero Z on Facing 1 floor
 G90 G94 G17 G21
 G54
 G0 Z10.5
@@ -1326,9 +1327,10 @@ X17 Y30
 G53 G0 Z-1
 (Z0 for tool 1: Facing 1 floor, 0.50 below the stock top)
 (Touch off Z here, X17 Y30: set Z0 on that surface)
+(Stickout 26 mm)
 (Stop the spindle)
 (DFYOM TOOL CHANGE 1: Flat 6, 6 mm flat, stickout 26 mm)
-M0 ;Stop spindle, install T1 Flat 6, 6 mm, stickout 26 mm, then zero Z
+M0 ;Stop spindle, install T1 Flat 6, 6 mm, zero Z on Facing 1 floor
 G90 G94 G17 G21
 G54
 G0 Z10.5

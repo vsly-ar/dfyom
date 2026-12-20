@@ -1,8 +1,7 @@
 /**
  * Where the operator touches off Z at a tool change onto the setup's up face (hardening DF978):
- * the spot on uncut stock and the faced surface that is not the one to use. The exported text
- * names a place only for another surface (docs/modes/z-reference.md#exported-gcode), so Run gets
- * this beside the program. Doc: docs/modes/z-reference.md#the-place-on-the-stock-top-df978
+ * the spot on uncut stock and the faced surface that is not the one to use. Run gets it beside the
+ * program; the exported pause names the same surface (DF996, `pause`). Doc: docs/modes/z-reference.md#the-place-on-the-stock-top-df978
  *
  * Pure and headless; mm.
  */
@@ -11,6 +10,7 @@ import type { Region2dPort } from '../geometry/2d/port'
 import { STOCK_FACE } from '../geometry/face'
 import { spotFits } from '../geometry/flat-patch'
 import type { Vec2 } from '../geometry/model'
+import type { ProgramZRef } from '../post/program'
 import { cutTest } from './cut'
 import type { LoadedPlan } from './plan'
 import type { SetupDTO } from './plan.dto'
@@ -38,6 +38,12 @@ export interface RunPlace extends TouchOffPlace {
   readonly again?: TouchOffPlace
 }
 
+/** `touchOffPlaces`: by step of the setup's machining order. */
+export interface TouchOffPlaces {
+  readonly run: (start: number, end: number, exported?: Vec2) => RunPlace | undefined
+  readonly pause: (start: number, at: Vec2) => ProgramZRef['stockTop']
+}
+
 /** Levels closer than this are one (mm). */
 const SAME_LEVEL = 1e-3
 
@@ -47,12 +53,15 @@ const SAME_LEVEL = 1e-3
  * spot is one the run itself leaves uncut (a run stopped and started again finds it), the
  * program's own when it is. Undefined for a tilted setup (its Z0 is on the plane, not on the
  * stock) and without geometry.
+ *
+ * `pause` (DF996): what the exported pause before step `start` says of its own spot `at`, as the
+ * stock is then; undefined while no faced surface lies beside it.
  */
 export function touchOffPlaces(
   plan: LoadedPlan,
   setup: SetupDTO,
   port?: Region2dPort,
-): ((start: number, end: number, exported?: Vec2) => RunPlace | undefined) | undefined {
+): TouchOffPlaces | undefined {
   if (port === undefined || setup.plane !== undefined) return undefined
   const faces = setupFaces(plan, setup.id, port)
   if (faces === undefined) return undefined
@@ -61,17 +70,30 @@ export function touchOffPlaces(
   const lastCut = faces.operations.findLastIndex((o) => isCut(o))
   const patchAt = (k: number) =>
     faces.surfaces[k]?.find((s) => s.id === STOCK_FACE[faces.direction])?.patch
-  return (start, end, exported) => {
-    const op = faces.operations[start]
-    if (op === undefined) return undefined
-    const tool = op.tool === undefined ? undefined : plan.tools.get(op.tool)
-    const toolRadius = tool === undefined ? 0 : tool.diameter.canonical / 2
-    const uncutAt = (k: number, at: Vec2) => {
-      const patch = patchAt(k)
-      return (
-        patch !== undefined && spotFits(port, patch, toolClearance(toolRadius), at, faces.frame)
-      )
+  const radiusOf = (start: number) => {
+    const id = faces.operations[start]?.tool
+    const tool = id === undefined ? undefined : plan.tools.get(id)
+    return tool === undefined ? 0 : tool.diameter.canonical / 2
+  }
+  const uncut = (k: number, at: Vec2, toolRadius: number) => {
+    const patch = patchAt(k)
+    return patch !== undefined && spotFits(port, patch, toolClearance(toolRadius), at, faces.frame)
+  }
+  const pause: TouchOffPlaces['pause'] = (start, at) => {
+    if (faces.operations[start] === undefined) return undefined
+    const now = Math.max(start, lastCut + 1)
+    const faced = facedAt(faces, now)
+    if (faced === undefined) return undefined
+    return {
+      ...(uncut(now, at, radiusOf(start)) ? { uncut: true as const } : {}),
+      faced: faced.label,
+      ...(faced.lower === undefined ? {} : { lower: faced.lower }),
     }
+  }
+  const run: TouchOffPlaces['run'] = (start, end, exported) => {
+    if (faces.operations[start] === undefined) return undefined
+    const toolRadius = radiusOf(start)
+    const uncutAt = (k: number, at: Vec2) => uncut(k, at, toolRadius)
     const place = (at: Vec2 | undefined, on: number, k: number): TouchOffPlace => {
       const faced = facedAt(faces, k)
       return {
@@ -102,6 +124,7 @@ export function touchOffPlaces(
     const again = place(lasting, after, after)
     return JSON.stringify(fresh) === JSON.stringify(again) ? fresh : { ...fresh, again }
   }
+  return { run, pause }
 }
 
 /** The latest facing of the face before step `k` with some of its floor left. */
@@ -129,8 +152,8 @@ export function setupTouchOffs(
   port?: Region2dPort,
 ): ReadonlyMap<string, TouchOffPlace> {
   const out = new Map<string, TouchOffPlace>()
-  const placeOf = touchOffPlaces(plan, setup, port)
-  if (placeOf === undefined) return out
+  const places = touchOffPlaces(plan, setup, port)
+  if (places === undefined) return out
   const isCut = cutTest(plan.dto.design.part)
   const refs = setupZReferences(plan, setup.id, port)
   const steps = sectionOperations(setup)
@@ -147,7 +170,7 @@ export function setupTouchOffs(
       end = k
     }
     const z = refs.get(op.id)?.zRef
-    const place = z?.top === true && !out.has(op.id) ? placeOf(i, end, z.at) : undefined
+    const place = z?.top === true && !out.has(op.id) ? places.run(i, end, z.at) : undefined
     if (place !== undefined) out.set(op.id, placeNow(place))
     i = end + 1
   }

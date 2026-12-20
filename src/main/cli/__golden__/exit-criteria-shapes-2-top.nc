@@ -5486,9 +5486,10 @@ X235 Y20
 G53 G0 Z-1
 (Z0 for tool 2: Facing 1 floor, 1.00 below the stock top)
 (Touch off Z here, X235 Y20: set Z0 on that surface)
+(Stickout 26 mm)
 (Stop the spindle)
 (DFYOM TOOL CHANGE 2: Flat 6, 6 mm flat, stickout 26 mm)
-M0 ;Stop spindle, install T2 Flat 6, 6 mm, stickout 26 mm, then zero Z
+M0 ;Stop spindle, install T2 Flat 6, 6 mm, zero Z on Facing 1 floor
 G90 G94 G17 G21
 G54
 G0 Z11
@@ -5710,7 +5711,7 @@ G53 G0 Z-1
 (Stickout 51 mm)
 (Stop the spindle)
 (DFYOM TOOL CHANGE 1: Flat 12, 12 mm flat, stickout 51 mm)
-M0 ;Stop spindle, install T1 Flat 12, 12 mm flat, then zero Z
+M0 ;Stop spindle, install T1 Flat 12, 12 mm, zero Z on Facing 1 floor
 G90 G94 G17 G21
 G54
 G0 Z11

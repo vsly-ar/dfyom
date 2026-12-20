@@ -857,9 +857,10 @@ X125 Y100
 G53 G0 Z-1
 (Z0 for tool 2: Facing 1 floor, 1.00 below the stock top)
 (Touch off Z here, X125 Y100: set Z0 on that surface)
+(Stickout 10 mm)
 (Stop the spindle)
 (DFYOM TOOL CHANGE 2: Flat 2, 2 mm flat, stickout 10 mm)
-M0 ;Stop spindle, install T2 Flat 2, 2 mm, stickout 10 mm, then zero Z
+M0 ;Stop spindle, install T2 Flat 2, 2 mm, zero Z on Facing 1 floor
 G90 G94 G17 G21
 G54
 G0 Z28
@@ -972,7 +973,7 @@ G53 G0 Z-1
 (Stickout 9 mm)
 (Stop the spindle)
 (DFYOM TOOL CHANGE 3: Chamfer 82, 12 mm chamfer, stickout 9 mm)
-M0 ;Stop spindle, install T3 Chamfer 82, 12 mm chamfer, then zero Z
+M0 ;Stop spindle, install T3 Chamfer 82, zero Z on Facing 1 floor
 G90 G94 G17 G21
 G54
 G0 Z28

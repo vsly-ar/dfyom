@@ -66,6 +66,15 @@ export interface ProgramZRef {
   readonly at: readonly [number, number]
   /** The setup's up face (Z0 of the setup frame): no instruction lines, no first-tool pause. */
   readonly top: boolean
+  /**
+   * DF996: on the up face beside a faced surface, which the pause must not be mistaken for:
+   * `uncut` when nothing has cut the spot by then, `lower` how much lower the faced one is (mm).
+   */
+  readonly stockTop?: {
+    readonly uncut?: true
+    readonly faced: string
+    readonly lower?: number
+  }
 }
 
 /**

@@ -107,7 +107,7 @@ G0 Z10.5
 - **DF63 coordination:** DF63 (in progress) puts the tool (number, name, Ø, type) in the `M0` line's comment and the line before it, because gSender shows that comment at the pause. The Z instruction follows DF63's form: if the `M0` line's comment has room within 70 bytes, it ends with `, Z0 on Facing 1 floor`; the two lines above always carry the full text. The [marker rule](../architecture/grbl.md#output-dialect) is DF63's to amend; this doc adds lines only before the marker.
 - **Text:** surfaces by their labels as the Plan list shows them ("Facing 1 floor", "Pocket 2 floor", "Step 1 floor"; the up face "the top face"), levels as a positive distance below the stock top in program units, coordinates as the program writes them (in the WCS, so with the alignment draft's free zero they follow it). Each line through `commentLine` (printable ASCII, ≤ 70 bytes).
 - **First tool:** with `firstToolLoaded` (no `M0`) and the up face as reference, nothing changes. If the first tool's reference is not the up face (Q84), the first tool change pauses like any other, with the same lines.
-- **Plans whose references are all the up face:** no new lines, no move to a spot: every existing golden is unchanged (Q85 for the spot move on those).
+- **Plans whose references are all the up face:** no new lines, no move to a spot: every existing golden is unchanged (Q85 for the spot move on those). Exception: a pause on the stock top after a facing ([below](#the-place-on-the-stock-top-df978), DF996).
 
 ## DFYOM Run
 
@@ -121,14 +121,23 @@ G0 Z10.5
 
 Status: implemented (hardening DF978, user TG #1123, 2026-12-20) · Code: `src/core/plan/touch-off.ts` (`touchOffPlaces`, `setupTouchOffs`), `withPlace` in `src/core/run/grbl/sender.ts`
 
-A part faced inside a larger stock keeps the **uncut stock top** as its reference: the facing's floor is the reference only when it qualifies by the [default rule](#default-rule). The program says nothing for the stock top, so the dialog named no place, and zeroing on the faced surface cuts the facing's depth too deep. Run now names the place for the stock top too, from the plan:
+A part faced inside a larger stock keeps the **uncut stock top** as its reference: the facing's floor is the reference only when it qualifies by the [default rule](#default-rule). The program said nothing for the stock top (until DF996), so the dialog named no place, and zeroing on the faced surface cuts the facing's depth too deep. Run now names the place for the stock top too, from the plan:
 
 - **The spot** is one no cut reaches before or during the tool run, with room for the tool, so a run stopped and started again still finds it uncut. The program's own spot is kept when it passes that test; else the default spot rule is applied to what the run leaves of the stock top. A tool run that cuts the whole face has no such spot: its own spot counts until it starts, and a start inside it names none.
 - **The faced surface** is the latest facing of that face with some floor left (region facings included), with its depth: "on the uncut stock top at X100 Y20 · not Facing 2 floor, 0.4 mm lower". "Uncut" is written only when the spot passed the test and there is a faced surface to mix it up with; else "on the stock top at X100 Y20".
 - **Where:** the tool-change card, its (i), Probe Z's plate text, the tool setter's re-zero, "Move to touch-off spot", the spot in the run scene (a tool that comes back shows its own run's), and in the setup-change prompt the fact **Touch off Z** and Probe Z's text for the setup's first tool run. A first tool that zeroes on another surface reads "_surface_ · _spot_ · at tool change 1" there, since the program waits for it.
 - **No claim without a plan:** an external file, a program without the plan's geometry, and a tilted setup (its Z0 is on the plane, not on the stock) name no place.
 - **Operations cut in sections** (passes apart) count by the section, as the program cuts them.
-- **The gCode is unchanged.** The place travels beside the program (`ProgramToolChange.place`, then `jobStart` to the machine host), not in its text; a lead-in's tool wait takes the place left uncut inside its run (`again`).
+- **In the program (DF996),** for other senders: a pause after a facing whose run zeroes on the stock top says `zero Z on uncut stock top` on its `M0` line, and before the marker:
+
+  ```text
+  (Touch off Z here, X80 Y30: set Z0 on the uncut stock top)
+  (Touch off Z: not on Facing 1 floor, 0.40 lower)
+  ```
+
+  It is true at that pause: "uncut" needs the program's own spot (where it has moved to) uncut then, else "stock top"; a facing that comes later, or none, adds nothing. Motion is unchanged. Words and room: [grbl.md § Pause messages](../architecture/grbl.md#pause-messages-hardening-df63).
+
+- **DFYOM's Run does not read that text.** The place travels beside the program (`ProgramToolChange.place`, then `jobStart` to the machine host); a lead-in's tool wait takes the place left uncut inside its run (`again`).
 
 Tests: `touch-off.test.ts`, `sender.test.ts`, `recovery.test.ts`, `RunMode.run.test.tsx`.
 

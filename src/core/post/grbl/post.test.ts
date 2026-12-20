@@ -1034,12 +1034,17 @@ describe('postGrbl', () => {
       },
       ...(zRef === undefined ? {} : { zRef }),
     })
-    const post = (blocks: Block[], units: 'mm' | 'in' = 'mm', firstToolLoaded = false) => {
+    const post = (
+      blocks: Block[],
+      units: 'mm' | 'in' = 'mm',
+      firstToolLoaded = false,
+      more: Partial<MachiningProgram> = {},
+    ) => {
       const lines = expectOk(
         postGrblLines(
           program(
             blocks.flatMap((b) => [b, spin(), rapid(1, 2, 10)]),
-            { units },
+            { units, ...more },
           ),
           { ...OPTS, firstToolLoaded },
         ),
@@ -1074,6 +1079,51 @@ describe('postGrbl', () => {
         '(DFYOM TOOL CHANGE 1: Flat 6, 6 mm flat, stickout 27 mm exact)',
       )
       expect(post([change(1, 'Flat 6', undefined)]).join()).not.toContain('tickout')
+    })
+
+    it('DF996: the surface is always on the M0, the name cut last; the marker keeps it whole', () => {
+      const long = 'Wexme 1/4 inch single flute upcut'
+      const top = (stockTop: ProgramZRef['stockTop']): ProgramZRef => ({
+        label: 'the top face',
+        level: 0,
+        at: [80, 30],
+        top: true,
+        ...(stockTop === undefined ? {} : { stockTop }),
+      })
+      const faced = top({ uncut: true, faced: 'Facing 1 floor', lower: 0.4 })
+      const two = (name: string, zRef: ProgramZRef, over: Partial<MachiningProgram> = {}) =>
+        post(
+          [change(1, 'Flat 4', undefined), change(2, name, undefined, {}, zRef)],
+          'mm',
+          false,
+          over,
+        )
+      expect(at(two('Flat 6', faced), 2, 2)).toEqual([
+        '(Touch off Z here, X80 Y30: set Z0 on the uncut stock top)',
+        '(Touch off Z: not on Facing 1 floor, 0.40 lower)',
+        '(DFYOM TOOL CHANGE 2: Flat 6, 6 mm flat)',
+        'M0 ;Install T2 Flat 6, 6 mm flat, then zero Z on uncut stock top',
+      ])
+      expect(at(two(long, faced), 2, 0)).toEqual([
+        `(DFYOM TOOL CHANGE 2: ${long}, 6 mm flat)`,
+        'M0 ;Install T2 Wexme 1/4 inch single flute, zero Z on uncut stock top',
+      ])
+      expect(at(two(long, faced, { spindleControl: 'manual' }), 2, 0)[1]).toBe(
+        'M0 ;Stop spindle, install T2 Wexme 1/4 inch, zero Z on uncut stock top',
+      )
+      // a spot the plan does not know to be uncut: no claim
+      const cut = at(two('Flat 6', top({ faced: 'Facing 1 floor' })), 2, 2)
+      expect(cut[0]).toBe('(Touch off Z here, X80 Y30: set Z0 on the stock top)')
+      expect(cut[1]).toBe('(Touch off Z: not on Facing 1 floor)')
+      expect(cut[3]).toMatch(/then zero Z on stock top$/)
+      // nothing faced: as before
+      expect(at(two('Flat 6', top(undefined)), 2, 0)[1]).toBe(
+        'M0 ;Install T2 Flat 6, 6 mm flat, then zero Z',
+      )
+      const floor: ProgramZRef = { label: 'Facing 1 floor', level: -1, at: [5, 5], top: false }
+      expect(at(two('Drill 6', floor, { spindleControl: 'manual' }), 2, 0)[1]).toBe(
+        'M0 ;Stop spindle, install T2 Drill 6, 6 mm, zero Z on Facing 1 floor',
+      )
     })
 
     it('never missing, never at the cost of the name: its own line where the marker or M0 is full', () => {

@@ -673,7 +673,9 @@ class Writer {
     const verb = stop ? `Stop spindle, install T${number} ` : `Install T${number} `
     const room = MAX_LINE_BYTES - head.length
     // DF69: the surface on the pause message when the whole name still fits (before the stickout)
-    const surface = zRef !== undefined && !zRef.top ? ` on ${zRef.label}` : ''
+    // DF996: the stock top too, beside a faced surface
+    const on = zRef === undefined ? undefined : zRef.top ? stockTopName(zRef) : zRef.label
+    const surface = on === undefined ? '' : ` on ${on}`
     // DF138 F6: the type word goes before the surface or the stickout does when the name already
     // says it ("Chamfer 82, 6.35 mm chamfer" → "Chamfer 82, 6.35 mm")
     const typed = TYPE_WORD[tool.type]
@@ -686,13 +688,23 @@ class Writer {
       `${bare}${stickout}, then zero Z${surface}`,
       `${spec}, then zero Z${surface}`,
       `${short}, then zero Z${surface}`,
+      // DF996: the surface stays, the tool's size is on the marker line above
+      ...(on === undefined ? [] : [`${bare}, zero Z${surface}`, `, zero Z${surface}`]),
       `${spec}${stickout}, then zero Z`,
       `${short}${stickout}, then zero Z`,
       `${spec}, then zero Z`,
       // the marker line above keeps the type: the name before the type word
       `${bare}, then zero Z`,
     ]
-    const tail = tails.find(whole) ?? `${spec}, then zero Z`
+    // DF996: then the name is cut (the marker has it whole), not the surface
+    const named = `, zero Z${surface}`
+    const cut =
+      on !== undefined && room - verb.length - named.length >= MIN_NAME ? named : undefined
+    const tail =
+      tails.find((t) => t.endsWith(surface) && whole(t)) ??
+      cut ??
+      tails.find(whole) ??
+      `${spec}, then zero Z`
     return head + fitName(verb, tool.name, tail, room)
   }
 
@@ -706,6 +718,23 @@ class Writer {
     this.emit('G0', [z.at[0], z.at[1], undefined], [false, false, false], [], 'traverse')
     this.toolChangeLift()
     const at = this.p.toolChangeAt
+    if (z.top && z.stockTop !== undefined) {
+      // DF996: the faced surface beside it is not the one
+      const { faced, lower } = z.stockTop
+      const spot = `X${this.coord(z.at[0])} Y${this.coord(z.at[1])}`
+      this.comment(`Touch off Z here, ${spot}: set Z0 on the ${stockTopName(z)!}`)
+      this.out(
+        commentLine(
+          fitName(
+            'Touch off Z: not on ',
+            faced,
+            lower === undefined ? '' : `, ${this.depth(lower)} lower`,
+            MAX_LINE_BYTES - 2,
+          ),
+        ),
+      )
+      return
+    }
     if (z.top) {
       // DF169: away from the spot to change the tool: where to come back to (Run's "Move to …")
       if (at?.xy !== undefined)
@@ -714,12 +743,16 @@ class Writer {
         )
       return
     }
-    const below = formatNumber(-z.level * this.units.perMm, this.p.units === 'in' ? 4 : 2)
-    const fixed = this.p.units === 'in' ? below : Number(below).toFixed(2)
-    this.comment(`Z0 for tool ${number}: ${z.label}, ${fixed} below the stock top`)
+    this.comment(`Z0 for tool ${number}: ${z.label}, ${this.depth(-z.level)} below the stock top`)
     this.comment(
       `Touch off Z here, X${this.coord(z.at[0])} Y${this.coord(z.at[1])}: set Z0 on that surface`,
     )
+  }
+
+  /** A level below another in program units, as the Z reference lines write it. */
+  private depth(mm: number): string {
+    const text = formatNumber(mm * this.units.perMm, this.p.units === 'in' ? 4 : 2)
+    return this.p.units === 'in' ? text : Number(text).toFixed(2)
   }
 
   /**
@@ -1029,6 +1062,13 @@ class Writer {
     this.out(pauseLine(text))
   }
 }
+
+/** DF996: the up face on a pause, named while a faced surface lies beside it; else undefined. */
+const stockTopName = ({ stockTop }: ProgramZRef): string | undefined =>
+  stockTop === undefined ? undefined : stockTop.uncut === true ? 'uncut stock top' : 'stock top'
+
+/** The shortest rest of a tool's name on an `M0` line that still names its surface (bytes). */
+const MIN_NAME = 6
 
 /** Signed sweep (CCW > 0) from vector a to vector b around the center, GRBL's convention. */
 function sweep(ax: number, ay: number, bx: number, by: number, cw: boolean): number {

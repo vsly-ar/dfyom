@@ -276,17 +276,18 @@ describe('export (docs/modes/z-reference.md#exported-gcode)', () => {
     const lines = text.split('\n')
     const marker = lines.findIndex((l) => l.startsWith('(DFYOM TOOL CHANGE 2'))
     // the fixture machine has a manual spindle: the stop comment stays next to the marker
-    expect(lines.slice(marker - 6, marker + 6)).toEqual([
+    expect(lines.slice(marker - 7, marker + 6)).toEqual([
       'M5',
       'X50 Y30',
       // DF169: up to the machine's tool-change height after the spot (docs/architecture/grbl.md)
       'G53 G0 Z-1',
       '(Z0 for tool 2: Facing 1 floor, 0.50 below the stock top)',
       '(Touch off Z here, X50 Y30: set Z0 on that surface)',
+      // DF996: the pause names the surface, so the stickout has its own line (DF945)
+      '(Stickout 26 mm)',
       '(Stop the spindle)',
       expect.stringMatching(/^\(DFYOM TOOL CHANGE 2: /),
-      // the surface does not fit on this pause line: the two comments above carry it
-      'M0 ;Stop spindle, install T2 Flat 4, 4 mm, stickout 26 mm, then zero Z',
+      'M0 ;Stop spindle, install T2 Flat 4, 4 mm, zero Z on Facing 1 floor',
       'G90 G94 G17 G21',
       'G54',
       // clearance 10 above the stock top = 10.5 above the faced floor

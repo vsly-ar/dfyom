@@ -849,7 +849,7 @@ export async function exportPlan(
     exportedFrom,
   )
   // DF978: where Run says to touch off on the stock top, per tool run of this program
-  const placeOf = touchOffPlaces(plan, setup, services.region2d)
+  const places = touchOffPlaces(plan, setup, services.region2d)
   const steps = machiningSections(setup)
   const stepOf = (i: number) => {
     const s = units.sections[program[i]!]!
@@ -857,15 +857,23 @@ export async function exportPlan(
     const own = of.find((x) => x.passes.some((p) => p.id === s.passes[0]?.id)) ?? of[0]
     return own === undefined ? -1 : steps.indexOf(own)
   }
+  const startsRun = (i: number): boolean =>
+    i === (exportedFrom ?? 0) || inProgram[i - 1]?.toolSnapshotId !== inProgram[i]!.toolSnapshotId
   const runPlace = (i: number): { place?: RunPlace } => {
     const tool = inProgram[i]!.toolSnapshotId
-    const starts = i === (exportedFrom ?? 0) || inProgram[i - 1]?.toolSnapshotId !== tool
     const z = zRefs.get(inProgram[runStart(i)]!.planOperationId)?.zRef
-    if (!starts || placeOf === undefined || z?.top !== true) return {}
+    if (!startsRun(i) || places === undefined || z?.top !== true) return {}
     let end = i
     while (inProgram[end + 1]?.toolSnapshotId === tool) end++
-    const place = placeOf(stepOf(i), stepOf(end), z.at)
+    const place = places.run(stepOf(i), stepOf(end), z.at)
     return place === undefined ? {} : { place }
+  }
+  // DF996: the pause names the stock top beside a faced surface
+  const pauseZRef = (i: number): ReturnType<typeof programZRef> => {
+    const { zRef } = programZRef(zRefs.get(inProgram[i]!.planOperationId)?.zRef)
+    if (zRef === undefined) return {}
+    const stockTop = zRef.top && startsRun(i) ? places?.pause(stepOf(i), zRef.at) : undefined
+    return { zRef: stockTop === undefined ? zRef : { ...zRef, stockTop } }
   }
   const runStart = (i: number): number => {
     let k = i
@@ -921,7 +929,7 @@ export async function exportPlan(
       label,
       ...textNote(part, ids),
       ...(i === pauseAt ? { pauseBefore: SKIN_PAUSE } : {}),
-      ...programZRef(zRefs.get(input.planOperationId)?.zRef),
+      ...pauseZRef(i),
       ...runPlace(i),
       ...(Object.keys(positions).length === 0 ? {} : { positions }),
       ...facingRows(input),
