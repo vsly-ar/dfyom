@@ -184,6 +184,7 @@ import {
   planFollowsPart,
 } from './plan-parts'
 import { shapeFindings } from './shape-findings'
+import { facingFindings } from './facing-findings'
 import { skinGoneFindings, tabFindings, tabsGoneFindings } from './tab-findings'
 import { roughSuggestionFindings } from './rough-suggestion'
 import { planFitFindings } from './fits'
@@ -3453,6 +3454,7 @@ const warningList = defineQuery({
           ...tabFindings(loaded.unwrap(), ctx.services.region2d),
           ...skinGoneFindings(loaded.unwrap(), ctx.services.region2d),
           ...tabsGoneFindings(loaded.unwrap(), ctx.services.region2d),
+          ...facingFindings(loaded.unwrap(), ctx.services.region2d),
           // FR1: docs/modes/fits.md#findings
           ...planFitFindings(loaded.unwrap()),
           ...planWorkholdingFindings(doc, loaded.unwrap(), ctx.services),

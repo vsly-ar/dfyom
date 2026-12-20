@@ -163,6 +163,22 @@ export function facingRegion(length: number, width: number, overshoot: number): 
 }
 
 /**
+ * DF998: the pieces of `region` that reach `own`. A facing whose part frame stays closed keeps off
+ * the waste beside it; with an overshoot past a strip of waste at the stock edge, a piece was left
+ * on the far side of it, off the stock, and the rows ran there on that side only.
+ */
+export function reaching(port: Region2dPort, region: Region, own: Region, reach = 0): Region {
+  return {
+    pieces: region.pieces.filter((p) =>
+      port
+        .offset({ pieces: [p] }, -reach)
+        .andThen((r) => port.intersect(r, own))
+        .mapOr(true, (r) => regionArea(r) > 1e-6),
+    ),
+  }
+}
+
+/**
  * DF145: a region facing's region for the keep-out: its region within the stock face grown by
  * the overshoot, less the rest of the face (open sides run off the stock, inner sides stay).
  */
@@ -173,6 +189,8 @@ export function regionFacingArea(
   overshoot: number,
   /** PF3: the part frame on the face (its sides open into the waste); absent = the stock. */
   part?: { readonly at: Vec2; readonly length: number; readonly width: number },
+  /** DF998: a facing closed at its part frame: without the pieces off the stock (`reaching`). */
+  framedClosed = false,
 ): AppResult<Region> {
   const o = shapeOutline(region)
   if (o.kind !== 'region') return Ok({ pieces: [] })
@@ -208,5 +226,6 @@ export function regionFacingArea(
   if (rest.isErr()) return rest
   const open = port.difference(grown.unwrap(), rest.unwrap())
   if (open.isErr()) return open
-  return port.intersect(open.unwrap(), facingRegion(stock.length, stock.width, overshoot))
+  const area = port.intersect(open.unwrap(), facingRegion(stock.length, stock.width, overshoot))
+  return framedClosed ? area.map((r) => reaching(port, r, own.unwrap())) : area
 }

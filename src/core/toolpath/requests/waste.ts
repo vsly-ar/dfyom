@@ -26,6 +26,16 @@ const LEVEL_EPS = 1e-6
 /** An area (mm²) that counts as none. */
 const AREA_EPS = 1e-3
 
+/** A profile of another face whose tabs or skin hold the part. */
+export interface HoldElsewhere {
+  readonly id: string
+  /**
+   * From the opposite face: a facing that stays above this z (face frame) leaves the hold whole.
+   * Undefined: from a side face or a plane.
+   */
+  readonly facingZ: number | undefined
+}
+
 /** The waste of a framed part on a setup's face (face frame, mm). */
 export interface FrameWaste {
   /** The part frame's rectangle on the face: its sides open into the waste. */
@@ -38,11 +48,10 @@ export interface FrameWaste {
    * is not known. Undefined: a holding profile on another face (its tabs lie at this face).
    */
   readonly holdZ: number | undefined
-  /**
-   * The same for a facing over the whole part frame: a hold on the opposite face does not close it
-   * while the facing leaves it whole, since the hold is lifted by that facing (`tabLifts`).
-   */
-  readonly facingHoldZ: number | undefined
+  /** `holdZ` of the profiles of this face alone. */
+  readonly ownZ: number
+  /** DF998: the profiles of other faces whose tabs or skin hold the part (`facingOpening`). */
+  readonly elsewhere: readonly HoldElsewhere[]
   /**
    * PF6 (DF917): the frames of the other parts on the stock in the face frame: what the cut takes
    * of the waste keeps out of them. Empty = none.
@@ -90,14 +99,14 @@ export function frameWaste(
   const all = [...operations, ...earlier.cuts]
   const holding = all.filter(holds)
   const here = holding.filter((o) => (o.direction ?? '+z') === direction && o.plane === undefined)
-  const opposite = holding.filter((o) => isOpposite(o, direction))
-  const own = ownHoldZ(here, all, stock, port, earlier.unknown)
-  if (here.length === holding.length) return { face, holdZ: own, facingHoldZ: own, others }
-  const facingHoldZ =
-    here.length + opposite.length < holding.length
-      ? undefined
-      : Math.max(own, ...opposite.map((o) => thick(o) - stock.thickness))
-  return { face, holdZ: undefined, facingHoldZ, others }
+  const ownZ = ownHoldZ(here, all, stock, port, earlier.unknown)
+  const elsewhere = holding
+    .filter((o) => !here.includes(o))
+    .map((o) => ({
+      id: o.id,
+      facingZ: isOpposite(o, direction) ? thick(o) - stock.thickness : undefined,
+    }))
+  return { face, holdZ: elsewhere.length > 0 ? undefined : ownZ, ownZ, elsewhere, others }
 }
 
 const isOpposite = (o: Profile, direction: Direction): boolean =>
@@ -125,22 +134,6 @@ function ownHoldZ(
         (o.skin !== undefined ? skinHeight(o.skin) : tabHeight(o)),
     ]),
   )
-}
-
-/**
- * The waste as a facing of `region` sees it: one over the whole part frame with `facingHoldZ`, any
- * other as a pocket does.
- */
-export function facingWaste(
-  port: Region2dPort,
-  region: Region,
-  waste: FrameWaste | undefined,
-): FrameWaste | undefined {
-  if (waste === undefined || waste.holdZ === waste.facingHoldZ) return waste
-  const uncovered = port.difference(faceRectangle(waste.face), region)
-  return uncovered.mapOr(false, (r) => regionArea(r) < AREA_EPS)
-    ? { ...waste, holdZ: waste.facingHoldZ }
-    : waste
 }
 
 /**
@@ -176,6 +169,71 @@ export const slotFrameOf = (
   asked: { readonly waste: boolean },
 ): SlotFrame | undefined =>
   waste !== undefined && asked.waste ? { face: waste.face, others: waste.others } : undefined
+
+/** Why a facing stays closed at the part frame. */
+export interface FacingClosed {
+  readonly reason:
+    /** The profile is cut before the facing, or not in the plan. */
+    | 'order'
+    /** The facing reaches what holds the part. */
+    | 'depth'
+    /** It covers only a part of the frame, over tabs or a skin of the opposite face. */
+    | 'region'
+    /** The part is held from a side face or a plane. */
+    | 'otherFace'
+    /** Earlier runs cut there, where is not known. */
+    | 'earlier'
+  /** The profile whose tabs or skin do it (with `depth`: where it is on another face). */
+  readonly profile?: string
+}
+
+/**
+ * DF998: where a facing of `region` down to `lowest` runs its overshoot past the part frame. A cut
+ * on this face closes over tabs or a skin of the opposite one, but not a facing over the whole
+ * frame that the plan cuts before their profile (`cutAfter`: the profiles cut later): the profile
+ * then counts their thickness from the faced bottom (`tabLifts`).
+ * Doc: docs/plans/proposal-stock-and-part.md#a-facing-and-the-hold-of-the-other-face-df998
+ */
+export function facingOpening(
+  port: Region2dPort,
+  region: Region,
+  waste: FrameWaste | undefined,
+  stock: StockGeometry,
+  lowest: number,
+  band: MaterialBand | undefined,
+  cutAfter: readonly string[],
+): { readonly face: FaceRect; readonly waste: boolean; readonly closed?: FacingClosed } {
+  const open = { face: stock, waste: false }
+  if (waste === undefined) return open
+  const closed = facingClosed(port, region, waste, lowest, band, cutAfter)
+  if (closed !== undefined) return { ...open, closed }
+  return openFaceFor(port, region, { face: waste.face, waste: true }, stock)
+}
+
+function facingClosed(
+  port: Region2dPort,
+  region: Region,
+  waste: FrameWaste,
+  lowest: number,
+  band: MaterialBand | undefined,
+  cutAfter: readonly string[],
+): FacingClosed | undefined {
+  const { elsewhere, ownZ } = waste
+  const side = elsewhere.find((h) => h.facingZ === undefined)
+  if (side !== undefined) return { reason: 'otherFace', profile: side.id }
+  if (elsewhere.length > 0) {
+    const whole = port
+      .difference(faceRectangle(waste.face), region)
+      .mapOr(false, (r) => regionArea(r) < AREA_EPS)
+    if (!whole) return { reason: 'region', profile: elsewhere[0]!.id }
+    const first = elsewhere.find((h) => !cutAfter.includes(h.id))
+    if (first !== undefined) return { reason: 'order', profile: first.id }
+    const reached = elsewhere.find((h) => lowest <= h.facingZ! + LEVEL_EPS)
+    if (reached !== undefined) return { reason: 'depth', profile: reached.id }
+  }
+  if (band?.airDown === true || ownZ === Infinity) return { reason: 'earlier' }
+  return lowest <= ownZ + LEVEL_EPS ? { reason: 'depth' } : undefined
+}
 
 /** The band of a cut opened into the waste: the waste stands at the stock face (no `top`). */
 export function wasteBand(band: MaterialBand): MaterialBand {

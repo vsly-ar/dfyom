@@ -557,6 +557,11 @@ export type FacingInput = GeneratorInput<FacingOperation, FacingStrategy> & {
    * stock face. Doc: docs/plans/proposal-stock-and-part.md#implementation-pf3
    */
   readonly part?: { readonly at: Vec2; readonly length: number; readonly width: number }
+  /**
+   * DF998: on a framed part, but its sides stay closed: no rows off the stock past the waste
+   * beside it (`reaching`, keep-out.ts).
+   */
+  readonly framedClosed?: boolean
 }
 export type PocketInput = GeneratorInput<PocketOperation, PocketStrategy>
 export type DrillingInput = GeneratorInput<DrillingOperation, DrillingStrategy, DrillCuttingParams>
