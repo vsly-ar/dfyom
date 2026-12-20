@@ -4,7 +4,13 @@
  * Doc: docs/modes/plan-v0.1.md#profile-with-tabs and #toolpath-generators-task-210
  */
 import { contourParam, offsetContour, perimeter } from '../geometry/contour'
-import { EPSILON, type AnalyticContour as Contour, type Vec2, type Vec3 } from '../geometry/model'
+import {
+  EPSILON,
+  tabHeight,
+  type AnalyticContour as Contour,
+  type Vec2,
+  type Vec3,
+} from '../geometry/model'
 import { slotCoversOpening } from '../geometry/operations'
 import { analyticTabCentres } from '../geometry/tab-hold'
 import { Err, Ok, type AppResult } from '../../shared/result'
@@ -80,7 +86,7 @@ export function generateProfile(input: ProfileInput, steps: Steps = noSteps): Ap
     )
   if (op.tabs.count > 0) {
     issues.positive('operation.tabs.width', op.tabs.width)
-    if (!(op.tabs.thickness > 0 && op.tabs.thickness < T))
+    if (!(op.tabs.thickness > 0 && tabHeight(op) < T))
       issues.rule(
         'invariant',
         'operation.tabs.thickness',
@@ -118,7 +124,7 @@ export function generateProfile(input: ProfileInput, steps: Steps = noSteps): Ap
         .withContext('generateProfile', { planOperationId: input.planOperationId }),
     )
   const bands = bandsResult.unwrap()
-  const tabTop = -T + op.tabs.thickness
+  const tabTop = -T + tabHeight(op)
   const hits = (p: Vec2) => diskHitsBands(p, R, bands)
   const lift = (pieces: Seg3[]): Seg3[] =>
     bands.length === 0 ? pieces : liftOverTabs(pieces, hits, tabTop, Math.min(R / 4, 0.5))

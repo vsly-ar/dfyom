@@ -160,7 +160,7 @@ No new tool (the `tools/list` size budget, [llm-api.md](../architecture/llm-api.
 Where the implementation settles or differs from the proposal above:
 
 - **Machine field:** `probe.plateSize` is the flat optional length `probePlateSize` on the machine (Library, Z height group, "Touch plate size"), like the other machine fields.
-- **Flat surfaces:** the up face and the floors of facings, pockets and blind profiles of the setup's direction, cut with a **flat end mill** (facing and surfacing bits are flat end mills in the library). Through profiles have no floor. Cuts from the opposite direction lower a patch only where they reach through to this face (holes, openings, deep pockets); cuts from side directions are ignored.
+- **Flat surfaces:** the up face and the floors of facings, pockets and blind profiles of the setup's direction, cut with a **flat end mill** (facing and surfacing bits are flat end mills in the library). Through profiles have no floor. Cuts from the opposite direction lower a patch only where they reach through to this face (holes, openings, deep pockets); cuts from the sides take the strip of the face they cross ([below](#cuts-from-the-sides-df952)).
 - **Spot:** the best point of a grid in the WCS (1 mm, 1.27 mm = 0.05 in on inch machines) by its distance to the patch boundary; ties go to the one nearest the middle of the patch, then nearest the work zero. The clearance radius is max(tool radius, plate size / 2) + 1 mm; a patch that fits only tool radius + 1 mm gives the spot with `small`.
 - **Findings:** `plan.zRef` findings are listed by `plan.warning.list` and block the setup's export (`plan.check`, so `run.job.start` too). They do not block toolpath generation, and a stored `zRef` never makes a toolpath stale (it is out of the input hash). Their `params` carry `setupId`, `surface`, `fixSurface`, `fixAt` ("x,y") and `candidates` ("id x,y; …", up to five), as strings because finding params are flat.
 - **Data source:** `plan.warning.list` returns `zRefs`: per tool run its first operation, tool number, reference (surface, label, level, spot, patch area, `small`, `top`, `chosen`, rule) and the eligible candidates. `plan_get`'s summary and the inspector read it from there; `toolRuns[].zRef` has `{ surface, label, level, at, chosen }` in project units, `null` when the run has no reference.
@@ -177,6 +177,18 @@ Where the implementation settles or differs from the proposal above:
 - **Which run the viewport shows:** the run whose tool-change row is hovered or focused, or whose "Z from" is hovered; else the selected plan operation's run; else, with a setup selected, the setup's first run; nothing with no selection. One run at a time, so the spot to drag is never ambiguous.
 - **Spot drag:** the spot moves on the surface's plane under the pointer, snapped to the spot grid (1 mm, 1.27 mm on inch machines) and kept in the eroded patch (the nearest allowed grid point when the pointer leaves it); releasing commits one `plan.operation.update { zRef: { surface?, at } }` (the chosen surface kept, the default surface's spot alone otherwise), one undo step; `Escape` cancels; read-only plans do not drag. The keyboard way is the operation inspector's X and Y.
 - **Operation inspector:** the first operation of a tool run shows "Z from" (the same menu as the tool-change row) and the touch-off spot's X and Y in its Tool group; entering one commits `{ zRef: { surface?, at } }` with the other kept, and a moved spot offers "Use default spot". Choosing a surface in the menu resets its spot to that surface's default. Other operations of the run show nothing (their run's reference is set on its first operation).
+
+## Cuts from the sides (DF952)
+
+An outline cut from the top whose slot runs off the stock takes the stock's side there: a later Front setup finds no raw front face where the slot passed. The flat patches therefore count the cuts of **every** direction, in machining order:
+
+- **What a cut from a side takes:** seen from the cut's own face a surface is a line. Where the cut's region covers the 0.02 mm of material just under that line, it takes the surface from the cut's face down to its floor (a through cut: the whole height). The strip is a rectangle; the rest of the surface stays, and the touch-off spot and the drawn patch follow it. Cut floors lose what crosses them in the same way.
+- **Not counted:** a cut on a user plane (tilted) and a cut whose region is not known leave the surfaces they cross as they are, so no spot is refused on a guess.
+- **Nothing left:** the run has the error `none`; when earlier setups took the whole up face and no floor is left, the message names the operations and says to machine this setup before them.
+- **Loose offcuts are not known:** a spot may still lie on the waste beside an outline that an earlier setup cut free. `plan.cutoutBeforeSetup` warns about that order.
+- **The setup's X/Y zero** reads the same state of the stock's sides: [`zeroCutAway`](alignment.md#validity-already-cut-and-reachable).
+
+Code: `FlatPatches.crossed` and `stockFace` in [`flat-patch.ts`](../../src/core/geometry/flat-patch.ts), [`zero-cut-away.ts`](../../src/core/plan/zero-cut-away.ts). Tests: `src/core/plan/zero-cut-away.test.ts`, `src/core/geometry/flat-patch.test.ts`.
 
 ## Bridged touch-off (DF670)
 

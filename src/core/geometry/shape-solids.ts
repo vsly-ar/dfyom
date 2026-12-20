@@ -18,6 +18,7 @@ import {
 } from './local-solids'
 import {
   OVERSHOOT,
+  tabHeight,
   type OperationGeometry,
   type StockGeometry,
   type Vec2,
@@ -438,9 +439,9 @@ function shapeTab(
     const k = hits.length === 1 || dist(start) <= dist(end) ? hits[0]! : hits[1]!
     return ends[k]!
   }
-  // tabs stand on the material left under the slot (`throughDepth`, DF50)
-  const floor = -(op.throughDepth ?? T)
-  const tabTop = floor + op.tabs.thickness
+  // tabs stand on the material left under the slot (`throughDepth`, DF50; `tabs.lift`, DF953)
+  const tabTop = -(op.throughDepth ?? T) + tabHeight(op)
+  const floor = tabTop - op.tabs.thickness
   const band = prism(
     bandRegion.unwrap(),
     'shrink',

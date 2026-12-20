@@ -37,6 +37,8 @@ export function tipRoomsOf(
   input: PartGeometryInput,
   before: (a: { readonly id: string }, b: { readonly id: string }) => boolean,
   port?: Region2dPort,
+  /** DF953: the tabs' lifts by profile (`planTabLifts`): the air ends at their tops. */
+  lifts: ReadonlyMap<string, number> = new Map(),
 ): TipRooms {
   const ops = part.operations
   const out = new Map<string, TipRoom>()
@@ -49,7 +51,7 @@ export function tipRoomsOf(
     const edge = ops.find((o) => o.id === op.edgeOf)
     if (!stockEdge && (edge === undefined || !before({ id: edge.id }, g))) continue
     table ??= SurfaceTable.of(ops, stock, part.planes)
-    const room = tipRoom(g, op, edge, materialBelow(table, op.on, stock), port)
+    const room = tipRoom(g, op, edge, materialBelow(table, op.on, stock), port, lifts)
     if (room !== undefined) out.set(g.id, room)
   }
   return out
@@ -70,6 +72,7 @@ function tipRoom(
   edge: Operation | undefined,
   below: number,
   port: Region2dPort | undefined,
+  lifts: ReadonlyMap<string, number>,
 ): TipRoom | undefined {
   // a through cut's air ends at its tabs' tops (or its onion skin) and at the through limit
   const held =
@@ -77,7 +80,7 @@ function tipRoom(
       ? edge.skin !== undefined
         ? edge.skin.thickness.canonical
         : hasTabs(edge)
-          ? edge.tabs.thickness.canonical
+          ? edge.tabs.thickness.canonical + (lifts.get(edge.id) ?? 0)
           : 0
       : 0
   const through = Math.min(g.tipLimit ?? Infinity, below) - held

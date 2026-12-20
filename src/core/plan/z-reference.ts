@@ -6,7 +6,7 @@
  * the `plan.zRef` findings. Derived on every call (memoized per loaded plan), never stored.
  * Doc: docs/modes/z-reference.md
  */
-import { localStock, STOCK_FACE, type Direction } from '../geometry/face'
+import { DIRECTIONS, localStock, STOCK_FACE, type Direction } from '../geometry/face'
 import type { Region2dPort } from '../geometry/2d/port'
 import { portMemo } from '../geometry/2d/traps'
 import {
@@ -50,6 +50,7 @@ import { asCutRemovals } from './as-cut'
 import { cutTest } from './cut'
 import { tileClipOf, tileDeferred } from './tiling'
 import type { TileDTO } from './tiling.dto'
+import { takenByText, zeroCutAway } from './zero-cut-away'
 
 /** Touch-off clearance past the tool or plate (mm). */
 export const SPOT_MARGIN = 1
@@ -155,7 +156,13 @@ export interface ZRefOutline {
 }
 
 // per plan and port; DF631: never a value made through a 2D-library trap
-const memo = portMemo<LoadedPlan, readonly ToolRunZRef[]>()
+const memo = portMemo<LoadedPlan, PlanReferences>()
+
+interface PlanReferences {
+  readonly runs: readonly ToolRunZRef[]
+  /** DF952: the setups whose work zero an earlier setup cut away (`zeroCutAway`). */
+  readonly zeros: readonly PlanWarning[]
+}
 
 /**
  * The Z reference of every tool run of the plan, in machining order. Needs the 2D port (flat
@@ -163,7 +170,16 @@ const memo = portMemo<LoadedPlan, readonly ToolRunZRef[]>()
  */
 export function planZReferences(plan: LoadedPlan, port?: Region2dPort): readonly ToolRunZRef[] {
   if (port === undefined) return []
-  return memo(plan, port, () => compute(plan, port))
+  return memo(plan, port, () => compute(plan, port)).runs
+}
+
+/**
+ * DF952: the `plan.alignment` warnings `zeroCutAway`. They come from here, not from
+ * `alignmentFindings`: the stock's sides at a setup's start are the patches of the Z references.
+ * Doc: docs/modes/alignment.md#validity-already-cut-and-reachable
+ */
+export function zeroCutAwayFindings(plan: LoadedPlan, port?: Region2dPort): readonly PlanWarning[] {
+  return port === undefined ? [] : memo(plan, port, () => compute(plan, port)).zeros
 }
 
 /** The `plan.zRef` findings of every tool run, plus `inert` for stored choices off a run start. */
@@ -213,16 +229,13 @@ export function storedSurfaceId(plan: LoadedPlan, surface: string): string {
   return floors.length === 1 && ids.length === 1 ? `${floors[0]!}.floor` : surface
 }
 
-function compute(plan: LoadedPlan, port: Region2dPort): ToolRunZRef[] {
+function compute(plan: LoadedPlan, port: Region2dPort): PlanReferences {
   const input = toGeometryInput(plan.part, plan.stock, port)
-  if (input.isErr()) return []
+  if (input.isErr()) return { runs: [], zeros: [] }
   const { operations, stock } = input.unwrap()
   const byId = new Map<string, OperationGeometry>(operations.map((g) => [g.id, g]))
-  const patches = new FlatPatches(
-    stock,
-    port,
-    plan.setups.map((s) => setupDirection(s)),
-  )
+  // all six faces: a setup's zero stands on the sides of the face it has up (DF952)
+  const patches = new FlatPatches(stock, port, DIRECTIONS)
   const grid = plan.machine.mapOr(GRID_MM, (m) => (m.programUnits === 'in' ? GRID_IN : GRID_MM))
   const plate = plan.machine.mapOr(0, (m) => m.probePlateSize.mapOr(0, (q) => q.canonical))
   // DF670: a plate (Z or corner plate, the default probe) lies across small cuts; a bit or a 3D
@@ -244,6 +257,7 @@ function compute(plan: LoadedPlan, port: Region2dPort): ToolRunZRef[] {
   // DF151: cut-offs so far whose kept side no one-sided chamfer names
   const cutOffs: CutOffSoFar[] = []
   const out: ToolRunZRef[] = []
+  const zeros: PlanWarning[] = []
   for (const setup of plan.setups) {
     const direction = setupDirection(setup)
     const zero = setupZero(plan, setup, port)
@@ -263,12 +277,23 @@ function compute(plan: LoadedPlan, port: Region2dPort): ToolRunZRef[] {
     const numbers = new Map<string, number>()
     const runs = toolRuns(setup.operations, isCut)
     const starts = new Map(runs.map((r, i) => [r.start, i]))
+    // DF952: what took the whole up face before this setup
+    let faceTakenBy: readonly string[] | undefined
     setup.operations.forEach((op, i) => {
       for (const r of removals)
         if (r.index === index) {
           patches.apply(r.geometry, false)
           afterCut = true
         }
+      if (i === 0) {
+        if (patches.of(direction).every((s) => s.owner !== undefined))
+          faceTakenBy = patches.stockFace(direction)?.takenBy
+        // a setup whose operations are all cut already is not zeroed again (DF135)
+        if (!setup.operations.every(isCut)) {
+          const f = zeroCutAway(plan, setup, stock, patches, port)
+          if (f !== undefined) zeros.push(f)
+        }
+      }
       const run = starts.get(i)
       if (run !== undefined) {
         const tool = op.tool === undefined ? undefined : plan.tools.get(op.tool)
@@ -292,6 +317,8 @@ function compute(plan: LoadedPlan, port: Region2dPort): ToolRunZRef[] {
             grid,
             frame,
             surfaces: inBand(port, patches.of(direction), band),
+            setupName: setup.name,
+            faceTakenBy,
             cutBy,
             index,
             byId,
@@ -356,7 +383,7 @@ function compute(plan: LoadedPlan, port: Region2dPort): ToolRunZRef[] {
       index++
     })
   }
-  return out
+  return { runs: out, zeros }
 }
 
 interface RunInput {
@@ -374,6 +401,9 @@ interface RunInput {
   readonly grid: number
   readonly frame: SpotFrame
   readonly surfaces: readonly FlatSurface[]
+  readonly setupName: string
+  /** The operations that cut the whole up face away before the setup (DF952). */
+  readonly faceTakenBy: readonly string[] | undefined
   readonly cutBy: ReadonlyMap<string, { op: PlanOperationDTO; index: number; flat: boolean }>
   readonly index: number
   readonly byId: ReadonlyMap<string, OperationGeometry>
@@ -651,7 +681,9 @@ function runReference(r: RunInput): ToolRunZRef {
     finding(
       'error',
       'none',
-      `no flat, upward surface is left for ${toolName} to touch off Z on: choose one`,
+      r.surfaces.length === 0 && r.faceTakenBy !== undefined && r.faceTakenBy.length > 0
+        ? `nothing is left for ${toolName} to touch off Z on: ${takenByText(plan, r.faceTakenBy)} cut the ${DIRECTION_LABEL[r.direction]} face away in an earlier setup; machine ${r.setupName} before it`
+        : `no flat, upward surface is left for ${toolName} to touch off Z on: choose one`,
     )
   if (zRef !== undefined && !zRef.chosen && zRef.rule === 'largest')
     finding(

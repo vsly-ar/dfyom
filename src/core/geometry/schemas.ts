@@ -173,6 +173,7 @@ export const ProfileGeometrySchema = z.object({
     count: z.number(),
     width: z.number(),
     thickness: z.number(),
+    lift: z.number().exactOptional(),
     positions: z.array(z.number()).readonly().exactOptional(),
   }),
   // a field missing here is dropped on the way to the worker (DF710): the part would lose its skin
