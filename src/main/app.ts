@@ -80,7 +80,7 @@ import { createNodeWorkerPool } from './workers/node'
 // for the packaged smoke test (docs/conventions/packaging.md#smoke-test).
 const hideWindows = process.env['DFYOM_HIDE_WINDOWS'] === '1'
 if (hideWindows && process.platform === 'darwin') app.setActivationPolicy('accessory')
-// Hidden test runs are silent too: no probe beeps (probe-beep.ts) or other page audio from the app under test.
+// Hidden test runs are silent too: no probe tone (probe-beep.ts) or other page audio from the app under test.
 if (hideWindows) app.commandLine.appendSwitch('mute-audio')
 // DFYOM_SWIFTSHADER=1 (the e2e fixture sets it on CI): SwiftShader is the GPU, so a machine without
 // one still composites on the GPU path. Without a GPU, Chromium composites in software, and an

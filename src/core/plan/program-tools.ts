@@ -11,25 +11,47 @@ import type { Tool } from '../library/tool'
 import { cutTest } from './cut'
 import { focusCountsFrom, laserOnly, zeroToolOf } from './laser-marks'
 import { machiningDTO } from './passes/roughing'
-import { sectionOperations } from './passes/sections'
+import { machiningSections, type MachiningSection } from './passes/sections'
 import type { LoadedPlan } from './plan'
-import type { PlanDTO, SetupDTO } from './plan.dto'
+import type { PlanDTO, PlanOperationDTO, SetupDTO } from './plan.dto'
 import { toolStickout } from './stickout'
-import { toolRuns } from './tool-runs'
+import { toolRuns, type ToolRun } from './tool-runs'
+
+/** A plan operation where the program cuts it: whole, or one section of its passes (PW7). */
+export type ProgramStep = PlanOperationDTO & { readonly section: MachiningSection }
+
+/** A setup as it is machined, and its program's tool runs (DF979). */
+export interface SetupProgram {
+  /** The plan as machined (`machiningDTO`): its own-tool passes are operations. */
+  readonly plan: PlanDTO
+  readonly setup: SetupDTO
+  readonly runs: readonly ToolRun<ProgramStep>[]
+}
+
+/**
+ * The tool runs of setup `setupId`'s program: own-tool passes are steps of their own
+ * (`ownerPlanOperation` names the operation they belong to), in the pass order. Already-cut
+ * operations and the laser's are in none. Undefined for an unknown setup.
+ * Doc: docs/modes/plan-v0.4.md#tool-changes-per-setup-hardening-df66
+ */
+export function setupProgram(plan: PlanDTO, setupId: string): SetupProgram | undefined {
+  const view = machiningDTO(plan)
+  const setup = view.setups.find((s) => s.id === setupId)
+  if (setup === undefined) return undefined
+  const byId = new Map(setup.operations.map((o) => [o.id, o]))
+  const steps = machiningSections(setup).flatMap((section): ProgramStep[] => {
+    const op = byId.get(section.planOperationId)
+    return op === undefined ? [] : [{ ...op, section }]
+  })
+  return { plan: view, setup, runs: toolRuns(steps, cutTest(view.design.part)) }
+}
 
 /**
  * The tool copies setup `setupId` mills with, one entry per tool run: a tool that comes back after
- * another is named again. Already-cut operations and the laser's have none (a setup that mills
- * nothing: `setupTools`).
+ * another is named again (a setup that mills nothing: `setupTools`).
  */
-export function programToolRuns(plan: PlanDTO, setupId: string): string[] {
-  const view = machiningDTO(plan)
-  const setup = view.setups.find((s) => s.id === setupId)
-  if (setup === undefined) return []
-  return toolRuns(sectionOperations(setup), cutTest(view.design.part)).flatMap((r) =>
-    r.tool === undefined ? [] : [r.tool],
-  )
-}
+export const programToolRuns = (plan: PlanDTO, setupId: string): string[] =>
+  (setupProgram(plan, setupId)?.runs ?? []).flatMap((r) => (r.tool === undefined ? [] : [r.tool]))
 
 /** The same, each tool copy once at its first use: its number in the program is its place + 1. */
 export const programToolOrder = (plan: PlanDTO, setupId: string): string[] => [

@@ -977,3 +977,20 @@ describe('resumed on the virtual machine', () => {
     await equivalence(program, [inside], 'inside the helix')
   })
 })
+
+// docs/modes/z-reference.md#the-place-on-the-stock-top-df978
+it('a start inside a tool run waits with a place that run has left uncut (DF978)', () => {
+  const last = testPart.toolChanges!.at(-1)!
+  const again = { at: [90, 5] as const, uncut: true as const }
+  const program: SenderProgram = {
+    ...testPart,
+    toolChanges: testPart.toolChanges!.map((c) =>
+      c === last ? { ...c, place: { at: [10, 5] as const, again } } : c,
+    ),
+  }
+  const line = resumePoints(scanProgram(program.lines)).findLast(
+    (p) => p.line > last.line + 3,
+  )!.line
+  const r = expectOk(resumeProgram(program, line, OPTS_FILE))
+  expect(r.program.toolChanges![0]!.place).toEqual(again)
+})

@@ -4,7 +4,15 @@ import { describe, expect, it } from 'vitest'
 import { expectErrCode, expectOk } from '../../../shared/testing/result'
 import { clockTimers, VirtualClock } from '../clock'
 import { settle } from './emulator.fixture'
-import { GrblSender, preflight, REALTIME, rxBufferBytes, type RunSummary } from './sender'
+import {
+  GrblSender,
+  preflight,
+  REALTIME,
+  rxBufferBytes,
+  toolChangeOnLine,
+  withPlace,
+  type RunSummary,
+} from './sender'
 import {
   answerHandshake,
   connected,
@@ -313,6 +321,54 @@ describe('tool changes and pauses', () => {
     await drive(r.clock, r.sender.freshStatus())
     expectOk(r.sender.continueProgram())
     expect(expectOk(await drive(r.clock, p))).toMatchObject({ toolChanges: 1 })
+  })
+
+  // docs/modes/z-reference.md#the-place-on-the-stock-top-df978
+  it('a plan says where on the stock top; a file without one claims no place', () => {
+    const lines = ['G20', marker, 'M0', ...tail]
+    const tc = toolChangeOnLine(lines, 2)!
+    expect(withPlace(tc, { lines }, 1)).toEqual({ n: 2, name: '3 mm flat' })
+    const faced = { label: 'Facing 1 floor', lower: 0.4 }
+    const place = { at: [50.8, 25.4] as const, uncut: true as const, faced }
+    const change = { line: 2, n: 2, name: '3 mm flat', pauses: true }
+    const toolChanges = [{ ...change, place: { ...place, again: { faced } } }]
+    // the spot in the program's units
+    expect(withPlace(tc, { lines, toolChanges }, 1)).toEqual({
+      n: 2,
+      name: '3 mm flat',
+      at: [50.8, 25.4],
+      spot: 'X2 Y1',
+      place,
+    })
+    // another surface in the program's own lines wins
+    const other = { ...tc, surface: 'Pocket 1 floor' }
+    expect(withPlace(other, { lines, toolChanges }, 1)).toBe(other)
+  })
+
+  it('the run waits with the place of its own tool change', async () => {
+    const r = await connected(machine())
+    const lines = [...head, 'M5', 'G0 Z5', marker, 'M0', ...tail]
+    const line = lines.indexOf(marker) + 1
+    const p = r.sender.run(
+      {
+        lines,
+        sections: [],
+        toolChanges: [
+          { line: 1, n: 2, name: 'x', pauses: false, place: { at: [1, 1] } },
+          { line, n: 2, name: 'x', pauses: true, place: { at: [50, 30], uncut: true } },
+        ],
+      },
+      { phase: (c) => r.phases.push(c) },
+    )
+    expect(await until(r.clock, () => r.sender.phase === 'toolChange')).toBe(true)
+    expect(r.phases.at(-1)?.toolChange).toMatchObject({
+      spot: 'X50 Y30',
+      at: [50, 30],
+      place: { at: [50, 30], uncut: true },
+    })
+    await drive(r.clock, r.sender.freshStatus())
+    expectOk(r.sender.continueProgram())
+    expectOk(await drive(r.clock, p))
   })
 
   // DF169: the lift to the tool-change position (docs/architecture/grbl.md#tool-change-position-hardening-df166)

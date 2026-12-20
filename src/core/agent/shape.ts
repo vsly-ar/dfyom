@@ -9,6 +9,7 @@
 import type { z } from 'zod'
 import { Err, fail, Ok, type AppResult } from '../../shared/result'
 import { Warnings } from '../design/commands'
+import { isLaserMark } from '../plan/aids'
 import type { AidDTO } from '../plan/alignment.dto'
 import { cutIds } from '../plan/cut'
 import { planOperationLabel, withoutOperationName } from '../plan/labels'
@@ -16,7 +17,7 @@ import type { PassDTO, PlanDTO } from '../plan/plan.dto'
 import { tileStep } from '../plan/tiling'
 import { drawnOperations } from '../plan/passes/laser'
 import { DECOR_TYPES } from '../plan/passes/model'
-import { decorPlanOperationId } from '../plan/passes/roughing'
+import { decorPlanOperationId, machiningDTO } from '../plan/passes/roughing'
 import type { TileDTO } from '../plan/tiling.dto'
 import type { ClassStats } from '../toolpath/model'
 import { addClassStats, NO_CLASS_STATS } from '../toolpath/stats'
@@ -399,10 +400,16 @@ export class ResultShaper {
     const length = (v: number) =>
       inch ? Math.round((v / 25.4) * 1e4) / 1e4 : Math.round(v * 1e3) / 1e3
     // DF135: operations whose design operations are already cut are not in the program
+    // DF979: the plan as machined, so a pass with its own tool is in the tool runs as in the program
+    const view =
+      isObj(design['part']) &&
+      ((plan['setups'] as Obj[]) ?? []).every((s) => Array.isArray(s['passes']))
+        ? (machiningDTO(plan as unknown as PlanDTO) as unknown as Obj)
+        : plan
     const cut: ReadonlySet<string> = isObj(design['part'])
-      ? cutIds(plan as unknown as PlanDTO)
+      ? cutIds(view as unknown as PlanDTO)
       : new Set()
-    const rawSetups = ((plan['setups'] as Obj[]) ?? []).map((s) => ({
+    const rawSetups = ((view['setups'] as Obj[]) ?? []).map((s) => ({
       operations: ((s['operations'] as Obj[]) ?? []).map((o) => ({
         id: o['id'] as string,
         tool: typeof o['tool'] === 'string' ? o['tool'] : undefined,
@@ -413,7 +420,7 @@ export class ResultShaper {
       ...(Array.isArray(s['passes']) ? { passes: s['passes'] as unknown as PassDTO[] } : {}),
     }))
     // LZ6: what the laser draws instead of cutting it is in no tool run either
-    const drawn = drawnOperations(rawSetups)
+    const drawn = drawnOperations((plan['setups'] as { passes?: PassDTO[] }[] | undefined) ?? [])
     const isCut = (o: { id: string }) => cut.has(o.id) || drawn.has(o.id)
     // DF90: the programmed clearance per setup (plan.get), when it differs from the setting
     const effective = Array.isArray(isObj(value) ? value['effectiveClearance'] : undefined)
@@ -548,6 +555,27 @@ export class ResultShaper {
           ...(own.length > 0 ? { findings: countBy(own) } : {}),
         }
       })
+      // DF979: the passes with a tool of their own, machined as operations of theirs
+      const secondsOf = new Map(operations.map((o) => [o.id, o.seconds]))
+      const machined = rawSetups[si]?.operations ?? []
+      for (const o of machined) {
+        if (secondsOf.has(o.id) || isCut(o) || isLaserMark(o)) continue
+        const tp = peek('plan.toolpath.get', { planId, planOperationId: o.id })
+        const stats = (
+          tp?.['toolpath'] as
+            { stats?: { estimatedSeconds?: number; byClass?: ClassStats } } | null | undefined
+        )?.stats
+        const current = tp?.['stale'] !== true
+        const seconds = stats?.estimatedSeconds ?? null
+        secondsOf.set(o.id, seconds)
+        if (current && stats?.byClass !== undefined) classesOfOp.set(o.id, stats.byClass)
+        if (seconds === null || !current) setupSeconds = null
+        else if (setupSeconds !== null) setupSeconds += seconds
+        const reachOf = isObj(tp?.['overreach']) ? (tp['overreach'] as Record<Side, number>) : null
+        if (reachOf === null || !current) reach = null
+        else if (reach !== null)
+          for (const k of SIDES) reach[k] = Math.max(reach[k], reachOf[k] ?? 0)
+      }
       // DF64: the setup's time is the linked program's (the toolpaths' own stats are at clearance)
       const saved = linksOf.get(s['id'] as string)?.['savedSeconds']
       if (setupSeconds !== null && typeof saved === 'number')
@@ -558,12 +586,11 @@ export class ResultShaper {
       if (setupSeconds === null) planSeconds = null
       else if (planSeconds !== null) planSeconds += setupSeconds
       // DF66: the tool runs and the tool changes the operator makes (setup start included)
-      const secondsOf = new Map(operations.map((o) => [o.id, o.seconds]))
-      const indexOf = new Map(operations.map((o, i) => [o.id, i]))
+      const indexOf = new Map(machined.map((o, i) => [o.id, i]))
       const linkRows = rowsOf.get(s['id'] as string)
       const lowered = linkRows?.lowered ?? []
       let setupClasses: ClassStats | null = NO_CLASS_STATS
-      const toolRunList = toolRuns(rawSetups[si]?.operations ?? [], isCut).map((r) => {
+      const toolRunList = toolRuns(machined, isCut).map((r) => {
         let seconds: number | null = 0
         for (const o of r.operations) {
           const t = secondsOf.get(o.id) ?? null

@@ -4,7 +4,8 @@
 // the jog overlay, and the Shift-then-Ctrl/Cmd jog abort.
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
-import { connectAndHome, renderRun } from '../modes/run/run-mode.fixture'
+import { runStoreOf } from '../modes/run/run-store'
+import { connectAndHome, renderRun, touchProbe } from '../modes/run/run-mode.fixture'
 
 const settle = () => act(() => new Promise((r) => setTimeout(r, 30)))
 
@@ -88,6 +89,80 @@ describe('app hotkeys (DF677)', () => {
     const confirm = await screen.findByRole('alertdialog', { name: 'Probe Z?' })
     expect(within(confirm).getByRole('button', { name: 'Probe' })).toBeDisabled()
     expect(t.callsOf('run.machine.probeZ')).toEqual([])
+  })
+
+  // DF980: the dialog's own Probe Z is pressed, behind the same fresh touch (DF168) as a click
+  it('Alt+P at a tool change: names the missing touch, then probes once per touch', async () => {
+    const t = await renderRun({ plate: '10' })
+    await connectAndHome(t)
+    t.machine.push({
+      state: 'Idle',
+      ...t.machine.job('toolChange', { toolChange: { n: 2, name: 'Drill 6' } }),
+    })
+    const dialog = await screen.findByRole('dialog', { name: 'Tool change 2' })
+    const probes = () => t.callsOf('run.machine.probeZ')
+    const notice = () => t.shell.ui.getState().hotkeyNotice?.text
+    await t.user.keyboard('{Alt>}p{/Alt}')
+    expect(notice()).toBe('Touch the plate to the bit: Probe waits until it sees the touch.')
+    // still touching: not yet either
+    t.machine.push({ pins: 'P' })
+    await t.user.keyboard('{Alt>}p{/Alt}')
+    expect(notice()).toBe('Touching: now let go and put the plate under the bit.')
+    expect(probes()).toEqual([])
+    t.machine.push({ pins: '' })
+    const probe = within(dialog).getByRole('button', { name: 'Probe Z' })
+    await waitFor(() => expect(probe).toBeEnabled())
+    // a held key's repeats never probe
+    fireEvent.keyDown(dialog, { key: 'p', code: 'KeyP', altKey: true, repeat: true })
+    expect(probes()).toEqual([])
+    await t.user.keyboard('{Alt>}p{/Alt}')
+    expect(probes()).toEqual([{ plateThickness: 10 }])
+    // the touch is used up: the repeats and a second press wait for a new one
+    fireEvent.keyDown(dialog, { key: 'p', code: 'KeyP', altKey: true, repeat: true })
+    await t.user.keyboard('{Alt>}p{/Alt}')
+    expect(probes()).toHaveLength(1)
+  })
+
+  it('Alt+P with the tool setter’s shared touch and a 3D probe: names the touch, then the tick', async () => {
+    const t = await renderRun({
+      plate: '10',
+      toolSetter: { x: '-700', y: '-20' },
+      carriage3d: true,
+    })
+    await connectAndHome(t)
+    t.machine.push({
+      state: 'Idle',
+      mpos: [-100, -100, -1],
+      ...t.machine.job('toolChange', { toolChange: { n: 2, name: 'Drill 6' } }),
+    })
+    const dialog = await screen.findByRole('dialog', { name: 'Tool change 2' })
+    const notice = () => t.shell.ui.getState().hotkeyNotice?.text
+    await t.user.keyboard('{Alt>}p{/Alt}')
+    expect(notice()).toBe('Touch the plate to the bit: Probe waits until it sees the touch.')
+    touchProbe(t)
+    await within(dialog).findByText(/may hang below the bit/)
+    await t.user.keyboard('{Alt>}p{/Alt}')
+    expect(notice()).toMatch(/may hang below the bit/)
+    expect(t.callsOf('run.machine.probeZ')).toEqual([])
+    await t.user.click(
+      within(dialog).getByRole('checkbox', { name: '3D probe retracted or removed' }),
+    )
+    await t.user.keyboard('{Alt>}p{/Alt}')
+    expect(t.callsOf('run.machine.probeZ')).toEqual([{ plateThickness: 10 }])
+  })
+
+  it('Alt+P at a setup change: presses its Probe Z after the touch', async () => {
+    const t = await renderRun({ plate: '10' })
+    await connectAndHome(t)
+    const plan = t.plan()
+    act(() => runStoreOf(t.bridge).getState().openSetupChange(plan.id, plan.setups[0]!.id))
+    await screen.findByRole('dialog', { name: /^Setup change: setup 1/ })
+    await t.user.keyboard('{Alt>}p{/Alt}')
+    expect(t.callsOf('run.machine.probeZ')).toEqual([])
+    expect(t.shell.ui.getState().hotkeyNotice?.text).toMatch(/^Touch the plate to the bit/)
+    touchProbe(t)
+    await t.user.keyboard('{Alt>}p{/Alt}')
+    expect(t.callsOf('run.machine.probeZ')).toEqual([{ plateThickness: 10 }])
   })
 
   it('Ctrl+J: the jog overlay over Design, jogs with its focus inside; again closes it', async () => {

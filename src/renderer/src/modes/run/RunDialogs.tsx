@@ -13,7 +13,7 @@ import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { FINDING_TITLES, findingText, findingTitle, planMessages } from '../../messages/plan'
 import type { PlanWarning } from '../../../../core/plan/checks'
-import { runMessages, runTip } from '../../messages/run'
+import { runMessages, runTip, topName, topPlaceText } from '../../messages/run'
 import { stickoutMessages, stickoutValue } from '../../messages/stickout'
 import {
   Icon,
@@ -35,9 +35,17 @@ import type { Interruption } from '../../../../core/run/interruption'
 import type { RunStatus } from '../../../../core/run/service'
 import { reasonText } from './RecoveryPanel'
 import { JogPad, useJogControls } from './JogPad'
-import { activeJob, formatLength, runGates, surfaceName, withMinus } from './machine-state'
+import {
+  activeJob,
+  formatLength,
+  runGates,
+  surfaceName,
+  topPlace,
+  withMinus,
+} from './machine-state'
 import {
   canResume,
+  pointAt,
   manualSpindle,
   planRunInfo,
   resumeChanges,
@@ -248,8 +256,9 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
   // resume mode (M5): the setup's operation starts, the stopped one preselected
   const points = plan !== undefined && resumeFrom !== undefined ? resumePoints(plan, setupId) : []
   const resume = points.length > 0
-  const stoppedIn = status.lastRun?.passId ?? status.lastRun?.planOperationId
-  const from = points.find((x) => x.from === resumeFrom) ?? points[0]
+  const stoppedIn = pointAt(points, status.lastRun?.passId ?? status.lastRun?.planOperationId)
+  const asked = pointAt(points, resumeFrom)
+  const from = asked ?? points[0]
   // DF85: the plan may have been edited (back to Settled design, fixed, finalized) since the stop
   const changes = useMemo(
     () => (resume && plan !== undefined ? resumeChanges(status.lastRun, plan, setupId) : undefined),
@@ -260,7 +269,7 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
   const mapping = resume
     ? resumeMapping(from, startProgram?.points, {
         changed: changes?.changed === true,
-        stopGone: changes?.removed === true && !points.some((x) => x.from === resumeFrom),
+        stopGone: changes?.removed === true && asked === undefined,
       })
     : undefined
   const settingsCheck = useRun((s) => s.settingsCheck)
@@ -467,7 +476,7 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
                     : m.resumePointLaser(x.label, x.laser)
                 return {
                   value: x.from,
-                  label: x.from === stoppedIn ? m.stoppedHere(label) : label,
+                  label: x === stoppedIn ? m.stoppedHere(label) : label,
                 }
               })}
               // DF248: nothing maps to a stop in a removed operation: no start until one is chosen
@@ -1083,7 +1092,15 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
           <StepCards
             label={m.steps}
             cards={m
-              .cards(tc.name, tc.surface, tc.spot, raisedTo, setterCard, air)
+              .cards(
+                tc.name,
+                tc.surface,
+                tc.spot,
+                raisedTo,
+                setterCard,
+                air,
+                tc.place === undefined ? undefined : topPlace(tc.place, units),
+              )
               .map((c) =>
                 c.tool === true && tc.stickout !== undefined
                   ? { ...c, extra: <ToolStickout tc={tc} units={units} /> }
@@ -1186,7 +1203,16 @@ function ChangeZero({
   const setter = useToolSetter(doc)
   // hardening DF172: with a 3D probe on the carriage the shared touch asks it retracted
   const touch = useProbeTouch(useRetractAsk(doc))
-  const surface = tc.surface === undefined ? undefined : surfaceName(tc.surface)
+  const top = tc.place === undefined ? undefined : topPlace(tc.place, units)
+  const surface =
+    tc.surface === undefined
+      ? top === undefined
+        ? undefined
+        : topName(top)
+      : surfaceName(tc.surface)
+  // DF978: the plate goes on the named spot, not on the faced surface beside it
+  const plateOn =
+    tc.surface !== undefined || top === undefined ? surface : topPlaceText(top, tc.spot)
   return (
     <div className={styles['changeZero']}>
       {setter === undefined ? null : (
@@ -1214,7 +1240,7 @@ function ChangeZero({
         busy={probing}
         hint={false}
         inline
-        {...(surface === undefined ? {} : { surface })}
+        {...(plateOn === undefined ? {} : { surface: plateOn })}
         {...(setter === undefined ? {} : { touch })}
         onProbe={onProbe}
       />

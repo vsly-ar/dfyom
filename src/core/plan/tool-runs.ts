@@ -71,21 +71,23 @@ function machined<T extends WithTool>(setup: Setups<T>[number] | undefined): rea
 
 /**
  * The tool that stays in the spindle into setup `index` from the setup before, if its first
- * (already-cut operations are not in the program, DF135).
+ * in machining order (already-cut operations are not in the program, DF135).
  */
 export function carriedTool<T extends WithTool>(
   setups: Setups<T>,
   index: number,
   isCut: IsCut<T> = NONE_CUT,
 ): string | undefined {
-  const uncut = (i: number) =>
-    (setups[i]?.operations ?? []).filter((o) => !isCut(o) && !isLaserMark(o))
+  const uncut = (i: number) => machined(setups[i]).filter((o) => !isCut(o) && !isLaserMark(o))
   const first = uncut(index)[0]?.tool
   const before = index > 0 ? uncut(index - 1).at(-1)?.tool : undefined
   return first !== undefined && first === before ? first : undefined
 }
 
-/** Tool changes of setup `index`: one per run, less the start when the tool is carried over. */
+/**
+ * Tool changes of setup `index`: one per run, less the start when the tool is carried over.
+ * `setups`: the plan's as machined (`machiningDTO`), so an own-tool pass counts its change (DF979).
+ */
 export function setupToolChanges<T extends WithTool>(
   setups: Setups<T>,
   index: number,

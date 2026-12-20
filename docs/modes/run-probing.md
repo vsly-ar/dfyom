@@ -63,9 +63,16 @@ Hardening DF244 (user, Telegram 2026-12-07, a screenshot of the Probing tab: "Re
 - **The "Ready" chip (kept):** it is the tab's reason chip (the work-zero and X/Y gates: "Not connected", "Run in progress", …), never the probe; with the probe gate gone "Ready" and an enabled Probe Z now agree.
 - Code: `RunToolPanels.tsx` (`ProbingPanel`), `ProbeZButton.tsx` (no `input` prop, no `useProbeCheck`), `ToolSetter.tsx` (`SetterRowBody`, `SetterBlockBody`), `ProbeInput.tsx` (no `compact` mode). Tests: `RunMode.test.tsx` (no probe input group in the tab, Probe Z enabled without the check, its dialog still waits for the touch; axe), `ToolSetter.test.tsx`; e2e `run-df143.e2e.ts`, `run-no-project.e2e.ts`, `run-serial.e2e.ts`, `run-tool-setter.e2e.ts`.
 
-## Probe beep (DF205)
+## Probe tone (DF205, DF986)
 
-Hardening DF205 (user run 2026-12-01: the operator watches the probe touching the bit, not the screen): each window beeps once when the probe input closes (`Pn:P` appears: a touch of the plate, a touch-off, Probe Z's contact, the probe test), wherever the controls are. A Web Audio sine (1.2 kHz, 90 ms, a soft fade), no sound file; on the rising edge only and at most once per 800 ms, so a chattering input does not buzz. No audio device: silent, the input stays shown. Code: `probe-beep.ts` (`beepGate`, `createBeeper`, `useProbeBeep`, mounted with the machine toolbar). Test: `probe-beep.test.ts`.
+Hardening DF205 (user run 2026-12-01: the operator watches the probe touching the bit, not the screen), DF986 (user TG #1123: a tone while there is contact, not one beep): each window sounds a tone as long as the probe input is closed (`Pn:P`: a touch of the plate, a touch-off, Probe Z's contact, the probe test), wherever the controls are.
+
+- **Tone:** a Web Audio sine (1.2 kHz), no sound file, with a 10 ms fade in and out so it does not click. At least 100 ms from the last time the input closed, so a short touch is heard.
+- **One oscillator at most:** an input that closes again during the minimum or the fade goes on with the same one, so a chattering input is one held tone.
+- **It stops** when the input opens, when the connection is not open (also when the last report read touching), when a report leaves the pins out, and at once when the toolbar unmounts (the audio context closes). The fade runs on the audio clock, so a late timer leaves silence, not a tone.
+- No audio device: silent, the input stays shown. An input that always reads closed (a normally closed probe without the `$6` inversion, a short) sounds until it is put right: no probe works on it either.
+
+Code: `probe-beep.ts` (`createProbeTone`, `probeSounds`, `useProbeBeep`, mounted with the machine toolbar). Test: `probe-beep.test.tsx`.
 
 ## Probe Z from any height (DF170)
 

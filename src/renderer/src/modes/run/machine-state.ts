@@ -7,7 +7,9 @@ import { homeFromPressed } from '../../../../core/run/back-off'
 import { machineTopZ } from '../../../../core/run/goto'
 import type { RunStatus } from '../../../../core/run/service'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
-import { runMessages as m } from '../../messages/run'
+import type { TouchOffPlace } from '../../../../core/plan/touch-off'
+import { lengthSource } from '../../messages/dfm'
+import { runMessages as m, type TopPlace } from '../../messages/run'
 import type { MachineState } from '../../ui'
 
 type Phase = NonNullable<RunStatus['job']>['phase']
@@ -574,6 +576,31 @@ export function touchOffMoves(
   const safe = Math.min(s.workZero[2] - (s.zeroLevel ?? 0) + clearance, top)
   const up = Math.max(z, safe)
   return [...(up > z + 1e-6 ? [[x, y, up] as Xyz] : []), [tx, ty, up]]
+}
+
+/** DF978: a touch-off spot as a program writes it ("X100 Y20"), in `units`. */
+export const spotText = (at: readonly [number, number], units: UnitSystem): string =>
+  at
+    .map(
+      (v, i) =>
+        `${'XY'[i]}${Number(units === 'inch' ? (v / MM_PER_INCH).toFixed(4) : v.toFixed(3)) || 0}`,
+    )
+    .join(' ')
+
+/** DF978: a plan's place on the stock top in words (`TopPlace`). */
+export function topPlace(place: TouchOffPlace, units: UnitSystem): TopPlace {
+  const { faced } = place
+  return {
+    uncut: place.uncut === true,
+    ...(faced === undefined
+      ? {}
+      : {
+          faced: {
+            label: faced.label,
+            ...(faced.lower === undefined ? {} : { lower: lengthSource(faced.lower, units) }),
+          },
+        }),
+  }
 }
 
 /** A tool change's surface without its level ("Facing 1 floor, 0.50 below …" → "Facing 1 floor"). */

@@ -765,8 +765,9 @@ function useSceneWorkholding(
 const noDrag = (): void => {}
 
 /**
- * At a tool-change wait onto a surface other than the stock top (DF69): that tool run's reference
- * surface and touch-off spot from `plan.warning.list` (read once per wait), not draggable.
+ * At a tool-change wait with a known spot (DF69, DF978: also the stock top): that tool run's
+ * reference surface from `plan.warning.list` (read once per wait) and the wait's spot, not
+ * draggable. A tool that comes back has several runs: the one with this wait's place.
  */
 function useWaitZRef(
   planId: string | undefined,
@@ -778,18 +779,41 @@ function useWaitZRef(
   const job = activeJob(status)
   const tc = job?.phase === 'toolChange' ? job.toolChange : undefined
   const n = tc?.at === undefined ? undefined : tc.n
-  const key = n === undefined || job === undefined ? undefined : `${job.jobId}:${n}`
-  const [run, setRun] = useState<{ key: string; view: ZRefRunView } | undefined>(undefined)
+  const key =
+    n === undefined || job === undefined
+      ? undefined
+      : `${job.jobId}:${n}:${JSON.stringify([tc?.at, tc?.place])}`
+  const [run, setRun] = useState<
+    { key: string; view: ZRefRunView; at: readonly [number, number] } | undefined
+  >(undefined)
+  const waitRef = useRef(tc)
+  useEffect(() => {
+    waitRef.current = tc
+  })
   useEffect(() => {
     if (key === undefined || planId === undefined || n === undefined) return
     let live = true
     void bridge.call('plan.warning.list', { planId }).then((r) => {
       if (!live || !r.ok) return
       const views = (r.value as { zRefs?: ZRefRunView[] }).zRefs ?? []
-      const view = views.find(
+      const own = views.filter(
         (v) => v.toolNumber === n && (setupId === undefined || v.setupId === setupId),
       )
-      if (view !== undefined) setRun({ key, view })
+      const at = waitRef.current?.at
+      const faced = waitRef.current?.place?.faced?.label
+      const near = own.filter((v) => {
+        const spot = v.place?.at ?? v.zRef?.at
+        return (
+          at !== undefined &&
+          spot !== undefined &&
+          Math.hypot(spot[0] - at[0], spot[1] - at[1]) < 0.01
+        )
+      })
+      const view =
+        near.find((v) => v.place?.faced?.label === faced) ??
+        near[0] ??
+        (own.length === 1 ? own[0] : undefined)
+      if (view !== undefined && at !== undefined) setRun({ key, view, at })
     })
     return () => {
       live = false
@@ -803,11 +827,11 @@ function useWaitZRef(
       key: run.key,
       patch: outline.patch,
       level: z.level,
-      at: z.at,
+      at: run.at,
       clearance: outline.clearance,
       caption: planMessages.toolChanges.zSpotCaption(
-        lengthSource(z.at[0], units),
-        lengthSource(z.at[1], units),
+        lengthSource(run.at[0], units),
+        lengthSource(run.at[1], units),
       ),
       draggable: false,
       dragging: false,

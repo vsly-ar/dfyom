@@ -12,6 +12,7 @@ import type { Toolpath } from '../../../../core/toolpath/model'
 import { ghostRims } from '../../viewport/HolderGhost'
 import { bodyShown, deepestPoint, holderGhost, type HolderGhostInput } from './holder-ghost'
 import type { PlanOperationView, StickoutReasonView } from './model'
+import { toolRuns } from '../../../../core/plan/tool-runs'
 import { shownHolderOperation } from './plan-scene-holder'
 
 const ER11 = { nutDiameter: 19, nutLength: 12, bodyDiameter: 52, name: 'ER11' }
@@ -155,16 +156,28 @@ describe('which operation the ghost shows (DF132 H5)', () => {
     warnings: [] as PlanWarning[],
   }
   it('the selected operation, only in the scene’s setup', () => {
-    expect(shownHolderOperation(setup, 'c', undefined, data)?.id).toBe('c')
-    expect(shownHolderOperation(setup, 's1', undefined, data)).toBeUndefined()
-    expect(shownHolderOperation(setup, 'elsewhere', undefined, data)).toBeUndefined()
+    expect(shownHolderOperation(setup, 'c', undefined, data, toolRuns(setup.operations))?.id).toBe(
+      'c',
+    )
+    expect(
+      shownHolderOperation(setup, 's1', undefined, data, toolRuns(setup.operations)),
+    ).toBeUndefined()
+    expect(
+      shownHolderOperation(setup, 'elsewhere', undefined, data, toolRuns(setup.operations)),
+    ).toBeUndefined()
   })
   it('a hovered tool-change row: the operation deciding its run, a holder collision first', () => {
-    expect(shownHolderOperation(setup, 'c', 'a', data)?.id).toBe('b')
+    expect(shownHolderOperation(setup, 'c', 'a', data, toolRuns(setup.operations))?.id).toBe('b')
     expect(
-      shownHolderOperation(setup, null, 'a', { ...data, warnings: [holderHit('a')] })?.id,
+      shownHolderOperation(
+        setup,
+        null,
+        'a',
+        { ...data, warnings: [holderHit('a')] },
+        toolRuns(setup.operations),
+      )?.id,
     ).toBe('a')
     // a preview that starts no run of this setup: the selection
-    expect(shownHolderOperation(setup, 'c', 'b', data)?.id).toBe('c')
+    expect(shownHolderOperation(setup, 'c', 'b', data, toolRuns(setup.operations))?.id).toBe('c')
   })
 })

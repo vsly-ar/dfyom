@@ -613,7 +613,13 @@ function SetterBlockBody({
   const store = useRunStore()
   const status = useRun((s) => s.status)
   const seq = useSetterSequence(doc, setter, surface)
-  const ids = { steps: useId(), touch: useId(), finding: useId(), stock: useId(), why: useId() }
+  const ids = {
+    steps: useId(),
+    touch: touch.lineId,
+    finding: useId(),
+    stock: useId(),
+    why: useId(),
+  }
   const ref = status.toolSetter
   const valid = ref !== undefined && referenceStale(status) === undefined
   const why = useSetterGate(gate, seq)
