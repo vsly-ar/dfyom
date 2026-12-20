@@ -774,6 +774,8 @@ export function materialMessage(h: MaterialHit): string {
   if (h.kind === 'cut')
     return `the tool cuts at ${where(h.at)} under material up to Z ${round(h.material)}, above its cutting height: the material there is not cut yet (another tile or a later operation cuts it)`
   const move = h.rapid ? 'a rapid' : `a fed ${h.role}`
+  if (h.beside === true)
+    return `${move} goes down at ${where(h.at)} closer than ${TRAVEL_MARGIN} mm to the side of the stock, which stands up to Z ${round(h.material)}: a stock a little oversize or askew is hit; regenerate`
   return `${move} at ${where(h.at)} passes material up to Z ${round(h.material)}; travel stays ${TRAVEL_MARGIN} mm above the material: regenerate, or check the setups before it`
 }
 
@@ -781,6 +783,12 @@ export function materialMessage(h: MaterialHit): string {
 export function engagementMessage(e: MaterialEngagement): string {
   const more = e.moves > 1 ? ` (and ${e.moves - 1} more move${e.moves === 2 ? '' : 's'})` : ''
   return `a fed ${e.role} ending at ${where(e.at)} cuts ${round(e.volume)} mm³ of material outside the operation${more}: an unplanned cut, check the order of the operations or regenerate`
+}
+
+/** The rule a hit breaks, the same in Plan's findings and the export's issues. */
+export function materialRule(h: MaterialHit): string {
+  if (h.beside === true) return 'travelBesideStock'
+  return h.kind === 'travel' ? 'travelIntoMaterial' : 'cutIntoMaterial'
 }
 
 /** The params of a hit (WCS, mm). */
@@ -857,7 +865,7 @@ export function materialFindings(
       severity: 'error',
       message: materialMessage(h),
       planOperationId: id(h.index),
-      rule: h.kind === 'travel' ? 'travelIntoMaterial' : 'cutIntoMaterial',
+      rule: materialRule(h),
       params: { setupId, ...materialParams(h), ...fixParams(h, fixes) },
     })),
     ...check.engagements.map((e) => engagementFinding(setupId, id(e.index), e)),

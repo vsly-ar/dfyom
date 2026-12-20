@@ -3008,7 +3008,10 @@ export const FINDING_TITLES: Readonly<
   'plan.cutChanged': { default: 'Changed since cut' },
   'plan.links.clampHeightUnknown': { default: 'Clamp height not set' },
   'plan.links.collision': { default: 'Link hits material' },
-  'plan.travel': { default: 'Travel through material' },
+  'plan.travel': {
+    default: 'Travel through material',
+    rules: { travelBesideStock: 'Rapid beside the stock' },
+  },
   'plan.travel.engagement': { default: 'Unplanned cut' },
   'plan.alignment': {
     default: 'Alignment',

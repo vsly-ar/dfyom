@@ -14,12 +14,15 @@
  * - **Engagement** (TV-2, a warning): a fed `link`, `leadIn`, `leadOut` or `approach` removes at
  *   most `ENGAGEMENT_VOLUME` of present material outside its operation's removal region (what its
  *   `cut`, `plunge`, `ramp` and `drill` moves remove).
+ * - **Beside the stock** (DF987): a rapid down past the stock's edge keeps `TRAVEL_MARGIN` clear of
+ *   its standing side (`beside-stock.ts`, the rule the generators follow).
  * Pure, headless, float64. Doc: docs/modes/safe-links.md#material-check-df224
  *
  * The field is `StockHeights`: an upper bound of the material's top per 0.5 mm cell. The check
  * reads it `FOOTPRINT_INSET` inside the tool's radius, so a wall the tool passes at its radius
  * (a cell straddling it keeps the wall's height) is not taken for material under the tool.
  */
+import { StockSides } from './beside-stock'
 import { groundField, type TiltGround } from './tilt'
 import { Err, fail, Ok, type AppResult } from '../../shared/result'
 import {
@@ -82,6 +85,8 @@ export interface MaterialHit {
   readonly material: number
   /** The lowest the material may be: the tip + the margin (travel) or + the cutting height. */
   readonly limit: number
+  /** DF987: a rapid down within `TRAVEL_MARGIN` sideways of the stock's standing side. */
+  readonly beside?: true
 }
 
 /** TV-2: the first fed link, lead or approach of an operation that cuts outside its region. */
@@ -255,7 +260,10 @@ export function materialField(
 ): StockHeights {
   const extent: FieldExtent = extentOf(tps, radius + 2 * STOCK_CELL, size)
   const f = new StockHeights([size[0], size[1]], extent, STOCK_CELL, [origin[0], origin[1]])
-  if (ground !== undefined) groundField(f, ground)
+  if (ground !== undefined) {
+    groundField(f, ground)
+    f.sides = undefined
+  }
   if (below !== undefined && below.cuts.length > 0) underField(f, below)
   return f
 }
@@ -430,11 +438,22 @@ export function materialCheck(
   const engagements: MaterialEngagement[] = []
   const deepest = new Map<number, { max: number; moves: Map<string, number> }>()
   const behind = ops.some((o) => o.measure === true) ? new LaggingField(f.copy()) : undefined
+  // DF987: the stock's sides, as the program goes
+  const sides = f.sides === undefined ? undefined : new StockSides(f.sides)
+  const edgeTop = (x: number, y: number) => {
+    const k = f.cellAt(x, y)
+    return k < 0 ? -Infinity : f.top[k]!
+  }
   for (const [index, op] of ops.entries()) {
     const moves = flat(op.toolpath)
     if (op.skip === true) {
       f.cut(op.tool, undefined, moves, -Infinity)
       behind?.skip(op.tool, moves)
+      let from: Vec3 | undefined
+      for (const m of moves) {
+        sides?.cut(op.tool, from, m)
+        from = moveEnd(m)
+      }
       continue
     }
     const probe = travelProbe(op.tool)
@@ -448,6 +467,7 @@ export function materialCheck(
     }
     let travel: MaterialHit | undefined
     let cutting: MaterialHit | undefined
+    let beside: MaterialHit | undefined
     let engaged: MaterialEngagement | undefined
     let at: Vec3 | undefined
     const finishing = new Set(
@@ -463,9 +483,24 @@ export function materialCheck(
         if (broken !== undefined) travel = { index, kind: 'travel', role, rapid, ...broken }
       }
       if (rapid) {
+        if (beside === undefined && (at === undefined || m.to[2] < at[2])) {
+          const top = sides?.standing(op.tool, [m.to[0], m.to[1]], m.to[2], edgeTop)
+          if (top !== undefined)
+            beside = {
+              index,
+              kind: 'travel',
+              role,
+              rapid,
+              at: m.to,
+              material: top,
+              limit: m.to[2],
+              beside: true,
+            }
+        }
         at = m.to
         continue
       }
+      sides?.cut(op.tool, at, m)
       if (op.measure === true) {
         const r = op.tool.diameter / 2
         const inside = r - Math.min(FOOTPRINT_INSET, r / 2)
@@ -519,7 +554,8 @@ export function materialCheck(
       }
       at = f.cut(op.tool, at, [m], -Infinity) ?? at
     }
-    if (travel !== undefined) hits.push(travel)
+    const moved = travel ?? beside
+    if (moved !== undefined) hits.push(moved)
     if (cutting !== undefined) hits.push(cutting)
     if (engaged !== undefined) engagements.push(engaged)
   }

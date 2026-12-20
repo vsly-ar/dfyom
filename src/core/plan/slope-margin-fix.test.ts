@@ -25,6 +25,9 @@ import { exportPlan } from '../post/plan-export'
 import { loadProjectFilesReset } from '../project/layout'
 import { createToolpathCache, type ToolpathCache } from '../toolpath/cache'
 import { ensureToolpath, planUpstream } from '../toolpath/generate'
+import { toGeneratorInputs } from '../toolpath/inputs'
+import type { Toolpath } from '../toolpath/model'
+import { rapidsBesideStock } from '../toolpath/testing/beside-stock-oracle'
 import type { PlanWarning } from './checks'
 import { planOperationInputs } from './inputs'
 
@@ -135,6 +138,41 @@ describe('the slope finish takes the clearing’s steps on the 40_clamp (DF904)'
     await generate(d, planId, toolpaths, services.workers as never)
     expect(stepdown(d, planId).source).toBe('calculator')
     expect(refusals(d, planId)).toEqual([])
+  }, 300_000)
+})
+
+describe('the slope’s levels come down clear of the standing stock on the 40_clamp (DF987)', () => {
+  it('no rapid within 1 mm of the stock’s side; the runs past the edge go down at the plunge feed', async () => {
+    const { d, planId, toolpaths, services } = await open()
+    await generate(d, planId, toolpaths, services.workers as never)
+    const input = expectOk(planOperationInputs(d.doc, planId, [POCKET_1], region2d))[0]!
+    const req = expectOk(toGeneratorInputs(input, region2d))
+    if (req.kind !== 'regionPocket') throw new Error('not a region pocket')
+    const { tool, stock, cutting } = req.inputs[0]!
+    // zeroed at the stock's corner, not turned: the WCS is the face frame
+    expect(req.wcs).toBeUndefined()
+    const { toolpath: tp } = (
+      expectOk(d.query('plan.toolpath.get', { planId, planOperationId: POCKET_1 }, ui)) as {
+        value: { toolpath: Toolpath }
+      }
+    ).value
+    expect(rapidsBesideStock(tp, tool.diameter / 2, [stock.length, stock.width])).toEqual([])
+    // the run past the edge goes down at the plunge feed from just over the stock's top
+    const moves = tp.passes.flatMap((p) => p.moves)
+    const fed = moves.filter((m, i) => {
+      const before = moves[i - 1]
+      return (
+        m.kind === 'line' &&
+        m.role === 'approach' &&
+        m.to[2] < 0 &&
+        m.to[1] < -2 &&
+        before?.kind === 'rapid' &&
+        before.to[2] === 0.5
+      )
+    })
+    expect(fed.length).toBeGreaterThan(0)
+    for (const m of fed) expect(m.kind === 'line' && m.feed).toBeCloseTo(cutting.plungeRate, 9)
+    expect(warnings(d, planId).filter((w) => w.code === 'plan.travel')).toEqual([])
   }, 300_000)
 })
 
