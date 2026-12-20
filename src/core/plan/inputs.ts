@@ -50,6 +50,7 @@ import { setupTilt } from './setup-frame'
 import { isLaserMark } from './aids'
 import { loadPlan, operationFrames, setupOf, type LoadedPlan } from './plan'
 import {
+  planEarlierCuts,
   planMaterialBands,
   planRecesses,
   planTipRooms,
@@ -66,6 +67,7 @@ import type { Vec2 } from '../geometry/model'
 import { coneOf, type ChamferRecesses, type ResolvedStrategy } from './strategy'
 import type { TipRooms } from './tip-room'
 import type { KeepOut } from '../toolpath/keep-out'
+import type { EarlierCuts } from '../toolpath/requests/waste'
 import { setupWorkholding } from './workholding/setup'
 import { SINGLE_KINDS } from '../toolpath/inputs'
 import {
@@ -223,10 +225,10 @@ export interface PlanOperationInput {
    */
   readonly otherFrames?: readonly PartFrame[]
   /**
-   * DF943: the part has recut units (DF135 C4): what their earlier versions cut is not in `part`,
-   * so where tabs and skins end is not known from it. In the hash by the recut units.
+   * DF970: what runs cut before in another version (DF135 C4), for where the part's tabs and skins
+   * end (`frameWaste`); absent = nothing. In the hash by the recut units.
    */
-  readonly recutPart?: true
+  readonly earlierCuts?: EarlierCuts
   /**
    * AC7b: an adaptive through outside roughing profile (`widens`): the setup's alignment aids as
    * capsules in the face frame, which its widened slot keeps out of (with `keepOut`, its setup's
@@ -767,7 +769,7 @@ export function planOperationInputs(
         ? {}
         : { partFrame: framed.frame }),
       ...(framed === undefined || framed.others.length === 0 ? {} : { otherFrames: framed.others }),
-      ...(Object.keys(recut).length === 0 ? {} : { recutPart: true as const }),
+      ...(Object.keys(recut).length === 0 ? {} : { earlierCuts: planEarlierCuts(plan, port) }),
       ...(widenAids === undefined || widenAids.length === 0 ? {} : { widenAids }),
       ...(aid === undefined ? {} : { aid }),
       ...(restAfter === undefined ? {} : { restAfter }),

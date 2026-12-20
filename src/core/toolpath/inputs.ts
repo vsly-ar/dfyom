@@ -455,7 +455,8 @@ function requestOf(
             const r = partFace(f, input.stock, input.setup.direction)
             return r === undefined ? [] : [r]
           }),
-          input.recutPart === true,
+          region2d,
+          input.earlierCuts,
         )
       : undefined
   const ctx: RequestContext = {

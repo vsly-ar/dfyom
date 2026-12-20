@@ -291,8 +291,8 @@ describe('ring pockets round the stock edge (DF53)', () => {
     expect(rest(s.tools['6']!)).toBe(false)
   })
 
-  it('DF943: its ends stay closed, as in Plan, where an onion skin is too near', async () => {
-    const { s, order, rest } = await slotTools((x) =>
+  it('DF970: closed where an onion skin is too near, as down to tabs: no tool fits, said by the DFM', async () => {
+    const { s, order } = await slotTools((x) =>
       x.run('design.profile.add', {
         partId: x.partId,
         shape: {
@@ -308,8 +308,8 @@ describe('ring pockets round the stock edge (DF53)', () => {
         skin: { thickness: '18.5', pass: true },
       }),
     )
-    expect(order).toEqual([s.tools['3'], s.tools['6']])
-    expect(rest(s.tools['6']!)).toBe(true)
+    expect(order).toEqual([])
+    expect(s.warnings().map((w) => w.code)).toContain('dfm.noFittingTool')
   })
 
   it('a shape wholly outside the face warns that it cuts nothing', async () => {

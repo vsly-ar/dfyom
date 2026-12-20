@@ -17,29 +17,32 @@ import { faceRectangle, type FaceRect } from '../../geometry/open-sides'
 import type { SlotFrame } from '../../geometry/slots'
 import { regionArea, type Region } from '../../geometry/2d/model'
 import type { Region2dPort } from '../../geometry/2d/port'
-import { localStock, type Direction } from '../../geometry/face'
-import type { MaterialBand } from '../../geometry/through-depth'
+import type { Direction } from '../../geometry/face'
+import { tabLifts, type MaterialBand } from '../../geometry/through-depth'
 import { Ok, type AppResult } from '../../../shared/result'
 
 /** Levels this close (mm) count as the stock face, or as a holding level's top. */
 const LEVEL_EPS = 1e-6
+/** An area (mm²) that counts as none. */
+const AREA_EPS = 1e-3
 
 /** The waste of a framed part on a setup's face (face frame, mm). */
 export interface FrameWaste {
   /** The part frame's rectangle on the face: its sides open into the waste. */
   readonly face: FaceRect
   /**
-   * The highest z (face frame) of the material that holds the part: the top of a through
-   * profile's tabs or onion skin on this face; a cut down to it or deeper keeps its frame sides
-   * closed. `-Infinity`: nothing holds the part from this face. Undefined: a holding profile on
-   * another face (its tabs lie at this face): nothing opens.
+   * The highest z (face frame) of the material that holds the part: the top of a through profile's
+   * tabs or onion skin on this face (DF970: every skin, whoever cuts it later, at the highest any
+   * setup order leaves them); a cut that reaches it or deeper keeps its frame sides and its slots'
+   * ends closed. `-Infinity`: nothing holds the part from this face; `Infinity`: where the hold ends
+   * is not known. Undefined: a holding profile on another face (its tabs lie at this face).
    */
   readonly holdZ: number | undefined
   /**
-   * DF943: as `holdZ` for the ends of slots, never lower: every onion skin counts (`holdZ` misses
-   * those, DF970), and tabs and skins at the highest any setup order can lift them to.
+   * The same for a facing over the whole part frame: a hold on the opposite face does not close it
+   * while the facing leaves it whole, since the hold is lifted by that facing (`tabLifts`).
    */
-  readonly slotHoldZ: number | undefined
+  readonly facingHoldZ: number | undefined
   /**
    * PF6 (DF917): the frames of the other parts on the stock in the face frame: what the cut takes
    * of the waste keeps out of them. Empty = none.
@@ -47,50 +50,32 @@ export interface FrameWaste {
   readonly others: readonly FaceRect[]
 }
 
-/** Whether a profile holds the part by tabs or an onion skin that stays. */
-function holds(o: OperationGeometry): o is Extract<OperationGeometry, { kind: 'profile' }> {
-  if (o.kind !== 'profile' || o.depth !== undefined || o.roughing === true) return false
-  if (o.skin !== undefined) return !o.skin.pass
-  return o.tabs.count > 0 || (o.tabs.positions?.length ?? 0) > 0
-}
-
-const OPPOSITE: Partial<Record<Direction, Direction>> = { '+z': '-z', '-z': '+z' }
+type Profile = Extract<OperationGeometry, { kind: 'profile' }>
 
 /**
- * DF943: the highest top (face frame z) a profile's tabs or onion skin `o` can have, whatever the
- * setup order: on the deepest floor cut from the opposite face that leaves them standing
- * (`tabLifts`). `recut`: as-cut versions of operations count too and are not known here, so they
- * may stand anywhere.
+ * Whether a profile leaves tabs or an onion skin that holds the part. A skin holds it until its own
+ * pass or the user's hand cuts it (DF970), so also one that geometry has as a blind cut.
  */
-function highestHold(
-  o: Extract<OperationGeometry, { kind: 'profile' }>,
-  direction: Direction,
-  operations: readonly OperationGeometry[],
-  thickness: number,
-  recut: boolean,
-): number {
-  if (recut) return Infinity
-  const hold = o.skin?.thickness ?? o.tabs.thickness
-  let cleared = 0
-  for (const c of operations) {
-    if ((c.direction ?? '+z') !== OPPOSITE[direction] || c.plane !== undefined) continue
-    const floor =
-      c.kind === 'facing'
-        ? c.depth
-        : c.kind === 'pocket' && c.through !== true
-          ? c.depth - c.onZ
-          : c.kind === 'profile'
-            ? (c.depth ?? 0)
-            : 0
-    if (thickness - floor > hold) cleared = Math.max(cleared, floor)
-  }
-  return cleared + hold - thickness
+function holds(o: OperationGeometry): o is Profile {
+  if (o.kind !== 'profile' || o.roughing === true) return false
+  if (o.skin !== undefined) return true
+  return o.depth === undefined && (o.tabs.count > 0 || (o.tabs.positions?.length ?? 0) > 0)
+}
+
+/** The thickness (mm) of what a profile leaves to hold the part. */
+const thick = (o: Profile): number => o.skin?.thickness ?? o.tabs.thickness
+
+/** What runs cut before in another version (DF135 C4): the plan's hidden as-cut removals. */
+export interface EarlierCuts {
+  readonly cuts: readonly OperationGeometry[]
+  /** Some of it can't be placed in the part any more: how high it lifted a hold is not known. */
+  readonly unknown: boolean
 }
 
 /**
  * The waste on the face of `direction` for a framed part (`face`: `partFace`), from the part's
- * operations (each in its own face frame). Undefined without a frame there. `recut`: the part has
- * operations cut before in another version (DF135 C4).
+ * operations (each in its own face frame) and what runs cut `earlier`. Undefined without a frame
+ * there.
  */
 export function frameWaste(
   face: FaceRect | undefined,
@@ -98,50 +83,77 @@ export function frameWaste(
   operations: Iterable<OperationGeometry>,
   stock: StockGeometry,
   others: readonly FaceRect[] = [],
-  recut = false,
+  port?: Region2dPort,
+  earlier: EarlierCuts = { cuts: [], unknown: false },
 ): FrameWaste | undefined {
   if (face === undefined) return undefined
-  const all = [...operations]
-  let slotHoldZ: number | undefined = -Infinity
-  for (const o of all) {
-    if (o.kind !== 'profile' || o.roughing === true) continue
-    const tabs = o.depth === undefined && (o.tabs.count > 0 || (o.tabs.positions?.length ?? 0) > 0)
-    if (o.skin === undefined && !tabs) continue
-    if ((o.direction ?? '+z') !== direction || o.plane !== undefined) {
-      slotHoldZ = undefined
-      break
-    }
-    const { thickness } = localStock(direction, stock)
-    slotHoldZ = Math.max(slotHoldZ, highestHold(o, direction, all, thickness, recut))
-  }
-  let holdZ: number | undefined = -Infinity
-  for (const o of all) {
-    if (!holds(o)) continue
-    if ((o.direction ?? '+z') !== direction || o.plane !== undefined) {
-      holdZ = undefined
-      break
-    }
-    const bottom = -(o.throughDepth ?? stock.thickness)
-    const top = bottom + (o.skin !== undefined ? skinHeight(o.skin) : tabHeight(o))
-    holdZ = Math.max(holdZ, top)
-  }
-  // never less strict than the sides' rule
-  if (holdZ === undefined) slotHoldZ = undefined
-  else if (slotHoldZ !== undefined) slotHoldZ = Math.max(slotHoldZ, holdZ)
-  return { face, holdZ, slotHoldZ, others }
+  const all = [...operations, ...earlier.cuts]
+  const holding = all.filter(holds)
+  const here = holding.filter((o) => (o.direction ?? '+z') === direction && o.plane === undefined)
+  const opposite = holding.filter((o) => isOpposite(o, direction))
+  const own = ownHoldZ(here, all, stock, port, earlier.unknown)
+  if (here.length === holding.length) return { face, holdZ: own, facingHoldZ: own, others }
+  const facingHoldZ =
+    here.length + opposite.length < holding.length
+      ? undefined
+      : Math.max(own, ...opposite.map((o) => thick(o) - stock.thickness))
+  return { face, holdZ: undefined, facingHoldZ, others }
+}
+
+const isOpposite = (o: Profile, direction: Direction): boolean =>
+  o.plane === undefined &&
+  ((direction === '+z' && o.direction === '-z') ||
+    (direction === '-z' && (o.direction ?? '+z') === '+z'))
+
+/** The highest top (face frame z) of the tabs and skins of `holding`, all on one face. */
+function ownHoldZ(
+  holding: readonly Profile[],
+  all: readonly OperationGeometry[],
+  stock: StockGeometry,
+  port: Region2dPort | undefined,
+  unknown: boolean,
+): number {
+  if (holding.length === 0) return -Infinity
+  if (unknown) return Infinity
+  // every opposite cut at a hold counts, in whatever order the setups run: the highest it can end
+  const lifts = tabLifts(all, stock, port, new Map(), () => true)
+  return Math.max(
+    ...holding.flatMap((o) => [
+      -stock.thickness + thick(o) + (lifts.get(o.id) ?? 0),
+      // never below where its own toolpath leaves it
+      -(o.throughDepth ?? stock.thickness) +
+        (o.skin !== undefined ? skinHeight(o.skin) : tabHeight(o)),
+    ]),
+  )
 }
 
 /**
- * The open face of a cut from `onZ` down to `deepest` (face frame z) over material `band`: the
- * part frame when the waste may be cut there (the cut starts at the stock face, its floor stays
- * above what holds the part, and no partly cleared or recut column is involved), else the stock
- * face (`stock`, today's open sides).
+ * The waste as a facing of `region` sees it: one over the whole part frame with `facingHoldZ`, any
+ * other as a pocket does.
+ */
+export function facingWaste(
+  port: Region2dPort,
+  region: Region,
+  waste: FrameWaste | undefined,
+): FrameWaste | undefined {
+  if (waste === undefined || waste.holdZ === waste.facingHoldZ) return waste
+  const uncovered = port.difference(faceRectangle(waste.face), region)
+  return uncovered.mapOr(false, (r) => regionArea(r) < AREA_EPS)
+    ? { ...waste, holdZ: waste.facingHoldZ }
+    : waste
+}
+
+/**
+ * The open face of a cut from `onZ` down to `lowest` (face frame z, the true floor: with a floor
+ * pass its, DF970) over material `band`: the part frame when the waste may be cut there (the cut
+ * starts at the stock face, its floor stays above what holds the part, and no partly cleared or
+ * recut column is involved), else the stock face (`stock`, today's open sides).
  */
 export function openFaceOf(
   waste: FrameWaste | undefined,
   stock: StockGeometry,
   onZ: number,
-  deepest: number,
+  lowest: number,
   band: MaterialBand | undefined,
   partial: boolean,
 ): { readonly face: FaceRect; readonly waste: boolean } {
@@ -151,30 +163,19 @@ export function openFaceOf(
     !partial &&
     band?.airDown !== true &&
     onZ >= -LEVEL_EPS &&
-    deepest > waste.holdZ + LEVEL_EPS
+    lowest > waste.holdZ + LEVEL_EPS
   return usable ? { face: waste.face, waste: true } : { face: stock, waste: false }
 }
 
 /**
- * DF943: the part frame the ends of a pocket's slots may run past into the waste (`slotSplit`), for
- * a cut as `openFaceOf`'s; undefined: they end as at a wall. Where the sides may open (`openFaceOf`)
- * and the floor stays above `slotHoldZ`.
+ * DF943: the part frame the ends of a pocket's slots may run past into the waste (`slotSplit`),
+ * where its sides may open (`asked`: `openFaceOf`'s); undefined: they end as at a wall.
  */
-export function slotFrameOf(
+export const slotFrameOf = (
   waste: FrameWaste | undefined,
-  ...cut: [
-    stock: StockGeometry,
-    onZ: number,
-    deepest: number,
-    band: MaterialBand | undefined,
-    partial: boolean,
-  ]
-): SlotFrame | undefined {
-  if (waste?.slotHoldZ === undefined || !openFaceOf(waste, ...cut).waste) return undefined
-  return cut[2] > waste.slotHoldZ + LEVEL_EPS
-    ? { face: waste.face, others: waste.others }
-    : undefined
-}
+  asked: { readonly waste: boolean },
+): SlotFrame | undefined =>
+  waste !== undefined && asked.waste ? { face: waste.face, others: waste.others } : undefined
 
 /** The band of a cut opened into the waste: the waste stands at the stock face (no `top`). */
 export function wasteBand(band: MaterialBand): MaterialBand {
