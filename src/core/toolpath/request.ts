@@ -52,7 +52,8 @@ import {
 import { toolpathStats } from './stats'
 import { engagementFeeds, type AxisRange, type PassRating } from './engagement-feed'
 import { toolpath } from './common'
-import { faceAxisOf, fromWcs, turnToolpath, type SetupWcs } from './wcs'
+import { besideStock } from './beside-stock'
+import { faceAxisOf, fromWcs, toWcs, turnToolpath, zeroZ, type SetupWcs } from './wcs'
 import { clipModeOf, clipRange, clipToolpath, TileClipSchema, type TileClip } from './tile-clip'
 import type { Unmachined } from './keep-out'
 import type { WidenKept } from './widen-slot'
@@ -245,17 +246,61 @@ function generateOn(
       within: { axis: tile.axis, lo, hi },
     })
     const entry = unraisedFeed(request)
+    // DF987: the clip's own re-entries may stand beside the stock too
     return whole.map((t) =>
-      clipToolpath(t, tile, mode, input?.maxFeedRate, radius, input?.planner, entry),
+      clearOfStock(
+        request,
+        clipToolpath(t, tile, mode, input?.maxFeedRate, radius, input?.planner, entry),
+      ),
     )
   }
   if (request.kind === 'group') return generateGroup(request, steps, region2d, facts)
   const tp = generateLocal(request, steps, region2d, facts)
   const turn = request.wcs
-  if (turn === undefined) return tp
   return tp.map((t) =>
-    turnToolpath(t, turn, request.inputs[0]?.maxFeedRate, request.inputs[0]?.planner),
+    clearOfStock(
+      request,
+      turn === undefined
+        ? t
+        : turnToolpath(t, turn, request.inputs[0]?.maxFeedRate, request.inputs[0]?.planner),
+    ),
   )
+}
+
+/**
+ * DF987: no rapid descent within 1 mm sideways of the stock's side, whichever generator made it
+ * (`besideStock`): those go down at the request's plunge feed (the lowest of its inputs'). `tp` is
+ * in the setup's WCS; a tilted setup's stock has no upright sides here.
+ * Doc: docs/modes/safe-links.md#beside-the-stock-df987
+ */
+function clearOfStock(request: GeneratorRequest, tp: Toolpath): Toolpath {
+  const parts = request.kind === 'group' ? request.parts : [request]
+  const first = parts[0]
+  const inputs = parts.flatMap((p) => p.inputs as readonly MillingInput[])
+  const input = inputs[0]
+  if (first === undefined || input === undefined) return tp
+  if (inputs.some((i) => (i.operation as { plane?: unknown }).plane !== undefined)) return tp
+  const { wcs } = first
+  const corner = (p: Vec2): Vec2 => (wcs === undefined ? p : toWcs(p, wcs))
+  const a = corner([0, 0])
+  const b = corner([input.stock.length, input.stock.width])
+  const passes = besideStock(
+    tp.passes,
+    input.tool,
+    {
+      rect: {
+        x0: Math.min(a[0], b[0]),
+        y0: Math.min(a[1], b[1]),
+        x1: Math.max(a[0], b[0]),
+        y1: Math.max(a[1], b[1]),
+      },
+      top: -zeroZ(wcs?.zero),
+    },
+    Math.min(...inputs.map((i) => i.cutting.plungeRate)),
+  )
+  return passes === tp.passes
+    ? tp
+    : { ...tp, passes: [...passes], stats: toolpathStats(passes, input.maxFeedRate, input.planner) }
 }
 
 /**

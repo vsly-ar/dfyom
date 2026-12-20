@@ -6,6 +6,7 @@
  * rises above its envelope). Pure, headless, float64.
  * Doc: docs/modes/safe-links.md#in-process-stock-height-field, #clamps
  */
+import type { StockRect } from './beside-stock'
 import type { Move, ToolpathTool, Vec2, Vec3 } from './model'
 import { arcSweep, expandDrill } from './stats'
 import { reachSurface, toolProfile } from './tool-profile'
@@ -159,6 +160,11 @@ export class StockHeights {
    * cell lowered to it or below holds none (−∞). Absent: nothing cut from below.
    */
   under: Float64Array | undefined
+  /**
+   * DF987: the stock's rectangle, whose sides a rapid descent keeps clear of (`StockSides`);
+   * undefined in a field without upright stock sides (a tilted setup's).
+   */
+  sides: StockRect | undefined
   private corners = new Float64Array(0)
 
   constructor(
@@ -169,6 +175,7 @@ export class StockHeights {
   ) {
     const c = cell
     const [ox, oy] = origin
+    this.sides = { x0: ox, y0: oy, x1: ox + size[0], y1: oy + size[1] }
     this.i0 = Math.floor(Math.min(extent.minX, ox) / c) - 1
     this.j0 = Math.floor(Math.min(extent.minY, oy) / c) - 1
     this.nx = Math.floor(Math.max(extent.maxX, ox + size[0]) / c) + 2 - this.i0
@@ -203,6 +210,7 @@ export class StockHeights {
       floor: Float64Array.from(this.floor),
       under: this.under === undefined ? undefined : Float64Array.from(this.under),
       corners: new Float64Array(0),
+      sides: this.sides,
     })
   }
 
