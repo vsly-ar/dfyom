@@ -6,6 +6,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { libraryInput, machineValues } from '../../../../core/library/library.fixture'
+import { addRoughPass, flat6 } from '../../../../core/plan/plan.fixture'
 import { closedStatus, type RunStatus } from '../../../../core/run/service'
 import { resumePoints, scanProgram } from '../../../../core/run/recovery'
 import { prepareGcodeFile } from '../../../../core/run/gcode-file'
@@ -1569,5 +1570,55 @@ describe('Run mode: help tips and control tooltips (DF229 HL4)', () => {
     for (const text of Object.values(tips)) expect(text).not.toMatch(/\.$/)
     // the explanation stays the control's description
     expect(reset).toHaveAccessibleDescription(/Resets the controller at once/)
+  })
+})
+
+// Hardening DF968: docs/modes/run-layout.md#tools-of-the-setup-df972
+describe('Run mode: a roughing pass with its own tool', () => {
+  it('is listed with its tool before a run, and "Resume from…" starts at it', async () => {
+    const t = await renderRun()
+    const planId = t.plan().id
+    const pocket = t
+      .plan()
+      .setups[0]!.operations.find((o) => o.designOperationIds[0]!.startsWith('pocket'))!
+    const { id: tool } = (await t.s.run('library.tool.add', {
+      values: libraryInput({ ...flat6(), name: 'Rougher' }),
+    })) as { id: string }
+    const pass = await addRoughPass(t.s, planId, [pocket.id])
+    await act(() =>
+      t.s.run('plan.operation.update', {
+        planId,
+        planOperationId: pocket.id,
+        passes: [{ id: pass, tool }],
+      }),
+    )
+    const point = planResumePoints(t.plan(), undefined).find((x) => x.toolName === 'Rougher')!
+    const list = within(t.nav()).getByRole('list', { name: 'Passes' })
+    expect(
+      await within(list).findByRole('button', {
+        name: new RegExp(`roughing.*, Pending, Tool ${point.tool}: Rougher$`),
+      }),
+    ).toBeInTheDocument()
+
+    await connectAndHome(t)
+    await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
+    t.machine.push({
+      state: 'Idle',
+      lastRun: {
+        jobId: 'run-0',
+        planId,
+        setupId: t.plan().setups[0]!.id,
+        outcome: 'stopped',
+        planOperationId: `${pocket.id}_rough`,
+      },
+    })
+    await t.user.click(await screen.findByRole('button', { name: 'Resume from…' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'Resume run?' }))
+    expect(dialog.getByRole('combobox', { name: 'Resume at' })).toHaveTextContent(
+      new RegExp(`roughing · tool ${point.tool}: Rougher.*\\(stopped here\\)`),
+    )
+    expect(dialog.queryByText(/no longer in this setup/)).toBeNull()
+    await t.user.click(dialog.getByRole('button', { name: 'Resume run' }))
+    expect(t.callsOf('run.job.start').at(-1)).toMatchObject({ from: `${pocket.id}_rough` })
   })
 })
