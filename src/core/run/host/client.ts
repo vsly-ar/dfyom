@@ -17,6 +17,7 @@ import {
 } from '../../../shared/result'
 import { systemTimerHost, type TimerHost, type TimeScale } from '../clock'
 import type { Vec3 } from '../../toolpath/model'
+import { placeNow } from '../../plan/touch-off'
 import { zeroLevelAt, type RunSummary, type SenderProgram } from '../grbl/sender'
 import {
   closedStatus,
@@ -110,6 +111,7 @@ import {
   RunSummarySchema,
   type ConnectedInfo,
   type ConnectTarget,
+  type HostProgram,
   type HostStatus,
   LaserReadingSchema,
   type LaserFire,
@@ -423,6 +425,19 @@ export function stoppedSection(
     at = o
   }
   return at
+}
+
+/** DF978: a tool change as the host gets it: no tool identity, its place as the run starts. */
+function hostToolChange(
+  c: NonNullable<SenderProgram['toolChanges']>[number],
+): NonNullable<HostProgram['toolChanges']>[number] {
+  return {
+    line: c.line,
+    n: c.n,
+    name: c.name,
+    pauses: c.pauses,
+    ...(c.place === undefined ? {} : { place: placeNow(c.place) }),
+  }
 }
 
 /**
@@ -2049,7 +2064,13 @@ export class MachineClient implements MachineService {
       type: 'jobStart',
       requestId: '',
       jobId,
-      program: { lines: [...program.lines], sections: program.sections.map((s) => ({ ...s })) },
+      program: {
+        lines: [...program.lines],
+        sections: program.sections.map((s) => ({ ...s })),
+        ...(program.toolChanges === undefined
+          ? {}
+          : { toolChanges: program.toolChanges.map(hostToolChange) }),
+      },
       expect: {
         workZero: [...expect.workZero] as unknown as Vec3,
         machineKey: expect.machineKey,

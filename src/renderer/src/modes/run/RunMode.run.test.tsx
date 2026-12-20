@@ -476,6 +476,99 @@ describe('Run mode', () => {
     )
   })
 
+  // docs/modes/z-reference.md#the-place-on-the-stock-top-df978
+  it('a part faced inside its stock: the dialog names the uncut spot and the surface it is not', async () => {
+    const t = await renderRun({ plate: '10' })
+    await connectAndHome(t)
+    const at = [100, 20] as const
+    const faced = { label: 'Facing 2 floor', lower: 0.4 }
+    const push = (place: object) =>
+      t.machine.push({
+        state: 'Idle',
+        workZero: [-400, -300, -60],
+        mpos: [-10, -10, -20],
+        ...t.machine.job('toolChange', {
+          toolChange: { n: 2, name: 'V-bit', at, spot: 'X100 Y20', place },
+        }),
+      })
+    push({ at, uncut: true, faced })
+    const dialog = await screen.findByRole('dialog', { name: 'Tool change 2' })
+    const steps = within(dialog).getByRole('list', { name: 'Steps' })
+    expect(steps).toHaveTextContent(
+      'Touch off the new tool · on the uncut stock top at X100 Y20 · not Facing 2 floor, 0.4 mm lower · set Z zero',
+    )
+    // Probe Z's plate and the move name the same place
+    expect(dialog).toHaveTextContent(
+      /Put the touch plate on the uncut stock top at X100 Y20 \(not Facing 2 floor, 0\.4 mm lower\) under the bit/,
+    )
+    await expectNoAxeViolations()
+    await t.user.click(within(dialog).getByRole('button', { name: 'Move to touch-off spot' }))
+    const confirm = await screen.findByRole('alertdialog', { name: 'Move to the touch-off spot?' })
+    expect(confirm).toHaveTextContent(
+      /moves to X100 Y20 over the uncut stock top \(not Facing 2 floor, 0\.4 mm lower\)\./,
+    )
+    await t.user.keyboard('{Escape}')
+    // nothing faced: just the stock top
+    push({ at, uncut: true })
+    await waitFor(() =>
+      expect(within(dialog).getByRole('list', { name: 'Steps' })).toHaveTextContent(
+        'Touch off the new tool · on the stock top at X100 Y20 · set Z zero',
+      ),
+    )
+  })
+
+  it('a setup change names where the first tool touches off', async () => {
+    const t = await renderRun({ bottom: true, plate: '10' })
+    const [bottom, top] = t.plan().setups
+    t.bridge.handle('plan.warning.list', () =>
+      ok({
+        warnings: [],
+        pendingApply: false,
+        links: [],
+        alignment: [],
+        zRefs: [
+          { setupId: bottom!.id, toolNumber: 1, zRef: null, candidates: [], place: { at: [1, 1] } },
+          {
+            setupId: top!.id,
+            toolNumber: 1,
+            zRef: null,
+            candidates: [],
+            place: { at: [100, 20], uncut: true, faced: { label: 'Facing 1 floor', lower: 0.4 } },
+          },
+        ],
+      }),
+    )
+    await connectAndHome(t)
+    await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
+    const inspector = screen.getByRole('complementary', { name: 'Inspector' })
+    await t.user.click(within(inspector).getByRole('button', { name: 'Start run' }))
+    const preflight = screen.getByRole('dialog', { name: 'Start run?' })
+    await within(preflight).findByText('Inside the travel at this work zero.')
+    await t.user.click(within(preflight).getByRole('button', { name: 'Start simulation' }))
+    t.machine.outcome = {
+      ok: true,
+      value: {
+        lines: 20,
+        seconds: 60,
+        elapsedSeconds: 65,
+        toolChanges: 0,
+        pauses: 0,
+        warnings: [],
+        setupId: bottom!.id,
+        next: { setupId: top!.id, name: 'Top', direction: '+z', rotation: 0 },
+      },
+    }
+    t.machine.push({ state: 'Idle', ...t.machine.job('done') })
+    const prompt = await screen.findByRole('dialog', { name: 'Setup change: setup 2, Top' })
+    await waitFor(() =>
+      expect(prompt.querySelector('[data-touch-off]')).toHaveTextContent(
+        'Uncut stock top · X100 Y20 · not Facing 1 floor, 0.4 mm lower',
+      ),
+    )
+    expect(prompt).toHaveTextContent(/Put the touch plate on the uncut stock top at X100 Y20/)
+    await expectNoAxeViolations()
+  })
+
   // docs/architecture/grbl.md#tool-change-position-hardening-df166
   it('tool change raised to the tool-change height says so; a stock-top spot moves back over it', async () => {
     const t = await renderRun()

@@ -42,8 +42,8 @@ describe('shownZRefRun', () => {
   const op = (id: string, tool: string) => ({ id, tool, designOperationIds: [id] })
   const plan = {
     setups: [
-      { id: 's1', operations: [op('a', 't1'), op('b', 't1'), op('c', 't2')] },
-      { id: 's2', operations: [op('d', 't2')] },
+      { id: 's1', operations: [op('a', 't1'), op('b', 't1'), op('c', 't2')], passes: [] },
+      { id: 's2', operations: [op('d', 't2')], passes: [] },
     ],
     design: { part: { operations: [] } },
   } as unknown as PlanDTO

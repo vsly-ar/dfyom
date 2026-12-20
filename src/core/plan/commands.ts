@@ -115,6 +115,7 @@ import {
   type ZRefCandidate,
   type ZRefOutline,
 } from './z-reference'
+import { setupTouchOffs, type TouchOffPlace } from './touch-off'
 import {
   findPlanDTO,
   findPlanOperation,
@@ -3278,6 +3279,14 @@ const ZRefRunSchema = z.object({
     rule: z.enum(['top', 'facing', 'largest', 'chosen']),
     manual: z.boolean().describe('Confirmed by the user although the rules reject it (DF670)'),
   }).nullable(),
+  place: z
+    .object({
+      at: ZRefPoint.optional(),
+      uncut: z.literal(true).optional(),
+      faced: z.object({ label: z.string(), lower: z.number().optional() }).optional(),
+    })
+    .optional()
+    .describe('DF978: the place on the stock top, with the faced surface that is not the one'),
   candidates: z.array(ZRefCandidateSchema),
   pickable: z
     .array(
@@ -3307,6 +3316,17 @@ const ZRefRunSchema = z.object({
     .nullable()
     .describe("The reference's outline for the viewport (left out of agents' results)"),
 })
+
+const placeDTO = (p: TouchOffPlace | undefined): Pick<z.output<typeof ZRefRunSchema>, 'place'> =>
+  p === undefined
+    ? {}
+    : {
+        place: {
+          ...(p.at === undefined ? {} : { at: [p.at[0], p.at[1]] as [number, number] }),
+          ...(p.uncut === undefined ? {} : { uncut: p.uncut }),
+          ...(p.faced === undefined ? {} : { faced: { ...p.faced } }),
+        },
+      }
 
 const candidateDTO = (c: ZRefCandidate): z.output<typeof ZRefCandidateSchema> => ({
   surface: c.surface,
@@ -3488,6 +3508,13 @@ const warningList = defineQuery({
       })
     findings.push(...stockChangedFindings(dto.unwrap(), doc, ctx.services.region2d))
     const runs = loaded.isOk() ? planZReferences(loaded.unwrap(), ctx.services.region2d) : []
+    const places = new Map(
+      loaded.isOk()
+        ? loaded
+            .unwrap()
+            .setups.map((s) => [s.id, setupTouchOffs(loaded.unwrap(), s, ctx.services.region2d)])
+        : [],
+    )
     // DF64: the links of every setup whose toolpaths are current, and their findings
     const links: z.output<typeof SetupLinksSchema>[] = []
     if (loaded.isOk()) {
@@ -3606,6 +3633,7 @@ const warningList = defineQuery({
                   rule: r.zRef.rule,
                   manual: r.zRef.manual,
                 },
+          ...placeDTO(places.get(r.setupId)?.get(r.planOperationId)),
           candidates: r.candidates.map(candidateDTO),
           pickable: r.pickable.map((p) => ({
             surface: p.surface,

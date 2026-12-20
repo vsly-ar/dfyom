@@ -6,10 +6,12 @@
 //   same handler, gates and confirmations run; a disabled button is not pressed and its reason
 //   shows in a notice. Stop calls the Stop button's handler (`stopGate`, run store `stop`) itself,
 //   so it works in every mode, in a text field and over any dialog.
-// - No motion from one press: Start and Probe Z open their dialogs; keys ignore auto-repeat.
+// - No motion from one press: Start and Probe Z open their dialogs; keys ignore auto-repeat. In a
+//   dialog with its own Probe Z the key presses it (DF980): that button waits for a fresh touch of
+//   the plate (DF168) and takes the touch with it, so a second press does nothing.
 // - A key without Ctrl/Cmd (the Alt keys) does nothing while typing in a field.
 // - Behind a modal dialog only Stop, Jog (the dialog's jog pad, else the overlay on top) and Probe
-//   Z (the dialog's own Probe Z takes the focus) act; Start's key is then the dialog's primary key.
+//   Z (the dialog's own Probe Z) act; Start's key is then the dialog's primary key.
 // Doc: docs/conventions/ui.md#app-hotkeys-df677
 import { useMemo } from 'react'
 import {
@@ -155,7 +157,7 @@ const SHOW_WAIT_FRAMES = 10
 
 /**
  * A Run action's key (Start, Go to work zero, Probe Z, Home): behind a modal dialog only Probe Z
- * acts (focuses the dialog's own Probe Z); else its button is pressed. Start with the inspector
+ * acts (presses the dialog's own Probe Z, or says what it waits for; DF980); else its button is pressed. Start with the inspector
  * collapsed shows it first; Go to work zero and Probe Z not shown anywhere open the jog overlay,
  * which has both.
  */
@@ -164,9 +166,7 @@ export function runAction(ctx: HotkeyContext, id: HotkeyId): void {
   if (top !== undefined) {
     if (id !== 'probeZ') return
     const own = top.querySelector<HTMLButtonElement>(`button[${HOTKEY_ATTR}="probeZ"]`)
-    if (own === null) return
-    if (own.disabled) return notify(ctx, id, buttonReason(own))
-    own.focus()
+    if (own !== null) press(ctx, id, own)
     return
   }
   const button = findHotkeyButton(id)

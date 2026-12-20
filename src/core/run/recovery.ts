@@ -11,6 +11,7 @@
  * #resume-points-by-role-hardening-df225-u3
  */
 import { fail, Ok, type AppResult } from '../../shared/result'
+import { placeAgain } from '../plan/touch-off'
 import type { ProgramToolChange } from '../post/export'
 import { commentLine, fitName, formatNumber, pauseLine } from '../post/grbl/format'
 import { splitStickout } from '../post/grbl/stickout-text'
@@ -723,8 +724,15 @@ function shiftLineMap(
       const m = markerOf(text, leadIn[i + 1])
       if (m === undefined) return
       // DF712: the lead-in's tool is the one of the last change before the line
-      const key = program.toolChanges?.findLast((c) => c.line <= from && c.n === m.n)?.key
-      wait.push({ line: i + 1, ...m, ...(key === undefined ? {} : { key }) })
+      const last = program.toolChanges?.findLast((c) => c.line <= from && c.n === m.n)
+      const key = last?.key
+      wait.push({
+        line: i + 1,
+        ...m,
+        ...(key === undefined ? {} : { key }),
+        // DF978: part of the run is cut: a place it has left uncut
+        ...(last?.place === undefined ? {} : { place: placeAgain(last.place) }),
+      })
     })
     out.toolChanges = [
       ...wait,

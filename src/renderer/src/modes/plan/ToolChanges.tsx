@@ -3,7 +3,9 @@
 // DF64 L3, plus its raised runs, and its time and length by move class, DF225 U2) and the count
 // of tool changes,
 // the one at the setup start included unless the tool stays in the spindle from the setup before
-// (DF65). In editable plans a run reorders as a block like the plan lists (`ui/Reorder`: grip
+// (DF65). DF979: the runs are the program's (`setupProgram`): a pass with its own tool (a V-bit's
+// slope pass) is a run and costs its change; such a run has no place of its own in the operations,
+// so it has no grip and says what it moves with (tool-run-moves.ts). In editable plans a run reorders as a block like the plan lists (`ui/Reorder`: grip
 // drag, Alt+↑/↓ on the focused row, ↑/↓ between rows), one `plan.operation.move { count }` each;
 // a refused move shakes the row back and says why under the list. DF69: each run's "Z from" (its
 // Z reference surface and level; a default in the secondary colour, a choice in the primary) opens
@@ -14,9 +16,9 @@
 // decides it under the (i) (docs/modes/plan-v0.1.md#stickout-in-the-plan-df945).
 // Doc: docs/conventions/ui.md#design-and-plan-controls-v02, docs/modes/plan-v0.4.md#tool-changes-per-setup-hardening-df66,
 // docs/modes/z-reference.md#ui
-import { useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import type { ToolType } from '../../../../core/library/tool.dto'
-import type { PlanDTO, PlanOperationDTO, SetupDTO } from '../../../../core/plan/plan.dto'
+import type { PlanDTO, SetupDTO } from '../../../../core/plan/plan.dto'
 import {
   carriedTool,
   runClassStats,
@@ -24,9 +26,15 @@ import {
   runRaisedSeconds,
   setupToolChanges,
   toolRuns,
+  type ToolRun,
 } from '../../../../core/plan/tool-runs'
+import { cutTest } from '../../../../core/plan/cut'
 import { unmilledTest } from '../../../../core/plan/passes/laser'
-import type { ClassStats } from '../../../../core/toolpath/model'
+import { machiningDTO } from '../../../../core/plan/passes/roughing'
+import { sectionToolpath, type MachiningSection } from '../../../../core/plan/passes/sections'
+import { setupProgram, type ProgramStep } from '../../../../core/plan/program-tools'
+import type { Machine } from '../../../../core/library/machine'
+import type { ClassStats, Toolpath } from '../../../../core/toolpath/model'
 import { addClassStats, NO_CLASS_STATS } from '../../../../core/toolpath/stats'
 import type { UnitSystem } from '../../../../core/project/document'
 import type { QuantityDTO } from '../../../../core/quantity/quantity.dto'
@@ -53,7 +61,9 @@ import {
 import { quantityOf } from '../design/model'
 import {
   allows,
+  allPlanOperations,
   laserOperationIds,
+  loadedPlanOf,
   planOperationName,
   toolpathState,
   type ToolpathEntry,
@@ -71,6 +81,8 @@ import {
 import { ClassBreakdown } from './ClassBreakdown'
 import type { Suggestion } from './ToolGroup'
 import styles from './ToolChanges.module.css'
+import { movesAsBlock, moveIndex, ownerIds, storedIds } from './tool-run-moves'
+import { unitName } from './workbench/sim/sim-panel-model'
 import { ZRefPickDialog } from './ZRefPickDialog'
 
 const m = planMessages.toolChanges
@@ -109,13 +121,16 @@ export interface RunTotals {
 /**
  * The run's totals, or undefined while a toolpath is missing or outdated: its toolpaths'
  * estimates less what its lowered links save (DF64 L3) plus what the travel pass's raised runs
- * add (DF225 U2), per class with `runClassStats`, as `plan_get`'s tool runs.
+ * add (DF225 U2), per class with `runClassStats`, as `plan_get`'s tool runs. `setup` is the plan's
+ * as machined (the links' positions count its operations). An operation cut in parts (`section`)
+ * counts the passes of its part, and the links are then left out: they join whole operations.
  */
 export function runTotals(
-  ops: readonly PlanOperationDTO[],
+  ops: readonly { readonly id: string; readonly section?: MachiningSection }[],
   setup: SetupDTO,
   toolpaths: Readonly<Record<string, ToolpathEntry>>,
   links: SetupLinksView['links'] | undefined,
+  machine?: Machine,
 ): RunTotals | undefined {
   let sum = 0
   const stats: ClassStats[] = []
@@ -123,8 +138,12 @@ export function runTotals(
     const e = toolpaths[op.id]
     if (e === undefined || e.toolpath === null || toolpathState(e, undefined) !== 'ready')
       return undefined
-    sum += e.toolpath.stats.estimatedSeconds
-    stats.push(e.toolpath.stats.byClass)
+    const own =
+      op.section === undefined || op.section.whole
+        ? e.toolpath.stats
+        : sectionToolpath(e.toolpath as Toolpath, op.section, machine).stats
+    sum += own.estimatedSeconds
+    stats.push(own.byClass)
   }
   const indices = ops.map((o) => setup.operations.findIndex((x) => x.id === o.id))
   const lowered = links?.lowered ?? NO_LINKS
@@ -144,8 +163,8 @@ export function runTotals(
 }
 
 /**
- * The setup's totals (DF225 U2): the sum of its tool runs' (links never cross a tool change) and of
- * its laser work, or undefined while one is unknown.
+ * The setup's totals (DF225 U2): the sum of its tool runs' (links never cross a tool change), the
+ * own-tool passes' included (DF979), and of its laser work, or undefined while one is unknown.
  */
 export function setupTotals(
   plan: PlanDTO,
@@ -155,8 +174,10 @@ export function setupTotals(
 ): RunTotals | undefined {
   let seconds = 0
   let classes = NO_CLASS_STATS
-  for (const r of toolRuns(setup.operations, unmilledTest(plan))) {
-    const t = runTotals(r.operations, setup, toolpaths, links)
+  const view = machiningDTO(plan)
+  const machined = view.setups.find((s) => s.id === setup.id) ?? setup
+  for (const r of toolRuns(machined.operations, cutTest(view.design.part))) {
+    const t = runTotals(r.operations, machined, toolpaths, links)
     if (t === undefined) return undefined
     seconds += t.seconds
     classes = addClassStats(classes, t.classes)
@@ -206,6 +227,7 @@ export function planTotals(
 const zValue = (c: ZRefCandidateView, units: UnitSystem): string =>
   m.zValue(c.label, lengthSource(c.level, units).replace(/^-/, '−'))
 
+const NO_RUNS: readonly ToolRun<ProgramStep>[] = []
 const NO_LINKS: readonly LoweredLinkView[] = []
 const NO_RAISED: readonly RaisedRunView[] = []
 
@@ -436,12 +458,18 @@ export function ToolChanges({
 }): React.JSX.Element | null {
   const call = usePlanCommand()
   const index = plan.setups.findIndex((s) => s.id === setup.id)
-  // DF135: already-cut operations are in no tool run (not in the program)
-  const isCut = unmilledTest(plan)
-  const runs = toolRuns(setup.operations, isCut)
-  const carried = carriedTool(plan.setups, index, isCut)
+  // DF979: the program's runs, an own-tool pass's too; DF135: already-cut operations are in none
+  const program = setupProgram(plan, setup.id)
+  const runs = program?.runs ?? NO_RUNS
+  const setups = program?.plan.setups ?? plan.setups
+  const isCut = cutTest((program?.plan ?? plan).design.part)
+  const carried = carriedTool(setups, index, isCut)
   const before = plan.setups[index - 1]
-  const canMove = allows(plan, 'plan.operation.move') && runs.length > 1
+  const order = setup.operations.map((o) => o.id)
+  const canMove =
+    allows(plan, 'plan.operation.move') &&
+    runs.length > 1 &&
+    runs.some((r) => movesAsBlock(r, order))
   const [announcement, setAnnouncement] = useState('')
   const [refusal, setRefusal] = useState<string | undefined>(undefined)
   const rows = useRef(new Map<number, HTMLLIElement>())
@@ -453,12 +481,41 @@ export function ToolChanges({
   const canZ = allows(plan, 'plan.operation.update')
   const canAssign = allows(plan, 'plan.tool.assign')
 
+  const totalsOf = useMemo(() => {
+    const p = setupProgram(plan, setup.id)
+    if (p === undefined) return []
+    const machine = loadedPlanOf({ unitSystem: units }, plan)?.machine.mapOr<Machine | undefined>(
+      undefined,
+      (x) => x,
+    )
+    const apart = p.runs.some((r) => r.operations.some((o) => !o.section.whole))
+    return p.runs.map((r) =>
+      runTotals(r.operations, p.setup, toolpaths, apart ? undefined : links, machine),
+    )
+  }, [plan, setup.id, units, toolpaths, links])
+
+  // the moved run, until the new order is on screen: then its row takes the focus and its place is
+  // said (the runs beside it may have joined, or a pass's run come along)
+  const moved = useRef<{ readonly id: string; readonly name: string } | null>(null)
+  const runOrder = runs.map((r) => r.operations.map((o) => o.id).join('+')).join(' ')
+  useEffect(() => {
+    const m0 = moved.current
+    if (m0 === null) return
+    const at = runs.findIndex((r) => r.operations.some((o) => o.id === m0.id))
+    moved.current = null
+    if (at < 0) return
+    setAnnouncement(planMessages.reorder.moved(m0.name, at + 1, runs.length))
+    rows.current.get(at)?.focus()
+    // only a new order places the moved run
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [runOrder])
+
   /** Run `from` to run position `to` (after the move): one block move; false: refused. */
   const runTo = async (from: number, to: number) => {
     const run = runs[from]
-    if (run === undefined || to === from || to < 0 || to >= runs.length) return false
-    const others = runs.filter((_, i) => i !== from)
-    const toIndex = others.slice(0, to).reduce((n, r) => n + r.operations.length, 0)
+    const toIndex = moveIndex(runs, from, to, order)
+    if (run === undefined || toIndex === undefined) return false
+    moved.current = { id: run.operations[0]!.id, name: toolFacts(plan, run.tool, units).name }
     const r = await call('plan.operation.move', {
       planId: plan.id,
       planOperationId: run.operations[0]!.id,
@@ -466,19 +523,20 @@ export function ToolChanges({
       toIndex,
     })
     if (!r.ok) {
+      moved.current = null
       setRefusal(m.refused(sentence(r.error.message)))
       return false
     }
     setRefusal(undefined)
-    const name = toolFacts(plan, run.tool, units).name
-    setAnnouncement(planMessages.reorder.moved(name, to + 1, runs.length))
-    rows.current.get(to)?.focus()
     return true
   }
   const reorder = useReorder({
     count: runs.length,
-    order: runs.map((r) => r.operations.map((o) => o.id).join('+')).join(' '),
+    order: runOrder,
     onMove: runTo,
+    refusal: (from, to) =>
+      moveIndex(runs, from, to, order) === undefined ? m.staysWith : undefined,
+    onRefused: setRefusal,
   })
   const { attachList } = reorder
   const rowRef = (i: number) => (el: HTMLLIElement | null) => {
@@ -486,7 +544,9 @@ export function ToolChanges({
     else rows.current.delete(i)
   }
   const step = async (i: number, by: -1 | 1) => {
-    const to = i + by
+    // past a run that follows its operation: the next place that changes the order
+    let to = i + by
+    while (to >= 0 && to < runs.length && moveIndex(runs, i, to, order) === undefined) to += by
     if (to < 0 || to >= runs.length) return
     reorder.glide(i, to)
     if (!(await runTo(i, to))) reorder.shake(i)
@@ -496,14 +556,29 @@ export function ToolChanges({
     if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
     e.preventDefault()
     const by = e.key === 'ArrowUp' ? -1 : 1
-    if (e.altKey) void step(i, by)
-    else rows.current.get(i + by)?.focus()
+    if (e.altKey) {
+      if (movesAsBlock(runs[i]!, order)) void step(i, by)
+    } else rows.current.get(i + by)?.focus()
   }
 
   const zRun = (id: string) =>
     zRefs?.find((r) => r.setupId === setup.id && r.planOperationId === id)
   if (runs.length === 0) return null
-  const count = setupToolChanges(plan.setups, index, isCut)
+  const count = setupToolChanges(setups, index, isCut)
+  const nameOf = (o: ProgramStep) => {
+    const name = unitName(plan, { planOperationId: o.id })
+    return o.section.whole
+      ? name
+      : m.part(
+          name,
+          o.section.passes.map((p) => planMessages.workbench.passTypes[p.type]),
+        )
+  }
+  const ownerNames = (run: ToolRun<ProgramStep>) =>
+    ownerIds(run).flatMap((id) => {
+      const op = allPlanOperations(plan).find((o) => o.id === id)
+      return op === undefined ? [] : [planOperationName(plan, op)]
+    })
   return (
     <InspectorGroup title={m.title} meta={m.count(count)} className={styles['section']}>
       <ol
@@ -514,30 +589,34 @@ export function ToolChanges({
       >
         {runs.map((run, i) => {
           const tool = toolFacts(plan, run.tool, units)
-          const totals = runTotals(run.operations, setup, toolpaths, links)
+          const totals = totalsOf[i]
           const seconds = totals?.seconds
-          const names = run.operations.map((o) => planOperationName(plan, o))
+          const names = run.operations.map(nameOf)
+          const first = run.operations[0]!.id
+          const movable = canMove && movesAsBlock(run, order)
+          const stored = storedIds(run)
+          // a run cut again after another tool: its reference is set on its first one
+          const again = runs.slice(0, i).some((r) => r.operations[0]!.id === first)
           const isCarried = i === 0 && carried !== undefined && before !== undefined
           const stickout = stickoutOf(run.tool)
           return (
             <li
-              key={run.operations.map((o) => o.id).join('+')}
+              key={`${first}:${run.operations[0]!.section.passes[0]?.id ?? ''}`}
               {...reorder.itemProps(i)}
               ref={rowRef(i)}
               className={styles['run']}
               tabIndex={canMove ? 0 : undefined}
-              aria-keyshortcuts={canMove ? 'Alt+ArrowUp Alt+ArrowDown' : undefined}
+              aria-keyshortcuts={movable ? 'Alt+ArrowUp Alt+ArrowDown' : undefined}
               onKeyDown={canMove ? (e) => onKey(e, i) : undefined}
-              onFocus={() => store.getState().previewZRef(run.operations[0]!.id)}
+              onFocus={() => store.getState().previewZRef(first)}
               onBlur={(e) => {
                 // focus left for nothing (a press in the viewport, to drag the spot): keep it
                 if (e.relatedTarget === null) return
                 if (e.currentTarget.contains(e.relatedTarget as Node)) return
-                if (store.getState().zRefPreview === run.operations[0]!.id)
-                  store.getState().previewZRef(undefined)
+                if (store.getState().zRefPreview === first) store.getState().previewZRef(undefined)
               }}
             >
-              {canMove ? (
+              {movable ? (
                 <DragGrip
                   title={planMessages.reorder.grip}
                   className={styles['grip']}
@@ -552,7 +631,7 @@ export function ToolChanges({
                 <span className={styles['toolLine']}>
                   <RunToolMenu
                     planId={plan.id}
-                    operationIds={run.operations.map((o) => o.id)}
+                    operationIds={stored}
                     tool={tool}
                     units={units}
                     editable={canAssign && run.tool !== undefined}
@@ -574,20 +653,31 @@ export function ToolChanges({
                     )}
                   </LabelInfo>
                 )}
-                {zRun(run.operations[0]!.id) === undefined ? null : (
+                {zRun(first) === undefined ? null : (
+                  // DF979: nothing stores a choice for a pass's own tool run: its default as text
                   <ZFrom
                     planId={plan.id}
-                    run={zRun(run.operations[0]!.id)!}
+                    run={zRun(first)!}
                     tool={tool.name}
                     units={units}
-                    editable={canZ}
+                    editable={canZ && stored.includes(first) && !again}
                     storedSurface={run.operations[0]!.zRef?.surface}
                     findings={(warnings ?? []).filter(
-                      (w) => w.code === 'plan.zRef' && w.planOperationId === run.operations[0]!.id,
+                      (w) => w.code === 'plan.zRef' && w.planOperationId === first,
                     )}
                     onRefused={setRefusal}
                   />
                 )}
+                {canMove && !movable ? (
+                  <LabelInfo
+                    as="span"
+                    className={styles['carried']}
+                    label={planMessages.about(m.movesWith(ownerNames(run)))}
+                    info={planTip('toolRuns', m.movesWithHint)}
+                  >
+                    {m.movesWith(ownerNames(run))}
+                  </LabelInfo>
+                ) : null}
                 {isCarried ? (
                   // RL10: the label, its sentence behind the (i)
                   <LabelInfo

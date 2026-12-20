@@ -45,11 +45,33 @@ export const KeptSetterSchema = z.object({
   workZeroZ: Num,
 })
 
+/** DF978: where to touch off on the stock top (docs/modes/z-reference.md#the-place-on-the-stock-top-df978). */
+export const TouchOffPlaceSchema = z.object({
+  at: z.tuple([Num, Num]).readonly().exactOptional(),
+  uncut: z.literal(true).exactOptional(),
+  faced: z.object({ label: z.string().max(500), lower: Num.exactOptional() }).exactOptional(),
+})
+
 /** The program a job streams (docs/modes/run-v0.1.md#sender). */
 export const SenderProgramSchema = z.object({
   lines: z.array(z.string().max(1000)).max(2_000_000),
   sections: z.array(z.object({ fromLine: z.number().int().min(1), label: z.string().max(500) })),
+  /** DF978: a DFYOM program's tool changes, for the place each touches off. */
+  toolChanges: z
+    .array(
+      z.object({
+        line: z.number().int().min(1),
+        n: z.number().int(),
+        name: z.string().max(500),
+        pauses: z.boolean(),
+        place: TouchOffPlaceSchema.exactOptional(),
+      }),
+    )
+    .exactOptional(),
 })
+
+/** The program as the host gets it. */
+export type HostProgram = z.output<typeof SenderProgramSchema>
 
 export const RUN_PHASES = [
   'streaming',
@@ -80,6 +102,8 @@ export const ToolChangeSchema = z.object({
   exact: z.literal(true).exactOptional(),
   /** DF169: the machine Z (mm) the program rose to before the marker (G53, the tool-change position). */
   raisedTo: Num.exactOptional(),
+  /** DF978: where to touch off on the stock top, when the plan knows it. */
+  place: TouchOffPlaceSchema.exactOptional(),
 })
 
 /** DF234 LZ3: the head change a run waits at (docs/modes/run-laser.md#the-marker). */

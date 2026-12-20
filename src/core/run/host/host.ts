@@ -148,6 +148,7 @@ import {
   PROTOCOL_VERSION,
   type ConnectedInfo,
   type HostMessage,
+  type HostProgram,
   type LaserFire,
   type LaserReading,
   type LaserStep,
@@ -3058,7 +3059,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
    */
   async function jobStart(
     jobId: string,
-    program: { lines: string[]; sections: { fromLine: number; label: string }[] },
+    program: HostProgram,
     expect: { workZero: Vec3; machineKey: string; target: TargetKind },
     laser: RunLaser | undefined,
     laserSafety: boolean,
@@ -3104,7 +3105,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
   async function checkAndStream(
     c: Connection,
     job: Job,
-    program: { lines: string[]; sections: { fromLine: number; label: string }[] },
+    program: HostProgram,
     expect: { workZero: Vec3; machineKey: string; target: TargetKind },
   ): Promise<AppResult<void>> {
     const where = 'machineHost.jobStart'

@@ -13,6 +13,7 @@
 // Hardening DF622: the findings are read again after a toolpath job too (the toolpath checks).
 // Doc: docs/modes/run.md#plan-checks-before-a-run-df292
 import { useEffect, useState } from 'react'
+import type { ZRefRunView } from '../plan/plan-store'
 import type { PlanWarning } from '../../../../core/plan/checks'
 import type { PlanDTO } from '../../../../core/plan/plan.dto'
 import type { UnitSystem } from '../../../../core/project/document'
@@ -94,14 +95,26 @@ export function setupFindings(
  * finished toolpath job: the reach and travel checks read the current toolpaths, which change
  * without a revision); undefined while reading.
  */
-export function usePlanFindings(
+export const usePlanFindings = (
   planId: string | undefined,
   open: boolean,
-): readonly PlanWarning[] | undefined {
+): readonly PlanWarning[] | undefined => usePlanCheck(planId, open)?.warnings
+
+/** What `usePlanFindings` reads, with the tool runs' Z references (DF978). */
+export function usePlanCheck(
+  planId: string | undefined,
+  open: boolean,
+):
+  | { readonly warnings: readonly PlanWarning[]; readonly zRefs: readonly ZRefRunView[] }
+  | undefined {
   const { bridge, replica: events } = useShell()
   const replica = useReplica()
   const revision = replica.status === 'open' ? `${replica.key}:${replica.revision}` : ''
-  const [read, setRead] = useState<{ key: string; warnings: readonly PlanWarning[] }>()
+  const [read, setRead] = useState<{
+    key: string
+    warnings: readonly PlanWarning[]
+    zRefs: readonly ZRefRunView[]
+  }>()
   const [generated, setGenerated] = useState(0)
   useEffect(
     () =>
@@ -117,13 +130,16 @@ export function usePlanFindings(
     let live = true
     void bridge.call('plan.warning.list', { planId }).then((r) => {
       if (!live) return
-      setRead({ key, warnings: r.ok ? (r.value as { warnings: PlanWarning[] }).warnings : [] })
+      const v = r.ok
+        ? (r.value as { warnings: PlanWarning[]; zRefs?: ZRefRunView[] })
+        : { warnings: [] }
+      setRead({ key, warnings: v.warnings, zRefs: v.zRefs ?? [] })
     })
     return () => {
       live = false
     }
   }, [bridge, open, planId, key])
-  return read?.key === key ? read.warnings : undefined
+  return read?.key === key ? read : undefined
 }
 
 /**

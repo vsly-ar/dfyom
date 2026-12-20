@@ -42,6 +42,7 @@ import { placementZero } from '../plan/tiling'
 import { chooseSetup, setupStockSize } from '../plan/setups'
 import { checkAllowed } from '../plan/status'
 import { splitDismissed } from '../plan/finding-key'
+import { touchOffPlaces, type RunPlace } from '../plan/touch-off'
 import { setupZReferences, zRefText } from '../plan/z-reference'
 import type { ProjectDoc } from '../project/document'
 import type { PartDTO } from '../design/part.dto'
@@ -846,6 +847,30 @@ export async function exportPlan(
     inProgram.map((x) => x.planOperationId),
     exportedFrom,
   )
+  // DF978: where Run says to touch off on the stock top, per tool run of this program
+  const placeOf = touchOffPlaces(plan, setup, services.region2d)
+  const steps = machiningSections(setup)
+  const stepOf = (i: number) => {
+    const s = units.sections[program[i]!]!
+    const of = steps.filter((x) => x.planOperationId === s.planOperationId)
+    const own = of.find((x) => x.passes.some((p) => p.id === s.passes[0]?.id)) ?? of[0]
+    return own === undefined ? -1 : steps.indexOf(own)
+  }
+  const runPlace = (i: number): { place?: RunPlace } => {
+    const tool = inProgram[i]!.toolSnapshotId
+    const starts = i === (exportedFrom ?? 0) || inProgram[i - 1]?.toolSnapshotId !== tool
+    const z = zRefs.get(inProgram[runStart(i)]!.planOperationId)?.zRef
+    if (!starts || placeOf === undefined || z?.top !== true) return {}
+    let end = i
+    while (inProgram[end + 1]?.toolSnapshotId === tool) end++
+    const place = placeOf(stepOf(i), stepOf(end), z.at)
+    return place === undefined ? {} : { place }
+  }
+  const runStart = (i: number): number => {
+    let k = i
+    while (k > 0 && inProgram[k - 1]!.toolSnapshotId === inProgram[i]!.toolSnapshotId) k--
+    return k
+  }
   const operations: ExportOperation[] = inProgram.map((input, i) => {
     const key = keyOf(input)
     const { ids, label } = generated[program[i]!]!
@@ -896,6 +921,7 @@ export async function exportPlan(
       ...textNote(part, ids),
       ...(i === pauseAt ? { pauseBefore: SKIN_PAUSE } : {}),
       ...programZRef(zRefs.get(input.planOperationId)?.zRef),
+      ...runPlace(i),
       ...(Object.keys(positions).length === 0 ? {} : { positions }),
       ...facingRows(input),
     }

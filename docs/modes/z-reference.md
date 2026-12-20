@@ -117,6 +117,21 @@ G0 Z10.5
 - **Virtual machine:** the host lays the virtual plate on the reference surface (plate top = the setup-frame stock top + `s` + plate thickness), so the e2e flows probe on a faced floor.
 - **Resume** (M5): a resumed run starts at a tool change, so its tool run's reference and lines come with it.
 
+### The place on the stock top (DF978)
+
+Status: implemented (hardening DF978, user TG #1123, 2026-12-20) · Code: `src/core/plan/touch-off.ts` (`touchOffPlaces`, `setupTouchOffs`), `withPlace` in `src/core/run/grbl/sender.ts`
+
+A part faced inside a larger stock keeps the **uncut stock top** as its reference: the facing's floor is the reference only when it qualifies by the [default rule](#default-rule). The program says nothing for the stock top, so the dialog named no place, and zeroing on the faced surface cuts the facing's depth too deep. Run now names the place for the stock top too, from the plan:
+
+- **The spot** is one no cut reaches before or during the tool run, with room for the tool, so a run stopped and started again still finds it uncut. The program's own spot is kept when it passes that test; else the default spot rule is applied to what the run leaves of the stock top. A tool run that cuts the whole face has no such spot: its own spot counts until it starts, and a start inside it names none.
+- **The faced surface** is the latest facing of that face with some floor left (region facings included), with its depth: "on the uncut stock top at X100 Y20 · not Facing 2 floor, 0.4 mm lower". "Uncut" is written only when the spot passed the test and there is a faced surface to mix it up with; else "on the stock top at X100 Y20".
+- **Where:** the tool-change card, its (i), Probe Z's plate text, the tool setter's re-zero, "Move to touch-off spot", the spot in the run scene (a tool that comes back shows its own run's), and in the setup-change prompt the fact **Touch off Z** and Probe Z's text for the setup's first tool run. A first tool that zeroes on another surface reads "_surface_ · _spot_ · at tool change 1" there, since the program waits for it.
+- **No claim without a plan:** an external file, a program without the plan's geometry, and a tilted setup (its Z0 is on the plane, not on the stock) name no place.
+- **Operations cut in sections** (passes apart) count by the section, as the program cuts them.
+- **The gCode is unchanged.** The place travels beside the program (`ProgramToolChange.place`, then `jobStart` to the machine host), not in its text; a lead-in's tool wait takes the place left uncut inside its run (`again`).
+
+Tests: `touch-off.test.ts`, `sender.test.ts`, `recovery.test.ts`, `RunMode.run.test.tsx`.
+
 ## Checks
 
 Findings in `plan.warning.list` (`plan.zRef`, `params.setupId`, `params.planOperationId` of the tool run's first operation), derived per call; errors block the setup's export and `run.job.start` like every error finding:

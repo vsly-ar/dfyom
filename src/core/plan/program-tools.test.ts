@@ -12,8 +12,9 @@ import { exportPlan } from '../post/plan-export'
 import { createToolpathCache } from '../toolpath/cache'
 import { laserPlan, plateEtch } from './laser-marks.fixture'
 import { loadPlanDTO } from './plan'
+import { setupToolChanges } from './tool-runs'
 import { addRoughPass, planSetup, type PlanSetup } from './plan.fixture'
-import { programToolOrder, programToolRuns, setupTools } from './program-tools'
+import { programToolOrder, programToolRuns, setupProgram, setupTools } from './program-tools'
 
 const region2d = nodeRegion2d()
 
@@ -117,6 +118,14 @@ describe('setupTools (DF972)', () => {
     expect(listed(s, planId, setupId)).toEqual(once(changes))
     expect(programToolRuns(s.plan(planId), setupId)).toHaveLength(changes.length)
     expect(programToolOrder(s.plan(planId), setupId)).toHaveLength(once(changes).length)
+    // DF979: the runs Plan's Tools list shows, and the changes it counts
+    const program = setupProgram(s.plan(planId), setupId)!
+    expect(program.runs.map((r) => r.operations.map((o) => o.id))).toEqual([
+      [`${pocket.id}_rough`],
+      [pocket.id],
+    ])
+    expect(setupToolChanges(program.plan.setups, 0)).toBe(changes.length)
+    expect(setupProgram(s.plan(planId), 'none')).toBeUndefined()
   })
 
   it('a laser’s Z0 tool is exact, after milling and in a setup that mills nothing', async () => {
