@@ -214,6 +214,24 @@ describe('plan findings of one cause (DF300)', () => {
       edits: [{ planOperationId: 'op4', passes: [{ type: 'rough', tool: 'tool-4' }] }],
     })
     expect(findingFix({ ...rough, params: {} }, [], 'mm')).toBeUndefined()
+    // DF984: a setup's order, no operation's (docs/modes/plan-v0.4.md#passes-with-their-own-tool-df984)
+    expect(
+      findingFix(
+        {
+          code: 'plan.toolOrder',
+          severity: 'info',
+          rule: 'fewerChanges',
+          message: 'Bottom: another machining order saves 1 tool change',
+          params: { setupId: 'setup-1', saved: 1 },
+        },
+        [],
+        'mm',
+      ),
+    ).toEqual({
+      label: 'Group by tool',
+      kind: 'order',
+      edits: [{ setupId: 'setup-1', passOrder: 'byTool' }],
+    })
     // an own-tool pass's speed (ownerFindings' `passes.<type>.` field): that pass's feeds
     expect(
       findingFix({ ...spindle('op3'), field: 'passes.slope.spindleSpeed' }, [], 'mm')?.edits,

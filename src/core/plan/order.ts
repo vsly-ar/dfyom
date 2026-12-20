@@ -241,67 +241,57 @@ function lessKey(a: readonly number[], b: readonly number[]): boolean {
 /** Runs the search explores before it takes the first candidate (a deterministic bound). */
 const SEARCH_BUDGET = 5000
 
+/** One thing the machining order places: a plan operation, or (DF984) its passes of one tool. */
+export interface OrderStep {
+  /** Its tool run: steps with one key cut in one run. */
+  readonly tool: string
+  /** Indices of the steps that come first. */
+  readonly deps: readonly number[]
+  /** Order within a run, compared element by element. */
+  readonly key: readonly number[]
+}
+
 /**
- * Default machining order (plan-v0.4.md § Machining order v2): the fewest tool runs the
- * dependencies allow (`on` surfaces, chamfer edges, and a through profile after the operations it
- * frees, `freeingDependencies`). A run takes every operation of its tool as soon as it is ready,
- * by kind group and design order (a chamfer sharing its edge operation's tool right behind it,
- * F7); the tool of each next run is searched for the fewest runs, candidates tried in the order of
- * their first ready operation, the first minimal order kept. `port`: the 2D port for general
- * shapes in the freeing test (without it they free nothing). `startTool` (DF65: the last tool of
- * the setup before): when a minimal order can start with a run of that tool, it does; never at
- * the cost of a run.
+ * The order of `steps` (their indices) with the fewest tool runs their dependencies allow
+ * (plan-v0.4.md § Machining order v2). A run takes every step of its tool as soon as it is ready,
+ * by key; the tool of each next run is searched for the fewest runs, candidates tried in the order
+ * of their first ready step, the first minimal order kept. `startTool` (DF65: the last tool of the
+ * setup before): when a minimal order can start with a run of that tool, it does; never at the cost
+ * of a run.
  */
-export function defaultOrder(
-  planOps: readonly PlanOperationDTO[],
-  part: Part,
-  port?: Region2dPort,
-  startTool?: string,
-): PlanOperationDTO[] {
-  const all = infos(planOps, part)
-  const freeing = freeingDependencies(planOps, part, port)
-  const byId = new Map(all.map((x) => [x.op.id, x]))
-  const at = new Map(all.map((x, i) => [x.op.id, i]))
-  const deps = all.map((x) =>
-    [...x.deps, ...(freeing.get(x.op.id) ?? [])].flatMap((d) => {
-      const i = at.get(d)
-      return i === undefined ? [] : [i]
-    }),
-  )
-  const keys = all.map(runSortKey(byId))
-  const tools = all.map((x) => runKey(x.op))
-  const n = all.length
+export function fewestRuns(steps: readonly OrderStep[], startTool?: string): number[] {
+  const n = steps.length
   const first = (ids: readonly number[]): number =>
-    ids.reduce((b, i) => (b < 0 || lessKey(keys[i]!, keys[b]!) ? i : b), -1)
-  // the operations that can come next (a dependency cycle cannot happen: references point to
-  // earlier design operations; if one did, the first remaining operation is taken anyway)
-  const nextOps = (done: readonly boolean[]): number[] => {
+    ids.reduce((b, i) => (b < 0 || lessKey(steps[i]!.key, steps[b]!.key) ? i : b), -1)
+  // the steps that can come next (a dependency cycle cannot happen: references point to
+  // earlier design operations; if one did, the first remaining step is taken anyway)
+  const nextSteps = (done: readonly boolean[]): number[] => {
     const ready: number[] = []
     const rest: number[] = []
     for (let i = 0; i < n; i++) {
       if (done[i]) continue
       rest.push(i)
-      if (deps[i]!.every((d) => done[d])) ready.push(i)
+      if (steps[i]!.deps.every((d) => done[d])) ready.push(i)
     }
     return ready.length > 0 || rest.length === 0 ? ready : [first(rest)]
   }
-  /** One run of `tool` from `done`: its operations in run order and the done set after it. */
+  /** One run of `tool` from `done`: its steps in run order and the done set after it. */
   const run = (done: readonly boolean[], tool: string): { seq: number[]; done: boolean[] } => {
     const d = [...done]
     const seq: number[] = []
     for (;;) {
-      const next = first(nextOps(d).filter((i) => tools[i] === tool))
+      const next = first(nextSteps(d).filter((i) => steps[i]!.tool === tool))
       if (next < 0) return { seq, done: d }
       d[next] = true
       seq.push(next)
     }
   }
-  /** The candidate tools of the next run, by their first ready operation. */
+  /** The candidate tools of the next run, by their first ready step. */
   const candidates = (done: readonly boolean[]): string[] => {
-    const ready = nextOps(done)
+    const ready = nextSteps(done)
     const out: string[] = []
-    for (const i of [...ready].sort((a, b) => (lessKey(keys[a]!, keys[b]!) ? -1 : 1)))
-      if (!out.includes(tools[i]!)) out.push(tools[i]!)
+    for (const i of [...ready].sort((a, b) => (lessKey(steps[a]!.key, steps[b]!.key) ? -1 : 1)))
+      if (!out.includes(steps[i]!.tool)) out.push(steps[i]!.tool)
     return out
   }
   const memo = new Map<string, { runs: number; tool: string | undefined }>()
@@ -326,7 +316,7 @@ export function defaultOrder(
     memo.set(key, { runs, tool })
     return runs
   }
-  let done: boolean[] = all.map(() => false)
+  let done: boolean[] = steps.map(() => false)
   const least = fewest(done)
   // DF65: the setup before's last tool first, when that costs no run (a tie-break only)
   let start: string | undefined
@@ -334,15 +324,69 @@ export function defaultOrder(
     const r = run(done, startTool)
     if (r.seq.length > 0 && 1 + fewest(r.done) <= least) start = startTool
   }
-  const out: PlanOperationDTO[] = []
+  const out: number[] = []
   while (!done.every(Boolean)) {
     const tool = start ?? memo.get(keyOf(done))?.tool ?? candidates(done)[0]!
     start = undefined
     const r = run(done, tool)
-    for (const i of r.seq) out.push(all[i]!.op)
+    out.push(...r.seq)
     done = r.done
   }
   return out
+}
+
+/** What the default order knows of one plan operation, by its id. */
+export interface OrderRule {
+  /** The plan operations before it: `on`, chamfer edge, rest and freeing dependencies. */
+  readonly deps: ReadonlySet<string>
+  /** Its place within a tool run: kind group, design order, an F7 follower behind its edge. */
+  readonly key: readonly number[]
+}
+
+/**
+ * The default order's rules per plan operation (plan-v0.4.md § Machining order v2): its `on`
+ * surfaces, chamfer edges, and for a through profile the operations it frees
+ * (`freeingDependencies`). `port`: the 2D port for general shapes in the freeing test (without it
+ * they free nothing).
+ */
+export function orderRules(
+  planOps: readonly PlanOperationDTO[],
+  part: Part,
+  port?: Region2dPort,
+): Map<string, OrderRule> {
+  const all = infos(planOps, part)
+  const freeing = freeingDependencies(planOps, part, port)
+  const key = runSortKey(new Map(all.map((x) => [x.op.id, x])))
+  return new Map(
+    all.map((x) => [
+      x.op.id,
+      { deps: new Set([...x.deps, ...(freeing.get(x.op.id) ?? [])]), key: key(x) },
+    ]),
+  )
+}
+
+/**
+ * Default machining order (plan-v0.4.md § Machining order v2) of whole plan operations, each with
+ * its own tool: `fewestRuns` by `orderRules`. A plan whose passes are known orders those instead
+ * (`defaultPassOrder`, pass-order.ts, DF984).
+ */
+export function defaultOrder(
+  planOps: readonly PlanOperationDTO[],
+  part: Part,
+  port?: Region2dPort,
+  startTool?: string,
+): PlanOperationDTO[] {
+  const rules = orderRules(planOps, part, port)
+  const at = new Map(planOps.map((p, i) => [p.id, i]))
+  const steps = planOps.map((p): OrderStep => {
+    const rule = rules.get(p.id)!
+    return {
+      tool: runKey(p),
+      key: rule.key,
+      deps: [...rule.deps].flatMap((d) => at.get(d) ?? []),
+    }
+  })
+  return fewestRuns(steps, startTool).map((i) => planOps[i]!)
 }
 
 /**
@@ -394,13 +438,15 @@ export function keepWithEdge(
  * (a freeing profile also after the operations it frees), before the operations depending on it
  * and before a freeing profile enclosing it; the freeing bounds only when they leave room (a
  * user's order that already cut the profile stays). The list must satisfy every dependency
- * already (`repairOrder`); the placement keeps that.
+ * already (`repairOrder`); the placement keeps that. `edges` (DF984): the tools an operation
+ * already in the program starts and ends with, its own-tool passes counted (`operationEdgeTools`).
  */
 export function placeByTool(
   planOps: readonly PlanOperationDTO[],
   part: Part,
   ids: ReadonlySet<string>,
   port?: Region2dPort,
+  edges?: ReadonlyMap<string, { readonly first: string; readonly last: string }>,
 ): PlanOperationDTO[] {
   const list = infos(planOps, part)
   const freeing = freeingDependencies(planOps, part, port)
@@ -432,7 +478,8 @@ export function placeByTool(
     // the neighbours it would cut between, not counting new operations still to be placed
     const neighbour = (k: number, step: 1 | -1): string | undefined => {
       for (let j = k; j >= 0 && j < out.length; j += step)
-        if (!pending.has(out[j]!.id)) return runKey(out[j]!)
+        if (!pending.has(out[j]!.id))
+          return edges?.get(out[j]!.id)?.[step < 0 ? 'last' : 'first'] ?? runKey(out[j]!)
       return undefined
     }
     const cost = (k: number) => {

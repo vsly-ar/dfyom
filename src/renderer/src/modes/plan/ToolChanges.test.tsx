@@ -345,6 +345,35 @@ describe('Tool changes (DF66)', () => {
     await expectNoAxeViolations(t.inspector())
   })
 
+  it('DF984: a better order is a note on the setup; Group by tool takes it', async () => {
+    const t = await renderTop(undefined, {
+      zRefs: true,
+      plan: async (s, planId) => {
+        const pocket = s
+          .plan(planId)
+          .setups[1]!.operations.find((o) => o.designOperationIds[0] === 'pocket1')!
+        const pass = await addRoughPass(s, planId, [pocket.id])
+        await s.run('plan.operation.update', {
+          planId,
+          planOperationId: pocket.id,
+          passes: [{ id: pass, tool: s.tools.flat6 }],
+        })
+      },
+    })
+    await waitFor(() => expect(t.runs()).toHaveLength(6))
+    expect(await within(t.inspector()).findByText('Fewer tool changes possible')).toBeVisible()
+    await t.user.click(within(t.inspector()).getByRole('button', { name: 'Group by tool' }))
+    // the pocket's roughing joins the facing's run
+    await waitFor(() => expect(t.runs()).toHaveLength(5))
+    expect(t.runs()[0]).toHaveTextContent('Pocket 1 · Roughing')
+    expect(t.callsOf('plan.setup.update')).toEqual([
+      { planId: t.planId, setupId: t.top().id, passOrder: 'byTool' },
+    ])
+    await waitFor(() =>
+      expect(within(t.inspector()).queryByText('Fewer tool changes possible')).toBeNull(),
+    )
+  })
+
   it('shows the list read-only outside draft and settled design', async () => {
     const t = await renderTop()
     await t.s.run('plan.status.set', { planId: t.planId, status: 'archived' })
