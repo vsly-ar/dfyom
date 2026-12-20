@@ -1080,6 +1080,44 @@
   color: var(--text);
 }
 
+/* DF972: the setup's tools: number, name and the chip, the diameter and stickout under the name */
+.toolList {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+}
+
+.toolListRow {
+  display: grid;
+  grid-template-columns: 2.25rem minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--space-2);
+}
+
+.toolListNumber,
+.toolListFacts {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.toolListName {
+  min-width: 0;
+  color: var(--text);
+}
+
+.toolListRow[aria-current] .toolListName {
+  min-width: 0;
+  font-weight: var(--weight-bold);
+}
+
+.toolListFacts {
+  grid-column: 2 / -1;
+}
+
 .endNote {
   margin: 0;
 }

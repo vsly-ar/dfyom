@@ -2,10 +2,8 @@
 // Pure. Doc: docs/modes/plan-v0.1.md#stickout-in-the-plan-df945
 import type { Region2dPort } from '../../../../core/geometry/2d/port'
 import { planOpLabel } from '../../../../core/plan/labels'
-import { focusCountsFrom, laserOnly, zeroToolOf } from '../../../../core/plan/laser-marks'
 import type { LoadedPlan } from '../../../../core/plan/plan'
-import type { SetupDTO } from '../../../../core/plan/plan.dto'
-import { toolStickout, type PlanStickout } from '../../../../core/plan/stickout'
+import type { PlanStickout } from '../../../../core/plan/stickout'
 import { stickoutReason } from '../../../../core/plan/workholding/findings'
 import type { UnitSystem } from '../../../../core/project/document'
 import { stickoutMessages as m, stickoutValue } from '../../messages/stickout'
@@ -36,26 +34,4 @@ export function stickoutInfo(
     stickoutWhy(plan, s, opts.port),
     m.range(v(s.range.min), v(s.range.max)),
   ].join(' ')
-}
-
-/** The first tool of a setup's program, as Run names it before Start. */
-export function firstToolStickout(
-  plan: LoadedPlan,
-  setup: SetupDTO,
-  first: string | undefined,
-  port?: Region2dPort,
-): { readonly stickout: number; readonly exact: boolean } | undefined {
-  if (laserOnly(setup)) {
-    const zero = zeroToolOf(plan, setup, port)?.tool
-    return zero === undefined || zero.zeroing === 'leg' || zero.stickout === undefined
-      ? undefined
-      : { stickout: zero.stickout, exact: true }
-  }
-  if (first === undefined) return undefined
-  return toolStickout(plan, first, port).mapOr<
-    { readonly stickout: number; readonly exact: boolean } | undefined
-  >(undefined, (s) => ({
-    stickout: s.stickout,
-    exact: focusCountsFrom(plan, first, s.stickout, port),
-  }))
 }

@@ -18,6 +18,7 @@
 // Hardening DF226 RO2: the program's time left beside the elapsed time. DF228 RL3: the run's
 // operations (the current-operation card and the list) moved to the top of the navigator; Start
 // run, the progress, Resume from…, the wait line and the recovery stay here.
+// DF972: the setup's tools in a closed group under it (RunTools.tsx).
 // Doc: docs/modes/run-operations.md#ui-sketch, docs/modes/run-layout.md#what-moves-what-stays
 // Doc: docs/modes/run.md#run-without-a-project-df80, #run-an-external-g-code-file-df93, #the-expected-tool-in-bold-df216
 // Doc: docs/conventions/ui.md#run-mode-safety-ui, #jobs-and-progress,
@@ -67,6 +68,7 @@ import {
   shortReason,
 } from './machine-state'
 import { useRun, useRunStore, useRunUnits, waitKey, type RunEnd } from './run-store'
+import { RunTools } from './RunTools'
 import { useRunWorkholding } from './useRunWorkholding'
 import { useGoToOptions } from './useJogHotkeys'
 import { withToolName } from './ToolName'
@@ -560,6 +562,16 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
             </>
           ) : null}
         </InspectorGroup>
+
+        {/* DF972: the tools of the chosen plan's setup (a program file has no plan: none) */}
+        {workholding === undefined ? null : (
+          <RunTools
+            plan={workholding.plan}
+            setup={workholding.setup}
+            status={status}
+            units={units}
+          />
+        )}
 
         {isConnected(status) ? (
           <OverridesSection

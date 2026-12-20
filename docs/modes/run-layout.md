@@ -311,6 +311,22 @@ The rule needs to be checkable. In `messages/run.ts`, explanation sentences move
 
 DF228 copy sweep (implemented): the check covers **every** group of `runMessages` except `RUN_DIALOG_GROUPS` (groups that render only in modal dialogs, each named with its dialog). Within a panel group, `RUN_EXEMPT` lists keys read off the components that render only in a dialog, an (i), a tooltip or an announcement, each with where; a new group or key is checked until it is listed. Keys named `info`, `hint`, `…Hint`, `…Tip`, `…Description`, `…Region` or `announce…` are hidden text. Since RL10's Plan part, every group of `planMessages` is checked the same way (`PLAN_DIALOG_GROUPS`, empty, and `PLAN_EXEMPT`; [§ Implementation (RL10, Plan)](#implementation-rl10-plan)); since its Design part, every Design catalogue whole (`DESIGN_DIALOG_GROUPS`, `DESIGN_EXEMPT`; [§ Implementation (RL10, Design)](#implementation-rl10-design)); since its Library window part, all of `libraryMessages` and the status bar's strings (`LIBRARY_DIALOG_GROUPS`, `LIBRARY_EXEMPT`, `STATUS_BAR`; [§ Implementation (RL10, Library window and status bar)](#implementation-rl10-library-window-and-status-bar)). Since RL10's app-wide part no entry is _pending_: the recovery panel is converted (`recovery.goTo` renders in its Go to dialog) and `spindle.refused` is the refusal banner's (i) and alert text ([§ (RL10, app-wide)](#implementation-rl10-app-wide)).
 
+## Tools of the setup (DF972)
+
+Status: implemented (hardening DF972, user 2026-12-19: "add a tool list to the Run mode for the selected plan & setup. Collapsed by default.")
+
+A **Tools** group in the inspector, between the Run group and Overrides ([`RunTools.tsx`](../../src/renderer/src/modes/run/RunTools.tsx)), an [`InspectorGroup` accordion](../conventions/inspector-layout.md#inspector-structure-df110): closed until the user opens it, then remembered (`run.toolList`).
+
+- **Closed:** "Tools · 4", the number of tools.
+- **Open:** each tool once, in the order the program first uses it: its number (`T1`), its name, its diameter and the [stickout to set](plan-v0.1.md#stickout-in-the-plan-df945), "· exact" where a laser's focus counts from its tip. Read-only. What a stickout and "exact" mean is the group's (i).
+- **Which setup:** the chosen plan's chosen setup; while a run of that plan goes, the setup it runs (as the Run group's expected tool).
+- **In the spindle:** during a run of that plan and setup the tool that is in has the chip "In spindle" and a bold name. It is the tool main recorded ([run.md § The tool in the spindle](run.md#the-tool-in-the-spindle-hardening-df712)), so none is marked while a tool change waits, nor without a run.
+- **A setup that mills nothing** ([DF831](laser-passes.md#a-setup-that-mills-nothing-df831)): the one tool put in to take Z0, exact; with the laser's leg "None · laser leg" in place of the number and of the list.
+- **No group** without a plan (manual control, no project), with a program file chosen, and for a setup without a tool in its program (cut in full).
+- **One source:** `setupTools` ([`program-tools.ts`](../../src/core/plan/program-tools.ts)) reads the tools from the plan as it is machined, so a pass's own tool and the pass order count; its test compares it with the exported program's tool changes. Run's expected tool, the pre-flight's tools and first stickout, the setup change's first tool and the operations' tool numbers take the same order. Lengths are in the project's units with the program header's decimals. Not known before the toolpaths: a tool whose operations have nothing to cut in their [tile](tiling.md) is listed, though the program leaves it out.
+- **Agent API:** none; `plan_get`'s tool runs say it.
+- **Tests:** `program-tools.test.ts`, `RunTools.test.tsx`, `run-toolchange.e2e.ts`.
+
 ## 5. Agent API
 
 None. The layout, the dock and the (i) texts are UI only and renderer state. `tools/list` is unchanged, and so are `run.status.get`, the commands and the agent's view of Run. The dock's state lives in app settings like the panel layouts, never in the project. Agents never move the user's dock (as they never switch the mode, [ui.md § Mode switching](../conventions/ui.md#mode-switching)).

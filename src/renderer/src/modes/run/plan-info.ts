@@ -16,14 +16,11 @@ import {
   setupFrameRect,
   setupPartRect,
 } from '../../../../core/plan/alignment'
-import {
-  drawnOperations,
-  laserPlanOperationId,
-  unmilledTest,
-} from '../../../../core/plan/passes/laser'
+import { drawnOperations, laserPlanOperationId } from '../../../../core/plan/passes/laser'
 import { cutTest } from '../../../../core/plan/cut'
 import { laserOnly, zeroToolOf } from '../../../../core/plan/laser-marks'
 import { planOpLabel } from '../../../../core/plan/labels'
+import { programToolOrder, programToolRuns } from '../../../../core/plan/program-tools'
 import { orderedPasses } from '../../../../core/plan/passes/persisted'
 import { passName } from '../../../../core/plan/passes/sections'
 import { loadPlanDTO, type LoadedPlan } from '../../../../core/plan/plan'
@@ -141,11 +138,9 @@ export function planRunInfo(plan: PlanDTO, setupId?: string): PlanRunInfo {
   const setup = runSetup(plan, setupId)
   const ops = setup.operations
   const isCut = cutTest(plan.design.part)
-  const unmilled = unmilledTest(plan)
   const tools: string[] = []
-  for (const op of ops) {
-    if (unmilled(op)) continue
-    const name = snapshotName(plan, op.tool)
+  for (const id of programToolRuns(plan, setup.id)) {
+    const name = snapshotName(plan, id)
     if (name !== undefined && tools.at(-1) !== name) tools.push(name)
   }
   const zero = laserOnlyZero(plan, setup.id)
@@ -186,14 +181,10 @@ export function setupChangeTools(
     return id === undefined || name === undefined ? undefined : { id, name }
   }
   const i = plan.setups.findIndex((s) => s.id === setupId)
-  const unmilled = unmilledTest(plan)
   const drawn = drawnOperations(plan.setups)
   // DF831: the leg puts no tool in; a setup before it that used the leg leaves the spindle unknown
   const own = laserOnlyZero(plan, setupId)
-  const first =
-    own === 'leg'
-      ? undefined
-      : (own ?? tool(plan.setups[i]?.operations.find((o) => !unmilled(o) && o.tool)?.tool))
+  const first = own === 'leg' ? undefined : (own ?? tool(programToolRuns(plan, setupId)[0]))
   const before = i > 0 ? plan.setups[i - 1] : undefined
   const holds = (t: RunTool | undefined): boolean => {
     const copy = plan.snapshots.find((s) => s.id === t?.id)
@@ -249,18 +240,16 @@ export interface ResumePoint {
  * offered nor numbered (DF137).
  */
 export function resumePoints(plan: PlanDTO, setupId: string | undefined): ResumePoint[] {
-  const numbers = new Map<string, number>()
   const isCut = cutTest(plan.design.part)
   const setup = runSetup(plan, setupId)
+  const order = programToolOrder(plan, setup.id)
   const passes = orderedPasses(setup).filter((p) => p.enabled)
   const points = setup.operations
     .filter((op) => !isCut(op))
     .flatMap((op): ResumePoint[] => {
       // LZ6: an operation the laser draws instead of cutting uses no tool number
       const drawn = laserDrawn(plan, op)
-      const key = drawn ? '' : (op.tool ?? '')
-      const n = drawn ? 0 : (numbers.get(key) ?? numbers.size + 1)
-      if (!drawn) numbers.set(key, n)
+      const n = drawn || op.tool === undefined ? 0 : order.indexOf(op.tool) + 1
       const label = planOpLabel(plan.design.part, op)
       const point = {
         planOperationId: op.id,

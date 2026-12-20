@@ -12,14 +12,13 @@ import { useMemo } from 'react'
 import { setupAlignment } from '../../../../core/plan/alignment'
 import type { LoadedPlan } from '../../../../core/plan/plan'
 import type { PlanDTO, SetupDTO } from '../../../../core/plan/plan.dto'
-import { unmilledTest } from '../../../../core/plan/passes/laser'
+import { setupTools } from '../../../../core/plan/program-tools'
 import type { ProjectDoc } from '../../../../core/project/document'
 import type { SetupWorkholding } from '../../../../core/plan/workholding/setup'
 import { runPlacement, runWorkholding } from '../../../../core/run/run-bed-bolts'
 import { runMessages } from '../../messages/run'
 import { useRegion2d, useReplica } from '../../shell/ShellContext'
 import { loadedPlanOf } from '../plan/model'
-import { firstToolStickout } from '../plan/stickout-view'
 import { activeJob } from './machine-state'
 import { runSetup } from './plan-info'
 import type { Vec3 } from '../../../../core/toolpath/model'
@@ -164,8 +163,10 @@ export function useFirstTool(
     const loaded = doc === undefined || plan === undefined ? undefined : loadedPlanOf(doc, plan)
     if (loaded === undefined || plan === undefined || setupId === undefined) return undefined
     const setup = runSetup(plan, setupId)
-    const cut = unmilledTest(plan)
-    const first = setup.operations.find((o) => o.tool !== undefined && !cut(o))?.tool
-    return firstToolStickout(loaded, setup, first, port)
+    const tools = setupTools(loaded, setup, port)
+    const first = tools === 'leg' ? undefined : tools[0]
+    return first?.stickout === undefined
+      ? undefined
+      : { stickout: first.stickout, exact: first.exact === true }
   }, [doc, plan, setupId, port])
 }
