@@ -172,7 +172,7 @@ const TEXT: Readonly<Record<DfmWarningCode, Render>> = {
   'dfm.tabsThick': (p, L) =>
     `Tabs ${L(p['thickness'])} thick reach the stock face: an earlier setup leaves only ${L(p['material'])} of material under the slot. Make them thinner.`,
   // DF90: tabs are measured up from the slot's bottom, not from a face
-  // DF953: `lift`: how far an earlier setup cut the part's bottom up at them
+  // DF953: `lift`: how far another setup cut the part's bottom up at them
   'dfm.tabsTall': (p, L) =>
     p['lift'] !== undefined
       ? `Tabs ${L(p['thickness'])} thick on a bottom cut ${L(p['lift'])} up end over half the ${L(p['material'])} of material the slot cuts. Make them thinner.`

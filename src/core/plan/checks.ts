@@ -37,6 +37,7 @@ export const PLAN_WARNING_CODES = [
   'plan.skinLoose',
   'plan.skinByHand',
   'plan.skinGone',
+  'plan.tabsGone',
   'plan.cutoutBeforeSetup',
   'plan.machine',
   'plan.restMaterial',

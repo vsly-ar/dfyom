@@ -2656,6 +2656,24 @@ export function findingText(
       if (typeof left !== 'number' || typeof skin !== 'number') return sentence(message)
       return `Another setup leaves ${left === 0 ? 'nothing' : `only ${lengthText(left, units)}`} at the slot, no room for the ${lengthText(skin, units)} skin: the part comes loose there. Cut less from the other side${left === 0 ? '' : ' or make the skin thinner'}.`
     }
+    case 'plan.tabsGone': {
+      const [left, holds, tabs, count, thickness] = [
+        p['left'],
+        p['holds'],
+        p['tabs'],
+        p['count'],
+        p['thickness'],
+      ]
+      if (
+        typeof left !== 'number' ||
+        typeof holds !== 'number' ||
+        typeof tabs !== 'number' ||
+        typeof count !== 'number' ||
+        typeof thickness !== 'number'
+      )
+        return sentence(message)
+      return `Another setup leaves ${left === 0 ? 'nothing' : `only ${lengthText(left, units)}`} at ${tabs} of ${count} tabs, no room for their ${lengthText(thickness, units)}: ${holds === 0 ? 'they are cut off' : `they hold with ${lengthText(holds, units)}`}. Cut less from the other side${left === 0 ? '' : ' or make the tabs thinner'}.`
+    }
     // DF136 H2 (Q208): thin webs or pins finished in deep levels
     case 'plan.thinWallFinish': {
       const [web, steps, suggested] = [p['web'], p['finishStepdown'], p['suggested']]
@@ -2925,6 +2943,7 @@ export const FINDING_TITLES: Readonly<
   'plan.cutoutBeforeSetup': { default: 'Cut out before the next setup' },
   'plan.skinLoose': { default: 'Parts come loose' },
   'plan.skinGone': { default: 'Onion skin cut away' },
+  'plan.tabsGone': { default: 'Tabs cut away' },
   'plan.skinByHand': { default: 'Skin left to free by hand' },
   'plan.machine': {
     default: 'Machine limit',

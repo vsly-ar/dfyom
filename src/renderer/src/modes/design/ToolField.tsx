@@ -333,7 +333,7 @@ function listedOptions(
   for (const f of candidates?.fitting ?? []) {
     // the diameter is in the label; the reach reason (DF55, in mm) is for agents' ranking
     const reasons = f.reasons
-      .filter((r) => !/^(diameter|stickout|flute length) /.test(r))
+      .filter((r) => !/^(diameter|reaches|flute length) /.test(r))
       .map(sentenceCase)
     options.push({
       value: `${LIB}${f.toolLibraryItemId}`,

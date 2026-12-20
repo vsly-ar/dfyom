@@ -68,7 +68,7 @@ import { pocketRegion, profileChain, profileOutlines, regionPocket } from './out
 import { SHAPE_CHORD_BUDGET, shapeChords } from './shape-solids'
 import { fittingTabs, slotCovers, tabGaps } from './tab-gaps'
 import { resolveProfileTabs } from './tab-hold'
-import { defaultBeforeSkin, skinsGone, skinTopDepth } from './through-depth'
+import { defaultBeforeStaying, skinsGone, skinTopDepth } from './through-depth'
 import { FIT_SLACK, shapeMeasure, wallCorners, type ShapeMeasure } from './shape-measure'
 import {
   chamferIncomplete,
@@ -1542,7 +1542,7 @@ function tabRules(
     // DF90: tabs stand on the slot's bottom; past half the material they hold most of the wall
     // (often a thickness meant from another level, e.g. a floor of an earlier setup)
     const cut = material ?? stockThickness
-    // DF953: the tabs' full height, from the slot's bottom (an earlier setup may have cut the
+    // DF953: the tabs' full height, from the slot's bottom (another setup may cut the
     // part's bottom up)
     const height = tabHeight(op)
     const lift = height - op.tabs.thickness
@@ -1555,7 +1555,7 @@ function tabRules(
           'tabs.thickness',
           lift > EPSILON
             ? `tabs of ${mm(op.tabs.thickness)} end ${mm(height)} above the slot's bottom, over ` +
-                `half the ${mm(cut)} of material it cuts (an earlier setup cut the bottom ` +
+                `half the ${mm(cut)} of material it cuts (another setup cuts the bottom ` +
                 `${mm(lift)} up at them)`
             : `tabs.thickness ${mm(op.tabs.thickness)} is over half the ${mm(cut)} of material the ` +
                 `slot cuts (tabs stand on the slot's bottom, not on a face)`,
@@ -1631,7 +1631,7 @@ function skinRoom(
   found: readonly DfmWarning[],
 ): DfmWarning[] {
   if (!input.operations.some((o) => o.kind === 'profile' && o.skin !== undefined)) return []
-  const gone = skinsGone(input.operations, input.stock, port, defaultBeforeSkin)
+  const gone = skinsGone(input.operations, input.stock, port, defaultBeforeStaying)
   return input.operations.flatMap((op) => {
     const left = gone.get(op.id)
     if (op.kind !== 'profile' || op.skin === undefined || left === undefined || left === 0)

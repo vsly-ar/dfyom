@@ -18,6 +18,7 @@ import {
   type OperationGeometry,
   type PartGeometryInput,
   type ProfileSkin,
+  type ProfileTabs,
   type StockGeometry,
 } from './model'
 import { RELIEF_KINDS, type CornerRelief, type ReliefGeometry } from './relief'
@@ -159,6 +160,14 @@ export const DrillingGeometrySchema = z.object({
   bottom: DrillBottomSchema,
   throughDepth: z.number().exactOptional(),
 })
+// a field missing here is dropped on the way to the worker: the tabs lost their `lift` (DF971)
+const TabsSchema = z.object({
+  count: z.number(),
+  width: z.number(),
+  thickness: z.number(),
+  lift: z.number().exactOptional(),
+  positions: z.array(z.number()).readonly().exactOptional(),
+} satisfies Record<keyof ProfileTabs, z.ZodType>)
 export const ProfileGeometrySchema = z.object({
   kind: z.literal('profile'),
   id: z.string(),
@@ -169,13 +178,7 @@ export const ProfileGeometrySchema = z.object({
   depth: z.number().exactOptional(),
   onZ: z.number().exactOptional(),
   throughDepth: z.number().exactOptional(),
-  tabs: z.object({
-    count: z.number(),
-    width: z.number(),
-    thickness: z.number(),
-    lift: z.number().exactOptional(),
-    positions: z.array(z.number()).readonly().exactOptional(),
-  }),
+  tabs: TabsSchema,
   // a field missing here is dropped on the way to the worker (DF710): the part would lose its skin
   skin: z
     .object({
@@ -200,7 +203,7 @@ export const AnalyticProfileGeometrySchema = ProfileGeometrySchema.omit({
 }).extend({
   shape: AnalyticShapeSchema,
   side: z.enum(['outside', 'inside']),
-  tabs: z.object({ count: z.number(), width: z.number(), thickness: z.number() }),
+  tabs: TabsSchema.omit({ positions: true }),
 })
 
 /**

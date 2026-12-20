@@ -7,7 +7,7 @@
 // Docs: docs/modes/run-calibration.md
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, test, zeroXyz } from './app.fixture'
+import { expect, jogAndWait, test, zeroXyz } from './app.fixture'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
@@ -116,7 +116,7 @@ test('run: a calibration cut on a free spot, run to its end, readings give sugge
   await navigator.getByRole('button', { name: 'Home' }).click()
   await expect(machine.getByText('Idle')).toBeVisible()
   // the stock's front-left top corner, well inside the travel
-  await bridgeCall(page, 'run.machine.jog', { to: [-500, -400, -60], feed: 5000 })
+  await jogAndWait(page, { to: [-500, -400, -60], feed: 5000 })
   await expect(machine.getByText('Idle')).toBeVisible()
   await zeroXyz(page)
 

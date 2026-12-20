@@ -716,7 +716,8 @@ describe('chamfer UI (U4)', () => {
               angle: '90',
               diameter: '6',
               fluteLength: '4',
-              overallLength: '40',
+              // DF945: at most 12 mm out (3 × Ø in the collet), the chamfer is 17 mm down
+              overallLength: '30',
               fluteCount: '2',
             },
             units: 'mm',
