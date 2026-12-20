@@ -96,6 +96,36 @@ export function clearTip(t: SlopeTruth, p: ToolProfile): (u: number, v: number) 
 }
 
 /**
+ * DF983: the lowest tip height at which a tool over (u, v) cuts none of the material before the
+ * pass (−∞ over none), as `clearTip`, but read from the `sample` field: the cells whose centre the
+ * tool covers, each with the tool's surface where the cell comes nearest to its axis. So it is never
+ * less than what the tool meets at the cell centres, at most a cell's half diagonal up the cone
+ * more, and a wall the tool only touches does not count.
+ */
+export function cutTip(t: SlopeTruth, p: ToolProfile): (u: number, v: number) => number {
+  const f = t.sample
+  const c = f.cell
+  const half = c * Math.SQRT1_2
+  return (u, v) => {
+    const i0 = Math.max(0, Math.floor((u - p.radius - f.origin[0]) / c))
+    const i1 = Math.min(f.nu - 1, Math.floor((u + p.radius - f.origin[0]) / c))
+    const j0 = Math.max(0, Math.floor((v - p.radius - f.origin[1]) / c))
+    const j1 = Math.min(f.nv - 1, Math.floor((v + p.radius - f.origin[1]) / c))
+    let tip = -Infinity
+    for (let j = j0; j <= j1; j++) {
+      const dv = f.origin[1] + (j + 0.5) * c - v
+      for (let i = i0; i <= i1; i++) {
+        const h = f.h[j * f.nu + i]!
+        if (h <= tip) continue
+        const r = Math.hypot(f.origin[0] + (i + 0.5) * c - u, dv)
+        if (r < p.radius) tip = Math.max(tip, h - p.surface(Math.max(0, r - half)))
+      }
+    }
+    return tip
+  }
+}
+
+/**
  * The part of `region` that holds material more than `eps` (default `AIR_EPS`) above `surface(u, v)` (the
  * `sample` field's cell centres; cells not in the region left out), grown by `margin` and
  * clipped to the region again; empty when there is none. Everything of the region the margin

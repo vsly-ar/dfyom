@@ -113,7 +113,7 @@ describe('the slope finish takes the clearing’s steps on the 40_clamp (DF904)'
     expect(all.filter((w) => w.rule === 'slopeMargin')).toEqual([])
     const note = all.filter((w) => w.rule === 'slopeLayers')
     expect(note.map((w) => [w.severity, w.planOperationId, w.params['layers']])).toEqual([
-      ['info', POCKET_1, 6],
+      ['info', POCKET_1, 4],
     ])
     const slope = expectOk(planOperationInputs(d.doc, planId, undefined, region2d)).find(
       (i) => i.decor?.type === 'slope',

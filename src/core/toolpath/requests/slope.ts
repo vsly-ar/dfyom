@@ -29,7 +29,6 @@ import {
 import type { DerivedPass, PassOfType, WallsParams } from '../../plan/passes/model'
 import { levels } from '../common'
 import { facingRegion, keepOutRegion, regionFacingArea, type Unmachined } from '../keep-out'
-import { clipLine, flattenRegion } from '../decor-geometry'
 import type { DecorOperation, SlopeLayer } from '../decorative'
 import { APPROACH_MARGIN, cuttingHeight, TRAVEL_MARGIN } from '../material-check'
 import {
@@ -40,7 +39,7 @@ import {
   type Box,
   type SlopeRow,
 } from '../slope-finish'
-import { AIR_EPS, clearTip, materialIn, truthTop, type SlopeTruth } from '../slope-truth'
+import { AIR_EPS, clearTip, cutTip, materialIn, truthTop, type SlopeTruth } from '../slope-truth'
 import { toolProfile } from '../tool-profile'
 import type { GeneratorRequest } from '../request'
 import type { RegionPocketInput } from '../region-pocket'
@@ -471,7 +470,6 @@ export function slopeRequest(
           port,
           truth,
           region,
-          area.unwrap(),
           tool,
           slope,
           g,
@@ -518,20 +516,27 @@ export function slopeRequest(
 /** The slope finish's runs of a pass that knows the truth before it (`DecorOperation`). */
 type SlopeRuns = Pick<DecorOperation, 'rows' | 'layers'>
 
+/** DF983: how far (mm) a layer's run reaches past what it cuts, at each end. */
+const RUN_LEAD = 1
+
+/** DF983: a layer's runs on one row closer than this (mm) are one: crossing is quicker than lifting. */
+const RUN_JOIN = 10
+
 /**
  * The slope finish's runs over the truth before it: its finishing rows and (DF904) its step layers,
- * each entered by a rapid to just over the material (DF982). Layer k rides `k · c` above the
- * finishing rows (`c` = `layerDepth`, what one layer may take) and runs the rows within the tool's
- * reach of material standing higher than that, each whole; as many as the material needs, none
- * higher than the tool's cutting height (a clearing that leaves more is still refused by the
- * check). Highest first. None when one layer cannot help (`c` = 0) or the finish takes it all.
+ * each entered by a rapid to just over the material (DF982). What the material stands over each
+ * finishing row is measured along it with the tool's own shape (DF983, `cutTip`); its highest, H, is
+ * taken in equal bites of at most `c` (`layerDepth`, what one layer may take), the finish the last
+ * of them. A layer runs only where the material stands higher than it, so the next one meets at
+ * most one bite everywhere, cut above or not. None lies higher than the tool's cutting height (a
+ * clearing that leaves more is still refused by the check). Highest first. None when one layer
+ * cannot help (`c` = 0) or the finish takes it all.
  * Doc: docs/modes/sloped-floor.md#taking-the-steps-df904, #one-way-climb-df982
  */
 function overTruth(
   port: Region2dPort,
   truth: SlopeTruth,
   region: Region,
-  area: Region,
   tool: RequestContext['tool'],
   slope: SlopeFloor,
   g: number,
@@ -551,29 +556,46 @@ function overTruth(
   const rows = entered(finish.rows, 0)
   const c = layerDepth(tool, g)
   if (!(c > LEAST_LAYER)) return Ok({ rows })
-  const top = Math.floor(cuttingHeight(tool) / c + 1e-9)
-  const reach = tool.diameter / 2 + 2 * truth.sample.cell
-  const way = (r: SlopeRow): Vec2 => {
-    const l = Math.hypot(r.to[0] - r.from[0], r.to[1] - r.from[1])
-    return [(r.to[0] - r.from[0]) / l, (r.to[1] - r.from[1]) / l]
-  }
-  const layers: SlopeLayer[] = []
-  for (let k = 1; k <= top; k++) {
-    const lift = k * c
-    const m = materialIn(
-      port,
-      truth,
-      region,
-      (a, b) => slopeZ(slope, [a, b]) + finish.offset + lift,
-      reach,
-    ).andThen((x) => (x.pieces.length === 0 ? Ok(x) : port.intersect(x, area)))
-    if (m.isErr()) return Err(m.unwrapErr())
-    if (regionArea(m.unwrap()) < LEAST_AREA) break
-    const near = flattenRegion(m.unwrap())
-    const met = finish.rows.filter((r) => clipLine(near, r.from, way(r)).length > 0)
-    layers.push({ lift, rows: entered(met, lift) })
-  }
-  return Ok(layers.length === 0 ? { rows } : { rows, layers: layers.reverse() })
+  // nothing stands a bite over the plane: no need to measure the rows
+  const over = materialIn(port, truth, region, (a, b) => slopeZ(slope, [a, b]) + c, 0)
+  if (over.isErr()) return Err(over.unwrapErr())
+  if (over.unwrap().pieces.length === 0) return Ok({ rows })
+  const cut = cutTip(truth, profile)
+  const measured = finish.rows.map((row) => {
+    const length = Math.hypot(row.to[0] - row.from[0], row.to[1] - row.from[1])
+    const n = Math.max(1, Math.ceil(length / truth.sample.cell))
+    const at = (d: number): Vec2 => [
+      row.from[0] + ((row.to[0] - row.from[0]) * d) / length,
+      row.from[1] + ((row.to[1] - row.from[1]) * d) / length,
+    ]
+    const stands = Array.from({ length: n + 1 }, (_, k) => {
+      const q = at((k * length) / n)
+      return cut(q[0], q[1]) - slopeZ(slope, q) - finish.offset
+    })
+    return { length, n, at, stands }
+  })
+  const highest = measured.reduce((m, r) => r.stands.reduce((a, b) => Math.max(a, b), m), 0)
+  const wanted = Math.ceil(highest / c - 1e-9) - 1
+  const count = Math.min(wanted, Math.floor(cuttingHeight(tool) / c + 1e-9))
+  if (count <= 0) return Ok({ rows })
+  const bite = count < wanted ? c : highest / (count + 1)
+  const layers = Array.from({ length: count }, (_, k): SlopeLayer => {
+    const lift = (count - k) * bite
+    const runs = measured.flatMap(({ length, n, at, stands }) => {
+      const spans: [number, number][] = []
+      stands.forEach((h, i) => {
+        if (h <= lift) return
+        const a = Math.max(0, (i * length) / n - RUN_LEAD)
+        const b = Math.min(length, (i * length) / n + RUN_LEAD)
+        const last = spans.at(-1)
+        if (last !== undefined && a - last[1] < RUN_JOIN) last[1] = b
+        else spans.push([a, b])
+      })
+      return spans.map(([a, b]) => ({ from: at(a), to: at(b) }))
+    })
+    return { lift, rows: entered(runs, lift) }
+  })
+  return Ok({ rows, layers })
 }
 
 /**
