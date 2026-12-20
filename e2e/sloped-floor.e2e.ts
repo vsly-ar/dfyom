@@ -310,7 +310,8 @@ test('DF280 slice 2: overlapping slopes at 10° and 20°, a flat pocket over the
   const sloped = (await listed()).filter((o) =>
     ['pocket1', 'pocket2'].includes(o.designOperationIds[0] ?? ''),
   )
-  expect(sloped.map((o) => o.id.endsWith('_slope'))).toEqual([false, true, false, true])
+  // DF984: both roughed, then both finished, one run of the ball
+  expect(sloped.map((o) => o.id.endsWith('_slope'))).toEqual([false, false, true, true])
   const errors = (
     await call<{ warnings: { severity: string }[] }>('plan.warning.list', { planId })
   ).warnings.filter((w) => w.severity === 'error')
