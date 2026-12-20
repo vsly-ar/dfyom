@@ -16,6 +16,7 @@ import { chainBounds, type Region } from '../geometry/2d/model'
 import type { Region2dPort } from '../geometry/2d/port'
 import type { HeightField } from '../stock/query'
 import { maskLoops } from '../stock/region-stack'
+import type { ToolProfile } from './tool-profile'
 
 /** The truth before an operation in its face frame (both readers of one sweep). */
 export interface SlopeTruth {
@@ -62,6 +63,66 @@ export function truthTop(t: SlopeTruth, region: Region, grow = 0): number | unde
   for (let j = box.j0; j <= box.j1; j++)
     for (let i = box.i0; i <= box.i1; i++) top = Math.max(top, f.h[j * f.nu + i]!)
   return top
+}
+
+/**
+ * DF982: the lowest tip height at which a tool over (u, v) touches none of the material before the
+ * pass (−∞ over none): the `upper` field, the tool's surface read where a cell comes nearest to its
+ * axis.
+ */
+export function clearTip(t: SlopeTruth, p: ToolProfile): (u: number, v: number) => number {
+  const f = t.upper
+  const c = f.cell
+  return (u, v) => {
+    const i0 = Math.max(0, Math.floor((u - p.radius - f.origin[0]) / c))
+    const i1 = Math.min(f.nu - 1, Math.floor((u + p.radius - f.origin[0]) / c))
+    const j0 = Math.max(0, Math.floor((v - p.radius - f.origin[1]) / c))
+    const j1 = Math.min(f.nv - 1, Math.floor((v + p.radius - f.origin[1]) / c))
+    let tip = -Infinity
+    for (let j = j0; j <= j1; j++) {
+      const b = f.origin[1] + j * c
+      const dv = Math.max(0, b - v, v - b - c)
+      for (let i = i0; i <= i1; i++) {
+        const h = f.h[j * f.nu + i]!
+        // the surface is never below the tip: a lower cell cannot raise it
+        if (h <= tip) continue
+        const a = f.origin[0] + i * c
+        const r = Math.hypot(Math.max(0, a - u, u - a - c), dv)
+        if (r <= p.radius) tip = Math.max(tip, h - p.surface(r))
+      }
+    }
+    return tip
+  }
+}
+
+/**
+ * DF983: the lowest tip height at which a tool over (u, v) cuts none of the material before the
+ * pass (−∞ over none), as `clearTip`, but read from the `sample` field: the cells whose centre the
+ * tool covers, each with the tool's surface where the cell comes nearest to its axis. So it is never
+ * less than what the tool meets at the cell centres, at most a cell's half diagonal up the cone
+ * more, and a wall the tool only touches does not count.
+ */
+export function cutTip(t: SlopeTruth, p: ToolProfile): (u: number, v: number) => number {
+  const f = t.sample
+  const c = f.cell
+  const half = c * Math.SQRT1_2
+  return (u, v) => {
+    const i0 = Math.max(0, Math.floor((u - p.radius - f.origin[0]) / c))
+    const i1 = Math.min(f.nu - 1, Math.floor((u + p.radius - f.origin[0]) / c))
+    const j0 = Math.max(0, Math.floor((v - p.radius - f.origin[1]) / c))
+    const j1 = Math.min(f.nv - 1, Math.floor((v + p.radius - f.origin[1]) / c))
+    let tip = -Infinity
+    for (let j = j0; j <= j1; j++) {
+      const dv = f.origin[1] + (j + 0.5) * c - v
+      for (let i = i0; i <= i1; i++) {
+        const h = f.h[j * f.nu + i]!
+        if (h <= tip) continue
+        const r = Math.hypot(f.origin[0] + (i + 0.5) * c - u, dv)
+        if (r < p.radius) tip = Math.max(tip, h - p.surface(Math.max(0, r - half)))
+      }
+    }
+    return tip
+  }
 }
 
 /**

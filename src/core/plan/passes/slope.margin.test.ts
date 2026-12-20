@@ -26,11 +26,11 @@ const POCKET = {
 }
 const R = 3
 
-/** Every fed move's end (cuts and links: the tool centre down on the slope). */
+/** Every fed move's end (a row's start, plunged to, and its end: the tool centre on the slope). */
 const fed = (tp: Toolpath): Vec3[] =>
   tp.passes
     .flatMap((p) => p.moves)
-    .flatMap((m) => (m.kind === 'line' && (m.role === 'cut' || m.role === 'link') ? [m.to] : []))
+    .flatMap((m) => (m.kind === 'line' && m.role !== undefined ? [m.to] : []))
 const rows = (tp: Toolpath) =>
   tp.passes.flatMap((p) => p.moves).filter((m) => m.kind === 'line' && m.role === 'cut').length
 

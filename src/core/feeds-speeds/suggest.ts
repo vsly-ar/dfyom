@@ -573,6 +573,14 @@ function contextOf(input: CuttingInput, data: readonly MaterialRow[]): Lookup {
       : range.min
   const rigidity = input.machine.mapOr(DEFAULT_RIGIDITY, (m) => m.rigidity)
   const locked = input.locked ?? {}
+  // DF981: a cone contouring metal at its tool's max feed may take a thinner chip for the torque
+  const torqueChip =
+    isChamfer &&
+    row.chart === 'machining' &&
+    plungedEdge(engagement) === undefined &&
+    input.machine.mapOr(false, (m) => m.toolFeed === true)
+      ? Math.min(chart.min, CHIP_FLOOR)
+      : undefined
   return {
     ctx: {
       input,
@@ -587,6 +595,7 @@ function contextOf(input: CuttingInput, data: readonly MaterialRow[]): Lookup {
       ...(chamfer && { chamfer }),
       ...(fzScale && { fzScale }),
       ...(floored && { chipFloor: { scaled: byDiameter, ceiling: floored.ceiling } }),
+      ...(torqueChip !== undefined && { torqueChip }),
     },
   }
 }
@@ -598,6 +607,12 @@ function contextOf(input: CuttingInput, data: readonly MaterialRow[]): Lookup {
 export const CHIP_FLOOR = 0.01
 /** Chip load (mm/tooth) below which a worn edge only ploughs metal (DF951). */
 export const RUBBING_CHIP = 0.007
+/**
+ * DF981: the share of the spindle's top speed that a speed lowered for a cone's max feed keeps: at
+ * constant torque half the speed gives half the rated power.
+ * Doc: docs/architecture/feeds-speeds.md#the-speed-at-a-cones-max-feed-hardening-df981
+ */
+export const TORQUE_SPEED_SHARE = 0.5
 /** Bending stress (N/mm²) allowed in a V-bit's point at the range's bottom and top (DF951). */
 const POINT_STRESS: Range = { min: 2000, max: 2500 }
 
@@ -712,6 +727,11 @@ interface Ctx {
   readonly range: Range
   /** The chip below which `feeds.rubbing` fires: the range's minimum, or DF951's limit above it. */
   readonly rubbing: number
+  /**
+   * DF981: the least chip (mm/tooth) the speed may thin a cone's chip to at its tool's max feed, to
+   * keep the spindle's torque; absent where the chip is kept (DF56).
+   */
+  readonly torqueChip?: number
   readonly rigidity: Rigidity
   /** Tool diameter, or a chamfer mill's effective diameter De (F10). */
   readonly D: number
@@ -1258,9 +1278,19 @@ function millAt(
       const m = machine.unwrap()
       vf = m.maxFeedXY
       const n0 = n
+      let forTorque = false
       if (L.n === undefined) {
         const keep = vf / (z * fzProg)
         n = Math.max(keep, m.minSpeed)
+        // DF981: not below half the spindle's top speed while the chip stays thick enough to cut
+        const torque =
+          c.torqueChip === undefined
+            ? 0
+            : Math.min(n0, m.maxSpeed * TORQUE_SPEED_SHARE, vf / (z * k * c.torqueChip))
+        if (torque > n) {
+          n = torque
+          forTorque = true
+        }
         vfSteps.push({
           step: 'feedClamp',
           formula: 'vf = min(maxFeedRate.x, .y); n = vf / (z · fz_prog), ≥ minSpeed',
@@ -1270,8 +1300,15 @@ function millAt(
         })
         nSteps.push({
           step: 'feedClamp',
-          formula: 'n = vf / (z · fz_prog), ≥ minSpeed',
-          inputs: { vf, z, fzProg, minSpeed: m.minSpeed },
+          ...(forTorque
+            ? {
+                formula: `n = vf / (z · fz_prog), ≥ min(n, ${TORQUE_SPEED_SHARE} · maxSpeed, vf / (z · k · fzLeast))`,
+                inputs: { vf, z, fzProg, n: n0, maxSpeed: m.maxSpeed, k, fzLeast: c.torqueChip! },
+              }
+            : {
+                formula: 'n = vf / (z · fz_prog), ≥ minSpeed',
+                inputs: { vf, z, fzProg, minSpeed: m.minSpeed },
+              }),
           result: n,
           unit: 'rpm',
         })
@@ -1298,6 +1335,7 @@ function millAt(
             n,
             perRev: z,
             locked: L.n !== undefined,
+            forTorque,
           },
         ),
       )
@@ -1352,7 +1390,7 @@ function millAt(
   }
 
   const fzActual = vf / (n * z * k)
-  warnings.push(...chipLoadWarnings(fzActual, c.range, false, c.rubbing))
+  warnings.push(...chipLoadWarnings(fzActual, c.range, false, rubbingAt(c, machine, vf)))
 
   // Plunge: F9 → clamp to Z.
   const pr0 = plungeRate(row.kPlunge, vf)
@@ -1607,6 +1645,19 @@ function chipLoadWarnings(
   return []
 }
 
+/**
+ * The chip below which `feeds.rubbing` fires at feed `vf`: DF981's thinner one for a cone held at
+ * its tool's max feed, else the cut's own.
+ */
+const rubbingAt = (
+  c: { readonly rubbing: number; readonly torqueChip?: number },
+  machine: Option<MachineLimits>,
+  vf: number,
+): number =>
+  c.torqueChip !== undefined && machine.mapOr(false, (m) => vf >= m.maxFeedXY * (1 - ROUNDING))
+    ? Math.min(c.rubbing, c.torqueChip)
+    : c.rubbing
+
 /** The values that will be run (canonical units); `ap`/`ae` omitted when not milling. */
 export interface CuttingValues {
   readonly n: number
@@ -1637,6 +1688,11 @@ export interface CheckModel {
   readonly range: Range
   /** The chip below which the cut rubs (DF951); the range's minimum for most cuts. */
   readonly rubbing: number
+  /**
+   * DF981: the least chip (mm/tooth) the speed may thin a cone's chip to at its tool's max feed, to
+   * keep the spindle's torque; absent where the chip is kept (DF56).
+   */
+  readonly torqueChip?: number
   readonly isDrill: boolean
   /** The axial engagement fixed by the strategy (helix pitch, chamfer depth); else the stepdown. */
   readonly fixedAp: number | undefined
@@ -1681,6 +1737,7 @@ export function checkModel(
     row: c.row,
     range: c.range,
     rubbing: c.rubbing,
+    ...(c.torqueChip !== undefined && { torqueChip: c.torqueChip }),
     isDrill,
     fixedAp: fixedAp(e),
     plunged: edge !== undefined,
@@ -1727,7 +1784,7 @@ export function checkCutting(
     m.chipLoad(values),
     m.range,
     m.isDrill,
-    m.rubbing,
+    rubbingAt(m, input.machine, values.vf),
   ).map(on('feedRate'))
   m.power(values).map(({ pc, budget }) => {
     if (pc > budget * (1 + EPS))
@@ -2022,6 +2079,8 @@ function feedClampedWarning(
     readonly n: number
     readonly perRev: number
     readonly locked: boolean
+    /** DF981: the speed was held up for the spindle's torque, the chip thinned instead. */
+    readonly forTorque?: boolean
   },
 ): CuttingWarning[] {
   const before = c.vf0 / (c.n0 * c.perRev)
@@ -2033,21 +2092,23 @@ function feedClampedWarning(
     ? `spindle speed lowered with it, so the ${what} stays`
     : c.locked
       ? `the spindle speed is locked, so the ${what} drops by ${Math.round(drop)} %`
-      : `the spindle speed stops at the machine minimum, so the ${what} drops by ${Math.round(drop)} %`
+      : c.forTorque === true
+        ? `the spindle speed stays up for its torque, so the ${what} drops by ${Math.round(drop)} % (still enough to cut)`
+        : `the spindle speed stops at the machine minimum, so the ${what} drops by ${Math.round(drop)} %`
   // DF571: the chip load kept is working within the machine (the steps show it): no finding; a
   // dropped one is a warning (feeds.rubbing follows when it falls below the data range)
   if (kept) return []
-  return [
-    warn('feeds.feedClamped', `${lead}; ${ending}.`, {
-      suggested: c.vf0,
-      maxFeedRate: c.max,
-      spindleSpeed: c.n,
-      suggestedSpindleSpeed: c.n0,
-      chipLoad: after,
-      suggestedChipLoad: before,
-      chipLoadDrop: drop,
-    }),
-  ]
+  const w = warn('feeds.feedClamped', `${lead}; ${ending}.`, {
+    suggested: c.vf0,
+    maxFeedRate: c.max,
+    spindleSpeed: c.n,
+    suggestedSpindleSpeed: c.n0,
+    chipLoad: after,
+    suggestedChipLoad: before,
+    chipLoadDrop: drop,
+  })
+  // DF981: the calculator's own choice, the chip still above the least one: a note
+  return [c.forTorque === true ? { ...w, severity: 'info' } : w]
 }
 
 const warn = (
