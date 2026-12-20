@@ -4,7 +4,7 @@ section: Terms
 aliases: M0, M6, tool change position
 ---
 
-On most hobby routers you change bits by hand. DFYOM's program stops with `M0` at each tool change; you swap the bit, re-zero Z (with the [[touch-plate|touch plate]] or a [[tool-setter|tool setter]]) and continue.
+On most hobby routers you change bits by hand. DFYOM's program stops with `M0` at each tool change; you swap the bit, set it out by the [[stickout]] shown, re-zero Z (with the [[touch-plate|touch plate]] or a [[tool-setter|tool setter]]) and continue.
 
 **The first tool:** DFYOM remembers the last tool you confirmed with **Continue**, also after a restart. When a run starts with another tool, or DFYOM does not know which one is in, the run stops for it before it cuts. A file, a quick cut or a stopped tool change makes it not known.
 

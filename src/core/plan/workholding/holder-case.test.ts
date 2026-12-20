@@ -196,9 +196,9 @@ describe('the minimum stickout with the clamp under the ER11 nut (DF132 H3)', ()
     expect(row.stickoutNeeded).toBe(11)
     expect(row.stickoutReason).toEqual({ kind: 'cut', planOperationId: row.id, clamps: 'none' })
     const text = withoutAppVersion(expectOk(await exportPlan(s.d.doc, planId, services())).text)
-    expect(text).toContain('min stickout 11 mm')
-    // DF202: no stickout set in the plan: the library tool's applies, the header names none
-    expect(text).not.toContain(', stickout ')
+    // DF945: nothing set: the recommended one
+    expect(text).toMatch(/\(Tool 1: [^)]*, stickout \d+ mm\)/)
+    expect(text).not.toContain('min stickout')
     expect(text).not.toContain('(Holder:')
   })
 
@@ -233,9 +233,8 @@ describe('the minimum stickout with the clamp under the ER11 nut (DF132 H3)', ()
     // the program: the run's number in the header and marker, the holder line after the items
     await s.run('plan.operation.update', { planId, planOperationId, stickout: '36' })
     const text = withoutAppVersion(expectOk(await exportPlan(s.d.doc, planId, services())).text)
-    expect(text).toContain('min stickout 36 mm')
-    // DF202: the header names the stickout the plan sets, beside the minimum
-    expect(text).toMatch(/\(Tool 1: [^)]*, stickout 36 mm, min stickout 36 mm\)/)
+    expect(text).toMatch(/\(Tool 1: [^)]*, stickout 36 mm\)/)
+    expect(text).not.toContain('min stickout')
     expect(text).toMatch(
       /\(Workholding: Toe clamp 1[^)]*\)\n\(Holder: ER11 nut dia 19 x 12 mm, body dia 52 mm\)\n/,
     )
@@ -357,8 +356,8 @@ describe('a link beside the clamp under the ER11 nut (DF132 H4)', () => {
     expect(er11.text).toContain('X18\nY5.5 F4962.6\nG0 Z2\nZ10\nY94\n(Pocket 2)\n')
     // the H2 check agrees: no holder finding, the export passes
     expect(er11.warnings.map((w) => w.code)).not.toContain('plan.workholding.collision')
-    // the link keeps the nut the read-out's 5 mm above the clamp: the number stays the stickout
-    expect(er11.text).toContain('min stickout 20 mm')
+    // the set stickout, whatever the links
+    expect(er11.text).toContain('stickout 20 mm')
     expect(gcodeClearance(er11.text, ORACLE_BOX, nut)).toBeGreaterThanOrEqual(2 - 0.011)
   })
 })

@@ -575,7 +575,13 @@ describe('machine host', () => {
     await connectedHost(h, { timeScale: 1, prepare: { workZero: [-500, -500, -50] } })
     const lines = ['G21 G90 G54', 'G0 Z5', 'G1 X50 F3000', 'G0 Z10']
     for (let i = 0; i < 40; i++) lines.push(`G1 X${50 + (i % 2) * 10} Y${i} F3000`)
-    lines.push('(DFYOM TOOL CHANGE 2: 3 mm flat)', 'M0', 'G90 G94 G17 G21', 'G0 X0 Y0', 'M30')
+    lines.push(
+      '(DFYOM TOOL CHANGE 2: 3 mm flat, stickout 13 mm exact)',
+      'M0',
+      'G90 G94 G17 G21',
+      'G0 X0 Y0',
+      'M30',
+    )
     const sections = [
       { fromLine: 1, label: 'pocket1' },
       { fromLine: 45, label: 'tool 2' },
@@ -592,8 +598,10 @@ describe('machine host', () => {
       type: 'phase',
       jobId: 'j1',
       phase: 'toolChange',
-      toolChange: { n: 2, name: '3 mm flat' },
+      toolChange: { n: 2, name: '3 mm flat', stickout: 13, exact: true },
     })
+    // DF945: what the dialog shows reaches the app through the message's schema
+    expect(HostMessage.parse(h.of('phase').at(-1))).toEqual(h.of('phase').at(-1))
     expect(lastStatus(h)?.job).toMatchObject({ jobId: 'j1', phase: 'toolChange' })
     // DF138 F10 (X3): the progress before the phase message already names the wait (not the
     // last section's label, throttled behind it)

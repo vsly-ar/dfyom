@@ -8,14 +8,14 @@
 (Tool stays within the stock outline)
 (Keep clamps below clearance Z 10 mm)
 (Units: mm)
-(Tool 1: Wexme 1/4in 1F, dia 6.22 mm, min stickout 8 mm)
-(Tool 2: 90 V-bit 1/4in, dia 6.35 mm, min stickout 5.5 mm)
+(Tool 1: Wexme 1/4in 1F, dia 6.22 mm, stickout 23 mm)
+(Tool 2: 90 V-bit 1/4in, dia 6.35 mm, stickout 11 mm)
 (Generator: DFYOM)
 G90 G94 G17 G21
 G54
 G0 Z10
 (Profile 1)
-(DFYOM TOOL CHANGE 1: Wexme 1/4in 1F, 6.22 mm flat, min stickout 8 mm)
+(DFYOM TOOL CHANGE 1: Wexme 1/4in 1F, 6.22 mm flat, stickout 23 mm)
 M3 S18000
 (Set spindle to 18000 rpm)
 M0 ;Set spindle to 18000 rpm
@@ -71,8 +71,9 @@ Z10
 M5
 X18 Y18
 G53 G0 Z-1
+(Stickout 11 mm)
 (Stop the spindle)
-(DFYOM TOOL CHANGE 2: 90 V-bit 1/4in, 6.35 mm chamfer)
+(DFYOM TOOL CHANGE 2: 90 V-bit 1/4in, 6.35 mm chamfer, stickout 11 mm)
 M0 ;Stop spindle, install T2 90 V-bit 1/4in, 6.35 mm, then zero Z
 G90 G94 G17 G21
 G54

@@ -1014,140 +1014,99 @@ describe('postGrbl', () => {
     )
   })
 
-  it('the minimum stickout (DF130): header max per tool, marker and M0 only while the whole name fits', () => {
-    const change = (number: number, name: string, stickoutNeeded: number): Block => ({
-      kind: 'toolChange',
-      number,
-      tool: { name, diameter: 6, type: 'flatEndMill', stickoutNeeded },
-    })
-    const opts = { ...OPTS, firstToolLoaded: false }
-    const lines = expectOk(
-      postGrblLines(
-        program([
-          change(1, 'Flat 6', 5.7),
-          spin(),
-          rapid(1, 2, 10),
-          change(2, 'Wexme 1/4 inch single flute upcut', 25.51),
-          spin(),
-          rapid(1, 2, 10),
-          change(1, 'Flat 6', 12.31),
-          spin(),
-          rapid(1, 2, 10),
-        ]),
-        opts,
-      ),
-    )
-    // the header: the largest over the tool's runs, rounded up to 0.1 mm
-    // (DF138 F6: the name is never cut for it: a second line carries what does not fit)
-    expect(lines.filter((l) => /^\(Tool \d/.test(l))).toEqual([
-      '(Tool 1: Flat 6, dia 6 mm, min stickout 12.4 mm)',
-      '(Tool 2: Wexme 1/4 inch single flute upcut, dia 6 mm)',
-      '(Tool 2 min stickout 25.6 mm)',
-    ])
-    expect(lines.filter((l) => l.startsWith('(DFYOM') || l.startsWith('M0'))).toEqual([
-      '(DFYOM TOOL CHANGE 1: Flat 6, 6 mm flat, min stickout 5.7 mm)',
-      'M0 ;Install T1 Flat 6, 6 mm flat, min stickout 5.7 mm, then zero Z',
-      // the whole name and the stickout do not fit: the name wins (DF138 F6: on the M0 line the
-      // type word goes before the name is cut; the marker keeps it)
-      '(DFYOM TOOL CHANGE 2: Wexme 1/4 inch single flute upcut, 6 mm flat)',
-      'M0 ;Install T2 Wexme 1/4 inch single flute upcut, 6 mm, then zero Z',
-      // per run: the second run of tool 1 needs more
-      '(DFYOM TOOL CHANGE 1: Flat 6, 6 mm flat, min stickout 12.4 mm)',
-      'M0 ;Install T1 Flat 6, 6 mm flat, min stickout 12.4 mm, then zero Z',
-    ])
-    for (const l of lines) expect(l.length).toBeLessThanOrEqual(70)
-    const inch = program([change(1, 'Flat 6', 25.51), spin()], { units: 'in' })
-    expect(expectOk(postGrblLines(inch, opts)).find((l) => l.startsWith('(Tool 1'))).toBe(
-      '(Tool 1: Flat 6, dia 0.2362 in, min stickout 1.01 in)',
-    )
-  })
-
-  // hardening DF202 (jewellery box layer 3): the plan raised a V-bit's stickout for zReach, and the
-  // header showed only the minimum
-  it('the planned stickout (DF202): header tool line, every value of the tool’s runs', () => {
-    const change = (number: number, name: string, stickouts?: number[]): Block => ({
+  // DF945: docs/architecture/grbl.md#pause-messages-hardening-df63
+  describe('the stickout (DF945)', () => {
+    const change = (
+      number: number,
+      name: string,
+      stickout: number | undefined,
+      more: Partial<ProgramTool> = {},
+      zRef?: ProgramZRef,
+    ): Block => ({
       kind: 'toolChange',
       number,
       tool: {
         name,
         diameter: 6,
-        type: 'chamferMill',
-        stickoutNeeded: 21,
-        ...(stickouts === undefined ? {} : { stickouts }),
-      },
-    })
-    const header = (blocks: Block[], units: 'mm' | 'in' = 'mm') =>
-      expectOk(postGrblLines(program(blocks, { units }), OPTS)).filter((l) => /^\(Tool \d/.test(l))
-    const steps = [spin(), rapid(1, 2, 10)]
-    expect(
-      header([
-        change(1, 'V 60', [30]),
-        ...steps,
-        change(2, 'Flat 6'),
-        ...steps,
-        change(1, 'V 60', [25, 30]),
-        ...steps,
-      ]),
-    ).toEqual([
-      '(Tool 1: V 60, dia 6 mm, stickout 25/30 mm, min stickout 21 mm)',
-      '(Tool 2: Flat 6, dia 6 mm, min stickout 21 mm)',
-    ])
-    expect(header([change(1, 'V 60', [30]), ...steps], 'in')).toEqual([
-      '(Tool 1: V 60, dia 0.2362 in, stickout 1.1811 in)',
-      '(Tool 1 min stickout 0.83 in)',
-    ])
-    // a long name: the set stickout stays on the first line, the rest goes below
-    const lines = header([change(1, 'Wexme 1/4 inch 60 deg V-bit', [30]), ...steps])
-    expect(lines).toEqual([
-      '(Tool 1: Wexme 1/4 inch 60 deg V-bit, dia 6 mm, stickout 30 mm)',
-      '(Tool 1 min stickout 21 mm)',
-    ])
-  })
-
-  // DF132 H3: docs/modes/tool-holder.md#run-mode
-  it('a clamp that decides the stickout: a reason line before a pausing marker, the M0 keeps the number', () => {
-    const change = (number: number, item: string, holder?: string): Block => ({
-      kind: 'toolChange',
-      number,
-      tool: {
-        name: `Flat ${number}`,
-        diameter: 6,
         type: 'flatEndMill',
-        stickoutNeeded: 36,
-        stickoutReason: {
-          part: number === 1 ? 'nut' : 'body',
-          item,
-          ...(holder ? { holder } : {}),
-        },
+        ...(stickout === undefined ? {} : { stickout }),
+        ...more,
       },
+      ...(zRef === undefined ? {} : { zRef }),
     })
-    const run = (first: boolean) =>
-      expectOk(
+    const post = (blocks: Block[], units: 'mm' | 'in' = 'mm', firstToolLoaded = false) => {
+      const lines = expectOk(
         postGrblLines(
-          program([
-            change(1, 'Toe clamp 1', 'ER11'),
-            spin(),
-            rapid(1, 2, 10),
-            change(2, 'A very long clamp name that goes on and on past the line limit'),
-            spin(),
-            rapid(1, 2, 10),
-          ]),
-          { ...OPTS, firstToolLoaded: first },
+          program(
+            blocks.flatMap((b) => [b, spin(), rapid(1, 2, 10)]),
+            { units },
+          ),
+          { ...OPTS, firstToolLoaded },
         ),
       )
-    const lines = run(false)
-    const at = (prefix: string) => lines.findIndex((l) => l.startsWith(prefix))
-    expect(lines[at('(DFYOM TOOL CHANGE 1') - 1]).toBe(
-      '(Collet nut must clear Toe clamp 1, holder ER11)',
-    )
-    expect(lines[at('(DFYOM TOOL CHANGE 1') + 1]).toBe(
-      'M0 ;Install T1 Flat 1, 6 mm flat, min stickout 36 mm, then zero Z',
-    )
-    const second = lines[at('(DFYOM TOOL CHANGE 2') - 1]!
-    expect(second).toMatch(/^\(Spindle body must clear A very long clamp name[^()]*\)$/)
-    for (const l of lines) expect(l.length).toBeLessThanOrEqual(70)
-    // a loaded first tool does not pause: no reason line for it
-    expect(run(true).filter((l) => l.includes('must clear'))).toHaveLength(1)
+      for (const l of lines) expect(l.length).toBeLessThanOrEqual(70)
+      return lines
+    }
+    const header = (lines: string[]) => lines.filter((l) => /^\(Tool \d/.test(l))
+    /** From what stands before a tool's marker to its `M0`. */
+    const at = (lines: string[], n: number, before = 1) => {
+      const i = lines.findIndex((l) => l.startsWith(`(DFYOM TOOL CHANGE ${n}`))
+      return lines.slice(i - before, i + 2)
+    }
+
+    it('one number on the header, the marker and the M0', () => {
+      const lines = post([change(1, 'Flat 6', 27)])
+      expect(header(lines)).toEqual(['(Tool 1: Flat 6, dia 6 mm, stickout 27 mm)'])
+      expect(at(lines, 1, 0)).toEqual([
+        '(DFYOM TOOL CHANGE 1: Flat 6, 6 mm flat, stickout 27 mm)',
+        'M0 ;Install T1 Flat 6, 6 mm flat, stickout 27 mm, then zero Z',
+      ])
+      expect(lines).not.toContain('(Stickout 27 mm)')
+    })
+
+    it('in inches; exact where a laser’s focus counts from the tip; none when not known', () => {
+      expect(header(post([change(1, 'Flat 6', 26.9875)], 'in'))).toEqual([
+        '(Tool 1: Flat 6, dia 0.2362 in, stickout 1.0625 in)',
+      ])
+      const exact = post([change(1, 'Flat 6', 27, { stickoutExact: true })])
+      expect(header(exact)).toEqual(['(Tool 1: Flat 6, dia 6 mm, stickout 27 mm exact)'])
+      expect(at(exact, 1, 0)[0]).toBe(
+        '(DFYOM TOOL CHANGE 1: Flat 6, 6 mm flat, stickout 27 mm exact)',
+      )
+      expect(post([change(1, 'Flat 6', undefined)]).join()).not.toContain('tickout')
+    })
+
+    it('never missing, never at the cost of the name: its own line where the marker or M0 is full', () => {
+      const name = 'Wexme 1/4 inch single flute upcut'
+      const lines = post([change(1, name, 25.5)])
+      expect(header(lines)).toEqual([`(Tool 1: ${name}, dia 6 mm)`, '(Tool 1 stickout 25.5 mm)'])
+      expect(at(lines, 1)).toEqual([
+        '(Stickout 25.5 mm)',
+        `(DFYOM TOOL CHANGE 1: ${name}, 6 mm flat)`,
+        `M0 ;Install T1 ${name}, 6 mm, then zero Z`,
+      ])
+      // the marker has room, the M0 names the surface to zero on instead
+      const floor: ProgramZRef = { label: 'Facing 1 floor', level: -1, at: [5, 5], top: false }
+      const zeroed = at(post([change(1, 'Flat 6 upcut', 25.5, {}, floor)]), 1)
+      expect(zeroed).toEqual([
+        '(Stickout 25.5 mm)',
+        '(DFYOM TOOL CHANGE 1: Flat 6 upcut, 6 mm flat, stickout 25.5 mm)',
+        'M0 ;Install T1 Flat 6 upcut, 6 mm flat, then zero Z on Facing 1 floor',
+      ])
+    })
+
+    it('every name length up to the line limit keeps the number at the tool change', () => {
+      for (let n = 1; n <= 60; n++)
+        for (const exact of [false, true]) {
+          const lines = post([
+            change(1, 'T', 10),
+            change(2, 'x'.repeat(n), 25.25, exact ? { stickoutExact: true } : {}),
+          ])
+          const text = `25.25 mm${exact ? ' exact' : ''}`
+          expect(at(lines, 2, 2).join('\n')).toContain(text)
+          expect(header(lines).join('\n')).toContain(`stickout ${text}`)
+        }
+    })
   })
 
   // hardening DF138 F6 (X3): the 70-byte cap cut "Flat 2" to "Flat" and "Chamfer 82" to "C" in
@@ -1157,7 +1116,7 @@ describe('postGrbl', () => {
     const change = (number: number, name: string, type: ProgramTool['type'], d: number): Block => ({
       kind: 'toolChange',
       number,
-      tool: { name, diameter: d, type, stickoutNeeded: 10 },
+      tool: { name, diameter: d, type, stickout: 10 },
       zRef: floor,
     })
     const lines = expectOk(
@@ -1177,11 +1136,10 @@ describe('postGrbl', () => {
       ),
     )
     expect(lines.filter((l) => /^\(Tool \d/.test(l))).toEqual([
-      '(Tool 1: Flat 6 long, dia 6 mm, min stickout 10 mm)',
+      '(Tool 1: Flat 6 long, dia 6 mm, stickout 10 mm)',
       '(Tool 1 Z0 on Face bottom floor)',
-      '(Tool 2: Flat 2, dia 2 mm, min stickout 10 mm)',
-      '(Tool 2 Z0 on Face bottom floor)',
-      '(Tool 3: Chamfer 82, dia 6.35 mm, min stickout 10 mm)',
+      '(Tool 2: Flat 2, dia 2 mm, Z0 on Face bottom floor, stickout 10 mm)',
+      '(Tool 3: Chamfer 82, dia 6.35 mm, stickout 10 mm)',
       '(Tool 3 Z0 on Face bottom floor)',
     ])
     expect(lines.filter((l) => l.startsWith('M0'))).toContain(

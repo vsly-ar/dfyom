@@ -2993,6 +2993,15 @@ p.endNote {
   min-width: 0;
 }
 
+/* DF945: what to set the new tool to, the largest figure on its card */
+.stepBody > .toolStickout {
+  font-size: var(--text-xl);
+  line-height: var(--lh-xl);
+  font-weight: var(--weight-bold);
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
 /* SO5: an optional step (Check the zero): its number dashed */
 .stepCard[data-optional] .stepNo {
   border-style: dashed;

@@ -797,6 +797,35 @@ export function zeroToolOf(
     .unwrapOr(undefined)
 }
 
+/**
+ * DF945: whether a laser's focus counts from the tip of tool copy `toolId` at this stickout (mm),
+ * in any setup of the plan: a tool put in for one setup may stay in for the laser's, so wherever
+ * it is installed its stickout is exact, not "about". Nothing measures it: a tool set longer or
+ * shorter puts the laser out of focus by as much. Not the laser's leg, which is no tool.
+ * Doc: docs/modes/plan-v0.1.md#stickout-in-the-plan-df945
+ */
+export function focusCountsFrom(
+  plan: LoadedPlan,
+  toolId: string,
+  stickout: number,
+  port?: Region2dPort,
+): boolean {
+  // the milling view's setups have no laser work to ask about
+  return (plan.withMarks ?? plan.setups).some((setup) => {
+    if (!setup.passes.some((p) => p.enabled && isLaserType(p.type))) return false
+    const tool = millsNothing(setup)
+      ? zeroToolOf(plan, setup, port)?.tool
+      : carriedTool(plan, setup, port)
+    return (
+      tool !== undefined &&
+      tool.zeroing !== 'leg' &&
+      tool.snapshotId === toolId &&
+      tool.stickout !== undefined &&
+      Math.abs(tool.stickout - stickout) < 1e-6
+    )
+  })
+}
+
 const toolRadius = (tool: Tool): number =>
   Math.max(
     tool.diameter.canonical,

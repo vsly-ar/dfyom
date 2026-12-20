@@ -18,6 +18,7 @@ import { asCutStamps } from '../plan/in-process-stock'
 import { PlanIdSchema, PlanRecordIdSchema, type SetupDTO } from '../plan/plan.dto'
 import { loadPlan, type LoadedPlan } from '../plan/plan'
 import {
+  focusCountsFrom,
   laserMarks,
   laserMarksOf,
   millingPlan,
@@ -38,7 +39,6 @@ import {
 import { setupHeader, setupTiltLines } from '../plan/setup-header'
 import { setupFixtureHeight } from '../plan/posed-size'
 import { placementZero } from '../plan/tiling'
-import { runStickoutNeeded, toolRuns } from '../plan/tool-runs'
 import { chooseSetup, setupStockSize } from '../plan/setups'
 import { checkAllowed } from '../plan/status'
 import { splitDismissed } from '../plan/finding-key'
@@ -91,7 +91,6 @@ import {
   checkOperations,
   holderSizes,
   moveFindings,
-  setupStickouts,
   staticWorkholdingFindings,
 } from '../plan/workholding/findings'
 import type { HolderSizes } from '../plan/workholding/envelope'
@@ -831,63 +830,16 @@ export async function exportPlan(
     inProgram.map((input, i) => ({ input, toolpath: finalPath(i) })),
     zero,
   )
-  // DF130: each tool run's minimum stickout (docs/modes/plan-v0.1.md#minimum-stickout-hardening-df130);
-  // DF132 H3: with the clamp term over the final moves (tool-holder.md#minimum-stickout-gains-the-clamp-term)
-  const needs = setupStickouts(plan, setup, checked, zero)
   // H6: each operation's holder (its tool's own, else the machine's)
   const holderOf = inProgram.map((input) =>
     resolveHolder(input.tool, plan.machine).map(holderSizes),
   )
   const ownHolder = inProgram.map((input) => input.tool.holder.isSome())
-  // DF202: whether the plan sets the operation's stickout (else the library tool's applies)
-  const setStickout = new Set(
-    plan.setups.flatMap((x) =>
-      x.operations.filter((o) => o.stickout !== undefined).map((o) => o.id),
-    ),
-  )
-  const runNeeded = toolRuns(
-    inProgram.map((x, i) => ({
-      tool: x.toolSnapshotId,
-      needed: needs?.get(x.planOperationId)?.needed ?? x.stickoutNeeded,
-      reason: needs?.get(x.planOperationId)?.reason,
-      holder: holderOf[i]!,
-      stickout: x.stickout,
-      set: setStickout.has(x.planOperationId),
-    })),
-  )
-  const runOf = runNeeded.flatMap((r) => {
-    const needed = runStickoutNeeded(r.operations.map((o) => o.needed))
-    // DF202: the planned stickouts of the run, when the plan sets any (all of them then: one
-    // left at the tool's differs from the set one)
-    const stickouts = r.operations.some((o) => o.set)
-      ? [...new Set(r.operations.map((o) => o.stickout))].sort((a, b) => a - b)
-      : undefined
-    // the operation that decides the run's number (the first on a tie)
-    const decides = r.operations.find((o) => o.needed === needed)?.reason
-    const reason =
-      decides?.kind !== 'workholding'
-        ? undefined
-        : {
-            part: decides.part ?? ('nut' as const),
-            item: decides.itemName ?? 'an item',
-            // H6: the holder of the operation that decides (its tool's own or the machine's)
-            ...(r.operations
-              .find((o) => o.needed === needed)
-              ?.holder.mapOr<{ holder?: string }>({}, (h) =>
-                h.name === undefined ? {} : { holder: h.name },
-              ) ?? {}),
-          }
-    // DF712: which tool, set to which stickouts, sits in the spindle during the run
-    const copy = plan.dto.snapshots.find((s) => s.id === r.tool)
-    const key =
-      copy === undefined
-        ? undefined
-        : spindleToolKey(
-            copy,
-            r.operations.map((o) => o.stickout),
-          )
-    return r.operations.map(() => ({ needed, reason, stickouts, key }))
-  })
+  // DF712: which tool, set to which stickout, sits in the spindle during an operation
+  const keyOf = (input: PlanOperationInput) => {
+    const copy = plan.dto.snapshots.find((s) => s.id === input.toolSnapshotId)
+    return copy === undefined ? undefined : spindleToolKey(copy, [input.stickout])
+  }
   const programUnits = plan.machine.unwrap().programUnits
   const pauseAt = skinPauseAt(
     plan.dto,
@@ -895,7 +847,7 @@ export async function exportPlan(
     exportedFrom,
   )
   const operations: ExportOperation[] = inProgram.map((input, i) => {
-    const { needed: stickoutNeeded, reason: stickoutReason, stickouts, key } = runOf[i]!
+    const key = keyOf(input)
     const { ids, label } = generated[program[i]!]!
     const toolpath = finalPath(i)
     const positions: Record<string, string> = {}
@@ -926,9 +878,11 @@ export async function exportPlan(
         name: input.tool.name,
         ...(key === undefined ? {} : { key }),
         ...toolFacts(input.tool),
-        ...(stickoutNeeded === undefined ? {} : { stickoutNeeded }),
-        ...(stickouts === undefined ? {} : { stickouts }),
-        ...(stickoutReason === undefined ? {} : { stickoutReason }),
+        stickout: input.stickout,
+        // DF945: a laser's focus counts from its tip, here or in a later setup
+        ...(focusCountsFrom(plan, input.toolSnapshotId, input.stickout, services.region2d)
+          ? { stickoutExact: true as const }
+          : {}),
         // H6: the tool's own holder for the header (the machine's is the workholding line)
         ...(ownHolder[i] && holderOf[i]!.isSome()
           ? { holder: holderLine(holderOf[i]!.unwrap(), programUnits) }
@@ -1255,7 +1209,8 @@ function exportDrawnOnly(
         name: tool!.name,
         key: spindleToolKey(copy!, [stickout]),
         ...toolFacts(tool!),
-        stickouts: [stickout],
+        stickout,
+        stickoutExact: true,
       }
   const laser = exportLaser(marks, { toolSnapshotId: zeroing.snapshotId, stickout }, false, zero)
   if (laser.isErr()) return laser

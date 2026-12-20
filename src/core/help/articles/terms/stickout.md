@@ -10,6 +10,8 @@ The stickout is how far the tool hangs out of the [[er-collet|collet]], measured
 
 A plan recommends one stickout for each tool, enough for all its cuts in all setups: the deepest cut plus 5 mm, more where a clamp would come under the collet nut or spindle body, rounded up to a whole millimetre (1/16″). It is never below the tool's min or above its max. Feeds, the simulation and the holder and [[spindle-nose|Z headroom]] checks all use it.
 
+The exported program and Run's tool change name the same number. It reads "exact" where a laser's focus counts from that tool's tip: then no longer and no shorter.
+
 You can set another one under **Tool setup**: it then counts for that tool in the whole plan. Empty the field to go back to the recommended one.
 
 A cut deeper than the tool's max is an error: use a longer tool. When a cut only just fits the max there is little room under the nut; enter the collet nut size in the [[tool-holder|holder]] to have it checked exactly.

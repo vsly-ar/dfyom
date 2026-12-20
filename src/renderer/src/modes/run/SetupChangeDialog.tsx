@@ -38,6 +38,7 @@ import { quantityOf } from '../design/model'
 import { angleText, hingeLabel, planeAngle } from '../design/plane-view'
 import { planPartName } from '../plan/model'
 import { runMessages, runTip, type SetupZero } from '../../messages/run'
+import { stickoutMessages, stickoutValue } from '../../messages/stickout'
 import { scratchDepth } from '../../../../core/run/scratch-outline'
 import { setupChangeWords } from './setup-change'
 import { Icon, Button, Dialog, Info } from '../../ui'
@@ -61,7 +62,7 @@ import { WorkZeroButtons } from './RunNavigator'
 import { ProbeZButton, usePlateThickness } from './ProbeZButton'
 import { RunDialogFooter } from './RunStop'
 import { pointerAt, stepOf } from './AlignmentStep'
-import { useRunWorkholding } from './useRunWorkholding'
+import { useFirstTool, useRunWorkholding } from './useRunWorkholding'
 import { SimSetupNote } from './SimSetupNote'
 import { PlanErrorsList, setupErrors, StockChangedCheck, usePlanFindings } from './PlanChecks'
 import { withToolName } from './ToolName'
@@ -144,6 +145,7 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
   }, [canCheck, setupId, checkKey, store])
   const checked = canCheck && check.state !== 'idle' && check.key === checkKey ? check : undefined
   const safety = useLaserSafety(checked, open)
+  const firstTool = useFirstTool(doc, plan, setupId)
   if (setupId === undefined || plan === undefined) return null
   const a = store.getState()
   const info = planRunInfo(plan, setupId)
@@ -402,7 +404,15 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
             ) : tools.first === undefined ? (
               m.unknownTool
             ) : (
-              <strong>{tools.first.name}</strong>
+              <>
+                <strong>{tools.first.name}</strong>
+                {firstTool === undefined
+                  ? null
+                  : stickoutMessages.after(
+                      stickoutValue(firstTool.stickout, units),
+                      firstTool.exact,
+                    )}
+              </>
             )}
           </dd>
           <dt>{m.inSpindle}</dt>

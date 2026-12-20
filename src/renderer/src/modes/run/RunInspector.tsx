@@ -25,6 +25,7 @@
 import { useId, useRef, useState } from 'react'
 import type { ProjectDoc } from '../../../../core/project/document'
 import { runMessages, runTip, runTips } from '../../messages/run'
+import { stickoutMessages, stickoutValue } from '../../messages/stickout'
 import {
   Button,
   ConfirmDialog,
@@ -409,6 +410,12 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
                 m.expectedTool(workholding.tool.tool.name, workholding.tool.n),
                 workholding.tool.tool.name,
               )}
+              {workholding.tool.stickout > 0
+                ? stickoutMessages.after(
+                    stickoutValue(workholding.tool.stickout, units),
+                    workholding.tool.exact,
+                  )
+                : null}
             </p>
           )}
           {showProgress ? (

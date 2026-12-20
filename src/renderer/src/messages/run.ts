@@ -23,6 +23,7 @@ export const RUN_ARTICLES = {
   writeSettings: { article: 'grbl-settings-write' },
   simulation: { article: 'simulation' },
   toolChange: { article: 'tool-change' },
+  stickout: { article: 'stickout' },
   simStock: { article: 'simulation', anchor: 'the-simulated-stock' },
   simFindings: { article: 'simulation', anchor: 'findings-and-quality' },
   simPractice: { article: 'simulation', anchor: 'practice' },
@@ -235,11 +236,15 @@ export interface SetupTiltStep {
  * then `rest` (starting with its own space or punctuation).
  */
 export interface StepCard {
+  /** DF945: the "Change to …" card, which shows the new tool's stickout. */
+  readonly tool?: true
   readonly bold: string
   readonly rest: string
   /** Hardening DF635 (labels, not sentences): the card's sentence, behind an (i) after its words. */
   readonly info?: string
 }
+
+const changeTo = (name: string): StepCard => ({ bold: `Change to ${name}`, rest: '', tool: true })
 
 /** DF225 U1: the executing line's role as the gCode panel's header says it, alone and with its operation. */
 const DOING: Record<MoveRole, readonly [string, string]> = {
@@ -2890,7 +2895,7 @@ export const runMessages = {
             },
           ]
         : []),
-      { bold: `Change to ${name}`, rest: '' },
+      changeTo(name),
       setter?.mode === 'rezero'
         ? {
             bold: 'Re-zero the new tool on the tool setter',
@@ -2922,9 +2927,6 @@ export const runMessages = {
     ],
     /** DF204: Continue before Z was set for this tool (inline, in the last card). */
     zUnset: 'Z not set for this tool · set Z zero or probe Z',
-    /** DF132 H3: the program's reason line before the marker ("Collet nut must clear Toe clamp 2, holder ER11"). */
-    stickoutReason: (reason: string) =>
-      `${reason}: chuck the tool with at least the stickout above.`,
     setZ: 'Set Z zero here',
     continue: 'Continue',
     later: 'Close (stay paused)',
@@ -3221,9 +3223,8 @@ export const runMessages = {
     firing: 'Firing…',
     stopStep: 'Stop move',
     focusShift: (text: string) => `Focus moved ${text}`,
-    plannedStickout: 'Planned stickout',
-    plannedStickoutHint:
-      'The focus height is right only with the tool sticking out this far. With another stickout use Focus check, jog Z until the spot is sharp, then Focus here.',
+    stickoutHint:
+      'The focus height is right only with the tool sticking out exactly this far. With another stickout use Focus check, jog Z until the spot is sharp, then Focus here.',
     start: 'Start laser',
     startDescription:
       'The controller is in laser mode, the beam is off. Start laser burns the marks.',

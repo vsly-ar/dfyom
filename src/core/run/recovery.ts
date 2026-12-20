@@ -13,6 +13,7 @@
 import { fail, Ok, type AppResult } from '../../shared/result'
 import type { ProgramToolChange } from '../post/export'
 import { commentLine, fitName, formatNumber, pauseLine } from '../post/grbl/format'
+import { splitStickout } from '../post/grbl/stickout-text'
 import { NO_ROLE, roleOfCode } from '../post/program'
 import { ROLE_CLASS, type MoveRole } from '../toolpath/model'
 import { normalize } from './executing'
@@ -768,7 +769,9 @@ function leadInLines(at: ScannedLine, opts: LeadInOptions, touchOff: readonly st
   const top = `G53 G0 Z${num(opts.topZ)}`
   const [x, y, z] = at.start as readonly [number, number, number]
   const toolN = at.tool?.n ?? (s.tool > 0 ? s.tool : 1)
-  const toolName = at.tool?.name ?? `Tool ${toolN}`
+  // the stickout after the name is never cut: half a number would be a wrong one (DF945)
+  const { name: toolName, text } = splitStickout(at.tool?.name ?? `Tool ${toolN}`)
+  const stickout = text === undefined ? '' : `, ${text}`
   const out: string[] = [
     commentLine(`Resume at line ${at.line}: lead-in`),
     modes,
@@ -781,8 +784,8 @@ function leadInLines(at: ScannedLine, opts: LeadInOptions, touchOff: readonly st
       : [`G53 G0 X${num(opts.toolChangeXY[0])} Y${num(opts.toolChangeXY[1])}`]),
     ...touchOff,
     // the tool wait (Q167): the tool-change dialog – check or change the bit, set Z zero
-    `(${fitName(`DFYOM TOOL CHANGE ${toolN}: `, toolName, '', 68)})`,
-    pauseLine(fitName(`Check T${toolN} `, toolName, ', then zero Z', 66)),
+    `(${fitName(`DFYOM TOOL CHANGE ${toolN}: `, toolName, stickout, 68)})`,
+    pauseLine(fitName(`Check T${toolN} `, toolName, `${stickout}, then zero Z`, 66)),
     opts.airPass === true ? `M5 M9 ${modes}` : modes,
     'G54',
     top,

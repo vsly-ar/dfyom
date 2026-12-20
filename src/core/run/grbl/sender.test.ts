@@ -290,8 +290,8 @@ describe('tool changes and pauses', () => {
       'X50 Y30',
       '(Z0 for tool 2: Facing 1 floor, 0.50 below the stock top)',
       '(Touch off Z here, X50 Y30: set Z0 on that surface)',
-      // DF132 H3: the clamp that decides the stickout (docs/modes/tool-holder.md#run-mode)
-      '(Collet nut must clear Toe clamp 1, holder ER11)',
+      // DF945: the stickout, on its own line when the marker has no room for it
+      '(Stickout 36.5 mm)',
       '(Stop the spindle)',
       marker,
       'M0 ;Stop spindle, install T2 3 mm flat, 3 mm flat, then zero Z',
@@ -307,7 +307,7 @@ describe('tool changes and pauses', () => {
         spot: 'X50 Y30',
         level: -0.5,
         at: [50, 30],
-        stickoutReason: 'Collet nut must clear Toe clamp 1, holder ER11',
+        stickout: 36.5,
       },
     })
     await drive(r.clock, r.sender.freshStatus())
@@ -326,7 +326,7 @@ describe('tool changes and pauses', () => {
       'G53 G0 Z-1.5',
       'G53 G0 X-40 Y-30',
       '(Touch off Z here, X50 Y30: set Z0 on the stock top)',
-      '(Collet nut must clear Toe clamp 1, holder ER11)',
+      '(Stickout 1.0625 in exact)',
       '(Stop the spindle)',
       marker,
       'M0 ;Stop spindle, install T2 3 mm flat, 3 mm flat, then zero Z',
@@ -340,7 +340,8 @@ describe('tool changes and pauses', () => {
         name: '3 mm flat',
         spot: 'X50 Y30',
         at: [50, 30],
-        stickoutReason: 'Collet nut must clear Toe clamp 1, holder ER11',
+        stickout: 26.9875,
+        exact: true,
         raisedTo: -1.5,
       },
     })

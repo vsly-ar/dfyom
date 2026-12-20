@@ -282,9 +282,9 @@ describe('before Start laser', () => {
 
   it('the planned stickout, when the program says it', async () => {
     const { push, dialog } = await atLaser()
-    expect(dialog).not.toHaveTextContent('Planned stickout')
+    expect(dialog).not.toHaveTextContent('Stickout')
     push({ planned: { stickout: 30, tool: 'Flat 6' } })
-    expect(dialog).toHaveTextContent('Planned stickout: 30 mm, Flat 6')
+    expect(dialog).toHaveTextContent('Stickout 30 mm · exact, Flat 6')
     await expectNoAxeViolations(dialog)
   })
 })

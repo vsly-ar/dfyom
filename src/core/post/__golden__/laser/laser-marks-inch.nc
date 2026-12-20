@@ -15,7 +15,7 @@ G90 G94 G17 G20
 G54
 G0 Z0.9843
 M4 S0
-(Focus height: stickout 30 mm of Flat 6)
+(Focus height: stickout 1.1811 in exact, Flat 6)
 (Witness mark 1)
 (Laser 60% S153, 300 mm/min, 1 pass)
 X2.1654 Y0.0787

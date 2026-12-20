@@ -272,7 +272,7 @@ describe('export (docs/modes/z-reference.md#exported-gcode)', () => {
     const { s, planId } = await faced()
     const text = await exported(s, planId)
     expect(text).toContain('(Z0 on the top face for tool 1, later tools: see each tool change)')
-    expect(text).toContain('(Tool 2: Flat 4, dia 4 mm, Z0 on Facing 1 floor, min stickout 8.5 mm)')
+    expect(text).toContain('(Tool 2: Flat 4, dia 4 mm, Z0 on Facing 1 floor, stickout 26 mm)')
     const lines = text.split('\n')
     const marker = lines.findIndex((l) => l.startsWith('(DFYOM TOOL CHANGE 2'))
     // the fixture machine has a manual spindle: the stop comment stays next to the marker
@@ -286,7 +286,7 @@ describe('export (docs/modes/z-reference.md#exported-gcode)', () => {
       '(Stop the spindle)',
       expect.stringMatching(/^\(DFYOM TOOL CHANGE 2: /),
       // the surface does not fit on this pause line: the two comments above carry it
-      'M0 ;Stop spindle, install T2 Flat 4, 4 mm flat, then zero Z',
+      'M0 ;Stop spindle, install T2 Flat 4, 4 mm, stickout 26 mm, then zero Z',
       'G90 G94 G17 G21',
       'G54',
       // clearance 10 above the stock top = 10.5 above the faced floor
@@ -302,10 +302,12 @@ describe('export (docs/modes/z-reference.md#exported-gcode)', () => {
     expect(text).not.toContain('Touch off Z here')
     const lines = text.split('\n')
     const marker = lines.findIndex((l) => l.startsWith('(DFYOM TOOL CHANGE 2'))
-    expect(lines.slice(marker - 4, marker + 1)).toEqual([
+    expect(lines.slice(marker - 5, marker + 1)).toEqual([
       'M5',
       'X21 Y21',
       'G53 G0 Z-1',
+      // DF945: the M0 has no room for it beside "Stop spindle"
+      '(Stickout 31 mm)',
       '(Stop the spindle)',
       expect.stringMatching(/^\(DFYOM TOOL CHANGE 2: /),
     ])

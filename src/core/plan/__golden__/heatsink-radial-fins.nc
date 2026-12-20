@@ -8,14 +8,14 @@
 (Tool stays within the stock outline)
 (Keep clamps below clearance Z 10 mm)
 (Units: mm)
-(Tool 1: Flat 2 x 12, dia 2 mm, min stickout 13 mm)
-(Tool 2: Flat 6 x 20, dia 6 mm, min stickout 17.5 mm)
+(Tool 1: Flat 2 x 12, dia 2 mm, stickout 13 mm)
+(Tool 2: Flat 6 x 20, dia 6 mm, stickout 21 mm)
 (Generator: DFYOM)
 G90 G94 G17 G21
 G54
 G0 Z10
 (Radial fins - pocket)
-(DFYOM TOOL CHANGE 1: Flat 2 x 12, 2 mm flat, min stickout 13 mm)
+(DFYOM TOOL CHANGE 1: Flat 2 x 12, 2 mm flat, stickout 13 mm)
 M3 S18000
 (Set spindle to 18000 rpm)
 M0 ;Set spindle to 18000 rpm
@@ -853,8 +853,9 @@ G0 Z10
 M5
 X40 Y40
 G53 G0 Z-1
+(Stickout 21 mm)
 (Stop the spindle)
-(DFYOM TOOL CHANGE 2: Flat 6 x 20, 6 mm flat, min stickout 17.5 mm)
+(DFYOM TOOL CHANGE 2: Flat 6 x 20, 6 mm flat, stickout 21 mm)
 M0 ;Stop spindle, install T2 Flat 6 x 20, 6 mm flat, then zero Z
 G90 G94 G17 G21
 G54

@@ -11,12 +11,15 @@
 import { useMemo } from 'react'
 import { setupAlignment } from '../../../../core/plan/alignment'
 import type { LoadedPlan } from '../../../../core/plan/plan'
-import type { SetupDTO } from '../../../../core/plan/plan.dto'
+import type { PlanDTO, SetupDTO } from '../../../../core/plan/plan.dto'
+import { unmilledTest } from '../../../../core/plan/passes/laser'
+import type { ProjectDoc } from '../../../../core/project/document'
 import type { SetupWorkholding } from '../../../../core/plan/workholding/setup'
 import { runPlacement, runWorkholding } from '../../../../core/run/run-bed-bolts'
 import { runMessages } from '../../messages/run'
 import { useRegion2d, useReplica } from '../../shell/ShellContext'
 import { loadedPlanOf } from '../plan/model'
+import { firstToolStickout } from '../plan/stickout-view'
 import { activeJob } from './machine-state'
 import { runSetup } from './plan-info'
 import type { Vec3 } from '../../../../core/toolpath/model'
@@ -73,6 +76,7 @@ export function useRunWorkholding(): RunWorkholding | undefined {
   const file = useRun((s) => s.file)
   const doc = replica.status === 'open' ? replica.doc : undefined
   const plan = file === undefined && planId !== undefined ? doc?.plans[planId] : undefined
+  const units = doc?.unitSystem ?? 'mm'
   const job = activeJob(status)
   const setupId =
     job?.plan !== undefined && job.plan.planId === planId ? job.plan.setupId : chosenSetup
@@ -111,8 +115,8 @@ export function useRunWorkholding(): RunWorkholding | undefined {
   const off = useRun((s) => s.guardOff)
   const zUnset = useRun((s) => s.zUnset)
   const tool = useMemo(
-    () => (base === undefined ? undefined : guardTool(base.plan, base.setup, n, port)),
-    [base, n, port],
+    () => (base === undefined ? undefined : guardTool(base.plan, base.setup, n, port, units)),
+    [base, n, port, units],
   )
   return useMemo(() => {
     if (base === undefined || holding === undefined || trust === undefined) return undefined
@@ -144,4 +148,24 @@ export function useRunWorkholding(): RunWorkholding | undefined {
           : g.short.notChecked
     return { ...head, ...(line === undefined ? {} : { line, short }) }
   }, [base, holding, trust, tool, off, zUnset, staleZero])
+}
+
+/**
+ * DF945: the stickout of the first tool of a setup's program (a setup that mills nothing: its Z0
+ * tool), as the program's header says it, for the pre-flight and the setup change.
+ */
+export function useFirstTool(
+  doc: ProjectDoc | undefined,
+  plan: PlanDTO | undefined,
+  setupId: string | undefined,
+): { readonly stickout: number; readonly exact: boolean } | undefined {
+  const port = useRegion2d()
+  return useMemo(() => {
+    const loaded = doc === undefined || plan === undefined ? undefined : loadedPlanOf(doc, plan)
+    if (loaded === undefined || plan === undefined || setupId === undefined) return undefined
+    const setup = runSetup(plan, setupId)
+    const cut = unmilledTest(plan)
+    const first = setup.operations.find((o) => o.tool !== undefined && !cut(o))?.tool
+    return firstToolStickout(loaded, setup, first, port)
+  }, [doc, plan, setupId, port])
 }

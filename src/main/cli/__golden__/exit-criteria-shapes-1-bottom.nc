@@ -8,14 +8,14 @@
 (Tool stays within the stock outline)
 (Keep clamps below clearance Z 10 mm)
 (Units: mm)
-(Tool 1: Drill 3, dia 3 mm, min stickout 8.9 mm)
-(Tool 2: Flat 6, dia 6 mm, min stickout 6 mm)
+(Tool 1: Drill 3, dia 3 mm, stickout 21 mm)
+(Tool 2: Flat 6, dia 6 mm, stickout 26 mm)
 (Generator: DFYOM)
 G90 G94 G17 G21
 G54
 G0 Z10
 (Drilling 1, Drilling 2, Drilling 3, Drilling 4)
-(DFYOM TOOL CHANGE 1: Drill 3, 3 mm drill, min stickout 8.9 mm)
+(DFYOM TOOL CHANGE 1: Drill 3, 3 mm drill, stickout 21 mm)
 M3 S5000
 (Set spindle to 5000 rpm)
 M0 ;Set spindle to 5000 rpm
@@ -45,8 +45,8 @@ M5
 X127 Y92
 G53 G0 Z-1
 (Stop the spindle)
-(DFYOM TOOL CHANGE 2: Flat 6, 6 mm flat, min stickout 6 mm)
-M0 ;Stop spindle, install T2 Flat 6, 6 mm flat, then zero Z
+(DFYOM TOOL CHANGE 2: Flat 6, 6 mm flat, stickout 26 mm)
+M0 ;Stop spindle, install T2 Flat 6, 6 mm, stickout 26 mm, then zero Z
 G90 G94 G17 G21
 G54
 G0 Z10

@@ -8,14 +8,14 @@
 (Tool stays within the stock outline)
 (Keep clamps below clearance Z 10 mm)
 (Units: mm)
-(Tool 1: Flat 3, dia 3 mm, min stickout 15.5 mm)
-(Tool 2: Chamfer 90 x 12, dia 12 mm, min stickout 12.5 mm)
+(Tool 1: Flat 3, dia 3 mm, stickout 16 mm)
+(Tool 2: Chamfer 90 x 12, dia 12 mm, stickout 13 mm)
 (Generator: DFYOM)
 G90 G94 G17 G21
 G54
 G0 Z10
 (Bolt hole 1 - counterbore)
-(DFYOM TOOL CHANGE 1: Flat 3, 3 mm flat, min stickout 15.5 mm)
+(DFYOM TOOL CHANGE 1: Flat 3, 3 mm flat, stickout 16 mm)
 M3 S18000
 (Set spindle to 18000 rpm)
 M0 ;Set spindle to 18000 rpm
@@ -326,8 +326,9 @@ Z10
 M5
 X9 Y9
 G53 G0 Z-1
+(Stickout 13 mm)
 (Stop the spindle)
-(DFYOM TOOL CHANGE 2: Chamfer 90 x 12, 12 mm chamfer)
+(DFYOM TOOL CHANGE 2: Chamfer 90 x 12, 12 mm chamfer, stickout 13 mm)
 M0 ;Stop spindle, install T2 Chamfer 90 x 12, 12 mm, then zero Z
 G90 G94 G17 G21
 G54

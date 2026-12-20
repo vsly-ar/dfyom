@@ -75,8 +75,9 @@ export const ToolChangeSchema = z.object({
   /** DF69: the surface's level (mm, setup frame, < 0) and the spot in work coordinates (mm). */
   level: Num.exactOptional(),
   at: z.tuple([Num, Num]).readonly().exactOptional(),
-  /** DF132 H3: the clamp that decides the stickout (docs/modes/tool-holder.md#run-mode). */
-  stickoutReason: z.string().max(500).exactOptional(),
+  /** DF945: the tool's stickout (mm), and whether a laser's focus counts from its tip. */
+  stickout: Num.exactOptional(),
+  exact: z.literal(true).exactOptional(),
   /** DF169: the machine Z (mm) the program rose to before the marker (G53, the tool-change position). */
   raisedTo: Num.exactOptional(),
 })

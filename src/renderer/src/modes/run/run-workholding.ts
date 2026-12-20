@@ -11,6 +11,7 @@ import { resolveHolder } from '../../../../core/library/holder'
 import { unmilledTest } from '../../../../core/plan/passes/laser'
 import type { Region2dPort } from '../../../../core/geometry/2d/port'
 import { overridesOf } from '../../../../core/plan/evaluate'
+import { focusCountsFrom } from '../../../../core/plan/laser-marks'
 import { toolStickout } from '../../../../core/plan/stickout'
 import { pickPreset } from '../../../../core/plan/feeds'
 import type { LoadedPlan } from '../../../../core/plan/plan'
@@ -25,8 +26,10 @@ import type { SetupWorkholding } from '../../../../core/plan/workholding/setup'
 import type { RunStatus } from '../../../../core/run/service'
 import type { HolderGhostOverlay, WorkholdingOverlay } from '../../viewport'
 import { bodyShown } from '../plan/holder-ghost'
+import { stickoutInfo } from '../plan/stickout-view'
 import { shiftOverlay, workholdingOverlay } from '../plan/workholding-scene'
 import { lengthSource } from '../../messages/dfm'
+import { stickoutValue } from '../../messages/stickout'
 import { runMessages } from '../../messages/run'
 import { isConnected } from './machine-state'
 import { settingsOf } from '../../../../core/plan/passes/persisted'
@@ -78,6 +81,10 @@ export interface GuardTool {
   readonly tool: Tool
   /** The planned stickout of its first operation in the setup (mm). */
   readonly stickout: number
+  /** A laser's focus counts from its tip (DF945): the stickout is exact. */
+  readonly exact?: true
+  /** The (i) of its stickout: what decides it, the tool's range. */
+  readonly stickoutInfo?: string
   /** Its holder (H6: the tool's own, else the machine's); absent: the tool cylinder alone. */
   readonly holder?: HolderSizes
   /**
@@ -96,6 +103,7 @@ export function guardTool(
   setup: SetupDTO,
   n: number | undefined,
   port?: Region2dPort,
+  units: UnitSystem = 'mm',
 ): GuardTool | undefined {
   // the first operation of each tool, by first use; a copy that does not load keeps its number
   const firsts: { op: SetupDTO['operations'][number]; tool: Tool | undefined }[] = []
@@ -112,10 +120,16 @@ export function guardTool(
   if (hit?.tool === undefined) return undefined
   const holder = resolveHolder(hit.tool, plan.machine).mapOr(undefined, holderSizes)
   const rpm = plannedRpm(plan, hit.op, hit.tool)
+  const planned = toolStickout(plan, hit.op.tool!, port)
+  const exact = planned.mapOr(false, (s) => focusCountsFrom(plan, hit.op.tool!, s.stickout, port))
   return {
     n: index + 1,
     tool: hit.tool,
-    stickout: toolStickout(plan, hit.op.tool!, port).mapOr(0, (s) => s.stickout),
+    stickout: planned.mapOr(0, (s) => s.stickout),
+    ...(exact ? { exact: true as const } : {}),
+    ...planned.mapOr<{ stickoutInfo?: string }>({}, (s) => ({
+      stickoutInfo: stickoutInfo(plan, s, units, { exact, port }),
+    })),
     ...(holder === undefined ? {} : { holder }),
     ...(rpm === undefined ? {} : { rpm }),
   }
@@ -183,7 +197,7 @@ export function guardToolLabel(g: GuardTool, units: UnitSystem): string {
   return runMessages.guard.tool(
     g.n,
     lengthSource(g.tool.diameter.canonical, units),
-    lengthSource(g.stickout, units),
+    stickoutValue(g.stickout, units),
     g.holder?.name ?? runMessages.guard.nut(lengthSource(g.holder?.nutDiameter ?? 0, units)),
   )
 }

@@ -142,7 +142,9 @@ describe('laser marks in a program (DF234 LZ4)', () => {
         lines.lastIndexOf('M5', marker(lines) < 0 ? lines.length : marker(lines)),
       )
     expect(body(withMarks).length).toBeGreaterThan(20)
-    expect(body(withMarks)).toEqual(body(without))
+    // but for the last tool's stickout, which the laser's focus counts from (DF945)
+    expect(body(withMarks).some((l) => l.includes(' mm exact'))).toBe(true)
+    expect(body(withMarks).map((l) => l.replace(' mm exact', ' mm'))).toEqual(body(without))
     expect(without.some((l) => /HEAD CHANGE|M4/.test(l))).toBe(false)
   })
 

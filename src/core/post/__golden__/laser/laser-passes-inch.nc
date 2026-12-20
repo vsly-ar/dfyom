@@ -3,7 +3,7 @@ G90 G94 G17 G20
 G54
 G0 Z1.0039
 M4 S0
-(Focus height: stickout 30 mm of Bull 6)
+(Focus height: stickout 1.1811 in exact, Bull 6)
 (Pocket 1 - laser fill)
 (Laser 60% S153, 300 mm/min, 1 pass)
 (Fill interval 5 mm, angle 45 deg)

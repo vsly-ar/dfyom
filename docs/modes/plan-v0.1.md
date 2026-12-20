@@ -109,7 +109,7 @@ Source: the first real hardwood cut ([research note](../research/2026-11-24-hard
 
 ### Stickout in the plan (DF945)
 
-Status: implemented in core (stage TS2 of the [tool stickout proposal](../plans/proposal-tool-stickout.md); the plan's UI and agent output follow in TS3, the program text and Run in TS4). Code: [`plan/stickout.ts`](../../src/core/plan/stickout.ts) (`toolStickout`, `operationNeeds`) over the library's formulas ([library.md § Max and min stickout](../architecture/library.md#max-and-min-stickout-df945)).
+Status: implemented in core (stage TS2 of the [tool stickout proposal](../plans/proposal-tool-stickout.md); the program text and Run in TS4; the plan's UI and agent output follow in TS3). Code: [`plan/stickout.ts`](../../src/core/plan/stickout.ts) (`toolStickout`, `operationNeeds`) over the library's formulas ([library.md § Max and min stickout](../architecture/library.md#max-and-min-stickout-df945)).
 
 **The plan's stickout** of a tool is the one the user set, else the **recommended** one; never the library's max or the flute length. Everything about where the nut and the tip are reads it: holder checks, links, Z headroom, laser focus, feeds, simulation. Whether a tool can reach a cut at all compares with its **max**.
 
@@ -140,7 +140,7 @@ Status: implemented (hardening DF130), now the **needed stickout** that feeds th
 
 - **Per plan operation** (`neededStickout` in [`checks.ts`](../../src/core/plan/checks.ts), `OperationEvaluation.stickoutNeeded`): the deepest cut below the stock top (facing depth, pocket floor with a through pocket's breakthrough, hole depth with breakthrough, profile cut with breakthrough, chamfer tip, line depth) plus **5 mm** (`STICKOUT_CLEARANCE`) for the collet nut above the stock top (research 2026-11-24 § 3). Every tool type, drills included. Not rounded in core.
 - **Per tool run** (`runStickoutNeeded` in [`tool-runs.ts`](../../src/core/plan/tool-runs.ts); [tool runs](plan-v0.4.md#tool-changes-per-setup-hardening-df66)): the largest of its operations'.
-- **Shown, rounded up** to 0.1 mm (0.01″ in inch programs), until TS3 and TS4 replace it with the plan's stickout: the setup inspector's tool-change rows ("Needs ≥ 25.5 mm stickout", [ui.md](../conventions/ui.md#design-and-plan-controls-v02)); the exported program's header tool lines and tool-change messages ([grbl.md § Pause messages](../architecture/grbl.md#pause-messages-hardening-df63)); `plan_get`'s tool runs (`stickoutNeeded`) and `plan.operation.list` rows (`stickoutNeeded`, mm, unrounded, null without a tool).
+- **Shown, rounded up** to 0.1 mm (0.01″ in inch programs), until TS3 replaces it with the plan's stickout: the setup inspector's tool-change rows ("Needs ≥ 25.5 mm stickout", [ui.md](../conventions/ui.md#design-and-plan-controls-v02)); `plan_get`'s tool runs (`stickoutNeeded`) and `plan.operation.list` rows (`stickoutNeeded`, mm, unrounded, null without a tool).
 - **Minimum grip (hardening DF138 F2, the X3 agent rerun):** **3 × the shank Ø** (the cutting Ø without one; `MIN_GRIP_SHANKS`) stays in the collet: the common rule for router bits and end mills (a 1/4″ bit at least 3/4″ deep). It bounds a tool's computed max, and no remedy goes past the max. X3's 69.5 mm on a 75 mm Ø6 tool left 5.5 mm in the collet.
 
 ### Long stickout of a small tool (hardening DF166)

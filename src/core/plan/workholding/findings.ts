@@ -457,19 +457,6 @@ function stickoutsOf(
 }
 
 /**
- * `stickoutsOf` for one setup's program (`operations` as `checkOperations` gives them, in the
- * setup frame; the reason's X and Y in the WCS, less the work `zero`).
- */
-export function setupStickouts(
-  plan: LoadedPlan,
-  setup: SetupDTO,
-  operations: readonly CheckOperation[],
-  zero: readonly [number, number] = [0, 0],
-): Map<string, OperationStickout> | undefined {
-  return stickoutsOf(setupWorkholding(setup, plan), operations, zero)
-}
-
-/**
  * `plan.operation.list`'s reason of an operation's need (`operationNeeds`): the item named, the
  * point in the WCS of its setup. `clamps`: whether items count for the operation at all.
  */

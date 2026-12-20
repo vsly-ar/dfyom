@@ -22,5 +22,5 @@ G54
 G0 Z25.5
 M5
 M4 S0
-(Focus height: stickout 30 mm of Flat 6)
+(Focus height: stickout 30 mm exact, Flat 6)
 (Line 1 - laser line)
