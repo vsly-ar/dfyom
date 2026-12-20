@@ -5,7 +5,7 @@
 // stable number, read-only; choosing an instance selects its group, whose inspector edits all.
 // DF146: a hovered, focused or chosen instance is drawn selected in the viewport (its position).
 // Doc: docs/modes/features.md#clone-groups-in-plan-hardening-df146, docs/conventions/ui.md
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { planSetup } from '../../../../core/plan/plan.fixture'
@@ -71,6 +71,32 @@ async function renderGroups() {
 }
 
 describe('clone groups in the setup panel (DF146 G2)', () => {
+  it('DF999: a press begun on the chevron opens the group where it is released on the row', async () => {
+    const t = await renderGroups()
+    const drill = within(t.ops()).getByRole('button', { name: /^Bolt hole 1 · drill\s*× 4/ })
+    const chevron = drill.querySelector<HTMLElement>('[data-chevron]')!
+    // the row moved under the pointer: the release is on the row's name, the click on the row
+    const name = within(drill).getByText(/Bolt hole 1/)
+    await t.user.pointer([
+      { keys: '[MouseLeft>]', target: chevron },
+      { keys: '[/MouseLeft]', target: name },
+    ])
+    expect(drill).toHaveAttribute('aria-expanded', 'true')
+    expect(drill).toHaveAttribute('aria-pressed', 'false')
+    // pressed on the row, released on the chevron: a row click, it selects
+    await t.user.pointer([
+      { keys: '[MouseLeft>]', target: name },
+      { keys: '[/MouseLeft]', target: chevron },
+    ])
+    expect(drill).toHaveAttribute('aria-pressed', 'true')
+    expect(drill).toHaveAttribute('aria-expanded', 'true')
+    // by key the row selects, never toggles (→ / ← do)
+    act(() => drill.focus())
+    await t.user.keyboard('{Enter}')
+    expect(drill).toHaveAttribute('aria-pressed', 'false')
+    expect(drill).toHaveAttribute('aria-expanded', 'true')
+  })
+
   it('one row per source operation, expandable to its read-only instances', async () => {
     const t = await renderGroups()
     const drill = within(t.ops()).getByRole('button', { name: /^Bolt hole 1 · drill\s*× 4/ })
