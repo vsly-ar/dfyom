@@ -382,7 +382,7 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
                   <>
                     {' '}
                     <Info label={runMessages.about(m.touchOff)} align="start">
-                      {m.touchOffInfo(top, spot)}
+                      {runTip('workZero', m.touchOffInfo(top, spot))}
                     </Info>
                   </>
                 )}
