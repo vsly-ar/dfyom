@@ -260,6 +260,15 @@ Built 2026-12-20. Plan's rectangle corner check (`framedWallCorner`) and rest-ma
 
 Tests: `src/core/plan/frame-slots.test.ts` › DF942 (the areas reported against the height field).
 
+#### Plan's roughing tool at the frame (DF941)
+
+Built 2026-12-20. The tool of a Roughing pass (`roughingFits`, `src/core/plan/passes/rough-tool.ts`) is chosen with the sides each roughing pocket opens into the waste: Design's `pocketSides` with the frame of the pocket's own part and the plan's other parts as neighbours. The pocket it roughs is left out of what may clear part of it first, as it is cut after.
+
+- **Not any tool:** a pocket with open sides fits every tool, so one that fits only thanks to them must also clear it (`roughsOpen`): `ROUGHING_SHARE` of the open pocket's width, over at least half of what the pocket has in the part.
+- **Rectangles and circles** keep the rule of their width (DF122).
+
+Tests: `src/core/plan/passes/rough-tool-frame.test.ts` (the chosen tool's toolpath against a height field; tabs, another part, a plan of two parts).
+
 ### Implementation (PF4)
 
 Built 2026-12-19, decisions taken by delegation (the developer's brief: Run, the Part corner zero and the frames in the setup picture and the stock outline):
