@@ -375,6 +375,8 @@ export const runMessages = {
       starting: 'Spindle starting',
       door: 'Close the door first',
     },
+    /** Hardening DF997: the probe contact tone's mute (docs/modes/run-probing.md#probe-tone-df205-df986). */
+    muteProbeTone: 'Mute probe tone',
     reset: 'Reset (immediate)',
     resetHint:
       'Resets the controller at once. Motion in progress raises alarm 3 and the machine must be homed again.',
@@ -389,6 +391,7 @@ export const runMessages = {
     reset: 'Alarm 3 if moving · home again',
     holdSpindle: 'While held · Resume restarts it first',
     holdSpindleOn: 'Starts it again · still held',
+    muteProbeTone: 'Until the probe input opens',
     powerLost: 'Marks the position lost',
     setZero: (axis: string) => `Work ${axis} 0 here (G54) · nothing moves`,
     goZero: (axis: string) => (axis === 'Z' ? 'Moves Z only' : `Safe Z first, then ${axis} only`),

@@ -29,6 +29,8 @@ const rect = (x: string, l: string, w: string) => ({
  */
 async function partlyFaced(
   region: unknown = { band: { edge: 'left', width: '60' } },
+  /** A 6 mm hole in the raw top beside the facing. */
+  hole = false,
 ): Promise<{ s: PlanSetup; planId: string }> {
   const s = await planSetup({ part: false, services: { region2d } })
   const partId = s.partId
@@ -44,6 +46,14 @@ async function partlyFaced(
       shape: rect(x, '16', '20'),
       depth: '3',
       floorRadius: '0',
+    })
+  if (hole)
+    await s.run('design.hole.add', {
+      partId,
+      center: ['85', '30'],
+      diameter: '6',
+      bottom: 'flat',
+      depth: '5',
     })
   await s.run('project.apply', {})
   const planId = await s.create({ machineLibraryItemId: s.machineId })
@@ -82,8 +92,42 @@ describe('the place on the stock top (DF978)', () => {
     for (const c of changes.slice(1)) expect(c.place).toMatchObject({ uncut: true, faced })
     // past the facing (its edge at X 60 and the tool) with room for the bit
     for (const c of changes) expect(c.place!.at![0]).toBeGreaterThan(63)
-    // the text says nothing of it (grbl.md goldens)
-    expect(e.text).not.toMatch(/Touch off Z here|uncut/)
+    // DF996: both pauses after the facing say it, with the spot the program goes to
+    const lines = e.text.split('\n')
+    const pauses = lines.filter((l) => l.startsWith('M0 ;') && l.includes('zero Z'))
+    expect(pauses).toHaveLength(2)
+    for (const l of pauses) expect(l).toMatch(/zero Z on uncut stock top$/)
+    const here = lines.filter((l) => l.startsWith('(Touch off Z here'))
+    expect(here).toHaveLength(2)
+    for (const l of here) {
+      const [, x, y] = /^\(Touch off Z here, X(\S+) Y(\S+): set Z0 on the uncut stock top\)$/.exec(
+        l,
+      )!
+      expect(Number(x)).toBeGreaterThan(63)
+      expect(lines.some((l) => l.replace(/^G0 /, '') === `X${x} Y${y}`)).toBe(true)
+    }
+    expect(
+      lines.filter((l) => l === '(Touch off Z: not on Facing 1 floor, 0.50 lower)'),
+    ).toHaveLength(2)
+    for (const l of lines) expect(l.length).toBeLessThanOrEqual(70)
+  })
+
+  it('DF996: the pause says nothing of a facing that comes later, nor without one', async () => {
+    const { s, planId } = await partlyFaced(undefined, true)
+    const ops = () => s.plan(planId).setups[0]!.operations
+    const hole = ops().at(-1)!.id
+    await s.run('plan.tool.assign', {
+      planId,
+      planOperationId: hole,
+      toolLibraryItemId: s.tools.flat4,
+    })
+    await s.run('plan.operation.move', { planId, planOperationId: hole, toIndex: 0 })
+    const { text } = await exported(s, planId)
+    const pauses = text.split('\n').filter((l) => l.startsWith('M0 ;') && l.includes('zero Z'))
+    // hole (4 mm tool, first) → facing (6 mm) → pocket (4 mm) → pocket (6 mm)
+    expect(pauses).toHaveLength(3)
+    expect(pauses[0]).toMatch(/then zero Z$/)
+    for (const l of pauses.slice(1)) expect(l).toMatch(/zero Z on uncut stock top$/)
   })
 
   it('a wholly faced stock: the first tool has no lasting spot, the next none on the top', async () => {
@@ -95,6 +139,11 @@ describe('the place on the stock top (DF978)', () => {
     expect(changes[0]!.place?.again?.at).toBeUndefined()
     // the other runs zero on the floor, which the program itself names (DF69)
     expect(changes.slice(1).map((c) => c.place)).toEqual([undefined, undefined])
+    const { text } = await exported(s, planId)
+    expect(text).not.toContain('uncut')
+    const pauses = text.split('\n').filter((l) => l.startsWith('M0 ;') && l.includes('zero Z'))
+    expect(pauses).toHaveLength(2)
+    for (const l of pauses) expect(l).toMatch(/zero Z on Facing 1 floor$/)
   })
 
   it('the plan says the same places before there is a program', async () => {

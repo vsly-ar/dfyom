@@ -46,7 +46,9 @@ import {
   ReorderStatus,
   Tooltip,
   TruncatedText,
+  useChevronPress,
   useReorder,
+  type ChevronPress,
   type MenuEntry,
   type Reorder,
 } from '../../ui'
@@ -143,6 +145,8 @@ interface ListContext {
   isSelected(id: string): boolean
   readonly expanded: ReadonlySet<string>
   toggle(key: string): void
+  /** DF999: a feature row's click toggles when its press began on the chevron. */
+  readonly chevron: ChevronPress
   /** A row click: alone, or with Cmd/Ctrl (toggle) or Shift (range) on a top-level row (DF135). */
   click(e: MouseEvent, id: string): void
   key(e: KeyboardEvent, rowId: string): void
@@ -206,6 +210,7 @@ export function OperationList({
   const focusRow = (id: string) => rows.current.get(id)?.focus()
 
   const [refusal, setRefusal] = useState<string | undefined>(undefined)
+  const chevron = useChevronPress()
   const [announcement, setAnnouncement] = useState('')
   const refused = useCallback((why: string) => {
     setRefusal(why)
@@ -385,6 +390,7 @@ export function OperationList({
     isSelected: (id) => selected === id || multi?.ids.includes(id) === true,
     expanded,
     toggle: (key) => setExpanded(key, !expanded.has(key)),
+    chevron,
     click: (e, id) => {
       const toggle = e.metaKey || e.ctrlKey
       // nested rows and a piece's rows select alone (ui.md § Multi-select)
@@ -754,10 +760,16 @@ function FeatureRow({
               blocked !== undefined ? reasonId : undefined,
             )}
             aria-label={isDisabled(ctx.off, feature.id) ? `${name}, ${m.navigator.off}` : name}
-            onClick={(e) => ctx.click(e, feature.id)}
+            onPointerDown={(e) => ctx.chevron.down(e, feature.id)}
+            onClick={(e) =>
+              // DF999: a press begun on the chevron toggles, wherever it ends
+              ctx.chevron.fromChevron(e, feature.id)
+                ? ctx.toggle(feature.id)
+                : ctx.click(e, feature.id)
+            }
             onKeyDown={(e) => ctx.key(e, feature.id)}
           >
-            <Chevron open={open} name={feature.name} onToggle={() => ctx.toggle(feature.id)} />
+            <Chevron open={open} name={feature.name} />
             {clones ? (
               <ClonesIcon part={part.dto} feature={feature} />
             ) : (
@@ -836,27 +848,14 @@ function ownedRows(
   })
 }
 
-/** The chevron is part of the row's toggle (pointer), not a tab stop of its own (→ / ← keys). */
-function Chevron({
-  open,
-  name,
-  onToggle,
-}: {
-  open: boolean
-  name: string
-  onToggle: () => void
-}): React.JSX.Element {
+/**
+ * The chevron is part of the row's toggle (pointer: the row's click, `useChevronPress`, DF999),
+ * not a tab stop of its own (→ / ← keys).
+ */
+function Chevron({ open, name }: { open: boolean; name: string }): React.JSX.Element {
   return (
     <Tooltip content={open ? f.collapse(name) : f.expand(name)} shortcut={open ? '←' : '→'}>
-      <span
-        className={styles['chevron']}
-        data-open={open || undefined}
-        data-chevron=""
-        onClick={(e) => {
-          e.stopPropagation()
-          onToggle()
-        }}
-      >
+      <span className={styles['chevron']} data-open={open || undefined} data-chevron="">
         <Icon name="chevron-down" />
       </span>
     </Tooltip>

@@ -44,6 +44,7 @@ import {
   isContextMenuKey,
   openContextMenu,
   ReorderStatus,
+  useChevronPress,
   useReorder,
   type MenuEntry,
   type IconName,
@@ -183,6 +184,7 @@ export function SetupList({
   }
   /** DF146 G2: the group rows shown expanded (their instances), this window only. */
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set())
+  const chevron = useChevronPress()
   const toggle = (id: string, open: boolean) => {
     // a closing group's rows leave without a pointer-leave or blur: its highlight goes with them
     if (!open) store.getState().hoverInstance(undefined)
@@ -410,7 +412,12 @@ export function SetupList({
                     aria-pressed={selected === setup.id}
                     {...(several ? { 'aria-expanded': !shut, 'aria-controls': opsId } : {})}
                     {...menuKeys}
-                    onClick={() => select(selected === setup.id ? null : setup.id)}
+                    onPointerDown={(e) => chevron.down(e, setup.id)}
+                    onClick={(e) => {
+                      // DF999: a press begun on the chevron toggles, wherever it ends
+                      if (several && chevron.fromChevron(e, setup.id)) collapse(setup, !shut)
+                      else select(selected === setup.id ? null : setup.id)
+                    }}
                     onKeyDown={(e) =>
                       onKey(
                         e,
@@ -426,11 +433,7 @@ export function SetupList({
                           className={styles['chevron']}
                           data-chevron=""
                           data-open={!shut || undefined}
-                          onClick={(e) => {
-                            // part of the row's toggle (pointer); ← / → on the row by key
-                            e.stopPropagation()
-                            collapse(setup, !shut)
-                          }}
+                          // part of the row's toggle (pointer, the row's click); ← / → by key
                         >
                           <Icon name="chevron-down" />
                         </span>
@@ -778,6 +781,7 @@ function OperationRow({
     op.aid === undefined ? groupInstances(plan.design.part, op.designOperationIds) : undefined
   const instances = group?.instances ?? []
   const listId = `${op.id}-instances`
+  const chevron = useChevronPress()
   const menu: MenuEntry[] = [
     {
       label: m.operations.moveUpItem,
@@ -838,7 +842,12 @@ function OperationRow({
           aria-pressed={selected}
           {...(instances.length > 0 ? { 'aria-expanded': open, 'aria-controls': listId } : {})}
           {...menuKeys}
-          onClick={onSelect}
+          onPointerDown={(e) => chevron.down(e, op.id)}
+          onClick={(e) => {
+            // DF999: a press begun on the chevron toggles, wherever it ends
+            if (instances.length > 0 && chevron.fromChevron(e, op.id)) onToggle(!open)
+            else onSelect()
+          }}
           onKeyDown={onKeyDown}
         >
           {instances.length > 0 ? (
@@ -847,11 +856,7 @@ function OperationRow({
                 className={styles['chevron']}
                 data-chevron=""
                 data-open={open || undefined}
-                onClick={(e) => {
-                  // part of the row's toggle (pointer), not a tab stop of its own (right / left keys)
-                  e.stopPropagation()
-                  onToggle(!open)
-                }}
+                // part of the row's toggle (pointer, the row's click), not a tab stop (→ / ← keys)
               >
                 <Icon name="chevron-down" />
               </span>

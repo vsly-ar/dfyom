@@ -70,9 +70,10 @@ Hardening DF205 (user run 2026-12-01: the operator watches the probe touching th
 - **Tone:** a Web Audio sine (1.2 kHz), no sound file, with a 10 ms fade in and out so it does not click. At least 100 ms from the last time the input closed, so a short touch is heard.
 - **One oscillator at most:** an input that closes again during the minimum or the fade goes on with the same one, so a chattering input is one held tone.
 - **It stops** when the input opens, when the connection is not open (also when the last report read touching), when a report leaves the pins out, and at once when the toolbar unmounts (the audio context closes). The fade runs on the audio clock, so a late timer leaves silence, not a tone.
-- No audio device: silent, the input stays shown. An input that always reads closed (a normally closed probe without the `$6` inversion, a short) sounds until it is put right: no probe works on it either.
+- No audio device: silent, the input stays shown. An input that always reads closed (a normally closed probe without the `$6` inversion, a short) sounds until it is put right or muted: no probe works on it either.
+- **Mute (hardening DF997):** while the input reads closed on an open connection, the machine toolbar (every window and mode, where the tone sounds) shows a "Mute probe tone" toggle (speaker icon, tooltip line "Until the probe input opens"). It mutes every window (the app setting `probeToneMuted`) and ends by itself when the input reads open on a connection, so an input put right sounds at its next touch; a lost connection keeps it. Pressed again, the tone sounds again. Decided over a lasting switch in Settings: a forgotten one would hide the touch the tone is for.
 
-Code: `probe-beep.ts` (`createProbeTone`, `probeSounds`, `useProbeBeep`, mounted with the machine toolbar). Test: `probe-beep.test.tsx`.
+Code: `probe-beep.ts` (`createProbeTone`, `probeSounds`, `probeMuteEnds`, `useProbeBeep`, mounted with the machine toolbar), the toggle in `MachineToolbar.tsx`, `probeToneMuted` in `src/shared/settings.ts`. Test: `probe-beep.test.tsx`.
 
 ## Probe Z from any height (DF170)
 

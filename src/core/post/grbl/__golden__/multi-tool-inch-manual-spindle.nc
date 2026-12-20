@@ -34,7 +34,7 @@ G53 G0 Z-0.0394
 (Touch off Z here, X0.7874 Y0.5906: set Z0 on that surface)
 (Stop the spindle)
 (DFYOM TOOL CHANGE 2: 6 mm drill, 0.2362 in drill)
-M0 ;Stop spindle, install T2 6 mm drill, 0.2362 in drill, then zero Z
+M0 ;Stop spindle, install T2 6 mm drill, zero Z on Facing 1 floor
 G90 G94 G17 G20
 G54
 G0 Z0.4134
@@ -73,7 +73,7 @@ G53 G0 Z-0.0394
 (Touch off Z here, X1.1811 Y0.7874: set Z0 on that surface)
 (Stop the spindle)
 (DFYOM TOOL CHANGE 3: 6 mm flat end mill, 0.2362 in flat)
-M0 ;Stop spindle, install T3 6 mm flat, 0.2362 in flat, then zero Z
+M0 ;Stop spindle, install T3 6 mm flat end, zero Z on Facing 1 floor
 G90 G94 G17 G20
 G54
 G0 Z0.4134

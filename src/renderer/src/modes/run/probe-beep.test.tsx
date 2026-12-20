@@ -1,8 +1,10 @@
-// Hardening DF205, DF986: the probe tone (docs/modes/run-probing.md#probe-tone-df205-df986)
-import { act } from '@testing-library/react'
+// Hardening DF205, DF986, DF997: the probe tone and its mute
+// (docs/modes/run-probing.md#probe-tone-df205-df986)
+import { act, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createProbeTone, TONE_FADE_S, TONE_MIN_S } from './probe-beep'
-import { connectAndHome, renderRun } from './run-mode.fixture'
+import { expectNoAxeViolations } from '../../test/render'
+import { connectAndHome, machineGroup, renderRun } from './run-mode.fixture'
 import { runStoreOf } from './run-store'
 
 /** Web Audio's parts the tone uses, with a clock of our own and the gain's automation. */
@@ -167,5 +169,40 @@ describe('useProbeBeep', () => {
     expect(playing()).toBe(1)
     act(() => t.unmount())
     expect(playing()).toBe(0)
+  })
+
+  it('DF997: a mute silences an input stuck closed until it reads open', async () => {
+    const t = await renderRun()
+    await connectAndHome(t)
+    const mute = () => within(machineGroup()!).queryByRole('button', { name: 'Mute probe tone' })
+    expect(mute()).toBeNull()
+    t.machine.push({ pins: 'P' })
+    expect(playing()).toBe(1)
+    expect(mute()).toHaveAttribute('aria-pressed', 'false')
+    await expectNoAxeViolations(machineGroup()!)
+    await t.user.click(mute()!)
+    await faded()
+    expect(mute()).toHaveAttribute('aria-pressed', 'true')
+    expect(t.bridge.settingsPatches).toContainEqual({ probeToneMuted: true })
+    // still closed: stays silent; another report changes nothing
+    t.machine.push({ state: 'Idle', pins: 'P' })
+    expect(playing()).toBe(0)
+    // unmuted by hand: it sounds again
+    await t.user.click(mute()!)
+    expect(playing()).toBe(1)
+    await t.user.click(mute()!)
+    await faded()
+    // a lost connection keeps the mute
+    t.machine.push({ connection: { state: 'closed', timeScale: 1 } })
+    expect(t.shell.settings.getState().settings.probeToneMuted).toBe(true)
+    t.machine.push({ connection: { state: 'open', target: 'virtual', timeScale: 1 } })
+    expect(playing()).toBe(0)
+    // put right: the input opens, the mute ends, the next touch sounds
+    t.machine.push({ pins: '' })
+    expect(t.shell.settings.getState().settings.probeToneMuted).toBe(false)
+    expect(mute()).toBeNull()
+    t.machine.push({ pins: 'P' })
+    expect(playing()).toBe(1)
+    expect(screen.getByRole('button', { name: 'Mute probe tone' })).toBeVisible()
   })
 })

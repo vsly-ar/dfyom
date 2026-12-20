@@ -114,6 +114,7 @@ export {
 } from './Menu/Menu'
 export { ModeSwitcher, type ModeSwitcherProps } from './ModeSwitcher/ModeSwitcher'
 export { motionMs, useReducedMotion } from './motion'
+export { useChevronPress, type ChevronPress } from './chevron-press'
 export {
   Panel,
   PanelGroup,
