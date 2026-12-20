@@ -1043,6 +1043,13 @@ export const ICON_SET = {
       { d: 'M2.5 13.5l11-11', a: true },
     ],
   },
+  // hardening DF997: the probe tone's mute (docs/modes/run-probing.md#probe-tone-df205-df986)
+  'sound-off': {
+    label: 'Mute tone',
+    group: 'cnc',
+    src: 'redraw',
+    parts: [{ d: 'M2 6h2.5L8 3v10l-3.5-3H2z' }, { d: 'M10.5 6l3.5 4M14 6l-3.5 4', a: true }],
+  },
   // hardening DF226 RO4: "Stop and start next" (docs/modes/run-operations.md#ui-sketch)
   'skip-forward': {
     label: 'Stop and start next',

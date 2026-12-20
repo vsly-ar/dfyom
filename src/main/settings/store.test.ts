@@ -47,6 +47,7 @@ describe('settings store', () => {
       skipHomeConfirm: [],
       autoReconnect: true,
       holdSpindleStop: false,
+      probeToneMuted: false,
       advancedUser: false,
       storedWorkZeroUnhomed: false,
       limitBackOff: 3,

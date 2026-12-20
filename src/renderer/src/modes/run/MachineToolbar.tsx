@@ -11,12 +11,21 @@
 // chip's width (a serial port's short name, the path in its tooltip), so Stop keeps its place at
 // 1024 px. Hardening DF634 (UX audit 2026-12-12 M8): a chip text longer than the cap drops the
 // word, not the factor ("⏵ 100×", the whole text its tooltip and, off screen, its name).
+// Hardening DF997: while the probe input reads closed, the tone's mute (docs/modes/run-probing.md#probe-tone-df205-df986).
 // Doc: docs/conventions/ui.md#run-mode-safety-ui,
 // docs/modes/run.md#tool-and-setup-change-dialogs-df206,
 // docs/modes/run.md#spindle-stop-during-a-feed-hold-df243
 import { useEffect, useId, useRef } from 'react'
 import { runMessages } from '../../messages/run'
-import { Icon, Button, MachineStateBadge, StatusChip, Tooltip, TruncatedText } from '../../ui'
+import {
+  Icon,
+  Button,
+  IconButton,
+  MachineStateBadge,
+  StatusChip,
+  Tooltip,
+  TruncatedText,
+} from '../../ui'
 import {
   activeJob,
   canResume,
@@ -29,7 +38,7 @@ import {
 import { useRun, useRunStore, waitKey, type RunStore } from './run-store'
 import type { RunStatus } from '../../../../core/run/service'
 import { useSettings, useShell } from '../../shell/ShellContext'
-import { useProbeBeep } from './probe-beep'
+import { probeSounds, useProbeBeep } from './probe-beep'
 import { RunDialogs } from './RunDialogs'
 import { RunStop } from './RunStop'
 import { SkipDialog } from './RunSkip'
@@ -100,8 +109,9 @@ export function MachineToolbar(): React.JSX.Element {
   const setupChange = useRun((s) => s.setupChange !== undefined)
   const view = machineView(status, { setupChange })
   const open = status.connection.state !== 'closed'
-  const { ui } = useShell()
+  const { ui, settings } = useShell()
   useProbeBeep()
+  const toneMuted = useSettings((s) => s.settings.probeToneMuted)
   // DF210: the badge of a waiting tool or setup change brings its dialog back
   const reopen =
     view.state !== 'action'
@@ -206,6 +216,16 @@ export function MachineToolbar(): React.JSX.Element {
             <span id={spindleWhy} hidden>
               {spindle.gate}
             </span>
+          ) : null}
+          {probeSounds(status) ? (
+            <IconButton
+              size="lg"
+              label={m.muteProbeTone}
+              line={runMessages.controlTips.muteProbeTone}
+              icon={<Icon name="sound-off" />}
+              pressed={toneMuted}
+              onClick={() => settings.getState().update({ probeToneMuted: !toneMuted })}
+            />
           ) : null}
           <RunStop />
         </div>

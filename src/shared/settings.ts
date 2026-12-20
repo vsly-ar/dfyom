@@ -292,6 +292,12 @@ const fields = {
    * for its spin-up first (docs/modes/run.md#spindle-stop-during-a-feed-hold-df243).
    */
   holdSpindleStop: z.boolean(),
+  /**
+   * Hardening DF997: the probe contact tone is muted (every window) until the probe input reads
+   * open on a connection, so an input stuck closed can be silenced and a fixed one sounds again
+   * (docs/modes/run-probing.md#probe-tone-df205-df986).
+   */
+  probeToneMuted: z.boolean(),
   /** DF143: how far "Unlock and back off" jogs off a limit switch (mm). */
   limitBackOff: z.number().min(BACK_OFF_MIN_MM).max(BACK_OFF_MAX_MM),
   /**
@@ -405,6 +411,7 @@ export const AppSettingsSchema = z.object({
   advancedUser: fields.advancedUser.default(false),
   storedWorkZeroUnhomed: fields.storedWorkZeroUnhomed.default(false),
   holdSpindleStop: fields.holdSpindleStop.default(false),
+  probeToneMuted: fields.probeToneMuted.default(false),
   limitBackOff: fields.limitBackOff.default(BACK_OFF_DEFAULT_MM),
   jogFeed: fields.jogFeed.default({}),
   cuttingJogFeed: fields.cuttingJogFeed.default({}),
@@ -463,6 +470,7 @@ export function mergeSettings(
     advancedUser: patch.advancedUser ?? current.advancedUser,
     storedWorkZeroUnhomed: patch.storedWorkZeroUnhomed ?? current.storedWorkZeroUnhomed,
     holdSpindleStop: patch.holdSpindleStop ?? current.holdSpindleStop,
+    probeToneMuted: patch.probeToneMuted ?? current.probeToneMuted,
     limitBackOff: patch.limitBackOff ?? current.limitBackOff,
     jogFeed: { ...current.jogFeed, ...(patch.jogFeed ?? {}) },
     cuttingJogFeed: { ...current.cuttingJogFeed, ...(patch.cuttingJogFeed ?? {}) },

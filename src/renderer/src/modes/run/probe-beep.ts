@@ -2,9 +2,11 @@
 // bit, a touch-off, the probe test), since the operator watches the probe, not the screen. It sounds
 // as long as the contact lasts, at least `TONE_MIN_S`, so a short touch is heard too. A Web Audio
 // oscillator, no asset; one at most, so a chattering input holds the tone instead of stacking.
-// Doc: docs/modes/run-probing.md#probe-tone-df205-df986
+// DF997: a mute (the app setting `probeToneMuted`, so every window) that ends when the input reads
+// open, for an input stuck closed. Doc: docs/modes/run-probing.md#probe-tone-df205-df986
 import { useEffect } from 'react'
 import type { RunStatus } from '../../../../core/run/service'
+import { useShell } from '../../shell/ShellContext'
 import { isConnected } from './machine-state'
 import { probeTouching } from './probe-check'
 import { useRunStore } from './run-store'
@@ -111,17 +113,32 @@ export function createProbeTone(
 /** Whether the tone sounds: contact on an open connection (a lost one never keeps it on). */
 export const probeSounds = (s: RunStatus): boolean => isConnected(s) && probeTouching(s)
 
+/**
+ * DF997: the mute ends when the input reads open on a connection (a closed one says nothing), so
+ * an input put right sounds again at the next touch.
+ */
+export const probeMuteEnds = (s: RunStatus): boolean => isConnected(s) && !probeTouching(s)
+
 /** Sounds the probe contact this window sees (mounted once, with the machine toolbar). */
 export function useProbeBeep(): void {
   const store = useRunStore()
+  const { settings } = useShell()
   useEffect(() => {
     const tone = createProbeTone()
-    const follow = (s: RunStatus) => (probeSounds(s) ? tone.on() : tone.off())
-    follow(store.getState().status)
-    const stop = store.subscribe((s) => follow(s.status))
+    const follow = () => {
+      const s = store.getState().status
+      const muted = settings.getState().settings.probeToneMuted
+      if (muted && probeMuteEnds(s)) settings.getState().update({ probeToneMuted: false })
+      if (probeSounds(s) && !muted) tone.on()
+      else tone.off()
+    }
+    follow()
+    const stopRun = store.subscribe(follow)
+    const stopSettings = settings.subscribe(follow)
     return () => {
-      stop()
+      stopRun()
+      stopSettings()
       tone.dispose()
     }
-  }, [store])
+  }, [store, settings])
 }
