@@ -3012,6 +3012,7 @@ export const FINDING_TITLES: Readonly<
       notReachable: 'Point hidden from above',
       sideMark: 'Point on a side',
       outsideTravel: 'Points past the travel',
+      zeroCutAway: 'Work zero cut away',
       markLast: 'Witness marks not last',
       none: 'Zeroed on the work zero only',
     },

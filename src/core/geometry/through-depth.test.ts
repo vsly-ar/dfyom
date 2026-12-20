@@ -9,7 +9,7 @@ import { hole, rect } from './2d/testing/fixtures'
 import { nodeRegion2d } from './2d/testing/node-wasm'
 import type { OperationGeometry, StockGeometry } from './model'
 import { reachDepth } from './tool-fit'
-import { materialBands, throughDepths, withThroughDepths } from './through-depth'
+import { materialBands, tabLifts, throughDepths, withThroughDepths } from './through-depth'
 
 const port = nodeRegion2d()
 // the enclosure test's stock and outline, scaled to round numbers
@@ -400,5 +400,53 @@ describe('materialBands (DF61)', () => {
     expect(bands([relief, topPocket(0, 36)])).toEqual(new Map([['pocket9', { bottom: -33 }]]))
     // a floor above the relief: nothing
     expect(bands([relief, topPocket(0, 30)])).toEqual(new Map())
+  })
+})
+
+// Spec: docs/modes/plan-v0.2.md#material-removed-by-earlier-setups (tabs over a bottom cut up)
+describe('tabLifts (DF953)', () => {
+  // a smaller outline with stock all round it: 135 × 60, its slot Y 13 … 87
+  const inner: OperationGeometry = {
+    ...outline,
+    shape: {
+      center: [125, 50],
+      contour: { kind: 'rectangle', length: 135, width: 60, cornerRadius: 4 },
+    },
+  }
+  const lifts = (ops: OperationGeometry[]) =>
+    tabLifts(ops, STOCK, port, throughDepths(ops, STOCK, port))
+
+  it('a pocket ending at the outline lifts the tabs, not the through depth', () => {
+    // cut to the part's edge only: the slot and the waste keep the raw bottom
+    const ops = [bottomPocket('pocket1', 135, 60, { depth: 0.5 }), inner]
+    expect(depths(ops)).toEqual(new Map())
+    expect(lifts(ops).get('profile1')).toBeCloseTo(0.5, 9)
+    const [, profile] = withThroughDepths(ops, depths(ops), lifts(ops))
+    expect(profile).toMatchObject({ tabs: { thickness: 2, lift: 0.5 } })
+    // and back without it: no field left
+    expect(withThroughDepths([profile!], new Map())[0]).toEqual(inner)
+  })
+
+  it('material cleared under the whole slot is the through depth’s, not counted twice', () => {
+    const ops = [bottomPocket('pocket1', 152, 108, { depth: 7 }), inner]
+    expect(depths(ops).get('profile1')).toBe(33)
+    expect(lifts(ops)).toEqual(new Map())
+    // a deeper one inside it, up to the outline: what it adds
+    const deeper = bottomPocket('pocket3', 135, 60, { onZ: -7, depth: 1.5 })
+    expect(lifts([...ops, deeper]).get('profile1')).toBeCloseTo(1.5, 9)
+  })
+
+  it('none from a pocket clear of the tabs, a later setup, or with no room for the tab', () => {
+    expect(lifts([bottomPocket('pocket1', 80, 20, { depth: 5 }), inner])).toEqual(new Map())
+    const later: OperationGeometry = { ...bottomPocket('pocket1', 135, 60), direction: '+z' }
+    expect(lifts([later, { ...inner, direction: '-z' }])).toEqual(new Map())
+    expect(lifts([bottomPocket('pocket1', 135, 60, { depth: 38.5 }), inner])).toEqual(new Map())
+  })
+
+  it('none without the 2D port or without tabs (never a guess)', () => {
+    const pocket = bottomPocket('pocket1', 135, 60, { depth: 0.5 })
+    expect(tabLifts([pocket, inner], STOCK, undefined, new Map())).toEqual(new Map())
+    const bare = { ...inner, tabs: { count: 0, width: 8, thickness: 2 } } as OperationGeometry
+    expect(lifts([pocket, bare])).toEqual(new Map())
   })
 })

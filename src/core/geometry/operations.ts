@@ -31,6 +31,7 @@ import {
   isAnalyticOperation,
   isLoopChamfer,
   isWallChamfer,
+  tabHeight,
   type CircleChamferGeometry,
   type AnalyticContour as Contour,
   type AnalyticOperation,
@@ -602,7 +603,7 @@ function profile(op: AnalyticOperation<'profile'>, stock: StockGeometry): AppRes
 
   // tabs: offset bands across the slot plus ov on both sides, up from below the stock bottom to
   // the tab top above the material left under the slot (`throughDepth`, DF50)
-  const tabTop = -(op.throughDepth ?? T) + op.tabs.thickness
+  const tabTop = -(op.throughDepth ?? T) + tabHeight(op)
   const room = inradius(shape)
   const inner = outside ? Math.min(OVERSHOOT, room / 2) : s + Math.min(OVERSHOOT, (room - s) / 2)
   const outer = outside ? -s - OVERSHOOT : -OVERSHOOT
@@ -619,14 +620,14 @@ function profile(op: AnalyticOperation<'profile'>, stock: StockGeometry): AppRes
       { top: tabTable[i]!.top, bottom: AIR, side: AIR, end: tabTable[i]!.end },
     )
     // nominal tab: exactly across the slot, from the bottom of the material left under it (the
-    // stock bottom unless an earlier setup cleared some, DF50) to the tab top
+    // stock bottom unless an earlier setup cleared some, DF50, DF953) to the tab top
     const exact = offsetBand(
       shape,
       {
         ...along,
         inner: outside ? 0 : s,
         outer: outside ? -s : 0,
-        bottom: -(op.throughDepth ?? T),
+        bottom: tabTop - op.tabs.thickness,
         top: tabTop,
       },
       { top: AIR, bottom: AIR, side: AIR, end: [AIR, AIR] },

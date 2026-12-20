@@ -18,6 +18,7 @@ import {
   isFullCircle,
   line,
   reverseLoop,
+  signedArea,
   type Element,
   type Loop,
   type Region,
@@ -31,12 +32,15 @@ import {
   type Vec2,
   type Vec3,
 } from './model'
-import { pocketRegion, profileChain, profileLoops, regionPocket } from './outline'
+import { pocketRegion, profileChain, profileLoops, profileOutlines, regionPocket } from './outline'
+import { generalTabBands } from './tab-bands'
+import { tabOutline } from './tab-hold'
 import {
   isAsCutLayer,
   stackClearedDepth,
   stackLayers,
   stackPartialCover,
+  stackTouchedDepth,
   type RegionLayer,
   type RegionStackSource,
 } from './region-stack'
@@ -360,6 +364,80 @@ export function throughDepths(
   return out
 }
 
+/** How far a tab's root reaches into what it joins beside the slot (mm), for `tabLifts`. */
+const TAB_ROOT = 0.1
+
+/**
+ * Every tab of a through profile as a region in its face frame: its band across the slot and
+ * `TAB_ROOT` into the part, where it joins it. Empty without tabs.
+ */
+function tabRoots(op: Profile, stock: StockGeometry, port: Region2dPort): Region[] {
+  const local = localStock(op.direction ?? '+z', stock)
+  return profileOutlines(op).flatMap((o) => {
+    const { chain, positions, into } = tabOutline(o, local)
+    if (positions.length === 0) return []
+    const s = o.slotWidth
+    const root = into + TAB_ROOT
+    // offsets along the loop's left normal; the part lies past 0 (both sides `on` the loop)
+    const [lo, hi] =
+      o.side === 'on'
+        ? [-s / 2 - root, s / 2 + root]
+        : (o.side === 'outside') === signedArea(chain) > 0
+          ? [-s, root]
+          : [-root, s]
+    return generalTabBands(chain, positions, o.tabs.width, lo, hi).flatMap((band) =>
+      port.normalise(band.map((p) => p.loop)).mapOr<Region[]>([], (r) => [r]),
+    )
+  })
+}
+
+/**
+ * DF953: how far (mm) the bottom at the tabs of every tabbed through profile lies above the level
+ * its slot is cut to (`through`: its `throughDepths`, else the stock extent), where an earlier setup
+ * cleared it from the opposite face: a facing inside the part frame leaves the waste beside it
+ * standing on the raw bottom, so the slot still cuts the whole stock, but the tabs join a part
+ * whose bottom is higher. The highest of the profile's tabs counts for all of them (one tab top per
+ * profile). A clearing that leaves no room for the tab below the stock face does not count (it
+ * cuts the tab away, `dfm.retainedRemoved`). Profiles without a lift are left out.
+ */
+export function tabLifts(
+  ops: readonly OperationGeometry[],
+  stock: StockGeometry,
+  port: Region2dPort | undefined,
+  through: ReadonlyMap<string, number>,
+  before: RunsBefore = defaultRunsBefore,
+  asCut?: ReadonlySet<string>,
+): Map<string, number> {
+  const out = new Map<string, number>()
+  // without the port only whole facings count, and the through depth has those
+  if (port === undefined) return out
+  ops = ops.filter(onAxisFace)
+  for (const op of ops) {
+    if (!isThroughGeometry(op) || op.skin !== undefined) continue
+    const direction = op.direction ?? '+z'
+    const extent = localStock(direction, stock).thickness
+    const clears = clearsOf(
+      ops,
+      OPPOSITE[direction],
+      direction,
+      op,
+      stock,
+      port,
+      before,
+      undefined,
+      asCut,
+    ).filter((c) => extent - c.bottom > op.tabs.thickness + MIN_THROUGH)
+    if (clears.length === 0) continue
+    const bottom = Math.max(
+      0,
+      ...tabRoots(op, stock, port).map((r) => stackTouchedDepth(clears, r, port)),
+    )
+    const lift = bottom - (extent - (through.get(op.id) ?? extent))
+    if (lift > EPSILON) out.set(op.id, lift)
+  }
+  return out
+}
+
 /** A pocket's region in its face frame, within the stock face rectangle. */
 function pocketFaceRegion(
   op: Pocket,
@@ -543,13 +621,15 @@ function stackDepths(
 
 /**
  * Profiles, drillings and pockets with their `throughDepth` set from `depths` (others: without
- * one).
+ * one), tabbed profiles with their tabs' `lift` from `lifts` (`tabLifts`).
  */
 export function withThroughDepths(
   ops: readonly OperationGeometry[],
   depths: ReadonlyMap<string, number>,
+  lifts: ReadonlyMap<string, number> = new Map(),
 ): OperationGeometry[] {
-  return ops.map((o) => {
+  return ops.map((op) => {
+    const o = op.kind === 'profile' ? withTabLift(op, lifts.get(op.id)) : op
     if (o.kind !== 'profile' && o.kind !== 'drilling' && o.kind !== 'pocket') return o
     const d = depths.get(o.id)
     // the skin's top follows the material left under the slot
@@ -561,4 +641,11 @@ export function withThroughDepths(
     }
     return o.throughDepth === d ? o : { ...o, throughDepth: d, ...skinTop }
   })
+}
+
+/** The profile with its tabs' `lift` (DF953; undefined: none). */
+export function withTabLift(op: Profile, lift: number | undefined): Profile {
+  if (op.tabs.lift === lift) return op
+  const { lift: _, ...tabs } = op.tabs
+  return { ...op, tabs: lift === undefined ? tabs : { ...tabs, lift } }
 }

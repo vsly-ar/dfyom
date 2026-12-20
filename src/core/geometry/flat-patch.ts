@@ -6,7 +6,7 @@
  * Pure; needs the 2D port.
  * Doc: docs/modes/z-reference.md#eligible-surfaces, docs/modes/z-reference.md#touch-off-spot
  */
-import { localStock, STOCK_FACE, type Direction } from './face'
+import { faceFrame, localStock, STOCK_FACE, type Direction } from './face'
 import type { Region2dPort } from './2d/port'
 import {
   arc,
@@ -21,7 +21,14 @@ import {
   type Loop,
   type Region,
 } from './2d/model'
-import { EPSILON, type OperationGeometry, type StockGeometry, type Vec2 } from './model'
+import {
+  EPSILON,
+  onAxisFace,
+  type OperationGeometry,
+  type StockGeometry,
+  type Vec2,
+  type Vec3,
+} from './model'
 import {
   chosenLoopsBand,
   choosesEveryLoop,
@@ -64,6 +71,44 @@ interface Cut {
   readonly lowest: number
   readonly region: 'face' | Region | undefined
 }
+
+/** A cut in the history: the operation it belongs to, and whether that stands on a user plane. */
+interface MadeCut extends Cut {
+  readonly by: string
+  readonly tilted: boolean
+}
+
+/** A stock face as the cuts so far leave it (`FlatPatches.stockFace`, DF952). */
+export interface StockFaceLeft {
+  /** What still stands at the face's own level (its face frame). */
+  readonly patch: Region
+  /** The operations that took some of it, in the order they cut. */
+  readonly takenBy: readonly string[]
+}
+
+/**
+ * DF952: how deep into the material beside a surface a cut from another side must reach to take it
+ * (mm): less is float noise of a wall flush with the surface.
+ */
+const SIDE_STRIP = 0.02
+
+const dot = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
+const box = (x0: number, y0: number, x1: number, y1: number): Region => ({
+  pieces: [
+    {
+      outer: {
+        elements: [
+          line([x0, y0], [x1, y0]),
+          line([x1, y0], [x1, y1]),
+          line([x1, y1], [x0, y1]),
+          line([x0, y1], [x0, y0]),
+        ],
+      },
+      holes: [],
+    },
+  ],
+})
 
 /** The material a design operation cuts away, for the patches. */
 function cutOf(op: OperationGeometry, stock: StockGeometry, port: Region2dPort): Cut[] {
@@ -203,12 +248,16 @@ function floorOf(
  * The flat patches of every upward surface while the cuts are applied in machining order
  * (`apply`): the six stock faces from the start, a floor once its operation is applied (when the
  * caller says it is flat). A cut lowers a surface of its own direction where it goes below it, and
- * one of the opposite direction where it reaches up to it (through cuts always); side directions
- * are not counted.
+ * one of the opposite direction where it reaches up to it (through cuts always). A cut of a side
+ * direction (DF952) takes the strip of the surface its walls cross, down to its floor: an outline
+ * whose slot runs off the stock takes that stock face.
+ * Doc: docs/modes/z-reference.md#cuts-from-the-sides-df952
  */
 export class FlatPatches {
   private readonly surfaces: FlatSurface[] = []
-  private readonly history: Cut[] = []
+  private readonly history: MadeCut[] = []
+  private readonly taken = new Map<string, string[]>()
+  private sure = true
 
   constructor(
     private readonly stock: StockGeometry,
@@ -235,6 +284,17 @@ export class FlatPatches {
   }
 
   /**
+   * DF952: what is left of the stock face of `direction` (one given to the constructor) and what
+   * took the rest. Undefined when it is not known: a region failed, or a cut on a user plane,
+   * which the patches count as one of its base face.
+   */
+  stockFace(direction: Direction): StockFaceLeft | undefined {
+    const s = this.surfaces.find((x) => x.id === STOCK_FACE[direction])
+    if (!this.sure || s === undefined) return undefined
+    return { patch: s.patch, takenBy: this.taken.get(s.id) ?? [] }
+  }
+
+  /**
    * Applies one cut; `flatFloor`: its floor (facing, pocket, blind profile) becomes a surface.
    * `within` (face frame of the operation's direction): only that part is cut, a tile's clipped
    * toolpath (hardening DF184, TG #559); a floor cut again (another tile) grows its surface.
@@ -245,16 +305,21 @@ export class FlatPatches {
       within === undefined || r === undefined
         ? r
         : this.port.intersect(r, within).mapOr<Region | undefined>(undefined, (x) => x)
-    const cuts = cutOf(op, this.stock, this.port).map((c) =>
+    const made = { by: op.id, tilted: !onAxisFace(op) }
+    const cuts = cutOf(op, this.stock, this.port).map((c): MadeCut =>
       within === undefined || c.direction !== direction
-        ? c
-        : { ...c, region: c.region === 'face' ? within : inside(c.region) },
+        ? { ...c, ...made }
+        : { ...c, ...made, region: c.region === 'face' ? within : inside(c.region) },
     )
+    if (cuts.some((c) => c.tilted || c.region === undefined)) this.sure = false
     for (let i = 0; i < this.surfaces.length; i++) {
       const s = this.surfaces[i]!
       let patch = s.patch
       for (const c of cuts) patch = this.lower(s, patch, c)
-      if (patch !== s.patch) this.surfaces[i] = { ...s, patch }
+      if (patch === s.patch) continue
+      this.surfaces[i] = { ...s, patch }
+      if (s.owner === undefined)
+        this.taken.set(s.id, [...new Set([...(this.taken.get(s.id) ?? []), op.id])])
     }
     if (flatFloor) {
       const f = floorOf(op, this.stock, this.port)
@@ -289,7 +354,7 @@ export class FlatPatches {
   }
 
   /** `patch` of `s` less what `c` cuts below its level. */
-  private lower(s: FlatSurface, patch: Region, c: Cut): Region {
+  private lower(s: FlatSurface, patch: Region, c: MadeCut): Region {
     if (patch.pieces.length === 0) return patch
     let region: 'face' | Region | undefined
     if (c.direction === s.direction) {
@@ -301,11 +366,82 @@ export class FlatPatches {
       if (!(-c.lowest >= thickness + s.level - EPSILON)) return patch
       if (c.region === 'face' || c.region === undefined) region = c.region
       else region = mapRegion(c.region, frameMap(c.direction, s.direction, this.stock))
-    } else return patch
+    } else return this.crossed(s, patch, c)
     if (region === 'face') return { pieces: [] }
     // a cut whose region the port failed on: the patch is no longer known flat
     if (region === undefined) return { pieces: [] }
-    return this.port.difference(patch, region).mapOr({ pieces: [] }, (r) => r)
+    const rest = this.port.difference(patch, region)
+    if (rest.isErr()) {
+      this.sure = false
+      return { pieces: [] }
+    }
+    return rest.unwrap()
+  }
+
+  /**
+   * DF952: `patch` of `s` less what a cut of a side direction takes of it. Seen from the cut's face
+   * the surface is a line: where the cut's region covers the material just under that line, it
+   * takes the surface from the cut's face down to its floor. Unchanged when the region is unknown.
+   */
+  private crossed(s: FlatSurface, patch: Region, c: MadeCut): Region {
+    if (c.tilted || c.region === undefined) return patch
+    const cut = faceFrame(c.direction, this.stock)
+    const own = faceFrame(s.direction, this.stock)
+    const face = localStock(c.direction, this.stock)
+    // the surface's line on the cut's face: across its axis `a` at `at`, the material towards −k
+    const a = dot(own.n, cut.u) !== 0 ? 0 : 1
+    const k = Math.sign(dot(own.n, a === 0 ? cut.u : cut.v))
+    const at = (dot(own.n, own.origin) + s.level - dot(own.n, cut.origin)) * k
+    const lo = Math.min(at, at - k * SIDE_STRIP)
+    const hi = Math.max(at, at - k * SIDE_STRIP)
+    const along = a === 0 ? face.width : face.length
+    const spans: (readonly [number, number])[] = []
+    if (c.region === 'face') spans.push([0, along])
+    else {
+      const near = c.region.pieces.filter((p) => {
+        const b = chainBounds(p.outer.elements)
+        return b !== undefined && b.min[a] < hi && b.max[a] > lo
+      })
+      if (near.length === 0) return patch
+      const strip = a === 0 ? box(lo, -1, hi, along + 1) : box(-1, lo, along + 1, hi)
+      const hit = this.port.intersect({ pieces: near }, strip)
+      if (hit.isErr()) {
+        this.sure = false
+        return patch
+      }
+      for (const p of hit.unwrap().pieces) {
+        const b = chainBounds(p.outer.elements)
+        if (b === undefined || b.max[a] - b.min[a] < SIDE_STRIP / 2) continue
+        spans.push([b.min[1 - a]!, b.max[1 - a]!])
+      }
+    }
+    const deep = Math.max(c.lowest, -face.thickness)
+    let left = patch
+    for (const [from, to] of spans) {
+      // two opposite corners of the strip, from the cut's face frame into the surface's
+      const corner = (t: number, w: number): Vec2 => {
+        const [u, v] = a === 0 ? [at, t] : [t, at]
+        const d = [0, 1, 2].map(
+          (i) => cut.origin[i]! + cut.u[i]! * u + cut.v[i]! * v + cut.n[i]! * w - own.origin[i]!,
+        ) as unknown as Vec3
+        return [dot(d, own.u), dot(d, own.v)]
+      }
+      const p = corner(from, 0)
+      const q = corner(to, deep)
+      const strip = box(
+        Math.min(p[0], q[0]),
+        Math.min(p[1], q[1]),
+        Math.max(p[0], q[0]),
+        Math.max(p[1], q[1]),
+      )
+      const rest = this.port.difference(left, strip)
+      if (rest.isErr()) {
+        this.sure = false
+        return { pieces: [] }
+      }
+      left = rest.unwrap()
+    }
+    return left
   }
 }
 

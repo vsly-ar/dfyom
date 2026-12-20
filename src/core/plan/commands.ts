@@ -101,6 +101,7 @@ import {
   setupZReferences,
   storedSurfaceId,
   zRefFindings,
+  zeroCutAwayFindings,
   type ZRefCandidate,
   type ZRefOutline,
 } from './z-reference'
@@ -3399,6 +3400,7 @@ const warningList = defineQuery({
           ...designToolFindings(loaded.unwrap(), libraryTools(ctx.services), ctx.services.region2d),
           ...zRefFindings(loaded.unwrap(), ctx.services.region2d),
           ...alignmentFindings(loaded.unwrap(), ctx.services.region2d),
+          ...zeroCutAwayFindings(loaded.unwrap(), ctx.services.region2d),
           ...pinHoleFindings(loaded.unwrap(), ctx.services.region2d),
           ...tabFindings(loaded.unwrap(), ctx.services.region2d),
           // FR1: docs/modes/fits.md#findings

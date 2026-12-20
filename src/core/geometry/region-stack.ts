@@ -111,6 +111,35 @@ export function stackClearedDepth(
   return depth
 }
 
+/**
+ * DF953: the deepest level (mm below the stock face) to which `layers` clear any part of `target`,
+ * chained as `stackClearedDepth`; a layer whose region the port failed on counts nowhere.
+ */
+export function stackTouchedDepth(
+  layers: readonly RegionLayer[],
+  target: Region,
+  port: Region2dPort,
+): number {
+  const touched = layers.filter((c) => {
+    if (c.region === 'face') return true
+    const r = c.region()
+    return (
+      r !== undefined &&
+      port.intersect(target, r).mapOr(false, (both) => regionArea(both) > COVER_AREA)
+    )
+  })
+  let depth = 0
+  for (let changed = true; changed;) {
+    changed = false
+    for (const c of touched) {
+      if (c.bottom <= depth + EPSILON || c.top > depth + EPSILON) continue
+      depth = c.bottom
+      changed = true
+    }
+  }
+  return depth
+}
+
 /** Area changes below this (mm²) end the partial-coverage iteration. */
 const AREA_STABLE = 1e-6
 

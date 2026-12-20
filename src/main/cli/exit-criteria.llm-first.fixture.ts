@@ -132,9 +132,9 @@ export const MACHINE = {
 }
 
 /**
- * The agent's own choices, not dimensions of the part: the outline's tabs (8 mm up from the part's
- * bottom, 1 mm above the stock bottom, so 3.8 mm stay above the 5.185 mm bottom steps that cut
- * through their lower part). Every other design value comes from a tool result.
+ * The agent's own choices, not dimensions of the part: the outline's tabs (8 mm up from the bottom as
+ * the Bottom setup leaves it at the tabs, the 5.185 mm steps: hardening DF953). Every other design
+ * value comes from a tool result.
  */
 const TABS = { count: '4', width: '8', thickness: '8' } as const
 

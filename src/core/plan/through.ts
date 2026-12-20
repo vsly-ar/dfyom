@@ -20,7 +20,12 @@ import type { Direction } from '../geometry/face'
 import { isWallChamfer, type OperationGeometry, type PartGeometryInput } from '../geometry/model'
 import { truthStackSource, type TruthBefore } from '../stock/region-stack'
 import { faceWaste, type FaceWaste } from '../geometry/waste'
-import { materialBands, throughDepths, type MaterialCover } from '../geometry/through-depth'
+import {
+  materialBands,
+  tabLifts,
+  throughDepths,
+  type MaterialCover,
+} from '../geometry/through-depth'
 import { asCutRemovals, asCutTops } from './as-cut'
 import { regionStackFlag } from './flags'
 import type { LoadedPlan } from './plan'
@@ -29,6 +34,8 @@ import { tipRoomsOf, type TipRooms } from './tip-room'
 
 interface Derived {
   readonly through: ReadonlyMap<string, number>
+  /** DF953: how far the bottom at a profile's tabs lies above its through depth (`planTabLifts`). */
+  readonly lifts: ReadonlyMap<string, number>
   readonly bands: ReadonlyMap<string, MaterialCover>
   readonly waste: (direction: Direction) => FaceWaste | undefined
   readonly recesses: ChamferRecesses
@@ -84,6 +91,7 @@ function derived(plan: LoadedPlan, port: Region2dPort | undefined, truth?: Truth
     })
     const none: Derived = {
       through: new Map(),
+      lifts: new Map(),
       bands: new Map(),
       waste: () => undefined,
       recesses: new Map(),
@@ -122,12 +130,16 @@ function derived(plan: LoadedPlan, port: Region2dPort | undefined, truth?: Truth
       // C4 follow-up: a recut Line or chamfer starts on what its as-cut twin left (bands have no
       // Lines or chamfers otherwise)
       for (const [id, top] of asCutTops(input.operations, removals)) bands.set(id, top)
+      const before = earlier(setupOf)
+      const through = visible(throughDepths(ops, input.stock, port, before, asCut))
+      const lifts = visible(tabLifts(ops, input.stock, port, through, before, asCut))
       return {
-        through: visible(throughDepths(ops, input.stock, port, earlier(setupOf), asCut)),
+        through,
+        lifts,
         // openings count from the next setup on (the slug may still sit in its slot in its own)
         bands,
         recesses: recessesOf(plan, input, earlier(indexOf)),
-        tipRooms: tipRoomsOf(plan.part, plan.stock, input, earlier(indexOf), port),
+        tipRooms: tipRoomsOf(plan.part, plan.stock, input, earlier(indexOf), port, lifts),
         waste: (d) =>
           wastes.has(d)
             ? wastes.get(d)
@@ -211,6 +223,15 @@ export function planThroughDepths(
   port?: Region2dPort,
 ): ReadonlyMap<string, number> {
   return derived(plan, port).through
+}
+
+/**
+ * DF953: how far (mm) the bottom at the tabs of a through profile lies above the level its slot is
+ * cut to, by design operation id (`tabLifts`, in the plan's setup order): its tabs end that much
+ * higher, so they are as thick as entered. Not listed = 0.
+ */
+export function planTabLifts(plan: LoadedPlan, port?: Region2dPort): ReadonlyMap<string, number> {
+  return derived(plan, port).lifts
 }
 
 /**

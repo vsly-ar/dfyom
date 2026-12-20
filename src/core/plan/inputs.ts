@@ -51,6 +51,7 @@ import {
   planMaterialBands,
   planRecesses,
   planTipRooms,
+  planTabLifts,
   planThroughDepths,
   wallSlot,
   withoutCuts,
@@ -170,6 +171,11 @@ export interface PlanOperationInput {
    * (`planThroughDepths`). Absent or not listed = the stock extent.
    */
   readonly throughDepths?: ReadonlyMap<string, number>
+  /**
+   * DF953: how far the bottom at a tabbed profile's tabs lies above the level its slot is cut to
+   * (mm) by design operation id (`planTabLifts`). Absent or not listed = 0.
+   */
+  readonly tabLifts?: ReadonlyMap<string, number>
   /**
    * A chamfer's: the walls around it as this plan's order leaves them (`planRecesses`, DF709);
    * one not listed has none. Absent = the design's order.
@@ -609,10 +615,13 @@ export function planOperationInputs(
     const tilted = setup.tilt !== undefined
     const through = tilted ? new Map<string, number>() : planThroughDepths(plan, port)
     const throughDepths = new Map<string, number>()
+    const tabLifts = new Map<string, number>()
     for (const o of e.ops) {
       // DF122 R4: a through roughing profile stops above the material its owner cuts through
       const d = through.get(o.kind === 'profile' && o.roughing === true ? o.roughingOf! : o.id)
       if (d !== undefined) throughDepths.set(o.id, d)
+      const lift = tilted ? undefined : planTabLifts(plan, port).get(o.id)
+      if (lift !== undefined) tabLifts.set(o.id, lift)
     }
     // facings, pockets, profiles and Lines machine one design operation each (a recut Line's
     // material top: DF135 C4 follow-up)
@@ -659,10 +668,10 @@ export function planOperationInputs(
             e.strategy.kind === 'chamfer' ? e.strategy.cutDepth : undefined,
           )
     const rests = e.kind === 'pocket' || e.kind === 'profile'
-    const restAfter = rests ? roughingBefore(plan, e.ops[0], index, notCut) : undefined
+    const restAfter = rests ? roughingBefore(plan, e.ops[0], index, notCut, port) : undefined
     // DF122: a roughing pocket or profile (R4) leaves its margins: the wall as its finishing
     // allowance
-    const leave = rests ? roughingLeave(plan, e.ops[0]) : undefined
+    const leave = rests ? roughingLeave(plan, e.ops[0], port) : undefined
     const strategy =
       leave !== undefined && (e.strategy.kind === 'pocket' || e.strategy.kind === 'profile')
         ? { ...e.strategy, finishAllowance: leave.wall }
@@ -674,8 +683,8 @@ export function planOperationInputs(
         ? new Map(
             e.ops.map((o): [string, InstanceInput] => {
               const band = planMaterialBands(before, port).get(o.id)
-              const after = rests ? roughingBefore(plan, o, index, notCut) : undefined
-              const floor = rests ? roughingLeave(plan, o)?.floor : undefined
+              const after = rests ? roughingBefore(plan, o, index, notCut, port) : undefined
+              const floor = rests ? roughingLeave(plan, o, port)?.floor : undefined
               return [
                 o.id,
                 {
@@ -717,6 +726,7 @@ export function planOperationInputs(
         : { slopeLeave: settingsOf(plan.dto, op).slopeLeave }),
       machine: plan.machine,
       ...(throughDepths.size === 0 ? {} : { throughDepths }),
+      ...(tabLifts.size === 0 ? {} : { tabLifts }),
       ...(chamfers && op.aid === undefined ? { recesses: planRecesses(before, port) } : {}),
       ...(chamfers && op.aid === undefined ? { tipRooms: planTipRooms(before, port) } : {}),
       ...(material === undefined ? {} : { material }),
@@ -794,13 +804,14 @@ function roughingBefore(
   op: Operation | undefined,
   index: number,
   notCut: ReadonlySet<string>,
+  port: Region2dPort | undefined,
 ): RoughingReach | undefined {
   const id = op === undefined ? undefined : roughingIdOf(op)
   if (id === undefined || notCut.has(id)) return undefined
   const at = plan.operations.findIndex((p) => p.designOperationIds.includes(id))
   if (at < 0 || at >= index) return undefined
   const e = evaluateOperation(plan, plan.operations[at]!)
-  const leave = roughingLeave(plan, e.ops[0])
+  const leave = roughingLeave(plan, e.ops[0], port)
   if (e.tool.isNone() || leave === undefined) return undefined
   const tool = e.tool.unwrap()
   return {
@@ -821,10 +832,14 @@ function roughingBefore(
 export function roughingLeave(
   plan: LoadedPlan,
   op: Operation | undefined,
+  port?: Region2dPort,
 ): { wall: number; floor: number } | undefined {
   if ((op?.kind !== 'pocket' && op?.kind !== 'profile') || op.roughing !== true) return undefined
   const floor =
-    op.kind === 'profile' ? roughingSkin(op, plan.units) : (op.leave?.floor?.canonical ?? 0)
+    op.kind === 'profile'
+      ? // DF953: the owner's tabs end higher over a bottom an earlier setup cut up
+        roughingSkin(op, plan.units, planTabLifts(plan, port).get(roughingOwnerId(op) ?? '') ?? 0)
+      : (op.leave?.floor?.canonical ?? 0)
   if (op.leave?.wall !== undefined) return { wall: op.leave.wall.canonical, floor }
   const ownerId = roughingOwnerId(op)
   const owner = plan.operations.find(
