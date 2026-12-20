@@ -61,6 +61,8 @@ interface Derived {
   readonly tipRooms: TipRooms
   /** DF970: what earlier runs cut in another version (`planEarlierCuts`). */
   readonly earlierCuts: EarlierCuts
+  /** DF998: the profiles cut after an operation (`planProfilesAfter`). */
+  readonly profilesAfter: (id: string) => readonly string[]
 }
 
 const memo = new WeakMap<LoadedPlan, Map<Region2dPort | undefined, Derived>>()
@@ -126,6 +128,7 @@ function derived(plan: LoadedPlan, port: Region2dPort | undefined, truth?: Truth
       recesses: new Map(),
       tipRooms: new Map(),
       earlierCuts: { cuts: [], unknown: true },
+      profilesAfter: () => [],
     }
     out = toGeometryInput(plan.part, plan.stock, port).mapOr(none, (input): Derived => {
       const wastes = new Map<Direction, FaceWaste | undefined>()
@@ -164,13 +167,13 @@ function derived(plan: LoadedPlan, port: Region2dPort | undefined, truth?: Truth
       )
       // DF971: what is already cut went before anything that is not, wherever its setup stands
       const cut = alreadyCutOperations(plan.dto.design.part)
+      const cutFirst = (a: { id: string }, b: { id: string }) =>
+        cut.has(a.id) &&
+        !cut.has(b.id) &&
+        setupOf.has(a.id) &&
+        setupOf.get(a.id) !== setupOf.get(b.id)
       const stayingBefore = beforeStaying(
-        (a, b) =>
-          before(a, b) ||
-          (cut.has(a.id) &&
-            !cut.has(b.id) &&
-            setupOf.has(a.id) &&
-            setupOf.get(a.id) !== setupOf.get(b.id)),
+        (a, b) => before(a, b) || cutFirst(a, b),
         (op) => op.kind === 'profile' && (op.skin === undefined || !cutSkins.has(op.id)),
         (a, b) => setupOf.has(a.id) && setupOf.has(b.id),
       )
@@ -192,6 +195,12 @@ function derived(plan: LoadedPlan, port: Region2dPort | undefined, truth?: Truth
           cuts: removals.map((r) => r.geometry),
           unknown: asCutUnplaced(plan, removals),
         },
+        profilesAfter: (id) =>
+          input.operations.flatMap((o) =>
+            o.kind === 'profile' && setupOf.has(id) && before({ id }, o) && !cutFirst(o, { id })
+              ? [o.id]
+              : [],
+          ),
         tabsGone: new Map(
           [...visible(tabsGone(ops, input.stock, port, through, lifts, stayingBefore, asCut))].map(
             ([id, g]) => {
@@ -312,6 +321,18 @@ export function planTabLifts(plan: LoadedPlan, port?: Region2dPort): ReadonlyMap
 /** DF970: what runs cut before of the plan's recut units, as their hidden as-cut removals. */
 export function planEarlierCuts(plan: LoadedPlan, port?: Region2dPort): EarlierCuts {
   return derived(plan, port).earlierCuts
+}
+
+/**
+ * DF998: the profiles the plan cuts in a later setup than operation `id` (an already cut one went
+ * before whatever is not, DF971).
+ */
+export function planProfilesAfter(
+  plan: LoadedPlan,
+  id: string,
+  port?: Region2dPort,
+): readonly string[] {
+  return derived(plan, port).profilesAfter(id)
 }
 
 /**

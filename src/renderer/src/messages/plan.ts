@@ -2649,6 +2649,18 @@ export function findingText(
       if (skin === undefined) return sentence(message)
       return `A skin of ${lengthText(skin, units)} stays after the run: free the part by hand.${str('tiled') === undefined ? '' : ' A tiled setup makes no skin pass.'}`
     }
+    case 'plan.facingClosed': {
+      const by = str('profile') === undefined ? undefined : names.design(str('profile')!)
+      const why = {
+        order: `${by} isn’t cut after it: its tabs or skin must be cut over the faced bottom. Move its setup after this one`,
+        depth: 'it reaches the tabs or skin that hold the part',
+        region: `it covers only a part of the frame, over the tabs or skin of ${by}`,
+        otherFace: `${by} holds the part from another face`,
+        earlier: 'what earlier runs cut there isn’t known',
+      }[w.rule ?? '']
+      if (why === undefined) return sentence(message)
+      return `Stops at the part frame, without its overshoot, and leaves the frame’s corners round: ${why}.`
+    }
     case 'plan.skinGone': {
       const [left, skin] = [p['left'], p['thickness']]
       if (typeof left !== 'number' || typeof skin !== 'number') return sentence(message)
@@ -2951,6 +2963,7 @@ export const FINDING_TITLES: Readonly<
   'plan.skinGone': { default: 'Onion skin cut away' },
   'plan.tabsGone': { default: 'Tabs cut away' },
   'plan.skinByHand': { default: 'Skin left to free by hand' },
+  'plan.facingClosed': { default: 'Facing stops at the part frame' },
   'plan.machine': {
     default: 'Machine limit',
     rules: {

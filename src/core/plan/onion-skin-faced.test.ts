@@ -228,7 +228,11 @@ describe('a later setup cuts the bottom', () => {
     expect([between.least, between.most].map((v) => +v.toFixed(6))).toEqual([0.8, 0.8])
     const end = skinOf(await cut(s))
     expect(end.least).toBeCloseTo(SKIN, 6)
-    expect(end.wall[1]).toBeCloseTo(SKIN, 6)
+    // DF998: after the profile a facing stops at the part frame and leaves its corners round, which
+    // the plan says: the skin is thicker there
+    const framed = 'frame' in o
+    expect(end.wall[1]).toBeCloseTo(framed ? SKIN + 0.5 : SKIN, 6)
+    expect(s.findings('plan.facingClosed').map((w) => w.rule)).toEqual(framed ? ['order'] : [])
     expect((await cut(s)).pieces).toBe(1)
   })
 
