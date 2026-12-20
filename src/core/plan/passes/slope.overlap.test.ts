@@ -19,7 +19,7 @@ describe('sloped floors in the plan (DF280)', () => {
       { center: ['50', '25'], length: '40', width: '30', depth: '1', angle: '20°' },
       { center: ['40', '25'], length: '20', width: '10', depth: '3' },
     ])
-    const [a, b] = ops()
+    const [a, b, c] = ops()
     await update(a!.id, { passes: [{ type: 'slope', feeds }] })
     await update(b!.id, { passes: [{ type: 'slope', feeds }] })
     // slice 1 (the claims) against slice 2 (the truth before each operation), machining order
@@ -53,8 +53,10 @@ describe('sloped floors in the plan (DF280)', () => {
     const total = (x: typeof old) => x.rows.reduce((t, r) => t + r.air, 0)
     expect(total(now)).toBeLessThan(total(old) / 2)
     // slice 3: its walls runs clipped to the material, entered from just above it: under 45 %
-    expect(now.rows[2]!.air).toBeLessThan(old.rows[2]!.air * 0.45)
-    expect(now.rows[4]!.fed).toBe(0)
+    // (rows by operation: the order puts both slope finishes last, one ball run, DF984)
+    const row = (x: typeof old, id: string) => x.rows.find((r) => r.id === id)!
+    expect(row(now, b!.id).air).toBeLessThan(row(old, b!.id).air * 0.45)
+    expect(row(now, c!.id).fed).toBe(0)
     let differ = 0
     for (let k = 0; k < now.f.z.length; k++)
       differ = Math.max(differ, Math.abs(now.f.z[k]! - old.f.z[k]!))

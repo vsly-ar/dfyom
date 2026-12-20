@@ -50,6 +50,8 @@ export const PLAN_WARNING_CODES = [
   'plan.roughingNoGain',
   // FR3: docs/modes/rough-suggestion.md#when-it-is-shown
   'plan.roughSuggestion',
+  // DF984: docs/modes/plan-v0.4.md#passes-with-their-own-tool-df984
+  'plan.toolOrder',
   // AC7b: docs/plans/proposal-adaptive-clearing.md#ac7b-implementation-notes
   'plan.adaptiveWiden',
   // DF136 H2 (Q208): docs/modes/pattern-presets.md#implementation-h2

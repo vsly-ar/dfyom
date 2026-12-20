@@ -69,6 +69,7 @@ import {
   targetOf,
 } from './passes/persisted'
 import { orderSkins } from './passes/skin-order'
+import { operationEdgeTools, orderPassesByTool, placeNewPasses } from './pass-order'
 import { slopeOf, slopeTool } from './passes/slope'
 
 export interface BuildContext {
@@ -469,6 +470,8 @@ export function createPlan(
   // DF299: a sloped floor's slope finish by default
   const slope = addSlopeFinishes(plan, part.unwrap(), new Set(operations.map((o) => o.id)), c)
   if (slope.isErr()) return Err(slope.unwrapErr().withContext(where))
+  // DF984: with every pass known, the ones with their own tool count in the order
+  orderPassesByTool(plan, part.unwrap(), c.region2d)
   return Ok(plan)
 }
 
@@ -884,7 +887,13 @@ export function rebuildPlan(
   // with tools known: a new operation moves to where it adds the fewest tool changes (order
   // v2), and a resolved chamfer sharing its edge operation's tool joins it (F7)
   for (const s of plan.setups) {
-    const placedByTool = placeByTool(s.operations, part.unwrap(), freshIds, c.region2d)
+    const placedByTool = placeByTool(
+      s.operations,
+      part.unwrap(),
+      freshIds,
+      c.region2d,
+      operationEdgeTools(s),
+    )
     s.operations = keepWithEdge(placedByTool, part.unwrap(), new Set(resolved))
     // DF135: cut operations were machined before every uncut one
     // (an `on` dependency still comes first: a repair moves it back)
@@ -919,6 +928,11 @@ export function rebuildPlan(
   ])
   const slope = addSlopeFinishes(synced, part.unwrap(), slopeIds, c)
   if (slope.isErr()) return Err(slope.unwrapErr().withContext(where))
+  // DF984: a new pass with its own tool joins that tool's run where the order allows
+  const keptPasses = new Set(current.setups.flatMap((s) => s.passes.map((p) => p.id)))
+  for (const p of current.parked ?? []) for (const q of p.passes ?? []) keptPasses.add(q.id)
+  for (const s of synced.setups)
+    placeNewPasses(synced, s, (p) => !keptPasses.has(p.id), part.unwrap(), c.region2d)
   // the parts of a skin pass, smallest first (an Apply runs no document hook)
   orderSkins(synced, c.region2d)
   return Ok(synced)

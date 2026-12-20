@@ -4,6 +4,7 @@
 // and the height field the tests sweep them onto. Not app code.
 // Spec: docs/modes/sloped-floor.md#verification
 import { Ok } from '../../../shared/result'
+import type { Services } from '../../commands/context'
 import { expectOk } from '../../../shared/testing/result'
 import { nodeRegion2d } from '../../geometry/2d/testing/node-wasm'
 import { len, libraryInput } from '../../library/library.fixture'
@@ -55,8 +56,13 @@ export async function sloped(
   }[],
   tools: readonly object[] = [ball('6')],
   more?: (s: Awaited<ReturnType<typeof planSetup>>) => Promise<void>,
+  services?: Partial<Services>,
 ) {
-  const s = await planSetup({ part: false, stock: STOCK })
+  const s = await planSetup({
+    part: false,
+    stock: STOCK,
+    ...(services === undefined ? {} : { services }),
+  })
   const ids: string[] = []
   for (const t of [flat6(), ...tools]) {
     const r = (await s.run('library.tool.add', { values: libraryInput(t as never) })) as {
