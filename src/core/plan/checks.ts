@@ -40,6 +40,8 @@ export const PLAN_WARNING_CODES = [
   'plan.tabsGone',
   // DF998: docs/plans/proposal-stock-and-part.md#a-facing-and-the-hold-of-the-other-face-df998
   'plan.facingClosed',
+  // DF988: docs/modes/plan-v0.1.md#a-face-that-stays-df988
+  'plan.facingFinish',
   'plan.cutoutBeforeSetup',
   'plan.machine',
   'plan.restMaterial',

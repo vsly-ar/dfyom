@@ -627,6 +627,8 @@ export type ResolvedStrategy =
  * Doc: docs/modes/plan-v0.1.md#finishing-defaults-hardening-df75-df76
  */
 export const WOOD_CLASSES: ReadonlySet<MaterialClass> = new Set(['softwood', 'hardwood'])
+/** The metal stock classes (the calculator's machining rows). */
+export const METALS: ReadonlySet<string> = new Set(['aluminum', 'brass', 'steel'])
 
 /**
  * The default finishing allowance in mm (0.2 mm / 0.008″, wood 0.5 mm / 0.02″, DF76): what an

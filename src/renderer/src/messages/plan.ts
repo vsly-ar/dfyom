@@ -2425,6 +2425,9 @@ export const planMessages = {
       slope: 'Add slope finish',
       /** FR3: the roughing pass of a `plan.roughSuggestion` note. */
       rough: 'Add roughing',
+      /** DF988: One way and a floor pass, of a `plan.facingFinish` note. */
+      face: 'Finish one way',
+      faceTip: (stepover: string) => `One way, floor pass with rows ${stepover} apart`,
       /** DF984: the setup's default pass order of a `plan.toolOrder` note. */
       order: 'Group by tool',
       /** DF891 PM2: a slope finish's margin on a `cutIntoMaterial` refusal. */
@@ -2660,6 +2663,11 @@ export function findingText(
       }[w.rule ?? '']
       if (why === undefined) return sentence(message)
       return `Stops at the part frame, without its overshoot, and leaves the frame’s corners round: ${why}.`
+    }
+    case 'plan.facingFinish': {
+      const stepover = p['stepover']
+      if (typeof stepover !== 'number') return sentence(message)
+      return `Its last level is cut both ways, rows up to ${lengthText(stepover, units)} apart: in metal the face may come out rough.`
     }
     case 'plan.skinGone': {
       const [left, skin] = [p['left'], p['thickness']]
@@ -2964,6 +2972,8 @@ export const FINDING_TITLES: Readonly<
   'plan.tabsGone': { default: 'Tabs cut away' },
   'plan.skinByHand': { default: 'Skin left to free by hand' },
   'plan.facingClosed': { default: 'Facing stops at the part frame' },
+  // DF988
+  'plan.facingFinish': { default: 'Face may come out rough' },
   'plan.machine': {
     default: 'Machine limit',
     rules: {

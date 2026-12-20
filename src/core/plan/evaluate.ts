@@ -64,10 +64,7 @@ import { aidPlacementFindings, isLaserMark } from './aids'
 import { setupWorkholding } from './workholding/setup'
 import { FEED_FIELDS, type AppliedPresetDTO, type PlanOperationDTO } from './plan.dto'
 import { bevelTerraces, cutPassOf, type OperationSettings } from './passes/persisted'
-import { materialBelow, strategyIssues, type ResolvedStrategy } from './strategy'
-
-/** AC3: the metal stock classes (the calculator's machining rows): adaptive starts at 50 % there. */
-const METALS: ReadonlySet<string> = new Set(['aluminum', 'brass', 'steel'])
+import { materialBelow, METALS, strategyIssues, type ResolvedStrategy } from './strategy'
 
 export type { EvaluatedOperation } from './operation-cut'
 

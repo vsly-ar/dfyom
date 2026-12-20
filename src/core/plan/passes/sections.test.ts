@@ -288,7 +288,8 @@ describe('a pass order with passes apart, exported (PW7)', () => {
     expect(walls.message).toBe('Pocket 1 · Walls comes after Pocket 1 · Clearing')
     expect(walls.issues[0]!.params).toEqual({ first: 'Pocket 1 · Clearing' })
     // the pocket starts from the facing's floor
-    const facing = setup.passes[0]!.id
+    const facing = setup.passes[1]!.id
+    expect(facing).toMatch(/\.floor$/)
     const dep = await s.failWith(
       'plan.setup.update',
       { planId, setupId: setup.id, passOrder: swap(facing, `${pocket}.clear`) },
@@ -305,7 +306,8 @@ describe('a pass order with passes apart, exported (PW7)', () => {
     const first = setup.operations[1]!.id
     const second = first === pocket ? other : pocket
     const order = [
-      setup.passes[0]!.id,
+      // the facing's clearing and floor pass (DF988)
+      ...ids(setup.passes.slice(0, 2)),
       `${first}.clear`,
       `${second}.clear`,
       `${first}.walls`,

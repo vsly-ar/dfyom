@@ -36,7 +36,8 @@ describe('planOperationInputs (seam for 2.9/2.10)', () => {
       setup: { workOffset: 'G54', clearanceHeight: 10, retractHeight: 2 },
       // the 25 mm flutes + 1, over the 25.5 mm the through profile needs
       stickout: 26,
-      strategy: { kind: 'facing', pattern: 'zigzag', overshoot: 1 },
+      // DF988: a metal face that stays
+      strategy: { kind: 'facing', pattern: 'oneWay', overshoot: 1 },
     })
     expect(facing.feeds.fields.feedRate.unwrap()).toMatchObject({ value: 800, source: 'preset' })
     expect(facing.machine.isSome()).toBe(true)

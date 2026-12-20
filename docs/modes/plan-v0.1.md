@@ -222,7 +222,7 @@ Quantities as in [quantities.md](../architecture/quantities.md); defaults metric
 
 | Parameter      | Kind   | Default                   | Constraints                                                                                             |
 | -------------- | ------ | ------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `pattern`      | –      | `zigzag`                  | `zigzag` or `oneWay`                                                                                    |
+| `pattern`      | –      | `zigzag`; metal: `oneWay` | `zigzag` or `oneWay`                                                                                    |
 | `axis`         | –      | along the length          | machine `x` or `y`, whatever the setup's rotation ([DF671](plan-v0.2.md#machine-x-and-y-in-plan-df671)) |
 | `stepover`     | length | preset, else 0.75 D       | 0 < s ≤ 0.9 D                                                                                           |
 | `stepdown`     | length | preset, else facing depth | > 0                                                                                                     |
@@ -236,6 +236,36 @@ The cut reaches `overshoot` past every stock edge, and no further (**amended by 
 - **Entry:** a row that starts with the tool clear of the stock plunges there (an overshoot of at least the tool diameter keeps that side entry); otherwise it ramps down along the row at 3° (`FACING_RAMP_ANGLE`, as a [region facing](design.md#implementation-fr1fr3)), back and forth when the row is short, then back to the row's start. Zigzag links stay at depth past the stock end: a semicircle U-turn where the travel allows it ([DF220 A2](#leads-links-and-u-turns-df220-a2)), else a straight step.
 
 `oneWay` returns at `retractHeight` and cuts every row in `direction`.
+
+#### A face that stays (DF988)
+
+Hardening DF988 (user TG #1129, 2026-12-20: Bottom's facing on the 40_clamp, 6063 on a light 3020 router, came out "pretty bad and rough"; a pocket cut later in the same program with the same one-flute Ø6.22 end mill left a very good, even floor).
+
+**Compared** (the program and the code; the program read is the same plan's export by 0.6.27, the cut was made from 0.6.19's):
+
+| On the last level         | Facing 2 (rough)                          | Pocket 2 (good)                                            |
+| ------------------------- | ----------------------------------------- | ---------------------------------------------------------- |
+| Speed, feed, chip load    | 15,598 rpm, 436 mm/min, 0.028 mm          | the same                                                   |
+| Depth of the level        | 0.2 mm                                    | 0.353 mm                                                   |
+| Direction                 | both ways: every second row conventional  | climb only (rings from the inside out)                     |
+| Distance between the cuts | 4.22 mm (68 % of the tool; limit 75 %)    | 1.2–1.5 mm (24 %; limit 2.49 mm, 40 %)                     |
+| A finishing level         | none: the last level is cut as the others | none on the floor; the walls pass only runs along its edge |
+
+- **Established:** speed, chip load, tool and stickout are not what differs, nor is a missing finishing level: the pocket has none and cuts deeper. What differs is the direction and the distance between the cuts.
+- **A guess:** why these matter here. A light machine is pushed one way by a climb cut and the other way by a conventional one, so neighbouring rows may lie at different heights; and a spindle that leans leaves a step per row that grows with the row's distance (4.22 mm: 7 µm at 0.1°). Neither can be read from a program, and the two causes cannot be told apart from this one cut. The facing also cut the stock's own surface, the pocket clean metal below it.
+
+**The rule.** A **new** plan operation that faces **metal** (aluminium, brass, steel) and whose face stays gets, as stored values ([`facing-finish.ts`](../../src/core/plan/passes/facing-finish.ts), `addFacingFinishes` in [`build.ts`](../../src/core/plan/build.ts)):
+
+- **One way** on its facing pass (climb, the default direction), and
+- a [floor pass](../plans/proposal-plan-workbench.md#implementation-pw6) with rows at most **40 %** of the tool apart (the pocket's default; left out when the tool's preset already steps less). The levels above keep the facing's stepover, so only the last level costs more. Where the facing already took several levels the floor pass usually takes the place of the last one; a facing cut in one level becomes two and takes about three times as long (the test part's 0.5 mm: 155 → 476 s). A face no deeper than the floor allowance is the floor pass alone (before, that failed on export).
+
+The **face stays** unless the facing is sloped or a deeper facing of the whole same stock face cuts it again. The tool stays the design's: the same one-flute tool left the good pocket floor. The finishing stepover follows a tool change until the user enters another one.
+
+**Existing plans cut what they did.** Nothing is resolved differently: entered values and unedited ones alike stay, also when the plan is rebuilt (only operations new to it get the rule), and a plan reset on open ([persistence.md § Open](../architecture/persistence.md#open)) is rebuilt with the default passes alone. A facing whose last level is cut both ways by default gets the note `plan.facingFinish` (info) with the fix **Finish one way**, which sets the two values above. No note for a pattern the user chose, a face with a decorative or laser pass, a setup with workholding (the facing may be cut in rings around it), another material or a face that does not stay.
+
+**Cost on the 40_clamp** (Facing 2 and Facing 1 with the fix, each two levels of 0.2 mm): cutting length 1403 → 2041 mm and 1402 → 2038 mm; the setups 1860.5 → 2018.1 s (+158 s) and 2837.5 → 2928.6 s (+91 s). One way alone, at the old stepover: +59 s and +44 s.
+
+**Unproven until a real cut:** that the face comes out better. Cut one face with the fix first; if it is still rough, the spindle's tilt is next to measure.
 
 #### Overshoot clipped to the work area (DF256)
 

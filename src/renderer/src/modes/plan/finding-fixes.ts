@@ -7,6 +7,7 @@
 //   that speed, locked, so the roughing feed follows it and keeps its chip load;
 // - `plan.check` `slopeSteps`: a slope finish (its automatic tool, `plan.operation.update`);
 // - `plan.roughSuggestion` (FR3): the suggested roughing pass with its library tool;
+// - `plan.facingFinish` (DF988): One way and a floor pass at the finishing stepover;
 // - `plan.toolOrder` (DF984): the setup's default pass order, with fewer tool changes;
 // - `plan.check` `cutIntoMaterial` of a slope finish with `fixMargin`, `fixSides` (DF891 PM2):
 //   **Add margin**, the slope pass's margin and sides.
@@ -43,7 +44,7 @@ export type FindingEdit =
 export interface FindingFix {
   readonly label: string
   /** The kind of fix: a group's members share one fix only when their kinds match. */
-  readonly kind: 'spindle' | 'feed' | 'slope' | 'rough' | 'margin' | 'order'
+  readonly kind: 'spindle' | 'feed' | 'slope' | 'rough' | 'margin' | 'order' | 'face'
   readonly edits: readonly FindingEdit[]
   /** DF891: what the fix sets, as its tooltip ("2.5 mm at Front"). */
   readonly tip?: string
@@ -151,6 +152,27 @@ export function findingFix(
         {
           planOperationId: id,
           passes: [{ type: 'slope', params: { margin: q.source, marginSides: sides } }],
+        },
+      ],
+    }
+  }
+  if (w.code === 'plan.facingFinish') {
+    // DF988: docs/modes/plan-v0.1.md#a-face-that-stays-df988
+    const finish = p['finish']
+    if (typeof finish !== 'number') return undefined
+    const source = feedQuantity('stepover', finish, units)?.source
+    if (source === undefined) return undefined
+    return {
+      label: f.face,
+      kind: 'face',
+      tip: f.faceTip(source),
+      edits: [
+        {
+          planOperationId: id,
+          passes: [
+            { type: 'clear', params: { pattern: 'oneWay' } },
+            { type: 'floor', enabled: true, feeds: { overrides: { stepover: source } } },
+          ],
         },
       ],
     }

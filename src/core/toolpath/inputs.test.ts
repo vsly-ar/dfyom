@@ -93,7 +93,8 @@ describe('toGeneratorInputs', () => {
     const inputs = await resolvedInputs()
     const requests = inputs.map((i) => expectOk(toGeneratorInputs(i)) as SingleRequest)
     expect(requests.map((r) => [r.kind, r.inputs.length])).toEqual([
-      ['facing', 1],
+      // its facing and its floor pass (DF988)
+      ['facing', 2],
       ['drilling', 1],
       ['drilling', 2],
       ['drilling', 1],
@@ -120,8 +121,13 @@ describe('toGeneratorInputs', () => {
     const facing = requests[0] as Extract<GeneratorRequest, { kind: 'facing' }>
     expect(facing.inputs[0]).toMatchObject({
       tool: { type: 'flatEndMill', diameter: 6, cornerRadius: 0, fluteLength: 25 },
-      operation: { kind: 'facing', id: 'facing1', depth: 0.5 },
-      strategy: { pattern: 'zigzag', axis: 'x', overshoot: 1, direction: 'climb' },
+      operation: { kind: 'facing', id: 'facing1', depth: 0.3 },
+      strategy: { pattern: 'oneWay', axis: 'x', overshoot: 1, direction: 'climb' },
+    })
+    expect(facing.inputs[1]).toMatchObject({
+      cutting: { stepover: 2.4 },
+      operation: { depth: 0.5 },
+      strategy: { pattern: 'oneWay', floorPass: true },
     })
     expect(Object.keys(facing.inputs[0]!.cutting).sort()).toEqual([
       // DF165: a calculated facing feed, rated at its 0.75 D stepover (the full chip)

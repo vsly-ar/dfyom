@@ -79,6 +79,18 @@ async function renderPlan(
 
 // multi-step user flows through the whole mode (~2 s each alone, more under a parallel `npm test`,
 // docs/conventions/testing.md#commands)
+/** Facing 1 without the floor pass a metal facing starts with (DF988): one feeds group. */
+async function clearingOnly(t: Awaited<ReturnType<typeof renderPlan>>): Promise<void> {
+  const op = t.s.plan(t.planId()).setups[0]!.operations[0]!
+  await act(() =>
+    t.s.run('plan.operation.update', {
+      planId: t.planId(),
+      planOperationId: op.id,
+      passes: [{ type: 'floor', remove: true }],
+    }),
+  )
+}
+
 describe('Plan mode', () => {
   it('creates a plan of the part with the machine and lists its operations in machining order', async () => {
     const t = await renderPlan({ plan: false })
@@ -264,6 +276,7 @@ describe('Plan mode', () => {
     await t.user.click(t.rows()[0]!)
     const insp = t.inspector()
     await within(insp).findByRole('heading', { name: 'Facing 1' })
+    await clearingOnly(t)
     // v0.7 PW5: feeds and speeds are on the Plan dock's Feeds tab
     const feeds = await openDockTab('Feeds')
     const feed = await within(feeds).findByLabelText('Feed rate', { selector: 'input' })
@@ -308,6 +321,7 @@ describe('Plan mode', () => {
     await t.user.click(t.rows()[0]!)
     const insp = t.inspector()
     await within(insp).findByRole('heading', { name: 'Facing 1' })
+    await clearingOnly(t)
     // v0.7 PW5: the cutting preset is on the Plan dock's Presets tab
     const presets = await openDockTab('Presets')
     // (opened from the keyboard: jsdom's 0 × 0 layout gives a click there to the shell's splitter)

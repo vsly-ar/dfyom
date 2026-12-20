@@ -35,6 +35,7 @@ describe('default passes', () => {
     const plan = s.plan(planId)
     expect(PlanDtoSchema.safeParse(plan).success).toBe(true)
     let shared = 0
+    const facing = opsOf(plan).find((o) => o.designOperationIds[0] === 'facing1')!.id
     for (const setup of plan.setups) {
       // each operation's passes, in order, at its place: a shared pass at its first target
       const order = setup.operations.flatMap((o) =>
@@ -45,7 +46,9 @@ describe('default passes', () => {
       expect(setup.passes.map((p) => p.id)).toEqual(order)
       for (const p of setup.passes) {
         expect(p.enabled).toBe(true)
-        expect(p.params).toEqual({})
+        // DF988: the test part's facing (aluminium) is finished one way
+        const faces = p.type === 'clear' && p.targets[0]!.op === facing
+        expect(p.params).toEqual(faces ? { pattern: 'oneWay' } : {})
         if (p.targets.length === 1) continue
         shared++
         // only a single pass of the operations right after one another, the same tool
@@ -58,7 +61,10 @@ describe('default passes', () => {
         expect(tools.size).toBe(1)
       }
       for (const o of setup.operations)
-        expect(operationPasses(plan, o).map((p) => p.type)).toEqual(defaultPassTypes(plan, o))
+        expect(operationPasses(plan, o).map((p) => p.type)).toEqual([
+          ...defaultPassTypes(plan, o),
+          ...(o.id === facing ? ['floor'] : []),
+        ])
     }
     expect(shared).toBeGreaterThan(0)
     const kinds = new Map(
@@ -67,7 +73,7 @@ describe('default passes', () => {
     expect([...kinds.values()]).toContainEqual(['clear', 'walls'])
     expect([...kinds.values()]).toContainEqual(['profile', 'walls'])
     expect([...kinds.values()]).toContainEqual(['drill'])
-    expect([...kinds.values()]).toContainEqual(['clear'])
+    expect([...kinds.values()]).toContainEqual(['clear', 'floor'])
   })
 
   it('plan.operation.list names the passes of each operation', async () => {

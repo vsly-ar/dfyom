@@ -13,10 +13,23 @@ import {
   loadProjectFilesReset,
 } from './layout'
 
-async function project() {
+async function project(o: { asBefore?: boolean } = {}) {
   const s = await planSetup()
   const keep = await s.create({ name: 'Keep' })
   const old = await s.create({ name: 'Old' })
+  // DF988: a reset plan gets the default passes of a plan it already was, not a new plan's facing
+  // finish (docs/modes/plan-v0.1.md#a-face-that-stays-df988): the test part's facing as before it
+  if (o.asBefore === true)
+    for (const setup of s.plan(old).setups)
+      for (const floor of setup.passes.filter((p) => p.type === 'floor'))
+        await s.run('plan.operation.update', {
+          planId: old,
+          planOperationId: floor.targets[0]!.op,
+          passes: [
+            { type: 'clear', params: { pattern: null } },
+            { type: 'floor', remove: true },
+          ],
+        })
   const files = new Map(expectOk(docToFiles(s.d.doc)))
   return { s, keep, old, files }
 }
@@ -48,7 +61,7 @@ describe('scoped plan reset', () => {
   })
 
   it('with resetPlans only that plan is rebuilt with default passes; the rest is unchanged', async () => {
-    const { s, keep, old, files } = await project()
+    const { s, keep, old, files } = await project({ asBefore: true })
     const before = s.d.doc
     files.set(`plans/${old}.json`, oldShape(files.get(`plans/${old}.json`)!))
     const { doc, reset } = expectOk(loadProjectFilesReset(files, undefined, { resetPlans: true }))

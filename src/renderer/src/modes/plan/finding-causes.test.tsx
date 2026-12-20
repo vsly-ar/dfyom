@@ -232,6 +232,34 @@ describe('plan findings of one cause (DF300)', () => {
       kind: 'order',
       edits: [{ setupId: 'setup-1', passOrder: 'byTool' }],
     })
+    // DF988: a face cut both ways: One way and a floor pass
+    expect(
+      findingFix(
+        {
+          code: 'plan.facingFinish',
+          severity: 'info',
+          rule: 'bothWays',
+          message: '',
+          planOperationId: 'op1',
+          params: { operation: 'facing1', finish: 2.49, stepover: 4.665 },
+        },
+        [],
+        'mm',
+      ),
+    ).toEqual({
+      label: 'Finish one way',
+      kind: 'face',
+      tip: 'One way, floor pass with rows 2.49 mm apart',
+      edits: [
+        {
+          planOperationId: 'op1',
+          passes: [
+            { type: 'clear', params: { pattern: 'oneWay' } },
+            { type: 'floor', enabled: true, feeds: { overrides: { stepover: '2.49 mm' } } },
+          ],
+        },
+      ],
+    })
     // an own-tool pass's speed (ownerFindings' `passes.<type>.` field): that pass's feeds
     expect(
       findingFix({ ...spindle('op3'), field: 'passes.slope.spindleSpeed' }, [], 'mm')?.edits,
