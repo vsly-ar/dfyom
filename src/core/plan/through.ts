@@ -32,10 +32,11 @@ import {
   type TabsGone,
   type MaterialCover,
 } from '../geometry/through-depth'
-import { asCutRemovals, asCutTops } from './as-cut'
+import { asCutRemovals, asCutTops, asCutUnplaced } from './as-cut'
 import { regionStackFlag } from './flags'
 import type { LoadedPlan } from './plan'
 import type { ChamferRecesses } from './strategy'
+import type { EarlierCuts } from '../toolpath/requests/waste'
 import { tipRoomsOf, type TipRooms } from './tip-room'
 
 /** Tabs another setup cuts away, and the setups (indices) in which that lets them go. */
@@ -58,6 +59,10 @@ interface Derived {
   readonly recesses: ChamferRecesses
   /** DF886: the chamfers' tip rooms (`planTipRooms`). */
   readonly tipRooms: TipRooms
+  /** DF970: what earlier runs cut in another version (`planEarlierCuts`). */
+  readonly earlierCuts: EarlierCuts
+  /** DF998: the profiles cut after an operation (`planProfilesAfter`). */
+  readonly profilesAfter: (id: string) => readonly string[]
 }
 
 const memo = new WeakMap<LoadedPlan, Map<Region2dPort | undefined, Derived>>()
@@ -122,6 +127,8 @@ function derived(plan: LoadedPlan, port: Region2dPort | undefined, truth?: Truth
       waste: () => undefined,
       recesses: new Map(),
       tipRooms: new Map(),
+      earlierCuts: { cuts: [], unknown: true },
+      profilesAfter: () => [],
     }
     out = toGeometryInput(plan.part, plan.stock, port).mapOr(none, (input): Derived => {
       const wastes = new Map<Direction, FaceWaste | undefined>()
@@ -160,13 +167,13 @@ function derived(plan: LoadedPlan, port: Region2dPort | undefined, truth?: Truth
       )
       // DF971: what is already cut went before anything that is not, wherever its setup stands
       const cut = alreadyCutOperations(plan.dto.design.part)
+      const cutFirst = (a: { id: string }, b: { id: string }) =>
+        cut.has(a.id) &&
+        !cut.has(b.id) &&
+        setupOf.has(a.id) &&
+        setupOf.get(a.id) !== setupOf.get(b.id)
       const stayingBefore = beforeStaying(
-        (a, b) =>
-          before(a, b) ||
-          (cut.has(a.id) &&
-            !cut.has(b.id) &&
-            setupOf.has(a.id) &&
-            setupOf.get(a.id) !== setupOf.get(b.id)),
+        (a, b) => before(a, b) || cutFirst(a, b),
         (op) => op.kind === 'profile' && (op.skin === undefined || !cutSkins.has(op.id)),
         (a, b) => setupOf.has(a.id) && setupOf.has(b.id),
       )
@@ -184,6 +191,16 @@ function derived(plan: LoadedPlan, port: Region2dPort | undefined, truth?: Truth
         geometry: new Map(input.operations.map((o) => [o.id, o])),
         through,
         lifts,
+        earlierCuts: {
+          cuts: removals.map((r) => r.geometry),
+          unknown: asCutUnplaced(plan, removals),
+        },
+        profilesAfter: (id) =>
+          input.operations.flatMap((o) =>
+            o.kind === 'profile' && setupOf.has(id) && before({ id }, o) && !cutFirst(o, { id })
+              ? [o.id]
+              : [],
+          ),
         tabsGone: new Map(
           [...visible(tabsGone(ops, input.stock, port, through, lifts, stayingBefore, asCut))].map(
             ([id, g]) => {
@@ -299,6 +316,23 @@ export function planThroughDepths(
  */
 export function planTabLifts(plan: LoadedPlan, port?: Region2dPort): ReadonlyMap<string, number> {
   return derived(plan, port).lifts
+}
+
+/** DF970: what runs cut before of the plan's recut units, as their hidden as-cut removals. */
+export function planEarlierCuts(plan: LoadedPlan, port?: Region2dPort): EarlierCuts {
+  return derived(plan, port).earlierCuts
+}
+
+/**
+ * DF998: the profiles the plan cuts in a later setup than operation `id` (an already cut one went
+ * before whatever is not, DF971).
+ */
+export function planProfilesAfter(
+  plan: LoadedPlan,
+  id: string,
+  port?: Region2dPort,
+): readonly string[] {
+  return derived(plan, port).profilesAfter(id)
 }
 
 /**

@@ -642,6 +642,15 @@ export function SetupInspector({
                         }
                       : {}),
                   }
+                // DF984: the setup's default pass order, with fewer tool changes
+                if (w.code === 'plan.toolOrder' && !readOnly)
+                  return {
+                    ...item,
+                    fix: {
+                      label: planMessages.warnings.fixes.order,
+                      onApply: () => void update({ passOrder: 'byTool' }),
+                    },
+                  }
                 // DF832: the operator states that the module is off while this setup is milled
                 if (w.rule === 'moduleUnchecked' && w.severity === 'warning' && !readOnly)
                   return {

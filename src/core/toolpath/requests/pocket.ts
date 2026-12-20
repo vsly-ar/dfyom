@@ -139,7 +139,10 @@ function pocketOf(
         const after = input.restAfter
         const startZ = after === undefined ? 0 : deep.onZ
         const deepest = deep.onZ - deep.depth
+        // DF970: the floor pass goes `lift` deeper over the same region
+        const lowest = floorCut === undefined ? deepest : deepest - lift
         const partly = input.material?.partial !== undefined
+        const asked = openFaceOf(ctx.waste, stock, startZ, lowest, band, partly)
         const slotted =
           region2d !== undefined &&
           op.roughing !== true &&
@@ -155,7 +158,7 @@ function pocketOf(
                 w.finishAllowance,
                 stock,
                 region2d,
-                slotFrameOf(ctx.waste, stock, startZ, deepest, band, partly),
+                slotFrameOf(ctx.waste, asked),
               )
             : undefined
         const slots = slotted === undefined || slotted.slots.length === 0 ? undefined : slotted
@@ -184,7 +187,6 @@ function pocketOf(
         // The waste stands at the stock face: a pocket on a floor (a faced top) opened into it is
         // cut from the stock face (`lifted`; its levels over the floor cut air), not with rest
         // machining (its floor depth is the pocket's own)
-        const asked = openFaceOf(ctx.waste, stock, startZ, deepest, band, partly)
         const opened =
           region2d === undefined ? asked : openFaceFor(region2d, placed.region, asked, stock)
         const face = opened.face

@@ -26,22 +26,29 @@ import {
   rectangleWallCorner,
   type FaceRect,
 } from '../geometry/open-sides'
-import { pocketRegion } from '../geometry/outline'
+import { pocketRegion, shapeOutline } from '../geometry/outline'
 import { slotSplit, type SlotFrame } from '../geometry/slots'
 import {
+  facingOpening,
   frameWaste,
   keptFromOthers,
   openFaceFor,
   openFaceOf,
   othersNear,
   slotFrameOf,
+  type FacingClosed,
   type FrameWaste,
 } from '../toolpath/requests/waste'
-import { recutAsCut } from './as-cut'
 import { roughingIdOf } from '../design/operation'
 import { operationFrames, type LoadedPlan } from './plan'
 import type { ResolvedStrategy } from './strategy'
-import { planGeometry, planMaterialBands, planThroughDepths } from './through'
+import {
+  planEarlierCuts,
+  planGeometry,
+  planMaterialBands,
+  planProfilesAfter,
+  planThroughDepths,
+} from './through'
 
 type Pocket = Extract<OperationGeometry, { kind: 'pocket' }>
 
@@ -61,6 +68,68 @@ export interface PocketOpening {
   readonly slotRule: boolean
 }
 
+/** The part frame and the waste beside it on operation `g`'s face, as its toolpath reads them. */
+function planFrameWaste(
+  plan: LoadedPlan,
+  g: OperationGeometry,
+  port: Region2dPort | undefined,
+): { frame: FaceRect; stock: StockGeometry; waste: FrameWaste | undefined } | undefined {
+  const frames = operationFrames(plan, g.id)
+  if (frames.frame === undefined) return undefined
+  const direction = g.direction ?? '+z'
+  const frame = partFace(frames.frame, plan.stock, direction)
+  if (frame === undefined) return undefined
+  const whole: StockGeometry = {
+    length: plan.stock.length.canonical,
+    width: plan.stock.width.canonical,
+    thickness: plan.stock.thickness.canonical,
+  }
+  const waste = frameWaste(
+    frame,
+    direction,
+    planGeometry(plan, port).values(),
+    whole,
+    frames.others.flatMap((f) => {
+      const r = partFace(f, plan.stock, direction)
+      return r === undefined ? [] : [r]
+    }),
+    port,
+    planEarlierCuts(plan, port),
+  )
+  return { frame, stock: localStock(direction, whole), waste }
+}
+
+/**
+ * DF998: why the plan's facing `id` stops at its part frame (`facingOpening`, the toolpath's rule);
+ * undefined where it runs past it, or has no side there over standing waste.
+ */
+export function planFacingClosed(
+  plan: LoadedPlan,
+  id: string,
+  port: Region2dPort,
+): FacingClosed | undefined {
+  const g = planGeometry(plan, port).get(id)
+  if (g?.kind !== 'facing' || g.plane !== undefined || g.region === undefined) return undefined
+  if (g.slope !== undefined) return undefined
+  const on = planFrameWaste(plan, g, port)
+  const outline = shapeOutline(g.region)
+  if (on === undefined || outline.kind !== 'region') return undefined
+  const band = planMaterialBands(plan, port).get(id)
+  const after = planProfilesAfter(plan, id, port)
+  const { closed } = facingOpening(port, outline.region, on.waste, on.stock, -g.depth, band, after)
+  if (closed === undefined) return undefined
+  const frame = faceRectangle(on.frame)
+  const past = port
+    .intersect(outline.region, frame)
+    .andThen((own) => port.offset(own, -SIDE))
+    .andThen((r) => port.difference(r, frame))
+    .andThen((r) => port.intersect(r, faceRectangle(on.stock)))
+  return past.mapOr(false, (r) => regionArea(r) > SIDE * SIDE) ? closed : undefined
+}
+
+/** How far (mm) a region is grown to see whether it lies on a side of the part frame. */
+const SIDE = 0.01
+
 /**
  * How the plan's toolpath opens pocket `id`; undefined when its face has no part frame (a side
  * face, a plane, no frame), or without its geometry.
@@ -71,43 +140,23 @@ export function planPocketOpening(
   strategy: ResolvedStrategy,
   port: Region2dPort | undefined,
 ): PocketOpening | undefined {
-  const frames = operationFrames(plan, id)
-  if (frames.frame === undefined) return undefined
-  const all = planGeometry(plan, port)
-  const g = all.get(id)
+  const g = planGeometry(plan, port).get(id)
   if (g?.kind !== 'pocket' || g.plane !== undefined) return undefined
-  const direction = g.direction ?? '+z'
-  const frame = partFace(frames.frame, plan.stock, direction)
-  if (frame === undefined) return undefined
-  const whole: StockGeometry = {
-    length: plan.stock.length.canonical,
-    width: plan.stock.width.canonical,
-    thickness: plan.stock.thickness.canonical,
-  }
-  const stock = localStock(direction, whole)
-  const waste = frameWaste(
-    frame,
-    direction,
-    all.values(),
-    whole,
-    frames.others.flatMap((f) => {
-      const r = partFace(f, plan.stock, direction)
-      return r === undefined ? [] : [r]
-    }),
-    Object.keys(recutAsCut(plan.dto.design.part)).length > 0,
-  )
-  // the floor the toolpath's rule reads (`requests/pocket.ts`)
+  const on = planFrameWaste(plan, g, port)
+  if (on === undefined) return undefined
+  const { frame, stock, waste } = on
+  // the true floor, as the toolpath's rule reads it (`requests/pocket.ts`)
   const through = planThroughDepths(plan, port).get(id)
   const floor = through === undefined ? g.onZ - pocketRegion(g).depth : -through
-  const deepest =
+  const lowest =
     strategy.kind !== 'pocket'
       ? floor
       : g.through === true
         ? floor - (strategy.breakthrough ?? 0)
-        : floor + (strategy.floorAllowance ?? 0)
+        : floor
   const band = planMaterialBands(plan, port).get(id)
   const partly = band?.partial !== undefined
-  const cut = [stock, roughedBefore(plan, id) ? g.onZ : 0, deepest, band, partly] as const
+  const cut = [stock, roughedBefore(plan, id) ? g.onZ : 0, lowest, band, partly] as const
   const asked = openFaceOf(waste, ...cut)
   const opened =
     port === undefined ? asked : openFaceFor(port, pocketRegion(g).region, asked, stock)
@@ -117,7 +166,7 @@ export function planPocketOpening(
     frame,
     sides: opened.face,
     waste: opened.waste ? waste : undefined,
-    slots: slotFrameOf(waste, ...cut),
+    slots: slotFrameOf(waste, asked),
     slotRule: !partly,
   }
 }

@@ -16,7 +16,7 @@ import { faceAxisOf } from '../wcs'
 import { floorCutting, milling, single, type RequestContext } from './context'
 import { shapeOutline } from '../../geometry/outline'
 import type { FaceRect } from '../../geometry/open-sides'
-import { keptFromOthers, openFaceFor, openFaceOf, othersNear, wasteBand } from './waste'
+import { facingOpening, keptFromOthers, othersNear, wasteBand } from './waste'
 import { floorOf, paramsOf } from './params'
 import { flatAgainstTruth, slopedOf, slopeRoughRequest } from './slope'
 
@@ -66,6 +66,7 @@ function flatFacing(
     pass,
     passes,
     floor === undefined ? face : { ...face, depth: face.depth - lift },
+    -face.depth,
   )
   if (floor === undefined || main.isErr()) return main
   const top = Math.min(ctx.band.top ?? Infinity, -face.depth + lift)
@@ -114,20 +115,31 @@ function facingOf(
   pass: PassOfType<'clear'>,
   passes: readonly DerivedPass[],
   operation: FacingOperation,
+  /** The face's z: with a floor pass that pass's (DF970). */
+  lowest: number,
 ): AppResult<GeneratorRequest> {
   const { input, region2d, stock, wcs, turned, tool, base, machine } = ctx
   // PF3: a region facing on a framed part's top or bottom (a whole-face facing faces the frame,
   // workpiece.ts) runs its overshoot past the frame into the waste, which stands at the stock face
-  const asked = openFaceOf(ctx.waste, stock, 0, -operation.depth, ctx.band, false)
   const outline = operation.region === undefined ? undefined : shapeOutline(operation.region)
   const opened: { readonly face: FaceRect; readonly waste: boolean } =
     region2d === undefined || outline?.kind !== 'region'
       ? { face: stock, waste: false }
-      : openFaceFor(region2d, outline.region, asked, stock)
+      : facingOpening(
+          region2d,
+          outline.region,
+          ctx.waste,
+          stock,
+          lowest,
+          ctx.band,
+          input.cutAfter ?? [],
+        )
   const part =
     opened.waste && opened.face.at !== undefined
       ? { at: opened.face.at, length: opened.face.length, width: opened.face.width }
       : undefined
+  // DF998: closed at the part frame, its overshoot cuts nothing past the waste beside the part
+  const framedClosed = ctx.waste !== undefined && part === undefined
   const material =
     part === undefined
       ? ctx.material
@@ -156,7 +168,7 @@ function facingOf(
             ? undefined
             : operation.region === undefined
               ? Ok(facingRegion(stock.length, stock.width, s.overshoot))
-              : regionFacingArea(region2d, operation.region, stock, s.overshoot, part)
+              : regionFacingArea(region2d, operation.region, stock, s.overshoot, part, framedClosed)
         if (area?.isErr()) return Err(area.unwrapErr())
         // DF256: around workholding the pocket keeps its centre in the window (its edge R past)
         const clipped =
@@ -217,6 +229,7 @@ function facingOf(
               ...material,
               ...(travel === undefined ? {} : { travel }),
               ...(part === undefined ? {} : { part }),
+              ...(framedClosed ? { framedClosed } : {}),
               cutting: c,
               operation,
               strategy: {

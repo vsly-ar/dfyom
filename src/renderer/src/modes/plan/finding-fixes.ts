@@ -7,6 +7,7 @@
 //   that speed, locked, so the roughing feed follows it and keeps its chip load;
 // - `plan.check` `slopeSteps`: a slope finish (its automatic tool, `plan.operation.update`);
 // - `plan.roughSuggestion` (FR3): the suggested roughing pass with its library tool;
+// - `plan.toolOrder` (DF984): the setup's default pass order, with fewer tool changes;
 // - `plan.check` `cutIntoMaterial` of a slope finish with `fixMargin`, `fixSides` (DF891 PM2):
 //   **Add margin**, the slope pass's margin and sides.
 // A group's fix sends one command per operation as one gesture (one undo step).
@@ -36,11 +37,13 @@ export type FindingEdit =
       readonly passType?: string
     }
   | { readonly planOperationId: string; readonly passes: readonly PassArg[] }
+  // DF984: a setup's default pass order
+  | { readonly setupId: string; readonly passOrder: 'byTool' }
 
 export interface FindingFix {
   readonly label: string
   /** The kind of fix: a group's members share one fix only when their kinds match. */
-  readonly kind: 'spindle' | 'feed' | 'slope' | 'rough' | 'margin'
+  readonly kind: 'spindle' | 'feed' | 'slope' | 'rough' | 'margin' | 'order'
   readonly edits: readonly FindingEdit[]
   /** DF891: what the fix sets, as its tooltip ("2.5 mm at Front"). */
   readonly tip?: string
@@ -55,8 +58,13 @@ export function findingFix(
   units: UnitSystem,
 ): FindingFix | undefined {
   const id = w.planOperationId
-  if (id === undefined) return undefined
   const p = w.params as Readonly<Record<string, unknown>>
+  if (w.code === 'plan.toolOrder') {
+    const setupId = p['setupId']
+    if (typeof setupId !== 'string') return undefined
+    return { label: f.order, kind: 'order', edits: [{ setupId, passOrder: 'byTool' }] }
+  }
+  if (id === undefined) return undefined
   if (w.code === 'plan.machine' && w.rule === 'spindleRange') {
     const value = p['spindleSpeed']
     const min = p['min']
@@ -170,7 +178,7 @@ export function groupFix(fixes: readonly (FindingFix | undefined)[]): FindingFix
   const edits = fixes
     .flatMap((x) => x!.edits)
     .filter((e) => {
-      const key = `${e.planOperationId}:${JSON.stringify(e)}`
+      const key = JSON.stringify(e)
       if (seen.has(key)) return false
       seen.add(key)
       return true
@@ -199,7 +207,9 @@ export function fixForAll(
     .filter((x): x is FindingFix => x?.kind === own.kind && x.label === own.label)
   const fix = groupFix(fixes)
   if (fix === undefined) return undefined
-  const operations = new Set(fix.edits.map((e) => e.planOperationId)).size
+  const operations = new Set(
+    fix.edits.flatMap((e) => ('planOperationId' in e ? [e.planOperationId] : [])),
+  ).size
   return operations < 2 ? undefined : { fix, operations }
 }
 
