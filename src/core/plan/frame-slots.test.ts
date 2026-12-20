@@ -44,10 +44,12 @@ interface Case {
   readonly through?: boolean
   /** A rectangle instead of a named shape. */
   readonly plain?: boolean
+  /** Its corner radius. */
+  readonly radius?: string
 }
 
-/** The slot's toolpath and what is left of the stock after the whole plan. */
-async function cut(c: Case) {
+/** The plan of the case's part, its slot's design operation and its warnings. */
+async function planned(c: Case) {
   const svc = {
     region2d,
     toolpaths: createToolpathCache(),
@@ -64,7 +66,7 @@ async function cut(c: Case) {
   const [y0, y1] = c.y ?? [8, 52]
   const at = framed ? [FRAME.x0, FRAME.y0] : [0, 0]
   const center = [String(50 - at[0]!), String((y0 + y1) / 2 - at[1]!)]
-  const size = { length: c.width ?? '6', width: String(y1 - y0), cornerRadius: '0' }
+  const size = { length: c.width ?? '6', width: String(y1 - y0), cornerRadius: c.radius ?? '0' }
   let shape: object = { kind: 'rectangle', center, ...size }
   if (c.plain !== true) {
     const { shapeId } = (await s.run('design.shape.add', {
@@ -84,11 +86,20 @@ async function cut(c: Case) {
   await s.run('project.apply', {})
   const planId = await s.create({ machineLibraryItemId: s.machineId })
   await c.onPlan?.(s, planId)
+  const { warnings } = s.query('plan.warning.list', { planId }) as { warnings: PlanWarning[] }
+  const planOperationId = loadPlan(s.d.doc, planId, 'test')
+    .unwrap()
+    .operations.find((o) => o.designOperationIds.includes(operationId))!.id
+  const own = warnings.filter((w) => w.planOperationId === planOperationId)
+  return { s, planId, operationId, y: [y0, y1] as const, own }
+}
+
+/** The slot's toolpath and what is left of the stock after the whole plan. */
+async function cut(c: Case) {
+  const { s, planId, operationId, y, own: findings } = await planned(c)
   const { jobId } = expectOk(await s.d.dispatch('plan.toolpath.generate', { planId }, ui))
     .value as { jobId: string }
   const gen = expectOk(await s.d.job(jobId).unwrap().result) as { operations: object[] }
-  const warnings = (s.query('plan.warning.list', { planId }) as { warnings: PlanWarning[] })
-    .warnings
   expect(gen.operations.filter((o) => (o as { status: string }).status !== 'generated')).toEqual([])
   const loaded = loadPlan(s.d.doc, planId, 'test').unwrap()
   const of = loaded.operations.find((o) => o.designOperationIds.includes(operationId))!
@@ -107,7 +118,7 @@ async function cut(c: Case) {
   expect(tool.diameter).toBe(6)
   const map = new Heightmap(100, 60, CELL)
   map.sweep(tool, toolpath, 0.05)
-  return { s, planId, toolpath, tool, map, before, y: [y0, y1] as const, warnings }
+  return { s, planId, toolpath, tool, map, before, y, findings }
 }
 
 type Cut = Awaited<ReturnType<typeof cut>>
@@ -182,7 +193,12 @@ function expectOpen(c: Cut, floor: number) {
   expect(m.lo).toBeLessThan(FRAME.y0 - 3)
   expect(m.hi).toBeGreaterThan(FRAME.y1 + 3)
   expect(intoMaterial(c)).toEqual([])
+  expect(atFrame(c)).toEqual([])
 }
+
+/** DF942: the areas (mm²) the plan reports as left at the part frame. */
+const atFrame = (c: Pick<Cut, 'findings'>): number[] =>
+  c.findings.filter((w) => w.rule === 'restAtFrame').map((w) => w.params['area'] as number)
 
 /** The cut stays within the slot's own ends. */
 function expectClosed(c: Cut) {
@@ -246,6 +262,8 @@ describe('DF943: slot ends on the part frame', () => {
     const c = await cut({ before: outline(TABS), depth: '18' })
     expectClosed(c)
     expect(measure(c, -18).left).toBeCloseTo(CORNERS, 0)
+    // DF942: and the plan reports each end's
+    expect(atFrame(c)).toEqual([expect.closeTo(CORNERS / 2, 3), expect.closeTo(CORNERS / 2, 3)])
   })
 
   it('tabs lifted by a cut from the bottom, whatever the setup order', async () => {
@@ -317,11 +335,84 @@ describe('DF943: slot ends on the part frame', () => {
     // a gap narrower than R: the end at y 8 stays (the design's own cut), the far end opens
     expect(measure(tight, -3).lo).toBeGreaterThanOrEqual(8 - CELL)
     expect(measure(tight, -3).hi).toBeGreaterThan(FRAME.y1 + 3)
+    expect(atFrame(near)).toEqual([])
+    expect(atFrame(tight)).toEqual([expect.closeTo(CORNERS / 2, 3)])
   })
 
   it('without a frame the slot keeps its closed ends', async () => {
     const c = await cut({ framed: false })
     expect(measure(c, -3).lo).toBeGreaterThanOrEqual(8 - CELL)
     expect(measure(c, -3).hi).toBeLessThanOrEqual(52 + CELL)
+  })
+})
+
+describe("DF942: the plan's corner check and rest finding by the toolpath's rule", () => {
+  /** A pocket 20 wide over the frame's lower side (stock y from `y0`), corners below R. */
+  const wide = { plain: true, width: '20', radius: '1' } as const
+  const corner = async (c: Case) =>
+    (await planned(c)).own
+      .filter((w) => w.code === 'plan.check' && w.rule === 'cornerRadius')
+      .map((w) => w.severity)
+
+  it('a rectangle across the frame: no corner above the tabs, an error down to them', async () => {
+    const y = [8, 52] as const
+    expect(await corner({ ...wide, y })).toEqual([])
+    expect(await corner({ ...wide, y, before: outline(TABS) })).toEqual([])
+    expect(await corner({ ...wide, y, before: outline(TABS), depth: '18' })).toEqual(['error'])
+    // its corners 5 mm past the frame leave nothing in the part, closed or not
+    expect(await corner({ ...wide, y: [5, 55], before: outline(TABS), depth: '18' })).toEqual([])
+    // an end inside the part is a wall either way
+    expect(await corner({ ...wide, y: [8, 40] })).toEqual(['error'])
+  })
+
+  it('a partly cleared region, and a part held from its other face', async () => {
+    const before = (s: Setup) =>
+      s.run('design.pocket.add', {
+        partId: s.partId,
+        shape: {
+          kind: 'rectangle',
+          center: ['30', '20'],
+          length: '14',
+          width: '14',
+          cornerRadius: '4',
+        },
+        depth: '2',
+      })
+    expect(await corner({ ...wide, y: [8, 52], before, depth: '6' })).toEqual(['error'])
+    const other = outline({ ...TABS, on: 'stock.bottom' })
+    expect(await corner({ ...wide, y: [8, 52], before: other })).toEqual(['error'])
+  })
+
+  it("another part's frame near the open side", async () => {
+    const lid = (gap: number) => (s: Setup) =>
+      s.run('design.part.add', {
+        name: 'Lid',
+        onStockOf: s.partId,
+        frame: { size: ['60', String(10 - gap)], at: ['20', '0'] },
+      })
+    expect(await corner({ ...wide, y: [9, 51], before: lid(6) })).toEqual([])
+    expect(await corner({ ...wide, y: [9, 51], before: lid(2) })).toEqual(['error'])
+  })
+
+  it('a named pocket: reported at the frame exactly where the cut leaves material', async () => {
+    const lid = (gap: number) => (s: Setup) =>
+      s.run('design.part.add', {
+        name: 'Lid',
+        onStockOf: s.partId,
+        frame: { size: ['60', String(10 - gap)], at: ['20', '0'] },
+      })
+    for (const gap of [1, 2, 4, 6]) {
+      const c = await cut({ width: '20', y: [10, 50], before: lid(gap) })
+      let left = 0
+      for (let j = 0; j < c.map.ny; j++)
+        for (let i = 0; i < c.map.nx; i++) {
+          const [x, y] = c.map.center(i, j)
+          if (Math.abs(x - 50) > 10 || Math.abs(y - 30) > 20) continue
+          if (c.map.z[j * c.map.nx + i]! > -3 + 1e-6) left += CELL * CELL
+        }
+      const told = atFrame(c).reduce((a, b) => a + b, 0)
+      expect({ gap, told: told > 0 }).toEqual({ gap, told: left > 0.05 })
+      expect(Math.abs(told - left)).toBeLessThan(0.6)
+    }
   })
 })
