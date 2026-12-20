@@ -247,7 +247,7 @@ export function toGeneratorInputs(
   if (clip === undefined) return requestOf(input, region2d)
   // tiling (docs/modes/tiling.md): the whole operation, clipped to the tile in the worker
   const { tileClip: _clip, ...rest } = input
-  return requestOf(rest, region2d).map((r) => ({ ...r, tile: clip }))
+  return requestOf({ ...rest, tiled: true }, region2d).map((r) => ({ ...r, tile: clip }))
 }
 
 /**

@@ -11,6 +11,7 @@
  */
 import { z } from 'zod'
 import { Err, fail, Ok, type AppResult } from '../../shared/result'
+import type { Region } from '../geometry/2d/model'
 import type { Region2dPort } from '../geometry/2d/port'
 import { noSteps, type Steps } from '../workers/steps'
 import { generateChamfer } from './chamfer'
@@ -35,6 +36,7 @@ import type {
 import { generatePocket } from './pocket'
 import { generateProfile } from './profile'
 import { generateRegionPocket, type RegionPocketInput } from './region-pocket'
+import { afterSide, generateSideClearing, type SideClearingResult } from './side-clearing'
 import { generateRegionProfile, type RegionProfileInput } from './region-profile'
 import {
   ChamferInputSchema,
@@ -537,12 +539,20 @@ function generateFaceFrame(
         // a partly cleared pocket (DF61 follow-up): the uncovered part above the cleared level,
         // then the whole region below it, as one toolpath
         const parts: { tp: Toolpath; input: number }[] = []
+        // SE-c: where the walls' ring after side passes must cut (they cut their level whole)
+        let keep: Region | undefined
         for (const [i, input] of request.inputs.entries()) {
           // DF280 slice 2: an input over air only cuts nothing
           if (input.operation.air === true) continue
-          const tp = generateRegionPocket(input, port, steps)
-          if (tp.isErr()) return tp
-          parts.push({ tp: tp.unwrap(), input: i })
+          const after = afterSide(input, keep, port)
+          if (after.isErr()) return Err(after.unwrapErr())
+          const made: AppResult<SideClearingResult> =
+            input.operation.side === undefined
+              ? generateRegionPocket(after.unwrap(), port, steps).map((tp) => ({ toolpaths: [tp] }))
+              : generateSideClearing(input, input.operation.side, port, steps)
+          if (made.isErr()) return Err(made.unwrapErr())
+          for (const tp of made.unwrap().toolpaths) parts.push({ tp, input: i })
+          keep = made.unwrap().keep
         }
         return Ok(
           parts.length === 0

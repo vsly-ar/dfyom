@@ -286,6 +286,8 @@ export interface PlanOperationInput {
    * toolpath is clipped to it (docs/modes/tiling.md#ownership-and-clipping).
    */
   readonly tileClip?: TileClip
+  /** SE-c: cut tile by tile (`toGeneratorInputs` sets it): no side passes, whose returns a clip cuts. */
+  readonly tiled?: true
   /**
    * Already cut (DF135, its design operations are marked in Design, docs/modes/cut-state.md):
    * generated (later operations and the links read its removal) but left out of the program.

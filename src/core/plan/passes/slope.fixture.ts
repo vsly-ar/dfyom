@@ -114,9 +114,10 @@ export async function sloped(
   /**
    * Every plan operation's toolpath in machining order, as `ensureToolpath` makes them: slice 2
    * gives an operation that reads it (`readsSlopeTruth`) the truth after the ones before
-   * (`slopeTruth`); `truth: false` generates each from the claims alone (slice 1).
+   * (`slopeTruth`); `truth: false` generates each from the claims alone (slice 1). `change`: each
+   * input as it is generated (`tiled`: without side passes, SE-c).
    */
-  const chain = (truth: boolean) => {
+  const chain = (truth: boolean, change: object = {}) => {
     const all = expectOk(planOperationInputs(s.d.doc, planId, undefined, port))
     const stock = { length: 80, width: 50, thickness: 20 }
     const done: UpstreamEntry[] = []
@@ -131,7 +132,10 @@ export async function sloped(
           ? slopeTruth(input.setup, stock, done)
           : undefined
       const req = expectOk(
-        toGeneratorInputs(t === undefined ? input : { ...input, slopeTruth: t }, port),
+        toGeneratorInputs(
+          { ...input, ...(t === undefined ? {} : { slopeTruth: t }), ...change },
+          port,
+        ),
       ) as GeneratorRequest & { readonly inputs: readonly { tool: ToolpathTool }[] }
       const tp = expectOk(generateRequest(req as never, undefined, () => Ok(port)))
       done.push({ input, toolpath: tp })

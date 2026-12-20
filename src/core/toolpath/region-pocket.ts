@@ -171,12 +171,38 @@ export interface RegionPocketOperation {
    * Doc: docs/modes/plan-v0.3.md#across-an-earlier-cut-df995
    */
   readonly across?: AcrossCut | undefined
+  /**
+   * SE-c: a sloped floor's level open at the stock's edge (with `roughing`): cleared by side
+   * passes from there (`side-clearing.ts`); a piece they cannot cut whole is cleared as this
+   * input says without it. Absent: as before.
+   * Doc: docs/plans/proposal-side-entry.md#se-c-implementation-notes
+   */
+  readonly side?: SideClearing | undefined
+  /**
+   * SE-c: the walls' ring after the input before it, a level cleared by side passes. When they
+   * cut it whole, the ring is cut only in its runs whose tool reaches what they leave (the
+   * clearing's `keep`, as `finishKeep`): not through what they cut. Absent: as before.
+   * Doc: docs/plans/proposal-side-entry.md#se-c-implementation-notes
+   */
+  readonly afterSide?: true | undefined
 }
 
 /** DF995: the gap an earlier cut left between the pieces of a pocket's rest (face frame). */
 export interface AcrossCut {
   readonly claim: Region
   readonly cleared?: Region | undefined
+}
+
+/** SE-c: what a level cleared by side passes needs besides the region to clear. */
+export interface SideClearing {
+  /** The level's whole region: what of the stock face lies outside it stands. */
+  readonly region: Region
+  /** Where material stands above the level (an upper bound); absent: everywhere. */
+  readonly present?: Region | undefined
+  /** Workholding with its margin: never entered nor crossed at the level. */
+  readonly blocked?: Region | undefined
+  /** No walls pass follows: what the clearing leaves in the corners stays. */
+  readonly last?: true | undefined
 }
 
 /**

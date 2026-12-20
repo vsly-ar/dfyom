@@ -11,9 +11,10 @@ import { hole, rect } from '../geometry/2d/testing/fixtures'
 import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
 import { faceRectangle } from '../geometry/open-sides'
 import type { Vec2 } from '../geometry/model'
-import { BESIDE_MARGIN } from './beside-stock'
+import type { Vec3 } from './model'
 import { flattenLoop, loadAngle, MIN_CUTTING_RADIUS } from './region-adaptive'
-import { generateSidePasses, SIDE_CORNER_DEG, type SidePassInput } from './side-passes'
+import { PAD_SHARE } from './region-open-entry'
+import { generateSidePasses, linkMost, SIDE_CORNER_DEG, type SidePassInput } from './side-passes'
 import { rapidsBesideStock } from './testing/beside-stock-oracle'
 import { CLAMP_TOP, clampInput, clampRest } from './testing/clamp-slope'
 import { measureEngagement, rasterMaterial } from './testing/engagement'
@@ -70,15 +71,45 @@ function prove(input: SidePassInput) {
   // no rapid through or beside standing stock
   expect(e.rapidsInMaterial).toBe(0)
   expect(rapidsBesideStock(tp, R, [stock.length, stock.width])).toEqual([])
-  // every descent is in the air, the whole tool 1 mm past the edge
+  // past the edge the room is not known to be free: below the retract height no rapid but straight
+  // up, or straight down where a fed move has had the tool, that deep. Every way down is in the
+  // air, no nearer the edge than the other entries from there
   const moves = tp.passes.flatMap((p) => p.moves)
+  const fed: Vec3[] = []
+  let returns = 0
+  let overs = 0
   moves.forEach((m, i) => {
-    if (m.kind === 'drill' || i === 0) return
-    const from = moves[i - 1]!
-    if (from.kind === 'drill' || m.to[2] >= from.to[2] - 1e-9) return
+    if (m.kind === 'drill') return
+    const before = moves[i - 1]
+    const from = before === undefined || before.kind === 'drill' ? undefined : before.to
+    if (m.kind !== 'rapid') fed.push(m.to)
+    if (from === undefined) return
+    const still = Math.hypot(m.to[0] - from[0], m.to[1] - from[1]) < 1e-6
+    // from a way down to the start: short, all of it the plunge's own room but a sliver
+    const prev = moves[i - 2]
+    const down = prev !== undefined && prev.kind !== 'drill' && prev.to[2] > from[2] + 1e-6
+    if (m.kind === 'line' && m.role === 'link' && down && m.to[2] === from[2] && !still) {
+      expect(Math.hypot(m.to[0] - from[0], m.to[1] - from[1])).toBeLessThanOrEqual(
+        linkMost(R) + 1e-6,
+      )
+      overs++
+    }
+    if (m.kind === 'rapid' && Math.min(m.to[2], from[2]) < input.heights.retractHeight - 1e-6) {
+      expect(still).toBe(true)
+      if (m.to[2] < from[2]) {
+        returns++
+        const been = fed.some(
+          (p) => Math.hypot(p[0] - m.to[0], p[1] - m.to[1]) < 1e-6 && p[2] < m.to[2] + 1e-6,
+        )
+        expect(been).toBe(true)
+      }
+    }
+    if (m.to[2] >= from[2] - 1e-9) return
     const [x, y] = m.to
-    const out2 = Math.hypot(Math.max(-x, x - stock.length, 0), Math.max(-y, y - stock.width, 0))
-    expect(out2).toBeGreaterThanOrEqual(R + BESIDE_MARGIN - 1e-6)
+    const past = Math.hypot(Math.max(-x, x - stock.length, 0), Math.max(-y, y - stock.width, 0))
+    expect(past).toBeGreaterThanOrEqual(
+      R + PAD_SHARE * input.tool.diameter + strategy.allowance - 1e-6,
+    )
   })
   // the engagement: the load's, in corners up to the named allowance; links and leads in the air
   const cuts = e.moves.filter((m) => m.role === 'cut')
@@ -124,7 +155,7 @@ function prove(input: SidePassInput) {
   }
   expect(gouged).toBe(0)
   expect(uncut * CELL * CELL).toBeLessThan(0.05)
-  return { out, e, h, at, cuts, limit: loadAngle(cutting.stepover, R) }
+  return { out, e, h, at, cuts, returns, overs, limit: loadAngle(cutting.stepover, R) }
 }
 
 const strip = (over: {
@@ -165,12 +196,24 @@ describe('side passes', () => {
       if (x > 0 && y > 0 && z < Math.min(CLAMP_TOP, clampRest(y - CELL)) - 1e-4) below++
     })
     expect(below).toBe(0)
-    // one descent a level, all in front of the part's open side
-    const down = r.out.toolpath.passes
-      .flatMap((p) => p.moves)
-      .filter((m) => m.kind !== 'drill' && m.role === 'plunge')
-    expect(down).toHaveLength(4)
-    for (const m of down) if (m.kind !== 'drill') expect(m.to[1]).toBeLessThanOrEqual(-4.11 + 1e-6)
+    // every plunge in front of the part's open side; the returns between lift. Fed down from the
+    // retract height on the first level alone: deeper ones come down where it has been
+    const moves = r.out.toolpath.passes.flatMap((p) => p.moves)
+    const down = moves.flatMap((m, i) => {
+      const from = moves[i - 1]
+      return m.kind === 'drill' ||
+        from === undefined ||
+        from.kind === 'drill' ||
+        m.role !== 'plunge'
+        ? []
+        : [{ to: m.to, from: from.to[2] }]
+    })
+    for (const m of down) expect(m.to[1]).toBeLessThanOrEqual(-3.43)
+    const fresh = down.filter((m) => m.from >= clampInput.heights.retractHeight - 1e-6)
+    expect(fresh.length).toBeGreaterThan(0)
+    for (const m of fresh) expect(m.to[2]).toBe(-2.1)
+    expect(r.returns).toBeGreaterThan(20)
+    expect(r.overs).toBeGreaterThan(20)
     // over the load in corners alone: a small share of the cut
     const { deg, move, count } = r.e.samples
     let over = 0
