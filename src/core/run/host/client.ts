@@ -427,10 +427,6 @@ export function stoppedSection(
   return at
 }
 
-/**
- * The programmed F and S of the last acknowledged line (DF85): what the override scales next.
- * Absent before the first line.
- */
 /** DF978: a tool change as the host gets it: no tool identity, its place as the run starts. */
 function hostToolChange(
   c: NonNullable<SenderProgram['toolChanges']>[number],
@@ -444,6 +440,10 @@ function hostToolChange(
   }
 }
 
+/**
+ * The programmed F and S of the last acknowledged line (DF85): what the override scales next.
+ * Absent before the first line.
+ */
 function programmedAt(job: Job, line: number): { programmed?: ProgrammedRates } {
   const i = Math.min(line - 1, job.rates.feed.length) - 1
   if (i < 0) return {}
