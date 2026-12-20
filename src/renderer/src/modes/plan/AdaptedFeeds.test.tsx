@@ -62,6 +62,23 @@ describe('AdaptedFeeds', () => {
     )
   })
 
+  it('DF993: a speed held up for the torque says the chips get thinner', async () => {
+    const { user } = renderUi(
+      <AdaptedFeeds
+        machine="3020"
+        fields={[
+          { field: 'spindleSpeed', from: 18000, to: 14650, reason: 'maxFeedRate', torque: true },
+        ]}
+        limits={{ ...limits, maxFeedXY: 500 }}
+        units="mm"
+      />,
+    )
+    await user.tab()
+    expect(screen.getByText('speed 18000 → 14650 rpm (X/Y max feed)')).toHaveAccessibleDescription(
+      /stays up for the spindle’s torque, so the chips get thinner/,
+    )
+  })
+
   it('has no axe violations', async () => {
     renderUi(<AdaptedFeeds machine="Shapeoko 4" fields={three} limits={limits} units="mm" />)
     await expectNoAxeViolations()

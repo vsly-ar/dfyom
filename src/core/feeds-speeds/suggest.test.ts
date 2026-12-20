@@ -726,20 +726,113 @@ describe('suggestCutting: engagement and chip thinning', () => {
       expect(value(run(capped(100)).spindleSpeed)).toBe(6200)
     })
 
-    it('a locked speed wins; the machine’s own limit, a plunge and an end mill keep the chip', () => {
+    it('a locked speed wins; a plunge and wood keep the chip', () => {
       expect(value(run(capped(500), { locked: { n: 7000 } }).spindleSpeed)).toBe(7000)
-      // the same limit as the machine's: DF56's rule
-      const own = free.map((m): MachineLimits => ({ ...m, maxFeedXY: 500 }))
-      expect(value(run(own).spindleSpeed)).toBe(6200)
       const plunge: Engagement = { kind: 'chamfer', depth: 3.175, plunge: { edgeDiameter: 3 } }
       expect(value(run(capped(500), { engagement: plunge }).spindleSpeed)).toBe(6200)
-      const mill = tool({ diameter: len('6.35'), fluteCount: num('3') })
-      expect(
-        value(run(capped(500), { tool: mill, engagement: { kind: 'slot' } }).spindleSpeed),
-      ).toBe(6200)
       // wood keeps the chip too (it burns, and its feed limit is the data's)
       const wood = run(capped(500), { materialClass: 'hardwood' })
       expect(value(wood.spindleSpeed)).toBe(6200)
+    })
+
+    // Doc: docs/architecture/feeds-speeds.md#the-speed-of-end-mills-and-locked-feeds-hardening-df993
+    describe('DF993: end mills in metal, a locked feed, the machine’s own limit', () => {
+      const mill = (D: string, z: string) => tool({ diameter: len(D), fluteCount: num(z) })
+      const slot = (t: CuttingInput['tool'], over: Partial<CuttingInput> = {}) =>
+        run(capped(500), { tool: t, engagement: { kind: 'slot' }, ...over })
+
+      it('half the top speed at the tool’s max feed, the chip above the least one', () => {
+        const s = slot(mill('6.31', '2'))
+        expect(value(s.spindleSpeed)).toBe(14_650) // was 8948
+        expect(value(s.feedRate)).toBe(500)
+        expect(s.display.unwrap().fz).toBeGreaterThan(0.0127)
+        expect(s.warnings.map((w) => [w.code, w.severity])).toEqual([['feeds.feedClamped', 'info']])
+      })
+
+      it('more flutes: only as fast as the 1/8" band’s least chip allows', () => {
+        const s = slot(mill('6.33', '3'))
+        expect(s.display.unwrap().fz).toBeCloseTo(0.0127, 9)
+        expect(value(s.spindleSpeed)).toBeCloseTo(500 / (3 * 0.0127), 6) // was 6200
+        expect(s.warnings.map((w) => w.code)).not.toContain('feeds.rubbing')
+        // a 1/8" tool is at its least chip already: hardly any speed to gain
+        const small = slot(mill('3.11', '4'))
+        expect(value(small.spindleSpeed)).toBeCloseTo(500 / (4 * 0.0127), 6) // was 8948
+        // steel's data speed is under the spindle's minimum: nothing to keep
+        const steel = slot(mill('6.31', '2'), { materialClass: 'steel' })
+        expect(value(steel.spindleSpeed)).toBe(6200)
+      })
+
+      it('the stepdown does not change, the spindle load falls', () => {
+        const t = mill('6.31', '2')
+        const s = slot(t)
+        const low = slot(t, { locked: { n: 8948 } })
+        expect(value(s.stepdown)).toBeCloseTo(value(low.stepdown), 9)
+        expect(s.display.unwrap().spindleLoad.unwrap()).toBeLessThan(
+          0.75 * low.display.unwrap().spindleLoad.unwrap(),
+        )
+      })
+
+      it('a locked feed: the speed follows it only down to the same floor', () => {
+        const one = mill('6.22', '1')
+        const lock = (vf: number, over: Partial<CuttingInput> = {}) =>
+          run(free, { tool: one, engagement: { kind: 'slot' }, locked: { vf }, ...over })
+        const s = lock(300)
+        expect(value(s.spindleSpeed)).toBe(14_650) // was 10,737
+        expect(s.warnings.map((w) => w.code)).toEqual([])
+        // above the floor the speed follows the feed as before, also past the data's speed
+        expect(value(lock(500).spindleSpeed)).toBeCloseTo(500 / 0.02794, 6)
+        // a slow feed never gets a chip under the least one
+        expect(lock(100).display.unwrap().fz).toBeCloseTo(0.0127, 9)
+        // a cone as well: the 90° V-bit locked at 500
+        expect(value(run(free, { locked: { vf: 500 } }).spindleSpeed)).toBe(14_650)
+        // both locked: the user's
+        expect(value(lock(300, { locked: { vf: 300, n: 7000 } }).spindleSpeed)).toBe(7000)
+        // wood follows the chip
+        expect(value(lock(300, { materialClass: 'hardwood' }).spindleSpeed)).toBe(6200)
+      })
+
+      it('the final-value check accepts the calculator’s own chip for a locked feed', () => {
+        const base: CuttingInput = {
+          tool: mill('6.22', '1'),
+          materialClass: 'aluminum',
+          engagement: { kind: 'slot' },
+          machine: free,
+        }
+        const codesAt = (locked: CuttingInput['locked']) =>
+          checkCutting({ ...base, ...(locked && { locked }) }, { n: 14_650, vf: 300, ap: 0.3 }).map(
+            (w) => w.code,
+          )
+        expect(codesAt({ vf: 300 })).toEqual([])
+        // entered without a lock, or with the speed locked too: judged by the data
+        expect(codesAt(undefined)).toEqual(['feeds.rubbing'])
+        expect(codesAt({ vf: 300, n: 14_650 })).toEqual(['feeds.rubbing'])
+      })
+
+      it('the machine’s own limit: the same speed, no finding (DF571)', () => {
+        const own = free.map((m): MachineLimits => ({ ...m, maxFeedXY: 500 }))
+        expect(value(run(own).spindleSpeed)).toBe(14_650)
+        const s = run(own, { tool: mill('6.31', '2'), engagement: { kind: 'slot' } })
+        expect(value(s.spindleSpeed)).toBe(14_650)
+        expect(s.warnings).toEqual([])
+      })
+
+      it('keepChip: the speed before the rule', () => {
+        const t = mill('6.31', '2')
+        expect(value(slot(t, { keepChip: true }).spindleSpeed)).toBeCloseTo(500 / (2 * 0.02794), 6)
+      })
+
+      it('the proven cuts run below their caps: unchanged', () => {
+        const at = (t: CuttingInput['tool'], m = free) =>
+          run(m, { tool: t, engagement: { kind: 'slot' } })
+        for (const m of [free, capped(500)]) {
+          const quarter = at(mill('6.22', '1'), m)
+          expect(value(quarter.spindleSpeed)).toBeCloseTo(15_598.2, 1)
+          expect(value(quarter.feedRate)).toBeCloseTo(435.81, 2)
+          const eighth = at(mill('3.1', '1'), m)
+          expect(value(eighth.spindleSpeed)).toBe(29_300)
+          expect(value(eighth.feedRate)).toBeCloseTo(409.32, 2)
+        }
+      })
     })
   })
 

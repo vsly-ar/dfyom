@@ -2581,6 +2581,7 @@ const AdaptedDTO = z
       'chipLoad',
       'stickout',
     ]),
+    torque: z.literal(true).optional().describe('Speed held up for torque: a thinner chip'),
   })
   .optional()
   .describe('Recommended preset adapted down to the plan machine')

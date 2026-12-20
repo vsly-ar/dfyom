@@ -188,15 +188,15 @@ A **locked** value is a fixed input: the calculator recommends every unlocked fi
 
 `CuttingInput` has `locked?: { n?, vf?, ap?, ae? }` (canonical numbers). `engagement` then carries only the kind and the strategy's `ae` (no `ap`); a locked stepdown is `locked.ap`, a locked facing stepover `locked.ae`. `plungeRate` is never an input (nothing depends on it), so it has no lock.
 
-| Locked        | Unlocked fields are recommended as                                                                                                                                                                                                                                                   |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| none          | As today: `n` from F1 or the chart, clamped; `vf` from F2, clamped (`n` lowered to keep `fz`); `ap` = `apSlot·D·apFactor`, reduced to fit the power; plunge F9.                                                                                                                      |
-| `n`           | `n` replaces F1/the chart and the rpm clamp (derivation step `locked`). `vf = n·z·fz_prog` (F2); above `maxFeedXY` it is clamped and `fz` drops (`n` stays): `feeds.feedClamped`, maybe `feeds.rubbing`. `ap` fits the power at this `n` (`Pavail` depends on `n`).                  |
-| `vf`          | `n = vf / (z·fz_prog)`: the data chip load is the anchor (router rows: replaces the chart `n`), clamped to `[minSpeed, maxSpeed]`; when clamped, `fz` follows from `vf`: `feeds.rubbing` below the data range, **`feeds.chipLoadHigh`** (new warning) above it. `ap` fits the power. |
-| `n` + `vf`    | Chip load is derived, `fz = vf / (n·z·k)`, with `feeds.rubbing` / `feeds.chipLoadHigh` outside the data range. `ap` fits the power.                                                                                                                                                  |
-| `ap`          | `n`, `vf` as for the other locks. Power exceeded: an unlocked `vf` is reduced to fit (`n` kept, `fz` drops, maybe `feeds.rubbing`); a locked `vf` only warns (`feeds.powerExceeded`). Replaces today's "given `ap` only warns".                                                      |
-| `ae` (facing) | The facing engagement uses it (F3, F6). Pocket and profile engage as a slot whatever the stepover, so their stepover has no lock.                                                                                                                                                    |
-| drilling      | `n` locked: `vf = fn·n` (F8), clamped to `maxFeedRate.z`. `vf` locked: `n = vf / fn`, clamped to the spindle range (then `fn` follows: `feeds.rubbing` / `feeds.chipLoadHigh`). `plungeRate = vf`.                                                                                   |
+| Locked        | Unlocked fields are recommended as                                                                                                                                                                                                                                                                                                                                                |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| none          | As today: `n` from F1 or the chart, clamped; `vf` from F2, clamped (`n` lowered to keep `fz`); `ap` = `apSlot·D·apFactor`, reduced to fit the power; plunge F9.                                                                                                                                                                                                                   |
+| `n`           | `n` replaces F1/the chart and the rpm clamp (derivation step `locked`). `vf = n·z·fz_prog` (F2); above `maxFeedXY` it is clamped and `fz` drops (`n` stays): `feeds.feedClamped`, maybe `feeds.rubbing`. `ap` fits the power at this `n` (`Pavail` depends on `n`).                                                                                                               |
+| `vf`          | `n = vf / (z·fz_prog)`: the data chip load is the anchor (router rows: replaces the chart `n`; metals: not below [DF993](#the-speed-of-end-mills-and-locked-feeds-hardening-df993)'s speed), clamped to `[minSpeed, maxSpeed]`; when clamped, `fz` follows from `vf`: `feeds.rubbing` below the data range, **`feeds.chipLoadHigh`** (new warning) above it. `ap` fits the power. |
+| `n` + `vf`    | Chip load is derived, `fz = vf / (n·z·k)`, with `feeds.rubbing` / `feeds.chipLoadHigh` outside the data range. `ap` fits the power.                                                                                                                                                                                                                                               |
+| `ap`          | `n`, `vf` as for the other locks. Power exceeded: an unlocked `vf` is reduced to fit (`n` kept, `fz` drops, maybe `feeds.rubbing`); a locked `vf` only warns (`feeds.powerExceeded`). Replaces today's "given `ap` only warns".                                                                                                                                                   |
+| `ae` (facing) | The facing engagement uses it (F3, F6). Pocket and profile engage as a slot whatever the stepover, so their stepover has no lock.                                                                                                                                                                                                                                                 |
+| drilling      | `n` locked: `vf = fn·n` (F8), clamped to `maxFeedRate.z`. `vf` locked: `n = vf / fn`, clamped to the spindle range (then `fn` follows: `feeds.rubbing` / `feeds.chipLoadHigh`). `plungeRate = vf`.                                                                                                                                                                                |
 
 Power fit order with several unlocked fields: `ap` first (keep chip load, reduce depth: [rigidity](#hobby-machine-realism)), then `vf`. The helix pitch (a strategy value) counts as a fixed `ap`. With a locked `vf` and an unlocked `n`, `n` follows the data chip load and is clamped without the `feeds.rpm*Machine` warnings (the chip load warnings say what the clamp did); a locked `n` replaces the rpm clamp (derivation step `locked`), and an over-limit feed is clamped with `n` kept.
 
@@ -226,7 +226,7 @@ Because entered values are not inputs, the calculator's own warnings describe it
 
 ### Feed clamp and chip load (hardening DF56)
 
-The rule (since task 2.12, [warnings table](#inputs-and-outputs)): when the machine's max feed caps the calculated feed, the calculator keeps the chip load by lowering the spindle speed with the feed, `n = vf_max / (z·fz_prog)` (drilling: `vf_max / fn`), but not below `spindle.minSpeed`. A **locked** spindle speed stays, and so does an **entered** one (it replaces only its own field, [Locked inputs](#locked-inputs)); then the chip load drops, and the [final-value check](#final-value-check) warns `feeds.rubbing` when it falls below the data range.
+The rule (since task 2.12, [warnings table](#inputs-and-outputs)): when the machine's max feed caps the calculated feed, the calculator keeps the chip load by lowering the spindle speed with the feed, `n = vf_max / (z·fz_prog)` (drilling: `vf_max / fn`), but not below `spindle.minSpeed`, and in metal not below [DF993](#the-speed-of-end-mills-and-locked-feeds-hardening-df993)'s speed. A **locked** spindle speed stays, and so does an **entered** one (it replaces only its own field, [Locked inputs](#locked-inputs)); then the chip load drops, and the [final-value check](#final-value-check) warns `feeds.rubbing` when it falls below the data range.
 
 The agent test of 2026-11-23 (TG #232) read the old `feeds.feedClamped` warning ("Feed rate limited to the machine maximum (X/Y).", params `suggested` 6400.8, `spindleSpeed` 8436) as "the speed stayed, the chip load fell 53 %": `spindleSpeed` was already the lowered speed (from 18,000 rpm), and the chip load was kept. So DF56 changes only what the warning says:
 
@@ -512,10 +512,36 @@ with `n₀` the data's speed: not below half the spindle's top speed (`TORQUE_SP
 
 - **Findings.** `feeds.feedClamped` is then a note (`info`): the calculator chose the thinner chip. `feeds.rubbing` at the max feed fires below that least chip, not below the data range; at a lower entered feed as before.
 - **The user's slope pass:** 6200 → 14,650 rpm, 500 mm/min both, chip 0.0269 → 0.0114 mm per tooth, spindle load 12.1 → 6.0 %. The same V-bit's contoured countersink gets the same values.
-- **Unchanged:** a locked or entered speed, every preset, a locked feed (its speed follows the chip); the machine's own X/Y limit; a plunged chamfer (its chip comes from the plunge rate, already thin); wood and plastic; end mills, balls and tapered balls.
-- **Wider option, not built:** the same for end mills in metal. Their data minimum (half the printed chip) leaves about 10 % of speed at `hobby`, so it needs a least chip for them first, and it changes every roughing pass with a capped tool.
+- **Unchanged:** a locked or entered speed; a plunged chamfer (its chip comes from the plunge rate, already thin); wood and plastic. End mills, presets, locked feeds and the machine's own limit follow since [DF993](#the-speed-of-end-mills-and-locked-feeds-hardening-df993).
 
 **Tests:** `feeds-speeds/suggest.test.ts` (DF981).
+
+### The speed of end mills and locked feeds (hardening DF993)
+
+Status: implemented (hardening DF993, 2026-12-20), not tried at the machine yet. [DF981](#the-speed-at-a-cones-max-feed-hardening-df981)'s rule for every mill that contours metal, and for every way a held feed lowers the speed.
+
+**Where a held feed lowered the speed** (the user's 3020, aluminium, a slot, the tool's max feed or the lock at 500 mm/min; chip in mm per tooth after thinning):
+
+| Cut                                                      | Before (DF56) | Now        | Chip before → now  |
+| -------------------------------------------------------- | ------------- | ---------- | ------------------ |
+| 1/4" compression bit, 2 flutes, max feed 500             | 8948 rpm      | 14,650 rpm | 0.0279 → 0.0171 mm |
+| 1/4" end mill, 3 flutes, max feed 500                    | 6200 rpm      | 13,123 rpm | 0.0269 → 0.0127 mm |
+| 1/8" end mill, 4 flutes, max feed 500                    | 8948 rpm      | 9843 rpm   | 0.0140 → 0.0127 mm |
+| 1/4" 1F, feed locked at 300                              | 10,737 rpm    | 14,650 rpm | 0.0279 → 0.0205 mm |
+| A recommended preset (18,000 rpm, 1005 mm/min), 2 flutes | 8955 rpm      | 14,650 rpm | 0.0279 → 0.0171 mm |
+| The same cut, its finishing pass (0.2 mm allowance)      | 8948 rpm      | 8948 rpm   | kept (`keepChip`)  |
+
+**Rule.** One function, `torqueSpeed`: the speed follows the feed down only to `min(n₀, 0.5 · maxSpeed, vf / (z · k · fz_least))`, `n₀` the data's or the preset's speed. It never raises a speed above what the cut had without the held feed, nor lowers one below DF56's.
+
+- **What gives way is the chip load, down to `fz_least`**: the bottom of the row's ≤ 6 mm band (aluminium and brass 0.0127 mm), or the cut's own minimum if smaller; a cone keeps `CHIP_FLOOR`. The least chip depends on the edge, not on the Ø ([DF951](#chamfer-mills-v04)), and the data run a 1/8" end mill of the same carbide at that chip; the user's 1/8" 1F cut very well at 0.0140 mm in the same block (TG #1131). Stepdown and stepover do not change: the force per tooth falls with the chip, the available power rises with the speed.
+- **Where the chip has no room the speed still falls:** a 1/8" tool is near that minimum already (4 flutes at 500 mm/min: 8948 → 9843 rpm). Forcing the speed up would rub; fewer flutes or a faster feed is the answer.
+- **A finishing pass keeps the slower speed** (`keepChip`). Its radial thinning takes 2.9 times off the chip at a 0.2 mm allowance, and at the max feed it cannot feed faster: the compression bit's 0.0098 mm would fall to 0.0060, under `RUBBING_CHIP`. So where the max feed holds the finishing feed, the walls pass runs at the speed the operation had before this rule, with its own `S` ([PW6](#finishing-passes-own-feeds-pw6)).
+- **Locks and entries:** a locked or entered speed is the user's. A locked feed stays, only the speed around it follows the rule.
+- **The machine's own X/Y limit** counts as the tool's: the spindle is the same. It gives no finding ([DF571](#the-machine-up-front-hardening-df571)).
+- **Findings.** `feeds.rubbing` fires below `fz_least` at a held feed (the max feed; a locked feed whose speed is the calculator's), else below the data range. An adapted preset's speed carries `adapted.torque`, and its tooltip says that the chips get thinner; Why names **Spindle torque** for a locked feed.
+- **Unchanged:** a cut whose feed is under its caps; wood and plastic; drills (their feed per revolution has no least value below the data's) and plunged chamfers; a speed the material itself sets low (steel: 46 m/min, raised to the spindle's minimum).
+
+**Tests:** `feeds-speeds/suggest.test.ts`, `feeds-speeds/adapt.test.ts`, `plan/tool-cap.test.ts`, `AdaptedFeeds.test.tsx` (DF993).
 
 ### A tool cap never deepens the cut (hardening DF876)
 
@@ -609,7 +635,7 @@ The library preset stays machine-free; plan mode **adapts** a recommended preset
 **Steps** (in this order, on canonical values; `MachineLimits` from `machineLimits`):
 
 1. **Spindle range** ([Q214](#questions-for-the-user-df139)): `n > spindle.maxSpeed` → `n = maxSpeed` and `vf` scaled by the same factor, so the chip load stays ([DF56](#feed-clamp-and-chip-load-hardening-df56)); `n < spindle.minSpeed` → `n = minSpeed`, `vf` kept (the chip gets thinner; the final-value check's `feeds.rubbing` is then a real warning, as in auto mode).
-2. **X/Y max feed:** `vf > min(maxFeedRate.x, .y)` → `vf = max`, `n` lowered with it to keep the chip load, not below `minSpeed` (the DF56 rule).
+2. **X/Y max feed:** `vf > min(maxFeedRate.x, .y)` → `vf = max`, `n` lowered with it to keep the chip load, not below `minSpeed` (the DF56 rule), in metal not below [DF993](#the-speed-of-end-mills-and-locked-feeds-hardening-df993)'s speed.
 3. **Z max feed:** `plungeRate > maxFeedRate.z` → `plungeRate = maxFeedRate.z`. Nothing depends on the plunge rate, so nothing else moves.
 4. **Power** ([Q213](#questions-for-the-user-df139)): with `spindle.power` set, `Pc` (F7, with DF131's `C · W` for metals) at the operation's final engagement (the strategy's stepover, the preset's stepdown) against the budget `loadLimit · Pavail` (1.0 for router rows, 0.8 for machining rows, `Pavail` at the adapted `n`). Above it: the preset's stepdown is reduced to fit, as the calculator fits its own stepdown; without a preset stepdown (single-depth chamfer or taper Lines, drilling has no power check), or when the fitted stepdown would round below 0.01 mm, the feed is reduced at the kept `n` down to the data's minimum chip load. Without `spindle.power` the step is skipped (`feeds.powerSkipped` info, as today).
 5. **Round down** to the preset rounding ([library.md](library.md#recommended-presets): whole rpm, whole mm/min, 0.01 mm; inch 0.1 in/min, 0.001 in), so a rounded value never ends above a limit. The spindle speed in step 1 (below min) rounds up.

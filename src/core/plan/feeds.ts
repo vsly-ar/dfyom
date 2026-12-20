@@ -153,6 +153,8 @@ export interface FeedsInput {
    * Doc: docs/architecture/feeds-speeds.md#built-in-presets-fitted-to-the-plan-hardening-df882
    */
   readonly presetFits?: boolean
+  /** DF993: a held feed lowers the speed all the way with it (`CuttingInput.keepChip`). */
+  readonly keepChip?: boolean
   /**
    * PW6: the values entered for the finishing passes' own feeds (`walls`: spindle speed and feed
    * rate; `floor`: also plunge rate and stepover), applied over their resolution.
@@ -540,6 +542,7 @@ function presetUse(
       ...(stepover.isSome() ? { stepover: stepover.unwrap() } : {}),
       ...(fits ? { chipRange: true } : {}),
       ...(limit === undefined ? {} : { maxStepdown: limit }),
+      ...(i.keepChip === true ? { keepChip: true } : {}),
     },
     i.machine.unwrap(),
     i.units ?? 'mm',
@@ -789,6 +792,7 @@ function resolveAtLevel(
     engagement,
     machine: i.machine,
     ...(i.stickout === undefined ? {} : { stickout: i.stickout }),
+    ...(i.keepChip === true ? { keepChip: true } : {}),
     ...(level === DEFAULT_FEEDS_LEVEL ? {} : { level }),
     ...(scale.load === undefined ? {} : { load: scale.load }),
     ...(scale.factors !== undefined
@@ -833,6 +837,8 @@ function resolveAtLevel(
   let lockEngagement = engagement
 
   let presetPowerExceeded = false
+  /** The locks the calculator used, for the final-value check (DF993). */
+  let held: LockedInputs = {}
   if (auto !== 'on') {
     // DF882: a built-in's stepdown no deeper than the reach limit DF877/DF884 warn past
     const preset = presetUse(i, engagement, data, () => stickoutLimit(i, () => run({})))
@@ -868,6 +874,7 @@ function resolveAtLevel(
       // DF860: a locked feed above the tool's cap enters the calculator as the cap
       else if (v !== undefined) active[key] = key === 'vf' ? Math.min(v, capOf(i.tool).feed) : v
     }
+    held = active
     const s = run(active)
     if (active['ae'] !== undefined && engagement.kind === 'stepover')
       lockEngagement = { kind: 'stepover', ae: active['ae'] }
@@ -915,17 +922,18 @@ function resolveAtLevel(
   }
 
   // DF860: the tool's caps hold every value, entered and preset ones included
-  const held = toolCapped(fields, i.tool)
-  fields = held.fields
-  warnings.push(...held.warnings)
+  const capped = toolCapped(fields, i.tool)
+  fields = capped.fields
+  warnings.push(...capped.warnings)
 
   // Final-value check on the values that will be used, entered ones included.
   const value = (f: FeedField) => fields[f].map((r) => r.value)
   let used: Option<CuttingDisplay> = None
   const values = valuesUsed(noData.isNone(), fields)
   if (values !== undefined) {
+    const check: CuttingInput = { ...base, locked: held }
     const checked =
-      data === undefined ? checkCutting(base, values) : checkCutting(base, values, data)
+      data === undefined ? checkCutting(check, values) : checkCutting(check, values, data)
     // DF139: an adapted recommended preset's own values still above the budget at the chip-load
     // floor; an entered value warns as before
     const ownValues = !applicable.some((f) =>
@@ -1351,12 +1359,21 @@ function wallsFeeds(
     engagement: engagementOf(i),
     machine: i.machine,
   }
-  const finish: Option<FinishingFeed> =
-    values === undefined
-      ? None
-      : data === undefined
-        ? finishingAt(base, values, params.finishAllowance, params.finishStepdown)
-        : finishingAt(base, values, params.finishAllowance, params.finishStepdown, data)
+  const finishAt = (v: CuttingValues): Option<FinishingFeed> =>
+    data === undefined
+      ? finishingAt(base, v, params.finishAllowance, params.finishStepdown)
+      : finishingAt(base, v, params.finishAllowance, params.finishStepdown, data)
+  let finish: Option<FinishingFeed> = values === undefined ? None : finishAt(values)
+  // DF993: at the max feed the thinned finishing chip has no room for the speed that keeps the
+  // spindle's torque: the pass runs at the speed the feed alone gives
+  let n = values?.n ?? 0
+  if (values !== undefined && finish.mapOr(false, (f) => f.clamped)) {
+    const slow = resolveFeeds({ ...i, keepChip: true }, data).fields.spindleSpeed
+    if (slow.mapOr(false, (v) => v.value < n)) {
+      n = slow.unwrap().value
+      finish = finishAt({ ...values, n })
+    }
+  }
   if (finish.isNone() || values === undefined)
     return {
       ...shared,
@@ -1376,20 +1393,25 @@ function wallsFeeds(
         `at the ${num(f.allowance, 3)} mm allowance`,
     },
   ]
+  if (n < values.n)
+    why.push({ factor: 'Chip load', effect: `Spindle speed ${num(n, 0)} rpm: the thinned chip` })
   if (f.clamped)
     why.push({ factor: 'Machine limit', effect: `feed capped at ${num(f.feedRate, 0)} mm/min` })
   return {
     ...shared,
     fields: {
       ...main.fields,
+      ...(n < values.n
+        ? { spindleSpeed: main.fields.spindleSpeed.map((r) => ({ ...r, value: n })) }
+        : {}),
       feedRate: Some({ value: f.feedRate, unit: 'mm/min', source: 'calculator' }),
     },
-    chipLoad: flutes > 0 ? Some(f.feedRate / (values.n * flutes)) : None,
+    chipLoad: flutes > 0 ? Some(f.feedRate / (n * flutes)) : None,
     finish,
     // DF74: whether the feed limit makes the finishing pass rub
     warnings:
       f.clamped && f.fz < FINISH_RUBBING_FRACTION * f.minimum * (1 - 1e-9)
-        ? [finishRubbing(f, values.n, i.tool, i.machine)]
+        ? [finishRubbing(f, n, i.tool, i.machine)]
         : [],
     why,
   }
@@ -1415,6 +1437,8 @@ const LIMIT_STEP: Readonly<Partial<Record<DerivationStep['step'], string>>> = {
   // DF877, DF876
   stickout: 'Long stickout',
   toolCap: 'Tool max feed',
+  // DF993
+  torque: 'Spindle torque',
 }
 
 /**

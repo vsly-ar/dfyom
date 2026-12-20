@@ -7,7 +7,7 @@
  * docs/architecture/feeds-speeds.md#recommended-presets-on-the-plan-machine-hardening-df139
  */
 import type { Issue } from '../../shared/errors/app-error'
-import { Err, None, Ok, Some, type Result } from '../../shared/result'
+import { Err, None, Ok, Option, Some, type Result } from '../../shared/result'
 import type { MaterialClass } from '../library/item'
 import { Tool } from '../library/tool'
 import type { CuttingPresetDTO, ToolValuesDTO } from '../library/tool.dto'
@@ -22,7 +22,9 @@ import {
   checkModel,
   noDataFor,
   suggestCutting,
+  torqueSpeed,
   type CuttingInput,
+  type CheckModel,
   type Engagement,
   type MachineLimits,
 } from './suggest'
@@ -216,6 +218,8 @@ export type AdaptReason =
 export interface AdaptedField {
   readonly from: number
   readonly reason: AdaptReason
+  /** DF993: a speed held up for the spindle's torque, the chip thinner than the preset's. */
+  readonly torque?: true
 }
 
 export interface AdaptedPreset {
@@ -246,6 +250,8 @@ export interface AdaptInput {
   readonly chipRange?: boolean
   /** DF882: the long-stickout reach limit (DF877/DF884) a built-in's stepdown is lowered to. */
   readonly maxStepdown?: number
+  /** DF993: the speed follows a held feed all the way down (a finishing pass's thinned chip). */
+  readonly keepChip?: boolean
 }
 
 /** Preset rounding steps in canonical units (library.md#recommended-presets). */
@@ -258,6 +264,9 @@ const STEPS: Record<UnitSystem, { readonly feed: number; readonly length: number
 const floorTo = (v: number, step: number): number => Math.floor(v / step + 1e-9) * step
 const ceilTo = (v: number, step: number): number => Math.ceil(v / step - 1e-9) * step
 
+/** DF993: the least chip a held feed may thin the cut's chip to (`CheckModel.torqueChip`). */
+const leastChip = (m: CheckModel): Option<number> => Option.nonNull(m.torqueChip)
+
 /** Power fit iterations (as the calculator's). */
 const FIT_ITERATIONS = 30
 
@@ -267,7 +276,8 @@ const FIT_ITERATIONS = 30
  * spindle range (above the maximum the feed follows, keeping the chip load), X/Y max feed (the
  * speed follows, not below the minimum), Z max plunge, then the power budget (the stepdown first,
  * then the feed at the kept speed down to the data's minimum chip load), rounded down to the
- * preset rounding. Only lowers values; the speed may only rise into the spindle range. DF882: a
+ * preset rounding. DF993: in metal the X/Y max feed lowers the speed only as far as
+ * `torqueSpeed`. Only lowers values; the speed may only rise into the spindle range. DF882: a
  * built-in (`chipRange`, `maxStepdown`) first has its stepdown lowered to the long-stickout limit
  * and its feed fitted into the data's chip-load range (raised too). Values are
  * judged by the final-value check's model (`checkModel`), so an adapted preset trips none of the
@@ -289,6 +299,8 @@ export function adaptPreset(
   let vf = values.feedRate
   let pr = values.plungeRate
   let ap = values.stepdown
+
+  let torque = false
 
   // n and vf scaled together by `k` (the chip load stays): the feed rounds down and the speed
   // follows the rounded feed, rounded down, so the chip never gets thinner than the stored one
@@ -359,7 +371,30 @@ export function adaptPreset(
     if (n === undefined) {
       vf = floorTo(maxFeed, step.feed)
       reasons.feedRate = reason
-    } else scaleBoth(maxFeed / vf, reason)
+    } else {
+      const n0 = n
+      scaleBoth(maxFeed / vf, reason)
+      // DF993: in metal not below the speed that keeps the spindle's torque (rounded down, so the
+      // chip stays at the least one or more)
+      const least: Option<number> = input.keepChip === true ? None : model.andThen(leastChip)
+      least.map((fz) => {
+        const apUsed = ap ?? input.stepdown
+        const held = { n: n!, vf: vf! }
+        const k = model.unwrap().chipThinning({
+          ...held,
+          ...(apUsed === undefined ? {} : { ap: apUsed }),
+          ...(input.stepover === undefined ? {} : { ae: input.stepover }),
+        })
+        const z = input.tool.fluteCount.canonical
+        const up = Math.floor(
+          torqueSpeed({ n0, maxSpeed: maxN, vf: held.vf, z, k, least: fz }) + 1e-9,
+        )
+        if (up > held.n) {
+          n = up
+          torque = true
+        }
+      })
+    }
   }
   // 3. Z max plunge; nothing else depends on the plunge rate (a plunged chamfer's power: step 4)
   if (pr !== undefined && pr > machine.maxFeedZ) {
@@ -459,7 +494,11 @@ export function adaptPreset(
     const from = values[f]
     const reason = reasons[f]
     if (from !== undefined && reason !== undefined && Math.abs(v - from) > 1e-9 * Math.max(1, from))
-      adapted[f] = { from, reason }
+      adapted[f] = {
+        from,
+        reason,
+        ...(torque && f === 'spindleSpeed' ? { torque: true as const } : {}),
+      }
     else if (from !== undefined) out[f] = from
   }
   return { values: out, adapted, powerExceeded }

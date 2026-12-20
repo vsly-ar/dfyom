@@ -485,3 +485,54 @@ describe('adaptPreset: a built-in fitted to the data (DF882)', () => {
     expect(a.adapted.stepdown).toEqual({ from: 0.6, reason: 'stickout' })
   })
 })
+
+// Doc: docs/architecture/feeds-speeds.md#the-speed-of-end-mills-and-locked-feeds-hardening-df993
+describe('DF993: a preset adapted to the max feed keeps the spindle’s torque in metal', () => {
+  const cap = (max: number): MachineLimits => ({
+    ...M3020,
+    maxFeedXY: max,
+    toolFeed: true,
+    machineFeedXY: M3020.maxFeedXY,
+  })
+  const slot = (t: Tool, materialClass: MaterialClass = 'aluminum'): AdaptInput => ({
+    tool: t,
+    materialClass,
+    engagement: { kind: 'slot' },
+  })
+  const twoFlute = tool({ diameter: len('6.31'), fluteCount: num('2') })
+
+  it('half the top speed, never faster than the preset, the chip above the least one', () => {
+    const v: PresetValues = { spindleSpeed: 18_000, feedRate: 1005, stepdown: 0.3 }
+    const a = adaptPreset(v, slot(twoFlute), cap(500))
+    expect(a.values).toMatchObject({ spindleSpeed: 14_650, feedRate: 500 }) // was 8955
+    expect(a.adapted.spindleSpeed).toEqual({ from: 18_000, reason: 'maxFeedRate', torque: true })
+    const check = { ...slot(twoFlute), machine: Some(cap(500)) }
+    expect(checkCutting(check, values(a.values))).toEqual([])
+    // a preset slower than the floor keeps its own speed
+    const slow = adaptPreset({ ...v, spindleSpeed: 12_000 }, slot(twoFlute), cap(500))
+    expect(slow.values.spindleSpeed).toBe(12_000)
+    expect(slow.adapted.spindleSpeed).toBeUndefined()
+    // keepChip: the speed before the rule
+    const kept = adaptPreset(v, { ...slot(twoFlute), keepChip: true }, cap(500))
+    expect(kept.values.spindleSpeed).toBe(8955)
+    expect(kept.adapted.spindleSpeed).toEqual({ from: 18_000, reason: 'maxFeedRate' })
+  })
+
+  it('rounding and inch units keep the chip at the least one, without a rubbing finding', () => {
+    const t = tool({ diameter: len('6.33'), fluteCount: num('3') })
+    const v: PresetValues = { spindleSpeed: 15_000, feedRate: 1257, stepdown: 0.3 }
+    for (const units of ['mm', 'inch'] as const) {
+      const a = adaptPreset(v, slot(t), cap(500), units)
+      const { spindleSpeed, feedRate } = a.values
+      expect(feedRate! / (3 * spindleSpeed!)).toBeGreaterThanOrEqual(0.0127 - 1e-12)
+      expect(spindleSpeed).toBeGreaterThan(13_000)
+      expect(checkCutting({ ...slot(t), machine: Some(cap(500)) }, values(a.values))).toEqual([])
+    }
+  })
+
+  it('wood follows the chip', () => {
+    const v: PresetValues = { spindleSpeed: 18_000, feedRate: 1005, stepdown: 1 }
+    const a = adaptPreset(v, slot(twoFlute, 'hardwood'), cap(500))
+    expect(a.values.spindleSpeed).toBe(8955)
+  })
+})
