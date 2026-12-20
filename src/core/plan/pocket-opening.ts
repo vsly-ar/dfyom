@@ -37,11 +37,10 @@ import {
   slotFrameOf,
   type FrameWaste,
 } from '../toolpath/requests/waste'
-import { recutAsCut } from './as-cut'
 import { roughingIdOf } from '../design/operation'
 import { operationFrames, type LoadedPlan } from './plan'
 import type { ResolvedStrategy } from './strategy'
-import { planGeometry, planMaterialBands, planThroughDepths } from './through'
+import { planEarlierCuts, planGeometry, planMaterialBands, planThroughDepths } from './through'
 
 type Pocket = Extract<OperationGeometry, { kind: 'pocket' }>
 
@@ -94,20 +93,21 @@ export function planPocketOpening(
       const r = partFace(f, plan.stock, direction)
       return r === undefined ? [] : [r]
     }),
-    Object.keys(recutAsCut(plan.dto.design.part)).length > 0,
+    port,
+    planEarlierCuts(plan, port),
   )
-  // the floor the toolpath's rule reads (`requests/pocket.ts`)
+  // the true floor, as the toolpath's rule reads it (`requests/pocket.ts`)
   const through = planThroughDepths(plan, port).get(id)
   const floor = through === undefined ? g.onZ - pocketRegion(g).depth : -through
-  const deepest =
+  const lowest =
     strategy.kind !== 'pocket'
       ? floor
       : g.through === true
         ? floor - (strategy.breakthrough ?? 0)
-        : floor + (strategy.floorAllowance ?? 0)
+        : floor
   const band = planMaterialBands(plan, port).get(id)
   const partly = band?.partial !== undefined
-  const cut = [stock, roughedBefore(plan, id) ? g.onZ : 0, deepest, band, partly] as const
+  const cut = [stock, roughedBefore(plan, id) ? g.onZ : 0, lowest, band, partly] as const
   const asked = openFaceOf(waste, ...cut)
   const opened =
     port === undefined ? asked : openFaceFor(port, pocketRegion(g).region, asked, stock)
@@ -117,7 +117,7 @@ export function planPocketOpening(
     frame,
     sides: opened.face,
     waste: opened.waste ? waste : undefined,
-    slots: slotFrameOf(waste, ...cut),
+    slots: slotFrameOf(waste, asked),
     slotRule: !partly,
   }
 }
