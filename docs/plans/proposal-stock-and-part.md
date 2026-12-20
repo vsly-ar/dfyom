@@ -219,7 +219,7 @@ Built 2026-12-19, decisions taken by delegation (the developer's brief: Plan use
 - **Links in the waste:** a framed facing's link along the rows' ends that reaches the waste is a cut (role `cut`), not a link: the waste is material and the band is the operation's, so the material check does not take it for an unplanned cut. It is the tool's disc that decides, not its centre ([DF913](hardening-log.md#intake-rows)): with a stepover over the tool's radius the rows' ends stop inside the frame (DF176), and a link there still sweeps the waste by its edge (the v0.2 golden path's Top setup: 2.25 mm³ of waste at the facing's floor, no gouge; `frame-golden-path.test.ts`).
 - **The Reference model ([DF912](hardening-log.md#intake-rows)):** the reference stays placed on the stock, but its tools read in the part frame's face frame (`partFaceFrame`, `workpiece.ts`): sections, `placeAt`, holes and their suggestions, recognised operations; so an operation made from the reference lands on it, not one margin off (DF910's 1 mm clamp shift came from there). A fit fills the frame (the default centres the reference on it); since [DF914](hardening-log.md#intake-rows) a frame move carries the reference by the move of its corner, one undo step ([reference-model.md § The reference follows the part frame](../modes/reference-model.md#the-reference-follows-the-part-frame-df914)). Docs: [reference-tools.md § Faces and frames](../modes/reference-tools.md#faces-and-frames), [reference-model.md § Fit to stock](../modes/reference-model.md#fit-to-stock); test `src/core/design/reference-frame.test.ts`.
 - **Z reference:** a frame facing is the part's whole-face facing for the touch-off default (the facing floor rule, DF69), read from the design operation; where the waste's top has room for a spot, a tool still touches off there (the up face rule).
-- **Checks:** the rectangle pocket corner check and the rest-material finding take the frame's sides as open on the top and bottom (`checks.ts`, `shape-findings.ts`). Since [DF911](hardening-log.md#intake-rows) Design's DFM, tool fit and automatic tool choice take them as open too, where Plan's toolpath opens them ([below](#open-sides-in-design-df911)).
+- **Checks:** the rectangle pocket corner check and the rest-material finding take the frame's sides as open on the top and bottom (`checks.ts`, `shape-findings.ts`), since DF942 only where the toolpath opens them ([below](#plans-checks-at-the-frame-df942)). Since [DF911](hardening-log.md#intake-rows) Design's DFM, tool fit and automatic tool choice take them as open too, where Plan's toolpath opens them ([below](#open-sides-in-design-df911)).
 - **Drawn in Plan:** the 3D view draws the frame's outline and the waste tint, read-only (no grips), the Simulation the outline over the simulated stock (its wood untinted); the axes stay at the stock corner, the work zero (PFQ2) ([ui.md § Part frame](../conventions/ui.md#part-frame-pf2)).
 - **[DF910](hardening-log.md#intake-rows) (the Toe clamp moved 1 mm):** workholding is right: it places from the stock and the setup's toolpaths, never the frame. The shift came from the Reference model: its tools report stock face positions that are stored as part-frame positions, so every operation made from the reference lands one margin off on a framed part, the through outline with it, and the clamp's nearest spot in the waste moved (205 → 206). Left as [DF912](hardening.md#intake-user-feedback-goes-here) (the Reference model in the part frame; PF2's "not built").
 - **Tests:** `src/core/plan/frame-waste.test.ts` (the slice's oracles on planned and generated toolpaths: a pocket on the frame edge runs into the waste within `openReach` and stays in its outline in the part; the same on a faced top, from the stock face; without a frame it stays closed; a whole-face facing covers the frame, its tool centre at most overshoot + R past it, nothing near the stock edges; a deep pocket below the tabs stays closed while a shallow one opens; no rapid into waste material); `part-frame.test.ts` (the facing on the frame); the export's material check finds no unplanned cut; the existing goldens and `frame-toolpaths.test.ts` unchanged; `golden-path-v0.2.e2e.ts` now makes its part the whole stock (`wholeStockPart`, as PF2's specs); hidden e2e `e2e/part-frame-plan.e2e.ts` (@plan: the frame drawn in Plan and Simulation, the facing within the frame, the pocket into the waste).
@@ -234,9 +234,40 @@ Built 2026-12-19. Design's DFM (`dfm.ts`: the rectangle corner rule, a shape poc
 - a side face, a user plane or a sloped floor; a pocket wholly in the waste;
 - another cut from the same face may clear part of it first, or it sits on a floor and has a roughing pass (read from bounds, so it may close one that Plan opens);
 - another part's frame on the shared stock is within the reach of a 1 inch tool (Plan keeps the cut out of it, DF917);
-- a sharp rectangle the slot rule may cut. A general shape's slot as wide as the tool reports the ends' corners as rest material instead (`closedSlotRest`), so the automatic choice prefers a smaller tool: Plan's slot rule closes an end on the frame ([DF943](hardening.md#intake-user-feedback-goes-here)).
+- a sharp rectangle the slot rule may cut, where that rule's ends stay closed ([below](#slot-ends-at-the-frame-df943)). A general shape's slot as wide as the tool reports such ends' corners as rest material instead (`slotsClosed`, `closedSlotRest`), so the automatic choice prefers a smaller tool.
 
-Tests: `tool-commands.test.ts` › DF911, `shape-dfm.test.ts` › DF911.
+Tests: `tool-commands.test.ts` › DF911, `shape-dfm.test.ts` › DF911, DF943.
+
+#### Slot ends at the frame (DF943)
+
+Built 2026-12-20. The [slot rule](../modes/pattern-presets.md#plan) cuts a slot as wide as the tool (or a little wider, DF164) along its centre line. A square end on the part frame, or less than the tool's radius past it, stopped inside the frame and left its two corners in the part. Such an end now runs past the frame side into the waste by `openReach` less the radius, the reach of an open side (`SlotFrame`, `src/core/geometry/slots.ts`); the tool stays between the slot's own walls.
+
+- **Where:** only where a pocket's sides may open (`openFaceOf`), and more strictly (`slotFrameOf`, `src/core/toolpath/requests/waste.ts`): every onion skin holds the part, which the sides' rule misses ([DF970](hardening.md#intake-user-feedback-goes-here)), and tabs and skins count at the highest any setup order can lift them to (`slotHoldZ`). A part with recut operations and tabs or a skin keeps its ends closed. What DF970 covers for the sides, read in the code: in Plan every skin is cut by a pass of its own (`passes/skin.ts`), so none counts there; tabs are lifted in the design's setup order; and with a floor pass the rule reads the floor less that pass's allowance, so the floor pass may reach that much below the tabs' tops.
+- **Other parts:** the run is shortened to keep the tool out of another part's frame; where it then can't reach the frame side, the end stays closed.
+- **Entry:** the waste is material, so the tool enters such an end as a closed one (a ramp along the centre line), never by the plunge of an end past the stock edge. A slot on a faced floor is cut from the stock face, as PF3's pockets are.
+- **Unchanged:** an end at least the radius past the frame (the part has no corners left), round ends, a slot not square to the frame ([DF969](hardening.md#intake-user-feedback-goes-here)), and everything without a frame.
+- **Design** asks the same rule: no rest material at ends now cut. It does not know recut operations; Plan's rest finding does.
+
+Tests: `src/core/plan/frame-slots.test.ts` sweeps the generated toolpaths through a height field of the stock (the corners cut, nothing cut beside the slot or past the reach band, no rapid or plunge into material; tabs, lifted tabs, skins, a clamp, a partly cleared slot, another part).
+
+#### Plan's checks at the frame (DF942)
+
+Built 2026-12-20. Plan's rectangle corner check (`framedWallCorner`) and rest-material finding took the part frame's sides as always open. They now ask how the toolpath opens the pocket: `planPocketOpening` (`src/core/plan/pocket-opening.ts`) runs the toolpath's `frameWaste`, `openFaceOf` and `slotFrameOf` on the plan's material bands, through depths and other parts.
+
+- **A rectangle** whose corners the tool can't cut in the part is a `cornerRadius` error, as at a wall without a frame: on a closed frame side where the leftover reaches into the part, at a slot's closed end, or where another part's frame keeps the tool back.
+- **A general shape** gets `plan.restMaterial` (warning, rule `restAtFrame`) with the area left at closed slot ends and beside another part; its corners on closed sides have the corner warning already, which also still comes on open ones ([DF973](hardening.md#intake-user-feedback-goes-here)).
+- **Not counted:** workholding keep-outs, which have their own finding, as without a frame.
+
+Tests: `src/core/plan/frame-slots.test.ts` › DF942 (the areas reported against the height field).
+
+#### Plan's roughing tool at the frame (DF941)
+
+Built 2026-12-20. The tool of a Roughing pass (`roughingFits`, `src/core/plan/passes/rough-tool.ts`) is chosen with the sides each roughing pocket opens into the waste: Design's `pocketSides` with the frame of the pocket's own part and the plan's other parts as neighbours. The pocket it roughs is left out of what may clear part of it first, as it is cut after.
+
+- **Not any tool:** a pocket with open sides fits every tool, so one that fits only thanks to them must also clear it (`roughsOpen`): `ROUGHING_SHARE` of the open pocket's width, over at least half of what the pocket has in the part.
+- **Rectangles and circles** keep the rule of their width (DF122).
+
+Tests: `src/core/plan/passes/rough-tool-frame.test.ts` (the chosen tool's toolpath against a height field; tabs, another part, a plan of two parts).
 
 ### Implementation (PF4)
 

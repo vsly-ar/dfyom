@@ -263,7 +263,8 @@ describe('ring pockets round the stock edge (DF53)', () => {
     expect(c.fitting.map((f) => f.toolLibraryItemId)).toEqual([s.tools['6'], s.tools['3']])
   })
 
-  it("DF911: a slot as wide as the tool keeps its ends on the frame (Plan's slot rule)", async () => {
+  /** The tools fitting a 6 mm slot across the frame, sharp ends on it, and which leave rest. */
+  const slotTools = async (before?: (s: Awaited<ReturnType<typeof setup>>) => Promise<unknown>) => {
     const s = await setup()
     await s.run('design.part.update', {
       partId: s.partId,
@@ -271,17 +272,44 @@ describe('ring pockets round the stock edge (DF53)', () => {
     })
     const item = { kind: 'rectangle', center: ['0', '0'], length: '6', width: '40' }
     await s.run('design.shape.add', { partId: s.partId, items: [{ ...item, cornerRadius: '0' }] })
-    await s.run('design.pocket.add', {
+    await before?.(s)
+    const { operationId } = (await s.run('design.pocket.add', {
       partId: s.partId,
       shape: { kind: 'named', shapeId: 'shape2', center: ['30', '20'] },
       depth: '2',
-    })
-    const c = expectOk(
-      s.d.query('design.tool.candidates', { partId: s.partId, operationId: 'pocket1' }, ui),
-    ).value as { fitting: { toolLibraryItemId: string; reasons: string[] }[] }
-    // the 6 mm tool would stop inside the frame and leave the ends' corners: the 3 mm one first
-    expect(c.fitting.map((f) => f.toolLibraryItemId)).toEqual([s.tools['3'], s.tools['6']])
-    expect(c.fitting[1]!.reasons).toContain('leaves rest material')
+    })) as { operationId: string }
+    const c = expectOk(s.d.query('design.tool.candidates', { partId: s.partId, operationId }, ui))
+      .value as { fitting: { toolLibraryItemId: string; reasons: string[] }[] }
+    const rest = (id: string) =>
+      c.fitting.find((f) => f.toolLibraryItemId === id)!.reasons.includes('leaves rest material')
+    return { s, order: c.fitting.map((f) => f.toolLibraryItemId), rest }
+  }
+
+  it('DF943: a slot as wide as the tool runs past the frame: no rest at its ends', async () => {
+    const { s, order, rest } = await slotTools()
+    expect(order).toEqual([s.tools['6'], s.tools['3']])
+    expect(rest(s.tools['6']!)).toBe(false)
+  })
+
+  it('DF943: its ends stay closed, as in Plan, where an onion skin is too near', async () => {
+    const { s, order, rest } = await slotTools((x) =>
+      x.run('design.profile.add', {
+        partId: x.partId,
+        shape: {
+          kind: 'rectangle',
+          center: ['30', '20'],
+          length: '60',
+          width: '40',
+          cornerRadius: '3',
+        },
+        side: 'outside',
+        slotWidth: '8',
+        // the slot's floor, 2 mm deep, lies below the skin's top
+        skin: { thickness: '18.5', pass: true },
+      }),
+    )
+    expect(order).toEqual([s.tools['3'], s.tools['6']])
+    expect(rest(s.tools['6']!)).toBe(true)
   })
 
   it('a shape wholly outside the face warns that it cuts nothing', async () => {

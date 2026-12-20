@@ -23,6 +23,11 @@ export const ON_EDGE = 1e-3
 export type FaceRect = Pick<StockGeometry, 'length' | 'width'> & {
   /** The rectangle's low corner in the face frame; absent = the origin (the stock face). */
   readonly at?: Vec2
+  /**
+   * DF943: on a part frame, the slot rule's ends stay closed there though the sides are open
+   * (`slotFrameOf`, toolpath/requests/waste.ts: what holds the part is too near).
+   */
+  readonly slotsClosed?: true
 }
 
 /** The face rectangle `[lo, lo] … [length − lo, width − lo]` (from `at`) as a region. */
