@@ -16,6 +16,9 @@
   background: var(--bg-raised);
   color: var(--text);
   box-shadow: var(--shadow-3);
+  cursor: move;
+  user-select: none;
+  touch-action: none;
   animation: minimized-in var(--motion-slow) var(--ease-emphasized);
 }
 

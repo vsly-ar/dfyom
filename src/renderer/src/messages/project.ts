@@ -200,6 +200,8 @@ export const projectMessages = {
       escape: 'Clear the selection, cancel pick mode',
       modes: 'Design, Plan, Run',
       regions: 'Next region (Shift+F6: previous)',
+      /** DF990 (docs/conventions/ui.md#moving-a-dialog-df990). */
+      moveDialog: 'Move the focused dialog or panel (or drag its title)',
       /** DF228 RL1: the dock under the 3D view (Run; Plan with an operation selected, PW5). */
       dock: 'Collapse or expand the dock (Run, Plan)',
       /** v0.7 PW5 (docs/plans/proposal-plan-workbench.md#keyboard). */

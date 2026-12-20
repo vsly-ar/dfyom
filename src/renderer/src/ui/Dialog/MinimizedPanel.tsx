@@ -7,6 +7,7 @@ import { createPortal } from 'react-dom'
 import { Icon, type IconName } from '../icons/Icon'
 import { IconButton } from '../IconButton/IconButton'
 import { usePortalContainer } from '../UiProvider/UiProvider'
+import { MOVE_HANDLE, useMovable } from './movable'
 import styles from './MinimizedPanel.module.css'
 
 /** Marks the panel, so the dialog it stands for can give it the focus on minimizing. */
@@ -30,8 +31,22 @@ export function MinimizedPanel({
   onOpen,
 }: MinimizedPanelProps): React.JSX.Element {
   const container = usePortalContainer()
+  // DF990: dragged anywhere but on its button, Alt + arrows with the focus on it
+  const { attach, onPointerDown, onKeyDown } = useMovable({
+    remember: 'minimized',
+    belowToolbar: true,
+  })
   return createPortal(
-    <div role="group" aria-label={title} className={styles['panel']} {...{ [MINIMIZED_ATTR]: '' }}>
+    <div
+      role="group"
+      aria-label={title}
+      className={styles['panel']}
+      {...{ [MINIMIZED_ATTR]: '' }}
+      {...MOVE_HANDLE}
+      ref={attach}
+      onPointerDown={onPointerDown}
+      onKeyDown={onKeyDown}
+    >
       <Icon name={icon} />
       <div className={styles['text']}>
         <strong className={styles['title']}>{title}</strong>

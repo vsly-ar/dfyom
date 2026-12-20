@@ -6,14 +6,14 @@
 // M8): at 1280 × 800 the jog step row (its Custom field) fits the dialog's jog column; DF673:
 // Shift and Space jog Z with the focus on the dialog; DF674: Enter does not continue while Z is
 // not set for the new tool; DF972: the inspector's Tools group lists both tools; DF989: the
-// dialog minimized to its panel and opened again; with
+// dialog minimized to its panel and opened again; DF990: both moved by their title; with
 // DFYOM_SHOTS=<dir> both go to <dir>/{toolchange-dialog,run-tools-{closed,open,marked}}-{light,dark}.png.
 // Windows stay hidden (fixture).
 // Docs: docs/architecture/grbl.md#tool-change-position-hardening-df166
 import { mkdtemp, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
 import { expect, jogToStart, launchApp, selectDockTab, test, zeroXyz } from './app.fixture'
 import { chooseCut } from './run-start'
@@ -264,6 +264,29 @@ test('run: a tool change waits at the machine tool-change Z and says so (DF169) 
     await expect(small).toContainText('Chamfer 6')
     await expect(small.getByRole('button', { name: 'Show instructions' })).toBeFocused()
     await shot(page, 'minimized-run')
+    // DF990: the panel moves by its title, and stays under the toolbar (Stop) and in the window
+    const boxOf = async (l: Locator) => (await l.boundingBox())!
+    const dragTitle = async (title: Locator, dx: number, dy: number) => {
+      const b = await boxOf(title)
+      await page.mouse.move(b.x + 10, b.y + b.height / 2)
+      await page.mouse.down()
+      await page.mouse.move(b.x + 10 + dx, b.y + b.height / 2 + dy, { steps: 5 })
+      await page.mouse.up()
+    }
+    const size = await page.evaluate(() => {
+      const w = globalThis as unknown as { innerWidth: number; innerHeight: number }
+      return { width: w.innerWidth, height: w.innerHeight }
+    })
+    const smallAt = await boxOf(small)
+    await dragTitle(small.getByText(/^Tool change/), -80, 200)
+    const smallMoved = await boxOf(small)
+    expect(smallMoved.x - smallAt.x).toBeCloseTo(-80, 0)
+    expect(smallMoved.y - smallAt.y).toBeCloseTo(200, 0)
+    await shot(page, 'minimized-moved')
+    await dragTitle(small.getByText(/^Tool change/), 0, -700)
+    const stop = machine.getByRole('button', { name: /^Stop/ })
+    const stopBox = await boxOf(stop)
+    expect((await boxOf(small)).y).toBeGreaterThanOrEqual(stopBox.y + stopBox.height)
     await page.getByRole('radio', { name: 'Design' }).click()
     await expect(small).toBeVisible()
     await page.keyboard.press('Control+Enter')
@@ -274,6 +297,30 @@ test('run: a tool change waits at the machine tool-change Z and says so (DF169) 
     await shot(page, 'minimized-design')
     await small.getByRole('button', { name: 'Show instructions' }).click()
     await expect(small).toHaveCount(0)
+    // DF990: the dialog moves by its title and by Alt + arrows, and stays in the window
+    const title = change.getByRole('heading', { name: /^Tool change/ })
+    // (after its opening animation)
+    await page.waitForTimeout(400)
+    const at = await boxOf(change)
+    await dragTitle(title, 120, 60)
+    expect((await boxOf(change)).x - at.x).toBeCloseTo(120, 0)
+    expect((await boxOf(change)).y - at.y).toBeCloseTo(60, 0)
+    await shot(page, 'dialog-moved')
+    await page.keyboard.press('Alt+ArrowLeft')
+    expect((await boxOf(change)).x - at.x).toBeCloseTo(96, 0)
+    await dragTitle(title, 900, 500)
+    const edge = await boxOf(change)
+    expect(edge.x + edge.width).toBeCloseTo(size.width - 8, 0)
+    expect(edge.y + edge.height).toBeCloseTo(size.height - 8, 0)
+    // a smaller window takes it along
+    await page.setViewportSize({ width: size.width - 150, height: size.height - 60 })
+    await expect
+      .poll(async () => {
+        const b = await boxOf(change)
+        return [b.x + b.width <= size.width - 150, b.y + b.height <= size.height - 60]
+      })
+      .toEqual([true, true])
+    await page.setViewportSize(size)
     await change.getByRole('button', { name: 'Continue' }).click()
     await expect(page.getByText(/^Run complete: \d+ lines in/)).toBeVisible({ timeout: 120_000 })
     await navigator.getByRole('button', { name: 'Stop simulation' }).click()

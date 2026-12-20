@@ -66,6 +66,13 @@
   scrollbar-color: var(--border-control) transparent;
 }
 
+/* DF990: the title row moves the dialog (movable.ts) */
+.handle[data-move-handle] {
+  cursor: move;
+  user-select: none;
+  touch-action: none;
+}
+
 .title {
   margin: 0;
   padding: 14px 16px 6px;

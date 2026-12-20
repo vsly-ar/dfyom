@@ -11,6 +11,7 @@ import {
   useContext,
   useEffect,
   useId,
+  useCallback,
   useRef,
   useState,
   type ReactElement,
@@ -21,6 +22,7 @@ import type { HelpTip } from '../info/help-tip'
 import { Info } from '../info/Info'
 import { Icon } from '../icons/Icon'
 import { IconButton } from '../IconButton/IconButton'
+import { MOVE_HANDLE, useMovable } from './movable'
 import { usePortalContainer } from '../UiProvider/UiProvider'
 import styles from './Dialog.module.css'
 import { useFocusMoveGuard } from './focus-guard'
@@ -200,6 +202,16 @@ export function Dialog({
   const container = usePortalContainer()
   const [isOpen, setOpen] = useOpenState(open, defaultOpen, onOpenChange)
   const content = useRef<HTMLDivElement>(null)
+  // DF990: moved by its title row or Alt + arrows; opens at its own place each time
+  const movable = useMovable({ enabled: modal })
+  const moveRef = movable.attach
+  const setContent = useCallback(
+    (el: HTMLDivElement | null) => {
+      content.current = el
+      moveRef(el)
+    },
+    [moveRef],
+  )
   useModalStack(isOpen && modal, content, () => setOpen(false))
   // Tab from a field whose blur removes nodes (an adjust panel) still reaches the next one (DF235)
   const focusGuard = useFocusMoveGuard()
@@ -222,7 +234,8 @@ export function Dialog({
           {...(placement === 'end' ? { 'data-placement': 'end' } : {})}
         />
         <RadixDialog.Content
-          ref={content}
+          ref={setContent}
+          onPointerDown={movable.onPointerDown}
           className={styles['content']}
           {...(modal ? focusGuard : {})}
           {...(size !== undefined && size !== 'md' ? { 'data-size': size } : {})}
@@ -236,42 +249,43 @@ export function Dialog({
           onInteractOutside={(e) => {
             if (inJogOverlay(e.target)) e.preventDefault()
           }}
-          {...(keys
-            ? {
-                onKeyDown: (e: React.KeyboardEvent) =>
-                  onDialogPrimaryKey(
-                    e.nativeEvent,
-                    content.current,
-                    (c) => footerPrimary(c, `[${DIALOG_FOOTER_ATTR}]`),
-                    armedAt.current,
-                  ),
-              }
-            : {})}
+          onKeyDown={(e) => {
+            movable.onKeyDown(e)
+            if (keys)
+              onDialogPrimaryKey(
+                e.nativeEvent,
+                content.current,
+                (c) => footerPrimary(c, `[${DIALOG_FOOTER_ATTR}]`),
+                armedAt.current,
+              )
+          }}
         >
           <InDialogContext.Provider value={true}>
             {/* only this dialog's own footer names the key, not a dialog's footer around it */}
             <DialogFooterKeyContext.Provider value={undefined}>
-              <DialogHead
-                title={<RadixDialog.Title className={styles['title']}>{title}</RadixDialog.Title>}
-                info={
-                  inInfo ? (
-                    <Info label={about.label} id={infoId} align="start" side="bottom">
-                      {{ what: description, more: about.more }}
-                    </Info>
-                  ) : undefined
-                }
-                end={
-                  minimize === undefined ? undefined : (
-                    <IconButton
-                      label={minimize.label}
-                      line={minimize.line}
-                      shortcut="Esc"
-                      icon={<Icon name="minimize" />}
-                      onClick={minimize.onMinimize}
-                    />
-                  )
-                }
-              />
+              <div className={styles['handle']} {...(modal ? MOVE_HANDLE : {})}>
+                <DialogHead
+                  title={<RadixDialog.Title className={styles['title']}>{title}</RadixDialog.Title>}
+                  info={
+                    inInfo ? (
+                      <Info label={about.label} id={infoId} align="start" side="bottom">
+                        {{ what: description, more: about.more }}
+                      </Info>
+                    ) : undefined
+                  }
+                  end={
+                    minimize === undefined ? undefined : (
+                      <IconButton
+                        label={minimize.label}
+                        line={minimize.line}
+                        shortcut="Esc"
+                        icon={<Icon name="minimize" />}
+                        onClick={minimize.onMinimize}
+                      />
+                    )
+                  }
+                />
+              </div>
               {description !== undefined && !inInfo && hideDescription ? (
                 <VisuallyHidden.Root asChild>
                   <RadixDialog.Description>{description}</RadixDialog.Description>

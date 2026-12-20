@@ -223,7 +223,7 @@ Every dialog a run waits in (tool change, head change and the laser steps, progr
 - **Stop** is the toolbar's and its key, as always.
 - **It goes** with the wait: Stop, a continue from another window, a lost connection. The next wait opens its own dialog. At a setup change it is away while another job runs (the scratch outline) and comes back after it.
 - **A test fire** of the laser still ends the run when its dialog is minimized: the beam is never on without it; the button's tooltip says so then.
-- **Not a dialog** (`role="group"`): it takes no focus by itself and stops no shortcut. Minimizing puts the focus on its button.
+- **Not a dialog** (`role="group"`): it takes no focus by itself and stops no shortcut. Minimizing puts the focus on its button. It can be [moved](../conventions/ui.md#moving-a-dialog-df990) and keeps its place.
 - **Tests:** `RunMinimized.test.tsx`, `LaserTestDialog.test.tsx` (the test fire), e2e `run-toolchange.e2e.ts`.
 
 ### The tool in the spindle (hardening DF712)
