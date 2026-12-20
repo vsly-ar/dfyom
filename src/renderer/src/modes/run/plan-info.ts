@@ -16,13 +16,19 @@ import {
   setupFrameRect,
   setupPartRect,
 } from '../../../../core/plan/alignment'
-import { drawnOperations, laserPlanOperationId } from '../../../../core/plan/passes/laser'
+import { drawnOperations, laseredPlanOperation } from '../../../../core/plan/passes/laser'
+import {
+  decoratedPlanOperation,
+  machiningDTO,
+  ownerPlanOperation,
+} from '../../../../core/plan/passes/roughing'
+import { isLaserMark } from '../../../../core/plan/aids'
 import { cutTest } from '../../../../core/plan/cut'
 import { laserOnly, zeroToolOf } from '../../../../core/plan/laser-marks'
 import { planOpLabel } from '../../../../core/plan/labels'
 import { programToolOrder, programToolRuns } from '../../../../core/plan/program-tools'
 import { orderedPasses } from '../../../../core/plan/passes/persisted'
-import { passName } from '../../../../core/plan/passes/sections'
+import { machiningSections, passName } from '../../../../core/plan/passes/sections'
 import { loadPlanDTO, type LoadedPlan } from '../../../../core/plan/plan'
 import {
   HomingCornerSchema,
@@ -35,7 +41,7 @@ import { BedDtoSchema } from '../../../../core/library/bed.dto'
 import { Some } from '../../../../shared/result'
 import { QuantityDtoSchema } from '../../../../core/quantity/quantity.dto'
 import { Quantity } from '../../../../core/quantity/quantity'
-import type { PlanDTO, SetupDTO } from '../../../../core/plan/plan.dto'
+import type { PassDTO, PlanDTO, PlanOperationDTO, SetupDTO } from '../../../../core/plan/plan.dto'
 import { setupFrameOf } from '../../../../core/plan/setup-frame'
 import { stockHeightLeft } from '../../../../core/plan/stock-left'
 import { setupDirection, setupRotation } from '../../../../core/plan/setups'
@@ -105,7 +111,7 @@ export interface PlanRunInfo {
   /** DF831: the setup mills nothing and the laser's leg takes Z0: no tool at all. */
   readonly legZero?: true
   /**
-   * The setup's plan operation ids in machining order, already-cut ones included: the links
+   * The setup's machined operation ids in order, already-cut ones included: the links
    * between operations are computed over all of them (docs/modes/cut-state.md).
    */
   readonly operations: readonly string[]
@@ -136,8 +142,10 @@ export function laserOnlyZero(
 
 export function planRunInfo(plan: PlanDTO, setupId?: string): PlanRunInfo {
   const setup = runSetup(plan, setupId)
-  const ops = setup.operations
-  const isCut = cutTest(plan.design.part)
+  // DF968: as the program is linked: a pass with its own tool is an operation of its own
+  const machined = machinedSetup(plan, setup.id)
+  const ops = machined.setup.operations
+  const isCut = cutTest(machined.part)
   const tools: string[] = []
   for (const id of programToolRuns(plan, setup.id)) {
     const name = snapshotName(plan, id)
@@ -213,8 +221,9 @@ export function setupChangeTools(
 export interface ResumePoint {
   readonly planOperationId: string
   /**
-   * What `run.job.start { from }` resumes at: the operation, or (Plan workbench PW7) one of its
-   * later passes ("Pocket 1 · Walls").
+   * What `run.job.start { from }` resumes at: the operation (a pass with its own tool: the
+   * operation it is machined as), or (Plan workbench PW7) one of its later passes
+   * ("Pocket 1 · Walls").
    */
   readonly from: string
   /** The operation's label comment in the program; a later pass's: with the pass's name. */
@@ -235,60 +244,92 @@ export interface ResumePoint {
 }
 
 /**
- * The setup's operations in machining order, as "Resume at" offers them
- * (run-machine.md#section-resume-m5); already-cut ones (DF135) are not in the program, so neither
- * offered nor numbered (DF137).
+ * The setup's operations and passes in the program's order, as "Resume at" and the list before a
+ * run show them (run-machine.md#section-resume-m5). Read from the plan as it is machined, like the
+ * tool numbers (run-layout.md#tools-of-the-setup-df972): a pass with its own tool (roughing,
+ * decorative, skin) is an operation of its own there, with that tool and the id the program, the
+ * run's record and `run.job.start { from }` know it by (DF968). Already-cut ones (DF135) are not
+ * in the program, so neither offered nor numbered (DF137).
  */
 export function resumePoints(plan: PlanDTO, setupId: string | undefined): ResumePoint[] {
-  const isCut = cutTest(plan.design.part)
-  const setup = runSetup(plan, setupId)
+  const { part, setup } = machinedSetup(plan, setupId)
+  const isCut = cutTest(part)
   const order = programToolOrder(plan, setup.id)
-  const passes = orderedPasses(setup).filter((p) => p.enabled)
-  const points = setup.operations
-    .filter((op) => !isCut(op))
-    .flatMap((op): ResumePoint[] => {
-      // LZ6: an operation the laser draws instead of cutting uses no tool number
-      const drawn = laserDrawn(plan, op)
-      const n = drawn || op.tool === undefined ? 0 : order.indexOf(op.tool) + 1
-      const label = planOpLabel(plan.design.part, op)
-      const point = {
-        planOperationId: op.id,
-        label,
-        tool: n,
-        toolName: snapshotName(plan, op.tool) ?? '–',
-        ...(drawn ? { laser: laserName(plan) } : {}),
-      }
-      // PW7: its later passes may be resumed at too
-      const own = passes.filter((p) => p.targets[0]?.op === op.id)
-      const kind = plan.design.part.operations.find((o) => o.id === op.designOperationIds[0])?.kind
-      const named = (p: (typeof own)[number]) => ({
-        passId: p.id,
-        passType: p.type,
-        ...(own.length > 1 ? { pass: kind === undefined ? p.type : passName(p.type, kind) } : {}),
-      })
-      return [
-        { ...point, from: op.id, ...(own[0] === undefined ? {} : named(own[0])) },
-        ...own.slice(1).map((p) => ({
-          ...point,
-          // LZ6: a fill on the floor the cut leaves: the laser's own operation
-          ...(p.type === 'laserFill'
-            ? {
-                planOperationId: laserPlanOperationId(op.id, p.type),
-                toolName: '–',
-                laser: laserName(plan),
-              }
-            : {}),
-          from: p.id,
-          label: `${label} · ${kind === undefined ? p.type : passName(p.type, kind)}`,
-          ...named(p),
-        })),
-      ]
+  const enabled = orderedPasses(setup).filter((p) => p.enabled)
+  const byId = new Map(setup.operations.map((op: PlanOperationDTO) => [op.id, op]))
+  const points: ResumePoint[] = []
+  const begun = new Set<string>()
+  for (const section of machiningSections(setup)) {
+    const op = byId.get(section.planOperationId)
+    if (op === undefined || isCut(op)) continue
+    // LZ6: an operation the laser draws uses no tool number
+    const drawn = isLaserMark(op)
+    const kind =
+      op.laser?.kind ?? part.operations.find((o) => o.id === op.designOperationIds[0])?.kind
+    const nameOf = (p: PassDTO) => (kind === undefined ? p.type : passName(p.type, kind))
+    const passes = enabled.filter((p) => p.targets[0]?.op === op.id)
+    // a pass with its own tool is one row, whatever passes it is machined by
+    const own = ownerPlanOperation(op.id) === undefined ? passes : passes.slice(0, 1)
+    const label = planOpLabel(part, op)
+    const point = {
+      planOperationId: op.id,
+      tool: drawn || op.tool === undefined ? 0 : order.indexOf(op.tool) + 1,
+      toolName: drawn ? '–' : (snapshotName(plan, op.tool) ?? '–'),
+      ...(drawn ? { laser: laserName(plan) } : {}),
+    }
+    const named = (p: PassDTO) => ({
+      passId: p.id,
+      passType: p.type,
+      ...(own.length > 1 ? { pass: nameOf(p) } : {}),
     })
-  // the laser comes after everything the spindle cuts
-  return [
-    ...points.filter((p) => p.laser === undefined),
-    ...points.filter((p) => p.laser !== undefined),
-  ]
+    if (!begun.has(op.id)) {
+      begun.add(op.id)
+      const first = own[0]
+      // a decorative pass or a fill beside the cut has its operation's label: the pass tells them
+      // apart
+      const beside = first !== undefined && BESIDE_THE_CUT.some((of) => of(op.id) !== undefined)
+      points.push({
+        ...point,
+        from: op.id,
+        label: beside ? `${label} · ${nameOf(first)}` : label,
+        ...(first === undefined ? {} : named(first)),
+      })
+    }
+    // PW7: its later passes may be resumed at too
+    const here = new Set(section.passes.map((p) => p.id))
+    for (const p of own.slice(1))
+      if (here.has(p.id))
+        points.push({ ...point, from: p.id, label: `${label} · ${nameOf(p)}`, ...named(p) })
+  }
+  return points
+}
+
+/**
+ * The point a run's `lastRun` or record names by `id`: an operation, or a pass (an operation cut
+ * in sections; its first pass is the operation's own point, DF968).
+ */
+export const pointAt = (
+  points: readonly ResumePoint[],
+  id: string | undefined,
+): ResumePoint | undefined =>
+  id === undefined
+    ? undefined
+    : (points.find((x) => x.from === id) ?? points.find((x) => x.passId === id))
+
+/** The passes machined as an operation of their own under their operation's label. */
+const BESIDE_THE_CUT = [decoratedPlanOperation, laseredPlanOperation]
+
+/** The setup run mode works on (`runSetup`) as it is machined, with the part it is cut from. */
+function machinedSetup(
+  plan: PlanDTO,
+  setupId: string | undefined,
+): { part: PlanDTO['design']['part']; setup: SetupDTO } {
+  const stored = runSetup(plan, setupId)
+  const view = machiningDTO(plan)
+  return {
+    part: view.design.part,
+    setup: view.setups.find((s) => s.id === stored.id) ?? stored,
+  }
 }
 
 /**
@@ -845,7 +886,8 @@ export function resumeChanges(
   plan: PlanDTO,
   setupId: string | undefined,
 ): { changed: boolean; removed: boolean; reordered: boolean } {
-  const setup = runSetup(plan, setupId)
+  // DF968: a run's operations are the machined ones (a roughing pass's own among them)
+  const { setup } = machinedSetup(plan, setupId)
   const ids = setup.operations.map((o) => o.id)
   const changed =
     lastRun?.planHash !== undefined && lastRun.planHash !== runPlanHash(plan, setup.id)
