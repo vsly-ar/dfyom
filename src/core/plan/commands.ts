@@ -219,6 +219,7 @@ import { checkAllowed, nextStatus } from './status'
 import { splitDismissed } from './finding-key'
 import { cutIds, cutLocked, firstCut } from './cut'
 import { defaultOrder, operationDependencies } from './order'
+import { defaultPassOrder, operationsByPasses, toolBefore, toolOrderFindings } from './pass-order'
 import { applyStrategyArgs, strategyIssues, resolveStrategy } from './strategy'
 import { suggestTools } from './suggest'
 import { operationNeeds, type PlanStickout } from './stickout'
@@ -1016,9 +1017,9 @@ function writeSetups(
  * passes' order (its cutting pass before its walls, then its floor: `wallsBeforeCut`); no pass
  * comes before a pass of an operation it starts from or chamfers (`dependency`); the operations
  * then follow the order of their first passes and the order rules hold (`plan.order`, as
- * `plan.operation.move`). 'byTool' is the default order of the operations (fewest tool changes),
- * each one's passes together; 'byOperation' puts each operation's passes together in the
- * operations' order.
+ * `plan.operation.move`). 'byTool' is the default order (fewest tool changes, DF984: a pass with
+ * its own tool may stand apart from its operation); 'byOperation' puts each operation's passes
+ * together in the operations' order.
  */
 function applyPassOrder(
   draft: Draft<ProjectDoc>,
@@ -1054,8 +1055,13 @@ function applyPassOrder(
       deps: operationDependencies(setup.operations, plan.part),
     })
   } else if (order === 'byTool') {
-    operations = defaultOrder(setup.operations, plan.part, ctx.services.region2d)
-    passes = byOperationOrder({ ...setup, operations })
+    // DF984: the tools of the passes with their own count, and the tool the setup before ends with
+    const before = toolBefore(plan.dto, si)
+    const ordered = defaultPassOrder(setup, plan.part, ctx.services.region2d, before)
+    operations =
+      ordered?.operations ??
+      defaultOrder(setup.operations, plan.part, ctx.services.region2d, before)
+    passes = ordered?.passes ?? byOperationOrder({ ...setup, operations })
   } else {
     const ids = setup.passes.map((p) => p.id)
     const missing = ids.filter((id) => !order.includes(id))
@@ -1134,13 +1140,7 @@ function applyPassOrder(
               { first: depLabel(d) },
             )
     // the operations in the order of their first pass
-    const seq: string[] = []
-    for (const p of list) for (const t of p.targets) if (!seq.includes(t.op)) seq.push(t.op)
-    const byId = new Map(setup.operations.map((o) => [o.id, o]))
-    const moved = seq.flatMap((id) => (byId.has(id) ? [byId.get(id)!] : []))
-    // operations without passes (none after a sync) keep their places
-    let k = 0
-    operations = setup.operations.map((o) => (seq.includes(o.id) ? moved[k++]! : o))
+    operations = operationsByPasses(setup.operations, list)
     passes = list
   }
   const sameOps = operations.every((o, i) => o.id === setup.operations[i]!.id)
@@ -3608,6 +3608,13 @@ const warningList = defineQuery({
         )
     }
     if (loaded.isOk()) findings.push(...roughPassFindings(dto.unwrap(), loaded.unwrap().tools))
+    // DF984: a better machining order is offered, where the plan can still take it
+    if (
+      loaded.isOk() &&
+      ctx.services.region2d !== undefined &&
+      checkAllowed(args.planId, dto.unwrap().status, 'plan.setup.update').isOk()
+    )
+      findings.push(...toolOrderFindings(dto.unwrap(), ctx.services.region2d))
     // DF893 PR2: the plan's dismissed findings apart, out of every count
     const named = namedPlanMessages(dto.unwrap(), ownerFindings(findings)).map((w) => ({
       ...w,
