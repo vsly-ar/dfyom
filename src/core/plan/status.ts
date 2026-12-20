@@ -5,9 +5,12 @@
 import { fail, Ok, type AppResult } from '../../shared/result'
 import type { PlanStatus } from './plan.dto'
 
-/** Transitions of `plan.status.set` with a `status` (un-archiving is separate). */
+/**
+ * Transitions of `plan.status.set` with a `status` (un-archiving is separate). DF991: a draft may be
+ * finalized directly; neither step checks anything of its own (the export and the run do).
+ */
 export const TRANSITIONS: Readonly<Record<PlanStatus, readonly PlanStatus[]>> = {
-  draft: ['settledDesign', 'archived'],
+  draft: ['settledDesign', 'finalized', 'archived'],
   settledDesign: ['draft', 'finalized', 'archived'],
   finalized: ['settledDesign', 'inUse', 'archived'],
   inUse: ['archived'],

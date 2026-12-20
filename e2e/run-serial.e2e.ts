@@ -246,7 +246,7 @@ test('real machine (M2, M3): alarm panel, home, hold to jog, the real-machine pr
     await expect(preflight.getByRole('button', { name: 'Start on the machine' })).toHaveCount(0)
     await expect(preflight.getByText(/Finalize and start finalizes this plan/)).toBeVisible()
     await render(page, 'm2-preflight')
-    // DF143: finalized (draft → settled → finalized), then the pre-flight continues its checks:
+    // DF143: finalized (in one step, DF991), then the pre-flight continues its checks:
     // this loopback controller's settings differ from the plan's machine, so it does not start and
     // says why (the start itself after finalizing: RunMode.test.tsx)
     await preflight.getByRole('button', { name: 'Finalize and start' }).click()
