@@ -45,20 +45,30 @@ export function failedCheck(
   tool?: Tool,
   port?: Region2dPort,
 ): PlanWarning | undefined {
+  return disqualifying(judge(plan, op, tool, port))
+}
+
+function judge(
+  plan: LoadedPlan,
+  op: PlanOperationDTO,
+  tool: Tool | undefined,
+  port: Region2dPort | undefined,
+): readonly PlanWarning[] {
   // a candidate is judged without the chosen preset (evaluateOperation ignores it then)
   const { stickout: _s, ...base } = op
-  const e =
-    tool === undefined
-      ? evaluateOperation(plan, op, undefined, undefined, port)
-      : evaluateOperation(plan, base, tool, undefined, port)
-  return e.findings.find(
+  return tool === undefined
+    ? evaluateOperation(plan, op, undefined, undefined, port).findings
+    : evaluateOperation(plan, base, tool, undefined, port).findings
+}
+
+const disqualifying = (findings: readonly PlanWarning[]): PlanWarning | undefined =>
+  findings.find(
     (f) =>
       f.severity === 'error' &&
       f.field !== undefined &&
       DISQUALIFYING.has(f.field) &&
       f.rule !== 'unresolved',
   )
-}
 
 /** Ranked candidates among `items` (tool items of the library) for one plan operation. */
 export function suggestTools(
@@ -73,10 +83,14 @@ export function suggestTools(
     plan.dto.snapshots.filter((s) => s.kind === 'tool').map((s) => s.libraryItemId),
   )
   const out: ToolSuggestion[] = []
+  // DF977: tools that cut deeper than their flutes, the shank rubbing the wall
+  const rubs = new Set<string>()
   for (const item of items) {
     const tool = item.values
     if (!(tool instanceof Tool)) continue
-    if (failedCheck(plan, op, tool, port) !== undefined) continue
+    const findings = judge(plan, op, tool, port)
+    if (disqualifying(findings) !== undefined) continue
+    if (findings.some((f) => f.rule === 'shankRub')) rubs.add(item.id)
     const designTool = design.mapOr(false, (d) => isDesignTool(item, d))
     const matches = design.mapOr(false, (d) => matchesDesign(tool, d))
     const hasPreset = tool.presets.some((p) =>
@@ -112,6 +126,7 @@ export function suggestTools(
     (a, b) =>
       Number(b.designTool) - Number(a.designTool) ||
       Number(b.matchesDesign) - Number(a.matchesDesign) ||
+      Number(rubs.has(a.toolLibraryItemId)) - Number(rubs.has(b.toolLibraryItemId)) ||
       Number(b.hasPreset) - Number(a.hasPreset) ||
       Number(b.usedInPlan) - Number(a.usedInPlan) ||
       cls(a) - cls(b) ||
