@@ -664,6 +664,85 @@ describe('suggestCutting: engagement and chip thinning', () => {
     expect(value(s.feedRate)).toBeLessThan(200) // mm/min in aluminium (2 flutes): a light engraving feed
   })
 
+  // Doc: docs/architecture/feeds-speeds.md#the-speed-at-a-cones-max-feed-hardening-df981
+  describe('DF981: a cone at its tool’s max feed keeps the spindle’s torque', () => {
+    // the user's 90° V-bit (Ø6.35, 3 flutes) at 500 mm/min on their 3020
+    const cone = vbit({ diameter: len('6.35'), fluteCount: num('3') })
+    const free = limits({
+      minSpeed: 6200,
+      maxSpeed: 29_300,
+      maxFeedXY: 3000,
+      power: Some(700),
+      rigidity: 'hobby',
+    })
+    const capped = (feed: number, over: Partial<MachineLimits> = {}) =>
+      free.map((m): MachineLimits => ({
+        ...m,
+        maxFeedXY: feed,
+        toolFeed: true,
+        machineFeedXY: m.maxFeedXY,
+        ...over,
+      }))
+    const run = (machine: CuttingInput['machine'], over: Partial<CuttingInput> = {}) =>
+      suggestCutting({
+        tool: cone,
+        materialClass: 'aluminum',
+        engagement: { kind: 'chamfer', depth: 3.175, ap: 0.2 },
+        machine,
+        ...over,
+      })
+
+    it('half the top speed, the chip above the least one, less spindle load, a note', () => {
+      const s = run(capped(500))
+      expect(value(s.spindleSpeed)).toBe(14_650) // was 6200, the machine minimum
+      expect(value(s.feedRate)).toBe(500)
+      const d = s.display.unwrap()
+      expect(d.fz).toBeCloseTo(500 / (3 * 14_650), 9)
+      expect(d.fz).toBeGreaterThan(CHIP_FLOOR)
+      const low = run(capped(500), { locked: { n: 6200 } })
+      expect(d.spindleLoad.unwrap()).toBeLessThan(0.7 * low.display.unwrap().spindleLoad.unwrap())
+      expect(s.warnings.map((w) => [w.code, w.severity])).toEqual([['feeds.feedClamped', 'info']])
+      // the final-value check agrees at the cap, and still warns for a speed that rubs
+      const check = (n: number, vf: number) =>
+        checkCutting(
+          {
+            tool: cone,
+            materialClass: 'aluminum',
+            engagement: { kind: 'chamfer', depth: 3.175, ap: 0.2 },
+            machine: capped(500),
+          },
+          { n, vf },
+        ).map((w) => w.code)
+      expect(check(14_650, 500)).toEqual([])
+      expect(check(20_000, 500)).toEqual(['feeds.rubbing'])
+      // a feed entered below the cap is judged by the data as before
+      expect(check(6200, 300)).toEqual(['feeds.rubbing'])
+    })
+
+    it('a lower cap: only as fast as the least chip allows, never below the old speed', () => {
+      const s = run(capped(300))
+      expect(value(s.spindleSpeed)).toBeCloseTo(300 / (3 * CHIP_FLOOR), 6)
+      expect(s.display.unwrap().fz).toBeCloseTo(CHIP_FLOOR, 9)
+      expect(value(run(capped(100)).spindleSpeed)).toBe(6200)
+    })
+
+    it('a locked speed wins; the machine’s own limit, a plunge and an end mill keep the chip', () => {
+      expect(value(run(capped(500), { locked: { n: 7000 } }).spindleSpeed)).toBe(7000)
+      // the same limit as the machine's: DF56's rule
+      const own = free.map((m): MachineLimits => ({ ...m, maxFeedXY: 500 }))
+      expect(value(run(own).spindleSpeed)).toBe(6200)
+      const plunge: Engagement = { kind: 'chamfer', depth: 3.175, plunge: { edgeDiameter: 3 } }
+      expect(value(run(capped(500), { engagement: plunge }).spindleSpeed)).toBe(6200)
+      const mill = tool({ diameter: len('6.35'), fluteCount: num('3') })
+      expect(
+        value(run(capped(500), { tool: mill, engagement: { kind: 'slot' } }).spindleSpeed),
+      ).toBe(6200)
+      // wood keeps the chip too (it burns, and its feed limit is the data's)
+      const wood = run(capped(500), { materialClass: 'hardwood' })
+      expect(value(wood.spindleSpeed)).toBe(6200)
+    })
+  })
+
   describe('DF951: the least chip of a chamfer mill', () => {
     const cone = (angle: string, over: Record<string, unknown> = {}) =>
       vbit({ diameter: len('6.35'), angle: deg(angle), fluteCount: num('1'), ...over })
