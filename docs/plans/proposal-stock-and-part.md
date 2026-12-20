@@ -234,9 +234,21 @@ Built 2026-12-19. Design's DFM (`dfm.ts`: the rectangle corner rule, a shape poc
 - a side face, a user plane or a sloped floor; a pocket wholly in the waste;
 - another cut from the same face may clear part of it first, or it sits on a floor and has a roughing pass (read from bounds, so it may close one that Plan opens);
 - another part's frame on the shared stock is within the reach of a 1 inch tool (Plan keeps the cut out of it, DF917);
-- a sharp rectangle the slot rule may cut. A general shape's slot as wide as the tool reports the ends' corners as rest material instead (`closedSlotRest`), so the automatic choice prefers a smaller tool: Plan's slot rule closes an end on the frame ([DF943](hardening.md#intake-user-feedback-goes-here)).
+- a sharp rectangle the slot rule may cut, where that rule's ends stay closed ([below](#slot-ends-at-the-frame-df943)). A general shape's slot as wide as the tool reports such ends' corners as rest material instead (`slotsClosed`, `closedSlotRest`), so the automatic choice prefers a smaller tool.
 
-Tests: `tool-commands.test.ts` › DF911, `shape-dfm.test.ts` › DF911.
+Tests: `tool-commands.test.ts` › DF911, `shape-dfm.test.ts` › DF911, DF943.
+
+#### Slot ends at the frame (DF943)
+
+Built 2026-12-20. The [slot rule](../modes/pattern-presets.md#plan) cuts a slot as wide as the tool (or a little wider, DF164) along its centre line. A square end on the part frame, or less than the tool's radius past it, stopped inside the frame and left its two corners in the part. Such an end now runs past the frame side into the waste by `openReach` less the radius, the reach of an open side (`SlotFrame`, `src/core/geometry/slots.ts`); the tool stays between the slot's own walls.
+
+- **Where:** only where a pocket's sides may open (`openFaceOf`), and more strictly (`slotFrameOf`, `src/core/toolpath/requests/waste.ts`): every onion skin holds the part, which the sides' rule misses ([DF970](hardening.md#intake-user-feedback-goes-here)), and tabs and skins count at the highest any setup order can lift them to (`slotHoldZ`). A part with recut operations and tabs or a skin keeps its ends closed. What DF970 covers for the sides, read in the code: in Plan every skin is cut by a pass of its own (`passes/skin.ts`), so none counts there; tabs are lifted in the design's setup order; and with a floor pass the rule reads the floor less that pass's allowance, so the floor pass may reach that much below the tabs' tops.
+- **Other parts:** the run is shortened to keep the tool out of another part's frame; where it then can't reach the frame side, the end stays closed.
+- **Entry:** the waste is material, so the tool enters such an end as a closed one (a ramp along the centre line), never by the plunge of an end past the stock edge. A slot on a faced floor is cut from the stock face, as PF3's pockets are.
+- **Unchanged:** an end at least the radius past the frame (the part has no corners left), round ends, a slot not square to the frame ([DF969](hardening.md#intake-user-feedback-goes-here)), and everything without a frame.
+- **Design** asks the same rule: no rest material at ends now cut. It does not know recut operations; Plan's rest finding does.
+
+Tests: `src/core/plan/frame-slots.test.ts` sweeps the generated toolpaths through a height field of the stock (the corners cut, nothing cut beside the slot or past the reach band, no rapid or plunge into material; tabs, lifted tabs, skins, a clamp, a partly cleared slot, another part).
 
 ### Implementation (PF4)
 

@@ -320,6 +320,8 @@ export const RegionPocketInputSchema: z.ZodType<RegionPocketInput> = z.object({
           b: Vec2Schema,
           openA: z.boolean(),
           openB: z.boolean(),
+          wasteA: z.literal(true).optional(),
+          wasteB: z.literal(true).optional(),
           finish: z
             .object({ offset: z.number(), roundA: z.boolean(), roundB: z.boolean() })
             .optional(),
