@@ -16,7 +16,7 @@ import {
   type DimensionReadings,
 } from '../../../../core/run/calibration'
 import { Quantity } from '../../../../core/quantity/quantity'
-import type { LibraryItemDTO } from '../../../../core/library/library-item'
+import type { LibraryItemApiDTO } from '../../../../core/library/tool-api'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import type { CalibrationRecord } from '../../../../shared/settings'
 import { commandInput, itemValues, type ToolDraft } from '../../library/form'
@@ -648,7 +648,7 @@ function Results({
       setApplyError(got.error)
       return undefined
     }
-    const item = got.value as LibraryItemDTO
+    const item = got.value as LibraryItemApiDTO
     const values = itemValues(item) as ToolDraft
     const parsed = Quantity.parse(source, { kind: 'length', defaultUnit: 'mm' })
     if (parsed.isErr()) return undefined

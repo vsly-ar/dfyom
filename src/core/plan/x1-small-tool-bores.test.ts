@@ -35,7 +35,7 @@ const WEXME_18 = {
   shankDiameter: len('1/8"'),
   fluteLength: len('22'),
   overallLength: len('50'),
-  stickout: len('32'),
+  maxStickout: len('32'),
   fluteCount: num('1'),
   toolMaterial: 'carbide' as const,
   presets: [],

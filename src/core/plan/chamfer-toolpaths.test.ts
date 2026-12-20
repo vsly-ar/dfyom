@@ -213,7 +213,7 @@ describe('the stickout of a tool run (DF201)', () => {
     const s = await planSetup()
     const vbit = (
       (await s.run('library.tool.add', {
-        values: libraryInput(chamferMill('12', { stickout: len('5') })),
+        values: libraryInput(chamferMill('12', { maxStickout: len('5') })),
       })) as { id: string }
     ).id
     // widths differ, so the chamfers are two plan operations

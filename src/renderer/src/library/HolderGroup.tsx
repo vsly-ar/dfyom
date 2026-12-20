@@ -1,5 +1,5 @@
 // The machine editor's "Holder" group (Spindle tab, Library window only; hardening DF132 H1): the
-// collet nut choice (None, a built-in preset, or Measured), then the four sizes beside the holder
+// collet nut choice (None, a built-in preset, or Measured), then the sizes beside the holder
 // drawing. Choosing a preset fills all sizes; editing one keeps the preset ("ER11 nut, edited").
 // Measured from None starts from the ER11 sizes, so the form opens valid and the user corrects it.
 // The tool editor's Details reuse it for a tool's own holder (`variant="tool"`, DF132 H6): no group
@@ -7,11 +7,11 @@
 // Doc: docs/modes/tool-holder.md#implementation-h1, #implementation-h6
 import { useState } from 'react'
 import {
+  HOLDER_LENGTHS,
   HOLDER_PRESETS,
-  HOLDER_SIZES,
   holderEdited,
   presetHolderDTO,
-  type HolderSize,
+  type HolderLength,
 } from '../../../core/library/holder'
 import {
   HOLDER_PRESET_IDS,
@@ -20,7 +20,14 @@ import {
 } from '../../../core/library/holder.dto'
 import type { UnitSystem } from '../../../core/project/document'
 import { libraryMessages } from '../messages/library'
-import { Field, InspectorGroup, Select, type FieldMessage, type SelectOption } from '../ui'
+import {
+  Field,
+  InspectorGroup,
+  Select,
+  type FieldIconName,
+  type FieldMessage,
+  type SelectOption,
+} from '../ui'
 import { QuantityField, WithAside } from './fields'
 import { HolderDrawing } from './HolderDrawing'
 
@@ -28,11 +35,12 @@ const H = libraryMessages.machine.holder
 const T = libraryMessages.tool.holder
 type Choice = 'none' | 'custom' | HolderPresetId
 
-const ICON: Record<HolderSize, 'width' | 'depth'> = {
+const ICON: Record<HolderLength, FieldIconName> = {
   nutDiameter: 'width',
   nutLength: 'depth',
   bodyDiameter: 'width',
   maxShank: 'width',
+  colletDepth: 'colletDepth',
 }
 
 const bare = (source: string) => source.replace(/ mm$/, '')
@@ -66,7 +74,7 @@ export function HolderGroup({
   variant?: 'machine' | 'tool'
 }): React.JSX.Element {
   const tool = variant === 'tool'
-  const [focused, setFocused] = useState<HolderSize | undefined>(undefined)
+  const [focused, setFocused] = useState<HolderLength | undefined>(undefined)
   const choice: Choice = value === undefined ? 'none' : (value.preset ?? 'custom')
   const edited = value !== undefined && holderEdited(value)
   const options: SelectOption<Choice>[] = [
@@ -78,13 +86,19 @@ export function HolderGroup({
   ]
   const choose = (c: Choice) => {
     if (c === 'none') return onChange(undefined)
-    if (c !== 'custom') return onChange(presetHolderDTO(c))
+    // the collet depth is measured, never a preset's: another nut keeps it (DF945)
+    const { colletDepth } = value ?? {}
+    if (c !== 'custom')
+      return onChange({
+        ...presetHolderDTO(c),
+        ...(colletDepth === undefined ? {} : { colletDepth }),
+      })
     const { preset: _preset, ...sizes } = value ?? presetHolderDTO('er11')
     onChange(sizes)
   }
   const onFocusField = (f: string | undefined) => {
-    const size = f?.startsWith('holder.') ? (f.slice(7) as HolderSize) : undefined
-    setFocused(size !== undefined && HOLDER_SIZES.includes(size) ? size : undefined)
+    const size = f?.startsWith('holder.') ? (f.slice(7) as HolderLength) : undefined
+    setFocused(size !== undefined && HOLDER_LENGTHS.includes(size) ? size : undefined)
   }
   const body = (
     <>
@@ -97,7 +111,7 @@ export function HolderGroup({
       </Field>
       {value !== undefined ? (
         <WithAside aside={<HolderDrawing focused={focused} />}>
-          {HOLDER_SIZES.map((f) => (
+          {HOLDER_LENGTHS.map((f) => (
             <QuantityField
               key={f}
               field={`holder.${f}`}
@@ -109,7 +123,7 @@ export function HolderGroup({
               icon={ICON[f]}
               messages={messages}
               info={H.tips[f]}
-              optional={f === 'maxShank'}
+              optional={f === 'maxShank' || f === 'colletDepth'}
               onChange={(v) => {
                 const next: HolderDTO = { ...value }
                 if (v === undefined) delete next[f]

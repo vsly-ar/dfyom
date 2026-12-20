@@ -133,7 +133,10 @@ export interface ToolProps {
   readonly cornerRadius: Option<Quantity>
   readonly fluteLength: Quantity
   readonly overallLength: Quantity
+  /** The max stickout (DF945): the farthest out it may go; stored under its old name. */
   readonly stickout: Option<Quantity>
+  /** The farthest in it can go; None = computed (`stickoutRange`). */
+  readonly minStickout: Option<Quantity>
   readonly shankDiameter: Option<Quantity>
   readonly fluteCount: Quantity
   /** Drill only. */
@@ -230,6 +233,7 @@ export class Tool implements ToolProps {
     readonly fluteLength: Quantity,
     readonly overallLength: Quantity,
     readonly stickout: Option<Quantity>,
+    readonly minStickout: Option<Quantity>,
     readonly shankDiameter: Option<Quantity>,
     readonly fluteCount: Quantity,
     readonly pointAngle: Option<Quantity>,
@@ -298,7 +302,8 @@ export class Tool implements ToolProps {
       }
       checkPositive(c, ['fluteLength'], fluteLength, 'length')
       checkPositive(c, ['overallLength'], overallLength, 'length')
-      if (stickout.isSome()) checkPositive(c, ['stickout'], stickout.unwrap(), 'length')
+      if (stickout.isSome()) checkPositive(c, ['maxStickout'], stickout.unwrap(), 'length')
+      if (minStickout.isSome()) checkPositive(c, ['minStickout'], minStickout.unwrap(), 'length')
       if (shankDiameter.isSome())
         checkPositive(c, ['shankDiameter'], shankDiameter.unwrap(), 'length')
       if (checkKind(c, ['fluteCount'], fluteCount, 'scalar')) {
@@ -428,13 +433,29 @@ export class Tool implements ToolProps {
           'must be greater than the flute length',
           { min: fluteLength.canonical, actual: overallLength.canonical },
         )
-      if (stickout.isSome() && lengths(stickout.unwrap(), overallLength))
+      for (const [field, value] of [
+        ['maxStickout', stickout],
+        ['minStickout', minStickout],
+      ] as const)
+        if (value.isSome() && lengths(value.unwrap(), overallLength))
+          c.check(
+            lessThan(value.unwrap(), overallLength),
+            [field],
+            'lessThanOverallLength',
+            'must be less than the overall length',
+            { max: overallLength.canonical, actual: value.unwrap().canonical },
+          )
+      if (
+        stickout.isSome() &&
+        minStickout.isSome() &&
+        lengths(stickout.unwrap(), minStickout.unwrap())
+      )
         c.check(
-          lessThan(stickout.unwrap(), overallLength),
-          ['stickout'],
-          'lessThanOverallLength',
-          'must be less than the overall length',
-          { max: overallLength.canonical, actual: stickout.unwrap().canonical },
+          minStickout.unwrap().exact.compare(stickout.unwrap().exact) <= 0,
+          ['minStickout'],
+          'atMostMaxStickout',
+          'must not exceed the max stickout',
+          { max: stickout.unwrap().canonical, actual: minStickout.unwrap().canonical },
         )
       const seen = new Set<string>()
       presets.forEach((p, i) => {
@@ -458,8 +479,8 @@ export class Tool implements ToolProps {
   }
 
   static create(
-    p: Omit<ToolProps, 'maxFeedRate' | 'maxPlungeRate'> &
-      Partial<Pick<ToolProps, 'maxFeedRate' | 'maxPlungeRate'>>,
+    p: Omit<ToolProps, 'minStickout' | 'maxFeedRate' | 'maxPlungeRate'> &
+      Partial<Pick<ToolProps, 'minStickout' | 'maxFeedRate' | 'maxPlungeRate'>>,
   ): AppResult<Tool> {
     return construct(
       'Tool',
@@ -473,6 +494,7 @@ export class Tool implements ToolProps {
           p.fluteLength,
           p.overallLength,
           p.stickout,
+          p.minStickout ?? None,
           p.shankDiameter,
           p.fluteCount,
           p.pointAngle,
@@ -501,7 +523,8 @@ export class Tool implements ToolProps {
       cornerRadius: optionalQuantityFromDTO(dto.cornerRadius, 'cornerRadius'),
       fluteLength: quantityFromDTO(dto.fluteLength, 'fluteLength'),
       overallLength: quantityFromDTO(dto.overallLength, 'overallLength'),
-      stickout: optionalQuantityFromDTO(dto.stickout, 'stickout'),
+      stickout: optionalQuantityFromDTO(dto.stickout, 'maxStickout'),
+      minStickout: optionalQuantityFromDTO(dto.minStickout, 'minStickout'),
       shankDiameter: optionalQuantityFromDTO(dto.shankDiameter, 'shankDiameter'),
       fluteCount: quantityFromDTO(dto.fluteCount, 'fluteCount'),
       pointAngle: optionalQuantityFromDTO(dto.pointAngle, 'pointAngle'),
@@ -575,6 +598,7 @@ export class Tool implements ToolProps {
       fluteLength: this.fluteLength.toDTO(),
       overallLength: this.overallLength.toDTO(),
       ...optionalQuantityDTO('stickout', this.stickout),
+      ...optionalQuantityDTO('minStickout', this.minStickout),
       ...optionalQuantityDTO('shankDiameter', this.shankDiameter),
       fluteCount: this.fluteCount.toDTO(),
       ...optionalQuantityDTO('pointAngle', this.pointAngle),

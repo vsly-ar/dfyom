@@ -103,6 +103,8 @@ test('face picking and anchors: on by direction, side-face fields, anchor picker
   await viewport.hover({ position: { x: 40, y: 40 } })
   await expect(tip).toHaveCount(1)
   await expect(tip).toHaveCSS('pointer-events', 'none')
+  // DF963: and its positioning wrapper, wherever the tip lies
+  await expect(tip.locator('..')).toHaveCSS('pointer-events', 'none')
   await inspector.getByRole('button', { name: 'Pick the surface in the viewport' }).click()
   await expect(viewport.getByRole('status')).toHaveText('Pick a surface for On · Esc to cancel')
   await expect(tip).toHaveCount(1)
@@ -112,6 +114,12 @@ test('face picking and anchors: on by direction, side-face fields, anchor picker
   await slow.evaluate((e) => (e as unknown as { remove(): void }).remove())
   // the pick button is a toggle: a second press cancels (DF10)
   const pickOn = inspector.getByRole('button', { name: 'Pick the surface in the viewport' })
+  // DF963: a control's open tooltip takes no click either, nor does its wrapper
+  await viewport.hover() // it opens again only once the pointer has left the button
+  await pickOn.hover()
+  const controlTip = page.locator('[data-side][data-control]')
+  await expect(controlTip).toHaveCount(1)
+  await expect(controlTip.locator('..')).toHaveCSS('pointer-events', 'none')
   await pickOn.click()
   await expect(pickOn).toHaveAttribute('aria-pressed', 'true')
   await expect(viewport.getByRole('status')).toBeVisible()

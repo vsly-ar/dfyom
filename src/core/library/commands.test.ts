@@ -376,6 +376,57 @@ describe('library commands', () => {
     ])
   })
 
+  it('a tool’s `maxStickout` is stored as `stickout`; the old name is refused (DF945)', async () => {
+    const { d, library } = await setup()
+    const base = libraryInput(flatEndMillValues())
+    const added = await add(d, 'tool', {
+      ...base,
+      maxStickout: '31',
+      minStickout: '21',
+      holder: { preset: 'er11', colletDepth: '25' },
+    })
+    expect(added).toMatchObject({
+      maxStickout: { source: '31' },
+      minStickout: { source: '21' },
+      holder: { colletDepth: { source: '25' } },
+    })
+    expect(added).not.toHaveProperty('stickout')
+    const stored = library.list('tool').items[0]!.toDTO()
+    expect(stored).toMatchObject({ stickout: { source: '31' }, minStickout: { source: '21' } })
+    expect(stored).not.toHaveProperty('maxStickout')
+    // get, list and update answer in the same names
+    expect(expectOk(d.query('library.tool.get', { id: added.id }, agent)).value).toEqual(added)
+    expect(expectOk(d.query('library.tool.list', {}, agent)).value).toMatchObject({
+      items: [added],
+    })
+    const updated = expectOk(
+      await d.dispatch(
+        'library.tool.update',
+        { id: added.id, revision: 1, values: { ...base, maxStickout: '28' } },
+        agent,
+      ),
+    ).value
+    expect(updated).toMatchObject({ maxStickout: { source: '28' } })
+    const bad = expectErrCode(
+      await d.dispatch(
+        'library.tool.add',
+        { values: { ...base, name: 'b', maxStickout: '20', minStickout: '21' } },
+        agent,
+      ),
+      'model.invariant',
+    )
+    expect(bad.issues.map((i) => [i.path.join('.'), i.rule])).toEqual([
+      ['values.minStickout', 'atMostMaxStickout'],
+    ])
+    const old = await d.dispatch(
+      'library.tool.add',
+      { values: { ...base, name: 'c', stickout: '30' } },
+      agent,
+    )
+    expect(old.isErr()).toBe(true)
+    expect(JSON.stringify(old.unwrapErr())).toContain('maxStickout')
+  })
+
   it('stock variants (DF13): one level under a root stock; kept on update; block remove', async () => {
     const { d } = await setup()
     const root = await add(d, 'stock', libraryInput(stockValues()))

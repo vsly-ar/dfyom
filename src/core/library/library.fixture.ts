@@ -25,7 +25,7 @@ const isQuantityDTO = (v: unknown): v is QuantityDTO =>
 
 /**
  * Command input (`library.<kind>.add/update` `values`) from stored values: each quantity DTO →
- * its source, `kind` dropped. Bare numbers then mean the default `units: 'mm'`, as `qty` parsed.
+ * its source, `kind` dropped, a tool's `stickout` as `maxStickout`. Bare numbers then mean the default `units: 'mm'`, as `qty` parsed.
  */
 export function libraryInput(values: object): Record<string, unknown> {
   const map = (v: unknown): unknown => {
@@ -35,8 +35,10 @@ export function libraryInput(values: object): Record<string, unknown> {
       return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, map(x)]))
     return v
   }
-  const { kind: _, ...rest } = map(values) as Record<string, unknown>
-  return rest
+  const { kind, stickout, ...rest } = map(values) as Record<string, unknown>
+  if (stickout === undefined) return rest
+  // the tool commands call the stored `stickout` `maxStickout` (DF945)
+  return { ...rest, [kind === 'tool' ? 'maxStickout' : 'stickout']: stickout }
 }
 
 export const len = (s: string) => qty('length', s)

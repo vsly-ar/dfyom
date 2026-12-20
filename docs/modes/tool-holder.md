@@ -13,13 +13,14 @@ DFYOM checks the tool as a cylinder of max(cutting Ø, shank Ø) from the tip up
 
 A machine gains an optional `holder` (the [library.md § Machine](../architecture/library.md#machine) table gets the row in H1). It is an optional field, so there is no `schemaVersion` change ([migrations.md](../conventions/error-handling/migrations.md#pre-alpha-exception-no-data-preservation-yet)).
 
-| Field          | Kind   | Invariants              | Meaning                                                                                           |
-| -------------- | ------ | ----------------------- | ------------------------------------------------------------------------------------------------- |
-| `preset`       | string | a [preset](#presets) id | The preset the fields came from (display only; editing a size keeps it as "ER11, edited")         |
-| `nutDiameter`  | length | > 0                     | Largest diameter of the collet nut (across the hex or the round nut)                              |
-| `nutLength`    | length | > 0                     | From the nut face (the [spindle nose](../glossary.md), where stickout is measured) up to the body |
-| `bodyDiameter` | length | ≥ `nutDiameter`         | Spindle or router body above the nut; it counts to infinity upward                                |
-| `maxShank`     | length | > 0, optional           | Largest shank the collet system takes (ER11: 7 mm); see [Findings](#findings)                     |
+| Field          | Kind   | Invariants              | Meaning                                                                                                                                            |
+| -------------- | ------ | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `preset`       | string | a [preset](#presets) id | The preset the fields came from (display only; editing a size keeps it as "ER11, edited")                                                          |
+| `nutDiameter`  | length | > 0                     | Largest diameter of the collet nut (across the hex or the round nut)                                                                               |
+| `nutLength`    | length | > 0                     | From the nut face (the [spindle nose](../glossary.md), where stickout is measured) up to the body                                                  |
+| `bodyDiameter` | length | ≥ `nutDiameter`         | Spindle or router body above the nut; it counts to infinity upward                                                                                 |
+| `maxShank`     | length | > 0, optional           | Largest shank the collet system takes (ER11: 7 mm); see [Findings](#findings)                                                                      |
+| `colletDepth`  | length | > 0, optional           | How far a shank goes in from the nut face before it stops (DF945): gives the [min stickout](../architecture/library.md#max-and-min-stickout-df945) |
 
 - **Per-tool override (H6, [Q175](#open-questions-for-the-user)):** a library tool may carry its own `holder` with the same fields, for a tool that sits in an extension or a reducing holder. It replaces the machine's holder for that tool on every machine.
 - **No holder** means today's behaviour: the WH-F cylinder and the fixed 5 mm.
@@ -27,7 +28,7 @@ A machine gains an optional `holder` (the [library.md § Machine](../architectur
 
 ### Presets
 
-Presets are built-in constants that fill the fields. They are not library items ([Q176](#open-questions-for-the-user)). The machine form says "measure yours with a caliper" and shows a picture of which dimension is which. Checked in H1 against the ISO 15488 / DIN 6499 nut sizes as ER makers (Rego-Fix and others) publish them, from the agent's knowledge of those drawings, not a vendor PDF opened in the session; the last column says how firm each value is.
+Presets are built-in constants that fill the fields, except the collet depth: ER sizes standardise the collet, not the bore behind it, so it is measured, changing the preset keeps it, and entering it does not make a preset "edited" (DF945). They are not library items ([Q176](#open-questions-for-the-user)). The machine form says "measure yours with a caliper" and shows a picture of which dimension is which. Checked in H1 against the ISO 15488 / DIN 6499 nut sizes as ER makers (Rego-Fix and others) publish them, from the agent's knowledge of those drawings, not a vendor PDF opened in the session; the last column says how firm each value is.
 
 | Id             | Label                         | Nut Ø × length | Body Ø | Max shank | Checked                                                                                        |
 | -------------- | ----------------------------- | -------------- | ------ | --------- | ---------------------------------------------------------------------------------------------- |

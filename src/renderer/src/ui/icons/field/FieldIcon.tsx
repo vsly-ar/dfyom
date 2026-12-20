@@ -295,6 +295,21 @@ const ICONS = {
       <path data-accent="" d="M8 6V18" />
     </>
   ),
+  // the same tool pushed in as far as it goes: the nut further down, the shank dashed in it
+  minStickout: (
+    <>
+      <path d="M4 7H16L14 11H6ZM8 11V18H12V11M8 15.5L12 14" />
+      <path d="M8 7V2H12V7" strokeDasharray="1 1" />
+      <path data-accent="" d="M8 11V18" />
+    </>
+  ),
+  // a nut cut open: the bore up to where a shank stops
+  colletDepth: (
+    <>
+      <path d="M3 2V17H8V5H12V17H17V2" />
+      <path data-accent="" d="M10 5V17" />
+    </>
+  ),
   shank: (
     <>
       <path d="M8 2H12V18H8ZM8 10H12M8 13L12 11.5M8 16L12 14.5" />

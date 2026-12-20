@@ -288,6 +288,8 @@ test('v0.2 golden path through the UI: reference, faces, setups, export and run 
   await newTool(page, [
     ['Diameter', '12'],
     ['Flute length', '50'],
+    // asked since DF945, no longer raised behind the form
+    ['Overall length', '60'],
   ])
   await expect(setupOps(page, 'Top').nth(0)).toHaveText(/Flat 12/)
   // the recess's 4 mm corners need a smaller end mill

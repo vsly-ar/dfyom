@@ -18,4 +18,4 @@ Each collet grips a range about 1 mm below its nominal size; use the collet of y
 
 ## In DFYOM
 
-The nut and the spindle body above it are the machine's [[tool-holder]]: plans check them against clamps. The [[stickout]] is measured from the nut's face.
+The nut and the spindle body above it are the machine's [[tool-holder]]: plans check them against clamps. The [[stickout]] is measured from the nut's face, and so is the [[collet-depth|collet depth]].

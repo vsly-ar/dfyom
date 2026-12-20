@@ -50,6 +50,8 @@ describe('field illustrations', () => {
       'fluteLength',
       'overallLength',
       'stickout',
+      'minStickout',
+      'colletDepth',
       'shank',
       'tipDiameter',
       // DF124 T3: a tapered ball end mill's tip and taper angle

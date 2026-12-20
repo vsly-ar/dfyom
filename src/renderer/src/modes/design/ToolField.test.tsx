@@ -223,7 +223,7 @@ describe('tool field', () => {
   it('a tool whose flutes are shorter than the walls is listed as not fitting and warns when picked', async () => {
     const { user, group, combo, apply, addTool, d } = await renderPocket()
     // the default pocket: the larger tool's 3 mm flutes (shank wider) do not cut its walls
-    await addTool('Short 1F', '5', [], { fluteLength: '3', shankDiameter: '6', stickout: '20' })
+    await addTool('Short 1F', '5', [], { fluteLength: '3', shankDiameter: '6', maxStickout: '20' })
     const long = await addTool('Long', '4', [], { fluteLength: '25' })
     await apply()
     await waitFor(() => expect(combo()).toHaveTextContent('Long · Ø 4 mm'))
@@ -266,7 +266,7 @@ describe('tool field', () => {
 })
 
 describe('tool field: library tools of the type (DF42)', () => {
-  const WEXME = { fluteCount: '1', fluteLength: '20', stickout: '30.9', shankDiameter: '6.35' }
+  const WEXME = { fluteCount: '1', fluteLength: '20', maxStickout: '30.9', shankDiameter: '6.35' }
 
   it('offers the nearest library tool of the type beside Add to library; using it locks it', async () => {
     const { user, inspector, group, combo, lock, apply, op, addTool, d } =

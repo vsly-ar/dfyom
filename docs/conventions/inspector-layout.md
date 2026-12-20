@@ -147,7 +147,7 @@ Unit = the display unit in a mm project. "Range" is the typical range in practic
 | Workholding               | Margin, clamp length/width, centre X/Y                             | mm                |     | 5–100          | `xy`                                 | S                         |
 | Z reference               | Touch-off X/Y                                                      | mm                |     | 0–stock        | `xy`                                 | D                         |
 | Library tool              | Diameter, Corner radius, Tip Ø, Shank                              | mm                |     | 0.5–25         | `small`                              | S (shank)                 |
-| Library tool              | Flute length, Stickout, Overall length                             | mm                |     | 5–80           | `xy`                                 | S                         |
+| Library tool              | Flute length, Max and Min stickout, Overall length                 | mm                |     | 5–80           | `xy`                                 | S                         |
 | Library tool              | Flute count                                                        | –                 | yes | 1–4            | `count`                              | –                         |
 | Library tool              | Angle, Point angle                                                 | °                 |     | 30–140         | `angle`                              | –                         |
 | Library preset            | Spindle speed / Feed, Plunge / Stepdown, Stepover                  | rpm / mm/min / mm |     | –              | `rpm` / `feed` / `stepdown`, `small` | –                         |

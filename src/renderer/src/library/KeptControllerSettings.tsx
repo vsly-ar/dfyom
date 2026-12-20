@@ -5,7 +5,7 @@
 // Empty state "Not captured" with its (i).
 // Doc: docs/conventions/ui-library-window.md#controller-settings-df231
 import { useMemo } from 'react'
-import type { LibraryItemDTO } from '../../../core/library/library-item'
+import type { LibraryItemApiDTO } from '../../../core/library/tool-api'
 import type { MachineValuesDTO } from '../../../core/library/machine.dto'
 import { controllerSettingsTable } from '../../../core/run/grbl/settings-catalog'
 import { libraryMessages } from '../messages/library'
@@ -19,7 +19,7 @@ const t = libraryMessages.window.keptSettings
 export function KeptControllerSettings({
   item,
 }: {
-  item: LibraryItemDTO | undefined
+  item: LibraryItemApiDTO | undefined
 }): React.JSX.Element {
   const kept = item?.kind === 'machine' ? item.controllerSettings : undefined
   const rows = useMemo(

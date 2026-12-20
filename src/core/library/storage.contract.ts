@@ -3,7 +3,13 @@
 import { describe, expect, it } from 'vitest'
 import { expectErrCode, expectOk } from '../../shared/testing/result'
 import { presetHolderDTO } from './holder'
-import { flatEndMillValues, machineValues, stockValues, toeClampValues } from './library.fixture'
+import {
+  flatEndMillValues,
+  len,
+  machineValues,
+  stockValues,
+  toeClampValues,
+} from './library.fixture'
 import type { LibraryStorage } from './storage'
 
 const T = '2026-11-17T10:00:00.000Z'
@@ -60,6 +66,21 @@ export function libraryStorageContract(
       expectOk(await s.put('machine', { ...without, revision: 2 }, 1))
       const again = expectOk(await s.get('machine', 'm')).unwrap()
       expect(expectOk(again.content)).not.toHaveProperty('holder')
+    })
+
+    it('keeps `stickout` (the max), `minStickout` and the collet depth under these names (DF945 TSQ4)', async () => {
+      const s = await make()
+      const tool = {
+        id: 't',
+        revision: 1,
+        updatedAt: T,
+        ...flatEndMillValues(),
+        stickout: len('31'),
+        minStickout: len('21'),
+        holder: { ...presetHolderDTO('er11'), colletDepth: len('25') },
+      }
+      expectOk(await s.put('tool', tool, null))
+      expect(expectOk(expectOk(await s.get('tool', 't')).unwrap().content)).toEqual(tool)
     })
 
     it("keeps a tool's own holder as stored (tool-holder.md#model, DF132 H6)", async () => {

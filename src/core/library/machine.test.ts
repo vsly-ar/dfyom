@@ -248,6 +248,19 @@ describe('Machine', () => {
       )
     })
 
+    it('the collet depth: stored as entered, above 0, no preset’s and no edit of one (DF945)', () => {
+      const holder = { ...er11, colletDepth: len('25') }
+      const m = expectOk(load({ ...machineValues(), holder }))
+      expect(m.holder.unwrap().colletDepth.unwrap().canonical).toBe(25)
+      expect(m.toDTO().holder).toEqual(holder)
+      expect(holderEdited(holder)).toBe(false)
+      expect(issues({ ...machineValues(), holder: { ...er11, colletDepth: len('0') } })).toEqual([
+        ['holder.colletDepth', 'positive'],
+      ])
+      for (const id of HOLDER_PRESET_IDS)
+        expect(presetHolderDTO(id)).not.toHaveProperty('colletDepth')
+    })
+
     it('a preset alone fills the sizes; given sizes win over the preset', () => {
       const m = expectOk(load({ ...machineValues(), holder: { preset: 'er16' } }))
       expect(m.toDTO().holder).toEqual(presetHolderDTO('er16'))

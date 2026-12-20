@@ -62,7 +62,7 @@ test('stock placement (DF198 SP4, DF620): typed in Plan, follows the zero in Run
       diameter: '6',
       fluteLength: '20',
       overallLength: '50',
-      stickout: '30',
+      maxStickout: '30',
       fluteCount: '2',
       toolMaterial: 'carbide',
     },

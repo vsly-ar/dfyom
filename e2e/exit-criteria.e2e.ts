@@ -221,7 +221,7 @@ test('exit criteria through the UI: design, plan, export, run, save, close and r
   // top (shortStickout, plan-v0.1.md#minimum-stickout-hardening-df130); the golden flow stays
   // warning-free, so Start run? (DF292) lists the tools alone
   await newTool(page, inspector, {
-    values: [['Diameter', '6'], ...lengths, ['Stickout', '30']],
+    values: [['Diameter', '6'], ...lengths, ['Max stickout', '30']],
   })
   await expect(planRows(page).nth(0)).toHaveText(/^Facing 1Flat 6/)
   await planRows(page).nth(2).click()

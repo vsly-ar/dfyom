@@ -77,7 +77,7 @@ test('shape curves: a Curve with handles, a smooth join, a smoothed fillet; a pr
       diameter: '3',
       fluteLength: '15',
       overallLength: '40',
-      stickout: '25',
+      maxStickout: '25',
       fluteCount: '2',
       toolMaterial: 'carbide',
     },

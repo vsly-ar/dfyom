@@ -13,18 +13,20 @@ import {
   type FollowedField,
 } from '../../../core/feeds-speeds/preset'
 import type { LibraryTabKind, MaterialClass } from '../../../core/library/item'
+import { valuesFromDTO, type ItemValuesDTO } from '../../../core/library/library-item'
+import { maxStickout, stickoutRange, type ToolLengths } from '../../../core/library/stickout'
 import {
-  valuesFromDTO,
-  type ItemValuesDTO,
-  type LibraryItemDTO,
-} from '../../../core/library/library-item'
+  toolFromApi,
+  type LibraryItemApiDTO,
+  type ToolApiValuesDTO,
+} from '../../../core/library/tool-api'
 import { LASER_MODULES, type LaserModuleId } from '../../../core/library/laser'
 import type { LaserDTO } from '../../../core/library/laser.dto'
 import type { MachineValuesDTO } from '../../../core/library/machine.dto'
 import type { StockValuesDTO } from '../../../core/library/stock.dto'
 import type { WorkholdingType, WorkholdingValuesDTO } from '../../../core/library/workholding.dto'
 import { taperedGrooveWidth, taperHeights, Tool } from '../../../core/library/tool'
-import type { CuttingPresetDTO, ToolType, ToolValuesDTO } from '../../../core/library/tool.dto'
+import type { CuttingPresetDTO, ToolType } from '../../../core/library/tool.dto'
 import {
   itemUnitSystem,
   libraryUnit,
@@ -39,6 +41,7 @@ import type { QuantityKind, UnitId } from '../../../core/quantity/units'
 import type { Issue } from '../../../shared/errors/app-error'
 import { laserMessages } from '../messages/laser'
 import { libraryMessages } from '../messages/library'
+import { Some } from '../../../shared/result'
 import type { FieldMessage } from '../ui'
 
 export { libraryUnit }
@@ -69,7 +72,7 @@ export const AXES: readonly Axis[] = ['x', 'y', 'z']
 // ── draft values ──────────────────────────────────────────────────────────────────────────
 
 /** A tool's values; `cornerRadius` / `pointAngle` stay while the type is another (dropped on save). */
-export type ToolDraft = ToolValuesDTO
+export type ToolDraft = ToolApiValuesDTO
 /**
  * A machine's values; `acceleration` and `stepsPerMm` may have some axes only while typing (all or
  * none on save).
@@ -94,8 +97,11 @@ export type StockDraft = StockValuesDTO
 export type WorkholdingDraft = WorkholdingValuesDTO
 export type DraftValues = ToolDraft | MachineDraft | StockDraft | WorkholdingDraft
 
+/** An item's values as the library commands name them (a tool's `maxStickout`, DF945). */
+export type ItemApiValues = Exclude<ItemValuesDTO, { kind: 'tool' }> | ToolApiValuesDTO
+
 /** The values of a stored item (its meta dropped). */
-export function itemValues(item: LibraryItemDTO): ItemValuesDTO {
+export function itemValues(item: LibraryItemApiDTO): ItemApiValues {
   // a stock variant's parentId is library bookkeeping, not a value (DF13); a workholding
   // listing's `builtIn` and `isDefault` flags are output only (WL1); a machine's controller `$$`
   // snapshot too (DF231), and its settings backups (DF233)
@@ -109,13 +115,13 @@ export function itemValues(item: LibraryItemDTO): ItemValuesDTO {
     controllerSettings: _controller,
     controllerSettingsBackups: _backups,
     ...values
-  } = item as LibraryItemDTO & {
+  } = item as LibraryItemApiDTO & {
     builtIn?: true
     isDefault?: true
     controllerSettings?: unknown
     controllerSettingsBackups?: unknown
   }
-  return values as ItemValuesDTO
+  return values as ItemApiValues
 }
 
 /** The generalized tool a new tool starts from (the Design tool field's "New tool…", L4). */
@@ -196,24 +202,67 @@ export function defaultToolValues(
 }
 
 /**
- * The quick dialog's hidden overall length (DF26): it shows Stickout in place of Overall length,
- * so the overall length is raised to stay longer than the stickout and the flute length (by a
- * collet grip of 10 mm or ½″, rounded up to 1 mm or ⅛″) and never fails for a value the user
- * cannot see. The Library window shows both fields and leaves them as entered.
+ * The max and min stickout an empty field stands for, as its placeholder (DF945,
+ * library.md#max-and-min-stickout-df945): the max rounded down and the min up to 0.1 mm or 0.01″.
+ * The min needs the collet depth of the holder the tool sits in: its own, else every machine's
+ * (`machineDepths`, one entry per library machine, undefined when it has none); different ones
+ * read "Per machine", as each plan uses its own machine's.
  */
-export function withQuickOverall(values: ToolDraft, units: UnitSystem): ToolDraft {
-  const oal = quantityOf(values.overallLength)?.canonical
-  const longest = Math.max(
-    ...[values.stickout, values.fluteLength].map((q) =>
-      q === undefined ? 0 : (quantityOf(q)?.canonical ?? 0),
-    ),
-  )
-  if (oal === undefined || longest < oal) return values
-  const total = longest + (units === 'mm' ? 10 : 12.7)
-  const source =
-    units === 'mm' ? String(Math.ceil(total)) : String(Math.ceil((total / 25.4) * 8) / 8)
-  return { ...values, overallLength: qdto('length', source, units) }
+export function stickoutPlaceholders(
+  v: ToolDraft,
+  machineDepths: readonly (number | undefined)[],
+  units: UnitSystem,
+): { readonly max: string; readonly min: string } {
+  const m = libraryMessages.tool
+  const mm = (q: QuantityDTO | undefined) =>
+    q === undefined ? undefined : quantityOf(q)?.canonical
+  const diameter = mm(v.diameter)
+  const fluteLength = mm(v.fluteLength)
+  const overallLength = mm(v.overallLength)
+  const depths = new Set(v.holder === undefined ? machineDepths : [mm(v.holder.colletDepth)])
+  const depth = depths.size === 1 ? [...depths][0] : undefined
+  const lengths: ToolLengths | undefined =
+    diameter === undefined || fluteLength === undefined || overallLength === undefined
+      ? undefined
+      : {
+          diameter,
+          fluteLength,
+          overallLength,
+          shankDiameter: mm(v.shankDiameter),
+          maxStickout: mm(v.maxStickout),
+          minStickout: mm(v.minStickout),
+        }
+  const step = units === 'mm' ? 0.1 : 0.254
+  const text = (value: number, round: (n: number) => number) =>
+    m.computed(lengthText(round(value / step) * step, units, 1))
+  const down = (n: number) => Math.floor(n + 1e-6)
+  const up = (n: number) => Math.ceil(n - 1e-6)
+  const known = lengths !== undefined && depth !== undefined
+  return {
+    max:
+      lengths === undefined
+        ? m.computed(undefined)
+        : text(known ? stickoutRange(lengths, Some(depth)).max : maxStickout(lengths), down),
+    min:
+      depths.size > 1
+        ? m.minPerMachine
+        : depth === undefined
+          ? m.minNoDepth
+          : lengths === undefined
+            ? m.computed(undefined)
+            : text(stickoutRange(lengths, Some(depth)).min, up),
+  }
 }
+
+/** Each library machine's collet depth (mm; undefined: none entered), for the min's placeholder. */
+export const machineColletDepths = (
+  machines: readonly LibraryItemApiDTO[],
+): (number | undefined)[] =>
+  machines.flatMap((i) => {
+    if (i.kind !== 'machine') return []
+    const q = i.holder?.colletDepth
+    return [q === undefined ? undefined : quantityOf(q)?.canonical]
+  })
 
 /**
  * A pointed chamfer mill's cutting edge (the cone's slant from tip to DC, design-v0.4.md
@@ -573,7 +622,7 @@ export function cleanValues(
   values: DraftValues,
   autoName = false,
   taken: readonly string[] = [],
-): { values: ItemValuesDTO; issues: Issue[] } {
+): { values: ItemApiValues; issues: Issue[] } {
   const issues: Issue[] = []
   const notes = values.notes?.trim() === '' ? undefined : values.notes
   if (values.kind === 'tool') {
@@ -591,7 +640,7 @@ export function cleanValues(
         ...(values.type === 'chamferMill' ? { angle, tipDiameter } : {}),
         ...(values.type === 'taperedBallEndMill' ? { tipDiameter, taperAngle } : {}),
         ...(coating?.trim() ? { coating: coating.trim() } : {}),
-      } as ToolValuesDTO,
+      } as ToolDraft,
       issues,
     }
   }
@@ -672,7 +721,9 @@ function cleanLaser(laser: LaserDraft | undefined, issues: Issue[]): { laser?: L
 /** Every issue of the values as the core model sees them (paths below the values, no prefix). */
 export function draftIssues(values: DraftValues, autoName = false): Issue[] {
   const clean = cleanValues(values, autoName)
-  const model = valuesFromDTO(clean.values)
+  const model = valuesFromDTO(
+    clean.values.kind === 'tool' ? toolFromApi(clean.values) : clean.values,
+  )
   const follow =
     clean.values.kind === 'tool' ? followRecommended(clean.values, 'mm').issues : ([] as Issue[])
   return [...clean.issues, ...(model.isErr() ? model.unwrapErr().issues : []), ...follow]
@@ -682,7 +733,7 @@ export function draftIssues(values: DraftValues, autoName = false): Issue[] {
 
 /** The draft with its recommended presets following the calculator (unchanged if none follow). */
 export function followDraft(values: ToolDraft, units: UnitSystem): ToolDraft {
-  const clean = cleanValues(values, true).values as ToolValuesDTO
+  const clean = toolFromApi(cleanValues(values, true).values as ToolDraft)
   const followed = followRecommended({ ...clean, presets: values.presets }, units).values
   return followed.presets === values.presets ? values : { ...values, presets: followed.presets }
 }
@@ -695,7 +746,10 @@ export function followState(
   const m = libraryMessages.tool.presets
   if (materialClass === undefined)
     return { ok: false, reason: m.recommendedNoClass, short: m.recommendedNoClassShort }
-  const tool = Tool.fromDTO({ ...(cleanValues(values, true).values as ToolValuesDTO), presets: [] })
+  const tool = Tool.fromDTO({
+    ...toolFromApi(cleanValues(values, true).values as ToolDraft),
+    presets: [],
+  })
   if (tool.isErr())
     return { ok: false, reason: m.recommendedBadTool, short: m.recommendedBadToolShort }
   const rec = presetRecommendation(tool.unwrap(), materialClass)

@@ -7,6 +7,7 @@ import { useEffect, useState, type ReactElement } from 'react'
 import type { OperationKind } from '../../../core/design/part.dto'
 import type { UnitSystem } from '../../../core/project/document'
 import type { AppErrorData } from '../../../shared/errors/app-error'
+import type { LibraryItemApiDTO } from '../../../core/library/tool-api'
 import { libraryMessages } from '../messages/library'
 import { useCall } from '../shell/hooks'
 import { useShell } from '../shell/ShellContext'
@@ -14,6 +15,7 @@ import { Icon, Button, Dialog, DialogClose, type FieldMessage } from '../ui'
 import {
   commandInput,
   defaultToolValues,
+  machineColletDepths,
   nameTaken,
   type ToolDraft,
   type ToolPrefill,
@@ -59,12 +61,20 @@ export function NewToolDialog({
   // the library's tool names, read on each opening: the suggested name avoids them (DF47)
   const { bridge } = useShell()
   const [taken, setTaken] = useState<readonly string[]>([])
+  // DF945: the machines' collet depths give the empty min stickout its value
+  const [colletDepths, setColletDepths] = useState<readonly (number | undefined)[]>([])
   useEffect(() => {
     if (!isOpen) return
     let live = true
     void bridge.call('library.tool.list', {}).then((r) => {
       if (live && r.ok)
         setTaken((r.value as { items: { name: string }[] }).items.map((i) => i.name))
+    })
+    void bridge.call('library.machine.list', {}).then((r) => {
+      if (live && r.ok)
+        setColletDepths(
+          machineColletDepths((r.value as { items: readonly LibraryItemApiDTO[] }).items),
+        )
     })
     return () => {
       live = false
@@ -149,6 +159,7 @@ export function NewToolDialog({
           variant="quick"
           autoName={autoName}
           takenNames={taken}
+          colletDepths={colletDepths}
           onNameTyped={() => setAutoName(false)}
         />
       </LibraryFormBody>

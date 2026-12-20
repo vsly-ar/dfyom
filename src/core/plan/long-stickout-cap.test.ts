@@ -28,7 +28,7 @@ const BIT = (capped: boolean) => ({
   diameter: len('6.31'),
   fluteLength: len('50'),
   overallLength: len('102'),
-  stickout: len('62'),
+  maxStickout: len('62'),
   fluteCount: num('2'),
   toolMaterial: 'carbide',
   presets: [],

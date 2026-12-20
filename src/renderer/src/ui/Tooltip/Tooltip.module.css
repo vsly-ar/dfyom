@@ -33,6 +33,13 @@
   animation: none;
 }
 
+/* DF963: Radix positions the tip in a wrapper of its size, which would take the click the tip lets
+   through */
+[data-radix-popper-content-wrapper]:has(> .content[data-state='closed']),
+[data-radix-popper-content-wrapper]:has(> .content[data-control]) {
+  pointer-events: none;
+}
+
 /* rich: several lines (title with its shortcut, explanation, list), e.g. the Apply button */
 .content[data-rich] {
   display: block;

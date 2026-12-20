@@ -202,9 +202,32 @@ describe('Tool', () => {
       ['shankDiameter', 'positive'],
       ['fluteCount', 'integer'],
       ['overallLength', 'greaterThanFluteLength'],
-      ['stickout', 'lessThanOverallLength'],
+      ['maxStickout', 'lessThanOverallLength'],
     ])
     expect(issues({ ...flat(), fluteCount: num('0') })).toEqual([['fluteCount', 'integer']])
+  })
+
+  it('checks the max and min stickout: above 0, below the overall length, min ≤ max (DF945)', () => {
+    const t = (max?: string, min?: string) => ({
+      ...flat(),
+      ...(max === undefined ? {} : { stickout: len(max) }),
+      ...(min === undefined ? {} : { minStickout: len(min) }),
+    })
+    expect(expectOk(load(t('30', '30'))).minStickout.unwrap().canonical).toBe(30)
+    // an empty max leaves the min free
+    expect(expectOk(load(t(undefined, '45'))).stickout.isNone()).toBe(true)
+    expect(issues(t('30', '30.1'))).toEqual([['minStickout', 'atMostMaxStickout']])
+    expect(issues(t(undefined, '50'))).toEqual([['minStickout', 'lessThanOverallLength']])
+    expect(issues(t('0'))).toEqual([['maxStickout', 'positive']])
+    expect(issues(t(undefined, '-1'))).toEqual([['minStickout', 'positive']])
+  })
+
+  it('a stored tool with `stickout` loads and saves unchanged: it is the max (DF945)', () => {
+    const { kind: _, ...stored } = { ...flat(), stickout: len('31') }
+    const t = expectOk(load({ kind: 'tool', ...stored }))
+    expect(t.stickout.unwrap().canonical).toBe(31)
+    expect(t.minStickout.isNone()).toBe(true)
+    expect(t.toDTO()).toEqual({ kind: 'tool', ...stored })
   })
 
   it('checks each preset (all issues at once)', () => {

@@ -17,7 +17,7 @@ const finishing3F = () => ({
   diameter: len('6.33'),
   fluteLength: len('20'),
   overallLength: len('50'),
-  stickout: len('31.7'),
+  maxStickout: len('31.7'),
   fluteCount: num('3'),
   presets: [],
 })
@@ -27,7 +27,7 @@ const extralong2F = () => ({
   diameter: len('6.31'),
   fluteLength: len('50'),
   overallLength: len('76'),
-  stickout: len('62'),
+  maxStickout: len('62'),
   fluteCount: num('2'),
   presets: [],
 })

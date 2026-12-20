@@ -114,7 +114,7 @@ describe('a tool named instead of the leg (DF831)', () => {
         ...flat6(),
         name: 'Probe 3',
         diameter: len('3'),
-        stickout: len('22'),
+        maxStickout: len('22'),
       }),
     })) as { id: string }
     await p.zero({ zeroTool: id })

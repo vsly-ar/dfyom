@@ -1,7 +1,7 @@
 // Pure helpers of the Library window's Workholding tab (WL3): the L1 type icon per device type, a
 // listing row's flags (built-in, effective default), and the list's size and details cells in the
 // window's unit system ("30 × 60, top 25 mm"). Doc: docs/modes/workholding-library.md#library-window-tab
-import type { LibraryItemDTO } from '../../../core/library/library-item'
+import type { LibraryItemApiDTO } from '../../../core/library/tool-api'
 import type { WorkholdingType } from '../../../core/library/workholding.dto'
 import type { UnitSystem } from '../../../core/project/document'
 import type { QuantityDTO } from '../../../core/quantity/quantity.dto'
@@ -42,17 +42,17 @@ const SURFACE_ICON: Partial<Record<string, IconName>> = {
 }
 
 /** A `library.workholding.list` / `.get` row: the stored DTO plus its output-only flags. */
-export type WorkholdingRow = LibraryItemDTO & {
+export type WorkholdingRow = LibraryItemApiDTO & {
   readonly kind: 'workholding'
   readonly builtIn?: true
   readonly isDefault?: true
 }
 
-export const asWorkholding = (i: LibraryItemDTO): WorkholdingRow | undefined =>
+export const asWorkholding = (i: LibraryItemApiDTO): WorkholdingRow | undefined =>
   i.kind === 'workholding' ? (i as WorkholdingRow) : undefined
 
-export const isBuiltIn = (i: LibraryItemDTO): boolean => asWorkholding(i)?.builtIn === true
-export const isDefaultRow = (i: LibraryItemDTO): boolean => asWorkholding(i)?.isDefault === true
+export const isBuiltIn = (i: LibraryItemApiDTO): boolean => asWorkholding(i)?.builtIn === true
+export const isDefaultRow = (i: LibraryItemApiDTO): boolean => asWorkholding(i)?.isDefault === true
 
 /** A length in the window's unit, without the unit ("30", "1.25"); "–" if it does not load. */
 export function lengthNumber(dto: QuantityDTO | undefined, units: UnitSystem): string {

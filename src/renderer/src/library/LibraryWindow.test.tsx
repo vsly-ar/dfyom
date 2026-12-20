@@ -560,8 +560,8 @@ describe('Library window', () => {
     expect(labels.indexOf('Tip diameter')).toBe(labels.indexOf('Diameter') + 2)
     const tip = within(editor()).getByLabelText('Tip diameter', { selector: 'input' })
     expect(tip).toHaveAttribute('placeholder', '0: pointed')
-    // an empty stickout shows the flute length it takes, marked as the default (DF48)
-    expect(within(editor()).getByLabelText('Stickout', { selector: 'input' })).toHaveAttribute(
+    // an empty max stickout shows its computed value, marked as the default (DF48, DF945)
+    expect(within(editor()).getByLabelText('Max stickout', { selector: 'input' })).toHaveAttribute(
       'placeholder',
       expect.stringMatching(/^Default: [\d.]+ mm$/),
     )
@@ -1335,7 +1335,7 @@ describe('Library window', () => {
       checked += r.checked
     }
     expect(missing).toEqual([])
-    // HL3: the bed's 14 fields and the holder's 5 on top of HL2's
+    // HL3: the bed's 14 fields and the holder's 6 on top of HL2's
     expect(checked).toBeGreaterThanOrEqual(50)
     await openInspectorTab(user, ed, 'Machine')
     const bed = within(ed).getByRole('region', { name: /^Bed holes/ })
@@ -1609,12 +1609,63 @@ describe('Library window', () => {
       ).toMatchObject({ preset: 'er11', nutDiameter: { exact: { num: '20', den: '1' } } }),
     )
 
+    // the collet depth is the spindle's, not the nut's: another preset keeps it (DF945)
+    await user.type(field('Collet depth'), '25{Enter}')
+    await user.click(choice)
+    await user.click(await screen.findByRole('option', { name: /^ER16 nut/ }))
+    expect(field('Nut diameter')).toHaveValue('32')
+    expect(field('Collet depth')).toHaveValue('25')
+    await user.click(within(ed).getByRole('button', { name: 'Save' }))
+    await waitFor(() =>
+      expect(get('machine', id)).toMatchObject({
+        holder: { preset: 'er16', colletDepth: { source: '25' } },
+      }),
+    )
+
     // None removes the holder
     await user.click(choice)
     await user.click(await screen.findByRole('option', { name: 'None (not checked)' }))
     expect(within(ed).queryByLabelText('Nut diameter', { selector: 'input' })).toBeNull()
     await user.click(within(ed).getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(get('machine', id)).not.toHaveProperty('holder'))
+  })
+
+  it('DF945: the empty max and min stickout show computed values; the min follows the machines’ collet depths', async () => {
+    const { user, row, editor, add } = await renderLibrary()
+    const machine = (name: string, colletDepth: string) =>
+      add('machine', {
+        name,
+        controller: 'grbl',
+        travel: { x: '800', y: '800', z: '100' },
+        maxFeedRate: { x: '5000', y: '5000', z: '1000' },
+        spindle: { control: 'gcode', maxSpeed: '24000' },
+        programUnits: 'mm',
+        toolChanger: 'none',
+        holder: { preset: 'er11', colletDepth },
+      })
+    await add('tool', {
+      name: 'Quarter',
+      type: 'flatEndMill',
+      diameter: '6.35',
+      shankDiameter: '6.35',
+      fluteLength: '25.4',
+      overallLength: '63.5',
+      fluteCount: '2',
+    })
+    await user.click(await waitFor(() => row(/Quarter/)))
+    const field = (name: string) => within(editor()).getByLabelText(name, { selector: 'input' })
+    expect(field('Max stickout')).toHaveAttribute('placeholder', 'Default: 44.4 mm')
+    expect(field('Min stickout')).toHaveAttribute('placeholder', 'No collet depth')
+    await machine('Small', '25')
+    await waitFor(() =>
+      expect(field('Min stickout')).toHaveAttribute('placeholder', 'Default: 38.5 mm'),
+    )
+    await machine('Large', '40')
+    await waitFor(() => expect(field('Min stickout')).toHaveAttribute('placeholder', 'Per machine'))
+    // min ≤ max is checked as typed
+    await user.type(field('Max stickout'), '30{Enter}')
+    await user.type(field('Min stickout'), '31{Enter}')
+    expect(field('Min stickout')).toHaveAccessibleDescription(/max stickout/i)
   })
 
   it('DF198 BH1: Bed holes: a new pattern sized to the travel, preview, left out by click and label, Paste, saved with the labelled holes; removed', async () => {

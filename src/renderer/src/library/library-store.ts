@@ -10,7 +10,7 @@ import type { LibraryTabKind } from '../../../core/library/item'
 import { isBuiltinWorkholding } from '../../../core/library/workholding-builtins'
 import { WORKHOLDING_TYPES, type WorkholdingType } from '../../../core/library/workholding.dto'
 import type { LibraryChange } from '../../../core/library/library'
-import type { LibraryItemDTO } from '../../../core/library/library-item'
+import type { LibraryItemApiDTO } from '../../../core/library/tool-api'
 import type { UnitSystem } from '../../../core/project/document'
 import { starterTools } from '../../../core/library/starter-tools'
 import type { AppErrorData } from '../../../shared/errors/app-error'
@@ -41,7 +41,7 @@ import { asWorkholding, isBuiltIn } from './workholding-view'
 export const KINDS: readonly LibraryTabKind[] = ['machine', 'tool', 'stock', 'workholding']
 
 export interface Listing {
-  readonly items: readonly LibraryItemDTO[]
+  readonly items: readonly LibraryItemApiDTO[]
   readonly errors: readonly { id: string; code: string; message: string }[]
   readonly loaded: boolean
 }
@@ -150,8 +150,8 @@ const EMPTY: Listing = { items: [], errors: [], loaded: false }
  * The list order: by name; workholding grouped by device type (WORKHOLDING_TYPES order), the
  * built-ins after the user's items of their type (in their list order, WL3).
  */
-function listOrder(items: readonly LibraryItemDTO[]): LibraryItemDTO[] {
-  const typeAt = (i: LibraryItemDTO) => {
+function listOrder(items: readonly LibraryItemApiDTO[]): LibraryItemApiDTO[] {
+  const typeAt = (i: LibraryItemApiDTO) => {
     const w = asWorkholding(i)
     return w === undefined ? 0 : WORKHOLDING_TYPES.indexOf((w as WorkholdingDraft).type)
   }
@@ -181,7 +181,7 @@ export function sameValues(a: unknown, b: unknown): boolean {
   return JSON.stringify(norm(a)) === JSON.stringify(norm(b))
 }
 
-function draftOf(item: LibraryItemDTO): Draft {
+function draftOf(item: LibraryItemApiDTO): Draft {
   const values = itemValues(item) as DraftValues
   return {
     kind: item.kind as LibraryTabKind, // the window lists its tab kinds only
@@ -301,7 +301,7 @@ export function createLibraryStore(deps: {
     }
 
     const refreshDraft = async (kind: LibraryTabKind, id: string) => {
-      const item = reply<LibraryItemDTO>(
+      const item = reply<LibraryItemApiDTO>(
         await call(`library.${kind}.get`, { id, ...unitsArg(kind) }),
       )
       if (item !== undefined && get().draft?.id === id && !get().isDirty())
@@ -350,7 +350,7 @@ export function createLibraryStore(deps: {
         else set((s) => ({ error: r.error, failures: s.failures + 1 }))
         return false
       }
-      const item = r.value as LibraryItemDTO
+      const item = r.value as LibraryItemApiDTO
       // DF254: the saved item joins the list, takes the selection and becomes the clean draft in
       // one update, before any list refresh: a refresh (this save's, or main's change push) that
       // lands first would otherwise list the saved row beside the still-selected Unsaved row
@@ -436,7 +436,7 @@ export function createLibraryStore(deps: {
       },
 
       async load(kind) {
-        const r = reply<{ items: LibraryItemDTO[]; errors: Listing['errors'] }>(
+        const r = reply<{ items: LibraryItemApiDTO[]; errors: Listing['errors'] }>(
           await call(`library.${kind}.list`, unitsArg(kind)),
         )
         if (r === undefined) return
@@ -601,7 +601,7 @@ export function createLibraryStore(deps: {
           set({ draft: { ...d, id: null, revision: null, base: null, parentId }, conflict: null })
           return send(null)
         }
-        const current = reply<LibraryItemDTO>(await call(`library.${d.kind}.get`, { id: d.id }))
+        const current = reply<LibraryItemApiDTO>(await call(`library.${d.kind}.get`, { id: d.id }))
         if (current === undefined) {
           set({ conflict: 'removed' })
           return false

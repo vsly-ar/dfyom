@@ -127,7 +127,7 @@ describe('a setup that mills nothing, a Z0 tool named instead: its program (DF83
       values: libraryInput({
         ...flat6(),
         name: 'Very long name of a flat end mill used only to take the zero',
-        stickout: len('25.4'),
+        maxStickout: len('25.4'),
       }),
     })) as { id: string }
     await p.zero({ zeroTool: id })

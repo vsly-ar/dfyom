@@ -12,11 +12,10 @@ import { Field, FieldInput, InspectorGroup, Select, type StepKind } from '../ui'
 import type { HelpTip } from '../ui/info/help-tip'
 import {
   followDraft,
-  quantityText,
+  stickoutPlaceholders,
   taperedNotes,
   type QDto,
   toolName,
-  withQuickOverall,
   withToolType,
   type ToolDraft,
 } from './form'
@@ -44,7 +43,8 @@ type ToolQuantityField =
   | 'angle'
   | 'tipDiameter'
   | 'fluteLength'
-  | 'stickout'
+  | 'maxStickout'
+  | 'minStickout'
   | 'shankDiameter'
   | 'fluteCount'
   | 'pointAngle'
@@ -57,7 +57,8 @@ const TOOL_STEP: Record<ToolQuantityField, StepKind> = {
   tipDiameter: 'small',
   shankDiameter: 'small',
   fluteLength: 'xy',
-  stickout: 'xy',
+  maxStickout: 'xy',
+  minStickout: 'xy',
   overallLength: 'xy',
   fluteCount: 'count',
   angle: 'angle',
@@ -73,7 +74,8 @@ export const TOOL_FIELDS: readonly string[] = [
   'cornerRadius',
   'fluteLength',
   'overallLength',
-  'stickout',
+  'maxStickout',
+  'minStickout',
   'shankDiameter',
   'fluteCount',
   'pointAngle',
@@ -92,6 +94,7 @@ export const TOOL_FIELDS: readonly string[] = [
   'holder.nutLength',
   'holder.bodyDiameter',
   'holder.maxShank',
+  'holder.colletDepth',
 ]
 
 /** The full form's collapsed Details group (DF1): secondary fields, the cutting geometry stays open. */
@@ -108,7 +111,8 @@ const DIMENSIONS: ReadonlySet<string> = new Set([
   'cornerRadius',
   'fluteLength',
   'overallLength',
-  'stickout',
+  'maxStickout',
+  'minStickout',
   'shankDiameter',
   'pointAngle',
   'angle',
@@ -124,6 +128,7 @@ export function ToolFields({
   variant,
   autoName = false,
   takenNames = [],
+  colletDepths = [],
   onNameTyped,
   detailsOpen: detailsOpenProp,
   onDetailsOpenChange,
@@ -132,6 +137,8 @@ export function ToolFields({
   autoName?: boolean
   /** The other tools' names: the suggested name avoids them ("Flat 6 (2)", DF47). */
   takenNames?: readonly string[]
+  /** Each library machine's collet depth (`machineColletDepths`), for the min stickout. */
+  colletDepths?: readonly (number | undefined)[]
   onNameTyped?: () => void
   /** The Details group is open (`full`; the window keeps it across items, DF1); else local. */
   detailsOpen?: boolean
@@ -160,14 +167,13 @@ export function ToolFields({
   const notes = taperedNotes(values, units)
   const fieldMessages = (f: string) => [...messages(f), ...(notes[f as keyof typeof notes] ?? [])]
   // recommended presets follow every change of the tool (library.md#recommended-presets)
-  // the quick dialog keeps its hidden overall length longer than stickout and flutes (DF26)
-  const commit = (draft: ToolDraft) =>
-    onChange(followDraft(full ? draft : withQuickOverall(draft, units), units))
+  const commit = (draft: ToolDraft) => onChange(followDraft(draft, units))
   const set = (patch: Partial<ToolDraft>) => commit({ ...values, ...patch })
   const onFocusField = full
     ? (f: string | undefined) =>
         setFocused(f !== undefined && DIMENSIONS.has(f) ? (f as ToolDimension) : undefined)
     : undefined
+  const computed = stickoutPlaceholders(values, colletDepths, units)
   const quantity = (
     field: ToolQuantityField,
     kind: 'length' | 'scalar' | 'angle',
@@ -252,16 +258,14 @@ export function ToolFields({
           })
         : null}
       {quantity('fluteLength', 'length', 'fluteLength')}
-      {/* Stickout, not the overall length, is the length people set (DF26): the quick dialog
-          keeps the overall length hidden and longer than the stickout, the full form shows it
-          under Details */}
-      {quantity('stickout', 'length', 'stickout', {
+      {/* the stickout, not the overall length, is the length people set (DF26), so the full form
+          has the overall length under Details; the quick dialog has no Details, and the computed
+          stickouts count from it (DF945) */}
+      {full ? null : quantity('overallLength', 'length', 'overallLength')}
+      {quantity('maxStickout', 'length', 'stickout', { optional: true, placeholder: computed.max })}
+      {quantity('minStickout', 'length', 'minStickout', {
         optional: true,
-        placeholder: m.stickoutPlaceholder(
-          values.fluteLength === undefined || values.fluteLength.source.trim() === ''
-            ? undefined
-            : quantityText(values.fluteLength),
-        ),
+        placeholder: computed.min,
       })}
       {full && !tapered ? quantity('shankDiameter', 'length', 'shank', { optional: true }) : null}
       {quantity('fluteCount', 'scalar', 'tool')}
