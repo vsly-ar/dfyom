@@ -22,7 +22,8 @@ describe('a sloped pocket on an open side (DF903)', () => {
     const req = request(pocket.id) as unknown as {
       inputs: readonly { operation: { onZ: number; depth: number } }[]
     }
-    const floors = req.inputs.map((i) => i.operation.onZ - i.operation.depth)
+    // SE-c: an open level is two inputs, its side passes and its walls
+    const floors = [...new Set(req.inputs.map((i) => i.operation.onZ - i.operation.depth))]
     // the whole region to the shallowest point + the leave, then equal steps down to the last
     // level with material at the stock edge (the next, −10.84, lies wholly past it): before DF903
     // the clearing stopped at −5.78, where the strip got narrower than the tool + allowance

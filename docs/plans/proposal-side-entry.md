@@ -1,6 +1,6 @@
 # Proposal: side entry and stepping up (open sides, steady engagement)
 
-Status: accepted (2026-12-20, hardening [DF985](hardening.md#intake-user-feedback-goes-here), user TG #1123; SEQ1–SEQ3 taken as recommended, the user had not answered TG #1127; **SE-a** ([notes](#se-a-implementation-notes)) and **SE-b** ([notes](#se-b-implementation-notes)) built 2026-12-20; next **SE-c**; slices **SE-a** to **SE-g**) · Stage: 2 ([next.md](next.md)) · Takes in: [DF932](hardening.md#intake-user-feedback-goes-here) (offset rings of an open pocket enter inside), [DF934](hardening.md#intake-user-feedback-goes-here) (air at cutting feed) · Builds on: [sloped-floor.md § Roughing](../modes/sloped-floor.md#roughing-stepped-levels), [plan-v0.3.md § Open sides](../modes/plan-v0.3.md#open-sides-df61), [proposal-adaptive-clearing.md](proposal-adaptive-clearing.md) (equal force, AC2b), [proposal-stock-and-part.md § PF7](proposal-stock-and-part.md#implementation-pf7) and [DF931](proposal-stock-and-part.md#open-at-the-stock-edge-df931), [safe-links.md](../modes/safe-links.md)
+Status: accepted (2026-12-20, hardening [DF985](hardening.md#intake-user-feedback-goes-here), user TG #1123; SEQ1–SEQ3 taken as recommended, the user had not answered TG #1127; **SE-a** ([notes](#se-a-implementation-notes)), **SE-b** ([notes](#se-b-implementation-notes)) and **SE-c** ([notes](#se-c-implementation-notes)) built 2026-12-20; next **SE-d**; slices **SE-a** to **SE-g**) · Stage: 2 ([next.md](next.md)) · Takes in: [DF932](hardening.md#intake-user-feedback-goes-here) (offset rings of an open pocket enter inside), [DF934](hardening.md#intake-user-feedback-goes-here) (air at cutting feed) · Builds on: [sloped-floor.md § Roughing](../modes/sloped-floor.md#roughing-stepped-levels), [plan-v0.3.md § Open sides](../modes/plan-v0.3.md#open-sides-df61), [proposal-adaptive-clearing.md](proposal-adaptive-clearing.md) (equal force, AC2b), [proposal-stock-and-part.md § PF7](proposal-stock-and-part.md#implementation-pf7) and [DF931](proposal-stock-and-part.md#open-at-the-stock-edge-df931), [safe-links.md](../modes/safe-links.md)
 
 The user, after cutting the 40_clamp in 6063 on a 3020: "roughing of the slope was good, esp. the last 2-3 steps since it entered from the side, instead from the top. It was a joy seeing good and steady tool engagement and properly sized chips. Wanna see more tool engagement like this (and enters from the side) where the stock allows. I'd even like to start this particular pocket from the bottom side and step up through the pocket."
 
@@ -138,7 +138,7 @@ Each slice updates [sloped-floor.md](../modes/sloped-floor.md), [plan-v0.3.md](.
 | ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
 | SE-a  | **Built.** [DF987](hardening-log.md#intake-rows). Descents beside stock: the 1 mm sideways rule in the generators that enter past an edge, and in the material check | A rapid 0.3 mm beside a full-height side is reported, 1 mm is not; the clamp's two deep levels and DF931's pocket come down clear                                                         | Entries of open adaptive pockets and sloped levels; stock-edge pockets' low entries                              |
 | SE-b  | **Built.** Side passes as a generator of its own (region, walls, present material, load), headless, not wired                                                        | Strip, strip with closed ends, L, island at the edge; seeded random strips: no gouge, everything reachable cut, engagement within the limit, first contact from the air                   | None                                                                                                             |
-| SE-c  | Sloped levels open at the stock's edge use it at every level, with or without the stock read; roughing no longer left to the walls pass                              | The clamp: no ramp or helix in metal, four side-entered levels, same slope left for the finish, the setup exports; levels alike with and without Facing 2; time recorded before and after | Sloped pockets and facings open at a side: all levels. Closed ones byte-equal                                    |
+| SE-c  | **Built.** Sloped levels open at the stock's edge use it at every level, with or without the stock read; roughing no longer left to the walls pass                   | The clamp: no ramp or helix in metal, four side-entered levels, same slope left for the finish, the setup exports; levels alike with and without Facing 2; time recorded before and after | Sloped pockets and facings open at a side: all levels. Closed ones byte-equal                                    |
 | SE-d  | Offset and narrow adaptive pockets open at the stock's edge (DF932), and pass ends trimmed where they cut under 0.01 mm³/mm (DF934)                                  | PF7's test pocket with rings: no entry over the pocket; air at cutting feed before and after; DF931's oracles                                                                             | Open offset pockets (the enclosure's relief, ring pockets and notch among them); open adaptive ones by pass ends |
 | SE-e  | Open to the waste at a part frame, and to regions cut by earlier operations (read from the seed)                                                                     | Framed slope and ring pocket; a pocket beside a deeper one enters from it; tabs, skin, keep-outs and a freed piece each close the side                                                    | Framed pockets on rings; pockets next to deeper cuts                                                             |
 | SE-f  | Finer step-ups on the slope's steps, sized so the finish needs no layers where that is shorter; after DF983                                                          | Steps at most the set height; clearing and finish time together less than without, else not done; the clamp's layers before and after                                                     | Sloped floors with a slope pass whose steps now need layers                                                      |
@@ -152,7 +152,7 @@ Built 2026-12-20 as [safe-links.md § Beside the stock](../modes/safe-links.md#b
 
 ### SE-b implementation notes
 
-Built 2026-12-20: `generateSidePasses` ([side-passes.ts](../../src/core/toolpath/side-passes.ts)), called by nothing but its tests. It takes levels (Z, the material's top, the region, the material present), what is blocked, the tool and the cutting values, and returns a toolpath with a report per level.
+Built 2026-12-20: `generateSidePasses` ([side-passes.ts](../../src/core/toolpath/side-passes.ts)), wired by SE-c. It takes levels (Z, the material's top, the region, the material present), what is blocked, the tool and the cutting values, and returns a toolpath with a report per level.
 
 How it fills in the sections above:
 
@@ -185,6 +185,46 @@ Measured on the clamp's slope, the geometry, tool, feeds and machine of the user
 - The side passes leave the walls' 0.2 mm; today's program takes it in its walls passes. Those take 164 s today, two of them doing the roughing of the two deep levels. With the 90 s estimated above, the new total is about 315 s; with all 164 s, 388 s.
 - 225 s is more than the 162 s simulated for A: the corner passes and the returns are the difference.
 - Generating the four levels took about 5 s; since SE-c's first commit it takes 0.7 s (0.9 s cold) with the same passes and engagement: corners are tested first, straights sampled every 0.3 mm, and a pass's own cut is read from its pieces.
+
+### SE-c implementation notes
+
+Built 2026-12-20: `slopeRoughRequest` ([requests/slope.ts](../../src/core/toolpath/requests/slope.ts)) marks a level's input with `operation.side`; `generateSideClearing` ([side-clearing.ts](../../src/core/toolpath/side-clearing.ts)) cuts it by side passes, or by the rings as before. The walls' finishing ring follows in an input of its own, unchanged.
+
+- **Which levels.** Open at the stock's edge, the pass set to Adaptive, the level too narrow for it (`ADAPTIVE_NARROW`, the generator's own test), a flat end mill. A framed part's waste stands unless the level's region covers it (opening into it: SE-e). Generated as before, byte-equal: closed levels, levels wide enough for adaptive (SED2), offset clearing and facings, tilted and tiled setups, other tools, and levels below the stock's bottom, whose returns would run at rapid in what the stock lies on.
+- **Nothing counts as cut that stands.** A piece of a level is cut by the rings, whole, when anything of it is `held`, or when the rings would reach material the side passes do not: a neck the tool passes only without the walls' allowances (the walls pass would slot it), and, where no walls pass follows (a `rough` pass), a corner the side passes round more than the rings. Proven on a height field over the complete operation, walls pass included, against the same operation without side passes.
+- **Workholding.** Every zone that reaches down to the level, with its margin, is never entered or crossed, in front of the part too; over one the tool lifts to the clearance height, not the retract height.
+- **Reach.** The returns in front run at rapid at the level and count in "Tool reaches past stock" in the header and in Plan (`toolpathOverreach` takes every move below the stock's top). With no clamp modelled, that room is assumed free (SEQ3).
+
+Decided here: the slice's "all levels" is read with SED2 and SED5. Forced on every open level, side passes were slower where adaptive has no rating or has room (walnut, Ø6 mm, the whole clearing with its walls):
+
+| Pocket                                   | As before | Side passes on every level  |
+| ---------------------------------------- | --------- | --------------------------- |
+| 40 × 10 mm strip at 45°, offset clearing | 86 s      | 185 s                       |
+| 60 × 30 mm at 20°, offset clearing       | 156 s     | 680 s, a minute to generate |
+
+So a sloped pocket set to **Offset** still enters from above on its upper levels; SE-d decides what its side passes cut at. Built as it is, the same part gives:
+
+| Pocket, adaptive clearing, walls included                                     | Before | Now   |
+| ----------------------------------------------------------------------------- | ------ | ----- |
+| 40 × 10 mm strip at 45°                                                       | 112 s  | 84 s  |
+| 30 × 10 mm strip at 55°                                                       | 108 s  | 79 s  |
+| 80 × 15 mm at 30°, its rounded corners on the stock's edge: back to the rings | 49 s   | 51 s  |
+| 50 × 14 mm at 35°, the same                                                   | 106 s  | 108 s |
+| 14 × 8 mm at 30°, a mouth the tool would slot: back to the rings              | 6 s    | 7 s   |
+
+The last three are slower because the level is two inputs, each with its own way in and out.
+
+On the real part, whole setups as exported, walls and returns included:
+
+| Bottom setup                        | Before                                    | Now                                            |
+| ----------------------------------- | ----------------------------------------- | ---------------------------------------------- |
+| The user's plan                     | 1860.5 s                                  | 1813.7 s                                       |
+| The fixture (`clamp-40.dfyom`)      | 2153.4 s                                  | 1777.5 s                                       |
+| Ways down at feed, the user's slope | 16, all over or beside the stock          | 4 in front, one per level; 4 of the walls pass |
+| Reach past the stock, the user's    | left 1.3, front 6.6, back 1 mm            | left 1.3, front 7.7, back 1 mm                 |
+| Reach past the stock, the fixture   | left 6.7, right 4.3, front 6.3, back 1 mm | left 7.6, right 4.3, front 7.5, back 1 mm      |
+
+The user's plan gains 47 s, not the 220 s of the clearing alone: the walls pass stays as long as it was, though on the two deep levels it no longer does the roughing, and the returns in front are about 2.2 m at rapid. The deepest level alone takes longer than before (36 s against 30 s of feed): it was one walls pass at full roughing width. The Top and Front setups do not change.
 
 ## Not covered or not known
 

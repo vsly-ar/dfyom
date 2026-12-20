@@ -35,6 +35,7 @@ import type {
 import { generatePocket } from './pocket'
 import { generateProfile } from './profile'
 import { generateRegionPocket, type RegionPocketInput } from './region-pocket'
+import { generateSideClearing } from './side-clearing'
 import { generateRegionProfile, type RegionProfileInput } from './region-profile'
 import {
   ChamferInputSchema,
@@ -540,9 +541,12 @@ function generateFaceFrame(
         for (const [i, input] of request.inputs.entries()) {
           // DF280 slice 2: an input over air only cuts nothing
           if (input.operation.air === true) continue
-          const tp = generateRegionPocket(input, port, steps)
-          if (tp.isErr()) return tp
-          parts.push({ tp: tp.unwrap(), input: i })
+          const made =
+            input.operation.side === undefined
+              ? generateRegionPocket(input, port, steps).map((tp) => [tp])
+              : generateSideClearing(input, input.operation.side, port, steps)
+          if (made.isErr()) return Err(made.unwrapErr())
+          for (const tp of made.unwrap()) parts.push({ tp, input: i })
         }
         return Ok(
           parts.length === 0

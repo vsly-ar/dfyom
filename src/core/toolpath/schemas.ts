@@ -354,6 +354,15 @@ export const RegionPocketInputSchema: z.ZodType<RegionPocketInput> = z.object({
     finishKeep: RegionSchema.optional(),
     // DF280 slice 3: the highest material over the walls' region (the partial runs' entries)
     finishKeepTop: z.number().optional(),
+    // SE-c: a sloped level cleared by side passes from the stock's edge
+    side: z
+      .object({
+        region: RegionSchema,
+        present: RegionSchema.optional(),
+        blocked: RegionSchema.optional(),
+        last: z.literal(true).optional(),
+      })
+      .optional(),
   }),
   strategy: PocketStrategySchema,
 })

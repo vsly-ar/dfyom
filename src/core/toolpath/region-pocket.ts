@@ -162,6 +162,25 @@ export interface RegionPocketOperation {
    * Absent: from the retract plane, as before.
    */
   readonly finishKeepTop?: number | undefined
+  /**
+   * SE-c: a sloped floor's level open at the stock's edge (with `roughing`): cleared by side
+   * passes from there (`side-clearing.ts`); a piece they cannot cut whole is cleared as this
+   * input says without it. Absent: as before.
+   * Doc: docs/plans/proposal-side-entry.md#se-c-implementation-notes
+   */
+  readonly side?: SideClearing | undefined
+}
+
+/** SE-c: what a level cleared by side passes needs besides the region to clear. */
+export interface SideClearing {
+  /** The level's whole region: what of the stock face lies outside it stands. */
+  readonly region: Region
+  /** Where material stands above the level (an upper bound); absent: everywhere. */
+  readonly present?: Region | undefined
+  /** Workholding with its margin: never entered nor crossed at the level. */
+  readonly blocked?: Region | undefined
+  /** No walls pass follows: what the clearing leaves in the corners stays. */
+  readonly last?: true | undefined
 }
 
 /**

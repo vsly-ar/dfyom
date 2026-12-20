@@ -28,7 +28,13 @@ import {
 } from '../../geometry/slope'
 import type { DerivedPass, PassOfType, WallsParams } from '../../plan/passes/model'
 import { levels } from '../common'
-import { facingRegion, keepOutRegion, regionFacingArea, type Unmachined } from '../keep-out'
+import {
+  facingRegion,
+  keepOutRegion,
+  keepOutZones,
+  regionFacingArea,
+  type Unmachined,
+} from '../keep-out'
 import type { DecorOperation, SlopeLayer } from '../decorative'
 import { APPROACH_MARGIN, cuttingHeight, TRAVEL_MARGIN } from '../material-check'
 import {
@@ -42,7 +48,8 @@ import {
 import { AIR_EPS, clearTip, cutTip, materialIn, truthTop, type SlopeTruth } from '../slope-truth'
 import { toolProfile } from '../tool-profile'
 import type { GeneratorRequest } from '../request'
-import type { RegionPocketInput } from '../region-pocket'
+import type { RegionPocketInput, SideClearing } from '../region-pocket'
+import { narrowForAdaptive } from '../side-clearing'
 import { cutting, milling, WHERE, type RequestContext } from './context'
 import { paramsOf, wallsOf } from './params'
 
@@ -238,6 +245,66 @@ export function slopeRoughRequest(
         return k.region
       })
     }
+    // SE-c: a level open at the stock's edge is cleared by side passes from there, the walls' ring
+    // after them in an input of its own. Only where adaptive clearing is set and the level is too
+    // narrow for it (SED2; SED5: at its rated load). Not on a tilted or tiled setup, with another
+    // tool than a flat end mill, nor below the stock (its returns would run in what it lies on):
+    // those as before. A framed part's waste outside the level's region stands (opening into it:
+    // SE-e)
+    const sideways =
+      c.adaptive !== undefined &&
+      tool.type === 'flatEndMill' &&
+      !(tool.cornerRadius > 0) &&
+      ctx.input.setup.tilt === undefined &&
+      op.plane === undefined &&
+      ctx.input.tiled !== true
+    const sideOf = (
+      r: Region,
+      z: number,
+      present: Region | undefined,
+    ): AppResult<SideClearing | undefined> => {
+      if (!sideways || z < -ctx.stock.thickness + 1e-9 || !opensStock(port, r, ctx.stock))
+        return Ok(undefined)
+      let narrow = false
+      for (const piece of r.pieces) {
+        const one = narrowForAdaptive(port, { pieces: [piece] }, R, allowance)
+        if (one.isErr()) return Err(one.unwrapErr())
+        narrow ||= one.unwrap()
+      }
+      if (!narrow) return Ok(undefined)
+      const blocked =
+        keepOut === undefined
+          ? Ok<Region>({ pieces: [] })
+          : keepOutZones(port, keepOut.zones, keepOut.margin, z, ctx.wcs)
+      return blocked.map((k) => ({
+        region: r,
+        ...(present === undefined ? {} : { present }),
+        ...(k.pieces.length === 0 ? {} : { blocked: k }),
+        ...(w === undefined || roughing ? { last: true as const } : {}),
+      }))
+    }
+    // the whole of `r` holds material: one input clears it and cuts its walls, or (SE-c) two
+    const whole = (
+      material: Pick<RegionPocketInput, 'material'>,
+      operation: RegionPocketInput['operation'],
+      side: SideClearing | undefined,
+    ): void => {
+      const one = { ...base, ...material, cutting: c } as const
+      if (side === undefined) {
+        inputs.push({ ...one, operation, strategy })
+        return
+      }
+      inputs.push({ ...one, operation: { ...operation, roughing: true as const, side }, strategy })
+      if (side.last !== true)
+        inputs.push({
+          ...one,
+          operation: {
+            ...operation,
+            restAfter: { cleared: operation.region, floorDepth: operation.depth },
+          },
+          strategy: offsetOnly(strategy),
+        })
+    }
     // one level: `r` cut from `from` down to `z`. Slice 2, against the truth before the
     // operation: its roughing keeps only the part of `r` that still holds material above `z`
     // (grown so the tool's edge reaches every bit of it), from the highest material there, and
@@ -253,8 +320,7 @@ export function slopeRoughRequest(
       if (truth === undefined) {
         // slice 1: the first input over the band, each level from the level above
         const material = first ? ctx.material : { material: { ...band, top: from } }
-        inputs.push({ ...base, ...material, cutting: c, operation, strategy })
-        return Ok(undefined)
+        return sideOf(r, z, undefined).map((side) => whole(material, operation, side))
       }
       const cell = truth.sample.cell
       const rough = materialIn(port, truth, r, () => z, R + allowance + 2 * cell)
@@ -265,8 +331,7 @@ export function slopeRoughRequest(
       const material = { material: { ...band, top: t } }
       // all of `r` holds material: as without a truth
       if (regionArea(m) >= regionArea(r) * (1 - 1e-6)) {
-        inputs.push({ ...base, ...material, cutting: c, operation, strategy })
-        return Ok(undefined)
+        return sideOf(r, z, undefined).map((side) => whole(material, operation, side))
       }
       const keep = materialIn(port, truth, r, () => z, R + 2 * cell)
       if (keep.isErr()) return Err(keep.unwrapErr())
@@ -275,12 +340,23 @@ export function slopeRoughRequest(
       // left): no clearing, the walls' runs take it
       const fits = port.offset(m, R)
       if (fits.isErr()) return Err(fits.unwrapErr())
-      if (fits.unwrap().pieces.length > 0)
+      // SE-c: from the side the tool also reaches a strip it does not fit in
+      const present = materialIn(port, truth, r, () => z, 2 * cell)
+      if (present.isErr()) return Err(present.unwrapErr())
+      const side = sideOf(r, z, present.unwrap())
+      if (side.isErr()) return Err(side.unwrapErr())
+      const from0 = side.unwrap()
+      if (fits.unwrap().pieces.length > 0 || from0 !== undefined)
         inputs.push({
           ...base,
           ...material,
           cutting: c,
-          operation: { ...operation, region: m, roughing: true as const },
+          operation: {
+            ...operation,
+            region: m,
+            roughing: true as const,
+            ...(from0 === undefined ? {} : { side: from0 }),
+          },
           strategy,
         })
       if (w !== undefined && !roughing)

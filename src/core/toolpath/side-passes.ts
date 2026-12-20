@@ -1,6 +1,7 @@
 /**
  * Side passes (proposal-side-entry SE-b): an open strip too narrow for adaptive clearing, cut
- * from its open side inward at a bounded load. Headless, and not wired into any operation yet.
+ * from its open side inward at a bounded load. Sloped floors' levels open at the stock's edge use
+ * it through `side-clearing.ts`.
  *
  * The passes of a level are curves at a constant distance from what must stand (closed walls, a
  * slope's step, islands), from the farthest that still touches material to the wall less its
@@ -615,6 +616,8 @@ export function generateSidePasses(
     cutting.feedRate * FEED_RAISE_MAX,
     cutting.adaptive?.maxFeed ?? cutting.feedRate,
   )
+  // workholding in the way may stand above the retract plane
+  const lift = blockedSegs.length > 0 ? heights.clearanceHeight : heights.retractHeight
   const arcs = { diameter: tool.diameter, floor: cutting.plungeRate }
   const b = new MoveBuilder()
   const reports: SideLevelReport[] = []
@@ -625,8 +628,8 @@ export function generateSidePasses(
     const over: [number, number] = [start[0], start[1]]
     if (pos === undefined) b.rapid([...over, heights.clearanceHeight], 'traverse')
     else if (!clear([pos[0], pos[1]], start)) {
-      b.rapid([pos[0], pos[1], heights.retractHeight], 'retract')
-      b.rapid([...over, heights.retractHeight], 'traverse')
+      b.rapid([pos[0], pos[1], lift], 'retract')
+      b.rapid([...over, lift], 'traverse')
       // in the air past the edge at the level the tool is on: straight back to the next start
     } else b.rapid([...over, pos[2]], 'traverse')
     if (b.position![2] > z + PLUNGE_FROM) b.rapid([...over, z + PLUNGE_FROM], 'approach')
@@ -645,6 +648,12 @@ export function generateSidePasses(
     const firstCut = pieces.findIndex((p) => p.k !== 2)
     const lastCut = pieces.findLastIndex((p) => p.k !== 2)
     pieces.forEach((p, i) => {
+      // recorded on the moves: the feed by engagement (DF165) leaves them as they are
+      const deg = run.at.reduce(
+        (most, x, j) =>
+          x.s >= p.u0 - 1e-9 && x.s <= p.u1 + 1e-9 ? Math.max(most, run.deg[j]!) : most,
+        0,
+      )
       for (const seg of sliceSegs(run.segs, p.u0, p.u1)) {
         const s3 = { seg, z0: z, z1: z }
         if (p.k === 2)
@@ -657,6 +666,8 @@ export function generateSidePasses(
               concaveArcFeed(seg, !climb, cutting.feedRate, arcs),
             ),
             'cut',
+            undefined,
+            deg,
           )
       }
     })
