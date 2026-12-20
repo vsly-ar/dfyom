@@ -68,7 +68,7 @@ The app opens a `.dfyom` given on its command line ([ui.md § Project files](ui.
 
 ## Third-party notices
 
-[`scripts/third-party-notices.mjs`](../../scripts/third-party-notices.mjs) writes `out/THIRD_PARTY_NOTICES.txt` after `electron-vite build`; electron-builder copies it to `Contents/Resources` (kept out of the asar). **Help → Open-source licences** opens it in a read-only window ([`src/main/licences-window.ts`](../../src/main/licences-window.ts): plain text, no preload or project session, never shown in hidden runs; menu items it receives go to a project window). In development it shows `out/THIRD_PARTY_NOTICES.txt` once `npm run notices` ran, else a hint.
+[`scripts/third-party-notices.mjs`](../../scripts/third-party-notices.mjs) writes `out/THIRD_PARTY_NOTICES.txt` after `electron-vite build`; electron-builder copies it to `Contents/Resources` (kept out of the asar). **Help → Open-source licences** (and the button in [About DFYOM](ui.md#about-dfyom-df960)) opens it in a read-only window ([`src/main/licences-window.ts`](../../src/main/licences-window.ts): plain text, no preload or project session, never shown in hidden runs; menu items it receives go to a project window). In development it shows `out/THIRD_PARTY_NOTICES.txt` once `npm run notices` ran, else a hint.
 
 What it covers, each with its licence, where it is used, its source and its licence and NOTICE files:
 

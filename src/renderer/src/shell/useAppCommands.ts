@@ -1,6 +1,6 @@
 // The window's app commands from the native menu and the keyboard (task 3.6): New / Open / Save /
 // Save as (Ctrl/Cmd+N, O, S, Shift+S), File › Import… (Ctrl/Cmd+I, v0.6 IM9; without a project the reference-first start, UX audit 3 H1), undo/redo, modes, panel toggles, the shortcut list (`?`)
-// Apply (Ctrl/Cmd+Enter, task P3), Settings (Ctrl/Cmd+,), Help → Connect an agent… (A4), Window →
+// Apply (Ctrl/Cmd+Enter, task P3), Settings (Ctrl/Cmd+,), Help → Connect an agent… (A4) and About DFYOM (DF960), Window →
 // Shape Editor (DF94: the project's Shape Editor window on the shown part), View › Jog, Dock and
 // Maximise dock (DF228 RL1, docs/modes/run-layout.md; hardening DF677: Jog Ctrl/Cmd+J, Dock
 // Ctrl/Cmd+Shift+J, Maximise without a key), the app hotkeys (Start, Stop, Go to work zero, Probe Z,
@@ -95,6 +95,8 @@ export function useAppCommands(handlers: AppCommandHandlers): void {
           return ui.getState().setShortcutsOpen(true)
         case 'help.connectAgent':
           return ui.getState().setConnectAgentOpen(true)
+        case 'help.about':
+          return ui.getState().setAboutOpen(true)
         case 'app.settings':
           return ui.getState().setSettingsOpen(true)
         case 'window.shapeEditor': {

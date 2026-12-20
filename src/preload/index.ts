@@ -230,6 +230,7 @@ const api: PreloadApi = {
     open: (target) => ipcRenderer.invoke(IPC.helpOpen, target ?? null) as Promise<void>,
     target: () => ipcRenderer.invoke(IPC.helpTarget) as Promise<HelpTarget | null>,
     onTarget: (listener) => on<HelpTarget>(IPC.helpTargetChanged, listener),
+    openLicences: () => ipcRenderer.invoke(IPC.licencesOpen) as Promise<void>,
   },
   menu: {
     onAction: (listener) => on<MenuAction>(IPC.menuAction, listener),

@@ -191,6 +191,9 @@ export interface UiState {
   /** Help → Connect an agent… (ui.md#connect-an-agent-hardening-a4). */
   readonly connectAgentOpen: boolean
   setConnectAgentOpen(open: boolean): void
+  /** Help → About DFYOM (DF960, ui.md#about-dfyom-df960). */
+  readonly aboutOpen: boolean
+  setAboutOpen(open: boolean): void
   /** The open part-setup dialog of design mode (ui.md § Design sidebar and setup dialogs), or null. */
   readonly designDialog: DesignDialog | null
   setDesignDialog(dialog: DesignDialog | null): void
@@ -511,6 +514,8 @@ export function createUiStore(initial: Partial<Pick<UiState, 'mode'>> = {}): UiS
     setViewCovered: (viewCovered) => set({ viewCovered }),
     connectAgentOpen: false,
     setConnectAgentOpen: (connectAgentOpen) => set({ connectAgentOpen }),
+    aboutOpen: false,
+    setAboutOpen: (aboutOpen) => set({ aboutOpen }),
     designDialog: null,
     setDesignDialog: (designDialog) => set({ designDialog }),
     designPart: null,

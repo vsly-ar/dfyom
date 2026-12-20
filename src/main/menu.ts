@@ -1,6 +1,6 @@
 // The native application menu (ui.md decision 12): the macOS app menu (with Settings… Cmd+,), File
 // (Import… Cmd/Ctrl+I, v0.6 IM9; Settings… Ctrl+, on Windows and Linux), Edit, View, Window (with Library and Shape Editor), Help (with
-// DFYOM Help F1, Connect an agent…, Open-source licences) with accelerators. File → Open Recent lists the recent
+// DFYOM Help F1, Connect an agent…, Open-source licences, About DFYOM) with accelerators. File → Open Recent lists the recent
 // projects (DF114) and opens one like a file from Finder. Items that act on a project or the shell are sent to the focused window (`IPC.menuAction`), which
 // runs them like the matching button or key, so menu, toolbar and shortcuts dispatch the same
 // commands. Text editing (cut, copy, paste, select all) and window items use Electron's roles.
@@ -10,10 +10,20 @@ import { app, BrowserWindow, Menu, type MenuItemConstructorOptions } from 'elect
 import { IPC, type MenuAction } from '../shared/preload-api'
 import { chordAccelerator, hotkeyChords, type HotkeyId } from '../shared/hotkeys'
 
-/** Menu actions that act without a window: New / Open open an empty one (its start panel offers both), DFYOM Help the Help window. */
-const WITHOUT_WINDOW: readonly MenuAction[] = ['project.new', 'project.open', 'help.open']
+/** Menu actions that act without a window: New / Open open an empty one (its start panel offers both), DFYOM Help the Help window, About the system's panel. */
+const WITHOUT_WINDOW: readonly MenuAction[] = [
+  'project.new',
+  'project.open',
+  'help.open',
+  'help.about',
+]
 /** Menu actions that open a dialog: their window comes to the front (it may not be the focused one). */
-const TO_FRONT: readonly MenuAction[] = ['app.settings', 'help.connectAgent', 'file.import']
+const TO_FRONT: readonly MenuAction[] = [
+  'app.settings',
+  'help.connectAgent',
+  'help.about',
+  'file.import',
+]
 
 /** What the menu needs from the app (src/main/index.ts). */
 export interface MenuHooks {
@@ -25,6 +35,8 @@ export interface MenuHooks {
   readonly openHelp?: () => void
   /** Help → Open-source licences: the notices window (src/main/licences-window.ts, PK1). */
   readonly openLicences?: () => void
+  /** About DFYOM without a project window: the system's About panel (DF960). */
+  readonly openAbout?: () => void
   /**
    * File → Open Recent (DF114): the recent projects, newest first; `open` routes a file like one
    * from Finder, `clear` empties the list.
@@ -108,12 +120,17 @@ export function menuTemplate(
   const dockKey = chordAccelerator(chords.dock)
   // Settings… opens the settings dialog like the toolbar button (ui.md#keyboard-shortcuts)
   const settings = item('Settings…', 'app.settings', 'CmdOrCtrl+,')
+  // DF960: Help on every platform, and the macOS app menu (ui.md#about-dfyom-df960)
+  const about: MenuItemConstructorOptions = {
+    label: 'About DFYOM',
+    click: () => sendMenuAction('help.about', () => hooks.openAbout?.(), hooks.target),
+  }
   const template: MenuItemConstructorOptions[] = []
   if (mac)
     template.push({
       role: 'appMenu',
       submenu: [
-        { role: 'about' },
+        about,
         { type: 'separator' },
         settings,
         { type: 'separator' },
@@ -235,6 +252,8 @@ export function menuTemplate(
         item('Connect an agent…', 'help.connectAgent'),
         { type: 'separator' },
         { label: 'Open-source licences', click: () => hooks.openLicences?.() },
+        { type: 'separator' },
+        about,
       ],
     },
   )

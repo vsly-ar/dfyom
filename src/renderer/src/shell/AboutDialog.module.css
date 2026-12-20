@@ -1,0 +1,20 @@
+/* Help → About DFYOM (AboutDialog; ui.md#about-dfyom-df960): label | value rows */
+.facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-1) var(--space-4);
+  margin: 0;
+}
+
+.facts dd {
+  margin: 0;
+  color: var(--text);
+  user-select: text;
+  /* as wide as the text: a double or triple click lands on it */
+  justify-self: start;
+}
+
+/* at the footer's start edge, Close at its end */
+.licences {
+  margin-right: auto;
+}

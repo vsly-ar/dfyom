@@ -183,6 +183,17 @@ export const shellMessages = {
     close: 'Close',
   },
 
+  /** DF960: Help → About DFYOM (docs/conventions/ui.md#about-dfyom-df960). */
+  about: {
+    title: 'About DFYOM',
+    version: 'Version',
+    licence: 'Licence',
+    /** package.json's `license` (ADR 0014). */
+    licenceId: 'GPL-3.0-or-later',
+    openLicences: 'Open-source licences',
+    close: 'Close',
+  },
+
   /** Hardening DF677: app hotkeys (docs/conventions/ui.md#app-hotkeys-df677). */
   hotkeys: {
     actions: {

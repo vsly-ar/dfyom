@@ -251,6 +251,7 @@ export const IPC = {
    * an optional `#anchor`; none shows the index (docs/conventions/ui.md#help-window-df229).
    */
   helpOpen: 'dfyom:help.open',
+  licencesOpen: 'dfyom:licences.open',
   /** Help window → main (invoke): the article it was opened on (`HelpTarget`). */
   helpTarget: 'dfyom:help.target',
   /** Main → Help window: it was opened again on an article (`HelpTarget`). */
@@ -518,6 +519,8 @@ export const MENU_ACTIONS = [
   'help.open',
   'help.shortcuts',
   'help.connectAgent',
+  // DF960: the About dialog (docs/conventions/ui.md#about-dfyom-df960)
+  'help.about',
   'app.settings',
   'window.shapeEditor',
   // QoL DF368: Edit › Duplicate, Edit › Add…, Plan › Generate toolpaths, Plan › Export gCode…
@@ -612,7 +615,7 @@ export interface PreloadApi {
   /** Which window this is (window argument `--dfyom-window`; `project` when absent). */
   readonly windowKind: WindowKind
   readonly versions: {
-    /** The app's version (package.json's), shown in Settings (DF962). */
+    /** The app's version (package.json's), shown in Settings (DF962) and About (DF960). */
     readonly app: string
     readonly electron: string
     readonly chrome: string
@@ -840,6 +843,8 @@ export interface PreloadApi {
     target(): Promise<HelpTarget | null>
     /** Help window: opened again on an article. */
     onTarget(listener: (target: HelpTarget) => void): () => void
+    /** Any window: opens or focuses the Open-source licences window (DF960, as Help's item). */
+    openLicences(): Promise<void>
   }
   /** The native application menu's items for this window. */
   readonly menu: {

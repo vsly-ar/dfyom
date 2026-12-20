@@ -129,6 +129,47 @@ describe('menu actions', () => {
     expect(focus).toHaveBeenCalledOnce()
   })
 
+  it('About DFYOM: Help on every platform and the macOS app menu, one dialog (DF960)', () => {
+    type Item = { label?: string; role?: string; submenu?: unknown; click?: () => void }
+    const send = vi.fn()
+    const focus = vi.fn()
+    const openAbout = vi.fn()
+    const win = {
+      isDestroyed: () => false,
+      isVisible: () => true,
+      isFocused: () => false,
+      focus,
+      webContents: { send },
+    } as never
+    let target: never | undefined = win
+    const abouts = (platform: NodeJS.Platform, role: string) => {
+      const menu = (
+        menuTemplate(platform, false, {
+          noWindow: vi.fn(),
+          openLibrary: vi.fn(),
+          openAbout,
+          target: () => target,
+        }) as Item[]
+      ).find((m) => m.role === role)
+      return ((menu?.submenu ?? []) as Item[]).filter((i) => i.label === 'About DFYOM')
+    }
+    const items = [
+      ...abouts('linux', 'help'),
+      ...abouts('win32', 'help'),
+      ...abouts('darwin', 'help'),
+      ...abouts('darwin', 'appMenu'),
+    ]
+    expect(items).toHaveLength(4)
+    for (const i of items) i.click?.()
+    expect(send.mock.calls).toEqual(items.map(() => ['dfyom:menu.action', 'help.about']))
+    expect(focus).toHaveBeenCalledTimes(4)
+    expect(openAbout).not.toHaveBeenCalled()
+    // no project window: the system's panel
+    target = undefined
+    items[0]?.click?.()
+    expect(openAbout).toHaveBeenCalledOnce()
+  })
+
   it('Settings… (Ctrl/Cmd+,): the macOS app menu, else File; it sends app.settings', () => {
     type Item = {
       label?: string
