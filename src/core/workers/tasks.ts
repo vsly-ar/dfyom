@@ -907,6 +907,8 @@ export const toolpathTrimTask: WorkerTask<ToolpathTrimTaskInput, Toolpath> = {
           acceleration: V3,
           junctionDeviation: z.number(),
           arcTolerance: z.number(),
+          blocks: z.number().int().exactOptional(),
+          rxBytes: z.number().int().exactOptional(),
         })
         .exactOptional(),
     }),

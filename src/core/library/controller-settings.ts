@@ -6,6 +6,8 @@
  * Doc: docs/architecture/library.md#controller-settings-snapshot-df231
  */
 import { z } from 'zod'
+import { Some, type Option } from '../../shared/result'
+import { PLANNER_BLOCKS_MAX, PLANNER_BLOCKS_MIN, RX_BUFFER_MAX, RX_BUFFER_MIN } from './machine.dto'
 
 /** `$I`'s `[OPT:]` as the run host reports it (protocol.ts `BuildOptionsSchema`). */
 const BuildSchema = z.object({
@@ -63,6 +65,28 @@ export function sameControllerSettings(a: Content, b: Content): boolean {
     a.label === b.label &&
     sameBuild(a.build, b.build)
   )
+}
+
+/**
+ * DF1051: the machine values a snapshot's `[OPT:]` build gives: the planner blocks when within
+ * `[2, 1000]`, the RX size as the sender fills it (`sender.ts` `rxBufferBytes`: from 80 to 1024);
+ * a value not reported is absent (the machine keeps what it has).
+ * Doc: docs/architecture/library.md#controller-build-df1051
+ */
+export function buildValues(build: ControllerSettingsDTO['build']): {
+  plannerBlocks?: Option<number>
+  rxBufferBytes?: Option<number>
+} {
+  const blocks = build?.blocks
+  const rx = build?.rx
+  return {
+    ...(blocks !== undefined && blocks >= PLANNER_BLOCKS_MIN && blocks <= PLANNER_BLOCKS_MAX
+      ? { plannerBlocks: Some(blocks) }
+      : {}),
+    ...(rx === undefined
+      ? {}
+      : { rxBufferBytes: Some(Math.min(RX_BUFFER_MAX, Math.max(RX_BUFFER_MIN, rx))) }),
+  }
 }
 
 /** A parsed `$$` (`Map<n, value>`, `parseSettingsText`) as the snapshot's record. */

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parseWith } from '../../shared/parse'
+import { Some } from '../../shared/result'
 import { expectErrCode, expectOk } from '../../shared/testing/result'
 import { feed, len, machineValues, num, rpm, watt } from './library.fixture'
 import { HOLDER_PRESETS, holderEdited, presetHolderDTO } from './holder'
@@ -121,6 +122,17 @@ describe('Machine', () => {
     const spindle = { control: 'gcode', maxSpeed: rpm('24000'), power: watt('0') }
     expect(issues({ ...machineValues(), spindle })).toEqual([['spindle.power', 'positive']])
     expectErrCode(load({ ...machineValues(), rigidity: 'granite' }), 'input.malformed')
+  })
+
+  it("DF1051: round-trips [OPT:]'s planner blocks and RX size; the schema and model bound them", () => {
+    const full = { ...machineValues(), plannerBlocks: 35, rxBufferBytes: 254 }
+    const m = expectOk(load(full))
+    expect([m.plannerBlocks.unwrap(), m.rxBufferBytes.unwrap()]).toEqual([35, 254])
+    expect(m.toDTO()).toEqual(full)
+    expectErrCode(load({ ...machineValues(), plannerBlocks: 1 }), 'input.malformed')
+    expectErrCode(load({ ...machineValues(), rxBufferBytes: 2048 }), 'input.malformed')
+    const bad = expectErrCode(m.with({ plannerBlocks: Some(2.5) }), 'model.invariant')
+    expect(bad.issues[0]).toMatchObject({ path: ['plannerBlocks'], rule: 'range' })
   })
 
   it('round-trips the touch plate thickness; it must be > 0 (M4)', () => {

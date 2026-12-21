@@ -1325,7 +1325,7 @@ export class MachineClient implements MachineService {
     program: SenderProgram,
     about: JobAbout | FileJobAbout | undefined,
   ): Pick<Job, 'timer' | 'makeOps' | 'streamingSeconds'> {
-    const timing = timingOf(this.conn?.settings)
+    const timing = timingOf(this.conn?.settings, this.controllerBuild?.options)
     const h = this.hostStatus
     const frame = h === undefined ? {} : { frame: { mpos: h.mpos, workZero: h.workZero } }
     return {
