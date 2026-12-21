@@ -208,11 +208,10 @@ describe('a flat pocket open at the stock edge (SE-d)', () => {
     expect(now.tp).toEqual(old.tp)
   }, 120_000)
 
+  // open into the waste at a part frame: SE-e (`open-waste.test.ts`)
   it.each([
     ['closed', 'offset', CLOSED, undefined],
     ['closed', 'adaptive', CLOSED, undefined],
-    ['open into the waste at a part frame (SE-e)', 'offset', PF7, ['20', '10']],
-    ['open into the waste at a part frame (SE-e)', 'adaptive', PF7, ['20', '10']],
   ] as const)(
     '%s (%s): byte-equal to before',
     async (_name, clearing, shape, frame) => {

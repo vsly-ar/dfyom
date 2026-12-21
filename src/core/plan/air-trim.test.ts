@@ -447,7 +447,9 @@ describe('air-cut trimming (SM-13)', () => {
   }, 120_000)
 
   it('DF419: a changed truth trims again from the cached generation; a stale link is flagged', async () => {
-    const b = await twoPockets()
+    // a screw in a corner, away from both pockets: workholding modelled, so the wide pocket is not
+    // entered from the narrow one (SE-e's `beside`, whose toolpath follows the truth itself)
+    const b = await twoPockets(true, [{ kind: 'screw', center: ['5', '5'], top: '0' }])
     const s = b.s!
     const inputs = () => expectOk(planOperationInputs(b.doc(), b.planId))
     await b.generate()

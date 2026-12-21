@@ -63,8 +63,12 @@ export function opts(input: RegionPocketInput): boolean {
   )
 }
 
-/** DF995: whether an input crosses an earlier cut, which the truth has to confirm. */
-const crosses = (input: RegionPocketInput): boolean => input.operation.across !== undefined
+/**
+ * DF995: whether an input crosses an earlier cut, which the truth has to confirm; SE-e: or enters
+ * its rest from one beside it (`beside`).
+ */
+const crosses = (input: RegionPocketInput): boolean =>
+  input.operation.across !== undefined || input.operation.beside !== undefined
 
 const reads = (input: RegionPocketInput): boolean => opts(input) || crosses(input)
 
@@ -119,8 +123,9 @@ function seedSingle(
     if (crosses(input)) {
       const cleared = crossable(input, o.port, field)
       if (cleared.isErr()) return Err(cleared.unwrapErr())
-      const across = { claim: input.operation.across!.claim, cleared: cleared.unwrap() }
-      inputs.push({ ...input, operation: { ...input.operation, across } })
+      const key = input.operation.across !== undefined ? 'across' : 'beside'
+      const cut = { claim: input.operation[key]!.claim, cleared: cleared.unwrap() }
+      inputs.push({ ...input, operation: { ...input.operation, [key]: cut } })
       continue
     }
     if (!opts(input)) {
@@ -249,7 +254,8 @@ function crossable(
   field: HeightField | undefined,
 ): AppResult<Region> {
   const op = input.operation
-  const claim = op.across!.claim
+  if (op.across === undefined) return besideCleared(input, port, field)
+  const claim = op.across.claim
   const depth = op.depth - op.onZ
   const box = chainBounds(claim.pieces.flatMap((p) => p.outer.elements))
   if (field === undefined || box === undefined) return Ok({ pieces: [] })
@@ -260,6 +266,32 @@ function crossable(
           r.pieces.length === 0 ? Ok(r) : port.intersect(r, claim),
         ),
   )
+}
+
+/**
+ * SE-e: what the truth holds cleared down to the operation's floor round a rest beside an earlier
+ * cut (`beside`): its contours (a cell short; past the stock's edge, air) over the box of the
+ * region and the claim grown by 2 R + the allowance + 1 mm, where a way in from it can start;
+ * nothing without a cut.
+ * Doc: docs/plans/proposal-side-entry.md#se-e-implementation-notes
+ */
+function besideCleared(
+  input: RegionPocketInput,
+  port: Region2dPort,
+  field: HeightField | undefined,
+): AppResult<Region> {
+  const op = input.operation
+  const depth = op.depth - op.onZ
+  const box = chainBounds(
+    [...op.region.pieces, ...op.beside!.claim.pieces].flatMap((p) => p.outer.elements),
+  )
+  if (field === undefined || box === undefined) return Ok({ pieces: [] })
+  const g = input.tool.diameter + input.strategy.finishAllowance + 1
+  const grown = {
+    min: [box.min[0] - g, box.min[1] - g] as Vec2,
+    max: [box.max[0] + g, box.max[1] + g] as Vec2,
+  }
+  return windowRegion(port, field, depth, windowOf(field, grown)).map(quantise)
 }
 
 /** The claim a rest pass makes (`restAfter`): the region and the depth it is cleared to. */
