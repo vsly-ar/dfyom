@@ -176,6 +176,15 @@ export interface RegionPocketOperation {
    */
   readonly across?: AcrossCut | undefined
   /**
+   * SE-e: the rest of a partly cleared pocket in one piece beside what an earlier cut cleared
+   * down to this input's floor (`claim`, the bands' partial cover; `cleared`, what the stock
+   * before the operation confirms of it, read as `across`): each leaf is entered from there, fed
+   * down in the cleared column, then along a straight at the level. Absent, or nothing confirmed:
+   * as before.
+   * Doc: docs/plans/proposal-side-entry.md#se-e-implementation-notes
+   */
+  readonly beside?: AcrossCut | undefined
+  /**
    * SE-c: a sloped floor's level open at the stock's edge (with `roughing`): cleared by side
    * passes from there (`side-clearing.ts`); a piece they cannot cut whole is cleared as this
    * input says without it. Absent: as before.
@@ -728,13 +737,15 @@ function cutRegionPocket(
       }
       seededPlans.push(plans)
     }
-    // a piece adaptive cannot cut: the whole pass is the open pocket's offset rings, as before
+    // a piece adaptive cannot cut: the whole pass is the open pocket's offset rings, as before;
+    // SE-e: entered from the pad in the waste (`fromEdge` with a part frame)
     if (fallbacks.length > 0) {
       const { seed: _seed, entryFrom: _from, ...plain } = op
+      const keep = op.fromEdge === true && !sameRect(from.frame, from.stock)
       const off = generateRegionPocket(
         {
           ...input,
-          operation: plain,
+          operation: keep ? { ...plain, entryFrom: from } : plain,
           cutting: cutting.adaptive === undefined ? cutting : offsetCutting(cutting),
           strategy: withoutClearing(st),
         },
@@ -1011,15 +1022,67 @@ function cutRegionPocket(
   // SE-d (DF932): per leaf, the way in from past the stock's edge (`fromEdge`), found once
   const edges = new Map<RingNode, EdgeEntry | undefined>()
   let edgeRoom: { region: Region; rings: Seg[][] } | undefined
+  // SE-e (DF1066): open into the waste at a part frame: each root's pad (PF7's `openPad`) and the
+  // room a straight from its line may run in (the region and the pad's slot, past the stock's edge)
+  const wasteFrame =
+    op.entryFrom !== undefined && !sameRect(op.entryFrom.frame, op.entryFrom.stock)
+      ? op.entryFrom
+      : undefined
+  let rootOf: Map<RingNode, RingNode> | undefined
+  let besideRoom: BesideRoom | undefined
+  const pads = new Map<RingNode, WastePad | undefined>()
+  const padOf = (root: RingNode): WastePad | undefined => {
+    if (pads.has(root)) return pads.get(root)
+    const got = openPad(
+      { pieces: [root.piece] },
+      { ...wasteFrame!, radius: R, allowance: a, climb: !cw, plunge: !allowed.includes('ramp') },
+    )
+    const room =
+      got === undefined
+        ? undefined
+        : padRegion(port, got.pad)
+            .map((slot): WastePad['room'] | undefined =>
+              edgeRoomOf(port, op.region, input.stock, R + a, slot),
+            )
+            .unwrapOr(undefined)
+    const pad = got === undefined || room === undefined ? undefined : { entry: got.entry, room }
+    pads.set(root, pad)
+    return pad
+  }
   const edgeOf = (n: RingNode): EdgeEntry | undefined => {
-    if (op.fromEdge !== true || st.clearing === 'adaptive') return undefined
+    const beside = op.beside?.cleared !== undefined && op.beside.cleared.pieces.length > 0
+    if ((op.fromEdge !== true && !beside) || st.clearing === 'adaptive') return undefined
     if (edges.has(n)) return edges.get(n)
-    edgeRoom ??= edgeRoomOf(port, op.region, input.stock, R + a)
-    const got = edgeEntry(port, edgeRoom, rings(n), input.stock, R, PAD_SHARE * tool.diameter + a)
+    let got: EdgeEntry | undefined
+    if (wasteFrame !== undefined) {
+      if (rootOf === undefined) {
+        rootOf = new Map()
+        for (const root of fullTree) for (const m of walkTree([root])) rootOf.set(m, root)
+      }
+      const root = rootOf.get(n)
+      const pad = root === undefined ? undefined : padOf(root)
+      // only where the pad lies past the stock's edge: a ramp in the waste is in the metal too,
+      // and took longer than the leaf's own entry (SE-e notes)
+      got =
+        pad === undefined || !pad.entry.outside
+          ? undefined
+          : edgeEntry(port, pad.room, rings(n), input.stock, R, PAD_SHARE * tool.diameter + a)
+    } else if (op.fromEdge === true) {
+      edgeRoom ??= edgeRoomOf(port, op.region, input.stock, R + a)
+      got = edgeEntry(port, edgeRoom, rings(n), input.stock, R, PAD_SHARE * tool.diameter + a)
+    } else {
+      besideRoom ??= besideRoomOf(port, op.region, op.beside!.cleared!, R + a)
+      got = besideRoom === undefined ? undefined : clearedEntry(port, besideRoom, rings(n))
+    }
     edges.set(n, got)
     return got
   }
-
+  // SE-d, SE-e: the way back to a leaf's entry at the level above is cleared: at the machine's
+  // X/Y maximum, as AC2's stay-down links (never slower than the cutting feed)
+  const edgeLinkFeed =
+    input.maxFeedRate === undefined
+      ? feed
+      : Math.max(feed, Math.min(input.maxFeedRate[0], input.maxFeedRate[1]))
   /** Enter a leaf at level z from `top`; returns the loop index and the started ring. */
   const enter = (n: RingNode, z: number, top: number): { loop: number; ring: Seg[] } => {
     const leaf = leaves.get(n)!
@@ -1027,7 +1090,17 @@ function cutRegionPocket(
     // SE-d (DF932): from past the stock's edge, fed down in the air, along a straight at the level
     const edge = edgeOf(n)
     if (edge !== undefined) {
-      approach(edge.pad)
+      // SE-d (DF932), SE-e (DF1066): fed down at `pad` (in the air past the stock's edge, or in
+      // what an earlier cut cleared), then the straight at the level into the leaf's ring. From
+      // the level above, the tool comes back to the pad at that level's height, by the leaf's
+      // ring point and the straight (both cut there), at the link feed, not over the retract plane
+      const pos = b.position
+      const here: Vec2 | undefined = pos === undefined ? undefined : [pos[0], pos[1]]
+      if (here !== undefined && stayDownLevel && onLevel() && stayClear(here, edge.to)) {
+        liftToTop()
+        b.line(at(edge.to, top), edgeLinkFeed, 'link')
+        b.line(at(edge.pad, top), edgeLinkFeed, 'link')
+      } else approach(edge.pad)
       b.line(at(edge.pad, z), cutting.plungeRate, 'plunge')
       b.line(at(edge.to, z), feed, 'cut')
       return { loop: edge.loop, ring: ringFrom(all[edge.loop]!, edge.index, edge.u) }
@@ -2481,6 +2554,7 @@ function edgeRoomOf(
   region: Region,
   stock: { readonly length: number; readonly width: number },
   inset: number,
+  slot?: Region,
 ): { region: Region; rings: Seg[][] } {
   const face = faceRectangle(stock)
   const big = faceRectangle({
@@ -2491,6 +2565,7 @@ function edgeRoomOf(
   const room = port
     .difference(big, face)
     .andThen((air) => port.union(air, region))
+    .andThen((free) => (slot === undefined ? Ok(free) : port.union(free, slot)))
     .andThen((free) => port.offset(free, inset))
     .unwrapOr({ pieces: [] })
   return { region: room, rings: regionLoops(room).map((l) => loopRing(l)) }
@@ -2532,4 +2607,94 @@ function edgeEntry(
   if (best === undefined) return undefined
   const { d: _d, ...entry } = best
   return entry
+}
+
+/** SE-e: a root's pad in the waste and the room a straight from its line may run in. */
+interface WastePad {
+  readonly entry: OpenEntry
+  readonly room: { region: Region; rings: Seg[][] }
+}
+
+const sameRect = (
+  r: { readonly length: number; readonly width: number; readonly at?: Vec2 | undefined },
+  s: { readonly length: number; readonly width: number; readonly at?: Vec2 | undefined },
+): boolean =>
+  Math.abs(r.length - s.length) <= 1e-9 &&
+  Math.abs(r.width - s.width) <= 1e-9 &&
+  Math.abs((r.at?.[0] ?? 0) - (s.at?.[0] ?? 0)) <= 1e-9 &&
+  Math.abs((r.at?.[1] ?? 0) - (s.at?.[1] ?? 0)) <= 1e-9
+
+/** SE-e: where a leaf beside an earlier cut may be entered from, and the straight may run. */
+interface BesideRoom {
+  /** Tool centres whose disc, the allowance round it, lies in what the earlier cut cleared. */
+  readonly down: Region
+  readonly downRings: Seg[][]
+  /** Tool centres whose disc, the allowance round it, lies in the region or that cleared area. */
+  readonly room: { region: Region; rings: Seg[][] }
+}
+
+/** SE-e: the room of a rest beside an earlier cut (`inset`: R + the allowance); undefined: none. */
+function besideRoomOf(
+  port: Region2dPort,
+  region: Region,
+  cleared: Region,
+  inset: number,
+): BesideRoom | undefined {
+  const none: Region = { pieces: [] }
+  const down = port.offset(cleared, inset).unwrapOr(none)
+  if (down.pieces.length === 0) return undefined
+  const room = port
+    .union(region, cleared)
+    .andThen((u) => port.offset(u, inset))
+    .unwrapOr(none)
+  if (room.pieces.length === 0) return undefined
+  return {
+    down,
+    downRings: regionLoops(down).map((l) => loopRing(l)),
+    room: { region: room, rings: regionLoops(room).map((l) => loopRing(l)) },
+  }
+}
+
+/** How far inside the cleared area's tool-centre region the descent point lies (mm). */
+const DOWN_INSIDE = 0.01
+
+/**
+ * SE-e: a leaf's way in from an earlier cut beside it: for each point of `rings` (their pieces'
+ * ends and middles), the nearest tool position in the cleared area (`down`, a hair inside it);
+ * the shortest straight from there that lies in the room. Undefined where none does.
+ */
+function clearedEntry(
+  port: Region2dPort,
+  room: BesideRoom,
+  rings: readonly Seg[][],
+): EdgeEntry | undefined {
+  let best: (EdgeEntry & { d: number }) | undefined
+  for (const [loop, ring] of rings.entries())
+    for (const [index, sg] of ring.entries())
+      for (const v of [0, 0.5]) {
+        const to = segPoint(sg, v)
+        const near = room.downRings
+          .map((r) => ringClosest(r, to))
+          .filter((x) => x !== undefined)
+          .sort((x, y) => x!.distance - y!.distance)[0]
+        if (near === undefined) continue
+        let p: Vec2 = near.point
+        if (!port.contains(room.down, to)) {
+          // a hair inside: towards the ring's point is outward, so step away from it
+          const L = Math.hypot(to[0] - p[0], to[1] - p[1])
+          if (L > 1e-9)
+            p = [
+              p[0] - ((to[0] - p[0]) / L) * DOWN_INSIDE,
+              p[1] - ((to[1] - p[1]) / L) * DOWN_INSIDE,
+            ]
+          if (!port.contains(room.down, p)) continue
+        } else p = to
+        const d = Math.hypot(p[0] - to[0], p[1] - to[1])
+        if (best !== undefined && d >= best.d) continue
+        if (d > 1e-9 && !linkInside(port, room.room.region, room.room.rings, p, to)) continue
+        best = { pad: p, to, loop, index, u: v, d }
+      }
+  if (best === undefined) return undefined
+  const { d: _d, ...got } = best
+  return got
 }

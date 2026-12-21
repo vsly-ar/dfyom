@@ -300,6 +300,25 @@ function pocketOf(
             // part without a frame, or the waste not usable), entered from outside the stock
             // (the frame is the stock face: its pad lies in the air). A rest machining pass
             // there keeps the rings
+            const entryFrom = {
+              frame: opened.waste ? opened.face : { length: stock.length, width: stock.width },
+              stock: { length: stock.length, width: stock.width },
+              // its pad keeps out of the other parts' frames (DF917)
+              ...(ctx.waste !== undefined && ctx.waste.others.length > 0
+                ? { others: ctx.waste.others }
+                : {}),
+            }
+            // SE-e (DF1066): rings of a pocket open into the waste at its frame enter each leaf
+            // from PF7's pad there (its adaptive one's fallback rings too)
+            const fromWaste =
+              partial === undefined &&
+              open &&
+              opened.waste &&
+              rest.restAfter === undefined &&
+              slots === undefined &&
+              edgeEntryFits(ctx, whole, op.plane !== undefined)
+                ? { fromEdge: true as const }
+                : {}
             if (
               partial === undefined &&
               adaptive &&
@@ -314,23 +333,34 @@ function pocketOf(
                     ...base,
                     ...material,
                     cutting: c,
-                    operation: {
-                      ...whole,
-                      entryFrom: {
-                        frame: opened.waste
-                          ? opened.face
-                          : { length: stock.length, width: stock.width },
-                        stock: { length: stock.length, width: stock.width },
-                        // its pad keeps out of the other parts' frames (DF917)
-                        ...(ctx.waste !== undefined && ctx.waste.others.length > 0
-                          ? { others: ctx.waste.others }
-                          : {}),
-                      },
-                    },
+                    operation: { ...whole, entryFrom, ...fromWaste },
                     strategy: closed,
                   },
                 ],
               }
+            if ('fromEdge' in fromWaste)
+              return {
+                kind: 'regionPocket',
+                ...turned,
+                inputs: [
+                  {
+                    ...base,
+                    ...material,
+                    cutting: c,
+                    operation: { ...whole, entryFrom, ...fromWaste },
+                    strategy,
+                  },
+                ],
+              }
+            // SE-e: the rest beside the earlier cut is entered from it, where the stock before
+            // the operation confirms it cleared (read as DF995's `across`)
+            const besideCut =
+              partial !== undefined &&
+              partial.asCut !== true &&
+              rest.restAfter === undefined &&
+              edgeEntryFits(ctx, placed, op.plane !== undefined)
+                ? { beside: { claim: partial.region } }
+                : {}
             if (
               partial === undefined ||
               uncovered === undefined ||
@@ -347,7 +377,15 @@ function pocketOf(
               return {
                 kind: 'regionPocket',
                 ...turned,
-                inputs: [{ ...base, ...material, cutting: c, operation: whole, strategy }],
+                inputs: [
+                  {
+                    ...base,
+                    ...material,
+                    cutting: c,
+                    operation: { ...whole, ...besideCut },
+                    strategy,
+                  },
+                ],
               }
             // DF246: below a recut's as-cut level the entries rapid down to it (its column is
             // air: the as-cut removal over the covered part, the upper input over the rest)
@@ -397,10 +435,12 @@ function pocketOf(
                 onZ: placed.onZ,
                 depth: placed.onZ - partial.level,
                 ...rest,
-                ...(rest.restAfter === undefined &&
-                inPieces(region2d, uncovered, [R, R + w.finishAllowance])
-                  ? { across: { claim: partial.region } }
-                  : {}),
+                ...(rest.restAfter !== undefined
+                  ? {}
+                  : inPieces(region2d, uncovered, [R, R + w.finishAllowance])
+                    ? { across: { claim: partial.region } }
+                    : // SE-e: one piece beside the earlier cut: entered from it
+                      besideCut),
               },
               strategy,
             }
@@ -511,19 +551,9 @@ function sideEntry(
     readonly plane: boolean
   },
 ): AppResult<RegionPocketInput[] | undefined> {
-  const { tool, stock, input, base } = ctx
+  const { tool, stock, base } = ctx
   const { operation, strategy, cutting } = o
-  if (
-    tool.type !== 'flatEndMill' ||
-    tool.cornerRadius > 0 ||
-    o.plane ||
-    input.setup.tilt !== undefined ||
-    input.tiled === true ||
-    input.keepOut !== undefined ||
-    operation.onZ - operation.depth < -stock.thickness + 1e-9 ||
-    region.pieces.length === 0
-  )
-    return Ok(undefined)
+  if (!edgeEntryFits(ctx, operation, o.plane) || region.pieces.length === 0) return Ok(undefined)
   const one = { ...base, ...o.material, cutting } as const
   if (strategy.clearing !== 'adaptive')
     return Ok([{ ...one, operation: { ...operation, fromEdge: true as const }, strategy }])
@@ -569,4 +599,26 @@ function sideEntry(
       strategy: offsetOnly(strategy),
     },
   ])
+}
+
+/**
+ * SE-d, SE-e: whether a pocket may be entered from past an open side: a flat end mill on an axis
+ * face that is neither tilted nor tiled, without workholding modelled (a clamp may stand where
+ * the entry comes down), and a floor within the stock (what it lies on is not known).
+ */
+function edgeEntryFits(
+  ctx: RequestContext,
+  operation: { readonly onZ: number; readonly depth: number },
+  plane: boolean,
+): boolean {
+  const { tool, stock, input } = ctx
+  return (
+    tool.type === 'flatEndMill' &&
+    tool.cornerRadius <= 0 &&
+    !plane &&
+    input.setup.tilt === undefined &&
+    input.tiled !== true &&
+    input.keepOut === undefined &&
+    operation.onZ - operation.depth >= -stock.thickness + 1e-9
+  )
 }

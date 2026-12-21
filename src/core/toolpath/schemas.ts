@@ -368,6 +368,8 @@ export const RegionPocketInputSchema: z.ZodType<RegionPocketInput> = z.object({
     finishKeepTop: z.number().optional(),
     // DF995: the earlier cut between the pieces of a partly cleared pocket's rest
     across: z.object({ claim: RegionSchema, cleared: RegionSchema.optional() }).optional(),
+    // SE-e: the earlier cut beside a partly cleared pocket's rest (its leaves entered from it)
+    beside: z.object({ claim: RegionSchema, cleared: RegionSchema.optional() }).optional(),
     // SE-c: a sloped level cleared by side passes from the stock's edge
     side: z
       .object({
@@ -375,10 +377,14 @@ export const RegionPocketInputSchema: z.ZodType<RegionPocketInput> = z.object({
         present: RegionSchema.optional(),
         blocked: RegionSchema.optional(),
         last: z.literal(true).optional(),
+        // SE-d: no side pass cut: generated whole, the walls' input left out
+        alone: z.literal(true).optional(),
       })
       .optional(),
     // SE-c: the walls' ring after side passes
     afterSide: z.literal(true).optional(),
+    // SE-d, SE-e: rings entered from past the stock's edge (or the part frame's pad)
+    fromEdge: z.literal(true).optional(),
   }),
   strategy: PocketStrategySchema,
 })

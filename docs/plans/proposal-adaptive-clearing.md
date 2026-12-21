@@ -606,13 +606,79 @@ Reading (against the slice's targets):
     - the reversal stop at each turnaround (a 180° junction);
     - the junction stops where a pass meets the links that remain;
     - short blocks on the tight turns of passes in small pockets.
-  - These need moves that keep the tool moving through the junctions. Tried without gain (above), so not met; a proposal, not built: a looped turnaround (a small loop in cleared ground instead of the reversal).
+  - These need moves that keep the tool moving through the junctions. Tried without gain (above), so not met. A looped turnaround (a small loop in cleared ground instead of the reversal) was measured in DF1042 and not built: it cannot beat the stop ([Looped turnaround](#looped-turnaround-df1042)).
   - The planner model is an assumption (200 mm/s², `$11` 0.01). The ratio falls with the machine's real acceleration.
 - **Generation ≤ 5 s per operation:** the most is 4.18 s (100×60 at 50 %, both ways, a single perf worker).
 - **Proofs:**
   - Passes p99 / max as before (max ≤ limit + 4°).
   - Leftover 0, no gouge, no rapid in material, links in air (link max ≤ 18°: the last link sample touching the next cut, as in AC2).
 - **10 mm neck at 50 %:** one way falls back to offset there, both ways does not (the returns clear the neck's waist that the loop failed on). It is faster on the machining estimate (478 against 747 s), but its planner time is higher (816 against offset's 771 s).
+
+### Looped turnaround (DF1042)
+
+Measured 2026-12-20 and **not built**: on the AC3t program the best loop saves 1.4 %, under the 3 % the row asked for. The proposal, open since the [AC4b notes](#ac4b-implementation-notes) and [F6 of the toolpath review](../research/2026-12-20-toolpath-engine-review.md#f6-keep-moving-through-linkcut-junctions-and-reversals-in-adaptive), was a small loop in cleared ground at each pass end, so the tool keeps moving into the next pass.
+
+- **Harness:** [`adaptive-turnaround.perf.ts`](../../src/core/toolpath/adaptive-turnaround.perf.ts). It uses GRBL's planner model (`PlannerTimer`) with the user's controller: `$120–$122` 150/150/100 mm/s², `$110–$112` 3000/3000/1000 mm/min, `$11` 0.01, `$12` 0.002, 35 planner blocks ([time model note](../research/2026-12-20-time-model-vs-real-run.md)). The AC4b perf table's roughings run one way and both ways, plus the four pockets of the AC3t program as exported ([`ac3t-test-cut.nc`](../guides/assets/ac3t-test-cut.nc)). Each case is timed as generated and with its junctions changed:
+  - _reversals free_ and _every junction free_: the planner's junction limit is lifted at each reversal (deflection > 150°), or at every junction between fed moves. This is a planner hack, not a program, and it gives the upper bound of anything that keeps the tool moving there;
+  - _Ω loop_: each reversal is replaced by a real loop (G2/G3: right r, left 300°, right r, back at the reversal point with the heading reversed), with r swept over 0.01–1.6 mm. Clearance, engagement and what the loop would cut are ignored, so this bounds what a build could give;
+  - _fillet_: each sharp junction (60–150°) between two lines is rounded by a tangent arc of radius ≤ r, ignoring clearance and the corner the arc leaves. This bounds the smoothing of the link/cut junctions.
+- **Why a loop cannot win:**
+  - A reversal at feed v needs a velocity change of 2v. At the rated acceleration a that takes 2v/a whatever the path, and stopping on the spot already does it in that time; the stop costs v/a against constant feed. A loop spends the same velocity change on a path that cuts nothing. For a pure reversal the stop is the fastest way round.
+  - The loop only gains in GRBL's model, where junction deviation runs `$12` chords of radius r at about √(5·a·r) (`$11` ÷ `$12` = 5). That is about 5 × the rated centripetal acceleration, so the smallest loop wins the sweep: r 0.02 mm, 0.15 mm long, which at 3 decimals is not a real arc. With r 0.4 mm (a loop 2.9 mm long) every case is slower: +0.0 to +7.8 %.
+- **Where one way's time goes:**
+  - One way, the default, has almost no reversals: 0–12 per roughing. Its 1.1–3.3 × planner ÷ machining lies at the stay-down links' ends: the turn of 90–180° into and out of a link, and the link's lift (`LINK_LIFT`). Freeing every junction between fed moves saves 8–60 %; freeing only the flat ones saves at most 6 %.
+  - The links are fed at 3000 mm/min, but at 150 mm/s² a 10 mm link from rest to rest peaks at about 2300 mm/min.
+  - What can be had at those junctions is little: the fillet bound is ≤ 1.9 %, and the CSC links of AC4b were longer or not free.
+- **Both ways:**
+  - Freeing the reversals would save 4–37 % where both ways reverses (the 4 mm neck hardly does), and 7.1 % on the AC3t program's both-ways pocket. The loop takes 0.6–4.5 % of that on the perf table, and only with the 0.02 mm loop above; on the AC3t program it takes 1.4 %.
+  - The lever stays the one AC4b found: fewer links and reversals per mm cut. On the AC3t program, the both-ways pocket runs 1.11 × its machining time, against 1.36 × one way at the same load (ACQ12).
+
+| Case                                    | machining s | planner s (÷ machining) | reversals | reversals free | every junction free | Ω loop, best r | Ω loop, r 0.4 | fillet, best r |
+| --------------------------------------- | ----------- | ----------------------- | --------- | -------------- | ------------------- | -------------- | ------------- | -------------- |
+| 40×30×8 r4 (the user’s) 50 % one way    | 527         | 821 (1.56)              | 10        | 0.0 %          | −33.2 %             | 0.0 % (0.01)   | 0.2 %         | −0.2 % (0.2)   |
+| 40×30×8 r4 (the user’s) 50 % both ways  | 451         | 654 (1.45)              | 815       | −25.2 %        | −28.4 %             | −2.8 % (0.02)  | 3.6 %         | 0.0 % (0.2)    |
+| 40×30×8 r4 (the user’s) 100 % one way   | 223         | 311 (1.39)              | 0         | –              | −25.6 %             | –              | –             | −0.1 % (0.2)   |
+| 40×30×8 r4 (the user’s) 100 % both ways | 198         | 262 (1.32)              | 240       | −15.8 %        | −21.8 %             | −1.9 % (0.02)  | 3.5 %         | 0.0 % (0.01)   |
+| 100×60×6 r4 50 % one way                | 2115        | 2619 (1.24)             | 4         | 0.0 %          | −18.1 %             | 0.0 % (0.01)   | 0.0 %         | −0.1 % (0.2)   |
+| 100×60×6 r4 50 % both ways              | 1792        | 2161 (1.21)             | 1356      | −14.3 %        | −16.0 %             | −1.5 % (0.02)  | 1.2 %         | 0.0 % (0.2)    |
+| 100×60×6 r4 100 % one way               | 1074        | 1361 (1.27)             | 6         | 0.0 %          | −20.0 %             | 0.0 % (0.01)   | 0.1 %         | 0.0 % (0.2)    |
+| 100×60×6 r4 100 % both ways             | 955         | 1194 (1.25)             | 513       | −8.0 %         | −19.3 %             | −1.0 % (0.02)  | 1.4 %         | 0.0 % (0.1)    |
+| 80×60×6 r4 + Ø20 island 50 % one way    | 1847        | 2805 (1.52)             | 8         | 0.0 %          | −31.4 %             | 0.0 % (0.01)   | 0.0 %         | −0.1 % (0.2)   |
+| 80×60×6 r4 + Ø20 island 50 % both ways  | 1522        | 2205 (1.45)             | 2380      | −23.3 %        | −28.0 %             | −2.5 % (0.02)  | 2.1 %         | 0.0 % (0.01)   |
+| 80×60×6 r4 + Ø20 island 100 % one way   | 905         | 1258 (1.39)             | 0         | –              | −25.9 %             | –              | –             | 0.0 % (0.1)    |
+| 80×60×6 r4 + Ø20 island 100 % both ways | 765         | 1029 (1.34)             | 1020      | −18.3 %        | −24.1 %             | −2.2 % (0.02)  | 2.5 %         | 0.0 % (0.2)    |
+| S4 pocket, 2 islands ×4 50 % one way    | 2666        | 4082 (1.53)             | 0         | –              | −32.0 %             | –              | –             | −0.1 % (0.2)   |
+| S4 pocket, 2 islands ×4 50 % both ways  | 2133        | 3061 (1.43)             | 3174      | −23.5 %        | −27.9 %             | −2.5 % (0.02)  | 1.1 %         | 0.0 % (0.1)    |
+| S4 pocket, 2 islands ×4 100 % one way   | 1137        | 1596 (1.40)             | 4         | 0.0 %          | −26.4 %             | 0.0 % (0.02)   | 0.0 %         | 0.0 % (0.2)    |
+| S4 pocket, 2 islands ×4 100 % both ways | 933         | 1240 (1.33)             | 1140      | −17.7 %        | −23.4 %             | −1.9 % (0.02)  | 3.0 %         | 0.0 % (0.2)    |
+| S4 neck 4 mm ×4 50 % one way            | 285         | 326 (1.14)              | 0         | –              | −10.4 %             | –              | –             | −0.1 % (0.2)   |
+| S4 neck 4 mm ×4 50 % both ways          | 285         | 325 (1.14)              | 6         | −0.2 %         | −10.1 %             | 0.0 % (0.02)   | 0.1 %         | −0.1 % (0.2)   |
+| S4 neck 4 mm ×4 100 % one way           | 142         | 160 (1.12)              | 2         | −0.1 %         | −8.1 %              | 0.0 % (0.01)   | 0.2 %         | 0.0 % (0.05)   |
+| S4 neck 4 mm ×4 100 % both ways         | 142         | 160 (1.12)              | 2         | −0.1 %         | −8.1 %              | 0.0 % (0.01)   | 0.2 %         | 0.0 % (0.05)   |
+| S4 neck 10 mm ×4 50 % one way           | 608         | 1995 (3.28)             | 6         | 0.0 %          | −60.2 %             | 0.0 % (0.01)   | 0.0 %         | −1.9 % (0.2)   |
+| S4 neck 10 mm ×4 50 % both ways         | 461         | 879 (1.91)              | 1518      | −28.0 %        | −39.8 %             | −3.8 % (0.02)  | 4.7 %         | 0.0 % (0.01)   |
+| S4 neck 10 mm ×4 100 % one way          | 214         | 377 (1.76)              | 2         | 0.0 %          | −38.1 %             | 0.0 % (0.01)   | 0.1 %         | −0.1 % (0.2)   |
+| S4 neck 10 mm ×4 100 % both ways        | 195         | 320 (1.64)              | 484       | −24.0 %        | −34.7 %             | −2.9 % (0.02)  | 6.1 %         | 0.0 % (0.05)   |
+| S4 svg/heart ×4 50 % one way            | 1572        | 1892 (1.20)             | 0         | –              | −15.8 %             | –              | –             | 0.0 % (0.2)    |
+| S4 svg/heart ×4 50 % both ways          | 1532        | 1886 (1.23)             | 630       | −5.8 %         | −17.2 %             | −0.8 % (0.02)  | 0.8 %         | 0.0 % (0.2)    |
+| S4 svg/heart ×4 100 % one way           | 708         | 889 (1.25)              | 0         | –              | −19.1 %             | –              | –             | 0.0 % (0.1)    |
+| S4 svg/heart ×4 100 % both ways         | 668         | 802 (1.20)              | 224       | −4.0 %         | −15.3 %             | −0.6 % (0.02)  | 1.0 %         | 0.0 % (0.1)    |
+| S4 svg/letter-d ×4 50 % one way         | 1509        | 4885 (3.24)             | 6         | 0.0 %          | −60.1 %             | 0.0 % (0.01)   | 0.0 %         | −1.7 % (0.2)   |
+| S4 svg/letter-d ×4 50 % both ways       | 1036        | 2172 (2.10)             | 3894      | −36.6 %        | −47.1 %             | −4.4 % (0.02)  | 2.4 %         | 0.0 % (0.05)   |
+| S4 svg/letter-d ×4 100 % one way        | 561         | 1041 (1.86)             | 2         | 0.0 %          | −42.1 %             | 0.0 % (0.01)   | 0.0 %         | 0.0 % (0.2)    |
+| S4 svg/letter-d ×4 100 % both ways      | 446         | 800 (1.79)              | 1390      | −31.4 %        | −41.0 %             | −3.6 % (0.02)  | 5.8 %         | 0.0 % (0.1)    |
+| AC3t 30×20×6 r4 40 % one way            | 281         | 587 (2.09)              | 0         | –              | −47.9 %             | –              | –             | −0.9 % (0.2)   |
+| AC3t 30×20×6 r4 40 % both ways          | 227         | 404 (1.78)              | 776       | −36.4 %        | −39.7 %             | −4.5 % (0.02)  | 5.0 %         | 0.0 % (0.01)   |
+| AC3t 30×20×6 r4 60 % one way            | 202         | 353 (1.75)              | 12        | −0.2 %         | −39.6 %             | 0.0 % (0.01)   | 0.5 %         | −0.2 % (0.2)   |
+| AC3t 30×20×6 r4 60 % both ways          | 160         | 262 (1.64)              | 388       | −28.0 %        | −34.9 %             | −3.1 % (0.02)  | 4.9 %         | 0.0 % (0.01)   |
+| AC3t 30×20×6 r4 80 % one way            | 131         | 210 (1.60)              | 0         | –              | −34.6 %             | –              | –             | −0.4 % (0.2)   |
+| AC3t 30×20×6 r4 80 % both ways          | 110         | 170 (1.54)              | 225       | −23.7 %        | −31.4 %             | −2.6 % (0.02)  | 5.5 %         | 0.0 % (0.01)   |
+| AC3t program: Pocket 40 %               | 1071        | 1453 (1.36)             | 10        | 0.0 %          | −18.5 %             | 0.0 % (0.01)   | 0.1 %         | −0.7 % (0.2)   |
+| AC3t program: Pocket 60 %               | 604         | 820 (1.36)              | 0         | –              | −17.7 %             | –              | –             | −0.5 % (0.2)   |
+| AC3t program: Pocket 60 % both ways     | 574         | 635 (1.11)              | 496       | −7.1 %         | −8.4 %              | −1.4 % (0.02)  | 7.8 %         | 0.0 % (0.05)   |
+| AC3t program: Pocket 80 %               | 526         | 644 (1.22)              | 8         | −0.1 %         | −11.2 %             | 0.0 % (0.01)   | 0.2 %         | −0.3 % (0.2)   |
+
+Percentages are planner time against the roughing as generated; best r is in mm.
 
 ### AC5 implementation notes (rest, SM-8)
 

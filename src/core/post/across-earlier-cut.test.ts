@@ -124,9 +124,13 @@ describe('a slot across an earlier hole (DF995)', () => {
       await s.run('plan.update', { planId, disabled: ['pocket1'] })
     })
     const passes = []
-    for (const b of [later, off]) {
+    // only the later hole reads the stock before it: it is entered from the slot (SE-e)
+    for (const [b, seeds] of [
+      [later, true],
+      [off, false],
+    ] as const) {
       await b.generate()
-      expect(b.tasks).not.toContain('toolpath.seed')
+      expect(b.tasks.includes('toolpath.seed')).toBe(seeds)
       passes.push(b.toolpath(slotOf(b))!.passes)
       await walked(b)
     }
