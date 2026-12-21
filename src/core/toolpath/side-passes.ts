@@ -11,11 +11,13 @@
  * other entries from there (`openPad`).
  *
  * The room past the edge is never taken as free at depth: no setup says what stands there unless
- * its workholding is modelled, and even then not all of it. Every return lifts to the retract
- * height (the clearance height where a zone is blocked), and the tool goes down at rapid only in
- * a column a fed move of this operation has cleared, to 0.5 mm above where it was; from there it
- * is fed down and on to the next start, at most a load away. Anywhere else it is fed straight
- * down from the retract height.
+ * its workholding is modelled, and even then not all of it. A return runs low (DF1030) only where
+ * the tool's whole disc along it lies where fed moves of this operation have had it: up its own
+ * leg, across what they cut, down the next start's leg, `TRAVEL_MARGIN` over the deepest of them
+ * it needs. Where that is not proven it lifts to the retract height (the clearance height where a
+ * zone is blocked). The tool goes down at rapid only in a column a fed move of this operation has
+ * cleared, to 0.5 mm above where it was; from there it is fed down and on to the next start, at
+ * most a load away. Anywhere else it is fed straight down from where it travelled.
  *
  * The engagement is measured along every pass against the exact cut of the passes before it.
  * Over the load it is allowed in inside corners alone, up to `SIDE_CORNER_DEG`, with the feed
@@ -29,7 +31,9 @@ import { EPSILON, type Vec2 } from '../geometry/model'
 import { arc, line, regionArea, regionLoops, type Region } from '../geometry/2d/model'
 import type { Region2dPort } from '../geometry/2d/port'
 import { faceRectangle } from '../geometry/open-sides'
+import type { AppError } from '../../shared/errors/app-error'
 import { Err, Ok, type AppResult } from '../../shared/result'
+import { isRegion2dTrap } from '../geometry/2d/traps'
 import { noSteps, type Steps } from '../workers/steps'
 import { commonIssues, toolpath } from './common'
 import { mergeShort } from './engagement-feed'
@@ -46,6 +50,7 @@ import {
 } from './region-adaptive'
 import { PAD_SHARE } from './region-open-entry'
 import { loopRing } from './region-rings'
+import { TRAVEL_MARGIN } from './material-check'
 
 /** The first pass of a level takes this share of the load: the stock's real edge is not known. */
 export const FIRST_LOAD = 0.6
@@ -59,6 +64,16 @@ export const SIDE_CORNER_DEG = LOOP_MAX_DEG
 export const RETURN_SLIVER = 0.05
 /** The longest such way (mm) for a tool of radius `R`: its sliver is way² / 8R. */
 export const linkMost = (R: number): number => Math.sqrt(8 * R * RETURN_SLIVER)
+/** The most turns of a pass's path a low return retraces at either end (DF1030). */
+const LEG_POINTS = 12
+/** The spacing (mm) a low return's ground is sampled at before its exact proof. */
+const GROUND_STEP = 0.25
+/**
+ * What of the tool's way a low return's proof leaves to the boundaries it shares with the ground
+ * (mm²): a way along a straight the tool cut runs on that cut's edge. A chord of an arc, a twentieth
+ * of a millimetre off it, leaves a hundred times more.
+ */
+const PROOF_AREA = 1e-4
 /** The last of a way down where the tool has been is fed (mm): the machine does not stop there. */
 const LAST_FED = 0.5
 /** Sampling along a pass's arcs (mm), and along its straights. */
@@ -158,6 +173,171 @@ class Swept {
   }
   near(p: Vec2): readonly Seg[] {
     return this.cells.get(`${Math.floor(p[0] / this.R)} ${Math.floor(p[1] / this.R)}`) ?? []
+  }
+}
+
+type Swath = { readonly seg: Seg; readonly z: number }
+
+/**
+ * Where fed moves of this operation have had the tool, at what depth (DF1030), for a low return.
+ * Material: nothing stands above that depth within the tool's radius of them, nor outside the
+ * stock. Workholding: none stands in a column the tool and its holder went down (a disc covered
+ * by their discs keeps its holder in theirs too), to `RETURN_SLIVER`. The proof is exact, on the
+ * regions the tool swept (`proves`); a sampled test (`may`) rules out most ways first.
+ */
+class Cleared {
+  private readonly cells = new Map<string, Swath[]>()
+  /** What fed moves swept at each depth. */
+  private readonly at = new Map<number, Region>()
+  /** Outside the stock where the tool went, grown by the sliver. */
+  private air: Region = NONE
+  private broken = false
+  /** The ground a return at a depth may cross, while nothing new is swept. */
+  private readonly ground = new Map<number, Region>()
+  private readonly hits: (Swath | undefined)[] = [undefined, undefined]
+  /** `may` per piece of a way, while nothing new is swept. */
+  private readonly pieces = new Map<string, boolean>()
+  /** A 2D-library trap (DF630): the generation fails with it at the end. */
+  trap: AppError | undefined
+  constructor(
+    private readonly port: Region2dPort,
+    private readonly R: number,
+    /** Outside the stock: no material. */
+    private readonly outside: Region,
+    private readonly inStock: (p: Vec2) => boolean,
+  ) {}
+
+  private fault<T>(r: AppResult<T>): T | undefined {
+    if (r.isOk()) return r.unwrap()
+    if (isRegion2dTrap(r.unwrapErr())) this.trap ??= r.unwrapErr()
+    return undefined
+  }
+
+  /** A fed path at `z`, its pieces in order, each from where the one before ends. */
+  add(path: readonly Seg[], z: number): void {
+    for (const seg of path) {
+      const n = Math.max(1, Math.ceil(segLength(seg) / this.R))
+      const keys = new Set<string>()
+      for (let k = 0; k <= n; k++) {
+        const [x, y] = segPoint(seg, k / n)
+        for (let i = -2; i <= 2; i++)
+          for (let j = -2; j <= 2; j++)
+            keys.add(`${Math.floor(x / this.R) + i} ${Math.floor(y / this.R) + j}`)
+      }
+      const e = { seg, z }
+      for (const k of keys) {
+        const at = this.cells.get(k)
+        if (at === undefined) this.cells.set(k, [e])
+        else at.push(e)
+      }
+    }
+    const elements = path.map((seg) =>
+      seg.kind === 'line'
+        ? line(seg.from, seg.to)
+        : arc(segPoint(seg, 0), segPoint(seg, 1), seg.center, seg.sweep > 0),
+    )
+    // each piece starts where the one before ends
+    const chained = elements.map((e, i) => (i === 0 ? e : { ...e, a: elements[i - 1]!.b }))
+    const swath = this.fault(this.port.offsetPath({ elements: chained }, this.R))
+    const level = swath && this.fault(this.port.union(this.at.get(z) ?? NONE, swath))
+    // outside the stock, where the tool went, to the sliver
+    const air =
+      swath &&
+      this.fault(
+        this.port
+          .offset(swath, RETURN_SLIVER)
+          .andThen((g) => this.port.intersect(g, this.outside))
+          .andThen((g) => this.port.union(this.air, g)),
+      )
+    this.ground.clear()
+    this.pieces.clear()
+    if (level === undefined || air === undefined) {
+      // unknown: nothing low from now on (the safe side)
+      this.at.clear()
+      this.broken = true
+      return
+    }
+    this.at.set(z, level)
+    this.air = air
+  }
+
+  /** The depths cut so far, deepest first. */
+  floors(): number[] {
+    return this.broken ? [] : [...this.at.keys()].sort((a, b) => a - b)
+  }
+
+  /** Whether a fed move at `zc` or deeper (any: `Infinity`) had the tool's centre within `reach`. */
+  private over(q: Vec2, zc: number, reach: number, cache: 0 | 1): boolean {
+    const near = (e: Swath) => e.z <= zc + 1e-9 && distanceTo(e.seg, q) <= reach + 1e-9
+    const last = this.hits[cache]
+    if (last !== undefined && near(last)) return true
+    const at = this.cells.get(`${Math.floor(q[0] / this.R)} ${Math.floor(q[1] / this.R)}`) ?? []
+    const hit = at.find(near)
+    if (hit !== undefined) this.hits[cache] = hit
+    return hit !== undefined
+  }
+
+  /**
+   * A sampled test that `proves` can pass: every point under the tool along `route`, on a coarse
+   * grid and then on one `GROUND_STEP` fine, lies where the tool went, to the sliver, and outside
+   * the stock or where it went at `zc` or deeper.
+   */
+  may(route: readonly Vec2[], zc: number): boolean {
+    const r = this.R
+    for (const step of [4 * GROUND_STEP, GROUND_STEP])
+      for (let k = 1; k < route.length; k++) {
+        const a = route[k - 1]!
+        const b = route[k]!
+        // routes share their pieces: each tested once while nothing new is swept
+        const key = `${step} ${zc} ${a[0]} ${a[1]} ${b[0]} ${b[1]}`
+        const known = this.pieces.get(key)
+        if (known === false) return false
+        if (known === true) continue
+        this.pieces.set(key, false)
+        const L = Math.hypot(b[0] - a[0], b[1] - a[1])
+        const u: Vec2 = L > 0 ? [(b[0] - a[0]) / L, (b[1] - a[1]) / L] : [1, 0]
+        const nt = Math.ceil((L + 2 * r) / step)
+        const nw = Math.ceil((2 * r) / step)
+        for (let i = 0; i <= nt; i++)
+          for (let j = 0; j <= nw; j++) {
+            const t = -r + ((L + 2 * r) * i) / nt
+            const w = -r + (2 * r * j) / nw
+            const off = t - Math.max(0, Math.min(L, t))
+            if (off * off + w * w > r * r) continue
+            const q: Vec2 = [a[0] + u[0] * t - u[1] * w, a[1] + u[1] * t + u[0] * w]
+            if (!this.over(q, Infinity, r + RETURN_SLIVER, 0)) return false
+            if (this.inStock(q) && !this.over(q, zc, r, 1)) return false
+          }
+        this.pieces.set(key, true)
+      }
+    return true
+  }
+
+  /**
+   * Whether the tool along `route` stays where it went at `zc` or deeper, or outside the stock
+   * where it went at all, to the sliver: exact, on the swept regions (`PROOF_AREA` for the
+   * boundaries the route shares with them).
+   */
+  proves(route: readonly Vec2[], zc: number): boolean {
+    let ground = this.ground.get(zc)
+    if (ground === undefined) {
+      let g: AppResult<Region> = Ok(this.air)
+      for (const [z, r] of this.at) if (z <= zc + 1e-9) g = g.andThen((d) => this.port.union(d, r))
+      ground = this.fault(g)
+      if (ground === undefined) return false
+      this.ground.set(zc, ground)
+    }
+    const pts = route.filter(
+      (p, i) => i === 0 || Math.hypot(p[0] - route[i - 1]![0], p[1] - route[i - 1]![1]) > 1e-9,
+    )
+    if (pts.length < 2) return false
+    const elements = pts.slice(1).map((p, i) => line(pts[i]!, p))
+    const left = this.fault(
+      this.port
+        .offsetPath({ elements }, this.R)
+        .andThen((band) => this.port.difference(band, ground)),
+    )
+    return left !== undefined && regionArea(left) <= PROOF_AREA
   }
 }
 
@@ -554,6 +734,21 @@ class Level {
   }
 }
 
+/** The greatest distance (mm) a low return's chord of an arc of a pass may run from it. */
+const CHORD_SAG = RETURN_SLIVER / 2
+
+/**
+ * The points of a pass's piece a low return goes through, from its start (`back`: its end)
+ * exclusive to the other end: an arc in chords within `CHORD_SAG` of it.
+ */
+function chords(s: Seg, back: boolean): Vec2[] {
+  const n =
+    s.kind === 'line' || s.radius <= CHORD_SAG
+      ? 1
+      : Math.max(1, Math.ceil(Math.abs(s.sweep) / (2 * Math.acos(1 - CHORD_SAG / s.radius))))
+  return Array.from({ length: n }, (_, k) => segPoint(s, back ? 1 - (k + 1) / n : (k + 1) / n))
+}
+
 /** A full circle of two arcs. */
 const disc = (c: Vec2, r: number): Region => {
   const a: Vec2 = [c[0] + r, c[1]]
@@ -647,6 +842,66 @@ export function generateSidePasses(
   const most = linkMost(R)
   /** Where fed moves have had the tool, past the edge: there it may go down at rapid. */
   const been: Vec3[] = []
+  /**
+   * Each `been` point's pass from it inward, piece by piece, the way a low return retraces it:
+   * every piece's points after the one before, its end last (arcs in chords).
+   */
+  const legs: Vec2[][][] = []
+  /** The pass just cut, from its end back. */
+  let lastLeg: readonly Vec2[][] = []
+  // outside the stock, as far as any way may reach
+  const far = 100 + length + width
+  const box: Vec2[] = [
+    [-far, -far],
+    [far, -far],
+    [far, far],
+    [-far, far],
+  ]
+  const outside = port.difference(
+    { pieces: [{ outer: { elements: box.map((c, i) => line(c, box[(i + 1) % 4]!)) }, holes: [] }] },
+    face,
+  )
+  if (outside.isErr()) return Err(outside.unwrapErr())
+  const cleared = new Cleared(
+    port,
+    R,
+    outside.unwrap(),
+    (p) => p[0] > 0 && p[1] > 0 && p[0] < length && p[1] < width,
+  )
+  const dist = (a: Vec2, c: Vec2) => Math.hypot(c[0] - a[0], c[1] - a[1])
+  const routeLength = (route: readonly Vec2[]) =>
+    route.reduce((sum, p, i) => (i === 0 ? 0 : sum + dist(route[i - 1]!, p)), 0)
+  /**
+   * DF1030: the lowest return from `from` to `to` over ground fed moves cleared: up its own leg,
+   * across, down the leg of `to`'s pass, each a straight rapid, `TRAVEL_MARGIN` over the deepest
+   * cut it needs. None that saves more Z than it adds in XY: the retract height, as before.
+   */
+  const lowReturn = (
+    from: Vec3,
+    to: Vec2,
+    toLeg: readonly Vec2[][],
+  ): { readonly h: number; readonly via: readonly Vec2[] } | undefined => {
+    const at: Vec2 = [from[0], from[1]]
+    const straight = dist(at, to)
+    for (const zc of cleared.floors()) {
+      const h = zc + TRAVEL_MARGIN
+      if (h >= lift - 1e-9) break
+      if (h < from[2] - 1e-9) continue
+      const routes: { readonly via: Vec2[]; readonly len: number }[] = []
+      for (let i = 0; i <= lastLeg.length; i++)
+        for (let j = 0; j <= toLeg.length; j++) {
+          const via = [...lastLeg.slice(0, i).flat(), ...toLeg.slice(0, j).flat().reverse()]
+          const len = routeLength([at, ...via, to])
+          if (len - straight <= 2 * (lift - h)) routes.push({ via, len })
+        }
+      routes.sort((a, c) => a.len - c.len)
+      for (const { via } of routes) {
+        const route = [at, ...via, to]
+        if (cleared.may(route, zc) && cleared.proves(route, zc)) return { h, via }
+      }
+    }
+    return undefined
+  }
 
   const emit = (run: Run, z: number): void => {
     const start = run.at[0]!.p
@@ -666,17 +921,35 @@ export function generateSidePasses(
     }
     const [x, y] = down.p
     const pos = b.position
+    let top = lift
     if (pos === undefined) b.rapid([x, y, heights.clearanceHeight], 'traverse')
     else {
-      b.rapid([pos[0], pos[1], lift], 'retract')
-      b.rapid([x, y, lift], 'traverse')
+      const k = been.findIndex((p) => p[0] === x && p[1] === y && p[2] === down.from)
+      const low = lowReturn(pos, down.p, k < 0 ? [] : legs[k]!)
+      top = low?.h ?? lift
+      b.rapid([pos[0], pos[1], top], 'retract')
+      for (const v of low?.via ?? []) b.rapid([v[0], v[1], top], 'traverse')
+      b.rapid([x, y, top], 'traverse')
     }
-    b.rapid([x, y, Math.min(lift, down.from + LAST_FED)], 'approach')
+    b.rapid([x, y, Math.min(top, down.from + LAST_FED)], 'approach')
     // to where the tool has been it goes through air
-    if (down.from < lift) b.line([x, y, down.from], linkFeed, 'leadIn')
+    if (down.from < top) b.line([x, y, down.from], linkFeed, 'leadIn')
     b.line([x, y, z], cutting.plungeRate, 'plunge')
     b.line([start[0], start[1], z], linkFeed, 'link')
+    const linked = Math.hypot(start[0] - x, start[1] - y) > 1e-9
+    cleared.add(
+      [...(linked ? [{ kind: 'line' as const, from: down.p, to: start }] : []), ...run.segs],
+      z,
+    )
     been.push([start[0], start[1], z], [end[0], end[1], z])
+    legs.push(
+      run.segs.slice(0, LEG_POINTS).map((sg) => chords(sg, false)),
+      run.segs
+        .slice(-LEG_POINTS)
+        .reverse()
+        .map((sg) => chords(sg, true)),
+    )
+    lastLeg = legs.at(-1)!
     // pieces of one feed factor (2: air), each sample's the largest engagement next to it
     const k = run.deg.map((_, i) => {
       const deg = Math.max(...run.deg.slice(Math.max(0, i - 1), i + 2))
@@ -814,6 +1087,7 @@ export function generateSidePasses(
     left = rest.unwrap()
     reports.push({ z: l.z, passes, maxDeg, limitDeg: limit, held: held.unwrap() })
   }
+  if (cleared.trap !== undefined) return Err(cleared.trap)
   const end = b.position
   if (end !== undefined) b.rapid([end[0], end[1], heights.clearanceHeight], 'retract')
   return Ok({ toolpath: toolpath(input, b.build()), levels: reports })
