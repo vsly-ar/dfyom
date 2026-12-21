@@ -1,4 +1,5 @@
 // Spec: docs/modes/plan-v0.2.md (Toolpaths per setup; Implementation (task C3)).
+import { FACING_SIDE_CLEAR } from './facing'
 import { NO_CLASS_STATS } from './stats'
 import { describe, expect, it } from 'vitest'
 import { expectErrCode, expectOk } from '../../shared/testing/result'
@@ -288,13 +289,15 @@ describe('toolpaths per setup', () => {
         const b = points(tp).map((q) => applyPlacement(turned, q))
         expect(b.length).toBe(a.length)
         b.forEach((q, i) => expect(close(q, a[i]!), `${tp.planOperationId} #${i}`).toBe(true))
-        // within the turned stock face
+        // within the turned stock face: the overshoot past it, a One way facing's row ends beside
+        // it (DF1003)
         const [X, Y] = rotation === 180 ? [100, 60] : [60, 100]
+        const m = 3 + Math.max(1, FACING_SIDE_CLEAR) + 1e-9
         for (const q of points(tp).filter((q) => q[2] < 0)) {
-          expect(q[0]).toBeGreaterThanOrEqual(-1 - 3 - 1e-9)
-          expect(q[0]).toBeLessThanOrEqual(X + 1 + 3 + 1e-9)
-          expect(q[1]).toBeGreaterThanOrEqual(-1 - 3 - 1e-9)
-          expect(q[1]).toBeLessThanOrEqual(Y + 1 + 3 + 1e-9)
+          expect(q[0]).toBeGreaterThanOrEqual(-m)
+          expect(q[0]).toBeLessThanOrEqual(X + m)
+          expect(q[1]).toBeGreaterThanOrEqual(-m)
+          expect(q[1]).toBeLessThanOrEqual(Y + m)
         }
       })
     }

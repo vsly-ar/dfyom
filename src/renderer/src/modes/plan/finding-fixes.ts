@@ -7,7 +7,7 @@
 //   that speed, locked, so the roughing feed follows it and keeps its chip load;
 // - `plan.check` `slopeSteps`: a slope finish (its automatic tool, `plan.operation.update`);
 // - `plan.roughSuggestion` (FR3): the suggested roughing pass with its library tool;
-// - `plan.facingFinish` (DF988): One way and a floor pass at the finishing stepover;
+// - `plan.facingFinish` (DF988, DF1002): a floor pass One way at the finishing stepover;
 // - `plan.toolOrder` (DF984): the setup's default pass order, with fewer tool changes;
 // - `plan.check` `cutIntoMaterial` of a slope finish with `fixMargin`, `fixSides` (DF891 PM2):
 //   **Add margin**, the slope pass's margin and sides.
@@ -157,7 +157,7 @@ export function findingFix(
     }
   }
   if (w.code === 'plan.facingFinish') {
-    // DF988: docs/modes/plan-v0.1.md#a-face-that-stays-df988
+    // DF988, DF1002: docs/modes/plan-v0.1.md#the-floor-levels-own-pattern-df1002
     const finish = p['finish']
     if (typeof finish !== 'number') return undefined
     const source = feedQuantity('stepover', finish, units)?.source
@@ -170,8 +170,12 @@ export function findingFix(
         {
           planOperationId: id,
           passes: [
-            { type: 'clear', params: { pattern: 'oneWay' } },
-            { type: 'floor', enabled: true, feeds: { overrides: { stepover: source } } },
+            {
+              type: 'floor',
+              enabled: true,
+              params: { floorPattern: 'oneWay' },
+              feeds: { overrides: { stepover: source } },
+            },
           ],
         },
       ],

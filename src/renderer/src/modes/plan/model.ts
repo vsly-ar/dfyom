@@ -1059,6 +1059,8 @@ export const CHOICE_KEYS: ReadonlySet<StrategyKey> = new Set([
   'finishDirection',
   'lead',
   'order',
+  // DF1002
+  'floorPattern',
 ])
 
 /** A resolved strategy length (mm) or angle (°) as a quantity in the project units. */
@@ -1154,7 +1156,10 @@ export function shownStrategyKeys(
         if (key === 'breakthrough') return through
         return key !== 'rampAngle' || entry !== 'plunge'
       case 'facing':
-        return key !== 'floorAllowance' || resolved['floorAllowance'] !== undefined
+        // PW6, DF1002: the floor pass's allowance and pattern with the floor pass
+        if (key === 'floorAllowance' || key === 'floorPattern')
+          return resolved['floorAllowance'] !== undefined
+        return true
       case 'mark':
         // DF234 LZ7: only its laser pass's (shown with the pass)
         return false

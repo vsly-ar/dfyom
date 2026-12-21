@@ -247,6 +247,11 @@ const base = {
     .exactOptional(),
 }
 
+const FacingWindowSchema = z.object({
+  u: z.tuple([z.number(), z.number()]).readonly().exactOptional(),
+  v: z.tuple([z.number(), z.number()]).readonly().exactOptional(),
+})
+
 export const FacingInputSchema: z.ZodType<FacingInput> = z.object({
   ...base,
   cutting: CuttingSchema,
@@ -260,12 +265,8 @@ export const FacingInputSchema: z.ZodType<FacingInput> = z.object({
     overshoot: z.number(),
     direction: Direction,
     floorPass: z.literal(true).exactOptional(),
-    window: z
-      .object({
-        u: z.tuple([z.number(), z.number()]).readonly().exactOptional(),
-        v: z.tuple([z.number(), z.number()]).readonly().exactOptional(),
-      })
-      .exactOptional(),
+    window: FacingWindowSchema.exactOptional(),
+    reach: FacingWindowSchema.exactOptional(),
   }),
 })
 

@@ -122,7 +122,8 @@ describe('toGeneratorInputs', () => {
     expect(facing.inputs[0]).toMatchObject({
       tool: { type: 'flatEndMill', diameter: 6, cornerRadius: 0, fluteLength: 25 },
       operation: { kind: 'facing', id: 'facing1', depth: 0.3 },
-      strategy: { pattern: 'oneWay', axis: 'x', overshoot: 1, direction: 'climb' },
+      // DF1002: the levels above the floor zigzag, the floor level One way
+      strategy: { pattern: 'zigzag', axis: 'x', overshoot: 1, direction: 'climb' },
     })
     expect(facing.inputs[1]).toMatchObject({
       cutting: { stepover: 2.4 },

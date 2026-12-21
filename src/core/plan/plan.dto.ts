@@ -222,6 +222,8 @@ export const StrategyDtoSchema = z
     order: z.enum(CUT_ORDERS).optional(),
     helixAngle: quantityDto('angle').optional(),
     floorAllowance: length().optional(),
+    // DF1002 (docs/modes/plan-v0.1.md#the-floor-levels-own-pattern-df1002): absent = `pattern`
+    floorPattern: z.enum(FACING_PATTERNS).optional(),
     cornerRadius: length().optional(),
     clearing: z.enum(CLEARINGS).optional(),
     bothWays: z.enum(BOTH_WAYS).optional(),

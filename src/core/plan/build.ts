@@ -603,10 +603,11 @@ export function addSlopeFinishes(
 }
 
 /**
- * DF988: each listed (new) plan operation that faces metal and leaves the face (`faceStays`) is cut
- * One way and gets a floor pass with rows `FACE_FINISH_STEPOVER` × its tool apart. Stored values: an
- * operation the plan has keeps its passes. Mutates `plan`.
- * Doc: docs/modes/plan-v0.1.md#a-face-that-stays-df988
+ * DF988, DF1002: each listed (new) plan operation that faces metal and leaves the face
+ * (`faceStays`) gets a floor pass cut One way with rows `FACE_FINISH_STEPOVER` × its tool apart;
+ * the levels above keep the clearing's pattern. Stored values: an operation the plan has keeps its
+ * passes. Mutates `plan`.
+ * Doc: docs/modes/plan-v0.1.md#a-face-that-stays-df988, #the-floor-levels-own-pattern-df1002
  */
 export function addFacingFinishes(
   plan: PlanDTO,
@@ -622,17 +623,11 @@ export function addFacingFinishes(
       if (!planOperationIds.has(o.id) || o.tileOf !== undefined || o.aid !== undefined) continue
       const design = all.find((d) => d.id === o.designOperationIds[0])
       if (!faceStays(design, all)) continue
-      let cut = s.passes.find((p) => p.type === 'clear' && targetOf(p, o.id) !== undefined)
-      if (cut === undefined) continue
-      // a clearing shared with an operation the plan had keeps its pattern: this one gets its own
-      if (cut.targets.some((t) => !planOperationIds.has(t.op))) {
-        cut.targets = cut.targets.filter((t) => t.op !== o.id)
-        cut = defaultPass(o, 'clear', new Set(s.passes.map((p) => p.id)))
-        s.passes.push(cut)
-      }
-      cut.params = { pattern: 'oneWay', ...cut.params }
+      if (!s.passes.some((p) => p.type === 'clear' && targetOf(p, o.id) !== undefined)) continue
       if (s.passes.some((p) => p.type === 'floor' && targetOf(p, o.id) !== undefined)) continue
       const pass = defaultPass(o, 'floor', new Set(s.passes.map((p) => p.id)))
+      // DF1002: only the floor level One way; the clearing keeps its pattern
+      pass.params = { ...pass.params, floorPattern: 'oneWay' }
       const stepover = toolFinishStepover(plan, o.tool, units)
       if (stepover !== undefined) pass.feeds = { overrides: { stepover } }
       insertPass(s.passes, pass, o.id)

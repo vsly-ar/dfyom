@@ -7,290 +7,169 @@ pass rough
   line cut
   line cut
   line cut
-  rapid retract
-  rapid traverse
-  line approach
-  line ramp
+  arc link
   line cut
+  arc link
   line cut
+  arc link
   line cut
-  rapid retract
-  rapid traverse
-  line approach
-  line ramp
+  arc link
   line cut
+  arc link
   line cut
+  arc link
   line cut
-  rapid retract
-  rapid traverse
-  line approach
-  line ramp
+  arc link
   line cut
+  arc link
   line cut
+  arc link
   line cut
-  rapid retract
-  rapid traverse
-  line approach
-  line ramp
+  arc link
   line cut
+  arc link
   line cut
+  arc link
   line cut
-  rapid retract
-  rapid traverse
-  line approach
-  line ramp
+  arc link
   line cut
+  arc link
   line cut
+  arc link
   line cut
-  rapid retract
-  rapid traverse
-  line approach
-  line ramp
+  arc link
   line cut
+  arc link
   line cut
+  arc link
   line cut
-  rapid retract
-  rapid traverse
-  line approach
-  line ramp
-  line cut
-  line cut
-  line cut
-  rapid retract
-  rapid traverse
-  line approach
-  line ramp
-  line cut
-  line cut
-  line cut
-  rapid retract
-  rapid traverse
-  line approach
-  line ramp
-  line cut
-  line cut
-  line cut
-  rapid retract
-  rapid traverse
-  line approach
-  line ramp
-  line cut
-  line cut
-  line cut
-  rapid retract
-  rapid traverse
-  line approach
-  line ramp
-  line cut
-  line cut
-  line cut
-  rapid retract
-  rapid traverse
-  line approach
-  line ramp
-  line cut
-  line cut
-  line cut
-  rapid retract
-  rapid traverse
-  line approach
-  line ramp
-  line cut
-  line cut
-  line cut
-  rapid retract
-  rapid traverse
-  line approach
-  line ramp
-  line cut
-  line cut
-  line cut
-  rapid retract
-  rapid traverse
-  line approach
-  line ramp
-  line cut
-  line cut
-  line cut
-  rapid retract
-  rapid traverse
-  line approach
-  line ramp
-  line cut
-  line cut
-  line cut
-  rapid retract
-  rapid traverse
-  line approach
-  line ramp
-  line cut
-  line cut
-  line cut
-  rapid retract
-  rapid traverse
-  line approach
-  line ramp
-  line cut
-  line cut
-  line cut
-  rapid retract
-  rapid traverse
-  line approach
-  line ramp
-  line cut
-  line cut
+  arc link
   line cut
   rapid retract
   rapid retract
 pass floor
   rapid traverse
   rapid approach
-  line approach
-  line ramp
   line cut
   line cut
   rapid retract
   rapid traverse
-  line approach
-  line ramp
+  rapid approach
   line cut
   line cut
   rapid retract
   rapid traverse
-  line approach
-  line ramp
+  rapid approach
   line cut
   line cut
   rapid retract
   rapid traverse
-  line approach
-  line ramp
+  rapid approach
   line cut
   line cut
   rapid retract
   rapid traverse
-  line approach
-  line ramp
+  rapid approach
   line cut
   line cut
   rapid retract
   rapid traverse
-  line approach
-  line ramp
+  rapid approach
   line cut
   line cut
   rapid retract
   rapid traverse
-  line approach
-  line ramp
+  rapid approach
   line cut
   line cut
   rapid retract
   rapid traverse
-  line approach
-  line ramp
+  rapid approach
   line cut
   line cut
   rapid retract
   rapid traverse
-  line approach
-  line ramp
+  rapid approach
   line cut
   line cut
   rapid retract
   rapid traverse
-  line approach
-  line ramp
+  rapid approach
   line cut
   line cut
   rapid retract
   rapid traverse
-  line approach
-  line ramp
+  rapid approach
   line cut
   line cut
   rapid retract
   rapid traverse
-  line approach
-  line ramp
+  rapid approach
   line cut
   line cut
   rapid retract
   rapid traverse
-  line approach
-  line ramp
+  rapid approach
   line cut
   line cut
   rapid retract
   rapid traverse
-  line approach
-  line ramp
+  rapid approach
   line cut
   line cut
   rapid retract
   rapid traverse
-  line approach
-  line ramp
+  rapid approach
   line cut
   line cut
   rapid retract
   rapid traverse
-  line approach
-  line ramp
+  rapid approach
   line cut
   line cut
   rapid retract
   rapid traverse
-  line approach
-  line ramp
+  rapid approach
   line cut
   line cut
   rapid retract
   rapid traverse
-  line approach
-  line ramp
+  rapid approach
   line cut
   line cut
   rapid retract
   rapid traverse
-  line approach
-  line ramp
+  rapid approach
   line cut
   line cut
   rapid retract
   rapid traverse
-  line approach
-  line ramp
+  rapid approach
   line cut
   line cut
   rapid retract
   rapid traverse
-  line approach
-  line ramp
+  rapid approach
   line cut
   line cut
   rapid retract
   rapid traverse
-  line approach
-  line ramp
+  rapid approach
   line cut
   line cut
   rapid retract
   rapid traverse
-  line approach
-  line ramp
+  rapid approach
   line cut
   line cut
   rapid retract
   rapid traverse
-  line approach
-  line ramp
+  rapid approach
   line cut
   line cut
   rapid retract
   rapid traverse
-  line approach
-  line ramp
+  rapid approach
   line cut
   line cut
   rapid retract

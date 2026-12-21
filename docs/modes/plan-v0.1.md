@@ -222,7 +222,7 @@ Quantities as in [quantities.md](../architecture/quantities.md); defaults metric
 
 | Parameter      | Kind   | Default                   | Constraints                                                                                             |
 | -------------- | ------ | ------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `pattern`      | –      | `zigzag`; metal: `oneWay` | `zigzag` or `oneWay`                                                                                    |
+| `pattern`      | –      | `zigzag`                  | `zigzag` or `oneWay`; the floor pass has its own ([DF1002](#the-floor-levels-own-pattern-df1002))       |
 | `axis`         | –      | along the length          | machine `x` or `y`, whatever the setup's rotation ([DF671](plan-v0.2.md#machine-x-and-y-in-plan-df671)) |
 | `stepover`     | length | preset, else 0.75 D       | 0 < s ≤ 0.9 D                                                                                           |
 | `stepdown`     | length | preset, else facing depth | > 0                                                                                                     |
@@ -235,7 +235,7 @@ The cut reaches `overshoot` past every stock edge, and no further (**amended by 
 - **Along the rows** each row stops where its flat still clears the stock edge between it and the next row `overshoot` past the edge: the tool centre stops `e = h − overshoot` inside the edge (negative: past it), `h = √(r² − (s/2)²)`, `r` the flat radius, `s` the row spacing limit (the stepover, at most the flat diameter). While `overshoot < h`, `e` is at most `√(overshoot · (2r − overshoot))`, so the outer rows' flat still covers the stock corners (so an overshoot of 0 runs the tool centre to the edge). The tool centre spans `along − 2e` (Ø6.22 flat, 0.75 D stepover, 1 mm overshoot: 2.12 mm less than the stock).
 - **Entry:** a row that starts with the tool clear of the stock plunges there (an overshoot of at least the tool diameter keeps that side entry); otherwise it ramps down along the row at 3° (`FACING_RAMP_ANGLE`, as a [region facing](design.md#implementation-fr1fr3)), back and forth when the row is short, then back to the row's start. Zigzag links stay at depth past the stock end: a semicircle U-turn where the travel allows it ([DF220 A2](#leads-links-and-u-turns-df220-a2)), else a straight step.
 
-`oneWay` returns at `retractHeight` and cuts every row in `direction`.
+`oneWay` cuts every row in `direction`; its rows enter beside the stock and return low where the row ends are open ([DF1003](#one-way-rows-enter-beside-the-stock-df1003)), else it returns at `retractHeight` and enters as above.
 
 #### A face that stays (DF988)
 
@@ -256,16 +256,58 @@ Hardening DF988 (user TG #1129, 2026-12-20: Bottom's facing on the 40_clamp, 606
 
 **The rule.** A **new** plan operation that faces **metal** (aluminium, brass, steel) and whose face stays gets, as stored values ([`facing-finish.ts`](../../src/core/plan/passes/facing-finish.ts), `addFacingFinishes` in [`build.ts`](../../src/core/plan/build.ts)):
 
-- **One way** on its facing pass (climb, the default direction), and
-- a [floor pass](../plans/proposal-plan-workbench.md#implementation-pw6) with rows at most **40 %** of the tool apart (the pocket's default; left out when the tool's preset already steps less). The levels above keep the facing's stepover, so only the last level costs more. Where the facing already took several levels the floor pass usually takes the place of the last one; a facing cut in one level becomes two and takes about three times as long (the test part's 0.5 mm: 155 → 476 s). A face no deeper than the floor allowance is the floor pass alone (before, that failed on export).
+- a [floor pass](../plans/proposal-plan-workbench.md#implementation-pw6) cut **One way** (climb, the default direction; since [DF1002](#the-floor-levels-own-pattern-df1002) by the floor pass's own pattern, the levels above zigzag; before, the facing pass was set One way) with rows at most **40 %** of the tool apart (the pocket's default; left out when the tool's preset already steps less). The levels above keep the facing's stepover, so only the last level costs more. Where the facing already took several levels the floor pass usually takes the place of the last one; a facing cut in one level becomes two and takes about three times as long (the test part's 0.5 mm: 155 → 476 s). A face no deeper than the floor allowance is the floor pass alone (before, that failed on export).
 
 The **face stays** unless the facing is sloped or a deeper facing of the whole same stock face cuts it again. The tool stays the design's: the same one-flute tool left the good pocket floor. The finishing stepover follows a tool change until the user enters another one.
 
-**Existing plans cut what they did.** Nothing is resolved differently: entered values and unedited ones alike stay, also when the plan is rebuilt (only operations new to it get the rule), and a plan reset on open ([persistence.md § Open](../architecture/persistence.md#open)) is rebuilt with the default passes alone. A facing whose last level is cut both ways by default gets the note `plan.facingFinish` (info) with the fix **Finish one way**, which sets the two values above. No note for a pattern the user chose, a face with a decorative or laser pass, a setup with workholding (the facing may be cut in rings around it), another material or a face that does not stay.
+**Existing plans cut what they did.** Nothing is resolved differently: entered values and unedited ones alike stay, also when the plan is rebuilt (only operations new to it get the rule), and a plan reset on open ([persistence.md § Open](../architecture/persistence.md#open)) is rebuilt with the default passes alone. A facing whose last level is cut both ways by default gets the note `plan.facingFinish` (info) with the fix **Finish one way**, which adds the One way floor pass above (DF1002; before, it also set the facing pass One way). No note for a pattern the user chose, a face with a decorative or laser pass, a setup with workholding (the facing may be cut in rings around it), another material or a face that does not stay.
 
 **Cost on the 40_clamp** (Facing 2 and Facing 1 with the fix, each two levels of 0.2 mm): cutting length 1403 → 2041 mm and 1402 → 2038 mm; the setups 1860.5 → 2018.1 s (+158 s) and 2837.5 → 2928.6 s (+91 s). One way alone, at the old stepover: +59 s and +44 s.
 
 **Unproven until a real cut:** that the face comes out better. Cut one face with the fix first; if it is still rough, the spindle's tilt is next to measure.
+
+#### One way rows enter beside the stock (DF1003)
+
+Hardening DF1003 (found with DF988, 2026-12-20, reading the aluminium goldens: `setup-bottom.nc`, `exit-criteria-bracket.nc`). Each One way row started with the tool centre just inside the stock edge (`e` above), fed down from the retract plane to the stock top, ramped in at 3° along the row (about 5.7 mm for 0.3 mm), ran back over its ramp and lifted to the retract plane at the row's end. The ramp's start and the lift leave a mark at every row end of a face that stays, the finish DF988 is about. Face milling's usual way: the tool comes down **beside** the stock, enters the material **sideways at depth**, runs off the far edge and goes back **low**, over the face just cut.
+
+**The rule** (`generateFacing`, [`facing.ts`](../../src/core/toolpath/facing.ts)): a whole-face facing cut One way (its floor level included) whose rows may run past the stock at **both** ends:
+
+- **Start:** the tool centre `R + FACING_SIDE_CLEAR` past the stock edge (`R` the tool radius, `FACING_SIDE_CLEAR` = 1.5 mm: [DF987](safe-links.md#beside-the-stock-df987)'s 1 mm a rapid keeps from the stock's side, plus 0.5 mm for rounding and stock a little oversize). It comes down there **at rapid** to the level: the descent is in the air, at least 1 mm clear of the side, so DF987's rule and the material check pass it as a rapid.
+- **Cut:** straight along the row at depth, at the cutting feed, until the tool is the same distance past the far edge (the cut leaves the material sideways, no lift on the face).
+- **Return:** straight up to `TRAVEL_MARGIN` (1 mm) over the level's top (the highest material the level still meets: the stock top on the first level, the level above after it; at most the retract height), across at rapid to the next row's start beside the stock, and down there. Every material the return passes over lies at or under the level's top, so it keeps the travel margin the [travel pass](safe-links.md#travel-pass-df225-t2) asks of a rapid; it is never raised.
+- **Where the row ends may go:** both start and end must lie in the tool-centre **reach** (`strategy.reach`: the request's `facingWindow` on X and Y with the plan's machine: the usable stretch less `CLIP_MARGIN`, from the placement on a placed axis, else centred on the stock as the [work-area clip](#overshoot-clipped-to-the-work-area-df256)) and in the clip window when the facing is clipped. Without a machine copy there is no limit. A row end that does not fit keeps the rows as before (start just inside the edge, the ramp, the lift to the retract plane).
+- **Workholding:** a facing in a setup with workholding is cut as a region pocket around it (WH-D), never by these rows, so no descent is made where a clamp or a keep-out is modelled. Beside the stock where none is modelled the room is taken as free ([SEQ3](../plans/proposal-side-entry.md#questions-for-the-user) (a)); the program header's "Tool reaches past stock" names the reach (on the row ends' sides 2R + 1.5 mm, was about R − `e` + `overshoot`).
+- **Not changed:** zigzag facings (their rows link at depth past the stock; the first row of a level still ramps where it starts over the stock), region facings, facings around workholding, a row end that does not fit. A facing whose rows already start clear of the stock (`overshoot` ≥ D) keeps its ends where they were.
+
+This is the facing half of side-entry slice [SE-g](../plans/proposal-side-entry.md#slices); profiles near an edge are left to it.
+
+**Measured** (the export's planner time model, as `planner-time-baseline.txt`):
+
+| Program                                                                       | Before   | After    |
+| ----------------------------------------------------------------------------- | -------- | -------- |
+| `setup-bottom.nc` (100 × 60 aluminium, a One way level and the floor level)   | 500.0 s  | 483.6 s  |
+| `exit-criteria-bracket.nc` (the same facing)                                  | 1540.3 s | 1523.9 s |
+| 40_clamp Bottom (`e2e/fixtures/clamp-40.dfyom`), Facing 2 with Finish one way | 1945.6 s | 1932.2 s |
+| 40_clamp Top, Facing 1 with Finish one way (3-flute, 1285 mm/min)             | 1403.6 s | 1399.4 s |
+
+The fixture as it is (zigzag facings) is unchanged (1757.4 s, 1292.1 s). The gain per row is the fed approach from the retract plane and the ramp out and back, less the longer row. The goldens' rows now: rapid down at X 104.5 (3 + 1.5 past the 100 mm stock), one cut to X −4.5 (its last 6 mm at the raised [engagement feed](../architecture/feeds-speeds.md#feed-by-engagement-hardening-df165), as the ramp's clean-up was), up to Z 1 (Z 0.7 on the floor level), across; the header's reach past the stock left and right 1.5 → 7.5 mm.
+
+**Tests:** `facing.test.ts` (DF1003: no ramp over the stock and every descent below its top beside it, at least `R + 1` from the side, outside the stock; the return 1 mm over the level's top; a reach that does not fit keeps the ramps; the material check over the facing: no travel hit, no rapid in material; the whole top still comes down).
+
+#### The floor level's own pattern (DF1002)
+
+Hardening DF1002 (left from DF988, 2026-12-20). DF988 cut a metal face that stays One way and added a floor pass; the floor pass took the facing's pattern, so the levels above the floor were cut One way too, about 30 s more per level on the 40_clamp's Bottom, though the floor level removes the whole face they leave (its allowance, 0.2 mm by default, against marks of a few µm).
+
+- **`floorPattern`** (facing, owned by the **floor** pass; `zigzag` or `oneWay`; default: the clearing's `pattern`, so existing plans cut what they did): the pattern of the facing's floor level. The levels above keep the clearing's `pattern`. In Plan it is the floor pass's **Pattern** field.
+- **A new metal facing whose face stays** ([DF988](#a-face-that-stays-df988)) gets `floorPattern: oneWay` on its floor pass and keeps the clearing's default (zigzag): only the last level is cut One way. A facing cut in the floor level alone (allowance ≥ depth) is One way, as before.
+- **`plan.facingFinish`** reads the floor level's pattern (the floor pass's when there is one); its fix **Finish one way** adds the floor pass with `floorPattern: oneWay` and leaves the clearing's pattern. No note when the user set either pattern.
+- Plans made by DF988 (clearing One way, floor pass without its own pattern) keep cutting every level One way.
+
+Why built before the real cut that the row waited for: the last level decides the finish by construction (it cuts the whole face its allowance deep), so the cut DF988 asks for tests this program as well as the other.
+
+**Measured** (planner time): `setup-bottom.nc` 483.6 → 441.0 s, `exit-criteria-bracket.nc` 1523.9 → 1481.5 s (the upper level zigzag with U-turns, the floor level One way beside the stock); the 40_clamp with the fix, Bottom 1932.2 → 1907.1 s, Top 1399.4 → 1374.4 s (as the fixture is, zigzag without a floor pass: 1757.4 s and 1292.1 s).
+
+**Tests:** `facing-finish.test.ts` (DF1002: the new facing's floor pass One way, its clearing zigzag; the program's upper level zigzag, the floor level one way; a floor pattern the user sets, and without one the clearing's; the finding and its fix), `finding-causes.test.tsx` (the fix).
 
 #### Overshoot clipped to the work area (DF256)
 

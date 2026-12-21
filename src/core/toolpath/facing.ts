@@ -8,6 +8,8 @@ import { noSteps, type Steps } from '../workers/steps'
 import { commonIssues, cutLevels, cutTop, passSteps, toolpath } from './common'
 import type { CuttingParams, FacingInput, Toolpath } from './model'
 import { MoveBuilder, type Seg } from './path'
+import { BESIDE_MARGIN } from './beside-stock'
+import { TRAVEL_MARGIN } from './material-check'
 
 /**
  * Ramp angle of a facing row that starts over the stock (degrees): a whole facing (DF176), a
@@ -16,6 +18,12 @@ import { MoveBuilder, type Seg } from './path'
 export const FACING_RAMP_ANGLE = 3
 /** A row shorter than this (mm) enters by a plunge: too short to ramp along. */
 export const MIN_RAMP_SPAN = 0.5
+/**
+ * DF1003: how far a One way row's tool edge stays from the stock's side where it comes down beside
+ * it (mm): DF987's `BESIDE_MARGIN` for a rapid, plus 0.5 for rounding and stock a little oversize.
+ * Doc: docs/modes/plan-v0.1.md#one-way-rows-enter-beside-the-stock-df1003
+ */
+export const FACING_SIDE_CLEAR = BESIDE_MARGIN + 0.5
 
 /**
  * Where a facing's rows end along themselves at an open stock edge (hardening DF176): how far the
@@ -281,6 +289,42 @@ export function generateFacing(input: FacingInput, steps: Steps = noSteps): AppR
   const zs = cutLevels(0, -op.depth, cutting.stepdown, input.material)
   const firstTop = cutTop(0, -op.depth, input.material)
   const pass = passSteps(steps, zs.length)
+
+  // DF1003: One way rows start and end beside the stock where both ends fit the reach (and the
+  // clip window): down at rapid in the air, in at depth, back low over the level's top
+  const besideAt = R + FACING_SIDE_CLEAR
+  const sLo = Math.min(lo, -besideAt)
+  const sHi = Math.max(hi, along + besideAt)
+  const rAlong = st.reach?.[st.axis === 'x' ? 'u' : 'v']
+  const fits = (u: number) =>
+    [wAlong, rAlong].every((w) => w === undefined || (u >= w[0] - 1e-9 && u <= w[1] + 1e-9))
+  if (st.pattern === 'oneWay' && fits(sLo) && fits(sHi)) {
+    const start = (i: number) => (rowForward(i) ? sLo : sHi)
+    const end = (i: number) => (rowForward(i) ? sHi : sLo)
+    for (const [k, z] of zs.entries()) {
+      const step = pass(k)
+      if (step.isErr()) return Err(step.unwrapErr())
+      const top = k === 0 ? firstTop : zs[k - 1]!
+      // over everything the level still meets by the travel margin, never above the retract plane
+      const low = Math.min(retract, top + TRAVEL_MARGIN)
+      b.pass(st.floorPass === true ? 'floor' : 'rough')
+      rows.forEach((v, i) => {
+        const p = b.position
+        if (p === undefined) b.rapid(at(start(i), v, heights.clearanceHeight), 'traverse')
+        else {
+          b.rapid([p[0], p[1], low], 'retract')
+          b.rapid(at(start(i), v, low), 'traverse')
+        }
+        b.rapid(at(start(i), v, z), 'approach')
+        b.line(at(end(i), v, z), cutting.feedRate, 'cut')
+      })
+    }
+    const last = b.position!
+    b.rapid([last[0], last[1], retract], 'retract')
+    b.rapid([last[0], last[1], heights.clearanceHeight], 'retract')
+    return Ok(toolpath(input, b.build()))
+  }
+
   for (const [k, z] of zs.entries()) {
     const step = pass(k)
     if (step.isErr()) return Err(step.unwrapErr())

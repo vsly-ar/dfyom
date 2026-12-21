@@ -843,7 +843,9 @@ function followFinishStepover(plan: PlanDTO, setup: SetupDTO, before: PlanDTO | 
     const pass = setup.passes.find((p) => p.type === 'floor' && targetOf(p, o.id) !== undefined)
     const { stepover: own, ...others } = pass?.feeds?.overrides ?? {}
     const cut = setup.passes.find((p) => p.type === 'clear' && targetOf(p, o.id) !== undefined)
-    if (pass === undefined || (own === undefined && cut?.params.pattern !== 'oneWay')) continue
+    // DF1002: a floor level One way by its own pattern, or (DF988's plans) by the clearing's
+    const oneWay = pass?.params.floorPattern === 'oneWay' || cut?.params.pattern === 'oneWay'
+    if (pass === undefined || (own === undefined && !oneWay)) continue
     const units = (own ?? setup.retractHeight).defaultUnit === 'in' ? 'inch' : 'mm'
     if (own?.source !== toolFinishStepover(before, was.tool, units)?.source) continue
     const stepover = toolFinishStepover(plan, o.tool, units)

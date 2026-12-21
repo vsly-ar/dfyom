@@ -1,6 +1,7 @@
 // DF988: a metal face that stays is finished one way in rows 40 % of the tool apart
 // (docs/modes/plan-v0.1.md#a-face-that-stays-df988), read off the program; what an existing plan
-// does is left alone and said.
+// does is left alone and said. DF1002: only the floor level is One way, by the floor pass's own
+// pattern (#the-floor-levels-own-pattern-df1002).
 import { describe, expect, it } from 'vitest'
 import { libraryInput } from '../library/library.fixture'
 import { motions, skinSheet, type SkinSheet } from './skin.fixture'
@@ -25,10 +26,11 @@ const passesOf = (s: SkinSheet, k = 0): PassDTO[] =>
     .plan(s.planId)
     .setups.flatMap((v) => v.passes)
     .filter((p) => p.targets.some((t) => t.op === ops(s)[k]!.id))
+/** Each pass: its type, its pattern (the floor pass's own, DF1002) and its stepover entered. */
 const brief = (s: SkinSheet, k = 0) =>
   passesOf(s, k).map((p) => [
     p.type,
-    p.params.pattern,
+    p.type === 'floor' ? p.params.floorPattern : p.params.pattern,
     (p.feeds?.overrides?.stepover as { source: string } | undefined)?.source,
   ])
 const edit = (s: SkinSheet, passes: object[], more: object = {}) =>
@@ -39,8 +41,8 @@ const edit = (s: SkinSheet, passes: object[], more: object = {}) =>
     ...more,
   })
 const FINISHED = [
-  ['clear', 'oneWay', undefined],
-  ['floor', undefined, '2.4 mm'],
+  ['clear', undefined, undefined],
+  ['floor', 'oneWay', '2.4 mm'],
 ]
 /** The facing as plans made before DF988 have it. */
 const asBefore = (s: SkinSheet) =>
@@ -71,9 +73,11 @@ describe('a new metal facing whose face stays (DF988)', () => {
     const steps = last.slice(1).map((r, i) => Math.abs(r.y - last[i]!.y))
     expect(Math.max(...steps)).toBeLessThanOrEqual(2.4 + 1e-6)
     expect(Math.max(...steps)).toBeGreaterThan(2)
-    // the level above keeps the facing's own stepover (the tool preset's 3 mm)
+    // the level above keeps the facing's own stepover (the tool preset's 3 mm) and, DF1002, its
+    // pattern: both ways
     const above = await rows(s, -0.2)
     expect(Math.abs(above[1]!.y - above[0]!.y)).toBeGreaterThan(2.9)
+    expect(new Set(above.map((r) => r.dir)).size).toBe(2)
     expect(finding(s)).toEqual([])
   })
 
@@ -121,7 +125,7 @@ describe('a new metal facing whose face stays (DF988)', () => {
     })
     await fine.run('design.facing.add', { partId: fine.partId, depth: '0.4 mm' })
     await fine.planIt()
-    expect(brief(fine)).toEqual([FINISHED[0], ['floor', undefined, undefined]])
+    expect(brief(fine)).toEqual([FINISHED[0], ['floor', 'oneWay', undefined]])
     const inch = await skinSheet({ units: 'inch' })
     await inch.run('design.facing.add', { partId: inch.partId, depth: '0.4 mm' })
     await inch.planIt()
@@ -140,14 +144,28 @@ describe('a new metal facing whose face stays (DF988)', () => {
       planOperationId: ops(s)[0]!.id,
       toolLibraryItemId: s.tools.flat4,
     })
-    expect(brief(s)[1]).toEqual(['floor', undefined, '1.6 mm'])
+    expect(brief(s)[1]).toEqual(['floor', 'oneWay', '1.6 mm'])
     await edit(s, [{ type: 'floor', feeds: { overrides: { stepover: '1.2 mm' } } }])
     await s.run('plan.tool.assign', {
       planId: s.planId,
       planOperationId: ops(s)[0]!.id,
       toolLibraryItemId: s.tools.flat6,
     })
-    expect(brief(s)[1]).toEqual(['floor', undefined, '1.2 mm'])
+    expect(brief(s)[1]).toEqual(['floor', 'oneWay', '1.2 mm'])
+  })
+
+  it('DF1002: a floor pattern the user sets is cut, and the clearing’s own is kept', async () => {
+    const s = await faced()
+    await edit(s, [{ type: 'floor', params: { floorPattern: 'zigzag' } }])
+    expect(new Set((await rows(s, -0.4)).map((r) => r.dir)).size).toBe(2)
+    expect(finding(s)).toEqual([])
+    await edit(s, [
+      { type: 'clear', params: { pattern: 'oneWay' } },
+      { type: 'floor', params: { floorPattern: null } },
+    ])
+    // without its own, the floor level follows the clearing (DF988's plans)
+    for (const z of [-0.2, -0.4])
+      expect(new Set((await rows(s, z)).map((r) => r.dir)).size, `${z}`).toBe(1)
   })
 })
 
@@ -183,11 +201,27 @@ describe('a plan made before DF988', () => {
   it('its finding goes with the fix, or with a pattern the user chose', async () => {
     const s = await faced()
     await asBefore(s)
+    // the fix (DF1002): a floor pass One way
+    await edit(s, [
+      {
+        type: 'floor',
+        enabled: true,
+        params: { floorPattern: 'oneWay' },
+        feeds: { overrides: { stepover: '2.4 mm' } },
+      },
+    ])
+    expect(brief(s)).toEqual(FINISHED)
+    expect(finding(s)).toEqual([])
+    await asBefore(s)
+    // DF988's own: the clearing One way
     await edit(s, [
       { type: 'clear', params: { pattern: 'oneWay' } },
       { type: 'floor', feeds: { overrides: { stepover: '2.4 mm' } } },
     ])
-    expect(brief(s)).toEqual(FINISHED)
+    expect(brief(s)).toEqual([
+      ['clear', 'oneWay', undefined],
+      ['floor', undefined, '2.4 mm'],
+    ])
     expect(finding(s)).toEqual([])
     await asBefore(s)
     await edit(s, [{ type: 'clear', params: { pattern: 'zigzag' } }])

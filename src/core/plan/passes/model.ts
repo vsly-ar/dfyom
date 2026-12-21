@@ -90,6 +90,7 @@ type FinishKeys =
   | 'finishStepdown'
   | 'springPass'
   | 'floorAllowance'
+  | 'floorPattern'
   | 'finishDirection'
   | 'lead'
   | 'leadRadius'
@@ -113,6 +114,8 @@ export type WallsParams = Pick<
 /** Floor finishing (PW6): the stock the cutting pass leaves on the floor for it (mm). */
 export interface FloorParams {
   readonly floorAllowance: number
+  /** DF1002: a facing's floor level's pattern when set (absent: the clearing's). */
+  readonly floorPattern?: 'zigzag' | 'oneWay'
 }
 /** Clearing: a facing's, a pocket's or (in a plan's machining view) a roughing profile's choices. */
 export type ClearParams =
