@@ -396,7 +396,12 @@ export function evaluateOperation(
       : settings.level !== undefined
         ? { level: settings.level, levelSource: 'pass' as const }
         : adaptive && METALS.has(materialClass) && settings.preset === undefined
-          ? { load: ADAPTIVE_METAL_START_LOAD, levelSource: 'adaptiveStart' as const }
+          ? {
+              load: ADAPTIVE_METAL_START_LOAD,
+              levelSource: 'adaptiveStart' as const,
+              // DF1070: its slot values at the level an offset pocket would run at
+              ...(machineLevel.isSome() ? { offsetLevel: machineLevel.unwrap() } : {}),
+            }
           : machineLevel.isSome()
             ? { level: machineLevel.unwrap(), levelSource: 'machine' as const }
             : {}),

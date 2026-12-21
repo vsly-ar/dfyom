@@ -91,8 +91,8 @@ Kept so the work can start without a new design if TQ2 and the AC3t cut say so. 
 
 ## Slices (if accepted)
 
-1. **DF1070** (not this proposal's passes): a fallback cuts its pieces at the plain offset pocket's own rating, and the pieces adaptive can cut stay adaptive (per piece, not per pass). Measured above: 1.5–4.3 times faster on the sample slots than today's fallback.
-2. **DF1071:** corner relief lobes and DF144's leftover pieces do not make an adaptive pocket fall back: they are cut after the adaptive pieces as offset rings or plunges at the offset rating.
+1. **DF1070** (done 2026-12-20, [per-piece fallback](proposal-adaptive-clearing.md#per-piece-fallback-df1070-df1071)) (not this proposal's passes): a fallback cuts its pieces at the plain offset pocket's own rating, and the pieces adaptive can cut stay adaptive (per piece, not per pass). Measured above: 1.5–4.3 times faster on the sample slots than today's fallback.
+2. **DF1071** (done 2026-12-20, the same section: the relieved root split by its opening, not the loop's limit): corner relief lobes and DF144's leftover pieces do not make an adaptive pocket fall back: they are cut after the adaptive pieces as offset rings or plunges at the offset rating.
 3. **TS1** (after TQ1 and TQ2, and after the AC3t cut): the centre line and D-loops for elongated `narrow` pieces, proved with both oracles, behind the adaptive setting; measured against slice 1 on the sample slots and the heatsink pin gaps. Built only if it beats slice 1 there.
 
 ## Questions for the user
