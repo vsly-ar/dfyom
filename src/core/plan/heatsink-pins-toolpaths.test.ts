@@ -73,9 +73,11 @@ const MARGINS: RapidMargins = { retractZ: 2, vertical: 0.5, horizontal: 2, radia
 const D2 = endMill(2, 12)
 /**
  * Plunge entries into uncut material at a 2 mm stepdown: 48 leaves a level × 4 (before DF136 too),
- * less 3 whose link now passes as an arc–line–arc blend (DF220 A2: the ring starts 2ρ further on).
+ * less 3 whose link passed as an arc–line–arc blend (DF220 A2: the ring starts 2ρ further on);
+ * since SE-d reached the app (DF1080) the leaves open at the stock's edge come in from past it,
+ * and those blends are gone.
  */
-const PLUNGES = 189
+const PLUNGES = 192
 
 /** A toolpath moved by (dx, dy): the heightmap oracles start at (0, 0). */
 function shifted(tp: Toolpath, dx: number, dy: number): Toolpath {
@@ -235,7 +237,16 @@ describe('heatsink presets H2 exit', () => {
     expect(warnings.filter((w) => w.severity === 'error')).toEqual([])
     // DF136: plunges into uncut material are only the leaves too small for a helix or a ramp
     // (one level each), as many as before the low entries (0.1 mm cells, moved by 5 mm)
-    expect(airCut(shifted(tp, 5, 5), D2, { length: 50, width: 50 }, [], 0.1).plunges).toBe(PLUNGES)
+    // the heightmap's 5 mm margin is material to it: SE-d's plunges past the stock's edge are air
+    const past = tp.passes
+      .filter((p) => p.kind === 'rough')
+      .flatMap((p) => p.moves)
+      .filter((m) => m.kind === 'line' && m.role === 'plunge')
+      .filter((m) => m.kind !== 'drill' && [m.to[0], m.to[1]].some((v) => v < 0 || v > 40))
+    expect(past.length).toBeGreaterThan(0)
+    expect(
+      airCut(shifted(tp, 5, 5), D2, { length: 50, width: 50 }, [], 0.1).plunges - past.length,
+    ).toBe(PLUNGES)
     const e = expectOk(await exportPlan(s.d.doc, planId, svc))
     await expect(e.lines.join('\n') + '\n').toMatchFileSnapshot(
       '__golden__/heatsink-pins-square.nc',

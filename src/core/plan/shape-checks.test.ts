@@ -3,6 +3,7 @@
 // shape checks in the rebuild and blocker checks (validity.ts) and plan-only edits of shape
 // operations (decision T-F). Doc: docs/modes/plan-v0.3.md#plan-side
 import { describe, expect, it } from 'vitest'
+import { PAD_SHARE } from '../toolpath/region-open-entry'
 import { Ok } from '../../shared/result'
 import { expectErrCode, expectOk } from '../../shared/testing/result'
 import { createInProcessWorkers } from '../commands/jobs'
@@ -431,10 +432,13 @@ describe('open sides of pockets (DF61)', () => {
 
   it('an open pocket reaches past every stock side it opens; a closed pocket stays within', async () => {
     const open = (await reachOf(ring(['100', '60'])))!
-    // the tool edge goes up to r (1 + √½) + allowance past the edge, and at least past it
+    // the tool edge goes up to r (1 + √½) + allowance past the edge, or D + PF7's pad share +
+    // allowance where a ring is entered from past the edge (SE-d), and at least past it
     for (const v of [open.xMin, open.xMax, open.yMin, open.yMax]) {
       expect(v).toBeGreaterThan(0)
-      expect(v).toBeLessThanOrEqual(3 * (1 + Math.SQRT1_2) + 0.5 + 1e-9)
+      expect(v).toBeLessThanOrEqual(
+        Math.max(3 * (1 + Math.SQRT1_2), 6 + PAD_SHARE * 6) + 0.5 + 1e-9,
+      )
     }
     // a 40 × 20 pocket in the middle of the 100 × 60 stock
     expect(await reachOf([rect('40', '20', '4')])).toEqual({ xMin: 0, xMax: 0, yMin: 0, yMax: 0 })
