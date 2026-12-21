@@ -162,7 +162,8 @@ describe('the 40_clamp’s slope (SE-c)', () => {
     expect(higher(now.field, old.field)).toBeLessThanOrEqual(0.01)
     // the same slope left for its finish, closed walls untouched: no deeper than before either
     expect(higher(old.field, now.field)).toBeLessThanOrEqual(0.3)
-    expect(now.tp.stats.estimatedSeconds).toBeLessThan(old.tp.stats.estimatedSeconds - 200)
+    // 349 s against 463 s (746 s before DF1070 cut the tiles' narrow pieces at the offset rating)
+    expect(now.tp.stats.estimatedSeconds).toBeLessThan(old.tp.stats.estimatedSeconds - 100)
     // the returns in front count in the reach the header and Plan show
     const reach = (c: typeof now) =>
       toolpathOverreach(c.tp, c.tool.diameter, [c.stock.length, c.stock.width]).yMin

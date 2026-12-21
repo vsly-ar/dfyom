@@ -37,6 +37,7 @@ import {
 import type {
   AdaptiveFallback,
   GeneratorInput,
+  Pass,
   PocketStrategy,
   Toolpath,
   ToolpathTool,
@@ -96,6 +97,7 @@ import {
   engagementFeedFactor,
   LINK_LIFT,
   LINK_LIFT_MIN,
+  MIN_CUTTING_RADIUS,
   passSegDegrees,
   pathLength,
   type AdaptivePlan,
@@ -195,6 +197,13 @@ export interface RegionPocketOperation {
    * Doc: docs/plans/proposal-side-entry.md#se-d-implementation-notes
    */
   readonly fromEdge?: true | undefined
+  /**
+   * DF1070: the roughing's tool-centre region itself (the pieces of an adaptive pass it cuts by
+   * offset rings), in place of the one `region` gives; with `roughing` (no finishing ring). Set
+   * only by `generateRegionPocket` for its own fallback run. Absent: from `region`, as before.
+   * Doc: docs/plans/proposal-adaptive-clearing.md#per-piece-fallback-df1070-df1071
+   */
+  readonly centres?: Region | undefined
 }
 
 /** DF995: the gap an earlier cut left between the pieces of a pocket's rest (face frame). */
@@ -414,8 +423,8 @@ function cutRegionPocket(
       'stepover must be ≤ 0.9 × tool diameter',
       { stepover: cutting.stepover, max: 0.9 * tool.diameter },
     )
-  const slots = op.slots ?? []
-  if (op.region.pieces.length === 0 && slots.length === 0)
+  let slots = op.slots ?? []
+  if (op.region.pieces.length === 0 && slots.length === 0 && op.centres === undefined)
     issues.rule('invariant', 'operation.region', 'empty', 'the region is empty')
   const R = tool.diameter / 2
   const flatRadius = R - tool.cornerRadius
@@ -426,7 +435,7 @@ function cutRegionPocket(
 
   // the wall's tool-centre region; a tool up to TOOL_FIT_TOLERANCE too wide is accepted (v0.1)
   let wall: Region = { pieces: [] }
-  if (issues.invariant.length === 0 && op.region.pieces.length > 0) {
+  if (issues.invariant.length === 0 && op.region.pieces.length > 0 && op.centres === undefined) {
     for (const d of [R, R - TOOL_FIT_TOLERANCE]) {
       const r = port.offset(op.region, d)
       if (r.isErr()) return Err(r.unwrapErr())
@@ -453,6 +462,8 @@ function cutRegionPocket(
     rootPieces.push(...pieces)
     for (const _ of pieces) rootFinished.push(finished)
   }
+  // DF1070: a fallback run's tool-centre region is given
+  if (op.centres !== undefined) pushRoots(op.centres.pieces, false)
   for (const piece of wall.pieces) {
     if (a <= EPSILON) {
       pushRoots([piece], false)
@@ -491,7 +502,7 @@ function cutRegionPocket(
   const fullTree = roundedR.unwrap()
   // the roughing's tool-centre region as cut (its roots, rounded)
   const roots: Region = { pieces: fullTree.map((n) => n.piece) }
-  let tree = fullTree
+  let tree: readonly RingNode[] = fullTree
   let restInsideRegion: Region | undefined
   // SM-8: a seeded rest cuts the whole tree from its seed (no rest regions assumed, P3)
   if (op.restAfter !== undefined && !seeded) {
@@ -587,6 +598,8 @@ function cutRegionPocket(
   // centre-line cuts.
   const adaptive = new Map<RingNode, { plan: AdaptivePlan; passes: Seg[][] }>()
   const fallbacks: AdaptiveFallback[] = []
+  // DF1070: the passes of the offset roughing of the pieces adaptive does not cut, cut first
+  let before: readonly Pass[] = []
   // SM-8: a seeded rest's plans per roughing level (one per distinct seed)
   let seededPlans: Map<RingNode, { plan: AdaptivePlan; passes: Seg[][] }>[] | undefined
   // PF7: the entries of a pocket opened into the waste, per piece (`entryFrom`)
@@ -741,16 +754,70 @@ function cutRegionPocket(
     })
     if (got.isErr()) return Err(got.unwrapErr())
     for (const [n, plan] of got.unwrap().plans) adaptive.set(n, plan)
-    for (const x of got.unwrap().fallbacks) fallbacks.push(x.reason)
-    // AC3: feeds rated as adaptive (deep, thinned) cannot cut a piece by offset rings: the whole
-    // pass then runs offset rings at the slot values (adaptive's pieces need its own feeds)
-    if (cutting.adaptive !== undefined && fallbacks.length > 0) {
-      const off = generateRegionPocket(
-        { ...input, cutting: offsetCutting(cutting), strategy: withoutClearing(st) },
+    // DF1071: a piece whose boundary loop fails (a sharp corner: a corner relief's lobe) keeps its
+    // part where the tool turns adaptive; the rest of it falls back
+    const opts = {
+      radius: R,
+      optimalLoad: step,
+      climb: !cw,
+      ...(st.bothWays === true ? { bothWays: true as const } : {}),
+      helixRadius: Math.min(st.helixDiameter, tool.diameter) / 2,
+      steps,
+    }
+    const split = new Map<RingNode, RingNode[]>()
+    const offsetPieces: RegionPiece[] = []
+    for (const x of got.unwrap().fallbacks) {
+      fallbacks.push(x.reason)
+      if (x.reason === 'boundary' && cutting.adaptive !== undefined) {
+        const opened = openedPiece(port, x.node, ADAPTIVE_OPENING * tool.diameter)
+        if (opened.isErr()) return Err(opened.unwrapErr())
+        const o = opened.unwrap()
+        if (o !== undefined) {
+          const again = adaptivePlans(port, o.main, opts)
+          if (again.isErr()) return Err(again.unwrapErr())
+          if (again.unwrap().fallbacks.length === 0) {
+            for (const [n, plan] of again.unwrap().plans) adaptive.set(n, plan)
+            split.set(x.node, o.main)
+            offsetPieces.push(...o.rest)
+            continue
+          }
+        }
+      }
+      offsetPieces.push(x.node.piece)
+    }
+    // AC3: feeds rated as adaptive (deep, thinned) cannot cut a piece by offset rings. DF1070:
+    // the pieces adaptive cuts stay adaptive; the others (and H1's slots) are cut first as an
+    // offset roughing at the slot values (the offset pocket's rating), level by level at its
+    // stepdown; with no adaptive piece the whole pass is that offset pocket
+    if (cutting.adaptive !== undefined && (fallbacks.length > 0 || slots.length > 0)) {
+      const plain = { ...input, cutting: offsetCutting(cutting), strategy: withoutClearing(st) }
+      if (adaptive.size === 0) {
+        const off = generateRegionPocket(plain, port, steps)
+        return off.map((tp) =>
+          fallbacks.length > 0 ? { ...tp, adaptiveFallbacks: fallbacks } : tp,
+        )
+      }
+      tree = tree.flatMap((n) => split.get(n) ?? (adaptive.has(n) ? [n] : []))
+      const off = cutRegionPocket(
+        {
+          ...plain,
+          // each piece down to its floor before the next (PW13): fallback pieces lie apart
+          strategy: { ...plain.strategy, order: 'region' },
+          operation: {
+            region: op.region,
+            onZ: op.onZ,
+            depth: op.depth,
+            roughing: true,
+            centres: { pieces: offsetPieces },
+            ...(slots.length === 0 ? {} : { slots }),
+          },
+        },
         port,
         steps,
       )
-      return off.map((tp) => ({ ...tp, adaptiveFallbacks: fallbacks }))
+      if (off.isErr()) return Err(off.unwrapErr())
+      before = off.unwrap().passes
+      slots = []
     }
   }
   // DF122: the whole tree's leaves, for levels below the roughing's floor (on first use)
@@ -1790,9 +1857,55 @@ function cutRegionPocket(
   if (trap !== undefined) return Err(trap)
   const end = b.position
   if (end !== undefined) b.rapid([end[0], end[1], heights.clearanceHeight], 'retract')
-  const tp = toolpath(input, b.build())
+  const tp = toolpath(input, [...before, ...b.build()])
   return Ok(fallbacks.length > 0 ? { ...tp, adaptiveFallbacks: fallbacks } : tp)
 }
+
+/**
+ * DF1071: the radius (a share of D) of the disc an adaptive piece's part must hold everywhere when
+ * its boundary loop fails (`openedPiece`): the passes' minimum cutting radius (ACQ6). A corner
+ * relief's lobe, a sharp spike of the tool-centre region, is narrower and falls back alone.
+ * Measured on a 40 × 30 dogbone pocket (Ø6.22, 6 mm): 0.1 D 1233 s, 0.25 D 1292 s, 0.5 D 1299 s.
+ */
+export const ADAPTIVE_OPENING = MIN_CUTTING_RADIUS
+
+/**
+ * DF1071: a root piece `n` split into its opening by `rho` (the points of discs of radius `rho`
+ * that fit in it, `offset` by `rho` then by −`rho`: its spikes and slivers cut off, its convex
+ * corners rounded to `rho`), the
+ * pieces adaptive may cut (`main`), and the rest of it (`rest`), cut by offset rings. Undefined
+ * when nothing is cut off or nothing is left.
+ * Doc: docs/plans/proposal-adaptive-clearing.md#per-piece-fallback-df1070-df1071
+ */
+export function openedPiece(
+  port: Region2dPort,
+  n: RingNode,
+  rho: number,
+): AppResult<{ main: RingNode[]; rest: RegionPiece[] } | undefined> {
+  const opened = port
+    .offset(n.region, rho)
+    .andThen((r) => (r.pieces.length === 0 ? Ok(r) : port.offset(r, -rho)))
+    .andThen((r) => (r.pieces.length === 0 ? Ok(r) : port.intersect(r, n.region)))
+  if (opened.isErr()) return Err(opened.unwrapErr())
+  const main = opened.unwrap()
+  if (main.pieces.length === 0) return Ok(undefined)
+  const restR = port.difference(n.region, main)
+  if (restR.isErr()) return Err(restR.unwrapErr())
+  const rest = restR.unwrap().pieces.filter((p) => regionArea({ pieces: [p] }) > OPENING_DEBRIS)
+  if (rest.length === 0) return Ok(undefined)
+  return Ok({
+    main: main.pieces.map((piece) => ({
+      piece,
+      region: { pieces: [piece] },
+      offset: n.offset,
+      children: [],
+    })),
+    rest,
+  })
+}
+
+/** DF1071: a rest piece of an opening smaller than this (mm²) is the 2D library's debris. */
+const OPENING_DEBRIS = 1e-6
 
 /**
  * A narrow slot's finishing loop (DF164) from its end `a` (`fromA`) or `b`: a straight lead from

@@ -188,6 +188,54 @@ describe('resolveFeeds at a load (AC3)', () => {
     expect(offset.adaptive).toBeUndefined()
   })
 
+  // DF1070: the slot values are the offset pocket's own rating (its entry, the pieces it cuts by
+  // offset rings), not the slot at adaptive's start load
+  it('DF1070: an adaptive pass’s slot values are the offset pocket’s at its level', () => {
+    const al = { materialClass: 'aluminum' as const }
+    // the plunge rate: at most the pass's own (the slot's at its load)
+    const slot = (r: ResolvedFeeds) => {
+      const a = r.adaptive!
+      expect(a.slotPlungeRate).toBe(v(r, 'plungeRate'))
+      return [a.slotFeedRate, a.slotStepdown, a.slotStepover]
+    }
+    const offsetOf = (r: ResolvedFeeds) =>
+      (['feedRate', 'stepdown', 'stepover'] as const).map((f) => v(r, f))
+    // adaptive's start (50 %) rates them at the machine's level, as an offset pocket runs
+    const start = resolveFeeds(
+      input({ ...al, clearing: 'adaptive', load: 50, levelSource: 'adaptiveStart' }),
+    )
+    expect(slot(start)).toEqual(offsetOf(resolveFeeds(input(al))))
+    const machine = resolveFeeds(
+      input({
+        ...al,
+        clearing: 'adaptive',
+        load: 50,
+        levelSource: 'adaptiveStart',
+        offsetLevel: 'conservative',
+      }),
+    )
+    expect(slot(machine)).toEqual(
+      offsetOf(resolveFeeds(input({ ...al, level: 'conservative', levelSource: 'machine' }))),
+    )
+    // a load of the pass's own applies to the offset pocket too
+    const own = resolveFeeds(input({ ...al, clearing: 'adaptive', load: 40, levelSource: 'pass' }))
+    expect(slot(own)).toEqual(
+      offsetOf(resolveFeeds(input({ ...al, load: 40, levelSource: 'pass' }))),
+    )
+    // the start's slot stepdown is deeper than the slot at its 50 %, and still a slot's
+    expect(start.adaptive!.slotStepdown).toBeGreaterThan(own.adaptive!.slotStepdown)
+    expect(start.adaptive!.slotStepdown).toBeLessThan(v(start, 'stepdown'))
+    // an entered (adaptive) stepdown never reaches the offset rings; a lower one still holds them
+    const deep = resolveFeeds(
+      input({ ...al, clearing: 'adaptive', overrides: { stepdown: mm('3') } }),
+    )
+    expect(deep.adaptive!.slotStepdown).toBe(v(resolveFeeds(input(al)), 'stepdown'))
+    const shallow = resolveFeeds(
+      input({ ...al, clearing: 'adaptive', overrides: { stepdown: mm('0.05') } }),
+    )
+    expect(shallow.adaptive!.slotStepdown).toBe(0.05)
+  })
+
   it('no load: today’s numbers (offset unchanged)', () => {
     expect(values(resolveFeeds(input({ level: 'normal' })))).toEqual(values(resolveFeeds(input())))
     expect(resolveFeeds(input()).level.load).toBeUndefined()

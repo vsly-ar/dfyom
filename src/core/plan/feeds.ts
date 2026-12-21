@@ -15,7 +15,6 @@ import type { MaterialClass } from '../library/item'
 import type { CuttingPreset, Tool } from '../library/tool'
 import type { Quantity } from '../quantity/quantity'
 import {
-  adaptiveSlot,
   checkCutting,
   cuttingAt,
   finishingAt,
@@ -184,6 +183,13 @@ export interface FeedsInput {
    * Doc: docs/plans/proposal-adaptive-clearing.md#stepdown-and-feed-the-equal-force-rule
    */
   readonly clearing?: 'adaptive'
+  /**
+   * DF1070: with `levelSource` `adaptiveStart`, the level the pass would run at as an offset
+   * pocket (the machine's default; absent: normal). Its slot values are rated there
+   * (`offsetRated`), not at adaptive's start load.
+   * Doc: docs/architecture/feeds-speeds.md#load-slider-ac3
+   */
+  readonly offsetLevel?: FeedsLevel
 }
 
 /**
@@ -706,6 +712,80 @@ const perField = <T>(f: (field: FeedField) => T): Record<FeedField, T> =>
  * (`resolvePassFeeds`).
  */
 export function resolveFeeds(input: FeedsInput, data?: readonly MaterialRow[]): ResolvedFeeds {
+  const r = resolveOwn(input, data)
+  return input.clearing === 'adaptive' && r.adaptive !== undefined ? offsetRated(r, input, data) : r
+}
+
+/**
+ * DF1070: an adaptive pass's slot values (its entry, its floor pass and every piece it cuts by
+ * offset rings) are the offset pocket's own rating: the pass resolved as an offset pocket (or
+ * profile) of the same tool, material, machine, stickout and level or load (adaptive's start load
+ * replaced by `offsetLevel`), by the calculator alone (no preset, entered or locked value but the
+ * spindle speed), which rates it as a slot (feeds-speeds.md § Engagement per strategy); at most the values the
+ * pass uses (an entered or preset value already lower), the feeds scaled down to the pass's spindle
+ * speed when it is lower (the same chip). Without calculator data: the values used, as before.
+ * Doc: docs/architecture/feeds-speeds.md#load-slider-ac3
+ */
+function offsetRated(
+  r: ResolvedFeeds,
+  i: FeedsInput,
+  data: readonly MaterialRow[] | undefined,
+): ResolvedFeeds {
+  const a = r.adaptive!
+  const {
+    clearing: _clearing,
+    presetAdapts: _adapts,
+    presetFits: _fits,
+    finishPresets: _finishPresets,
+    finishOverrides: _finishOverrides,
+    offsetLevel,
+    level: _level,
+    load: _load,
+    levelSource: _source,
+    ...rest
+  } = i
+  const speed = i.overrides.spindleSpeed
+  const off = resolveOwn(
+    {
+      ...rest,
+      preset: None,
+      overrides: speed === undefined ? {} : { spindleSpeed: speed },
+      locked: (i.locked ?? []).filter((f) => f === 'spindleSpeed'),
+      auto: true,
+      ...(i.levelSource === 'adaptiveStart'
+        ? offsetLevel === undefined
+          ? {}
+          : { level: offsetLevel, levelSource: 'machine' as const }
+        : {
+            ...(i.level === undefined ? {} : { level: i.level }),
+            ...(i.load === undefined ? {} : { load: i.load }),
+            ...(i.levelSource === undefined ? {} : { levelSource: i.levelSource }),
+          }),
+    },
+    data,
+  )
+  const v = (f: FeedField) => off.fields[f].map((x) => x.value)
+  const n = r.fields.spindleSpeed.map((x) => x.value)
+  const k =
+    n.isSome() && v('spindleSpeed').isSome()
+      ? Math.min(1, n.unwrap() / v('spindleSpeed').unwrap())
+      : 1
+  return {
+    ...r,
+    adaptive: {
+      ...a,
+      slotFeedRate: v('feedRate').mapOr(a.slotFeedRate, (f) => Math.min(a.slotFeedRate, f * k)),
+      slotPlungeRate: v('plungeRate').mapOr(a.slotPlungeRate, (f) =>
+        Math.min(a.slotPlungeRate, f * k),
+      ),
+      slotStepdown: v('stepdown').mapOr(a.slotStepdown, (d) => Math.min(a.slotStepdown, d)),
+      slotStepover: v('stepover').mapOr(a.slotStepover, (s) => Math.max(a.optimalLoad, s)),
+    },
+  }
+}
+
+/** `resolveFeeds` without DF1070's offset rating of an adaptive pass's slot values. */
+function resolveOwn(input: FeedsInput, data?: readonly MaterialRow[]): ResolvedFeeds {
   // DF860: the tool's caps hold everything the calculator holds within the machine
   const i: FeedsInput = { ...input, machine: withToolCaps(input.machine, input.tool) }
   const level = i.level ?? DEFAULT_FEEDS_LEVEL
@@ -991,26 +1071,23 @@ function resolveAtLevel(
     },
     ...(adaptive
       ? adaptiveFeedsOf(
-          base,
           fields,
           i.machine,
           scaleAe(fallback('stepover', { kind: i.kind, tool: i.tool }).unwrapOr(0.4 * D)),
-          data,
         )
       : {}),
   }
 }
 
 /**
- * AC3: an adaptive pass's optimal load and slot values: the calculator's slot feed and stepdown
- * at the same load, at most the values used (a preset's or an entered feed already lower).
+ * AC3: an adaptive pass's optimal load and slot values: here the values used (`resolveFeeds` then
+ * rates them as the offset pocket's, DF1070 `offsetRated`); the slot stepover at least the
+ * strategy's at the level.
  */
 function adaptiveFeedsOf(
-  base: CuttingInput,
   fields: Readonly<Record<FeedField, Option<ResolvedFeed>>>,
   machine: Option<MachineLimits>,
   offsetStepover: number,
-  data: readonly MaterialRow[] | undefined,
 ): { adaptive?: AdaptiveFeeds } {
   const value = (f: FeedField) => fields[f].map((r) => r.value)
   const feed = value('feedRate')
@@ -1018,22 +1095,12 @@ function adaptiveFeedsOf(
   const stepdown = value('stepdown')
   const stepover = value('stepover')
   if (feed.isNone() || plunge.isNone() || stepdown.isNone() || stepover.isNone()) return {}
-  const slot = data === undefined ? adaptiveSlot(base) : adaptiveSlot(base, data)
   return {
     adaptive: {
       optimalLoad: stepover.unwrap(),
-      slotFeedRate: Math.min(
-        feed.unwrap(),
-        slot.mapOr(Infinity, (v) => v.feedRate),
-      ),
-      slotPlungeRate: Math.min(
-        plunge.unwrap(),
-        slot.mapOr(Infinity, (v) => v.plungeRate),
-      ),
-      slotStepdown: Math.min(
-        stepdown.unwrap(),
-        slot.mapOr(Infinity, (v) => v.stepdown),
-      ),
+      slotFeedRate: feed.unwrap(),
+      slotPlungeRate: plunge.unwrap(),
+      slotStepdown: stepdown.unwrap(),
       slotStepover: Math.max(stepover.unwrap(), offsetStepover),
       ...(machine.isSome() ? { maxFeed: machine.unwrap().maxFeedXY } : {}),
     },
