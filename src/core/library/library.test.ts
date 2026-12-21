@@ -3,9 +3,11 @@ import { AppError } from '../../shared/errors/app-error'
 import { Err, Ok, Some } from '../../shared/result'
 import { expectErrCode, expectOk } from '../../shared/testing/result'
 import { Library, type LibraryChange } from './library'
+import { controllerBuild } from './controller-settings'
 import { LibraryItem, parseValues } from './library-item'
 import { flatEndMillValues, machineValues, stockValues } from './library.fixture'
 import { createMemoryLibraryStorage, type SeedFile } from './memory-storage'
+import { Snapshot, takeSnapshot } from './snapshot'
 import type { LibraryStorage } from './storage'
 
 const T0 = '2026-11-17T10:00:00.000Z'
@@ -188,38 +190,53 @@ describe('Library controller settings (DF231)', () => {
     expect(again.item.values.toDTO()).toEqual(found.item.values.toDTO())
   })
 
-  it("DF1051: stores [OPT:]'s planner blocks and RX size on the machine, in the same write", async () => {
+  it("DF1051: [OPT:]'s planner blocks and RX size stay in the snapshot; plan copies take them", async () => {
     const { lib } = await open([
       { kind: 'machine', id: 'm', content: stored('m', 1, machineValues()) },
     ])
+    const found = lib.lookup('machine', 'm')
+    if (found.state !== 'found') throw new Error('not found')
+    const before = JSON.stringify(found.item.values.toDTO())
     const build = { letters: 'VMZHL', blocks: 35, rx: 254 }
     const first = expectOk(
       await lib.captureControllerSettings('m', snap({ '110': 5000 }, { build })),
     )
     expect(first.written).toBe(true)
-    expect(first.item.revision).toBe(2)
-    const m = first.item.values.toDTO()
-    expect(m).toMatchObject({ plannerBlocks: 35, rxBufferBytes: 254 })
-    // the same build again: nothing written
-    expect(
-      expectOk(await lib.captureControllerSettings('m', snap({ '110': 5000 }, { build }))).written,
-    ).toBe(false)
-    // a machine whose snapshot was stored before DF1051 takes the values at the next connect
-    const { lib: old } = await open([
-      { kind: 'machine', id: 'm', content: stored('m', 1, machineValues()) },
+    // the values (so the machine key and plan copies) are untouched; the snapshot holds the build
+    expect(JSON.stringify(first.item.values.toDTO())).toBe(before)
+    expect(first.item.controllerSettings.andThen(controllerBuild).unwrap()).toEqual({
+      blocks: 35,
+      rxBytes: 254,
+    })
+    // a copy taken now carries it as bookkeeping (in its record, not its values)
+    const copy = expectOk(takeSnapshot(first.item, 's1', T1))
+    const dto = copy.toDTO()
+    expect(dto).toMatchObject({ kind: 'machine', controllerBuild: { blocks: 35, rxBytes: 254 } })
+    expect(JSON.stringify(dto.values)).toBe(before)
+    const loaded = expectOk(Snapshot.fromDTO(dto))
+    expect(loaded.values.kind === 'machine' && loaded.values.controllerBuild.unwrap()).toEqual({
+      blocks: 35,
+      rxBytes: 254,
+    })
+    // an RX size past the sender's 1024 is taken as the sender fills it; no blocks reported
+    expect(controllerBuild({ build: { letters: 'V', rx: 4096 } }).unwrap()).toEqual({
+      rxBytes: 1024,
+    })
+    expect(controllerBuild({ build: { letters: 'V', blocks: 1 } }).isNone()).toBe(true)
+    expect(controllerBuild({}).isNone()).toBe(true)
+  })
+
+  it('DF1051: a machine file saved with the build in its values still loads (without them)', async () => {
+    const { lib } = await open([
+      {
+        kind: 'machine',
+        id: 'm',
+        content: stored('m', 1, { ...machineValues(), plannerBlocks: 35, rxBufferBytes: 254 }),
+      },
     ])
-    expectOk(await old.captureControllerSettings('m', snap({ '110': 5000 })))
-    const later = expectOk(await old.captureControllerSettings('m', snap({ '110': 5000 })))
-    expect(later.written).toBe(false)
-    const taken = expectOk(
-      await old.captureControllerSettings(
-        'm',
-        snap({ '110': 5000 }, { build: { letters: 'V', rx: 4096 } }),
-      ),
-    )
-    // an RX size past the sender's 1024 is stored as the sender fills it; no blocks reported
-    expect(taken.item.values.toDTO()).toMatchObject({ rxBufferBytes: 1024 })
-    expect(taken.item.values.toDTO()).not.toHaveProperty('plannerBlocks')
+    const found = lib.lookup('machine', 'm')
+    if (found.state !== 'found') throw new Error('not found')
+    expect(found.item.values.toDTO()).not.toHaveProperty('plannerBlocks')
   })
 
   it('refuses an unknown machine; only machines keep controller settings', async () => {

@@ -6,8 +6,7 @@
  * Doc: docs/architecture/library.md#controller-settings-snapshot-df231
  */
 import { z } from 'zod'
-import { Some, type Option } from '../../shared/result'
-import { PLANNER_BLOCKS_MAX, PLANNER_BLOCKS_MIN, RX_BUFFER_MAX, RX_BUFFER_MIN } from './machine.dto'
+import { None, Some, type Option } from '../../shared/result'
 
 /** `$I`'s `[OPT:]` as the run host reports it (protocol.ts `BuildOptionsSchema`). */
 const BuildSchema = z.object({
@@ -68,25 +67,44 @@ export function sameControllerSettings(a: Content, b: Content): boolean {
 }
 
 /**
- * DF1051: the machine values a snapshot's `[OPT:]` build gives: the planner blocks when within
- * `[2, 1000]`, the RX size as the sender fills it (`sender.ts` `rxBufferBytes`: from 80 to 1024);
- * a value not reported is absent (the machine keeps what it has).
+ * DF1051: the range of `$I`'s `[OPT:]` build values the time model takes: blocks as the run
+ * journal takes them, the RX size as the sender fills it (`sender.ts` `rxBufferBytes`: a full
+ * 80-byte line up to 1024).
  * Doc: docs/architecture/library.md#controller-build-df1051
  */
-export function buildValues(build: ControllerSettingsDTO['build']): {
-  plannerBlocks?: Option<number>
-  rxBufferBytes?: Option<number>
-} {
-  const blocks = build?.blocks
-  const rx = build?.rx
-  return {
+export const PLANNER_BLOCKS_MIN = 2
+export const PLANNER_BLOCKS_MAX = 1000
+export const RX_BUFFER_MIN = 80
+export const RX_BUFFER_MAX = 1024
+
+/**
+ * DF1051: what the time model takes of a controller's `[OPT:]`: its planner blocks and RX buffer
+ * bytes, each absent when not reported (GRBL's 15 and 128 then). Not a machine value: read from
+ * the snapshot, carried by a plan's machine copy as bookkeeping (`Machine.controllerBuild`).
+ */
+export const ControllerBuildSchema = z.object({
+  blocks: z.number().int().min(PLANNER_BLOCKS_MIN).max(PLANNER_BLOCKS_MAX).exactOptional(),
+  rxBytes: z.number().int().min(RX_BUFFER_MIN).max(RX_BUFFER_MAX).exactOptional(),
+})
+export type ControllerBuild = z.output<typeof ControllerBuildSchema>
+
+/**
+ * DF1051: the build a snapshot's `[OPT:]` gives: the planner blocks when within `[2, 1000]`, the
+ * RX size as the sender fills it (clamped to `[80, 1024]`); None when it reports neither.
+ * Doc: docs/architecture/library.md#controller-build-df1051
+ */
+export function controllerBuild(
+  snapshot: Pick<ControllerSettingsDTO, 'build'>,
+): Option<ControllerBuild> {
+  const blocks = snapshot.build?.blocks
+  const rx = snapshot.build?.rx
+  const out: { blocks?: number; rxBytes?: number } = {
     ...(blocks !== undefined && blocks >= PLANNER_BLOCKS_MIN && blocks <= PLANNER_BLOCKS_MAX
-      ? { plannerBlocks: Some(blocks) }
+      ? { blocks }
       : {}),
-    ...(rx === undefined
-      ? {}
-      : { rxBufferBytes: Some(Math.min(RX_BUFFER_MAX, Math.max(RX_BUFFER_MIN, rx))) }),
+    ...(rx === undefined ? {} : { rxBytes: Math.min(RX_BUFFER_MAX, Math.max(RX_BUFFER_MIN, rx)) }),
   }
+  return Object.keys(out).length === 0 ? None : Some(out)
 }
 
 /** A parsed `$$` (`Map<n, value>`, `parseSettingsText`) as the snapshot's record. */

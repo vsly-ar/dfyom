@@ -34,7 +34,13 @@ import type {
   ToolSetterDTO,
   WorkAreaDTO,
 } from './machine.dto'
-import { PLANNER_BLOCKS_MAX, PLANNER_BLOCKS_MIN, RX_BUFFER_MAX, RX_BUFFER_MIN } from './machine.dto'
+import {
+  PLANNER_BLOCKS_MAX,
+  PLANNER_BLOCKS_MIN,
+  RX_BUFFER_MAX,
+  RX_BUFFER_MIN,
+  type ControllerBuild,
+} from './controller-settings'
 import type { QuantityDTO } from '../quantity/quantity.dto'
 
 const AXES = ['x', 'y', 'z'] as const
@@ -290,13 +296,6 @@ export interface MachineProps {
   readonly arcTolerance: Option<Quantity>
   /** GRBL `$100–$102`: scalar quantities in steps/mm. */
   readonly stepsPerMm: Option<Axes<Quantity>>
-  /**
-   * DF1051: the planner blocks `$I`'s `[OPT:]` reports (stored at a serial connect); None = GRBL's
-   * 15. Only the time estimate uses it (docs/architecture/library.md#controller-build-df1051).
-   */
-  readonly plannerBlocks: Option<number>
-  /** DF1051: the RX buffer bytes `[OPT:]` reports; None = GRBL's 128. Time estimate only. */
-  readonly rxBufferBytes: Option<number>
   readonly spindle: Spindle
   readonly programUnits: 'mm' | 'in'
   readonly toolChanger: 'none'
@@ -349,6 +348,14 @@ export interface MachineProps {
   readonly bed: Option<Bed>
   /** DF234 LZ2: the laser head beside the spindle; None = no laser. */
   readonly laser: Option<Laser>
+  /**
+   * DF1051: the planner blocks and RX size the controller's `$I` `[OPT:]` reported. Bookkeeping,
+   * not a value: never in `toDTO`/`fromDTO` (so not in the library's values, the "library changed"
+   * compare or the machine key); a plan's copy takes it from its snapshot record
+   * (`Snapshot.controllerBuild`). Only the time estimate reads it (`machinePlanner`); absent/None =
+   * GRBL's 15 and 128. Doc: docs/architecture/library.md#controller-build-df1051
+   */
+  readonly controllerBuild?: Option<ControllerBuild>
 }
 
 function checkAxes(c: InvariantChecker, field: string, a: Axes<Quantity>, kind: QuantityKind) {
@@ -356,10 +363,10 @@ function checkAxes(c: InvariantChecker, field: string, a: Axes<Quantity>, kind: 
 }
 
 /** DF1051: a whole number in `[min, max]` (the `[OPT:]` build values). */
-function checkCount(c: InvariantChecker, field: string, v: number, min: number, max: number) {
+function checkCount(c: InvariantChecker, path: string[], v: number, min: number, max: number) {
   c.check(
     Number.isInteger(v) && v >= min && v <= max,
-    [field],
+    path,
     'range',
     `must be a whole number from ${min} to ${max}`,
     { min, max, actual: v },
@@ -401,8 +408,6 @@ export class Machine implements MachineProps {
     readonly junctionDeviation: Option<Quantity>,
     readonly arcTolerance: Option<Quantity>,
     readonly stepsPerMm: Option<Axes<Quantity>>,
-    readonly plannerBlocks: Option<number>,
-    readonly rxBufferBytes: Option<number>,
     readonly spindle: Spindle,
     readonly programUnits: 'mm' | 'in',
     readonly toolChanger: 'none',
@@ -423,6 +428,7 @@ export class Machine implements MachineProps {
     readonly toolSetter: Option<ToolSetterSpot>,
     readonly bed: Option<Bed>,
     readonly laser: Option<Laser>,
+    readonly controllerBuild: Option<ControllerBuild>,
   ) {
     invariants('Machine', (c) => {
       checkNameAndNotes(c, name, notes)
@@ -433,16 +439,19 @@ export class Machine implements MachineProps {
         checkPositive(c, ['junctionDeviation'], junctionDeviation.unwrap(), 'length')
       if (arcTolerance.isSome()) checkPositive(c, ['arcTolerance'], arcTolerance.unwrap(), 'length')
       if (stepsPerMm.isSome()) checkAxes(c, 'stepsPerMm', stepsPerMm.unwrap(), 'scalar')
-      if (plannerBlocks.isSome())
-        checkCount(
-          c,
-          'plannerBlocks',
-          plannerBlocks.unwrap(),
-          PLANNER_BLOCKS_MIN,
-          PLANNER_BLOCKS_MAX,
-        )
-      if (rxBufferBytes.isSome())
-        checkCount(c, 'rxBufferBytes', rxBufferBytes.unwrap(), RX_BUFFER_MIN, RX_BUFFER_MAX)
+      if (controllerBuild.isSome()) {
+        const { blocks, rxBytes } = controllerBuild.unwrap()
+        if (blocks !== undefined)
+          checkCount(
+            c,
+            ['controllerBuild', 'blocks'],
+            blocks,
+            PLANNER_BLOCKS_MIN,
+            PLANNER_BLOCKS_MAX,
+          )
+        if (rxBytes !== undefined)
+          checkCount(c, ['controllerBuild', 'rxBytes'], rxBytes, RX_BUFFER_MIN, RX_BUFFER_MAX)
+      }
       checkPositive(c, ['spindle', 'maxSpeed'], spindle.maxSpeed, 'spindleSpeed')
       if (spindle.minSpeed.isSome()) {
         const min = spindle.minSpeed.unwrap()
@@ -535,8 +544,6 @@ export class Machine implements MachineProps {
           p.junctionDeviation,
           p.arcTolerance,
           p.stepsPerMm.map(copy),
-          p.plannerBlocks,
-          p.rxBufferBytes,
           { ...p.spindle },
           p.programUnits,
           p.toolChanger,
@@ -557,6 +564,9 @@ export class Machine implements MachineProps {
           p.toolSetter.map((t) => ({ ...t })),
           p.bed.map(frozenBed),
           p.laser.map(frozenLaser),
+          (p.controllerBuild ?? (None as Option<ControllerBuild>)).map((b) =>
+            Object.freeze({ ...b }),
+          ),
         ),
     )
   }
@@ -624,8 +634,6 @@ export class Machine implements MachineProps {
         junctionDeviation: q.junctionDeviation,
         arcTolerance: q.arcTolerance,
         stepsPerMm: q.stepsPerMm,
-        plannerBlocks: toOption(dto.plannerBlocks),
-        rxBufferBytes: toOption(dto.rxBufferBytes),
         spindle: {
           control: dto.spindle.control,
           maxSpeed: q.maxSpeed,
@@ -674,8 +682,6 @@ export class Machine implements MachineProps {
       ...optionalQuantityDTO('junctionDeviation', this.junctionDeviation),
       ...optionalQuantityDTO('arcTolerance', this.arcTolerance),
       ...optionalField('stepsPerMm', this.stepsPerMm.map(axesToDTO)),
-      ...optionalField('plannerBlocks', this.plannerBlocks),
-      ...optionalField('rxBufferBytes', this.rxBufferBytes),
       spindle: {
         control: this.spindle.control,
         maxSpeed: this.spindle.maxSpeed.toDTO(),

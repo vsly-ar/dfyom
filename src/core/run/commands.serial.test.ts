@@ -11,7 +11,12 @@ import { createInProcessWorkers } from '../commands/jobs'
 import { createAppRegistry } from '../commands/registry'
 import { fakeIds } from '../commands/testing'
 import { libraryInput, machineValues, rpm } from '../library/library.fixture'
+import type { Machine } from '../library/machine'
+import { Snapshot } from '../library/snapshot'
 import { createToolpathCache } from '../toolpath/cache'
+import { toGeneratorInputs } from '../toolpath/inputs'
+import { machinePlanner } from '../toolpath/motion-time'
+import { planOperationInputs } from '../plan/inputs'
 import type { MachineService } from './service'
 import { agent, ui, closeClients, waitFor, setup } from './commands.fixture'
 
@@ -83,6 +88,48 @@ describe('run commands on a serial target (loopback)', () => {
     expect(again.controllerSettings).toBe('unchanged')
     expect(item().revision).toBe(before + 1)
     expectOk(await t.run('run.connection.close', {}, ui))
+  })
+
+  it("DF1051: a connect keeps [OPT:]'s blocks and RX in the snapshot; a copy taken then times with them", async () => {
+    const build = { letters: 'VMZHL', blocks: 35, rx: 254 }
+    const t = await setup({ serial: (settings) => ({ emulator: { settings, build } }) })
+    const item = () => {
+      const f = t.s.library.lookup('machine', t.s.machineId)
+      if (f.state !== 'found') throw new Error('no machine')
+      return f.item
+    }
+    const values = JSON.stringify(item().values.toDTO())
+    const copy = () => t.d.doc.plans[t.planId]?.snapshots.find((x) => x.kind === 'machine')
+    const copyBefore = JSON.stringify(copy())
+    expect(expectOk(await serialOpen(t))).toMatchObject({ controllerSettings: 'saved' })
+    expect(item().controllerSettings.unwrap().build).toMatchObject({ blocks: 35, rx: 254 })
+    // the connect changes neither the values nor the plan's copy
+    expect(JSON.stringify(item().values.toDTO())).toBe(values)
+    expect(JSON.stringify(copy())).toBe(copyBefore)
+    expect(copy()).not.toHaveProperty('controllerBuild')
+    expectOk(await t.run('run.connection.close', {}, ui))
+    // "Update from library" (or choosing the machine again) takes it: the values are the same,
+    // the build is new; the time model reads it
+    const snapshotId = copy()!.id
+    expect(
+      expectOk(await t.run('plan.libraryItem.update', { planId: t.planId, snapshotId }, ui)),
+    ).toEqual({ updated: true })
+    expect(
+      expectOk(await t.run('plan.libraryItem.update', { planId: t.planId, snapshotId }, ui)),
+    ).toEqual({ updated: false })
+    const machineSet = { planId: t.planId, machineLibraryItemId: t.s.machineId }
+    expectOk(await t.run('plan.machine.set', machineSet, ui))
+    expect(copy()!.id).toBe(snapshotId)
+    const taken = copy()
+    expect(taken).toMatchObject({ controllerBuild: { blocks: 35, rxBytes: 254 } })
+    expect(JSON.stringify(taken?.values)).toBe(values)
+    const machine = expectOk(Snapshot.fromDTO(taken!)).values as Machine
+    expect(machinePlanner(machine)).toMatchObject({ blocks: 35, rxBytes: 254 })
+    // the toolpath generators plan with them (their stats time the moves with the planner)
+    const input = expectOk(planOperationInputs(t.d.doc, t.planId))[0]!
+    const request = expectOk(toGeneratorInputs(input))
+    if (!('inputs' in request)) throw new Error('a single request')
+    expect(request.inputs[0]?.planner).toMatchObject({ blocks: 35, rxBytes: 254 })
   })
 
   it('a matching controller: settingsCheck matches; agents may only stop', async () => {

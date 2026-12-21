@@ -7,10 +7,9 @@
  * cache. Writes are serialized here, because the library is shared by all open projects.
  */
 import { AppError } from '../../shared/errors/app-error'
-import { fail, Ok, type AppResult, type AsyncAppResult, type Option } from '../../shared/result'
+import { fail, Ok, type AppResult, type AsyncAppResult } from '../../shared/result'
 import {
   addSettingsBackup,
-  buildValues,
   sameControllerSettings,
   type ControllerSettingsBackupDTO,
   type ControllerSettingsDTO,
@@ -147,10 +146,10 @@ export class Library {
 
   /**
    * DF231: stores the controller's `$$` snapshot on machine `id` when it differs from the stored one
-   * (settings or firmware; not the time or port): one write at the file's current revision;
-   * `written: false` when equal. The values are unchanged but for DF1051's `plannerBlocks` and
-   * `rxBufferBytes`, taken from the snapshot's `[OPT:]` (`buildValues`) in the same write. Called
-   * on a serial connect and after a settings write
+   * (settings or firmware; not the time or port): one write at the file's current revision, values
+   * unchanged (so plan copies and the machine key too); `written: false` when equal. Its `[OPT:]`
+   * build is what plan copies take for the time estimate (DF1051, `controllerBuild`). Called on a
+   * serial connect and after a settings write
    * (docs/architecture/library.md#controller-settings-snapshot-df231, #controller-build-df1051).
    */
   captureControllerSettings(
@@ -162,12 +161,9 @@ export class Library {
       if (current.isErr()) return current
       const item = current.unwrap()
       const stored = item.controllerSettings
-      const values = withBuildValues(item.values, snapshot)
-      if (values.isErr()) return values
-      const changed = values.unwrap() !== item.values
-      if (!changed && stored.isSome() && sameControllerSettings(stored.unwrap(), snapshot))
+      if (stored.isSome() && sameControllerSettings(stored.unwrap(), snapshot))
         return Ok({ written: false, item })
-      const next = item.next(values.unwrap(), snapshot.capturedAt, snapshot)
+      const next = item.next(item.values, snapshot.capturedAt, snapshot)
       if (next.isErr()) return next
       const written = await this.write(next.unwrap(), item.revision)
       if (written.isErr()) return written
@@ -346,24 +342,4 @@ function unknownItem(kind: LibraryItemKind, id: string, where: string): AppResul
     issues: [{ path: ['id'], rule: 'unknownItem', message: 'no such library item' }],
     where,
   })
-}
-
-/**
- * DF1051: a machine with the planner blocks and RX size of the snapshot's `[OPT:]`; the same
- * object when they are not reported or already stored.
- */
-function withBuildValues(
-  values: ItemValues,
-  snapshot: ControllerSettingsDTO,
-): AppResult<ItemValues> {
-  if (values.kind !== 'machine') return Ok(values)
-  const patch = buildValues(snapshot.build)
-  const same = (a: Option<number>, b: Option<number> | undefined) =>
-    b === undefined || (a.isSome() && b.isSome() && a.unwrap() === b.unwrap())
-  if (
-    same(values.plannerBlocks, patch.plannerBlocks) &&
-    same(values.rxBufferBytes, patch.rxBufferBytes)
-  )
-    return Ok(values)
-  return values.with(patch)
 }

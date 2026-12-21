@@ -142,25 +142,17 @@ const MACHINE_FIELDS_HELP = {
   laser: AS_GET,
 } as const
 
-/**
- * DF1051: read from the controller's `[OPT:]` at a serial connect, never typed: left out of the
- * listing (the full schema takes them).
- */
-const UNLISTED_MACHINE_FIELDS = { plannerBlocks: true, rxBufferBytes: true } as const
-
 /** The machine's input schema as the add tool lists it. */
 const listedMachineValues = (values: z.ZodType): z.ZodType =>
   values instanceof z.ZodObject
-    ? values
-        .omit(UNLISTED_MACHINE_FIELDS)
-        .extend(
-          Object.fromEntries(
-            Object.entries(MACHINE_FIELDS_HELP).map(([k, help]) => [
-              k,
-              z.looseObject({}).optional().describe(help),
-            ]),
-          ),
-        )
+    ? values.extend(
+        Object.fromEntries(
+          Object.entries(MACHINE_FIELDS_HELP).map(([k, help]) => [
+            k,
+            z.looseObject({}).optional().describe(help),
+          ]),
+        ),
+      )
     : values
 
 /** `update` and `remove` refuse a built-in item (workholding-library.md#built-in-items). */

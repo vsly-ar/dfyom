@@ -4,6 +4,8 @@
  * stats' classes. Doc: docs/modes/plan-v0.1.md#time-estimate
  */
 import { describe, expect, it } from 'vitest'
+import { Some } from '../../shared/result'
+import { expectOk } from '../../shared/testing/result'
 import { plannerTime } from '../post/grbl/planner-time.fixture'
 import { testMachine } from '../post/post.fixture'
 import type { Pass, Vec3 } from './model'
@@ -113,7 +115,8 @@ describe('PlannerTimer', () => {
       acceleration: ASSUMED_ACCELERATION,
     })
     // DF1051: the planner blocks and RX size the controller's [OPT:] reported
-    expect(machinePlanner(testMachine({ plannerBlocks: 35, rxBufferBytes: 254 }))).toEqual({
+    const built = testMachine().with({ controllerBuild: Some({ blocks: 35, rxBytes: 254 }) })
+    expect(machinePlanner(expectOk(built))).toEqual({
       ...SETTINGS,
       blocks: 35,
       rxBytes: 254,

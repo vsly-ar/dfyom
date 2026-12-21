@@ -47,17 +47,6 @@ export const HomingCornerSchema = z.enum(HOMING_CORNERS)
 const axes = <S extends z.ZodType>(s: S) => z.object({ x: s, y: s, z: s })
 
 /**
- * DF1051: the range of `$I`'s `[OPT:]` build values a machine stores (`plannerBlocks`,
- * `rxBufferBytes`): blocks as the run journal takes them, the RX size as the sender fills it
- * (`sender.ts` `rxBufferBytes`: a full 80-byte line up to 1024).
- * Doc: docs/architecture/library.md#controller-build-df1051
- */
-export const PLANNER_BLOCKS_MIN = 2
-export const PLANNER_BLOCKS_MAX = 1000
-export const RX_BUFFER_MIN = 80
-export const RX_BUFFER_MAX = 1024
-
-/**
  * What probes (v0.5 RV4): a Z touch plate, an XYZ corner plate (the clip on the bit), the bit on
  * a conductive stock, a 3D touch probe. Doc: docs/modes/run-probing.md#probe-settings-rv4
  */
@@ -133,21 +122,6 @@ export const MachineValuesDtoSchema = z.object({
   stepsPerMm: axes(quantityDto('scalar'))
     .optional()
     .describe('Scalar values in steps/mm ($100–$102); all three axes or none'),
-  // DF1051: the controller's build ($I's [OPT:]), stored at a serial connect; time estimate only
-  plannerBlocks: z
-    .number()
-    .int()
-    .min(PLANNER_BLOCKS_MIN)
-    .max(PLANNER_BLOCKS_MAX)
-    .optional()
-    .describe("[OPT:] planner blocks; unset = GRBL's 15"),
-  rxBufferBytes: z
-    .number()
-    .int()
-    .min(RX_BUFFER_MIN)
-    .max(RX_BUFFER_MAX)
-    .optional()
-    .describe('[OPT:] RX buffer bytes; unset = 128'),
   spindle: z.object({
     control: z.enum(['gcode', 'manual']).describe('manual: export pauses for a dial router'),
     maxSpeed: quantityDto('spindleSpeed').describe('$30'),

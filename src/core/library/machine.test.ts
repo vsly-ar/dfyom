@@ -124,15 +124,18 @@ describe('Machine', () => {
     expectErrCode(load({ ...machineValues(), rigidity: 'granite' }), 'input.malformed')
   })
 
-  it("DF1051: round-trips [OPT:]'s planner blocks and RX size; the schema and model bound them", () => {
-    const full = { ...machineValues(), plannerBlocks: 35, rxBufferBytes: 254 }
-    const m = expectOk(load(full))
-    expect([m.plannerBlocks.unwrap(), m.rxBufferBytes.unwrap()]).toEqual([35, 254])
-    expect(m.toDTO()).toEqual(full)
-    expectErrCode(load({ ...machineValues(), plannerBlocks: 1 }), 'input.malformed')
-    expectErrCode(load({ ...machineValues(), rxBufferBytes: 2048 }), 'input.malformed')
-    const bad = expectErrCode(m.with({ plannerBlocks: Some(2.5) }), 'model.invariant')
-    expect(bad.issues[0]).toMatchObject({ path: ['plannerBlocks'], rule: 'range' })
+  it('DF1051: the controller build is bookkeeping: bounded, kept by with(), never in the values', () => {
+    const m = expectOk(load(machineValues()))
+    expect(m.controllerBuild.isNone()).toBe(true)
+    const built = expectOk(m.with({ controllerBuild: Some({ blocks: 35, rxBytes: 254 }) }))
+    expect(built.controllerBuild.unwrap()).toEqual({ blocks: 35, rxBytes: 254 })
+    expect(built.toDTO()).toEqual(m.toDTO())
+    expect(expectOk(built.with({ name: 'renamed' })).controllerBuild.unwrap().blocks).toBe(35)
+    const bad = expectErrCode(m.with({ controllerBuild: Some({ blocks: 1 }) }), 'model.invariant')
+    expect(bad.issues[0]).toMatchObject({ path: ['controllerBuild', 'blocks'], rule: 'range' })
+    // values saved by the build that stored them on the machine (DF1051 at first) still load
+    const old = expectOk(load({ ...machineValues(), plannerBlocks: 35, rxBufferBytes: 254 }))
+    expect(old.toDTO()).toEqual(m.toDTO())
   })
 
   it('round-trips the touch plate thickness; it must be > 0 (M4)', () => {

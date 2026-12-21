@@ -22,12 +22,12 @@ export interface PlannerSettings {
   readonly arcTolerance: number
   /**
    * DF1043: the planner blocks a block is planned with (the block count `[OPT:]` reports; GRBL
-   * 1.1's 15 when absent). DF1051: the machine's `plannerBlocks` (`machinePlanner`).
+   * 1.1's 15 when absent). DF1051: the machine copy's `controllerBuild` (`machinePlanner`).
    */
   readonly blocks?: number
   /**
-   * DF1051: the controller's RX buffer (bytes, `[OPT:]`, the machine's `rxBufferBytes`) the serial
-   * wait is timed with (`machineSerial`); GRBL's 128 when absent.
+   * DF1051: the controller's RX buffer (bytes, `[OPT:]`, the copy's `controllerBuild`) the serial
+   * wait is timed with (`serialLink`); GRBL's 128 when absent.
    */
   readonly rxBytes?: number
 }
@@ -47,7 +47,8 @@ export const ASSUMED_ACCELERATION: Vec3 = [200, 200, 100]
 /**
  * The planner settings of a machine copy: its `$120–$122`, else `ASSUMED_ACCELERATION`; `$11`
  * and `$12` default to GRBL's, as the machine record and the virtual machine take them. DF1051:
- * the planner blocks and RX size its controller's `[OPT:]` reported, when stored.
+ * the planner blocks and RX size its controller's `[OPT:]` reported, when the copy carries them
+ * (`Machine.controllerBuild`, from the library machine's controller snapshot).
  */
 export function machinePlanner(m: Machine): PlannerSettings {
   const acceleration = m.acceleration.mapOr<Vec3>(ASSUMED_ACCELERATION, (a) => [
@@ -59,8 +60,7 @@ export function machinePlanner(m: Machine): PlannerSettings {
     acceleration,
     junctionDeviation: m.junctionDeviation.mapOr(DEFAULT_JUNCTION_DEVIATION, (q) => q.canonical),
     arcTolerance: m.arcTolerance.mapOr(DEFAULT_ARC_TOLERANCE, (q) => q.canonical),
-    ...m.plannerBlocks.mapOr<{ blocks?: number }>({}, (blocks) => ({ blocks })),
-    ...m.rxBufferBytes.mapOr<{ rxBytes?: number }>({}, (rxBytes) => ({ rxBytes })),
+    ...m.controllerBuild.mapOr<{ blocks?: number; rxBytes?: number }>({}, (b) => ({ ...b })),
   }
 }
 

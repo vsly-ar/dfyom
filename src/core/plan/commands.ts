@@ -47,7 +47,14 @@ import type { LibraryItem } from '../library/library-item'
 import { Machine } from '../library/machine'
 import { Tool } from '../library/tool'
 import { isBuiltinWorkholding, withBuiltinWorkholding } from '../library/workholding-builtins'
-import { deepEqual, refreshSnapshot, Snapshot, takeSnapshot } from '../library/snapshot'
+import { controllerBuild, type ControllerBuild } from '../library/controller-settings'
+import {
+  deepEqual,
+  refreshSnapshot,
+  Snapshot,
+  takeSnapshot,
+  type SnapshotDTO,
+} from '../library/snapshot'
 import type { ProjectDoc, UnitSystem } from '../project/document'
 import { Quantity } from '../quantity/quantity'
 import type { ParseContext } from '../quantity/parse'
@@ -729,7 +736,13 @@ function refreshCopy(
     refreshSnapshot(s, item.unwrap(), nowIso(ctx)),
   )
   if (refreshed.isErr()) return Err(refreshed.unwrapErr().withContext(where))
-  if (deepEqual(refreshed.unwrap().values.toDTO(), dto.values)) return Ok(false)
+  // DF1051: a machine copy also takes its controller's build (bookkeeping beside the values)
+  const buildOf = (d: SnapshotDTO) => (d.kind === 'machine' ? d.controllerBuild : undefined)
+  if (
+    deepEqual(refreshed.unwrap().values.toDTO(), dto.values) &&
+    deepEqual(buildOf(refreshed.unwrap().toDTO()), buildOf(dto))
+  )
+    return Ok(false)
   const before = Snapshot.fromDTO(dto).mapOr(undefined, (x) => x.values)
   const now = refreshed.unwrap().values
   const next = refreshed.unwrap().toDTO()
@@ -971,10 +984,16 @@ const machineSet = defineCommand({
     const plan = plainCopy(found.unwrap())
     const values = item.unwrap().values.toDTO()
     const old = plan.snapshots.find((s) => s.id === plan.machine)
+    // the same machine again: kept, unless its controller's build changed since (DF1051)
+    const build = item
+      .unwrap()
+      .controllerSettings.andThen(controllerBuild)
+      .mapOr<ControllerBuild | undefined>(undefined, (b) => b)
     if (
-      old !== undefined &&
+      old?.kind === 'machine' &&
       old.libraryItemId === item.unwrap().id &&
-      deepEqual(old.values, values)
+      deepEqual(old.values, values) &&
+      deepEqual(old.controllerBuild, build)
     )
       return Ok({})
     const snap = takeSnapshot(item.unwrap(), nextSnapshotId(plan, ctx.ids), nowIso(ctx))

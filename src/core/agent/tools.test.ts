@@ -635,9 +635,7 @@ describe('agent tools', () => {
         if (def.name === 'library.machine.add') {
           const fields = (listed[key] as JsonObject)['properties'] as Record<string, JsonObject>
           const all = (full[key] as JsonObject)['properties'] as JsonObject
-          // DF1051: the controller's [OPT:] values are read at a connect, not listed
-          const unlisted = ['plannerBlocks', 'rxBufferBytes']
-          expect(Object.keys(fields)).toEqual(Object.keys(all).filter((k) => !unlisted.includes(k)))
+          expect(Object.keys(fields)).toEqual(Object.keys(all))
           // FR7 (proposal-fits-and-repeats.md#room-in-toolslist): the nested groups point to get
           // and to the full schema instead
           const pointed =

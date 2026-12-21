@@ -9,7 +9,8 @@
 import { z } from 'zod'
 import { construct, invariants } from '../../shared/model'
 import { parseWith } from '../../shared/parse'
-import { fail, type AppResult } from '../../shared/result'
+import { fail, Ok, Some, type AppResult, type Option } from '../../shared/result'
+import { ControllerBuildSchema, controllerBuild, type ControllerBuild } from './controller-settings'
 import { ItemIdSchema, type LibraryItemKind } from './item'
 import { LibraryItem, valuesFromDTO, VALUES_SCHEMAS, type ItemValues } from './library-item'
 
@@ -27,7 +28,14 @@ const snapshotOf = <K extends LibraryItemKind>(kind: K) =>
 export const SnapshotDtoSchema = z.discriminatedUnion('kind', [
   snapshotOf('stock'),
   snapshotOf('tool'),
-  snapshotOf('machine'),
+  snapshotOf('machine').extend({
+    /**
+     * DF1051: the planner blocks and RX size of the library machine's controller snapshot
+     * (`[OPT:]`) when the copy was taken: bookkeeping for the time estimate, not a value (the
+     * machine key and "library changed" compare read `values` only). library.md#controller-build-df1051
+     */
+    controllerBuild: ControllerBuildSchema.optional(),
+  }),
   // a plan's copy of a workholding device (docs/modes/workholding-library.md#snapshots-and-persistence)
   snapshotOf('workholding'),
 ])
@@ -66,8 +74,10 @@ export class Snapshot implements SnapshotProps {
   }
 
   static fromDTO(dto: SnapshotDTO): AppResult<Snapshot> {
+    const build = dto.kind === 'machine' ? dto.controllerBuild : undefined
     return valuesFromDTO(dto.values)
       .mapErr((e) => e.prefixIssues('values'))
+      .andThen((values) => (build === undefined ? Ok(values) : withBuild(values, Some(build))))
       .andThen((values) =>
         Snapshot.create({
           id: dto.id,
@@ -90,6 +100,9 @@ export class Snapshot implements SnapshotProps {
       ...(this.libraryItemId === undefined ? {} : { libraryItemId: this.libraryItemId }),
       takenAt: this.takenAt,
       values: this.values.toDTO(),
+      ...(this.values.kind === 'machine' && this.values.controllerBuild.isSome()
+        ? { controllerBuild: this.values.controllerBuild.unwrap() }
+        : {}),
     } as SnapshotDTO
   }
 }
@@ -116,9 +129,24 @@ export function copiedValues(values: ItemValues): ItemValues {
     : values
 }
 
+/** A machine's values with the controller build `build` (DF1051); other values unchanged. */
+function withBuild(values: ItemValues, build: Option<ControllerBuild>): AppResult<ItemValues> {
+  return values.kind === 'machine' ? values.with({ controllerBuild: build }) : Ok(values)
+}
+
+/**
+ * An item's values as a copy takes them (`copiedValues`); a machine's with the `[OPT:]` build of
+ * its controller snapshot (DF1051, docs/architecture/library.md#controller-build-df1051).
+ */
+function copyOf(item: LibraryItem): AppResult<ItemValues> {
+  return withBuild(copiedValues(item.values), item.controllerSettings.andThen(controllerBuild))
+}
+
 /** Copy an item's values into a new snapshot. */
 export function takeSnapshot(item: LibraryItem, id: string, takenAt: string): AppResult<Snapshot> {
-  return Snapshot.create({ id, libraryItemId: item.id, takenAt, values: copiedValues(item.values) })
+  return copyOf(item).andThen((values) =>
+    Snapshot.create({ id, libraryItemId: item.id, takenAt, values }),
+  )
 }
 
 /**
@@ -135,7 +163,7 @@ export function refreshSnapshot(
       where: 'refreshSnapshot',
       data: { snapshotId: snapshot.id, libraryItemId: snapshot.libraryItemId, itemId: item.id },
     })
-  return Snapshot.create({ ...snapshot, takenAt, values: copiedValues(item.values) })
+  return copyOf(item).andThen((values) => Snapshot.create({ ...snapshot, takenAt, values }))
 }
 
 /** What the library currently holds for an id (an unreadable file is listed with its error). */
