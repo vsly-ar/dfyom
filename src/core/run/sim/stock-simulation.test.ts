@@ -206,6 +206,31 @@ describe('StockSimulation (DF227 SM3, run-simulation.md#model)', () => {
     expect(t.summary().findings).toEqual([])
   })
 
+  it("with a known work zero the program's own air beside the stock is no finding; a G54 off is", () => {
+    // DF1003: a One way facing row enters at depth R + 1.5 mm past the stock's side and runs off the
+    // far side; the plan expects air there
+    const row = (s: StockSimulation, wco: Vec3) => {
+      s.segment(seg([104.5, 10, -0.5], [103.5, 10, -0.5]), wco, () => 5)
+      s.segment(seg([103.5, 10, -0.5], [60, 10, -0.5]), wco, () => 5)
+      s.segment(seg([-3.5, 10, -0.5], [-4.5, 10, -0.5]), wco, () => 6)
+    }
+    const exact = new StockSimulation(setup({ workZero: CORNER }))
+    row(exact, WCO)
+    expect(exact.summary().findings).toEqual([])
+    // G54 3 mm too far left: a feed the program put over the stock's edge (work X −0.5 → −3.5)
+    // runs beside it, an air cut where material should be
+    const off = new StockSimulation(setup({ workZero: CORNER }))
+    off.segment(seg([-3.5, 10, -0.5], [-6.5, 10, -0.5]), [WCO[0] - 3, WCO[1], WCO[2]], () => 6)
+    expect(off.summary().findings).toMatchObject([{ kind: 'outsideStock', line: 6, depth: 0.5 }])
+    // unknown zero: every feed beside the stock counts
+    const unknown = new StockSimulation(setup())
+    row(unknown, WCO)
+    expect(unknown.summary().findings.map((f) => [f.kind, f.line])).toEqual([
+      ['outsideStock', 5],
+      ['outsideStock', 6],
+    ])
+  })
+
   it('past the bottom by more than a breakthrough is throughBottom', () => {
     const s = new StockSimulation(setup())
     // a through profile's 0.5 mm breakthrough: fine

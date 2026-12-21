@@ -192,6 +192,16 @@ export class ColumnMap {
     }
   }
 
+  /** The reach (bounding box) of a tool of radius `R` along a → b (stock frame) overlaps the footprint. */
+  reaches(a: Vec3, b: Vec3, R: number): boolean {
+    return (
+      Math.max(a[0], b[0]) + R > 0 &&
+      Math.min(a[0], b[0]) - R < this.nu * this.cell &&
+      Math.max(a[1], b[1]) + R > 0 &&
+      Math.min(a[1], b[1]) - R < this.nv * this.cell
+    )
+  }
+
   /**
    * Sweeps the tool `profile` along the straight segment a → b (tool tip, stock frame) from above
    * (the tool's body above its tip: a top setup) or from below (a bottom setup), marking cut cells
@@ -213,11 +223,7 @@ export class ColumnMap {
     const face = fromBelow ? 0 : this.stock.thickness
     const far = face - this.stock.thickness
     const R = profile.radius
-    const overlap =
-      Math.max(a[0], b[0]) + R > 0 &&
-      Math.min(a[0], b[0]) - R < this.nu * this.cell &&
-      Math.max(a[1], b[1]) + R > 0 &&
-      Math.min(a[1], b[1]) - R < this.nv * this.cell
+    const overlap = this.reaches(a, b, R)
     const low = Math.min(az, bz)
     const pastFar = overlap ? far - bz : Number.NEGATIVE_INFINITY
     // nothing to cut: beside the stock, or above its up face (the material never rises above it)

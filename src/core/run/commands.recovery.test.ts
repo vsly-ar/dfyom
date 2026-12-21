@@ -374,12 +374,18 @@ describe('run commands', () => {
       ) as { program: { points: ResumePoint[] } }
       const point = snap(read.program.points, entry)
       const at = { planId: t.planId, setupId, fromLine: point.line }
-      // DF694: past the operation's first cut (a One way facing's rows each start a pass) the
-      // start counts on the stopped run: refused without the piece it runs on
-      if (point.line > entry.first!)
+      // DF694: past the operation's first cut (a One way floor pass's rows each start a pass) the
+      // start counts on the stopped run: refused without the piece it runs on. The operation's
+      // first resume point comes before its first cut; its record starts earlier, at the
+      // operation's comment and tool change, so a start there cuts nothing of it first (the
+      // facing's zigzag clearing has that point only, DF1002)
+      const opFirst = read.program.points.find((p) => p.line >= entry.first!)!
+      expect(opFirst.line).toBeGreaterThan(entry.first!)
+      if (point.line > opFirst.line)
         expect(
           expectErrCode(await t.run('run.job.check', at, ui), 'run.state').issues[0]?.rule,
         ).toBe('pieceUnknown')
+      else expectOk(await t.run('run.job.check', at, ui))
       const check = expectOk(await t.run('run.job.check', { ...at, piece: 'same' }, ui)) as {
         findings: unknown[]
         resume: { fromLine: number; programHash: string }

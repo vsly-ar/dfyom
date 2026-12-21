@@ -1920,6 +1920,17 @@ describe('run commands', () => {
     expect(t.status().lastRun).toBeUndefined()
     expect(t.status().job?.planOperationId).toBe(stoppedIn)
     const before = t.status().workZero
+    // the facing's last One way row runs off the stock's far side (DF1003): the tool waits beside
+    // the stock, where a plate lies on the bed (SM5b); over the faced top first
+    const w = t.status().wpos
+    expectOk(await t.run('run.machine.jog', { by: [20 - w[0], 20 - w[1], 0], feed: 3000 }))
+    expect(
+      await waitFor(
+        () =>
+          t.status().state === 'Idle' &&
+          Math.hypot(t.status().wpos[0] - 20, t.status().wpos[1] - 20) < 5e-3,
+      ),
+    ).toBe(true)
     // the virtual plate under the tool at the clearance height, on the simulated stock as cut
     // (DF227 SM5): the top the test part's facing lowered by 0.5 mm
     const probe = await t.job('run.machine.probeZ', { plateThickness: 5, feed: 500 })
