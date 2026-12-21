@@ -53,6 +53,7 @@ Ranked by the real-cut gain (time, finish, tool safety) per unit of effort.
 
 - **Value:** high. **Effort:** M.
 - **Covered by:** DF985 (SE-c), DF932 and DF934 (SE-d).
+- **Outcome (SE-c, SE-d, 2026-12-20):** sloped pockets' narrow levels (SE-c) and flat pockets open at the stock's edge (SE-d) are entered from the edge: offset rings by a straight from past it, narrow adaptive ones by side passes ([SE-d notes](../plans/proposal-side-entry.md#se-d-implementation-notes)); wide open adaptive pockets: DF1065.
 - **Why:** the user explicitly loved this cut. On the clamp, side passes take 225 s against 449 s:
   - the engagement p95 falls from 137° to 69°;
   - the number of ways down at feed falls from 17 (most of them in metal) to 4, all in air;
@@ -134,6 +135,7 @@ Ranked by the real-cut gain (time, finish, tool safety) per unit of effort.
 - **Covered by:** DF934 (in SE-d), DF418, DF1001.
 - **Why:** open adaptive feeds 745 mm in air against 47 mm for rings. SE-d bundles this fix.
 - **First step:** as SE-d.
+- **Outcome (SE-d, 2026-12-20):** measured, not built: the air is mostly at pass heads grazing earlier rims, not at the tails; trimming it would make links cut, for 2–3 % of the time ([SE-d notes](../plans/proposal-side-entry.md#se-d-implementation-notes), DF934).
 
 ### F9. Feed by engagement on ramps and helices
 

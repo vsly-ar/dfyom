@@ -17,7 +17,7 @@ import { ringCornerRadius } from './corner-rounding'
 import type { Toolpath } from './model'
 import { generateRegionPocket, type RegionPocketInput, type SideClearing } from './region-pocket'
 import { ADAPTIVE_NARROW, MIN_CUTTING_RADIUS } from './region-adaptive'
-import { generateSidePasses } from './side-passes'
+import { generateSidePasses, type SidePasses } from './side-passes'
 
 /** Less than this (mm²) left standing is a sliver of the outlines' tolerance. */
 const SLIVER = 0.01
@@ -53,6 +53,11 @@ export interface SideClearingResult {
    * stand anywhere (rings cut a piece), the ring is cut as before.
    */
   readonly keep?: Region
+  /**
+   * SE-d (`SideClearing.alone`): no side pass was cut, the input was generated as it was before,
+   * walls included: the walls' input after it (`afterSide`) is left out.
+   */
+  readonly walls?: true
 }
 
 /** The toolpaths of one input, in order: its side passes, then the rings of what they leave. */
@@ -88,35 +93,58 @@ export function generateSideClearing(
       left.push(...mine.unwrap().pieces)
       continue
     }
-    const made = generateSidePasses(
-      {
-        ...input,
-        cutting: { ...cutting, stepover: Math.min(cutting.stepover, R) },
-        operation: {
-          levels: levels(top, z, stepdown).map((to, i, all) => ({
-            z: to,
-            top: i === 0 ? top : all[i - 1]!,
-            region,
-            ...(side.present === undefined ? {} : { present: side.present }),
-          })),
-          ...(side.blocked === undefined ? {} : { blocked: side.blocked }),
-        },
-        strategy: { allowance, direction: strategy.direction },
-      },
-      port,
-      steps,
-    )
-    if (made.isErr()) return Err(made.unwrapErr())
-    const { toolpath, levels: reports } = made.unwrap()
-    let whole = reports.every((r) => regionArea(r.held) < SLIVER)
-    if (whole) {
-      const missed = missedBySide(port, region, side, face, R, allowance, strategy.cornerRadius)
-      if (missed.isErr()) return Err(missed.unwrapErr())
-      whole = missed.unwrap() < SLIVER
+    // what the rings reach and the side passes do not: no pass is generated for such a piece
+    const missed = missedBySide(port, region, side, face, R, allowance, strategy.cornerRadius)
+    if (missed.isErr()) return Err(missed.unwrapErr())
+    if (missed.unwrap() >= SLIVER) {
+      left.push(...mine.unwrap().pieces)
+      continue
     }
-    if (whole) {
+    const all = levels(top, z, stepdown)
+    const sided = (to: readonly number[]) =>
+      generateSidePasses(
+        {
+          ...input,
+          cutting: { ...cutting, stepover: Math.min(cutting.stepover, R) },
+          operation: {
+            levels: to.map((at, i) => ({
+              z: at,
+              top: i === 0 ? top : to[i - 1]!,
+              region,
+              ...(side.present === undefined ? {} : { present: side.present }),
+            })),
+            ...(side.blocked === undefined ? {} : { blocked: side.blocked }),
+          },
+          strategy: { allowance, direction: strategy.direction },
+        },
+        port,
+        steps,
+      )
+    const held = (r: SidePasses) => r.levels.some((l) => regionArea(l.held) >= SLIVER)
+    // SE-d: what the first level holds stands under every level below it (the same region and
+    // material at each): a channel behind the mouth is found on that level alone
+    if (all.length > 1) {
+      const first = sided(all.slice(0, 1))
+      if (first.isErr()) return Err(first.unwrapErr())
+      if (held(first.unwrap())) {
+        left.push(...mine.unwrap().pieces)
+        continue
+      }
+    }
+    const made = sided(all)
+    if (made.isErr()) return Err(made.unwrapErr())
+    const { toolpath } = made.unwrap()
+    if (!held(made.unwrap())) {
       if (toolpath.passes.length > 0) out.push(toolpath)
     } else left.push(...mine.unwrap().pieces)
+  }
+  // SE-d: nothing cut from the side: the input as before, its walls included
+  if (side.alone === true && out.length === 0) {
+    const { roughing: _r, ...plain } = operation
+    return generateRegionPocket({ ...input, operation: plain }, port, steps).map((tp) => ({
+      toolpaths: [tp],
+      walls: true as const,
+    }))
   }
   if (left.length === 0) {
     if (side.last === true) return Ok({ toolpaths: out })

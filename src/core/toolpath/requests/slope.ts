@@ -129,7 +129,9 @@ function boxRegion(box: Box, bounds: Box): Region {
 const breakoutZ = (ctx: RequestContext): number => -ctx.stock.thickness - SLOPE_BREAKOUT
 
 /** A pocket strategy without adaptive clearing (offset rings). */
-function offsetOnly<S extends { readonly clearing?: 'adaptive' }>(s: S): Omit<S, 'clearing'> {
+export function offsetOnly<S extends { readonly clearing?: 'adaptive' }>(
+  s: S,
+): Omit<S, 'clearing'> {
   const { clearing: _, ...rest } = s
   return rest
 }

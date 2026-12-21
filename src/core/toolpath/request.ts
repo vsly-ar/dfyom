@@ -541,9 +541,15 @@ function generateFaceFrame(
         const parts: { tp: Toolpath; input: number }[] = []
         // SE-c: where the walls' ring after side passes must cut (they cut their level whole)
         let keep: Region | undefined
+        // SE-d: the clearing before cut its walls itself
+        let walls = false
         for (const [i, input] of request.inputs.entries()) {
           // DF280 slice 2: an input over air only cuts nothing
           if (input.operation.air === true) continue
+          if (walls && input.operation.afterSide === true) {
+            walls = false
+            continue
+          }
           const after = afterSide(input, keep, port)
           if (after.isErr()) return Err(after.unwrapErr())
           const made: AppResult<SideClearingResult> =
@@ -553,6 +559,7 @@ function generateFaceFrame(
           if (made.isErr()) return Err(made.unwrapErr())
           for (const tp of made.unwrap().toolpaths) parts.push({ tp, input: i })
           keep = made.unwrap().keep
+          walls = made.unwrap().walls === true
         }
         return Ok(
           parts.length === 0
