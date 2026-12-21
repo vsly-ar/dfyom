@@ -89,6 +89,7 @@ Ranked by the real-cut gain (time, finish, tool safety) per unit of effort.
   - The owner confirms the patent status at USPTO Patent Center.
   - Count the `narrow` fallbacks and their time share on the reference plans and the clamp.
   - Then design trochoidal (circle-advancing) passes for regions where adaptive cannot turn, proved with the same engagement oracle.
+- **Outcome (DF1040, 2026-12-20):** designed and measured, not built ([proposal-trochoidal-slots.md](../plans/proposal-trochoidal-slots.md), draft). 3.0 % of the golden plans' time would fall back, mostly holes and pattern cells. In channels under 2 D the loops are smaller than the tool and the cut wraps round it: at adaptive's limit a 60 mm slot takes 5–22 × the fallback. The fallback's own rating is the loss (slot values, 1.5–4.3 × the plain offset pocket): DF1070, DF1071.
 
 ### F5. Calibrate the time model on the real run
 
