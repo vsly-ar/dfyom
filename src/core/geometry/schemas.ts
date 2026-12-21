@@ -166,6 +166,7 @@ const TabsSchema = z.object({
   width: z.number(),
   thickness: z.number(),
   lift: z.number().exactOptional(),
+  lifts: z.array(z.number()).readonly().exactOptional(),
   positions: z.array(z.number()).readonly().exactOptional(),
 } satisfies Record<keyof ProfileTabs, z.ZodType>)
 export const ProfileGeometrySchema = z.object({

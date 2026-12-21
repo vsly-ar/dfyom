@@ -68,7 +68,7 @@ import {
 } from './region-rings'
 import type { TabOutline } from '../geometry/tab-hold'
 import { diskHitsGeneralBands, generalTabBands, type GeneralTabBand } from '../geometry/tab-bands'
-import { liftOverTabs } from './tabs'
+import { bandsTop, liftOverTabs } from './tabs'
 
 export type RegionProfileSide = 'outside' | 'inside' | 'on'
 
@@ -100,8 +100,13 @@ export interface RegionProfileOperation {
     /** With corner reliefs: where the bands are built instead of on `chain` (`tabOutline`). */
     readonly bands?: TabOutline | undefined
     readonly width: number
-    /** Up from the bottom of the cut (`onZ − depth`). */
+    /** Up from the bottom of the cut (`onZ − depth`); with `heights`, the highest of them. */
     readonly thickness: number
+    /**
+     * DF965: each tab's own height up from the bottom of the cut, by `positions` index, when they
+     * differ (another setup cut the part's bottom up unevenly). Absent: all `thickness`.
+     */
+    readonly heights?: readonly number[] | undefined
   }
   /**
    * DF122 R4: a roughing profile (`inside`/`outside`): its level passes only, from the part side
@@ -255,6 +260,19 @@ function checkProfile(input: RegionProfileInput, port: Region2dPort): AppResult<
         'tabs.thickness must be > 0 and < the depth',
         { thickness: tabs.thickness },
       )
+    // DF965: one height per tab, none above the highest
+    if (
+      tabs.heights !== undefined &&
+      (tabs.heights.length !== tabs.positions.length ||
+        !tabs.heights.every((h) => h > 0 && h <= tabs.thickness + 1e-9))
+    )
+      issues.rule(
+        'invariant',
+        'operation.tabs.heights',
+        'range',
+        'one tab height per position, each > 0 and at most tabs.thickness',
+        { heights: tabs.heights.length, positions: tabs.positions.length },
+      )
     tabs.positions.forEach((s, i) => {
       if (!(Number.isFinite(s) && s >= 0 && s < length))
         issues.rule(
@@ -400,11 +418,16 @@ function profileCut(
       hi === 0 ? into : hi,
     )
   }
+  // the highest tab's top; DF965: each tab its own (`heights`)
   const tabTop = op.onZ - op.depth + tabs.thickness
-  const hits = (p: Vec2) => diskHitsGeneralBands(p, R, bands)
+  const tops = bands.map((_, i) => op.onZ - op.depth + (tabs.heights?.[i] ?? tabs.thickness))
+  const topAt = (p: Vec2) => bandsTop((band) => diskHitsGeneralBands(p, R, [band]), bands, tops)
   const lift = (pieces: Seg3[]): Seg3[] =>
-    bands.length === 0 ? pieces : liftOverTabs(pieces, hits, tabTop, Math.min(R / 4, 0.5))
-  const liftZ = (p: Vec2, z: number) => (z < tabTop && bands.length > 0 && hits(p) ? tabTop : z)
+    bands.length === 0 ? pieces : liftOverTabs(pieces, topAt, tabTop, Math.min(R / 4, 0.5))
+  const liftZ = (p: Vec2, z: number) => {
+    const top = z < tabTop && bands.length > 0 ? topAt(p) : undefined
+    return top !== undefined && z < top ? top : z
+  }
 
   // the start point: the chain's start, unless a tab is there (then mid-way to the next tab)
   let s0 = 0

@@ -60,7 +60,7 @@ import {
   wallSlot,
   withoutCuts,
 } from './through'
-import type { MaterialBand, MaterialCover } from '../geometry/through-depth'
+import type { MaterialBand, MaterialCover, TabLift } from '../geometry/through-depth'
 import { airTrimFlag } from './flags'
 import { hashJson } from './snapshot'
 import { setupZero } from './alignment'
@@ -183,7 +183,7 @@ export interface PlanOperationInput {
    * (mm) by design operation id (`planTabLifts`); a skinned one's, its skin's lift (DF964). Absent
    * or not listed = 0.
    */
-  readonly tabLifts?: ReadonlyMap<string, number>
+  readonly tabLifts?: ReadonlyMap<string, TabLift>
   /**
    * A chamfer's: the walls around it as this plan's order leaves them (`planRecesses`, DF709);
    * one not listed has none. Absent = the design's order.
@@ -652,7 +652,7 @@ export function planOperationInputs(
     const tilted = setup.tilt !== undefined
     const through = tilted ? new Map<string, number>() : planThroughDepths(plan, port)
     const throughDepths = new Map<string, number>()
-    const tabLifts = new Map<string, number>()
+    const tabLifts = new Map<string, TabLift>()
     for (const o of e.ops) {
       // DF122 R4: a through roughing profile stops above the material its owner cuts through
       const d = through.get(o.kind === 'profile' && o.roughing === true ? o.roughingOf! : o.id)
@@ -888,7 +888,11 @@ export function roughingLeave(
   const floor =
     op.kind === 'profile'
       ? // DF953: the owner's tabs end higher over a bottom an earlier setup cut up
-        roughingSkin(op, plan.units, planTabLifts(plan, port).get(roughingOwnerId(op) ?? '') ?? 0)
+        roughingSkin(
+          op,
+          plan.units,
+          planTabLifts(plan, port).get(roughingOwnerId(op) ?? '')?.lift ?? 0,
+        )
       : (op.leave?.floor?.canonical ?? 0)
   if (op.leave?.wall !== undefined) return { wall: op.leave.wall.canonical, floor }
   const ownerId = roughingOwnerId(op)

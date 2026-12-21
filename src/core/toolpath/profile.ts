@@ -7,6 +7,7 @@ import { contourParam, offsetContour, perimeter } from '../geometry/contour'
 import {
   EPSILON,
   tabHeight,
+  tabHeightAt,
   type AnalyticContour as Contour,
   type Vec2,
   type Vec3,
@@ -49,7 +50,7 @@ import {
 } from './leads'
 import { ringCornerRadius } from './corner-rounding'
 import { ringClosest, ringFrom, ringStart } from './region-rings'
-import { diskHitsBands, liftOverTabs, tabBands } from './tabs'
+import { bandsTop, diskHitsBands, liftOverTabs, tabBands } from './tabs'
 
 /** `steps.step()` before every level and before the finishing pass. */
 export function generateProfile(input: ProfileInput, steps: Steps = noSteps): AppResult<Toolpath> {
@@ -124,11 +125,16 @@ export function generateProfile(input: ProfileInput, steps: Steps = noSteps): Ap
         .withContext('generateProfile', { planOperationId: input.planOperationId }),
     )
   const bands = bandsResult.unwrap()
+  // the highest tab's top; DF965: each tab its own (`tabHeightAt`)
   const tabTop = -T + tabHeight(op)
-  const hits = (p: Vec2) => diskHitsBands(p, R, bands)
+  const tops = bands.map((_, i) => -T + tabHeightAt(op, i))
+  const topAt = (p: Vec2) => bandsTop((band) => diskHitsBands(p, R, [band]), bands, tops)
   const lift = (pieces: Seg3[]): Seg3[] =>
-    bands.length === 0 ? pieces : liftOverTabs(pieces, hits, tabTop, Math.min(R / 4, 0.5))
-  const liftZ = (p: Vec2, z: number) => (z < tabTop && bands.length > 0 && hits(p) ? tabTop : z)
+    bands.length === 0 ? pieces : liftOverTabs(pieces, topAt, tabTop, Math.min(R / 4, 0.5))
+  const liftZ = (p: Vec2, z: number) => {
+    const top = z < tabTop && bands.length > 0 ? topAt(p) : undefined
+    return top !== undefined && z < top ? top : z
+  }
 
   // Slot passes as distances from the shape into the slot, cut from the offcut/slug side to the
   // part side, so breakthrough frees the offcut with no pass beside it afterwards (a covering

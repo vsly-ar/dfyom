@@ -75,39 +75,60 @@ export function diskHitsBands(p: Vec2, radius: number, bands: readonly TabBand[]
 }
 
 /**
+ * DF965: the top of the tabs a tool at `p` cuts into (`hits` of each band; `tops[i]`, band `i`'s),
+ * the highest when it cuts into several; undefined where it cuts into none.
+ */
+export function bandsTop<B>(
+  hits: (band: B) => boolean,
+  bands: readonly B[],
+  tops: readonly number[],
+): number | undefined {
+  let top: number | undefined
+  for (const [i, band] of bands.entries()) {
+    const t = tops[i]!
+    if (top !== undefined && t <= top) continue
+    if (hits(band)) top = t
+  }
+  return top
+}
+
+/**
  * Lift `pieces` over the tabs: wherever the tool would cut into a band, Z is raised to at least
- * `top`. Boundaries are found by sampling (at most `step` apart) and bisection.
+ * that tab's top (`topAt`: undefined off the tabs; DF965: each tab its own, so a lift rises to the
+ * tab under it and drops after it, as with one height). `highest`: the highest top (pieces at or
+ * above it are kept as they are). Boundaries are found by sampling (at most `step` apart) and
+ * bisection.
  */
 export function liftOverTabs(
   pieces: readonly Seg3[],
-  hits: (p: Vec2) => boolean,
-  top: number,
+  topAt: (p: Vec2) => number | undefined,
+  highest: number,
   step: number,
 ): Seg3[] {
   const out: Seg3[] = []
   for (const piece of pieces) {
-    if (Math.min(piece.z0, piece.z1) >= top - EPSILON) {
+    if (Math.min(piece.z0, piece.z1) >= highest - EPSILON) {
       out.push(piece)
       continue
     }
     const { seg } = piece
     const n = Math.max(2, Math.ceil(segLength(seg) / step))
-    const inside = (u: number) => hits(segPoint(seg, u))
-    // split points where `inside` changes
+    const level = (u: number) => topAt(segPoint(seg, u))
+    // split points where the tab top under the tool changes
     const cuts: number[] = [0]
-    let prev = inside(0)
+    let prev = level(0)
     for (let i = 1; i <= n; i++) {
       const u = i / n
-      const now = inside(u)
+      const now = level(u)
       if (now !== prev) {
         let [lo, hi] = [(i - 1) / n, u]
         for (let k = 0; k < 40; k++) {
           const mid = (lo + hi) / 2
-          if (inside(mid) === prev) lo = mid
+          if (level(mid) === prev) lo = mid
           else hi = mid
         }
-        // keep the lifted part on the safe side of the boundary
-        cuts.push(prev ? hi : lo)
+        // keep the higher part on the safe side of the boundary
+        cuts.push((prev ?? -Infinity) > (now ?? -Infinity) ? hi : lo)
         prev = now
       }
     }
@@ -116,10 +137,10 @@ export function liftOverTabs(
     for (let k = 0; k + 1 < cuts.length; k++) {
       const [u0, u1] = [cuts[k]!, cuts[k + 1]!]
       if (u1 - u0 <= 1e-12) continue
-      const lifted = inside((u0 + u1) / 2)
+      const top = level((u0 + u1) / 2)
       const sub = (a: number, b: number, za: number, zb: number) =>
         out.push({ seg: segSlice(seg, a, b), z0: za, z1: zb })
-      if (!lifted) {
+      if (top === undefined) {
         sub(u0, u1, z(u0), z(u1))
         continue
       }

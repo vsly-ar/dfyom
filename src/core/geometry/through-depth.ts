@@ -371,9 +371,10 @@ const TAB_ROOT = 0.1
 
 /**
  * Every tab of a through profile as a region in its face frame: its band across the slot and
- * `TAB_ROOT` into the part, where it joins it. Empty without tabs.
+ * `TAB_ROOT` into the part, where it joins it; in the order of `ProfileTabs.lifts` (outline by
+ * outline), undefined where the port fails. Empty without tabs.
  */
-function tabRoots(op: Profile, stock: StockGeometry, port: Region2dPort): Region[] {
+function tabRoots(op: Profile, stock: StockGeometry, port: Region2dPort): (Region | undefined)[] {
   const local = localStock(op.direction ?? '+z', stock)
   return profileOutlines(op).flatMap((o) => {
     const { chain, positions, into } = tabOutline(o, local)
@@ -387,8 +388,8 @@ function tabRoots(op: Profile, stock: StockGeometry, port: Region2dPort): Region
         : (o.side === 'outside') === signedArea(chain) > 0
           ? [-s, root]
           : [-root, s]
-    return generalTabBands(chain, positions, o.tabs.width, lo, hi).flatMap((band) =>
-      port.normalise(band.map((p) => p.loop)).mapOr<Region[]>([], (r) => [r]),
+    return generalTabBands(chain, positions, o.tabs.width, lo, hi).map((band) =>
+      port.normalise(band.map((p) => p.loop)).mapOr<Region | undefined>(undefined, (r) => r),
     )
   })
 }
@@ -411,12 +412,25 @@ function skinRoot(op: Profile, stock: StockGeometry, port: Region2dPort): Region
 }
 
 /**
+ * DF953, DF965: a profile's tab or skin lift (`tabLifts`). `lift` is the highest; `tabs`, each
+ * tab's (the order of `ProfileTabs.lifts`), only when they differ.
+ */
+export interface TabLift {
+  readonly lift: number
+  readonly tabs?: readonly number[]
+}
+
+/** Lifts that differ by no more than this (mm) are one (`TabLift.tabs` absent). */
+const SAME_LIFT = EPSILON
+
+/**
  * DF953: how far (mm) the bottom at the tabs of every tabbed through profile lies above the level
  * its slot is cut to (`through`: its `throughDepths`, else the stock extent), where another setup
  * cleared it from the opposite face: a facing inside the part frame leaves the waste beside it
  * standing on the raw bottom, so the slot still cuts the whole stock, but the tabs join a part
- * whose bottom is higher. The highest of the profile's tabs counts for all of them (one tab top per
- * profile). A clearing that leaves no room for the tab below the stock face does not count (it
+ * whose bottom is higher. DF965: each tab its own, from the bottom at that tab, so every tab is as
+ * thick as set; where they differ `TabLift.tabs` lists them (a tab whose region fails takes the
+ * highest). A clearing that leaves no room for the tab below the stock face does not count (it
  * cuts the tab away: `tabsGone`). Profiles without a lift are left out.
  * DF964: an onion skin's lift too, from the bottom anywhere under its slot or at its part's wall, so
  * the skin is nowhere thinner than set (thicker where the bottom is lower). `before` for
@@ -429,8 +443,8 @@ export function tabLifts(
   through: ReadonlyMap<string, number>,
   before: RunsBefore = defaultRunsBefore,
   asCut?: ReadonlySet<string>,
-): Map<string, number> {
-  const out = new Map<string, number>()
+): Map<string, TabLift> {
+  const out = new Map<string, TabLift>()
   ops = ops.filter(onAxisFace)
   for (const op of ops) {
     // a held skin's profile is blind, one with a skin pass is through
@@ -452,25 +466,37 @@ export function tabLifts(
       // less is `tabsGone`'s or `skinsGone`'s: any cut that leaves the hold whole is right
       .filter((c) => extent - c.bottom > thickness + EPSILON)
     if (clears.length === 0) continue
+    const base = extent - (through.get(op.id) ?? extent)
+    if (port !== undefined && op.skin === undefined) {
+      // DF965: each tab from the bottom at it
+      const each = tabRoots(op, stock, port).map((r) =>
+        r === undefined ? undefined : Math.max(0, stackTouchedDepth(clears, r, port) - base),
+      )
+      const lift = Math.max(0, ...each.filter((l) => l !== undefined))
+      if (!(lift > EPSILON)) continue
+      const tabs = each.map((l) => (l === undefined ? lift : l > EPSILON ? l : 0))
+      const same = tabs.every((l) => lift - l <= SAME_LIFT)
+      out.set(op.id, same ? { lift } : { lift, tabs })
+      continue
+    }
     const bottom =
       port === undefined
         ? // only whole facings count
           op.skin === undefined && !hasTabs(op)
           ? 0
           : stackClearedDepth(clears, () => undefined, port)
-        : Math.max(
-            0,
-            ...(op.skin === undefined ? tabRoots : skinRoot)(op, stock, port).map((r) =>
-              stackTouchedDepth(clears, r, port),
-            ),
-          )
-    const lift = bottom - (extent - (through.get(op.id) ?? extent))
-    if (lift > EPSILON) out.set(op.id, lift)
+        : Math.max(0, ...skinRoot(op, stock, port).map((r) => stackTouchedDepth(clears, r, port)))
+    const lift = bottom - base
+    if (lift > EPSILON) out.set(op.id, { lift })
   }
   return out
 }
 
 const hasTabs = (op: Profile): boolean => op.tabs.count > 0 || (op.tabs.positions?.length ?? 0) > 0
+
+const sameLifts = (a?: readonly number[], b?: readonly number[]): boolean =>
+  a === b ||
+  (a !== undefined && b !== undefined && a.length === b.length && a.every((v, i) => v === b[i]))
 
 /** What `tabsGone` finds at a profile's tabs. */
 export interface TabsGone {
@@ -495,7 +521,7 @@ export function tabsGone(
   stock: StockGeometry,
   port: Region2dPort | undefined,
   through: ReadonlyMap<string, number>,
-  lifts: ReadonlyMap<string, number>,
+  lifts: ReadonlyMap<string, TabLift>,
   before: RunsBefore,
   asCut?: ReadonlySet<string>,
 ): Map<string, TabsGone> {
@@ -511,25 +537,33 @@ export function tabsGone(
     const deep = clears.filter((c) => extent - c.bottom <= thickness + EPSILON)
     if (deep.length === 0) continue
     const rest = clears.filter((c) => !deep.includes(c))
-    // the deepest level each tab is cleared to
-    const reach = (layers: RegionLayer[]): number[] =>
+    // the deepest level each tab is cleared to, by tab (`ProfileTabs.lifts`' order)
+    const roots = port === undefined ? [] : tabRoots(op, stock, port)
+    const reach = (layers: RegionLayer[]): { b: number; i: number }[] =>
       port === undefined
-        ? [stackClearedDepth(layers, () => undefined, port)]
-        : tabRoots(op, stock, port).map((r) => stackTouchedDepth(layers, r, port))
+        ? [{ b: stackClearedDepth(layers, () => undefined, port), i: -1 }]
+        : roots.flatMap((r, i) =>
+            r === undefined ? [] : [{ b: stackTouchedDepth(layers, r, port), i }],
+          )
     const all = reach(clears)
-    const tabTop = thickness + (lifts.get(op.id) ?? 0) - (through.get(op.id) ?? extent)
+    // DF965: each tab's top, from its own lift
+    const lift = lifts.get(op.id)
+    const tabTop = (i: number) =>
+      thickness + (lift?.tabs?.[i] ?? lift?.lift ?? 0) - (through.get(op.id) ?? extent)
     const gone = all.filter(
-      (b) => extent - b <= thickness + EPSILON && tabTop + extent - b < thickness - EPSILON,
+      ({ b, i }) =>
+        extent - b <= thickness + EPSILON && tabTop(i) + extent - b < thickness - EPSILON,
     )
     if (gone.length === 0) continue
-    const left = extent - Math.max(...gone)
+    const least = gone.reduce((a, g) => (g.b > a.b ? g : a))
+    const left = extent - least.b
     out.set(op.id, {
       left: left < MIN_THROUGH ? 0 : left,
-      holds: Math.max(0, tabTop + left),
+      holds: Math.max(0, Math.min(...gone.map(({ b, i }) => tabTop(i) + extent - b))),
       tabs: gone.length,
       count: all.length,
       by: deep
-        .filter((d) => reach([...rest, d]).some((b) => b >= d.bottom - EPSILON))
+        .filter((d) => reach([...rest, d]).some(({ b }) => b >= d.bottom - EPSILON))
         .map((d) => d.id),
     })
   }
@@ -785,7 +819,7 @@ function stackDepths(
 export function withThroughDepths(
   ops: readonly OperationGeometry[],
   depths: ReadonlyMap<string, number>,
-  lifts: ReadonlyMap<string, number> = new Map(),
+  lifts: ReadonlyMap<string, TabLift> = new Map(),
 ): OperationGeometry[] {
   // how far each skin's top moved up
   const raised = new Map<string, number>()
@@ -812,14 +846,23 @@ export function withThroughDepths(
 }
 
 /**
- * The profile with the `lift` of its tabs (DF953) or of its onion skin (DF964; undefined: none); a
- * profile its skin holds is cut to the skin's top over its `throughDepth`.
+ * The profile with the `lift` of its tabs (DF953; each tab's `lifts`, DF965) or of its onion skin
+ * (DF964; undefined: none); a profile its skin holds is cut to the skin's top over its
+ * `throughDepth`.
  */
-export function withTabLift(op: Profile, lift: number | undefined): Profile {
+export function withTabLift(op: Profile, by: TabLift | undefined): Profile {
+  const lift = by?.lift
   if (op.skin === undefined) {
-    if (op.tabs.lift === lift) return op
-    const { lift: _, ...tabs } = op.tabs
-    return { ...op, tabs: lift === undefined ? tabs : { ...tabs, lift } }
+    const lifts = by?.tabs
+    if (op.tabs.lift === lift && sameLifts(op.tabs.lifts, lifts)) return op
+    const { lift: _, lifts: __, ...tabs } = op.tabs
+    return {
+      ...op,
+      tabs:
+        lift === undefined
+          ? tabs
+          : { ...tabs, lift, ...(lifts === undefined ? {} : { lifts: [...lifts] }) },
+    }
   }
   const { lift: was, ...bare } = op.skin
   const skin = was === lift ? op.skin : lift === undefined ? bare : { ...bare, lift }

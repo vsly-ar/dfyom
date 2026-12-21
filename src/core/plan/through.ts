@@ -29,6 +29,7 @@ import {
   tabsGone,
   throughDepths,
   withThroughDepths,
+  type TabLift,
   type TabsGone,
   type MaterialCover,
 } from '../geometry/through-depth'
@@ -49,7 +50,7 @@ interface Derived {
   readonly geometry: ReadonlyMap<string, OperationGeometry>
   readonly through: ReadonlyMap<string, number>
   /** DF953: how far the bottom at a profile's tabs lies above its through depth (`planTabLifts`). */
-  readonly lifts: ReadonlyMap<string, number>
+  readonly lifts: ReadonlyMap<string, TabLift>
   /** DF964: what is left at the skins that have no room (`planSkinsGone`). */
   readonly skinsGone: ReadonlyMap<string, number>
   /** DF971: the tabs another setup cuts away (`planTabsGone`). */
@@ -314,7 +315,7 @@ export function planThroughDepths(
  * higher, so they are as thick as entered. A skinned profile's: its skin's lift (DF964). Not
  * listed = 0.
  */
-export function planTabLifts(plan: LoadedPlan, port?: Region2dPort): ReadonlyMap<string, number> {
+export function planTabLifts(plan: LoadedPlan, port?: Region2dPort): ReadonlyMap<string, TabLift> {
   return derived(plan, port).lifts
 }
 

@@ -1,7 +1,12 @@
 // Corner reliefs from the design to the program's text (docs/modes/corner-reliefs.md#testing): the
 // square mate fits and nothing outside the relieved region is cut, whichever tool the plan uses.
 import { describe, expect, it } from 'vitest'
+import { expectOk } from '../../shared/testing/result'
 import type { PartDTO } from '../design/part.dto'
+import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
+import { toGeneratorInputs } from '../toolpath/inputs'
+import { GeneratorRequestSchema } from '../toolpath/request'
+import { planOperationInputs } from './inputs'
 import {
   columns,
   dogboneAt,
@@ -171,6 +176,41 @@ describe('an outside profile', () => {
     expect(
       columns(field, (p, z) => inBox(p, [40, 30], [43, 33]) && z > -SHEET.thickness + 2.5),
     ).toEqual([])
+  }, 60_000)
+})
+
+// DF1087: the worker's schema dropped where the bands of a relieved profile's tabs are built
+describe('tabs of a relieved profile', () => {
+  it('reach the worker with their bands', async () => {
+    const s = await reliefSheet()
+    await s.run('design.shape.add', {
+      partId: s.partId,
+      // the L of the profile above: one concave corner
+      items: [
+        { op: 'add', ...rect([0, 0], 40, 30) },
+        { op: 'subtract', ...rect([10, 7.5], 20, 15) },
+      ],
+    })
+    await s.run('design.profile.add', {
+      partId: s.partId,
+      shape: { kind: 'named', shapeId: 'shape1', center: ['40 mm', '30 mm'] },
+      side: 'outside',
+      slotWidth: '6 mm',
+      reliefs: {},
+      tabs: { count: '4', width: '6 mm', thickness: '1 mm' },
+    })
+    await s.planIt()
+    const region2d = nodeRegion2d()
+    const op = s
+      .plan(s.planId)
+      .setups.flatMap((x) => x.operations)
+      .find((o) => o.designOperationIds.includes('profile1'))!
+    const [input] = expectOk(planOperationInputs(s.d.doc, s.planId, [op.id], region2d))
+    const request = expectOk(toGeneratorInputs(input!, region2d))
+    const tabsOf = (r: unknown) =>
+      (r as { inputs: { operation: { tabs: { bands?: unknown } } }[] }).inputs[0]!.operation.tabs
+    expect(tabsOf(request).bands).toBeDefined()
+    expect(tabsOf(GeneratorRequestSchema.parse(request))).toEqual(tabsOf(request))
   }, 60_000)
 })
 

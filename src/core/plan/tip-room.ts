@@ -22,6 +22,7 @@ import {
 import { loopChamferRegion } from '../geometry/outline'
 import { insideCorners } from '../geometry/shape-measure'
 import type { Stock } from '../library/stock'
+import type { TabLift } from '../geometry/through-depth'
 
 /** The tip rooms of the part's chamfers, by design operation id; one without room is absent. */
 export type TipRooms = ReadonlyMap<string, TipRoom>
@@ -38,7 +39,7 @@ export function tipRoomsOf(
   before: (a: { readonly id: string }, b: { readonly id: string }) => boolean,
   port?: Region2dPort,
   /** DF953: the tabs' lifts by profile (`planTabLifts`): the air ends at their tops. */
-  lifts: ReadonlyMap<string, number> = new Map(),
+  lifts: ReadonlyMap<string, TabLift> = new Map(),
 ): TipRooms {
   const ops = part.operations
   const out = new Map<string, TipRoom>()
@@ -72,15 +73,15 @@ function tipRoom(
   edge: Operation | undefined,
   below: number,
   port: Region2dPort | undefined,
-  lifts: ReadonlyMap<string, number>,
+  lifts: ReadonlyMap<string, TabLift>,
 ): TipRoom | undefined {
   // a through cut's air ends at its tabs' tops (or its onion skin) and at the through limit
   const held =
     edge?.kind === 'profile' && edge.depth.isNone()
       ? edge.skin !== undefined
-        ? edge.skin.thickness.canonical + (lifts.get(edge.id) ?? 0)
+        ? edge.skin.thickness.canonical + (lifts.get(edge.id)?.lift ?? 0)
         : hasTabs(edge)
-          ? edge.tabs.thickness.canonical + (lifts.get(edge.id) ?? 0)
+          ? edge.tabs.thickness.canonical + (lifts.get(edge.id)?.lift ?? 0)
           : 0
       : 0
   const through = Math.min(g.tipLimit ?? Infinity, below) - held
