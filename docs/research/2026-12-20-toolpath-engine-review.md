@@ -1,6 +1,6 @@
 # Toolpath generation: where we stand, gaps, ranked next steps
 
-Status: research note (2026-12-20, read-only on code and plans) · For: stage 2 "Toolpath engine" ([next.md](../plans/next.md)) · Machine in view: 3020 Nova, GRBL 1.1f over USB at 115200, 700 W spindle with little torque at low rpm, 6063 and wood. The user's planner values in the clamp fixture: 150/150/100 mm/s², `$11` 0.01, `$12` 0.002, max 3000 mm/min (`src/core/toolpath/testing/clamp-slope.ts:77-78`).
+Status: draft (research note, 2026-12-20, read-only on code and plans) · For: stage 2 "Toolpath engine" ([next.md](../plans/next.md)) · Machine in view: 3020 Nova, GRBL 1.1f over USB at 115200, 700 W spindle with little torque at low rpm, 6063 and wood. The user's planner values in the clamp fixture: 150/150/100 mm/s², `$11` 0.01, `$12` 0.002, max 3000 mm/min (`src/core/toolpath/testing/clamp-slope.ts:77-78`).
 
 ## 1. What the engine does today (short)
 

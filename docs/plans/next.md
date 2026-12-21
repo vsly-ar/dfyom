@@ -34,13 +34,13 @@ New feedback does not jump the queue: it is planned into a stage first, unless t
 
 These wait for the user and block nothing above.
 
-| What                                                    | Closes                                                                      |
-| ------------------------------------------------------- | --------------------------------------------------------------------------- |
-| The real lid cut through DFYOM's sender                 | [hardening](hardening.md#7-acceptance) X1, then U6 (default feeds and tabs) |
-| Three-pocket aluminium test cut at load 40, 60 and 80 % | [Adaptive clearing](proposal-adaptive-clearing.md) AC3t                     |
-| Tool setter, bed holes, skip and resume                 | DF172, DF198, DF226                                                         |
-| First tiled cut; hand fit of a split joint              | DF184, DF91                                                                 |
-| The linear scale arrives                                | [Axis calibration](proposal-dro-calibration.md) DF232                       |
+| What                                                                        | Closes                                                                      |
+| --------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| The real lid cut through DFYOM's sender                                     | [hardening](hardening.md#7-acceptance) X1, then U6 (default feeds and tabs) |
+| Adaptive test cut, 6063, load 40–80 % ([guide](../guides/ac3t-test-cut.md)) | [Adaptive clearing](proposal-adaptive-clearing.md) AC3t (DF1044)            |
+| Tool setter, bed holes, skip and resume                                     | DF172, DF198, DF226                                                         |
+| First tiled cut; hand fit of a split joint                                  | DF184, DF91                                                                 |
+| The linear scale arrives                                                    | [Axis calibration](proposal-dro-calibration.md) DF232                       |
 
 ## Later, not ordered
 
