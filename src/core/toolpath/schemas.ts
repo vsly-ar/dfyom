@@ -35,7 +35,8 @@ import type { LineInput } from './line'
 import { DECOR_PATTERNS, type DecorInput } from './decorative'
 import { MARGIN_SIDES } from './slope-finish'
 import type { RegionPocketInput } from './region-pocket'
-import type { RegionProfileInput } from './region-profile'
+import type { RegionProfileInput, RegionProfileOperation } from './region-profile'
+import type { TabOutline } from '../geometry/tab-hold'
 
 /** DF225 R1: what each move is for (docs/modes/plan-v0.1.md#move-roles). */
 const RapidRoleSchema = z.enum(['approach', 'retract', 'traverse', 'drill'])
@@ -450,11 +451,22 @@ export const RegionProfileInputSchema: z.ZodType<RegionProfileInput> = z.object(
     onZ: z.number(),
     depth: z.number(),
     through: z.boolean(),
+    // a field missing here is dropped on the way to the worker (DF971): every one is listed
     tabs: z.object({
       positions: z.array(z.number()).readonly(),
+      // with corner reliefs: where the bands are built (DF1085: the worker dropped it)
+      bands: z
+        .object({
+          chain: LoopSchema,
+          positions: z.array(z.number()).readonly(),
+          into: z.number(),
+        } satisfies Record<keyof TabOutline, z.ZodType>)
+        .optional(),
       width: z.number(),
       thickness: z.number(),
-    }),
+      // DF965: each tab's own height
+      heights: z.array(z.number()).readonly().optional(),
+    } satisfies Record<keyof RegionProfileOperation['tabs'], z.ZodType>),
     // DF122 R4: a roughing profile; rest machining after it
     roughing: z.literal(true).optional(),
     restAfter: z

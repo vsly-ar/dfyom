@@ -7,7 +7,8 @@ import { describe, expect, it } from 'vitest'
 import { regionArea } from './2d/model'
 import { hole, rect } from './2d/testing/fixtures'
 import { nodeRegion2d } from './2d/testing/node-wasm'
-import type { OperationGeometry, StockGeometry } from './model'
+import { tabHeight, tabHeightAt, type OperationGeometry, type StockGeometry } from './model'
+import { profileOutlines } from './outline'
 import { reachDepth } from './tool-fit'
 import { materialBands, tabLifts, throughDepths, withThroughDepths } from './through-depth'
 
@@ -420,7 +421,7 @@ describe('tabLifts (DF953)', () => {
     // cut to the part's edge only: the slot and the waste keep the raw bottom
     const ops = [bottomPocket('pocket1', 135, 60, { depth: 0.5 }), inner]
     expect(depths(ops)).toEqual(new Map())
-    expect(lifts(ops).get('profile1')).toBeCloseTo(0.5, 9)
+    expect(lifts(ops).get('profile1')?.lift).toBeCloseTo(0.5, 9)
     const [, profile] = withThroughDepths(ops, depths(ops), lifts(ops))
     expect(profile).toMatchObject({ tabs: { thickness: 2, lift: 0.5 } })
     // and back without it: no field left
@@ -433,7 +434,7 @@ describe('tabLifts (DF953)', () => {
     expect(lifts(ops)).toEqual(new Map())
     // a deeper one inside it, up to the outline: what it adds
     const deeper = bottomPocket('pocket3', 135, 60, { onZ: -7, depth: 1.5 })
-    expect(lifts([...ops, deeper]).get('profile1')).toBeCloseTo(1.5, 9)
+    expect(lifts([...ops, deeper]).get('profile1')?.lift).toBeCloseTo(1.5, 9)
   })
 
   it('none from a pocket clear of the tabs, a later setup, or with no room for the tab', () => {
@@ -441,6 +442,48 @@ describe('tabLifts (DF953)', () => {
     const later: OperationGeometry = { ...bottomPocket('pocket1', 135, 60), direction: '+z' }
     expect(lifts([later, { ...inner, direction: '-z' }])).toEqual(new Map())
     expect(lifts([bottomPocket('pocket1', 135, 60, { depth: 38.5 }), inner])).toEqual(new Map())
+  })
+
+  // DF965: in the order the tabs resolve (front, right, back, left of this rectangle)
+  it('each tab its own lift where the bottom at them differs', () => {
+    const left = bottomPocket('pocket1', 20, 20, { depth: 1, center: [55, 50] })
+    const right = bottomPocket('pocket2', 20, 20, { depth: 0.5, center: [195, 50] })
+    const ops = [left, right, inner]
+    const lift = lifts(ops).get('profile1')!
+    expect(lift.lift).toBeCloseTo(1, 9)
+    expect(lift.tabs).toHaveLength(4)
+    lift.tabs!.forEach((l, i) => expect(l).toBeCloseTo([0, 0.5, 0, 1][i]!, 9))
+    const [, , profile] = withThroughDepths(ops, depths(ops), lifts(ops))
+    expect(profile).toMatchObject({ tabs: { thickness: 2, lift: 1, lifts: lift.tabs } })
+    // the tabs' heights (`tabHeightAt`) and the highest (`tabHeight`)
+    const p = profile as Extract<OperationGeometry, { kind: 'profile' }>
+    expect([0, 1, 2, 3].map((i) => +tabHeightAt(p, i).toFixed(9))).toEqual([2, 2.5, 2, 3])
+    expect(tabHeight(p)).toBeCloseTo(3, 9)
+    // one lift under all of them: no list (inputs as before)
+    const both = [bottomPocket('pocket1', 135, 60, { depth: 0.5 }), inner]
+    expect(lifts(both).get('profile1')).toEqual({ lift: expect.closeTo(0.5, 9) as number })
+    // and back without it: no field left
+    expect(withThroughDepths([profile!], new Map())[0]).toEqual(inner)
+  })
+
+  it('a profile of several outlines: each outline its own tabs’ lifts (FR6)', () => {
+    const square = (x: number) => ({ outer: rect(x, 30, 40, 40), holes: [] })
+    const two = {
+      ...outline,
+      shape: {
+        center: [0, 0],
+        contour: { kind: 'region', region: { pieces: [square(40), square(150)] } },
+      },
+      tabs: { count: 2, width: 8, thickness: 2, lift: 4, lifts: [1, 2, 3, 4] },
+    } as unknown as Extract<OperationGeometry, { kind: 'profile' }>
+    const views = profileOutlines(two)
+    expect(views.map((v) => v.tabs.lifts)).toEqual([
+      [1, 2],
+      [3, 4],
+    ])
+    // entered positions: as many as lie on each outline
+    const at = { ...two, tabs: { ...two.tabs, positions: [10, 150, 200], lifts: [1, 2, 3] } }
+    expect(profileOutlines(at).map((v) => v.tabs.lifts)).toEqual([[1, 2], [3]])
   })
 
   it('none without the 2D port or without tabs (never a guess)', () => {

@@ -19,7 +19,7 @@ import {
 import {
   OVERSHOOT,
   skinHeight,
-  tabHeight,
+  tabHeightAt,
   type OperationGeometry,
   type StockGeometry,
   type Vec2,
@@ -242,13 +242,16 @@ function outlineSolids(
   const retained: LocalMesh[] = []
   const nominal: LocalNominal<never>[] = []
   if (closed && !blind && !covers) {
-    const stretches = [...tabStretches(op, stock)].sort((a, b) => a.from - b.from)
+    // along the loop; DF965: each with the height of its tab (`tabHeightAt`, resolved order)
+    const stretches = tabStretches(op, stock)
+      .map((stretch, n) => ({ stretch, height: tabHeightAt(op, n) }))
+      .sort((a, b) => a.stretch.from - b.stretch.from)
     const slots = stretches.length > 0 ? tabSlots(op, chain, port) : undefined
     if (slots?.isErr()) return Err(slots.unwrapErr())
     const outline = tabOutline(op, stock)
-    for (const [k, stretch] of stretches.entries()) {
+    for (const [k, { stretch, height }] of stretches.entries()) {
       const i = at.tab + k
-      const tab = shapeTab(op, outline, stretch, i, T, table, slots!.unwrap(), ctx)
+      const tab = shapeTab(op, outline, stretch, height, i, T, table, slots!.unwrap(), ctx)
       if (tab.isErr()) return Err(tab.unwrapErr().withContext('tab', { index: i }))
       retained.push({ mesh: tab.unwrap().band, at: ORIGIN })
       nominal.push({
@@ -383,6 +386,7 @@ function shapeTab(
   op: Profile,
   { chain: loop, into }: Pick<TabOutline, 'chain' | 'into'>,
   stretch: { readonly from: number; readonly to: number },
+  height: number,
   index: number,
   T: number,
   table: Table,
@@ -441,8 +445,9 @@ function shapeTab(
     const k = hits.length === 1 || dist(start) <= dist(end) ? hits[0]! : hits[1]!
     return ends[k]!
   }
-  // tabs stand on the material left under the slot (`throughDepth`, DF50; `tabs.lift`, DF953)
-  const tabTop = -(op.throughDepth ?? T) + tabHeight(op)
+  // tabs stand on the material left under the slot (`throughDepth`, DF50; `tabs.lift`, DF953;
+  // this tab's own, DF965)
+  const tabTop = -(op.throughDepth ?? T) + height
   const floor = tabTop - op.tabs.thickness
   const band = prism(
     bandRegion.unwrap(),

@@ -8,6 +8,7 @@ import type { Region } from '../../geometry/2d/model'
 import {
   isAnalyticOperation,
   tabHeight,
+  tabHeightAt,
   type OperationGeometry,
   type StockGeometry,
 } from '../../geometry/model'
@@ -51,6 +52,12 @@ export function regionProfileOperation(
   const relieved = tabbed && op.relief !== undefined && op.relief.corners.length > 0
   // FR6: a blind profile on a floor starts there (its depth below the face less the floor's)
   const onZ = op.onZ ?? 0
+  const positions = tabbed ? [...resolveProfileTabs(op, stock).centres] : []
+  // DF965: each tab's own height where the bottom at them differs (inputs unchanged otherwise)
+  const heights =
+    op.tabs.lifts === undefined || positions.length === 0
+      ? undefined
+      : positions.map((_, i) => tabHeightAt(op, i))
   return {
     chain,
     closed,
@@ -61,14 +68,20 @@ export function regionProfileOperation(
     depth: (op.depth ?? op.throughDepth ?? stock.thickness) + onZ,
     through,
     tabs: {
-      positions: tabbed ? [...resolveProfileTabs(op, stock).centres] : [],
+      positions,
       ...(relieved ? { bands: tabOutline(op, stock) } : {}),
       width: op.tabs.width,
       // above the slot's bottom (DF953: counted from the part's, which may lie higher)
       thickness: tabHeight(op),
+      ...(heights === undefined ? {} : { heights }),
     },
   }
 }
+
+const withoutHeights = <T extends { readonly heights?: unknown }>({
+  heights: _,
+  ...rest
+}: T): Omit<T, 'heights'> => rest
 
 /**
  * AC7b (ACQ13): an adaptive through outside roughing profile's slot widened into the offcut
@@ -160,7 +173,7 @@ export function profileRequest(
             slotWidth: roughingSlot(plain, tool.diameter, w.finishAllowance),
             depth: plain.depth - (input.roughingFloor ?? 0),
             through: plain.through && input.roughingFloor === undefined,
-            tabs: { ...plain.tabs, positions: [] },
+            tabs: { ...withoutHeights(plain.tabs), positions: [] },
             roughing: true as const,
           }
         : after === undefined

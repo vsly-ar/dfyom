@@ -340,6 +340,12 @@ export interface ProfileTabs {
    */
   readonly lift?: number
   /**
+   * DF965: each tab's own lift (mm) when they differ, by tab in the order `resolveProfileTabs`
+   * gives them (outline by outline, FR6): a tab ends `lifts[i] + thickness` above the slot's
+   * bottom (`tabHeightAt`); `lift` is then their highest. Absent: every tab takes `lift`.
+   */
+  readonly lifts?: readonly number[]
+  /**
    * v0.3: tab centres as distances along the loop from its start point (mm); present =
    * replaces `count`. Absent on v0.1/v0.2 inputs (byte-identical).
    */
@@ -354,6 +360,22 @@ export interface ProfileTabs {
 export const tabHeight = (op: {
   readonly tabs: { readonly thickness: number; readonly lift?: number }
 }): number => op.tabs.thickness + (op.tabs.lift ?? 0)
+
+/**
+ * DF965: how far tab `i` (the order of `ProfileTabs.lifts`) ends above the level its slot is cut
+ * to (mm): its thickness, counted from the bottom as the other setups leave it at that tab. At most
+ * `tabHeight`. Doc: docs/modes/plan-v0.2.md#material-removed-by-earlier-setups
+ */
+export const tabHeightAt = (
+  op: {
+    readonly tabs: {
+      readonly thickness: number
+      readonly lift?: number
+      readonly lifts?: readonly number[]
+    }
+  },
+  i: number,
+): number => op.tabs.thickness + (op.tabs.lifts?.[i] ?? op.tabs.lift ?? 0)
 
 /** The onion skin of a through profile (mm). docs/modes/onion-skin.md#model */
 export interface ProfileSkin {

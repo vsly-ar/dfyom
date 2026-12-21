@@ -122,16 +122,29 @@ export function profileOutlines(op: ProfileGeometry): readonly ProfileGeometry[]
   const known = outlineViews.get(op)
   if (known !== undefined) return known
   const positions = op.tabs.positions
+  const lifts = op.tabs.lifts
   let start = 0
+  // DF965: each outline's own tabs' lifts, in their order (`tabCentres`' count per outline)
+  let first = 0
   const views = c.region.pieces.map((piece): ProfileGeometry => {
     const length = chainLength(piece.outer)
     const own = positions?.filter((d) => d >= start && d < start + length).map((d) => d - start)
     start += length
     const { relief: _, ...rest } = op
+    const n = own?.length ?? tabCentres(length, op.tabs).length
+    const ownLifts = lifts?.slice(first, first + n)
+    first += n
     return {
       ...rest,
       shape: { center: op.shape.center, contour: { kind: 'region', region: { pieces: [piece] } } },
-      tabs: own === undefined ? op.tabs : { ...op.tabs, positions: own },
+      tabs:
+        own === undefined && ownLifts === undefined
+          ? op.tabs
+          : {
+              ...op.tabs,
+              ...(own === undefined ? {} : { positions: own }),
+              ...(ownLifts === undefined ? {} : { lifts: ownLifts }),
+            },
     }
   })
   outlineViews.set(op, views)
