@@ -113,6 +113,7 @@ Ranked by the real-cut gain (time, finish, tool safety) per unit of effort.
   - CSC (Dubins) links and turn damping were tried and dropped.
   - What industry uses: a small loop or arc in cleared ground at the pass end. This is Fusion's smoothing and the arc links of Dynamic and VoluMill.
 - **First step:** after F5, prototype a looped turnaround for Both ways (a teardrop arc inside the cleared tool-centre region). Measure the planner time on the AC4b perf table with the user's accelerations.
+- **Outcome (DF1042, 2026-12-20):** measured at the machine's `$$` and 35 planner blocks, and not built. A loop cannot beat stopping on the spot for a reversal. It wins only in GRBL's model, and only with loops of about 0.02 mm: at most 4.5 % on the perf table and 1.4 % on the AC3t program. One way, the default, has almost no reversals; its stops are at the stay-down links' ends. [Notes](../plans/proposal-adaptive-clearing.md#looped-turnaround-df1042).
 
 ### F7. Check block rate and serial throughput at export
 
