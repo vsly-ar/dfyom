@@ -865,7 +865,7 @@ export class StockSimulation implements ProbeSurface {
     // the point's length: the surface's height at the full radius
     if (r.pastFar > THROUGH_ALLOWANCE + profile.surface(profile.radius))
       found.push(['throughBottom', r.pastFar, undefined])
-    if (seg.kind === 'feed' && !r.overlap) {
+    if (seg.kind === 'feed' && !r.overlap && this.expectedOver(from, seg.to, off, wco, profile)) {
       // below the up face (from below: above the bottom face, z > 0) beside the stock
       const below = this.fromBelow
         ? Math.max(a[2], b[2])
@@ -908,6 +908,30 @@ export class StockSimulation implements ProbeSurface {
    * STQ10: one executed segment into the tilted truth; its new findings (`rapidInMaterial`,
    * `spindleOff`) listed as the column map's, in work coordinates. A probe's overtravel is not cut.
    */
+  /**
+   * `outsideStock`: whether the program expected the stock under a feed that runs beside it. With
+   * a known work zero the program's own air moves beside the stock (a One way facing row's entry
+   * and run-out, a side entry: DF1003, DF985) are no finding: the segment is moved by what G54 is
+   * off from that zero (X/Y) and counts only when it then reaches the footprint, an air cut where
+   * the material should be (docs/modes/run-simulation.md#findings). Unknown zero: every feed
+   * beside the stock counts.
+   */
+  private expectedOver(
+    from: Vec3,
+    to: Vec3,
+    off: Vec3,
+    wco: Vec3,
+    profile: { readonly radius: number },
+  ): boolean {
+    const zero = this.workZero
+    if (zero === undefined) return true
+    const dx = zero[0] - wco[0] + off[0]
+    const dy = zero[1] - wco[1] + off[1]
+    const a = this.toStock([from[0] + dx, from[1] + dy, from[2] + off[2]])
+    const b = this.toStock([to[0] + dx, to[1] + dy, to[2] + off[2]])
+    return this.map.reaches(a, b, profile.radius)
+  }
+
   private posedSegment(
     run: PosedStockRun,
     seg: MotionSegment,
