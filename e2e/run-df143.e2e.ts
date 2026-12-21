@@ -136,27 +136,36 @@ test('Probe Z without the probe check (DF244), then a limit hit while jogging: U
   ).toHaveAccessibleDescription(/jogs X\+ 3\.000 mm off the switch, slowly/)
   // the cells read "—" while not homed; GRBL reports nothing in the critical alarm, so this is the
   // last report before the switch stopped the jog (the axis went on a little X− after it)
-  const now = await call(page, 'run.status.get')
-  const x = ((now as Extract<CallReply, { ok: true }>).value as { mpos: number[] }).mpos[0]!
+  const statusX = async () => {
+    const now = await call(page, 'run.status.get')
+    return ((now as Extract<CallReply, { ok: true }>).value as { mpos: number[] }).mpos[0]!
+  }
+  const x = await statusX()
   await panel.getByRole('button', { name: 'Unlock and back off' }).click()
   await expect(panel).toBeHidden({ timeout: 30_000 })
   await expect(machine.getByText('Idle')).toBeVisible()
-  // 3 mm X+ from where it stopped: at most 3 mm past that last report
-  await expect.poll(machineX).toBeGreaterThan(x - 10)
-  const backedOff = await machineX()
-  expect(backedOff).toBeLessThanOrEqual(x + 3 + 0.001)
   // DF228 RL4: the homing header's "Unverified" chip, the sentence behind the (i)
   await expect(
     navigator.locator('[data-run-homing]').getByText('Unverified', { exact: true }),
   ).toBeVisible()
 
-  // jogging works again once the quiet time is over (refused meanwhile)
+  // jogging works again once the quiet time is over (refused meanwhile); a jog is refused while
+  // the back-off runs, whose last status is Idle where it ended, so the position read before an
+  // accepted jog is where the back-off left the axis (the panel hides and Idle shows at `$X`,
+  // before its jog moves: CI run 50715874789 read the DRO 2.5 mm short of the end)
+  let backedOff = NaN
   await expect
-    .poll(async () => (await call(page, 'run.machine.jog', { by: [-1, 0, 0], feed: 1000 })).ok, {
-      timeout: 10_000,
-      intervals: [500],
-    })
+    .poll(
+      async () => {
+        backedOff = await statusX()
+        return (await call(page, 'run.machine.jog', { by: [-1, 0, 0], feed: 1000 })).ok
+      },
+      { timeout: 10_000, intervals: [500] },
+    )
     .toBe(true)
+  // 3 mm X+ from where it stopped: at most 3 mm past that last report
+  expect(backedOff).toBeGreaterThan(x - 10)
+  expect(backedOff).toBeLessThanOrEqual(x + 3 + 0.001)
   await expect.poll(machineX).toBeCloseTo(backedOff - 1, 2)
   await expect(machine.getByText('Idle')).toBeVisible()
 
