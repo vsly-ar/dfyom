@@ -11,7 +11,8 @@ import { hole, rect } from '../geometry/2d/testing/fixtures'
 import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
 import { faceRectangle } from '../geometry/open-sides'
 import type { Vec2 } from '../geometry/model'
-import type { Vec3 } from './model'
+import { TRAVEL_MARGIN } from './material-check'
+import type { Move, Vec3 } from './model'
 import { flattenLoop, loadAngle, MIN_CUTTING_RADIUS } from './region-adaptive'
 import { PAD_SHARE } from './region-open-entry'
 import { generateSidePasses, linkMost, SIDE_CORNER_DEG, type SidePassInput } from './side-passes'
@@ -35,6 +36,84 @@ function inside(r: Region): (p: Vec2) => boolean {
           odd = !odd
       })
     return odd
+  }
+}
+
+/**
+ * Where fed moves had the tool's centre, every 0.05 mm, with their depth: an oracle of the ground
+ * low returns cross, independent of the generator's own.
+ */
+class SweptPoints {
+  private readonly cells = new Map<string, Vec3[]>()
+  private static key = (x: number, y: number) => `${Math.floor(x / 0.5)} ${Math.floor(y / 0.5)}`
+  add(from: Vec3, m: Exclude<Move, { kind: 'drill' }>): void {
+    const pts: Vec3[] = []
+    if (m.kind === 'arc') {
+      const [cx, cy] = m.center
+      const r = Math.hypot(from[0] - cx, from[1] - cy)
+      const a0 = Math.atan2(from[1] - cy, from[0] - cx)
+      let sweep = Math.atan2(m.to[1] - cy, m.to[0] - cx) - a0
+      if (m.cw && sweep > 0) sweep -= 2 * Math.PI
+      if (!m.cw && sweep < 0) sweep += 2 * Math.PI
+      const n = Math.max(1, Math.ceil((Math.abs(sweep) * r) / 0.05))
+      for (let k = 0; k <= n; k++) {
+        const a = a0 + (sweep * k) / n
+        pts.push([
+          cx + r * Math.cos(a),
+          cy + r * Math.sin(a),
+          from[2] + ((m.to[2] - from[2]) * k) / n,
+        ])
+      }
+    } else {
+      const n = Math.max(1, Math.ceil(Math.hypot(m.to[0] - from[0], m.to[1] - from[1]) / 0.05))
+      for (let k = 0; k <= n; k++)
+        pts.push([
+          from[0] + ((m.to[0] - from[0]) * k) / n,
+          from[1] + ((m.to[1] - from[1]) * k) / n,
+          from[2] + ((m.to[2] - from[2]) * k) / n,
+        ])
+    }
+    // each point counted at the shallower end of its move
+    for (const p of pts) {
+      const z: Vec3 = [p[0], p[1], Math.max(from[2], m.to[2])]
+      const k = SweptPoints.key(p[0], p[1])
+      const at = this.cells.get(k)
+      if (at === undefined) this.cells.set(k, [z])
+      else at.push(z)
+    }
+  }
+  /**
+   * Whether the tool's disc along a→b (less 0.1 mm) lay within a fed move's: at `zc` or deeper
+   * over the stock, at any depth outside it.
+   */
+  covers(a: Vec3, b: Vec3, R: number, zc: number, onStock: (p: Vec2) => boolean): boolean {
+    const L = Math.hypot(b[0] - a[0], b[1] - a[1])
+    const r = R - 0.1
+    for (let t = -r; t <= L + r + 1e-9; t += 0.1)
+      for (let w = -r; w <= r + 1e-9; w += 0.1) {
+        const off = t - Math.max(0, Math.min(L, t))
+        if (off * off + w * w > r * r) continue
+        const x = a[0] + ((b[0] - a[0]) * t - (b[1] - a[1]) * w) / L
+        const y = a[1] + ((b[1] - a[1]) * t + (b[0] - a[0]) * w) / L
+        if (!this.near(x, y, R + 0.05, onStock([x, y]) ? zc : Infinity)) return false
+      }
+    return true
+  }
+  private hit: Vec3 | undefined
+  private near(x: number, y: number, r: number, zc: number): boolean {
+    const ok = (p: Vec3) => p[2] <= zc + 1e-6 && Math.hypot(p[0] - x, p[1] - y) <= r
+    if (this.hit !== undefined && ok(this.hit)) return true
+    const n = Math.ceil(r / 0.5)
+    const i0 = Math.floor(x / 0.5)
+    const j0 = Math.floor(y / 0.5)
+    for (let i = i0 - n; i <= i0 + n; i++)
+      for (let j = j0 - n; j <= j0 + n; j++)
+        for (const p of this.cells.get(`${i} ${j}`) ?? [])
+          if (ok(p)) {
+            this.hit = p
+            return true
+          }
+    return false
   }
 }
 
@@ -72,17 +151,23 @@ function prove(input: SidePassInput) {
   expect(e.rapidsInMaterial).toBe(0)
   expect(rapidsBesideStock(tp, R, [stock.length, stock.width])).toEqual([])
   // past the edge the room is not known to be free: below the retract height no rapid but straight
-  // up, or straight down where a fed move has had the tool, that deep. Every way down is in the
-  // air, no nearer the edge than the other entries from there
+  // up, straight down where a fed move has had the tool, that deep, or level across where fed
+  // moves had the tool's disc, TRAVEL_MARGIN deeper (DF1030). Every way down is in the air, no
+  // nearer the edge than the other entries from there
   const moves = tp.passes.flatMap((p) => p.moves)
   const fed: Vec3[] = []
+  const swept = new SweptPoints()
   let returns = 0
   let overs = 0
+  let lows = 0
   moves.forEach((m, i) => {
     if (m.kind === 'drill') return
     const before = moves[i - 1]
     const from = before === undefined || before.kind === 'drill' ? undefined : before.to
-    if (m.kind !== 'rapid') fed.push(m.to)
+    if (m.kind !== 'rapid') {
+      fed.push(m.to)
+      if (from !== undefined) swept.add(from, m)
+    }
     if (from === undefined) return
     const still = Math.hypot(m.to[0] - from[0], m.to[1] - from[1]) < 1e-6
     // from a way down to the start: short, all of it the plunge's own room but a sliver
@@ -95,8 +180,11 @@ function prove(input: SidePassInput) {
       overs++
     }
     if (m.kind === 'rapid' && Math.min(m.to[2], from[2]) < input.heights.retractHeight - 1e-6) {
-      expect(still).toBe(true)
-      if (m.to[2] < from[2]) {
+      if (!still) {
+        expect(m.to[2]).toBe(from[2])
+        expect(swept.covers(from, m.to, R, m.to[2] - TRAVEL_MARGIN, onStock)).toBe(true)
+        lows++
+      } else if (m.to[2] < from[2]) {
         returns++
         const been = fed.some(
           (p) => Math.hypot(p[0] - m.to[0], p[1] - m.to[1]) < 1e-6 && p[2] < m.to[2] + 1e-6,
@@ -155,7 +243,7 @@ function prove(input: SidePassInput) {
   }
   expect(gouged).toBe(0)
   expect(uncut * CELL * CELL).toBeLessThan(0.05)
-  return { out, e, h, at, cuts, returns, overs, limit: loadAngle(cutting.stepover, R) }
+  return { out, e, h, at, cuts, returns, overs, lows, limit: loadAngle(cutting.stepover, R) }
 }
 
 const strip = (over: {
@@ -196,8 +284,9 @@ describe('side passes', () => {
       if (x > 0 && y > 0 && z < Math.min(CLAMP_TOP, clampRest(y - CELL)) - 1e-4) below++
     })
     expect(below).toBe(0)
-    // every plunge in front of the part's open side; the returns between lift. Fed down from the
-    // retract height on the first level alone: deeper ones come down where it has been
+    // every plunge in front of the part's open side; the returns between run low over what the
+    // passes cut, or lift. Fed down from the retract height on the first level alone: deeper ones
+    // come down where it has been
     const moves = r.out.toolpath.passes.flatMap((p) => p.moves)
     const down = moves.flatMap((m, i) => {
       const from = moves[i - 1]
@@ -213,6 +302,8 @@ describe('side passes', () => {
     expect(fresh.length).toBeGreaterThan(0)
     for (const m of fresh) expect(m.to[2]).toBe(-2.1)
     expect(r.returns).toBeGreaterThan(20)
+    // DF1030: the returns run low over what the passes cut, none over the retract height but the first
+    expect(r.lows).toBeGreaterThan(30)
     expect(r.overs).toBeGreaterThan(20)
     // over the load in corners alone: a small share of the cut
     const { deg, move, count } = r.e.samples
