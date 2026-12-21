@@ -176,7 +176,8 @@ describe('run commands', () => {
           await scale(t, 1)
           expect(t.status().job?.operation?.index).toBe(j.operation?.index)
           const { next } = around(t, first.jobId, j)
-          target = { id: next!.id!, tool: next!.tool!.n }
+          // as Run's "Stop and start next" (run-skip.ts, PW7): a pass's row starts at that pass
+          target = { id: next!.passId ?? next!.id!, tool: next!.tool!.n }
         },
       })
       expect(stopped).toBe('stopped')
@@ -198,11 +199,11 @@ describe('run commands', () => {
       // the re-entry's tool change is its marker alone: no M0, no lift to the tool-change height
       const marker = lines.findIndex((l) => l.startsWith('(DFYOM TOOL CHANGE'))
       expect(lines[marker + 1]).not.toMatch(/^M0/)
-      // no wait at that tool (later operations' tools still wait)
-      expect(waits.some((w) => w.phase === 'toolChange' && w.toolChange?.n === target!.tool)).toBe(
-        false,
-      )
-      expect(waits.some((w) => w.phase === 'toolChange')).toBe(true)
+      // no wait at that tool: the first wait is a later operation's other tool (a later
+      // operation of the same tool after another one, as the profile after the pocket, waits)
+      const changes = waits.filter((w) => w.phase === 'toolChange')
+      expect(changes.length).toBeGreaterThan(0)
+      expect(changes[0]!.toolChange?.n).not.toBe(target!.tool)
     })
 
     it('a hold that does not come to a standstill: reset in motion, nothing can start', async () => {
@@ -372,9 +373,17 @@ describe('run commands', () => {
         await t.run('run.job.check', { planId: t.planId, setupId, program: true }, ui),
       ) as { program: { points: ResumePoint[] } }
       const point = snap(read.program.points, entry)
-      const check = expectOk(
-        await t.run('run.job.check', { planId: t.planId, setupId, fromLine: point.line }, ui),
-      ) as { findings: unknown[]; resume: { fromLine: number; programHash: string } }
+      const at = { planId: t.planId, setupId, fromLine: point.line }
+      // DF694: past the operation's first cut (a One way facing's rows each start a pass) the
+      // start counts on the stopped run: refused without the piece it runs on
+      if (point.line > entry.first!)
+        expect(
+          expectErrCode(await t.run('run.job.check', at, ui), 'run.state').issues[0]?.rule,
+        ).toBe('pieceUnknown')
+      const check = expectOk(await t.run('run.job.check', { ...at, piece: 'same' }, ui)) as {
+        findings: unknown[]
+        resume: { fromLine: number; programHash: string }
+      }
       expect(check.findings).toEqual([])
       return check.resume
     }
@@ -421,6 +430,7 @@ describe('run commands', () => {
         setupId,
         fromLine: resume.fromLine,
         programHash: resume.programHash,
+        piece: 'same',
         untilOperationEnd: true,
       })
       const waits: Job[] = []
@@ -464,6 +474,7 @@ describe('run commands', () => {
         setupId,
         fromLine: resume.fromLine,
         programHash: resume.programHash,
+        piece: 'same',
       })
       expect(await drive(t, second.jobId, second.result)).toBe('done')
       const lines = t.client.program(second.jobId)!.lines

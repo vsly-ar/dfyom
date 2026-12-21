@@ -136,7 +136,8 @@ async function start(t: T, args: object, stopIn?: string, nth = -1): Promise<App
   const off = t.client.onStatus(stopInside)
   stopInside()
   for (;;) {
-    expect(await waitFor(() => ended || waits() || stop !== undefined)).toBe(true)
+    // a metal facing that stays takes its floor pass too (DF988): ~25 s at 20× before the pocket
+    expect(await waitFor(() => ended || waits() || stop !== undefined, 90_000)).toBe(true)
     if (stop !== undefined) {
       expectOk(await stop)
       await result
@@ -180,70 +181,75 @@ const statuses = (t: T) => {
 }
 
 describe.each(['virtual', 'serial'] as const)('the same piece or a new one: %s', (target) => {
-  it('after a stop in the second operation: from it, and at its stop line', async () => {
-    // the pocket's last pass is short: at 50× it can run between two status reports (200 ms)
-    const t = await facedPocket(20)
-    const s = t.s.plan(t.planId).setups.at(-1)!
-    const [facing, pocket] = s.operations.map((o) => o.id)
-    await connect(t, target)
-    // the first start has no record: nothing is asked, nor of the stop from the beginning
-    expectOk(await check(t, {}))
-    await start(t, {}, pocket)
-    const record = t.status().operationRecord!
-    expect(statuses(t)).toEqual(['done', 'stopped'])
-    expect(record.endedAt).toBeDefined()
-    expectOk(await check(t, {}))
+  // over the heavy tag's 60 s: the serial run at 20× cuts the facing's two passes (DF988)
+  it(
+    'after a stop in the second operation: from it, and at its stop line',
+    { timeout: 150_000 },
+    async () => {
+      // the pocket's last pass is short: at 50× it can run between two status reports (200 ms)
+      const t = await facedPocket(20)
+      const s = t.s.plan(t.planId).setups.at(-1)!
+      const [facing, pocket] = s.operations.map((o) => o.id)
+      await connect(t, target)
+      // the first start has no record: nothing is asked, nor of the stop from the beginning
+      expectOk(await check(t, {}))
+      await start(t, {}, pocket)
+      const record = t.status().operationRecord!
+      expect(statuses(t)).toEqual(['done', 'stopped'])
+      expect(record.endedAt).toBeDefined()
+      expectOk(await check(t, {}))
 
-    // Start at / Resume from
-    const from = { from: pocket }
-    const asked = expectAsked(await check(t, from))
-    expect(asked.issues[0]!.params).toMatchObject({ finished: 'Facing 1', at: record.endedAt })
-    expectAsked(await start(t, from))
-    const advice = expectErrCode(await check(t, { ...from, piece: 'new' }), 'plan.check')
-    expect(advice.message).toContain('start at Facing 1')
-    // the pre-flight names the cause by it
-    expect(advice.issues[0]?.params).toMatchObject({ after: 'Facing 1' })
-    expectErrCode(await start(t, { ...from, piece: 'new' }), 'plan.check')
-    expectOk(await check(t, { ...from, piece: 'same' }))
+      // Start at / Resume from
+      const from = { from: pocket }
+      const asked = expectAsked(await check(t, from))
+      expect(asked.issues[0]!.params).toMatchObject({ finished: 'Facing 1', at: record.endedAt })
+      expectAsked(await start(t, from))
+      const advice = expectErrCode(await check(t, { ...from, piece: 'new' }), 'plan.check')
+      expect(advice.message).toContain('start at Facing 1')
+      // the pre-flight names the cause by it
+      expect(advice.issues[0]?.params).toMatchObject({ after: 'Facing 1' })
+      expectErrCode(await start(t, { ...from, piece: 'new' }), 'plan.check')
+      expectOk(await check(t, { ...from, piece: 'same' }))
 
-    // a start at the stop line
-    const { program } = expectOk(await check(t, { program: true })) as {
-      program: { points: ResumePoint[] }
-    }
-    const entry = record.operations.find((o) => o.stopLine !== undefined)!
-    const line = { fromLine: stopResumePoint(program.points, entry)!.line }
-    const own = record.operations.find((o) => o.id === pocket)!
-    expect(line.fromLine).toBeGreaterThan(program.points.find((p) => p.line >= own.first!)!.line)
-    expectAsked(await check(t, line))
-    expectAsked(await start(t, line))
-    const refused = expectErrCode(await check(t, { ...line, piece: 'new' }), 'plan.check')
-    expect(refused.issues[0]?.rule).toBe('earlierUnfinished')
-    expect(refused.message).toContain('start at Facing 1')
-    expectErrCode(await start(t, { ...line, piece: 'new' }), 'plan.check')
-    expectOk(await check(t, { ...line, piece: 'same' }))
+      // a start at the stop line
+      const { program } = expectOk(await check(t, { program: true })) as {
+        program: { points: ResumePoint[] }
+      }
+      const entry = record.operations.find((o) => o.stopLine !== undefined)!
+      const line = { fromLine: stopResumePoint(program.points, entry)!.line }
+      const own = record.operations.find((o) => o.id === pocket)!
+      expect(line.fromLine).toBeGreaterThan(program.points.find((p) => p.line >= own.first!)!.line)
+      expectAsked(await check(t, line))
+      expectAsked(await start(t, line))
+      const refused = expectErrCode(await check(t, { ...line, piece: 'new' }), 'plan.check')
+      expect(refused.issues[0]?.rule).toBe('earlierUnfinished')
+      expect(refused.message).toContain('start at Facing 1')
+      expectErrCode(await start(t, { ...line, piece: 'new' }), 'plan.check')
+      expectOk(await check(t, { ...line, piece: 'same' }))
 
-    // none of the refused starts touched the record
-    expect(t.status().operationRecord).toEqual(record)
+      // none of the refused starts touched the record
+      expect(t.status().operationRecord).toEqual(record)
 
-    // a duplicate of the plan inherits the proof, and the question
-    if (target === 'virtual') await finalize(t, t.planId)
-    const copy = expectOk(await t.run('plan.duplicate', { planId: t.planId }, ui)) as {
-      planId: string
-    }
-    await finalize(t, copy.planId)
-    const inCopy = { planId: copy.planId, setupId: s.id, from: pocket }
-    expectAsked(await check(t, inCopy))
-    expectErrCode(await check(t, { ...inCopy, piece: 'new' }), 'plan.check')
-    expectOk(await check(t, { ...inCopy, piece: 'same' }))
+      // a duplicate of the plan inherits the proof, and the question
+      if (target === 'virtual') await finalize(t, t.planId)
+      const copy = expectOk(await t.run('plan.duplicate', { planId: t.planId }, ui)) as {
+        planId: string
+      }
+      await finalize(t, copy.planId)
+      const inCopy = { planId: copy.planId, setupId: s.id, from: pocket }
+      expectAsked(await check(t, inCopy))
+      expectErrCode(await check(t, { ...inCopy, piece: 'new' }), 'plan.check')
+      expectOk(await check(t, { ...inCopy, piece: 'same' }))
 
-    // same piece: runs, and the record carries the facing on
-    expectOk((await start(t, { ...from, piece: 'same' })) as never)
-    expect(statuses(t)).toEqual(['done', 'done'])
-    expect(t.status().operationRecord!.operations[0]).toMatchObject({
-      id: facing,
-      jobId: record.jobId,
-    })
-  })
+      // same piece: runs, and the record carries the facing on
+      expectOk((await start(t, { ...from, piece: 'same' })) as never)
+      expect(statuses(t)).toEqual(['done', 'done'])
+      expect(t.status().operationRecord!.operations[0]).toMatchObject({
+        id: facing,
+        jobId: record.jobId,
+      })
+    },
+  )
 })
 
 describe('the same piece or a new one', () => {
