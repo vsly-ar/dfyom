@@ -87,12 +87,11 @@ async function edited(t: T, planId: string, planOperationId: string, feedRate: s
 describe.each(['serial', 'virtual'] as const)('a feed changed after a stop: %s', (target) => {
   it('starts again at the pocket: the facing done before is proven by its own toolpath', async () => {
     const { t, setupId, facing, pocket } = await stoppedInPocket(target)
-    expect(
-      t
-        .status()
-        .operationRecord!.operations.map((o) => o.status)
-        .slice(0, 2),
-    ).toEqual(['done', 'stopped'])
+    // by operation: a metal facing that stays is cut in two passes, Facing and Floor (DF988)
+    const entries = t.status().operationRecord!.operations
+    const of = (id: string) => entries.filter((o) => o.id === id).map((o) => o.status)
+    expect(of(facing)).toEqual(['done', 'done'])
+    expect(of(pocket)[0]).toBe('stopped')
     const check = (planId: string) =>
       t.run('run.job.check', { planId, setupId, from: pocket, piece: 'same' }, ui)
     expectOk(await check(t.planId))
