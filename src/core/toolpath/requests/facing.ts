@@ -187,6 +187,11 @@ function facingOf(
           s.workAreaClip === undefined || machine === undefined
             ? undefined
             : facingWindow(s.workAreaClip, machine, input.setup, [stock.length, stock.width])
+        // DF1003: where One way rows may start and end beside the stock
+        const reach =
+          machine === undefined
+            ? undefined
+            : facingWindow('xy', machine, input.setup, [stock.length, stock.width])
         // WH-D: around the workholding, a facing clears its region as a pocket does
         // DF145: a region facing's is its region within the face grown by the overshoot
         // PF6 (DF917): a facing whose overshoot past its frame reaches another part's frame
@@ -271,6 +276,7 @@ function facingOf(
                 overshoot: s.overshoot,
                 direction: s.direction,
                 ...(window === undefined ? {} : { window }),
+                ...(reach === undefined ? {} : { reach }),
               },
             },
           ],

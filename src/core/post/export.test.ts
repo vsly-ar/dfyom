@@ -315,7 +315,15 @@ describe('exportProgram', () => {
           facingInput(stock, tool, {
             cutting: cutting(tool, { stepover: 0.75 * 6.22, stepdown: 0.3 }),
             operation: { kind: 'facing', id: 'facing1', depth: 0.4 },
-            strategy: { pattern: 'oneWay', axis: 'x', overshoot, direction: 'climb' },
+            // DF1003: a plan with this 300 mm machine has no room for the rows to start beside
+            // the stock (its reach), so they keep their ends
+            strategy: {
+              pattern: 'oneWay',
+              axis: 'x',
+              overshoot,
+              direction: 'climb',
+              reach: { u: [0, 300] },
+            },
           }),
         ).unwrap()
       const xSpan = (tp: Toolpath) => {

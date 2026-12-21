@@ -374,6 +374,12 @@ export interface FacingStrategy {
    * (`facingClip`, docs/modes/plan-v0.1.md#overshoot-clipped-to-the-work-area-df256).
    */
   readonly window?: FacingWindow
+  /**
+   * DF1003: where the tool centre can go at all (face frame, mm; `facingWindow` on X and Y with
+   * the plan's machine): a One way row starts and ends beside the stock only within it (and the
+   * `window`); absent: no limit. Doc: docs/modes/plan-v0.1.md#one-way-rows-enter-beside-the-stock-df1003
+   */
+  readonly reach?: FacingWindow
 }
 
 /** DF256: tool-centre bounds `[min, max]` per face-frame axis (mm). */
