@@ -1,10 +1,13 @@
 /**
  * Zod schemas of the toolpath data that crosses a worker boundary: the generator inputs
  * (checked in the worker) and `Toolpath` (checked in the host, and the result of
- * `plan.toolpath.get`). Typed against the interfaces in `model.ts` so they cannot drift apart.
+ * `plan.toolpath.get`). `exactSchema` checks each against its interface at compile time (a key the
+ * schema lacks fails the typecheck); the inputs are strict objects (a key the type lacks fails the
+ * parse), so no field is dropped on the way to the generator (DF1080, DF1083).
  * Doc: docs/architecture/workers.md#zod-at-the-boundary
  */
 import { z } from 'zod'
+import { exactSchema } from '../../shared/exact-schema'
 import {
   ChamferGeometrySchema,
   LoopChamferGeometrySchema,
@@ -57,38 +60,40 @@ export const RapidMoveSchema = z.object({
   role: RapidRoleSchema,
 })
 
-const MoveSchema: z.ZodType<Move> = z.discriminatedUnion('kind', [
-  RapidMoveSchema,
-  z.object({
-    kind: z.literal('line'),
-    to: Vec3Schema,
-    feed: z.number(),
-    role: FeedRoleSchema,
-    engagement: z.number().exactOptional(),
-  }),
-  z.object({
-    kind: z.literal('arc'),
-    to: Vec3Schema,
-    center: Vec2Schema,
-    cw: z.boolean(),
-    feed: z.number(),
-    role: FeedRoleSchema,
-    engagement: z.number().exactOptional(),
-  }),
-  z.object({
-    kind: z.literal('drill'),
-    at: Vec2Schema,
-    top: z.number(),
-    bottom: z.number(),
-    cycle: z.enum(['simple', 'peck', 'chipBreak']),
-    peck: z.number().exactOptional(),
-    decrement: z.number().exactOptional(),
-    minPeck: z.number().exactOptional(),
-    back: z.number().exactOptional(),
-    retract: z.number(),
-    feed: z.number(),
-  }),
-])
+const MoveSchema = exactSchema<Move>()(
+  z.discriminatedUnion('kind', [
+    RapidMoveSchema,
+    z.object({
+      kind: z.literal('line'),
+      to: Vec3Schema,
+      feed: z.number(),
+      role: FeedRoleSchema,
+      engagement: z.number().exactOptional(),
+    }),
+    z.object({
+      kind: z.literal('arc'),
+      to: Vec3Schema,
+      center: Vec2Schema,
+      cw: z.boolean(),
+      feed: z.number(),
+      role: FeedRoleSchema,
+      engagement: z.number().exactOptional(),
+    }),
+    z.object({
+      kind: z.literal('drill'),
+      at: Vec2Schema,
+      top: z.number(),
+      bottom: z.number(),
+      cycle: z.enum(['simple', 'peck', 'chipBreak']),
+      peck: z.number().exactOptional(),
+      decrement: z.number().exactOptional(),
+      minPeck: z.number().exactOptional(),
+      back: z.number().exactOptional(),
+      retract: z.number(),
+      feed: z.number(),
+    }),
+  ]),
+)
 
 const ClassAmountSchema = z.object({ length: z.number(), seconds: z.number() })
 
@@ -126,12 +131,54 @@ const PassSchema = z.object({
 })
 
 /** Full check of every move. */
-export const ToolpathSchema: z.ZodType<Toolpath> = z
-  .object({
+export const ToolpathSchema = exactSchema<Toolpath>()(
+  z
+    .object({
+      planOperationId: z.string(),
+      tool: z.string().describe('Tool snapshot id'),
+      spindleSpeed: z.number().describe('rpm'),
+      passes: z.array(PassSchema).readonly(),
+      stats: ToolpathStatsSchema,
+      adaptiveFallbacks: z
+        .array(z.enum(['narrow', 'boundary', 'stalled']))
+        .readonly()
+        .exactOptional(),
+      trimmed: AirTrimSchema.exactOptional(),
+      slopeLayers: z.number().exactOptional(),
+    })
+    .describe('Toolpath of one plan operation: float64 mm in the setup WCS, feeds in mm/min'),
+)
+
+/**
+ * Envelope plus spot checks: every field but the moves, and the first and last move of each
+ * pass (docs/architecture/workers.md#zod-at-the-boundary; used if the full check exceeds 5 ms).
+ */
+export const ToolpathSpotSchema = exactSchema<Toolpath>()(
+  z.object({
     planOperationId: z.string(),
-    tool: z.string().describe('Tool snapshot id'),
-    spindleSpeed: z.number().describe('rpm'),
-    passes: z.array(PassSchema).readonly(),
+    tool: z.string(),
+    spindleSpeed: z.number(),
+    passes: z
+      .array(
+        z.object({
+          kind: z.enum(['rough', 'finish', 'floor', 'drill']),
+          moves: z
+            .array(z.unknown())
+            .readonly()
+            .superRefine((moves, ctx) => {
+              for (const i of moves.length === 0 ? [] : [0, moves.length - 1]) {
+                const r = MoveSchema.safeParse(moves[i])
+                if (!r.success)
+                  ctx.addIssue({ code: 'custom', path: [i], message: 'malformed move' })
+              }
+            }) as unknown as z.ZodType<readonly Move[]>,
+          operationId: z.string().exactOptional(),
+          passId: z.string().exactOptional(),
+          spindleSpeed: z.number().exactOptional(),
+          engagement: PassEngagementSchema.exactOptional(),
+        }),
+      )
+      .readonly(),
     stats: ToolpathStatsSchema,
     adaptiveFallbacks: z
       .array(z.enum(['narrow', 'boundary', 'stalled']))
@@ -139,68 +186,33 @@ export const ToolpathSchema: z.ZodType<Toolpath> = z
       .exactOptional(),
     trimmed: AirTrimSchema.exactOptional(),
     slopeLayers: z.number().exactOptional(),
-  })
-  .describe('Toolpath of one plan operation: float64 mm in the setup WCS, feeds in mm/min')
+  }),
+)
 
-/**
- * Envelope plus spot checks: every field but the moves, and the first and last move of each
- * pass (docs/architecture/workers.md#zod-at-the-boundary; used if the full check exceeds 5 ms).
- */
-export const ToolpathSpotSchema: z.ZodType<Toolpath> = z.object({
-  planOperationId: z.string(),
-  tool: z.string(),
-  spindleSpeed: z.number(),
-  passes: z
-    .array(
-      z.object({
-        kind: z.enum(['rough', 'finish', 'floor', 'drill']),
-        moves: z
-          .array(z.unknown())
-          .readonly()
-          .superRefine((moves, ctx) => {
-            for (const i of moves.length === 0 ? [] : [0, moves.length - 1]) {
-              const r = MoveSchema.safeParse(moves[i])
-              if (!r.success) ctx.addIssue({ code: 'custom', path: [i], message: 'malformed move' })
-            }
-          }) as unknown as z.ZodType<readonly Move[]>,
-        operationId: z.string().exactOptional(),
-        passId: z.string().exactOptional(),
-        spindleSpeed: z.number().exactOptional(),
-        engagement: PassEngagementSchema.exactOptional(),
-      }),
-    )
-    .readonly(),
-  stats: ToolpathStatsSchema,
-  adaptiveFallbacks: z
-    .array(z.enum(['narrow', 'boundary', 'stalled']))
-    .readonly()
-    .exactOptional(),
-  trimmed: AirTrimSchema.exactOptional(),
-  slopeLayers: z.number().exactOptional(),
-})
+export const ToolpathToolSchema = exactSchema<ToolpathTool>()(
+  z.strictObject({
+    id: z.string(),
+    type: z.enum([
+      'flatEndMill',
+      'bullNoseEndMill',
+      'ballEndMill',
+      'drill',
+      'chamferMill',
+      'taperedBallEndMill',
+      'cornerRoundingMill',
+    ]),
+    diameter: z.number(),
+    cornerRadius: z.number(),
+    fluteLength: z.number(),
+    pointAngle: z.number().exactOptional(),
+    angle: z.number().exactOptional(),
+    tipDiameter: z.number().exactOptional(),
+    taperAngle: z.number().exactOptional(),
+    roundRadius: z.number().exactOptional(),
+  }),
+)
 
-export const ToolpathToolSchema: z.ZodType<ToolpathTool> = z.object({
-  id: z.string(),
-  type: z.enum([
-    'flatEndMill',
-    'bullNoseEndMill',
-    'ballEndMill',
-    'drill',
-    'chamferMill',
-    'taperedBallEndMill',
-    'cornerRoundingMill',
-  ]),
-  diameter: z.number(),
-  cornerRadius: z.number(),
-  fluteLength: z.number(),
-  pointAngle: z.number().exactOptional(),
-  angle: z.number().exactOptional(),
-  tipDiameter: z.number().exactOptional(),
-  taperAngle: z.number().exactOptional(),
-  roundRadius: z.number().exactOptional(),
-})
-
-const CuttingSchema = z.object({
+const CuttingSchema = z.strictObject({
   spindleSpeed: z.number(),
   feedRate: z.number(),
   plungeRate: z.number(),
@@ -232,7 +244,7 @@ const Direction = z.enum(['climb', 'conventional'])
 const base = {
   planOperationId: z.string(),
   tool: ToolpathToolSchema,
-  heights: z.object({ clearanceHeight: z.number(), retractHeight: z.number() }),
+  heights: z.strictObject({ clearanceHeight: z.number(), retractHeight: z.number() }),
   stock: StockGeometrySchema,
   maxFeedRate: Vec3Schema.exactOptional(),
   planner: z
@@ -253,30 +265,32 @@ const base = {
     .exactOptional(),
 }
 
-const FacingWindowSchema = z.object({
+const FacingWindowSchema = z.strictObject({
   u: z.tuple([z.number(), z.number()]).readonly().exactOptional(),
   v: z.tuple([z.number(), z.number()]).readonly().exactOptional(),
 })
 
-export const FacingInputSchema: z.ZodType<FacingInput> = z.object({
-  ...base,
-  cutting: CuttingSchema,
-  operation: FacingGeometrySchema,
-  travel: Vec2Schema.exactOptional(),
-  part: z.object({ at: Vec2Schema, length: z.number(), width: z.number() }).exactOptional(),
-  framedClosed: z.boolean().exactOptional(),
-  strategy: z.object({
-    pattern: z.enum(['zigzag', 'oneWay']),
-    axis: z.enum(['x', 'y']),
-    overshoot: z.number(),
-    direction: Direction,
-    floorPass: z.literal(true).exactOptional(),
-    window: FacingWindowSchema.exactOptional(),
-    reach: FacingWindowSchema.exactOptional(),
+export const FacingInputSchema = exactSchema<FacingInput>()(
+  z.strictObject({
+    ...base,
+    cutting: CuttingSchema,
+    operation: FacingGeometrySchema,
+    travel: Vec2Schema.exactOptional(),
+    part: z.strictObject({ at: Vec2Schema, length: z.number(), width: z.number() }).exactOptional(),
+    framedClosed: z.boolean().exactOptional(),
+    strategy: z.strictObject({
+      pattern: z.enum(['zigzag', 'oneWay']),
+      axis: z.enum(['x', 'y']),
+      overshoot: z.number(),
+      direction: Direction,
+      floorPass: z.literal(true).exactOptional(),
+      window: FacingWindowSchema.exactOptional(),
+      reach: FacingWindowSchema.exactOptional(),
+    }),
   }),
-})
+)
 
-const PocketStrategySchema = z.object({
+const PocketStrategySchema = z.strictObject({
   entry: z.enum(['helix', 'ramp', 'plunge']),
   helixDiameter: z.number(),
   rampAngle: z.number(),
@@ -295,133 +309,151 @@ const PocketStrategySchema = z.object({
   bothWays: z.literal(true).exactOptional(),
 })
 
-export const PocketInputSchema: z.ZodType<PocketInput> = z.object({
-  ...base,
-  cutting: CuttingSchema,
-  operation: AnalyticPocketGeometrySchema,
-  strategy: PocketStrategySchema,
-})
+export const PocketInputSchema = exactSchema<PocketInput>()(
+  z.strictObject({
+    ...base,
+    cutting: CuttingSchema,
+    operation: AnalyticPocketGeometrySchema,
+    strategy: PocketStrategySchema,
+  }),
+)
 
 /** A pocket of a general region (v0.3 T1): the region placed in the face frame. */
-export const RegionPocketInputSchema: z.ZodType<RegionPocketInput> = z.object({
-  ...base,
-  cutting: CuttingSchema,
-  operation: z.object({
-    region: RegionSchema,
-    onZ: z.number(),
-    depth: z.number(),
-    // DF108/DF122: a roughing pocket; rest machining after it (DF246 follow-up: or after the
-    // region a recut's as-cut pocket cleared)
-    roughing: z.literal(true).optional(),
-    restAfter: z
-      .union([
-        z.object({
-          radius: z.number(),
-          cornerRadius: z.number(),
-          wall: z.number(),
-          floorDepth: z.number(),
-        }),
-        z.object({ cleared: RegionSchema, floorDepth: z.number() }),
-      ])
-      .optional(),
-    // H1: the slot rule's slots (geometry/slots.ts); DF164: a narrow slot's finishing loop
-    slots: z
-      .array(
-        z.object({
-          a: Vec2Schema,
-          b: Vec2Schema,
-          openA: z.boolean(),
-          openB: z.boolean(),
-          wasteA: z.literal(true).optional(),
-          wasteB: z.literal(true).optional(),
-          finish: z
-            .object({ offset: z.number(), roundA: z.boolean(), roundB: z.boolean() })
-            .optional(),
-        }),
-      )
-      .optional(),
-    // SM-8: the area each roughing level finds cleared (adaptive seeding)
-    seed: z
-      .object({ levels: z.array(z.object({ z: z.number(), cleared: RegionSchema })) })
-      .optional(),
-    // PF7: an adaptive pocket opened into the waste: the part frame and the stock face
-    entryFrom: z
-      .object({
-        frame: z.object({
-          length: z.number(),
-          width: z.number(),
-          at: Vec2Schema.exactOptional(),
-        }),
-        stock: z.object({ length: z.number(), width: z.number(), at: Vec2Schema.exactOptional() }),
-        others: z
-          .array(
-            z.object({ length: z.number(), width: z.number(), at: Vec2Schema.exactOptional() }),
-          )
-          .exactOptional(),
-      })
-      .optional(),
-    // DF280 slice 2: the truth before the operation left nothing to cut here
-    air: z.literal(true).optional(),
-    // DF280 slice 2: the finishing ring only where its tool reaches material
-    finishKeep: RegionSchema.optional(),
-    // DF280 slice 3: the highest material over the walls' region (the partial runs' entries)
-    finishKeepTop: z.number().optional(),
-    // DF995: the earlier cut between the pieces of a partly cleared pocket's rest
-    across: z.object({ claim: RegionSchema, cleared: RegionSchema.optional() }).optional(),
-    // SE-e: the earlier cut beside a partly cleared pocket's rest (its leaves entered from it)
-    beside: z.object({ claim: RegionSchema, cleared: RegionSchema.optional() }).optional(),
-    // SE-c: a sloped level cleared by side passes from the stock's edge
-    side: z
-      .object({
-        region: RegionSchema,
-        present: RegionSchema.optional(),
-        blocked: RegionSchema.optional(),
-        last: z.literal(true).optional(),
-        // SE-d: no side pass cut: generated whole, the walls' input left out
-        alone: z.literal(true).optional(),
-      })
-      .optional(),
-    // SE-c: the walls' ring after side passes
-    afterSide: z.literal(true).optional(),
-    // SE-d, SE-e: rings entered from past the stock's edge (or the part frame's pad)
-    fromEdge: z.literal(true).optional(),
+export const RegionPocketInputSchema = exactSchema<
+  RegionPocketInput,
+  // set inside `generateRegionPocket` only (its open roots), never in a request
+  '.operation.centres'
+>()(
+  z.strictObject({
+    ...base,
+    cutting: CuttingSchema,
+    operation: z.strictObject({
+      region: RegionSchema,
+      onZ: z.number(),
+      depth: z.number(),
+      // DF108/DF122: a roughing pocket; rest machining after it (DF246 follow-up: or after the
+      // region a recut's as-cut pocket cleared)
+      roughing: z.literal(true).optional(),
+      restAfter: z
+        .union([
+          z.strictObject({
+            radius: z.number(),
+            cornerRadius: z.number(),
+            wall: z.number(),
+            floorDepth: z.number(),
+          }),
+          z.strictObject({ cleared: RegionSchema, floorDepth: z.number() }),
+        ])
+        .optional(),
+      // H1: the slot rule's slots (geometry/slots.ts); DF164: a narrow slot's finishing loop
+      slots: z
+        .array(
+          z.strictObject({
+            a: Vec2Schema,
+            b: Vec2Schema,
+            openA: z.boolean(),
+            openB: z.boolean(),
+            wasteA: z.literal(true).optional(),
+            wasteB: z.literal(true).optional(),
+            finish: z
+              .object({ offset: z.number(), roundA: z.boolean(), roundB: z.boolean() })
+              .optional(),
+          }),
+        )
+        .optional(),
+      // SM-8: the area each roughing level finds cleared (adaptive seeding)
+      seed: z
+        .object({ levels: z.array(z.strictObject({ z: z.number(), cleared: RegionSchema })) })
+        .optional(),
+      // PF7: an adaptive pocket opened into the waste: the part frame and the stock face
+      entryFrom: z
+        .object({
+          frame: z.strictObject({
+            length: z.number(),
+            width: z.number(),
+            at: Vec2Schema.exactOptional(),
+          }),
+          stock: z.strictObject({
+            length: z.number(),
+            width: z.number(),
+            at: Vec2Schema.exactOptional(),
+          }),
+          others: z
+            .array(
+              z.strictObject({
+                length: z.number(),
+                width: z.number(),
+                at: Vec2Schema.exactOptional(),
+              }),
+            )
+            .exactOptional(),
+        })
+        .optional(),
+      // DF280 slice 2: the truth before the operation left nothing to cut here
+      air: z.literal(true).optional(),
+      // DF280 slice 2: the finishing ring only where its tool reaches material
+      finishKeep: RegionSchema.optional(),
+      // DF280 slice 3: the highest material over the walls' region (the partial runs' entries)
+      finishKeepTop: z.number().optional(),
+      // DF995: the earlier cut between the pieces of a partly cleared pocket's rest
+      across: z.strictObject({ claim: RegionSchema, cleared: RegionSchema.optional() }).optional(),
+      // SE-e: the earlier cut beside a partly cleared pocket's rest (its leaves entered from it)
+      beside: z.strictObject({ claim: RegionSchema, cleared: RegionSchema.optional() }).optional(),
+      // SE-c: a sloped level cleared by side passes from the stock's edge
+      side: z
+        .object({
+          region: RegionSchema,
+          present: RegionSchema.optional(),
+          blocked: RegionSchema.optional(),
+          last: z.literal(true).optional(),
+          // SE-d: no side pass cut: generated whole, the walls' input left out
+          alone: z.literal(true).optional(),
+        })
+        .optional(),
+      // SE-c: the walls' ring after side passes
+      afterSide: z.literal(true).optional(),
+      // SE-d, SE-e: rings entered from past the stock's edge (or the part frame's pad)
+      fromEdge: z.literal(true).optional(),
+    }),
+    strategy: PocketStrategySchema,
   }),
-  strategy: PocketStrategySchema,
-})
+)
 
-export const DrillingInputSchema: z.ZodType<DrillingInput> = z.object({
-  ...base,
-  cutting: DrillCuttingSchema,
-  operation: DrillingGeometrySchema,
-  strategy: z.discriminatedUnion('cycle', [
-    z.object({ cycle: z.literal('simple'), breakthrough: z.number() }),
-    z.object({
-      cycle: z.literal('peck'),
-      breakthrough: z.number(),
-      peckDepth: z.number(),
-      peckDecrement: z.number().exactOptional(),
-      minPeck: z.number().exactOptional(),
-    }),
-    z.object({
-      cycle: z.literal('chipBreak'),
-      breakthrough: z.number(),
-      peckDepth: z.number(),
-      chipBreakBack: z.number(),
-      peckDecrement: z.number().exactOptional(),
-      minPeck: z.number().exactOptional(),
-    }),
-    z.object({
-      cycle: z.literal('helix'),
-      breakthrough: z.number(),
-      helixPitch: z.number(),
-      rampAngle: z.number(),
-      direction: Direction,
-      finish: z.object({ allowance: z.number(), stepdown: z.number() }).exactOptional(),
-    }),
-  ]),
-})
+export const DrillingInputSchema = exactSchema<DrillingInput>()(
+  z.strictObject({
+    ...base,
+    cutting: DrillCuttingSchema,
+    operation: DrillingGeometrySchema,
+    strategy: z.discriminatedUnion('cycle', [
+      z.strictObject({ cycle: z.literal('simple'), breakthrough: z.number() }),
+      z.strictObject({
+        cycle: z.literal('peck'),
+        breakthrough: z.number(),
+        peckDepth: z.number(),
+        peckDecrement: z.number().exactOptional(),
+        minPeck: z.number().exactOptional(),
+      }),
+      z.strictObject({
+        cycle: z.literal('chipBreak'),
+        breakthrough: z.number(),
+        peckDepth: z.number(),
+        chipBreakBack: z.number(),
+        peckDecrement: z.number().exactOptional(),
+        minPeck: z.number().exactOptional(),
+      }),
+      z.strictObject({
+        cycle: z.literal('helix'),
+        breakthrough: z.number(),
+        helixPitch: z.number(),
+        rampAngle: z.number(),
+        direction: Direction,
+        finish: z.strictObject({ allowance: z.number(), stepdown: z.number() }).exactOptional(),
+      }),
+    ]),
+  }),
+)
 
-const ProfileStrategySchema = z.object({
+const ProfileStrategySchema = z.strictObject({
   entry: z.enum(['ramp', 'plunge']),
   rampAngle: z.number(),
   breakthrough: z.number(),
@@ -437,63 +469,82 @@ const ProfileStrategySchema = z.object({
   bothWays: z.literal(true).exactOptional(),
 })
 
-export const ProfileInputSchema: z.ZodType<ProfileInput> = z.object({
-  ...base,
-  cutting: CuttingSchema,
-  operation: AnalyticProfileGeometrySchema,
-  strategy: ProfileStrategySchema,
-})
+export const ProfileInputSchema = exactSchema<
+  ProfileInput,
+  // never on a v0.1 profile (`isAnalyticOperation`: through, count tabs, no skin)
+  '.operation.depth' | '.operation.onZ' | '.operation.tabs.positions' | '.operation.skin'
+>()(
+  z.strictObject({
+    ...base,
+    cutting: CuttingSchema,
+    operation: AnalyticProfileGeometrySchema,
+    strategy: ProfileStrategySchema,
+  }),
+)
 
 /** A profile of a general loop or open path (v0.3 T2), placed in the face frame. */
-export const RegionProfileInputSchema: z.ZodType<RegionProfileInput> = z.object({
-  ...base,
-  cutting: CuttingSchema,
-  operation: z.object({
-    chain: LoopSchema,
-    closed: z.boolean(),
-    side: z.enum(['outside', 'inside', 'on']),
-    slotWidth: z.number(),
-    onZ: z.number(),
-    depth: z.number(),
-    through: z.boolean(),
-    tabs: z.object({
-      positions: z.array(z.number()).readonly(),
-      width: z.number(),
-      thickness: z.number(),
+export const RegionProfileInputSchema = exactSchema<RegionProfileInput>()(
+  z.strictObject({
+    ...base,
+    cutting: CuttingSchema,
+    operation: z.strictObject({
+      chain: LoopSchema,
+      closed: z.boolean(),
+      side: z.enum(['outside', 'inside', 'on']),
+      slotWidth: z.number(),
+      onZ: z.number(),
+      depth: z.number(),
+      through: z.boolean(),
+      tabs: z.strictObject({
+        positions: z.array(z.number()).readonly(),
+        // corner reliefs: the bands built on the outline without them (`tabOutline`)
+        bands: z
+          .strictObject({
+            chain: LoopSchema,
+            positions: z.array(z.number()).readonly(),
+            into: z.number(),
+          })
+          .optional(),
+        width: z.number(),
+        thickness: z.number(),
+      }),
+      // DF122 R4: a roughing profile; rest machining after it
+      roughing: z.literal(true).optional(),
+      restAfter: z
+        .object({
+          radius: z.number(),
+          cornerRadius: z.number(),
+          wall: z.number(),
+          floorDepth: z.number(),
+          slotWidth: z.number(),
+        })
+        .optional(),
+      // AC7b: an adaptive roughing slot widened into the offcut
+      widened: RegionSchema.optional(),
     }),
-    // DF122 R4: a roughing profile; rest machining after it
-    roughing: z.literal(true).optional(),
-    restAfter: z
-      .object({
-        radius: z.number(),
-        cornerRadius: z.number(),
-        wall: z.number(),
-        floorDepth: z.number(),
-        slotWidth: z.number(),
-      })
-      .optional(),
-    // AC7b: an adaptive roughing slot widened into the offcut
-    widened: RegionSchema.optional(),
+    strategy: ProfileStrategySchema.extend({ leadRadius: z.number() }),
   }),
-  strategy: ProfileStrategySchema.extend({ leadRadius: z.number() }),
-})
+)
 
 /** A circular chamfer (v0.4 T1), placed in the face frame; `entry` resolved by the plan. */
-export const ChamferInputSchema: z.ZodType<ChamferInput> = z.object({
-  ...base,
-  cutting: DrillCuttingSchema,
-  operation: ChamferGeometrySchema.omit({ direction: true }),
-  strategy: z.object({
-    entry: z.enum(['plunge', 'contour', 'stepped']),
-    rampAngle: z.number(),
-    direction: Direction,
-    // DF886: the V-bit's point below the bevel, in air already cut (edge-chamfers.md)
-    tipOffset: z.number().exactOptional(),
+export const ChamferInputSchema = exactSchema<ChamferInput>()(
+  z.strictObject({
+    ...base,
+    cutting: DrillCuttingSchema,
+    // the design's operation as it is (its `direction` too: the generators ignore it)
+    operation: ChamferGeometrySchema,
+    strategy: z.strictObject({
+      entry: z.enum(['plunge', 'contour', 'stepped']),
+      rampAngle: z.number(),
+      direction: Direction,
+      // DF886: the V-bit's point below the bevel, in air already cut (edge-chamfers.md)
+      tipOffset: z.number().exactOptional(),
+    }),
   }),
-})
+)
 
 /** DF601: a bevel's roughing with a flat end mill (edge-chamfers.md § Roughing a wide bevel). */
-const BevelRoughSchema = z.object({
+const BevelRoughSchema = z.strictObject({
   stepdown: z.number(),
   stepover: z.number(),
   leave: z.number(),
@@ -502,92 +553,107 @@ const BevelRoughSchema = z.object({
 })
 
 /** An edge chamfer along a general edge (E1), placed in the face frame. */
-export const EdgeChamferInputSchema: z.ZodType<EdgeChamferInput> = z.object({
-  ...base,
-  cutting: DrillCuttingSchema,
-  operation: LoopChamferGeometrySchema.omit({ direction: true }),
-  strategy: z.object({
-    direction: Direction,
-    // DF601: a flat end mill's terraces, or the V-bit after them (edge-chamfers.md)
-    rough: BevelRoughSchema.exactOptional(),
-    roughed: BevelRoughSchema.extend({ diameter: z.number() }).exactOptional(),
-    // EB3b: a stock outline's bevel lifts over the workholding
-    keepOut: z
-      .array(z.object({ itemId: z.string(), region: RegionSchema }))
-      .readonly()
-      .exactOptional(),
-    // EB6: a fillet's ball end mill's scallop
-    scallop: z.number().exactOptional(),
-    // DF886: the V-bit's point below the bevel, in air already cut (edge-chamfers.md)
-    tipOffset: z.number().exactOptional(),
+export const EdgeChamferInputSchema = exactSchema<EdgeChamferInput>()(
+  z.strictObject({
+    ...base,
+    cutting: DrillCuttingSchema,
+    // the design's operation as it is (its `direction` too: the generators ignore it)
+    operation: LoopChamferGeometrySchema,
+    strategy: z.strictObject({
+      direction: Direction,
+      // DF601: a flat end mill's terraces, or the V-bit after them (edge-chamfers.md)
+      rough: BevelRoughSchema.exactOptional(),
+      roughed: BevelRoughSchema.extend({ diameter: z.number() }).exactOptional(),
+      // EB3b: a stock outline's bevel lifts over the workholding
+      keepOut: z
+        .array(z.strictObject({ itemId: z.string(), region: RegionSchema }))
+        .readonly()
+        .exactOptional(),
+      // EB6: a fillet's ball end mill's scallop
+      scallop: z.number().exactOptional(),
+      // DF886: the V-bit's point below the bevel, in air already cut (edge-chamfers.md)
+      tipOffset: z.number().exactOptional(),
+    }),
   }),
-})
+)
 
 /** A Line (engraved-patterns.md E1), in the face frame; `entry`/`rampAngle` resolved by the plan. */
-export const LineInputSchema: z.ZodType<LineInput> = z.object({
-  ...base,
-  cutting: CuttingSchema.pick({
-    spindleSpeed: true,
-    feedRate: true,
-    plungeRate: true,
-    stepdown: true,
+export const LineInputSchema = exactSchema<LineInput>()(
+  z.strictObject({
+    ...base,
+    cutting: CuttingSchema.pick({
+      spindleSpeed: true,
+      feedRate: true,
+      plungeRate: true,
+      stepdown: true,
+    }),
+    // the design's operation as it is (its `direction` too: the generators ignore it)
+    operation: LineGeometrySchema,
+    strategy: z.strictObject({ entry: z.enum(['ramp', 'plunge']), rampAngle: z.number() }),
   }),
-  operation: LineGeometrySchema.omit({ direction: true }),
-  strategy: z.object({ entry: z.enum(['ramp', 'plunge']), rampAngle: z.number() }),
-})
+)
 
 /** DF982: one run of a slope finish (slope-finish.ts). */
-const SlopeRowSchema = z.object({
+const SlopeRowSchema = z.strictObject({
   from: Vec2Schema,
   to: Vec2Schema,
   entry: z.number().exactOptional(),
 })
 
 /** PW14: a decorative pass: its surface, the tool-centre area and the resolved params. */
-export const DecorInputSchema: z.ZodType<DecorInput> = z.object({
-  ...base,
-  cutting: CuttingSchema.pick({ spindleSpeed: true, feedRate: true, plungeRate: true }),
-  operation: z.object({
-    id: z.string(),
-    surface: z.number(),
-    area: RegionSchema,
-    slope: z.object({ gradient: Vec2Schema, z0: z.number() }).exactOptional(),
-    bounds: z.tuple([z.number(), z.number(), z.number(), z.number()]).exactOptional(),
-    rows: z.array(SlopeRowSchema).readonly().exactOptional(),
-    layers: z
-      .array(z.object({ lift: z.number(), rows: z.array(SlopeRowSchema).readonly() }))
-      .readonly()
-      .exactOptional(),
+export const DecorInputSchema = exactSchema<DecorInput>()(
+  z.strictObject({
+    ...base,
+    cutting: CuttingSchema.pick({ spindleSpeed: true, feedRate: true, plungeRate: true }),
+    operation: z.strictObject({
+      id: z.string(),
+      surface: z.number(),
+      area: RegionSchema,
+      slope: z.strictObject({ gradient: Vec2Schema, z0: z.number() }).exactOptional(),
+      bounds: z.tuple([z.number(), z.number(), z.number(), z.number()]).exactOptional(),
+      rows: z.array(SlopeRowSchema).readonly().exactOptional(),
+      layers: z
+        .array(z.strictObject({ lift: z.number(), rows: z.array(SlopeRowSchema).readonly() }))
+        .readonly()
+        .exactOptional(),
+    }),
+    strategy: z.strictObject({
+      pattern: z.enum(DECOR_PATTERNS),
+      depthMax: z.number(),
+      depthMin: z.number(),
+      pitch: z.number(),
+      angle: z.number(),
+      angle2: z.number().exactOptional(),
+      strokeLength: z.number().exactOptional(),
+      strokeMin: z.number().exactOptional(),
+      overlap: z.number().exactOptional(),
+      variation: z.number().exactOptional(),
+      seed: z.number().int(),
+      centreX: z.number().exactOptional(),
+      centreY: z.number().exactOptional(),
+      waves: z.number().exactOptional(),
+      hub: z.number().exactOptional(),
+      spot: z.number().exactOptional(),
+      ramp: z.number().exactOptional(),
+      scallop: z.number().exactOptional(),
+      stockAxial: z.number().exactOptional(),
+      margin: z.number().exactOptional(),
+      marginSides: z.array(z.enum(MARGIN_SIDES)).exactOptional(),
+    }),
   }),
-  strategy: z.object({
-    pattern: z.enum(DECOR_PATTERNS),
-    depthMax: z.number(),
-    depthMin: z.number(),
-    pitch: z.number(),
-    angle: z.number(),
-    angle2: z.number().exactOptional(),
-    strokeLength: z.number().exactOptional(),
-    strokeMin: z.number().exactOptional(),
-    overlap: z.number().exactOptional(),
-    variation: z.number().exactOptional(),
-    seed: z.number().int(),
-    centreX: z.number().exactOptional(),
-    centreY: z.number().exactOptional(),
-    waves: z.number().exactOptional(),
-    hub: z.number().exactOptional(),
-    spot: z.number().exactOptional(),
-    ramp: z.number().exactOptional(),
-    scallop: z.number().exactOptional(),
-    stockAxial: z.number().exactOptional(),
-    margin: z.number().exactOptional(),
-    marginSides: z.array(z.enum(MARGIN_SIDES)).exactOptional(),
-  }),
-})
+)
 
 /** A witness mark (alignment aid, S14): a spot (`from` = `to`) or a line at `depth`, face frame. */
-export const MarkInputSchema: z.ZodType<MarkInput> = z.object({
-  ...base,
-  cutting: DrillCuttingSchema,
-  operation: z.object({ id: z.string(), from: Vec2Schema, to: Vec2Schema, depth: z.number() }),
-  strategy: z.object({}).strict() as unknown as z.ZodType<Record<string, never>>,
-})
+export const MarkInputSchema = exactSchema<MarkInput>()(
+  z.strictObject({
+    ...base,
+    cutting: DrillCuttingSchema,
+    operation: z.strictObject({
+      id: z.string(),
+      from: Vec2Schema,
+      to: Vec2Schema,
+      depth: z.number(),
+    }),
+    strategy: z.strictObject({}).strict() as unknown as z.ZodType<Record<string, never>>,
+  }),
+)

@@ -10,6 +10,7 @@
  * the worker (`TaskControl.region2d()`). Doc: docs/modes/plan-v0.3.md#wiring-t1-t2
  */
 import { z } from 'zod'
+import { exactSchema } from '../../shared/exact-schema'
 import { Err, fail, Ok, type AppResult } from '../../shared/result'
 import type { Region } from '../geometry/2d/model'
 import type { Region2dPort } from '../geometry/2d/port'
@@ -135,7 +136,7 @@ export type SingleRequest = (
 const one = <S extends z.ZodType>(s: S) => z.array(s).length(1).readonly()
 
 const wcs = z
-  .object({
+  .strictObject({
     rotation: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]),
     size: Vec2Schema,
     // SM-10r: X, Y and, off the face or plane, Z
@@ -146,63 +147,101 @@ const wcs = z
 
 const tile = TileClipSchema.exactOptional()
 
-const SingleRequestSchema: z.ZodType<SingleRequest> = z.discriminatedUnion('kind', [
-  // PW6: a facing with a floor pass holds two (the facing, then its floor level)
-  z.object({
-    kind: z.literal('facing'),
-    inputs: z.array(FacingInputSchema).min(1).max(2).readonly(),
-    wcs,
-    tile,
-  }),
-  z.object({ kind: z.literal('pocket'), inputs: one(PocketInputSchema), wcs, tile }),
-  z.object({
-    kind: z.literal('drilling'),
-    inputs: z.array(DrillingInputSchema).min(1).readonly(),
-    wcs,
-    tile,
-  }),
-  z.object({ kind: z.literal('profile'), inputs: one(ProfileInputSchema), wcs, tile }),
-  z.object({
-    kind: z.literal('regionPocket'),
-    // a partly cleared pocket's two parts, and (PW6) its floor pass after them; DF280: a sloped
-    // floor's clearing, one input per level down the slope
-    inputs: z.array(RegionPocketInputSchema).min(1).max(1000).readonly(),
-    wcs,
-    tile,
-  }),
-  z.object({ kind: z.literal('regionProfile'), inputs: one(RegionProfileInputSchema), wcs, tile }),
-  z.object({
-    kind: z.literal('chamfer'),
-    inputs: z.array(ChamferInputSchema).min(1).readonly(),
-    wcs,
-    tile,
-  }),
-  z.object({ kind: z.literal('edgeChamfer'), inputs: one(EdgeChamferInputSchema), wcs, tile }),
-  z.object({ kind: z.literal('mark'), inputs: one(MarkInputSchema), wcs, tile }),
-  // DF147 SL4: a one-sided chamfer's rings, one Line each
-  z.object({
-    kind: z.literal('line'),
-    inputs: z.array(LineInputSchema).min(1).readonly(),
-    wcs,
-    tile,
-  }),
-  z.object({ kind: z.literal('decor'), inputs: one(DecorInputSchema), wcs, tile }),
-])
-
-export const GeneratorRequestSchema: z.ZodType<GeneratorRequest> = z.union([
-  SingleRequestSchema,
-  z
-    .object({
-      kind: z.literal('group'),
-      parts: z.array(SingleRequestSchema).min(1).readonly(),
-      operationIds: z.array(z.string()).readonly(),
-      tile,
-      order: z.literal('nearest').exactOptional(),
-    })
-    .refine((g) => g.parts.length === g.operationIds.length, {
-      message: 'one operation id per part',
+/**
+ * The host-only fields (findings read them in the host; the worker ignores them): in the schema so
+ * the strict parse takes them, and the request the seed task returns keeps them.
+ */
+const unmachined = z
+  .array(
+    z.strictObject({
+      itemId: z.string(),
+      area: z.number(),
+      bounds: z.tuple([Vec2Schema, Vec2Schema]).readonly(),
     }),
-])
+  )
+  .readonly()
+  .exactOptional()
+const held = z
+  .array(z.strictObject({ itemId: z.string(), length: z.number() }))
+  .readonly()
+  .exactOptional()
+const widen = z
+  .strictObject({
+    kept: z
+      .array(z.strictObject({ kind: z.enum(['item', 'operation', 'aid']), id: z.string() }))
+      .readonly(),
+  })
+  .exactOptional()
+/** Every kind's request beside its `kind` and `inputs`. */
+const common = { wcs, tile, unmachined, held, widen }
+
+// strict objects throughout (hardening DF1083): a key the types do not know fails the parse
+const SingleRequestSchema = exactSchema<SingleRequest>()(
+  z.discriminatedUnion('kind', [
+    // PW6: a facing with a floor pass holds two (the facing, then its floor level)
+    z.strictObject({
+      kind: z.literal('facing'),
+      inputs: z.array(FacingInputSchema).min(1).max(2).readonly(),
+      ...common,
+    }),
+    z.strictObject({ kind: z.literal('pocket'), inputs: one(PocketInputSchema), ...common }),
+    z.strictObject({
+      kind: z.literal('drilling'),
+      inputs: z.array(DrillingInputSchema).min(1).readonly(),
+      ...common,
+    }),
+    z.strictObject({ kind: z.literal('profile'), inputs: one(ProfileInputSchema), ...common }),
+    z.strictObject({
+      kind: z.literal('regionPocket'),
+      // a partly cleared pocket's two parts, and (PW6) its floor pass after them; DF280: a sloped
+      // floor's clearing, one input per level down the slope
+      inputs: z.array(RegionPocketInputSchema).min(1).max(1000).readonly(),
+      ...common,
+    }),
+    z.strictObject({
+      kind: z.literal('regionProfile'),
+      inputs: one(RegionProfileInputSchema),
+      ...common,
+    }),
+    z.strictObject({
+      kind: z.literal('chamfer'),
+      inputs: z.array(ChamferInputSchema).min(1).readonly(),
+      ...common,
+    }),
+    z.strictObject({
+      kind: z.literal('edgeChamfer'),
+      inputs: one(EdgeChamferInputSchema),
+      ...common,
+    }),
+    z.strictObject({ kind: z.literal('mark'), inputs: one(MarkInputSchema), ...common }),
+    // DF147 SL4: a one-sided chamfer's rings, one Line each
+    z.strictObject({
+      kind: z.literal('line'),
+      inputs: z.array(LineInputSchema).min(1).readonly(),
+      ...common,
+    }),
+    z.strictObject({ kind: z.literal('decor'), inputs: one(DecorInputSchema), ...common }),
+  ]),
+)
+
+export const GeneratorRequestSchema = exactSchema<GeneratorRequest>()(
+  z.union([
+    SingleRequestSchema,
+    z
+      .strictObject({
+        kind: z.literal('group'),
+        parts: z.array(SingleRequestSchema).min(1).readonly(),
+        operationIds: z.array(z.string()).readonly(),
+        unmachined,
+        held,
+        tile,
+        order: z.literal('nearest').exactOptional(),
+      })
+      .refine((g) => g.parts.length === g.operationIds.length, {
+        message: 'one operation id per part',
+      }),
+  ]),
+)
 
 /** The 2D port of the worker, loaded on first use; the region generators need it. */
 export type PortSource = () => AppResult<Region2dPort>
