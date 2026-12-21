@@ -2,102 +2,48 @@ roles planOp-20
 pass rough
   rapid traverse
   rapid approach
+  line approach
+  line ramp
   line cut
   line cut
-  rapid retract
-  rapid traverse
-  rapid approach
   line cut
+  arc link
   line cut
-  rapid retract
-  rapid traverse
-  rapid approach
+  arc link
   line cut
+  arc link
   line cut
-  rapid retract
-  rapid traverse
-  rapid approach
+  arc link
   line cut
+  arc link
   line cut
-  rapid retract
-  rapid traverse
-  rapid approach
+  arc link
   line cut
+  arc link
   line cut
-  rapid retract
-  rapid traverse
-  rapid approach
+  arc link
   line cut
+  arc link
   line cut
-  rapid retract
-  rapid traverse
-  rapid approach
+  arc link
   line cut
+  arc link
   line cut
-  rapid retract
-  rapid traverse
-  rapid approach
+  arc link
   line cut
+  arc link
   line cut
-  rapid retract
-  rapid traverse
-  rapid approach
+  arc link
   line cut
+  arc link
   line cut
-  rapid retract
-  rapid traverse
-  rapid approach
+  arc link
   line cut
+  arc link
   line cut
-  rapid retract
-  rapid traverse
-  rapid approach
+  arc link
   line cut
-  line cut
-  rapid retract
-  rapid traverse
-  rapid approach
-  line cut
-  line cut
-  rapid retract
-  rapid traverse
-  rapid approach
-  line cut
-  line cut
-  rapid retract
-  rapid traverse
-  rapid approach
-  line cut
-  line cut
-  rapid retract
-  rapid traverse
-  rapid approach
-  line cut
-  line cut
-  rapid retract
-  rapid traverse
-  rapid approach
-  line cut
-  line cut
-  rapid retract
-  rapid traverse
-  rapid approach
-  line cut
-  line cut
-  rapid retract
-  rapid traverse
-  rapid approach
-  line cut
-  line cut
-  rapid retract
-  rapid traverse
-  rapid approach
-  line cut
-  line cut
-  rapid retract
-  rapid traverse
-  rapid approach
-  line cut
+  arc link
   line cut
   rapid retract
   rapid retract

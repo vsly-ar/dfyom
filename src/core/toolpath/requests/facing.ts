@@ -86,7 +86,12 @@ function flatFacing(
               material: { ...ctx.band, top },
               cutting: c,
               operation: face,
-              strategy: { ...i.strategy, floorPass: true },
+              // DF1002: the floor level's own pattern
+              strategy: {
+                ...i.strategy,
+                pattern: floor.params.floorPattern ?? i.strategy.pattern,
+                floorPass: true,
+              },
             },
           ],
         }
@@ -126,7 +131,17 @@ function floorOnly(
         const i = r.inputs[0]!
         return {
           ...r,
-          inputs: [{ ...i, cutting: c, strategy: { ...i.strategy, floorPass: true } }],
+          inputs: [
+            {
+              ...i,
+              cutting: c,
+              strategy: {
+                ...i.strategy,
+                pattern: floor.params.floorPattern ?? i.strategy.pattern,
+                floorPass: true,
+              },
+            },
+          ],
         }
       }
       if (r.kind === 'regionPocket') {

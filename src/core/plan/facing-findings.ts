@@ -54,7 +54,8 @@ export function facingFindings(plan: LoadedPlan, port?: Region2dPort): PlanWarni
 
 /**
  * `plan.facingFinish` (DF988, info): a metal facing whose face stays and whose last level is cut
- * both ways, at the pattern's default: plans made before DF988. A pattern the user set, a
+ * both ways, at the patterns' defaults (DF1002: the floor pass's, else the clearing's): plans
+ * made before DF988. A pattern the user set, a
  * decorative pass on the face and a facing around workholding (cut in rings) are left alone.
  * Doc: docs/modes/plan-v0.1.md#a-face-that-stays-df988
  */
@@ -79,9 +80,12 @@ export function facingFinishFindings(plan: LoadedPlan): PlanWarning[] {
           p.targets.some((t) => t.op === op.id || t.op === `${op.id}_${p.type}`),
       )
       if (over) return []
-      if (settingsOf(plan.dto, op).strategy.pattern !== undefined) return []
+      // a pattern the user chose, for the levels or the floor level (DF1002)
+      const chosen = settingsOf(plan.dto, op).strategy
+      if (chosen.pattern !== undefined || chosen.floorPattern !== undefined) return []
       const { strategy, passFeeds } = evaluateOperation(plan, op)
-      if (strategy.kind !== 'facing' || strategy.pattern !== 'zigzag') return []
+      if (strategy.kind !== 'facing' || (strategy.floorPattern ?? strategy.pattern) !== 'zigzag')
+        return []
       const last = passFeeds.find((p) => p.pass === 'floor') ?? passFeeds[0]
       const stepover = last?.fields.stepover.mapOr(undefined, (v) => v.value)
       const own = toolFinishStepover(plan.dto, op.tool, plan.units)
@@ -98,8 +102,8 @@ export function facingFinishFindings(plan: LoadedPlan): PlanWarning[] {
           rule: 'bothWays',
           message:
             `the last level of ${id} is cut both ways, rows up to ${num(stepover)} mm apart: ` +
-            `in metal the face may come out rough. Finish it one way: pass clear with pattern ` +
-            `oneWay and a floor pass with stepover ${num(finish)} mm`,
+            `in metal the face may come out rough. Finish it one way: a floor pass with ` +
+            `floorPattern oneWay and stepover ${num(finish)} mm`,
           params: { operation: id, finish, stepover },
         },
       ]

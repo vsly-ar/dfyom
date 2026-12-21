@@ -46,9 +46,9 @@ describe('default passes', () => {
       expect(setup.passes.map((p) => p.id)).toEqual(order)
       for (const p of setup.passes) {
         expect(p.enabled).toBe(true)
-        // DF988: the test part's facing (aluminium) is finished one way
-        const faces = p.type === 'clear' && p.targets[0]!.op === facing
-        expect(p.params).toEqual(faces ? { pattern: 'oneWay' } : {})
+        // DF988, DF1002: the test part's facing (aluminium) is finished by a floor pass one way
+        const faces = p.type === 'floor' && p.targets[0]!.op === facing
+        expect(p.params).toEqual(faces ? { floorPattern: 'oneWay' } : {})
         if (p.targets.length === 1) continue
         shared++
         // only a single pass of the operations right after one another, the same tool
@@ -429,7 +429,7 @@ describe('plan.pass.types', () => {
     expect(walls.params['lead']).toMatch(/arc \(default/)
     expect(r.types.find((t) => t.type === 'floor')!.kinds).toEqual({
       pocket: ['floorAllowance'],
-      facing: ['floorAllowance'],
+      facing: ['floorAllowance', 'floorPattern'],
     })
     expect(walls.params['finishAllowance']).toMatch(/default/)
     expect(r.types.find((t) => t.type === 'profile')!.shareable).toBe(false)

@@ -61,6 +61,7 @@ function choiceValues(key: StrategyKey, kind: PlanOperationView['kind']): readon
     case 'order':
       return ['depth', 'region']
     case 'pattern':
+    case 'floorPattern':
       return ['zigzag', 'oneWay']
     case 'axis':
       return ['x', 'y']
@@ -127,6 +128,7 @@ type QuantityStrategyKey = Exclude<
   | 'bothWays'
   | 'workAreaClip'
   | 'finishDirection'
+  | 'floorPattern'
   | 'lead'
   | 'order'
   | 'laserPreset'
@@ -529,6 +531,9 @@ function choiceDefault(key: StrategyKey, resolved: PlanOperationView['strategy']
       return 'off'
     case 'finishDirection':
       return String(resolved['direction'] ?? 'climb')
+    // DF1002: the floor level's pattern follows the clearing's
+    case 'floorPattern':
+      return String(resolved['pattern'] ?? 'zigzag')
     case 'lead':
       return 'arc'
     case 'order':

@@ -70,16 +70,30 @@ export function passShapes(input: ShapeInput): readonly PassShape[] {
     return [{ ...common, id: type, type, params } as PassShape]
   }
   // PW6: a floor pass where the strategy resolved its allowance (an enabled floor pass)
-  const floorOf = (floorAllowance: number | undefined): PassShape[] =>
+  const floorOf = (
+    floorAllowance: number | undefined,
+    floorPattern?: 'zigzag' | 'oneWay',
+  ): PassShape[] =>
     floorAllowance === undefined
       ? []
-      : [{ ...common, id: 'floor', type: 'floor', params: { floorAllowance } }]
+      : [
+          {
+            ...common,
+            id: 'floor',
+            type: 'floor',
+            params: { floorAllowance, ...(floorPattern === undefined ? {} : { floorPattern }) },
+          },
+        ]
   switch (s.kind) {
     case 'facing': {
+      // DF1002: the floor pattern resolves only with the floor pass (its allowance)
       if (s.floorAllowance === undefined)
         return [{ ...common, id: 'clear', type: 'clear', params: s }]
-      const { floorAllowance, ...main } = s
-      return [{ ...common, id: 'clear', type: 'clear', params: main }, ...floorOf(floorAllowance)]
+      const { floorAllowance, floorPattern, ...main } = s
+      return [
+        { ...common, id: 'clear', type: 'clear', params: main },
+        ...floorOf(floorAllowance, floorPattern),
+      ]
     }
     case 'pocket':
     case 'profile': {

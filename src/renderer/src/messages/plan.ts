@@ -1634,6 +1634,7 @@ export const planMessages = {
         springPass: 'Spring pass',
         bothWays: 'Both ways',
         floorAllowance: 'Floor allowance',
+        floorPattern: 'Pattern',
         peckDecrement: 'Peck decrement',
         minPeck: 'Minimum peck',
         stockRadial: 'Stock to leave, walls',
@@ -1685,6 +1686,7 @@ export const planMessages = {
       choices: {
         direction: { climb: 'Climb', conventional: 'Conventional' },
         pattern: { zigzag: 'Zigzag', oneWay: 'One way' },
+        floorPattern: { zigzag: 'Zigzag', oneWay: 'One way' },
         axis: { x: 'X', y: 'Y' },
         entry: { helix: 'Helix', ramp: 'Ramp', plunge: 'Plunge', contour: 'Contour' },
         cycle: { simple: 'Simple', peck: 'Peck', chipBreak: 'Chip break', helix: 'Helical boring' },
@@ -1876,6 +1878,11 @@ export const planMessages = {
           what: 'Left on the floor by the roughing tool for the operation’s own tool; on a chamfer, on the bevel for the V-bit.',
           unset: '0 mm; a through profile keeps a 0.5 mm skin; a chamfer 0.2 mm',
           more: PLAN_ARTICLES.stockToLeave,
+        },
+        floorPattern: {
+          what: 'How the floor level’s rows run, apart from the levels above: one way cuts every row the same way, for an even face in metal.',
+          unset: 'The clearing’s pattern',
+          more: { article: 'pass-strategy', anchor: 'pattern-and-rows' },
         },
         finishDirection: {
           what: 'Which way the walls pass runs, apart from the clearing: conventional can leave a cleaner wall in wood that tears.',
@@ -2427,9 +2434,9 @@ export const planMessages = {
       slope: 'Add slope finish',
       /** FR3: the roughing pass of a `plan.roughSuggestion` note. */
       rough: 'Add roughing',
-      /** DF988: One way and a floor pass, of a `plan.facingFinish` note. */
+      /** DF988, DF1002: a floor pass One way, of a `plan.facingFinish` note. */
       face: 'Finish one way',
-      faceTip: (stepover: string) => `One way, floor pass with rows ${stepover} apart`,
+      faceTip: (stepover: string) => `Floor pass one way, rows ${stepover} apart`,
       /** DF984: the setup's default pass order of a `plan.toolOrder` note. */
       order: 'Group by tool',
       /** DF891 PM2: a slope finish's margin on a `cutIntoMaterial` refusal. */

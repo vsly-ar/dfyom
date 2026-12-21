@@ -74,6 +74,8 @@ export const STRATEGY_KEYS: Readonly<Record<OperationKind, readonly StrategyKey[
     'overshoot',
     'workAreaClip',
     'floorAllowance',
+    // DF1002: the floor pass's own pattern
+    'floorPattern',
     // PW14: a decorative pass's (passes/decor.ts)
     'depthMax',
     'depthMin',
@@ -296,6 +298,9 @@ export const StrategyArgSchema = z
     helixAngle: clear(Src).describe('Pocket entry helix: 0.5°–30°; default the ramp angle'),
     floorAllowance: clear(Src).describe(
       'Floor pass (pocket/facing): floor stock the cut leaves for it; default 0.2 mm / 0.008"',
+    ),
+    floorPattern: clear(z.enum(FACING_PATTERNS)).describe(
+      "Facing's floor pass: its level's pattern; default the clearing's pattern",
     ),
     cornerRadius: clear(Src).describe('Rough ring corners: default D/4; 0 = sharp'),
     clearing: clear(z.enum(CLEARINGS)).describe(
@@ -540,6 +545,11 @@ export type ResolvedStrategy =
       readonly workAreaClip?: 'x' | 'y' | 'xy'
       /** PW6: with a floor pass, the stock the facing leaves for it (mm); absent without one. */
       readonly floorAllowance?: number
+      /**
+       * DF1002: with a floor pass, its level's pattern when set; absent: `pattern`.
+       * Doc: docs/modes/plan-v0.1.md#the-floor-levels-own-pattern-df1002
+       */
+      readonly floorPattern?: 'zigzag' | 'oneWay'
     }
   | {
       readonly kind: 'pocket'
@@ -782,6 +792,9 @@ export function resolveStrategy(
           ? {}
           : { workAreaClip: s.workAreaClip }),
         ...floor,
+        ...(c.floor === true && s.floorPattern !== undefined
+          ? { floorPattern: s.floorPattern }
+          : {}),
       }
     case 'pocket': {
       const op = c.ops[0]

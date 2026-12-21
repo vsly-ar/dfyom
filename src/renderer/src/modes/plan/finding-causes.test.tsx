@@ -232,7 +232,7 @@ describe('plan findings of one cause (DF300)', () => {
       kind: 'order',
       edits: [{ setupId: 'setup-1', passOrder: 'byTool' }],
     })
-    // DF988: a face cut both ways: One way and a floor pass
+    // DF988, DF1002: a face cut both ways: a floor pass One way
     expect(
       findingFix(
         {
@@ -249,13 +249,17 @@ describe('plan findings of one cause (DF300)', () => {
     ).toEqual({
       label: 'Finish one way',
       kind: 'face',
-      tip: 'One way, floor pass with rows 2.49 mm apart',
+      tip: 'Floor pass one way, rows 2.49 mm apart',
       edits: [
         {
           planOperationId: 'op1',
           passes: [
-            { type: 'clear', params: { pattern: 'oneWay' } },
-            { type: 'floor', enabled: true, feeds: { overrides: { stepover: '2.49 mm' } } },
+            {
+              type: 'floor',
+              enabled: true,
+              params: { floorPattern: 'oneWay' },
+              feeds: { overrides: { stepover: '2.49 mm' } },
+            },
           ],
         },
       ],

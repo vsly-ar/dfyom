@@ -256,12 +256,11 @@ Hardening DF988 (user TG #1129, 2026-12-20: Bottom's facing on the 40_clamp, 606
 
 **The rule.** A **new** plan operation that faces **metal** (aluminium, brass, steel) and whose face stays gets, as stored values ([`facing-finish.ts`](../../src/core/plan/passes/facing-finish.ts), `addFacingFinishes` in [`build.ts`](../../src/core/plan/build.ts)):
 
-- **One way** on its facing pass (climb, the default direction), and
-- a [floor pass](../plans/proposal-plan-workbench.md#implementation-pw6) with rows at most **40 %** of the tool apart (the pocket's default; left out when the tool's preset already steps less). The levels above keep the facing's stepover, so only the last level costs more. Where the facing already took several levels the floor pass usually takes the place of the last one; a facing cut in one level becomes two and takes about three times as long (the test part's 0.5 mm: 155 → 476 s). A face no deeper than the floor allowance is the floor pass alone (before, that failed on export).
+- a [floor pass](../plans/proposal-plan-workbench.md#implementation-pw6) cut **One way** (climb, the default direction; since [DF1002](#the-floor-levels-own-pattern-df1002) by the floor pass's own pattern, the levels above zigzag; before, the facing pass was set One way) with rows at most **40 %** of the tool apart (the pocket's default; left out when the tool's preset already steps less). The levels above keep the facing's stepover, so only the last level costs more. Where the facing already took several levels the floor pass usually takes the place of the last one; a facing cut in one level becomes two and takes about three times as long (the test part's 0.5 mm: 155 → 476 s). A face no deeper than the floor allowance is the floor pass alone (before, that failed on export).
 
 The **face stays** unless the facing is sloped or a deeper facing of the whole same stock face cuts it again. The tool stays the design's: the same one-flute tool left the good pocket floor. The finishing stepover follows a tool change until the user enters another one.
 
-**Existing plans cut what they did.** Nothing is resolved differently: entered values and unedited ones alike stay, also when the plan is rebuilt (only operations new to it get the rule), and a plan reset on open ([persistence.md § Open](../architecture/persistence.md#open)) is rebuilt with the default passes alone. A facing whose last level is cut both ways by default gets the note `plan.facingFinish` (info) with the fix **Finish one way**, which sets the two values above. No note for a pattern the user chose, a face with a decorative or laser pass, a setup with workholding (the facing may be cut in rings around it), another material or a face that does not stay.
+**Existing plans cut what they did.** Nothing is resolved differently: entered values and unedited ones alike stay, also when the plan is rebuilt (only operations new to it get the rule), and a plan reset on open ([persistence.md § Open](../architecture/persistence.md#open)) is rebuilt with the default passes alone. A facing whose last level is cut both ways by default gets the note `plan.facingFinish` (info) with the fix **Finish one way**, which adds the One way floor pass above (DF1002; before, it also set the facing pass One way). No note for a pattern the user chose, a face with a decorative or laser pass, a setup with workholding (the facing may be cut in rings around it), another material or a face that does not stay.
 
 **Cost on the 40_clamp** (Facing 2 and Facing 1 with the fix, each two levels of 0.2 mm): cutting length 1403 → 2041 mm and 1402 → 2038 mm; the setups 1860.5 → 2018.1 s (+158 s) and 2837.5 → 2928.6 s (+91 s). One way alone, at the old stepover: +59 s and +44 s.
 
@@ -306,7 +305,9 @@ Hardening DF1002 (left from DF988, 2026-12-20). DF988 cut a metal face that stay
 
 Why built before the real cut that the row waited for: the last level decides the finish by construction (it cuts the whole face its allowance deep), so the cut DF988 asks for tests this program as well as the other.
 
-**Tests:** `facing-finish.test.ts` (DF1002: the new facing's floor pass One way, its clearing zigzag; the program's upper level zigzag, the floor level one way; a floor pattern the user sets; the finding and its fix).
+**Measured** (planner time): `setup-bottom.nc` 483.6 → 441.0 s, `exit-criteria-bracket.nc` 1523.9 → 1481.5 s (the upper level zigzag with U-turns, the floor level One way beside the stock); the 40_clamp with the fix, Bottom 1932.2 → 1907.1 s, Top 1399.4 → 1374.4 s (as the fixture is, zigzag without a floor pass: 1757.4 s and 1292.1 s).
+
+**Tests:** `facing-finish.test.ts` (DF1002: the new facing's floor pass One way, its clearing zigzag; the program's upper level zigzag, the floor level one way; a floor pattern the user sets, and without one the clearing's; the finding and its fix), `finding-causes.test.tsx` (the fix).
 
 #### Overshoot clipped to the work area (DF256)
 
