@@ -22,9 +22,14 @@ export interface PlannerSettings {
   readonly arcTolerance: number
   /**
    * DF1043: the planner blocks a block is planned with (the block count `[OPT:]` reports; GRBL
-   * 1.1's 15 when absent). Only the serial measurement sets it so far.
+   * 1.1's 15 when absent). DF1051: the machine's `plannerBlocks` (`machinePlanner`).
    */
   readonly blocks?: number
+  /**
+   * DF1051: the controller's RX buffer (bytes, `[OPT:]`, the machine's `rxBufferBytes`) the serial
+   * wait is timed with (`machineSerial`); GRBL's 128 when absent.
+   */
+  readonly rxBytes?: number
 }
 
 /** GRBL's default `$11` (mm): a machine copy without one runs with it (as the virtual machine). */
@@ -41,7 +46,8 @@ export const DEFAULT_ARC_TOLERANCE = 0.002
 export const ASSUMED_ACCELERATION: Vec3 = [200, 200, 100]
 /**
  * The planner settings of a machine copy: its `$120–$122`, else `ASSUMED_ACCELERATION`; `$11`
- * and `$12` default to GRBL's, as the machine record and the virtual machine take them.
+ * and `$12` default to GRBL's, as the machine record and the virtual machine take them. DF1051:
+ * the planner blocks and RX size its controller's `[OPT:]` reported, when stored.
  */
 export function machinePlanner(m: Machine): PlannerSettings {
   const acceleration = m.acceleration.mapOr<Vec3>(ASSUMED_ACCELERATION, (a) => [
@@ -53,6 +59,8 @@ export function machinePlanner(m: Machine): PlannerSettings {
     acceleration,
     junctionDeviation: m.junctionDeviation.mapOr(DEFAULT_JUNCTION_DEVIATION, (q) => q.canonical),
     arcTolerance: m.arcTolerance.mapOr(DEFAULT_ARC_TOLERANCE, (q) => q.canonical),
+    ...m.plannerBlocks.mapOr<{ blocks?: number }>({}, (blocks) => ({ blocks })),
+    ...m.rxBufferBytes.mapOr<{ rxBytes?: number }>({}, (rxBytes) => ({ rxBytes })),
   }
 }
 
@@ -70,6 +78,15 @@ export interface SerialLink {
 
 /** GRBL 1.1 over USB at its default 115200 baud with the default 128-byte RX buffer. */
 export const DEFAULT_SERIAL: SerialLink = { bytesPerSecond: 115_200 / 10, rxBytes: 128 }
+
+/**
+ * DF1051: the link a machine's programs stream over: 115200 baud and its controller's RX buffer
+ * (`PlannerSettings.rxBytes`), else `DEFAULT_SERIAL`.
+ */
+export function serialLink(planner: PlannerSettings | undefined): SerialLink {
+  const rx = planner?.rxBytes
+  return rx === undefined ? DEFAULT_SERIAL : { ...DEFAULT_SERIAL, rxBytes: rx }
+}
 
 /** Free blocks of GRBL's planner (BLOCK_BUFFER_SIZE 16, one kept empty; the emulator's). */
 export const PLANNER_BLOCKS = 15

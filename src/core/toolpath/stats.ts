@@ -18,7 +18,7 @@ import {
   type Vec3,
 } from './model'
 import {
-  DEFAULT_SERIAL,
+  serialLink,
   LineBytes,
   PlannerTimer,
   type PlannerSettings,
@@ -157,14 +157,15 @@ const CLASSES: readonly MoveRoleClass[] = ['cutting', 'entry', 'nonCutting']
  * move (the horizontal rapid at clearance height) is not counted. Time
  * (plan-v0.1.md#time-estimate): with `maxFeedRate` and `planner` GRBL's planner model from rest
  * to rest (DF220 A7), each block's time in its move's class, and the seconds the moves wait for
- * their lines over `serial`, GRBL's default link unless given (`starvedSeconds`, DF1043: each move
- * one line, its bytes as the post would write it); else no acceleration.
+ * their lines over `serial`, the planner's link unless given (`serialLink`: its controller's RX
+ * size, DF1051; `starvedSeconds`, DF1043: each move one line, its bytes as the post would write
+ * it); else no acceleration.
  */
 export function toolpathStats(
   passes: readonly Pass[],
   maxFeedRate?: Vec3,
   planner?: PlannerSettings,
-  serial: SerialLink = DEFAULT_SERIAL,
+  serial: SerialLink = serialLink(planner),
 ): ToolpathStats {
   let cut = 0
   let rapid = 0

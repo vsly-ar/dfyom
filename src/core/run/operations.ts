@@ -15,6 +15,7 @@ import type { ProgramPass } from './grbl/sender'
 import type { PlannerSettings } from '../toolpath/motion-time'
 import { PlannerTimer, type SerialLink } from '../toolpath/motion-time'
 import { DEFAULT_ARC_TOLERANCE, normalize } from './executing'
+import { PLANNER_BLOCKS_MAX, PLANNER_BLOCKS_MIN } from '../library/machine.dto'
 import { initialParserState, parseBlock, type ParserState } from './grbl/emulator/gcode'
 import type { Vec3 } from './grbl/emulator/planner'
 import { operationBounds, scanProgram } from './recovery'
@@ -45,15 +46,22 @@ export interface ProgramTiming {
   readonly serial?: SerialLink | undefined
 }
 
-/** The timing of a controller's `$$` (mm/min, mm/s², mm); undefined without `$110–$112`. */
+/**
+ * The timing of a controller's `$$` (mm/min, mm/s², mm); undefined without `$110–$112`. DF1051:
+ * the planner blocks of its `$I` build (`[OPT:]`), when reported (GRBL's 15 otherwise).
+ */
 export function timingOf(
   settings: Readonly<Record<string, number>> | undefined,
+  build?: { readonly blocks?: number | undefined },
 ): ProgramTiming | undefined {
   const s = settings ?? {}
   const rate = [s['110'], s['111'], s['112']]
   if (!rate.every((v) => v !== undefined && v > 0)) return undefined
   const accel = [s['120'], s['121'], s['122']]
   const arcTolerance = s['12'] !== undefined && s['12'] > 0 ? s['12'] : DEFAULT_ARC_TOLERANCE
+  const b = build?.blocks
+  const blocks =
+    b !== undefined && b >= PLANNER_BLOCKS_MIN && b <= PLANNER_BLOCKS_MAX ? b : undefined
   return {
     maxRate: rate as unknown as Vec3,
     arcTolerance,
@@ -63,6 +71,7 @@ export function timingOf(
             acceleration: accel as unknown as Vec3,
             junctionDeviation: s['11'] !== undefined && s['11'] >= 0 ? s['11'] : 0.01,
             arcTolerance,
+            ...(blocks === undefined ? {} : { blocks }),
           },
         }
       : {}),

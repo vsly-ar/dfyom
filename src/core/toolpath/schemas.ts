@@ -236,7 +236,13 @@ const base = {
   stock: StockGeometrySchema,
   maxFeedRate: Vec3Schema.exactOptional(),
   planner: z
-    .object({ acceleration: Vec3Schema, junctionDeviation: z.number(), arcTolerance: z.number() })
+    .object({
+      acceleration: Vec3Schema,
+      junctionDeviation: z.number(),
+      arcTolerance: z.number(),
+      blocks: z.number().int().exactOptional(),
+      rxBytes: z.number().int().exactOptional(),
+    })
     .exactOptional(),
   material: z
     .object({

@@ -112,6 +112,28 @@ describe('PlannerTimer', () => {
       ...SETTINGS,
       acceleration: ASSUMED_ACCELERATION,
     })
+    // DF1051: the planner blocks and RX size the controller's [OPT:] reported
+    expect(machinePlanner(testMachine({ plannerBlocks: 35, rxBufferBytes: 254 }))).toEqual({
+      ...SETTINGS,
+      blocks: 35,
+      rxBytes: 254,
+    })
+  })
+
+  it('DF1051: plans with the controller’s blocks: more look-ahead, never slower', () => {
+    // 1 mm lines at 4000 mm/min: 15 blocks hold √(2·400·14) ≈ 106 mm/s > 67, 4 blocks do not
+    const run = (blocks?: number) => {
+      const t = new PlannerTimer(RATES, {
+        ...SETTINGS,
+        ...(blocks === undefined ? {} : { blocks }),
+      })
+      for (let i = 0; i < 200; i++) t.line([i * 0.2, 0, 0], [(i + 1) * 0.2, 0, 0], 4000)
+      t.stop()
+      return t.total
+    }
+    expect(run(4)).toBeGreaterThan(run())
+    expect(run(35)).toBeLessThan(run())
+    expect(run(15)).toBe(run())
   })
 
   it('times a rapid path from rest to rest, or at the max rates without settings', () => {

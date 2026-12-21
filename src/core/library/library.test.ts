@@ -188,6 +188,40 @@ describe('Library controller settings (DF231)', () => {
     expect(again.item.values.toDTO()).toEqual(found.item.values.toDTO())
   })
 
+  it("DF1051: stores [OPT:]'s planner blocks and RX size on the machine, in the same write", async () => {
+    const { lib } = await open([
+      { kind: 'machine', id: 'm', content: stored('m', 1, machineValues()) },
+    ])
+    const build = { letters: 'VMZHL', blocks: 35, rx: 254 }
+    const first = expectOk(
+      await lib.captureControllerSettings('m', snap({ '110': 5000 }, { build })),
+    )
+    expect(first.written).toBe(true)
+    expect(first.item.revision).toBe(2)
+    const m = first.item.values.toDTO()
+    expect(m).toMatchObject({ plannerBlocks: 35, rxBufferBytes: 254 })
+    // the same build again: nothing written
+    expect(
+      expectOk(await lib.captureControllerSettings('m', snap({ '110': 5000 }, { build }))).written,
+    ).toBe(false)
+    // a machine whose snapshot was stored before DF1051 takes the values at the next connect
+    const { lib: old } = await open([
+      { kind: 'machine', id: 'm', content: stored('m', 1, machineValues()) },
+    ])
+    expectOk(await old.captureControllerSettings('m', snap({ '110': 5000 })))
+    const later = expectOk(await old.captureControllerSettings('m', snap({ '110': 5000 })))
+    expect(later.written).toBe(false)
+    const taken = expectOk(
+      await old.captureControllerSettings(
+        'm',
+        snap({ '110': 5000 }, { build: { letters: 'V', rx: 4096 } }),
+      ),
+    )
+    // an RX size past the sender's 1024 is stored as the sender fills it; no blocks reported
+    expect(taken.item.values.toDTO()).toMatchObject({ rxBufferBytes: 1024 })
+    expect(taken.item.values.toDTO()).not.toHaveProperty('plannerBlocks')
+  })
+
   it('refuses an unknown machine; only machines keep controller settings', async () => {
     const { lib } = await open([{ kind: 'stock', id: 's', content: stored('s') }])
     const unknown = expectErrCode(

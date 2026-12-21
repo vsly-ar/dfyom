@@ -107,6 +107,11 @@ describe('programTimeline', () => {
     ).toMatchObject({
       planner: { acceleration: [400, 400, 200], junctionDeviation: 0.02, arcTolerance: 0.002 },
     })
+    // DF1051: the build's planner blocks ([OPT:VMZHL,35,254]); out of range ones are not taken
+    const s = { '110': 1, '111': 2, '112': 3, '120': 400, '121': 400, '122': 200 }
+    expect(timingOf(s, { blocks: 35 })?.planner?.blocks).toBe(35)
+    expect(timingOf(s, { blocks: 1 })?.planner).not.toHaveProperty('blocks')
+    expect(timingOf(s, {})?.planner).not.toHaveProperty('blocks')
   })
 })
 

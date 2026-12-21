@@ -12,6 +12,7 @@ import {
   LineBytes,
   numberChars,
   PlannerTimer,
+  serialLink,
   type PlannerSettings,
   type SerialLink,
 } from './motion-time'
@@ -64,6 +65,12 @@ describe('PlannerTimer over a serial link', () => {
   it('does not starve 0.07 mm lines at any feed: the look-ahead holds them below the link', () => {
     // √(2·400·14·0.07) ≈ 28 mm/s: 400 lines/s, under the 480 a 24-byte line allows
     expect(straight(10_000, 0.07, 6000, 24).totalStarved).toBeLessThan(0.01)
+  })
+
+  it("DF1051: toolpathStats times the wait with the planner's RX size (serialLink)", () => {
+    expect(serialLink(undefined)).toBe(DEFAULT_SERIAL)
+    expect(serialLink(SETTINGS)).toBe(DEFAULT_SERIAL)
+    expect(serialLink({ ...SETTINGS, rxBytes: 254 })).toEqual({ ...DEFAULT_SERIAL, rxBytes: 254 })
   })
 
   it('starves less with a faster link or a larger RX buffer, never more', () => {
@@ -153,6 +160,32 @@ describe('toolpathStats and the program timeline with the serial link', () => {
       9,
     )
     expect(toolpathStats([zigzag(10, 0.1, 4000)], RATES)).not.toHaveProperty('starvedSeconds')
+  })
+
+  it("DF1051: times the wait with the controller's RX size; its blocks run the lines sooner", () => {
+    const passes = [zigzag(2000, 0.005, 4000)]
+    const base = toolpathStats(passes, RATES, SETTINGS)
+    const wait = base.starvedSeconds ?? 0
+    expect(wait).toBeGreaterThan(0.5)
+    // a 254-byte buffer: the same motion, no more waiting
+    const rx = toolpathStats(passes, RATES, { ...SETTINGS, rxBytes: 254 })
+    expect(rx.estimatedSeconds).toBeCloseTo(base.estimatedSeconds, 9)
+    expect(rx.starvedSeconds).toBeLessThanOrEqual(wait + 1e-9)
+    // 35 blocks plan faster, so the lines wait longer for the link; motion and wait together no
+    // longer than before
+    const big = toolpathStats(passes, RATES, { ...SETTINGS, blocks: 35, rxBytes: 254 })
+    expect(big.estimatedSeconds).toBeLessThan(base.estimatedSeconds)
+    expect(big.estimatedSeconds + (big.starvedSeconds ?? 0)).toBeLessThanOrEqual(
+      base.estimatedSeconds + wait + 1e-9,
+    )
+    // an explicit link still wins over the planner's
+    const given = toolpathStats(
+      [zigzag(2000, 0.005, 4000)],
+      RATES,
+      { ...SETTINGS, rxBytes: 254 },
+      DEFAULT_SERIAL,
+    )
+    expect(given.starvedSeconds).toBeCloseTo(wait, 9)
   })
 
   it('times a program’s text with its own bytes: each line’s time includes its wait', () => {
