@@ -454,7 +454,7 @@ export const RegionProfileInputSchema: z.ZodType<RegionProfileInput> = z.object(
     // a field missing here is dropped on the way to the worker (DF971): every one is listed
     tabs: z.object({
       positions: z.array(z.number()).readonly(),
-      // with corner reliefs: where the bands are built (DF1085: the worker dropped it)
+      // with corner reliefs: where the bands are built (DF1087: the worker dropped it)
       bands: z
         .object({
           chain: LoopSchema,

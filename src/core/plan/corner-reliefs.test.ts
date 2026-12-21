@@ -179,7 +179,7 @@ describe('an outside profile', () => {
   }, 60_000)
 })
 
-// DF1085: the worker's schema dropped where the bands of a relieved profile's tabs are built
+// DF1087: the worker's schema dropped where the bands of a relieved profile's tabs are built
 describe('tabs of a relieved profile', () => {
   it('reach the worker with their bands', async () => {
     const s = await reliefSheet()
