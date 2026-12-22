@@ -96,6 +96,13 @@ const GAP = 4
 const WAY_STEP = 0.5
 /** Most corner radii tried for one distance. */
 const MAX_CORNERS = 200
+/**
+ * DF1065: a steady pass may read this much (degrees) over the load's angle: with it the engagement
+ * oracle, which samples between the readings, stays within adaptive's own limit + 4°.
+ */
+const STEADY_OVER = 2
+/** DF1065: the widest corner tried for a steady pass, in tool radii. */
+const STEADY_ROUND = 100
 /** Two corner radii this close (mm) are the same. */
 const CORNER_END = 0.02
 /** Most stretches set aside as held per level before the rest is given up. */
@@ -124,6 +131,12 @@ export interface SidePassStrategy {
   readonly direction: 'climb' | 'conventional'
   /** The first pass's share of the load; absent: `FIRST_LOAD`. */
   readonly firstLoad?: number
+  /**
+   * DF1065: no pass exceeds the load, in inside corners neither (as adaptive's passes): each
+   * distance is cut once, its corners as wide as that takes. What stays in them is the caller's
+   * to clear (`SideLevelReport.swept`). Absent: corners up to `SIDE_CORNER_DEG`, cut whole.
+   */
+  readonly steady?: true
 }
 
 /** `cutting.stepover` is the load (mm), `feedRate` and `stepdown` rated for it. */
@@ -141,6 +154,8 @@ export interface SideLevelReport {
    * it, the tips of sharp corners) is not in it.
    */
   readonly held: Region
+  /** What the passes cleared at this level (exact); absent: not known. */
+  readonly swept?: Region
 }
 
 export interface SidePasses {
@@ -259,6 +274,11 @@ class Cleared {
     }
     this.at.set(z, level)
     this.air = air
+  }
+
+  /** What fed moves swept at `z`; undefined: not known. */
+  sweptAt(z: number): Region | undefined {
+    return this.broken ? undefined : this.at.get(z)
   }
 
   /** The depths cut so far, deepest first. */
@@ -460,6 +480,8 @@ class Level {
     private stand: Region,
     /** Clear of the stock and of what is blocked: where the tool comes down and travels. */
     readonly inAir: (p: Vec2) => boolean,
+    /** The most engagement a pass may read (degrees). */
+    private readonly mostDeg: number,
   ) {
     this.swept = new Swept(R)
     this.inM = insideTest(material)
@@ -719,18 +741,47 @@ class Level {
           for (const [i, x] of path.entries()) {
             if ((segs[x.i]!.kind === 'arc') !== arcs) continue
             deg[i] = this.engaged(x, segs, lengths)
-            if (!last && deg[i]! > SIDE_CORNER_DEG) return Ok('corner')
+            if (!last && deg[i]! > this.mostDeg) return Ok('corner')
           }
-        const over = deg.findIndex((x) => x > SIDE_CORNER_DEG)
+        const over = deg.findIndex((x) => x > this.mostDeg)
         if (over >= 0) {
           let end = over
-          while (end + 1 < deg.length && deg[end + 1]! > SIDE_CORNER_DEG) end++
+          while (end + 1 < deg.length && deg[end + 1]! > this.mostDeg) end++
           return this.hold(path.slice(over, end + 1)).map(() => 'held' as const)
         }
         runs.push({ segs, at: path, deg })
       }
     }
     return Ok(runs)
+  }
+}
+
+/**
+ * DF1065: the pass at distance `d` whose corners are as tight as the load allows, to one load,
+ * from `from` (the pass before's) out; undefined: a stretch of it cannot be cut (set aside).
+ */
+function steadyPass(
+  level: Level,
+  d: number,
+  from: number,
+  load: number,
+  most: number,
+): AppResult<{ readonly round: number; readonly runs: readonly Run[] } | undefined> {
+  let over: number | undefined
+  let fits: { readonly round: number; readonly runs: readonly Run[] } | undefined
+  for (let round = from; ;) {
+    const got = level.pass(d, round, round >= most)
+    if (got.isErr()) return Err(got.unwrapErr())
+    const runs = got.unwrap()
+    if (runs === 'held') return Ok(undefined)
+    if (runs === 'corner') over = round
+    else fits = { round, runs }
+    if (fits !== undefined && (over === undefined || fits.round - over <= load + 1e-9))
+      return Ok(fits)
+    round =
+      fits === undefined
+        ? Math.min(most, round + Math.max(load, round - from))
+        : (over! + fits.round) / 2
   }
 }
 
@@ -989,9 +1040,35 @@ export function generateSidePasses(
     })
   }
 
+  const reportOf = (z: number, passes: number, maxDeg: number, held: Region): SideLevelReport => {
+    const swept = cleared.sweptAt(z)
+    return { z, passes, maxDeg, limitDeg: limit, held, ...(swept === undefined ? {} : { swept }) }
+  }
+  const mostDeg = st.steady === true ? limit + STEADY_OVER : SIDE_CORNER_DEG
   // what a level leaves stands for the levels below: cut there, it would be deeper than rated
   let left: Region = NONE
+  // a level like the one before, that one cut whole: the same passes
+  let before: { readonly level: SideLevel; readonly runs: Run[]; maxDeg: number } | undefined
   for (const l of op.levels) {
+    if (
+      before !== undefined &&
+      before.level.region === l.region &&
+      before.level.present === l.present &&
+      left.pieces.length === 0
+    ) {
+      b.pass('rough')
+      b.engagementLimit(limit)
+      const total = before.runs.length
+      for (const [i, run] of before.runs.entries()) {
+        const step = steps.step({ done: i, total, label: `pass ${i + 1}/${total}` })
+        if (step.isErr()) return Err(step.unwrapErr())
+        emit(run, l.z)
+      }
+      const { runs, maxDeg } = before
+      reports.push(reportOf(l.z, runs.length, maxDeg, NONE))
+      continue
+    }
+    before = undefined
     const geometry = port
       .intersect(l.region, face)
       .andThen((own) => port.intersect(own, l.present ?? face))
@@ -1024,7 +1101,7 @@ export function generateSidePasses(
       reports.push({ z: l.z, passes: 0, maxDeg: 0, limitDeg: limit, held: material })
       continue
     }
-    const level = new Level(port, R, st.allowance, climb, material, stand, inAir)
+    const level = new Level(port, R, st.allowance, climb, material, stand, inAir, mostDeg)
     const wall = R + st.allowance
     const load = cutting.stepover
     const outer = level.farthest() + R - (st.firstLoad ?? FIRST_LOAD) * load
@@ -1034,13 +1111,33 @@ export function generateSidePasses(
     )
     const least = MIN_CUTTING_RADIUS * tool.diameter
     const whole = level.reach(wall, least)
-    let passes = 0
+    const cutRuns: Run[] = []
     let maxDeg = 0
+    // DF1065: the corners' radius of the last steady pass: the next one's is hardly tighter
+    let steadyRound = least
     b.pass('rough')
     b.engagementLimit(limit)
     for (const [i, d] of ds.entries()) {
       const step = steps.step({ done: i, total: ds.length, label: `pass ${i + 1}/${ds.length}` })
       if (step.isErr()) return Err(step.unwrapErr())
+      const cutAll = (runs: readonly Run[]): void => {
+        for (const r of runs) {
+          emit(r, l.z)
+          cutRuns.push(r)
+          maxDeg = Math.max(maxDeg, ...r.deg)
+        }
+        level.cut(runs)
+      }
+      if (st.steady === true) {
+        const got = steadyPass(level, d, steadyRound, load, STEADY_ROUND * R)
+        if (got.isErr()) return Err(got.unwrapErr())
+        const pass = got.unwrap()
+        // set aside: the caller clears the whole another way
+        if (pass === undefined) break
+        steadyRound = pass.round
+        cutAll(pass.runs)
+        continue
+      }
       // the tightest corner the engagement allows, then tighter ones, down to the least radius:
       // `fits` was cut, `over` was too tight; doubled until one fits, then halved between them
       let tries = 0
@@ -1059,12 +1156,7 @@ export function generateSidePasses(
           round = fits === undefined ? round + Math.max(load / 2, round - least) : (over + fits) / 2
           continue
         }
-        for (const r of runs) {
-          emit(r, l.z)
-          passes++
-          maxDeg = Math.max(maxDeg, ...r.deg)
-        }
-        level.cut(runs)
+        cutAll(runs)
         if (round === least) break
         fits = round
         over = least
@@ -1085,7 +1177,10 @@ export function generateSidePasses(
     const rest = port.union(left, held.unwrap())
     if (rest.isErr()) return Err(rest.unwrapErr())
     left = rest.unwrap()
-    reports.push({ z: l.z, passes, maxDeg, limitDeg: limit, held: held.unwrap() })
+    if (regionArea(held.unwrap()) === 0) before = { level: l, runs: cutRuns, maxDeg }
+    reports.push(reportOf(l.z, cutRuns.length, maxDeg, held.unwrap()))
+    // DF1065: a steady clearing is whole or not used
+    if (st.steady === true && regionArea(held.unwrap()) > 0) break
   }
   if (cleared.trap !== undefined) return Err(cleared.trap)
   const end = b.position

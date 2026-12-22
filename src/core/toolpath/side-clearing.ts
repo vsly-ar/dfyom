@@ -3,6 +3,8 @@
  * (`generateSidePasses`) instead of rings entered from above. Nothing may count as cut that still
  * stands: a piece of the level the side passes cannot cut whole (`held`, or less reached than the
  * rings would reach where no walls pass follows) is cleared by the rings as before, whole.
+ * SE-d, DF1065: flat pockets too; a piece with room for adaptive by whichever is shorter
+ * (`widePiece`).
  * Doc: docs/plans/proposal-side-entry.md#se-c-implementation-notes
  *
  * Pure, headless; the 2D port is passed in.
@@ -15,9 +17,15 @@ import { noSteps, type Steps } from '../workers/steps'
 import { levels } from './common'
 import { ringCornerRadius } from './corner-rounding'
 import type { Toolpath } from './model'
-import { generateRegionPocket, type RegionPocketInput, type SideClearing } from './region-pocket'
+import {
+  generateRegionPocket,
+  regionPocketLevels,
+  type RegionPocketInput,
+  type SideClearing,
+} from './region-pocket'
 import { ADAPTIVE_NARROW, MIN_CUTTING_RADIUS } from './region-adaptive'
 import { generateSidePasses, type SidePasses } from './side-passes'
+import { toolpathStats } from './stats'
 
 /** Less than this (mm²) left standing is a sliver of the outlines' tolerance. */
 const SLIVER = 0.01
@@ -82,6 +90,7 @@ export function generateSideClearing(
 
   const out: Toolpath[] = []
   const left: Region['pieces'][number][] = []
+  let wide = false
   for (const piece of side.region.pieces) {
     const region: Region = { pieces: [piece] }
     const mine = port.intersect(operation.region, region)
@@ -90,7 +99,13 @@ export function generateSideClearing(
     const narrow = narrowForAdaptive(port, region, R, allowance)
     if (narrow.isErr()) return Err(narrow.unwrapErr())
     if (!narrow.unwrap()) {
-      left.push(...mine.unwrap().pieces)
+      const sided = widePiece(input, operation, side, region, mine.unwrap(), port, steps)
+      if (sided.isErr()) return Err(sided.unwrapErr())
+      const got = sided.unwrap()
+      if (got.whole !== undefined) return Ok({ toolpaths: [got.whole], walls: true })
+      if (got.toolpaths === undefined) left.push(...mine.unwrap().pieces)
+      else out.push(...got.toolpaths)
+      wide = true
       continue
     }
     // what the rings reach and the side passes do not: no pass is generated for such a piece
@@ -146,6 +161,9 @@ export function generateSideClearing(
       walls: true as const,
     }))
   }
+  // DF1065: a roughing with nothing cut from the side: as it was before
+  if (wide && out.length === 0 && operation.entryFrom !== undefined)
+    return rings(operation.region).map((tp) => ({ toolpaths: [tp] }))
   if (left.length === 0) {
     if (side.last === true) return Ok({ toolpaths: out })
     // what stands (workholding too: the passes keep off it), grown by the tool, the allowance
@@ -167,6 +185,115 @@ export function generateSideClearing(
   if (fits.isErr()) return Err(fits.unwrapErr())
   if (fits.unwrap().pieces.length === 0) return Ok({ toolpaths: out })
   return rings({ pieces: left }).map((tp) => ({ toolpaths: [...out, tp] }))
+}
+
+/** A toolpath's roughing time (s) by the planner model. */
+const roughSeconds = (input: RegionPocketInput, tps: readonly Toolpath[]): number =>
+  tps.reduce(
+    (sum, tp) =>
+      sum +
+      toolpathStats(
+        tp.passes.filter((p) => p.kind === 'rough'),
+        input.maxFeedRate,
+        input.planner,
+      ).estimatedSeconds,
+    0,
+  )
+
+/**
+ * DF1065: a piece with room for adaptive, open at the stock's edge (`entryFrom`): side passes at
+ * the load adaptive holds (`steady`: never over it, in corners neither), then adaptive from what
+ * they cleared for what stays in the corners, where that takes less time than adaptive alone.
+ * `toolpaths` absent: adaptive alone. `whole`: that, generated for the whole input (`alone`, one
+ * piece), its walls included.
+ * Doc: docs/plans/proposal-side-entry.md#wide-open-pockets-df1065
+ */
+function widePiece(
+  input: RegionPocketInput,
+  operation: RegionPocketInput['operation'],
+  side: SideClearing,
+  region: Region,
+  mine: Region,
+  port: Region2dPort,
+  steps: Steps,
+): AppResult<{ readonly toolpaths?: readonly Toolpath[]; readonly whole?: Toolpath }> {
+  if (operation.entryFrom === undefined || operation.roughing !== true) return Ok({})
+  const { cutting, strategy } = input
+  const zs = regionPocketLevels({ ...input, operation })
+  const top = Math.min(operation.onZ, input.material?.top ?? operation.onZ)
+  const sided = generateSidePasses(
+    {
+      ...input,
+      cutting: { ...cutting, stepover: Math.min(cutting.stepover, input.tool.diameter / 2) },
+      operation: {
+        levels: zs.map((z, i) => ({
+          z,
+          top: i === 0 ? top : zs[i - 1]!,
+          region,
+          ...(side.present === undefined ? {} : { present: side.present }),
+        })),
+        ...(side.blocked === undefined ? {} : { blocked: side.blocked }),
+      },
+      strategy: {
+        allowance: strategy.finishAllowance,
+        direction: strategy.direction,
+        steady: true,
+      },
+    },
+    port,
+    steps,
+  )
+  if (sided.isErr()) return Err(sided.unwrapErr())
+  const { toolpath, levels: reports } = sided.unwrap()
+  // held, or not known what was cleared: adaptive alone
+  if (
+    toolpath.passes.length === 0 ||
+    reports.length !== zs.length ||
+    reports.some((l) => regionArea(l.held) >= SLIVER || l.swept === undefined)
+  )
+    return Ok({})
+  // the pocket's only piece: generated as before, walls included, so it is not made twice
+  const one = side.alone === true && side.region.pieces.length === 1
+  const { roughing: _r, ...plain } = operation
+  const alone = generateRegionPocket(
+    { ...input, operation: one ? plain : { ...operation, region: mine } },
+    port,
+    steps,
+  )
+  if (alone.isErr()) return Err(alone.unwrapErr())
+  const before = alone.unwrap()
+  const adaptive = one ? { whole: before } : {}
+  const most = roughSeconds(input, [before])
+  // what the side passes leave takes adaptive at least its share of the area's time (it lies in
+  // corners): no sooner by that already, it is not generated
+  const face = faceRectangle(input.stock)
+  const share = port
+    .intersect(mine, face)
+    .andThen((all) =>
+      port
+        .intersect(all, reports.at(-1)!.swept!)
+        .map((cut) => regionArea(cut) / Math.max(regionArea(all), SLIVER)),
+    )
+  if (share.isErr()) return Err(share.unwrapErr())
+  if (roughSeconds(input, [toolpath]) >= most * share.unwrap()) return Ok(adaptive)
+  const seeds: { z: number; cleared: Region }[] = []
+  for (const { z, swept } of reports) {
+    // with what the stock before the operation holds cleared there (SM-8)
+    const was = operation.seed?.levels.find((l) => Math.abs(l.z - z) <= 1e-6)?.cleared
+    const cleared =
+      was === undefined || was.pieces.length === 0 ? Ok(swept!) : port.union(swept!, was)
+    if (cleared.isErr()) return Err(cleared.unwrapErr())
+    seeds.push({ z, cleared: cleared.unwrap() })
+  }
+  const rest = generateRegionPocket(
+    { ...input, operation: { ...operation, region: mine, seed: { levels: seeds } } },
+    port,
+    steps,
+  )
+  if (rest.isErr()) return Err(rest.unwrapErr())
+  if (rest.unwrap().adaptiveFallbacks !== undefined) return Ok(adaptive)
+  const toolpaths = [toolpath, rest.unwrap()].filter((tp) => tp.passes.length > 0)
+  return Ok(roughSeconds(input, toolpaths) < most ? { toolpaths } : adaptive)
 }
 
 /**
