@@ -161,6 +161,26 @@ export function shareWhereSafe(passes: readonly PassDTO[], ctx: ShareContext): P
   return work
 }
 
+/**
+ * DF1209: `passes` with the one at `from` moved to index `to`, and with it the passes it may not
+ * pass: down, those that come after it in its operation (a clearing takes its walls along); up,
+ * those that come before it. They keep their order, next to it. A skin pass is never taken along
+ * (it stays last).
+ */
+export function movePass(passes: readonly PassDTO[], from: number, to: number): PassDTO[] {
+  const down = to > from
+  const block = [passes[from]!]
+  const passed: PassDTO[] = []
+  const between = down ? passes.slice(from + 1, to + 1) : passes.slice(to, from).reverse()
+  for (const q of between) {
+    const tied = q.type !== 'skin' && block.some((p) => !passTypesInOrder(down ? [q, p] : [p, q]))
+    if (tied) block.push(q)
+    else passed.push(q)
+  }
+  const moved = down ? [...passed, ...block] : [...block.reverse(), ...passed.reverse()]
+  return [...passes.slice(0, Math.min(from, to)), ...moved, ...passes.slice(Math.max(from, to) + 1)]
+}
+
 /** Whether a pass may be split into one per target: shared, and not a skin pass (one per setup). */
 export const separable = (p: PassDTO): boolean => p.type !== 'skin' && p.targets.length > 1
 

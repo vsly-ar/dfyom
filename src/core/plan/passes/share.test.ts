@@ -6,6 +6,7 @@ import type { PassDTO, PlanDTO, PlanOperationDTO, SetupDTO } from '../plan.dto'
 import { syncPasses } from './persisted'
 import {
   joinTarget,
+  movePass,
   orderIssue,
   separatePasses,
   separateUnlike,
@@ -235,5 +236,41 @@ describe('separating shared passes (DF1207)', () => {
 
   it('sharedApart: the shared passes that keep an operation’s passes apart', () => {
     expect(sharedApart(shared)).toEqual(['a.clear', 'a.walls'])
+  })
+})
+
+describe('moving a pass takes along what it may not pass (DF1209)', () => {
+  const list = [
+    pass('a.clear', 'clear', ['a']),
+    pass('a.walls', 'walls', ['a']),
+    pass('b.clear', 'clear', ['b']),
+    pass('b.walls', 'walls', ['b']),
+    pass('c.drill', 'drill', ['c']),
+  ]
+  const moved = (from: number, to: number, l = list) => movePass(l, from, to).map((p) => p.id)
+
+  it('a clearing down takes its walls, walls up take their clearing', () => {
+    expect(moved(0, 4)).toEqual(['b.clear', 'b.walls', 'c.drill', 'a.clear', 'a.walls'])
+    expect(moved(0, 2)).toEqual(['b.clear', 'a.clear', 'a.walls', 'b.walls', 'c.drill'])
+    expect(moved(3, 0)).toEqual(['b.clear', 'b.walls', 'a.clear', 'a.walls', 'c.drill'])
+    // only its own on the way: nothing changes
+    expect(moved(0, 1)).toEqual(list.map((p) => p.id))
+  })
+
+  it('a pass free to go moves alone', () => {
+    expect(moved(1, 3)).toEqual(['a.clear', 'b.clear', 'b.walls', 'a.walls', 'c.drill'])
+    expect(moved(4, 0)).toEqual(['c.drill', 'a.clear', 'a.walls', 'b.clear', 'b.walls'])
+  })
+
+  it('through a shared pass: what must follow it comes too; a skin pass never', () => {
+    const shared = [
+      pass('a.clear', 'clear', ['a']),
+      pass('a.walls', 'walls', ['a', 'b']),
+      pass('b.slope', 'slope', ['b']),
+      pass('c.drill', 'drill', ['c']),
+      pass('a.skin', 'skin', ['a']),
+    ]
+    expect(moved(0, 3, shared)).toEqual(['c.drill', 'a.clear', 'a.walls', 'b.slope', 'a.skin'])
+    expect(moved(0, 4, shared).slice(0, 2)).toEqual(['c.drill', 'a.skin'])
   })
 })

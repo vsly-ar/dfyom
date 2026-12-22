@@ -13,11 +13,12 @@
 // read as a group: the first row names the operation, the rows after it only their pass, one
 // indent step in on a guide line (their full name stays the accessible one).
 // Doc: docs/plans/proposal-plan-ui-revamp.md#pass-order-pr7
+// DF1209: a pass moved past its own operation's passes takes them along (`movePass`).
 import { useRef, useState, type KeyboardEvent } from 'react'
 import type { PlanDTO, SetupDTO } from '../../../../core/plan/plan.dto'
 import { orderedPasses } from '../../../../core/plan/passes/persisted'
 import { machiningSections, passName, wholeOperations } from '../../../../core/plan/passes/sections'
-import { sameCutOf, separable, shareWhereSafe } from '../../../../core/plan/passes/share'
+import { movePass, sameCutOf, separable, shareWhereSafe } from '../../../../core/plan/passes/share'
 import { operationDependencies } from '../../../../core/plan/order'
 import { slopeNeighbours } from '../../../../core/plan/slope-neighbours'
 import { partFromDTO } from '../../../../core/design/operation'
@@ -99,17 +100,27 @@ export function PassOrder({
   /** Moves pass `from` to index `to` (a drag, a button, Alt+Arrow); false when refused. */
   const passTo = async (from: number, to: number): Promise<boolean> => {
     if (to === from) return false
-    const ids = passes.map((p) => p.id)
-    const [moved] = ids.splice(from, 1)
-    ids.splice(to, 0, moved!)
+    const id = passes[from]!.id
+    // DF1209: the passes it may not pass come along
+    let ids = movePass(passes, from, to).map((p) => p.id)
+    if (ids.every((x, i) => x === passes[i]!.id)) {
+      // nothing but its own passes on the way: the move as asked, for the core's reason
+      ids = ids.filter((x) => x !== id)
+      ids.splice(to, 0, id)
+    }
     if (!(await send(ids))) return false
-    setAnnouncement(planMessages.reorder.moved(label(from), to + 1, passes.length))
-    rows.current.get(to)?.focus()
+    const at = ids.indexOf(id)
+    setAnnouncement(planMessages.reorder.moved(label(from), at + 1, passes.length))
+    rows.current.get(at)?.focus()
     return true
   }
   const step = async (i: number, by: -1 | 1) => {
-    const to = i + by
+    let to = i + by
     if (to < 0 || to >= passes.length) return
+    // DF1209: past its own passes, to the first place that changes the order
+    const same = (k: number) => movePass(passes, i, k).every((p, j) => p === passes[j])
+    while (same(to) && passes[to + by] !== undefined) to += by
+    if (same(to)) to = i + by
     reorder.glide(i, to)
     if (!(await passTo(i, to))) reorder.shake(i)
   }

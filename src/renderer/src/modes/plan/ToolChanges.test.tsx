@@ -467,19 +467,29 @@ describe('Pass order (Plan workbench PW7)', () => {
     const names = () => rows().map((r) => r.textContent ?? '')
     const walls = names().findIndex((n) => n.includes('Pocket 1 · Walls'))
     expect(names()[walls - 1]).toContain('Pocket 1 · Clearing')
-    // walls before its cut: refused, the order kept
+    // DF1209: walls moved up take their clearing along, and a clearing moved down its walls
+    const order = () => t.top().passes.map((p) => p.id)
+    const [was, undo] = [order(), t.callsOf('plan.setup.update').length]
     await t.user.click(within(rows()[walls]!).getByRole('button', { name: 'Move earlier' }))
+    const up = [...was]
+    up.splice(walls - 2, 3, was[walls - 1]!, was[walls]!, was[walls - 2]!)
+    await waitFor(() => expect(order()).toEqual(up))
+    await t.user.click(within(rows()[walls - 2]!).getByRole('button', { name: 'Move later' }))
+    await waitFor(() => expect(order()).toEqual(was))
+    expect(t.callsOf('plan.setup.update')).toHaveLength(undo + 2)
+    // a pass before one it starts from: refused, the order kept
+    await t.user.click(within(rows()[0]!).getByRole('button', { name: 'Move later' }))
     // on screen a short label; the core's sentence, naming both passes, under its (i)
     const status = await waitFor(() => {
       const el = t.inspector().querySelector<HTMLElement>('[data-refusal]')
       expect(el).not.toBeNull()
       return el!
     })
-    expect(within(status).getByText('Needs Pocket 1 · Clearing first')).toBeVisible()
+    expect(within(status).getByText('Needs Facing 1 first')).toBeVisible()
     const info = within(status).getByTestId('refusal-info')
     expect(info).toHaveAccessibleName('Why it was not moved')
     expect(info).toHaveAccessibleDescription(
-      'Not moved: Pocket 1 · Walls comes after Pocket 1 · Clearing.',
+      'Not moved: Drilling 1 comes after every pass of Facing 1.',
     )
     // past the profile's first pass: the pocket's passes apart
     await t.user.click(within(rows()[walls]!).getByRole('button', { name: 'Move later' }))
