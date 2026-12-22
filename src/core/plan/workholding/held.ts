@@ -17,6 +17,7 @@ import { portMemo } from '../../geometry/2d/traps'
 import type { OperationGeometry, PartGeometryInput, Vec2 } from '../../geometry/model'
 import { profileChain, profileOutlines, tabCentres } from '../../geometry/outline'
 import { cutOffPieces, polygonContains, type CutOffSide } from '../../geometry/cut-off'
+import { lineProfile } from '../../geometry/line-profile'
 import { isThroughGeometry } from '../../geometry/through-depth'
 import { faceWaste } from '../../geometry/waste'
 import { fromWcs, toWcs, type SetupWcs } from '../../toolpath/wcs'
@@ -134,7 +135,7 @@ const PIECE_WORD = { outside: 'the part', inside: 'the slug', on: 'the piece ins
 /**
  * `plan.workholding.partLoose`: per setup with items but no `surface` hold, every through profile
  * of a closed loop without tabs whose piece (the part inside an outside profile, the slug inside
- * an inside one, the inside of a closed `on` cut) no screw, toe clamp or vise holds. A skin pass
+ * an inside one, the inside of a closed `on` cut or through Line) no screw, toe clamp or vise holds. A skin pass
  * with a pause is left to `plan.skinLoose`: the pause is when its parts are held.
  */
 function partLoose(
@@ -150,7 +151,9 @@ function partLoose(
   const wcs = turnOf(setup, input)
   for (const op of setup.operations)
     for (const id of op.designOperationIds) {
-      const g = byId.get(id)
+      const own = byId.get(id)
+      // DF1198: a through Line along closed paths cuts out pieces as an "on" profile does
+      const g = own?.kind === 'line' ? lineProfile(own) : own
       if (g === undefined || !isThroughGeometry(g) || !noTabs(g)) continue
       const skinned = (dto(id) as { skinOf?: string } | undefined)?.skinOf
       const skinOwner = skinned === undefined ? undefined : dto(skinned)

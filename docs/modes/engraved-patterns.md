@@ -401,7 +401,7 @@ The user: "I think I need a 'Straight Line' operation: I'd use it to cut out the
 ### Implementation (SL3–SL4)
 
 - **SL3 (built):** the through Line.
-  - **Model:** `depth: 'through'` (DTO literal, `design.line.add/update` arg); no `schemaVersion` change. Invariant `lineThroughPath` (at `depth`): a through Line is one inline Straight or Arc; a cut-out along a shape is a Profile (with tabs). The inspector's Depth row offers **Through** outside Shape mode; it replaces the depth fields with a note. Engraved patterns refuse it (a bad length).
+  - **Model:** `depth: 'through'` (DTO literal, `design.line.add/update` arg); no `schemaVersion` change. ~~Invariant `lineThroughPath`: one inline Straight or Arc only~~, dropped by [DF1198 LC-2](#implementation-lc-2). The inspector's Depth row offers **Through**; it replaces the depth fields with a note. Engraved patterns refuse it (a bad length).
   - **Geometry:** the depth is the material below `on` (the face's z plus the stock's extent in its direction); the geometry carries `through: true`; the removal solid is the slot swept by the flat cutter past the bottom, role `cutOff`. **Decided here:** with an automatic or non-flat tool the design shows a Ø6 flat (`DEFAULT_THROUGH_CUTTER`); the plan's tool fit refuses a non-flat tool ("a through Line needs a flat end mill") and the auto choice takes end mills only. A piece the cut-off frees gets its own `dfm.loosePiece` text ("hold both sides of the line"). **Hardening DF160** (plate dogfood F13): once a one-sided chamfer of the Line names the side kept, the piece its bevel bounds is the part (even when smaller) and the other piece is named the offcut ("Line 1: cuts the offcut (… mm³) off the part", `params.kept: true`); without one the largest piece stays the part and the other "a piece".
   - **Plan:** the line strategy takes `breakthrough` (shown only for a through Line; the profile's default); the toolpath depth is material + breakthrough and the reach check / minimum stickout count it. DF50's leftover `throughDepth` is not applied to Lines. Every through Line is a **freeing cut**: it comes after the non-freeing cuts of its face (`releaseProfiles`), its own one-sided chamfers too (DF152, below); an operation planned after it gets `plan.loosePiece` (rule `cutOffFirst`), a later setup `plan.cutoutBeforeSetup`. The split check counts it through.
   - **Toolpath:** an end is **open** when it lies on or past the face rectangle and a straight lead along its tangent clears the stock by R + 2 mm (`openLead`). The line is entered at an open end (reversed if only its end is open), led out past each open end, and every pass at an open end plunges in the air outside the stock to the pass depth (no ramp, no plunge into material); passes alternate; an inner end keeps ramp-back. No finishing pass (the slot is the tool's width).
@@ -427,7 +427,7 @@ The user: "I think I need a 'Straight Line' operation: I'd use it to cut out the
 
 ## Line for cutting (DF1198)
 
-Status: accepted by delegation, 2026-12-22, with its recommendations; LC-1 [built](#implementation-lc-1) (hardening [DF1198](../plans/hardening.md#intake-user-feedback-goes-here), the user: "allow using the Line for cutting, not just engraving"). Amends EP-A ("no tabs", with LC-3) and [Q237](#questions-q235q238) (with LC-2).
+Status: accepted by delegation, 2026-12-22, with its recommendations; LC-1 [built](#implementation-lc-1), LC-2 [built](#implementation-lc-2) (hardening [DF1198](../plans/hardening.md#intake-user-feedback-goes-here), the user: "allow using the Line for cutting, not just engraving"). Amends EP-A ("no tabs", with LC-3) and [Q237](#questions-q235q238) (with LC-2).
 
 ### What a Line can already do
 
@@ -524,6 +524,15 @@ LC-1 alone already answers most of the request.
 - **Names:** `passVariant` (`plan/labels.ts`) says `slot`; the workbench, the pass order, the simulation and Run read it. Program comments read "Slot" for Lines stored with `cut` only, so programs of older through Lines do not change.
 - **UI:** Machining: Engrave or Cut, the first row of the inspector. A plan copy shows it read-only, like the geometry mode. From levels to Cut the deepest depth stays; from Through to Engrave the default depth comes back.
 - **Tests:** `src/core/design/line-cut.test.ts`, `src/core/toolpath/line-cut.test.ts` (simulated slot), `LineShape.test.tsx`, `e2e/line.e2e.ts`.
+
+### Implementation (LC-2)
+
+- **Any path goes through:** the rule `lineThroughPath` is gone; the inspector offers Through in Shape mode too.
+- **Side entry for blind Cuts:** an open line of a Cut is entered at an end open to the stock's edge, with the through Line's lead (`openLead`), level at that end's depth (`led`, `toolpath/line.ts`); a sloping floor starts at the stock's edge, not at the lead's end. A Line set to Engrave, with a flat end mill too, stays on its path as before.
+- **Order inside one Line:** of a through Cut, what lies inside a loop goes first, the loop after it and open lines outside every loop last (`freeing`): the tool never comes back to a piece it has cut loose. Between those the nearest start is taken, as before.
+- **Release order** (`plan/order.ts`): a through Line whose paths are all closed frees what lies inside it, other through Lines and profiles included, and is freed by an outline round it (`loopBox`: by bounding boxes). A Line with an open path still parts the whole stock: last of all but the other freeing cuts. An operation after a closed one gets `plan.loosePiece` with the rules of a profile (`profileFirst` when it lies inside, else `releaseFirst`); `cutOffFirst` stays for open ones.
+- **Loose piece:** the slug inside closed through Lines is judged as a profile's "On line" (`lineProfile`, `geometry/line-profile.ts`: one outline per loop, the slot as wide as the tool). `cutOffLoose` reads one open path; closed ones beside it part nothing off.
+- **Tests:** `toolpath/line-cut.test.ts` (edge to edge, sloping floor, a bend, one end inside, order inside a Line; simulated slot), `design/line-through.test.ts`, `plan/line-cut-plan.test.ts` (order against pocket, inner cutout and outline; the loose piece held by a clamp or screw), `LineShape.test.tsx`. Golden `line-cut-off.nc` unchanged.
 
 ### Room in tools/list
 

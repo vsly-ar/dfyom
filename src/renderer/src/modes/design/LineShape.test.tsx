@@ -274,10 +274,11 @@ describe('Line inspector: Through (DF147 SL3)', () => {
     // back to Constant: the default depth
     await user.click(within(inspector()).getByRole('radio', { name: 'Constant' }))
     await waitFor(() => expect(part().operations[0]).toMatchObject({ depth: { kind: 'length' } }))
-    // Shape mode offers no Through (a shape is cut out by a Profile)
+    // DF1198: Shape mode offers Through too
     await user.click(within(inspector()).getByRole('radio', { name: 'Shape' }))
     await waitFor(() => expect(pathsOf(part())[0]!.shapeId).toBeDefined())
-    expect(within(inspector()).queryByRole('radio', { name: 'Through' })).toBeNull()
+    await user.click(within(inspector()).getByRole('radio', { name: 'Through' }))
+    await waitFor(() => expect(part().operations[0]).toMatchObject({ depth: 'through' }))
   })
 })
 

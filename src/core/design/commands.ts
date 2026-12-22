@@ -355,7 +355,7 @@ const LinePathArg = z.union([
 export const LineDepthArg = z
   .union([Src, z.object({ start: Src, end: Src }), z.object({ min: Src, max: Src })])
   .describe(
-    "Default 0.5 mm; {start, end}: linear along each line; {min, max}: by shape levels; 'through': cut off (flat end mill, one segment/arc)",
+    "Default 0.5 mm; {start, end}: linear along each line; {min, max}: by shape levels; 'through': cut through (flat end mill)",
   )
 const lineParams = {
   on: SurfaceIdSchema.describe('Default as a pocket'),

@@ -32,4 +32,4 @@ Typical: 0.5–2 mm with a 60° or 90° V-bit on wood and plastic.
 
 ## Through
 
-A cut along a straight line or arc can go through the stock: a slot as wide as the tool that parts the stock along the line, a [[cut-off]]. Both sides must be held: they come apart on the last pass.
+A cut can go through the stock: a slot as wide as the tool. Along an open line it parts the stock, a [[cut-off]]; along a closed shape it frees the piece inside. Both sides must be held: they come apart on the last pass.

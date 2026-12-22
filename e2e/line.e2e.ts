@@ -188,6 +188,11 @@ test('line: a Straight line by two points cut in Plan; New shape… from the Pat
   await inspector.getByRole('radio', { name: 'Shape' }).click()
   const picker = inspector.getByRole('combobox', { name: 'Path 1' })
   await expect(picker).toBeVisible()
+  // DF1198 LC-2: a Cut goes through along a shape too
+  await inspector.getByRole('radio', { name: 'Cut', exact: true }).click()
+  await inspector.getByRole('radio', { name: 'Through' }).click()
+  await expect(inspector.getByRole('radio', { name: 'Through' })).toBeChecked()
+  await shootPanel(page, inspector, 'line-shape-through')
   await picker.click()
   await page.getByRole('option', { name: 'New shape…' }).click()
   await expect.poll(() => dfyom.app.windows().length).toBe(2)

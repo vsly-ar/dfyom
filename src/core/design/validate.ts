@@ -711,15 +711,6 @@ export function operationIssues(
           'lineCutLevels',
           'depths by shape levels are for an engraved Line; a cut one is constant, start to end or through',
         )
-      // DF147 SL3: a through Line is one open Straight / Arc (a closed or many-line cut-out is a
-      // Profile with tabs, engraved-patterns.md § Cutting the part out along a line)
-      if (op.depth.kind === 'through')
-        c.check(
-          op.paths.length === 1 && isInlinePath(op.paths[0]!),
-          'depth',
-          'lineThroughPath',
-          'a through Line is one straight line or arc; cut a shape out with a Profile',
-        )
       for (const [i, p] of op.paths.entries()) {
         if (isInlinePath(p)) {
           // DF147 SL2: an inline Straight / Arc is the Line's only path, not a point, not a line

@@ -1,6 +1,6 @@
 // A through Line in Design (DF147 SL3, engraved-patterns.md § Cutting the part out along a line):
 // `depth: 'through'` stored and undone, its geometry as deep as the material below its face with a
-// flat cutter, and refused on a named shape (a cut-out along a shape is a Profile).
+// flat cutter, along a straight line or a named shape (DF1198).
 // Doc: docs/modes/engraved-patterns.md#implementation-sl3sl4
 import { describe, expect, it } from 'vitest'
 import { expectOk } from '../../shared/testing/result'
@@ -29,7 +29,7 @@ describe('a through Line (DF147 SL3)', () => {
     expect(s.op('line1')).toMatchObject({ depth: { source: '1' } })
   })
 
-  it('refuses through on a named shape', async () => {
+  it('goes through along a named shape (DF1198)', async () => {
     const s = await designSetup({ services: { region2d } })
     const { shapeId } = (await s.run('design.shape.add', {
       partId: s.partId,
@@ -42,14 +42,12 @@ describe('a through Line (DF147 SL3)', () => {
         },
       ],
     })) as { shapeId: string }
-    const err = await s.fail(
-      'design.line.add',
-      { partId: s.partId, paths: [{ shapeId, center: ['50', '50'] }], depth: 'through' },
-      'model.invariant',
-    )
-    expect(err.issues.map((i) => [i.path.join('.'), i.rule])).toContainEqual([
-      'depth',
-      'lineThroughPath',
-    ])
+    await s.run('design.line.add', {
+      partId: s.partId,
+      paths: [{ shapeId, center: ['50', '50'] }],
+      depth: 'through',
+    })
+    const input = expectOk(partGeometryInput(s.d.doc, s.partId, region2d))
+    expect(input.operations.find((o) => o.id === 'line1')).toMatchObject({ through: true })
   })
 })

@@ -90,16 +90,17 @@ const unit = (a: Vec2, b: Vec2): Vec2 => {
 
 /**
  * The two sides of a through Line on its face (`length` × `width`, face frame), or undefined when
- * it is no cut-off: not through, not one open path, an end inside the face, or a side smaller
+ * it is no cut-off: not through, no open path or several (closed ones beside it part nothing), an end inside the face, or a side smaller
  * than 1 mm².
  */
 export function cutOffPieces(
   op: Pick<LineGeometry, 'paths' | 'through'>,
   face: { readonly length: number; readonly width: number },
 ): CutOffPiece[] | undefined {
-  if (op.through !== true || op.paths.length !== 1) return undefined
-  const o = shapeOutline(op.paths[0]!)
-  if (o.kind !== 'path') return undefined
+  if (op.through !== true) return undefined
+  const open = op.paths.map(shapeOutline).filter((p) => p.kind === 'path')
+  const o = open[0]
+  if (o === undefined || open.length > 1) return undefined
   const pts = points(o.path.elements)
   if (pts.length < 2) return undefined
   const { length: L, width: W } = face

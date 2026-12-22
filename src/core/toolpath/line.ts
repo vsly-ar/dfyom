@@ -13,6 +13,7 @@
  */
 import { Err, Ok, type AppResult } from '../../shared/result'
 import { arcRadius, arcSweep, elementLength, type Element } from '../geometry/2d/model'
+import { regionContains } from '../geometry/2d/measure'
 import { elementPoint, lineChains, type LineProfile, type ResolvedLine } from '../geometry/line'
 import type { LineGeometry, Vec2, Vec3 } from '../geometry/model'
 import { noSteps, type Steps } from '../workers/steps'
@@ -275,7 +276,7 @@ function startAtLongest(l: ResolvedLine): readonly Element[] {
 
 /**
  * A line to cut: its path and Z profile; an open line maybe reversed (entered at its far end).
- * `open` (DF147 SL3, a through Line): its start / end runs out past the stock edge (the path
+ * `open` (DF147 SL3, a Cut): its start / end runs out past the stock edge (the path
  * already holds the lead), so a pass that starts there enters from outside the stock at full depth.
  */
 interface Cut {
@@ -284,7 +285,7 @@ interface Cut {
   readonly open?: readonly [boolean, boolean]
 }
 
-/** A through Line's lead past the stock edge beyond the tool's radius (mm, DF147 SL3). */
+/** A Cut's lead past the stock edge beyond the tool's radius (mm, DF147 SL3). */
 export const THROUGH_LEAD_CLEARANCE = 2
 
 /** Distance from `p` to the rectangle 0..L × 0..W (0 inside it). */
@@ -333,10 +334,11 @@ function tangentAt(e: Element, u: 0 | 1): Vec2 {
 }
 
 /**
- * A through Line's open line (DF147 SL3): entered at an open end (reversed when only its end is
- * open), with a straight lead past the stock edge at each open end; the depth is constant.
+ * A Cut's open line (DF147 SL3; DF1198: with a depth too): entered at an open end (reversed when
+ * only its end is open), with a straight lead past the stock edge at each open end, level at that
+ * end's depth. A through Line's depth is constant.
  */
-function throughCut(
+function slotCut(
   l: ResolvedLine,
   R: number,
   stock: { readonly length: number; readonly width: number },
@@ -372,12 +374,42 @@ function throughCut(
   if (k.l1 !== undefined)
     elements.push({ kind: 'line', a: k.b, b: [k.b[0] + k.t1[0] * k.l1, k.b[1] + k.t1[1] * k.l1] })
   const path = new LinePath(elements, line.closed)
-  const d = Math.max(...line.profile.d)
+  const d = line.profile.d
+  const flat = d.every((x) => x === d[0])
   return {
     path,
-    z: { s: [0, path.length], z: [onZ - d, onZ - d] },
+    z: flat ? flatZ(path.length, onZ - d[0]!) : led(zOf(line.profile, onZ), k.l0, k.l1),
     open: [k.l0 !== undefined, k.l1 !== undefined],
   }
+}
+
+/** A Z profile with level leads of `l0` before its start and `l1` after its end. */
+function led(z: ZProfile, l0 = 0, l1 = 0): ZProfile {
+  const at = z.s.map((s) => s + l0)
+  const end = at.at(-1)! + l1
+  return {
+    s: [...(l0 > 0 ? [0] : []), ...at, ...(l1 > 0 ? [end] : [])],
+    z: [...(l0 > 0 ? [z.z[0]!] : []), ...z.z, ...(l1 > 0 ? [z.z.at(-1)!] : [])],
+  }
+}
+
+/**
+ * The lines a through Cut may cut now: a closed one frees what is inside it, so everything inside
+ * goes first; an open line outside the closed ones may part the stock, so it goes last.
+ */
+function freeing(left: readonly ResolvedLine[]): readonly ResolvedLine[] {
+  const loops = left.filter((l) => l.closed)
+  if (loops.length === 0) return left
+  const regions = new Map(
+    loops.map((l) => [l, { pieces: [{ outer: { elements: l.elements }, holes: [] }] }] as const),
+  )
+  const isIn = (l: ResolvedLine, loop: ResolvedLine) =>
+    l !== loop && regionContains(regions.get(loop)!, elementPoint(l.elements[0]!, 0.5))
+  const free = left.filter((l) =>
+    l.closed ? !left.some((o) => isIn(o, l)) : loops.some((loop) => isIn(l, loop)),
+  )
+  // lines that overlap each other have no inside
+  return free.length === 0 ? left : free
 }
 
 function reversed(l: ResolvedLine): ResolvedLine {
@@ -475,7 +507,7 @@ export function cutLine(
     const sA = fwd ? 0 : L
     const dir = fwd ? 1 : -1
     const zA = evalZ(target, sA)
-    // DF147 SL3: an open end of a through Line is entered from outside the stock at full depth
+    // DF147 SL3: an open end of a Cut is entered from outside the stock at full depth
     if (cut.open?.[fwd ? 0 : 1] === true) {
       if (first) {
         b.rapid(at(sA, heights.clearanceHeight), 'traverse')
@@ -565,7 +597,9 @@ export function generateLine(input: LineInput, steps: Steps = noSteps): AppResul
     let best = 0
     let bestD = Infinity
     let flip = false
+    const next = op.through === true ? freeing(left) : left
     left.forEach((l, i) => {
+      if (!next.includes(l)) return
       const a = elementPoint(l.elements[0]!, 0)
       const e = elementPoint(l.elements.at(-1)!, 1)
       const da = Math.hypot(a[0] - here[0], a[1] - here[1])
@@ -579,8 +613,8 @@ export function generateLine(input: LineInput, steps: Steps = noSteps): AppResul
     const l0 = left.splice(best, 1)[0]!
     const l = flip ? reversed(l0) : l0
     const cut: Cut =
-      op.through === true
-        ? throughCut(l, input.tool.diameter / 2, input.stock, op.onZ)
+      op.through === true || (op.cut === true && !l.closed)
+        ? slotCut(l, input.tool.diameter / 2, input.stock, op.onZ)
         : { path: new LinePath(startAtLongest(l), l.closed), z: zOf(l.profile, op.onZ) }
     const r = cutLine(b, cut, op.onZ, c, st, heights, input.material?.top)
     here = r.end

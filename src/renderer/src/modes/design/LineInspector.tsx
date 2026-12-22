@@ -99,15 +99,10 @@ export function LineInspector({
             options={(cut
               ? (['constant', 'ramp', 'through'] as const)
               : (['constant', 'ramp', 'levels'] as const)
-            )
-              // DF147 SL3: through for one Straight / Arc only (a shape is cut out by a Profile)
-              .filter(
-                (m) => m !== 'through' || mode === 'through' || geometryModeOf(op) !== 'shape',
-              )
-              .map((m) => ({
-                value: m,
-                label: t.modes[m],
-              }))}
+            ).map((m) => ({
+              value: m,
+              label: t.modes[m],
+            }))}
             value={mode}
             disabled={ctx.readOnly}
             onValueChange={(m) => ctx.send({ depth: depthFor(op, m, ctx.units) }, 'depth')}

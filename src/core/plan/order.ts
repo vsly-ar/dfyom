@@ -4,6 +4,7 @@
  */
 import {
   isGeneralShape,
+  isInlinePath,
   isThroughLine,
   roughingIdOf,
   type Operation,
@@ -13,6 +14,7 @@ import {
 import { shapeCentre } from '../design/anchor'
 import type { OperationKind } from '../design/part.dto'
 import { placeShape } from '../design/placement'
+import { isOpenShape } from '../design/surfaces'
 import { DIRECTIONS, STOCK_FACE, type Direction } from '../geometry/face'
 import type { Region2dPort } from '../geometry/2d/port'
 import { PLANE_ID_PATTERN } from '../geometry/plane'
@@ -571,6 +573,49 @@ export function isThroughProfile(op: Operation | undefined): op is Profile {
   return op?.kind === 'profile' && op.depth.isNone() && op.roughing !== true
 }
 
+/** DF1198: the bounds of a through Line all of whose paths are closed; none for any other Line. */
+function loopBox(op: Line, part: Part, port: Region2dPort | undefined): Box | undefined {
+  const boxes = op.paths.map((p) => {
+    if (isInlinePath(p) || isOpenShape(p, part.shapes)) return undefined
+    return shapeBox(p, part, port)
+  })
+  if (boxes.some((b) => b === undefined)) return undefined
+  const all = boxes as Box[]
+  return {
+    min: [Math.min(...all.map((b) => b.min[0])), Math.min(...all.map((b) => b.min[1]))],
+    max: [Math.max(...all.map((b) => b.max[0])), Math.max(...all.map((b) => b.max[1]))],
+  }
+}
+
+/** Whether the middle of box `a` lies in box `b`, the larger. */
+const within = (a: Box, b: Box): boolean => {
+  const x = (a.min[0] + a.max[0]) / 2
+  const y = (a.min[1] + a.max[1]) / 2
+  return x > b.min[0] && x < b.max[0] && y > b.min[1] && y < b.max[1] && boxArea(a) < boxArea(b)
+}
+
+/** Whether `op`'s cut lies inside the closed paths of the through Line `line`. */
+function inLoop(line: Line, op: Operation, part: Part, port: Region2dPort | undefined): boolean {
+  const outer = loopBox(line, part, port)
+  if (outer === undefined) return false
+  if (isThroughLine(op)) {
+    const own = loopBox(op, part, port)
+    return own !== undefined && within(own, outer)
+  }
+  if (op.kind === 'pocket' || op.kind === 'profile') {
+    const own = shapeBox(op.shape, part, port)
+    return own !== undefined && within(own, outer)
+  }
+  const c = centerOf(op, part, port)
+  return (
+    c !== undefined &&
+    c[0] > outer.min[0] &&
+    c[0] < outer.max[0] &&
+    c[1] > outer.min[1] &&
+    c[1] < outer.max[1]
+  )
+}
+
 const boxArea = (b: Box) => (b.max[0] - b.min[0]) * (b.max[1] - b.min[1])
 
 /**
@@ -591,8 +636,10 @@ function frees(
   if (op.id === profile.id) return false
   // DF147 SL3: a cut-off frees both sides, so it comes after every other cut of its direction
   // but the other freeing cuts (engraved-patterns.md § Cutting the part out along a line); DF152:
-  // its own one-sided chamfers too (the bevel lies on the kept side, cut before the slot)
-  if (profile.kind === 'line') return !isThroughProfile(op) && !isThroughLine(op)
+  // its own one-sided chamfers too (the bevel lies on the kept side, cut before the slot).
+  // DF1198: one along closed paths comes after the smaller freeing cuts inside it as well
+  if (profile.kind === 'line')
+    return (!isThroughProfile(op) && !isThroughLine(op)) || inLoop(profile, op, part, port)
   // a chamfer on the profile's own edge bevels the rim round it, not material inside it (X2)
   if (op.kind === 'chamfer' && op.edgeOf === profile.id) return false
   if (op.kind === 'facing') return true
@@ -604,6 +651,11 @@ function frees(
     const edge = part.operations.find((o) => o.id === op.edgeOf)
     return edge !== undefined && edge.kind !== 'chamfer' && frees(profile, edge, part, port)
   }
+  if (isThroughLine(op)) {
+    const own = loopBox(op, part, port)
+    const outer = shapeBox(profile.shape, part, port)
+    return own !== undefined && outer !== undefined && within(own, outer)
+  }
   const c = centerOf(op, part, port)
   if (c === undefined || !inside(profile.shape, part, port, c)) return false
   if (op.kind !== 'profile') return true
@@ -614,8 +666,8 @@ function frees(
 
 /**
  * The release profiles of the plan operations (plan-v0.4.md § Machining order v2, DF57): the
- * through profiles that no other through profile of their face direction frees, i.e. the
- * outermost ones, which separate the part from the stock (an outline; not a cutout inside it).
+ * freeing cuts that no other freeing cut of their face direction frees, i.e. the outermost ones,
+ * which separate the part from the stock (an outline, a cut-off; not a cutout inside it).
  */
 export function releaseProfiles(
   planOps: readonly PlanOperationDTO[],
@@ -625,7 +677,7 @@ export function releaseProfiles(
   const byId = new Map(part.operations.map((o) => [o.id, o]))
   const direction = operationDirections(planOps, part)
   const through = planOps.flatMap((p) =>
-    throughProfiles(p, byId).map((profile) => ({ profile, direction: direction.get(p.id) })),
+    freeingCuts(p, byId).map((profile) => ({ profile, direction: direction.get(p.id) })),
   )
   const out = new Set<string>()
   for (const t of through)
@@ -633,9 +685,6 @@ export function releaseProfiles(
       !through.some((o) => o.direction === t.direction && frees(o.profile, t.profile, part, port))
     )
       out.add(t.profile.id)
-  // DF147 SL3: a cut-off releases (both sides of) the part
-  for (const p of planOps)
-    for (const d of p.designOperationIds) if (isThroughLine(byId.get(d))) out.add(d)
   return out
 }
 
@@ -645,13 +694,6 @@ export function releaseProfiles(
  */
 export const leavesSkin = (op: Operation | undefined): boolean =>
   op?.kind === 'profile' && op.skin !== undefined && !op.skin.pass
-
-/** The through profiles of a plan operation. */
-function throughProfiles(p: PlanOperationDTO, byId: ReadonlyMap<string, Operation>): Profile[] {
-  return p.designOperationIds
-    .map((d) => byId.get(d))
-    .filter((o): o is Profile => o !== undefined && isThroughProfile(o))
-}
 
 /** The freeing cuts of a plan operation: through profiles and (DF147 SL3) through Lines. */
 function freeingCuts(p: PlanOperationDTO, byId: ReadonlyMap<string, Operation>): FreeingCut[] {
@@ -759,7 +801,7 @@ export function orderFindings(
           const o = byId.get(d)
           if (o !== undefined && frees(profile, o, part, port, releases)) {
             // DF147 SL3: after a cut-off both sides may move
-            if (profile.kind === 'line') {
+            if (profile.kind === 'line' && loopBox(profile, part, port) === undefined) {
               out.push({
                 code: 'plan.loosePiece',
                 severity: 'warning',
@@ -771,15 +813,18 @@ export function orderFindings(
               break
             }
             // inside it, or (DF57) anywhere after the cut that releases the part
-            const within = frees(profile, o, part, port)
+            const inIt =
+              profile.kind === 'line'
+                ? inLoop(profile, o, part, port)
+                : frees(profile, o, part, port)
             out.push({
               code: 'plan.loosePiece',
               severity: 'warning',
-              message: within
+              message: inIt
                 ? `${profile.id} is cut before ${o.id} inside it: the piece may be loose`
                 : `${profile.id} releases the part before ${o.id}: the part is held only by its tabs`,
               planOperationId: later.id,
-              rule: within ? 'profileFirst' : 'releaseFirst',
+              rule: inIt ? 'profileFirst' : 'releaseFirst',
               params: { profile: profile.id, operation: o.id },
             })
             break
