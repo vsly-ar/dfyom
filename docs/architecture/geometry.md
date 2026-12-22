@@ -56,6 +56,7 @@ A surface id is derived from the operation and the surface's role, e.g. `pocket1
 | `manifold/`                                                      | `loadManifold(source)` → `SolidKernel` on `manifold-3d` with the arena; the **only** code importing `manifold-3d` or calling `.delete()`                                                                                                                                                                                                                                      | 2.6                 |
 | `evaluate.ts`, `operation-cache.ts`                              | `evaluatePart(input, solids, steps?, region2d?, cache?) → AppResult<PartEvaluation>`: build (unchanged operations from the cache), compose in subtraction layers ([clone layers](#clone-layers) first), map surfaces, the two error checks (`status`, `airSurface`), then `checks.ts`; `testing/`: [test part](#testing), analytic and mesh oracles, test-only Node wasm host | 2.7 (checks: 2.8)   |
 | `checks.ts`                                                      | `geometryChecks`: pieces (`decompose`), `dfm.loosePiece`, `dfm.retainedRemoved`; `construction.ts`: construction surfaces and `dfm.surfaceCutAway` ([evaluation checks](#evaluation-checks))                                                                                                                                                                                  | 2.8                 |
+| `part-edges.ts`, `surface-shape.ts`                              | `partEdges(mesh, input) → PartEdge[]`: the runs a chamfer can sit on; `surfaceShapes(input)`: a surface id's exact plane or cylinder ([edges of the part](#edges-of-the-part))                                                                                                                                                                                                | RE1                 |
 | `dfm.ts`                                                         | `parameterChecks(input, { tools, unitSystem }) → DfmWarning[]`: synchronous, pure parameter and tool checks ([below](#parameter-and-tool-checks))                                                                                                                                                                                                                             | 2.8                 |
 | `evaluate.perf.ts`                                               | [Performance budgets](#performance-budgets-v01), run by `npm run perf` (not part of `npm run check`)                                                                                                                                                                                                                                                                          | 2.7                 |
 
@@ -117,6 +118,17 @@ The part with only some of its operations cut, for the 3D views ([proposal](../p
 | `drill1.wall`, `drill1.bottom`                               | Drill loft: side bands; flat cap or point cone                                 |
 | `profile1.wall[i]`, `.corner[i]`                             | Shape-side prism (inner for `outside`, outer for `inside`)                     |
 | `profile1.tab[i].top`, `.tab[i].end[0\|1]`                   | Tab band top cap and end faces                                                 |
+
+### Edges of the part
+
+The edges a V-bit can bevel, read from the evaluated solid instead of from operations' loops (RE1, [proposal](../plans/proposal-real-edges.md#finding-the-edges)). `partEdges(mesh, input)` (`part-edges.ts`) takes the labelled mesh and returns **runs** (`PartEdge`), for each of the six directions:
+
+- **What counts.** A convex mesh edge between two surfaces that turns outward by at least 20°, one of them a flat **face** turned to the tool, the other a **wall** within 1° of its axis. A round wall counts only for the tool axis it was cut along.
+- **A run** is one stretch of one wall on one face, air on its left seen from the tool. It knows the surfaces at its two ends, none when it is closed. A wall that crosses two floors has one run per floor.
+- **Numbers.** `surface-shape.ts` gives each surface its exact plane or cylinder from the operation's input. Run points are moved onto the wall's shape and the face's plane, so a run's line or arc and its height never come from the mesh; the mesh only says where it ends. A surface without a known shape (drill point, floor fillet, bevel) has none; a flat one then uses the mesh's plane and a run on another round wall has `element: null`.
+- **Left out.** Edges of tabs, offcuts, skins and bevels; edges with material above them all along; edges wholly in waste (`faceWaste`); runs under 0.02 mm. Runs also join over gaps up to 0.02 mm, where nearly coincident cuts leave slivers.
+
+Tests: `part-edges.test.ts` (lengths and heights against hand values; every mesh point of a surface within the chord tolerance of its shape).
 
 ### Evaluation rules
 
