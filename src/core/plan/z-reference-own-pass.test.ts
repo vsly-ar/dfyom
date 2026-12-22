@@ -138,17 +138,8 @@ describe('a choice for a run that a pass’s own tool starts', () => {
     await t.s.run('project.apply', {})
     await t.s.run('plan.rebuild', { planId: t.planId })
     const at = { planId: t.planId, zRef: { surface: 'stock.top' } }
-    const codes = []
-    for (const planOperationId of [op, `${op}_slope`]) {
-      const e = await t.s.d.dispatch(
-        'plan.operation.update',
-        { ...at, planOperationId },
-        { source: 'ui' },
-      )
-      codes.push(e.isErr() ? e.unwrapErr().code : 'stored')
-    }
-    expect(codes[0]).not.toBe('stored')
-    expect(codes[1]).toBe(codes[0])
+    for (const planOperationId of [op, `${op}_slope`])
+      await t.s.failWith('plan.operation.update', { ...at, planOperationId }, 'plan.status')
   })
 
   it('a roughing’s run and a decoration’s: each its own, a roughing’s floor can be chosen', async () => {
