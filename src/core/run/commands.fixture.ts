@@ -124,6 +124,8 @@ export async function setup(
     part?: (s: PlanSetup) => Promise<void>
     /** DF234 LZ4: a plan made elsewhere (laser-marks.fixture.ts) in place of the test plan. */
     made?: { s: PlanSetup; planId: string; machineId: string }
+    /** DF1157: the app's mode, read at every call. */
+    trustSetup?: () => boolean
     /** DF227 SM7: plans' parts evaluated in-process (the compare with the simulated stock). */
     evaluations?: boolean
   } = {},
@@ -220,7 +222,7 @@ export async function setup(
       ),
       ...(opts.region2d === true ? { region2d } : {}),
       library: s.library,
-      toolpaths: createToolpathCache(),
+      toolpaths: createToolpathCache(undefined, opts.trustSetup),
       exportFiles: {
         write: async (target, text) => {
           written.push(text)

@@ -531,6 +531,8 @@ export interface PlanState {
    * the action-log event that says so; each event reloads once, however many hooks see it.
    */
   reload(seq: number): void
+  /** Re-reads the plan: an app setting its toolpaths depend on changed (DF1157). */
+  reread(): void
 }
 
 export type PlanStore = StoreApi<PlanState>
@@ -872,6 +874,10 @@ export function createPlanStore(bridge: Pick<PreloadApi, 'call' | 'files'>): Pla
       round++
       refresh()
     },
+    reread() {
+      round++
+      refresh()
+    },
   }))
 
   /** Re-reads the current plan after a generation or export (toolpaths changed, revision not). */
@@ -991,8 +997,18 @@ export function usePlanStore(): PlanStore {
   const { bridge } = useShell()
   let store = stores.get(bridge)
   if (store === undefined) {
-    store = createPlanStore(bridge)
-    stores.set(bridge, store)
+    const made = createPlanStore(bridge)
+    store = made
+    stores.set(bridge, made)
+    // DF1157: Advanced user outdates the toolpaths without a revision. Main's pushes, for the
+    // window's life: its own settings change before main has them
+    // (docs/modes/safe-links.md#nothing-but-the-setup-df1157)
+    let trusted = bridge.settings.initial?.advancedUser === true
+    bridge.settings.onChange((s) => {
+      if (s.advancedUser === trusted) return
+      trusted = s.advancedUser
+      made.getState().reread()
+    })
   }
   return store
 }

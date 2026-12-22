@@ -48,12 +48,14 @@ export function setupClampHeight(s: Pick<SetupDTO, 'clampHeight'>): number | und
  * The link settings of a setup (mm). With workholding items their obstacles bound the links and
  * the clamp height is ignored (it stays the fallback for a setup without items); with a holder on
  * the machine too, the nut and body stay above them (DF132 H4, `holderFloor`); a tool's own holder
- * rides on its link operation (H6, `linkOperations`).
+ * rides on its link operation (H6, `linkOperations`). `trustSetup`: the toolpath cache's mode
+ * (DF1157); a clamp height above 0 says something stands there that is not modelled.
  */
 export function linkSettings(
   setup: SetupDTO,
   stock: Stock,
   machine: Option<Machine>,
+  trustSetup: boolean,
 ): LinkSettings {
   const size = setupStockSize(stock, setup)
   const len = (q: SetupDTO['clearanceHeight']) => Quantity.fromDTO(q).mapOr(0, (v) => v.canonical)
@@ -67,6 +69,9 @@ export function linkSettings(
     clearance: holding.clearance,
     margin: len(setup.retractHeight),
     ...(clampHeight === undefined ? {} : { clampHeight }),
+    ...(trustSetup && setup.plane === undefined && !((clampHeight ?? 0) > 0)
+      ? { trustSetup: true as const }
+      : {}),
     ...(items ? { obstacles: holding.obstacles } : {}),
     ...(items ? linkHolder(machine, holding.obstacles.margin) : {}),
     stock: [size.x[1], size.y[1], size.z[1]],
@@ -247,7 +252,12 @@ export function currentSetupLinks(
     if (tp === undefined) return undefined
     current.push(tp)
   }
-  return cachedSetupLinks(own, current, linkSettings(setup, stock, machine), travel)
+  return cachedSetupLinks(
+    own,
+    current,
+    linkSettings(setup, stock, machine, toolpaths.trustSetup),
+    travel,
+  )
 }
 
 /**

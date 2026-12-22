@@ -15,7 +15,8 @@ import { commonIssues, toolpath } from './common'
 import { clipLine, flattenRegion } from './decor-geometry'
 import type { DecorInput } from './decorative'
 import type { Toolpath, Vec2, Vec3 } from './model'
-import { cuttingHeight, FOOTPRINT_INSET } from './material-check'
+import { OVER_BOTTOM } from './beside-stock'
+import { cuttingHeight, FOOTPRINT_INSET, TRAVEL_MARGIN } from './material-check'
 import { MoveBuilder } from './path'
 import { STOCK_CELL } from './stock-heights'
 import { toolProfile, type ToolProfile } from './tool-profile'
@@ -290,6 +291,11 @@ export interface SlopeRow {
    * before the pass holds; absent: the retract height.
    */
   readonly entry?: number
+  /**
+   * DF1151: the tip's height (mm) that clears, by the travel margin, what the truth holds on the
+   * straight way from the start of the run before to this one's; absent: not known clear.
+   */
+  readonly over?: number
 }
 
 /** What `slopeRows` reads of the pass. */
@@ -333,8 +339,8 @@ export function slopeRows(i: SlopeRowsInput): {
  * The slope finish's toolpath (`strategy.pattern` 'slope', the decorative machinery's input): the
  * rows (`slopeRows`, or `operation.rows`: the same with their entries), each point on the plane
  * raised by the rest offset. DF982: every row runs the same way, in climb milling
- * (`rowDirection`); between rows the tool goes up to the retract height and across by rapids, so
- * nothing but a row and its plunge cuts. One `finish` pass. DF904: the step layers
+ * (`rowDirection`); between rows the tool goes by rapids, at the retract height or (DF1151, `over`)
+ * low over the row just cut and across, so nothing but a row and its plunge cuts. One `finish` pass. DF904: the step layers
  * (`operation.layers`) first, highest first, their rows lifted.
  * Doc: docs/modes/sloped-floor.md#passes
  */
@@ -364,18 +370,40 @@ export function generateSlopeFinish(
   const b = new MoveBuilder()
   b.pass('finish')
   let last: Vec3 | undefined
+  // DF1151: the start of the run just cut
+  let begun: Vec3 | undefined
+  const { length, width, thickness } = input.stock
+  const R = input.tool.diameter / 2
+  const within = (p: readonly number[]) =>
+    p[0]! >= R && p[1]! >= R && p[0]! <= length - R && p[1]! <= width - R
+  /**
+   * DF1151: the height the way to the next run stays at: back over the run just cut, then across
+   * to its neighbour's start. Beside the stock only in a trusted setup (DF1157). Undefined: the
+   * retract height.
+   */
+  const staying = (a: Vec2, over: number | undefined): number | undefined => {
+    if (over === undefined || begun === undefined || last === undefined) return undefined
+    if (Math.abs(begun[2] - last[2]) > 1e-6) return undefined
+    if (input.trustSetup !== true && !(within(begun) && within(a))) return undefined
+    const h = Math.max(last[2] + TRAVEL_MARGIN, over, OVER_BOTTOM - thickness)
+    return h < retractHeight - 1e-6 ? h : undefined
+  }
   const layers = op.layers ?? []
   for (const set of [...layers, { lift: 0, rows: op.rows ?? rows }]) {
     const at = (q: Vec2): Vec3 => [q[0], q[1], slopeZ(slope, q) + offset + set.lift]
-    for (const { from: a, to: c, entry } of set.rows) {
+    for (const { from: a, to: c, entry, over } of set.rows) {
+      const low = staying(a, over)
+      const top = low ?? retractHeight
       if (last === undefined) b.rapid([a[0], a[1], clearanceHeight], 'traverse')
       else {
-        b.rapid([last[0], last[1], retractHeight], 'retract')
-        b.rapid([a[0], a[1], retractHeight], 'traverse')
+        b.rapid([last[0], last[1], top], 'retract')
+        if (low !== undefined) b.rapid([begun![0], begun![1], top], 'traverse')
+        b.rapid([a[0], a[1], top], 'traverse')
       }
-      const down = Math.min(entry ?? Infinity, retractHeight)
-      if (last === undefined || down < retractHeight) b.rapid([a[0], a[1], down], 'approach')
-      b.line(at(a), plungeRate, 'plunge')
+      const down = Math.min(entry ?? Infinity, top)
+      if (last === undefined || down < top) b.rapid([a[0], a[1], down], 'approach')
+      begun = at(a)
+      b.line(begun, plungeRate, 'plunge')
       last = at(c)
       b.line(last, feedRate, 'cut')
     }

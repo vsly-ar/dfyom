@@ -393,8 +393,8 @@ export const shellMessages = {
         more: settingsAt('project'),
       },
       advancedUser: {
-        what: 'Skips the confirmations before Home, Start spindle and Move to touch-off spot.',
-        why: 'The pre-flight, the Probe Z touch check and the data confirmations stay.',
+        what: 'Takes all outside the stock and the modelled workholding for air, and skips some confirmations.',
+        why: 'Unmodelled clamps are not avoided.',
         more: settingsAt('advanced-user'),
       },
       storedWorkZeroUnhomed: {

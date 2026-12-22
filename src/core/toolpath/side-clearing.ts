@@ -24,7 +24,7 @@ import {
   type SideClearing,
 } from './region-pocket'
 import { ADAPTIVE_NARROW, MIN_CUTTING_RADIUS } from './region-adaptive'
-import { generateSidePasses, type SidePasses } from './side-passes'
+import { generateSidePasses, type SidePasses, type SideTrack } from './side-passes'
 import { toolpathStats } from './stats'
 
 /** Less than this (mm²) left standing is a sliver of the outlines' tolerance. */
@@ -66,6 +66,10 @@ export interface SideClearingResult {
    * walls included: the walls' input after it (`afterSide`) is left out.
    */
   readonly walls?: true
+  /** DF1151: the last toolpath's track, for the side passes that follow it directly. */
+  readonly track?: SideTrack
+  /** DF1151: the toolpaths that start where the one before them (the caller's too) ended. */
+  readonly joined?: ReadonlySet<Toolpath>
 }
 
 /** The toolpaths of one input, in order: its side passes, then the rings of what they leave. */
@@ -74,6 +78,7 @@ export function generateSideClearing(
   side: SideClearing,
   port: Region2dPort,
   steps: Steps = noSteps,
+  from?: SideTrack,
 ): AppResult<SideClearingResult> {
   const { side: _side, ...operation } = input.operation
   const rings = (region: Region): AppResult<Toolpath> =>
@@ -91,6 +96,12 @@ export function generateSideClearing(
   const out: Toolpath[] = []
   const left: Region['pieces'][number][] = []
   let wide = false
+  let track = from
+  const joined = new Set<Toolpath>()
+  const tracked = (): Pick<SideClearingResult, 'track' | 'joined'> => ({
+    joined,
+    ...(track === undefined ? {} : { track }),
+  })
   for (const piece of side.region.pieces) {
     const region: Region = { pieces: [piece] }
     const mine = port.intersect(operation.region, region)
@@ -104,7 +115,10 @@ export function generateSideClearing(
       const got = sided.unwrap()
       if (got.whole !== undefined) return Ok({ toolpaths: [got.whole], walls: true })
       if (got.toolpaths === undefined) left.push(...mine.unwrap().pieces)
-      else out.push(...got.toolpaths)
+      else {
+        out.push(...got.toolpaths)
+        track = undefined
+      }
       wide = true
       continue
     }
@@ -134,6 +148,7 @@ export function generateSideClearing(
         },
         port,
         steps,
+        track,
       )
     const held = (r: SidePasses) => r.levels.some((l) => regionArea(l.held) >= SLIVER)
     // SE-d: what the first level holds stands under every level below it (the same region and
@@ -150,7 +165,11 @@ export function generateSideClearing(
     if (made.isErr()) return Err(made.unwrapErr())
     const { toolpath } = made.unwrap()
     if (!held(made.unwrap())) {
-      if (toolpath.passes.length > 0) out.push(toolpath)
+      if (toolpath.passes.length > 0) {
+        out.push(toolpath)
+        if (made.unwrap().joined === true) joined.add(toolpath)
+        track = made.unwrap().track
+      }
     } else left.push(...mine.unwrap().pieces)
   }
   // SE-d: nothing cut from the side: the input as before, its walls included
@@ -165,7 +184,7 @@ export function generateSideClearing(
   if (wide && out.length === 0 && operation.entryFrom !== undefined)
     return rings(operation.region).map((tp) => ({ toolpaths: [tp] }))
   if (left.length === 0) {
-    if (side.last === true) return Ok({ toolpaths: out })
+    if (side.last === true) return Ok({ toolpaths: out, ...tracked() })
     // what stands (workholding too: the passes keep off it), grown by the tool, the allowance
     // and the corners: a ring's run farther out cuts air the passes have cut
     const keep = port
@@ -178,13 +197,13 @@ export function generateSideClearing(
       .andThen((s) =>
         s.pieces.length === 0 ? Ok(s) : port.offset(s, -(R + allowance + KEEP_CORNER * 2 * R)),
       )
-    return keep.map((k) => ({ toolpaths: out, keep: k }))
+    return keep.map((k) => ({ toolpaths: out, keep: k, ...tracked() }))
   }
   // where the tool does not fit the rings cut nothing: the walls pass takes it, as before
   const fits = port.offset({ pieces: left }, R)
   if (fits.isErr()) return Err(fits.unwrapErr())
-  if (fits.unwrap().pieces.length === 0) return Ok({ toolpaths: out })
-  return rings({ pieces: left }).map((tp) => ({ toolpaths: [...out, tp] }))
+  if (fits.unwrap().pieces.length === 0) return Ok({ toolpaths: out, ...tracked() })
+  return rings({ pieces: left }).map((tp) => ({ toolpaths: [...out, tp], joined }))
 }
 
 /** A toolpath's roughing time (s) by the planner model. */

@@ -44,6 +44,7 @@ import type { PlanOperationDTO, SetupDTO, SetupRotation } from './plan.dto'
 import { setupDirection, setupRotation } from './setups'
 import { surfacePlane } from './order'
 import type { TiltGeometry } from '../geometry/plane'
+import { CLAMPS_STATED } from '../toolpath/cache'
 import type { TiltTruth } from '../toolpath/tilt'
 import type { SlopeTruth } from '../toolpath/slope-truth'
 import { setupTilt } from './setup-frame'
@@ -641,12 +642,12 @@ export function planOperationInputs(
     // DF709: a chamfer keeps off the walls that cuts not known to be made would have taken
     const chamfers = op.designOperationIds.some((id) => byId.get(id)?.kind === 'chamfer')
     const e = evaluateOperation(chamfers ? before : plan, op, undefined, undefined, undefined, port)
-    const served = (key: string) => {
+    const served = (key: string, clamped: boolean) => {
       const generationHash = absentKey === undefined ? key : hashJson({ key, absent: absentKey })
-      return {
-        generationHash,
-        inputHash: trimmedKind(e.kind) ? hashJson({ generationHash, truth }) : generationHash,
-      }
+      const inputHash = trimmedKind(e.kind) ? hashJson({ generationHash, truth }) : generationHash
+      // DF1157: outside the hash: it changes no cut, and no toolpath unless setups are trusted
+      const mark = clamped ? CLAMPS_STATED : ''
+      return { generationHash: generationHash + mark, inputHash: inputHash + mark }
     }
     // SM-10c: the axis analyses (through depths, material bands) leave a plane's operations out
     const tilted = setup.tilt !== undefined
@@ -807,6 +808,7 @@ export function planOperationInputs(
             : keepOut === undefined
               ? chain
               : hashJson({ chain, keepOut }),
+        clampsStated(own, holding),
       ),
     }
     if (asked(op.id)) out.push(input)
@@ -832,7 +834,10 @@ export function planOperationInputs(
         ...(c.setup.tile === undefined
           ? {}
           : { tileClip: tileClipOf(c.setup.tile, si.zero, tileDeferred(c.setup, c.op.id)) }),
-        ...served(k === undefined ? hash : hashJson({ hash, keepOut: k })),
+        ...served(
+          k === undefined ? hash : hashJson({ hash, keepOut: k }),
+          clampsStated(c.setup, si.holding),
+        ),
       })
     }
   })
@@ -843,6 +848,12 @@ export function planOperationInputs(
   }
   return Ok(out)
 }
+
+/** DF1157: a clamp height above 0 stated without modelled workholding (`CLAMPS_STATED`). */
+const clampsStated = (setup: SetupDTO, holding: { readonly prisms: readonly unknown[] }): boolean =>
+  holding.prisms.length === 0 &&
+  setup.clampHeight !== undefined &&
+  Quantity.fromDTO(setup.clampHeight).mapOr(true, (q) => q.canonical > 0)
 
 /**
  * What the roughing pocket of pocket `op` cleared (DF108 a pattern's, DF122 a pocket's own), by

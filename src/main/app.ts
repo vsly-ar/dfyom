@@ -363,6 +363,8 @@ void app.whenReady().then(async () => {
   let simPreset = (): SimPreset => 'balanced'
   // DF227 SM8: the setting "Practice errors"
   let simPractice = (): boolean => false
+  // DF1157: the app setting, for the projects' toolpaths (docs/modes/safe-links.md)
+  let trustSetup = (): boolean => false
   const machine = createMachineClient({
     factory: utilityHostFactory(MACHINE_UTILITY_ENTRY_PATH),
     log,
@@ -405,6 +407,7 @@ void app.whenReady().then(async () => {
     sourceFiles: createSourceFiles(),
     fonts: createFontCatalog(),
     region2d: region2dPort,
+    trustSetup: () => trustSetup(),
     sandbox: createScriptSandbox({ entryPath: SCRIPT_ENTRY_PATH }),
   })
   if (created.isErr()) {
@@ -428,6 +431,7 @@ void app.whenReady().then(async () => {
   autoReconnect = () => settings.get().autoReconnect
   simPreset = () => settings.get().simQuality
   simPractice = () => settings.get().simPractice
+  trustSetup = () => settings.get().advancedUser
   // Remembered window bounds and dialog folders (docs/conventions/ui.md#remembered-window-state-and-dialog-folders).
   const appState = createAppStateStore({
     appData,

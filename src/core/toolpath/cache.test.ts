@@ -1,7 +1,13 @@
 // Spec: docs/architecture/workers.md#toolpath-cache
 import { NO_CLASS_STATS } from './stats'
 import { describe, expect, it } from 'vitest'
-import { createToolpathCache, MOVE_BYTES, toolpathBytes } from './cache'
+import {
+  CLAMPS_STATED,
+  createToolpathCache,
+  MOVE_BYTES,
+  toolpathBytes,
+  withoutClampsMark,
+} from './cache'
 import type { Toolpath } from './model'
 
 const tp = (id: string, moves: number): Toolpath => ({
@@ -87,5 +93,27 @@ describe('ToolpathCache', () => {
     // the generation replaced by another object: both count
     c.set('plan-1', 'op-1', 'gen', tp('op-1', 10))
     expect(c.bytes).toBe(2 * one)
+  })
+
+  it('keeps trusted toolpaths under their own keys, a pinned view in one mode (DF1157)', () => {
+    let on = false
+    const c = createToolpathCache(undefined, () => on)
+    const [a, b] = [tp('op', 3), tp('op', 4)]
+    c.set('p', 'op', 'h', a)
+    const off = c.pinned()
+    on = true
+    expect(c.trustSetup).toBe(true)
+    expect(c.has('h')).toBe(false)
+    // outdated, still there to draw
+    expect(c.last('p', 'op')?.toolpath).toBe(a)
+    c.set('p', 'op', 'h', b)
+    expect(c.get('h')).toBe(b)
+    expect(off.trustSetup).toBe(false)
+    expect(off.get('h')).toBe(a)
+    // a stated clamp height: as with the setting off
+    expect(c.get(`h${CLAMPS_STATED}`)).toBe(a)
+    on = false
+    expect(c.get('h')).toBe(a)
+    expect(withoutClampsMark(`h${CLAMPS_STATED}`)).toBe('h')
   })
 })

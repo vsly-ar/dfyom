@@ -48,8 +48,8 @@ import { truthBeforeInput, type UpstreamEntry } from '../plan/truth-before'
 import { mayReadSlopeTruth, readsSlopeTruth, slopeTruth, tiltTruth } from '../plan/tilt-truth'
 import { hashJson } from '../plan/snapshot'
 import { readsSeed, readsTruth } from '../stock/adaptive-seed'
-import type { GeneratorRequest } from './request'
-import type { ToolpathCache } from './cache'
+import { trusting, type GeneratorRequest } from './request'
+import { CLAMPS_STATED, type ToolpathCache } from './cache'
 import { toGeneratorInputs } from './inputs'
 import { capToolFeeds } from './tool-cap'
 import type { Toolpath } from './model'
@@ -71,13 +71,14 @@ const OperationOutcome = z.object({
 })
 type OperationOutcome = z.output<typeof OperationOutcome>
 
+/** The project's toolpath cache, pinned to the mode of the moment (DF1157) for the caller's job. */
 export function cacheOf(
   services: QueryContext['services'],
   where: string,
 ): AppResult<ToolpathCache> {
   return services.toolpaths === undefined
     ? fail('internal.unexpected', 'no toolpath cache configured', { where })
-    : Ok(services.toolpaths)
+    : Ok(services.toolpaths.pinned())
 }
 
 /** What to try when the geometry kernel fails on an operation (llm-api.md#a7-refusals-that-say-what-to-do). */
@@ -448,6 +449,13 @@ function toolCapped(input: PlanOperationInput, request: GeneratorRequest, tp: To
 }
 
 /**
+ * DF1157: whether an operation's setup is trusted: the app's mode, not tilted, no unmodelled clamp
+ * stated. Doc: docs/modes/safe-links.md#nothing-but-the-setup-df1157
+ */
+const trustedInput = (cache: ToolpathCache, input: PlanOperationInput): boolean =>
+  cache.trustSetup && input.setup.tilt === undefined && !input.inputHash.endsWith(CLAMPS_STATED)
+
+/**
  * The current toolpath of one plan operation: the cache entry for its `inputHash`, else
  * generated on the `toolpath` lane and stored. Shared by the job and the export.
  *
@@ -473,7 +481,9 @@ export async function ensureToolpath(
   const generated =
     input.generationHash === input.inputHash ? undefined : cache.get(input.generationHash)
   if (generated !== undefined) {
-    const request = toGeneratorInputs(input, region2d)
+    const request = toGeneratorInputs(input, region2d).map((r) =>
+      trustedInput(cache, input) ? trusting(r) : r,
+    )
     if (request.isErr()) return request
     const trimmed = await airTrimmed(
       cache,
@@ -493,7 +503,9 @@ export async function ensureToolpath(
   // SM-10h: a tilted setup's operation starts at what the earlier setups left
   const truthful = await withTiltTruth(cache, workers, input, ctl, region2d, upstream)
   if (truthful.isErr()) return truthful
-  const request = toGeneratorInputs(truthful.unwrap(), region2d)
+  const request = toGeneratorInputs(truthful.unwrap(), region2d).map((r) =>
+    trustedInput(cache, input) ? trusting(r) : r,
+  )
   if (request.isErr()) return request
   let req = request.unwrap()
   let view: string | undefined

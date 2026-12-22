@@ -543,6 +543,11 @@ export interface GeneratorInput<Op, Strategy, Cutting = CuttingParams> {
    * `maxFeedRate` the stats time moves with GRBL's planner; absent = no acceleration.
    */
   readonly planner?: PlannerSettings
+  /**
+   * DF1157: a trusted setup: what is not modelled is not there, so outside the stock and above its
+   * bottom the tool travels at rapid. Doc: docs/modes/safe-links.md#nothing-but-the-setup-df1157
+   */
+  readonly trustSetup?: true
 }
 
 export type FacingOperation = Extract<OperationGeometry, { kind: 'facing' }>

@@ -263,6 +263,7 @@ const base = {
       airDown: z.literal(true).exactOptional(),
     })
     .exactOptional(),
+  trustSetup: z.literal(true).exactOptional(),
 }
 
 const FacingWindowSchema = z.strictObject({
@@ -603,6 +604,7 @@ const SlopeRowSchema = z.strictObject({
   from: Vec2Schema,
   to: Vec2Schema,
   entry: z.number().exactOptional(),
+  over: z.number().exactOptional(),
 })
 
 /** PW14: a decorative pass: its surface, the tool-centre area and the resolved params. */

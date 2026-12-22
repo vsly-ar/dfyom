@@ -463,6 +463,34 @@ describe('run commands', () => {
       expect(after.programHash).toBe(resume.programHash)
     })
 
+    it('DF1157: a line of a run made in the other mode is refused, with its hash or without', async () => {
+      let trusted = true
+      const t = await setup({ trustSetup: () => trusted })
+      const setupId = setupOf(t)
+      expectOk(await t.open({ prepare: true }))
+      await scale(t, 20)
+      const first = await t.job('run.job.start', { planId: t.planId })
+      expect(await drive(t, first.jobId, first.result, inOp(0.1, 0.8))).toBe('stopped')
+      await scale(t, 'max')
+      const { fromLine, programHash } = await resumeAt(t, setupId, stoppedEntry(t)!)
+      trusted = false
+      const at = { planId: t.planId, setupId, fromLine, piece: 'same' }
+      for (const hash of [{ programHash }, {}]) {
+        const r = await t.job('run.job.start', { ...at, ...hash })
+        const e = expectErrCode(await r.result, 'input.malformed')
+        expect(e.issues.map((i) => i.rule)).toEqual(['programChanged'])
+      }
+      // the check numbers the program of the mode now, and says so by its hash
+      const check = expectOk(await t.run('run.job.check', at, ui)) as {
+        resume: { programHash: string }
+      }
+      expect(check.resume.programHash).not.toBe(programHash)
+      // switched back it is the same program again
+      trusted = true
+      const second = await t.job('run.job.start', { ...at, programHash, untilOperationEnd: true })
+      expect(await drive(t, second.jobId, second.result)).toBe('done')
+    })
+
     it('resumes a completed (stopped) operation and continues with the program', async () => {
       const t = await setup()
       const setupId = setupOf(t)

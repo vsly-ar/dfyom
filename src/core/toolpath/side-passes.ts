@@ -14,10 +14,13 @@
  * its workholding is modelled, and even then not all of it. A return runs low (DF1030) only where
  * the tool's whole disc along it lies where fed moves of this operation have had it: up its own
  * leg, across what they cut, down the next start's leg, `TRAVEL_MARGIN` over the deepest of them
- * it needs. Where that is not proven it lifts to the retract height (the clearance height where a
- * zone is blocked). The tool goes down at rapid only in a column a fed move of this operation has
+ * it needs. Where that is not proven it lifts to the retract height (the clearance height where the
+ * way comes within `HOLDER_REACH` of a blocked zone, DF1142). The tool goes down at rapid only in a column a fed move of this operation has
  * cleared, to 0.5 mm above where it was; from there it is fed down and on to the next start, at
  * most a load away. Anywhere else it is fed straight down from where it travelled.
+ * In a trusted setup (`trustSetup`, DF1157: safe-links.md#nothing-but-the-setup-df1157) the room
+ * past the edge is free but near workholding: returns cross it and descents 1 mm clear of the
+ * stock go at rapid.
  *
  * The engagement is measured along every pass against the exact cut of the passes before it.
  * Over the load it is allowed in inside corners alone, up to `SIDE_CORNER_DEG`, with the feed
@@ -43,12 +46,14 @@ import {
   engagementFeedFactor,
   FEED_RAISE_MAX,
   flattenLoop,
+  LINK_LIFT,
   LOOP_MAX_DEG,
   MIN_CUTTING_RADIUS,
   probeLimit,
   sliceSegs,
 } from './region-adaptive'
 import { PAD_SHARE } from './region-open-entry'
+import { BESIDE_MARGIN, OVER_BOTTOM } from './beside-stock'
 import { loopRing } from './region-rings'
 import { TRAVEL_MARGIN } from './material-check'
 
@@ -74,6 +79,12 @@ const GROUND_STEP = 0.25
  * of a millimetre off it, leaves a hundred times more.
  */
 const PROOF_AREA = 1e-4
+/**
+ * DF1142: a return farther than this (mm) from every blocked zone, its margin included, crosses at
+ * the retract height, not over the workholding. The generator does not know the holder: this is
+ * past the widest spindle body of the library's holders (Ø80 mm), with room.
+ */
+export const HOLDER_REACH = 50
 /** The last of a way down where the tool has been is fed (mm): the machine does not stop there. */
 const LAST_FED = 0.5
 /** Sampling along a pass's arcs (mm), and along its straights. */
@@ -161,6 +172,35 @@ export interface SideLevelReport {
 export interface SidePasses {
   readonly toolpath: Toolpath
   readonly levels: readonly SideLevelReport[]
+  /** What the next call may go on from (DF1151). */
+  readonly track?: SideTrack
+  /**
+   * DF1151: the toolpath starts where the track it was given ends: the retract that ended the one
+   * before it is the caller's to leave out.
+   */
+  readonly joined?: true
+}
+
+/**
+ * DF1151: where a call left the tool and the ground it has cut, for one that goes on right after
+ * it (an operation's levels are inputs of their own). Nothing may move in between, and the
+ * setup, the heights and the tool are the same. Workholding that differs (a deeper level's may
+ * stand lower) starts anew.
+ * Doc: docs/plans/proposal-side-entry.md#staying-down-df1151
+ */
+export interface SideTrack {
+  readonly blocked: string
+  readonly at: Vec3
+  readonly cleared: Cleared
+  readonly been: readonly Vec3[]
+  readonly legs: readonly Vec2[][][]
+  readonly lastLeg: readonly Vec2[][]
+  readonly lanes: readonly Lane[]
+}
+
+/** DF1151: a pass cut at the level the tool is on: its way back, from its end to its start. */
+interface Lane {
+  readonly back: readonly Vec2[]
 }
 
 const NONE: Region = { pieces: [] }
@@ -197,15 +237,16 @@ type Swath = { readonly seg: Seg; readonly z: number }
  * Where fed moves of this operation have had the tool, at what depth (DF1030), for a low return.
  * Material: nothing stands above that depth within the tool's radius of them, nor outside the
  * stock. Workholding: none stands in a column the tool and its holder went down (a disc covered
- * by their discs keeps its holder in theirs too), to `RETURN_SLIVER`. The proof is exact, on the
+ * by their discs keeps its holder in theirs too), to `RETURN_SLIVER`; in a trusted setup
+ * (DF1157) all outside the stock but near workholding is known free. The proof is exact, on the
  * regions the tool swept (`proves`); a sampled test (`may`) rules out most ways first.
  */
 class Cleared {
   private readonly cells = new Map<string, Swath[]>()
   /** What fed moves swept at each depth. */
   private readonly at = new Map<number, Region>()
-  /** Outside the stock where the tool went, grown by the sliver. */
-  private air: Region = NONE
+  /** Outside the stock where the tool went, grown by the sliver (and what is known free there). */
+  private air: Region
   private broken = false
   /** The ground a return at a depth may cross, while nothing new is swept. */
   private readonly ground = new Map<number, Region>()
@@ -220,7 +261,22 @@ class Cleared {
     /** Outside the stock: no material. */
     private readonly outside: Region,
     private readonly inStock: (p: Vec2) => boolean,
-  ) {}
+    /** DF1157: what of outside the stock is known free from the start, and a test for it. */
+    known: Region = NONE,
+    private readonly free: (p: Vec2) => boolean = () => false,
+  ) {
+    this.air = known
+  }
+
+  /** The same ground, to go on from: what is cut from here on is not in this one. */
+  copy(): Cleared {
+    const c = new Cleared(this.port, this.R, this.outside, this.inStock, this.air, this.free)
+    for (const [k, v] of this.cells) c.cells.set(k, [...v])
+    for (const [z, r] of this.at) c.at.set(z, r)
+    c.broken = this.broken
+    c.trap = this.trap
+    return c
+  }
 
   private fault<T>(r: AppResult<T>): T | undefined {
     if (r.isOk()) return r.unwrap()
@@ -304,6 +360,7 @@ class Cleared {
    */
   may(route: readonly Vec2[], zc: number): boolean {
     const r = this.R
+    const went = (q: Vec2) => this.over(q, Infinity, r + RETURN_SLIVER, 0)
     for (const step of [4 * GROUND_STEP, GROUND_STEP])
       for (let k = 1; k < route.length; k++) {
         const a = route[k - 1]!
@@ -325,8 +382,7 @@ class Cleared {
             const off = t - Math.max(0, Math.min(L, t))
             if (off * off + w * w > r * r) continue
             const q: Vec2 = [a[0] + u[0] * t - u[1] * w, a[1] + u[1] * t + u[0] * w]
-            if (!this.over(q, Infinity, r + RETURN_SLIVER, 0)) return false
-            if (this.inStock(q) && !this.over(q, zc, r, 1)) return false
+            if (this.inStock(q) ? !this.over(q, zc, r, 1) : !this.free(q) && !went(q)) return false
           }
         this.pieces.set(key, true)
       }
@@ -790,13 +846,28 @@ const CHORD_SAG = RETURN_SLIVER / 2
 
 /**
  * The points of a pass's piece a low return goes through, from its start (`back`: its end)
- * exclusive to the other end: an arc in chords within `CHORD_SAG` of it.
+ * exclusive to the other end: an arc in straights within `CHORD_SAG` of it, on the side away from
+ * what stands (`standsLeft`: on the left of the pass). There the passes before cut; on the other
+ * side a chord would graze the shell the next pass takes (DF1142: chords round a convex corner
+ * did, so the proof refused every return along such a pass).
  */
-function chords(s: Seg, back: boolean): Vec2[] {
-  const n =
-    s.kind === 'line' || s.radius <= CHORD_SAG
-      ? 1
-      : Math.max(1, Math.ceil(Math.abs(s.sweep) / (2 * Math.acos(1 - CHORD_SAG / s.radius))))
+function chords(s: Seg, back: boolean, standsLeft: boolean): Vec2[] {
+  const end = segPoint(s, back ? 0 : 1)
+  if (s.kind === 'line' || s.radius <= CHORD_SAG) return [end]
+  const round = Math.abs(s.sweep)
+  // the centre on the side that stands: the tangents' corners, outside the arc
+  if (s.sweep > 0 === standsLeft) {
+    const half = Math.acos(s.radius / (s.radius + CHORD_SAG))
+    const n = Math.max(1, Math.ceil(round / (2 * half)))
+    const out = s.radius / Math.cos(round / (2 * n))
+    const corners = Array.from({ length: n }, (_, k): Vec2 => {
+      const u = (k + 0.5) / n
+      const a = s.start + s.sweep * (back ? 1 - u : u)
+      return [s.center[0] + out * Math.cos(a), s.center[1] + out * Math.sin(a)]
+    })
+    return [...corners, end]
+  }
+  const n = Math.max(1, Math.ceil(round / (2 * Math.acos(1 - CHORD_SAG / s.radius))))
   return Array.from({ length: n }, (_, k) => segPoint(s, back ? 1 - (k + 1) / n : (k + 1) / n))
 }
 
@@ -832,6 +903,7 @@ export function generateSidePasses(
   input: SidePassInput,
   port: Region2dPort,
   steps: Steps = noSteps,
+  from?: SideTrack,
 ): AppResult<SidePasses> {
   const { tool, cutting, heights, operation: op, strategy: st } = input
   const R = tool.diameter / 2
@@ -885,24 +957,44 @@ export function generateSidePasses(
     cutting.feedRate * FEED_RAISE_MAX,
     cutting.adaptive?.maxFeed ?? cutting.feedRate,
   )
-  // workholding in the way may stand above the retract plane
-  const lift = blockedSegs.length > 0 ? heights.clearanceHeight : heights.retractHeight
+  /**
+   * The height a return from `a` straight to `c` lifts to: workholding near it may stand above the
+   * retract plane, and the holder is wider than the tool. Far from all of it (DF1142) the retract
+   * height, as without workholding.
+   */
+  const liftOver = (a: Vec2, c: Vec2): number => {
+    const n = Math.max(1, Math.ceil(Math.hypot(c[0] - a[0], c[1] - a[1])))
+    // sampled every millimetre at most: no point between lies more than half of one nearer
+    for (let k = 0; k <= n; k++) {
+      const p: Vec2 = [a[0] + ((c[0] - a[0]) * k) / n, a[1] + ((c[1] - a[1]) * k) / n]
+      if (blockedSegs.some((s) => distanceTo(s, p) < HOLDER_REACH + 0.5))
+        return heights.clearanceHeight
+    }
+    return heights.retractHeight
+  }
   // DF1140: a way down where the tool has not been is fed from the retract height, as without
   // workholding, not from the height over the workholding (it comes down clear of it)
-  const airTo = Math.min(lift, heights.retractHeight)
+  const airTo = Math.min(heights.clearanceHeight, heights.retractHeight)
   const arcs = { diameter: tool.diameter, floor: cutting.plungeRate }
   const b = new MoveBuilder()
+  // DF1151: on from where the call before stopped
+  const blockedKey = JSON.stringify(blocked)
+  const on = from?.blocked === blockedKey ? from : undefined
+  let at: Vec3 | undefined = on?.at
   const reports: SideLevelReport[] = []
   const most = linkMost(R)
   /** Where fed moves have had the tool, past the edge: there it may go down at rapid. */
-  const been: Vec3[] = []
+  const been: Vec3[] = [...(on?.been ?? [])]
   /**
    * Each `been` point's pass from it inward, piece by piece, the way a low return retraces it:
    * every piece's points after the one before, its end last (arcs in chords).
    */
-  const legs: Vec2[][][] = []
+  const legs: Vec2[][][] = [...(on?.legs ?? [])]
   /** The pass just cut, from its end back. */
-  let lastLeg: readonly Vec2[][] = []
+  let lastLeg: readonly Vec2[][] = on?.lastLeg ?? []
+  /** DF1151: the passes of the level the tool is on, in the order they were cut. */
+  let lanes: Lane[] = [...(on?.lanes ?? [])]
+  let lanesAt = on?.at[2]
   // outside the stock, as far as any way may reach
   const far = 100 + length + width
   const box: Vec2[] = [
@@ -916,29 +1008,57 @@ export function generateSidePasses(
     face,
   )
   if (outside.isErr()) return Err(outside.unwrapErr())
-  const cleared = new Cleared(
-    port,
-    R,
-    outside.unwrap(),
-    (p) => p[0] > 0 && p[1] > 0 && p[0] < length && p[1] < width,
-  )
+  // DF1157: in a trusted setup all of it is free, but near workholding, where the holder might be
+  // over an item, only what the tool has been on (as without)
+  const trusted = input.trustSetup === true
+  const keep = HOLDER_REACH - R
+  const known = !trusted
+    ? Ok(NONE)
+    : blocked.pieces.length === 0
+      ? outside
+      : port.offset(blocked, -keep).andThen((g) => port.difference(outside.unwrap(), g))
+  if (known.isErr()) return Err(known.unwrapErr())
+  const cleared =
+    on?.cleared.copy() ??
+    new Cleared(
+      port,
+      R,
+      outside.unwrap(),
+      (p) => p[0] > 0 && p[1] > 0 && p[0] < length && p[1] < width,
+      known.unwrap(),
+      (p) => trusted && blockedSegs.every((s) => distanceTo(s, p) >= keep),
+    )
+  /** The lowest a rapid goes in a trusted setup: over the bed, 0.5 mm over the stock's bottom. */
+  const lowest = trusted ? OVER_BOTTOM - input.stock.thickness : -Infinity
+  /** DF1157: straight out from the start `p`, as far as a rapid may go down beside the stock. */
+  const besideOf = (p: Vec2): Vec2 | undefined => {
+    if (!trusted) return undefined
+    const dx = p[0] - Math.max(0, Math.min(length, p[0]))
+    const dy = p[1] - Math.max(0, Math.min(width, p[1]))
+    const d = Math.hypot(dx, dy)
+    if (d < 1e-9) return undefined
+    const more = Math.max(0, R + BESIDE_MARGIN + 0.05 - d)
+    const q: Vec2 = [p[0] + (dx / d) * more, p[1] + (dy / d) * more]
+    return clear(q, p) ? q : undefined
+  }
   const dist = (a: Vec2, c: Vec2) => Math.hypot(c[0] - a[0], c[1] - a[1])
   const routeLength = (route: readonly Vec2[]) =>
     route.reduce((sum, p, i) => (i === 0 ? 0 : sum + dist(route[i - 1]!, p)), 0)
   /**
    * DF1030: the lowest return from `from` to `to` over ground fed moves cleared: up its own leg,
    * across, down the leg of `to`'s pass, each a straight rapid, `TRAVEL_MARGIN` over the deepest
-   * cut it needs. None that saves more Z than it adds in XY: the retract height, as before.
+   * cut it needs. None that saves more Z than it adds in XY: `lift` (`liftOver`).
    */
   const lowReturn = (
     from: Vec3,
     to: Vec2,
     toLeg: readonly Vec2[][],
+    lift: number,
   ): { readonly h: number; readonly via: readonly Vec2[] } | undefined => {
     const at: Vec2 = [from[0], from[1]]
     const straight = dist(at, to)
     for (const zc of cleared.floors()) {
-      const h = zc + TRAVEL_MARGIN
+      const h = Math.max(zc + TRAVEL_MARGIN, lowest)
       if (h >= lift - 1e-9) break
       if (h < from[2] - 1e-9) continue
       const routes: { readonly via: Vec2[]; readonly len: number }[] = []
@@ -957,52 +1077,141 @@ export function generateSidePasses(
     return undefined
   }
 
-  const emit = (run: Run, z: number): void => {
-    const start = run.at[0]!.p
-    const end = run.at.at(-1)!.p
+  /**
+   * DF1151: the way from the end of the pass just cut to where the tool goes down for the next,
+   * `LINK_LIFT` over the level it is on: back along a lane of that level, the pass before first
+   * (one load clear of the fresh wall), and across in front of the stock. The same proof as a low
+   * return's, at the level itself; no farther than lifting is worth.
+   */
+  const stayDown = (pos: Vec3, to: Vec2): readonly Vec2[] | undefined => {
+    if (lanesAt !== pos[2] || lanes.length === 0) return undefined
+    const here: Vec2 = [pos[0], pos[1]]
+    const most = dist(here, to) + 2 * (liftOver(here, to) - pos[2])
+    // the pass before, the one that starts nearest to the next, the one just cut
+    const near = lanes.reduce((a, l) =>
+      dist(l.back.at(-1)!, to) < dist(a.back.at(-1)!, to) ? l : a,
+    )
+    for (const lane of new Set([lanes.at(-2) ?? near, near, lanes.at(-1)!])) {
+      const route = [here, ...lane.back, to].filter(
+        (p, i, all) => i === 0 || dist(p, all[i - 1]!) > 1e-6,
+      )
+      if (route.length < 2 || routeLength(route) > most) continue
+      if (cleared.may(route, pos[2]) && cleared.proves(route, pos[2])) return route.slice(1)
+    }
+    return undefined
+  }
+  // back over cut ground: as fast as the axes go
+  const backFeed = Math.max(linkFeed, cutting.adaptive?.maxFeed ?? 0)
+  /**
+   * Goes to the start of the next pass without a lift where that is proven: where the fed way at
+   * its level begins, else undefined.
+   */
+  const stayed = (start: Vec2, z: number, beside: Vec2 | undefined): Vec2 | undefined => {
+    if (at === undefined || z > at[2] + 1e-9) return undefined
+    const level = at[2]
+    const same = z > level - 1e-9
+    // in front of the stock only where the tool has been: the nearest such place to the start.
+    // In a trusted setup the start itself, or for the next level where a rapid may go down
+    const spot =
+      beside !== undefined
+        ? same
+          ? start
+          : beside
+        : been
+            .filter((p) => p[2] === level && dist([p[0], p[1]], start) <= most + 1e-9)
+            .map((p): Vec2 => [p[0], p[1]])
+            .filter((p) => clear(p, start))
+            .reduce<Vec2 | undefined>(
+              (a, p) => (a === undefined || dist(p, start) < dist(a, start) - 1e-9 ? p : a),
+              undefined,
+            )
+    if (spot === undefined) return undefined
+    const route = stayDown(at, spot)
+    if (route === undefined) return undefined
+    const h = level + LINK_LIFT
+    const last = route.length - 1
+    route.forEach((p, i) => {
+      // (the start of a trusted setup's next pass: down on the way there, in front of the stock)
+      const down = i === last && i > 0 && same && beside !== undefined
+      b.line([p[0], p[1], down ? z : h], i === 0 ? linkFeed : backFeed, 'link')
+    })
+    if (!same && beside !== undefined)
+      b.rapid([spot[0], spot[1], Math.min(h, Math.max(z, lowest))], 'approach')
+    b.line([spot[0], spot[1], z], cutting.plungeRate, 'plunge')
+    b.line([start[0], start[1], z], linkFeed, 'link')
+    return spot
+  }
+
+  /** Goes to the start of the next pass by a return; where the fed way at its level begins. */
+  const lifted = (start: Vec2, z: number, beside: Vec2 | undefined): Vec2 => {
     // down where the quickest fed way to the start begins: at it, or where the tool has been,
     // at most `linkMost` away: the way over sweeps no more than the plunge at the start would,
     // but a sliver. A longer way in front of the part would cross room nobody said was free (no
     // clamp modelled is not no clamp), so the tool comes down at the start instead
     let down: { readonly p: Vec2; readonly from: number } = { p: start, from: airTo }
     let least = (airTo - z) / cutting.plungeRate
-    for (const [x, y, from] of been) {
-      const way = Math.hypot(x - start[0], y - start[1])
-      const time = (from - z) / cutting.plungeRate + way / linkFeed
-      if (way > most + 1e-9 || time >= least || !clear([x, y], start)) continue
-      least = time
-      down = { p: [x, y], from }
-    }
+    if (beside !== undefined) down = { p: beside, from: airTo }
+    else
+      for (const [x, y, from] of been) {
+        const way = Math.hypot(x - start[0], y - start[1])
+        const time = (from - z) / cutting.plungeRate + way / linkFeed
+        if (way > most + 1e-9 || time >= least || !clear([x, y], start)) continue
+        least = time
+        down = { p: [x, y], from }
+      }
     const [x, y] = down.p
-    const pos = b.position
-    let top = lift
+    const pos = at
+    let top = heights.clearanceHeight
     if (pos === undefined) b.rapid([x, y, heights.clearanceHeight], 'traverse')
     else {
-      const k = been.findIndex((p) => p[0] === x && p[1] === y && p[2] === down.from)
-      const low = lowReturn(pos, down.p, k < 0 ? [] : legs[k]!)
+      // (from beside the stock over a start of the levels above, along its leg)
+      const k =
+        beside === undefined
+          ? been.findIndex((p) => p[0] === x && p[1] === y && p[2] === down.from)
+          : been.findIndex((p) => dist([p[0], p[1]], start) < 1e-6)
+      const lift = liftOver([pos[0], pos[1]], down.p)
+      const leg = k < 0 ? [] : legs[k]!
+      const low = lowReturn(pos, down.p, beside === undefined ? leg : [[start], ...leg], lift)
       top = low?.h ?? lift
       b.rapid([pos[0], pos[1], top], 'retract')
       for (const v of low?.via ?? []) b.rapid([v[0], v[1], top], 'traverse')
       b.rapid([x, y, top], 'traverse')
     }
-    const fresh = down.p === start
-    b.rapid([x, y, Math.min(top, fresh ? airTo : down.from + LAST_FED)], 'approach')
-    // to where the tool has been it goes through air
-    if (!fresh && down.from < top) b.line([x, y, down.from], linkFeed, 'leadIn')
+    if (beside !== undefined) b.rapid([x, y, Math.min(top, Math.max(z, lowest))], 'approach')
+    else {
+      const fresh = down.p === start
+      b.rapid([x, y, Math.min(top, fresh ? airTo : down.from + LAST_FED)], 'approach')
+      // to where the tool has been it goes through air
+      if (!fresh && down.from < top) b.line([x, y, down.from], linkFeed, 'leadIn')
+    }
     b.line([x, y, z], cutting.plungeRate, 'plunge')
     b.line([start[0], start[1], z], linkFeed, 'link')
-    const linked = Math.hypot(start[0] - x, start[1] - y) > 1e-9
+    return down.p
+  }
+
+  const emit = (run: Run, z: number): void => {
+    const start = run.at[0]!.p
+    const end = run.at.at(-1)!.p
+    const beside = besideOf(start)
+    const from = stayed(start, z, beside) ?? lifted(start, z, beside)
     cleared.add(
-      [...(linked ? [{ kind: 'line' as const, from: down.p, to: start }] : []), ...run.segs],
+      [
+        ...(dist(from, start) > 1e-9 ? [{ kind: 'line' as const, from, to: start }] : []),
+        ...run.segs,
+      ],
       z,
     )
+    at = [end[0], end[1], z]
+    if (lanesAt !== z) lanes = []
+    lanesAt = z
+    lanes.push({ back: [...run.segs].reverse().flatMap((sg) => chords(sg, true, !climb)) })
     been.push([start[0], start[1], z], [end[0], end[1], z])
     legs.push(
-      run.segs.slice(0, LEG_POINTS).map((sg) => chords(sg, false)),
+      run.segs.slice(0, LEG_POINTS).map((sg) => chords(sg, false, !climb)),
       run.segs
         .slice(-LEG_POINTS)
         .reverse()
-        .map((sg) => chords(sg, true)),
+        .map((sg) => chords(sg, true, !climb)),
     )
     lastLeg = legs.at(-1)!
     // pieces of one feed factor (2: air), each sample's the largest engagement next to it
@@ -1189,5 +1398,13 @@ export function generateSidePasses(
   if (cleared.trap !== undefined) return Err(cleared.trap)
   const end = b.position
   if (end !== undefined) b.rapid([end[0], end[1], heights.clearanceHeight], 'retract')
-  return Ok({ toolpath: toolpath(input, b.build()), levels: reports })
+  const passes = b.build()
+  return Ok({
+    toolpath: toolpath(input, passes),
+    levels: reports,
+    ...(at === undefined
+      ? {}
+      : { track: { blocked: blockedKey, at, cleared, been, legs, lastLeg, lanes } }),
+    ...(on !== undefined && passes.length > 0 ? { joined: true as const } : {}),
+  })
 }

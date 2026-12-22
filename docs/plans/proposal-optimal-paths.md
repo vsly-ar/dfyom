@@ -1,0 +1,251 @@
+# Proposal: near-optimal toolpaths, slope roughing first
+
+Status: draft (2026-12-22; OP2 and OP1 built, OQ1 to be confirmed by the user) · Request: user TG #1164 (hardening [DF1150–DF1156](hardening.md#intake-user-feedback-goes-here)) · Stage: 2a ([next.md](next.md#stages)) · Builds on: [proposal-side-entry.md](proposal-side-entry.md) (side passes, low returns), [sloped-floor.md](../modes/sloped-floor.md), [feeds-speeds.md](../architecture/feeds-speeds.md) (F14, load), [safe-links.md](../modes/safe-links.md), the [optimisation engine vision](../architecture/proposal-stock-model.md#5-optimisation-engine-vision) · Terms: [glossary.md](../glossary.md)
+
+The user: we know the stock at any point, the tool, holder, spindle and workholding, so the app can plan close to the best path; this is the project's main selling point.
+
+**In short.** For the measured slope the best plan is the user's first one: whole layers from the top, entered from the open low side, staying down. What was missing is the choice of layer depth and width by time, counting the V-bit finish with the roughing. That choice at the machine's proven load takes the case from about 4.7 to 2.9 minutes (estimate); staying down at the level adds a few seconds. Starting at the bottom at full height is slower at equal cutting force, and overloads the tool 2.5 times where it is faster. An exhaustive search over a quick estimate finds the choice in under half a second; Bayesian optimisation is kept for the optional longer search, where each trial is a generated toolpath.
+
+## The measured case
+
+A 45° pocket floor 6.7 mm wide and 6.7 mm deep, 40 mm long, open at both ends, falling into a deeper pocket already cut. 6063, 1/4" single-flute (Ø 6.22, 20 mm flutes, 22 mm stickout), machine 3000/3000/800 mm/min and 150/150/100 mm/s², a clamp 18 mm high about 60 mm away.
+
+**Measured** on the exported programs of one pocket: a 0.1 mm height map of the stock as it really was, times by the app's planner model ([motion-time.ts](../../src/core/toolpath/motion-time.ts)).
+
+| Clearing                                       | Removed  | Cutting | Air at feed | Links and descents | Total  |
+| ---------------------------------------------- | -------- | ------- | ----------- | ------------------ | ------ |
+| As run: 0.348 mm stepdown, before DF1140       | 0.78 cm³ | 450 s   | 140 s       | 1435 s             | 2025 s |
+| The same with [DF1142](hardening.md) (in work) | 0.78 cm³ | 450 s   | 140 s       | 469 s              | 1059 s |
+| Automatic: 1.39 × 0.385 mm at 877 mm/min       | 0.65 cm³ | 94 s    | 29 s        | 214 s              | 337 s  |
+| **The same with DF1142: the baseline here**    | 0.65 cm³ | 94 s    | 29 s        | 100 s              | 223 s  |
+| The slope finish after it (V-bit, 12 rows)     | –        | 26 s    | –           | 30 s               | 56 s   |
+
+- **There was less metal than thought.** The first evaluation gave 2.8 cm³; it counted the neighbouring pocket, already cut, and the faced 0.4 mm as metal. The slope's whole prism is 0.9 cm³. The run removed 23 mm³/min on average.
+- **The floor for the time.** At the rate proven on this machine (1.90 × 0.56 mm at 761 mm/min, 809 mm³/min) 0.65 cm³ takes 48 s of pure cutting. The automatic values remove 58 % of that rate: an adaptive pass in metal starts at half load until a proven preset exists ([ACQ1](proposal-adaptive-clearing.md#load-slider-acq1)).
+- **The walls pass cost another 63 s** in the program that ran: one 31 mm straight at 29.7 mm/min along the slope's foot, where no wall stands. At the automatic stepdown it is already empty.
+- The real run took about 32 min, but with the feed override changed on the way, so it does not calibrate the model.
+
+## What exists, what is missing
+
+| Part                | Exists                                                                                                                                                                                                                                                | Missing                                                                                                              |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Slope levels        | [`slopeRoughRequest`](../../src/core/toolpath/requests/slope.ts): levels at the calculator's stepdown, top down                                                                                                                                       | A stepdown chosen by time, with the finish counted; another order                                                    |
+| Side passes         | [`side-passes.ts`](../../src/core/toolpath/side-passes.ts): bounded load, one way, from the open side; [`slope-beside.ts`](../../src/core/toolpath/requests/slope-beside.ts): into an earlier cut                                                     | A pair of depth and width other than the calculator's one; both ways                                                 |
+| Links               | Low returns, proven 1 mm over the ground ([DF1030](proposal-side-entry.md#low-returns-df1030)), round corners and away from clamps (DF1142, in work); adaptive's stay-down links ([`region-adaptive.ts`](../../src/core/toolpath/region-adaptive.ts)) | Side passes that stay at the level; levels joined without a lift (DF1144, filed with DF1142); low slope finish links |
+| Stock state         | The truth before an operation ([stock-model.md](../architecture/stock-model.md)), [`slope-truth.ts`](../../src/core/toolpath/slope-truth.ts), [`adaptive-seed.ts`](../../src/core/stock/adaptive-seed.ts)                                             | Nothing for this stage                                                                                               |
+| Holder, workholding | [`holder-stock.ts`](../../src/core/plan/holder-stock.ts), [`clearance.ts`](../../src/core/stock/clearance.ts), [`workholding/check.ts`](../../src/core/plan/workholding/check.ts): checks on finished toolpaths                                       | Used while choosing: the reach as a limit, a refused candidate replaced by the next                                  |
+| Cutting values      | [`suggest.ts`](../../src/core/feeds-speeds/suggest.ts) `adaptiveMill`: one pair at equal mean force (F14), long-stickout derate                                                                                                                       | The whole equal-force curve as choices; a limit on the peak force per tooth                                          |
+| Time                | `PlannerTimer`: acceleration, junctions, look-ahead, serial link                                                                                                                                                                                      | One cost over roughing, walls, finish, links and tool changes                                                        |
+| Choosing by time    | Single cases: side passes or adaptive ([DF1065](proposal-side-entry.md#wide-open-pockets-df1065)), a bigger roughing tool ([rough-suggestion.md](../modes/rough-suggestion.md))                                                                       | One chooser for all of them                                                                                          |
+
+## Roughing a slope: the candidates
+
+Common to all: levels end at the slope plus its leave (as [today](../modes/sloped-floor.md#roughing-stepped-levels)); the entry is sideways from air or an earlier cut where a side is open, else helix or ramp as now; climb; the feed is the slot's × chip thinning at the pass's width; workholding, tabs and frames as now.
+
+### A. Layers from the top (the user's offset order; recommended default)
+
+1. Split the depth into `n` **equal** levels; `a_p = depth / n`.
+2. Each level is cleared whole, from its open side towards the slope, in passes at most `a_e` wide, evenly spread. Then the next level.
+3. `a_e` and `a_p` are any pair within the [limits](#hard-limits), not only the calculator's one. F14 gives the deepest `a_p` for an `a_e` of up to 0.5 D; wider than that, offset rings as today.
+4. No level without a way in from the side is cut by side passes; it falls back as now.
+
+### B. From the deepest layer up, at full height (the user's adaptive order)
+
+1. Reach = min(flute length − 0.5 mm, the depth at which the holder or a wider shank would meet stock or workholding).
+2. Block 1 goes down to the reach, or the slope's lowest point + leave. It is cut from its open side to the slope in passes of full height, as wide as the force allows **at that height**.
+3. Move up one step `s`; the region now reaches farther uphill. Repeat to the top.
+4. Then the next block, one reach deeper.
+5. Offered only when the low side is open to the block's full depth (a closed one needs a helix at full depth), and never where [side entry forbids it](proposal-side-entry.md#stepping-up-the-slope).
+
+### C. Bulk first, then the steps (the user's alternative)
+
+1. Layers as A at a large `a_p`, while a strip is at least one `a_e` wide.
+2. Then on each step, from the bottom up, `m − 1` smaller levels, so that the finish meets steps of `a_p / m`. This is SE-f of side entry, chosen by the same cost.
+
+### Which one is best here
+
+**Estimates** from a throwaway model of the slope's section: straight passes, the app's planner timer, links staying at the level. It gives 177 s where the exported program takes 223 s and 283 s where it takes 337 s, so real programs should take 1.2–1.26 × these. "Force" is the mean force against the proven values.
+
+| Roughing, load as proven                     | Passes | Force | Roughing | + V-bit finish | Sum       |
+| -------------------------------------------- | ------ | ----- | -------- | -------------- | --------- |
+| A, the calculator's pair: 1.90 × 0.56 mm     | 16     | 0.94  | 88 s     | 70 s           | 158 s     |
+| **A, best pair: 1.07 × 1.43 mm, 518 mm/min** | 13     | 0.98  | 95 s     | 42 s           | **137 s** |
+| C, best: 2.14 × 0.44 mm, each step halved    | 21     | ≤ 1   | 105 s    | 42 s           | 147 s     |
+| B, equal force, steps of 1.6 mm              | 28     | 0.97  | 113 s    | 56 s           | 169 s     |
+| B, 0.56 mm wide at full height               | 9      | 2.4   | 52 s     | 56 s           | 108 s     |
+
+- **Why B loses.** At equal mean force the removal rate is the same at any depth, but the deep pass must be so narrow (0.13 mm at 4.8 mm) that there are twice as many, each with its return. Even then the peak force per tooth is 2.2 × the proven one, since one flute hits along the whole height. Kept wide, it is 2.4–2.7 × over in mean force. This agrees with the [earlier measurement](proposal-side-entry.md#stepping-up-the-slope) on another slope.
+- **When B wins:** the whole height fits in the rated stepdown at a useful width (shallow slopes), or a real cut proves deeper values. It stays a candidate, so it is then taken by itself.
+- **Why wide and shallow wins.** The best pair has fewer passes, lower peak force per tooth (0.56 ×), and leaves 1.07 mm steps, which the V-bit takes in 3 layers instead of 5. It meets the material at 57° instead of 35°, untested on this machine ([OQ1](#questions-for-the-user)).
+- **A wider slope** (15 mm, same model): A 596 s, C 637 s. A again.
+
+### The walls pass
+
+- **Left out** on every edge of a level that is the slope's own step, or that opens into air or an earlier cut. The slope finish takes the allowance left there; its layers already [measure what stands](../modes/sloped-floor.md#taking-the-steps-df904).
+- **Kept** along the pocket's vertical walls: the V-bit stays its radius away from them and cannot finish them.
+- **Kept** on a slope without a slope finish pass, as the last cut on its steps.
+- A walls pass left with no run writes nothing, no section either.
+
+### What is left for the finish
+
+The leave (0.2 mm normal) plus steps of at most `a_p` (A) or `a_p / m` (C). The V-bit's layers per row are `⌈(step + leave / cos θ) / c⌉` with `c` its [layer depth](../modes/sloped-floor.md#taking-the-steps-df904), 0.5 mm here. Roughing and finish are therefore always timed together.
+
+## Links: when the tool must lift
+
+The rule: **no lift while the next start can be reached over ground this operation has cut.**
+
+| Situation                            | Link                                                                                                                                                                |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Next pass of the same level, one way | Back along the lane of the pass **before** (one width clear of the fresh wall), 0.2 mm up (`LINK_LIFT`), fed at the X/Y maximum. A level's first pass: its own lane |
+| Next level down                      | The same way back, then straight down beside the cut at the plunge feed, one stepdown only                                                                          |
+| Next level up (B, C)                 | Up in the lane, then as the first row                                                                                                                               |
+| Both ways                            | No return: step over in the air and cut back                                                                                                                        |
+| Slope finish rows                    | One way stays ([DF982](../modes/sloped-floor.md#one-way-climb-df982)); back over the row's own lane, 1 mm up instead of the retract height                          |
+| The proof fails                      | As now: [1 mm over the ground](proposal-side-entry.md#low-returns-df1030), else the retract height, else the clearance height near workholding                      |
+
+**Unknown clamps stay respected.** Outside the stock the tool goes only where a fed move of this operation has been ([rule](../modes/safe-links.md#clamps)). A pass's own lane, with its run-out, is such ground, so the rule costs no lift inside a level. A new level's column is new ground below the last depth: fed, never rapid.
+
+**Where "no retracts" cannot hold:**
+
+- between places separated by standing metal: two pockets, islands, tabs, a wall between two pieces of a level;
+- a closed region: one way in from the top per region, then it stays down;
+- where a through cut freed a piece that may have moved;
+- where the way round in cleared ground is longer than lifting (chosen by time);
+- at the start, the end, a tool change and any pause.
+
+One-way cutting also keeps its **return**, down or not: about 1.3 s for a 47 mm lane here, set by the machine's 3000 mm/min. Only fewer passes or cutting both ways removes it.
+
+### Both ways
+
+Full-width conventional returns would cut the best pair's roughing from 93 to 79 s; returns at half width, adaptive's own rule ([ACQ12](proposal-adaptive-clearing.md#questions-for-the-user)), only to 90 s (estimates). Conventional cutting pushes a light router's tool about in aluminium. So: a candidate only after the test cut of [DF1044](hardening.md#intake-user-feedback-goes-here).
+
+## Cost and limits
+
+### Cost: seconds, nothing else
+
+`T = planner time of roughing + walls + slope finish, links included + 60 s per extra tool change` (`TOOL_CHANGE_SECONDS`). Acceleration, junctions and the serial link come from `PlannerTimer` with the machine's own values. Equal within 1 %: fewer lifts, then lower peak force, then the calculator's own pair. No weights to tune, and a safety limit is never traded for time.
+
+### Hard limits
+
+A candidate that breaks one is dropped, whatever its time. Cheap tests first:
+
+| Limit                                                                                 | Source                                                                                                                | Tested               |
+| ------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | -------------------- |
+| Mean force `a_e · a_p · fz` ≤ the rating at the pass's load; power                    | F14, F7                                                                                                               | Before generating    |
+| **New:** peak force per tooth `a_p · h_max` ≤ the rating's, × the long-stickout share | the proven or calculated pair; [stickout derate](../architecture/feeds-speeds.md#long-stickout-hardening-df877-df884) | Before generating    |
+| Chip not under the rubbing limit; feed ≤ machine and tool                             | calculator                                                                                                            | Before generating    |
+| `a_p` and the wall beside the tool ≤ flute length − 0.5 mm; holder and shank reach    | tool, holder                                                                                                          | Before, and on moves |
+| Engagement ≤ the pass's own limit along the whole path                                | side passes, adaptive                                                                                                 | While generating     |
+| No gouge, no rapid in or beside material, nothing left standing                       | material check                                                                                                        | On the toolpath      |
+| Holder and spindle against stock and workholding                                      | [tool-holder.md](../modes/tool-holder.md)                                                                             | On the toolpath      |
+
+**Rigidity.** The app knows no stiffness of the machine, and a deflection model stays [out of scope](proposal-adaptive-clearing.md). A proven pair is the measurement that counts: with a preset of provenance `proven` for the tool, material and machine, its forces are the rating; without one the rigidity preset and the load slider are, as now. The search moves along the rating, never over it.
+
+## The search
+
+**What is searched**
+
+| Choice                              | Values                                | From  |
+| ----------------------------------- | ------------------------------------- | ----- |
+| Order                               | A, B, C                               | OP4   |
+| `a_e`                               | 0.03–0.5 D in 0.01 D                  | OP1   |
+| Levels `n`, split `m`               | every count the limits allow; `m` 1–4 | OP1/4 |
+| Links                               | the shortest proven one, no search    | OP2   |
+| Entry side, direction of the passes | each open side                        | OP5   |
+| Order of the pieces                 | nearest first, then 2-opt             | OP5   |
+| Roughing tool                       | the tools the plan already allows     | OP6   |
+
+**Which method.** Tried on the case's two main choices (1347 allowed pairs, one within 3 % of the best; 30 runs each):
+
+| Method                     | Result                                                           | Good for                                                         | Weak at                                                                                             |
+| -------------------------- | ---------------------------------------------------------------- | ---------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| Enumeration on an estimate | The best, always, all 1347 in 0.4 s                              | Few choices, a quick estimate                                    | Trusts the estimate's ranking; grows with every added choice                                        |
+| Branch and bound           | Not tried                                                        | Many orders, with a tight lower bound (volume ÷ rate)            | Here links decide, and the bound ignores them                                                       |
+| Local search with restarts | After 60 trials still 56 % off (median)                          | Orders and entry sides (2-opt)                                   | Depth and width: whole pass counts make steps it gets stuck on                                      |
+| Random                     | After 60 trials 10 % off                                         | A yardstick                                                      | –                                                                                                   |
+| Bayesian optimisation      | **After 20 trials the best (median), 9 of 10 runs within 4.3 %** | Expensive trials: a generated and checked toolpath takes 0.6–6 s | Needless while an estimate takes 0.3 ms; orders and entry sides fit it badly; more code to maintain |
+
+**Recommended:**
+
+1. **Always on: enumerate on the estimate, generate the winner.** The estimate counts passes from each level's region (area, farthest distance from what stands), so it works for any outline. If the toolpath breaks a limit, the next one is taken, at most 3, then today's pair. It never gives a slower path than today's pair by the same estimate.
+2. **On request: the longer search.** It generates real toolpaths and times them. It starts with the estimate's best eight, then Bayesian optimisation proposes the next trials for depth, width and split, and 2-opt handles orders. It ships with that part only if it beats "the estimate's next best" on the reference parts at the same number of trials; the user's idea is sound, and this is where it can earn its place.
+
+**Behaviour**
+
+- **Deterministic.** Same input, same result: fixed order, ties by rule, the random seed from the input's hash. The budget counts **trials**, not seconds, since seconds depend on the computer.
+- **Budget.** The automatic choice at most 0.5 s per operation. The longer search 40 trials by default (about 0.5–4 min at 0.6–6 s each, estimate), shown with a time beforehand.
+- **Cancel.** `Steps` between trials ([workers.md](../architecture/workers.md#abort-and-pause)); the best so far can still be applied.
+- **Cache.** Trials go through the [toolpath cache](../architecture/workers.md#toolpath-cache) by input hash, under a trial plan's key as [roughing suggestions](../modes/rough-suggestion.md#generating-the-best-one) do.
+- **Entered values win.** A stepdown, stepover or order the user entered is fixed; only the rest is searched. [DF1143](hardening.md#intake-user-feedback-goes-here)'s hint uses the same estimate.
+- **Start and gain.** Automatic values say why in their (i): "Fastest of 1347 within the load". **Optimize** on an operation starts the longer search as a job with progress and Cancel. The result reads **2 min 54 s → 2 min 31 s** with **Apply** and the reasons (passes, lifts, load) behind (i). Apply stores the chosen values on the pass, one undo step, so later generations need no search.
+- **Agents:** an option on `plan.toolpath.generate`, no new tool.
+
+## Depth and width by time (OP1)
+
+Built 2026-12-22 (DF1150): `core/feeds-speeds/slope-time.ts` (estimate and search), `core/plan/passes/slope-pair.ts` (which slopes, and the finding), `pairedFeeds` in `core/plan/evaluate.ts`.
+
+- **Estimate.** Seconds of the side passes per level (cut, return, step over, plunge) plus the slope finish's rows in its step layers. The levels are counted as the generator counts them, over the opened region.
+- **Pairs tried.** Stepovers from the rated one to 0.5 D in 0.01 D; for each the deepest stepdown of equal mean force (F14), never deeper than the rated one, and up to 8 more levels. The feed follows chip thinning (F3), so depth, mean force and chip stay within the rating.
+- **Auto mode, no applied preset:** the fastest pair is used if the estimate says it saves at least 10 %, and if the calculator, rating it again, brings no new warning. An entered stepdown or stepover stays and only the other is chosen; with an entered feed rate nothing is chosen. The derivation gets a step `slopeTime`.
+- **Proven preset:** its pair stays. A faster pair of the same mean force is only offered, as the info finding `slopeFaster` with its estimated time, marked as not tested on this machine; the user enters it by hand ([OQ1](#questions-for-the-user)). Other presets stay without a note.
+- **Which slopes.** Only where side passes do all of the clearing: an axis-aligned rectangle that runs out of the stock at both ends and falls, all along, into a flat pocket cut before it and at least as deep, in a strip too narrow for adaptive; a plain flat end mill; no roughing pass, tile or tilted plane. Elsewhere the walls' rings take most of the time (OP3, DF1152) and pairs chosen by this estimate were up to 3 times slower when generated, so nothing is chosen there.
+
+**The measured pocket, generated** (clearing + slope finish, minutes; no rapid through metal, none below the stock bottom):
+
+| Pair                                                         | Advanced user on   | Off                |
+| ------------------------------------------------------------ | ------------------ | ------------------ |
+| Calculator's, 1.45 × 0.39 mm at 877 mm/min (auto, no preset) | 2.53 + 0.76 = 3.29 | 2.76 + 0.84 = 3.60 |
+| Proven, 1.90 × 0.56 mm at 761                                | 1.67 + 0.76 = 2.43 | 1.81 + 0.84 = 2.65 |
+| Offered beside it, 1.22 × 1.18 mm at 555                     | 1.56 + 0.75 = 2.31 | 1.86 + 0.84 = 2.70 |
+| 1.07 × 1.43 mm at 518 (this proposal's best before OP2)      | 1.98 + 0.58 = 2.56 | –                  |
+
+The gain is the proven load, not the choice: since [OP2](proposal-side-entry.md#staying-down-df1151) a pass costs little beside its cut, so in auto mode no pair saves 10 % here and the calculator's stays. The offered pair was generated at a plunge of 106 mm/min, the preset's row at 152; at 106 the proven pair takes 2.71 minutes with the setting off, so there the offer saves nothing.
+
+**How good the estimate is.** On the measured pocket generated ÷ estimated is 0.94–1.05 (eight pairs). The target of 15 % is **missed** on the test slopes (4–9 mm wide, 20–60°, aluminium and hardwood): 1.06–1.58 in aluminium and 0.32–1.72 in hardwood, mostly because the finish's step layers depend on the steps' real shape. On the 14 of them that were generated no pair used was slower than the calculator's, but in hardwood the pairs promised to save 46–74 % and saved 3–30 %. That is a sample, not a proof. The finding's seconds are such estimates too, and do not know the **Advanced user** setting. Left: DF1159.
+
+## Patents
+
+No legal conclusions here; the owner decides, as in [TQ1](proposal-trochoidal-slots.md#questions-for-the-user).
+
+| Part                                                             | Mark                                                                                                                                                          |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A, C, the links, the cost and the search over them (OP1–OP3)     | Straight and constant-distance passes that exist today; no new kind of path                                                                                   |
+| B and any candidate that holds the engagement constant (OP4–OP6) | **Touches constant-engagement milling:** uses the adaptive and side pass generators as they are; a new kind of engagement-controlled path waits for the owner |
+| Trochoidal passes                                                | **Parked** under TQ1; not a candidate of this search                                                                                                          |
+
+## Stages
+
+Case times are roughing + finish of one pocket. **Estimates:** the model × 1.26 for roughing, the finish by its measured time per row. Start: 223 + 56 = **279 s** with DF1142.
+
+| Slice | Row    | Content                                                                                                                                                    | Tests                                                                                                                                                                       | The case                                            |
+| ----- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| OP1   | DF1150 | The cost, the limits before generating, and the pair (`a_e`, `n`) by enumeration for side-passed slopes with their finish; a proven preset sets the rating | Estimate against generated time within 15 % after a fixed factor on three slopes; the choice never slower than today's; forces ≤ the rating (property); entered values kept | **172 s** at the proven load; 260 s at today's load |
+| OP2   | DF1151 | **Done 2026-12-22** ([notes](proposal-side-entry.md#staying-down-df1151)). Links at the level, levels joined, low slope finish links                       | Lifts per piece = 1 in and out; links cut nothing (height map); unknown clamp: nothing outside swept ground; a clamp in the way still lifts                                 | 155 s                                               |
+| OP3   | DF1152 | The walls pass only on vertical walls                                                                                                                      | No walls section on the case; a closed slope keeps its three walls; the surface after the finish within the scallop                                                         | 155 s (63 s less for the program that ran)          |
+| OP4   | DF1153 | Orders B and C as candidates                                                                                                                               | A shallow slope takes B, the case A; reach and holder limits; B refused with a closed low side                                                                              | 155 s (C or B not better here)                      |
+| OP5   | DF1154 | The same chooser for flat pockets, facings and rests: pair, entry side, order of pieces; DF1065's choice moves into it                                     | Reference parts: none slower, oracles clean                                                                                                                                 | not concerned                                       |
+| OP6   | DF1155 | The longer search with **Optimize**                                                                                                                        | Same result twice; cancel keeps the best; better than the shortlist at equal trials, else shipped without Bayesian optimisation                                             | up to 5 % (a guess)                                 |
+| OP7   | DF1156 | Both ways for side passes, after DF1044                                                                                                                    | Conventional width ≤ the proven one; no link between passes                                                                                                                 | about 150 s at half width, 135 s at full            |
+
+From 34 min for the roughing that ran to about 2 min for the roughing after OP2: some 17 times faster, not 100. The limit is the proven removal rate (48 s of cutting) and the machine's 3000 mm/min on the way back.
+
+**Now, without any code:** the proven pair entered on the pass (1.90 mm, 0.56 mm, 761 mm/min) gives about 192 s once DF1142 is in (estimate).
+
+## Questions for the user
+
+| #   | Question                                                                                            | Options                                                                                                                                               | Recommended                                                        |
+| --- | --------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| OQ1 | May the app move from the cut you proved (1.90 × 0.56 mm) to another pair with the same mean force? | (a) yes, with a lower or equal peak force per tooth, here 1.07 × 1.43 mm at 518 mm/min; (b) only the proven pair itself; (c) (a) after one test slope | (c): one slope, listen for chatter; then (a)                       |
+| OQ2 | Is 1.90 × 0.56 mm the rating for this tool and 6063 from now on, instead of the half-load start?    | (a) yes, saved as a proven preset; (b) stay at half load until the test cut                                                                           | (a): it is the largest single gain, and it was cut on this machine |
+| OQ3 | Full-height step-up when it is over the rating (52 s instead of 95 s of roughing, 2.4 × the force)? | (a) never by itself; (b) offered with a warning                                                                                                       | (a); a harder test cut raises the rating for every order at once   |
+| OQ4 | Order of work: OP1–OP3 before the rest of stage 2?                                                  | (a) yes; (b) after it                                                                                                                                 | (a)                                                                |
+
+**OQ2 answered 2026-12-22: (a), yes.** 1.90 × 0.56 mm at 761 mm/min and 15600 rpm is the proven load of a single-flute end mill of about 6 mm in this aluminium. DFYOM writes nothing to the library for it; the preset is the user's to save. OQ1 (another pair of the same mean force) is not covered by that answer.
+
+**OQ1 decided provisionally 2026-12-22** (by the coordinating agent, to be confirmed by the user after a test cut): on a proven preset the app keeps the proven pair and never takes a wider stepover by itself; a faster pair is only offered, with its time and marked as not tested. Without a proven preset it chooses freely within the calculated rating.
+
+## Not checked
+
+- Real cutting at the best pair, and the real force: F14 is a mean-force rule, not a measurement.
+- The estimate on curved or closed slopes: OP1 leaves them out ([§ Depth and width by time](#depth-and-width-by-time-op1)).
+- Finish quality: fewer V-bit layers over lower steps should not change it; the finishing row is the same.

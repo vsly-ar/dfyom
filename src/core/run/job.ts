@@ -402,7 +402,7 @@ async function resumeAt(
   if (at.programHash !== undefined && at.programHash !== hash) {
     const message =
       o.kind === 'plan'
-        ? 'the plan changed since the run: resume from an operation instead'
+        ? 'the plan or the app’s Advanced user setting changed since the run: resume from an operation instead'
         : 'the file changed since the run'
     return fail('input.malformed', message, {
       where,
@@ -1441,9 +1441,16 @@ async function checkAndStart(
   if (fromLine !== undefined) {
     const envelope = envelopeFor(m, where)
     if (envelope.isErr()) return envelope
+    // DF1157: a line without the hash of its program is the stopped run's, which the same plan no
+    // longer gives after a switch of the app's mode (or a new version)
+    const last = m.status().operationRecord
+    const lines =
+      last?.key === recordKey({ plan: { planId, setupId }, planHash })
+        ? last?.programHash
+        : undefined
     const r = await resumeAt(
       program,
-      { ...run.at, fromLine },
+      { ...run.at, fromLine, programHash: run.at.programHash ?? lines },
       {
         kind: 'plan',
         envelope: envelope.unwrap(),

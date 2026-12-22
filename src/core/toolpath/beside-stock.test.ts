@@ -5,7 +5,7 @@
 // Doc: docs/modes/safe-links.md#beside-the-stock-df987
 import { describe, expect, it } from 'vitest'
 import { expectOk } from '../../shared/testing/result'
-import { besideStock } from './beside-stock'
+import { besideStock, freeDescents } from './beside-stock'
 import { materialCheck, materialField } from './material-check'
 import type { FeedRole, Move, Pass, Toolpath, Vec3 } from './model'
 import { NO_CLASS_STATS } from './stats'
@@ -137,6 +137,29 @@ describe('the generators’ rule (DF987)', () => {
     expect(got[0]!.moves.slice(1)).toEqual([
       rapid([-3.3, 30, 5.5], 'approach'),
       { kind: 'line', to: [-3.3, 30, 4], feed: 120, role: 'approach' },
+    ])
+  })
+})
+
+describe('fed descents outside the stock in a trusted setup (DF1157)', () => {
+  const stock = { rect: { x0: 0, y0: 0, x1: 100, y1: 60 }, bottom: -10 }
+  const plunge = (x: number, z: number) =>
+    freeDescents(
+      toolpath([rapid([x, 30, 2], 'approach'), line([x, 30, z], 'plunge')]).passes,
+      D6,
+      stock,
+    )[0]!.moves.slice(1)
+
+  it('go at rapid 1 mm clear of the stock, nearer they stay fed', () => {
+    expect(plunge(-4, -3)).toEqual([rapid([-4, 30, -3], 'approach')])
+    expect(plunge(-3.9, -3)).toEqual([line([-3.9, 30, -3], 'plunge')])
+    expect(plunge(50, -3)).toEqual([line([50, 30, -3], 'plunge')])
+  })
+
+  it('and are fed from 0.5 mm over the bottom', () => {
+    expect(plunge(-4, -11)).toEqual([
+      rapid([-4, 30, -9.5], 'approach'),
+      line([-4, 30, -11], 'plunge'),
     ])
   })
 })

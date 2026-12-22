@@ -201,7 +201,7 @@ describe('a tilted setup reads the truth before it (SM-10h)', () => {
     const own = wide.inputs
       .filter((i) => i.setup.id === wide.setupDTO.id)
       .map((i) => ({ ...i, stickout: 5, inputHash: `${i.inputHash}:5`, generated: i.inputHash }))
-    const settings = linkSettings(wide.setupDTO, wide.plan.stock, wide.plan.machine)
+    const settings = linkSettings(wide.setupDTO, wide.plan.stock, wide.plan.machine, false)
     const short = cachedSetupLinks(
       own,
       own.map((i) => wide.t.toolpaths.get(i.generated)!),

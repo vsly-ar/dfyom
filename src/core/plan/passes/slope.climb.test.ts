@@ -87,6 +87,13 @@ describe('the slope finish cuts one way, in climb (DF982)', () => {
       })
       const roles = finish.tp.passes.flatMap((p) => p.moves).map((m) => ('role' in m ? m.role : ''))
       expect(roles).not.toContain('link')
+      // DF1151: level rows go back low over the row just cut (proven above: no rapid in material);
+      // rows up the fall go back at the retract height
+      const across = finish.tp.passes
+        .flatMap((p) => p.moves)
+        .flatMap((m) => (m.kind === 'rapid' && m.role === 'traverse' ? [m.to[2]] : []))
+      if (angle === '0°') expect(across.filter((z) => z < 0).length).toBeGreaterThan(cuts.length)
+      else expect(Math.min(...across)).toBeGreaterThan(0)
     },
     180_000,
   )

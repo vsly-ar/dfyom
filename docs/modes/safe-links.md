@@ -78,6 +78,31 @@ No workholding model exists yet ([workholding.md](workholding.md), draft, Q37–
 - **Header:** without `clampHeight` the DF59 line stays. With it, the line becomes `Keep clamps below Z <clampHeight> <unit>: links pass <margin> above them` (the clearance line for tool changes stays).
 - **With workholding (W1):** the obstacle prisms ([workholding.md § Obstacles](workholding.md#obstacles)) replace `clampHeight` as the floor outside the cleared footprint (over each item's keep-out zone its top + margin, elsewhere the field), and WH-C's hops become this pass ([workholding.md § Links and safe heights](workholding.md#links-and-safe-heights)). `clampHeight` stays as the fallback for a setup without items.
 
+## Nothing but the setup (DF1157)
+
+The user's decision (2026-12-22): what is not in the setup is air, except below the stock. With the app setting **Advanced user** on ([run.md § Advanced user](run.md#advanced-user-df143)) a setup is **trusted** (`trustSetup`): outside the stock and above its bottom the tool travels as if nothing stood there. With it off every program is what it was, byte for byte.
+
+**What changes in a trusted setup**
+
+- **Side passes** (`generateSidePasses`): they come down at rapid 1.05 mm clear of the stock's side (the [DF987](#beside-the-stock-df987) margin) and go to the pass's start at the link feed; returns may cross all room outside the stock, not only where a fed move has been ([proposal-side-entry.md § Low returns](../plans/proposal-side-entry.md#low-returns-df1030)).
+- **Every generator** (`freeDescents`, after `besideStock` in `request.ts`): a fed straight descent whose tool is at least 1 mm clear of the stock's sides goes at rapid. Entries nearer to the side (adaptive's and the rings' pads, facing rows) stay fed (DF1158).
+- **Links between operations:** an unknown clamp height counts as no clamps, not as clamps of any height; `plan.links.clampHeightUnknown` is not reported.
+- **Header:** in place of the DF59 clamp note, `Nothing may stand beside the stock:` / `rapids go down there` (with workholding items `Nothing but this workholding may stand beside the stock:`).
+
+**What does not change:** modelled workholding with its margin and the holder over it (within 50 mm of an item only ground the tool has been on is free, as before), known metal and the stock's sides, the export's refusals. No descent goes at rapid closer than 0.5 mm to the stock's bottom level, and none below it: the bed is there. The last 0.5 mm before metal is fed.
+
+**A stated clamp height above 0** (without workholding items) says that something unmodelled stands somewhere: that setup is not trusted. `0` says that nothing rises above the stock top and does not stop it. Its toolpaths are those of the setting off, under the same keys (`CLAMPS_STATED` on the input hash, which only the cache reads).
+
+**A tilted setup** is never trusted: beside its stock are the fixture and the stock's own higher end.
+
+**How the setting gets there.** `src/core` knows no settings. The project's `ToolpathCache` is made with a function `trustSetup: () => boolean`; the app host passes the setting, read at each call. The cache is the one port that generation, plan state, links and export already share, so none of them can disagree:
+
+- **Keys:** a trusted toolpath is kept under its own key (`inputHash` + the mode). Switching the setting makes every toolpath outdated, switching back finds the old ones. The input hash itself stays: it also tells which cuts a run has made ([DF691](run-operations.md#starting-past-an-unfinished-operation-hardening-df691)), and the mode changes no cut.
+- **One mode per job:** `pinned()` fixes the mode for a generation or an export; a switch meanwhile takes effect at the next one.
+- **Saved programs:** an export and a start always read the toolpaths of the mode now, never the other's; a start at a line is bound to the hash of the program its line numbers ([run-recovery.md](run-recovery.md)), so a run stopped in one mode cannot go on in the other by line, only from an operation, with the header of the new mode.
+- **Windows** re-read the plan when the setting changes.
+- **Agents (MCP) and the CLI attached to the running app** get the app's setting; they can neither read nor change it. The **CLI on its own** has no app settings: off.
+
 ## Link profile
 
 - **Corridor:** the cells under the tool's disc grown by the **radial margin** (1 mm, `LINK_RADIAL_MARGIN`) along the straight XY path from exit to entry, without the cells under the tool at either end (the tool stands at the exit, and the entry's column is the generator's own descent through air, so the radial margin applies only on the way).

@@ -480,7 +480,7 @@ const machined = new WeakMap<LoadedPlan, LoadedPlan>()
  * The plan as it is machined, from the stored one or any view of it: a roughing or decorative
  * pass's tool has operations only there, and every caller must get the same numbers.
  */
-function machinedPlan(plan: LoadedPlan): LoadedPlan {
+export function machinedPlan(plan: LoadedPlan): LoadedPlan {
   const from = wholePlan(plan)
   const known = machined.get(from)
   if (known !== undefined) return known

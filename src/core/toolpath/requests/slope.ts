@@ -50,6 +50,7 @@ import { toolProfile } from '../tool-profile'
 import type { GeneratorRequest } from '../request'
 import type { RegionPocketInput, SideClearing } from '../region-pocket'
 import { narrowForAdaptive } from '../side-clearing'
+import { HOLDER_REACH } from '../side-passes'
 import { cutting, milling, WHERE, type RequestContext } from './context'
 import { paramsOf, wallsOf } from './params'
 import { clearedBeside, finishBeside, flatFloors, type Beside } from './slope-beside'
@@ -678,6 +679,19 @@ export function slopeRequest(
     ...(s.scallop === undefined ? {} : { scallop: s.scallop }),
     ...(sides.length === 0 ? {} : { margin: s.margin ?? 0, marginSides: sides }),
   }
+  // DF1151: near workholding (the holder is wider than the tool) the ways between the rows keep to
+  // the retract height
+  const near =
+    keepOut === undefined
+      ? Ok<Region>({ pieces: [] })
+      : keepOutZones(
+          port,
+          keepOut.zones,
+          keepOut.margin,
+          Math.max(deepest, breakoutZ(ctx)),
+          ctx.wcs,
+        ).andThen((k) => (k.pieces.length === 0 ? Ok(k) : port.offset(k, -HOLDER_REACH)))
+  if (near.isErr()) return Err(near.unwrapErr())
   const runs: AppResult<SlopeRuns> =
     truth === undefined || area.unwrap().pieces.length === 0
       ? Ok({})
@@ -695,6 +709,7 @@ export function slopeRequest(
             ...(b === undefined ? {} : { bounds: b }),
             strategy,
           }),
+          near.unwrap(),
         )
   if (runs.isErr()) return Err(runs.unwrapErr())
   return cutting(pass.feeds, ['spindleSpeed', 'feedRate', 'plungeRate'], ctx.id).map(
@@ -756,6 +771,8 @@ function overTruth(
   slope: SlopeFloor,
   g: number,
   finish: ReturnType<typeof slopeRows>,
+  /** Where workholding is near (DF1151). */
+  near: Region,
 ): AppResult<SlopeRuns> {
   const profile = toolProfile(tool)
   const clear = clearTip(truth, profile)
@@ -768,13 +785,33 @@ function overTruth(
         clear(from[0], from[1]) + TRAVEL_MARGIN,
       ),
     }))
+  /** DF1151: what stands between the runs' starts, in the order they are cut (`SlopeRow.over`). */
+  let before: Vec2 | undefined
+  const linked = (rows: readonly SlopeRow[]): SlopeRow[] =>
+    rows.map((row) => {
+      const a = before
+      before = row.from
+      if (a === undefined) return row
+      const n = Math.ceil(
+        Math.hypot(row.from[0] - a[0], row.from[1] - a[1]) / truth.sample.cell + 1e-9,
+      )
+      let over = -Infinity
+      for (let k = 0; k <= n; k++) {
+        const u = n === 0 ? 0 : k / n
+        const p: Vec2 = [a[0] + (row.from[0] - a[0]) * u, a[1] + (row.from[1] - a[1]) * u]
+        if (near.pieces.length > 0 && port.contains(near, p)) return row
+        over = Math.max(over, clear(p[0], p[1]))
+      }
+      // sampled a cell apart: the margin covers what lies between
+      return { ...row, over: Math.max(over, slopeZ(slope, row.from)) + TRAVEL_MARGIN }
+    })
   const rows = entered(finish.rows, 0)
   const c = layerDepth(tool, g)
-  if (!(c > LEAST_LAYER)) return Ok({ rows })
+  if (!(c > LEAST_LAYER)) return Ok({ rows: linked(rows) })
   // nothing stands a bite over the plane: no need to measure the rows
   const over = materialIn(port, truth, region, (a, b) => slopeZ(slope, [a, b]) + c, 0)
   if (over.isErr()) return Err(over.unwrapErr())
-  if (over.unwrap().pieces.length === 0) return Ok({ rows })
+  if (over.unwrap().pieces.length === 0) return Ok({ rows: linked(rows) })
   const cut = cutTip(truth, profile)
   const measured = finish.rows.map((row) => {
     const length = Math.hypot(row.to[0] - row.from[0], row.to[1] - row.from[1])
@@ -792,7 +829,7 @@ function overTruth(
   const highest = measured.reduce((m, r) => r.stands.reduce((a, b) => Math.max(a, b), m), 0)
   const wanted = Math.ceil(highest / c - 1e-9) - 1
   const count = Math.min(wanted, Math.floor(cuttingHeight(tool) / c + 1e-9))
-  if (count <= 0) return Ok({ rows })
+  if (count <= 0) return Ok({ rows: linked(rows) })
   const bite = count < wanted ? c : highest / (count + 1)
   const layers = Array.from({ length: count }, (_, k): SlopeLayer => {
     const lift = (count - k) * bite
@@ -810,7 +847,9 @@ function overTruth(
     })
     return { lift, rows: entered(runs, lift) }
   })
-  return Ok({ rows, layers })
+  // in cutting order: the layers, then the finishing rows
+  const steps = layers.map((l): SlopeLayer => ({ ...l, rows: linked(l.rows) }))
+  return Ok({ rows: linked(rows), layers: steps })
 }
 
 /**

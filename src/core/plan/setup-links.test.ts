@@ -2,6 +2,7 @@
 // Safe links in the plan (hardening DF64, L2): plan.setup.update { retraction, clampHeight }, the
 // links summary and findings of plan.warning.list, DF59's clamp warning and the export with
 // minimum retraction. Doc: docs/modes/safe-links.md#agent-api-and-settings
+import { cutKeys } from './cut-keys'
 import { describe, expect, it } from 'vitest'
 import { Ok } from '../../shared/result'
 import { expectOk } from '../../shared/testing/result'
@@ -25,13 +26,13 @@ const ui = uiSource()
 const circle = (x: string, y: string) => ({ kind: 'circle', center: [x, y], diameter: '16' })
 
 /** A faced 100 × 60 × 20 block with two pockets on its floor, all with the 6 mm flat: one tool run. */
-async function onePlan(): Promise<{
+async function onePlan(trust: () => boolean = () => false): Promise<{
   s: PlanSetup
   planId: string
   setupId: string
   toolpaths: ToolpathCache
 }> {
-  const toolpaths = createToolpathCache()
+  const toolpaths = createToolpathCache(undefined, trust)
   const s = await planSetup({
     part: false,
     services: {
@@ -149,6 +150,47 @@ describe('plan.warning.list links', () => {
       atClearance: 2,
       savedSeconds: 0,
     })
+  })
+
+  it('DF1157: Advanced user outdates the toolpaths; then no link waits for a clamp height', async () => {
+    let on = false
+    const { s, planId, setupId, toolpaths } = await onePlan(() => on)
+    const generate = async () => {
+      const { jobId } = expectOk(await s.d.dispatch('plan.toolpath.generate', { planId }, ui))
+        .value as { jobId: string }
+      return expectOk(await s.d.job(jobId).unwrap().result) as {
+        operations: { status: string }[]
+      }
+    }
+    const text = async () =>
+      expectOk(
+        await exportPlan(s.d.doc, planId, {
+          workers: createInProcessWorkers({ region2d: () => Ok(region2d) }),
+          toolpaths,
+          region2d,
+        }),
+      ).text
+    const off = await text()
+    const keys = cutKeys(s.d.doc, planId, region2d)
+    on = true
+    expect(list(s, planId).links[0]!.links).toBeNull()
+    expect((await generate()).operations.every((o) => o.status === 'generated')).toBe(true)
+    const row = list(s, planId)
+    expect(row.links[0]!.links!.low).toBe(2)
+    expect(row.warnings.some((w) => w.code === 'plan.links.clampHeightUnknown')).toBe(false)
+    const trusted = await text()
+    expect(trusted).toContain('(Nothing may stand beside the stock:)')
+    expect(trusted).not.toContain('Keep clamps')
+    // what a run has cut does not depend on it
+    expect(cutKeys(s.d.doc, planId, region2d)).toEqual(keys)
+    // a stated clamp stands somewhere: as with the setting off
+    await s.run('plan.setup.update', { planId, setupId, clampHeight: '5' })
+    expect(cutKeys(s.d.doc, planId, region2d)).toEqual(keys)
+    expect((await generate()).operations.every((o) => o.status === 'cached')).toBe(true)
+    expect(await text()).toContain('Keep clamps')
+    await s.run('plan.setup.update', { planId, setupId, clampHeight: null })
+    on = false
+    expect(await text()).toBe(off)
   })
 
   it("DF59: warns when the clearance height doesn't clear the clamps by the retract height", async () => {

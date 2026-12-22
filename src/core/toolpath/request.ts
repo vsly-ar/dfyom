@@ -38,6 +38,7 @@ import { generatePocket } from './pocket'
 import { generateProfile } from './profile'
 import { generateRegionPocket, type RegionPocketInput } from './region-pocket'
 import { afterSide, generateSideClearing, type SideClearingResult } from './side-clearing'
+import type { SideTrack } from './side-passes'
 import { generateRegionProfile, type RegionProfileInput } from './region-profile'
 import {
   ChamferInputSchema,
@@ -55,7 +56,7 @@ import {
 import { toolpathStats } from './stats'
 import { engagementFeeds, type AxisRange, type PassRating } from './engagement-feed'
 import { toolpath } from './common'
-import { besideStock } from './beside-stock'
+import { besideStock, freeDescents } from './beside-stock'
 import { faceAxisOf, fromWcs, toWcs, turnToolpath, zeroZ, type SetupWcs } from './wcs'
 import { clipModeOf, clipRange, clipToolpath, TileClipSchema, type TileClip } from './tile-clip'
 import type { Unmachined } from './keep-out'
@@ -131,6 +132,17 @@ export type SingleRequest = (
    * WCS; the toolpath is clipped after the turn and shift. Absent = not tiled.
    */
   readonly tile?: TileClip
+}
+
+/** DF1157: the request of a trusted setup: every input of it says so. */
+export function trusting(request: GeneratorRequest): GeneratorRequest {
+  if (request.kind === 'group')
+    return { ...request, parts: request.parts.map((p) => trusting(p) as SingleRequest) }
+  const inputs = (request.inputs as readonly MillingInput[]).map((i) => ({
+    ...i,
+    trustSetup: true as const,
+  }))
+  return { ...request, inputs } as unknown as SingleRequest
 }
 
 const one = <S extends z.ZodType>(s: S) => z.array(s).length(1).readonly()
@@ -311,7 +323,8 @@ function generateOn(
 /**
  * DF987: no rapid descent within 1 mm sideways of the stock's side, whichever generator made it
  * (`besideStock`): those go down at the request's plunge feed (the lowest of its inputs'). `tp` is
- * in the setup's WCS; a tilted setup's stock has no upright sides here.
+ * in the setup's WCS; a tilted setup's stock has no upright sides here. DF1157: in a trusted setup
+ * the fed descents clear of the stock go at rapid (`freeDescents`).
  * Doc: docs/modes/safe-links.md#beside-the-stock-df987
  */
 function clearOfStock(request: GeneratorRequest, tp: Toolpath): Toolpath {
@@ -325,20 +338,23 @@ function clearOfStock(request: GeneratorRequest, tp: Toolpath): Toolpath {
   const corner = (p: Vec2): Vec2 => (wcs === undefined ? p : toWcs(p, wcs))
   const a = corner([0, 0])
   const b = corner([input.stock.length, input.stock.width])
-  const passes = besideStock(
+  const rect = {
+    x0: Math.min(a[0], b[0]),
+    y0: Math.min(a[1], b[1]),
+    x1: Math.max(a[0], b[0]),
+    y1: Math.max(a[1], b[1]),
+  }
+  const top = -zeroZ(wcs?.zero)
+  const beside = besideStock(
     tp.passes,
     input.tool,
-    {
-      rect: {
-        x0: Math.min(a[0], b[0]),
-        y0: Math.min(a[1], b[1]),
-        x1: Math.max(a[0], b[0]),
-        y1: Math.max(a[1], b[1]),
-      },
-      top: -zeroZ(wcs?.zero),
-    },
+    { rect, top },
     Math.min(...inputs.map((i) => i.cutting.plungeRate)),
   )
+  const passes =
+    input.trustSetup === true
+      ? freeDescents(beside, input.tool, { rect, bottom: top - input.stock.thickness })
+      : beside
   return passes === tp.passes
     ? tp
     : { ...tp, passes: [...passes], stats: toolpathStats(passes, input.maxFeedRate, input.planner) }
@@ -509,6 +525,15 @@ function faceRange(r: AxisRange, wcs: SetupWcs | undefined): AxisRange {
 /** DF165: a joined toolpath's input index per pass (facing with its floor, region pocket parts). */
 const OWNERS = new WeakMap<Toolpath, readonly number[]>()
 
+/** DF1151: a toolpath without the retract that ends it: the next one goes on from there. */
+function withoutRetract(tp: Toolpath): Toolpath {
+  const end = tp.passes.at(-1)!
+  return {
+    ...tp,
+    passes: [...tp.passes.slice(0, -1), { ...end, moves: end.moves.slice(0, -1) }],
+  }
+}
+
 /** `joinedParts`, remembering each pass's input (`OWNERS`). */
 function joinedOwned(
   parts: readonly { readonly tp: Toolpath; readonly input: number }[],
@@ -582,6 +607,8 @@ function generateFaceFrame(
         let keep: Region | undefined
         // SE-d: the clearing before cut its walls itself
         let walls = false
+        // DF1151: where the side passes before stopped, while nothing has moved since
+        let track: SideTrack | undefined
         for (const [i, input] of request.inputs.entries()) {
           // DF280 slice 2: an input over air only cuts nothing
           if (input.operation.air === true) continue
@@ -594,9 +621,17 @@ function generateFaceFrame(
           const made: AppResult<SideClearingResult> =
             input.operation.side === undefined
               ? generateRegionPocket(after.unwrap(), port, steps).map((tp) => ({ toolpaths: [tp] }))
-              : generateSideClearing(input, input.operation.side, port, steps)
+              : generateSideClearing(input, input.operation.side, port, steps, track)
           if (made.isErr()) return Err(made.unwrapErr())
-          for (const tp of made.unwrap().toolpaths) parts.push({ tp, input: i })
+          const { toolpaths, joined } = made.unwrap()
+          for (const tp of toolpaths) {
+            if (joined?.has(tp) === true) {
+              const last = parts.findLastIndex((p) => p.tp.passes.length > 0)
+              parts[last] = { ...parts[last]!, tp: withoutRetract(parts[last]!.tp) }
+            }
+            parts.push({ tp, input: i })
+          }
+          if (toolpaths.some((tp) => tp.passes.length > 0)) track = made.unwrap().track
           keep = made.unwrap().keep
           walls = made.unwrap().walls === true
         }
