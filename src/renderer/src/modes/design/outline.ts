@@ -11,6 +11,7 @@ import { shapeCentre } from '../../../../core/design/anchor'
 import {
   CENTRE_ANCHOR,
   isGeneralShape,
+  flatDepth,
   isInlinePath,
   type InlineLinePath,
   type Operation,
@@ -18,6 +19,8 @@ import {
   type Shape,
 } from '../../../../core/design/operation'
 import { chamferEdge, cutEdgeLoops } from '../../../../core/design/geometry-input'
+import { runOutDistance } from '../../../../core/design/slope-depth'
+import { hingeDistance } from '../../../../core/geometry/slope'
 import { stockSide } from '../../../../core/geometry/stock-edge'
 import { placeShape } from '../../../../core/design/placement'
 import { shapeChains } from '../../../../core/design/shape'
@@ -25,7 +28,7 @@ import { inlineBounds, inlineElement } from '../../../../core/design/line-inline
 import { resolveEngraving } from '../../../../core/design/engraving/resolve'
 import type { EngravingRecord } from '../../../../core/design/shape.dto'
 import type { Element, Loop, Region } from '../../../../core/geometry/2d/model'
-import { chamferDepth } from '../../../../core/geometry/model'
+import { chamferDepth, unapplyPlacement } from '../../../../core/geometry/model'
 import type { Region2dPort } from '../../../../core/geometry/2d/port'
 import type { SurfaceTable } from '../../../../core/design/surfaces'
 import {
@@ -643,6 +646,66 @@ export function facingRegionGuide(
 }
 
 /**
+ * DF1196: an outline (`operationOutline`, part frame) of a sloped floor that runs out in its
+ * surface, parted at the run-out line: `cut` where the slope cuts, `air` before it (drawn dashed).
+ * Undefined for any other operation.
+ * Doc: docs/modes/sloped-floor.md#implementation-nd-3
+ */
+export function runOutSides(
+  op: Operation,
+  stock: Stock,
+  table: SurfaceTable,
+  loops: readonly OutlineLoop[],
+): { cut: OutlineLoop[]; air: OutlineLoop[] } | undefined {
+  const distance = runOutDistance(op, table)
+  if (distance === undefined || (op.kind !== 'pocket' && op.kind !== 'facing')) return undefined
+  const { hinge } = table.planeTilt(op.slope!)!
+  const face = operationFace(op, stock, table)
+  const { dir } = hingeDistance(hinge, face.local)
+  const [u0, v0] = face.stockAt
+  const d = (p: Vec3) => {
+    const [u, v] = unapplyPlacement(face.frame, p)
+    return dir[0] * u + dir[1] * v
+  }
+  // the shallow end: the outline's nearest point to the hinge, on the stock
+  const edge = Math.min(
+    dir[0] * u0 + dir[1] * v0,
+    dir[0] * (u0 + face.local.length) + dir[1] * (v0 + face.local.width),
+  )
+  const at = Math.max(edge, Math.min(...loops.flat().map(d))) + distance
+  const cut: OutlineLoop[] = []
+  const air: OutlineLoop[] = []
+  for (const loop of loops) {
+    const pts = loop.open === true ? loop : [...loop, loop[0]!]
+    const inAir = (p: Vec3) => d(p) < at
+    // a loop that stays on one side is kept as it is
+    if (loop.every(inAir) || !loop.some(inAir)) {
+      ;(inAir(loop[0]!) ? air : cut).push(loop)
+      continue
+    }
+    const runs: { air: boolean; pts: Vec3[] }[] = [{ air: inAir(pts[0]!), pts: [pts[0]!] }]
+    for (let i = 1; i < pts.length; i++) {
+      const [a, b] = [pts[i - 1]!, pts[i]!]
+      const run = runs.at(-1)!
+      if (inAir(b) !== run.air) {
+        const t = (at - d(a)) / (d(b) - d(a))
+        const x = a.map((c, k) => c + t * (b[k]! - c)) as unknown as Vec3
+        run.pts.push(x)
+        runs.push({ air: !run.air, pts: [x, b] })
+      } else run.pts.push(b)
+    }
+    // a closed loop's last run goes on in its first
+    const last = runs.at(-1)!
+    if (loop.open !== true && runs.length > 1 && last.air === runs[0]!.air) {
+      runs[0]!.pts.unshift(...last.pts.slice(0, -1))
+      runs.pop()
+    }
+    for (const r of runs) (r.air ? air : cut).push(Object.assign(r.pts, { open: true as const }))
+  }
+  return { cut, air }
+}
+
+/**
  * The operation's shape where it starts and where it ends, in the part frame: the top loop at its
  * `on` face and the bottom loop at its floor (facing: the new face; profile: the stock face and
  * the opposite one; chamfer: its diameter at the face and the edge's where the cone meets it,
@@ -659,7 +722,7 @@ export function operationOutline(
   const through = -face.local.thickness
   switch (op.kind) {
     case 'facing': {
-      const floor = face.w - op.depth.canonical
+      const floor = face.w - flatDepth(op)
       // PF3: a whole-face facing of the top or bottom faces the part frame (`part`: the stock
       // face without one)
       if (op.region === undefined)
@@ -678,13 +741,14 @@ export function operationOutline(
       // dashed guide, `facingRegionSides`)
       return place(face, [
         ...facingRegionSides(op, face, face.w, ctx).inner,
-        ...facingRegionSides(op, face, floor, ctx).inner,
+        // DF1196: a floor that runs out in its surface has no level of its own to draw
+        ...(op.depth.canonical < 0 ? [] : facingRegionSides(op, face, floor, ctx).inner),
       ])
     }
     case 'pocket':
       return place(face, [
         ...shapeLoops(op.shape, face.w, ctx),
-        ...shapeLoops(op.shape, face.w - op.depth.canonical, ctx),
+        ...(op.depth.canonical < 0 ? [] : shapeLoops(op.shape, face.w - op.depth.canonical, ctx)),
       ])
     case 'drilling': {
       const circle: Shape = {

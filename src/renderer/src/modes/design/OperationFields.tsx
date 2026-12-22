@@ -56,7 +56,7 @@ import { LineInspector } from './LineInspector'
 import { isOpenNamed } from './operation-shape'
 import { isRotated, ShapePicker, type LineShapeActions, type ShapeActions } from './ShapePicker'
 import { RoundField } from './RoundField'
-import { SlopeField } from './SlopeField'
+import { RunOutReadout, SlopeField } from './SlopeField'
 import { PlaceTabsDialog } from './PlaceTabsDialog'
 import { TabPositions } from './TabsFields'
 import { profileTabs, type ProfileTabs } from './tabs-model'
@@ -335,6 +335,7 @@ export function OperationFields({
                 kind="length"
                 icon="depth"
               />
+              <RunOutReadout ctx={ctx} />
               <SlopeField ctx={ctx} />
             </>,
           )}
@@ -360,6 +361,7 @@ export function OperationFields({
                   icon="depth"
                 />
               )}
+              <RunOutReadout ctx={ctx} />
               <SlopeField ctx={ctx} />
             </>,
           )}

@@ -133,6 +133,19 @@ export function slopeFall(
   return slopeFloor(tilt.hinge, tilt.angle, face, 0, 0, range).deepest
 }
 
+/**
+ * DF1196: how far from its shallow end a sloped floor of a negative depth meets the surface it was
+ * started from (mm, `|depth| / tan θ`): the run-out line. Undefined for any other floor.
+ */
+export function runOutDistance(op: Operation, table: SurfaceTable): number | undefined {
+  if (op.kind !== 'pocket' && op.kind !== 'facing') return undefined
+  if (op.slope === undefined || !(op.depth.canonical < 0)) return undefined
+  const tilt = table.planeTilt(op.slope)
+  return tilt === undefined
+    ? undefined
+    : -op.depth.canonical / Math.tan((tilt.angle * Math.PI) / 180)
+}
+
 /** The least and greatest of `dir · p` over a box; `dir` is along a face axis. */
 const boundsRange = (
   { min, max }: { readonly min: Vec2; readonly max: Vec2 },

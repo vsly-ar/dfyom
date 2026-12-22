@@ -9,10 +9,12 @@ import {
   fittingSlopeAngle,
   nearestEdge,
   NEW_SLOPE_ANGLE,
+  runOutDistance,
 } from '../../../../core/design/slope-depth'
 import { STOCK_FACE } from '../../../../core/geometry/face'
 import { oppositeEdge } from '../../../../core/geometry/plane'
 import { designMessages } from '../../messages/design'
+import { lengthSource } from '../../messages/dfm'
 import { Button, Field, SegmentedControl, Select, type FieldMessage } from '../../ui'
 import styles from './Design.module.css'
 import type { OperationFieldsContext } from './OperationFields'
@@ -107,6 +109,7 @@ export function SlopeField({ ctx }: { ctx: OperationFieldsContext }): React.JSX.
                 label: `${x.name} · ${planeReadout(x)}`,
               }))}
               value={slope}
+              aria-label={p.slopePlane}
               disabled={ctx.readOnly}
               onValueChange={slopeOn}
             />
@@ -120,5 +123,18 @@ export function SlopeField({ ctx }: { ctx: OperationFieldsContext }): React.JSX.
         </Field>
       )}
     </>
+  )
+}
+
+/** DF1196: with a negative depth, how far from its shallow end the slope meets the surface. */
+export function RunOutReadout({ ctx }: { ctx: OperationFieldsContext }): React.JSX.Element | null {
+  const op = ctx.part.loaded?.part.operations.find((o) => o.id === ctx.op.id)
+  if (op === undefined || ctx.part.table === undefined) return null
+  const distance = runOutDistance(op, ctx.part.table)
+  if (distance === undefined) return null
+  return (
+    <p className={styles['muted']} data-run-out>
+      {p.runsOut(lengthSource(Math.round(distance * 100) / 100, ctx.units))}
+    </p>
   )
 }

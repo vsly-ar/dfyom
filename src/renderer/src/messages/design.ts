@@ -33,12 +33,13 @@ const operationTips = {
   },
   depth: {
     what: 'Measured down from On to the pocket’s floor.',
-    why: 'A deep, narrow pocket needs a long tool and many passes.',
+    why: 'Deep and narrow needs a long tool. Below 0, a Sloped floor starts above On and runs out in the surface.',
     typical: '2–10 mm · up to 4 × the narrowest size',
     more: at('pocket', 'depth-and-through'),
   },
   facingDepth: {
     what: 'Material taken off the face, down from On, to clean up saw marks and warp.',
+    why: 'Below 0 with a Sloped floor: the face stays flat up to where the slope starts.',
     typical: '0.3–1 mm sheet and plastic · 1–3 mm rough board',
     more: at('facing', 'depth'),
   },
@@ -2553,6 +2554,8 @@ export const designMessages = {
     flat: 'Flat',
     sloped: 'Sloped',
     slopePlane: 'Plane',
+    /** DF1196: a negative depth's run-out line, from the slope's shallow end. */
+    runsOut: (distance: string) => `Runs out ${distance}`,
     newPlane: 'New plane',
     editPlane: 'Edit plane',
     /** The viewport's text summary. */

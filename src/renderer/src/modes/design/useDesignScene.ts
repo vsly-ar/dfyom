@@ -35,6 +35,7 @@ import {
   edgeLoops,
   patternGuideLoops,
   facingRegionGuide,
+  runOutSides,
   surfaceAxes,
 } from './outline'
 import { clickedFace, faceSelectionId, selectedFace } from './face-selection'
@@ -331,9 +332,11 @@ export function useDesignScene(): SceneProps {
         ].map(([u, v]) => toPartFrame(face.frame, [u!, v!, w])),
       ]
     }
+    // DF1196: a slope that runs out in its surface cuts nothing before the run-out line: dashed
+    const sides = runOutSides(selectedOp, s, table, outline)
     return {
-      outline,
-      guide,
+      outline: sides?.cut ?? outline,
+      guide: sides === undefined ? guide : [...(guide ?? []), ...sides.air],
       frame: { ...axes, labels: designMessages.inspector.frameAxes },
       anchor: anchorPoint(selectedOp, s, table),
       describe: designMessages.selectionSummary({

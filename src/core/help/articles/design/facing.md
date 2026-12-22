@@ -18,7 +18,7 @@ Typical: 0.3–1 mm on sheet goods and plastic, 1–3 mm on a rough sawn board.
 
 ## Sloped floor
 
-**Floor** Sloped faces the stock to an inclined plane, parallel to a plane of the part: at depth 0 the facing cuts the plane itself (its bevel), on the ordinary top setup, stepping down the slope; a **Slope finish** pass smooths it. See [[pocket#sloped-floor|Pocket › Sloped floor]].
+**Floor** Sloped faces the stock to an inclined plane, parallel to a plane of the part: at depth 0 the facing cuts the plane itself (its bevel), on the ordinary top setup, stepping down the slope; at a negative depth the face stays flat up to where the slope starts; a **Slope finish** pass smooths it. See [[pocket#sloped-floor|Pocket › Sloped floor]].
 
 ## Region
 

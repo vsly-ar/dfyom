@@ -357,3 +357,97 @@ test('DF280 slice 2: overlapping slopes at 10° and 20°, a flat pocket over the
     await shoot(page, 'overlap-simulation')
   }
 })
+
+// DF1196: a negative depth: the slope starts above the top and runs out in it. With
+// DFYOM_SL_DIR=<dir> it writes the inspector and the view, light and dark.
+test('DF1196: a sloped pocket of a negative depth runs out in the surface @design @plan', async ({
+  dfyom,
+}) => {
+  test.setTimeout(600_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const call = <T>(name: string, args: object = {}) => bridgeCall<T>(page, name, args)
+  const { machine, stock } = await library(call)
+  await call('project.create', { name: 'Run out', unitSystem: 'mm' })
+  const { partId } = await call<{ partId: string }>('design.part.add', {
+    name: 'Seat',
+    stockLibraryItemId: stock.id,
+  })
+  await call('design.plane.set', { partId, hinge: 'vMin', angle: '15°' })
+  await call('design.pocket.add', {
+    partId,
+    shape: {
+      kind: 'rectangle',
+      center: ['50', '30'],
+      length: '50',
+      width: '30',
+      cornerRadius: '4',
+    },
+    depth: '1',
+    slope: 'plane1',
+  })
+  await page.keyboard.press('ControlOrMeta+1')
+  const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  const inspector = page.getByRole('complementary', { name: 'Inspector' })
+  if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
+  await navigator
+    .getByRole('button', { name: /^Pocket 1/ })
+    .first()
+    .click()
+  await expect(inspector.getByRole('heading', { name: 'Pocket 1' })).toBeVisible()
+  const depth = inspector.getByRole('combobox', { name: 'Depth', exact: true })
+  await depth.fill('-2')
+  await depth.press('Enter')
+  await expect(inspector.getByText('Runs out 7.46 mm')).toBeVisible()
+  await call('project.apply', {})
+  const { jobId } = await call<{ jobId: string }>('design.part.evaluate', { partId })
+  const evaluated = await call<{ outcome?: { ok: boolean; value?: { evaluation: string } } }>(
+    'job.wait',
+    { jobId, timeoutSeconds: 120 },
+  )
+  expect(evaluated.outcome?.value?.evaluation, JSON.stringify(evaluated)).toBe('done')
+  await depth.scrollIntoViewIfNeeded()
+  const into = process.env['DFYOM_SL_DIR']
+  const shots = async (name: string) => {
+    if (into === undefined) return
+    for (const theme of ['light', 'dark'] as const) {
+      // runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`
+      await page.evaluate((t) => {
+        const doc = (
+          globalThis as unknown as {
+            document: { documentElement: { setAttribute(n: string, v: string): void } }
+          }
+        ).document
+        doc.documentElement.setAttribute('data-theme', t)
+      }, theme)
+      await page.waitForTimeout(600)
+      await page.screenshot({ path: `${into}/${name}-${theme}.png` })
+    }
+  }
+  await shots('slope-runs-out')
+
+  // Flat is refused at Depth, nothing changes
+  await inspector.getByRole('radio', { name: 'Flat', exact: true }).click()
+  await expect(inspector.getByText(/must be greater than 0/i).first()).toBeVisible()
+  await expect(inspector.getByRole('radio', { name: 'Sloped', exact: true })).toBeChecked()
+  await shots('slope-runs-out-flat-refused')
+
+  // ── Plan: it generates, slope finish and all, without an error ───────────────────────────────
+  const { planId } = await call<{ planId: string }>('plan.create', {
+    partId,
+    machineLibraryItemId: machine.id,
+  })
+  await page.keyboard.press('ControlOrMeta+2')
+  await expect(page.getByRole('radio', { name: 'Plan' })).toBeChecked()
+  await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
+  await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 180_000 })
+  const { warnings } = await call<{ warnings: { severity: string }[] }>('plan.warning.list', {
+    planId,
+  })
+  expect(warnings.filter((w) => w.severity === 'error')).toEqual([])
+  const { operations } = await call<{ operations: { id: string }[] }>('plan.operation.list', {
+    planId,
+  })
+  expect(operations.some((o) => o.id.endsWith('_slope'))).toBe(true)
+})

@@ -112,7 +112,9 @@ describe('a slope that runs out in its surface (DF1196)', () => {
       await p.s.d.job((job.value as { jobId: string }).jobId).unwrap().result,
     ) as { operations: { status: string }[] }
     expect(done.operations.map((o) => o.status)).toEqual(done.operations.map(() => 'generated'))
-    expect(p.warnings().filter((w) => w.severity !== 'info' && !w.code.startsWith('feeds.'))).toEqual([])
+    expect(
+      p.warnings().filter((w) => w.severity !== 'info' && !w.code.startsWith('feeds.')),
+    ).toEqual([])
   })
 
   it('a whole-face facing leaves the land before the line', async () => {

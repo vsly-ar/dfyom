@@ -1,6 +1,6 @@
 # Sloped floors: pockets and facings with an angled floor, cut 3-axis
 
-Status: accepted, [§ Negative depth](#negative-depth-a-slope-that-runs-out-df1196) accepted 2026-12-22 (2026-12-08, written as draft for hardening [DF280](../plans/hardening.md#intake-user-feedback-goes-here) and accepted the same day by the orchestrator on the user's behalf: the user asked for it explicitly and accepted the recommendation path "pocket and facing get a Floor option" instead of a new operation; the decisions below are stated assumptions, [questions](#questions-for-the-user) take their recommendations) · Request: user, Telegram 2026-12-08 ("Please also add a Slope operation, which is like an angled pocket. Or maybe better modifying the pocket and facing operations to add the angle options. Roughing + optional finishing with a ball nose or tapered ball nose bit. And I guess finishing can also be done with a V-bit or a taper ball nose bit, if its angle matches the surface angle. Creates tilted plane & surface.") · Builds on: [stock-model.md § The user plane](../architecture/stock-model.md#the-user-plane-design) (planes, `design.plane.set`), [design.md § Pocket](design.md#pocket), [roughing.md](roughing.md), [proposal-plan-workbench.md § Pass model](../plans/proposal-plan-workbench.md#pass-model-core-headless) (pass types, own-tool passes as `<op>_<type>`), [tapered-ball-nose.md](tapered-ball-nose.md), [stock-model.md § Primitives](../architecture/stock-model.md#primitives) (the tool profile) · Terms: [glossary.md](../glossary.md)
+Status: accepted, [§ Negative depth](#negative-depth-a-slope-that-runs-out-df1196) built 2026-12-22 (2026-12-08, written as draft for hardening [DF280](../plans/hardening.md#intake-user-feedback-goes-here) and accepted the same day by the orchestrator on the user's behalf: the user asked for it explicitly and accepted the recommendation path "pocket and facing get a Floor option" instead of a new operation; the decisions below are stated assumptions, [questions](#questions-for-the-user) take their recommendations) · Request: user, Telegram 2026-12-08 ("Please also add a Slope operation, which is like an angled pocket. Or maybe better modifying the pocket and facing operations to add the angle options. Roughing + optional finishing with a ball nose or tapered ball nose bit. And I guess finishing can also be done with a V-bit or a taper ball nose bit, if its angle matches the surface angle. Creates tilted plane & surface.") · Builds on: [stock-model.md § The user plane](../architecture/stock-model.md#the-user-plane-design) (planes, `design.plane.set`), [design.md § Pocket](design.md#pocket), [roughing.md](roughing.md), [proposal-plan-workbench.md § Pass model](../plans/proposal-plan-workbench.md#pass-model-core-headless) (pass types, own-tool passes as `<op>_<type>`), [tapered-ball-nose.md](tapered-ball-nose.md), [stock-model.md § Primitives](../architecture/stock-model.md#primitives) (the tool profile) · Terms: [glossary.md](../glossary.md)
 
 A **sloped floor** is a pocket's or facing's floor that is an inclined plane instead of a level one: a ramp, a drafted seat, a bevelled band. It is cut on an ordinary **flat (axis) setup** with 3-axis moves: stepped roughing down the slope, then a **slope finish** pass with a ball, a tapered ball or a V-bit. The same user plane can still be the face of a [3+2 tilted setup](../architecture/stock-model.md#the-tilted-setup-plan) (an operation `on: 'plane1'`); a sloped floor is the other way to reach it, without a fixture.
 
@@ -245,7 +245,7 @@ The overlap's stock left is unchanged (largest difference 0.000 mm), no point be
 
 ## Negative depth: a slope that runs out (DF1196)
 
-Status: accepted by delegation, 2026-12-22, with its recommendations; ND-1 and ND-2 [built](#implementation-nd-1) (hardening [DF1196](../plans/hardening.md#intake-user-feedback-goes-here), the user: "allow negative depth for sloped pockets if possible"). Amends SF2 and SF6.
+Status: accepted by delegation, 2026-12-22, with its recommendations; **built** ([ND-1](#implementation-nd-1), [ND-2](#implementation-nd-2), [ND-3](#implementation-nd-3); hardening [DF1196](../plans/hardening-log.md), the user: "allow negative depth for sloped pockets if possible"). Amends SF2 and SF6.
 
 ### What it means
 
@@ -319,6 +319,13 @@ Alternatives, not chosen: a "Runs out at" distance field (a second way to give t
 - **Slope finish** (`slopeRequest`): its tool-centre area ends one tool radius past the run-out line; with a step in the outline it goes as far as the step stands.
 - **Reach and checks** read the signed depth for the plane (`slopeDeepest`), the clamped one for how far a flat reader sees. The rest-material estimate of a slope beside a flat floor (`slope-pair.ts`) skips a floor that runs out.
 - **Tests:** `plan/passes/slope.run-out.test.ts`, on a height field: with and without the stock before it, a ball and a V-bit on its flank, a whole-face facing, a step; no step left at the line, nothing cut before it or below the design, no rapid in material, entries in the level's own area, no finding after generating.
+
+### Implementation (ND-3)
+
+- **Field:** Depth took a minus already; the core's rules decide. **Runs out** (`RunOutReadout`, `SlopeField.tsx`) stands under it in pockets and facings, also in a plan copy, from `runOutDistance` (`design/slope-depth.ts`). Flat with a negative depth is refused at Depth and the floor stays Sloped.
+- **View** (`runOutSides`, `outline.ts`): the selected operation's outline is parted at the run-out line, solid where the slope cuts and dashed before it. The outline at the floor's shallowest level is not drawn: it would hang above the surface.
+- **Help:** the (i) of Depth, [`pocket.md`](../../src/core/help/articles/design/pocket.md), [`facing.md`](../../src/core/help/articles/design/facing.md); the primer's slope line.
+- **Tests:** `modes/design/SlopeRunOut.test.tsx`, `outline.test.ts`, `e2e/sloped-floor.e2e.ts` (to a generated plan).
 
 ### Open questions
 

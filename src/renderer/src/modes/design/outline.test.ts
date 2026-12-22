@@ -21,6 +21,7 @@ import {
   PATTERN_WEB_MARKER,
   patternGuideLoops,
   facingRegionGuide,
+  runOutSides,
 } from './outline'
 
 const region2d = nodeRegion2d()
@@ -309,5 +310,52 @@ describe('edge chamfers E3: finding rings, edge loops, Chamfered by', () => {
       { id: 'chamfer1', label: 'Chamfer 1 · 2 mm × 45°' },
     ])
     expect(chamferedBy(part.dto, 'drill1', 'mm')).toEqual([])
+  })
+})
+
+describe('a slope that runs out in its surface (DF1196)', () => {
+  const at = 10 + 2 / Math.tan((15 * Math.PI) / 180)
+
+  async function sloped(shape: object, depth = '-2') {
+    const s = await designSetup({ services: { region2d } })
+    await s.run('design.plane.set', { partId: s.partId, hinge: 'vMin', angle: '15°' })
+    await s.run('design.pocket.add', { partId: s.partId, shape, depth, slope: 'plane1' })
+    const part = designPart(s.d.doc)!
+    const op = part.loaded!.part.operations[0]!
+    const { stock } = part.loaded!
+    const ctx = { port: region2d, shapes: part.loaded!.part.shapes }
+    const loops = operationOutline(op, stock, part.table!, ctx)
+    return { loops, sides: runOutSides(op, stock, part.table!, loops) }
+  }
+  const vs = (l: readonly (readonly number[])[]) => l.map((p) => p[1]!)
+
+  it('parts the outline at the run-out line, at the surface', async () => {
+    const rect = { kind: 'rectangle', center: ['50', '20'], length: '40', width: '20' }
+    const { loops, sides } = await sloped(rect)
+    expect(loops).toHaveLength(1)
+    expect(loops[0]!.every((p) => Math.abs(p[2]) < 1e-9)).toBe(true)
+    expect(sides!.air).toHaveLength(1)
+    expect(sides!.cut).toHaveLength(1)
+    expect(Math.min(...vs(sides!.air[0]!))).toBeCloseTo(10, 6)
+    expect(Math.max(...vs(sides!.air[0]!))).toBeCloseTo(at, 6)
+    expect(Math.min(...vs(sides!.cut[0]!))).toBeCloseTo(at, 6)
+    expect(Math.max(...vs(sides!.cut[0]!))).toBeCloseTo(30, 6)
+    // one run each, both open, meeting on the line
+    for (const l of [sides!.air[0]!, sides!.cut[0]!]) {
+      expect(l.open).toBe(true)
+      expect(vs(l)[0]).toBeCloseTo(at, 6)
+      expect(vs(l).at(-1)).toBeCloseTo(at, 6)
+    }
+  })
+
+  it('a circle is parted across its arc; a depth from 0 up keeps the whole outline', async () => {
+    const circle = { kind: 'circle', center: ['50', '20'], diameter: '20' }
+    const { sides } = await sloped(circle)
+    expect(sides!.air).toHaveLength(1)
+    expect(sides!.cut).toHaveLength(1)
+    expect(Math.max(...vs(sides!.air[0]!))).toBeCloseTo(at, 2)
+    const flat = await sloped(circle, '1')
+    expect(flat.sides).toBeUndefined()
+    expect(flat.loops).toHaveLength(2)
   })
 })
