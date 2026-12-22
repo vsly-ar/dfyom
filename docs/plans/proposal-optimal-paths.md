@@ -217,6 +217,8 @@ From 34 min for the roughing that ran to about 2 min for the roughing after OP2:
 | OQ3 | Full-height step-up when it is over the rating (52 s instead of 95 s of roughing, 2.4 × the force)? | (a) never by itself; (b) offered with a warning                                                                                                       | (a); a harder test cut raises the rating for every order at once   |
 | OQ4 | Order of work: OP1–OP3 before the rest of stage 2?                                                  | (a) yes; (b) after it                                                                                                                                 | (a)                                                                |
 
+**OQ2 answered 2026-12-22: (a), yes.** 1.90 × 0.56 mm at 761 mm/min and 15600 rpm is the proven load of a single-flute end mill of about 6 mm in this aluminium. DFYOM writes nothing to the library for it; the preset is the user's to save. OQ1 (another pair of the same mean force) is not covered by that answer and stays open.
+
 ## Not checked
 
 - Real cutting at the best pair, and the real force: F14 is a mean-force rule, not a measurement.

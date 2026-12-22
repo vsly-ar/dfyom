@@ -880,6 +880,13 @@ describe('postGrbl', () => {
       '(Tool reaches past stock: back 1 in)',
       '(Keep clamps clear of those sides, below clearance Z 0.3937 in)',
     ])
+    // DF1157: a trusted setup says so in place of the clamp note
+    const overreach = { xMin: 4.2, xMax: 0, yMin: 0, yMax: 0 }
+    const trusted = expectOk(
+      postGrbl(program([tool(), spin()], { setup: { ...base, overreach, trusted: true } }), OPTS),
+    )
+    expect(trusted).toContain('(Nothing may stand beside the stock:)\n(rapids go down there)')
+    expect(trusted).not.toContain('Keep clamps')
     // four long sides do not fit one line: an X line and a Y line
     const long = reach({ xMin: 123.41, xMax: 123.41, yMin: 123.41, yMax: 123.41 })
     expect(long).toEqual([

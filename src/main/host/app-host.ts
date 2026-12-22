@@ -122,6 +122,11 @@ export interface AppHostOptions {
   readonly fonts?: FontCatalog
   /** The 2D port of the instance (`services.region2d` of every project). */
   readonly region2d?: Region2dPort
+  /**
+   * DF1157: setups are trusted, what is not in one is air (the app setting, read at every call);
+   * absent: not. Doc: docs/modes/safe-links.md#nothing-but-the-setup-df1157
+   */
+  readonly trustSetup?: () => boolean
   /** Defaults: storage under `appData`, library under `<appData>/library`. */
   readonly storage?: ProjectStorage
   readonly library?: Library
@@ -630,7 +635,7 @@ class Host implements AppHost {
     const services: Services = {
       workers: this.o.workers,
       evaluations: scheduler,
-      toolpaths: createToolpathCache(),
+      toolpaths: createToolpathCache(undefined, this.o.trustSetup),
       // SM-11: the truth's metrics, swept in the compute worker, kept by input key
       metrics: createPlanMetricsService((input) =>
         this.o.workers.run(planMetricsTask, input, {

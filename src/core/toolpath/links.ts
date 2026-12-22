@@ -188,9 +188,14 @@ function envelopeFloor(
   return need + s.margin - part.zFrom
 }
 
-/** The floor outside the cleared footprint: none with modelled items, else the clamp height. */
+/**
+ * The floor outside the cleared footprint: none with modelled items, else the clamp height; without
+ * one unknown, in a trusted setup (DF1157) none.
+ */
 const clampOf = (s: LinkSettings): number =>
-  s.obstacles !== undefined ? -Infinity : (s.clampHeight ?? Infinity)
+  s.obstacles !== undefined
+    ? -Infinity
+    : (s.clampHeight ?? (s.trustSetup === true ? -Infinity : Infinity))
 
 /**
  * The tool of a link: its radius, and the holder and stickout of each of the two operations it
@@ -241,6 +246,8 @@ export interface LinkSettings {
   readonly margin: number
   /** How far clamps rise above the stock top (mm); absent = unknown. Ignored with `obstacles`. */
   readonly clampHeight?: number
+  /** DF1157: a trusted setup: without a clamp height there are no clamps. */
+  readonly trustSetup?: true
   /**
    * The setup's modelled workholding (docs/modes/workholding.md#obstacle-interface-for-df64s-link-pass):
    * when present the clamps are known, every link stays at or above `floorAlong` of its across
@@ -640,7 +647,11 @@ export function planLinks(
               edit,
             }
             collisions.push(...guard(field, i, exit, [...legs.tail, ...legs.head], tool, s))
-          } else if (s.clampHeight !== undefined || s.obstacles !== undefined)
+          } else if (
+            s.clampHeight !== undefined ||
+            s.obstacles !== undefined ||
+            s.trustSetup === true
+          )
             link = { ...full, floor }
           else {
             const zero = levelFor(needFor(0))

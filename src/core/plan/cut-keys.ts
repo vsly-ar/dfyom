@@ -7,6 +7,7 @@
  */
 import type { Region2dPort } from '../geometry/2d/port'
 import type { ProjectDoc } from '../project/document'
+import { withoutClampsMark } from '../toolpath/cache'
 import { planOperationInputs } from './inputs'
 import { loadPlan } from './plan'
 import { hashJson } from './snapshot'
@@ -29,7 +30,7 @@ export function cutKeys(
   return new Map(
     inputs.map((i) => [
       i.planOperationId,
-      hashJson({ input: i.inputHash, zRef: zRefs.get(i.planOperationId) }),
+      hashJson({ input: withoutClampsMark(i.inputHash), zRef: zRefs.get(i.planOperationId) }),
     ]),
   )
 }

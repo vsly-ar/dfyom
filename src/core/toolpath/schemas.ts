@@ -263,6 +263,7 @@ const base = {
       airDown: z.literal(true).exactOptional(),
     })
     .exactOptional(),
+  trustSetup: z.literal(true).exactOptional(),
 }
 
 const FacingWindowSchema = z.strictObject({

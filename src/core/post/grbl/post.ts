@@ -460,8 +460,10 @@ class Writer {
     else if (refs.some((z) => z !== undefined && !z.top))
       this.comment(`Z0 on the ${h.up} face for tool 1, later tools: see each tool change`)
     else this.comment(`Z0 on the ${h.up} face: the stock surface facing up`)
-    if (h.overreach !== undefined) this.reachComments(h.overreach, h.workholding === undefined)
+    if (h.overreach !== undefined)
+      this.reachComments(h.overreach, h.workholding === undefined && h.trusted !== true)
     if (h.workholding !== undefined) this.workholdingComments(h.workholding)
+    this.trustedComments(h)
   }
 
   /**
@@ -507,6 +509,14 @@ class Writer {
       const at = ` at X ${this.coord(p.at[0])} Y ${this.coord(p.at[1])}`
       this.out(`(${fitName(`Align ${i + 1}: `, p.name, at, MAX_LINE_BYTES - 2)})`)
     })
+  }
+
+  /** DF1157: a trusted setup's note, in place of the clamp note. */
+  private trustedComments(h: SetupHeader): void {
+    if (h.trusted !== true) return
+    const but = h.workholding === undefined ? 'Nothing' : 'Nothing but this workholding'
+    this.comment(`${but} may stand beside the stock:`)
+    this.comment('rapids go down there')
   }
 
   /**

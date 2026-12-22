@@ -498,7 +498,7 @@ export async function exportPlan(
     (i) => all[i]!.tileClip === undefined || generated[i]!.toolpath.passes.length > 0,
   )
   // DF64: links between operations over the in-process stock (docs/modes/safe-links.md)
-  const settings = linkSettings(setup, plan.stock, plan.machine)
+  const settings = linkSettings(setup, plan.stock, plan.machine, cache.unwrap().trustSetup)
   // DF224, DF225: the earlier setups of the face (other tiles included) seed the travel pass and
   // the material check
   const before = await earlierSetups(
@@ -1302,7 +1302,7 @@ function exportDrawnOnly(
       // (nothing milled reaches past the stock, and no module is taken off)
       header: programHeader(plan, setup, setupIndex, services.region2d, at, {
         machineHolder: false,
-        settings: linkSettings(setup, plan.stock, plan.machine),
+        settings: linkSettings(setup, plan.stock, plan.machine, false),
         tilt: undefined,
         moduleOff: false,
       }),
@@ -1683,7 +1683,9 @@ function pieceLine(doc: ProjectDoc, part: PartDTO): { piece?: string } {
   }
 }
 
-function clampLine(s: LinkSettings): Pick<SetupHeader, 'clamp'> {
+function clampLine(s: LinkSettings): Pick<SetupHeader, 'clamp' | 'trusted'> {
+  // DF1157: what is not in the setup is taken for air
+  if (s.trustSetup === true) return { trusted: true }
   const h = s.clampHeight
   if (s.retraction === 'full' || h === undefined || h + s.margin >= s.clearance - 1e-9) return {}
   return { clamp: { height: h, margin: s.margin } }

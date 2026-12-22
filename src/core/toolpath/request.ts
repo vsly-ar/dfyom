@@ -55,7 +55,7 @@ import {
 import { toolpathStats } from './stats'
 import { engagementFeeds, type AxisRange, type PassRating } from './engagement-feed'
 import { toolpath } from './common'
-import { besideStock } from './beside-stock'
+import { besideStock, freeDescents } from './beside-stock'
 import { faceAxisOf, fromWcs, toWcs, turnToolpath, zeroZ, type SetupWcs } from './wcs'
 import { clipModeOf, clipRange, clipToolpath, TileClipSchema, type TileClip } from './tile-clip'
 import type { Unmachined } from './keep-out'
@@ -131,6 +131,17 @@ export type SingleRequest = (
    * WCS; the toolpath is clipped after the turn and shift. Absent = not tiled.
    */
   readonly tile?: TileClip
+}
+
+/** DF1157: the request of a trusted setup: every input of it says so. */
+export function trusting(request: GeneratorRequest): GeneratorRequest {
+  if (request.kind === 'group')
+    return { ...request, parts: request.parts.map((p) => trusting(p) as SingleRequest) }
+  const inputs = (request.inputs as readonly MillingInput[]).map((i) => ({
+    ...i,
+    trustSetup: true as const,
+  }))
+  return { ...request, inputs } as unknown as SingleRequest
 }
 
 const one = <S extends z.ZodType>(s: S) => z.array(s).length(1).readonly()
@@ -311,7 +322,8 @@ function generateOn(
 /**
  * DF987: no rapid descent within 1 mm sideways of the stock's side, whichever generator made it
  * (`besideStock`): those go down at the request's plunge feed (the lowest of its inputs'). `tp` is
- * in the setup's WCS; a tilted setup's stock has no upright sides here.
+ * in the setup's WCS; a tilted setup's stock has no upright sides here. DF1157: in a trusted setup
+ * the fed descents clear of the stock go at rapid (`freeDescents`).
  * Doc: docs/modes/safe-links.md#beside-the-stock-df987
  */
 function clearOfStock(request: GeneratorRequest, tp: Toolpath): Toolpath {
@@ -325,20 +337,23 @@ function clearOfStock(request: GeneratorRequest, tp: Toolpath): Toolpath {
   const corner = (p: Vec2): Vec2 => (wcs === undefined ? p : toWcs(p, wcs))
   const a = corner([0, 0])
   const b = corner([input.stock.length, input.stock.width])
-  const passes = besideStock(
+  const rect = {
+    x0: Math.min(a[0], b[0]),
+    y0: Math.min(a[1], b[1]),
+    x1: Math.max(a[0], b[0]),
+    y1: Math.max(a[1], b[1]),
+  }
+  const top = -zeroZ(wcs?.zero)
+  const beside = besideStock(
     tp.passes,
     input.tool,
-    {
-      rect: {
-        x0: Math.min(a[0], b[0]),
-        y0: Math.min(a[1], b[1]),
-        x1: Math.max(a[0], b[0]),
-        y1: Math.max(a[1], b[1]),
-      },
-      top: -zeroZ(wcs?.zero),
-    },
+    { rect, top },
     Math.min(...inputs.map((i) => i.cutting.plungeRate)),
   )
+  const passes =
+    input.trustSetup === true
+      ? freeDescents(beside, input.tool, { rect, bottom: top - input.stock.thickness })
+      : beside
   return passes === tp.passes
     ? tp
     : { ...tp, passes: [...passes], stats: toolpathStats(passes, input.maxFeedRate, input.planner) }

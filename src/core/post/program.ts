@@ -284,6 +284,11 @@ export interface SetupHeader {
    */
   readonly clamp?: { readonly height: number; readonly margin: number }
   /**
+   * DF1157: a trusted setup: rapids go down beside the stock; its line replaces the clamp note.
+   * Doc: docs/modes/safe-links.md#nothing-but-the-setup-df1157
+   */
+  readonly trusted?: true
+  /**
    * The setup's workholding (docs/modes/workholding.md#program-and-run): one line per item
    * ("Toe clamp 1: front X125 grip 10 top Z12", program units) and the margin the program keeps
    * (mm); absent = none modelled (the DF59 clamp note stays).

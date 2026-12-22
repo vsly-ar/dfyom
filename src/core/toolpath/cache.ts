@@ -10,6 +10,13 @@ export const MOVE_BYTES = 64
 export const TOOLPATH_CACHE_MAX_BYTES = 128 * 2 ** 20
 
 export interface ToolpathCache {
+  /**
+   * DF1157: the app's mode now: setups are trusted, what is not in one is air (`trustSetup`). Its
+   * toolpaths have their own keys. Doc: docs/modes/safe-links.md#nothing-but-the-setup-df1157
+   */
+  readonly trustSetup: boolean
+  /** This cache, its mode fixed as it is now: a generation or an export runs in one mode. */
+  pinned(): ToolpathCache
   /** The toolpath generated for `inputHash` (marks it recently used). */
   get(inputHash: string): Toolpath | undefined
   /** Stores a generated toolpath and remembers it as the plan operation's last one. */
@@ -40,13 +47,27 @@ export interface ToolpathCache {
   clear(): void
 }
 
+/**
+ * DF1157: ends the `inputHash` of an operation whose setup states a clamp height above 0 without
+ * modelled workholding: something unmodelled stands there, so the setup is not trusted.
+ */
+export const CLAMPS_STATED = ':clamps'
+
+/** An `inputHash` without that mark: what is cut does not depend on it. */
+export const withoutClampsMark = (inputHash: string): string =>
+  inputHash.endsWith(CLAMPS_STATED) ? inputHash.slice(0, -CLAMPS_STATED.length) : inputHash
+
 export function toolpathBytes(tp: Toolpath): number {
   let moves = 0
   for (const p of tp.passes) moves += p.moves.length
   return Math.max(1, moves) * MOVE_BYTES
 }
 
-export function createToolpathCache(maxBytes = TOOLPATH_CACHE_MAX_BYTES): ToolpathCache {
+/** `trustSetup`: the app setting, read at every call; absent (tests, the CLI): off. */
+export function createToolpathCache(
+  maxBytes = TOOLPATH_CACHE_MAX_BYTES,
+  trustSetup: () => boolean = () => false,
+): ToolpathCache {
   /** Insertion order = LRU order (oldest first). */
   const entries = new Map<string, { toolpath: Toolpath; bytes: number }>()
   const lastHash = new Map<string, string>()
@@ -77,7 +98,36 @@ export function createToolpathCache(maxBytes = TOOLPATH_CACHE_MAX_BYTES): Toolpa
       release(e)
     }
   }
-  return {
+  /** The cache in the mode `trust` gives; `of`: a trusted setup's toolpaths under their own keys. */
+  const view = (trust: () => boolean): ToolpathCache => {
+    const of = (hash: string) => {
+      const plain = withoutClampsMark(hash)
+      return trust() && plain === hash ? `${plain}:trusted` : plain
+    }
+    return {
+      get trustSetup() {
+        return trust()
+      },
+      pinned() {
+        const now = trust()
+        return view(() => now)
+      },
+      get: (hash) => store.get(of(hash)),
+      set: (planId, id, hash, toolpath) => store.set(planId, id, of(hash), toolpath),
+      remember: (planId, id, hash) => store.remember(planId, id, of(hash)),
+      last: (planId, id) => store.last(planId, id),
+      has: (hash) => store.has(of(hash)),
+      generated: (planId) => store.generated(planId),
+      // (the key is the hash of the whole request, its mode included)
+      view: (key) => store.view(key),
+      setView: (key, hash) => store.setView(key, hash),
+      get bytes() {
+        return store.bytes
+      },
+      clear: () => store.clear(),
+    }
+  }
+  const store: Omit<ToolpathCache, 'trustSetup' | 'pinned'> = {
     get(inputHash) {
       const e = entries.get(inputHash)
       if (e === undefined) return undefined
@@ -133,4 +183,5 @@ export function createToolpathCache(maxBytes = TOOLPATH_CACHE_MAX_BYTES): Toolpa
       bytes = 0
     },
   }
+  return view(trustSetup)
 }

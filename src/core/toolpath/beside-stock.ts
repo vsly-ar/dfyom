@@ -162,3 +162,44 @@ export function besideStock(
   })
   return changed ? out : passes
 }
+
+/** How far over the stock's bottom level a rapid descent ends (mm): the bed is there. */
+export const OVER_BOTTOM = 0.5
+
+/**
+ * DF1157: in a trusted setup the fed straight descents outside the stock, the tool at least
+ * `BESIDE_MARGIN` clear of its sides, go at rapid to `OVER_BOTTOM` over the stock's bottom level;
+ * what is left below is fed as before. The same array when nothing changed.
+ * Doc: docs/modes/safe-links.md#nothing-but-the-setup-df1157
+ */
+export function freeDescents(
+  passes: readonly Pass[],
+  tool: ToolpathTool,
+  stock: { readonly rect: StockRect; readonly bottom: number },
+): readonly Pass[] {
+  const { x0, y0, x1, y1 } = stock.rect
+  const clearOf = tool.diameter / 2 + BESIDE_MARGIN - 1e-6
+  let at: Vec3 | undefined
+  let changed = false
+  const out = passes.map((pass) => {
+    const moves: Move[] = []
+    for (const m of pass.moves) {
+      const [x, y, z] = moveEnd(m)
+      const free = Math.max(z, stock.bottom + OVER_BOTTOM)
+      if (
+        m.kind === 'line' &&
+        at !== undefined &&
+        Math.hypot(x - at[0], y - at[1]) < 1e-9 &&
+        free < at[2] - 1e-9 &&
+        Math.hypot(x - clamp(x, x0, x1), y - clamp(y, y0, y1)) >= clearOf
+      ) {
+        changed = true
+        moves.push({ kind: 'rapid', to: [x, y, free], role: 'approach' })
+        if (z < free - 1e-9) moves.push(m)
+      } else moves.push(m)
+      at = [x, y, z]
+    }
+    return { ...pass, moves }
+  })
+  return changed ? out : passes
+}
