@@ -537,7 +537,7 @@ A lost USB link **cannot be made safe by DFYOM**: GRBL keeps executing what is i
 
 ### 7. What DFYOM never does on a real machine
 
-- Write GRBL settings (`$x=`), send raw gCode or `$` lines (no MDI console, Q52), or restart a program at an arbitrary line. (Reconnecting on its own is allowed since DF129 RC4 after a loss during a run, § 6: it only resets and reads.)
+- Write GRBL settings (`$x=`), send raw gCode or `$` lines (no MDI console, Q52; a checked one is drafted: [run-console.md](run-console.md), DF1205), or restart a program at an arbitrary line. (Reconnecting on its own is allowed since DF129 RC4 after a loss during a run, § 6: it only resets and reads.)
 - **Accepted (DF221, user 2026-12-02):** [Work area calibration](#work-area-calibration-df221) writes `$20=0` and `$21=0` for its duration and writes the original values back afterwards (also after an error, a Stop, or at the next connect after a lost connection or a crash).
 - **Accepted (hardening DF233, user 2026-12-06):** the user writes GRBL settings from Run › Machine settings through `run.settings.write` only ([run-grbl-settings.md](run-grbl-settings.md)): UI source on a real connection, Idle or Alarm with no job, the values checked against the catalogue, a confirmation listing old → new, the previous `$$` kept as a backup on the library machine first, each write read back. These and the next one are the only paths that write `$` settings; no `$RST`, and nothing writes settings on its own.
 - **Accepted (DF234, user 2026-12-14):** the laser head switch writes `$32`, `$30` and `$31` in a run the user started, reads them back and restores them afterwards (also after an error, a Stop, or at the next connect), as DF221 does ([run-laser.md](run-laser.md#the-restore)).

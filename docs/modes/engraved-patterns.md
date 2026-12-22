@@ -517,7 +517,7 @@ LC-1 alone already answers most of the request.
 
 ### Room in tools/list
 
-Measured 2026-12-22 on the listing's serialised entries. The four designs of stage 6a.3 need ≈ 210 together ([Flip](clones-mirror.md#slopes-and-the-flip-switch-df1194) 22 beside its reworded text, negative depth 0, this one 190, the console 0):
+Measured 2026-12-22 on the listing's serialised entries. The four designs of stage 6a.3 need ≈ 210 together ([Flip](clones-mirror.md#slopes-and-the-flip-switch-df1194) 22 beside its reworded text, negative depth 0, this one 190, the [console](run-console.md#agents-and-the-cli) 0):
 
 | Candidate                                                                    | Frees |
 | ---------------------------------------------------------------------------- | ----- |
