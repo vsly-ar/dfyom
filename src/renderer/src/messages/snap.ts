@@ -40,6 +40,8 @@ export const snapMessages = {
   vertex: 'Vertex',
   /** Hardening DF552: in the 3D viewport, the centre of a round edge (a hole's rim). */
   circleCentre: 'Circle centre',
+  /** Hardening DF1188: where an arc meets its centre's axes. */
+  quadrant: 'Quadrant',
   toggle: 'Snap',
   toggleHint: 'Hold Alt while dragging to place freely.',
   sectionDepth: 'Section depth',

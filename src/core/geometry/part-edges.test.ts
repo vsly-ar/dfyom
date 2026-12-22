@@ -7,7 +7,8 @@ import { evaluateStep } from './evaluate'
 import type { Direction } from './face'
 import { loadManifold } from './manifold'
 import type { OperationGeometry, PartGeometryInput, Shape } from './model'
-import { partEdges, type PartEdge } from './part-edges'
+import { edgePoints } from './edge-points'
+import { drawnEdges, partEdges, type PartEdge, type SolidEdge } from './part-edges'
 import { planeFrame, type PlaneGeometry } from './plane'
 import type { SolidKernel } from './solid-port'
 import { offShape, surfaceShapes } from './surface-shape'
@@ -313,6 +314,114 @@ describe('the edges of the part', () => {
     const key = (edges: readonly PartEdge[]) =>
       edges.map((e) => `${e.wall} ${e.face} ${e.length.toFixed(3)} ${heights([e])}`).sort()
     expect(key(edgesOf([...operations].reverse()))).toEqual(key(edgesOf(operations)))
+  })
+})
+
+describe('the edges as drawn (DF1188)', () => {
+  const PLANE: PlaneGeometry = { id: 'plane1', face: '+z', hinge: 'uMin', angle: 15 }
+  const drawn = (operations: OperationGeometry[], exact = true): SolidEdge[] => {
+    const input: PartGeometryInput = { stock: STOCK, operations }
+    return drawnEdges(solidOf(input), exact ? input : undefined)
+  }
+  const at = (edges: readonly SolidEdge[], a: string, b: string) =>
+    edges.filter((e) => e.surfaces.includes(a) && e.surfaces.includes(b))
+  const kinds = (edges: readonly SolidEdge[]) => edges.map((e) => e.kind).sort()
+  const points = (e: SolidEdge, kind: string) =>
+    edgePoints(e)
+      .filter((p) => p.kind === kind)
+      .map((p) => p.at.map((x) => Math.round(x * 1e6) / 1e6 + 0))
+
+  it('has the stock box and a pocket: rim, floor and upright edges', () => {
+    const edges = drawn([pocket('pocket1', rect(50, 30, 40, 20, 4), 5)])
+    const own = edges.filter((e) => e.surfaces.some((s) => s.startsWith('pocket1')))
+    expect(edges.length - own.length).toBe(12)
+    // a line and an arc per side and corner, at the rim and the floor; tangent joins are no edges
+    expect(kinds(own)).toEqual([...Array(8).fill('arc'), ...Array(8).fill('line')])
+  })
+
+  it.each([true, false])('reads a corner arc and a side (exact shapes: %s)', (exact) => {
+    const digits = exact ? 6 : 1
+    const edges = drawn([pocket('pocket1', rect(50, 30, 40, 20, 4), 5)], exact)
+    const side = at(edges, 'pocket1.wall[0]', 'stock.top')[0]!
+    expect(points(side, 'midpoint')[0]![0]).toBeCloseTo(50, digits)
+    expect(points(side, 'end')).toHaveLength(2)
+    const arc = at(edges, 'pocket1.corner[0]', 'stock.top')[0]!
+    const [centre] = points(arc, 'centre')
+    expect(Math.abs(centre![0]! - 50)).toBeCloseTo(16, digits)
+    expect(Math.abs(centre![1]! - 30)).toBeCloseTo(6, digits)
+    expect(centre![2]).toBeCloseTo(0, 6)
+    // a quarter: its quadrants are its ends, and one point is offered once
+    expect(points(arc, 'quadrant')).toEqual([])
+    const [m] = points(arc, 'midpoint')
+    expect(Math.hypot(m![0]! - centre![0]!, m![1]! - centre![1]!)).toBeCloseTo(4, exact ? 6 : 1)
+  })
+
+  it('gives a hole its centre and four quadrants', () => {
+    const [mouth] = at(drawn([hole(12)]), 'stock.top', 'drill1.wall')
+    expect(mouth).toMatchObject({ closed: true, kind: 'arc' })
+    expect(edgePoints(mouth!).map((p) => p.kind)).toEqual(['centre', ...Array(4).fill('quadrant')])
+    expect(points(mouth!, 'centre')).toEqual([[50, 30, 0]])
+    expect(points(mouth!, 'quadrant').sort()).toEqual([
+      [46, 30, 0],
+      [50, 26, 0],
+      [50, 34, 0],
+      [54, 30, 0],
+    ])
+  })
+
+  it('splits a groove into its sides and round ends', () => {
+    const edges = drawn([outline(BENT, { side: 'on', depth: 3 })])
+    const rim = edges.filter(
+      (e) => e.surfaces.includes('stock.top') && e.surfaces.some((s) => s.startsWith('profile1')),
+    )
+    expect(kinds(rim)).toEqual(['arc', 'arc', 'arc', 'arc', 'line', 'line'])
+  })
+
+  it.each([true, false])('starts no edge inside a side of a closed groove (exact: %s)', (exact) => {
+    const edges = drawn([outline(rect(50, 30, 40, 20, 5), { side: 'on', depth: 3 })], exact)
+    const rim = edges.filter(
+      (e) => e.surfaces.includes('stock.top') && e.surfaces.some((s) => s.startsWith('profile1')),
+    )
+    expect(kinds(rim)).toEqual([...Array(8).fill('arc'), ...Array(8).fill('line')])
+    const mids = rim.filter((e) => e.kind === 'line').flatMap((e) => points(e, 'midpoint'))
+    expect(mids.every(([x, y]) => Math.abs(x! - 50) < 0.02 || Math.abs(y! - 30) < 0.02)).toBe(true)
+  })
+
+  it('reads edges of a pocket on a slope and on a side', () => {
+    const on = { direction: PLANE.face, plane: { id: PLANE.id, frame: planeFrame(PLANE, STOCK) } }
+    const sloped = drawn([
+      { kind: 'facing', id: 'facing1', ...on, depth: 0 },
+      pocket('pocket1', rect(40, 30, 30, 20, 3), 5, on),
+    ])
+    const arc = at(sloped, 'pocket1.corner[0]', 'pocket1.floor')[0]!
+    expect(arc.round?.radius).toBeCloseTo(3, 6)
+    const side = drawn([pocket('pocket1', rect(50, 10, 40, 8, 2), 6, { direction: '-y' })])
+    const corner = at(side, 'pocket1.corner[0]', 'stock.side[0]')[0]!
+    expect(corner.round?.centre[1]).toBeCloseTo(0, 6)
+    expect(corner.round?.radius).toBeCloseTo(2, 6)
+  })
+
+  it('reads the mesh, not a part that changed since', () => {
+    const cut = (length: number, depth: number): PartGeometryInput => ({
+      stock: STOCK,
+      operations: [pocket('pocket1', rect(50, 30, length, 20, 4), depth)],
+    })
+    const edges = drawnEdges(solidOf(cut(40, 5)), cut(50, 9))
+    const floor = at(edges, 'pocket1.wall[1]', 'pocket1.floor')[0]!
+    for (const [x, , z] of floor.points) {
+      expect(x).toBeCloseTo(70, 4)
+      expect(z).toBeCloseTo(-5, 4)
+    }
+  })
+
+  it('follows a hole through a sloped floor', () => {
+    const cut = drawn([
+      pocket('pocket1', rect(50, 30, 40, 40), 14, { slope: { gradient: [0.2, 0], z0: -20 } }),
+      hole(),
+    ])
+    const [ellipse] = at(cut, 'pocket1.floor', 'drill1.wall')
+    expect(ellipse).toMatchObject({ kind: 'curve', closed: true })
+    expect(edgePoints(ellipse!)).toEqual([])
   })
 })
 

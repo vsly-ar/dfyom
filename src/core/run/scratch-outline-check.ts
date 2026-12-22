@@ -154,7 +154,6 @@ export const runScratchOutlineCheck = defineQuery({
   name: WHERE,
   summary:
     "A scratch outline's program (a 0.1 mm witness groove around a setup's stock or part, the spindle's tool) with notes and travel findings; the user cuts it in Run.",
-  listed: false,
   args: Args,
   result: Result,
   // tools/list budget (DF1198): callable, the primer names it (llm-api.md, unlisted tools)

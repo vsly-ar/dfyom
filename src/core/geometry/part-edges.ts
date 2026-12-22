@@ -226,6 +226,186 @@ export function solidEdges(mesh: LabelledPart, input: PartGeometryInput): PartEd
   return out
 }
 
+/** A circle an edge lies on: its centre, radius and the unit normal of its plane. */
+export interface EdgeRound {
+  readonly centre: Vec3
+  readonly radius: number
+  readonly normal: Vec3
+}
+
+/** One edge of the solid between two surfaces, as it is drawn: any height, inner or outer. */
+export interface SolidEdge {
+  readonly surfaces: readonly [SurfaceId, SurfaceId]
+  /** Part frame; a closed edge repeats its first point. */
+  readonly points: readonly Vec3[]
+  readonly closed: boolean
+  readonly kind: 'line' | 'arc' | 'curve'
+  /** An arc's circle. */
+  readonly round?: EdgeRound
+}
+
+/**
+ * Every edge where two surfaces meet at 20° or more, outward or inward, split where a surface
+ * changes from one shape to the next (the coordinate tool, DF1188). With `input` its lines and arcs
+ * come from the surfaces' exact shapes, as `partEdges`' do; a surface without one (a bevel, a floor
+ * fillet) and a mesh without `input` give what fits the mesh.
+ * Doc: docs/architecture/geometry.md#edges-of-the-part
+ */
+export function drawnEdges(mesh: LabelledPart, input?: PartGeometryInput): SolidEdge[] {
+  const { positions: pos, indices, triangleSurface, surfaces } = mesh
+  const vertex = mergedVertices(pos)
+  const normals = triangleNormals(pos, indices)
+  const planar = planarSurfaces(mesh, normals)
+  const shapes = input === undefined ? () => [] : surfaceShapes(input)
+  const at = (i: number): Vec3 => [pos[3 * i]!, pos[3 * i + 1]!, pos[3 * i + 2]!]
+  const S = surfaces.length
+  const groups = new Map<number, Segment[]>()
+  forEachSeam(indices, vertex, triangleSurface, (h, twin) => {
+    const t = Math.floor(h / 3)
+    const u = Math.floor(twin / 3)
+    const n = (k: number): Vec3 =>
+      planar[triangleSurface[k]!]?.n ?? [normals[3 * k]!, normals[3 * k + 1]!, normals[3 * k + 2]!]
+    const [n1, n2] = [n(t), n(u)]
+    // a sliver has no direction of its own: its neighbours along the edge decide
+    if (Math.hypot(...n1) === 0 || Math.hypot(...n2) === 0 || dot(n1, n2) > EDGE_COS) return
+    const [vi, vj] = [vertex[indices[h]!]!, vertex[indices[h - (h % 3) + ((h + 1) % 3)]!]!]
+    const [s1, s2] = [triangleSurface[t]!, triangleSurface[u]!]
+    // the lower surface's triangle gives the direction, so one pair's segments run one way
+    const key = Math.min(s1, s2) * S + Math.max(s1, s2)
+    const seg = s1 < s2 ? { a: vi, b: vj } : { a: vj, b: vi }
+    const list = groups.get(key)
+    if (list === undefined) groups.set(key, [seg])
+    else list.push(seg)
+  })
+  const out: SolidEdge[] = []
+  for (const key of [...groups.keys()].sort((a, b) => a - b)) {
+    const pair = [Math.floor(key / S), key % S] as const
+    const chains = chainsOf(groups.get(key)!, at)
+    // the mesh may be of another moment than `input`: a shape it does not lie on is not its own
+    const holds = (shape: PlaneShape | CylinderShape) =>
+      chains.every((c) => c.points.every((p) => offShape(p, shape) <= ON_SHAPE))
+    const planeOf = (s: number): PlaneShape | undefined => {
+      const flat = planar[s]
+      const exact = flat && exactPlane(shapes(surfaces[s]!), flat)
+      return exact !== undefined && holds(exact) ? exact : flat
+    }
+    // the flat side holds the edge's plane, the other one shapes it
+    const f = planar[pair[1]] !== undefined && planar[pair[0]] === undefined ? 1 : 0
+    const plane = planeOf(pair[f]!)
+    const side = pair[1 - f]!
+    const flat = planeOf(side)
+    const round = shapes(surfaces[side]!)
+    const wall = flat !== undefined ? [flat] : round.length === 1 ? round.filter(holds) : round
+    const names = [surfaces[pair[0]]!, surfaces[pair[1]]!] as const
+    for (const chain of chains)
+      for (const piece of rounded(byShape(chain, wall)))
+        for (const run of piece.shape === undefined ? atCorners(piece.points) : [piece.points]) {
+          const e = drawn(run, piece.shape, plane)
+          if (e !== undefined) out.push({ surfaces: names, ...e })
+        }
+  }
+  return out
+}
+
+/** The pieces of a closed chain, the one its start lies inside of made whole. */
+function rounded(pieces: Piece[]): Piece[] {
+  const [first, last] = [pieces[0]!, pieces.at(-1)!]
+  if (pieces.length < 2 || first.from !== last.to || first.shape !== last.shape) return pieces
+  const points = [...last.points, ...first.points.slice(1)]
+  return [{ ...first, points, from: last.from }, ...pieces.slice(1, -1)]
+}
+
+/** A run as the line, arc or curve it is; undefined for a sliver. */
+function drawn(
+  points: readonly Vec3[],
+  wall: PlaneShape | CylinderShape | undefined,
+  plane: PlaneShape | undefined,
+): Omit<SolidEdge, 'surfaces'> | undefined {
+  const length = points.slice(1).reduce((sum, p, i) => sum + distance(p, points[i]!), 0)
+  if (length < EDGE_GAP) return undefined
+  const closed = points.length > 3 && distance(points[0]!, points.at(-1)!) === 0
+  const ends = (ps: readonly Vec3[]): Vec3[] => [ps[0]!, ps.at(-1)!]
+  if (wall?.kind === 'plane' && plane !== undefined) {
+    // the mesh's points lie on it but for a flattened arc's chords beside them
+    const on = ends(points).map((p) => onEdge(p, wall, plane, plane.n))
+    return { points: on, closed: false, kind: 'line' }
+  }
+  if (wall?.kind === 'cylinder' && plane !== undefined) {
+    const lean = Math.abs(dot(plane.n, wall.axis))
+    if (lean > Math.sin(Math.PI / 180)) {
+      const on = points.map((p) => onEdge(p, wall, plane, wall.axis))
+      if (closed) on[on.length - 1] = on[0]!
+      if (lean < 0.9998) return { points: on, closed, kind: 'curve' }
+      const k = (plane.c - dot(plane.n, wall.at)) / dot(plane.n, wall.axis)
+      const round = { centre: along(wall.at, wall.axis, k), radius: wall.radius, normal: plane.n }
+      return { points: on, closed, kind: 'arc', round }
+    }
+  }
+  if (!closed && points.every((p) => offLine(p, points[0]!, points.at(-1)!) <= ON_SHAPE))
+    return { points: ends(points), closed: false, kind: 'line' }
+  const round = points.length > 3 ? roundOf(points) : undefined
+  return { points, closed, kind: round === undefined ? 'curve' : 'arc', ...(round && { round }) }
+}
+
+/** The circle a run of at least four points lies on, if one does. */
+function roundOf(points: readonly Vec3[]): EdgeRound | undefined {
+  const [a, b, c] = [
+    points[0]!,
+    points[Math.floor((points.length - 1) / 3)]!,
+    points[Math.floor((2 * (points.length - 1)) / 3)]!,
+  ]
+  const u: Vec3 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]]
+  const v: Vec3 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]]
+  const w = cross(u, v)
+  const ww = dot(w, w)
+  if (ww < 1e-12) return undefined
+  // the circumcentre of three of its points
+  const p = cross(w, u)
+  const q = cross(v, w)
+  const [uu, vv] = [dot(u, u), dot(v, v)]
+  const centre = along(along(a, q, uu / (2 * ww)), p, vv / (2 * ww))
+  const radius = distance(centre, a)
+  const l = Math.sqrt(ww)
+  const normal: Vec3 = [w[0] / l, w[1] / l, w[2] / l]
+  const on = (x: Vec3) =>
+    Math.abs(distance(x, centre) - radius) <= ON_SHAPE &&
+    Math.abs(dot(normal, x) - dot(normal, centre)) <= ON_SHAPE
+  return points.every(on) ? { centre, radius, normal } : undefined
+}
+
+/** A run cut at its corners, where it turns by more than an arc's chords do. */
+function atCorners(points: readonly Vec3[]): Vec3[][] {
+  const dir = (i: number): Vec3 => {
+    const [p, q] = [points[i]!, points[i + 1]!]
+    const l = distance(p, q) || 1
+    return [(q[0] - p[0]) / l, (q[1] - p[1]) / l, (q[2] - p[2]) / l]
+  }
+  const out: Vec3[][] = []
+  let from = 0
+  for (let i = 1; i + 1 < points.length; i++)
+    if (dot(dir(i - 1), dir(i)) < Math.SQRT1_2) {
+      out.push(points.slice(from, i + 1))
+      from = i
+    }
+  const last = points.slice(from)
+  // a closed run that starts inside a stretch: the last one goes on in the first
+  const round = out.length > 0 && distance(points[0]!, points.at(-1)!) === 0
+  if (round && dot(dir(points.length - 2), dir(0)) >= Math.SQRT1_2)
+    out[0] = [...last, ...out[0]!.slice(1)]
+  else out.push(last)
+  return out
+}
+
+const distance = (a: Vec3, b: Vec3): number => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
+
+/** How far a point is off the straight line through `a` and `b`. */
+function offLine(p: Vec3, a: Vec3, b: Vec3): number {
+  const e: Vec3 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]]
+  const l = Math.hypot(...e)
+  if (l === 0) return distance(p, a)
+  return Math.hypot(...cross([p[0] - a[0], p[1] - a[1], p[2] - a[2]], e)) / l
+}
+
 /** The edges that are not wholly in waste (the frame round an outline, a slug). */
 export function withoutWaste(edges: readonly PartEdge[], input: PartGeometryInput): PartEdge[] {
   const wastes = new Map<Direction, ReturnType<typeof faceWaste>>()

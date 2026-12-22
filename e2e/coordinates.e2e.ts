@@ -4,8 +4,9 @@
 // a label copies its reading, Delete removes the selected pin, Clear pins the rest; a pin made in
 // Plan reads the part frame in Design; Escape ends the tool. DF637: Run on the simulated machine,
 // connected and homed: the simulated stock and the bed read Work and Machine lines, pin and copy.
+// DF1188: the hole's rim shows its centre and quadrants, and a quadrant is picked.
 // With DFYOM_COORD_SHOTS=<dir> it writes the review captures (coord-plan.png, coord-design.png,
-// coord-run.png).
+// coord-run.png, coord-edge-*.png).
 // Doc: docs/conventions/ui.md#coordinates-df616df619
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
@@ -24,7 +25,7 @@ async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promi
 }
 
 /** A 100 × 60 × 20 block with one hole, a drill and a flat end mill, a machine, the plan. */
-async function holePlan(page: Page): Promise<void> {
+async function holePlan(page: Page, pocket = false): Promise<void> {
   const call = <T>(name: string, args: object = {}) => bridgeCall<T>(page, name, args)
   const stock = await call<{ id: string }>('library.stock.add', {
     values: {
@@ -75,6 +76,18 @@ async function holePlan(page: Page): Promise<void> {
     stockLibraryItemId: stock.id,
   })
   await call('design.hole.add', { partId, center: ['85', '45'], diameter: '5' })
+  if (pocket)
+    await call('design.pocket.add', {
+      partId,
+      shape: {
+        kind: 'rectangle',
+        center: ['20', '45'],
+        length: '30',
+        width: '20',
+        cornerRadius: '8',
+      },
+      depth: '5',
+    })
   await call('project.apply', {})
   await call('plan.create', { partId, machineLibraryItemId: machine.id })
 }
@@ -91,7 +104,7 @@ test('DF616: Plan reads work coordinates, pins, copies, removes; a pin reads the
   const page = await dfyom.app.firstWindow()
   await page.waitForLoadState('domcontentloaded')
   await page.setViewportSize({ width: 1280, height: 800 })
-  await holePlan(page)
+  await holePlan(page, true)
   await page.keyboard.press('ControlOrMeta+2')
   await expect(page.getByRole('radio', { name: 'Plan' })).toBeChecked()
 
@@ -136,6 +149,43 @@ test('DF616: Plan reads work coordinates, pins, copies, removes; a pin reads the
   expect(live[0]).toBeLessThan(100)
   expect(live[1]).toBeGreaterThan(0)
   expect(live[1]).toBeLessThan(60)
+
+  // ── DF1188: the rim of the hole at X 85 Y 45 lights up with its points ───────────────────
+  await page.mouse.move(cx + 100, cy)
+  const across = async () =>
+    values((await readout.getByTestId('coord-text').textContent())!)[0]! - live[0]!
+  await expect.poll(across).toBeGreaterThan(5)
+  const pxPerMm = 100 / (await across())
+  const over = (x: number, y: number) =>
+    page.mouse.move(cx + (x - live[0]!) * pxPerMm, cy - (y - live[1]!) * pxPerMm)
+  await over(85 + 2.5 * Math.cos(0.8), 45 + 2.5 * Math.sin(0.8))
+  await expect(view.getByTestId('edge-mark').first()).toBeAttached()
+  await over(87.5, 45)
+  await expect(view.getByTestId('snap-glyph')).toHaveAttribute('data-kind', 'quadrant')
+  await expect(view.getByTestId('edge-mark')).toHaveCount(4)
+  await expect(readout.getByTestId('coord-text')).toHaveText('X 87.500 Y 45.000 Z 0.000')
+  await over(85, 45)
+  await expect(view.getByTestId('snap-glyph')).toHaveAttribute('data-kind', 'centre')
+  await expect(readout.getByTestId('coord-text')).toHaveText('X 85.000 Y 45.000 Z 0.000')
+
+  // the pocket's corner, and its centre inside the pocket with the arc still lit
+  await over(5 + 8 * (1 - Math.cos(0.5)), 35 + 8 * (1 - Math.sin(0.5)))
+  await expect(view.getByTestId('edge-mark')).toHaveCount(4)
+  if (SHOTS !== undefined)
+    for (const theme of ['light', 'dark'] as const) {
+      await page.evaluate((t) => {
+        // runs in the renderer; this tsconfig has no DOM lib
+        type Doc = { documentElement: { dataset: Record<string, string> } }
+        const { document } = globalThis as unknown as { document: Doc }
+        document.documentElement.dataset['theme'] = t
+      }, theme)
+      await page.waitForTimeout(600)
+      await page.screenshot({ path: `${SHOTS}/coord-edge-${theme}.png` })
+    }
+  await over(10, 40)
+  await over(13, 43)
+  await expect(view.getByTestId('snap-glyph')).toHaveAttribute('data-kind', 'centre')
+  await expect(readout.getByTestId('coord-text')).toHaveText('X 13.000 Y 43.000 Z 0.000')
 
   // ── two pins ────────────────────────────────────────────────────────────────────────────
   await page.mouse.click(cx, cy)

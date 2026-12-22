@@ -1168,6 +1168,15 @@ The user's request (TG 2026-12-12): "a coordinate tool, similar to the measure t
 - **Implementation:** `viewport/snap-pick.ts` (the 3D snapped point, shared with `Measure3d`), `Coord3d.tsx` (3D hover and pins in drei `Html`), `CoordinateTool.tsx` (readout, pin and copy, plain DOM for both views), `coordinate-pins.ts` (pin state), `ShapeView.tsx` (2D). Tests: `coordinates.test.ts` (Top, Bottom, side and turned setups through their DF560 pose, zero level, machine offset), `Viewport.coordinates.test.tsx`, `ShapeView.coordinates.test.tsx`, `coord-targets.test.ts` (DF637), hidden e2e `coordinates.e2e.ts` (Plan, Design, and Run on the simulated machine, connected and homed: the Work and Machine lines, a pin, a copy).
 - **Not built:** agents have no coordinate command (`design.measure`, hardening A6, already gives snapped points); pins on toolpath moves (the move hover names them, DF225).
 
+##### Points of an edge (DF1188)
+
+- **Hovering an edge** of the part draws the edge in the selection colour with its points as small open glyphs: square ends, a triangle at the middle, and for an arc a circle at its centre and diamonds at its quadrants (along the part's X and Y on a level arc). The nearest within 8 px is taken, named by its label and picked by a click. A closed circle has only a centre and quadrants.
+- **Which edges:** the part as it is drawn, so as cut, at the shown step too: every edge between two surfaces ([geometry.md](../architecture/geometry.md#every-drawn-edge)). An edge ends where another cut crosses it, and that end is a point. Smooth joins (a floor fillet into its wall) are no edges, and triangle corners inside an arc are no longer offered.
+- **Reaching the centre:** an arc stays hovered while the pointer is inside the box of its points, until another edge is nearer than 8 px. A hole's centre is offered over its floor too.
+- **Unchanged:** `Alt` and the Snap toggle, stock corners and middles, shown references, and the Measure tool, which keeps its own targets.
+- **Speed:** the edges are found once per mesh, at the first hover. On 30 filleted pockets with 120 holes (48,132 triangles, 492 edges; `edge-hover.perf.ts`, 2026-12-22, machine under load) that takes 0.24 s, then a pointer move takes about 0.1 ms for the edges and 3 ms (p95 6 ms) with the ray through the triangles, which was there before.
+- Code: `viewport/edge-hover.ts`. Tests: `edge-hover.test.ts`, `part-edges.test.ts`, `coordinates.e2e.ts`.
+
 #### Info notes
 
 Soft tier ([severities](#warnings-and-dfm)): neutral, "i" icon, dismissible, with no fix button.

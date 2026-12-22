@@ -29,6 +29,23 @@
   stroke-linecap: round;
 }
 
+/* the points of a hovered edge (DF1188) */
+.mark {
+  position: absolute;
+  left: -8px;
+  top: -8px;
+  overflow: visible;
+  transform: scale(0.75);
+  pointer-events: none;
+}
+
+.mark path {
+  fill: var(--bg-raised);
+  stroke: var(--vp-edge);
+  stroke-width: 1.75;
+  stroke-linejoin: round;
+}
+
 /* one pulse when the target changes: the glyph lands, slightly large, and settles */
 @keyframes pulse {
   from {

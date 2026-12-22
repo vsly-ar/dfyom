@@ -7,7 +7,7 @@
 import { Canvas } from '@react-three/fiber'
 import { useCallback, useEffect, useId, useMemo, useReducer, useRef, useState } from 'react'
 import { Quaternion, Vector3, type PerspectiveCamera } from 'three'
-import type { Placement, SurfaceId } from '../../../core/geometry/model'
+import type { PartGeometryInput, Placement, SurfaceId } from '../../../core/geometry/model'
 import type { EvaluationStatus } from '../../../core/design/evaluation'
 import { poseBox, posedDirection, posePlacement, poseUp, pointsBox } from './pose'
 import type { UnitSystem } from '../../../core/project/document'
@@ -170,6 +170,11 @@ export interface SelectModifiers {
 export interface ViewportProps {
   /** The current (or last good) evaluation; `null` before the first one. */
   mesh: ViewportMesh | null
+  /**
+   * DF1188: the geometry `mesh` was made from, asked for at the coordinate tool's first hover: its
+   * edges then read exactly; without it they read as the mesh has them.
+   */
+  geometry?: (() => PartGeometryInput | undefined) | undefined
   /** Stock box in the part frame, drawn as a dashed outline. */
   stock?: Box | null
   /**
@@ -400,6 +405,7 @@ function useDelayed(on: boolean, delay: number): boolean {
 
 export function Viewport({
   mesh,
+  geometry,
   stock = null,
   status = 'done',
   selectedOperation = null,
@@ -1362,6 +1368,7 @@ export function Viewport({
           axesOnPart={run === null}
           turn={turn}
           mesh={mesh}
+          geometry={geometry}
           stock={stock}
           partFrame={pick ? null : partFrame}
           bounds={bounds}
@@ -1447,6 +1454,7 @@ export function Viewport({
             stock={stock}
             snap={snap}
             pose={pose}
+            palette={palette}
           />
         ) : null}
         <ViewCube

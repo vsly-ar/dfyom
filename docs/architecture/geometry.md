@@ -131,6 +131,10 @@ The edges a V-bit can bevel, read from the evaluated solid instead of from opera
 
 Tests: `part-edges.test.ts` (lengths and heights against hand values; every mesh point of a surface within the chord tolerance of its shape).
 
+#### Every drawn edge
+
+The coordinate tool ([DF1188](../conventions/ui.md#points-of-an-edge-df1188)) needs more than an edge break does: every edge of the finished part, inner and upright ones too. `drawnEdges(mesh, input?)`, in the same file and on the same mesh reading, returns each stretch where two surfaces meet at 20° or more (`SolidEdge`): a line, an arc with its circle, or a curve (a round wall through a slope). It is split where one of the surfaces changes shape. Lines and arcs come from the surfaces' exact shapes. A shape the mesh does not lie on is ignored, so a mesh older than `input` reads as it is drawn; without `input`, or on a surface without a known shape, a line or circle is fitted to the mesh within its tolerance. It runs in the window, at the tool's first hover. `edgePoints` (`edge-points.ts`) gives an edge's points.
+
 #### Edges before an edge break
 
 An edge break sits on the part as it was before it, so `evaluatePart` stops there and reads that part's edges (RE2, [proposal](../plans/proposal-real-edges.md#finding-the-edges)). `PartEvaluation.edges` has one entry per group of edge breaks: its operations and their `runs`. The bevels are made on them and the findings read them (both below).

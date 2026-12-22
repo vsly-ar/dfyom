@@ -10,13 +10,14 @@
 // source's exploded preview while its part inspector shows (split parts 4a polish).
 // Doc: docs/conventions/ui.md#selection-and-picking, #evaluation-status-pending-outdated-failed,
 // #design-and-plan-controls-v02, #reference-ghost-v02, #reference-panel-hardening-df2df8
-import { useEffect, useMemo } from 'react'
+import { useCallback, useEffect, useMemo } from 'react'
 import { isDisabled } from '../../../../core/design/disabled'
+import { partGeometryInput } from '../../../../core/design/load'
 import { operationsUsingShape } from '../../../../core/design/shape-users'
 import { patternFacts } from '../../../../core/design/pattern/pattern'
 import { placedBox } from '../../../../core/design/reference'
 import { DIRECTION_LABEL, faceFrame, toPartFrame } from '../../../../core/geometry/face'
-import { unapplyPlacement } from '../../../../core/geometry/model'
+import { unapplyPlacement, type PartGeometryInput } from '../../../../core/geometry/model'
 import { useRegion2d, useSettings, useUi } from '../../shell/ShellContext'
 import { snapGridMm } from '../../viewport/snap'
 import { bareLength, frameArg, frameRect, frameSizeText } from './part-frame'
@@ -95,6 +96,20 @@ export function useDesignScene(): SceneProps {
   const seeThroughStock = useUi((s) => s.seeThroughStock)
   // named and rotated shapes are placed through the renderer's 2D port (task U1)
   const port = useRegion2d()
+
+  // DF1188: the drawn part's geometry, for the coordinate tool's exact edges
+  const doc = part?.doc
+  const drawnId = part?.dto.id
+  const geometry = useCallback(
+    () =>
+      doc === undefined || drawnId === undefined
+        ? undefined
+        : partGeometryInput(doc, drawnId, port).mapOr<PartGeometryInput | undefined>(
+            undefined,
+            (g) => g,
+          ),
+    [doc, drawnId, port],
+  )
 
   const ghosts = useMemo(
     () =>
@@ -551,6 +566,7 @@ export function useDesignScene(): SceneProps {
 
   return {
     mesh: evaluation?.mesh ?? null,
+    geometry,
     stock,
     partFrame,
     status,

@@ -8,7 +8,9 @@
 // midpoints; a circle centre within reach wins over vertices, among coaxial centres the nearest
 // the camera; targets behind the surface under the pointer are left out. Hardening DF619: in a
 // posed scene (DF306, DF560) the stock box's targets are posed too, so they sit where it is drawn.
-// Points are scene points (the posed frame when posed).
+// Points are scene points (the posed frame when posed). Hardening DF1188: with `edges` the part's
+// own edges take the place of its triangles' vertices, and the hovered one comes with its points
+// (`edge-hover.ts`).
 // Doc: docs/conventions/ui.md#snap-and-measure
 import type { RootState } from '@react-three/fiber'
 import {
@@ -23,13 +25,19 @@ import {
 import type { Placement } from '../../../core/geometry/model'
 import { edgeSnapFeatures, type EdgeSnapFeatures } from '../../../core/geometry/snap-features'
 import { partToScene } from '../../../core/geometry/coordinates'
+import { hoveredEdge, worldEdges, type MeasureSolid, type WorldEdge } from './edge-hover'
 import type { Box, Vec3 } from './mesh'
 import { SNAP_PX, snapPoint, type SnapKind, type SnapPoint } from './snap'
+
+/** A target of the 3D view: a snap's, or an arc's quadrant. */
+export type PickKind = SnapKind | 'quadrant'
 
 /** A point under the pointer: where, and the snap target it took (null: none). */
 export interface SnapHit {
   readonly at: Vec3
-  readonly kind: SnapKind | null
+  readonly kind: PickKind | null
+  /** DF1188: the hovered edge (`edges` only). */
+  readonly edge?: WorldEdge | undefined
 }
 
 /** What the picker reads of a pointer or key event. */
@@ -47,6 +55,8 @@ export interface SnapOptions {
   readonly snap: boolean
   /** The scene's pose (DF560); the stock targets are posed with it. */
   readonly pose?: Placement | null | undefined
+  /** DF1188: offer the points of the part's hovered edge, not its triangles' vertices. */
+  readonly edges?: boolean
 }
 
 /** Pixels within which coaxial circle centres count as one place: the nearest the camera wins. */
@@ -108,6 +118,19 @@ export function createSnapPicker(
     features.set(edges, { key, f })
     return f
   }
+  // DF1188: each part's real edges in the world, and the one hovered last
+  const solids = new WeakMap<object, { key: string; edges: WorldEdge[] }>()
+  const solidOf = (o: Mesh): WorldEdge[] | undefined => {
+    const solid = o.userData['measureSolid'] as MeasureSolid | undefined
+    if (solid === undefined) return undefined
+    const key = o.matrixWorld.elements.join(',')
+    const known = solids.get(solid.mesh)
+    if (known?.key === key) return known.edges
+    const edges = worldEdges(solid, o.matrixWorld)
+    solids.set(solid.mesh, { key, edges })
+    return edges
+  }
+  let held: WorldEdge | null = null
   const ray = (e: PointerState) => {
     const { camera, size } = getState()
     const r = el.getBoundingClientRect()
@@ -138,7 +161,10 @@ export function createSnapPicker(
     const posed = (p: Vec3): Vec3 => partToScene(p, pose)
     // candidates: the hit triangle's vertices and the stock corners, compared on screen
     const candidates: { at: Vec3; kind: SnapPoint['kind'] }[] = []
-    if (hit?.face && hit.object instanceof Mesh) {
+    const own = opts.edges === true ? measured.flatMap((m) => solidOf(m) ?? []) : []
+    const labelled = (o: Object3D) =>
+      opts.edges === true && o.userData['measureSolid'] !== undefined
+    if (hit?.face && hit.object instanceof Mesh && !labelled(hit.object)) {
       const pos = hit.object.geometry.getAttribute('position') as BufferAttribute
       for (const i of [hit.face.a, hit.face.b, hit.face.c]) {
         const v = new Vector3().fromBufferAttribute(pos, i).applyMatrix4(hit.object.matrixWorld)
@@ -151,16 +177,35 @@ export function createSnapPicker(
       return [((v.x + 1) / 2) * size.width, ((1 - v.y) / 2) * size.height]
     }
     const snapOn = opts.snap && !e.altKey
+    const maxDepth =
+      hit === undefined ? Infinity : hit.distance + Math.max(0.5, 0.02 * hit.distance)
+    const on = snapOn
+      ? hoveredEdge(own, held !== null && own.includes(held) ? held : null, {
+          camera,
+          size,
+          ray: raycaster.ray,
+          px,
+          maxDepth,
+        })
+      : null
+    held = on?.edge ?? null
+    if (on !== null && on.mark !== null)
+      return { at: on.mark.at, kind: on.mark.kind, edge: on.edge }
+    const edge = on?.edge
     if (snapOn) {
       // DF552: circle centres and edge midpoints, those not behind the surface under the pointer
       const origin = raycaster.ray.origin
       const dir = raycaster.ray.direction
       const depth = (p: Vec3): number =>
         (p[0] - origin.x) * dir.x + (p[1] - origin.y) * dir.y + (p[2] - origin.z) * dir.z
-      const seen = (p: Vec3): boolean =>
-        hit === undefined || depth(p) <= hit.distance + Math.max(0.5, 0.02 * hit.distance)
+      const seen = (p: Vec3): boolean => depth(p) <= maxDepth
       const centres: Vec3[] = []
+      // a hole's centre is offered with the pointer on its floor too, its rim not hovered
+      for (const e of own)
+        if (e.closed)
+          for (const m of e.marks) if (m.kind === 'centre' && seen(m.at)) centres.push(m.at)
       for (const m of measured) {
+        if (labelled(m)) continue
         const f = featuresOf(m)
         if (f === undefined) continue
         for (const c of f.circles) if (seen(c.centre)) centres.push(c.centre)
@@ -183,7 +228,7 @@ export function createSnapPicker(
         const centre = near
           .filter((c) => c.d <= best + CENTRE_TIE_PX)
           .reduce((a, c) => (c.z < a.z ? c : a))
-        return { at: centre.at, kind: 'centre' }
+        return { at: centre.at, kind: 'centre', edge }
       }
     }
     if (snapOn && candidates.length > 0) {
@@ -191,22 +236,29 @@ export function createSnapPicker(
       const s = snapPoint(px, { points: onScreen, edges: [] }, { pxPerUnit: 1 })
       if (s !== null) {
         const k = onScreen.findIndex((c) => c.at === s.at)
-        if (k >= 0) return { at: candidates[k]!.at, kind: s.kind }
+        if (k >= 0) return { at: candidates[k]!.at, kind: s.kind, edge }
       }
     }
-    return hit ? { at: [hit.point.x, hit.point.y, hit.point.z], kind: null } : null
+    return hit ? { at: [hit.point.x, hit.point.y, hit.point.z], kind: null, edge } : null
   }
   return { pick, ray }
 }
 
 /** The label of a 3D snap target (a vertex or a circle centre are named for the 3D view). */
 export function snapLabel(
-  kind: SnapKind,
-  labels: { vertex: string; circleCentre: string; target: Record<SnapKind, string> },
+  kind: PickKind,
+  labels: {
+    vertex: string
+    circleCentre: string
+    quadrant: string
+    target: Record<SnapKind, string>
+  },
 ): string {
   return kind === 'end'
     ? labels.vertex
     : kind === 'centre'
       ? labels.circleCentre
-      : labels.target[kind]
+      : kind === 'quadrant'
+        ? labels.quadrant
+        : labels.target[kind]
 }

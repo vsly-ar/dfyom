@@ -24,7 +24,7 @@ import {
   type Group,
   type Quaternion,
 } from 'three'
-import type { Placement } from '../../../core/geometry/model'
+import type { PartGeometryInput, Placement } from '../../../core/geometry/model'
 import { boxCenter, fitPose, FOV_DEG } from './camera'
 import { easeInOut, POSE_TURN_MS, poseMatrix, poseStep } from './pose'
 import { presetDirection } from './view-cube'
@@ -70,6 +70,7 @@ import {
   type PartFrameView,
   type WasteUniforms,
 } from './PartFrameLayer'
+import type { MeasureSolid } from './edge-hover'
 import { EdgePick3d, type LoopPickView } from './EdgePick3d'
 import { Line } from './Line'
 
@@ -77,6 +78,8 @@ export interface SceneProps {
   /** DF228 RL1: the frame loop is paused (Run's maximised dock covers the view). */
   paused?: boolean
   mesh: ViewportMesh | null
+  /** DF1188: what `mesh` was made from (`ViewportProps.geometry`). */
+  geometry?: (() => PartGeometryInput | undefined) | undefined
   stock: Box | null
   /** Stock and part PF2: a framed part's frame (outline, waste tint, handles). */
   partFrame?: PartFrameView | null
@@ -491,6 +494,7 @@ function SteppedPart(
 
 function PartMesh({
   mesh,
+  geometry: solid,
   palette,
   surfaceState,
   seeThrough = false,
@@ -586,7 +590,12 @@ function PartMesh({
       <mesh
         geometry={geometry}
         // DF552: the measure tool snaps to the centres and midpoints of the feature edges
-        userData={{ measure: 'part', measureEdges: edges.getAttribute('position').array }}
+        // DF1188: the coordinate tool reads the labelled mesh's own edges
+        userData={{
+          measure: 'part',
+          measureEdges: edges.getAttribute('position').array,
+          measureSolid: { mesh, geometry: solid } satisfies MeasureSolid,
+        }}
         onPointerMove={(e) => {
           const target = surfaceAtFace(mesh, e.faceIndex)
           // pick mode: a dimmed surface lets the pointer through to a construction surface's

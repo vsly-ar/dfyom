@@ -21,8 +21,7 @@ import type { Palette } from './colours'
 import { MeasureChip, measureBetween } from './MeasureTool'
 import { axesIn, closestOnAxis, lockAxis, projectOnAxis, type AxisName } from './measure-axis'
 import type { Box, Vec3 } from './mesh'
-import { createSnapPicker, snapLabel, type PointerState } from './snap-pick'
-import type { SnapKind } from './snap'
+import { createSnapPicker, snapLabel, type PickKind, type PointerState } from './snap-pick'
 import { SnapGlyph } from './SnapGlyph'
 import styles from './Viewport.module.css'
 import { Line } from './Line'
@@ -39,7 +38,7 @@ export const noRaycast = (): void => {}
 
 interface Hover {
   readonly at: Vec3
-  readonly kind: SnapKind | null
+  readonly kind: PickKind | null
   /** The axis the line is locked to (Shift after the first point, DF20). */
   readonly axis?: AxisName
 }

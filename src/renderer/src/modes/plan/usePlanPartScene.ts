@@ -4,14 +4,16 @@
 // (plan-highlight.ts; DF146: one copy of a group); DF1125: at the selected step (usePlanStep.ts). DF919: a plan of several parts
 // outlines each part it cuts, and every plan the parts on its shared stock it leaves out.
 // Doc: docs/modes/plan-v0.2.md#plan-only-edits-and-the-snapshot-scene
-import { useMemo } from 'react'
+import { useCallback, useMemo } from 'react'
 import type { EvaluationStatus } from '../../../../core/design/evaluation'
+import type { PartGeometryInput } from '../../../../core/geometry/model'
 import type { Stock } from '../../../../core/library/stock'
 import type { AppMode } from '../../../../core/modes'
 import { planPartFrames, type PlanPartFrame } from '../../../../core/plan/plan-parts'
+import { planGeometryInput } from '../../../../core/plan/plan'
 import type { PlanDTO } from '../../../../core/plan/plan.dto'
 import type { ProjectDoc } from '../../../../core/project/document'
-import { usePlanEvaluation, useReplica, useUi } from '../../shell/ShellContext'
+import { usePlanEvaluation, useRegion2d, useReplica, useUi } from '../../shell/ShellContext'
 import type { Box, PartFrameView, PartStepView, ViewportMesh } from '../../viewport'
 import { designMessages } from '../../messages/design'
 import { outlineOnlyOperations } from '../design/feature-view'
@@ -30,6 +32,8 @@ export interface PlanPartScene {
    * first evaluation.
    */
   readonly mesh: ViewportMesh | null
+  /** DF1188: what it was made from, for the coordinate tool's exact edges. */
+  readonly geometry: () => PartGeometryInput | undefined
   /** DF1125: `mesh` is the part at this step; null: the finished part. */
   readonly partStep: PartStepView | null
   readonly stock: Box | null
@@ -158,10 +162,23 @@ export function usePlanPartScene(mode: AppMode): PlanPartScene | null {
       outlineOnly: outlineOnlyOperations(plan.design.part),
     }
   }, [plan, doc])
+  const region2d = useRegion2d()
+  const planId = plan?.id
+  const geometry = useCallback(
+    () =>
+      doc === undefined || planId === undefined
+        ? undefined
+        : planGeometryInput(doc, planId, region2d).mapOr<PartGeometryInput | undefined>(
+            undefined,
+            (g) => g,
+          ),
+    [doc, planId, region2d],
+  )
   const step = useStepPicture(plan, useShownStep(plan))
   if (plan === undefined || shape === undefined || highlight === undefined) return null
   return {
     mesh: step?.drawn?.mesh ?? evaluation?.mesh ?? null,
+    geometry,
     partStep: step?.drawn?.partStep ?? null,
     stock: shape.stock,
     status:

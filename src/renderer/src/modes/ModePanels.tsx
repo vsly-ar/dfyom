@@ -198,7 +198,12 @@ export function useModeScene(mode: AppMode): SceneProps {
   // v0.7 PW5: the selected plan operation framed (the deviation region when it is newer)
   const planFocus = usePlanFocus(plan, deviation.focus)
   if (mode === 'design') return design
-  const base = { mesh: design.mesh, stock: design.stock ?? null, status: design.status ?? 'done' }
+  const base = {
+    mesh: design.mesh,
+    geometry: design.geometry,
+    stock: design.stock ?? null,
+    status: design.status ?? 'done',
+  }
   // stock and part PF4: Run draws the part frame on its stock outline, read-only (no grips)
   if (mode === 'run') {
     const partFrame = runPlanFrame ?? readOnlyFrame(design.partFrame)

@@ -2,24 +2,30 @@
 // (snapped as the measure tool's, `snap-pick.ts`) shows its snap glyph and a live reading beside
 // it; a click pins it (a click on nothing selects no pin). Pins are part-frame points drawn where
 // the (posed) scene puts them, each with its leader label (`CoordPinView`). A drag still orbits.
+// Hardening DF1188: the part's edge under the pointer is drawn with its points, each pickable.
 // The Viewport owns the pins and the readings (`read`), so they follow the mode's frame.
 // Doc: docs/conventions/ui.md#coordinates-df616df619
 import { Html } from '@react-three/drei'
 import { useThree } from '@react-three/fiber'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Color, SRGBColorSpace } from 'three'
 import { partToScene, sceneToPart } from '../../../core/geometry/coordinates'
 import type { Placement } from '../../../core/geometry/model'
 import { snapMessages } from '../messages/snap'
 import type { CoordPin } from './coordinate-pins'
 import { CoordPinView, CoordReadout, type CoordReading } from './CoordinateTool'
+import type { Palette } from './colours'
+import { Line } from './Line'
 import { CLICK_PX } from './Measure3d'
 import type { Box, Vec3 } from './mesh'
 import { createSnapPicker, snapLabel, type SnapHit } from './snap-pick'
-import { SnapGlyph } from './SnapGlyph'
+import { EdgeMark, SnapGlyph } from './SnapGlyph'
 import styles from './Viewport.module.css'
 
 /** Within this of the canvas's right edge the hover reading flips left (it is about 260 px wide). */
 const FLIP_PX = 300
+
+const noRaycast = (): void => {}
 
 export function Coord3d({
   pins,
@@ -31,6 +37,7 @@ export function Coord3d({
   stock,
   snap,
   pose = null,
+  palette,
 }: {
   /** Part-frame pins. */
   pins: readonly CoordPin<Vec3>[]
@@ -46,6 +53,7 @@ export function Coord3d({
   snap: boolean
   /** The scene's pose (DF560): scene points are read back into the part frame. */
   pose?: Placement | null
+  palette: Palette
 }): React.JSX.Element {
   const gl = useThree((s) => s.gl)
   const getState = useThree((s) => s.get)
@@ -63,7 +71,7 @@ export function Coord3d({
     const picker = createSnapPicker(el, getState)
     const pointAt = (e: PointerEvent): SnapHit | null => {
       const { stock: box, snap: snapOn, pose: scenePose } = latest.current
-      return picker.pick(e, { stock: box, snap: snapOn, pose: scenePose })
+      return picker.pick(e, { stock: box, snap: snapOn, pose: scenePose, edges: true })
     }
     let down: { x: number; y: number } | null = null
     const move = (e: PointerEvent) => {
@@ -96,8 +104,37 @@ export function Coord3d({
   }, [gl, getState, invalidate])
   useEffect(() => invalidate(), [pins, selected, invalidate])
 
+  const edge = hover?.edge
+  const colour = useMemo(
+    () => new Color().setRGB(...palette.selected, SRGBColorSpace),
+    [palette.selected],
+  )
+
   return (
     <group>
+      {edge !== undefined ? (
+        <Line
+          points={edge.points.map((p): [number, number, number] => [p[0], p[1], p[2]])}
+          color={colour}
+          lineWidth={2.5}
+          depthTest={false}
+          renderOrder={8}
+          raycast={noRaycast}
+        />
+      ) : null}
+      {edge?.marks.map((m) =>
+        hover?.at === m.at ? null : (
+          <Html
+            key={`${m.kind}:${m.at.join(',')}`}
+            position={[m.at[0], m.at[1], m.at[2]]}
+            zIndexRange={[14, 10]}
+          >
+            <div className={styles['snapAnchor']}>
+              <EdgeMark kind={m.kind} />
+            </div>
+          </Html>
+        ),
+      )}
       {pins.map((p) => {
         const at = partToScene(p.at, pose)
         return (
