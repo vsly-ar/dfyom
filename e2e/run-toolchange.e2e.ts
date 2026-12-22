@@ -277,6 +277,14 @@ test('run: a tool change waits at the machine tool-change Z and says so (DF169) 
       const w = globalThis as unknown as { innerWidth: number; innerHeight: number }
       return { width: w.innerWidth, height: w.innerHeight }
     })
+    // its entrance slides 6 px down (MinimizedPanel.module.css): a box read before its end is off
+    await small.evaluate((el) =>
+      Promise.all(
+        (el as unknown as { getAnimations(): { finished: Promise<unknown> }[] })
+          .getAnimations()
+          .map((a) => a.finished),
+      ),
+    )
     const smallAt = await boxOf(small)
     await dragTitle(small.getByText(/^Tool change/), -80, 200)
     const smallMoved = await boxOf(small)
