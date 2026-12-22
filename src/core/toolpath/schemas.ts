@@ -417,6 +417,7 @@ export const RegionPocketInputSchema = exactSchema<
           region: RegionSchema,
           present: RegionSchema.optional(),
           blocked: RegionSchema.optional(),
+          reach: z.number().optional(),
           last: z.literal(true).optional(),
           // SE-d: no side pass cut: generated whole, the walls' input left out
           alone: z.literal(true).optional(),

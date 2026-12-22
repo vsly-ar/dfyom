@@ -249,6 +249,8 @@ export interface SideClearing {
   readonly present?: Region | undefined
   /** Workholding with its margin: never entered nor crossed at the level. */
   readonly blocked?: Region | undefined
+  /** DF1163: how far from its axis the stated holder can meet it (mm, `holderReach`). */
+  readonly reach?: number | undefined
   /** No walls pass follows: what the clearing leaves in the corners stays. */
   readonly last?: true | undefined
   /**

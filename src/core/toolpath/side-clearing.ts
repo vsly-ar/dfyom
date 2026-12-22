@@ -143,6 +143,7 @@ export function generateSideClearing(
               ...(side.present === undefined ? {} : { present: side.present }),
             })),
             ...(side.blocked === undefined ? {} : { blocked: side.blocked }),
+            ...(side.reach === undefined ? {} : { reach: side.reach }),
           },
           strategy: { allowance, direction: strategy.direction },
         },
@@ -252,6 +253,7 @@ function widePiece(
           ...(side.present === undefined ? {} : { present: side.present }),
         })),
         ...(side.blocked === undefined ? {} : { blocked: side.blocked }),
+        ...(side.reach === undefined ? {} : { reach: side.reach }),
       },
       strategy: {
         allowance: strategy.finishAllowance,

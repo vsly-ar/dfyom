@@ -49,7 +49,10 @@ import { hashJson } from '../plan/snapshot'
 import { readsSeed, readsTruth } from '../stock/adaptive-seed'
 import type { Box } from './beside-stock'
 import { trusting, type GeneratorRequest } from './request'
-import { HOLDER_REACH } from './side-passes'
+import { holderReach } from './keep-out'
+import { resolveHolder } from '../library/holder'
+import { toolEnvelope } from '../plan/workholding/envelope'
+import { holderSizes } from '../plan/workholding/findings'
 import { footprintBounds } from '../plan/workholding/obstacles'
 import { CLAMPS_STATED, type ToolpathCache } from './cache'
 import { toGeneratorInputs } from './inputs'
@@ -459,6 +462,38 @@ const trustedInput = (cache: ToolpathCache, input: PlanOperationInput): boolean 
   cache.trustSetup && input.setup.tilt === undefined && !input.inputHash.endsWith(CLAMPS_STATED)
 
 /**
+ * DF1163: in a trusted setup the keep-out knows the stated holder, by the collision check's own
+ * envelope (`checkOperations`: the tool's holder, else the machine's, at the plan's stickout). Not
+ * in the hash: that holds the tool, the machine and the stickout already.
+ */
+export function withHolder(input: PlanOperationInput, trusted: boolean): PlanOperationInput {
+  if (!trusted || input.keepOut === undefined) return input
+  const sizes = resolveHolder(input.tool, input.machine).mapOr(undefined, holderSizes)
+  if (sizes === undefined) return input
+  const t = input.tool
+  const holder = toolEnvelope(
+    {
+      diameter: t.diameter.canonical,
+      ...(t.shankDiameter.isSome() ? { shankDiameter: t.shankDiameter.unwrap().canonical } : {}),
+    },
+    input.stickout,
+    sizes,
+  ).map(({ radius, zFrom }) => ({ radius, zFrom }))
+  return { ...input, keepOut: { ...input.keepOut, holder } }
+}
+
+/** The request of an operation, as its setup's trust has it (DF1157, DF1158, DF1163). */
+function requestOf(
+  cache: ToolpathCache,
+  input: PlanOperationInput,
+  region2d: Region2dPort | undefined,
+): AppResult<GeneratorRequest> {
+  const trusted = trustedInput(cache, input)
+  const own = withHolder(input, trusted)
+  return toGeneratorInputs(own, region2d).map((r) => (trusted ? trusting(r, holderBoxes(own)) : r))
+}
+
+/**
  * DF1158: where the holder could meet the setup's workholding, for the kinds that are told of it
  * (facing, pocket): the items' boxes grown by their margin and the holder's reach.
  */
@@ -467,7 +502,11 @@ export const holderBoxes = (
 ): readonly Box[] | undefined =>
   input.kind === 'facing' || input.kind === 'pocket'
     ? (input.keepOut?.zones ?? []).map((z) =>
-        footprintBounds(z.footprint, HOLDER_REACH + (input.keepOut?.margin ?? 0)),
+        // (an entry may go as deep as the operation: every part of the holder counts)
+        footprintBounds(
+          z.footprint,
+          holderReach(input.keepOut!, -Infinity) + input.keepOut!.margin,
+        ),
       )
     : undefined
 
@@ -497,9 +536,7 @@ export async function ensureToolpath(
   const generated =
     input.generationHash === input.inputHash ? undefined : cache.get(input.generationHash)
   if (generated !== undefined) {
-    const request = toGeneratorInputs(input, region2d).map((r) =>
-      trustedInput(cache, input) ? trusting(r, holderBoxes(input)) : r,
-    )
+    const request = requestOf(cache, input, region2d)
     if (request.isErr()) return request
     const trimmed = await airTrimmed(
       cache,
@@ -519,9 +556,7 @@ export async function ensureToolpath(
   // SM-10h: a tilted setup's operation starts at what the earlier setups left
   const truthful = await withTiltTruth(cache, workers, input, ctl, region2d, upstream)
   if (truthful.isErr()) return truthful
-  const request = toGeneratorInputs(truthful.unwrap(), region2d).map((r) =>
-    trustedInput(cache, input) ? trusting(r, holderBoxes(input)) : r,
-  )
+  const request = requestOf(cache, truthful.unwrap(), region2d)
   if (request.isErr()) return request
   let req = request.unwrap()
   let view: string | undefined

@@ -81,8 +81,8 @@ const GROUND_STEP = 0.25
 const PROOF_AREA = 1e-4
 /**
  * DF1142: a return farther than this (mm) from every blocked zone, its margin included, crosses at
- * the retract height, not over the workholding. The generator does not know the holder: this is
- * past the widest spindle body of the library's holders (Ø80 mm), with room.
+ * the retract height, not over the workholding. Where no holder is stated (else its own reach,
+ * DF1163): this is past the widest spindle body of the library's holders (Ø80 mm), with room.
  */
 export const HOLDER_REACH = 50
 
@@ -141,6 +141,8 @@ export interface SidePassOperation {
   readonly levels: readonly SideLevel[]
   /** Never entered or crossed, at any height: workholding with its margin, other parts. */
   readonly blocked?: Region
+  /** DF1163: how far from its axis the holder can meet it (mm); absent: `HOLDER_REACH`. */
+  readonly reach?: number
 }
 
 export interface SidePassStrategy {
@@ -970,6 +972,7 @@ export function generateSidePasses(
   const face = faceRectangle(input.stock)
   const { length, width } = input.stock
   const blocked = op.blocked ?? NONE
+  const reach = op.reach ?? HOLDER_REACH
   const blockedSegs = regionLoops(blocked).flatMap((l) => loopRing(l))
   const free = R + PAD_SHARE * tool.diameter + st.allowance
   const inAir = (p: Vec2): boolean => {
@@ -989,28 +992,30 @@ export function generateSidePasses(
   const limit = probeLimit(cutting.stepover, R)
   const climb = st.direction === 'climb'
   const linkFeed = entryFeed(cutting)
+  /** Whether the holder may be over workholding anywhere straight from `a` to `c`. */
+  const nearHeld = (a: Vec2, c: Vec2): boolean => {
+    const n = Math.max(1, Math.ceil(Math.hypot(c[0] - a[0], c[1] - a[1])))
+    // sampled every millimetre at most: no point between lies more than half of one nearer
+    for (let k = 0; k <= n; k++) {
+      const p: Vec2 = [a[0] + ((c[0] - a[0]) * k) / n, a[1] + ((c[1] - a[1]) * k) / n]
+      if (blockedSegs.some((s) => distanceTo(s, p) < reach + 0.5)) return true
+    }
+    return false
+  }
   /**
    * The height a return from `a` straight to `c` lifts to: workholding near it may stand above the
    * retract plane, and the holder is wider than the tool. Far from all of it (DF1142) the retract
    * height, as without workholding.
    */
-  const liftOver = (a: Vec2, c: Vec2): number => {
-    const n = Math.max(1, Math.ceil(Math.hypot(c[0] - a[0], c[1] - a[1])))
-    // sampled every millimetre at most: no point between lies more than half of one nearer
-    for (let k = 0; k <= n; k++) {
-      const p: Vec2 = [a[0] + ((c[0] - a[0]) * k) / n, a[1] + ((c[1] - a[1]) * k) / n]
-      if (blockedSegs.some((s) => distanceTo(s, p) < HOLDER_REACH + 0.5))
-        return heights.clearanceHeight
-    }
-    return heights.retractHeight
-  }
+  const liftOver = (a: Vec2, c: Vec2): number =>
+    nearHeld(a, c) ? heights.clearanceHeight : heights.retractHeight
   // DF1140: a way down where the tool has not been is fed from the retract height, as without
   // workholding, not from the height over the workholding (it comes down clear of it)
   const airTo = Math.min(heights.clearanceHeight, heights.retractHeight)
   const arcs = { diameter: tool.diameter, floor: cutting.plungeRate }
   const b = new MoveBuilder()
   // DF1151: on from where the call before stopped
-  const blockedKey = JSON.stringify(blocked)
+  const blockedKey = JSON.stringify([blocked, reach])
   const on = from?.blocked === blockedKey ? from : undefined
   let at: Vec3 | undefined = on?.at
   const reports: SideLevelReport[] = []
@@ -1032,7 +1037,7 @@ export function generateSidePasses(
   // DF1157: in a trusted setup all of it is free, but near workholding, where the holder might be
   // over an item, only what the tool has been on (as without)
   const trusted = input.trustSetup === true
-  const keep = HOLDER_REACH - R
+  const keep = Math.max(0, reach - R)
   const known = !trusted
     ? Ok(NONE)
     : blocked.pieces.length === 0
@@ -1051,7 +1056,10 @@ export function generateSidePasses(
     )
   /** The lowest a rapid goes in a trusted setup: over the bed, 0.5 mm over the stock's bottom. */
   const lowest = trusted ? OVER_BOTTOM - input.stock.thickness : -Infinity
-  /** DF1157: straight out from the start `p`, as far as a rapid may go down beside the stock. */
+  /**
+   * DF1157: straight out from the start `p`, as far as a rapid may go down beside the stock; not
+   * where the holder would come over workholding (DF1163).
+   */
   const besideOf = (p: Vec2): Vec2 | undefined => {
     if (!trusted) return undefined
     const dx = p[0] - Math.max(0, Math.min(length, p[0]))
@@ -1060,7 +1068,7 @@ export function generateSidePasses(
     if (d < 1e-9) return undefined
     const more = Math.max(0, R + BESIDE_MARGIN + 0.05 - d)
     const q: Vec2 = [p[0] + (dx / d) * more, p[1] + (dy / d) * more]
-    return clear(q, p) ? q : undefined
+    return clear(q, p) && !nearHeld(q, p) ? q : undefined
   }
   const dist = (a: Vec2, c: Vec2) => Math.hypot(c[0] - a[0], c[1] - a[1])
   const routeLength = (route: readonly Vec2[]) =>

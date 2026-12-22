@@ -31,6 +31,7 @@ import type { DerivedPass, PassOfType, WallsParams } from '../../plan/passes/mod
 import { levels } from '../common'
 import {
   facingRegion,
+  holderReach,
   keepOutRegion,
   keepOutZones,
   regionFacingArea,
@@ -53,7 +54,6 @@ import { loopRing } from '../region-rings'
 import type { GeneratorRequest } from '../request'
 import type { RegionPocketInput, SideClearing } from '../region-pocket'
 import { narrowForAdaptive } from '../side-clearing'
-import { HOLDER_REACH } from '../side-passes'
 import { cutting, milling, WHERE, type RequestContext } from './context'
 import { paramsOf, wallsOf } from './params'
 import { clearedBeside, finishBeside, flatFloors, type Beside } from './slope-beside'
@@ -407,6 +407,10 @@ export function slopeRoughRequest(
         region: r,
         ...(present === undefined ? {} : { present }),
         ...(k.pieces.length === 0 ? {} : { blocked: k }),
+        // DF1163: at the deepest level for all: what one level went over the next ones go over too
+        ...(k.pieces.length === 0 || keepOut?.holder === undefined
+          ? {}
+          : { reach: holderReach(keepOut, deep) }),
         ...(w === undefined || roughing ? { last: true as const } : {}),
         // DF1152: narrow itself, though `r` reaches past its step
         ...(beside || own !== r ? { beside: true as const } : {}),
@@ -894,7 +898,18 @@ export function slopeRequest(
           keepOut.margin,
           Math.max(deepest, breakoutZ(ctx)),
           ctx.wcs,
-        ).andThen((k) => (k.pieces.length === 0 ? Ok(k) : port.offset(k, -HOLDER_REACH)))
+        ).andThen((k) =>
+          k.pieces.length === 0
+            ? Ok(k)
+            : // (sampled a cell apart: what lies between)
+              port.offset(
+                k,
+                -(
+                  holderReach(keepOut, deepest) +
+                  (keepOut.holder === undefined ? 0 : (truth?.sample.cell ?? 0))
+                ),
+              ),
+        )
   if (near.isErr()) return Err(near.unwrapErr())
   const runs: AppResult<SlopeRuns> =
     truth === undefined || area.unwrap().pieces.length === 0
