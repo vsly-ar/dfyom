@@ -100,6 +100,7 @@ export {
   type MachineState,
   type MachineStateBadgeProps,
 } from './MachineStateBadge/MachineStateBadge'
+export { isFocusVisible } from './focus-visible'
 export {
   ContextMenu,
   isContextMenuKey,

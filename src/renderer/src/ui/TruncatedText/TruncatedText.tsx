@@ -8,6 +8,7 @@
 // Doc: docs/conventions/ui.md#copy-and-terminology, docs/plans/proposal-help-tips.md#21-three-kinds-of-help-never-mixed
 import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Tooltip } from '../Tooltip/Tooltip'
+import { isFocusVisible } from '../focus-visible'
 import styles from './TruncatedText.module.css'
 
 /** A focusable ancestor whose keyboard focus reveals the full text. */
@@ -84,7 +85,7 @@ export function TruncatedText({
     if (host === null || !revealOnFocus) return () => observer?.disconnect()
     // the control's keyboard focus (not a click) reveals the full text
     const onFocus = () => {
-      if (focusVisible(host) && revealable()) setOpen(true)
+      if (isFocusVisible(host) && revealable()) setOpen(true)
     }
     const onBlur = () => setOpen(false)
     host.addEventListener('focus', onFocus)
@@ -122,13 +123,4 @@ export function TruncatedText({
 function labelledControl(label: HTMLLabelElement): HTMLElement | null {
   if (label.control !== null) return label.control
   return label.htmlFor === '' ? null : label.ownerDocument.getElementById(label.htmlFor)
-}
-
-/** Keyboard focus (`:focus-visible`); true where the engine cannot tell (jsdom). */
-function focusVisible(el: HTMLElement): boolean {
-  try {
-    return el.matches(':focus-visible')
-  } catch {
-    return true
-  }
 }

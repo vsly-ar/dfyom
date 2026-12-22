@@ -46,7 +46,9 @@ The user (TG #1151): in Plan's 3D view the "selected operation isn't highlighted
 ## Drawing it
 
 - **Solid:** opaque, the part's neutral material with its edges, as Design draws parts. Raw stock faces use `--vp-stock`, cut faces the part's colour, so what is still raw reads at a glance.
-- **Highlight:** the existing selection mix and outline (`surfaceColour`, `selectedAlso`), by surface id: the plan operation's `designOperationIds`. No glow, no new colour. Hovering a row previews it with the hover colour.
+- **Highlight:** the existing selection mix and outline (`surfaceColour`, `selectedAlso`), by surface id: the plan operation's `designOperationIds`. No glow, no new colour. A pattern's or text's cells are outlined only, as in Design. Hovering a row, or reaching it by key, previews it with the hover colour.
+- **One amber:** the Z reference's surface (DF69) was a second amber fill, usually the whole stock top. With an operation selected it is drawn only while it is what is looked at ("Z from" or a tool change hovered, the spot dragged); the spot stays (found building PS1).
+- **Simulation:** its see-through ghost of the part marks nothing.
 - **Change of step:** a short cross-fade (`--motion-fast`), none under reduced motion. The old picture stays until the new one is ready. No spinner under 300 ms, then the present evaluation status.
 - **Words on screen:** the two on the switch. Help is in its (i) and tooltip.
 - **Laser marks, engraving:** as today, up to the step.
@@ -99,12 +101,12 @@ Two more are in [proposal-real-edges.md](proposal-real-edges.md#questions-for-th
 
 Each is about one agent's day or less and updates its docs and help article.
 
-| Slice | What                                                                                                         | Tests                                                                                                                                                      |
-| ----- | ------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| PS1   | Highlight in Plan (DF1124): the selected operation's surfaces, hover from the row. Independent, can go first | Renderer: a pocket, a group, one copy, a chamfer of several edges, a roughing pass, nothing; capture light and dark                                        |
-| PS2   | Core: `partAtStep`, cache, priority, abort                                                                   | Volume after each step of the test part against hand values; last step equals the finished part; an aborted request leaves no objects; perf budgets        |
-| PS3   | Plan (DF1125): the switch, selection to step, cross-fade; the two older controls removed                     | Renderer: each row of [§ What each selection shows](#what-each-selection-shows), two setups, a cut and a disabled operation; axe; hidden e2e with captures |
-| PS4   | Design (DF1126): the switch, the state while picking                                                         | Renderer: step by selection, nested and copied features, picking shows the state before; hidden e2e; axe                                                   |
+| Slice | What                                                                                                   | Tests                                                                                                                                                      |
+| ----- | ------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PS1   | **Done 2026-12-22.** Highlight in Plan (DF1124): the selected operation's surfaces, hover from the row | Renderer: a pocket, a group, one copy, a chamfer of several edges, a roughing pass, nothing; capture light and dark                                        |
+| PS2   | Core: `partAtStep`, cache, priority, abort                                                             | Volume after each step of the test part against hand values; last step equals the finished part; an aborted request leaves no objects; perf budgets        |
+| PS3   | Plan (DF1125): the switch, selection to step, cross-fade; the two older controls removed               | Renderer: each row of [§ What each selection shows](#what-each-selection-shows), two setups, a cut and a disabled operation; axe; hidden e2e with captures |
+| PS4   | Design (DF1126): the switch, the state while picking                                                   | Renderer: step by selection, nested and copied features, picking shows the state before; hidden e2e; axe                                                   |
 
 **Order with the sister proposal:** PS1, PS2, RE1–RE4, PS3, RE5, RE6–RE8, PS4. PS1 and PS3 are the quick visible gains; the picker (RE5) brings the "before" state of PS4 with it.
 

@@ -108,6 +108,12 @@ describe('Z reference in the plan viewport (DF69)', () => {
     const drill3 = t.top().operations.find((o) => o.designOperationIds.includes('drill3'))!
     t.select(drill3.id)
     await waitFor(() => expect(zRef()?.level).toBe(-0.5))
+    // DF1124: its spot only, the part marks the operation; the surface comes with "Z from"
+    expect(zRef()!.patch).toEqual([])
+    act(() => zRef()!.onDrag('start', zRef()!.at))
+    expect(zRef()!.patch.length).toBeGreaterThan(0)
+    act(() => zRef()!.onDrag('cancel', zRef()!.at))
+    expect(zRef()!.patch).toEqual([])
   })
 
   it('drags the spot on the grid inside the patch and commits one update on release', async () => {

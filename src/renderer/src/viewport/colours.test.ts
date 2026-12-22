@@ -69,6 +69,17 @@ describe('surface colours', () => {
     )
   })
 
+  it('DF1124: hovered operations of a list row, the selection over them', () => {
+    const row = { hoveredOperations: new Set(['pocket1', 'pocket2']) }
+    expect(surfaceColour('pocket2.floor', row, palette)).toEqual(palette.hover)
+    expect(surfaceColour('drill1.wall', row, palette)).toEqual(palette.part)
+    expect(isOutlined('pocket2.floor', row)).toBe(false)
+    const selected = { ...row, selectedOperation: 'pocket1' }
+    expect(surfaceColour('pocket1.floor', selected, palette)).toEqual(
+      mix(palette.part, palette.selected, MIX.selected),
+    )
+  })
+
   it('a selected face: that one surface tinted and outlined; stock hover per face (DF22)', () => {
     const face = { selectedSurface: 'stock.top', stockFaces: true }
     const tint = mix(palette.part, palette.selected, MIX.selected)

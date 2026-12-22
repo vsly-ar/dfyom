@@ -40,7 +40,7 @@ The canvas control switches the main view:
 
 - **Drawing**: the [[plan-drawing|drawing view]] of the selected operation's toolpaths with dimensions.
 - **Simulation**: [[plan-simulation|the simulated cut]].
-- **3D**: the stock, the part and the toolpaths in space.
+- **3D**: the stock, the part and the toolpaths in space. The selected operation's surfaces are marked; pointing at a row previews its surfaces.
 - **Split**: two views side by side.
 
 ## Toolpaths

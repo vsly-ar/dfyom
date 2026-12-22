@@ -73,9 +73,13 @@ export function useZRefOverlay({
       })
       if (!r.ok) setHeld(null)
     }
+    const operation = allPlanOperations(plan).some((o) => o.id === selected)
+    const dragging = held !== null && held.run === run && held.dragging
     return {
       key: `${run}:${z.surface}`,
-      patch: outline.patch,
+      // DF1124: with an operation selected the part marks its surfaces, so the reference shows its
+      // spot only; its surface comes with a hovered tool change or "Z from", and while dragging
+      patch: operation && preview === undefined && !dragging ? [] : outline.patch,
       level: z.level,
       at,
       clearance: outline.clearance,
@@ -85,7 +89,7 @@ export function useZRefOverlay({
       ),
       // DF979: a pass's own tool run keeps the default reference (nothing stores another)
       draggable: allows(plan, 'plan.operation.update') && ownerPlanOperation(run) === undefined,
-      dragging: held !== null && held.run === run && held.dragging,
+      dragging,
       onDrag(phase, point) {
         if (phase === 'cancel') return setHeld(null)
         if (phase === 'start') return setHeld({ run, at, dragging: true })
@@ -95,5 +99,5 @@ export function useZRefOverlay({
         void commit(to)
       },
     }
-  }, [zRun, plan, held, call, units])
+  }, [zRun, plan, held, call, units, selected, preview])
 }
