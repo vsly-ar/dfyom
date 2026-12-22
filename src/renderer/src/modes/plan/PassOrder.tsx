@@ -19,6 +19,7 @@ import { orderedPasses } from '../../../../core/plan/passes/persisted'
 import { machiningSections, passName, wholeOperations } from '../../../../core/plan/passes/sections'
 import { sameCutOf, shareWhereSafe } from '../../../../core/plan/passes/share'
 import { operationDependencies } from '../../../../core/plan/order'
+import { slopeNeighbours } from '../../../../core/plan/slope-neighbours'
 import { partFromDTO } from '../../../../core/design/operation'
 import { planMessages, sentence } from '../../messages/plan'
 import { planTip } from '../../messages/plan-help'
@@ -64,6 +65,7 @@ export function PassOrder({
     shareWhereSafe(setup.passes, {
       sameCut: sameCutOf(plan),
       deps: operationDependencies(setup.operations, part.unwrap()),
+      beside: slopeNeighbours(plan, setup.operations, part.unwrap()),
     }).length < setup.passes.length
   const label = (i: number): string => {
     const p = passes[i]!

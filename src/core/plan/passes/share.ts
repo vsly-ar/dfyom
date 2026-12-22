@@ -7,6 +7,7 @@
  */
 import { deepEqual } from '../../library/snapshot'
 import type { PassDTO, PassTargetDTO, PlanDTO, PlanOperationDTO, SetupDTO } from '../plan.dto'
+import { splitBySlope } from '../slope-neighbours'
 import { OVERRIDABLE, ownsTool, SHAREABLE } from './fields'
 import { passTypesInOrder, targetOf, uniquePassId } from './persisted'
 
@@ -15,6 +16,8 @@ export interface ShareContext {
   readonly sameCut: (a: string, b: string) => boolean
   /** Each operation's operations it starts from or chamfers (`operationDependencies`). */
   readonly deps?: ReadonlyMap<string, Iterable<string>>
+  /** DF1207: the flat pockets each sloped operation is cut out of (`slopeNeighbours`). */
+  readonly beside?: ReadonlyMap<string, Iterable<string>>
 }
 
 /** Why a pass can't join another (a `plan.pass` refusal's rule). */
@@ -99,6 +102,19 @@ export function orderIssue(
 }
 
 /**
+ * DF1207: whether `next` puts a sloped operation between the passes of a flat pocket beside it
+ * where `passes` did not: its clearing needs that pocket whole.
+ */
+export function splitsMore(
+  passes: readonly PassDTO[],
+  next: readonly PassDTO[],
+  beside: ReadonlyMap<string, Iterable<string>> | undefined,
+): boolean {
+  const was = splitBySlope(passes, beside)
+  return [...splitBySlope(next, beside)].some((x) => !was.has(x))
+}
+
+/**
  * Operation `op`'s pass `own` joining `into` in `passes`: the passes after the join, or why it
  * can't. The join keeps `into`'s place in the order: `op` is cut there, after `into`'s targets.
  */
@@ -117,7 +133,8 @@ export function share(
   if (target === undefined) return { refused: 'otherParams' }
   const next = withJoin(passes, own, into, op, target)
   const issue = orderIssue(next, ctx.deps)
-  return issue === undefined ? { ok: next } : { refused: issue }
+  if (issue !== undefined) return { refused: issue }
+  return splitsMore(passes, next, ctx.beside) ? { refused: 'dependency' } : { ok: next }
 }
 
 /**

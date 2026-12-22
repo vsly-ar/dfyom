@@ -20,4 +20,4 @@ Some values can differ per operation inside a shared pass: depth limits, stock t
 
 ## Share where safe
 
-**Share where safe**, in the setup's [[plan-passes#pass-order|Pass order]], joins passes of the same type and tool where the machining order allows. A feeds edit on a pass it joined then changes every operation the pass cuts.
+**Share where safe**, in the setup's [[plan-passes#pass-order|Pass order]], joins passes of the same type and tool where the machining order allows. A sloped pocket is not cut in between the passes of a flat pocket it falls into: that one is finished first. A feeds edit on a pass it joined then changes every operation the pass cuts.

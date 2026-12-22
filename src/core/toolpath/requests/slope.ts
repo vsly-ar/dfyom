@@ -911,25 +911,20 @@ export function slopeRequest(
               ),
         )
   if (near.isErr()) return Err(near.unwrapErr())
+  const finish = () =>
+    slopeRows({
+      tool,
+      slope,
+      area: area.unwrap(),
+      reach: kept.unwrap(),
+      ...(b === undefined ? {} : { bounds: b }),
+      strategy,
+    })
   const runs: AppResult<SlopeRuns> =
     truth === undefined || area.unwrap().pieces.length === 0
-      ? Ok({})
-      : overTruth(
-          port,
-          truth,
-          region,
-          tool,
-          slope,
-          g,
-          slopeRows({
-            tool,
-            slope,
-            area: area.unwrap(),
-            ...(b === undefined ? {} : { bounds: b }),
-            strategy,
-          }),
-          near.unwrap(),
-        )
+      ? // DF1207: workholding cuts sides into the area that the generator cannot tell
+        Ok(keepOut === undefined ? {} : { rows: finish().rows })
+      : overTruth(port, truth, region, tool, slope, g, finish(), near.unwrap())
   if (runs.isErr()) return Err(runs.unwrapErr())
   return cutting(pass.feeds, ['spindleSpeed', 'feedRate', 'plungeRate'], ctx.id).map(
     (c): GeneratorRequest => ({

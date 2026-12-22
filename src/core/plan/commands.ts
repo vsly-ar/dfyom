@@ -230,6 +230,7 @@ import { checkAllowed, nextStatus } from './status'
 import { splitDismissed } from './finding-key'
 import { cutIds, cutLocked, cutTest, firstCut } from './cut'
 import { defaultOrder, operationDependencies } from './order'
+import { slopeNeighbours } from './slope-neighbours'
 import {
   defaultOrderLeft,
   heldPasses,
@@ -1086,6 +1087,7 @@ function applyPassOrder(
     passes = shareWhereSafe(setup.passes, {
       sameCut,
       deps: operationDependencies(setup.operations, plan.part),
+      beside: slopeNeighbours(plan.dto, setup.operations, plan.part),
     })
   } else if (order === 'byTool') {
     // DF984: the tools of the passes with their own count, and the tool the setup before ends with
@@ -1896,6 +1898,9 @@ const operationUpdate = defineCommand({
       },
       where,
       passSetup === undefined ? undefined : operationDependencies(passSetup.operations, plan.part),
+      passSetup === undefined || !argPasses.some((a) => a.join !== undefined)
+        ? undefined
+        : slopeNeighbours(plan.dto, passSetup.operations, plan.part),
     )
     if (edits.isErr()) return edits
     const { passes: work, feeds: feedEdits } = edits.unwrap()

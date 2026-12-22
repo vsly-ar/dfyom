@@ -155,3 +155,30 @@ describe('the default sharing and a tool change (syncPasses)', () => {
     expect(setup.passes[1]!.params).toEqual({ peckDepth: mm(2) })
   })
 })
+
+describe('a slope beside a flat pocket (DF1207)', () => {
+  const beside = new Map([['s', ['f']]])
+  const both = (first: string, then: string) => [
+    pass(`${first}.clear`, 'clear', [first]),
+    pass(`${first}.walls`, 'walls', [first]),
+    pass(`${then}.clear`, 'clear', [then]),
+    pass(`${then}.walls`, 'walls', [then]),
+  ]
+
+  it('is not shared between the passes of the pocket it falls into', () => {
+    const passes = both('f', 's')
+    expect(share(passes, passes[2]!, passes[0]!, 's', { sameCut: alike, beside })).toEqual({
+      refused: 'dependency',
+    })
+    expect(shareWhereSafe(passes, { sameCut: alike, beside })).toEqual(passes)
+  })
+
+  it('shares with a pocket cut after it, and with others', () => {
+    const passes = both('s', 'f')
+    expect(ids(shareWhereSafe(passes, { sameCut: alike, beside }))).toEqual([
+      ['s.clear', ['s', 'f']],
+      ['s.walls', ['s', 'f']],
+    ])
+    expect(shareWhereSafe(both('g', 's'), { sameCut: alike, beside })).toHaveLength(2)
+  })
+})
