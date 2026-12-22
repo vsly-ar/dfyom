@@ -23,6 +23,7 @@ import type { AppError } from '../../shared/errors/app-error'
 import type { ResolvedFeeds } from './feeds'
 import type { ChamferRecesses, ResolvedStrategy } from './strategy'
 import { chamferCuts, holeDepth, loopCut, materialBelow, toolRoom } from './strategy'
+import { bevelOvercut, OVERCUT_NOTICE } from '../geometry/bevel-slope'
 import { chamferFit } from '../geometry/tool-fit'
 import { localStock, type Direction } from '../geometry/face'
 import { PLANE_ID_PATTERN } from '../geometry/plane'
@@ -282,8 +283,10 @@ function belowTop(table: SurfaceTable, id: string): number {
 }
 
 /** The tool checks of the table (docs/modes/plan-v0.1.md#tool-assignment-and-checks). */
-export function toolFindings(i: ToolCheckInput): Finding[] {
-  const out: Finding[] = []
+export function toolFindings(
+  i: ToolCheckInput,
+): (Finding & { readonly severity?: PlanWarning['severity'] })[] {
+  const out: (Finding & { readonly severity?: PlanWarning['severity'] })[] = []
   const add = (field: string, rule: string, message: string, params: Finding['params'] = {}) =>
     out.push({ field, rule, message, params })
   const { tool, part, stock } = i
@@ -458,12 +461,27 @@ export function toolFindings(i: ToolCheckInput): Finding[] {
         }
         if (loop !== undefined) {
           // a general edge (edge-chamfers.md § Tool): angle and slant (one ring), then reach
+          const bevel = {
+            width: op.width.canonical,
+            angle: op.angle.canonical,
+            ...(op.radius === undefined ? {} : { radius: op.radius.canonical }),
+            ...(i.strategy.kind === 'chamfer' && i.strategy.scallop !== undefined
+              ? { scallop: i.strategy.scallop }
+              : {}),
+            ...(i.strategy.kind === 'chamfer' && i.strategy.tipOffset !== undefined
+              ? { tipOffset: i.strategy.tipOffset }
+              : {}),
+            ...toolRoom(op, part.operations, stock, part.planes, i.recesses),
+          }
+          const cone = {
+            diameter: D,
+            ...(tool.angle.isSome() ? { angle: tool.angle.unwrap().canonical } : {}),
+            tipDiameter: tool.tipDiameterMm,
+          }
           const unfit = chamferFit(
             {
               type: tool.type,
-              diameter: D,
-              ...(tool.angle.isSome() ? { angle: tool.angle.unwrap().canonical } : {}),
-              tipDiameter: tool.tipDiameterMm,
+              ...cone,
               ...(tool.shankDiameter.isSome() && {
                 shankDiameter: tool.shankDiameter.unwrap().canonical,
               }),
@@ -472,20 +490,25 @@ export function toolFindings(i: ToolCheckInput): Finding[] {
                 cornerRadius: tool.cornerRadius.unwrap().canonical,
               }),
             },
-            {
-              width: op.width.canonical,
-              angle: op.angle.canonical,
-              ...(op.radius === undefined ? {} : { radius: op.radius.canonical }),
-              ...(i.strategy.kind === 'chamfer' && i.strategy.scallop !== undefined
-                ? { scallop: i.strategy.scallop }
-                : {}),
-              ...(i.strategy.kind === 'chamfer' && i.strategy.tipOffset !== undefined
-                ? { tipOffset: i.strategy.tipOffset }
-                : {}),
-              ...toolRoom(op, part.operations, stock, part.planes, i.recesses),
-            },
+            bevel,
           )
-          if (unfit !== undefined) add('tool', unfit.rule, unfit.detail, numeric(unfit.values))
+          if (unfit !== undefined) {
+            add('tool', unfit.rule, unfit.detail, numeric(unfit.values))
+            break
+          }
+          // DF1129: on a slope the cone cuts a little too deep, which does not spoil the bevel
+          if (op.radius !== undefined || tool.type !== 'chamferMill') break
+          const overcut = bevelOvercut(bevel, cone, bevel.tipOffset)
+          if (overcut > OVERCUT_NOTICE)
+            out.push({
+              field: 'tool',
+              rule: 'slopeOvercut',
+              severity: 'warning',
+              message:
+                `on the sloped face the V-bit cuts up to ${+overcut.toFixed(2)} mm too deep ` +
+                'beside the bevel: a smaller chamfer or only the downhill side avoids it',
+              params: { overcut },
+            })
           break
         }
         const cut = chamferCuts(op, part.operations, stock, tool, part.planes, i.recesses)

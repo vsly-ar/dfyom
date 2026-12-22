@@ -284,13 +284,24 @@ Status: **built** (2026-12-14, hardening [DF714](../plans/hardening-log.md#intak
 
 ## A bevel on a slope (DF1129)
 
-Status: **built** (2026-12-22, hardening [DF1129](../plans/hardening-log.md#intake-rows)), a stopgap until the toolpath keeps off the part ([DF725](../plans/hardening.md#intake-user-feedback-goes-here)). A V-bit stands upright and is only moved down with the edge ([§ Edge height](#edge-height-df668)). On a side that climbs, and on the uphill side, its cone then goes into the bevel and the face beside the place it cuts: 0.80 mm for a 0.5 mm bevel at 45°, without a finding.
+Status: **built** (2026-12-22, hardening [DF1129](../plans/hardening-log.md#intake-rows)), a stopgap until the toolpath keeps off the part ([DF725](../plans/hardening.md#intake-user-feedback-goes-here)). A V-bit stands upright and is only moved down with the edge ([§ Edge height](#edge-height-df668)). On a side that climbs its cone then goes into the bevel and the face beside the place it cuts: 0.80 mm for a 0.5 mm bevel at 45°, without a finding.
 
-- **The rule.** `bevelOvercut` (`geometry/bevel-slope.ts`) stands the cone along the whole edge, where the plan's tip offset and levels put it, and measures how far it goes below the designed part (the rays of DF714). More than 0.1 mm (`OVERCUT_LIMIT`) is refused with fit rule `slope`: an error in Plan, which blocks generating and exporting, and in the generator. Design says it too, without a tip offset, which only the plan knows.
-- **Why 0.1 mm.** It is `FILLET_LIFT`: about what the stock's flatness and the tool's length setting are good for on a small router, and what a fillet on a slope may already be off by.
-- **What that allows.** On the uphill side the designed bevel ends in a step of width · tan(slope), which an upright cone cuts away: that decides for a whole rim. A 0.5 mm bevel is accepted up to about 11°, 1 mm up to 5°, 2 mm up to 2°. On the sides that climb it grows with the slope and with the tip offset (0.07 mm at 20° for 0.5 mm). The downhill side alone is always accepted.
-- **Not covered.** The flat end mill that roughs a wide bevel is not judged by itself; where it would cut too deep (0.17 mm at 30°) the V-bit is refused on the same sides. A round edge has no height along it, so it is not judged.
-- **Tests.** `plan/bevel-slope.test.ts` (accepted: the surface left is at most the limit below the designed part; refused: it would have been more).
+- **The measure.** `bevelOvercut` (`geometry/bevel-slope.ts`) stands the cone along the whole edge, where the plan's tip offset and levels put it, and measures how far it goes below the designed part (the rays of DF714).
+- **The uphill side's step is not counted.** There the designed bevel ends at x = width, where the face is already width · tan(slope) higher (DF716). The flank goes on until it meets the face, at width / (1 − tan(slope)) for a 90° V-bit, and takes the step off; the bevel itself is cut as designed. Measured on the cut surface: a 0.5 mm bevel gets 0.75 mm wide at 20° and 0.9 mm at 25°. Beyond twice the width (from about 27°) the rest counts: the bevel would run far into the face (3 mm wide at 40°, never ending at 45°).
+- **More than 0.1 mm: a warning** (`plan.check` `slopeOvercut`) that names the amount; the toolpath is generated. 0.1 mm (`OVERCUT_NOTICE`) is `FILLET_LIFT`: about what the stock's flatness and the tool's length setting are good for on a small router.
+- **More than half the bevel's width, at most 0.5 mm: an error** (`overcutLimit`, fit rule `slope`), which blocks generating and exporting. A cut that deep changes the bevel's shape, not only its size. The generator, the choice of a library tool and Design refuse the same; Design without a tip offset, which only the plan knows.
+- **What that allows** (whole rim, 90° V-bit, 0.5 mm tip offset):
+
+  | Bevel  | Warning from | Refused from |
+  | ------ | ------------ | ------------ |
+  | 0.5 mm | 24°          | 33°          |
+  | 1 mm   | 20°          | 37°          |
+  | 2 mm   | 16°          | 32°          |
+
+  The downhill side alone is always accepted. One climbing side alone is judged with its run-outs: the uphill one goes into the face earlier (0.5 mm: warning from 22°, refused from 25°).
+
+- **Not covered.** The flat end mill that roughs a wide bevel is not judged by itself: at 30° it goes 0.17 mm into the bevel. A round edge has no height along it, so it is not judged.
+- **Tests.** `plan/bevel-slope.test.ts` (accepted, warned and refused, each against the surface the toolpath leaves).
 
 ## Edges on other faces (DF669)
 

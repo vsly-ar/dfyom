@@ -9,7 +9,7 @@
  * docs/modes/design-v0.3.md#dfm-checks-for-shapes
  */
 import type { DfmTool } from './dfm'
-import { bevelOvercut, OVERCUT_LIMIT } from './bevel-slope'
+import { bevelOvercut, overcutLimit } from './bevel-slope'
 import {
   CHAMFER_ANGLE_TOLERANCE,
   chamferDepth,
@@ -755,20 +755,21 @@ function entryFit(
   return hit === undefined ? undefined : recessUnfit(tool, hit)
 }
 
-/** DF1129: on a sloped face the cone may cut only a little below the designed part (rule `slope`). */
+/** DF1129: on a sloped face the cone may not spoil the designed part (rule `slope`). */
 function slopeFit(
   tool: DfmTool,
   c: Extract<ChamferFitInput, { readonly width: number }>,
 ): ToolUnfit | undefined {
   const overcut = bevelOvercut(c, tool, c.tipOffset)
-  return overcut <= OVERCUT_LIMIT
+  const limit = overcutLimit(c.width)
+  return overcut <= limit
     ? undefined
     : {
         rule: 'slope',
         detail:
           `on the sloped face the cone cuts up to ${mm(overcut)} too deep beside the bevel ` +
-          `(at most ${mm(OVERCUT_LIMIT)}): use a smaller chamfer or bevel only the downhill side`,
-        values: { overcut, limit: OVERCUT_LIMIT },
+          `(at most ${mm(limit)}): use a smaller chamfer or bevel only the downhill side`,
+        values: { overcut, limit },
       }
 }
 

@@ -580,7 +580,7 @@ export function evaluateOperation(
     // PW14: a decorative operation is not its pocket's clearing: only its reach applies
     if (decor !== undefined && f.field !== 'stickout') continue
     else if (truthDecides && f.field === 'stickout' && f.rule === 'reach') continue
-    else push(f)
+    else push(f, 'plan.check', f.severity)
   // DF945: a stored stickout the holder no longer allows (its collet depth or the tool changed)
   if (planned.source === 'set') {
     const issue = stickoutIssue(stickout, t, plan.machine, ['stickout'])

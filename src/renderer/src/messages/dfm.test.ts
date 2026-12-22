@@ -280,8 +280,8 @@ describe('dfm messages', () => {
       'The 6 mm flat end mill would cut into what lies under the board: the chamfer is 3.05 mm deep, and the tip may go 3 mm below its face. Use a smaller chamfer or thicker stock.',
     )
     // DF1129: a cone on a sloped face
-    expect(text({ rule: 'slope', overcut: 0.8, limit: 0.1 })).toBe(
-      'On this sloped face the 6 mm flat end mill would cut up to 0.8 mm too deep beside the bevel (at most 0.1 mm). Use a smaller chamfer or bevel only the downhill side.',
+    expect(text({ rule: 'slope', overcut: 0.8, limit: 0.25 })).toBe(
+      'On this sloped face the 6 mm flat end mill would cut up to 0.8 mm too deep beside the bevel (at most 0.25 mm). Use a smaller chamfer or bevel only the downhill side.',
     )
     expect(text({ rule: 'recess', toolDiameter: 12, coneReach: 3.75, clearance: 2.93 })).toBe(
       "The 6 mm flat end mill would cut into the wall around the chamfer: it reaches 3.75 mm past the chamfer's edge, and the wall is 2.93 mm away. Use a smaller tool or widen the recess.",

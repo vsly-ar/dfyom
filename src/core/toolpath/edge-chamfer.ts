@@ -73,7 +73,7 @@ import {
   type FlankRoughing,
   type RecessedBevel,
 } from '../geometry/chamfer-recess'
-import { bevelOvercut, OVERCUT_LIMIT } from '../geometry/bevel-slope'
+import { bevelOvercut, overcutLimit } from '../geometry/bevel-slope'
 import { EdgeTopIndex, type EdgeTop } from '../geometry/edge-top'
 import {
   FILLET_SCALLOP,
@@ -728,13 +728,14 @@ export function generateEdgeChamfer(
       coneReach: hit.reach,
       clearance: hit.clearance,
     })
-  // DF1129: on a sloped face the cone cuts next to nothing below the designed part
+  // DF1129: on a sloped face the cone may not spoil the designed part
   if (rough === undefined && fillet === undefined) {
     const overcut = bevelOvercut(op, cone, st.tipOffset)
-    if (overcut > OVERCUT_LIMIT)
+    const limit = overcutLimit(op.width)
+    if (overcut > limit)
       issues.rule('check', 'operation.width', 'slope', 'the tool would cut into the sloped face', {
         overcut,
-        limit: OVERCUT_LIMIT,
+        limit,
       })
   }
   // DF678: a slotted through hole's tip stays in the board

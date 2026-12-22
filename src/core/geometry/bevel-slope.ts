@@ -2,7 +2,13 @@
  * How far a chamfer mill cuts too deep along a bevel on a sloped face (hardening DF1129, DF725). The
  * tool stands upright and is only moved down with the edge's height, so on a side that climbs, and on
  * the uphill side, its cone goes into the bevel and the face beside the place it cuts. Until the
- * toolpath keeps off the part (DF725) a bevel cut too deep by more than `OVERCUT_LIMIT` is refused.
+ * toolpath keeps off the part (DF725) the plan warns above `OVERCUT_NOTICE` and refuses the bevel above
+ * `overcutLimit`.
+ *
+ * On the uphill side the designed bevel ends in a step `width` in from the edge, where the face is
+ * already higher (DF716). The cone's flank goes on past it until it meets the face and takes the step
+ * off: the bevel gets wider there, nothing else is cut. That is no overcut while the bevel stays within
+ * `STEP_WIDTH` times its width; what the flank cuts beyond is.
  * Doc: docs/modes/edge-chamfers.md#a-bevel-on-a-slope-df1129
  *
  * Pure, headless; the fit rule (`slope`, tool-fit.ts) and the generator (edge-chamfer.ts) read it.
@@ -20,10 +26,16 @@ import {
 import { FILLET_LIFT, KEY_BUCKET, partPoints, pointKey, type PartPoint } from './fillet-tool'
 
 /**
- * The most a chamfer mill may cut below the designed part (mm): what a fillet's tool may be off the
- * round by (`FILLET_LIFT`), so both kinds of edge break are judged alike.
+ * A chamfer mill that cuts more than this below the designed part is a warning (mm): what a fillet's
+ * tool may be off the round by (`FILLET_LIFT`), so both kinds of edge break are judged alike.
  */
-export const OVERCUT_LIMIT = FILLET_LIFT
+export const OVERCUT_NOTICE = FILLET_LIFT
+
+/** More than this below the designed part spoils a bevel (mm): it is refused. */
+export const overcutLimit = (width: number): number => Math.min(width / 2, 0.5)
+
+/** The uphill side's bevel may get this many times as wide as designed. */
+const STEP_WIDTH = 2
 
 const known = new WeakMap<readonly FilletRay[], Map<string, number>>()
 
@@ -42,8 +54,12 @@ export function bevelOvercut(op: RecessedBevel, tool: Cone, tipOffset = 0): numb
   const t = Math.tan((op.angle * Math.PI) / 360)
   const points = partPoints(
     rays,
-    { width: op.width, height: (edge, x) => edge - (op.width - x) / t, name: `bevel${op.angle}` },
-    Math.ceil(op.width + tool.diameter),
+    {
+      width: STEP_WIDTH * op.width,
+      height: (edge, x) => edge - (op.width - x) / t,
+      name: `bevel${op.angle}`,
+    },
+    Math.ceil(STEP_WIDTH * op.width + tool.diameter),
   )
   let worst = 0
   for (const stand of standsOf(op, tool, tipOffset, t))

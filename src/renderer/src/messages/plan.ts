@@ -2979,6 +2979,7 @@ export const FINDING_TITLES: Readonly<
       plungeThrough: 'Plunge below the board',
       recess: 'Tool hits the wall around the chamfer',
       slope: 'Chamfer cuts too deep on the slope',
+      slopeOvercut: 'Chamfer a little too deep on the slope',
       through: 'Chamfer deeper than the board',
       // DF601: a bevel roughing's flat end mill
       roughAir: 'No air to enter the bevel',
