@@ -308,7 +308,7 @@ describe('AppShell', () => {
     // DF143: "Advanced user", off by default; the back-off distance shows for everyone (DF173 G2)
     const advanced = within(dialog).getByRole('switch', { name: 'Advanced user' })
     expect(advanced).not.toBeChecked()
-    expect(advanced).toHaveAccessibleDescription(/Skips the confirmations before Home/)
+    expect(advanced).toHaveAccessibleDescription(/for air, and skips some confirmations/)
     expect(within(dialog).getByRole('combobox', { name: 'Back-off distance' })).toBeVisible()
     await user.click(advanced)
     expect(bridge.settingsPatches.at(-1)).toEqual({ advancedUser: true })
