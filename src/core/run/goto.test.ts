@@ -335,3 +335,38 @@ describe('goToMoves: the machine top is never passed (DF214)', () => {
     })
   })
 })
+
+describe('Z not set for the tool waiting (DF1199)', () => {
+  const at = {
+    from: [-100, -100, -20] as const,
+    wco: [-400, -300, -60] as const,
+    mode: 'absolute' as const,
+    safeZ: -1,
+    lift: 'none' as const,
+    top: -1,
+    workZUnset: true,
+  }
+  it('never comes down to a work Z; up, across, machine and relative targets are as typed', () => {
+    const r = goToMoves({ ...at, frame: 'work', target: [0, 0, 5] })
+    expect(expectErrCode(r, 'run.travel').frames[0]?.data).toMatchObject({
+      axis: 'z',
+      zUnset: true,
+    })
+    // the shown Z typed back, rounded to the display
+    expect(goToMoves({ ...at, frame: 'work', target: [0, 0, 39.996] }).isOk()).toBe(true)
+    expect(goToMoves({ ...at, frame: 'work', target: [0, 0, 45] }).isOk()).toBe(true)
+    expect(goToMoves({ ...at, frame: 'machine', target: [-100, -100, -55] }).isOk()).toBe(true)
+    expect(goToMoves({ ...at, frame: 'work', mode: 'relative', target: [0, 0, -5] }).isOk()).toBe(
+      true,
+    )
+    expect(goToMoves({ ...at, workZUnset: false, frame: 'work', target: [0, 0, 5] }).isOk()).toBe(
+      true,
+    )
+  })
+  it('the safe height is the machine top: the stock top is unknown to this tool', () => {
+    const envelope = { travel: [800, 600, 100] as const, pullOff: 1, homingMask: 0 }
+    expect(goToSafeZ({ wcoZ: -60, clearance: 10, envelope })).toBe(-50)
+    expect(goToSafeZ({ wcoZ: -60, clearance: 10, envelope, workZUnset: true })).toBe(-1)
+    expect(goToTopShort({ wcoZ: -5, clearance: 10, top: -1, workZUnset: true })).toBeUndefined()
+  })
+})

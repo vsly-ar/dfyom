@@ -312,6 +312,10 @@ describe('touchOffMoves', () => {
 })
 
 describe('goToGate (DF128)', () => {
+  it('the recovery and Check alignment stay refused at a tool change (DF1199)', () => {
+    expect(goToGate(open(job('toolChange')), { noJob: true })).toBe('Not while a run is going.')
+  })
+
   it.each([
     [closedStatus(), 'Connect to a machine first.', 'Connect to a machine first.'],
     [
@@ -320,7 +324,13 @@ describe('goToGate (DF128)', () => {
       'Home the machine first: the position is unknown.',
     ],
     [open(job('streaming')), 'Not while a run is going.', 'Not while a run is going.'],
-    [open(job('toolChange')), 'Not while a run is going.', 'Not while a run is going.'],
+    // DF1199: at a tool change as with no run; at no other pause
+    [open(job('toolChange')), null, null],
+    [open({ ...job('toolChange'), spindle: 1000 }), null, 'Stop the spindle first.'],
+    [open({ ...job('toolChange'), state: 'Jog' }), null, 'The machine is still jogging.'],
+    ...(['programPause', 'headChange', 'held'] as const).map(
+      (p) => [open(job(p)), 'Not while a run is going.', 'Not while a run is going.'] as const,
+    ),
     [open({ state: 'Alarm', alarm: { code: 9, text: '' } }), null, 'Home the machine first.'],
     [open({ state: 'Hold:0' }), null, 'Not while the machine is moving.'],
     [open({ state: 'Jog' }), null, 'The machine is still jogging.'],

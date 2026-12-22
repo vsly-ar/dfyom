@@ -10,6 +10,7 @@
 // df69-z-inspector-*.png, df69-z-spot-*.png mid-drag). DF69 with M4: in Run, the tool change
 // onto the faced floor names it and its spot, shows them in the viewport, moves back over the spot
 // after a jog away, and Probe Z lays the virtual plate on the floor (G54 Z 0.5 mm lower).
+// DF1199: Go to coordinates from that tool change, before Z is set; the run then goes on to its end.
 // DF170: that Probe Z starts at the tool-change height (machine Z −1), far above the plate, and
 // seeks down to it; the run then continues to the end.
 // DF945: each run shows its tool's stickout in the plan ("Stickout 21 mm"; renders df130-stickout-*.png).
@@ -468,8 +469,34 @@ test('run: the later tool touches off on the faced floor, moves to its spot and 
   await expect(page.locator('[data-zref-spot]')).toBeAttached()
   const moveTo = change.getByRole('button', { name: 'Move to touch-off spot' })
   await expect(moveTo).toHaveCount(0)
-  // jogged away (to change the tool), then back over the spot, confirmed
-  await change.getByRole('button', { name: 'Jog X+' }).click()
+  // DF1199: gone away to coordinates (to change the tool): Go to takes the dialog's place, the
+  // last tool's work Z is not offered as a way down, and the dialog comes back on arrival
+  await change.getByRole('button', { name: 'Go to…' }).click()
+  const goTo = page.getByRole('dialog', { name: 'Go to' })
+  await expect(goTo).toBeVisible()
+  await expect(change).toBeHidden()
+  await goTo.getByRole('textbox', { name: 'Z' }).fill('5')
+  await expect(goTo.getByText(/^Z is not set for this tool yet/)).toBeVisible()
+  await expect(goTo.getByRole('button', { name: 'Go', exact: true })).toBeDisabled()
+  if (process.env['DFYOM_UX_SHOTS'] !== undefined)
+    await page.screenshot({ path: `${process.env['DFYOM_UX_SHOTS']}/df1199-go-to.png` })
+  await goTo.getByRole('radio', { name: 'Relative' }).click()
+  await goTo.getByRole('textbox', { name: 'X' }).fill('20')
+  await goTo.getByRole('textbox', { name: 'Z' }).fill('-10')
+  await goTo.getByRole('button', { name: 'Go', exact: true }).click()
+  await expect(goTo).toBeHidden()
+  await expect(change).toBeVisible()
+  if (process.env['DFYOM_UX_SHOTS'] !== undefined) {
+    await page.waitForTimeout(400)
+    await page.screenshot({ path: `${process.env['DFYOM_UX_SHOTS']}/df1199-tool-change.png` })
+  }
+  const low = await bridgeCall<{ mpos: number[] }>(page, 'run.status.get')
+  expect(low.mpos[2]).toBeCloseTo(-11, 3)
+  // jogged up again, then back over the spot, confirmed
+  await change.getByRole('button', { name: 'Go to…' }).click()
+  await goTo.getByRole('button', { name: 'Machine top Z' }).click()
+  await goTo.getByRole('button', { name: 'Go', exact: true }).click()
+  await expect(goTo).toBeHidden()
   await expect(moveTo).toBeVisible()
   await moveTo.click()
   const move = page.getByRole('alertdialog', { name: 'Move to the touch-off spot?' })

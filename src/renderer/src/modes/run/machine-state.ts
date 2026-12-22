@@ -281,17 +281,22 @@ export function shortReason(text: string | null): { label: string; tone: ReasonT
 
 /**
  * DF128: whether a DRO value may open the Go to dialog (docs/modes/run-goto.md#checks): the
- * position known, no run job (a tool-change or pause wait has its own jog pad).
+ * position known, no run job but one waiting at a tool change (DF1199; never at another pause).
  */
 export function goToOpenGate(s: RunStatus, o: GoToOptions = {}): Gate {
   if (!isConnected(s)) return m.why.notConnected
   if (!s.homed && !unhomedGoTo(s, o)) return m.goTo.unknown
-  return activeJob(s) !== undefined ? m.why.running : null
+  const job = activeJob(s)
+  return job !== undefined && (o.noJob === true || job.phase !== 'toolChange')
+    ? m.why.running
+    : null
 }
 
 /** DF173 G3: the app setting that widens Go to before homing (`storedWorkZeroUnhomed`). */
 export interface GoToOptions {
   readonly storedZero?: boolean | undefined
+  /** Refused at a tool-change wait too (the recovery's moves, Check alignment). */
+  readonly noJob?: boolean | undefined
 }
 
 /**

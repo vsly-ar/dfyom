@@ -36,6 +36,9 @@ export interface GoToStep {
 /** Within this (mm) the target equals the position ("Already there"), per axis. */
 export const GOTO_EPS_MM = 0.001
 
+/** A shown position typed back is rounded to the display: closer than this (mm) is the same Z. */
+const TYPED_EPS_MM = 0.01
+
 /**
  * The lift before an X/Y move (DF214): `'none'` X/Y at the higher of the current and the target Z
  * (the Go to dialog with "Lift to the top first" unticked); `'safe'` up to `safeZ` first (recovery,
@@ -58,6 +61,12 @@ export interface GoToInput {
   readonly target: Vec3
   readonly frame: GoToFrame
   readonly mode: GoToMode
+  /**
+   * DF1199: the work zero's Z belongs to another tool or setup (a tool or setup change with Z not set
+   * yet): a work Z says nothing about where this tip is, so a go-to never comes down to one
+   * (`run.travel`, `data.zUnset`). Machine and relative targets are as typed.
+   */
+  readonly workZUnset?: boolean | undefined
   /** The safe height (machine Z, mm, `goToSafeZ`): the height of the `'safe'` lift. */
   readonly safeZ: number
   /** The lift before an X/Y move (DF214). */
@@ -103,7 +112,10 @@ export function goToSafeZ(p: {
    * envelope, GRBL's soft limit in the boot frame (`goToLimits`).
    */
   readonly unhomed?: boolean | undefined
+  /** DF1199: the work Z is another tool's: its stock top is unknown, so the safe height is the top. */
+  readonly workZUnset?: boolean | undefined
 }): number {
+  if (p.workZUnset === true && p.unhomed !== true) return machineTopZ(p.envelope)
   const z = p.wcoZ - (p.zeroLevel ?? 0) + (p.clearance ?? DEFAULT_GOTO_CLEARANCE_MM)
   if (p.unhomed === true && p.envelope === undefined) return z
   return Math.min(z, machineTopZ(p.envelope))
@@ -134,8 +146,10 @@ export function goToTopShort(p: {
   readonly zeroLevel?: number | undefined
   readonly clearance?: number | undefined
   readonly top: number | undefined
+  /** DF1199: the stock top is unknown for this tool. */
+  readonly workZUnset?: boolean | undefined
 }): { readonly above: number; readonly clearance: number } | undefined {
-  if (p.top === undefined) return undefined
+  if (p.top === undefined || p.workZUnset === true) return undefined
   const stockTop = p.wcoZ - (p.zeroLevel ?? 0)
   const clearance = p.clearance ?? DEFAULT_GOTO_CLEARANCE_MM
   if (stockTop + clearance <= p.top + GOTO_EPS_MM) return undefined
@@ -161,6 +175,17 @@ export function goToMoves(p: GoToInput): AppResult<GoToStep[]> {
   const moves = (a: number, b: number) => Math.abs(a - b) > GOTO_EPS_MM
   const xy = moves(tx, fx) || moves(ty, fy)
   if (!xy && !moves(tz, fz)) return Ok([])
+
+  if (
+    p.workZUnset === true &&
+    p.frame === 'work' &&
+    p.mode === 'absolute' &&
+    tz < fz - TYPED_EPS_MM
+  )
+    return fail('run.travel', 'Z is not set for this tool: a work Z cannot be gone down to', {
+      where: 'goToMoves',
+      data: { axis: 'z', target: tz, min: fz, max: fz, step: 0, zUnset: true },
+    })
 
   const steps: GoToStep[] = []
   // up first: to the target Z when higher, and before X/Y to the chosen lift, never past the top

@@ -2314,6 +2314,8 @@ export const runMessages = {
     /** DF214: a step ending above the machine top (−pull-off while homed). */
     aboveTop: (target: string, top: string, unit: string) =>
       `Z would rise above the machine top: the target is at machine ${target}, the top is ${top} ${unit}.`,
+    /** DF1199: at a tool or setup change with Z not set yet; the work Z is the last one's. */
+    zUnset: 'Z is not set for this tool yet: set Z zero first, or type a machine Z.',
     /** DF214: the safe height is above the machine top; the path runs at the top. */
     topShort: (above: string, clearance: string, unit: string, guarded: boolean) =>
       `The top is only ${above} ${unit} above the stock top (the clearance is ${clearance} ${unit}): ${guarded ? 'the path at the top is checked against the clamps.' : 'the path at the top is not checked against the clamps: the workholding guard is not on.'}`,

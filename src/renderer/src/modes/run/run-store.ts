@@ -625,6 +625,25 @@ export type RunFileView =
 /** `planId` of "No plan (manual control)": connect with a library machine (DF31). */
 export const NO_PLAN = '__noPlan__'
 
+/** DF1199: the commands after which a move's steps still to send are dropped. */
+const ENDS_MOVE: ReadonlySet<string> = new Set([
+  'run.machine.jogCancel',
+  'run.machine.reset',
+  'job.abort',
+  'run.job.continue',
+])
+
+/**
+ * DF1199: the work zero's Z is the last tool's or setup's: a tool change waits and Z was not set
+ * since, or a setup change is pending and Z was not. Go to then never comes down to a work Z.
+ * Doc: docs/modes/run-goto.md#at-a-tool-or-setup-change-df1199
+ */
+export const workZStale = (
+  s: Pick<RunState, 'status' | 'zUnset' | 'setupChange' | 'zeroSinceChange'>,
+): boolean =>
+  (s.zUnset && activeJob(s.status)?.phase === 'toolChange') ||
+  (s.setupChange !== undefined && !s.zeroSinceChange.includes('z'))
+
 /** Hardening DF228 RL5: what an active (i)'s `show` view highlights in the run scene. */
 export type InfoShow = 'homing' | 'setter' | 'workZero'
 
@@ -1362,6 +1381,8 @@ export function createRunStore(
   let cancelAt: number | undefined
   /** A guarded stop's notice, shown when the machine is there (a hold released before: never). */
   let stopNotice: { end: Vec3; notice: GuardNotice } | undefined
+  /** DF1199: moves on with every cancel, reset, stop and continue: a move's later steps end there. */
+  let moveEpoch = 0
   let pastOnceTimer: ReturnType<typeof setTimeout> | undefined
   /** Q190: the work zero Z at the start of the tool-change wait `key`. */
   let zWait: { key: string; z: number } | undefined
@@ -1381,6 +1402,7 @@ export function createRunStore(
       args: object = {},
       opts: { keepError?: boolean } = {},
     ): Promise<CallReply> => {
+      if (ENDS_MOVE.has(name)) moveEpoch++
       if (name === 'run.machine.jogCancel' || name === 'run.machine.reset') {
         // at rest already (Idle where the queued jogs end): no deceleration to wait for
         const st = get().status
@@ -1399,8 +1421,15 @@ export function createRunStore(
       )
       const r = await reply
       // SO5: a zero set again on the same G54 counts for the setup change too
-      if (r.ok && name === 'run.workZero.set')
-        get().markZeroed((args as { axes?: readonly string[] }).axes ?? [])
+      if (r.ok && name === 'run.workZero.set') {
+        const { axes = [] } = args as { axes?: readonly string[] }
+        get().markZeroed(axes)
+        // DF1199: and for the tool change's wait
+        if (axes.includes('z') && zWait !== undefined) {
+          zWait = { key: zWait.key, z: Number.NaN }
+          set({ zUnset: false })
+        }
+      }
       set((s) => {
         const i = s.pending.indexOf(name)
         const pending = i < 0 ? s.pending : [...s.pending.slice(0, i), ...s.pending.slice(i + 1)]
@@ -2319,7 +2348,10 @@ export function createRunStore(
           }
           if (s.guardNotice !== undefined) set({ guardNotice: undefined })
         }
+        const epoch = moveEpoch
         for (const { to, feed } of moves) {
+          // stopped, or the run went on, between two steps: the rest is never sent
+          if (moveEpoch !== epoch) return false
           const r = await call('run.machine.jog', { to: [...to], feed })
           if (!r.ok) return false
           queued = { end: [to[0], to[1], to[2]], sentAt: Date.now() }

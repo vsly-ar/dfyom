@@ -681,7 +681,7 @@ function ZeroStep({
   const run = i.workZero.last
   const same = sameZero(status.workZero, run)
   const unit = runMessages.dro.units[units]
-  const gate = goToOpenGate(status)
+  const gate = goToOpenGate(status, { noJob: true })
   const last = i.lastReport
   return (
     <>

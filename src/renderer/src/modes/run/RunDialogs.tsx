@@ -76,6 +76,7 @@ import { MinimizedWait, minimizeTo } from './MinimizedWait'
 import { RunDialogFooter } from './RunStop'
 import { SetupChangeDialog } from './SetupChangeDialog'
 import { ChangeLayout, StepCards } from './ChangeLayout'
+import { GoToButton } from './GoToButton'
 import { GoToDialog } from './GoToDialog'
 import {
   headOf,
@@ -974,11 +975,14 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
   // Space jogs Z+ (DF673) and Enter presses Continue, armed a moment after it opened by itself;
   // while Z is not set for this tool no key continues (heights may be off by the tool length)
   const zUnset = useRun((s) => s.zUnset)
+  const going = useRun((s) => s.goTo !== undefined)
   const key = waitKey(status)
   const job = activeJob(status)
   const a = store.getState()
   if (key === undefined || job === undefined) return null
-  const open = dismissed !== key
+  const put = dismissed === key
+  // DF1199: Go to takes the dialog's place, so the view with its path stays free
+  const open = !put && !going
   const later = () => a.dismissWait(key)
   const reopen = () => a.dismissWait(undefined)
   const continuing = pending.includes('run.job.continue')
@@ -1052,6 +1056,7 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
                 reasonId={ids.jog}
                 hintShown={false}
               />
+              <GoToButton reasonId={ids.jog} />
               <ToolChangeGuardLine units={units} />
               <ChangeZero
                 doc={doc}
@@ -1118,7 +1123,7 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
     )
     return (
       <>
-        {open ? null : <MinimizedWait title={title} detail={tc.name} onOpen={reopen} />}
+        {put && !going ? <MinimizedWait title={title} detail={tc.name} onOpen={reopen} /> : null}
         {dialog}
       </>
     )

@@ -94,6 +94,7 @@ export function fullCoords(at: readonly number[], units: UnitSystem): string {
 function hoverFrame(
   status: RunStatus,
   clearance: number | undefined,
+  workZUnset: boolean,
 ): { wco: Vec3; wpos: Vec3; safeZ: number } | undefined {
   if (!isConnected(status) || !status.homed) return undefined
   const wco: Vec3 = [
@@ -106,6 +107,7 @@ function hoverFrame(
     zeroLevel: status.zeroLevel,
     clearance,
     envelope: goToLimits(status),
+    workZUnset,
   })
   return { wco, wpos: [status.wpos[0], status.wpos[1], status.wpos[2]], safeZ }
 }
@@ -120,8 +122,9 @@ export function zeroHoverTarget(
   status: RunStatus,
   axis: Axis,
   clearance: number | undefined,
+  workZUnset = false,
 ): Vec3 | undefined {
-  const f = hoverFrame(status, clearance)
+  const f = hoverFrame(status, clearance, workZUnset)
   if (f === undefined) return undefined
   return toMachine(goToZeroTarget({ ...f, axis }), f.wco)
 }
@@ -135,8 +138,9 @@ export function slotHoverTarget(
   status: RunStatus,
   at: QuickSlot['at'],
   clearance: number | undefined,
+  workZUnset = false,
 ): Vec3 | undefined {
-  const f = hoverFrame(status, clearance)
+  const f = hoverFrame(status, clearance, workZUnset)
   if (f === undefined) return undefined
   return toMachine(goToXYTarget({ ...f, xy: [at[0], at[1]] }), f.wco)
 }

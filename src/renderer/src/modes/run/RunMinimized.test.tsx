@@ -62,11 +62,17 @@ describe('a minimized wait (DF989)', () => {
     const confirm = await screen.findByRole('alertdialog', { name: 'Probe Z?' })
     expect(t.callsOf('run.machine.probeZ')).toEqual([])
     await t.user.click(within(confirm).getByRole('button', { name: 'Cancel' }))
-    // Home and Go to stay refused while the run waits
+    // Home stays refused while the run waits; Go to opens, and its end leaves the wait minimized
+    // (DF1199)
     const homes = t.callsOf('run.machine.home').length
-    await t.user.keyboard('{Alt>}h{/Alt}g')
+    await t.user.keyboard('{Alt>}h{/Alt}')
     expect(t.callsOf('run.machine.home')).toHaveLength(homes)
     expect(screen.queryByRole('dialog')).toBeNull()
+    await t.user.keyboard('g')
+    const goTo = await screen.findByRole('dialog', { name: 'Go to' })
+    await t.user.click(within(goTo).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(panel()).toBeVisible()
     // Jog opens its own window, the dialog stays minimized
     await t.user.keyboard('{Control>}j{/Control}')
     expect(await screen.findByRole('dialog', { name: 'Jog' })).toBeVisible()
