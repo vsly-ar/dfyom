@@ -5,7 +5,8 @@
 // chosen (drawing/OperationDrawing.tsx, PW9) or beside it in the split (PW10), the simulated stock
 // and its playback bar while Simulation is (sim/, PW10), SV3: with the Simulation panel on the left; since DF893 PR8 no dock below: the pass
 // level is the inspector's (OperationEditor.tsx), the canvas has the viewport's full height;
-// nothing, a setup or the summary selected: the 3D view as before, no dock. Keys while it shows,
+// nothing, a setup or the summary selected: the 3D view, no dock. DF1125: beside the canvas control
+// (alone without an operation) the 3D view's Finished · In process (PartViewSwitch.tsx). Keys while it shows,
 // never in a text field or under a dialog: `W` to the 3D view and back, `[`/`]` show the previous
 // / next pass. Mounted by `ShellViewport` in plan mode.
 // Doc: docs/plans/proposal-plan-workbench.md#what-the-centre-shows, #keyboard, #implementation-pw5,
@@ -18,8 +19,6 @@ import { planSimMessages as simM } from '../../../messages/plan-sim'
 import { isEditableTarget } from '../../../shell/shortcuts'
 import { useDockSizeClass } from '../../../shell/ViewportDock'
 import {
-  Icon,
-  IconButton,
   modalDialogOpen,
   SegmentedControl,
   StepScaleProvider,
@@ -33,6 +32,7 @@ import {
   planOperationName,
   type PlanOperationView,
 } from '../model'
+import { PartViewSwitch } from '../PartViewSwitch'
 import { usePlanData, usePlanState, usePlanStore } from '../plan-store'
 import { useChosenPlan, usePlanSelection } from '../usePlan'
 import { OperationDrawing } from './drawing/OperationDrawing'
@@ -66,8 +66,6 @@ export function useCanvasView(): [CanvasView, (v: CanvasView) => void] {
 
 /** PW10: the simulation's scope (remembered for the window, `inspectorTabs`). */
 const SIM_SCOPE_KEY = 'plan.sim.scope'
-/** SV5: the 3D view's Stock cut so far toggle, remembered for the window (`'on'`). */
-const CUT_SO_FAR_KEY = 'plan.3d.cutSoFar'
 
 export function PlanWorkbench({
   doc,
@@ -81,7 +79,13 @@ export function PlanWorkbench({
   const [selected] = usePlanSelection()
   const data = usePlanData(plan?.id)
   const op = plan === undefined ? undefined : allPlanOperations(plan).find((o) => o.id === selected)
-  if (plan === undefined || op === undefined) return null
+  if (plan === undefined) return null
+  if (op === undefined)
+    return (
+      <div className={styles['canvasControl']}>
+        <PartViewSwitch />
+      </div>
+    )
   const view = data?.operations?.find((o) => o.id === op.id)
   return (
     <StepScaleProvider scale={planStepScale(doc, plan)}>
@@ -127,19 +131,12 @@ function Workbench({
       : scopeKind === 'setup' && setup !== undefined
         ? { kind: 'setup', setupId: setup.id }
         : { kind: 'operation', planOperationId: op.id }
-  // SV5: the stock as cut so far or the raw blank (the panel's Stock group); the 3D view's cut so
-  // far is the same job as the Simulation's Operation scope, cut so far, held at its start
+  // SV5: the stock as cut so far or the raw blank (the panel's Stock group)
   const stockStart = useSimStockStart()
   const threeD = canvas === '3d' || canvas === 'split'
-  const cutSoFar = useRememberedTab(CUT_SO_FAR_KEY) === 'on'
-  const still = threeD && cutSoFar
-  usePlanSimulation(
-    plan,
-    doc.unitSystem,
-    still ? { kind: 'operation', planOperationId: op.id } : simScope,
-    canvas === 'simulation' || still,
-    { raw: !still && stockStart === 'raw', still },
-  )
+  usePlanSimulation(plan, doc.unitSystem, simScope, canvas === 'simulation', {
+    raw: stockStart === 'raw',
+  })
 
   // PW10: the split's 3D view takes the right half (AppShell's `.viewportCanvas` reads the inset)
   const controlRef = useRef<HTMLDivElement>(null)
@@ -200,16 +197,7 @@ function Workbench({
           value={canvas}
           onValueChange={setCanvas}
         />
-        {threeD ? (
-          <IconButton
-            label={simM.cutSoFar}
-            icon={<Icon name="stock" />}
-            pressed={cutSoFar}
-            tooltipSide="bottom"
-            onClick={() => memory.setTab(CUT_SO_FAR_KEY, cutSoFar ? 'off' : 'on')}
-            data-testid="plan-cut-so-far"
-          />
-        ) : null}
+        {threeD ? <PartViewSwitch /> : null}
       </div>
       {canvas === 'simulation' ? <SimulationPanel doc={doc} plan={plan} /> : null}
       {canvas === 'simulation' ? (

@@ -199,7 +199,8 @@ test('UX audit batch 3: Library first run, engraving, plane names, undo toast, s
 
   // ── DF356: an undo in Plan that reverts a Design edit says so; Show switches ───────────────
   await call('design.hole.add', { partId, center: ['15', '15'], diameter: '6' })
-  await page.mouse.click(640, 400)
+  // empty space: a click on the part selects the surface's operation (DF1125)
+  await page.mouse.click(300, 740)
   await page.keyboard.press('ControlOrMeta+z')
   const toast = page.getByText(/^Undid .+ · Design$/)
   await expect(toast).toBeVisible()

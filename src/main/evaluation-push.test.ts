@@ -2,9 +2,14 @@
 // Doc: docs/architecture/workers.md#evaluation-status
 import { describe, expect, it } from 'vitest'
 import type { PartEvaluationState } from '../core/design/evaluation'
-import { fail } from '../shared/result'
+import { fail, Ok } from '../shared/result'
 import type { PartEvaluationView } from '../shared/preload-api'
-import { evaluationView, followEvaluations, planEvaluationView } from './evaluation-push'
+import {
+  evaluationView,
+  followEvaluations,
+  planEvaluationView,
+  planStepReply,
+} from './evaluation-push'
 import { menuTemplate } from './menu'
 import { safeFileName } from './file-dialogs'
 
@@ -101,6 +106,35 @@ describe('evaluation push', () => {
     })
     h.setPlan(undefined)
     expect(planEvaluationView(h.host, 'p1', 'plan1')).toBeNull()
+  })
+
+  it('answers a plan’s part at a step per window; a malformed request is null', async () => {
+    const asked: unknown[] = []
+    const host = {
+      planAtStep: (...args: unknown[]) => {
+        asked.push(args)
+        return args[0] === 'p1' ? Promise.resolve(Ok(evaluation)) : undefined
+      },
+    }
+    const request = { planId: 'plan1', operationIds: ['a'], warmUp: [['a', 'b']] }
+    const r = await planStepReply(host, 'p1', request, 'window:1')
+    expect(asked).toEqual([['p1', 'plan1', ['a'], { viewer: 'window:1', warmUp: [['a', 'b']] }]])
+    expect(r).toEqual({
+      ok: true,
+      mesh: {
+        positions: evaluation.positions,
+        indices: evaluation.indices,
+        triangleSurface: evaluation.triangleSurface,
+        surfaces: evaluation.surfaces,
+      },
+    })
+    expect(await planStepReply(host, 'other', request, 'w')).toBeNull()
+    expect(await planStepReply(host, 'p1', { planId: 1 }, 'w')).toBeNull()
+    const failing = { planAtStep: () => Promise.resolve(fail('op.aborted', 'edited')) }
+    expect(await planStepReply(failing, 'p1', request, 'w')).toMatchObject({
+      ok: false,
+      error: { code: 'op.aborted' },
+    })
   })
 
   it('the menu has File, Edit, View, Plan, Window and Help with the documented accelerators', () => {

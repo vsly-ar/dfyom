@@ -8,8 +8,8 @@
 // plan then has a program again. C3: the inspector's Already cut switch marks Pocket 1 again.
 // C4: a run's mark on Pocket 1 (the command Run sends), Pocket 1 deepened 6 → 8 in Design: its
 // marker reads Changed ("plans cut only the difference"), and the export cuts it from 6 to 8 only.
-// C5: Plan (with its switch) and Run draw the in-process stock (Pocket 1 cut out of the blank);
-// with DFYOM_C5_DIR, c5-{plan,run}-{light,dark}.png. C4 follow-ups: the recut Pocket 1 alone
+// C5: Run draws the in-process stock (Pocket 1 cut out of the blank);
+// with DFYOM_C5_DIR, c5-run-{light,dark}.png. C4 follow-ups: the recut Pocket 1 alone
 // still draws the stock (its as-cut region stamped); a V-bit Line run-marked and deepened 1 → 2.5
 // exports from its old groove's floor down only.
 // Windows stay hidden (app.fixture.ts).
@@ -177,20 +177,11 @@ test('cut state: mark a pocket already cut in Design, add a pocket in it, export
   await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 90_000 })
   await expect(navigator.getByRole('switch', { name: 'Show cut toolpaths' })).not.toBeChecked()
   await shoot(page, 'df135-cut')
-  // C5: the in-process stock (Pocket 1 cut out of the blank) around the part, on by default
   const view = page.getByRole('region', { name: '3D viewport' })
-  const showStock = navigator.getByRole('switch', { name: 'Show in-process stock' })
-  await expect(showStock).toBeChecked()
-  await expect(view).toHaveAttribute('data-in-process-stock', '1', { timeout: 30_000 })
-  await shoot(page, 'c5-plan', C5_SHOTS)
-  await showStock.click()
-  await expect(view).not.toHaveAttribute('data-in-process-stock')
-  await showStock.click()
-  await expect(view).toHaveAttribute('data-in-process-stock', '1')
   const program = await exportProgram()
   expect(program).toContain('(Pocket 2)')
   expect(program).not.toContain('(Pocket 1)')
-  // ... and Run draws it too, under the program still to run
+  // C5: Run draws the in-process stock (Pocket 1 cut out of the blank) under the program to run
   await page.keyboard.press('ControlOrMeta+3')
   await expect(page.getByRole('radio', { name: 'Run' })).toBeChecked()
   await expect(view).toHaveAttribute('data-in-process-stock', '1', { timeout: 30_000 })
@@ -299,7 +290,9 @@ test('cut state: mark a pocket already cut in Design, add a pocket in it, export
   const feeds = [...section.matchAll(/^G[123]\b.*Z(-[\d.]+)/gm)].map((m) => Number(m[1]))
   expect(feeds.filter((z) => z > -5.5 + 1e-6)).toEqual([])
   // C5 follow-up: nothing else is cut, the recut pocket's as-cut region still draws the stock
+  await page.keyboard.press('ControlOrMeta+3')
   await expect(view).toHaveAttribute('data-in-process-stock', '1', { timeout: 30_000 })
+  await page.keyboard.press('ControlOrMeta+2')
 
   // ── C4 follow-up: a V-bit Line, run-marked, deepened 1 → 2.5 cuts below its old groove only ─
   await call('library.tool.add', {
