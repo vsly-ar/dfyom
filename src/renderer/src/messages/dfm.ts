@@ -191,6 +191,8 @@ const TEXT: Readonly<Record<DfmWarningCode, Render>> = {
   'dfm.slotNoTool': (p, L) =>
     `The slot width ${L(p['slotWidth'])} is smaller than the smallest end mill in the library (${L(p['toolDiameter'])}).`,
   'dfm.tabsNone': () => 'No tabs: the piece comes loose at the last pass.',
+  'dfm.tabsOne': () =>
+    'One tab alone holds the part: it can turn about it as the last level frees it. Use at least two.',
   'dfm.tabsUnused': () =>
     'The slot covers the whole opening, so it is cut out completely and the tabs are not built.',
   'dfm.tabsThin': (p, L) =>
@@ -697,6 +699,7 @@ export const DFM_TITLES: Readonly<Record<DfmWarningCode, string>> = {
   'dfm.slotOpensStock': 'Slot runs out of the stock',
   'dfm.slotNoTool': 'Slot narrower than any tool',
   'dfm.tabsNone': 'No tabs',
+  'dfm.tabsOne': 'Held by one tab',
   'dfm.tabsUnused': 'Tabs not built',
   'dfm.tabsThin': 'Tabs too thin',
   'dfm.tabsThick': 'Tabs reach the stock face',

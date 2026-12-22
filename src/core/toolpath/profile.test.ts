@@ -132,7 +132,12 @@ function checkProfile(op: ProfileOperation, tool: ToolpathTool, over = {}) {
       contains,
     }),
   ).toEqual([])
-  const rough = cuttingLevels(tp, 'rough')
+  // DF1213: the last levels are cut after the walls, which stop on a floor
+  const rough = [...cuttingLevels(tp, 'rough'), ...cuttingLevels(tp, 'through')].sort(
+    (a, b) => b - a,
+  )
+  if (cuttingLevels(tp, 'through').length > 0)
+    expect(cuttingLevels(tp, 'finish').at(-1)!).toBeGreaterThan(-T + 0.2)
   expect(rough.at(-1)).toBeCloseTo(bottom, 12)
   expect(stepsWithin(rough, 0, input.cutting.stepdown)).toBe(true)
 
@@ -252,39 +257,43 @@ describe('generateProfile', () => {
     )
   })
 
-  it('material by sampling: the slot through, tabs at their top, the part untouched', () => {
-    const op = profile(rect(36, 20, 4), 'outside', 6, { count: 4, width: 5, thickness: 2 })
-    const tool = endMill(6)
-    const { tp } = checkProfile(op, tool)
-    const map = new Heightmap(stock.length, stock.width, 0.25)
-    map.sweep(tool, tp)
-    const problems: string[] = []
-    let tabCells = 0
-    for (let i = 0; i < map.nx; i++)
-      for (let j = 0; j < map.ny; j++) {
-        const p = map.center(i, j)
-        const h = Math.max(map.z[j * map.nx + i]!, -6)
-        const d = insideDistance(op.shape.contour, op.shape.center, p)
-        const tab = inTab(op, p)
-        if (d > 0.02 || d < -6.02) {
-          if (h !== 0) problems.push(`touched at ${p}: ${h}`)
-        } else if (tab) {
-          tabCells++
-          if (h < -4 - 1e-6) problems.push(`tab cut at ${p}: ${h}`)
-          if (d < -0.3 && d > -5.7 && h > -4 + 1e-6)
-            problems.push(`tab top not at its height at ${p}: ${h}`)
-        } else if (d < -0.02 && d > -5.98) {
-          // the slot is cut through, except where the tool lifts within its radius of a tab
-          const nearTab = [0, 1, 2, 3, 4, 5, 6, 7].some((k) => {
-            const a = (k * Math.PI) / 4
-            return inTab(op, [p[0] + 3.05 * Math.cos(a), p[1] + 3.05 * Math.sin(a)])
-          })
-          if (!nearTab && h > -6 + 1e-6) problems.push(`slot left at ${p}: ${h}`)
+  // DF1213: with a walls pass (a slot wider than the tool) the last level leaves the same
+  it.each([6, 7])(
+    'material by sampling, slot %d: through, tabs at their top, the part untouched',
+    (sw) => {
+      const op = profile(rect(36, 20, 4), 'outside', sw, { count: 4, width: 5, thickness: 2 })
+      const tool = endMill(6)
+      const { tp } = checkProfile(op, tool)
+      const map = new Heightmap(stock.length, stock.width, 0.25)
+      map.sweep(tool, tp)
+      const problems: string[] = []
+      let tabCells = 0
+      for (let i = 0; i < map.nx; i++)
+        for (let j = 0; j < map.ny; j++) {
+          const p = map.center(i, j)
+          const h = Math.max(map.z[j * map.nx + i]!, -6)
+          const d = insideDistance(op.shape.contour, op.shape.center, p)
+          const tab = inTab(op, p)
+          if (d > 0.02 || d < -sw - 0.02) {
+            if (h !== 0) problems.push(`touched at ${p}: ${h}`)
+          } else if (tab) {
+            tabCells++
+            if (h < -4 - 1e-6) problems.push(`tab cut at ${p}: ${h}`)
+            if (d < -0.3 && d > -sw + 0.3 && h > -4 + 1e-6)
+              problems.push(`tab top not at its height at ${p}: ${h}`)
+          } else if (d < -0.02 && d > -sw + 0.02) {
+            // the slot is cut through, except where the tool lifts within its radius of a tab
+            const nearTab = [0, 1, 2, 3, 4, 5, 6, 7].some((k) => {
+              const a = (k * Math.PI) / 4
+              return inTab(op, [p[0] + 3.05 * Math.cos(a), p[1] + 3.05 * Math.sin(a)])
+            })
+            if (!nearTab && h > -6 + 1e-6) problems.push(`slot left at ${p}: ${h}`)
+          }
         }
-      }
-    expect(problems.slice(0, 5)).toEqual([])
-    expect(tabCells).toBeGreaterThan(100)
-  })
+      expect(problems.slice(0, 5)).toEqual([])
+      expect(tabCells).toBeGreaterThan(100)
+    },
+  )
 
   // 40 profiles through the same checks: ~1.2 s alone (4 s before the tab oracle's box test),
   // several times that under a loaded parallel `npm test` (docs/conventions/testing.md#commands)
@@ -377,15 +386,15 @@ describe('generateProfile', () => {
         feeds: [...new Set(cuts.map((m) => m.feed))],
       }
     }
-    // absent: one level at the full depth (6 + 0.5 breakthrough), at the feed rate
-    expect(finishOf({})).toEqual({ levels: [-6.5], feeds: [base.cutting.feedRate] })
-    // 2.5 mm: three equal levels of 6.5 / 3, at the finishing feed
+    // absent: one level down to the floor of the cut through (0.508 mm, DF1213), at the feed rate
+    expect(finishOf({})).toEqual({ levels: [-5.492], feeds: [base.cutting.feedRate] })
+    // 2.5 mm: three equal levels of 5.492 / 3, at the finishing feed
     const levels = finishOf({
       strategy: { ...base.strategy, finishStepdown: 2.5 },
       cutting: { ...base.cutting, finishFeedRate: 2345 },
     })
     expect(levels.feeds).toEqual([2345])
-    expect(levels.levels.map((z) => Math.round(z * 1000) / 1000)).toEqual([-2.167, -4.333, -6.5])
+    expect(levels.levels.map((z) => Math.round(z * 1000) / 1000)).toEqual([-1.831, -3.661, -5.492])
     // the roughing passes keep the feed rate
     const tp = generateProfile({
       ...base,
@@ -398,7 +407,7 @@ describe('generateProfile', () => {
   /** Radii (from the shape center) of the arcs at the last level, in cutting order. */
   const lastLevelRadii = (op: ProfileOperation, tool: ToolpathTool) => {
     const tp = generateProfile(profileInput(stock, op, tool)).unwrap()
-    const rough = tp.passes.filter((p) => p.kind === 'rough').at(-1)!
+    const rough = tp.passes.filter((p) => p.kind === 'rough' || p.kind === 'through').at(-1)!
     const radii: number[] = []
     for (const m of rough.moves)
       if (m.kind === 'arc' && m.to[2] === -6.5) {
@@ -420,15 +429,17 @@ describe('generateProfile', () => {
     checkProfile(op, endMill(6))
   })
 
-  it('multi-pass slots cut the offcut side first and the part side last', () => {
+  it('the last level frees the part with its first pass, the slug with its last but one (DF1213)', () => {
     const outside = lastLevelRadii(
       profile({ kind: 'circle', radius: 8 }, 'outside', 10),
       endMill(4),
     )
     expect(outside.length).toBeGreaterThan(1)
-    for (let i = 1; i < outside.length; i++) expect(outside[i]!).toBeLessThan(outside[i - 1]!)
+    expect(outside[0]).toBeCloseTo(10, 6)
+    for (let i = 1; i < outside.length; i++) expect(outside[i]!).toBeGreaterThan(outside[i - 1]!)
     const inside = lastLevelRadii(profile({ kind: 'circle', radius: 15 }, 'inside', 10), endMill(4))
     expect(inside.length).toBeGreaterThan(1)
+    expect(inside.at(-1)).toBeCloseTo(13, 6)
     for (let i = 1; i < inside.length; i++) expect(inside[i]!).toBeGreaterThan(inside[i - 1]!)
   })
 

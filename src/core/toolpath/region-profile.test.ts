@@ -36,6 +36,8 @@ import { cuttingLevels, stepsWithin, violations } from './testing/rules'
 const port = nodeRegion2d()
 const D6 = endMill(6)
 const R = 3
+/** Where a through cut's walls stop in 6 mm (DF1213): `HOLD_FLOOR` above the bottom. */
+const FLOOR = -6 + 0.508
 const Q = Math.tan(Math.PI / 8) // bulge of a 90° arc
 
 /**
@@ -141,7 +143,7 @@ function checkRules(inp: RegionProfileInput, tp: Toolpath): string[] {
 }
 
 /** Horizontal feed moves at Z `z` of a pass kind. */
-const atLevel = (tp: Toolpath, z: number, kind: 'rough' | 'finish' = 'rough') =>
+const atLevel = (tp: Toolpath, z: number, kind: 'rough' | 'finish' | 'through' = 'rough') =>
   walk(tp).filter(
     (s) =>
       tp.passes[s.pass]!.kind === kind &&
@@ -291,9 +293,7 @@ describe('generateRegionProfile: finishing levels and feed (DF74, DF76)', () => 
     const tp = generateRegionProfile(inp, port).unwrap()
     // the path rules cap feeds at the feed rate: check them against the faster finishing feed
     expect(checkRules({ ...inp, cutting: { ...inp.cutting, feedRate: 2345 } }, tp)).toEqual([])
-    expect(cuttingLevels(tp, 'finish')).toEqual(
-      [-6.5 / 3, (-6.5 * 2) / 3, -6.5].map((z) => expect.closeTo(z, 9)),
-    )
+    expect(cuttingLevels(tp, 'finish')).toEqual([FLOOR / 2, FLOOR].map((z) => expect.closeTo(z, 9)))
     const feeds = (kind: 'rough' | 'finish') =>
       new Set(
         tp.passes
@@ -328,7 +328,7 @@ describe('generateRegionProfile: outside and inside', () => {
     expect(checkRules(inp, tp)).toEqual([])
     // distances: rowPositions(3.2, 11, 2.4) reversed = 11, 9.05, 7.1, 5.15, 3.2
     const ds: number[] = []
-    for (const s of atLevel(tp, -6.5)) {
+    for (const s of atLevel(tp, FLOOR)) {
       const d = distTo(inp.operation.chain, [s.move.to[0], s.move.to[1]])
       if (ds.length === 0 || Math.abs(ds.at(-1)! - d) > 0.01) ds.push(d)
     }
@@ -336,13 +336,17 @@ describe('generateRegionProfile: outside and inside', () => {
     expect(ds.filter((d) => expected.some((e) => Math.abs(d - e) < 1e-6))).toEqual(
       expected.map((e) => expect.closeTo(e, 6)),
     )
-    // finishing: the part-side pass at R, full depth
-    const fin = atLevel(tp, -6.5, 'finish')
+    // finishing: the part-side pass at R, down to the floor
+    const fin = atLevel(tp, FLOOR, 'finish')
     expect(fin.length).toBeGreaterThan(0)
     const ring = fin.filter(
       (s) => Math.abs(distTo(inp.operation.chain, [s.move.to[0], s.move.to[1]]) - R) < 1e-6,
     )
     expect(ring.length).toBeGreaterThan(5)
+    // the cut through at final size: the part side first (DF1213)
+    const first = atLevel(tp, -6.5, 'through')[0]!
+    expect(distTo(inp.operation.chain, [first.move.to[0], first.move.to[1]])).toBeCloseTo(R, 6)
+    expect(atLevel(tp, -6.5, 'finish')).toEqual([])
   })
 
   it('inside: passes by shrinking; a pass that splits in a neck cuts every piece', () => {
@@ -350,7 +354,7 @@ describe('generateRegionProfile: outside and inside', () => {
     const inp = input(chain, { side: 'inside', slotWidth: 12, stepdown: 7 })
     const tp = generateRegionProfile(inp, port).unwrap()
     expect(checkRules(inp, tp)).toEqual([])
-    const far = atLevel(tp, -6.5).filter(
+    const far = atLevel(tp, -6.5, 'through').filter(
       (s) => Math.abs(distTo(chain, [s.move.to[0], s.move.to[1]]) - 9) < 1e-6,
     )
     // both lobes' far rings are cut
@@ -557,13 +561,16 @@ describe('generateRegionProfile: on', () => {
     expect(checkRules(inp, tp)).toEqual([])
     const L = port.normalise([chain]).unwrap()
     const signed = (p: Vec2) => (port.contains(L, p) ? 1 : -1) * distTo(chain, p)
-    const fin = atLevel(tp, -6.5, 'finish').map((s) => signed([s.move.to[0], s.move.to[1]]))
+    const fin = atLevel(tp, FLOOR, 'finish').map((s) => signed([s.move.to[0], s.move.to[1]]))
     expect(fin.some((d) => Math.abs(d - 3) < 1e-6)).toBe(true)
     expect(fin.some((d) => Math.abs(d + 3) < 1e-6)).toBe(true)
-    const rough = atLevel(tp, -6.5).map((s) => signed([s.move.to[0], s.move.to[1]]))
+    const rough = atLevel(tp, FLOOR).map((s) => signed([s.move.to[0], s.move.to[1]]))
     expect(rough.some((d) => Math.abs(d) < 1e-6)).toBe(true)
     expect(Math.max(...rough)).toBeCloseTo(2.8, 6)
     expect(Math.min(...rough)).toBeCloseTo(-2.8, 6)
+    const through = atLevel(tp, -6.5, 'through').map((s) => signed([s.move.to[0], s.move.to[1]]))
+    expect(Math.max(...through)).toBeCloseTo(3, 6)
+    expect(Math.min(...through)).toBeCloseTo(-3, 6)
   })
 
   it('on an open path: zigzag by level without retracts, ramp along the path', () => {

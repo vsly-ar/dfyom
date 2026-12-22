@@ -145,6 +145,59 @@ export function cutLevels(
   return out.length > 0 || zs.length === 0 ? out : [zs[0]!]
 }
 
+/**
+ * DF1213: the floor (mm) that holds a part while its walls are finished: a roughing pass's skin
+ * (`DEFAULT_SKIN`, the larger of its two units), so a floor that pass left is not cut twice.
+ */
+export const HOLD_FLOOR = 0.508
+/** The thinnest floor (mm), where `HOLD_FLOOR` would take one level more: the default onion skin. */
+export const HOLD_FLOOR_MIN = 0.3
+
+/** DF1213: a through cut that finishes its walls before it cuts through (`holdLevels`). */
+export interface HoldLevels {
+  /** Where the roughing and the walls stop: the floor's top. */
+  readonly floor: number
+  readonly rough: readonly number[]
+  /** The levels below it, cut at final size, the first of them through the floor. */
+  readonly through: readonly number[]
+}
+
+/**
+ * DF1213: the levels of a through cut from `top` down to `bottom` that leave a floor until the walls
+ * are finished. As many levels as `cutLevels` gives, the roughing's as deep as `stepdown` allows, so
+ * the last one is thin; the floor is at least `HOLD_FLOOR` (`HOLD_FLOOR_MIN` where that saves a level; half the
+ * material, when thinner). A cut
+ * of one level gets a second one, unless what lies above `top` was cleared before (`cleared`): the
+ * whole level is then the floor. `partBottom`: the underside of what holds the part. Undefined when
+ * nothing is left to hold it. Doc: docs/modes/plan-v0.1.md#walls-before-the-cut-through-df1213
+ */
+export function holdLevels(
+  top: number,
+  bottom: number,
+  stepdown: number,
+  partBottom: number,
+  material: MaterialBand | undefined,
+  cleared = false,
+): HoldLevels | undefined {
+  const start = cutTop(top, bottom, material)
+  const under = Math.max(partBottom, material?.bottom ?? -Infinity)
+  const thick = start - under
+  if (!(thick > 1e-6)) return undefined
+  const n = levels(start, bottom, stepdown).length
+  const lowest = under + Math.min(HOLD_FLOOR, thick / 2)
+  const thin = under + Math.min(HOLD_FLOOR_MIN, thick / 2)
+  let floor = n === 1 && cleared ? start : Math.max(lowest, start - Math.max(1, n - 1) * stepdown)
+  // a slightly thinner floor where one level then still goes through it
+  if (n > 1 && floor - bottom > stepdown + 1e-9 && bottom + stepdown >= thin)
+    floor = bottom + stepdown
+  const below = material?.bottom === undefined ? undefined : { bottom: material.bottom }
+  return {
+    floor,
+    rough: levels(start, floor, stepdown),
+    through: cutLevels(floor, bottom, stepdown, below),
+  }
+}
+
 /** DF1178: the cutting values where rows are not all bounded by the stepover: the slot's depth. */
 export function unboundedCutting(c: CuttingParams): CuttingParams {
   const { firstRowStepdown, ...rest } = c

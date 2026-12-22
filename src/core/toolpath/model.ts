@@ -140,8 +140,12 @@ export interface DrillMove {
 
 export type Move = RapidMove | LineMove | ArcMove | DrillMove
 
-/** `floor`: a floor finishing pass (PW6), cut after its operation's rough and finish passes. */
-export type PassKind = 'rough' | 'finish' | 'floor' | 'drill'
+/**
+ * `floor`: a floor finishing pass (PW6), cut after its operation's rough and finish passes.
+ * `through`: the levels of a through profile cut after its walls, at final size and the roughing's
+ * feeds (DF1213, docs/modes/plan-v0.1.md#walls-before-the-cut-through-df1213).
+ */
+export type PassKind = 'rough' | 'finish' | 'through' | 'floor' | 'drill'
 
 export interface Pass {
   readonly kind: PassKind

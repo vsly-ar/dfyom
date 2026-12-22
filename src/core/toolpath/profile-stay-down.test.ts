@@ -221,9 +221,10 @@ describe('region profiles stay down between levels (DF699)', () => {
   it('several rings: a link at the level above, inside what it cleared', () => {
     for (const side of ['outside', 'inside'] as const)
       for (const entry of ['ramp', 'plunge'] as const)
+        // the fourth level is cut after the walls (DF1213, walls-before-through.test.ts)
         expect(
           entries(checkRegion({ chain: bracket(), side, entry, slotWidth: 14, allowance: 0.2 })),
-        ).toEqual({ place: 0, link: 3, low: 0, above: 0 })
+        ).toEqual({ place: 0, link: 2, low: 0, above: 0 })
   })
 
   it('rings in two pieces: no straight way back, so a low entry in the ring cut above', () => {
@@ -307,6 +308,7 @@ describe('analytic profiles stay down between levels (DF699)', () => {
       radius?: number
       T?: number
       top?: number
+      lift?: number
     } = {},
   ) => {
     const T = over.T ?? 6
@@ -324,7 +326,12 @@ describe('analytic profiles stay down between levels (DF699)', () => {
         },
         side,
         slotWidth,
-        tabs: { count: over.tabs ?? 0, width: 5, thickness: 2 },
+        tabs: {
+          count: over.tabs ?? 0,
+          width: 5,
+          thickness: 2,
+          ...(over.lift === undefined ? {} : { lift: over.lift }),
+        },
       } as never,
       tool,
     )
@@ -349,6 +356,8 @@ describe('analytic profiles stay down between levels (DF699)', () => {
                 entry,
                 circle: round,
                 T: -z,
+                // nothing left to hold: rough to the bottom, no floor (DF1213)
+                lift: -z,
                 ...(i === 0 ? {} : { top: levels[i - 1]! }),
               })
               return rough(

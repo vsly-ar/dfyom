@@ -2,7 +2,8 @@
  * Toolpath passes tagged with the derived pass that cut them (proposal PW2, `Pass.passId`).
  * Today one generator call cuts an operation's passes and emits `Pass.kind`: `rough` belongs to
  * the generating pass, `finish` to an enabled `walls` pass (else to the generating pass, e.g. a
- * chamfer's ring), `drill` to the `drill` pass.
+ * chamfer's ring), `through` with it (DF1213: a profile is cut through after its walls, also when
+ * the setup's order puts them apart), `drill` to the `drill` pass.
  * Doc: docs/plans/proposal-plan-workbench.md#pass-model-core-headless
  */
 import type { OperationKind } from '../../design/part.dto'
@@ -22,7 +23,9 @@ export function passIdsByKind(
   const drill = passes.find((p) => p.type === 'drill')
   return {
     ...(lead === undefined ? {} : { rough: lead.id }),
-    ...((walls ?? lead) === undefined ? {} : { finish: (walls ?? lead)!.id }),
+    ...((walls ?? lead) === undefined
+      ? {}
+      : { finish: (walls ?? lead)!.id, through: (walls ?? lead)!.id }),
     ...(floor === undefined ? {} : { floor: floor.id }),
     ...(drill === undefined ? {} : { drill: drill.id }),
   }
@@ -46,7 +49,8 @@ export function tagPasses(
       if (passId === undefined) return p
       const own = passes.find((x) => x.id === passId)
       const rpm =
-        own !== undefined && isFinishType(own.type)
+        // a cut through the floor is the cutting pass's load: its speed (DF1213)
+        own !== undefined && isFinishType(own.type) && p.kind !== 'through'
           ? own.feeds.fields.spindleSpeed.mapOr<number | undefined>(undefined, (v) => v.value)
           : undefined
       return rpm === undefined || rpm === toolpath.spindleSpeed

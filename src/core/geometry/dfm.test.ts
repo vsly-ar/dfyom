@@ -242,6 +242,24 @@ describe('parameterChecks', () => {
     expect(codes(run(profile({ side: 'inside', shape: rect(94, 54, 5) })))).toEqual([])
   })
 
+  it('profile: one tab alone holds the part (DF1213)', () => {
+    const one = { count: 1, width: 8, thickness: 3 }
+    expect(run(profile({ tabs: one }))).toEqual([
+      expect.objectContaining({
+        code: 'dfm.tabsOne',
+        severity: 'warning',
+        parameter: 'tabs.count',
+        suggestion: { relation: 'atLeast', value: 2 },
+      }),
+    ])
+    expect(codes(run(profile({ tabs: { ...one, count: 2 } })))).toEqual([])
+    // an opening's piece is waste; a slot that leaves the stock all round has no tab that holds
+    expect(codes(run(profile({ side: 'inside', tabs: one })))).toEqual([])
+    expect(codes(run(profile({ shape: rect(94, 54, 5), tabs: one })))).toEqual([
+      'dfm.slotLeavesStock',
+    ])
+  })
+
   it('profile inside: the pocket corner check', () => {
     expect(codes(run(profile({ side: 'inside', shape: rect(40, 30, 0) })))).toEqual([
       'dfm.cornerSharp',

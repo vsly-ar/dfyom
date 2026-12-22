@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Operation } from '../../design/operation'
 import type { OperationKind } from '../../design/part.dto'
-import type { Toolpath } from '../../toolpath/model'
+import type { PassKind, Toolpath } from '../../toolpath/model'
 import type { ResolvedFeeds } from '../feeds'
 import { STRATEGY_KEYS, type ResolvedStrategy } from '../strategy'
 import { derivePasses } from './derive'
@@ -167,7 +167,7 @@ describe('pass registry', () => {
 })
 
 describe('tagPasses', () => {
-  const tp = (kinds: readonly ('rough' | 'finish' | 'drill')[]): Toolpath =>
+  const tp = (kinds: readonly PassKind[]): Toolpath =>
     ({
       planOperationId: 'pop1',
       tool: 't1',
@@ -190,6 +190,16 @@ describe('tagPasses', () => {
     )
     const t = tagPasses(tp(['rough', 'finish']), passes, 'pocket')
     expect(t.passes.map((p) => p.spindleSpeed)).toEqual([undefined, 24000])
+  })
+
+  it('cuts a profile through with its walls pass, at the cutting speed (DF1213)', () => {
+    const passes = derived('profile').map((p) =>
+      p.type === 'walls' ? { ...p, feeds: { ...p.feeds, ...rpmFeeds(24000) } } : p,
+    )
+    const t = tagPasses(tp(['rough', 'finish', 'through']), passes, 'profile')
+    // the setup's order may put the walls after other operations: the cut through goes with them
+    expect(t.passes.map((p) => p.passId)).toEqual(['profile', 'walls', 'walls'])
+    expect(t.passes.map((p) => p.spindleSpeed)).toEqual([undefined, 24000, undefined])
   })
 
   it('tags a chamfer’s ring and a drilling’s holes with their only pass', () => {

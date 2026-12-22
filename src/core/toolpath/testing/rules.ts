@@ -1,6 +1,6 @@
 /** Generic toolpath property checks for tests. Doc: docs/modes/plan-v0.1.md#toolpath-generators-task-210 */
 import type { Vec3 } from '../../geometry/model'
-import { MOVE_ROLES, type Toolpath } from '../model'
+import { MOVE_ROLES, type Pass, type Toolpath } from '../model'
 import { arcSweep, expandDrill } from '../stats'
 import { samples, type FlatMove } from './oracles'
 
@@ -165,7 +165,7 @@ export function roleViolations(tp: Toolpath): string[] {
 }
 
 /** Distinct Z values of horizontal feed moves, highest first: the cutting levels. */
-export function cuttingLevels(tp: Toolpath, kind?: 'rough' | 'finish'): number[] {
+export function cuttingLevels(tp: Toolpath, kind?: Pass['kind']): number[] {
   const zs: number[] = []
   let pos: Vec3 | undefined
   for (const p of tp.passes)

@@ -123,7 +123,7 @@ const AirTrimSchema = z
   .describe('Air-cut trimming: seconds saved, fed mm turned into links, spans')
 
 const PassSchema = z.object({
-  kind: z.enum(['rough', 'finish', 'floor', 'drill']),
+  kind: z.enum(['rough', 'finish', 'through', 'floor', 'drill']),
   moves: z.array(MoveSchema).readonly(),
   operationId: z.string().exactOptional(),
   passId: z.string().exactOptional(),
@@ -177,7 +177,7 @@ export const ToolpathSpotSchema = exactSchema<Toolpath>()(
     passes: z
       .array(
         z.object({
-          kind: z.enum(['rough', 'finish', 'floor', 'drill']),
+          kind: z.enum(['rough', 'finish', 'through', 'floor', 'drill']),
           moves: z
             .array(z.unknown())
             .readonly()
@@ -543,6 +543,8 @@ export const RegionProfileInputSchema = exactSchema<RegionProfileInput>()(
         thickness: z.number(),
         // DF965: each tab's own height
         heights: z.array(z.number()).readonly().optional(),
+        // DF1213: how far the part's bottom lies above the cut's
+        lift: z.number().optional(),
       }),
       // DF122 R4: a roughing profile; rest machining after it
       roughing: z.literal(true).optional(),

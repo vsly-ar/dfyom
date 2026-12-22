@@ -160,7 +160,7 @@ function cover(inp: RegionProfileInput, tp: Toolpath, positions: readonly number
 }
 
 const kinds = (tp: Toolpath) => tp.passes.map((p) => p.kind)
-const zsOf = (tp: Toolpath, kind: 'rough' | 'finish') =>
+const zsOf = (tp: Toolpath, kind: 'rough' | 'finish' | 'through') =>
   tp.passes
     .filter((p) => p.kind === kind)
     .flatMap((p) =>
@@ -238,7 +238,9 @@ describe('AC7: a wide slot cleared adaptively', () => {
       const tabTop = -3 + 1.5
       // the first rough pass is the clearing, down to the tabs' top
       expect(Math.min(...zsOf({ ...tp, passes: [tp.passes[0]!] }, 'rough'))).toBeCloseTo(tabTop, 9)
-      expect(Math.min(...zsOf(tp, 'rough'))).toBeCloseTo(bottomOf(inp), 9)
+      // the walls stop on the floor at the tabs' top or lower, then the cut goes through (DF1213)
+      expect(Math.min(...zsOf(tp, 'finish'))).toBeGreaterThan(-3 + 0.5)
+      expect(Math.min(...zsOf(tp, 'through'))).toBeCloseTo(bottomOf(inp), 9)
       const cov = cover(inp, tp, positions)
       expect(cov.gouge).toBe(0)
       expect(cov.tabCut).toBe(0)

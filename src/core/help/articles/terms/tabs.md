@@ -10,9 +10,13 @@ Tabs are short bridges a profile leaves uncut so the part stays held in the stoc
 
 An Outside or Inside [[profile]] cut through the stock leaves its tabs standing up from the bottom of the slot. Without them the part comes loose on the last pass and the tool can catch it. An [[onion-skin|onion skin]] holds the part without them. After the cut, break the part out and trim the tabs with a chisel, a knife or a flush-trim bit.
 
+The plan finishes the walls while the part is still joined to the stock all round, on a thin floor, and cuts through last. Nothing pushes along the part once only the tabs hold it.
+
 ## Count, width and thickness
 
 **Tab count** spaces the tabs evenly round the outline, the first in the middle of the front wall. **Tab width** is each tab's length along the outline; **Tab thickness** is its height above the slot's bottom. Thicker and wider tabs hold better but take longer to trim. Over half the material the slot cuts, a tab holds more than it needs.
+
+One tab alone lets the part turn about it as the last level frees it: **Held by one tab**. Use at least two.
 
 ## Small parts
 

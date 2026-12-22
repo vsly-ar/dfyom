@@ -1908,7 +1908,7 @@ function shapePocket(
 
 /**
  * `dfm.tabsRelocated` / `dfm.tabsNoHold` (v0.4 TB1): counted tabs moved off sides where the slot
- * leaves no stock beyond the cut, tabs that hold nothing (none when `dfm.slotLeavesStock` in
+ * leaves no stock beyond the cut, `dfm.tabsOne` (DF1213), tabs that hold nothing (none when `dfm.slotLeavesStock` in
  * `before` already says so for the whole loop).
  * Doc: docs/modes/design-v0.4.md#tabs-relocate-off-free-sides-tb1
  */
@@ -1934,8 +1934,20 @@ function tabHold(
       ),
     )
   const leaves = before.some((w) => w.code === 'dfm.slotLeavesStock')
-  if (r.unheld.length === 0 || (leaves && !r.anyHeld)) return out
   const held = count - r.unheld.length
+  // DF1213: an inside profile's piece is waste, and the passes after it run away from it
+  if (held === 1 && op.side !== 'inside')
+    out.push(
+      warning(
+        'dfm.tabsOne',
+        op,
+        entered ? 'tabs.positions' : 'tabs.count',
+        'one tab alone holds the part: it can turn about it as the last level frees it',
+        { count },
+        !entered && count === 1 ? { suggestion: atLeast(2) } : {},
+      ),
+    )
+  if (r.unheld.length === 0 || (leaves && !r.anyHeld)) return out
   out.push(
     entered
       ? warning(

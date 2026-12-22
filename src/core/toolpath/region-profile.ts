@@ -2,7 +2,8 @@
  * Profile of a general loop or open path (task T2): passes by offset from the offcut side to the
  * part side (`outside`, `inside`), centreline grooves (`on`, closed loops and open paths, the
  * open ones zigzag by level), ramp or plunge entry, lifts over tabs placed by arc length, and a
- * finishing pass at full depth with tangent lead-in and lead-out arcs of `leadRadius`. Every
+ * finishing pass with tangent lead-in and lead-out arcs of `leadRadius`: at full depth, of a
+ * through cut down to the floor it leaves, cut through afterwards (`holdLevels`, DF1213). Every
  * offset comes from the 2D port; arcs stay exact (G2/G3).
  * Doc: docs/modes/plan-v0.3.md#profile-on-general-loops
  *
@@ -20,6 +21,7 @@ import {
   commonIssues,
   cutLevels,
   cutTop,
+  holdLevels,
   offsetCutting,
   passSteps,
   springLevels,
@@ -107,6 +109,8 @@ export interface RegionProfileOperation {
      * differ (another setup cut the part's bottom up unevenly). Absent: all `thickness`.
      */
     readonly heights?: readonly number[] | undefined
+    /** DF1213: how far the part's bottom lies above the bottom of the cut (`partLift`); absent: 0. */
+    readonly lift?: number | undefined
   }
   /**
    * DF122 R4: a roughing profile (`inside`/`outside`): its level passes only, from the part side
@@ -369,15 +373,17 @@ function profileCut(
   const spacing = profileStep(tool, cutting.stepover, blind)
   const climb = st.direction === 'climb'
   const a = st.finishAllowance
-  const plan = !op.closed
-    ? onPathPasses(port, op.chain, R, sw, a, spacing, climb)
-    : on
-      ? onLoopPasses(port, L, R, sw, a, spacing, climb)
-      : sidePasses(port, L, op.side === 'outside', wallD, R, sw, a, spacing, climb, {
-          target: ringCornerRadius(st.cornerRadius, tool.diameter),
-          reach: R - (blind ? tool.cornerRadius : 0),
-          roughing: op.roughing === true,
-        })
+  const passesOf = (allowance: number, climbing: boolean) =>
+    !op.closed
+      ? onPathPasses(port, op.chain, R, sw, allowance, spacing, climbing)
+      : on
+        ? onLoopPasses(port, L, R, sw, allowance, spacing, climbing)
+        : sidePasses(port, L, op.side === 'outside', wallD, R, sw, allowance, spacing, climbing, {
+            target: ringCornerRadius(st.cornerRadius, tool.diameter),
+            reach: R - (blind ? tool.cornerRadius : 0),
+            roughing: op.roughing === true,
+          })
+  const plan = passesOf(a, climb)
   if (plan.isErr())
     return Err(plan.unwrapErr().withContext(where, { planOperationId: input.planOperationId }))
   // DF122 R4: a roughing profile has no finishing pass
@@ -475,12 +481,14 @@ function profileCut(
     else if (pos[2] < retract) b.rapid([pos[0], pos[1], retract], 'retract')
     b.rapid(at(p, retract), pos === undefined || pos[2] > retract + 1e-9 ? 'approach' : 'traverse')
   }
-  const linkRings = regionLoops(passes.link).map((l) => loopRing(l))
+  // the passes being cut: the roughing's, then the through levels' (DF1213)
+  let cur: Passes = passes
+  let linkRings = regionLoops(passes.link).map((l) => loopRing(l))
   const canLink = (p: Vec2, q: Vec2, z: number) =>
     b.position !== undefined &&
     Math.abs(b.position[2] - z) <= 1e-9 &&
-    passes.link.pieces.length > 0 &&
-    linkInside(port, passes.link, linkRings, p, q)
+    cur.link.pieces.length > 0 &&
+    linkInside(port, cur.link, linkRings, p, q)
   /** To `p` at level z: a straight feed inside the roughed band, else retract, rapid, plunge. */
   const reach = (p: Vec2, z: number) => {
     if (canLink(xy(), p, z)) emit(lift(lineTo(p, z)), 'link')
@@ -511,7 +519,7 @@ function profileCut(
       const from = heading(z)
       const blend =
         from !== undefined && canLink(xy(), p, z)
-          ? blendLink(from, ring, (segs) => pathInside(port, passes.link, linkRings, segs))
+          ? blendLink(from, ring, (segs) => pathInside(port, cur.link, linkRings, segs))
           : undefined
       if (blend === undefined) reach(p, z)
       else {
@@ -534,7 +542,8 @@ function profileCut(
     if (ringEnd === undefined || pos === undefined || Math.abs(pos[2] - z) > 1e-9) return undefined
     return Math.hypot(pos[0] - ringEnd.at[0], pos[1] - ringEnd.at[1]) <= 1e-9 ? ringEnd : undefined
   }
-  const oneRing = passes.rough.reduce((n, g) => n + g.length, 0) === 1
+  const ringCount = (p: Passes) => p.rough.reduce((n, g) => n + g.length, 0)
+  let oneRing = ringCount(passes) === 1
   /** The closed rings' first one at a level, from the offcut side: the nearest to `P0`. */
   const firstRing = (groups: readonly (readonly Ring[])[]) => {
     const first = Math.max(
@@ -576,17 +585,34 @@ function profileCut(
     typeof roughLevels === 'object'
       ? { ...input.material, top: Math.min(input.material?.top ?? op.onZ, roughLevels.top) }
       : input.material
-  const zs =
-    roughLevels === 'none' ? [] : cutLevels(op.onZ, bottom, cutting.stepdown, roughMaterial)
   const finishing = passes.finish.length > 0
+  // DF1213: the walls are finished while a floor holds the part, then the cut goes through at final
+  // size (docs/modes/plan-v0.1.md#walls-before-the-cut-through-df1213). Not where nothing comes
+  // loose (a slot that covers the opening), nor after an adaptive clearing that went through
+  const hold =
+    finishing && op.through && !passes.covers && roughLevels !== 'none'
+      ? holdLevels(
+          op.onZ,
+          bottom,
+          cutting.stepdown,
+          op.onZ - op.depth + (tabs.lift ?? 0),
+          roughMaterial,
+          typeof roughLevels === 'object',
+        )
+      : undefined
+  const zs =
+    roughLevels === 'none'
+      ? []
+      : (hold?.rough ?? cutLevels(op.onZ, bottom, cutting.stepdown, roughMaterial))
   // DF76: finishing levels of `finishStepdown` (absent: one level at full depth)
   const finishZ = finishing
     ? springLevels(
-        cutLevels(op.onZ, bottom, st.finishStepdown ?? Infinity, input.material),
+        cutLevels(op.onZ, hold?.floor ?? bottom, st.finishStepdown ?? Infinity, input.material),
         st.springPass,
       )
     : []
-  const pass = passSteps(steps, zs.length + finishZ.length)
+  const throughZ = hold?.through ?? []
+  const pass = passSteps(steps, zs.length + finishZ.length + throughZ.length)
   let previous = cutTop(op.onZ, bottom, roughMaterial)
   let fromStart = true
   // DF699 stay-down between levels (docs/modes/cleared-moves.md#profile-levels-stay-down-df699):
@@ -594,21 +620,40 @@ function profileCut(
   // toolpath; undefined: the level is entered from the retract plane
   let above: number | undefined
   const stockBottom = op.through ? op.onZ - op.depth : -Infinity
-  for (const [k, z] of zs.entries()) {
-    const s = pass(k)
-    if (s.isErr()) return Err(s.unwrapErr())
-    const entry =
-      above === undefined || (bands.length > 0 && z < tabTop)
+  /** No tab where the tool stands nor at `p` (both ends of a short link). */
+  const offTabs = (p: Vec2) => topAt(xy()) === undefined && topAt(p) === undefined
+  /** A through level that ends on a wall: off it, to the roughing's ring, before the tool goes up. */
+  const offWall = (z: number) => {
+    const here = xy()
+    const near = passes.rough
+      .flat()
+      .flatMap((r) => {
+        const c = ringClosest(r.segs, here)
+        return c === undefined ? [] : [{ c, segs: r.segs }]
+      })
+      .sort((a, b) => a.c.distance - b.c.distance)[0]
+    if (near === undefined || Math.abs(b.position![2] - z) > 1e-9) return
+    const p = ringStart(ringFrom(near.segs, near.c.index, near.c.u))
+    if (canLink(here, p, z)) emit(lift(lineTo(p, z)), 'leadOut')
+  }
+  /** One level's rings, from `previous` down to `z`. */
+  const cutLevel = (z: number, kind: 'rough' | 'through') => {
+    let entry =
+      above === undefined || (kind === 'rough' && bands.length > 0 && z < tabTop)
         ? undefined
-        : stayEntry(above, firstRing(passes.rough).picked.segs)
+        : stayEntry(above, firstRing(cur.rough).picked.segs)
+    if (entry !== undefined && above! < tabTop && bands.length > 0) {
+      const { picked } = firstRing(cur.rough)
+      if (!offTabs(ringStart(ringFrom(picked.segs, entry.index, entry.u)))) entry = undefined
+    }
     // closed loops lift after a level (v0.1) unless the next one stays down
     if (above !== undefined && entry === undefined && b.position !== undefined)
       b.rapid(at(xy(), retract), 'retract')
-    b.pass('rough')
-    let groups = passes.rough
-    if (passes.centre !== undefined) {
+    b.pass(kind)
+    let groups = cur.rough
+    if (cur.centre !== undefined) {
       // open path: along, then back one level lower (T-E), from the end nearest the tool
-      const fwd = passes.centre
+      const fwd = cur.centre
       const rev = [...fwd].reverse().map(segReverse)
       if (b.position !== undefined) {
         const here = xy()
@@ -635,7 +680,11 @@ function profileCut(
       } else b.line(at(e0, z), cutting.plungeRate, 'plunge')
       emit(flat(path, z), 'cut')
       fromStart = !fromStart
-    } else if (rest !== undefined && z >= op.onZ - op.restAfter!.floorDepth - 1e-9) {
+    } else if (
+      kind === 'rough' &&
+      rest !== undefined &&
+      z >= op.onZ - op.restAfter!.floorDepth - 1e-9
+    ) {
       // DF122 R4: a rest level: each pass clipped to what the roughing left, pass by pass from
       // the offcut side; runs start in roughed air (a feed link through air, else a plunge)
       for (const group of groups) {
@@ -690,7 +739,7 @@ function profileCut(
       if (b.position !== undefined) b.rapid(at(xy(), retract), 'retract')
       // the rest levels come first, so `above` is still undefined: the next level enters from above
       previous = z
-      continue
+      return
     } else {
       // closed: the first ring from the start point, entered by ramp along it or plunge
       const { first, group, picked, best } = firstRing(groups)
@@ -725,9 +774,14 @@ function profileCut(
     previous = z
     // an open groove stays down for the way back (T-E); after an adaptive clearing the rings above
     // are not this toolpath's
-    if (passes.centre === undefined && typeof roughLevels !== 'object') above = z
-    else if ((passes.centre === undefined || passes.rough.length > 0) && b.position !== undefined)
+    if (cur.centre === undefined && typeof roughLevels !== 'object') above = z
+    else if ((cur.centre === undefined || cur.rough.length > 0) && b.position !== undefined)
       b.rapid(at(xy(), retract), 'retract')
+  }
+  for (const [k, z] of zs.entries()) {
+    const s = pass(k)
+    if (s.isErr()) return Err(s.unwrapErr())
+    cutLevel(z, 'rough')
   }
   if (above !== undefined && b.position !== undefined) b.rapid(at(xy(), retract), 'retract')
 
@@ -774,7 +828,29 @@ function profileCut(
         emit(lift(flat(lead.ring, z)), 'cut', finishFeed, !r.offcutLeft)
         emit(lift(flat(lead.leadOut, z)), 'leadOut', finishFeed, !r.offcutLeft)
       }
-      b.rapid(at(xy(), retract), 'retract')
+      // the through levels go on from the last ring's end, on the floor
+      if (todo.length > 0 || hold === undefined) b.rapid(at(xy(), retract), 'retract')
+    }
+  }
+  if (hold !== undefined) {
+    // at final size, in the walls' direction. An outside profile's part comes loose with its wall
+    // ring, so that one goes first and the rest runs away from it; an inside profile's slug with
+    // the ring beside it, first as in the roughing
+    const last = passesOf(0, (st.finishDirection ?? st.direction) === 'climb')
+    if (last.isErr())
+      return Err(last.unwrapErr().withContext(where, { planOperationId: input.planOperationId }))
+    const p = last.unwrap()
+    cur = op.side === 'outside' ? { ...p, rough: [...p.rough].reverse() } : p
+    linkRings = regionLoops(cur.link).map((l) => loopRing(l))
+    oneRing = ringCount(cur) === 1
+    previous = hold.floor
+    above = cur.centre === undefined ? hold.floor : undefined
+    for (const [k, z] of throughZ.entries()) {
+      const s = pass(zs.length + finishZ.length + k)
+      if (s.isErr()) return Err(s.unwrapErr())
+      if (k > 0 && bands.length > 0) above = undefined
+      cutLevel(z, 'through')
+      if (op.side !== 'outside' && op.closed) offWall(z)
     }
   }
   if (b.position !== undefined && b.position[2] < retract) b.rapid(at(xy(), retract), 'retract')

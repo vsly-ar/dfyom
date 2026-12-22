@@ -287,7 +287,8 @@ export class MoveBuilder {
     const full = feed
     if (materialLeft !== undefined && this.arcs !== undefined)
       feed = concaveArcFeed(seg, materialLeft, feed, this.arcs)
-    const slowed = feed < full && this.passes.at(-1)?.kind === 'rough'
+    const kind = this.passes.at(-1)?.kind
+    const slowed = feed < full && (kind === 'rough' || kind === 'through')
     // AC6: the engagement measured along the move (adaptive passes), kept on each of its pieces
     const e = engagement === undefined ? {} : { engagement: Math.round(engagement * 10) / 10 }
     if (seg.kind === 'line') {
