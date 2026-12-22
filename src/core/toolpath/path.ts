@@ -250,6 +250,11 @@ export class MoveBuilder {
     return this.current
   }
 
+  /** How many moves there are so far. */
+  get count(): number {
+    return this.passes.reduce((n, p) => n + p.moves.length, 0)
+  }
+
   pass(kind: PassKind): void {
     this.passes.push({ kind, moves: [] })
   }

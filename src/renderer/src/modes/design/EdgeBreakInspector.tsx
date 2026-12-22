@@ -71,7 +71,7 @@ import {
   targetOn,
   targetsOf,
 } from './edge-break-view'
-import { ownedBlock, warningFeatureField } from './feature-view'
+import { moveAfterIndex, ownedBlock, warningFeatureField } from './feature-view'
 import { NameField } from './NameField'
 import { placeErrors, refusalText, type FieldError } from './OperationFields'
 import { stockOutlineLeft } from './edge-pick'
@@ -208,6 +208,26 @@ export function EdgeBreakInspector({
     setSummary(at.summary)
   }
 
+  /** RE3: the fix of an edge a later operation lowers: this edge break after that operation. */
+  const moveAfterFix = (w: DfmWarning): Pick<FieldMessage, 'fix'> => {
+    if (w.code !== 'dfm.edgeBreakCutAway' || w.params['lowered'] !== true) return {}
+    const after = moveAfterIndex(part, feature.id, String(w.params['by']))
+    if (after === undefined) return {}
+    return {
+      fix: {
+        label: e.moveAfter(after.name),
+        onApply: () =>
+          void call('design.feature.move', {
+            partId: part.dto.id,
+            featureId: feature.id,
+            toIndex: after.toIndex,
+          }).then((r) => {
+            if (!r.ok) setSummary(r.error)
+          }),
+      },
+    }
+  }
+
   const messagesAt = (path: string): FieldMessage[] => [
     ...errors
       .filter((x) => x.path === path || x.path.startsWith(`${path}.`))
@@ -232,6 +252,7 @@ export function EdgeBreakInspector({
               },
             }
           : {}),
+        ...moveAfterFix(w),
       })),
   ]
 

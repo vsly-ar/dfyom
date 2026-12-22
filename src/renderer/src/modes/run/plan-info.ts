@@ -879,23 +879,46 @@ export function machineHoming(
  * How the plan changed since the run that stopped (DF85,
  * docs/modes/run-machine.md#section-resume-m5): `changed` when what the setup's program is
  * exported from differs, `removed` when the stopped operation is no longer in the setup,
- * `reordered` when the operations the stopped run had are in another order now.
+ * `reordered` when the operations the stopped run had are in another order now. `shown`: the plan
+ * without what it leaves out (`useRunPlan`): `notCut` names those of the run's operations,
+ * `stoppedNotCut` the one it stopped in (RE6).
  */
 export function resumeChanges(
   lastRun: RunStatus['lastRun'],
   plan: PlanDTO,
   setupId: string | undefined,
-): { changed: boolean; removed: boolean; reordered: boolean } {
+  shown: PlanDTO = plan,
+): {
+  changed: boolean
+  removed: boolean
+  reordered: boolean
+  notCut?: string[]
+  stoppedNotCut?: string
+} {
   // DF968: a run's operations are the machined ones (a roughing pass's own among them)
-  const { setup } = machinedSetup(plan, setupId)
+  const all = machinedSetup(plan, setupId)
+  const { setup } = machinedSetup(shown, all.setup.id)
   const ids = setup.operations.map((o) => o.id)
+  const gone = all.setup.operations.filter((o) => !ids.includes(o.id))
+  const named = (id: string | undefined): string | undefined => {
+    const op = gone.find((o) => o.id === id)
+    return op === undefined ? undefined : planOpLabel(all.part, op)
+  }
+  const stoppedNotCut = named(lastRun?.planOperationId)
+  const notCut = [...new Set((lastRun?.operations ?? []).flatMap((id) => named(id) ?? []))]
   const changed =
     lastRun?.planHash !== undefined && lastRun.planHash !== runPlanHash(plan, setup.id)
   const removed = lastRun?.planOperationId !== undefined && !ids.includes(lastRun.planOperationId)
   const before = (lastRun?.operations ?? []).filter((id) => ids.includes(id))
   const now = ids.filter((id) => before.includes(id))
   const reordered = before.some((id, i) => now[i] !== id)
-  return { changed, removed, reordered }
+  return {
+    changed,
+    removed,
+    reordered,
+    ...(notCut.length === 0 ? {} : { notCut }),
+    ...(stoppedNotCut === undefined ? {} : { stoppedNotCut }),
+  }
 }
 
 /** A length DTO's canonical value (mm), any sign. */

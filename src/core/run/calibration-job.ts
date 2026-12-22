@@ -15,6 +15,7 @@ import { defineCommand } from '../commands/define'
 import { PlanWarningSchema, type PlanWarning } from '../plan/checks'
 import { planOperationInputs, type PlanOperationInput } from '../plan/inputs'
 import { planOpLabel } from '../plan/labels'
+import { awaitMachinedDoc } from '../plan/left-out'
 import { loadPlan, type LoadedPlan } from '../plan/plan'
 import { PlanIdSchema, PlanRecordIdSchema, type SetupDTO } from '../plan/plan.dto'
 import { chooseSetup, setupStockSize } from '../plan/setups'
@@ -162,13 +163,16 @@ function stockTopOf(plan: LoadedPlan, setup: SetupDTO, input: PlanOperationInput
 const neverAborted = new AbortController().signal
 
 async function build(
-  doc: ProjectDoc,
+  stored: ProjectDoc,
   args: CalibrationArgs,
   services: Services,
   where: string,
   workZero: readonly [number, number, number] | undefined,
   signal: AbortSignal = neverAborted,
 ): AsyncAppResult<Built> {
+  const machined = await awaitMachinedDoc(stored, args.planId, services, signal)
+  if (machined.isErr()) return Err(machined.unwrapErr().withContext(where))
+  const doc = machined.unwrap()
   const loaded = loadPlan(doc, args.planId, where)
   if (loaded.isErr()) return loaded
   const plan = loaded.unwrap()

@@ -8,11 +8,15 @@
 import { Ok, type AppResult } from '../../shared/result'
 import type { OperationGeometry, StockGeometry } from './model'
 import type { OperationSolids, PlacedMesh } from './operations'
+import type { PartEdge } from './part-edges'
 import type { Region2dPort } from './2d/port'
 import { keepUnlessTrapped } from './2d/traps'
 
 /** Numbers held by the cache at most (positions, triangles, faces): ≈ 32 MB. */
 export const OPERATION_CACHE_NUMBERS = 2 ** 22
+
+/** The parts whose edges are kept (one per group of edge breaks of the last evaluations). */
+const EDGE_ENTRIES = 32
 
 const sizeOf = (s: OperationSolids): number =>
   [...s.removal, ...s.cut, ...s.retained, ...s.nominal.map((r) => r.mesh)].reduce(
@@ -35,6 +39,7 @@ export const operationKey = (op: OperationGeometry | 'stock', stock: StockGeomet
 export class OperationCache {
   private readonly entries = new Map<string, { solids: OperationSolids; size: number }>()
   private numbers = 0
+  private readonly edgeEntries = new Map<string, readonly PartEdge[]>()
 
   constructor(private readonly capacity = OPERATION_CACHE_NUMBERS) {}
 
@@ -57,6 +62,24 @@ export class OperationCache {
     return keepUnlessTrapped(port, build, (built) => {
       if (built.isOk()) this.keep(key, built.unwrap())
     })
+  }
+
+  /**
+   * The edges read from the part after some operations, by those operations' keys: an edit after
+   * them (a chamfer's width) does not mesh and search that part again.
+   */
+  edges(key: string, read: () => AppResult<readonly PartEdge[]>): AppResult<readonly PartEdge[]> {
+    const hit = this.edgeEntries.get(key)
+    const r = hit === undefined ? read() : Ok(hit)
+    if (r.isErr()) return r
+    // most recently used last
+    this.edgeEntries.delete(key)
+    this.edgeEntries.set(key, r.unwrap())
+    for (const k of this.edgeEntries.keys()) {
+      if (this.edgeEntries.size <= EDGE_ENTRIES) break
+      this.edgeEntries.delete(k)
+    }
+    return r
   }
 
   /** Entries held (for tests). */

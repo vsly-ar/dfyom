@@ -94,6 +94,7 @@ import {
   type CutOwner,
 } from './reference-compare-plan'
 import { planOperationInputs } from '../plan/inputs'
+import { awaitMachinedDoc } from '../plan/left-out'
 import { designOperations, loadPlan } from '../plan/plan'
 import { plansPart } from '../plan/plan-parts'
 import { setupDirection } from '../plan/setups'
@@ -2181,7 +2182,10 @@ async function comparePlan(
   if (p.isErr()) return p
   const cache = cacheOf(ctx.services, where)
   if (cache.isErr()) return cache
-  const inputs = planOperationInputs(doc, planId, undefined, ctx.services.region2d)
+  // RE4: without the chamfers that are not cut
+  const machined = await awaitMachinedDoc(doc, planId, ctx.services, ctx.signal)
+  if (machined.isErr()) return Err(machined.unwrapErr().withContext(where, { planId }))
+  const inputs = planOperationInputs(machined.unwrap(), planId, undefined, ctx.services.region2d)
   if (inputs.isErr()) return Err(inputs.unwrapErr().withContext(where, { planId }))
   const all = inputs.unwrap()
   const first = all[0]
@@ -2194,7 +2198,7 @@ async function comparePlan(
       ],
     })
   const control = { signal: ctx.signal, progress: ctx.progress, pause: ctx.pause }
-  const upstream = planUpstream(doc, planId, ctx.services.region2d)
+  const upstream = planUpstream(machined.unwrap(), planId, ctx.services.region2d)
   const setups: { setupId: string; setup: SimulateSetup }[] = []
   const owners: CutOwner[] = []
   const keepOut: CutKeepOut[] = []

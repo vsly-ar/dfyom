@@ -1,95 +1,198 @@
 // @module-tag heavy
-// A bevel on a sloped face (hardening DF1129): the V-bit stands upright and follows the edge's height,
-// so it cuts too deep where the face climbs. Accepted: at most 0.1 mm below the designed part, point
-// by point; more is a warning that names the amount; what would spoil the bevel is refused, and
-// nothing is generated. The step the design leaves on the uphill side is not part of it.
-// Spec: docs/modes/edge-chamfers.md#a-bevel-on-a-slope-df1129
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { OVERCUT_NOTICE, overcutLimit } from '../geometry/bevel-slope'
-import * as rays from '../geometry/fillet-rays'
-import { cut, pocket, rect, surfaceOver, vbit, type Point, type Run } from './chamfer-walls.fixture'
+// RE8: a bevel on a sloped face. The surface the V-bit leaves is measured against the evaluated part,
+// point by point beside the edge: at most 0.02 mm below it from 5° to 40°, with a tip offset, in
+// levels and after a roughing. What is left on the bevel lies in corners the tool is too wide for.
+// Spec: docs/modes/edge-chamfers.md#a-bevel-on-a-slope
+import { describe, expect, it } from 'vitest'
+import { expectOk } from '../../shared/testing/result'
+import { uiSource } from '../commands/testing'
+import { toolpathTool } from '../toolpath/inputs'
+import type { Toolpath } from '../toolpath/model'
+import { loadPlan } from './plan'
+import { addRoughPass } from './plan.fixture'
+import { cut, overPart, pocket, rect, vbit, type Run } from './chamfer-walls.fixture'
 
 const EDGE = 'edgeBreak1_edge1'
-const tan = (deg: number) => Math.tan((deg * Math.PI) / 180)
 
-/** A 30 × 20 pocket at (50, 25) in a face that falls away from the front edge, its rim bevelled. */
-const rim = (deg: number, width: number, target: object) => async (run: Run, partId: string) => {
-  if (deg > 0) await run('design.plane.set', { partId, hinge: 'vMin', angle: `${deg}°` })
-  await run('design.facing.add', { partId, depth: '0.5', ...(deg > 0 && { slope: 'plane1' }) })
-  const shape = rect([50, 25], '30', '20', { cornerRadius: '3' })
-  await pocket(run, partId, shape, '18', { on: 'stock.top' })
-  const targets = [{ edgeOf: 'pocket1', ...target }]
-  await run('design.edgeBreak.add', { partId, width: String(width), targets })
+/** A face that falls away from the front edge. */
+const face = async (run: Run, partId: string, deg: number) => {
+  await run('design.plane.set', { partId, hinge: 'vMin', angle: `${deg}°` })
+  await run('design.facing.add', { partId, depth: '0.5', slope: 'plane1' })
+}
+const bevel = (run: Run, partId: string, width: number, target: object) =>
+  run('design.edgeBreak.add', { partId, width: String(width), targets: [target] })
+
+/** A 30 × 20 pocket in it, its rim bevelled. */
+const rim =
+  (deg: number, width: number, target: object = {}) =>
+  async (run: Run, partId: string) => {
+    await face(run, partId, deg)
+    const shape = rect([50, 25], '30', '20', { cornerRadius: '3' })
+    await pocket(run, partId, shape, '45', { on: 'stock.top' })
+    await bevel(run, partId, width, { edgeOf: 'pocket1', ...target })
+  }
+/** A 40 × 24 part cut out of it, its outline bevelled. */
+const outline = (deg: number, width: number, r: number) => async (run: Run, partId: string) => {
+  await face(run, partId, deg)
+  const shape = rect([50, 25], '40', '24', { cornerRadius: String(r) })
+  await run('design.profile.add', { partId, side: 'outside', slotWidth: '6.3', shape })
+  await bevel(run, partId, width, { edgeOf: 'profile1' })
 }
 
-/**
- * The designed part across the sides of the rim that a case bevels: the bevel, going on until it
- * meets the face (at most twice as wide), then the face.
- */
-const SIDES = {
-  along: { at: [65, 19], into: [1, 0] },
-  high: { at: [50, 15], into: [0, -1] },
-  low: { at: [50, 35], into: [0, 1] },
-} as const
-const part = (sides: readonly (keyof typeof SIDES)[], deg: number, w: number): Point[] =>
-  sides.flatMap((side) => {
-    const { at, into } = SIDES[side]
-    const face = (y: number) => -0.5 - tan(deg) * y
-    return Array.from({ length: 120 }, (_, i): Point => {
-      const x = 0.05 * (i + 1)
-      const [px, py] = [at[0] + into[0] * x, at[1] + into[1] * x]
-      return [px, py, Math.min(face(py), x < 2 * w - 1e-9 ? face(at[1]) - (w - x) : Infinity)]
-    })
+const TOO_DEEP = 0.02
+
+async function measured(
+  build: (run: Run, partId: string) => Promise<unknown>,
+  width: number,
+  params: object = {},
+  tool = vbit('6'),
+) {
+  const r = await cut(EDGE, tool, build, params, undefined, true, '50')
+  expect(r.toolpath).toBeDefined()
+  return { ...r, ...overPart(r, EDGE, width, 0.5) }
+}
+
+describe('a bevel on a slope (RE8)', () => {
+  it.each([5, 10, 20, 30, 40])(
+    'a rim at %i°: 0.5 and 2 mm, nothing too deep',
+    async (deg) => {
+      for (const width of [0.5, 2]) {
+        const m = await measured(rim(deg, width), width)
+        expect(m.below, `${width} mm`).toBeLessThan(TOO_DEEP)
+        expect(m.sharp, `${width} mm`).toBeLessThan(1)
+        // up to 25° the whole bevel; steeper, the cone does not fit the rounded low corners
+        if (deg <= 25) expect(m.left, `${width} mm`).toBeLessThan(0.03)
+      }
+    },
+    120_000,
+  )
+
+  it.each([
+    { deg: 20, width: 2, params: { tipOffset: '0' }, tool: vbit('6') },
+    { deg: 20, width: 2, params: { tipOffset: '1' }, tool: vbit('12') },
+    { deg: 30, width: 0.5, params: { tipOffset: '1' }, tool: vbit('6') },
+    { deg: 30, width: 1, params: {}, tool: vbit('6', { tipDiameter: '0.4' }) },
+    { deg: 25, width: 2, params: { tipOffset: '1' }, tool: vbit('6', { tipDiameter: '0.4' }) },
+  ])('$deg°, $width mm, $params', async ({ deg, width, params, tool }) => {
+    const m = await measured(rim(deg, width), width, params, tool)
+    expect(m.below).toBeLessThan(TOO_DEEP)
   })
 
-afterEach(() => {
-  vi.restoreAllMocks()
-})
-
-describe('a bevel on a pocket’s rim in a sloped face (DF1129)', () => {
-  const all = ['along', 'high', 'low'] as const
-  // sides of the rim as the design numbers them, round corners between
-  const LOW = { sides: [4], sideCount: 8 }
-  const HIGH = { sides: [0], sideCount: 8 }
   it.each([
-    { deg: 0, w: 2, d: '6', target: {}, sides: all, is: 'accepted' },
-    { deg: 15, w: 0.5, d: '6', target: {}, sides: all, is: 'accepted' },
-    { deg: 20, w: 0.5, d: '6', target: {}, sides: all, is: 'accepted' },
-    { deg: 10, w: 2, d: '6', target: {}, sides: all, is: 'accepted' },
-    { deg: 25, w: 2, d: '6', target: HIGH, sides: ['high'] as const, is: 'accepted' },
-    { deg: 25, w: 0.5, d: '6', target: LOW, sides: ['low'] as const, is: 'accepted' },
-    { deg: 25, w: 0.5, d: '6', target: {}, sides: all, is: 'warned' },
-    { deg: 20, w: 2, d: '6', target: {}, sides: all, is: 'warned' },
-    { deg: 25, w: 2, d: '3', target: {}, sides: all, is: 'warned' },
-    { deg: 34, w: 2, d: '6', target: {}, sides: all, is: 'refused' },
-    { deg: 40, w: 0.5, d: '6', target: {}, sides: all, is: 'refused' },
-    { deg: 45, w: 0.5, d: '12', target: {}, sides: all, is: 'refused' },
-  ])('$deg°, $w mm, V-bit $d, $sides: $is', async (c) => {
-    const build = rim(c.deg, c.w, c.target)
-    const points = part(c.sides, c.deg, c.w)
-    const own = await cut(EDGE, vbit(c.d), build)
-    if (c.is === 'refused') {
-      expect(own.errors).toEqual(['slope'])
-      expect(own.toolpath).toBeUndefined()
-      // with the rule taken away the tool cuts too deep
-      vi.spyOn(rays, 'filletRays').mockReturnValue(undefined)
-      const free = await cut(EDGE, vbit(c.d), build)
-      const { below } = surfaceOver(free.toolpath!, free.mill, points)
-      expect(below).toBeGreaterThan(overcutLimit(c.w))
-      return
+    { deg: 10, width: 2, r: 3 },
+    { deg: 25, width: 1, r: 3 },
+    { deg: 30, width: 2, r: 3 },
+    { deg: 40, width: 0.5, r: 3 },
+    { deg: 20, width: 1, r: 0 },
+    { deg: 30, width: 0.5, r: 0 },
+  ])('an outline at $deg°, $width mm, corners R$r', async ({ deg, width, r }) => {
+    const m = await measured(outline(deg, width, r), width)
+    expect(m.below).toBeLessThan(TOO_DEEP)
+  })
+
+  it.each([0, 2, 4])('side %i alone, at 20°', async (side) => {
+    const m = await measured(rim(20, 1, { sides: [side], sideCount: 8 }), 1)
+    expect(m.below).toBeLessThan(TOO_DEEP)
+  })
+
+  it.each([10, 30])('its roughing with a flat end mill stays off the bevel at %i°', async (deg) => {
+    let op = ''
+    const build = async (run: Run, p: string) => {
+      const values = {
+        name: 'Flat 12',
+        type: 'flatEndMill',
+        diameter: '12',
+        fluteLength: '20',
+        overallLength: '100',
+        fluteCount: '2',
+        toolMaterial: 'carbide',
+      }
+      await run('library.tool.add', { values })
+      await rim(deg, 6)(run, p)
     }
-    expect(own.errors).toEqual([])
-    const { below } = surfaceOver(own.toolpath!, own.mill, points)
-    const said = own.warnings.find((w) => w.rule === 'slopeOvercut')
-    if (c.is === 'accepted') {
-      expect(said).toBeUndefined()
-      expect(below).toBeLessThan(OVERCUT_NOTICE + 0.01)
-      return
+    const made = await cut(
+      EDGE,
+      vbit('16'),
+      build,
+      {},
+      async (s, planId) => {
+        const ops = s.plan(planId).setups.flatMap((x) => x.operations)
+        op = ops.find((o) => o.designOperationIds.includes(EDGE))!.id
+        await addRoughPass(s, planId, [op])
+      },
+      true,
+      '50',
+    )
+    const { setup: s, planId } = made
+    const planOperationId = `${op}_rough`
+    const job = expectOk(
+      await s!.d.dispatch(
+        'plan.toolpath.generate',
+        { planId, planOperationIds: [planOperationId] },
+        uiSource(),
+      ),
+    ).value as { jobId: string }
+    expectOk(await s!.d.job(job.jobId).unwrap().result)
+    const { toolpath } = s!.query('plan.toolpath.get', { planId, planOperationId }) as {
+      toolpath: Toolpath
     }
-    // the amount said is what the surface shows, or more (the corners); in levels only the lowest and
-    // highest ring are measured, so a ring between them may go 0.02 mm deeper
-    expect(below).toBeGreaterThan(OVERCUT_NOTICE)
-    expect(said?.params['overcut']).toBeGreaterThan(below - 0.03)
-    expect(said?.message).toContain('mm too deep')
+    const pass = s!
+      .plan(planId!)
+      .setups.flatMap((x) => x.passes)
+      .find((x) => x.type === 'rough')!
+    const tools = expectOk(loadPlan(s!.d.doc, planId!, 'test')).tools
+    const mill = toolpathTool(tools.get(pass.tool!)!, pass.tool!)
+    const rough = { ...made, toolpath, mill } as typeof made
+    expect(overPart(rough, EDGE, 6).below).toBeLessThan(TOO_DEEP)
+    // the V-bit after it takes the rest
+    expect(overPart(made, EDGE, 6).below).toBeLessThan(TOO_DEEP)
+  })
+
+  it('levels that would meet a wall beside the edge give way to one ring', async () => {
+    const build = async (run: Run, p: string) => {
+      await run('design.plane.set', { partId: p, hinge: 'uMin', angle: '20°' })
+      const wedge = rect([8, 30], '16.2', '70', { cornerRadius: '3' })
+      await run('design.pocket.add', { partId: p, depth: '0', slope: 'plane1', shape: wedge })
+      await run('design.pocket.add', {
+        partId: p,
+        depth: '17',
+        shape: rect([8, 30], '10', '20', { cornerRadius: '3' }),
+      })
+      const targets = [{ edgeOf: 'pocket2' }]
+      await run('design.edgeBreak.add', { partId: p, width: '2', targets })
+    }
+    const r = await cut(EDGE, vbit('6'), build)
+    expect(r.toolpath?.sharp).toBeUndefined()
+    expect(r.toolpath?.passes.length).toBeGreaterThan(0)
+  })
+
+  it('is not cut before the part is evaluated: only that shows how far to keep off', async () => {
+    const r = await cut(EDGE, vbit('6'), rim(20, 0.5), {}, undefined, false, '50')
+    expect(r.toolpath).toBeUndefined()
+  })
+
+  it.each([
+    { deg: 15, width: 2 },
+    { deg: 25, width: 2 },
+    { deg: 40, width: 1 },
+  ])('the export’s material check is clean at $deg°, $width mm', async ({ deg, width }) => {
+    const build = async (run: Run, p: string) => {
+      const mill = { overallLength: '100', fluteLength: '60', fluteCount: '2' }
+      for (const type of ['flatEndMill', 'ballEndMill'])
+        await run('library.tool.add', {
+          values: { ...mill, name: type, type, diameter: '6', toolMaterial: 'carbide' },
+        })
+      await rim(deg, width)(run, p)
+    }
+    const r = await cut(EDGE, vbit('6'), build, {}, undefined, true, '50')
+    const { d, query } = r.setup!
+    const generated = await d.dispatch('plan.toolpath.generate', { planId: r.planId }, uiSource())
+    const { jobId } = expectOk(generated).value as { jobId: string }
+    expectOk(await d.job(jobId).unwrap().result)
+    const { warnings } = query('plan.warning.list', { planId: r.planId }) as {
+      warnings: { rule?: string; planOperationId?: string }[]
+    }
+    const own = warnings.filter((w) => w.planOperationId === r.planOperationId)
+    expect(own.filter((w) => /IntoMaterial/.test(w.rule ?? ''))).toEqual([])
   })
 })

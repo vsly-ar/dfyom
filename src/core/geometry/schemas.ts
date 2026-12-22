@@ -23,13 +23,15 @@ import {
   type ProfileTabs,
   type StockGeometry,
 } from './model'
+import type { EdgeBreakResult } from './edge-break-bevels'
+import type { PartEdge } from './part-edges'
 import { RELIEF_KINDS, type CornerRelief, type ReliefGeometry } from './relief'
 
 export const Vec2Schema = z.tuple([z.number(), z.number()]).readonly()
 export const Vec3Schema = z.tuple([z.number(), z.number(), z.number()]).readonly()
 
 /** 2D elements, loops and regions (src/core/geometry/2d/model.ts) for v0.3 shape contours. */
-const ElementSchema = exactSchema<Element>()(
+export const ElementSchema = exactSchema<Element>()(
   z.discriminatedUnion('kind', [
     z.strictObject({ kind: z.literal('line'), a: Vec2Schema, b: Vec2Schema }),
     z.strictObject({
@@ -462,6 +464,44 @@ export const OperationGeometrySchema = exactSchema<OperationGeometry>()(
   ]),
 )
 
+const EdgeBreakEdgeSchema = z.strictObject({
+  operation: z.string(),
+  level: z.string().exactOptional(),
+  at: z
+    .strictObject({
+      face: z.string(),
+      ends: z.tuple([z.string(), z.string()]).readonly().exactOptional(),
+    })
+    .exactOptional(),
+})
+
+/** `PartEdge` (part-edges.ts). */
+const PartEdgeSchema = exactSchema<PartEdge>()(
+  z.object({
+    direction: z.enum(DIRECTIONS),
+    wall: z.string(),
+    face: z.string(),
+    ends: z.tuple([z.string(), z.string()]).readonly().nullable(),
+    open: z.tuple([z.boolean(), z.boolean()]).readonly(),
+    points: z.array(Vec3Schema).readonly(),
+    element: ElementSchema.nullable(),
+    length: z.number(),
+  }),
+)
+
+/** `EdgeBreakResult` (edge-break-bevels.ts). */
+const EdgeBreakResultSchema = exactSchema<EdgeBreakResult>()(
+  z.object({
+    operation: z.string(),
+    bevel: z.enum(['loops', 'runs', 'none']),
+    none: z.enum(['gone', 'level', 'at', 'steep', 'failed']).exactOptional(),
+    uncut: z.enum(['height', 'slope', 'step', 'more']).exactOptional(),
+    missed: z.number().exactOptional(),
+    steep: z.number().exactOptional(),
+    runs: z.array(PartEdgeSchema).readonly().exactOptional(),
+  }),
+)
+
 export const PartGeometryInputSchema = exactSchema<PartGeometryInput>()(
   z.strictObject({
     stock: StockGeometrySchema,
@@ -472,6 +512,8 @@ export const PartGeometryInputSchema = exactSchema<PartGeometryInput>()(
       .exactOptional(),
     dependants: z.record(z.string(), z.array(z.string()).readonly()).readonly().exactOptional(),
     cloneGroups: z.array(z.array(z.string()).readonly()).readonly().exactOptional(),
+    edgeBreaks: z.array(z.array(EdgeBreakEdgeSchema).readonly()).readonly().exactOptional(),
+    bevels: z.array(EdgeBreakResultSchema).readonly().exactOptional(),
   }),
 )
 
@@ -522,6 +564,15 @@ export const PartEvaluationSchema = exactSchema<PartEvaluation>()(
     ...partAtStep,
     pieces: z.number(),
     warnings: z.array(DfmWarningSchema).readonly(),
+    edges: z
+      .array(
+        z.object({
+          operations: z.array(z.string()).readonly(),
+          runs: z.array(PartEdgeSchema).readonly().nullable(),
+        }),
+      )
+      .readonly(),
+    breaks: z.array(EdgeBreakResultSchema).readonly(),
     construction: z
       .array(
         z.object({

@@ -55,6 +55,7 @@ import {
   setupExportBlocked,
   snapshotName,
   statusChoices,
+  notCut,
   toolpathState,
 } from './model'
 import {
@@ -657,7 +658,9 @@ function ToolpathSection({
   const exporting = usePlanState((s) => s.exporting)
   const showCut = usePlanState((s) => s.showCutToolpaths)
   const ids = { generate: useId(), export: useId() }
-  const ops = allPlanOperations(plan)
+  // RE4: chamfers that are not cut need no toolpath
+  const cut = (o: { readonly id: string }) => !notCut(data?.toolpaths[o.id])
+  const ops = allPlanOperations(plan).filter(cut)
   const ready = ops.filter(
     (o) => toolpathState(data?.toolpaths[o.id], failures[o.id]) === 'ready',
   ).length
@@ -705,7 +708,7 @@ function ToolpathSection({
         : null
   const generateOff = skipping === ops.length && blocked
   // DF305: the export's own setup's toolpaths, counted for "Generates N first"
-  const setupOps = several ? setup.operations : ops
+  const setupOps = several ? setup.operations.filter(cut) : ops
   const setupMissing = setupOps.filter(
     (o) => toolpathState(data?.toolpaths[o.id], failures[o.id]) !== 'ready',
   ).length

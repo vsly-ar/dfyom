@@ -6,11 +6,8 @@
  * Doc: docs/modes/features.md#clone-groups-in-plan-hardening-df146,
  * docs/plans/proposal-edge-finishes.md#plan-passes
  */
-import { stepOf } from '../design/feature'
+import { CLONES_ID, EDGE_BREAK_ID, stepOf } from '../design/feature'
 import type { Operation } from '../design/operation'
-
-const CLONES_ID = /^clones[1-9]\d*$/
-const EDGE_BREAK_ID = /^edgeBreak[1-9]\d*$/
 
 /** The edge break owning a chamfer (EB2: one plan operation per edge break); else undefined. */
 export function edgeBreakOf(op: Operation): string | undefined {

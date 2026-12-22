@@ -52,6 +52,7 @@ import {
   shortReason,
 } from './machine-state'
 import { findingText, mayGo, MoveGuardFinding, useGoAnyway, useMoveGuard } from './MoveGuardFinding'
+import { useRunPlan } from './run-plan'
 import { resumeChanges, setupClearance } from './plan-info'
 import { useRun, useRunStore, useRunUnits, type RecoveryUi } from './run-store'
 import styles from './Run.module.css'
@@ -937,6 +938,7 @@ function ChooseStep({
   const pending = useRun((s) => s.pending)
   const a = store.getState()
   const plan = last.planId === undefined ? undefined : doc?.plans[last.planId]
+  const shown = useRunPlan(plan)
   const located = useLocatedFile(last, i)
   const base = useId()
   // the program the run was from must be in this window to resume it (RC6: a located file with
@@ -946,7 +948,9 @@ function ChooseStep({
     (last.file !== undefined &&
       file?.state === 'ready' &&
       (file.path === last.file.path || located))
-  const changed = plan !== undefined && resumeChanges(last, plan, last.setupId).changed
+  const now = plan === undefined ? undefined : resumeChanges(last, plan, last.setupId, shown)
+  // RE6: a program without one of the run's operations has other lines
+  const changed = now !== undefined && (now.changed || now.notCut !== undefined)
   const gate =
     runGates(status, { planChosen: true }).start ?? (haveProgram ? null : m.choose.noProgramHint)
   const disabled = gate !== null || pending.includes('run.job.start')
@@ -976,7 +980,7 @@ function ChooseStep({
       title: runMessages.progress.resumeFrom,
       value: c.resumeValue,
       info: c.resumeInfo,
-      text: c.changedHint,
+      text: now.changed ? c.changedHint : c.notCutHint,
       onClick: () => a.openResume(),
       recommended: true,
     })

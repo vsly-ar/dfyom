@@ -68,6 +68,7 @@ import { laserDrawings } from '../plan/laser-scene'
 import { loadMachiningPlan, loadPlanDTO } from '../../../../core/plan/plan'
 import { fixtureGlyph } from '../plan/plan-scene-fixture'
 import { setupPose } from '../plan/plan-scene-pose'
+import { useRunPlan } from './run-plan'
 import { machineBedHoles, planRunInfo, setupClearance, setupPlacement } from './plan-info'
 import { runBedOverlay } from './run-bed'
 import { boltHoles } from '../../../../core/plan/workholding/bed-bolts'
@@ -110,10 +111,11 @@ export function useRunScene(mode: AppMode): RunScene | null {
   const calibration = useRun((s) => s.calibrationPreview)
   // DF219: a checked quick cut is drawn instead of the plan's or the file's (run-quick-cuts.md)
   const quickCut = useRun((s) => s.quickCutPreview)
-  const plan =
+  const plan = useRunPlan(
     fileLines === undefined && replica.status === 'open' && planId !== undefined
       ? replica.doc.plans[planId]
-      : undefined
+      : undefined,
+  )
   const info = useMemo(() => (plan ? planRunInfo(plan, setupId) : undefined), [plan, setupId])
   const operations = useMemo(() => info?.operations ?? [], [info])
   const runSetupId = info?.setup.id
@@ -127,6 +129,8 @@ export function useRunScene(mode: AppMode): RunScene | null {
     /** The plan operation of each toolpath (DF137: the cut ones are left out after linking). */
     ids: string[]
     current: boolean
+    /** An operation that is cut has no toolpath. */
+    missing: boolean
   } | null>(null)
   // toolpaths generated meanwhile (the recovery's generation below, Plan mode, another window)
   const [generated, setGenerated] = useState(0)
@@ -156,7 +160,12 @@ export function useRunScene(mode: AppMode): RunScene | null {
       setRead({
         toolpaths: drawn.map((r) => r.toolpath!),
         ids: drawn.map((r) => r.id),
-        current: drawn.length === operations.length && got.every((r) => !r.stale),
+        missing: got.length < operations.length || got.some((r) => r.toolpath === null && r.stale),
+        // RE4: a chamfer that is not cut has none, and that is current
+        current:
+          got.length === operations.length &&
+          got.every((r) => r.toolpath !== null || !r.stale) &&
+          got.every((r) => !r.stale),
       })
     })
     return () => {
@@ -176,7 +185,7 @@ export function useRunScene(mode: AppMode): RunScene | null {
   // has none to draw: generate them once (the run had, and a resume would), then read them again
   const recoveringPlan =
     status.lastRun?.interruption !== undefined && status.lastRun.planId === planId
-  const missing = read !== null && read.toolpaths.length < operations.length
+  const missing = read !== null && read.missing
   const asked = useRef<string | undefined>(undefined)
   useEffect(() => {
     if (!active || !recoveringPlan || !missing || planId === undefined) return

@@ -90,6 +90,35 @@ function intoNames(ids: unknown, name: DfmNames): string {
   return list(names.length > 4 ? [...names.slice(0, 3), `${names.length - 3} more`] : names)
 }
 
+/** RE4: why the plan leaves out a chamfer the design shows. */
+const EDGE_NOT_CUT: Readonly<Record<string, string>> = {
+  height: 'Plan cannot cut this chamfer yet: its edge lies at another height than the toolpath.',
+  slope: 'Plan cannot cut this chamfer yet: the toolpath cannot follow the slope of its edge.',
+  step: 'Plan cannot cut this chamfer yet: the toolpath cannot get past a step in its edge.',
+  more: 'Plan cannot cut this chamfer yet: the toolpath would also cut the part of the edge left out.',
+}
+
+/** RE3: why a chamfer has no edge to break (`dfm.edgeBreakStale` `reason`). */
+const EDGE_STALE: Readonly<Record<string, string>> = {
+  gone: 'The part no longer has this edge: nothing is cut. It returns with the edge.',
+  level: 'This edge does not lie on the surface under On: nothing is cut.',
+  at: 'The picked stretch of this edge is gone: nothing is cut. Pick it again.',
+  failed: 'The bevel cannot be made on this edge: nothing is cut. Try a smaller width.',
+  steep: 'This edge is too steep for a V-bit of this angle: it stays sharp.',
+}
+
+/** RE4: why a chamfer is not cut, by its reason: the finding in Design and in Plan. */
+export const edgeBreakUncut = (
+  reason: string,
+  p: Readonly<Record<string, unknown>>,
+  L: (mm: unknown) => string,
+): string =>
+  reason === 'partly'
+    ? `${L(p['sharp'])} of ${L(p['of'])} of this edge lie lower than the toolpath: they stay sharp in Plan.`
+    : (EDGE_NOT_CUT[reason] ??
+      EDGE_STALE[reason] ??
+      'The picked edge of this chamfer is gone: nothing is cut. Pick it again.')
+
 type Render = (p: DfmWarning['params'], L: (mm: unknown) => string, name: DfmNames) => string
 
 const TEXT: Readonly<Record<DfmWarningCode, Render>> = {
@@ -330,9 +359,6 @@ const TEXT: Readonly<Record<DfmWarningCode, Render>> = {
       // DF429: the cone above the rim would cut a wall around the chamfer
       case 'recess':
         return `The cone of the library's ${angle}° chamfer mills would cut into the wall around the chamfer. Use a smaller mill or widen the recess.`
-      // DF1129: a cone that stands upright cuts too deep on a slope
-      case 'slope':
-        return `On this sloped face the library's ${angle}° chamfer mills would cut too deep beside the bevel. Use a smaller chamfer or bevel only the downhill side.`
       // DF678: no entry keeps the tip in the board
       case 'through':
         return 'The chamfer is deeper than the board, so any chamfer mill would cut into what lies under it. Use a smaller chamfer or thicker stock.'
@@ -382,13 +408,23 @@ const TEXT: Readonly<Record<DfmWarningCode, Render>> = {
   'dfm.edgeBreakEmpty': () => 'No edges yet: pick the edges to break.',
   'dfm.edgeBreakTarget': (p, _L, name) =>
     `${name.item(String(p['edgeOf']))} is not chamfered: ${EDGE_BREAK_WHY[String(p['reason'])] ?? 'its edge cannot take this chamfer'}.`,
-  'dfm.edgeBreakStale': (p, _L, name) =>
+  // RE3: a later operation at the edge (proposal-real-edges.md § Storing an edge)
+  'dfm.edgeBreakCutAway': (p, _L, name) =>
+    p['lowered'] === true
+      ? `${name.item(String(p['by']))} cuts this edge lower later and leaves it sharp there. Move the chamfer after it.`
+      : `${name.item(String(p['by']))} cuts this edge away later.`,
+  // RE4: the design shows the bevel, its toolpath cannot follow yet (proposal-real-edges.md § Slices)
+  'dfm.edgeBreakNotCut': (p, L) => edgeBreakUncut(String(p['reason']), p, L),
+  'dfm.edgeBreakStale': (p, _L, name) => {
+    const why = EDGE_STALE[String(p['reason'])]
+    if (why !== undefined) return why
     // EB3b: a stock outline in the offcut; EB3d: single sides of a loop whose element count changed
-    p['offcut'] === true
+    return p['offcut'] === true
       ? `${String(p['edge'])}'s outline is in the offcut${p['cutter'] === undefined ? '' : ` of ${String(p['cutter'])}`}: nothing of it is chamfered.`
       : p['sideCount'] !== undefined
         ? `${name.item(String(p['edgeOf']))}'s loop has ${String(p['count'])} sides now (${String(p['sideCount'])} when picked): pick its sides again.`
-        : `${name.item(String(p['edgeOf']))} has no loop ${list(((p['loops'] as readonly number[] | undefined) ?? []).map(String))} any more: its other loops stay chamfered.`,
+        : `${name.item(String(p['edgeOf']))} has no loop ${list(((p['loops'] as readonly number[] | undefined) ?? []).map(String))} any more: its other loops stay chamfered.`
+  },
   // layer joints DF185 (layer-joints.md § DFM)
   'dfm.jointWallThin': (p, L) =>
     num(p['innerFlat']) < 0
@@ -619,11 +655,6 @@ function toolUnfitText(p: DfmWarning['params'], L: (mm: unknown) => string): str
       if (has('coneReach'))
         return `The ${tool} would cut into the wall around the chamfer: it reaches ${L(p['coneReach'])} past the chamfer's edge, and the wall is ${L(p['clearance'])} away. Use a smaller tool or widen the recess.`
       break
-    // DF1129: a cone that stands upright cuts too deep on a slope
-    case 'slope':
-      if (has('overcut'))
-        return `On this sloped face the ${tool} would cut up to ${L(p['overcut'])} too deep beside the bevel (at most ${L(p['limit'])}). Use a smaller chamfer or bevel only the downhill side.`
-      break
     // DF678: the chamfer itself is deeper than the board
     case 'through':
       if (has('limit'))
@@ -702,7 +733,9 @@ export const DFM_TITLES: Readonly<Record<DfmWarningCode, string>> = {
   'dfm.filletIncomplete': 'Fillet incomplete',
   'dfm.edgeBreakEmpty': 'No edges',
   'dfm.edgeBreakTarget': 'Edge not chamfered',
-  'dfm.edgeBreakStale': 'Loop gone',
+  'dfm.edgeBreakStale': 'Edge gone',
+  'dfm.edgeBreakCutAway': 'Edge cut away later',
+  'dfm.edgeBreakNotCut': 'Not cut in Plan',
   'dfm.jointWallThin': 'Wall too thin',
   'dfm.chamferTabs': 'Bevel stops at the tabs',
   'dfm.cloneOutsideStock': 'Clones outside the stock',

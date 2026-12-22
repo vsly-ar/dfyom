@@ -1,5 +1,6 @@
 // User-facing strings of plan mode (task 3.7). Labels follow docs/modes/plan-v0.1.md; terms from
 // docs/glossary.md. Doc: docs/conventions/ui.md#internationalization, #plan-mode-task-37
+import { edgeBreakUncut } from './dfm'
 import type { OperationKind } from '../../../core/design/part.dto'
 import type { Provenance } from '../../../core/library/cutting-preset.dto'
 import type { AdaptReason } from '../../../core/feeds-speeds/preset'
@@ -18,7 +19,7 @@ import { PLAN_ARTICLES, planMore, planTip } from './plan-help'
 import { blankText, lengthText } from './shape'
 
 export type FeedSource = 'override' | 'preset' | 'calculator' | 'strategy'
-export type ToolpathState = 'ready' | 'stale' | 'none' | 'failed'
+export type ToolpathState = 'ready' | 'stale' | 'none' | 'failed' | 'notCut'
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? `1 ${one}` : `${n} ${many}`)
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
@@ -1130,6 +1131,7 @@ export const planMessages = {
       stale: 'Toolpath outdated',
       none: 'No toolpath yet',
       failed: 'Toolpath failed',
+      notCut: 'Not cut',
     } satisfies Record<ToolpathState, string>,
     summary: (ready: number, total: number) =>
       ready === total ? 'All toolpaths up to date' : `${ready} of ${total} toolpaths up to date`,
@@ -2503,8 +2505,6 @@ const CHECK: Readonly<Record<string, string>> = {
   slant: 'has too short a cutting edge for the chamfer',
   // DF429
   recess: 'would cut into the wall around the chamfer',
-  // DF1129: an upright cone on a sloped face
-  slope: 'would cut too deep into the sloped face beside the bevel',
   // DF678
   through: 'would go through the board: the chamfer is deeper than it',
 }
@@ -2693,6 +2693,39 @@ export function findingText(
       if (typeof stepover !== 'number') return sentence(message)
       return `Its last level is cut both ways, rows up to ${lengthText(stepover, units)} apart: in metal the face may come out rough.`
     }
+    // RE4: a chamfer the plan does not cut, or not all of it
+    case 'plan.edgeBreak':
+      if (w.rule === 'beforeWall')
+        return `${String(p['later'])} is cut later and lowers this edge: the chamfer mill goes into its material. Move it before the chamfer.`
+      // RE7: what a run of before 0.6.70 cut, at other places than the edge
+      if (w.rule === 'cutBefore')
+        return 'An earlier version of the app cut this chamfer in the last run, at another height or place than its edge has now: it counts as not cut. Mark it as already cut to keep it as it is.'
+      return edgeBreakUncut(w.rule ?? '', p, (v) =>
+        typeof v === 'number' ? lengthText(v, units) : '?',
+      )
+    // RE7: what the tool of a chamfer does not reach
+    case 'plan.chamferPartly':
+    case 'plan.chamferNone': {
+      const [sharp, of, better] = [p['sharp'], p['of'], p['better']]
+      if (typeof sharp !== 'number' || typeof of !== 'number') return sentence(message)
+      const instead =
+        typeof better === 'string'
+          ? ` ${better} reaches more of it.`
+          : ' A narrower V-bit may reach it.'
+      // RE8: where a slope climbs too steeply no V-bit of the angle helps
+      if (w.rule === 'steep')
+        return w.code === 'plan.chamferNone'
+          ? 'This edge climbs too steeply for a V-bit of this angle: nothing is cut.'
+          : `${lengthText(sharp, units)} of ${lengthText(of, units)} stay sharp, the edge climbs too steeply there for a V-bit of this angle.`
+      return w.code === 'plan.chamferNone'
+        ? `A wall stands too close to this edge for the tool: nothing is cut.${instead}`
+        : `${lengthText(sharp, units)} of ${lengthText(of, units)} stay sharp, a wall is too close there for the tool.${instead}`
+    }
+    case 'plan.chamferOffcut': {
+      const depth = p['depth']
+      if (typeof depth !== 'number') return sentence(message)
+      return `The V-bit cuts up to ${lengthText(depth, units)} deep into the offcut beside this edge. Use a smaller V-bit or tip offset.`
+    }
     case 'plan.skinGone': {
       const [left, skin] = [p['left'], p['thickness']]
       if (typeof left !== 'number' || typeof skin !== 'number') return sentence(message)
@@ -2838,6 +2871,14 @@ export function findingText(
       }
       if (w.rule === 'stickoutStop' && typeof p['stop'] === 'number')
         return `Set to ${lengthText(p['stickout'] as number, units)}, but the tool goes no further in than ${lengthText(p['stop'], units)} out: its shank ends at the bottom of the collet bore there.`
+      // DF1169: a chamfer beside a slope left in steps: what to do, in one line
+      if (w.rule === 'cutIntoMaterial' && typeof p['stepsOf'] === 'string') {
+        const slope = `${names === NO_NAMES ? 'The slope beside this edge' : names.planOperation(p['stepsOf'])} still stands in steps`
+        if (typeof p['stepsTool'] === 'string') return `${slope}: finish it first.`
+        const widest = p['stepsWidest']
+        const size = typeof widest === 'number' ? ` up to ${lengthText(widest, units)}` : ''
+        return `${slope}: add a ball end mill${size} to the library, then a slope finish.`
+      }
       // DF1115: how much stands, over what and where, in project units
       if (w.rule === 'materialStanding' || w.rule === 'floorStanding' || w.rule === 'nothingCut') {
         const mm = (k: string) => lengthText(typeof p[k] === 'number' ? p[k] : 0, units)
@@ -2997,8 +3038,6 @@ export const FINDING_TITLES: Readonly<
       plungeDepth: 'Plunge below the edge',
       plungeThrough: 'Plunge below the board',
       recess: 'Tool hits the wall around the chamfer',
-      slope: 'Chamfer cuts too deep on the slope',
-      slopeOvercut: 'Chamfer a little too deep on the slope',
       through: 'Chamfer deeper than the board',
       // DF601: a bevel roughing's flat end mill
       roughAir: 'No air to enter the bevel',
@@ -3018,6 +3057,21 @@ export const FINDING_TITLES: Readonly<
   },
   'plan.cutoutBeforeSetup': { default: 'Cut out before the next setup' },
   'plan.skinLoose': { default: 'Parts come loose' },
+  'plan.edgeBreak': {
+    default: 'Edge gone',
+    rules: {
+      height: 'Not cut in Plan',
+      slope: 'Not cut in Plan',
+      step: 'Not cut in Plan',
+      more: 'Not cut in Plan',
+      partly: 'Not cut in Plan',
+      beforeWall: 'Edge not cut yet',
+      cutBefore: 'Cut by an earlier version',
+    },
+  },
+  'plan.chamferPartly': { default: 'Edge partly sharp' },
+  'plan.chamferNone': { default: 'No edge in reach' },
+  'plan.chamferOffcut': { default: 'Cuts into the offcut' },
   'plan.skinGone': { default: 'Onion skin cut away' },
   'plan.tabsGone': { default: 'Tabs cut away' },
   'plan.skinByHand': { default: 'Skin left to free by hand' },

@@ -66,6 +66,7 @@ import {
   laserOperationIds,
   loadedPlanOf,
   planOperationName,
+  notCut,
   toolpathState,
   type ToolpathEntry,
 } from './model'
@@ -131,12 +132,16 @@ export interface RunTotals {
  * counts the passes of its part, and the links are then left out: they join whole operations.
  */
 export function runTotals(
-  ops: readonly { readonly id: string; readonly section?: MachiningSection }[],
+  all: readonly { readonly id: string; readonly section?: MachiningSection }[],
   setup: SetupDTO,
   toolpaths: Readonly<Record<string, ToolpathEntry>>,
   links: SetupLinksView['links'] | undefined,
   machine?: Machine,
 ): RunTotals | undefined {
+  // RE4: chamfers that are not cut are in no program, and no link counts them
+  const cut = (o: { readonly id: string }) => !notCut(toolpaths[o.id])
+  const ops = all.filter(cut)
+  const machined = setup.operations.filter(cut)
   let sum = 0
   const stats: ClassStats[] = []
   for (const op of ops) {
@@ -150,7 +155,7 @@ export function runTotals(
     sum += own.estimatedSeconds
     stats.push(own.byClass)
   }
-  const indices = ops.map((o) => setup.operations.findIndex((x) => x.id === o.id))
+  const indices = ops.map((o) => machined.findIndex((x) => x.id === o.id))
   const lowered = links?.lowered ?? NO_LINKS
   const raised = links?.raisedRuns ?? NO_RAISED
   const rows =

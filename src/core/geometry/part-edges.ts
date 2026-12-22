@@ -1,0 +1,671 @@
+/**
+ * The edges a chamfer mill can bevel, read from the part's solid (DF1122, RE1): where a **face**
+ * turned to the tool meets a **wall** along the tool's axis and the material turns outward. The
+ * labelled mesh says which surfaces meet and where a run ends; its line or arc comes from the wall's
+ * exact shape and its height from the face's plane (`surface-shape.ts`), never from the mesh.
+ * Doc: docs/architecture/geometry.md#edges-of-the-part, docs/plans/proposal-real-edges.md
+ *
+ * Pure, headless: runs in the geometry worker inside `evaluatePart`.
+ */
+import type { Element } from './2d/model'
+import { DIRECTION, DIRECTIONS, faceFrame, STOCK_FACE, type Direction } from './face'
+import {
+  unapplyPlacement,
+  type PartGeometryInput,
+  type SurfaceId,
+  type Vec2,
+  type Vec3,
+} from './model'
+import {
+  dot,
+  offShape,
+  operationAxis,
+  surfaceParts,
+  surfaceShapes,
+  type CylinderShape,
+  type PlaneShape,
+} from './surface-shape'
+import { faceWaste } from './waste'
+
+/** One stretch of an edge along one wall and one face, seen from one direction. */
+export interface PartEdge {
+  /** The direction it is bevelled from. */
+  readonly direction: Direction
+  readonly wall: SurfaceId
+  readonly face: SurfaceId
+  /** The surface that ends it at its start and its end; null where it closes on itself. */
+  readonly ends: readonly [SurfaceId, SurfaceId] | null
+  /** Whether the material ends at its start and its end (else it goes on or rises there). */
+  readonly open: readonly [boolean, boolean]
+  /**
+   * The edge in the face frame of `direction` (w along the normal, 0 at the stock's face), the air
+   * on its left seen from the tool. A line has its two ends, an arc points within the chord
+   * tolerance, all exactly on it; a closed run repeats its first point.
+   */
+  readonly points: readonly Vec3[]
+  /** The line or arc in plan view; null when the wall's shape is not known exactly. */
+  readonly element: Element | null
+  /** Its length (mm, along the slope). */
+  readonly length: number
+}
+
+/** A labelled mesh, as `PartEvaluation` and `PartAtStep` have it. */
+export interface LabelledPart {
+  readonly positions: Float32Array
+  readonly indices: Uint32Array
+  readonly triangleSurface: Uint32Array
+  readonly surfaces: readonly SurfaceId[]
+}
+
+/** A wall is within 1° of the tool's axis; a face is turned to the tool by more than that. */
+const WALL_SIN = Math.sin(Math.PI / 180)
+/** An edge turns outward by at least 20°. */
+const EDGE_COS = Math.cos((20 * Math.PI) / 180)
+/** Runs join over a gap of at most this (mm): slivers where two surfaces coincide. */
+export const EDGE_GAP = 0.02
+/** A mesh point is this near its surface (mm): the chord tolerance and the float32 rounding. */
+const ON_SHAPE = 0.015
+/** How far from an edge its free sight to the tool is looked for (mm). */
+const SIGHT_STEP = 0.05
+
+/** Surfaces no edge is offered on: waste (offcuts, tabs, a skin) and the bevels themselves. */
+function neverEdge(input: PartGeometryInput): (id: SurfaceId) => boolean {
+  const broken = new Set(
+    input.operations
+      .filter((o) => o.kind === 'chamfer' || (o.kind === 'pocket' && o.stockCorner !== undefined))
+      .map((o) => o.id),
+  )
+  return (id) => {
+    const { owner, role } = surfaceParts(id)
+    return broken.has(owner) || role === 'offcut' || role === 'skin' || /^tab\[\d+\]\./.test(role)
+  }
+}
+
+/** A piece of an edge between two mesh vertices, the air on its left. */
+interface Segment {
+  readonly a: number
+  readonly b: number
+}
+interface Chain {
+  readonly points: Vec3[]
+  readonly from: number
+  readonly to: number
+}
+
+/** The part's edges, without those that lie in waste. */
+export function partEdges(mesh: LabelledPart, input: PartGeometryInput): PartEdge[] {
+  return withoutWaste(solidEdges(mesh, input), input)
+}
+
+/**
+ * Every edge of the solid, waste included: it depends only on the operations already cut, while
+ * `withoutWaste` reads the outlines of the whole part.
+ */
+export function solidEdges(mesh: LabelledPart, input: PartGeometryInput): PartEdge[] {
+  const { positions: pos, indices, triangleSurface, surfaces } = mesh
+  const never = neverEdge(input)
+  const skip = surfaces.map(never)
+  const ops = new Map(input.operations.map((o) => [o.id, o]))
+  const axes = surfaces.map((id) => {
+    const op = ops.get(surfaceParts(id).owner)
+    return op === undefined ? undefined : operationAxis(op)
+  })
+  const shapes = surfaceShapes(input)
+  const vertex = mergedVertices(pos)
+  const normals = triangleNormals(pos, indices)
+  const planar = planarSurfaces(mesh, normals)
+  const at = (i: number): Vec3 => [pos[3 * i]!, pos[3 * i + 1]!, pos[3 * i + 2]!]
+  const normalOf = (t: number): Vec3 | undefined => {
+    const p = planar[triangleSurface[t]!]
+    if (p !== undefined) return p.n
+    const n: Vec3 = [normals[3 * t]!, normals[3 * t + 1]!, normals[3 * t + 2]!]
+    return n[0] === 0 && n[1] === 0 && n[2] === 0 ? undefined : n
+  }
+
+  // the segments of each (direction, wall, face), and which surfaces meet at each vertex (each
+  // with one of its triangles there)
+  const S = surfaces.length
+  const groups = new Map<number, Segment[]>()
+  const meeting = new Map<number, Map<number, number>>()
+  const meets = (v: number, s: number, t: number) => {
+    const known = meeting.get(v)
+    if (known === undefined) meeting.set(v, new Map([[s, t]]))
+    else if (!known.has(s)) known.set(s, t)
+  }
+  forEachSeam(indices, vertex, triangleSurface, (h, twin) => {
+    const t = Math.floor(h / 3)
+    const u = Math.floor(twin / 3)
+    const i = indices[h]!
+    const j = indices[h - (h % 3) + ((h + 1) % 3)]!
+    const [vi, vj] = [vertex[i]!, vertex[j]!]
+    const [s1, s2] = [triangleSurface[t]!, triangleSurface[u]!]
+    for (const v of [vi, vj]) {
+      meets(v, s1, t)
+      meets(v, s2, u)
+    }
+    if (skip[s1]! || skip[s2]!) return
+    const n1 = normalOf(t)
+    const n2 = normalOf(u)
+    if (n1 === undefined || n2 === undefined || dot(n1, n2) > EDGE_COS) return
+    const [p, q] = [at(i), at(j)]
+    const e: Vec3 = [q[0] - p[0], q[1] - p[1], q[2] - p[2]]
+    if (dot(cross(n1, n2), e) <= 0) return
+    DIRECTIONS.forEach((d, k) => {
+      const axis = DIRECTION[d].n
+      const [a1, a2] = [dot(n1, axis), dot(n2, axis)]
+      const isFace = (s: number, a: number) => a > WALL_SIN && planar[s] !== undefined
+      const isWall = (s: number, a: number) =>
+        Math.abs(a) <= WALL_SIN &&
+        // a round wall runs along the tool; a flat one may come from any side
+        (planar[s] !== undefined ||
+          (axes[s] !== undefined && Math.abs(dot(axes[s], axis)) > 0.9998))
+      const add = (wall: number, face: number, seg: Segment) => {
+        const key = (k * S + wall) * S + face
+        const list = groups.get(key)
+        if (list === undefined) groups.set(key, [seg])
+        else list.push(seg)
+      }
+      // a triangle has its material on the left of its sides: the air is there going back
+      if (isFace(s1, a1) && isWall(s2, a2)) add(s2, s1, { a: vj, b: vi })
+      else if (isFace(s2, a2) && isWall(s1, a1)) add(s1, s2, { a: vi, b: vj })
+    })
+  })
+
+  const seen = sight(mesh, normals)
+  const out: PartEdge[] = []
+  for (const key of [...groups.keys()].sort((a, b) => a - b)) {
+    const face = key % S
+    const wall = Math.floor(key / S) % S
+    const direction = DIRECTIONS[Math.floor(key / S / S)]!
+    const facePlane = exactPlane(shapes(surfaces[face]!), planar[face]!)
+    if (facePlane === undefined) continue
+    const walls = shapes(surfaces[wall]!)
+    const frame = faceFrame(direction, input.stock)
+    const axis = frame.n
+    const known = planar[wall]
+    const wallShapes = walls.length > 0 ? walls : known === undefined ? [] : [known]
+    const open = clear(surfaces[face]!, direction, axes[face])
+    for (const chain of chainsOf(groups.get(key)!, at))
+      for (const piece of byShape(chain, wallShapes)) {
+        const points = piece.points.map((p) => onEdge(p, piece.shape, facePlane, axis))
+        const length = pathLength(points, piece.shape, axis)
+        if (length < EDGE_GAP) continue
+        if (!open && !anySeen(points, direction, seen, facePlane, axis)) continue
+        const local = points.map((p) => unapplyPlacement(frame, p))
+        const closed = piece.from === piece.to && points.length > 2
+        const end = (v: number): number =>
+          endSurface([...(meeting.get(v)?.keys() ?? [])], wall, face, axis, planar)
+        const ends = [end(piece.from), end(piece.to)] as const
+        // the end surface looks along the run: the material ends there
+        const airAt = (v: number, s: number, p: Vec3, q: Vec3): boolean => {
+          const t = meeting.get(v)?.get(s)
+          const n = s === wall || t === undefined ? undefined : normalOf(t)
+          if (n === undefined) return false
+          const d: Vec3 = [q[0] - p[0], q[1] - p[1], q[2] - p[2]]
+          return dot(n, d) > 0.02 * Math.hypot(...d)
+        }
+        const element = elementOf(local, piece.shape, frame, closed)
+        if (closed) local[local.length - 1] = local[0]!
+        out.push({
+          direction,
+          wall: surfaces[wall]!,
+          face: surfaces[face]!,
+          ends: closed ? null : [surfaces[ends[0]]!, surfaces[ends[1]]!],
+          open: closed
+            ? [false, false]
+            : [
+                airAt(piece.from, ends[0], points[1]!, points[0]!),
+                airAt(piece.to, ends[1], points.at(-2)!, points.at(-1)!),
+              ],
+          points: element?.kind === 'line' ? [local[0]!, local.at(-1)!] : local,
+          element,
+          length,
+        })
+      }
+  }
+  return out
+}
+
+/** The edges that are not wholly in waste (the frame round an outline, a slug). */
+export function withoutWaste(edges: readonly PartEdge[], input: PartGeometryInput): PartEdge[] {
+  const wastes = new Map<Direction, ReturnType<typeof faceWaste>>()
+  return edges.filter((e) => {
+    if (!wastes.has(e.direction))
+      wastes.set(e.direction, faceWaste(input.operations, e.direction, input.stock))
+    const waste = wastes.get(e.direction)
+    if (waste === undefined) return true
+    const mids = e.points.slice(1).map((q, i): Vec2 => {
+      const p = e.points[i]!
+      return [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]
+    })
+    return ![...e.points.map((p): Vec2 => [p[0], p[1]]), ...mids].every((p) => waste.covers(p, 0))
+  })
+}
+
+const cross = (a: Vec3, b: Vec3): Vec3 => [
+  a[1] * b[2] - a[2] * b[1],
+  a[2] * b[0] - a[0] * b[2],
+  a[0] * b[1] - a[1] * b[0],
+]
+const along = (p: Vec3, n: Vec3, t: number): Vec3 => [
+  p[0] + n[0] * t,
+  p[1] + n[1] * t,
+  p[2] + n[2] * t,
+]
+
+/** Per vertex the first vertex at the same place (`labelMesh` splits them per surface). */
+function mergedVertices(pos: Float32Array): Uint32Array {
+  const count = pos.length / 3
+  // + 0: −0 and 0 are one place
+  const clean = Float32Array.from(pos, (x) => x + 0)
+  const bits = new Uint32Array(clean.buffer)
+  const size = 2 ** Math.ceil(Math.log2(Math.max(4, 2 * count)))
+  const slots = new Int32Array(size).fill(-1)
+  const out = new Uint32Array(count)
+  for (let v = 0; v < count; v++) {
+    const [x, y, z] = [bits[3 * v]!, bits[3 * v + 1]!, bits[3 * v + 2]!]
+    let k = mix(mix(mix(17, x), y), z) & (size - 1)
+    for (;;) {
+      const w = slots[k]!
+      if (w < 0) {
+        slots[k] = v
+        out[v] = v
+        break
+      }
+      if (bits[3 * w] === x && bits[3 * w + 1] === y && bits[3 * w + 2] === z) {
+        out[v] = w
+        break
+      }
+      k = (k + 1) & (size - 1)
+    }
+  }
+  return out
+}
+
+const mix = (h: number, x: number): number => {
+  const m = Math.imul(h ^ x, 0x9e3779b1)
+  return m ^ (m >>> 15)
+}
+
+/**
+ * Calls `found` once per mesh edge between two surfaces, with the half-edge of each side (half-edge
+ * h: corner h % 3 of triangle h / 3 to its next corner). An edge of more than two triangles (two
+ * cuts touching along a line) is left out.
+ */
+function forEachSeam(
+  indices: Uint32Array,
+  vertex: Uint32Array,
+  surface: Uint32Array,
+  found: (h: number, twin: number) => void,
+): void {
+  const count = indices.length
+  const size = 2 ** Math.ceil(Math.log2(Math.max(4, 2 * count)))
+  const slots = new Int32Array(size).fill(-1)
+  const twice = new Uint8Array(count)
+  const from = (h: number) => vertex[indices[h]!]!
+  const to = (h: number) => vertex[indices[h - (h % 3) + ((h + 1) % 3)]!]!
+  const find = (a: number, b: number): number => {
+    let k = mix(mix(17, a), b) & (size - 1)
+    while (slots[k]! >= 0 && (from(slots[k]!) !== a || to(slots[k]!) !== b))
+      k = (k + 1) & (size - 1)
+    return k
+  }
+  for (let h = 0; h < count; h++) {
+    const k = find(from(h), to(h))
+    if (slots[k]! < 0) slots[k] = h
+    else twice[slots[k]!] = 1
+  }
+  for (let h = 0; h < count; h++) {
+    if (from(h) === to(h) || slots[find(from(h), to(h))] !== h || twice[h] === 1) continue
+    const twin = slots[find(to(h), from(h))]!
+    if (twin < h || twice[twin] === 1) continue
+    if (surface[Math.floor(h / 3)] !== surface[Math.floor(twin / 3)]) found(h, twin)
+  }
+}
+
+/** Unit normals per triangle; zero for a sliver whose direction float32 does not tell. */
+function triangleNormals(pos: Float32Array, indices: Uint32Array): Float64Array {
+  const out = new Float64Array(indices.length)
+  for (let t = 0; t < indices.length; t += 3) {
+    const [a, b, c] = [3 * indices[t]!, 3 * indices[t + 1]!, 3 * indices[t + 2]!]
+    const ux = pos[b]! - pos[a]!
+    const uy = pos[b + 1]! - pos[a + 1]!
+    const uz = pos[b + 2]! - pos[a + 2]!
+    const vx = pos[c]! - pos[a]!
+    const vy = pos[c + 1]! - pos[a + 1]!
+    const vz = pos[c + 2]! - pos[a + 2]!
+    const x = uy * vz - uz * vy
+    const y = uz * vx - ux * vz
+    const z = ux * vy - uy * vx
+    const l = Math.hypot(x, y, z)
+    const longest = Math.max(
+      Math.hypot(ux, uy, uz),
+      Math.hypot(vx, vy, vz),
+      Math.hypot(ux - vx, uy - vy, uz - vz),
+    )
+    // its height over the longest side
+    if (l <= 5e-3 * longest) continue
+    out[t] = x / l
+    out[t + 1] = y / l
+    out[t + 2] = z / l
+  }
+  return out
+}
+
+/** The outward plane of each surface whose triangles all lie in one; undefined for a round one. */
+function planarSurfaces(mesh: LabelledPart, normals: Float64Array): (PlaneShape | undefined)[] {
+  const { positions: pos, indices, triangleSurface, surfaces } = mesh
+  const first = new Int32Array(surfaces.length).fill(-1)
+  const bent = new Uint8Array(surfaces.length)
+  for (let t = 0; t < triangleSurface.length; t++) {
+    const s = triangleSurface[t]!
+    const [x, y, z] = [normals[3 * t]!, normals[3 * t + 1]!, normals[3 * t + 2]!]
+    if (x === 0 && y === 0 && z === 0) continue
+    const f = first[s]!
+    if (f < 0) {
+      first[s] = t
+      continue
+    }
+    const same = x * normals[3 * f]! + y * normals[3 * f + 1]! + z * normals[3 * f + 2]!
+    // 0.5°: a sliver's normal is off by float32's rounding, an arc's chords turn by more
+    if (same < 0.99996) bent[s] = 1
+  }
+  return surfaces.map((_, s) => {
+    const f = first[s]!
+    if (f < 0 || bent[s] === 1) return undefined
+    const n: Vec3 = [normals[3 * f]!, normals[3 * f + 1]!, normals[3 * f + 2]!]
+    const i = 3 * indices[3 * f]!
+    return { kind: 'plane', n, c: dot(n, [pos[i]!, pos[i + 1]!, pos[i + 2]!]) }
+  })
+}
+
+/** The face's exact plane (outward), the mesh's own when not known; undefined for a round face. */
+function exactPlane(
+  shapes: readonly (PlaneShape | CylinderShape)[],
+  mesh: PlaneShape,
+): PlaneShape | undefined {
+  if (shapes.length === 0) return mesh
+  const p = shapes.find(
+    (s): s is PlaneShape => s.kind === 'plane' && Math.abs(dot(s.n, mesh.n)) > 0.999,
+  )
+  if (p === undefined) return undefined
+  return dot(p.n, mesh.n) > 0 ? p : { kind: 'plane', n: [-p.n[0], -p.n[1], -p.n[2]], c: -p.c }
+}
+
+/** Chains the segments of one wall and face, start to end, then joins chains over small gaps. */
+function chainsOf(segments: readonly Segment[], point: (v: number) => Vec3): Chain[] {
+  const next = new Map<number, number[]>()
+  const into = new Set<number>()
+  segments.forEach((s, i) => {
+    const l = next.get(s.a)
+    if (l === undefined) next.set(s.a, [i])
+    else l.push(i)
+    into.add(s.b)
+  })
+  const used = new Uint8Array(segments.length)
+  const chains: Chain[] = []
+  const walk = (i: number) => {
+    const from = segments[i]!.a
+    const points = [point(from)]
+    let to = from
+    for (let k: number | undefined = i; k !== undefined;) {
+      used[k] = 1
+      to = segments[k]!.b
+      points.push(point(to))
+      if (to === from) break
+      k = next.get(to)?.find((j) => used[j] === 0)
+    }
+    chains.push({ points, from, to })
+  }
+  // open chains from their start, then the closed ones
+  segments.forEach((s, i) => used[i] === 0 && !into.has(s.a) && walk(i))
+  segments.forEach((_, i) => used[i] === 0 && walk(i))
+  return joined(chains)
+}
+
+function joined(chains: readonly Chain[]): Chain[] {
+  const out: Chain[] = []
+  const rest = [...chains]
+  while (rest.length > 0) {
+    let c = rest.shift()!
+    for (let grown = c.from !== c.to; grown;) {
+      grown = false
+      const end = c.points.at(-1)!
+      const start = c.points[0]!
+      const after = rest.findIndex((o) => o.from !== o.to && near(end, o.points[0]!))
+      const before = rest.findIndex((o) => o.from !== o.to && near(o.points.at(-1)!, start))
+      const k = after >= 0 ? after : before
+      if (k < 0) continue
+      const [o] = rest.splice(k, 1)
+      const [a, b] = after >= 0 ? [c, o!] : [o!, c]
+      c = { points: [...a.points, ...b.points], from: a.from, to: b.to }
+      grown = true
+    }
+    // a loop broken by one gap closes
+    const loop = c.from !== c.to && c.points.length > 3 && near(c.points.at(-1)!, c.points[0]!)
+    out.push(loop ? { ...c, points: [...c.points, c.points[0]!], to: c.from } : c)
+  }
+  return out
+}
+
+const near = (a: Vec3, b: Vec3): boolean =>
+  Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) <= EDGE_GAP
+
+type Piece = Chain & { readonly shape: PlaneShape | CylinderShape | undefined }
+
+/** Cuts a chain where it leaves one shape of its wall for another (a groove's side and its end). */
+function byShape(chain: Chain, shapes: readonly (PlaneShape | CylinderShape)[]): Piece[] {
+  if (shapes.length === 1) return [{ ...chain, shape: shapes[0]! }]
+  if (shapes.length === 0) return [{ ...chain, shape: undefined }]
+  const { points } = chain
+  const out: Piece[] = []
+  let i = 0
+  while (i + 1 < points.length) {
+    // the shape that holds the most of what follows
+    let best: { shape: PlaneShape | CylinderShape | undefined; to: number } = {
+      shape: undefined,
+      to: i + 1,
+    }
+    for (const shape of shapes) {
+      let to = i
+      while (to < points.length && offShape(points[to]!, shape) <= ON_SHAPE) to++
+      if (to - 1 >= best.to && (best.shape === undefined || to - 1 > best.to))
+        best = { shape, to: to - 1 }
+    }
+    const whole = i === 0 && best.to === points.length - 1
+    out.push({
+      shape: best.shape,
+      points: points.slice(i, best.to + 1),
+      from: i === 0 ? chain.from : -1,
+      to: whole || best.to === points.length - 1 ? chain.to : -2,
+    })
+    i = best.to
+  }
+  return out
+}
+
+/** A mesh point moved onto the wall's shape and the face's plane. */
+function onEdge(
+  p: Vec3,
+  wall: PlaneShape | CylinderShape | undefined,
+  face: PlaneShape,
+  axis: Vec3,
+): Vec3 {
+  if (wall?.kind === 'plane') {
+    // the nearest point of the line where the two planes meet
+    const c = dot(wall.n, face.n)
+    const a = wall.c - dot(wall.n, p)
+    const b = face.c - dot(face.n, p)
+    const k = 1 - c * c
+    return along(along(p, wall.n, (a - c * b) / k), face.n, (b - c * a) / k)
+  }
+  let q = p
+  if (wall !== undefined) {
+    const d: Vec3 = [p[0] - wall.at[0], p[1] - wall.at[1], p[2] - wall.at[2]]
+    const w = dot(d, wall.axis)
+    const out = along(d, wall.axis, -w)
+    const r = Math.hypot(...out)
+    if (r > 0) q = along(p, out, wall.radius / r - 1)
+  }
+  return along(q, axis, (face.c - dot(face.n, q)) / dot(face.n, axis))
+}
+
+function pathLength(
+  points: readonly Vec3[],
+  wall: PlaneShape | CylinderShape | undefined,
+  axis: Vec3,
+): number {
+  let sum = 0
+  for (let i = 1; i < points.length; i++) {
+    const [p, q] = [points[i - 1]!, points[i]!]
+    const d: Vec3 = [q[0] - p[0], q[1] - p[1], q[2] - p[2]]
+    const rise = dot(d, axis)
+    const chord = Math.sqrt(Math.max(0, dot(d, d) - rise * rise))
+    const flat =
+      wall?.kind === 'cylinder'
+        ? 2 * wall.radius * Math.asin(Math.min(1, chord / 2 / wall.radius))
+        : chord
+    sum += Math.hypot(flat, rise)
+  }
+  return sum
+}
+
+/** The run in plan view: the wall's line or arc between its ends. */
+function elementOf(
+  points: readonly Vec3[],
+  wall: PlaneShape | CylinderShape | undefined,
+  frame: ReturnType<typeof faceFrame>,
+  closed: boolean,
+): Element | null {
+  if (wall === undefined) return null
+  const uv = (p: Vec3): Vec2 => [p[0], p[1]]
+  const a = uv(points[0]!)
+  const b = closed ? a : uv(points.at(-1)!)
+  if (wall.kind === 'plane') return { kind: 'line', a, b }
+  const centre = uv(unapplyPlacement(frame, wall.at))
+  const m = uv(points[1]!)
+  const turn = (a[0] - centre[0]) * (m[1] - centre[1]) - (a[1] - centre[1]) * (m[0] - centre[0])
+  return { kind: 'arc', a, b, centre, ccw: turn > 0 }
+}
+
+/** Which surface ends a run at a vertex: a wall before a face, then by surface order. */
+function endSurface(
+  met: readonly number[],
+  wall: number,
+  face: number,
+  axis: Vec3,
+  planar: readonly (PlaneShape | undefined)[],
+): number {
+  const others = met.filter((s) => s !== wall && s !== face).sort((a, b) => a - b)
+  const upright = others.find((s) => {
+    const n = planar[s]?.n
+    return n === undefined || Math.abs(dot(n, axis)) <= WALL_SIN
+  })
+  return upright ?? others[0] ?? wall
+}
+
+/** A stock face and a floor cut from this direction are always open to the tool. */
+const clear = (face: SurfaceId, direction: Direction, axis: Vec3 | undefined): boolean =>
+  face === STOCK_FACE[direction] ||
+  (axis !== undefined && dot(axis, DIRECTION[direction].n) > 0.9998 && /\.floor$/.test(face))
+
+/** Whether some place of the run, just over the face, is open to the tool. */
+function anySeen(
+  points: readonly Vec3[],
+  direction: Direction,
+  seen: (p: Vec3, d: Direction) => boolean,
+  face: PlaneShape,
+  axis: Vec3,
+): boolean {
+  const n = points.length - 1
+  for (const [k, f] of [
+    [0, 0.5],
+    [0, 0.1],
+    [n - 1, 0.9],
+    [Math.floor(n / 2), 0.5],
+  ] as const) {
+    const [p, q] = [points[k]!, points[k + 1]!]
+    const e: Vec3 = [q[0] - p[0], q[1] - p[1], q[2] - p[2]]
+    const l = Math.hypot(...e)
+    if (l === 0) continue
+    // the face lies on the run's right, seen from the tool
+    const right = cross(e, axis)
+    const over = along(along(p, e, f), right, SIGHT_STEP / Math.hypot(...right))
+    if (seen(along(over, face.n, SIGHT_STEP), direction)) return true
+  }
+  return false
+}
+
+/** Free sight from a point along a direction: no triangle of the part is above it. */
+function sight(
+  { positions: pos, indices }: LabelledPart,
+  normals: Float64Array,
+): (p: Vec3, d: Direction) => boolean {
+  const CELLS = 64
+  const made = new Map<Direction, (p: Vec3) => boolean>()
+  const build = (d: Direction): ((p: Vec3) => boolean) => {
+    const { u, v, n } = DIRECTION[d]
+    const pick = (a: Vec3) => ({ i: a.findIndex((x) => x !== 0), s: a[0] + a[1] + a[2] })
+    const [au, av, an] = [pick(u), pick(v), pick(n)]
+    // only what looks away from the tool can lie above a point in the air
+    const facing: number[] = []
+    const box = [Infinity, Infinity, -Infinity, -Infinity]
+    for (let t = 0; t < indices.length; t += 3) {
+      if (normals[t + an.i]! * an.s >= -1e-6) continue
+      facing.push(t)
+      for (let k = 0; k < 3; k++) {
+        const i = 3 * indices[t + k]!
+        box[0] = Math.min(box[0]!, pos[i + au.i]!)
+        box[1] = Math.min(box[1]!, pos[i + av.i]!)
+        box[2] = Math.max(box[2]!, pos[i + au.i]!)
+        box[3] = Math.max(box[3]!, pos[i + av.i]!)
+      }
+    }
+    const size = Math.max(box[2]! - box[0]!, box[3]! - box[1]!, 1) / CELLS
+    const cell = (x: number, lo: number) => Math.floor((x - lo) / size)
+    const cells = new Map<number, number[]>()
+    for (const t of facing) {
+      const [a, b, c] = [3 * indices[t]!, 3 * indices[t + 1]!, 3 * indices[t + 2]!]
+      const span = (i: number, lo: number): [number, number] => [
+        cell(Math.min(pos[a + i]!, pos[b + i]!, pos[c + i]!), lo),
+        cell(Math.max(pos[a + i]!, pos[b + i]!, pos[c + i]!), lo),
+      ]
+      const [i0, i1] = span(au.i, box[0]!)
+      const [j0, j1] = span(av.i, box[1]!)
+      for (let i = i0; i <= i1; i++)
+        for (let j = j0; j <= j1; j++) {
+          const key = i * 4096 + j
+          const list = cells.get(key)
+          if (list === undefined) cells.set(key, [t])
+          else list.push(t)
+        }
+    }
+    return (p) => {
+      const [x, y, z] = [p[au.i]!, p[av.i]!, p[an.i]! * an.s]
+      if (x < box[0]! || y < box[1]!) return true
+      for (const t of cells.get(cell(x, box[0]!) * 4096 + cell(y, box[1]!)) ?? []) {
+        const [a, b, c] = [3 * indices[t]!, 3 * indices[t + 1]!, 3 * indices[t + 2]!]
+        const ax = pos[a + au.i]! - x
+        const ay = pos[a + av.i]! - y
+        const bx = pos[b + au.i]! - x
+        const by = pos[b + av.i]! - y
+        const cx = pos[c + au.i]! - x
+        const cy = pos[c + av.i]! - y
+        const w0 = bx * cy - cx * by
+        const w1 = cx * ay - ax * cy
+        const w2 = ax * by - bx * ay
+        if (!((w0 >= 0 && w1 >= 0 && w2 >= 0) || (w0 <= 0 && w1 <= 0 && w2 <= 0))) continue
+        const s = w0 + w1 + w2
+        if (s === 0) continue
+        const at = ((w0 * pos[a + an.i]! + w1 * pos[b + an.i]! + w2 * pos[c + an.i]!) / s) * an.s
+        if (at > z) return false
+      }
+      return true
+    }
+  }
+  return (p, d) => {
+    let f = made.get(d)
+    if (f === undefined) made.set(d, (f = build(d)))
+    return f(p)
+  }
+}

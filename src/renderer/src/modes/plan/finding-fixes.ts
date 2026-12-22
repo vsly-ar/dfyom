@@ -14,7 +14,9 @@
 // - `plan.facingFinish` (DF988, DF1002): a floor pass One way at the finishing stepover;
 // - `plan.toolOrder` (DF984): the setup's default pass order, with fewer tool changes;
 // - `plan.check` `cutIntoMaterial` of a slope finish with `fixMargin`, `fixSides` (DF891 PM2):
-//   **Add margin**, the slope pass's margin and sides.
+//   **Add margin**, the slope pass's margin and sides;
+// - `plan.check` `cutIntoMaterial` of a chamfer with `stepsOf`, `stepsTool` (DF1169): a slope
+//   finish on the sloped operation beside its edge.
 // A group's fix sends one command per operation as one gesture (one undo step).
 // Doc: docs/conventions/ui.md#warnings-and-dfm, docs/modes/sloped-floor.md#finishing-the-slope-pass,
 // docs/modes/rough-suggestion.md#ui
@@ -178,6 +180,17 @@ export function findingFix(
       ],
     }
   if (w.code === 'plan.check' && w.rule === 'cutIntoMaterial') {
+    // DF1169: a chamfer beside a slope left in steps: the slope's finish, with the library's tool
+    const [slope, tool] = [p['stepsOf'], p['stepsTool']]
+    if (typeof slope === 'string')
+      return typeof tool !== 'string'
+        ? undefined
+        : {
+            label: f.slope,
+            kind: 'slope',
+            tip: tool,
+            edits: [{ planOperationId: slope, passes: [{ type: 'slope' }] }],
+          }
     // DF891 PM2: the least margin that clears it, on the sides the core found
     const margin = p['fixMargin']
     const sides = p['fixSides']

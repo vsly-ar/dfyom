@@ -46,6 +46,7 @@ import { MinimizedWait, minimizeTo } from './MinimizedWait'
 import { LaserSafetyList, ModuleOffRow, useLaserSafety } from './LaserHead'
 import { JogPad, useJogControls } from './JogPad'
 import { activeJob, formatLength, hhmm, runGates, spotText, topPlace } from './machine-state'
+import { useRunPlan } from './run-plan'
 import {
   planRunInfo,
   setupChangeTools,
@@ -109,7 +110,7 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
   const { reasons: scratchReasons, reasonId: scratchReasonId } = useReasons([scratchGate])
   // DF133 RW6: the new setup's items are outlined and jogs unchecked until its zero is set
   const wh = useRunWorkholding()
-  const plan = planId === undefined ? undefined : doc.plans[planId]
+  const plan = useRunPlan(planId === undefined ? undefined : doc.plans[planId])
   // DF550: the setup's open plan errors (read while the prompt is open)
   const planCheck = usePlanCheck(plan?.id, open && setupId !== undefined)
   const allFindings = planCheck?.warnings
