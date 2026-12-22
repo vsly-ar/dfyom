@@ -1,9 +1,10 @@
 /**
- * Where a copy goes beside the original (QoL DF365 Duplicate, DF367 Add from the last values): the
+ * Where a copy goes beside the original (QoL DF365 Duplicate): the
  * outline's width (or depth) plus a gap along the face, in the first direction that stays on the
  * stock face and clear of the other cuts on that face; the same place when nothing fits. QoL Q4: a
- * Clones grid's first steps from the source's inset (`insetSteps`). Pure.
- * Doc: docs/modes/design.md#duplicate-df365
+ * Clones grid's first steps from the source's inset (`insetSteps`). DF1191: where a new item goes,
+ * clear of what the face already has (`placeOn`, `freeCentre`). Pure.
+ * Doc: docs/modes/design.md#duplicate-df365, #where-a-new-item-goes-df1191
  */
 import type { Region2dPort } from '../geometry/2d/port'
 import type { Stock } from '../library/stock'
@@ -193,3 +194,130 @@ const round = (d: readonly [number, number]): [number, number] => [
   Math.round(d[0] * 1000) / 1000 + 0,
   Math.round(d[1] * 1000) / 1000 + 0,
 ]
+
+// ── DF1191: a free place for a new item ─────────────────────────────────────────────────────
+
+/** A cut on the face a new item goes on: its outline's box in the face frame (mm). */
+export interface FaceCut {
+  readonly id: string
+  readonly kind: Operation['kind']
+  /** A facing or an outside profile: it covers the face, so items lie within it. */
+  readonly covers: boolean
+  readonly box: { readonly min: readonly [number, number]; readonly max: readonly [number, number] }
+}
+
+/** What a new item on a face has to miss, and the area it should stay in (mm, face frame). */
+export interface AddPlace {
+  readonly area: Box
+  /** Every cut on the face, facings and outside profiles too (`freeCentre` looks past those). */
+  readonly cuts: readonly FaceCut[]
+}
+
+/**
+ * The face `on` (of `size`, mm) as a place for a new item. The area is the face, or the pocket whose
+ * floor `on` is; a facing's floor is its face. An outline that cannot be placed (a named shape
+ * while the 2D geometry is still loading) counts with its centre, so nothing lands exactly on it.
+ */
+export function placeOn(
+  framed: Part,
+  stock: Stock,
+  on: string,
+  size: readonly [number, number],
+  port?: Region2dPort,
+): AddPlace {
+  let part = framed
+  if (part.frame !== undefined) {
+    stock = partBoxStock(stock, part.frame)
+    const { frame: _frame, ...rest } = part
+    part = rest
+  }
+  const byId = new Map(part.operations.map((o) => [o.id, o]))
+  /** The pocket a floor belongs to; a facing's floor and any other surface are none. */
+  const pocketOf = (surface: string) => {
+    const op = surface.endsWith('.floor') ? byId.get(surface.slice(0, -'.floor'.length)) : undefined
+    return op?.kind === 'pocket' ? op : undefined
+  }
+  const level = (surface: string): string => {
+    const op = surface.endsWith('.floor') ? byId.get(surface.slice(0, -'.floor'.length)) : undefined
+    return op?.kind === 'facing' ? level(op.on) : surface
+  }
+  const input = toGeometryInput(part, stock, port)
+  const boxes = new Map<string, Box>()
+  if (input.isOk())
+    for (const g of input.unwrap().operations) {
+      const op = byId.get(g.id)
+      if (op !== undefined) boxes.set(g.id, placedOf(g, input.unwrap().stock, op.on))
+    }
+  const boxOf = (op: Operation): Box | undefined => {
+    const known = boxes.get(op.id)
+    if (known !== undefined) return known
+    const c = 'center' in op ? op.center : 'shape' in op ? op.shape.center : undefined
+    if (c === undefined) return undefined
+    const at = [c[0].canonical, c[1].canonical] as const
+    return { min: at, max: at }
+  }
+  const face = level(on)
+  const cuts = part.operations.flatMap((op) => {
+    if (level(op.on) !== face) return []
+    const box = boxOf(op)
+    return box === undefined
+      ? []
+      : [{ id: op.id, kind: op.kind, covers: coversFace(op, false), box }]
+  })
+  const pocket = pocketOf(face)
+  const area = pocket === undefined ? undefined : boxes.get(pocket.id)
+  return { area: area ?? { min: [0, 0], max: [size[0], size[1]] }, cuts }
+}
+
+/** The lattice a free place is looked for on has at most this many steps along the area. */
+const MAX_LATTICE = 60
+
+/**
+ * The centre nearest to `centre` where a box of `size` stays in the area and `gap` clear of its
+ * cuts (facings and outside profiles, which cover the face, do not count); undefined when the area
+ * has no such place.
+ */
+export function freeCentre(
+  place: AddPlace,
+  centre: readonly [number, number],
+  size: readonly [number, number],
+  gap: number,
+): [number, number] | undefined {
+  const { min, max } = place.area
+  const eps = 1e-6
+  const blocks = place.cuts.filter((c) => !c.covers)
+  // from a place outside the area (the floor of a pocket elsewhere) the nearest one inside
+  const from = [0, 1].map((k) =>
+    Math.max(min[k]! + size[k]! / 2, Math.min(max[k]! - size[k]! / 2, centre[k]!)),
+  ) as [number, number]
+  const free = (c: readonly [number, number]) =>
+    [0, 1].every(
+      (k) => c[k]! - size[k]! / 2 >= min[k]! - eps && c[k]! + size[k]! / 2 <= max[k]! + eps,
+    ) &&
+    blocks.every((b) =>
+      [0, 1].some(
+        (k) =>
+          c[k]! + size[k]! / 2 + gap <= b.box.min[k]! + eps ||
+          c[k]! - size[k]! / 2 - gap >= b.box.max[k]! - eps,
+      ),
+    )
+  if (free(from)) return from
+  const step = Math.max(gap, Math.max(max[0] - min[0], max[1] - min[1]) / MAX_LATTICE)
+  let best: { d: number; at: [number, number] } | undefined
+  const n = [0, 1].map((k) => Math.ceil((max[k]! - min[k]!) / step)) as [number, number]
+  for (let i = -n[0]; i <= n[0]; i++)
+    for (let j = -n[1]; j <= n[1]; j++) {
+      const d = i * i + j * j
+      // of two equally near places the one to the right, then the one up
+      if (best !== undefined && d > best.d) continue
+      const at: [number, number] = [from[0] + i * step, from[1] + j * step]
+      if (
+        best !== undefined &&
+        d === best.d &&
+        (at[0] < best.at[0] || (at[0] === best.at[0] && at[1] < best.at[1]))
+      )
+        continue
+      if (free(at)) best = { d, at }
+    }
+  return best?.at
+}

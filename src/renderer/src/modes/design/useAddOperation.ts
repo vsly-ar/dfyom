@@ -1,19 +1,19 @@
 // Adding an operation or a hole (the navigator's Add and the face inspector's buttons): values that
 // fit the stock, or, with a face selected, `on` that face and values that fit its rectangle and the
-// material below it (DF22); the new item is selected. Doc: docs/modes/design.md#design-ui-task-36,
+// material below it (DF22); the new item is selected. DF1191: always the default values, at a place
+// clear of the face's other cuts (`add-place.ts`); Duplicate copies an item. Doc: docs/modes/design.md#design-ui-task-36,
 // docs/conventions/ui.md#selection-and-picking
 import type { OperationKind } from '../../../../core/design/part.dto'
 import { engravingAddArgs, patternAddArgs } from '../../../../core/design/pattern/add-defaults'
 import { frameRectOf } from '../../../../core/design/shared-stock'
 import { STOCK_TOP } from '../../../../core/design/surfaces'
-import { useSettings, useUi } from '../../shell/ShellContext'
+import { useRegion2d, useSettings, useUi } from '../../shell/ShellContext'
 import { chamferMessages } from '../../messages/chamfer'
 import { textMessages } from '../../messages/text'
 import { addTarget, faceSelectionId, selectedFace, type SelectedFace } from './face-selection'
 import { facingDepthSuggestion } from './facing-depth'
-import { lineAcross } from './line-geometry'
-import { addArgs, type DesignPart } from './model'
-import { seededAddArgs, seededHoleArgs } from './add-seed'
+import { addPlace, borderTaken, placedAddArgs, placedLine, textCentre } from './add-place'
+import { roundLength, type DesignPart } from './model'
 import {
   useCommand,
   useDesignEvaluation,
@@ -84,6 +84,7 @@ export function useAddOperation(part: DesignPart): AddOperation {
   const face = selectedFace(part, selected)
   const setPick = useUi((s) => s.setPick)
   const evaluation = useDesignEvaluation(part)
+  const region2d = useRegion2d()
 
   const add = async (kind: OperationKind) => {
     const target = face === undefined ? undefined : addTarget(face, kind, stockDims(part))
@@ -91,23 +92,18 @@ export function useAddOperation(part: DesignPart): AddOperation {
     const facingDepth =
       kind === 'facing' && onTop ? facingDepthSuggestion(part, references) : undefined
     const room = target?.room ?? stockDims(part)
+    const place = addPlace(part, target?.on ?? STOCK_TOP, room, region2d)
     // a Line opens in Straight mode across the face's middle (DF147 SL2, engraved-patterns.md
     // § Simple Line); Shape mode is one switch away
-    const paths = kind === 'line' ? { paths: [lineAcross(room, part.units)] } : {}
-    // QoL DF367: the last one of this kind's values, beside it; refused (no room, a formula):
-    // the defaults below
-    const seeded = seededAddArgs(part, kind, target?.on)
-    if (seeded !== undefined) {
-      const s = await call(`design.${kind}.add`, { partId: part.dto.id, ...seeded })
-      if (s.ok) {
-        select((s.value as { operationId: string }).operationId)
-        return
-      }
-    }
-    const border = kind === 'profile' && onTop ? borderProfileArgs(part) : undefined
+    const paths = kind === 'line' ? { paths: [placedLine(room, part.units, place)] } : {}
+    // a second cut-out starts inside the first, not on it
+    const border =
+      kind === 'profile' && onTop && !borderTaken(place, [room.length, room.width])
+        ? borderProfileArgs(part)
+        : undefined
     const r = await call(`design.${kind}.add`, {
       partId: part.dto.id,
-      ...(border ?? addArgs(kind, room, part.units, defaultAnchor)),
+      ...(border ?? placedAddArgs(kind, room, part.units, defaultAnchor, place)),
       ...paths,
       ...(target !== undefined ? { on: target.on } : {}),
       ...(facingDepth !== undefined ? { depth: facingDepth.source } : {}),
@@ -116,20 +112,11 @@ export function useAddOperation(part: DesignPart): AddOperation {
   }
   // a hole with the core defaults (simple, 6 mm / 1/4" through) where a new drilling goes; the
   // feature is selected so its inspector is what the user sees next (ui.md § Feature rows).
-  // QoL Q7: the last hole on that face's values, beside it, when there is one
   const addHole = async () => {
     const target = face === undefined ? undefined : addTarget(face, 'hole', stockDims(part))
-    const seeded = seededHoleArgs(part, target?.on)
-    if (seeded !== undefined) {
-      const s = await call('design.hole.add', { partId: part.dto.id, ...seeded })
-      if (s.ok) {
-        select((s.value as { featureId: string }).featureId)
-        return
-      }
-    }
-    const { center } = addArgs('drilling', target?.room ?? stockDims(part), part.units) as {
-      center: string[]
-    }
+    const room = target?.room ?? stockDims(part)
+    const place = addPlace(part, target?.on ?? STOCK_TOP, room, region2d)
+    const { center } = placedAddArgs('drilling', room, part.units, undefined, place)
     const r = await call('design.hole.add', {
       partId: part.dto.id,
       center,
@@ -183,10 +170,14 @@ export function useAddOperation(part: DesignPart): AddOperation {
   }
   // a text to type over, in the middle of the selected face (docs/modes/text.md#ui)
   const addText = async () => {
+    const room =
+      face === undefined ? stockDims(part) : addTarget(face, 'pocket', stockDims(part)).room
+    const at = textCentre(room, part.units, addPlace(part, face?.id ?? STOCK_TOP, room, region2d))
     const r = await call('design.text.set', {
       partId: part.dto.id,
       ...(face !== undefined ? { on: face.id } : {}),
       text: textMessages.text,
+      ...(at === undefined ? {} : { center: at.map((v) => roundLength(v, part.units)) }),
     })
     if (r.ok) select((r.value as { featureId: string }).featureId)
   }
