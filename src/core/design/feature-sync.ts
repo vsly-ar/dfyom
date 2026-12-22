@@ -108,6 +108,7 @@ export function recalculateFeatures(
       ownedId: (role) => ownedOperationId(feature.id, role),
       shapes,
       after: next.slice(end),
+      features: [...out.values()],
     })
     if (expanded.isErr()) return expanded
     const owned = materialize(f, expanded.unwrap(), next.slice(start, end))

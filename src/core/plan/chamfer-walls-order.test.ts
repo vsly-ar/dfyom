@@ -99,6 +99,105 @@ describe("a wall's cut in the plan's machining order (DF709)", () => {
   })
 })
 
+// DF1128: the outline 0.5 mm inside the part frame, so the faced region ends 0.5 mm beyond it; its
+// own slot takes the strip of stock that stands there
+describe("the outline's own slot in the plan's machining order (DF1128)", () => {
+  const EDGE = 'edgeBreak1_edge1'
+  const outline = async (run: Run, p: string) => {
+    await run('design.part.update', { partId: p, frame: { size: ['90', '50'], at: ['5', '5'] } })
+    await run('design.facing.add', { partId: p, depth: '0.5' })
+    await run('design.profile.add', {
+      partId: p,
+      side: 'outside',
+      slotWidth: '6.3',
+      shape: rect([45, 25], '89', '49'),
+    })
+    await run('design.edgeBreak.add', {
+      partId: p,
+      width: '0.5',
+      targets: [{ edgeOf: 'profile1' }],
+    })
+  }
+  /** The strip beyond the frame, 0.5 mm from the outline (the front one, stock coordinates). */
+  const strip = wall(
+    Array.from({ length: 80 }, (_, i) => [10 + i, 5] as const),
+    -0.5,
+    0,
+  )
+  /** The same outline round a pocket whose rim, 1 mm inside it, is broken: 1.5 mm to the strip. */
+  const rim = async (run: Run, p: string) => {
+    await run('design.part.update', { partId: p, frame: { size: ['90', '50'], at: ['5', '5'] } })
+    await run('design.facing.add', { partId: p, depth: '1.5' })
+    await pocket(run, p, rect([45, 25], '87', '47', { cornerRadius: '4' }), '3', {
+      on: 'facing1.floor',
+    })
+    await run('design.profile.add', {
+      partId: p,
+      side: 'outside',
+      slotWidth: '6.3',
+      shape: rect([45, 25], '89', '49'),
+    })
+    await run('design.edgeBreak.add', { partId: p, width: '0.5', targets: [{ edgeOf: 'pocket1' }] })
+  }
+  /** Moves the outline to the place of the chamfer, or the chamfer to the outline's. */
+  const reorder =
+    (first: 'profile1' | typeof EDGE, then: 'profile1' | typeof EDGE) =>
+    async (s: PlanSetup, planId: string) => {
+      const at = (id: string) =>
+        operations(s, planId).findIndex((o) => o.designOperationIds.includes(id))
+      if (at(first) > at(then))
+        await s.run('plan.operation.move', {
+          planId,
+          planOperationId: machining(s, planId, first).id,
+          toIndex: at(then),
+        })
+      expect(at(first)).toBeLessThan(at(then))
+    }
+
+  it('cut before the chamfer: the strip is gone, the V-bit is accepted', async () => {
+    const r = await cut(EDGE, vbit('6.35'), outline)
+    expect(r.errors).toEqual([])
+    expect(r.toolpath).toBeDefined()
+    // the strip really was in this tool's way: only the slot makes the cut safe
+    expect(intoWalls(r.toolpath!, r.mill, strip)).toBeGreaterThan(0.5)
+    const found = planRecesses(expectOk(loadPlan(r.setup!.d.doc, r.planId!, 'test')), region2d).get(
+      EDGE,
+    )
+    // what stands is the offcut on the far side of the slot
+    expect(found).toMatchObject({ clearance: expect.closeTo(6.3, 6) as number, across: true })
+  })
+
+  it("another edge beside the slot: over the strip after the outline's cut, clear of it before", async () => {
+    const after = await cut(EDGE, vbit('6.35'), rim, {}, reorder('profile1', EDGE))
+    expect(after.errors).toEqual([])
+    expect(after.toolpath).toBeDefined()
+    expect(intoWalls(after.toolpath!, after.mill, strip)).toBeGreaterThan(0.4)
+    const before = await cut(EDGE, vbit('6.35'), rim, {}, reorder(EDGE, 'profile1'))
+    // here the tool has room to move into the pocket, off the strip
+    expect(before.errors).toEqual([])
+    expect(intoWalls(before.toolpath!, before.mill, strip)).toBeLessThanOrEqual(0.011)
+  })
+
+  it('not in the plan, not known to be made, or its slot unknown: the strip stands', async () => {
+    const r = await cut(EDGE, vbit('6.35'), outline)
+    const s = r.setup!
+    const profile = machining(s, r.planId!, 'profile1').id
+    const absent = expectOk(
+      planOperationInputs(s.d.doc, r.planId!, [r.planOperationId!], region2d, new Set([profile])),
+    )[0]!.recesses?.get(EDGE)
+    expect(absent?.clearance).toBeCloseTo(0.5, 6)
+    // no 2D layer: the slot is not known
+    const plan = expectOk(loadPlan(s.d.doc, r.planId!, 'test'))
+    expect(planRecesses(plan).get(EDGE)?.clearance).toBeCloseTo(0.5, 6)
+    const doc = structuredClone(s.d.doc)
+    for (const setup of doc.plans[r.planId!]!.setups)
+      setup.operations = setup.operations.filter((o) => o.id !== profile)
+    expect(
+      planRecesses(expectOk(loadPlan(doc, r.planId!, 'test')), region2d).get(EDGE)?.clearance,
+    ).toBeCloseTo(0.5, 6)
+  })
+})
+
 // a part with a general shape needs the 2D port to know its walls
 it('locking a feed pins the feed of the levels that are cut beside the wall', async () => {
   const r = await cut(

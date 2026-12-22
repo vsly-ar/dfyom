@@ -10,6 +10,7 @@ export { MOUSE_PRESETS, VIEW_PRESETS, type MousePreset, type ViewPreset } from '
 export {
   surfaceOwner,
   type Box,
+  type PartStepView,
   type SurfaceTarget,
   type OutlineLoop,
   type Vec3,

@@ -221,9 +221,11 @@ export async function cut(
     ],
   })
   await change?.(s, planId)
-  const errors = (s.query('plan.warning.list', { planId }) as { warnings: PlanWarning[] }).warnings
-    .filter((w) => w.planOperationId === planOp.id && w.severity === 'error')
-    .map((w) => w.rule)
+  const found = (
+    s.query('plan.warning.list', { planId }) as { warnings: PlanWarning[] }
+  ).warnings.filter((w) => w.planOperationId === planOp.id)
+  const errors = found.filter((w) => w.severity === 'error').map((w) => w.rule)
+  const warnings = found.filter((w) => w.severity === 'warning')
   const used = s
     .plan(planId)
     .setups.flatMap((x) => x.operations)
@@ -236,14 +238,15 @@ export async function cut(
     { planId, planOperationIds: [planOp.id] },
     ui,
   )
-  if (out.isErr()) return { errors, mill, strategy }
+  if (out.isErr()) return { errors, warnings, mill, strategy }
   const { jobId } = out.unwrap().value as { jobId: string }
   const job = await s.d.job(jobId).unwrap().result
-  if (job.isErr()) return { errors, mill, strategy }
+  if (job.isErr()) return { errors, warnings, mill, strategy }
   const { toolpath } = s.query('plan.toolpath.get', { planId, planOperationId: planOp.id }) as {
     toolpath: Toolpath
   }
-  return { errors, mill, strategy, toolpath, setup: s, planId, planOperationId: planOp.id }
+  const planOperationId = planOp.id
+  return { errors, warnings, mill, strategy, toolpath, setup: s, planId, planOperationId }
 }
 
 export const pocket = (

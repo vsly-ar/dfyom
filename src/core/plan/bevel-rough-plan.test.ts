@@ -146,4 +146,74 @@ describe('bevel roughing in a plan (DF601)', () => {
     })
     expect(slot()).toMatchObject({ severity: 'warning', params: { diameter: 6, slotWidth: 4 } })
   })
+
+  it('DF1123: a kept chamfer that is widened gets its roughing; one left out before does not', async () => {
+    const t = await bevelPlan('2', '6')
+    const widen = async (width: string) => {
+      await t.s.run('design.chamfer.update', { partId: t.s.partId, operationId: 'chamfer1', width })
+      await t.s.run('project.apply', {})
+      await t.s.run('plan.rebuild', { planId: t.planId })
+    }
+    const unroughed = () => t.warnings().find((w) => w.rule === 'bevelNoRough')
+    expect(t.roughPasses()).toEqual([])
+    expect(unroughed()).toBeUndefined()
+    await widen('4')
+    expect(t.roughPasses().map((p) => p.targets[0]!.op)).toEqual([t.chamfer])
+    expect(unroughed()).toBeUndefined()
+    // the user takes it out: said, and not added again
+    await t.s.run('plan.operation.update', {
+      planId: t.planId,
+      planOperationId: t.chamfer,
+      passes: [{ id: t.roughPasses()[0]!.id, enabled: false }],
+    })
+    expect(unroughed()).toMatchObject({
+      severity: 'warning',
+      planOperationId: t.chamfer,
+      params: { width: 4, cuttingEdge: 3, canRough: 1 },
+    })
+    await widen('4.5')
+    expect(t.roughPasses().map((p) => p.enabled)).toEqual([false])
+  })
+
+  it('DF1123: single sides of a rim are roughed by default too', async () => {
+    const t = await bevelPlan('2', '6')
+    await t.s.run('design.operation.remove', { partId: t.s.partId, operationId: 'chamfer1' })
+    await t.s.run('design.edgeBreak.add', {
+      partId: t.s.partId,
+      width: '4',
+      targets: [{ edgeOf: 'pocket1', sides: [0] }],
+    })
+    await t.s.run('project.apply', {})
+    await t.s.run('plan.rebuild', { planId: t.planId })
+    const op = opsOf(t.s.plan(t.planId)).find((o) =>
+      o.designOperationIds.includes('edgeBreak1_edge1'),
+    )!.id
+    expect(t.roughPasses().map((p) => p.targets[0]!.op)).toEqual([op])
+    expect(t.warnings().filter((w) => w.severity === 'error')).toEqual([])
+    const run = await t.generate()
+    expect(run.operations.find((o) => o.planOperationId === `${op}_rough`)?.status).toBe(
+      'generated',
+    )
+    // the front side alone (the pocket's rim is at Y 15 and 45): Ø 6 off the others
+    const ys = t
+      .toolpath(`${op}_rough`)
+      .passes.flatMap((p) => p.moves.flatMap((m) => ('to' in m ? [m.to[1]] : [])))
+    expect(Math.max(...ys)).toBeLessThan(19)
+  })
+
+  it('DF1123: an edge that takes no roughing says so', async () => {
+    const t = await bevelPlan('2', '6')
+    await t.s.run('design.edgeBreak.add', {
+      partId: t.s.partId,
+      width: '4',
+      targets: [{ edgeOf: 'stock.top' }],
+    })
+    await t.s.run('project.apply', {})
+    await t.s.run('plan.rebuild', { planId: t.planId })
+    expect(t.roughPasses()).toEqual([])
+    expect(t.warnings().find((w) => w.rule === 'bevelNoRough')).toMatchObject({
+      severity: 'info',
+      params: { canRough: 0 },
+    })
+  })
 })

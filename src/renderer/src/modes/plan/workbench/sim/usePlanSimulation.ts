@@ -3,7 +3,7 @@
 // generation), the setups' work zeros as the window knows them, C4's as-cut stamps, and the
 // scope (the operation, or the pass shown in the dock) built into a job (`planSimInput`) that the
 // window's simulation lays (plan-sim-store.ts). SV5: cut so far or from the raw blank (the Stock
-// group), and `still` for the 3D view's cut-so-far stock (the same job, no playhead).
+// group).
 // Docs: docs/plans/proposal-plan-workbench.md#implementation-pw10,
 // docs/plans/proposal-plan-simulation.md#stock-as-cut-so-far
 import { useEffect } from 'react'
@@ -22,7 +22,7 @@ export function usePlanSimulation(
   units: UnitSystem,
   scope: PlanSimScope | undefined,
   active: boolean,
-  { raw = false, still = false }: { raw?: boolean; still?: boolean } = {},
+  { raw = false }: { raw?: boolean } = {},
 ): void {
   const { bridge } = useShell()
   const data = usePlanData(plan.id)
@@ -30,8 +30,8 @@ export function usePlanSimulation(
   const store = planSimStore()
   const scopeKey = scope === undefined ? '' : JSON.stringify(scope)
   useEffect(() => {
-    store.getState().setActive(active, still)
-  }, [active, still, store])
+    store.getState().setActive(active)
+  }, [active, store])
   useEffect(() => () => store.getState().setActive(false), [store])
   useEffect(() => {
     if (!active || scopeKey === '') return

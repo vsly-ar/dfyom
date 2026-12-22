@@ -68,10 +68,17 @@ import { shapeToolFindings } from './shape-checks'
 import type { Region2dPort } from '../geometry/2d/port'
 import { laserFindings } from './laser-marks'
 import { designOperations, setupOf, type LoadedPlan } from './plan'
+import { bevelCutBefore } from './as-cut'
 import { aidPlacementFindings, isLaserMark } from './aids'
 import { setupWorkholding } from './workholding/setup'
 import { FEED_FIELDS, type AppliedPresetDTO, type PlanOperationDTO } from './plan.dto'
-import { bevelTerraces, cutPassOf, type OperationSettings } from './passes/persisted'
+import {
+  bevelRoughables,
+  bevelTerraces,
+  cutPassOf,
+  targetOf,
+  type OperationSettings,
+} from './passes/persisted'
 import { materialBelow, METALS, strategyIssues, type ResolvedStrategy } from './strategy'
 
 export type { EvaluatedOperation } from './operation-cut'
@@ -304,6 +311,52 @@ function pairedFeeds(
 }
 
 /**
+ * DF1123: `bevelNoRough` when a bevel wider than the V-bit's cutting edge has no roughing: the V-bit
+ * then cuts it all, in levels (of a bevel already cut narrower, the strip still to cut counts).
+ * `canRough`: a rough pass can be added (`bevelRoughables`); round edges
+ * and a stock face's take none. A rough pass that waits for a tool has its own finding.
+ * Doc: docs/modes/edge-chamfers.md#a-wide-bevel-without-a-roughing-df1123
+ */
+function bevelUnroughed(
+  plan: LoadedPlan,
+  op: EvaluatedOperation,
+  ops: readonly Operation[],
+  settings: OperationSettings,
+  tool: Tool,
+): Omit<PlanWarning, 'code' | 'severity' | 'planOperationId'> | undefined {
+  if (settings.bevelRough !== undefined || tool.type !== 'chamferMill') return undefined
+  const edge = (tool.diameter.canonical - tool.tipDiameterMm) / 2
+  const wide = ops.filter((o) => {
+    if (o.kind !== 'chamfer' || o.radius !== undefined || o.stepdown.isSome()) return false
+    // a groove's one-sided chamfer is cut in one ring or refused
+    const e = plan.part.operations.find((x) => x.id === o.edgeOf)
+    if (e?.kind === 'line' || (e?.kind === 'profile' && e.side === 'on')) return false
+    const d = plan.dto.design.part.operations.find((x) => x.id === o.id)
+    const before = d?.kind === 'chamfer' ? bevelCutBefore(plan.dto.design.part, d) : 0
+    return o.width.canonical - before > edge + 1e-9
+  })
+  if (wide.length === 0) return undefined
+  const waits = plan.dto.setups.some((s) =>
+    s.passes.some((p) => p.type === 'rough' && p.enabled && targetOf(p, op.id) !== undefined),
+  )
+  if (waits) return undefined
+  const roughable = new Set(bevelRoughables(plan.dto, op).map((d) => d.id))
+  const canRough = wide.some((o) => roughable.has(o.id))
+  const width = Math.max(...wide.map((o) => (o.kind === 'chamfer' ? o.width.canonical : 0)))
+  return {
+    field: 'passes',
+    rule: 'bevelNoRough',
+    message:
+      `the bevel (${+width.toFixed(4)} mm wide) is wider than the V-bit's cutting edge ` +
+      `(${+edge.toFixed(4)} mm) and has no roughing, so the V-bit cuts all of it in levels: ` +
+      (canRough
+        ? 'add a roughing pass with a flat end mill'
+        : 'this edge takes no roughing pass; a wider V-bit cuts it in fewer levels'),
+    params: { width, cuttingEdge: edge, canRough: canRough ? 1 : 0 },
+  }
+}
+
+/**
  * Evaluates one plan operation with `tool` (its own, or a candidate for `plan.tool.suggest`).
  * With the 2D port the tool checks of general shapes run too (`shapeToolFindings`); `wallsPort`
  * alone reads the walls around chamfers of parts with such shapes (DF679), without those checks.
@@ -440,6 +493,9 @@ export function evaluateOperation(
       'plan.check',
       'warning',
     )
+  const unroughed = bevelUnroughed(plan, op, ops, settings, t)
+  if (unroughed !== undefined)
+    push(unroughed, 'plan.check', unroughed.params['canRough'] === 1 ? 'warning' : 'info')
   if (decor !== undefined)
     for (const { severity, ...f } of decorIssues(
       decor.type,
@@ -649,7 +705,7 @@ export function evaluateOperation(
     // PW14: a decorative operation is not its pocket's clearing: only its reach applies
     if (decor !== undefined && f.field !== 'stickout') continue
     else if (truthDecides && f.field === 'stickout' && f.rule === 'reach') continue
-    else push(f)
+    else push(f, 'plan.check', f.severity)
   // DF945: a stored stickout the holder no longer allows (its collet depth or the tool changed)
   if (planned.source === 'set') {
     const issue = stickoutIssue(stickout, t, plan.machine, ['stickout'])

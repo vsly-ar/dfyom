@@ -27,8 +27,13 @@ export const DEVIATION_FADE_MS = 180
 const noRaycast = (): void => {}
 const colour = (c: Rgb): Color => new Color().setRGB(c[0], c[1], c[2], SRGBColorSpace)
 
-/** 0 → 1 over `DEVIATION_FADE_MS` from each change of `key` (1 at once with reduced motion). */
-export function useFadeIn(key: unknown, reducedMotion: boolean, apply: (t: number) => void): void {
+/** 0 → 1 over `duration` ms from each change of `key` (1 at once with reduced motion). */
+export function useFadeIn(
+  key: unknown,
+  reducedMotion: boolean,
+  apply: (t: number) => void,
+  duration = DEVIATION_FADE_MS,
+): void {
   const invalidate = useThree((s) => s.invalidate)
   const start = useRef<number | null>(null)
   useEffect(() => {
@@ -39,7 +44,7 @@ export function useFadeIn(key: unknown, reducedMotion: boolean, apply: (t: numbe
     if (start.current === -1) return
     const now = clock.getElapsedTime() * 1000
     start.current ??= now
-    const t = reducedMotion ? 1 : Math.min(1, (now - start.current) / DEVIATION_FADE_MS)
+    const t = reducedMotion ? 1 : Math.min(1, (now - start.current) / duration)
     apply(t)
     if (t < 1) invalidate()
     else start.current = -1

@@ -91,8 +91,16 @@ const oracle = (
     airTools: only,
   })
 
-/** The run's program, the run marks `ids` (C2), `edit`, the program of the difference. */
-async function recut(build: Build, ids: string[], edit: Build) {
+/**
+ * The run's program, the run marks `ids` (C2), `edit`, the program of the difference; `replan`
+ * changes the plan after the edit, for both programs.
+ */
+async function recut(
+  build: Build,
+  ids: string[],
+  edit: Build,
+  replan: (s: PlanSetup, planId: string) => Promise<void> = async () => {},
+) {
   const { s, svc } = await setup(build)
   const planId = await s.create({ machineLibraryItemId: s.machineId })
   const before = expectOk(await exportPlan(s.d.doc, planId, svc as never)).text
@@ -100,12 +108,14 @@ async function recut(build: Build, ids: string[], edit: Build) {
   await s.run('project.apply', {})
   await edit(s)
   await s.run('project.apply', {})
+  await replan(s, planId)
   const after = expectOk(await exportPlan(s.d.doc, planId, svc as never))
   // one program of the edited design from the raw stock, nothing marked
   const r = await setup(build)
   await edit(r.s)
   await r.s.run('project.apply', {})
   const refPlan = await r.s.create({ machineLibraryItemId: r.s.machineId })
+  await replan(r.s, refPlan)
   const reference = expectOk(await exportPlan(r.s.d.doc, refPlan, r.svc as never)).text
   const toolpath = (design: string) =>
     (
@@ -280,8 +290,68 @@ describe('cut state C4 follow-up: recut Lines and chamfers cut the difference', 
     )
   }, 240_000)
 
-  it('an edge chamfer widened 1 → 2.2 mm in levels drops the rings in the old bevel', async () => {
+  it('an edge chamfer widened 1 → 2.2 mm is roughed beyond the old bevel only (DF1123)', async () => {
     const r = await recut(beveled, ['pocket1', 'chamfer1'], chamferWidth('2.2'))
+    const programs = programCuts(r.after.text)
+    expect(programs.map((c) => c.tool.type)).toEqual(['flatEndMill', 'chamferMill'])
+    const o = oracle(r.before, r.after.text, r.reference, cones)
+    expect(o.gouge).toBe(0)
+    expect(o.left).toBeLessThan(0.5)
+    expect(o.rapidsInMaterial).toBe(0)
+    // the end mill: at every depth its edge goes further into the rim (Y 10) than the old 1 mm
+    // bevel did there, 1 mm less the depth
+    const reach = new Map<number, number>()
+    for (const m of programs[0]!.tp.passes.flatMap((p) => p.moves))
+      if (m.kind === 'line' && m.to[2] < 0)
+        reach.set(-m.to[2], Math.max(reach.get(-m.to[2]) ?? 0, 10 - (m.to[1] - 3)))
+    expect(reach.size).toBe(4)
+    for (const [depth, y] of reach) expect(y).toBeGreaterThan(Math.max(0, 1 - depth) + 0.25)
+    // the V-bit: each of its rings takes material all along (its ways in and arc ends run in air)
+    const rings = new Map<number, { most: number; feed: number; air: number }>()
+    for (const f of o.feeds.filter((x) => cones(x.tool) && x.from[2] === x.to[2])) {
+      const at = rings.get(f.to[2]) ?? { most: 0, feed: 0, air: 0 }
+      rings.set(f.to[2], {
+        most: Math.max(at.most, f.most),
+        feed: at.feed + f.length,
+        air: at.air + f.air,
+      })
+    }
+    expect(rings.size).toBe(4)
+    for (const g of rings.values()) {
+      expect(g.most).toBeGreaterThan(0.02)
+      expect(g.air).toBeLessThan(g.feed / 50)
+    }
+    expect(o.air).toBeLessThan(20)
+  }, 240_000)
+
+  it('an edge chamfer widened by less than its V-bit cuts at once needs no roughing (DF1123)', async () => {
+    const r = await recut(beveled, ['pocket1', 'chamfer1'], chamferWidth('1.5'))
+    // 0.5 mm more on a 1 mm cutting edge: no end mill, and nothing asks for one
+    expect(programCuts(r.after.text).map((c) => c.tool.type)).toEqual(['chamferMill'])
+    const { warnings } = r.s.query('plan.warning.list', { planId: r.planId }) as {
+      warnings: { rule?: string }[]
+    }
+    expect(warnings.filter((w) => w.rule === 'bevelNoRough')).toEqual([])
+    const o = oracle(r.before, r.after.text, r.reference)
+    expect(o.gouge).toBe(0)
+    expect(o.left).toBeLessThan(0.5)
+    expect(o.rapidsInMaterial).toBe(0)
+  }, 240_000)
+
+  it('an edge chamfer widened 1 → 2.2 mm in levels drops the rings in the old bevel', async () => {
+    // the V-bit alone: its roughing taken out
+    const r = await recut(
+      beveled,
+      ['pocket1', 'chamfer1'],
+      chamferWidth('2.2'),
+      async (s, planId) => {
+        await s.run('plan.operation.update', {
+          planId,
+          planOperationId: opOf(s.plan(planId), 'chamfer1').id,
+          passes: [{ type: 'rough', remove: true }],
+        })
+      },
+    )
     // one rapid up to clearance per ring run; the chamfer mill is the last tool of both programs
     const rings = (text: string) =>
       programCuts(text)

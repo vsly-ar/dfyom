@@ -9,7 +9,9 @@ import { expectOk } from '../../shared/testing/result'
 import { uiSource } from '../commands/testing'
 import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
 import type { DfmWarning } from '../geometry/model'
+import { parseProjectDoc } from '../project/document'
 import { designSetup, type DesignSetup } from './design.fixture'
+import { loadPart } from './load'
 import type { OperationDTO } from './part.dto'
 
 const ui = uiSource()
@@ -299,5 +301,39 @@ describe('edge breaks on Clones (EB5)', () => {
       path: ['targets', 1, 'edgeOf'],
       params: { clonesId: 'clones1' },
     })
+  })
+
+  it('DF1127: single sides of a pocket with a mirrored copy: the part loads, applies and reopens', async () => {
+    const s = await setup()
+    const { partId } = s
+    await s.run('design.pocket.add', {
+      partId,
+      depth: '5',
+      shape: { kind: 'rectangle', center: ['25', '30'], length: '20', width: '20' },
+    })
+    await s.run('design.clones.add', {
+      partId,
+      source: { operationIds: ['pocket1'] },
+      rows: [{ kind: 'mirror', flip: 'u', at: '50' }],
+    })
+    await topChamfers(s, [{ edgeOf: 'pocket1', sides: [1], sideCount: 8 }])
+    // the mirrored copy's sides are numbered the other way round: the source's only
+    expect(owned(s).map((o) => o.id)).toEqual(['edgeBreak1_edge1'])
+    expectOk(loadPart(s.d.doc, partId, 'test'))
+    // a file saved before the fix holds the same block: it opens again
+    const saved: unknown = JSON.parse(JSON.stringify(s.d.doc))
+    expectOk(loadPart(expectOk(parseProjectDoc(saved, 'test')), partId, 'test'))
+    await s.run('project.apply', {})
+    // widened with the mirror in place, and the mirror row turned into a plain copy and back
+    await s.run('design.edgeBreak.update', { partId, featureId: 'edgeBreak1', width: '1' })
+    const rows = (r: object) =>
+      s.run('design.clones.update', { partId, featureId: 'clones1', rows: [r] })
+    await rows({ kind: 'offset', count: 1, du: '50', dv: '0' })
+    expect(owned(s).map((o) => o.id)).toEqual(['edgeBreak1_edge1', 'edgeBreak1_edge1_clones1n2'])
+    expectOk(loadPart(s.d.doc, partId, 'test'))
+    await rows({ kind: 'mirror', flip: 'u', at: '50' })
+    expect(owned(s).map((o) => o.id)).toEqual(['edgeBreak1_edge1'])
+    await s.run('project.apply', {})
+    expectOk(loadPart(s.d.doc, partId, 'test'))
   })
 })

@@ -213,6 +213,8 @@ export interface SurfaceState {
   readonly pulse?: number | undefined
   /** Operations tinted `--info`: edited in the plan (plan scene, task E3b). */
   readonly tinted?: ReadonlySet<string> | null | undefined
+  /** DF1125, the part at a step: raw stock faces in `--vp-stock`, so what is cut reads. */
+  readonly rawStock?: boolean | undefined
   /** Operations drawn selected with `selectedOperation` (a Clones selection's source, task U3). */
   readonly selectedAlso?: ReadonlySet<string> | null | undefined
   /** Operations drawn as hovered besides `hovered`: a list row's preview (Plan, DF1124). */
@@ -230,8 +232,9 @@ export interface SurfaceState {
  * eligible ones. A selected `outlineOnly` operation keeps its base colour (its outline shows it).
  */
 export function surfaceColour(surface: SurfaceId, state: SurfaceState, palette: Palette): Rgb {
-  const base = state.outdated ? palette.outdated : palette.part
   const owner = surfaceOwner(surface)
+  const neutral = state.rawStock === true && owner === 'stock' ? palette.stock : palette.part
+  const base = state.outdated ? palette.outdated : neutral
   if (state.pickEligible) {
     if (!state.pickEligible.has(surface)) return mix(base, palette.background, MIX.pickDimmed)
     if (state.pickByEdge === true) return base

@@ -1,6 +1,6 @@
 /**
  * The queue of parts at a step behind the evaluation scheduler's `partAtStep`: one request per
- * subject (a newer one aborts the older), results by hash of the operations cut (least recently
+ * subject and viewer (a newer one aborts the older), results by hash of the operations cut (least recently
  * used out), and warm-ups of neighbouring steps when nothing else is wanted. The scheduler owns
  * the order against the normal evaluations (`startNext`, `yieldWarmUp`).
  * Doc: docs/architecture/workers.md#parts-at-a-step
@@ -21,6 +21,11 @@ export const STEP_LRU_SIZE = 16
 export interface StepOptions {
   /** Resolves `op.aborted` and drops the request. */
   readonly signal?: AbortSignal
+  /**
+   * Who looks (a window): each viewer of a subject has its own request, so two views of one plan
+   * at different steps never abort each other. Absent: one shared viewer.
+   */
+  readonly viewer?: string
   /** Steps to make ready when idle, most likely first (the next and the previous one). */
   readonly warmUp?: readonly (readonly string[])[]
 }
@@ -35,6 +40,8 @@ type Resolve = (r: AppResult<PartAtStep>) => void
 
 interface Job {
   readonly subject: string
+  /** The subject and its viewer: one request each. */
+  readonly slot: string
   readonly whole: WholePart
   readonly hash: string
   readonly input: PartGeometryInput
@@ -46,6 +53,7 @@ interface Job {
 
 interface WarmUp {
   readonly subject: string
+  readonly slot: string
   readonly whole: WholePart
   readonly operationIds: readonly string[]
 }
@@ -93,7 +101,7 @@ const TRANSIENT: ReadonlySet<AppError['code']> = new Set([
 export function createStepQueue(opts: StepQueueOptions): StepQueue {
   const lruSize = opts.lruSize ?? STEP_LRU_SIZE
   const results = new Map<string, AppResult<PartAtStep>>()
-  /** The request of each subject, waiting or running; insertion order = age. */
+  /** The request of each slot, waiting or running; insertion order = age. */
   const wanted = new Map<string, Job>()
   let warmUps: WarmUp[] = []
   let running: Job | undefined
@@ -116,14 +124,15 @@ export function createStepQueue(opts: StepQueueOptions): StepQueue {
     while (results.size > lruSize) results.delete(results.keys().next().value!)
   }
 
-  function jobOf(subject: string, whole: WholePart, operationIds: readonly string[]): Job {
+  function jobOf({ subject, slot, whole, operationIds }: WarmUp): Job {
     const input = stepInput(whole.input, operationIds)
     const controller = new AbortController()
-    return { subject, whole, input, hash: hashJson(input), controller, resolvers: [], attempt: 1 }
+    const hash = hashJson(input)
+    return { subject, slot, whole, input, hash, controller, resolvers: [], attempt: 1 }
   }
 
   function answer(job: Job, r: AppResult<PartAtStep>): void {
-    if (wanted.get(job.subject) === job) wanted.delete(job.subject)
+    if (wanted.get(job.slot) === job) wanted.delete(job.slot)
     const resolvers = job.resolvers
     job.resolvers = []
     for (const resolve of resolvers) resolve(r)
@@ -157,27 +166,39 @@ export function createStepQueue(opts: StepQueueOptions): StepQueue {
     opts.wake()
   }
 
+  /** Stops a running warm-up for more important work; it is made again later. */
+  function yieldWarmUp(why: string): void {
+    if (running === undefined || running.resolvers.length > 0) return
+    if (running.controller.signal.aborted) return
+    const { subject, slot, whole, input } = running
+    const operationIds = input.operations.map((o) => o.id)
+    warmUps = [{ subject, slot, whole, operationIds }, ...warmUps]
+    abort(running, why)
+  }
+
   return {
-    request(subject, whole, operationIds, { signal, warmUp = [] }) {
+    request(subject, whole, operationIds, { signal, viewer = '', warmUp = [] }) {
       if (signal?.aborted === true) return Promise.resolve(aborted('aborted'))
-      let job = jobOf(subject, whole, operationIds)
+      const slot = `${subject}\u0000${viewer}`
+      let job = jobOf({ subject, slot, whole, operationIds })
       warmUps = [
-        ...warmUp.map((ids) => ({ subject, whole, operationIds: ids })),
-        ...warmUps.filter((w) => w.subject !== subject),
+        ...warmUp.map((ids) => ({ subject, slot, whole, operationIds: ids })),
+        ...warmUps.filter((w) => w.slot !== slot),
       ]
-      const older = wanted.get(subject)
+      const older = wanted.get(slot)
       const joins = [older, running].find(
-        (j) => j?.subject === subject && j.hash === job.hash && !j.controller.signal.aborted,
+        (j) => j?.slot === slot && j.hash === job.hash && !j.controller.signal.aborted,
       )
       if (joins !== undefined) job = joins
       if (older !== undefined && older !== job) abort(older, 'a newer step was asked for')
-      if (running?.subject === subject && running !== job && !running.controller.signal.aborted)
+      if (running?.slot === slot && running !== job && !running.controller.signal.aborted)
         abort(running, 'a newer step was asked for')
       const known = stored(job)
       if (known !== undefined) {
         opts.wake()
         return Promise.resolve(known)
       }
+      if (running !== job) yieldWarmUp('a step asked for goes first')
       return new Promise((resolve) => {
         const onAbort = () => {
           job.resolvers = job.resolvers.filter((x) => x !== done)
@@ -190,8 +211,8 @@ export function createStepQueue(opts: StepQueueOptions): StepQueue {
         }
         signal?.addEventListener('abort', onAbort, { once: true })
         job.resolvers.push(done)
-        wanted.delete(subject)
-        wanted.set(subject, job)
+        wanted.delete(slot)
+        wanted.set(slot, job)
         opts.wake()
       })
     },
@@ -208,21 +229,14 @@ export function createStepQueue(opts: StepQueueOptions): StepQueue {
       const next = warmUps.find((w) => ready(w.subject))
       if (next === undefined) return false
       warmUps = warmUps.filter((w) => w !== next)
-      const warm = jobOf(next.subject, next.whole, next.operationIds)
+      const warm = jobOf(next)
       if (stored(warm) === undefined) start(warm)
       return true
     },
-    yieldWarmUp() {
-      if (running === undefined || running.resolvers.length > 0) return
-      if (running.controller.signal.aborted) return
-      const { subject, whole, input } = running
-      warmUps = [{ subject, whole, operationIds: input.operations.map((o) => o.id) }, ...warmUps]
-      abort(running, 'an evaluation goes first')
-    },
+    yieldWarmUp: () => yieldWarmUp('an evaluation goes first'),
     drop(subject, why) {
       warmUps = warmUps.filter((w) => w.subject !== subject)
-      const job = wanted.get(subject)
-      if (job !== undefined) abort(job, why)
+      for (const job of [...wanted.values()]) if (job.subject === subject) abort(job, why)
       if (running?.subject === subject && !running.controller.signal.aborted) abort(running, why)
     },
     close() {

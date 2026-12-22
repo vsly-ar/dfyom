@@ -43,6 +43,15 @@ The canvas control switches the main view:
 - **3D**: the stock, the part and the toolpaths in space. The selected operation's surfaces are marked; pointing at a row previews its surfaces.
 - **Split**: two views side by side.
 
+## The part in the 3D view
+
+**Finished** and **In process** beside the canvas views choose the part the 3D view draws:
+
+- **In process** follows the selection. An operation: the part once it is cut, with everything before it cut too, earlier setups included. A setup: the part once all its operations are cut. Faces still raw have the stock's colour. Operations marked cut are always cut. With nothing selected it is the finished part.
+- **Finished** always draws the finished part. A surface that a later operation cuts away is only there in process.
+
+Both draw the part as designed; what the toolpaths really leave is in the [[plan-simulation|simulation]]. Click a surface to select the operation that cuts it.
+
 ## Toolpaths
 
 Toolpaths are generated in the background from the plan's inputs and kept until an input changes. An operation with an error is skipped and gets no toolpath until fixed; the others still generate, so you can preview and simulate them. Each setup's export waits only for its own errors. A toolpath whose inputs changed is shown as last generated and marked outdated until it is generated again. The Toolpaths group chooses what the views show. Once every toolpath is up to date it shows the **plan time**: the whole plan, every setup, without tool changes (the split per setup under its (i)).

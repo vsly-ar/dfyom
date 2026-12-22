@@ -388,8 +388,6 @@ export interface PlanState {
    * docs/modes/cut-state.md#what-a-cut-operation-means-in-its-plan).
    */
   readonly showCutToolpaths: boolean
-  /** DF135 C5: the in-process stock is drawn (on by default, cut-state.md#in-process-stock-display-c5). */
-  readonly showInProcessStock: boolean
   /**
    * DF78 S22: the setup whose alignment points are being picked in the viewport (its valid
    * sources are drawn as targets); undefined: not picking.
@@ -472,8 +470,6 @@ export interface PlanState {
   chooseInstance(choice: InstanceChoice | undefined): void
   /** DF135: "Show cut toolpaths". */
   setShowCutToolpaths(show: boolean): void
-  /** DF135 C5: "Show in-process stock". */
-  setShowInProcessStock(show: boolean): void
   /** Starts (a setup id) or ends (undefined) picking alignment points in the viewport. */
   pickAlignment(setupId: string | undefined): void
   /** DF198 BH3: previews a picked placement in the Plan view; undefined ends the preview. */
@@ -601,7 +597,6 @@ export function createPlanStore(bridge: Pick<PreloadApi, 'call' | 'files'>): Pla
     operationHover: undefined,
     instanceChosen: undefined,
     showCutToolpaths: false,
-    showInProcessStock: true,
     pickingAlignment: undefined,
     placementPreview: undefined,
     bedPicks: {},
@@ -634,7 +629,6 @@ export function createPlanStore(bridge: Pick<PreloadApi, 'call' | 'files'>): Pla
           : { passChoice: { ...s.passChoice, [planOperationId]: passId } },
       ),
     setShowCutToolpaths: (showCutToolpaths) => set({ showCutToolpaths }),
-    setShowInProcessStock: (showInProcessStock) => set({ showInProcessStock }),
     focusAlignmentPoint: (alignmentPoint) => {
       if (get().alignmentPoint !== alignmentPoint) set({ alignmentPoint })
     },

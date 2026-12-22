@@ -27,7 +27,9 @@ import {
 } from '../../core/commands/context'
 import { createDispatcher, type Dispatcher } from '../../core/commands/dispatcher'
 import type { WorkerPort } from '../../core/commands/jobs'
+import type { StepOptions } from '../../core/design/part-at-step'
 import type { Region2dPort } from '../../core/geometry/2d/port'
+import type { PartAtStep } from '../../core/geometry/evaluate'
 import type { PermissionPolicy } from '../../core/commands/permission'
 import {
   createAppScopeRegistry,
@@ -215,6 +217,16 @@ export interface AppHost extends SessionHost, HostPort {
     key: string,
     planId: string,
   ): { readonly partId: string; readonly state: PartEvaluationState } | undefined
+  /**
+   * The plan's part with only `operationIds` cut (docs/architecture/workers.md#parts-at-a-step);
+   * undefined: no such project.
+   */
+  planAtStep(
+    key: string,
+    planId: string,
+    operationIds: readonly string[],
+    opts: StepOptions,
+  ): AsyncAppResult<PartAtStep> | undefined
   /** A plan's part evaluation may have changed (`planEvaluation` reads it). Returns the unsubscribe. */
   onPlanEvaluation(key: string, listener: (planId: string) => void): () => void
   /**
@@ -750,6 +762,17 @@ class Host implements AppHost {
     const doc = rt?.dispatcher.doc
     if (rt === undefined || doc === undefined || !Object.hasOwn(doc.plans, planId)) return undefined
     return { partId: doc.plans[planId]!.design.partId, state: rt.scheduler.planState(doc, planId) }
+  }
+
+  planAtStep(
+    key: string,
+    planId: string,
+    operationIds: readonly string[],
+    opts: StepOptions,
+  ): AsyncAppResult<PartAtStep> | undefined {
+    return this.runtimes
+      .get(key)
+      ?.scheduler.partAtStep({ kind: 'plan', id: planId }, operationIds, opts)
   }
 
   onPlanEvaluation(key: string, listener: (planId: string) => void): () => void {

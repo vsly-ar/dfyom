@@ -1,8 +1,10 @@
 // The walls around a chamfer, read from the cuts before it (hardening DF679).
 // Spec: docs/modes/hole-slots-and-round-corners.md#the-walls-around-a-chamfer-df679
 import { describe, expect, it } from 'vitest'
-import { chamferWalls } from './chamfer-walls'
+import { chamferWalls, type SlotOf } from './chamfer-walls'
+import { nodeRegion2d } from './2d/testing/node-wasm'
 import type { OperationGeometry, OperationPlane, Shape } from './model'
+import { profileLoops } from './outline'
 
 type Chamfer = Extract<OperationGeometry, { kind: 'chamfer' }>
 const stock = { length: 100, width: 60, thickness: 20 }
@@ -280,5 +282,85 @@ describe('an edge that is not one level closed loop', () => {
     const outer = run(groove(ring), [around])
     // from its outer wall (17 to 63) to the pocket's, 4 more each way; the island is taken down
     expect(outer).toEqual([{ clearance: near(4), height: 0.2 }])
+  })
+})
+
+describe('the slots of profiles (DF1128)', () => {
+  const port = nodeRegion2d()
+  const slots: SlotOf = (o) => {
+    const { region } = profileLoops(o)
+    const grown = port.offset(region, o.side === 'outside' ? -o.slotWidth : o.slotWidth).unwrap()
+    return o.side === 'outside'
+      ? port.difference(grown, region).unwrap()
+      : port.difference(region, grown).unwrap()
+  }
+  const profile = (id: string, shape: Shape, over: object = {}): OperationGeometry =>
+    ({
+      kind: 'profile',
+      id,
+      shape,
+      side: 'outside',
+      slotWidth: 6,
+      tabs: { count: 0, width: 4, thickness: 2 },
+      ...over,
+    }) as OperationGeometry
+  const part = rect([50, 30], 40, 20)
+  const edge = loop(part, 'outside')
+  // faced 4 deep up to 1 mm beyond the part
+  const faced = pocket('face', rect([50, 30], 42, 22), 4)
+  const run = (over: object = {}, cut?: (id: string) => boolean, op: Chamfer = edge) =>
+    chamferWalls(op, [faced, profile('edge', part, over)], stock, cut, slots).edge
+
+  it("the edge's own slot takes the wall beside it, up to its far side", () => {
+    expect(run()).toEqual([{ clearance: near(6), height: 4, across: true }])
+  })
+
+  it('a slot that the plan does not cut before the chamfer takes nothing', () => {
+    const strip = [{ clearance: near(1), height: 4, across: true }]
+    expect(run({}, (id) => id !== 'edge')).toEqual(strip)
+    expect(run({ roughing: true })).toEqual(strip)
+    expect(chamferWalls(edge, [faced, profile('edge', part)], stock).edge).toEqual(strip)
+    expect(
+      chamferWalls(edge, [faced, profile('edge', part)], stock, undefined, () => undefined).edge,
+    ).toEqual(strip)
+  })
+
+  it('a blind slot, a skin and tabs: air only down to where all of the slot is cut', () => {
+    const at = (over: object) => run(over).map((w) => [w.clearance, w.height])
+    expect(at({ depth: 5 })).toEqual([[near(6), 4]])
+    // 2 mm of the strip are left above the edge
+    expect(at({ depth: 2 })).toEqual([
+      [near(1), 2],
+      [near(6), 4],
+    ])
+    expect(at({ tabs: { count: 4, width: 4, thickness: 2 } })).toEqual([[near(6), 4]])
+    expect(at({ tabs: { count: 4, width: 4, thickness: 18 } })).toEqual([
+      [near(1), 2],
+      [near(6), 4],
+    ])
+    expect(at({ tabs: { count: 0, positions: [3], width: 4, thickness: 18 } })).toEqual([
+      [near(1), 2],
+      [near(6), 4],
+    ])
+  })
+
+  it("another profile's slot counts like the edge's own, on the same face only", () => {
+    // a pocket's rim 1 mm inside the part: the strip beyond the faced region is 2 mm from it
+    const rim = loop(rect([50, 30], 38, 18), 'inside')
+    const own = pocket('edge', rect([50, 30], 38, 18), 9)
+    const beside = (over: object = {}, cut?: (id: string) => boolean) =>
+      chamferWalls(rim, [faced, own, profile('p', part, over)], stock, cut, slots).edge
+    expect(beside()).toEqual([{ clearance: near(7), height: 4 }])
+    const strip = [{ clearance: near(2), height: 4 }]
+    expect(beside({}, (id) => id !== 'p')).toEqual(strip)
+    expect(beside({ direction: '-z' })).toEqual(strip)
+  })
+
+  it('an inside profile leaves its slug: its own slot never counts', () => {
+    const opening = loop(part, 'inside')
+    const own = profile('edge', part, { side: 'inside', slotWidth: 3 })
+    expect(chamferWalls(opening, [faced, own], stock, undefined, slots).edge).toEqual([
+      { clearance: near(1), height: 4 },
+    ])
   })
 })

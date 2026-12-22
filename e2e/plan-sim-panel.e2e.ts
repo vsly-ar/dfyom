@@ -2,7 +2,7 @@
 // built app, hidden like every window: the user's lid, a pocket roughed by its own Ø 8 flat end
 // mill and finished by a Ø 3. SV2: the tool change marked on the scrubber, PageDown/PageUp jump
 // between the marks, the Setup scope. SV3: the panel's Tool and Pass rows, a click seeks. SV4: a
-// Show switch hides the stock. SV5: Raw; the 3D view's Stock cut so far. With
+// Show switch hides the stock. SV5: Raw. With
 // DFYOM_REVIEW_DIR=<dir> each capture test writes one capture (1280 × 800); without it they are
 // skipped.
 // Doc: docs/plans/proposal-plan-simulation.md#implementation
@@ -206,9 +206,7 @@ test('SV3: the panel’s Tool and Pass rows, now and next; a click seeks @plan',
   expect(errors).toEqual([])
 })
 
-test('SV4, SV5: a Show switch hides the stock; Raw; the 3D view’s Stock cut so far @plan', async ({
-  dfyom,
-}) => {
+test('SV4, SV5: a Show switch hides the stock; Raw @plan', async ({ dfyom }) => {
   test.setTimeout(240_000)
   const page = await dfyom.app.firstWindow()
   const errors: string[] = []
@@ -228,39 +226,12 @@ test('SV4, SV5: a Show switch hides the stock; Raw; the 3D view’s Stock cut so
   await stock.getByRole('radio', { name: 'Raw' }).click()
   await expect(stock.getByRole('radio', { name: 'Raw' })).toBeChecked()
   await expect(bar).toHaveAttribute('data-status', 'ready', { timeout: 30_000 })
-  // the 3D view: its toggle lays the operation's stock as cut so far, no tool marker
+  // the 3D view keeps none of it (DF1125: it draws the part at the step)
   const canvas = page.getByRole('radiogroup', { name: 'Canvas view' })
   await canvas.getByRole('radio', { name: '3D' }).click()
   await expect(view).not.toContainText('Simulated stock shown as cut')
-  const toggle = page.getByRole('button', { name: 'Stock cut so far' })
-  await expect(toggle).toHaveAttribute('aria-pressed', 'false')
-  await toggle.click()
-  await expect(toggle).toHaveAttribute('aria-pressed', 'true')
-  await expect(view).toContainText('Simulated stock shown as cut', { timeout: 30_000 })
-  await expect(view).not.toHaveAttribute('data-tool-shape')
-  await toggle.click()
-  await expect(view).not.toContainText('Simulated stock shown as cut')
   expect(errors).toEqual([])
 })
-
-for (const theme of ['light', 'dark'] as const)
-  test(`SV5 capture: the 3D view with its Stock cut so far (${theme}) @plan`, async ({ dfyom }) => {
-    test.skip(!can.reviewDir.available, can.reviewDir.reason)
-    test.setTimeout(240_000)
-    const page = await dfyom.app.firstWindow()
-    await openSimulation(page, theme)
-    await page
-      .getByRole('radiogroup', { name: 'Canvas view' })
-      .getByRole('radio', { name: '3D' })
-      .click()
-    await page.getByRole('button', { name: 'Stock cut so far' }).click()
-    const view = page.getByRole('region', { name: '3D viewport' })
-    await expect(view).toContainText('Simulated stock shown as cut', { timeout: 30_000 })
-    await page.mouse.move(1, 1)
-    await page.waitForTimeout(1000)
-    if (SHOTS !== undefined)
-      await page.screenshot({ path: `${SHOTS}/after-3d-cut-so-far-${theme}.png` })
-  })
 
 for (const theme of ['light', 'dark'] as const)
   test(`SV3–SV5 capture: the Simulation view with its panel (${theme}) @plan`, async ({

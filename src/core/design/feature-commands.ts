@@ -201,6 +201,7 @@ export function placeFeature<F extends FeatureBase>(
     region2d: env.port,
     after: ops.slice(end),
     planes: part.planes,
+    features: loaded.features,
   })
   if (expanded.isErr()) return Err(expanded.unwrapErr().withContext(where))
   // owned shapes (patterns P1) take the place of the feature's previous ones before the checks

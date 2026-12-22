@@ -347,6 +347,7 @@ const DESIGN_EXEMPT: Readonly<Record<string, string>> = {
   'viewportMessages.restShaded': SR_SUMMARY,
   'viewportMessages.inProcessStock': SR_SUMMARY,
   'viewportMessages.simStock': SR_SUMMARY,
+  'viewportMessages.partStep': SR_SUMMARY,
   'viewportMessages.keys': SR_SUMMARY,
 }
 

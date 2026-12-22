@@ -199,7 +199,8 @@ test('QoL batch B: stock memory, Add from the last, Duplicate, Replace tool, App
   await expect(runs.first()).toContainText(chosen)
   // one undo step takes the whole run back
   const original = from.replace(/^Replace (.+) in .*$/, '$1')
-  await page.mouse.click(640, 400)
+  // empty space: a click on the part selects the surface's operation (DF1125)
+  await page.mouse.click(300, 740)
   await page.keyboard.press('ControlOrMeta+z')
   await expect(runs.first()).toContainText(original)
   await expect(runs).toHaveCount(1)

@@ -22,7 +22,7 @@ A panel on the canvas's left follows the time. **Tool** shows the tool cutting *
 
 The panel's **Stock** chooses the stock the scope starts from: **Cut so far** (every pass before it already cut, earlier setups and the operations marked cut included) or **Raw** (the blank, to see everything the scope removes). **Laying stock** shows while it is cut up to the start; **Side setups** when an earlier side setup's cut is only partly in it.
 
-In the 3D view, the **Stock cut so far** button beside the views draws the stock as it is when the selected operation starts, the same as the Simulation's cut so far, instead of the part and the in-process stock. The window keeps it.
+The 3D view shows [[plan-mode#the-part-in-the-3d-view|the part at the selected step]] instead, as designed rather than as the toolpaths leave it.
 
 ## Show
 

@@ -221,12 +221,12 @@ A per-dispatcher `EvaluationScheduler` (`src/core/design/evaluation.ts`, headles
 
 ### Parts at a step
 
-`partAtStep(subject, operationIds, { signal, warmUp })` of the scheduler gives a part's or a plan's part with only those operations cut ([geometry.md](geometry.md#part-at-a-step)), for the 3D views; its queue is `src/core/design/part-at-step.ts`, its task `geometry.partAtStep`. Not an agent capability, and no window asks for it yet (PS3).
+`partAtStep(subject, operationIds, { signal, viewer, warmUp })` of the scheduler gives a part's or a plan's part with only those operations cut ([geometry.md](geometry.md#part-at-a-step)), for the 3D views; its queue is `src/core/design/part-at-step.ts`, its task `geometry.partAtStep`. Not an agent capability: Plan's window asks for it over `evaluation.planAtStep` (`usePlanStep.ts`) once the plan's own evaluation is done, so after an edit it asks again with the next result, and draws the last picture meanwhile.
 
 - **Order:** a request waits until no normal evaluation is due and its own subject has settled, debounce included. One that already runs for another subject is not interrupted.
-- **Abort:** one request per subject. A newer step, an edit or removal of the subject, `signal` or closing the project answers `op.aborted`; after an edit the caller asks again. The same step asked for twice is one run.
+- **Abort:** one request per subject and `viewer` (the window), so two views at different steps are both answered, in turn, and never abort each other. A newer step of the same viewer, an edit or removal of the subject, `signal` or closing the project answers `op.aborted`; after an edit the caller asks again. The same step asked for twice is one run.
 - **Results** are kept by the hash of the operations cut, 16 over all subjects, least recently used out. All operations = the normal evaluation's result, without a run. A crash or timeout is retried once and never kept, as [above](#abort-on-a-newer-revision-and-stale-results).
-- **Warm-up:** the steps in `warmUp` (the next and the previous one) are made when nothing else is wanted. A normal evaluation stops a running warm-up, which is made again afterwards.
+- **Warm-up:** the steps in `warmUp` (the next and the previous one) are made when nothing else is wanted. A normal evaluation, or a step asked for, stops a running warm-up, which is made again afterwards.
 
 ## Plan operation to generator input
 

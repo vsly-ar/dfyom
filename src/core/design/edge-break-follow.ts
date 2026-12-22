@@ -9,9 +9,7 @@
  */
 import { Ok, type AppResult } from '../../shared/result'
 import { deepEqual } from '../library/snapshot'
-import type { Clones } from './clones/clones'
-import { copySideFlips } from './clones/copies'
-import { expandEdgeBreak, type CopyContext, type EdgeBreak } from './edge-break'
+import { copyContextOf, expandEdgeBreak, type EdgeBreak } from './edge-break'
 import { featureBlock, materialize, type LoadedFeature } from './feature'
 import { operationToDTO, type Operation } from './operation'
 import type { ShapeDTO } from './shape.dto'
@@ -38,10 +36,7 @@ export function followEdgeBreaks(
     .map((lf) => ({ lf, at: featureBlock(ops, lf.feature.id).start }))
     .sort((a, b) => a.at - b.at)
   // EB5: a mirrored copy's groove keeps the other wall (as clones.ts turns a one-sided chamfer)
-  const clones = features
-    .filter((lf) => lf.spec.kind === 'clones')
-    .map((lf) => lf.feature as Clones)
-  const copies: CopyContext = { sideFlipped: copySideFlips(clones, ops, shapes) }
+  const copies = copyContextOf(features, ops, shapes)
   for (const { lf } of order) {
     const e = lf.feature as EdgeBreak
     const { start, end } = featureBlock(next, e.id)

@@ -97,8 +97,8 @@ export interface EvaluationScheduler extends EvaluationService {
   onPlanChange(listener: (planId: string) => void): () => void
   /**
    * The subject's current part with only `operationIds` cut (docs/architecture/workers.md#parts-at-a-step):
-   * after the normal evaluations, from results kept by hash. A newer request for the same
-   * subject, an edit of it or `signal` → `op.aborted`.
+   * after the normal evaluations, from results kept by hash. A newer request of the same
+   * viewer for the subject, an edit of it or `signal` → `op.aborted`.
    */
   partAtStep(
     subject: EvaluationSubject,

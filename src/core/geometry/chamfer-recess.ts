@@ -77,19 +77,19 @@ export interface ChamferRecess extends RecessWall {
   readonly room?: number
   /** The hole's depth below the chamfer's face; absent = through. */
   readonly bore?: number
-  /** DF714: of a fillet whose edge lies on a sloped face: the face and the round beside it. */
+  /** DF714, DF1129: of an edge break whose edge lies on a sloped face: the part beside it. */
   readonly slope?: readonly FilletRay[]
 }
 
 /**
- * DF714: the finished part along one line from a fillet's edge straight into the material, as far as
+ * DF714: the finished part along one line from an edge break's edge straight into the material, as far as
  * one face goes (`fillet-rays.ts`; mm, the chamfer's face frame).
  */
 export interface FilletRay {
   /** The place on the edge, and the way into the material (unit). */
   readonly at: Vec2
   readonly into: Vec2
-  /** The height of the round's top at `at`, and how much of it a ramp there makes. */
+  /** The height of the round's or bevel's top at `at`, and how much of it a ramp there makes. */
   readonly edge: number
   readonly up: number
   /** How far into the air `at` is the edge's nearest point: an axis farther out stands elsewhere. */
