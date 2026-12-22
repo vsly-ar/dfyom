@@ -142,6 +142,23 @@ describe('the skin left after an earlier setup (DF964)', () => {
     expect((await cut(s, true)).pieces).toBe(2)
   })
 
+  it('a deep pocket under the slot: the plan says how thick the skin gets (DF1214)', async () => {
+    const said = async (o: Options) => (await sheet(o)).findings('plan.skinThick')
+    for (const extra of [{}, { skin: { thickness: '0.3 mm', pass: false } }]) {
+      const s = await sheet({ pocket: { length: 86, depth: '3 mm' }, extra })
+      const w = s.findings('plan.skinThick')
+      expect(w).toMatchObject([{ severity: 'warning', params: { thickness: SKIN } }])
+      // the number is the skin the program really leaves
+      expect(w[0]!.params['height']).toBeCloseTo(skinOf(await cut(s)).most, 6)
+    }
+    // up to 1 mm nothing, nor for a pocket away from the slot, or with tabs
+    expect(await said({ pocket: { length: 86, depth: '0.7 mm' } })).toEqual([])
+    expect(await said({ pocket: { length: 86, depth: '0.71 mm' } })).toHaveLength(1)
+    expect(await said({ pocket: { length: 60, depth: '3 mm' } })).toEqual([])
+    const tabs = { skin: null, tabs: { count: '4', width: '6 mm', thickness: '1.2 mm' } }
+    expect(await said({ pocket: { length: 86, depth: '3 mm' }, extra: tabs })).toEqual([])
+  })
+
   it('freed by hand (no skin pass): the same skin', async () => {
     const extra = { skin: { thickness: '0.3 mm', pass: false } }
     const k = skinOf(await cut(await sheet({ frame: true, face: '0.5 mm', extra })))

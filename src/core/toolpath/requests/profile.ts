@@ -7,6 +7,7 @@ import { Err, Ok, type AppResult } from '../../../shared/result'
 import type { Region } from '../../geometry/2d/model'
 import {
   isAnalyticOperation,
+  partLift,
   tabHeight,
   tabHeightAt,
   type OperationGeometry,
@@ -74,14 +75,17 @@ export function regionProfileOperation(
       // above the slot's bottom (DF953: counted from the part's, which may lie higher)
       thickness: tabHeight(op),
       ...(heights === undefined ? {} : { heights }),
+      // DF1213: only where another setup cut the part's bottom up (inputs unchanged otherwise)
+      ...(positions.length > 0 && partLift(op.tabs) > 0 ? { lift: partLift(op.tabs) } : {}),
     },
   }
 }
 
-const withoutHeights = <T extends { readonly heights?: unknown }>({
+const withoutHeights = <T extends { readonly heights?: unknown; readonly lift?: unknown }>({
   heights: _,
+  lift: _lift,
   ...rest
-}: T): Omit<T, 'heights'> => rest
+}: T): Omit<T, 'heights' | 'lift'> => rest
 
 /**
  * AC7b (ACQ13): an adaptive through outside roughing profile's slot widened into the offcut

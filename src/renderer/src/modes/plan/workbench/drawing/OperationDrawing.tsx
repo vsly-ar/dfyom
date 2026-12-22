@@ -89,6 +89,7 @@ import {
   ruleOffsets,
   sectionBox,
   unionBox,
+  wallMoves,
   type Box2,
   type Dimension,
   type DrawSegment,
@@ -905,7 +906,7 @@ function sheetModel({
       : passDimensions({
           passId,
           type: passType,
-          moves: shown,
+          moves: passType === 'walls' ? wallMoves(shownTp) : shown,
           operation,
           cutting,
           radius,

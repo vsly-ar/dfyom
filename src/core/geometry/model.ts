@@ -384,6 +384,13 @@ export const tabHeightAt = (
   i: number,
 ): number => op.tabs.thickness + (op.tabs.lifts?.[i] ?? op.tabs.lift ?? 0)
 
+/**
+ * DF1213: how far the part's bottom lies above the level its slot is cut to (mm), as its tabs tell:
+ * the least of their lifts, so a pocket under one of them does not count for the whole part.
+ */
+export const partLift = (tabs: Pick<ProfileTabs, 'lift' | 'lifts'>): number =>
+  tabs.lifts === undefined || tabs.lifts.length === 0 ? (tabs.lift ?? 0) : Math.min(...tabs.lifts)
+
 /** The onion skin of a through profile (mm). docs/modes/onion-skin.md#model */
 export interface ProfileSkin {
   readonly thickness: number
@@ -930,6 +937,8 @@ export const DFM_WARNING_CODES = [
   'dfm.tabsNone',
   'dfm.tabsUnused',
   'dfm.tabsThin',
+  // one tab alone holds the part (DF1213): docs/modes/design.md#profile-with-tabs
+  'dfm.tabsOne',
   // material removed by earlier setups (DF50): docs/modes/plan-v0.2.md#material-removed-by-earlier-setups
   'dfm.tabsThick',
   // tabs over half the material (DF90): docs/modes/design.md#profile-with-tabs

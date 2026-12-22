@@ -192,6 +192,12 @@ export function ofPassType(type: string, others = false): (p: Pass) => boolean {
 export const movesOfPass = (toolpath: Toolpath, type: string | undefined): PassMoves =>
   passMoves(toolpath, type === undefined ? () => true : ofPassType(type))
 
+/** What a walls pass's dimensions measure: its laps, not the levels it cuts through (DF1213). */
+export function wallMoves(toolpath: Toolpath): PassMoves {
+  const walls = ofPassType('walls')
+  return passMoves(toolpath, (p) => walls(p) && p.kind !== 'through')
+}
+
 const isCutting = (s: DrawSegment): boolean => s.group === 'cut'
 const level = (s: DrawSegment): boolean => isCutting(s) && Math.abs(s.a[2] - s.b[2]) < EPS
 
@@ -355,7 +361,10 @@ export interface Dimension {
 export interface DimensionInput {
   readonly passId: string
   readonly type: PassType
-  /** The shown pass's moves (a roughing pass: its machining operation's toolpath). */
+  /**
+   * The shown pass's moves (a roughing pass: its machining operation's toolpath); a walls pass's
+   * without its through levels (`wallMoves`).
+   */
   readonly moves: PassMoves
   /** Every pass of the operation (for a finishing pass's cut wall, a floor's clearing level). */
   readonly operation: PassMoves
@@ -560,6 +569,7 @@ export function passDimensions(input: DimensionInput): Dimension[] {
       edit,
     }
   }
+  const opBottom = cutLevels(input.operation).at(-1) ?? lowest
   const depth = () => (lowest === undefined ? undefined : zDim(k('depth'), 'depth', x, 0, lowest))
   switch (type) {
     case 'rough': {
@@ -623,7 +633,8 @@ export function passDimensions(input: DimensionInput): Dimension[] {
       break
     case 'profile':
       out.push(stepdown(FEED('stepdown')))
-      out.push(depth())
+      // to the operation's bottom: the walls pass may cut the last level (DF1213)
+      if (opBottom !== undefined) out.push(zDim(k('depth'), 'depth', x, 0, opBottom))
       break
     case 'drill': {
       const d = moves.drills[0]

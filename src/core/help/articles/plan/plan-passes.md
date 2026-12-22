@@ -12,20 +12,20 @@ The Passes tab lists the selected operation's passes in machining order. Each ro
 
 ## Pass types
 
-| Pass                                   | What it cuts                                                                                       |
-| -------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| Roughing                               | Most of the material with a larger tool, leaving stock for the operation's own tool: [[roughing]]. |
-| Clearing                               | The area of a pocket level by level; called **Facing** in a facing operation.                      |
-| Walls                                  | The finishing ring along the walls, removing the [[finishing-allowance\|finishing allowance]].     |
-| Floor                                  | A last pass over the floor.                                                                        |
-| Profile                                | The cut along an outline.                                                                          |
-| Skin pass                              | The [[onion-skin\|onion skins]] that hold the parts, always last in the setup.                     |
-| Drilling                               | The holes.                                                                                         |
-| Chamfer                                | The bevel along an edge or round a hole.                                                           |
-| Engraving                              | A groove along a line.                                                                             |
-| Witness mark                           | A small V-bit mark for alignment: [[alignment-aids]].                                              |
-| Laser line, Laser fill                 | Nothing: the laser draws a line or fills an area: [[laser-passes]].                                |
-| Texture, Decorative raster, Crosshatch | A pattern in a floor or a faced surface, with its own tool: [[decorative-finishes]].               |
+| Pass                                   | What it cuts                                                                                                                                                            |
+| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Roughing                               | Most of the material with a larger tool, leaving stock for the operation's own tool: [[roughing]].                                                                      |
+| Clearing                               | The area of a pocket level by level; called **Facing** in a facing operation.                                                                                           |
+| Walls                                  | The finishing ring along the walls, removing the [[finishing-allowance\|finishing allowance]]; for a profile through the stock also its last level, which cuts it free. |
+| Floor                                  | A last pass over the floor.                                                                                                                                             |
+| Profile                                | The cut along an outline.                                                                                                                                               |
+| Skin pass                              | The [[onion-skin\|onion skins]] that hold the parts, always last in the setup.                                                                                          |
+| Drilling                               | The holes.                                                                                                                                                              |
+| Chamfer                                | The bevel along an edge or round a hole.                                                                                                                                |
+| Engraving                              | A groove along a line.                                                                                                                                                  |
+| Witness mark                           | A small V-bit mark for alignment: [[alignment-aids]].                                                                                                                   |
+| Laser line, Laser fill                 | Nothing: the laser draws a line or fills an area: [[laser-passes]].                                                                                                     |
+| Texture, Decorative raster, Crosshatch | A pattern in a floor or a faced surface, with its own tool: [[decorative-finishes]].                                                                                    |
 
 Each pass type has its own [[pass-strategy|strategy]] fields.
 

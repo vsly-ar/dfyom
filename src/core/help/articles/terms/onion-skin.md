@@ -14,6 +14,8 @@ An Outside or Inside [[profile]] cut through the stock has **Hold with** in its 
 
 **Skin thickness** is measured up from the bottom of the slot. 0.3 mm (0.012″) suits flat sheet on a faced [[spoilboard]]. Where the stock or the spoilboard is uneven the tool can break through a thinner skin: surface the spoilboard first, or leave 0.5 mm. Above 1 mm a skin is hard to cut by hand.
 
+The skin has one height all round. Where another setup cuts a deep pocket under the slot, it is measured from that pocket's floor and is much thicker everywhere else: **Onion skin much thicker than set**. Use [[tabs]] there.
+
 ## Skin pass
 
 With **Skin pass** on, the plan gets one more pass, always the last of the setup. It cuts the skins through, the smallest part first, an opening before the part around it, and lifts to the clearance height between parts. It uses the profile's tool unless you give the pass its own, such as a down-cut bit for a clean bottom edge. In the plan's [[plan-passes|Passes]] it can be switched off, but not removed or moved.

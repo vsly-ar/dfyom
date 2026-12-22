@@ -43,6 +43,7 @@ export const PLAN_WARNING_CODES = [
   'plan.skinLoose',
   'plan.skinByHand',
   'plan.skinGone',
+  'plan.skinThick',
   'plan.tabsGone',
   // RE4: docs/modes/edge-chamfers.md#chamfers-a-plan-does-not-cut
   'plan.edgeBreak',

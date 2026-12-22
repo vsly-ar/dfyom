@@ -7,14 +7,17 @@
 import { withToolSlot } from '../geometry/line-profile'
 import { toGeometryInput } from '../design/geometry-input'
 import type { Region2dPort } from '../geometry/2d/port'
+import { SKIN_BY_HAND_MAX } from '../geometry/dfm'
 import { localStock } from '../geometry/face'
+import { EPSILON, skinHeight } from '../geometry/model'
 import { planeLocal } from '../geometry/plane'
 import { slotCovers, tabGaps } from '../geometry/tab-gaps'
+import type { UnitSystem } from '../project/document'
 import { toolpathTool } from '../toolpath/inputs'
 import type { PlanWarning } from './checks'
 import { evaluateOperation } from './evaluate'
 import type { LoadedPlan } from './plan'
-import { planSkinsGone, planTabsGone } from './through'
+import { planSkinsGone, planTabLifts, planTabsGone } from './through'
 import { holdsOnSurface } from './workholding/items'
 
 /**
@@ -42,6 +45,45 @@ export function skinGoneFindings(plan: LoadedPlan, port?: Region2dPort): PlanWar
             `${id}: another setup leaves ${left === 0 ? 'nothing' : `only ${mm(left)}`} at the slot, ` +
             `no room for the ${mm(thickness)} skin: the part comes loose there`,
           params: { operation: id, left, thickness },
+        },
+      ]
+    }),
+  )
+}
+
+/**
+ * `plan.skinThick` (DF1214, warning): a skin measured from a deep cut of another setup is far
+ * thicker than set wherever the bottom is lower, so the slot is hardly cut. Above what a hand can
+ * free (`SKIN_BY_HAND_MAX`), with a skin pass or without.
+ * Doc: docs/modes/onion-skin.md#checks-and-findings
+ */
+export function skinThickFindings(
+  plan: LoadedPlan,
+  units: UnitSystem,
+  port?: Region2dPort,
+): PlanWarning[] {
+  const lifts = planTabLifts(plan, port)
+  if (lifts.size === 0) return []
+  const most = SKIN_BY_HAND_MAX[units === 'inch' ? 'inch' : 'metric']
+  const mm = (v: number) => `${Math.round(v * 1000) / 1000} mm`
+  return plan.operations.flatMap((op) =>
+    op.designOperationIds.flatMap((id): PlanWarning[] => {
+      const lift = lifts.get(id)?.lift ?? 0
+      const d = plan.part.operations.find((o) => o.id === id)
+      if (d?.kind !== 'profile' || d.skin === undefined) return []
+      const thickness = d.skin.thickness.canonical
+      const height = skinHeight({ thickness, lift })
+      if (lift <= EPSILON || height <= most + EPSILON) return []
+      return [
+        {
+          code: 'plan.skinThick',
+          severity: 'warning',
+          planOperationId: op.id,
+          rule: 'skinThick',
+          message:
+            `${id}: the skin is up to ${mm(height)} thick, not ${mm(thickness)}: another setup cuts ` +
+            `the bottom ${mm(lift)} up at the slot, and the skin has one height: hold it with tabs`,
+          params: { operation: id, height, thickness, lift },
         },
       ]
     }),

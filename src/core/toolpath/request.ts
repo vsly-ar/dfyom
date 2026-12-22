@@ -513,7 +513,7 @@ type MillingInput = GeneratorInput<unknown, unknown> & { readonly operation: obj
 /**
  * DF165: the toolpath's cutting moves fed by their measured engagement, when the request's
  * inputs carry a rating (`CuttingParams.engagementFeed`). Each input's passes (in order, as the
- * joins put them) take its rating: rough and floor passes `rated`, a profile's finishing passes
+ * joins put them) take its rating: rough, through and floor passes `rated`, a profile's finishing passes
  * `finishRated` (a pocket's walls are DF241's). The stats are recomputed.
  * Doc: docs/architecture/feeds-speeds.md#feed-by-engagement-hardening-df165
  */
@@ -534,7 +534,7 @@ function byEngagement(request: SingleRequest, tp: Toolpath, facts: StockFacts): 
         ? profile
           ? rating.finishRated
           : undefined
-        : p.kind === 'rough' || p.kind === 'floor'
+        : p.kind === 'rough' || p.kind === 'through' || p.kind === 'floor'
           ? rating.rated
           : undefined
     return rated === undefined ? undefined : { rated }

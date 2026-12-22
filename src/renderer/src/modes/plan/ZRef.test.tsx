@@ -188,11 +188,14 @@ describe('Z reference in the operation inspector (DF69)', () => {
         { planId: t.planId, planOperationId: drill.id, zRef: { at: ['25', `${y0} mm`] } },
       ]),
     )
+    // DF1215: no Apply appears, so the field says when the choice counts
+    expect(within(t.inspector()).getByText('Used at export')).toBeInTheDocument()
     // a moved spot offers the default back
     const reset = await within(t.inspector()).findByRole('button', { name: 'Use default spot' })
     expect(within(t.inspector()).getByText('Moved by you')).toBeInTheDocument()
     await t.user.click(reset)
     await waitFor(() => expect(t.top().operations[1]!.zRef).toBeUndefined())
+    expect(within(t.inspector()).queryByText('Used at export')).toBeNull()
   })
 
   it('shows nothing for an operation inside a run', async () => {

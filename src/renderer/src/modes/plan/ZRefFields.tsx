@@ -69,6 +69,10 @@ export function ZRefFields({
     ...(refusal === undefined
       ? []
       : [{ id: 'refused', severity: 'error' as const, text: refusal }]),
+    // DF1215: a choice makes no toolpath stale, so no Apply appears: it is in the next export
+    ...(stored === undefined
+      ? []
+      : [{ id: 'zRef.export', severity: 'note' as const, text: m.zAtExport }]),
   ]
   const moved: FieldMessage[] =
     stored?.at === undefined

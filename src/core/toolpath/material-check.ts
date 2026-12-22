@@ -493,7 +493,9 @@ export function materialCheck(
     let at: Vec3 | undefined
     const finishing = new Set(
       op.measure === true
-        ? op.toolpath.passes.filter((p) => p.kind !== 'rough').flatMap((p) => p.moves)
+        ? op.toolpath.passes
+            .filter((p) => p.kind !== 'rough' && p.kind !== 'through')
+            .flatMap((p) => p.moves)
         : [],
     )
     for (const m of moves) {

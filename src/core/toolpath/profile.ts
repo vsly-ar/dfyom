@@ -1,11 +1,12 @@
 /**
  * Profile with tabs: through cut along a closed shape, slot passes from the part side away from
- * it, ramp or plunge entry, lifts over the tabs, optional finishing pass.
+ * it, ramp or plunge entry, lifts over the tabs, optional finishing pass before the cut through.
  * Doc: docs/modes/plan-v0.1.md#profile-with-tabs and #toolpath-generators-task-210
  */
 import { contourParam, offsetContour, perimeter } from '../geometry/contour'
 import {
   EPSILON,
+  partLift,
   tabHeight,
   tabHeightAt,
   type AnalyticContour as Contour,
@@ -16,7 +17,15 @@ import { slotCoversOpening } from '../geometry/operations'
 import { analyticTabCentres } from '../geometry/tab-hold'
 import { Err, Ok, type AppResult } from '../../shared/result'
 import { noSteps, type Steps } from '../workers/steps'
-import { commonIssues, cutLevels, cutTop, passSteps, springLevels, toolpath } from './common'
+import {
+  commonIssues,
+  cutLevels,
+  cutTop,
+  holdLevels,
+  passSteps,
+  springLevels,
+  toolpath,
+} from './common'
 import { rowPositions } from './facing'
 import type { FeedRole, ProfileInput, Toolpath } from './model'
 import {
@@ -52,8 +61,16 @@ import { ringCornerRadius } from './corner-rounding'
 import { ringClosest, ringFrom, ringStart } from './region-rings'
 import { bandsTop, diskHitsBands, liftOverTabs, tabBands } from './tabs'
 
-/** `steps.step()` before every level and before the finishing pass. */
-export function generateProfile(input: ProfileInput, steps: Steps = noSteps): AppResult<Toolpath> {
+/**
+ * `steps.step()` before every level and before the finishing pass. `blind`: the cut ends inside the
+ * material although its input is a through one (the calibration boss): nothing comes loose, so the
+ * walls stay the last cut (DF1213).
+ */
+export function generateProfile(
+  input: ProfileInput,
+  steps: Steps = noSteps,
+  blind = false,
+): AppResult<Toolpath> {
   const { tool, cutting, heights, stock, operation: op, strategy: st } = input
   const shape = op.shape.contour
   const c = op.shape.center
@@ -160,26 +177,31 @@ export function generateProfile(input: ProfileInput, steps: Steps = noSteps): Ap
   const cw = outside === (st.direction === 'climb')
   // DF220 A1: an inside rectangle's rough passes rounded inwards (away from the part), as the
   // pocket's rings; never the slug's ring (already round) nor the wall ring itself
-  const corners = outside
-    ? new Map<number, number>()
-    : roughCorners(
-        shape,
-        distances,
-        first,
-        first - R > EPSILON ? first - R : undefined,
-        ringCornerRadius(st.cornerRadius, tool.diameter),
-        R,
-      )
+  const cornersOf = (ds: readonly number[], wall: number) =>
+    outside
+      ? new Map<number, number>()
+      : roughCorners(
+          shape,
+          ds,
+          wall,
+          wall - R > EPSILON ? wall - R : undefined,
+          ringCornerRadius(st.cornerRadius, tool.diameter),
+          R,
+        )
+  const roughRounded = cornersOf(distances, first)
   /** The pass at `d` as a contour, its corners rounded (DF220 A1). */
-  const ringShape = (d: number): Contour | undefined => {
+  const ringShape = (
+    d: number,
+    corners: ReadonlyMap<number, number> = roughRounded,
+  ): Contour | undefined => {
     const rc0 = ringContour(d)
     const slugRing = !outside && !covers && Math.abs(d - far) <= EPSILON && sw - R > R + EPSILON
     return rc0?.kind === 'rectangle' && !slugRing && corners.has(d)
       ? { ...rc0, cornerRadius: corners.get(d)! }
       : rc0
   }
-  const ring = (d: number, s: number, dir = cw): Seg[] => {
-    const rc = ringShape(d)
+  const ring = (d: number, s: number, dir = cw, corners?: ReadonlyMap<number, number>): Seg[] => {
+    const rc = ringShape(d, corners)
     return rc === undefined ? [] : ringSegs(shape, rc, c, s, dir)
   }
   // PW13: the walls pass's own direction (absent: the cut's)
@@ -235,66 +257,106 @@ export function generateProfile(input: ProfileInput, steps: Steps = noSteps): Ap
   }
 
   const finishing = first - R > EPSILON
+  // DF1213: the walls are finished while a floor holds the part, then the cut goes through at final
+  // size (docs/modes/plan-v0.1.md#walls-before-the-cut-through-df1213); a slot that covers the
+  // opening leaves no piece to come loose
+  const hold =
+    finishing && !covers && !blind
+      ? holdLevels(0, bottom, cutting.stepdown, -T + partLift(op.tabs), input.material)
+      : undefined
   // over the material earlier cuts left (DF61): no passes wholly in air
-  const zs = cutLevels(0, bottom, cutting.stepdown, input.material)
+  const zs = hold?.rough ?? cutLevels(0, bottom, cutting.stepdown, input.material)
   // DF76: finishing levels of `finishStepdown` (absent: one level at full depth)
   const finishZ = finishing
     ? springLevels(
-        cutLevels(0, bottom, st.finishStepdown ?? Infinity, input.material),
+        cutLevels(0, hold?.floor ?? bottom, st.finishStepdown ?? Infinity, input.material),
         st.springPass,
       )
     : []
-  const pass = passSteps(steps, zs.length + finishZ.length)
-  let previous = cutTop(0, bottom, input.material)
-  // DF699 stay-down between levels (docs/modes/cleared-moves.md#profile-levels-stay-down-df699):
-  // the band of tool centres the rings cut at every level
-  const oneRing = distances.length === 1
-  const nearShape = ringShape(distances.at(-1)!)
-  const swept =
-    nearShape === undefined
-      ? () => false
-      : inBand(c, nearShape, covers ? undefined : ringShape(distances[0]!))
+  const throughZ = hold?.through ?? []
+  const pass = passSteps(steps, zs.length + finishZ.length + throughZ.length)
+  /** One level's rings, in cutting order. */
+  interface Rings {
+    readonly kind: 'rough' | 'through'
+    readonly distances: readonly number[]
+    readonly corners: ReadonlyMap<number, number>
+    readonly dir: boolean
+    /** The tool centres they cut (DF699). */
+    readonly swept: (p: Vec2) => boolean
+  }
+  const ringsOf = (
+    kind: Rings['kind'],
+    ds: readonly number[],
+    corners: ReadonlyMap<number, number>,
+    dir: boolean,
+  ): Rings => {
+    const near = ringShape(Math.min(...ds), corners)
+    return {
+      kind,
+      distances: ds,
+      corners,
+      dir,
+      swept:
+        near === undefined
+          ? () => false
+          : inBand(c, near, covers ? undefined : ringShape(Math.max(...ds), corners)),
+    }
+  }
+  const rough = ringsOf('rough', distances, roughRounded, cw)
+  // DF1213: the wall ring is one of them. An outside profile's part comes loose with it, so it goes
+  // first and the rest runs away from the part; an inside profile's slug with the ring beside it
+  const fromWall = rowPositions(R, far, spacing)
+  const order = outside ? fromWall : [...fromWall].reverse()
+  const through = ringsOf('through', order, cornersOf(order, R), fcw)
   /**
    * DF699: the first ring `segs` turned to start at its point nearest to the tool, which stands
    * at the end of the level above: where it stands on the only ring; with several, a straight way
    * there inside the band that level cleared (between these nested convex rings it always is; a
    * blocked way would lift as before). Undefined: the level is entered from the retract plane.
    */
-  const stayEntry = (segs: readonly Seg[]): { ring: Seg[]; at: Vec2 } | undefined => {
+  const stayEntry = (rings: Rings, segs: readonly Seg[]): { ring: Seg[]; at: Vec2 } | undefined => {
     const here = xy(b.position!)
     const n = ringClosest(segs, here)
     const turned = n === undefined ? [] : ringFrom(segs, n.index, n.u)
     const p = turned.length > 0 ? ringStart(turned) : c
     const away = Math.hypot(p[0] - here[0], p[1] - here[1])
     // a ring shorter than the tool is wide is bored: the lift clears its chips as a peck
-    if (oneRing)
+    if (rings.distances.length === 1)
       return away <= 1e-6 && segsLength(turned) >= tool.diameter
         ? { ring: turned, at: p }
         : undefined
-    return segInside({ kind: 'line', from: here, to: p }, swept, BAND_SAMPLES)
+    return segInside({ kind: 'line', from: here, to: p }, rings.swept, BAND_SAMPLES)
       ? { ring: turned, at: p }
       : undefined
   }
-  for (const [k, z] of zs.entries()) {
-    const step = pass(k)
-    if (step.isErr()) return Err(step.unwrapErr())
-    const own = ring(distances[0]!, start)
-    // the level above, cut over the same rings; not with a tab at this level
-    const above = k > 0 && (bands.length === 0 || z >= tabTop) ? zs[k - 1]! : undefined
-    const entry = above === undefined ? undefined : stayEntry(own)
-    if (k > 0 && entry === undefined) b.rapid(at(xy(b.position!), retract), 'retract')
-    b.pass('rough')
+  /** No tab between the tool, at rest at level `z`, and `p` (both ends of a short link). */
+  const offTabs = (p: Vec2, z: number) =>
+    Math.abs(b.position![2] - z) <= 1e-9 &&
+    (z >= tabTop || (topAt(xy(b.position!)) === undefined && topAt(p) === undefined))
+  /**
+   * The rings of a level from `previous` down to `z`. `above`: the level over it, when its rings
+   * were cut there and the tool stands on it.
+   */
+  const cutLevel = (rings: Rings, previous: number, z: number, above: number | undefined) => {
+    const { distances: ds, corners, dir } = rings
+    const left = outside !== dir
+    const own = ring(ds[0]!, start, dir, corners)
+    const stay = above === undefined ? undefined : stayEntry(rings, own)
+    const entry = stay !== undefined && offTabs(stay.at, above!) ? stay : undefined
+    if (b.position !== undefined && entry === undefined)
+      b.rapid(at(xy(b.position), retract), 'retract')
+    b.pass(rings.kind)
     const ring0 = entry?.ring ?? own
     const p0 = entry?.at ?? (ring0.length > 0 ? segPoint(ring0[0]!, 0) : c)
     if (entry === undefined) {
       const first = b.position === undefined
       if (first) b.rapid(at(p0, heights.clearanceHeight), 'traverse')
       b.rapid(at(p0, retract), first ? 'approach' : 'traverse')
-    } else if (!oneRing) emit(lineTo(p0, above!), 'link')
+    } else if (ds.length > 1) emit(lineTo(p0, above!), 'link')
     // DF220 A2: where and heading which way the last pass ended, and its distance
     let from: { d: number; pose: Pose } | undefined
     const cutPass = (d: number, segs: readonly Seg[]) => {
-      emit(lift(flat(segs, z)), 'cut')
+      emit(lift(flat(segs, z)), 'cut', feed, true, left)
       const last = segs.at(-1)!
       from = { d, pose: { at: segPoint(last, 1), t: tangentEnd(last) } }
     }
@@ -304,14 +366,14 @@ export function generateProfile(input: ProfileInput, steps: Steps = noSteps): Ap
     } else if (st.entry === 'ramp' && previous - z > EPSILON) {
       b.line(at(p0, liftZ(p0, previous)), cutting.plungeRate, 'approach')
       const { walked, lap } = walkRing(ring0, (previous - z) / tan)
-      emit(lift(slope(walked, previous, z)), 'ramp')
-      cutPass(distances[0]!, lap)
+      emit(lift(slope(walked, previous, z)), 'ramp', feed, true, left)
+      cutPass(ds[0]!, lap)
     } else {
       b.line(at(p0, liftZ(p0, z)), cutting.plungeRate, 'plunge')
-      cutPass(distances[0]!, ring0)
+      cutPass(ds[0]!, ring0)
     }
-    for (const d of distances.slice(1)) {
-      let segs = ring(d, paramOf(xy(b.position!)))
+    for (const d of ds.slice(1)) {
+      let segs = ring(d, paramOf(xy(b.position!)), dir, corners)
       if (segs.length === 0) continue
       // DF706: a corner arc of the ring belongs to one point of the contour, so `paramOf` finds its
       // start, not the point nearest to the tool; a straight link there may cut the corner
@@ -323,13 +385,13 @@ export function generateProfile(input: ProfileInput, steps: Steps = noSteps): Ap
       // DF220 A2: an arc–line–arc blend between the two passes where it fits, else straight
       const pos = b.position!
       const prev = from
-      const outer = ringShape(d)
+      const outer = ringShape(d, corners)
       const band =
         prev !== undefined &&
         outer !== undefined &&
         Math.abs(pos[2] - z) <= 1e-9 &&
         Math.hypot(pos[0] - prev.pose.at[0], pos[1] - prev.pose.at[1]) <= 1e-9
-          ? inBand(c, outer, ringShape(prev.d))
+          ? inBand(c, outer, ringShape(prev.d, corners))
           : undefined
       const blend =
         band === undefined || prev === undefined
@@ -344,11 +406,24 @@ export function generateProfile(input: ProfileInput, steps: Steps = noSteps): Ap
       }
       cutPass(d, segs)
     }
-    previous = z
+    // an inside profile's through level ends on the wall: off it before the tool goes up
+    if (rings.kind === 'through' && !outside) {
+      const beside = ring(first, start)
+      const off = ringClosest(beside, xy(b.position!))
+      if (off !== undefined)
+        emit(lift(lineTo(ringStart(ringFrom(beside, off.index, off.u)), z)), 'leadOut')
+    }
+  }
+  for (const [k, z] of zs.entries()) {
+    const step = pass(k)
+    if (step.isErr()) return Err(step.unwrapErr())
+    // the level above, cut over the same rings; not with a tab at this level
+    const above = k > 0 && (bands.length === 0 || z >= tabTop) ? zs[k - 1]! : undefined
+    cutLevel(rough, zs[k - 1] ?? cutTop(0, bottom, input.material), z, above)
   }
   if (b.position !== undefined) b.rapid(at(xy(b.position), retract), 'retract')
 
-  // finishing: the part-side ring in levels down to full depth, at the finishing feed (DF74);
+  // finishing: the part-side ring in levels down to the floor, else to full depth, at the finishing feed (DF74);
   // DF220 A2: tangent quarter-arc leads of R (then ½, ¼) on the offcut side inside the slot's
   // tool-centre band, starting and ending in the roughed band, else straight leads from the
   // part-side rough pass
@@ -408,8 +483,16 @@ export function generateProfile(input: ProfileInput, steps: Steps = noSteps): Ap
       emit(lift(flat(lead.ring, z)), 'cut', finishFeed, true, finishLeft)
       emit(lift(flat(lead.leadOut, z)), 'leadOut', finishFeed, true, finishLeft)
     }
-    b.rapid(at(xy(b.position!), retract), 'retract')
+    if (throughZ.length === 0) b.rapid(at(xy(b.position!), retract), 'retract')
   }
+  for (const [k, z] of throughZ.entries()) {
+    const step = pass(zs.length + finishZ.length + k)
+    if (step.isErr()) return Err(step.unwrapErr())
+    // the first starts where the walls ended, on the floor
+    const previous = throughZ[k - 1] ?? hold!.floor
+    cutLevel(through, previous, z, k === 0 || bands.length === 0 ? previous : undefined)
+  }
+  if (throughZ.length > 0) b.rapid(at(xy(b.position!), retract), 'retract')
   b.rapid(at(xy(b.position!), heights.clearanceHeight), 'retract')
   return Ok(toolpath(input, b.build()))
 }

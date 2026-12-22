@@ -21,6 +21,7 @@ import {
   ruleOffsets,
   sectionBox,
   sectionScale,
+  wallMoves,
   type Dimension,
   type DimensionInput,
 } from './drawing-model'
@@ -122,6 +123,25 @@ describe('drawing model (PW9)', () => {
     expect(d['stepdown']).toMatchObject({ view: 'section', value: 1, a: [-8, -1], b: [-8, -2] })
     expect(d['depth']).toMatchObject({ value: 2 })
     expect(d['depth']!.edit).toBeUndefined()
+  })
+
+  it('leaves the levels a walls pass cuts through out of its dimensions (DF1213)', () => {
+    const t = pocket()
+    const through: Move[] = [
+      ...ring(8.5, 6.5, -4),
+      ...ring(12, 10, -4),
+      { kind: 'rapid', to: [-12, -10, 5], role: 'retract' },
+    ]
+    const cut = {
+      ...t,
+      passes: [...t.passes, { kind: 'through' as const, moves: through, passId: 'walls' }],
+    }
+    // drawn as part of the pass, not measured
+    expect(cutLevels(movesOfPass(cut, 'walls'))).toEqual([-2, -4])
+    expect(cutLevels(wallMoves(cut))).toEqual([-2])
+    const d = byDim(passDimensions({ ...input(cut, 'walls'), moves: wallMoves(cut) }))
+    expect(d['allowance']!.value).toBeCloseTo(0.5)
+    expect(d['finishStepdown']).toBeUndefined()
   })
 
   it("measures a walls pass's allowance between the clearing's cut wall and the finished wall", () => {

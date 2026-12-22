@@ -178,6 +178,10 @@ Through cut along a closed shape (cutout), holding the cut-out piece with **tabs
 
 The removal region is a slot of `slotWidth` beside the shape (outside it for `outside`, inside for `inside`), through the stock bottom; tabs are its retained regions, measured up from `stock.bottom` (since DF50 from the material an earlier setup left under the slot, [plan-v0.2.md § Material removed by earlier setups](plan-v0.2.md#material-removed-by-earlier-setups)). An `inside` profile whose slot covers the whole opening (`slotWidth` ≥ half the narrowest size, within the 0.01 mm chord tolerance) cuts the opening out completely: there is no offcut and no tabs are built (DFM warning `dfm.tabsUnused` when `tabs.count` > 0; [geometry.md](../architecture/geometry.md#building-the-solids)). Surfaces: `profile1.wall[i]`, `profile1.corner[i]` (as for a pocket), `profile1.tab[i].top`, `profile1.tab[i].end[0|1]`. Tool requirement: end mill with diameter ≤ `slotWidth` and enough flute length for the stock thickness.
 
+**What holds the part while it is cut (DF1213).** The plan finishes the walls while the part is still joined to its stock all round and cuts through last ([order](plan-v0.1.md#walls-before-the-cut-through-df1213)), so the tabs only hold a part that nothing pushes on any more.
+
+- **`dfm.tabsOne`** (warning): one tab alone holds the part of an `outside` or `on` through profile. The part can turn about it as the ring closes, and it stays loose in the stock afterwards. Suggestion: at least two tabs. Not for an `inside` profile (its slug is waste, and the passes that follow run away from it), a skin, or a slot that leaves the stock on every side (no tab holds then). Tabs that [hold nothing](design-v0.4.md#tabs-relocate-off-free-sides-tb1) do not count.
+
 ### Mark (DF234 LZ7)
 
 A shape the laser draws on a face: no depth, no tool, removes nothing. Its own page: [design-mark.md](design-mark.md).
