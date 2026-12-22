@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { parseWith } from '../../shared/parse'
 import { None, Some } from '../../shared/result'
 import { expectOk } from '../../shared/testing/result'
-import { feed, len, qty, rpm } from '../library/library.fixture'
+import { feed, len, num, qty, rpm } from '../library/library.fixture'
 import { Tool } from '../library/tool'
 import { ToolValuesDtoSchema } from '../library/tool.dto'
 import type { MachineLimits } from '../feeds-speeds/suggest'
@@ -263,6 +263,66 @@ describe('tool max feed (DF860)', () => {
         effect: 'Spindle speed 14650 rpm',
       })
       expect(locked.feeds.warnings.filter((w) => w.rule !== 'finishRubbing')).toEqual([])
+    })
+
+    // Doc: docs/architecture/feeds-speeds.md#the-finishing-passs-speed-fix-in-metal-hardening-df1010
+    describe('DF1010: the finishing pass’s rubbing fix keeps the spindle’s torque', () => {
+      const one = (flutes: string, max = '500') =>
+        tool({
+          ...flat6(),
+          diameter: len('6.31'),
+          fluteCount: num(flutes),
+          presets: [],
+          maxFeedRate: feed(max),
+        })
+      const rub = (r: ReturnType<typeof run>) =>
+        r.feeds.warnings.filter((w) => w.rule === 'finishRubbing')
+      const at = (n: string) => ({
+        overrides: { spindleSpeed: q(rpm(n)) },
+        locked: ['spindleSpeed'] as const,
+      })
+
+      it('offers half the top speed, for the finishing pass, where the chip has room', () => {
+        // the 1/4" 1 flute at 600 mm/min, the speed locked at 29,000 rpm
+        const t = one('1', '600')
+        const [w] = rub(run({ tool: t, ...at('29000') }))
+        expect(w).toMatchObject({ severity: 'warning', params: { finishSpindleSpeed: 14_650 } })
+        expect(w!.params['spindleSpeedForMinimum']).toBeUndefined()
+        expect(w!.message).toContain('A spindle speed of 14650 rpm for the finishing pass')
+        // entered on the finishing pass: the finding is gone, the clearing keeps its speed
+        const own = (n: string) =>
+          run({
+            tool: t,
+            ...at('29000'),
+            finishOverrides: { walls: { spindleSpeed: q(rpm(n)) } },
+          })
+        expect(rub(own('14650'))).toEqual([])
+        expect(own('14650').passes.map(speed)).toEqual([29_000, 14_650])
+        // a speed entered there that still rubs is judged at that speed
+        const [still] = rub(own('28000'))
+        expect(still!.params['chipLoad']).toBeCloseTo(
+          (w!.params['chipLoad'] as number) * (29 / 28),
+          9,
+        )
+      })
+
+      it('offers no speed below half the top speed: the message names what helps', () => {
+        // the 1/4" 1 flute: before "a spindle speed of at most 6880 rpm", locked for the operation
+        const [w] = rub(run({ tool: one('1') }))
+        expect(w!.params['spindleSpeedForMinimum']).toBeUndefined()
+        expect(w!.params['finishSpindleSpeed']).toBeUndefined()
+        expect(w!.params['allowanceForMinimum']).toBeGreaterThan(0.2)
+        expect(w!.message).toMatch(
+          /A finishing allowance of at least [\d.]+ mm makes a real chip\.$/,
+        )
+      })
+
+      it('wood keeps its speed fix, below half the top speed too', () => {
+        const machine = Some({ ...NOVA, minSpeed: 500 })
+        const [w] = rub(run({ tool: one('2'), machine, materialClass: 'hardwood' }))
+        expect(w!.params['spindleSpeedForMinimum']).toBeLessThan(14_650)
+        expect(w!.params['finishSpindleSpeed']).toBeUndefined()
+      })
     })
   })
 })

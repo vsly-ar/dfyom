@@ -1926,6 +1926,8 @@ export interface FinishingFeed {
   readonly clamped: boolean
   /** The data range's minimum chip load (mm/tooth). */
   readonly minimum: number
+  /** DF1010: the least chip a held feed may leave in metal (`CheckModel.torqueChip`). */
+  readonly torqueChip?: number
 }
 
 /**
@@ -1973,6 +1975,7 @@ export function finishingAt(
     fz: feedRate / (values.n * z * kf),
     clamped: wanted > max * (1 + EPS),
     minimum: c.range.min,
+    ...(c.torqueChip !== undefined && { torqueChip: c.torqueChip }),
   })
 }
 

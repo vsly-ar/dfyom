@@ -32,6 +32,8 @@ import {
   type LockedInputs,
   type MachineLimits,
   stickoutFactor,
+  TORQUE_SPEED_SHARE,
+  torqueSpeed,
   withToolCaps,
 } from '../feeds-speeds/suggest'
 import { lockIssue, powerLockIssue, type LockIssue, type LockLimits } from '../feeds-speeds/locks'
@@ -1234,17 +1236,18 @@ export function resolvePassFeeds(
   const main = resolveFeeds(i, data)
   const mainWhy = whyOf(i, main)
   const out = passes.map((p): PassFeeds => {
-    if (p.type === 'walls')
-      return entered(
+    if (p.type === 'walls') {
+      const own = wallsFeeds(i, main, p.id, p.enabled ? p.params : undefined, data, mainWhy)
+      return rubbingAsEntered(
         entered(
-          wallsFeeds(i, main, p.id, p.enabled ? p.params : undefined, data, mainWhy),
-          i.finishPresets?.walls,
+          entered(own, i.finishPresets?.walls, i.tool, 'preset'),
+          i.finishOverrides?.walls,
           i.tool,
-          'preset',
         ),
-        i.finishOverrides?.walls,
-        i.tool,
+        own,
+        i,
       )
+    }
     if (p.type === 'floor')
       return entered(
         entered(
@@ -1476,11 +1479,31 @@ function wallsFeeds(
     chipLoad: flutes > 0 ? Some(f.feedRate / (n * flutes)) : None,
     finish,
     // DF74: whether the feed limit makes the finishing pass rub
-    warnings:
-      f.clamped && f.fz < FINISH_RUBBING_FRACTION * f.minimum * (1 - 1e-9)
-        ? [finishRubbing(f, n, i.tool, i.machine)]
-        : [],
+    warnings: finishRubs(f) ? [finishRubbing(f, n, i.tool, i.machine)] : [],
     why,
+  }
+}
+
+/**
+ * DF1010: in metal the `finishRubbing` finding of a finishing pass with its own entered or preset
+ * values (`f`; `own` without them) is judged at those, so entering its fix clears it.
+ * Doc: docs/architecture/feeds-speeds.md#the-finishing-passs-speed-fix-in-metal-hardening-df1010
+ */
+function rubbingAsEntered(f: PassFeeds, own: PassFeeds, i: FeedsInput): PassFeeds {
+  if (f === own || own.finish.isNone()) return f
+  const finish = own.finish.unwrap()
+  if (finish.torqueChip === undefined) return f
+  const n = f.fields.spindleSpeed.mapOr(0, (v) => v.value)
+  const vf = f.fields.feedRate.mapOr(0, (v) => v.value)
+  if (!(n > 0 && vf > 0)) return f
+  const fz = vf / (n * i.tool.fluteCount.canonical * finish.chipThinning)
+  const at: FinishingFeed = { ...finish, feedRate: vf, fz }
+  return {
+    ...f,
+    warnings: [
+      ...f.warnings.filter((w) => w.rule !== 'finishRubbing'),
+      ...(finishRubs(at) ? [finishRubbing(at, n, i.tool, i.machine, finish.feedRate)] : []),
+    ],
   }
 }
 
@@ -1640,6 +1663,10 @@ function whyOf(i: FeedsInput, r: ResolvedFeeds): readonly WhyFactor[] {
  */
 export const FINISH_RUBBING_FRACTION = 0.5
 
+/** DF74: the feed limit makes the finishing pass rub. */
+const finishRubs = (f: FinishingFeed): boolean =>
+  f.clamped && f.fz < FINISH_RUBBING_FRACTION * f.minimum * (1 - 1e-9)
+
 /** A number for a message: at most `digits` decimals, trailing zeros dropped. */
 const num = (v: number, digits: number): string => String(Number(v.toFixed(digits)))
 
@@ -1647,8 +1674,9 @@ const num = (v: number, digits: number): string => String(Number(v.toFixed(digit
  * `feeds.rubbing` rule `finishRubbing` (DF74): the machine's feed limit holds the finishing feed
  * below the one that keeps the chip load, and the finishing chip falls below the data minimum.
  * The message names the fixes that work at the values used: a larger allowance, a lower locked
- * spindle speed, fewer flutes at this speed. Without any (DF571) it is a note naming the X/Y feed
- * limit that would make a real chip.
+ * spindle speed (metal, DF1010: the finishing pass's own, `finishSpeed`), fewer flutes at this
+ * speed. `maxFeed` is the limit, `f.feedRate` the feed that runs. Without any (DF571) it is a note
+ * naming the X/Y feed limit that would make a real chip.
  * Doc: docs/architecture/feeds-speeds.md#finishing-pass-feed-hardening-df74
  */
 function finishRubbing(
@@ -1656,10 +1684,10 @@ function finishRubbing(
   n: number,
   tool: Tool,
   machine: Option<MachineLimits>,
+  maxFeed: number = f.feedRate,
 ): FeedWarning {
   const D = tool.diameter.canonical
   const z = tool.fluteCount.canonical
-  const maxFeed = f.feedRate
   const params: Record<string, number> = {
     chipLoad: f.fz,
     minimum: f.minimum,
@@ -1678,7 +1706,12 @@ function finishRubbing(
     }
   }
   const nMin = Math.floor(maxFeed / (z * f.chipThinning * f.minimum) / 10) * 10
-  if (nMin >= machine.mapOr(0, (m) => m.minSpeed) && nMin > 0) {
+  if (f.torqueChip !== undefined) {
+    finishSpeed(f, n, z, maxFeed, f.torqueChip, machine).map((own) => {
+      params['finishSpindleSpeed'] = own
+      fixes.push(`a spindle speed of ${own} rpm for the finishing pass`)
+    })
+  } else if (nMin >= machine.mapOr(0, (m) => m.minSpeed) && nMin > 0) {
     params['spindleSpeedForMinimum'] = nMin
     fixes.push(`a spindle speed of at most ${nMin} rpm`)
   }
@@ -1722,6 +1755,29 @@ function finishRubbing(
       fix,
     params,
   }
+}
+
+/**
+ * DF1010: the finishing pass's own speed that ends the rubbing in metal: half the spindle's top
+ * speed (`torqueSpeed`'s floor, DF981, DF993) when the chip has room for it; None when only a
+ * speed below that would do.
+ * Doc: docs/architecture/feeds-speeds.md#the-finishing-passs-speed-fix-in-metal-hardening-df1010
+ */
+function finishSpeed(
+  f: FinishingFeed,
+  n: number,
+  z: number,
+  vf: number,
+  torqueChip: number,
+  machine: Option<MachineLimits>,
+): Option<number> {
+  if (machine.isNone()) return None
+  const { minSpeed, maxSpeed } = machine.unwrap()
+  // the chip the finding itself accepts
+  const least = Math.max(torqueChip, FINISH_RUBBING_FRACTION * f.minimum)
+  const own = Math.floor(torqueSpeed({ n0: n, maxSpeed, vf, z, k: f.chipThinning, least }))
+  const floor = Math.floor(maxSpeed * TORQUE_SPEED_SHARE)
+  return own >= floor && own >= minSpeed && own < n ? Some(own) : None
 }
 
 /**
