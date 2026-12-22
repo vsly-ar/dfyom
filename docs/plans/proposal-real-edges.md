@@ -187,7 +187,7 @@ Stays: the edge break feature and its commands, the bevel solids' loft (`chamfer
 
 ## Questions for the user
 
-One more is in [proposal-part-at-step.md](proposal-part-at-step.md#questions-for-the-user).
+One more is in [proposal-part-at-step.md](proposal-part-at-step.md#question-for-the-user).
 
 | #    | Question                                                                                                        | Options (recommended first)                                                                                                                           |
 | ---- | --------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
