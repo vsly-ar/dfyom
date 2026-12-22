@@ -14,6 +14,7 @@ import { helixPitchCap, machineLimits } from '../feeds-speeds/suggest'
 import { ADAPTIVE_METAL_START_LOAD } from '../feeds-speeds/levels'
 import { helixDescent, helixPlunges } from '../toolpath/drilling'
 import type { MaterialRow } from '../feeds-speeds/data'
+import type { SlopeWork } from '../feeds-speeds/slope-time'
 import { CuttingPreset, type Tool } from '../library/tool'
 import { HOLDER_PRESET_NAMES, resolveHolder, type Holder } from '../library/holder'
 import { Quantity } from '../quantity/quantity'
@@ -38,12 +39,19 @@ import {
 } from './feeds'
 import { passShapes } from './passes/derive'
 import { decorIssues, resolveDecor } from './passes/decor'
+import { decorPlanOperationId, roughPlanOperationId } from './passes/roughing'
+import {
+  chosenSlopePair,
+  slopeFasterFinding,
+  slopeWork,
+  type SlopeFinish,
+} from './passes/slope-pair'
 import { skinFindings } from './passes/skin'
 import type { DecorType } from './passes/model'
 import { toolpathTool } from '../toolpath/inputs'
 import { operationBase, operationCut, type EvaluatedOperation } from './operation-cut'
 import { stickoutIssue } from './set-stickout'
-import { cutCheckInput, operationStickout, type PlanStickout } from './stickout'
+import { cutCheckInput, machinedPlan, operationStickout, type PlanStickout } from './stickout'
 import { orderFindings } from './order'
 import { placementFindings, type ToolpathExtent } from './placement'
 import { setupFindings } from './setups'
@@ -59,7 +67,7 @@ import { checkPartFits } from './validity'
 import { shapeToolFindings } from './shape-checks'
 import type { Region2dPort } from '../geometry/2d/port'
 import { laserFindings } from './laser-marks'
-import { type LoadedPlan } from './plan'
+import { designOperations, setupOf, type LoadedPlan } from './plan'
 import { aidPlacementFindings, isLaserMark } from './aids'
 import { setupWorkholding } from './workholding/setup'
 import { FEED_FIELDS, type AppliedPresetDTO, type PlanOperationDTO } from './plan.dto'
@@ -188,6 +196,111 @@ function bevelSlotFinding(
     message: `the roughing end mill (Ø ${+d.toFixed(4)} mm) is wider than the profile's slot (Ø ${+slot.toFixed(4)} mm): it plunges into the material across the slot`,
     params: { diameter: d, slotWidth: slot },
   }
+}
+
+/** OP1: the work a sloped pocket's pair is timed on (`slopeWork`), its slope finish's feeds read. */
+function slopeWorkOf(
+  plan: LoadedPlan,
+  op: EvaluatedOperation,
+  tool: Tool,
+  strategy: ResolvedStrategy,
+  settings: OperationSettings,
+  data: readonly MaterialRow[] | undefined,
+): SlopeWork | undefined {
+  const target = designOperations(plan, op)[0]
+  if (op.designOperationIds.length !== 1 || target?.kind !== 'pocket') return undefined
+  if (target.slope === undefined || strategy.kind !== 'pocket') return undefined
+  // the stored plan and its machining view must choose alike: the finish is read in the view
+  const view = machinedPlan(plan)
+  const id = op.tileOf ?? op.id
+  // a roughing of its own before it leaves levels of another number
+  if (view.operations.some((o) => o.id === roughPlanOperationId(id))) return undefined
+  const setup = setupOf(view, id)
+  const place = view.operations.findIndex((o) => o.id === id)
+  const finish =
+    settings.slopeLeave === undefined
+      ? undefined
+      : view.operations.find((o) => o.id === decorPlanOperationId(id, 'slope'))
+  return slopeWork(plan, target, tool, {
+    allowance: settings.wallsOff === true ? 0 : strategy.finishAllowance,
+    tilted: setup.plane !== undefined || setup.tile !== undefined,
+    cutBefore: view.operations
+      .slice(0, Math.max(0, place))
+      .flatMap((o) => (o.laser === undefined ? designOperations(view, o) : [])),
+    ...(settings.slopeLeave === undefined ? {} : { leave: settings.slopeLeave }),
+    ...(finish === undefined ? {} : slopeFinishOf(view, finish, data)),
+  })
+}
+
+/** The slope finish's tool, params and feeds; nothing while one of them is missing. */
+function slopeFinishOf(
+  view: LoadedPlan,
+  op: PlanOperationDTO,
+  data: readonly MaterialRow[] | undefined,
+): { readonly finish?: SlopeFinish } {
+  const e = evaluateOperation(view, op, undefined, data)
+  if (e.decor === undefined || e.tool.isNone() || e.feeds.isNone()) return {}
+  const { feedRate, plungeRate } = e.feeds.unwrap().fields
+  if (feedRate.isNone() || plungeRate.isNone()) return {}
+  return {
+    finish: {
+      tool: e.tool.unwrap(),
+      toolId: op.tool ?? '',
+      params: e.decor.params,
+      feedRate: feedRate.unwrap().value,
+      plungeRate: plungeRate.unwrap().value,
+    },
+  }
+}
+
+/**
+ * OP1: the feeds with the pair a sloped pocket takes in auto mode (entered values stay, the
+ * calculator rates the pair again and may only lower it), or under a proven preset its own pair and
+ * the faster one it offers.
+ * Doc: docs/plans/proposal-optimal-paths.md#depth-and-width-by-time-op1
+ */
+function pairedFeeds(
+  own: FeedsInput,
+  work: SlopeWork | undefined,
+  settings: OperationSettings,
+  shapes: Parameters<typeof resolvePassFeeds>[1],
+  data: readonly MaterialRow[] | undefined,
+): {
+  readonly feedsInput: FeedsInput
+  readonly resolved: ReturnType<typeof resolvePassFeeds>
+  readonly faster?: ReturnType<typeof slopeFasterFinding>
+} {
+  const resolved = resolvePassFeeds(own, shapes, data)
+  const today = { feedsInput: own, resolved }
+  if (work === undefined) return today
+  const D = own.tool.diameter.canonical
+  const free = {
+    stepdown: own.overrides.stepdown === undefined,
+    stepover: own.overrides.stepover === undefined,
+  }
+  if (resolved.feeds.auto !== 'on') {
+    if (settings.preset?.provenance !== 'proven' || !free.stepdown || !free.stepover) return today
+    return { ...today, faster: slopeFasterFinding(work, resolved.feeds, D) }
+  }
+  if (!free.stepdown && !free.stepover) return today
+  const found = chosenSlopePair(work, resolved.feeds, D, free)
+  if (found === undefined) return today
+  const { pair, own: before } = found
+  const feedsInput: FeedsInput = {
+    ...own,
+    slopePair: {
+      ...(free.stepdown ? { stepdown: pair.stepdown } : {}),
+      ...(free.stepover ? { stepover: pair.stepover } : {}),
+      seconds: pair.seconds,
+      before: before.seconds,
+    },
+  }
+  const chosen = resolvePassFeeds(feedsInput, shapes, data)
+  // a pair that brings a finding the calculator's own does not have is not taken
+  const codes = new Set(resolved.feeds.warnings.map((w) => w.code))
+  return chosen.feeds.warnings.every((w) => codes.has(w.code))
+    ? { feedsInput, resolved: chosen }
+    : today
 }
 
 /**
@@ -367,7 +480,7 @@ export function evaluateOperation(
   // AC1/AC3: an adaptive clearing pass (a pocket's clear or roughing operation; AC7: a profile's)
   const adaptive =
     (strategy.kind === 'pocket' || strategy.kind === 'profile') && strategy.clearing === 'adaptive'
-  const feedsInput: FeedsInput = {
+  const ownInput: FeedsInput = {
     kind,
     tool: t,
     preset,
@@ -505,7 +618,15 @@ export function evaluateOperation(
         }
       : {}),
   }
-  const { feeds, passes: passFeeds } = resolvePassFeeds(feedsInput, shapes, data)
+  // OP1 (DF1150): a sloped pocket's pair by time, its slope finish counted
+  const sloped =
+    adaptive && candidate === undefined && settings.overrides.feedRate === undefined
+      ? slopeWorkOf(plan, op, t, strategy, settings, data)
+      : undefined
+  const paired = pairedFeeds(ownInput, sloped, settings, shapes, data)
+  const { feedsInput } = paired
+  const { feeds, passes: passFeeds } = paired.resolved
+  if (paired.faster !== undefined) push(paired.faster, 'plan.check', 'info')
   for (const field of feeds.applicable)
     if (feeds.fields[field].isNone())
       push({

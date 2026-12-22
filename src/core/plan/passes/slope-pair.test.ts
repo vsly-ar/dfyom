@@ -1,0 +1,191 @@
+// @module-tag heavy
+// OP1 (DF1150): auto mode takes the stepdown and stepover that clear a slope soonest, its finish
+// counted, only where the estimate holds; proven on the generated toolpaths. Entered values and a
+// proven preset's pair stay, the preset's with a note of what would be faster.
+// Spec: docs/plans/proposal-optimal-paths.md#depth-and-width-by-time-op1
+import { describe, expect, it } from 'vitest'
+import { expectOk } from '../../../shared/testing/result'
+import { evaluateOperation } from '../evaluate'
+import { loadPlanDTO } from '../plan'
+import type { PlanDTO } from '../plan.dto'
+import { machiningDTO } from './roughing'
+import { sloped, vbit } from './slope.fixture'
+
+interface Field {
+  readonly value: number
+  readonly source: string
+}
+type Feeds = Record<'spindleSpeed' | 'feedRate' | 'plungeRate' | 'stepdown' | 'stepover', Field>
+
+interface Case {
+  readonly width: string
+  readonly angle: string
+  /** The V-bit that finishes it. */
+  readonly bit: readonly [string, string]
+  readonly material: 'aluminum' | 'hardwood'
+  /** The flat pocket the slope falls into, along the stock (80 mm); absent: a wall there. */
+  readonly beside?: string
+  /** The slope's own length. */
+  readonly length?: string
+}
+
+/** A slope falling to v = 30, cut adaptively in auto mode, with its V-bit finish. */
+async function slope(c: Case) {
+  const x = await sloped(
+    [
+      ...(c.beside === undefined
+        ? []
+        : [
+            {
+              center: ['40', '36'] as [string, string],
+              length: c.beside,
+              width: '12.02',
+              depth: '14',
+            },
+          ]),
+      {
+        center: ['40', String(30 - Number(c.width) / 2)],
+        length: c.length ?? '90',
+        width: c.width,
+        depth: '0.5',
+        angle: c.angle,
+      },
+    ],
+    [vbit(...c.bit)],
+    undefined,
+    undefined,
+    { name: 'Test', class: c.material },
+  )
+  const id = x.ops().at(-1)!.id
+  const clear = (feeds: object) =>
+    x.update(id, { passes: [{ type: 'clear', params: { clearing: 'adaptive' }, feeds }] })
+  await clear({ auto: true })
+  await x.update(id, { passes: [{ type: 'slope', feeds: x.feeds }] })
+  const feeds = () =>
+    (
+      x.s.query('plan.operation.list', { planId: x.planId }) as {
+        operations: { id: string; feeds: Feeds }[]
+      }
+    ).operations.find((o) => o.id === id)!.feeds
+  const pair = () => [feeds().stepdown.value, feeds().stepover.value] as const
+  /** The generated seconds of the slope's clearing and finish. */
+  const seconds = () =>
+    x
+      .chain(true)
+      .filter((t) => t.id.startsWith(id))
+      .reduce((sum, t) => sum + t.tp.stats.estimatedSeconds, 0)
+  const choice = (dto: PlanDTO = x.s.plan(x.planId)) => {
+    const plan = expectOk(loadPlanDTO(dto, 'mm', 'test'))
+    return evaluateOperation(
+      plan,
+      plan.operations.find((o) => o.id === id)!,
+    ).feedsInput.unwrap().slopePair
+  }
+  return { ...x, id, clear, feeds, pair, seconds, choice }
+}
+
+/** The calculator's own pair here: the slope's length closed, so that nothing is chosen. */
+const own = async (c: Case) => (await slope({ ...c, length: '70' })).pair()
+
+const SLOPES: readonly Case[] = [
+  { width: '4', angle: '45°', bit: ['4', '90°'], material: 'aluminum', beside: '90' },
+  { width: '7', angle: '45°', bit: ['6', '90°'], material: 'hardwood', beside: '90' },
+  { width: '8', angle: '20°', bit: ['6', '140°'], material: 'aluminum', beside: '90' },
+  { width: '8', angle: '20°', bit: ['6', '140°'], material: 'hardwood', beside: '90' },
+  { width: '6', angle: '60°', bit: ['6', '60°'], material: 'hardwood', beside: '90' },
+]
+
+describe('a slope’s pair by time (OP1)', () => {
+  it('the generated clearing and finish are never slower than at the calculator’s own pair', async () => {
+    let chosen = 0
+    for (const c of SLOPES) {
+      const x = await slope(c)
+      const choice = x.choice()
+      // the stored plan (its feeds shown) and the machined one (its toolpath) choose alike
+      expect(x.choice(machiningDTO(x.s.plan(x.planId)))).toEqual(choice)
+      const [stepdown, stepover] = await own(c)
+      if (choice === undefined) {
+        expect(x.pair()).toEqual([stepdown, stepover])
+        continue
+      }
+      chosen++
+      expect(x.feeds().stepdown.source).toBe('calculator')
+      expect(x.pair()[0]).toBeLessThan(stepdown)
+      const now = x.seconds()
+      await x.clear({
+        auto: true,
+        overrides: { stepdown: String(stepdown), stepover: String(stepover) },
+      })
+      expect(now, `${c.width} mm at ${c.angle}`).toBeLessThan(x.seconds())
+    }
+    expect(chosen).toBe(4)
+  }, 300_000)
+
+  it('no choice where the walls’ rings run: a closed end, a wall or a short cut on the low side', async () => {
+    const [first] = SLOPES
+    const { beside: _, ...walled } = first!
+    const pair = await own(first!)
+    for (const c of [{ ...first!, length: '70' }, walled, { ...first!, beside: '60' }]) {
+      const x = await slope(c)
+      expect(x.choice()).toBeUndefined()
+      expect(x.pair()).toEqual(pair)
+    }
+  }, 120_000)
+
+  it('an entered value stays, only the other one is chosen; with a feed entered none is', async () => {
+    const x = await slope(SLOPES[1]!)
+    await x.clear({ auto: true, overrides: { stepover: '1.2' } })
+    expect(x.feeds().stepover).toMatchObject({ value: 1.2, source: 'override' })
+    expect(x.choice()).toMatchObject({ stepdown: x.pair()[0] })
+    expect(x.choice()).not.toHaveProperty('stepover')
+    await x.clear({ auto: true, overrides: { feedRate: '1500' } })
+    expect(x.choice()).toBeUndefined()
+  }, 120_000)
+
+  it.each(['proven', 'user'] as const)(
+    'a %s preset keeps its pair; a proven one says what would be faster',
+    async (provenance) => {
+      const x = await slope(SLOPES[1]!)
+      const { id: preset } = (await x.s.run('library.cuttingPreset.add', {
+        values: {
+          name: 'Mine',
+          passType: 'clear',
+          provenance,
+          toolType: 'flatEndMill',
+          diameter: '6 mm',
+          fluteCount: 2,
+          materialClass: 'hardwood',
+          vc: 300,
+          fz: 0.006,
+          plunge: 0.25,
+          ap: 1,
+          ae: 0.1,
+        },
+      })) as { id: string }
+      await x.clear({ preset })
+      expect(x.feeds().stepdown).toMatchObject({ value: 6, source: 'preset' })
+      expect(x.feeds().stepover).toMatchObject({ value: 0.6, source: 'preset' })
+      expect(x.choice()).toBeUndefined()
+      const notes = x.warnings().filter((w) => w.rule === 'slopeFaster')
+      if (provenance === 'user') {
+        expect(notes).toEqual([])
+        return
+      }
+      expect(notes.map((w) => [w.severity, w.planOperationId])).toEqual([['info', x.id]])
+      const p = notes[0]!.params as Record<string, number>
+      expect(p['seconds']).toBeLessThan(p['before']!)
+      expect(p['stepdown']).toBeLessThan(6)
+      expect(p['stepover']).toBeGreaterThan(0.6)
+      expect(notes[0]!.message).toContain('not tested on this machine')
+      // entered by hand, it is used and the note is gone
+      await x.clear({
+        overrides: Object.fromEntries(
+          ['stepdown', 'stepover', 'feedRate'].map((f) => [f, String(p[f])]),
+        ),
+      })
+      expect(x.pair()).toEqual([p['stepdown'], p['stepover']])
+      expect(x.warnings().filter((w) => w.rule === 'slopeFaster')).toEqual([])
+    },
+    120_000,
+  )
+})

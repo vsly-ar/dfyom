@@ -2956,6 +2956,8 @@ export const FINDING_TITLES: Readonly<
       slopeMarginEmpty: 'Margin leaves no slope',
       // DF904: the slope finish takes the clearing's steps in layers first
       slopeLayers: 'Slope steps taken in layers',
+      // OP1 (DF1150): a pair of the proven load that would clear the slope sooner
+      slopeFaster: 'Faster cut to try',
       notASide: 'Not a side',
       decorTool: 'Wrong tool for the finish',
       decorDepth: 'Finish too deep for the tool',

@@ -1,6 +1,6 @@
 # Proposal: near-optimal toolpaths, slope roughing first
 
-Status: draft (2026-12-22; OP2 built, OP1 in work) · Request: user TG #1164 (hardening [DF1150–DF1156](hardening.md#intake-user-feedback-goes-here)) · Stage: 2a ([next.md](next.md#stages)) · Builds on: [proposal-side-entry.md](proposal-side-entry.md) (side passes, low returns), [sloped-floor.md](../modes/sloped-floor.md), [feeds-speeds.md](../architecture/feeds-speeds.md) (F14, load), [safe-links.md](../modes/safe-links.md), the [optimisation engine vision](../architecture/proposal-stock-model.md#5-optimisation-engine-vision) · Terms: [glossary.md](../glossary.md)
+Status: draft (2026-12-22; OP2 and OP1 built, OQ1 to be confirmed by the user) · Request: user TG #1164 (hardening [DF1150–DF1156](hardening.md#intake-user-feedback-goes-here)) · Stage: 2a ([next.md](next.md#stages)) · Builds on: [proposal-side-entry.md](proposal-side-entry.md) (side passes, low returns), [sloped-floor.md](../modes/sloped-floor.md), [feeds-speeds.md](../architecture/feeds-speeds.md) (F14, load), [safe-links.md](../modes/safe-links.md), the [optimisation engine vision](../architecture/proposal-stock-model.md#5-optimisation-engine-vision) · Terms: [glossary.md](../glossary.md)
 
 The user: we know the stock at any point, the tool, holder, spindle and workholding, so the app can plan close to the best path; this is the project's main selling point.
 
@@ -180,6 +180,29 @@ A candidate that breaks one is dropped, whatever its time. Cheap tests first:
 - **Start and gain.** Automatic values say why in their (i): "Fastest of 1347 within the load". **Optimize** on an operation starts the longer search as a job with progress and Cancel. The result reads **2 min 54 s → 2 min 31 s** with **Apply** and the reasons (passes, lifts, load) behind (i). Apply stores the chosen values on the pass, one undo step, so later generations need no search.
 - **Agents:** an option on `plan.toolpath.generate`, no new tool.
 
+## Depth and width by time (OP1)
+
+Built 2026-12-22 (DF1150): `core/feeds-speeds/slope-time.ts` (estimate and search), `core/plan/passes/slope-pair.ts` (which slopes, and the finding), `pairedFeeds` in `core/plan/evaluate.ts`.
+
+- **Estimate.** Seconds of the side passes per level (cut, return, step over, plunge) plus the slope finish's rows in its step layers. The levels are counted as the generator counts them, over the opened region.
+- **Pairs tried.** Stepovers from the rated one to 0.5 D in 0.01 D; for each the deepest stepdown of equal mean force (F14), never deeper than the rated one, and up to 8 more levels. The feed follows chip thinning (F3), so depth, mean force and chip stay within the rating.
+- **Auto mode, no applied preset:** the fastest pair is used if the estimate says it saves at least 10 %, and if the calculator, rating it again, brings no new warning. An entered stepdown or stepover stays and only the other is chosen; with an entered feed rate nothing is chosen. The derivation gets a step `slopeTime`.
+- **Proven preset:** its pair stays. A faster pair of the same mean force is only offered, as the info finding `slopeFaster` with its estimated time, marked as not tested on this machine; the user enters it by hand ([OQ1](#questions-for-the-user)). Other presets stay without a note.
+- **Which slopes.** Only where side passes do all of the clearing: an axis-aligned rectangle that runs out of the stock at both ends and falls, all along, into a flat pocket cut before it and at least as deep, in a strip too narrow for adaptive; a plain flat end mill; no roughing pass, tile or tilted plane. Elsewhere the walls' rings take most of the time (OP3, DF1152) and pairs chosen by this estimate were up to 3 times slower when generated, so nothing is chosen there.
+
+**The measured pocket, generated** (clearing + slope finish, minutes; no rapid through metal, none below the stock bottom):
+
+| Pair                                                         | Advanced user on   | Off                |
+| ------------------------------------------------------------ | ------------------ | ------------------ |
+| Calculator's, 1.45 × 0.39 mm at 877 mm/min (auto, no preset) | 2.53 + 0.76 = 3.29 | 2.76 + 0.84 = 3.60 |
+| Proven, 1.90 × 0.56 mm at 761                                | 1.67 + 0.76 = 2.43 | 1.81 + 0.84 = 2.65 |
+| Offered beside it, 1.22 × 1.18 mm at 555                     | 1.56 + 0.75 = 2.31 | 1.86 + 0.84 = 2.70 |
+| 1.07 × 1.43 mm at 518 (this proposal's best before OP2)      | 1.98 + 0.58 = 2.56 | –                  |
+
+The gain is the proven load, not the choice: since [OP2](proposal-side-entry.md#staying-down-df1151) a pass costs little beside its cut, so in auto mode no pair saves 10 % here and the calculator's stays. The offered pair was generated at a plunge of 106 mm/min, the preset's row at 152; at 106 the proven pair takes 2.71 minutes with the setting off, so there the offer saves nothing.
+
+**How good the estimate is.** On the measured pocket generated ÷ estimated is 0.94–1.05 (eight pairs). The target of 15 % is **missed** on the test slopes (4–9 mm wide, 20–60°, aluminium and hardwood): 1.06–1.58 in aluminium and 0.32–1.72 in hardwood, mostly because the finish's step layers depend on the steps' real shape. On the 14 of them that were generated no pair used was slower than the calculator's, but in hardwood the pairs promised to save 46–74 % and saved 3–30 %. That is a sample, not a proof. The finding's seconds are such estimates too, and do not know the **Advanced user** setting. Left: DF1159.
+
 ## Patents
 
 No legal conclusions here; the owner decides, as in [TQ1](proposal-trochoidal-slots.md#questions-for-the-user).
@@ -217,10 +240,12 @@ From 34 min for the roughing that ran to about 2 min for the roughing after OP2:
 | OQ3 | Full-height step-up when it is over the rating (52 s instead of 95 s of roughing, 2.4 × the force)? | (a) never by itself; (b) offered with a warning                                                                                                       | (a); a harder test cut raises the rating for every order at once   |
 | OQ4 | Order of work: OP1–OP3 before the rest of stage 2?                                                  | (a) yes; (b) after it                                                                                                                                 | (a)                                                                |
 
-**OQ2 answered 2026-12-22: (a), yes.** 1.90 × 0.56 mm at 761 mm/min and 15600 rpm is the proven load of a single-flute end mill of about 6 mm in this aluminium. DFYOM writes nothing to the library for it; the preset is the user's to save. OQ1 (another pair of the same mean force) is not covered by that answer and stays open.
+**OQ2 answered 2026-12-22: (a), yes.** 1.90 × 0.56 mm at 761 mm/min and 15600 rpm is the proven load of a single-flute end mill of about 6 mm in this aluminium. DFYOM writes nothing to the library for it; the preset is the user's to save. OQ1 (another pair of the same mean force) is not covered by that answer.
+
+**OQ1 decided provisionally 2026-12-22** (by the coordinating agent, to be confirmed by the user after a test cut): on a proven preset the app keeps the proven pair and never takes a wider stepover by itself; a faster pair is only offered, with its time and marked as not tested. Without a proven preset it chooses freely within the calculated rating.
 
 ## Not checked
 
 - Real cutting at the best pair, and the real force: F14 is a mean-force rule, not a measurement.
-- The estimate on curved or closed slopes; OP1's first test.
+- The estimate on curved or closed slopes: OP1 leaves them out ([§ Depth and width by time](#depth-and-width-by-time-op1)).
 - Finish quality: fewer V-bit layers over lower steps should not change it; the finishing row is the same.

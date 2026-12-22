@@ -20,6 +20,7 @@ const SOURCES = [
   'shape-checks.ts',
   'passes/decor.ts',
   'passes/slope.ts',
+  'passes/slope-pair.ts',
   'holder-stock.ts',
   'module-clearance.ts',
   'material-check.ts',

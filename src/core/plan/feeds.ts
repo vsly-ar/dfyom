@@ -192,6 +192,18 @@ export interface FeedsInput {
    * Doc: docs/architecture/feeds-speeds.md#load-slider-ac3
    */
   readonly offsetLevel?: FeedsLevel
+  /**
+   * OP1 (DF1150): the pair that clears a sloped pocket soonest with its slope finish (auto mode,
+   * adaptive only): the stepover the calculator rates, and the stepdown, at most its rated one.
+   * An entered value replaces its own. `seconds` and `before`: the estimates with it and with the
+   * calculator's own pair. Doc: docs/plans/proposal-optimal-paths.md#depth-and-width-by-time-op1
+   */
+  readonly slopePair?: {
+    readonly stepdown?: number
+    readonly stepover?: number
+    readonly seconds: number
+    readonly before: number
+  }
 }
 
 /**
@@ -587,7 +599,7 @@ function engagementOf(
     | 'chamferOffset'
     | 'terraces'
   > &
-    Partial<Pick<FeedsInput, 'clearing' | 'overrides'>>,
+    Partial<Pick<FeedsInput, 'clearing' | 'overrides' | 'slopePair'>>,
 ): Engagement {
   const D = i.tool.diameter.canonical
   switch (i.kind) {
@@ -603,7 +615,7 @@ function engagementOf(
       // pass's max depth; a slope pass's flank: the full cone), not a slot, which has no data
       if (conePass(i)) return coneEngagement(i)
       if (i.clearing === 'adaptive') {
-        const ae = i.overrides?.stepover?.canonical
+        const ae = i.overrides?.stepover?.canonical ?? i.slopePair?.stepover
         return ae === undefined ? { kind: 'adaptive' } : { kind: 'adaptive', ae }
       }
       return { kind: 'slot' }
@@ -824,6 +836,25 @@ interface Scale {
   readonly factors?: LoadFactors
 }
 
+/** OP1: an adaptive pass's calculated stepdown or stepover held to the pair chosen by time. */
+function timed(i: FeedsInput, f: FeedField, r: ResolvedFeed): ResolvedFeed {
+  const pair = i.slopePair
+  if (pair === undefined || i.clearing !== 'adaptive') return r
+  const chosen = f === 'stepdown' ? pair.stepdown : f === 'stepover' ? pair.stepover : undefined
+  if (chosen === undefined || (f === 'stepover' && i.overrides.stepover !== undefined)) return r
+  const step = (value: number): DerivationStep => ({
+    step: 'slopeTime',
+    formula: 'fastest pair within the rated load, slope finish included',
+    inputs: { rated: r.value, seconds: pair.seconds, before: pair.before },
+    result: value,
+    unit: 'mm',
+  })
+  // the stepover is the one the calculator was given (its step would call it entered)
+  if (f === 'stepover') return { ...r, derivation: [step(r.value)] }
+  const value = Math.min(r.value, chosen)
+  return { ...r, value, derivation: [...(r.derivation ?? []), step(value)] }
+}
+
 /** The largest stepover a level may raise to (× D): the command's limit for pockets. */
 const LEVEL_STEPOVER_CAP = 0.9
 
@@ -964,12 +995,14 @@ function resolveAtLevel(
       if (terraced(f)) return strategy(f)
       // AC3: adaptive's stepover is the calculator's optimal load
       if (f === 'stepover' && !(adaptive && sugg.stepover.isSome())) return strategy(f)
-      const calc = sugg[f].map((v): ResolvedFeed => ({
-        value: v.value,
-        unit: UNIT[f],
-        source: 'calculator',
-        derivation: v.derivation,
-      }))
+      const calc = sugg[f].map((v): ResolvedFeed =>
+        timed(i, f, {
+          value: v.value,
+          unit: UNIT[f],
+          source: 'calculator',
+          derivation: v.derivation,
+        }),
+      )
       return f === 'stepdown' ? or(calc, () => strategy(f)) : calc
     }
     fields = perField((f) =>

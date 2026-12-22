@@ -59,10 +59,11 @@ export async function sloped(
   tools: readonly object[] = [ball('6')],
   more?: (s: Awaited<ReturnType<typeof planSetup>>) => Promise<void>,
   services?: Partial<Services>,
+  material: { readonly name: string; readonly class: 'hardwood' | 'aluminum' } = STOCK.material,
 ) {
   const s = await planSetup({
     part: false,
-    stock: STOCK,
+    stock: { ...STOCK, material },
     ...(services === undefined ? {} : { services }),
   })
   const ids: string[] = []

@@ -305,6 +305,7 @@ export type StepId =
   | 'toolCap'
   | 'contactSpeed'
   | 'torque'
+  | 'slopeTime'
 
 /** One step of an explanation: rendered as a formula/tooltip, returned verbatim to agents. */
 export interface DerivationStep {
