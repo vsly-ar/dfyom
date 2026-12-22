@@ -88,12 +88,18 @@ describe('the bottom chamfer of through cells (P5)', () => {
   it('bottomEdgeFace: a through pocket has one, a blind pocket none', async () => {
     const s = await setup()
     await add(s, { cell: { kind: 'circle', diameter: '6' }, through: true })
-    expect(bottomEdgeFace(loaded(s).operations.find((o) => o.id === 'pattern1_pocket'))).toBe(
-      'stock.bottom',
-    )
+    expect(
+      bottomEdgeFace(
+        loaded(s).operations.find((o) => o.id === 'pattern1_pocket'),
+        loaded(s).operations,
+      ),
+    ).toBe('stock.bottom')
     await update(s, { through: false })
     expect(
-      bottomEdgeFace(loaded(s).operations.find((o) => o.id === 'pattern1_pocket')),
+      bottomEdgeFace(
+        loaded(s).operations.find((o) => o.id === 'pattern1_pocket'),
+        loaded(s).operations,
+      ),
     ).toBeUndefined()
   })
 

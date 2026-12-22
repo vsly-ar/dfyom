@@ -11,6 +11,7 @@
 import type { Services } from '../../commands/context'
 import { asCutStamps, inProcessStockInput } from '../../plan/in-process-stock'
 import { planOperationInputs } from '../../plan/inputs'
+import { machinedDoc } from '../../plan/left-out'
 import { loadPlan } from '../../plan/plan'
 import type { ProjectDoc } from '../../project/document'
 import { stockStartTask } from '../../workers/tasks'
@@ -28,7 +29,7 @@ export { columnsOf }
  * Refused when the plan has none (`noneCut`), or a cut operation has no toolpath yet (`notGenerated`).
  */
 export async function asCutStart(
-  doc: ProjectDoc,
+  stored: ProjectDoc,
   services: Services,
   map: SimStockMap,
   where: string,
@@ -36,6 +37,7 @@ export async function asCutStart(
   const planId = map.planId
   if (planId === undefined)
     return fail('run.notSimulating', 'the simulation has no plan', { where })
+  const doc = machinedDoc(stored, planId, services)
   const loaded = loadPlan(doc, planId, where)
   if (loaded.isErr()) return loaded
   const plan = loaded.unwrap()

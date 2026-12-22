@@ -20,6 +20,7 @@ import { runMessages } from '../../messages/run'
 import { useRegion2d, useReplica } from '../../shell/ShellContext'
 import { loadedPlanOf } from '../plan/model'
 import { activeJob } from './machine-state'
+import { useRunPlan } from './run-plan'
 import { runSetup } from './plan-info'
 import type { Vec3 } from '../../../../core/toolpath/model'
 import { zeroStale } from './run-guard'
@@ -74,7 +75,9 @@ function useRunSetup(): Pick<RunWorkholding, 'plan' | 'setup' | 'zero'> | undefi
   const chosenSetup = useRun((s) => s.setupId)
   const file = useRun((s) => s.file)
   const doc = replica.status === 'open' ? replica.doc : undefined
-  const plan = file === undefined && planId !== undefined ? doc?.plans[planId] : undefined
+  const plan = useRunPlan(
+    file === undefined && planId !== undefined ? doc?.plans[planId] : undefined,
+  )
   const setupId = useRun((s) => {
     const job = activeJob(s.status)?.plan
     return job !== undefined && job.planId === planId ? job.setupId : chosenSetup

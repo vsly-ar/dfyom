@@ -13,6 +13,7 @@ import type { ProjectDoc, UnitSystem } from '../../project/document'
 import { Quantity } from '../../quantity/quantity'
 import { PlanWarningSchema, tooShortText, usableStickout, type PlanWarning } from '../checks'
 import type { Services } from '../../commands/context'
+import { machinedDoc } from '../left-out'
 import { findPlanDTO, loadPlanDTO, type LoadedPlan } from '../plan'
 import {
   lengthDTO,
@@ -694,7 +695,12 @@ function setFindings(
   setup: SetupDTO,
   services: Services,
 ): { findings: PlanWarning[]; movesUnchecked: string[] } {
-  const inputs = planOperationInputs(doc, plan.dto.id, undefined, services.region2d)
+  const inputs = planOperationInputs(
+    machinedDoc(doc, plan.dto.id, services),
+    plan.dto.id,
+    undefined,
+    services.region2d,
+  )
   const cache = services.toolpaths
   const r = checkedWorkholdingFindings(
     plan,
@@ -759,7 +765,12 @@ function autoItems(
       { issues: [{ path: ['auto'], rule: 'vise', message: 'the setup has a vise' }], where },
     )
   const port = services.region2d
-  const inputs = planOperationInputs(doc, plan.dto.id, undefined, port)
+  const inputs = planOperationInputs(
+    machinedDoc(doc, plan.dto.id, services),
+    plan.dto.id,
+    undefined,
+    port,
+  )
   if (inputs.isErr()) return inputs
   const cache = services.toolpaths
   const pairs: { input: PlanOperationInput; toolpath: Toolpath }[] = []

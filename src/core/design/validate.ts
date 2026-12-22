@@ -843,7 +843,7 @@ export function operationIssues(
           'single sides belong to one loop: give that loop in loops',
         )
         c.check(
-          !isBottomChamfer(op, edge),
+          !isBottomChamfer(op, edge, ops),
           'sides',
           'chamferSides',
           'single sides of a bottom edge are not supported yet: break the whole loop',
@@ -973,7 +973,7 @@ export function operationIssues(
       }
       if (edge !== undefined) {
         // E4b: a through profile's bottom edge from the opposite stock face (a flipped setup)
-        const bottom = bottomEdgeFace(edge)
+        const bottom = bottomEdgeFace(edge, ops)
         // DF155: a one-sided chamfer of a top-face Line may stand on a top facing's floor
         const allowed = chamferFaces(edge, ops.slice(0, index))
         const floors = allowed.filter((f) => f !== edge.on && f !== bottom)
@@ -1052,7 +1052,7 @@ export function checkOperations(
  * docs/plans/proposal-edge-finishes.md#the-edge-break-feature).
  */
 export function chamferFaces(edge: Operation, before: readonly Operation[]): string[] {
-  const bottom = bottomEdgeFace(edge)
+  const bottom = bottomEdgeFace(edge, before)
   const floors =
     chamferEdgeKind(edge) === 'wall' && edge.kind === 'line' && edge.on === STOCK_TOP
       ? before.filter((o) => o.kind === 'facing' && o.on === STOCK_TOP).map((o) => `${o.id}.floor`)

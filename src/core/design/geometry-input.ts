@@ -18,6 +18,7 @@ import type {
   Contour,
   LinePathLevels,
   Vec2,
+  EdgeBreakEdge,
   OperationGeometry,
   OperationPlane,
   LoopChamferGeometry,
@@ -76,6 +77,7 @@ import {
   type Point,
   type Shape,
   roughingOwnerId,
+  stockFaceUnder,
 } from './operation'
 import {
   defaultBeforeStaying,
@@ -103,10 +105,10 @@ import {
   type SurfaceEntry,
 } from './surfaces'
 import { shapeCentre } from './anchor'
-import { instanceOf, stepOf } from './feature'
+import { CLONES_ID, EDGE_BREAK_ID, instanceOf, ownerOf, stepOf } from './feature'
 import { userPlaneFrame } from './plane'
 import { contourRange, hingeDistance, slopeFloor, type SlopeFloor } from '../geometry/slope'
-import type { EdgeTop } from '../geometry/edge-top'
+import { EDGE_LEVEL_TOLERANCE, type EdgeTop } from '../geometry/edge-top'
 import { edgeHeight } from './edge-height'
 
 const vec2 = (p: Point) => [p[0].canonical, p[1].canonical] as const
@@ -248,6 +250,7 @@ export function toGeometryInput(
     references,
     ...(Object.keys(dependants.unwrap()).length === 0 ? {} : { dependants: dependants.unwrap() }),
     ...cloneGroups(part.operations),
+    ...edgeBreakGroups(part.operations),
   })
 }
 
@@ -308,6 +311,43 @@ function cloneGroups(ops: readonly Operation[]): { cloneGroups?: string[][] } {
     g.push(op.id)
   }
   return groups.size === 0 ? {} : { cloneGroups: [...groups.values()] }
+}
+
+/**
+ * RE2: the edge breaks (an edge break's operations and free chamfers, not the countersinks of
+ * holes) that share one state of the part, group by group: those in a row, and all copies of one
+ * Clones feature, whose copies would else each need a state. Left out when there are none, so other
+ * inputs stay byte-identical. Doc: docs/architecture/geometry.md#edges-before-an-edge-break
+ */
+function edgeBreakGroups(ops: readonly Operation[]): { edgeBreaks?: EdgeBreakEdge[][] } {
+  const byId = new Map(ops.map((o) => [o.id, o]))
+  const isBreak = (op: Operation): boolean => {
+    if (op.owner.isNone()) return op.kind === 'chamfer'
+    const { featureId, role } = op.owner.unwrap()
+    const source = instanceOf(role) < 2 ? undefined : byId.get(stepOf(role))
+    if (source !== undefined) return isBreak(source)
+    return EDGE_BREAK_ID.test(featureId) || /(^|_)edgeBreak[1-9]\d*_/.test(role)
+  }
+  const groups: EdgeBreakEdge[][] = []
+  let open: EdgeBreakEdge[] | undefined
+  // the feature whose copies the open group collects
+  let copies: string | undefined
+  for (const op of ops) {
+    // removes nothing of its own: a roughing pass, a laser mark
+    if (op.kind === 'mark' || ('roughing' in op && op.roughing === true)) continue
+    const owner = ownerOf(op)
+    const copyOf = owner !== undefined && CLONES_ID.test(owner) ? owner : undefined
+    if (isBreak(op)) {
+      if (open === undefined) groups.push((open = []))
+      open.push({
+        operation: op.id,
+        ...(op.kind !== 'chamfer' || op.levelFrom === undefined ? {} : { level: op.levelFrom }),
+        ...(op.kind !== 'chamfer' || op.at === undefined ? {} : { at: op.at }),
+      })
+      copies = copyOf
+    } else if (copyOf === undefined || copyOf !== copies) open = undefined
+  }
+  return groups.length === 0 ? {} : { edgeBreaks: groups }
 }
 
 /**
@@ -639,11 +679,12 @@ function operationGeometry(
       ) {
         const source = op.sourceEdge.isSome() ? op.sourceEdge.unwrap() : undefined
         // E4b: a through profile's bottom edge, read in the opposite face's frame (mirrored)
-        const flip = isBottomChamfer(op, edgeOp)
-          ? flipOf(edgeOp.on, on.direction, ctx.stock)
+        const under = stockFaceUnder(edgeOp.on, ops)
+        const flip = isBottomChamfer(op, edgeOp, ops)
+          ? flipOf(under, on.direction, ctx.stock)
           : undefined
         const tabs =
-          flip === undefined ? [] : bottomTabs(ctx.built, edgeOp.id, edgeOp.on, flip, ctx.stock)
+          flip === undefined ? [] : bottomTabs(ctx.built, edgeOp.id, under, flip, ctx.stock)
         // DF668: the edge operation's own face, where its depth is measured from
         const edgeOnZ =
           flip !== undefined
@@ -712,13 +753,18 @@ function operationGeometry(
       }
       const edge = chamferEdge(ops.slice(0, index), op.edgeOf)
       if (edge === undefined) return bug(op, `edge ${op.edgeOf} is not an earlier round operation`)
+      // a round through pocket's bottom edge: its centre in the opposite face's frame
+      const back = isBottomChamfer(op, edgeOp, ops)
+        ? flipOf(stockFaceUnder(edgeOp!.on, ops), on.direction, ctx.stock)
+        : undefined
+      // the edge's own axis, so both solids are placed by one transform (coaxial)
+      const center = back === undefined ? edge.center : flipPoint(back, edge.center)
       return Ok({
         kind: 'chamfer',
         id: op.id,
         ...direction,
-        onZ: on.faceZ.toNumber(),
-        // the edge's own axis, so both solids are placed by one transform (coaxial)
-        center: edge.center,
+        onZ: mouthHeight(op, on, ctx, center, edge.diameter),
+        center,
         edgeOf: op.edgeOf,
         edgeDiameter: edge.diameter,
         // the chamfer's diameter from its edge (D45: the width is stored)
@@ -1199,6 +1245,35 @@ function withEdgeHeight(
       ...(top === undefined ? {} : { top }),
     },
   }
+}
+
+/**
+ * RE4: the height of a round edge's mouth: a cut after the hole (a facing, a pocket round it) has
+ * lowered it below the face the chamfer stands on. Not level, or not known: that face.
+ */
+function mouthHeight(
+  op: Extract<Operation, { kind: 'chamfer' }>,
+  on: SurfaceEntry,
+  ctx: { readonly built: readonly OperationGeometry[]; readonly realHeight?: Set<string> },
+  center: Vec2,
+  diameter: number,
+): number {
+  const face = on.faceZ.toNumber()
+  if (on.plane !== undefined || op.levelFrom !== undefined) return face
+  const h = edgeHeight(
+    {
+      edgeOf: op.edgeOf,
+      edge: {
+        shape: { center, contour: { kind: 'circle', radius: diameter / 2 } },
+        side: 'inside',
+      },
+      direction: on.direction,
+    },
+    ctx.built,
+  )
+  if (h.kind !== 'level' || Math.abs(h.z - face) <= EDGE_LEVEL_TOLERANCE) return face
+  ctx.realHeight?.add(op.id)
+  return h.z
 }
 
 /** DF668: the least wall a blind edge keeps below its real height (mm). */

@@ -6,6 +6,7 @@
 // Doc: docs/architecture/workers.md#evaluation-status, docs/architecture/overview.md#ipc,
 // docs/modes/plan-v0.2.md#plan-only-edits-and-the-snapshot-scene
 import { z } from 'zod'
+import { notCutIn } from '../core/plan/left-out'
 import type { PartEvaluationState } from '../core/design/evaluation'
 import type { PartEvaluationView, PlanStepReply, PlanStepRequest } from '../shared/preload-api'
 import type { AppHost } from './host/app-host'
@@ -37,6 +38,7 @@ function viewOf(
             surfaces: e.surfaces,
             ...(e.construction.length === 0 ? {} : { construction: e.construction }),
           },
+          ...(planId === undefined ? {} : { notCut: notCutIn(e.breaks) }),
         }
       : {}),
     ...(state.error === undefined ? {} : { error: state.error.toJSON() }),

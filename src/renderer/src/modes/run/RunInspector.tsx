@@ -51,6 +51,7 @@ import { ClearanceChip } from './ClearanceChip'
 import { Dro } from './Dro'
 import { QuickSlots, useZeroHover } from './QuickSlots'
 import { OverridesSection, useMachineOverrideLimits } from './OverridesSection'
+import { useRunPlan } from './run-plan'
 import { canResume, planRunInfo } from './plan-info'
 import { pauseMessage } from './RunDialogs'
 import { CutMarksNote } from './CutMarks'
@@ -670,7 +671,7 @@ function SetupChangeNote({
   setupId: string
 }): React.JSX.Element | null {
   const store = useRunStore()
-  const plan = doc.plans[planId]
+  const plan = useRunPlan(doc.plans[planId])
   if (plan === undefined) return null
   const info = planRunInfo(plan, setupId)
   const n = info.setups.findIndex((x) => x.id === info.setup.id) + 1

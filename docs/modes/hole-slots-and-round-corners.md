@@ -110,6 +110,8 @@ Code: `geometry/chamfer-recess.ts` (where a tool meets a wall, `recessShift`), `
 
 ### The walls around a chamfer (DF679)
 
+> **Since RE7** (2026-12-22) a wall no longer refuses a V-bit along an edge: it is cut where the tool reaches and the rest stays sharp ([edge-chamfers.md](edge-chamfers.md#stretches)). The walls below still move the ring into the hole, and they still refuse tools (rule `recess`) for round mouths, grooves and fillets, and in a plan whose part was not evaluated. The same goes for the slotted holes of DF429.
+
 Any chamfer or fillet below the stock's face can have walls around it: a countersink near the side of a rectangular pocket, the outer wall of a nested recess, a pocket's broken edge beside the pocket around it. One rule reads them all from the geometry of the operations before the chamfer, whichever of them made the wall.
 
 - **Walls.** Going up from the chamfer's face to the stock's top, the air at each height is every earlier pocket, hole and facing of the same face or plane that goes down to it. The boundary of that air is the wall, less the stretches where another of those cuts goes on (a wall already removed) and those on or off the stock's edge (an open side). Each wall has its least distance to the chamfer's edge, its height and its floor fillet. The distances are exact on lines and arcs.
@@ -125,7 +127,7 @@ Any chamfer or fillet below the stock's face can have walls around it: a counter
 The same rule, with walls it did not see before:
 
 - **An edge whose height changes** ([edge height](edge-chamfers.md#edge-height-df668)). The walls are read at each height of the edge, over the stretch at that height. On a slope the edge is read in at most 32 steps of height, each at its lowest point. The sloped floor the edge lies on is no wall itself.
-- **A step in the edge** (a pocket's rim across a 4 mm step). The step stands at the end of the lower stretch, so every tool that follows the edge cuts into it. Rule `recess` refuses every tool. Break the sides that do not cross the step instead (`sides`).
+- **A step in the edge** (a pocket's rim across a 4 mm step; fillets only since RE7). The step stands at the end of the lower stretch, so every tool that follows the edge cuts into it. Rule `recess` refuses every tool. Break the sides that do not cross the step instead (`sides`).
 - **No edge, no dive.** Where no edge is left, the tool must not follow the floor beside it. A stock face's outline ends at the step of a region facing or a pocket, and the run ends there at its own height. A rim through another cut that is as deep as the edge's own operation, or deeper, has no edge there: the tool runs on through the air at the level of the rest. A shallower cut leaves a real edge on its floor, which is a step.
 - **A groove's one-sided chamfer** (a Line on a pocket's floor). The walls are measured from the groove's kept wall, with the groove as wide as the plan's tool on the Line. The groove itself is air, so stock that the Line took off beside the edge is no wall. A kept side that lies within a wall counts as a wall at distance 0. The groove's two ends are open ends.
 - **Open ends** (`ahead`). Along the edge a wall is measured straight across, less the axis' distance from the edge. Where a run along single sides or a groove ends, the tool passes nothing more: a wall ahead is measured from the axis itself.

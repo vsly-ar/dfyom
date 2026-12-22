@@ -9,6 +9,7 @@ import { laserFilePath } from '../../shared/export-paths'
 import { Err, fail, Ok, type AppResult, type AsyncAppResult } from '../../shared/result'
 import { defineCommand } from '../commands/define'
 import type { JobProgress, Services } from '../commands/context'
+import { chamferSteps } from '../plan/chamfer-steps'
 import { PlanWarningSchema, type PlanWarning } from '../plan/checks'
 import { planOperationInputs, type PlanOperationInput } from '../plan/inputs'
 import { holderStockCheck, holderStockFindings } from '../plan/holder-stock'
@@ -16,6 +17,7 @@ import { moduleFindings } from '../plan/module-clearance'
 import { pinHoleFindings } from '../plan/pin-holes'
 import { asCutStamps } from '../plan/in-process-stock'
 import { PlanIdSchema, PlanRecordIdSchema, type SetupDTO } from '../plan/plan.dto'
+import { awaitMachinedDoc, leftOutAt } from '../plan/left-out'
 import { loadPlan, type LoadedPlan } from '../plan/plan'
 import {
   focusCountsFrom,
@@ -285,14 +287,18 @@ const neverAborted = new AbortController().signal
  * operation); toolpaths generated before it stay cached.
  */
 export async function exportPlan(
-  doc: ProjectDoc,
+  stored: ProjectDoc,
   planId: string,
-  services: Pick<Services, 'workers' | 'toolpaths' | 'region2d' | 'appVersion'>,
+  services: Pick<Services, 'workers' | 'toolpaths' | 'region2d' | 'appVersion' | 'evaluations'>,
   opts: PlanExportOptions = {},
 ): AsyncAppResult<PlanExport> {
   const where = 'plan.export'
   const cache = cacheOf(services, where)
   if (cache.isErr()) return cache
+  // RE4: chamfers whose edge is gone are not in the program (docs/modes/edge-chamfers.md)
+  const machined = await awaitMachinedDoc(stored, planId, services, opts.signal ?? neverAborted)
+  if (machined.isErr()) return Err(machined.unwrapErr().withContext(where, { planId }))
+  const doc = machined.unwrap()
   const loaded = loadPlan(doc, planId, where)
   if (loaded.isErr()) return loaded
   // DF234 LZ4: the laser marks are drawn after everything milled, which never sees them
@@ -325,6 +331,14 @@ export async function exportPlan(
   // (a resume at a laser mark has its own refusal)
   if (resumeAt === -1 && marked.isErr())
     return Err(marked.unwrapErr().withContext(where, { planId }))
+  const gone =
+    resumeAt === -1 ? leftOutAt(stored, planId, opts.resumeFrom ?? '', services) : undefined
+  if (gone !== undefined)
+    return fail('input.malformed', gone, {
+      where,
+      data: { planId, setupId: setup.id },
+      issues: [{ path: ['from'], rule: 'notCut', message: gone }],
+    })
   if (resumeAt === -1 || (resumeAt !== undefined && ops[resumeAt]!.cut === true))
     return fail('input.malformed', `operation ${opts.resumeFrom} is not in this setup`, {
       where,
@@ -336,12 +350,19 @@ export async function exportPlan(
   // DF831: a setup that mills nothing is its laser work after the tool that takes Z0
   const drawnOnly =
     ops.length === 0 && laserMarksOf(whole.setups.find((s) => s.id === setup.id)!).length > 0
-  if (ops.length === 0 && !drawnOnly)
-    return fail('plan.check', 'the plan has no operations to export', {
+  if (ops.length === 0 && !drawnOnly) {
+    // RE4: all it has is chamfers that are not cut
+    const only = stored.plans[planId]?.setups.find((s) => s.id === setup.id)?.operations.length
+    const message =
+      only === undefined || only === 0
+        ? 'the plan has no operations to export'
+        : `${setup.name} cuts nothing: the edges of its chamfers are gone or cannot be cut yet`
+    return fail('plan.check', message, {
       where,
       data: { planId },
-      issues: [{ path: ['planId'], rule: 'empty', message: 'the plan has no operations' }],
+      issues: [{ path: ['planId'], rule: 'empty', message }],
     })
+  }
   // DF135: already-cut operations are generated (their removal counts for the links) but never
   // exported; a setup with only cut ones has no program (docs/modes/cut-state.md)
   if (!drawnOnly && ops.every((x) => x.cut === true))
@@ -732,16 +753,19 @@ export async function exportPlan(
     const first = blocked.find((h) => h.kind === 'travel') ?? blocked[0]
     if (first === undefined) return Ok(undefined)
     const names = missing([first.index], stands, cuts)
+    // DF1169: a chamfer beside a slope left in steps says so
+    const messageOf = (h: MaterialHit) =>
+      materialMessage(h, chamferSteps(plan, all[h.index]!) !== undefined)
     return fail(
       first.kind === 'travel' ? 'plan.travel.collision' : 'plan.check',
-      `${generated[first.index]!.label}: ${materialMessage(first)}${whereUnfinished(names)}`,
+      `${generated[first.index]!.label}: ${messageOf(first)}${whereUnfinished(names)}`,
       {
         where,
         data: { planId, setupId: setup.id },
         issues: blocked.map((h) => ({
           path: [all[h.index]!.planOperationId, h.kind === 'travel' ? 'travel' : 'cut'],
           rule: materialRule(h),
-          message: `${generated[h.index]!.label}: ${materialMessage(h)}`,
+          message: `${generated[h.index]!.label}: ${messageOf(h)}`,
           params: { ...materialParams(h), ...afterOf(names) },
         })),
       },

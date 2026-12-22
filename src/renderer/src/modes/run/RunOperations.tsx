@@ -49,6 +49,7 @@ import {
   useReducedMotion,
 } from '../../ui'
 import { useDwell, PHRASE_DWELL_MS } from './GcodePanel'
+import { useRunPlan } from './run-plan'
 import { resumePoints } from './plan-info'
 import { PREVIEW_JOB, useRun, useRunProgram, useRunStore, type RunEnd } from './run-store'
 import { withToolName } from './ToolName'
@@ -163,7 +164,7 @@ export function RunOperations({
   const seen = job?.jobId === program?.jobId ? job?.executing : undefined
   if (job !== undefined && seen !== undefined && (last?.jobId !== job.jobId || last.line !== seen))
     setLast({ jobId: job.jobId, line: seen })
-  const plan = planId === undefined ? undefined : doc?.plans[planId]
+  const plan = useRunPlan(planId === undefined ? undefined : doc?.plans[planId])
   const preview = usePreviewRows(plan, setupId, plan === undefined ? fileOps : undefined)
   const own = program !== undefined && record?.jobId === program.jobId ? record : undefined
   const runShown =

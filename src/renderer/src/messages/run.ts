@@ -2894,6 +2894,11 @@ export const runMessages = {
       'The plan changed since the stop: the resumed program is exported from the current plan.',
     stoppedRemoved:
       'The operation the run stopped in is no longer in this setup. Choose where to resume.',
+    /** RE6: the run had a chamfer or fillet the plan leaves out now. */
+    stoppedNotCut: (name: string) =>
+      `The run stopped in ${name}, which is not cut any more: its finding in Plan says why. Choose where to resume.`,
+    notCutNow: (names: readonly string[]) =>
+      `Not cut any more: ${names.join(', ')}. The finding in Plan says why.`,
     reordered: 'The operations were reordered since the stop. Check where to resume.',
     /** DF248: where the resume starts and how it was found (labels; the sentences are the (i)). */
     resumeStartsAtLabel: 'Starts at',
@@ -3714,6 +3719,8 @@ export const runMessages = {
       noProgram: 'No program',
       noProgramHint: 'Open the project or the file the run was from to resume it.',
       changedHint: 'The plan changed since the run: resume from an operation instead.',
+      notCutHint:
+        'The plan no longer cuts all of the run’s operations: resume from an operation instead.',
       fileChanged: 'File changed since the run',
       fileChangedHint: 'The file changed since the run.',
     },

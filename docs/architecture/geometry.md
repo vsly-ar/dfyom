@@ -56,6 +56,8 @@ A surface id is derived from the operation and the surface's role, e.g. `pocket1
 | `manifold/`                                                      | `loadManifold(source)` → `SolidKernel` on `manifold-3d` with the arena; the **only** code importing `manifold-3d` or calling `.delete()`                                                                                                                                                                                                                                      | 2.6                 |
 | `evaluate.ts`, `operation-cache.ts`                              | `evaluatePart(input, solids, steps?, region2d?, cache?) → AppResult<PartEvaluation>`: build (unchanged operations from the cache), compose in subtraction layers ([clone layers](#clone-layers) first), map surfaces, the two error checks (`status`, `airSurface`), then `checks.ts`; `testing/`: [test part](#testing), analytic and mesh oracles, test-only Node wasm host | 2.7 (checks: 2.8)   |
 | `checks.ts`                                                      | `geometryChecks`: pieces (`decompose`), `dfm.loosePiece`, `dfm.retainedRemoved`; `construction.ts`: construction surfaces and `dfm.surfaceCutAway` ([evaluation checks](#evaluation-checks))                                                                                                                                                                                  | 2.8                 |
+| `part-edges.ts`, `surface-shape.ts`                              | `partEdges(mesh, input) → PartEdge[]`: the runs a chamfer can sit on; `surfaceShapes(input)`: a surface id's exact plane or cylinder ([edges of the part](#edges-of-the-part))                                                                                                                                                                                                | RE1                 |
+| `edge-break-runs.ts`                                             | [Which edges an edge break takes](#which-edges-an-edge-break-takes), its findings, shared stops                                                                                                                                                                                                                                                                               |
 | `dfm.ts`                                                         | `parameterChecks(input, { tools, unitSystem }) → DfmWarning[]`: synchronous, pure parameter and tool checks ([below](#parameter-and-tool-checks))                                                                                                                                                                                                                             | 2.8                 |
 | `evaluate.perf.ts`                                               | [Performance budgets](#performance-budgets-v01), run by `npm run perf` (not part of `npm run check`)                                                                                                                                                                                                                                                                          | 2.7                 |
 
@@ -118,6 +120,64 @@ The part with only some of its operations cut, for the 3D views ([proposal](../p
 | `profile1.wall[i]`, `.corner[i]`                             | Shape-side prism (inner for `outside`, outer for `inside`)                     |
 | `profile1.tab[i].top`, `.tab[i].end[0\|1]`                   | Tab band top cap and end faces                                                 |
 
+### Edges of the part
+
+The edges a V-bit can bevel, read from the evaluated solid instead of from operations' loops (RE1, [proposal](../plans/proposal-real-edges.md#finding-the-edges)). `partEdges(mesh, input)` (`part-edges.ts`) takes the labelled mesh and returns **runs** (`PartEdge`), for each of the six directions:
+
+- **What counts.** A convex mesh edge between two surfaces that turns outward by at least 20°, one of them a flat **face** turned to the tool, the other a **wall** within 1° of its axis. A round wall counts only for the tool axis it was cut along.
+- **A run** is one stretch of one wall on one face, air on its left seen from the tool. It knows the surfaces at its two ends, none when it is closed. A wall that crosses two floors has one run per floor.
+- **Numbers.** `surface-shape.ts` gives each surface its exact plane or cylinder from the operation's input. Run points are moved onto the wall's shape and the face's plane, so a run's line or arc and its height never come from the mesh; the mesh only says where it ends. A surface without a known shape (drill point, floor fillet, bevel) has none; a flat one then uses the mesh's plane and a run on another round wall has `element: null`.
+- **Left out.** Edges of tabs, offcuts, skins and bevels; edges with material above them all along; edges wholly in waste (`faceWaste`); runs under 0.02 mm. Runs also join over gaps up to 0.02 mm, where nearly coincident cuts leave slivers.
+
+Tests: `part-edges.test.ts` (lengths and heights against hand values; every mesh point of a surface within the chord tolerance of its shape).
+
+#### Edges before an edge break
+
+An edge break sits on the part as it was before it, so `evaluatePart` stops there and reads that part's edges (RE2, [proposal](../plans/proposal-real-edges.md#finding-the-edges)). `PartEvaluation.edges` has one entry per group of edge breaks: its operations and their `runs`. The bevels are made on them and the findings read them (both below).
+
+- **Groups.** `toGeometryInput` writes `edgeBreaks`: edge breaks and free chamfers in a row are one group, and so are all copies of one Clones feature. Countersinks of holes are none. A part without edge breaks has no `edgeBreaks` and evaluates exactly as before.
+- **Stages.** Before a group, everything but edge breaks is cut that comes before the group's last operation, in design order. So a cut later in the design does not change the edges a group sees, and the order inside a group does not matter. An earlier group's bevels are cut by then; a bevel is no edge.
+- **Shared stops.** A group whose edges no cut comes near before the next group waits for that one (`sharedStops`): its edges are the same there, and each stop costs a mesh of the whole part. Its entry then names the operations of both.
+- **Same solid.** Removal does not depend on order: volume and surfaces stay, though a flat face may be triangulated differently.
+- **Kept.** The runs are kept in the operation cache by the inputs of what is cut before them, so an edit of the bevel does not read them again.
+- **A part that cannot be read** (its mesh has triangles on no surface) gives `runs: null`; the evaluation goes on, because a later operation may cut the bad place away.
+- **Not at a step:** `evaluateStep` reads no edges; it takes the bevels from the whole part's `breaks`.
+- **Budget:** at most 1.5 times the evaluation without the stop, for one group. Measured 2026-12-22 (`evaluate.perf.ts`, both kinds of run in turn, medians) on a Threadripper 1950X shared with other test runs (load about 50 on 32 threads); the ratio holds, the times are three to four times those of the quiet reference machine:
+
+| Part, one bevelled rim, its group last | All new             | Bevel edited, caches warm | A pocket before it edited, caches warm |
+| -------------------------------------- | ------------------- | ------------------------- | -------------------------------------- |
+| Test part                              | 49 → 60 ms (1.24)   | 33 → 34 ms (1.05)         | 35 → 45 ms (1.29)                      |
+| 30 pockets and 120 drills              | 674 → 874 ms (1.30) | 518 → 586 ms (1.13)       | 455 → 621 ms (1.36)                    |
+
+Four groups on the 30 pockets and 120 drills, each bevel right after its pocket: 644 → 663 ms (1.03) with one shared stop, 673 → 841 ms (1.25) with a cut on each edge after its bevel, so four stops. All new, load about 17.
+
+##### Which edges an edge break takes
+
+`chosenRuns` (`edge-break-runs.ts`) takes the runs of its direction along the walls it names: its operation's, or the stock's sides; with loops or sides only those nearest to them; for a groove the side that stays. **On** keeps those that lie on that surface, by place and not by name. `at` keeps the picked run; the forms and what each edit does are in [proposal § Storing an edge](../plans/proposal-real-edges.md#storing-an-edge). Like the runs it travels beside the operation (`PartGeometryInput.edgeBreaks`), so a toolpath's input does not change with it. A chamfer on a user plane is left out: edges are read in the six directions.
+
+- `dfm.edgeBreakStale`: no run is left (`reason`: `gone`, `level` for On, `at`, or `failed`, below).
+- `dfm.edgeBreakCutAway`: a later operation takes the edge. `lowered` when it leaves a sharp edge on the same wall, which the bevel would follow if it came after (**Move after Pocket 2**); otherwise only when nothing of the edge is left. A cut that takes a stretch away for good is no finding. The finished part is searched only when a later cut holds a place on the edge.
+
+##### A bevel that cannot be made
+
+A chamfer or fillet whose solid from its loops fails, or that leaves triangles on no surface, is made from its runs. When that fails as well, it is left out and the part composed again without it, with `dfm.edgeBreakStale` (`failed`). One bad chamfer never fails the evaluation, nor the part at a step, and a plan leaves it out too. Every other failure still fails the evaluation.
+
+##### Bevels on the real edges
+
+`edgeBreakResult` (`edge-break-bevels.ts`, RE4) compares each edge break with its runs and says what the part gets (`PartEvaluation.breaks`):
+
+- **`loops`:** the solid of the operation's loops, when it is the same bevel: every run lies at its height (0.002 mm, on a slope plus what the sampling of its height is off) and none climbs. Its cache and its toolpath stay.
+- **`runs`:** `runBevelSolids` (`run-bevels.ts`) makes the solid from the runs: one piece per run at the run's own height, cut off at the wall it ends on, with a cone where the material goes round a corner. A V-bit's bevel falls from the face, at the width, to the wall with the gradient g = √(cot² β − tan² θ), θ the climb of the edge, so it has no step on a face that slopes across. Round an arc on a slope that gradient changes along the arc and the bevel is curved: its sections follow `BevelHeights` (`bevel-heights.ts`), as the toolpath does. Places steeper than g = ½ cot β stay sharp (`steep`). A fillet keeps its level round, which its tool is lifted for ([DF714](../modes/edge-chamfers.md#a-fillet-on-a-slope-df714)).
+- **`none`:** left out, with `dfm.edgeBreakStale`: the reasons above or `steep`, all of it too steep.
+
+It also says what the toolpath can do with a bevel. A V-bit follows the runs ([stretches](../modes/edge-chamfers.md#stretches), RE7), [on a slope](../modes/edge-chamfers.md#a-bevel-on-a-slope) too (RE8). A fillet and a round rim still follow the operation's loops. `uncut` (`height`, `slope`, `step`, `more`) is a bevel the design shows and a plan does not cut; `missed` is the length a fillet's toolpath passes over in the air. Both raise `dfm.edgeBreakNotCut`. What a plan does then: [edge-chamfers.md](../modes/edge-chamfers.md#chamfers-a-plan-does-not-cut).
+
+At a step, `stepInput` passes the whole part's `breaks` on, so a bevel is where the finished part has it. There it goes up through the stock, because the cuts over it may not be made yet.
+
+A chamfer on a user plane, and one whose edges could not be read, keep the solid of their loops.
+
+Tests: `design/edges-before-break.test.ts`, `design/edge-break-runs.test.ts`, `design/edge-break-bevels.test.ts`, `evaluate.perf.ts`.
+
 ### Evaluation rules
 
 - Input is **canonical float64 mm** ([quantities.md](quantities.md#value)); the design layer resolves quantities and expressions before evaluation, so geometry never sees `Quantity` objects or tolerances.
@@ -134,7 +194,7 @@ The part with only some of its operations cut, for the 3D views ([proposal](../p
 | Check                                                                    | Result                                                                                                                                                                                                                                            |
 | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `status()` ≠ `NoError`                                                   | Error `geometry.evaluation` (new code, task 2.6); issue names the status                                                                                                                                                                          |
-| A triangle labelled `air` or with an unknown (original id, face id)      | Error `geometry.evaluation`, rule `airSurface` (a bug)                                                                                                                                                                                            |
+| A triangle labelled `air` or with an unknown (original id, face id)      | Error `geometry.evaluation`, rule `airSurface` (a bug); from a chamfer or fillet: [left out](#a-bevel-that-cannot-be-made)                                                                                                                        |
 | `decompose()` yields more than one piece of volume > ε_V                 | Warning `dfm.loosePiece` per piece except the part; names the operations whose surfaces bound it (`tabs`)                                                                                                                                         |
 | Nominal retained region (without overshoot) ∩ another op's removal > ε_V | Warning `dfm.retainedRemoved` naming both operations, what remains of lowered tabs and the remover to change ([design.md](../modes/design.md#ordering-and-composition), [D4](../modes/design-llm-first.md#rule-as-built-d4-slice-lf3))            |
 | A surface referenced by `on` or an expression has no triangles           | A [construction surface](../modes/construction-surfaces.md) in `PartEvaluation.construction` (its consumers by slab intersection); warning `dfm.surfaceCutAway` per reference only when a consumer is not one of the surface's dependants (DF118) |
@@ -180,7 +240,7 @@ Checks run in the worker after composition, in table order. Warnings follow [des
 ### Worker and renderer
 
 - `evaluatePart` is a pure worker task run through the `WorkerPort` on the `geometry` lane ([workers.md](workers.md), [ADR 0016](../decisions/0016-compute-workers-in-dispatcher-process.md)). One evaluation per document revision serves UI, MCP and CLI; a newer revision aborts a running one (`op.aborted`). Results are derived data like toolpaths: cached by a hash of `PartGeometryInput`, not in `ProjectDoc`, not persisted. `design.warning.list` adds the warnings of the evaluation of the current input to the parameter warnings ([design.md](../modes/design.md#dfm-warnings-task-28-wiring)).
-- `PartEvaluation`: `positions` (Float32Array, part frame, mm, vertices split at surface boundaries), `indices` (Uint32Array), `triangleSurface` (Uint32Array, index into `surfaces`), `surfaces` (`SurfaceId[]`, only those with triangles), `volume`, `pieces` and `warnings` (geometry warnings only, [evaluation checks](#evaluation-checks)), `stats` (ms, triangles). Typed-array buffers are **transferred**, not copied.
+- `PartEvaluation`: `positions` (Float32Array, part frame, mm, vertices split at surface boundaries), `indices` (Uint32Array), `triangleSurface` (Uint32Array, index into `surfaces`), `surfaces` (`SurfaceId[]`, only those with triangles), `volume`, `pieces` and `warnings` (geometry warnings only, [evaluation checks](#evaluation-checks)), [`edges`](#edges-before-an-edge-break), `stats` (ms, triangles). Typed-array buffers are **transferred**, not copied.
 - Renderer ([ADR 0010](../decisions/0010-react-three-fiber-viewport.md), [viewport](../conventions/ui.md#viewport-task-35)): one `BufferGeometry` per evaluation, non-indexed in triangle order, so the raycast `faceIndex` is the mesh triangle; normals per surface: a corner averages (area-weighted) the triangles around its vertex of the same surface within 30° of its own (flat planes, smooth fillets and drill walls, sharp edges inside one surface stay sharp); picking maps the raycast `faceIndex` through `triangleSurface` to a surface id; highlighting by surface (vertex colours); replaced geometries are disposed. The viewport never computes geometry.
 
 ### WASM lifetime and ownership

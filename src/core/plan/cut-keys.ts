@@ -16,21 +16,41 @@ import { hashJson } from './snapshot'
  * By plan operation id, as the plan is machined (`_rough` ones too). An operation with an error
  * has none (nothing can be told to be its cut), and does not take the others' away.
  */
-export function cutKeys(
+export const cutKeys = (
   doc: ProjectDoc,
   planId: string,
   port: Region2dPort | undefined,
-): ReadonlyMap<string, string> {
+): ReadonlyMap<string, string> => allCutKeys(doc, planId, port).keys
+
+/** RE7: the key a chamfer had before 0.6.70, and whether that version cut the bevel it has now. */
+export interface OlderKey {
+  readonly key: string
+  readonly same: boolean
+}
+
+/** `cutKeys`, and of the operations that have edges the keys they had without them. */
+export function allCutKeys(
+  doc: ProjectDoc,
+  planId: string,
+  port: Region2dPort | undefined,
+): {
+  readonly keys: ReadonlyMap<string, string>
+  readonly older: ReadonlyMap<string, OlderKey>
+} {
   const loaded = loadPlan(doc, planId, 'cutKeys')
-  if (loaded.isErr()) return new Map()
+  if (loaded.isErr()) return { keys: new Map(), older: new Map() }
   const { operations } = loaded.unwrap()
   const of = (ids?: string[]) => planOperationInputs(doc, planId, ids, port)
   const inputs = of().unwrapOrElse(() => operations.flatMap((o) => of([o.id]).unwrapOr([])))
   const zRefs = new Map(operations.map((o) => [o.id, o.zRef]))
-  return new Map(
-    inputs.map((i) => [
-      i.planOperationId,
-      hashJson({ input: withoutClampsMark(i.inputHash), zRef: zRefs.get(i.planOperationId) }),
-    ]),
-  )
+  const key = (id: string, inputHash: string) =>
+    hashJson({ input: withoutClampsMark(inputHash), zRef: zRefs.get(id) })
+  return {
+    keys: new Map(inputs.map((i) => [i.planOperationId, key(i.planOperationId, i.inputHash)])),
+    older: new Map(
+      inputs.flatMap(({ planOperationId: id, older }) =>
+        older === undefined ? [] : [[id, { key: key(id, older.inputHash), same: older.same }]],
+      ),
+    ),
+  }
 }

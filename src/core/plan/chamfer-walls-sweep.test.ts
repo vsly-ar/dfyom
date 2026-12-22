@@ -9,9 +9,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as walls from '../geometry/chamfer-walls'
 import * as rays from '../geometry/fillet-rays'
+import type { ToolpathTool } from '../toolpath/model'
 import {
   ball,
   cut,
+  halfWidth,
   intoWalls,
   pocket,
   rect,
@@ -59,6 +61,10 @@ afterEach(() => {
 describe('beside walls (DF679, DF709)', () => {
   interface Scene {
     readonly walls: readonly WallPoints[]
+    /** The broken side: along X at `y` from `from` to `to`. */
+    readonly side: { readonly y: number; readonly from: number; readonly to: number }
+    /** The walls are of the offcut: a V-bit's cutting edge may enter them. */
+    readonly waste?: boolean
     readonly build: (run: Run, partId: string) => Promise<unknown>
   }
   const left = (x: number) => wall(segment([x, 13], [x, 47]), -4, 0)
@@ -67,6 +73,7 @@ describe('beside walls (DF679, DF709)', () => {
   const rim =
     (cornerRadius: string) =>
     (gap: number, cutter: Cutter): Scene => ({
+      side: { y: 20, from: 38 + Number(cornerRadius), to: 62 - Number(cornerRadius) },
       walls: [
         ...left(38 - gap),
         ...left(62 + gap),
@@ -83,6 +90,8 @@ describe('beside walls (DF679, DF709)', () => {
   const outline =
     (cornerRadius: string) =>
     (gap: number, cutter: Cutter): Scene => ({
+      side: { y: 20, from: 30 + Number(cornerRadius), to: 70 - Number(cornerRadius) },
+      waste: true,
       walls: [
         ...left(30 - gap),
         ...left(70 + gap),
@@ -102,17 +111,58 @@ describe('beside walls (DF679, DF709)', () => {
 
   // [design, gap, tools]
   const cases: [string, (gap: number, cutter: Cutter) => Scene, number, Cutter[]][] = [
-    ['a rim with sharp corners', rim('0'), 2.5, [bevel('6'), mill(8, 1, 6), balls(6, 3)]],
-    ['a rim with sharp corners', rim('0'), 5.5, [bevel('12'), mill(10, 2, 4), balls(6, 1)]],
-    ['a rim with R 2 corners', rim('2'), 1.8, [bevel('4'), mill(8, 1, 6), balls(3, 1)]],
-    ['a rim with R 5 corners', rim('5'), 3.2, [bevel('12'), mill(10, 2, 4), balls(10, 2)]],
-    ['an outline with sharp corners', outline('0'), 9, [bevel('6'), mill(6, 1, 2), balls(6, 1)]],
-    ['an outline with R 4 corners', outline('4'), 5.5, [bevel('8'), mill(8, 1, 6), balls(6, 3)]],
+    ['a rim with sharp corners', rim('0'), 2.5, [mill(8, 1, 6), balls(6, 3)]],
+    ['a rim with sharp corners', rim('0'), 5.5, [mill(10, 2, 4), balls(6, 1)]],
+    ['a rim with R 2 corners', rim('2'), 1.8, [mill(8, 1, 6), balls(3, 1)]],
+    ['a rim with R 5 corners', rim('5'), 3.2, [mill(10, 2, 4), balls(10, 2)]],
+    ['an outline with sharp corners', outline('0'), 9, [mill(6, 1, 2), balls(6, 1)]],
+    ['an outline with R 4 corners', outline('4'), 5.5, [mill(8, 1, 6), balls(6, 3)]],
   ]
   /** How much room a tool that is refused may have had (mm): the slack of the rule at open ends. */
   const SLACK = 0.65
 
-  it('accepted: off every wall; refused: no more than a little room', async () => {
+  /** How much of a side a V-bit's point cannot follow on the bevel's bottom, 1 mm down. */
+  const outOfReach = ({ walls, side }: Scene, mill: ToolpathTool): number => {
+    const step = 0.05
+    let out = 0
+    for (let x = side.from + step / 2; x < side.to; x += step)
+      if (
+        walls.some((w) => {
+          const r = halfWidth(mill, w.z + 5)
+          return w.at.some((q) => Math.hypot(q[0] - x, q[1] - side.y) < r)
+        })
+      )
+        out += step
+    return out
+  }
+
+  // RE7: no wall refuses a V-bit; what it does not reach stays sharp, and not much more
+  it('a V-bit: off every wall, and no more sharp than the wall asks for', async () => {
+    const said: string[] = []
+    let partly = 0
+    for (const [design, make, gap] of cases)
+      for (const g of [gap / 2, gap, gap + 1])
+        for (const d of ['4', '8', '12']) {
+          const cutter = bevel(d)
+          const scene = make(g, cutter)
+          const name = `${design}, ${g} mm, ${cutter.name}`
+          const own = await cut(EDGE, cutter.tool, scene.build)
+          if (own.toolpath === undefined) {
+            said.push(`${name}: ${own.errors.join()} no toolpath`)
+            continue
+          }
+          const into = intoWalls(own.toolpath, own.mill, scene.walls)
+          if (scene.waste !== true && into > 0.02) said.push(`${name}: ${into.toFixed(2)} mm in`)
+          const least = scene.waste === true ? 0 : outOfReach(scene, own.mill)
+          if (own.sharp > least + 0.6)
+            said.push(`${name}: ${own.sharp.toFixed(2)} sharp of ${least.toFixed(2)}`)
+          if (own.sharp > 0) partly++
+        }
+    expect(said).toEqual([])
+    expect(partly).toBeGreaterThanOrEqual(3)
+  })
+
+  it('a fillet, accepted: off every wall; refused: no more than a little room', async () => {
     const said: string[] = []
     const answers = { accepted: 0, refused: 0 }
     for (const [design, make, gap, cutters] of cases)
@@ -136,7 +186,7 @@ describe('beside walls (DF679, DF709)', () => {
       }
     expect(said).toEqual([])
     // both answers are tried
-    expect(Math.min(answers.accepted, answers.refused)).toBeGreaterThanOrEqual(3)
+    expect(Math.min(answers.accepted, answers.refused)).toBeGreaterThanOrEqual(2)
   })
 })
 

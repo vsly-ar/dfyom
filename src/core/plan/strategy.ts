@@ -965,8 +965,16 @@ export function resolveStrategy(
           ? 0
           : (cut.diameter - cut.edgeDiameter) / 2
       const bevel = { width, angle: op?.kind === 'chamfer' ? op.angle.canonical : 90 }
-      const recess =
+      const walls =
         op !== undefined && tool?.type === 'chamferMill' ? c.recesses?.get(op.id) : undefined
+      // RE7: walls that leave no way beside them keep their stretch of the edge sharp
+      const recess =
+        walls !== undefined &&
+        loop &&
+        op.edgeSide.isNone() &&
+        recessShift({ ...bevel, recess: walls }, coneOf(tool!)) === undefined
+          ? undefined
+          : walls
       const levels =
         entry === 'contour' && tool !== undefined && width > 0
           ? edgeChamferPasses(

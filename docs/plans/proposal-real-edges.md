@@ -115,7 +115,7 @@ Today's drape keeps the level bevel and cuts too deep by w · (cot β − g). Ch
 | 30°   | 0.092 mm       | 0      | 82 %                        |
 | 40°   | 0.228 mm       | 0      | 54 %                        |
 
-For 2 mm the formula gives the 0.03 mm at 10° and 0.14 mm at 20° that [DF725](hardening.md#intake-user-feedback-goes-here) measured. A tip offset enlarges today's error, as it adds to w.
+For 2 mm the formula gives the 0.03 mm at 10° and 0.14 mm at 20° that [DF725](hardening-log.md#intake-rows) measured. A tip offset enlarges today's error, as it adds to w.
 
 **Limit.** At tan θ = cot β the bevel is gone. A run steeper than g = ½ cot β is out of the V-bit's reach: 40.9° for a 90° V-bit, 56.3° for 60°. A 45° slope therefore needs a 60° V-bit (82 % depth) or a ball end mill ([REQ2](#questions-for-the-user)).
 
@@ -144,14 +144,14 @@ Two questions, two sources; today one list answers both.
 | -------------------------------------------- | ----------------------------------------------------------------------- | -------- |
 | `plan.chamferPartly`                         | "12 of 236 mm stay sharp", with the reason: wall, slope, shank          | Warning  |
 | `plan.chamferNone`                           | "No edge in reach" (the operation has no toolpath; the others generate) | Warning  |
-| `plan.chamferBeforeWall`                     | "Pocket 2 is cut later"                                                 | Warning  |
+| `plan.edgeBreak`, `beforeWall`               | "Pocket 2 is cut later"                                                 | Warning  |
 | `dfm.edgeBreakStale`, `dfm.edgeBreakCutAway` | As above                                                                | Warning  |
 
 ## Plan and toolpaths
 
 - Toolpath generation waits for the plan part's evaluation (`EvaluationService.evaluatePlan` exists) and takes the chamfer's runs from it.
 - The runs enter the operation's input hash, not the whole evaluation. An edit elsewhere leaves the toolpath valid; an edit that moves the edge makes it outdated.
-- An operation already marked cut keeps its toolpath and its mark. For [cutting only the difference](../modes/cut-state.md#cutting-only-the-difference-c4) a new mark keeps the runs that were cut. A mark without runs counts the whole chamfer as cut unless its own fields changed.
+- An operation already marked cut keeps its toolpath and its mark. For [cutting only the difference](../modes/cut-state.md#cutting-only-the-difference-c4) a new mark keeps the runs that were cut. A mark without runs counts the whole chamfer as cut unless its own fields changed. As built (RE7): a mark has no runs yet, so a widened chamfer whose edges are not its loops is cut in full again (DF1167).
 - Fillets take their runs, heights and stretches from the same place; the tip floor uses their tool's profile. Their lift on slopes ([DF714](../modes/edge-chamfers.md#a-fillet-on-a-slope-df714)) stays, read from the runs (RE8, before `airsOf` goes).
 
 ## Picking
@@ -170,6 +170,8 @@ Two questions, two sources; today one list answers both.
 | `drapePasses` for bevels                                                                | The path on the bevel's plane  |
 | The renderer's nominal loops in `edge-pick.ts`                                          | `PartEvaluation.edges`         |
 | `bottomEdgeFace` (it can put a bottom edge on the top)                                  | The run's own face             |
+
+As built (RE8): `geometry/bevel-slope.ts` with its overcut limits is gone. `edge-height.ts`, `withEdgeHeight`, `airsOf` and `drapePasses` stay for fillets, round rims and grooves, until those follow the runs too ([DF1168](hardening.md#intake-user-feedback-goes-here)).
 
 Stays: the edge break feature and its commands, the bevel solids' loft (`chamfer-solids.ts`, fed by runs), levels, tip offset, corner lift, tabs, clamps, roughing. Round mouths keep the exact cone and plunge where the run is one level circle; otherwise they take the general path.
 
@@ -196,21 +198,34 @@ One more is in [proposal-part-at-step.md](proposal-part-at-step.md#question-for-
 
 ## Slices
 
-In order. Each is about one agent's day and updates its docs and help article. RE5 needs [PS2](proposal-part-at-step.md#slices).
+In order. Each is about one agent's day and updates its docs and help article. RE5 needs [PS2](proposal-part-at-step.md#slices) and comes after RE8 (2026-12-22).
 
-| Slice       | What                                                                                                            | Tests                                                                                                                                                                      |
-| ----------- | --------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| RE1         | `geometry/part-edges.ts`: runs from a labelled mesh, with analytic XY and Z                                     | Unit: rim, island, step, slope, exit from below, side face; lengths and heights against hand values; no run on tabs or offcuts                                             |
-| RE2         | `evaluatePart` stops at edge breaks and returns `edges`; worker schema                                          | The solid equals today's on fixtures with right heights (volume, surfaces); chamfers in a row in any order give one solid; perf budget                                     |
-| RE3         | Targets resolve to runs: `at`, On as a filter, stale, cut away, copies                                          | A table test of every row of [§ Storing an edge](#storing-an-edge); saved parts still load; commands need no evaluation                                                    |
-| RE4         | Bevel solids on runs, with g on slopes                                                                          | Diagnosis cases as tests: later cut, cut from a side face, round mouth, On; volume on 10°, 20°, 30° slopes against the formula                                             |
-| RE5         | The picker draws and picks runs                                                                                 | Renderer: click, Alt-click, dimmed reasons; hidden e2e: an exit edge and a slope edge picked; axe                                                                          |
-| RE6         | Runs in the plan: generation waits, input hash, order, `chamferBeforeWall`, marks                               | An unrelated edit keeps the toolpath; a moved edge outdates it; a marked chamfer stays cut                                                                                 |
-| RE7         | Tip floor, stretches, tool choice, findings; a chamfer stops nothing else                                       | Outline over a step: both levels cut, only the step sharp; waste beside a profile is no wall; the sweep of `chamfer-walls-sweep.test.ts`: no accepted path enters the part |
-| RE8         | The slope path with tip offset and roughing (DF725); the plan's stock and shank check; remove the replaced code | Swept heightmap at 5°–40°: at most 0.02 mm too deep, leftover only at the ends; export's material check clean; goldens change only for sloped edges                        |
-| RE9 (later) | Ball end mill for steep edges and slope-to-face edges                                                           | With REQ2                                                                                                                                                                  |
+| Slice       | What                                                                                                                                                                                                                                                                                    | Tests                                                                                                                                                                      |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| RE1         | **Done 2026-12-22.** `geometry/part-edges.ts`: runs from a labelled mesh, with analytic XY and Z ([geometry.md](../architecture/geometry.md#edges-of-the-part))                                                                                                                         | Unit: rim, island, step, slope, exit from below, side face; lengths and heights against hand values; no run on tabs or offcuts                                             |
+| RE2         | **Done 2026-12-22.** `evaluatePart` returns `edges` before edge breaks ([geometry.md](../architecture/geometry.md#edges-before-an-edge-break)); worker schema                                                                                                                           | The solid equals today's on fixtures with right heights (volume, surfaces); chamfers in a row in any order give one solid; perf budget                                     |
+| RE3         | **Done 2026-12-22.** Targets resolve to runs: `at`, On, stale, cut away, copies ([geometry.md](../architecture/geometry.md#which-edges-an-edge-break-takes))                                                                                                                            | A table test of every row of [§ Storing an edge](#storing-an-edge); saved parts still load; commands need no evaluation                                                    |
+| RE4         | **Done 2026-12-22.** Bevel solids on runs, g on slopes ([geometry.md](../architecture/geometry.md#bevels-on-the-real-edges))                                                                                                                                                            | Diagnosis cases as tests: later cut, cut from a side face, round mouth, On; volume on 10°, 20°, 30° slopes against the formula                                             |
+| RE5         | The picker draws and picks runs                                                                                                                                                                                                                                                         | Renderer: click, Alt-click, dimmed reasons; hidden e2e: an exit edge and a slope edge picked; axe                                                                          |
+| RE6         | **Done 2026-12-22.** Runs in the plan: generation waits, input hash, `beforeWall`, marks stay ([edge-chamfers.md](../modes/edge-chamfers.md#edges-in-the-plan))                                                                                                                         | An unrelated edit keeps the toolpath; a moved edge outdates it; a marked chamfer stays cut                                                                                 |
+| RE7         | **Done 2026-12-22.** Tip floor, stretches, tool choice, findings ([edge-chamfers.md](../modes/edge-chamfers.md#stretches)); a mark's own runs (C4) are left as DF1167                                                                                                                   | Outline over a step: both levels cut, only the step sharp; waste beside a profile is no wall; the sweep of `chamfer-walls-sweep.test.ts`: no accepted path enters the part |
+| RE8         | **Done 2026-12-22.** The slope path with tip offset and roughing (DF725), offcuts beside the edge, the replaced slope check removed ([edge-chamfers.md](../modes/edge-chamfers.md#a-bevel-on-a-slope)); the way out for a slope left in steps is [DF1169](hardening-log.md#intake-rows) | Swept heightmap at 5°–40°: at most 0.02 mm too deep, leftover only at the ends; export's material check clean; goldens change only for sloped edges                        |
+| RE9 (later) | Ball end mill for steep edges and slope-to-face edges                                                                                                                                                                                                                                   | With REQ2                                                                                                                                                                  |
 
 RE4 and RE6–RE8 change shared chamfer code and run one after another.
+
+**What each slice repairs** (the cases reproduced for DF1122, on a 100 × 60 × 20 stock). RE2 gives the runs of the part as it is at the chamfer's place in the design; the bevel in the design and its toolpath follow with the slice named.
+
+| Case                                                                         | Runs (RE2)                                       | Bevel                                          |
+| ---------------------------------------------------------------------------- | ------------------------------------------------ | ---------------------------------------------- |
+| Outline beside its own slot; one side of a mirrored pocket                   | –                                                | Repaired before (`chamfer-fix`)                |
+| A lower cut before the chamfer; an edge cut away from below; edges on slopes | −4; whole rim; exact slope                       | Right since RE4                                |
+| A cut after the chamfer lowers its edge                                      | 0: the edge at the chamfer's place               | Reported since RE3, with the cut to go after   |
+| Outline over a step, with On set                                             | One run per floor: 160 mm at −0.4, 80 mm at −6.4 | Right since RE4; cut in a plan since RE7       |
+| The same without On                                                          | None: since RE3 only this bevel is left out      | Right since RE4; cut in a plan since RE7       |
+| Hole from the stock's top, faced or pocketed before its chamfer              | −1 and −3, closed circles                        | Right since RE4                                |
+| Bottom edge of a through pocket that starts on a facing's floor              | On `stock.bottom`, 100 mm                        | Right since RE3                                |
+| A pocket from a side face lowers the top beside a rim                        | −3 along 34 mm, 0 along 86 mm                    | Right since RE4; cut there in a plan since RE7 |
 
 ## Risks
 

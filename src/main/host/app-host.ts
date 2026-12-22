@@ -71,6 +71,7 @@ import {
 } from '../../core/workers/tasks'
 import { fitOptions, storedPlacement } from '../../core/design/reference-find'
 import type { Vec2 } from '../../core/geometry/model'
+import { machinedDoc } from '../../core/plan/left-out'
 import {
   InProcessStockCache,
   planInProcessStock,
@@ -860,7 +861,7 @@ class Host implements AppHost {
     if (rt === undefined) return fail('input.malformed', 'the project is not open', { where })
     const d = rt.dispatcher
     const r = await planInProcessStock({
-      doc: d.doc,
+      doc: machinedDoc(d.doc, planId, rt.services),
       planId,
       zeros,
       through,

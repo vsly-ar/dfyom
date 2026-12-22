@@ -240,6 +240,26 @@ export interface Toolpath {
    * Doc: docs/modes/sloped-floor.md#taking-the-steps-df904
    */
   readonly slopeLayers?: number
+  /**
+   * RE7: the chamfers whose edges the tool does not reach whole, with the length that stays sharp
+   * and their whole length (mm). Absent: every edge is cut. Doc: docs/modes/edge-chamfers.md#stretches
+   */
+  readonly sharp?: readonly SharpEdge[]
+  /**
+   * RE8: how deep a chamfer's tool goes into an offcut beside the edge (mm); absent: it hardly touches
+   * one. Doc: docs/modes/edge-chamfers.md#offcuts-beside-the-edge
+   */
+  readonly intoOffcut?: number
+}
+
+/** RE7: how much of a chamfer's edges stays sharp (mm). */
+export interface SharpEdge {
+  /** Its design operation. */
+  readonly operation: string
+  readonly length: number
+  readonly of: number
+  /** RE8: how much of `length` climbs too steeply for the V-bit (mm). */
+  readonly steep?: number
 }
 
 /** SM-13: what a trim did to a toolpath. */

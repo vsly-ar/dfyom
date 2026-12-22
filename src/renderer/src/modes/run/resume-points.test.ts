@@ -5,6 +5,10 @@
 // Docs: docs/modes/run-layout.md#tools-of-the-setup-df972, docs/modes/run-machine.md#section-resume-m5
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { chamfer, pocket, rect } from '../../../../core/design/edge-break.fixture'
+import { planOpLabel } from '../../../../core/plan/labels'
+import { machinedPlan, notCutIn } from '../../../../core/plan/left-out'
+import { planOf, rim } from '../../../../core/plan/left-out.fixture'
 import { createInProcessWorkers } from '../../../../core/commands/jobs'
 import { loadRegion2dSync } from '../../../../core/geometry/2d/cavalier'
 import { len, libraryInput } from '../../../../core/library/library.fixture'
@@ -178,6 +182,45 @@ describe('resumePoints with a pass of its own tool (DF968)', () => {
       changed: false,
       removed: false,
       reordered: false,
+    })
+  })
+})
+
+describe('a chamfer the plan does not cut (DF1166)', () => {
+  it('Run lists what the program cuts, and says why a run cannot resume in the rest', async () => {
+    const p = await planOf([
+      rim,
+      // takes its rim away
+      pocket(5, rect(50, 30, 60, 40, 3)),
+      chamfer('pocket1'),
+      pocket(3, rect(92, 52, 10, 10, 3)),
+    ])
+    const plan = p.d.doc.plans[p.planId]!
+    const { evaluation } = await p.evaluate()
+    const shown = machinedPlan(plan, notCutIn(evaluation!.breaks))
+    const [setup] = plan.setups
+    const program = (await p.generate()).map((o) => o.planOperationId)
+    expect([...new Set(resumePoints(shown, setup!.id).map((x) => x.planOperationId))]).toEqual(
+      program,
+    )
+    expect(planRunInfo(shown, setup!.id).operations).toEqual(program)
+    // a run that still cut it, and stopped in it
+    const lastRun = {
+      jobId: 'run-0',
+      planId: p.planId,
+      setupId: setup!.id,
+      outcome: 'stopped' as const,
+      planOperationId: p.op().id,
+      planHash: runPlanHash(plan, setup!.id),
+      operations: setup!.operations.map((o) => o.id),
+    }
+    const name = planOpLabel(plan.design.part, p.op())
+    expect(resumeChanges(lastRun, plan, setup!.id, shown)).toEqual({
+      changed: false,
+      removed: true,
+      reordered: false,
+      notCut: [name],
+      stoppedNotCut: name,
     })
   })
 })
