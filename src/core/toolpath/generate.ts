@@ -61,7 +61,13 @@ import type { Toolpath } from './model'
 import { toolpathOverreach, type Overreach } from './overreach'
 import { restShading } from './rest-shading'
 import { roughTrials, trialInputs } from '../plan/rough-suggestion'
-import { slopeTrialInputs, slopeTrials } from '../plan/slope-suggestion'
+import {
+  FLAT_MIN_SECONDS,
+  secondsOf,
+  slopeTrialInputs,
+  slopeTrials,
+  type SlopeTrial,
+} from '../plan/slope-suggestion'
 import { Tool } from '../library/tool'
 import { ToolpathSchema } from './schemas'
 import { setupOrientation } from './wcs'
@@ -623,12 +629,13 @@ function laserOutcomes(
 
 /** The job's progress label while the roughing suggestions' trials generate (FR3). */
 export const ROUGH_TRIALS_LABEL = 'Roughing suggestions'
-/** The same while the slopes' other pairs generate (DF1159). */
-export const SLOPE_TRIALS_LABEL = 'Slope cuts compared'
+/** The same while the pockets' other pairs generate (DF1159, DF1177). */
+export const SLOPE_TRIALS_LABEL = 'Cuts compared'
 
 /**
  * FR3, DF1159: generates the toolpaths of plan `planId`'s trials into the cache, after the plan's
- * own operations: the slopes' other pairs (`slopeTrials`), then the roughing suggestions'
+ * own operations: the pockets' other pairs (`slopeTrials`, a flat pocket's when it cuts for
+ * `FLAT_MIN_SECONDS`), then the roughing suggestions'
  * (`roughTrials`). A trial that fails is left (no finding), an abort aborts.
  * Doc: docs/modes/rough-suggestion.md#generating-the-best-one
  */
@@ -642,8 +649,14 @@ async function generateTrials(
   const region2d = ctx.services.region2d
   const tools =
     ctx.services.library?.list('tool').items.filter((i) => i.values instanceof Tool) ?? []
+  const pairs = slopeTrials(doc, planId)
+  const own = pairs.some((t) => t.flat === true)
+    ? planOperationInputs(doc, planId, undefined, region2d).unwrapOr([])
+    : []
+  const worth = (t: SlopeTrial) =>
+    t.flat !== true || (secondsOf(cache, t.planOperationId, own) ?? 0) >= FLAT_MIN_SECONDS
   const trials = [
-    ...slopeTrials(doc, planId).map((t) => ({
+    ...pairs.filter(worth).map((t) => ({
       ...t,
       label: SLOPE_TRIALS_LABEL,
       inputs: () => slopeTrialInputs(t, region2d),

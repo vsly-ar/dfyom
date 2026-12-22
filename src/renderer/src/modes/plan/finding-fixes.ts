@@ -9,7 +9,7 @@
 // - `plan.check` `slopeSteps`: a slope finish (its automatic tool, `plan.operation.update`);
 // - `plan.check` `bevelNoRough` (DF1123): a roughing pass for a wide bevel, where it takes one;
 // - `plan.roughSuggestion` (FR3): the suggested roughing pass with its library tool;
-// - `plan.check` `slopeFaster`, `slopeSlower` (DF1159): the quicker pair on the clearing pass;
+// - `plan.check` `pairFaster`, `pairSlower` (DF1159): the quicker pair on the clearing pass;
 // - `plan.check` `slopeAdaptive` (DF1162): adaptive clearing on the clearing pass;
 // - `plan.facingFinish` (DF988, DF1002): a floor pass One way at the finishing stepover;
 // - `plan.toolOrder` (DF984): the setup's default pass order, with fewer tool changes;
@@ -151,7 +151,7 @@ export function findingFix(
       edits: [{ planOperationId: id, passes: [{ type: 'rough', tool }] }],
     }
   }
-  if (w.code === 'plan.check' && (w.rule === 'slopeFaster' || w.rule === 'slopeSlower')) {
+  if (w.code === 'plan.check' && (w.rule === 'pairFaster' || w.rule === 'pairSlower')) {
     // DF1159: docs/plans/proposal-optimal-paths.md#checked-by-generated-time-df1159
     const overrides: { stepdown?: string; stepover?: string; feedRate?: string } = {}
     for (const field of ['stepdown', 'stepover', 'feedRate'] as const) {

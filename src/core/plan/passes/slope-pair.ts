@@ -2,7 +2,8 @@
  * OP1 (DF1150): the stepdown and stepover that clear a sloped pocket soonest, its slope finish
  * counted with the clearing. In auto mode the pair is used; under a proven preset the preset's own
  * pair stays, and a faster one of the same load is only offered. DF1159: either is held against the
- * other by generated time (`SlopeRival`, `../slope-suggestion.ts`).
+ * other by generated time (`SlopeRival`, `../slope-suggestion.ts`). OP5 (DF1177): a flat pocket's
+ * pair likewise (`flat-time.ts`).
  * Doc: docs/plans/proposal-optimal-paths.md#depth-and-width-by-time-op1
  *
  * Pure, headless; needs no 2D port (feeds never depend on it).
@@ -18,6 +19,7 @@ import {
   slopeTime,
   type TimedPair,
 } from '../../feeds-speeds/slope-time'
+import { flatPair, type FlatWork } from '../../feeds-speeds/flat-time'
 import type { FaceSize } from '../../geometry/slope'
 import type { PlaneHinge } from '../../geometry/plane'
 import type { Tool } from '../../library/tool'
@@ -188,14 +190,15 @@ function pairsOf(
 }
 
 /** The pair auto mode takes instead of the calculator's own; undefined: its own is the fastest. */
-export function chosenSlopePair(
-  work: SlopeWork,
+export function chosenPair(
+  work: SlopeWork | FlatWork,
   feeds: ResolvedFeeds,
   diameter: number,
   free: SlopeFree,
 ): { readonly pair: TimedPair; readonly own: TimedPair } | undefined {
   const pairs = pairsOf(feeds)
   if (pairs === undefined) return undefined
+  if (work.kind === 'flat') return flatPair(work, pairs.rated, pairs.now, diameter, free)
   const pair = slopePairs(work, pairs.rated, pairs.now, diameter, free)[0]
   return pair === undefined ? undefined : { pair, own: slopeTime(work, pairs.now) }
 }
@@ -220,11 +223,11 @@ const down = (v: number, by: number) => Math.floor(v * by + 1e-6) / by
 
 /** What may be faster than a proven preset's pair at its load: a wider cut it has not proven. */
 export function slopeOffer(
-  work: SlopeWork,
+  work: SlopeWork | FlatWork,
   feeds: ResolvedFeeds,
   diameter: number,
 ): SlopeRival | undefined {
-  const found = chosenSlopePair(work, feeds, diameter, { stepdown: true, stepover: true })
+  const found = chosenPair(work, feeds, diameter, { stepdown: true, stepover: true })
   if (found === undefined) return undefined
   const { stepdown, stepover, feedRate } = found.pair
   return {

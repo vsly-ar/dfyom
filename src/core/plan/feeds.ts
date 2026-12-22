@@ -197,8 +197,10 @@ export interface FeedsInput {
    * adaptive only): the stepover the calculator rates, and the stepdown, at most its rated one.
    * An entered value replaces its own. `seconds` and `before`: the estimates with it and with the
    * calculator's own pair. Doc: docs/plans/proposal-optimal-paths.md#depth-and-width-by-time-op1
+   * OP5 (DF1177), `flat`: a flat pocket's stepover, the times per 1000 mm² of its floor.
    */
   readonly slopePair?: {
+    readonly flat?: true
     readonly stepdown?: number
     readonly stepover?: number
     readonly seconds: number
@@ -844,7 +846,10 @@ function timed(i: FeedsInput, f: FeedField, r: ResolvedFeed): ResolvedFeed {
   if (chosen === undefined || (f === 'stepover' && i.overrides.stepover !== undefined)) return r
   const step = (value: number): DerivationStep => ({
     step: 'slopeTime',
-    formula: 'fastest pair within the rated load, slope finish included',
+    formula:
+      pair.flat === true
+        ? 'fastest pair within the rated load'
+        : 'fastest pair within the rated load, slope finish included',
     inputs: { rated: r.value, seconds: pair.seconds, before: pair.before },
     result: value,
     unit: 'mm',
