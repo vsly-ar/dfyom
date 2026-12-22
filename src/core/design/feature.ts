@@ -98,6 +98,11 @@ export interface ExpansionContext {
    * develops one over its `on` face (DF274, patterns.md § Fold and Connect). Absent: none.
    */
   readonly planes?: readonly UserPlane[] | undefined
+  /**
+   * The part's other features: an edge break reads from its Clones which copies are mirror images
+   * (DF1127: a mirrored copy gets no single sides). Absent: none is.
+   */
+  readonly features?: readonly LoadedFeature[] | undefined
 }
 
 /**
@@ -631,6 +636,7 @@ function expansionOf(
   record: object | undefined,
   records: FrozenRecords | undefined,
   after: readonly Operation[],
+  features: readonly LoadedFeature[],
 ): AppResult<readonly string[]> {
   // only frozen records key the cache: a committed document's, and a draft's unmodified ones
   // (a command's load after an edit before this feature's block expands it anew); a kind that
@@ -644,6 +650,8 @@ function expansionOf(
           units,
           records.shapes,
           ...(reads ? records.operations : records.operations.slice(0, start)),
+          // a kind that follows its targets reads the other features too (DF1127)
+          ...(spec.follows === true ? records.features : []),
         ]
   const cacheable =
     key !== undefined && key.every((k) => typeof k !== 'object' || Object.isFrozen(k))
@@ -657,6 +665,7 @@ function expansionOf(
       ownedId: (role) => ownedOperationId(feature.id, role),
       shapes,
       after,
+      features,
     })
     .map((list) => {
       const roles = list.map((e) => `${e.role}:${e.operation.kind}`)
@@ -804,6 +813,7 @@ export function checkFeatures(
       records?.features[i],
       records,
       ops.slice(start === end ? blockAt : end),
+      loaded.unwrap(),
     )
     if (expanded.isErr())
       return fail('input.malformed', `feature ${feature.id} does not expand`, {

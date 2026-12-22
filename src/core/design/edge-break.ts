@@ -22,7 +22,8 @@ import {
   type LoopChamferGeometry,
 } from '../geometry/model'
 import { stockEdgeCutBy, stockEdgeLeft, stockPointCutBy } from '../geometry/stock-edge'
-import { cloneCopies, type CloneCopy } from './clones/copies'
+import type { Clones } from './clones/clones'
+import { cloneCopies, copySideFlips, type CloneCopy } from './clones/copies'
 import { quantityDto, quantityFromDTO } from '../library/item'
 import { Quantity } from '../quantity/quantity'
 import type {
@@ -30,6 +31,7 @@ import type {
   ExpansionContext,
   FeatureBase,
   FeatureKindSpec,
+  LoadedFeature,
   SpanGeometry,
 } from './feature'
 import { FeatureDtoSchema, type FeatureDTO } from './feature.dto'
@@ -312,12 +314,27 @@ function edgeProblem(
 /**
  * EB5: what the owned chamfers of a copy need besides `before`: whether a copy is a mirror image
  * whose groove wall that stays turns into the other one (`clones.ts` does so for a one-sided
- * chamfer in a Clones source). Absent: no copy turns (the kind's `expand`, which the follow
- * corrects in the same command, edge-break-follow.ts).
+ * chamfer in a Clones source). Absent: no copy turns.
  */
 export interface CopyContext {
   readonly sideFlipped: (copy: CloneCopy) => boolean
 }
+
+/**
+ * The copy context of a part's features: one rule for every expansion (the follow, the commands
+ * and the load's consistency check, DF1127: a block one of them writes must pass the others).
+ */
+export const copyContextOf = (
+  features: readonly LoadedFeature[],
+  ops: readonly Operation[],
+  shapes: readonly ShapeDTO[],
+): CopyContext => ({
+  sideFlipped: copySideFlips(
+    features.filter((lf) => lf.spec.kind === 'clones').map((lf) => lf.feature as Clones),
+    ops,
+    shapes,
+  ),
+})
 
 /** EB5: the role of a target's chamfer on a copy: `edge1_clones1n3`, `edge1_clones2n2_clones1n3`. */
 export const copyRole = (n: number, copy: Pick<CloneCopy, 'path'>): string =>
@@ -808,7 +825,14 @@ export const edgeBreakSpec: FeatureKindSpec<EdgeBreak> = {
   toDTO: edgeBreakToDTO,
   invariants: edgeBreakInvariants,
   expand: (e: EdgeBreak, ctx: ExpansionContext) =>
-    Ok(expandEdgeBreak(e, ctx.before, undefined, ctx.stock)),
+    Ok(
+      expandEdgeBreak(
+        e,
+        ctx.before,
+        copyContextOf(ctx.features ?? [], ctx.before, ctx.shapes),
+        ctx.stock,
+      ),
+    ),
   ownedShapes: edgeBreakShapes,
   shapesOptional: true,
   reevaluate: reevaluateEdgeBreak,
