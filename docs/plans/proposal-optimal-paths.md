@@ -235,7 +235,7 @@ OP5's first part: the same choice for a **flat pocket cleared adaptively**. A wi
 
 | Stepover | 23 × 60 mm, open into the waste | 13.8 × 13 mm, closed |
 | -------- | ------------------------------- | -------------------- |
-| 0.09 D   | 2361 s (before)                 | 1080 s (before)      |
+| before   | 2361 s (0.09 D)                 | 1194 s (0.06 D)      |
 | 0.16 D   | 1830 s                          | 901 s                |
 | 0.23 D   | **1704 s**                      | **805 s**            |
 | 0.26 D   | 1897 s (one level more)         | 884 s                |
@@ -254,6 +254,19 @@ Over 0.3 D the passes of an open pocket lose the wall and end early. On 63 more 
 - **Not timed:** steel (a wide cut heats the edge), passes both ways, a corner radius, a clearing after a roughing pass.
 
 Tests: `flat-time.test.ts`, `passes/flat-pair.test.ts`.
+
+## Narrow facing rows (DF1178)
+
+A facing's rows after the first cut no wider than the stepover, as adaptive clearing does. With a stepover entered under half the tool the feed was already raised for the thin chip (F3), but the depth stayed the slot's: a measured facing (aluminium, 0.4 mm deep, rows 0.18 D apart) took two levels for a rated 0.38 mm.
+
+**Rule** (`boundedRows` in `core/plan/feeds.ts`; `cutting.firstRowStepdown` in the facing generators):
+
+- **Which:** a facing cut **One way** in climb, over a whole face, a band or a rectangle; its stepover entered and under 0.5 D; stepdown and feed the calculator's. Entered values and presets stay. Zigzag stays as it is: half its rows cut conventional, which waits for the test cut (DF1156).
+- **Depth:** F14 at the entered stepover, with every limit adaptive clearing has (power, stickout, flute length); in a metal without a level of its own at adaptive's start load of 50 %. Never less than before; not taken when it brings a new warning.
+- **The first row** has material on its whole width, so it is a slot: it is cut in steps of the slot's depth down to the level before the other rows follow. Feed by engagement (DF165) already gives it the slot's feed.
+- Where rows are not all bounded (around workholding, a region with inner sides or gaps) the whole facing keeps the slot's depth.
+
+Tests: `narrow-rows.test.ts`.
 
 ## Patents
 

@@ -16,7 +16,15 @@ import { shapeOutline } from '../geometry/outline'
 import { flattenRegion } from '../geometry/prism'
 import { Err, Ok, type AppResult } from '../../shared/result'
 import { noSteps, type Steps } from '../workers/steps'
-import { commonIssues, cutLevels, cutTop, passSteps, toolpath } from './common'
+import {
+  commonIssues,
+  cutLevels,
+  cutTop,
+  passSteps,
+  rowDepths,
+  toolpath,
+  unboundedCutting,
+} from './common'
 import {
   bulgeFits,
   clipRows,
@@ -71,7 +79,8 @@ export function generateRegionFacing(
   port: Region2dPort,
   steps: Steps = noSteps,
 ): AppResult<Toolpath> {
-  const { tool, cutting, heights, stock, operation: op, strategy: st } = input
+  const { tool, heights, stock, operation: op, strategy: st } = input
+  let cutting = input.cutting
   const issues = commonIssues(input)
   issues.positive('operation.depth', op.depth)
   issues.nonNegative('strategy.overshoot', st.overshoot)
@@ -193,6 +202,19 @@ export function generateRegionFacing(
     return x > pf.u0 + EPSILON && x < pf.u1 - EPSILON && y > pf.v0 + EPSILON && y < pf.v1 - EPSILON
   }
   const boundary = boundaryChains(C, touches, cuts, st.axis, st.direction === 'climb')
+  // DF1178: every row but the first is bounded by the stepover only where all are one piece of
+  // the same length, cut one way, and nothing runs along inner sides
+  const bounded =
+    st.pattern === 'oneWay' &&
+    boundary.length === 0 &&
+    cuts.length === rows.length &&
+    cuts.every(
+      (c, i) =>
+        c.v === rows[i] &&
+        Math.abs(c.from - cuts[0]!.from) <= 1e-3 &&
+        Math.abs(c.to - cuts[0]!.to) <= 1e-3,
+    )
+  if (!bounded) cutting = unboundedCutting(cutting)
 
   const slack = port.offset(C, -SLACK)
   if (slack.isErr()) return Err(slack.unwrapErr())
@@ -235,7 +257,7 @@ export function generateRegionFacing(
     b.pass(st.floorPass === true ? 'floor' : 'rough')
     let last: Vec2 | undefined
     let prev: (typeof cuts)[number] | undefined
-    for (const cut of cuts) {
+    for (const [i, cut] of cuts.entries()) {
       const from = xy(cut.from, cut.v)
       const to = xy(cut.to, cut.v)
       const offSide =
@@ -260,7 +282,14 @@ export function generateRegionFacing(
         b.line(at(from, z), cutting.feedRate, inWaste(last!) || inWaste(from) ? 'cut' : 'link')
       else {
         if (last !== undefined) b.rapid(at(last, retract), 'retract')
-        enter(from, to, z, top)
+        let above = top
+        for (const d of rowDepths(i, top, z, cutting)) {
+          enter(from, to, d, above)
+          above = d
+          if (d <= z + EPSILON) continue
+          b.line(at(to, d), cutting.feedRate, 'cut')
+          b.rapid(at(to, retract), 'retract')
+        }
       }
       b.line(at(to, z), cutting.feedRate, 'cut')
       last = to

@@ -145,6 +145,20 @@ export function cutLevels(
   return out.length > 0 || zs.length === 0 ? out : [zs[0]!]
 }
 
+/** DF1178: the cutting values where rows are not all bounded by the stepover: the slot's depth. */
+export function unboundedCutting(c: CuttingParams): CuttingParams {
+  const { firstRowStepdown, ...rest } = c
+  return firstRowStepdown === undefined ? c : { ...rest, stepdown: firstRowStepdown }
+}
+
+/**
+ * DF1178: the depths row `i` of a level from `top` down to `z` is cut at: the first row, a slot,
+ * in steps of `firstRowStepdown`; every other (and all without it) at `z` alone.
+ */
+export function rowDepths(i: number, top: number, z: number, c: CuttingParams): number[] {
+  return i > 0 || c.firstRowStepdown === undefined ? [z] : levels(top, z, c.firstRowStepdown)
+}
+
 /**
  * One step per pass (docs/architecture/workers.md#abort-and-pause): `pass(k)` reports pass k
  * (0-based) of `total` and returns `Err(op.aborted)` once aborted.

@@ -12,6 +12,7 @@ import type { FacingOperation, FacingWindow } from '../model'
 import type { Machine } from '../../library/machine'
 import type { PlanOperationInput } from '../../plan/inputs'
 import { faceWindow, setupSize, setupWindow, type ClipAxes } from '../facing-clip'
+import { unboundedCutting } from '../common'
 import { faceAxisOf } from '../wcs'
 import { floorCutting, milling, single, type RequestContext } from './context'
 import { shapeOutline } from '../../geometry/outline'
@@ -248,7 +249,8 @@ function facingOf(
               {
                 ...base,
                 ...material,
-                cutting: c,
+                // DF1178: rings around workholding are not bounded rows
+                cutting: unboundedCutting(c),
                 operation: { region: around.region, onZ: 0, depth: operation.depth },
                 strategy: {
                   entry: 'ramp',

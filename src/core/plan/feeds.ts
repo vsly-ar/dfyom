@@ -206,6 +206,12 @@ export interface FeedsInput {
     readonly seconds: number
     readonly before: number
   }
+  /**
+   * DF1178: a facing whose rows after the first cut no wider than the stepover, all in climb.
+   * `load`: the load (%) their depth is rated at (a metal's adaptive start), else the pass's.
+   * Doc: docs/plans/proposal-optimal-paths.md#narrow-facing-rows-df1178
+   */
+  readonly boundedRows?: { readonly load?: number }
 }
 
 /**
@@ -308,6 +314,8 @@ export interface ResolvedFeeds {
   readonly level: ResolvedLevel
   /** AC3: an adaptive clearing pass's optimal load and slot values (absent: not adaptive). */
   readonly adaptive?: AdaptiveFeeds
+  /** DF1178: the stepdown is rated for rows at the stepover; the slot's (mm), for the first row. */
+  readonly firstRowStepdown?: number
 }
 
 /** The inside-arc feed of a helical bore (F13, DF166), at the values used. */
@@ -729,7 +737,58 @@ const perField = <T>(f: (field: FeedField) => T): Record<FeedField, T> =>
  */
 export function resolveFeeds(input: FeedsInput, data?: readonly MaterialRow[]): ResolvedFeeds {
   const r = resolveOwn(input, data)
+  if (input.boundedRows !== undefined) return narrowRows(r, input, data)
   return input.clearing === 'adaptive' && r.adaptive !== undefined ? offsetRated(r, input, data) : r
+}
+
+/**
+ * DF1178: the stepdown of a facing whose entered stepover is under half the tool: adaptive
+ * clearing's at that engagement (F14, its limits, a metal's start load), when it is deeper than
+ * the slot's and brings no new warning. Speed, stepover and at most the feed stay.
+ * Doc: docs/plans/proposal-optimal-paths.md#narrow-facing-rows-df1178
+ */
+function narrowRows(
+  r: ResolvedFeeds,
+  i: FeedsInput,
+  data: readonly MaterialRow[] | undefined,
+): ResolvedFeeds {
+  const { stepdown, stepover, feedRate, spindleSpeed } = r.fields
+  if (stepdown.isNone() || stepover.isNone() || feedRate.isNone() || spindleSpeed.isNone()) return r
+  const slot = stepdown.unwrap()
+  const feed = feedRate.unwrap()
+  if (slot.source !== 'calculator' || feed.source !== 'calculator') return r
+  if (stepover.unwrap().source !== 'override') return r
+  if (stepover.unwrap().value >= i.tool.diameter.canonical / 2) return r
+  const { boundedRows: _rows, facingDepth: _depth, ...rest } = i
+  const deep = resolveOwn(
+    {
+      ...rest,
+      kind: 'pocket',
+      clearing: 'adaptive',
+      locked: (i.locked ?? []).filter((f) => f !== 'stepover'),
+      ...i.boundedRows,
+    },
+    data,
+  )
+  const d = deep.fields
+  if (d.stepdown.isNone() || d.feedRate.isNone() || d.spindleSpeed.isNone()) return r
+  const at = d.stepdown.unwrap()
+  if (at.source !== 'calculator' || at.value <= slot.value) return r
+  if (Math.abs(d.spindleSpeed.unwrap().value - spindleSpeed.unwrap().value) > 1e-6) return r
+  // DF157: many flutes clog in a closed cut; a facing's row is open on one side
+  const known = new Set<string>(['feeds.manyFlutes', ...r.warnings.map((w) => w.code)])
+  if (deep.warnings.some((w) => !known.has(w.code))) return r
+  return {
+    ...r,
+    fields: {
+      ...r.fields,
+      stepdown: Some(at),
+      ...(d.feedRate.unwrap().value < feed.value ? { feedRate: d.feedRate } : {}),
+    },
+    recommended: { ...r.recommended, stepdown: Some(at.value) },
+    used: deep.used,
+    firstRowStepdown: slot.value,
+  }
 }
 
 /**
@@ -1171,7 +1230,8 @@ export function feedsLevels(i: FeedsInput, data?: readonly MaterialRow[]): Level
   // AC3: each level at its own stop (a load set on the pass is not the chart's)
   const { load: _load, ...atLevel } = i
   return FEEDS_LEVELS.map((level) => {
-    const r = resolveFeeds({ ...atLevel, level }, data)
+    const rows = i.boundedRows === undefined ? {} : { boundedRows: {} }
+    const r = resolveFeeds({ ...atLevel, ...rows, level }, data)
     const value = (f: FeedField): Option<number> =>
       r.applicable.includes(f) ? r.fields[f].map((v) => v.value) : None
     const feed = value('feedRate')

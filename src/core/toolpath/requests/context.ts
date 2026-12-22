@@ -130,6 +130,11 @@ export function milling(
     planOperationId,
   )
     .map((c) => finish.mapOr<CuttingParams>(c, (finishFeedRate) => ({ ...c, finishFeedRate })))
+    .map((c): CuttingParams =>
+      pass.feeds.firstRowStepdown === undefined
+        ? c
+        : { ...c, firstRowStepdown: pass.feeds.firstRowStepdown },
+    )
     .map((c): CuttingParams => {
       // AC3: an adaptive pass's slot values (its entry, offset rings in its place)
       const a = pass.feeds.adaptive

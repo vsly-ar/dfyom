@@ -5,7 +5,15 @@
 import { EPSILON, type Vec2 } from '../geometry/model'
 import { Err, Ok, type AppResult } from '../../shared/result'
 import { noSteps, type Steps } from '../workers/steps'
-import { commonIssues, cutLevels, cutTop, passSteps, toolpath } from './common'
+import {
+  commonIssues,
+  cutLevels,
+  cutTop,
+  passSteps,
+  rowDepths,
+  toolpath,
+  unboundedCutting,
+} from './common'
 import type { CuttingParams, FacingInput, Toolpath } from './model'
 import { MoveBuilder, type Seg } from './path'
 import { BESIDE_MARGIN } from './beside-stock'
@@ -211,7 +219,9 @@ export function rowPositions(a: number, b: number, step: number): number[] {
 
 /** `steps.step()` before every level. */
 export function generateFacing(input: FacingInput, steps: Steps = noSteps): AppResult<Toolpath> {
-  const { tool, cutting, heights, stock, operation: op, strategy: st } = input
+  const { tool, heights, stock, operation: op, strategy: st } = input
+  // DF1178: a zigzag's rows are not rated deeper
+  const cutting = st.pattern === 'oneWay' ? input.cutting : unboundedCutting(input.cutting)
   const issues = commonIssues(input)
   issues.positive('operation.depth', op.depth)
   issues.nonNegative('strategy.overshoot', st.overshoot)
@@ -309,14 +319,16 @@ export function generateFacing(input: FacingInput, steps: Steps = noSteps): AppR
       const low = Math.min(retract, top + TRAVEL_MARGIN)
       b.pass(st.floorPass === true ? 'floor' : 'rough')
       rows.forEach((v, i) => {
-        const p = b.position
-        if (p === undefined) b.rapid(at(start(i), v, heights.clearanceHeight), 'traverse')
-        else {
-          b.rapid([p[0], p[1], low], 'retract')
-          b.rapid(at(start(i), v, low), 'traverse')
+        for (const d of rowDepths(i, top, z, cutting)) {
+          const p = b.position
+          if (p === undefined) b.rapid(at(start(i), v, heights.clearanceHeight), 'traverse')
+          else {
+            b.rapid([p[0], p[1], low], 'retract')
+            b.rapid(at(start(i), v, low), 'traverse')
+          }
+          b.rapid(at(start(i), v, d), 'approach')
+          b.line(at(end(i), v, d), cutting.feedRate, 'cut')
         }
-        b.rapid(at(start(i), v, z), 'approach')
-        b.line(at(end(i), v, z), cutting.feedRate, 'cut')
       })
     }
     const last = b.position!
@@ -340,7 +352,14 @@ export function generateFacing(input: FacingInput, steps: Steps = noSteps): AppR
       else {
         if (i > 0) b.rapid(at(rowEnd(i - 1), rows[i - 1]!, retract), 'retract')
         const clear = rowForward(i) ? clearLo : clearHi
-        enterRow(b, xy(rowStart(i), v), xy(rowEnd(i), v), z, top, clear, cutting, heights)
+        let above = top
+        for (const d of rowDepths(i, top, z, cutting)) {
+          enterRow(b, xy(rowStart(i), v), xy(rowEnd(i), v), d, above, clear, cutting, heights)
+          above = d
+          if (d <= z + EPSILON) continue
+          b.line(at(rowEnd(i), v, d), cutting.feedRate, 'cut')
+          b.rapid(at(rowEnd(i), v, retract), 'retract')
+        }
       }
       b.line(at(rowEnd(i), v, z), cutting.feedRate, 'cut')
     })

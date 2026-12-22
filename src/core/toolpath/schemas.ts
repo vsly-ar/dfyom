@@ -220,6 +220,8 @@ const CuttingSchema = z.strictObject({
   plungeRate: z.number(),
   stepdown: z.number(),
   stepover: z.number(),
+  // DF1178: the first row's depth in a facing rated for narrow rows
+  firstRowStepdown: z.number().exactOptional(),
   finishFeedRate: z.number().exactOptional(),
   adaptive: z
     .strictObject({

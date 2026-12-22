@@ -775,6 +775,10 @@ Adaptive passes (`Engagement` `{ kind: 'adaptive', ae? }`, `suggest.ts` `adaptiv
 
 The same field with `flat` holds a flat pocket cleared adaptively to the stepover that clears it soonest; stepdown and feed are the calculator's at it. The optimal load of the table above is then where the choice starts, up to 0.26 D. Rules: [proposal-optimal-paths.md § Flat pockets by time](../plans/proposal-optimal-paths.md#flat-pockets-by-time-df1177).
 
+### Narrow facing rows (DF1178)
+
+A One way climb facing with an entered stepover under D/2 is rated in depth as adaptive clearing at that stepover (F14); `ResolvedFeeds.firstRowStepdown` keeps the slot's depth for the first row. Rules: [proposal-optimal-paths.md § Narrow facing rows](../plans/proposal-optimal-paths.md#narrow-facing-rows-df1178).
+
 ### Per-pass feeds (PW3, built)
 
 Built 2026-12-06 ([notes](../plans/proposal-plan-workbench.md#implementation-pw3)). Each derived pass ([proposal PW2](../plans/proposal-plan-workbench.md#implementation-pw2)) carries its own `PassFeeds` (`ResolvedFeeds` + `pass` + `why`), resolved by `resolvePassFeeds(input, passes)` in [`src/core/plan/feeds.ts`](../../src/core/plan/feeds.ts) from the operation's inputs (per-pass inputs come with PW4):

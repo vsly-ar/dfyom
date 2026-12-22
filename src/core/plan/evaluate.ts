@@ -245,6 +245,11 @@ function slopeWorkOf(
   })
 }
 
+/** DF1178: a facing over a whole face, a band or a rectangle: every row in one piece. */
+const plainFace = (o: Operation): boolean =>
+  o.kind === 'facing' &&
+  (o.region === undefined || o.region.kind === 'band' || o.region.shape.kind === 'rectangle')
+
 /** Whether a roughing pass of its own runs before the operation's clearing. */
 function roughed(plan: LoadedPlan, op: EvaluatedOperation): boolean {
   const rough = roughPlanOperationId(op.tileOf ?? op.id)
@@ -589,6 +594,18 @@ export function evaluateOperation(
             ? { level: machineLevel.unwrap(), levelSource: 'machine' as const }
             : {}),
     ...(adaptive ? { clearing: 'adaptive' as const } : {}),
+    // DF1178: rows bounded by the stepover, all in climb
+    ...(strategy.kind === 'facing' &&
+    strategy.pattern === 'oneWay' &&
+    strategy.direction === 'climb' &&
+    ops.every(plainFace)
+      ? {
+          boundedRows:
+            METALS.has(materialClass) && settings.load === undefined && settings.level === undefined
+              ? { load: ADAPTIVE_METAL_START_LOAD }
+              : {},
+        }
+      : {}),
     ...(settings.finishPresets === undefined
       ? {}
       : {

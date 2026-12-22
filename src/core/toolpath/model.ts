@@ -310,6 +310,12 @@ export interface CuttingParams {
   /** mm between neighbouring passes. */
   readonly stepover: number
   /**
+   * DF1178: `stepdown` is rated for rows no wider than `stepover`; the deepest the first row, a
+   * slot, may cut at once (mm). A facing whose rows are not all bounded cuts at it alone.
+   * Doc: docs/plans/proposal-optimal-paths.md#narrow-facing-rows-df1178
+   */
+  readonly firstRowStepdown?: number
+  /**
    * mm/min of the finishing passes (DF74: radial chip thinning at the allowance); absent =
    * `feedRate`. Doc: docs/architecture/feeds-speeds.md#finishing-pass-feed-hardening-df74
    */
