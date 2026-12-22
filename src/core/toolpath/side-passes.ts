@@ -887,6 +887,9 @@ export function generateSidePasses(
   )
   // workholding in the way may stand above the retract plane
   const lift = blockedSegs.length > 0 ? heights.clearanceHeight : heights.retractHeight
+  // DF1140: a way down where the tool has not been is fed from the retract height, as without
+  // workholding, not from the height over the workholding (it comes down clear of it)
+  const airTo = Math.min(lift, heights.retractHeight)
   const arcs = { diameter: tool.diameter, floor: cutting.plungeRate }
   const b = new MoveBuilder()
   const reports: SideLevelReport[] = []
@@ -961,8 +964,8 @@ export function generateSidePasses(
     // at most `linkMost` away: the way over sweeps no more than the plunge at the start would,
     // but a sliver. A longer way in front of the part would cross room nobody said was free (no
     // clamp modelled is not no clamp), so the tool comes down at the start instead
-    let down: { readonly p: Vec2; readonly from: number } = { p: start, from: lift }
-    let least = (lift - z) / cutting.plungeRate
+    let down: { readonly p: Vec2; readonly from: number } = { p: start, from: airTo }
+    let least = (airTo - z) / cutting.plungeRate
     for (const [x, y, from] of been) {
       const way = Math.hypot(x - start[0], y - start[1])
       const time = (from - z) / cutting.plungeRate + way / linkFeed
@@ -982,9 +985,10 @@ export function generateSidePasses(
       for (const v of low?.via ?? []) b.rapid([v[0], v[1], top], 'traverse')
       b.rapid([x, y, top], 'traverse')
     }
-    b.rapid([x, y, Math.min(top, down.from + LAST_FED)], 'approach')
+    const fresh = down.p === start
+    b.rapid([x, y, Math.min(top, fresh ? airTo : down.from + LAST_FED)], 'approach')
     // to where the tool has been it goes through air
-    if (down.from < top) b.line([x, y, down.from], linkFeed, 'leadIn')
+    if (!fresh && down.from < top) b.line([x, y, down.from], linkFeed, 'leadIn')
     b.line([x, y, z], cutting.plungeRate, 'plunge')
     b.line([start[0], start[1], z], linkFeed, 'link')
     const linked = Math.hypot(start[0] - x, start[1] - y) > 1e-9
