@@ -23,6 +23,7 @@ import { roughingSkin } from '../design/roughing'
 import type { OperationKind, PartDTO } from '../design/part.dto'
 import type { Direction } from '../geometry/face'
 import type { Region2dPort } from '../geometry/2d/port'
+import { keepUnlessTrapped } from '../geometry/2d/traps'
 import type { Machine } from '../library/machine'
 import type { Stock } from '../library/stock'
 import type { Tool } from '../library/tool'
@@ -40,7 +41,7 @@ import {
 import { toolStickout } from './stickout'
 import { namedPlanMessages } from './labels'
 import type { PassFeeds, ResolvedFeeds } from './feeds'
-import type { PlanOperationDTO, SetupDTO, SetupRotation } from './plan.dto'
+import type { PlanDTO, PlanOperationDTO, SetupDTO, SetupRotation } from './plan.dto'
 import { setupDirection, setupRotation } from './setups'
 import { surfacePlane } from './order'
 import type { TiltGeometry } from '../geometry/plane'
@@ -49,6 +50,7 @@ import type { TiltTruth } from '../toolpath/tilt'
 import type { SlopeTruth } from '../toolpath/slope-truth'
 import { setupTilt } from './setup-frame'
 import { isLaserMark } from './aids'
+import { keepsDerived } from './kept-plan'
 import { loadPlan, operationFrames, setupOf, type LoadedPlan } from './plan'
 import {
   planEarlierCuts,
@@ -486,10 +488,68 @@ export function planOperationInputs(
    */
   absent: ReadonlySet<string> = new Set(),
 ): AppResult<PlanOperationInput[]> {
-  const where = 'planOperationInputs'
-  const loaded = loadPlan(doc, planId, where)
+  const loaded = loadPlan(doc, planId, INPUTS)
   if (loaded.isErr()) return loaded
   const plan = loaded.unwrap()
+  const compute = (ids: readonly string[] | undefined) =>
+    computeInputs(doc.plans[planId], plan, ids, port, absent)
+  if (absent.size > 0 || !keepsDerived(plan)) return compute(planOperationIds)
+  // DF1212: once per committed plan, evaluation of its part and state of the trim: every toolpath
+  // query and the pending changes ask for them after each edit
+  const mesh = partMeshOf(doc.plans[planId])
+  const one = (ids: readonly string[] | undefined) => {
+    const sub = JSON.stringify([ids ?? null, airTrimFlag.on])
+    const known = keptInputs.get(plan)?.get(port)?.get(sub)
+    if (known !== undefined && known.mesh === mesh) return known.inputs
+    return keepUnlessTrapped(
+      port,
+      () => compute(ids),
+      (inputs) => {
+        let byPort = keptInputs.get(plan)
+        if (byPort === undefined) keptInputs.set(plan, (byPort = new Map()))
+        let bySub = byPort.get(port)
+        if (bySub === undefined) byPort.set(port, (bySub = new Map()))
+        bySub.set(sub, { mesh, inputs })
+      },
+    )
+  }
+  const all = one(undefined)
+  // without an error finding the listed ones are those of the whole plan; with one, only an error
+  // of the listed operations refuses them
+  if (all.isErr()) return planOperationIds === undefined ? all : one(planOperationIds)
+  return Ok(
+    all
+      .unwrap()
+      .filter(
+        (i) => planOperationIds === undefined || planOperationIds.includes(i.planOperationId),
+      ),
+  )
+}
+
+const INPUTS = 'planOperationInputs'
+
+const keptInputs = new WeakMap<
+  LoadedPlan,
+  Map<
+    Region2dPort | undefined,
+    Map<
+      string,
+      {
+        /** The evaluated part the inputs were made with (its edges and mesh, edge-runs.ts). */
+        readonly mesh: ReturnType<typeof partMeshOf>
+        readonly inputs: AppResult<PlanOperationInput[]>
+      }
+    >
+  >
+>()
+
+function computeInputs(
+  dto: PlanDTO | undefined,
+  plan: LoadedPlan,
+  planOperationIds: readonly string[] | undefined,
+  port: Region2dPort | undefined,
+  absent: ReadonlySet<string>,
+): AppResult<PlanOperationInput[]> {
   const asked = (id: string) => planOperationIds === undefined || planOperationIds.includes(id)
   // tiling (DF184): a tile copy is tile 1's operation in its own setup (docs/modes/tiling.md#model)
   const copies = new Map<string, { op: PlanOperationDTO; setup: SetupDTO }[]>()
@@ -506,7 +566,7 @@ export function planOperationInputs(
     (f) =>
       f.severity === 'error' && !lasers.has(f.planOperationId ?? '') && refuses(plan, f, wanted),
   )
-  if (errors.length > 0) return findingsError(plan, errors, where)
+  if (errors.length > 0) return findingsError(plan, errors, INPUTS)
   // another tile's copy of an operation says nothing about the cut in this one's tile
   const notCut = new Set(
     plan.setups
@@ -597,9 +657,9 @@ export function planOperationInputs(
   })
   // SM-13 (DF419): a facing's, pocket's or profile's served key adds what its trim reads from the truth
   const truth = truthKey(plan.dto.design.part)
-  const edgeRuns = edgeRunsOf(doc.plans[planId])
-  const partMesh = partMeshOf(doc.plans[planId])
-  const loopBevels = loopBevelsOf(doc.plans[planId])
+  const edgeRuns = edgeRunsOf(dto)
+  const partMesh = partMeshOf(dto)
+  const loopBevels = loopBevelsOf(dto)
   let chain = ''
   let previous: string | undefined
   // SM-10c: per user plane, the deepest whole-plane facing so far in machining order
@@ -790,7 +850,7 @@ export function planOperationInputs(
         : []
     const cutAfter = after.length === 0 ? undefined : after
     const input: PlanOperationInput = {
-      planId,
+      planId: plan.dto.id,
       planOperationId: op.id,
       kind: e.kind,
       operations: e.ops,

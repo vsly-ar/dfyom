@@ -70,7 +70,9 @@ import { zHeadroomFindings, zHeadroomUnknown, type ZHeadroomTool } from './z-hea
 import { checkPartFits } from './validity'
 import { shapeToolFindings } from './shape-checks'
 import type { Region2dPort } from '../geometry/2d/port'
+import { portMemo } from '../geometry/2d/traps'
 import { laserFindings } from './laser-marks'
+import { keepsDerived } from './kept-plan'
 import { designOperations, setupOf, type LoadedPlan } from './plan'
 import { bevelCutBefore } from './as-cut'
 import { aidPlacementFindings, isLaserMark } from './aids'
@@ -387,6 +389,27 @@ export function evaluateOperation(
   data?: readonly MaterialRow[],
   port?: Region2dPort,
   wallsPort: Region2dPort | undefined = port,
+): OperationEvaluation {
+  const compute = () => evaluated(plan, op, candidate, data, port, wallsPort)
+  // DF1212: one evaluation per committed plan, whichever query asks (kept-plan.ts)
+  if (candidate !== undefined || data !== undefined || !keepsDerived(plan, op)) return compute()
+  return evaluations(
+    plan,
+    wallsPort ?? port,
+    compute,
+    `${op.id}|${port !== undefined}|${wallsPort !== undefined}`,
+  )
+}
+
+const evaluations = portMemo<LoadedPlan, OperationEvaluation>()
+
+function evaluated(
+  plan: LoadedPlan,
+  op: EvaluatedOperation,
+  candidate: Tool | undefined,
+  data: readonly MaterialRow[] | undefined,
+  port: Region2dPort | undefined,
+  wallsPort: Region2dPort | undefined,
 ): OperationEvaluation {
   const base = operationBase(plan, op)
   const { settings, stored, aid, setup, ops, kind } = base
@@ -930,6 +953,20 @@ export function planFindings(
   data?: readonly MaterialRow[],
   port?: Region2dPort,
   toolpaths?: ReadonlyMap<string, ToolpathExtent>,
+): PlanWarning[] {
+  const compute = () => findingsOf(plan, data, port, toolpaths)
+  if (data !== undefined || toolpaths !== undefined || !keepsDerived(plan)) return compute()
+  // the caller may add to its list
+  return [...findings(plan, port, compute)]
+}
+
+const findings = portMemo<LoadedPlan, readonly PlanWarning[]>()
+
+function findingsOf(
+  plan: LoadedPlan,
+  data: readonly MaterialRow[] | undefined,
+  port: Region2dPort | undefined,
+  toolpaths: ReadonlyMap<string, ToolpathExtent> | undefined,
 ): PlanWarning[] {
   const out: PlanWarning[] = []
   const tools = new Map<string, ZHeadroomTool>()

@@ -15,7 +15,7 @@ import type { Move, Vec3 } from '../../toolpath/model'
 import { arcSweep, expandDrill, PECK_CLEARANCE } from '../../toolpath/stats'
 import { STICKOUT_CLEARANCE, type UsableStickout } from '../checks'
 import { toolEnvelope, type HolderSizes } from './envelope'
-import { segmentDistance, type Prism } from './obstacles'
+import { distanceBound, segmentDistance, type Prism } from './obstacles'
 
 /** Chord sagitta of arcs in the check (mm). */
 export const ARC_TOLERANCE = 0.001
@@ -166,7 +166,8 @@ export function below(s: Segment, z: number): { a: Vec3; b: Vec3 } | undefined {
 
 /** Every move of the program against the prisms; never fails. */
 export function checkWorkholding(input: CheckInput): WorkholdingCheck {
-  const { prisms, margin, clearanceZ } = input
+  const { margin, clearanceZ } = input
+  const prisms = input.prisms.map((p) => ({ ...p, bound: distanceBound(p.footprint) }))
   const collisions: Collision[] = []
   const close: Collision[] = []
   const breakthrough: Collision[] = []
@@ -217,6 +218,9 @@ export function checkWorkholding(input: CheckInput): WorkholdingCheck {
         for (const s of segs) {
           const part = below(s, top)
           if (part === undefined) continue
+          // DF1212: too far to collide, to be close or to be the smallest gap
+          const least = p.bound(part.a, part.b) - s.slack - R
+          if (minGap !== null && least >= minGap && least >= 2 * margin) continue
           const d = segmentDistance(p.footprint, [part.a[0], part.a[1]], [part.b[0], part.b[1]])
           const gap = Math.max(0, d.distance - s.slack - R)
           const lowest = Math.min(part.a[2], part.b[2])
@@ -240,6 +244,7 @@ export function checkWorkholding(input: CheckInput): WorkholdingCheck {
             for (const s of segs) {
               const part = below(s, top - e.zFrom)
               if (part === undefined) continue
+              if (p.bound(part.a, part.b) - s.slack - e.radius >= margin) continue
               const d = segmentDistance(p.footprint, [part.a[0], part.a[1]], [part.b[0], part.b[1]])
               const gap = Math.max(0, d.distance - s.slack - e.radius)
               if (gap >= margin - GAP_TOLERANCE) continue

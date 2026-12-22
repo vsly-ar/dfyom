@@ -34,13 +34,13 @@
 // docs/modes/roughing.md#plan-viewport-rest-shading, docs/modes/tool-holder.md#implementation-h5,
 // docs/modes/stock-placement.md#ui-sketch,
 // docs/modes/bed-hole-pattern.md#2-see-the-bed, docs/modes/safe-links.md#where-it-runs
-import { useCallback, useMemo } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import type { AppMode } from '../../../../core/modes'
 import { laserMarksOf } from '../../../../core/plan/laser-marks'
 import { isLaserWorkType } from '../../../../core/plan/passes/model'
 import { loadMachiningPlan, type LoadedPlan } from '../../../../core/plan/plan'
 import { useRegion2d, useReplica, useUi } from '../../shell/ShellContext'
-import { toolpathLines, type RunScene } from '../../viewport'
+import { keptToolpathLines, type RunScene } from '../../viewport'
 import { simStockBox } from '../../viewport/sim-surface'
 import { burntShare, laserDrawings } from './laser-scene'
 import { currentSetup, planStockSize, setupZeroOf, shownRest } from './model'
@@ -241,6 +241,9 @@ export function usePlanScene(mode: AppMode): RunScene | null {
       slopes: slopedFloors(setup, selected, passChoice, cut),
     }
   }, [setup, selected, passChoice, simView, simTilted, simTime, sim])
+  // DF1212: the lines are made again only when a drawn toolpath changed
+  const [linesOf] = useState(keptToolpathLines)
+  const [fadedLinesOf] = useState(keptToolpathLines)
   return useMemo(() => {
     if (data === undefined || plan === undefined || setup === undefined || doc === undefined)
       return null
@@ -313,11 +316,11 @@ export function usePlanScene(mode: AppMode): RunScene | null {
           done: simDoneAt,
           doneShown: show.has('behind'),
           aheadShown: show.has('ahead'),
-          ...(show.has('others') && others.length > 0 ? { fadedLines: toolpathLines(others) } : {}),
+          ...(show.has('others') && others.length > 0 ? { fadedLines: fadedLinesOf(others) } : {}),
           ...(show.has('rapids') ? {} : { hiddenGroups: ['nonCutting'] }),
         }
       : {
-          lines: toolpaths.length === 0 ? null : toolpathLines(toolpaths),
+          lines: toolpaths.length === 0 ? null : linesOf(toolpaths),
           done: 0,
           ...(outdated.some(Boolean) ? { outdated } : {}),
           ...(focused < 0 ? {} : { focused }),
@@ -358,6 +361,8 @@ export function usePlanScene(mode: AppMode): RunScene | null {
       ...(laser.length === 0 ? {} : { laserMarks: laser }),
     }
   }, [
+    linesOf,
+    fadedLinesOf,
     decor,
     laser,
     simMarks,

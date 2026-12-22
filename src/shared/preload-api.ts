@@ -558,7 +558,15 @@ export const SETTINGS_ARG = '--dfyom-settings'
 
 /** The result of `call`: the `CommandOutcome`/`QueryOutcome`, or the error as agents see it. */
 export type CallReply =
-  | { readonly ok: true; readonly value: unknown; readonly revision: number }
+  | {
+      readonly ok: true
+      readonly value: unknown
+      readonly revision: number
+      /** The toolpath in `value` (`plan.toolpath.get`): the same tag, the same toolpath. */
+      readonly toolpathTag?: string
+      /** The window has it (`CallOpts.toolpathTag`): `value.toolpath` is left out (null). */
+      readonly toolpathKept?: true
+    }
   | { readonly ok: false; readonly error: AppErrorData; readonly retryable: boolean }
 
 /** Options of `call`. */
@@ -568,6 +576,11 @@ export interface CallOpts {
    * earlier steps of the same id (docs/architecture/commands.md#gestures-live-edits).
    */
   readonly gesture?: string
+  /**
+   * `plan.toolpath.get`: the tag of the toolpath the window holds for this operation; an unchanged
+   * one is not sent again (docs/architecture/commands.md#kept-per-plan-record).
+   */
+  readonly toolpathTag?: string
 }
 
 /** An attached agent session, for the "agent connected" indicator. */

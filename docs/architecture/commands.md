@@ -266,6 +266,14 @@ Added with hardening DF60 ([ADR 0021](../decisions/0021-async-queries.md), [refe
 - Not a job: no `jobId`, no progress, no pause or abort. Work that may take seconds or should be cancellable stays a `job` ([below](#long-running-commands-jobs)); an async query is for reads in the interactive budget (tens to a few hundred ms).
 - Tools: one MCP tool like any query (`readOnlyHint`, `idempotentHint`); `tools.ts` and `json-schema.ts` take `AnyQueryDef`.
 
+### Kept per plan record
+
+One plan edit makes the Plan window ask for the operations, the findings, the pending changes and every toolpath. Without anything kept, each of these queries loaded the plan and evaluated all its operations again, on the main thread, which also delivers the window's input (hardening DF1212).
+
+- **In core** ([kept-plan.ts](../../src/core/plan/kept-plan.ts)): a committed plan record is frozen, so its loaded plan, and by it each operation's evaluation, the plan's findings and the operations' inputs, are made once. A command's draft and an edited copy of an operation are always computed. The number of plans held is bounded, and a value made during a trap of the 2D library is not kept ([shapes.md](shapes.md#traps-of-the-library)).
+- **Over IPC** ([toolpath-tags.ts](../../src/main/toolpath-tags.ts)): the reply of `plan.toolpath.get` to a window names its toolpath by a tag; a window that sends the tag it holds gets the answer without the moves. Agents and the CLI always get the whole answer.
+- **In the window**: the plan's data is loaded once the pending changes of the revision are known, and a load that a newer revision replaced asks for no toolpaths. Toolpaths that did not change stay the same objects, and their lines and GPU buffers are made again only when a drawn toolpath changed.
+
 ## Long-running commands (jobs)
 
 - `dispatch` of a `job` returns `{ jobId }` once started; the queue is released immediately.

@@ -18,7 +18,8 @@ import { AppError } from '../../shared/errors/app-error'
 import { Err, fail, Ok, type AsyncAppResult } from '../../shared/result'
 import type { PlanWarning } from './checks'
 import { cutTest } from './cut'
-import { keepEdgeRuns, keepLoopBevels, keepPartMesh } from './edge-runs'
+import { keepEdgeRuns, keepLoopBevels, keepPartMesh, partMeshOf } from './edge-runs'
+import { settleView } from './kept-plan'
 import { planOpLabel } from './labels'
 import { roughedPlanOperation } from './passes/roughing'
 import type { PlanDTO, PlanOperationDTO, SetupDTO } from './plan.dto'
@@ -115,6 +116,7 @@ export function machinedPlan(plan: PlanDTO, notCut: readonly string[]): PlanDTO 
     design: { ...plan.design, part: { ...part, operations } },
     setups: plan.setups.map((s) => setupWithout(s, ids)),
   }
+  settleView(made, plan)
   plans.set(plan, { key, plan: made })
   return made
 }
@@ -122,10 +124,12 @@ export function machinedPlan(plan: PlanDTO, notCut: readonly string[]): PlanDTO 
 function machined(doc: ProjectDoc, plan: PlanDTO, evaluation: PartEvaluation): ProjectDoc {
   const { breaks } = evaluation
   const made = machinedPlan(plan, notCutIn(breaks))
-  // the runs go with the plan, whichever of the two is read
+  // the runs go with the plan, whichever of the two is read; set once per evaluation, so what is
+  // derived with them is kept too (DF1212)
   const runs = new Map(breaks.flatMap((r) => (r.runs === undefined ? [] : [[r.operation, r.runs]])))
   const loops = new Set(breaks.flatMap((r) => (r.bevel === 'loops' ? [r.operation] : [])))
   for (const p of [plan, made]) {
+    if (partMeshOf(p) === evaluation) continue
     keepEdgeRuns(p, runs)
     keepLoopBevels(p, loops)
     keepPartMesh(p, evaluation)

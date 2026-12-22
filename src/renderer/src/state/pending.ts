@@ -58,6 +58,8 @@ export interface PendingState {
   readonly appliedBy: string | null
   /** Bumped whenever the pending answer changes: tag for re-reading `pendingApply` flags. */
   readonly version: number
+  /** An answer is on its way: `version` may change with it. */
+  readonly reading: boolean
   /**
    * The last automatic tool change of each operation (any source's Apply since the project was
    * bound in this window), keyed `partId:operationId`.
@@ -101,6 +103,7 @@ const EMPTY: PendingState = {
   applied: false,
   appliedBy: null,
   version: 0,
+  reading: false,
   toolChanges: new Map(),
   rechosen: null,
 }
@@ -162,9 +165,11 @@ export function createPending(
       return
     }
     reading = true
+    if (!state.reading) set({ reading: true })
     const asked = key
     void bridge.call('project.pending.get', {}).then((r) => {
       reading = false
+      if (!again) state = { ...state, reading: false }
       if (asked === key && r.ok) {
         const a = r.value as PendingAnswer
         const changed = !state.known || !same(a)
@@ -176,7 +181,7 @@ export function createPending(
           ...(a.count === 0 ? { error: null } : { applied: false }),
           ...(changed ? { version: state.version + 1 } : {}),
         })
-      }
+      } else if (!again) set({})
       if (again) {
         again = false
         read()

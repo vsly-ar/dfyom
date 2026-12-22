@@ -212,6 +212,21 @@ export function toolpathLines(toolpaths: readonly Toolpath[]): ToolpathLines {
   }
 }
 
+/**
+ * `toolpathLines` that answers the same lines while it is given the same toolpath objects
+ * (hardening DF1212): what is drawn from them, the GPU buffers included, is then kept when only
+ * the selection, the colours or another part of the scene changed. One per place that draws.
+ */
+export function keptToolpathLines(): typeof toolpathLines {
+  let last: { readonly of: readonly Toolpath[]; readonly lines: ToolpathLines } | undefined
+  return (toolpaths) => {
+    if (last?.of.length === toolpaths.length && last.of.every((t, i) => t === toolpaths[i]))
+      return last.lines
+    last = { of: [...toolpaths], lines: toolpathLines(toolpaths) }
+    return last.lines
+  }
+}
+
 export function linesBounds(lines: ToolpathLines): Box | undefined {
   if (lines.segments === 0) return undefined
   const min: [number, number, number] = [Infinity, Infinity, Infinity]
