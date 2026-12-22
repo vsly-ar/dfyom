@@ -8,7 +8,7 @@
 import { ownsTool } from '../../../../../core/plan/passes/fields'
 import { isDecorType, type PassType } from '../../../../../core/plan/passes/model'
 import { operationPasses, type FlatOperation } from '../../../../../core/plan/passes/persisted'
-import { isFilletGroup } from '../../../../../core/plan/labels'
+import { passVariant } from '../../../../../core/plan/labels'
 import type { PlanDTO } from '../../../../../core/plan/plan.dto'
 import type { StrategyKey } from '../../../../../core/plan/strategy'
 import type { UnitSystem } from '../../../../../core/project/document'
@@ -303,13 +303,17 @@ export function usePassLearning({
   const ctx: ParamContext = { tool, stepdown, moves, units }
   if (shown === undefined || type === undefined)
     return { passInfo: undefined, paramViews: () => undefined }
-  // EB7: a fillet group's chamfer pass is "Fillet"
-  const fillet = type === 'chamfer' && isFilletGroup(plan.design.part, op.designOperationIds)
+  // EB7: a fillet group's chamfer pass is "Fillet"; DF1198: a cut Line's engrave pass "Slot"
+  const variant = passVariant(plan.design.part, op.designOperationIds)
+  const fillet = type === 'chamfer' && variant === 'fillet'
+  const slot = type === 'engrave' && variant === 'slot'
   const name = fillet
     ? w.filletPass
-    : type === 'clear' && view?.kind === 'facing'
-      ? w.facing
-      : w.passTypes[type]
+    : slot
+      ? w.slotPass
+      : type === 'clear' && view?.kind === 'facing'
+        ? w.facing
+        : w.passTypes[type]
   const views: ActiveView[] = []
   if (moves !== undefined && (moves.segments.length > 0 || moves.drills.length > 0)) {
     const others = tps.others.map((o) =>
@@ -355,7 +359,7 @@ export function usePassLearning({
         ? undefined
         : {
             tip: {
-              what: fillet ? w.filletPassTip : w.passTips[type],
+              what: fillet ? w.filletPassTip : slot ? w.slotPassTip : w.passTips[type],
               more: anchor === undefined ? { article: article! } : { article: article!, anchor },
             },
             label: w.aboutPass(name),

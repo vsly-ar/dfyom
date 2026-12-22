@@ -394,6 +394,8 @@ export const LineDtoSchema = z.object({
   on: SurfaceIdSchema,
   paths: z.array(LinePathItemDtoSchema).min(1).max(LINE_PATHS_MAX),
   depth: LineDepthDtoSchema,
+  /** DF1198: a slot cut with a flat end mill; absent = Engrave (a through Line is always a Cut). */
+  cut: z.literal(true).optional(),
   blend: length().optional(),
   /**
    * Written by a split only, on a piece's Line that crosses its cell (engraved-patterns.md § Split

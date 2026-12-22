@@ -703,6 +703,14 @@ export function operationIssues(
             actual: op.blend.unwrap().canonical,
           },
         )
+      // DF1198 LC2: levels are an engraving's; a Cut has one depth, or one at each end
+      if (op.cut === true)
+        c.check(
+          op.depth.kind !== 'levels',
+          'depth',
+          'lineCutLevels',
+          'depths by shape levels are for an engraved Line; a cut one is constant, start to end or through',
+        )
       // DF147 SL3: a through Line is one open Straight / Arc (a closed or many-line cut-out is a
       // Profile with tabs, engraved-patterns.md § Cutting the part out along a line)
       if (op.depth.kind === 'through')

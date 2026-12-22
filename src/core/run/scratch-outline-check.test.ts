@@ -5,6 +5,7 @@
 // Spec: docs/plans/proposal-scratch-outline.md#agent-api
 import { describe, expect, it } from 'vitest'
 import { expectErrCode, expectOk } from '../../shared/testing/result'
+import { PRIMER } from '../agent/primer'
 import { SESSION_TOOLS } from '../agent/session'
 import { buildAgentTools, mcpToolList, TOOLS_LIST_BUDGET_CHARS } from '../agent/tools'
 import { createAppScopeRegistry, createProjectRegistry } from '../commands/registry'
@@ -76,7 +77,7 @@ describe('run.scratchOutline.check (SO7)', () => {
     if (drill !== undefined) expectErrCode(await check({ toolId: drill }), 'input.malformed')
   })
 
-  it('is a listed agent tool; tools/list stays within its budget', () => {
+  it('is an agent tool the primer names, not a listed one; tools/list stays within its budget', () => {
     const tools = expectOk(
       buildAgentTools(
         { app: expectOk(createAppScopeRegistry()), project: expectOk(createProjectRegistry()) },
@@ -84,9 +85,9 @@ describe('run.scratchOutline.check (SO7)', () => {
       ),
     )
     const listed = mcpToolList(tools)
-    const mine = listed.find((t) => t.name === 'run_scratchOutline_check')
-    expect(mine).toBeDefined()
-    expect(JSON.stringify(mine).length).toBeLessThan(1000)
+    expect(listed.map((t) => t.name)).not.toContain('run_scratchOutline_check')
+    expect(tools.map((t) => t.name)).toContain('run.scratchOutline.check')
+    expect(PRIMER).toContain('run_scratchOutline_check')
     expect(JSON.stringify({ tools: listed }).length).toBeLessThan(TOOLS_LIST_BUDGET_CHARS)
   })
 })

@@ -1639,6 +1639,13 @@ function passNamed(setup: SetupDTO, id: string, label: string): string {
     : label
 }
 
+/**
+ * DF1198: the pass of Lines stored as cut reads "Slot" in program comments. A through Line of
+ * before the choice (no `cut` in its record) keeps "Engraving", so its program does not change.
+ */
+const slotName = (input: PlanOperationInput): 'slot' | undefined =>
+  input.operations.every((o) => o.kind === 'line' && o.cut === true) ? 'slot' : undefined
+
 /** What a text operation writes, for its comment (docs/modes/text.md#cutting). */
 function textNote(part: PartDTO, ids: readonly string[]): { note?: string } {
   const note = planOpText(part, ids)
@@ -1701,7 +1708,7 @@ function machiningUnits(
         planOperationId: section.planOperationId,
         label:
           own > 1
-            ? `${generated[i]!.label} · ${passName(p.type, ops[i]!.kind)}`
+            ? `${generated[i]!.label} · ${passName(p.type, ops[i]!.kind, slotName(ops[i]!))}`
             : generated[i]!.label,
       }))
   }
@@ -1726,7 +1733,7 @@ function machiningUnits(
     all.push({ ...input, inputHash: `${input.inputHash}#${ids.join(',')}` })
     const names = section.passes
       .filter((p) => enabled.get(p.id) === true)
-      .map((p) => passName(p.type, input.kind))
+      .map((p) => passName(p.type, input.kind, slotName(input)))
     out.push({
       toolpath: sectionToolpath(g.toolpath, section, machine),
       ids: g.ids,

@@ -22,7 +22,7 @@ import {
 } from './model'
 import { regionArea, type Region } from './2d/model'
 import { inradius } from './operations'
-import { lineMaxDepth } from './line'
+import { lineMaxDepth, straightWalled } from './line'
 import { wallChamferDepth, type ChamferWall } from './wall-chamfer'
 import {
   contourHit,
@@ -454,14 +454,16 @@ export function toolFit(
     }
     case 'line': {
       // DF147 SL3: a through Line is a slot as wide as a flat end mill
-      if ((op.through === true || op.walled === true) && tool.type !== 'flatEndMill')
+      if (straightWalled(op) && tool.type !== 'flatEndMill')
         return {
           rule: 'type',
           detail:
             op.through === true
               ? 'a through Line needs a flat end mill'
-              : 'a Line with a one-sided chamfer needs a flat end mill (straight walls)',
-          values: { needs: 'flatEndMill' },
+              : op.cut === true
+                ? 'a cut Line needs a flat end mill (straight walls)'
+                : 'a Line with a one-sided chamfer needs a flat end mill (straight walls)',
+          values: { needs: op.cut === true ? 'lineCutTool' : 'flatEndMill' },
         }
       // DF185: a layer joint's groove takes only a V-bit of its angle (layer-joints.md LJ-F)
       if (op.vAngle !== undefined) {

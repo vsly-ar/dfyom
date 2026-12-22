@@ -6,10 +6,10 @@ import { passIcon, passName } from './PassesTab'
 
 describe('pass icons (DF644)', () => {
   it('a fillet pass is the edge round, a chamfer pass the bevel', () => {
-    expect([passIcon('chamfer', 'chamfer', true), passName('chamfer', 'chamfer', true)]).toEqual([
-      'edge-fillet',
-      'Fillet',
-    ])
+    expect([
+      passIcon('chamfer', 'chamfer', 'fillet'),
+      passName('chamfer', 'chamfer', 'fillet'),
+    ]).toEqual(['edge-fillet', 'Fillet'])
     expect(passIcon('chamfer', 'chamfer')).toBe('chamfer')
   })
 

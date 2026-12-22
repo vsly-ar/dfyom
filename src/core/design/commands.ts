@@ -56,6 +56,7 @@ import {
   BAND_EDGES,
   type FacingRegion,
   isBottomChamfer,
+  isCutLine,
   isInlinePath,
   operationToDTO,
   frameFromDTO,
@@ -366,6 +367,8 @@ const lineParams = {
       'Placed as a named shape; each loop or open path is a line. Or one segment/arc alone',
     ),
   depth: LineDepthArg,
+  // DF1198 (engraved-patterns.md § Line for cutting)
+  cut: z.boolean().describe('true: a slot, flat end mill; else engraved'),
   blend: Src.describe('±, at level steps; default 1 mm'),
 }
 
@@ -1995,10 +1998,16 @@ function applyUpdate<P extends z.ZodRawShape, O extends Operation>(
     stock,
     ...(loaded.snapshots === undefined ? {} : { snapshots: loaded.snapshots }),
   })
+  // DF1198: Engrave ↔ Cut: an automatic tool is chosen afresh (a flat end mill also fits an
+  // engraved Line, so it would be kept); one picked by hand stays
+  const rechoose =
+    prev.kind === 'line' &&
+    !prev.toolLocked &&
+    isCutLine(prev) !== isCutLine(built as unknown as Operation)
   const op = {
     ...built,
     generalTolerance: f.tolerance(args.generalTolerance, prev.generalTolerance),
-    tool: prev.tool,
+    tool: rechoose ? None : prev.tool,
     toolLocked: prev.toolLocked,
     owner: prev.owner,
   } as O
@@ -3114,23 +3123,31 @@ const lineSpec: KindSpec<typeof lineParams, Line> = {
     paths: listedAs('array', 'design.line.add paths'),
     depth: z.unknown().describe('As design.line.add depth'),
   },
-  build: (a, prev, { f, id, name, ops }) => ({
-    kind: 'line',
-    id,
-    name,
-    generalTolerance: prev?.generalTolerance ?? NO_TOLERANCE,
-    on: a.on ?? prev?.on ?? defaultOn(ops),
-    paths: a.paths === undefined ? prev!.paths : a.paths.map((p, i) => f.linePath(p, i)),
-    depth: lineDepthOf(f, a.depth, prev?.depth),
-    blend:
-      a.blend === undefined
-        ? (prev?.blend ?? None)
-        : a.blend === null
-          ? None
-          : Some(f.q('blend', 'length', a.blend)),
-    // a split piece's cell stays through an edit of the piece's copy
-    within: prev?.within ?? None,
-  }),
+  build: (a, prev, { f, id, name, ops }) => {
+    const depth = lineDepthOf(f, a.depth, prev?.depth)
+    // DF1198: through is a Cut; a Cut stays one until `cut: false`
+    if (a.cut === false && depth.kind === 'through')
+      f.refuse('cut', 'lineThroughCut', 'a through Line is cut: give it a depth to engrave it')
+    const cut = depth.kind === 'through' || (a.cut ?? isCutLine(prev))
+    return {
+      kind: 'line',
+      id,
+      name,
+      generalTolerance: prev?.generalTolerance ?? NO_TOLERANCE,
+      on: a.on ?? prev?.on ?? defaultOn(ops),
+      paths: a.paths === undefined ? prev!.paths : a.paths.map((p, i) => f.linePath(p, i)),
+      depth,
+      ...(cut ? { cut: true as const } : {}),
+      blend:
+        a.blend === undefined
+          ? (prev?.blend ?? None)
+          : a.blend === null
+            ? None
+            : Some(f.q('blend', 'length', a.blend)),
+      // a split piece's cell stays through an edit of the piece's copy
+      within: prev?.within ?? None,
+    }
+  },
 }
 
 /** A Line's depth from its arg, else `prev`, else `fallback()` (default: the constant default). */

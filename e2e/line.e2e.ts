@@ -336,6 +336,10 @@ test('line: Depth → Through cuts the part off in Plan, with the cut-off warnin
   await expect(inspector.getByRole('heading', { name: 'Line 1' })).toBeVisible()
   await setField(inspector, 'Start v', '22')
   await setField(inspector, 'End v', '22')
+  // DF1198: cut instead of engraved: a slot as wide as its flat end mill, then through
+  await inspector.getByRole('radio', { name: 'Cut', exact: true }).click()
+  await expect(inspector.getByText('Slot 6 mm')).toBeVisible()
+  await shootPanel(page, inspector, 'line-cut')
   await inspector.getByRole('radio', { name: 'Through' }).click()
   // RL10: the Through note is the Depth mode field's (i) tip
   await expect(inspector.getByRole('radiogroup', { name: 'Depth' })).toHaveAccessibleDescription(

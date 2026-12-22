@@ -582,6 +582,8 @@ const NEEDS: Readonly<Record<string, string>> = {
   flatEndMill: 'a flat end mill',
   endMill: 'a flat or bull-nose end mill',
   drillOrFlat: 'a drill or a flat end mill',
+  // DF1198: a Line that is cut
+  lineCutTool: 'a flat end mill (a cut Line is a slot with straight walls)',
 }
 
 /**

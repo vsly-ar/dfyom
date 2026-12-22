@@ -1,10 +1,11 @@
-// The Line inspector (engraved-patterns.md E1, E2, DF147): the `line` kind's groups inside
+// The Line inspector (engraved-patterns.md E1, E2, DF147, DF1198): the `line` kind's groups inside
 // OperationFields, so the Design inspector and the plan copy share it. Paths (`on`, the geometry
 // mode Straight / Arc / Shape; Straight: start and end with the length, "Parallel to an edge"
 // behind More; Arc: start, a point it passes through and end with radius and sweep; both offer
 // "Convert to shape", which the Shape choice also runs; Shape: per path its shape, a Select of the
 // part's shapes with New shape… / Edit shape…, and its centre on the face), Depth (a segmented choice
-// Constant / Start → end / From SVG levels, then the fields; to Constant keeps the deeper end;
+// Constant / Start → end / From SVG levels, then the fields; DF1198: the Machining choice Engrave |
+// Cut first of all, a Cut with Through for the levels and its slot's width; to Constant keeps the deeper end;
 // levels: Min and Max, the depth legend, Blend behind More), then the tool group. Each commit is one
 // `design.line.update` (one undo step).
 // Doc: docs/modes/engraved-patterns.md#ui, docs/conventions/inspector-layout.md
@@ -17,7 +18,7 @@ import type { OperationDTO } from '../../../../core/design/part.dto'
 import { SHAPE_ID_PATTERN } from '../../../../core/design/shape.dto'
 import { designTip } from '../../messages/design-help'
 import { lineMessages } from '../../messages/line'
-import { DEFAULTS } from '../../../../core/design/operation'
+import { DEFAULTS, isCutLineDTO } from '../../../../core/design/operation'
 import type { UnitSystem } from '../../../../core/project/document'
 import { useRegion2d } from '../../shell/ShellContext'
 import {
@@ -77,9 +78,11 @@ export function LineInspector({
   const op = ctx.op
   if (op.kind !== 'line') return null
   const mode = modeOf(op)
+  const cut = isCutLineDTO(op)
   return (
     <>
       <InspectorGroup title={t.groups.paths} level={level}>
+        <MachiningField ctx={ctx} op={op} cut={cut} />
         <OnField ctx={ctx} />
         <GeometryFields ctx={ctx} op={op} />
       </InspectorGroup>
@@ -89,11 +92,14 @@ export function LineInspector({
           label={t.depthMode}
           kind="toggle"
           readOnly={ctx.readOnly}
-          info={mode === 'through' ? t.tips.through : t.tips.depthMode}
+          info={mode === 'through' ? t.tips.through : cut ? t.tips.cutDepthMode : t.tips.depthMode}
         >
           <SegmentedControl<Mode>
             label={t.depthMode}
-            options={(['constant', 'ramp', 'levels', 'through'] as const)
+            options={(cut
+              ? (['constant', 'ramp', 'through'] as const)
+              : (['constant', 'ramp', 'levels'] as const)
+            )
               // DF147 SL3: through for one Straight / Arc only (a shape is cut out by a Profile)
               .filter(
                 (m) => m !== 'through' || mode === 'through' || geometryModeOf(op) !== 'shape',
@@ -167,9 +173,73 @@ export function LineInspector({
             icon="depth"
           />
         )}
+        {cut ? <SlotReadout ctx={ctx} op={op} /> : null}
       </InspectorGroup>
       {tool}
     </>
+  )
+}
+
+/**
+ * DF1198: whether the Line is engraved (a groove, any Line tool) or cut (a slot as wide as its flat
+ * end mill). Not editable in a plan copy, as its geometry mode. The depth comes along when the
+ * other choice does not have its mode: levels → the deepest, through → the default.
+ */
+function MachiningField({
+  ctx,
+  op,
+  cut,
+}: {
+  ctx: OperationFieldsContext
+  op: LineDTO
+  cut: boolean
+}): React.JSX.Element {
+  const readOnly = ctx.readOnly || ctx.lineShapeActions === undefined
+  const choose = (next: boolean) => {
+    if (next === cut) return
+    const mode = modeOf(op)
+    const lost = next ? mode === 'levels' : mode === 'through'
+    ctx.send({ cut: next, ...(lost ? { depth: depthFor(op, 'constant', ctx.units) } : {}) }, 'cut')
+  }
+  return (
+    <Field
+      label={t.machining}
+      kind="toggle"
+      info={t.tips.machining}
+      readOnly={readOnly}
+      messages={ctx.errors
+        .filter((e) => e.path === 'cut')
+        .map((e, i) => ({ id: `error-${i}`, severity: 'error' as const, text: e.text }))}
+    >
+      <SegmentedControl<'engrave' | 'cut'>
+        label={t.machining}
+        options={(['engrave', 'cut'] as const).map((m) => ({
+          value: m,
+          label: t.machinings[m],
+        }))}
+        value={cut ? 'cut' : 'engrave'}
+        disabled={readOnly}
+        onValueChange={(m) => choose(m === 'cut')}
+      />
+    </Field>
+  )
+}
+
+/** DF1198: a Cut's slot is as wide as its tool (its flat end mill, else the Ø6 the design draws). */
+function SlotReadout({
+  ctx,
+  op,
+}: {
+  ctx: OperationFieldsContext
+  op: LineDTO
+}): React.JSX.Element | null {
+  const line = ctx.part.loaded?.part.operations.find((o) => o.id === op.id)
+  if (line === undefined) return null
+  const width = lineCutter(line, ctx.part.doc.snapshots).diameter
+  return (
+    <p className={styles['muted']} data-line-slot>
+      {t.slotReadout(lengthSource(Math.round(width * 1000) / 1000, ctx.units))}
+    </p>
   )
 }
 

@@ -17,6 +17,7 @@
 import { useRef, useState, type KeyboardEvent } from 'react'
 import type { PlanDTO, SetupDTO } from '../../../../core/plan/plan.dto'
 import { orderedPasses } from '../../../../core/plan/passes/persisted'
+import { passVariant } from '../../../../core/plan/labels'
 import { machiningSections, passName, wholeOperations } from '../../../../core/plan/passes/sections'
 import { movePass, sameCutOf, separable, shareWhereSafe } from '../../../../core/plan/passes/share'
 import { operationDependencies } from '../../../../core/plan/order'
@@ -80,7 +81,8 @@ export function PassOrder({
       .join(', ')
     if (op === undefined) return p.id
     const own = passes.filter((x) => x.targets[0]?.op === p.targets[0]?.op).length
-    return own > 1 && kind !== undefined ? `${name} · ${passName(p.type, kind)}` : name
+    const variant = passVariant(plan.design.part, op.designOperationIds)
+    return own > 1 && kind !== undefined ? `${name} · ${passName(p.type, kind, variant)}` : name
   }
   const separate = (id: string) => update({ separate: [id] })
   const send = (passOrder: string[] | 'byOperation' | 'share') => update({ passOrder })
@@ -133,7 +135,10 @@ export function PassOrder({
     const kind = plan.design.part.operations.find((o) => o.id === op?.designOperationIds[0])?.kind
     return op === undefined || kind === undefined
       ? undefined
-      : { op: planOperationName(plan, op), pass: passName(p.type, kind) }
+      : {
+          op: planOperationName(plan, op),
+          pass: passName(p.type, kind, passVariant(plan.design.part, op.designOperationIds)),
+        }
   }
   const onKey = (e: KeyboardEvent, i: number) => {
     if (e.target !== e.currentTarget) return

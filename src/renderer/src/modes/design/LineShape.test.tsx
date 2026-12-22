@@ -121,8 +121,8 @@ describe('Line inspector: Straight / Arc / Shape (DF147 SL2)', () => {
       checked += r.checked
     }
     check('Straight')
-    for (const mode of ['Start → end', 'From SVG levels', 'Through']) {
-      await user.click(within(inspector()).getByRole('radio', { name: mode }))
+    for (const mode of ['Start → end', 'From SVG levels', 'Cut', 'Through']) {
+      await user.click(await within(inspector()).findByRole('radio', { name: mode }))
       await waitFor(() => expect(part().operations[0]).toHaveProperty('depth'))
       check(mode)
     }
@@ -223,6 +223,35 @@ describe('Line inspector: distance to the part wall (hardening DF156)', () => {
   })
 })
 
+describe('Line inspector: Engrave | Cut (DF1198)', () => {
+  it('Cut stores a slot with its width read out and no levels; Engrave gives a depth back', async () => {
+    const { user, part } = await renderLine()
+    within(navigator()).getByRole('button', { name: 'Add' }).focus()
+    await user.keyboard('{Enter}')
+    const ops = within(await screen.findByRole('menu')).getByRole('group', { name: 'Operations' })
+    await user.click(within(ops).getByRole('menuitem', { name: 'Line' }))
+    await within(inspector()).findByRole('heading', { name: 'Line 1' })
+    const radio = (name: string) => within(inspector()).getByRole('radio', { name })
+    expect(radio('Engrave')).toBeChecked()
+    await user.click(radio('From SVG levels'))
+    await waitFor(() => expect(part().operations[0]).toMatchObject({ depth: { min: {} } }))
+    // levels are an engraving's: the deepest stays
+    await user.click(radio('Cut'))
+    await waitFor(() => expect(part().operations[0]).toMatchObject({ cut: true }))
+    expect(part().operations[0]).toMatchObject({ depth: { kind: 'length' } })
+    expect(within(inspector()).queryByRole('radio', { name: 'From SVG levels' })).toBeNull()
+    expect(within(inspector()).getByText('Slot 6 mm')).toBeVisible()
+    await expectNoAxeViolations(inspector())
+    // from Through back to Engrave: the default depth
+    await user.click(radio('Through'))
+    await waitFor(() => expect(part().operations[0]).toMatchObject({ depth: 'through' }))
+    await user.click(radio('Engrave'))
+    await waitFor(() => expect(part().operations[0]).not.toHaveProperty('cut'))
+    expect(part().operations[0]).toMatchObject({ depth: { source: '0.5 mm' } })
+    expect(within(inspector()).queryByText(/^Slot /)).toBeNull()
+  })
+})
+
 describe('Line inspector: Through (DF147 SL3)', () => {
   it('Depth → Through stores a through Line, shows its note, and offers no fields', async () => {
     const { user, part } = await renderLine()
@@ -231,7 +260,10 @@ describe('Line inspector: Through (DF147 SL3)', () => {
     const ops = within(await screen.findByRole('menu')).getByRole('group', { name: 'Operations' })
     await user.click(within(ops).getByRole('menuitem', { name: 'Line' }))
     await within(inspector()).findByRole('heading', { name: 'Line 1' })
-    await user.click(within(inspector()).getByRole('radio', { name: 'Through' }))
+    // DF1198: Through is a Cut's depth
+    expect(within(inspector()).queryByRole('radio', { name: 'Through' })).toBeNull()
+    await user.click(within(inspector()).getByRole('radio', { name: 'Cut' }))
+    await user.click(await within(inspector()).findByRole('radio', { name: 'Through' }))
     await waitFor(() => expect(part().operations[0]).toMatchObject({ depth: 'through' }))
     // RL10: the Through note is the Depth mode field's (i) tip
     expect(

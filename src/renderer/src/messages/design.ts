@@ -237,7 +237,7 @@ export const designMessages = {
     profile: 'Cuts along a shape’s outline: around it, inside it or on the line.',
     chamfer: 'Bevels edges of one face with one size: rims, outlines, holes.',
     fillet: 'Rounds over edges of one face with one radius: rims, outlines.',
-    line: 'Engraves grooves along shapes with a V-bit, at a constant or changing depth.',
+    line: 'A groove or a slot along a line: engraved with a V-bit, or cut with a flat end mill.',
     mark: 'A shape the laser draws on a face, as an outline or filled: no depth, no tool.',
     hole: 'A hole for a screw or bolt: simple, counterbored or countersunk (also in a recess), sized from the fastener.',
     pattern: 'Many copies of a cell laid on a lattice over a face, cut as one pocket.',

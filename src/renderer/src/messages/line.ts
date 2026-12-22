@@ -7,6 +7,10 @@ const at = (anchor: string) => ({ ...DESIGN_ARTICLES.line, anchor })
 
 export const lineMessages = {
   groups: { paths: 'Paths', depth: 'Depth' },
+  /** DF1198: engraved with any Line tool, or cut as a slot (§ Line for cutting). */
+  machining: 'Machining',
+  machinings: { engrave: 'Engrave', cut: 'Cut' },
+  slotReadout: (width: string) => `Slot ${width}`,
   /** DF147 SL2: the geometry mode and the inline fields (engraved-patterns.md § Simple Line). */
   geometry: 'Geometry',
   geometryModes: { straight: 'Straight', arc: 'Arc', shape: 'Shape' },
@@ -61,6 +65,15 @@ export const lineMessages = {
   },
   /** DF229 HL6: the Line inspector's help tips, by field. */
   tips: {
+    machining: {
+      what: 'Engrave a groove, by default with a [[v-angle|V-bit]], or cut a slot as wide as its flat end mill.',
+      why: 'A slot of a stated width is a Profile, On line.',
+      more: at('engrave-or-cut'),
+    },
+    cutDepthMode: {
+      what: 'How deep the slot runs: one depth, a ramp from start to end or through.',
+      more: at('depth-modes'),
+    },
     geometry: {
       what: 'A straight line, an arc through three points, or a named [[shapes|shape]] to follow.',
       more: at('geometry'),

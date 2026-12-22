@@ -13,9 +13,15 @@ import { None, Some, type Option } from '../../shared/result'
 import { TOOL_MATCH_TOLERANCE, type DfmTool, type OperationTool } from '../geometry/dfm'
 import { localStock, type Direction } from '../geometry/face'
 import type { Region2dPort } from '../geometry/2d/port'
-import { DEFAULT_LINE_CUTTER, DEFAULT_THROUGH_CUTTER } from '../geometry/line'
+import {
+  DEFAULT_LINE_CUTTER,
+  DEFAULT_THROUGH_CUTTER,
+  straightWalled,
+  tightestBend,
+} from '../geometry/line'
 import {
   CHAMFER_ANGLE_TOLERANCE,
+  EPSILON,
   isAnalyticOperation,
   type LineCutter,
   type OperationGeometry,
@@ -40,7 +46,7 @@ import { maxStickout, toolLengthsOf } from '../library/stickout'
 import { isEndMillType, type ToolType } from '../library/tool.dto'
 import type { ProjectDoc, UnitSystem } from '../project/document'
 import { Quantity } from '../quantity/quantity'
-import type { Operation } from './operation'
+import { isCutLine, type Operation } from './operation'
 import {
   CHAMFER_MILL_STANDARD,
   designToolLabel,
@@ -314,6 +320,7 @@ export function fittingLibraryTools(input: ChoiceInput): LibraryCandidate[] {
     out.push({ item, tool, hasPreset, leavesRest: rest, reasons })
   }
   const size = sizeClasses(out.map((c) => c.tool.diameter.canonical))
+  const g = input.geometry
   const cls = (c: LibraryCandidate) => size.get(c.tool.diameter.canonical) ?? 0
   // a Line's default tool is a shaped cutter (engraved-patterns.md § Tools): V-bits and tapered
   // ball end mills before a fragile straight one (tapered-ball-nose.md Q152)
@@ -336,10 +343,13 @@ export function fittingLibraryTools(input: ChoiceInput): LibraryCandidate[] {
     const a = line ? included(c.tool) : undefined
     return a === undefined ? 0 : Math.abs(a - want)
   }
+  // DF1198: among a Cut's flat end mills, one that turns the path's tightest arc
+  const bend = g.kind === 'line' && straightWalled(g) ? tightestBend(g) : undefined
+  const turns = (c: LibraryCandidate) =>
+    bend === undefined || c.tool.diameter.canonical / 2 <= bend + EPSILON ? 0 : 1
   const vBitFirst = (c: LibraryCandidate) => (line && c.tool.type === 'taperedBallEndMill' ? 1 : 0)
   // DF142: a chamfer mill that cuts the chamfer in one pass (plunge or one ring) before one that
   // needs levels (plan-v0.4.md § Chamfers wider than the cutting edge)
-  const g = input.geometry
   // EB6: a fillet's corner rounding end mill (one ring) before a ball end mill (rings in levels)
   const fillet = g.kind === 'chamfer' && 'radius' in g && g.radius !== undefined
   const levels = (c: LibraryCandidate) =>
@@ -357,6 +367,7 @@ export function fittingLibraryTools(input: ChoiceInput): LibraryCandidate[] {
       shaped(a) - shaped(b) ||
       offAngle(a) - offAngle(b) ||
       vBitFirst(a) - vBitFirst(b) ||
+      turns(a) - turns(b) ||
       walls(a) - walls(b) ||
       levels(a) - levels(b) ||
       Number(a.leavesRest) - Number(b.leavesRest) ||
@@ -449,7 +460,8 @@ function generalizedCandidates(input: ChoiceInput): GeneralizedTool[] {
   const out: GeneralizedTool[] = []
   // DF147 SL3: a through Line takes the end mills below; SL4: so does a walled one
   const g = input.geometry
-  const straightWalls = g.kind === 'line' && (g.through === true || g.walled === true)
+  // DF1198: and a cut one
+  const straightWalls = g.kind === 'line' && straightWalled(g)
   // EB6: a fillet's generalized tool is a ball end mill (no generalized corner rounding end
   // mill: sizes vary by maker, EBQ9), the largest standard size up to FILLET_BALL_MAX that fits
   if (op.kind === 'chamfer' && op.radius !== undefined) {
@@ -503,7 +515,13 @@ function generalizedCandidates(input: ChoiceInput): GeneralizedTool[] {
   const bullNose = op.kind === 'pocket' && op.floorRadius.canonical > 0
   const type: ToolType = bullNose ? 'bullNoseEndMill' : 'flatEndMill'
   const cornerRadius: Option<Quantity> = bullNose ? Some(plain(op.floorRadius)) : None
-  const sizes = STANDARD_SIZES[units]
+  const sizes = [...STANDARD_SIZES[units]]
+  // DF1198: a Cut starts from its default Ø6 (1/4″); largest first after it
+  if (op.kind === 'line' && op.cut === true) {
+    const d = units === 'inch' ? '1/4"' : '6 mm'
+    sizes.splice(sizes.indexOf(d), 1)
+    sizes.push(d)
+  }
   for (let i = sizes.length - 1; i >= 0; i--) {
     const diameter = Quantity.parse(sizes[i]!, { kind: 'length', defaultUnit: 'mm' }).unwrap()
     // a bull nose needs RE < DC/2
@@ -657,8 +675,8 @@ export function chooseTool(input: ChoiceInput): ToolChoice {
 /**
  * The tool a Line's groove takes (engraved-patterns.md § Line operation): its tool field's chamfer
  * mill (V-bit), tapered ball (docs/modes/tapered-ball-nose.md#line-operation), ball or flat end mill; else (auto with nothing chosen, another type, a snapshot
- * that does not resolve) the default 60° V-bit. A through or `walled` Line (DF147 SL3/SL4): its
- * flat end mill, else the default Ø6 flat.
+ * that does not resolve) the default 60° V-bit. A cut (DF1198), through or `walled` Line (DF147
+ * SL3/SL4): its flat end mill, else the default Ø6 flat.
  */
 export function lineCutter(
   op: Operation,
@@ -667,7 +685,7 @@ export function lineCutter(
 ): LineCutter {
   // DF147 SL3: a through Line is cut by a flat end mill (another chosen type is the plan's unfit);
   // SL4: so is a Line whose groove a one-sided chamfer bevels (`walled`)
-  const through = (op.kind === 'line' && op.depth.kind === 'through') || walled
+  const through = isCutLine(op) || walled
   // DF185: a layer joint's groove without a tool is cut by a V-bit of its angle
   const vBit: LineCutter =
     op.kind === 'line' && op.angle !== undefined

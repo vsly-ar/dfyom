@@ -2191,6 +2191,9 @@ export const planMessages = {
     } satisfies Record<string, HelpTip>,
     /** EB7: a fillet group's `chamfer` pass (proposal-edge-finishes.md § Plan passes). */
     filletPass: 'Fillet',
+    /** DF1198: a cut Line's `engrave` pass (engraved-patterns.md § Line for cutting, LC5). */
+    slotPass: 'Slot',
+    slotPassTip: 'Cuts a slot along the line, as wide as the tool, level by level.',
     filletPassTip:
       'Rounds the edge: one ring of the corner rounding end mill, or ball end mill rings by the scallop.',
     /**

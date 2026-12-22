@@ -80,7 +80,7 @@ import {
 import { isLaserMark } from './aids'
 import { pinHoleFindings } from './pin-holes'
 import { PlanWarningSchema, trapFinding, type PlanWarning } from './checks'
-import { aidName, namedPlanMessages, planOpLabel } from './labels'
+import { aidName, namedPlanMessages, passVariant, planOpLabel } from './labels'
 import { chamferSteps } from './chamfer-steps'
 import { chamferReachFindings } from './chamfer-reach'
 import { isLeftOut, leftOutFindings, machinedDoc } from './left-out'
@@ -1157,7 +1157,8 @@ function applyPassOrder(
         (o) => o.id === op?.designOperationIds[0],
       )?.kind
       const own = setup.passes.filter((q) => q.enabled && q.targets[0]?.op === id).length
-      return own > 1 ? `${depLabel(id)} · ${passName(p.type, kind)}` : depLabel(id)
+      const variant = passVariant(plan.dto.design.part, op?.designOperationIds ?? [])
+      return own > 1 ? `${depLabel(id)} · ${passName(p.type, kind, variant)}` : depLabel(id)
     }
     // docs/modes/onion-skin.md#plan: nothing is cut after the skin passes
     const early = list.findIndex(

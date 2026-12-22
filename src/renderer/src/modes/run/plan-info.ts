@@ -25,7 +25,7 @@ import {
 import { isLaserMark } from '../../../../core/plan/aids'
 import { cutTest } from '../../../../core/plan/cut'
 import { laserOnly, zeroToolOf } from '../../../../core/plan/laser-marks'
-import { planOpLabel } from '../../../../core/plan/labels'
+import { passVariant, planOpLabel } from '../../../../core/plan/labels'
 import { programToolOrder, programToolRuns } from '../../../../core/plan/program-tools'
 import { orderedPasses } from '../../../../core/plan/passes/persisted'
 import { machiningSections, passName } from '../../../../core/plan/passes/sections'
@@ -266,7 +266,8 @@ export function resumePoints(plan: PlanDTO, setupId: string | undefined): Resume
     const drawn = isLaserMark(op)
     const kind =
       op.laser?.kind ?? part.operations.find((o) => o.id === op.designOperationIds[0])?.kind
-    const nameOf = (p: PassDTO) => (kind === undefined ? p.type : passName(p.type, kind))
+    const variant = passVariant(part, op.designOperationIds)
+    const nameOf = (p: PassDTO) => (kind === undefined ? p.type : passName(p.type, kind, variant))
     const passes = enabled.filter((p) => p.targets[0]?.op === op.id)
     // a pass with its own tool is one row, whatever passes it is machined by
     const own = ownerPlanOperation(op.id) === undefined ? passes : passes.slice(0, 1)

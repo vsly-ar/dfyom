@@ -847,6 +847,8 @@ function operationGeometry(
         ...(op.angle !== undefined ? { vAngle: op.angle.canonical } : {}),
         ...(op.depth.kind === 'through' ? { through: true as const } : {}),
         ...(walled ? { walled: true as const } : {}),
+        // DF1198: `through` implies it, so today's through Lines keep their geometry
+        ...(op.cut === true && op.depth.kind !== 'through' ? { cut: true as const } : {}),
       })
     }
     case 'mark': {

@@ -46,6 +46,7 @@ import { usePlanData } from '../plan-store'
 import { PresetField } from '../ToolGroup'
 import { SavePresetDialog } from './SavePresetDialog'
 import { useLibraryPresets } from './usePresets'
+import { passName as passLabel, passVariantOf } from './PassesTab'
 import type { PassRow } from './workbench-model'
 import styles from './Workbench.module.css'
 
@@ -155,7 +156,7 @@ export function PresetsTab({
         </LabelInfo>
       </InspectorGroup>
     )
-  const passName = w.passTypes[pass.type]
+  const passName = passLabel(pass.type, view?.kind, passVariantOf(plan, op))
   const applied = pass.feeds?.preset
   const state =
     applied === undefined

@@ -470,6 +470,12 @@ interface LineFields {
    */
   readonly walled?: true
   /**
+   * DF1198: a Line cut to a depth (not engraved): a slot with straight walls, so it takes a flat
+   * end mill (as `through`, which implies it and is written without it).
+   * Doc: docs/modes/engraved-patterns.md#line-for-cutting-df1198
+   */
+  readonly cut?: true
+  /**
    * DF185: a layer joint's groove: only a V-bit (chamfer mill) of this included angle (degrees)
    * cuts it. Doc: docs/modes/layer-joints.md#decisions-proposed (LJ-F)
    */

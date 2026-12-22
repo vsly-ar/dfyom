@@ -431,6 +431,7 @@ export const LineGeometrySchema = z.strictObject({
   ]),
   through: z.literal(true).exactOptional(),
   walled: z.literal(true).exactOptional(),
+  cut: z.literal(true).exactOptional(),
   // DF185: a layer joint's groove's V-bit angle
   vAngle: z.number().exactOptional(),
 })

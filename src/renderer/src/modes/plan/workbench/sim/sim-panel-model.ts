@@ -3,6 +3,7 @@
 // machining operation and pass, its levels), the next tool change (the Tool row's Next), and a
 // unit's name ("Pocket 1 · Walls": its stored operation's name and its pass type).
 // Doc: docs/plans/proposal-plan-simulation.md#the-panel
+import { passVariant } from '../../../../../../core/plan/labels'
 import type { PassType } from '../../../../../../core/plan/passes/model'
 import type { PlanDTO } from '../../../../../../core/plan/plan.dto'
 import { ownerPlanOperation } from '../../../../../../core/plan/passes/roughing'
@@ -115,5 +116,11 @@ export function unitName(
   const op = allPlanOperations(plan).find((o) => o.id === id)
   const name = op === undefined ? id : planOperationName(plan, op)
   const type = unitPassType(plan, unit)
-  return type === undefined ? name : `${name} · ${w.passTypes[type]}`
+  if (type === undefined) return name
+  // DF1198: a cut Line's pass reads "Slot"
+  const slot =
+    type === 'engrave' &&
+    op !== undefined &&
+    passVariant(plan.design.part, op.designOperationIds) === 'slot'
+  return `${name} · ${slot ? w.slotPass : w.passTypes[type]}`
 }

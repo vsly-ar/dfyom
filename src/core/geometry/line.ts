@@ -47,6 +47,13 @@ export const DEFAULT_LINE_CUTTER: LineCutter = Object.freeze({
  */
 export const DEFAULT_THROUGH_CUTTER: LineCutter = Object.freeze({ kind: 'flat', diameter: 6 })
 
+/**
+ * Whether a Line's slot needs straight walls, so a flat end mill: cut through, cut to a depth
+ * (DF1198), or its groove bevelled by a one-sided chamfer (`walled`, DF147 SL4).
+ */
+export const straightWalled = (g: Pick<LineGeometry, 'through' | 'walled' | 'cut'>): boolean =>
+  g.through === true || g.walled === true || g.cut === true
+
 /** Elements whose ends and middles are this close coincide (mm, the doc's chaining tolerance). */
 export const COINCIDENT_TOLERANCE = 0.01
 
@@ -83,6 +90,17 @@ export function profileAt(p: LineProfile, s: number): number {
 
 /** The deepest point of a profile (mm). */
 export const profileMax = (p: LineProfile): number => Math.max(...p.d)
+
+/**
+ * The radius (mm) of the tightest arc along a Line's paths, undefined without one: a tool of a
+ * larger radius cuts its inside away (sharp corners it turns as they are). DF1198
+ */
+export function tightestBend(op: LineChainsInput): number | undefined {
+  const radii = lineChains(op).lines.flatMap((l) =>
+    l.elements.flatMap((e) => (e.kind === 'arc' ? [arcRadius(e)] : [])),
+  )
+  return radii.length === 0 ? undefined : Math.min(...radii)
+}
 
 /** The profile between `a` and `b` (a < b), from s = 0. */
 export function sliceProfile(p: LineProfile, a: number, b: number): { s: number[]; d: number[] } {

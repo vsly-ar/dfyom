@@ -1,6 +1,6 @@
 # Engraved patterns and the Line operation
 
-Status: accepted, [§ Line for cutting](#line-for-cutting-df1198) **draft** and not built (by delegation, 2026-11-25: the user delegated the choices, D70, so the recommended options below are **accepted by delegation** and the user may veto; hardening [DF112, DF113](../plans/hardening.md#intake-user-feedback-goes-here), user TG #352; E0 spike run 2026-11-25, [report](../research/2026-11-25-engraved-patterns-and-lines.md#spike-e0)) · Research: [engraved patterns and lines](../research/2026-11-25-engraved-patterns-and-lines.md) · Builds on: [patterns.md](patterns.md) (lattices, boundary, presets dialog), [edge-chamfers.md](edge-chamfers.md) (V-bit toolpaths), [design-v0.3.md](design-v0.3.md) (shapes, open paths, SVG import), [features.md](features.md) (feature model A1–A6), [geometry.md § Carving (later)](../architecture/geometry.md#carving-later) (engraving on-line) · Terms: [glossary.md](../glossary.md)
+Status: accepted, [§ Line for cutting](#line-for-cutting-df1198) accepted by delegation, 2026-12-22, LC-1 built (by delegation, 2026-11-25: the user delegated the choices, D70, so the recommended options below are **accepted by delegation** and the user may veto; hardening [DF112, DF113](../plans/hardening.md#intake-user-feedback-goes-here), user TG #352; E0 spike run 2026-11-25, [report](../research/2026-11-25-engraved-patterns-and-lines.md#spike-e0)) · Research: [engraved patterns and lines](../research/2026-11-25-engraved-patterns-and-lines.md) · Builds on: [patterns.md](patterns.md) (lattices, boundary, presets dialog), [edge-chamfers.md](edge-chamfers.md) (V-bit toolpaths), [design-v0.3.md](design-v0.3.md) (shapes, open paths, SVG import), [features.md](features.md) (feature model A1–A6), [geometry.md § Carving (later)](../architecture/geometry.md#carving-later) (engraving on-line) · Terms: [glossary.md](../glossary.md)
 
 The user asked (TG #352): "add a new feature: an engraved pattern and an operation it will need: a Line. The Line may be curved and have different depth across its path. I guess the easiest way to have this flexibility and configurability would be by SVGs (where depth is encoded in color or brightness) … please also create some typical presets with SVGs. And also create a few circular ones please (for a round surface)."
 
@@ -427,7 +427,7 @@ The user: "I think I need a 'Straight Line' operation: I'd use it to cut out the
 
 ## Line for cutting (DF1198)
 
-Status: **draft** (2026-12-22; hardening [DF1198](../plans/hardening.md#intake-user-feedback-goes-here), the user: "allow using the Line for cutting, not just engraving"). Not built; the rest of this doc is. Amends EP-A ("no tabs") and [Q237](#questions-q235q238) when built.
+Status: accepted by delegation, 2026-12-22, with its recommendations; LC-1 [built](#implementation-lc-1) (hardening [DF1198](../plans/hardening.md#intake-user-feedback-goes-here), the user: "allow using the Line for cutting, not just engraving"). Amends EP-A ("no tabs", with LC-3) and [Q237](#questions-q235q238) (with LC-2).
 
 ### What a Line can already do
 
@@ -514,6 +514,16 @@ Alternatives, not chosen:
 | LC-3  | Tabs on closed through Cuts (LC4), Add tabs                                                             | S–M: 1–1½ days |
 
 LC-1 alone already answers most of the request.
+
+### Implementation (LC-1)
+
+- **Record:** `Line.cut` (`isCutLine`: the flag, or a through depth, so a through Line stored before needs none and reads the same). `design.line.add` / `.update` write it for every through Line. A Cut stays one when its depth changes; `cut: false` engraves it.
+- **Refused:** `lineThroughCut` at `cut` (`cut: false` on a through Line without a depth), `lineCutLevels` at `depth` (levels on a Cut).
+- **Geometry:** `LineFields.cut` on a Cut with a depth only; `through` implies it, so today's through Lines keep their geometry, hashes and programs. `straightWalled` (`geometry/line.ts`) is the one test for through, cut and `walled` grooves: the tool fit, the default Ø6 cutter and the automatic tool ask it.
+- **Tool:** a wrong type fails the fit rule `type` with `needs: 'lineCutTool'`, so the finding says what a cut Line needs. The automatic tool prefers one that turns the tightest arc (`tightestBend`), then a preset for the material, then the largest; sharp corners do not count. Switching an unlocked Line clears its tool, since a flat end mill also fits an engraving and would be kept; Apply chooses afresh. Without a library tool: Ø6 (1/4″) first, then the largest standard size.
+- **Names:** `passVariant` (`plan/labels.ts`) says `slot`; the workbench, the pass order, the simulation and Run read it. Program comments read "Slot" for Lines stored with `cut` only, so programs of older through Lines do not change.
+- **UI:** Machining: Engrave or Cut, the first row of the inspector. A plan copy shows it read-only, like the geometry mode. From levels to Cut the deepest depth stays; from Through to Engrave the default depth comes back.
+- **Tests:** `src/core/design/line-cut.test.ts`, `src/core/toolpath/line-cut.test.ts` (simulated slot), `LineShape.test.tsx`, `e2e/line.e2e.ts`.
 
 ### Room in tools/list
 

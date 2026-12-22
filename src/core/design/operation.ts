@@ -473,6 +473,12 @@ export interface Line extends Common {
   readonly kind: 'line'
   readonly paths: readonly LinePath[]
   readonly depth: LineDepth
+  /**
+   * DF1198: the Line is cut, not engraved: a slot with straight walls, as wide as its flat end
+   * mill. Absent = Engrave. A through Line is a Cut with or without it (`isCutLine`).
+   * Doc: docs/modes/engraved-patterns.md#line-for-cutting-df1198
+   */
+  readonly cut?: true
   readonly blend: Option<Quantity>
   /**
    * On a split piece only (engraved-patterns.md § Split pieces): the piece's cell in its face
@@ -516,6 +522,14 @@ export const lineDeepest = (d: LineDepth, through = 0): number => {
 /** A Line cut through the stock (DF147 SL3). */
 export const isThroughLine = (op: Operation | undefined): op is Line =>
   op?.kind === 'line' && op.depth.kind === 'through'
+
+/** DF1198: a Line that is cut (its slot as wide as a flat end mill), not engraved. */
+export const isCutLine = (op: Operation | undefined): op is Line =>
+  op?.kind === 'line' && (op.cut === true || op.depth.kind === 'through')
+
+/** `isCutLine` of a record. */
+export const isCutLineDTO = (op: OperationDTO | undefined): boolean =>
+  op?.kind === 'line' && (op.cut === true || op.depth === 'through')
 
 /**
  * A mark (DF234 LZ7): a shape drawn on a face by the machine's laser, removing nothing: its
@@ -1367,6 +1381,7 @@ function parseOperation(dto: OperationDTO): AppResult<Operation> {
         on: dto.on,
         paths: paths.unwrap(),
         depth: depth.unwrap(),
+        ...(dto.cut === true ? { cut: true as const } : {}),
         blend: blend.unwrap(),
         within: within.unwrap(),
         ...(angle.unwrap().isSome() ? { angle: angle.unwrap().unwrap() } : {}),
@@ -1582,6 +1597,7 @@ export function operationToDTO(op: Operation): OperationDTO {
               : op.depth.kind === 'through'
                 ? 'through'
                 : { min: op.depth.min.toDTO(), max: op.depth.max.toDTO() },
+        ...(op.cut === true ? { cut: true } : {}),
         ...(op.blend.isSome() ? { blend: op.blend.unwrap().toDTO() } : {}),
         ...(op.angle !== undefined ? { angle: op.angle.toDTO() } : {}),
         ...(op.within.isSome()

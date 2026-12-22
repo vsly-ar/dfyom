@@ -13,6 +13,7 @@ import type { Machine } from '../../library/machine'
 import type { Move, Pass, Toolpath } from '../../toolpath/model'
 import { machinePlanner } from '../../toolpath/motion-time'
 import { moveEnd, toolpathStats } from '../../toolpath/stats'
+import type { PassVariant } from '../labels'
 import type { PlanOperationDTO, SetupDTO } from '../plan.dto'
 import type { PassType } from './model'
 import { orderedPasses } from './persisted'
@@ -42,9 +43,20 @@ export const PASS_NAMES: Readonly<Record<PassType, string>> = {
   laserFill: 'Laser fill',
 }
 
-/** `type`'s name for an operation of `kind` (a facing's clearing pass reads "Facing"). */
-export const passName = (type: PassType, kind: OperationKind | undefined): string =>
-  type === 'clear' && kind === 'facing' ? 'Facing' : PASS_NAMES[type]
+/**
+ * `type`'s name for an operation of `kind` (a facing's clearing pass reads "Facing"; DF1198: with
+ * `slot`, the engrave pass of a Line that is cut reads "Slot").
+ */
+export const passName = (
+  type: PassType,
+  kind: OperationKind | undefined,
+  variant?: PassVariant,
+): string =>
+  type === 'clear' && kind === 'facing'
+    ? 'Facing'
+    : type === 'engrave' && variant === 'slot'
+      ? 'Slot'
+      : PASS_NAMES[type]
 
 /** One pass of a section: the setup's pass id and its type. */
 export interface SectionPass {

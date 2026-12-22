@@ -5,6 +5,7 @@
  */
 import type { PlanOperationDTO } from './plan.dto'
 import { instanceOf, stepOf } from '../design/feature'
+import { isCutLineDTO } from '../design/operation'
 import type { PartDTO } from '../design/part.dto'
 import { commentText } from '../text/font'
 
@@ -169,6 +170,24 @@ export function edgeBreakGroup(
 export function isFilletGroup(part: PartDTO, designOperationIds: readonly string[]): boolean {
   const ops = designOperationIds.map((id) => operationOf(part, id))
   return ops.length > 0 && ops.every((o) => o?.kind === 'chamfer' && o.radius !== undefined)
+}
+
+/** Which name a plan operation's `chamfer` or `engrave` pass takes (`passVariant`). */
+export type PassVariant = 'fillet' | 'slot'
+
+/**
+ * EB7: a fillet group's `chamfer` pass reads "Fillet"; DF1198: the `engrave` pass of Lines that
+ * are cut reads "Slot" (engraved-patterns.md § Line for cutting, LC5). undefined: the type's name.
+ */
+export function passVariant(
+  part: PartDTO,
+  designOperationIds: readonly string[],
+): PassVariant | undefined {
+  if (isFilletGroup(part, designOperationIds)) return 'fillet'
+  return designOperationIds.length > 0 &&
+    designOperationIds.every((id) => isCutLineDTO(operationOf(part, id)))
+    ? 'slot'
+    : undefined
 }
 
 /**
