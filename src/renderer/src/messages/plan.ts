@@ -2951,6 +2951,8 @@ export const FINDING_TITLES: Readonly<
       unknownPreset: 'Preset not on the tool',
       stockFit: 'Part past the stock copy',
       slopeSteps: 'Slope left stepped',
+      // DF1123: a bevel wider than the V-bit's cutting edge
+      bevelNoRough: 'Wide chamfer without roughing',
       slopeTool: 'Tool can’t finish a slope',
       slopeFlank: 'V-bit angle misses the slope',
       // DF891: a slope finish's pass margin

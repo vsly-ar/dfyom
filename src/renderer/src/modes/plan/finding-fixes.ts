@@ -7,6 +7,7 @@
 //   that speed, locked, so the roughing feed follows it and keeps its chip load; in metal the
 //   finishing pass's own speed only (DF1010);
 // - `plan.check` `slopeSteps`: a slope finish (its automatic tool, `plan.operation.update`);
+// - `plan.check` `bevelNoRough` (DF1123): a roughing pass for a wide bevel, where it takes one;
 // - `plan.roughSuggestion` (FR3): the suggested roughing pass with its library tool;
 // - `plan.facingFinish` (DF988, DF1002): a floor pass One way at the finishing stepover;
 // - `plan.toolOrder` (DF984): the setup's default pass order, with fewer tool changes;
@@ -195,6 +196,14 @@ export function findingFix(
       ],
     }
   }
+  if (w.code === 'plan.check' && w.rule === 'bevelNoRough')
+    return p['canRough'] === 1
+      ? {
+          label: f.rough,
+          kind: 'rough',
+          edits: [{ planOperationId: id, passes: [{ type: 'rough', enabled: true }] }],
+        }
+      : undefined
   if (w.code === 'plan.check' && w.rule === 'slopeSteps')
     return {
       label: f.slope,

@@ -34,10 +34,11 @@ import {
   loopChamferLiftCorners,
   loopChamferRegion,
   nearChosenLoop,
+  type EdgeLoop,
   type LiftCorner,
 } from '../geometry/outline'
 import { regionArea, regionLoops, type Region } from '../geometry/2d/model'
-import { closestOnChains, regionContains } from '../geometry/2d/measure'
+import { closestOnChains, elementClosest, regionContains } from '../geometry/2d/measure'
 import {
   sidePoint,
   stockChains,
@@ -852,13 +853,23 @@ export function generateEdgeChamfer(
             .unwrap()
             .filter((x) => x.length > 0)
             .flatMap((r) =>
-              sideRuns(r, (p) => keepIn(p, box) && keep!(p), sideEnds, {
-                offset: ring.offset,
-                runOut,
-                z,
-                // DF886: the ramp rises the bevel's depth (the tip ends its offset below the face)
-                depth: ring.bevel ? ring.depth - (ring.drop ?? 0) : 0,
-              }),
+              rough !== undefined
+                ? roughSideRuns(
+                    r,
+                    (p) => keepIn(p, box) && keep!(p),
+                    edges,
+                    sideEnds,
+                    tip / 2,
+                    ring.offset,
+                    skip,
+                  )
+                : sideRuns(r, (p) => keepIn(p, box) && keep!(p), sideEnds, {
+                    offset: ring.offset,
+                    runOut,
+                    z,
+                    // DF886: the ramp rises the bevel's depth (the tip ends its offset below the face)
+                    depth: ring.bevel ? ring.depth - (ring.drop ?? 0) : 0,
+                  }),
             )
         : rings
             .unwrap()
@@ -878,23 +889,13 @@ export function generateEdgeChamfer(
         ring.offset < tip / 2 - 1e-9 && !airStart
           ? nearestOn(airRings, itemsStart(items))
           : undefined
+      // DF1123: single sides: where the end mill has no air beside it, the V-bit cuts alone
+      if (rough !== undefined && sideEnds !== undefined && !steppedInto(entry, items, tip, ring))
+        continue
       // DF601: a terrace ring steps in from the air beside its own stretch of the edge; air
       // only far off (another loop, a narrow neck) would drag the end mill through material
-      if (
-        rough !== undefined &&
-        !airStart &&
-        (entry === undefined ||
-          dist(entry, itemsStart(items)) > 1.5 * (tip / 2 - ring.offset) + 0.01)
-      ) {
-        const air = new InputIssues()
-        air.rule(
-          'check',
-          'tool.diameter',
-          'roughAir',
-          "the roughing tool does not fit the air beside the bevel's edge",
-          { diameter: tool.diameter },
-        )
-        const refused = air.result('generateEdgeChamfer', input.planOperationId)
+      if (rough !== undefined && !airStart && !steppedInto(entry, items, tip, ring)) {
+        const refused = noRoughAir(input, tool.diameter)
         if (refused.isErr()) return Err(refused.unwrapErr())
       }
       group.push({
@@ -911,6 +912,10 @@ export function generateEdgeChamfer(
     groups.push(group)
   }
   const total = groups.reduce((s, g) => s + g.length, 0)
+  if (rough !== undefined && sideEnds !== undefined && total === 0) {
+    const refused = noRoughAir(input, tool.diameter)
+    if (refused.isErr()) return Err(refused.unwrapErr())
+  }
   const single = all.length === 1 && all[0]!.length === 1
   let done = 0
   // DF950: terraces and the cone-side levels of one loop stay down between their rings
@@ -1467,6 +1472,28 @@ export function stockRuns(
   return out
 }
 
+/** DF601: whether a terrace ring is entered from the air beside its own stretch of the edge. */
+const steppedInto = (
+  entry: Vec2 | undefined,
+  items: Parameters<typeof itemsStart>[0],
+  tip: number,
+  ring: EdgeChamferRing,
+): boolean =>
+  entry !== undefined && dist(entry, itemsStart(items)) <= 1.5 * (tip / 2 - ring.offset) + 0.01
+
+/** DF601: the roughing's end mill does not fit the air beside the edge (`roughAir`). */
+function noRoughAir(input: EdgeChamferInput, diameter: number): AppResult<void> {
+  const air = new InputIssues()
+  air.rule(
+    'check',
+    'tool.diameter',
+    'roughAir',
+    "the roughing tool does not fit the air beside the bevel's edge",
+    { diameter },
+  )
+  return air.result('generateEdgeChamfer', input.planOperationId)
+}
+
 /** The stretches of the open run `segs` where `skip` is false (EB3b: lifted over workholding). */
 function openRuns(segs: readonly Seg[], skip: (p: Vec2) => boolean): Run[] {
   const runs: Run[] = []
@@ -1645,6 +1672,47 @@ export function sideRuns(
     })
   })
   return out
+}
+
+/** A roughing's stretch along single sides shorter than this is left to the V-bit (mm). */
+const LEAST_ROUGH_RUN = 0.5
+
+/**
+ * DF1123: the runs of a terrace ring along the chosen sides, `offset` into the air, with an end mill
+ * of radius `R`. Its flat bottom would cut what stays beside the sides, where the V-bit ramps out or
+ * mitres: a run stops where the end mill touches an edge that is not chosen (or a tab, `skip`), and
+ * the V-bit cuts the rest. Past a convex corner it goes on just until the end mill stands clear of
+ * the corner, in what the edge's operation cut there.
+ * Doc: docs/modes/edge-chamfers.md#roughing-single-sides-df1123
+ */
+export function roughSideRuns(
+  ring: readonly Seg[],
+  keep: (p: Vec2) => boolean,
+  edges: readonly EdgeLoop[],
+  ends: readonly SideEnd[],
+  R: number,
+  offset: number,
+  skip?: (p: Vec2) => boolean,
+): Run[] {
+  // from the corner on: the axis R from it, or where the axis is in the material a full radius past
+  const runOut = offset >= 0 ? Math.sqrt(Math.max(0, R * R - offset * offset)) : R - offset
+  const others = edges.flatMap(({ loop, chosen, elements }, l) =>
+    loop.elements.flatMap((e, i) =>
+      (elements === undefined ? chosen : elements[i] === true) ? [] : [{ e, l, i }],
+    ),
+  )
+  return sideRuns(ring, keep, ends, { offset, runOut, z: 0, depth: 0 }).flatMap((run) => {
+    // the side past a convex corner lies behind the end mill
+    const passed = [
+      ...(run.airIn === true ? [segPoint(run.segs[0]!, 1)] : []),
+      ...(run.airOut === true ? [segPoint(run.segs.at(-1)!, 0)] : []),
+    ].flatMap((p) => nearestSideEnd(ends, p)?.next ?? [])
+    const near = others.filter((o) => !passed.some((n) => n.loop === o.l && n.element === o.i))
+    const blocked = (p: Vec2) =>
+      skip?.(p) === true || near.some(({ e }) => dist(elementClosest(e, p), p) < R - 1e-6)
+    if (run.closed) return [run]
+    return openRuns(run.segs, blocked).filter((r) => segsLen(r.segs) >= LEAST_ROUGH_RUN)
+  })
 }
 
 const segsLen = (segs: readonly Seg[]): number => segs.reduce((t, x) => t + segLength(x), 0)

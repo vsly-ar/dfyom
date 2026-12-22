@@ -198,6 +198,22 @@ describe('plan findings of one cause (DF300)', () => {
       kind: 'slope',
       edits: [{ planOperationId: 'op3', passes: [{ type: 'slope' }] }],
     })
+    // DF1123: a wide bevel without a roughing, where the edge takes one
+    const wide = (canRough: 0 | 1) => ({
+      code: 'plan.check' as const,
+      severity: 'warning' as const,
+      rule: 'bevelNoRough',
+      field: 'passes',
+      planOperationId: 'op5',
+      message: 'the bevel is wider than the V-bit’s cutting edge',
+      params: { width: 6, cuttingEdge: 3, canRough },
+    })
+    expect(findingFix(wide(1), [], 'mm')).toEqual({
+      label: 'Add roughing',
+      kind: 'rough',
+      edits: [{ planOperationId: 'op5', passes: [{ type: 'rough', enabled: true }] }],
+    })
+    expect(findingFix(wide(0), [], 'mm')).toBeUndefined()
     // FR3: the suggested roughing pass with its library tool (docs/modes/rough-suggestion.md#ui)
     const rough = {
       code: 'plan.roughSuggestion' as const,

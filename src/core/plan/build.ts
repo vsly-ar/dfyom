@@ -511,6 +511,44 @@ export function chooseRoughTools(
 /** EB7: a fillet wider than this (mm) is roughed by default (proposal-edge-finishes.md § Plan passes). */
 export const FILLET_ROUGH_MIN = 2
 
+/** A chamfer's width in a DTO (mm). */
+const lengthMm = (q: LengthDTO | undefined): number =>
+  q === undefined ? 0 : Quantity.fromDTO(q).mapOr(0, (v) => v.canonical)
+
+/**
+ * DF601 (BR-E), EB7: whether a rough pass is the default of chamfer operation `o`: its widest bevel
+ * is wider than its V-bit's cutting edge, or its round wider than `FILLET_ROUGH_MIN` whatever
+ * finishes it (proposal-edge-finishes.md § Plan passes).
+ */
+function wideBevel(plan: PlanDTO, o: PlanOperationDTO): boolean {
+  // EB2: an edge break's group of loop chamfers, one size: the widest decides
+  const bevels = bevelRoughables(plan, o)
+  if (bevels.length === 0 || bevels.some((d) => bevelDepth(d) === undefined)) return false
+  const width = Math.max(...bevels.map((d) => lengthMm(d.width)))
+  if (bevels.every((d) => d.radius !== undefined)) return width > FILLET_ROUGH_MIN + 1e-9
+  const vbit = plan.snapshots.find((x) => x.id === o.tool)
+  if (vbit?.kind !== 'tool' || vbit.values.type !== 'chamferMill') return false
+  const edge = (lengthMm(vbit.values.diameter) - lengthMm(vbit.values.tipDiameter)) / 2
+  return width > edge + 1e-9
+}
+
+/**
+ * DF1123: the operations of `plan` kept from `before` whose bevel has become wide since: it was not
+ * before, so nobody has left its roughing out.
+ */
+function widenedBevels(plan: PlanDTO, before: PlanDTO): string[] {
+  const old = new Map(before.setups.flatMap((s) => s.operations).map((o) => [o.id, o]))
+  return plan.setups.flatMap((s) =>
+    s.operations.flatMap((o) => {
+      const was = old.get(o.id)
+      if (was === undefined || !wideBevel(plan, o) || wideBevel(before, was)) return []
+      const widest = (p: PlanDTO, x: PlanOperationDTO) =>
+        Math.max(0, ...bevelRoughables(p, x).map((d) => lengthMm(d.width)))
+      return widest(plan, o) > widest(before, was) + 1e-9 ? [o.id] : []
+    }),
+  )
+}
+
 /**
  * DF601 (BR-E, edge-chamfers.md § Roughing a wide bevel): each listed plan operation that is a
  * loop chamfer wider than its V-bit's cutting edge, w > (DC − dt) / 2 (the V-bit would cut it in
@@ -528,22 +566,7 @@ export function addBevelRoughs(
       if (!planOperationIds.has(o.id) || o.tileOf !== undefined || o.aid !== undefined) continue
       if (!passTypesOf(plan, o).includes('rough')) continue
       if (s.passes.some((p) => p.type === 'rough' && targetOf(p, o.id) !== undefined)) continue
-      // EB2: an edge break's group of loop chamfers, one size: the widest decides
-      const bevels = bevelRoughables(plan, o)
-      if (bevels.length === 0) continue
-      const mm = (q: LengthDTO | undefined) =>
-        q === undefined ? 0 : Quantity.fromDTO(q).mapOr(0, (v) => v.canonical)
-      const width = Math.max(...bevels.map((d) => mm(d.width)))
-      if (bevels.some((d) => bevelDepth(d) === undefined)) continue
-      if (bevels.every((d) => d.radius !== undefined)) {
-        // EB7: a round wider than FILLET_ROUGH_MIN, whatever finishes it (proposal § Plan passes)
-        if (!(width > FILLET_ROUGH_MIN + 1e-9)) continue
-      } else {
-        const vbit = plan.snapshots.find((x) => x.id === o.tool)
-        if (vbit?.kind !== 'tool' || vbit.values.type !== 'chamferMill') continue
-        const edge = (mm(vbit.values.diameter) - mm(vbit.values.tipDiameter)) / 2
-        if (!(width > edge + 1e-9)) continue
-      }
+      if (!wideBevel(plan, o)) continue
       const choice = roughingTool(plan, [o.id], c)
       if (choice.isErr()) return Err(choice.unwrapErr())
       const found = choice.unwrap()
@@ -950,8 +973,10 @@ export function rebuildPlan(
   syncPasses(synced, current)
   const rough = chooseRoughTools(synced, c)
   if (rough.isErr()) return Err(rough.unwrapErr().withContext(where))
-  // DF601 (BR-E): a new wide bevel is roughed by default (a kept one keeps its passes)
-  const bevels = addBevelRoughs(synced, new Set(freshIds), c)
+  // DF601 (BR-E): a new wide bevel is roughed by default (a kept one keeps its passes, DF1123:
+  // unless it was widened)
+  const wide = new Set([...freshIds, ...widenedBevels(synced, current)])
+  const bevels = addBevelRoughs(synced, wide, c)
   if (bevels.isErr()) return Err(bevels.unwrapErr().withContext(where))
   // DF299: a new sloped floor, or one sloped since, gets its slope finish by default
   const flatBefore = (id: string | undefined) => {
