@@ -80,6 +80,23 @@ describe('placedAddArgs (DF1191)', () => {
     expect(Math.abs(x! - 50) > 25 + 4.9 || Math.abs(y! - 30) > 15 + 4.9).toBe(true)
   })
 
+  it('a pocket made small to fit keeps its corner radius: Round never comes on by itself', async () => {
+    const { run, partId, part, place } = await setup()
+    await run('design.pocket.add', {
+      partId,
+      shape: { kind: 'rectangle', center: ['50', '30'], length: '64', width: '46' },
+      depth: '6',
+    })
+    const crowded = placedAddArgs('pocket', { ...ROOM, width: 60 }, 'mm', undefined, place())
+    const { length, width } = crowded['shape'] as { length: string; width: string }
+    expect(num(length)).toBeLessThan(33)
+    expect(Math.min(num(length), num(width))).toBeGreaterThanOrEqual(8)
+    const added = await run('design.pocket.add', { partId, ...crowded })
+    expect(added.isOk()).toBe(true)
+    const op = part().operations.at(-1)!
+    expect('shape' in op && op.shape.kind === 'rectangle' && op.shape.round).toBeUndefined()
+  })
+
   it('on a pocket’s floor the place is inside that pocket', async () => {
     const { args, run, partId } = await setup()
     await run('design.pocket.add', {

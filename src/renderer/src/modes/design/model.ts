@@ -324,6 +324,23 @@ function anchoredRectangle(
 
 const CENTRE: AnchorDTO = { u: 'centre', v: 'centre' }
 
+/** The least side of a pocket made smaller to fit (mm; 1/2"): over twice the default corner radius. */
+const LEAST_POCKET_MM: Readonly<Record<UnitSystem, number>> = { mm: 8, inch: 12.7 }
+
+/**
+ * The default pocket's sides (mm): a third of the face, or that times `scale` where the whole one
+ * has no room (DF1191); never so small that the default corner radius turns Round on (DF120).
+ */
+export function defaultPocketSize(
+  room: { readonly length: number; readonly width: number },
+  units: UnitSystem,
+  scale = 1,
+): [number, number] {
+  const side = (share: number) =>
+    scale === 1 ? share : Math.min(share, Math.max(share * scale, LEAST_POCKET_MM[units]))
+  return [side(room.length / 3), side(room.width / 3)]
+}
+
 /**
  * Args of a new operation inside the stock (`length` × `width` × `thickness`, mm): facing takes
  * the defaults; a pocket in the middle, a through hole off its corner, an outside profile around
@@ -348,7 +365,7 @@ export function addArgs(
       return {}
     case 'pocket':
       return {
-        shape: anchoredRectangle([cu, cv], [(x / 3) * scale, (y / 3) * scale], anchor, units),
+        shape: anchoredRectangle([cu, cv], defaultPocketSize(stock, units, scale), anchor, units),
         anchor,
         depth: L(t / 4),
       }

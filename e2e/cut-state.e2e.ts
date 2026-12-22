@@ -159,10 +159,11 @@ test('cut state: mark a pocket already cut in Design, add a pocket in it, export
   await navigator.getByRole('button', { name: 'Add', exact: true }).click()
   await page.getByRole('menuitem', { name: 'Pocket' }).click()
   await expect(inspector.getByRole('heading', { name: 'Pocket 2' })).toBeVisible()
+  // the radius first, before a side less than twice the default one turns Round on (DF120)
+  await setField(inspector, 'Corner radius', '1.5')
   await setField(inspector, 'Length (X)', '20')
   await setField(inspector, 'Width (Y)', '10')
   await setField(inspector, 'Depth', '9')
-  await setField(inspector, 'Corner radius', '1.5')
 
   // ── Plan: Pocket 1 muted with a check, the export holds only Pocket 2 ───────────────────────
   await page.keyboard.press('ControlOrMeta+2')

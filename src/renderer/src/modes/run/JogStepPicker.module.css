@@ -86,7 +86,8 @@
   .grid[data-more] {
     display: grid;
     grid-template-columns: auto 1fr;
-    gap: var(--hit-pad) var(--space-2);
+    /* both rows' hit areas reach into the gap: room for each */
+    gap: calc(2 * var(--hit-pad)) var(--space-2);
     padding-bottom: 0;
     overflow: visible;
     mask-image: none;

@@ -48,10 +48,12 @@ describe('placeOn', () => {
       depth: '3',
     })
     const { part, stock } = expectOk(loadPart(s.d.doc, s.partId, 'test'))
-    expect(placeOn(part, stock, 'stock.top', [100, 60], nodeRegion2d()).cuts[0]?.box).toMatchObject({
-      min: [60, 25],
-      max: [80, 35],
-    })
+    expect(placeOn(part, stock, 'stock.top', [100, 60], nodeRegion2d()).cuts[0]?.box).toMatchObject(
+      {
+        min: [60, 25],
+        max: [80, 35],
+      },
+    )
     expect(placeOn(part, stock, 'stock.top', [100, 60]).cuts[0]?.box).toEqual({
       min: [70, 30],
       max: [70, 30],

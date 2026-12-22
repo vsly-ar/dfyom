@@ -5,7 +5,7 @@ import { BESIDE_GAP_MM, freeCentre, placeOn, type AddPlace } from '../../../../c
 import type { AnchorDTO, OperationKind } from '../../../../core/design/part.dto'
 import type { Region2dPort } from '../../../../core/geometry/2d/port'
 import { lineAcross } from './line-geometry'
-import { addArgs, type DesignPart } from './model'
+import { addArgs, defaultPocketSize, type DesignPart } from './model'
 
 export interface AddRoom {
   readonly length: number
@@ -49,7 +49,7 @@ export function placedAddArgs(
   switch (kind) {
     case 'pocket':
       for (const scale of SCALES) {
-        const center = freeCentre(place, middle, [(x / 3) * scale, (y / 3) * scale], gap)
+        const center = freeCentre(place, middle, defaultPocketSize(room, units, scale), gap)
         if (center !== undefined) return args({ center, scale })
       }
       return args()

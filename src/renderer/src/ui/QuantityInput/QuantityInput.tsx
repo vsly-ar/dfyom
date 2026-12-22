@@ -1271,10 +1271,14 @@ export function QuantityInput(props: QuantityInputProps): React.JSX.Element {
  */
 const HIDE_WHEN_DETACHED = !navigator.userAgent.includes('jsdom')
 
-/** An input event that brings a whole text: a paste, a drop, or the field menu's Paste. */
+/**
+ * An input event that brings a whole text: a paste, a drop, or the field menu's Paste (it inserts
+ * as text). An input method's composition brings several letters too; that is typing.
+ */
 function isPaste(e: Event): boolean {
   const { inputType = '', data = null } = e as InputEvent
-  return inputType.startsWith('insertFrom') || (data !== null && data.length > 1)
+  if (inputType.startsWith('insertFrom')) return inputType !== 'insertFromComposition'
+  return inputType === 'insertText' && data !== null && data.length > 1
 }
 
 /** Receives the Field's control props (id, aria-describedby, aria-invalid, readOnly). */

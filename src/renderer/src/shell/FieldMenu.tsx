@@ -98,7 +98,7 @@ export function FieldMenu(): React.JSX.Element {
     }
   }, [])
 
-  const choose = (run: (field: TextField) => void) => () => {
+  const choose = (run: (field: TextField) => void): void => {
     action.current = run
   }
   const editable = opened !== null && !opened.field.readOnly
@@ -115,33 +115,33 @@ export function FieldMenu(): React.JSX.Element {
       shortcut: shortcutLabel('X'),
       disabled: !editable || !selected,
       // the text goes only once it is on the clipboard
-      onSelect: choose(
-        (field) => void copy(field).then(() => replaceSelection(field, ''), nothing),
-      ),
+      onSelect: () =>
+        choose((field) => void copy(field).then(() => replaceSelection(field, ''), nothing)),
     },
     {
       label: m.copy,
       shortcut: shortcutLabel('C'),
       disabled: !selected,
-      onSelect: choose((field) => void copy(field).catch(nothing)),
+      onSelect: () => choose((field) => void copy(field).catch(nothing)),
     },
     {
       label: m.paste,
       shortcut: shortcutLabel('V'),
       disabled: !editable,
-      onSelect: choose(
-        (field) =>
-          void navigator.clipboard.readText().then((text) => {
-            if (text !== '' && document.activeElement === field) replaceSelection(field, text)
-          }, nothing),
-      ),
+      onSelect: () =>
+        choose(
+          (field) =>
+            void navigator.clipboard.readText().then((text) => {
+              if (text !== '' && document.activeElement === field) replaceSelection(field, text)
+            }, nothing),
+        ),
     },
     'separator',
     {
       label: m.selectAll,
       shortcut: shortcutLabel('A'),
       disabled: opened === null || opened.field.value === '',
-      onSelect: choose((field) => field.select()),
+      onSelect: () => choose((field) => field.select()),
     },
   ]
 
