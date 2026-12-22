@@ -18,6 +18,8 @@ import {
   edgeChamferTipZ,
   generateEdgeChamfer,
   NearestStarts,
+  bevelRoughPasses,
+  terracesBesideAsCut,
   withoutAsCut,
   type EdgeChamferInput,
   type EdgeChamferOperation,
@@ -637,6 +639,16 @@ describe('a recut chamfer from its as-cut bevel (DF135 C4 follow-up)', () => {
         .flat()
         .every((r) => r.bevel),
     ).toBe(true)
+    // DF1123: a roughing's terraces of a Ø 6 end mill, 0.2 mm left: with the old bevel 1 mm wide
+    // none of a 2.5 mm bevel's walls lies in it; a bevel 0.2 mm wider than the old one is within
+    // what the roughing leaves, so one level stays (a recut keeps a pass)
+    const rough = { stepdown: 0.5, stepover: 3, leave: 0.2 }
+    const terraces = bevelRoughPasses(op, 3, rough)
+    const walls = (levels: typeof terraces) => levels.map((l) => l.at(-1))
+    expect(walls(terracesBesideAsCut(terraces, op, -1, 6))).toEqual(walls(terraces))
+    expect(terracesBesideAsCut(terraces, op, undefined, 6)).toEqual(terraces)
+    expect(terraces.length).toBeGreaterThan(2)
+    expect(terracesBesideAsCut(terraces, op, -2.3, 6)).toEqual(terraces.slice(-1))
     // a contour ring goes down to the old depth, less when the tool's cone is wider
     expect(asCutLevel({ onZ: -0.5, angle: 90 }, -1.5, 90)).toBeCloseTo(-1.5, 12)
     expect(asCutLevel({ onZ: -0.5, angle: 90 }, -1.5, 90.5)).toBeGreaterThan(-1.5)

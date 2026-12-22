@@ -55,6 +55,8 @@ export function parseGcode(text: string): ProgramToolpath[] {
     if (change) out.push({ tool: tools.get(change[1]!)!, moves: [] })
     const line = raw.replace(/\(.*?\)/g, '').trim()
     if (line === '') continue
+    // a machine-coordinate move (the retract to the top before a tool change) is none on the work
+    if (/\bG53\b/.test(line)) continue
     const words = new Map<string, number>()
     let motion = false
     for (const [, letter, value] of line.matchAll(/([A-Z])(-?[\d.]+)/g)) {
