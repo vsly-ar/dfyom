@@ -4,6 +4,7 @@
  * calculator's own beside the one auto mode chose by its estimate. The other pair is generated in
  * a trial plan at the end of `plan.toolpath.generate`, as FR3's (`rough-suggestion.ts`); the
  * findings read both times from the cache, so in the mode of the cache (**Advanced user**).
+ * DF1162: likewise a slope cleared by offset rings against adaptive clearing.
  * Doc: docs/plans/proposal-optimal-paths.md#checked-by-generated-time-df1159
  */
 import type { AppResult } from '../../shared/result'
@@ -13,7 +14,7 @@ import { Quantity } from '../quantity/quantity'
 import type { ToolpathCache } from '../toolpath/cache'
 import type { PlanWarning } from './checks'
 import { cutIds } from './cut'
-import { evaluateOperation } from './evaluate'
+import { evaluateOperation, type OperationEvaluation } from './evaluate'
 import { planOperationInputs, type PlanOperationInput } from './inputs'
 import { targetOf } from './passes/persisted'
 import { decorPlanOperationId } from './passes/roughing'
@@ -24,7 +25,7 @@ import type { OverridesDTO, PlanDTO } from './plan.dto'
 /** The other pair is named only when it saves at least this share of the generated time. */
 export const SLOPE_MIN_SHARE = 0.1
 /** At most this many slopes get a trial per generation job. */
-export const SLOPE_MAX_TRIALS = 3
+export const SLOPE_MAX_TRIALS = 6
 
 /** The other pair of one sloped pocket, with the trial plan that cuts it. */
 export interface SlopeTrial {
@@ -49,6 +50,7 @@ function trialDoc(
     .flatMap((s) => s.passes)
     .find((p) => p.type === 'clear' && targetOf(p, op) !== undefined)
   if (pass === undefined) return undefined
+  if (rival.kind === 'adaptive') pass.params = { ...pass.params, clearing: 'adaptive' }
   const overrides: OverridesDTO = { ...pass.feeds?.overrides }
   for (const field of ['stepdown', 'stepover', 'feedRate'] as const) {
     const value = rival.values[field]
@@ -61,8 +63,17 @@ function trialDoc(
     if (q.isErr()) return undefined
     overrides[field] = q.unwrap().toDTO() as never // kind fixed above
   }
-  pass.feeds = { ...pass.feeds, overrides }
+  if (Object.keys(rival.values).length > 0) pass.feeds = { ...pass.feeds, overrides }
   return { doc: { ...doc, plans: { ...doc.plans, [trialPlanId]: trial } }, trialPlanId }
+}
+
+/** What a slope's cut is held against: its other pair, or adaptive clearing beside offset rings. */
+function rivalOf(e: OperationEvaluation): SlopeRival | undefined {
+  if (e.slopeRival !== undefined) return e.slopeRival
+  const s = e.strategy
+  return s.kind === 'pocket' && s.clearing === undefined
+    ? { kind: 'adaptive', values: {} }
+    : undefined
 }
 
 /** The slopes of plan `planId` with another pair to compare; nothing is generated. */
@@ -85,7 +96,7 @@ export function slopeTrials(doc: ProjectDoc, planId: string): SlopeTrial[] {
   for (const { id } of ops) {
     if (out.length === SLOPE_MAX_TRIALS) break
     const op = plan.unwrap().operations.find((o) => o.id === id)
-    const rival = op === undefined ? undefined : evaluateOperation(plan.unwrap(), op).slopeRival
+    const rival = op === undefined ? undefined : rivalOf(evaluateOperation(plan.unwrap(), op))
     const trial = rival === undefined ? undefined : trialDoc(doc, planId, id, rival)
     if (rival !== undefined && trial !== undefined)
       out.push({ planOperationId: id, rival, ...trial })
@@ -125,9 +136,10 @@ function secondsOf(
 }
 
 /**
- * The info findings of plan `planId`: `slopeFaster` (a pair a proven preset could try) and
- * `slopeSlower` (auto mode's choice, slower than the calculator's own pair), each only when both
- * are generated and the other saves `SLOPE_MIN_SHARE`.
+ * The info findings of plan `planId`: `slopeFaster` (a pair a proven preset could try),
+ * `slopeSlower` (auto mode's choice, slower than the calculator's own pair) and `slopeAdaptive`
+ * (DF1162: offset rings, slower than adaptive clearing), each only when both are generated and the
+ * other saves `SLOPE_MIN_SHARE`.
  */
 export function slopePairFindings(
   doc: ProjectDoc,
@@ -153,12 +165,21 @@ export function slopePairFindings(
       ...(values.stepover === undefined ? [] : [`stepover ${values.stepover} mm`]),
       ...(values.feedRate === undefined ? [] : [`feed ${values.feedRate} mm/min`]),
     ].join(', ')
+    const op = { code: 'plan.check', severity: 'info', planOperationId: t.planOperationId } as const
     const times = `${params.seconds} s instead of ${params.before} s with the slope finish`
+    if (kind === 'adaptive')
+      return [
+        {
+          ...op,
+          field: 'clearing',
+          rule: 'slopeAdaptive',
+          message: `${times}: adaptive clearing is faster here than the offset rings; set the pass's clearing to adaptive to use it`,
+          params,
+        },
+      ]
     return [
       {
-        code: 'plan.check',
-        severity: 'info',
-        planOperationId: t.planOperationId,
+        ...op,
         field: values.stepdown === undefined ? 'stepover' : 'stepdown',
         rule: kind === 'offer' ? 'slopeFaster' : 'slopeSlower',
         message:

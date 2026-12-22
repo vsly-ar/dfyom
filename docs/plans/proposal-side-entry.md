@@ -304,6 +304,23 @@ Built 2026-12-22 (OP2 of [proposal-optimal-paths.md](proposal-optimal-paths.md#l
 
 Tests: `side-passes.test.ts` (every way that stays down is checked against the swept ground by an oracle of its own; levels cut call after call equal one call), `slope.climb.test.ts` (no rapid in material).
 
+### Offset rings (DF1162)
+
+Built 2026-12-22: `core/toolpath/level-joins.ts`, for a slope's clearing by offset rings (`levels` of the request). Each level is a toolpath of its own that ended at the clearance height; the next one came down again at the plunge rate from over the stock, through air.
+
+- **The way.** From where the tool stops to where it goes down next, between levels and within one: 0.2 mm up (`LINK_LIFT`), across at the X/Y maximum, straight or with one or two bends on points where it ran at that level, and down from there with the entry as it was. No farther than lifting is worth, as [above](#staying-down-df1151).
+- **The proof** is the low returns', stricter: the tool's whole width stays on ground **this operation** has fed over **at that level or deeper**, outside the stock too. What earlier operations cut does not count. The holder is then nowhere it was not as low before (a disc covered by the tool's discs keeps the holder's disc in theirs), so workholding nearby needs no exception.
+- **Else it lifts as before**, and inside the stock comes down at rapid to 0.5 mm over the depth it has cut in that column itself.
+- Side passes keep [their own links](#staying-down-df1151); their cuts count as ground.
+
+| Two mirrored slopes, about 5 mm deep (clearing and finish) | Lifts over 5 mm | Time        |
+| ---------------------------------------------------------- | --------------- | ----------- |
+| The one far from workholding, Advanced user on             | 23 → 9          | 376 → 298 s |
+| The one within 50 mm of it, Advanced user on               | 26 → 12         | 400 → 321 s |
+| Advanced user off, both                                    | 26 → 12         | 400 → 305 s |
+
+The lifts left lead to runs of the walls' ring at ground not cut yet, and to the slope finish. Adaptive clearing takes 167 and 214 s there; Plan [says so](proposal-optimal-paths.md#checked-by-generated-time-df1159). Tests: `slope-joins.test.ts` (same cuts, links meet nothing on a height field, a rapid is no cut ground).
+
 ### SE-d implementation notes
 
 Built 2026-12-20 for pockets open at the **stock's edge**; the waste round a part frame stays SE-e. `pocketRequest` ([requests/pocket.ts](../../src/core/toolpath/requests/pocket.ts), `sideEntry`) decides per pocket; the rest is the generators' as before.

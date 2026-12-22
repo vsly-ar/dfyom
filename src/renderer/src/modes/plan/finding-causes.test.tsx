@@ -255,6 +255,14 @@ describe('plan findings of one cause (DF300)', () => {
       findingFix({ ...pair, rule: 'slopeSlower', params: { stepdown: 2 } }, [], 'mm')?.edits,
     ).toEqual([{ planOperationId: 'op4', overrides: { stepdown: '2 mm' } }])
     expect(findingFix({ ...pair, params: {} }, [], 'mm')).toBeUndefined()
+    // DF1162: offset rings slower than adaptive clearing
+    expect(findingFix({ ...pair, rule: 'slopeAdaptive', field: 'clearing' }, [], 'mm')).toEqual({
+      label: 'Use adaptive clearing',
+      kind: 'adaptive',
+      edits: [
+        { planOperationId: 'op4', passes: [{ type: 'clear', params: { clearing: 'adaptive' } }] },
+      ],
+    })
     // DF984: a setup's order, no operation's (docs/modes/plan-v0.4.md#passes-with-their-own-tool-df984)
     expect(
       findingFix(

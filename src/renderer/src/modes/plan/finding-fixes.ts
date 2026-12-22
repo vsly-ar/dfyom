@@ -10,6 +10,7 @@
 // - `plan.check` `bevelNoRough` (DF1123): a roughing pass for a wide bevel, where it takes one;
 // - `plan.roughSuggestion` (FR3): the suggested roughing pass with its library tool;
 // - `plan.check` `slopeFaster`, `slopeSlower` (DF1159): the quicker pair on the clearing pass;
+// - `plan.check` `slopeAdaptive` (DF1162): adaptive clearing on the clearing pass;
 // - `plan.facingFinish` (DF988, DF1002): a floor pass One way at the finishing stepover;
 // - `plan.toolOrder` (DF984): the setup's default pass order, with fewer tool changes;
 // - `plan.check` `cutIntoMaterial` of a slope finish with `fixMargin`, `fixSides` (DF891 PM2):
@@ -47,7 +48,8 @@ export type FindingEdit =
 export interface FindingFix {
   readonly label: string
   /** The kind of fix: a group's members share one fix only when their kinds match. */
-  readonly kind: 'spindle' | 'feed' | 'slope' | 'rough' | 'margin' | 'order' | 'face' | 'pair'
+  readonly kind:
+    'spindle' | 'feed' | 'slope' | 'rough' | 'margin' | 'order' | 'face' | 'pair' | 'adaptive'
   readonly edits: readonly FindingEdit[]
   /** DF891: what the fix sets, as its tooltip ("2.5 mm at Front"). */
   readonly tip?: string
@@ -166,6 +168,15 @@ export function findingFix(
       edits: [{ planOperationId: id, overrides }],
     }
   }
+  if (w.code === 'plan.check' && w.rule === 'slopeAdaptive')
+    // DF1162: docs/plans/proposal-optimal-paths.md#checked-by-generated-time-df1159
+    return {
+      label: f.adaptive,
+      kind: 'adaptive',
+      edits: [
+        { planOperationId: id, passes: [{ type: 'clear', params: { clearing: 'adaptive' } }] },
+      ],
+    }
   if (w.code === 'plan.check' && w.rule === 'cutIntoMaterial') {
     // DF891 PM2: the least margin that clears it, on the sides the core found
     const margin = p['fixMargin']

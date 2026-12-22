@@ -2442,6 +2442,7 @@ export const planMessages = {
       rough: 'Add roughing',
       /** DF1159: a slope's quicker pair, entered on its clearing pass. */
       pair: 'Use this cut',
+      adaptive: 'Use adaptive clearing',
       /** DF988, DF1002: a floor pass One way, of a `plan.facingFinish` note. */
       face: 'Finish one way',
       faceTip: (stepover: string) => `Floor pass one way, rows ${stepover} apart`,
@@ -2972,6 +2973,8 @@ export const FINDING_TITLES: Readonly<
       slopeFaster: 'Faster cut to try',
       // DF1159: auto mode's pair is slower than the calculator's own when generated
       slopeSlower: 'Calculator’s own cut is faster',
+      // DF1162: offset rings, slower than adaptive clearing when generated
+      slopeAdaptive: 'Adaptive clearing is faster',
       notASide: 'Not a side',
       decorTool: 'Wrong tool for the finish',
       decorDepth: 'Finish too deep for the tool',

@@ -36,6 +36,7 @@ import type {
 } from './model'
 import { generatePocket } from './pocket'
 import { generateProfile } from './profile'
+import { LevelJoins } from './level-joins'
 import { generateRegionPocket, type RegionPocketInput } from './region-pocket'
 import { afterSide, generateSideClearing, type SideClearingResult } from './side-clearing'
 import type { SideTrack } from './side-passes'
@@ -123,6 +124,11 @@ export type SingleRequest = (
    */
   readonly held?: readonly StockHeld[]
   /**
+   * DF1162: the inputs are a slope's levels, joined without a lift where the ground between them is
+   * proven cut. Doc: docs/plans/proposal-side-entry.md#offset-rings-df1162
+   */
+  readonly levels?: true
+  /**
    * AC7b: an adaptive roughing profile's slot widened into the offcut, with what narrowed it, for
    * the `plan.adaptive.widenFallback` finding; host side only (the worker ignores it).
    * Doc: docs/plans/proposal-adaptive-clearing.md#ac7b-implementation-notes
@@ -194,7 +200,8 @@ const widen = z
   })
   .exactOptional()
 /** Every kind's request beside its `kind` and `inputs`. */
-const common = { wcs, tile, unmachined, held, widen }
+const levels = z.literal(true).exactOptional()
+const common = { wcs, tile, unmachined, held, widen, levels }
 
 // strict objects throughout (hardening DF1083): a key the types do not know fails the parse
 const SingleRequestSchema = exactSchema<SingleRequest>()(
@@ -556,9 +563,10 @@ const OWNERS = new WeakMap<Toolpath, readonly number[]>()
 /** DF1151: a toolpath without the retract that ends it: the next one goes on from there. */
 function withoutRetract(tp: Toolpath): Toolpath {
   const end = tp.passes.at(-1)!
+  const fed = end.moves.findLastIndex((m) => m.kind !== 'rapid')
   return {
     ...tp,
-    passes: [...tp.passes.slice(0, -1), { ...end, moves: end.moves.slice(0, -1) }],
+    passes: [...tp.passes.slice(0, -1), { ...end, moves: end.moves.slice(0, fed + 1) }],
   }
 }
 
@@ -637,6 +645,11 @@ function generateFaceFrame(
         let walls = false
         // DF1151: where the side passes before stopped, while nothing has moved since
         let track: SideTrack | undefined
+        // DF1162: likewise for the levels cleared by rings
+        const joining =
+          request.levels === true ? LevelJoins.of(port, request.inputs[0]!) : undefined
+        if (joining?.isErr() === true) return Err(joining.unwrapErr())
+        const joins = joining?.unwrap()
         for (const [i, input] of request.inputs.entries()) {
           // DF280 slice 2: an input over air only cuts nothing
           if (input.operation.air === true) continue
@@ -652,8 +665,11 @@ function generateFaceFrame(
               : generateSideClearing(input, input.operation.side, port, steps, track)
           if (made.isErr()) return Err(made.unwrapErr())
           const { toolpaths, joined } = made.unwrap()
-          for (const tp of toolpaths) {
-            if (joined?.has(tp) === true) {
+          for (const cut of toolpaths) {
+            const kept = joins?.next(cut, input)
+            if (kept?.isErr() === true) return Err(kept.unwrapErr())
+            const { tp, on } = kept?.unwrap() ?? { tp: cut, on: false }
+            if (on || joined?.has(cut) === true) {
               const last = parts.findLastIndex((p) => p.tp.passes.length > 0)
               parts[last] = { ...parts[last]!, tp: withoutRetract(parts[last]!.tp) }
             }

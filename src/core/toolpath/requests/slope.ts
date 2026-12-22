@@ -754,6 +754,7 @@ export function slopeRoughRequest(
       kind: 'regionPocket',
       ...turned,
       ...(unmachined.size === 0 ? {} : { unmachined: [...unmachined.values()] }),
+      ...(inputs.length < 2 ? {} : { levels: true as const }),
       inputs,
     } as GeneratorRequest)
   })

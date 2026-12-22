@@ -93,7 +93,7 @@ export const entryFeed = (cutting: {
 }): number =>
   Math.min(cutting.feedRate * FEED_RAISE_MAX, cutting.adaptive?.maxFeed ?? cutting.feedRate)
 /** The last of a way down where the tool has been is fed (mm): the machine does not stop there. */
-const LAST_FED = 0.5
+export const LAST_FED = 0.5
 /** Sampling along a pass's arcs (mm), and along its straights. */
 const STEP = 0.1
 const LINE_STEP = 0.3
@@ -248,15 +248,19 @@ type Swath = { readonly seg: Seg; readonly z: number }
  * (DF1157) all outside the stock but near workholding is known free. The proof is exact, on the
  * regions the tool swept (`proves`); a sampled test (`may`) rules out most ways first.
  */
-class Cleared {
+export class Cleared {
   private readonly cells = new Map<string, Swath[]>()
   /** What fed moves swept at each depth. */
   private readonly at = new Map<number, Region>()
   /** Outside the stock where the tool went, grown by the sliver (and what is known free there). */
   private air: Region
+  /** Of it, what the tool went over at each depth. */
+  private readonly airAt = new Map<number, Region>()
   private broken = false
   /** The ground a return at a depth may cross, while nothing new is swept. */
   private readonly ground = new Map<number, Region>()
+  /** Of it, only what was swept at the depth or deeper (`cutOnly`). */
+  private readonly cut = new Map<number, Region>()
   private readonly hits: (Swath | undefined)[] = [undefined, undefined]
   /** `may` per piece of a way, while nothing new is swept. */
   private readonly pieces = new Map<string, boolean>()
@@ -280,6 +284,7 @@ class Cleared {
     const c = new Cleared(this.port, this.R, this.outside, this.inStock, this.air, this.free)
     for (const [k, v] of this.cells) c.cells.set(k, [...v])
     for (const [z, r] of this.at) c.at.set(z, r)
+    for (const [z, r] of this.airAt) c.airAt.set(z, r)
     c.broken = this.broken
     c.trap = this.trap
     return c
@@ -319,23 +324,24 @@ class Cleared {
     const swath = this.fault(this.port.offsetPath({ elements: chained }, this.R))
     const level = swath && this.fault(this.port.union(this.at.get(z) ?? NONE, swath))
     // outside the stock, where the tool went, to the sliver
-    const air =
+    const beyond =
       swath &&
       this.fault(
-        this.port
-          .offset(swath, RETURN_SLIVER)
-          .andThen((g) => this.port.intersect(g, this.outside))
-          .andThen((g) => this.port.union(this.air, g)),
+        this.port.offset(swath, RETURN_SLIVER).andThen((g) => this.port.intersect(g, this.outside)),
       )
+    const air = beyond && this.fault(this.port.union(this.air, beyond))
+    const airAt = beyond && this.fault(this.port.union(this.airAt.get(z) ?? NONE, beyond))
     this.ground.clear()
+    this.cut.clear()
     this.pieces.clear()
-    if (level === undefined || air === undefined) {
+    if (level === undefined || air === undefined || airAt === undefined) {
       // unknown: nothing low from now on (the safe side)
       this.at.clear()
       this.broken = true
       return
     }
     this.at.set(z, level)
+    this.airAt.set(z, airAt)
     this.air = air
   }
 
@@ -399,16 +405,20 @@ class Cleared {
   /**
    * Whether the tool along `route` stays where it went at `zc` or deeper, or outside the stock
    * where it went at all, to the sliver: exact, on the swept regions (`PROOF_AREA` for the
-   * boundaries the route shares with them).
+   * boundaries the route shares with them). `cutOnly`: outside the stock too only where it went at
+   * `zc` or deeper, so its holder was as low there (DF1162).
    */
-  proves(route: readonly Vec2[], zc: number): boolean {
-    let ground = this.ground.get(zc)
+  proves(route: readonly Vec2[], zc: number, cutOnly = false): boolean {
+    if (this.broken) return false
+    const grounds = cutOnly ? this.cut : this.ground
+    let ground = grounds.get(zc)
     if (ground === undefined) {
-      let g: AppResult<Region> = Ok(this.air)
-      for (const [z, r] of this.at) if (z <= zc + 1e-9) g = g.andThen((d) => this.port.union(d, r))
+      let g: AppResult<Region> = Ok(cutOnly ? NONE : this.air)
+      for (const at of cutOnly ? [this.at, this.airAt] : [this.at])
+        for (const [z, r] of at) if (z <= zc + 1e-9) g = g.andThen((d) => this.port.union(d, r))
       ground = this.fault(g)
       if (ground === undefined) return false
-      this.ground.set(zc, ground)
+      grounds.set(zc, ground)
     }
     const pts = route.filter(
       (p, i) => i === 0 || Math.hypot(p[0] - route[i - 1]![0], p[1] - route[i - 1]![1]) > 1e-9,
@@ -422,6 +432,24 @@ class Cleared {
     )
     return left !== undefined && regionArea(left) <= PROOF_AREA
   }
+}
+
+/** Outside the stock, as far as any way may reach. */
+export function outsideOf(
+  port: Region2dPort,
+  stock: { readonly length: number; readonly width: number },
+): AppResult<Region> {
+  const far = 100 + stock.length + stock.width
+  const box: Vec2[] = [
+    [-far, -far],
+    [far, -far],
+    [far, far],
+    [-far, far],
+  ]
+  return port.difference(
+    { pieces: [{ outer: { elements: box.map((c, i) => line(c, box[(i + 1) % 4]!)) }, holes: [] }] },
+    faceRectangle(stock),
+  )
 }
 
 const TAU = 2 * Math.PI
@@ -999,18 +1027,7 @@ export function generateSidePasses(
   /** DF1151: the passes of the level the tool is on, in the order they were cut. */
   let lanes: Lane[] = [...(on?.lanes ?? [])]
   let lanesAt = on?.at[2]
-  // outside the stock, as far as any way may reach
-  const far = 100 + length + width
-  const box: Vec2[] = [
-    [-far, -far],
-    [far, -far],
-    [far, far],
-    [-far, far],
-  ]
-  const outside = port.difference(
-    { pieces: [{ outer: { elements: box.map((c, i) => line(c, box[(i + 1) % 4]!)) }, holes: [] }] },
-    face,
-  )
+  const outside = outsideOf(port, input.stock)
   if (outside.isErr()) return Err(outside.unwrapErr())
   // DF1157: in a trusted setup all of it is free, but near workholding, where the holder might be
   // over an item, only what the tool has been on (as without)

@@ -203,10 +203,11 @@ export function chosenSlopePair(
 /**
  * DF1159: the other pair to generate beside the one in use, as the values entered on the pass.
  * `offer`: a proven preset's pair is in use, this one has its load and should be faster. `own`:
- * auto mode chose the pair in use, this is the calculator's.
+ * auto mode chose the pair in use, this is the calculator's. `adaptive` (DF1162): the slope is
+ * cleared by offset rings, this is adaptive clearing with its own values.
  */
 export interface SlopeRival {
-  readonly kind: 'offer' | 'own'
+  readonly kind: 'offer' | 'own' | 'adaptive'
   readonly values: {
     readonly stepdown?: number
     readonly stepover?: number

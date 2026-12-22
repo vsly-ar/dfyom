@@ -219,8 +219,9 @@ The gain is the proven load, not the choice: since [OP2](proposal-side-entry.md#
 
 Built 2026-12-22: `core/plan/slope-suggestion.ts`, on the pattern of [rough-suggestion.md](../modes/rough-suggestion.md#generating-the-best-one).
 
-- **The other pair is generated too.** `plan.toolpath.generate` ends with a trial plan for each slope with two pairs (at most 3 per job): the offered pair beside a proven preset's, the calculator's own beside the one auto mode chose. Clearing and slope finish are generated as if the user had entered the values.
+- **The other pair is generated too.** `plan.toolpath.generate` ends with a trial plan for each slope with two pairs (at most 6 per job): the offered pair beside a proven preset's, the calculator's own beside the one auto mode chose. Clearing and slope finish are generated as if the user had entered the values.
 - **Findings** (`plan.check`, info), only when both are generated and the other pair saves at least **10 %** of clearing and finish together: `slopeFaster` (the offer) and `slopeSlower` (auto mode's choice is slower than the calculator's own pair). **Use this cut** enters the values on the clearing pass, one undo step.
+- **Offset rings against adaptive clearing** (DF1162): a slope cleared by offset rings gets a trial with adaptive clearing, its other values as they are. `slopeAdaptive` at the same 10 %; **Use adaptive clearing** sets it on the pass.
 - **Advanced user** is known: the times are read from the toolpath cache, which keeps each mode's toolpaths apart. After a switch nothing is said until the plan is generated again.
 - **Never swapped by itself.** Auto mode's pair stays until the user takes the other one: a plan's inputs must not depend on what happens to be cached, else the same project would give another program after a restart, and a stopped run could not go on by line.
 
