@@ -117,6 +117,18 @@ test('clones mirror: a linear row, then Mirror about the part’s centre in X @d
   await inspector.getByRole('button', { name: /^Row 2: Mirror/ }).click()
   await expect(inspector.getByRole('combobox', { name: 'About' })).toBeVisible()
   await shoot(page, 'm2-clones-mirror')
+  // DF1194: Flip off mirrors the place only (same places here), nothing reads "mirrored"
+  const flip = inspector.getByRole('switch', { name: 'Flip' })
+  await expect(flip).toBeChecked()
+  await flip.click()
+  await expect(flip).not.toBeChecked()
+  await expect(readout).toHaveText('1 + 3 clones = 4 instances · 0 on the line · 0 skipped')
+  await expect(
+    page.getByRole('button', { name: /^Clone 3 at u 70\.00 mm, v 30\.00 mm$/ }),
+  ).toBeVisible()
+  await shoot(page, 'fl3-flip-off')
+  await flip.click()
+  await expect(flip).toBeChecked()
 
   // the navigator: the mirror copies say so; the instance inspector has their place
   await clones.press('ArrowRight')

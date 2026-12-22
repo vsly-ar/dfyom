@@ -152,7 +152,7 @@ Written before the [part frame](../plans/proposal-stock-and-part.md), this doc c
 
 ## Slopes, and the Flip switch (DF1194)
 
-Status: accepted by delegation, 2026-12-22, with all recommendations; FL1 and FL2 implemented 2026-12-22 (hardening [DF1194](../plans/hardening.md#intake-user-feedback-goes-here), the user: "when mirroring an operation/feature, add a "flip" option (along the same axis that is used to mirror)", so that a sloped pocket and its mirrored twin need not be drawn twice).
+Status: accepted by delegation, 2026-12-22, with all recommendations; FL1–FL3 implemented 2026-12-22 (hardening [DF1194](../plans/hardening-log.md), the user: "when mirroring an operation/feature, add a "flip" option (along the same axis that is used to mirror)", so that a sloped pocket and its mirrored twin need not be drawn twice).
 
 ### The problem, as measured
 
@@ -195,7 +195,7 @@ Alternatives, not chosen:
 
 ### UI
 
-The mirror card gets one switch, **Flip**, under "Mirror in"; (i): "Off: the copies keep the direction of the original, only their place is mirrored." A mirrored sloped instance's inspector shows its Slope read-only with the hinge it falls from. Nothing else.
+The mirror card gets one switch, **Flip**, under "Mirror in"; (i): "Off: the copies keep the direction of the original, only their place is mirrored." ([`CloneRowList.tsx`](../../src/renderer/src/modes/design/CloneRowList.tsx)). The ghosts, the numbers and the navigator follow it: an unturned copy has no "mirrored" mark. A mirrored sloped instance's inspector shows its Slope read-only with the hinge it falls from. Nothing else.
 
 ### Edge cases and tests
 

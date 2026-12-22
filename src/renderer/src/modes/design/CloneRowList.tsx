@@ -37,6 +37,7 @@ import {
   QuantityInput,
   SegmentedControl,
   Select,
+  Switch,
   Field,
   FieldIcon,
   type FieldIconName,
@@ -373,6 +374,23 @@ export function CloneRowList({
           value={flip}
           onValueChange={(v) => {
             if (v !== flip) setField(i, 'flip', v)
+          }}
+        />
+      </Field>,
+      <Field
+        key="turn"
+        label={mm.turn}
+        kind="toggle"
+        info={c.tips.turn}
+        messages={messagesAt(`rows.${i}.keep`)}
+      >
+        <Switch
+          label={mm.turn}
+          hideLabel
+          checked={row['keep'] !== true}
+          onCheckedChange={(on) => {
+            const { keep: _k, ...turned } = row
+            replaceRow(i, (on ? turned : { ...turned, keep: true }) as RowArg, `rows.${i}.keep`)
           }}
         />
       </Field>,

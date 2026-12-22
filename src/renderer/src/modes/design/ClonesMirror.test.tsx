@@ -220,6 +220,27 @@ describe('Clones mirror UI (DF126 M2)', () => {
     await expectNoAxeViolations()
   })
 
+  it('DF1194 FL3: Flip, on by default; off, the copies are placed unturned', async () => {
+    const { user, part } = await openDraft()
+    await user.click(within(inspector()).getByRole('button', { name: 'Add row' }))
+    await user.click(await screen.findByRole('menuitem', { name: 'Mirror' }))
+    const flip = await within(inspector()).findByRole('switch', { name: 'Flip' })
+    expect(flip).toBeChecked()
+    await user.click(flip)
+    await waitFor(() => expect(flip).not.toBeChecked())
+    await expectNoAxeViolations()
+    await user.click(within(inspector()).getByRole('button', { name: 'Make clones' }))
+    await waitFor(() => expect(part().features).toHaveLength(1))
+    const rows = () => (part().features![0] as unknown as { rows: object[] }).rows
+    expect(rows()[1]).toEqual({ kind: 'mirror', flip: 'u', keep: true })
+    // the stored feature: on again, one undo step
+    await user.click(await within(rowList()).findByRole('button', { name: /^Row 2: Mirror/ }))
+    const stored = await within(inspector()).findByRole('switch', { name: 'Flip' })
+    expect(stored).not.toBeChecked()
+    await user.click(stored)
+    await waitFor(() => expect(rows()[1]).toEqual({ kind: 'mirror', flip: 'u' }))
+  })
+
   it('a refusal at a mirror row reads by name, inline under its field', async () => {
     const d = await designDispatcher()
     await stockAndPart(d)
