@@ -24,7 +24,7 @@ import {
 } from '../plan/plan.dto'
 import { setupAlignment } from '../plan/alignment'
 import { machinedDoc } from '../plan/left-out'
-import { findPlanDTO, loadPlanDTO, snapshotById, type LoadedPlan } from '../plan/plan'
+import { findPlanDTO, loadPlan, loadPlanDTO, snapshotById, type LoadedPlan } from '../plan/plan'
 import { setupZeroCorner } from '../toolpath/wcs'
 import { machineKeyOf } from './machine-key'
 import { simulationLayoutOf, tiltedLayoutOf } from './sim/plan-setup'
@@ -402,7 +402,7 @@ async function resumeAt(
   if (at.programHash !== undefined && at.programHash !== hash) {
     const message =
       o.kind === 'plan'
-        ? 'the plan or the app’s Advanced user setting changed since the run: resume from an operation instead'
+        ? 'the plan, the app or its Advanced user setting changed since the run: resume from an operation instead'
         : 'the file changed since the run'
     return fail('input.malformed', message, {
       where,
@@ -1242,7 +1242,12 @@ function startCuts(
   const doc = machinedDoc(stored, planId, services)
   const plan = doc.plans[planId]
   if (plan === undefined) return { ...NOTHING_PROVEN, stands: [], keys: {} }
-  const keys = cutKeys(doc, planId, services.region2d)
+  // by the plan as stored: a chamfer left out since the run changes no other operation's cut
+  const all = cutKeys(stored, planId, services.region2d)
+  const has = new Set(
+    loadPlan(doc, planId, 'startCuts').mapOr<string[]>([], (p) => p.operations.map((o) => o.id)),
+  )
+  const keys = new Map([...all].filter(([id]) => has.has(id)))
   const record = piece === 'new' ? undefined : m.status().operationRecord
   return {
     ...earlierCuts(plan, setupId, record, m.target === 'serial', keys),

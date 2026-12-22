@@ -16,7 +16,7 @@ import { moduleFindings } from '../plan/module-clearance'
 import { pinHoleFindings } from '../plan/pin-holes'
 import { asCutStamps } from '../plan/in-process-stock'
 import { PlanIdSchema, PlanRecordIdSchema, type SetupDTO } from '../plan/plan.dto'
-import { awaitMachinedDoc } from '../plan/left-out'
+import { awaitMachinedDoc, leftOutAt } from '../plan/left-out'
 import { loadPlan, type LoadedPlan } from '../plan/plan'
 import {
   focusCountsFrom,
@@ -319,6 +319,14 @@ export async function exportPlan(
   // (a resume at a laser mark has its own refusal)
   if (resumeAt === -1 && marked.isErr())
     return Err(marked.unwrapErr().withContext(where, { planId }))
+  const gone =
+    resumeAt === -1 ? leftOutAt(stored, planId, opts.resumeFrom ?? '', services) : undefined
+  if (gone !== undefined)
+    return fail('input.malformed', gone, {
+      where,
+      data: { planId, setupId: setup.id },
+      issues: [{ path: ['from'], rule: 'notCut', message: gone }],
+    })
   if (resumeAt === -1 || (resumeAt !== undefined && ops[resumeAt]!.cut === true))
     return fail('input.malformed', `operation ${opts.resumeFrom} is not in this setup`, {
       where,

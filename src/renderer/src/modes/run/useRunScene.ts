@@ -68,6 +68,7 @@ import { laserDrawings } from '../plan/laser-scene'
 import { loadMachiningPlan, loadPlanDTO } from '../../../../core/plan/plan'
 import { fixtureGlyph } from '../plan/plan-scene-fixture'
 import { setupPose } from '../plan/plan-scene-pose'
+import { useRunPlan } from './run-plan'
 import { machineBedHoles, planRunInfo, setupClearance, setupPlacement } from './plan-info'
 import { runBedOverlay } from './run-bed'
 import { boltHoles } from '../../../../core/plan/workholding/bed-bolts'
@@ -110,10 +111,11 @@ export function useRunScene(mode: AppMode): RunScene | null {
   const calibration = useRun((s) => s.calibrationPreview)
   // DF219: a checked quick cut is drawn instead of the plan's or the file's (run-quick-cuts.md)
   const quickCut = useRun((s) => s.quickCutPreview)
-  const plan =
+  const plan = useRunPlan(
     fileLines === undefined && replica.status === 'open' && planId !== undefined
       ? replica.doc.plans[planId]
-      : undefined
+      : undefined,
+  )
   const info = useMemo(() => (plan ? planRunInfo(plan, setupId) : undefined), [plan, setupId])
   const operations = useMemo(() => info?.operations ?? [], [info])
   const runSetupId = info?.setup.id

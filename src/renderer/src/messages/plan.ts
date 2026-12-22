@@ -2690,6 +2690,8 @@ export function findingText(
     }
     // RE4: a chamfer the plan does not cut, or not all of it
     case 'plan.edgeBreak':
+      if (w.rule === 'beforeWall')
+        return `${String(p['later'])} is cut later and lowers this edge: the chamfer mill goes into its material. Move it before the chamfer.`
       return edgeBreakUncut(w.rule ?? '', p, (v) =>
         typeof v === 'number' ? lengthText(v, units) : '?',
       )
@@ -3022,6 +3024,7 @@ export const FINDING_TITLES: Readonly<
       step: 'Not cut in Plan',
       more: 'Not cut in Plan',
       partly: 'Not cut in Plan',
+      beforeWall: 'Edge not cut yet',
     },
   },
   'plan.skinGone': { default: 'Onion skin cut away' },

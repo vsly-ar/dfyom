@@ -75,6 +75,7 @@ import {
   type GoToOptions,
 } from './machine-state'
 import { useGoToOptions } from './useJogHotkeys'
+import { useRunPlan } from './run-plan'
 import { firstRunSetup, runnablePlans } from './plan-info'
 import { NO_PLAN, useRun, useRunStore, useRunUnits, type Axis } from './run-store'
 import { LaserConnectionNotices } from './LaserHead'
@@ -424,7 +425,7 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
   useEffect(() => {
     if (manual && machineChosen !== machineId) store.getState().setMachine(machineChosen)
   }, [manual, machineChosen, machineId, store])
-  const chosenPlan = chosen === undefined || manual ? undefined : doc?.plans[chosen]
+  const chosenPlan = useRunPlan(chosen === undefined || manual ? undefined : doc?.plans[chosen])
   // Hardening DF611: the plan's machine copy changed (Plan's "library changed" update, a draft
   // plan following the library on Apply): the open connection's settings check again, so the
   // warning follows without reconnecting (docs/modes/run-machine.md#settings-check)

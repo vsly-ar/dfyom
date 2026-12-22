@@ -310,21 +310,29 @@ Status: **built** (2026-12-22, hardening [DF1129](../plans/hardening-log.md#inta
 
 Status: **built** (2026-12-22, RE4 of [proposal-real-edges.md](../plans/proposal-real-edges.md#slices)). The evaluation of the plan's part says what became of each chamfer and fillet ([geometry.md](../architecture/geometry.md#bevels-on-the-real-edges)). One without a bevel, or whose toolpath cannot follow its edge yet, is left out of everything the plan machines, as if it were switched off. It has no toolpath, no tool check and no line in the program; the other operations are generated and exported as before. It stays in the list as **Not cut**, with one warning, `plan.edgeBreak`:
 
-| Rule                           | When                                                                                         | Title           |
-| ------------------------------ | -------------------------------------------------------------------------------------------- | --------------- |
-| `gone`, `level`, `at`, `sides` | The part has no such edge: cut away, none under On, the picked stretch or side is gone       | Edge gone       |
-| `steep`, `failed`              | Too steep for the V-bit's angle; the bevel cannot be made                                    | Edge gone       |
-| `height`                       | The edge lies at another height than the toolpath, e.g. a cut from a side face lowered it    | Not cut in Plan |
-| `slope`                        | The level bevel moved along the edge would be more than 0.02 mm off the design's (until RE8) | Not cut in Plan |
-| `step`                         | The edge steps and the toolpath cannot get past (until RE7)                                  | Not cut in Plan |
-| `more`                         | The toolpath would also bevel over 2 × the width of an edge that was left out                | Not cut in Plan |
-| `partly` (the chamfer is cut)  | Stretches lie lower than the toolpath and stay sharp; the finding gives their length         | Not cut in Plan |
+| Rule                           | When                                                                                         | Title            |
+| ------------------------------ | -------------------------------------------------------------------------------------------- | ---------------- |
+| `gone`, `level`, `at`, `sides` | The part has no such edge: cut away, none under On, the picked stretch or side is gone       | Edge gone        |
+| `steep`, `failed`              | Too steep for the V-bit's angle; the bevel cannot be made                                    | Edge gone        |
+| `height`                       | The edge lies at another height than the toolpath, e.g. a cut from a side face lowered it    | Not cut in Plan  |
+| `slope`                        | The level bevel moved along the edge would be more than 0.02 mm off the design's (until RE8) | Not cut in Plan  |
+| `step`                         | The edge steps and the toolpath cannot get past (until RE7)                                  | Not cut in Plan  |
+| `more`                         | The toolpath would also bevel over 2 × the width of an edge that was left out                | Not cut in Plan  |
+| `partly` (the chamfer is cut)  | Stretches lie lower than the toolpath and stay sharp; the finding gives their length         | Not cut in Plan  |
+| `beforeWall` (it is cut)       | An operation cut after the chamfer makes the face its edge lies on ("Pocket 2 is cut later") | Edge not cut yet |
 
 - **On slopes** a 0.5 mm bevel is cut up to about 15° along the climb and 2° across it, a wider one less. Fillets are not concerned.
 - **In code** (`plan/left-out.ts`): what machines or measures a plan reads `machinedDoc`; jobs use `awaitMachinedDoc`, which waits for the evaluation and fails when the part itself cannot be evaluated. Commands edit the document as it is. A plan without chamfers is not touched and waits for nothing.
+- **A part that cannot be evaluated** fails generate and export of a plan with chamfers: where they lie is not known. The message names the operation: "the part cannot be made at Pocket 2 (pocket2), so where its edge breaks are cut is not known: …". A plan without chamfers does not ask.
 - **Already cut** chamfers stay: their cut is in the stock.
+- **In Run** (DF1166) the operation list, the counts, the scene and "Resume at" show the plan as it is cut (`useRunPlan` with `machinedPlan`; main sends the left-out chamfers with the plan's evaluation, `PartEvaluationView.notCut`).
+- **A run stopped before** the chamfer was left out (by an edit, or an app update) resumes at any other operation. What it finished stays proven: `cutKeys` are those of the stored plan, so a chamfer that goes changes no other operation's key. Stopped in the chamfer itself, the dialog names it and asks where to resume; `run.job.start { from }` is refused (`notCut`) with the finding. A start at a line is refused (`programChanged`), since the lines are others.
 - **A setup with nothing else** has no program; the export says why.
 - **Tests:** `plan/left-out.test.ts`, one end-to-end case per rule: the exported program is the one of the plan with the chamfer switched off.
+
+### Edges in the plan
+
+Status: **built** (2026-12-22, RE6). `machinedDoc` keeps the runs each chamfer and fillet breaks with the plan (`plan/edge-runs.ts`), and `planOperationInputs` gives them to its input (`edges`). They enter that operation's own hash, rounded to 0.001 mm, not the chain: other operations keep their toolpaths, and a new evaluation with the same edges changes nothing. The toolpath itself reads them from RE7 on. A run recorded before RE6 has no edges in a chamfer's key, so its chamfers are not proven cut: an operation that counts on one asks to start at the chamfer, as for any cut that is not proven.
 
 ## Edges on other faces (DF669)
 

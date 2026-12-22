@@ -40,7 +40,7 @@ export interface EdgeBreakResult {
   readonly missed?: number
   /** The length no V-bit of this angle reaches (mm); absent = none. */
   readonly steep?: number
-  /** The runs of a bevel made from them. */
+  /** The runs it breaks; absent = no bevel, or the part's edges could not be read. */
   readonly runs?: readonly PartEdge[]
 }
 
@@ -148,7 +148,8 @@ export function edgeBreakResult(
         : more
           ? 'more'
           : undefined
-  if (uncut === undefined && missed === 0 && off <= EQUAL) return { operation, bevel: 'loops' }
+  if (uncut === undefined && missed === 0 && off <= EQUAL)
+    return { operation, bevel: 'loops', runs: chosen.runs }
   return {
     operation,
     bevel: 'runs',

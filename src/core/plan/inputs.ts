@@ -68,6 +68,7 @@ import { setupZero } from './alignment'
 import type { Vec2 } from '../geometry/model'
 import { coneOf, type ChamferRecesses, type ResolvedStrategy } from './strategy'
 import type { TipRooms } from './tip-room'
+import { edgeRunsOf, runsKey, type EdgeRuns } from './edge-runs'
 import type { KeepOut } from '../toolpath/keep-out'
 import type { EarlierCuts } from '../toolpath/requests/waste'
 import { setupWorkholding } from './workholding/setup'
@@ -195,6 +196,12 @@ export interface PlanOperationInput {
    * (`planTipRooms`); one not listed has none. Absent = none (no tip offset).
    */
   readonly tipRooms?: TipRooms
+  /**
+   * RE6: a chamfer's or fillet's: the edges each of its design operations breaks, from the
+   * evaluation of the plan's part (`edgeRunsOf`). In its own hash, not the chain. Absent = the part
+   * was not evaluated. Doc: docs/modes/edge-chamfers.md#edges-in-the-plan
+   */
+  readonly edges?: EdgeRuns
   /**
    * The material earlier cuts of the plan left over the region of a facing, pocket or profile
    * (DF61, `planMaterialBands`): its toolpath skips the passes that lie wholly in air. Absent =
@@ -581,6 +588,7 @@ export function planOperationInputs(
   })
   // SM-13 (DF419): a facing's or pocket's served key adds what its trim reads from the truth
   const truth = truthKey(plan.dto.design.part)
+  const edgeRuns = edgeRunsOf(doc.plans[planId])
   let chain = ''
   let previous: string | undefined
   // SM-10c: per user plane, the deepest whole-plane facing so far in machining order
@@ -642,7 +650,18 @@ export function planOperationInputs(
     // DF709: a chamfer keeps off the walls that cuts not known to be made would have taken
     const chamfers = op.designOperationIds.some((id) => byId.get(id)?.kind === 'chamfer')
     const e = evaluateOperation(chamfers ? before : plan, op, undefined, undefined, undefined, port)
-    const served = (key: string, clamped: boolean) => {
+    const ownRuns =
+      !chamfers || edgeRuns === undefined
+        ? []
+        : e.ops.flatMap((o) => {
+            const runs = edgeRuns.get(o.id)
+            return runs === undefined ? [] : [[o.id, runs] as const]
+          })
+    const served = (before: string, clamped: boolean) => {
+      const key =
+        ownRuns.length === 0
+          ? before
+          : hashJson({ key: before, edges: ownRuns.map(([id, runs]) => [id, runsKey(runs)]) })
       const generationHash = absentKey === undefined ? key : hashJson({ key, absent: absentKey })
       const inputHash = trimmedKind(e.kind) ? hashJson({ generationHash, truth }) : generationHash
       // DF1157: outside the hash: it changes no cut, and no toolpath unless setups are trusted
@@ -776,6 +795,7 @@ export function planOperationInputs(
       ...(tabLifts.size === 0 ? {} : { tabLifts }),
       ...(chamfers && op.aid === undefined ? { recesses: planRecesses(before, port) } : {}),
       ...(chamfers && op.aid === undefined ? { tipRooms: planTipRooms(before, port) } : {}),
+      ...(ownRuns.length === 0 ? {} : { edges: new Map(ownRuns) }),
       ...(material === undefined ? {} : { material }),
       ...(materials.size === 0 ? {} : { materials }),
       ...(previousPlanOperationId === undefined ? {} : { previousPlanOperationId }),

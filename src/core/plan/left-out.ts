@@ -11,10 +11,15 @@
  */
 import type { Services } from '../commands/context'
 import { leftOutOfPlan, type EdgeBreakResult } from '../geometry/edge-break-bevels'
+import { surfaceParts } from '../geometry/surface-shape'
 import type { ProjectDoc } from '../project/document'
+import { AppError } from '../../shared/errors/app-error'
 import { Err, fail, Ok, type AsyncAppResult } from '../../shared/result'
 import type { PlanWarning } from './checks'
 import { cutTest } from './cut'
+import { keepEdgeRuns } from './edge-runs'
+import { planOpLabel } from './labels'
+import { roughedPlanOperation } from './passes/roughing'
 import type { PlanDTO, PlanOperationDTO, SetupDTO } from './plan.dto'
 
 type Evaluations = Pick<Services, 'evaluations'>
@@ -38,17 +43,26 @@ function breaksOf(
   return state.status === 'done' ? state.evaluation?.breaks : undefined
 }
 
-/** The plan's chamfers that are not cut. One already cut stays: its cut is in the stock. */
-function leftOut(plan: PlanDTO, breaks: readonly EdgeBreakResult[]): EdgeBreakResult[] {
-  const out = breaks.filter(leftOutOfPlan)
-  if (out.length === 0) return out
+/** The chamfers of an evaluated part that a plan does not cut, by their design operations. */
+export const notCutIn = (breaks: readonly EdgeBreakResult[]): string[] =>
+  breaks.filter(leftOutOfPlan).map((r) => r.operation)
+
+/** Those of `ids` that are not marked as cut: a cut one stays, its cut is in the stock. */
+function notMarked(plan: PlanDTO, ids: readonly string[]): string[] {
+  if (ids.length === 0) return []
   const isCut = cutTest(plan.design.part)
-  return out.filter(
-    (r) =>
+  return ids.filter(
+    (id) =>
       !plan.setups.some((s) =>
-        s.operations.some((o) => o.designOperationIds.includes(r.operation) && isCut(o)),
+        s.operations.some((o) => o.designOperationIds.includes(id) && isCut(o)),
       ),
   )
+}
+
+/** The plan's chamfers that are not cut. */
+function leftOut(plan: PlanDTO, breaks: readonly EdgeBreakResult[]): EdgeBreakResult[] {
+  const ids = new Set(notMarked(plan, notCutIn(breaks)))
+  return breaks.filter((r) => ids.has(r.operation))
 }
 
 /** `setup` without the design operations `ids`, and without the plan operations left empty. */
@@ -80,33 +94,42 @@ function setupWithout(setup: SetupDTO, ids: ReadonlySet<string>): SetupDTO {
 }
 
 /** The same document for the same plan and chamfers: what is read from it is kept by identity. */
-const memo = new WeakMap<ProjectDoc, Map<string, ProjectDoc>>()
+const memo = new WeakMap<ProjectDoc, WeakMap<PlanDTO, ProjectDoc>>()
 const plans = new WeakMap<PlanDTO, { key: string; plan: PlanDTO }>()
 
-function without(doc: ProjectDoc, plan: PlanDTO, out: readonly EdgeBreakResult[]): ProjectDoc {
-  if (out.length === 0) return doc
-  const ids = new Set(out.map((r) => r.operation))
-  const key = JSON.stringify([plan.id, ...[...ids].sort()])
-  let docs = memo.get(doc)
-  if (docs === undefined) memo.set(doc, (docs = new Map()))
-  const known = docs.get(key)
-  if (known !== undefined) return known
-  let made = plans.get(plan)
-  if (made?.key !== key) {
-    const { part } = plan.design
-    const operations = part.operations.filter((o) => !ids.has(o.id))
-    made = {
-      key,
-      plan: {
-        ...plan,
-        design: { ...plan.design, part: { ...part, operations } },
-        setups: plan.setups.map((s) => setupWithout(s, ids)),
-      },
-    }
-    plans.set(plan, made)
+/**
+ * `plan` without the chamfers `notCut` (`notCutIn` of its part's evaluation), except those marked
+ * as cut: what its programs cut. The plan itself when there are none.
+ */
+export function machinedPlan(plan: PlanDTO, notCut: readonly string[]): PlanDTO {
+  const ids = new Set(notMarked(plan, notCut))
+  if (ids.size === 0) return plan
+  const key = JSON.stringify([...ids].sort())
+  const known = plans.get(plan)
+  if (known?.key === key) return known.plan
+  const { part } = plan.design
+  const operations = part.operations.filter((o) => !ids.has(o.id))
+  const made: PlanDTO = {
+    ...plan,
+    design: { ...plan.design, part: { ...part, operations } },
+    setups: plan.setups.map((s) => setupWithout(s, ids)),
   }
-  const view = { ...doc, plans: { ...doc.plans, [plan.id]: made.plan } }
-  docs.set(key, view)
+  plans.set(plan, { key, plan: made })
+  return made
+}
+
+function machined(doc: ProjectDoc, plan: PlanDTO, breaks: readonly EdgeBreakResult[]): ProjectDoc {
+  const made = machinedPlan(plan, notCutIn(breaks))
+  // the runs go with the plan, whichever of the two is read
+  const runs = new Map(breaks.flatMap((r) => (r.runs === undefined ? [] : [[r.operation, r.runs]])))
+  keepEdgeRuns(plan, runs)
+  keepEdgeRuns(made, runs)
+  if (made === plan) return doc
+  let docs = memo.get(doc)
+  if (docs === undefined) memo.set(doc, (docs = new WeakMap()))
+  let view = docs.get(made)
+  if (view === undefined)
+    docs.set(made, (view = { ...doc, plans: { ...doc.plans, [plan.id]: made } }))
   return view
 }
 
@@ -116,9 +139,7 @@ function without(doc: ProjectDoc, plan: PlanDTO, out: readonly EdgeBreakResult[]
  */
 export function machinedDoc(doc: ProjectDoc, planId: string, services: Evaluations): ProjectDoc {
   const breaks = breaksOf(doc, planId, services)
-  return breaks === undefined
-    ? doc
-    : without(doc, planOf(doc, planId)!, leftOut(planOf(doc, planId)!, breaks))
+  return breaks === undefined ? doc : machined(doc, planOf(doc, planId)!, breaks)
 }
 
 /** Whether the plan's part has chamfers and is still being evaluated. */
@@ -133,6 +154,27 @@ export function awaitsEvaluation(
     evaluations?.planState !== undefined &&
     hasChamfers(plan) &&
     evaluations.planState(doc, planId).status === 'pending'
+  )
+}
+
+/** The failure of the plan's part, naming the operation it fails at. */
+function partFailed(plan: PlanDTO, error: AppError, where: string): AppError {
+  const { part } = plan.design
+  const id = error.frames.flatMap(({ data }) => {
+    const of = data?.['operation']
+    return typeof of === 'string' && part.operations.some((o) => o.id === of) ? [of] : []
+  })[0]
+  const op = part.operations.find((o) => o.id === id)
+  const at = op === undefined ? '' : ` at ${op.name} (${op.id})`
+  return new AppError(
+    error.code,
+    `the part cannot be made${at}, so where its edge breaks are cut is not known: ${error.message}`,
+    {
+      issues: error.issues,
+      cause: error,
+      where,
+      data: { planId: plan.id, ...(id === undefined ? {} : { operation: id }) },
+    },
   )
 }
 
@@ -158,7 +200,7 @@ export async function awaitMachinedDoc(
   const state = evaluations.planState(doc, planId)
   if (state.status === 'done') return Ok(machinedDoc(doc, planId, services))
   return state.error !== undefined
-    ? Err(state.error.withContext(where, { planId }))
+    ? Err(partFailed(plan, state.error, where))
     : fail('op.aborted', 'the part changed while it was evaluated', { where, data: { planId } })
 }
 
@@ -174,6 +216,26 @@ export function isLeftOut(
   const has = (d: ProjectDoc) =>
     d.plans[planId]!.setups.some((s) => s.operations.some((o) => o.id === id))
   return has(doc) && !has(view)
+}
+
+/**
+ * RE6: why a run cannot resume at `from` (a plan operation, its roughing or a pass): all its
+ * chamfers are left out. Undefined for any other id.
+ */
+export function leftOutAt(
+  doc: ProjectDoc,
+  planId: string,
+  from: string,
+  services: Evaluations,
+): string | undefined {
+  const plan = planOf(doc, planId)
+  const ofPass = plan?.setups.flatMap((s) => s.passes).find((p) => p.id === from)?.targets[0]?.op
+  const at = ofPass ?? roughedPlanOperation(from) ?? from
+  const op = plan?.setups.flatMap((s) => s.operations).find((o) => o.id === at)
+  if (plan === undefined || op === undefined || !isLeftOut(doc, planId, at, services))
+    return undefined
+  const why = leftOutFindings(doc, planId, services).find((w) => w.planOperationId === at)
+  return `${planOpLabel(plan.design.part, op)} is not cut any more${why === undefined ? '' : ` (${why.message})`}: resume at another operation`
 }
 
 /** The findings on the plan's chamfers: those not cut, and those cut only in part. */
@@ -208,6 +270,24 @@ export function leftOutFindings(
     )
   }
   const out = leftOut(plan, breaks)
+  const order = plan.setups.flatMap((s) => s.operations)
+  const isCut = cutTest(plan.design.part)
+  /** RE6: operations cut after the chamfer that make the face its edge lies on. */
+  const beforeWall = (r: EdgeBreakResult): PlanWarning[] => {
+    const at = order.findIndex((o) => o.designOperationIds.includes(r.operation))
+    if (at < 0 || isCut(order[at]!)) return []
+    const faces = new Set((r.runs ?? []).map((e) => surfaceParts(e.face).owner))
+    return order
+      .slice(at + 1)
+      .filter((o) => !isCut(o) && o.designOperationIds.some((id) => faces.has(id)))
+      .slice(0, 1)
+      .flatMap((later) => {
+        const name = planOpLabel(plan.design.part, later)
+        return finding(r, 'beforeWall', `${name} is cut later and lowers this edge`, {
+          later: name,
+        })
+      })
+  }
   return breaks.flatMap((r) => {
     const own = said.find(
       (w) =>
@@ -222,8 +302,11 @@ export function leftOutFindings(
       )
     // partly: the rest of it is cut
     const { sharp, of } = own?.params ?? {}
-    return own?.params['reason'] === 'partly'
-      ? finding(r, 'partly', own.message, { sharp: Number(sharp), of: Number(of) })
-      : []
+    return [
+      ...beforeWall(r),
+      ...(own?.params['reason'] === 'partly'
+        ? finding(r, 'partly', own.message, { sharp: Number(sharp), of: Number(of) })
+        : []),
+    ]
   })
 }

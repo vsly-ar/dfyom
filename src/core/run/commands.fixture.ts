@@ -20,9 +20,10 @@ import { loopbackSerialPorts, type LoopbackOptions } from './grbl/loopback.fixtu
 import { machineSettings } from './grbl/emulator/settings'
 import { Machine } from '../library/machine'
 import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
-import { evaluatePart } from '../geometry/evaluate'
+import { evaluatePart, type PartEvaluation } from '../geometry/evaluate'
 import { testKernel } from '../design/reference-compare.testing'
-import type { EvaluationService } from '../design/evaluation'
+import type { ProjectDoc } from '../project/document'
+import type { EvaluationService, PartEvaluationState } from '../design/evaluation'
 import { planGeometryInput } from '../plan/plan'
 
 // core stays environment-neutral (no node: imports, eslint): the built-in fs as gcode-file.test.ts
@@ -128,6 +129,8 @@ export async function setup(
     trustSetup?: () => boolean
     /** DF227 SM7: plans' parts evaluated in-process (the compare with the simulated stock). */
     evaluations?: boolean
+    /** RE6 (with `evaluations`): plans read them; false now = an app that leaves no chamfer out. */
+    evaluated?: () => boolean
   } = {},
 ) {
   const s: PlanSetup =
@@ -197,19 +200,34 @@ export async function setup(
   })
   clients.push(client)
   const kernel = opts.evaluations === true ? await testKernel() : undefined
+  const parts = new WeakMap<object, PartEvaluation>()
+  const planPart = (doc: ProjectDoc, planId: string): PartEvaluation => {
+    const { design } = doc.plans[planId]!
+    let part = parts.get(design)
+    if (part === undefined) {
+      const input = expectOk(planGeometryInput(doc, planId, region2d))
+      part = expectOk(
+        kernel!.withSolids((solids) => evaluatePart(input, solids, undefined, region2d)),
+      )
+      parts.set(design, part)
+    }
+    return part
+  }
+  const planState = (doc: ProjectDoc, planId: string): PartEvaluationState => {
+    const evaluation = planPart(doc, planId)
+    // an app of before RE4 knew nothing of the chamfers' edges
+    const known = opts.evaluated?.() === true ? evaluation : { ...evaluation, breaks: [] }
+    return { status: 'done', inputHash: 'test', evaluation: known }
+  }
   const evaluations: EvaluationService | undefined =
     kernel === undefined
       ? undefined
       : {
           state: () => ({ status: 'pending' }),
           evaluate: async () => fail('internal.unexpected', 'parts are not evaluated here'),
-          evaluatePlan: async (planId) => {
-            const input = expectOk(planGeometryInput(d.doc, planId, region2d))
-            const ev = kernel.withSolids((solids) =>
-              evaluatePart(input, solids, undefined, region2d),
-            )
-            return Ok({ status: 'done', inputHash: 'test', evaluation: expectOk(ev) })
-          },
+          evaluatePlan: async (planId) =>
+            Ok({ status: 'done', inputHash: 'test', evaluation: planPart(d.doc, planId) }),
+          ...(opts.evaluated === undefined ? {} : { planState }),
         }
   const d = createDispatcher({
     registry: expectOk(createAppRegistry()),

@@ -144,7 +144,7 @@ Two questions, two sources; today one list answers both.
 | -------------------------------------------- | ----------------------------------------------------------------------- | -------- |
 | `plan.chamferPartly`                         | "12 of 236 mm stay sharp", with the reason: wall, slope, shank          | Warning  |
 | `plan.chamferNone`                           | "No edge in reach" (the operation has no toolpath; the others generate) | Warning  |
-| `plan.chamferBeforeWall`                     | "Pocket 2 is cut later"                                                 | Warning  |
+| `plan.edgeBreak`, `beforeWall`               | "Pocket 2 is cut later"                                                 | Warning  |
 | `dfm.edgeBreakStale`, `dfm.edgeBreakCutAway` | As above                                                                | Warning  |
 
 ## Plan and toolpaths
@@ -196,7 +196,7 @@ One more is in [proposal-part-at-step.md](proposal-part-at-step.md#question-for-
 
 ## Slices
 
-In order. Each is about one agent's day and updates its docs and help article. RE5 needs [PS2](proposal-part-at-step.md#slices).
+In order. Each is about one agent's day and updates its docs and help article. RE5 needs [PS2](proposal-part-at-step.md#slices) and comes after RE8 (2026-12-22).
 
 | Slice       | What                                                                                                                                                            | Tests                                                                                                                                                                      |
 | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -205,8 +205,8 @@ In order. Each is about one agent's day and updates its docs and help article. R
 | RE3         | **Done 2026-12-22.** Targets resolve to runs: `at`, On, stale, cut away, copies ([geometry.md](../architecture/geometry.md#which-edges-an-edge-break-takes))    | A table test of every row of [§ Storing an edge](#storing-an-edge); saved parts still load; commands need no evaluation                                                    |
 | RE4         | **Done 2026-12-22.** Bevel solids on runs, g on slopes ([geometry.md](../architecture/geometry.md#bevels-on-the-real-edges))                                    | Diagnosis cases as tests: later cut, cut from a side face, round mouth, On; volume on 10°, 20°, 30° slopes against the formula                                             |
 | RE5         | The picker draws and picks runs                                                                                                                                 | Renderer: click, Alt-click, dimmed reasons; hidden e2e: an exit edge and a slope edge picked; axe                                                                          |
-| RE6         | Runs in the plan: generation waits, input hash, order, `chamferBeforeWall`, marks                                                                               | An unrelated edit keeps the toolpath; a moved edge outdates it; a marked chamfer stays cut                                                                                 |
-| RE7         | Tip floor, stretches, tool choice, findings; a chamfer stops nothing else                                                                                       | Outline over a step: both levels cut, only the step sharp; waste beside a profile is no wall; the sweep of `chamfer-walls-sweep.test.ts`: no accepted path enters the part |
+| RE6         | **Done 2026-12-22.** Runs in the plan: generation waits, input hash, `beforeWall`, marks stay ([edge-chamfers.md](../modes/edge-chamfers.md#edges-in-the-plan)) | An unrelated edit keeps the toolpath; a moved edge outdates it; a marked chamfer stays cut                                                                                 |
+| RE7         | Tip floor, stretches, tool choice, findings; a new mark keeps its runs (C4)                                                                                     | Outline over a step: both levels cut, only the step sharp; waste beside a profile is no wall; the sweep of `chamfer-walls-sweep.test.ts`: no accepted path enters the part |
 | RE8         | The slope path with tip offset and roughing (DF725); the plan's stock and shank check; remove the replaced code                                                 | Swept heightmap at 5°–40°: at most 0.02 mm too deep, leftover only at the ends; export's material check clean; goldens change only for sloped edges                        |
 | RE9 (later) | Ball end mill for steep edges and slope-to-face edges                                                                                                           | With REQ2                                                                                                                                                                  |
 

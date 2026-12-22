@@ -64,6 +64,7 @@ describe('a bevel on the real edge (RE4)', () => {
     expect(result(evaluate(await part(rim, chamfer('pocket1'))))).toEqual({
       operation: 'edgeBreak1_edge1',
       bevel: 'loops',
+      runs: 4,
     })
   })
 
@@ -156,7 +157,7 @@ describe('a bevel on the real edge (RE4)', () => {
     expect(bevelZ(all)).toEqual([-6.9, -0.4])
     const [kind, args] = chamfer('profile1')
     const on = evaluate(await part(...before, [kind, { ...args, levelFrom: 'facing1.floor' }]))
-    expect(result(on)).toEqual({ operation: 'edgeBreak1_edge1', bevel: 'loops' })
+    expect(result(on)).toEqual({ operation: 'edgeBreak1_edge1', bevel: 'loops', runs: 3 })
     expect(bevelZ(on)).toEqual([-0.9, -0.4])
   })
 
@@ -172,7 +173,7 @@ describe('a bevel on the real edge (RE4)', () => {
     const [, args] = chamfer('profile1')
     await add('edgeBreak.add', { ...args, levelFrom: 'stock.top' })
     const e = evaluate(inputOf(s))
-    expect(result(e)).toEqual({ operation: 'edgeBreak1_edge1', bevel: 'loops' })
+    expect(result(e)).toEqual({ operation: 'edgeBreak1_edge1', bevel: 'loops', runs: 3 })
     expect(e.warnings.map((w) => w.code)).not.toContain('dfm.edgeBreakNotCut')
   })
 
@@ -188,7 +189,7 @@ describe('a bevel on the real edge (RE4)', () => {
       const input = await part(hole, cut, chamfer('drill1'))
       const e = evaluate(input)
       expect(bevelZ(e, 'edgeBreak1_edge1.cone')).toEqual([z - 0.5, z])
-      expect(result(e)).toEqual({ operation: 'edgeBreak1_edge1', bevel: 'loops' })
+      expect(result(e)).toEqual({ operation: 'edgeBreak1_edge1', bevel: 'loops', runs: 1 })
     }
   })
 

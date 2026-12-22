@@ -1,121 +1,18 @@
 // RE4: a chamfer the part does not have, or whose toolpath cannot follow it yet, never blocks a
 // plan: from the design to the exported program it has no toolpath, no tool error and no line, only
-// its finding; everything else is generated and exported as in a plan without it.
+// its finding; everything else is generated and exported as in a plan without it. RE6: the edges a
+// chamfer breaks in the plan's input, its order and its mark.
 // Spec: docs/modes/edge-chamfers.md#chamfers-a-plan-does-not-cut
 import { describe, expect, it } from 'vitest'
-import { Ok } from '../../shared/result'
+import { AppError } from '../../shared/errors/app-error'
 import { expectErrCode, expectOk } from '../../shared/testing/result'
-import { createDispatcher } from '../commands/dispatcher'
-import { createInProcessWorkers } from '../commands/jobs'
-import { createAppRegistry } from '../commands/registry'
-import { fakeClock, fakeIds, uiSource } from '../commands/testing'
-import { testStock } from '../design/design.fixture'
 import { chamfer, pocket, rect, region2d } from '../design/edge-break.fixture'
-import { createEvaluationScheduler } from '../design/evaluation'
-import { loadManifold } from '../geometry/manifold'
-import { deg, len, libraryInput } from '../library/library.fixture'
-import type { ExportFiles } from '../post/plan-export'
-import { createToolpathCache } from '../toolpath/cache'
-import type { PlanWarning } from './checks'
-import { flat6, planSetup } from './plan.fixture'
+import type { EvaluationService } from '../design/evaluation'
+import type { EdgeBreakResult } from '../geometry/edge-break-bevels'
+import { planOperationInputs } from './inputs'
+import { awaitMachinedDoc, machinedDoc, machinedPlan } from './left-out'
+import { CHAMFER, on, planOf, rim, slope, step, ui, type Features } from './left-out.fixture'
 
-const ui = uiSource()
-const CHAMFER = 'edgeBreak1_edge1'
-type Outcome = { planOperationId: string; status: string }
-type Features = [string, object][]
-
-const rim = pocket(5, rect(50, 30, 40, 20, 3))
-const step: Features = [
-  ['facing', { depth: '0.4' }],
-  pocket(6, rect(15, 30, 30, 80, 3), { on: 'facing1.floor' }),
-  ['profile', { side: 'outside', slotWidth: '6.3', shape: rect(50, 30, 80, 40) }],
-]
-const on = (levelFrom: string, [kind, args]: [string, object]): [string, object] => [
-  kind,
-  { ...args, levelFrom },
-]
-const slope = (angle: number): Features => [
-  ['plane.set', { hinge: 'uMin', angle: `${angle}°` }],
-  ['pocket', { depth: '0', slope: 'plane1', shape: rect(8, 30, 16.2, 70, 3) }],
-  ['pocket', { depth: '17', shape: rect(8, 30, 10, 20, 3) }],
-]
-
-/** A plan of a part made of `features`, in an app with (or without) the part's evaluation. */
-async function planOf(features: Features, { evaluated = true, mill = true } = {}) {
-  const s = await planSetup({ part: false, stock: testStock('20'), services: { region2d } })
-  if (mill)
-    await s.run('library.tool.add', {
-      values: libraryInput({
-        ...flat6(),
-        name: 'Chamfer 12',
-        type: 'chamferMill',
-        diameter: len('12'),
-        angle: deg('90'),
-        fluteLength: len('8'),
-      }),
-    })
-  for (const [kind, args] of features)
-    await s.run(kind.includes('.') ? `design.${kind}` : `design.${kind}.add`, {
-      partId: s.partId,
-      ...args,
-    })
-  await s.run('project.apply', {})
-  const planId = await s.create({ machineLibraryItemId: s.machineId })
-  const workers = createInProcessWorkers({ region2d: () => Ok(region2d), solids: loadManifold })
-  const evaluations = createEvaluationScheduler({ workers, clock: fakeClock(0), region2d })
-  const written: string[] = []
-  const files: ExportFiles = {
-    write(target, text) {
-      written.push(text)
-      return Promise.resolve(Ok({ filePath: target }))
-    },
-  }
-  const d = createDispatcher({
-    registry: expectOk(createAppRegistry()),
-    doc: s.d.doc,
-    revision: s.d.revision,
-    ids: fakeIds(),
-    services: {
-      workers,
-      region2d,
-      library: s.library,
-      toolpaths: createToolpathCache(),
-      exportFiles: files,
-      ...(evaluated ? { evaluations } : {}),
-    },
-  })
-  evaluations.attach(d)
-  const query = (name: string, args: object = {}) =>
-    expectOk(d.query(name, { planId, ...args }, ui)).value
-  const run = async (name: string, args: object = {}) =>
-    expectOk(await d.dispatch(name, { planId, ...args }, ui)).value
-  return {
-    d,
-    planId,
-    query,
-    run,
-    /** The plan operation that has the chamfer. */
-    op: () =>
-      d.doc.plans[planId]!.setups.flatMap((x) => x.operations).find((o) =>
-        o.designOperationIds.includes(CHAMFER),
-      )!,
-    evaluate: async () =>
-      expectOk(await evaluations.evaluatePlan(planId, new AbortController().signal)),
-    /** The operations' outcomes. */
-    async generate() {
-      const { jobId } = (await run('plan.toolpath.generate')) as { jobId: string }
-      const done = await d.job(jobId).unwrap().result
-      return (expectOk(done) as { operations: Outcome[] }).operations
-    },
-    async export() {
-      const setups = d.doc.plans[planId]!.setups
-      for (const x of setups)
-        await run('plan.export', { setupId: x.id, target: `/out/${written.length}.nc` })
-      return written.splice(0)
-    },
-    findings: () => (query('plan.warning.list') as { warnings: PlanWarning[] }).warnings,
-  }
-}
 /** Without the lines that name the time of the export. */
 const moves = (texts: string[]) => texts.map((t) => t.replace(/\(.*\)/g, ''))
 
@@ -284,9 +181,120 @@ describe('a chamfer that is not cut (RE4)', () => {
         expect(Math.abs(at(x, d) - (-x * t - (0.5 - d) * g))).toBeLessThan(0.02)
   })
 
+  it('a part that cannot be made is a clear failure, and only where there are chamfers', async () => {
+    const broken = new AppError('geometry.evaluation', 'the solid is empty', {
+      where: 'evaluatePart',
+      data: { operation: 'pocket2' },
+    })
+    const evaluations = {
+      planState: () => ({ status: 'failed' as const, error: broken }),
+    } as unknown as EvaluationService
+    const features: Features = [rim, pocket(3, rect(92, 52, 10, 10, 3))]
+    const [bevelled, plain] = [
+      await planOf([...features, chamfer('pocket1')]),
+      await planOf(features),
+    ]
+    const read = (p: typeof plain) =>
+      awaitMachinedDoc(p.d.doc, p.planId, { evaluations }, new AbortController().signal)
+    const failure = expectErrCode(await read(bevelled), 'geometry.evaluation')
+    expect(failure.message).toMatch(/cannot be made at Pocket 2 \(pocket2\).*the solid is empty/)
+    expect(expectOk(await read(plain))).toBe(plain.d.doc)
+  })
+
   it('a chamfer whose edge is there is cut as before, evaluated or not', async () => {
     const features: Features = [rim, chamfer('pocket1')]
     const program = await (await planOf(features)).export()
     expect(program).toEqual(await (await planOf(features, { evaluated: false })).export())
+  })
+})
+
+describe('the edges in the plan (RE6)', () => {
+  const inputs = (p: Awaited<ReturnType<typeof planOf>>) => {
+    const { evaluations } = p
+    const doc = machinedDoc(p.d.doc, p.planId, { evaluations })
+    return new Map(
+      expectOk(planOperationInputs(doc, p.planId, undefined, region2d)).map((i) => [
+        i.planOperationId,
+        i,
+      ]),
+    )
+  }
+
+  it('the edges a chamfer breaks are its input; moved, they outdate it and nothing else', async () => {
+    const p = await planOf([rim, chamfer('pocket1')])
+    const { evaluation } = await p.evaluate()
+    const before = inputs(p)
+    const own = p.op().id
+    expect(before.get(own)?.edges?.get(CHAMFER)).toHaveLength(8)
+    const other = [...before.keys()].find((id) => id !== own)!
+    expect(before.get(other)?.edges).toBeUndefined()
+
+    const [result] = evaluation!.breaks
+    const read = (breaks: readonly EdgeBreakResult[]) => {
+      // a plan object of its own, as after any edit of the plan
+      const doc = p.d.doc
+      const plans = { ...doc.plans, [p.planId]: { ...doc.plans[p.planId]! } }
+      const planState = () => ({ status: 'done' as const, evaluation: { ...evaluation!, breaks } })
+      const evaluations = { planState } as unknown as EvaluationService
+      const view = machinedDoc({ ...doc, plans }, p.planId, { evaluations })
+      const all = expectOk(planOperationInputs(view, p.planId, undefined, region2d))
+      return (id: string) => all.find((i) => i.planOperationId === id)!.inputHash
+    }
+    const moved = (dz: number) =>
+      result!.runs!.map((r) => ({
+        ...r,
+        points: r.points.map(([u, v, z]) => [u, v, z + dz] as const),
+      }))
+    // evaluated again, the same edges to a rounding: the toolpath stays
+    expect(read([{ ...result!, runs: moved(1e-6) }])(own)).toBe(before.get(own)!.inputHash)
+    const lower = read([{ ...result!, runs: moved(-0.1) }])
+    expect(lower(own)).not.toBe(before.get(own)!.inputHash)
+    expect(lower(other)).toBe(before.get(other)!.inputHash)
+  })
+
+  it('a chamfer before the pocket that lowers its edge has a warning', async () => {
+    const p = await planOf([
+      rim,
+      pocket(3, rect(50, 50, 80, 30, 3)),
+      chamfer('pocket1', { sides: [0] }),
+    ])
+    await p.evaluate()
+    const rules = () =>
+      p.findings().flatMap((w) => (w.code === 'plan.edgeBreak' ? [[w.rule, w.severity]] : []))
+    expect(rules()).toEqual([])
+    const own = p.op().id
+    await p.run('plan.operation.move', { planOperationId: own, toIndex: 1 })
+    expect(p.d.doc.plans[p.planId]!.setups[0]!.operations.map((o) => o.id)[1]).toBe(own)
+    expect(rules()).toEqual([])
+    const q = await planOf([
+      rim,
+      pocket(3, rect(50, 35, 80, 50, 3)),
+      ['pocket.update', { operationId: 'pocket1', depth: '8' }],
+      chamfer('pocket1'),
+    ])
+    await q.evaluate()
+    await q.run('plan.operation.move', { planOperationId: q.op().id, toIndex: 1 })
+    const found = q.findings().filter((w) => w.rule === 'beforeWall')
+    expect(found).toMatchObject([
+      { severity: 'warning', planOperationId: q.op().id, params: { later: 'Pocket 2' } },
+    ])
+  })
+
+  it('a chamfer marked as cut stays when its edge is cut away afterwards', async () => {
+    const p = await planOf([rim, chamfer('pocket1')])
+    const own = p.op().id
+    const { partId } = p
+    const design = async (name: string, args: object) =>
+      expectOk(await p.d.dispatch(name, args, ui))
+    await design('design.part.update', { partId, alreadyCut: ['edgeBreak1'], cutByRun: p.planId })
+    await design('design.pocket.add', { partId, ...pocket(5, rect(50, 30, 60, 40, 3))[1] })
+    await design('project.apply', {})
+    const { evaluation } = await p.evaluate()
+    expect(evaluation!.breaks).toHaveLength(1)
+    const shown = machinedPlan(p.d.doc.plans[p.planId]!, [CHAMFER])
+    expect(shown).toBe(p.d.doc.plans[p.planId])
+    expect(p.op().id).toBe(own)
+    const operations = await p.generate()
+    expect(operations.map((o) => o.planOperationId)).toContain(own)
   })
 })

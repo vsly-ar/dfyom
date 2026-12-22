@@ -382,6 +382,11 @@ export interface PartEvaluationView {
   readonly inputHash?: string
   /** `done` only. */
   readonly mesh?: EvaluationMesh
+  /**
+   * `done` plans only: the chamfers and fillets (design operations) the plan does not cut
+   * (docs/modes/edge-chamfers.md#chamfers-a-plan-does-not-cut).
+   */
+  readonly notCut?: readonly string[]
   /** `failed` only. */
   readonly error?: AppErrorData
 }

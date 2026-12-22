@@ -15,6 +15,7 @@ import { runMessages, runTip } from '../../messages/run'
 import { Button, Icon, Info, StatusChip } from '../../ui'
 import { AlignmentStep, pointerAt, stepOf } from './AlignmentStep'
 import { activeJob, runGates, shortReason } from './machine-state'
+import { useRunPlan } from './run-plan'
 import { firstRunSetup, planRunInfo, setupPlacement } from './plan-info'
 import { useRun, useRunStore } from './run-store'
 import { SetupPicture } from './SetupChangeDialog'
@@ -49,7 +50,7 @@ export function AlignmentPanel({ doc }: { doc: ProjectDoc }): React.JSX.Element 
       window.clearTimeout(f)
     }
   }, [alignFocus])
-  const plan = planId === undefined ? undefined : doc.plans[planId]
+  const plan = useRunPlan(planId === undefined ? undefined : doc.plans[planId])
   if (plan === undefined || activeJob(status) !== undefined) return null
   const setupId =
     setupChange ?? (plan.setups.some((s) => s.id === chosen) ? chosen : firstRunSetup(plan)?.id)

@@ -1,0 +1,117 @@
+// Plans of parts with chamfers in an app that evaluates them (RE4, RE6): left-out.test.ts and Run's
+// list (resume-points.test.ts).
+import { Ok } from '../../shared/result'
+import { expectOk } from '../../shared/testing/result'
+import { createDispatcher } from '../commands/dispatcher'
+import { createInProcessWorkers } from '../commands/jobs'
+import { createAppRegistry } from '../commands/registry'
+import { fakeClock, fakeIds, uiSource } from '../commands/testing'
+import { testStock } from '../design/design.fixture'
+import { pocket, rect, region2d } from '../design/edge-break.fixture'
+import { createEvaluationScheduler } from '../design/evaluation'
+import { loadManifold } from '../geometry/manifold'
+import { deg, len, libraryInput } from '../library/library.fixture'
+import type { ExportFiles } from '../post/plan-export'
+import { createToolpathCache } from '../toolpath/cache'
+import type { PlanWarning } from './checks'
+import { flat6, planSetup } from './plan.fixture'
+
+export const ui = uiSource()
+export const CHAMFER = 'edgeBreak1_edge1'
+type Outcome = { planOperationId: string; status: string }
+export type Features = [string, object][]
+
+export const rim = pocket(5, rect(50, 30, 40, 20, 3))
+export const step: Features = [
+  ['facing', { depth: '0.4' }],
+  pocket(6, rect(15, 30, 30, 80, 3), { on: 'facing1.floor' }),
+  ['profile', { side: 'outside', slotWidth: '6.3', shape: rect(50, 30, 80, 40) }],
+]
+export const on = (levelFrom: string, [kind, args]: [string, object]): [string, object] => [
+  kind,
+  { ...args, levelFrom },
+]
+export const slope = (angle: number): Features => [
+  ['plane.set', { hinge: 'uMin', angle: `${angle}°` }],
+  ['pocket', { depth: '0', slope: 'plane1', shape: rect(8, 30, 16.2, 70, 3) }],
+  ['pocket', { depth: '17', shape: rect(8, 30, 10, 20, 3) }],
+]
+
+/** A plan of a part made of `features`, in an app with (or without) the part's evaluation. */
+export async function planOf(features: Features, { evaluated = true, mill = true } = {}) {
+  const s = await planSetup({ part: false, stock: testStock('20'), services: { region2d } })
+  if (mill)
+    await s.run('library.tool.add', {
+      values: libraryInput({
+        ...flat6(),
+        name: 'Chamfer 12',
+        type: 'chamferMill',
+        diameter: len('12'),
+        angle: deg('90'),
+        fluteLength: len('8'),
+      }),
+    })
+  for (const [kind, args] of features)
+    await s.run(kind.includes('.') ? `design.${kind}` : `design.${kind}.add`, {
+      partId: s.partId,
+      ...args,
+    })
+  await s.run('project.apply', {})
+  const planId = await s.create({ machineLibraryItemId: s.machineId })
+  const workers = createInProcessWorkers({ region2d: () => Ok(region2d), solids: loadManifold })
+  const evaluations = createEvaluationScheduler({ workers, clock: fakeClock(0), region2d })
+  const written: string[] = []
+  const files: ExportFiles = {
+    write(target, text) {
+      written.push(text)
+      return Promise.resolve(Ok({ filePath: target }))
+    },
+  }
+  const d = createDispatcher({
+    registry: expectOk(createAppRegistry()),
+    doc: s.d.doc,
+    revision: s.d.revision,
+    ids: fakeIds(),
+    services: {
+      workers,
+      region2d,
+      library: s.library,
+      toolpaths: createToolpathCache(),
+      exportFiles: files,
+      ...(evaluated ? { evaluations } : {}),
+    },
+  })
+  evaluations.attach(d)
+  const query = (name: string, args: object = {}) =>
+    expectOk(d.query(name, { planId, ...args }, ui)).value
+  const run = async (name: string, args: object = {}) =>
+    expectOk(await d.dispatch(name, { planId, ...args }, ui)).value
+  return {
+    d,
+    planId,
+    partId: s.partId,
+    evaluations,
+    query,
+    run,
+    /** The plan operation that has the chamfer. */
+    op: () =>
+      d.doc.plans[planId]!.setups.flatMap((x) => x.operations).find((o) =>
+        o.designOperationIds.includes(CHAMFER),
+      )!,
+    evaluate: async () =>
+      expectOk(await evaluations.evaluatePlan(planId, new AbortController().signal)),
+    /** The operations' outcomes. */
+    async generate() {
+      const { jobId } = (await run('plan.toolpath.generate')) as { jobId: string }
+      const done = await d.job(jobId).unwrap().result
+      return (expectOk(done) as { operations: Outcome[] }).operations
+    },
+    async export() {
+      const setups = d.doc.plans[planId]!.setups
+      for (const x of setups)
+        await run('plan.export', { setupId: x.id, target: `/out/${written.length}.nc` })
+      return written.splice(0)
+    },
+    findings: () => (query('plan.warning.list') as { warnings: PlanWarning[] }).warnings,
+  }
+}

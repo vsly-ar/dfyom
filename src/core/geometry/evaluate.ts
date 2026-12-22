@@ -568,7 +568,7 @@ function composeOnce(
       }
       changed = true
       const at = ops.indexOf(tool.op)
-      if (result.runs === undefined) {
+      if (result.bevel !== 'runs' || result.runs === undefined) {
         ops.splice(at, 1)
         continue
       }
