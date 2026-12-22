@@ -225,9 +225,10 @@ describe('JogPad', () => {
     const src = readFileSync(css, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
     const narrow = /@container \(max-width: 403\.98px\) \{([\s\S]*?\n)\}/.exec(src)?.[1]
     expect(narrow).toBeDefined()
-    // DF383: the presets are the track and the field sits under it, apart by the hit areas' reach
+    // DF383: the presets are the track and the tool's steps and the field sit under it, apart by both
+    // rows' hit areas
     expect(narrow).toMatch(
-      /\.grid,\s*\.grid\[data-more\] \{[^}]*display: grid;\s*grid-template-columns: auto 1fr;\s*gap: var\(--hit-pad\) var\(--space-2\);[^}]*overflow: visible;\s*mask-image: none;/,
+      /\.grid,\s*\.grid\[data-more\] \{[^}]*display: grid;\s*grid-template-columns: auto 1fr;\s*gap: calc\(2 \* var\(--hit-pad\)\) var\(--space-2\);[^}]*overflow: visible;\s*mask-image: none;/,
     )
     expect(narrow).toMatch(/\.grid \.ladder,\s*\.grid \.toolSteps \{\s*display: flex;/)
   })
