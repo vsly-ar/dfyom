@@ -144,6 +144,7 @@ export const ToolpathSchema = exactSchema<Toolpath>()(
         .readonly()
         .exactOptional(),
       trimmed: AirTrimSchema.exactOptional(),
+      adaptiveUnused: z.literal(true).exactOptional(),
       slopeLayers: z.number().exactOptional(),
     })
     .describe('Toolpath of one plan operation: float64 mm in the setup WCS, feeds in mm/min'),
@@ -185,6 +186,7 @@ export const ToolpathSpotSchema = exactSchema<Toolpath>()(
       .readonly()
       .exactOptional(),
     trimmed: AirTrimSchema.exactOptional(),
+    adaptiveUnused: z.literal(true).exactOptional(),
     slopeLayers: z.number().exactOptional(),
   }),
 )
@@ -403,6 +405,8 @@ export const RegionPocketInputSchema = exactSchema<
       // DF1152: that where the side passes did not cut the level whole
       finishKeepRest: RegionSchema.optional(),
       // DF995: the earlier cut between the pieces of a partly cleared pocket's rest
+      // DF1161: what earlier operations cleared of an adaptive pocket
+      partly: z.strictObject({ claim: RegionSchema, floorDepth: z.number() }).optional(),
       across: z.strictObject({ claim: RegionSchema, cleared: RegionSchema.optional() }).optional(),
       // SE-e: the earlier cut beside a partly cleared pocket's rest (its leaves entered from it)
       beside: z.strictObject({ claim: RegionSchema, cleared: RegionSchema.optional() }).optional(),

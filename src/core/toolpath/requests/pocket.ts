@@ -22,6 +22,7 @@ import { truthSeedFlag } from '../../plan/flags'
 import type { DerivedPass, PassOfType } from '../../plan/passes/model'
 import { cutTop, levels } from '../common'
 import { keepOutRegion } from '../keep-out'
+import { ADAPTIVE_NARROW } from '../region-adaptive'
 import type { RegionPocketInput, SideClearing } from '../region-pocket'
 import type { GeneratorRequest } from '../request'
 import { floorCutting, milling, single, type RequestContext } from './context'
@@ -61,6 +62,26 @@ function splitSaves(
 /** DF995: whether a tool's centre region in `region` has more than one piece (at any `inset`). */
 const inPieces = (port: Region2dPort, region: Region, insets: readonly number[]): boolean =>
   insets.some((d) => port.offset(region, d).mapOr(false, (r) => r.pieces.length > 1))
+
+/** DF1161: whether every piece of a tool's centre region has room for adaptive clearing. */
+export const roomForAdaptive = (
+  port: Region2dPort,
+  region: Region,
+  R: number,
+  allowance: number,
+): boolean =>
+  port
+    .offset(region, R + allowance)
+    .mapOr(
+      false,
+      (r) =>
+        r.pieces.length > 0 &&
+        r.pieces.every((p) =>
+          port
+            .offset({ pieces: [p] }, ADAPTIVE_NARROW * R)
+            .mapOr(false, (held) => held.pieces.length > 0),
+        ),
+    )
 
 export function pocketRequest(
   ctx: RequestContext,
@@ -276,6 +297,34 @@ function pocketOf(
           }
           return reg.map((region): GeneratorRequest => {
             const whole = { ...lifted, region, ...rest }
+            // DF1161: a closed pocket earlier operations cut part of, adaptive: whole, its levels
+            // seeded with what the truth holds cleared (no split: the seed knows more than it)
+            if (
+              adaptive &&
+              !open &&
+              partial !== undefined &&
+              partial.asCut !== true &&
+              rest.restAfter === undefined &&
+              slots === undefined &&
+              truthSeedFlag.adaptive &&
+              roomForAdaptive(region2d, region, R, w.finishAllowance)
+            )
+              return {
+                kind: 'regionPocket',
+                ...turned,
+                inputs: [
+                  {
+                    ...base,
+                    ...material,
+                    cutting: c,
+                    operation: {
+                      ...whole,
+                      partly: { claim: partial.region, floorDepth: whole.onZ - partial.level },
+                    },
+                    strategy: closed,
+                  },
+                ],
+              }
             // partly cleared (DF61 follow-up): the uncovered part down to the cleared level,
             // then the whole region from there; no split when it could skip material. DF246: a
             // recut pocket whose added material lies within the walls' allowance has nothing for

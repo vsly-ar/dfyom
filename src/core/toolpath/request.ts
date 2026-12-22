@@ -409,8 +409,13 @@ function generateGroup(
   )
   if (first === undefined)
     return fail('internal.unexpected', 'a clone group without parts', { where: 'generateRequest' })
+  // DF1161: a clone cut by rings throughout is said, whichever it is
+  const rings = made.find((m) => m.tp.adaptiveUnused === true)?.tp
   return Ok({
     ...first,
+    ...(rings?.adaptiveFallbacks === undefined
+      ? {}
+      : { adaptiveFallbacks: rings.adaptiveFallbacks, adaptiveUnused: true as const }),
     passes,
     stats: toolpathStats(
       passes,

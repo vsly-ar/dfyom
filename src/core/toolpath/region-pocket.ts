@@ -139,6 +139,14 @@ export interface RegionPocketOperation {
    */
   readonly seed?: AdaptiveSeed | undefined
   /**
+   * DF1161: an adaptive pocket that earlier operations cut part of: `claim` is cleared down to
+   * `floorDepth` below `onZ` (the bands' partial cover). The whole region is cleared from the
+   * `seed` the truth gives (the claim counts where it confirms it); without a seed, adaptively as
+   * if nothing were gone.
+   * Doc: docs/plans/proposal-adaptive-clearing.md#partly-cleared-pockets-df1161
+   */
+  readonly partly?: { readonly claim: Region; readonly floorDepth: number } | undefined
+  /**
    * Stock and part PF7: an adaptive pocket opened into the waste at its part frame (PF3): the
    * frame and the stock face (face frame); DF931: open at the stock's edge, the frame is the
    * stock face (every pad in the air). Each piece is entered from outside the stock or from
@@ -275,7 +283,7 @@ export function regionPocketLevels(input: RegionPocketInput): number[] {
 export function seededAdaptive(input: RegionPocketInput): boolean {
   return (
     input.strategy.clearing === 'adaptive' &&
-    input.operation.restAfter !== undefined &&
+    (input.operation.restAfter !== undefined || input.operation.partly !== undefined) &&
     input.operation.seed !== undefined
   )
 }
@@ -661,6 +669,11 @@ function cutRegionPocket(
       }
       seededPlans.push(plans)
     }
+    // DF1161: an unseeded try before the rings: it falls back per piece (DF1070)
+    if (fallbacks.length > 0 && op.partly !== undefined) {
+      const { seed: _seed, partly: _partly, ...plain } = op
+      return generateRegionPocket({ ...input, operation: plain }, port, steps)
+    }
     // a piece that keeps offset rings at some level: the whole pass is the offset rest (P3)
     if (fallbacks.length > 0) {
       const { seed: _seed, ...plain } = op
@@ -674,7 +687,11 @@ function cutRegionPocket(
         port,
         steps,
       )
-      return off.map((tp) => ({ ...tp, adaptiveFallbacks: fallbacks }))
+      return off.map((tp) => ({
+        ...tp,
+        adaptiveFallbacks: fallbacks,
+        adaptiveUnused: true as const,
+      }))
     }
   } else if (
     st.clearing === 'adaptive' &&
@@ -775,7 +792,11 @@ function cutRegionPocket(
         port,
         steps,
       )
-      return off.map((tp) => ({ ...tp, adaptiveFallbacks: fallbacks }))
+      return off.map((tp) => ({
+        ...tp,
+        adaptiveFallbacks: fallbacks,
+        adaptiveUnused: true as const,
+      }))
     }
   } else if (st.clearing === 'adaptive' && op.restAfter === undefined) {
     const got = adaptivePlans(port, tree, {
@@ -828,7 +849,9 @@ function cutRegionPocket(
       if (adaptive.size === 0) {
         const off = generateRegionPocket(plain, port, steps)
         return off.map((tp) =>
-          fallbacks.length > 0 ? { ...tp, adaptiveFallbacks: fallbacks } : tp,
+          fallbacks.length > 0
+            ? { ...tp, adaptiveFallbacks: fallbacks, adaptiveUnused: true as const }
+            : tp,
         )
       }
       tree = tree.flatMap((n) => split.get(n) ?? (adaptive.has(n) ? [n] : []))
