@@ -37,7 +37,7 @@ export interface TileClip {
 }
 
 export const TileClipSchema = z
-  .object({
+  .strictObject({
     axis: z.union([z.literal(0), z.literal(1)]),
     from: z.number().exactOptional(),
     to: z.number().exactOptional(),

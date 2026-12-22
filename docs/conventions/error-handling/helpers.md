@@ -35,6 +35,7 @@ Implementation: [`src/shared/parse.ts`](../../../src/shared/parse.ts) · tests: 
 - Zod issues become `AppError.issues` with full paths (`chamfer.angleDeg`), so forms, agents and logs read them the same way as invariant issues.
 - DTO types are derived from schemas (`type ChamferDTO = z.infer<typeof ChamferDTO>`) – the schema is the contract.
 - The same schemas generate the agent API's JSON Schemas via `z.toJSONSchema()` ([llm-api.md](../../architecture/llm-api.md)).
+- A schema typed against an interface that data crosses a boundary in (a worker task's input) is wrapped in `exactSchema<T>()` ([`src/shared/exact-schema.ts`](../../../src/shared/exact-schema.ts)) and built from `z.strictObject`: a key of `T` the schema lacks fails the typecheck, a key it does not list fails the parse, instead of vanishing ([workers.md § Zod at the boundary](../../architecture/workers.md#zod-at-the-boundary), hardening DF1083).
 
 ## Wrapping throwing code
 
