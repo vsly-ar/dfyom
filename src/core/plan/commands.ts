@@ -225,9 +225,15 @@ import { snapLoad } from '../feeds-speeds/levels'
 import { machineLimits } from '../feeds-speeds/suggest'
 import { checkAllowed, nextStatus } from './status'
 import { splitDismissed } from './finding-key'
-import { cutIds, cutLocked, firstCut } from './cut'
+import { cutIds, cutLocked, cutTest, firstCut } from './cut'
 import { defaultOrder, operationDependencies } from './order'
-import { defaultPassOrder, operationsByPasses, toolBefore, toolOrderFindings } from './pass-order'
+import {
+  defaultOrderLeft,
+  heldPasses,
+  operationsByPasses,
+  toolBefore,
+  toolOrderFindings,
+} from './pass-order'
 import { applyStrategyArgs, strategyIssues, resolveStrategy } from './strategy'
 import { suggestTools } from './suggest'
 import { operationNeeds, type PlanStickout } from './stickout'
@@ -1030,6 +1036,12 @@ function writeSetups(
   return Ok(undefined)
 }
 
+/** Whether `now` is the pass `was`, for the same operations (a shared pass gained none). */
+const samePlace = (was: PassDTO, now: PassDTO | undefined): boolean =>
+  now?.id === was.id &&
+  now.targets.length === was.targets.length &&
+  was.targets.every((t, i) => now.targets[i]!.op === t.op)
+
 /**
  * `plan.setup.update { passOrder }` (PW4, PW7): the setup's passes in the given order, which is
  * the machining order (PW7: an operation's passes may be apart, e.g. every pocket roughed before
@@ -1056,11 +1068,9 @@ function applyPassOrder(
   if (tiled.isErr()) return tiled
   const si = plan.setups.findIndex((x) => x.id === setupId)
   const setup = plan.setups[si]!
-  const cut = firstCut(
-    plan.dto,
-    setup.operations.map((o) => o.id),
-  )
-  if (cut !== undefined) return cutLocked(plan.dto, cut, where)
+  // DF1130: the already-cut operations and all before them keep their places; the rest may move
+  const isCut = cutTest(plan.dto.design.part)
+  const held = heldPasses(setup, isCut)
   let operations: PlanOperationDTO[]
   let passes: PassDTO[]
   if (order === 'byOperation') {
@@ -1077,11 +1087,14 @@ function applyPassOrder(
   } else if (order === 'byTool') {
     // DF984: the tools of the passes with their own count, and the tool the setup before ends with
     const before = toolBefore(plan.dto, si)
-    const ordered = defaultPassOrder(setup, plan.part, ctx.services.region2d, before)
+    const ordered = defaultOrderLeft(setup, plan.part, isCut, ctx.services.region2d, before)
     operations =
       ordered?.operations ??
-      defaultOrder(setup.operations, plan.part, ctx.services.region2d, before)
-    passes = ordered?.passes ?? byOperationOrder({ ...setup, operations })
+      (held > 0
+        ? setup.operations
+        : defaultOrder(setup.operations, plan.part, ctx.services.region2d, before))
+    passes =
+      ordered?.passes ?? (held > 0 ? setup.passes : byOperationOrder({ ...setup, operations }))
   } else {
     const ids = setup.passes.map((p) => p.id)
     const missing = ids.filter((id) => !order.includes(id))
@@ -1162,6 +1175,13 @@ function applyPassOrder(
     // the operations in the order of their first pass
     operations = operationsByPasses(setup.operations, list)
     passes = list
+  }
+  if (held > 0) {
+    const kept = orderedPasses(setup).slice(0, held)
+    const cut = setup.operations.find(isCut)
+    // a pass moved among them, or (PW8) one joined into them
+    if (cut !== undefined && kept.some((p, i) => !samePlace(p, passes[i])))
+      return cutLocked(plan.dto, cut, where)
   }
   const sameOps = operations.every((o, i) => o.id === setup.operations[i]!.id)
   const samePasses = passes.every((p, i) => p.id === setup.passes[i]?.id)
@@ -3590,6 +3610,7 @@ const warningList = defineQuery({
                     ctx.services.region2d,
                   )
                 : undefined,
+              s.name,
             ),
           )
         // DF904: a slope finish that takes the clearing's steps in layers says so

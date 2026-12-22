@@ -9,7 +9,7 @@ import { expectOk } from '../../../shared/testing/result'
 import { nodeRegion2d } from '../../geometry/2d/testing/node-wasm'
 import { len, libraryInput } from '../../library/library.fixture'
 import { toGeneratorInputs } from '../../toolpath/inputs'
-import type { Toolpath, ToolpathTool } from '../../toolpath/model'
+import type { Move, Pass, Toolpath, ToolpathTool } from '../../toolpath/model'
 import { generateRequest, type GeneratorRequest } from '../../toolpath/request'
 import { toolProfile } from '../../toolpath/tool-profile'
 import type { PlanWarning } from '../checks'
@@ -53,6 +53,8 @@ export async function sloped(
     readonly width: string
     readonly depth: string
     readonly angle?: string
+    /** The stock edge the plane falls away from; absent: `vMin`. */
+    readonly hinge?: 'uMin' | 'uMax' | 'vMin' | 'vMax'
   }[],
   tools: readonly object[] = [ball('6')],
   more?: (s: Awaited<ReturnType<typeof planSetup>>) => Promise<void>,
@@ -74,7 +76,11 @@ export async function sloped(
   for (const p of pockets) {
     let slope: string | undefined
     if (p.angle !== undefined) {
-      await s.run('design.plane.set', { partId: s.partId, hinge: 'vMin', angle: p.angle })
+      await s.run('design.plane.set', {
+        partId: s.partId,
+        hinge: p.hinge ?? 'vMin',
+        angle: p.angle,
+      })
       slope = `plane${++planes}`
     }
     await s.run('design.pocket.add', {
@@ -175,8 +181,15 @@ export class Field {
   }
   /** The fed length (mm) that removed nothing (more than 1 µm): air, as SM-11 counts it. */
   air = 0
-  /** Sweeps the fed moves; returns the rapids' worst depth into the material (mm, ≤ 0 = none). */
-  sweep(tp: Toolpath, tool: ToolpathTool): number {
+  /**
+   * Sweeps the fed moves; returns the rapids' worst depth into the material (mm, ≤ 0 = none).
+   * `cut`: told at every step of a fed move what it removed: how deep at most, over what area.
+   */
+  sweep(
+    tp: Toolpath,
+    tool: ToolpathTool,
+    cut?: (at: readonly number[], m: Move, pass: Pass, deep: number, area: number) => void,
+  ): number {
     const prof = toolProfile(tool)
     const R = prof.radius
     const k = Math.ceil(R / this.cell)
@@ -213,6 +226,8 @@ export class Field {
               : arc.center[1] + rad * Math.sin(a0 + sweep * t)
           const zt = f2 + (to[2] - f2) * t
           let removed = false
+          let deep = 0
+          let cells = 0
           const ci = Math.floor(x / this.cell)
           const cj = Math.floor(y / this.cell)
           const rapid = m.kind === 'rapid'
@@ -241,12 +256,17 @@ export class Field {
               const h = zt + prof.surface(r)
               if (rapid) worst = Math.max(worst, zc - h)
               else if (h < zc) {
-                if (h < zc - 1e-3) removed = true
+                if (h < zc - 1e-3) {
+                  removed = true
+                  deep = Math.max(deep, zc - h)
+                  cells++
+                }
                 this.z[c] = h
               }
             }
           }
           if (m.kind !== 'rapid' && !removed && q > 0) this.air += len / steps
+          if (m.kind !== 'rapid') cut?.([x, y, zt], m, pass, deep, cells * this.cell ** 2)
         }
         from = to
       }

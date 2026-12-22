@@ -33,6 +33,7 @@ describe('material findings (DF225 T1)', () => {
             limit: -0.8,
           },
         ],
+        standing: [],
         engagements: [{ index: 1, role: 'link', at: [30, 40, -2], volume: 3.25, moves: 3 }],
       }),
     )

@@ -4,7 +4,8 @@
 // - `plan.machine` `spindleRange`: the spindle speed clamped to the machine's range ("Use 12000 rpm");
 // - `feeds.rubbing` on the feed rate (auto mode): the recommended feed, when it is higher;
 // - `feeds.rubbing` `finishRubbing` with a spindle speed that makes a real chip (auto mode, DF571):
-//   that speed, locked, so the roughing feed follows it and keeps its chip load;
+//   that speed, locked, so the roughing feed follows it and keeps its chip load; in metal the
+//   finishing pass's own speed only (DF1010);
 // - `plan.check` `slopeSteps`: a slope finish (its automatic tool, `plan.operation.update`);
 // - `plan.roughSuggestion` (FR3): the suggested roughing pass with its library tool;
 // - `plan.facingFinish` (DF988, DF1002): a floor pass One way at the finishing stepover;
@@ -90,6 +91,19 @@ export function findingFix(
     }
   }
   if (w.code === 'feeds.rubbing' && w.rule === 'finishRubbing') {
+    // DF1010: in metal the finishing pass's own speed; the roughing keeps its spindle torque
+    const finish = p['finishSpindleSpeed']
+    if (typeof finish === 'number') {
+      const own = feedQuantity('spindleSpeed', finish, units)
+      if (own === undefined) return undefined
+      return {
+        label: f.spindle(own.source),
+        kind: 'spindle',
+        edits: [
+          { planOperationId: id, overrides: { spindleSpeed: own.source }, passType: 'walls' },
+        ],
+      }
+    }
     const rpm = p['spindleSpeedForMinimum']
     // DF862: an own-tool pass's finding (a roughing pass's) edits that pass, never the cutting
     // pass; the operation's auto mode is the cutting pass's, so it is asked of the plain field only

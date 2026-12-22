@@ -54,6 +54,7 @@ import { planOperationInputs, type PlanOperationInput } from './inputs'
 import type { LoadedPlan } from './plan'
 import type { SetupDTO } from './plan.dto'
 import { slopeMarginFix, type SlopeMarginFix } from './slope-margin-fix'
+import { setupFloors, standingFinding } from './standing-material'
 
 type Frame = PlanOperationInput['setup']
 
@@ -137,7 +138,7 @@ function reframe(tp: Toolpath, from: SetupWcs, to: SetupWcs): Toolpath {
   return { ...tp, passes: tp.passes.map((x) => ({ ...x, moves: x.moves.map(move) })) }
 }
 
-const EMPTY: MaterialCheck = { hits: [], engagements: [] }
+const EMPTY: MaterialCheck = { hits: [], engagements: [], standing: [] }
 
 /**
  * The earlier setups of the face opposite `first`'s (an axis setup), as its field's air from below
@@ -441,12 +442,18 @@ function checkSetup(
   generated: readonly Toolpath[],
   before: readonly Before[],
   claims: SetupClaims | undefined,
+  port: Region2dPort | undefined,
   measure = false,
 ): AppResult<MaterialCheck> {
   const first = all[0]
   if (first === undefined) return Ok(EMPTY)
   const { field, ops } = setupField(plan, all, paths, generated, before, claims, measure)
-  return materialCheck(field, ops).mapErr(ctx('checkSetup', { setupId: first.setup.id }))
+  // DF1115: the designed floors, with the program itself only (not DF691's comparisons)
+  const floors = measure
+    ? undefined
+    : setupFloors(all, paths, generated, wcsOf(plan, first.setup), plan.dto.design.part, port)
+  const checked = floors === undefined ? ops : ops.map((o, i) => ({ ...o, ...floors.get(i) }))
+  return materialCheck(field, checked).mapErr(ctx('checkSetup', { setupId: first.setup.id }))
 }
 
 /**
@@ -588,7 +595,7 @@ export function setupMaterialCheck(
 ): AppResult<MaterialCheck> {
   if (all.length === 0 || before === undefined) return Ok(EMPTY)
   const claims = setupClaims(plan, all[0]!.setup, port)
-  return checkSetup(plan, all, paths, generated, before, claims, measure)
+  return checkSetup(plan, all, paths, generated, before, claims, port, measure)
 }
 
 // ── Plan findings ─────────────────────────────────────────────────────────────────────────
@@ -658,7 +665,7 @@ export function currentSetupMaterial(
     cache.set(c.key, hit)
     return hit.check
   }
-  const check = checkSetup(plan, c.own, c.paths, c.generated, c.before, c.claims)
+  const check = checkSetup(plan, c.own, c.paths, c.generated, c.before, c.claims, port)
   cache.delete(c.key)
   cache.set(c.key, { paths: c.objects, check })
   if (cache.size > CACHE_SIZE) cache.delete(cache.keys().next().value!)
@@ -830,7 +837,8 @@ export function engagementFinding(
 /**
  * Plan's setup findings of the check: error `plan.travel` per TV-1 hit, error `plan.check` (rule
  * `cutIntoMaterial`) per cutting-height hit, warning `plan.travel.engagement` per TV-2 hit; the
- * export refuses the first two. A check that could not run (DF251: an operation's moves span more
+ * export refuses the first two. DF1115: `standingFinding` per floor left standing; the export
+ * refuses its errors. A check that could not run (DF251: an operation's moves span more
  * than it holds) is one error `plan.check` with its rule (`regionTooLarge`) on that operation.
  */
 export function materialFindings(
@@ -839,6 +847,7 @@ export function materialFindings(
   result: AppResult<MaterialCheck>,
   /** DF891 PM2: Add margin of a slope finish's cutting hit, by operation index. */
   fixes?: ReadonlyMap<number, SlopeMarginFix>,
+  setupName?: string,
 ): PlanWarning[] {
   const id = (index: number) => own[index]!.planOperationId
   if (result.isErr()) {
@@ -868,6 +877,7 @@ export function materialFindings(
       rule: materialRule(h),
       params: { setupId, ...materialParams(h), ...fixParams(h, fixes) },
     })),
+    ...check.standing.map((s) => standingFinding(setupId, own[s.index]!, s, setupName)),
     ...check.engagements.map((e) => engagementFinding(setupId, id(e.index), e)),
   ]
 }

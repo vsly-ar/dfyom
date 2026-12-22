@@ -110,6 +110,15 @@ import {
   materialParams,
   setupMaterialCheck,
 } from '../plan/material-check'
+import { ownerFindings } from '../plan/passes/roughing'
+import {
+  standingFinding,
+  standingMessage,
+  standingParams,
+  standingRule,
+  stepdownOf,
+} from '../plan/standing-material'
+import type { MaterialStanding } from '../toolpath/standing-material'
 import { deeperThanPlanned, type CutDepths, type MaterialHit } from '../toolpath/material-check'
 
 /** The generator string of exported programs' header, without the app version. */
@@ -671,6 +680,8 @@ export async function exportPlan(
   const material = {
     hits: found.hits.map((h) => ({ ...h, index: there[h.index]! })),
     engagements: found.engagements.map((g) => ({ ...g, index: there[g.index]! })),
+    // DF1115: what the program's clearing and slope finishes leave above their floors
+    standing: found.standing.map((s) => ({ ...s, index: there[s.index]! })),
   }
   // DF691: whatever an unproven operation was to clear, no cut goes deeper for it than planned:
   // than the operation goes in the full program, or than its stepdown
@@ -773,6 +784,27 @@ export async function exportPlan(
   if (into.isErr()) return Err(into.unwrapErr())
   const deep = inStandingStock([...inProgramSet], standing, earlier, links)
   if (deep.isErr()) return Err(deep.unwrapErr().withContext(where, { planId }))
+  // DF1115: a clearing that leaves more than its stepdown, or cuts nothing
+  const uncleared = material.standing.filter((s) => s.blocks)
+  if (uncleared.length > 0) {
+    const names = missing(
+      uncleared.map((s) => s.index),
+      standing,
+      earlier,
+    )
+    const text = (s: MaterialStanding) =>
+      `${generated[s.index]!.label}: ${standingMessage(all[s.index]!, s, setup.name)}`
+    return fail('plan.check', `${text(uncleared[0]!)}${whereUnfinished(names)}`, {
+      where,
+      data: { planId, setupId: setup.id },
+      issues: uncleared.map((s) => ({
+        path: [all[s.index]!.planOperationId, 'cut'],
+        rule: standingRule(s),
+        message: text(s),
+        params: { ...standingParams(s), ...afterOf(names) },
+      })),
+    })
+  }
   // SM-9: the nut, body and a wider shank of the program's operations against the stock as cut
   // (the earlier setups of the face, what runs cut, the program's own moves in order); without
   // the earlier setups (one cannot be generated) the truth starts at the stock top (only more hits)
@@ -807,6 +839,10 @@ export async function exportPlan(
     )
   const engagements = material.engagements.map((g) =>
     engagementFinding(setup.id, all[g.index]!.planOperationId, g),
+  )
+  // DF1115: what does not block (`blocks`), after TV-2's
+  const leftStanding = material.standing.flatMap((s) =>
+    s.blocks ? [] : [standingFinding(setup.id, all[s.index]!, s, setup.name)],
   )
   // DF691: an operation whose region an unproven one was to cut first may meet more material
   const overStanding = [...new Set(program.filter((i) => i >= from))].flatMap((i) => {
@@ -1049,6 +1085,8 @@ export async function exportPlan(
           ...stockChangedFindings(plan.dto, doc, services.region2d),
           ...e.warnings,
           ...engagements,
+          // as Plan's own list says them: at the operation they belong to (PW8)
+          ...ownerFindings(leftStanding),
           ...unfinishedWarnings,
         ],
         plan.dto.dismissed,
@@ -1457,13 +1495,6 @@ function unfinishedAdvice(labels: readonly string[]): string {
   const one = names.length === 1
   return `${names.join(', ')} ${one ? 'is' : 'are'} not known to be finished: start at ${names[0]}, or mark ${one ? 'it' : 'them'} as already cut`
 }
-
-/** The largest stepdown of an operation's passes (mm; 0: none). */
-const stepdownOf = (input: PlanOperationInput): number =>
-  Math.max(
-    0,
-    ...[input.feeds, ...input.passFeeds].map((f) => f.fields.stepdown.mapOr(0, (v) => v.value)),
-  )
 
 /** The sections of a setup in its machining order, and what is cut before each (DF691). */
 class SectionOrder {

@@ -284,6 +284,32 @@ describe('plan findings of one cause (DF300)', () => {
     expect(groupFix([a, undefined])).toBeUndefined()
   })
 
+  it('DF1010: a rubbing finish in metal: the speed on the finishing pass only, or no fix', () => {
+    const view = { id: 'op1', auto: 'on' } as unknown as PlanOperationView
+    const w = rubs('op1', 'spindleSpeed', 0.005)
+    const fix = (params: PlanWarning['params'], ops = [view]) =>
+      findingFix({ ...w, params }, ops, 'mm')
+    const own = {
+      label: 'Use 14650 rpm',
+      kind: 'spindle',
+      edits: [
+        { planOperationId: 'op1', overrides: { spindleSpeed: '14650 rpm' }, passType: 'walls' },
+      ],
+    }
+    expect(fix({ finishSpindleSpeed: 14650 })).toEqual(own)
+    // the pass's own entry needs no auto mode
+    expect(fix({ finishSpindleSpeed: 14650 }, [])).toEqual(own)
+    expect(fix({ allowanceForMinimum: 1.9 })).toBeUndefined()
+    // wood: the operation's speed, locked, as before
+    expect(fix({ spindleSpeedForMinimum: 4240 })?.edits).toEqual([
+      {
+        planOperationId: 'op1',
+        overrides: { spindleSpeed: '4240 rpm' },
+        locks: { spindleSpeed: true },
+      },
+    ])
+  })
+
   it('DF653: the fix for all operations with the same finding and fix, one edit each', () => {
     const findings = [
       spindle('op1'),
