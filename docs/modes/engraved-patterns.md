@@ -1,6 +1,6 @@
 # Engraved patterns and the Line operation
 
-Status: accepted (by delegation, 2026-11-25: the user delegated the choices, D70, so the recommended options below are **accepted by delegation** and the user may veto; hardening [DF112, DF113](../plans/hardening.md#intake-user-feedback-goes-here), user TG #352; E0 spike run 2026-11-25, [report](../research/2026-11-25-engraved-patterns-and-lines.md#spike-e0)) · Research: [engraved patterns and lines](../research/2026-11-25-engraved-patterns-and-lines.md) · Builds on: [patterns.md](patterns.md) (lattices, boundary, presets dialog), [edge-chamfers.md](edge-chamfers.md) (V-bit toolpaths), [design-v0.3.md](design-v0.3.md) (shapes, open paths, SVG import), [features.md](features.md) (feature model A1–A6), [geometry.md § Carving (later)](../architecture/geometry.md#carving-later) (engraving on-line) · Terms: [glossary.md](../glossary.md)
+Status: accepted, [§ Line for cutting](#line-for-cutting-df1198) **draft** and not built (by delegation, 2026-11-25: the user delegated the choices, D70, so the recommended options below are **accepted by delegation** and the user may veto; hardening [DF112, DF113](../plans/hardening.md#intake-user-feedback-goes-here), user TG #352; E0 spike run 2026-11-25, [report](../research/2026-11-25-engraved-patterns-and-lines.md#spike-e0)) · Research: [engraved patterns and lines](../research/2026-11-25-engraved-patterns-and-lines.md) · Builds on: [patterns.md](patterns.md) (lattices, boundary, presets dialog), [edge-chamfers.md](edge-chamfers.md) (V-bit toolpaths), [design-v0.3.md](design-v0.3.md) (shapes, open paths, SVG import), [features.md](features.md) (feature model A1–A6), [geometry.md § Carving (later)](../architecture/geometry.md#carving-later) (engraving on-line) · Terms: [glossary.md](../glossary.md)
 
 The user asked (TG #352): "add a new feature: an engraved pattern and an operation it will need: a Line. The Line may be curved and have different depth across its path. I guess the easiest way to have this flexibility and configurability would be by SVGs (where depth is encoded in color or brightness) … please also create some typical presets with SVGs. And also create a few circular ones please (for a round surface)."
 
@@ -424,6 +424,115 @@ The user: "I think I need a 'Straight Line' operation: I'd use it to cut out the
   - **Viewport side arrow and pick** ([ui.md § Chamfer inspector](../conventions/ui.md#chamfer-inspector)): the selected chamfer shows an arrow from its kept wall into the side that stays, and a click on either side of the groove keeps that side (focusable anchors for the keyboard). **Decided here:** the strips reach the larger of 6 mm and twice the groove past each wall, so both sides are easy to hit on a narrow groove; a click on the kept side does nothing; a Clones instance has no pick (its `edgeSide` follows the source).
   - **Mirrored Clones** ([clones-mirror.md § How an instance is mirrored](clones-mirror.md#how-an-instance-is-mirrored)): **decided here:** a mirrored instance keeps the mirror image of the kept side, so one flip swaps `edgeSide` along an open path and keeps it along a closed loop (inside stays inside); two flips keep it.
   - Tests: `toolpath/wall-chamfer-groove.test.ts` (inner ends, square and slanted stock-edge ends, an arc either side, an open path with corners either side, a closed loop inside and outside: heightmap gouge / other side / short / nothing past a capped end, `deepCuts` clean per ring; refusals `belowGroove`, `tooTight`, `selfNear`), `plan/groove-chamfer-plan.test.ts` (a Line 3 mm deep across the user's plate bevelled on its left, golden `line-groove-chamfer.nc`; a profile `on` along a 40 × 30 rectangle bevelled outside, golden `profile-on-chamfer.nc`; both heightmap-checked, `deepCuts` clean, virtual machine; refusals `chamferBelowGroove` and Shape mode), `chamfer.test.ts` (a profile `on` takes a side), `Chamfer.test.tsx` (Inside / Outside, axe), `edge-side.test.ts` (arrows and strips on their side, a loop's inside points in), `Viewport.test.tsx` (the arrow handed to the scene, hidden in pick mode), `mirror.test.ts` (mirrored sides, the band on the mirror image), `e2e/line.e2e.ts` (the anchors name the sides; picking in the view sets Side that stays). SL4's goldens are unchanged.
+
+## Line for cutting (DF1198)
+
+Status: **draft** (2026-12-22; hardening [DF1198](../plans/hardening.md#intake-user-feedback-goes-here), the user: "allow using the Line for cutting, not just engraving"). Not built; the rest of this doc is. Amends EP-A ("no tabs") and [Q237](#questions-q235q238) when built.
+
+### What a Line can already do
+
+A Line does cut today, but nothing says so:
+
+| Already there                                                                                                                                        | What hides or limits it                                                                                                                         |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `depth: 'through'` with a flat end mill, breakthrough, side entry at open ends, freeing-cut order, loose-piece check ([SL3](#implementation-sl3sl4)) | One Straight or Arc only (`lineThroughPath`); in Shape mode the inspector does not offer Through                                                |
+| Any depth in steps of `stepdown`, ramp-back entry, on any path ([§ Toolpath](#toolpath-plan))                                                        | The automatic tool is a 60° V-bit (`lineCutter`, [`tool-choice.ts`](../../src/core/design/tool-choice.ts)), a flat one has to be picked by hand |
+| The calculator rates a flat or ball end mill on a Line as a slot, full width ([`plan/feeds.ts`](../../src/core/plan/feeds.ts))                       | The pass is called Engrave, and the tip under the operation says "Engraves grooves … with a V-bit"                                              |
+| –                                                                                                                                                    | No tabs; side entry only for through Lines                                                                                                      |
+
+So the work is a clear choice, the right defaults and three gaps: through along a shape, tabs, side entry for blind slots.
+
+### Line or Profile "On line"?
+
+One rule, the one Q237 set, kept and made visible:
+
+- **Line = as wide as its tool.** The user gives a path and a depth.
+- **Profile, On line = a stated slot width** (`slotWidth`), cleared by a smaller tool if need be, with a floor other operations can stand on.
+
+Neither converts into the other on its own. A Line's Plan offers no width; a Profile's slot stays as wide as designed when the tool changes.
+
+### Design
+
+| #   | Decision                                                                                                                                                                                                                                                                                 |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| LC1 | **Engrave \| Cut** on the Line. Cut = flat end mill, straight walls, a slot. Engrave = as today. A through Line is always Cut                                                                                                                                                            |
+| LC2 | **Depth of a Cut:** constant, start → end, or Through, on any path: Straight, Arc or shapes, open and closed. `lineThroughPath` goes. Levels (`min`/`max`) stay with Engrave                                                                                                             |
+| LC3 | **Open ends at the stock's edge are entered from the side** for blind cuts too, with the through Line's lead (`openLead`). An end inside the stock ramps in along the line                                                                                                               |
+| LC4 | **Tabs on closed through paths,** the profile's record and rules ([design-v0.3.md § Cut side](design-v0.3.md#cut-side-and-open-shapes)). The toolpath is the profile's: a closed through Cut is handed to `region-profile.ts` as `side: 'on'` with the tool's diameter as the slot width |
+| LC5 | **Pass name Slot** for a Cut, Engrave otherwise; the pass type stays `engrave` in the record, so presets, passes and the calculator need no second type                                                                                                                                  |
+| LC6 | **Lines owned by a feature** (engraved patterns, single-line text) stay Engrave                                                                                                                                                                                                          |
+
+Alternatives, not chosen:
+
+- Profile "On line" gets the Straight and Arc paths and the through Line goes: one operation for all slots, but the user asked for the Line, and side entry and one-sided chamfers ([SL4](#implementation-sl3sl4)) would have to move.
+- Only better words and a flat automatic tool: leaves through along a shape and tabs missing.
+- A new operation "Slot": a third way.
+
+### Data and commands
+
+- `cut?: true` on the line record; absent = Engrave, records unchanged. `depth: 'through'` implies it (stored too, so there is one flag to read).
+- `tabs?` on the line record, the profile's type; only with `cut`, Through and a closed path (new rule `lineTabs`, at `tabs`).
+- `design.line.add` and `.update` take `cut` and `tabs` (listed as a sketch, "As design.profile.add tabs").
+- **`tools/list`:** ≈ +190 characters (`cut` 65 + 26, `tabs` 2 × 68, the shorter depth text −35). They do not fit in the 9 left; see [room](#room-in-toolslist).
+
+### Tool, passes, chip load
+
+- **Automatic tool of a Cut:** the largest flat end mill of the library that reaches the depth and turns the path's tightest inside bend; none: Ø6 flat, as a through Line today. Switching Engrave ↔ Cut lets an automatic tool follow; a tool picked by hand is kept and refused with a reason when it does not fit (a V-bit on a Cut).
+- **Steps:** even passes of at most `stepdown`; open paths zigzag, closed ones stay down between levels with a ramp. A start → end depth clamps each pass to the slope of the floor, as today.
+- **Chip load and stepdown:** the slot rating of the calculator (full width, both walls), as it is today for a flat tool.
+- **Finish pass:** none; the slot is as wide as the tool.
+
+### Rules and findings
+
+- A Cut needs a flat end mill (new rule `lineCutTool`; the plan's tool fit as for a through Line).
+- Through along closed paths without tabs: `plan.loosePiece`, as for a profile, with **Add tabs** as its fix.
+- A path that crosses itself or comes closer to itself than the tool: the groove-merge finding of Lines ([§ Crossings](#crossings-and-groove-width)); for a through Cut it is a warning, since a piece may come loose.
+- Release order: a through Cut along a shape is a freeing cut, last among the operations on both sides, as profiles and through Lines are.
+
+### UI
+
+- **Engrave \| Cut** segmented control, first in the inspector under the name. Cut shows Depth (Constant, Start → End, Through) and, for closed through paths, Tabs. It hides levels and blend.
+- **Read-out:** Slot `6 mm` (the tool's diameter) where Engrave shows the groove width.
+- **Add menu:** one entry, Line; its tip becomes "A groove or a slot along a line". New Lines start as Engrave, or as the last one made ([DF1191](../plans/hardening-log.md#intake-rows)' defaults decide).
+- Help: [`line-operation.md`](../../src/core/help/articles/design/line-operation.md) gets the Line or Profile rule in two lines.
+
+### Edge cases and tests
+
+- Open shape from edge to edge, blind: enters and leaves outside the stock; one end inside: starts at the open end; both inside: ramps.
+- Closed through shape with four tabs: same toolpath as the Profile On line with `slotWidth` = tool diameter (compared move by move).
+- A through Line of today: byte-identical program (golden `line-cut-off.nc`).
+- An existing Line with a flat end mill by hand: stays Engrave in the record; the inspector shows Engrave; nothing changes until switched.
+- A shape with an open and a closed path; a hole inside a slug; a slot next to a clamp; a path over an earlier pocket; mirrored in Clones (tabs and side as [clones-mirror.md](clones-mirror.md#how-an-instance-is-mirrored) says).
+- `deepCuts` clean and slot width by heightmap, for each case above.
+
+### Build order
+
+| Slice | What                                                                                                    | Size           |
+| ----- | ------------------------------------------------------------------------------------------------------- | -------------- |
+| LC-1  | The choice, its tool and names (LC1, LC5, LC6); the tip and the help                                    | S: 1 day       |
+| LC-2  | Through along shapes, open and closed; side entry for blind Cuts; release order and findings (LC2, LC3) | M: 1½–2 days   |
+| LC-3  | Tabs on closed through Cuts (LC4), Add tabs                                                             | S–M: 1–1½ days |
+
+LC-1 alone already answers most of the request.
+
+### Room in tools/list
+
+Measured 2026-12-22 on the listing's serialised entries. The four designs of stage 6a.3 need ≈ 210 together ([Flip](clones-mirror.md#slopes-and-the-flip-switch-df1194) 22 beside its reworded text, negative depth 0, this one 190, the console 0):
+
+| Candidate                                                                    | Frees |
+| ---------------------------------------------------------------------------- | ----- |
+| `run.scratchOutline.check` unlisted (`listed: false`, named in the primer)   | 660   |
+| `library.machine.settings.import` unlisted (its preview names it)            | 626   |
+| `design.clones.add` `rows` text, reworded (623 → 522, before the Flip field) | 101   |
+| `design.reference.compare` unlisted (needs a reference, rare)                | 873   |
+
+_Recommendation:_ the first and the third. Unlisted tools stay callable ([llm-api.md](../architecture/llm-api.md)).
+
+### Open questions
+
+1. **LCQ1 – Tabs on the Line, or point to Profile On line?** _Recommendation: on the Line._ A closed cut without tabs loses the part, and changing the operation to get them is the detour the request complains about. The width rule still tells the two apart.
+2. **LCQ2 – Should a Line with a flat end mill picked by hand become a Cut by itself?** _Recommendation: no._ Nothing changes behind the user's back; the switch is one click.
+3. **LCQ3 – Ball or bull nose for a Cut?** _Recommendation: flat only at first;_ a round-bottomed groove is Engrave with a ball end mill, as today.
 
 ## Questions for the user
 
