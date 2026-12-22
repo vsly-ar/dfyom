@@ -98,6 +98,7 @@ export function loadPart(
     doc.unitSystem,
     frozenRecords(records, snap),
     following,
+    part.unwrap().planes,
   )
   if (features.isErr())
     return Err(features.unwrapErr().prefixIssues('parts', partId).withContext(where, { partId }))
@@ -127,6 +128,7 @@ function frozenRecords(records: PartDTO, stock: object): FrozenRecords | undefin
     operations: records.operations,
     stock,
     shapes: records.shapes,
+    planes: records.planes,
   }
 }
 

@@ -255,7 +255,8 @@ function checkSlope(
     (op.through !== true &&
       // DF280 slice 3: a sloped pocket's own roughing (its `rough` pass, machining view) slopes too
       (op.roughing !== true || op.roughingOf !== undefined) &&
-      op.owner.isNone() &&
+      // DF1194: a Clones instance slopes as its source; other features' own pockets do not
+      op.owner.mapOr(true, (o) => /^clones[1-9]\d*$/.test(o.featureId)) &&
       op.floorRadius.exact.compare(ZERO) === 0)
   c.check(
     kindOk,

@@ -12,6 +12,7 @@ import { chainLength, chainPointAt, closestOnChains } from '../../geometry/2d/me
 import type { Region2dPort } from '../../geometry/2d/port'
 import type { Shape as ShapeGeometry, Vec2 } from '../../geometry/model'
 import { shapeOutline } from '../../geometry/outline'
+import type { SlopeFlip } from '../../geometry/slope'
 import {
   LENGTH_TIE,
   reliefLoops,
@@ -38,6 +39,7 @@ import {
 import { isInlinePath } from '../operation'
 import { inlineBounds } from '../line-inline'
 import { placeShape } from '../placement'
+import type { UserPlane } from '../plane'
 import type { Reliefs } from '../reliefs'
 import type { ShapeDTO } from '../shape.dto'
 import type { Flip, UV } from './path'
@@ -267,9 +269,14 @@ function squareCentre(s: Shape): readonly [number, number] | undefined {
  * Whether the source maps onto itself under a flip in u (v) about the line through `ref`: every
  * operation is a drilling, circle, or rectangle at a multiple of 90°, centred on that line (a
  * chamfer as its edge). Named shapes and Lines never are (clones-mirror.md § Instances on the
- * mirror line).
+ * mirror line). A sloped floor is not symmetric along the axis its hinge lies across (DF1194;
+ * `planes`: the part's; an unknown one: along neither).
  */
-export function sourceSymmetry(src: readonly Operation[], ref: UV): { u: boolean; v: boolean } {
+export function sourceSymmetry(
+  src: readonly Operation[],
+  ref: UV,
+  planes: readonly UserPlane[] = [],
+): { u: boolean; v: boolean } {
   const centre = (op: Operation): readonly [number, number] | undefined => {
     switch (op.kind) {
       case 'drilling':
@@ -289,7 +296,12 @@ export function sourceSymmetry(src: readonly Operation[], ref: UV): { u: boolean
   const cs = src.map(centre)
   const on = (k: 0 | 1, r: number) =>
     cs.every((c) => c !== undefined && Math.abs(c[k] - r) < SAME_SPOT)
-  return { u: on(0, ref.u), v: on(1, ref.v) }
+  const sloped = (axis: 'u' | 'v') =>
+    src.some((o) => {
+      if (o.kind !== 'pocket' || o.slope === undefined) return false
+      return planes.find((p) => p.id === o.slope)?.hinge.startsWith(axis) !== false
+    })
+  return { u: on(0, ref.u) && !sloped('u'), v: on(1, ref.v) && !sloped('v') }
 }
 
 // ── an instance's flips on one operation ───────────────────────────────────────────────────
@@ -340,6 +352,16 @@ export function halfTurn(): AppResult<Quantity> {
     exact: R180,
     tolerance: None,
   })
+}
+
+/**
+ * DF1194: a sloped pocket's `slopeFlip` on an instance with flips `f`: the source's own (a clone of
+ * a mirrored clone) turned once more in the instance's axes; undefined: as the plane falls.
+ */
+export function flippedSlope(src: SlopeFlip | undefined, f: Flip): SlopeFlip | undefined {
+  const u = (src?.includes('u') === true) !== (f.u === true)
+  const v = (src?.includes('v') === true) !== (f.v === true)
+  return u && v ? 'uv' : u ? 'u' : v ? 'v' : undefined
 }
 
 // ── tabs ───────────────────────────────────────────────────────────────────────────────────

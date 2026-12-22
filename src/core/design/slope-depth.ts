@@ -13,6 +13,7 @@ import { contourRange, hingeDistance, slopeFloor, type FaceSize } from '../geome
 import type { Stock } from '../library/stock'
 import { shapeCentre } from './anchor'
 import { isGeneralShape, type Operation, type Shape } from './operation'
+import { slopeHinge } from './plane'
 import type { SurfaceEntry, SurfaceTable } from './surfaces'
 
 type Sloping = Extract<Operation, { kind: 'pocket' | 'facing' }>
@@ -102,10 +103,10 @@ export function slopeDeepest(op: Sloping, table: SurfaceTable, stock: Stock): nu
   const tilt = table.planeTilt(op.slope)
   if (on === undefined || tilt === undefined) return undefined
   const face = faceOf(on, stock)
-  const range = slopeRange(op, tilt.hinge, face)
+  const hinge = op.kind === 'pocket' ? slopeHinge(op, tilt) : tilt.hinge
+  const range = slopeRange(op, hinge, face)
   if (range === undefined) return undefined
-  return slopeFloor(tilt.hinge, tilt.angle, face, on.faceZ.toNumber(), op.depth.canonical, range)
-    .deepest
+  return slopeFloor(hinge, tilt.angle, face, on.faceZ.toNumber(), op.depth.canonical, range).deepest
 }
 
 /**

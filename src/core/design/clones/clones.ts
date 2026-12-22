@@ -55,6 +55,7 @@ import type { Region2dPort } from '../../geometry/2d/port'
 import { Some } from '../../../shared/result'
 import { isInlinePath, type LinePath, type Part, type Shape } from '../operation'
 import { isOpenShape } from '../surfaces'
+import type { UserPlane } from '../plane'
 import { partBoxStock, partFaceShift } from '../workpiece'
 import {
   flipFootprint,
@@ -68,6 +69,7 @@ import {
   faceSizeOf,
   flippedRotation,
   flippedReliefs,
+  flippedSlope,
   flippedTabs,
   flipShapeFlags,
   halfTurn,
@@ -802,6 +804,12 @@ function instanceOf(
       const reliefs = flippedReliefs(op, moved, flip, tabs())
       if (reliefs !== undefined) moved = { ...moved, reliefs }
     }
+    // DF1194: a sloped floor is mirrored with its outline
+    if (moved.kind === 'pocket' && moved.slope !== undefined) {
+      const { slopeFlip, ...flat } = moved
+      const turned = flippedSlope(slopeFlip, flip)
+      moved = turned === undefined ? flat : { ...flat, slopeFlip: turned }
+    }
   }
   // DF147 SL4: a one-sided chamfer keeps the mirror image of its side: one flip turns an open
   // path's left into its right (a closed loop's sides are inside / outside, which a flip keeps)
@@ -891,6 +899,8 @@ export function featurePath(
     readonly port?: Region2dPort | undefined
     /** The operations a mirror row's `about` may name (default `ops`). */
     readonly around?: readonly Operation[]
+    /** The part's user planes: a sloped source is not symmetric across its hinge (DF1194). */
+    readonly planes?: readonly UserPlane[] | undefined
   },
 ): ClonePath {
   const src = sourceOperations(feature.source, ops)
@@ -904,7 +914,11 @@ export function featurePath(
     ops: mirror.around ?? ops,
     shapes,
   })
-  return clonePath(ref, pathRows(feature.rows, shapes, lines), sourceSymmetry(src, ref))
+  return clonePath(
+    ref,
+    pathRows(feature.rows, shapes, lines),
+    sourceSymmetry(src, ref, mirror.planes),
+  )
 }
 
 /**
@@ -973,6 +987,7 @@ export function expandClones(
     stock: ctx.stock,
     port: ctx.region2d,
     around,
+    planes: ctx.planes,
   })
   const limit = limitIssues(path, holdsClones(src), src.length)
   if (limit.length > 0)
@@ -1183,6 +1198,7 @@ export function clonesWarnings(
   const path = featurePath(feature, framed?.operations ?? ops, shapes, {
     stock: partBoxStock(stock, framed?.frame),
     port: geometry.region2d,
+    planes: framed?.planes,
   })
   const out: DfmWarning[] = []
   const w = (

@@ -7,7 +7,7 @@
  * Pure float64 helpers, headless.
  */
 import type { Element, Region } from './2d/model'
-import type { PlaneHinge } from './plane'
+import { oppositeEdge, type PlaneHinge } from './plane'
 import type { Contour, Vec2 } from './model'
 
 /**
@@ -23,6 +23,17 @@ export interface SlopeFloor {
   readonly gradient: Vec2
   readonly z0: number
 }
+
+/** The face axes a mirrored Clones instance's slope is mirrored in (both: a half turn). */
+export type SlopeFlip = 'u' | 'v' | 'uv'
+
+/**
+ * Sides of a face (its stock edges, as a plane's hinge) seen from an instance mirrored in `flip`:
+ * the opposite ones along its axes. Its own inverse.
+ * Doc: docs/modes/clones-mirror.md#slopes-and-the-flip-switch-df1194
+ */
+export const flippedSide = (side: PlaneHinge, flip: SlopeFlip | undefined): PlaneHinge =>
+  flip?.includes(side.charAt(0)) === true ? oppositeEdge(side) : side
 
 /** The face's size seen from its direction (u along `length`, v along `width`). */
 export interface FaceSize {

@@ -106,8 +106,14 @@ import {
 } from './surfaces'
 import { shapeCentre } from './anchor'
 import { CLONES_ID, EDGE_BREAK_ID, instanceOf, ownerOf, stepOf } from './feature'
-import { userPlaneFrame } from './plane'
-import { contourRange, hingeDistance, slopeFloor, type SlopeFloor } from '../geometry/slope'
+import { slopeHinge, userPlaneFrame } from './plane'
+import {
+  contourRange,
+  hingeDistance,
+  slopeFloor,
+  type SlopeFlip,
+  type SlopeFloor,
+} from '../geometry/slope'
 import { EDGE_LEVEL_TOLERANCE, type EdgeTop } from '../geometry/edge-top'
 import { edgeHeight } from './edge-height'
 
@@ -356,7 +362,11 @@ function edgeBreakGroups(ops: readonly Operation[]): { edgeBreaks?: EdgeBreakEdg
  * shallowest point the depth is read at. Doc: docs/modes/sloped-floor.md#model
  */
 function withSlope(
-  op: { readonly slope?: string | undefined; readonly depth: Quantity },
+  op: {
+    readonly slope?: string | undefined
+    readonly slopeFlip?: SlopeFlip | undefined
+    readonly depth: Quantity
+  },
   region: ShapeGeometry | undefined,
   face: { readonly length: number; readonly width: number },
   onZ: number,
@@ -364,7 +374,8 @@ function withSlope(
 ): { slope?: SlopeFloor } {
   const plane = op.slope === undefined ? undefined : slopes?.get(op.slope)
   if (plane === undefined) return {}
-  const { dir } = hingeDistance(plane.hinge, face)
+  const hinge = slopeHinge(op, plane)
+  const { dir } = hingeDistance(hinge, face)
   const range: [number, number] =
     region === undefined
       ? [
@@ -373,7 +384,7 @@ function withSlope(
         ]
       : contourRange(region.center, region.contour, dir)
   const { gradient, z0 } = slopeFloor(
-    plane.hinge,
+    hinge,
     plane.angle.canonical,
     face,
     onZ,

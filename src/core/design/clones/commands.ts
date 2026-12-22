@@ -214,6 +214,7 @@ export function followClones(draft: Draft<ProjectDoc>, ctx: CommandContext): App
             stockRecord,
             l.units,
             records.shapes,
+            records.planes,
             ...(clonesSpec.readsAfter?.(c) === true
               ? records.operations
               : records.operations.slice(0, span.end)),
@@ -234,6 +235,7 @@ export function followClones(draft: Draft<ProjectDoc>, ctx: CommandContext): App
         shapes: l.dto.shapes ?? [],
         region2d: ctx.services.region2d,
         after: ops.slice(span.end),
+        planes: l.part.planes,
       })
       if (expanded.isErr()) return Err(expanded.unwrapErr().withContext(where, { featureId: c.id }))
       const prevBlock = ops.slice(span.ownedStart, span.end)
@@ -427,6 +429,7 @@ const clonesPreview = defineQuery({
       // DF1206: a mirror about the centre is the part's, as the clones made are
       stock: partBoxStock(l.stock, l.part.frame),
       port: region2d,
+      planes: l.part.planes,
     })
     const input = shapesOf(ops, l.dto).andThen((placed) =>
       toGeometryInput(

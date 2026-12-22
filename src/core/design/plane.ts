@@ -15,6 +15,7 @@ import {
   type PlaneGeometry,
   type PlaneHinge,
 } from '../geometry/plane'
+import { flippedSide, type SlopeFlip } from '../geometry/slope'
 import { quantityFromDTO } from '../library/item'
 import type { Stock } from '../library/stock'
 import type { Quantity } from '../quantity/quantity'
@@ -66,6 +67,20 @@ export const planeGeometry = (p: UserPlane): PlaneGeometry => ({
   hinge: p.hinge,
   angle: p.angle.canonical,
 })
+
+/**
+ * DF1194: the hinge a sloped operation's floor falls from: its plane's, the opposite one on a
+ * Clones instance mirrored across it. The only reader of the hinge for a slope.
+ * Doc: docs/modes/clones-mirror.md#slopes-and-the-flip-switch-df1194
+ */
+export const slopeHinge = (
+  op: { readonly slopeFlip?: SlopeFlip | undefined },
+  plane: { readonly hinge: PlaneHinge },
+): PlaneHinge => flippedSide(plane.hinge, op.slopeFlip)
+
+/** The face axes a mirrored Clones instance's slope is mirrored in; undefined: none. */
+export const slopeFlipOf = (op: Operation | undefined): SlopeFlip | undefined =>
+  op?.kind === 'pocket' ? op.slopeFlip : undefined
 
 const stockSize = (stock: Stock) => ({
   length: stock.length.canonical,

@@ -12,6 +12,8 @@ import {
 } from '../../../../core/design/slope-depth'
 import { STOCK_FACE } from '../../../../core/geometry/face'
 import { oppositeEdge } from '../../../../core/geometry/plane'
+import type { SlopeFlip } from '../../../../core/geometry/slope'
+import { slopeHinge } from '../../../../core/design/plane'
 import { designMessages } from '../../messages/design'
 import { Button, Field, SegmentedControl, Select, type FieldMessage } from '../../ui'
 import styles from './Design.module.css'
@@ -19,6 +21,8 @@ import type { OperationFieldsContext } from './OperationFields'
 import { surfaceDirection } from './model'
 import { planeReadout } from './plane-view'
 import { useCommand, useDesignSelection } from './useDesign'
+
+type SlopeTurn = { readonly slopeFlip?: SlopeFlip }
 
 const p = designMessages.planes
 
@@ -104,7 +108,10 @@ export function SlopeField({ ctx }: { ctx: OperationFieldsContext }): React.JSX.
             <Select
               options={planes.map((x) => ({
                 value: x.id,
-                label: `${x.name} · ${planeReadout(x)}`,
+                label: `${x.name} · ${planeReadout(
+                  // DF1194: a mirrored instance's floor falls from the opposite edge
+                  x.id === stored ? { ...x, hinge: slopeHinge(op as SlopeTurn, x) } : x,
+                )}`,
               }))}
               value={slope}
               disabled={ctx.readOnly}

@@ -101,6 +101,56 @@ describe('plane sheets (DF890)', () => {
     expect(o!.outline).toHaveLength(4)
   })
 
+  it('DF1194: a mirrored clone’s sheet falls from the opposite edge; the plane shows both', async () => {
+    const d = await designDispatcher('Pair', 'mm')
+    const run = async (name: string, args: object) => {
+      const r = await d.dispatch(name, args, ui)
+      if (r.isErr()) throw new Error(JSON.stringify(r.unwrapErr()))
+      return r.unwrap().value
+    }
+    const s = (await run('library.stock.add', {
+      values: {
+        name: 'Alu',
+        shape: 'block',
+        length: '100',
+        width: '40',
+        thickness: '10.1',
+        material: { name: '6061-T6', class: 'aluminum' },
+      },
+    })) as { id: string }
+    const { partId } = (await run('design.part.add', {
+      name: 'Pair',
+      stockLibraryItemId: s.id,
+    })) as { partId: string }
+    await run('design.plane.set', { partId, hinge: 'uMin', angle: '15°' })
+    await run('design.pocket.add', {
+      partId,
+      depth: '1',
+      shape: { kind: 'rectangle', center: ['20', '20'], length: '20', width: '20' },
+      slope: 'plane1',
+    })
+    await run('design.clones.add', {
+      partId,
+      source: { operationIds: ['pocket1'] },
+      rows: [{ kind: 'mirror', flip: 'u' }],
+    })
+    const part = designPart(d.doc)!
+    const sheets = shownSheets(slopeSheets(part, undefined).get('plane1')!, null, true)
+    expect(sheets.map((x) => x.hinge)).toEqual([undefined, 'uMax'])
+    const [a, b, ...more] = planeOverlays(part.dto.planes![0]!, stock, true, sheets)
+    expect(more).toEqual([])
+    expect(a!.key).not.toBe(b!.key)
+    // start lines at the shallow edges (u 10 and 90, 1 mm deep), falling toward each other
+    for (const [o, u, way] of [
+      [a!, 10, 1],
+      [b!, 90, -1],
+    ] as const) {
+      for (const p of o.hinge) expect(p[0]).toBeCloseTo(u, 6)
+      for (const p of o.hinge) expect(p[2]).toBeCloseTo(-1, 6)
+      expect(Math.sign(o.fall.shaft[1][0] - o.fall.shaft[0][0])).toBe(way)
+    }
+  })
+
   it('shows the selected operation’s sheet, all of the selected plane’s up to 4, else the first', () => {
     const s = (operation: string, offset: number): SlopeSheet => ({
       operation,

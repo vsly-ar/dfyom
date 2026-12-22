@@ -1218,6 +1218,10 @@ const pocketSpec: KindSpec<typeof pocketParams, Extract<Operation, { kind: 'pock
       // DF116: through (P4's through pocket, settable on any pocket)
       ...((a.through ?? prev?.through) === true ? { through: true } : {}),
       ...slopeOf(a.slope, prev?.slope),
+      // DF1194: a detached piece's mirrored slope stays so until another one is chosen
+      ...(a.slope === undefined && prev?.slopeFlip !== undefined
+        ? { slopeFlip: prev.slopeFlip }
+        : {}),
       ...reliefsOfArg(a.reliefs, prev?.reliefs, f),
     }
   },

@@ -10,6 +10,7 @@
  */
 import { faceOf, slopeRange } from '../../design/slope-depth'
 import type { Operation } from '../../design/operation'
+import { slopeHinge } from '../../design/plane'
 import { SurfaceTable } from '../../design/surfaces'
 import {
   slopePairs,
@@ -99,9 +100,10 @@ export function slopeWork(
   if (on.isNone() || tilt === undefined || on.unwrap().plane !== undefined) return undefined
   const top = on.unwrap()
   const face = faceOf(top, plan.stock)
-  const u = tilt.hinge === 'uMin' || tilt.hinge === 'uMax'
+  const hinge = slopeHinge(op, tilt)
+  const u = hinge === 'uMin' || hinge === 'uMax'
   const ways: Ways = {
-    hinge: tilt.hinge,
+    hinge,
     side: u ? 'vMin' : 'uMin',
     face,
     size: u ? [face.length, face.width] : [face.width, face.length],

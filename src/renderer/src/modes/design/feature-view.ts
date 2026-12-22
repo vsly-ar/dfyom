@@ -269,6 +269,7 @@ export function cloneInstances(
     // DF1206: the part's centre (its frame's), as the expansion places the clones
     stock: partBoxStock(l.stock, l.part.frame),
     port,
+    planes: l.part.planes,
   })
   return path.rows
     .flatMap((r) => r.points)
