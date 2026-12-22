@@ -2,29 +2,19 @@
 // own colour, hidden from speech (the tip's text says the same).
 // Doc: docs/conventions/info-tips.md#anatomy
 import { cornerReliefMessages } from '../../messages/corner-reliefs'
+import { reliefDrawing } from '../icons/field/cornerRelief'
 import type { HelpTip } from './help-tip'
 import styles from './HelpTip.module.css'
 
-/**
- * A routed corner with its relief (seen from the top, the pocket below right) and the square mate
- * in it, dashed. Corner reliefs: docs/modes/corner-reliefs.md#ui.
- */
+const CORNER = { c: 14, r: 8, right: 62, bottom: 42, gap: 2 }
+
+/** Corner reliefs (the mate dashed): docs/modes/corner-reliefs.md#ui. */
 const DRAWINGS: Readonly<
   Record<NonNullable<HelpTip['drawing']>, readonly { label: string; cut: string; mate: string }[]>
 > = {
   cornerRelief: [
-    // circle of radius 8 through the corner (14, 14), its centre on the bisector
-    {
-      label: cornerReliefMessages.kinds.dogbone,
-      cut: 'M14 42V25.3A8 8 0 0 1 25.3 14H62',
-      mate: 'M16 42V16H62',
-    },
-    // circle of radius 8 centred on the upper wall
-    {
-      label: cornerReliefMessages.kinds.tbone,
-      cut: 'M14 42V14A8 8 0 0 1 30 14H62',
-      mate: 'M16 42V16H62',
-    },
+    { label: cornerReliefMessages.kinds.dogbone, ...reliefDrawing('dogbone', CORNER) },
+    { label: cornerReliefMessages.kinds.tbone, ...reliefDrawing('tbone', CORNER) },
   ],
 }
 

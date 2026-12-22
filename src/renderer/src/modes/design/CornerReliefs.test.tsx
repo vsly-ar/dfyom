@@ -128,8 +128,14 @@ describe('corner reliefs', () => {
   it('Relief adds dogbones, T-bones on a wall and takes them away again', async () => {
     const { user, reliefs, choose } = await renderPocket()
     expect(reliefs()).toBeUndefined()
+    // DF1195: the field pictures the choice, a dogbone without one
+    const picture = () =>
+      inspector().querySelector('svg[data-icon^="relief"]')?.getAttribute('data-icon')
+    await within(inspector()).findByRole('combobox', { name: 'Relief' })
+    expect(picture()).toBe('reliefDogbone')
     await choose('Relief', 'Dogbone')
     await waitFor(() => expect(reliefs()).toMatchObject({ kind: 'dogbone' }))
+    expect(picture()).toBe('reliefDogbone')
     expect(reliefs()).not.toHaveProperty('corners')
     // dogbones of every corner: nothing to list
     expect(within(inspector()).queryByRole('list', { name: 'Corners' })).toBeNull()
@@ -140,6 +146,7 @@ describe('corner reliefs', () => {
 
     await choose('Relief', 'T-bone')
     await waitFor(() => expect(reliefs()).toMatchObject({ kind: 'tbone' }))
+    await waitFor(() => expect(picture()).toBe('reliefTbone'))
     expect(reliefs()).toHaveProperty('clearance.source', '0.1')
     await waitFor(() => expect(within(corners()).getAllByRole('listitem')).toHaveLength(4))
     const wall = (corner: string) =>

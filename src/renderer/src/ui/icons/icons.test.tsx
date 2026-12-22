@@ -41,6 +41,8 @@ describe('field illustrations', () => {
       'tabWidth',
       'tabThickness',
       'skinThickness',
+      'reliefDogbone',
+      'reliefTbone',
       'reliefClearance',
       'breakthrough',
       'counterboreDiameter',
