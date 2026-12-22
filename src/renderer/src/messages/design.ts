@@ -2418,7 +2418,7 @@ export const designMessages = {
     /** The empty part inspector: no face selected (RL10: a label; `emptyHint` is its (i)). */
     empty: 'No face selected',
     /** How operations get onto a face: the (i) of `empty`. */
-    emptyHint: 'Select a face in the viewport (Alt+click for a floor) to add operations on it.',
+    emptyHint: 'Select a face in the viewport (double-click a floor) to add operations on it.',
     summary: (label: string) => `Selected face: ${label}; operations you add start on it.`,
   },
 

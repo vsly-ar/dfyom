@@ -6,7 +6,7 @@
 // marker (task F2), and the visible references as ghosts (task R3); named and rotated shapes'
 // outlines through the renderer's 2D port (task U1); while the Reference panel is open, Fit mode's
 // preview placement and "See through stock" (dogfood DF2, DF5); a selected face (DF22): a stock
-// face click or Alt+click on a floor selects it, drawn selected with its face-frame axes; a split
+// face click, or a double click or Alt+click on a floor, selects it, drawn selected with its face-frame axes; a split
 // source's exploded preview while its part inspector shows (split parts 4a polish).
 // Doc: docs/conventions/ui.md#selection-and-picking, #evaluation-status-pending-outdated-failed,
 // #design-and-plan-controls-v02, #reference-ghost-v02, #reference-panel-hardening-df2df8
@@ -620,8 +620,13 @@ export function useDesignScene(): SceneProps {
     // operation's second click selects its feature (ui.md § Feature selection in the viewport)
     onSelect: (target, modifiers) => {
       if (target === null) return select(null)
-      // a stock face, or Alt+click on a floor or tab top, selects the face (DF22)
-      const clicked = clickedFace(part, target.surface, modifiers?.alt === true)
+      // a stock face, or Alt+click (DF22) or a double click (DF1193) on a floor or tab top,
+      // selects the face
+      const clicked = clickedFace(
+        part,
+        target.surface,
+        modifiers?.alt === true || modifiers?.double === true,
+      )
       if (clicked !== undefined) return select(faceSelectionId(clicked.id))
       if (target.operation === 'stock') return select(null)
       const inst = part === undefined ? undefined : instanceOfOperation(part, target.operation)

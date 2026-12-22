@@ -157,6 +157,12 @@ const facesCamera = (normal: Vec3, back: Vec3): boolean => {
   return d > 0.05 * Math.hypot(...normal) * Math.hypot(...back)
 }
 
+/** How a surface was clicked. */
+export interface SelectModifiers {
+  readonly alt: boolean
+  readonly double?: true
+}
+
 export interface ViewportProps {
   /** The current (or last good) evaluation; `null` before the first one. */
   mesh: ViewportMesh | null
@@ -237,9 +243,10 @@ export interface ViewportProps {
   announcement?: string | null
   /**
    * Click on a surface → its target (with the click's modifiers: Alt+click selects a face, DF22);
-   * click on empty space or Escape → `null`.
+   * click on empty space or Escape → `null`. `double`: the second click of a double click, with
+   * the first click's target, whatever the pointer is on now (DF1193).
    */
-  onSelect?: (target: SurfaceTarget | null, modifiers?: { readonly alt: boolean }) => void
+  onSelect?: (target: SurfaceTarget | null, modifiers?: SelectModifiers) => void
   /**
    * Click on a surface in a mode that keeps its selection on a click on empty space and clears it
    * with Escape on the window (Plan, DF1125); `onSelect` is absent then.
@@ -442,6 +449,8 @@ export function Viewport({
   const regionRef = useRef<HTMLDivElement>(null)
   const controls = useRef<CameraControlsImpl>(null)
   const down = useRef<{ x: number; y: number } | null>(null)
+  // DF1193: what the first click of a double click hit (null: empty space)
+  const firstClick = useRef<SurfaceTarget | null>(null)
   const summaryId = useId()
   const reducedMotion = useReducedMotion()
   // pick mode ending without a pick (Escape, the pressed pick toggle again) is announced politely
@@ -758,6 +767,18 @@ export function Viewport({
     (r: CubeRegion | null): boolean => setup !== null && sameRegion(r, setupFace),
     [setup, setupFace],
   )
+  /**
+   * A click at `target` (null: empty space). The second click of a double click goes to what the
+   * first one hit: the view may be on its way to that operation's side by then (DF1193, DF1200).
+   */
+  const selectAt = (target: SurfaceTarget | null, e: MouseEvent) => {
+    const first = firstClick.current
+    if (e.type === 'click' && e.detail >= 2 && first !== null)
+      return onSelect?.(first, { alt: e.altKey, double: true })
+    firstClick.current = target
+    if (target === null) onSelect?.(null)
+    else onSelect?.(target, { alt: e.altKey })
+  }
   const onCubeClick = useCallback(
     (r: CubeRegion, e: MouseEvent) => {
       if (!isClick(down.current, { x: e.clientX, y: e.clientY })) return
@@ -1289,7 +1310,8 @@ export function Viewport({
             !coordOn &&
             isClick(down.current, { x: e.clientX, y: e.clientY })
           )
-            onSelect?.(null)
+            // a double click is over with its second click (`dblclick` comes after it)
+            if (e.type !== 'dblclick') selectAt(null, e)
         }}
       >
         <Scene
@@ -1353,7 +1375,7 @@ export function Viewport({
               if (pick.loops !== undefined || !pick.eligible.has(target.surface)) return
               setPicked(true)
               onPick?.(target)
-            } else if (onSelect) onSelect(target, { alt: e.nativeEvent.altKey })
+            } else if (onSelect) selectAt(target, e.nativeEvent)
             // a move under the pointer selects its toolpath instead (above)
             else if (run?.onToolpathClick === undefined || shownHover === null)
               onSurfaceClick?.(target)

@@ -8,7 +8,7 @@ Every operation and feature sits on a face of the part: the stock top, a floor o
 
 ## In DFYOM
 
-Select a face in the view (Alt+click for a floor) and Add puts new operations on it. Depths are measured down from that face, into the material; positions are measured on it.
+Select a face in the view (double-click a floor, or Alt+click it) and Add puts new operations on it. Depths are measured down from that face, into the material; positions are measured on it.
 
 ## On
 

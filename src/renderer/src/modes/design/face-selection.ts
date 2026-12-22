@@ -1,4 +1,4 @@
-// Face selection in design mode (dogfood DF22): a click on a stock face, or Alt+click on a floor or
+// Face selection in design mode (dogfood DF22): a click on a stock face, or a double click or Alt+click on a floor or
 // tab top, selects that face; Add then creates the operation on it. The face lives in the design
 // selection as `face:<surface id>` (one selection per mode). Pure.
 // Doc: docs/conventions/ui.md#selection-and-picking, docs/modes/design.md#design-ui-task-36,
@@ -68,17 +68,17 @@ export function selectedFace(
 
 /**
  * What a viewport click selects (ui.md § Selection and picking): a stock face selects that face;
- * Alt+click selects any face target (a floor, a tab top); otherwise undefined (the operation).
+ * `any` (a double click, DF1193, or Alt+click) selects any face target (a floor, a tab top); otherwise undefined (the operation).
  */
 export function clickedFace(
   part: DesignPart | undefined,
   surface: string,
-  alt: boolean,
+  any: boolean,
 ): SelectedFace | undefined {
   if (part === undefined) return undefined
   const face = faceOf(part, surface)
   // SM-10e: a user plane is selected as a stock face is
-  return face !== undefined && (face.stockFace || isPlaneFace(face) || alt) ? face : undefined
+  return face !== undefined && (face.stockFace || isPlaneFace(face) || any) ? face : undefined
 }
 
 /** Where Add puts an operation of `kind` with `face` selected: its `on` and the room it has there. */
