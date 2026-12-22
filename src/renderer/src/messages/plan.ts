@@ -2498,8 +2498,6 @@ const CHECK: Readonly<Record<string, string>> = {
   slant: 'has too short a cutting edge for the chamfer',
   // DF429
   recess: 'would cut into the wall around the chamfer',
-  // DF1129: an upright cone on a sloped face
-  slope: 'would cut too deep into the sloped face beside the bevel',
   // DF678
   through: 'would go through the board: the chamfer is deeper than it',
 }
@@ -2707,9 +2705,19 @@ export function findingText(
         typeof better === 'string'
           ? ` ${better} reaches more of it.`
           : ' A narrower V-bit may reach it.'
+      // RE8: where a slope climbs too steeply no V-bit of the angle helps
+      if (w.rule === 'steep')
+        return w.code === 'plan.chamferNone'
+          ? 'This edge climbs too steeply for a V-bit of this angle: nothing is cut.'
+          : `${lengthText(sharp, units)} of ${lengthText(of, units)} stay sharp, the edge climbs too steeply there for a V-bit of this angle.`
       return w.code === 'plan.chamferNone'
         ? `A wall stands too close to this edge for the tool: nothing is cut.${instead}`
         : `${lengthText(sharp, units)} of ${lengthText(of, units)} stay sharp, a wall is too close there for the tool.${instead}`
+    }
+    case 'plan.chamferOffcut': {
+      const depth = p['depth']
+      if (typeof depth !== 'number') return sentence(message)
+      return `The V-bit cuts up to ${lengthText(depth, units)} deep into the offcut beside this edge. Use a smaller V-bit or tip offset.`
     }
     case 'plan.skinGone': {
       const [left, skin] = [p['left'], p['thickness']]
@@ -3011,8 +3019,6 @@ export const FINDING_TITLES: Readonly<
       plungeDepth: 'Plunge below the edge',
       plungeThrough: 'Plunge below the board',
       recess: 'Tool hits the wall around the chamfer',
-      slope: 'Chamfer cuts too deep on the slope',
-      slopeOvercut: 'Chamfer a little too deep on the slope',
       through: 'Chamfer deeper than the board',
       // DF601: a bevel roughing's flat end mill
       roughAir: 'No air to enter the bevel',
@@ -3046,6 +3052,7 @@ export const FINDING_TITLES: Readonly<
   },
   'plan.chamferPartly': { default: 'Edge partly sharp' },
   'plan.chamferNone': { default: 'No edge in reach' },
+  'plan.chamferOffcut': { default: 'Cuts into the offcut' },
   'plan.skinGone': { default: 'Onion skin cut away' },
   'plan.tabsGone': { default: 'Tabs cut away' },
   'plan.skinByHand': { default: 'Skin left to free by hand' },

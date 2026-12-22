@@ -23,7 +23,6 @@ import type { AppError } from '../../shared/errors/app-error'
 import type { ResolvedFeeds } from './feeds'
 import type { ChamferRecesses, ResolvedStrategy } from './strategy'
 import { chamferCuts, holeDepth, loopCut, materialBelow, toolRoom } from './strategy'
-import { bevelOvercut, OVERCUT_NOTICE } from '../geometry/bevel-slope'
 import { chamferFit } from '../geometry/tool-fit'
 import { localStock, type Direction } from '../geometry/face'
 import { PLANE_ID_PATTERN } from '../geometry/plane'
@@ -44,6 +43,7 @@ export const PLAN_WARNING_CODES = [
   // RE7: docs/modes/edge-chamfers.md#stretches
   'plan.chamferPartly',
   'plan.chamferNone',
+  'plan.chamferOffcut',
   // DF998: docs/plans/proposal-stock-and-part.md#a-facing-and-the-hold-of-the-other-face-df998
   'plan.facingClosed',
   // DF988: docs/modes/plan-v0.1.md#a-face-that-stays-df988
@@ -474,9 +474,6 @@ export function toolFindings(
             ...(i.strategy.kind === 'chamfer' && i.strategy.scallop !== undefined
               ? { scallop: i.strategy.scallop }
               : {}),
-            ...(i.strategy.kind === 'chamfer' && i.strategy.tipOffset !== undefined
-              ? { tipOffset: i.strategy.tipOffset }
-              : {}),
             ...toolRoom(op, part.operations, stock, part.planes, i.recesses),
           }
           const cone = {
@@ -502,19 +499,6 @@ export function toolFindings(
             add('tool', unfit.rule, unfit.detail, numeric(unfit.values))
             break
           }
-          // DF1129: on a slope the cone cuts a little too deep, which does not spoil the bevel
-          if (op.radius !== undefined || tool.type !== 'chamferMill') break
-          const overcut = bevelOvercut(bevel, cone, bevel.tipOffset)
-          if (overcut > OVERCUT_NOTICE)
-            out.push({
-              field: 'tool',
-              rule: 'slopeOvercut',
-              severity: 'warning',
-              message:
-                `on the sloped face the V-bit cuts up to ${+overcut.toFixed(2)} mm too deep ` +
-                'beside the bevel: a smaller chamfer or only the downhill side avoids it',
-              params: { overcut },
-            })
           break
         }
         const cut = chamferCuts(op, part.operations, stock, tool, part.planes, i.recesses)

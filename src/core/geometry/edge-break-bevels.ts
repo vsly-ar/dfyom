@@ -3,7 +3,7 @@
  * (DF1122, RE4). The design breaks the runs of the part as it is before the edge break: where the
  * operation's loops at the height read from the operations (`edge.top`, `onZ`) give the same bevel,
  * the solid is the one built from the loops, else it is built from the runs (`run-bevels.ts`). A
- * V-bit along a general edge follows the runs (RE7), except on a slope; the toolpath of any other
+ * V-bit along a general edge follows the runs (RE7), on a slope too (RE8); the toolpath of any other
  * chamfer or fillet goes along the loops, and a bevel it would cut elsewhere is not cut at all.
  * Doc: docs/architecture/geometry.md#bevels-on-the-real-edges
  *
@@ -104,7 +104,7 @@ export function edgeBreakResult(
   let off = 0
   let steep = 0
   for (const r of chosen.runs) {
-    const at = stationsOf(r, shapes.face(r), cot)
+    const at = stationsOf(r, shapes.face(r), cot, radius !== undefined)
     steep += (r.length * at.filter((s) => !s.reach).length) / at.length
     // a fillet's tool is lifted off the round on a slope (DF714): its shape is the level one
     if (radius === undefined)
@@ -152,8 +152,7 @@ export function edgeBreakResult(
     return { operation, bevel: 'loops', runs: chosen.runs }
   // RE7: a V-bit along a general edge follows the runs themselves, at their heights
   const follows = isLoopChamfer(op) && radius === undefined
-  const sloped = off > FOLLOWS || steep > 0
-  const uncut = !follows ? differs : sloped ? 'slope' : undefined
+  const uncut = follows ? undefined : differs
   return {
     operation,
     bevel: 'runs',

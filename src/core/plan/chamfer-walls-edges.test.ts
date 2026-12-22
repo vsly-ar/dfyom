@@ -277,7 +277,7 @@ describe('the walls at heights, grooves and open ends (DF709)', () => {
     ],
   ])('ordinary work is still accepted: %s', async (name, op, build) => {
     for (const d of ['4', '12']) {
-      const r = await cut(op, vbit(d), build, {}, undefined, !name.includes('slope'))
+      const r = await cut(op, vbit(d), build)
       expect(r.errors, `Ø${d}`).toEqual([])
       expect(r.toolpath?.passes.length, `Ø${d}`).toBeGreaterThan(0)
     }

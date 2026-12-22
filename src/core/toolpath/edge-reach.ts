@@ -10,6 +10,13 @@ import type { Loop } from '../geometry/2d/model'
 import { EdgeTopIndex } from '../geometry/edge-top'
 import type { Vec2, Vec3 } from '../geometry/model'
 import { TipFloor, type TipProfile, type Triangles } from '../geometry/tip-floor'
+import {
+  BevelHeights,
+  bevelReaches,
+  type BevelShape,
+  type RunFace,
+  linesOf,
+} from '../geometry/bevel-heights'
 import { segClosest } from './region-rings'
 import { segLength, segPoint, segReverse, segSlice, type Seg, type Seg3 } from './path'
 
@@ -17,6 +24,8 @@ import { segLength, segPoint, segReverse, segSlice, type Seg, type Seg3 } from '
 export interface ChamferEdges {
   /** Its runs (`PartEdge.points`): the air on their left. */
   readonly runs: readonly (readonly Vec3[])[]
+  /** Per run the face beside it (RE8). */
+  readonly faces: readonly RunFace[]
   /** The finished part around them: nothing of the tool may enter it. */
   readonly part: Triangles
   /** Offcuts and slugs around them: the cutting edge may enter them, the shank may not. */
@@ -25,8 +34,13 @@ export interface ChamferEdges {
 
 /** How far the tip may stand below its floor (mm): the mesh has up to 0.01 mm of its own. */
 export const REACH_TOLERANCE = 0.02
-/** On a slope the level bevel moved with the edge is itself up to this far off (mm), until RE8. */
-const SLOPED = 0.02
+/**
+ * On a slope the tip is held at the floor (`held`): where that is this much of the bevel's depth higher
+ * (beside a corner the tool is too wide for), the bevel is still cut, that much less deep.
+ */
+const SLOPED = 0.25
+/** The held tip stays this far under the floor (mm): what the mesh has of its own. */
+const HELD = 0.01
 /** Places on the edge are this near each other (mm). */
 const STEP = 0.25
 /** A stretch between two sharp ones shorter than this is left sharp too (mm, RE-H). */
@@ -39,6 +53,24 @@ const AIR_PASS = 30
 const NOISE = 0.02
 /** Heights this near are one (mm). */
 const LEVEL = 0.02
+
+/**
+ * RE8: how much wider than on level edges a cone must be to cut the bevel in one ring, its axis up to
+ * `offset` into the air (`BevelHeights.stretch`).
+ */
+export function stretchOf(
+  edges: ChamferEdges,
+  shape: BevelShape,
+  radius: number,
+  offset: number,
+): number {
+  const lines = linesOf(edges.runs)
+  return [...new Set(lines)].reduce((most, n) => {
+    const of = <T>(all: readonly T[]) => all.filter((_, i) => lines[i] === n)
+    const heights = new BevelHeights(of(edges.runs), of(edges.faces), shape, radius)
+    return heights.sloped ? Math.max(most, heights.stretch(0), heights.stretch(offset)) : most
+  }, 1)
+}
 
 /** Where a ring's tip runs from the edge: into the air by `offset`, `depth` below the edge. */
 export interface TipStand {
@@ -80,7 +112,7 @@ export class EdgeReach {
   private readonly index: EdgeTopIndex
   /** The connected line of edges each run is of, and each line's heights. */
   private readonly lines: readonly number[]
-  private readonly heights: ReadonlyMap<number, EdgeTopIndex>
+  private readonly heights: ReadonlyMap<number, BevelHeights>
   private readonly floors: readonly { readonly floor: TipFloor; readonly lift: number }[]
   private readonly reached: (readonly Reached[])[]
   private readonly tolerance: number
@@ -89,11 +121,14 @@ export class EdgeReach {
   /** The length of the edges, and how much of it stays sharp (mm). */
   readonly length: number
   readonly sharp: number
+  /** How much of `sharp` climbs too steeply for a V-bit of this angle (mm). */
+  readonly steep: number
 
   constructor(
     private readonly edges: ChamferEdges,
     private readonly loops: readonly Loop[],
-    tool: ReachTool,
+    private readonly shape: BevelShape,
+    private readonly tool: ReachTool,
     stands: readonly TipStand[],
     private readonly spots: ReachSpots = {},
   ) {
@@ -101,10 +136,10 @@ export class EdgeReach {
     this.index = new EdgeTopIndex({ chains: edges.runs })
     this.lines = linesOf(edges.runs)
     this.heights = new Map(
-      this.lines.map((n) => [
-        n,
-        new EdgeTopIndex({ chains: edges.runs.filter((_, i) => this.lines[i] === n) }),
-      ]),
+      [...new Set(this.lines)].map((n) => {
+        const of = <T>(all: readonly T[]) => all.filter((_, i) => this.lines[i] === n)
+        return [n, new BevelHeights(of(edges.runs), of(edges.faces), shape, tool.radius)]
+      }),
     )
     const disc = { tip: tool.radius, radius: tool.radius, rise: tool.rise }
     this.floors = [
@@ -113,14 +148,16 @@ export class EdgeReach {
     ]
     const zs = edges.runs.flatMap((r) => r.map((p) => p[2]))
     this.top = Math.max(...zs)
-    const sloped = edges.runs.some((r) => r.some((p) => Math.abs(p[2] - r[0]![2]) > 1e-3))
-    this.tolerance = REACH_TOLERANCE + (sloped ? SLOPED : 0)
-    const own = edges.runs.map((r) => this.stretchesOf(r, stands))
+    this.tolerance =
+      REACH_TOLERANCE +
+      ([...this.heights.values()].some((h) => h.sloped) ? SLOPED * shape.width * shape.cot : 0)
+    const own = edges.runs.map((r, i) => this.stretchesOf(r, i, stands))
     this.reached = withoutIslands(edges.runs, own)
-    let [length, sharp] = [0, 0]
+    let [length, sharp, steep] = [0, 0, 0]
     edges.runs.forEach((r, i) => {
       const { flat, real } = lengthOf(r)
       length += real
+      steep += this.steepOf(r, edges.faces[i]!)
       if (flat <= 0) return
       const cut = this.reached[i]!.reduce((n, [a, b]) => n + b - a, 0)
       const spared = left === undefined || flat - cut < 1e-6 ? 0 : this.spared(r, i, left)
@@ -128,11 +165,64 @@ export class EdgeReach {
     })
     this.length = length
     this.sharp = sharp < 1e-6 ? 0 : sharp
+    this.steep = Math.min(this.sharp, steep)
   }
 
-  /** The height beside `p` of the edges of line `line`. */
+  /** The height beside `p` a ring of a level bevel is moved to along the edges of line `line`. */
   heightAt(p: Vec2, line: number): number {
     return this.heights.get(line)?.at(p) ?? this.top
+  }
+
+  /** RE8: whether the face beside line `line` climbs. */
+  sloped(line: number): boolean {
+    return this.heights.get(line)?.sloped === true
+  }
+
+  /** RE8: the tip over `p` no lower than the part allows; offcuts do not hold it. */
+  held(p: Vec2, z: number): number {
+    return Math.max(z, this.floors[0]!.floor.at(p) - HELD - (this.spots.slack?.(p) ?? 0))
+  }
+
+  /** RE8: how deep the tool goes into an offcut with its tip over `p` at `z` (mm). */
+  intoWaste(p: Vec2, z: number): number {
+    if (this.edges.waste.length === 0) return 0
+    this.offcut ??= new TipFloor(this.edges.waste, this.tool)
+    return Math.max(0, this.offcut.at(p) - z)
+  }
+
+  private offcut: TipFloor | undefined
+
+  /**
+   * RE8: how far the tool may run out past a corner along `way` (from the corner on), `depth` below
+   * the edge, until it goes into an offcut, or deeper than at the corner (mm).
+   */
+  runOut(way: Seg, depth: number): number {
+    const length = segLength(way)
+    if (this.edges.waste.length === 0) return length
+    const place = this.index.place(segPoint(way, 0))
+    if (place === undefined) return length
+    const line = this.lines[place.chain]!
+    const n = Math.max(1, Math.ceil(length / STEP))
+    const into = (p: Vec2) => this.intoWaste(p, this.heightAt(p, line) - depth)
+    const most = into(segPoint(way, 0)) + REACH_TOLERANCE
+    for (let k = 1; k <= n; k++) {
+      if (into(segPoint(way, k / n)) > most) return (length * (k - 1)) / n
+    }
+    return length
+  }
+
+  /** The length of a run that climbs too steeply for the V-bit. */
+  private steepOf(run: readonly Vec3[], face: RunFace): number {
+    return run.slice(1).reduce((n, b, k) => {
+      const a = run[k]!
+      const l = Math.hypot(b[0] - a[0], b[1] - a[1])
+      if (
+        l < 1e-9 ||
+        bevelReaches(face.gradient, [(b[0] - a[0]) / l, (b[1] - a[1]) / l], this.shape.cot)
+      )
+        return n
+      return n + Math.hypot(l, b[2] - a[2])
+    }, 0)
   }
 
   /** Whether the tip may stand over `p` at `z`. */
@@ -164,8 +254,10 @@ export class EdgeReach {
   }
 
   /** The reached stretches of a run, by the length along it. */
-  private stretchesOf(run: readonly Vec3[], stands: readonly TipStand[]): Reached[] {
+  private stretchesOf(run: readonly Vec3[], i0: number, stands: readonly TipStand[]): Reached[] {
     const out: [number, number][] = []
+    const line = this.lines[i0]!
+    const sloped = this.sloped(line)
     let from = 0
     let open: number | undefined
     for (let i = 0; i + 1 < run.length; i++) {
@@ -173,14 +265,17 @@ export class EdgeReach {
       const l = Math.hypot(b[0] - a[0], b[1] - a[1])
       if (l < 1e-9) continue
       const air: Vec2 = [-(b[1] - a[1]) / l, (b[0] - a[0]) / l]
+      const along: Vec2 = [(b[0] - a[0]) / l, (b[1] - a[1]) / l]
+      const steep = !bevelReaches(this.edges.faces[i0]!.gradient, along, this.shape.cot)
       const ok = (u: number): boolean => {
+        if (steep) return false
         const c: Vec2 = [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u]
         // an arc's points are on it, its chords are not
         const on = closestOnChains(this.loops, c)
         const q = on !== undefined && on.distance < ON_EDGE ? on.point : c
         const z = a[2] + (b[2] - a[2]) * u
         return stands.every((s) => {
-          const free = (p: Vec2) => this.allowed(p, z - s.depth)
+          const free = (p: Vec2) => this.allowed(p, (sloped ? this.heightAt(p, line) : z) - s.depth)
           if (free([q[0] + air[0] * s.offset, q[1] + air[1] * s.offset])) return true
           // in an inside corner the ring turns before it is beside the edge, and still cuts it
           const near = nearestOf(s.rings, q)
@@ -222,7 +317,8 @@ export class EdgeReach {
     const place = this.index.place(p)
     if (place === undefined) return 'off'
     const line = this.lines[place.chain]!
-    if (!this.allowed(p, place.z - depth)) return 'off'
+    if (!this.allowed(p, (this.sloped(line) ? this.heightAt(p, line) : place.z) - depth))
+      return 'off'
     const on = closestOnChains(this.loops, p)
     const there = on === undefined ? undefined : this.index.place(on.point)
     if (there !== undefined && there.d > ON_EDGE) return `air ${line}`
@@ -231,19 +327,27 @@ export class EdgeReach {
       : 'off'
   }
 
-  /** Whether the tip may go straight from `a` to `b` at `z`. */
-  clear(a: Vec2, b: Vec2, z: number): boolean {
+  /**
+   * Whether the tip may go straight from `a` to `b`, `depth` below the edges of line `line`. Beside a
+   * slope it is held at the floor on its way: only what stands over the edge is in its way.
+   */
+  clear(a: Vec2, b: Vec2, depth: number, line: number): boolean {
+    const sloped = this.sloped(line)
+    const z = this.heightAt(b, line) - depth
     const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / STEP))
     for (let i = 0; i <= n; i++) {
       const p: Vec2 = [a[0] + ((b[0] - a[0]) * i) / n, a[1] + ((b[1] - a[1]) * i) / n]
-      if (!this.allowed(p, z)) return false
+      if (!this.allowed(p, sloped ? this.heightAt(p, line) : z)) return false
     }
     return true
   }
 
   /** Whether the lift in a corner from `crease`, `depth` below the edge, up to `top` keeps off. */
   liftClear(crease: Vec2, top: Vec2, depth: number): boolean {
-    const z = this.index.at(crease) ?? this.top
+    const place = this.index.place(crease)
+    const line = place === undefined ? undefined : this.lines[place.chain]!
+    const z =
+      line === undefined ? this.top : this.sloped(line) ? this.heightAt(crease, line) : place!.z
     const n = Math.max(1, Math.ceil(Math.hypot(top[0] - crease[0], top[1] - crease[1]) / FADE_STEP))
     return Array.from({ length: n + 1 }, (_, i) => i / n).every((u) =>
       this.allowed(
@@ -420,21 +524,6 @@ function nearestOf(
     if (best === undefined || d < best.d) best = { p: q, d }
   }
   return best
-}
-
-/** Per run a number, the same for runs that go on into each other. */
-function linesOf(runs: readonly (readonly Vec3[])[]): number[] {
-  const line = runs.map((_, i) => i)
-  runs.forEach((a, i) =>
-    runs.forEach((b, j) => {
-      if (!meet(a.at(-1)!, b[0]!)) return
-      const [to, from] = [line[i]!, line[j]!]
-      line.forEach((x, k) => {
-        if (x === from) line[k] = to
-      })
-    }),
-  )
-  return line
 }
 
 /** Whether two ends of runs are one point. */

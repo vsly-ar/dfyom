@@ -6,7 +6,8 @@ import { describe, expect, it } from 'vitest'
 import { expectOk } from '../../shared/testing/result'
 import { chamfer, pocket, rect } from '../design/edge-break.fixture'
 import type { Move, Toolpath } from '../toolpath/model'
-import { planOf, rim, step, ui, type Features } from './left-out.fixture'
+import { cut, vbit } from './chamfer-walls.fixture'
+import { planOf, rim, slope, step, ui, type Features } from './left-out.fixture'
 
 type Plan = Awaited<ReturnType<typeof planOf>>
 
@@ -159,5 +160,53 @@ describe('a chamfer on the real edges (RE7)', () => {
     expect(reach(p)).toMatchObject([{ code: 'plan.chamferNone', severity: 'warning' }])
     const [program] = await p.export()
     expect(program).toMatch(/G1/)
+  })
+
+  it('a side alone ends at its corner before it runs into the offcut (RE8)', async () => {
+    const outline: Features[number] = [
+      'profile',
+      { side: 'outside', slotWidth: '6.3', shape: rect(50, 30, 80, 40) },
+    ]
+    const p = await generated([outline, chamfer('profile1', { sides: [0] }, '2')])
+    expect(own(p)).toEqual([])
+    const xs = cuts(toolpathOf(p)).map((m) => m.to[0])
+    // the slot is at 3.7…10 left of the part: the cone, 2 mm wide at the face, stays in it
+    expect(Math.min(...xs)).toBeGreaterThan(5.6)
+    expect(Math.min(...xs)).toBeLessThan(10.01)
+    expect(Math.max(...xs)).toBeGreaterThan(89.99)
+    expect(Math.max(...xs)).toBeLessThan(94.4)
+  })
+
+  it.each([
+    ['one side', { sides: [0] }],
+    ['the whole outline', {}],
+  ])(
+    '%s with a bevel wider than the slot: how deep the offcut is cut is said (RE8)',
+    async (_, on) => {
+      const r = await cut(
+        'edgeBreak1_edge1',
+        vbit('20', { fluteLength: '12' }),
+        async (run, id) => {
+          const shape = rect(50, 30, 60, 30)
+          await run('design.profile.add', { partId: id, side: 'outside', slotWidth: '6.3', shape })
+          const targets = [{ edgeOf: 'profile1', ...on }]
+          await run('design.edgeBreak.add', { partId: id, width: '7.5', targets })
+        },
+      )
+      expect(r.errors).toEqual([])
+      // 7.5 mm deep, the offcut 6.3 mm off
+      const { warnings } = r.setup!.query('plan.warning.list', { planId: r.planId }) as {
+        warnings: { code: string; rule?: string; params: { depth?: number } }[]
+      }
+      const said = warnings.filter((w) => w.code === 'plan.chamferOffcut')
+      expect(said).toMatchObject([{ severity: 'warning', rule: 'offcut' }])
+      expect(said[0]!.params.depth).toBeCloseTo(1.2, 1)
+    },
+  )
+
+  it('where the edge climbs too steeply that is the reason said (RE8)', async () => {
+    const p = await generated([...slope(45), chamfer('pocket2')])
+    expect(reach(p)).toMatchObject([{ severity: 'warning', rule: 'steep' }])
+    expect(reach(p)[0]!.params).not.toHaveProperty('better')
   })
 })

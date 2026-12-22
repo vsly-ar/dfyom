@@ -60,7 +60,6 @@ const CASES: [rule: string, title: string, features: Features][] = [
       rim,
     ],
   ],
-  ['slope', 'its edge climbs', [...slope(20), chamfer('pocket2', { sides: [0] }, '2')]],
   ['step', 'its edge has a step', [...step, fillet('profile1')]],
   [
     'height',
@@ -160,8 +159,8 @@ describe('a chamfer that is not cut (RE4)', () => {
     const tips = ends
       .slice(1)
       .flatMap((to, i) =>
-        Array.from({ length: 50 }, (_, k) =>
-          to.map((v, j) => ends[i]![j]! + ((v - ends[i]![j]!) * k) / 50),
+        Array.from({ length: 1000 }, (_, k) =>
+          to.map((v, j) => ends[i]![j]! + ((v - ends[i]![j]!) * k) / 1000),
         ),
       )
     // the front side runs along y = 15, d into the part; the face lies at −x · tan 10°

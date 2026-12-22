@@ -74,7 +74,7 @@ describe('a bevel on the real edge (RE4)', () => {
     // the pocket's front side runs up the slope: 10 mm in plan view, both ends in the corners
     const input = await onSlope(deg, `${w}`, 0)
     const e = evaluate(input)
-    expect(result(e)).toMatchObject({ bevel: 'runs', uncut: 'slope', runs: 1 })
+    expect(result(e)).toEqual({ operation: 'edgeBreak1_edge1', bevel: 'runs', runs: 1 })
     const want = (10 * w * w * Math.sqrt(1 - t * t)) / 2
     expect(Math.abs(taken(input) / want - 1)).toBeLessThan(0.005)
   })
@@ -114,9 +114,24 @@ describe('a bevel on the real edge (RE4)', () => {
       await add('edgeBreak.add', chamfer(edge, {}, '1')[1])
       const input = inputOf(s)
       const e = evaluate(input)
-      expect(result(e), `${kind} ${radius}`).toMatchObject({ bevel: 'runs', uncut: 'slope' })
+      expect(result(e), `${kind} ${radius}`).toMatchObject({ bevel: 'runs' })
+      expect(result(e)).not.toHaveProperty('uncut')
       expect(taken(input)).toBeGreaterThan(5)
     }
+  })
+
+  it.each([5, 20, 38])('goes round a circle on a %d° slope', async (deg) => {
+    const s = await partSetup()
+    const add = (name: string, args: object) =>
+      s.run(`design.${name}`, { partId: s.partId, ...args })
+    await add('plane.set', { hinge: 'uMin', angle: `${deg}°` })
+    await add('pocket.add', { depth: '0', slope: 'plane1', shape: rect(14, 30, 28.2, 70) })
+    const shape = { kind: 'circle', center: ['12', '30'], diameter: '16' }
+    await add('profile.add', { side: 'outside', slotWidth: '3', shape })
+    await add('edgeBreak.add', chamfer('profile1', {}, '1')[1])
+    const input = inputOf(s)
+    expect(result(evaluate(input))).toMatchObject({ bevel: 'runs', runs: 1 })
+    expect(taken(input)).toBeGreaterThan(10)
   })
 
   it('leaves an edge steeper than the V-bit reaches sharp', async () => {

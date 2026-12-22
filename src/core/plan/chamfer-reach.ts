@@ -1,8 +1,9 @@
 /**
  * What a chamfer's tool leaves sharp (DF1122, RE7): `plan.chamferPartly`, or `plan.chamferNone`
  * when it reaches nothing of the edge and the operation has no moves, read from its current
- * toolpath. Each names the V-bit of the library that reaches more, if there is one.
- * Doc: docs/modes/edge-chamfers.md#stretches
+ * toolpath. Each names the V-bit of the library that reaches more, if there is one. RE8: and where it
+ * cuts into an offcut beside the edge (`plan.chamferOffcut`).
+ * Doc: docs/modes/edge-chamfers.md#stretches, #offcuts-beside-the-edge
  */
 import type { Region2dPort } from '../geometry/2d/port'
 import { CHAMFER_ANGLE_TOLERANCE } from '../geometry/tool-fit'
@@ -77,25 +78,44 @@ export function chamferReachFindings(
   return inputs.flatMap((input): PlanWarning[] => {
     if (input.kind !== 'chamfer') return []
     const tp = current(input)
-    if (tp?.sharp === undefined) return []
+    const into = tp?.intoOffcut
+    const offcut: PlanWarning[] =
+      into === undefined
+        ? []
+        : [
+            {
+              code: 'plan.chamferOffcut',
+              severity: 'warning',
+              message: `the V-bit cuts up to ${+into.toFixed(1)} mm deep into the offcut beside this edge: a smaller V-bit or tip offset keeps out of it`,
+              planOperationId: input.planOperationId,
+              rule: 'offcut',
+              params: { depth: +into.toFixed(1) },
+            },
+          ]
+    if (tp?.sharp === undefined) return offcut
     const { length, of } = sharpOf(tp)
+    // RE8: most of it climbs too steeply: no other V-bit of this angle reaches it
+    const steep = tp.sharp.reduce((n, x) => n + (x.steep ?? 0), 0) > length / 2
     const none = !tp.passes.some((p) => p.moves.length > 0)
     const round = (v: number) => Math.round(v * 10) / 10
     const better =
-      port === undefined || input.tool.type !== 'chamferMill'
+      steep || port === undefined || input.tool.type !== 'chamferMill'
         ? undefined
         : betterTool(input, tp, library, port)
     return [
+      ...offcut,
       {
         code: none ? 'plan.chamferNone' : 'plan.chamferPartly',
         severity: 'warning',
         message:
           (none
-            ? 'the tool reaches nothing of this edge beside the walls around it: nothing is cut'
-            : `${round(length)} of ${round(of)} mm of this edge stay sharp: a wall is in the tool's way there`) +
+            ? steep
+              ? 'this edge climbs too steeply for a V-bit of this angle: nothing is cut'
+              : 'the tool reaches nothing of this edge beside the walls around it: nothing is cut'
+            : `${round(length)} of ${round(of)} mm of this edge stay sharp: ${steep ? 'it climbs too steeply there for a V-bit of this angle' : "a wall is in the tool's way there"}`) +
           (better === undefined ? '' : `; ${better} reaches more`),
         planOperationId: input.planOperationId,
-        rule: 'wall',
+        rule: steep ? 'steep' : 'wall',
         params: {
           sharp: round(length),
           of: round(of),

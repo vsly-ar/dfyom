@@ -152,6 +152,7 @@ function edgesOf(ctx: RequestContext, op: EdgeChamferOperation): ChamferEdges | 
     { length: length.canonical, width: width.canonical, thickness: thickness.canonical },
     // the axis stands at most a tool's radius beside the edge, the tool as much beside it
     2 * tool.diameter + op.width,
+    op.id,
   )
 }
 

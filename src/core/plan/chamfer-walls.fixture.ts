@@ -10,6 +10,9 @@ import { createInProcessWorkers } from '../commands/jobs'
 import { fakeClock, uiSource } from '../commands/testing'
 import { testStock } from '../design/design.fixture'
 import { createEvaluationScheduler } from '../design/evaluation'
+import { chamferEdges } from '../toolpath/requests/chamfer-edges'
+import { planOperationInputs } from './inputs'
+import { machinedDoc } from './left-out'
 import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
 import { loadManifold } from '../geometry/manifold'
 import { createToolpathCache } from '../toolpath/cache'
@@ -62,9 +65,15 @@ export type Point = readonly [number, number, number]
 
 /**
  * Visits points of the tip along the fed moves, `least` + 1 a move; `all`: the rapids too, the
- * points at most 0.25 mm apart.
+ * points at most `step` mm apart.
  */
-export function walk(tp: Toolpath, least: number, visit: (p: Point) => void, all = false): void {
+export function walk(
+  tp: Toolpath,
+  least: number,
+  visit: (p: Point) => void,
+  all = false,
+  step = 0.25,
+): void {
   let from: Point | undefined
   for (const pass of tp.passes)
     for (const m of pass.moves) {
@@ -75,7 +84,7 @@ export function walk(tp: Toolpath, least: number, visit: (p: Point) => void, all
           m.kind === 'arc'
             ? 2 * Math.PI * Math.hypot(to[0] - m.center[0], to[1] - m.center[1])
             : Math.hypot(to[0] - from[0], to[1] - from[1], to[2] - from[2])
-        const n = all ? Math.max(least, Math.ceil(length / 0.25)) : least
+        const n = all ? Math.max(least, Math.ceil(length / step)) : least
         for (let i = 0; i <= n; i++) {
           const z = from[2] + ((to[2] - from[2]) * i) / n
           if (m.kind === 'arc') {
@@ -191,15 +200,16 @@ export async function cut(
   params: object = {},
   /** Changes the plan after the tool is set. */
   change?: (s: Awaited<ReturnType<typeof planSetup>>, planId: string) => Promise<unknown>,
-  /** Without the part's evaluation: the rules of before RE7, which slopes keep until RE8. */
+  /** Without the part's evaluation: the rules of before RE7. */
   evaluated = true,
+  thickness = '20',
 ) {
   // RE7: the walls around an edge are those of the evaluated part
   const workers = createInProcessWorkers({ region2d: () => Ok(region2d), solids: loadManifold })
   const evaluations = createEvaluationScheduler({ workers, clock: fakeClock(0), region2d })
   const s = await planSetup({
     part: false,
-    stock: testStock('20'),
+    stock: testStock(thickness),
     services: {
       region2d,
       toolpaths: createToolpathCache(),
@@ -259,7 +269,18 @@ export async function cut(
   const planOperationId = planOp.id
   /** RE7: how much of the edge stays sharp (mm). */
   const sharp = (toolpath.sharp ?? []).reduce((n, x) => n + x.length, 0)
-  return { errors, warnings, mill, strategy, toolpath, sharp, setup: s, planId, planOperationId }
+  return {
+    errors,
+    warnings,
+    mill,
+    strategy,
+    toolpath,
+    sharp,
+    setup: s,
+    planId,
+    planOperationId,
+    evaluations,
+  }
 }
 
 export const pocket = (
@@ -291,3 +312,95 @@ export const m4 = (run: Run, partId: string, on: string, extra: object = {}) =>
     center: ['50', '30'],
     ...extra,
   })
+
+/**
+ * RE8: how the surface that `r`'s toolpath leaves lies over the evaluated part beside the edges of
+ * chamfer `op`, `width` wide: the deepest cut below it anywhere the tool reaches, and the most left
+ * on the bevel further than `ends` from the ends of its runs (mm).
+ */
+export function overPart(
+  r: Awaited<ReturnType<typeof cut>>,
+  op: string,
+  width: number,
+  ends = Infinity,
+): { below: number; left: number; at: Point; leftAt: Point } {
+  const doc = machinedDoc(r.setup!.d.doc, r.planId!, { evaluations: r.evaluations! })
+  const input = expectOk(planOperationInputs(doc, r.planId!, [r.planOperationId!], region2d)).find(
+    (i) => i.planOperationId === r.planOperationId,
+  )!
+  const { length, width: across, thickness } = input.stock
+  const stock = {
+    length: length.canonical,
+    width: across.canonical,
+    thickness: thickness.canonical,
+  }
+  const runs = input.edges!.get(op)!
+  const { part } = chamferEdges(runs, input.partMesh!, [], '+z', stock, r.mill.diameter + width)
+  const top = (x: number, y: number): number => {
+    let z = -Infinity
+    for (let k = 0; k < part.length; k += 9) {
+      const p = (i: number) => part[k + i]!
+      const area = (p(3) - p(0)) * (p(7) - p(1)) - (p(4) - p(1)) * (p(6) - p(0))
+      if (Math.abs(area) < 1e-9) continue
+      const u = ((x - p(0)) * (p(7) - p(1)) - (y - p(1)) * (p(6) - p(0))) / area
+      const v = ((p(3) - p(0)) * (y - p(1)) - (p(4) - p(1)) * (x - p(0))) / area
+      if (u < 0 || v < 0 || u + v > 1) continue
+      z = Math.max(z, p(2) + u * (p(5) - p(2)) + v * (p(8) - p(2)))
+    }
+    return z
+  }
+  const points: { p: Point; bevel: boolean }[] = []
+  const tips = runs.flatMap((e) => (e.ends === null ? [] : [e.points[0]!, e.points.at(-1)!]))
+  for (const e of runs)
+    for (let i = 0; i + 1 < e.points.length; i++) {
+      const [a, b] = [e.points[i]!, e.points[i + 1]!]
+      const l = Math.hypot(b[0] - a[0], b[1] - a[1])
+      if (l < 1e-6) continue
+      const into = [(b[1] - a[1]) / l, -(b[0] - a[0]) / l] as const
+      const n = Math.max(1, Math.ceil(l / 0.7))
+      for (let k = 0; k < n; k++)
+        for (let d = 0.03; d < width + 1.5; d += width / 7) {
+          const u = (k + 0.5) / n
+          const x = a[0] + (b[0] - a[0]) * u + into[0] * d
+          const y = a[1] + (b[1] - a[1]) * u + into[1] * d
+          const z = top(x, y)
+          if (z === -Infinity) continue
+          const far = tips.every((t) => Math.hypot(t[0] - x, t[1] - y) > ends)
+          points.push({ p: [x, y, z], bevel: d < width - 0.03 && far })
+        }
+    }
+  const cell = r.mill.diameter / 2
+  const { surface, radius } = toolProfile(r.mill)
+  const near = new Map<string, Point[]>()
+  walk(
+    r.toolpath!,
+    1,
+    (p) => {
+      const key = `${Math.floor(p[0] / cell)},${Math.floor(p[1] / cell)}`
+      const list = near.get(key)
+      if (list === undefined) near.set(key, [p])
+      else list.push(p)
+    },
+    true,
+    0.04,
+  )
+  const out = {
+    below: -Infinity,
+    left: -Infinity,
+    at: [0, 0, 0] as Point,
+    leftAt: [0, 0, 0] as Point,
+  }
+  for (const { p, bevel } of points) {
+    let low = Infinity
+    for (const i of [-1, 0, 1])
+      for (const j of [-1, 0, 1])
+        for (const t of near.get(`${Math.floor(p[0] / cell) + i},${Math.floor(p[1] / cell) + j}`) ??
+          []) {
+          const d = Math.hypot(t[0] - p[0], t[1] - p[1])
+          if (d < radius - 1e-9) low = Math.min(low, t[2] + surface(d))
+        }
+    if (p[2] - low > out.below) [out.below, out.at] = [p[2] - low, p]
+    if (bevel && low - p[2] > out.left) [out.left, out.leftAt] = [low - p[2], p]
+  }
+  return out
+}

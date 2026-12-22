@@ -359,9 +359,6 @@ const TEXT: Readonly<Record<DfmWarningCode, Render>> = {
       // DF429: the cone above the rim would cut a wall around the chamfer
       case 'recess':
         return `The cone of the library's ${angle}° chamfer mills would cut into the wall around the chamfer. Use a smaller mill or widen the recess.`
-      // DF1129: a cone that stands upright cuts too deep on a slope
-      case 'slope':
-        return `On this sloped face the library's ${angle}° chamfer mills would cut too deep beside the bevel. Use a smaller chamfer or bevel only the downhill side.`
       // DF678: no entry keeps the tip in the board
       case 'through':
         return 'The chamfer is deeper than the board, so any chamfer mill would cut into what lies under it. Use a smaller chamfer or thicker stock.'
@@ -657,11 +654,6 @@ function toolUnfitText(p: DfmWarning['params'], L: (mm: unknown) => string): str
     case 'recess':
       if (has('coneReach'))
         return `The ${tool} would cut into the wall around the chamfer: it reaches ${L(p['coneReach'])} past the chamfer's edge, and the wall is ${L(p['clearance'])} away. Use a smaller tool or widen the recess.`
-      break
-    // DF1129: a cone that stands upright cuts too deep on a slope
-    case 'slope':
-      if (has('overcut'))
-        return `On this sloped face the ${tool} would cut up to ${L(p['overcut'])} too deep beside the bevel (at most ${L(p['limit'])}). Use a smaller chamfer or bevel only the downhill side.`
       break
     // DF678: the chamfer itself is deeper than the board
     case 'through':

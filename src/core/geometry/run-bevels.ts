@@ -11,6 +11,7 @@
  * Pure, headless, float64.
  */
 import { fail, Ok, type AppResult } from '../../shared/result'
+import { BevelHeights, climbs, linesOf } from './bevel-heights'
 import { LOOP_CHAMFER_RUN, FLOOR_CLEARANCE, roundLevels, tabMasks } from './chamfer-solids'
 import { arcSegments } from './contour'
 import { faceFrame } from './face'
@@ -56,10 +57,18 @@ export function bevelOf(op: ChamferGeometry): {
   return { width: (op.diameter - op.edgeDiameter) / 2, cot }
 }
 
-/** A run's face as a height over the face frame: z = z0 + gradient · (u, v). */
 /** How far a bevel goes on past the line where it meets the face (mm). */
 const PAST = 1e-3
+/** A curved bevel has this many flats from the edge to the face. */
+const ACROSS = 8
+/** Its sections round an arc are at most this far apart (radians). */
+const AROUND = Math.PI / 60
+/** Beside an arc a straight run has this many sections more. */
+const BESIDE_ARC = 14
+/** So far from the arc (× the bevel's width): the cone touches no further ahead. */
+const BESIDE_WIDTHS = 2.5
 
+/** A run's face as a height over the face frame: z = z0 + gradient · (u, v). */
 interface FacePlane {
   readonly z0: number
   readonly gradient: Vec2
@@ -145,7 +154,7 @@ export interface Station {
   readonly reach: boolean
 }
 
-export function stationsOf(r: PartEdge, face: FacePlane, cot: number): Station[] {
+export function stationsOf(r: PartEdge, face: FacePlane, cot: number, fillet = false): Station[] {
   const e = r.element
   const raw = r.points.filter(
     (p, i) => i === 0 || Math.hypot(p[0] - r.points[i - 1]![0], p[1] - r.points[i - 1]![1]) > 1e-5,
@@ -168,7 +177,7 @@ export function stationsOf(r: PartEdge, face: FacePlane, cot: number): Station[]
     const along = dot2(face.gradient, t)
     const across = dot2(face.gradient, m)
     const g = Math.sqrt(Math.max(0, cot * cot - along * along))
-    return { p, t, m, g, across, reach: g >= cot / 2 - 1e-9 && g - across >= cot / 10 }
+    return { p, t, m, g, across, reach: fillet || (g >= cot / 2 - 1e-9 && g - across >= cot / 10) }
   })
 }
 
@@ -180,6 +189,8 @@ interface Tube {
   readonly closed: boolean
   /** Whether the tube starts and ends where its run does. */
   readonly whole: readonly [boolean, boolean]
+  /** The bevel where it is curved: round an arc on a slope. */
+  readonly heights?: BevelHeights
   /** Radius when the material lies inside the arc: the section never passes its centre. */
   readonly inner: number
 }
@@ -217,7 +228,30 @@ export function runBevelSolids(
     isLoopChamfer(op) && op.edge.depth !== undefined
       ? op.onZ - op.edge.depth + FLOOR_CLEARANCE
       : undefined
-  const tubes = runs.flatMap((r) => tubesOf(r, shapes.face(r), cot, width))
+  // round an arc on a slope, and beside one, the bevel is curved (`BevelHeights`)
+  const faces = runs.map((r) => shapes.face(r))
+  const lines = linesOf(runs.map((r) => r.points))
+  const isArc = (r: PartEdge) => r.element?.kind === 'arc'
+  const curved = new Map<number, BevelHeights>()
+  if (radius === undefined)
+    for (const n of new Set(lines)) {
+      const of = runs.flatMap((r, i) => (lines[i] === n ? [{ run: r, face: faces[i]! }] : []))
+      if (!of.some(({ run, face }) => isArc(run) && climbs(face.gradient))) continue
+      const heights = new BevelHeights(
+        of.map(({ run }) => run.points),
+        of.map(({ run, face }) => ({ gradient: face.gradient, element: run.element })),
+        { width, cot },
+      )
+      curved.set(n, heights)
+    }
+  const tubes = runs.flatMap((r, i) => {
+    const heights = curved.get(lines[i]!)
+    const run =
+      heights === undefined ? r : isArc(r) ? finerArc(r) : nearArcs(r, runs.filter(isArc), width)
+    return tubesOf(run, faces[i]!, cot, width, radius !== undefined).map((t): Tube =>
+      heights === undefined ? t : { ...t, heights },
+    )
+  })
   const meshes: LabelledMesh[] = []
 
   /** The bottom of a section at a place, from the wall to the face; `q` its point at `d`. */
@@ -232,6 +266,23 @@ export function runBevelSolids(
       )
       const [d, last] = levels.at(-1)!
       return d < limit ? [...levels, [limit, Math.max(last, top) + PAST]] : levels
+    }
+    if (tube.heights !== undefined) {
+      const { heights } = tube
+      const over = (d: number): Corner => {
+        const z = heights.bevel(add(s.p, s.m, d))
+        return [d, Math.max(z, blind ?? -Infinity)]
+      }
+      const rim = Math.min(width, tube.inner)
+      const across = Array.from({ length: ACROSS + 1 }, (_, k) => over((k * rim) / ACROSS))
+      // on the face itself, not where a search on the rim ends
+      if (rim === width) across[ACROSS] = [width, Math.max(top, blind ?? -Infinity)]
+      const [d, z] = across.at(-1)!
+      return [
+        over(-LOOP_CHAMFER_RUN),
+        ...across,
+        ...(rim < width ? [] : [[d + PAST, z + PAST * cot] as const]),
+      ]
     }
     const at = (d: number) => top - (width - d) * s.g
     let bend = -LOOP_CHAMFER_RUN / 2
@@ -390,9 +441,64 @@ export function runBevelSolids(
 const profileFoot = (face: FacePlane, s: Station, width: number): number =>
   heightAt(face, add(s.p, s.m, width)) - width * s.g
 
+/** An arc with more places between its own, all on it. */
+function finerArc(run: PartEdge): PartEdge {
+  const e = run.element
+  if (e?.kind !== 'arc') return run
+  const angle = (p: Vec3) => Math.atan2(p[1] - e.centre[1], p[0] - e.centre[0])
+  const points = run.points.slice(1).flatMap((b, i): Vec3[] => {
+    const a = run.points[i]!
+    const r = Math.hypot(a[0] - e.centre[0], a[1] - e.centre[1])
+    const from = angle(a)
+    let turn = angle(b) - from
+    if (e.ccw) while (turn < 0) turn += 2 * Math.PI
+    else while (turn > 0) turn -= 2 * Math.PI
+    const n = Math.max(1, Math.ceil(Math.abs(turn) / AROUND))
+    return Array.from({ length: n }, (_, k): Vec3 => {
+      if (k === n - 1) return b
+      const at = from + (turn * (k + 1)) / n
+      const [x, y] = [e.centre[0] + r * Math.cos(at), e.centre[1] + r * Math.sin(at)]
+      return [x, y, a[2] + ((b[2] - a[2]) * (k + 1)) / n]
+    })
+  })
+  return { ...run, points: [run.points[0]!, ...points] }
+}
+
+/**
+ * A straight run with more places near its ends at `arcs`: beside an arc on a slope the bevel turns
+ * where the cone still touches it from the arc.
+ */
+function nearArcs(run: PartEdge, arcs: readonly PartEdge[], width: number): PartEdge {
+  const [a, b] = [run.points[0]!, run.points.at(-1)!]
+  const length = Math.hypot(b[0] - a[0], b[1] - a[1])
+  const meets = (p: Vec3) =>
+    arcs.some((r) =>
+      [r.points[0]!, r.points.at(-1)!].some((q) => Math.hypot(p[0] - q[0], p[1] - q[1]) < SAME),
+    )
+  if (run.points.length !== 2 || !(length > 0)) return run
+  const reach = Math.min(BESIDE_WIDTHS * width, length / 2) / length
+  const steps = Array.from({ length: BESIDE_ARC }, (_, k) => ((k + 1) * reach) / BESIDE_ARC)
+  const us = [
+    ...(meets(a) ? steps : []),
+    ...(meets(b) ? steps.map((u) => 1 - u).reverse() : []),
+  ].filter((u, i, all) => i === 0 || u - all[i - 1]! > 1e-6)
+  const at = (u: number): Vec3 => [
+    a[0] + (b[0] - a[0]) * u,
+    a[1] + (b[1] - a[1]) * u,
+    a[2] + (b[2] - a[2]) * u,
+  ]
+  return { ...run, points: [a, ...us.map(at), b] }
+}
+
 /** A run cut into its places in reach. */
-function tubesOf(run: PartEdge, face: FacePlane, cot: number, width: number): Tube[] {
-  const all = stationsOf(run, face, cot)
+function tubesOf(
+  run: PartEdge,
+  face: FacePlane,
+  cot: number,
+  width: number,
+  fillet: boolean,
+): Tube[] {
+  const all = stationsOf(run, face, cot, fillet)
   const e = run.element
   const inner =
     e?.kind === 'arc' && !e.ccw

@@ -19,6 +19,7 @@ import {
   LoopSchema,
   RegionSchema,
   StockGeometrySchema,
+  ElementSchema,
   Vec2Schema,
   Vec3Schema,
 } from '../geometry/schemas'
@@ -131,7 +132,14 @@ const PassSchema = z.object({
 })
 
 const SharpSchema = z
-  .array(z.object({ operation: z.string(), length: z.number(), of: z.number() }))
+  .array(
+    z.object({
+      operation: z.string(),
+      length: z.number(),
+      of: z.number(),
+      steep: z.number().exactOptional(),
+    }),
+  )
   .readonly()
   .exactOptional()
 
@@ -151,6 +159,7 @@ export const ToolpathSchema = exactSchema<Toolpath>()(
       trimmed: AirTrimSchema.exactOptional(),
       slopeLayers: z.number().exactOptional(),
       sharp: SharpSchema,
+      intoOffcut: z.number().exactOptional(),
     })
     .describe('Toolpath of one plan operation: float64 mm in the setup WCS, feeds in mm/min'),
 )
@@ -193,6 +202,7 @@ export const ToolpathSpotSchema = exactSchema<Toolpath>()(
     trimmed: AirTrimSchema.exactOptional(),
     slopeLayers: z.number().exactOptional(),
     sharp: SharpSchema,
+    intoOffcut: z.number().exactOptional(),
   }),
 )
 
@@ -591,6 +601,9 @@ export const EdgeChamferInputSchema = exactSchema<EdgeChamferInput>()(
     edges: z
       .strictObject({
         runs: z.array(z.array(Vec3Schema).readonly()).readonly(),
+        faces: z
+          .array(z.strictObject({ gradient: Vec2Schema, element: ElementSchema.nullable() }))
+          .readonly(),
         part: z.instanceof(Float32Array),
         waste: z.instanceof(Float32Array),
       })

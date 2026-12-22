@@ -31,7 +31,7 @@ export const Vec2Schema = z.tuple([z.number(), z.number()]).readonly()
 export const Vec3Schema = z.tuple([z.number(), z.number(), z.number()]).readonly()
 
 /** 2D elements, loops and regions (src/core/geometry/2d/model.ts) for v0.3 shape contours. */
-const ElementSchema = exactSchema<Element>()(
+export const ElementSchema = exactSchema<Element>()(
   z.discriminatedUnion('kind', [
     z.strictObject({ kind: z.literal('line'), a: Vec2Schema, b: Vec2Schema }),
     z.strictObject({

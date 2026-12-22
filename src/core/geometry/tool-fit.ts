@@ -9,7 +9,6 @@
  * docs/modes/design-v0.3.md#dfm-checks-for-shapes
  */
 import type { DfmTool } from './dfm'
-import { bevelOvercut, overcutLimit } from './bevel-slope'
 import {
   CHAMFER_ANGLE_TOLERANCE,
   chamferDepth,
@@ -76,8 +75,6 @@ export type FitRule =
   | 'recess'
   // DF678: the chamfer is deeper than the board it goes through
   | 'through'
-  // DF1129: on a sloped face the cone would cut below the bevel or into the face
-  | 'slope'
   // EB6: a corner rounding end mill's radius differs from the fillet's
   | 'radius'
 
@@ -94,7 +91,7 @@ export interface ToolUnfit {
    * (+ `toolDiameter` for a drill, `boring: true` for an end mill), `reach` + `depth`, `needs`;
    * flutes (DF89): `fluteLength` + `depth` + `margin` (+ `shankDiameter` when known); chamfers (v0.4):
    * `toolAngle` + `angle`, `tipDiameter` + `edgeDiameter`, `cuttingEdge` + `slant`,
-   * `coneReach` + `clearance` (DF429), `overcut` + `limit` (DF1129); letters: `share`, the part of their area left uncut.
+   * `coneReach` + `clearance` (DF429); letters: `share`, the part of their area left uncut.
    */
   readonly values: Readonly<Record<string, number | string | boolean>>
 }
@@ -565,8 +562,6 @@ export type ChamferFitInput =
       readonly recess?: ChamferRecess
       /** DF678: how deep the tip may go in a through hole. */
       readonly tipLimit?: number
-      /** DF886: the plan's tip offset (mm); absent: none (DF1129 judges the cone where it stands). */
-      readonly tipOffset?: number
       /** A groove's bevel (`WallChamferGeometry`, or said by the plan): walls refuse a tool. */
       readonly wall?: unknown
       readonly edgeDiameter?: never
@@ -694,8 +689,7 @@ export function chamferFit(
     return (
       (edge + TOL >= slant ? undefined : shankFit(tool)) ??
       // RE7: no wall refuses a tool: the stretch of the edge it does not reach stays sharp
-      entryFit(tool, c.wall === undefined ? withoutWalls(c) : c, entry) ??
-      slopeFit(tool, c)
+      entryFit(tool, c.wall === undefined ? withoutWalls(c) : c, entry)
     )
   }
   if (tip >= c.edgeDiameter - TOL)
@@ -770,24 +764,6 @@ function entryFit(
       ? contourHit(bevel, tool)
       : undefined
   return hit === undefined ? undefined : recessUnfit(tool, hit)
-}
-
-/** DF1129: on a sloped face the cone may not spoil the designed part (rule `slope`). */
-function slopeFit(
-  tool: DfmTool,
-  c: Extract<ChamferFitInput, { readonly width: number }>,
-): ToolUnfit | undefined {
-  const overcut = bevelOvercut(c, tool, c.tipOffset)
-  const limit = overcutLimit(c.width)
-  return overcut <= limit
-    ? undefined
-    : {
-        rule: 'slope',
-        detail:
-          `on the sloped face the cone cuts up to ${mm(overcut)} too deep beside the bevel ` +
-          `(at most ${mm(limit)}): use a smaller chamfer or bevel only the downhill side`,
-        values: { overcut, limit },
-      }
 }
 
 /** DF429: how much deeper the tip of a contour goes to keep off a recess wall (mm). */
