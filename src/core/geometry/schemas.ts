@@ -103,7 +103,9 @@ const plane = z
  * DF280: a sloped floor (face frame). Without it the geometry worker's parse dropped the slope and
  * the app drew a flat floor (slice 2, docs/modes/sloped-floor.md#implementation-notes-df280-slice-2).
  */
-const slope = z.strictObject({ gradient: Vec2Schema, z0: z.number() }).exactOptional()
+const slope = z
+  .strictObject({ gradient: Vec2Schema, z0: z.number(), runsOut: z.literal(true).exactOptional() })
+  .exactOptional()
 
 /** EB3b: what takes a stock outline off (a pocket, an outline profile, a facing region). */
 const StockEdgeCutSchema = z.strictObject({

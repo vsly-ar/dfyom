@@ -153,6 +153,15 @@ function below(slope: SlopeFloor, z: number): Region {
   return { pieces: [{ outer: signedArea(loop) > 0 ? loop : reverseLoop(loop), holes: [] }] }
 }
 
+/** DF1196: material less than this (mm) above the surface is no step (the truth's own height). */
+const LEAST_STEP = 0.05
+
+/** DF1196: the top (face Z) of what stands above `onZ` in `region`; undefined when nothing does. */
+function stepTop(truth: SlopeTruth, region: Region, onZ: number): number | undefined {
+  const top = truthTop(truth, region)
+  return top !== undefined && top > onZ + LEAST_STEP ? top : undefined
+}
+
 /** DF1110, DF1152: a level whose clearing cuts the slope's step, its ring only the real walls. */
 interface LevelWalls {
   /** The region of the walls' ring: the level's own edge up the slope. */
@@ -307,7 +316,14 @@ export function slopeRoughRequest(
   const R = tool.diameter / 2
   const where = slopeRegion(ctx, port, op, R + allowance, s.overshoot ?? 0)
   if (where.isErr()) return Err(where.unwrapErr())
-  const { region, onZ, open } = where.unwrap()
+  const { region, open } = where.unwrap()
+  // DF1196 (ND4): a floor that runs out in its surface also cuts what stands higher in its outline
+  // (an earlier floor's step) down to the plane: the levels start at its top
+  const step =
+    op.slope.runsOut === true && ctx.input.slopeTruth !== undefined
+      ? stepTop(ctx.input.slopeTruth, region, where.unwrap().onZ)
+      : undefined
+  const onZ = step ?? where.unwrap().onZ
   // DF903: the region opened far enough for a narrow level on an open side (made when needed)
   let wide: AppResult<Region> | undefined
   const wideRegion = (): AppResult<Region> =>
@@ -673,7 +689,7 @@ export function slopeRoughRequest(
       )
     }
     // the whole region down to the shallowest point plus the leave
-    const top = Math.min(band.top ?? onZ, onZ)
+    const top = step ?? Math.min(band.top ?? onZ, onZ)
     if (top > shallow + 1e-9) {
       const r = around(region, shallow)
       if (r.isErr()) return Err(r.unwrapErr())
@@ -837,13 +853,20 @@ export function slopeRequest(
       ? whole
       : whole.andThen((w) => port.difference(w, below(op.slope, lowest)))
   if (kept.isErr()) return Err(kept.unwrapErr())
+  // DF1196: a floor that runs out in its surface is finished to that line and one tool radius past
+  // it, no farther: before it there is air, unless a step stands there
+  const runsOut =
+    op.slope.runsOut === true && (truth === undefined || stepTop(truth, region, onZ) === undefined)
+      ? port.intersect(kept.unwrap(), below(op.slope, onZ + (g * tool.diameter) / 2))
+      : kept
+  if (runsOut.isErr()) return Err(runsOut.unwrapErr())
   // slice 2: only where the truth before the pass holds material above the slope (grown by the
   // tool's radius: a ball touches uphill of its axis); a floor earlier operations finished or cut
   // below the plane gets no pass
   const slope = op.slope
   const area =
     truth === undefined
-      ? kept
+      ? runsOut
       : materialIn(
           port,
           truth,
@@ -853,7 +876,7 @@ export function slopeRequest(
           // within the scallop of the plane: finished
           (s.scallop ?? 0.02) + AIR_EPS,
           room,
-        ).andThen((m) => (m.pieces.length === 0 ? Ok(m) : port.intersect(m, kept.unwrap())))
+        ).andThen((m) => (m.pieces.length === 0 ? Ok(m) : port.intersect(m, runsOut.unwrap())))
   if (area.isErr()) return Err(area.unwrapErr())
   // DF891: a pass margin keeps the tool centre short of the chosen sides of the tool-centre
   // region's box (measured before the material and the workholding cut it down); one that leaves
@@ -916,7 +939,7 @@ export function slopeRequest(
       tool,
       slope,
       area: area.unwrap(),
-      reach: kept.unwrap(),
+      reach: runsOut.unwrap(),
       ...(b === undefined ? {} : { bounds: b }),
       strategy,
     })

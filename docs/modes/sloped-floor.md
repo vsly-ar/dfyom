@@ -245,7 +245,7 @@ The overlap's stock left is unchanged (largest difference 0.000 mm), no point be
 
 ## Negative depth: a slope that runs out (DF1196)
 
-Status: accepted by delegation, 2026-12-22, with its recommendations; ND-1 [built](#implementation-nd-1) (hardening [DF1196](../plans/hardening.md#intake-user-feedback-goes-here), the user: "allow negative depth for sloped pockets if possible"). Amends SF2 and SF6.
+Status: accepted by delegation, 2026-12-22, with its recommendations; ND-1 and ND-2 [built](#implementation-nd-1) (hardening [DF1196](../plans/hardening.md#intake-user-feedback-goes-here), the user: "allow negative depth for sloped pockets if possible"). Amends SF2 and SF6.
 
 ### What it means
 
@@ -311,6 +311,14 @@ Alternatives, not chosen: a "Runs out at" distance field (a second way to give t
 - **The clamp** (`flatDepth`, `design/operation.ts`): the geometry's `depth`, the `.floor` surface, claims, feeds and reach of flat readers take `max(0, depth)`; `slope.z0` comes from the real depth.
 - **Findings:** sharp and small corners are named where a wall stands only. A chamfer of the outline has no edge before the run-out line (`edge-height.ts`).
 - **Tests:** `design/sloped-floor.test.ts` (volumes at 0, −1, −2 and −4 mm, a rotated rectangle, a circle, a breakout, a whole-face facing, a step in the outline, an expression that turns negative, the refusals).
+
+### Implementation (ND-2)
+
+- **Mark:** the geometry's `slope.runsOut`, set for a negative depth only, so every other sloped floor keeps its input and program.
+- **Clearing** (`slopeRoughRequest`): the levels start at `on` and keep to the plane's low side, as before. Where the stock before the operation stands higher in the outline (ND4), they start at its top (`stepTop`), so the step is cleared in steps down to the plane and the finish meets its allowance only.
+- **Slope finish** (`slopeRequest`): its tool-centre area ends one tool radius past the run-out line; with a step in the outline it goes as far as the step stands.
+- **Reach and checks** read the signed depth for the plane (`slopeDeepest`), the clamped one for how far a flat reader sees. The rest-material estimate of a slope beside a flat floor (`slope-pair.ts`) skips a floor that runs out.
+- **Tests:** `plan/passes/slope.run-out.test.ts`, on a height field: with and without the stock before it, a ball and a V-bit on its flank, a whole-face facing, a step; no step left at the line, nothing cut before it or below the design, no rapid in material, entries in the level's own area, no finding after generating.
 
 ### Open questions
 

@@ -657,7 +657,13 @@ export const DecorInputSchema = exactSchema<DecorInput>()(
       id: z.string(),
       surface: z.number(),
       area: RegionSchema,
-      slope: z.strictObject({ gradient: Vec2Schema, z0: z.number() }).exactOptional(),
+      slope: z
+        .strictObject({
+          gradient: Vec2Schema,
+          z0: z.number(),
+          runsOut: z.literal(true).exactOptional(),
+        })
+        .exactOptional(),
       bounds: z.tuple([z.number(), z.number(), z.number(), z.number()]).exactOptional(),
       rows: z.array(SlopeRowSchema).readonly().exactOptional(),
       layers: z

@@ -22,6 +22,8 @@ export const SLOPE_BREAKOUT = 0.5
 export interface SlopeFloor {
   readonly gradient: Vec2
   readonly z0: number
+  /** DF1196: it starts above the operation's surface and runs out in it (a negative depth). */
+  readonly runsOut?: true
 }
 
 /** The face's size seen from its direction (u along `length`, v along `width`). */

@@ -382,7 +382,9 @@ function withSlope(
     op.depth.canonical,
     range,
   )
-  return { slope: { gradient, z0 } }
+  return {
+    slope: { gradient, z0, ...(op.depth.canonical < 0 ? { runsOut: true as const } : {}) },
+  }
 }
 
 /**
