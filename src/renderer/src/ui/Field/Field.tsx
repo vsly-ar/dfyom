@@ -34,6 +34,7 @@ import { grblNumbers, isHelpTip, type TipContent } from '../info/help-tip'
 import { GrblCode, tipParts } from '../info/HelpTipView'
 import { Tooltip } from '../Tooltip/Tooltip'
 import { isClipped, TruncatedText } from '../TruncatedText/TruncatedText'
+import { isFocusVisible } from '../focus-visible'
 import { FieldTagContext } from './field-tag'
 import { infoMessages } from '../../messages/info'
 import styles from './Field.module.css'
@@ -667,15 +668,6 @@ function MessageText({ id, message }: { id?: string; message: FieldMessage }): R
       </Info>
     </span>
   )
-}
-
-/** `:focus-visible` where the engine knows it (keyboard focus), else true. */
-function isFocusVisible(el: Element): boolean {
-  try {
-    return el.matches(':focus-visible')
-  } catch {
-    return true
-  }
 }
 
 /** Motion token in ms from the root style; 0 when reduced motion zeroes it or it is unset. */

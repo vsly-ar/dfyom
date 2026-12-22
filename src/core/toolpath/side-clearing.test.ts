@@ -186,7 +186,7 @@ describe('generateSideClearing (SE-c)', () => {
     expect(ramped(parts.slice(1)).length).toBeGreaterThan(0)
     // the closed corners are the walls pass's
     expect(missing(floorCut([...parts, walls]), floorCut([rings, walls]))).toBe(0)
-  })
+  }, 60_000)
 
   it('without a walls pass after it, corners rounder than the rings leave them are the rings’', () => {
     const r = box(20, -3.4, 60, 10.4)

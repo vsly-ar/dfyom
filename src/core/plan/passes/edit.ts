@@ -254,7 +254,7 @@ export function editPasses(
       at = {
         ...JSON.parse(JSON.stringify(p)),
         id: uniquePassId(taken, `${id}.${p.type}`),
-        targets: [{ op: id }],
+        targets: [{ op: id, ...(t.zRef === undefined ? {} : { zRef: t.zRef }) }],
         params: { ...p.params, ...t.overrides },
       }
       insertPass(work, at, id)

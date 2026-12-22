@@ -52,6 +52,22 @@ export interface PartEvaluation {
   readonly stats: { readonly ms: number; readonly triangles: number }
 }
 
+/** What a part at a step has: no checks run on it (docs/architecture/geometry.md#part-at-a-step). */
+export type PartAtStep = Pick<
+  PartEvaluation,
+  'positions' | 'indices' | 'triangleSurface' | 'surfaces' | 'volume' | 'stats'
+>
+
+/** The composed part, for the checks. */
+interface ComposedPart {
+  readonly shape: Omit<PartAtStep, 'stats'>
+  readonly part: Solid
+  readonly stockSolids: OperationSolids
+  readonly stockOriginalId: number
+  readonly operations: readonly ComposedOperation[]
+  readonly tables: ReadonlyMap<number, OperationSolids>
+}
+
 const WHERE = 'evaluatePart'
 
 /**
@@ -67,6 +83,12 @@ export const UNION_CHUNK = 25
  * docs/research/s6-clone-budgets.md#levers; docs/architecture/geometry.md#clone-layers).
  */
 export const CLONE_LAYER = 100
+
+/**
+ * Most operations in one layer of a part at a step: fewer, longer booleans take about 30 % less
+ * time on the stress part than `UNION_CHUNK` (docs/architecture/geometry.md#part-at-a-step).
+ */
+export const STEP_LAYER = 100
 
 /**
  * Subtraction layers (docs/architecture/geometry.md#building-the-solids): each tool joins the
@@ -130,6 +152,69 @@ export function evaluatePart(
   cache?: OperationCache,
 ): AppResult<PartEvaluation> {
   const started = performance.now()
+  return composePart(input, solids, steps, UNION_CHUNK, region2d, cache).andThen((c) =>
+    geometryChecks(
+      {
+        part: c.part,
+        operations: c.operations,
+        tables: c.tables,
+        keeps: keepsOf(input),
+        skins: skinsOf(input),
+      },
+      solids,
+      steps,
+    ).andThen((checks) =>
+      constructionSurfaces(
+        {
+          stock: input.stock,
+          stockSolids: c.stockSolids,
+          stockOriginalId: c.stockOriginalId,
+          operations: c.operations,
+          surfaces: c.shape.surfaces,
+          references: input.references ?? [],
+          dependants: input.dependants ?? {},
+        },
+        solids,
+        steps,
+      ).map((cs): PartEvaluation => ({
+        ...c.shape,
+        pieces: checks.pieces,
+        warnings: [...checks.warnings, ...cs.warnings],
+        construction: cs.construction,
+        stats: statsOf(c.shape, started),
+      })),
+    ),
+  )
+}
+
+/** `evaluatePart` without the checks, for the part at a step (`stepInput`); same caches. */
+export function evaluateStep(
+  input: PartGeometryInput,
+  solids: SolidPort,
+  steps: Steps = noSteps,
+  region2d?: Region2dPort,
+  cache?: OperationCache,
+): AppResult<PartAtStep> {
+  const started = performance.now()
+  return composePart(input, solids, steps, STEP_LAYER, region2d, cache).map(({ shape }) => ({
+    ...shape,
+    stats: statsOf(shape, started),
+  }))
+}
+
+const statsOf = (shape: Pick<PartAtStep, 'indices'>, started: number): PartAtStep['stats'] => ({
+  ms: performance.now() - started,
+  triangles: shape.indices.length / 3,
+})
+
+function composePart(
+  input: PartGeometryInput,
+  solids: SolidPort,
+  steps: Steps,
+  chunk: number,
+  region2d?: Region2dPort,
+  cache?: OperationCache,
+): AppResult<ComposedPart> {
   const stock = stockSolids(input.stock)
   if (stock.isErr()) return Err(stock.unwrapErr())
   const stockSolidsValue = stock.unwrap()
@@ -182,7 +267,7 @@ export function evaluatePart(
   // clone groups first (their own layers, the kept part after them), then the rest
   const { clones, rest } = cloneOrder(placed, input.cloneGroups)
   const cloneLayers = subtractionLayers(clones, CLONE_LAYER)
-  const layers = subtractionLayers(rest)
+  const layers = subtractionLayers(rest, chunk)
   const total = ops.length + cloneLayers.length + layers.length + 1
   let done = 0
   const step = (label: string, n = 1) => steps.step({ done: (done += n), total, label })
@@ -260,43 +345,14 @@ export function evaluatePart(
     .andThen((mesh) => step('mesh').map(() => mesh))
     .andThen((mesh) => labelMesh(mesh, [stockSolidsValue, ...ops], tables))
     .andThen((labelled) =>
-      solids.volume(part).andThen((volume) =>
-        geometryChecks(
-          {
-            part,
-            operations: ops.map((op) => composed.get(op)!),
-            tables,
-            keeps: keepsOf(input),
-            skins: skinsOf(input),
-          },
-          solids,
-          steps,
-        ).andThen((checks) =>
-          constructionSurfaces(
-            {
-              stock: input.stock,
-              stockSolids: stockSolidsValue,
-              stockOriginalId: stockOriginalId!,
-              operations: ops.map((op) => composed.get(op)!),
-              surfaces: labelled.surfaces,
-              references: input.references ?? [],
-              dependants: input.dependants ?? {},
-            },
-            solids,
-            steps,
-          ).map((cs): PartEvaluation => ({
-            ...labelled,
-            volume,
-            pieces: checks.pieces,
-            warnings: [...checks.warnings, ...cs.warnings],
-            construction: cs.construction,
-            stats: {
-              ms: performance.now() - started,
-              triangles: labelled.indices.length / 3,
-            },
-          })),
-        ),
-      ),
+      solids.volume(part).map((volume) => ({
+        shape: { ...labelled, volume },
+        part,
+        stockSolids: stockSolidsValue,
+        stockOriginalId: stockOriginalId!,
+        operations: ops.map((op) => composed.get(op)!),
+        tables,
+      })),
     )
 }
 

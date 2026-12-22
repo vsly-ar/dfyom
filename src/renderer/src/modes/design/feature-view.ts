@@ -761,3 +761,20 @@ export function clonesGroupSource(
     return { ok: true, source: { featureId: featureIds[0]! }, width }
   return { ok: true, source: { featureIds, operationIds }, width }
 }
+
+/**
+ * U9 P4: the operations of the part's patterns and texts, whose selection the 3D view draws as
+ * outlines only, not a fill: hundreds of cells filled amber would be a block of accent.
+ */
+export function outlineOnlyOperations(part: PartDTO | undefined): ReadonlySet<string> {
+  const cells = new Set(
+    (part?.features ?? [])
+      .filter((f) => f.kind === 'pattern' || f.kind === 'text')
+      .map((f) => f.id),
+  )
+  return new Set(
+    (part?.operations ?? [])
+      .filter((o) => o.featureId !== undefined && cells.has(o.featureId))
+      .map((o) => o.id),
+  )
+}

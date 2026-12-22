@@ -30,6 +30,7 @@ import {
   type EvaluationScheduler,
   type EvaluationSource,
 } from './evaluation'
+import type { StepOptions } from './part-at-step'
 import type { PartDTO } from './part.dto'
 
 const ui = uiSource()
@@ -64,6 +65,7 @@ function manualTimers(clock: ReturnType<typeof fakeClock>): Timers & { advance(m
 }
 
 interface FakeRun {
+  readonly task: string
   readonly input: PartGeometryInput
   readonly signal: AbortSignal
   resolve(r: AppResult<PartEvaluation>): void
@@ -73,9 +75,10 @@ interface FakeRun {
 function fakePort(opts: { ignoreAbort?: boolean } = {}) {
   const runs: FakeRun[] = []
   const port: WorkerPort = {
-    run<I, O>(_task: WorkerTask<I, O>, input: I, ctl: WorkerControl) {
+    run<I, O>(task: WorkerTask<I, O>, input: I, ctl: WorkerControl) {
       return new Promise<AppResult<O>>((resolve) => {
         runs.push({
+          task: task.name,
           input: input as PartGeometryInput,
           signal: ctl.signal,
           resolve: resolve as (r: AppResult<PartEvaluation>) => void,
@@ -723,6 +726,195 @@ describe('plan parts (snapshot scene, plan-v0.2.md)', () => {
     await s.run('plan.remove', { planId, confirm: true })
     expect(seen).toEqual([planId])
     expect(plan()).toMatchObject({ status: 'failed', error: { code: 'input.malformed' } })
+  })
+})
+
+describe('parts at a step (partAtStep)', () => {
+  const ADDS = [
+    ['design.facing.add', { depth: '0.5' }],
+    ['design.facing.add', { depth: '1' }],
+    ['design.facing.add', { depth: '2' }],
+  ]
+  /** Three facings, the whole part evaluated; `cut` lists what a run has cut. */
+  async function stepped() {
+    const s = await setup({ part: ADDS })
+    await finish(s.runs[0]!)
+    const subject = { kind: 'part', id: s.partId } as const
+    const at = (ids: string[], opts?: StepOptions) => s.scheduler.partAtStep(subject, ids, opts)
+    const cut = (i: number) => s.runs[i]!.input.operations.map((o) => o.id)
+    return { ...s, subject, at, cut }
+  }
+  const [one, two, three] = [['facing1'], ['facing1', 'facing2'], ['facing1', 'facing2', 'facing3']]
+
+  it('runs the operations up to the step once and keeps the result', async () => {
+    const s = await stepped()
+    const first = s.at(one!)
+    expect(s.runs[1]!.task).toBe('geometry.partAtStep')
+    expect(s.cut(1)).toEqual(one)
+    const result = evaluation()
+    await finish(s.runs[1]!, Ok(result))
+    expect(expectOk(await first)).toBe(result)
+    expect(expectOk(await s.at(one!))).toBe(result)
+    expect(s.runs).toHaveLength(2)
+  })
+
+  it('serves the last step from the finished part', async () => {
+    const s = await stepped()
+    expect(expectOk(await s.at(three!))).toBe(s.scheduler.state(s.d.doc, s.partId).evaluation)
+    expect(s.runs).toHaveLength(1)
+  })
+
+  it('a newer step aborts the older one; the same step joins it', async () => {
+    const s = await stepped()
+    const old = s.at(one!)
+    const newer = s.at(two!)
+    const same = s.at(two!)
+    expect(s.runs[1]!.signal.aborted).toBe(true)
+    expectErrCode(await old, 'op.aborted')
+    await settle()
+    expect(s.runs).toHaveLength(3)
+    await finish(s.runs[2]!)
+    expect(expectOk(await newer)).toBe(expectOk(await same))
+    expect(s.runs).toHaveLength(3)
+  })
+
+  it('its signal aborts it, unless someone else waits', async () => {
+    const s = await stepped()
+    const [a, b] = [new AbortController(), new AbortController()]
+    const first = s.at(one!, { signal: a.signal })
+    const second = s.at(one!, { signal: b.signal })
+    a.abort()
+    expectErrCode(await first, 'op.aborted')
+    expect(s.runs[1]!.signal.aborted).toBe(false)
+    b.abort()
+    expectErrCode(await second, 'op.aborted')
+    expect(s.runs[1]!.signal.aborted).toBe(true)
+  })
+
+  it('goes after the normal evaluation, debounce included; an edit aborts it', async () => {
+    const s = await stepped()
+    const before = s.at(one!)
+    await s.setDepth('0.6')
+    expectErrCode(await before, 'op.aborted')
+    const after = s.at(one!)
+    await settle()
+    expect(s.runs).toHaveLength(2) // nothing while edits may go on
+    s.timers.advance(200)
+    expect(s.runs[2]!.task).toBe('geometry.evaluate')
+    await finish(s.runs[2]!)
+    expect(s.runs[3]!.task).toBe('geometry.partAtStep')
+    expect(facingDepth(s.runs[3]!)).toBe(0.6)
+    await finish(s.runs[3]!)
+    expectOk(await after)
+  })
+
+  it('warms up the neighbours when idle; one asked for meanwhile is joined', async () => {
+    const s = await stepped()
+    const first = s.at(one!, { warmUp: [two!, []] })
+    expect(s.runs).toHaveLength(2)
+    await finish(s.runs[1]!)
+    expectOk(await first)
+    expect(s.cut(2)).toEqual(two)
+    const next = s.at(two!, { warmUp: [one!, []] })
+    expect(s.runs[2]!.signal.aborted).toBe(false)
+    await finish(s.runs[2]!)
+    expectOk(await next)
+    expect(s.cut(3)).toEqual([]) // step one is known already
+    await finish(s.runs[3]!)
+    expectOk(await s.at([]))
+    expect(s.runs).toHaveLength(4)
+  })
+
+  it('a normal evaluation stops a warm-up, which is made afterwards', async () => {
+    const s = await stepped()
+    const { planId } = (await s.run('plan.create', { partId: s.partId })) as { planId: string }
+    await s.run('plan.status.set', { planId, status: 'settledDesign' })
+    s.timers.advance(200)
+    await settle()
+    const first = s.at(one!, { warmUp: [two!] })
+    await finish(s.runs[1]!)
+    expectOk(await first)
+    expect(s.cut(2)).toEqual(two)
+    await s.run('plan.design.operation.update', { planId, operationId: 'facing1', depth: '3' })
+    expect(s.runs[2]!.signal.aborted).toBe(false)
+    s.timers.advance(200)
+    expect(s.runs[2]!.signal.aborted).toBe(true)
+    await settle()
+    expect(s.runs[3]!.task).toBe('geometry.evaluate')
+    await finish(s.runs[3]!)
+    expect(s.runs[4]!.task).toBe('geometry.partAtStep')
+    expect(s.cut(4)).toEqual(two)
+  })
+
+  it('works on a plan’s part', async () => {
+    const s = await stepped()
+    const { planId } = (await s.run('plan.create', { partId: s.partId })) as { planId: string }
+    s.timers.advance(200)
+    await settle()
+    const step = s.scheduler.partAtStep({ kind: 'plan', id: planId }, ['facing2'])
+    expect(s.cut(1)).toEqual(['facing2'])
+    await finish(s.runs[1]!)
+    expectOk(await step)
+  })
+
+  it('retries a crash once, then answers it without keeping it', async () => {
+    const s = await stepped()
+    const first = s.at(one!)
+    await finish(s.runs[1]!, fail('internal.unexpected', 'crash'))
+    await finish(s.runs[2]!, fail('internal.unexpected', 'crash'))
+    expectErrCode(await first, 'internal.unexpected')
+    void s.at(one!)
+    expect(s.runs).toHaveLength(4)
+  })
+
+  it('forgets the least recently used step', async () => {
+    const s = await stepped()
+    const lists = [
+      [],
+      one!,
+      two!,
+      ['facing2'],
+      ['facing3'],
+      ['facing2', 'facing3'],
+      ['facing1', 'facing3'],
+    ]
+    const sch = createEvaluationScheduler({
+      workers: { run: () => Promise.resolve(fail('internal.unexpected', 'unused')) },
+    })
+    expectErrCode(await sch.partAtStep(s.subject, one!), 'internal.unexpected') // no project
+    // depth edits make more than STEP_LRU_SIZE different steps
+    let runs = s.runs.length
+    const all = async (ids: string[]) => {
+      const p = s.at(ids)
+      await settle()
+      if (s.runs.length > runs) await finish(s.runs[runs]!)
+      runs = s.runs.length
+      expectOk(await p)
+    }
+    for (const depth of ['0.5', '0.6', '0.7', '0.8', '0.9']) {
+      await s.setDepth(depth)
+      s.timers.advance(200)
+      await settle()
+      if (s.runs.length > runs) await finish(s.runs[runs]!)
+      runs = s.runs.length
+      for (const ids of lists) await all(ids)
+    }
+    const before = s.runs.length
+    await all(['facing1', 'facing3']) // the newest: kept
+    expect(s.runs).toHaveLength(before)
+    await s.setDepth('0.5')
+    s.timers.advance(200)
+    await settle()
+    await all(one!) // the oldest: gone (its whole part's result is still kept)
+    expect(s.runs).toHaveLength(before + 1)
+  })
+
+  it('unknown and removed subjects, and a closed project', async () => {
+    const s = await stepped()
+    expectErrCode(await s.scheduler.partAtStep({ kind: 'part', id: 'nope' }, []), 'input.malformed')
+    const open = s.at(one!)
+    s.scheduler.close()
+    expectErrCode(await open, 'op.aborted')
   })
 })
 

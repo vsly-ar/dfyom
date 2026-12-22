@@ -73,6 +73,7 @@ import { roughingTool } from './passes/rough-tool'
 import {
   machiningDTO,
   ownerFindings,
+  ownPassTarget,
   passPlanOperationId,
   roughPassFindings,
 } from './passes/roughing'
@@ -155,6 +156,7 @@ import {
   type OverridesDTO,
   type PassDTO,
   type PassFeedsDTO,
+  type ZRefDTO,
   type PlanDTO,
   type PlanOperationDTO,
   type SetupDTO,
@@ -1620,6 +1622,122 @@ const setupMove = defineCommand({
 
 const PlanOpArg = { ...PlanArg, planOperationId: PlanRecordIdSchema }
 
+const ZRefArgSchema = z.object({
+  surface: z
+    .string()
+    .min(1)
+    .max(200)
+    .optional()
+    .describe('stock.top or <operation id>.floor (toolRuns[].zRef.candidates)'),
+  at: z.tuple([Src, Src]).optional().describe('Touch-off spot X, Y in setup WCS'),
+  manual: z
+    .boolean()
+    .optional()
+    .describe(
+      'true: touch off there although the rules reject it (toolRuns pickable); absent keeps it for the same surface',
+    ),
+})
+
+/**
+ * The Z reference to store for the tool run that `runId` starts, `current` being the one it has:
+ * undefined = the default. An unknown surface id is an issue here, the rest (eligibility, spot) is
+ * reported by the plan.zRef findings (docs/modes/z-reference.md#agent-api-compact).
+ */
+function editedZRef(
+  plan: LoadedPlan,
+  runId: string,
+  current: ZRefDTO | undefined,
+  arg: z.output<typeof ZRefArgSchema> | null,
+  units: UnitSystem,
+  ctx: CommandContext,
+  where: string,
+): AppResult<{ zRef: ZRefDTO | undefined; issues: Issue[] }> {
+  if (arg === null) return Ok({ zRef: undefined, issues: [] })
+  const issues: Issue[] = []
+  // DF195: a floor named by its plan operation is stored as its design operation's floor
+  let surface = arg.surface === undefined ? undefined : storedSurfaceId(plan, arg.surface)
+  if (surface !== undefined && !knownSurfaceId(plan, surface)) {
+    // DF1131: the runs and their surfaces are the machined plan's, a roughing pass's floor too
+    const loaded = loadPlanDTO(machiningDTO({ ...plan.dto }), units, where)
+    if (loaded.isErr()) return loaded
+    const view = loaded.unwrap()
+    surface = storedSurfaceId(view, surface)
+    if (!knownSurfaceId(view, surface)) {
+      // DF195: the run's eligible surfaces, so the caller can choose without another query
+      const offered =
+        planZReferences(view, ctx.services.region2d)
+          .find((r) => r.planOperationId === runId)
+          ?.candidates.map((c) => c.surface) ?? []
+      issues.push({
+        path: ['zRef', 'surface'],
+        rule: 'unknownSurface',
+        message:
+          "no such surface: the setup's stock face (stock.top …) or <operation id>.floor" +
+          (offered.length === 0 ? '' : `; this tool run can touch off on ${offered.join(', ')}`),
+      })
+    }
+  }
+  let spot: [number, number] | undefined
+  if (arg.at !== undefined) {
+    const both = collect(
+      arg.at.map((src, k) =>
+        Quantity.parse(src, fieldContext('length', units)).mapErr((e) =>
+          e.prefixIssues('zRef', 'at', k),
+        ),
+      ),
+    )
+    if (both.isErr()) return Err(both.unwrapErr().withContext(where))
+    const [x, y] = both.unwrap().map((q) => q.canonical)
+    spot = [x!, y!]
+  }
+  // DF670: a confirmed choice stays confirmed while its surface stays (a moved spot)
+  const manual = arg.manual ?? (current?.manual === true && current.surface === surface)
+  if (surface === undefined && spot === undefined && !manual) return Ok({ zRef: undefined, issues })
+  return Ok({
+    zRef: {
+      ...(surface === undefined ? {} : { surface }),
+      ...(spot === undefined ? {} : { at: spot }),
+      ...(manual ? { manual: true as const } : {}),
+    },
+    issues,
+  })
+}
+
+/**
+ * DF1131: `plan.operation.update { zRef }` of a tool run that a pass with its own tool starts:
+ * `id` is its machining-view operation (`<op>_slope`), the choice is stored on the pass's target.
+ * Undefined when `id` is no such operation of the plan as it is machined.
+ */
+function updatePassZRef(
+  draft: Draft<ProjectDoc>,
+  plan: LoadedPlan,
+  id: string,
+  arg: z.output<typeof ZRefArgSchema> | null,
+  ctx: CommandContext,
+  where: string,
+): AppResult<void> | undefined {
+  const found = ownPassTarget(plan.dto, id)
+  if (found === undefined) return undefined
+  const { setup, pass, target } = found
+  const view = machiningDTO({ ...plan.dto })
+  const op = view.setups[setup]?.operations.find((o) => o.id === id)
+  const owner = plan.setups[setup]?.operations.find((o) => o.id === target.op)
+  // a pass without a tool is not machined
+  if (op === undefined || owner === undefined) return undefined
+  // a profile cut to its skin still has its skin pass to cut
+  if (cutTest(view.design.part)(op)) return cutLocked(plan.dto, owner, where)
+  const z = editedZRef(plan, id, target.zRef, arg, draft.unitSystem, ctx, where)
+  if (z.isErr()) return Err(z.unwrapErr())
+  const { zRef, issues } = z.unwrap()
+  if (issues.length > 0) return invalid(issues, where)
+  const to = draft.plans[plan.dto.id]!.setups[setup]!.passes.find(
+    (p) => p.id === pass.id,
+  )!.targets.find((t) => t.op === target.op)!
+  if (zRef === undefined) delete to.zRef
+  else if (!deepEqual(to.zRef, zRef)) to.zRef = zRef
+  return Ok(undefined)
+}
+
 const operationUpdate = defineCommand({
   kind: 'document',
   name: 'plan.operation.update',
@@ -1631,26 +1749,10 @@ const operationUpdate = defineCommand({
     ...PlanOpArg,
     passes: z.array(PassArgSchema).optional().describe('Edits, in order'),
     stickout: Src.nullable().optional().describe('Its tool’s, plan-wide; null = recommended'),
-    zRef: z
-      .object({
-        surface: z
-          .string()
-          .min(1)
-          .max(200)
-          .optional()
-          .describe('stock.top or <operation id>.floor (toolRuns[].zRef.candidates)'),
-        at: z.tuple([Src, Src]).optional().describe('Touch-off spot X, Y in setup WCS'),
-        manual: z
-          .boolean()
-          .optional()
-          .describe(
-            'true: touch off there although the rules reject it (toolRuns pickable); absent keeps it for the same surface',
-          ),
-      })
-      .nullable()
+    zRef: ZRefArgSchema.nullable()
       .optional()
       .describe(
-        "Its tool run's Z reference (plan_get toolRuns[].zRef); no surface = default surface, spot moved; null = default",
+        'Z reference of the run it starts (plan_get toolRuns[], <id>_slope too); no surface = default, spot moved; null = default',
       ),
     // PW9: the drawing's dimension positions (layout only, docs/plans/proposal-plan-workbench.md#implementation-pw9)
     drawing: z
@@ -1670,7 +1772,17 @@ const operationUpdate = defineCommand({
     if (loaded.isErr()) return loaded
     const plan = loaded.unwrap()
     const index = findPlanOperation(plan, args.planOperationId, where)
-    if (index.isErr()) return index
+    if (index.isErr()) {
+      // DF1131: the run of a pass with its own tool; its passes and stickout are its operation's
+      const only =
+        args.passes === undefined && args.stickout === undefined && args.drawing === undefined
+      const own =
+        only && args.zRef !== undefined
+          ? updatePassZRef(draft, plan, args.planOperationId, args.zRef, ctx, where)
+          : undefined
+      if (own === undefined) return index
+      return own.isErr() ? Err(own.unwrapErr()) : Ok({})
+    }
     // PW9: the drawing's layout is no machining input, so a cut operation's drawing may change
     const layoutOnly =
       args.drawing !== undefined &&
@@ -2041,49 +2153,12 @@ const operationUpdate = defineCommand({
           message: 'a blind pocket has no breakthrough: only a through pocket breaks through',
         })
     }
-    if (args.zRef === null) delete op.zRef
-    else if (args.zRef !== undefined) {
-      // docs/modes/z-reference.md#agent-api-compact: an unknown surface id is refused here, the
-      // rest (eligibility, spot) is reported by the plan.zRef findings
-      // DF195: a floor named by its plan operation is stored as its design operation's floor
-      const surface =
-        args.zRef.surface === undefined ? undefined : storedSurfaceId(plan, args.zRef.surface)
-      const { at } = args.zRef
-      if (surface !== undefined && !knownSurfaceId(plan, surface)) {
-        // DF195: the run's eligible surfaces, so the caller can choose without another query
-        const offered =
-          planZReferences(plan, ctx.services.region2d)
-            .find((r) => r.planOperationId === op.id)
-            ?.candidates.map((c) => c.surface) ?? []
-        issues.push({
-          path: ['zRef', 'surface'],
-          rule: 'unknownSurface',
-          message:
-            "no such surface: the setup's stock face (stock.top …) or <operation id>.floor" +
-            (offered.length === 0 ? '' : `; this tool run can touch off on ${offered.join(', ')}`),
-        })
-      }
-      let spot: [number, number] | undefined
-      if (at !== undefined) {
-        const xy = at.map((src, k) =>
-          Quantity.parse(src, fieldContext('length', units)).mapErr((e) =>
-            e.prefixIssues('zRef', 'at', k),
-          ),
-        )
-        const both = collect(xy)
-        if (both.isErr()) return Err(both.unwrapErr().withContext(where))
-        const [x, y] = both.unwrap().map((q) => q.canonical)
-        spot = [x!, y!]
-      }
-      // DF670: a confirmed choice stays confirmed while its surface stays (a moved spot)
-      const manual = args.zRef.manual ?? (op.zRef?.manual === true && op.zRef.surface === surface)
-      if (surface === undefined && spot === undefined && !manual) delete op.zRef
-      else
-        op.zRef = {
-          ...(surface === undefined ? {} : { surface }),
-          ...(spot === undefined ? {} : { at: spot }),
-          ...(manual ? { manual: true as const } : {}),
-        }
+    if (args.zRef !== undefined) {
+      const z = editedZRef(plan, op.id, op.zRef, args.zRef, units, ctx, where)
+      if (z.isErr()) return z
+      issues.push(...z.unwrap().issues)
+      if (z.unwrap().zRef === undefined) delete op.zRef
+      else op.zRef = z.unwrap().zRef
     }
     if (args.drawing !== undefined) {
       const drawn = mergeDrawing(op.drawing, args.drawing)

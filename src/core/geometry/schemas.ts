@@ -11,7 +11,7 @@
 import { z } from 'zod'
 import { exactSchema } from '../../shared/exact-schema'
 import type { AheadWall, ChamferRecess, FilletRay, RampPlace, RecessWall } from './chamfer-recess'
-import type { PartEvaluation } from './evaluate'
+import type { PartAtStep, PartEvaluation } from './evaluate'
 import { DIRECTIONS } from './face'
 import type { Element, Loop, Region } from './2d/model'
 import {
@@ -505,13 +505,21 @@ export const DfmWarningSchema = exactSchema<DfmWarning>()(
     .describe('A DFM warning: never blocks, derived, never stored'),
 )
 
+const partAtStep = {
+  positions: z.instanceof(Float32Array),
+  indices: z.instanceof(Uint32Array),
+  triangleSurface: z.instanceof(Uint32Array),
+  surfaces: z.array(z.string()).readonly(),
+  volume: z.number(),
+  stats: z.object({ ms: z.number(), triangles: z.number() }),
+}
+
+/** `PartAtStep` (evaluate.ts). */
+export const PartAtStepSchema = exactSchema<PartAtStep>()(z.object(partAtStep))
+
 export const PartEvaluationSchema = exactSchema<PartEvaluation>()(
   z.object({
-    positions: z.instanceof(Float32Array),
-    indices: z.instanceof(Uint32Array),
-    triangleSurface: z.instanceof(Uint32Array),
-    surfaces: z.array(z.string()).readonly(),
-    volume: z.number(),
+    ...partAtStep,
     pieces: z.number(),
     warnings: z.array(DfmWarningSchema).readonly(),
     construction: z
@@ -532,6 +540,5 @@ export const PartEvaluationSchema = exactSchema<PartEvaluation>()(
         }),
       )
       .readonly(),
-    stats: z.object({ ms: z.number(), triangles: z.number() }),
   }),
 )

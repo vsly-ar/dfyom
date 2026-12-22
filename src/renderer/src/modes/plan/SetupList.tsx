@@ -22,6 +22,7 @@
 // window) with its operations one indent step in on a guide line.
 // Doc: docs/plans/proposal-plan-ui-revamp.md#navigator-pr4
 import {
+  useEffect,
   useId,
   useRef,
   useState,
@@ -42,6 +43,7 @@ import {
   ErrorMessage,
   Icon,
   isContextMenuKey,
+  isFocusVisible,
   openContextMenu,
   ReorderStatus,
   useChevronPress,
@@ -185,6 +187,8 @@ export function SetupList({
   /** DF146 G2: the group rows shown expanded (their instances), this window only. */
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set())
   const chevron = useChevronPress()
+  // the list left with a row hovered (another mode or plan): no pointer-leave comes
+  useEffect(() => () => store.getState().hoverOperation(undefined), [store])
   const toggle = (id: string, open: boolean) => {
     // a closing group's rows leave without a pointer-leave or blur: its highlight goes with them
     if (!open) store.getState().hoverInstance(undefined)
@@ -500,6 +504,7 @@ export function SetupList({
                         .chooseInstance({ planOperationId: op.id, designOperationId: d })
                       select(op.id)
                     }}
+                    onHover={(on) => store.getState().hoverOperation(on ? op.id : undefined)}
                     onInstanceHover={(d) => store.getState().hoverInstance(d)}
                     onInstanceKeyDown={(e, d) =>
                       onKey(
@@ -709,6 +714,7 @@ function OperationRow({
   instanceRef,
   chosenInstance,
   onInstanceSelect,
+  onHover,
   onInstanceHover,
   onInstanceKeyDown,
   onSelect,
@@ -744,6 +750,8 @@ function OperationRow({
   chosenInstance?: string | undefined
   /** An instance row was chosen: its group is selected (never toggled off), the instance shown. */
   onInstanceSelect: (designOperationId: string) => void
+  /** DF1124: the row is hovered or focused by key (false: left), its surfaces previewed. */
+  onHover: (on: boolean) => void
   /** DF146: an instance row is hovered or focused (undefined: left), its position shown. */
   onInstanceHover: (designOperationId: string | undefined) => void
   onInstanceKeyDown: (e: KeyboardEvent, designOperationId: string) => void
@@ -848,6 +856,11 @@ function OperationRow({
             if (instances.length > 0 && chevron.fromChevron(e, op.id)) onToggle(!open)
             else onSelect()
           }}
+          onPointerEnter={() => onHover(true)}
+          onPointerLeave={() => onHover(false)}
+          // by key only: a click leaves the focus on the row, which is no hover
+          onFocus={(e) => onHover(isFocusVisible(e.currentTarget))}
+          onBlur={() => onHover(false)}
           onKeyDown={onKeyDown}
         >
           {instances.length > 0 ? (

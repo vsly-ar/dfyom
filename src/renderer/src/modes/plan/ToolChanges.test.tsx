@@ -8,7 +8,8 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { loadRegion2dSync } from '../../../../core/geometry/2d/cavalier'
-import { addRoughPass, planSetup, type PlanSetup } from '../../../../core/plan/plan.fixture'
+import { libraryInput } from '../../../../core/library/library.fixture'
+import { addRoughPass, flat6, planSetup, type PlanSetup } from '../../../../core/plan/plan.fixture'
 import type { CallReply } from '../../../../shared/preload-api'
 import { App } from '../../App'
 import { createShell, ShellProvider } from '../../shell/ShellContext'
@@ -323,11 +324,12 @@ describe('Tool changes (DF66)', () => {
     expect(within(t.inspector()).getByRole('region', { name: 'Overview' })).toHaveTextContent(
       'About 7 min 35 s',
     )
-    // no grip, no key, no tool or reference menu that could not work
+    // no grip, no key, no tool menu that could not work; its own Z reference (DF1131)
     expect(rough.querySelector('[data-reorder-grip]')).toBeNull()
     expect(rough).not.toHaveAttribute('aria-keyshortcuts')
     await waitFor(() => expect(rough).toHaveTextContent('Z from'))
-    expect(within(rough).queryByRole('button', { name: /^(Z from|Replace)/ })).toBeNull()
+    expect(within(rough).queryByRole('button', { name: /^Replace/ })).toBeNull()
+    expect(within(rough).getByRole('button', { name: /^Z from for Flat 6: / })).toBeVisible()
     rough.focus()
     await t.user.keyboard('{Alt>}{ArrowUp}{/Alt}')
     expect(t.callsOf('plan.operation.move')).toEqual([])
@@ -343,6 +345,78 @@ describe('Tool changes (DF66)', () => {
     expect(document.activeElement).toBe(t.runs()[3])
     expect(await screen.findByText('Moved Bull 6 to position 4 of 6.')).toBeInTheDocument()
     await expectNoAxeViolations(t.inspector())
+  })
+
+  // docs/modes/z-reference.md#a-run-that-starts-with-a-passs-own-tool-df1131
+  it('DF1131: a slope finish’s run has its own Z reference: chosen in the menu, reset', async () => {
+    const t = await renderTop(
+      async (s) => {
+        await s.run('design.plane.set', { partId: s.partId, hinge: 'vMin', angle: '10' })
+        await s.run('design.pocket.add', {
+          partId: s.partId,
+          on: 'facing1.floor',
+          shape: {
+            kind: 'rectangle',
+            center: ['82', '30'],
+            length: '18',
+            width: '20',
+            cornerRadius: '4',
+          },
+          depth: '1',
+          slope: 'plane1',
+        })
+      },
+      {
+        zRefs: true,
+        plan: async (s, planId) => {
+          const ball = (await s.run('library.tool.add', {
+            values: libraryInput({
+              ...flat6(),
+              name: 'Ball 6',
+              type: 'ballEndMill',
+              presets: [],
+            } as never),
+          })) as { id: string }
+          const op = s
+            .plan(planId)
+            .setups[1]!.operations.find((o) => o.designOperationIds[0] === 'pocket2')!
+          await s.run('plan.operation.update', {
+            planId,
+            planOperationId: op.id,
+            passes: [{ type: 'slope', tool: ball.id }],
+          })
+        },
+      },
+    )
+    const op = t.top().operations.find((o) => o.designOperationIds[0] === 'pocket2')!
+    const target = () =>
+      t.top().passes.find((p) => p.type === 'slope' && p.targets[0]!.op === op.id)!.targets[0]!
+    const row = () => t.runs().find((r) => r.textContent.includes('Ball 6'))!
+    await waitFor(() => expect(row()).toHaveTextContent('Z fromFacing 1 floor'))
+    await t.user.click(within(row()).getByRole('button', { name: /^Z from for Ball 6: / }))
+    const menu = await screen.findByRole('menu')
+    await t.user.click(within(menu).getByRole('menuitem', { name: /^Facing 1 floor/ }))
+    await waitFor(() =>
+      expect(t.callsOf('plan.operation.update')).toEqual([
+        {
+          planId: t.planId,
+          planOperationId: `${op.id}_slope`,
+          zRef: { surface: 'facing1.floor' },
+        },
+      ]),
+    )
+    expect(target().zRef).toEqual({ surface: 'facing1.floor' })
+    expect(t.top().operations.every((o) => o.zRef === undefined)).toBe(true)
+    const chosen = await within(row()).findByRole('button', {
+      name: /^Z from for Ball 6: Facing 1 floor · −[\d.]+ mm\. Choose the surface$/,
+    })
+    await expectNoAxeViolations(t.inspector())
+    // no refusal, and no other run took the choice
+    expect(t.inspector().querySelectorAll('[data-chosen]')).toHaveLength(1)
+    await t.user.click(chosen)
+    const again = await screen.findByRole('menu')
+    await t.user.click(within(again).getByRole('menuitem', { name: /^Default/ }))
+    await waitFor(() => expect(target().zRef).toBeUndefined())
   })
 
   it('DF984: a better order is a note on the setup; Group by tool takes it', async () => {

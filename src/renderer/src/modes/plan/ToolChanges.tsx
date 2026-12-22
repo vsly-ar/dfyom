@@ -10,7 +10,7 @@
 // a refused move shakes the row back and says why under the list. DF69: each run's "Z from" (its
 // Z reference surface and level; a default in the secondary colour, a choice in the primary) opens
 // a menu of the eligible surfaces with "Default" on top (`plan.operation.update { zRef }` on the
-// run's first operation); a `plan.zRef` finding of the run shows its icon beside it. Hovering
+// run's first operation, DF1131: also a pass's own `<op>_slope`); a `plan.zRef` finding of the run shows its icon beside it. Hovering
 // "Z from" or focusing a row shows that run's reference in the viewport (`previewZRef`).
 // DF945: each run's tool's stickout in the plan under its operations ("Stickout 27 mm · exact"), what
 // decides it under the (i) (docs/modes/plan-v0.1.md#stickout-in-the-plan-df945).
@@ -30,7 +30,7 @@ import {
 } from '../../../../core/plan/tool-runs'
 import { cutTest } from '../../../../core/plan/cut'
 import { unmilledTest } from '../../../../core/plan/passes/laser'
-import { machiningDTO } from '../../../../core/plan/passes/roughing'
+import { machiningDTO, ownerPlanOperation } from '../../../../core/plan/passes/roughing'
 import { sectionToolpath, type MachiningSection } from '../../../../core/plan/passes/sections'
 import { setupProgram, type ProgramStep } from '../../../../core/plan/program-tools'
 import type { Machine } from '../../../../core/library/machine'
@@ -94,7 +94,11 @@ interface ToolFacts {
 }
 
 /** The tool copy's name, "Ø 6 mm · Flat end mill" and type, from the plan's snapshot. */
-function toolFacts(plan: PlanDTO, snapshotId: string | undefined, units: UnitSystem): ToolFacts {
+export function toolFacts(
+  plan: PlanDTO,
+  snapshotId: string | undefined,
+  units: UnitSystem,
+): ToolFacts {
   const v = plan.snapshots.find((s) => s.id === snapshotId)?.values as
     { name?: unknown; type?: unknown; diameter?: QuantityDTO } | undefined
   if (snapshotId === undefined || v === undefined)
@@ -402,6 +406,16 @@ function RunToolMenu({
   )
 }
 
+/**
+ * The Z reference findings of the run that `first` starts. A pass's own tool run (DF1131): the core
+ * names its operation and the pass's field (`passes.slope.zRef`), so neither run shows the other's.
+ */
+function zRunFindings(warnings: readonly PlanWarning[], first: string): PlanWarning[] {
+  const owner = ownerPlanOperation(first)
+  const field = owner === undefined ? 'zRef' : `passes.${first.slice(owner.length + 1)}.zRef`
+  return warnings.filter((w) => w.planOperationId === (owner ?? first) && w.field === field)
+}
+
 /** DF69: the run's "Z from" with the menu of its eligible surfaces and its worst finding. */
 function ZFrom({
   findings,
@@ -654,17 +668,15 @@ export function ToolChanges({
                   </LabelInfo>
                 )}
                 {zRun(first) === undefined ? null : (
-                  // DF979: nothing stores a choice for a pass's own tool run: its default as text
+                  // DF1131: a run that a pass's own tool starts has its own choice too
                   <ZFrom
                     planId={plan.id}
                     run={zRun(first)!}
                     tool={tool.name}
                     units={units}
-                    editable={canZ && stored.includes(first) && !again}
+                    editable={canZ && !again}
                     storedSurface={run.operations[0]!.zRef?.surface}
-                    findings={(warnings ?? []).filter(
-                      (w) => w.code === 'plan.zRef' && w.planOperationId === first,
-                    )}
+                    findings={zRunFindings(warnings ?? [], first)}
                     onRefused={setRefusal}
                   />
                 )}

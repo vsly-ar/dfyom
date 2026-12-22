@@ -24,7 +24,13 @@ import {
   type SetupZeroDTO,
 } from './alignment.dto'
 import { findPlanDTO, loadPlanDTO, type LoadedPlan } from './plan'
-import { PlanIdSchema, PlanRecordIdSchema, type PlanDTO, type SetupDTO } from './plan.dto'
+import {
+  PlanIdSchema,
+  PlanRecordIdSchema,
+  zRefHolders,
+  type PlanDTO,
+  type SetupDTO,
+} from './plan.dto'
 import { PartIdSchema } from '../design/part.dto'
 import { unknownSetup } from './setups'
 import { checkAllowed } from './status'
@@ -222,8 +228,8 @@ export function applySetupZero(
   const dx = old[0] - now[0]
   const dy = old[1] - now[1]
   if (dx !== 0 || dy !== 0)
-    for (const op of target.operations)
-      if (op.zRef?.at !== undefined) op.zRef.at = [r3(op.zRef.at[0] + dx), r3(op.zRef.at[1] + dy)]
+    for (const { zRef } of zRefHolders(target))
+      if (zRef?.at !== undefined) zRef.at = [r3(zRef.at[0] + dx), r3(zRef.at[1] + dy)]
   return Ok(undefined)
 }
 

@@ -9,7 +9,7 @@
 import { NO_TABS, type OperationDTO } from '../../design/part.dto'
 import { Quantity } from '../../quantity/quantity'
 import type { PlanWarning } from '../checks'
-import type { PassDTO, PlanDTO, PlanOperationDTO, SetupDTO } from '../plan.dto'
+import type { PassDTO, PassTargetDTO, PlanDTO, PlanOperationDTO, SetupDTO } from '../plan.dto'
 import { passStickout } from '../set-stickout'
 import { fieldsOf, isCutType } from './fields'
 
@@ -21,6 +21,10 @@ export const skinPlanOperationId = (op: string): string => `${op}_skin`
 /** The plan operation whose skin a machining-view operation cuts; undefined for others. */
 export const skinnedPlanOperation = (id: string): string | undefined =>
   id.endsWith('_skin') ? id.slice(0, -'_skin'.length) : undefined
+
+/** DF1131: the Z reference chosen for the tool run an own-tool pass starts on its target. */
+export const runZRef = (t: PassTargetDTO): Pick<PlanOperationDTO, 'zRef'> =>
+  t.zRef === undefined ? {} : { zRef: t.zRef }
 
 /** Whether design operation `d` is a profile whose skin a skin pass is to cut. */
 export const takesSkinPass = (d: OperationDTO | undefined): d is ProfileDTO =>
@@ -89,6 +93,7 @@ export function expandSkins(plan: PlanDTO): PlanDTO {
             tool,
             toolSource: 'plan',
             ...passStickout(of, pass),
+            ...runZRef(t),
           }
           operations.push(op)
           passes.push(machinedPass(setup, pass, of, op, tool === of.tool))

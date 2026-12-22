@@ -54,6 +54,8 @@ export function joinTarget(own: PassDTO, into: PassDTO, op: string): PassTargetD
       ? {}
       : { overrides: overrides as NonNullable<PassTargetDTO['overrides']> }),
     ...(t.reach === undefined ? {} : { reach: t.reach }),
+    // DF1131: the choice goes with the operation; off a run's start the plan says it is ignored
+    ...(t.zRef === undefined ? {} : { zRef: t.zRef }),
   }
 }
 
@@ -194,7 +196,13 @@ export function separateUnlike(setup: SetupDTO, sameCut: ShareContext['sameCut']
       out.push({
         ...JSON.parse(JSON.stringify(p)),
         id: uniquePassId(taken, `${t.op}.${p.type}`),
-        targets: [{ op: t.op, ...(t.reach === undefined ? {} : { reach: t.reach }) }],
+        targets: [
+          {
+            op: t.op,
+            ...(t.reach === undefined ? {} : { reach: t.reach }),
+            ...(t.zRef === undefined ? {} : { zRef: t.zRef }),
+          },
+        ],
         params: { ...p.params, ...t.overrides },
       } as PassDTO)
   }

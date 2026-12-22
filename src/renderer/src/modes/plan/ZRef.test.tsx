@@ -9,7 +9,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { useEffect, type ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { loadRegion2dSync } from '../../../../core/geometry/2d/cavalier'
-import { planSetup } from '../../../../core/plan/plan.fixture'
+import { addRoughPass, planSetup, type PlanSetup } from '../../../../core/plan/plan.fixture'
 import type { CallReply } from '../../../../shared/preload-api'
 import { App } from '../../App'
 import { createShell, ShellProvider } from '../../shell/ShellContext'
@@ -51,10 +51,11 @@ function SceneProbe(): null {
   return null
 }
 
-async function renderPlan() {
+async function renderPlan(change?: (s: PlanSetup, planId: string) => Promise<void>) {
   const s = await planSetup({ services: { region2d: nodeRegion2d() } })
   await s.run('design.facing.add', { partId: s.partId, on: 'stock.bottom', depth: '0.5' })
   const planId = await s.create({ machineLibraryItemId: s.machineId })
+  await change?.(s, planId)
   const bridge = createFakeBridge()
   bridge.bind(s.d)
   bridge.handle('plan.toolpath.get', () => ok({ toolpath: null, stale: false }))
@@ -108,6 +109,12 @@ describe('Z reference in the plan viewport (DF69)', () => {
     const drill3 = t.top().operations.find((o) => o.designOperationIds.includes('drill3'))!
     t.select(drill3.id)
     await waitFor(() => expect(zRef()?.level).toBe(-0.5))
+    // DF1124: its spot only, the part marks the operation; the surface comes with "Z from"
+    expect(zRef()!.patch).toEqual([])
+    act(() => zRef()!.onDrag('start', zRef()!.at))
+    expect(zRef()!.patch.length).toBeGreaterThan(0)
+    act(() => zRef()!.onDrag('cancel', zRef()!.at))
+    expect(zRef()!.patch).toEqual([])
   })
 
   it('drags the spot on the grid inside the patch and commits one update on release', async () => {
@@ -194,5 +201,68 @@ describe('Z reference in the operation inspector (DF69)', () => {
     t.select(drill3.id)
     await within(t.inspector()).findAllByRole('heading', { name: /Drilling 3/ })
     expect(within(t.inspector()).queryByLabelText('Touch-off X', { selector: 'input' })).toBeNull()
+  })
+})
+
+// docs/modes/z-reference.md#a-run-that-starts-with-a-passs-own-tool-df1131
+describe('Z reference of a run that a pass’s own tool starts (DF1131)', () => {
+  it('drags its spot in the viewport and edits it beside the pass’s tool', async () => {
+    const pocketOf = (s: PlanSetup, planId: string) =>
+      s.plan(planId).setups[1]!.operations.find((o) => o.designOperationIds[0] === 'pocket1')!.id
+    const t = await renderPlan(async (s, planId) => {
+      const op = pocketOf(s, planId)
+      const pass = await addRoughPass(s, planId, [op])
+      await s.run('plan.operation.update', {
+        planId,
+        planOperationId: op,
+        passes: [{ id: pass, tool: s.tools.flat6 }],
+      })
+    })
+    const op = pocketOf(t.s, t.planId)
+    const stored = () => t.top().passes.find((p) => p.type === 'rough')!.targets[0]!.zRef
+    t.select(t.top().id)
+    const runs = await within(t.inspector()).findByRole('list', {
+      name: 'Tool runs of Top in machining order',
+    })
+    const row = await waitFor(() => {
+      const r = [...runs.querySelectorAll<HTMLElement>(':scope > li')].find((x) =>
+        x.textContent.includes('Pocket 1 · Roughing'),
+      )!
+      expect(r).toHaveTextContent('Z fromFacing 1 floor')
+      return r
+    })
+    fireEvent.pointerEnter(within(row).getByText('Z from').parentElement!)
+    await waitFor(() => expect(zRef()?.key).toContain(`${op}_rough`))
+    expect(zRef()!.draggable).toBe(true)
+    act(() => zRef()!.onDrag('start', zRef()!.at))
+    act(() => zRef()!.onDrag('move', [15.4, 40.2]))
+    act(() => zRef()!.onDrag('end', [15.4, 40.2]))
+    const [x0, y0] = zRef()!.at
+    await waitFor(() =>
+      expect(t.callsOf('plan.operation.update')).toEqual([
+        {
+          planId: t.planId,
+          planOperationId: `${op}_rough`,
+          zRef: { at: [`${x0} mm`, `${y0} mm`] },
+        },
+      ]),
+    )
+    await waitFor(() => expect(stored()).toEqual({ at: [x0, y0] }))
+    expect(t.top().operations.every((o) => o.zRef === undefined)).toBe(true)
+
+    t.select(op)
+    const passes = await within(t.inspector()).findByRole('list', {
+      name: 'Passes of the operation',
+    })
+    await t.user.click(within(passes).getByRole('button', { name: /^Roughing\b/ }))
+    const slot = await waitFor(() => {
+      const el = t.inspector().querySelector<HTMLElement>('[data-plan-field="passes.rough.zRef"]')
+      expect(el).not.toBeNull()
+      return el!
+    })
+    expect(within(slot).getByRole('button', { name: /^Z from for Flat 6: / })).toBeVisible()
+    await expectNoAxeViolations(t.inspector())
+    await t.user.click(within(slot).getByRole('button', { name: 'Use default spot' }))
+    await waitFor(() => expect(stored()).toBeUndefined())
   })
 })
