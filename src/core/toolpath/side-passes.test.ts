@@ -15,7 +15,13 @@ import { TRAVEL_MARGIN } from './material-check'
 import type { Move, Vec3 } from './model'
 import { flattenLoop, loadAngle, MIN_CUTTING_RADIUS } from './region-adaptive'
 import { PAD_SHARE } from './region-open-entry'
-import { generateSidePasses, linkMost, SIDE_CORNER_DEG, type SidePassInput } from './side-passes'
+import {
+  generateSidePasses,
+  HOLDER_REACH,
+  linkMost,
+  SIDE_CORNER_DEG,
+  type SidePassInput,
+} from './side-passes'
 import { rapidsBesideStock } from './testing/beside-stock-oracle'
 import { CLAMP_TOP, clampInput, clampRest } from './testing/clamp-slope'
 import { measureEngagement, rasterMaterial } from './testing/engagement'
@@ -461,6 +467,63 @@ describe('side passes', () => {
     }
     expect(lifted).toBeGreaterThan(1)
   }, 60_000)
+
+  describe('DF1142: the steps of a slope open at both ends, a high clamp beside them', () => {
+    // the slope falls to the stock's left edge: every level is narrower
+    const pocket = (clampAt: number): SidePassInput => {
+      const base = strip({ size: [160, 40], region: region(rect(-9, -9, 15, 58)), R: 3.11 })
+      return {
+        ...base,
+        heights: { retractHeight: 1, clearanceHeight: 20 },
+        operation: {
+          levels: [0, 1, 2].map((i) => ({
+            z: -1.4 * (i + 1),
+            top: -1.4 * i,
+            region: region(rect(-9, -9, 15 - 1.4 * i, 58)),
+          })),
+          blocked: region(rect(clampAt, 5, 30, 30)),
+        },
+      }
+    }
+    /** The returns by the height they cross at, and the time (min) at the user's rapid rates. */
+    const links = (input: SidePassInput) => {
+      const r = prove(input)
+      const moves = r.out.toolpath.passes.flatMap((p) => p.moves)
+      const across = new Map<number, number>()
+      let [lifts, minutes] = [0, 0]
+      let at: Vec3 | undefined
+      for (const m of moves) {
+        if (m.kind === 'drill') continue
+        if (at !== undefined) {
+          const xy = Math.hypot(m.to[0] - at[0], m.to[1] - at[1])
+          const dz = Math.abs(m.to[2] - at[2])
+          if (m.kind === 'rapid') {
+            minutes += Math.max(xy / 3000, dz / 800)
+            if (m.to[2] === 20 && at[2] < 20) lifts++
+            if (xy > 1e-6) across.set(at[2], (across.get(at[2]) ?? 0) + 1)
+          } else minutes += Math.max(xy, dz) / m.feed
+        }
+        at = m.to
+      }
+      return { lifts, minutes, across, lows: r.lows, passes: r.out.levels.map((l) => l.passes) }
+    }
+
+    it('far away: no return crosses above the retract height, most stay in the lane just cut', () => {
+      const r = links(pocket(100))
+      // only the way out at the end
+      expect(r.lifts).toBe(1)
+      expect(Math.max(...r.across.keys())).toBe(1)
+      const total = r.passes.reduce((a, b) => a + b, 0)
+      expect(r.across.get(1) ?? 0).toBeLessThanOrEqual(total / 2)
+      expect(r.lows).toBeGreaterThan(total / 2)
+    }, 60_000)
+
+    it('near: a return not proven clear still lifts over it', () => {
+      const r = links(pocket(HOLDER_REACH - 10))
+      expect(r.lifts).toBeGreaterThan(1)
+      expect(r.across.has(1)).toBe(false)
+    }, 60_000)
+  })
 
   it('steady (DF1065): never over the load, the corners left; a level like the one above the same', () => {
     const pocket = region(rect(10, -9, 45, 21))

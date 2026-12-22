@@ -14,8 +14,8 @@
  * its workholding is modelled, and even then not all of it. A return runs low (DF1030) only where
  * the tool's whole disc along it lies where fed moves of this operation have had it: up its own
  * leg, across what they cut, down the next start's leg, `TRAVEL_MARGIN` over the deepest of them
- * it needs. Where that is not proven it lifts to the retract height (the clearance height where a
- * zone is blocked). The tool goes down at rapid only in a column a fed move of this operation has
+ * it needs. Where that is not proven it lifts to the retract height (the clearance height where the
+ * way comes within `HOLDER_REACH` of a blocked zone, DF1142). The tool goes down at rapid only in a column a fed move of this operation has
  * cleared, to 0.5 mm above where it was; from there it is fed down and on to the next start, at
  * most a load away. Anywhere else it is fed straight down from where it travelled.
  *
@@ -74,6 +74,12 @@ const GROUND_STEP = 0.25
  * of a millimetre off it, leaves a hundred times more.
  */
 const PROOF_AREA = 1e-4
+/**
+ * DF1142: a return farther than this (mm) from every blocked zone, its margin included, crosses at
+ * the retract height, not over the workholding. The generator does not know the holder: this is
+ * past the widest spindle body of the library's holders (Ø80 mm), with room.
+ */
+export const HOLDER_REACH = 50
 /** The last of a way down where the tool has been is fed (mm): the machine does not stop there. */
 const LAST_FED = 0.5
 /** Sampling along a pass's arcs (mm), and along its straights. */
@@ -790,13 +796,28 @@ const CHORD_SAG = RETURN_SLIVER / 2
 
 /**
  * The points of a pass's piece a low return goes through, from its start (`back`: its end)
- * exclusive to the other end: an arc in chords within `CHORD_SAG` of it.
+ * exclusive to the other end: an arc in straights within `CHORD_SAG` of it, on the side away from
+ * what stands (`standsLeft`: on the left of the pass). There the passes before cut; on the other
+ * side a chord would graze the shell the next pass takes (DF1142: chords round a convex corner
+ * did, so the proof refused every return along such a pass).
  */
-function chords(s: Seg, back: boolean): Vec2[] {
-  const n =
-    s.kind === 'line' || s.radius <= CHORD_SAG
-      ? 1
-      : Math.max(1, Math.ceil(Math.abs(s.sweep) / (2 * Math.acos(1 - CHORD_SAG / s.radius))))
+function chords(s: Seg, back: boolean, standsLeft: boolean): Vec2[] {
+  const end = segPoint(s, back ? 0 : 1)
+  if (s.kind === 'line' || s.radius <= CHORD_SAG) return [end]
+  const round = Math.abs(s.sweep)
+  // the centre on the side that stands: the tangents' corners, outside the arc
+  if (s.sweep > 0 === standsLeft) {
+    const half = Math.acos(s.radius / (s.radius + CHORD_SAG))
+    const n = Math.max(1, Math.ceil(round / (2 * half)))
+    const out = s.radius / Math.cos(round / (2 * n))
+    const corners = Array.from({ length: n }, (_, k): Vec2 => {
+      const u = (k + 0.5) / n
+      const a = s.start + s.sweep * (back ? 1 - u : u)
+      return [s.center[0] + out * Math.cos(a), s.center[1] + out * Math.sin(a)]
+    })
+    return [...corners, end]
+  }
+  const n = Math.max(1, Math.ceil(round / (2 * Math.acos(1 - CHORD_SAG / s.radius))))
   return Array.from({ length: n }, (_, k) => segPoint(s, back ? 1 - (k + 1) / n : (k + 1) / n))
 }
 
@@ -885,11 +906,24 @@ export function generateSidePasses(
     cutting.feedRate * FEED_RAISE_MAX,
     cutting.adaptive?.maxFeed ?? cutting.feedRate,
   )
-  // workholding in the way may stand above the retract plane
-  const lift = blockedSegs.length > 0 ? heights.clearanceHeight : heights.retractHeight
+  /**
+   * The height a return from `a` straight to `c` lifts to: workholding near it may stand above the
+   * retract plane, and the holder is wider than the tool. Far from all of it (DF1142) the retract
+   * height, as without workholding.
+   */
+  const liftOver = (a: Vec2, c: Vec2): number => {
+    const n = Math.max(1, Math.ceil(Math.hypot(c[0] - a[0], c[1] - a[1])))
+    // sampled every millimetre at most: no point between lies more than half of one nearer
+    for (let k = 0; k <= n; k++) {
+      const p: Vec2 = [a[0] + ((c[0] - a[0]) * k) / n, a[1] + ((c[1] - a[1]) * k) / n]
+      if (blockedSegs.some((s) => distanceTo(s, p) < HOLDER_REACH + 0.5))
+        return heights.clearanceHeight
+    }
+    return heights.retractHeight
+  }
   // DF1140: a way down where the tool has not been is fed from the retract height, as without
   // workholding, not from the height over the workholding (it comes down clear of it)
-  const airTo = Math.min(lift, heights.retractHeight)
+  const airTo = Math.min(heights.clearanceHeight, heights.retractHeight)
   const arcs = { diameter: tool.diameter, floor: cutting.plungeRate }
   const b = new MoveBuilder()
   const reports: SideLevelReport[] = []
@@ -928,12 +962,13 @@ export function generateSidePasses(
   /**
    * DF1030: the lowest return from `from` to `to` over ground fed moves cleared: up its own leg,
    * across, down the leg of `to`'s pass, each a straight rapid, `TRAVEL_MARGIN` over the deepest
-   * cut it needs. None that saves more Z than it adds in XY: the retract height, as before.
+   * cut it needs. None that saves more Z than it adds in XY: `lift` (`liftOver`).
    */
   const lowReturn = (
     from: Vec3,
     to: Vec2,
     toLeg: readonly Vec2[][],
+    lift: number,
   ): { readonly h: number; readonly via: readonly Vec2[] } | undefined => {
     const at: Vec2 = [from[0], from[1]]
     const straight = dist(at, to)
@@ -975,11 +1010,12 @@ export function generateSidePasses(
     }
     const [x, y] = down.p
     const pos = b.position
-    let top = lift
+    let top = heights.clearanceHeight
     if (pos === undefined) b.rapid([x, y, heights.clearanceHeight], 'traverse')
     else {
       const k = been.findIndex((p) => p[0] === x && p[1] === y && p[2] === down.from)
-      const low = lowReturn(pos, down.p, k < 0 ? [] : legs[k]!)
+      const lift = liftOver([pos[0], pos[1]], down.p)
+      const low = lowReturn(pos, down.p, k < 0 ? [] : legs[k]!, lift)
       top = low?.h ?? lift
       b.rapid([pos[0], pos[1], top], 'retract')
       for (const v of low?.via ?? []) b.rapid([v[0], v[1], top], 'traverse')
@@ -998,11 +1034,11 @@ export function generateSidePasses(
     )
     been.push([start[0], start[1], z], [end[0], end[1], z])
     legs.push(
-      run.segs.slice(0, LEG_POINTS).map((sg) => chords(sg, false)),
+      run.segs.slice(0, LEG_POINTS).map((sg) => chords(sg, false, !climb)),
       run.segs
         .slice(-LEG_POINTS)
         .reverse()
-        .map((sg) => chords(sg, true)),
+        .map((sg) => chords(sg, true, !climb)),
     )
     lastLeg = legs.at(-1)!
     // pieces of one feed factor (2: air), each sample's the largest engagement next to it
