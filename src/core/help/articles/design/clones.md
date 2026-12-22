@@ -31,7 +31,7 @@ The labels use the face's own axes (X and Y on the top face). A negative spacing
 
 A **mirror row** adds the mirror image of every instance placed before it, across a line parallel to one of the face's axes. A source and 3 clones, then a mirror row, make 8 instances; a second mirror row on the other axis makes the four quadrants. Mirror rows come last.
 
-The line runs through the stock face's centre by default, through the centre of an operation or feature's footprint (it follows when that one changes), or at a coordinate. Lettering in a mirrored engraving reads mirrored.
+The line runs through the part's centre by default (of its frame, where it has one inside the stock), through the centre of an operation or feature's footprint (it follows when that one changes), or at a coordinate. Lettering in a mirrored engraving reads mirrored.
 
 ## Skipped and duplicate clones
 

@@ -24,7 +24,7 @@ import {
   skippedNumbers,
   toggleSkip,
 } from './clones-view'
-import { clonesSource } from './feature-view'
+import { cloneInstances, clonesSource } from './feature-view'
 import { designPart } from './model'
 
 const ui = { kind: 'ui', id: 'test' } as const
@@ -187,7 +187,7 @@ describe('clones view', () => {
     expect(insertIndex([offset], 'point')).toBe(1)
     expect(mirrorsLast([offset, mirror, mirror])).toBe(true)
     expect(mirrorsLast([mirror, offset])).toBe(false)
-    expect(mirrorAbout(mirror)).toBe('stock')
+    expect(mirrorAbout(mirror)).toBe('part')
     expect(mirrorAbout({ ...mirror, about: 'pocket2' })).toBe('feature')
     expect(mirrorAbout({ ...mirror, at: '40 mm' })).toBe('at')
     const p = await part(async (d, partId) => {
@@ -207,11 +207,11 @@ describe('clones view', () => {
     expect(refs.map((r) => r.label)).toEqual(['Pocket 1', 'Pocket 2'])
     expect(owners.get('pocket2')).toBe('pocket2')
     expect(mirrorRefs(p, 'stock.top', undefined).refs.map((r) => r.value)).toContain(clones.id)
-    const text = { stock: 'stock centre', at: (l: string) => `at ${l}`, unknown: '?' }
-    expect(mirrorRefText(mirror, refs, text)).toBe('stock centre')
+    const text = { part: 'part centre', at: (l: string) => `at ${l}`, unknown: '?' }
+    expect(mirrorRefText(mirror, refs, text)).toBe('part centre')
     expect(mirrorRefText({ ...mirror, about: 'pocket2' }, refs, text)).toBe('Pocket 2')
     expect(mirrorRefText({ ...mirror, at: '40 mm' }, refs, text)).toBe('at 40 mm')
-    // the source at u 20 and its clone at u 50 mirrored about the stock centre (u 50): the clone's
+    // the source at u 20 and its clone at u 50 mirrored about the part's centre (u 50): the clone's
     // mirror is on its own original (a circle, on the line), the source's lands at u 80
     const data = featurePathData(p, clones.id)!
     expect(data.rows[1]!.mirror).toEqual({ flip: 'u', c: 50 })
@@ -221,6 +221,31 @@ describe('clones view', () => {
     ])
     expect(readoutOf(data)).toMatchObject({ instances: 3, onLine: 1, mirrored: true })
     expect(mirrorReadout(data, 1)).toEqual({ mirrors: 1, onLine: 1 })
+  })
+
+  it('DF1206: the stored path of a part off-centre in its stock mirrors about the part’s centre', async () => {
+    const p = await part(async (d, partId) => {
+      await ok(d, 'design.part.update', { partId, frame: { size: ['60', '40'], at: ['10', '5'] } })
+      await ok(d, 'design.pocket.add', pocket(partId, ['12', '10']))
+      await ok(d, 'design.clones.add', {
+        partId,
+        source: { operationIds: ['pocket1'] },
+        rows: [
+          { kind: 'mirror', flip: 'u' },
+          { kind: 'mirror', flip: 'v' },
+        ],
+      })
+    })
+    const data = featurePathData(p, 'clones1')!
+    expect(data.rows.map((r) => r.mirror)).toEqual([
+      { flip: 'u', c: 30 },
+      { flip: 'v', c: 20 },
+    ])
+    expect(cloneInstances(p, 'clones1').map((i) => [i.at.u, i.at.v])).toEqual([
+      [48, 10],
+      [12, 30],
+      [48, 30],
+    ])
   })
 
   it('DF686 Clones in Clones: no Make Clones two levels down, no outer Clones as a mirror reference', async () => {

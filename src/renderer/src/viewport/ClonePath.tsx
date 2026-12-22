@@ -7,7 +7,7 @@
 // the focused marker; Tab walks them in number order) toggles a clone's skip; the source is not
 // a target. The path draws in from the source when it appears (`--motion-slow`, cut under
 // reduced motion). A mirror row's line (DF126 M2) is dashed across the face (amber while its row
-// is focused) with its label chip ("Mirror · stock centre") at the far end. Everything comes from
+// is focused) with its label chip ("Mirror · part centre") at the far end. Everything comes from
 // props (`clonePathOverlay`).
 // Doc: docs/conventions/ui.md#clone-path-in-the-viewport, docs/modes/clones-mirror.md#ui
 import { Html } from '@react-three/drei'

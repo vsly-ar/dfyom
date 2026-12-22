@@ -117,7 +117,7 @@ describe('Clones mirror UI (DF126 M2)', () => {
       'true',
     )
     expect(within(inspector()).getByRole('combobox', { name: 'About' })).toHaveTextContent(
-      'Stock centre',
+      'Part centre',
     )
     // the draft's offset clone sits at u 20 + 10 + 3 = 33; their mirrors about u 50: 80 and 67
     await waitFor(() =>
@@ -128,7 +128,7 @@ describe('Clones mirror UI (DF126 M2)', () => {
       within(rowList())
         .getByRole('button', { name: /^Row 2: Mirror, / })
         .getAttribute('aria-label'),
-    ).toBe('Row 2: Mirror, Mirror · u (+X) · stock centre · 2 positions')
+    ).toBe('Row 2: Mirror, Mirror · u (+X) · part centre · 2 positions')
     await expectNoAxeViolations()
 
     // a new path row goes above the mirror row (mirror rows come last)
@@ -316,7 +316,7 @@ describe('Clones mirror UI (DF126 M2)', () => {
       cover(kind)
     }
     await user.click(within(rowList()).getByRole('button', { name: /^Row 6: Mirror/ }))
-    cover('stock centre')
+    cover('part centre')
     await user.click(within(inspector()).getByRole('combobox', { name: 'About' }))
     await user.click(await screen.findByRole('option', { name: 'Feature centre' }))
     await within(inspector()).findByRole('combobox', { name: 'Mirror about' })

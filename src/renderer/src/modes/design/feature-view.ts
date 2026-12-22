@@ -9,6 +9,7 @@ import { featureKind, featureSpan, ownerOf } from '../../../../core/design/featu
 import { textLines } from '../../../../core/text/font'
 import { featurePath, type Clones } from '../../../../core/design/clones/clones'
 import type { FeatureDTO } from '../../../../core/design/feature.dto'
+import { partBoxStock } from '../../../../core/design/workpiece'
 import type { OperationDTO, PartDTO } from '../../../../core/design/part.dto'
 import type { Region2dPort } from '../../../../core/geometry/2d/port'
 import type { DfmWarning } from '../../../../core/geometry/model'
@@ -265,7 +266,8 @@ export function cloneInstances(
   const lf = l?.features.find((x) => x.feature.id === featureId)
   if (l === undefined || lf === undefined || lf.feature.kind !== 'clones') return []
   const path = featurePath(lf.feature as Clones, l.part.operations, part.dto.shapes ?? [], {
-    stock: l.stock,
+    // DF1206: the part's centre (its frame's), as the expansion places the clones
+    stock: partBoxStock(l.stock, l.part.frame),
     port,
   })
   return path.rows

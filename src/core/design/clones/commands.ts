@@ -94,7 +94,7 @@ const RowsArg = z
   .array(RowArg)
   .max(CLONE_ROWS_MAX)
   .describe(
-    'From the source, each row from the last position of the one before. grid: cols × rows cells, first on that position (cols·rows−1 clones; du/dv 0 only with 1 col/row). offset, polar: count steps past it (count clones); polar angle from +u CCW. arc: centre radius away at angle, sweep (±360°, + CCW) per step. point: absolute u v. along: one-item shape starting on that position; from arc length start (0), every spacing or count evenly (none at length 0). mirror (last rows): flip all before in u|v across at, about centre or stock centre. skip: row point indices from 0 (first row: instance n is n-2) left out, numbers kept.',
+    'From the source, each row from the last position of the one before. grid: cols × rows cells, first on that position (cols·rows−1 clones; du/dv 0 only with 1 col/row). offset, polar: count steps past it (count clones); polar angle from +u CCW. arc: centre radius away at angle, sweep (±360°, + CCW) per step. point: absolute u v. along: one-item shape starting on that position; from arc length start (0), every spacing or count evenly (none at length 0). mirror (last rows): flip all before in u|v across at, about centre or part centre. skip: row point indices from 0 (first row: instance n is n-2) left out, numbers kept.',
   )
 
 const params = {
@@ -423,7 +423,11 @@ const clonesPreview = defineQuery({
     if (issues.length > 0) return invalid(issues, where)
     // the source's footprint reads the placed shapes (B3)
     const region2d = ctx.services.region2d
-    const path = featurePath(draft, ops, shapes, { stock: l.stock, port: region2d })
+    const path = featurePath(draft, ops, shapes, {
+      // DF1206: a mirror about the centre is the part's, as the clones made are
+      stock: partBoxStock(l.stock, l.part.frame),
+      port: region2d,
+    })
     const input = shapesOf(ops, l.dto).andThen((placed) =>
       toGeometryInput(
         { ...l.part, ...(placed.size === 0 ? {} : { shapes: placed }) },
@@ -432,7 +436,7 @@ const clonesPreview = defineQuery({
       ),
     )
     if (input.isErr()) return Err(input.unwrapErr().withContext(where))
-    const geometry = { operations: input.unwrap().operations, region2d }
+    const geometry = { operations: input.unwrap().operations, region2d, framed: l.part }
     const uv = (p: { u: number; v: number }): [number, number] => [p.u, p.v]
     return Ok({
       on: draft.on,

@@ -958,7 +958,7 @@ export const designMessages = {
         flip: 'Mirror in',
         flipOption: (axis: string) => `Flip ${axis}`,
         about: 'About',
-        aboutOptions: { stock: 'Stock centre', feature: 'Feature centre', at: 'Coordinate' },
+        aboutOptions: { part: 'Part centre', feature: 'Feature centre', at: 'Coordinate' },
         reference: 'Mirror about',
         noReference: 'No operation or feature on this face to mirror about.',
         pick: 'Pick the item to mirror about in the viewport',
@@ -966,7 +966,7 @@ export const designMessages = {
         at: (axis: string) => `Line at (${axis})`,
         readout: (mirrors: number, onLine: number) =>
           `Mirrors ${mirrors}${onLine > 0 ? ` · ${onLine} on the line` : ''}`,
-        stock: 'stock centre',
+        part: 'part centre',
         atText: (length: string) => `at ${length}`,
         unknown: 'unknown item',
         summary: (axis: string, about: string) => `${axis} · ${about}`,

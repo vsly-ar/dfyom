@@ -18,7 +18,13 @@ import type { Quantity } from '../quantity/quantity'
 import type { ProjectDoc, UnitSystem } from '../project/document'
 import type { FeatureDTO } from './feature.dto'
 import { FEATURE_ROLE_PATTERN } from './feature.dto'
-import { ID_PREFIX, type FeatureOwner, type GeneralTolerance, type Operation } from './operation'
+import {
+  ID_PREFIX,
+  type FeatureOwner,
+  type GeneralTolerance,
+  type Operation,
+  type Part,
+} from './operation'
 import type { PartDTO } from './part.dto'
 import type { ShapeDTO } from './shape.dto'
 import type { DesignTool } from './tool'
@@ -248,6 +254,11 @@ export interface FeatureKindSpec<F extends FeatureBase = FeatureBase> {
 export interface SpanGeometry {
   readonly operations: readonly OperationGeometry[]
   readonly region2d?: Region2dPort | undefined
+  /**
+   * PF1: the part as stored (its frame, positions from part zero), when `ops` are the workpiece's
+   * (stock coordinates): a path is walked in the part, its footprints read on the stock.
+   */
+  readonly framed?: Pick<Part, 'operations' | 'frame'> | undefined
 }
 
 // ── kind registry ──────────────────────────────────────────────────────────────────────────

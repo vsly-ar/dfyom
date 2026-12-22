@@ -95,7 +95,7 @@ export interface OverlayOptions {
   readonly sourceHint?: string
   /** The face's size `[u, v]` (mm; the frame's origin is its lower-left corner): mirror lines. */
   readonly faceSize?: readonly [number, number]
-  /** A mirror row's label in the viewport ("Mirror · stock centre"). */
+  /** A mirror row's label in the viewport ("Mirror · part centre"). */
   mirrorLabel?(row: number): string
   onToggle(n: number): void
 }

@@ -1,6 +1,6 @@
 // @module-tag heavy
 // DF126 M1 headless: the user's case (TG #413), a pair of handle pockets as one pocket and a Clones
-// mirror row across the stock centre, through `dfyom batch` and the agent's tools only; the plan,
+// mirror row across the part’s centre, through `dfyom batch` and the agent's tools only; the plan,
 // the toolpath, the export against its golden and a run on the virtual machine to Idle.
 // Spec: docs/modes/clones-mirror.md#slices (M1)
 import { readFileSync } from 'node:fs'
@@ -23,7 +23,7 @@ const GOLDEN = './__golden__/exit-criteria-clones-mirror-handles.nc'
 const t = tempDir('dfyom-e2e-mirror-')
 afterAll(() => t.cleanup())
 
-describe('DF126 M1: two handle pockets mirrored across the stock centre, headless', () => {
+describe('DF126 M1: two handle pockets mirrored across the part’s centre, headless', () => {
   it('designs, plans, exports and runs the mirrored pair on the virtual machine', async () => {
     const cli = spawnCli(['batch'], t.dir)
     const call = async (name: string, args: object = {}): Promise<CallResult> => {
