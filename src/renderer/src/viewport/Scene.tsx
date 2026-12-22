@@ -3,7 +3,15 @@
 // comes from props; it computes no geometry (ADR 0010). Doc: docs/conventions/ui.md#selection-and-picking
 import { CameraControls, CameraControlsImpl } from '@react-three/drei'
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, type Ref } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  type Ref,
+  type RefObject,
+} from 'react'
 import { FramePace } from './frame-pace'
 import {
   BufferAttribute,
@@ -14,6 +22,7 @@ import {
   SRGBColorSpace,
   type DirectionalLight,
   type Group,
+  type Quaternion,
 } from 'three'
 import type { Placement } from '../../../core/geometry/model'
 import { boxCenter, fitPose, FOV_DEG } from './camera'
@@ -139,6 +148,10 @@ export interface SceneProps {
   pose?: Placement | null
   /** DF560: the part point the scene turns about into a new pose (the part's centre). */
   pivot?: readonly [number, number, number]
+  /** DF1200: the axes stand on the posed part (Design), not on the table. */
+  axesOnPart?: boolean
+  /** DF1200: written with the scene's rotation as drawn, while it turns too (the view cube's). */
+  turn?: RefObject<Quaternion>
   onHover: (target: SurfaceTarget | undefined) => void
   onClick: (target: SurfaceTarget, event: ThreeEvent<MouseEvent>) => void
 }
@@ -156,11 +169,13 @@ function PoseGroup({
   pose,
   pivot,
   reducedMotion,
+  turnRef,
   children,
 }: {
   pose: Placement | null | undefined
   pivot: readonly [number, number, number] | undefined
   reducedMotion: boolean
+  turnRef: RefObject<Quaternion> | undefined
   children: React.ReactNode
 }): React.JSX.Element {
   const target = useMemo(() => (pose ? poseMatrix(pose) : IDENTITY), [pose])
@@ -172,13 +187,18 @@ function PoseGroup({
   useLayoutEffect(() => {
     pivotRef.current = pivot
   }, [pivot])
-  const apply = useCallback((m: readonly number[]) => {
-    shown.current = m
-    const g = group.current
-    if (!g) return
-    g.matrix.fromArray(m)
-    g.matrixWorldNeedsUpdate = true
-  }, [])
+  const apply = useCallback(
+    (m: readonly number[]) => {
+      shown.current = m
+      const g = group.current
+      if (!g) return
+      g.matrix.fromArray(m)
+      // at once: layers read their own frame before this frame is rendered (local-space.ts)
+      g.updateMatrixWorld(true)
+      turnRef?.current.setFromRotationMatrix(g.matrix)
+    },
+    [turnRef],
+  )
   useLayoutEffect(() => {
     if (sameMatrix(shown.current, target)) {
       turn.current = null
@@ -197,7 +217,8 @@ function PoseGroup({
     const k = Math.min(1, (performance.now() - t.start) / POSE_TURN_MS)
     apply(poseStep(t.from, target, pivotRef.current ?? [0, 0, 0], easeInOut(k)))
     if (k >= 1) turn.current = null
-    else invalidate()
+    // one frame more at the end: what other layers read of the pose is this frame's
+    invalidate()
   })
   return (
     <group ref={group} matrixAutoUpdate={false}>
@@ -236,6 +257,18 @@ export function Scene(props: SceneProps): React.JSX.Element {
     () => (framed ? wasteUniforms(palette.background) : null),
     [framed, palette],
   )
+  // in Plan the axes stay on the stock corner, the work zero's default (PFQ2)
+  const axes = (
+    <group
+      position={
+        framed && props.run == null
+          ? [props.partFrame!.rect.x, props.partFrame!.rect.y, 0]
+          : [0, 0, 0]
+      }
+    >
+      <Axes bounds={bounds} palette={palette} />
+    </group>
+  )
   return (
     <>
       <Unpause paused={props.paused === true} />
@@ -250,7 +283,13 @@ export function Scene(props: SceneProps): React.JSX.Element {
       />
       <FrameOnce bounds={bounds} onFramed={props.onFramed} />
       <Lights bounds={bounds} />
-      <PoseGroup pose={props.pose} pivot={props.pivot} reducedMotion={props.reducedMotion ?? false}>
+      <PoseGroup
+        pose={props.pose}
+        pivot={props.pivot}
+        reducedMotion={props.reducedMotion ?? false}
+        turnRef={props.turn}
+      >
+        {props.axesOnPart ? axes : null}
         {props.split ? (
           <SplitLayer
             split={props.split}
@@ -386,16 +425,7 @@ export function Scene(props: SceneProps): React.JSX.Element {
       {/* the floor and the axes stay on the table: `bounds` is already posed (DF306); a framed
           part's axes stand at part zero, the frame's corner (stock and part PF2) */}
       {bounds ? <Floor bounds={bounds} palette={palette} /> : null}
-      {/* in Plan the axes stay on the stock corner, the work zero's default (PFQ2) */}
-      <group
-        position={
-          framed && props.run == null
-            ? [props.partFrame!.rect.x, props.partFrame!.rect.y, 0]
-            : [0, 0, 0]
-        }
-      >
-        <Axes bounds={bounds} palette={palette} />
-      </group>
+      {props.axesOnPart ? null : axes}
     </>
   )
 }

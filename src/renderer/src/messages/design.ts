@@ -206,6 +206,8 @@ const nameList = (items: readonly string[]): string =>
     : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`
 
 export const designMessages = {
+  /** DF1200: the view's chip while a side of the part lies up. */
+  sideUp: (side: string) => `${side} up`,
   kinds: {
     facing: 'Facing',
     pocket: 'Pocket',

@@ -3,8 +3,15 @@
 // (`operationApproaches`). The navigator groups its list by it; the view turns to it.
 // Doc: docs/conventions/ui.md#operations-by-side-df1197
 import { surfaceDirection, surfacePlane } from '../../../../core/plan/order'
+import type { Placement } from '../../../../core/geometry/model'
+import { setupFrameIn } from '../../../../core/plan/setup-frame'
+import { isLevelFrame } from '../../viewport/pose'
+import { designMessages } from '../../messages/design'
+import { stockSizeOf } from './reference-view'
+import { planeGeometryOf } from './plane-view'
 import { DIRECTIONS, DIRECTION_LABEL, type Direction } from '../../../../core/geometry/face'
-import { unitOperations, type OperationUnit } from './feature-view'
+import { instanceId, instanceOfOperation } from './clones-view'
+import { findUnit, operationUnits, unitOperations, type OperationUnit } from './feature-view'
 import type { DesignPart } from './model'
 
 export interface PartSide {
@@ -46,6 +53,44 @@ export function surfaceSide(part: Pick<DesignPart, 'dto'>, on: string): PartSide
 export function unitSide(part: DesignPart, unit: OperationUnit): PartSide | undefined {
   const first = unitOperations(unit)[0]
   return first === undefined ? undefined : surfaceSide(part, first.on ?? 'stock.top')
+}
+
+/**
+ * DF1200: the side of the selected item: an operation (a clone instance's too), a feature or an
+ * instance row; undefined for a face, nothing, or an item without operations.
+ */
+export function selectedSide(part: DesignPart, id: string): PartSide | undefined {
+  const op =
+    part.dto.operations.find((o) => o.id === id) ??
+    part.dto.operations.find((o) => {
+      const i = instanceOfOperation(part, o.id)
+      return i !== undefined && instanceId(i.feature.id, i.n) === id
+    })
+  if (op !== undefined) return surfaceSide(part, op.on ?? 'stock.top')
+  const unit = findUnit(operationUnits(part), id)
+  return unit === undefined ? undefined : unitSide(part, unit)
+}
+
+/**
+ * DF1200: the scene's pose with a side up, as Plan draws an unrotated setup from it, and its chip;
+ * null for the top (the part frame) and for a side the part no longer has.
+ */
+export function sideUp(
+  part: DesignPart,
+  key: string,
+): { readonly pose: Placement; readonly label: string } | null {
+  const side = partSides(part).find((s) => s.key === key)
+  const stock = stockSizeOf(part)
+  if (side === undefined || stock === undefined) return null
+  const plane = part.dto.planes?.find((p) => p.id === side.plane)
+  const geometry = plane === undefined ? undefined : planeGeometryOf(plane)
+  if (geometry !== undefined && !Number.isFinite(geometry.angle)) return null
+  const pose = setupFrameIn(
+    { direction: side.direction, ...(side.plane === undefined ? {} : { plane: side.plane }) },
+    geometry,
+    stock,
+  ).part
+  return isLevelFrame(pose) ? null : { pose, label: designMessages.sideUp(side.name) }
 }
 
 export interface SideGroup {

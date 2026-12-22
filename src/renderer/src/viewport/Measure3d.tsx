@@ -7,18 +7,19 @@
 // reports `null`, so the Viewport can clear two set points (DF21). Hardening DF552 (UX audit 3
 // M8): circle centres and edge midpoints are targets too (a hole pitch reads centre to centre).
 // Hardening DF619: in a posed Plan scene (DF560) the stock's targets are posed with it; the
-// distance and its parts are the scene's, the posed setup's axes.
+// distance and its parts are the scene's, the posed setup's axes; in Design (DF1200) the part's.
 // Doc: docs/conventions/ui.md#snap-and-measure
 import { Html } from '@react-three/drei'
 import { useThree } from '@react-three/fiber'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Color, SRGBColorSpace, Vector3 } from 'three'
+import { sceneToPart } from '../../../core/geometry/coordinates'
 import type { Placement } from '../../../core/geometry/model'
 import type { UnitSystem } from '../../../core/project/document'
 import { snapMessages } from '../messages/snap'
 import type { Palette } from './colours'
 import { MeasureChip, measureBetween } from './MeasureTool'
-import { AXES, closestOnAxis, lockAxis, projectOnAxis, type AxisName } from './measure-axis'
+import { axesIn, closestOnAxis, lockAxis, projectOnAxis, type AxisName } from './measure-axis'
 import type { Box, Vec3 } from './mesh'
 import { createSnapPicker, snapLabel, type PointerState } from './snap-pick'
 import type { SnapKind } from './snap'
@@ -53,6 +54,7 @@ export function Measure3d({
   onHover,
   onAxis,
   pose = null,
+  partAxes = false,
 }: {
   points: MeasurePoints
   /** A click: the picked point, or null when it hit nothing (DF21: clears two set points). */
@@ -67,15 +69,18 @@ export function Measure3d({
   onAxis?(axis: AxisName | null): void
   /** The scene's pose (DF560): the stock's snap targets are posed with it (DF619). */
   pose?: Placement | null
+  /** DF1200: ΔX ΔY ΔZ and the axis lock along the part's axes, not the posed scene's (Design). */
+  partAxes?: boolean
 }): React.JSX.Element {
   const gl = useThree((s) => s.gl)
   const getState = useThree((s) => s.get)
   const invalidate = useThree((s) => s.invalidate)
   const [hover, setHover] = useState<Hover | null>(null)
   const down = useRef<{ x: number; y: number } | null>(null)
-  const latest = useRef({ onPick, onHover, onAxis, stock, snap, points, pose })
+  const axisPose = partAxes ? pose : null
+  const latest = useRef({ onPick, onHover, onAxis, stock, snap, points, pose, axisPose })
   useLayoutEffect(() => {
-    latest.current = { onPick, onHover, onAxis, stock, snap, points, pose }
+    latest.current = { onPick, onHover, onAxis, stock, snap, points, pose, axisPose }
   })
 
   useEffect(() => {
@@ -94,10 +99,12 @@ export function Measure3d({
       }
       const { origin, dir, px } = picker.ray(e)
       const probe = Math.max(1e-3, camera.position.distanceTo(new Vector3(...a)) * 0.05)
-      const axis = lockAxis(a, px, toPx, probe)
+      const axes = axesIn(latest.current.axisPose)
+      const axis = lockAxis(a, px, toPx, probe, axes)
       if (axis === null) return free
-      if (free?.kind != null) return { at: projectOnAxis(a, axis, free.at), kind: free.kind, axis }
-      return { at: closestOnAxis(a, axis, origin, dir), kind: null, axis }
+      if (free?.kind != null)
+        return { at: projectOnAxis(a, axis, free.at, axes), kind: free.kind, axis }
+      return { at: closestOnAxis(a, axis, origin, dir, axes), kind: null, axis }
     }
     let last: PointerState | null = null
     const show = (e: PointerState) => {
@@ -147,14 +154,17 @@ export function Measure3d({
 
   const { a } = points
   const b = points.b ?? (a !== null ? (hover?.at ?? null) : null)
-  const result = a !== null && b !== null ? measureBetween(a, b) : null
+  const result =
+    a !== null && b !== null
+      ? measureBetween(sceneToPart(a, axisPose), sceneToPart(b, axisPose))
+      : null
   const edge = useMemo(() => new Color().setRGB(...palette.edge, SRGBColorSpace), [palette.edge])
   useEffect(() => invalidate(), [points, invalidate])
   // the axis guide (DF20): a dashed line through the first point along the locked axis
   const axis = points.b === null ? hover?.axis : undefined
   const guide = useMemo(() => {
     if (a === null || axis === undefined) return null
-    const d = AXES[axis]
+    const d = axesIn(axisPose)[axis]
     const span = stock ? Math.hypot(...stock.max.map((v, i) => v - stock.min[i]!)) * 1.5 : 200
     const c = palette[axis === 'x' ? 'axisX' : axis === 'y' ? 'axisY' : 'axisZ']
     return {
@@ -164,7 +174,7 @@ export function Measure3d({
       ] as [number, number, number][],
       colour: new Color().setRGB(c[0], c[1], c[2], SRGBColorSpace),
     }
-  }, [a, axis, stock, palette])
+  }, [a, axis, stock, palette, axisPose])
 
   return (
     <group>

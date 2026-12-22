@@ -187,3 +187,119 @@ test('DF1193: a double click on a pocket floor selects the floor, one click the 
       await page.screenshot({ path: `${SHOTS}/df1193-floor-${theme}.png` })
     }
 })
+
+test('DF1200: the selected operation’s side lies up; the view names and tabs follow @design', async ({
+  dfyom,
+}) => {
+  test.setTimeout(90_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  const stock = await bridgeCall<{ id: string }>(page, 'library.stock.add', {
+    values: {
+      name: 'Block',
+      shape: 'block',
+      length: '100',
+      width: '60',
+      thickness: '20',
+      material: { name: '6061-T6', class: 'aluminum' },
+    },
+  })
+  await bridgeCall(page, 'project.create', { name: 'Sides', unitSystem: 'mm' })
+  const { partId } = await bridgeCall<{ partId: string }>(page, 'design.part.add', {
+    name: 'Sides',
+    stockLibraryItemId: stock.id,
+  })
+  const pocket = (on: string, center: [string, string]) =>
+    bridgeCall(page, 'design.pocket.add', {
+      partId,
+      on,
+      shape: { kind: 'rectangle', center, length: '30', width: '20' },
+      depth: '4',
+    })
+  await pocket('stock.top', ['30', '30'])
+  await pocket('stock.bottom', ['65', '25'])
+  await bridgeCall(page, 'design.profile.add', {
+    partId,
+    on: 'stock.bottom',
+    shape: { kind: 'rectangle', center: ['50', '30'], length: '90', width: '50' },
+    side: 'outside',
+    slotWidth: '6',
+    tabs: { count: '2', positions: ['45', '185'], width: '8', thickness: '3' },
+  })
+  const viewport = page.getByRole('region', { name: '3D viewport' })
+  const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  const rest = async () => {
+    await expect(async () => {
+      const at = () =>
+        viewport.evaluate((e) => {
+          const d = (e as unknown as { dataset: Record<string, string> }).dataset
+          return [d['cameraPosition'], d['cameraPositionEnd']]
+        })
+      const [now, end] = await at()
+      expect(now).toBe(end)
+    }).toPass({ timeout: 15_000 })
+    await page.waitForTimeout(700) // the pose's turn
+  }
+  const shots = async (name: string) => {
+    if (SHOTS === undefined) return
+    for (const theme of ['light', 'dark'] as const) {
+      await page.evaluate(
+        (t) => (globalThis as unknown as { dfyom: PreloadApi }).dfyom.settings.update({ theme: t }),
+        theme,
+      )
+      await page.waitForTimeout(500)
+      await page.screenshot({ path: `${SHOTS}/df1200-${name}-${theme}.png` })
+    }
+  }
+  await navigator.getByRole('button', { name: /^Pocket 1/ }).click()
+  await expect(viewport).not.toHaveAttribute('data-posed', '')
+  await rest()
+  await shots('top')
+  await navigator.getByRole('button', { name: /^Pocket 2/ }).click()
+  await expect(viewport).toHaveAttribute('data-pose-up', '-z')
+  await expect(page.getByTestId('pose-chip')).toHaveText('Bottom up')
+  await rest()
+  await shots('bottom')
+
+  // the bottom's own view, by its key: the face straight on; its name is the part's
+  await viewport.focus()
+  await page.keyboard.press('Shift+1')
+  await expect(viewport).toHaveAccessibleDescription(/View: Bottom\./)
+  await rest()
+  // a tab of the bottom profile follows the pointer
+  await navigator.getByRole('button', { name: /^Profile 1/ }).click()
+  await rest()
+  await shots('tabs')
+  const tab = viewport.locator('[data-tab-marker="0"]')
+  const centre = async () => {
+    const b = (await tab.boundingBox())!
+    return { x: b.x + b.width / 2, y: b.y + b.height / 2 }
+  }
+  const from = await centre()
+  await page.mouse.move(from.x, from.y)
+  await page.mouse.down()
+  await page.mouse.move(from.x + 60, from.y, { steps: 6 })
+  await page.mouse.up()
+  await expect(async () => {
+    const to = await centre()
+    expect(Math.abs(to.x - from.x - 60)).toBeLessThan(15)
+    expect(Math.abs(to.y - from.y)).toBeLessThan(5)
+  }).toPass({ timeout: 10_000 })
+
+  // the part's name turns the top up again
+  await navigator.getByRole('button', { name: 'Sides', exact: true }).click()
+  await expect(viewport).not.toHaveAttribute('data-posed', '')
+
+  // switched off in the settings, the top stays up
+  await page.getByRole('button', { name: 'Settings' }).click()
+  const settings = page.getByRole('dialog', { name: 'Settings' })
+  const turn = settings.getByRole('switch', { name: 'Turn to the selected side' })
+  await expect(turn).toBeChecked()
+  await turn.scrollIntoViewIfNeeded()
+  await shots('setting')
+  await turn.click()
+  await settings.getByRole('button', { name: 'Done' }).click()
+  await navigator.getByRole('button', { name: /^Pocket 2/ }).click()
+  await expect(viewport).not.toHaveAttribute('data-posed', '')
+  expect(dfyom.rendererErrors).toEqual([])
+})

@@ -387,6 +387,12 @@ export interface UiState {
   readonly expandedFeatures: ReadonlySet<string>
   setFeatureExpanded(featureId: string, expanded: boolean): void
   /**
+   * DF1200: the side Design's view has up (the last selected item's; null: the top), per window,
+   * never saved (docs/conventions/ui.md#the-selected-side-up-df1200).
+   */
+  readonly designSide: { readonly partId: string; readonly side: string } | null
+  setDesignSide(side: { readonly partId: string; readonly side: string } | null): void
+  /**
    * DF1197: the sides folded in the navigator's operation list (`<part id>/<side key>`), per window
    * while it is open; all open by default, never saved.
    */
@@ -710,6 +716,13 @@ export function createUiStore(initial: Partial<Pick<UiState, 'mode'>> = {}): UiS
         else next.delete(id)
         return { expandedFeatures: next }
       }),
+    designSide: null,
+    setDesignSide: (designSide) =>
+      set((s) =>
+        s.designSide?.partId === designSide?.partId && s.designSide?.side === designSide?.side
+          ? {}
+          : { designSide },
+      ),
     foldedSides: new Set(),
     setSideFolded: (key, folded) =>
       set((s) => {

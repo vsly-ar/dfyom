@@ -4,7 +4,8 @@
 // side in design order; ↑/↓ walk rows and headers, a move stays in its side and lands next to its
 // neighbour there, whatever lies between them in the design order; a folded side opens for a new
 // selection; a multi-selection over sides keeps the design order. The canvas is stubbed.
-// Doc: docs/conventions/ui.md#operations-by-side-df1197
+// DF1200: the view turns to the selected item's side.
+// Doc: docs/conventions/ui.md#operations-by-side-df1197, #the-selected-side-up-df1200
 import { act, screen, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
@@ -14,6 +15,8 @@ import { App } from '../../App'
 import { createShell, ShellProvider } from '../../shell/ShellContext'
 import { createFakeBridge, designDispatcher, type FakeBridge } from '../../test/bridge'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
+import { designPart } from './model'
+import { selectedSide, sideUp } from './sides'
 
 vi.mock('@react-three/fiber', () => ({
   Canvas: ({ children: _c, ...rest }: { children: ReactNode; 'data-testid'?: string }) => (
@@ -77,7 +80,7 @@ async function renderPockets(faces: readonly string[]) {
       .map((b) => /^Pocket \d/.exec(b.textContent)![0])
   const header = (side: string) =>
     within(navigator).getByRole('button', { name: new RegExp(`^${side} \\(\\d+\\)$`) })
-  return { ...r, shell, navigator, row, order, names, header }
+  return { ...r, d, bridge, shell, navigator, row, order, names, header }
 }
 
 const T = 'stock.top'
@@ -154,5 +157,41 @@ describe('operations by side (DF1197)', () => {
     await user.click(await row(1))
     await user.keyboard('{/Shift}')
     expect(shell.ui.getState().designMulti?.ids).toEqual(['pocket1', 'pocket2'])
+  })
+})
+
+describe('the selected side up (DF1200)', () => {
+  const view = () => screen.getByRole('region', { name: '3D viewport' })
+
+  it('selecting turns the view to the side; nothing selected keeps it, the part row resets', async () => {
+    const { user, row, navigator, shell } = await renderPockets([T, B, 'stock.side[1]'])
+    await user.click(await row(1))
+    expect(view()).not.toHaveAttribute('data-posed')
+    await user.click(await row(2))
+    expect(view()).toHaveAttribute('data-pose-up', '-z')
+    expect(screen.getByTestId('pose-chip')).toHaveTextContent('Bottom up')
+    act(() => shell.ui.getState().select('design', null))
+    expect(view()).toHaveAttribute('data-pose-up', '-z')
+    await user.click(await row(3))
+    expect(view()).toHaveAttribute('data-pose-up', '+x')
+    await user.click(within(navigator).getByRole('button', { name: 'Block' }))
+    expect(view()).not.toHaveAttribute('data-posed')
+  })
+
+  it('off in the settings: the top stays up', async () => {
+    const { user, row, shell } = await renderPockets([T, B])
+    act(() => shell.settings.getState().update({ turnToSide: false }))
+    await user.click(await row(2))
+    expect(view()).not.toHaveAttribute('data-posed')
+  })
+
+  it('takes a floor’s side; the top needs no pose', async () => {
+    const { d } = await renderPockets([B, 'pocket1.floor', T])
+    const part = designPart(d.doc)!
+    expect(selectedSide(part, 'pocket2')?.key).toBe('-z')
+    expect(selectedSide(part, 'face:stock.bottom')).toBeUndefined()
+    expect(sideUp(part, '-z')).toMatchObject({ label: 'Bottom up', pose: { n: [0, 0, -1] } })
+    expect(sideUp(part, '+z')).toBeNull()
+    expect(sideUp(part, 'gone')).toBeNull()
   })
 })

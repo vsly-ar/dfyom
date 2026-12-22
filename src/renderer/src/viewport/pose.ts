@@ -57,12 +57,15 @@ export function isLevelFrame(frame: Placement, eps = 1e-9): boolean {
   return near(frame.u, [1, 0, 0]) && near(frame.v, [0, 1, 0]) && near(frame.n, [0, 0, 1])
 }
 
+/** A part-frame direction as it is drawn in a posed scene. */
+export function posedDirection(a: readonly number[], pose: Placement): [number, number, number] {
+  const d = (b: readonly number[]) => a[0]! * b[0]! + a[1]! * b[1]! + a[2]! * b[2]!
+  return [d(pose.u), d(pose.v), d(pose.n)]
+}
+
 /** A part-frame placement (the setup's WCS) as it is drawn in a posed scene. */
 export function posePlacement(p: Placement, pose: Placement): Placement {
-  const dir = (a: readonly number[]): [number, number, number] => {
-    const d = (b: readonly number[]) => a[0]! * b[0]! + a[1]! * b[1]! + a[2]! * b[2]!
-    return [d(pose.u), d(pose.v), d(pose.n)]
-  }
+  const dir = (a: readonly number[]) => posedDirection(a, pose)
   const o = unapplyPlacement(pose, p.origin)
   return { origin: [o[0]!, o[1]!, o[2]!], u: dir(p.u), v: dir(p.v), n: dir(p.n) }
 }

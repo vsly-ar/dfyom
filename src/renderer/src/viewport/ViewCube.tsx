@@ -7,7 +7,7 @@
 // the Viewport's business. Doc: docs/conventions/ui-view-cube.md, ADR 0010
 import { Hud, OrthographicCamera } from '@react-three/drei'
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef, type RefObject } from 'react'
 import {
   BufferAttribute,
   BufferGeometry,
@@ -64,6 +64,11 @@ export interface ViewCubeProps {
   reducedMotion: boolean
   onHover: (region: CubeRegion | null) => void
   onClick: (region: CubeRegion, event: MouseEvent) => void
+  /**
+   * DF1200: how the part lies turned in the scene (Design's posed view, live while it turns), so the
+   * cube keeps naming the part's sides; absent: as the scene's axes.
+   */
+  turn?: RefObject<Quaternion> | undefined
   /** Called on every rendered frame with the main camera's axes (current view, summary). */
   onCamera: (axes: CameraAxes) => void
 }
@@ -129,6 +134,7 @@ function CubeHud({
   onHover,
   onClick,
   onCamera,
+  turn,
 }: ViewCubeProps & { main: Camera }): React.JSX.Element {
   const opacity = useRef(active ? 1 : CUBE_IDLE_OPACITY)
   const size = useThree((s) => s.size)
@@ -182,6 +188,7 @@ function CubeHud({
     let moving = false
     // lockstep: the cube shows the camera's rotation
     g.quaternion.copy(main.quaternion).invert()
+    if (turn) g.quaternion.multiply(turn.current)
     // beside the inspector overlay (--motion-base)
     const step = reducedMotion ? Infinity : (delta / SLIDE_S) * Math.max(1, insetRight)
     const gap = insetRight - offset.current
@@ -221,7 +228,11 @@ function CubeHud({
     })
     const back = new Vector3(0, 0, 1).applyQuaternion(main.quaternion)
     // the triad only while its corner faces the camera (from below it would stick out behind)
-    if (triad.current) triad.current.visible = back.dot(TRIAD_CORNER) > -0.2
+    if (triad.current)
+      triad.current.visible =
+        (turn ? back.clone().applyQuaternion(turn.current.clone().invert()) : back).dot(
+          TRIAD_CORNER,
+        ) > -0.2
     onCamera({
       back: back.toArray() as Vec3,
       up: new Vector3(0, 1, 0).applyQuaternion(main.quaternion).toArray() as Vec3,

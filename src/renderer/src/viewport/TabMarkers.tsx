@@ -20,10 +20,12 @@ import {
   Plane,
   SRGBColorSpace,
   Vector3,
+  type Group,
 } from 'three'
 import { snapMessages } from '../messages/snap'
 import type { Palette, Rgb } from './colours'
 import type { Vec3 } from './mesh'
+import { localRay, worldPoint } from './local-space'
 import { nudgeStep } from './shape-handles'
 import type { SnapKind } from './snap'
 import { SnapGlyph } from './SnapGlyph'
@@ -161,6 +163,8 @@ export function TabMarkers({
     if (c) c.enabled = on
   }
   const invalidate = useThree((s) => s.invalidate)
+  /** The part frame as drawn (the scene may be posed, DF1200). */
+  const space = useRef<Group>(null)
   const [hovered, setHovered] = useState<number | null>(null)
   const drag = useRef<{
     index: number
@@ -180,15 +184,15 @@ export function TabMarkers({
   useEffect(() => invalidate(), [tabs, hovered, invalidate])
 
   const hit = (e: ThreeEvent<PointerEvent>): Vec3 | null => {
-    const v = e.ray.intersectPlane(plane, new Vector3())
+    const v = localRay(e.ray, space.current).intersectPlane(plane, new Vector3())
     return v === null ? null : [v.x, v.y, v.z]
   }
   /** Screen pixels per mm along the face's `u` at `p` (for the snap tolerance). */
   const info = (p: Vec3, e: ThreeEvent<PointerEvent>): TabDragInfo => {
     const { camera, size } = getState()
-    const a = new Vector3(...p).project(camera)
+    const a = worldPoint(p, space.current).project(camera)
     const u = tabs.plane.u
-    const b = new Vector3(p[0] + u[0], p[1] + u[1], p[2] + u[2]).project(camera)
+    const b = worldPoint([p[0] + u[0], p[1] + u[1], p[2] + u[2]], space.current).project(camera)
     const px = Math.hypot(((b.x - a.x) * size.width) / 2, ((b.y - a.y) * size.height) / 2)
     return { pxPerMm: px > 0 ? px : 1, alt: e.altKey }
   }
@@ -280,7 +284,7 @@ export function TabMarkers({
   const edge = useMemo(() => colour(palette.edge), [palette])
   const snap = tabs.snap ?? null
   return (
-    <group>
+    <group ref={space}>
       {snap !== null ? (
         <Html position={[snap.at[0], snap.at[1], snap.at[2]]} zIndexRange={[20, 10]}>
           <div className={styles['snapAnchor']}>

@@ -217,6 +217,13 @@ export function SettingsDialog(): React.JSX.Element {
               onValueChange={(v) => update({ autoApplyDelay: Number(v) })}
             />
           </ValueRow>
+          <SwitchRow
+            label={m.turnToSide}
+            infoId={hint('turnToSide')}
+            tip={tips.turnToSide}
+            checked={settings.turnToSide}
+            onCheckedChange={(turnToSide) => update({ turnToSide })}
+          />
           <ValueRow label={m.defaultAnchor} infoId={hint('anchor')} tip={tips.defaultAnchor}>
             {/* named in the top face's frame: new operations start on the stock top */}
             <AnchorPicker

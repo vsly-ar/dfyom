@@ -56,6 +56,7 @@ describe('settings store', () => {
       jogStep: {},
       inspectorGroups: {},
       showPlanes: true,
+      turnToSide: true,
       inspectorTabs: {},
       infoChoices: {},
       dockLayouts: {},

@@ -13,9 +13,10 @@
 import { Html } from '@react-three/drei'
 import { useFrame, useThree } from '@react-three/fiber'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Color, SRGBColorSpace, Vector3 } from 'three'
+import { Color, SRGBColorSpace, Vector3, type Group } from 'three'
 import type { Palette, Rgb } from './colours'
 import { chipsShown, type ClonePathOverlay } from './clone-path'
+import { worldPoint } from './local-space'
 import { OverlayTip } from './OverlayTip'
 import styles from './Viewport.module.css'
 import { Line } from './Line'
@@ -111,10 +112,12 @@ export function ClonePathLayer({
   const [shown, setShown] = useState<readonly boolean[]>([])
   const markers = overlay.markers
   const v = useRef(new Vector3())
+  /** The part frame as drawn (the scene may be posed, DF1200). */
+  const space = useRef<Group>(null)
   useFrame(() => {
     const { camera, size } = getState()
     const screen = markers.map((m) => {
-      v.current.set(m.at[0], m.at[1], m.at[2]).project(camera)
+      worldPoint(m.at, space.current, v.current).project(camera)
       if (v.current.z > 1 || v.current.z < -1) return null
       return [((v.current.x + 1) / 2) * size.width, ((1 - v.current.y) / 2) * size.height] as const
     })
@@ -125,7 +128,7 @@ export function ClonePathLayer({
   })
 
   return (
-    <group>
+    <group ref={space}>
       {overlay.ghosts.map((g, i) =>
         g.loops
           .filter((l) => l.length >= 2)

@@ -2,6 +2,7 @@
 // to the part-frame axis (X, Y or Z) whose on-screen direction from the first point is closest to
 // the pointer's, and the second point is the point of that axis line nearest the pointer ray (or a
 // snapped point projected onto it). Pure. Doc: docs/conventions/ui.md#snap-and-measure
+import type { Placement } from '../../../core/geometry/model'
 import type { Vec3 } from './mesh'
 
 export type AxisName = 'x' | 'y' | 'z'
@@ -11,6 +12,18 @@ export const AXES: Readonly<Record<AxisName, Vec3>> = {
   y: [0, 1, 0],
   z: [0, 0, 1],
 }
+
+export type AxisDirections = Readonly<Record<AxisName, Vec3>>
+
+/** The part's axes as a posed scene draws them (DF1200); no pose: `AXES`. */
+export const axesIn = (pose: Placement | null | undefined): AxisDirections =>
+  pose
+    ? {
+        x: [pose.u[0], pose.v[0], pose.n[0]],
+        y: [pose.u[1], pose.v[1], pose.n[1]],
+        z: [pose.u[2], pose.v[2], pose.n[2]],
+      }
+    : AXES
 
 /** The pointer is this close (px) to the first point: no direction yet, no lock. */
 const MIN_PX = 2
@@ -31,13 +44,14 @@ export function lockAxis(
   pointer: readonly [number, number],
   toPx: (p: Vec3) => readonly [number, number],
   probe = 1,
+  axes: AxisDirections = AXES,
 ): AxisName | null {
   const o = toPx(a)
   const px = [pointer[0] - o[0], pointer[1] - o[1]] as const
   const len = Math.hypot(px[0], px[1])
   if (len < MIN_PX) return null
   const screen = (['x', 'y', 'z'] as const).map((name) => {
-    const d = AXES[name]
+    const d = axes[name]
     const t = toPx([a[0] + d[0] * probe, a[1] + d[1] * probe, a[2] + d[2] * probe])
     const s = [t[0] - o[0], t[1] - o[1]] as const
     return { name, s, length: Math.hypot(s[0], s[1]) }
@@ -65,8 +79,14 @@ const along = (a: Vec3, d: Vec3, t: number): Vec3 => [
 ]
 
 /** The point of the axis line through `a` nearest the ray `origin + s·dir` (a parallel ray: `a`). */
-export function closestOnAxis(a: Vec3, axis: AxisName, origin: Vec3, dir: Vec3): Vec3 {
-  const d = AXES[axis]
+export function closestOnAxis(
+  a: Vec3,
+  axis: AxisName,
+  origin: Vec3,
+  dir: Vec3,
+  axes: AxisDirections = AXES,
+): Vec3 {
+  const d = axes[axis]
   const w: Vec3 = [a[0] - origin[0], a[1] - origin[1], a[2] - origin[2]]
   const b = dot(d, dir)
   const rr = dot(dir, dir)
@@ -77,7 +97,7 @@ export function closestOnAxis(a: Vec3, axis: AxisName, origin: Vec3, dir: Vec3):
 }
 
 /** `p` projected onto the axis line through `a`. */
-export function projectOnAxis(a: Vec3, axis: AxisName, p: Vec3): Vec3 {
-  const d = AXES[axis]
+export function projectOnAxis(a: Vec3, axis: AxisName, p: Vec3, axes: AxisDirections = AXES): Vec3 {
+  const d = axes[axis]
   return along(a, d, dot([p[0] - a[0], p[1] - a[1], p[2] - a[2]], d))
 }

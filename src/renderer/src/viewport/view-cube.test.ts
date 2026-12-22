@@ -24,6 +24,7 @@ import {
   faceRight,
   inCubeBox,
   CUBE_TOOLBAR_PX,
+  posedView,
   PRESET_REGION,
   presetDirection,
   regionAlong,
@@ -301,5 +302,42 @@ describe('look and layout', () => {
     expect(inCubeBox(right - 301, top + 1, rect, 300)).toBe(true)
     // the toolbar's column (DF19) is not the cube's
     expect(inCubeBox(1000 - CUBE_MARGIN_PX - 2, top + 1, rect)).toBe(false)
+  })
+})
+
+describe('a posed part (DF1200)', () => {
+  const size = { length: 100, width: 60, thickness: 20 }
+  const bottom = setupFrame('-z', 0, size)
+
+  it('looks at the part side it names, upright as that direction’s own view', () => {
+    // bottom up: the part's bottom is seen from above, its top from below
+    expect(posedView(PRESET_REGION.bottom, bottom)).toEqual(regionView(PRESET_REGION.top))
+    expect(posedView(PRESET_REGION.top, bottom)).toEqual(regionView(PRESET_REGION.bottom))
+    // rolled over the X axis: right stays right, front goes to the back
+    expect(posedView(PRESET_REGION.right, bottom)).toEqual(regionView(PRESET_REGION.right))
+    expect(posedView(PRESET_REGION.front, bottom)).toEqual(regionView(PRESET_REGION.back))
+    expect(posedView(PRESET_REGION.front, null)).toEqual(regionView(PRESET_REGION.front))
+  })
+
+  it('names the shown view by the part’s side, for every region and side up', () => {
+    for (const d of DIRECTIONS) {
+      const pose = setupFrame(d, 0, size)
+      for (const r of CUBE_REGIONS) {
+        const view = posedView(r, pose)
+        const camera = { back: cameraDirection(view), up: view.up }
+        expect(regionAlong(camera, pose)).toEqual(r)
+        expect(shownView(camera, null, pose)).toEqual({ kind: 'region', region: r })
+      }
+    }
+  })
+
+  it('a tilted side: the turned direction, upright', () => {
+    const c = Math.cos(0.3)
+    const s = Math.sin(0.3)
+    const pose = { origin: [0, 0, 0], u: [1, 0, 0], v: [0, c, s], n: [0, -s, c] } as const
+    const view = posedView(PRESET_REGION.top, pose)
+    expect(view.direction[1]).toBeCloseTo(s)
+    expect(view.direction[2]).toBeCloseTo(c)
+    expect(view.cameraUp).toEqual([0, 0, 1])
   })
 })

@@ -10,7 +10,7 @@
 // source's exploded preview while its part inspector shows (split parts 4a polish).
 // Doc: docs/conventions/ui.md#selection-and-picking, #evaluation-status-pending-outdated-failed,
 // #design-and-plan-controls-v02, #reference-ghost-v02, #reference-panel-hardening-df2df8
-import { useMemo } from 'react'
+import { useEffect, useMemo } from 'react'
 import { isDisabled } from '../../../../core/design/disabled'
 import { operationsUsingShape } from '../../../../core/design/shape-users'
 import { patternFacts } from '../../../../core/design/pattern/pattern'
@@ -54,6 +54,7 @@ import { useClonesScene } from './useClonesScene'
 import { useDesignMulti } from './MultiSelection'
 import { isSelectedOwner } from '../../viewport/colours'
 import { useSplitScene } from './useSplitScene'
+import { selectedSide, sideUp } from './sides'
 import { slotDimension } from './slot-dimension'
 import { constructionOverlays } from './construction-view'
 import { angleText, fallText, planeAngle, planeOverlays } from './plane-view'
@@ -517,6 +518,24 @@ export function useDesignScene(): SceneProps {
     return loops.length === 0 ? null : loops
   }, [part, port])
 
+  // DF1200: the selected item's side lies up, as in Plan; it stays up while a face or nothing is
+  // selected (the part row turns the top up again)
+  const turns = useSettings((s) => s.settings.turnToSide)
+  const heldSide = useUi((s) => s.designSide)
+  const holdSide = useUi((s) => s.setDesignSide)
+  const sideKey = useMemo(
+    () => (part === undefined || selected === null ? undefined : selectedSide(part, selected)?.key),
+    [part, selected],
+  )
+  useEffect(() => {
+    if (partId !== undefined && sideKey !== undefined) holdSide({ partId, side: sideKey })
+  }, [partId, sideKey, holdSide])
+  const upSide = sideKey ?? (heldSide?.partId === partId ? heldSide?.side : undefined)
+  const up = useMemo(
+    () => (!turns || part === undefined || upSide === undefined ? null : sideUp(part, upSide)),
+    [turns, part, upSide],
+  )
+
   const marker = useMemo(() => {
     if (status !== 'failed' || ops === undefined || part?.loaded === undefined || !part.table)
       return null
@@ -538,6 +557,7 @@ export function useDesignScene(): SceneProps {
     frame: overlays?.frame ?? faceOverlay,
     selectedSurface: faceId ?? null,
     stockFaces: true,
+    sideUp: up,
     anchor: overlays?.anchor ?? null,
     tabs,
     split: splitScene.split,

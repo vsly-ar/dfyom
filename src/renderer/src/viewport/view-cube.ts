@@ -111,6 +111,20 @@ export function regionView(r: CubeRegion): CubeView {
 }
 
 /**
+ * A part region's view while the part lies turned (`pose`, DF1200), in the scene: the turned
+ * direction, upright as that direction's own view; no pose: the region's view.
+ */
+export function posedView(r: CubeRegion, pose: Placement | null): CubeView {
+  const part = regionView(r)
+  if (pose === null) return part
+  const d = part.direction
+  const direction = clean([dot(d, pose.u), dot(d, pose.v), dot(d, pose.n)])
+  const scene = CUBE_REGIONS.find((x) => dot(regionView(x).direction, direction) > 1 - 1e-9)
+  if (scene !== undefined) return regionView(scene)
+  return { direction, up: screenUp(direction) ?? Z, cameraUp: Z }
+}
+
+/**
  * The setup view (C7): down the spindle axis onto the setup's up face (`frame.n`), WCS X right and
  * Y up (`frame.u`, `frame.v`), as the operator sees the machine table.
  */
@@ -168,8 +182,11 @@ export function showsView(camera: CameraAxes, view: CubeView): boolean {
 }
 
 /** The region the camera looks exactly along (roll ignored), for the amber outline. */
-export function regionAlong(camera: CameraAxes): CubeRegion | undefined {
-  return CUBE_REGIONS.find((r) => looksAlong(camera, regionView(r).direction))
+export function regionAlong(
+  camera: CameraAxes,
+  pose: Placement | null = null,
+): CubeRegion | undefined {
+  return CUBE_REGIONS.find((r) => looksAlong(camera, posedView(r, pose).direction))
 }
 
 /** What the camera shows, for the text summary ("View: Front"). */
@@ -183,8 +200,12 @@ export type ShownView =
  * the setup view (when there is a setup), else custom. A setup view equal to a region's view
  * (an unrotated top setup) is named by the region.
  */
-export function shownView(camera: CameraAxes, setup: CubeView | null = null): ShownView {
-  const region = CUBE_REGIONS.find((r) => showsView(camera, regionView(r)))
+export function shownView(
+  camera: CameraAxes,
+  setup: CubeView | null = null,
+  pose: Placement | null = null,
+): ShownView {
+  const region = CUBE_REGIONS.find((r) => showsView(camera, posedView(r, pose)))
   if (region) return { kind: 'region', region }
   if (setup && showsView(camera, setup)) return { kind: 'setup' }
   return { kind: 'custom' }
