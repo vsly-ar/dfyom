@@ -1149,7 +1149,7 @@ export class MachineClient implements MachineService {
    */
   restoreLaunch(record: LaunchRecord): void {
     if (this.job !== undefined || this.lastRun !== undefined || this.record !== undefined) return
-    this.lastRun = record.lastRun
+    if (record.lastRun !== undefined) this.lastRun = record.lastRun
     if (record.program !== undefined) this.lastProgram = record.program
     // DF172 TS3: the journal's setter reference, offered once connected to its machine
     if (record.toolSetter !== undefined && this.keptSetter === undefined)

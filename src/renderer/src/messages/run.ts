@@ -2630,6 +2630,10 @@ export const runMessages = {
     same: 'Same as the last run',
     new: 'New piece',
     gate: 'Choose the piece',
+    /** DF1186: the operator's word instead of the record ("start anyway"). */
+    allCut: 'Everything before this start is cut',
+    allCutInfo:
+      'DFYOM does not know that the earlier operations are finished. Tick this when you know they are cut in the clamped piece: the run then starts here as planned. If they are not cut, the tool goes into material too deep or at rapid speed. For this start only.',
     info: 'This start counts on what the last run cut, and DFYOM cannot see whether that piece is still clamped. Same as the last run: the finished operations count as cut. New piece: nothing counts as cut, and the run starts a new record.',
     /** What the last run's record holds ("Facing 1 finished · Pocket 1 stopped, 15:02"). */
     facts: (finished: string, stopped: string, time: string | undefined) =>

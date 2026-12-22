@@ -396,6 +396,67 @@ describe('the same piece or a new one', () => {
   })
 })
 
+// docs/modes/run-operations.md#start-anyway-hardening-df1186
+describe('starting past operations after a restart (DF1186)', () => {
+  /** A fresh launch: the app has nothing but the journal of the run the operator stopped. */
+  const relaunch = (t: T) => {
+    const journal = {
+      ...t.client.runRecord()!,
+      state: 'stopped' as const,
+      operations: t.status().operationRecord!,
+    }
+    forget(t)
+    return launchRecord({ journal })
+  }
+  const forget = (t: T) =>
+    Object.assign(t.client, { lastRun: undefined, record: undefined, opRecord: undefined })
+  /** The second operation's first line in the whole program. */
+  const secondLine = async (t: T) => {
+    const v = expectOk(await check(t, { program: true, piece: 'same' })) as {
+      program: { points: ResumePoint[]; operations?: unknown }
+    }
+    return v.program.points.filter((p) => p.kind === 'operation').at(-1)!.line
+  }
+
+  it('a stopped run’s finished operations still count after the app was closed', async () => {
+    const t = await facedPocket()
+    const pocket = t.s.plan(t.planId).setups.at(-1)!.operations[1]!.id
+    await connect(t, 'virtual')
+    await start(t, {}, pocket)
+    const launched = relaunch(t)
+    const fromLine = await secondLine(t)
+    // nothing known: refused, as the user met it
+    expectErrCode(await check(t, { fromLine }), 'plan.check')
+    t.client.restoreLaunch(launched!)
+    expect(t.status().lastRun).toBeUndefined()
+    expect(statuses(t)).toEqual(['done', 'stopped'])
+    expectAsked(await check(t, { fromLine }))
+    expectOk(await check(t, { fromLine, piece: 'same' }))
+    expectOk((await start(t, { fromLine, piece: 'same' })) as never)
+    expect(statuses(t)).toEqual(['done', 'done'])
+  })
+
+  it('“cut” starts where nothing is known, at a line and at the operation, as planned', async () => {
+    const t = await facedPocket()
+    const [facing, pocket] = t.s.plan(t.planId).setups.at(-1)!.operations
+    await connect(t, 'virtual')
+    const fromLine = await secondLine(t)
+    expectErrCode(await check(t, { fromLine }), 'plan.check')
+    expectErrCode(await start(t, { fromLine }), 'plan.check')
+    expectErrCode(await check(t, { from: pocket!.id }), 'plan.check')
+    expectOk(await check(t, { from: pocket!.id, piece: 'cut' }))
+    expectOk(await check(t, { fromLine, piece: 'cut' }))
+    await start(t, { fromLine, piece: 'cut' }, pocket!.id)
+    // the operator's word is kept as proof for the next start of this piece, of what was before it only
+    const { stands } = t.status().operationRecord!
+    expect(stands?.map((s) => s.operationId)).toEqual([facing!.id])
+    expectAsked(await check(t, { from: pocket!.id }))
+    expectOk(await check(t, { from: pocket!.id, piece: 'same' }))
+    // a new piece is another matter
+    expectErrCode(await check(t, { from: pocket!.id, piece: 'new' }), 'plan.check')
+  })
+})
+
 // DF703: docs/modes/cut-state.md#implementation-c2
 describe('the finished operations of the run before, for the already-cut offer', () => {
   const marks = (t: T) =>

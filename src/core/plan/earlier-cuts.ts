@@ -9,7 +9,13 @@ import type { MachiningSection } from './passes/sections'
 export interface EarlierCuts {
   /** Plan operations (of any setup) and passes proven finished, by id. */
   readonly proven: ReadonlySet<string>
+  /** DF1186: the operator says everything before the start is cut (`piece: 'cut'`). */
+  readonly all?: true | undefined
 }
+
+/** Whether a plan operation of an earlier setup is proven finished, or said to be. */
+export const operationProven = (id: string, cuts: EarlierCuts): boolean =>
+  cuts.all === true || cuts.proven.has(id)
 
 /** Nothing is known: nothing counts as cut. */
 export const NOTHING_PROVEN: EarlierCuts = { proven: new Set() }

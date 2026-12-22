@@ -663,7 +663,7 @@ const RunJobResult = RunSummarySchema.extend({
     .describe('Findings of the export other than softLimit (plan.stockChanged, plan.machine)'),
   planId: z.string().optional().describe('The plan this run machined'),
   setupId: z.string().optional().describe('The setup this run machined'),
-  file: z.string().optional().describe('The gCode file this run streamed (DF93)'),
+  file: z.string().optional().describe('The gCode file this run streamed'),
   estimatedSeconds: z
     .number()
     .optional()
@@ -1244,8 +1244,22 @@ function startCuts(
   const record = piece === 'new' ? undefined : m.status().operationRecord
   return {
     ...earlierCuts(plan, setupId, record, m.target === 'serial', keys),
+    ...(piece === 'cut' ? { all: true as const } : {}),
     keys: Object.fromEntries(keys),
   }
+}
+
+/** DF1186: what stands proven after a start whose earlier cuts the operator vouches for. */
+function saidCut(
+  cuts: ProvenCuts & { keys: Readonly<Record<string, string>> },
+  before: ReturnType<PlanExport['cutBeforeStart']>,
+): ProvenCuts['stands'] {
+  const said = before.flatMap(({ operationId, ids }) => {
+    const cutKey = cuts.keys[operationId]
+    return cutKey === undefined ? [] : [{ operationId, cutKey, ids }]
+  })
+  const named = new Set(said.map((s) => s.operationId))
+  return [...cuts.stands.filter((s) => !named.has(s.operationId)), ...said]
 }
 
 /**
@@ -1322,14 +1336,17 @@ function lineStart(
       issues: [{ path: ['fromLine'], rule: 'earlierUnfinished', message }],
     })
   }
-  const whole = continuesAt(
-    piece === 'new' ? undefined : m.status().operationRecord,
-    recordKey({ plan: { planId, setupId }, planHash }),
-    preview.programHash,
-    holding?.fromLine ?? resumed.fromLine,
-    resumed.fromLine,
-    m.target === 'serial',
-  )
+  // DF1186: the operator's word covers the operation's own cuts before the line
+  const whole =
+    piece === 'cut' ||
+    continuesAt(
+      piece === 'new' ? undefined : m.status().operationRecord,
+      recordKey({ plan: { planId, setupId }, planHash }),
+      preview.programHash,
+      holding?.fromLine ?? resumed.fromLine,
+      resumed.fromLine,
+      m.target === 'serial',
+    )
   return e.startAtLine(resumed.fromLine, resumed.until, whole, cuts).map(() => ({ whole, inside }))
 }
 
@@ -1542,7 +1559,11 @@ async function checkAndStart(
     ...(from === undefined || fromLine !== undefined
       ? {}
       : { reentry: true as const, ...(e.apart.length === 0 ? {} : { apart: e.apart }) }),
-    cuts: { stands: cuts.stands, keys: cuts.keys, ...(partial ? { partial } : {}) },
+    cuts: {
+      stands: cuts.all === true ? saidCut(cuts, e.cutBeforeStart(fromLine)) : cuts.stands,
+      keys: cuts.keys,
+      ...(partial ? { partial } : {}),
+    },
     ...(piece === 'new' ? { newPiece: true as const } : {}),
     // DF248: the run card's feature level
     ...featuresOf(plan, setupId),
@@ -1615,8 +1636,8 @@ export const runJobStart = defineCommand({
   // apply first (a plan run): docs/architecture/apply.md#implicit-apply
   applyFirst: (a) => (a as { planId?: string }).planId !== undefined,
   args: z.object({
-    planId: PlanIdSchema.optional().describe('Plan to run; or give file'),
-    setupId: PlanRecordIdSchema.optional().describe('Setup to run; required when plan has several'),
+    planId: PlanIdSchema.optional().describe('Or give file'),
+    setupId: PlanRecordIdSchema.optional().describe('Required when plan has several setups'),
     from: ResumeFromSchema.optional().describe(
       'Resume at this operation or pass (waits at its tool)',
     ),

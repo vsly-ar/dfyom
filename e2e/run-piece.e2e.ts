@@ -3,6 +3,8 @@
 // "Piece" with nothing chosen and Start waits. New piece is refused with the advice to start at
 // the facing; Same as the last run starts, and the pocket runs to its end. With DFYOM_SHOTS=<dir>
 // to <dir>/df694-{asked,new}-{light,dark}.png. Windows stay hidden (fixture).
+// A second test (DF1186): a start at the pocket with nothing cut is refused; "Everything before this
+// start is cut" lets it start, and is not remembered for the next pre-flight.
 // Selectors are roles and accessible names.
 // Doc: docs/modes/run-operations.md#the-same-piece-or-a-new-one-hardening-df694
 import type { Page } from '@playwright/test'
@@ -201,6 +203,68 @@ test('run: a start after a stopped run asks which piece it is; a new one is sent
       name: /^Pocket 1 T\d+ Clearing Done/,
     }),
   ).toBeVisible()
+  await navigator.getByRole('button', { name: 'Stop simulation' }).click()
+  expect(dfyom.rendererErrors).toEqual([])
+})
+
+test('run: “Everything before this start is cut” starts where nothing is known (DF1186) @run', async ({
+  dfyom,
+}) => {
+  test.setTimeout(300_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  await page.setViewportSize({ width: 1600, height: 1000 })
+  await facedPocketPlan(page)
+  await page.keyboard.press('ControlOrMeta+3')
+  await expect(page.getByRole('radio', { name: 'Run' })).toBeChecked()
+  const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  const inspector = page.getByRole('complementary', { name: 'Inspector' })
+  if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
+  const machine = page.getByRole('group', { name: 'Machine' })
+  await navigator.getByRole('radio', { name: 'Simulation' }).click()
+  await navigator.getByRole('combobox', { name: 'Time scale' }).click()
+  await page.getByRole('option', { name: '10×' }).click()
+  await navigator.getByRole('button', { name: 'Connect', exact: true }).click()
+  await navigator.getByRole('button', { name: 'Home' }).click()
+  await expect(machine.getByText('Idle')).toBeVisible()
+  await jogToStart(page)
+  await zeroXyz(page)
+
+  const dialog = page.getByRole('dialog', { name: 'Start run?' })
+  const cut = dialog.getByRole('checkbox', { name: 'Everything before this start is cut' })
+  const go = dialog.getByRole('button', { name: /^Start (at line [\d,]+|simulation)$/ })
+  const atPocket = async () => {
+    await inspector.getByRole('button', { name: 'Start run' }).click()
+    await chooseCut(page)
+    await expect(go).toBeEnabled({ timeout: 60_000 })
+    await expect(cut).toHaveCount(0)
+    await dialog.getByRole('combobox', { name: 'Start at' }).click()
+    await page
+      .getByRole('option', { name: /Pocket 1/ })
+      .first()
+      .click()
+    await expect(cut).toBeVisible({ timeout: 60_000 })
+    await expect(cut).not.toBeChecked()
+    await expect(go).toBeDisabled()
+  }
+  await atPocket()
+  await shots(page, 'refused')
+  await cut.click()
+  await expect(go).toBeEnabled({ timeout: 60_000 })
+  await expect(cut).toBeChecked()
+  await shots(page, 'cut')
+  // taken back: refused again
+  await cut.click()
+  await expect(go).toBeDisabled()
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  // for that start only
+  await atPocket()
+  await cut.click()
+  await expect(go).toBeEnabled({ timeout: 60_000 })
+  await go.click()
+  await expect(dialog).toBeHidden()
+  await bridgeCall(page, 'run.timeScale.set', { scale: 100 })
+  await untilFired(page, () => page.getByText(/^Run complete: [\d,]+ lines in/).isVisible())
   await navigator.getByRole('button', { name: 'Stop simulation' }).click()
   expect(dfyom.rendererErrors).toEqual([])
 })

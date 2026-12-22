@@ -153,8 +153,8 @@ export async function readLaunchRecord(
   const journal = await loadRunJournal(appData, log, fs)
   if (journal === undefined) return undefined
   // DF209: a plan run that finished reopens as the completed run (no program copy needed)
-  if (journal.state === 'done') return launchRecord({ journal })
-  if (journal.state !== 'interrupted') return undefined
+  // DF1186: one the operator stopped still says what it cut
+  if (journal.state !== 'interrupted') return launchRecord({ journal })
   const expected = originalProgramHash(journal)
   const kept = await readText(fs, join(appData, RUN_PROGRAM_FILE))
   const program =

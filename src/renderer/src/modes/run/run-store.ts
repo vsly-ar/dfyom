@@ -1230,7 +1230,7 @@ export interface RunState {
    */
   checkRun(setupId: string | undefined, key: string, start?: CheckStart): Promise<void>
   /** DF694: the piece the start runs on; the check runs again with it. */
-  setPiece(piece: Piece): void
+  setPiece(piece: Piece | undefined): void
   /** Cut | Air pass; an air pass is of the whole program. */
   setRunKind(kind: RunKind): void
   setAirLift(mm: number | undefined): void
@@ -2637,7 +2637,7 @@ export function createRunStore(
           airPass === undefined
             ? ''
             : `|air ${airPass.lift ?? ''} ${airPass.stockTop ?? ''}${ofFile ? ` ${file.path}` : ''}`
-        const programKey = `${planId ?? ''}|${setupId ?? ''}|${followed}|${piece === 'new' ? 'new' : ''}${air}`
+        const programKey = `${planId ?? ''}|${setupId ?? ''}|${followed}|${piece === 'new' || piece === 'cut' ? piece : ''}${air}`
         const readProgram =
           (!ofFile || airPass !== undefined) &&
           program !== false &&
