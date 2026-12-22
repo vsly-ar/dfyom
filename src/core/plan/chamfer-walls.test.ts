@@ -52,6 +52,8 @@ const CASES: {
   readonly fits: object
   readonly build: (run: Run, partId: string) => Promise<unknown>
   readonly walls: readonly WallPoints[]
+  /** RE7: how much of the edge the first tool leaves sharp; absent: it is refused. */
+  readonly sharp?: number
 }[] = [
   {
     name: 'a rectangular pocket',
@@ -135,6 +137,8 @@ const CASES: {
     fits: vbit('5.9'),
     build: inner(rect([50, 32], '20', '20', r3), rect([50, 30], '40', '30', r3), { width: '1' }),
     walls: wall(segment([35, 45], [65, 45]), -4, 0),
+    // the back side and part of its corners
+    sharp: 21.3,
   },
   {
     name: 'the end of a corner lift',
@@ -147,6 +151,8 @@ const CASES: {
       { width: '2', cornerLift: true },
     ),
     walls: wall(segment([38, 45], [62, 45]), -4, 0),
+    // the lifts of the four corners
+    sharp: 11.3,
   },
 ]
 
@@ -154,8 +160,15 @@ describe('the walls around a chamfer (DF679)', () => {
   for (const c of CASES)
     it(`${c.name}: refuses the tool that would cut it, cuts clear with the one that fits`, async () => {
       const no = await cut(c.op, c.refused, c.build)
-      expect(no.errors).toContain('recess')
-      expect(no.toolpath).toBeUndefined()
+      if (c.sharp !== undefined) {
+        // RE7: along an edge the stretch beside the wall stays sharp, the rest is cut
+        expect(no.errors).toEqual([])
+        expect(no.sharp).toBeCloseTo(c.sharp, 0)
+        expect(intoWalls(no.toolpath!, no.mill, c.walls)).toBeLessThanOrEqual(0.02)
+      } else {
+        expect(no.errors).toContain('recess')
+        expect(no.toolpath).toBeUndefined()
+      }
       const yes = await cut(c.op, c.fits, c.build)
       expect(yes.errors).toEqual([])
       expect(intoWalls(yes.toolpath!, yes.mill, c.walls)).toBeLessThanOrEqual(0.011)

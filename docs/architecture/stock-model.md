@@ -912,7 +912,7 @@ The errors are assumed for a hobby router, not measured. The cell of the field i
 
 **Braking before the metal.** The link ends at the margin, before the metal, and the next block is a cut at its own feed. GRBL's planner never enters a block faster than that block's feed (the junction speed is at most the lower of both), so the machine brakes inside the link, over as much of it as its acceleration needs (8.3 mm from 3000 mm/min at 150 mm/s²), and the margin itself runs at the cutting feed. A link too short to reach full speed just stays slower. Every link is `G1`; nothing becomes a rapid.
 
-**Only recorded cuts.** As [DF691](#air-cut-trimming-sm-13): in a run that starts past, or stops inside, an operation that is not proven finished, that operation is no part of the truth, and the profile is trimmed without it. **Advanced user** changes nothing here.
+**Only recorded cuts.** As [DF691](#air-cut-trimming-sm-13): in a run that starts past, or stops inside, an operation that is not proven finished, that operation is no part of the truth, and the profile is trimmed without it. The run record's key of a profile (`cutKeys`) leaves the truth key out: the trim changes speeds over air, not the cut, so a profile finished before this version stays proven. **Advanced user** changes nothing here.
 
 Tests: `plan/air-trim-profile.test.ts`.
 

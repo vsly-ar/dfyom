@@ -9,6 +9,7 @@ import type { Services } from '../commands/context'
 import type { PendingSource } from '../commands/define'
 import { withBuiltinWorkholding } from '../library/workholding-builtins'
 import type { ProjectDoc } from '../project/document'
+import { machinedDoc } from './left-out'
 import { planOperationInputs } from './inputs'
 import { planFollowsPart, plansPart } from './plan-parts'
 import { UNKNOWN_OPERATION } from './labels'
@@ -164,7 +165,12 @@ function uncoveredChanges(
 ): readonly PendingChange[] {
   const cache = services.toolpaths
   if (cache === undefined) return diff
-  const derived = planOperationInputs(doc, after.id, undefined, services.region2d)
+  const derived = planOperationInputs(
+    machinedDoc(doc, after.id, services),
+    after.id,
+    undefined,
+    services.region2d,
+  )
   if (derived.isErr()) return diff
   const inputs = derived.unwrap()
   const current = inputs.map((i) => cache.has(i.inputHash))

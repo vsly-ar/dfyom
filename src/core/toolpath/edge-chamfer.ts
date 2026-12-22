@@ -47,6 +47,7 @@ import {
   stockSide,
 } from '../geometry/stock-edge'
 import type { Region2dPort } from '../geometry/2d/port'
+import { RAMP_STEPS } from '../geometry/chamfer-solids'
 import { loopSideEnds, nearestSideEnd, SIDE_RAMP, type SideEnd } from '../geometry/loop-sides'
 import { noSteps, type Steps } from '../workers/steps'
 import { commonIssues, InputIssues, toolpath } from './common'
@@ -73,7 +74,6 @@ import {
   type FlankRoughing,
   type RecessedBevel,
 } from '../geometry/chamfer-recess'
-import { bevelOvercut, overcutLimit } from '../geometry/bevel-slope'
 import { EdgeTopIndex, type EdgeTop } from '../geometry/edge-top'
 import {
   FILLET_SCALLOP,
@@ -92,7 +92,17 @@ import {
   type Seg,
   type Seg3,
 } from './path'
+import {
+  EdgeReach,
+  LEAST_STRETCH,
+  stretchOf,
+  type ChamferEdges,
+  type ReachSpots,
+  type ReachTool,
+  type TipStand,
+} from './edge-reach'
 import { TOOL_FIT_TOLERANCE } from './pocket'
+import { moveEnd } from './stats'
 import { loopRing, ringFrom, ringStart, segClosest } from './region-rings'
 
 /** A loop chamfer as the generator reads it: its geometry input without the face direction. */
@@ -185,7 +195,15 @@ export type EdgeChamferInput = GeneratorInput<
   EdgeChamferOperation,
   EdgeChamferStrategy,
   DrillCuttingParams
->
+> & {
+  /**
+   * RE7: the edges it breaks and the part around them, from the evaluation of the plan's part. With
+   * them every ring takes its height from the edge beside it, and what the tool does not reach
+   * without entering the part stays sharp (`EdgeReach`). Absent (a fillet, no evaluation): the
+   * heights and walls of the operation. Doc: docs/modes/edge-chamfers.md#stretches
+   */
+  readonly edges?: ChamferEdges
+}
 
 /** The tip Z of an edge chamfer: the bevel's depth below its face. */
 export const edgeChamferTipZ = (op: EdgeChamferOperation): number => op.onZ - loopChamferDepth(op)
@@ -610,6 +628,8 @@ interface Group {
   /** EB3d: a ramp in from the face before the items, and one out after them (Z along each). */
   readonly pre?: readonly Seg3[]
   readonly post?: readonly Seg3[]
+  /** RE7: the line of edges beside it. */
+  readonly line?: number
 }
 
 /**
@@ -618,7 +638,13 @@ interface Group {
  */
 function besideRing(before: Group, next: Group, here: Vec2, start: Vec2, tip: number): boolean {
   const near = (p: Vec2, across: number) => dist(p, here) <= 1.5 * Math.abs(across) + 0.01
-  if (!before.closed || !next.closed || next.pre !== undefined || before.post !== undefined)
+  if (
+    !before.closed ||
+    !next.closed ||
+    before.line !== next.line ||
+    next.pre !== undefined ||
+    before.post !== undefined
+  )
     return false
   if (next.z < before.z - 1e-9 && next.entry !== undefined)
     return near(next.entry, tip / 2 - before.offset)
@@ -653,6 +679,8 @@ interface Run {
   readonly post?: readonly Seg3[]
   readonly airIn?: boolean
   readonly airOut?: boolean
+  /** RE7: the line of edges beside it (`EdgeReach.heightAt`). */
+  readonly line?: number
 }
 
 /** A lift at a corner (E4a): from the ring's point along the bisector to `crease`, up to `top`. */
@@ -735,8 +763,10 @@ export function generateEdgeChamfer(
     ...cone,
     shape: ball ? 'ball' : rough !== undefined ? 'flat' : 'rounding',
   }
+  // RE7: with the part around it no wall refuses the tool: the stretch beside it stays sharp
+  const around = fillet === undefined ? input.edges : undefined
   const hit =
-    rough !== undefined
+    rough !== undefined || around !== undefined
       ? undefined
       : fillet !== undefined
         ? filletHit(op.recess, fillet, filletTool, st.scallop)
@@ -748,16 +778,14 @@ export function generateEdgeChamfer(
       coneReach: hit.reach,
       clearance: hit.clearance,
     })
-  // DF1129: on a sloped face the cone may not spoil the designed part
-  if (rough === undefined && fillet === undefined) {
-    const overcut = bevelOvercut(op, cone, st.tipOffset)
-    const limit = overcutLimit(op.width)
-    if (overcut > limit)
-      issues.rule('check', 'operation.width', 'slope', 'the tool would cut into the sloped face', {
-        overcut,
-        limit,
-      })
-  }
+  // RE8: only the part shows how far the V-bit must keep off a sloped face: it is evaluated first
+  if (fillet === undefined && around === undefined && op.recess?.slope !== undefined)
+    issues.rule(
+      'check',
+      'operation.edge',
+      'slope',
+      'the part around the sloped edge is not evaluated yet',
+    )
   // DF678: a slotted through hole's tip stays in the board
   if (rough === undefined && fillet === undefined && !tipWithin(op, loopChamferDepth(op)))
     issues.rule('check', 'operation.width', 'through', 'the chamfer is deeper than the board', {
@@ -774,50 +802,21 @@ export function generateEdgeChamfer(
   const ok = issues.result('generateEdgeChamfer', input.planOperationId)
   if (ok.isErr()) return Err(ok.unwrapErr())
 
-  // DF950: the V-bit's levels cut with the cone's side alone, where they can
-  const left =
-    rough === undefined && fillet === undefined && st.roughed !== undefined
-      ? flankRoughing(op, cone, st.tipOffset ?? 0, st.roughed, port)
-      : Ok(undefined)
-  if (left.isErr()) return Err(left.unwrapErr())
-  const bySide =
-    rough === undefined &&
-    fillet === undefined &&
-    flankPositions(op, cone, st.tipOffset ?? 0, left.unwrap()) !== undefined
-  const all =
-    rough !== undefined
-      ? bevelRoughPasses(op, tool.diameter / 2, rough)
-      : fillet !== undefined
-        ? ball
-          ? filletBallPasses(fillet, tool.diameter / 2, st.scallop ?? FILLET_SCALLOP, op.edge.depth)
-          : filletRoundingPasses(fillet, tip)
-        : edgeChamferPasses(op, cone, st.tipOffset, left.unwrap())
-  // DF135 C4 follow-up: a recut chamfer drops the rough rings that lie in its as-cut bevel
-  const asCut =
-    fillet !== undefined || op.radius !== undefined
-      ? all
-      : rough !== undefined
-        ? terracesBesideAsCut(all, op, input.material?.top, tip)
-        : withoutAsCut(all, op, input.material?.top, tip, tool.angle)
-  // DF601: after a flat-end-mill roughing, the V-bit's rings that meet nothing it left go
-  const filtered =
-    rough === undefined && st.roughed !== undefined
-      ? withoutRoughed(asCut, op, st.roughed, { tipDiameter: tip, angle: tool.angle }, port)
-      : Ok(asCut)
-  if (filtered.isErr()) return Err(filtered.unwrapErr())
-  const levels = filtered.unwrap()
+  const made = ringsOf(input, op, st.tipOffset ?? 0, st.roughed, port)
+  if (made.isErr()) return Err(made.unwrapErr())
+  let { all, levels, bySide } = made.unwrap()
   const edges = loopChamferEdgeLoops(op)
   const every = choosesEveryLoop(op)
   const corners = op.cornerLift === true && rough === undefined ? loopChamferLiftCorners(op) : []
   const w = op.edge.within
   // on a split piece: the stretches within the cell grown by the tool's radius at the face
-  const reach = tip / 2 + op.width
+  const grown = tip / 2 + op.width
   const box: [Vec2, Vec2] | undefined =
     w === undefined
       ? undefined
       : [
-          [w.min[0] - reach, w.min[1] - reach],
-          [w.max[0] + reach, w.max[1] + reach],
+          [w.min[0] - grown, w.min[1] - grown],
+          [w.max[0] + grown, w.max[1] + grown],
         ]
   const keep = every ? undefined : (p: Vec2) => nearChosenLoop(edges, p)
   // E4b, a bottom chamfer: lift over the through profile's tabs (the stretches whose nearest edge
@@ -844,6 +843,26 @@ export function generateEdgeChamfer(
   const runOut = stockRunOut(tool.diameter, op.width)
   const held = stock ? heldSkip(st.keepOut ?? [], tool.diameter / 2, port) : Ok(undefined)
   if (held.isErr()) return Err(held.unwrapErr())
+  // RE7: tabs, clamps and other pieces' stretches are left on purpose
+  const heldAt = held.unwrap()
+  const spots: ReachSpots = {
+    left: (p) => skip?.(p) === true || heldAt?.(p) === true || !keepIn(p, box),
+    // beside a tab the design ends the bevel square, half-way along the cone's own end
+    ...(tabs.length === 0
+      ? {}
+      : {
+          slack: (p) =>
+            tabs.some((t) => dist(p, t.at) < loopChamferTabGap(t, op.width, tip) + 2 * op.width)
+              ? loopChamferDepth(op) / 2
+              : 0,
+        }),
+  }
+  let reach: EdgeReach | undefined
+  if (around !== undefined) {
+    const best = reachingRings(input, around, made.unwrap(), port, spots)
+    if (best.isErr()) return Err(best.unwrapErr())
+    ;({ all, levels, bySide, reach } = best.unwrap())
+  }
   const face = stock ? stockFaceSize(op) : undefined
   // EB3d: single sides of a cut loop: open runs along the chosen sides, each end shaped by its
   // corner (run out, stop, ramp out)
@@ -852,13 +871,17 @@ export function generateEdgeChamfer(
     face !== undefined &&
     (p[0] < -1e-9 || p[1] < -1e-9 || p[0] > face.length + 1e-9 || p[1] > face.width + 1e-9)
 
-  const retract = op.onZ + heights.retractHeight
+  // RE7: the highest edge may lie above the operation's face
+  const highest = reach === undefined || reach.top < op.onZ + SAME_LEVEL ? op.onZ : reach.top
+  const retract = highest + heights.retractHeight
   const at = (p: Vec2, z: number): Vec3 => [p[0], p[1], z]
   const b = new MoveBuilder()
   let kind: PassKind | undefined
   let here: Vec2 = [0, 0]
   // per level the rings from the edge out to the bevel; each ring's loops nearest-neighbour
   const groups: Group[][] = []
+  // RE7: what no way in from the air reaches (mm)
+  let lost = 0
   for (const ring of levels.flat()) {
     const rings = stock
       ? Ok([])
@@ -867,9 +890,16 @@ export function generateEdgeChamfer(
         : edgeChamferRings(op, ring.offset, port)
     if (rings.isErr()) return Err(rings.unwrapErr())
     const z = op.onZ - ring.depth
-    const lifts = ring.bevel ? corners.map((c) => liftAt(c, ring, op.width, tip / 2)) : []
+    const lifts = (ring.bevel ? corners : [])
+      .map((c) => liftAt(c, ring, op.width, tip / 2))
+      .filter((l) => {
+        // RE7: a corner whose lift would touch a wall stays round, the rest of the edge is cut
+        const free = reach?.liftClear(l.lift.crease, l.lift.top, ring.depth) !== false
+        if (!free) lost += dist(l.lift.crease, l.lift.top)
+        return free
+      })
     const group: Group[] = []
-    const runs = stock
+    const whole: Run[] = stock
       ? stockRuns(op, ring.offset, runOut, held.unwrap())
       : sideEnds !== undefined
         ? rings
@@ -898,6 +928,12 @@ export function generateEdgeChamfer(
             .unwrap()
             .filter((x) => x.length > 0)
             .flatMap((r) => runsOf(r, box, keep, skip))
+    const runs =
+      reach === undefined
+        ? whole
+        : whole
+            .map((r) => shortRunOuts(reach, r, ring.depth))
+            .flatMap((r) => reachedRuns(reach, r, ring, rough !== undefined, op.onZ))
     for (const run of runs) {
       const climb = st.direction === 'climb'
       const segs = climb ? run.segs : [...run.segs].reverse().map(segReverse)
@@ -912,8 +948,20 @@ export function generateEdgeChamfer(
         ring.offset < tip / 2 - 1e-9 && !airStart
           ? nearestOn(airRings, itemsStart(items))
           : undefined
+      // RE7: the way in from the air may not enter the part either
+      if (entry !== undefined && reach !== undefined) {
+        const start = itemsStart(items)
+        if (!reach.clear(entry, start, ring.depth, run.line!)) {
+          if (ring.bevel) lost += segsLen(segs)
+          continue
+        }
+      }
       // DF1123: single sides: where the end mill has no air beside it, the V-bit cuts alone
-      if (rough !== undefined && sideEnds !== undefined && !steppedInto(entry, items, tip, ring))
+      if (
+        rough !== undefined &&
+        (sideEnds !== undefined || (reach !== undefined && reach.sharp >= LEAST_SHARP)) &&
+        !steppedInto(entry, items, tip, ring)
+      )
         continue
       // DF601: a terrace ring steps in from the air beside its own stretch of the edge; air
       // only far off (another loop, a narrow neck) would drag the end mill through material
@@ -930,12 +978,13 @@ export function generateEdgeChamfer(
         ...(entry === undefined ? {} : { entry }),
         ...(pre === undefined ? {} : { pre }),
         ...(post === undefined ? {} : { post }),
+        ...(run.line === undefined ? {} : { line: run.line }),
       })
     }
     groups.push(group)
   }
   const total = groups.reduce((s, g) => s + g.length, 0)
-  if (rough !== undefined && sideEnds !== undefined && total === 0) {
+  if (rough !== undefined && sideEnds !== undefined && reach === undefined && total === 0) {
     const refused = noRoughAir(input, tool.diameter)
     if (refused.isErr()) return Err(refused.unwrapErr())
   }
@@ -944,6 +993,8 @@ export function generateEdgeChamfer(
   // DF950: terraces and the cone-side levels of one loop stay down between their rings
   const staysDown = (rough !== undefined || bySide) && groups.every((g) => g.length <= 1)
   let before: Group | undefined
+  // RE7: the line of edges beside the moves from the `from`th on
+  const beside: { readonly from: number; readonly line: number | undefined }[] = []
   for (const group of groups) {
     // patterns P3: hundreds of cells take a grid of the start points (no golden has that many)
     const index =
@@ -971,6 +1022,7 @@ export function generateEdgeChamfer(
       const stay = staysDown && before !== undefined && besideRing(before, ring, here, start, tip)
       if (before !== undefined && !stay) b.rapid(at(here, heights.clearanceHeight), 'retract')
       if (k !== kind) b.pass((kind = k))
+      if (reach !== undefined) beside.push({ from: b.count, line: ring.line })
       // down in the air beside the edge (the edge's operation cut it), one loop, out; a ring in
       // the material steps in from the air at its depth (E4b: the cut beside it is cleared).
       // EB3d: a ramp in starts at the face and runs down along the edge to the run
@@ -1013,6 +1065,19 @@ export function generateEdgeChamfer(
   }
   // straight up where a run ends (a closed ring ends at its start)
   if (before !== undefined) b.rapid(at(here, heights.clearanceHeight), 'retract')
+  if (reach !== undefined) {
+    const tp = toolpath(input, besideEdges(b.build(), reach, beside, op.onZ))
+    const length = Math.min(reach.length, reach.sharp + lost)
+    const steep = reach.steep >= LEAST_STRETCH ? { steep: reach.steep } : {}
+    const into = deepestInWaste(tp, reach)
+    return Ok({
+      ...tp,
+      ...(rough === undefined && length >= LEAST_STRETCH
+        ? { sharp: [{ operation: op.id, length, of: reach.length, ...steep }] }
+        : {}),
+      ...(into > INTO_WASTE ? { intoOffcut: into } : {}),
+    })
+  }
   // DF668: an edge that is not level: every fed move follows the edge's height beside it
   const top = op.edge.top
   const passes = b.build()
@@ -1027,6 +1092,441 @@ export function generateEdgeChamfer(
       top === undefined && least === undefined ? passes : drapePasses(passes, top, op.onZ, least),
     ),
   )
+}
+
+/** RE7: two edges are at one height within this (mm). */
+const SAME_LEVEL = 1e-3
+/** RE7: rings that leave this much less sharp are better (mm); less than `LEAST_STRETCH` is not said. */
+const LEAST_SHARP = 0.5
+
+/** The rings of an edge chamfer as cut: `all` of its bevel or roughing, `levels` without those that cut nothing. */
+interface Rings {
+  readonly all: EdgeChamferRing[][]
+  readonly levels: EdgeChamferRing[][]
+  /** DF950: cut with the cone's side alone. */
+  readonly bySide: boolean
+}
+
+/** The rings of `op`, the input's operation (RE7: or it without the walls around). */
+function ringsOf(
+  input: EdgeChamferInput,
+  op: EdgeChamferOperation,
+  tipOffset: number,
+  roughed: EdgeChamferStrategy['roughed'],
+  port: Region2dPort,
+  cone = coneOfInput(input),
+): AppResult<Rings> {
+  const { tool, strategy: st } = input
+  const { rough } = st
+  const fillet = op.radius
+  const ball = fillet !== undefined && rough === undefined && tool.type === 'ballEndMill'
+  const tip = rough !== undefined || ball ? tool.diameter : (tool.tipDiameter ?? 0)
+  // DF950: the V-bit's levels cut with the cone's side alone, where they can
+  const left =
+    rough === undefined && fillet === undefined && roughed !== undefined
+      ? flankRoughing(op, cone, tipOffset, roughed, port)
+      : Ok(undefined)
+  if (left.isErr()) return Err(left.unwrapErr())
+  const bySide =
+    rough === undefined &&
+    fillet === undefined &&
+    flankPositions(op, cone, tipOffset, left.unwrap()) !== undefined
+  const all =
+    rough !== undefined
+      ? bevelRoughPasses(op, tool.diameter / 2, rough)
+      : fillet !== undefined
+        ? ball
+          ? filletBallPasses(fillet, tool.diameter / 2, st.scallop ?? FILLET_SCALLOP, op.edge.depth)
+          : filletRoundingPasses(fillet, tip)
+        : edgeChamferPasses(op, cone, tipOffset, left.unwrap())
+  // DF135 C4 follow-up: a recut chamfer drops the rough rings that lie in its as-cut bevel
+  const asCut =
+    fillet !== undefined
+      ? all
+      : rough !== undefined
+        ? terracesBesideAsCut(all, op, input.material?.top, tip)
+        : withoutAsCut(all, op, input.material?.top, tip, tool.angle)
+  // DF601: after a flat-end-mill roughing, the V-bit's rings that meet nothing it left go
+  return (
+    rough === undefined && roughed !== undefined
+      ? withoutRoughed(asCut, op, roughed, { tipDiameter: tip, angle: tool.angle }, port)
+      : Ok(asCut)
+  ).map((levels) => ({ all, levels, bySide }))
+}
+
+/** The input's V-bit as the bevel's rules read it. */
+const coneOfInput = ({ tool }: EdgeChamferInput): Cone => ({
+  diameter: tool.diameter,
+  tipDiameter: tool.tipDiameter ?? 0,
+  ...(tool.angle === undefined ? {} : { angle: tool.angle }),
+  fluteLength: tool.fluteLength,
+})
+
+/** RE8: a cone that reaches `by` times less far from its tip. */
+const shrunk = (c: Cone, by: number): Cone => {
+  const tip = c.tipDiameter ?? 0
+  return {
+    ...c,
+    diameter: tip + (c.diameter - tip) / by,
+    ...(c.fluteLength === undefined ? {} : { fluteLength: c.fluteLength / by }),
+  }
+}
+
+/**
+ * RE7: the rings that leave least of the edges sharp: the ones the walls around ask for (`made`),
+ * else with the point on the bevel's bottom, else as if there were no walls.
+ */
+function reachingRings(
+  input: EdgeChamferInput,
+  around: ChamferEdges,
+  made: Rings,
+  port: Region2dPort,
+  spots: ReachSpots,
+): AppResult<Rings & { readonly reach: EdgeReach }> {
+  const { tool, operation, strategy: st } = input
+  const roughR = st.rough !== undefined
+  const asked = st.tipOffset ?? 0
+  const level = coneOfInput(input)
+  const tanHalf = Math.tan((operation.angle * Math.PI) / 360)
+  const shape = { width: operation.width, cot: 1 / tanHalf }
+  // RE8: along an edge that climbs the cone reaches less far across the bevel
+  const wider = roughR ? 1 : stretchOf(around, shape, tool.diameter / 2, asked * tanHalf)
+  const cone = wider > 1 + 1e-6 ? shrunk(level, wider) : level
+  const span = (cone.diameter - (cone.tipDiameter ?? 0)) / 2 - operation.width
+  const offset = cone === level || span < 0 ? asked : Math.min(asked, span / tanHalf)
+  const { recess: _walls, ...open } = operation
+  // without room beside the walls their rule has no rings
+  const walled = roughR || recessShift(operation, cone) !== undefined
+  const first = { op: walled ? operation : open, offset }
+  const others = roughR
+    ? []
+    : [
+        ...(offset > 0 ? [{ op: first.op, offset: 0 }] : []),
+        ...(walled && operation.recess !== undefined
+          ? [{ op: open, offset }, ...(offset > 0 ? [{ op: open, offset: 0 }] : [])]
+          : []),
+      ]
+  const tries = [first, ...others].map((x) => ({ ...x, cone }))
+  // RE8: the levels a slope asks for can meet a wall where the one ring of a level edge does not
+  if (cone !== level && !roughR)
+    tries.push(...[first, ...others].map((x) => ({ ...x, cone: level })))
+  // where the end mill before did not reach, the V-bit cuts everything
+  let roughed = st.roughed
+  if (roughed !== undefined) {
+    const D = roughed.diameter
+    const mill = { tip: D / 2, radius: D / 2, rise: 1, fluteLength: Infinity }
+    const reach = reachOf(
+      operation,
+      around,
+      mill,
+      bevelRoughPasses(operation, D / 2, roughed),
+      port,
+      spots,
+    )
+    if (reach.isErr()) return Err(reach.unwrapErr())
+    if (reach.unwrap().sharp >= LEAST_SHARP) roughed = undefined
+  }
+  const t = Math.tan(((tool.angle ?? 90) * Math.PI) / 360)
+  const profile = {
+    tip: (roughR ? tool.diameter : cone.tipDiameter!) / 2,
+    radius: tool.diameter / 2,
+    rise: roughR ? 1 : 1 / t,
+    fluteLength: tool.fluteLength,
+  }
+  let best: (Rings & { readonly reach: EdgeReach }) | undefined
+  for (const [i, x] of tries.entries()) {
+    const rings =
+      i === 0 && walled && roughed === st.roughed && x.cone === level
+        ? Ok(made)
+        : ringsOf(input, x.op, x.offset, roughed, port, x.cone)
+    if (rings.isErr()) return Err(rings.unwrapErr())
+    if (rings.unwrap().levels.length === 0) continue
+    const reach = reachOf(operation, around, profile, rings.unwrap().levels, port, spots)
+    if (reach.isErr()) return Err(reach.unwrapErr())
+    if (best === undefined || reach.unwrap().sharp < best.reach.sharp - LEAST_SHARP)
+      best = { ...rings.unwrap(), reach: reach.unwrap() }
+    if (best.reach.sharp < LEAST_SHARP) break
+  }
+  if (best !== undefined) return Ok(best)
+  return reachOf(operation, around, profile, [], port, spots).map((reach) => ({ ...made, reach }))
+}
+
+/** What `levels` reach of the edges with a tool of `profile` (its cone rises `rise` per mm). */
+function reachOf(
+  op: EdgeChamferOperation,
+  around: ChamferEdges,
+  profile: ReachTool,
+  levels: readonly (readonly EdgeChamferRing[])[],
+  port: Region2dPort,
+  spots?: ReachSpots,
+): AppResult<EdgeReach> {
+  const known = new Map<number, Seg[][]>()
+  const stands: TipStand[] = []
+  for (const ring of levels.flat()) {
+    let rings = known.get(ring.offset)
+    if (rings === undefined) {
+      const made =
+        op.edge.stock === undefined
+          ? edgeChamferRings(op, ring.offset, port)
+          : Ok(stockRuns(op, ring.offset, 0).map((r) => r.segs))
+      if (made.isErr()) return Err(made.unwrapErr())
+      known.set(ring.offset, (rings = made.unwrap()))
+    }
+    const reach = Math.min(profile.radius, profile.tip + ring.depth / profile.rise)
+    stands.push({ offset: ring.offset, depth: ring.depth, rings, reach })
+  }
+  const loops = loopChamferEdgeLoops(op).map((l) => l.loop)
+  const shape = { width: op.width, cot: 1 / Math.tan((op.angle * Math.PI) / 360) }
+  return Ok(new EdgeReach(around, loops, shape, profile, stands, spots))
+}
+
+/** RE8: a tool this deep in an offcut is said (mm); less only breaks the offcut's own edge. */
+const INTO_WASTE = 0.5
+
+/** RE8: the deepest a toolpath's fed moves go into an offcut (mm). */
+function deepestInWaste(tp: Toolpath, reach: EdgeReach): number {
+  let worst = 0
+  let at: Vec3 = [0, 0, 0]
+  for (const m of tp.passes.flatMap((p) => p.moves)) {
+    if (m.kind === 'line' || m.kind === 'arc')
+      for (const p of chordsOf(at, m)) worst = Math.max(worst, reach.intoWaste([p[0], p[1]], p[2]))
+    at = moveEnd(m)
+  }
+  return worst
+}
+
+/**
+ * RE8: `run` with its run-outs past convex corners ended before the tool goes into an offcut: the bevel is whole at the corner itself.
+ */
+function shortRunOuts(reach: EdgeReach, run: Run, depth: number): Run {
+  const segs = [...run.segs]
+  let [airIn, airOut] = [run.airIn === true, run.airOut === true]
+  const cut = (way: Seg): Seg | undefined => {
+    const l = reach.runOut(way, depth)
+    const all = segLength(way)
+    return l >= all ? way : l < 1e-6 ? undefined : segSlice(way, 0, l / all)
+  }
+  if (airIn) {
+    const way = segReverse(segs[0]!)
+    const left = cut(way)
+    if (left !== way) {
+      airIn = false
+      segs.splice(0, 1, ...(left === undefined ? [] : [segReverse(left)]))
+    }
+  }
+  if (airOut) {
+    const way = segs.at(-1)!
+    const left = cut(way)
+    if (left !== way) {
+      airOut = false
+      segs.splice(-1, 1, ...(left === undefined ? [] : [left]))
+    }
+  }
+  if (airIn === (run.airIn === true) && airOut === (run.airOut === true)) return run
+  const { airIn: _in, airOut: _out, ...rest } = run
+  return { ...rest, segs, ...(airIn ? { airIn } : {}), ...(airOut ? { airOut } : {}) }
+}
+
+/** RE7: the stretches of `run` that are cut, with their own ramps where it goes on sharp. */
+function reachedRuns(
+  reach: EdgeReach,
+  run: Run,
+  ring: EdgeChamferRing,
+  rough: boolean,
+  onZ: number,
+): Run[] {
+  return reach
+    .split(run.segs, run.closed, ring.depth, ring.bevel && !rough, onZ)
+    .map(({ segs, closed, line, whole, pre, post }): Run => {
+      const kept = (ramp: readonly Seg3[] | undefined) =>
+        ramp !== undefined && reach.rampClear(ramp, onZ, line, ring.depth / (2 * RAMP_STEPS))
+          ? ramp
+          : undefined
+      const [before, after] = [whole[0] ? kept(run.pre) : pre, whole[1] ? kept(run.post) : post]
+      return {
+        segs,
+        closed,
+        line,
+        ...(before === undefined ? {} : { pre: before }),
+        ...(after === undefined ? {} : { post: after }),
+        ...(whole[0] && run.airIn === true ? { airIn: true } : {}),
+        ...(whole[1] && run.airOut === true ? { airOut: true } : {}),
+      }
+    })
+}
+
+/**
+ * RE7: passes built beside an edge at `onZ` moved to the height of the edges beside each move
+ * (`beside`: the line of edges from its `from`th move on). Moves beside level edges stay whole.
+ */
+function besideEdges(
+  passes: readonly Pass[],
+  reach: EdgeReach,
+  beside: readonly { readonly from: number; readonly line: number | undefined }[],
+  onZ: number,
+): Pass[] {
+  let n = 0
+  let k = -1
+  let at: Vec3 = [0, 0, 0]
+  // where the moves made last ended
+  let low: Vec3 = at
+  return passes.map((pass) => {
+    const moves: Move[] = []
+    for (const m of pass.moves) {
+      low = moves.length === 0 ? low : moveEnd(moves.at(-1)!)
+      while (k + 1 < beside.length && beside[k + 1]!.from <= n) k++
+      n++
+      const from = at
+      if (m.kind === 'drill') {
+        moves.push(m)
+        continue
+      }
+      at = m.to
+      const line = beside[k]?.line
+      if (m.kind === 'rapid' || line === undefined) {
+        moves.push(m)
+        continue
+      }
+      const over = (p: Vec2): number => reach.heightAt(p, line) - onZ
+      if (reach.sloped(line)) {
+        const sag = pass.kind === 'rough' ? ROUGH_SAG : SLOPE_SAG
+        moves.push(...slopedMoves(from, low, m, sag, (p, z) => reach.held(p, z + over(p))))
+        continue
+      }
+      const chords = chordsOf(from, m)
+      const ups = [from, ...chords].map((p) => over([p[0], p[1]]))
+      const [lo, hi] = [Math.min(...ups), Math.max(...ups)]
+      if (hi - lo <= SAME_LEVEL) {
+        const up = Math.abs(ups.at(-1)!) <= SAME_LEVEL ? 0 : ups.at(-1)!
+        moves.push(up === 0 ? m : { ...m, to: [m.to[0], m.to[1], m.to[2] + up] })
+        continue
+      }
+      chords.forEach((p, i) =>
+        moves.push({
+          kind: 'line',
+          to: [p[0], p[1], p[2] + ups[i + 1]!],
+          feed: m.feed,
+          role: m.role,
+          ...(m.engagement === undefined ? {} : { engagement: m.engagement }),
+        }),
+      )
+    }
+    low = moves.length === 0 ? low : moveEnd(moves.at(-1)!)
+    return { ...pass, moves }
+  })
+}
+
+/** RE8: beside a slope the path is read this often, and straight stretches keep within this (mm). */
+const SLOPE_STEP = 0.2
+const SLOPE_SAG = 0.003
+/** RE8: a roughing ring may stay this much higher (mm). */
+const ROUGH_SAG = 0.05
+
+/**
+ * RE8: a fed move of a level ring beside a slope, its tip at `height` of every place: straight moves
+ * within `sag` of it, never lower. Where two edges meet at one place their heights differ: the
+ * tool goes straight up or down there (`low`: where the move before ended).
+ */
+function slopedMoves(
+  from: Vec3,
+  low: Vec3,
+  m: Extract<Move, { kind: 'line' | 'arc' }>,
+  sag: number,
+  height: (p: Vec2, z: number) => number,
+): Move[] {
+  const way = chordsOf(from, m, SLOPE_STEP)
+  const line = (to: Vec3): Move => ({
+    kind: 'line',
+    to,
+    feed: m.feed,
+    role: m.role,
+    ...(m.engagement === undefined ? {} : { engagement: m.engagement }),
+  })
+  const length = Math.hypot(m.to[0] - from[0], m.to[1] - from[1])
+  // straight up or down
+  if (m.kind === 'line' && length < 1e-9)
+    return [line([m.to[0], m.to[1], height([m.to[0], m.to[1]], m.to[2])])]
+  const all = [from, ...way]
+  // a hair inside the move at its ends: at a corner the height of its own edge
+  const inside = (p: Vec3, q: Vec3): Vec2 => {
+    const l = Math.hypot(q[0] - p[0], q[1] - p[1])
+    const u = l < 1e-9 ? 0 : Math.min(0.5, 1e-6 / l)
+    return [p[0] + (q[0] - p[0]) * u, p[1] + (q[1] - p[1]) * u]
+  }
+  const pts = all.map((p, i): Vec3 => {
+    const at =
+      i === 0
+        ? inside(p, all[1]!)
+        : i === all.length - 1
+          ? inside(p, all[i - 1]!)
+          : ([p[0], p[1]] as const)
+    return [p[0], p[1], height(at, p[2])]
+  })
+  const out: Move[] = Math.abs(pts[0]![2] - low[2]) > SAME_LEVEL ? [line(pts[0]!)] : []
+  let k = 0
+  while (k + 1 < pts.length) {
+    let to = k + 1
+    while (to + 1 < pts.length && straight(pts, k, to + 1, sag)) to++
+    out.push(line(pts[to]!))
+    k = to
+  }
+  return out
+}
+
+/** Whether the places between `i` and `j` lie on the straight way, and it nowhere lower. */
+function straight(pts: readonly Vec3[], i: number, j: number, sag: number): boolean {
+  const [a, b] = [pts[i]!, pts[j]!]
+  const v: Vec3 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]]
+  const l2 = v[0] * v[0] + v[1] * v[1]
+  if (l2 < 1e-18) return false
+  for (let k = i + 1; k < j; k++) {
+    const p = pts[k]!
+    const u = ((p[0] - a[0]) * v[0] + (p[1] - a[1]) * v[1]) / l2
+    const off = Math.hypot(a[0] + u * v[0] - p[0], a[1] + u * v[1] - p[1])
+    const over = a[2] + u * v[2] - p[2]
+    if (off > 1e-6 || over > sag || over < -SLOPE_SAG / 3) return false
+  }
+  return true
+}
+
+/** Points along a fed move from `from`: at most `DRAPE_STEP` apart, an arc within 0.005 mm. */
+function chordsOf(
+  from: Vec3,
+  m: Extract<Move, { kind: 'line' | 'arc' }>,
+  step = DRAPE_STEP,
+): Vec3[] {
+  const pts: Vec3[] = []
+  if (m.kind === 'line') {
+    const n = Math.max(1, Math.ceil(Math.hypot(m.to[0] - from[0], m.to[1] - from[1]) / step))
+    for (let i = 1; i <= n; i++) {
+      const t = i / n
+      pts.push([
+        from[0] + (m.to[0] - from[0]) * t,
+        from[1] + (m.to[1] - from[1]) * t,
+        from[2] + (m.to[2] - from[2]) * t,
+      ])
+    }
+    return pts
+  }
+  const c = m.center
+  const r = Math.hypot(from[0] - c[0], from[1] - c[1])
+  const a0 = Math.atan2(from[1] - c[1], from[0] - c[0])
+  let sweep = Math.atan2(m.to[1] - c[1], m.to[0] - c[0]) - a0
+  if (m.cw) while (sweep > 0) sweep -= 2 * Math.PI
+  else while (sweep < 0) sweep += 2 * Math.PI
+  // chords within 0.005 mm of the arc, no longer than the step
+  const chord = r > 0.005 ? 2 * Math.acos(1 - 0.005 / r) : Math.PI
+  const n = Math.max(1, Math.ceil(Math.abs(sweep) / Math.min(chord, r > 0 ? step / r : Math.PI)))
+  for (let i = 1; i <= n; i++) {
+    const t = i / n
+    const a = a0 + sweep * t
+    pts.push(
+      i === n
+        ? m.to
+        : [c[0] + r * Math.cos(a), c[1] + r * Math.sin(a), from[2] + (m.to[2] - from[2]) * t],
+    )
+  }
+  return pts
 }
 
 /** Longest fed move of a draped pass (mm): the edge's height is read this often along it. */
@@ -1058,43 +1558,7 @@ export function drapePasses(
         continue
       }
       const from = at
-      const pts: Vec3[] = []
-      if (m.kind === 'line') {
-        const n = Math.max(
-          1,
-          Math.ceil(Math.hypot(m.to[0] - from[0], m.to[1] - from[1]) / DRAPE_STEP),
-        )
-        for (let i = 1; i <= n; i++) {
-          const t = i / n
-          pts.push([
-            from[0] + (m.to[0] - from[0]) * t,
-            from[1] + (m.to[1] - from[1]) * t,
-            from[2] + (m.to[2] - from[2]) * t,
-          ])
-        }
-      } else {
-        const c = m.center
-        const r = Math.hypot(from[0] - c[0], from[1] - c[1])
-        const a0 = Math.atan2(from[1] - c[1], from[0] - c[0])
-        let sweep = Math.atan2(m.to[1] - c[1], m.to[0] - c[0]) - a0
-        if (m.cw) while (sweep > 0) sweep -= 2 * Math.PI
-        else while (sweep < 0) sweep += 2 * Math.PI
-        // chords within 0.005 mm of the arc, no longer than the step
-        const chord = r > 0.005 ? 2 * Math.acos(1 - 0.005 / r) : Math.PI
-        const n = Math.max(
-          1,
-          Math.ceil(Math.abs(sweep) / Math.min(chord, r > 0 ? DRAPE_STEP / r : Math.PI)),
-        )
-        for (let i = 1; i <= n; i++) {
-          const t = i / n
-          const a = a0 + sweep * t
-          pts.push(
-            i === n
-              ? m.to
-              : [c[0] + r * Math.cos(a), c[1] + r * Math.sin(a), from[2] + (m.to[2] - from[2]) * t],
-          )
-        }
-      }
+      const pts = chordsOf(from, m)
       const add = (to: Vec3) =>
         moves.push({
           kind: 'line',

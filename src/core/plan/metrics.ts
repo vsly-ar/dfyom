@@ -36,6 +36,7 @@ import { cutTest } from './cut'
 import { asCutStamps, type CutToolpathEntry } from './in-process-stock'
 import { planOperationInputs, setupTilt } from './inputs'
 import { machiningSections, sectionToolpath } from './passes/sections'
+import { machinedDoc } from './left-out'
 import { loadPlan, type LoadedPlan } from './plan'
 import type { SetupDTO } from './plan.dto'
 import { setupDirection, setupRotation } from './setups'
@@ -448,9 +449,11 @@ function prepareUnguarded(
   services: Services,
 ): AppResult<Prepared | null> {
   const where = 'plan metrics'
-  const loaded = loadPlan(doc, planId, where)
+  // RE4: without the chamfers that are not cut
+  const machined = machinedDoc(doc, planId, services)
+  const loaded = loadPlan(machined, planId, where)
   if (loaded.isErr()) return loaded
-  const toolpathOf = planToolpaths(doc, planId, services)
+  const toolpathOf = planToolpaths(machined, planId, services)
   if (toolpathOf === undefined) return Ok(null)
   const plan = loaded.unwrap()
   const stamps = asCutStamps(plan, services.region2d)

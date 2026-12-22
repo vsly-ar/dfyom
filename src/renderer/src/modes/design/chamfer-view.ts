@@ -110,14 +110,24 @@ const OPPOSITE: Readonly<Record<string, string>> = {
  * opposite a through, non-round outside/inside profile's or (patterns P5) a through pocket's;
  * undefined for any other edge.
  */
-export function bottomEdgeFaceDto(op: OperationDTO | undefined): string | undefined {
+export function bottomEdgeFaceDto(
+  op: OperationDTO | undefined,
+  ops: readonly OperationDTO[],
+): string | undefined {
   // patterns P5: a through pocket (a pattern's through cells) has one too
   const through =
     op?.kind === 'pocket'
       ? op.through === true
       : op?.kind === 'profile' && op.depth === undefined && isLoopEdge(op)
   if (op === undefined || !through) return undefined
-  return OPPOSITE[op.on ?? 'stock.top']
+  // RE3: a cut that starts on an earlier floor: under the stock face that floor was cut from
+  let face = op.on ?? 'stock.top'
+  for (let i = 0; i < ops.length && face.endsWith('.floor'); i++) {
+    const owner = ops.find((o) => `${o.id}.floor` === face)
+    if (owner === undefined) break
+    face = owner.on ?? 'stock.top'
+  }
+  return OPPOSITE[face]
 }
 
 /**
@@ -403,7 +413,7 @@ export function chamferedBy(
   units: UnitSystem,
 ): ChamferedBy[] {
   const edge = part.operations.find((o) => o.id === edgeId)
-  const bottom = bottomEdgeFaceDto(edge)
+  const bottom = bottomEdgeFaceDto(edge, part.operations)
   return part.operations
     .filter((o): o is ChamferDTO => o.kind === 'chamfer' && o.edgeOf === edgeId)
     .map((c) => {

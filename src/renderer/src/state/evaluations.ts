@@ -14,6 +14,8 @@ export interface PartEvaluationEntry {
   readonly inputHash?: string
   /** The last mesh of a done evaluation (possibly of an older input); null before the first. */
   readonly mesh: EvaluationMesh | null
+  /** A plan's chamfers it does not cut, as of that mesh (`PartEvaluationView.notCut`). */
+  readonly notCut?: readonly string[]
   readonly error?: AppErrorData
 }
 
@@ -54,10 +56,12 @@ export function createEvaluations(
     if (view.key !== key) return
     const subject = subjectOf(view)
     const prev = state.get(subject)
+    const notCut = view.notCut ?? prev?.notCut
     const entry: PartEvaluationEntry = {
       status: view.status,
       ...(view.inputHash === undefined ? {} : { inputHash: view.inputHash }),
       mesh: view.mesh ?? prev?.mesh ?? null,
+      ...(notCut === undefined ? {} : { notCut }),
       ...(view.error === undefined ? {} : { error: view.error }),
     }
     const next = new Map(state)

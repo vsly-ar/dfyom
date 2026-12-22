@@ -23,7 +23,13 @@ import {
   type StockGeometry,
 } from '../geometry/model'
 import { FIT_SLACK, shapeMeasure, type ShapeMeasure } from '../geometry/shape-measure'
-import { chamferInOnePass, shankClears, toolFit, type ToolUnfit } from '../geometry/tool-fit'
+import {
+  chamferInOnePass,
+  clearsWalls,
+  shankClears,
+  toolFit,
+  type ToolUnfit,
+} from '../geometry/tool-fit'
 import { faceWaste, type FaceWaste } from '../geometry/waste'
 import type { FaceRect } from '../geometry/open-sides'
 import { MATERIAL_CLASS_WORDS, type MaterialClass } from '../library/item'
@@ -344,11 +350,14 @@ export function fittingLibraryTools(input: ChoiceInput): LibraryCandidate[] {
       : g.kind === 'chamfer' && g.stepdown === undefined && !chamferInOnePass(dfmTool(c.tool), g)
         ? 1
         : 0
+  // RE7: a V-bit that cuts the whole edge before one that leaves it sharp beside a wall
+  const walls = (c: LibraryCandidate) => (clearsWalls(dfmTool(c.tool), g) ? 0 : 1)
   return out.sort(
     (a, b) =>
       shaped(a) - shaped(b) ||
       offAngle(a) - offAngle(b) ||
       vBitFirst(a) - vBitFirst(b) ||
+      walls(a) - walls(b) ||
       levels(a) - levels(b) ||
       Number(a.leavesRest) - Number(b.leavesRest) ||
       Number(b.hasPreset) - Number(a.hasPreset) ||

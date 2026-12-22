@@ -19,6 +19,7 @@ import {
   LoopSchema,
   RegionSchema,
   StockGeometrySchema,
+  ElementSchema,
   Vec2Schema,
   Vec3Schema,
 } from '../geometry/schemas'
@@ -130,6 +131,18 @@ const PassSchema = z.object({
   engagement: PassEngagementSchema.exactOptional(),
 })
 
+const SharpSchema = z
+  .array(
+    z.object({
+      operation: z.string(),
+      length: z.number(),
+      of: z.number(),
+      steep: z.number().exactOptional(),
+    }),
+  )
+  .readonly()
+  .exactOptional()
+
 /** Full check of every move. */
 export const ToolpathSchema = exactSchema<Toolpath>()(
   z
@@ -146,6 +159,8 @@ export const ToolpathSchema = exactSchema<Toolpath>()(
       trimmed: AirTrimSchema.exactOptional(),
       adaptiveUnused: z.literal(true).exactOptional(),
       slopeLayers: z.number().exactOptional(),
+      sharp: SharpSchema,
+      intoOffcut: z.number().exactOptional(),
     })
     .describe('Toolpath of one plan operation: float64 mm in the setup WCS, feeds in mm/min'),
 )
@@ -188,6 +203,8 @@ export const ToolpathSpotSchema = exactSchema<Toolpath>()(
     trimmed: AirTrimSchema.exactOptional(),
     adaptiveUnused: z.literal(true).exactOptional(),
     slopeLayers: z.number().exactOptional(),
+    sharp: SharpSchema,
+    intoOffcut: z.number().exactOptional(),
   }),
 )
 
@@ -593,6 +610,17 @@ export const EdgeChamferInputSchema = exactSchema<EdgeChamferInput>()(
       // DF886: the V-bit's point below the bevel, in air already cut (edge-chamfers.md)
       tipOffset: z.number().exactOptional(),
     }),
+    // RE7: its real edges and the part around them
+    edges: z
+      .strictObject({
+        runs: z.array(z.array(Vec3Schema).readonly()).readonly(),
+        faces: z
+          .array(z.strictObject({ gradient: Vec2Schema, element: ElementSchema.nullable() }))
+          .readonly(),
+        part: z.instanceof(Float32Array),
+        waste: z.instanceof(Float32Array),
+      })
+      .exactOptional(),
   }),
 )
 

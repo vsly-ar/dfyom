@@ -33,6 +33,7 @@ import { baseOf, isFrozenRecord } from './frozen-memo'
 import { planesFromDTO, type UserPlane } from './plane'
 import { reliefsFromDTO, reliefsToDTO, type Reliefs } from './reliefs'
 import { oppositeDirection, STOCK_FACE, stockFaceDirection } from '../geometry/face'
+import type { EdgeRunAt } from '../geometry/model'
 
 export type Point = readonly [Quantity, Quantity]
 
@@ -393,6 +394,11 @@ export interface Chamfer extends Common, EdgeRef {
    * Doc: docs/modes/edge-chamfers.md#edge-height-df668
    */
   readonly levelFrom?: string
+  /**
+   * RE3: only the run of its edge on this face, between these two end surfaces.
+   * Doc: docs/plans/proposal-real-edges.md#storing-an-edge
+   */
+  readonly at?: EdgeRunAt
 }
 /** The side of a path, from its start to its end (DF147 SL4 `edgeSide`). */
 export type EdgeSide = 'left' | 'right'
@@ -573,21 +579,40 @@ export const isWallEdgeLine = (op: Operation | undefined): op is Line =>
  * The stock face a bottom chamfer (edge-chamfers.md E4b) sits on: the face opposite a **through**
  * `outside` / `inside` profile's own (non-circular: a `loop` edge) stock face; undefined for any
  * other edge (circles, blind pockets, blind profiles, drillings keep the top edge only). Patterns
- * P5: a **through pocket** (a pattern's through cells) on a stock face has one too.
+ * P5: a **through pocket** (a pattern's through cells) has one too. RE3: also a cut that starts on
+ * the floor of an earlier one (`ops`: the part's operations), under the stock face that was cut.
  */
-export function bottomEdgeFace(edge: Operation | undefined): string | undefined {
+export function bottomEdgeFace(
+  edge: Operation | undefined,
+  ops: readonly Operation[],
+): string | undefined {
   const through =
     edge?.kind === 'pocket'
       ? edge.through === true
       : edge?.kind === 'profile' && edge.depth.isNone() && chamferEdgeKind(edge) === 'loop'
   if (edge === undefined || !through) return undefined
-  const d = stockFaceDirection(edge.on)
+  const d = stockFaceDirection(stockFaceUnder(edge.on, ops))
   return d === undefined ? undefined : STOCK_FACE[oppositeDirection(d)]
 }
 
+/** RE3: the stock face a floor was cut from, through any floors between; other surfaces as given. */
+export function stockFaceUnder(on: string, ops: readonly Operation[]): string {
+  let face = on
+  // each floor belongs to an earlier operation
+  for (let i = 0; i < ops.length && face.endsWith('.floor'); i++) {
+    const owner = ops.find((o) => `${o.id}.floor` === face)
+    if (owner === undefined) break
+    face = owner.on
+  }
+  return face
+}
+
 /** A chamfer of the bottom edge of its through profile, from the opposite face (E4b). */
-export const isBottomChamfer = (op: Chamfer, edge: Operation | undefined): boolean =>
-  edge !== undefined && op.on !== edge.on && op.on === bottomEdgeFace(edge)
+export const isBottomChamfer = (
+  op: Chamfer,
+  edge: Operation | undefined,
+  ops: readonly Operation[],
+): boolean => edge !== undefined && op.on !== edge.on && op.on === bottomEdgeFace(edge, ops)
 
 /**
  * EB3b: the stock faces whose outline a chamfer can break (`edgeOf`): the top and the bottom of a
@@ -1276,6 +1301,14 @@ function parseOperation(dto: OperationDTO): AppResult<Operation> {
           sideCount: dto.sideCount === undefined ? None : Some(dto.sideCount),
           ...(r === undefined ? {} : { radius: r as Quantity }),
           ...(dto.levelFrom === undefined ? {} : { levelFrom: dto.levelFrom }),
+          ...(dto.at === undefined
+            ? {}
+            : {
+                at: {
+                  face: dto.at.face,
+                  ...(dto.at.ends === undefined ? {} : { ends: dto.at.ends }),
+                },
+              }),
         }),
       )
     }
@@ -1533,6 +1566,7 @@ export function operationToDTO(op: Operation): OperationDTO {
         ...(op.sideCount.isSome() ? { sideCount: op.sideCount.unwrap() } : {}),
         ...(op.radius === undefined ? {} : { radius: op.radius.toDTO() }),
         ...(op.levelFrom === undefined ? {} : { levelFrom: op.levelFrom }),
+        ...(op.at === undefined ? {} : { at: op.at }),
       } as OperationDTO
     case 'line':
       return {

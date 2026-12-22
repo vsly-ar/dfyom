@@ -776,7 +776,7 @@ const TAB_MASK_SIDES = 48
  * Its radius is the toolpath's gap for a pointed bit less half the width: the bevel ends square
  * half-way along the taper the cone leaves where the tool lifts (edge-chamfers.md E4b).
  */
-function tabMasks(
+export function tabMasks(
   op: LoopChamferGeometry,
   levels: readonly LoftLevel[],
   label: number,
@@ -1355,7 +1355,7 @@ function chordSweep(
 // ── EB3d: single sides of a cut loop ────────────────────────────────────────────────────────
 
 /** Steps a ramp out is drawn in (the solid's fade; the toolpath ramps smoothly). */
-const RAMP_STEPS = 4
+export const RAMP_STEPS = 4
 
 /**
  * EB3d: the removal of a cut loop's single sides: the sweep's path (the edge `run` into the air)

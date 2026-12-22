@@ -111,7 +111,7 @@ Each is about one agent's day or less and updates its docs and help article.
 | PS3   | **Done 2026-12-22.** Plan (DF1125): the switch, selection to step, cross-fade, a click on a surface; the two older controls removed                                                            | Renderer: each row of [§ What each selection shows](#what-each-selection-shows), two setups, a cut and a disabled operation; axe; hidden e2e with captures |
 | PS4   | Design (DF1126): the switch, the state while picking                                                                                                                                           | Renderer: step by selection, nested and copied features, picking shows the state before; hidden e2e; axe                                                   |
 
-**Order with the sister proposal:** PS1, PS2, RE1–RE4, PS3, RE5, RE6–RE8, PS4. PS1 and PS3 are the quick visible gains; the picker (RE5) brings the "before" state of PS4 with it.
+**Order with the sister proposal:** PS1, PS2, RE1–RE4, PS3, RE6–RE8, RE5, PS4. PS1 and PS3 are the quick visible gains; the picker (RE5) brings the "before" state of PS4 with it.
 
 ## Risks
 

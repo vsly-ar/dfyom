@@ -19,6 +19,7 @@ import {
   isLoopChamfer,
   type ChamferGeometry,
   type DfmWarning,
+  type EdgeRunAt,
   type LoopChamferGeometry,
 } from '../geometry/model'
 import { stockEdgeCutBy, stockEdgeLeft, stockPointCutBy } from '../geometry/stock-edge'
@@ -45,7 +46,7 @@ import {
   type EdgeSide,
   type Operation,
 } from './operation'
-import { OperationIdSchema, SurfaceIdSchema } from './part.dto'
+import { EdgeRunAtSchema, OperationIdSchema, SurfaceIdSchema } from './part.dto'
 import type { ShapeDTO } from './shape.dto'
 import { SurfaceTable } from './surfaces'
 import type { Stock } from '../library/stock'
@@ -93,6 +94,11 @@ export interface EdgeBreakTarget {
    * Doc: docs/modes/edge-chamfers.md#edges-on-other-faces-df669
    */
   readonly on: Option<string>
+  /**
+   * RE3: only the run on this face, between these two end surfaces, where a wall has several.
+   * Absent = every run. Doc: docs/plans/proposal-real-edges.md#storing-an-edge
+   */
+  readonly at?: EdgeRunAt
 }
 
 /** DF669: the face a target's chamfer is cut from: its own, else the edge break's. */
@@ -153,6 +159,7 @@ const TargetDtoSchema = z.object({
   sideCount: SideCountSchema.optional(),
   corners: CornersSchema.optional(),
   on: SurfaceIdSchema.optional(),
+  at: EdgeRunAtSchema.optional(),
 })
 
 const EdgeBreakDtoSchema = FeatureDtoSchema.extend({
@@ -165,6 +172,10 @@ const EdgeBreakDtoSchema = FeatureDtoSchema.extend({
   levelFrom: SurfaceIdSchema.optional(),
   targets: z.array(TargetDtoSchema).max(500),
 })
+
+/** A parsed `at`, its absent ends left out. */
+export const runAt = ({ face, ends }: z.output<typeof EdgeRunAtSchema>): EdgeRunAt =>
+  ends === undefined ? { face } : { face, ends }
 
 function edgeBreakFromDTO(raw: FeatureDTO): AppResult<EdgeBreak> {
   const parsed = parseWith(EdgeBreakDtoSchema, raw, 'edgeBreakFromDTO')
@@ -194,6 +205,7 @@ function edgeBreakFromDTO(raw: FeatureDTO): AppResult<EdgeBreak> {
       sideCount: t.sideCount === undefined ? None : Some(t.sideCount),
       corners: t.corners === undefined ? None : Some([...t.corners]),
       on: t.on === undefined ? None : Some(t.on),
+      ...(t.at === undefined ? {} : { at: runAt(t.at) }),
     })),
   }))
 }
@@ -219,6 +231,7 @@ function edgeBreakToDTO(e: EdgeBreak): FeatureDTO {
       ...(t.sideCount.isSome() ? { sideCount: t.sideCount.unwrap() } : {}),
       ...(t.corners.isSome() ? { corners: [...t.corners.unwrap()] } : {}),
       ...(t.on.isSome() ? { on: t.on.unwrap() } : {}),
+      ...(t.at === undefined ? {} : { at: t.at }),
     })),
   }
 }
@@ -393,7 +406,12 @@ export function expandEdgeBreak(
     const face = targetFace(t, e.on)
     if (targetProblem(t, face, before, e.form) !== undefined) continue
     const kind = chamferEdgeKindOf(t.edgeOf, before)
-    const chamfer = (edgeOf: string, on: string, edgeSide: Option<EdgeSide>) => ({
+    const chamfer = (
+      edgeOf: string,
+      on: string,
+      edgeSide: Option<EdgeSide>,
+      at: EdgeRunAt | undefined,
+    ) => ({
       kind: 'chamfer' as const,
       on,
       edgeOf,
@@ -411,9 +429,10 @@ export function expandEdgeBreak(
       ...(radius === undefined ? {} : { radius }),
       // DF668: On, every bevel measured from one surface (else each edge's real height)
       ...(e.levelFrom === undefined ? {} : { levelFrom: e.levelFrom }),
+      ...(at === undefined ? {} : { at }),
     })
     const words = targetWords(t, before)
-    out.push({ role: edgeRole(t.n), operation: chamfer(t.edgeOf, face, t.edgeSide), words })
+    out.push({ role: edgeRole(t.n), operation: chamfer(t.edgeOf, face, t.edgeSide, t.at), words })
     if (kind === 'stock') continue
     for (const copy of cloneCopies(t.edgeOf, before)) {
       // EB3d: a mirror image numbers its loop's elements the other way round: its single sides
@@ -426,9 +445,20 @@ export function expandEdgeBreak(
           : t.edgeSide
       if (targetProblem({ edgeOf: copy.op.id, edgeSide: side }, on, before, e.form) !== undefined)
         continue
+      // RE3: the picked run of the copy, on the copy's own face and between its own ends
+      const own = (id: string) => copyFace(id, copy, t.edgeOf, before)
+      const at: EdgeRunAt | undefined =
+        t.at === undefined
+          ? undefined
+          : {
+              face: own(t.at.face),
+              ...(t.at.ends === undefined
+                ? {}
+                : { ends: [own(t.at.ends[0]), own(t.at.ends[1])] as const }),
+            }
       out.push({
         role: copyRole(t.n, copy),
-        operation: chamfer(copy.op.id, on, side),
+        operation: chamfer(copy.op.id, on, side, at),
         words: `${words} · copy ${copy.path.map(([, k]) => k).join(' · ')}`,
       })
     }
@@ -637,7 +667,7 @@ function edgeBreakFieldOf(role: string, path: IssuePath, e?: EdgeBreak): IssuePa
   // EB6: a fillet's sizes are its radius
   if (e?.form === 'fillet' && (head === 'width' || head === 'depth' || head === 'radius'))
     return ['radius']
-  if (head === 'width' || head === 'angle' || head === 'cornerLift' || head === 'on') return [head]
+  if (['width', 'angle', 'cornerLift', 'on', 'levelFrom'].includes(head)) return [head]
   if (head === 'depth') return ['width']
   const n = roleTarget(role)
   const i = e?.targets.findIndex((t) => t.n === n) ?? -1

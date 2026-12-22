@@ -2,7 +2,7 @@
  * An edge break's edge on a sloped face (hardening DF714): what the finished part looks like beside
  * it, as rays from the edge into the material: the round's (or bevel's) top where the ray starts and
  * the face over it. `fillet-tool.ts` reads them: how far a level tool must be lifted to cut nothing
- * but the round; `bevel-slope.ts` (DF1129): how far a chamfer mill cuts too deep.
+ * but the round.
  * Doc: docs/modes/edge-chamfers.md#a-fillet-on-a-slope-df714
  *
  * Pure, headless.

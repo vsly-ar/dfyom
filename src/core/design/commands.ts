@@ -1432,8 +1432,9 @@ function chamferOnOf(
     isBottomChamfer(
       prev,
       ops.find((o) => o.id === prev.edgeOf),
+      ops,
     )
-  if (wasBottom) return bottomEdgeFace(edge) ?? edge.on
+  if (wasBottom) return bottomEdgeFace(edge, ops) ?? edge.on
   if (kept.side.isNone()) return edge.on
   const side = kept.side.unwrap()
   if (

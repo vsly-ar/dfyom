@@ -261,7 +261,7 @@ function edgeCandidates(
   const shown = general ? loops : loops.slice(0, 1)
   const labels = general ? loopLabelsOf(part, edge, port) : []
   const several = shown.length > 1
-  const bottomFace = bottomEdgeFaceDto(edge)
+  const bottomFace = bottomEdgeFaceDto(edge, part.dto.operations)
   const bottoms = bottomFace === undefined ? [] : bottomEdgeLoops(op, loaded.stock, part.table, ctx)
   const at = (face: string, list: typeof loops, bottom: boolean) =>
     list.slice(0, shown.length).map((points, i) => ({
@@ -813,7 +813,7 @@ export function faceTargets(
         // EB7: a fillet's: pockets and inside or outside profiles only
         (form === 'chamfer' || isFilletEdge(o)) &&
         !isDisabled(off, o.id) &&
-        edgeFaces(o).includes(face) &&
+        edgeFaces(o, part.dto.operations).includes(face) &&
         !part.dto.operations.some(
           (c) => c.kind === 'chamfer' && c.edgeOf === o.id && (c.on ?? STOCK_TOP) === face,
         ),

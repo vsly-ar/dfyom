@@ -41,6 +41,7 @@ import { simulateTilt } from './simulate'
 import { toolpathTool } from './inputs'
 import type { ProjectDoc } from '../project/document'
 import { laserError, laserMarks } from '../plan/laser-marks'
+import { awaitMachinedDoc, isLeftOut, machinedDoc } from '../plan/left-out'
 import { loadPlan } from '../plan/plan'
 import { asCutStamps, type AsCutStamp } from '../plan/in-process-stock'
 import { truthBeforeInput, type UpstreamEntry } from '../plan/truth-before'
@@ -722,10 +723,14 @@ export const toolpathGenerateJob = defineCommand({
       ),
   }),
   result: z.object({ operations: z.array(OperationOutcome) }),
-  async run(doc, args, ctx) {
+  async run(stored, args, ctx) {
     const where = 'plan.toolpath.generate'
     const cache = cacheOf(ctx.services, where)
     if (cache.isErr()) return cache
+    // RE4: chamfers whose edge is gone are not cut (docs/modes/edge-chamfers.md)
+    const machined = await awaitMachinedDoc(stored, args.planId, ctx.services, ctx.signal)
+    if (machined.isErr()) return Err(machined.unwrapErr().withContext(where))
+    const doc = machined.unwrap()
     // DF305: with skipErrors the operations with error findings are left out and reported
     const split =
       args.skipErrors === true
@@ -824,12 +829,12 @@ export const toolpathGet = defineQuery({
       'After its roughing: the rest region; null without one or when stale',
     ),
   }),
-  run(doc, args, ctx) {
+  run(stored, args, ctx) {
     const where = 'plan.toolpath.get'
     const cache = cacheOf(ctx.services, where)
     if (cache.isErr()) return cache
-    const plan = doc.plans[args.planId]
-    if (plan === undefined || !Object.hasOwn(doc.plans, args.planId))
+    const plan = stored.plans[args.planId]
+    if (plan === undefined || !Object.hasOwn(stored.plans, args.planId))
       return fail('input.malformed', `plan ${args.planId} does not exist`, {
         issues: [
           { path: ['planId'], rule: 'unknownPlan', message: 'no such plan; plan_list lists them' },
@@ -851,6 +856,16 @@ export const toolpathGet = defineQuery({
           },
         ],
         where,
+      })
+    const doc = machinedDoc(stored, args.planId, ctx.services)
+    // RE4: chamfers that are not cut have no toolpath, never the one of before
+    if (isLeftOut(stored, args.planId, args.planOperationId, ctx.services))
+      return Ok({
+        toolpath: null,
+        stale: false,
+        pendingApply: planPendingApply(plan, ctx.apply?.pending() ?? []),
+        overreach: null,
+        rest: null,
       })
     // DF234 LZ4: a laser mark's moves are derived, never stale; null with an error finding
     const laser = loadPlan(doc, args.planId, where).map((p) =>

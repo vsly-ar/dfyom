@@ -824,7 +824,7 @@ export function followEdges(ops: readonly Operation[]): Operation[] {
   return ops.map((op) => {
     if (op.kind !== 'chamfer') return op
     const edge = byId.get(op.edgeOf)
-    if (edge === undefined || edge.on === op.on || op.on === bottomEdgeFace(edge)) return op
+    if (edge === undefined || edge.on === op.on || op.on === bottomEdgeFace(edge, ops)) return op
     // DF155: a one-sided chamfer of a top-face Line may stand on a top facing's floor
     const floor = ops.find((o) => `${o.id}.floor` === op.on)
     if (

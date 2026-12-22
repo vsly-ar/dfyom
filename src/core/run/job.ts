@@ -23,7 +23,8 @@ import {
   type SetupDTO,
 } from '../plan/plan.dto'
 import { setupAlignment } from '../plan/alignment'
-import { findPlanDTO, loadPlanDTO, snapshotById, type LoadedPlan } from '../plan/plan'
+import { machinedDoc } from '../plan/left-out'
+import { findPlanDTO, loadPlan, loadPlanDTO, snapshotById, type LoadedPlan } from '../plan/plan'
 import { setupZeroCorner } from '../toolpath/wcs'
 import { machineKeyOf } from './machine-key'
 import { simulationLayoutOf, tiltedLayoutOf } from './sim/plan-setup'
@@ -54,8 +55,7 @@ import {
 } from '../post/plan-export'
 import { NOTHING_PROVEN } from '../plan/earlier-cuts'
 import { continuesAt, earlierCuts, stoppedAt, type ProvenCuts } from './earlier-cuts'
-import { cutKeys } from '../plan/cut-keys'
-import type { Region2dPort } from '../geometry/2d/port'
+import { allCutKeys } from '../plan/cut-keys'
 import { surfaceMapZero } from './surface-probe'
 import { cutTest } from '../plan/cut'
 import { aidName, planOpLabel, UNKNOWN_OPERATION } from '../plan/labels'
@@ -402,7 +402,7 @@ async function resumeAt(
   if (at.programHash !== undefined && at.programHash !== hash) {
     const message =
       o.kind === 'plan'
-        ? 'the plan or the app’s Advanced user setting changed since the run: resume from an operation instead'
+        ? 'the plan, the app or its Advanced user setting changed since the run: resume from an operation instead'
         : 'the file changed since the run'
     return fail('input.malformed', message, {
       where,
@@ -1231,19 +1231,26 @@ async function runJobSteps(
  * nothing on a new piece.
  */
 function startCuts(
-  doc: ProjectDoc,
+  stored: ProjectDoc,
   planId: string,
   setupId: string,
   m: MachineService,
-  port: Region2dPort | undefined,
+  services: Services,
   piece: Piece | undefined,
 ): ProvenCuts & { keys: Readonly<Record<string, string>> } {
+  // RE4: a chamfer that is not cut is nothing to count on
+  const doc = machinedDoc(stored, planId, services)
   const plan = doc.plans[planId]
   if (plan === undefined) return { ...NOTHING_PROVEN, stands: [], keys: {} }
-  const keys = cutKeys(doc, planId, port)
+  // by the plan as stored: a chamfer left out since the run changes no other operation's cut
+  const { keys: all, older } = allCutKeys(stored, planId, services.region2d)
+  const has = new Set(
+    loadPlan(doc, planId, 'startCuts').mapOr<string[]>([], (p) => p.operations.map((o) => o.id)),
+  )
+  const keys = new Map([...all].filter(([id]) => has.has(id)))
   const record = piece === 'new' ? undefined : m.status().operationRecord
   return {
-    ...earlierCuts(plan, setupId, record, m.target === 'serial', keys),
+    ...earlierCuts(plan, setupId, record, m.target === 'serial', keys, older),
     ...(piece === 'cut' ? { all: true as const } : {}),
     keys: Object.fromEntries(keys),
   }
@@ -1260,6 +1267,39 @@ function saidCut(
   })
   const named = new Set(said.map((s) => s.operationId))
   return [...cuts.stands.filter((s) => !named.has(s.operationId)), ...said]
+}
+
+/**
+ * RE7: chamfers that a version before 0.6.70 finished in the last run at other places than their
+ * edges have now: they count as not cut, and nobody should cut them again without knowing. Not
+ * those the operator says are cut (DF1186): `before`, what the plan cuts before the start.
+ * Doc: docs/modes/run-operations.md#a-chamfer-cut-by-an-earlier-version
+ */
+const elsewhereFindings = (
+  plan: PlanDTO,
+  { elsewhere, all }: ProvenCuts,
+  before: () => ReturnType<PlanExport['cutBeforeStart']>,
+): PlanWarning[] => {
+  if (elsewhere === undefined || elsewhere.length === 0) return []
+  const said = new Set(
+    all !== true
+      ? []
+      : before().flatMap((b) => (b.ids.includes(b.operationId) ? [b.operationId] : [])),
+  )
+  return plan.setups
+    .flatMap((s) => s.operations)
+    .filter((o) => elsewhere.includes(o.id) && !said.has(o.id))
+    .map((o) => ({
+      code: 'plan.edgeBreak',
+      severity: 'warning',
+      message:
+        `${planOpLabel(plan.design.part, o)} was cut in the last run by an earlier version of the ` +
+        'app, at another height or place than its edge has now: it counts as not cut; mark it as ' +
+        'already cut to keep it as it is',
+      planOperationId: o.id,
+      rule: 'cutBefore',
+      params: { operation: o.designOperationIds[0] ?? '' },
+    }))
 }
 
 /**
@@ -1408,7 +1448,7 @@ async function checkAndStart(
   // DF691: what the program may count on as cut, as run.job.check read it
   const { piece, fromLine } = run.at
   const { toolInSpindle } = m.status()
-  const cuts = startCuts(doc, planId, setupId, m, ctx.services.region2d, piece)
+  const cuts = startCuts(doc, planId, setupId, m, ctx.services, piece)
   const programOf = lineProgram(doc, planId, setupId, m, run.at)
   const exported = await programOf(ctx.services, {
     setupId,
@@ -1531,7 +1571,10 @@ async function checkAndStart(
       where,
       data: { planId, workZero: [...status.workZero], findings: soft },
     })
-  const warnings: PlanWarning[] = e.warnings.filter((w) => !blocksRun(w))
+  const warnings: PlanWarning[] = [
+    ...e.warnings.filter((w) => !blocksRun(w)),
+    ...(plan === undefined ? [] : elsewhereFindings(plan, cuts, () => e.cutBeforeStart(fromLine))),
+  ]
   // a pause before the stream parks the job here, before anything moves (DF82)
   await pause.beforeStart()
   if (ctx.signal.aborted) {
@@ -1826,7 +1869,7 @@ export const runJobCheck = defineCommand({
     const follow = followMap(args.surfaceMap, setup.id, workZero)
     if (follow.isErr()) return Err(follow.unwrapErr().withContext(where, { planId }))
     const { piece } = args
-    const cuts = startCuts(doc, planId, setup.id, m, ctx.services.region2d, piece)
+    const cuts = startCuts(doc, planId, setup.id, m, ctx.services, piece)
     const { toolInSpindle } = m.status()
     // DF713: the travel the start checks against
     const box = connectedTravelBox(ctx.services)
@@ -1856,7 +1899,10 @@ export const runJobCheck = defineCommand({
         ? { waitsForTool: { n: first.n, name: first.name } }
         : {}
     const surface = e.surface === undefined ? {} : { surface: { ...e.surface } }
-    const others = e.warnings.filter((w) => w.severity === 'warning' && !blocksRun(w))
+    const others = [
+      ...e.warnings.filter((w) => w.severity === 'warning' && !blocksRun(w)),
+      ...elsewhereFindings(plan, cuts, () => e.cutBeforeStart(args.fromLine)),
+    ]
     const warned = others.length === 0 ? {} : { warnings: others }
     const operationStarts = e.operationLines.map((o) => o.fromLine)
     const heads = headChangesOf(m, e.lines, args.airPass !== undefined, where)

@@ -87,6 +87,8 @@ A target names the edge semantically (operation id + loop index), the way surfac
 | Target moved after the edge break in design order                                                               | Refused as today (`plan.order` / reference rule): the edge break must follow its targets. `design.feature.move` on the edge break is refused before a target                                                                                                             |
 | The same edge targeted twice (two edge breaks, or an edge break and a hole's own chamfer)                       | Refused at add/update (rule `edgeFinished`, names the other); one break per edge. Two different edges whose bevels meet keep `dfm.chamferMeets` (DF183)                                                                                                                  |
 
+Since RE3 targets resolve to the part's real edges: an edge that is gone or cut away later is found on the solid ([geometry.md](../architecture/geometry.md#which-edges-an-edge-break-takes)), and a target can keep one run (`at`).
+
 ### Stock edges
 
 The common case: a pre-sized blank (a board cut to size, a bar end) whose own outer edges are chamfered or rounded, with no outline profile. Asked by the user on the proposal (2026-12-11).

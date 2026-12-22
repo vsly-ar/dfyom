@@ -16,6 +16,7 @@ import { setupXY, stockSizeOf } from '../plan/aids'
 import { setupAlignment } from '../plan/alignment'
 import { cutTest } from '../plan/cut'
 import { toolStickout } from '../plan/stickout'
+import { machinedDoc } from '../plan/left-out'
 import { loadPlan, type LoadedPlan } from '../plan/plan'
 import { PlanIdSchema, PlanRecordIdSchema, type SetupDTO } from '../plan/plan.dto'
 import { toolEnvelope } from '../plan/workholding/envelope'
@@ -74,7 +75,7 @@ export function checkScratchOutline(
   args: Args,
   services: Services,
 ): AppResult<z.output<typeof Result>> {
-  const loaded = loadPlan(doc, args.planId, WHERE)
+  const loaded = loadPlan(machinedDoc(doc, args.planId, services), args.planId, WHERE)
   if (loaded.isErr()) return Err(loaded.unwrapErr())
   const plan = loaded.unwrap()
   const setup =

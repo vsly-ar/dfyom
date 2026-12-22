@@ -8,6 +8,7 @@ import type { PartDTO } from '../../../../core/design/part.dto'
 import type { PlanWarning } from '../../../../core/plan/checks'
 import type { PlanDTO } from '../../../../core/plan/plan.dto'
 import { WarningList } from '../../ui'
+import { findingText } from '../../messages/plan'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
 import { findingFix, fixForAll, groupFix, presetCapTarget } from './finding-fixes'
 import type { PlanOperationView } from './model'
@@ -439,6 +440,42 @@ describe('plan findings of one cause (DF300)', () => {
     ).toEqual([
       { planOperationId: 'op1', overrides: { spindleSpeed: '12000 rpm' }, passType: 'rough' },
     ])
+  })
+
+  it('DF1169: Add slope finish on a chamfer beside a slope left in steps, one line', () => {
+    const steps = (more: object): PlanWarning => ({
+      code: 'plan.check',
+      severity: 'error',
+      rule: 'cutIntoMaterial',
+      planOperationId: 'op2',
+      message: 'the tool cuts under material',
+      params: {
+        setupId: 's1',
+        x: 1,
+        y: 2,
+        z: -5,
+        material: -2,
+        role: 'cut',
+        stepsOf: 'op1',
+        ...more,
+      },
+    })
+    const fits = steps({ stepsTool: 'Ball 6' })
+    expect(findingFix(fits, [], 'mm')).toEqual({
+      label: 'Add slope finish',
+      kind: 'slope',
+      tip: 'Ball 6',
+      edits: [{ planOperationId: 'op1', passes: [{ type: 'slope' }] }],
+    })
+    expect(findingText(fits, 'mm')).toBe(
+      'The slope beside this edge still stands in steps: finish it first.',
+    )
+    // no tool in the library: what to get, no button
+    const none = steps({ stepsWidest: 8.1 })
+    expect(findingFix(none, [], 'mm')).toBeUndefined()
+    expect(findingText(none, 'mm')).toBe(
+      'The slope beside this edge still stands in steps: add a ball end mill up to 8.10 mm to the library, then a slope finish.',
+    )
   })
 
   it('DF891: Add margin on a slope finish’s Cut under uncut material, its tip, one edit', async () => {

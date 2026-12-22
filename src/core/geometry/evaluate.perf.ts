@@ -6,6 +6,8 @@ import { expect, it } from 'vitest'
 import { evaluatePart } from './evaluate'
 import { loadManifold } from './manifold'
 import type { OperationGeometry, PartGeometryInput } from './model'
+import { OperationCache } from './operation-cache'
+import { nodeRegion2d } from './2d/testing/node-wasm'
 import { nodeManifoldSource } from './testing/node-wasm'
 import { pocketGrid } from './testing/stress-part'
 import { testPart } from './testing/test-part'
@@ -242,4 +244,137 @@ it('measures the construction-surface check on 100 clones that consume their flo
   )
   expect(withChecks.construction).toBe(n)
   expect(kernel.liveObjects()).toBe(0)
+})
+
+/**
+ * DF1122 RE2 (docs/architecture/geometry.md#edges-before-an-edge-break): the stop before one group
+ * of edge breaks, against the same part evaluated without it.
+ */
+it('stops before a group of edge breaks within 1.5 times the evaluation', async () => {
+  const kernel = (await loadManifold(nodeManifoldSource())).unwrap()
+  const region2d = nodeRegion2d()
+  // the last operation bevels pocket1's rim; `n` makes each run's bevel or first pocket a new one
+  const part = (base: PartGeometryInput, n: number, edited: 'bevel' | 'pocket') => {
+    const operations = base.operations.map((o) =>
+      o.kind === 'pocket' && o.id === 'pocket1' && edited === 'pocket'
+        ? { ...o, depth: o.depth + n / 1000 }
+        : o,
+    )
+    const pocket = operations.find((o) => o.kind === 'pocket')!
+    const bevel: OperationGeometry = {
+      kind: 'chamfer',
+      id: 'chamfer1',
+      onZ: pocket.onZ,
+      edgeOf: pocket.id,
+      edge: { shape: pocket.shape, side: 'inside', depth: pocket.depth },
+      width: edited === 'bevel' ? 1 + n / 1000 : 1,
+      angle: 90,
+    }
+    return { ...base, operations: [...operations, bevel] }
+  }
+  const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)]!
+  const over: string[] = []
+  for (const [name, base, rounds] of [
+    ['test part', testPart(), 60],
+    ['30 pockets and 120 drills', pocketGrid(), 25],
+  ] as const)
+    for (const [mode, edited, cached] of [
+      ['fresh', 'bevel', false],
+      ['bevel edited, cached', 'bevel', true],
+      ['pocket edited, cached', 'pocket', true],
+    ] as const) {
+      // each its own cache and kept solids' ids, so neither profits from the other
+      const caches = [new OperationCache(), new OperationCache()] as const
+      const times: [number[], number[]] = [[], []]
+      if (cached) kernel.keepSolids(300_000)
+      for (let n = 0; n < rounds; n++)
+        for (const which of n % 2 === 0 ? ([0, 1] as const) : ([1, 0] as const)) {
+          // the two differ in the edited size, else the second would find the first's solids
+          const plain = part(base, 2 * n + which, edited)
+          const input =
+            which === 0 ? plain : { ...plain, edgeBreaks: [[{ operation: 'chamfer1' }]] }
+          const t = performance.now()
+          const e = kernel
+            .withSolids((s) =>
+              evaluatePart(input, s, undefined, region2d, cached ? caches[which] : undefined),
+            )
+            .unwrap()
+          if (n >= 5) times[which].push(performance.now() - t)
+          if (which === 1) expect(e.edges[0]!.runs!.length).toBeGreaterThan(0)
+        }
+      if (cached) kernel.keepSolids(0)
+      const [without, withStop] = [median(times[0]), median(times[1])]
+      const ratio = withStop / without
+      console.log(
+        `${name}, ${mode}: ${without.toFixed(1)} ms without the stop, ` +
+          `${withStop.toFixed(1)} ms with it, ${ratio.toFixed(2)} times (budget 1.5); ` +
+          `fastest ${Math.min(...times[0]).toFixed(1)} and ${Math.min(...times[1]).toFixed(1)} ms`,
+      )
+      if (ratio > 1.5) over.push(`${name}, ${mode}: ${ratio.toFixed(2)}`)
+    }
+  expect(over).toEqual([])
+  expect(kernel.liveObjects()).toBe(0)
+})
+
+it('several groups of edge breaks: those that no cut between them touches share a stop', async () => {
+  const kernel = (await loadManifold(nodeManifoldSource())).unwrap()
+  const region2d = nodeRegion2d()
+  const base = pocketGrid()
+  const middle = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)]!
+  // a bevel right after each of the first four pockets, the rest of the part after them
+  const part = (n: number, touched: boolean) => {
+    const groups: { operation: string }[][] = []
+    const operations = base.operations.flatMap((o): OperationGeometry[] => {
+      if (o.kind !== 'pocket' || groups.length === 4) return [o]
+      const id = `chamfer${groups.length + 1}`
+      groups.push([{ operation: id }])
+      const bevel: OperationGeometry = {
+        kind: 'chamfer',
+        id,
+        onZ: o.onZ,
+        edgeOf: o.id,
+        edge: { shape: o.shape, side: 'inside', depth: o.depth },
+        width: 1 + n / 1000,
+        angle: 90,
+      }
+      // a shallow pocket at one place of its rim, so that no group can wait for the next
+      const [u, v] = o.shape.center
+      const reach = o.shape.contour.kind === 'rectangle' ? o.shape.contour.length / 2 : 5
+      const over: OperationGeometry = {
+        kind: 'pocket',
+        id: `notch${id}`,
+        onZ: o.onZ,
+        shape: {
+          center: [u + reach, v],
+          contour: { kind: 'rectangle', length: 1, width: 1, cornerRadius: 0 },
+        },
+        depth: 0.5,
+        floorRadius: 0,
+      }
+      return touched ? [o, bevel, over] : [o, bevel]
+    })
+    return { ...base, operations, edgeBreaks: groups }
+  }
+  const ratios: Record<string, number> = {}
+  for (const touched of [false, true]) {
+    const times: [number[], number[]] = [[], []]
+    for (let n = 0; n < 15; n++)
+      for (const which of n % 2 === 0 ? ([0, 1] as const) : ([1, 0] as const)) {
+        const { edgeBreaks, ...plain } = part(2 * n + which, touched)
+        const input = which === 0 ? plain : { ...plain, edgeBreaks }
+        const t = performance.now()
+        const e = kernel.withSolids((s) => evaluatePart(input, s, undefined, region2d)).unwrap()
+        if (n >= 3) times[which].push(performance.now() - t)
+        if (which === 1) expect(e.edges.length).toBe(touched ? 4 : 1)
+      }
+    const [without, withStops] = [middle(times[0]), middle(times[1])]
+    ratios[touched ? 'touched' : 'apart'] = withStops / without
+    console.log(
+      `four groups ${touched ? 'with a cut on each edge after it' : 'apart'}: ` +
+        `${without.toFixed(1)} ms without stops, ${withStops.toFixed(1)} ms with them, ` +
+        `${(withStops / without).toFixed(2)} times (budget 1.5)`,
+    )
+  }
+  expect(ratios['apart']).toBeLessThan(1.5)
+  expect(ratios['touched']).toBeLessThan(1.5)
 })

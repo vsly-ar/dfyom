@@ -19,6 +19,7 @@ import {
 import { useReplica } from '../../shell/ShellContext'
 import { allows, loadedPlanOf } from '../plan/model'
 import { activeJob } from './machine-state'
+import { useRunPlan } from './run-plan'
 import { runSetup } from './plan-info'
 import { useRun } from './run-store'
 
@@ -44,7 +45,9 @@ export function useStockCorner(): RunStockCorner | undefined {
   const chosenSetup = useRun((s) => s.setupId)
   const file = useRun((s) => s.file)
   const doc = replica.status === 'open' ? replica.doc : undefined
-  const plan = file === undefined && planId !== undefined ? doc?.plans[planId] : undefined
+  const plan = useRunPlan(
+    file === undefined && planId !== undefined ? doc?.plans[planId] : undefined,
+  )
   const job = activeJob(status)
   const setupId =
     job?.plan !== undefined && job.plan.planId === planId ? job.plan.setupId : chosenSetup

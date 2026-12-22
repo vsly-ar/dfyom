@@ -98,6 +98,27 @@ describe('earlierCuts (DF691)', () => {
     expect(proven('s1', { ...r, real: true }, true)).toEqual(['a'])
   })
 
+  // docs/modes/run-operations.md#a-chamfer-cut-by-an-earlier-version
+  it('the key a chamfer had before 0.6.70 proves it when the bevel is the same (RE7)', () => {
+    const now = new Map([...keys, ['a', 'new-a'], ['b', 'new-b']])
+    const older = new Map([
+      ['a', { key: 'k-a', same: true }],
+      ['b', { key: 'k-b', same: false }],
+    ])
+    const r = record('s1', [entry(0, 'a', 'done'), entry(1, 'b', 'done'), entry(2, 'c', 'stopped')])
+    const got = earlierCuts(plan(), 's1', r, false, now, older)
+    expect([...got.proven]).toEqual(['a'])
+    expect(got.elsewhere).toEqual(['b'])
+    // carried on under the key it has now
+    expect(got.stands).toEqual([{ operationId: 'a', cutKey: 'new-a', ids: ['a'] }])
+    // without them neither is known; not finished or edited since, nothing is said
+    expect(earlierCuts(plan(), 's1', r, false, now)).toEqual({ proven: new Set(), stands: [] })
+    const open = record('s1', [entry(0, 'a', 'stopped'), entry(1, 'b', 'stopped')])
+    const edited = new Map([['b', { key: 'other', same: false }]])
+    expect(earlierCuts(plan(), 's1', open, false, now, older).elsewhere).toBeUndefined()
+    expect(earlierCuts(plan(), 's1', r, false, now, edited).elsewhere).toBeUndefined()
+  })
+
   it('a setup cut in full proves itself for the next setup, not for another start of itself', () => {
     const r = record('s1', [entry(0, 'a', 'done'), entry(1, 'b', 'done'), entry(2, 'c', 'done')])
     expect(proven('s1', r)).toEqual([])

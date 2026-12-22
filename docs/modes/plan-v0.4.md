@@ -75,15 +75,15 @@ Status: implemented (2026-11-28; hardening [DF142](../plans/hardening.md#2-dogfo
 
 Added to the [plan check table](plan-v0.1.md#tool-assignment-and-checks):
 
-| Check                      | Code (proposed)                         | Rule                                                                                                                                                                                                       |
-| -------------------------- | --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Angle                      | `plan.check` `angle`                    | Tool angle = chamfer angle within 0.5°                                                                                                                                                                     |
-| Tip                        | `plan.check` `tip`                      | `tipDiameter` < edge diameter (else the tip would cut the edge itself)                                                                                                                                     |
-| Recess wall (DF429)        | `plan.check` `recess`                   | The tool clears the walls around the chamfer (DF679) ([hole-slots-and-round-corners.md](hole-slots-and-round-corners.md#keeping-the-cone-off-the-recess-wall-df429))                                       |
-| Sloped face (DF1129)       | `plan.check` `slope`, `slopeOvercut`    | A V-bit on a sloped face cuts below the designed part: more than 0.1 mm is a warning, more than half the bevel's width or 0.5 mm an error ([edge-chamfers.md](edge-chamfers.md#a-bevel-on-a-slope-df1129)) |
-| Through hole (DF678)       | `plan.check` `through`, `plungeThrough` | The tip stays in the board ([§ Depth limit](#depth-limit-in-a-through-hole-df678))                                                                                                                         |
-| Reach                      | as today                                | `stickout` (else `fluteLength`) ≥ the chamfer's depth from the setup's outer face                                                                                                                          |
-| Wrong type for other kinds | as today                                | A `chamferMill` never fits a pocket, profile, facing or drilling                                                                                                                                           |
+| Check                      | Code (proposed)                         | Rule                                                                                                                                                                 |
+| -------------------------- | --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Angle                      | `plan.check` `angle`                    | Tool angle = chamfer angle within 0.5°                                                                                                                               |
+| Tip                        | `plan.check` `tip`                      | `tipDiameter` < edge diameter (else the tip would cut the edge itself)                                                                                               |
+| Recess wall (DF429)        | `plan.check` `recess`                   | The tool clears the walls around the chamfer (DF679) ([hole-slots-and-round-corners.md](hole-slots-and-round-corners.md#keeping-the-cone-off-the-recess-wall-df429)) |
+| Offcut (RE8)               | `plan.chamferOffcut`                    | The V-bit goes 0.5 mm or more into the offcut beside the edge ([edge-chamfers.md](edge-chamfers.md#offcuts-beside-the-edge))                                         |
+| Through hole (DF678)       | `plan.check` `through`, `plungeThrough` | The tip stays in the board ([§ Depth limit](#depth-limit-in-a-through-hole-df678))                                                                                   |
+| Reach                      | as today                                | `stickout` (else `fluteLength`) ≥ the chamfer's depth from the setup's outer face                                                                                    |
+| Wrong type for other kinds | as today                                | A `chamferMill` never fits a pocket, profile, facing or drilling                                                                                                     |
 
 ## Feeds for chamfer mills
 

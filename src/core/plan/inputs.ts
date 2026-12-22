@@ -68,6 +68,8 @@ import { setupZero } from './alignment'
 import type { Vec2 } from '../geometry/model'
 import { coneOf, type ChamferRecesses, type ResolvedStrategy } from './strategy'
 import type { TipRooms } from './tip-room'
+import type { LabelledPart } from '../geometry/part-edges'
+import { edgeRunsOf, loopBevelsOf, partMeshOf, runsKey, type EdgeRuns } from './edge-runs'
 import type { KeepOut } from '../toolpath/keep-out'
 import type { EarlierCuts } from '../toolpath/requests/waste'
 import { setupWorkholding } from './workholding/setup'
@@ -195,6 +197,19 @@ export interface PlanOperationInput {
    * (`planTipRooms`); one not listed has none. Absent = none (no tip offset).
    */
   readonly tipRooms?: TipRooms
+  /**
+   * RE6: a chamfer's or fillet's: the edges each of its design operations breaks, from the
+   * evaluation of the plan's part (`edgeRunsOf`). In its own hash, not the chain. Absent = the part
+   * was not evaluated. Doc: docs/modes/edge-chamfers.md#edges-in-the-plan
+   */
+  readonly edges?: EdgeRuns
+  /**
+   * RE7: with `edges`: the hash without them, as before 0.6.70, and whether the toolpath of that
+   * hash cut the same bevel. Doc: docs/modes/run-operations.md#a-chamfer-cut-by-an-earlier-version
+   */
+  readonly older?: { readonly inputHash: string; readonly same: boolean }
+  /** RE7: with `edges`: the finished part from the same evaluation (its design is in the hash). */
+  readonly partMesh?: LabelledPart
   /**
    * The material earlier cuts of the plan left over the region of a facing, pocket or profile
    * (DF61, `planMaterialBands`): its toolpath skips the passes that lie wholly in air. Absent =
@@ -582,6 +597,9 @@ export function planOperationInputs(
   })
   // SM-13 (DF419): a facing's, pocket's or profile's served key adds what its trim reads from the truth
   const truth = truthKey(plan.dto.design.part)
+  const edgeRuns = edgeRunsOf(doc.plans[planId])
+  const partMesh = partMeshOf(doc.plans[planId])
+  const loopBevels = loopBevelsOf(doc.plans[planId])
   let chain = ''
   let previous: string | undefined
   // SM-10c: per user plane, the deepest whole-plane facing so far in machining order
@@ -643,12 +661,33 @@ export function planOperationInputs(
     // DF709: a chamfer keeps off the walls that cuts not known to be made would have taken
     const chamfers = op.designOperationIds.some((id) => byId.get(id)?.kind === 'chamfer')
     const e = evaluateOperation(chamfers ? before : plan, op, undefined, undefined, undefined, port)
-    const served = (key: string, clamped: boolean) => {
-      const generationHash = absentKey === undefined ? key : hashJson({ key, absent: absentKey })
+    const ownRuns =
+      !chamfers || edgeRuns === undefined
+        ? []
+        : e.ops.flatMap((o) => {
+            const runs = edgeRuns.get(o.id)
+            return runs === undefined ? [] : [[o.id, runs] as const]
+          })
+    const served = (before: string, clamped: boolean) => {
+      const withAbsent = (key: string) =>
+        absentKey === undefined ? key : hashJson({ key, absent: absentKey })
+      const key =
+        ownRuns.length === 0
+          ? before
+          : hashJson({ key: before, edges: ownRuns.map(([id, runs]) => [id, runsKey(runs)]) })
+      const generationHash = withAbsent(key)
       const inputHash = trimmedKind(e.kind) ? hashJson({ generationHash, truth }) : generationHash
       // DF1157: outside the hash: it changes no cut, and no toolpath unless setups are trusted
       const mark = clamped ? CLAMPS_STATED : ''
-      return { generationHash: generationHash + mark, inputHash: inputHash + mark }
+      const older = {
+        inputHash: withAbsent(before),
+        same: e.ops.every((o) => loopBevels?.has(o.id) === true),
+      }
+      return {
+        generationHash: generationHash + mark,
+        inputHash: inputHash + mark,
+        ...(ownRuns.length === 0 ? {} : { older }),
+      }
     }
     // SM-10c: the axis analyses (through depths, material bands) leave a plane's operations out
     const tilted = setup.tilt !== undefined
@@ -673,6 +712,8 @@ export function planOperationInputs(
     // per hole, and per chamfer (a recut chamfer's bevel already cut: DF135 C4 follow-up)
     if (!tilted && (e.kind === 'drilling' || e.kind === 'chamfer'))
       for (const o of e.ops) {
+        // RE7: the mark does not say which edges the run cut: not the loops', cut in full again
+        if (edgeRuns?.has(o.id) === true && loopBevels?.has(o.id) !== true) continue
         const m = planMaterialBands(before, port).get(o.id)
         if (m !== undefined) materials.set(o.id, m)
       }
@@ -777,6 +818,8 @@ export function planOperationInputs(
       ...(tabLifts.size === 0 ? {} : { tabLifts }),
       ...(chamfers && op.aid === undefined ? { recesses: planRecesses(before, port) } : {}),
       ...(chamfers && op.aid === undefined ? { tipRooms: planTipRooms(before, port) } : {}),
+      ...(ownRuns.length === 0 ? {} : { edges: new Map(ownRuns) }),
+      ...(ownRuns.length === 0 || partMesh === undefined ? {} : { partMesh }),
       ...(material === undefined ? {} : { material }),
       ...(materials.size === 0 ? {} : { materials }),
       ...(previousPlanOperationId === undefined ? {} : { previousPlanOperationId }),

@@ -97,6 +97,7 @@ import { RepeatabilityDialog } from './RepeatabilityDialog'
 import { followArg, SurfaceMapDialog, surfaceMapKey } from './SurfaceMapDialog'
 import { surfaceRange } from './SurfaceHeatMap'
 import { bedFollowArg, useBedMap } from './useBedMap'
+import { useRunPlan } from './run-plan'
 import { StartAtSection, usePreflightStart } from './StartAt'
 import { refusalLines, softLimitText } from './soft-limits'
 import { PieceChoice } from './PieceChoice'
@@ -238,7 +239,8 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
   const resumeFrom = useRun((s) => s.resumeFrom)
   const m = runMessages.preflight
   const zero = useZeroAtStockCorner()
-  const plan = planId === undefined ? undefined : doc.plans[planId]
+  const stored = planId === undefined ? undefined : doc.plans[planId]
+  const plan = useRunPlan(stored)
   const info = plan ? planRunInfo(plan, setupId) : undefined
   // DF292: the setup's open Plan findings, read while the dialog is open
   const allFindings = usePlanFindings(plan?.id, open)
@@ -263,14 +265,17 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
   const from = asked ?? points[0]
   // DF85: the plan may have been edited (back to Settled design, fixed, finalized) since the stop
   const changes = useMemo(
-    () => (resume && plan !== undefined ? resumeChanges(status.lastRun, plan, setupId) : undefined),
-    [resume, plan, status.lastRun, setupId],
+    () =>
+      resume && plan !== undefined && stored !== undefined
+        ? resumeChanges(status.lastRun, stored, setupId, plan)
+        : undefined,
+    [resume, plan, stored, status.lastRun, setupId],
   )
   // DF248: where the resume starts in the program exported now, and how it was found
   const startProgram = useRun((s) => s.startProgram)
   const mapping = resume
     ? resumeMapping(from, startProgram?.points, {
-        changed: changes?.changed === true,
+        changed: changes?.changed === true || changes?.notCut !== undefined,
         stopGone: changes?.removed === true && asked === undefined,
       })
     : undefined
@@ -497,12 +502,22 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
               label={from?.label}
             />
           )}
-          {changes !== undefined && (changes.changed || changes.removed || changes.reordered) ? (
+          {changes !== undefined &&
+          (changes.changed ||
+            changes.removed ||
+            changes.reordered ||
+            changes.notCut !== undefined) ? (
             <div className={styles['notice']} data-tone="warning" role="note">
               <Icon name="warning" />
               <div>
                 {changes.changed ? <p className={styles['why']}>{m.planChanged}</p> : null}
-                {changes.removed ? <p className={styles['why']}>{m.stoppedRemoved}</p> : null}
+                {changes.stoppedNotCut !== undefined ? (
+                  <p className={styles['why']}>{m.stoppedNotCut(changes.stoppedNotCut)}</p>
+                ) : changes.removed ? (
+                  <p className={styles['why']}>{m.stoppedRemoved}</p>
+                ) : changes.notCut !== undefined ? (
+                  <p className={styles['why']}>{m.notCutNow(changes.notCut)}</p>
+                ) : null}
                 {changes.reordered && !changes.removed ? (
                   <p className={styles['why']}>{m.reordered}</p>
                 ) : null}

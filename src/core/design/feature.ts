@@ -301,6 +301,10 @@ export function featureKind(kind: string): Option<FeatureKindSpec> {
 
 export const ownedOperationId = (featureId: string, role: string): string => `${featureId}_${role}`
 
+/** Ids of Clones features and of edge breaks (their operations' owners). */
+export const CLONES_ID = /^clones[1-9]\d*$/
+export const EDGE_BREAK_ID = /^edgeBreak[1-9]\d*$/
+
 /** The cut a role makes (`3_pocket2` → `pocket2`, `drill` → `drill`). */
 export function stepOf(role: string): string {
   const m = /^[1-9]\d*_(.+)$/.exec(role)

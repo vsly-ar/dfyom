@@ -10,6 +10,7 @@ import type { Direction } from './face'
 import type { Path, Region } from './2d/model'
 import type { ChamferWall } from './wall-chamfer'
 import type { EdgeTop } from './edge-top'
+import type { EdgeBreakResult } from './edge-break-bevels'
 import type { ChamferRecess } from './chamfer-recess'
 import type { ReliefGeometry } from './relief'
 
@@ -838,6 +839,25 @@ export interface SurfaceReference {
   readonly surface: SurfaceId
 }
 
+/** The one run a target picked: on this face, between these two end surfaces (either way round). */
+export interface EdgeRunAt {
+  readonly face: SurfaceId
+  readonly ends?: readonly [SurfaceId, SurfaceId]
+}
+
+/**
+ * RE3: an edge break's chamfer or fillet and what narrows its edges besides its loops and sides.
+ * Kept beside the operation, so its toolpath's input stays as it was.
+ * Doc: docs/plans/proposal-real-edges.md#storing-an-edge
+ */
+export interface EdgeBreakEdge {
+  /** The chamfer operation. */
+  readonly operation: string
+  /** On: only the runs that lie on this surface. */
+  readonly level?: SurfaceId
+  readonly at?: EdgeRunAt
+}
+
 /** Stock size plus operations, all in canonical float64 mm. */
 export interface PartGeometryInput {
   readonly stock: StockGeometry
@@ -858,6 +878,18 @@ export interface PartGeometryInput {
    * Grouping changes only the work, never the solid.
    */
   readonly cloneGroups?: readonly (readonly string[])[]
+  /**
+   * Edge breaks (chamfers and fillets on the part's edges) that share one state of the part: every
+   * other operation before the group's last one (`toGeometryInput`). `evaluatePart` stops there and
+   * reads the part's edges (docs/architecture/geometry.md#edges-before-an-edge-break); absent =
+   * none. Like `cloneGroups` it changes only the work, never the solid.
+   */
+  readonly edgeBreaks?: readonly (readonly EdgeBreakEdge[])[]
+  /**
+   * The part at a step only: where the whole part has its edge breaks that are not made from their
+   * loops (`PartEvaluation.breaks`); absent = all from their loops.
+   */
+  readonly bevels?: readonly EdgeBreakResult[]
 }
 
 /**
@@ -935,6 +967,9 @@ export const DFM_WARNING_CODES = [
   'dfm.edgeBreakEmpty',
   'dfm.edgeBreakTarget',
   'dfm.edgeBreakStale',
+  // RE3: a later operation takes its edge: docs/plans/proposal-real-edges.md#storing-an-edge
+  'dfm.edgeBreakCutAway',
+  'dfm.edgeBreakNotCut',
   // DF185: a layer joint's inner glue flat (layer-joints.md § DFM)
   'dfm.jointWallThin',
   // E4b: docs/modes/edge-chamfers.md#implementation-e4b

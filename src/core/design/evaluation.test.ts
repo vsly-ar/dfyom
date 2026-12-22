@@ -103,6 +103,8 @@ const evaluation = (warnings: DfmWarning[] = []): PartEvaluation => ({
   volume: 1,
   pieces: 1,
   construction: [],
+  edges: [],
+  breaks: [],
   warnings,
   stats: { ms: 1, triangles: 1 },
 })

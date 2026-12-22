@@ -94,9 +94,11 @@ const CASES: {
   readonly fits: readonly string[]
   readonly build: Build
   readonly walls: readonly WallPoints[]
+  /** The walls are of the offcut: the cutting edge may enter them. */
+  readonly waste?: boolean
 }[] = [
   {
-    name: "a pocket's rim across a step: no tool follows it",
+    name: "a pocket's rim across a step: both levels are cut",
     refused: ['4', '16'],
     fits: [],
     build: async (run, p) => {
@@ -145,6 +147,7 @@ const CASES: {
       await breakEdges(run, p, [{ edgeOf: 'profile1', sides: [0] }])
     },
     walls: across(30),
+    waste: true,
   },
   {
     name: "a run-out across the pocket's own opposite rim",
@@ -170,9 +173,18 @@ const CASES: {
 ]
 
 describe('the walls at heights, grooves and open ends (DF709)', () => {
-  it.each(CASES)('$name', async ({ op = EDGE, refused, fits, build, walls }) => {
+  it.each(CASES)('$name', async ({ op = EDGE, refused, fits, build, walls, waste }) => {
     for (const d of refused) {
       const no = await cut(op, vbit(d), build)
+      // RE7: along an edge the stretch beside the wall stays sharp, the rest is cut
+      if (op === EDGE) {
+        expect(no.errors, `Ø${d}`).toEqual([])
+        const into = intoWalls(no.toolpath!, no.mill, walls)
+        // of an 80 mm rim across the step, a little beside it
+        expect(no.sharp, `Ø${d}`).toBeLessThan(12)
+        if (!waste) expect(into, `Ø${d}`).toBeLessThanOrEqual(0.02)
+        continue
+      }
       expect(no.errors, `Ø${d}`).toContain('recess')
       expect(no.toolpath, `Ø${d}`).toBeUndefined()
     }
@@ -263,7 +275,7 @@ describe('the walls at heights, grooves and open ends (DF709)', () => {
         await breakEdges(run, p, [{ edgeOf: 'pocket1' }], '0.5')
       },
     ],
-  ])('ordinary work is still accepted: %s', async (_name, op, build) => {
+  ])('ordinary work is still accepted: %s', async (name, op, build) => {
     for (const d of ['4', '12']) {
       const r = await cut(op, vbit(d), build)
       expect(r.errors, `Ø${d}`).toEqual([])

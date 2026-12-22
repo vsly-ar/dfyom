@@ -11,7 +11,7 @@ import type { FeedRole, Move, RapidRole, Toolpath, Vec3 } from '../../../../core
 import { NO_CLASS_STATS } from '../../../../core/toolpath/stats'
 import { endMill } from '../../../../core/toolpath/testing/fixtures'
 import { segmentGroup, toolpathLines } from '../../viewport/toolpath-lines'
-import type { ToolpathEntry } from './model'
+import { setupOverreach, toolpathState, type ToolpathEntry } from './model'
 import {
   decoratedFloors,
   sceneToolpaths,
@@ -52,6 +52,16 @@ describe('sceneToolpaths (PW1)', () => {
     expect(out.outdated).toEqual([false, true])
     // PW5: each drawn toolpath's operation (focus and click-to-select)
     expect(out.ids).toEqual(['a', 'c'])
+  })
+
+  it('a chamfer the plan does not cut (RE4) has no toolpath and is not waited for', () => {
+    expect(toolpathState(entry(null), undefined)).toBe('notCut')
+    expect(toolpathState(entry(null, true), undefined)).toBe('none')
+    expect(toolpathState(undefined, undefined)).toBe('none')
+    const e = { ...entry(path(1)), overreach: { walls: 0, floor: 0 } } as unknown as ToolpathEntry
+    const s = { ...setup, operations: setup.operations.slice(0, 2) }
+    expect(setupOverreach(s, { a: e, b: entry(null) })).toBeDefined()
+    expect(setupOverreach(s, { a: e, b: entry(null, true) })).toBeUndefined()
   })
 
   it('flags every toolpath outdated while the plan waits for Apply', () => {
