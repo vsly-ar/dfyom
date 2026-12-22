@@ -36,7 +36,13 @@ import { setupFrameOf } from './setup-frame'
 import { setupDirection } from './setups'
 import { stockInFrame } from '../stock/frames'
 import type { LoadedPlan } from './plan'
-import type { PlacementDTO, PlanDTO, PlanOperationDTO, SetupDTO } from './plan.dto'
+import {
+  zRefHolders,
+  type PlacementDTO,
+  type PlanDTO,
+  type PlanOperationDTO,
+  type SetupDTO,
+} from './plan.dto'
 import { TILING, type TileAxis, type TileDTO } from './tiling.dto'
 import { shiftedBedHole } from './workholding/bed-bolts'
 
@@ -325,9 +331,9 @@ export function tileSetup(
     before === undefined ? undefined : zeroIntoReach(setupZero(plan, before, port), tile)
   if (moved !== undefined) {
     leader.zero = { at: moved.at }
-    for (const op of leader.operations)
-      if (op.zRef?.at !== undefined)
-        op.zRef.at = [r3(op.zRef.at[0] - moved.by[0]), r3(op.zRef.at[1] - moved.by[1])]
+    for (const { zRef } of zRefHolders(leader))
+      if (zRef?.at !== undefined)
+        zRef.at = [r3(zRef.at[0] - moved.by[0]), r3(zRef.at[1] - moved.by[1])]
   }
   const work = leader.operations.filter((p) => !isAid(p))
   const tiles: SetupDTO[] = [leader]

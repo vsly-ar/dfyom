@@ -25,6 +25,7 @@ import { fieldMessages } from '../fieldMessages'
 import { Slot } from '../field-slot'
 import type { PlanOperationView } from '../model'
 import { usePlanData } from '../plan-store'
+import { PassZRef } from '../PassZRef'
 import { StickoutField } from '../StickoutField'
 import { StrategyGroup } from '../StrategyGroup'
 import { useLibraryItems } from '../usePlan'
@@ -165,6 +166,14 @@ export function RoughPass({
           />
         </Slot>
       )}
+      <PassZRef
+        plan={plan}
+        target={target}
+        type="rough"
+        units={units}
+        readOnly={readOnly}
+        findings={findings}
+      />
       {own.includes('stockRadial') ? stock('stockRadial', w.stockRadial) : null}
       {own.includes('stockAxial')
         ? stock('stockAxial', view.kind === 'chamfer' ? w.stockBevel : w.stockAxial)

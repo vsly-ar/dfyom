@@ -5,12 +5,12 @@
 // Doc: docs/modes/z-reference.md#implementation-notes-df69
 import { useEffect, useMemo, useState } from 'react'
 import type { PlanDTO, SetupDTO } from '../../../../core/plan/plan.dto'
-import { ownerPlanOperation } from '../../../../core/plan/passes/roughing'
+import { machiningDTO } from '../../../../core/plan/passes/roughing'
 import type { UnitSystem } from '../../../../core/project/document'
 import { lengthSource } from '../../messages/dfm'
 import { planMessages } from '../../messages/plan'
 import type { ZRefOverlay } from '../../viewport'
-import { allPlanOperations, allows } from './model'
+import { allows } from './model'
 import type { PlanData } from './plan-store'
 import { samePoint, type PlanCall, type ScenePoint } from './useScenePlan'
 import { shownZRefRun, snapSpot } from './z-spot'
@@ -60,7 +60,10 @@ export function useZRefOverlay({
     if (plan === undefined || zRun === undefined || z == null || outline == null) return undefined
     const run = zRun.planOperationId
     const at = held !== null && held.run === run ? held.at : z.at
-    const stored = allPlanOperations(plan).find((o) => o.id === run)?.zRef
+    // DF1131: the plan as machined: the run may start with a pass's own tool
+    const stored = machiningDTO(plan)
+      .setups.flatMap((s) => s.operations)
+      .find((o) => o.id === run)?.zRef
     const commit = async (to: ScenePoint) => {
       setHeld({ run, at: to, dragging: false })
       const r = await call('plan.operation.update', {
@@ -83,8 +86,7 @@ export function useZRefOverlay({
         lengthSource(at[0], units),
         lengthSource(at[1], units),
       ),
-      // DF979: a pass's own tool run keeps the default reference (nothing stores another)
-      draggable: allows(plan, 'plan.operation.update') && ownerPlanOperation(run) === undefined,
+      draggable: allows(plan, 'plan.operation.update'),
       dragging: held !== null && held.run === run && held.dragging,
       onDrag(phase, point) {
         if (phase === 'cancel') return setHeld(null)

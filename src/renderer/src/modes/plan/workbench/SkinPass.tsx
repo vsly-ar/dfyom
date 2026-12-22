@@ -16,6 +16,7 @@ import { fieldMessages } from '../fieldMessages'
 import type { PlanOperationView } from '../model'
 import { usePlanData } from '../plan-store'
 import { Slot } from '../field-slot'
+import { PassZRef } from '../PassZRef'
 import { StickoutField } from '../StickoutField'
 import { StrategyGroup } from '../StrategyGroup'
 import { useLibraryItems } from '../usePlan'
@@ -96,6 +97,14 @@ export function SkinPass({
           />
         </Slot>
       )}
+      <PassZRef
+        plan={plan}
+        target={target}
+        type="skin"
+        units={units}
+        readOnly={readOnly}
+        findings={findings}
+      />
       <StrategyGroup
         plan={plan}
         op={{

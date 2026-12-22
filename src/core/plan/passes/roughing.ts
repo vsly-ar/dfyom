@@ -9,7 +9,14 @@
  * docs/modes/roughing.md#model
  */
 import type { OperationDTO, PartDTO } from '../../design/part.dto'
-import type { LengthDTO, PassDTO, PlanDTO, PlanOperationDTO, SetupDTO } from '../plan.dto'
+import type {
+  LengthDTO,
+  PassDTO,
+  PassTargetDTO,
+  PlanDTO,
+  PlanOperationDTO,
+  SetupDTO,
+} from '../plan.dto'
 import type { PlanWarning } from '../checks'
 import { seedOf } from '../../toolpath/decorative'
 import { passStickout } from '../set-stickout'
@@ -18,7 +25,7 @@ import { DECOR_TYPES, isDecorType, LASER_WORK_TYPES, type DecorType } from './mo
 import { BEVEL_LEAVE, bevelRoughables, defaultPassTypes, roughable, targetOf } from './persisted'
 import { mmLength } from '../aids'
 import { expandLasers, laseredPlanOperation, laserPlanOperationId } from './laser'
-import { expandSkins, skinnedPlanOperation, skinPlanOperationId } from './skin'
+import { expandSkins, runZRef, skinnedPlanOperation, skinPlanOperationId } from './skin'
 
 /** The plan operation a `rough` pass's target `op` is roughed by (in the machining view). */
 export const roughPlanOperationId = (op: string): string => `${op}_rough`
@@ -64,6 +71,25 @@ export function passPlanOperationId(op: string, type: string): string | undefine
   if (type === 'rough') return roughPlanOperationId(op)
   if (type === 'skin') return skinPlanOperationId(op)
   return isDecorType(type) ? decorPlanOperationId(op, type) : undefined
+}
+
+/**
+ * DF1131: the stored pass and target that the machining-view operation `id` is made from
+ * (`<op>_slope`, `<op>_rough`, …), and the index of its setup: where the Z reference of the tool
+ * run it starts is stored. Undefined for a stored operation, and for the laser's (no Z reference).
+ * Doc: docs/modes/z-reference.md#a-run-that-starts-with-a-passs-own-tool-df1131
+ */
+export function ownPassTarget(
+  plan: Pick<PlanDTO, 'setups'>,
+  id: string,
+): { setup: number; pass: PassDTO; target: PassTargetDTO } | undefined {
+  for (const [setup, s] of plan.setups.entries())
+    for (const pass of s.passes) {
+      if (!pass.enabled) continue
+      const target = pass.targets.find((t) => passPlanOperationId(t.op, pass.type) === id)
+      if (target !== undefined) return { setup, pass, target }
+    }
+  return undefined
 }
 
 /** The stock a roughing pass leaves (absent = the defaults: R1's finishing allowance, 0 / skin). */
@@ -204,6 +230,7 @@ function expandOwnTools(plan: PlanDTO): PlanDTO {
             tool: pass.tool!,
             toolSource: 'plan',
             ...passStickout(target, pass),
+            ...runZRef(t),
           }
           added.push(op)
           passes.push({
@@ -239,6 +266,7 @@ function expandOwnTools(plan: PlanDTO): PlanDTO {
           tool: pass.tool!,
           toolSource: 'plan',
           ...passStickout(target, pass),
+          ...runZRef(t),
         }
         added.push(op)
         const values = { ...pass.params, ...t.overrides }
@@ -281,6 +309,7 @@ function decorOperations(setup: SetupDTO, pass: PassDTO, passes: PassDTO[]): Pla
       tool: pass.tool!,
       toolSource: 'plan',
       ...passStickout(target, pass),
+      ...runZRef(t),
     }
     out.push(op)
     passes.push({

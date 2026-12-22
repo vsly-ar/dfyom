@@ -35,7 +35,7 @@ import { PROVENANCES } from '../library/cutting-preset.dto'
 import type { Quantity } from '../quantity/quantity'
 import type { QuantityDTO } from '../quantity/quantity.dto'
 import { WorkholdingItemDtoSchema } from './workholding/items'
-import { OVERRIDABLE, typeKeys } from './passes/fields'
+import { OVERRIDABLE, ownsTool, typeKeys } from './passes/fields'
 import { isDecorType, PASS_TYPES, type LaserWorkType } from './passes/model'
 import { TileDtoSchema } from './tiling.dto'
 
@@ -458,6 +458,10 @@ export const PassTargetDtoSchema = z.object({
     "This operation's own values of the pass's overridable params",
   ),
   reach: TargetReachDtoSchema.optional().describe('Absent = the whole operation'),
+  // DF1131 (docs/modes/z-reference.md#a-run-that-starts-with-a-passs-own-tool-df1131)
+  zRef: ZRefDtoSchema.optional().describe(
+    'Own-tool pass: Z reference of the tool run it starts on this operation; absent = default',
+  ),
 })
 export type PassTargetDTO = z.output<typeof PassTargetDtoSchema>
 
@@ -500,6 +504,15 @@ export const PassDtoSchema = z
         path: ['stickout'],
         message: 'only a pass with its own tool has a stickout',
       })
+    // DF1131: any other pass is in the run of its operation, which has the reference
+    p.targets.forEach((t, i) => {
+      if (t.zRef !== undefined && !ownsTool(p.type))
+        ctx.addIssue({
+          code: 'custom',
+          path: ['targets', i, 'zRef'],
+          message: 'only a roughing, decorative or skin pass has a Z reference of its own',
+        })
+    })
     // the params a type owns, the overridable ones per target (passes/fields.ts)
     const own = typeKeys(p.type)
     for (const k of Object.keys(p.params))
@@ -696,6 +709,17 @@ export const SetupDtoSchema = z
   })
 
 export type SetupDTO = z.output<typeof SetupDtoSchema>
+
+/**
+ * What of a setup stores the Z reference of a tool run: its operations, and the targets of the
+ * passes with their own tool (DF1131).
+ */
+export const zRefHolders = (
+  setup: Pick<SetupDTO, 'operations' | 'passes'>,
+): { zRef?: ZRefDTO | undefined }[] => [
+  ...setup.operations,
+  ...setup.passes.flatMap((p) => p.targets),
+]
 
 /**
  * A plan operation set aside while every design operation it machines is off (hardening DF106
