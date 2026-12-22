@@ -61,8 +61,16 @@ import { ringCornerRadius } from './corner-rounding'
 import { ringClosest, ringFrom, ringStart } from './region-rings'
 import { bandsTop, diskHitsBands, liftOverTabs, tabBands } from './tabs'
 
-/** `steps.step()` before every level and before the finishing pass. */
-export function generateProfile(input: ProfileInput, steps: Steps = noSteps): AppResult<Toolpath> {
+/**
+ * `steps.step()` before every level and before the finishing pass. `blind`: the cut ends inside the
+ * material although its input is a through one (the calibration boss): nothing comes loose, so the
+ * walls stay the last cut (DF1213).
+ */
+export function generateProfile(
+  input: ProfileInput,
+  steps: Steps = noSteps,
+  blind = false,
+): AppResult<Toolpath> {
   const { tool, cutting, heights, stock, operation: op, strategy: st } = input
   const shape = op.shape.contour
   const c = op.shape.center
@@ -253,7 +261,7 @@ export function generateProfile(input: ProfileInput, steps: Steps = noSteps): Ap
   // size (docs/modes/plan-v0.1.md#walls-before-the-cut-through-df1213); a slot that covers the
   // opening leaves no piece to come loose
   const hold =
-    finishing && !covers
+    finishing && !covers && !blind
       ? holdLevels(0, bottom, cutting.stepdown, -T + partLift(op.tabs), input.material)
       : undefined
   // over the material earlier cuts left (DF61): no passes wholly in air

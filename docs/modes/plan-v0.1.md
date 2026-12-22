@@ -392,7 +392,7 @@ Status: implemented (user, 2026-12-22). Before, a through profile's walls pass r
 - **Tabs, no tabs, several depths:** the same. Without tabs (tape, vacuum) the part comes loose at the last level instead of before the walls. Where another setup cut the part's bottom up ([DF953](plan-v0.2.md#material-removed-by-earlier-setups)) the floor counts from there (the least lift of the tabs).
 - **A roughing pass with its own tool** already stops above the bottom; the profile's own passes then follow this order.
 - **Passes apart** ([pass order](../plans/proposal-plan-workbench.md#ripple-passes-as-the-unit-of-machining), shared passes): the through levels belong to the **walls** pass (`Pass.kind` `through`), so a program that cuts several profiles and then all their walls cuts each one through after its own walls.
-- **Unchanged:** a blind profile, an [onion skin](onion-skin.md) (blind down to its skin; the skin pass is one ring at final size), an inside slot that covers its opening (nothing comes loose), and an adaptive clearing without tabs, which goes through by itself: a floor there would need all its passes once more. With tabs an adaptive clearing stops at their top; the walls are finished down to there or lower.
+- **Unchanged:** a blind profile (also the calibration program's boss, whose walls are measured), an [onion skin](onion-skin.md) (blind down to its skin; the skin pass is one ring at final size), an inside slot that covers its opening (nothing comes loose), and an adaptive clearing without tabs, which goes through by itself: a floor there would need all its passes once more. With tabs an adaptive clearing stops at their top; the walls are finished down to there or lower.
 
 ### Leads, links and U-turns (DF220 A2)
 

@@ -249,10 +249,12 @@ function dimensionTest(
     cutting: { ...cutting, stepover: Math.min(cutting.stepover, 0.9 * D) },
   })
   if (p.isErr()) return p
-  const b = generateProfile({
-    ...bossInput,
-    cutting: { ...cutting, stepover: Math.min(cutting.stepover, D) },
-  })
+  // the boss stays joined to the stock, and its walls are measured: they are cut last (DF1213)
+  const b = generateProfile(
+    { ...bossInput, cutting: { ...cutting, stepover: Math.min(cutting.stepover, D) } },
+    undefined,
+    true,
+  )
   if (b.isErr()) return b
   const s = slotToolpath(slot.from, slot.to, depth, cutting.stepdown, cutting.feedRate, t)
   return Ok({
