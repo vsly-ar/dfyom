@@ -445,7 +445,11 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
             ) : (
               <>
                 <strong>{tools.first.name}</strong>
+                {/* DF1204 */}
                 {firstTool === undefined
+                  ? null
+                  : ` · ${runMessages.toolList.diameter(firstTool.diameter, units)}`}
+                {firstTool?.stickout === undefined
                   ? null
                   : stickoutMessages.after(
                       stickoutValue(firstTool.stickout, units),

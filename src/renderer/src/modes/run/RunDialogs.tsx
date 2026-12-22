@@ -7,6 +7,7 @@
 // its jogs with (the incoming tool, Q189) and, until Z is set, the Z note (Q190).
 // Doc: docs/conventions/ui.md#confirmations, #run-mode-safety-ui,
 // docs/modes/run-workholding.md#recovery-and-the-tool-change-dialog
+import { sanitizeComment } from '../../../../core/post/grbl/format'
 import { useEffect, useId, useMemo, useRef } from 'react'
 import type { PlanDTO } from '../../../../core/plan/plan.dto'
 import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
@@ -673,7 +674,7 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
                 <li key={`${i}-${t}`}>
                   {t}
                   {/* DF945: what to set the first tool to before Start */}
-                  {i === 0 && firstTool !== undefined ? (
+                  {i === 0 && firstTool?.stickout !== undefined ? (
                     <span data-first-stickout="">
                       {stickoutMessages.after(
                         stickoutValue(firstTool.stickout, units),
@@ -929,15 +930,33 @@ export function SoftLimitResult({
  * the plan's reason behind the (i) while the plan still gives that number.
  * Doc: docs/modes/tool-holder.md#run-mode
  */
-function ToolStickout({
+/**
+ * The new tool's card: its diameter (DF1204, from the run's plan; a file names its tools only) and
+ * its stickout (DF945, as the program says it).
+ */
+function ToolFacts({
   tc,
   units,
 }: {
   tc: ToolChangeInfo
   units: UnitSystem
 }): React.JSX.Element | null {
-  const planned = useRunWorkholding()?.tool
-  if (tc.stickout === undefined) return null
+  const holding = useRunWorkholding()
+  const ofPlan = useRun((s) => activeJob(s.status)?.plan?.planId) === holding?.plan.dto.id
+  const planned = holding?.tool
+  // the program's tool, not one of a plan changed since: its number and its name's start
+  const diameter =
+    ofPlan &&
+    planned?.n === tc.n &&
+    tc.name.startsWith(sanitizeComment(planned.tool.name).slice(0, 20))
+      ? runMessages.toolList.diameter(planned.tool.diameter.canonical, units)
+      : undefined
+  if (tc.stickout === undefined)
+    return diameter === undefined ? null : (
+      <p className={styles['toolStickout']} data-tool-diameter="">
+        {diameter}
+      </p>
+    )
   const same =
     planned !== undefined &&
     planned.n === tc.n &&
@@ -945,6 +964,7 @@ function ToolStickout({
   const why = same ? planned.stickoutInfo : tc.exact === true ? stickoutMessages.exact : undefined
   return (
     <p className={styles['toolStickout']} data-tool-stickout="">
+      {diameter === undefined ? null : <span data-tool-diameter="">{diameter} · </span>}
       <span>{stickoutMessages.text(stickoutValue(tc.stickout, units), tc.exact)}</span>{' '}
       <Info label={runMessages.about(stickoutMessages.label)} align="start">
         {runTip(
@@ -1111,9 +1131,7 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
                 tc.place === undefined ? undefined : topPlace(tc.place, units),
               )
               .map((c) =>
-                c.tool === true && tc.stickout !== undefined
-                  ? { ...c, extra: <ToolStickout tc={tc} units={units} /> }
-                  : c,
+                c.tool === true ? { ...c, extra: <ToolFacts tc={tc} units={units} /> } : c,
               )}
             last={<ZUnsetLine />}
             note={status.connection.target === 'serial' ? runMessages.savedHere : undefined}

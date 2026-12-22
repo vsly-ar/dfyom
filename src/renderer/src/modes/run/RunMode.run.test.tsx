@@ -687,6 +687,22 @@ describe('Run mode', () => {
     await expectNoAxeViolations()
     at({ stickout: 27, exact: true })
     await waitFor(() => expect(card).toHaveTextContent('Stickout 27 mm · exact'))
+    // DF1204: the diameter from the run's plan, not of a tool the plan no longer has there
+    const plan = t.plan()
+    const run = { planId: plan.id, setupId: plan.setups[0]!.id }
+    const change = (name: string, extra: object = {}) =>
+      t.machine.push({
+        state: 'Idle',
+        ...t.machine.job('toolChange', { plan: run, toolChange: { n: 1, name, ...extra } }),
+      })
+    const first = () => screen.getByRole('dialog', { name: 'Tool change 1' })
+    change('Flat 6, 6 mm flat', { stickout: 27 })
+    await waitFor(() => expect(first()).toHaveTextContent('Ø6 mm · Stickout 27 mm'))
+    change('Flat 6, 6 mm flat')
+    await waitFor(() => expect(first()).not.toHaveTextContent('Stickout'))
+    expect(first()).toHaveTextContent('Ø6 mm')
+    change('Another tool')
+    await waitFor(() => expect(first().querySelector('[data-tool-diameter]')).toBeNull())
     // a program that does not say it: no figure
     at({})
     await waitFor(() => expect(dialog.querySelector('[data-tool-stickout]')).toBeNull())
@@ -1064,7 +1080,7 @@ describe('Run mode', () => {
       /^2Set the work zero on the top face: X0 Y0 at its front-left corner \(front left on the machine\), Z0 on its surface\.$/,
     )
     // DF208: the same tool stays in: Start says it cuts at once
-    expect(prompt.querySelector('[data-first-tool]')).toHaveTextContent('Flat 6')
+    expect(prompt.querySelector('[data-first-tool]')).toHaveTextContent('Flat 6 · Ø6 mm')
     // DF216: the tool names in bold
     expect(prompt.querySelector('[data-first-tool] strong')).toHaveTextContent('Flat 6')
     expect(prompt.querySelector('[data-spindle-tool]')).toHaveTextContent(

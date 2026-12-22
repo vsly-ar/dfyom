@@ -175,14 +175,14 @@ export function useRunWorkholding(): RunWorkholding | undefined {
 }
 
 /**
- * DF945: the stickout of the first tool of a setup's program (a setup that mills nothing: its Z0
+ * DF945: the stickout (DF1204: and diameter) of the first tool of a setup's program (a setup that mills nothing: its Z0
  * tool), as the program's header says it, for the pre-flight and the setup change.
  */
 export function useFirstTool(
   doc: ProjectDoc | undefined,
   plan: PlanDTO | undefined,
   setupId: string | undefined,
-): { readonly stickout: number; readonly exact: boolean } | undefined {
+): { readonly diameter: number; readonly stickout?: number; readonly exact: boolean } | undefined {
   const port = useRegion2d()
   return useMemo(() => {
     const loaded = doc === undefined || plan === undefined ? undefined : loadedPlanOf(doc, plan)
@@ -190,8 +190,12 @@ export function useFirstTool(
     const setup = runSetup(plan, setupId)
     const tools = setupTools(loaded, setup, port)
     const first = tools === 'leg' ? undefined : tools[0]
-    return first?.stickout === undefined
+    return first === undefined
       ? undefined
-      : { stickout: first.stickout, exact: first.exact === true }
+      : {
+          diameter: first.tool.diameter.canonical,
+          ...(first.stickout === undefined ? {} : { stickout: first.stickout }),
+          exact: first.exact === true,
+        }
   }, [doc, plan, setupId, port])
 }

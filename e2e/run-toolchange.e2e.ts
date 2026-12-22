@@ -188,7 +188,8 @@ test('run: a tool change waits at the machine tool-change Z and says so (DF169) 
     const change = page.getByRole('dialog', { name: /^Tool change \d+$/ })
     await expect(change).toBeVisible({ timeout: 120_000 })
     // DF945: the new tool's stickout on its card: the flutes' 8 mm + 1; the same in the Position panel
-    await expect(change.locator('[data-tool-stickout]')).toContainText('Stickout 9 mm')
+    // DF1204: with its diameter, from the plan
+    await expect(change.locator('[data-tool-stickout]')).toContainText('Ø6 mm · Stickout 9 mm')
     await expect(page.locator('[data-current-tool]')).toContainText(
       'Chamfer 6 (T2) · stickout 9 mm',
     )
@@ -205,6 +206,8 @@ test('run: a tool change waits at the machine tool-change Z and says so (DF169) 
     expect(status.workZero[2]).toBeLessThan(-40)
     // DF634: the Custom step field is whole inside its row (not scrolled out behind the fade) and
     // inside the dialog's jog column
+    // DF1203: the steps of its diameter
+    await expect(change.getByRole('radio', { name: '1/2 D, 3 mm' })).toBeEnabled()
     const customField = change.getByRole('textbox', { name: 'Custom jog step (mm)' })
     const inRow = await customField.evaluate((el) => {
       const r = el.getBoundingClientRect()
