@@ -1039,7 +1039,9 @@ export const planMessages = {
     zDefaultHint: 'The top face, else the last facing floor, else the largest flat floor',
     zCandidate: (area: string, spot: string, small: boolean, bridged = false) =>
       `Touch off at ${spot}, flat patch ${area}${small ? ', too small for the touch plate' : ''}${bridged ? ', touch plate across holes' : ''}`,
-    zSurfaces: 'Flat surfaces',
+    /** DF1215: no Apply appears after a choice (docs/modes/z-reference.md#ui). */
+    zSurfaces: 'Flat surfaces, used at export',
+    zAtExport: 'Used at export',
     zRefused: (message: string) => `Not changed: ${message}`,
     /** The viewport's chip beside the touch-off spot: "X 50 mm  Y 30 mm". */
     zSpotCaption: (x: string, y: string) => `X ${x}  Y ${y}`,
@@ -1601,7 +1603,7 @@ export const planMessages = {
         more: PLAN_ARTICLES.toolSetup,
       },
       zFrom: {
-        what: 'The flat surface this tool run touches off Z on, for each tool change.',
+        what: 'The flat surface this tool run touches off Z on. It counts when the program is made: the toolpaths stay as they are, so there is nothing to apply.',
         unset: 'The top face, else the last facing floor',
         more: PLAN_ARTICLES.zReference,
       },

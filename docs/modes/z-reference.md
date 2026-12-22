@@ -178,6 +178,7 @@ No new tool (the `tools/list` size budget, [llm-api.md](../architecture/llm-api.
 - **Plan, setup inspector:** DF66's tool-change list (tool, operations, in order) gains a **"Z from"** column: the surface label and level ("Facing 1 floor · −0.50"); a default reads in the secondary text colour, a chosen one in the primary. Clicking it opens a picker of the eligible surfaces (label, level, patch size) with "Default" on top; a findings icon on the row as in the operation list.
 - **Viewport:** selecting a row (or hovering the picker's entries) highlights the surface's flat patch and the spot crosshair on the part; the spot can be dragged within the patch (snaps to 1 mm), which stores `at`. A surface not eligible is never offered; picking a surface in the viewport while the picker is open chooses it when eligible.
 - **Operation inspector:** an operation that starts a tool run shows the same "Z from" field in its tool group.
+- **When it counts (DF1215):** a choice changes the exported program only, never a toolpath, so no Apply appears. The field says so once a surface or spot is chosen ("Used at export"), the menu over its surfaces, and the field's (i) in full. Before, the user took the missing Apply for a change that did not count and set it back.
 
 ## Implementation notes (DF69)
 
