@@ -51,7 +51,7 @@ function EarlierCut(): React.JSX.Element | null {
   if (piece === 'new' || (!said && !refused)) return null
   return (
     <div data-earlier-cut="">
-      <LabelInfo label={runMessages.about(m.allCut)} info={runTip('piece', m.allCutInfo)}>
+      <LabelInfo label={runMessages.about(m.allCut)} info={runTip('piece', m.allCutHint)}>
         <Checkbox
           label={m.allCut}
           checked={said}
