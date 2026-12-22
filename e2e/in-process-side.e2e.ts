@@ -1,5 +1,5 @@
 // Stock model SM-6 in the built app: a pocket on the right side (+x face, a side setup) marked
-// already cut is drawn in Plan's in-process stock. With a side setup the truth is the tri-dexel,
+// already cut is drawn in Run's in-process stock. With a side setup the truth is the tri-dexel,
 // and the solid's surface holds the pocket's floor: squares facing +x at x = 100 − 5 inside the
 // stock (before SM-6 the side cut was not drawn and no face stood there).
 // Windows stay hidden (app.fixture.ts).
@@ -90,6 +90,7 @@ test('in-process stock: a side setup’s pocket is cut out of the solid @plan @l
   await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 90_000 })
   await call('design.part.update', { partId, alreadyCut: ['pocket1'] })
   const view = page.getByRole('region', { name: '3D viewport' })
+  await page.keyboard.press('ControlOrMeta+3')
   await expect(view).toHaveAttribute('data-in-process-stock', '1', { timeout: 60_000 })
 
   // ── the solid: squares facing +x at the pocket's floor, x = 95, within the pocket ──────────

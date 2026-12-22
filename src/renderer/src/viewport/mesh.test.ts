@@ -3,6 +3,7 @@ import {
   expandMesh,
   meshBounds,
   meshOperations,
+  meshVolume,
   surfaceAtFace,
   surfaceGlyphs,
   surfaceOwner,
@@ -171,5 +172,18 @@ describe('surfaceGlyphs (pick mode normal glyphs)', () => {
     const [g] = surfaceGlyphs(split, new Set(['stock.top']))
     // the larger triangle's centre is nearer the area-weighted centroid
     expect(g!.at.map((x) => +x.toFixed(6))).toEqual([0.666667, 0.666667, 0])
+  })
+})
+
+describe('meshVolume', () => {
+  it('is the volume a closed mesh encloses', () => {
+    // a 2 × 3 × 4 corner tetrahedron, faces counter-clockwise from outside
+    const solid: ViewportMesh = {
+      positions: new Float32Array([0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 4]),
+      indices: new Uint32Array([0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3]),
+      triangleSurface: new Uint32Array(4),
+      surfaces: ['stock.top'],
+    }
+    expect(meshVolume(solid)).toBeCloseTo(4)
   })
 })

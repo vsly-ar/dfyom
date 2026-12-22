@@ -31,7 +31,12 @@ import {
 import type { Dispatcher } from '../core/commands/dispatcher'
 import type { OpenProjectInfo } from '../core/project/lifecycle'
 import { connectInfo, type Installation } from './connect-agent'
-import { evaluationView, followEvaluations, planEvaluationView } from './evaluation-push'
+import {
+  evaluationView,
+  followEvaluations,
+  planEvaluationView,
+  planStepReply,
+} from './evaluation-push'
 import {
   chooseExportFile,
   chooseOpenFile,
@@ -294,6 +299,11 @@ export function registerProjectIpc(
     const key = ws?.session.boundKey
     if (key === undefined || typeof planId !== 'string') return null
     return planEvaluationView(host, key, planId)
+  })
+  ipcMain.handle(IPC.evaluationPlanAtStep, (event, request: unknown) => {
+    const key = sessionOf(event)?.session.boundKey
+    if (key === undefined) return null
+    return planStepReply(host, key, request, `window:${event.sender.id}`)
   })
   ipcMain.handle(IPC.fileChooseOpen, (event) => {
     const ws = sessionOf(event)

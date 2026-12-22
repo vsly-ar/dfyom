@@ -79,6 +79,8 @@ export const IPC = {
   evaluationGet: 'dfyom:evaluation.get',
   /** Renderer → main (invoke): a plan's part evaluation (snapshot scene, task E3b), or null. */
   evaluationPlanGet: 'dfyom:evaluation.planGet',
+  /** Renderer → main (invoke): a plan's part at a step (`PlanStepRequest`), or null (DF1125). */
+  evaluationPlanAtStep: 'dfyom:evaluation.planAtStep',
   /**
    * Main → renderer: a part evaluation of the window's project changed (`PartEvaluationView`), a
    * design part's or a plan's part's (`planId`).
@@ -383,6 +385,21 @@ export interface PartEvaluationView {
   /** `failed` only. */
   readonly error?: AppErrorData
 }
+
+/**
+ * The part of a plan with only some of its design operations cut (hardening DF1125,
+ * docs/architecture/workers.md#parts-at-a-step). A window's newer request aborts its older one
+ * for the plan (`op.aborted`), another window's never does.
+ */
+export interface PlanStepRequest {
+  readonly planId: string
+  readonly operationIds: readonly string[]
+  /** Steps to make ready when idle, most likely first. */
+  readonly warmUp: readonly (readonly string[])[]
+}
+export type PlanStepReply =
+  | { readonly ok: true; readonly mesh: EvaluationMesh }
+  | { readonly ok: false; readonly error: AppErrorData }
 
 /**
  * The triangles of a reference's stored STL for the viewport ghost (task R3,
@@ -733,6 +750,8 @@ export interface PreloadApi {
     get(partId: string): Promise<PartEvaluationView | null>
     /** The evaluation of the plan's part (snapshot scene), or null. */
     getPlan(planId: string): Promise<PartEvaluationView | null>
+    /** The plan's part at a step, after the running evaluations; null without a project. */
+    planAtStep(request: PlanStepRequest): Promise<PlanStepReply | null>
     onChange(listener: (view: PartEvaluationView) => void): () => void
   }
   /**

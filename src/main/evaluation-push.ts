@@ -5,8 +5,9 @@
 // Window plumbing, not an agent capability: agents read `design.warning.list`.
 // Doc: docs/architecture/workers.md#evaluation-status, docs/architecture/overview.md#ipc,
 // docs/modes/plan-v0.2.md#plan-only-edits-and-the-snapshot-scene
+import { z } from 'zod'
 import type { PartEvaluationState } from '../core/design/evaluation'
-import type { PartEvaluationView } from '../shared/preload-api'
+import type { PartEvaluationView, PlanStepReply, PlanStepRequest } from '../shared/preload-api'
 import type { AppHost } from './host/app-host'
 
 type EvaluationHost = Pick<
@@ -60,6 +61,32 @@ export function planEvaluationView(
 ): PartEvaluationView | null {
   const found = host.planEvaluation(key, planId)
   return found === undefined ? null : viewOf(key, found.partId, found.state, planId)
+}
+
+const StepRequest: z.ZodType<PlanStepRequest> = z.object({
+  planId: z.string(),
+  operationIds: z.array(z.string()),
+  warmUp: z.array(z.array(z.string())),
+})
+
+/**
+ * The plan's part at a step for one window (`viewer`), or null (no such project, or a malformed
+ * request). Doc: docs/architecture/workers.md#parts-at-a-step
+ */
+export async function planStepReply(
+  host: Pick<AppHost, 'planAtStep'>,
+  key: string,
+  request: unknown,
+  viewer: string,
+): Promise<PlanStepReply | null> {
+  const parsed = StepRequest.safeParse(request)
+  if (!parsed.success) return null
+  const { planId, operationIds, warmUp } = parsed.data
+  const r = await host.planAtStep(key, planId, operationIds, { viewer, warmUp })
+  if (r === undefined) return null
+  if (r.isErr()) return { ok: false, error: r.unwrapErr().toJSON() }
+  const { positions, indices, triangleSurface, surfaces } = r.unwrap()
+  return { ok: true, mesh: { positions, indices, triangleSurface, surfaces } }
 }
 
 /**

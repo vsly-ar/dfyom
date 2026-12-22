@@ -6,7 +6,7 @@ The user (TG #1151): in Plan's 3D view the "selected operation isn't highlighted
 
 **In short.** One idea: a **step** is a place in the order, and the selection chooses it. The 3D view of Plan and of Design draws the part at the end of that step, from the design's solids. Plan's Simulation plays from the step's start to its end. One switch, **Finished · In process**, replaces two older ones.
 
-## Today
+## Before
 
 | What                                  | Shows                                                             | Problem                                                                                                   |
 | ------------------------------------- | ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
@@ -36,7 +36,8 @@ The user (TG #1151): in Plan's 3D view the "selected operation isn't highlighted
 | Setup             | Stock after its last operation                            | Finished part | None                     |
 | Plan, or nothing  | Finished part                                             | Finished part | None                     |
 
-- The order is the machining order, so operations marked cut come first and are always included. Disabled operations are left out.
+- The order is the machining order, so operations marked cut come first and are always included; the step of one marked cut is the marked ones. Disabled operations are left out.
+- Passes placed apart: an operation is cut from its last pass that shapes the part. Decorative, skin and laser passes, which run last in the setup, do not hold it back.
 - At the plan the waste is gone: the part as designed, today's picture.
 - Before the plan's end the waste and tabs are still there, as on the machine.
 - The setup's pose, workholding and toolpaths are drawn as today. The selected toolpath lies in the pocket it has just cut.
@@ -49,9 +50,11 @@ The user (TG #1151): in Plan's 3D view the "selected operation isn't highlighted
 - **Highlight:** the existing selection mix and outline (`surfaceColour`, `selectedAlso`), by surface id: the plan operation's `designOperationIds`. No glow, no new colour. A pattern's or text's cells are outlined only, as in Design. Hovering a row, or reaching it by key, previews it with the hover colour.
 - **One amber:** the Z reference's surface (DF69) was a second amber fill, usually the whole stock top. With an operation selected it is drawn only while it is what is looked at ("Z from" or a tool change hovered, the spot dragged); the spot stays (found building PS1).
 - **Simulation:** its see-through ghost of the part marks nothing.
-- **Change of step:** a short cross-fade (`--motion-fast`), none under reduced motion. The old picture stays until the new one is ready. No spinner under 300 ms, then the present evaluation status.
+- **Change of step:** a short cross-fade (`--motion-fast`), none under reduced motion; the bigger of the two solids is the one that fades (`PartStepFade.tsx`), an edit of the same step does not. The old picture stays until the new one is ready. No spinner under 300 ms, then the present evaluation status.
 - **Words on screen:** the two on the switch. Help is in its (i) and tooltip.
 - **Laser marks, engraving:** as today, up to the step.
+- **The haze** of the material left by operations marked cut (C5) is not drawn in Plan: their cuts are in every step. Run keeps it.
+- **A click on a surface** selects the operation that cut it, in both views; the raw stock selects none and clears nothing.
 
 ## Computing it
 
@@ -61,7 +64,7 @@ The user (TG #1151): in Plan's 3D view the "selected operation isn't highlighted
 | -------- | ------------------------------------------------------------------------------------------------------- |
 | Request  | `partAtStep(subject, operationIds)`; warnings are not computed                                          |
 | Cache    | By hash of the subset, least recently used out; operation solids are shared with the normal evaluation  |
-| Priority | After the normal evaluation; a newer selection aborts the older request                                 |
+| Priority | After the normal evaluation; a newer selection in the same window aborts the older request              |
 | Warm-up  | The next and the previous step when idle, so stepping through the list with the arrow keys is immediate |
 
 **Cost.** Never more than one evaluation of the whole part: 17 ms on the test part and 232 ms on the stress part (30 pockets, 120 holes), [documented](../architecture/geometry.md#performance-budgets-v01). A prefix of half the operations took a fifth to two fifths of the whole ([probe](proposal-real-edges.md#finding-the-edges)). Budget: 100 ms from click to picture on the lid, 300 ms on the stress part.
@@ -105,7 +108,7 @@ Each is about one agent's day or less and updates its docs and help article.
 | ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | PS1   | **Done 2026-12-22.** Highlight in Plan (DF1124): the selected operation's surfaces, hover from the row                                                                                         | Renderer: a pocket, a group, one copy, a chamfer of several edges, a roughing pass, nothing; capture light and dark                                        |
 | PS2   | **Done 2026-12-22.** Core: `partAtStep`, cache, priority, abort ([scheduling](../architecture/workers.md#parts-at-a-step), [geometry and timings](../architecture/geometry.md#part-at-a-step)) | Volume after each step of the test part against hand values; last step equals the finished part; an aborted request leaves no objects; perf budgets        |
-| PS3   | Plan (DF1125): the switch, selection to step, cross-fade; the two older controls removed                                                                                                       | Renderer: each row of [§ What each selection shows](#what-each-selection-shows), two setups, a cut and a disabled operation; axe; hidden e2e with captures |
+| PS3   | **Done 2026-12-22.** Plan (DF1125): the switch, selection to step, cross-fade, a click on a surface; the two older controls removed                                                            | Renderer: each row of [§ What each selection shows](#what-each-selection-shows), two setups, a cut and a disabled operation; axe; hidden e2e with captures |
 | PS4   | Design (DF1126): the switch, the state while picking                                                                                                                                           | Renderer: step by selection, nested and copied features, picking shows the state before; hidden e2e; axe                                                   |
 
 **Order with the sister proposal:** PS1, PS2, RE1–RE4, PS3, RE5, RE6–RE8, PS4. PS1 and PS3 are the quick visible gains; the picker (RE5) brings the "before" state of PS4 with it.

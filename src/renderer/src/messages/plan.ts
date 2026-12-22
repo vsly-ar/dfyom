@@ -1100,8 +1100,6 @@ export const planMessages = {
     markerTip:
       'Already cut (marked in Design): not in the program; its material counts as removed for the operations after it.',
     showToolpaths: 'Show cut toolpaths',
-    /** C5: the material left after the cut operations, around the part. */
-    showStock: 'Show in-process stock',
   },
 
   /** Items switched off for this plan (DF106, plan-v0.4.md § Disabling in a plan). */
@@ -2138,6 +2136,14 @@ export const planMessages = {
     canvas: 'Canvas view',
     views: { drawing: 'Drawing', simulation: 'Simulation', '3d': '3D', split: 'Split' },
     // the operation drawing's strings (PW9) are messages/drawing.ts
+    /** DF1125: the 3D view's part, beside the canvas control. */
+    part: 'Part in the 3D view',
+    partViews: { finished: 'Finished', inProcess: 'In process' },
+    partHint: {
+      what: 'In process draws the part as it is once the selected operation or setup is cut, everything before it included; Finished always the finished part.',
+      why: 'It is the part as designed; the Simulation shows what the toolpaths leave.',
+      more: { article: 'plan-mode', anchor: 'the-part-in-the-3d-view' },
+    } satisfies HelpTip,
     /** The Passes tab: the pass list and the shown pass's params. */
     passList: 'Passes of the operation',
     passTypes: {

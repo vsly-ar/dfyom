@@ -1,7 +1,7 @@
 // The plan scene's part (snapshot scene, task E3b): the plan's part (its design snapshot with
 // plan-only edits, evaluated as the plan's own subject) on the plan's stock copy, its edited
 // operations tinted; DF1124: the selected operation's surfaces and the hovered row's
-// (plan-highlight.ts; DF146: one copy of a group). DF919: a plan of several parts
+// (plan-highlight.ts; DF146: one copy of a group); DF1125: at the selected step (usePlanStep.ts). DF919: a plan of several parts
 // outlines each part it cuts, and every plan the parts on its shared stock it leaves out.
 // Doc: docs/modes/plan-v0.2.md#plan-only-edits-and-the-snapshot-scene
 import { useMemo } from 'react'
@@ -12,7 +12,7 @@ import { planPartFrames, type PlanPartFrame } from '../../../../core/plan/plan-p
 import type { PlanDTO } from '../../../../core/plan/plan.dto'
 import type { ProjectDoc } from '../../../../core/project/document'
 import { usePlanEvaluation, useReplica, useUi } from '../../shell/ShellContext'
-import type { Box, PartFrameView, ViewportMesh } from '../../viewport'
+import type { Box, PartFrameView, PartStepView, ViewportMesh } from '../../viewport'
 import { designMessages } from '../../messages/design'
 import { outlineOnlyOperations } from '../design/feature-view'
 import { frameRect } from '../design/part-frame'
@@ -20,12 +20,18 @@ import { editedOperations, planPart } from './model'
 import { planHighlight } from './plan-highlight'
 import { shownInstance, usePlanState } from './plan-store'
 import { useScenePlan } from './useScenePlan'
+import { useShownStep, useStepPicture } from './usePlanStep'
 import { usePlanSim } from './workbench/sim/plan-sim-store'
 
 /** The plan's part as the plan scene draws it. */
 export interface PlanPartScene {
-  /** The last good mesh of the plan's part; null before its first evaluation. */
+  /**
+   * The last good mesh of the plan's part, finished or at the selected step; null before its
+   * first evaluation.
+   */
   readonly mesh: ViewportMesh | null
+  /** DF1125: `mesh` is the part at this step; null: the finished part. */
+  readonly partStep: PartStepView | null
   readonly stock: Box | null
   readonly status: EvaluationStatus
   /** Design operations edited in the plan (tinted); null when none. */
@@ -127,7 +133,7 @@ export function usePlanPartScene(mode: AppMode): PlanPartScene | null {
   const instance = usePlanState((s) => shownInstance(s, selected))
   const hovered = usePlanState((s) => s.operationHover)
   // the Simulation view shows the stock being cut: its ghost of the part marks no operation
-  const simView = usePlanSim((s) => s.active && !s.still)
+  const simView = usePlanSim((s) => s.active)
   const highlight = useMemo(
     () =>
       plan === undefined
@@ -152,11 +158,14 @@ export function usePlanPartScene(mode: AppMode): PlanPartScene | null {
       outlineOnly: outlineOnlyOperations(plan.design.part),
     }
   }, [plan, doc])
+  const step = useStepPicture(plan, useShownStep(plan))
   if (plan === undefined || shape === undefined || highlight === undefined) return null
   return {
-    mesh: evaluation?.mesh ?? null,
+    mesh: step?.drawn?.mesh ?? evaluation?.mesh ?? null,
+    partStep: step?.drawn?.partStep ?? null,
     stock: shape.stock,
-    status: evaluation?.status ?? 'pending',
+    status:
+      evaluation?.status === 'done' ? (step?.state ?? 'done') : (evaluation?.status ?? 'pending'),
     tinted: shape.tinted,
     selectedOperation: highlight.selected,
     selectedAlso: highlight.also,

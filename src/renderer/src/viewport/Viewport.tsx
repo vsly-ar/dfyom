@@ -79,6 +79,7 @@ import {
   surfaceOwner,
   unionBox,
   type Box,
+  type PartStepView,
   type SurfaceTarget,
   type OutlineLoop,
   type Vec3,
@@ -239,6 +240,13 @@ export interface ViewportProps {
    * click on empty space or Escape → `null`.
    */
   onSelect?: (target: SurfaceTarget | null, modifiers?: { readonly alt: boolean }) => void
+  /**
+   * Click on a surface in a mode that keeps its selection on a click on empty space and clears it
+   * with Escape on the window (Plan, DF1125); `onSelect` is absent then.
+   */
+  onSurfaceClick?: (target: SurfaceTarget) => void
+  /** DF1125: the mesh is the part at a step; null: the finished part. */
+  partStep?: PartStepView | null
   /** One surface drawn selected (a selected face, DF22), besides `selectedOperation`. */
   selectedSurface?: SurfaceId | null
   /**
@@ -406,6 +414,8 @@ export function Viewport({
   partFrame = null,
   announcement = null,
   onSelect,
+  onSurfaceClick,
+  partStep = null,
   onHover,
   selectedSurface = null,
   stockFaces = false,
@@ -486,6 +496,7 @@ export function Viewport({
       selectedAlso,
       hoveredOperations,
       outlineOnly,
+      rawStock: partStep !== null,
     }),
     [
       selectedOperation,
@@ -500,6 +511,7 @@ export function Viewport({
       selectedAlso,
       hoveredOperations,
       outlineOnly,
+      partStep,
     ],
   )
   const runLines = run?.lines ?? null
@@ -1184,6 +1196,7 @@ export function Viewport({
       ? msg.inProcessStock(run.inProcessStock.operations)
       : undefined,
     run?.simStock ? msg.simStock : undefined,
+    partStep ? msg.partStep(partStep.operations) : undefined,
     measuredText,
   ]
     .filter(Boolean)
@@ -1223,6 +1236,8 @@ export function Viewport({
       data-holder-ghost-shown={run?.holder ? '' : undefined}
       // DF135 C5: the in-process stock drawn, by its already-cut operations
       data-in-process-stock={run?.inProcessStock?.operations}
+      // DF1125: the part at a step, by its operations cut
+      data-part-step={partStep?.operations}
       // STQ10: the simulation's finding rings drawn (a tilted playback's rapid marks)
       data-sim-findings={run?.simFindings?.points.length}
       onKeyDown={onKeyDown}
@@ -1288,6 +1303,7 @@ export function Viewport({
           bounds={bounds}
           palette={palette}
           surfaceState={surfaceState}
+          partStep={partStep}
           outline={status === 'pending' ? outline : null}
           marker={status === 'failed' ? marker : null}
           glyphs={glyphs}
@@ -1337,7 +1353,10 @@ export function Viewport({
               if (pick.loops !== undefined || !pick.eligible.has(target.surface)) return
               setPicked(true)
               onPick?.(target)
-            } else onSelect?.(target, { alt: e.nativeEvent.altKey })
+            } else if (onSelect) onSelect(target, { alt: e.nativeEvent.altKey })
+            // a move under the pointer selects its toolpath instead (above)
+            else if (run?.onToolpathClick === undefined || shownHover === null)
+              onSurfaceClick?.(target)
           }}
         />
         {measureOn ? (

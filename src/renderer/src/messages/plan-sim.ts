@@ -37,8 +37,6 @@ export const planSimMessages = {
     'The stock is being cut up to this pass: every pass before it, earlier setups included.',
   /** SV5: the raw blank laid instead (the Stock group's Raw). */
   layingRawHint: 'The raw stock is being laid, nothing cut before the scope.',
-  /** SV5: the 3D view's toggle (an icon button; its tooltip). */
-  cutSoFar: 'Stock cut so far',
   waiting: 'No toolpath',
   waitingHint:
     'A pass up to this one has no toolpath yet. Generate toolpaths to simulate it (press W for the 3D view).',

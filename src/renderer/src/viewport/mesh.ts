@@ -39,6 +39,27 @@ export function surfaceOwner(surface: SurfaceId): string {
   return dot < 0 ? surface : surface.slice(0, dot)
 }
 
+/** The part at a step (DF1125, docs/plans/proposal-part-at-step.md) a mesh shows. */
+export interface PartStepView {
+  /** Another key is another step: the change cross-fades. */
+  readonly key: string
+  /** How many design operations are cut (the text summary). */
+  readonly operations: number
+}
+
+/** The volume a closed mesh encloses (mm³). */
+export function meshVolume({ positions: p, indices: ix }: ViewportMesh): number {
+  let six = 0
+  for (let t = 0; t + 2 < ix.length; t += 3) {
+    const [a, b, c] = [3 * ix[t]!, 3 * ix[t + 1]!, 3 * ix[t + 2]!]
+    const x = p[b + 1]! * p[c + 2]! - p[b + 2]! * p[c + 1]!
+    const y = p[b + 2]! * p[c]! - p[b]! * p[c + 2]!
+    const z = p[b]! * p[c + 1]! - p[b + 1]! * p[c]!
+    six += p[a]! * x + p[a + 1]! * y + p[a + 2]! * z
+  }
+  return six / 6
+}
+
 export function triangleCount(mesh: ViewportMesh): number {
   return Math.floor(mesh.indices.length / 3)
 }

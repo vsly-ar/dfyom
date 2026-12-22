@@ -54,6 +54,10 @@ const palette = Object.fromEntries(
 describe('surface colours', () => {
   it('base, selection tint and hover preview of the whole operation', () => {
     expect(surfaceColour('pocket1.floor', {}, palette)).toEqual(palette.part)
+    // DF1125: at a step the raw faces are the stock's, the cut ones the part's
+    expect(surfaceColour('stock.top', { rawStock: true }, palette)).toEqual(palette.stock)
+    expect(surfaceColour('pocket1.floor', { rawStock: true }, palette)).toEqual(palette.part)
+    expect(surfaceColour('stock.top', {}, palette)).toEqual(palette.part)
     expect(surfaceColour('pocket1.floor', { selectedOperation: 'pocket1' }, palette)).toEqual(
       mix(palette.part, palette.selected, MIX.selected),
     )

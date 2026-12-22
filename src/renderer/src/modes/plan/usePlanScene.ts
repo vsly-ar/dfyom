@@ -12,8 +12,7 @@
 //   useClampDrag.ts and plan-scene-workholding.ts;
 // - the frame, DF184's tile window, DF198 SP4's reach and BH2–BH4's bed holes:
 //   plan-scene-placement.ts;
-// - DF122's rest region (`shownRest`), DF132 H5's holder ghost (plan-scene-holder.ts) and DF135
-//   C5's in-process stock (useInProcessStock.ts); PW14b: the decorative passes' reliefs
+// - DF122's rest region (`shownRest`), DF132 H5's holder ghost (plan-scene-holder.ts); PW14b: the decorative passes' reliefs
 //   (useDecorOverlays.ts); PW15b: a decorated floor without its clearing lines while its
 //   decorative pass is shown or cut (plan-scene-toolpaths.ts `decoratedFloors`); DF280 slice 3:
 //   a finished sloped floor without its walls' level rings either (`slopedFloors`).
@@ -26,14 +25,14 @@
 //   workbench/sim/plan-sim-store.ts) instead of the part, and the tool marker at the playhead
 //   (DF614: the playhead operation's tool shape, plan-scene-sim-tool.ts). SV4: the Show switches
 //   (workbench/sim/sim-show.ts) decide what it draws; its toolpath is the scope's, split at the
-//   playhead (workbench/sim/sim-lines.ts), the setup's other toolpaths faded beside it. SV5: the 3D
-//   view's Stock cut so far: the same simulated stock held at the operation's start (`still`), the
-//   3D view's toolpaths, part ghost and holder ghost as without it.
+//   playhead (workbench/sim/sim-lines.ts), the setup's other toolpaths faded beside it.
+// - DF1125: the decorative reliefs and laser lines of the 3D view up to the selected step
+//   (usePlanStep.ts).
 // The snapshot scene's part is usePlanPartScene.ts, the deviation marker usePlanDeviationScene.ts.
 // Docs: docs/conventions/ui.md#plan-mode-task-37, docs/modes/plan-v0.2.md#plan-only-edits-and-the-snapshot-scene,
 // docs/modes/z-reference.md#implementation-notes-df69, docs/modes/workholding.md#ui-summary,
 // docs/modes/roughing.md#plan-viewport-rest-shading, docs/modes/tool-holder.md#implementation-h5,
-// docs/modes/cut-state.md#in-process-stock-display-c5, docs/modes/stock-placement.md#ui-sketch,
+// docs/modes/stock-placement.md#ui-sketch,
 // docs/modes/bed-hole-pattern.md#2-see-the-bed, docs/modes/safe-links.md#where-it-runs
 import { useCallback, useMemo } from 'react'
 import type { AppMode } from '../../../../core/modes'
@@ -64,7 +63,7 @@ import { useAidOverlay } from './useAidOverlay'
 import { useAlignmentOverlays } from './useAlignmentOverlays'
 import { useClampDrag } from './useClampDrag'
 import { useDecorOverlays } from './useDecorOverlays'
-import { useInProcessStock } from './useInProcessStock'
+import { useShownStep } from './usePlanStep'
 import { planSimStore, usePlanSim } from './workbench/sim/plan-sim-store'
 import { simDone, simLines } from './workbench/sim/sim-lines'
 import { useSimShow } from './workbench/sim/sim-show'
@@ -89,7 +88,6 @@ export function usePlanScene(mode: AppMode): RunScene | null {
   const bedHolePick = usePlanState((s) => s.bedHolePick)
   const openItem = usePlanState((s) => s.workholdingItem)
   const showCut = usePlanState((s) => s.showCutToolpaths)
-  const showStock = usePlanState((s) => s.showInProcessStock)
   const call = usePlanCommand()
   const planStore = usePlanStore()
   const doc = replica.status === 'open' ? replica.doc : undefined
@@ -108,23 +106,6 @@ export function usePlanScene(mode: AppMode): RunScene | null {
   })
   const aids = useAidOverlay({ plan, setup, info, selected, units, call })
   const { holding, heldClamp, clamps } = useClampDrag({ doc, plan, setup, info, units, call })
-  // DF135 C5: the material left after the cut operations, with the zeros the toolpaths were made at
-  const zeros = useMemo(
-    () =>
-      plan === undefined
-        ? undefined
-        : Object.fromEntries(
-            plan.setups.map((s) => [
-              s.id,
-              setupZeroOf(
-                s,
-                data?.alignment.find((a) => a.setupId === s.id),
-              ),
-            ]),
-          ),
-    [plan, data?.alignment],
-  )
-  const inProcessStock = useInProcessStock(plan, mode === 'plan' && showStock, zeros)
   // PW5: a toolpath clicked in the view selects its operation (not framed: the user looks at it)
   const pickToolpath = useCallback(
     (id: string | undefined) => {
@@ -137,10 +118,7 @@ export function usePlanScene(mode: AppMode): RunScene | null {
   // v0.7 PW10: the workbench's Simulation view: the simulated stock (Run's layer, the plan
   // simulation's source; its pose is the setup's WCS) and the tool at the playhead
   const sim = planSimStore()
-  const simActive = usePlanSim((s) => s.active)
-  // SV5: the Simulation view itself (not the 3D view's still cut-so-far stock): its tool marker,
-  // its Show switches, its scope's toolpath
-  const simView = usePlanSim((s) => s.active && !s.still)
+  const simView = usePlanSim((s) => s.active)
   const simStockId = usePlanSim((s) => s.stockId)
   const simTip = usePlanSim((s) => s.tip)
   const simMaterial = usePlanSim((s) => s.material)
@@ -149,7 +127,7 @@ export function usePlanScene(mode: AppMode): RunScene | null {
   // a tilted job's rapid marks (rapids cut, as the axis setups'), Run's finding rings
   const simMarks = usePlanSim((s) => (s.active && s.tilted ? s.rapidMarks : undefined))
   const simLayer = useMemo(() => {
-    if (!simActive || simStockId === undefined) return undefined
+    if (!simView || simStockId === undefined) return undefined
     const header = sim.source.get()?.header
     const offset = [0, 0, 0] as const
     return {
@@ -160,7 +138,7 @@ export function usePlanScene(mode: AppMode): RunScene | null {
       },
       ...(header === undefined ? {} : { simBox: simStockBox(header, offset) }),
     }
-  }, [sim, simActive, simStockId, simMaterial])
+  }, [sim, simView, simStockId, simMaterial])
   const simTool =
     simView && (simStockId !== undefined || simMesh !== undefined) ? (simTip ?? null) : null
   // DF614, DF888: the tool marker is the tool of the playhead's unit (a roughing pass's own), by
@@ -205,14 +183,17 @@ export function usePlanScene(mode: AppMode): RunScene | null {
   // tilted job's truth is drawn as it is), in the 3D view every generated one
   const decorAll = useDecorOverlays(doc, plan, setup, data)
   const simTilted = usePlanSim((s) => s.tilted)
+  const step = useShownStep(plan)
   const decor = useMemo(() => {
-    if (!simActive) return decorAll
+    const cut = step?.planOperationIds
+    if (cut !== undefined) return decorAll.filter((d) => cut.has(ownerPlanOperation(d.id) ?? d.id))
+    if (!simView) return decorAll
     const job = sim.job()
     if (simTilted || job === undefined || simStockId === undefined) return []
     return decorAll.filter((d) =>
       job.units.some((u) => u.planOperationId === d.id && u.end <= simTime + 1e-6),
     )
-  }, [decorAll, simActive, simTilted, simStockId, simTime, sim])
+  }, [decorAll, step, simView, simTilted, simStockId, simTime, sim])
   // LZ6: what the laser passes draw (a mark's strokes come with its aid's handle): in the
   // Simulation view as far as the playhead has run
   const zero = setup === undefined ? undefined : setupZeroOf(setup, info)
@@ -229,16 +210,18 @@ export function usePlanScene(mode: AppMode): RunScene | null {
   )
   const laserShares = useMemo(() => {
     if (machining === undefined) return ''
-    const job = simActive ? sim.job() : undefined
+    const job = simView ? sim.job() : undefined
+    const cut = step?.planOperationIds
+    const drawn = (of: string): number => (simView || (cut !== undefined && !cut.has(of)) ? 0 : 1)
     return machining.setups
       .flatMap((s) => laserMarksOf(s))
       .map((o) =>
         o.laser === undefined
           ? `${o.id} 0`
-          : `${o.id} ${job === undefined ? (simActive ? 0 : 1) : burntShare(job.units, o.id, simTime)}`,
+          : `${o.id} ${job === undefined ? drawn(o.laser.of) : burntShare(job.units, o.id, simTime)}`,
       )
       .join('|')
-  }, [machining, simActive, simTime, sim])
+  }, [machining, step, simView, simTime, sim])
   const laser = useMemo(() => {
     if (machining === undefined || setup === undefined) return []
     const shares = new Map(laserShares.split('|').map((s) => s.split(' ') as [string, string]))
@@ -251,13 +234,13 @@ export function usePlanScene(mode: AppMode): RunScene | null {
   const passChoice = usePlanState((s) => s.passChoice)
   const floors = useMemo(() => {
     if (setup === undefined) return { floors: new Set<string>(), slopes: new Set<string>() }
-    const job = simActive && !simTilted ? sim.job() : undefined
+    const job = simView && !simTilted ? sim.job() : undefined
     const cut = job === undefined ? () => false : simCut(job.units, setup, simTime)
     return {
       floors: decoratedFloors(setup, selected, passChoice, cut),
       slopes: slopedFloors(setup, selected, passChoice, cut),
     }
-  }, [setup, selected, passChoice, simActive, simTilted, simTime, sim])
+  }, [setup, selected, passChoice, simView, simTilted, simTime, sim])
   return useMemo(() => {
     if (data === undefined || plan === undefined || setup === undefined || doc === undefined)
       return null
@@ -366,9 +349,7 @@ export function usePlanScene(mode: AppMode): RunScene | null {
         ? {}
         : simMesh !== undefined
           ? { inProcessStock: { mesh: simMesh, operations: 1, solid: true } }
-          : inProcessStock === undefined
-            ? {}
-            : { inProcessStock }),
+          : {}),
       ...(stockShown ? simLayer : {}),
       ...(simMarks === undefined || simMarks.length === 0
         ? {}
@@ -381,10 +362,8 @@ export function usePlanScene(mode: AppMode): RunScene | null {
     laser,
     simMarks,
     floors,
-    inProcessStock,
     simMesh,
     simLayer,
-    simActive,
     simView,
     drawingCovers,
     simTool,

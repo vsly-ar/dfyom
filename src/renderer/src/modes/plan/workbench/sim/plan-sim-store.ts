@@ -2,8 +2,7 @@
 // shown (`planSimInput`), its sweep in a worker (plan-sim-host.ts), the simulated stock as Run's
 // layer reads it (`PlanSimSource`, a `SimStockSource` fed with the worker's tile messages through
 // `applySimTiles`) and the playback: the playhead, play/pause, the speed. The canvas's
-// Simulation view sets `active`; the plan scene draws the stock and the tool marker then. SV5: the
-// 3D view's **cut so far** toggle sets it `still`: the stock at the scope's start, no playhead.
+// Simulation view sets `active`; the plan scene draws the stock and the tool marker then.
 // SM-10f: a tilted setup's job plays on the stock model's truth; its surface arrives as a mesh
 // (`tiltedMesh`), drawn as the in-process stock is, with its rapid marks (`rapidMarks`).
 // Doc: docs/plans/proposal-plan-workbench.md#implementation-pw10
@@ -46,11 +45,6 @@ export type PlanSimStatus =
 export interface PlanSimState {
   /** The Simulation view shows (the scene draws the simulated stock). */
   readonly active: boolean
-  /**
-   * SV5: active for the 3D view's **cut so far** (the stock at the scope's start): no playback,
-   * no tool marker, the playhead held at 0.
-   */
-  readonly still: boolean
   readonly status: PlanSimStatus
   readonly error: string | undefined
   /** The job's key (a job with the same key keeps the playhead). */
@@ -78,8 +72,7 @@ export interface PlanSimState {
   readonly stockId: number | undefined
   /** The stock's library Material (the simulated stock's look). */
   readonly material: SimMaterialRef | undefined
-  /** `still`: the 3D view's cut so far (SV5); entering it pauses at the start. */
-  setActive(active: boolean, still?: boolean): void
+  setActive(active: boolean): void
   /** A new input (a scope, a toolpath, a plan change): laid unless its key is the same. */
   load(input: PlanSimInput | undefined, material?: SimMaterialRef): void
   play(): void
@@ -268,7 +261,6 @@ export function createPlanSimStore(
 
   const store = createStore<PlanSimState>()((set, get) => ({
     active: false,
-    still: false,
     status: 'idle',
     error: undefined,
     key: undefined,
@@ -286,17 +278,9 @@ export function createPlanSimStore(
     rapidMarks: [],
     stockId: undefined,
     material: undefined,
-    setActive(active, still = false) {
-      const was = get()
-      if (active === was.active && still === was.still) return
-      set({ active, still: active && still })
-      // the 3D view's cut so far: the stock at the scope's start (a job kept from the Simulation
-      // view goes back there)
-      if (active && still) {
-        stopLoop()
-        set({ playing: false })
-        if (job !== undefined && was.time !== 0) move(0)
-      }
+    setActive(active) {
+      if (active === get().active) return
+      set({ active })
       if (!active) {
         clear('idle')
         channel?.close()
@@ -343,7 +327,7 @@ export function createPlanSimStore(
     },
     play() {
       const s = get()
-      if (s.status !== 'ready' || job === undefined || s.still) return
+      if (s.status !== 'ready' || job === undefined) return
       // at the end: from the start again
       if (s.time >= s.duration) move(0)
       set({ playing: true })
