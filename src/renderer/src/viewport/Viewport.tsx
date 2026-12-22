@@ -1410,7 +1410,8 @@ export function Viewport({
           anchor={anchor}
           tabs={pick ? null : tabs}
           operationDrag={mover}
-          moveKey={moveKey}
+          // the view cube keeps its press, over a pocket too
+          moveKey={moveKey && !overCube}
           split={pick ? null : split}
           clonePath={pick ? null : clonePath}
           guide={guide}

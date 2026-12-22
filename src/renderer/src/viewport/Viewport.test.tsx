@@ -619,6 +619,13 @@ describe('Viewport', () => {
     const region = screen.getByRole('region', { name: '3D viewport' })
     fireEvent.pointerMove(region, { ctrlKey: true })
     expect(sceneProps.last['moveKey']).toBe(true)
+    // over the view cube (jsdom: the view's right edge is x 0) a press is the cube's
+    const canvas = region.appendChild(document.createElement('canvas'))
+    fireEvent.pointerMove(canvas, { ctrlKey: true, clientX: -90, clientY: 50 })
+    expect(sceneProps.last['moveKey']).toBe(false)
+    fireEvent.pointerMove(canvas, { ctrlKey: true, clientX: -300, clientY: 50 })
+    expect(sceneProps.last['moveKey']).toBe(true)
+    canvas.remove()
     // the reason only while the key is held
     unmount()
     const copy = renderUi(<Viewport mesh={mesh} operationDrag={{ refused: 'Copy of Pocket 1' }} />)
