@@ -10,7 +10,7 @@
  */
 import { Err, fail, Ok, type AppResult } from '../../shared/result'
 import type { Vec2 } from '../geometry/model'
-import { chainBounds, line, type Bounds2 } from '../geometry/2d/model'
+import { chainBounds, line, regionLoops, type Bounds2 } from '../geometry/2d/model'
 import {
   numberRegion,
   orientPath,
@@ -34,7 +34,7 @@ import {
   type ResolvedShape,
 } from './shape'
 import { resolveEngraving } from './engraving/resolve'
-import { isOpenShape } from './surfaces'
+import { isClosedLine, isOpenShape } from './surfaces'
 import { areaOffFloor, floorStart, slotBand } from './floor-start'
 import type { Outline } from '../geometry/outline'
 import type { ShapeFacts, ShapeFactsTable } from './validate'
@@ -303,6 +303,26 @@ export function shapeFacts(
         if (r.isErr())
           return Err(r.unwrapErr().prefixIssues('operations', op.id, 'shapes', p.shapeId))
       }
+    // DF1198 LC4: a Line's tabs hold closed loops, `count` on each
+    if (op.kind === 'line' && op.tabs !== undefined) {
+      const open = !isClosedLine(op, shapes)
+      const lengths: number[] = []
+      if (!open && port !== undefined)
+        for (const p of op.paths) {
+          if (isInlinePath(p)) continue
+          const placed = placeShape(port, p, shapes)
+          if (placed.isErr()) return Err(placed.unwrapErr().prefixIssues('operations', op.id))
+          const o = placed.unwrap().outline
+          if (o.kind === 'region') lengths.push(...regionLoops(o.region).map(chainLength))
+        }
+      out.set(op.id, {
+        open,
+        ...(lengths.length === 0
+          ? {}
+          : { length: lengths.reduce((a, b) => a + b, 0), outlines: lengths }),
+      })
+      continue
+    }
     // DF145: a facing's shape region too
     const shape =
       op.kind === 'pocket' || op.kind === 'profile'

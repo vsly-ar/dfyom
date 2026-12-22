@@ -5,6 +5,7 @@
  * construction surfaces and `dfm.surfaceCutAway`). Pure; the geometry types are owned by src/core/geometry/model.ts.
  * Doc: docs/modes/design.md#implementation-task-25, docs/architecture/geometry.md#evaluation-rules
  */
+import { tabbedLine } from '../geometry/line-profile'
 import { collect, Err, fail, Ok, type AppResult } from '../../shared/result'
 import type { ProjectDoc } from '../project/document'
 import { lineCutter } from './tool-choice'
@@ -823,7 +824,8 @@ function operationGeometry(
               x.levels !== undefined ? x.levels : linePathLevels(x.path, x.shape, shapes),
             )
           : []
-      return Ok({
+      const cutter = lineCutter(op, ctx.snapshots, walled)
+      const g: Extract<OperationGeometry, { kind: 'line' }> = {
         kind: 'line',
         id: op.id,
         ...direction,
@@ -843,13 +845,35 @@ function operationGeometry(
               },
             }
           : {}),
-        cutter: lineCutter(op, ctx.snapshots, walled),
+        cutter,
         ...(op.angle !== undefined ? { vAngle: op.angle.canonical } : {}),
         ...(op.depth.kind === 'through' ? { through: true as const } : {}),
         ...(walled ? { walled: true as const } : {}),
         // DF1198: `through` implies it, so today's through Lines keep their geometry
         ...(op.cut === true && op.depth.kind !== 'through' ? { cut: true as const } : {}),
+      }
+      const tabs = op.tabs
+      if (tabs === undefined || !(tabs.count.canonical > 0)) return Ok(g)
+      // LC4: held by tabs it is the profile along its loops (engraved-patterns.md § LC-3)
+      const held = tabbedLine(g, {
+        count: tabs.count.canonical,
+        width: tabs.width.canonical,
+        thickness: tabs.thickness.canonical,
       })
+      if (held !== undefined) return Ok(held)
+      // a split piece's loop cut open at the seam holds no tabs; else loops share edges
+      return op.within.isSome()
+        ? Ok(g)
+        : fail('model.invariant', `${op.id}: tabs need closed paths that share no edge`, {
+            issues: [
+              {
+                path: ['operations', op.id, 'tabs'],
+                rule: 'lineTabs',
+                message: 'tabs need closed paths that share no edge',
+              },
+            ],
+            where: 'toGeometryInput',
+          })
     }
     case 'mark': {
       // DF234 LZ7: the shape as placed, a region or (a single-line text, a drawing) open paths

@@ -388,11 +388,15 @@ export function toolFit(
       if (tool.type !== 'flatEndMill')
         return {
           rule: 'type',
-          detail: 'a profile needs a flat end mill',
+          detail:
+            op.line === true
+              ? 'a through Line needs a flat end mill'
+              : 'a profile needs a flat end mill',
           values: { needs: 'flatEndMill' },
         }
       unfit =
-        wider(op.slotWidth, 'slot', 'slot') ??
+        // DF1198 LC4: a tabbed Line's slot is the tool's width
+        (op.line === true ? undefined : wider(op.slotWidth, 'slot', 'slot')) ??
         // DF122 R4: a roughing profile enters the slot or opening; no corner rule (its owner's)
         (op.roughing === true
           ? op.side !== 'inside'

@@ -34,6 +34,7 @@ import { roundRadius, roundRadiusHolds } from './round'
 import {
   bottomEdgeFace,
   isGeneralShape,
+  isInlinePath,
   isStockEdgeId,
   quantityParams,
   withParam,
@@ -139,6 +140,24 @@ export function isOpenShape(s: Shape, shapes: Part['shapes']): boolean {
   if (s.kind !== 'named') return false
   const items = shapes?.get(s.shapeId)?.items
   return items?.length === 1 && items[0]!.kind === 'path' && !items[0]!.closed
+}
+
+/**
+ * Whether every path of a Line is closed: placed shapes of closed loops only (no Straight or Arc,
+ * no open path, single-line text or engraving). Read from the definitions, without the 2D port.
+ * Doc: docs/modes/engraved-patterns.md#implementation-lc-3
+ */
+export function isClosedLine(
+  op: Extract<Operation, { kind: 'line' }>,
+  shapes: Part['shapes'],
+): boolean {
+  return op.paths.every((p) => {
+    if (isInlinePath(p)) return false
+    const s = shapes?.get(p.shapeId)
+    if (s === undefined) return true
+    if (s.engraving !== undefined || s.text?.font.singleLine === true) return false
+    return s.items.every((i) => i.kind !== 'path' || i.closed)
+  })
 }
 
 /**
@@ -318,6 +337,18 @@ export class SurfaceTable {
               put(`${op.id}.tab[${t}].top`, i, d, top, true)
           })
           break
+        case 'line': {
+          // DF1198 LC4: a through Cut's tabs, a profile's
+          const tabs = op.tabs
+          if (tabs === undefined || op.depth.kind !== 'through') break
+          const n = Number.isInteger(tabs.count.canonical) ? tabs.count.canonical : 0
+          on(op.on).map((e) => {
+            const d = e.direction
+            const top = plus(minus(levels.face(d), levels.extent(d)), ofQuantity(tabs.thickness))
+            for (let t = 0; t < n; t++) put(`${op.id}.tab[${t}].top`, i, d, top, true)
+          })
+          break
+        }
       }
     })
     return new SurfaceTable(map, levels, below, frames, tilts)

@@ -282,6 +282,48 @@ describe('Line inspector: Through (DF147 SL3)', () => {
   })
 })
 
+describe('Line inspector: Tabs (DF1198 LC4)', () => {
+  it('offers Add tabs for a Cut through along a closed shape, with the count, width and thickness', async () => {
+    const { user, d, part, partId } = await renderLine()
+    await d.dispatch(
+      'design.shape.add',
+      { partId, items: [{ kind: 'rectangle', center: ['0', '0'], length: '30', width: '20' }] },
+      src,
+    )
+    // shape1 is open, shape2 closed
+    await d.dispatch(
+      'design.line.add',
+      { partId, paths: [{ shapeId: 'shape1', center: ['50', '30'] }], depth: 'through' },
+      src,
+    )
+    await user.click(await within(navigator()).findByRole('button', { name: /^Line 1/ }))
+    await within(inspector()).findByRole('heading', { name: 'Line 1' })
+    const add = () => within(inspector()).queryByRole('button', { name: 'Add tabs' })
+    expect(add()).toBeNull()
+    await choose(user, 'Path 1', 'Shape 2')
+    await waitFor(() => expect(add()).not.toBeNull())
+    const before = d.history.undoable.length
+    await user.click(add()!)
+    await waitFor(() =>
+      expect(part().operations[0]).toMatchObject({ tabs: { count: { source: '4' } } }),
+    )
+    expect(d.history.undoable.length).toBe(before + 1)
+    expect(
+      (await within(inspector()).findByLabelText('Tab count')) as HTMLInputElement,
+    ).toHaveValue('4')
+    expect(untipped(inspector()).missing).toEqual([])
+    await expectNoAxeViolations(inspector())
+    await user.clear(field('Tab width'))
+    await user.type(field('Tab width'), '5{Enter}')
+    await waitFor(() =>
+      expect(part().operations[0]).toMatchObject({ tabs: { width: { source: '5' } } }),
+    )
+    await user.click(within(inspector()).getByRole('button', { name: 'Remove tabs' }))
+    await waitFor(() => expect('tabs' in part().operations[0]!).toBe(false))
+    expect(add()).not.toBeNull()
+  })
+})
+
 describe('Line inspector: Shape Editor access (DF147 SL1)', () => {
   it('"New shape…" in the Path picker adds an open path, picks it and opens it, one undo step', async () => {
     const { user, d, part, partId, bridge } = await renderLine()

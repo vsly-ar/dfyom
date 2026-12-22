@@ -16,6 +16,7 @@ import { designMessages } from '../../messages/design'
 import { designTip } from '../../messages/design-help'
 import { infoMessages } from '../../messages/info'
 import { dfmMessages } from '../../messages/dfm'
+import { lineMessages } from '../../messages/line'
 import { useCancelGesture } from '../../shell/hooks'
 import { useShell, useUi } from '../../shell/ShellContext'
 import {
@@ -42,6 +43,7 @@ import { NameField } from './NameField'
 import { OperationFields, warningPath, type OperationFieldsContext } from './OperationFields'
 import { partOperationIconProps } from './operation-icon'
 import { ToolField } from './ToolField'
+import { canAddLineTabs } from './line-tabs'
 import type { DesignPart } from './model'
 import { useCommand, useDesignSelection, type DesignWarnings } from './useDesign'
 import { CutField } from './CutField'
@@ -67,7 +69,8 @@ function useOpenFeature(): (featureId: string, field: string | undefined) => voi
  * Hole 1" selects the feature and focuses the mapped field, where the fix is (ui.md § Owned
  * operations and clone instances); undefined for plain operations and findings without one.
  * PFQ5 (stock and part PF5): `notCutFree`'s fix **Add outline** adds the outside profile on the
- * part's border (tabs by default) and selects it.
+ * part's border (tabs by default) and selects it. DF1198: a loose piece inside a closed through
+ * Line gets **Add tabs**.
  */
 export function useFixIn(part: DesignPart | undefined): FixIn {
   const open = useOpenFeature()
@@ -85,6 +88,17 @@ export function useFixIn(part: DesignPart | undefined): FixIn {
           }),
       }
     }
+    // DF1198: a Line cut through along closed shapes frees its piece: tabs hold it
+    if (part !== undefined && w.code === 'dfm.loosePiece' && canAddLineTabs(part, w.operation))
+      return {
+        label: lineMessages.addTabs,
+        onApply: () =>
+          void call('design.line.update', {
+            partId: part.dto.id,
+            operationId: w.operation,
+            tabs: {},
+          }),
+      }
     if (part === undefined || w.suggestion === undefined) return undefined
     const feature = featureOfWarning(part, w)
     if (feature === undefined) return undefined

@@ -214,6 +214,8 @@ export const ProfileGeometrySchema = z.strictObject({
     } satisfies Record<keyof ProfileSkin, z.ZodType>)
     .exactOptional(),
   relief: ReliefSchema,
+  // DF1198 LC4: a tabbed through Line
+  line: z.literal(true).exactOptional(),
 })
 
 /** The generator input of `generatePocket` (v0.1 contours). */

@@ -19,6 +19,7 @@ import {
   straightWalled,
   tightestBend,
 } from '../geometry/line'
+import { lineOfProfile } from '../geometry/line-profile'
 import {
   CHAMFER_ANGLE_TOLERANCE,
   EPSILON,
@@ -344,7 +345,9 @@ export function fittingLibraryTools(input: ChoiceInput): LibraryCandidate[] {
     return a === undefined ? 0 : Math.abs(a - want)
   }
   // DF1198: among a Cut's flat end mills, one that turns the path's tightest arc
-  const bend = g.kind === 'line' && straightWalled(g) ? tightestBend(g) : undefined
+  const cutLine = g.kind === 'profile' && g.line === true ? lineOfProfile(g, localOf(input)) : g
+  const bend =
+    cutLine.kind === 'line' && straightWalled(cutLine) ? tightestBend(cutLine) : undefined
   const turns = (c: LibraryCandidate) =>
     bend === undefined || c.tool.diameter.canonical / 2 <= bend + EPSILON ? 0 : 1
   const vBitFirst = (c: LibraryCandidate) => (line && c.tool.type === 'taperedBallEndMill' ? 1 : 0)
@@ -461,7 +464,7 @@ function generalizedCandidates(input: ChoiceInput): GeneralizedTool[] {
   // DF147 SL3: a through Line takes the end mills below; SL4: so does a walled one
   const g = input.geometry
   // DF1198: and a cut one
-  const straightWalls = g.kind === 'line' && straightWalled(g)
+  const straightWalls = g.kind === 'line' ? straightWalled(g) : g.kind === 'profile'
   // EB6: a fillet's generalized tool is a ball end mill (no generalized corner rounding end
   // mill: sizes vary by maker, EBQ9), the largest standard size up to FILLET_BALL_MAX that fits
   if (op.kind === 'chamfer' && op.radius !== undefined) {

@@ -17,6 +17,7 @@ import type { Quantity } from '../../../../core/quantity/quantity'
 import type { OperationDTO } from '../../../../core/design/part.dto'
 import { SHAPE_ID_PATTERN } from '../../../../core/design/shape.dto'
 import { designTip } from '../../messages/design-help'
+import { designMessages } from '../../messages/design'
 import { lineMessages } from '../../messages/line'
 import { DEFAULTS, isCutLineDTO } from '../../../../core/design/operation'
 import type { UnitSystem } from '../../../../core/project/document'
@@ -47,6 +48,7 @@ import {
   type FaceEdge,
   type LineGeometryMode,
 } from './line-geometry'
+import { canAddLineTabs } from './line-tabs'
 import { defaultUnit, linePathArgs, quantityAt } from './model'
 import { surfaceFace } from './outline'
 import { EDIT_SHAPE, NEW_SHAPE } from './operation-shape'
@@ -169,6 +171,7 @@ export function LineInspector({
           />
         )}
         {cut ? <SlotReadout ctx={ctx} op={op} /> : null}
+        {mode === 'through' ? <LineTabFields ctx={ctx} op={op} /> : null}
       </InspectorGroup>
       {tool}
     </>
@@ -235,6 +238,68 @@ function SlotReadout({
     <p className={styles['muted']} data-line-slot>
       {t.slotReadout(lengthSource(Math.round(width * 1000) / 1000, ctx.units))}
     </p>
+  )
+}
+
+/**
+ * DF1198 LC4: the tabs of a cut through along closed paths: Add tabs, then the profile's count,
+ * width and thickness and Remove tabs. A plan copy only edits the values of the ones there are.
+ */
+function LineTabFields({
+  ctx,
+  op,
+}: {
+  ctx: OperationFieldsContext
+  op: LineDTO
+}): React.JSX.Element | null {
+  const editable = !ctx.readOnly && ctx.lineShapeActions !== undefined
+  if (op.tabs === undefined)
+    return editable && canAddLineTabs(ctx.part, op.id) ? (
+      <div className={styles['pickerActions']}>
+        <Button
+          size="sm"
+          icon={<Icon name="tabs" />}
+          onClick={() => ctx.send({ tabs: {} }, 'tabs.count')}
+        >
+          {t.addTabs}
+        </Button>
+      </div>
+    ) : null
+  const p = designMessages.inspector
+  return (
+    <>
+      <ParamField
+        ctx={ctx}
+        path="tabs.count"
+        stepKind="count"
+        label={p.tabsCount}
+        kind="scalar"
+        icon="tabs"
+      />
+      <ParamField
+        ctx={ctx}
+        path="tabs.width"
+        stepKind="small"
+        label={p.tabsWidth}
+        kind="length"
+        icon="tabWidth"
+      />
+      <ParamField
+        ctx={ctx}
+        path="tabs.thickness"
+        stepKind="depth"
+        label={p.tabsThickness}
+        kind="length"
+        icon="tabThickness"
+      />
+      {editable ? (
+        <div className={styles['pickerActions']}>
+          <Button size="sm" onClick={() => ctx.send({ tabs: null }, 'tabs.count')}>
+            {t.removeTabs}
+          </Button>
+        </div>
+      ) : null}
+    </>
   )
 }
 

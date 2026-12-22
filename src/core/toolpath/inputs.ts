@@ -5,6 +5,7 @@
  * only its plain output crosses to the worker.
  * Doc: docs/architecture/workers.md#plan-operation-to-generator-input
  */
+import { withToolSlot } from '../geometry/line-profile'
 import { Err, fail, Ok, type AppResult } from '../../shared/result'
 import { cutValue } from '../design/cut-size'
 import { cutOperationGeometry, toGeometryInput } from '../design/geometry-input'
@@ -288,7 +289,9 @@ function targetGeometry(
       nominal?.kind === 'drilling' && bore.unwrap() !== undefined
         ? { ...nominal, diameter: bore.unwrap()! }
         : nominal
-    if (g === undefined || g.kind !== input.kind)
+    // DF1198 LC4: a Line held by tabs is cut as the profile along it, as wide as the tool
+    const kind = g?.kind === 'profile' && g.line === true ? 'line' : g?.kind
+    if (g === undefined || kind !== input.kind)
       return fail('internal.unexpected', `operation ${op.id} is not a ${input.kind} of the part`, {
         where: WHERE,
         data: { planOperationId: id },
@@ -344,7 +347,14 @@ function targetGeometry(
       const t = input.throughDepths?.get(op.id)
       const own = t === undefined ? rest : { ...rest, throughDepth: t }
       // a skin's top follows both (DF964)
-      ops.push(own.kind === 'profile' ? withTabLift(own, input.tabLifts?.get(op.id)) : own)
+      ops.push(
+        own.kind === 'profile'
+          ? withTabLift(
+              withToolSlot(own, input.tool.diameter.canonical),
+              input.tabLifts?.get(op.id),
+            )
+          : own,
+      )
     } else if (local.kind === 'chamfer' && input.recesses !== undefined) {
       // DF709: the walls the plan's order leaves, as its depths and checks read them
       const { recess: __, ...rest } = local

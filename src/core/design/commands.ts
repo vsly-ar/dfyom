@@ -72,6 +72,7 @@ import {
   type Line,
   type Mark,
   type LineDepth,
+  type LineTabs,
   type LinePath,
   type Point,
   type Operation,
@@ -370,7 +371,19 @@ const lineParams = {
   // DF1198 (engraved-patterns.md § Line for cutting)
   cut: z.boolean().describe('true: a slot, flat end mill; else engraved'),
   blend: Src.describe('±, at level steps; default 1 mm'),
+  // DF1198 LC4; evenly spaced, so no `positions`
+  tabs: z
+    .strictObject({
+      count: Src.optional(),
+      width: Src.optional(),
+      thickness: Src.optional(),
+    })
+    .nullable(),
 }
+/** Listed short: a Line's tabs are a profile's less `positions` (tools/list budget). */
+const LINE_TABS_LISTED = z
+  .looseObject({})
+  .describe('Through, closed: {count, width, thickness} per loop; null = none')
 
 /** The chamfer's args; edge breaks list the same (edge-break-commands.ts, tools/list once). */
 export const chamferParams = {
@@ -3119,9 +3132,11 @@ const lineSpec: KindSpec<typeof lineParams, Line> = {
   kind: 'line',
   params: lineParams,
   required: ['paths'],
+  addListed: { tabs: LINE_TABS_LISTED },
   updateListed: {
     paths: listedAs('array', 'design.line.add paths'),
     depth: z.unknown().describe('As design.line.add depth'),
+    tabs: listedAs('object', 'design.line.add tabs'),
   },
   build: (a, prev, { f, id, name, ops }) => {
     const depth = lineDepthOf(f, a.depth, prev?.depth)
@@ -3129,13 +3144,16 @@ const lineSpec: KindSpec<typeof lineParams, Line> = {
     if (a.cut === false && depth.kind === 'through')
       f.refuse('cut', 'lineThroughCut', 'a through Line is cut: give it a depth to engrave it')
     const cut = depth.kind === 'through' || (a.cut ?? isCutLine(prev))
+    const paths = a.paths === undefined ? prev!.paths : a.paths.map((p, i) => f.linePath(p, i))
+    // LC4: tabs go with what they hold: no longer through, or one open Straight / Arc
+    const holds = depth.kind === 'through' && !paths.some(isInlinePath)
     return {
       kind: 'line',
       id,
       name,
       generalTolerance: prev?.generalTolerance ?? NO_TOLERANCE,
       on: a.on ?? prev?.on ?? defaultOn(ops),
-      paths: a.paths === undefined ? prev!.paths : a.paths.map((p, i) => f.linePath(p, i)),
+      paths,
       depth,
       ...(cut ? { cut: true as const } : {}),
       blend:
@@ -3146,8 +3164,27 @@ const lineSpec: KindSpec<typeof lineParams, Line> = {
             : Some(f.q('blend', 'length', a.blend)),
       // a split piece's cell stays through an edit of the piece's copy
       within: prev?.within ?? None,
+      ...lineTabsOf(f, a.tabs, holds ? prev?.tabs : undefined),
     }
   },
+}
+
+/**
+ * A Line's tabs from their arg (null: none), else `prev`'s. Doc: docs/modes/engraved-patterns.md#implementation-lc-3
+ */
+function lineTabsOf(
+  f: Fields,
+  a: z.output<typeof lineParams.tabs> | undefined,
+  prev: LineTabs | undefined,
+): { tabs?: LineTabs } {
+  if (a === null || (a === undefined && prev === undefined)) return {}
+  return {
+    tabs: {
+      count: f.pick('tabs.count', 'scalar', a?.count, prev?.count, 'tabCount'),
+      width: f.pick('tabs.width', 'length', a?.width, prev?.width, 'tabWidth'),
+      thickness: f.pick('tabs.thickness', 'length', a?.thickness, prev?.thickness, 'tabThickness'),
+    },
+  }
 }
 
 /** A Line's depth from its arg, else `prev`, else `fallback()` (default: the constant default). */

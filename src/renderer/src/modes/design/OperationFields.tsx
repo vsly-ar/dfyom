@@ -108,6 +108,9 @@ export function paramTip(kind: OperationDTO['kind'], path: string): HelpTip | un
       'depth.max': l.max,
       'depth.min': l.min,
       blend: l.blend,
+      'tabs.count': tips.tabsCount,
+      'tabs.width': tips.tabsWidth,
+      'tabs.thickness': tips.tabsThickness,
     }
     return line[p]
   }

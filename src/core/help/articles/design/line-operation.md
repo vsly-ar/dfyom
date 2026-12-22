@@ -33,3 +33,5 @@ Typical: 0.5–2 mm with a 60° or 90° V-bit on wood and plastic.
 ## Through
 
 A cut can go through the stock: a slot as wide as the tool. Along an open line it parts the stock, a [[cut-off]]; along a closed shape it frees the piece inside. Both sides must be held: they come apart on the last pass.
+
+**Add tabs** keeps the piece inside a closed shape in place: [[tabs]] spaced evenly round every loop, with the count, width and thickness of a profile's. For tabs at chosen places, use a [[profile]] with **Side** On line.

@@ -492,6 +492,18 @@ export interface Line extends Common {
    * Doc: docs/modes/layer-joints.md#decisions-proposed (LJ-F)
    */
   readonly angle?: Quantity | undefined
+  /**
+   * DF1198 LC4: what holds the pieces a through Cut along closed paths frees, `count` per loop, as
+   * a profile's (rule `lineTabs`). Absent = none.
+   */
+  readonly tabs?: LineTabs
+}
+
+/** A Line's tabs: a profile's, always evenly spaced. */
+export interface LineTabs {
+  readonly count: Quantity
+  readonly width: Quantity
+  readonly thickness: Quantity
 }
 
 /**
@@ -899,6 +911,11 @@ export function quantityParams(op: Operation): { path: string; value: Quantity }
         add('depth.max', op.depth.max)
       }
       addOpt('blend', op.blend)
+      if (op.tabs !== undefined) {
+        add('tabs.count', op.tabs.count)
+        add('tabs.width', op.tabs.width)
+        add('tabs.thickness', op.tabs.thickness)
+      }
       break
     case 'mark':
       shape(op.shape)
@@ -947,6 +964,8 @@ export function withParam(op: Operation, path: string, value: Quantity): Operati
 function lineWithParam(op: Line, path: string, value: Quantity): Line {
   const parts = path.split('.')
   if (parts[0] === 'blend') return { ...op, blend: Some(value) }
+  if (parts[0] === 'tabs')
+    return op.tabs === undefined ? op : { ...op, tabs: { ...op.tabs, [parts[1]!]: value } }
   if (parts[0] === 'depth') {
     if (parts[1] === undefined) return { ...op, depth: { kind: 'constant', depth: value } }
     if (parts[1] === 'min' || parts[1] === 'max') {
@@ -1375,7 +1394,20 @@ function parseOperation(dto: OperationDTO): AppResult<Operation> {
               pointFromDTO(w.max, 'within', 'max'),
             ]).map(([min, max]) => Some({ min: min!, max: max! }))
       const angle = optQ(dto.angle, 'angle')
-      return collect<unknown>([paths, depth, blend, within, angle]).map(() => ({
+      const held = dto.tabs
+      const tabs: AppResult<LineTabs | undefined> =
+        held === undefined
+          ? Ok(undefined)
+          : collect([
+              q(held.count, 'tabs', 'count'),
+              q(held.width, 'tabs', 'width'),
+              q(held.thickness, 'tabs', 'thickness'),
+            ]).map(([count, width, thickness]) => ({
+              count: count!,
+              width: width!,
+              thickness: thickness!,
+            }))
+      return collect<unknown>([paths, depth, blend, within, angle, tabs]).map(() => ({
         ...base,
         kind: 'line',
         on: dto.on,
@@ -1385,6 +1417,7 @@ function parseOperation(dto: OperationDTO): AppResult<Operation> {
         blend: blend.unwrap(),
         within: within.unwrap(),
         ...(angle.unwrap().isSome() ? { angle: angle.unwrap().unwrap() } : {}),
+        ...(tabs.unwrap() === undefined ? {} : { tabs: tabs.unwrap()! }),
       }))
     }
     case 'mark':
@@ -1600,6 +1633,15 @@ export function operationToDTO(op: Operation): OperationDTO {
         ...(op.cut === true ? { cut: true } : {}),
         ...(op.blend.isSome() ? { blend: op.blend.unwrap().toDTO() } : {}),
         ...(op.angle !== undefined ? { angle: op.angle.toDTO() } : {}),
+        ...(op.tabs === undefined
+          ? {}
+          : {
+              tabs: {
+                count: op.tabs.count.toDTO(),
+                width: op.tabs.width.toDTO(),
+                thickness: op.tabs.thickness.toDTO(),
+              },
+            }),
         ...(op.within.isSome()
           ? {
               within: {

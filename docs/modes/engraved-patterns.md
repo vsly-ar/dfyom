@@ -9,16 +9,16 @@ The user asked (TG #352): "add a new feature: an engraved pattern and an operati
 
 ## Decisions
 
-| Id   | Decision (accepted by delegation, D70)                                                                                                                                                                                                                                                                                          | Section                                       |
-| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
-| EP-A | **A new operation kind `line`**, not a profile variant. A Line takes many paths, cuts on the centreline at a depth that may vary, and accepts V-bits, ball and flat end mills. It has no `slotWidth`, no tabs and no cut side. Profile `side: 'on'` stays for constant-width grooves and slots                                  | [Line operation](#line-operation)             |
-| EP-B | **Depth is stored as levels on shapes.** Path items of named shapes get optional per-vertex `levels` (0..1). The operation maps them to depths with `{ min, max }`. The geometry stays one shape and editable in the Shape Editor, and changing min/max needs no re-import                                                      | [Levels](#levels-on-shapes)                   |
-| EP-C | **SVG encoding:** stroke darkness → level (black = deepest), a colour legend at import that can override any colour, `data-level` (one value or stops start → end) for exact values, and elements whose ends meet chained into one line. Stroke width → depth is an import option. Gradients come later, and opacity is ignored | [SVG encoding](#svg-encoding)                 |
-| EP-D | **Toolpath:** centreline, depth passes at most `stepdown` deep (even passes: pass k clamps at −k · max depth / n, DF158), open lines alternate direction, **ramp-back entry** within `rampAngle`, level steps **blended** over ±`blend`, helical arcs. Lines in nearest-neighbour order, each finished before the next          | [Toolpath](#toolpath-plan)                    |
-| EP-E | **The engraved pattern is its own feature kind `engraving`.** It shares Pattern's layout code and schema (lattice, spacing, boundary, margin, fit) and its Presets dialog. It differs in the motif (lines), in allowing tiles to touch or overlap, and in chaining and de-duplicating lines across tiles                        | [Engraved pattern](#engraved-pattern-feature) |
-| EP-F | **"Round surface" = a round flat part** (coaster, lid, box top) cut on a 3-axis machine. Circular presets are single round motifs that **fit the boundary**, and polar lattices with **radial** rotation. No cylinder wrapping (needs a 4th axis)                                                                               | [Round parts](#round-parts)                   |
-| EP-G | **Presets are SVG files shipped in `src/core/design/engraving/presets/`.** They are created for DFYOM under GPL-3.0-or-later and loaded as text. A shipped preset never changes; a new design gets a new id                                                                                                                     | [Presets](#presets)                           |
-| EP-H | **Agent API:** `design.line.add/update` and `design.engraving.add/update` (updates as listed sketches; the engraving's layout args as sketches of `design.pattern.add`'s), and `levels` on `design.shape.import`. ≤ 3.0 K of `tools/list` in all                                                                                | [Agent API](#agent-api)                       |
+| Id   | Decision (accepted by delegation, D70)                                                                                                                                                                                                                                                                                                                        | Section                                       |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| EP-A | **A new operation kind `line`**, not a profile variant. A Line takes many paths, cuts on the centreline at a depth that may vary, and accepts V-bits, ball and flat end mills. It has no `slotWidth` and no cut side; tabs only on a closed through cut ([DF1198](#line-for-cutting-df1198)). Profile `side: 'on'` stays for constant-width grooves and slots | [Line operation](#line-operation)             |
+| EP-B | **Depth is stored as levels on shapes.** Path items of named shapes get optional per-vertex `levels` (0..1). The operation maps them to depths with `{ min, max }`. The geometry stays one shape and editable in the Shape Editor, and changing min/max needs no re-import                                                                                    | [Levels](#levels-on-shapes)                   |
+| EP-C | **SVG encoding:** stroke darkness → level (black = deepest), a colour legend at import that can override any colour, `data-level` (one value or stops start → end) for exact values, and elements whose ends meet chained into one line. Stroke width → depth is an import option. Gradients come later, and opacity is ignored                               | [SVG encoding](#svg-encoding)                 |
+| EP-D | **Toolpath:** centreline, depth passes at most `stepdown` deep (even passes: pass k clamps at −k · max depth / n, DF158), open lines alternate direction, **ramp-back entry** within `rampAngle`, level steps **blended** over ±`blend`, helical arcs. Lines in nearest-neighbour order, each finished before the next                                        | [Toolpath](#toolpath-plan)                    |
+| EP-E | **The engraved pattern is its own feature kind `engraving`.** It shares Pattern's layout code and schema (lattice, spacing, boundary, margin, fit) and its Presets dialog. It differs in the motif (lines), in allowing tiles to touch or overlap, and in chaining and de-duplicating lines across tiles                                                      | [Engraved pattern](#engraved-pattern-feature) |
+| EP-F | **"Round surface" = a round flat part** (coaster, lid, box top) cut on a 3-axis machine. Circular presets are single round motifs that **fit the boundary**, and polar lattices with **radial** rotation. No cylinder wrapping (needs a 4th axis)                                                                                                             | [Round parts](#round-parts)                   |
+| EP-G | **Presets are SVG files shipped in `src/core/design/engraving/presets/`.** They are created for DFYOM under GPL-3.0-or-later and loaded as text. A shipped preset never changes; a new design gets a new id                                                                                                                                                   | [Presets](#presets)                           |
+| EP-H | **Agent API:** `design.line.add/update` and `design.engraving.add/update` (updates as listed sketches; the engraving's layout args as sketches of `design.pattern.add`'s), and `levels` on `design.shape.import`. ≤ 3.0 K of `tools/list` in all                                                                                                              | [Agent API](#agent-api)                       |
 
 ## Line operation
 
@@ -360,7 +360,7 @@ The user: "I think I need a 'Straight Line' operation: I'd use it to cut out the
 
 - **Through Line (Q237):** `depth: 'through'` (stock extent under the face plus the profile's `breakthrough`), a flat end mill, the slot as wide as the tool (a wider slot is a Profile `on`, [design-v0.3.md § Cut side and open shapes](design-v0.3.md#cut-side-and-open-shapes)). The `lessThanStockThickness` rule keeps holding for every other depth.
 - **Ends on the stock edge:** an end on or beyond a stock edge is an **open end**: passes enter from outside the stock at full level depth, as facing rows do (no ramp needed); an end inside the face keeps ramp-back.
-- **Release:** a through Line that splits the stock is ordered as a through profile (after the operations on both sides, the freeing cut last) and takes the loose-piece check; no tabs in this slice (a straight cut-off frees a bar end, not a held part).
+- **Release:** a through Line that splits the stock is ordered as a through profile (after the operations on both sides, the freeing cut last) and takes the loose-piece check; no tabs in this slice (a straight cut-off frees a bar end, not a held part); closed paths got them with [DF1198](#implementation-lc-3).
 
 ### One-sided chamfer along a line
 
@@ -372,7 +372,7 @@ The user: "I think I need a 'Straight Line' operation: I'd use it to cut out the
 
 1. **Q235 – Where the simple line lives.** (1) **The Line operation with Straight / Arc / Shape modes, Straight by default** (above). (2) A separate "Straight line" operation kind. (3) Shapes only, with a quicker New shape… in the picker. _Recommendation: (1). One kind keeps one tool, one toolpath and one agent tool; the user's second suggestion._
 2. **Q236 – How an arc is given.** (1) **Start, a point it passes through, end** (any sweep below 360°, no small/large ambiguity, snaps to points). (2) Centre, radius, start and end angles. (3) Start, end, radius and direction (G-code style). _Recommendation: (1), with radius and sweep shown read-only._
-3. **Q237 – Cutting out along a line.** (1) **A through depth on the Line: flat end mill, slot = tool width, open ends enter from outside the stock, freeing-cut order and loose-piece check, no tabs.** (2) No Line change; Profile `on` gets the inline Straight / Arc geometry instead. (3) Both. _Recommendation: (1). The user asked for the Line; a wider slot or tabs remain Profile `on`'s job._
+3. **Q237 – Cutting out along a line.** (1) **A through depth on the Line: flat end mill, slot = tool width, open ends enter from outside the stock, freeing-cut order and loose-piece check, no tabs.** (2) No Line change; Profile `on` gets the inline Straight / Arc geometry instead. (3) Both. _Recommendation: (1). The user asked for the Line; a wider slot or tabs remain Profile `on`'s job._ Amended by [DF1198](#line-for-cutting-df1198): tabs along closed paths.
 4. **Q238 – Chamfering only the side that stays.** (1) **`edgeOf` a Line or a profile `on` with `edgeSide` left/right on the chamfer, picked as "the side that stays".** (2) A `keep` side on the Line, which a chamfer and the plan read. (3) A chamfer option on the Line itself. _Recommendation: (1). It reuses the edge chamfer and lifts edge-chamfers.md's "`on` profiles: later" for both kinds._
 
 ### Slices
@@ -427,7 +427,7 @@ The user: "I think I need a 'Straight Line' operation: I'd use it to cut out the
 
 ## Line for cutting (DF1198)
 
-Status: accepted by delegation, 2026-12-22, with its recommendations; LC-1 [built](#implementation-lc-1), LC-2 [built](#implementation-lc-2) (hardening [DF1198](../plans/hardening.md#intake-user-feedback-goes-here), the user: "allow using the Line for cutting, not just engraving"). Amends EP-A ("no tabs", with LC-3) and [Q237](#questions-q235q238) (with LC-2).
+Status: accepted by delegation, 2026-12-22, with its recommendations; LC-1 [built](#implementation-lc-1), LC-2 [built](#implementation-lc-2), LC-3 [built](#implementation-lc-3) (hardening [DF1198](../plans/hardening-log.md#intake-rows), the user: "allow using the Line for cutting, not just engraving"). Amends EP-A ("no tabs", with LC-3) and [Q237](#questions-q235q238) (with LC-2).
 
 ### What a Line can already do
 
@@ -471,7 +471,7 @@ Alternatives, not chosen:
 ### Data and commands
 
 - `cut?: true` on the line record; absent = Engrave, records unchanged. `depth: 'through'` implies it (stored too, so there is one flag to read).
-- `tabs?` on the line record, the profile's type; only with `cut`, Through and a closed path (new rule `lineTabs`, at `tabs`).
+- `tabs?` on the line record, the profile's count, width and thickness; only with `cut`, Through and a closed path (new rule `lineTabs`, at `tabs`).
 - `design.line.add` and `.update` take `cut` and `tabs` (listed as a sketch, "As design.profile.add tabs").
 - **`tools/list`:** ≈ +190 characters (`cut` 65 + 26, `tabs` 2 × 68, the shorter depth text −35). They do not fit in the 9 left; see [room](#room-in-toolslist).
 
@@ -485,7 +485,7 @@ Alternatives, not chosen:
 ### Rules and findings
 
 - A Cut needs a flat end mill (new rule `lineCutTool`; the plan's tool fit as for a through Line).
-- Through along closed paths without tabs: `plan.loosePiece`, as for a profile, with **Add tabs** as its fix.
+- Through along closed paths without tabs: the loose-piece finding, as for a profile; in Design with **Add tabs** as its fix.
 - A path that crosses itself or comes closer to itself than the tool: the groove-merge finding of Lines ([§ Crossings](#crossings-and-groove-width)); for a through Cut it is a warning, since a piece may come loose.
 - Release order: a through Cut along a shape is a freeing cut, last among the operations on both sides, as profiles and through Lines are.
 
@@ -533,6 +533,16 @@ LC-1 alone already answers most of the request.
 - **Release order** (`plan/order.ts`): a through Line whose paths are all closed frees what lies inside it, other through Lines and profiles included, and is freed by an outline round it (`loopBox`: by bounding boxes). A Line with an open path still parts the whole stock: last of all but the other freeing cuts. An operation after a closed one gets `plan.loosePiece` with the rules of a profile (`profileFirst` when it lies inside, else `releaseFirst`); `cutOffFirst` stays for open ones.
 - **Loose piece:** the slug inside closed through Lines is judged as a profile's "On line" (`lineProfile`, `geometry/line-profile.ts`: one outline per loop, the slot as wide as the tool). `cutOffLoose` reads one open path; closed ones beside it part nothing off.
 - **Tests:** `toolpath/line-cut.test.ts` (edge to edge, sloping floor, a bend, one end inside, order inside a Line; simulated slot), `design/line-through.test.ts`, `plan/line-cut-plan.test.ts` (order against pocket, inner cutout and outline; the loose piece held by a clamp or screw), `LineShape.test.tsx`. Golden `line-cut-off.nc` unchanged.
+
+### Implementation (LC-3)
+
+- **Record:** `Line.tabs` (`count`, `width`, `thickness`; the profile's defaults), kept only while the Line goes through along placed shapes. Rule `lineTabs` refuses them on a blind Line or an open path; `tabsFit` counts the shortest loop, since every loop gets `count` tabs.
+- **Evenly spaced only:** no entered positions. Tabs at chosen places (Place tabs, markers) are the Profile's "On line".
+- **Geometry:** a tabbed Line is handed on as that profile (`tabbedLine`, `geometry/line-profile.ts`; marked `line`), so the solid, the through depth, the tab findings and the toolpath are the profile's, not a second version of them. A Line without tabs keeps its own geometry and program. Loops that share an edge cannot be held by tabs and are refused.
+- **Toolpath** (`toolpath/requests/line.ts`): `region-profile.ts` per loop, inner loops first, the slot as wide as the plan's tool; steps and ramp from the Line's pass, no finishing pass.
+- **UI:** **Add tabs** in the Depth group of a Cut through along closed shapes and on its loose-piece finding; then Tab count, width and thickness and **Remove tabs**. A plan copy edits the values only.
+- **Clones:** the tabs are spaced again on the mirrored loop, not mirrored one by one.
+- **Tests:** `plan/line-tabs-plan.test.ts` (rules; the same moves as the Profile "On line"; simulated stock: four tabs stand, the slot is through between them, nothing beside it is cut; another tool; an opposite facing; nested loops), `LineShape.test.tsx`, `line.e2e.ts`.
 
 ### Room in tools/list
 

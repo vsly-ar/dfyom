@@ -198,6 +198,27 @@ test('line: a Straight line by two points cut in Plan; New shape… from the Pat
   await expect.poll(() => dfyom.app.windows().length).toBe(2)
   await expect(picker).toHaveText(/Shape 2/)
   await expect(inspector.getByRole('heading', { name: 'Line 1' })).toBeVisible()
+  // DF1198 LC-3: tabs hold the piece inside a closed shape
+  await page.evaluate(async () => {
+    const api = (
+      globalThis as unknown as {
+        dfyom: { call: (n: string, a: object) => Promise<{ ok: boolean; value?: unknown }> }
+      }
+    ).dfyom
+    const list = (await api.call('design.part.list', {})).value as { parts: { id: string }[] }
+    await api.call('design.shape.add', {
+      partId: list.parts[0]!.id,
+      name: 'Window',
+      items: [{ kind: 'rectangle', center: ['0', '0'], length: '40', width: '20' }],
+    })
+  })
+  await picker.click()
+  await page.getByRole('option', { name: 'Window' }).click()
+  // the button of the Depth group; the loose-piece finding offers the same below
+  await inspector.getByRole('button', { name: 'Add tabs' }).first().click()
+  await expect(inspector.getByLabel('Tab count')).toHaveValue('4')
+  await expect(inspector.getByRole('button', { name: 'Add tabs' })).toHaveCount(0)
+  await shootPanel(page, inspector, 'line-tabs')
   expect(dfyom.rendererErrors).toEqual([])
 })
 

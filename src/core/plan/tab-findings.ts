@@ -4,6 +4,7 @@
  * the operation's tool (`dfm.tabsMerge`); here it is the tool the plan cuts with.
  * Doc: docs/modes/design.md#tabs-that-merge-df811
  */
+import { withToolSlot } from '../geometry/line-profile'
 import { toGeometryInput } from '../design/geometry-input'
 import type { Region2dPort } from '../geometry/2d/port'
 import { localStock } from '../geometry/face'
@@ -61,7 +62,8 @@ export function tabsGoneFindings(plan: LoadedPlan, port?: Region2dPort): PlanWar
     op.designOperationIds.flatMap((id): PlanWarning[] => {
       const g = gone.get(id)
       const d = plan.part.operations.find((o) => o.id === id)
-      if (g === undefined || d?.kind !== 'profile') return []
+      if (g === undefined || (d?.kind !== 'profile' && d?.kind !== 'line')) return []
+      if (d.tabs === undefined) return []
       if (g.setups.every((i) => holdsOnSurface(plan.setups[i]!))) return []
       const { left, holds, tabs, count } = g
       const thickness = d.tabs.thickness.canonical
@@ -85,7 +87,10 @@ export function tabsGoneFindings(plan: LoadedPlan, port?: Region2dPort): PlanWar
 export function tabFindings(plan: LoadedPlan, port?: Region2dPort): PlanWarning[] {
   const tabbed = new Set(
     plan.part.operations.flatMap((o) =>
-      o.kind === 'profile' && o.depth.isNone() && o.skin === undefined ? [o.id] : [],
+      (o.kind === 'profile' && o.depth.isNone() && o.skin === undefined) ||
+      (o.kind === 'line' && o.tabs !== undefined)
+        ? [o.id]
+        : [],
     ),
   )
   const mine = plan.operations.filter((op) => op.designOperationIds.some((id) => tabbed.has(id)))
@@ -96,11 +101,12 @@ export function tabFindings(plan: LoadedPlan, port?: Region2dPort): PlanWarning[
   const { operations, stock } = geometry.unwrap()
   return mine.flatMap((op): PlanWarning[] => {
     const e = evaluateOperation(plan, op, undefined, undefined, undefined, port)
-    if (e.kind !== 'profile' || e.tool.isNone()) return []
+    if ((e.kind !== 'profile' && e.kind !== 'line') || e.tool.isNone()) return []
     const { diameter } = toolpathTool(e.tool.unwrap(), op.tool ?? '')
     return e.ops.flatMap((o): PlanWarning[] => {
-      const g = operations.find((x) => x.id === o.id)
-      if (g?.kind !== 'profile') return []
+      const own = operations.find((x) => x.id === o.id)
+      if (own?.kind !== 'profile') return []
+      const g = withToolSlot(own, diameter)
       const at =
         g.plane === undefined
           ? { op: g, stock: localStock(g.direction ?? '+z', stock) }

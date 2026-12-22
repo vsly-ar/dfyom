@@ -10,6 +10,9 @@ export const lineMessages = {
   /** DF1198: engraved with any Line tool, or cut as a slot (§ Line for cutting). */
   machining: 'Machining',
   machinings: { engrave: 'Engrave', cut: 'Cut' },
+  /** DF1198 LC4: tabs of a cut through along closed paths; also the loose-piece finding's fix. */
+  addTabs: 'Add tabs',
+  removeTabs: 'Remove tabs',
   slotReadout: (width: string) => `Slot ${width}`,
   /** DF147 SL2: the geometry mode and the inline fields (engraved-patterns.md § Simple Line). */
   geometry: 'Geometry',

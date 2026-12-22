@@ -20,6 +20,7 @@ import {
   isBottomChamfer,
   isInlinePath,
   isStockEdgeId,
+  type LineTabs,
   type Point,
   type Operation,
   type Part,
@@ -338,6 +339,44 @@ function checkTabPositions(
     min: width,
     actual: min,
   })
+}
+
+/**
+ * DF1198 LC4: a Line's tabs: only of a cut through along closed paths (`lineTabs`), a whole number
+ * per loop, that fit on the shortest loop, thinner than the stock.
+ * Doc: docs/modes/engraved-patterns.md#implementation-lc-3
+ */
+function checkLineTabs(
+  c: Checker,
+  through: boolean,
+  tabs: LineTabs,
+  facts: ShapeFacts | undefined,
+  T: Pick<Quantity, 'exact' | 'canonical'>,
+  direction: Direction,
+): void {
+  if (!through || facts?.open === true)
+    return c.check(false, 'tabs', 'lineTabs', 'tabs hold a cut through along closed paths only')
+  const n = tabs.count.canonical
+  const whole = tabs.count.exact.den === 1n
+  c.check(whole, 'tabs.count', 'integer', 'must be a whole number', { actual: n })
+  c.check(n >= 0, 'tabs.count', 'nonNegative', 'must be 0 or more', { actual: n })
+  const shortest = facts?.outlines === undefined ? undefined : Math.min(...facts.outlines)
+  if (c.positive(tabs.width, 'tabs.width') && whole && n > 0 && shortest !== undefined)
+    c.check(
+      n * tabs.width.canonical < shortest,
+      'tabs.width',
+      'tabsFit',
+      'all tabs must fit on the perimeter',
+      { max: shortest / n, actual: tabs.width.canonical },
+    )
+  if (c.positive(tabs.thickness, 'tabs.thickness'))
+    c.check(
+      tabs.thickness.exact.compare(T.exact) < 0,
+      'tabs.thickness',
+      'lessThanStockThickness',
+      `must be less than ${extentName(direction)}`,
+      { max: T.canonical, actual: tabs.thickness.canonical },
+    )
 }
 
 /**
@@ -711,6 +750,8 @@ export function operationIssues(
           'lineCutLevels',
           'depths by shape levels are for an engraved Line; a cut one is constant, start to end or through',
         )
+      if (op.tabs !== undefined)
+        checkLineTabs(c, op.depth.kind === 'through', op.tabs, shapeFacts?.get(op.id), T, direction)
       for (const [i, p] of op.paths.entries()) {
         if (isInlinePath(p)) {
           // DF147 SL2: an inline Straight / Arc is the Line's only path, not a point, not a line

@@ -321,6 +321,12 @@ export type OperationGeometry = FacePlacement &
         readonly skin?: ProfileSkin
         /** Corner reliefs: `shape` has them, this keeps it without. docs/modes/corner-reliefs.md */
         readonly relief?: ReliefGeometry
+        /**
+         * DF1198 LC4: a through Line's cut along closed paths, held by tabs: a profile `on` them
+         * whose slot is as wide as the flat end mill that cuts it (`slotWidth`: the design's).
+         * Doc: docs/modes/engraved-patterns.md#implementation-lc-3
+         */
+        readonly line?: true
       }
     | CircleChamferFields
     | LoopChamferFields

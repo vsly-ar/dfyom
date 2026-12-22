@@ -17,6 +17,7 @@
  * corner fit rule skip what lies only in the face's offcut or frame (`waste.ts`); an operation
  * whose whole removal lies there gets no corner, width, rest or reach findings (`WASTE_SILENT`).
  */
+import { lineOfProfile, withToolSlot } from './line-profile'
 import type { ToolType } from '../library/tool.dto'
 import type { Region2dPort } from './2d/port'
 import { chainBounds, regionLoops, type Bounds2 } from './2d/model'
@@ -375,7 +376,11 @@ export function parameterChecks(
               : options.region2d === undefined
                 ? []
                 : shapeProfile(op, stock, lib, options.unitSystem, measure, waste)),
-          ...(own === undefined ? [] : tabsMerge(op, own, stock, options)),
+          ...(own === undefined
+            ? []
+            : tabsMerge(withToolSlot(op, own.tool.diameter), own, stock, options)),
+          // DF1198 LC4: a tabbed Line: grooves of its own that run together
+          ...(op.line === true ? lineMergeFindings(op, lineOfProfile(op, stock)) : []),
           ...(options.region2d === undefined || !input.operations.includes(op)
             ? []
             : profileBandLeft(op, input, options.region2d, waste)),
@@ -397,29 +402,7 @@ export const LINE_SHALLOW = 0.05
  * `dfm.lineMerge` (E4) where two grooves leave a wall under 0.3 mm (markers at up to 10 places).
  */
 function lineChecks(op: Op<'line'>, own: OperationTool | undefined): DfmWarning[] {
-  const out: DfmWarning[] = []
-  const merges = lineMerges(op)
-  if (merges.length > 0) {
-    const thin = merges[0]!
-    const wall = Math.round(thin.wall * 1000) / 1000
-    out.push(
-      warning(
-        'dfm.lineMerge',
-        op,
-        'depth',
-        wall > 0
-          ? `two grooves leave a ${mm(wall)} wall between them (under ${mm(LINE_MERGE_WALL)}): it breaks away`
-          : `two grooves overlap: the wall between them is gone`,
-        {
-          wall,
-          limit: LINE_MERGE_WALL,
-          count: merges.length,
-          at: [thin.at[0], thin.at[1]],
-          points: merges.flatMap((m) => [m.at[0], m.at[1]]),
-        },
-      ),
-    )
-  }
+  const out: DfmWarning[] = lineMergeFindings(op, op)
   const deepest = lineMaxDepth(op)
   // a V-bit or tapered ball cuts to its cone's height or its flute length, whichever is shorter:
   // a sharp engraving bit's cone (15°, Ø3.175: 12 mm) is often longer than its flutes (DF123),
@@ -454,6 +437,31 @@ function lineChecks(op: Op<'line'>, own: OperationTool | undefined): DfmWarning[
       ),
     )
   return out
+}
+
+/** `dfm.lineMerge` (E4) of `op`, whose lines are `line`'s. */
+function lineMergeFindings(op: OperationGeometry, line: Op<'line'>): DfmWarning[] {
+  const merges = lineMerges(line)
+  if (merges.length === 0) return []
+  const thin = merges[0]!
+  const wall = Math.round(thin.wall * 1000) / 1000
+  return [
+    warning(
+      'dfm.lineMerge',
+      op,
+      'depth',
+      wall > 0
+        ? `two grooves leave a ${mm(wall)} wall between them (under ${mm(LINE_MERGE_WALL)}): it breaks away`
+        : `two grooves overlap: the wall between them is gone`,
+      {
+        wall,
+        limit: LINE_MERGE_WALL,
+        count: merges.length,
+        at: [thin.at[0], thin.at[1]],
+        points: merges.flatMap((m) => [m.at[0], m.at[1]]),
+      },
+    ),
+  ]
 }
 
 /** `[u, v]` of a Line's deepest place (its first line's end at the deeper depth). */
@@ -1450,10 +1458,14 @@ function tabsMerge(
   ]
 }
 
-/** `dfm.slotNoTool`: the slot is narrower than the smallest end mill. */
+/** `dfm.slotNoTool`: the slot is narrower than the smallest end mill (a Line's is the tool's). */
 function slotTool(op: Op<'profile'>, lib: Library): DfmWarning[] {
   const out: DfmWarning[] = []
-  if (lib.minEndMill !== undefined && op.slotWidth < lib.minEndMill - TOOL_MATCH_TOLERANCE)
+  if (
+    op.line !== true &&
+    lib.minEndMill !== undefined &&
+    op.slotWidth < lib.minEndMill - TOOL_MATCH_TOLERANCE
+  )
     out.push(
       warning(
         'dfm.slotNoTool',

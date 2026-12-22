@@ -405,6 +405,8 @@ export const LineDtoSchema = z.object({
   within: z.object({ min: PointDtoSchema, max: PointDtoSchema }).optional(),
   /** DF185: a layer joint's groove: only a V-bit of this angle cuts it (layer-joints.md LJ-F). */
   angle: quantityDto('angle').optional(),
+  /** DF1198 LC4: a through Cut's tabs, `count` on each closed path; absent = none. */
+  tabs: z.object({ count: quantityDto('scalar'), width: length(), thickness: length() }).optional(),
 })
 
 /**

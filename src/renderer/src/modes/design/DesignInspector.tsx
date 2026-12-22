@@ -809,6 +809,7 @@ function OperationInspector({
         }
       : {}),
   }
+  const fixIn = useFixIn(part)
   const unplaced = opWarnings.filter((w) => warningPath(w, op) === undefined)
 
   return (
@@ -843,7 +844,7 @@ function OperationInspector({
         {unplaced.length > 0 ? (
           <WarningList
             labels={warningLabels}
-            items={unplaced.map((w) => warningView(w, part, undefined))}
+            items={unplaced.map((w) => warningView(w, part, undefined, undefined, fixIn))}
           />
         ) : null}
       </div>
