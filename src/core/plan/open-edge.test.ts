@@ -1,6 +1,7 @@
 // @module-tag heavy
 // SE-d: flat pockets open at the stock's edge are entered from there. Adaptive clearing too narrow
-// for adaptive: side passes, as a sloped level's (SE-c); offset rings: each leaf entered by a
+// for adaptive: side passes, as a sloped level's (SE-c); with room for it side passes at its load
+// where they are shorter (DF1065); offset rings: each leaf entered by a
 // straight at the level from past the edge (DF932). Proven on a height field against the same
 // pocket generated as before (`tiled`): nothing stands that was cut before, nothing is cut that
 // was not, no rapid meets or passes beside the stock, no entry comes down in the metal. Pockets
@@ -12,8 +13,14 @@ import { expectOk } from '../../shared/testing/result'
 import { toGeneratorInputs } from '../toolpath/inputs'
 import type { CuttingParams, Toolpath, ToolpathTool } from '../toolpath/model'
 import type { RegionPocketInput } from '../toolpath/region-pocket'
-import { generateRequest, type GeneratorRequest } from '../toolpath/request'
+import { generateRequest, GeneratorRequestSchema, type GeneratorRequest } from '../toolpath/request'
 import { rapidsBesideStock } from '../toolpath/testing/beside-stock-oracle'
+import {
+  engagementAngle,
+  measureEngagement,
+  rasterMaterial,
+  summarise,
+} from '../toolpath/testing/engagement'
 import { planOperationInputs } from './inputs'
 import { Field, port } from './passes/slope.fixture'
 import { opsOf, planSetup } from './plan.fixture'
@@ -103,7 +110,8 @@ function entriesInStock(tp: Toolpath, R: number): number {
       if (m.kind === 'drill' || m.kind === 'rapid') continue
       if (m.role !== 'plunge' && m.role !== 'ramp') continue
       const [x, y] = m.to
-      const out = Math.max(-x, x - SIZE[0], -y, y - SIZE[1])
+      // past a corner of the stock the disc clears it diagonally
+      const out = Math.hypot(Math.max(-x, x - SIZE[0], 0), Math.max(-y, y - SIZE[1], 0))
       if (out < R - 1e-6) n++
     }
   return n
@@ -142,6 +150,30 @@ const SLOT = {
   length: '20',
   width: '10',
   cornerRadius: '4',
+}
+/** A rebate 60 × 9 along the front edge (drawn 3 mm past it). */
+const REBATE = {
+  kind: 'rectangle',
+  center: ['50', '3'],
+  length: '60',
+  width: '12',
+  cornerRadius: '3.5',
+}
+/** The stock's corner, 15 × 15. */
+const CORNER = {
+  kind: 'rectangle',
+  center: ['6', '6'],
+  length: '18',
+  width: '18',
+  cornerRadius: '3.5',
+}
+/** A step 12 deep along the whole front edge. */
+const ACROSS = {
+  kind: 'rectangle',
+  center: ['50', '4.5'],
+  length: '120',
+  width: '15',
+  cornerRadius: '3.5',
 }
 /** A closed pocket. */
 const CLOSED = {
@@ -200,10 +232,43 @@ describe('a flat pocket open at the stock edge (SE-d)', () => {
     expect(entriesInStock(now.tp, now.tool.diameter / 2)).toBe(0)
   }, 120_000)
 
-  it('adaptive, wide enough for it: adaptive from outside as before', async () => {
+  // DF1065: with room for adaptive, side passes at its load, then adaptive in the corners they
+  // leave, where that is shorter (planner model without acceleration here)
+  it.each([
+    ['a rebate, two inside corners', REBATE, 0.85],
+    ['a corner', CORNER, 0.7],
+    ['a step across the stock, nothing left for adaptive', ACROSS, 0.9],
+  ] as const)(
+    'adaptive with room, %s: side passes within its load, sooner',
+    async (_name, shape, share) => {
+      const input = await pocketInput(shape, 'adaptive')
+      const [now, old] = [generate(input, 'adaptive', false), generate(input, 'adaptive', true)]
+      const { R } = compare(now, old)
+      expect(entriesInStock(now.tp, R)).toBe(0)
+      expect(now.tp.adaptiveFallbacks).toBeUndefined()
+      expect(seconds(now)).toBeLessThan(share * seconds(old))
+      // the load adaptive holds (AC1's proof): its passes within the limit + 4°, its loop's corners
+      // (a share of a percent of the way) within 90°
+      const limit = engagementAngle(ADAPTIVE.stepover, 2 * R)
+      const bounds = { min: [0, 0] as const, max: SIZE }
+      const e = measureEngagement(now.tp, rasterMaterial({ radius: R, bounds, cell: 0.05 }), {
+        step: 0.1,
+      })
+      expect(e.rapidsInMaterial).toBe(0)
+      const read = summarise(e, (m) => now.tp.passes[m.pass]!.kind === 'rough' && m.maxDeg > 2)
+      expect(read.p99).toBeLessThanOrEqual(limit + 4)
+      expect(read.max).toBeLessThanOrEqual(90)
+      // the app's worker parses the request: the same toolpath through the schema (DF1080)
+      const parsed = GeneratorRequestSchema.parse({ ...now.request, inputs: now.inputs })
+      expect(parsed).toEqual({ ...now.request, inputs: now.inputs })
+    },
+    120_000,
+  )
+
+  it('adaptive with room, a mouth the side passes would slot: adaptive from outside as before', async () => {
     const input = await pocketInput(PF7, 'adaptive')
     const [now, old] = [generate(input, 'adaptive', false), generate(input, 'adaptive', true)]
-    expect(now.inputs).toHaveLength(1)
+    expect(now.inputs.some((i) => i.operation.side !== undefined)).toBe(true)
     expect(now.inputs[0]!.operation.entryFrom).toEqual(old.inputs[0]!.operation.entryFrom)
     expect(now.tp).toEqual(old.tp)
   }, 120_000)

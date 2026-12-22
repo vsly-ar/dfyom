@@ -23,7 +23,6 @@ import type { DerivedPass, PassOfType } from '../../plan/passes/model'
 import { cutTop, levels } from '../common'
 import { keepOutRegion } from '../keep-out'
 import type { RegionPocketInput, SideClearing } from '../region-pocket'
-import { narrowForAdaptive } from '../side-clearing'
 import type { GeneratorRequest } from '../request'
 import { floorCutting, milling, single, type RequestContext } from './context'
 import { keptFromOthers, openFaceFor, openFaceOf, slotFrameOf, wasteBand } from './waste'
@@ -531,8 +530,8 @@ function withFloor(
 
 /**
  * SE-d: the inputs of a flat pocket open at the stock's edge entered from there. Adaptive
- * clearing, every piece of the open region too narrow for it (SED2; wide ones keep adaptive from
- * outside, DF931): side passes (`side`, DF932), the pieces they cannot cut whole as before, then
+ * clearing: side passes (`side`, DF932) of the pieces too narrow for it (SED2) and of those with
+ * room where that is shorter (DF1065), the others adaptive from outside (DF931), then
  * the walls' ring in an input of its own (`afterSide`), as a sloped level's (SE-c). Offset
  * clearing: its rings, each leaf entered from past the edge where it can be (`fromEdge`).
  * Undefined: as before. For a flat end mill on an axis face that is neither tilted nor tiled,
@@ -551,7 +550,7 @@ function sideEntry(
     readonly plane: boolean
   },
 ): AppResult<RegionPocketInput[] | undefined> {
-  const { tool, stock, base } = ctx
+  const { stock, base } = ctx
   const { operation, strategy, cutting } = o
   if (!edgeEntryFits(ctx, operation, o.plane) || region.pieces.length === 0) return Ok(undefined)
   const one = { ...base, ...o.material, cutting } as const
@@ -568,12 +567,6 @@ function sideEntry(
         : {}),
     },
     fromEdge: true as const,
-  }
-  const R = tool.diameter / 2
-  for (const piece of region.pieces) {
-    const narrow = narrowForAdaptive(port, { pieces: [piece] }, R, strategy.finishAllowance)
-    if (narrow.isErr()) return Err(narrow.unwrapErr())
-    if (!narrow.unwrap()) return Ok([{ ...one, operation: outside, strategy }])
   }
   const last = operation.roughing === true
   const side: SideClearing = {
