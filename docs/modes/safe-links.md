@@ -85,7 +85,8 @@ The user's decision (2026-12-22): what is not in the setup is air, except below 
 **What changes in a trusted setup**
 
 - **Side passes** (`generateSidePasses`): they come down at rapid 1.05 mm clear of the stock's side (the [DF987](#beside-the-stock-df987) margin) and go to the pass's start at the link feed; returns may cross all room outside the stock, not only where a fed move has been ([proposal-side-entry.md § Low returns](../plans/proposal-side-entry.md#low-returns-df1030)).
-- **Every generator** (`freeDescents`, after `besideStock` in `request.ts`): a fed straight descent whose tool is at least 1 mm clear of the stock's sides goes at rapid. Entries nearer to the side (adaptive's and the rings' pads, facing rows) stay fed (DF1158).
+- **Every generator** (`freeDescents`, after `besideStock` in `request.ts`): a fed straight descent whose tool is at least 1 mm clear of the stock's sides goes at rapid.
+- **Entries nearer to the side** (DF1158: adaptive's and the rings' pads, facing rows; the tool wholly beside the stock) go down at rapid straight out from it, 1.05 mm clear, and in at the link feed, as side passes do. Only from over the stock's top, where it saves at least 0.5 s, more than the holder's reach (50 mm) and the margin away from every workholding item, and not in a tile. Only facings and pockets, which are told of the workholding (`holderBoxes`); the other kinds' entries stay fed.
 - **Links between operations:** an unknown clamp height counts as no clamps, not as clamps of any height; `plan.links.clampHeightUnknown` is not reported.
 - **Header:** in place of the DF59 clamp note, `Nothing may stand beside the stock:` / `rapids go down there` (with workholding items `Nothing but this workholding may stand beside the stock:`).
 

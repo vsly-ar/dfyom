@@ -57,6 +57,7 @@ import { toolpathStats } from './stats'
 import { engagementFeeds, type AxisRange, type PassRating } from './engagement-feed'
 import { toolpath } from './common'
 import { besideStock, freeDescents } from './beside-stock'
+import { entryFeed } from './side-passes'
 import { faceAxisOf, fromWcs, toWcs, turnToolpath, zeroZ, type SetupWcs } from './wcs'
 import { clipModeOf, clipRange, clipToolpath, TileClipSchema, type TileClip } from './tile-clip'
 import type { Unmachined } from './keep-out'
@@ -134,13 +135,21 @@ export type SingleRequest = (
   readonly tile?: TileClip
 }
 
-/** DF1157: the request of a trusted setup: every input of it says so. */
-export function trusting(request: GeneratorRequest): GeneratorRequest {
+/**
+ * DF1157: the request of a trusted setup: every input of it says so. `beside`: the input's
+ * `trustBeside` (DF1158); not in a tile, whose range the way out could leave.
+ */
+export function trusting(
+  request: GeneratorRequest,
+  beside?: GeneratorInput<unknown, unknown>['trustBeside'],
+): GeneratorRequest {
+  const near = request.tile === undefined ? beside : undefined
   if (request.kind === 'group')
-    return { ...request, parts: request.parts.map((p) => trusting(p) as SingleRequest) }
+    return { ...request, parts: request.parts.map((p) => trusting(p, near) as SingleRequest) }
   const inputs = (request.inputs as readonly MillingInput[]).map((i) => ({
     ...i,
     trustSetup: true as const,
+    ...(near === undefined ? {} : { trustBeside: near }),
   }))
   return { ...request, inputs } as unknown as SingleRequest
 }
@@ -324,7 +333,8 @@ function generateOn(
  * DF987: no rapid descent within 1 mm sideways of the stock's side, whichever generator made it
  * (`besideStock`): those go down at the request's plunge feed (the lowest of its inputs'). `tp` is
  * in the setup's WCS; a tilted setup's stock has no upright sides here. DF1157: in a trusted setup
- * the fed descents clear of the stock go at rapid (`freeDescents`).
+ * the fed descents clear of the stock go at rapid (`freeDescents`), DF1158: those nearer to its
+ * side 1 mm clear of it.
  * Doc: docs/modes/safe-links.md#beside-the-stock-df987
  */
 function clearOfStock(request: GeneratorRequest, tp: Toolpath): Toolpath {
@@ -345,6 +355,7 @@ function clearOfStock(request: GeneratorRequest, tp: Toolpath): Toolpath {
     y1: Math.max(a[1], b[1]),
   }
   const top = -zeroZ(wcs?.zero)
+  const shifted = (p: Vec2): Vec2 => [p[0] - (wcs?.zero?.[0] ?? 0), p[1] - (wcs?.zero?.[1] ?? 0)]
   const beside = besideStock(
     tp.passes,
     input.tool,
@@ -353,7 +364,19 @@ function clearOfStock(request: GeneratorRequest, tp: Toolpath): Toolpath {
   )
   const passes =
     input.trustSetup === true
-      ? freeDescents(beside, input.tool, { rect, bottom: top - input.stock.thickness })
+      ? freeDescents(
+          beside,
+          input.tool,
+          { rect, top, bottom: top - input.stock.thickness },
+          input.trustBeside === undefined
+            ? undefined
+            : {
+                // as a side pass goes in
+                feed: Math.min(...inputs.map((i) => entryFeed(i.cutting))),
+                // the setup's frame has no moved zero, the toolpath has
+                blocked: input.trustBeside.map(([lo, hi]) => [shifted(lo), shifted(hi)] as const),
+              },
+        )
       : beside
   return passes === tp.passes
     ? tp

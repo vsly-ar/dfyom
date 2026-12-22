@@ -47,7 +47,10 @@ import { truthBeforeInput, type UpstreamEntry } from '../plan/truth-before'
 import { mayReadSlopeTruth, readsSlopeTruth, slopeTruth, tiltTruth } from '../plan/tilt-truth'
 import { hashJson } from '../plan/snapshot'
 import { readsSeed, readsTruth } from '../stock/adaptive-seed'
+import type { Box } from './beside-stock'
 import { trusting, type GeneratorRequest } from './request'
+import { HOLDER_REACH } from './side-passes'
+import { footprintBounds } from '../plan/workholding/obstacles'
 import { CLAMPS_STATED, type ToolpathCache } from './cache'
 import { toGeneratorInputs } from './inputs'
 import { capToolFeeds } from './tool-cap'
@@ -455,6 +458,19 @@ const trustedInput = (cache: ToolpathCache, input: PlanOperationInput): boolean 
   cache.trustSetup && input.setup.tilt === undefined && !input.inputHash.endsWith(CLAMPS_STATED)
 
 /**
+ * DF1158: where the holder could meet the setup's workholding, for the kinds that are told of it
+ * (facing, pocket): the items' boxes grown by their margin and the holder's reach.
+ */
+export const holderBoxes = (
+  input: Pick<PlanOperationInput, 'kind' | 'keepOut'>,
+): readonly Box[] | undefined =>
+  input.kind === 'facing' || input.kind === 'pocket'
+    ? (input.keepOut?.zones ?? []).map((z) =>
+        footprintBounds(z.footprint, HOLDER_REACH + (input.keepOut?.margin ?? 0)),
+      )
+    : undefined
+
+/**
  * The current toolpath of one plan operation: the cache entry for its `inputHash`, else
  * generated on the `toolpath` lane and stored. Shared by the job and the export.
  *
@@ -481,7 +497,7 @@ export async function ensureToolpath(
     input.generationHash === input.inputHash ? undefined : cache.get(input.generationHash)
   if (generated !== undefined) {
     const request = toGeneratorInputs(input, region2d).map((r) =>
-      trustedInput(cache, input) ? trusting(r) : r,
+      trustedInput(cache, input) ? trusting(r, holderBoxes(input)) : r,
     )
     if (request.isErr()) return request
     const trimmed = await airTrimmed(
@@ -503,7 +519,7 @@ export async function ensureToolpath(
   const truthful = await withTiltTruth(cache, workers, input, ctl, region2d, upstream)
   if (truthful.isErr()) return truthful
   const request = toGeneratorInputs(truthful.unwrap(), region2d).map((r) =>
-    trustedInput(cache, input) ? trusting(r) : r,
+    trustedInput(cache, input) ? trusting(r, holderBoxes(input)) : r,
   )
   if (request.isErr()) return request
   let req = request.unwrap()

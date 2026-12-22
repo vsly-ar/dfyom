@@ -85,6 +85,13 @@ const PROOF_AREA = 1e-4
  * past the widest spindle body of the library's holders (Ø80 mm), with room.
  */
 export const HOLDER_REACH = 50
+
+/** The link feed: the tool goes through air at it from beside the stock to a pass's start. */
+export const entryFeed = (cutting: {
+  readonly feedRate: number
+  readonly adaptive?: { readonly maxFeed?: number | undefined } | undefined
+}): number =>
+  Math.min(cutting.feedRate * FEED_RAISE_MAX, cutting.adaptive?.maxFeed ?? cutting.feedRate)
 /** The last of a way down where the tool has been is fed (mm): the machine does not stop there. */
 const LAST_FED = 0.5
 /** Sampling along a pass's arcs (mm), and along its straights. */
@@ -953,10 +960,7 @@ export function generateSidePasses(
 
   const limit = probeLimit(cutting.stepover, R)
   const climb = st.direction === 'climb'
-  const linkFeed = Math.min(
-    cutting.feedRate * FEED_RAISE_MAX,
-    cutting.adaptive?.maxFeed ?? cutting.feedRate,
-  )
+  const linkFeed = entryFeed(cutting)
   /**
    * The height a return from `a` straight to `c` lifts to: workholding near it may stand above the
    * retract plane, and the holder is wider than the tool. Far from all of it (DF1142) the retract

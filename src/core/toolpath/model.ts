@@ -548,6 +548,13 @@ export interface GeneratorInput<Op, Strategy, Cutting = CuttingParams> {
    * bottom the tool travels at rapid. Doc: docs/modes/safe-links.md#nothing-but-the-setup-df1157
    */
   readonly trustSetup?: true
+  /**
+   * DF1158: in a trusted setup whose workholding is known here (facing, pocket): where the holder
+   * could meet it, as boxes in the setup's frame (as `KeepOut`: turned, not shifted by a moved
+   * zero); an entry beside the stock goes down 1 mm clear of it elsewhere. Absent: such entries
+   * stay fed.
+   */
+  readonly trustBeside?: readonly (readonly [Vec2, Vec2])[]
 }
 
 export type FacingOperation = Extract<OperationGeometry, { kind: 'facing' }>

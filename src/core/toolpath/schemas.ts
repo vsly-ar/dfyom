@@ -264,6 +264,10 @@ const base = {
     })
     .exactOptional(),
   trustSetup: z.literal(true).exactOptional(),
+  trustBeside: z
+    .array(z.tuple([Vec2Schema, Vec2Schema]).readonly())
+    .readonly()
+    .exactOptional(),
 }
 
 const FacingWindowSchema = z.strictObject({
