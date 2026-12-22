@@ -52,6 +52,7 @@ export const RUN_ARTICLES = {
   stockCorner: { article: 'work-zero', anchor: 'stock-on-the-machine' },
   wcs: { article: 'work-coordinates' },
   storedZero: { article: 'work-coordinates', anchor: 'kept-by-the-controller' },
+  leftoverOffset: { article: 'work-coordinates', anchor: 'leftover-offsets' },
   quickSlots: { article: 'quick-slots' },
   probeZ: { article: 'probe-z' },
   touchPlate: { article: 'touch-plate' },
@@ -448,6 +449,7 @@ export const runMessages = {
       limit: 'Limit switch',
       spindle: 'Spindle on',
       unverified: 'Unverified',
+      workOffset: 'Leftover offset',
       noPlan: 'No plan',
       blocked: 'Blocked',
       ready: 'Ready',
@@ -624,8 +626,20 @@ export const runMessages = {
     otherPlan: 'The connection emulates another plan’s machine. Disconnect to switch plans.',
     /** DF143: backed off a limit switch: steps may be lost. */
     unverified: 'Home the machine first: the position is unverified after the limit switch.',
+    /** DF1205: `G92` or a tool length offset is active. */
+    workOffset: 'Clear the leftover offset first.',
     /** DF143: the probe check (docs/modes/run-probing.md#probe-check-df143). */
     probeCheck: 'Touch the plate to the bit to test the probe first.',
+  },
+
+  /** DF1205: offsets set elsewhere (docs/modes/run-machine.md#leftover-offsets-df1205). */
+  workOffset: {
+    title: 'Leftover offset',
+    about: 'About the leftover offset',
+    g92: 'G92',
+    toolLength: 'Tool length',
+    clear: 'Clear',
+    info: 'Another program or a pendant left an offset in the controller, on top of the work zero. It would shift the whole cut, so zeroing, probing and runs wait until it is cleared. Clear moves nothing and keeps the work zero.',
   },
 
   /** A jog refused for leaving the travel (`run.travel`, docs/modes/run.md DF33), in the project's unit. */

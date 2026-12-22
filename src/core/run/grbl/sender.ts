@@ -23,6 +23,7 @@ import {
   type HeadChangeAt,
 } from '../../post/grbl/head-change'
 import type { Clock, TimerHost } from '../clock'
+import { activeOffset, type WorkOffset } from '../work-offset'
 import type { ControllerTransport } from '../transport'
 import {
   alarmText,
@@ -637,7 +638,10 @@ export class GrblSender {
   private idleWithLineSince: number | undefined
   /** G54 changed: positions wait for a report with `WCO` (WCO = G54 + G92 + TLO). */
   private wcoPending = true
-  private lastG54: Vec3 | undefined
+  /** G54 and what is added to it, as the last `$#` said. */
+  private lastOffsets: string | undefined
+  /** DF1205: the `G92` and tool length offset active at the last `$#`; undefined: none. */
+  workOffset: WorkOffset | undefined
   private overrides: Overrides | undefined
   /** Reports so far that said `Ov` themselves. */
   private ovReports = 0
@@ -862,15 +866,19 @@ export class GrblSender {
   async readWorkZero(): AsyncAppResult<Vec3> {
     const r = await this.request('$#')
     if (r.isErr()) return Err(r.unwrapErr())
-    const g54 = parseParameters(r.unwrap(), this.inches).get('G54')
+    const params = parseParameters(r.unwrap(), this.inches)
+    const g54 = params.get('G54')
     if (g54 === undefined)
       return fail('machine.connection', 'no G54 in the $# report', {
         where: 'GrblSender.readWorkZero',
       })
     // WCO is G54 + G92 + TLO: take it from the next report with `WCO`, which GRBL sends after a change
-    if (this.lastG54 === undefined || g54.some((v, i) => v !== this.lastG54?.[i]))
-      this.wcoPending = true
-    this.lastG54 = g54
+    // DF1205: the same reply says what is added to G54; a controller without these lines has none
+    const offset = activeOffset(params)
+    const all = JSON.stringify([g54, offset])
+    if (this.lastOffsets !== all) this.wcoPending = true
+    this.lastOffsets = all
+    this.workOffset = offset
     return Ok(g54)
   }
 

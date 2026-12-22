@@ -788,6 +788,23 @@ export const runWorkZeroSet = defineCommand({
   },
 })
 
+/**
+ * DF1205: clears a leftover `G92` or tool length offset (docs/modes/run-machine.md#leftover-offsets-df1205).
+ * Listed: code mode has no other way to a machine command (llm-api.md#refusals-in-scripts).
+ */
+export const runWorkOffsetClear = defineCommand({
+  kind: 'effect',
+  name: 'run.workOffset.clear',
+  summary:
+    'Clear a leftover G92 or tool length offset (G92.1, G49); when Idle or at a tool change.',
+  title: () => 'Clear offset',
+  machine: true,
+  args: Empty,
+  result: Done,
+  run: async (_doc, _args, ctx) =>
+    (await act(ctx.services, { kind: 'clearWorkOffset' }, 'run.workOffset.clear')).map(() => ({})),
+})
+
 export const runMachineReset = defineCommand({
   kind: 'effect',
   name: 'run.machine.reset',
@@ -2156,6 +2173,7 @@ export const RUN_COMMANDS: readonly AnyCommand[] = [
   runMachineJog,
   runMachineJogCancel,
   runWorkZeroSet,
+  runWorkOffsetClear,
   runMachineReset,
   runMachineProbeZ,
   runMachineProbeSetter,
@@ -2215,6 +2233,7 @@ export const MANUAL_RUN_COMMANDS: readonly AnyCommand[] = [
   runMachineJog,
   runMachineJogCancel,
   runWorkZeroSet,
+  runWorkOffsetClear,
   runMachineReset,
   runMachineProbeZ,
   runMachineProbeSetter,

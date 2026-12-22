@@ -315,6 +315,13 @@ export const HostStatusSchema = z.object({
    */
   workZeroSet: z.literal(true).exactOptional(),
   /**
+   * DF1205: a `G92` or tool length offset (mm) active at the last `$#`; absent: none. A run, a work
+   * zero and a probe are refused until it is cleared (docs/modes/run-machine.md#leftover-offsets-df1205).
+   */
+  workOffset: z
+    .object({ g92: Vec3Schema.exactOptional(), toolLength: Vec3Schema.exactOptional() })
+    .exactOptional(),
+  /**
    * DF173 G6: the controller homes one axis at a time (`$HX`, `$HY`, `$HZ`; `[OPT:]` letter `H`,
    * docs/architecture/grbl.md#build-options-df174).
    */
@@ -631,6 +638,8 @@ export const MachineActionSchema = z.discriminatedUnion('kind', [
     /** WPos the current position gets (mm); default 0 on each axis. */
     values: Vec3Schema.exactOptional(),
   }),
+  /** DF1205: `G92.1` and `G49`: when Idle, or at a tool-change wait. */
+  z.object({ kind: z.literal('clearWorkOffset') }),
   z.object({ kind: z.literal('reset') }),
   /**
    * DF129, Q173: the virtual machine's cable is pulled (virtual only): the connection is lost as a

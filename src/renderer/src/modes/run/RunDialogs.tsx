@@ -79,6 +79,7 @@ import { SetupChangeDialog } from './SetupChangeDialog'
 import { ChangeLayout, StepCards } from './ChangeLayout'
 import { GoToButton } from './GoToButton'
 import { ToolChangeTravel } from './ToolChangeTravel'
+import { WorkOffsetNotice } from './WorkOffsetNotice'
 import { GoToDialog } from './GoToDialog'
 import {
   headOf,
@@ -1005,7 +1006,7 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
   const progress = useRun((s) => s.progress)
   // DF129 RC3: this window's run started at a line: its lead-in's tool wait
   const leadIn = useRun((s) => s.startedLeadIn)
-  const ids = { jog: useId(), zero: useId(), travel: useId() }
+  const ids = { jog: useId(), zero: useId(), travel: useId(), offset: useId() }
   const setter = useToolSetter(doc)
   // DF674 (amends DF660): the dialog opens focused on itself, never on the jog step (DF660), so
   // Space jogs Z+ (DF673) and Enter presses Continue, armed a moment after it opened by itself;
@@ -1070,7 +1071,7 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
             {job.mayKeepTool === true ? (
               <Tooltip content={runMessages.airPass.keepToolHint}>
                 <Button
-                  disabled={continuing}
+                  disabled={continuing || status.workOffset !== undefined}
                   onClick={() => void a.continueWait({ keepTool: true })}
                 >
                   {runMessages.airPass.keepTool}
@@ -1080,8 +1081,14 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
             <Button
               variant="primary"
               icon={<Icon name="run" />}
-              disabled={continuing || misses.length > 0}
-              aria-describedby={misses.length > 0 ? ids.travel : undefined}
+              disabled={continuing || misses.length > 0 || status.workOffset !== undefined}
+              aria-describedby={
+                status.workOffset !== undefined
+                  ? ids.offset
+                  : misses.length > 0
+                    ? ids.travel
+                    : undefined
+              }
               onClick={() => void a.continueWait()}
             >
               {m.continue}
@@ -1129,6 +1136,13 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
             </>
           }
         >
+          <WorkOffsetNotice
+            id={ids.offset}
+            status={status}
+            units={units}
+            busy={pending.includes('run.workOffset.clear')}
+            onClear={() => void a.clearWorkOffset()}
+          />
           {misses.length > 0 ? (
             <ToolChangeTravel misses={misses} units={units} id={ids.travel} />
           ) : null}

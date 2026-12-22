@@ -127,6 +127,11 @@ export class LoopbackPort implements ControllerTransport {
     this.inner.controllerSide((e) => e.setLimitPin(axis, pressed))
   }
 
+  /** DF1205: `G92` or a tool length set behind DFYOM's back (a pendant, another sender). */
+  setOffsets(o: Parameters<GrblEmulator['setOffsets']>[0]): void {
+    this.inner.controllerSide((e) => e.setOffsets(o))
+  }
+
   /** The controller's clock against the timers from now on (e.g. 1 to catch a move in Run). */
   setTimeScale(scale: TimeScale): void {
     this.clock.setScale(scale)

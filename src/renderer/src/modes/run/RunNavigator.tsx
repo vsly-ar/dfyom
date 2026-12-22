@@ -53,6 +53,7 @@ import {
   type ActiveView,
 } from '../../ui'
 import { AlarmPanel, DoorPanel, LostConnectionWarning, ReconnectStatus } from './AlarmPanel'
+import { WorkOffsetNotice } from './WorkOffsetNotice'
 import { JogPad, useJogControls, useMachineJog } from './JogPad'
 import { useHotkey } from '../../shell/app-hotkeys'
 import { planLabel } from '../plan/model'
@@ -975,6 +976,12 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
         />
       )}
       <DoorPanel status={status} />
+      <WorkOffsetNotice
+        status={status}
+        units={units}
+        busy={busy('run.workOffset.clear')}
+        onClear={() => void a.clearWorkOffset()}
+      />
       <LostConnectionWarning status={status} />
       <ReconnectStatus status={status} onStop={() => void a.reconnect('cancel')} />
       {actionError ? (

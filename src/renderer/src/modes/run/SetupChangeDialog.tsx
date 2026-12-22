@@ -69,6 +69,7 @@ import { useFirstTool, useRunWorkholding } from './useRunWorkholding'
 import { SimSetupNote } from './SimSetupNote'
 import { PlanErrorsList, setupErrors, StockChangedCheck, usePlanCheck } from './PlanChecks'
 import { withToolName } from './ToolName'
+import { WorkOffsetNotice } from './WorkOffsetNotice'
 import styles from './Run.module.css'
 
 const m = runMessages.setupChange
@@ -354,6 +355,12 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
           </>
         }
       >
+        <WorkOffsetNotice
+          status={status}
+          units={units}
+          busy={pending.includes('run.workOffset.clear')}
+          onClear={() => void a.clearWorkOffset()}
+        />
         {/* DF702: a warning, never a gate: the block on the machine is the plan's */}
         <StockChangedCheck
           plan={plan}

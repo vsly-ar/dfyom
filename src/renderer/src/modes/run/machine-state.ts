@@ -182,6 +182,8 @@ export function runGates(s: RunStatus, opts: { planChosen: boolean }): RunGates 
   const moving = !idle && !alarm
   // DF134: a pressed limit switch or an open door, said before the click (the host refuses too)
   const door = doorPinOpen(s) ? m.why.doorOpen : null
+  // DF1205: the host refuses a zero, a probe and a run with it
+  const offset = s.workOffset === undefined ? null : m.why.workOffset
   const limits = limitSwitches(s.pins)
   const pressed = homeBlockedBySwitch(s)
     ? limits.some((a) => s.switchEnds?.[a] !== undefined)
@@ -211,7 +213,7 @@ export function runGates(s: RunStatus, opts: { planChosen: boolean }): RunGates 
             : m.why.busy),
     workZero:
       critical ??
-      (job && !atToolChange ? m.why.running : alarm ? m.why.homeFirst : idle ? null : m.why.busy),
+      (job && !atToolChange ? m.why.running : alarm ? m.why.homeFirst : idle ? offset : m.why.busy),
     start:
       critical ??
       (job
@@ -223,9 +225,7 @@ export function runGates(s: RunStatus, opts: { planChosen: boolean }): RunGates 
             ? m.why.unverified
             : !idle
               ? m.why.busy
-              : opts.planChosen
-                ? null
-                : m.why.noPlan),
+              : (offset ?? (opts.planChosen ? null : m.why.noPlan))),
     disconnect: job ? m.why.running : null,
   }
 }
@@ -248,6 +248,7 @@ export function shortReason(text: string | null): { label: string; tone: ReasonT
     [m.why.homeFirst, r.homeFirst, 'neutral'],
     [m.why.doorOpen, r.door, 'warning'],
     [m.why.unverified, r.unverified, 'warning'],
+    [m.why.workOffset, r.workOffset, 'warning'],
     [m.why.noPlan, r.noPlan, 'neutral'],
     [m.goTo.spindleOn, r.spindle, 'warning'],
     // RL2: the dock tabs' own gates (Spindle, Probing)
@@ -329,7 +330,9 @@ export function spindleStartGate(s: RunStatus): Gate {
   if (!isConnected(s)) return m.why.notConnected
   if (activeJob(s) !== undefined) return m.spindle.runOwns
   if (s.state.startsWith('Jog')) return m.spindle.notIdle
-  return runGates(s, { planChosen: false }).workZero
+  // the spindle does not depend on the offsets (DF1205)
+  const { workOffset: _offset, ...without } = s
+  return runGates(without, { planChosen: false }).workZero
 }
 
 /** v0.5 RV1: "Stop spindle": whenever connected, except while a run streams or holds. */
@@ -402,6 +405,7 @@ export function actionText(e: AppErrorData, units: UnitSystem): string | undefin
     if (d?.axis !== undefined && (d.end === 1 || d.end === -1))
       return m.why.jogIntoSwitch(d.axis.toUpperCase(), d.end)
   }
+  if (e.code === 'run.state' && rule === 'workOffsetActive') return m.why.workOffset
   if ((e.code === 'run.state' || e.code === 'machine.reset') && rule !== undefined)
     return m.spindle.refused[rule]
   if (e.code !== 'run.travel') return undefined
@@ -446,6 +450,7 @@ export function actionText(e: AppErrorData, units: UnitSystem): string | undefin
 export function actionTitle(e: AppErrorData): string | undefined {
   const rule = e.issues[0]?.rule
   if (e.code === 'run.state' && rule === 'limitPressedJog') return m.navigator.reason.limit
+  if (e.code === 'run.state' && rule === 'workOffsetActive') return m.workOffset.title
   if ((e.code === 'run.state' || e.code === 'machine.reset') && rule !== undefined)
     return m.spindle.refusedTitle[rule]
   return undefined

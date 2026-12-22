@@ -255,6 +255,8 @@ export interface QueryDef<S extends z.ZodType = z.ZodType, R = unknown> {
   readonly readsDocument?: boolean
   /** As `CommandMeta.listedArgs`. */
   readonly listedArgs?: ListedArgs
+  /** As `CommandMeta.listed`. */
+  readonly listed?: false
   /** Synchronous (the default); `AsyncQueryDef` sets `true`. */
   readonly async?: false
   /** Side-effect free; reads the latest committed snapshot. */

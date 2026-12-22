@@ -153,7 +153,7 @@ describe('$ reports from the emulator', () => {
     const params = parseParameters(send(e, '$#\n').map(parseLine), false)
     expect(params.get('G54')).toEqual([-750, -700.5, -50])
     expect(params.get('G92')).toEqual([0, 0, 0])
-    expect(params.has('TLO')).toBe(false)
+    expect(params.get('TLO')).toEqual([0, 0, 0])
     expect(parseModes(send(e, '$G\n').map(parseLine))).toContain('G21')
     const settings = parseSettings(send(e, '$$\n').map(parseLine))
     expect(settings.get(10)).toBe(1)

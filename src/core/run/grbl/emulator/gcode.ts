@@ -40,6 +40,8 @@ export const STATUS = {
   arcRadiusError: 34,
   noOffsetsInPlane: 35,
   unusedWords: 36,
+  /** `G43.1` takes a Z word and no other axis. */
+  toolLengthAxis: 37,
   maxValueExceeded: 38,
 } as const
 
@@ -71,9 +73,18 @@ export interface ParserState {
   readonly position: Vec3
   /** G54 work coordinate offset. */
   readonly wco: Vec3
+  /** The `G92` offset and the `G43.1` tool length (Z), added to G54; absent: none (DF1205). */
+  readonly g92?: Vec3
+  readonly toolLength?: number
 }
 
-/** gc_init(): modal defaults after power-up or reset; the G54 offset is stored data and survives. */
+/** What GRBL reports as `WCO`: G54 + G92 + tool length offset. */
+export function totalOffset(s: Pick<ParserState, 'wco' | 'g92' | 'toolLength'>): Vec3 {
+  const g92 = s.g92 ?? [0, 0, 0]
+  return [s.wco[0] + g92[0], s.wco[1] + g92[1], s.wco[2] + g92[2] + (s.toolLength ?? 0)]
+}
+
+/** gc_init(): modal defaults after power-up or reset; the G54 offset is stored data and survives, G92 and the tool length do not. */
 export function initialParserState(position: Vec3, wco: Vec3): ParserState {
   return {
     motion: 0,
@@ -102,6 +113,12 @@ export type Action =
   | { readonly kind: 'spindle'; readonly dir: SpindleDir; readonly rpm: number }
   | { readonly kind: 'dwell'; readonly seconds: number }
   | { readonly kind: 'setWco'; readonly wco: Vec3 }
+  /** G92, G92.1, G43.1, G49: the offsets on top of G54 (DF1205). */
+  | {
+      readonly kind: 'setOffsets'
+      readonly g92: Vec3 | undefined
+      readonly toolLength: number | undefined
+    }
   | { readonly kind: 'pause' }
   | { readonly kind: 'programEnd' }
   /** G38.x: probe toward (or `away` from) the workpiece; `noError` for G38.3/G38.5. */
@@ -187,12 +204,12 @@ interface Words {
   readonly g: Map<Group, number>
   readonly m: Map<MGroup, number>
   readonly values: Map<string, number>
-  /** G0–G3 or G10 present (GRBL axis_command). */
-  readonly axisCommand: 'motion' | 'nonModal' | undefined
+  /** G0–G3, G10, G92 or G43.1 present (GRBL axis_command). */
+  readonly axisCommand: 'motion' | 'nonModal' | 'toolLength' | undefined
 }
 
 /** Step 1: split the stripped, upper-case line into words. */
-function readWords(line: string): Result<Words, StatusCode> {
+function readWords(line: string, offsets: boolean): Result<Words, StatusCode> {
   const g = new Map<Group, number>()
   const m = new Map<MGroup, number>()
   const values = new Map<string, number>()
@@ -214,6 +231,17 @@ function readWords(line: string): Result<Words, StatusCode> {
       axisCommand = 'motion'
       if (g.has('motion')) return Err(STATUS.modalGroupViolation)
       g.set('motion', 38 + mantissa / 100)
+    } else if (letter === 'G' && offsets && (int === 92 || int === 43)) {
+      // G92, G92.1, G43.1 (GRBL 1.1 has no other mantissa of them)
+      const group = int === 92 ? 'nonModal' : 'toolLength'
+      if (mantissa !== 10 && !(int === 92 && mantissa === 0)) return Err(STATUS.unsupportedCommand)
+      // G92.1 takes no axis words
+      if (int === 43 || mantissa === 0) {
+        if (axisCommand !== undefined) return Err(STATUS.axisCommandConflict)
+        axisCommand = group
+      }
+      if (g.has(group)) return Err(STATUS.modalGroupViolation)
+      g.set(group, int + mantissa / 100)
     } else if (letter === 'G') {
       const group = G_GROUPS.get(int)
       if (group === undefined) return Err(STATUS.unsupportedCommand)
@@ -261,9 +289,14 @@ export function parseBlock(
     readonly jog?: boolean
     /** `$32=1`: GRBL's laser rules for `S` (docs/architecture/grbl.md#laser-mode-df234-lz1). */
     readonly laser?: boolean
+    /**
+     * Takes `G92`, `G92.1` and `G43.1`, as the controller does (DF1205). Without it they are
+     * unsupported: a program file must not carry them (docs/modes/run.md, external files).
+     */
+    readonly offsets?: boolean
   },
 ): Result<ParsedBlock & { readonly jog?: JogBlock }, StatusCode> {
-  const read = readWords(line)
+  const read = readWords(line, opts.offsets === true)
   if (read.isErr()) return Err(read.unwrapErr())
   const w = read.unwrap()
   const jog = opts.jog === true
@@ -304,6 +337,7 @@ export function parseBlock(
 
   // G10 L2/L20 P1: set the G54 offset.
   let wco = state.wco
+  const over = totalOffset(state)
   if (nonModal === 10) {
     if (axisWords.length === 0) return Err(STATUS.noAxisWords)
     // GRBL needs P or L; a missing one is 0 (P0 = the active system, G54 here).
@@ -318,10 +352,36 @@ export function parseBlock(
     AXES.forEach((a, i) => {
       const v = val(a)
       if (v === undefined) return
-      next[i] = l === 2 ? toMm(v) : (state.position[i] ?? 0) - toMm(v)
+      // L20 sees G92 and the tool length: the position then reads `v`
+      next[i] =
+        l === 2 ? toMm(v) : (state.position[i] ?? 0) - ((over[i] ?? 0) - (wco[i] ?? 0)) - toMm(v)
     })
     wco = next
   }
+
+  // The offsets on top of G54.
+  let { g92, toolLength } = state
+  if (nonModal === 92) {
+    if (axisWords.length === 0) return Err(STATUS.noAxisWords)
+    const next: [number, number, number] = [...(g92 ?? ([0, 0, 0] as const))]
+    AXES.forEach((a, i) => {
+      const v = val(a)
+      if (v === undefined) return
+      const tlo = i === 2 ? (toolLength ?? 0) : 0
+      next[i] = (state.position[i] ?? 0) - (wco[i] ?? 0) - tlo - toMm(v)
+    })
+    g92 = next
+  } else if (nonModal === 92.1) g92 = undefined
+  const length = w.g.get('toolLength')
+  if (length === 43.1) {
+    if (axisWords.length !== 1 || !has('Z')) return Err(STATUS.toolLengthAxis)
+    toolLength = toMm(val('Z') ?? 0)
+  } else if (length === 49) toolLength = undefined
+  const offset = totalOffset({
+    wco,
+    ...(g92 === undefined ? {} : { g92 }),
+    ...(toolLength === undefined ? {} : { toolLength }),
+  })
 
   // G53: machine coordinates, only with G0/G1.
   if (nonModal === 53 && motion !== 0 && motion !== 1) return Err(STATUS.g53InvalidMotionMode)
@@ -334,7 +394,7 @@ export function parseBlock(
       if (v === undefined) return
       const mm = toMm(v)
       if (nonModal === 53) target[i] = mm
-      else target[i] = absolute ? mm + (wco[i] ?? 0) : (state.position[i] ?? 0) + mm
+      else target[i] = absolute ? mm + (offset[i] ?? 0) : (state.position[i] ?? 0) + mm
     })
   }
   if (axisCommand !== undefined) used.add('X').add('Y').add('Z')
@@ -409,6 +469,8 @@ export function parseBlock(
   }
   if (nonModal === 4) actions.push({ kind: 'dwell', seconds: val('P') ?? 0 })
   if (nonModal === 10) actions.push({ kind: 'setWco', wco })
+  if (g92 !== state.g92 || toolLength !== state.toolLength)
+    actions.push({ kind: 'setOffsets', g92, toolLength })
   actions.push(...moves)
   if (probe !== undefined) actions.push(probe)
   // a probe's end is known only after it ran: the emulator syncs the position then
@@ -424,6 +486,8 @@ export function parseBlock(
     tool,
     position,
     wco,
+    ...(g92 === undefined ? {} : { g92 }),
+    ...(toolLength === undefined ? {} : { toolLength }),
   }
   const flow = w.m.get('flow')
   if (flow === 0) actions.push({ kind: 'pause' })

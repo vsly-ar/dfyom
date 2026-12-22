@@ -1104,6 +1104,8 @@ export interface RunState {
   unlock(): Promise<void>
   /** DF173 G2: "Reset and unlock" (`run.machine.resetUnlock`). */
   resetUnlock(): Promise<void>
+  /** DF1205: clears a leftover `G92` or tool length offset (`run.workOffset.clear`). */
+  clearWorkOffset(): Promise<void>
   /** DF143: "Unlock and back off" `distance` mm (`run.machine.backOff`, a job). */
   backOff(distance: number): Promise<void>
   jog(axis: Axis, mm: number, feed: number): Promise<void>
@@ -2315,6 +2317,7 @@ export function createRunStore(
         }),
       unlock: async () => void (await call('run.machine.unlock')),
       resetUnlock: async () => void (await call('run.machine.resetUnlock')),
+      clearWorkOffset: async () => void (await call('run.workOffset.clear')),
       backOff: (distance) => job('run.machine.backOff', { distance }),
       async jog(axis, mm, feed) {
         const request: JogRequest = { kind: 'step', axis: axisIndex(axis), mm, feed }
