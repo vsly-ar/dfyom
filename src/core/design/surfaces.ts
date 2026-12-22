@@ -291,7 +291,8 @@ export class SurfaceTable {
             `${op.id}.${role}`,
             i,
             e.direction,
-            minus(e.level, ofQuantity(depth)),
+            // DF1196: a sloped floor may start above its surface; read flat it is that surface
+            depth.exact.compare(Rational.ZERO) < 0 ? e.level : minus(e.level, ofQuantity(depth)),
             onTarget,
             e.plane,
           ),

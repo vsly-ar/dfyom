@@ -33,6 +33,7 @@ import { planeRefusal } from './plane'
 import type { Reliefs } from './reliefs'
 import { roundRadiusHolds } from './round'
 import { circleThrough, INLINE_MIN_LENGTH } from './line-inline'
+import { slopeFall } from './slope-depth'
 import type { Vec2 } from '../geometry/model'
 import { slotCoversOpening, STOCK_TOP, SurfaceTable, type SurfaceEntry } from './surfaces'
 import { floorStart } from './floor-start'
@@ -89,6 +90,11 @@ export interface ShapeFacts {
    * every shape kind, so factsOf merges it into a v0.1 shape's facts.
    */
   readonly offFloor?: number
+  /**
+   * DF1196: the placed bounds (face frame) of a rotated or named shape whose sloped floor starts
+   * above its surface; read by the `slopeCutsNothing` rule.
+   */
+  readonly bounds?: { readonly min: Vec2; readonly max: Vec2 }
 }
 
 /** Facts of the named shapes by operation id. */
@@ -263,6 +269,36 @@ function checkSlope(
     'slope',
     'slopeKind',
     'a sloped floor is for a blind pocket with floor radius 0 or a facing',
+  )
+}
+
+/** The least depth (mm) a sloped floor must reach below `on` to count as a cut. */
+const SLOPE_LEAST_CUT = 1e-3
+
+/**
+ * DF1196: a sloped floor may start above `on` (a negative depth): it runs out in the surface. Its
+ * deepest point over the region must lie below `on`, else nothing is cut (ND3). `bounds`: a rotated
+ * or named shape's, with the 2D port only.
+ * Doc: docs/modes/sloped-floor.md#negative-depth-a-slope-that-runs-out-df1196
+ */
+function checkRunOut(
+  c: Checker,
+  op: Extract<Operation, { kind: 'pocket' | 'facing' }>,
+  table: SurfaceTable,
+  stock: Stock,
+  bounds: ShapeFacts['bounds'],
+): void {
+  if (op.depth.exact.compare(ZERO) >= 0) return
+  const fall = slopeFall(op, table, stock, bounds)
+  if (fall === undefined) return
+  // rounded towards 0, so the stated depth is one that cuts
+  const min = -Math.floor((fall - SLOPE_LEAST_CUT) * 100) / 100
+  c.check(
+    op.depth.canonical + fall >= SLOPE_LEAST_CUT,
+    'depth',
+    'slopeCutsNothing',
+    `cuts nothing: the slope stays above the surface; it starts to cut below ${min} mm`,
+    { min, actual: op.depth.canonical },
   )
 }
 
@@ -467,11 +503,11 @@ export function operationIssues(
   switch (op.kind) {
     case 'facing':
       // on a plane (through its hinge edge, STQ7) depth 0 faces the bevel exactly
-      // DF280: a sloped facing's depth 0 is its plane (sloped-floor.md#model)
+      // DF280: a sloped facing's depth 0 is its plane (sloped-floor.md#model); DF1196: negative,
+      // it runs out in the face
       if (
-        plane !== undefined || op.slope !== undefined
-          ? nonNegative(c, op.depth, 'depth')
-          : c.positive(op.depth, 'depth')
+        op.slope !== undefined ||
+        (plane !== undefined ? nonNegative(c, op.depth, 'depth') : c.positive(op.depth, 'depth'))
       )
         c.check(
           op.depth.exact.compare(T.exact) < 0,
@@ -491,15 +527,20 @@ export function operationIssues(
         'openNeedsOn',
         'an open path needs a profile on',
       )
-      // DF280: a sloped floor may start at the `on` surface (depth 0 at its shallowest point)
-      const depthOk =
-        op.slope !== undefined ? nonNegative(c, op.depth, 'depth') : c.positive(op.depth, 'depth')
+      // DF280: a sloped floor may start at the `on` surface (depth 0 at its shallowest point) or,
+      // DF1196, above it
+      const depthOk = op.slope !== undefined || c.positive(op.depth, 'depth')
       // a through pocket (patterns P4) goes through the opposite face by definition
       // SM-10c: on a plane, the material below the pocket's own footprint
       if (depthOk && on !== undefined && op.through !== true)
         checkAboveBottom(c, 'depth', on, op.depth, footprintExtent(table, on, op.shape, T.exact))
       // DF122: a roughing pass's stock to leave: ≥ 0, the floor's under the depth (roughing.md)
-      checkRoughingPass(c, op.roughingPass, op.through === true ? undefined : op.depth)
+      checkRoughingPass(
+        c,
+        op.roughingPass,
+        // DF1196: a floor that starts above its surface limits nothing at its shallowest point
+        op.through === true || op.depth.canonical < 0 ? undefined : op.depth,
+      )
       const f = op.floorRadius.exact
       if (op.shape.kind === 'named') {
         // a named shape's corners are its own: the floor fillet waits for G1 (design-v0.3.md)
@@ -515,7 +556,7 @@ export function operationIssues(
         )
         break
       }
-      const limits = [op.depth.exact]
+      const limits = [op.depth.exact.compare(ZERO) < 0 ? ZERO : op.depth.exact]
       limits.push(
         op.shape.kind === 'circle'
           ? op.shape.diameter.exact.mul(HALF)
@@ -1050,8 +1091,10 @@ export function operationIssues(
     }
   }
   // DF280: a sloped floor (docs/modes/sloped-floor.md#model)
-  if ((op.kind === 'pocket' || op.kind === 'facing') && op.slope !== undefined)
+  if ((op.kind === 'pocket' || op.kind === 'facing') && op.slope !== undefined) {
     checkSlope(c, op, on, table)
+    checkRunOut(c, op, table, stock, shapeFacts?.get(op.id)?.bounds)
+  }
   return c.issues
 }
 

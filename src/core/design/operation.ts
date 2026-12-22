@@ -573,6 +573,14 @@ export function circularEdgeDiameter(op: Operation | undefined): Quantity | unde
 }
 
 /**
+ * A pocket's or facing's depth for readers that see a flat floor (mm): 0 when a sloped floor starts
+ * above its surface (DF1196, ND2); the slope itself is read from the real depth.
+ * Doc: docs/modes/sloped-floor.md#negative-depth-a-slope-that-runs-out-df1196
+ */
+export const flatDepth = (op: { readonly depth: Quantity }): number =>
+  Math.max(0, op.depth.canonical)
+
+/**
  * The edge a chamfer can bevel (design-v0.4.md rule `chamferEdge`, widened by edge-chamfers.md
  * E1/E2): `circle` for the circular mouths of v0.4 (exact cone, `circularEdgeDiameter`), `loop` for
  * the top edge of a pocket of any other shape, or an `inside` or `outside` profile of any other

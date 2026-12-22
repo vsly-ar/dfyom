@@ -61,6 +61,7 @@ import { resolveProfileTabs } from '../geometry/tab-hold'
 import type { Stock } from '../library/stock'
 import type { Region2dPort } from '../geometry/2d/port'
 import {
+  flatDepth,
   chamferDiameter,
   chamferEdgeKind,
   filletEdge,
@@ -481,7 +482,12 @@ function operationGeometry(
   const needsPort = () => requirePort(port, 'toGeometryInput')
   switch (op.kind) {
     case 'facing': {
-      const base = { kind: 'facing', id: op.id, ...direction, depth: op.depth.canonical } as const
+      const base = {
+        kind: 'facing',
+        id: op.id,
+        ...direction,
+        depth: flatDepth(op),
+      } as const
       const face = localStock(on.direction, {
         length: ctx.stock.length.canonical,
         width: ctx.stock.width.canonical,
@@ -523,7 +529,7 @@ function operationGeometry(
         // a through pocket (patterns P4): the material below `on`, read fresh
         ...(op.through === true
           ? { depth: on.faceZ.add(table.extent(on.direction)).toNumber(), through: true as const }
-          : { depth: op.depth.canonical }),
+          : { depth: flatDepth(op) }),
         floorRadius: op.floorRadius.canonical,
         // DF280: a sloped floor over the outline (its depth is not moved by corner reliefs)
         ...withSlope(
@@ -711,7 +717,7 @@ function operationGeometry(
                 ...(edgeOp.kind === 'pocket'
                   ? edgeOp.through === true
                     ? {}
-                    : { depth: edgeOp.depth.canonical }
+                    : { depth: flatDepth(edgeOp) }
                   : edgeOp.depth.isSome()
                     ? { depth: edgeOp.depth.unwrap().canonical }
                     : // the bevel's tool stays above an onion skin, whoever cuts it later

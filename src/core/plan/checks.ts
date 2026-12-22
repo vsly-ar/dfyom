@@ -5,7 +5,13 @@
  * Pure: inputs are models, outputs are issue lists; values in canonical mm, °, rpm, mm/min.
  */
 import { z } from 'zod'
-import { effectiveTolerance, lineDeepest, type Operation, type Part } from '../design/operation'
+import {
+  flatDepth,
+  effectiveTolerance,
+  lineDeepest,
+  type Operation,
+  type Part,
+} from '../design/operation'
 import { relievesCorners } from '../design/relief-tools'
 import { materialUnder, slopeDeepest } from '../design/slope-depth'
 import { operationBox, planeAbove, SurfaceTable } from '../design/surfaces'
@@ -656,7 +662,7 @@ function reachDepth(
   const { part, stock, tool } = i
   switch (op.kind) {
     case 'facing':
-      return slopedBelowTop(op, table, stock) ?? belowTop(table, op.on) + op.depth.canonical
+      return slopedBelowTop(op, table, stock) ?? belowTop(table, op.on) + flatDepth(op)
     case 'pocket':
       return (
         aboveOf(op, part, table) +

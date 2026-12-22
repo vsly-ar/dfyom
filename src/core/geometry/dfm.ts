@@ -17,6 +17,7 @@
  * corner fit rule skip what lies only in the face's offcut or frame (`waste.ts`); an operation
  * whose whole removal lies there gets no corner, width, rest or reach findings (`WASTE_SILENT`).
  */
+import { slopeZ } from './slope'
 import { lineOfProfile, withToolSlot } from './line-profile'
 import type { ToolType } from '../library/tool.dto'
 import type { Region2dPort } from './2d/port'
@@ -778,6 +779,15 @@ const narrowest = (op: Op<'pocket'> | Op<'profile'>): number =>
   isAnalyticOperation(op) ? 2 * inradius(op.shape.contour) : Infinity
 
 /**
+ * DF1196: whether the outline has a wall at `p` (face frame): not before the line where a sloped
+ * floor runs out in its surface.
+ */
+const isWalled = (op: Op<'pocket'> | Op<'profile'>, p: readonly number[]): boolean =>
+  op.kind !== 'pocket' ||
+  op.slope === undefined ||
+  slopeZ(op.slope, [p[0]!, p[1]!]) <= op.onZ + EPSILON
+
+/**
  * Inside corners (pocket, inside profile): r = 0 always warns; r below the smallest tool radius.
  * With `stock` (a pocket's local stock) corners on or beyond the stock edge are open and do not
  * count (DF61 follow-up): a pocket without a wall corner gets no corner warning. Corners whose
@@ -796,6 +806,7 @@ function corners(
   const taken = reliefTakes(op).map((p) => atFace(p, op.shape.center))
   const onPart = (p: readonly [number, number]) =>
     !(waste?.covers(p, min ?? 0) ?? false) &&
+    isWalled(op, p) &&
     !taken.some((t) => Math.hypot(t[0]! - p[0], t[1]! - p[1]) < EPSILON)
   if (stock !== undefined && !rectangleWallCorner(op.shape.center, c, stock, onPart)) return []
   if (stock === undefined && !rectangleCorners(op.shape.center, c).some(onPart)) return []
@@ -1819,7 +1830,9 @@ function shapeCorners(
   // corners whose leftover lies beyond the stock are open (DF53): only air is left there; in
   // the offcut or frame only waste (D4)
   const bad = wallCorners(m, op.shape.center, stock, min ?? 0, waste).filter(
-    (c) => c.radius <= EPSILON || (min !== undefined && c.radius < min - TOOL_MATCH_TOLERANCE),
+    (c) =>
+      (c.radius <= EPSILON || (min !== undefined && c.radius < min - TOOL_MATCH_TOLERANCE)) &&
+      isWalled(op, atFace(c.at, op.shape.center)),
   )
   const suggestion = min === undefined ? {} : { suggestion: atLeast(min) }
   const round = min === undefined ? '' : ` – round it to ≥ ${mm(min)}`

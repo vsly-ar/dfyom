@@ -9,6 +9,7 @@ import { z } from 'zod'
 import type { Issue } from '../../shared/errors/app-error'
 import { collect, fail, None, type AppResult, type Option } from '../../shared/result'
 import {
+  flatDepth,
   chamferDiameter,
   fieldContext,
   isGeneralShape,
@@ -805,7 +806,7 @@ export function resolveStrategy(
           ? 0
           : through
             ? materialBelow(op.on, c.allOps, c.stock) + breakthrough
-            : op.depth.canonical
+            : flatDepth(op)
       // DF180 (hex-recess.md HX-D): a pocket roughed to its wall (roughing margin exactly 0)
       // has nothing left to finish: no finishing ring unless the user sets one
       const roughedToWall =
@@ -1185,7 +1186,7 @@ export function chamferCuts(
         ? Infinity
         : holeDepth(edgeOp, allOps, stock)
       : edgeOp.kind === 'pocket'
-        ? edgeOp.depth.canonical
+        ? flatDepth(edgeOp)
         : Infinity // an inside circle profile cuts through
   const room = toolRoom(op, allOps, stock, planes, recesses)
   return {

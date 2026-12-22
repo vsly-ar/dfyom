@@ -23,6 +23,7 @@ import { isLoopChamfer, type DfmWarning, type OperationGeometry } from '../../ge
 import { toGeometryInput } from '../geometry-input'
 import type { LoadedPart } from '../load'
 import {
+  flatDepth,
   fieldContext,
   lineDeepest,
   roughingOperationId,
@@ -367,10 +368,10 @@ function zRange(c: Ctx, op: Operation, g: OperationGeometry, bevel = false): ZRa
   let through = false
   switch (op.kind) {
     case 'facing':
-      depth = op.depth.canonical
+      depth = flatDepth(op)
       break
     case 'pocket':
-      depth = op.depth.canonical
+      depth = flatDepth(op)
       break
     case 'drilling':
       if (op.bottom === 'through') through = true

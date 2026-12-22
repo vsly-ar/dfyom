@@ -7,7 +7,7 @@ import { neighbourSlotFindings } from './neighbour-findings'
 import { None, Option, Some } from '../../shared/result'
 import { partIssueText } from '../design/issue-text'
 import { chamferEdge } from '../design/geometry-input'
-import { roughingOwnerId, type Operation } from '../design/operation'
+import { flatDepth, roughingOwnerId, type Operation } from '../design/operation'
 import { cutFindings } from './cut'
 import type { OperationKind } from '../design/part.dto'
 import { helixPitchCap, machineLimits } from '../feeds-speeds/suggest'
@@ -146,11 +146,9 @@ function slopeAngle(plan: LoadedPlan, op: Operation | undefined): number | undef
  * a facing's below its face; undefined for other kinds.
  */
 function materialUnder(plan: LoadedPlan, op: Operation | undefined): number | undefined {
-  if (op?.kind === 'facing') return plan.stock.thickness.canonical - op.depth.canonical
+  if (op?.kind === 'facing') return plan.stock.thickness.canonical - flatDepth(op)
   if (op?.kind === 'pocket' && op.through !== true)
-    return (
-      materialBelow(op.on, plan.part.operations, plan.stock, plan.part.planes) - op.depth.canonical
-    )
+    return materialBelow(op.on, plan.part.operations, plan.stock, plan.part.planes) - flatDepth(op)
   return undefined
 }
 
@@ -596,9 +594,7 @@ function evaluated(
       : {}),
     // DF882: a built-in's ratios are no data: fitted to the data and the stickout as well
     ...(applied.isSome() && settings.preset?.source === 'builtin' ? { presetFits: true } : {}),
-    ...(kind === 'facing' && ops[0]?.kind === 'facing'
-      ? { facingDepth: ops[0].depth.canonical }
-      : {}),
+    ...(kind === 'facing' && ops[0]?.kind === 'facing' ? { facingDepth: flatDepth(ops[0]) } : {}),
     units: plan.units,
     // AC3: the pass's load replaces its level; an adaptive pass in a metal without its own level,
     // load or applied preset starts at 50 % (docs/plans/proposal-adaptive-clearing.md#load-slider-acq1)

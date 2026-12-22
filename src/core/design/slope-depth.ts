@@ -109,6 +109,42 @@ export function slopeDeepest(op: Sloping, table: SurfaceTable, stock: Stock): nu
 }
 
 /**
+ * DF1196: how far the sloped floor falls over the operation's region (mm): its deepest point lies
+ * `depth + fall` below `on`, so a negative depth cuts nothing from `-fall` on. `bounds` are the
+ * placed bounds of a rotated or named shape, which `slopeRange` does not know; undefined when flat
+ * or without them.
+ * Doc: docs/modes/sloped-floor.md#negative-depth-a-slope-that-runs-out-df1196
+ */
+export function slopeFall(
+  op: Sloping,
+  table: SurfaceTable,
+  stock: Stock,
+  bounds: { readonly min: Vec2; readonly max: Vec2 } | undefined,
+): number | undefined {
+  if (op.slope === undefined) return undefined
+  const on = table.get(op.on).unwrapOr(undefined as unknown as SurfaceEntry)
+  const tilt = table.planeTilt(op.slope)
+  if (on === undefined || tilt === undefined) return undefined
+  const face = faceOf(on, stock)
+  const range =
+    slopeRange(op, tilt.hinge, face) ??
+    (bounds === undefined ? undefined : boundsRange(bounds, hingeDistance(tilt.hinge, face).dir))
+  if (range === undefined) return undefined
+  return slopeFloor(tilt.hinge, tilt.angle, face, 0, 0, range).deepest
+}
+
+/** The least and greatest of `dir · p` over a box; `dir` is along a face axis. */
+const boundsRange = (
+  { min, max }: { readonly min: Vec2; readonly max: Vec2 },
+  dir: Vec2,
+): [number, number] =>
+  contourRange(
+    [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2],
+    { kind: 'rectangle', length: max[0] - min[0], width: max[1] - min[1], cornerRadius: 0 },
+    dir,
+  )
+
+/**
  * DF572: the angle (whole degrees, 1 … `NEW_SLOPE_ANGLE`) a new plane hinged at `hinge` gets
  * when the user turns the operation's floor Sloped: the floor then falls by about half the
  * material left under its shallowest point across its region, so the first try fits a thin
@@ -128,7 +164,7 @@ export function fittingSlopeAngle(
   // the floor's fall across the region at 45° is its span from the hinge (clipped to the face)
   const span = slopeFloor(hinge, 45, face, 0, 0, range).deepest
   if (!(span > 1e-9)) return NEW_SLOPE_ANGLE
-  const room = (materialUnder(op, on, stock) - op.depth.canonical) / 2
+  const room = (materialUnder(op, on, stock) - Math.max(0, op.depth.canonical)) / 2
   const angle = Math.floor((Math.atan(Math.max(0, room) / span) * 180) / Math.PI)
   return Math.max(1, Math.min(NEW_SLOPE_ANGLE, angle))
 }

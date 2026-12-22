@@ -129,7 +129,8 @@ function topAt(floors: readonly Floor[], own: (p: Vec2) => number, p: Vec2): num
     if (fz === undefined || fz <= own(p) + EDGE_LEVEL_TOLERANCE) return undefined
     z = Math.min(z, fz)
   }
-  return z
+  // DF1196: before the line where a sloped floor runs out there is no wall, so no edge
+  return own(p) > EDGE_LEVEL_TOLERANCE ? undefined : z
 }
 
 const round4 = (x: number): number => Math.round(x * 1e4) / 1e4

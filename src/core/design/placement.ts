@@ -23,7 +23,15 @@ import type { Region2dPort } from '../geometry/2d/port'
 import { keepable, trapCount } from '../geometry/2d/traps'
 import { Rational } from '../quantity/rational'
 import { chainLength } from '../geometry/2d/measure'
-import { isInlinePath, shapeRotation, type Operation, type Part, type Shape } from './operation'
+import { regionRange } from '../geometry/slope'
+import {
+  isGeneralShape,
+  isInlinePath,
+  shapeRotation,
+  type Operation,
+  type Part,
+  type Shape,
+} from './operation'
 import type { PatternDefinition } from './pattern/layout'
 import type { ShapeDefinition } from './shape'
 import {
@@ -334,9 +342,15 @@ export function shapeFacts(
     const offFloor =
       op.kind === 'profile' && port !== undefined ? floorFact(op, ops, shapes, port) : Ok(undefined)
     if (offFloor.isErr()) return Err(offFloor.unwrapErr().prefixIssues('operations', op.id))
-    const floor = offFloor.unwrap() === undefined ? {} : { offFloor: offFloor.unwrap()! }
+    // DF1196: where a floor that starts above its surface can fall to
+    const bounds = runOutBounds(op, shape, shapes, port)
+    if (bounds.isErr()) return Err(bounds.unwrapErr().prefixIssues('operations', op.id))
+    const floor = {
+      ...(offFloor.unwrap() === undefined ? {} : { offFloor: offFloor.unwrap()! }),
+      ...(bounds.unwrap() === undefined ? {} : { bounds: bounds.unwrap()! }),
+    }
     if (shape?.kind !== 'named') {
-      if (offFloor.unwrap() !== undefined) out.set(op.id, { open: false, ...floor })
+      if (Object.keys(floor).length > 0) out.set(op.id, { open: false, ...floor })
       continue
     }
     const open = isOpenShape(shape, shapes)
@@ -366,6 +380,33 @@ export function shapeFacts(
     }
   }
   return Ok(out)
+}
+
+/**
+ * DF1196: the placed bounds of a rotated or named shape under a sloped floor of negative depth;
+ * undefined for any other operation (an axis-aligned shape's are read without the port).
+ */
+function runOutBounds(
+  op: Operation,
+  shape: Shape | undefined,
+  shapes: Part['shapes'],
+  port: Region2dPort | undefined,
+): AppResult<ShapeFacts['bounds']> {
+  if (
+    (op.kind !== 'pocket' && op.kind !== 'facing') ||
+    op.slope === undefined ||
+    op.depth.canonical >= 0 ||
+    port === undefined ||
+    shape === undefined ||
+    !isGeneralShape(shape)
+  )
+    return Ok(undefined)
+  return placedOutline(port, shape, shapes).map((o) => {
+    if (o?.kind !== 'region') return undefined
+    const [u0, u1] = regionRange(o.region, [1, 0])
+    const [v0, v1] = regionRange(o.region, [0, 1])
+    return { min: [u0, v0], max: [u1, v1] }
+  })
 }
 
 /** An operation's shape placed in its face frame (absolute `[u, v]`), for the floor check. */

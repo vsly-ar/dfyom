@@ -587,6 +587,7 @@ describe('agent tools', () => {
       'design.facing.add',
       'design.facing.update',
       'design.hole.update',
+      'design.line.add',
       'design.line.update',
       'design.mark.add',
       'design.mark.update',
@@ -676,6 +677,15 @@ describe('agent tools', () => {
         if (def.name === 'design.text.set') {
           expect(full[key], key).toBeDefined()
           expect(PRIMER.split('\n').find((l) => l.startsWith('- design_text_set'))).toContain(key)
+          continue
+        }
+        // DF1198: a Line's tabs are a profile's less `positions`: the sketch names every field
+        if (def.name === 'design.line.add' && key === 'tabs') {
+          const words = String(listed[key]?.['description'])
+          for (const f of ['count', 'width', 'thickness']) expect(words).toContain(f)
+          const refused = parseArgs(def.args, { tabs: { positions: [] } }, def.name)
+          expect(refused.isErr()).toBe(true)
+          expect(refused.unwrapErr().issues.some((i) => i.path[0] === key)).toBe(true)
           continue
         }
         // PF0: workholding items list every field; their meanings are in the full schema

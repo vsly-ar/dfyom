@@ -118,6 +118,8 @@ export function slopeWork(
   const g = Math.tan((tilt.angle * Math.PI) / 180)
   // the low side past the stock's edge is open to it, not to a cut
   if (!(run > 0 && g > 1e-9) || to > across - D || run > 4 * reach) return undefined
+  // DF1196: a floor that runs out in the surface has no wall to pair against
+  if (op.depth.canonical < 0) return undefined
   const deepest = op.depth.canonical + run * g
   const open = at.cutBefore.some((o) => {
     if (o.kind !== 'pocket' || o.slope !== undefined || o.roughing === true) return false
