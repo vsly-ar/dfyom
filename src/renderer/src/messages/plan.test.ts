@@ -32,6 +32,28 @@ describe('plan finding texts', () => {
     ).toBe('Witness mark 1 cuts the part.')
   })
 
+  it('says how much material a pass leaves standing, over what and where (DF1115)', () => {
+    const params = {
+      setupId: 's1',
+      x: 66.3,
+      y: 0.8,
+      height: 5.7,
+      excess: 5.1,
+      sizeX: 4.5,
+      sizeY: 40,
+    }
+    const names = { design: () => '', planOperation: () => '', setup: () => 'Bottom' }
+    const text = (rule: string) => findingText(finding({ rule, params }), 'mm', names)
+    expect(text('materialStanding')).toBe(
+      'Up to 5.70 mm stands above the floor over 4.50 mm × 40.00 mm at X 66.30 mm Y 0.80 mm in Bottom, 5.10 mm more than one stepdown.',
+    )
+    expect(text('nothingCut')).toMatch(/^The pass has no cutting moves, but up to 5\.70 mm stands/)
+    expect(text('floorStanding')).toMatch(/ in Bottom, where the tool reaches\.$/)
+    expect(findingTitle(finding({ rule: 'materialStanding', params }))).toBe(
+      'Material left standing',
+    )
+  })
+
   it('gives a registration hole near a cut its gap and dowel height in project units (DF812)', () => {
     const at = { setup: 'Top', operation: 'Profile 1', aid: 'Registration hole 1', clearance: 1 }
     const text = (rule: string, params: object, units: 'mm' | 'inch' = 'mm') =>

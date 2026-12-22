@@ -2823,6 +2823,18 @@ export function findingText(
       }
       if (w.rule === 'stickoutStop' && typeof p['stop'] === 'number')
         return `Set to ${lengthText(p['stickout'] as number, units)}, but the tool goes no further in than ${lengthText(p['stop'], units)} out: its shank ends at the bottom of the collet bore there.`
+      // DF1115: how much stands, over what and where, in project units
+      if (w.rule === 'materialStanding' || w.rule === 'floorStanding' || w.rule === 'nothingCut') {
+        const mm = (k: string) => lengthText(typeof p[k] === 'number' ? p[k] : 0, units)
+        // at its field (no names) the setup is the one shown
+        const setup = names === NO_NAMES ? '' : ` in ${names.setup(String(p['setupId']))}`
+        const area = `${mm('sizeX')} × ${mm('sizeY')} at X ${mm('x')} Y ${mm('y')}${setup}`
+        if (w.rule === 'nothingCut')
+          return `The pass has no cutting moves, but up to ${mm('height')} stands above the floor over ${area}.`
+        return w.rule === 'materialStanding'
+          ? `Up to ${mm('height')} stands above the floor over ${area}, ${mm('excess')} more than one stepdown.`
+          : `Up to ${mm('height')} stands above the floor over ${area}, where the tool reaches.`
+      }
       // the width rules carry the tool diameter and the narrowest width (mm) in their params
       const target = w.rule === 'openingSize' ? 'opening' : w.rule === 'pocketSize' ? 'pocket' : ''
       const width = p[target]
@@ -2921,6 +2933,10 @@ export const FINDING_TITLES: Readonly<
       fits: 'Helix too wide for the pocket',
       clampsAboveClearance: 'Clamps above the clearance height',
       cutIntoMaterial: 'Cut under uncut material',
+      // DF1115: the stock after the pass against the designed floor
+      materialStanding: 'Material left standing',
+      floorStanding: 'Material left on the floor',
+      nothingCut: 'Pass cuts nothing',
       regionTooLarge: 'Moves too far apart to check',
       travel: 'Past the travel',
       workArea: 'Past the work area',

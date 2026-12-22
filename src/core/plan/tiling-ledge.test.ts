@@ -124,6 +124,7 @@ describe('a chamfer under the next tile’s uncut ledge (DF224)', () => {
         {
           hits: [],
           engagements: [],
+          standing: [],
         },
       )
     expect(
@@ -159,7 +160,7 @@ describe('a chamfer under the next tile’s uncut ledge (DF224)', () => {
     expect(hits.map((h) => [h.index, h.kind])).toEqual([[2, 'cut']])
     expect(hits[0]!.material).toBeCloseTo(0, 6)
     // the V-bit's bevel under the ledge, as Plan's finding (DF225 T1)
-    const findings = materialFindings(setup.id, old, Ok({ hits, engagements: [] }))
+    const findings = materialFindings(setup.id, old, Ok({ hits, engagements: [], standing: [] }))
     expect(findings.map((f) => [f.code, f.severity, f.rule, f.planOperationId])).toEqual([
       ['plan.check', 'error', 'cutIntoMaterial', old[2]!.planOperationId],
     ])

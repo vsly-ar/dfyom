@@ -23,6 +23,7 @@ const SOURCES = [
   'holder-stock.ts',
   'module-clearance.ts',
   'material-check.ts',
+  'standing-material.ts',
   'setup-links.ts',
   'placement.ts',
   'z-headroom.ts',
