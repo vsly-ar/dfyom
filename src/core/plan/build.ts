@@ -53,6 +53,7 @@ import { partStockChanged, replaceStockCopy } from './stock-copy'
 import { designToolField, sameDesignToolField } from './design-tool'
 import { resolveTool } from './tool-resolution'
 import { isAid } from './aids'
+import { bevelCutBefore } from './as-cut'
 import { cutFirst, cutTest, type CutTest } from './cut'
 import { cloneSources, edgeBreakCornerOf, edgeBreakOf } from './clone-groups'
 import { alreadyCutOperations } from '../design/already-cut'
@@ -518,7 +519,8 @@ const lengthMm = (q: LengthDTO | undefined): number =>
 /**
  * DF601 (BR-E), EB7: whether a rough pass is the default of chamfer operation `o`: its widest bevel
  * is wider than its V-bit's cutting edge, or its round wider than `FILLET_ROUGH_MIN` whatever
- * finishes it (proposal-edge-finishes.md § Plan passes).
+ * finishes it (proposal-edge-finishes.md § Plan passes). Of a bevel already cut narrower only the
+ * strip still to cut counts (`bevelCutBefore`).
  */
 function wideBevel(plan: PlanDTO, o: PlanOperationDTO): boolean {
   // EB2: an edge break's group of loop chamfers, one size: the widest decides
@@ -529,7 +531,10 @@ function wideBevel(plan: PlanDTO, o: PlanOperationDTO): boolean {
   const vbit = plan.snapshots.find((x) => x.id === o.tool)
   if (vbit?.kind !== 'tool' || vbit.values.type !== 'chamferMill') return false
   const edge = (lengthMm(vbit.values.diameter) - lengthMm(vbit.values.tipDiameter)) / 2
-  return width > edge + 1e-9
+  const strip = Math.max(
+    ...bevels.map((d) => lengthMm(d.width) - bevelCutBefore(plan.design.part, d)),
+  )
+  return strip > edge + 1e-9
 }
 
 /**

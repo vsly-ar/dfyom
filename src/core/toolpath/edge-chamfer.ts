@@ -577,6 +577,26 @@ export function withoutAsCut(
     .filter((rings) => rings.length > 0)
 }
 
+/**
+ * DF1123: a roughing's terrace rings (`all`, a flat end mill of diameter `diameter`) less those that
+ * lie wholly in a recut chamfer's as-cut bevel, as `withoutAsCut`, the terraces' last rings too:
+ * the old bevel is lower there already. When all do (widened by less than the roughing leaves), the
+ * lowest level stays, as every recut keeps a pass.
+ * Doc: docs/modes/cut-state.md#edge-operations-engravings-and-through-holes-c4-follow-up
+ */
+export function terracesBesideAsCut(
+  all: EdgeChamferRing[][],
+  op: { readonly onZ: number; readonly angle: number },
+  top: number | undefined,
+  diameter: number,
+): EdgeChamferRing[][] {
+  const rings = all.map((level) => level.map((r) => ({ ...r, bevel: false })))
+  // a flat bottom reaches as far at the face as at its depth: no cone
+  const kept = withoutAsCut(rings, op, top, diameter, 0)
+  if (kept.length === 0) return all.slice(-1)
+  return kept.map((level) => level.map((r, i) => ({ ...r, bevel: i === level.length - 1 })))
+}
+
 /** One run as cut: its items at tip Z, and where a ring in the material is entered (E4b). */
 interface Group {
   readonly items: Item[]
@@ -774,9 +794,11 @@ export function generateEdgeChamfer(
         : edgeChamferPasses(op, cone, st.tipOffset, left.unwrap())
   // DF135 C4 follow-up: a recut chamfer drops the rough rings that lie in its as-cut bevel
   const asCut =
-    rough !== undefined || fillet !== undefined
+    fillet !== undefined || op.radius !== undefined
       ? all
-      : withoutAsCut(all, op, input.material?.top, tip, tool.angle)
+      : rough !== undefined
+        ? terracesBesideAsCut(all, op, input.material?.top, tip)
+        : withoutAsCut(all, op, input.material?.top, tip, tool.angle)
   // DF601: after a flat-end-mill roughing, the V-bit's rings that meet nothing it left go
   const filtered =
     rough === undefined && st.roughed !== undefined

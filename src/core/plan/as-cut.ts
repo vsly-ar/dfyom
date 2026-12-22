@@ -11,6 +11,7 @@ import { unitOfOperation } from '../design/disabled'
 import { toGeometryInput } from '../design/geometry-input'
 import { partFromDTO } from '../design/operation'
 import type { OperationDTO, PartDTO } from '../design/part.dto'
+import { Quantity } from '../quantity/quantity'
 import type { Region2dPort } from '../geometry/2d/port'
 import { lineChains } from '../geometry/line'
 import { wallChamferDepth } from '../geometry/wall-chamfer'
@@ -190,6 +191,26 @@ export function asCutTops(
     }
   }
   return out
+}
+
+/**
+ * How wide chamfer `d` of `part` was already cut (mm), when it is cut again wider on the same edge
+ * at the same angle; 0 for any other. What is left to cut is its width less this.
+ */
+export function bevelCutBefore(
+  part: PartDTO,
+  d: Extract<OperationDTO, { kind: 'chamfer' }>,
+): number {
+  for (const unit of recutUnits(part)) {
+    const run = placedRuns(part.alreadyCutMarks?.[unit])[0]
+    const twin = run?.asCut.find((o) => o.id === d.id)
+    if (run === undefined || twin?.kind !== 'chamfer') continue
+    const same = (x: typeof d) =>
+      JSON.stringify([x.edgeOf, x.on, x.angle, x.sides, x.loops, x.radius])
+    if (same(twin) !== same(d) || placementContext(part, run.asCut) !== run.context) return 0
+    return Quantity.fromDTO(twin.width).mapOr(0, (q) => q.canonical)
+  }
+  return 0
 }
 
 /**

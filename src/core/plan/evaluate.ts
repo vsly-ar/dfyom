@@ -60,6 +60,7 @@ import { shapeToolFindings } from './shape-checks'
 import type { Region2dPort } from '../geometry/2d/port'
 import { laserFindings } from './laser-marks'
 import { type LoadedPlan } from './plan'
+import { bevelCutBefore } from './as-cut'
 import { aidPlacementFindings, isLaserMark } from './aids'
 import { setupWorkholding } from './workholding/setup'
 import { FEED_FIELDS, type AppliedPresetDTO, type PlanOperationDTO } from './plan.dto'
@@ -198,7 +199,8 @@ function bevelSlotFinding(
 
 /**
  * DF1123: `bevelNoRough` when a bevel wider than the V-bit's cutting edge has no roughing: the V-bit
- * then cuts it all, in levels. `canRough`: a rough pass can be added (`bevelRoughables`); round edges
+ * then cuts it all, in levels (of a bevel already cut narrower, the strip still to cut counts).
+ * `canRough`: a rough pass can be added (`bevelRoughables`); round edges
  * and a stock face's take none. A rough pass that waits for a tool has its own finding.
  * Doc: docs/modes/edge-chamfers.md#a-wide-bevel-without-a-roughing-df1123
  */
@@ -216,7 +218,9 @@ function bevelUnroughed(
     // a groove's one-sided chamfer is cut in one ring or refused
     const e = plan.part.operations.find((x) => x.id === o.edgeOf)
     if (e?.kind === 'line' || (e?.kind === 'profile' && e.side === 'on')) return false
-    return o.width.canonical > edge + 1e-9
+    const d = plan.dto.design.part.operations.find((x) => x.id === o.id)
+    const before = d?.kind === 'chamfer' ? bevelCutBefore(plan.dto.design.part, d) : 0
+    return o.width.canonical - before > edge + 1e-9
   })
   if (wide.length === 0) return undefined
   const waits = plan.dto.setups.some((s) =>

@@ -234,6 +234,7 @@ Status: **built** (2026-12-22). Until then only an edge bevelled all round was r
 
 - **Single sides** of a pocket's rim or a profile's outline take a `rough` pass as a whole edge does, by default too (BR-E). The V-bit fades or mitres into the next side at the end of a run; a flat bottom would cut that side to the terrace's depth. So a terrace stops where the end mill would touch an edge that stays sharp or a tab, and the V-bit cuts the rest (`roughSideRuns`). Past a convex corner it goes on only until the end mill stands clear of the corner, in what the edge's operation cut there. A stretch without room beside it is left out; `roughAir` only when none has room. The V-bit keeps all its rings.
 - **A chamfer that was widened** gets its roughing at the next rebuild when it is wider than the V-bit's cutting edge now and was not before (`widenedBevels`). One that was wide already keeps its passes: its roughing was left out on purpose.
+- **A bevel already cut narrower** (a [recut](cut-state.md#edge-operations-engravings-and-through-holes-c4-follow-up) at the same edge and angle) counts by the strip still to cut, new width less old (`bevelCutBefore`), here and in the finding below. Up to the cutting edge the V-bit takes it alone, without a tool change.
 
 ### A wide bevel without a roughing (DF1123)
 
@@ -241,7 +242,7 @@ Finding `plan.check` `bevelNoRough` on a bevel wider than the V-bit's cutting ed
 
 **Left:** the edges of a stock face. Where a pocket or slot is open to the side of the stock, a terrace would run on over its floor, so its runs must first end there.
 
-**Tests:** `toolpath/bevel-rough-sides.test.ts` (pockets, outlines, sharp, round, acute and obtuse corners: the roughing cuts nothing that the V-bit alone leaves), `plan/bevel-rough-plan.test.ts`.
+**Tests:** `toolpath/bevel-rough-sides.test.ts` (pockets, outlines, sharp, round, acute and obtuse corners: the roughing cuts nothing that the V-bit alone leaves), `plan/bevel-rough-plan.test.ts`, `plan/cut-difference-edges.test.ts` (recuts).
 
 ### The roughing's feeds (DF959)
 
