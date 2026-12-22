@@ -83,6 +83,8 @@ Not offered (and why): Fusion's _both ways_ at the full load (conventional half 
 
 ### Defaults per rigidity class and material
 
+Since DF1177 auto mode starts from these and takes a wider, shallower cut of the same mean force in a flat pocket where that saves 10 % ([rules](proposal-optimal-paths.md#flat-pockets-by-time-df1177)).
+
 The optimal load is a share of D per [rigidity preset](../architecture/feeds-speeds.md#machine-rigidity-presets), lower in metals than in router materials. Fusion's help gives 10–40 % D "depending on the material type, tool size and rigidity"; hobby routers in aluminium run ≈ 10–20 % D; FreeCAD's default step over is 20 % ([research § 1, 2, 6](../research/2026-12-07-adaptive-clearing.md#6-hobby-machine-guidance)). The table takes the low end for light frames, to be confirmed by the user's test cut ([ACQ1](#questions-for-the-user)):
 
 | Rigidity preset | Optimal load, metals (× D) | Optimal load, wood · sheet · plastic (× D) |

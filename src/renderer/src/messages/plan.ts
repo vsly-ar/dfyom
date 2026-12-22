@@ -2969,10 +2969,10 @@ export const FINDING_TITLES: Readonly<
       slopeMarginEmpty: 'Margin leaves no slope',
       // DF904: the slope finish takes the clearing's steps in layers first
       slopeLayers: 'Slope steps taken in layers',
-      // OP1 (DF1150): a pair of the proven load that would clear the slope sooner
-      slopeFaster: 'Faster cut to try',
+      // OP1 (DF1150): a pair of the proven load that would clear the pocket sooner
+      pairFaster: 'Faster cut to try',
       // DF1159: auto mode's pair is slower than the calculator's own when generated
-      slopeSlower: 'Calculator’s own cut is faster',
+      pairSlower: 'Calculator’s own cut is faster',
       // DF1162: offset rings, slower than adaptive clearing when generated
       slopeAdaptive: 'Adaptive clearing is faster',
       notASide: 'Not a side',

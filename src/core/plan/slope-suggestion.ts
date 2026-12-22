@@ -4,6 +4,7 @@
  * calculator's own beside the one auto mode chose by its estimate. The other pair is generated in
  * a trial plan at the end of `plan.toolpath.generate`, as FR3's (`rough-suggestion.ts`); the
  * findings read both times from the cache, so in the mode of the cache (**Advanced user**).
+ * DF1177: likewise a flat pocket's pair, chosen by `flat-time.ts`.
  * DF1162: likewise a slope cleared by offset rings against adaptive clearing.
  * Doc: docs/plans/proposal-optimal-paths.md#checked-by-generated-time-df1159
  */
@@ -24,12 +25,16 @@ import type { OverridesDTO, PlanDTO } from './plan.dto'
 
 /** The other pair is named only when it saves at least this share of the generated time. */
 export const SLOPE_MIN_SHARE = 0.1
-/** At most this many slopes get a trial per generation job. */
+/** At most this many pockets get a trial per generation job, the slopes first. */
 export const SLOPE_MAX_TRIALS = 6
+/** A flat pocket gets one only when its own toolpath takes this long (s): a trial takes time too. */
+export const FLAT_MIN_SECONDS = 60
 
-/** The other pair of one sloped pocket, with the trial plan that cuts it. */
+/** The other pair of one pocket, with the trial plan that cuts it. */
 export interface SlopeTrial {
   readonly planOperationId: string
+  /** DF1177: a flat pocket's. */
+  readonly flat?: true
   readonly rival: SlopeRival
   readonly doc: ProjectDoc
   readonly trialPlanId: string
@@ -68,38 +73,39 @@ function trialDoc(
 }
 
 /** What a slope's cut is held against: its other pair, or adaptive clearing beside offset rings. */
-function rivalOf(e: OperationEvaluation): SlopeRival | undefined {
-  if (e.slopeRival !== undefined) return e.slopeRival
+function rivalOf(e: OperationEvaluation, flat: boolean): SlopeRival | undefined {
+  if (e.slopeRival !== undefined || flat) return e.slopeRival
   const s = e.strategy
   return s.kind === 'pocket' && s.clearing === undefined
     ? { kind: 'adaptive', values: {} }
     : undefined
 }
 
-/** The slopes of plan `planId` with another pair to compare; nothing is generated. */
+/** The pockets of plan `planId` with another pair to compare; nothing is generated. */
 export function slopeTrials(doc: ProjectDoc, planId: string): SlopeTrial[] {
   const stored = doc.plans[planId]
   if (stored === undefined) return []
   const cut = cutIds(stored)
-  // the cheap test first: a pocket of its own on a slope, still to cut
+  // the cheap test first: a pocket of its own, still to cut
   const ops = stored.setups
     .flatMap((s) => s.operations)
-    .filter((o) => {
-      if (o.tileOf !== undefined || o.tool === undefined || cut.has(o.id)) return false
+    .flatMap((o) => {
+      if (o.tileOf !== undefined || o.tool === undefined || cut.has(o.id)) return []
       const d = stored.design.part.operations.find((x) => x.id === o.designOperationIds[0])
-      return d?.kind === 'pocket' && d.slope !== undefined
+      return d?.kind === 'pocket' ? [{ id: o.id, flat: d.slope === undefined }] : []
     })
+    .sort((a, b) => Number(a.flat) - Number(b.flat))
   if (ops.length === 0) return []
   const plan = loadPlan(doc, planId, 'slopeTrials')
   if (plan.isErr()) return []
   const out: SlopeTrial[] = []
-  for (const { id } of ops) {
+  for (const { id, flat } of ops) {
     if (out.length === SLOPE_MAX_TRIALS) break
     const op = plan.unwrap().operations.find((o) => o.id === id)
-    const rival = op === undefined ? undefined : rivalOf(evaluateOperation(plan.unwrap(), op))
+    const rival = op === undefined ? undefined : rivalOf(evaluateOperation(plan.unwrap(), op), flat)
     const trial = rival === undefined ? undefined : trialDoc(doc, planId, id, rival)
     if (rival !== undefined && trial !== undefined)
-      out.push({ planOperationId: id, rival, ...trial })
+      out.push({ planOperationId: id, ...(flat ? { flat: true as const } : {}), rival, ...trial })
   }
   return out
 }
@@ -118,8 +124,8 @@ export function slopeTrialInputs(
   )
 }
 
-/** The generated seconds of a slope's operations; undefined unless each is cached. */
-function secondsOf(
+/** The generated seconds of a pocket's operations; undefined unless each is cached. */
+export function secondsOf(
   cache: ToolpathCache,
   id: string,
   inputs: readonly PlanOperationInput[],
@@ -136,8 +142,8 @@ function secondsOf(
 }
 
 /**
- * The info findings of plan `planId`: `slopeFaster` (a pair a proven preset could try),
- * `slopeSlower` (auto mode's choice, slower than the calculator's own pair) and `slopeAdaptive`
+ * The info findings of plan `planId`: `pairFaster` (a pair a proven preset could try),
+ * `pairSlower` (auto mode's choice, slower than the calculator's own pair) and `slopeAdaptive`
  * (DF1162: offset rings, slower than adaptive clearing), each only when both are generated and the
  * other saves `SLOPE_MIN_SHARE`.
  */
@@ -166,7 +172,7 @@ export function slopePairFindings(
       ...(values.feedRate === undefined ? [] : [`feed ${values.feedRate} mm/min`]),
     ].join(', ')
     const op = { code: 'plan.check', severity: 'info', planOperationId: t.planOperationId } as const
-    const times = `${params.seconds} s instead of ${params.before} s with the slope finish`
+    const times = `${params.seconds} s instead of ${params.before} s${t.flat === true ? '' : ' with the slope finish'}`
     if (kind === 'adaptive')
       return [
         {
@@ -181,7 +187,7 @@ export function slopePairFindings(
       {
         ...op,
         field: values.stepdown === undefined ? 'stepover' : 'stepdown',
-        rule: kind === 'offer' ? 'slopeFaster' : 'slopeSlower',
+        rule: kind === 'offer' ? 'pairFaster' : 'pairSlower',
         message:
           kind === 'offer'
             ? `${times}: ${named} has the proven cut's mean force, but is not tested on this machine; enter it on the pass to try it`

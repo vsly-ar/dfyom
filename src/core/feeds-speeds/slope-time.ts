@@ -9,6 +9,7 @@ import { equalForceStepdown, rctf } from './formulas'
 
 /** What a slope's times are read from (mm, mm/min, mm/s²). */
 export interface SlopeWork {
+  readonly kind?: undefined
   /** How far the slope falls, from its shallowest point to the open edge (horizontal, vertical). */
   readonly run: number
   readonly fall: number

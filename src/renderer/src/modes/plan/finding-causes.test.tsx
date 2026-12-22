@@ -234,7 +234,7 @@ describe('plan findings of one cause (DF300)', () => {
     const pair = {
       code: 'plan.check' as const,
       severity: 'info' as const,
-      rule: 'slopeFaster',
+      rule: 'pairFaster',
       field: 'stepdown',
       planOperationId: 'op4',
       message: '80 s instead of 100 s with the slope finish',
@@ -252,7 +252,7 @@ describe('plan findings of one cause (DF300)', () => {
       ],
     })
     expect(
-      findingFix({ ...pair, rule: 'slopeSlower', params: { stepdown: 2 } }, [], 'mm')?.edits,
+      findingFix({ ...pair, rule: 'pairSlower', params: { stepdown: 2 } }, [], 'mm')?.edits,
     ).toEqual([{ planOperationId: 'op4', overrides: { stepdown: '2 mm' } }])
     expect(findingFix({ ...pair, params: {} }, [], 'mm')).toBeUndefined()
     // DF1162: offset rings slower than adaptive clearing

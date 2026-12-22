@@ -771,6 +771,10 @@ Adaptive passes (`Engagement` `{ kind: 'adaptive', ae? }`, `suggest.ts` `adaptiv
 
 `FeedsInput.slopePair` holds an adaptive pass on a sloped pocket to the stepdown and stepover that clear and finish it soonest: the stepover is what the calculator rates, the stepdown at most its rated one (derivation step `slopeTime`). Rules, and what a proven preset gets instead: [proposal-optimal-paths.md § Depth and width by time](../plans/proposal-optimal-paths.md#depth-and-width-by-time-op1).
 
+### A flat pocket's pair by time (DF1177)
+
+The same field with `flat` holds a flat pocket cleared adaptively to the stepover that clears it soonest; stepdown and feed are the calculator's at it. The optimal load of the table above is then where the choice starts, up to 0.26 D. Rules: [proposal-optimal-paths.md § Flat pockets by time](../plans/proposal-optimal-paths.md#flat-pockets-by-time-df1177).
+
 ### Per-pass feeds (PW3, built)
 
 Built 2026-12-06 ([notes](../plans/proposal-plan-workbench.md#implementation-pw3)). Each derived pass ([proposal PW2](../plans/proposal-plan-workbench.md#implementation-pw2)) carries its own `PassFeeds` (`ResolvedFeeds` + `pass` + `why`), resolved by `resolvePassFeeds(input, passes)` in [`src/core/plan/feeds.ts`](../../src/core/plan/feeds.ts) from the operation's inputs (per-pass inputs come with PW4):

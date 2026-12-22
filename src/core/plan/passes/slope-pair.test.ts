@@ -98,7 +98,7 @@ async function slope(c: Case, trusted: () => boolean = () => false) {
     expectOk(await x.s.d.job(jobId).unwrap().result)
   }
   /** DF1159: what is said of the slope's other pair. */
-  const notes = () => x.warnings().filter((w) => /^slope(Faster|Slower)$/.test(w.rule ?? ''))
+  const notes = () => x.warnings().filter((w) => /^pair(Faster|Slower)$/.test(w.rule ?? ''))
   /** DF1162: what is said of adaptive clearing. */
   const adaptive = () => x.warnings().filter((w) => w.rule === 'slopeAdaptive')
   return { ...x, adaptive, id, clear, feeds, pair, seconds, choice, cache, generate, notes }
@@ -246,7 +246,7 @@ describe('a slope’s pair by time (OP1)', () => {
     const [note, ...more] = x.notes()
     expect(more).toEqual([])
     expect(note).toMatchObject({
-      rule: 'slopeSlower',
+      rule: 'pairSlower',
       severity: 'info',
       params: { ...trial!.rival.values, before: Math.round(now) },
     })
