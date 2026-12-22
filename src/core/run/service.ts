@@ -20,6 +20,7 @@ import {
   TimeScaleSchema,
   HeadChangeStatusSchema,
   ToolChangeSchema,
+  ZeroMissesSchema,
   type ConnectedInfo,
   type JobControlAction,
   type ConnectTarget,
@@ -169,6 +170,8 @@ export const RunStatusSchema = HostStatusSchema.omit({ job: true, timeScale: tru
       headChange: HeadChangeStatusSchema.exactOptional(),
       /** In `programPause`: the pause's number, for `run.job.continue { pause }`. */
       pause: z.number().int().exactOptional(),
+      /** DF1216: in `toolChange`: why `run.job.continue` would refuse with `run.softLimit`. */
+      zeroMisses: ZeroMissesSchema.exactOptional(),
       /** ISO time, main's clock. */
       startedAt: z.string(),
       elapsedSeconds: z.number(),

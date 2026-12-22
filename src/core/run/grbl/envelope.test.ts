@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { expectOk } from '../../../shared/testing/result'
 import { goToMoves, machineTopZ } from '../goto'
 import { limitViolation, travelSuggestions, workAreaBounds } from '../work-area'
-import { fileSoftLimits } from '../gcode-file'
+import { fileSoftLimits } from '../program-travel'
 import { emulator, send, settle } from './emulator.fixture'
 import {
   envelopeOf,

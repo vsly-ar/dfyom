@@ -96,12 +96,12 @@ import type {
 import { envelopeOf, travelFrame, type Envelope } from './grbl/envelope'
 import {
   fileNameOf,
-  fileSoftLimits,
   GCODE_RUN_EXTENSIONS,
   isRunnableGcodeFileName,
   prepareGcodeFile,
   type PreparedGcodeFile,
 } from './gcode-file'
+import { fileSoftLimits } from './program-travel'
 
 /** `file` of `run.job.start` / `run.job.check` (docs/modes/run.md#run-an-external-g-code-file-df93). */
 const FileArg = z

@@ -492,6 +492,38 @@ describe('Run mode', () => {
     expect(within(second).getByRole('status')).toHaveTextContent('Stop the spindle first.')
   })
 
+  // docs/modes/run.md#the-travel-after-a-tool-change-df1216
+  it('tool change: a zero that leaves the program outside the travel turns Continue off and says the fix (DF1216)', async () => {
+    const t = await renderRun()
+    await connectAndHome(t)
+    const { job } = t.machine.job('toolChange', { toolChange: { n: 2, name: 'Drill 6' } })
+    const zeroMisses = [{ axis: 'z' as const, end: 'low' as const, at: -10.2, by: 4.1299 }]
+    t.machine.push({
+      state: 'Idle',
+      workZero: [-400, -300, -60],
+      mpos: [-10, -10, -20],
+      job: { ...job!, zeroMisses },
+    })
+    const dialog = await screen.findByRole('dialog', { name: 'Tool change 2' })
+    const travel = () => dialog.querySelector('[data-tool-change-travel]')
+    // the last tool's zero says nothing about this one
+    expect(travel()).toBeNull()
+    await t.user.click(within(dialog).getByRole('button', { name: 'Set Z zero here' }))
+    await waitFor(() => expect(travel()).not.toBeNull())
+    expect(travel()).toHaveTextContent('Program outside the travel')
+    expect(travel()!.querySelector('li')).toHaveTextContent(
+      'Goes down to Z −10.200 mm, 4.130 mm too deep · pull the tool out at least 4.130 mm, touch off again',
+    )
+    expect(within(dialog).getByRole('button', { name: 'Continue' })).toBeDisabled()
+    expect(within(dialog).getByRole('button', { name: 'Set Z zero here' })).toBeEnabled()
+    await expectNoAxeViolations()
+
+    // a zero that fits: Continue is back
+    t.machine.push({ job: job! })
+    await waitFor(() => expect(travel()).toBeNull())
+    expect(within(dialog).getByRole('button', { name: 'Continue' })).toBeEnabled()
+  })
+
   // docs/modes/z-reference.md#dfyom-run (DF69)
   it('tool change on a Z reference other than the top face names the surface and the spot', async () => {
     const t = await renderRun()

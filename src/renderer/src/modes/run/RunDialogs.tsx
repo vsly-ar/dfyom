@@ -78,6 +78,7 @@ import { RunDialogFooter } from './RunStop'
 import { SetupChangeDialog } from './SetupChangeDialog'
 import { ChangeLayout, StepCards } from './ChangeLayout'
 import { GoToButton } from './GoToButton'
+import { ToolChangeTravel } from './ToolChangeTravel'
 import { GoToDialog } from './GoToDialog'
 import {
   headOf,
@@ -1004,7 +1005,7 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
   const progress = useRun((s) => s.progress)
   // DF129 RC3: this window's run started at a line: its lead-in's tool wait
   const leadIn = useRun((s) => s.startedLeadIn)
-  const ids = { jog: useId(), zero: useId() }
+  const ids = { jog: useId(), zero: useId(), travel: useId() }
   const setter = useToolSetter(doc)
   // DF674 (amends DF660): the dialog opens focused on itself, never on the jog step (DF660), so
   // Space jogs Z+ (DF673) and Enter presses Continue, armed a moment after it opened by itself;
@@ -1043,6 +1044,13 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
         ? undefined
         : `${withMinus(formatLength(tc.raisedTo, units))} ${runMessages.dro.units[units]}`
     const title = air ? runMessages.airPass.toolChange(tc.n) : m.title(tc.n)
+    // DF1216: the zero set for this tool leaves the program outside the travel. Before it is set
+    // the live zero is the last tool's: only a refused Continue says so then. An air pass has its
+    // own refusal at the top (`airPassFailure`).
+    const misses =
+      zUnset && refused?.code !== 'run.softLimit'
+        ? []
+        : (job.zeroMisses ?? []).filter((x) => !(air && x.axis === 'z' && x.end !== 'low'))
     // DF635 (UX audit 2026-12-12 L2): the description behind the title's (i); the cards say it
     const dialog = (
       <Dialog
@@ -1072,7 +1080,8 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
             <Button
               variant="primary"
               icon={<Icon name="run" />}
-              disabled={continuing}
+              disabled={continuing || misses.length > 0}
+              aria-describedby={misses.length > 0 ? ids.travel : undefined}
               onClick={() => void a.continueWait()}
             >
               {m.continue}
@@ -1120,6 +1129,9 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
             </>
           }
         >
+          {misses.length > 0 ? (
+            <ToolChangeTravel misses={misses} units={units} id={ids.travel} />
+          ) : null}
           {/* Continue refused: the lifted moves do not fit under the Z top at this tool's zero */}
           {air && refused?.code === 'run.airPass' ? (
             <ErrorMessage error={refused} {...airPassFailure(refused, units)} sentence="info" />
