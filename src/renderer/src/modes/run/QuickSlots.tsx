@@ -30,7 +30,7 @@ import {
   type QuickSlot,
   type QuickSlotKind,
 } from './quick-slots'
-import { useRun, useRunStore, useRunUnits, type Axis } from './run-store'
+import { useRun, useRunStore, useRunUnits, workZStale, type Axis } from './run-store'
 import { useGoToOptions } from './useJogHotkeys'
 import styles from './Run.module.css'
 
@@ -53,7 +53,7 @@ export function useZeroHover(doc: ProjectDoc | undefined): (axis: Axis | undefin
     (axis) => {
       const s = store.getState()
       if (axis === undefined) return s.setHoverTarget(undefined)
-      s.setHoverTarget(zeroHoverTarget(s.status, axis, clearanceOf(doc, s)))
+      s.setHoverTarget(zeroHoverTarget(s.status, axis, clearanceOf(doc, s), workZStale(s)))
     },
     [store, doc],
   )
@@ -106,7 +106,9 @@ export function QuickSlots({ doc }: { doc: ProjectDoc | undefined }): React.JSX.
     const hover = (on: boolean) => {
       if (!previews) return
       const s = store.getState()
-      s.setHoverTarget(on ? slotHoverTarget(s.status, slot.at, clearanceOf(doc, s)) : undefined)
+      s.setHoverTarget(
+        on ? slotHoverTarget(s.status, slot.at, clearanceOf(doc, s), workZStale(s)) : undefined,
+      )
     }
     const items = [
       {

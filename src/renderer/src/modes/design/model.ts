@@ -324,6 +324,23 @@ function anchoredRectangle(
 
 const CENTRE: AnchorDTO = { u: 'centre', v: 'centre' }
 
+/** The least side of a pocket made smaller to fit (mm; 1/2"): over twice the default corner radius. */
+const LEAST_POCKET_MM: Readonly<Record<UnitSystem, number>> = { mm: 8, inch: 12.7 }
+
+/**
+ * The default pocket's sides (mm): a third of the face, or that times `scale` where the whole one
+ * has no room (DF1191); never so small that the default corner radius turns Round on (DF120).
+ */
+export function defaultPocketSize(
+  room: { readonly length: number; readonly width: number },
+  units: UnitSystem,
+  scale = 1,
+): [number, number] {
+  const side = (share: number) =>
+    scale === 1 ? share : Math.min(share, Math.max(share * scale, LEAST_POCKET_MM[units]))
+  return [side(room.length / 3), side(room.width / 3)]
+}
+
 /**
  * Args of a new operation inside the stock (`length` × `width` × `thickness`, mm): facing takes
  * the defaults; a pocket in the middle, a through hole off its corner, an outside profile around
@@ -336,22 +353,26 @@ export function addArgs(
   stock: { length: number; width: number; thickness: number },
   units: UnitSystem,
   anchor: AnchorDTO = CENTRE,
+  /** DF1191: another centre and share of the default size, or a further inset (`add-place.ts`). */
+  place: { readonly center?: readonly [number, number]; readonly scale?: number } = {},
 ): Record<string, unknown> {
   const L = (mm: number) => roundLength(mm, units)
   const { length: x, width: y, thickness: t } = stock
+  const { center, scale = 1 } = place
+  const [cu, cv] = center ?? (kind === 'drilling' ? [x / 4, y / 3] : [x / 2, y / 2])
   switch (kind) {
     case 'facing':
       return {}
     case 'pocket':
       return {
-        shape: anchoredRectangle([x / 2, y / 2], [x / 3, y / 3], anchor, units),
+        shape: anchoredRectangle([cu, cv], defaultPocketSize(stock, units, scale), anchor, units),
         anchor,
         depth: L(t / 4),
       }
     case 'drilling':
-      return { center: [L(x / 4), L(y / 3)], diameter: SMALL[units].hole }
+      return { center: [L(cu), L(cv)], diameter: SMALL[units].hole }
     case 'profile': {
-      const inset = 4 * SMALL[units].slot
+      const inset = (4 * SMALL[units].slot) / scale
       return {
         shape: anchoredRectangle(
           [x / 2, y / 2],
@@ -371,7 +392,7 @@ export function addArgs(
     case 'mark':
       // DF234 LZ7: a 20 × 10 mm (3/4 × 1/2") outline in the middle (sharp corners by default)
       return {
-        shape: anchoredRectangle([x / 2, y / 2], [20, 10], anchor, units),
+        shape: anchoredRectangle([cu, cv], [20, 10], anchor, units),
         anchor,
       }
   }

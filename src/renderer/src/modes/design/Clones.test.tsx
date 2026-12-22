@@ -146,7 +146,7 @@ describe('Clones UI (U3)', () => {
     await user.pointer({ keys: '[MouseRight]', target: row })
     const menu = await screen.findByRole('menu', { name: 'Actions for Pocket 1' })
     await chooseSubmenu(user, menu, 'Make Clones', 'Corners')
-    // no Add row: two mirror rows about the stock centre, 4 instances
+    // no Add row: two mirror rows about the part's centre, 4 instances
     await waitFor(() => expect(readout()).toHaveTextContent('1 + 3 clones = 4 instances'))
     await user.click(within(inspector()).getByRole('button', { name: 'Make clones' }))
     await waitFor(() => expect(part().features?.[0]?.kind).toBe('clones'))

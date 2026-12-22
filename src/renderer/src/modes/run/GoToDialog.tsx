@@ -61,7 +61,15 @@ import { formatFeed, formatLength, goToGate } from './machine-state'
 import { useGoToOptions } from './useJogHotkeys'
 import { findingText, mayGo, MoveGuardFinding, useGoAnyway, useMoveGuard } from './MoveGuardFinding'
 import { setupClearance } from './plan-info'
-import { NO_PLAN, useRun, useRunStore, useRunUnits, type Axis, type GoToRequest } from './run-store'
+import {
+  NO_PLAN,
+  useRun,
+  useRunStore,
+  useRunUnits,
+  workZStale,
+  type Axis,
+  type GoToRequest,
+} from './run-store'
 import { guardActive, moveGuard } from './run-guard'
 import { RunDialogFooter } from './RunStop'
 import styles from './Run.module.css'
@@ -233,6 +241,8 @@ function GoToOpen({
   // DF214: unticked, no lift; not homed the top is unknown, so the box lifts to the safe height
   const lift: GoToLift = !liftSetting ? 'none' : unhomed ? 'safe' : 'top'
   const envelope = goToLimits(status)
+  // DF1199: Z not set for the tool or setup waiting: work Z is the last one's, no move comes down to it
+  const workZUnset = useRun(workZStale)
   const wco = wcoOf(status)
   const safeZ = goToSafeZ({
     wcoZ: wco[2],
@@ -240,6 +250,7 @@ function GoToOpen({
     clearance,
     envelope,
     unhomed,
+    workZUnset,
   })
   const top = machineTopZ(envelope)
   /** DF214: the top every lift stops at, while homed. */
@@ -249,6 +260,7 @@ function GoToOpen({
     zeroLevel: status.zeroLevel,
     clearance,
     top: knownTop,
+    workZUnset,
   })
 
   const [frame, setFrame] = useState<GoToFrame>(unhomed ? 'work' : request.frame)
@@ -313,6 +325,7 @@ function GoToOpen({
         mode,
         safeZ,
         lift,
+        workZUnset,
         top: knownTop,
         envelope,
       })
@@ -328,6 +341,7 @@ function GoToOpen({
               max: number
               workArea?: true
               top?: true
+              zUnset?: true
             }
           | undefined)
       : undefined
@@ -385,6 +399,7 @@ function GoToOpen({
       mode,
       safeZ,
       lift,
+      workZUnset: workZStale(store.getState()),
       top: s.homed ? machineTopZ(goToLimits(s)) : undefined,
       envelope: goToLimits(s),
     })
@@ -477,6 +492,8 @@ function GoToOpen({
 
   const fieldMessages = (i: number): FieldMessage[] => {
     if (values[i] === undefined) return [{ id: 'invalid', severity: 'error', text: m.invalid }]
+    if (travel?.zUnset === true && i === 2)
+      return [{ id: 'zUnset', severity: 'error', text: m.zUnset }]
     if (travel?.top === true && i === 2)
       return [
         {

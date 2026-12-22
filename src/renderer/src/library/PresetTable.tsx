@@ -143,6 +143,7 @@ export function QuantityCell({
       value={text}
       // "0.05 mm" in an inch window names its unit: a suffix "in" beside it would contradict it
       {...(unit === '1' || (text !== '' && writesUnit(text, kind, unit)) ? {} : { unit })}
+      selectOnClick
       className={styles['qcell']}
       onChange={(e) => setDraft(e.target.value)}
       onBlur={commit}

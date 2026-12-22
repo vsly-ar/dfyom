@@ -16,6 +16,15 @@ export const shellMessages = {
   /** Native title bar: the document name and its edit state only (decision 17). */
   windowTitle: (name: string, dirty: boolean) => (dirty ? `${name} — Edited` : name),
 
+  /** DF1192: the right-click menu of a text field. */
+  fieldMenu: {
+    label: 'Edit text',
+    cut: 'Cut',
+    copy: 'Copy',
+    paste: 'Paste',
+    selectAll: 'Select all',
+  },
+
   regions: {
     toolbar: 'Main toolbar',
     navigator: 'Navigator',

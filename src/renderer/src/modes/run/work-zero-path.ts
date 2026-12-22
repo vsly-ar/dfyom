@@ -21,7 +21,12 @@ import { wcoOf } from './GoToDialog'
  */
 export function workZeroPath(
   status: RunStatus,
-  opts: { readonly clearance?: number | undefined; readonly liftTop: boolean },
+  opts: {
+    readonly clearance?: number | undefined
+    readonly liftTop: boolean
+    /** DF1199: the work Z is another tool's or setup's (`workZStale`). */
+    readonly workZUnset?: boolean | undefined
+  },
 ): Vec3[] | undefined {
   const unhomed = !status.homed
   const envelope = goToLimits(status)
@@ -32,6 +37,7 @@ export function workZeroPath(
     clearance: opts.clearance,
     envelope,
     unhomed,
+    workZUnset: opts.workZUnset,
   })
   const lift: GoToLift = !opts.liftTop ? 'none' : unhomed ? 'safe' : 'top'
   const target = goToZeroTarget({
@@ -49,6 +55,7 @@ export function workZeroPath(
     mode: 'absolute',
     safeZ,
     lift,
+    workZUnset: opts.workZUnset,
     top: unhomed ? undefined : machineTopZ(envelope),
     envelope,
   })

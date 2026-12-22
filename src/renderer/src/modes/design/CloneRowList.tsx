@@ -9,7 +9,7 @@
 // face, u/v elsewhere), has its own field illustration and a one-line hint (DF47). DF126 M2: Add
 // row → Mirror appends a mirror row (a new path row goes above the mirror rows; a move that puts a
 // path row below one is refused, "Mirror rows come last"); its card: Mirror in (the face axis
-// with the part axis it runs along, DF127 "u (+X)"), About (Stock centre, Feature centre with a
+// with the part axis it runs along, DF127 "u (+X)"), About (Part centre, Feature centre with a
 // select and a viewport pick, Coordinate) and its read-out "Mirrors 6 · 2 on the line".
 // Doc: docs/conventions/ui.md#clones, #reordering-lists-d45; docs/modes/clones-mirror.md#ui
 import { useState, type KeyboardEvent } from 'react'
@@ -180,7 +180,7 @@ export function rowSummary(
     parts.push(
       mm.summary(
         row['flip'] === 'v' ? mirror.labels.v : mirror.labels.u,
-        mirrorRefText(row, mirror.refs, { stock: mm.stock, at: mm.atText, unknown: mm.unknown }),
+        mirrorRefText(row, mirror.refs, { part: mm.part, at: mm.atText, unknown: mm.unknown }),
       ),
     )
   if (row.kind === 'grid') parts.push(`${String(row['cols'])} × ${String(row['rows'])}`)
@@ -384,7 +384,7 @@ export function CloneRowList({
         messages={messagesAt(`rows.${i}`)}
       >
         <Select<MirrorAbout>
-          options={(['stock', 'feature', 'at'] as const).map((v) => ({
+          options={(['part', 'feature', 'at'] as const).map((v) => ({
             value: v,
             label: mm.aboutOptions[v],
             ...(v === 'feature' && mirror.refs.length === 0 ? { disabled: true } : {}),
@@ -392,7 +392,7 @@ export function CloneRowList({
           value={about}
           onValueChange={(v) => {
             if (v === about) return
-            if (v === 'stock') replaceRow(i, plain as RowArg, `rows.${i}`)
+            if (v === 'part') replaceRow(i, plain as RowArg, `rows.${i}`)
             else if (v === 'feature') {
               const first = mirror.refs[0]
               if (first !== undefined)

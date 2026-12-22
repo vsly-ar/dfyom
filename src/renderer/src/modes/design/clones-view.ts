@@ -21,6 +21,7 @@ import {
 } from '../../../../core/design/clones/clones'
 import { insetSteps } from '../../../../core/design/beside'
 import { stockFaceOf } from '../../../../core/design/clones/mirror'
+import { partBoxStock } from '../../../../core/design/workpiece'
 import type { ClonePath } from '../../../../core/design/clones/path'
 import type { Region2dPort } from '../../../../core/geometry/2d/port'
 import type { Issue } from '../../../../shared/errors/app-error'
@@ -302,7 +303,7 @@ export function pathDataOf(path: ClonePath): ClonePathData {
 }
 
 /**
- * A stored Clones feature's core path, mirror lines resolved (the stock, `about` against every
+ * A stored Clones feature's core path, mirror lines resolved (the part's box, `about` against every
  * operation, `port` for named shapes' centres), or undefined when the part does not load.
  */
 export function storedClonePath(
@@ -314,7 +315,8 @@ export function storedClonePath(
   const lf = l?.features.find((x) => x.feature.id === featureId)
   if (l === undefined || lf === undefined || lf.feature.kind !== 'clones') return undefined
   return featurePath(lf.feature as Clones, l.part.operations, part.dto.shapes ?? [], {
-    stock: l.stock,
+    // DF1206: the part's centre (its frame's), as the expansion places the clones
+    stock: partBoxStock(l.stock, l.part.frame),
     port,
   })
 }
@@ -351,15 +353,15 @@ export function mirrorsLast(rows: readonly Pick<RowArg, 'kind'>[]): boolean {
   return true
 }
 
-/** Which reference a mirror row uses: the stock face's centre, a feature's centre, a coordinate. */
-export type MirrorAbout = 'stock' | 'feature' | 'at'
+/** Which reference a mirror row uses: the part's centre (DF1206), a feature's centre, a coordinate. */
+export type MirrorAbout = 'part' | 'feature' | 'at'
 
 export function mirrorAbout(row: RowArg): MirrorAbout {
   return typeof row['about'] === 'string'
     ? 'feature'
     : typeof row['at'] === 'string'
       ? 'at'
-      : 'stock'
+      : 'part'
 }
 
 /** One reference a mirror row may name: an operation or feature by name. */
@@ -405,16 +407,16 @@ export function mirrorRefs(
   return { refs, owners }
 }
 
-/** A mirror row's summary part: "stock centre", the reference's name, or "at 50 mm". */
+/** A mirror row's summary part: "part centre", the reference's name, or "at 50 mm". */
 export function mirrorRefText(
   row: RowArg,
   refs: readonly MirrorRef[],
-  text: { stock: string; at: (length: string) => string; unknown: string },
+  text: { part: string; at: (length: string) => string; unknown: string },
 ): string {
   const about = row['about']
   if (typeof about === 'string') return refs.find((r) => r.value === about)?.label ?? text.unknown
   const at = row['at']
-  return typeof at === 'string' ? text.at(at) : text.stock
+  return typeof at === 'string' ? text.at(at) : text.part
 }
 
 /**
@@ -690,9 +692,9 @@ export function draftGridSteps(
 }
 
 /**
- * The rows a draft starts with: Corners mirrors the source across the stock face's centre in u,
- * then in v (two mirror rows about the stock centre, clones-mirror.md: the four corners, following
- * the stock's size); a kind is its new row (a grid from the source's inset).
+ * The rows a draft starts with: Corners mirrors the source across the part's centre in u,
+ * then in v (two mirror rows about the part's centre, clones-mirror.md: the four corners, following
+ * its size); a kind is its new row (a grid from the source's inset).
  */
 export function startRows(
   start: DraftStart,

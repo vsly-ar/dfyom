@@ -9,6 +9,7 @@
  * Pure, headless, deterministic.
  */
 import { Err, Ok, type AppResult } from '../../shared/result'
+import type { Region } from '../geometry/2d/model'
 import { slopeUphill, slopeZ, type SlopeFloor } from '../geometry/slope'
 import { noSteps, type Steps } from '../workers/steps'
 import { commonIssues, toolpath } from './common'
@@ -214,11 +215,54 @@ export function slopePlan(
   return { offset: off, spacing: lo, cusp: cuspOf(p, g, off, lo, along) * cos, g }
 }
 
+/** A wall shorter than this (mm) along the rows gets no row of its own. */
+const LEAST_WALL = 0.1
+/** A side of the area this close (mm) to a side of the reach is that side. */
+const SAME_SIDE = 5e-3
+
+/** The straight sides of `region` along `u`: how far along its normal, from where to where. */
+function sidesAlong(region: Region, u: Vec2): { s: number; t0: number; t1: number; in: 1 | -1 }[] {
+  const n: Vec2 = [-u[1], u[0]]
+  const dot = (p: Vec2, d: Vec2) => p[0] * d[0] + p[1] * d[1]
+  return region.pieces.flatMap((p) =>
+    [p.outer, ...p.holes].flatMap((loop) =>
+      loop.elements.flatMap((e) => {
+        if (e.kind !== 'line') return []
+        const [a, b] = [dot(e.a, u), dot(e.b, u)]
+        if (Math.abs(b - a) < LEAST_WALL || Math.abs(dot(e.b, n) - dot(e.a, n)) > TRIM) return []
+        // outer loops run counter-clockwise, holes clockwise: the region is on the left
+        const side = { s: dot(e.a, n), t0: Math.min(a, b), t1: Math.max(a, b) }
+        return [{ ...side, in: b > a ? (1 as const) : (-1 as const) }]
+      }),
+    ),
+  )
+}
+
+/**
+ * DF1207: where the rows along `u` must lie for the area to be cut up to its walls wherever its
+ * width changes (it reaches farther beside an earlier cut, or stops at workholding): along its
+ * normal, just inside every side of `area` that is a side of `reach` (where the tool's centre may
+ * go at all). A side where only the material ends needs none.
+ */
+function wallRows(area: Region, reach: Region, u: Vec2): number[] {
+  const walls = sidesAlong(reach, u)
+  return sidesAlong(area, u)
+    .filter((a) =>
+      walls.some(
+        (w) =>
+          w.in === a.in &&
+          Math.abs(w.s - a.s) <= SAME_SIDE &&
+          Math.min(w.t1, a.t1) - Math.max(w.t0, a.t0) >= LEAST_WALL,
+      ),
+    )
+    .map((a) => a.s + a.in * TRIM)
+}
+
 /**
  * The rows over `loops` along direction `u`, stepping along its normal from `from` (the side the
  * first row is on: +1 or −1) at most `spacing` apart, the outermost ones `TRIM` inside the area's
  * extent: each row's base point (its line is `p + t u`). DF891: rows outside the pass margin's
- * `box` are left out.
+ * `box` are left out. `walls`: where a row must lie besides (DF1207), the others spread between.
  */
 function rowLines(
   loops: readonly Vec2[][],
@@ -226,6 +270,7 @@ function rowLines(
   spacing: number,
   from: 1 | -1,
   box?: Box,
+  walls: readonly number[] = [],
 ): Vec2[] {
   const n: Vec2 = [-u[1], u[0]]
   let lo = Infinity
@@ -244,12 +289,20 @@ function rowLines(
   lo += TRIM
   hi -= TRIM
   if (!(hi >= lo)) return []
-  const count = Math.max(1, Math.ceil((hi - lo) / spacing - 1e-9)) + 1
-  const out: Vec2[] = []
-  for (let k = 0; k < count; k++) {
-    const f = count === 1 ? 0.5 : k / (count - 1)
-    const s = from > 0 ? hi - (hi - lo) * f : lo + (hi - lo) * f
-    out.push([n[0] * s, n[1] * s])
+  // in cutting order: from the first side to the last, by way of the walls between them
+  const [first, last] = from > 0 ? [hi, lo] : [lo, hi]
+  const stops = [first]
+  for (const s of [...walls].sort((a, b) => (a - b) * -from))
+    if (s > lo + TRIM && s < hi - TRIM && Math.abs(s - stops.at(-1)!) > TRIM) stops.push(s)
+  stops.push(last)
+  const out: Vec2[] = [[n[0] * first, n[1] * first]]
+  for (let i = 1; i < stops.length; i++) {
+    const [a, b] = [stops[i - 1]!, stops[i]!]
+    const count = Math.max(1, Math.ceil(Math.abs(b - a) / spacing - 1e-9))
+    for (let k = 1; k <= count; k++) {
+      const s = a + (b - a) * (k / count)
+      out.push([n[0] * s, n[1] * s])
+    }
   }
   return out
 }
@@ -303,6 +356,8 @@ export interface SlopeRowsInput {
   readonly tool: DecorInput['tool']
   readonly slope: SlopeFloor
   readonly area: DecorInput['operation']['area']
+  /** DF1207: where the tool's centre may go at all, the area what of it holds material. */
+  readonly reach?: Region
   readonly bounds?: Box
   readonly strategy: Pick<DecorInput['strategy'], 'angle' | 'scallop' | 'margin' | 'marginSides'>
 }
@@ -326,7 +381,8 @@ export function slopeRows(i: SlopeRowsInput): {
   // DF891: a pass margin stops the rows short of the chosen sides (a side across them shortens
   // each row, one along them drops rows)
   const box = marginBox(i.bounds, s.margin, s.marginSides)
-  const lines = rowLines(loops, u, plan.spacing, from, box)
+  const walls = i.reach === undefined ? [] : wallRows(i.area, i.reach, u)
+  const lines = rowLines(loops, u, plan.spacing, from, box, walls)
   return {
     offset: plan.offset,
     rows: rowSpans(loops, lines, u, box).flatMap(({ spans, line }) =>

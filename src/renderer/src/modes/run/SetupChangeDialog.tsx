@@ -44,6 +44,7 @@ import { setupChangeWords } from './setup-change'
 import { Icon, Button, Dialog, focusMinimized, Info } from '../../ui'
 import { MinimizedWait, minimizeTo } from './MinimizedWait'
 import { LaserSafetyList, ModuleOffRow, useLaserSafety } from './LaserHead'
+import { GoToButton } from './GoToButton'
 import { JogPad, useJogControls } from './JogPad'
 import { activeJob, formatLength, hhmm, runGates, spotText, topPlace } from './machine-state'
 import { useRunPlan } from './run-plan'
@@ -95,6 +96,7 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
   const store = useRunStore()
   const setupId = useRun((s) => s.setupChange)
   const open = useRun((s) => s.setupChangeOpen)
+  const going = useRun((s) => s.goTo !== undefined)
   const planId = useRun((s) => s.planId)
   const status = useRun((s) => s.status)
   const jog = useJogControls(doc)
@@ -259,7 +261,8 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
   const title = m.title(n, info.setup.name)
   const dialog = (
     <Dialog
-      open={open}
+      // DF1199: Go to takes its place, so the view with its path stays free
+      open={open && !going}
       size="xl"
       minimize={minimizeTo(() => a.setSetupChangeOpen(false), runMessages.waitPanel.startLater)}
       onCloseAutoFocus={focusMinimized}
@@ -306,6 +309,7 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
               reasonId={ids.jog}
               hintShown={false}
             />
+            <GoToButton reasonId={ids.jog} />
             {wh?.trust === 'zeroStale' ? (
               <p className={styles['hint']} data-setup-change-guard>
                 {runMessages.guard.setupChange}
@@ -442,7 +446,11 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
             ) : (
               <>
                 <strong>{tools.first.name}</strong>
+                {/* DF1204 */}
                 {firstTool === undefined
+                  ? null
+                  : ` · ${runMessages.toolList.diameter(firstTool.diameter, units)}`}
+                {firstTool?.stickout === undefined
                   ? null
                   : stickoutMessages.after(
                       stickoutValue(firstTool.stickout, units),
@@ -516,7 +524,7 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
   // minimized: not while another job runs (the scratch outline, SO5); it comes back after it
   return (
     <>
-      {open || activeJob(status) !== undefined ? null : (
+      {open || going || activeJob(status) !== undefined ? null : (
         <MinimizedWait title={title} onOpen={() => a.setSetupChangeOpen(true)} />
       )}
       {dialog}

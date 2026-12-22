@@ -34,7 +34,7 @@ const centres = (s: Awaited<ReturnType<typeof lid>>['s']) =>
     .sort((a, b) => a[0]! - b[0]! || a[1]! - b[1]!)
 
 describe('Make Clones ▸ (Q4)', () => {
-  it('Corners: two mirror rows about the stock centre; the four corners follow the stock size', async () => {
+  it('Corners: two mirror rows about the part’s centre; the four corners follow the stock size', async () => {
     const { s, part, choice } = await lid()
     const draft = draftState(part(), choice, 'hole1', 'corners')
     expect(draft.rows).toEqual([

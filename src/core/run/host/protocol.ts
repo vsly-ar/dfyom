@@ -106,6 +106,23 @@ export const ToolChangeSchema = z.object({
   place: TouchOffPlaceSchema.exactOptional(),
 })
 
+/**
+ * DF1216: per axis, how the program from a tool change on misses the travel or the marked area at
+ * the live work zero (`zeroMisses`, docs/modes/run.md#the-travel-after-a-tool-change-df1216).
+ */
+export const ZeroMissesSchema = z
+  .array(
+    z.object({
+      axis: z.enum(['x', 'y', 'z']),
+      end: z.enum(['low', 'high', 'both']),
+      /** Work coordinates, and how far past (mm). */
+      at: Num,
+      by: Num,
+      workArea: z.literal(true).exactOptional(),
+    }),
+  )
+  .max(3)
+
 /** DF234 LZ3: the head change a run waits at (docs/modes/run-laser.md#the-marker). */
 export const HeadWaitSchema = z.object({
   n: z.number().int(),
@@ -403,6 +420,8 @@ export const HostStatusSchema = z.object({
       headChange: HeadChangeStatusSchema.exactOptional(),
       /** In `programPause`: which pause (1-based) `run.job.continue` ends. */
       pause: z.number().int().exactOptional(),
+      /** DF1216: in `toolChange`: what the program does not reach from here at the live zero. */
+      zeroMisses: ZeroMissesSchema.exactOptional(),
       elapsedSeconds: Num,
     })
     .exactOptional(),

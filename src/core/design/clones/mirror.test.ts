@@ -1,6 +1,6 @@
 // Clones mirror (hardening DF126, slice M1): the `mirror` row through the path walk and the
 // commands: reflected geometry (asymmetric named shapes, rotated rectangles, tabs), quadrants
-// with stable numbers, on-line copies dropped, the reference (stock centre, `about` following its
+// with stable numbers, on-line copies dropped, the reference (part centre, `about` following its
 // edits and refusing its removal, `at`), mirror rows last, groups, Clones of Clones, a split
 // piece, limits, preview and persistence.
 // Spec: docs/modes/clones-mirror.md#slices (M1), docs/modes/clones-mirror.md#implementation-m1
@@ -594,4 +594,91 @@ describe('groups, Clones of Clones, split pieces, preview and persistence', () =
       expect(e.a[1] - whole.elements[i]!.a[1]).toBeCloseTo(d[1]!, 6)
     })
   })
+})
+
+describe('DF1206: a mirror row without a reference is about the part’s centre', () => {
+  /** The 100 × 60 × 20 block with a 60 × 40 part at [10, 5]: its centre is (30, 20) of the part. */
+  async function framed(center: [string, string], on = 'stock.top') {
+    const s = await setup()
+    await s.run('design.part.update', {
+      partId: s.partId,
+      frame: { size: ['60', '40'], at: ['10', '5'] },
+    })
+    await s.run('design.pocket.add', {
+      partId: s.partId,
+      on,
+      shape: { kind: 'rectangle', center, length: '10', width: '8' },
+      depth: '3',
+    })
+    return s
+  }
+  const rows = [
+    { kind: 'mirror', flip: 'u' },
+    { kind: 'mirror', flip: 'v' },
+  ]
+  const draft = (s: DesignSetup, r: object[]) =>
+    expectOk(
+      s.d.query(
+        'design.clones.preview',
+        { partId: s.partId, source: { operationIds: ['pocket1'] }, rows: r },
+        ui,
+      ),
+    ).value as {
+      instances: { at: [number, number] }[]
+      rows: { mirror?: object }[]
+      warnings: { code: string }[]
+    }
+  const add = (s: DesignSetup, r: object[]) =>
+    s.run('design.clones.add', {
+      partId: s.partId,
+      source: { operationIds: ['pocket1'] },
+      rows: r,
+    }) as Promise<{ warnings: { code: string }[] }>
+
+  it.each(['stock.top', 'stock.bottom'])(
+    'off-centre in its stock, on %s: draft, stored path and clones agree in u and v',
+    async (on) => {
+      const s = await framed(['12', '10'], on)
+      const four = [
+        [12, 10],
+        [48, 10],
+        [12, 30],
+        [48, 30],
+      ]
+      const before = draft(s, rows)
+      expect(before.rows.map((r) => r.mirror)).toEqual([
+        { flip: 'u', c: 30 },
+        { flip: 'v', c: 20 },
+      ])
+      expect(before.instances.map((i) => i.at)).toEqual(four)
+      await add(s, rows)
+      expect(preview(s, 'clones1')).toMatchObject({ rows: before.rows })
+      expect(
+        ['pocket1', 'clones1_2_pocket1', 'clones1_3_pocket1', 'clones1_4_pocket1'].map((id) =>
+          centre(s, id),
+        ),
+      ).toEqual(four)
+    },
+  )
+
+  it.each(['stock.top', 'stock.bottom'])(
+    'the overlap check on %s reads the clones where they are cut',
+    async (on) => {
+      for (const [center, flip, overlap] of [
+        [['27', '10'], 'u', true],
+        [['12', '18'], 'v', true],
+        // about the stock's centre this one would land on itself
+        [['40', '10'], 'u', false],
+        [['12', '25'], 'v', false],
+      ] as const) {
+        const s = await framed([...center], on)
+        const row = [{ kind: 'mirror', flip }]
+        const codes = (w: { code: string }[]) =>
+          w.map((x) => x.code).filter((c) => c.startsWith('dfm.clone'))
+        const want = overlap ? ['dfm.cloneOverlap'] : []
+        expect(codes(draft(s, row).warnings)).toEqual(want)
+        expect(codes((await add(s, row)).warnings)).toEqual(want)
+      }
+    },
+  )
 })

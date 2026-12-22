@@ -1,14 +1,16 @@
 // Clones mirror M2 (hardening DF126) in the built app: a 10 × 6 pocket at (20, 30) on a
-// 100 × 60 part, Make Clones ▸ Offset (its offset row (Step X 15), Add row → Mirror about the stock
+// 90 × 50 part (100 × 60 stock, the default frame), Make Clones ▸ Offset (its offset row (Step X 15), Add row → Mirror about the part's
 // centre in u (+X), Make clones: 4 instances (the source at u 20, its clone at 35, their mirrors
-// at 80 and 65), the mirror line and its label in the viewport, the navigator's "mirrored"
-// instance rows and the instance inspector's position. With DFYOM_M2_DIR set it also captures
+// at 70 and 55), the mirror line and its label in the viewport, the navigator's "mirrored"
+// instance rows and the instance inspector's position; then the part a frame off the stock's
+// centre (DF1206): the line and the clones about the part's centre. With DFYOM_M2_DIR set it also captures
 // light and dark renders of the Clones with its mirror row open (review captures, not asserted).
 // Windows stay hidden (app.fixture.ts).
 // Docs: docs/modes/clones-mirror.md#implementation-m2, docs/conventions/ui.md#clones
 import { mkdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
+import type { PreloadApi } from '../src/shared/preload-api'
 import { expect, makeClones, test } from './app.fixture'
 
 const SHOTS = process.env['DFYOM_M2_DIR']
@@ -40,7 +42,7 @@ async function shoot(page: Page, name: string): Promise<void> {
   }
 }
 
-test('clones mirror: a linear row, then Mirror about the stock centre in X @design', async ({
+test('clones mirror: a linear row, then Mirror about the part’s centre in X @design', async ({
   dfyom,
 }) => {
   test.setTimeout(120_000)
@@ -50,7 +52,7 @@ test('clones mirror: a linear row, then Mirror about the stock centre in X @desi
   const navigator = page.getByRole('navigation', { name: 'Navigator' })
   const inspector = page.getByRole('complementary', { name: 'Inspector' })
 
-  // ── a 100 × 60 × 12 part with a 10 × 6 pocket at (20, 30) ────────────────────────────────
+  // ── a 90 × 50 part in a 100 × 60 × 12 stock, a 10 × 6 pocket at (20, 30) ──
   await navigator.getByRole('button', { name: 'New project' }).click()
   const dialog = page.getByRole('dialog', { name: 'New project' })
   await dialog.getByRole('textbox', { name: 'Project name' }).fill('Mirror')
@@ -95,7 +97,7 @@ test('clones mirror: a linear row, then Mirror about the stock centre in X @desi
     'aria-checked',
     'true',
   )
-  await expect(inspector.getByRole('combobox', { name: 'About' })).toHaveText(/Stock centre/)
+  await expect(inspector.getByRole('combobox', { name: 'About' })).toHaveText(/Part centre/)
   await expect(readout).toHaveText('1 + 3 clones = 4 instances · 0 on the line · 0 skipped')
   await expect(inspector.getByTestId('mirror-readout')).toHaveText('Mirrors 2')
   await shoot(page, 'm2-draft')
@@ -105,12 +107,12 @@ test('clones mirror: a linear row, then Mirror about the stock centre in X @desi
   await expect(clones).toHaveAttribute('aria-pressed', 'true')
   await expect(readout).toHaveText('1 + 3 clones = 4 instances · 0 on the line · 0 skipped')
   // the viewport: the mirror line's label and the mirrored instances' markers
-  await expect(page.locator('[data-mirror-line]')).toHaveText('Mirror · stock centre')
+  await expect(page.locator('[data-mirror-line]')).toHaveText('Mirror · part centre')
   await expect(
-    page.getByRole('button', { name: /^Clone 3 at u 80\.00 mm, v 30\.00 mm$/ }),
+    page.getByRole('button', { name: /^Clone 3 at u 70\.00 mm, v 30\.00 mm$/ }),
   ).toBeVisible()
   await expect(
-    page.getByRole('button', { name: /^Clone 4 at u 65\.00 mm, v 30\.00 mm$/ }),
+    page.getByRole('button', { name: /^Clone 4 at u 55\.00 mm, v 30\.00 mm$/ }),
   ).toBeVisible()
   await inspector.getByRole('button', { name: /^Row 2: Mirror/ }).click()
   await expect(inspector.getByRole('combobox', { name: 'About' })).toBeVisible()
@@ -124,7 +126,25 @@ test('clones mirror: a linear row, then Mirror about the stock centre in X @desi
   await expect(instances.getByRole('button', { name: 'Clone 3, mirrored' })).toBeVisible()
   await instances.getByRole('button', { name: 'Clone 4, mirrored' }).click()
   await expect(inspector.getByText('Clone 4 of Pocket 1 clones')).toBeVisible()
-  await expect(inspector.getByText('u 65.00 mm, v 30.00 mm')).toBeVisible()
+  await expect(inspector.getByText('u 55.00 mm, v 30.00 mm')).toBeVisible()
   await expect(inspector.getByText('In u (+X)')).toBeVisible()
   await shoot(page, 'm2-instance')
+
+  // DF1206: the part 60 × 40 at (10, 5) of the stock: its centre is u 30, not the stock's u 50
+  const framed = await page.evaluate(async () => {
+    const { dfyom } = globalThis as unknown as { dfyom: PreloadApi }
+    const list = await dfyom.call('design.part.list', {})
+    if (!list.ok) return false
+    const { parts } = list.value as { parts: { id: string }[] }
+    const frame = { size: ['60', '40'], at: ['10', '5'] }
+    return (await dfyom.call('design.part.update', { partId: parts[0]!.id, frame })).ok
+  })
+  expect(framed).toBe(true)
+  await clones.click()
+  await expect(
+    page.getByRole('button', { name: /^Clone 3 at u 40\.00 mm, v 30\.00 mm$/ }),
+  ).toBeVisible()
+  await inspector.getByRole('button', { name: /^Row 2: Mirror/ }).click()
+  await expect(page.locator('[data-mirror-line]')).toHaveText('Mirror · part centre')
+  await shoot(page, 'df1206-off-centre-part')
 })

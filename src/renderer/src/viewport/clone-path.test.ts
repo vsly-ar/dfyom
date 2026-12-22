@@ -120,7 +120,7 @@ describe('clonePathOverlay: mirror rows (DF126 M2)', () => {
     const o = clonePathOverlay(
       mirrored,
       face,
-      options({ faceSize: [100, 60], focusedRow: 0, mirrorLabel: () => 'Mirror · stock centre' }),
+      options({ faceSize: [100, 60], focusedRow: 0, mirrorLabel: () => 'Mirror · part centre' }),
     )
     expect(o.mirrors).toEqual([
       {
@@ -128,7 +128,7 @@ describe('clonePathOverlay: mirror rows (DF126 M2)', () => {
           [50, -4, 10],
           [50, 64, 10],
         ],
-        label: 'Mirror · stock centre',
+        label: 'Mirror · part centre',
         labelAt: [50, 64, 10],
         focused: true,
       },

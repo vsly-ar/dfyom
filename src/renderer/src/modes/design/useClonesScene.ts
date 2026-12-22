@@ -3,11 +3,12 @@
 // or the Make Clones… draft is open (the last preview's positions, every clone a solid ghost), the
 // focused row's segment amber; a Clones selection also draws its source selected; a selected
 // instance draws the source's outline thin and dashed. The viewport summary names the state.
-// DF126 M2: each mirror row's line dashed across the whole face, labelled "Mirror · stock centre".
+// DF126 M2: each mirror row's line dashed across the whole face, labelled "Mirror · part centre".
 // Doc: docs/conventions/ui.md#clone-path-in-the-viewport, #feature-selection-in-the-viewport;
 // docs/modes/clones-mirror.md#ui
 import { useMemo } from 'react'
 import { faceSizeOf } from '../../../../core/design/clones/mirror'
+import { partBoxStock } from '../../../../core/design/workpiece'
 import { toPartFrame } from '../../../../core/geometry/face'
 import { designMessages } from '../../messages/design'
 import { useRegion2d, useUi } from '../../shell/ShellContext'
@@ -141,14 +142,14 @@ export function useClonesScene(
       label: (n, at, skipped) => c.markerLabel(n, where(at), skipped),
       hint: (n, skipped) => (skipped ? c.hintRestore : c.hintSkip(n)),
       sourceHint: c.sourceHint,
-      faceSize: faceSizeOf(l.stock, first.on, ops),
+      faceSize: faceSizeOf(partBoxStock(l.stock, l.part.frame), first.on, ops),
       mirrorLabel: (i) => {
         const row = rowArgs[i]
         return c.mirror.viewport(
           row === undefined
-            ? c.mirror.stock
+            ? c.mirror.part
             : mirrorRefText(row, refs, {
-                stock: c.mirror.stock,
+                part: c.mirror.part,
                 at: c.mirror.atText,
                 unknown: c.mirror.unknown,
               }),

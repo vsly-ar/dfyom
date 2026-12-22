@@ -432,6 +432,98 @@ describe('Run mode', () => {
     )
   })
 
+  // docs/modes/run-goto.md#at-a-tool-or-setup-change-df1199
+  it('tool change: Go to takes the dialog’s place; no work Z to come down to until Z is set (DF1199)', async () => {
+    const t = await renderRun()
+    await connectAndHome(t)
+    t.machine.push({
+      state: 'Idle',
+      envelope: { travel: [800, 600, 100], homingMask: 0, pullOff: 1, softLimits: true },
+      workZero: [-400, -300, -60],
+      mpos: [-10, -10, -20],
+      wpos: [390, 290, 40],
+      ...t.machine.job('toolChange', { toolChange: { n: 2, name: 'Drill 6' } }),
+    })
+    const change = await screen.findByRole('dialog', { name: 'Tool change 2' })
+    await t.user.click(within(change).getByRole('button', { name: 'Go to…' }))
+    const goTo = await screen.findByRole('dialog', { name: 'Go to' })
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Tool change 2' })).toBeNull())
+    // no minimized panel either: the tool change comes back by itself
+    expect(screen.queryByRole('button', { name: /Show instructions/ })).toBeNull()
+    await expectNoAxeViolations()
+
+    // the last tool's work Z: not down to it, and "Work zero" goes to the machine's top
+    const z = within(goTo).getByRole('textbox', { name: 'Z' })
+    await t.user.clear(z)
+    await t.user.type(z, '5')
+    expect(within(goTo).getByText(/^Z is not set for this tool yet/)).toBeInTheDocument()
+    expect(within(goTo).getByRole('button', { name: 'Go' })).toBeDisabled()
+    await t.user.click(within(goTo).getByRole('button', { name: 'Work zero' }))
+    expect(z).toHaveValue('59.000')
+    await t.user.click(within(goTo).getByRole('button', { name: 'Go' }))
+    await waitFor(() =>
+      expect(t.callsOf('run.machine.jog').map((c) => (c as { to: number[] }).to)).toEqual([
+        [-10, -10, -1],
+        [-400, -300, -1],
+      ]),
+    )
+    t.machine.push({ state: 'Jog', mpos: [-200, -100, -1], wpos: [200, 200, 59] })
+    t.machine.push({ state: 'Idle', mpos: [-400, -300, -1], wpos: [0, 0, 59] })
+    // arrived: the tool change again, nothing continued
+    const again = await screen.findByRole('dialog', { name: 'Tool change 2' })
+    expect(t.callsOf('run.job.continue')).toEqual([])
+
+    // Z set where the tool stands: a work Z is this tool's now
+    await t.user.click(within(again).getByRole('button', { name: 'Set Z zero here' }))
+    await waitFor(() => expect(t.callsOf('run.workZero.set')).toHaveLength(1))
+    await t.user.click(within(again).getByRole('button', { name: 'Go to…' }))
+    const second = await screen.findByRole('dialog', { name: 'Go to' })
+    const z2 = within(second).getByRole('textbox', { name: 'Z' })
+    await t.user.clear(z2)
+    await t.user.type(z2, '-5')
+    expect(within(second).getByRole('button', { name: 'Go' })).toBeEnabled()
+
+    // the spindle off, as at any other time
+    t.machine.push({
+      ...t.machine.job('toolChange', { toolChange: { n: 2, name: 'Drill 6' } }),
+      spindle: 5000,
+    })
+    expect(within(second).getByRole('button', { name: 'Go' })).toBeDisabled()
+    expect(within(second).getByRole('status')).toHaveTextContent('Stop the spindle first.')
+  })
+
+  // docs/modes/run.md#the-travel-after-a-tool-change-df1216
+  it('tool change: a zero that leaves the program outside the travel turns Continue off and says the fix (DF1216)', async () => {
+    const t = await renderRun()
+    await connectAndHome(t)
+    const { job } = t.machine.job('toolChange', { toolChange: { n: 2, name: 'Drill 6' } })
+    const zeroMisses = [{ axis: 'z' as const, end: 'low' as const, at: -10.2, by: 4.1299 }]
+    t.machine.push({
+      state: 'Idle',
+      workZero: [-400, -300, -60],
+      mpos: [-10, -10, -20],
+      job: { ...job!, zeroMisses },
+    })
+    const dialog = await screen.findByRole('dialog', { name: 'Tool change 2' })
+    const travel = () => dialog.querySelector('[data-tool-change-travel]')
+    // the last tool's zero says nothing about this one
+    expect(travel()).toBeNull()
+    await t.user.click(within(dialog).getByRole('button', { name: 'Set Z zero here' }))
+    await waitFor(() => expect(travel()).not.toBeNull())
+    expect(travel()).toHaveTextContent('Program outside the travel')
+    expect(travel()!.querySelector('li')).toHaveTextContent(
+      'Goes down to Z −10.200 mm, 4.130 mm too deep · pull the tool out at least 4.130 mm, touch off again',
+    )
+    expect(within(dialog).getByRole('button', { name: 'Continue' })).toBeDisabled()
+    expect(within(dialog).getByRole('button', { name: 'Set Z zero here' })).toBeEnabled()
+    await expectNoAxeViolations()
+
+    // a zero that fits: Continue is back
+    t.machine.push({ job: job! })
+    await waitFor(() => expect(travel()).toBeNull())
+    expect(within(dialog).getByRole('button', { name: 'Continue' })).toBeEnabled()
+  })
+
   // docs/modes/z-reference.md#dfyom-run (DF69)
   it('tool change on a Z reference other than the top face names the surface and the spot', async () => {
     const t = await renderRun()
@@ -627,6 +719,22 @@ describe('Run mode', () => {
     await expectNoAxeViolations()
     at({ stickout: 27, exact: true })
     await waitFor(() => expect(card).toHaveTextContent('Stickout 27 mm · exact'))
+    // DF1204: the diameter from the run's plan, not of a tool the plan no longer has there
+    const plan = t.plan()
+    const run = { planId: plan.id, setupId: plan.setups[0]!.id }
+    const change = (name: string, extra: object = {}) =>
+      t.machine.push({
+        state: 'Idle',
+        ...t.machine.job('toolChange', { plan: run, toolChange: { n: 1, name, ...extra } }),
+      })
+    const first = () => screen.getByRole('dialog', { name: 'Tool change 1' })
+    change('Flat 6, 6 mm flat', { stickout: 27 })
+    await waitFor(() => expect(first()).toHaveTextContent('Ø6 mm · Stickout 27 mm'))
+    change('Flat 6, 6 mm flat')
+    await waitFor(() => expect(first()).not.toHaveTextContent('Stickout'))
+    expect(first()).toHaveTextContent('Ø6 mm')
+    change('Another tool')
+    await waitFor(() => expect(first().querySelector('[data-tool-diameter]')).toBeNull())
     // a program that does not say it: no figure
     at({})
     await waitFor(() => expect(dialog.querySelector('[data-tool-stickout]')).toBeNull())
@@ -1004,7 +1112,7 @@ describe('Run mode', () => {
       /^2Set the work zero on the top face: X0 Y0 at its front-left corner \(front left on the machine\), Z0 on its surface\.$/,
     )
     // DF208: the same tool stays in: Start says it cuts at once
-    expect(prompt.querySelector('[data-first-tool]')).toHaveTextContent('Flat 6')
+    expect(prompt.querySelector('[data-first-tool]')).toHaveTextContent('Flat 6 · Ø6 mm')
     // DF216: the tool names in bold
     expect(prompt.querySelector('[data-first-tool] strong')).toHaveTextContent('Flat 6')
     expect(prompt.querySelector('[data-spindle-tool]')).toHaveTextContent(

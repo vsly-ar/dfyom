@@ -252,7 +252,7 @@ function CheckOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element 
   const safeZOf = (s: RunStatus) =>
     goToSafeZ({ wcoZ: wcoOf(s)[2], zeroLevel: s.zeroLevel, clearance, envelope: s.envelope })
   const from: Vec3 = [status.mpos[0], status.mpos[1], status.mpos[2]]
-  const gate = goToGate(status)
+  const gate = goToGate(status, { noJob: true })
 
   // ── Pointer ────────────────────────────────────────────────────────────────────────────────
   const problem =

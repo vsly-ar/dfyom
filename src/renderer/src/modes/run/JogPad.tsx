@@ -18,6 +18,7 @@ import { useLibraryItems } from '../plan/usePlan'
 import { jogKeyHint, keyLayout, type JogKeySet } from './jog-keys'
 import { createJogPress, type JogPressHandlers } from './jog-press'
 import { JogStepPicker } from './JogStepPicker'
+import { useCurrentToolDiameter } from './useRunWorkholding'
 import { useJogKeySet } from './useJogKeySet'
 import {
   aimStepMm,
@@ -47,6 +48,8 @@ export interface JogControls {
   readonly step: number
   /** The step picker's custom value (mm). */
   readonly custom: number | undefined
+  /** DF1203: the current tool's diameter (mm), for the steps "1/2 D" and "1 D"; absent: not known. */
+  readonly toolDiameter?: number | undefined
   /** The jog feed (mm/min) for X and Y. */
   readonly feed: number
   readonly feedRange: JogFeedRange
@@ -126,6 +129,7 @@ export function useJogControls(doc: ProjectDoc | undefined): JogControls {
   const custom = aimed?.custom ?? (storedStep === undefined ? windowCustom : storedStep.custom)
   const feedOf = (axis: Axis) =>
     axis === 'z' && machine.maxZ !== undefined ? Math.min(feed, machine.maxZ) : feed
+  const toolDiameter = useCurrentToolDiameter()
   const a = store.getState()
   const remembered = jogStepMm(storedStep?.step ?? windowStep, units)
   const stepMm = wait === undefined ? remembered : (aimed?.step ?? aimStepMm(remembered, units))
@@ -139,6 +143,7 @@ export function useJogControls(doc: ProjectDoc | undefined): JogControls {
     keys,
     step: stepMm,
     custom,
+    toolDiameter,
     feed,
     feedRange,
     ...(cutting ? { cutting: true } : {}),
@@ -339,6 +344,7 @@ export function JogPad({
         units={units}
         step={controls.step}
         custom={controls.custom}
+        toolDiameter={controls.toolDiameter}
         onStep={controls.setStep}
         onCustom={controls.setCustom}
       />

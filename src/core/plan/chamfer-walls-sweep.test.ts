@@ -136,11 +136,12 @@ describe('beside walls (DF679, DF709)', () => {
     return out
   }
 
-  // RE7: no wall refuses a V-bit; what it does not reach stays sharp, and not much more
-  it('a V-bit: off every wall, and no more sharp than the wall asks for', async () => {
-    const said: string[] = []
+  // RE7: no wall refuses a V-bit; what it does not reach stays sharp, and not much more. A test per
+  // design: all 54 cuts in one took a slow CI machine over the time limit.
+  describe('a V-bit: off every wall, and no more sharp than the wall asks for', () => {
     let partly = 0
-    for (const [design, make, gap] of cases)
+    it.each(cases)('%s, %#', async (design, make, gap) => {
+      const said: string[] = []
       for (const g of [gap / 2, gap, gap + 1])
         for (const d of ['4', '8', '12']) {
           const cutter = bevel(d)
@@ -158,8 +159,12 @@ describe('beside walls (DF679, DF709)', () => {
             said.push(`${name}: ${own.sharp.toFixed(2)} sharp of ${least.toFixed(2)}`)
           if (own.sharp > 0) partly++
         }
-    expect(said).toEqual([])
-    expect(partly).toBeGreaterThanOrEqual(3)
+      expect(said).toEqual([])
+    })
+    // counts the tests above: the sweep does reach walls that keep a V-bit off
+    it('some sides stay partly sharp', () => {
+      expect(partly).toBeGreaterThanOrEqual(3)
+    })
   })
 
   it('a fillet, accepted: off every wall; refused: no more than a little room', async () => {

@@ -45,6 +45,7 @@ import {
 } from '../../../../core/run/guarded-jog'
 import type { Vec3 } from '../../../../core/toolpath/model'
 import { entryTo, pointerMoves } from '../../../../core/run/alignment'
+import { TOOL_OUT_TEXT } from '../../../../core/post/grbl/head-change'
 import { machineTopZ } from '../../../../core/run/goto'
 import {
   arrived,
@@ -407,6 +408,12 @@ function pieceAskOf(error: AppErrorData): PieceAsk | undefined {
   }
 }
 
+/**
+ * DF1202: the tool's number counts in its setup's program, so another setup (or plan) starts from
+ * its own first tool.
+ */
+const FIRST_TOOL = { spindleTool: undefined, toolOut: false } as const
+
 /** DF694: no answer yet: another start, another question. */
 const NO_PIECE = { piece: undefined, pieceAsk: undefined } as const
 
@@ -625,6 +632,25 @@ export type RunFileView =
 /** `planId` of "No plan (manual control)": connect with a library machine (DF31). */
 export const NO_PLAN = '__noPlan__'
 
+/** DF1199: the commands after which a move's steps still to send are dropped. */
+const ENDS_MOVE: ReadonlySet<string> = new Set([
+  'run.machine.jogCancel',
+  'run.machine.reset',
+  'job.abort',
+  'run.job.continue',
+])
+
+/**
+ * DF1199: the work zero's Z is the last tool's or setup's: a tool change waits and Z was not set
+ * since, or a setup change is pending and Z was not. Go to then never comes down to a work Z.
+ * Doc: docs/modes/run-goto.md#at-a-tool-or-setup-change-df1199
+ */
+export const workZStale = (
+  s: Pick<RunState, 'status' | 'zUnset' | 'setupChange' | 'zeroSinceChange'>,
+): boolean =>
+  (s.zUnset && activeJob(s.status)?.phase === 'toolChange') ||
+  (s.setupChange !== undefined && !s.zeroSinceChange.includes('z'))
+
 /** Hardening DF228 RL5: what an active (i)'s `show` view highlights in the run scene. */
 export type InfoShow = 'homing' | 'setter' | 'workZero'
 
@@ -840,6 +866,11 @@ export interface RunState {
   readonly pastOnceUntil: number | undefined
   /** DF133 (Q189): the tool of the last tool-change wait seen in this connection. */
   readonly spindleTool: number | undefined
+  /**
+   * DF785: a run asked for the tool out for the laser, and no tool change or setup change put one
+   * in since.
+   */
+  readonly toolOut: boolean
   /** DF133 (Q190): a tool-change wait began and the work zero Z was not set since. */
   readonly zUnset: boolean
   /** v0.5 RV5: the Set X/Y zero dialog is open (docs/modes/run-probing.md#set-xy-zero-rv5). */
@@ -1362,6 +1393,8 @@ export function createRunStore(
   let cancelAt: number | undefined
   /** A guarded stop's notice, shown when the machine is there (a hold released before: never). */
   let stopNotice: { end: Vec3; notice: GuardNotice } | undefined
+  /** DF1199: moves on with every cancel, reset, stop and continue: a move's later steps end there. */
+  let moveEpoch = 0
   let pastOnceTimer: ReturnType<typeof setTimeout> | undefined
   /** Q190: the work zero Z at the start of the tool-change wait `key`. */
   let zWait: { key: string; z: number } | undefined
@@ -1381,6 +1414,7 @@ export function createRunStore(
       args: object = {},
       opts: { keepError?: boolean } = {},
     ): Promise<CallReply> => {
+      if (ENDS_MOVE.has(name)) moveEpoch++
       if (name === 'run.machine.jogCancel' || name === 'run.machine.reset') {
         // at rest already (Idle where the queued jogs end): no deceleration to wait for
         const st = get().status
@@ -1399,8 +1433,15 @@ export function createRunStore(
       )
       const r = await reply
       // SO5: a zero set again on the same G54 counts for the setup change too
-      if (r.ok && name === 'run.workZero.set')
-        get().markZeroed((args as { axes?: readonly string[] }).axes ?? [])
+      if (r.ok && name === 'run.workZero.set') {
+        const { axes = [] } = args as { axes?: readonly string[] }
+        get().markZeroed(axes)
+        // DF1199: and for the tool change's wait
+        if (axes.includes('z') && zWait !== undefined) {
+          zWait = { key: zWait.key, z: Number.NaN }
+          set({ zUnset: false })
+        }
+      }
       set((s) => {
         const i = s.pending.indexOf(name)
         const pending = i < 0 ? s.pending : [...s.pending.slice(0, i), ...s.pending.slice(i + 1)]
@@ -1569,9 +1610,16 @@ export function createRunStore(
           st.guardOff ||
           st.guardNotice !== undefined ||
           st.spindleTool !== undefined ||
+          st.toolOut ||
           st.zUnset
         )
-          set({ guardOff: false, guardNotice: undefined, spindleTool: undefined, zUnset: false })
+          set({
+            guardOff: false,
+            guardNotice: undefined,
+            spindleTool: undefined,
+            toolOut: false,
+            zUnset: false,
+          })
         return
       }
       // the queued jogs' end: reached, or stale (an Idle report long after the send), or ended
@@ -1590,7 +1638,8 @@ export function createRunStore(
       // Q189 / Q190: the tool of the wait; its Z not set until the work zero Z changes
       const job = activeJob(status)
       const tc = job?.phase === 'toolChange' ? job.toolChange : undefined
-      const patch: { spindleTool?: number; zUnset?: boolean } = {}
+      const patch: { spindleTool?: number; toolOut?: boolean; zUnset?: boolean } = {}
+      if (tc !== undefined && get().toolOut) patch.toolOut = false
       if (job !== undefined && tc !== undefined) {
         if (get().spindleTool !== tc.n) patch.spindleTool = tc.n
         const key = `${job.jobId}:${tc.n}`
@@ -1657,6 +1706,7 @@ export function createRunStore(
       guardNotice: undefined,
       pastOnceUntil: undefined,
       spindleTool: undefined,
+      toolOut: false,
       zUnset: false,
       xyZeroOpen: false,
       checkAlignOpen: false,
@@ -1793,7 +1843,13 @@ export function createRunStore(
       focusOperation: (focusedOperation) => set({ focusedOperation }),
       setPlan: (planId) => {
         if (get().planId === planId) return
-        set({ planId, setupId: undefined, setupChange: undefined, setupChangeOpen: false })
+        set({
+          planId,
+          setupId: undefined,
+          setupChange: undefined,
+          setupChangeOpen: false,
+          ...FIRST_TOOL,
+        })
         // DF178: a plan chosen on an open serial connection: its own copy is checked against the
         // controller's `$$` (docs/modes/run.md#a-plan-on-the-open-serial-connection-df178)
         const st = get().status
@@ -1811,7 +1867,9 @@ export function createRunStore(
       setMachine: (machineId) => set({ machineId }),
       setSetup: (setupId) =>
         set((s) =>
-          s.setupId === setupId ? {} : { setupId, setupChange: undefined, setupChangeOpen: false },
+          s.setupId === setupId
+            ? {}
+            : { setupId, setupChange: undefined, setupChangeOpen: false, ...FIRST_TOOL },
         ),
       setSetupChangeOpen: (setupChangeOpen) =>
         set({ setupChangeOpen, preflightCheck: { state: 'idle' }, ...NO_PIECE }),
@@ -1824,7 +1882,9 @@ export function createRunStore(
           preflightCheck: { state: 'idle' },
           ...NO_PIECE,
           setupChangeZero: [...s.status.workZero] as Vec3,
-          ...(s.setupChange === setupId ? {} : { zeroSinceChange: [], scratched: undefined }),
+          ...(s.setupChange === setupId
+            ? {}
+            : { zeroSinceChange: [], scratched: undefined, ...FIRST_TOOL }),
         }))
       },
       showAlignPanel: () => set((s) => ({ setupChangeOpen: false, alignFocus: s.alignFocus + 1 })),
@@ -2319,7 +2379,10 @@ export function createRunStore(
           }
           if (s.guardNotice !== undefined) set({ guardNotice: undefined })
         }
+        const epoch = moveEpoch
         for (const { to, feed } of moves) {
+          // stopped, or the run went on, between two steps: the rest is never sent
+          if (moveEpoch !== epoch) return false
           const r = await call('run.machine.jog', { to: [...to], feed })
           if (!r.ok) return false
           queued = { end: [to[0], to[1], to[2]], sentAt: Date.now() }
@@ -2892,7 +2955,12 @@ export function createRunStore(
           return
         }
         const info = r.value as JobInfo
-        if (info.progress) machine(() => store.setState({ progress: info.progress }))
+        // DF785: the label of a pause is its message
+        const { progress } = info
+        const toolOut =
+          progress?.label?.includes(TOOL_OUT_TEXT) === true &&
+          store.getState().status.job?.phase === 'programPause'
+        if (progress) machine(() => store.setState({ progress, ...(toolOut ? { toolOut } : {}) }))
         if (info.state !== 'finished' || info.outcome === undefined) {
           poll = setTimeout(read, RUN_PROGRESS_POLL_MS)
           return
@@ -2920,6 +2988,7 @@ export function createRunStore(
             setupId: next.setupId,
             setupChange: next.setupId,
             setupChangeOpen: true,
+            ...FIRST_TOOL,
             preflightCheck: { state: 'idle' },
             ...NO_PIECE,
             setupChangeZero: [...store.getState().status.workZero] as Vec3,

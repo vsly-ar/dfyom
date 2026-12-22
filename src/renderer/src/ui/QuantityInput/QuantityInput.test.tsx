@@ -783,6 +783,39 @@ describe('QuantityInput: references and picking', () => {
     expect(input).toHaveValue('')
   })
 
+  // DF1192: "101 + 3.11 mm" pasted into "10" read "10101 + 3.11 mm"
+  it('a click into the value selects it, so a pasted formula replaces it; a second click does not', async () => {
+    const { user, input, onCommit } = setup()
+    await user.click(input)
+    expect([input.selectionStart, input.selectionEnd]).toEqual([0, input.value.length])
+    await user.paste('101 + 3.11 mm')
+    expect(input).toHaveValue('101 + 3.11 mm')
+    await user.keyboard('{Enter}')
+    expect(onCommit).toHaveBeenCalledOnce()
+    expect(onCommit.mock.calls[0]![0]).toMatchObject({ source: '101 + 3.11 mm', canonical: 104.11 })
+    await user.click(input)
+    expect(input.selectionStart).toBe(input.selectionEnd)
+  })
+
+  it('a press on the label selects the value too', async () => {
+    const { user, input } = setup()
+    await user.click(screen.getByText('Width', { selector: 'label *' }))
+    expect(input).toHaveFocus()
+    expect([input.selectionStart, input.selectionEnd]).toEqual([0, input.value.length])
+  })
+
+  it('offers no name for the unit of a number, nor for a pasted text', async () => {
+    const references = [{ id: 'mmx' }, { id: 'wall_gap' }]
+    const { user, input } = setup({ references })
+    await retype(user, input, '101 + 3.11 mm')
+    expect(screen.queryByRole('listbox')).toBeNull()
+    await retype(user, input, '3 + mm')
+    expect(screen.getByRole('option', { name: 'mmx' })).toBeInTheDocument()
+    await user.clear(input)
+    await user.paste('2 * wall')
+    expect(screen.queryByRole('listbox')).toBeNull()
+  })
+
   it('hands the pick toggle an insert callback; a caret waiting for an operand takes the reference there', async () => {
     const onPick = vi.fn<(insert: (reference: string) => void) => void>()
     const { user, input } = setup({ onPick })

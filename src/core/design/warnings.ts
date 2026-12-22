@@ -77,6 +77,7 @@ export function partWarnings(
             ...featureWarnings(part.operations, features, stock, units, shapes, {
               operations: input.operations,
               region2d,
+              framed,
             }),
             ...noToolWarnings(
               part,

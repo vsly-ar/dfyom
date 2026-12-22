@@ -73,7 +73,7 @@ import { machineBedHoles, planRunInfo, setupClearance, setupPlacement } from './
 import { runBedOverlay } from './run-bed'
 import { boltHoles } from '../../../../core/plan/workholding/bed-bolts'
 import { useLibraryItems } from '../plan/usePlan'
-import { PREVIEW_JOB, useRun, useRunStore } from './run-store'
+import { PREVIEW_JOB, useRun, useRunStore, workZStale } from './run-store'
 import { workZeroPath } from './work-zero-path'
 import { explainMessages } from '../../messages/explain'
 import { skippedSegments } from './start-at'
@@ -366,10 +366,11 @@ export function useRunScene(mode: AppMode): RunScene | null {
     if (!active) runStore.getState().clearInfoShow()
   }, [active, runStore])
   const liftTop = useRun((s) => s.goToLiftTop)
+  const workZUnset = useRun(workZStale)
   const clearance = plan === undefined ? undefined : setupClearance(plan, setupId)
   const zeroPathKey =
     infoShow === 'workZero' && preview === undefined && isConnected(status)
-      ? JSON.stringify(workZeroPath(status, { clearance, liftTop }) ?? null)
+      ? JSON.stringify(workZeroPath(status, { clearance, liftTop, workZUnset }) ?? null)
       : 'null'
   const zeroPath = useMemo(
     () => JSON.parse(zeroPathKey) as [number, number, number][] | null,

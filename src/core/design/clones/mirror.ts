@@ -1,5 +1,5 @@
 /**
- * Clones mirror (hardening DF126, slice M1): a mirror row's line (the stock face's centre, an
+ * Clones mirror (hardening DF126, slice M1): a mirror row's line (the part's centre on its face, an
  * operation's or feature's centre, a coordinate), its reference rules (`clonesMirrorRef`), whether
  * the source maps onto itself under a flip (the on-line drop), and an instance's flips applied
  * to one source operation (positions, rotations, anchors, a named shape's `mirror`, tabs).
@@ -53,6 +53,7 @@ export interface MirrorCloneRow {
 
 /** What a mirror line and an instance's tabs are read from. */
 export interface MirrorEnv {
+  /** The block the part fills (`partBoxStock`): its centre is the default line (DF1206). */
   readonly stock: Stock
   /** The operations a reference may name: those before the Clones' instances. */
   readonly ops: readonly Operation[]
@@ -220,7 +221,7 @@ function shapeMap(ops: readonly Operation[], shapes: readonly ShapeDTO[]): Part[
 /**
  * Each row's mirror line coordinate (mm, absolute in the face frame; undefined for other rows):
  * `at`, the centre of `about`'s footprint bounding box, or half the stock face along the axis.
- * An `about` that names nothing in `env.ops` falls back to the stock centre (`mirrorRefIssues`
+ * An `about` that names nothing in `env.ops` falls back to the part's centre (`mirrorRefIssues`
  * refuses it before).
  */
 export function mirrorLines(

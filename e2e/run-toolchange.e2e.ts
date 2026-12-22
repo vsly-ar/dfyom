@@ -6,7 +6,8 @@
 // M8): at 1280 × 800 the jog step row (its Custom field) fits the dialog's jog column; DF673:
 // Shift and Space jog Z with the focus on the dialog; DF674: Enter does not continue while Z is
 // not set for the new tool; DF972: the inspector's Tools group lists both tools; DF989: the
-// dialog minimized to its panel and opened again; DF990: both moved by their title; with
+// dialog minimized to its panel and opened again; DF990: both moved by their title; DF1216: a Z
+// zero too low for the chamfer turns Continue off until it fits; with
 // DFYOM_SHOTS=<dir> both go to <dir>/{toolchange-dialog,run-tools-{closed,open,marked}}-{light,dark}.png.
 // Windows stay hidden (fixture).
 // Docs: docs/architecture/grbl.md#tool-change-position-hardening-df166
@@ -188,8 +189,9 @@ test('run: a tool change waits at the machine tool-change Z and says so (DF169) 
     const change = page.getByRole('dialog', { name: /^Tool change \d+$/ })
     await expect(change).toBeVisible({ timeout: 120_000 })
     // DF945: the new tool's stickout on its card: the flutes' 8 mm + 1; the same in the Position panel
-    await expect(change.locator('[data-tool-stickout]')).toContainText('Stickout 9 mm')
-    await expect(page.locator('[data-expected-tool]')).toContainText(
+    // DF1204: with its diameter, from the plan
+    await expect(change.locator('[data-tool-stickout]')).toContainText('Ø6 mm · Stickout 9 mm')
+    await expect(page.locator('[data-current-tool]')).toContainText(
       'Chamfer 6 (T2) · stickout 9 mm',
     )
     // DF972: while the change waits no listed tool is marked as in the spindle
@@ -205,6 +207,8 @@ test('run: a tool change waits at the machine tool-change Z and says so (DF169) 
     expect(status.workZero[2]).toBeLessThan(-40)
     // DF634: the Custom step field is whole inside its row (not scrolled out behind the fade) and
     // inside the dialog's jog column
+    // DF1203: the steps of its diameter
+    await expect(change.getByRole('radio', { name: '1/2 D, 3 mm' })).toBeEnabled()
     const customField = change.getByRole('textbox', { name: 'Custom jog step (mm)' })
     const inRow = await customField.evaluate((el) => {
       const r = el.getBoundingClientRect()
@@ -329,6 +333,19 @@ test('run: a tool change waits at the machine tool-change Z and says so (DF169) 
       })
       .toEqual([true, true])
     await page.setViewportSize(size)
+    // DF1216: Z zero 0.5 mm above the end of the travel: the chamfer does not fit, Continue is off and
+    // the host refuses it too; with the zero back where it was the run goes on
+    const zeroAt = async (z: number) => {
+      const values = [0, 0, (await mposOf())[2] - z]
+      await bridgeCall(page, 'run.workZero.set', { axes: ['z'], values })
+    }
+    await zeroAt(-99.5)
+    await expect(change.getByRole('alert')).toContainText('Program outside the travel')
+    await expect(change.getByRole('alert')).toContainText(/too deep · pull the tool out at least/)
+    await expect(change.getByRole('button', { name: 'Continue' })).toBeDisabled()
+    await shot(page, 'toolchange-travel')
+    await zeroAt(status.workZero[2]!)
+    await expect(change.getByRole('alert')).toHaveCount(0)
     await change.getByRole('button', { name: 'Continue' }).click()
     await expect(page.getByText(/^Run complete: \d+ lines in/)).toBeVisible({ timeout: 120_000 })
     await navigator.getByRole('button', { name: 'Stop simulation' }).click()

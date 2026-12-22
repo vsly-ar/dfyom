@@ -1,6 +1,6 @@
 // QoL research 2026-12-08 (hardening DF365–DF370) in the built app, hidden like every window: the
-// Stock dialog starts from the last stock (DF366), Add › Pocket starts from the last pocket beside
-// it and Ctrl/Cmd+Shift+A opens Add (DF367, DF368), Duplicate in the row menu and Ctrl/Cmd+D
+// Stock dialog starts from the last stock (DF366), Add › Pocket starts from the defaults clear of
+// the first pocket (DF1191) and Ctrl/Cmd+Shift+A opens Add (DF368), Duplicate in the row menu and Ctrl/Cmd+D
 // (DF365), a run's Replace tool (DF369) and Apply and generate (DF370), Ctrl/Cmd+G. With
 // DFYOM_UX_SHOTS=<dir> it writes the review captures (light and dark).
 // Doc: docs/plans/hardening.md (DF365–DF370)
@@ -54,7 +54,7 @@ interface Op {
   shape?: { length?: { source: string }; center: { source: string }[] }
 }
 
-test('QoL batch B: stock memory, Add from the last, Duplicate, Replace tool, Apply and generate @design @plan', async ({
+test('QoL batch B: stock memory, Add from the defaults, Duplicate, Replace tool, Apply and generate @design @plan', async ({
   dfyom,
 }) => {
   test.setTimeout(300_000)
@@ -121,7 +121,7 @@ test('QoL batch B: stock memory, Add from the last, Duplicate, Replace tool, App
     (await call<{ operations: Op[] }>('design.operation.list', { partId })).operations
   if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
 
-  // ── DF367/DF368: Ctrl/Cmd+Shift+A opens Add; the second pocket copies the first, beside it ─
+  // ── DF368/DF1191: Ctrl/Cmd+Shift+A opens Add; the second pocket has the default depth ─────
   await call('design.pocket.add', {
     partId,
     shape: {
@@ -140,10 +140,10 @@ test('QoL batch B: stock memory, Add from the last, Duplicate, Replace tool, App
   await expect
     .poll(async () => {
       const p = (await ops()).find((o) => o.id === 'pocket2')
-      return [p?.shape?.length?.source, p?.depth?.source, p?.shape?.center[0]?.source]
+      return p?.depth?.source
     })
-    .toEqual(['30', '3', '65'])
-  await shoot(page, 'df367-add-from-last')
+    .toBe('5 mm')
+  await shoot(page, 'df1191-second-pocket')
 
   // ── DF365: Duplicate in the row menu, then Ctrl/Cmd+D on the selection ─────────────────────
   const row = navigator.getByRole('button', { name: /^Pocket 1/ }).first()

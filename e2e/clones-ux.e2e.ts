@@ -166,7 +166,7 @@ test('clones UX: an empty draft made on leaving, source-named rows with its icon
 
 const QOL = process.env['DFYOM_QOL_C_DIR']
 
-test('QoL 2026-12-12: a hole from the last one, Make Clones ▸ Corners, Add edge per clone source, All top edges @design', async ({
+test('QoL 2026-12-12: a hole from the defaults (DF1191), Make Clones ▸ Corners, Add edge per clone source, All top edges @design', async ({
   dfyom,
 }) => {
   test.setTimeout(120_000)
@@ -209,17 +209,27 @@ test('QoL 2026-12-12: a hole from the last one, Make Clones ▸ Corners, Add edg
       )
     ).part.features ?? []
 
-  // ── Q7: Add › Bolt hole starts from the last hole: counterbore, M4, beside it ─────────────
+  // ── DF1191: Add › Bolt hole starts from the defaults, not the last hole; a third one is clear of it ──
   await navigator.getByRole('button', { name: 'Add', exact: true }).click()
   await page.getByRole('menu').getByRole('menuitem', { name: 'Bolt hole' }).click()
   await expect(inspector.getByRole('heading', { name: 'Bolt hole 2' })).toBeVisible()
   await expect
     .poll(async () => (await features()).find((f) => f['id'] === 'hole2'))
-    .toMatchObject({ type: 'counterbore', fastener: 'M4' })
-  await expect(
-    navigator.getByRole('button', { name: /^Bolt hole 2, M4 counterbore/ }),
-  ).toBeVisible()
-  await shot('q7-second-hole')
+    .toMatchObject({ type: 'simple', diameter: { source: '6 mm' } })
+  await navigator.getByRole('button', { name: 'Add', exact: true }).click()
+  await page.getByRole('menu').getByRole('menuitem', { name: 'Bolt hole' }).click()
+  await expect(inspector.getByRole('heading', { name: 'Bolt hole 3' })).toBeVisible()
+  await expect.poll(async () => (await features()).length).toBe(3)
+  const places = (await features()).map((f) =>
+    (f['center'] as { exact: { num: string; den: string } }[]).map(
+      (q) => Number(q.exact.num) / Number(q.exact.den),
+    ),
+  )
+  expect(
+    Math.hypot(places[1]![0]! - places[2]![0]!, places[1]![1]! - places[2]![1]!),
+  ).toBeGreaterThan(10)
+  await shot('df1191-third-hole')
+  await bridgeCall(page, 'design.feature.remove', { partId, featureId: 'hole3' })
   await bridgeCall(page, 'design.feature.remove', { partId, featureId: 'hole2' })
 
   // ── Q4: Make Clones ▸ Corners: the four corners, no Add row, no arithmetic ───────────────

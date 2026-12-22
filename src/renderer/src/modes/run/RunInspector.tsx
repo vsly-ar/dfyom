@@ -14,13 +14,13 @@
 // hidden until the work zero is set; docs/modes/run-workholding.md#trust-what-the-guard-knows);
 // RW5: under it the live clearance chip (#live-clearance). DF198 SP4: then the stock corner on the
 // machine against the setup's placement (docs/modes/stock-placement.md#ui-sketch).
-// DF216: the expected tool's line in the Run group and the tool names in bold.
+// DF216: the current tool's line in the Run group and the tool names in bold.
 // Hardening DF226 RO2: the program's time left beside the elapsed time. DF228 RL3: the run's
 // operations (the current-operation card and the list) moved to the top of the navigator; Start
 // run, the progress, Resume from…, the wait line and the recovery stay here.
 // DF972: the setup's tools in a closed group under it (RunTools.tsx).
 // Doc: docs/modes/run-operations.md#ui-sketch, docs/modes/run-layout.md#what-moves-what-stays
-// Doc: docs/modes/run.md#run-without-a-project-df80, #run-an-external-g-code-file-df93, #the-expected-tool-in-bold-df216
+// Doc: docs/modes/run.md#run-without-a-project-df80, #run-an-external-g-code-file-df93, #the-current-tool-in-bold-df216
 // Doc: docs/conventions/ui.md#run-mode-safety-ui, #jobs-and-progress,
 // docs/conventions/inspector-layout.md#group-header-style
 import { useId, useRef, useState } from 'react'
@@ -290,6 +290,8 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
       ? ended.summary
       : undefined
   const workholding = useRunWorkholding()
+  const toolOut = useRun((s) => s.toolOut)
+  const laser = status.laser?.name ?? ''
   const goToOptions = useGoToOptions()
   const zeroHover = useZeroHover(doc)
 
@@ -406,11 +408,16 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
               )}
             </p>
           ) : null}
-          {/* DF216: the tool expected in the spindle (the guard's, Q189), its name in bold */}
-          {workholding?.tool === undefined ? null : (
-            <p className={styles['expectedTool']} data-expected-tool="">
+          {/* DF216: the tool in the spindle (the guard's, Q189), its name in bold; DF785: the
+              laser while the tool is out for it */}
+          {workholding?.tool === undefined ? null : toolOut ? (
+            <p className={styles['currentTool']} data-current-tool="">
+              {withToolName(m.currentLaser(runMessages.operations.laser(laser)), laser)}
+            </p>
+          ) : (
+            <p className={styles['currentTool']} data-current-tool="">
               {withToolName(
-                m.expectedTool(workholding.tool.tool.name, workholding.tool.n),
+                m.currentTool(workholding.tool.tool.name, workholding.tool.n),
                 workholding.tool.tool.name,
               )}
               {workholding.tool.stickout > 0

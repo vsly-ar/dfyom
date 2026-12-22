@@ -261,7 +261,7 @@ export function CalibrationPanel({ doc }: { doc: ProjectDoc | undefined }): Reac
   )
 }
 
-/** Spindle (v0.5 RV1; DF215/DF216: the expected tool with its planned speed). */
+/** Spindle (v0.5 RV1; DF215/DF216: the current tool with its planned speed). */
 export function SpindlePanel({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element {
   const a = useRunStore().getState()
   const status = useRun((s) => s.status)
@@ -269,7 +269,9 @@ export function SpindlePanel({ doc }: { doc: ProjectDoc | undefined }): React.JS
   // DF143: an advanced user starts the spindle without the confirmation
   const advanced = useSettings((s) => s.settings.advancedUser)
   const holding = useRunWorkholding()
-  const expected = holding?.tool
+  // DF785: none while it is out for the laser
+  const toolOut = useRun((s) => s.toolOut)
+  const current = toolOut ? undefined : holding?.tool
   const units = useRunUnits(doc)
   // DF655 (QoL 2026-12-12 Q1): the setup's spindle range findings, one card per cause as Start
   // run?'s checks (a preset above the machine is one card over its operations, not one per tool)
@@ -295,9 +297,9 @@ export function SpindlePanel({ doc }: { doc: ProjectDoc | undefined }): React.JS
         sharedReason={reasonId}
         confirmStart={!advanced}
         tool={
-          expected === undefined
+          current === undefined
             ? undefined
-            : { name: expected.tool.name, n: expected.n, rpm: expected.rpm }
+            : { name: current.tool.name, n: current.n, rpm: current.rpm }
         }
       />
       {holding === undefined ? null : (

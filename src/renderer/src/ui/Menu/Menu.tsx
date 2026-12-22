@@ -256,6 +256,62 @@ export function ContextMenu({
   )
 }
 
+export interface PointerMenuProps {
+  /** Window coordinates the menu opens at; null = closed. */
+  at: { readonly x: number; readonly y: number } | null
+  /** The element the menu is about: inside a modal dialog the menu stays above its footer (R21). */
+  about?: Element | null
+  items: readonly MenuEntry[]
+  /** Accessible name of the menu. */
+  label: string
+  onClose: () => void
+  /** Where focus goes when the menu closes; `preventDefault()` it to place the focus yourself. */
+  onCloseAutoFocus?: (e: Event) => void
+}
+
+/**
+ * The same menu at a point, for a target the caller does not render (DF1192: any text field of the
+ * window, `shell/FieldMenu`). A target that is rendered here takes a `ContextMenu`.
+ */
+export function PointerMenu({
+  at,
+  about = null,
+  items,
+  label,
+  onClose,
+  onCloseAutoFocus,
+}: PointerMenuProps): React.JSX.Element {
+  const container = usePortalContainer()
+  const typeaheadEnter = useTypeaheadEnter()
+  const avoid = at !== null && about !== null ? dialogCollision(about) : undefined
+  return (
+    <DropdownMenu.Root open={at !== null} onOpenChange={(open) => (open ? undefined : onClose())}>
+      <DropdownMenu.Trigger asChild>
+        <span
+          aria-hidden="true"
+          style={{ position: 'fixed', left: at?.x ?? 0, top: at?.y ?? 0, pointerEvents: 'none' }}
+        />
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal container={container}>
+        <DropdownMenu.Content
+          className={styles['content']}
+          onKeyDownCapture={typeaheadEnter}
+          align="start"
+          sideOffset={2}
+          collisionPadding={avoid?.padding ?? 8}
+          {...(avoid !== undefined ? { collisionBoundary: avoid.boundary } : {})}
+          // its trigger is only a point: the menu names itself
+          aria-labelledby={undefined}
+          aria-label={label}
+          {...(onCloseAutoFocus ? { onCloseAutoFocus } : {})}
+        >
+          <Entries p={DROPDOWN} items={items} />
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
+  )
+}
+
 /**
  * Opens the `ContextMenu` of `el` from the keyboard (`Shift+F10`, the Menu key): a `contextmenu`
  * event at its start edge, as a right-click there would send (macOS Chromium sends none itself).

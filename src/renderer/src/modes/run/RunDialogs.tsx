@@ -7,6 +7,7 @@
 // its jogs with (the incoming tool, Q189) and, until Z is set, the Z note (Q190).
 // Doc: docs/conventions/ui.md#confirmations, #run-mode-safety-ui,
 // docs/modes/run-workholding.md#recovery-and-the-tool-change-dialog
+import { sanitizeComment } from '../../../../core/post/grbl/format'
 import { useEffect, useId, useMemo, useRef } from 'react'
 import type { PlanDTO } from '../../../../core/plan/plan.dto'
 import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
@@ -76,6 +77,8 @@ import { MinimizedWait, minimizeTo } from './MinimizedWait'
 import { RunDialogFooter } from './RunStop'
 import { SetupChangeDialog } from './SetupChangeDialog'
 import { ChangeLayout, StepCards } from './ChangeLayout'
+import { GoToButton } from './GoToButton'
+import { ToolChangeTravel } from './ToolChangeTravel'
 import { GoToDialog } from './GoToDialog'
 import {
   headOf,
@@ -687,7 +690,7 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
                 <li key={`${i}-${t}`}>
                   {t}
                   {/* DF945: what to set the first tool to before Start */}
-                  {i === 0 && firstTool !== undefined ? (
+                  {i === 0 && firstTool?.stickout !== undefined ? (
                     <span data-first-stickout="">
                       {stickoutMessages.after(
                         stickoutValue(firstTool.stickout, units),
@@ -943,15 +946,33 @@ export function SoftLimitResult({
  * the plan's reason behind the (i) while the plan still gives that number.
  * Doc: docs/modes/tool-holder.md#run-mode
  */
-function ToolStickout({
+/**
+ * The new tool's card: its diameter (DF1204, from the run's plan; a file names its tools only) and
+ * its stickout (DF945, as the program says it).
+ */
+function ToolFacts({
   tc,
   units,
 }: {
   tc: ToolChangeInfo
   units: UnitSystem
 }): React.JSX.Element | null {
-  const planned = useRunWorkholding()?.tool
-  if (tc.stickout === undefined) return null
+  const holding = useRunWorkholding()
+  const ofPlan = useRun((s) => activeJob(s.status)?.plan?.planId) === holding?.plan.dto.id
+  const planned = holding?.tool
+  // the program's tool, not one of a plan changed since: its number and its name's start
+  const diameter =
+    ofPlan &&
+    planned?.n === tc.n &&
+    tc.name.startsWith(sanitizeComment(planned.tool.name).slice(0, 20))
+      ? runMessages.toolList.diameter(planned.tool.diameter.canonical, units)
+      : undefined
+  if (tc.stickout === undefined)
+    return diameter === undefined ? null : (
+      <p className={styles['toolStickout']} data-tool-diameter="">
+        {diameter}
+      </p>
+    )
   const same =
     planned !== undefined &&
     planned.n === tc.n &&
@@ -959,6 +980,7 @@ function ToolStickout({
   const why = same ? planned.stickoutInfo : tc.exact === true ? stickoutMessages.exact : undefined
   return (
     <p className={styles['toolStickout']} data-tool-stickout="">
+      {diameter === undefined ? null : <span data-tool-diameter="">{diameter} · </span>}
       <span>{stickoutMessages.text(stickoutValue(tc.stickout, units), tc.exact)}</span>{' '}
       <Info label={runMessages.about(stickoutMessages.label)} align="start">
         {runTip(
@@ -983,17 +1005,20 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
   const progress = useRun((s) => s.progress)
   // DF129 RC3: this window's run started at a line: its lead-in's tool wait
   const leadIn = useRun((s) => s.startedLeadIn)
-  const ids = { jog: useId(), zero: useId() }
+  const ids = { jog: useId(), zero: useId(), travel: useId() }
   const setter = useToolSetter(doc)
   // DF674 (amends DF660): the dialog opens focused on itself, never on the jog step (DF660), so
   // Space jogs Z+ (DF673) and Enter presses Continue, armed a moment after it opened by itself;
   // while Z is not set for this tool no key continues (heights may be off by the tool length)
   const zUnset = useRun((s) => s.zUnset)
+  const going = useRun((s) => s.goTo !== undefined)
   const key = waitKey(status)
   const job = activeJob(status)
   const a = store.getState()
   if (key === undefined || job === undefined) return null
-  const open = dismissed !== key
+  const put = dismissed === key
+  // DF1199: Go to takes the dialog's place, so the view with its path stays free
+  const open = !put && !going
   const later = () => a.dismissWait(key)
   const reopen = () => a.dismissWait(undefined)
   const continuing = pending.includes('run.job.continue')
@@ -1019,6 +1044,13 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
         ? undefined
         : `${withMinus(formatLength(tc.raisedTo, units))} ${runMessages.dro.units[units]}`
     const title = air ? runMessages.airPass.toolChange(tc.n) : m.title(tc.n)
+    // DF1216: the zero set for this tool leaves the program outside the travel. Before it is set
+    // the live zero is the last tool's: only a refused Continue says so then. An air pass has its
+    // own refusal at the top (`airPassFailure`).
+    const misses =
+      zUnset && refused?.code !== 'run.softLimit'
+        ? []
+        : (job.zeroMisses ?? []).filter((x) => !(air && x.axis === 'z' && x.end !== 'low'))
     // DF635 (UX audit 2026-12-12 L2): the description behind the title's (i); the cards say it
     const dialog = (
       <Dialog
@@ -1048,7 +1080,8 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
             <Button
               variant="primary"
               icon={<Icon name="run" />}
-              disabled={continuing}
+              disabled={continuing || misses.length > 0}
+              aria-describedby={misses.length > 0 ? ids.travel : undefined}
               onClick={() => void a.continueWait()}
             >
               {m.continue}
@@ -1067,6 +1100,7 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
                 reasonId={ids.jog}
                 hintShown={false}
               />
+              <GoToButton reasonId={ids.jog} />
               <ToolChangeGuardLine units={units} />
               <ChangeZero
                 doc={doc}
@@ -1095,6 +1129,9 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
             </>
           }
         >
+          {misses.length > 0 ? (
+            <ToolChangeTravel misses={misses} units={units} id={ids.travel} />
+          ) : null}
           {/* Continue refused: the lifted moves do not fit under the Z top at this tool's zero */}
           {air && refused?.code === 'run.airPass' ? (
             <ErrorMessage error={refused} {...airPassFailure(refused, units)} sentence="info" />
@@ -1121,9 +1158,7 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
                 tc.place === undefined ? undefined : topPlace(tc.place, units),
               )
               .map((c) =>
-                c.tool === true && tc.stickout !== undefined
-                  ? { ...c, extra: <ToolStickout tc={tc} units={units} /> }
-                  : c,
+                c.tool === true ? { ...c, extra: <ToolFacts tc={tc} units={units} /> } : c,
               )}
             last={<ZUnsetLine />}
             note={status.connection.target === 'serial' ? runMessages.savedHere : undefined}
@@ -1133,7 +1168,7 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
     )
     return (
       <>
-        {open ? null : <MinimizedWait title={title} detail={tc.name} onOpen={reopen} />}
+        {put && !going ? <MinimizedWait title={title} detail={tc.name} onOpen={reopen} /> : null}
         {dialog}
       </>
     )

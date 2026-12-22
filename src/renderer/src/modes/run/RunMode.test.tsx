@@ -3,6 +3,7 @@
 // the fake bridge (run-mode.fixture.tsx: a project with a real plan and a scripted machine). One of
 // the RunMode*.test.tsx files, split by topic so they run in parallel (hardening DF434). Doc:
 // docs/conventions/ui.md#run-mode-safety-ui, #testing
+import { TOOL_OUT_TEXT } from '../../../../core/post/grbl/head-change'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { type AppSettings } from '../../../../shared/settings'
@@ -153,7 +154,7 @@ describe('Run mode', () => {
     await expectNoAxeViolations()
   })
 
-  it('DF215/DF216: the Spindle tab: the expected tool in bold with its planned speed, presets, the dot while it turns', async () => {
+  it('DF215/DF216: the Spindle tab: the current tool in bold with its planned speed, presets, the dot while it turns', async () => {
     const t = await renderRun()
     const dock = within(t.dock())
     selectTab(dock.getByRole('tab', { name: 'Spindle' }))
@@ -162,7 +163,7 @@ describe('Run mode', () => {
     const tool = t.dock().querySelector('[data-planned-tool]')!
     expect(tool).toHaveTextContent('Tool Flat 6 · planned 18000 rpm')
     expect(tool.querySelector('strong')).toHaveTextContent('Flat 6')
-    // DF345: the expected tool's planned speed, not the range's middle
+    // DF345: the current tool's planned speed, not the range's middle
     const slider = panel.getByRole('slider', { name: 'Spindle speed' })
     expect(slider).toHaveAttribute('aria-valuetext', '18000 rpm')
     // presets at 25/50/75/100 % of the range's top; the chosen one pressed
@@ -193,12 +194,35 @@ describe('Run mode', () => {
     expect(await dock.findByRole('tab', { name: 'Spindle, on' })).toBeInTheDocument()
     t.machine.push({ spindle: 0 })
     expect(await dock.findByRole('tab', { name: 'Spindle' })).toBeInTheDocument()
-    // DF216: the Run group names the expected tool in bold
+    // DF216: the Run group names the current tool in bold
     await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
     const inspector = screen.getByRole('complementary', { name: 'Inspector' })
-    const line = inspector.querySelector('[data-expected-tool]')!
-    expect(line).toHaveTextContent('Expected tool Flat 6 (T1)')
+    const line = inspector.querySelector('[data-current-tool]')!
+    expect(line).toHaveTextContent('Current tool Flat 6 (T1)')
     expect(line.querySelector('strong')).toHaveTextContent('Flat 6')
+    t.machine.progress = { done: 5, total: 20, label: `Tool: ${TOOL_OUT_TEXT}` }
+    // DF1203: its diameter as jog steps
+    expect(within(t.nav()).getByRole('radio', { name: '1/2 D, 3 mm' })).toBeEnabled()
+    // DF785: a stop has the tool taken out for the laser: the laser from there on
+    t.machine.push({
+      laser: { name: 'IR 2 W', powerCheck: false },
+      state: 'Hold:0',
+      ...t.machine.job('programPause', { pause: 1 }),
+    })
+    const now = () => inspector.querySelector('[data-current-tool]')
+    await waitFor(() => expect(now()).toHaveTextContent('Current tool Laser: IR 2 W'))
+    expect(now()!.querySelector('strong')).toHaveTextContent('IR 2 W')
+    t.machine.push({ state: 'Run', ...t.machine.job('streaming') })
+    expect(now()).toHaveTextContent('Current tool Laser: IR 2 W')
+    selectTab(await dock.findByRole('tab', { name: 'Spindle' }))
+    await waitFor(() => expect(t.dock().querySelector('[data-planned-tool]')).toBeNull())
+    expect(within(t.nav()).getByRole('radio', { name: '1 D: no tool known' })).toBeDisabled()
+    // … until a tool change puts one in
+    t.machine.push({
+      state: 'Idle',
+      ...t.machine.job('toolChange', { toolChange: { n: 1, name: 'Flat 6' } }),
+    })
+    await waitFor(() => expect(now()).toHaveTextContent('Current tool Flat 6 (T1)'))
     await expectNoAxeViolations()
   })
 

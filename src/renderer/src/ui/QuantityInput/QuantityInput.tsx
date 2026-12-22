@@ -512,14 +512,16 @@ export function QuantityInput(props: QuantityInputProps): React.JSX.Element {
     if (input && overlay) overlay.style.transform = `translateX(${-input.scrollLeft}px)`
   }
 
-  function edit(next: string, caret: number | null): void {
+  /** `pasted`: a whole text came in at once; it is taken as it is, with no names offered (DF1192). */
+  function edit(next: string, caret: number | null, pasted: boolean): void {
     // typing ends an adjust session: the next step starts a new gesture
     endSession()
     setDraft(next)
     setKept(false)
     setErrorsShown(false)
     releaseHeldError()
-    updateList(next, caret)
+    if (pasted) setList(null)
+    else updateList(next, caret)
   }
 
   function releaseHeldError(): void {
@@ -1129,7 +1131,12 @@ export function QuantityInput(props: QuantityInputProps): React.JSX.Element {
         viewsId={viewsId}
         {...(code !== undefined ? { code } : {})}
         {...(tag !== undefined ? { tag } : {})}
-        onLabelPress={returnToInput}
+        onLabelPress={() => {
+          const arrives = document.activeElement !== inputRef.current
+          returnToInput()
+          // DF1192: as a press on the box: the value selected, so typing or a paste replaces it
+          if (arrives) inputRef.current?.select()
+        }}
         {...(lock ? { lock } : {})}
         {...(echo !== undefined ? { echo } : {})}
         messages={[
@@ -1179,7 +1186,9 @@ export function QuantityInput(props: QuantityInputProps): React.JSX.Element {
                   {...(suffix !== undefined && !dense ? { unit: suffix } : {})}
                   overlay={overlay}
                   autoComplete="off"
-                  onChange={(e) => edit(e.target.value, e.target.selectionStart)}
+                  onChange={(e) =>
+                    edit(e.target.value, e.target.selectionStart, isPaste(e.nativeEvent))
+                  }
                   onKeyDown={onKeyDown}
                   onScroll={syncScroll}
                   onSelect={syncScroll}
@@ -1261,6 +1270,16 @@ export function QuantityInput(props: QuantityInputProps): React.JSX.Element {
  * component tests keep it shown.
  */
 const HIDE_WHEN_DETACHED = !navigator.userAgent.includes('jsdom')
+
+/**
+ * An input event that brings a whole text: a paste, a drop, or the field menu's Paste (it inserts
+ * as text). An input method's composition brings several letters too; that is typing.
+ */
+function isPaste(e: Event): boolean {
+  const { inputType = '', data = null } = e as InputEvent
+  if (inputType.startsWith('insertFrom')) return inputType !== 'insertFromComposition'
+  return inputType === 'insertText' && data !== null && data.length > 1
+}
 
 /** Receives the Field's control props (id, aria-describedby, aria-invalid, readOnly). */
 function ControlSlot({

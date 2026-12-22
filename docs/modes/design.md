@@ -201,9 +201,15 @@ Status: implemented (QoL research 2026-12-08 #1). **Duplicate** in a design row'
 - **What duplicates:** pockets, drillings, profiles (outside ones since FR5, with their tabs and skin), lines, and features with a centre (holes; an owned operation duplicates its feature). Facings, chamfers and features without a centre (patterns, engravings, Clones, joints) refuse (`notDuplicable`); the menu item is left out for them.
 - **Tests:** `duplicate.test.ts` (names, placement, independence, undo, refusals); `Features.test.tsx` (the row menu); hidden e2e `qol-batch-b.e2e.ts`.
 
-## Add from the last values (DF367)
+## Where a new item goes (DF1191)
 
-Status: implemented (QoL research 2026-12-08 #3). Add → Pocket, Drilling or Profile starts from the **last top-level operation of that kind on the same face** of the part: its size (rectangle length, width and corner radius, or diameter), depth and options, placed beside it as [Duplicate](#duplicate-df365) places a copy (`seededAddArgs`, `src/renderer/src/modes/design/add-seed.ts`). Without one, or for an outside profile, a named shape, or a refused add, the usual modest defaults apply (DF309, DF350); patterns and engravings keep their defaults. **Holes (QoL 2026-12-12 Q7, hardening DF663):** Add › Bolt hole starts from the **last hole on the same face** (a Clones source counts): type, fastener (or none, with its sizes), purpose, fit, bottom and depth, head and slot sizes and the top-edge chamfer (or none) as entered, placed beside it (`seededHoleArgs`). DF367 had left holes out only to keep its first batch to operations; a lid repeats one hole type far more often than one pocket size. UI only: agents pass their own values. Test: `add-seed.test.ts`.
+Status: implemented (user, 2026-12-22). Add starts every operation and feature from its **default values** ([add defaults](#design-ui-task-36), DF309, DF350), never from the last item's; [Duplicate](#duplicate-df365) is the way to copy one. This replaced "Add from the last values" (DF367, DF663): a new bolt hole took the last one's type and sizes, and where the outlines were unknown (any named shape in the part: the renderer asked without its 2D geometry) also its exact place, so it could not be seen.
+
+- **Place:** the default place when it is free, else the nearest place on the face where the item stays inside and 5 mm (0.2 in) clear of the face's other cuts (`placeOn`, `freeCentre` in `src/core/design/beside.ts`; facings and outside profiles, which cover the face, are ignored). On a pocket's floor the place is inside that pocket. An outline that cannot be placed yet counts with its centre.
+- **No room:** a pocket is tried at a half and a quarter of its default size, no side under 8 mm (1/2"), so its default corner radius stays and [Round](hole-slots-and-round-corners.md#apply-rule) does not come on; if nothing fits, the default place.
+- **Profile:** a second one of the same size starts further in; the part's border is offered once. **Line:** beside the lines already across the face. **Text, mark:** as a pocket, at their own size.
+- **Patterns, engravings, facings** fill the face by a margin and have no place; edge breaks, joints and planes follow what they are on.
+- UI only: agents pass their own values (`add-place.ts`, `useAddOperation.ts`). Test: `add-place.test.ts`.
 
 ## Disabling operations and features (DF106)
 

@@ -109,7 +109,7 @@ Errors are only real hits, as [workholding.md](workholding.md#collision-check) d
 
 ## Run mode
 
-- **Tool change (DF945 TS4):** the "Change to Flat 6" card shows **Stickout 27 mm** as its largest figure, the number of the [program's marker](../architecture/grbl.md#pause-messages-hardening-df63), `· exact` where a laser's focus counts from this tool's tip. The (i) says what decides it (the cut, the clamp by name, the tool's min or max, the bottom of the collet bore), whether it was set, and the tool's range; from the plan, so a program file's (i) says only what a stickout is. The first tool shows the same number in the Position panel's expected tool line, in the pre-flight's Tools row and at a setup change.
+- **Tool change (DF945 TS4):** the "Change to Flat 6" card shows **Stickout 27 mm** as its largest figure, the number of the [program's marker](../architecture/grbl.md#pause-messages-hardening-df63), `· exact` where a laser's focus counts from this tool's tip. The (i) says what decides it (the cut, the clamp by name, the tool's min or max, the bottom of the collet bore), whether it was set, and the tool's range; from the plan, so a program file's (i) says only what a stickout is. The first tool shows the same number in the Position panel's current tool line, in the pre-flight's Tools row and at a setup change.
 - **Header:** a holder line after the workholding lines: `(Holder: ER11 nut dia 19 x 12 mm, body dia 52 mm)` (H3: "dia" as the tool lines, ASCII).
 - Run mode does not run the check itself: Plan already did, and the export guard runs on the final program.
 

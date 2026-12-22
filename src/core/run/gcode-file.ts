@@ -1,19 +1,14 @@
 /**
  * An external gCode file for a run (hardening DF93): prepared for GRBL (cleaned lines, `M6` as
  * DFYOM's tool-change marker), checked against the subset the virtual machine's parser runs
- * (refusals and warnings with their source lines), its extent for the file card, the preview
- * moves, and the soft-limit check at a work zero. Pure and headless: the window prepares the file
+ * (refusals and warnings with their source lines), its extent for the file card and the preview
+ * moves (its soft-limit check: program-travel.ts). Pure and headless: the window prepares the file
  * for its preview, `run.job.start { file }` and `run.job.check { file }` again before a run.
  * Doc: docs/modes/run.md#run-an-external-g-code-file-df93
  */
 import type { AsyncAppResult } from '../../shared/result'
-import type { PlanWarning } from '../plan/checks'
-import { DEFAULT_ARC_TOLERANCE } from './executing'
 import { initialParserState, parseBlock, type ParserState } from './grbl/emulator/gcode'
 import { errorText } from './grbl/status'
-import { zeroFit, travelRange, type TravelFrame } from './grbl/envelope'
-
-type V3 = readonly [number, number, number]
 
 /** File name endings the run dialog offers and `run.job.start { file }` accepts. */
 export const GCODE_RUN_EXTENSIONS = ['.nc', '.gcode', '.ngc', '.tap', '.cnc', '.gc'] as const
@@ -26,9 +21,6 @@ export const MAX_FILE_ISSUES = 100
 
 /** Arc chords of the preview (mm): coarser than GRBL's `$12`, still smooth on screen. */
 export const PREVIEW_ARC_TOLERANCE = 0.02
-
-/** Arc chords of the soft-limit check (mm): the extent is within this of the arcs'. */
-const CHECK_ARC_TOLERANCE = 0.01
 
 /** GRBL's line buffer: a line as sent, with its `\n`, must fit 80 bytes. */
 export const MAX_FILE_LINE = 79
@@ -474,94 +466,4 @@ export function fileMoves(lines: readonly string[]): FileMoves {
     state = block.state
   }
   return { positions: pos.slice(0, count * 6), rapid: rapid.slice(0, count), segments: count }
-}
-
-/**
- * The soft-limit check of a prepared program (docs/modes/run.md#run-an-external-g-code-file-df93):
- * parsed at `workZero` from the machine position `mpos`; X and Y over the whole program, Z until
- * the first tool change (Z zero is set again there), G53 targets always; each axis must stay in
- * `[−travel, 0]`. Findings in the plan's `softLimit` shape, machine coordinates (mm). With a
- * work area (v0.5 RV7, docs/modes/run.md#work-area-rv7) an axis inside the travel but outside
- * the area's bound is a `workArea` finding (`params.areaMin`, `areaMax`). Hardening DF174: the
- * travel lies where the build puts it (`homingMask`, `forcedOrigin`: envelope.ts `travelRange`).
- */
-export function fileSoftLimits(
-  lines: readonly string[],
-  at: TravelFrame & {
-    readonly workZero: V3
-    readonly mpos: V3
-    readonly travel: V3
-    readonly workArea?: { readonly min: V3; readonly max: V3 } | undefined
-  },
-): PlanWarning[] {
-  const lo = [Infinity, Infinity, Infinity]
-  const hi = [-Infinity, -Infinity, -Infinity]
-  let state = initialParserState(at.mpos, at.workZero)
-  let afterToolChange = false
-  let marker = false
-  for (const line of lines) {
-    // Z is zeroed again at the first tool change that pauses (as plan-export's extent)
-    if (marker && MARKER_PAUSE.test(line)) afterToolChange = true
-    marker = MARKER.test(line.trim())
-    const code = normalize(line)
-    if (code === '' || code.startsWith('$')) continue
-    const parsed = parseBlock(code, state, {
-      arcTolerance: Math.max(CHECK_ARC_TOLERANCE, DEFAULT_ARC_TOLERANCE),
-    })
-    if (parsed.isErr()) continue
-    const block = parsed.unwrap()
-    const g53 = /G0*53(?![0-9.])/.test(code)
-    for (const a of block.actions) {
-      if (a.kind !== 'move') continue
-      for (let k = 0; k < 3; k++) {
-        if (k === 2 && afterToolChange && !g53) continue
-        const v = a.target[k] ?? 0
-        lo[k] = Math.min(lo[k] ?? v, v)
-        hi[k] = Math.max(hi[k] ?? v, v)
-      }
-    }
-    state = block.state
-  }
-  const out: PlanWarning[] = []
-  ;(['x', 'y', 'z'] as const).forEach((axis, k) => {
-    const from = lo[k] ?? Infinity
-    const to = hi[k] ?? -Infinity
-    const travel = at.travel[k] ?? 0
-    if (!Number.isFinite(from) || !Number.isFinite(to)) return
-    const [lowest, highest] = travelRange(at, k)
-    // DF259: the run's one soft-limit rule (envelope.ts zeroFit), with the zero's move
-    const fit = zeroFit([lowest, highest], 0, from, to)
-    if (fit.shift !== 0)
-      out.push({
-        code: 'plan.machine',
-        severity: 'warning',
-        field: 'machine',
-        rule: 'softLimit',
-        message: `the program leaves the ${axis.toUpperCase()} soft limits at this work zero`,
-        params: {
-          axis,
-          min: from,
-          max: to,
-          travel,
-          rangeMin: lowest,
-          rangeMax: highest,
-          span: fit.span,
-          ...(fit.shift === undefined ? {} : { shift: fit.shift }),
-        },
-      })
-    else if (at.workArea !== undefined) {
-      const areaMin = at.workArea.min[k]!
-      const areaMax = at.workArea.max[k]!
-      if (from < areaMin - EPS || to > areaMax + EPS)
-        out.push({
-          code: 'plan.machine',
-          severity: 'warning',
-          field: 'machine',
-          rule: 'workArea',
-          message: `the program leaves the ${axis.toUpperCase()} work area at this work zero`,
-          params: { axis, min: from, max: to, travel, areaMin, areaMax },
-        })
-    }
-  })
-  return out
 }

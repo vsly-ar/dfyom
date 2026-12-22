@@ -129,7 +129,9 @@ test('variables: add, rename and set one in Design; a pocket depth follows it @d
   await depth.evaluate((el) =>
     (el as unknown as { scrollIntoView(o: object): void }).scrollIntoView({ block: 'start' }),
   )
-  await depth.fill('wa')
+  // typed letter by letter: a text that comes in at once is a paste, with no names (DF1192)
+  await depth.fill('')
+  await depth.pressSequentially('wa')
   const option = page.getByRole('option', { name: /wall/ })
   await expect(option).toBeVisible()
   await shots(page, 'autocomplete')

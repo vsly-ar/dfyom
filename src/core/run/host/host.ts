@@ -36,7 +36,7 @@ import {
   type SenderStatus,
   type ToolChangeInfo,
 } from '../grbl/sender'
-import { envelopeOf, travelRange, type Envelope } from '../grbl/envelope'
+import { envelopeOf, travelFrame, travelRange, type Envelope } from '../grbl/envelope'
 import {
   checkSettingChanges,
   HOME_AGAIN,
@@ -122,6 +122,14 @@ import {
   type SetterReference,
 } from '../tool-setter'
 import { runProbeRoutine } from '../probe-routines'
+import {
+  hasToolWait,
+  refuseMisses,
+  surveyTravel,
+  zeroMisses,
+  type TravelStretch,
+  type ZeroMiss,
+} from '../program-travel'
 import { runTargetProbe } from '../homing-repeatability'
 import { probeSurfacePoint, VIRTUAL_TILT } from '../surface-probe'
 import { floorFunction, virtualBed, type FloorSetting } from '../bed-map'
@@ -228,6 +236,8 @@ interface Job {
   /** DF234 LZ4: the program as started and its laser stretches (the steps before Start laser). */
   readonly lines: readonly string[]
   readonly stretches: readonly LaserStretch[]
+  /** DF1216: where the program goes between its tool changes; empty when it waits at none. */
+  readonly travel: readonly TravelStretch[]
   /** The step running, and how far the focus was moved (mm). */
   laserStep?: LaserStep | undefined
   /** DF234 LZ5: the calibration test this run is, where it started, the last test fire's place. */
@@ -694,6 +704,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     const job = conn.job
     const wait = conn.sender.wait
     const holdBy = conn.sender.holdBy
+    const misses = missesAtWait(conn)
     return {
       state: s?.state ?? 'Unknown',
       ...(holdBy === undefined ? {} : { holdBy }),
@@ -765,10 +776,26 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
               ...(job.phase === 'programPause' && wait !== undefined && 'pause' in wait
                 ? { pause: wait.pause }
                 : {}),
+              ...(misses.length === 0 ? {} : { zeroMisses: misses }),
               elapsedSeconds: (conn.clock.now() - job.startedAt) / 1000,
             },
           }),
     }
+  }
+
+  /**
+   * DF1216: what the program does not reach from the tool change it waits at, at the live zero
+   * (docs/modes/run.md#the-travel-after-a-tool-change-df1216).
+   */
+  function missesAtWait(c: Connection): ZeroMiss[] {
+    const mpos = c.sender.status?.mpos
+    if (c.job?.phase !== 'toolChange' || c.envelope === undefined || mpos === undefined) return []
+    return zeroMisses(c.job.travel, c.sender.line ?? 0, {
+      ...travelFrame(c.envelope),
+      workZero: c.workZero,
+      mpos,
+      workArea: areaOf(c),
+    })
   }
 
   /** DF234 LZ3: the head change the run waits at, for the dialog. */
@@ -3087,6 +3114,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
       laser,
       lines: program.lines,
       stretches: heads.unwrap(),
+      travel: hasToolWait(program.lines) ? surveyTravel(program.lines) : [],
       laserTest,
     }
     c.job = job
@@ -3803,6 +3831,19 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
           return continueHead(c, c.job, expect?.powerOff === true, expect?.start === true, recorded)
         // decide on a report taken now: a jog or G10 just acknowledged may still be moving
         await c.sender.freshStatus()
+        // DF1216: Z was set again here: the program up to the next tool change must fit the travel at
+        // the zero the controller has now (any other state than Idle refuses below)
+        if (wait !== undefined && 'toolChange' in wait && machineState(c) === 'Idle') {
+          const wz = await readWorkZero(c)
+          if (wz.isErr()) return Err(wz.unwrapErr())
+          const misses = missesAtWait(c)
+          if (misses.length > 0)
+            return refuseMisses(misses, 'machineHost.continue', {
+              ...wait,
+              line,
+              workZero: [...c.workZero],
+            })
+        }
         // DF683: the machine's cycle start may have passed that wait meanwhile, up to the next one
         const now = c.sender.wait
         if (JSON.stringify(now) !== JSON.stringify(wait) || (c.sender.line ?? 0) !== line)

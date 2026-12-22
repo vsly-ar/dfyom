@@ -10,7 +10,7 @@ import type { PlannerSettings } from '../toolpath/motion-time'
 import { toolpathStats } from '../toolpath/stats'
 import { Heightmap, samples, steps } from '../toolpath/testing/oracles'
 import { roleViolations } from '../toolpath/testing/rules'
-import { fileSoftLimits } from './gcode-file'
+import { fileSoftLimits } from './program-travel'
 import {
   calibrationExport,
   calibrationToolpaths,

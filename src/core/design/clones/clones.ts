@@ -20,6 +20,7 @@ import { z } from 'zod'
 import { type Issue, type IssuePath, issueSummary } from '../../../shared/errors/app-error'
 import { parseWith } from '../../../shared/parse'
 import { collect, Err, fail, Ok, type AppResult } from '../../../shared/result'
+import type { Direction } from '../../geometry/face'
 import type { DfmWarning } from '../../geometry/model'
 import type { Stock } from '../../library/stock'
 import type { UnitSystem } from '../../project/document'
@@ -54,6 +55,7 @@ import type { Region2dPort } from '../../geometry/2d/port'
 import { Some } from '../../../shared/result'
 import { isInlinePath, type LinePath, type Part, type Shape } from '../operation'
 import { isOpenShape } from '../surfaces'
+import { partBoxStock, partFaceShift } from '../workpiece'
 import {
   flipFootprint,
   flipKey,
@@ -1133,12 +1135,39 @@ const faceSize = (stock: Stock, src: readonly Operation[], ops: readonly Operati
   faceSizeOf(stock, sourceFace(src) ?? 'stock.top', ops)
 
 /**
+ * The path's instances with their offsets for footprints in stock coordinates: a mirrored axis
+ * turns about the stock's corner there, not the part's, so its offset grows by twice the frame's
+ * shift (PF1, `partFaceShift`).
+ */
+function instancesOnStock(
+  path: ClonePath,
+  framed: SpanGeometry['framed'],
+  direction: Direction,
+  stock: Stock,
+): ClonePath['instances'] {
+  if (framed?.frame === undefined) return path.instances
+  const [su, sv] = partFaceShift({ part: framed, stock }, direction)
+  return path.instances.map((i) =>
+    i.flip === undefined
+      ? i
+      : {
+          ...i,
+          offset: {
+            u: i.offset.u + (i.flip.u ? 2 * su : 0),
+            v: i.offset.v + (i.flip.v ? 2 * sv : 0),
+          },
+        },
+  )
+}
+
+/**
  * The feature's own DFM warnings (features.md § Checks and DFM): `dfm.cloneOutsideStock`
  * (instance footprints further past a stock face edge than the source's, B3),
  * `dfm.cloneDuplicate` (positions on an earlier instance), `dfm.cloneOverlap` (info: instance
  * footprints overlap, footprint.ts), `dfm.clonesHeavy` (info: many owned operations slow the part
  * update, S6). Their `operation` is the feature id. `geometry` holds the source operations'
- * geometry input (placed shapes).
+ * geometry input (placed shapes), in stock coordinates as `ops`; the path is walked in the part
+ * (`geometry.framed`), where the rows' positions and the mirror lines are (DF1206).
  */
 export function clonesWarnings(
   feature: Clones,
@@ -1150,7 +1179,11 @@ export function clonesWarnings(
 ): DfmWarning[] {
   const src = sourceOperations(feature.source, ops)
   if (src.length === 0) return []
-  const path = featurePath(feature, ops, shapes, { stock, port: geometry.region2d })
+  const { framed } = geometry
+  const path = featurePath(feature, framed?.operations ?? ops, shapes, {
+    stock: partBoxStock(stock, framed?.frame),
+    port: geometry.region2d,
+  })
   const out: DfmWarning[] = []
   const w = (
     code: DfmWarning['code'],
@@ -1187,7 +1220,12 @@ export function clonesWarnings(
     ]
   }
   const own = overhang({ u: 0, v: 0 })
-  const outside = path.instances
+  const first = geometry.operations.find((g) => ids.has(g.id))
+  const onStock =
+    first?.plane === undefined
+      ? instancesOnStock(path, framed, first?.direction ?? '+z', stock)
+      : path.instances // a user plane keeps its positions on the stock
+  const outside = onStock
     .filter(
       (i) => i.number > 1 && overhang(i.offset, i.flip).some((x, k) => x > own[k]! + SAME_SPOT),
     )
@@ -1207,7 +1245,7 @@ export function clonesWarnings(
       { count: path.duplicates.length, numbers: path.duplicates },
     )
   const overlapping = new Set<number>()
-  const list = path.instances
+  const list = onStock
   // instances are (flipped) translations: the answer depends on the offset between them and
   // their two flips only
   const seen = new Map<string, boolean>()

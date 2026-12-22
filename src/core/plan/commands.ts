@@ -112,7 +112,7 @@ import {
   tidyFeeds,
   TYPE_RANK,
 } from './passes/persisted'
-import { sameCutOf, shareWhereSafe } from './passes/share'
+import { sameCutOf, separatePasses, sharedApart, shareWhereSafe } from './passes/share'
 import { feedModeIssues, feedsLevels, type LockState, type ResolvedFeed } from './feeds'
 import { FEEDS_LEVELS } from '../library/machine.dto'
 import { planRecesses, planRework, planThroughDepth } from './through'
@@ -233,6 +233,7 @@ import { checkAllowed, nextStatus } from './status'
 import { splitDismissed } from './finding-key'
 import { cutIds, cutLocked, cutTest, firstCut } from './cut'
 import { defaultOrder, operationDependencies } from './order'
+import { slopeNeighbours } from './slope-neighbours'
 import {
   defaultOrderLeft,
   heldPasses,
@@ -1057,13 +1058,14 @@ const samePlace = (was: PassDTO, now: PassDTO | undefined): boolean =>
  * then follow the order of their first passes and the order rules hold (`plan.order`, as
  * `plan.operation.move`). 'byTool' is the default order (fewest tool changes, DF984: a pass with
  * its own tool may stand apart from its operation); 'byOperation' puts each operation's passes
- * together in the operations' order.
+ * together in the operations' order, separating the shared passes that keep them apart (DF1207).
+ * `separate`: these shared passes split into one per operation (`separatePasses`).
  */
 function applyPassOrder(
   draft: Draft<ProjectDoc>,
   planId: string,
   setupId: string,
-  order: readonly string[] | 'byTool' | 'byOperation' | 'share',
+  order: readonly string[] | 'byTool' | 'byOperation' | 'share' | { readonly separate: string[] },
   ctx: CommandContext,
   where: string,
 ): AppResult<void> {
@@ -1079,9 +1081,22 @@ function applyPassOrder(
   const held = heldPasses(setup, isCut)
   let operations: PlanOperationDTO[]
   let passes: PassDTO[]
-  if (order === 'byOperation') {
+  if (typeof order === 'object' && 'separate' in order) {
+    const no = order.separate.findIndex((id) => !setup.passes.some((p) => p.id === id))
+    if (no >= 0)
+      return fail('input.malformed', `${order.separate[no]} is not a pass of this setup`, {
+        issues: [{ path: ['separate', no], rule: 'unknownPass', message: 'no such pass' }],
+        where,
+      })
     operations = setup.operations
-    passes = byOperationOrder(setup)
+    passes = separatePasses(setup.passes, order.separate)
+  } else if (order === 'byOperation') {
+    operations = setup.operations
+    // DF1207: a shared pass that keeps an operation's passes apart would leave them apart
+    passes = byOperationOrder({
+      ...setup,
+      passes: separatePasses(setup.passes, sharedApart(setup.passes)),
+    })
   } else if (order === 'share') {
     // PW8: "Share where safe": each pass joins the first earlier pass it may share
     operations = setup.operations
@@ -1089,6 +1104,7 @@ function applyPassOrder(
     passes = shareWhereSafe(setup.passes, {
       sameCut,
       deps: operationDependencies(setup.operations, plan.part),
+      beside: slopeNeighbours(plan.dto, setup.operations, plan.part),
     })
   } else if (order === 'byTool') {
     // DF984: the tools of the passes with their own count, and the tool the setup before ends with
@@ -1190,7 +1206,8 @@ function applyPassOrder(
       return cutLocked(plan.dto, cut, where)
   }
   const sameOps = operations.every((o, i) => o.id === setup.operations[i]!.id)
-  const samePasses = passes.every((p, i) => p.id === setup.passes[i]?.id)
+  const samePasses =
+    passes.length === setup.passes.length && passes.every((p, i) => p.id === setup.passes[i]?.id)
   if (sameOps && samePasses) return Ok(undefined)
   const setups = plan.setups.map((x, i) =>
     i === si ? { ...x, operations, passes: plainCopy(passes) } : x,
@@ -1342,26 +1359,26 @@ const setupUpdate = defineCommand({
   kind: 'document',
   name: 'plan.setup.update',
   summary:
-    'Rename/rotate a setup; set its work zero, stock placement, safe heights, links, clamp height.',
+    'Rename/rotate setup; its work zero, stock placement, safe heights, links, clamp height.',
   title: () => 'Update setup',
   machine: false,
   args: z.object({
     ...SetupArg,
     name: z.string().min(1).max(NAME_MAX).optional(),
-    rotation: z.literal(SETUP_ROTATIONS).optional().describe('Degrees about spindle axis'),
+    rotation: z.literal(SETUP_ROTATIONS).optional().describe('° about spindle axis'),
     clearanceHeight: Src.optional().describe(
       "Up from stock top; > retractHeight; 'auto' follows workholding",
     ),
     retractHeight: Src.optional().describe("Up from operation's on surface; > 0"),
     retraction: z.enum(RETRACTIONS).optional().describe('full: links at clearance'),
     clampHeight: Src.nullable().optional().describe('Above stock top; null = unknown'),
-    moduleOff: z.boolean().optional().describe('Laser module taken off while milling'),
+    moduleOff: z.boolean().optional().describe('Laser module off while milling'),
     zeroTool: Src.nullable()
       .optional()
       .describe('Laser-only: Z0 tool (copy/library id); null = laser leg'),
     zeroStickout: Src.nullable().optional().describe('null = recommended'),
     zero: SetupZeroArgSchema.optional().describe(
-      '[x, y] from up face front-left corner, a point, or a part corner; null = corner',
+      '[x, y] from up face front-left corner, a point or part corner; null = corner',
     ),
     tiling: TilingArgSchema.nullable()
       .optional()
@@ -1369,22 +1386,19 @@ const setupUpdate = defineCommand({
     placement: PlacementArgSchema.optional().describe(
       'Stock corner from travel left/front ends; null = anywhere',
     ),
-    fixture: z
-      .enum(TILT_FIXTURES)
-      .optional()
-      .describe('Tilted setup only: what holds angle (default wedge)'),
+    fixture: z.enum(TILT_FIXTURES).optional().describe('Tilted: what holds angle (default wedge)'),
     fixtureHeight: Src.nullable()
       .optional()
       .describe('Tilted: fixture under stock; null = unknown'),
     passOrder: z
       .union([
-        z.array(z.string().min(1).max(200)).min(1),
+        // (no pass left out: `applyPassOrder`)
+        z.array(z.string().min(1).max(200)),
         z.enum(['byTool', 'byOperation', 'share']),
       ])
       .optional()
-      .describe(
-        "Every pass id of setup in new order, or 'byTool' / 'byOperation'; 'share' joins passes where safe",
-      ),
+      .describe("All its pass ids in new order; 'share' joins where safe"),
+    separate: z.array(z.string()).optional().describe('Shared passes to split'),
   }),
   result: z.object({ setupIds: z.array(PlanRecordIdSchema).optional() }),
   run(draft, args, ctx) {
@@ -1397,6 +1411,11 @@ const setupUpdate = defineCommand({
     if (args.passOrder !== undefined) {
       const ordered = applyPassOrder(draft, args.planId, args.setupId, args.passOrder, ctx, where)
       if (ordered.isErr()) return ordered
+    }
+    if (args.separate !== undefined) {
+      const order = { separate: args.separate }
+      const apart = applyPassOrder(draft, args.planId, args.setupId, order, ctx, where)
+      if (apart.isErr()) return apart
     }
     const ctxL = fieldContext('length', draft.unitSystem)
     // WH-C: 'auto' restores the default, raised to the workholding's top + margin
@@ -1899,6 +1918,9 @@ const operationUpdate = defineCommand({
       },
       where,
       passSetup === undefined ? undefined : operationDependencies(passSetup.operations, plan.part),
+      passSetup === undefined || !argPasses.some((a) => a.join !== undefined)
+        ? undefined
+        : slopeNeighbours(plan.dto, passSetup.operations, plan.part),
     )
     if (edits.isErr()) return edits
     const { passes: work, feeds: feedEdits } = edits.unwrap()

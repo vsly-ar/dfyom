@@ -106,7 +106,7 @@ describe('a setup that mills nothing, a Z0 tool named instead: its program (DF83
       // the laser counts from that tip: 45 below the nose − 30
       expect(e.lines).toContain('(Focus height: stickout 30 mm exact, Flat 6)')
       expect(e.lines).toContain('Z15')
-      // Run's Expected tool and pre-flight read the zeroing tool, and its key
+      // Run's current tool and pre-flight read the zeroing tool, and its key
       const [first] = programToolChanges(e)
       expect(first).toMatchObject({
         n: 1,

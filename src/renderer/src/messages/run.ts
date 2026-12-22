@@ -552,6 +552,10 @@ export const runMessages = {
     stepCaption: 'Step',
     stepPresets: 'Jog step presets',
     stepPreset: (value: string, unit: string) => `${value} ${unit}`,
+    /** DF1203: steps of the current tool's diameter ("1/2 D, 3 mm"). */
+    stepTool: { half: '1/2 D', full: '1 D' },
+    stepToolValue: (name: string, value: string, unit: string) => `${name}, ${value} ${unit}`,
+    stepToolUnknown: (name: string) => `${name}: no tool known`,
     customStep: 'Custom jog step',
     customPlaceholder: 'Custom',
     customInvalid: (max: string, unit: string) => `Above 0, at most ${max} ${unit}`,
@@ -1831,7 +1835,7 @@ export const runMessages = {
     rpm: (rpm: string) => `${rpm} rpm`,
     start: 'Start spindle',
     stop: 'Stop spindle',
-    /** DF215: the Spindle tab's presets and the expected tool's planned speed. */
+    /** DF215: the Spindle tab's presets and the current tool's planned speed. */
     presets: 'Speed presets',
     preset: (rpm: string) => `${rpm} rpm`,
     tool: 'Tool',
@@ -2314,6 +2318,8 @@ export const runMessages = {
     /** DF214: a step ending above the machine top (−pull-off while homed). */
     aboveTop: (target: string, top: string, unit: string) =>
       `Z would rise above the machine top: the target is at machine ${target}, the top is ${top} ${unit}.`,
+    /** DF1199: at a tool or setup change with Z not set yet; the work Z is the last one's. */
+    zUnset: 'Z is not set for this tool yet: set Z zero first, or type a machine Z.',
     /** DF214: the safe height is above the machine top; the path runs at the top. */
     topShort: (above: string, clearance: string, unit: string, guarded: boolean) =>
       `The top is only ${above} ${unit} above the stock top (the clearance is ${clearance} ${unit}): ${guarded ? 'the path at the top is checked against the clamps.' : 'the path at the top is not checked against the clamps: the workholding guard is not on.'}`,
@@ -2383,8 +2389,10 @@ export const runMessages = {
     /** DF228 RL4: the end notes' (i). */
     stoppedHint: 'The machine kept its position: resume from where it stopped, or start again.',
     waitingToolChange: (n: number, name: string) => `Waiting for tool change ${n}: ${name}`,
-    /** DF216: the tool expected in the spindle (the guard's, Q189), its name in bold. */
-    expectedTool: (name: string, n: number) => `Expected tool ${name} (T${n})`,
+    /** DF216, DF1202: the tool in the spindle (the guard's, Q189), its name in bold. */
+    currentTool: (name: string, n: number) => `Current tool ${name} (T${n})`,
+    /** DF785: with the tool out for the laser: the laser, as the operations list names it. */
+    currentLaser: (laser: string) => `Current tool ${laser}`,
     waitingPause: (message: string) => `Paused: ${message}`,
     openWait: 'Show instructions',
     waitingSetupChange: (n: number, name: string) => `Next: setup ${n}, ${name}`,
@@ -2994,6 +3002,23 @@ export const runMessages = {
     ],
     /** DF204: Continue before Z was set for this tool (inline, in the last card). */
     zUnset: 'Z not set for this tool · set Z zero or probe Z',
+    /** DF1216: the program does not fit the travel at the zero set for this tool. */
+    travel: {
+      title: 'Program outside the travel',
+      titleArea: 'Program outside the work area',
+      about: 'About the program and the travel with this tool',
+      help: 'The deepest and highest points up to the next tool change, at the zero set now, against the machine’s travel. A tool that sticks out too little puts Z zero too low: the machine would run onto its limit switch while cutting. Change the stickout, touch off again, and Continue comes back. A longer tool or a thicker spoilboard helps too.',
+      helpArea:
+        'The deepest and highest points up to the next tool change, at the zero set now, against the marked work area. A tool that sticks out too little puts Z zero too low. Change the stickout and touch off again, and Continue comes back.',
+      deep: (z: string, by: string, unit: string) =>
+        `Goes down to Z ${z} ${unit}, ${by} ${unit} too deep · pull the tool out at least ${by} ${unit}, touch off again`,
+      high: (z: string, by: string, unit: string) =>
+        `Goes up to Z ${z} ${unit}, ${by} ${unit} too high · push the tool in at least ${by} ${unit}, touch off again`,
+      side: (axis: string, by: string, unit: string, end: string, way: string) =>
+        `${axis}: ${by} ${unit} past the ${end} end · move zero ${by} ${unit} ${way}`,
+      tooLong: (axis: string, by: string, unit: string) =>
+        `${axis}: ${by} ${unit} longer than the room · no zero fits, stop and change the plan`,
+    },
     setZ: 'Set Z zero here',
     continue: 'Continue',
     /** DF206: the left column's regions. */
