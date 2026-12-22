@@ -508,6 +508,223 @@ export function trimRegion(tp: Toolpath, reach: number, every = false): TrimBox 
   return { lo: [lo[0], lo[1], lo[2] - AIR_MARGIN_OTHER.z - 1], hi: [hi[0], hi[1], Infinity] }
 }
 
+/** One reading of `trimAir` for `mayHoldAir`: the earlier cuts it knows and its margin. */
+export interface EarlierReading {
+  readonly cuts: readonly EarlierCut[]
+  readonly margin: AirMargin
+}
+
+/** An earlier toolpath for `mayHoldAir`: its largest radius and its WCS in the stock frame. */
+export interface EarlierCut {
+  readonly toolpath: Toolpath
+  readonly radius: number
+  readonly frame: SetupFrame
+}
+
+/**
+ * `mayHoldAir`'s grid (mm), its longest step along an earlier move, and its slack across a tool's
+ * axis (the truth's cell, an arc's sagitta) and along it (the truth's height steps).
+ */
+const REACH_CELL = 1
+const REACH_STEP = 4
+const REACH_SLACK = 0.6
+const REACH_SLACK_Z = 0.1
+
+/**
+ * Whether `trimAir` can find a span at all (the second early-out, before any truth is swept): per
+ * grid cell how far down from the stock's top the earlier cuts can have opened it, each cut taken as
+ * the box of the tool's body. A piece can be air only when, under its middle and round it at the
+ * tool's radius + margin, that reaches below the tip's margin. As in `trimAir`, any of `readings`
+ * proves a piece, so a run may join pieces of several. Every bound errs towards air, so `false` is
+ * certain: the trim would return the toolpath as it is.
+ */
+export function mayHoldAir(
+  tp: Toolpath,
+  toolRadius: number,
+  readings: readonly EarlierReading[],
+  to: SetupFrame,
+  stock: StockBox,
+  region: TrimBox,
+  opts: {
+    readonly keepDescents: boolean
+    /** Any single point of the path, not a span: whether the readings can prove a chord either. */
+    readonly point?: boolean
+  },
+): boolean {
+  const size = [stock.length, stock.width, stock.thickness]
+  const axes = [to.u, to.v, to.n]
+  // the stock box in `to`
+  const lo = [0, 0, 0]
+  const hi = [0, 0, 0]
+  axes.forEach((e, a) => {
+    const o = to.origin[0] * e[0] + to.origin[1] * e[1] + to.origin[2] * e[2]
+    lo[a] = -o
+    hi[a] = -o
+    size.forEach((s, k) => {
+      lo[a]! += Math.min(0, s * e[k]!)
+      hi[a]! += Math.max(0, s * e[k]!)
+    })
+  })
+  // a tilted frame's rays leave the stock at different heights: every cut there counts as from above,
+  // and the stock's own slanted top can leave air
+  const straight = Math.abs(Math.abs(to.n[2]) - 1) < 1e-9
+  const top = hi[2]!
+  const ou = Math.max(lo[0]!, region.lo[0])
+  const ov = Math.max(lo[1]!, region.lo[1])
+  const nu = Math.ceil((Math.min(hi[0]!, region.hi[0]) - ou) / REACH_CELL)
+  const nv = Math.ceil((Math.min(hi[1]!, region.hi[1]) - ov) / REACH_CELL)
+  if (!(nu > 0 && nv > 0)) return false
+  // the stock's own top per cell, at or below the truth's: over a convex box a ray's exit is concave
+  // across the cell, so its least is at a corner; a corner off the box says nothing (open)
+  const own = new Float64Array(nu * nv).fill(top)
+  if (!straight) {
+    const exit = (x: number, y: number): number => {
+      let from = Number.NEGATIVE_INFINITY
+      let till = Number.POSITIVE_INFINITY
+      for (let k = 0; k < 3; k++) {
+        const at = to.origin[k]! + x * to.u[k]! + y * to.v[k]!
+        const n = to.n[k]!
+        if (Math.abs(n) < 1e-9) {
+          if (at < 0 || at > size[k]!) return Number.NEGATIVE_INFINITY
+          continue
+        }
+        from = Math.max(from, Math.min(-at / n, (size[k]! - at) / n))
+        till = Math.min(till, Math.max(-at / n, (size[k]! - at) / n))
+      }
+      return from <= till ? till : Number.NEGATIVE_INFINITY
+    }
+    for (let j = 0; j < nv; j++)
+      for (let i = 0; i < nu; i++) {
+        const [x, y] = [ou + i * REACH_CELL, ov + j * REACH_CELL]
+        own[j * nu + i] =
+          Math.min(
+            exit(x, y),
+            exit(x + REACH_CELL, y),
+            exit(x, y + REACH_CELL),
+            exit(x + REACH_CELL, y + REACH_CELL),
+          ) - REACH_SLACK_Z
+      }
+  }
+  const airs = readings.map(({ cuts, margin }) => {
+    // per cell: how far down cuts from above reach, how far up those from below, and the others' hull
+    const down = own.slice()
+    const up = new Float64Array(nu * nv).fill(lo[2]!)
+    const low = new Float64Array(nu * nv).fill(Number.POSITIVE_INFINITY)
+    const high = new Float64Array(nu * nv).fill(Number.NEGATIVE_INFINITY)
+    const L = Math.hypot(stock.length, stock.width, stock.thickness)
+    for (const { toolpath, radius, frame: f } of cuts) {
+      const point = (p: Vec3): number[] => {
+        const d = [0, 1, 2].map(
+          (a) => f.origin[a]! + p[0] * f.u[a]! + p[1] * f.v[a]! + p[2] * f.n[a]! - to.origin[a]!,
+        )
+        return axes.map((e) => d[0]! * e[0] + d[1]! * e[1] + d[2]! * e[2])
+      }
+      // the body reaches out of the stock along its axis
+      const out = axes.map((e) => L * (f.n[0] * e[0] + f.n[1] * e[1] + f.n[2] * e[2]))
+      // across the axis by the radius, along it by the height steps only
+      const grow = out.map(
+        (o) => (radius + REACH_SLACK) * Math.sqrt(Math.max(0, 1 - (o / L) ** 2)) + REACH_SLACK_Z,
+      )
+      const mark = (p: readonly number[], q: readonly number[]) => {
+        const from = (a: number) => Math.min(p[a]!, q[a]!) + Math.min(0, out[a]!) - grow[a]!
+        const till = (a: number) => Math.max(p[a]!, q[a]!) + Math.max(0, out[a]!) + grow[a]!
+        const z0 = from(2)
+        const z1 = till(2)
+        if (z1 < region.lo[2]) return
+        const i1 = Math.min(nu - 1, Math.floor((till(0) - ou) / REACH_CELL))
+        const j1 = Math.min(nv - 1, Math.floor((till(1) - ov) / REACH_CELL))
+        for (let j = Math.max(0, Math.floor((from(1) - ov) / REACH_CELL)); j <= j1; j++)
+          for (let i = Math.max(0, Math.floor((from(0) - ou) / REACH_CELL)); i <= i1; i++) {
+            const k = j * nu + i
+            if (!straight || z1 >= top) down[k] = Math.min(down[k]!, z0)
+            else if (z0 <= lo[2]!) up[k] = Math.max(up[k]!, z1)
+            else {
+              low[k] = Math.min(low[k]!, z0)
+              high[k] = Math.max(high[k]!, z1)
+            }
+          }
+      }
+      let pos: Vec3 | undefined
+      for (const p of toolpath.passes)
+        for (const m of p.moves) {
+          if (m.kind === 'drill') {
+            mark(point([m.at[0], m.at[1], m.bottom]), point([m.at[0], m.at[1], m.top]))
+          } else if (pos !== undefined && m.kind !== 'rapid') {
+            // an arc in steps of at most 0.2 rad and 4 mm: its sagitta (≤ 0.005 r and ≤ 2 / r mm)
+            // stays within the slack
+            const turn = m.kind === 'arc' ? Math.abs(arcSweep(pos, m)) / 0.2 : 1
+            const n = Math.max(1, Math.ceil(Math.max(feedLength(pos, m) / REACH_STEP, turn)))
+            let a = point(pos)
+            for (let k = 1; k <= n; k++) {
+              const b = point(k === n ? m.to : pointAt(pos, m, k / n))
+              mark(a, b)
+              a = b
+            }
+          }
+          pos = moveEnd(m)
+        }
+    }
+    const open = (x: number, y: number, z: number, inside: boolean): boolean => {
+      const out = x < lo[0]! || y < lo[1]! || x > hi[0]! || y > hi[1]!
+      if (out) return !inside
+      const i = Math.min(nu - 1, Math.max(0, Math.floor((x - ou) / REACH_CELL)))
+      const j = Math.min(nv - 1, Math.max(0, Math.floor((y - ov) / REACH_CELL)))
+      // the column open from the stock's top down
+      const k = j * nu + i
+      let open = down[k]!
+      if (high[k]! >= open) open = Math.min(open, low[k]!)
+      if (up[k]! >= open) open = Number.NEGATIVE_INFINITY
+      return open <= z - margin.z
+    }
+    const reach = toolRadius + margin.xy
+    const round = Array.from({ length: 16 }, (_, k) => [
+      reach * Math.cos((k * Math.PI) / 8),
+      reach * Math.sin((k * Math.PI) / 8),
+    ])
+    return ([x, y, z]: Vec3): boolean =>
+      open(x, y, z, true) && round.every(([dx, dy]) => open(x + dx!, y + dy!, z, false))
+  })
+  const air = (p: Vec3): boolean => airs.some((a) => a(p))
+  const least = Math.max(TRIM_MIN, toolRadius) - 1e-6
+  let pos: Vec3 | undefined
+  for (const p of tp.passes) {
+    let run = 0
+    for (const m of p.moves) {
+      const from = pos
+      pos = moveEnd(m)
+      if (!trimmablePass(p)) continue
+      const len =
+        from === undefined || m.kind === 'drill' || m.kind === 'rapid' ? 0 : feedLength(from, m)
+      if (
+        from === undefined ||
+        (m.kind !== 'line' && m.kind !== 'arc') ||
+        !TRIMMABLE.has(m.role) ||
+        !(len > 1e-9) ||
+        (opts.keepDescents && descends(from, m))
+      ) {
+        run = 0
+        continue
+      }
+      // `split`'s pieces
+      const n = Math.max(1, Math.ceil(len / TRIM_STEP - 1e-9))
+      if (opts.point === true) {
+        for (let k = 0; k <= n; k++) if (air(pointAt(from, m, k / n))) return true
+        continue
+      }
+      for (let k = 0; k < n; k++) {
+        const [x, y] = pointAt(from, m, (k + 0.5) / n)
+        // (a piece is read at its lower end)
+        const z = Math.min(pointAt(from, m, k / n)[2], pointAt(from, m, (k + 1) / n)[2])
+        if (air([x, y, z])) {
+          run += len / n
+          if (run >= least) return true
+        } else run = 0
+      }
+    }
+  }
+  return false
+}
+
 /**
  * Whether an earlier toolpath (moves in its WCS `from`; both frames in the stock frame) can have
  * removed material inside `region` (in the WCS `to`): per fed move the box of the tool's body (the

@@ -6,14 +6,21 @@ import { expectOk } from '../../shared/testing/result'
 import { simulateStock } from './simulate-stock'
 import type { Move, Pass, Toolpath, Vec3 } from '../toolpath/model'
 import { toolpathStats } from '../toolpath/stats'
+import { resolveSetupFrame } from '../toolpath/setup-frame'
+import type { SetupFrame } from './query'
+import { endMill } from '../toolpath/testing/fixtures'
+import { random as rng } from '../toolpath/testing/region-fixtures'
 import { segmentDistance } from '../plan/workholding/obstacles'
 import {
+  AIR_MARGIN,
   AIR_MARGIN_OTHER,
   AIR_MARGIN_XY,
+  mayHoldAir,
   removalTouches,
   trimAir,
   trimRegion,
   undersideFrame,
+  type AirMargin,
   type AirTrimOptions,
 } from './air-trim'
 import { faceSetupFrame, type HeightField } from './query'
@@ -272,6 +279,152 @@ function crossesClamp(tp: Toolpath): boolean {
   }
   return false
 }
+
+describe('the second early-out (mayHoldAir)', () => {
+  // random plans: cuts from above, below and the side before a clearing pass on the top
+  const stock = { length: 60, width: 40, thickness: 20 }
+  const setup = (direction: '+z' | '-z' | '+x', moves: Move[], id: string) => {
+    const passes: Pass[] = [{ kind: 'rough', moves }]
+    const toolpath: Toolpath = {
+      planOperationId: id,
+      tool: 't',
+      spindleSpeed: 18000,
+      passes,
+      stats: toolpathStats(passes, MAX),
+    }
+    const tool = endMill(6)
+    return { direction, rotation: 0 as const, toolpaths: [{ tool, toolpath }] }
+  }
+  const row = (rnd: () => number, w: number, h: number, depth: number): Move[] => {
+    const [x0, y0] = [rnd() * w * 0.5, rnd() * h * 0.5]
+    const [x1, y1] = [x0 + rnd() * w * 0.5, y0 + rnd() * h * 0.5]
+    const moves: Move[] = [
+      { kind: 'rapid', to: [x0, y0, 1], role: 'traverse' },
+      { kind: 'line', to: [x0, y0, -depth], feed: 200, role: 'plunge' },
+    ]
+    for (let y = y0, k = 0; y <= y1; y += 4, k++) {
+      const [a, b] = k % 2 === 0 ? [x0, x1] : [x1, x0]
+      moves.push({ kind: 'line', to: [a, y, -depth], feed: 600, role: 'link' })
+      moves.push({ kind: 'line', to: [b, y, -depth], feed: 600, role: 'cut' })
+    }
+    return moves
+  }
+
+  it('says no only where the sweep finds nothing to trim', () => {
+    const rnd = rng(1179)
+    let no = 0
+    let trimmed = 0
+    for (let n = 0; n < 200; n++) {
+      const sides = Array.from({ length: 1 + Math.floor(rnd() * 3) }, () => {
+        const d = (['+z', '+z', '-z', '+x'] as const)[Math.floor(rnd() * 4)]!
+        const [w, h, t] = d === '+x' ? [40, 20, 60] : [60, 40, 20]
+        return setup(d, row(rnd, w, h, rnd() * t * 0.9), `e${n}`)
+      })
+      const tp = setup('+z', row(rnd, 60, 40, rnd() * 15), 'op').toolpaths[0]!.toolpath
+      // a third on a tilted plane, where the stock's own top slants
+      const a = n % 3 === 0 ? 0.05 + rnd() * 0.6 : 0
+      const flat = resolveSetupFrame({ direction: '+z', rotation: 0 }, stock).wcs
+      const to: SetupFrame =
+        a === 0
+          ? flat
+          : {
+              origin: [0, 0, 20 - rnd() * 8],
+              u: [Math.cos(a), 0, Math.sin(a)],
+              v: [0, 1, 0],
+              n: [-Math.sin(a), 0, Math.cos(a)],
+            }
+      // half with the +z cuts read apart at the smaller margin (DF1179)
+      const near = sides.filter((s) => s.direction === '+z')
+      const both = near.length > 0 && rnd() < 0.5
+      const reading = (of: typeof sides, m: AirMargin) => ({
+        cuts: of.map((s) => ({
+          toolpath: s.toolpaths[0]!.toolpath,
+          radius: 3,
+          frame: resolveSetupFrame(s, stock).wcs,
+        })),
+        margin: m,
+      })
+      const margin = rnd() < 0.5 ? AIR_MARGIN : AIR_MARGIN_OTHER
+      const model = expectOk(simulateStock({ stock, cell: 0.25, setups: sides })).model
+      const field = model.heightField(to, { mode: 'upper' })!
+      const nearModel = both
+        ? expectOk(simulateStock({ stock, cell: 0.25, setups: near })).model
+        : undefined
+      const ownField = nearModel?.heightField(to, { mode: 'upper' })
+      const got = trimAir(
+        tp,
+        opts({ field, stock, margin, ...(ownField === undefined ? {} : { ownField }) }),
+      )
+      const may = mayHoldAir(
+        tp,
+        3,
+        both ? [reading(sides, margin), reading(near, AIR_MARGIN)] : [reading(sides, margin)],
+        to,
+        stock,
+        trimRegion(tp, 3 + AIR_MARGIN_OTHER.xy + 1)!,
+        { keepDescents: false },
+      )
+      if (got.trimmed !== undefined) trimmed++
+      if (!may) {
+        no++
+        expect(got, `plan ${n}`).toBe(tp)
+      }
+    }
+    // both answers are common, so the property is not empty
+    expect(no).toBeGreaterThan(50)
+    expect(trimmed).toBeGreaterThan(10)
+  })
+
+  it('a run may join pieces proven by different readings', () => {
+    // this setup cut x 4–38 to −2.6, an earlier one x 8–46 to −10; the row at −2 with R 12 is air
+    // for less than R by the first (margin 1 / 0.5) and by the second (2.5 / 1), for more in all
+    const floor = (x0: number, x1: number, z: number): Move[] => [
+      { kind: 'rapid', to: [x0 + 3, 0, 1], role: 'traverse' },
+      { kind: 'line', to: [x0 + 3, 0, z], feed: 200, role: 'plunge' },
+      ...Array.from({ length: 41 }, (_, k) => k).flatMap((y, k): Move[] => {
+        const [a, b] = k % 2 === 0 ? [x0 + 3, x1 - 3] : [x1 - 3, x0 + 3]
+        return [
+          { kind: 'line', to: [a, y, z], feed: 600, role: 'link' },
+          { kind: 'line', to: [b, y, z], feed: 600, role: 'cut' },
+        ]
+      }),
+    ]
+    const near = setup('+z', floor(4, 38, -2.6), 'near')
+    const other = setup('+z', floor(8, 46, -10), 'other')
+    const tp = setup(
+      '+z',
+      [
+        { kind: 'rapid', to: [1, 20, 1], role: 'traverse' },
+        { kind: 'line', to: [1, 20, -2], feed: 200, role: 'plunge' },
+        { kind: 'line', to: [55, 20, -2], feed: 600, role: 'cut' },
+      ],
+      'op',
+    ).toolpaths[0]!.toolpath
+    const to = resolveSetupFrame({ direction: '+z', rotation: 0 }, stock).wcs
+    const truth = (setups: (typeof near)[]) =>
+      expectOk(simulateStock({ stock, cell: 0.25, setups })).model.heightField(to, {
+        mode: 'upper',
+      })!
+    const own = truth([near])
+    const all = truth([near, other])
+    const trim = (over: Partial<AirTrimOptions>) =>
+      trimAir(tp, opts({ stock, tool: endMill(24), ...over })).trimmed?.spans
+    expect(trim({ field: own, margin: AIR_MARGIN })).toBeUndefined()
+    expect(trim({ field: all, margin: AIR_MARGIN_OTHER })).toBeUndefined()
+    expect(trim({ field: all, margin: AIR_MARGIN_OTHER, ownField: own })).toBe(1)
+    const reading = (of: (typeof near)[], margin: AirMargin) => ({
+      cuts: of.map((s) => ({ toolpath: s.toolpaths[0]!.toolpath, radius: 3, frame: to })),
+      margin,
+    })
+    const a = reading([near], AIR_MARGIN)
+    const b = reading([near, other], AIR_MARGIN_OTHER)
+    const may = (readings: (typeof a)[]) =>
+      mayHoldAir(tp, 12, readings, to, stock, trimRegion(tp, 12 + AIR_MARGIN_OTHER.xy + 1)!, {
+        keepDescents: false,
+      })
+    expect([may([a]), may([b]), may([a, b])]).toEqual([false, false, true])
+  })
+})
 
 describe('the early-out (trimRegion, removalTouches)', () => {
   const STOCK = { length: 100, width: 60, thickness: 20 }

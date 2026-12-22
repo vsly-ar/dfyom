@@ -869,7 +869,7 @@ export interface ToolpathTrimTaskInput {
   readonly toolpath: Toolpath
   /** The plan's earlier operations (already cut ones too), swept as the truth before it. */
   readonly simulate: SimulateInput
-  /** DF1179: those of this setup alone, when `simulate` or `stamps` hold others. */
+  /** DF1179: those of this setup alone (`simulate` then starts with them), when `simulate` or `stamps` hold others. */
   readonly own?: SimulateInput
   readonly stamps: readonly ZStamp[]
   /** The toolpath's frame (its setup's WCS) in the stock frame. */
@@ -969,12 +969,13 @@ export const toolpathTrimTask: WorkerTask<ToolpathTrimTaskInput, Toolpath> = {
           ? model.heightField(undersideFrame(input.frame), { mode: 'upper' })
           : undefined,
       }))
+    // first: `simulate` starts with the same cuts and resumes from their snapshot
+    const own = input.own === undefined ? undefined : read(input.own, [])
+    if (own?.isErr() === true) return Err(own.unwrapErr())
     const all = read(input.simulate, input.stamps)
     if (all.isErr()) return Err(all.unwrapErr())
     const { stock, field, under } = all.unwrap()
     if (field === undefined || (input.loose && under === undefined)) return Ok(input.toolpath)
-    const own = input.own === undefined ? undefined : read(input.own, [])
-    if (own?.isErr() === true) return Err(own.unwrapErr())
     const ownField = own?.unwrap().field
     return Ok(
       trimAir(input.toolpath, {

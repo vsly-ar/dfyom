@@ -28,10 +28,14 @@ import { airTrimFlag } from '../plan/flags'
 import { operationEnvelope } from '../plan/holder-stock'
 import type { StockSize } from '../geometry/face'
 import {
+  AIR_MARGIN,
   AIR_MARGIN_OTHER,
+  mayHoldAir,
   removalTouches,
   trimmablePass,
   trimRegion,
+  type AirMargin,
+  type EarlierReading,
   type TrimBox,
 } from '../stock/air-trim'
 import { engagementFeedTool } from './engagement-feed'
@@ -405,16 +409,41 @@ async function airTrimmed(
   // DF1179: another setup's cuts, or an earlier run's, are air only at a larger margin
   const here = earlier.filter((e) => e.input.setup.id === input.setup.id)
   const others = stamps.length > 0 || here.length < earlier.length
+  // the second early-out: the sweep below is the cost, and most operations cross no earlier cut
+  const reading = (entries: readonly UpstreamEntry[], margin: AirMargin) => ({
+    cuts: entries.map((e) => ({
+      toolpath: e.toolpath,
+      radius: toolpathTool(e.input.tool, e.input.toolSnapshotId).diameter / 2,
+      frame: wcsOf(e.input, stock),
+    })),
+    margin,
+  })
+  const may = (readings: readonly EarlierReading[], point = false) =>
+    mayHoldAir(toolpath, tool.diameter / 2, readings, frame, stock, region, {
+      keepDescents: input.kind === 'profile',
+      point,
+    })
+  const near = reading(here, AIR_MARGIN)
+  if (stamps.length === 0 && !may(others ? [near, reading(earlier, AIR_MARGIN_OTHER)] : [near]))
+    return Ok(toolpath)
   // DF1179: a through profile's part may be loose once it is cut through
   const loose = input.kind === 'profile' && input.operations.some(freesPieces)
+  // this setup's cuts are swept apart only where they can prove anything; the whole then goes on
+  // from them (what is left does not depend on the order), so they are swept once
+  const apart =
+    others && here.length > 0 && (stamps.length > 0 || may([near], true))
+      ? setupsOf(here)
+      : undefined
+  const swept =
+    apart === undefined
+      ? setupsOf(earlier)
+      : [...apart, ...setupsOf(earlier.filter((e) => !here.includes(e)))]
   const got = await workers.run(
     toolpathTrimTask,
     {
       toolpath,
-      simulate: { stock, cell: seedCell(stock), setups: setupsOf(earlier) },
-      ...(others && here.length > 0
-        ? { own: { stock, cell: seedCell(stock), setups: setupsOf(here) } }
-        : {}),
+      simulate: { stock, cell: seedCell(stock), setups: swept },
+      ...(apart === undefined ? {} : { own: { stock, cell: seedCell(stock), setups: apart } }),
       stamps,
       frame,
       loose,
