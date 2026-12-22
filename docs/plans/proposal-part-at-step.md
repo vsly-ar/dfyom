@@ -1,0 +1,115 @@
+# Proposal: the part at a step in the 3D views
+
+Status: draft (2026-12-22) · Tracked as hardening [DF1124, DF1125, DF1126](hardening.md#intake-user-feedback-goes-here), stage 0b ([next.md](next.md#stages)) · Sister proposal: [proposal-real-edges.md](proposal-real-edges.md) (edges are picked on a step) · Changes: [cut-state.md § In-process stock display](../modes/cut-state.md#in-process-stock-display-c5), [proposal-plan-simulation.md § Stock as cut so far](proposal-plan-simulation.md#stock-as-cut-so-far) · UI: [ui.md](../conventions/ui.md) · Terms: [glossary.md](../glossary.md)
+
+The user (TG #1151): in Plan's 3D view the "selected operation isn't highlighted at all"; as an option, show the part as it is when the selected operation is cut, for a setup with all its operations and the earlier setups cut, for the plan the whole part finished. "Maybe same principle can be applied in the design mode too? To better understand and work with the order of operations."
+
+**In short.** One idea: a **step** is a place in the order, and the selection chooses it. The 3D view of Plan and of Design draws the part at the end of that step, from the design's solids. Plan's Simulation plays from the step's start to its end. One switch, **Finished · In process**, replaces two older ones.
+
+## Today
+
+| What                                  | Shows                                                             | Problem                                                                                                   |
+| ------------------------------------- | ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| Plan's 3D view                        | The finished part; the selected toolpath strong, the others faded | The part's surfaces are never marked: `usePlanPartScene` passes only a chosen copy of a group as selected |
+| Button **Stock cut so far** (SV5)     | The simulated stock **before** the selected operation             | One step too early for this question; off by default                                                      |
+| Switch **Show in-process stock** (C5) | A haze: the stock after the operations marked cut                 | A third notion of "cut"                                                                                   |
+| Simulation                            | The stock at the playhead                                         | Fine as it is                                                                                             |
+
+## Decisions
+
+| Id   | Decision              | Recommendation and why                                                                                                       |
+| ---- | --------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| PS-A | One concept           | A step: the start and the end of an operation, a setup or the plan. The end of one is the start of the next                  |
+| PS-B | Source of the 3D view | The **design's solids** of the operations up to the step ([why](#why-not-the-simulated-stock))                               |
+| PS-C | The control           | **Finished · In process** (`SegmentedControl`) beside the canvas control, in Plan and Design; remembered per mode and window |
+| PS-D | Default               | Plan: In process ([PSQ1](#question-for-the-user)). Design: Finished, because later features are edited there too             |
+| PS-E | Highlight             | The selected operation's surfaces in the selection colour, in both views                                                     |
+| PS-F | Older controls        | **Stock cut so far** and Plan's **Show in-process stock** go. Run keeps its display of what is really cut                    |
+
+## What each selection shows
+
+| Selected in Plan  | In process                                                | Finished      | Highlighted              |
+| ----------------- | --------------------------------------------------------- | ------------- | ------------------------ |
+| Operation         | Stock after it, earlier setups and earlier operations cut | Finished part | Its surfaces             |
+| A pass of it      | As its operation                                          | Finished part | Its operation's surfaces |
+| A copy in a group | As the group                                              | Finished part | The copy (as today)      |
+| Setup             | Stock after its last operation                            | Finished part | None                     |
+| Plan, or nothing  | Finished part                                             | Finished part | None                     |
+
+- The order is the machining order, so operations marked cut come first and are always included. Disabled operations are left out.
+- At the plan the waste is gone: the part as designed, today's picture.
+- Before the plan's end the waste and tabs are still there, as on the machine.
+- The setup's pose, workholding and toolpaths are drawn as today. The selected toolpath lies in the pocket it has just cut.
+- An operation whose surfaces are all cut away later (roughing of a slope, a facing under a pocket) has nothing to mark in Finished; In process shows it.
+- The start of an operation is the Simulation view at 0, or the operation above it.
+
+## Drawing it
+
+- **Solid:** opaque, the part's neutral material with its edges, as Design draws parts. Raw stock faces use `--vp-stock`, cut faces the part's colour, so what is still raw reads at a glance.
+- **Highlight:** the existing selection mix and outline (`surfaceColour`, `selectedAlso`), by surface id: the plan operation's `designOperationIds`. No glow, no new colour. Hovering a row previews it with the hover colour.
+- **Change of step:** a short cross-fade (`--motion-fast`), none under reduced motion. The old picture stays until the new one is ready. No spinner under 300 ms, then the present evaluation status.
+- **Words on screen:** the two on the switch. Help is in its (i) and tooltip.
+- **Laser marks, engraving:** as today, up to the step.
+
+## Computing it
+
+`evaluatePart` on the operations up to the step, in the geometry worker (removal does not depend on order, so any subset is a valid solid). Heights and bevels are resolved on the whole design first, so a subset never changes an operation.
+
+| Topic    | Choice                                                                                                  |
+| -------- | ------------------------------------------------------------------------------------------------------- |
+| Request  | `partAtStep(subject, operationIds)`; warnings are not computed                                          |
+| Cache    | By hash of the subset, least recently used out; operation solids are shared with the normal evaluation  |
+| Priority | After the normal evaluation; a newer selection aborts the older request                                 |
+| Warm-up  | The next and the previous step when idle, so stepping through the list with the arrow keys is immediate |
+
+**Cost.** Never more than one evaluation of the whole part: 17 ms on the test part and 232 ms on the stress part (30 pockets, 120 holes), [documented](../architecture/geometry.md#performance-budgets-v01). A prefix of half the operations took a fifth to two fifths of the whole ([probe](proposal-real-edges.md#finding-the-edges)). Budget: 100 ms from click to picture on the lid, 300 ms on the stress part.
+
+### Why not the simulated stock
+
+The row's first idea was to build on Stock cut so far and the simulation's cut map.
+
+|                           | Design solids (taken) | Simulated stock                                                         |
+| ------------------------- | --------------------- | ----------------------------------------------------------------------- |
+| Small features            | Exact                 | Cell of 0.5 mm or more: a 0.5 mm chamfer disappears, edges look rounded |
+| Highlight                 | By surface id, exists | Needs new code to find the cells an operation cut                       |
+| Without toolpaths         | Works, in Design too  | Nothing to show until they are generated                                |
+| What a tool leaves behind | Not shown             | Shown                                                                   |
+
+The last row is the Simulation's and the deviation view's job, and both stay. Stretches a chamfer could not reach ([proposal-real-edges.md](proposal-real-edges.md#what-the-tool-can-reach)) have their marker in the 3D view, so the exact picture does not hide them.
+
+## Design
+
+The same switch and code, with the design order instead of the machining order and no toolpaths.
+
+- Selected feature: the part after it. A hole or an edge break counts as one step with all it owns. A copy: its Clones.
+- Nothing selected: the finished part.
+- Later features are not drawn and cannot be clicked in the view; their rows stay normal and selecting one moves the step.
+- While something is picked for a feature (edges, On, depth), the view shows the part **before** that feature, whatever the switch says; it returns afterwards. This is the state [chamfer edges](proposal-real-edges.md#picking) come from.
+- Dragging a feature in the navigator updates the picture when it is dropped.
+
+## Question for the user
+
+Two more are in [proposal-real-edges.md](proposal-real-edges.md#questions-for-the-user).
+
+| #    | Question                           | Options (recommended first)                                                           |
+| ---- | ---------------------------------- | ------------------------------------------------------------------------------------- |
+| PSQ1 | What Plan's 3D view shows at first | (a) In process: it follows the selection from the start; (b) Finished, until switched |
+
+## Slices
+
+Each is about one agent's day or less and updates its docs and help article.
+
+| Slice | What                                                                                                         | Tests                                                                                                                                                      |
+| ----- | ------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PS1   | Highlight in Plan (DF1124): the selected operation's surfaces, hover from the row. Independent, can go first | Renderer: a pocket, a group, one copy, a chamfer of several edges, a roughing pass, nothing; capture light and dark                                        |
+| PS2   | Core: `partAtStep`, cache, priority, abort                                                                   | Volume after each step of the test part against hand values; last step equals the finished part; an aborted request leaves no objects; perf budgets        |
+| PS3   | Plan (DF1125): the switch, selection to step, cross-fade; the two older controls removed                     | Renderer: each row of [§ What each selection shows](#what-each-selection-shows), two setups, a cut and a disabled operation; axe; hidden e2e with captures |
+| PS4   | Design (DF1126): the switch, the state while picking                                                         | Renderer: step by selection, nested and copied features, picking shows the state before; hidden e2e; axe                                                   |
+
+**Order with the sister proposal:** PS1, PS2, RE1–RE4, PS3, RE5, RE6–RE8, PS4. PS1 and PS3 are the quick visible gains; the picker (RE5) brings the "before" state of PS4 with it.
+
+## Risks
+
+- **Two pictures of one step.** The 3D view is exact, the Simulation is what the toolpaths leave. A difference is real information, but may surprise; the switch's (i) says it in one line.
+- **Rework.** An operation cut and then edited is drawn as now designed, not as it was cut. Run and the Simulation keep showing the real cut.
+- **Large parts** at the budget's edge step with a visible delay; the warm-up covers walking the list, not jumping.
