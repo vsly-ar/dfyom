@@ -2440,6 +2440,9 @@ export const planMessages = {
       slope: 'Add slope finish',
       /** FR3: the roughing pass of a `plan.roughSuggestion` note. */
       rough: 'Add roughing',
+      /** DF1159: a slope's quicker pair, entered on its clearing pass. */
+      pair: 'Use this cut',
+      adaptive: 'Use adaptive clearing',
       /** DF988, DF1002: a floor pass One way, of a `plan.facingFinish` note. */
       face: 'Finish one way',
       faceTip: (stepover: string) => `Floor pass one way, rows ${stepover} apart`,
@@ -2968,6 +2971,10 @@ export const FINDING_TITLES: Readonly<
       slopeLayers: 'Slope steps taken in layers',
       // OP1 (DF1150): a pair of the proven load that would clear the slope sooner
       slopeFaster: 'Faster cut to try',
+      // DF1159: auto mode's pair is slower than the calculator's own when generated
+      slopeSlower: 'Calculator’s own cut is faster',
+      // DF1162: offset rings, slower than adaptive clearing when generated
+      slopeAdaptive: 'Adaptive clearing is faster',
       notASide: 'Not a side',
       decorTool: 'Wrong tool for the finish',
       decorDepth: 'Finish too deep for the tool',
@@ -3185,6 +3192,14 @@ export const FINDING_TITLES: Readonly<
   'plan.workholding.unmachined': { default: 'Uncut under the workholding' },
   'plan.workholding.edgeHeld': { default: 'Edge sharp under the workholding' },
   'plan.adaptiveWiden': { default: 'Adaptive slot not widened' },
+  'plan.adaptiveUnused': {
+    default: 'Adaptive clearing not used',
+    rules: {
+      narrow: 'Too narrow for adaptive',
+      boundary: 'Corners too sharp for adaptive',
+      workholding: 'No adaptive by the workholding',
+    },
+  },
   'plan.workholding.breakthrough': { default: 'Breakthrough into the workholding' },
   'plan.workholding.inPart': { default: 'Screw through the part' },
   'plan.workholding.partLoose': { default: 'Part cut free' },

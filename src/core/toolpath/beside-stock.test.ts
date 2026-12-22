@@ -5,10 +5,10 @@
 // Doc: docs/modes/safe-links.md#beside-the-stock-df987
 import { describe, expect, it } from 'vitest'
 import { expectOk } from '../../shared/testing/result'
-import { besideStock, freeDescents } from './beside-stock'
+import { besideStock, freeDescents, type Box } from './beside-stock'
 import { materialCheck, materialField } from './material-check'
 import type { FeedRole, Move, Pass, Toolpath, Vec3 } from './model'
-import { NO_CLASS_STATS } from './stats'
+import { moveEnd, NO_CLASS_STATS } from './stats'
 import { chamferMill, endMill } from './testing/fixtures'
 
 const D6 = endMill(6)
@@ -142,7 +142,7 @@ describe('the generators’ rule (DF987)', () => {
 })
 
 describe('fed descents outside the stock in a trusted setup (DF1157)', () => {
-  const stock = { rect: { x0: 0, y0: 0, x1: 100, y1: 60 }, bottom: -10 }
+  const stock = { rect: { x0: 0, y0: 0, x1: 100, y1: 60 }, top: 0, bottom: -10 }
   const plunge = (x: number, z: number) =>
     freeDescents(
       toolpath([rapid([x, 30, 2], 'approach'), line([x, 30, z], 'plunge')]).passes,
@@ -161,5 +161,72 @@ describe('fed descents outside the stock in a trusted setup (DF1157)', () => {
       rapid([-4, 30, -9.5], 'approach'),
       line([-4, 30, -11], 'plunge'),
     ])
+  })
+
+  describe('nearer to the side (DF1158)', () => {
+    const near = (
+      from: Vec3,
+      to: Vec3,
+      blocked: readonly Box[] = [],
+      feed = 100,
+    ): readonly Move[] => {
+      const down: Move = { kind: 'line', to, feed, role: 'plunge' }
+      return freeDescents(toolpath([rapid(from, 'approach'), down]).passes, D6, stock, {
+        feed: 1500,
+        blocked,
+      })[0]!.moves.slice(1)
+    }
+    const stays = (moves: readonly Move[]) => expect(moves).toHaveLength(1)
+
+    it('down at rapid 1 mm clear, in at the link feed; what is below the stock fed', () => {
+      expect(near([-3.1, 30, 2], [-3.1, 30, -3])).toEqual([
+        rapid([-4.05, 30, 2]),
+        rapid([-4.05, 30, -3], 'approach'),
+        { kind: 'line', to: [-3.1, 30, -3], feed: 1500, role: 'approach' },
+      ])
+      expect(near([-3.1, 30, 2], [-3.1, 30, -11]).slice(-2)).toEqual([
+        { kind: 'line', to: [-3.1, 30, -9.5], feed: 1500, role: 'approach' },
+        { kind: 'line', to: [-3.1, 30, -11], feed: 100, role: 'plunge' },
+      ])
+    })
+
+    it('round a corner straight out from it, and the material check finds nothing', () => {
+      const a = -3.1 * Math.SQRT1_2
+      const moves = near([a, a, 2], [a, a, -3])
+      expect(moves).toHaveLength(3)
+      const [x, y] = moveEnd(moves[1]!)
+      expect(Math.hypot(x, y)).toBeCloseTo(4.05)
+      expect(hits([rapid([a, a, 2]), ...moves])).toEqual([])
+    })
+
+    it('not over the stock, from below its top, near workholding, nor where it is no quicker', () => {
+      stays(near([-2.9, 30, 2], [-2.9, 30, -3]))
+      stays(near([-3.1, 30, -1], [-3.1, 30, -3]))
+      stays(
+        near(
+          [-3.1, 30, 2],
+          [-3.1, 30, -3],
+          [
+            [
+              [-20, 0],
+              [-4, 60],
+            ],
+          ],
+        ),
+      )
+      stays(near([-3.1, 30, 2], [-3.1, 30, -3], [], 1500))
+      expect(
+        near(
+          [-3.1, 30, 2],
+          [-3.1, 30, -3],
+          [
+            [
+              [-20, 0],
+              [-5, 60],
+            ],
+          ],
+        ),
+      ).toHaveLength(3)
+    })
   })
 })

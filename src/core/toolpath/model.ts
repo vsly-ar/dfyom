@@ -226,6 +226,11 @@ export interface Toolpath {
    */
   readonly adaptiveFallbacks?: readonly AdaptiveFallback[]
   /**
+   * DF1161: with `adaptiveFallbacks`, no piece of the pocket (of one of a clone group's) was cut
+   * adaptively. Doc: docs/plans/proposal-adaptive-clearing.md#partly-cleared-pockets-df1161
+   */
+  readonly adaptiveUnused?: true
+  /**
    * SM-13: what air-cut trimming re-linked (absent: nothing). Set after generation by
    * `trimAir` (`src/core/stock/air-trim.ts`). Doc: docs/architecture/stock-model.md#air-cut-trimming-sm-13
    */
@@ -548,6 +553,13 @@ export interface GeneratorInput<Op, Strategy, Cutting = CuttingParams> {
    * bottom the tool travels at rapid. Doc: docs/modes/safe-links.md#nothing-but-the-setup-df1157
    */
   readonly trustSetup?: true
+  /**
+   * DF1158: in a trusted setup whose workholding is known here (facing, pocket): where the holder
+   * could meet it, as boxes in the setup's frame (as `KeepOut`: turned, not shifted by a moved
+   * zero); an entry beside the stock goes down 1 mm clear of it elsewhere. Absent: such entries
+   * stay fed.
+   */
+  readonly trustBeside?: readonly (readonly [Vec2, Vec2])[]
 }
 
 export type FacingOperation = Extract<OperationGeometry, { kind: 'facing' }>

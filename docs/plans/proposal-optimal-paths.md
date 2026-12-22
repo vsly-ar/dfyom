@@ -1,6 +1,6 @@
 # Proposal: near-optimal toolpaths, slope roughing first
 
-Status: draft (2026-12-22; OP2 and OP1 built, OQ1 to be confirmed by the user) · Request: user TG #1164 (hardening [DF1150–DF1156](hardening.md#intake-user-feedback-goes-here)) · Stage: 2a ([next.md](next.md#stages)) · Builds on: [proposal-side-entry.md](proposal-side-entry.md) (side passes, low returns), [sloped-floor.md](../modes/sloped-floor.md), [feeds-speeds.md](../architecture/feeds-speeds.md) (F14, load), [safe-links.md](../modes/safe-links.md), the [optimisation engine vision](../architecture/proposal-stock-model.md#5-optimisation-engine-vision) · Terms: [glossary.md](../glossary.md)
+Status: draft (2026-12-22; OP1, OP2 and OP3 built, OQ1 to be confirmed by the user) · Request: user TG #1164 (hardening [DF1150–DF1156](hardening.md#intake-user-feedback-goes-here)) · Stage: 2a ([next.md](next.md#stages)) · Builds on: [proposal-side-entry.md](proposal-side-entry.md) (side passes, low returns), [sloped-floor.md](../modes/sloped-floor.md), [feeds-speeds.md](../architecture/feeds-speeds.md) (F14, load), [safe-links.md](../modes/safe-links.md), the [optimisation engine vision](../architecture/proposal-stock-model.md#5-optimisation-engine-vision) · Terms: [glossary.md](../glossary.md)
 
 The user: we know the stock at any point, the tool, holder, spindle and workholding, so the app can plan close to the best path; this is the project's main selling point.
 
@@ -85,6 +85,18 @@ Common to all: levels end at the slope plus its leave (as [today](../modes/slope
 - **Kept** along the pocket's vertical walls: the V-bit stays its radius away from them and cannot finish them.
 - **Kept** on a slope without a slope finish pass, as the last cut on its steps.
 - A walls pass left with no run writes nothing, no section either.
+
+**Built 2026-12-22 (DF1152)**, rules in [sloped-floor.md § Walls only at walls](../modes/sloped-floor.md#walls-only-at-walls-df1152). Two things differ from the above. The clearing cuts the steps, so nothing is left to the slope finish that it did not have before. And beside real walls the ring is split only where that saves time: always splitting made closed slopes up to 7 % slower, by a plunge per run.
+
+Clearing time on test slopes 90 mm long (hardwood, Ø 6, open at the low side and both ends), the finish unchanged in time and layers:
+
+| Slope      | Adaptive    | Offset      |
+| ---------- | ----------- | ----------- |
+| 15 mm, 45° | 137 → 118 s | 276 → 201 s |
+| 12 mm, 45° | 52 → 47 s   | 207 → 162 s |
+| 9 mm, 30°  | no ring     | 72 → 55 s   |
+
+The measured case gains nothing: [DF1110](../modes/sloped-floor.md#beside-an-earlier-cut-df1110) had already taken the ring away there, and its programs are the same byte for byte. The header line of the empty walls section stays (DF1160).
 
 ### What is left for the finish
 
@@ -187,7 +199,7 @@ Built 2026-12-22 (DF1150): `core/feeds-speeds/slope-time.ts` (estimate and searc
 - **Estimate.** Seconds of the side passes per level (cut, return, step over, plunge) plus the slope finish's rows in its step layers. The levels are counted as the generator counts them, over the opened region.
 - **Pairs tried.** Stepovers from the rated one to 0.5 D in 0.01 D; for each the deepest stepdown of equal mean force (F14), never deeper than the rated one, and up to 8 more levels. The feed follows chip thinning (F3), so depth, mean force and chip stay within the rating.
 - **Auto mode, no applied preset:** the fastest pair is used if the estimate says it saves at least 10 %, and if the calculator, rating it again, brings no new warning. An entered stepdown or stepover stays and only the other is chosen; with an entered feed rate nothing is chosen. The derivation gets a step `slopeTime`.
-- **Proven preset:** its pair stays. A faster pair of the same mean force is only offered, as the info finding `slopeFaster` with its estimated time, marked as not tested on this machine; the user enters it by hand ([OQ1](#questions-for-the-user)). Other presets stay without a note.
+- **Proven preset:** its pair stays. A faster pair of the same mean force is only offered, as the info finding `slopeFaster`, marked as not tested on this machine, once its generated time is known to save 10 % ([below](#checked-by-generated-time-df1159)); the user takes it with one click ([OQ1](#questions-for-the-user)). Other presets stay without a note.
 - **Which slopes.** Only where side passes do all of the clearing: an axis-aligned rectangle that runs out of the stock at both ends and falls, all along, into a flat pocket cut before it and at least as deep, in a strip too narrow for adaptive; a plain flat end mill; no roughing pass, tile or tilted plane. Elsewhere the walls' rings take most of the time (OP3, DF1152) and pairs chosen by this estimate were up to 3 times slower when generated, so nothing is chosen there.
 
 **The measured pocket, generated** (clearing + slope finish, minutes; no rapid through metal, none below the stock bottom):
@@ -201,7 +213,19 @@ Built 2026-12-22 (DF1150): `core/feeds-speeds/slope-time.ts` (estimate and searc
 
 The gain is the proven load, not the choice: since [OP2](proposal-side-entry.md#staying-down-df1151) a pass costs little beside its cut, so in auto mode no pair saves 10 % here and the calculator's stays. The offered pair was generated at a plunge of 106 mm/min, the preset's row at 152; at 106 the proven pair takes 2.71 minutes with the setting off, so there the offer saves nothing.
 
-**How good the estimate is.** On the measured pocket generated ÷ estimated is 0.94–1.05 (eight pairs). The target of 15 % is **missed** on the test slopes (4–9 mm wide, 20–60°, aluminium and hardwood): 1.06–1.58 in aluminium and 0.32–1.72 in hardwood, mostly because the finish's step layers depend on the steps' real shape. On the 14 of them that were generated no pair used was slower than the calculator's, but in hardwood the pairs promised to save 46–74 % and saved 3–30 %. That is a sample, not a proof. The finding's seconds are such estimates too, and do not know the **Advanced user** setting. Left: DF1159.
+**How good the estimate is.** On the measured pocket generated ÷ estimated is 0.94–1.05 (eight pairs). The target of 15 % is **missed** on the test slopes (4–9 mm wide, 20–60°, aluminium and hardwood): 1.06–1.58 in aluminium and 0.32–1.72 in hardwood, mostly because the finish's step layers depend on the steps' real shape. On the 14 of them that were generated no pair used was slower than the calculator's, but in hardwood the pairs promised to save 46–74 % and saved 3–30 %. That is a sample, not a proof. So no finding names an estimate ([below](#checked-by-generated-time-df1159)). Left: the estimate itself (DF1159).
+
+### Checked by generated time (DF1159)
+
+Built 2026-12-22: `core/plan/slope-suggestion.ts`, on the pattern of [rough-suggestion.md](../modes/rough-suggestion.md#generating-the-best-one).
+
+- **The other pair is generated too.** `plan.toolpath.generate` ends with a trial plan for each slope with two pairs (at most 6 per job): the offered pair beside a proven preset's, the calculator's own beside the one auto mode chose. Clearing and slope finish are generated as if the user had entered the values.
+- **Findings** (`plan.check`, info), only when both are generated and the other pair saves at least **10 %** of clearing and finish together: `slopeFaster` (the offer) and `slopeSlower` (auto mode's choice is slower than the calculator's own pair). **Use this cut** enters the values on the clearing pass, one undo step.
+- **Offset rings against adaptive clearing** (DF1162): a slope cleared by offset rings gets a trial with adaptive clearing, its other values as they are. `slopeAdaptive` at the same 10 %; **Use adaptive clearing** sets it on the pass.
+- **Advanced user** is known: the times are read from the toolpath cache, which keeps each mode's toolpaths apart. After a switch nothing is said until the plan is generated again.
+- **Never swapped by itself.** Auto mode's pair stays until the user takes the other one: a plan's inputs must not depend on what happens to be cached, else the same project would give another program after a restart, and a stopped run could not go on by line.
+
+On the test slopes the estimate offered another pair beside 18 of 25 proven presets; generated, 12 of them were slower and one saved 10 %. On the measured pocket the offer is 1 % slower with **Advanced user** on and 3 % slower with it off (its mirrored twin: 3 % and under 1 % faster), so it is not shown; the trials take about 1 s of a generation of 22 s.
 
 ## Patents
 

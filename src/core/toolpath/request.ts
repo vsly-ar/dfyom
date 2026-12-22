@@ -36,6 +36,7 @@ import type {
 } from './model'
 import { generatePocket } from './pocket'
 import { generateProfile } from './profile'
+import { LevelJoins } from './level-joins'
 import { generateRegionPocket, type RegionPocketInput } from './region-pocket'
 import { afterSide, generateSideClearing, type SideClearingResult } from './side-clearing'
 import type { SideTrack } from './side-passes'
@@ -57,6 +58,7 @@ import { toolpathStats } from './stats'
 import { engagementFeeds, type AxisRange, type PassRating } from './engagement-feed'
 import { toolpath } from './common'
 import { besideStock, freeDescents } from './beside-stock'
+import { entryFeed } from './side-passes'
 import { faceAxisOf, fromWcs, toWcs, turnToolpath, zeroZ, type SetupWcs } from './wcs'
 import { clipModeOf, clipRange, clipToolpath, TileClipSchema, type TileClip } from './tile-clip'
 import type { Unmachined } from './keep-out'
@@ -122,6 +124,11 @@ export type SingleRequest = (
    */
   readonly held?: readonly StockHeld[]
   /**
+   * DF1162: the inputs are a slope's levels, joined without a lift where the ground between them is
+   * proven cut. Doc: docs/plans/proposal-side-entry.md#offset-rings-df1162
+   */
+  readonly levels?: true
+  /**
    * AC7b: an adaptive roughing profile's slot widened into the offcut, with what narrowed it, for
    * the `plan.adaptive.widenFallback` finding; host side only (the worker ignores it).
    * Doc: docs/plans/proposal-adaptive-clearing.md#ac7b-implementation-notes
@@ -134,13 +141,21 @@ export type SingleRequest = (
   readonly tile?: TileClip
 }
 
-/** DF1157: the request of a trusted setup: every input of it says so. */
-export function trusting(request: GeneratorRequest): GeneratorRequest {
+/**
+ * DF1157: the request of a trusted setup: every input of it says so. `beside`: the input's
+ * `trustBeside` (DF1158); not in a tile, whose range the way out could leave.
+ */
+export function trusting(
+  request: GeneratorRequest,
+  beside?: GeneratorInput<unknown, unknown>['trustBeside'],
+): GeneratorRequest {
+  const near = request.tile === undefined ? beside : undefined
   if (request.kind === 'group')
-    return { ...request, parts: request.parts.map((p) => trusting(p) as SingleRequest) }
+    return { ...request, parts: request.parts.map((p) => trusting(p, near) as SingleRequest) }
   const inputs = (request.inputs as readonly MillingInput[]).map((i) => ({
     ...i,
     trustSetup: true as const,
+    ...(near === undefined ? {} : { trustBeside: near }),
   }))
   return { ...request, inputs } as unknown as SingleRequest
 }
@@ -185,7 +200,8 @@ const widen = z
   })
   .exactOptional()
 /** Every kind's request beside its `kind` and `inputs`. */
-const common = { wcs, tile, unmachined, held, widen }
+const levels = z.literal(true).exactOptional()
+const common = { wcs, tile, unmachined, held, widen, levels }
 
 // strict objects throughout (hardening DF1083): a key the types do not know fails the parse
 const SingleRequestSchema = exactSchema<SingleRequest>()(
@@ -324,7 +340,8 @@ function generateOn(
  * DF987: no rapid descent within 1 mm sideways of the stock's side, whichever generator made it
  * (`besideStock`): those go down at the request's plunge feed (the lowest of its inputs'). `tp` is
  * in the setup's WCS; a tilted setup's stock has no upright sides here. DF1157: in a trusted setup
- * the fed descents clear of the stock go at rapid (`freeDescents`).
+ * the fed descents clear of the stock go at rapid (`freeDescents`), DF1158: those nearer to its
+ * side 1 mm clear of it.
  * Doc: docs/modes/safe-links.md#beside-the-stock-df987
  */
 function clearOfStock(request: GeneratorRequest, tp: Toolpath): Toolpath {
@@ -345,6 +362,7 @@ function clearOfStock(request: GeneratorRequest, tp: Toolpath): Toolpath {
     y1: Math.max(a[1], b[1]),
   }
   const top = -zeroZ(wcs?.zero)
+  const shifted = (p: Vec2): Vec2 => [p[0] - (wcs?.zero?.[0] ?? 0), p[1] - (wcs?.zero?.[1] ?? 0)]
   const beside = besideStock(
     tp.passes,
     input.tool,
@@ -353,7 +371,19 @@ function clearOfStock(request: GeneratorRequest, tp: Toolpath): Toolpath {
   )
   const passes =
     input.trustSetup === true
-      ? freeDescents(beside, input.tool, { rect, bottom: top - input.stock.thickness })
+      ? freeDescents(
+          beside,
+          input.tool,
+          { rect, top, bottom: top - input.stock.thickness },
+          input.trustBeside === undefined
+            ? undefined
+            : {
+                // as a side pass goes in
+                feed: Math.min(...inputs.map((i) => entryFeed(i.cutting))),
+                // the setup's frame has no moved zero, the toolpath has
+                blocked: input.trustBeside.map(([lo, hi]) => [shifted(lo), shifted(hi)] as const),
+              },
+        )
       : beside
   return passes === tp.passes
     ? tp
@@ -386,8 +416,13 @@ function generateGroup(
   )
   if (first === undefined)
     return fail('internal.unexpected', 'a clone group without parts', { where: 'generateRequest' })
+  // DF1161: a clone cut by rings throughout is said, whichever it is
+  const rings = made.find((m) => m.tp.adaptiveUnused === true)?.tp
   return Ok({
     ...first,
+    ...(rings?.adaptiveFallbacks === undefined
+      ? {}
+      : { adaptiveFallbacks: rings.adaptiveFallbacks, adaptiveUnused: true as const }),
     passes,
     stats: toolpathStats(
       passes,
@@ -528,9 +563,10 @@ const OWNERS = new WeakMap<Toolpath, readonly number[]>()
 /** DF1151: a toolpath without the retract that ends it: the next one goes on from there. */
 function withoutRetract(tp: Toolpath): Toolpath {
   const end = tp.passes.at(-1)!
+  const fed = end.moves.findLastIndex((m) => m.kind !== 'rapid')
   return {
     ...tp,
-    passes: [...tp.passes.slice(0, -1), { ...end, moves: end.moves.slice(0, -1) }],
+    passes: [...tp.passes.slice(0, -1), { ...end, moves: end.moves.slice(0, fed + 1) }],
   }
 }
 
@@ -609,6 +645,11 @@ function generateFaceFrame(
         let walls = false
         // DF1151: where the side passes before stopped, while nothing has moved since
         let track: SideTrack | undefined
+        // DF1162: likewise for the levels cleared by rings
+        const joining =
+          request.levels === true ? LevelJoins.of(port, request.inputs[0]!) : undefined
+        if (joining?.isErr() === true) return Err(joining.unwrapErr())
+        const joins = joining?.unwrap()
         for (const [i, input] of request.inputs.entries()) {
           // DF280 slice 2: an input over air only cuts nothing
           if (input.operation.air === true) continue
@@ -624,8 +665,11 @@ function generateFaceFrame(
               : generateSideClearing(input, input.operation.side, port, steps, track)
           if (made.isErr()) return Err(made.unwrapErr())
           const { toolpaths, joined } = made.unwrap()
-          for (const tp of toolpaths) {
-            if (joined?.has(tp) === true) {
+          for (const cut of toolpaths) {
+            const kept = joins?.next(cut, input)
+            if (kept?.isErr() === true) return Err(kept.unwrapErr())
+            const { tp, on } = kept?.unwrap() ?? { tp: cut, on: false }
+            if (on || joined?.has(cut) === true) {
               const last = parts.findLastIndex((p) => p.tp.passes.length > 0)
               parts[last] = { ...parts[last]!, tp: withoutRetract(parts[last]!.tp) }
             }

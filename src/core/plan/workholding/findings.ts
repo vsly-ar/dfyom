@@ -29,6 +29,7 @@ import { INSERT_RING_MARGIN, insertHits } from './bed-inserts'
 import { checkWorkholding, type CheckOperation, type Collision } from './check'
 import type { HolderSizes } from './envelope'
 import { heldFindings } from './held'
+import { adaptiveUnusedFindings } from '../adaptive-unused'
 import { widenFindings } from '../adaptive-widen'
 import { rangeFindings } from './devices'
 import { highestTop } from './obstacles'
@@ -659,6 +660,8 @@ export function checkedWorkholdingFindings(
     out.push(...edgeHeldFindings(plan, mine, port))
     // AC7b: a widened adaptive roughing slot cut by its offset passes, and what narrowed it
     out.push(...widenFindings(plan, mine, current, port))
+    // DF1161: an adaptive pocket cut by offset rings throughout, and why
+    out.push(...adaptiveUnusedFindings(plan, mine, current, port))
   }
   for (const setup of plan.setups) {
     if (setupId !== undefined && setup.id !== setupId) continue

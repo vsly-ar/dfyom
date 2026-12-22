@@ -57,6 +57,8 @@ export const PLAN_WARNING_CODES = [
   'plan.toolOrder',
   // AC7b: docs/plans/proposal-adaptive-clearing.md#ac7b-implementation-notes
   'plan.adaptiveWiden',
+  // DF1161: docs/plans/proposal-adaptive-clearing.md#partly-cleared-pockets-df1161
+  'plan.adaptiveUnused',
   // DF136 H2 (Q208): docs/modes/pattern-presets.md#implementation-h2
   'plan.thinWallFinish',
   'plan.stepoverClamped',
