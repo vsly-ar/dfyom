@@ -442,6 +442,26 @@ describe('side passes', () => {
     }
   }, 60_000)
 
+  it('DF1140: over a high clamp the lift is high, the feed down still starts at the retract height', () => {
+    const base = strip({
+      size: [60, 30],
+      region: region(rect(-9, -9, 78, 14)),
+      blocked: region(rect(25, -30, 10, 33)),
+    })
+    const input = { ...base, heights: { ...base.heights, clearanceHeight: 20 } }
+    const moves = prove(input).out.toolpath.passes.flatMap((p) => p.moves)
+    let z = Infinity
+    let lifted = 0
+    for (const m of moves) {
+      if (m.kind === 'drill') continue
+      if (m.kind === 'rapid' && m.to[2] === 20) lifted++
+      else if (m.kind !== 'rapid' && m.to[2] < z)
+        expect(z).toBeLessThanOrEqual(input.heights.retractHeight + 1e-6)
+      z = m.to[2]
+    }
+    expect(lifted).toBeGreaterThan(1)
+  }, 60_000)
+
   it('steady (DF1065): never over the load, the corners left; a level like the one above the same', () => {
     const pocket = region(rect(10, -9, 45, 21))
     const base = strip({ size: [65, 30], region: pocket })
