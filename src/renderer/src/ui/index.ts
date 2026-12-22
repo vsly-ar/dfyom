@@ -106,6 +106,7 @@ export {
   isContextMenuKey,
   Menu,
   openContextMenu,
+  PointerMenu,
   type ContextMenuProps,
   type MenuEntry,
   type MenuGroup,

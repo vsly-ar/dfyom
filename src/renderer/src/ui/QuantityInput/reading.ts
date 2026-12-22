@@ -415,7 +415,14 @@ function rationalOf(v: unknown): Option<Rational> {
   return r.isOk() ? Some(r.unwrap()) : None
 }
 
-/** The reference name being typed at `caret` (letters, digits, `_`, `.`; starts with a letter). */
+/** What a name can never follow: a number, a name, a closing bracket or a unit sign. */
+const OPERAND_BEFORE = /[\w.)\]"'″′°%µ]\s*$/
+
+/**
+ * The reference name being typed at `caret` (letters, digits, `_`, `.`; starts with a letter).
+ * None after a number: letters there are its unit (DF1192: Enter after "3.11 mm" took a variable
+ * whose name starts with "mm").
+ */
 export function referenceAt(
   text: string,
   caret: number,
@@ -423,7 +430,7 @@ export function referenceAt(
   let start = caret
   while (start > 0 && /[A-Za-z0-9_.]/.test(text[start - 1] ?? '')) start--
   const prefix = text.slice(start, caret)
-  if (!/^[A-Za-z_]/.test(prefix)) return undefined
+  if (!/^[A-Za-z_]/.test(prefix) || OPERAND_BEFORE.test(text.slice(0, start))) return undefined
   return { start, prefix }
 }
 

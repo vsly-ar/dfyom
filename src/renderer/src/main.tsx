@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { App } from './App'
 import { rendererRegion2d } from './geometry2d'
 import { createRendererLogger } from './logging'
+import { FieldMenu } from './shell/FieldMenu'
 import { createShell, ShellProvider } from './shell/ShellContext'
 import { applySettings } from './state/settings'
 import './ui/tokens.css'
@@ -27,6 +28,7 @@ createRoot(rootEl).render(
       <ShellProvider shell={shell}>
         <App />
       </ShellProvider>
+      <FieldMenu />
     </UiProvider>
   </StrictMode>,
 )
