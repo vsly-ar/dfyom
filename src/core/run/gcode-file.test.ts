@@ -7,11 +7,11 @@ import { initialParserState, parseBlock, STATUS } from './grbl/emulator/gcode'
 import { preflight } from './grbl/sender'
 import {
   fileMoves,
-  fileSoftLimits,
   isRunnableGcodeFileName,
   prepareGcodeFile,
   type PreparedGcodeFile,
 } from './gcode-file'
+import { fileSoftLimits } from './program-travel'
 
 const fs = (
   globalThis as unknown as {

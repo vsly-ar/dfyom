@@ -3002,6 +3002,23 @@ export const runMessages = {
     ],
     /** DF204: Continue before Z was set for this tool (inline, in the last card). */
     zUnset: 'Z not set for this tool · set Z zero or probe Z',
+    /** DF1216: the program does not fit the travel at the zero set for this tool. */
+    travel: {
+      title: 'Program outside the travel',
+      titleArea: 'Program outside the work area',
+      about: 'About the program and the travel with this tool',
+      help: 'The deepest and highest points up to the next tool change, at the zero set now, against the machine’s travel. A tool that sticks out too little puts Z zero too low: the machine would run onto its limit switch while cutting. Change the stickout, touch off again, and Continue comes back. A longer tool or a thicker spoilboard helps too.',
+      helpArea:
+        'The deepest and highest points up to the next tool change, at the zero set now, against the marked work area. A tool that sticks out too little puts Z zero too low. Change the stickout and touch off again, and Continue comes back.',
+      deep: (z: string, by: string, unit: string) =>
+        `Goes down to Z ${z} ${unit}, ${by} ${unit} too deep · pull the tool out at least ${by} ${unit}, touch off again`,
+      high: (z: string, by: string, unit: string) =>
+        `Goes up to Z ${z} ${unit}, ${by} ${unit} too high · push the tool in at least ${by} ${unit}, touch off again`,
+      side: (axis: string, by: string, unit: string, end: string, way: string) =>
+        `${axis}: ${by} ${unit} past the ${end} end · move zero ${by} ${unit} ${way}`,
+      tooLong: (axis: string, by: string, unit: string) =>
+        `${axis}: ${by} ${unit} longer than the room · no zero fits, stop and change the plan`,
+    },
     setZ: 'Set Z zero here',
     continue: 'Continue',
     /** DF206: the left column's regions. */
