@@ -14,6 +14,7 @@ import { Stock } from '../library/stock'
 import { Tool } from '../library/tool'
 import type { ProjectDoc, UnitSystem } from '../project/document'
 import { isLaserMark } from './aids'
+import { keepLoad, keptLoad } from './kept-plan'
 import { feedModeIssues } from './feeds'
 import { planOpLabel } from './labels'
 import { machiningDTO, uncutPartOf } from './passes/roughing'
@@ -255,8 +256,14 @@ export function loadMachiningPlan(
   where: string,
   cache?: PlanLoadCache,
 ): AppResult<LoadedPlan> {
+  // DF1212: a committed record is loaded once (kept-plan.ts)
+  const known = keptLoad(plan, units)
+  if (known !== undefined) return Ok(known)
   const machined = machiningDTO(plan)
-  return loadPlanDTO(machined, units, where, machined === plan ? cache : undefined)
+  return loadPlanDTO(machined, units, where, machined === plan ? cache : undefined).map((made) => {
+    keepLoad(plan, units, made)
+    return made
+  })
 }
 
 /** The plan `planId` of `doc` as it is machined (`loadMachiningPlan`). */

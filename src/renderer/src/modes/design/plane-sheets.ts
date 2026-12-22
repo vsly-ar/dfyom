@@ -2,7 +2,7 @@
 // own plane: `slopeOffset` along its normal), with that floor's shallowest line as its start line;
 // a plane with no sloped floor is drawn from its hinge. Which slope: the selected sloped
 // operation's; on the selected plane each of its slopes (one sheet per offset, up to 4, then the
-// first only); else the first in design order. Pure, memoized per design part.
+// first only); else the first in design order. Pure, memoized per part record.
 // Doc: docs/plans/proposal-plane-placement.md#draw-it-through-its-slope
 import { toGeometryInput } from '../../../../core/design/geometry-input'
 import { faceFrame, type StockSize } from '../../../../core/geometry/face'
@@ -25,17 +25,32 @@ export interface SlopeSheet {
   readonly start: Vec2
 }
 
-const cache = new WeakMap<DesignPart, { port: boolean; sheets: Map<string, SlopeSheet[]> }>()
+type Doc = DesignPart['doc']
+
+/**
+ * By part record, with the document read: a plan edit changes nothing here, and drew them again at
+ * each step of a plan field (hardening DF1212).
+ */
+const cache = new WeakMap<
+  DesignPart['dto'],
+  { doc: Doc; port: boolean; sheets: Map<string, SlopeSheet[]> }
+>()
+
+/** Whether two revisions differ in nothing but their plans (records are shared by identity). */
+function samePartsOf(a: Doc, b: Doc): boolean {
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)] as (keyof Doc)[])
+  return a === b || [...keys].every((k) => k === 'plans' || a[k] === b[k])
+}
 
 /** Per plane id, the sheets of the sloped floors on it in design order (empty map: none). */
 export function slopeSheets(
   part: DesignPart,
   port: Region2dPort | undefined,
 ): ReadonlyMap<string, readonly SlopeSheet[]> {
-  const hit = cache.get(part)
-  if (hit !== undefined && hit.port === (port !== undefined)) return hit.sheets
+  const hit = cache.get(part.dto)
+  if (hit?.port === (port !== undefined) && samePartsOf(hit.doc, part.doc)) return hit.sheets
   const sheets = new Map<string, SlopeSheet[]>()
-  cache.set(part, { port: port !== undefined, sheets })
+  cache.set(part.dto, { doc: part.doc, port: port !== undefined, sheets })
   const loaded = part.loaded
   const planes = part.dto.planes ?? []
   if (loaded === undefined || planes.length === 0) return sheets

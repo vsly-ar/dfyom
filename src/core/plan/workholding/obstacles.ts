@@ -231,6 +231,23 @@ export function footprintBounds(f: Footprint, grow = 0): [Vec2, Vec2] {
 }
 
 /**
+ * A lower bound of `segmentDistance(f, a, b).distance`, from the bounding boxes: a check of every
+ * move of a program skips the moves that pass nowhere near an item with it (hardening DF1212).
+ * Less a guard for rounding, so a skip by it never differs from the exact distance.
+ */
+export function distanceBound(f: Footprint): (a: XY, b: XY) => number {
+  const [lo, hi] = footprintBounds(f)
+  return (a, b) => {
+    const dx = Math.max(lo[0] - Math.max(a[0], b[0]), Math.min(a[0], b[0]) - hi[0], 0)
+    const dy = Math.max(lo[1] - Math.max(a[1], b[1]), Math.min(a[1], b[1]) - hi[1], 0)
+    return Math.max(dx, dy) - 1e-6
+  }
+}
+
+/** A point read by its X and Y. */
+type XY = readonly [number, number, ...number[]]
+
+/**
  * The footprint's outline grown by `grow` (>= 0) as a closed counter-clockwise ring: rounded
  * corners (the keep-out zone of a point tool), circles with `segments` points. For drawing only.
  */

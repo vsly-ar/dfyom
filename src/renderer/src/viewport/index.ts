@@ -47,6 +47,7 @@ export {
   SEGMENT,
   segmentGroupOfRole,
   toolpathBounds,
+  keptToolpathLines,
   toolpathLines,
   toolpathOfSegment,
   type RoleGroup,

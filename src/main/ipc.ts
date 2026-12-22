@@ -52,6 +52,7 @@ import { abortElsewhere } from './host/stop'
 import type { LocalHttpControl } from './mcp/http'
 import type { SettingsStore } from './settings/store'
 import type { SaveAllOutcome } from './quit'
+import { tagToolpath } from './toolpath-tags'
 import { closeNeedsProject } from './window-close'
 import { isOpeningCommand, openTarget } from './window-open'
 
@@ -234,6 +235,8 @@ export function registerProjectIpc(
       const r = await ws.session.call(name, args ?? {}, gesture === undefined ? {} : { gesture })
       follow(ws)
       const out = reply(r.result)
+      if (name === 'plan.toolpath.get')
+        return tagToolpath(out, isPlainObject(opts) ? opts['toolpathTag'] : undefined)
       // Stop works from every window (ui.md#run-mode-safety-ui): a run job belongs to its
       // project's dispatcher, so a window without that project (another project, the Library
       // window) aborts it there; the session already reached the machine scope (DF80).

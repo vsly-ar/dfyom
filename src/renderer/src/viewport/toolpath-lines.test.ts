@@ -6,6 +6,7 @@ import { setupFrame } from '../../../core/toolpath/wcs'
 import { DONE_DIM, FOCUS_DIM, frameMatrix, segmentColours } from './RunLayer'
 import {
   advancePlayback,
+  keptToolpathLines,
   linesBounds,
   nearestSegment,
   placeBox,
@@ -280,5 +281,17 @@ describe('setup frame (E2)', () => {
     // the work zero is the frame origin; WCS X runs along u
     expect(at([0, 0, 0])).toEqual([...frame.origin])
     expect(at([1, 0, 0]).map((c, i) => c - frame.origin[i]!)).toEqual([...frame.u])
+  })
+})
+
+describe('keptToolpathLines (hardening DF1212)', () => {
+  it('makes the lines again only for other toolpaths', () => {
+    const a = tp([{ kind: 'rapid', to: [0, 0, 5], role: 'traverse' }])
+    const b = tp([{ kind: 'rapid', to: [1, 0, 5], role: 'traverse' }])
+    const linesOf = keptToolpathLines()
+    const first = linesOf([a, b])
+    expect(linesOf([a, b])).toBe(first)
+    expect(linesOf([a])).not.toBe(first)
+    expect(linesOf([b, a])).toEqual(toolpathLines([b, a]))
   })
 })

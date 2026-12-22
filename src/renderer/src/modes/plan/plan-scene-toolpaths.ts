@@ -26,6 +26,46 @@ export interface SceneToolpaths {
   readonly ids: string[]
 }
 
+type ProgramArgs = Parameters<typeof programToolpaths>
+
+/** DF1212: the last linked toolpaths per setup, the same objects for the same links. */
+const programs = new Map<
+  string,
+  { readonly of: readonly Toolpath[]; readonly edits: string; readonly made: Toolpath[] }
+>()
+
+function keptProgram(setupId: string, ...[of, lowered, raised]: ProgramArgs): Toolpath[] {
+  const edits = JSON.stringify([lowered, raised])
+  const last = programs.get(setupId)
+  if (
+    last !== undefined &&
+    last.edits === edits &&
+    last.of.length === of.length &&
+    last.of.every((t, i) => t === of[i])
+  )
+    return last.made
+  const made = programToolpaths(of, lowered, raised)
+  programs.delete(setupId)
+  programs.set(setupId, { of, edits, made })
+  // a few setups are enough: the window shows one
+  for (const id of programs.keys()) if (programs.size > 4) programs.delete(id)
+  return made
+}
+
+/** DF1212: a toolpath without its floor's lines, or without any, once per toolpath. */
+const floorless = new WeakMap<Toolpath, Toolpath>()
+const lineless = new WeakMap<Toolpath, Toolpath>()
+
+function kept(
+  memo: WeakMap<Toolpath, Toolpath>,
+  tp: Toolpath,
+  passes: () => Toolpath['passes'],
+): Toolpath {
+  let made = memo.get(tp)
+  if (made === undefined) memo.set(tp, (made = { ...tp, passes: passes() }))
+  return made
+}
+
 export function sceneToolpaths(
   plan: PlanDTO,
   setup: SetupDTO,
@@ -56,7 +96,7 @@ export function sceneToolpaths(
     lowered.length + raised.length > 0 &&
     drawn.length === operations.length &&
     !outdated.some(Boolean)
-      ? programToolpaths(generated, lowered, raised)
+      ? keptProgram(setup.id, generated, lowered, raised)
       : generated
   // DF135: a cut operation's toolpath is hidden unless "Show cut toolpaths" is on
   const cut = cutIds(plan)
@@ -147,9 +187,11 @@ export function withoutFloorLines(
     ...st,
     toolpaths: st.toolpaths.map((tp, i) => {
       const id = st.ids[i]!
-      if (walls.has(id)) return { ...tp, passes: [] }
+      if (walls.has(id)) return kept(lineless, tp, () => [])
       return floors.has(id)
-        ? { ...tp, passes: tp.passes.filter((p) => p.kind !== 'rough' && p.kind !== 'floor') }
+        ? kept(floorless, tp, () =>
+            tp.passes.filter((p) => p.kind !== 'rough' && p.kind !== 'floor'),
+          )
         : tp
     }),
   }

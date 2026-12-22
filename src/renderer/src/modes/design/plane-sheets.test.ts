@@ -84,6 +84,15 @@ describe('plane sheets (DF890)', () => {
     expect(dist(a, line[0], line[1])).toBeLessThan(1e-6)
   })
 
+  it('keeps the sheets over a plan edit, not over another change (DF1212)', async () => {
+    const part = await clamp()
+    const sheets = slopeSheets(part, undefined)
+    const planned = { ...part, doc: { ...part.doc, plans: {} } }
+    expect(slopeSheets(planned, undefined)).toBe(sheets)
+    const other = { ...part, doc: { ...part.doc, snapshots: { ...part.doc.snapshots } } }
+    expect(slopeSheets(other, undefined)).not.toBe(sheets)
+  })
+
   it('without a sloped floor the plane is drawn from its hinge, as before', async () => {
     const part = await clamp(false)
     expect(slopeSheets(part, undefined).size).toBe(0)

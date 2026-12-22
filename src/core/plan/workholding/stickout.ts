@@ -10,7 +10,7 @@
 import type { Vec3 } from '../../toolpath/model'
 import { STICKOUT_CLEARANCE } from '../checks'
 import { checkMoves, moveSegments, type CheckOperation } from './check'
-import { segmentDistance, type Prism } from './obstacles'
+import { distanceBound, segmentDistance, type Prism } from './obstacles'
 
 export interface ClampTerm {
   /**
@@ -38,7 +38,8 @@ export function clampTerms(input: {
   readonly prisms: readonly Prism[]
   readonly margin: number
 }): Map<string, ClampTerm> {
-  const { prisms, margin } = input
+  const { margin } = input
+  const prisms = input.prisms.map((p) => ({ ...p, bound: distanceBound(p.footprint) }))
   const out = new Map<string, ClampTerm>()
   // a margin over the read-out's 5 mm would leave the read-out inside the check's margin
   const extra = Math.max(0, margin - STICKOUT_CLEARANCE)
@@ -65,6 +66,7 @@ export function clampTerms(input: {
             const term = p.zMax - lowest - e.above + extra
             // only a term above the best so far (and above the stock top) can decide
             if (term <= Math.max(0, best?.term ?? 0) + 1e-9) continue
+            if (p.bound(s.a, s.b) - s.slack >= e.reach) continue
             const d = segmentDistance(p.footprint, [s.a[0], s.a[1]], [s.b[0], s.b[1]])
             if (d.distance - s.slack >= e.reach) continue
             best = {
