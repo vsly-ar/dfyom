@@ -1,6 +1,7 @@
 // The plan scene's part (snapshot scene, task E3b): the plan's part (its design snapshot with
 // plan-only edits, evaluated as the plan's own subject) on the plan's stock copy, its edited
-// operations tinted; DF146: the highlighted instance of a group. DF919: a plan of several parts
+// operations tinted; DF1124: the selected operation's surfaces and the hovered row's
+// (plan-highlight.ts; DF146: one copy of a group). DF919: a plan of several parts
 // outlines each part it cuts, and every plan the parts on its shared stock it leaves out.
 // Doc: docs/modes/plan-v0.2.md#plan-only-edits-and-the-snapshot-scene
 import { useMemo } from 'react'
@@ -13,10 +14,13 @@ import type { ProjectDoc } from '../../../../core/project/document'
 import { usePlanEvaluation, useReplica, useUi } from '../../shell/ShellContext'
 import type { Box, PartFrameView, ViewportMesh } from '../../viewport'
 import { designMessages } from '../../messages/design'
+import { outlineOnlyOperations } from '../design/feature-view'
 import { frameRect } from '../design/part-frame'
 import { editedOperations, planPart } from './model'
+import { planHighlight } from './plan-highlight'
 import { shownInstance, usePlanState } from './plan-store'
 import { useScenePlan } from './useScenePlan'
+import { usePlanSim } from './workbench/sim/plan-sim-store'
 
 /** The plan's part as the plan scene draws it. */
 export interface PlanPartScene {
@@ -27,10 +31,15 @@ export interface PlanPartScene {
   /** Design operations edited in the plan (tinted); null when none. */
   readonly tinted: ReadonlySet<string> | null
   /**
-   * DF146: the instance whose position is highlighted (drawn selected): the hovered or focused
-   * instance row of a group, else the chosen one while its group is selected; null when none.
+   * DF1124: the design operation drawn selected, `selectedAlso` the others of its plan operation;
+   * DF146: only the copy whose row is hovered, focused or chosen. Null when none.
    */
   readonly selectedOperation: string | null
+  readonly selectedAlso: ReadonlySet<string> | null
+  /** DF1124: the operations of the hovered row, in the hover colour. */
+  readonly hoveredOperations: ReadonlySet<string> | null
+  /** The cells of patterns and texts: selected by their outline, as in Design. */
+  readonly outlineOnly: ReadonlySet<string>
   /**
    * PF3: the plan's part frame on its stock, outlined (no handles: the frame is Design's), the
    * waste tinted; null without a frame. Doc: docs/conventions/ui.md#part-frame-pf2
@@ -116,6 +125,16 @@ export function usePlanPartScene(mode: AppMode): PlanPartScene | null {
   const doc = replica.status === 'open' ? replica.doc : undefined
   const selected = useUi((s) => s.selection.plan)
   const instance = usePlanState((s) => shownInstance(s, selected))
+  const hovered = usePlanState((s) => s.operationHover)
+  // the Simulation view shows the stock being cut: its ghost of the part marks no operation
+  const simView = usePlanSim((s) => s.active && !s.still)
+  const highlight = useMemo(
+    () =>
+      plan === undefined
+        ? undefined
+        : planHighlight(plan, simView ? null : selected, instance, simView ? undefined : hovered),
+    [plan, selected, instance, hovered, simView],
+  )
   const shape = useMemo(() => {
     if (plan === undefined || doc === undefined) return undefined
     const s = planPart(doc, plan).loaded?.stock
@@ -130,15 +149,19 @@ export function usePlanPartScene(mode: AppMode): PlanPartScene | null {
               max: [s.length.canonical, s.width.canonical, 0] as const,
             },
       tinted: edited.size === 0 ? null : edited,
+      outlineOnly: outlineOnlyOperations(plan.design.part),
     }
   }, [plan, doc])
-  if (plan === undefined || shape === undefined) return null
+  if (plan === undefined || shape === undefined || highlight === undefined) return null
   return {
     mesh: evaluation?.mesh ?? null,
     stock: shape.stock,
     status: evaluation?.status ?? 'pending',
     tinted: shape.tinted,
-    selectedOperation: instance ?? null,
+    selectedOperation: highlight.selected,
+    selectedAlso: highlight.also,
+    hoveredOperations: highlight.hovered,
+    outlineOnly: shape.outlineOnly,
     partFrame: shape.partFrame,
   }
 }

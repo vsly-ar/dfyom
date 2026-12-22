@@ -376,6 +376,11 @@ export interface PlanState {
    * that instance's position (`shownInstance`).
    */
   readonly instanceHover: string | undefined
+  /**
+   * DF1124: the plan operation row hovered or focused by key: its surfaces take the hover colour in
+   * the 3D view (`planHighlight`).
+   */
+  readonly operationHover: string | undefined
   /** DF146: the instance row chosen last; highlighted while its group stays selected. */
   readonly instanceChosen: InstanceChoice | undefined
   /**
@@ -461,6 +466,8 @@ export interface PlanState {
   focusAlignmentPoint(id: string | undefined): void
   /** DF146: an instance row is hovered or focused; undefined: none. */
   hoverInstance(designOperationId: string | undefined): void
+  /** DF1124: an operation row is hovered or focused by key; undefined: none. */
+  hoverOperation(planOperationId: string | undefined): void
   /** DF146: an instance row was chosen (its group is selected with it). */
   chooseInstance(choice: InstanceChoice | undefined): void
   /** DF135: "Show cut toolpaths". */
@@ -589,6 +596,7 @@ export function createPlanStore(bridge: Pick<PreloadApi, 'call' | 'files'>): Pla
     zRefPreview: undefined,
     alignmentPoint: undefined,
     instanceHover: undefined,
+    operationHover: undefined,
     instanceChosen: undefined,
     showCutToolpaths: false,
     showInProcessStock: true,
@@ -630,6 +638,9 @@ export function createPlanStore(bridge: Pick<PreloadApi, 'call' | 'files'>): Pla
     },
     hoverInstance: (instanceHover) => {
       if (get().instanceHover !== instanceHover) set({ instanceHover })
+    },
+    hoverOperation: (operationHover) => {
+      if (get().operationHover !== operationHover) set({ operationHover })
     },
     chooseInstance: (instanceChosen) => set({ instanceChosen }),
     pickAlignment: (pickingAlignment) => {

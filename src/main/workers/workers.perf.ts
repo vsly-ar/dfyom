@@ -3,14 +3,17 @@
  * `npm run check` because timings are flaky in CI. Run: `npm run perf`.
  */
 import { afterAll, expect, inject, it } from 'vitest'
-import { createEvaluationScheduler } from '../../core/design/evaluation'
+// before evaluation.ts, which is part of an import cycle (plan → measure → evaluation)
 import { buildTestPart, designSetup } from '../../core/design/design.fixture'
+import { createEvaluationScheduler } from '../../core/design/evaluation'
 import { evaluatePart } from '../../core/geometry/evaluate'
+import { stepInput } from '../../core/geometry/part-at-step'
 import { pocketGrid } from '../../core/geometry/testing/stress-part'
 import { loadManifold } from '../../core/geometry/manifold'
 import { nodeManifoldSource } from '../../core/geometry/testing/node-wasm'
 import { testPart } from '../../core/geometry/testing/test-part'
 import { planOperationInputs } from '../../core/plan/inputs'
+import { hashJson } from '../../core/plan/snapshot'
 import { planSetup } from '../../core/plan/plan.fixture'
 import { toGeneratorInputs } from '../../core/toolpath/inputs'
 import { generateRequest } from '../../core/toolpath/request'
@@ -18,7 +21,7 @@ import { ToolpathSchema, ToolpathSpotSchema } from '../../core/toolpath/schemas'
 import { PROTOCOL_VERSION } from '../../core/workers/protocol'
 import { createWorkerPool, type WorkerPool } from '../../core/workers/pool'
 import type { Steps } from '../../core/workers/steps'
-import { geometryEvaluate, toolpathGenerate } from '../../core/workers/tasks'
+import { geometryEvaluate, geometryPartAtStep, toolpathGenerate } from '../../core/workers/tasks'
 import { Ok } from '../../shared/result'
 import { expectOk } from '../../shared/testing/result'
 import { nodeWorkerFactory, readManifoldWasm } from './node'
@@ -284,4 +287,38 @@ it('last edit → current evaluation in the host ≤ 250 ms (warm, test part)', 
       `(budget 250 ms, of which 200 ms debounce)`,
   )
   expect(median(times)).toBeLessThanOrEqual(250)
+})
+
+// docs/architecture/geometry.md#part-at-a-step: what `partAtStep` does from the click to the mesh
+// on the main thread, after the normal evaluation has built the operations
+it('a part at a step on the stress part ≤ 300 ms, at every tenth step', async () => {
+  const p = pool()
+  const input = pocketGrid()
+  const ids = input.operations.map((o) => o.id)
+  const whole: number[] = []
+  for (let i = 0; i < 8; i++) {
+    const t = performance.now()
+    expectOk(await p.run(geometryEvaluate, input, ctl()))
+    whole.push(performance.now() - t)
+  }
+  const first: number[] = []
+  const again: number[][] = []
+  for (let round = 0; round < 5; round++)
+    for (let n = 10; n <= ids.length; n += 10) {
+      const t = performance.now()
+      const step = stepInput(input, ids.slice(0, n))
+      hashJson(step)
+      expectOk(await p.run(geometryPartAtStep, step, ctl()))
+      const ms = performance.now() - t
+      if (round === 0) first.push(ms)
+      else (again[n / 10 - 1] ??= []).push(ms)
+    }
+  const medians = again.map(median)
+  console.log(
+    `stress part, whole evaluation ${fmt(median(whole))}; steps of 10 … ${ids.length} operations: ` +
+      `median ${medians.map((m) => m.toFixed(0)).join(' ')} ms, first visit max ${fmt(max(first))} (budget 300 ms)`,
+  )
+  // never more than the whole evaluation, on any machine; the budget is the reference machine's
+  expect(max(medians)).toBeLessThanOrEqual(median(whole) * 1.1)
+  expect(max(medians)).toBeLessThanOrEqual(300)
 })

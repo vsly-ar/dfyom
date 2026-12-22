@@ -21,7 +21,7 @@ import { defineCommand } from '../commands/define'
 import type { WorkerPort } from '../commands/jobs'
 import type { Region2dPort } from '../geometry/2d/port'
 import { guardRegion2dTraps, isRegion2dTrap } from '../geometry/2d/traps'
-import type { PartEvaluation } from '../geometry/evaluate'
+import type { PartAtStep, PartEvaluation } from '../geometry/evaluate'
 import type { DfmWarning, PartGeometryInput } from '../geometry/model'
 import { planGeometryInput, unknownPlan } from '../plan/plan'
 import { hashJson } from '../plan/snapshot'
@@ -29,6 +29,7 @@ import type { ProjectDoc } from '../project/document'
 import { geometryEvaluate } from '../workers/tasks'
 import { loadEnabledPart, partGeometryInput, unknownPart } from './load'
 import { PartIdSchema } from './part.dto'
+import { createStepQueue, type StepOptions } from './part-at-step'
 import {
   DfmWarningSchema,
   framelessOffcuts,
@@ -94,6 +95,22 @@ export interface EvaluationScheduler extends EvaluationService {
   evaluatePlan(planId: string, signal: AbortSignal): AsyncAppResult<PartEvaluationState>
   /** As `onChange`, with a plan id whenever the state of the plan's part may have changed. */
   onPlanChange(listener: (planId: string) => void): () => void
+  /**
+   * The subject's current part with only `operationIds` cut (docs/architecture/workers.md#parts-at-a-step):
+   * after the normal evaluations, from results kept by hash. A newer request for the same
+   * subject, an edit of it or `signal` → `op.aborted`.
+   */
+  partAtStep(
+    subject: EvaluationSubject,
+    operationIds: readonly string[],
+    opts?: StepOptions,
+  ): AsyncAppResult<PartAtStep>
+}
+
+/** A design part, or a plan's part. */
+export interface EvaluationSubject {
+  readonly kind: SubjectKind
+  readonly id: string
 }
 
 export interface SchedulerOptions {
@@ -205,6 +222,12 @@ export function createEvaluationScheduler(opts: SchedulerOptions): EvaluationSch
   let unsubscribe: (() => void) | undefined
   /** At most one evaluation requested at a time, so a newly due subject can go first. */
   let inFlight: Entry | undefined
+  const steps = createStepQueue({
+    workers: opts.workers,
+    log,
+    evaluated: (hash) => shared(hash),
+    wake: () => schedule(),
+  })
   const listeners: Record<SubjectKind, Set<(id: string) => void>> = {
     part: new Set(),
     plan: new Set(),
@@ -317,6 +340,7 @@ export function createEvaluationScheduler(opts: SchedulerOptions): EvaluationSch
     const e = entries.get(key)
     if (e === undefined) return
     timers.clear(e.timer)
+    steps.drop(key, `${label(e)} was removed`)
     abortRunning(e, `${kind} removed`)
     resolveWaiters(
       e,
@@ -341,6 +365,7 @@ export function createEvaluationScheduler(opts: SchedulerOptions): EvaluationSch
     const prev = e.current
     if (prev !== undefined && prev.ok && c.ok && prev.hash === c.hash) return // e.g. a rename
     e.current = c
+    steps.drop(keyOf(kind, id), `${label(e)} changed; ask again`)
     e.lastEdit = clock.now()
     e.attempt = 1
     e.quiet = !debounce
@@ -391,10 +416,20 @@ export function createEvaluationScheduler(opts: SchedulerOptions): EvaluationSch
     return best
   }
 
+  /** Steps wait for their subject's own evaluation, debounce included. */
+  function settled(key: string): boolean {
+    const e = entries.get(key)
+    return e?.current?.ok === true && e.quiet && !e.due && e.running === undefined
+  }
+
   function schedule(): void {
-    while (inFlight === undefined && source !== undefined) {
+    if (next() !== undefined) steps.yieldWarmUp()
+    while (inFlight === undefined && !steps.busy() && source !== undefined) {
       const e = next()
-      if (e === undefined) return
+      if (e === undefined) {
+        if (steps.startNext(settled)) continue
+        return
+      }
       e.due = false
       e.urgent = false
       const c = e.current
@@ -516,12 +551,35 @@ export function createEvaluationScheduler(opts: SchedulerOptions): EvaluationSch
     unsubscribe = undefined
     source = undefined
     for (const e of [...entries.values()]) remove(e.kind, e.id)
+    steps.close()
     inFlight = undefined
   }
 
   function subscribe(kind: SubjectKind, listener: (id: string) => void): () => void {
     listeners[kind].add(listener)
     return () => void listeners[kind].delete(listener)
+  }
+
+  function currentOf(e: Entry, doc: ProjectDoc): Computed {
+    // DF630: an input that failed with a trap is built again (a trap is transient)
+    const trapped = e.current?.ok === false && isRegion2dTrap(e.current.error)
+    if (e.current === undefined || trapped) changed(doc, e.kind, e.id, false)
+    return e.current!
+  }
+
+  function partAtStep(
+    { kind, id }: EvaluationSubject,
+    operationIds: readonly string[],
+    options: StepOptions = {},
+  ): AsyncAppResult<PartAtStep> {
+    if (source === undefined)
+      return Promise.resolve(fail('internal.unexpected', 'no project attached', { where: WHERE }))
+    const doc = source.doc
+    if (!exists(doc, kind, id))
+      return Promise.resolve(kind === 'part' ? unknownPart(id, WHERE) : unknownPlan(id, WHERE))
+    const c = currentOf(entry(kind, id), doc)
+    if (!c.ok) return Promise.resolve(Err(c.error))
+    return steps.request(keyOf(kind, id), c, operationIds, options)
   }
 
   function evaluateSubject(
@@ -538,10 +596,7 @@ export function createEvaluationScheduler(opts: SchedulerOptions): EvaluationSch
       )
     if (signal.aborted) return Promise.resolve(abortedErr('aborted'))
     const e = entry(kind, id)
-    // DF630: an input that failed with a trap is built again (a trap is transient)
-    const trapped = e.current?.ok === false && isRegion2dTrap(e.current.error)
-    if (e.current === undefined || trapped) changed(doc, kind, id, false)
-    const c = e.current!
+    const c = currentOf(e, doc)
     // skips the debounce; a transient failure is run again
     e.quiet = true
     if (c.ok && e.transient?.hash === c.hash) {
@@ -607,6 +662,7 @@ export function createEvaluationScheduler(opts: SchedulerOptions): EvaluationSch
     },
     evaluate: (partId, signal) => evaluateSubject('part', partId, signal),
     evaluatePlan: (planId, signal) => evaluateSubject('plan', planId, signal),
+    partAtStep,
   }
 }
 

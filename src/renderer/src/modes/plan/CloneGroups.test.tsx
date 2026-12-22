@@ -173,9 +173,12 @@ describe('clone groups in the setup panel (DF146 G2)', () => {
     instances[3]!.blur()
     await waitFor(() => expect(scene.selected).toBe(ids[1]))
     await expectNoAxeViolations(t.container)
-    // another row selected: the chosen instance is no longer shown
+    // another row selected: its own surfaces (DF1124), no longer the chosen instance
     await t.user.click(within(t.ops()).getByRole('button', { name: /^Bolt hole 1 · countersink/ }))
-    await waitFor(() => expect(scene.selected).toBeNull())
+    const sinks = t
+      .plan()
+      .setups[0]!.operations.filter((o) => o.designOperationIds.length === 4)[1]!.designOperationIds
+    await waitFor(() => expect(scene.selected).toBe(sinks[0]))
     expect(instances[1]).not.toHaveAttribute('aria-current')
   })
 

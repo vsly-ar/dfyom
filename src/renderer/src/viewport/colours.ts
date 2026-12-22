@@ -215,6 +215,8 @@ export interface SurfaceState {
   readonly tinted?: ReadonlySet<string> | null | undefined
   /** Operations drawn selected with `selectedOperation` (a Clones selection's source, task U3). */
   readonly selectedAlso?: ReadonlySet<string> | null | undefined
+  /** Operations drawn as hovered besides `hovered`: a list row's preview (Plan, DF1124). */
+  readonly hoveredOperations?: ReadonlySet<string> | null | undefined
   /**
    * Operations whose selection is the amber outline only, no tint (design review U9 P4: a
    * pattern's pocket, hundreds of cells that a fill would turn into a block of accent).
@@ -244,6 +246,7 @@ export function surfaceColour(surface: SurfaceId, state: SurfaceState, palette: 
   if (state.selectedSurface != null && state.selectedSurface === surface)
     return mix(base, palette.selected, MIX.selected)
   if (state.hovered != null && hoverShows(surface, owner, state)) return palette.hover
+  if (state.hoveredOperations?.has(owner) === true) return palette.hover
   if (state.tinted?.has(owner)) return mix(base, palette.info, MIX.tinted)
   return base
 }

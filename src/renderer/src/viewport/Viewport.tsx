@@ -226,6 +226,8 @@ export interface ViewportProps {
   tinted?: ReadonlySet<string> | null
   /** Operations drawn selected besides `selectedOperation` (a Clones' source, v0.4 task U3). */
   selectedAlso?: ReadonlySet<string> | null
+  /** Operations drawn as hovered: a list row's preview (Plan, DF1124). */
+  hoveredOperations?: ReadonlySet<string> | null
   /** Operations selected by their outline only, no tint (a pattern's cells, U9 P4). */
   outlineOnly?: ReadonlySet<string> | null
   /** The clone path of the selected Clones feature or the open draft (v0.4 task U3). */
@@ -398,6 +400,7 @@ export function Viewport({
   edgeSide = null,
   tinted = null,
   selectedAlso = null,
+  hoveredOperations = null,
   outlineOnly = null,
   clonePath = null,
   partFrame = null,
@@ -481,6 +484,7 @@ export function Viewport({
       pulse,
       tinted,
       selectedAlso,
+      hoveredOperations,
       outlineOnly,
     }),
     [
@@ -494,6 +498,7 @@ export function Viewport({
       pulse,
       tinted,
       selectedAlso,
+      hoveredOperations,
       outlineOnly,
     ],
   )

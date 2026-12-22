@@ -48,7 +48,7 @@ import { useEdgeSelect } from './useEdgeSelect'
 import { useReferenceCompare } from './useReferenceCompare'
 import { deviationView, worstRegion } from './reference-compare-state'
 import { lengthSource } from './reference-view'
-import { countsAsWarning } from './feature-view'
+import { countsAsWarning, outlineOnlyOperations } from './feature-view'
 import { chamferFindingPoints } from './chamfer-view'
 import { useClonesScene } from './useClonesScene'
 import { useDesignMulti } from './MultiSelection'
@@ -268,21 +268,8 @@ export function useDesignScene(): SceneProps {
       (engraving !== undefined && o.id === `${engraving.id}_line`) ||
       (text !== undefined && (o.id === `${text.id}_line` || o.id === `${text.id}_pocket`)),
   )
-  // U9 P4: a pattern's cells (its owned pocket and chamfer) are selected by their outlines, not
-  // a fill: hundreds of cells filled amber would be a block of accent
   const dto = part?.dto
-  const outlineOnly = useMemo(() => {
-    const patterns = new Set(
-      (dto?.features ?? [])
-        .filter((f) => f.kind === 'pattern' || f.kind === 'text')
-        .map((f) => f.id),
-    )
-    return new Set(
-      (dto?.operations ?? [])
-        .filter((o) => o.featureId !== undefined && patterns.has(o.featureId))
-        .map((o) => o.id),
-    )
-  }, [dto])
+  const outlineOnly = useMemo(() => outlineOnlyOperations(dto), [dto])
   // `dfm.lineMerge` of the selected Line: its places (face frame u, v pairs)
   const mergeWarning =
     selectedOp?.kind === 'line'

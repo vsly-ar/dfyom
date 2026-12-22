@@ -95,6 +95,16 @@ A 2.5D removal is a **closed contour** plus a **profile** of (offset, z) levels;
   - Labels: top cap `tab[i].top`; end faces incl. their bends `tab[i].end[0|1]` in contour direction (counter-clockwise from above); all other faces `air` (outside the slot, so they never survive). Tabs are retained regions and stay **inscribed** (their far side is outside the slot).
 - **Minkowski fallback** (inset prism ⊕ ball, measured 7 ms on the convex spike pocket): for contours that fail the validity rule. Deferred to free-form shapes ([open questions](#later)); no v0.1 operation reaches it, so `loftInvalid` fails loudly instead.
 
+### Part at a step
+
+The part with only some of its operations cut, for the 3D views ([proposal](../plans/proposal-part-at-step.md#computing-it)): `stepInput(input, operationIds)` (`part-at-step.ts`) filters the **whole part's** input, and `evaluateStep` composes it as `evaluatePart` does, without the checks (no warnings, pieces or construction surfaces).
+
+- Heights, bevels and through depths were resolved on the whole design, so a subset never changes an operation; removal does not depend on order, so any subset is a valid solid. No operations = the raw stock.
+- Operation solids come from the same caches as the normal evaluation.
+- Layers hold up to `STEP_LAYER` = 100 operations instead of `UNION_CHUNK`: about 30 % faster on the stress part, for a longer longest step (as the clone layers).
+- **Budgets** (reference machine, from the request to the mesh): 100 ms at every step of the exit lid, 300 ms on the stress part, and never more than the whole evaluation. Measured 2026-12-22 on a Threadripper 1950X shared with other test runs (load 40 on 32 threads), where the whole stress evaluation takes 832 ms instead of 232 ms: the lid (29 operations) 69 ms median, 82 ms at the slowest step, 158 ms at most on a first visit; the stress part 42 ms (10 operations) to 587 ms (all 150), 0.7 of the whole evaluation there. So the 300 ms hold on the reference machine by that ratio only (about 165 ms), not measured on it.
+- Scheduling, results and warm-up: [workers.md](workers.md#parts-at-a-step). Tests: `part-at-step.test.ts`, `workers.perf.ts`, `design-command.perf.ts`.
+
 ### Surface ids in meshes
 
 - Each operation (and the stock) gets one original id per evaluation (`Manifold.reserveIDs`, via `SolidPort.reserveOriginalId`); all its meshes share it, and `faceID` is the index into that operation's surface table. Index 0 is `air`; profiles add `offcut` (slot side away from the shape: may survive, not referenceable; listed in `PartEvaluation.surfaces` as e.g. `profile1.offcut`). Surfaces of zero size are left out (`corner[i]` when `cornerRadius` = 0; `wall[i]` of zero length when `cornerRadius` is half the size).

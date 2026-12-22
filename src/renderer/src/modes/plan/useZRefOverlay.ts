@@ -10,7 +10,7 @@ import type { UnitSystem } from '../../../../core/project/document'
 import { lengthSource } from '../../messages/dfm'
 import { planMessages } from '../../messages/plan'
 import type { ZRefOverlay } from '../../viewport'
-import { allows } from './model'
+import { allows, allPlanOperations } from './model'
 import type { PlanData } from './plan-store'
 import { samePoint, type PlanCall, type ScenePoint } from './useScenePlan'
 import { shownZRefRun, snapSpot } from './z-spot'
@@ -76,9 +76,13 @@ export function useZRefOverlay({
       })
       if (!r.ok) setHeld(null)
     }
+    const operation = allPlanOperations(plan).some((o) => o.id === selected)
+    const dragging = held !== null && held.run === run && held.dragging
     return {
       key: `${run}:${z.surface}`,
-      patch: outline.patch,
+      // DF1124: with an operation selected the part marks its surfaces, so the reference shows its
+      // spot only; its surface comes with a hovered tool change or "Z from", and while dragging
+      patch: operation && preview === undefined && !dragging ? [] : outline.patch,
       level: z.level,
       at,
       clearance: outline.clearance,
@@ -87,7 +91,7 @@ export function useZRefOverlay({
         lengthSource(at[1], units),
       ),
       draggable: allows(plan, 'plan.operation.update'),
-      dragging: held !== null && held.run === run && held.dragging,
+      dragging,
       onDrag(phase, point) {
         if (phase === 'cancel') return setHeld(null)
         if (phase === 'start') return setHeld({ run, at, dragging: true })
@@ -97,5 +101,5 @@ export function useZRefOverlay({
         void commit(to)
       },
     }
-  }, [zRun, plan, held, call, units])
+  }, [zRun, plan, held, call, units, selected, preview])
 }
