@@ -971,6 +971,8 @@ export const planMessages = {
     byOperation: 'By operation',
     /** PW8: `passOrder: 'share'` */
     share: 'Share where safe',
+    /** DF1207: a shared pass's row. */
+    separate: 'Separate into one pass per operation',
 
     infoLabel: 'About the pass order',
     /** HL5: the group's help tip. */
@@ -993,6 +995,8 @@ export const planMessages = {
     title: 'Tools',
     /** QoL DF369: the run's tool menu (one assignment for the whole run). */
     replaceTool: 'Replace tool',
+    /** DF1207: the run's shared passes split, one per operation. */
+    separate: 'Separate shared passes',
     replaceToolOf: (tool: string, n: number) =>
       `Replace ${tool} in ${plural(n, 'operation', 'operations')}`,
     toolsLoading: 'Loading tools',

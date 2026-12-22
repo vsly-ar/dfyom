@@ -161,6 +161,60 @@ export function shareWhereSafe(passes: readonly PassDTO[], ctx: ShareContext): P
   return work
 }
 
+/** Whether a pass may be split into one per target: shared, and not a skin pass (one per setup). */
+export const separable = (p: PassDTO): boolean => p.type !== 'skin' && p.targets.length > 1
+
+/**
+ * DF1207: the shared passes of `passes` that keep an operation's own passes apart (a shared
+ * clearing before a shared walls pass): "By operation" separates them. One that is all its
+ * operations have (a shared drilling) stays.
+ */
+export function sharedApart(passes: readonly PassDTO[]): string[] {
+  return passes
+    .filter(
+      (p) =>
+        separable(p) &&
+        p.targets.some((t) =>
+          passes.some((q) => q !== p && q.type !== 'skin' && targetOf(q, t.op)),
+        ),
+    )
+    .map((p) => p.id)
+}
+
+/**
+ * DF1207: `passes` with the shared ones among `ids` split into one per target, each with its own
+ * values. The passes of an operation that is then in no shared pass any more come together where
+ * its first one is; a pass with its own tool keeps its place (its tool run).
+ */
+export function separatePasses(passes: readonly PassDTO[], ids: readonly string[]): PassDTO[] {
+  const taken = new Set(passes.map((p) => p.id))
+  const freed = new Set<string>()
+  const split = passes.flatMap((p): PassDTO[] => {
+    if (!ids.includes(p.id) || !separable(p)) return [p]
+    return p.targets.map(({ overrides, ...t }, i) => {
+      freed.add(t.op)
+      const own = JSON.parse(JSON.stringify(p)) as PassDTO
+      return {
+        ...own,
+        id: i === 0 ? p.id : uniquePassId(taken, `${t.op}.${p.type}`),
+        targets: [t],
+        params: { ...own.params, ...overrides } as PassDTO['params'],
+      }
+    })
+  })
+  const shared = new Set(split.filter(separable).flatMap((p) => p.targets.map((t) => t.op)))
+  const groups = [...freed].filter((op) => !shared.has(op))
+  const moves = (p: PassDTO, op: string) =>
+    p.type !== 'skin' && p.tool === undefined && targetOf(p, op) !== undefined
+  return groups.reduce((work, op) => {
+    const own = work.filter((p) => moves(p, op))
+    const at = work.indexOf(own[0]!)
+    return own.length < 2
+      ? work
+      : [...work.slice(0, at), ...own, ...work.slice(at).filter((p) => !own.includes(p))]
+  }, split)
+}
+
 /** Operations `a` and `b` of `plan` cut alike (a DTO-only `sameCut`: kind and tool, no aid). */
 export function sameCutOf(plan: Pick<PlanDTO, 'design' | 'setups'>): ShareContext['sameCut'] {
   const ops = new Map<string, PlanOperationDTO>()

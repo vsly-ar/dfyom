@@ -31,6 +31,7 @@ import {
 import { cutTest } from '../../../../core/plan/cut'
 import { unmilledTest } from '../../../../core/plan/passes/laser'
 import { machiningDTO, ownerPlanOperation } from '../../../../core/plan/passes/roughing'
+import { separable } from '../../../../core/plan/passes/share'
 import { sectionToolpath, type MachiningSection } from '../../../../core/plan/passes/sections'
 import { setupProgram, type ProgramStep } from '../../../../core/plan/program-tools'
 import type { Machine } from '../../../../core/library/machine'
@@ -345,6 +346,8 @@ export function ZRefButton({
  */
 function RunToolMenu({
   planId,
+  setupId,
+  shared,
   operationIds,
   tool,
   units,
@@ -352,6 +355,9 @@ function RunToolMenu({
   onRefused,
 }: {
   planId: string
+  setupId: string
+  /** DF1207: the run's shared passes. */
+  shared: readonly string[]
   operationIds: readonly string[]
   tool: ToolFacts
   units: UnitSystem
@@ -377,7 +383,11 @@ function RunToolMenu({
     })
     onRefused(r.ok ? undefined : m.refused(sentence(r.error.message)))
   }
-  const items: MenuEntry[] =
+  const separate = async () => {
+    const r = await call('plan.setup.update', { planId, setupId, separate: shared })
+    onRefused(r.ok ? undefined : m.refused(sentence(r.error.message)))
+  }
+  const choices: MenuEntry[] =
     tools === undefined
       ? [{ label: m.toolsLoading, disabledReason: m.toolsLoading, onSelect: () => {} }]
       : tools.length === 0
@@ -392,6 +402,14 @@ function RunToolMenu({
               })),
             },
           ]
+  const items: MenuEntry[] =
+    shared.length === 0
+      ? choices
+      : [
+          ...choices,
+          'separator',
+          { label: m.separate, icon: <Icon name="split" />, onSelect: () => void separate() },
+        ]
   return (
     <Menu items={items} onOpenChange={load}>
       <button
@@ -588,6 +606,11 @@ export function ToolChanges({
           o.section.passes.map((p) => planMessages.workbench.passTypes[p.type]),
         )
   }
+  // the stored shared passes the run cuts (a roughing pass's ids name its operation's)
+  const sharedOf = (run: ToolRun<ProgramStep>): string[] => {
+    const ids = new Set(run.operations.flatMap((o) => o.section.passes.map((p) => p.id)))
+    return setup.passes.filter((p) => separable(p) && ids.has(p.id)).map((p) => p.id)
+  }
   const ownerNames = (run: ToolRun<ProgramStep>) =>
     ownerIds(run).flatMap((id) => {
       const op = allPlanOperations(plan).find((o) => o.id === id)
@@ -645,6 +668,8 @@ export function ToolChanges({
                 <span className={styles['toolLine']}>
                   <RunToolMenu
                     planId={plan.id}
+                    setupId={setup.id}
+                    shared={canAssign ? sharedOf(run) : []}
                     operationIds={stored}
                     tool={tool}
                     units={units}

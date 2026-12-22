@@ -17,7 +17,7 @@ import { useRef, useState, type KeyboardEvent } from 'react'
 import type { PlanDTO, SetupDTO } from '../../../../core/plan/plan.dto'
 import { orderedPasses } from '../../../../core/plan/passes/persisted'
 import { machiningSections, passName, wholeOperations } from '../../../../core/plan/passes/sections'
-import { sameCutOf, shareWhereSafe } from '../../../../core/plan/passes/share'
+import { sameCutOf, separable, shareWhereSafe } from '../../../../core/plan/passes/share'
 import { operationDependencies } from '../../../../core/plan/order'
 import { slopeNeighbours } from '../../../../core/plan/slope-neighbours'
 import { partFromDTO } from '../../../../core/design/operation'
@@ -81,8 +81,10 @@ export function PassOrder({
     const own = passes.filter((x) => x.targets[0]?.op === p.targets[0]?.op).length
     return own > 1 && kind !== undefined ? `${name} · ${passName(p.type, kind)}` : name
   }
-  const send = async (passOrder: string[] | 'byOperation' | 'share'): Promise<boolean> => {
-    const r = await call('plan.setup.update', { planId: plan.id, setupId: setup.id, passOrder })
+  const separate = (id: string) => update({ separate: [id] })
+  const send = (passOrder: string[] | 'byOperation' | 'share') => update({ passOrder })
+  const update = async (args: object): Promise<boolean> => {
+    const r = await call('plan.setup.update', { planId: plan.id, setupId: setup.id, ...args })
     if (!r.ok) {
       const first = r.error.issues[0]?.params?.['first']
       setRefusal({
@@ -207,6 +209,14 @@ export function PassOrder({
               </span>
               {canMove ? (
                 <span>
+                  {/* DF1207: also where the passes are listed, not only on the pass itself */}
+                  {separable(p) ? (
+                    <IconButton
+                      label={m.separate}
+                      icon={<Icon name="split" />}
+                      onClick={() => void separate(p.id)}
+                    />
+                  ) : null}
                   <IconButton
                     label={m.earlier}
                     icon={<Icon name="arrow-up" />}

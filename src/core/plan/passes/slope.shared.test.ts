@@ -102,5 +102,20 @@ describe('a slope beside a flat pocket, with a pocket across it cut before its f
       'plan.pass',
     )
     expect(refused.issues[0]!.rule).toBe('dependency')
+    // By operation takes the shared passes apart, and so does separating them
+    const apart = [0, 1, 2].flatMap((k) => [
+      ['clear', [k]],
+      ['walls', [k]],
+    ])
+    await s.run('plan.setup.update', { planId, setupId: setup().id, passOrder: 'byOperation' })
+    expect(passes(['clear', 'walls'])).toEqual(apart)
+    await s.run('plan.setup.update', { planId, setupId: setup().id, passOrder: 'share' })
+    const both = setup().passes.filter((p) => p.targets.length > 1)
+    await s.run('plan.setup.update', {
+      planId,
+      setupId: setup().id,
+      separate: both.map((p) => p.id),
+    })
+    expect(passes(['clear', 'walls'])).toEqual(apart)
   })
 })

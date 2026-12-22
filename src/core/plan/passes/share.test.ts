@@ -4,7 +4,15 @@
 import { describe, expect, it } from 'vitest'
 import type { PassDTO, PlanDTO, PlanOperationDTO, SetupDTO } from '../plan.dto'
 import { syncPasses } from './persisted'
-import { joinTarget, orderIssue, separateUnlike, share, shareWhereSafe } from './share'
+import {
+  joinTarget,
+  orderIssue,
+  separatePasses,
+  separateUnlike,
+  share,
+  sharedApart,
+  shareWhereSafe,
+} from './share'
 
 const pass = (
   id: string,
@@ -180,5 +188,52 @@ describe('a slope beside a flat pocket (DF1207)', () => {
       ['s.walls', ['s', 'f']],
     ])
     expect(shareWhereSafe(both('g', 's'), { sameCut: alike, beside })).toHaveLength(2)
+  })
+})
+
+describe('separating shared passes (DF1207)', () => {
+  const shared = [
+    pass('a.clear', 'clear', ['a', 'b']),
+    pass('a.walls', 'walls', ['a', 'b']),
+    pass('c.drill', 'drill', ['c', 'd']),
+    pass('a.slope', 'slope', ['a']),
+  ]
+
+  it('all of an operation: its passes come together; its own values stay its own', () => {
+    const own = structuredClone(shared)
+    own[0]!.targets[1]!.overrides = { direction: 'conventional' }
+    const got = separatePasses(own, ['a.clear', 'a.walls'])
+    expect(ids(got)).toEqual([
+      ['a.clear', ['a']],
+      ['a.walls', ['a']],
+      ['a.slope', ['a']],
+      ['b.clear', ['b']],
+      ['b.walls', ['b']],
+      ['c.drill', ['c', 'd']],
+    ])
+    expect(got[0]!.params).toEqual({})
+    expect(got[3]!.params).toEqual({ direction: 'conventional' })
+    expect(got[3]!.targets).toEqual([{ op: 'b' }])
+  })
+
+  it('a pass with its own tool keeps its place', () => {
+    const tooled = [...shared.slice(0, 3), { ...shared[3]!, tool: 'v' }]
+    expect(ids(separatePasses(tooled, ['a.clear', 'a.walls'])).at(-1)).toEqual(['a.slope', ['a']])
+  })
+
+  it('one of them: split where it is while another is still shared; unknown and skin stay', () => {
+    expect(ids(separatePasses(shared, ['a.clear']))).toEqual([
+      ['a.clear', ['a']],
+      ['b.clear', ['b']],
+      ['a.walls', ['a', 'b']],
+      ['c.drill', ['c', 'd']],
+      ['a.slope', ['a']],
+    ])
+    const skin = [pass('a.skin', 'skin', ['a', 'b'])]
+    expect(separatePasses(skin, ['a.skin'])).toEqual(skin)
+  })
+
+  it('sharedApart: the shared passes that keep an operation’s passes apart', () => {
+    expect(sharedApart(shared)).toEqual(['a.clear', 'a.walls'])
   })
 })
