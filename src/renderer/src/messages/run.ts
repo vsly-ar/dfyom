@@ -1831,7 +1831,7 @@ export const runMessages = {
     rpm: (rpm: string) => `${rpm} rpm`,
     start: 'Start spindle',
     stop: 'Stop spindle',
-    /** DF215: the Spindle tab's presets and the expected tool's planned speed. */
+    /** DF215: the Spindle tab's presets and the current tool's planned speed. */
     presets: 'Speed presets',
     preset: (rpm: string) => `${rpm} rpm`,
     tool: 'Tool',
@@ -2385,8 +2385,10 @@ export const runMessages = {
     /** DF228 RL4: the end notes' (i). */
     stoppedHint: 'The machine kept its position: resume from where it stopped, or start again.',
     waitingToolChange: (n: number, name: string) => `Waiting for tool change ${n}: ${name}`,
-    /** DF216: the tool expected in the spindle (the guard's, Q189), its name in bold. */
-    expectedTool: (name: string, n: number) => `Expected tool ${name} (T${n})`,
+    /** DF216, DF1202: the tool in the spindle (the guard's, Q189), its name in bold. */
+    currentTool: (name: string, n: number) => `Current tool ${name} (T${n})`,
+    /** DF785: with the tool out for the laser: the laser, as the operations list names it. */
+    currentLaser: (laser: string) => `Current tool ${laser}`,
     waitingPause: (message: string) => `Paused: ${message}`,
     openWait: 'Show instructions',
     waitingSetupChange: (n: number, name: string) => `Next: setup ${n}, ${name}`,

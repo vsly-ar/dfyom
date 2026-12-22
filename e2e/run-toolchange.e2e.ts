@@ -189,7 +189,7 @@ test('run: a tool change waits at the machine tool-change Z and says so (DF169) 
     await expect(change).toBeVisible({ timeout: 120_000 })
     // DF945: the new tool's stickout on its card: the flutes' 8 mm + 1; the same in the Position panel
     await expect(change.locator('[data-tool-stickout]')).toContainText('Stickout 9 mm')
-    await expect(page.locator('[data-expected-tool]')).toContainText(
+    await expect(page.locator('[data-current-tool]')).toContainText(
       'Chamfer 6 (T2) · stickout 9 mm',
     )
     // DF972: while the change waits no listed tool is marked as in the spindle

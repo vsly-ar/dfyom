@@ -1,5 +1,5 @@
 // The spindle panel (v0.5 RV1; the navigator's Spindle tab since DF215): the state from the status
-// report ("Off", or "12 000 rpm · CW" in the accent while it turns), the expected tool with its
+// report ("Off", or "12 000 rpm · CW" in the accent while it turns), the current tool with its
 // planned speed and "Use … rpm", speed presets (DF215), the speed slider over the machine's
 // minSpeed–maxSpeed, "Start spindle" (confirmed; Idle only, its gate's reason as the description)
 // (DF143: not for an advanced user) and "Stop spindle" (never confirmed, whenever connected outside a run: in a jog the host cancels
@@ -68,7 +68,7 @@ export function SpindleControl({
   status: RunStatus
   machine: MachineOverrideLimits
   onSpindle: (on: boolean, rpm?: number) => Promise<void> | void
-  /** DF215: the expected tool (a plan whose setup has one). */
+  /** DF215: the current tool (a plan whose setup has one). */
   tool?: SpindleTool | undefined
   /**
    * The id of a reason the navigator already shows (its notice line), or '': each reason is said
@@ -91,7 +91,7 @@ export function SpindleControl({
   const clamp = (v: number) => Math.min(range.max, Math.max(range.min, v))
   const planned = tool?.rpm === undefined ? undefined : clamp(tool.rpm)
   // DF345: the speed shown (slider, pressed preset) is the commanded one while it turns under a
-  // run, else the one chosen here, else the turning speed, the expected tool's planned speed, or
+  // run, else the one chosen here, else the turning speed, the current tool's planned speed, or
   // the range's middle
   const commanded = turning ? status.spindle : undefined
   const owned = activeJob(status) !== undefined && commanded !== undefined
@@ -133,7 +133,7 @@ export function SpindleControl({
         </span>
       </div>
       {tool === undefined ? null : (
-        // DF216: the expected tool's name in bold
+        // DF216: the current tool's name in bold
         <div className={styles['spindleTool']} data-planned-tool="">
           <p>
             {m.tool} <strong>{tool.name}</strong>

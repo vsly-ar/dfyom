@@ -1067,14 +1067,14 @@
 }
 
 /* DF216: the expected tool, its name in bold (ToolName.tsx) */
-.expectedTool {
+.currentTool {
   margin: 0;
   font-size: var(--text-sm);
   line-height: var(--lh-sm);
   color: var(--text-muted);
 }
 
-.expectedTool strong,
+.currentTool strong,
 .wait strong {
   font-weight: var(--weight-bold);
   color: var(--text);
