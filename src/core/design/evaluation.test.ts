@@ -779,6 +779,42 @@ describe('parts at a step (partAtStep)', () => {
     expect(s.runs).toHaveLength(3)
   })
 
+  it('two viewers of one part at different steps both get theirs', async () => {
+    const s = await stepped()
+    const a = s.at(one!, { viewer: 'a' })
+    const b = s.at(two!, { viewer: 'b' })
+    expect(s.runs[1]!.signal.aborted).toBe(false)
+    await finish(s.runs[1]!)
+    expectOk(await a)
+    await finish(s.runs[2]!)
+    expectOk(await b)
+    // the same step for both is run once
+    const again = [s.at([], { viewer: 'a' }), s.at([], { viewer: 'b' })]
+    await finish(s.runs[3]!)
+    expect(expectOk(await again[0]!)).toBe(expectOk(await again[1]!))
+    expect(s.runs).toHaveLength(4)
+    // an edit ends both
+    const both = [s.at(one!, { viewer: 'a' }), s.at(['facing3'], { viewer: 'b' })]
+    expectOk(await both[0]!)
+    await s.setDepth('0.6')
+    expectErrCode(await both[1]!, 'op.aborted')
+  })
+
+  it('one viewer’s warm-up gives way to another’s request', async () => {
+    const s = await stepped()
+    const a = s.at(one!, { viewer: 'a', warmUp: [two!] })
+    await finish(s.runs[1]!)
+    expectOk(await a)
+    expect(s.cut(2)).toEqual(two)
+    const b = s.at(['facing3'], { viewer: 'b' })
+    expect(s.runs[2]!.signal.aborted).toBe(true)
+    await settle()
+    expect(s.cut(3)).toEqual(['facing3'])
+    await finish(s.runs[3]!)
+    expectOk(await b)
+    expect(s.cut(4)).toEqual(two)
+  })
+
   it('its signal aborts it, unless someone else waits', async () => {
     const s = await stepped()
     const [a, b] = [new AbortController(), new AbortController()]

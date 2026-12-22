@@ -360,7 +360,7 @@ describe('Plan simulation (v0.7 PW10)', () => {
     expect(scene().tool).toBeNull()
   })
 
-  it('SV5: Cut so far or Raw; the 3D view’s cut so far is the Simulation’s start; axe', async () => {
+  it('SV5: Cut so far or Raw; axe', async () => {
     const t = await renderSim({ twoTools: true, row: 'Pocket 2' })
     await t.user.click(within(t.canvas()).getByRole('radio', { name: 'Simulation' }))
     await waitFor(() => expect(t.bar()).toHaveAttribute('data-status', 'ready'), {
@@ -382,30 +382,8 @@ describe('Plan simulation (v0.7 PW10)', () => {
     // the bar keeps no stock chip: the Stock group has them
     expect(within(t.bar()).queryByText('Laying stock')).toBeNull()
     await expectNoAxeViolations()
-    act(() => sim.getState().seek(sim.getState().duration / 2))
-    // the 3D view: the C5 view until its Stock cut so far is on
+    // the 3D view keeps none of it (DF1125: the part at the step)
     await t.user.click(within(t.canvas()).getByRole('radio', { name: '3D' }))
-    const toggle = () => screen.getByRole('button', { name: 'Stock cut so far' })
-    expect(toggle()).toHaveAttribute('aria-pressed', 'false')
-    await waitFor(() => expect(sim.getState().active).toBe(false))
-    expect(probe.scene!.simStock).toBeUndefined()
-    await t.user.click(toggle())
-    expect(toggle()).toHaveAttribute('aria-pressed', 'true')
-    // the same job as the Simulation's Operation scope, cut so far (not its Raw), at its start
-    await waitFor(() => expect(sim.getState().key).toBe(soFar))
-    await waitFor(() => expect(sim.getState().status).toBe('ready'), { timeout: 10_000 })
-    expect(sim.getState().still).toBe(true)
-    expect(sim.getState().time).toBe(0)
-    await waitFor(() => expect(probe.scene!.simStock).toBeDefined())
-    // no playhead: no tool marker; the 3D view's toolpaths, the part under the stock
-    expect(probe.scene!.tool).toBeNull()
-    expect(probe.scene!.simPart).toBeUndefined()
-    expect(probe.scene!.aheadShown).toBeUndefined()
-    act(() => sim.getState().play())
-    expect(sim.getState().playing).toBe(false)
-    await expectNoAxeViolations()
-    // off: the C5 view again
-    await t.user.click(toggle())
     await waitFor(() => expect(sim.getState().active).toBe(false))
     expect(probe.scene!.simStock).toBeUndefined()
   })

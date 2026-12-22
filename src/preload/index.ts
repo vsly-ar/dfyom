@@ -13,6 +13,7 @@ import {
   type LocalHttpState,
   type MenuAction,
   type PartEvaluationView,
+  type PlanStepReply,
   type PreloadApi,
   type ProjectSnapshot,
   type RecentProjectView,
@@ -167,6 +168,8 @@ const api: PreloadApi = {
       ipcRenderer.invoke(IPC.evaluationGet, partId) as Promise<PartEvaluationView | null>,
     getPlan: (planId) =>
       ipcRenderer.invoke(IPC.evaluationPlanGet, planId) as Promise<PartEvaluationView | null>,
+    planAtStep: (request) =>
+      ipcRenderer.invoke(IPC.evaluationPlanAtStep, request) as Promise<PlanStepReply | null>,
     onChange: (listener) => on<PartEvaluationView>(IPC.evaluationChanged, listener),
   },
   files: {

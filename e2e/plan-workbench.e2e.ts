@@ -809,8 +809,12 @@ test('PW5: the operation workbench – dock, canvas control, keys, inspector, 3D
 
   // ── narrow: the inspector overlays, the dock ends beside it ────────────────────────────────
   await page.setViewportSize({ width: 1024, height: 700 })
-  if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
-  await expect(passes).toBeVisible()
+  // the resize closes the inspector a moment later: opened again until it stays
+  await expect(async () => {
+    if (!(await inspector.isVisible()))
+      await page.getByRole('button', { name: 'Inspector' }).click({ timeout: 2_000 })
+    await expect(passes).toBeVisible({ timeout: 2_000 })
+  }).toPass({ timeout: 30_000 })
   await shoot(page, 'narrow')
   await page.setViewportSize({ width: 1280, height: 800 })
 

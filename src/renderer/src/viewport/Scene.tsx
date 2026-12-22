@@ -26,6 +26,7 @@ import {
   surfaceAtFace,
   triangleCount,
   type Box,
+  type PartStepView,
   type SurfaceGlyph,
   type SurfaceTarget,
   type OutlineLoop,
@@ -42,6 +43,7 @@ import {
 import { TabMarkers, type TabOverlay } from './TabMarkers'
 import { ClonePathLayer } from './ClonePath'
 import type { ClonePathOverlay } from './clone-path'
+import { PartStepFade, useStepChange } from './PartStepFade'
 import { ReferenceGhost, type ReferenceGhostView } from './ReferenceGhost'
 import { ReferenceOverlay, type ReferenceOverlayView } from './ReferenceOverlay'
 import { DeviationLayer, RegionMarker, useFadeIn, type RegionMarkerView } from './DeviationLayer'
@@ -72,6 +74,8 @@ export interface SceneProps {
   bounds: Box | undefined
   palette: Palette
   surfaceState: SurfaceState
+  /** DF1125: the mesh is the part at a step; a change of step cross-fades. */
+  partStep?: PartStepView | null
   /** Live outline of the edited operation (pending evaluation). */
   outline?: readonly OutlineLoop[] | null
   /** Error marker (failed evaluation). */
@@ -267,7 +271,7 @@ export function Scene(props: SceneProps): React.JSX.Element {
             props.run?.simPart === undefined &&
             props.run?.simStock === undefined &&
             props.run?.inProcessStock?.solid !== true ? (
-              <PartMesh {...props} mesh={mesh} waste={waste} />
+              <SteppedPart {...props} mesh={mesh} waste={waste} />
             ) : null}
             {framed ? (
               <PartFrameLayer view={props.partFrame!} palette={palette} waste={waste} />
@@ -433,6 +437,24 @@ function Lights({ bounds }: { bounds: Box | undefined }): React.JSX.Element {
     <>
       <hemisphereLight args={[0xffffff, 0x8a8f99, 1.6]} position={[0, 0, 1]} />
       <directionalLight ref={light} intensity={1.4} />
+    </>
+  )
+}
+
+/** The part, cross-faded when its step changes (DF1125). */
+function SteppedPart(
+  props: SceneProps & { mesh: ViewportMesh; waste: WasteUniforms | null },
+): React.JSX.Element {
+  const { mesh, partStep = null, reducedMotion = false, surfaceState, palette } = props
+  const { change, done } = useStepChange(mesh, partStep, reducedMotion)
+  return (
+    <>
+      <group visible={change?.grows !== true}>
+        <PartMesh {...props} />
+      </group>
+      {change !== null ? (
+        <PartStepFade change={change} surfaceState={surfaceState} palette={palette} onDone={done} />
+      ) : null}
     </>
   )
 }

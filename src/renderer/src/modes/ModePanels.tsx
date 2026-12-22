@@ -27,6 +27,7 @@ import {
   usePlanFocus,
   usePlanPartScene,
   usePlanScene,
+  usePlanSurfaceClick,
 } from './plan'
 import {
   JogHotkeys,
@@ -192,6 +193,7 @@ export function useModeScene(mode: AppMode): SceneProps {
   const runFocus = useRunFocus(run)
   const plan = usePlanScene(mode)
   const planPart = usePlanPartScene(mode)
+  const planClick = usePlanSurfaceClick(mode)
   const deviation = usePlanDeviationScene(mode)
   // v0.7 PW5: the selected plan operation framed (the deviation region when it is newer)
   const planFocus = usePlanFocus(plan, deviation.focus)
@@ -207,6 +209,7 @@ export function useModeScene(mode: AppMode): SceneProps {
   const { focus: _, ...marker } = deviation
   return {
     ...(planPart ?? base),
+    onSurfaceClick: planClick,
     run: plan,
     ...marker,
     ...(planFocus === undefined ? {} : { focus: planFocus }),

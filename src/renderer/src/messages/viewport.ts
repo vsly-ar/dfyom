@@ -66,6 +66,9 @@ export const viewportMessages = {
   /** DF135 C5 (cut-state.md#in-process-stock-display-c5). */
   inProcessStock: (n: number): string =>
     `In-process stock shown: the material left after ${n} already-cut ${n === 1 ? 'operation' : 'operations'}.`,
+  /** DF1125: the part at a step (proposal-part-at-step.md). */
+  partStep: (n: number): string =>
+    `In process: the part after ${n} ${n === 1 ? 'operation' : 'operations'}.`,
   /** Hardening DF227 SM4 (run-simulation.md#implementation-sm4). */
   simStock: 'Simulated stock shown as cut, instead of the part.',
   keys: 'Keys: 1 to 4 Top, Front, Right and Isometric view, Shift and 1 to 3 Bottom, Back and Left view, F fit, arrows orbit, Shift and arrows pan, plus and minus zoom.',
