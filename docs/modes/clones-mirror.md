@@ -1,6 +1,6 @@
 # Clones mirror: mirrored copies of the instances across a line
 
-Status: accepted (2026-11-26; hardening [DF126](../plans/hardening.md#intake-user-feedback-goes-here), the user's TG #413 "when creating clones, I'd like a mirror option that mirrors previous instances across a selected reference – typically part's center in X or Y axis, but selecting other feature's center as reference would be useful too."; [Q161–Q166](#questions-for-the-user) take their recommendations, accepted by delegation D78) · Extends: [features.md § Clones](features.md#clones) (rows, numbering, checks) and [§ Clones v2: groups](features.md#clones-v2-groups-df40) · Related: [design-v0.3.md § Placing a shape on a face](design-v0.3.md#placing-a-shape-on-a-face) (the named shape's `mirror` flag), [roughing.md § Implementation (R5)](roughing.md#implementation-r5) (roughing in Clones), [split-parts.md](split-parts.md), [llm-api.md](../architecture/llm-api.md) (`tools/list` budget) · Terms: [glossary.md](../glossary.md)
+Status: accepted (2026-11-26; hardening [DF126](../plans/hardening.md#intake-user-feedback-goes-here), the user's TG #413 "when creating clones, I'd like a mirror option that mirrors previous instances across a selected reference – typically part's center in X or Y axis, but selecting other feature's center as reference would be useful too."; [Q161–Q166](#questions-for-the-user) take their recommendations, accepted by delegation D78) · Extends: [features.md § Clones](features.md#clones) (rows, numbering, checks) and [§ Clones v2: groups](features.md#clones-v2-groups-df40) · **Draft, not built:** [slopes, and the Flip switch](#slopes-and-the-flip-switch-df1194) (DF1194) · Related: [design-v0.3.md § Placing a shape on a face](design-v0.3.md#placing-a-shape-on-a-face) (the named shape's `mirror` flag), [roughing.md § Implementation (R5)](roughing.md#implementation-r5) (roughing in Clones), [split-parts.md](split-parts.md), [llm-api.md](../architecture/llm-api.md) (`tools/list` budget) · Terms: [glossary.md](../glossary.md)
 
 Clones v1 places only **translated** copies: every instance keeps the source's orientation (D30, [features.md § Properties](features.md#properties) "rotation"). A symmetric part (a pair of handles, a left and a right bracket slot, four corner pockets of a box lid) needs **mirrored** copies, which a translation gives only when the source is itself symmetric. This doc adds a mirror to Clones: one new path row kind, `mirror`, that appends a mirror image of every instance placed so far.
 
@@ -148,3 +148,72 @@ Written before the [part frame](../plans/proposal-stock-and-part.md), this doc c
 - `clonesWarnings` walks the path in the part (`SpanGeometry.framed`) and moves the instances onto the stock (`instancesOnStock`): the footprints are in stock coordinates.
 - **Rows in projects** keep their clones where they were: the stored row and its expansion did not change.
 - **No "Stock centre" choice:** it never placed anything there. A line through the stock's centre is a **Coordinate**.
+
+## Slopes, and the Flip switch (DF1194)
+
+Status: **draft** (2026-12-22; hardening [DF1194](../plans/hardening.md#intake-user-feedback-goes-here), the user: "when mirroring an operation/feature, add a "flip" option (along the same axis that is used to mirror)", so that a sloped pocket and its mirrored twin need not be drawn twice). Not built; the rest of this doc is.
+
+### The problem, as measured
+
+| Case                                                  | Today                                                                                                                                                     |
+| ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Position, rotation, anchor, named shape, tabs, relief | Mirrored ([How an instance is mirrored](#how-an-instance-is-mirrored)). "Place mirrored" and "shape mirrored" both exist and always go together           |
+| **A sloped pocket in any Clones**, mirrored or not    | **Refused** (`slopeKind`, "a sloped floor is for a blind pocket…"): `checkSlope` allows no owned operation, and a clone instance is owned                 |
+| A sloped pocket centred on the mirror line            | Its copy is dropped as "on the line" (`sourceSymmetry` reads the outline only), so nothing is refused and nothing is made, though the slopes would differ |
+| The slope's direction, once the refusal is gone       | Copied, not mirrored: `instanceOf` keeps the plane id, so the copy would fall the same way as its source                                                  |
+
+So the user's case needs no option at all: it needs the slope to be mirrored like everything else. The option is for the opposite wish, a copy that is **not** turned round (lettering, a part that must point the same way), which [Q164](#questions-for-the-user) left for later.
+
+### Design
+
+- **FL-A: a mirrored instance's slope is mirrored, always.** A flip along the axis the slope's hinge lies across (`flip: 'u'` with `uMin`/`uMax`, `'v'` with `vMin`/`vMax`) swaps the hinge for the opposite one; a flip along the other axis leaves it. Same angle, same depth: the depth is read at the shallowest point ([SF2](sloped-floor.md#decisions-stated-assumptions)), which is mirrored too.
+- **FL-B: clone instances may be sloped.** `slopeKind` refuses other owned operations (patterns, holes) as before.
+- **FL-C: Flip on the mirror row,** on by default. Off: only the place is mirrored. Each instance is moved, unturned, so that the centre of its footprint box lands on the mirrored centre; a group moves as one, by the box of the whole group.
+
+Alternatives, not chosen:
+
+- An option that turns the slope, off by default: a mirror image that is not one stays the default.
+- A generated plane per mirrored instance: planes the user did not make in every plane list.
+- The hinge as a field of the pocket: a second way to say what the plane says.
+
+### Data and commands
+
+- **Instance record:** `slopeTurned?: true` beside `slope`, written by the expansion only (no command takes it; refused on an operation that is no clone instance). A clone of a clone toggles it. Absent = as today.
+- **One reader:** `slopeHinge(op, plane)` in [`design/plane.ts`](../../src/core/design/plane.ts), used where the hinge is read today: `withSlope` ([`geometry-input.ts`](../../src/core/design/geometry-input.ts)), `planeTilt` ([`surfaces.ts`](../../src/core/design/surfaces.ts)), the plane sheets and the Slope field of the renderer. The geometry and the toolpath read the gradient and need no change.
+- **Row:** `keep?: true` on the `mirror` row ("only the place"); `flip` is taken, it names the axis. No new tool.
+- **`tools/list`:** `keep` and its words cost ≈ 50 characters where 9 are left (119,991 of 120,000). The `rows` description of `design.clones.add` (623 characters, the longest in the listing) says the same in 522, `keep` included: **−79 net**.
+
+### Rules
+
+- `sourceSymmetry` counts a slope as asymmetric along its hinge axis, so a sloped pocket centred on the line gets its mirrored copy. The two overlap fully: `dfm.cloneOverlap` as for any asymmetric shape on the line.
+- With Flip off a copy whose centre is on the line is its original: dropped, counted "on the line".
+- Duplicate detection keys on the turned slope as on the other flips.
+- Slope pass edges: a margin set for one side (`uMin`, …) is shared by all instances of a source; on a turned instance it goes to the opposite side.
+- An operation **on** a plane (`on: 'plane1'`) stays on it, as today.
+
+### UI
+
+The mirror card gets one switch, **Flip**, under "Mirror in"; (i): "Off: the copies keep the direction of the original, only their place is mirrored." A mirrored sloped instance's inspector shows its Slope read-only with the hinge it falls from. Nothing else.
+
+### Edge cases and tests
+
+- Pocket sloped along u, mirrored in u, in v, in both: the removed volume equals the source's, and the floor heights are the reflected ones (closed form, as `sloped-floor.test.ts`).
+- A translated clone of a sloped pocket works; a sloped cell of a pattern is still refused.
+- A Clones of a Clones, both mirrored in u: turned twice = not turned.
+- Editing the plane's angle changes both; changing its hinge from `uMin` to `uMax` changes both.
+- A sloped pocket on the line; a slope breakout ([SF8](sloped-floor.md#decisions-stated-assumptions)) mirrored; its roughing and its slope pass in plan order (one tool change).
+- Flip off: an asymmetric named shape and a text keep their orientation; a group keeps its layout.
+
+### Build order
+
+| Slice | What                                                                                                               | Size       |
+| ----- | ------------------------------------------------------------------------------------------------------------------ | ---------- |
+| FL1   | FL-A and FL-B: the refusal lifted, the turned slope, `slopeHinge`, symmetry and duplicates. Solves the user's case | S: ½–1 day |
+| FL2   | FL-C in the core and the agent API; the shorter `rows` text                                                        | S: ½ day   |
+| FL3   | The Flip switch, ghosts and the instance read-out                                                                  | S: ½ day   |
+
+### Open questions
+
+1. **FLQ1 – Is the slope mirrored without asking?** _Recommendation: yes_ (FL-A). No existing project changes: a cloned slope could not be made before.
+2. **FLQ2 – Build the Flip switch now or on request?** _Recommendation: now,_ after FL1: small, asked for by name, and texts need it.
+3. **FLQ3 – Flip off per row or per operation of a group?** _Recommendation: per row._ A label among mirrored pockets is its own Clones.
