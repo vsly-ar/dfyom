@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { cssRule } from '../test/css'
 import { expectNoAxeViolations, renderUi } from '../test/render'
 import { sampleMesh, SAMPLE_PICK_ELIGIBLE, SAMPLE_STOCK } from './sample-mesh'
+import type { OperationDragView } from './OperationDragLayer'
 import { Viewport } from './Viewport'
 import { toolpathLines } from './toolpath-lines'
 import type { ToolpathView } from './RunLayer'
@@ -585,5 +586,52 @@ describe('Viewport', () => {
     })
     expect(cssRule(css, '.poseChip')).toMatchObject({ 'margin-left': 'auto' })
     expect(cssRule(css, '.toolpathLegend')).not.toHaveProperty('position')
+  })
+
+  it('DF1190: names what Ctrl does with the selected pocket, or why it does nothing', () => {
+    const at = { origin: [0, 0, 0], u: [1, 0, 0], v: [0, 1, 0], n: [0, 0, 1] } as const
+    const drag = {
+      frame: at,
+      w: 0,
+      span: [
+        [0, 100],
+        [0, 60],
+      ],
+      shape: {
+        kind: 'rectangle',
+        at: [30, 20],
+        anchor: [0, 0],
+        length: 40,
+        width: 20,
+        cornerRadius: 0,
+        rotation: 0,
+      },
+      held: { x: false, y: false, length: false, width: false },
+      lines: [],
+      grid: 1,
+      min: 1,
+      onCommit: async () => true,
+      labels: { grips: {} as never, chip: () => '' },
+    } as const satisfies OperationDragView
+    const { unmount } = renderUi(<Viewport mesh={mesh} operationDrag={drag} />)
+    expect(screen.getByTestId('move-hint')).toHaveTextContent(/^Ctrl Move · Resize$/)
+    expect(sceneProps.last).toMatchObject({ operationDrag: drag, moveKey: false })
+    const region = screen.getByRole('region', { name: '3D viewport' })
+    fireEvent.pointerMove(region, { ctrlKey: true })
+    expect(sceneProps.last['moveKey']).toBe(true)
+    // the reason only while the key is held
+    unmount()
+    const copy = renderUi(<Viewport mesh={mesh} operationDrag={{ refused: 'Copy of Pocket 1' }} />)
+    expect(screen.queryByTestId('move-refused')).toBeNull()
+    fireEvent.pointerMove(screen.getByRole('region', { name: '3D viewport' }), { ctrlKey: true })
+    expect(sceneProps.last['operationDrag']).toBeNull()
+    expect(screen.getByTestId('move-refused')).toHaveTextContent('Copy of Pocket 1')
+    fireEvent.keyUp(window, { key: 'Control' })
+    expect(screen.queryByTestId('move-refused')).toBeNull()
+    // Measure has the pointer
+    copy.unmount()
+    renderUi(<Viewport mesh={mesh} operationDrag={drag} measuring />)
+    expect(screen.queryByTestId('move-hint')).toBeNull()
+    expect(sceneProps.last['operationDrag']).toBeNull()
   })
 })

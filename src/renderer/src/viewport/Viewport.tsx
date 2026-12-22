@@ -118,6 +118,8 @@ import { canvasSettings, softwareWebGl } from './software-gl'
 import type { ConstructionOverlay } from './ConstructionLayer'
 import type { PlaneView } from './PlaneLayer'
 import type { LoopPickView } from './EdgePick3d'
+import { MOVE_KEY_CAP, useMoveKey } from './move-key'
+import type { OperationDragRefusal, OperationDragView } from './OperationDragLayer'
 import styles from './Viewport.module.css'
 
 /** `--delay-indicator` (tokens.css): the outdated tint of a pending evaluation waits this long. */
@@ -200,6 +202,8 @@ export interface ViewportProps {
   anchor?: AnchorOverlay | null
   /** Tab markers and the start point of the selected profile, draggable (task U2). */
   tabs?: TabOverlay | null
+  /** DF1190: the selected operation's move and resize handles, or why it has none (Ctrl held). */
+  operationDrag?: OperationDragView | OperationDragRefusal | null
   /** The exploded split preview with draggable lines and levels (split parts 4a polish). */
   split?: SplitOverlay | null
   /**
@@ -414,6 +418,7 @@ export function Viewport({
   frame = null,
   anchor = null,
   tabs = null,
+  operationDrag = null,
   split = null,
   guide = null,
   findings = null,
@@ -886,6 +891,9 @@ export function Viewport({
     }
   }
   const coordOn = coordinates && !pick
+  // DF1190: the selected operation moves in the view while the key is held
+  const movable = pick || measureOn || coordOn ? null : operationDrag
+  const moveKey = useMoveKey(regionRef, movable !== null)
   // DF225 U1: hover a move for its role, except while picking (the legend's toggles always apply)
   const hoverMoves = run?.lines != null && run.lines.segments > 0 && !pick
   const toolpathView = useMemo(
@@ -1270,6 +1278,9 @@ export function Viewport({
     .join(' ')
   const showLegend = Boolean(run?.lines && run.lines.segments > 0 && run.noLegend !== true)
   const showPoseChip = Boolean(pose && poseLabel)
+  // DF1190: its handles, else the reason while the key is held
+  const mover = movable !== null && !('refused' in movable) ? movable : null
+  const refused = movable !== null && 'refused' in movable && moveKey ? movable.refused : null
 
   return (
     <div
@@ -1398,6 +1409,8 @@ export function Viewport({
           frame={frame}
           anchor={anchor}
           tabs={pick ? null : tabs}
+          operationDrag={mover}
+          moveKey={moveKey}
           split={pick ? null : split}
           clonePath={pick ? null : clonePath}
           guide={guide}
@@ -1557,13 +1570,23 @@ export function Viewport({
       </div>
       {/* DF582: the toolpath legend (left) and the pose chip (right) share one bottom row, so a
           narrow view wraps the chip above the legend instead of laying one over the other */}
-      {showLegend || showPoseChip ? (
+      {showLegend || showPoseChip || mover !== null || refused !== null ? (
         <div
           className={styles['viewBottom']}
           data-testid="view-bottom"
           style={insetRight ? { right: `calc(var(--space-3) + ${insetRight}px)` } : undefined}
         >
           {showLegend ? <ToolpathLegend hidden={hiddenGroups} onToggle={toggleGroup} /> : null}
+          {mover !== null ? (
+            <div className={styles['keyHint']} data-testid="move-hint">
+              <kbd>{MOVE_KEY_CAP}</kbd>{' '}
+              {mover.shape.kind === 'named' ? msg.moveHint.named : msg.moveHint.sized}
+            </div>
+          ) : refused !== null ? (
+            <div className={styles['keyHint']} data-testid="move-refused" role="status">
+              {refused}
+            </div>
+          ) : null}
           {/* DF560: which setup the posed scene shows, as it sits on the machine */}
           {showPoseChip ? (
             <div key={poseLabel} className={styles['poseChip']} data-testid="pose-chip">

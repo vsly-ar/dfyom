@@ -14,6 +14,7 @@ import { APPLY_SHORTCUT, IS_MAC, shortcutLabel } from './shortcuts'
 
 const m = projectMessages.shortcuts
 const alt = IS_MAC ? '⌥' : 'Alt+'
+const ctrl = IS_MAC ? '⌘' : 'Ctrl+'
 const shift = IS_MAC ? '⇧' : 'Shift+'
 
 /** The list, grouped as the menu is (whole sentences live in messages; keys are symbols). */
@@ -75,6 +76,7 @@ export const SHORTCUTS: readonly { group: keyof typeof m.groups; items: [string,
       [shortcutLabel('E', { shift: true }), m.what.openShapeEditor],
       [`${alt}↑ ${alt}↓`, m.what.move],
       [`${shift}F10`, m.what.rowMenu],
+      [`${ctrl}drag`, m.what.moveOperation],
       [`${alt}drag`, m.what.noSnap],
       [`${shift}drag`, m.what.angleStep],
     ],

@@ -14,6 +14,10 @@ A pocket has a shape (a rectangle, a circle or a named [[shapes|shape]]), the [[
 
 The position fields give the shape's [[face-target#anchor|anchor]] point on the face, in the face's u and v axes (X and Y on the top). A named shape can be mirrored, rotated and scaled about its anchor; a scale of 1 is its drawn size.
 
+## Move and resize in the view
+
+Hold `Ctrl` (`⌘` on a Mac) with a pocket selected: handles show on it. Drag inside the outline to move it, a side or corner to resize it; the opposite side stays, a circle keeps its centre, a named shape only moves. It snaps to the edges and centre lines of the part and to other shapes, else to the grid; `Alt` turns that off. `Escape` drops the drag; one drag is one undo step. A value a formula gives is marked ƒ and stays as it is. A copy follows its original, so move that one.
+
 ## Depth and through
 
 **Depth** is measured down from On to the floor. **Through** cuts to the opposite face with the [[breakthrough]], so no skin is left; the depth is kept for when you switch Through off.

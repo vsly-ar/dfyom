@@ -223,6 +223,7 @@ export const projectMessages = {
       measure: 'Measure (dimension): point to point; Shift locks to an axis, Esc clears, then ends',
       coordinates: 'Coordinates: X Y Z of a point; a click pins it, Delete removes it, Esc ends',
       edgeFilter: 'Select edges (Design): Shift-click adds, Esc clears, then ends',
+      moveOperation: 'Drag the selected pocket: move; its handles: resize',
       noSnap: 'Drag a handle or tab without snapping',
       angleStep: 'Drag a handle in 15° steps (no snapping)',
       commit: 'Commit the value (one undo step) and apply',

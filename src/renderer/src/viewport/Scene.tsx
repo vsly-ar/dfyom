@@ -71,6 +71,7 @@ import {
   type WasteUniforms,
 } from './PartFrameLayer'
 import type { MeasureSolid } from './edge-hover'
+import { OperationDragLayer, type OperationDragView } from './OperationDragLayer'
 import { EdgePick3d, type LoopPickView } from './EdgePick3d'
 import { Line } from './Line'
 
@@ -116,6 +117,9 @@ export interface SceneProps {
   anchor?: AnchorOverlay | null
   /** Tab markers of the selected profile (task U2). */
   tabs?: TabOverlay | null
+  /** DF1190: the selected operation's move and resize handles, shown while `moveKey` is held. */
+  operationDrag?: OperationDragView | null
+  moveKey?: boolean
   /** Thin dashed guide loops, e.g. the rotated bounding box (task U2). */
   guide?: readonly OutlineLoop[] | null
   /** The clone path of a Clones selection or draft (v0.4 task U3). */
@@ -402,6 +406,13 @@ export function Scene(props: SceneProps): React.JSX.Element {
         {props.guide ? <GuideLoops loops={props.guide} colour={palette.edge} /> : null}
         {frame ? <FrameAxes frame={frame} palette={palette} /> : null}
         {props.tabs ? <TabMarkers tabs={props.tabs} palette={palette} /> : null}
+        {props.operationDrag ? (
+          <OperationDragLayer
+            view={props.operationDrag}
+            active={props.moveKey === true}
+            palette={palette}
+          />
+        ) : null}
         {props.clonePath ? (
           <ClonePathLayer
             overlay={props.clonePath}

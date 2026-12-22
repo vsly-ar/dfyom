@@ -2614,6 +2614,24 @@ export const designMessages = {
     neighbours: (names: readonly string[]) => `Also on the stock: ${names.join(', ')}.`,
   },
 
+  /** DF1190: moving and resizing the selected operation in the view (Ctrl held). */
+  operationDrag: {
+    grips: {
+      move: 'Move',
+      n: 'Resize: back side',
+      s: 'Resize: front side',
+      e: 'Resize: right side',
+      w: 'Resize: left side',
+      ne: 'Resize: back-right corner',
+      nw: 'Resize: back-left corner',
+      se: 'Resize: front-right corner',
+      sw: 'Resize: front-left corner',
+    },
+    copyOf: (name: string) => `Copy of ${name}`,
+    partOf: (name: string) => `Part of ${name}`,
+    follows: (name: string) => `Follows ${name}`,
+  },
+
   viewportSummary: (p: { operations: number; warnings: number; status: EvaluationStatus }) => {
     const ops = p.operations === 1 ? '1 operation' : `${p.operations} operations`
     const warns =

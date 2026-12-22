@@ -16,6 +16,8 @@ const WORDS: Record<RegionWord, string> = {
 const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1)
 
 export const viewportMessages = {
+  /** DF1190: what holding Ctrl does with the selected operation (beside the key's cap). */
+  moveHint: { sized: 'Move · Resize', named: 'Move' },
   region: '3D viewport',
   toolbar: 'View',
   preset: {

@@ -43,6 +43,7 @@ import { clickedFace, faceSelectionId, selectedFace } from './face-selection'
 import { overlayView } from './reference-overlay'
 import { ghostMatrix, referencePlacement, sectionMatrix, stockSizeOf } from './reference-view'
 import { useTabMarkers } from './useTabMarkers'
+import { useOperationDrag } from './useOperationDrag'
 import { useEdgeSideArrow } from './useEdgeSideArrow'
 import { NO_SURFACES, useCornerPick } from './useCornerPick'
 import { useEdgePick } from './useEdgePick'
@@ -278,6 +279,12 @@ export function useDesignScene(): SceneProps {
   const engraving = part?.dto.features?.find((f) => f.id === shown && f.kind === 'engraving')
   // a selected text shows the operation that cuts its letters
   const text = part?.dto.features?.find((f) => f.id === shown && f.kind === 'text')
+  // DF1190: the selected pocket's handles while Ctrl is held
+  const operationDrag = useOperationDrag(
+    part,
+    multi === null && pick === null && !edgeFilterOn && !panel ? shown : null,
+    snapOn ? snapGridMm(gridSetting, units) : null,
+  )
   const selectedOp = ops?.find(
     (o) =>
       o.id === shown ||
@@ -579,6 +586,7 @@ export function useDesignScene(): SceneProps {
     sideUp: up,
     anchor: overlays?.anchor ?? null,
     tabs,
+    operationDrag,
     split: splitScene.split,
     guide: overlays?.guide ?? clones.guide,
     findings,

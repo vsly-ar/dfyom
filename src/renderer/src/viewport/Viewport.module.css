@@ -627,6 +627,28 @@ button.cloneMarker:not([aria-disabled='true']):hover .cloneDot {
   animation: pose-chip-in var(--motion-emphasis) var(--ease-emphasized);
 }
 
+/* DF1190: what holding the key does with the selected pocket, or why not */
+.keyHint {
+  flex: none;
+  /* the row wraps in reverse: its start is the bottom */
+  align-self: flex-start;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: color-mix(in oklab, var(--bg-chrome) 92%, transparent);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  line-height: var(--lh-xs);
+  white-space: nowrap;
+  animation: pose-chip-in var(--motion-emphasis) var(--ease-emphasized);
+}
+
+.keyHint kbd {
+  font: inherit;
+  font-family: var(--font-mono);
+  color: var(--text);
+}
+
 @keyframes pose-chip-in {
   from {
     opacity: 0;
