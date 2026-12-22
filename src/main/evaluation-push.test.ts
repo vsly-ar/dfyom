@@ -16,6 +16,7 @@ const evaluation = {
   volume: 1,
   pieces: 1,
   construction: [],
+  edges: [],
   warnings: [],
   stats: { ms: 1, triangles: 1 },
 }

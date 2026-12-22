@@ -23,6 +23,7 @@ import {
   type ProfileTabs,
   type StockGeometry,
 } from './model'
+import type { PartEdge } from './part-edges'
 import { RELIEF_KINDS, type CornerRelief, type ReliefGeometry } from './relief'
 
 export const Vec2Schema = z.tuple([z.number(), z.number()]).readonly()
@@ -472,6 +473,7 @@ export const PartGeometryInputSchema = exactSchema<PartGeometryInput>()(
       .exactOptional(),
     dependants: z.record(z.string(), z.array(z.string()).readonly()).readonly().exactOptional(),
     cloneGroups: z.array(z.array(z.string()).readonly()).readonly().exactOptional(),
+    edgeBreaks: z.array(z.array(z.string()).readonly()).readonly().exactOptional(),
   }),
 )
 
@@ -517,11 +519,32 @@ const partAtStep = {
 /** `PartAtStep` (evaluate.ts). */
 export const PartAtStepSchema = exactSchema<PartAtStep>()(z.object(partAtStep))
 
+/** `PartEdge` (part-edges.ts). */
+const PartEdgeSchema = exactSchema<PartEdge>()(
+  z.object({
+    direction: z.enum(DIRECTIONS),
+    wall: z.string(),
+    face: z.string(),
+    ends: z.tuple([z.string(), z.string()]).readonly().nullable(),
+    points: z.array(Vec3Schema).readonly(),
+    element: ElementSchema.nullable(),
+    length: z.number(),
+  }),
+)
+
 export const PartEvaluationSchema = exactSchema<PartEvaluation>()(
   z.object({
     ...partAtStep,
     pieces: z.number(),
     warnings: z.array(DfmWarningSchema).readonly(),
+    edges: z
+      .array(
+        z.object({
+          operations: z.array(z.string()).readonly(),
+          runs: z.array(PartEdgeSchema).readonly().nullable(),
+        }),
+      )
+      .readonly(),
     construction: z
       .array(
         z.object({

@@ -103,7 +103,7 @@ import {
   type SurfaceEntry,
 } from './surfaces'
 import { shapeCentre } from './anchor'
-import { instanceOf, stepOf } from './feature'
+import { CLONES_ID, EDGE_BREAK_ID, instanceOf, ownerOf, stepOf } from './feature'
 import { userPlaneFrame } from './plane'
 import { contourRange, hingeDistance, slopeFloor, type SlopeFloor } from '../geometry/slope'
 import type { EdgeTop } from '../geometry/edge-top'
@@ -248,6 +248,7 @@ export function toGeometryInput(
     references,
     ...(Object.keys(dependants.unwrap()).length === 0 ? {} : { dependants: dependants.unwrap() }),
     ...cloneGroups(part.operations),
+    ...edgeBreakGroups(part.operations),
   })
 }
 
@@ -308,6 +309,39 @@ function cloneGroups(ops: readonly Operation[]): { cloneGroups?: string[][] } {
     g.push(op.id)
   }
   return groups.size === 0 ? {} : { cloneGroups: [...groups.values()] }
+}
+
+/**
+ * RE2: the edge breaks (an edge break's operations and free chamfers, not the countersinks of
+ * holes) that share one state of the part, group by group: those in a row, and all copies of one
+ * Clones feature, whose copies would else each need a state. Left out when there are none, so other
+ * inputs stay byte-identical. Doc: docs/architecture/geometry.md#edges-before-an-edge-break
+ */
+function edgeBreakGroups(ops: readonly Operation[]): { edgeBreaks?: string[][] } {
+  const byId = new Map(ops.map((o) => [o.id, o]))
+  const isBreak = (op: Operation): boolean => {
+    if (op.owner.isNone()) return op.kind === 'chamfer'
+    const { featureId, role } = op.owner.unwrap()
+    const source = instanceOf(role) < 2 ? undefined : byId.get(stepOf(role))
+    if (source !== undefined) return isBreak(source)
+    return EDGE_BREAK_ID.test(featureId) || /(^|_)edgeBreak[1-9]\d*_/.test(role)
+  }
+  const groups: string[][] = []
+  let open: string[] | undefined
+  // the feature whose copies the open group collects
+  let copies: string | undefined
+  for (const op of ops) {
+    // removes nothing of its own: a roughing pass, a laser mark
+    if (op.kind === 'mark' || ('roughing' in op && op.roughing === true)) continue
+    const owner = ownerOf(op)
+    const copyOf = owner !== undefined && CLONES_ID.test(owner) ? owner : undefined
+    if (isBreak(op)) {
+      if (open === undefined) groups.push((open = []))
+      open.push(op.id)
+      copies = copyOf
+    } else if (copyOf === undefined || copyOf !== copies) open = undefined
+  }
+  return groups.length === 0 ? {} : { edgeBreaks: groups }
 }
 
 /**

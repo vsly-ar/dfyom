@@ -858,6 +858,13 @@ export interface PartGeometryInput {
    * Grouping changes only the work, never the solid.
    */
   readonly cloneGroups?: readonly (readonly string[])[]
+  /**
+   * Edge breaks (chamfers and fillets on the part's edges) that share one state of the part: every
+   * other operation before the group's last one (`toGeometryInput`). `evaluatePart` stops there and
+   * reads the part's edges (docs/architecture/geometry.md#edges-before-an-edge-break); absent =
+   * none. Like `cloneGroups` it changes only the work, never the solid.
+   */
+  readonly edgeBreaks?: readonly (readonly string[])[]
 }
 
 /**

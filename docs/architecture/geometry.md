@@ -130,6 +130,27 @@ The edges a V-bit can bevel, read from the evaluated solid instead of from opera
 
 Tests: `part-edges.test.ts` (lengths and heights against hand values; every mesh point of a surface within the chord tolerance of its shape).
 
+#### Edges before an edge break
+
+An edge break sits on the part as it was before it, so `evaluatePart` stops there and reads that part's edges (RE2, [proposal](../plans/proposal-real-edges.md#finding-the-edges)). `PartEvaluation.edges` has one entry per group of edge breaks: its operations and their `runs`. Nothing reads them yet: the bevels still come from the operations' loops (RE3 and RE4 change that).
+
+- **Groups.** `toGeometryInput` writes `edgeBreaks`: edge breaks and free chamfers in a row are one group, and so are all copies of one Clones feature. Countersinks of holes are none. A part without edge breaks has no `edgeBreaks` and evaluates exactly as before.
+- **Stages.** Before a group, everything but edge breaks is cut that comes before the group's last operation, in design order. So a cut later in the design does not change the edges a group sees, and the order inside a group does not matter. An earlier group's bevels are cut by then; a bevel is no edge.
+- **Same solid.** Removal does not depend on order: volume and surfaces stay, though a flat face may be triangulated differently.
+- **Kept.** The runs are kept in the operation cache by the inputs of what is cut before them, so an edit of the bevel does not read them again.
+- **A part that cannot be read** (its mesh has triangles on no surface) gives `runs: null`; the evaluation goes on, because a later operation may cut the bad place away.
+- **Not at a step:** `evaluateStep` reads no edges.
+- **Budget:** at most 1.5 times the evaluation without the stop, for one group. Measured 2026-12-22 (`evaluate.perf.ts`, both kinds of run in turn, medians) on a Threadripper 1950X shared with other test runs (load about 50 on 32 threads); the ratio holds, the times are three to four times those of the quiet reference machine:
+
+| Part, one bevelled rim, its group last | All new             | Bevel edited, caches warm | A pocket before it edited, caches warm |
+| -------------------------------------- | ------------------- | ------------------------- | -------------------------------------- |
+| Test part                              | 49 → 60 ms (1.24)   | 33 → 34 ms (1.05)         | 35 → 45 ms (1.29)                      |
+| 30 pockets and 120 drills              | 674 → 874 ms (1.30) | 518 → 586 ms (1.13)       | 455 → 621 ms (1.36)                    |
+
+Several groups are not measured; each new one costs another mesh of the part and another search.
+
+Tests: `design/edges-before-break.test.ts`, `evaluate.perf.ts`.
+
 ### Evaluation rules
 
 - Input is **canonical float64 mm** ([quantities.md](quantities.md#value)); the design layer resolves quantities and expressions before evaluation, so geometry never sees `Quantity` objects or tolerances.
@@ -192,7 +213,7 @@ Checks run in the worker after composition, in table order. Warnings follow [des
 ### Worker and renderer
 
 - `evaluatePart` is a pure worker task run through the `WorkerPort` on the `geometry` lane ([workers.md](workers.md), [ADR 0016](../decisions/0016-compute-workers-in-dispatcher-process.md)). One evaluation per document revision serves UI, MCP and CLI; a newer revision aborts a running one (`op.aborted`). Results are derived data like toolpaths: cached by a hash of `PartGeometryInput`, not in `ProjectDoc`, not persisted. `design.warning.list` adds the warnings of the evaluation of the current input to the parameter warnings ([design.md](../modes/design.md#dfm-warnings-task-28-wiring)).
-- `PartEvaluation`: `positions` (Float32Array, part frame, mm, vertices split at surface boundaries), `indices` (Uint32Array), `triangleSurface` (Uint32Array, index into `surfaces`), `surfaces` (`SurfaceId[]`, only those with triangles), `volume`, `pieces` and `warnings` (geometry warnings only, [evaluation checks](#evaluation-checks)), `stats` (ms, triangles). Typed-array buffers are **transferred**, not copied.
+- `PartEvaluation`: `positions` (Float32Array, part frame, mm, vertices split at surface boundaries), `indices` (Uint32Array), `triangleSurface` (Uint32Array, index into `surfaces`), `surfaces` (`SurfaceId[]`, only those with triangles), `volume`, `pieces` and `warnings` (geometry warnings only, [evaluation checks](#evaluation-checks)), [`edges`](#edges-before-an-edge-break), `stats` (ms, triangles). Typed-array buffers are **transferred**, not copied.
 - Renderer ([ADR 0010](../decisions/0010-react-three-fiber-viewport.md), [viewport](../conventions/ui.md#viewport-task-35)): one `BufferGeometry` per evaluation, non-indexed in triangle order, so the raycast `faceIndex` is the mesh triangle; normals per surface: a corner averages (area-weighted) the triangles around its vertex of the same surface within 30° of its own (flat planes, smooth fillets and drill walls, sharp edges inside one surface stay sharp); picking maps the raycast `faceIndex` through `triangleSurface` to a surface id; highlighting by surface (vertex colours); replaced geometries are disposed. The viewport never computes geometry.
 
 ### WASM lifetime and ownership
