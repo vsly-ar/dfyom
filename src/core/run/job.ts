@@ -55,7 +55,7 @@ import {
 } from '../post/plan-export'
 import { NOTHING_PROVEN } from '../plan/earlier-cuts'
 import { continuesAt, earlierCuts, stoppedAt, type ProvenCuts } from './earlier-cuts'
-import { cutKeys } from '../plan/cut-keys'
+import { allCutKeys } from '../plan/cut-keys'
 import { surfaceMapZero } from './surface-probe'
 import { cutTest } from '../plan/cut'
 import { aidName, planOpLabel, UNKNOWN_OPERATION } from '../plan/labels'
@@ -1243,17 +1243,38 @@ function startCuts(
   const plan = doc.plans[planId]
   if (plan === undefined) return { ...NOTHING_PROVEN, stands: [], keys: {} }
   // by the plan as stored: a chamfer left out since the run changes no other operation's cut
-  const all = cutKeys(stored, planId, services.region2d)
+  const { keys: all, older } = allCutKeys(stored, planId, services.region2d)
   const has = new Set(
     loadPlan(doc, planId, 'startCuts').mapOr<string[]>([], (p) => p.operations.map((o) => o.id)),
   )
   const keys = new Map([...all].filter(([id]) => has.has(id)))
   const record = piece === 'new' ? undefined : m.status().operationRecord
   return {
-    ...earlierCuts(plan, setupId, record, m.target === 'serial', keys),
+    ...earlierCuts(plan, setupId, record, m.target === 'serial', keys, older),
     keys: Object.fromEntries(keys),
   }
 }
+
+/**
+ * RE7: chamfers that a version before 0.6.70 finished in the last run at other places than their
+ * edges have now: they count as not cut, and nobody should cut them again without knowing.
+ * Doc: docs/modes/run-operations.md#a-chamfer-cut-by-an-earlier-version
+ */
+const elsewhereFindings = (plan: PlanDTO, { elsewhere }: ProvenCuts): PlanWarning[] =>
+  plan.setups
+    .flatMap((s) => s.operations)
+    .filter((o) => elsewhere?.includes(o.id) === true)
+    .map((o) => ({
+      code: 'plan.edgeBreak',
+      severity: 'warning',
+      message:
+        `${planOpLabel(plan.design.part, o)} was cut in the last run by an earlier version of the ` +
+        'app, at another height or place than its edge has now: it counts as not cut; mark it as ' +
+        'already cut to keep it as it is',
+      planOperationId: o.id,
+      rule: 'cutBefore',
+      params: { operation: o.designOperationIds[0] ?? '' },
+    }))
 
 /**
  * DF694: refuses a start that counts on the last run's record without the piece it runs on
@@ -1521,7 +1542,10 @@ async function checkAndStart(
       where,
       data: { planId, workZero: [...status.workZero], findings: soft },
     })
-  const warnings: PlanWarning[] = e.warnings.filter((w) => !blocksRun(w))
+  const warnings: PlanWarning[] = [
+    ...e.warnings.filter((w) => !blocksRun(w)),
+    ...(plan === undefined ? [] : elsewhereFindings(plan, cuts)),
+  ]
   // a pause before the stream parks the job here, before anything moves (DF82)
   await pause.beforeStart()
   if (ctx.signal.aborted) {
@@ -1842,7 +1866,10 @@ export const runJobCheck = defineCommand({
         ? { waitsForTool: { n: first.n, name: first.name } }
         : {}
     const surface = e.surface === undefined ? {} : { surface: { ...e.surface } }
-    const others = e.warnings.filter((w) => w.severity === 'warning' && !blocksRun(w))
+    const others = [
+      ...e.warnings.filter((w) => w.severity === 'warning' && !blocksRun(w)),
+      ...elsewhereFindings(plan, cuts),
+    ]
     const warned = others.length === 0 ? {} : { warnings: others }
     const operationStarts = e.operationLines.map((o) => o.fromLine)
     const heads = headChangesOf(m, e.lines, args.airPass !== undefined, where)

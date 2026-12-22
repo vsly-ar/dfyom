@@ -13,6 +13,12 @@ import { planOperationInputs } from './inputs'
 import { awaitMachinedDoc, machinedDoc, machinedPlan } from './left-out'
 import { CHAMFER, on, planOf, rim, slope, step, ui, type Features } from './left-out.fixture'
 
+/** A fillet: its toolpath goes along the loops, so it still cannot follow every edge (RE7). */
+const fillet = (edgeOf: string, more: object = {}): [string, object] => [
+  'edgeBreak',
+  { form: 'fillet', radius: '0.5', targets: [{ edgeOf, ...more }] },
+]
+
 /** Without the lines that name the time of the export. */
 const moves = (texts: string[]) => texts.map((t) => t.replace(/\(.*\)/g, ''))
 
@@ -55,14 +61,14 @@ const CASES: [rule: string, title: string, features: Features][] = [
     ],
   ],
   ['slope', 'its edge climbs', [...slope(20), chamfer('pocket2', { sides: [0] }, '2')]],
-  ['step', 'its edge has a step', [...step, chamfer('profile1')]],
+  ['step', 'its edge has a step', [...step, fillet('profile1')]],
   [
     'height',
     'a cut from a side face lowered all of its edge',
     [
       rim,
       pocket(20, rect(50, 22, 60, 10, 3), { on: 'stock.side[0]' }),
-      chamfer('pocket1', { sides: [0] }),
+      fillet('pocket1', { sides: [0] }),
     ],
   ],
   [
@@ -71,7 +77,7 @@ const CASES: [rule: string, title: string, features: Features][] = [
     [
       rim,
       pocket(5, rect(50, 45, 10, 20, 3)),
-      chamfer('pocket1', {
+      fillet('pocket1', {
         at: { face: 'stock.top', ends: ['pocket1.corner[2]', 'pocket2.wall[1]'] },
       }),
     ],
@@ -133,19 +139,6 @@ describe('a chamfer that is not cut (RE4)', () => {
       else expectOk(r)
     }
     expect(p.findings().filter((w) => w.severity === 'error')).toEqual([])
-  })
-
-  it('a stretch the toolpath passes over is said; the rest is cut', async () => {
-    const p = await planOf([
-      rim,
-      pocket(20, rect(50, 22, 60, 10, 3), { on: 'stock.side[0]' }),
-      chamfer('pocket1'),
-    ])
-    const operations = await p.generate()
-    expect(operations.find((o) => o.planOperationId === p.op().id)?.status).toBe('generated')
-    expect(p.findings().filter((w) => w.code === 'plan.edgeBreak')).toMatchObject([
-      { rule: 'partly', params: { sharp: 34, of: 114.8 } },
-    ])
   })
 
   it('on a gentle slope with rounded corners the toolpath leaves the bevel of the design', async () => {
@@ -296,5 +289,21 @@ describe('the edges in the plan (RE6)', () => {
     expect(p.op().id).toBe(own)
     const operations = await p.generate()
     expect(operations.map((o) => o.planOperationId)).toContain(own)
+  })
+
+  it.each([
+    ['on its loops: only the difference', [rim, chamfer('pocket1')] as Features, true],
+    ['over a step: in full, the mark has no edges', [...step, chamfer('profile1')], false],
+  ])('a chamfer widened after a run cut it, %s', async (_, features, credited) => {
+    const p = await planOf(features)
+    await p.generate()
+    const { partId } = p
+    const design = async (name: string, args: object) =>
+      expectOk(await p.d.dispatch(name, args, ui))
+    await design('design.part.update', { partId, alreadyCut: ['edgeBreak1'], cutByRun: p.planId })
+    await design('design.edgeBreak.update', { partId, featureId: 'edgeBreak1', width: '0.8' })
+    await design('project.apply', {})
+    await p.evaluate()
+    expect(inputs(p).get(p.op().id)?.materials?.has(CHAMFER) ?? false).toBe(credited)
   })
 })

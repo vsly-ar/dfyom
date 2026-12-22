@@ -10,6 +10,7 @@ import { testStock } from '../design/design.fixture'
 import { toGeometryInput } from '../design/geometry-input'
 import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
 import { depthUnder } from '../geometry/plane'
+import { clearsWalls } from '../geometry/tool-fit'
 import { userPlaneFrame } from '../design/plane'
 import type { PlanWarning } from './checks'
 import { loadPlan } from './plan'
@@ -83,10 +84,26 @@ const SLOT = { fastener: 'M5', slotLength: '10' }
 // M4: hole 4.5, recess Ø10.36 × 2 deep; a Ø8 V-bit's ring moves 1.07 in, its tip 3.5 below the floor
 const M4 = { fastener: 'M4' }
 
+/** Whether a V-bit's ring may move in beside the recess's wall (RE7: else a stretch stays sharp). */
+function ringFits(plan: Awaited<ReturnType<typeof board>>['plan'], diameter: number): boolean {
+  const input = expectOk(toGeometryInput(plan.part, plan.stock, nodeRegion2d()))
+  const tool = {
+    type: 'chamferMill',
+    diameter,
+    angle: 90,
+    tipDiameter: 0,
+    fluteLength: 10,
+  } as const
+  return clearsWalls(
+    tool,
+    input.operations.find((o) => o.id === CS)!,
+  )
+}
+
 describe('the moved ring in a through hole stays in the board (DF429)', () => {
-  it('a slotted hole: refused in 6 mm, cut to the default breakthrough in 7 mm', async () => {
-    expect((await board('6', '12', SLOT)).recess).toHaveLength(1)
-    expect((await board('7', '12', SLOT)).recess).toEqual([])
+  it('a slotted hole: no moved ring in 6 mm, one to the default breakthrough in 7 mm', async () => {
+    expect(ringFits((await board('6', '12', SLOT)).plan, 12)).toBe(false)
+    expect(ringFits((await board('7', '12', SLOT)).plan, 12)).toBe(true)
   }, 120_000)
 
   it('a round hole contoured: refused in 4.5 mm, cut to the default breakthrough in 5 mm', async () => {
@@ -95,8 +112,12 @@ describe('the moved ring in a through hole stays in the board (DF429)', () => {
   }, 120_000)
 
   it('a facing of the opposite face counts: the board is thinner than its stock', async () => {
-    expect((await board('7', '12', SLOT, { bottomFacing: '0.5' })).recess).toHaveLength(1)
-    expect((await board('7.5', '12', SLOT, { bottomFacing: '0.5' })).recess).toEqual([])
+    const [seven, more] = [
+      await board('7', '12', SLOT, { bottomFacing: '0.5' }),
+      await board('7.5', '12', SLOT, { bottomFacing: '0.5' }),
+    ]
+    expect(ringFits(seven.plan, 12)).toBe(false)
+    expect(ringFits(more.plan, 12)).toBe(true)
   }, 120_000)
 
   it('the geometry (fit, DFM, generator) and the plan read one limit', async () => {

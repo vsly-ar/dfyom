@@ -1,10 +1,10 @@
 /**
  * How each chamfer and fillet is bevelled in the design, and whether its toolpath can follow yet
- * (DF1122, RE4). The design breaks the runs of the part as it is before the edge break. The
- * toolpath still goes along the operation's loops at the height read from the operations
- * (`edge.top`, `onZ`): where that is the same bevel, the solid is the one built from the loops, else
- * it is built from the runs (`run-bevels.ts`). A bevel the toolpath would cut elsewhere is not cut
- * at all.
+ * (DF1122, RE4). The design breaks the runs of the part as it is before the edge break: where the
+ * operation's loops at the height read from the operations (`edge.top`, `onZ`) give the same bevel,
+ * the solid is the one built from the loops, else it is built from the runs (`run-bevels.ts`). A
+ * V-bit along a general edge follows the runs (RE7), except on a slope; the toolpath of any other
+ * chamfer or fillet goes along the loops, and a bevel it would cut elsewhere is not cut at all.
  * Doc: docs/architecture/geometry.md#bevels-on-the-real-edges
  *
  * Pure, headless.
@@ -139,7 +139,7 @@ export function edgeBreakResult(
     )
     return (over.length * r.length) / n > RUN_OUT * width
   })
-  const uncut: UncutReason | undefined = failed
+  const differs: UncutReason | undefined = failed
     ? 'step'
     : wrong || missed >= total - 1e-6
       ? 'height'
@@ -148,14 +148,18 @@ export function edgeBreakResult(
         : more
           ? 'more'
           : undefined
-  if (uncut === undefined && missed === 0 && off <= EQUAL)
+  if (differs === undefined && missed === 0 && off <= EQUAL)
     return { operation, bevel: 'loops', runs: chosen.runs }
+  // RE7: a V-bit along a general edge follows the runs themselves, at their heights
+  const follows = isLoopChamfer(op) && radius === undefined
+  const sloped = off > FOLLOWS || steep > 0
+  const uncut = !follows ? differs : sloped ? 'slope' : undefined
   return {
     operation,
     bevel: 'runs',
     runs: chosen.runs,
     ...(uncut === undefined ? {} : { uncut }),
-    ...(missed === 0 || uncut !== undefined ? {} : { missed }),
+    ...(missed === 0 || uncut !== undefined || follows ? {} : { missed }),
     ...(steep === 0 ? {} : { steep }),
   }
 }

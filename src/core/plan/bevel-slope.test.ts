@@ -67,13 +67,13 @@ describe('a bevel on a pocket’s rim in a sloped face (DF1129)', () => {
   ])('$deg°, $w mm, V-bit $d, $sides: $is', async (c) => {
     const build = rim(c.deg, c.w, c.target)
     const points = part(c.sides, c.deg, c.w)
-    const own = await cut(EDGE, vbit(c.d), build)
+    const own = await cut(EDGE, vbit(c.d), build, {}, undefined, false)
     if (c.is === 'refused') {
       expect(own.errors).toEqual(['slope'])
       expect(own.toolpath).toBeUndefined()
       // with the rule taken away the tool cuts too deep
       vi.spyOn(rays, 'filletRays').mockReturnValue(undefined)
-      const free = await cut(EDGE, vbit(c.d), build)
+      const free = await cut(EDGE, vbit(c.d), build, {}, undefined, false)
       const { below } = surfaceOver(free.toolpath!, free.mill, points)
       expect(below).toBeGreaterThan(overcutLimit(c.w))
       return

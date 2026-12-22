@@ -81,6 +81,7 @@ import { isLaserMark } from './aids'
 import { pinHoleFindings } from './pin-holes'
 import { PlanWarningSchema, trapFinding, type PlanWarning } from './checks'
 import { aidName, namedPlanMessages, planOpLabel } from './labels'
+import { chamferReachFindings } from './chamfer-reach'
 import { isLeftOut, leftOutFindings, machinedDoc } from './left-out'
 import { evaluateOperation, planFindings, type EvaluatedOperation } from './evaluate'
 import { editPasses, PassArgSchema } from './passes/edit'
@@ -3711,9 +3712,16 @@ const warningList = defineQuery({
               s.name,
             ),
           )
-        // DF904: a slope finish that takes the clearing's steps in layers says so
+        // DF904: a slope finish that takes the clearing's steps in layers says so; RE7: what a
+        // chamfer's tool leaves sharp
         if (inputs !== undefined && cache !== undefined)
           findings.push(
+            ...chamferReachFindings(
+              inputs.filter((i) => i.setup.id === s.id),
+              (i) => cache.get(i.inputHash),
+              libraryTools(ctx.services),
+              ctx.services.region2d,
+            ),
             ...slopeLayerFindings(
               inputs.filter((i) => i.setup.id === s.id),
               (i) => cache.get(i.inputHash),

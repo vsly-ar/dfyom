@@ -130,16 +130,16 @@ describe('a bevel on the real edge (RE4)', () => {
     ])
   })
 
-  it('a cut from a side face lowers a stretch: the bevel is there, the plan passes over it', async () => {
+  it('a cut from a side face lowers a stretch: the bevel is there, the plan follows it (RE7)', async () => {
     const input = await part(
       rim,
       pocket(20, rect(50, 18.5, 60, 3), { on: 'stock.side[0]' }),
       chamfer('pocket1'),
     )
     const e = evaluate(input)
-    expect(result(e)).toMatchObject({ bevel: 'runs', runs: 4, missed: 40 })
+    expect(result(e)).toEqual({ operation: 'edgeBreak1_edge1', bevel: 'runs', runs: 4 })
     expect(bevelZ(e)[0]).toBeCloseTo(-3.5, 2)
-    expect(e.warnings.map((w) => w.code)).toContain('dfm.edgeBreakNotCut')
+    expect(e.warnings.map((w) => w.code)).not.toContain('dfm.edgeBreakNotCut')
   })
 
   it('an outline over a step: every level is bevelled', async () => {
@@ -153,7 +153,8 @@ describe('a bevel on the real edge (RE4)', () => {
       outline,
     ]
     const all = evaluate(await part(...before, chamfer('profile1')))
-    expect(result(all)).toMatchObject({ bevel: 'runs', uncut: 'step' })
+    expect(result(all)).toMatchObject({ bevel: 'runs' })
+    expect(result(all).uncut).toBeUndefined()
     expect(bevelZ(all)).toEqual([-6.9, -0.4])
     const [kind, args] = chamfer('profile1')
     const on = evaluate(await part(...before, [kind, { ...args, levelFrom: 'facing1.floor' }]))

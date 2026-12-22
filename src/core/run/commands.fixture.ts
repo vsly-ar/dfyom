@@ -269,7 +269,7 @@ export async function setup(
   }
   const open = (over: object = {}) =>
     run('run.connection.open', { target: 'virtual', planId, timeScale: 'max', ...over })
-  return { s, planId, d, client, run, status, job, open, serial, written }
+  return { s, planId, d, client, run, status, job, open, serial, written, evaluations }
 }
 
 /** The fields of a `design.reference.compare` plan or simulation result the tests read. */

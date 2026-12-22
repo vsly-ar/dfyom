@@ -16,6 +16,8 @@ import {
   type StockHeld,
   type StockKeepOut,
 } from '../edge-chamfer'
+import type { ChamferEdges } from '../edge-reach'
+import { chamferEdges } from './chamfer-edges'
 import { keepOutZones } from '../keep-out'
 import type { BevelRoughInput } from '../../plan/inputs'
 import { chamferTipOffset, coneOf } from '../../plan/strategy'
@@ -132,6 +134,27 @@ function bevelStrategy(
   return b.role === 'rough' ? { rough } : { roughed: { ...rough, diameter: b.diameter } }
 }
 
+/**
+ * RE7: chamfer `op`'s real edges and the part around them; undefined for a fillet (its lift on
+ * slopes reads the operations) and without an evaluation.
+ */
+function edgesOf(ctx: RequestContext, op: EdgeChamferOperation): ChamferEdges | undefined {
+  const { input, tool } = ctx
+  const runs = input.edges?.get(op.id)
+  if (runs === undefined || input.partMesh === undefined || op.radius !== undefined)
+    return undefined
+  const { length, width, thickness } = input.stock
+  return chamferEdges(
+    runs,
+    input.partMesh,
+    [...ctx.partOperations.values()],
+    runs[0]?.direction ?? '+z',
+    { length: length.canonical, width: width.canonical, thickness: thickness.canonical },
+    // the axis stands at most a tool's radius beside the edge, the tool as much beside it
+    2 * tool.diameter + op.width,
+  )
+}
+
 export function chamferRequest(
   ctx: RequestContext,
   pass: PassOfType<'chamfer'>,
@@ -184,6 +207,7 @@ export function chamferRequest(
           input.bevelRough?.role === 'rough'
             ? 0
             : tipOffsetFor(ctx, op.id, s.tipOffsetAsked ?? s.tipOffset)
+        const edges = edgesOf(ctx, operation)
         // EB3b: a stock outline lifts over the setup's workholding (its keep-out, face frame)
         return stockKeepOut(ctx, operation, tipOffset).andThen((keepOut) =>
           cutting(pass.feeds, SPF, id).map((c): GeneratorRequest => ({
@@ -201,6 +225,7 @@ export function chamferRequest(
                   plungeRate: c.plungeRate,
                 },
                 operation,
+                ...(edges === undefined ? {} : { edges }),
                 // climb, as the circular chamfer's ring (plan-v0.4.md § Chamfer toolpath); DF601:
                 // a bevel roughing's terraces, or the V-bit after them
                 strategy: {

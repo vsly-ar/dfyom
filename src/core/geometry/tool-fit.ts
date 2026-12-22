@@ -567,6 +567,8 @@ export type ChamferFitInput =
       readonly tipLimit?: number
       /** DF886: the plan's tip offset (mm); absent: none (DF1129 judges the cone where it stands). */
       readonly tipOffset?: number
+      /** A groove's bevel (`WallChamferGeometry`, or said by the plan): walls refuse a tool. */
+      readonly wall?: unknown
       readonly edgeDiameter?: never
       readonly stepdown?: never
     }
@@ -691,7 +693,8 @@ export function chamferFit(
       }
     return (
       (edge + TOL >= slant ? undefined : shankFit(tool)) ??
-      entryFit(tool, c, entry) ??
+      // RE7: no wall refuses a tool: the stretch of the edge it does not reach stays sharp
+      entryFit(tool, c.wall === undefined ? withoutWalls(c) : c, entry) ??
       slopeFit(tool, c)
     )
   }
@@ -714,6 +717,20 @@ export function chamferFit(
       values: { edgeDiameter: c.edgeDiameter, diameter: c.diameter },
     }
   return shankFit(tool) ?? entryFit(tool, c, entry)
+}
+
+function withoutWalls<T extends { readonly recess?: ChamferRecess }>(c: T): Omit<T, 'recess'> {
+  const { recess: _recess, ...rest } = c
+  return rest
+}
+
+/**
+ * RE7: whether chamfer mill `tool` cuts a bevel along a general edge past every wall around it, so
+ * that a tool chosen for it leaves nothing sharp. True for every other operation.
+ */
+export function clearsWalls(tool: DfmTool, op: OperationGeometry): boolean {
+  if (op.kind !== 'chamfer' || !isLoopChamfer(op) || op.radius !== undefined) return true
+  return tool.type !== 'chamferMill' || recessShift(op, tool) !== undefined
 }
 
 /**

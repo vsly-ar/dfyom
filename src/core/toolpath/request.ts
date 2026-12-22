@@ -386,8 +386,10 @@ function generateGroup(
   )
   if (first === undefined)
     return fail('internal.unexpected', 'a clone group without parts', { where: 'generateRequest' })
+  const sharp = made.flatMap((m) => m.tp.sharp ?? [])
   return Ok({
     ...first,
+    ...(sharp.length === 0 ? {} : { sharp }),
     passes,
     stats: toolpathStats(
       passes,

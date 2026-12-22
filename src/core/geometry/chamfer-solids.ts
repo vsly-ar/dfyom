@@ -1355,7 +1355,7 @@ function chordSweep(
 // ── EB3d: single sides of a cut loop ────────────────────────────────────────────────────────
 
 /** Steps a ramp out is drawn in (the solid's fade; the toolpath ramps smoothly). */
-const RAMP_STEPS = 4
+export const RAMP_STEPS = 4
 
 /**
  * EB3d: the removal of a cut loop's single sides: the sweep's path (the edge `run` into the air)

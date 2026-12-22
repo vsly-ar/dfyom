@@ -2692,9 +2692,25 @@ export function findingText(
     case 'plan.edgeBreak':
       if (w.rule === 'beforeWall')
         return `${String(p['later'])} is cut later and lowers this edge: the chamfer mill goes into its material. Move it before the chamfer.`
+      // RE7: what a run of before 0.6.70 cut, at other places than the edge
+      if (w.rule === 'cutBefore')
+        return 'An earlier version of the app cut this chamfer in the last run, at another height or place than its edge has now: it counts as not cut. Mark it as already cut to keep it as it is.'
       return edgeBreakUncut(w.rule ?? '', p, (v) =>
         typeof v === 'number' ? lengthText(v, units) : '?',
       )
+    // RE7: what the tool of a chamfer does not reach
+    case 'plan.chamferPartly':
+    case 'plan.chamferNone': {
+      const [sharp, of, better] = [p['sharp'], p['of'], p['better']]
+      if (typeof sharp !== 'number' || typeof of !== 'number') return sentence(message)
+      const instead =
+        typeof better === 'string'
+          ? ` ${better} reaches more of it.`
+          : ' A narrower V-bit may reach it.'
+      return w.code === 'plan.chamferNone'
+        ? `A wall stands too close to this edge for the tool: nothing is cut.${instead}`
+        : `${lengthText(sharp, units)} of ${lengthText(of, units)} stay sharp, a wall is too close there for the tool.${instead}`
+    }
     case 'plan.skinGone': {
       const [left, skin] = [p['left'], p['thickness']]
       if (typeof left !== 'number' || typeof skin !== 'number') return sentence(message)
@@ -3025,8 +3041,11 @@ export const FINDING_TITLES: Readonly<
       more: 'Not cut in Plan',
       partly: 'Not cut in Plan',
       beforeWall: 'Edge not cut yet',
+      cutBefore: 'Cut by an earlier version',
     },
   },
+  'plan.chamferPartly': { default: 'Edge partly sharp' },
+  'plan.chamferNone': { default: 'No edge in reach' },
   'plan.skinGone': { default: 'Onion skin cut away' },
   'plan.tabsGone': { default: 'Tabs cut away' },
   'plan.skinByHand': { default: 'Skin left to free by hand' },

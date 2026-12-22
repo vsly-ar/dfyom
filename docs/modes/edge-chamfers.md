@@ -267,7 +267,7 @@ Before this, a loop chamfer's bevel sat at its `on` face's Z (an edge break's fa
 - **A blind edge** keeps its floor where its operation cut it: `edge.depth` becomes the real height minus that floor.
 - **No cut-away warning.** A chamfer measured from its real height is no reference of its `on` surface for `dfm.surfaceCutAway`.
 - **On (override).** An edge break's inspector row **On** (`levelFrom`, default **Edge height**) measures every bevel of its face's direction from one surface instead; the owned chamfers carry it as `levelFrom`, a reference like any other (its cut-away warning is real). An edge that does not lie on it is reported ([which edges](../architecture/geometry.md#which-edges-an-edge-break-takes)). Agents: `levelFrom` on `design.edgeBreak.add` / `.update` (`null` clears).
-- **Steps and walls.** A tool following a rim across a step cuts into the step, so it is refused. A stock outline ends at the step, and so does its bevel ([walls around a chamfer](hole-slots-and-round-corners.md#edges-that-change-height-grooves-and-open-ends-df709)).
+- **Steps and walls.** A V-bit cuts a rim on both sides of a step and leaves the step sharp ([stretches](#stretches)); a fillet's tool is refused there. A stock outline ends at the step, and so does its bevel ([walls around a chamfer](hole-slots-and-round-corners.md#edges-that-change-height-grooves-and-open-ends-df709)).
 - **The design's bevel** follows the part's real edges since RE4 ([geometry.md](../architecture/geometry.md#bevels-on-the-real-edges)); these heights drive the toolpath. Where the two differ the plan [does not cut](#chamfers-a-plan-does-not-cut) the chamfer.
 - **Round mouths** (drillings, circle edges) take their real height when it is level all round (`mouthHeight`, RE4).
 - **Known gaps.** Groove walls keep `on`'s Z. A not-level edge's blind floor stop, `chamferTooDeep` and the reach check are measured at its highest point.
@@ -314,13 +314,14 @@ Status: **built** (2026-12-22, RE4 of [proposal-real-edges.md](../plans/proposal
 | ------------------------------ | -------------------------------------------------------------------------------------------- | ---------------- |
 | `gone`, `level`, `at`, `sides` | The part has no such edge: cut away, none under On, the picked stretch or side is gone       | Edge gone        |
 | `steep`, `failed`              | Too steep for the V-bit's angle; the bevel cannot be made                                    | Edge gone        |
-| `height`                       | The edge lies at another height than the toolpath, e.g. a cut from a side face lowered it    | Not cut in Plan  |
+| `height` (fillets)             | The edge lies at another height than the toolpath, e.g. a cut from a side face lowered it    | Not cut in Plan  |
 | `slope`                        | The level bevel moved along the edge would be more than 0.02 mm off the design's (until RE8) | Not cut in Plan  |
-| `step`                         | The edge steps and the toolpath cannot get past (until RE7)                                  | Not cut in Plan  |
-| `more`                         | The toolpath would also bevel over 2 × the width of an edge that was left out                | Not cut in Plan  |
-| `partly` (the chamfer is cut)  | Stretches lie lower than the toolpath and stay sharp; the finding gives their length         | Not cut in Plan  |
+| `step` (fillets)               | The edge steps and the toolpath cannot get past                                              | Not cut in Plan  |
+| `more` (fillets)               | The toolpath would also bevel over 2 × the width of an edge that was left out                | Not cut in Plan  |
+| `partly` (fillets; it is cut)  | Stretches lie lower than the toolpath and stay sharp; the finding gives their length         | Not cut in Plan  |
 | `beforeWall` (it is cut)       | An operation cut after the chamfer makes the face its edge lies on ("Pocket 2 is cut later") | Edge not cut yet |
 
+- **Fillets** still follow the loops of their operation, so they keep the rules a V-bit has lost with [its stretches](#stretches).
 - **On slopes** a 0.5 mm bevel is cut up to about 15° along the climb and 2° across it, a wider one less. Fillets are not concerned.
 - **In code** (`plan/left-out.ts`): what machines or measures a plan reads `machinedDoc`; jobs use `awaitMachinedDoc`, which waits for the evaluation and fails when the part itself cannot be evaluated. Commands edit the document as it is. A plan without chamfers is not touched and waits for nothing.
 - **A part that cannot be evaluated** fails generate and export of a plan with chamfers: where they lie is not known. The message names the operation: "the part cannot be made at Pocket 2 (pocket2), so where its edge breaks are cut is not known: …". A plan without chamfers does not ask.
@@ -332,7 +333,29 @@ Status: **built** (2026-12-22, RE4 of [proposal-real-edges.md](../plans/proposal
 
 ### Edges in the plan
 
-Status: **built** (2026-12-22, RE6). `machinedDoc` keeps the runs each chamfer and fillet breaks with the plan (`plan/edge-runs.ts`), and `planOperationInputs` gives them to its input (`edges`). They enter that operation's own hash, rounded to 0.001 mm, not the chain: other operations keep their toolpaths, and a new evaluation with the same edges changes nothing. The toolpath itself reads them from RE7 on. A run recorded before RE6 has no edges in a chamfer's key, so its chamfers are not proven cut: an operation that counts on one asks to start at the chamfer, as for any cut that is not proven.
+Status: **built** (2026-12-22, RE6). `machinedDoc` keeps the runs each chamfer and fillet breaks with the plan (`plan/edge-runs.ts`), and `planOperationInputs` gives them to its input (`edges`). They enter that operation's own hash, rounded to 0.001 mm, not the chain: other operations keep their toolpaths, and a new evaluation with the same edges changes nothing. The V-bit's toolpath follows them ([stretches](#stretches)). A run recorded before 0.6.70 has no edges in a chamfer's key: [run-operations.md](run-operations.md#a-chamfer-cut-by-an-earlier-version).
+
+**Cut again after an edit** ([C4](cut-state.md#edge-operations-engravings-and-through-holes-c4-follow-up)): a mark does not say which edges the run cut. A widened chamfer whose edges are not simply its operation's loops is therefore cut in full again, not for the difference ([DF1167](../plans/hardening.md)).
+
+## Stretches
+
+Status: **built** (2026-12-22, RE7). The V-bit of a chamfer follows the real edges of the finished part at their heights. Where a wall keeps it from the edge, that stretch stays sharp and the rest is cut. No wall refuses a tool any more.
+
+- **Heights.** Each ring is moved to the height of the edge beside it, so an outline over a step is bevelled on both levels and a side that a cut from another face lowered is cut where it is now. Beside level edges a ring keeps its lines and arcs.
+- **What is cut.** The edge is asked every 0.25 mm whether the tip may stand where the bevel needs it ([the tip floor](#the-tip-floor)), for all rings of the chamfer at once, so no ring meets what another left out. A stretch under 1 mm between two sharp ones stays sharp. Loops that are whole keep the path and entry they had.
+- **Ends.** Beside material the tool ramps in and out along the edge, as [single sides](#decisions-proposed) do; in open air it runs straight on. A corner lift that would touch a wall is left out alone, and its length counts as sharp.
+- **Findings** (`plan/chamfer-reach.ts`, read from the current toolpath's `sharp`): `plan.chamferPartly` "12 of 236 mm stay sharp", and `plan.chamferNone` when nothing is in reach: the operation then has no moves and the rest of the plan is generated and exported. From 1 mm on. Each names the widest V-bit of the library with the same angle that leaves at least 1 mm less sharp (up to four are tried). Stretches left on purpose, at tabs and clamps, are not counted.
+- **Tool choice** goes by angle, width and flutes. Walls only decide between moving the ring into the hole ([DF429](hole-slots-and-round-corners.md#keeping-the-cone-off-the-recess-wall-df429)) and leaving a stretch.
+- **Keep the old rules** (`recess` refuses the tool): grooves, round mouths (the only edges on a user plane), fillets, and every chamfer of a plan whose part was not evaluated. Follow-up: [DF1168](../plans/hardening.md).
+
+### The tip floor
+
+At a place on the path, the lowest height the tip may stand so that neither cone nor shank enters the finished part (`geometry/tip-floor.ts`). It is exact per triangle of the evaluated part, with every bevel in. One rule covers walls, steps, slopes and transitions. The tip may stand up to 0.02 mm below it: the mesh keeps up to 0.01 mm more material than the design.
+
+- **Waste is no wall.** Offcuts and slugs may be entered by the cutting edge, not by the shank. Tabs and a skin hold the part and count as part.
+- **Not checked yet:** the material that stands when the chamfer is cut, except in the export's material check. Past a convex corner a Ø16 V-bit runs up to 5 mm into an offcut. RE8 asks the plan's stock.
+
+Code: `toolpath/edge-reach.ts` (`EdgeReach`), `toolpath/requests/chamfer-edges.ts` (the triangles near the edges), `toolpath/edge-chamfer.ts`. Tests: `plan/chamfer-stretches.test.ts`, `plan/chamfer-walls-edges.test.ts`, `plan/chamfer-walls-sweep.test.ts` (no accepted path enters the part, and no more stays sharp than the walls ask for), `geometry/tip-floor.test.ts`.
 
 ## Edges on other faces (DF669)
 

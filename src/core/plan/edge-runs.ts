@@ -4,7 +4,7 @@
  * changes, so neither do its runs; without an evaluation there are none.
  * Doc: docs/modes/edge-chamfers.md#edges-in-the-plan
  */
-import type { PartEdge } from '../geometry/part-edges'
+import type { LabelledPart, PartEdge } from '../geometry/part-edges'
 import type { PlanDTO } from './plan.dto'
 
 /** The runs of each chamfer that has any, by design operation. */
@@ -16,6 +16,23 @@ export const keepEdgeRuns = (plan: PlanDTO, runs: EdgeRuns): void => void kept.s
 
 export const edgeRunsOf = (plan: PlanDTO | undefined): EdgeRuns | undefined =>
   plan === undefined ? undefined : kept.get(plan)
+
+const loops = new WeakMap<PlanDTO, ReadonlySet<string>>()
+
+/** RE7: the chamfers whose bevel is the one their loops give: what a version before it cut. */
+export const keepLoopBevels = (plan: PlanDTO, ids: ReadonlySet<string>): void =>
+  void loops.set(plan, ids)
+
+export const loopBevelsOf = (plan: PlanDTO | undefined): ReadonlySet<string> | undefined =>
+  plan === undefined ? undefined : loops.get(plan)
+
+const parts = new WeakMap<PlanDTO, LabelledPart>()
+
+/** RE7: the plan's finished part, which no chamfer's tool may enter. */
+export const keepPartMesh = (plan: PlanDTO, part: LabelledPart): void => void parts.set(plan, part)
+
+export const partMeshOf = (plan: PlanDTO | undefined): LabelledPart | undefined =>
+  plan === undefined ? undefined : parts.get(plan)
 
 /** Runs are the same within this (mm): a mesh of the same edge is not cut in the same places. */
 const SAME = 1e-3

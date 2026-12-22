@@ -35,12 +35,23 @@ export function edgeTopRange(top: EdgeTop): [number, number] {
 interface Segment {
   readonly a: readonly [number, number, number]
   readonly b: readonly [number, number, number]
+  /** Its chain, and how far along that it starts (plan view, mm). */
+  readonly chain: number
+  readonly from: number
+}
+
+/** The nearest place of an edge top: its chain, how far along it, its height, how far off it is. */
+export interface EdgePlace {
+  readonly chain: number
+  readonly s: number
+  readonly z: number
+  readonly d: number
 }
 
 /**
  * Nearest-segment lookup of an edge top: a bucket grid of its segments, searched ring by ring
  * outwards until no nearer segment can be left. `at(p)` is the z of the point of the nearest
- * segment closest to `p`, interpolated along it.
+ * segment closest to `p`, interpolated along it; `place(p)` says where on the edge that is.
  */
 export class EdgeTopIndex {
   private readonly segs: Segment[] = []
@@ -50,9 +61,14 @@ export class EdgeTopIndex {
   private readonly hi: [number, number] = [-Infinity, -Infinity]
 
   constructor(top: EdgeTop) {
-    for (const c of top.chains) {
-      if (c.length === 1) this.segs.push({ a: c[0]!, b: c[0]! })
-      for (let i = 0; i + 1 < c.length; i++) this.segs.push({ a: c[i]!, b: c[i + 1]! })
+    for (const [chain, c] of top.chains.entries()) {
+      if (c.length === 1) this.segs.push({ a: c[0]!, b: c[0]!, chain, from: 0 })
+      let from = 0
+      for (let i = 0; i + 1 < c.length; i++) {
+        const [a, b] = [c[i]!, c[i + 1]!]
+        this.segs.push({ a, b, chain, from })
+        from += Math.hypot(b[0] - a[0], b[1] - a[1])
+      }
     }
     let total = 0
     for (const s of this.segs) {
@@ -86,6 +102,11 @@ export class EdgeTopIndex {
 
   /** The edge's height nearest `p`; undefined for an empty top. */
   at(p: Vec2): number | undefined {
+    return this.place(p)?.z
+  }
+
+  /** The nearest place of the edge to `p`; undefined for an empty top. */
+  place(p: Vec2): EdgePlace | undefined {
     if (this.segs.length === 0) return undefined
     const ci = this.cell(p[0])
     const cj = this.cell(p[1])
@@ -97,7 +118,7 @@ export class EdgeTopIndex {
       Math.abs(cj - this.cell(this.hi[1])),
     )
     let best = Infinity
-    let z: number | undefined
+    let found: EdgePlace | undefined
     const seen = new Set<number>()
     for (let r = 0; r <= span; r++) {
       // a segment in ring r is at least (r − 1) cells away
@@ -119,12 +140,17 @@ export class EdgeTopIndex {
             const d = Math.hypot(s.a[0] + dx * t - p[0], s.a[1] + dy * t - p[1])
             if (d < best - 1e-12) {
               best = d
-              z = s.a[2] + (s.b[2] - s.a[2]) * t
+              found = {
+                chain: s.chain,
+                s: s.from + Math.sqrt(l2) * t,
+                z: s.a[2] + (s.b[2] - s.a[2]) * t,
+                d,
+              }
             }
           }
         }
     }
-    return z
+    return found
   }
 }
 

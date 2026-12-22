@@ -11,13 +11,14 @@
  */
 import type { Services } from '../commands/context'
 import { leftOutOfPlan, type EdgeBreakResult } from '../geometry/edge-break-bevels'
+import type { PartEvaluation } from '../geometry/evaluate'
 import { surfaceParts } from '../geometry/surface-shape'
 import type { ProjectDoc } from '../project/document'
 import { AppError } from '../../shared/errors/app-error'
 import { Err, fail, Ok, type AsyncAppResult } from '../../shared/result'
 import type { PlanWarning } from './checks'
 import { cutTest } from './cut'
-import { keepEdgeRuns } from './edge-runs'
+import { keepEdgeRuns, keepLoopBevels, keepPartMesh } from './edge-runs'
 import { planOpLabel } from './labels'
 import { roughedPlanOperation } from './passes/roughing'
 import type { PlanDTO, PlanOperationDTO, SetupDTO } from './plan.dto'
@@ -30,17 +31,17 @@ const planOf = (doc: ProjectDoc, planId: string): PlanDTO | undefined =>
 const hasChamfers = (plan: PlanDTO): boolean =>
   plan.design.part.operations.some((o) => o.kind === 'chamfer')
 
-/** What became of the plan's chamfers; undefined while its part is not evaluated. */
-function breaksOf(
+/** The evaluation that says what became of the plan's chamfers; undefined while its part is not evaluated. */
+function evaluationOf(
   doc: ProjectDoc,
   planId: string,
   { evaluations }: Evaluations,
-): readonly EdgeBreakResult[] | undefined {
+): PartEvaluation | undefined {
   const plan = planOf(doc, planId)
   if (plan === undefined || evaluations?.planState === undefined || !hasChamfers(plan))
     return undefined
   const state = evaluations.planState(doc, planId)
-  return state.status === 'done' ? state.evaluation?.breaks : undefined
+  return state.status === 'done' ? state.evaluation : undefined
 }
 
 /** The chamfers of an evaluated part that a plan does not cut, by their design operations. */
@@ -118,12 +119,17 @@ export function machinedPlan(plan: PlanDTO, notCut: readonly string[]): PlanDTO 
   return made
 }
 
-function machined(doc: ProjectDoc, plan: PlanDTO, breaks: readonly EdgeBreakResult[]): ProjectDoc {
+function machined(doc: ProjectDoc, plan: PlanDTO, evaluation: PartEvaluation): ProjectDoc {
+  const { breaks } = evaluation
   const made = machinedPlan(plan, notCutIn(breaks))
   // the runs go with the plan, whichever of the two is read
   const runs = new Map(breaks.flatMap((r) => (r.runs === undefined ? [] : [[r.operation, r.runs]])))
-  keepEdgeRuns(plan, runs)
-  keepEdgeRuns(made, runs)
+  const loops = new Set(breaks.flatMap((r) => (r.bevel === 'loops' ? [r.operation] : [])))
+  for (const p of [plan, made]) {
+    keepEdgeRuns(p, runs)
+    keepLoopBevels(p, loops)
+    keepPartMesh(p, evaluation)
+  }
   if (made === plan) return doc
   let docs = memo.get(doc)
   if (docs === undefined) memo.set(doc, (docs = new WeakMap()))
@@ -138,8 +144,8 @@ function machined(doc: ProjectDoc, plan: PlanDTO, breaks: readonly EdgeBreakResu
  * document when there are none, and while the plan's part is not evaluated.
  */
 export function machinedDoc(doc: ProjectDoc, planId: string, services: Evaluations): ProjectDoc {
-  const breaks = breaksOf(doc, planId, services)
-  return breaks === undefined ? doc : machined(doc, planOf(doc, planId)!, breaks)
+  const evaluation = evaluationOf(doc, planId, services)
+  return evaluation === undefined ? doc : machined(doc, planOf(doc, planId)!, evaluation)
 }
 
 /** Whether the plan's part has chamfers and is still being evaluated. */
@@ -245,9 +251,9 @@ export function leftOutFindings(
   services: Evaluations,
 ): PlanWarning[] {
   const plan = planOf(doc, planId)
-  const breaks = breaksOf(doc, planId, services)
-  if (plan === undefined || breaks === undefined) return []
-  const said = services.evaluations!.planState!(doc, planId).evaluation!.warnings
+  const evaluation = evaluationOf(doc, planId, services)
+  if (plan === undefined || evaluation === undefined) return []
+  const { breaks, warnings: said } = evaluation
   const finding = (r: EdgeBreakResult, rule: string, message: string, more: object = {}) => {
     const edgeOf = plan.design.part.operations.flatMap((o) =>
       o.id === r.operation && o.kind === 'chamfer' ? [o.edgeOf] : [],

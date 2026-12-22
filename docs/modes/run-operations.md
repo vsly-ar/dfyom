@@ -178,6 +178,15 @@ An operation none of this changes is exported as it is in the full program.
 
 **A program saved to a file** (`plan.export`) is the plan in its order from the setup's first operation, with the earlier setups cut: there is no export from an operation, and who runs the file and when is not known. Its header says which setup it is. A gCode **file** started at a later operation has no plan behind it: its links cannot be checked against what was cut (open).
 
+### A chamfer cut by an earlier version
+
+Status: **built** (2026-12-22, DF1122 RE7). Since 0.6.70 a chamfer's key has the [edges it breaks](edge-chamfers.md#edges-in-the-plan). A record from an earlier version has the same key without them, so a chamfer it finished would read as not cut.
+
+- **Recognised.** The key without the edges is computed too (`allCutKeys`, `src/core/plan/cut-keys.ts`). It covers the operation, its width and the design before it. When it matches and the bevel is the one the operation's loops give (`EdgeBreakResult.bevel` is `loops`), the earlier version cut the same bevel: the chamfer is proven, and the next record carries it under its new key.
+- **Not the same place.** When the key matches but the edges lie elsewhere (an outline over a step, a side lowered from another face), the earlier version cut in the air or at another height. The chamfer is not proven. The check and the start say so with a warning on it (`plan.edgeBreak`, rule `cutBefore`), so nobody cuts it again unknowingly; marking it as already cut keeps it as it is. With "New piece" nothing is said.
+- **No longer cut.** A chamfer the plan now [leaves out](edge-chamfers.md#chamfers-a-plan-does-not-cut) is not cut again, so nothing is said in Run.
+- **Test.** `run/commands.older-run.test.ts` with `run/__fixtures__/run-0.6.66.json`, a project and its run record made by the 0.6.66 code; every key of that record is computed again.
+
 ### The same piece or a new one (hardening DF694)
 
 **Status: accepted by delegation and built (2026-12-13).** NPQ1–NPQ3 went unanswered for 10 minutes, so the recommended options (a) are taken; the user may veto.

@@ -7,9 +7,11 @@
 import { Ok } from '../../shared/result'
 import { expectOk } from '../../shared/testing/result'
 import { createInProcessWorkers } from '../commands/jobs'
-import { uiSource } from '../commands/testing'
+import { fakeClock, uiSource } from '../commands/testing'
 import { testStock } from '../design/design.fixture'
+import { createEvaluationScheduler } from '../design/evaluation'
 import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
+import { loadManifold } from '../geometry/manifold'
 import { createToolpathCache } from '../toolpath/cache'
 import { toolpathTool } from '../toolpath/inputs'
 import type { Toolpath, ToolpathTool } from '../toolpath/model'
@@ -189,16 +191,23 @@ export async function cut(
   params: object = {},
   /** Changes the plan after the tool is set. */
   change?: (s: Awaited<ReturnType<typeof planSetup>>, planId: string) => Promise<unknown>,
+  /** Without the part's evaluation: the rules of before RE7, which slopes keep until RE8. */
+  evaluated = true,
 ) {
+  // RE7: the walls around an edge are those of the evaluated part
+  const workers = createInProcessWorkers({ region2d: () => Ok(region2d), solids: loadManifold })
+  const evaluations = createEvaluationScheduler({ workers, clock: fakeClock(0), region2d })
   const s = await planSetup({
     part: false,
     stock: testStock('20'),
     services: {
       region2d,
       toolpaths: createToolpathCache(),
-      workers: createInProcessWorkers({ region2d: () => Ok(region2d) }),
+      workers,
+      ...(evaluated ? { evaluations } : {}),
     },
   })
+  if (evaluated) evaluations.attach(s.d)
   const { id } = (await s.run('library.tool.add', {
     values: { overallLength: '100', fluteCount: '2', toolMaterial: 'carbide', ...tool },
   })) as { id: string }
@@ -243,10 +252,14 @@ export async function cut(
   const job = await s.d.job(jobId).unwrap().result
   if (job.isErr()) return { errors, warnings, mill, strategy }
   const { toolpath } = s.query('plan.toolpath.get', { planId, planOperationId: planOp.id }) as {
-    toolpath: Toolpath
+    toolpath: Toolpath | null
   }
+  // a chamfer the plan leaves out has none
+  if (toolpath === null) return { errors, warnings, mill, strategy }
   const planOperationId = planOp.id
-  return { errors, warnings, mill, strategy, toolpath, setup: s, planId, planOperationId }
+  /** RE7: how much of the edge stays sharp (mm). */
+  const sharp = (toolpath.sharp ?? []).reduce((n, x) => n + x.length, 0)
+  return { errors, warnings, mill, strategy, toolpath, sharp, setup: s, planId, planOperationId }
 }
 
 export const pocket = (

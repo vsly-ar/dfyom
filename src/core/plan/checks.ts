@@ -41,6 +41,9 @@ export const PLAN_WARNING_CODES = [
   'plan.tabsGone',
   // RE4: docs/modes/edge-chamfers.md#chamfers-a-plan-does-not-cut
   'plan.edgeBreak',
+  // RE7: docs/modes/edge-chamfers.md#stretches
+  'plan.chamferPartly',
+  'plan.chamferNone',
   // DF998: docs/plans/proposal-stock-and-part.md#a-facing-and-the-hold-of-the-other-face-df998
   'plan.facingClosed',
   // DF988: docs/modes/plan-v0.1.md#a-face-that-stays-df988
@@ -467,6 +470,7 @@ export function toolFindings(
             width: op.width.canonical,
             angle: op.angle.canonical,
             ...(op.radius === undefined ? {} : { radius: op.radius.canonical }),
+            ...(op.edgeSide.isNone() ? {} : { wall: op.edgeSide.unwrap() }),
             ...(i.strategy.kind === 'chamfer' && i.strategy.scallop !== undefined
               ? { scallop: i.strategy.scallop }
               : {}),
