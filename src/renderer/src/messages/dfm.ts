@@ -90,6 +90,14 @@ function intoNames(ids: unknown, name: DfmNames): string {
   return list(names.length > 4 ? [...names.slice(0, 3), `${names.length - 3} more`] : names)
 }
 
+/** RE3: why a chamfer has no edge to break (`dfm.edgeBreakStale` `reason`). */
+const EDGE_STALE: Readonly<Record<string, string>> = {
+  gone: 'The part no longer has this edge: nothing is cut. It returns with the edge.',
+  level: 'This edge does not lie on the surface under On: nothing is cut.',
+  at: 'The picked stretch of this edge is gone: nothing is cut. Pick it again.',
+  failed: 'The bevel cannot be made on this edge: nothing is cut. Try a smaller width.',
+}
+
 type Render = (p: DfmWarning['params'], L: (mm: unknown) => string, name: DfmNames) => string
 
 const TEXT: Readonly<Record<DfmWarningCode, Render>> = {
@@ -382,13 +390,21 @@ const TEXT: Readonly<Record<DfmWarningCode, Render>> = {
   'dfm.edgeBreakEmpty': () => 'No edges yet: pick the edges to break.',
   'dfm.edgeBreakTarget': (p, _L, name) =>
     `${name.item(String(p['edgeOf']))} is not chamfered: ${EDGE_BREAK_WHY[String(p['reason'])] ?? 'its edge cannot take this chamfer'}.`,
-  'dfm.edgeBreakStale': (p, _L, name) =>
+  // RE3: a later operation at the edge (proposal-real-edges.md § Storing an edge)
+  'dfm.edgeBreakCutAway': (p, _L, name) =>
+    p['lowered'] === true
+      ? `${name.item(String(p['by']))} cuts this edge lower later and leaves it sharp there. Move the chamfer after it.`
+      : `${name.item(String(p['by']))} cuts this edge away later.`,
+  'dfm.edgeBreakStale': (p, _L, name) => {
+    const why = EDGE_STALE[String(p['reason'])]
+    if (why !== undefined) return why
     // EB3b: a stock outline in the offcut; EB3d: single sides of a loop whose element count changed
-    p['offcut'] === true
+    return p['offcut'] === true
       ? `${String(p['edge'])}'s outline is in the offcut${p['cutter'] === undefined ? '' : ` of ${String(p['cutter'])}`}: nothing of it is chamfered.`
       : p['sideCount'] !== undefined
         ? `${name.item(String(p['edgeOf']))}'s loop has ${String(p['count'])} sides now (${String(p['sideCount'])} when picked): pick its sides again.`
-        : `${name.item(String(p['edgeOf']))} has no loop ${list(((p['loops'] as readonly number[] | undefined) ?? []).map(String))} any more: its other loops stay chamfered.`,
+        : `${name.item(String(p['edgeOf']))} has no loop ${list(((p['loops'] as readonly number[] | undefined) ?? []).map(String))} any more: its other loops stay chamfered.`
+  },
   // layer joints DF185 (layer-joints.md § DFM)
   'dfm.jointWallThin': (p, L) =>
     num(p['innerFlat']) < 0
@@ -702,7 +718,8 @@ export const DFM_TITLES: Readonly<Record<DfmWarningCode, string>> = {
   'dfm.filletIncomplete': 'Fillet incomplete',
   'dfm.edgeBreakEmpty': 'No edges',
   'dfm.edgeBreakTarget': 'Edge not chamfered',
-  'dfm.edgeBreakStale': 'Loop gone',
+  'dfm.edgeBreakStale': 'Edge gone',
+  'dfm.edgeBreakCutAway': 'Edge cut away later',
   'dfm.jointWallThin': 'Wall too thin',
   'dfm.chamferTabs': 'Bevel stops at the tabs',
   'dfm.cloneOutsideStock': 'Clones outside the stock',

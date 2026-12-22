@@ -6,13 +6,16 @@
  * Doc: docs/architecture/geometry.md#building-the-solids, #surface-ids-in-meshes,
  * #evaluation-checks; steps: docs/architecture/workers.md#abort-and-pause
  */
+import type { AppError } from '../../shared/errors/app-error'
 import { ctx, Err, fail, Ok, type AppResult } from '../../shared/result'
 import { boxOf, boxesOverlap, geometryChecks, type Box, type ComposedOperation } from './checks'
 import { constructionSurfaces } from './construction'
+import { edgeBreakFindings, notBuilt, sharedStops } from './edge-break-runs'
 import {
   isWallChamfer,
   type ConstructionSurface,
   type DfmWarning,
+  type EdgeBreakEdge,
   type PartGeometryInput,
   type SurfaceId,
 } from './model'
@@ -23,7 +26,7 @@ import {
   type OperationSolids,
   type PlacedMesh,
 } from './operations'
-import { solidEdges, withoutWaste, type PartEdge } from './part-edges'
+import { partEdges, solidEdges, withoutWaste, type PartEdge } from './part-edges'
 import type { Solid, SolidMesh, SolidPort } from './solid-port'
 import { noSteps, type Steps } from '../workers/steps'
 import type { Region2dPort } from './2d/port'
@@ -82,6 +85,8 @@ interface ComposedPart {
   readonly operations: readonly ComposedOperation[]
   readonly tables: ReadonlyMap<number, OperationSolids>
   readonly edges: readonly EdgesBefore[]
+  /** Chamfers whose bevel could not be made, left out. */
+  readonly dropped: ReadonlySet<string>
 }
 
 const WHERE = 'evaluatePart'
@@ -163,9 +168,9 @@ interface Stage<T> {
  */
 export function edgeBreakStages<T extends { readonly op: { readonly id: string } }>(
   tools: readonly T[],
-  groups: readonly (readonly string[])[] = [],
+  groups: readonly (readonly Pick<EdgeBreakEdge, 'operation'>[])[] = [],
 ): Stage<T>[] {
-  const groupOf = new Map(groups.flatMap((g, i) => g.map((id) => [id, i] as const)))
+  const groupOf = new Map(groups.flatMap((g, i) => g.map((e) => [e.operation, i] as const)))
   const last = new Map<number, number>()
   tools.forEach((t, i) => {
     const g = groupOf.get(t.op.id)
@@ -230,7 +235,17 @@ export function evaluatePart(
       ).map((cs): PartEvaluation => ({
         ...c.shape,
         pieces: checks.pieces,
-        warnings: [...checks.warnings, ...cs.warnings],
+        warnings: [
+          ...checks.warnings,
+          ...cs.warnings,
+          ...droppedFindings(input, c.dropped),
+          ...edgeBreakFindings({
+            input,
+            before: findingGroups(input, c.edges),
+            operations: c.operations,
+            after: () => partEdges(c.shape, input),
+          }),
+        ],
         construction: cs.construction,
         edges: c.edges,
         stats: statsOf(c.shape, started),
@@ -256,11 +271,33 @@ export function evaluateStep(
   }))
 }
 
+const droppedFindings = (
+  input: PartGeometryInput,
+  dropped: ReadonlySet<string>,
+): readonly DfmWarning[] =>
+  input.operations.flatMap((o) => (o.kind === 'chamfer' && dropped.has(o.id) ? [notBuilt(o)] : []))
+
+/** The edges read before each of `input.edgeBreaks`: a group left out whole has none. */
+function findingGroups(
+  input: PartGeometryInput,
+  edges: readonly EdgesBefore[],
+): Pick<EdgesBefore, 'runs'>[] {
+  const of = new Map(edges.flatMap((e) => e.operations.map((id) => [id, e] as const)))
+  return (input.edgeBreaks ?? []).map(
+    (g) => g.map((e) => of.get(e.operation)).find((e) => e !== undefined) ?? { runs: null },
+  )
+}
+
 const statsOf = (shape: Pick<PartAtStep, 'indices'>, started: number): PartAtStep['stats'] => ({
   ms: performance.now() - started,
   triangles: shape.indices.length / 3,
 })
 
+/**
+ * The part composed; a chamfer or fillet whose bevel cannot be made (its solids fail, or the part
+ * then has triangles on no surface) is left out and the part composed again without it: one bad
+ * chamfer never stops the evaluation (docs/architecture/geometry.md#a-bevel-that-cannot-be-made).
+ */
 function composePart(
   input: PartGeometryInput,
   solids: SolidPort,
@@ -269,6 +306,41 @@ function composePart(
   region2d?: Region2dPort,
   cache?: OperationCache,
 ): AppResult<ComposedPart> {
+  const chamfers = new Set(input.operations.flatMap((o) => (o.kind === 'chamfer' ? [o.id] : [])))
+  const dropped = new Set<string>()
+  for (;;) {
+    const left =
+      dropped.size === 0
+        ? input
+        : { ...input, operations: input.operations.filter((o) => !dropped.has(o.id)) }
+    const r = composeOnce(left, solids, steps, chunk, region2d, cache)
+    if (r.isOk()) return r.map((c) => ({ ...c, dropped }))
+    const bad = failedBevels(r.unwrapErr(), chamfers).filter((id) => !dropped.has(id))
+    if (bad.length === 0) return Err(r.unwrapErr())
+    for (const id of bad) dropped.add(id)
+  }
+}
+
+/** The chamfers to blame for a failed evaluation: none when anything else is. */
+function failedBevels(e: AppError, chamfers: ReadonlySet<string>): string[] {
+  if (e.code !== 'geometry.evaluation') return []
+  const air = e.issues?.find((i) => i.rule === 'airSurface')
+  if (air !== undefined) {
+    const owners = Object.keys(air.params ?? {}).map((k) => k.replace(/\.air$/, ''))
+    return owners.every((id) => chamfers.has(id)) ? owners : []
+  }
+  const id = e.frames.find((f) => f.where === WHERE)?.data?.['operation']
+  return typeof id === 'string' && chamfers.has(id) ? [id] : []
+}
+
+function composeOnce(
+  input: PartGeometryInput,
+  solids: SolidPort,
+  steps: Steps,
+  chunk: number,
+  region2d?: Region2dPort,
+  cache?: OperationCache,
+): AppResult<Omit<ComposedPart, 'dropped'>> {
   const stock = stockSolids(input.stock)
   if (stock.isErr()) return Err(stock.unwrapErr())
   const stockSolidsValue = stock.unwrap()
@@ -290,7 +362,9 @@ function composePart(
     const key = cache === undefined ? undefined : operationKey(op, input.stock)
     const before = trapCount(region2d)
     const r = key === undefined ? fresh() : cache!.solids(key, fresh, region2d)
-    if (r.isErr()) return Err(r.unwrapErr().withContext(WHERE))
+    if (r.isErr()) return Err(r.unwrapErr().withContext(WHERE, { operation: op.id }))
+    // a chamfer whose sides or outline are gone cuts nothing (the design's `dfm.edgeBreakStale`)
+    if (op.kind === 'chamfer' && r.unwrap().removal.length === 0) continue
     ops.push(r.unwrap())
     // DF631: a build through a 2D-library trap keys no kept solid either
     if (key !== undefined && keepable(region2d, before)) keys.set(r.unwrap(), key)
@@ -328,7 +402,7 @@ function composePart(
       layers: subtractionLayers(rest, chunk),
     }
   }
-  const stages = edgeBreakStages(placed, input.edgeBreaks).map((s) => ({
+  const stages = edgeBreakStages(placed, sharedStops(input, placed)).map((s) => ({
     cuts: layersOf([...s.cuts]),
     breaks: layersOf([...s.breaks]),
     group: s.breaks.map((t) => t.op.id),

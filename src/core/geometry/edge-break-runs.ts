@@ -1,0 +1,382 @@
+/**
+ * Which edges of the part a chamfer or fillet breaks (DF1122, RE3), and what became of them: the
+ * runs along its walls in its direction (`part-edges.ts`), narrowed by its loops, sides, On
+ * (`level`) and one picked run (`at`). A chamfer without a run is `dfm.edgeBreakStale`; one whose
+ * edge a later operation takes away or lowers is `dfm.edgeBreakCutAway`. Both are findings: they
+ * stop nothing.
+ * Doc: docs/architecture/geometry.md#edges-before-an-edge-break,
+ * docs/plans/proposal-real-edges.md#storing-an-edge
+ *
+ * Pure, headless.
+ */
+import { elementClosest } from './2d/measure'
+import { chainBounds, type Bounds2 } from './2d/model'
+import { boxesOverlap, boxHolds, type Box, type ComposedOperation } from './checks'
+import { adjacentStockFaces, DIRECTION, faceFrame, localStock } from './face'
+import {
+  applyPlacement,
+  isLoopChamfer,
+  isWallChamfer,
+  type ChamferGeometry,
+  type DfmWarning,
+  type EdgeBreakEdge,
+  type PartGeometryInput,
+  type SurfaceId,
+  type Vec2,
+  type Vec3,
+} from './model'
+import type { PlacedMesh } from './operations'
+import { loopChamferEdgeLoops, nearChosenLoop } from './outline'
+import type { PartEdge } from './part-edges'
+import { stockEdgeLeft } from './stock-edge'
+import { dot, offShape, surfaceParts, surfaceShapes } from './surface-shape'
+import { keptWall } from './wall-chamfer'
+
+/** A run lies on a surface or along a groove's side within this (mm). */
+const ON_RUN = 0.02
+/** How far inside the material an edge is looked for in later cuts (mm). */
+const INSIDE = 0.02
+/** Places looked at along each run. */
+const PLACES = 9
+
+/** Why a chamfer has no run: no such edge, none on the On surface, the picked one is gone. */
+type StaleReason = 'gone' | 'level' | 'at'
+
+type Chosen =
+  | { readonly runs: readonly PartEdge[]; readonly why?: undefined }
+  | { readonly runs: readonly []; readonly why: StaleReason }
+
+/** The place halfway along a run, in the face frame. */
+function middle(e: PartEdge): Vec2 {
+  const a = e.points[Math.floor((e.points.length - 1) / 2)]!
+  const b = e.points[Math.ceil((e.points.length - 1) / 2)]!
+  if (e.points.length === 2) {
+    const [p, q] = [e.points[0]!, e.points[1]!]
+    return [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]
+  }
+  return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
+}
+
+/** The runs along the walls the chamfer names, whatever their height. */
+function onWalls(op: ChamferGeometry, runs: readonly PartEdge[]): PartEdge[] {
+  const direction = op.direction ?? '+z'
+  const stock = isLoopChamfer(op) ? op.edge.stock : undefined
+  const owner = stock === undefined ? op.edgeOf : 'stock'
+  const own = runs.filter((r) => r.direction === direction && surfaceParts(r.wall).owner === owner)
+  if (stock !== undefined) {
+    const faces = adjacentStockFaces(direction)
+    const { sides } = stock
+    return sides === undefined
+      ? own
+      : own.filter((r) => sides.some((k) => (faces[k] as SurfaceId | undefined) === r.wall))
+  }
+  if (isLoopChamfer(op)) {
+    if (op.edge.loops === undefined && op.edge.sides === undefined) return own
+    const loops = loopChamferEdgeLoops(op)
+    if (!loops.some((l) => l.chosen)) return []
+    return own.filter((r) => nearChosenLoop(loops, middle(r)))
+  }
+  if (isWallChamfer(op)) {
+    const kept = keptWall(op.wall)
+    if (kept === undefined) return own
+    return own.filter((r) => {
+      const m = middle(r)
+      return kept.some((e) => {
+        const c = elementClosest(e, m)
+        return Math.hypot(c[0] - m[0], c[1] - m[1]) <= ON_RUN
+      })
+    })
+  }
+  return own
+}
+
+/** The chamfer's runs among the part's edges before it. */
+export function chosenRuns(
+  op: ChamferGeometry,
+  edge: Pick<EdgeBreakEdge, 'level' | 'at'>,
+  runs: readonly PartEdge[],
+  input: PartGeometryInput,
+): Chosen {
+  let left = onWalls(op, runs)
+  if (left.length === 0) return { runs: [], why: 'gone' }
+  const direction = op.direction ?? '+z'
+  if (edge.level !== undefined) {
+    const { level } = edge
+    const axis = DIRECTION[direction].n
+    const planes = surfaceShapes(input)(level).flatMap((s) =>
+      s.kind === 'plane' && Math.abs(dot(s.n, axis)) > 0.02 ? [s] : [],
+    )
+    if (planes.length > 0) {
+      const frame = faceFrame(direction, input.stock)
+      // by place, not by name: two floors at one height are one face
+      left = left.filter((r) =>
+        planes.some((s) => r.points.every((p) => offShape(applyPlacement(frame, p), s) <= ON_RUN)),
+      )
+    } else left = left.filter((r) => r.face === level)
+    if (left.length === 0) return { runs: [], why: 'level' }
+  }
+  if (edge.at !== undefined) {
+    const { face, ends } = edge.at
+    const onFace = left.filter((r) => r.face === face)
+    const same =
+      ends === undefined
+        ? onFace
+        : onFace.filter(
+            ({ ends: e }) =>
+              e !== null &&
+              // a mirrored copy runs the other way
+              ((e[0] === ends[0] && e[1] === ends[1]) || (e[0] === ends[1] && e[1] === ends[0])),
+          )
+    left = same.length > 0 ? same : onFace.length === 1 ? onFace : []
+    if (left.length === 0) return { runs: [], why: 'at' }
+  }
+  return { runs: left }
+}
+
+/** How near a cut must come to an edge to change it (mm). */
+const NEAR = 0.1
+
+/**
+ * Where a chamfer's edge can lie, whatever its height: a box per element of its loops, through the
+ * whole stock. Undefined when it is not known (a user plane, a groove).
+ */
+function edgeColumns(op: ChamferGeometry, input: PartGeometryInput): Box[] | undefined {
+  if (op.plane !== undefined || isWallChamfer(op)) return undefined
+  const direction = op.direction ?? '+z'
+  const frame = faceFrame(direction, input.stock)
+  const { thickness } = localStock(direction, input.stock)
+  const column = (b: Bounds2): Box => {
+    const p = applyPlacement(frame, [b.min[0] - NEAR, b.min[1] - NEAR, -thickness - NEAR])
+    const q = applyPlacement(frame, [b.max[0] + NEAR, b.max[1] + NEAR, NEAR])
+    const of = (f: (a: number, b: number) => number): Vec3 => [
+      f(p[0], q[0]),
+      f(p[1], q[1]),
+      f(p[2], q[2]),
+    ]
+    return { min: of(Math.min), max: of(Math.max) }
+  }
+  if (!isLoopChamfer(op)) {
+    const [r, [u, v]] = [op.edgeDiameter / 2, op.center]
+    return [column({ min: [u - r, v - r], max: [u + r, v + r] })]
+  }
+  return loopChamferEdgeLoops(op).flatMap((l) =>
+    l.loop.elements.flatMap((e) => {
+      const b = chainBounds([e])
+      return b === undefined ? [] : [column(b)]
+    }),
+  )
+}
+
+/**
+ * The groups of edge breaks that can share a stop: a group joins the next one when no cut between
+ * them comes near its edges, so they are the same there. Each stop costs a mesh of the whole part.
+ */
+export function sharedStops(
+  input: PartGeometryInput,
+  tools: readonly { readonly op: { readonly id: string }; readonly box: Box }[],
+): readonly (readonly EdgeBreakEdge[])[] {
+  const groups = input.edgeBreaks ?? []
+  if (groups.length < 2) return groups
+  const breaks = new Set(groups.flatMap((g) => g.map((e) => e.operation)))
+  const chamfers = new Map(
+    input.operations.flatMap((o) => (o.kind === 'chamfer' ? [[o.id, o] as const] : [])),
+  )
+  const order = new Map(tools.map((t, i) => [t.op.id, i]))
+  const lastOf = (g: readonly EdgeBreakEdge[]) =>
+    Math.max(-1, ...g.map((e) => order.get(e.operation) ?? -1))
+  const columnsOf = (g: readonly EdgeBreakEdge[]): Box[] | undefined => {
+    const out: Box[] = []
+    for (const e of g) {
+      const op = chamfers.get(e.operation)
+      const boxes = op === undefined ? undefined : edgeColumns(op, input)
+      // a corner pocket (EB3c) has no edge of its own to look for
+      if (op !== undefined && boxes === undefined) return undefined
+      out.push(...(boxes ?? []))
+    }
+    return out
+  }
+  const out: (readonly EdgeBreakEdge[])[] = []
+  let open: readonly EdgeBreakEdge[] = groups[0]!
+  for (const next of groups.slice(1)) {
+    const columns = columnsOf(open)
+    const between = tools
+      .slice(lastOf(open) + 1, Math.max(0, lastOf(next)))
+      .filter((t) => !breaks.has(t.op.id))
+    if (columns !== undefined && !between.some((t) => columns.some((c) => boxesOverlap(t.box, c))))
+      open = [...open, ...next]
+    else {
+      out.push(open)
+      open = next
+    }
+  }
+  return [...out, open]
+}
+
+/** Points just inside the material along a run, in the part frame. */
+function places(e: PartEdge, input: PartGeometryInput): Vec3[] {
+  const frame = faceFrame(e.direction, input.stock)
+  const total = e.points.length - 1
+  return Array.from({ length: PLACES }, (_, i) => {
+    const s = ((i + 0.5) / PLACES) * total
+    const k = Math.min(total - 1, Math.floor(s))
+    const [p, q] = [e.points[k]!, e.points[k + 1]!]
+    const [du, dv] = [q[0] - p[0], q[1] - p[1]]
+    const l = Math.hypot(du, dv) || 1
+    const f = s - k
+    // the air is on the left, the material on the right
+    return applyPlacement(frame, [
+      p[0] + f * du + (dv / l) * INSIDE,
+      p[1] + f * dv - (du / l) * INSIDE,
+      p[2] + f * (q[2] - p[2]) - 2 * INSIDE,
+    ])
+  })
+}
+
+/** A direction no face or edge of a part lies along. */
+const RAY: Vec3 = [0.5130716, 0.3217389, 0.7957681]
+
+/** Whether a closed mesh holds a point: the ray from it leaves through an odd number of faces. */
+function holds({ mesh }: PlacedMesh, p: Vec3): boolean {
+  const { positions: pos, triangles: indices } = mesh
+  let odd = false
+  for (let t = 0; t < indices.length; t += 3) {
+    const [a, b, c] = [3 * indices[t]!, 3 * indices[t + 1]!, 3 * indices[t + 2]!]
+    const e1: Vec3 = [pos[b]! - pos[a]!, pos[b + 1]! - pos[a + 1]!, pos[b + 2]! - pos[a + 2]!]
+    const e2: Vec3 = [pos[c]! - pos[a]!, pos[c + 1]! - pos[a + 1]!, pos[c + 2]! - pos[a + 2]!]
+    const h: Vec3 = [
+      RAY[1] * e2[2] - RAY[2] * e2[1],
+      RAY[2] * e2[0] - RAY[0] * e2[2],
+      RAY[0] * e2[1] - RAY[1] * e2[0],
+    ]
+    const det = dot(e1, h)
+    if (det === 0) continue
+    const s: Vec3 = [p[0] - pos[a]!, p[1] - pos[a + 1]!, p[2] - pos[a + 2]!]
+    const u = dot(s, h) / det
+    if (u < 0 || u > 1) continue
+    const q: Vec3 = [
+      s[1] * e1[2] - s[2] * e1[1],
+      s[2] * e1[0] - s[0] * e1[2],
+      s[0] * e1[1] - s[1] * e1[0],
+    ]
+    const v = dot(RAY, q) / det
+    if (v < 0 || u + v > 1) continue
+    if (dot(e2, q) / det > 0) odd = !odd
+  }
+  return odd
+}
+
+/** Whether an operation takes the material at a point (part frame). */
+const takes = ({ op, box }: ComposedOperation, p: Vec3): boolean =>
+  boxHolds(box, p) &&
+  op.removal.some((m) => holds(m, p)) &&
+  !op.cut.some((m) => holds(m, p)) &&
+  !op.retained.some((m) => holds(m, p))
+
+export interface EdgeBreakFindings {
+  readonly input: PartGeometryInput
+  /** The edges before each group, index by index with `input.edgeBreaks`. */
+  readonly before: readonly { readonly runs: readonly PartEdge[] | null }[]
+  /** The operations cut, in design order. */
+  readonly operations: readonly ComposedOperation[]
+  /** The edges of the finished part; asked for only when a later cut took part of an edge. */
+  readonly after: () => readonly PartEdge[]
+}
+
+/** The findings on every edge break's edges, in design order. */
+export function edgeBreakFindings(f: EdgeBreakFindings): DfmWarning[] {
+  const { input, operations } = f
+  const out: DfmWarning[] = []
+  const chamfers = new Map(
+    input.operations.flatMap((o) => (o.kind === 'chamfer' ? [[o.id, o] as const] : [])),
+  )
+  const order = new Map(operations.map((o, i) => [o.op.id, i]))
+  const groups = input.edgeBreaks ?? []
+  const breaks = new Set(groups.flatMap((g) => g.map((e) => e.operation)))
+  let after: readonly PartEdge[] | undefined
+  groups.forEach((group, i) => {
+    const runs = f.before[i]?.runs
+    if (runs === undefined || runs === null) return
+    const last = Math.max(...group.map((e) => order.get(e.operation) ?? -1))
+    const later = operations.slice(last + 1).filter((o) => !breaks.has(o.op.id))
+    for (const edge of group) {
+      const op = chamfers.get(edge.operation)
+      // edges are read in the six directions; a dropped chamfer has its own finding
+      if (op === undefined || op.plane !== undefined || !order.has(op.id)) continue
+      // loops, sides or an outline that are gone: the design's own `dfm.edgeBreakStale`
+      if (isLoopChamfer(op)) {
+        const named =
+          op.edge.stock === undefined
+            ? loopChamferEdgeLoops(op).some((l) => l.chosen)
+            : stockEdgeLeft(op).length > 0
+        if (!named) continue
+      }
+      const chosen = chosenRuns(op, edge, runs, input)
+      if (chosen.why !== undefined) {
+        out.push(stale(op, chosen.why, edge))
+        continue
+      }
+      const cut = chosen.runs.flatMap((r) =>
+        places(r, input).map((p) => later.find((o) => takes(o, p))?.op.id),
+      )
+      const cutters = new Set(cut.filter((id) => id !== undefined))
+      if (cutters.size === 0) continue
+      const all = cut.every((id) => id !== undefined)
+      after ??= f.after()
+      const cutLater = new Set(later.map((o) => o.op.id))
+      const chosenOnly = edge.level !== undefined || edge.at !== undefined
+      const lowered = onWalls(op, after).find((r) => cutLater.has(surfaceParts(r.face).owner))
+      if (lowered !== undefined && (all || !chosenOnly))
+        out.push(cutAway(op, surfaceParts(lowered.face).owner, true))
+      else if (all) out.push(cutAway(op, [...cutters][0]!, false))
+    }
+  })
+  return out
+}
+
+const STALE: Readonly<Record<StaleReason, string>> = {
+  gone: 'the part has no such edge before it',
+  level: 'no edge of it lies on the surface under On',
+  at: 'the picked stretch of its edge is gone',
+}
+
+function stale(
+  op: ChamferGeometry,
+  reason: StaleReason,
+  { level }: Pick<EdgeBreakEdge, 'level'>,
+): DfmWarning {
+  return {
+    code: 'dfm.edgeBreakStale',
+    severity: 'warning',
+    message: `${op.id}: ${STALE[reason]}, so nothing is cut`,
+    operation: op.id,
+    parameter: reason === 'level' ? 'levelFrom' : 'edgeOf',
+    params: {
+      edgeOf: op.edgeOf,
+      reason,
+      ...(reason === 'level' && level !== undefined ? { level } : {}),
+    },
+  }
+}
+
+function cutAway(op: ChamferGeometry, by: string, lowered: boolean): DfmWarning {
+  return {
+    code: 'dfm.edgeBreakCutAway',
+    severity: 'warning',
+    message: lowered
+      ? `${op.id}: ${by} cuts its edge lower later and leaves it sharp there; move the chamfer after ${by}`
+      : `${op.id}: ${by} cuts its edge away later`,
+    operation: op.id,
+    parameter: 'edgeOf',
+    params: { edgeOf: op.edgeOf, by, lowered },
+  }
+}
+
+/** A chamfer whose bevel could not be made; the rest of the part is evaluated without it. */
+export const notBuilt = (op: { readonly id: string; readonly edgeOf: string }): DfmWarning => ({
+  code: 'dfm.edgeBreakStale',
+  severity: 'warning',
+  message: `${op.id}: its bevel cannot be made on this edge, so nothing is cut`,
+  operation: op.id,
+  parameter: 'edgeOf',
+  params: { edgeOf: op.edgeOf, reason: 'failed' },
+})

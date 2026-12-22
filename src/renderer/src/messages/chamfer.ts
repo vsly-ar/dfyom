@@ -118,6 +118,7 @@ export const chamferMessages = {
     /** QoL Q6: the heading of a Clones source's single copies, under its "× 4" entry. */
     singleCopies: 'Single copies',
     /** DF642: the fix of "No rounding tool" at Radius: the New tool form preset to it. */
+    moveAfter: (name: string) => `Move after ${name}`,
     newRoundingTool: (radius: string) => `New corner rounding end mill R${radius}…`,
     removeEdge: (edge: string) => `Remove ${edge}`,
     noEdges: 'No edges',
@@ -247,7 +248,7 @@ export const chamferMessages = {
       more: at('corner-lift'),
     },
     levelFrom: {
-      what: 'Where the bevel is measured from: each edge’s real height, or one surface for every edge.',
+      what: 'Which height is bevelled: each edge’s real one, or only edges on one surface.',
       why: 'Edge height follows facings, floors and slopes.',
       more: at('on'),
     },

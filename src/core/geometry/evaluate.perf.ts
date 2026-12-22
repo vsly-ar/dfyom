@@ -291,7 +291,8 @@ it('stops before a group of edge breaks within 1.5 times the evaluation', async 
         for (const which of n % 2 === 0 ? ([0, 1] as const) : ([1, 0] as const)) {
           // the two differ in the edited size, else the second would find the first's solids
           const plain = part(base, 2 * n + which, edited)
-          const input = which === 0 ? plain : { ...plain, edgeBreaks: [['chamfer1']] }
+          const input =
+            which === 0 ? plain : { ...plain, edgeBreaks: [[{ operation: 'chamfer1' }]] }
           const t = performance.now()
           const e = kernel
             .withSolids((s) =>
@@ -313,4 +314,67 @@ it('stops before a group of edge breaks within 1.5 times the evaluation', async 
     }
   expect(over).toEqual([])
   expect(kernel.liveObjects()).toBe(0)
+})
+
+it('several groups of edge breaks: those that no cut between them touches share a stop', async () => {
+  const kernel = (await loadManifold(nodeManifoldSource())).unwrap()
+  const region2d = nodeRegion2d()
+  const base = pocketGrid()
+  const middle = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)]!
+  // a bevel right after each of the first four pockets, the rest of the part after them
+  const part = (n: number, touched: boolean) => {
+    const groups: { operation: string }[][] = []
+    const operations = base.operations.flatMap((o): OperationGeometry[] => {
+      if (o.kind !== 'pocket' || groups.length === 4) return [o]
+      const id = `chamfer${groups.length + 1}`
+      groups.push([{ operation: id }])
+      const bevel: OperationGeometry = {
+        kind: 'chamfer',
+        id,
+        onZ: o.onZ,
+        edgeOf: o.id,
+        edge: { shape: o.shape, side: 'inside', depth: o.depth },
+        width: 1 + n / 1000,
+        angle: 90,
+      }
+      // a shallow pocket at one place of its rim, so that no group can wait for the next
+      const [u, v] = o.shape.center
+      const reach = o.shape.contour.kind === 'rectangle' ? o.shape.contour.length / 2 : 5
+      const over: OperationGeometry = {
+        kind: 'pocket',
+        id: `notch${id}`,
+        onZ: o.onZ,
+        shape: {
+          center: [u + reach, v],
+          contour: { kind: 'rectangle', length: 1, width: 1, cornerRadius: 0 },
+        },
+        depth: 0.5,
+        floorRadius: 0,
+      }
+      return touched ? [o, bevel, over] : [o, bevel]
+    })
+    return { ...base, operations, edgeBreaks: groups }
+  }
+  const ratios: Record<string, number> = {}
+  for (const touched of [false, true]) {
+    const times: [number[], number[]] = [[], []]
+    for (let n = 0; n < 15; n++)
+      for (const which of n % 2 === 0 ? ([0, 1] as const) : ([1, 0] as const)) {
+        const { edgeBreaks, ...plain } = part(2 * n + which, touched)
+        const input = which === 0 ? plain : { ...plain, edgeBreaks }
+        const t = performance.now()
+        const e = kernel.withSolids((s) => evaluatePart(input, s, undefined, region2d)).unwrap()
+        if (n >= 3) times[which].push(performance.now() - t)
+        if (which === 1) expect(e.edges.length).toBe(touched ? 4 : 1)
+      }
+    const [without, withStops] = [middle(times[0]), middle(times[1])]
+    ratios[touched ? 'touched' : 'apart'] = withStops / without
+    console.log(
+      `four groups ${touched ? 'with a cut on each edge after it' : 'apart'}: ` +
+        `${without.toFixed(1)} ms without stops, ${withStops.toFixed(1)} ms with them, ` +
+        `${(withStops / without).toFixed(2)} times (budget 1.5)`,
+    )
+  }
+  expect(ratios['apart']).toBeLessThan(1.5)
+  expect(ratios['touched']).toBeLessThan(1.5)
 })

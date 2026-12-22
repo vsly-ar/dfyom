@@ -34,6 +34,15 @@ export const SurfaceIdSchema = z
   .max(128)
   .describe('Surface id, e.g. stock.top or facing1.floor')
 
+/** A surface id without the description (tools/list budget: it is listed three times below). */
+const runSurface = z.string().min(1).max(128)
+
+/** RE3: one run of an edge: on this face, between these two end surfaces. */
+export const EdgeRunAtSchema = z.object({
+  face: runSurface,
+  ends: z.tuple([runSurface, runSurface]).optional(),
+})
+
 /** Point `[u, v]` in the face frame of the operation's `on` (`[x, y]` on the top face). */
 export const PointDtoSchema = z.tuple([length(), length()])
 export type PointDTO = z.output<typeof PointDtoSchema>
@@ -328,6 +337,8 @@ export const ChamferDtoSchema = z.object({
   radius: length().optional(),
   /** DF668: the surface a general edge's bevel is measured from; absent = the edge's real height. */
   levelFrom: SurfaceIdSchema.optional(),
+  /** RE3: only the run of its edge on this face, between these two end surfaces. */
+  at: EdgeRunAtSchema.optional(),
 })
 
 /** The most placed shapes one Line takes (docs/modes/engraved-patterns.md#line-operation). */

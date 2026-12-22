@@ -17,6 +17,7 @@ import { listedAs } from '../commands/json-schema'
 import type { CommandContext } from '../commands/context'
 import type { ProjectDoc } from '../project/document'
 import type { Quantity } from '../quantity/quantity'
+import type { EdgeRunAt } from '../geometry/model'
 import type { Stock } from '../library/stock'
 import {
   chamferParams,
@@ -42,6 +43,7 @@ import {
   type EdgeBreak,
   type EdgeBreakForm,
   type EdgeBreakTarget,
+  runAt,
 } from './edge-break'
 import { followEdgeBreaks } from './edge-break-follow'
 import { featureBlock, ownerOf, spanUnits, type LoadedFeature } from './feature'
@@ -56,7 +58,7 @@ import {
   type EdgeSide,
   type Operation,
 } from './operation'
-import { SurfaceIdSchema } from './part.dto'
+import { EdgeRunAtSchema, SurfaceIdSchema } from './part.dto'
 import { chamferFaces } from './validate'
 
 // The descriptions are the chamfer's (design.chamfer.update lists them once, here: llm-api.md)
@@ -70,26 +72,25 @@ const params = {
   targets: z
     .array(
       z.object({
-        edgeOf: EdgeOfSchema.describe(
-          'Earlier drilling, pocket, profile or Line; or stock.top/bottom',
-        ),
+        edgeOf: EdgeOfSchema.describe('Drilling, pocket, profile, Line or stock.top/bottom'),
         loops: chamferParams.loops.optional(),
         edgeSide: chamferParams.edgeSide.optional(),
         sides: SidesSchema.optional().describe(
-          'Stock: 0-3 front, right, back, left; a loop: its element indices. Absent all',
+          'Stock: 0-3 front, right, back, left; a loop: element indices',
         ),
-        sideCount: SideCountSchema.optional().describe("A loop's sides: its element count"),
+        sideCount: SideCountSchema.optional().describe("The loop's element count"),
         corners: CornersSchema.optional().describe(
-          'stock.top: vertical corners 0-3 FL, FR, BR, BL, cut through; no sides',
+          'stock.top: vertical 0-3 FL, FR, BR, BL; no sides',
         ),
-        on: SurfaceIdSchema.optional().describe('Its face if not on (e.g. a bottom edge)'),
+        on: SurfaceIdSchema.optional().describe('If not on'),
+        at: EdgeRunAtSchema.optional().describe('Only one run'),
       }),
     )
     .max(500)
-    .describe('Edges; replaces the list'),
+    .describe('Replaces the list'),
   levelFrom: SurfaceIdSchema.nullable()
     .optional()
-    .describe("Measure from this surface; default each edge's real Z; null clears"),
+    .describe('Only edges on this surface; null clears'),
 }
 
 type Args = Partial<z.output<z.ZodObject<typeof params>>>
@@ -103,6 +104,18 @@ const sameSide = (a: Option<EdgeSide>, b: Option<EdgeSide>): boolean =>
 
 const sameLoops = (a: Option<readonly number[]>, b: Option<readonly number[]>): boolean =>
   a.isSome() === b.isSome() && (a.isNone() || a.unwrap().join(',') === b.unwrap().join(','))
+
+/** Two targets of one edge can share a run (RE3): not where each names another face or end. */
+const sharesRun = (a: EdgeRunAt | undefined, b: EdgeRunAt | undefined): boolean =>
+  a === undefined ||
+  b === undefined ||
+  (a.face === b.face &&
+    (a.ends === undefined ||
+      b.ends === undefined ||
+      [...a.ends].sort().join(' ') === [...b.ends].sort().join(' ')))
+
+const sameRun = (a: EdgeRunAt | undefined, b: EdgeRunAt | undefined): boolean =>
+  (a === undefined) === (b === undefined) && sharesRun(a, b)
 
 /** Two loop choices share a loop (None = every loop). */
 const overlap = (a: Option<readonly number[]>, b: Option<readonly number[]>): boolean =>
@@ -145,7 +158,11 @@ function targetsOf(
       p.edgeOf === a.edgeOf &&
       sameSide(p.edgeSide, edgeSide) &&
       p.corners.isSome() === corners.isSome()
-    const same = prev.find((p) => match(p) && sameLoop(p)) ?? prev.find(match)
+    const at = a.at === undefined ? undefined : runAt(a.at)
+    const same =
+      prev.find((p) => match(p) && sameLoop(p) && sameRun(p.at, at)) ??
+      prev.find((p) => match(p) && sameLoop(p)) ??
+      prev.find(match)
     const n = same?.n ?? next++
     used.add(n)
     const loop = loops.unwrapOr([0])[0] ?? 0
@@ -160,7 +177,10 @@ function targetsOf(
             ? None
             : Some(now)
     const on: Option<string> = a.on === undefined ? None : Some(a.on)
-    return { n, edgeOf: a.edgeOf, loops, edgeSide, sides, sideCount, corners, on }
+    return {
+      ...{ n, edgeOf: a.edgeOf, loops, edgeSide, sides, sideCount, corners, on },
+      ...(at === undefined ? {} : { at }),
+    }
   })
 }
 
@@ -239,6 +259,7 @@ function targetIssues(
       sameLoops(was.loops, t.loops) &&
       sameLoops(was.sides, t.sides) &&
       sameLoops(was.corners, t.corners) &&
+      sameRun(was.at, t.at) &&
       was.sideCount.unwrapOr(0) === t.sideCount.unwrapOr(0) &&
       // EB3c: a corner's setback is checked again when the sizes change
       (t.corners.isNone() || (sameQ(prev.width, e.width) && sameQ(prev.radius, e.radius)))
@@ -257,11 +278,13 @@ function targetIssues(
       edgeSide: Option<EdgeSide>
       loops: Option<readonly number[]>
       sides: Option<readonly number[]>
+      at?: EdgeRunAt
     }) =>
       o.edgeOf === t.edgeOf &&
       sameSide(o.edgeSide, t.edgeSide) &&
       overlap(o.loops, t.loops) &&
-      overlap(o.sides, t.sides)
+      overlap(o.sides, t.sides) &&
+      sharesRun(o.at, t.at)
     // EB5: a Clones source's edge breaks every copy too; a copy already broken (a chamfer of that
     // copy only, or another edge break's) refuses it, whichever wall of a groove (a mirrored copy
     // swaps them); a copy's edge is refused while this edge break has its source's
@@ -503,9 +526,9 @@ const spec: FeatureCommandSpec<typeof params, EdgeBreak> = {
   ...edgeBreakSpec,
   params,
   required: [],
-  addSummary: 'Add a chamfer or fillet: one size on edges of one face.',
+  addSummary: 'Add a chamfer or fillet: one size on edges.',
   onSchema: SurfaceIdSchema.describe(
-    "Default the first edge's face; a through profile's bottom edge: the opposite stock face",
+    "Default the first edge's face; a bottom edge: the opposite stock face",
   ),
   // the target item is listed once, on the add (tools/list budget)
   updateParams: { targets: listedAs('array', 'design.edgeBreak.add targets') },

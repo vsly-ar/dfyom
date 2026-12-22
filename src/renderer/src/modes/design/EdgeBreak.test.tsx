@@ -15,6 +15,7 @@ import type { Dispatcher } from '../../../../core/commands/dispatcher'
 import type { FeatureDTO } from '../../../../core/design/feature.dto'
 import type { PartDTO } from '../../../../core/design/part.dto'
 import { loadRegion2dSync } from '../../../../core/geometry/2d/cavalier'
+import type { DfmWarning } from '../../../../core/geometry/model'
 import { Ok } from '../../../../shared/result'
 import { App } from '../../App'
 import { createShell, ShellProvider } from '../../shell/ShellContext'
@@ -85,6 +86,8 @@ async function renderDesign(
   setup: (d: Dispatcher) => Promise<void> = pockets,
   /** EB3c: with the 2D module (a corner pocket's path shape) */
   withPort = false,
+  /** Findings of the evaluation (the fake bridge has none), before the design's own */
+  evaluated: (d: Dispatcher) => readonly DfmWarning[] = () => [],
 ) {
   const bridge = createFakeBridge()
   const d = await designDispatcher('Bracket', 'mm', withPort ? { region2d: port } : {})
@@ -108,6 +111,12 @@ async function renderDesign(
     ui,
   )
   await setup(d)
+  bridge.handle('design.warning.list', (args) => {
+    const r = d.query('design.warning.list', args, ui).expect('the warnings')
+    const value = r.value as { warnings: readonly DfmWarning[] }
+    const warnings = [...evaluated(d), ...value.warnings]
+    return { ok: true, value: { ...value, warnings }, revision: r.revision }
+  })
   bridge.bind(d, 'p1', { file: '/p/lid.dfyom' })
   const shell = createShell(bridge, withPort ? { region2d: Promise.resolve(Ok(port)) } : undefined)
   const r = renderUi(
@@ -828,6 +837,36 @@ describe('fillets (EB7)', () => {
     expect(within(dialog).getByRole('combobox', { name: 'Type' })).toHaveTextContent(
       'Corner rounding end mill',
     )
+  })
+
+  it('RE3: an edge a later pocket lowers is a finding at its row; its fix moves the chamfer after it', async () => {
+    const { user, part } = await renderDesign(
+      async (d) => {
+        await withEdgeBreak(['pocket1'])(d)
+        const shape = { ...rect('20'), length: '30', width: '20' }
+        const late = { partId: partId(d), shape, depth: '2' }
+        ;(await d.dispatch('design.pocket.add', late, ui)).unwrap()
+      },
+      false,
+      (d) =>
+        d.doc.parts[partId(d)]!.operations.at(-1)!.id === 'pocket4'
+          ? [
+              {
+                code: 'dfm.edgeBreakCutAway',
+                severity: 'warning',
+                message: '',
+                operation: 'edgeBreak1_edge1',
+                parameter: 'edgeOf',
+                params: { edgeOf: 'pocket1', by: 'pocket4', lowered: true },
+              },
+            ]
+          : [],
+    )
+    await user.click(await within(navigator()).findByRole('button', { name: /^Chamfer 1,/ }))
+    expect(await within(edges()).findByText('Edge cut away later')).toBeVisible()
+    await user.click(within(edges()).getByRole('button', { name: 'Move after Pocket 4' }))
+    await waitFor(() => expect(part().operations.at(-1)!.id).toBe('edgeBreak1_edge1'))
+    await waitFor(() => expect(within(edges()).queryByText('Edge cut away later')).toBeNull())
   })
 
   it('a name the user gave stays across a form switch', async () => {

@@ -778,3 +778,23 @@ export function outlineOnlyOperations(part: PartDTO | undefined): ReadonlySet<st
       .map((o) => o.id),
   )
 }
+
+/**
+ * RE3: where `design.feature.move` puts feature `id` right after the unit that holds operation
+ * `by`, with that unit's name; undefined when it stands there already, is inside another feature,
+ * or the move would be refused.
+ */
+export function moveAfterIndex(
+  part: Pick<DesignPart, 'dto' | 'loaded'>,
+  id: string,
+  by: string,
+): { readonly toIndex: number; readonly name: string } | undefined {
+  const units = operationUnits(part)
+  const at = part.dto.operations.findIndex((o) => o.id === by)
+  const to = units.findIndex((u) => at >= u.start && at < u.end)
+  const unit = units[to]
+  if (unit === undefined || to < units.findIndex((u) => u.id === id)) return undefined
+  const toIndex = unitDropIndex(units, id, to)
+  if (toIndex === undefined || unitDropRefusal(part, units, id, to) !== undefined) return undefined
+  return { toIndex, name: unit.kind === 'feature' ? unit.feature.name : unit.op.name }
+}

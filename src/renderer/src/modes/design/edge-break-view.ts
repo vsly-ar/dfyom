@@ -39,6 +39,8 @@ export interface TargetDTO {
   readonly corners?: readonly number[]
   /** DF669: the face its chamfer is cut from when not the edge break's (a bottom edge). */
   readonly on?: string
+  /** RE3: only the run on this face, between these two end surfaces. */
+  readonly at?: { readonly face: string; readonly ends?: readonly [string, string] }
 }
 
 /** DF669: the face target `t` of an edge break on `face` is cut from. */
@@ -75,8 +77,8 @@ export function stockEdgeLabel(edgeOf: string, sides?: readonly number[]): strin
 }
 
 /** The faces an operation's edge lies on: its own, and a through profile's bottom (E4b). */
-export function edgeFaces(edge: OperationDTO): string[] {
-  const bottom = bottomEdgeFaceDto(edge)
+export function edgeFaces(edge: OperationDTO, ops: readonly OperationDTO[]): string[] {
+  const bottom = bottomEdgeFaceDto(edge, ops)
   return [edge.on ?? STOCK_TOP, ...(bottom === undefined ? [] : [bottom])]
 }
 
@@ -129,7 +131,7 @@ export function edgeRows(part: PartDTO, feature: FeatureDTO, units: UnitSystem):
               ? // EB3d: a cut loop's single sides, "Pocket 1 · rim · side 2"
                 t.sides === undefined
                 ? // DF669: a through edge's bottom loop, "Profile 1 · outline · bottom"
-                  t.on !== undefined && t.on === bottomEdgeFaceDto(edge)
+                  t.on !== undefined && t.on === bottomEdgeFaceDto(edge, part.operations)
                   ? chamferMessages.edgeBreak.pickLoop(
                       edgeLabel(edge, units),
                       chamferMessages.edgeBreak.bottom,
@@ -197,7 +199,7 @@ export function edgeCandidates(
     // EB5: a copy its own chamfers already break (its source is a target)
     if (brokenBy(part, o.id, feature.id)) return false
     const face = faceOf(o)
-    if (!edgeFaces(o).includes(face)) return false
+    if (!edgeFaces(o, part.operations).includes(face)) return false
     return !brokenElsewhere(part, o.id, face, feature.id)
   })
   // QoL Q6: a Clones source's edge is one entry with its copies ("… × 4"), as one 3D pick makes
@@ -277,7 +279,7 @@ export const targetOn = (edge: OperationDTO): TargetArg =>
  * no targets yet) that do not break it already, when no other chamfer breaks it there.
  */
 export function edgeBreaksFor(part: PartDTO, edge: OperationDTO): FeatureDTO[] {
-  const faces = edgeFaces(edge)
+  const faces = edgeFaces(edge, part.operations)
   return (part.features ?? []).filter((f) => {
     if (!isEdgeBreak(f)) return false
     // EB7: a fillet rounds pockets and inside or outside profiles only

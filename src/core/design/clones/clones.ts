@@ -815,6 +815,21 @@ function instanceOf(
   // a chamfer bevels its edge's instance (sourceIssues keeps the edge in the source)
   if (moved.kind === 'chamfer' && inSource.has(moved.edgeOf))
     moved = { ...moved, edgeOf: ctx.ownedId(`${n}_${moved.edgeOf}`) }
+  // RE3: and there the run on its own instance's face
+  if (moved.kind === 'chamfer' && moved.at !== undefined) {
+    const { face, ends } = moved.at
+    const own = (id: string) =>
+      inSource.has(surfaceOwner(id))
+        ? ctx.ownedId(`${n}_${surfaceOwner(id)}`) + id.slice(surfaceOwner(id).length)
+        : id
+    moved = {
+      ...moved,
+      at: {
+        face: own(face),
+        ...(ends === undefined ? {} : { ends: [own(ends[0]), own(ends[1])] as const }),
+      },
+    }
+  }
   // DF122 R5: a roughing operation roughs its owner's instance; its `roughingOf` is stored (a
   // pattern's roughing pocket derives its owner from its role, which is `<n>_<id>` here). The
   // owner's instance keeps `roughingPass`, so `roughingIdOf` names `<clones>_<n>_<id>_roughing`

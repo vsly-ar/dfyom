@@ -80,6 +80,10 @@ export function geometryChecks(
 }
 
 /** Bounds of meshes placed in the part frame. */
+/** Whether a box holds a point. */
+export const boxHolds = (b: Box, p: readonly [number, number, number]): boolean =>
+  p.every((x, i) => x >= b.min[i]! && x <= b.max[i]!)
+
 export function boxOf(
   meshes: readonly { readonly mesh: { readonly positions: ArrayLike<number> } }[],
 ): Box {

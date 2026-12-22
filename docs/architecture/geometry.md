@@ -57,6 +57,7 @@ A surface id is derived from the operation and the surface's role, e.g. `pocket1
 | `evaluate.ts`, `operation-cache.ts`                              | `evaluatePart(input, solids, steps?, region2d?, cache?) → AppResult<PartEvaluation>`: build (unchanged operations from the cache), compose in subtraction layers ([clone layers](#clone-layers) first), map surfaces, the two error checks (`status`, `airSurface`), then `checks.ts`; `testing/`: [test part](#testing), analytic and mesh oracles, test-only Node wasm host | 2.7 (checks: 2.8)   |
 | `checks.ts`                                                      | `geometryChecks`: pieces (`decompose`), `dfm.loosePiece`, `dfm.retainedRemoved`; `construction.ts`: construction surfaces and `dfm.surfaceCutAway` ([evaluation checks](#evaluation-checks))                                                                                                                                                                                  | 2.8                 |
 | `part-edges.ts`, `surface-shape.ts`                              | `partEdges(mesh, input) → PartEdge[]`: the runs a chamfer can sit on; `surfaceShapes(input)`: a surface id's exact plane or cylinder ([edges of the part](#edges-of-the-part))                                                                                                                                                                                                | RE1                 |
+| `edge-break-runs.ts`                                             | [Which edges an edge break takes](#which-edges-an-edge-break-takes), its findings, shared stops                                                                                                                                                                                                                                                                               |
 | `dfm.ts`                                                         | `parameterChecks(input, { tools, unitSystem }) → DfmWarning[]`: synchronous, pure parameter and tool checks ([below](#parameter-and-tool-checks))                                                                                                                                                                                                                             | 2.8                 |
 | `evaluate.perf.ts`                                               | [Performance budgets](#performance-budgets-v01), run by `npm run perf` (not part of `npm run check`)                                                                                                                                                                                                                                                                          | 2.7                 |
 
@@ -132,10 +133,11 @@ Tests: `part-edges.test.ts` (lengths and heights against hand values; every mesh
 
 #### Edges before an edge break
 
-An edge break sits on the part as it was before it, so `evaluatePart` stops there and reads that part's edges (RE2, [proposal](../plans/proposal-real-edges.md#finding-the-edges)). `PartEvaluation.edges` has one entry per group of edge breaks: its operations and their `runs`. Nothing reads them yet: the bevels still come from the operations' loops (RE3 and RE4 change that).
+An edge break sits on the part as it was before it, so `evaluatePart` stops there and reads that part's edges (RE2, [proposal](../plans/proposal-real-edges.md#finding-the-edges)). `PartEvaluation.edges` has one entry per group of edge breaks: its operations and their `runs`. The findings below read them; the bevels still come from the operations' loops (RE4 changes that).
 
 - **Groups.** `toGeometryInput` writes `edgeBreaks`: edge breaks and free chamfers in a row are one group, and so are all copies of one Clones feature. Countersinks of holes are none. A part without edge breaks has no `edgeBreaks` and evaluates exactly as before.
 - **Stages.** Before a group, everything but edge breaks is cut that comes before the group's last operation, in design order. So a cut later in the design does not change the edges a group sees, and the order inside a group does not matter. An earlier group's bevels are cut by then; a bevel is no edge.
+- **Shared stops.** A group whose edges no cut comes near before the next group waits for that one (`sharedStops`): its edges are the same there, and each stop costs a mesh of the whole part. Its entry then names the operations of both.
 - **Same solid.** Removal does not depend on order: volume and surfaces stay, though a flat face may be triangulated differently.
 - **Kept.** The runs are kept in the operation cache by the inputs of what is cut before them, so an edit of the bevel does not read them again.
 - **A part that cannot be read** (its mesh has triangles on no surface) gives `runs: null`; the evaluation goes on, because a later operation may cut the bad place away.
@@ -147,9 +149,20 @@ An edge break sits on the part as it was before it, so `evaluatePart` stops ther
 | Test part                              | 49 → 60 ms (1.24)   | 33 → 34 ms (1.05)         | 35 → 45 ms (1.29)                      |
 | 30 pockets and 120 drills              | 674 → 874 ms (1.30) | 518 → 586 ms (1.13)       | 455 → 621 ms (1.36)                    |
 
-Several groups are not measured; each new one costs another mesh of the part and another search.
+Four groups on the 30 pockets and 120 drills, each bevel right after its pocket: 644 → 663 ms (1.03) with one shared stop, 673 → 841 ms (1.25) with a cut on each edge after its bevel, so four stops. All new, load about 17.
 
-Tests: `design/edges-before-break.test.ts`, `evaluate.perf.ts`.
+##### Which edges an edge break takes
+
+`chosenRuns` (`edge-break-runs.ts`) takes the runs of its direction along the walls it names: its operation's, or the stock's sides; with loops or sides only those nearest to them; for a groove the side that stays. **On** keeps those that lie on that surface, by place and not by name. `at` keeps the picked run; the forms and what each edit does are in [proposal § Storing an edge](../plans/proposal-real-edges.md#storing-an-edge). Like the runs it travels beside the operation (`PartGeometryInput.edgeBreaks`), so a toolpath's input does not change with it. A chamfer on a user plane is left out: edges are read in the six directions.
+
+- `dfm.edgeBreakStale`: no run is left (`reason`: `gone`, `level` for On, `at`, or `failed`, below).
+- `dfm.edgeBreakCutAway`: a later operation takes the edge. `lowered` when it leaves a sharp edge on the same wall, which the bevel would follow if it came after (**Move after Pocket 2**); otherwise only when nothing of the edge is left. A cut that takes a stretch away for good is no finding. The finished part is searched only when a later cut holds a place on the edge.
+
+##### A bevel that cannot be made
+
+A chamfer or fillet whose solid fails, or that leaves triangles on no surface, is left out and the part composed again without it, with `dfm.edgeBreakStale` (`failed`). One bad chamfer never fails the evaluation, nor the part at a step. The plan still cuts the chamfer from its loops, so a tool that does not fit it there stays an error of that plan operation and holds generation back until it is switched off (RE6). Every other failure still fails the evaluation.
+
+Tests: `design/edges-before-break.test.ts`, `design/edge-break-runs.test.ts`, `evaluate.perf.ts`.
 
 ### Evaluation rules
 
@@ -167,7 +180,7 @@ Tests: `design/edges-before-break.test.ts`, `evaluate.perf.ts`.
 | Check                                                                    | Result                                                                                                                                                                                                                                            |
 | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `status()` ≠ `NoError`                                                   | Error `geometry.evaluation` (new code, task 2.6); issue names the status                                                                                                                                                                          |
-| A triangle labelled `air` or with an unknown (original id, face id)      | Error `geometry.evaluation`, rule `airSurface` (a bug)                                                                                                                                                                                            |
+| A triangle labelled `air` or with an unknown (original id, face id)      | Error `geometry.evaluation`, rule `airSurface` (a bug); from a chamfer or fillet: [left out](#a-bevel-that-cannot-be-made)                                                                                                                        |
 | `decompose()` yields more than one piece of volume > ε_V                 | Warning `dfm.loosePiece` per piece except the part; names the operations whose surfaces bound it (`tabs`)                                                                                                                                         |
 | Nominal retained region (without overshoot) ∩ another op's removal > ε_V | Warning `dfm.retainedRemoved` naming both operations, what remains of lowered tabs and the remover to change ([design.md](../modes/design.md#ordering-and-composition), [D4](../modes/design-llm-first.md#rule-as-built-d4-slice-lf3))            |
 | A surface referenced by `on` or an expression has no triangles           | A [construction surface](../modes/construction-surfaces.md) in `PartEvaluation.construction` (its consumers by slab intersection); warning `dfm.surfaceCutAway` per reference only when a consumer is not one of the surface's dependants (DF118) |

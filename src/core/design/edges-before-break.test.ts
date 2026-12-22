@@ -4,8 +4,6 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import { Ok } from '../../shared/result'
 import { expectErrCode, expectOk } from '../../shared/testing/result'
-import { createInProcessWorkers } from '../commands/jobs'
-import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
 import {
   evaluatePart,
   evaluateStep,
@@ -20,41 +18,13 @@ import { stepInput } from '../geometry/part-at-step'
 import { PartEvaluationSchema, PartGeometryInputSchema } from '../geometry/schemas'
 import type { SolidKernel } from '../geometry/solid-port'
 import { aborted } from '../workers/steps'
-import { designSetup, testStock } from './design.fixture'
-import { partGeometryInput } from './load'
+import { chamfer, part, pocket, rect, region2d, runs } from './edge-break.fixture'
 
 let kernel: SolidKernel
-const region2d = nodeRegion2d()
 beforeAll(async () => {
   kernel = expectOk(await loadManifold())
 })
 
-const rect = (x: number, y: number, length: number, width: number, cornerRadius = 0) => ({
-  kind: 'rectangle',
-  center: [`${x}`, `${y}`],
-  length: `${length}`,
-  width: `${width}`,
-  cornerRadius: `${cornerRadius}`,
-})
-const pocket = (depth: number, shape: object, more: object = {}): [string, object] => [
-  'pocket',
-  { depth: `${depth}`, shape, ...more },
-]
-const chamfer = (edgeOf: string, more: object = {}, width = '0.5'): [string, object] => [
-  'edgeBreak',
-  { width, targets: [{ edgeOf, ...more }] },
-]
-
-/** The geometry input of a part made of `features`. */
-async function part(...features: [string, object][]): Promise<PartGeometryInput> {
-  const s = await designSetup({
-    stock: testStock('20'),
-    services: { region2d, workers: createInProcessWorkers({ region2d: () => Ok(region2d) }) },
-  })
-  for (const [kind, args] of features)
-    await s.run(`design.${kind}.add`, { partId: s.partId, ...args })
-  return expectOk(partGeometryInput(s.d.doc, s.partId, region2d))
-}
 const evaluate = (input: PartGeometryInput, cache?: OperationCache): PartEvaluation =>
   expectOk(kernel.withSolids((s) => evaluatePart(input, s, undefined, region2d, cache)))
 
@@ -86,7 +56,10 @@ function expectSame(a: PartEvaluation, b: PartEvaluation): void {
   expect(seen(x)).toEqual(seen(y))
   for (const [id, n] of x) expect(Math.abs(n - (y.get(id) ?? 0)), id).toBeLessThan(0.05)
   expect(a.pieces).toBe(b.pieces)
-  expect(a.warnings).toEqual(b.warnings)
+  // the findings on the edges need the stops
+  const others = (e: PartEvaluation) =>
+    e.warnings.filter((w) => !w.code.startsWith('dfm.edgeBreak'))
+  expect(others(a)).toEqual(others(b))
 }
 /** Evaluated with its stops, which change nothing in the solid. */
 function stopped(input: PartGeometryInput): PartEvaluation {
@@ -98,18 +71,6 @@ function stopped(input: PartGeometryInput): PartEvaluation {
   expectSame(e, before)
   return e
 }
-/** Length per height (level runs) or height range of a wall owner's runs. */
-function runs(e: PartEvaluation, owner: string, direction = '+z', group = 0) {
-  const out: Record<string, number> = {}
-  for (const r of e.edges[group]!.runs!) {
-    if (r.direction !== direction || !r.wall.startsWith(`${owner}.`)) continue
-    const z = r.points.map((p) => Math.round(p[2] * 1e4) / 1e4 + 0)
-    const key = `${r.face} ${Math.max(...z)}${Math.min(...z) === Math.max(...z) ? '' : ` … ${Math.min(...z)}`}`
-    out[key] = Math.round(((out[key] ?? 0) + r.length) * 1e3) / 1e3
-  }
-  return out
-}
-
 describe('the edges before an edge break', () => {
   it('C3: an edge a later cut lowers is still up at its place in the design', async () => {
     const [deep, wide] = [pocket(10, rect(50, 30, 40, 20)), pocket(4, rect(50, 30, 60, 40))]
@@ -193,26 +154,29 @@ describe('the edges before an edge break', () => {
     const [a, b] = [chamfer('pocket1'), chamfer('pocket2', {}, '1')]
     const one = await part(low, high, a, b)
     const other = await part(low, high, b, a)
-    expect(one.edgeBreaks).toEqual([['edgeBreak1_edge1', 'edgeBreak2_edge1']])
+    expect(one.edgeBreaks).toEqual([
+      [{ operation: 'edgeBreak1_edge1' }, { operation: 'edgeBreak2_edge1' }],
+    ])
     const [x, y] = [stopped(one), stopped(other)]
     expect(x.edges[0]!.runs).toEqual(y.edges[0]!.runs)
     expect(Math.abs(x.volume - y.volume)).toBeLessThan(1e-3)
   })
 
-  it('a chamfer is no edge to the next one, and each group has its own state', async () => {
-    const e = stopped(
-      await part(
-        pocket(5, rect(30, 30, 20, 20)),
-        chamfer('pocket1'),
-        pocket(3, rect(70, 30, 20, 20)),
-        chamfer('pocket2'),
-      ),
-    )
+  it('groups share a state unless a cut between them comes near the first edges', async () => {
+    const [left, right] = [pocket(5, rect(30, 30, 20, 20)), pocket(3, rect(70, 30, 20, 20))]
+    const apart = stopped(await part(left, chamfer('pocket1'), right, chamfer('pocket2')))
+    expect(apart.edges.map((g) => g.operations)).toEqual([['edgeBreak1_edge1', 'edgeBreak2_edge1']])
+    expect(runs(apart, 'pocket1')).toEqual({ 'stock.top 0': 80 })
+    expect(runs(apart, 'pocket2')).toEqual({ 'stock.top 0': 80 })
+    // the second pocket takes a corner of the first rim
+    const wide = pocket(3, rect(50, 30, 30, 10))
+    const e = stopped(await part(left, chamfer('pocket1'), wide, chamfer('pocket2')))
     expect(e.edges.map((g) => g.operations)).toEqual([['edgeBreak1_edge1'], ['edgeBreak2_edge1']])
     expect(runs(e, 'pocket1')).toEqual({ 'stock.top 0': 80 })
     expect(runs(e, 'pocket2')).toEqual({})
-    expect(runs(e, 'pocket1', '+z', 1)).toEqual({})
-    expect(runs(e, 'pocket2', '+z', 1)).toEqual({ 'stock.top 0': 80 })
+    // a chamfer is no edge to the next one
+    expect(runs(e, 'pocket1', '+z', 1)['stock.top 0']).toBeUndefined()
+    expect(runs(e, 'pocket2', '+z', 1)['stock.top 0']).toBeGreaterThan(40)
   })
 
   it('reads one state for all copies of a Clones, none for countersinks', async () => {
@@ -229,8 +193,8 @@ describe('the edges before an edge break', () => {
       pocket(2, rect(85, 45, 10, 10)),
     )
     const e = stopped(copied)
-    expect(e.edges.map((g) => g.operations.length)).toEqual([1, 7])
-    const copies = e.edges[1]!.runs!.filter((r) => r.wall.startsWith('clones1_'))
+    expect(e.edges.map((g) => g.operations.length)).toEqual([8])
+    const copies = e.edges[0]!.runs!.filter((r) => r.wall.startsWith('clones1_'))
     expect(copies.reduce((sum, r) => sum + (r.direction === '+z' ? r.length : 0), 0)).toBeCloseTo(
       7 * 40,
       3,
@@ -349,7 +313,7 @@ describe('the edges before an edge break', () => {
         box('pocket2', 1, {}),
         box('pocket3', 5, { shape: wide }),
       ],
-      edgeBreaks: [['pocket2']],
+      edgeBreaks: [[{ operation: 'pocket2' }]],
     }
     const e = evaluate(input)
     const unread: EdgesBefore[] = [{ operations: ['pocket2'], runs: null }]

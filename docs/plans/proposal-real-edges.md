@@ -202,7 +202,7 @@ In order. Each is about one agent's day and updates its docs and help article. R
 | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | RE1         | **Done 2026-12-22.** `geometry/part-edges.ts`: runs from a labelled mesh, with analytic XY and Z ([geometry.md](../architecture/geometry.md#edges-of-the-part)) | Unit: rim, island, step, slope, exit from below, side face; lengths and heights against hand values; no run on tabs or offcuts                                             |
 | RE2         | **Done 2026-12-22.** `evaluatePart` returns `edges` before edge breaks ([geometry.md](../architecture/geometry.md#edges-before-an-edge-break)); worker schema   | The solid equals today's on fixtures with right heights (volume, surfaces); chamfers in a row in any order give one solid; perf budget                                     |
-| RE3         | Targets resolve to runs: `at`, On as a filter, stale, cut away, copies                                                                                          | A table test of every row of [§ Storing an edge](#storing-an-edge); saved parts still load; commands need no evaluation                                                    |
+| RE3         | **Done 2026-12-22.** Targets resolve to runs: `at`, On, stale, cut away, copies ([geometry.md](../architecture/geometry.md#which-edges-an-edge-break-takes))    | A table test of every row of [§ Storing an edge](#storing-an-edge); saved parts still load; commands need no evaluation                                                    |
 | RE4         | Bevel solids on runs, with g on slopes                                                                                                                          | Diagnosis cases as tests: later cut, cut from a side face, round mouth, On; volume on 10°, 20°, 30° slopes against the formula                                             |
 | RE5         | The picker draws and picks runs                                                                                                                                 | Renderer: click, Alt-click, dimmed reasons; hidden e2e: an exit edge and a slope edge picked; axe                                                                          |
 | RE6         | Runs in the plan: generation waits, input hash, order, `chamferBeforeWall`, marks                                                                               | An unrelated edit keeps the toolpath; a moved edge outdates it; a marked chamfer stays cut                                                                                 |
@@ -214,16 +214,16 @@ RE4 and RE6–RE8 change shared chamfer code and run one after another.
 
 **What each slice repairs** (the cases reproduced for DF1122, on a 100 × 60 × 20 stock). RE2 gives the runs of the part as it is at the chamfer's place in the design; the bevel in the design and its toolpath follow with the slice named.
 
-| Case                                                                         | Runs (RE2)                                       | Bevel                                       |
-| ---------------------------------------------------------------------------- | ------------------------------------------------ | ------------------------------------------- |
-| Outline beside its own slot; one side of a mirrored pocket                   | –                                                | Repaired before (`chamfer-fix`)             |
-| A lower cut before the chamfer; an edge cut away from below; edges on slopes | −4; whole rim; exact slope                       | Right before, exact slope with RE4          |
-| A cut after the chamfer lowers its edge                                      | 0: the edge at the chamfer's place               | RE3 reports the edge cut away               |
-| Outline over a step, with On set                                             | One run per floor: 160 mm at −0.4, 80 mm at −6.4 | RE3 (On), RE4                               |
-| The same without On                                                          | None: the evaluation fails, with RE2 or not      | RE4                                         |
-| Hole from the stock's top, faced or pocketed before its chamfer              | −1 and −3, closed circles                        | RE4                                         |
-| Bottom edge of a through pocket that starts on a facing's floor              | On `stock.bottom`, 100 mm                        | RE3 (`edgeBreak.add` refuses it until then) |
-| A pocket from a side face lowers the top beside a rim                        | −3 along 34 mm, 0 along 86 mm                    | RE4                                         |
+| Case                                                                         | Runs (RE2)                                       | Bevel                                        |
+| ---------------------------------------------------------------------------- | ------------------------------------------------ | -------------------------------------------- |
+| Outline beside its own slot; one side of a mirrored pocket                   | –                                                | Repaired before (`chamfer-fix`)              |
+| A lower cut before the chamfer; an edge cut away from below; edges on slopes | −4; whole rim; exact slope                       | Right before, exact slope with RE4           |
+| A cut after the chamfer lowers its edge                                      | 0: the edge at the chamfer's place               | Reported since RE3, with the cut to go after |
+| Outline over a step, with On set                                             | One run per floor: 160 mm at −0.4, 80 mm at −6.4 | RE3 (On), RE4                                |
+| The same without On                                                          | None: since RE3 only this bevel is left out      | RE4                                          |
+| Hole from the stock's top, faced or pocketed before its chamfer              | −1 and −3, closed circles                        | RE4                                          |
+| Bottom edge of a through pocket that starts on a facing's floor              | On `stock.bottom`, 100 mm                        | Right since RE3                              |
+| A pocket from a side face lowers the top beside a rim                        | −3 along 34 mm, 0 along 86 mm                    | RE4                                          |
 
 ## Risks
 

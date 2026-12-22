@@ -463,6 +463,17 @@ export const OperationGeometrySchema = exactSchema<OperationGeometry>()(
   ]),
 )
 
+const EdgeBreakEdgeSchema = z.strictObject({
+  operation: z.string(),
+  level: z.string().exactOptional(),
+  at: z
+    .strictObject({
+      face: z.string(),
+      ends: z.tuple([z.string(), z.string()]).readonly().exactOptional(),
+    })
+    .exactOptional(),
+})
+
 export const PartGeometryInputSchema = exactSchema<PartGeometryInput>()(
   z.strictObject({
     stock: StockGeometrySchema,
@@ -473,7 +484,7 @@ export const PartGeometryInputSchema = exactSchema<PartGeometryInput>()(
       .exactOptional(),
     dependants: z.record(z.string(), z.array(z.string()).readonly()).readonly().exactOptional(),
     cloneGroups: z.array(z.array(z.string()).readonly()).readonly().exactOptional(),
-    edgeBreaks: z.array(z.array(z.string()).readonly()).readonly().exactOptional(),
+    edgeBreaks: z.array(z.array(EdgeBreakEdgeSchema).readonly()).readonly().exactOptional(),
   }),
 )
 

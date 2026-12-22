@@ -838,6 +838,25 @@ export interface SurfaceReference {
   readonly surface: SurfaceId
 }
 
+/** The one run a target picked: on this face, between these two end surfaces (either way round). */
+export interface EdgeRunAt {
+  readonly face: SurfaceId
+  readonly ends?: readonly [SurfaceId, SurfaceId]
+}
+
+/**
+ * RE3: an edge break's chamfer or fillet and what narrows its edges besides its loops and sides.
+ * Kept beside the operation, so its toolpath's input stays as it was.
+ * Doc: docs/plans/proposal-real-edges.md#storing-an-edge
+ */
+export interface EdgeBreakEdge {
+  /** The chamfer operation. */
+  readonly operation: string
+  /** On: only the runs that lie on this surface. */
+  readonly level?: SurfaceId
+  readonly at?: EdgeRunAt
+}
+
 /** Stock size plus operations, all in canonical float64 mm. */
 export interface PartGeometryInput {
   readonly stock: StockGeometry
@@ -864,7 +883,7 @@ export interface PartGeometryInput {
    * reads the part's edges (docs/architecture/geometry.md#edges-before-an-edge-break); absent =
    * none. Like `cloneGroups` it changes only the work, never the solid.
    */
-  readonly edgeBreaks?: readonly (readonly string[])[]
+  readonly edgeBreaks?: readonly (readonly EdgeBreakEdge[])[]
 }
 
 /**
@@ -942,6 +961,8 @@ export const DFM_WARNING_CODES = [
   'dfm.edgeBreakEmpty',
   'dfm.edgeBreakTarget',
   'dfm.edgeBreakStale',
+  // RE3: a later operation takes its edge: docs/plans/proposal-real-edges.md#storing-an-edge
+  'dfm.edgeBreakCutAway',
   // DF185: a layer joint's inner glue flat (layer-joints.md § DFM)
   'dfm.jointWallThin',
   // E4b: docs/modes/edge-chamfers.md#implementation-e4b

@@ -358,7 +358,7 @@ function SideField({ ctx }: { ctx: OperationFieldsContext }): React.JSX.Element 
   const op = ctx.op
   if (op.kind !== 'chamfer') return null
   const edge = ctx.part.dto.operations.find((o) => o.id === op.edgeOf)
-  const bottom = bottomEdgeFaceDto(edge)
+  const bottom = bottomEdgeFaceDto(edge, ctx.part.dto.operations)
   if (edge === undefined || bottom === undefined) return null
   const top = edge.on ?? 'stock.top'
   const value = op.on === bottom ? 'bottom' : 'top'
