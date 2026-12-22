@@ -1,6 +1,6 @@
 # Proposal: near-optimal toolpaths, slope roughing first
 
-Status: draft (2026-12-22; OP2 and OP1 built, OQ1 to be confirmed by the user) · Request: user TG #1164 (hardening [DF1150–DF1156](hardening.md#intake-user-feedback-goes-here)) · Stage: 2a ([next.md](next.md#stages)) · Builds on: [proposal-side-entry.md](proposal-side-entry.md) (side passes, low returns), [sloped-floor.md](../modes/sloped-floor.md), [feeds-speeds.md](../architecture/feeds-speeds.md) (F14, load), [safe-links.md](../modes/safe-links.md), the [optimisation engine vision](../architecture/proposal-stock-model.md#5-optimisation-engine-vision) · Terms: [glossary.md](../glossary.md)
+Status: draft (2026-12-22; OP1, OP2 and OP3 built, OQ1 to be confirmed by the user) · Request: user TG #1164 (hardening [DF1150–DF1156](hardening.md#intake-user-feedback-goes-here)) · Stage: 2a ([next.md](next.md#stages)) · Builds on: [proposal-side-entry.md](proposal-side-entry.md) (side passes, low returns), [sloped-floor.md](../modes/sloped-floor.md), [feeds-speeds.md](../architecture/feeds-speeds.md) (F14, load), [safe-links.md](../modes/safe-links.md), the [optimisation engine vision](../architecture/proposal-stock-model.md#5-optimisation-engine-vision) · Terms: [glossary.md](../glossary.md)
 
 The user: we know the stock at any point, the tool, holder, spindle and workholding, so the app can plan close to the best path; this is the project's main selling point.
 
@@ -85,6 +85,18 @@ Common to all: levels end at the slope plus its leave (as [today](../modes/slope
 - **Kept** along the pocket's vertical walls: the V-bit stays its radius away from them and cannot finish them.
 - **Kept** on a slope without a slope finish pass, as the last cut on its steps.
 - A walls pass left with no run writes nothing, no section either.
+
+**Built 2026-12-22 (DF1152)**, rules in [sloped-floor.md § Walls only at walls](../modes/sloped-floor.md#walls-only-at-walls-df1152). Two things differ from the above. The clearing cuts the steps, so nothing is left to the slope finish that it did not have before. And beside real walls the ring is split only where that saves time: always splitting made closed slopes up to 7 % slower, by a plunge per run.
+
+Clearing time on test slopes 90 mm long (hardwood, Ø 6, open at the low side and both ends), the finish unchanged in time and layers:
+
+| Slope      | Adaptive    | Offset      |
+| ---------- | ----------- | ----------- |
+| 15 mm, 45° | 137 → 118 s | 276 → 201 s |
+| 12 mm, 45° | 52 → 47 s   | 207 → 162 s |
+| 9 mm, 30°  | no ring     | 72 → 55 s   |
+
+The measured case gains nothing: [DF1110](../modes/sloped-floor.md#beside-an-earlier-cut-df1110) had already taken the ring away there, and its programs are the same byte for byte. The header line of the empty walls section stays (DF1160).
 
 ### What is left for the finish
 

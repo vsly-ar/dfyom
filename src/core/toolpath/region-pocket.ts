@@ -167,6 +167,13 @@ export interface RegionPocketOperation {
    */
   readonly finishKeepTop?: number | undefined
   /**
+   * DF1152: with `afterSide`, what `finishKeep` is where the side passes did not cut the level
+   * whole: the walls and the steps the rings do not come to. `afterSide` (`side-clearing.ts`)
+   * settles which; the generator reads `finishKeep` alone.
+   * Doc: docs/modes/sloped-floor.md#walls-only-at-walls-df1152
+   */
+  readonly finishKeepRest?: Region | undefined
+  /**
    * DF995: the rest of a partly cleared pocket, whose pieces lie on both sides of what an earlier
    * operation cleared. `claim`: that region (the bands' partial cover), cleared down to this
    * operation's floor. `cleared`: the part of it the stock before the operation confirms
@@ -185,7 +192,7 @@ export interface RegionPocketOperation {
    */
   readonly beside?: AcrossCut | undefined
   /**
-   * DF1110: the level itself, where `region` reaches the walls' allowance past its step so the
+   * DF1110, DF1152: the level itself, where `region` reaches the walls' allowance past its step so the
    * clearing cuts the step: what is roughed at the wall (too narrow for the allowance) stays in it.
    */
   readonly within?: Region | undefined

@@ -396,6 +396,8 @@ export const RegionPocketInputSchema = exactSchema<
       finishKeep: RegionSchema.optional(),
       // DF280 slice 3: the highest material over the walls' region (the partial runs' entries)
       finishKeepTop: z.number().optional(),
+      // DF1152: that where the side passes did not cut the level whole
+      finishKeepRest: RegionSchema.optional(),
       // DF995: the earlier cut between the pieces of a partly cleared pocket's rest
       across: z.strictObject({ claim: RegionSchema, cleared: RegionSchema.optional() }).optional(),
       // SE-e: the earlier cut beside a partly cleared pocket's rest (its leaves entered from it)
