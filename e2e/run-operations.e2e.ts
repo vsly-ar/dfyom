@@ -545,7 +545,10 @@ test('run: a stopped operation resumes from where it stopped and stops after it 
   for (;;) {
     await expect(waits().or(complete)).toBeVisible({ timeout: 180_000 })
     if (await complete.isVisible()) break
-    await waits().getByRole('button', { name: 'Continue' }).click()
+    const go = (await waits().getByRole('button', { name: 'Continue' }).elementHandle())!
+    await go.click()
+    // this dialog gone before the next one is looked for: a closing one took the click (CI)
+    await go.waitForElementState('hidden')
   }
   // ended with the spindle off, the pocket done, the chamfer left out (skipped)
   await expect(list.getByRole('button', { name: /^Pocket \d+ .*Done/ })).toBeVisible()
