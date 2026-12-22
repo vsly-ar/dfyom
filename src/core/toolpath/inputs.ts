@@ -355,6 +355,30 @@ function targetGeometry(
   return Ok(ops)
 }
 
+/** An operation's design geometry as it is to be cut, in the face frame, `lift` above its Z0. */
+export interface CutTargets {
+  readonly ops: readonly OperationGeometry[]
+  /** A tilted setup's: what its Z values are below the plane's (`TiltedTargets.lift`), else 0. */
+  readonly lift: number
+}
+
+/**
+ * The design geometry `input` is to cut, as its generator is given it (cut sizes, through depths,
+ * a tilted setup's frame): what the check of standing material (DF1115) reads the stock against.
+ */
+export function cutTargets(input: PlanOperationInput, port?: Region2dPort): AppResult<CutTargets> {
+  return partGeometry(input, port).andThen(({ byId, stock }) =>
+    targetGeometry(input, byId, port).andThen((ops): AppResult<CutTargets> => {
+      const tilt = input.setup.tilt
+      if (tilt === undefined) return Ok({ ops, lift: 0 })
+      return tiltedTargets(ops, tilt, stock, input.planeFaced, input.tiltTruth).map((t) => ({
+        ops: t.ops,
+        lift: t.lift,
+      }))
+    }),
+  )
+}
+
 /** The geometry a pass targets, in the plan operation's order (an aid: the aid's own). */
 function targetsOf(pass: DerivedPass, ops: readonly OperationGeometry[]): OperationGeometry[] {
   if (pass.targets.some((t) => t.kind === 'aid')) return [...ops]

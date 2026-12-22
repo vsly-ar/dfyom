@@ -138,7 +138,7 @@ describe('material check by role (DF225 T1)', () => {
       line([70, 28, -2]),
       rapid([70, 28, 10], 'retract'),
     ])
-    expect(check(moves)).toEqual({ hits: [], engagements: [] })
+    expect(check(moves)).toEqual({ hits: [], engagements: [], standing: [] })
   })
 
   it('a lead-in from cleared material removes nothing present', () => {

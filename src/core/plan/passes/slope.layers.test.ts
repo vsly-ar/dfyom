@@ -155,7 +155,9 @@ describe('the slope finish takes the clearing’s steps (DF904)', () => {
               { ...slope.tp, passes: [{ ...pass, moves: [start, m] }] } as Toolpath,
               slope.cutter,
             )
-            expect(f.air - before, `a row in air at ${from.join(' ')}`).toBeLessThan(length / 2)
+            // (a run no longer than its two leads, 1 mm each, may be all lead: DF1110)
+            if (length > 2)
+              expect(f.air - before, `a row in air at ${from.join(' ')}`).toBeLessThan(length / 2)
             air += f.air - before
           }
           from = m.to

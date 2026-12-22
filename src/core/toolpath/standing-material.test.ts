@@ -1,0 +1,129 @@
+// Standing material (hardening DF1115): the stock after a pass against the designed floor, on an
+// 80 × 40 block with one region, the field cut by hand (no generator involved).
+// Spec: docs/modes/safe-links.md#standing-material-df1115
+import { describe, expect, it } from 'vitest'
+import { standingMaterial, type FloorTarget } from './standing-material'
+import { StockHeights } from './stock-heights'
+import type { Vec2 } from './model'
+import { endMill } from './testing/fixtures'
+
+const D6 = endMill(6)
+
+/** The block's top at `top(x, y)` (Z0 absent). */
+function field(top: (x: number, y: number) => number): StockHeights {
+  const f = new StockHeights([80, 40], { minX: -5, minY: -5, maxX: 85, maxY: 45 })
+  for (let j = 0; j < f.ny; j++)
+    for (let i = 0; i < f.nx; i++) {
+      const k = j * f.nx + i
+      if (f.top[k] === -Infinity) continue
+      f.top[k] = top((f.i0 + i + 0.5) * f.cell, (f.j0 + j + 0.5) * f.cell)
+    }
+  return f
+}
+
+const box = (x0: number, y0: number, x1: number, y1: number): Vec2[] => [
+  [x0, y0],
+  [x1, y0],
+  [x1, y1],
+  [x0, y1],
+]
+const inside = (x: number, y: number) => x > 20 && x < 60 && y > 10 && y < 30
+
+/** A clearing of the pocket 20–60 × 10–30, 6 mm deep, in 2 mm steps. */
+const target = (more: Partial<FloorTarget> = {}): FloorTarget => ({
+  rings: [box(20, 10, 60, 30)],
+  plane: [-6, 0, 0],
+  lowest: -Infinity,
+  leave: 0,
+  wall: 0,
+  step: 2,
+  scallop: 0,
+  smear: 0,
+  later: false,
+  last: true,
+  within: () => true,
+  ...more,
+})
+
+describe('standing material (DF1115)', () => {
+  it('a cleared pocket leaves nothing', () => {
+    const f = field((x, y) => (inside(x, y) ? -6 : 0))
+    expect(standingMaterial(f, D6, target(), true)).toBeUndefined()
+  })
+
+  // (the cells at the walls are left out: 95 of the 100 mm²)
+  it('a hump over one stepdown is a clearing’s fault: how high, how large and where', () => {
+    const f = field((x, y) => (!inside(x, y) ? 0 : x > 40 && x < 45 ? -1 : -6))
+    const s = standingMaterial(f, D6, target({ last: false, later: true }), true)!
+    expect(s).toMatchObject({ kind: 'clearing', blocks: true, height: 5, area: 95 })
+    expect(s.excess).toBeCloseTo(3, 6)
+    expect(s.box).toEqual([
+      [40, 10.5],
+      [45, 29.5],
+    ])
+    expect(s.at[2]).toBe(-1)
+  })
+
+  it('one stepdown and the stock to leave may stand before a finish', () => {
+    const f = field((x, y) => (!inside(x, y) ? 0 : x > 40 ? -3.7 : -5.7))
+    const pass = { leave: 0.3, last: false, later: true }
+    expect(standingMaterial(f, D6, target(pass), true)).toBeUndefined()
+    // the last pass on the floor leaves none
+    const left = field((x, y) => (!inside(x, y) ? 0 : x > 40 ? -4.5 : -6))
+    expect(standingMaterial(left, D6, target(), true)).toMatchObject({
+      kind: 'floor',
+      blocks: false,
+      height: 1.5,
+    })
+  })
+
+  it('what the tool’s radius leaves in corners and a neck too narrow for it is no finding', () => {
+    // square corners: only the disc's reach is cleared
+    const cx = (x: number) => Math.min(Math.max(x, 23), 57)
+    const cy = (y: number) => Math.min(Math.max(y, 13), 27)
+    const f = field((x, y) => (inside(x, y) && Math.hypot(x - cx(x), y - cy(y)) <= 2.6 ? -6 : 0))
+    expect(standingMaterial(f, D6, target({ later: true }), true)).toBeUndefined()
+    // a 5 mm slot the 6 mm tool cannot enter, uncut
+    const slot = target({ rings: [box(20, 10, 60, 15)] })
+    expect(
+      standingMaterial(
+        field(() => 0),
+        D6,
+        slot,
+        true,
+      ),
+    ).toBeUndefined()
+  })
+
+  it('a slope is read on its plane; a finish may leave its scallop', () => {
+    const plane = [-1, -0.5, 0] as const
+    const at = (x: number) => -1 - 0.5 * x
+    const cut = (over: number) => field((x, y) => (inside(x, y) ? at(x) + 0.125 + over : 0))
+    const finish = target({ plane, step: 0, scallop: 0.05, smear: 0.25 })
+    expect(standingMaterial(cut(0.05), D6, finish, true)).toBeUndefined()
+    expect(standingMaterial(cut(1.5), D6, finish, true)).toMatchObject({ kind: 'floor' })
+  })
+
+  it('a pass that cuts nothing is named; it blocks when more than a stepdown stands', () => {
+    const uncut = field(() => 0)
+    expect(standingMaterial(uncut, D6, target(), false)).toMatchObject({
+      kind: 'noCut',
+      blocks: true,
+      height: 6,
+    })
+    const thin = field((x, y) => (inside(x, y) ? -5 : 0))
+    expect(standingMaterial(thin, D6, target(), false)).toMatchObject({
+      kind: 'noCut',
+      blocks: false,
+      height: 1,
+    })
+    const done = field((x, y) => (inside(x, y) ? -6 : 0))
+    expect(standingMaterial(done, D6, target(), false)).toBeUndefined()
+  })
+
+  it('what workholding covers and another tile’s part are left out', () => {
+    const uncut = field(() => 0)
+    expect(standingMaterial(uncut, D6, target({ blocked: () => true }), true)).toBeUndefined()
+    expect(standingMaterial(uncut, D6, target({ within: () => false }), true)).toBeUndefined()
+  })
+})

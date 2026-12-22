@@ -52,6 +52,7 @@ import type { RegionPocketInput, SideClearing } from '../region-pocket'
 import { narrowForAdaptive } from '../side-clearing'
 import { cutting, milling, WHERE, type RequestContext } from './context'
 import { paramsOf, wallsOf } from './params'
+import { clearedBeside, finishBeside, flatFloors, type Beside } from './slope-beside'
 
 /** Far enough to stand for the half-plane's open sides (mm). */
 const FAR = 1e5
@@ -148,6 +149,40 @@ function below(slope: SlopeFloor, z: number): Region {
   return { pieces: [{ outer: signedArea(loop) > 0 ? loop : reverseLoop(loop), holes: [] }] }
 }
 
+/** DF1110: a level that opens into cleared areas (`Beside`). */
+interface LevelBeside extends Beside {
+  /** The region of the walls' ring: the level's own edge up the slope. */
+  readonly ring: Region
+  /** The pocket's whole outline with the cleared areas: what lies outside it are real walls. */
+  readonly outline: Region
+}
+
+/** DF1110: how near (mm) the tool comes to a wall that it finishes. */
+const AT_WALL = 0.02
+
+/**
+ * DF1110: the tool-centre positions of the walls' ring that finish the pocket's own walls (all that
+ * stands outside its outline and the cleared areas), and as far on as the clearing rounds the
+ * corner there; the rest of the ring follows the step of the slope, which the clearing cut.
+ */
+function ownWalls(
+  port: Region2dPort,
+  level: LevelBeside,
+  stock: RequestContext['stock'],
+  R: number,
+  allowance: number,
+): AppResult<Region> {
+  return port
+    .difference(faceRectangle(stock), level.outline)
+    .andThen((stands) =>
+      stands.pieces.length === 0 ? Ok(stands) : port.offset(stands, -(R + AT_WALL)),
+    )
+    .andThen((near) =>
+      port.offset(level.ring, R - AT_WALL / 2).andThen((c) => port.intersect(near, c)),
+    )
+    .andThen((at) => (at.pieces.length === 0 ? Ok(at) : port.offset(at, -(R / 2 + allowance))))
+}
+
 /**
  * DF903: how far past an open side a sloped pocket's level may grow when its strip of the region
  * (open by `R + allowance`) is too narrow for the tool: `2 (R + allowance)` (+ `ON_EDGE`), so the
@@ -234,6 +269,8 @@ export function slopeRoughRequest(
           }
     const inputs: RegionPocketInput[] = []
     const truth = ctx.input.slopeTruth
+    // DF1110: the flat floors a level may open into
+    const floors = flatFloors(ctx, op)
     // slice 3 (WH-D as a flat pocket's): each level goes around the workholding that reaches
     // down to it; what it leaves there is reported once per item (its largest area)
     const keepOut = ctx.input.keepOut
@@ -264,6 +301,7 @@ export function slopeRoughRequest(
       r: Region,
       z: number,
       present: Region | undefined,
+      beside = false,
     ): AppResult<SideClearing | undefined> => {
       if (!sideways || z < -ctx.stock.thickness + 1e-9 || !opensStock(port, r, ctx.stock))
         return Ok(undefined)
@@ -273,7 +311,7 @@ export function slopeRoughRequest(
         if (one.isErr()) return Err(one.unwrapErr())
         narrow ||= one.unwrap()
       }
-      if (!narrow) return Ok(undefined)
+      if (!narrow && !beside) return Ok(undefined)
       const blocked =
         keepOut === undefined
           ? Ok<Region>({ pieces: [] })
@@ -283,6 +321,7 @@ export function slopeRoughRequest(
         ...(present === undefined ? {} : { present }),
         ...(k.pieces.length === 0 ? {} : { blocked: k }),
         ...(w === undefined || roughing ? { last: true as const } : {}),
+        ...(beside ? { beside: true as const } : {}),
       }))
     }
     // the whole of `r` holds material: one input clears it and cuts its walls, or (SE-c) two
@@ -313,7 +352,16 @@ export function slopeRoughRequest(
     // (grown so the tool's edge reaches every bit of it), from the highest material there, and
     // the walls' finishing ring of the whole `r` follows on its runs where the tool reaches
     // material; a level with none is left out
-    const level = (r: Region, z: number, from: number, first = false): AppResult<void> => {
+    // DF1110: `beside`: `r` holds the area earlier operations cleared beside the level too. The
+    // material is taken from there: by side passes where the level also opens at the stock's edge,
+    // else by offset rings at the slot's values, entered from the cleared area
+    const level = (
+      r: Region,
+      z: number,
+      from: number,
+      first = false,
+      beside?: LevelBeside,
+    ): AppResult<void> => {
       const operation = {
         region: r,
         onZ,
@@ -326,14 +374,21 @@ export function slopeRoughRequest(
         return sideOf(r, z, undefined).map((side) => whole(material, operation, side))
       }
       const cell = truth.sample.cell
-      const rough = materialIn(port, truth, r, () => z, R + allowance + 2 * cell)
+      // beside a cleared area the rings' centres reach the strip's far edge whatever its width
+      const rough = materialIn(
+        port,
+        truth,
+        r,
+        () => z,
+        (beside === undefined ? 1 : 2) * (R + allowance) + 2 * cell,
+      )
       if (rough.isErr()) return Err(rough.unwrapErr())
       const m = rough.unwrap()
       const t = Math.min(from, truthTop(truth, m, R) ?? -Infinity)
       if (m.pieces.length === 0 || t <= z + 1e-9) return Ok(undefined)
       const material = { material: { ...band, top: t } }
       // all of `r` holds material: as without a truth
-      if (regionArea(m) >= regionArea(r) * (1 - 1e-6)) {
+      if (beside === undefined && regionArea(m) >= regionArea(r) * (1 - 1e-6)) {
         return sideOf(r, z, undefined).map((side) => whole(material, operation, side))
       }
       const keep = materialIn(port, truth, r, () => z, R + 2 * cell)
@@ -346,7 +401,7 @@ export function slopeRoughRequest(
       // SE-c: from the side the tool also reaches a strip it does not fit in
       const present = materialIn(port, truth, r, () => z, 2 * cell)
       if (present.isErr()) return Err(present.unwrapErr())
-      const side = sideOf(r, z, present.unwrap())
+      const side = sideOf(r, z, present.unwrap(), beside !== undefined)
       if (side.isErr()) return Err(side.unwrapErr())
       const from0 = side.unwrap()
       if (fits.unwrap().pieces.length > 0 || from0 !== undefined)
@@ -359,18 +414,35 @@ export function slopeRoughRequest(
             region: m,
             roughing: true as const,
             ...(from0 === undefined ? {} : { side: from0 }),
+            ...(beside === undefined
+              ? {}
+              : {
+                  beside: { claim: beside.cleared, cleared: beside.cleared },
+                  within: beside.ring,
+                }),
           },
-          strategy,
+          strategy: beside === undefined ? strategy : offsetOnly(strategy),
         })
-      if (w !== undefined && !roughing)
+      // DF1110: the clearing beside a cleared area cut the step itself; only the pocket's own
+      // walls get the ring (none where the level has none)
+      const walls =
+        beside === undefined
+          ? Ok(keep.unwrap())
+          : ownWalls(port, beside, ctx.stock, R, allowance).andThen((o) =>
+              port.intersect(o, keep.unwrap()),
+            )
+      if (walls.isErr()) return Err(walls.unwrapErr())
+      const ring = walls.unwrap()
+      if (w !== undefined && !roughing && (beside === undefined || ring.pieces.length > 0))
         inputs.push({
           ...base,
           ...material,
           cutting: c,
           operation: {
             ...operation,
-            restAfter: { cleared: r, floorDepth: onZ - z },
-            finishKeep: keep.unwrap(),
+            ...(beside === undefined ? {} : { region: beside.ring }),
+            restAfter: { cleared: beside?.ring ?? r, floorDepth: onZ - z },
+            finishKeep: ring,
             // slice 3: the partial runs enter from just above the material over the region
             ...(wallTop === undefined ? {} : { finishKeepTop: Math.min(t, wallTop) }),
             ...(from0 === undefined ? {} : { afterSide: true as const }),
@@ -381,16 +453,48 @@ export function slopeRoughRequest(
         })
       return Ok(undefined)
     }
+    // DF1110: the level at `z` with what is cleared beside it. `step`: its edge up the slope, cut
+    // by the clearing itself: the clearing keeps the walls' allowance off everything, so its
+    // region reaches that much farther uphill there (`ring`, the walls' ring's, does not)
+    const besideOf = (z: number, step: boolean): AppResult<LevelBeside | undefined> => {
+      if (truth === undefined || floors.length === 0) return Ok(undefined)
+      const from = open === true ? wideRegion() : Ok(region)
+      const at = (more: number): AppResult<Beside | undefined> =>
+        from
+          .andThen((x) => (step ? port.intersect(x, below(op.slope, z - leave + g * more)) : Ok(x)))
+          .andThen((p) => clearedBeside(port, truth, floors, p, z, R + allowance, ctx.stock, up))
+      const ring = at(0)
+      if (ring.isErr()) return Err(ring.unwrapErr())
+      const exact = ring.unwrap()
+      if (exact === undefined) return Ok(undefined)
+      const wide = !step || roughing || allowance <= 0 ? Ok(exact) : at(allowance)
+      return wide.andThen((v) =>
+        around((v ?? exact).region, z).andThen((r) =>
+          around(exact.region, z).andThen((own) =>
+            port
+              .intersect((v ?? exact).cleared, r)
+              .andThen((cleared) =>
+                from
+                  .andThen((x) => port.union(x, exact.region))
+                  .map((outline) => ({ region: r, cleared, ring: own, outline })),
+              ),
+          ),
+        ),
+      )
+    }
     // the whole region down to the shallowest point plus the leave
     const top = Math.min(band.top ?? onZ, onZ)
     if (top > shallow + 1e-9) {
       const r = around(region, shallow)
       if (r.isErr()) return Err(r.unwrapErr())
+      const wider = besideOf(shallow, false)
+      if (wider.isErr()) return Err(wider.unwrapErr())
+      const beside = wider.unwrap()
       // around workholding, a level left too narrow for the tool clears nothing
       const inset = r.unwrap() === region ? undefined : port.offset(r.unwrap(), R + allowance)
       if (inset?.isErr()) return Err(inset.unwrapErr())
-      if (inset === undefined || regionArea(inset.unwrap()) >= LEAST_AREA) {
-        const got = level(r.unwrap(), shallow, top, true)
+      if (beside !== undefined || inset === undefined || regionArea(inset.unwrap()) >= LEAST_AREA) {
+        const got = level(beside?.region ?? r.unwrap(), shallow, top, true, beside)
         if (got.isErr()) return Err(got.unwrapErr())
       }
     }
@@ -400,6 +504,15 @@ export function slopeRoughRequest(
       port.intersect(r, below(op.slope, z - leave)).andThen((x) => around(x, z))
     for (const z of g < 1e-9 ? [] : levels(shallow, deep, c.stepdown)) {
       if (z >= above - 1e-9) continue
+      const wider = besideOf(z, true)
+      if (wider.isErr()) return Err(wider.unwrapErr())
+      const beside = wider.unwrap()
+      if (beside !== undefined) {
+        const got = level(beside.region, z, above, false, beside)
+        if (got.isErr()) return Err(got.unwrapErr())
+        above = z
+        continue
+      }
       let part = levelPart(region, z)
       if (part.isErr()) return Err(part.unwrapErr())
       let inset = port.offset(part.unwrap(), R + allowance)
@@ -463,22 +576,44 @@ export function slopeRequest(
   if (where.isErr()) return Err(where.unwrapErr())
   const { region, onZ } = where.unwrap()
   // a pocket: the tool never touches a wall; a facing's centre covers its face
-  const centre = op.kind === 'pocket' ? port.offset(region, tool.diameter / 2) : Ok(region)
+  const own = op.kind === 'pocket' ? port.offset(region, tool.diameter / 2) : Ok(region)
   // slice 3 (WH-D): the tool keeps out of the workholding that reaches down to the slope (its
   // keep-out zones grown by the tool's radius); the clearing reports what is left there
   const keepOut = ctx.input.keepOut
   const { g, up } = slopeUphill(op.slope)
   const deepest = op.slope.z0 + g * regionRange(region, up)[0]
+  // DF1110: a pocket's side that opens into an earlier cut is no wall: the tool may stand there,
+  // its tip no lower than that cut's floor
+  const truth = ctx.input.slopeTruth
+  const rest = restOffset(toolProfile(tool), g)
+  const beside =
+    truth === undefined || op.kind !== 'pocket'
+      ? Ok(undefined)
+      : finishBeside(
+          port,
+          truth,
+          flatFloors(ctx, op),
+          region,
+          tool.diameter / 2,
+          ctx.stock,
+          up,
+          (z) => below(op.slope, z - rest),
+          onZ - op.depth,
+        )
+  if (beside.isErr()) return Err(beside.unwrapErr())
+  const wider = beside.unwrap()
+  const centre = wider === undefined ? own : own.andThen((c) => port.union(c, wider.centre))
+  const room = wider?.room ?? region
   const whole =
     keepOut === undefined
       ? centre
       : centre.andThen((c) =>
-          keepOutRegion(port, region, keepOut, Math.max(deepest, breakoutZ(ctx)), ctx.wcs).andThen(
+          keepOutRegion(port, room, keepOut, Math.max(deepest, breakoutZ(ctx)), ctx.wcs).andThen(
             (k) =>
               k === undefined
                 ? Ok(c)
                 : port
-                    .difference(region, k.region)
+                    .difference(room, k.region)
                     .andThen((blocked) => port.offset(blocked, -tool.diameter / 2))
                     .andThen((grown) => port.difference(c, grown)),
           ),
@@ -487,7 +622,7 @@ export function slopeRequest(
   // DF572 (SF8, breakout): the tool's tip stops `SLOPE_BREAKOUT` below the stock bottom: where the
   // plane runs out lower the pass leaves out the axis positions whose tip would rest below that
   // (what lies there was cut through by the clearing)
-  const lowest = breakoutZ(ctx) - restOffset(toolProfile(tool), g)
+  const lowest = breakoutZ(ctx) - rest
   const kept =
     deepest >= lowest - 1e-9
       ? whole
@@ -496,7 +631,6 @@ export function slopeRequest(
   // slice 2: only where the truth before the pass holds material above the slope (grown by the
   // tool's radius: a ball touches uphill of its axis); a floor earlier operations finished or cut
   // below the plane gets no pass
-  const truth = ctx.input.slopeTruth
   const slope = op.slope
   const area =
     truth === undefined
@@ -509,6 +643,7 @@ export function slopeRequest(
           tool.diameter / 2 + 2 * truth.sample.cell,
           // within the scallop of the plane: finished
           (s.scallop ?? 0.02) + AIR_EPS,
+          room,
         ).andThen((m) => (m.pieces.length === 0 ? Ok(m) : port.intersect(m, kept.unwrap())))
   if (area.isErr()) return Err(area.unwrapErr())
   // DF891: a pass margin keeps the tool centre short of the chosen sides of the tool-centre

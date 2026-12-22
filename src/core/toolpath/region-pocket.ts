@@ -185,6 +185,11 @@ export interface RegionPocketOperation {
    */
   readonly beside?: AcrossCut | undefined
   /**
+   * DF1110: the level itself, where `region` reaches the walls' allowance past its step so the
+   * clearing cuts the step: what is roughed at the wall (too narrow for the allowance) stays in it.
+   */
+  readonly within?: Region | undefined
+  /**
    * SE-c: a sloped floor's level open at the stock's edge (with `roughing`): cleared by side
    * passes from there (`side-clearing.ts`); a piece they cannot cut whole is cleared as this
    * input says without it. Absent: as before.
@@ -237,6 +242,8 @@ export interface SideClearing {
    * included, and the walls' input is left out (`SideClearingResult.walls`).
    */
   readonly alone?: true | undefined
+  /** DF1110: the level opens into an earlier cut: side passes whatever its width. */
+  readonly beside?: true | undefined
 }
 
 /**
@@ -473,6 +480,13 @@ function cutRegionPocket(
   }
   // DF1070: a fallback run's tool-centre region is given
   if (op.centres !== undefined) pushRoots(op.centres.pieces, false)
+  // DF1110: the positions at the wall that stay in the level itself
+  const own = op.within === undefined ? undefined : port.offset(op.within, R)
+  if (own?.isErr()) return Err(own.unwrapErr())
+  const atWall = (pieces: readonly RegionPiece[]): AppResult<readonly RegionPiece[]> =>
+    own === undefined || pieces.length === 0
+      ? Ok(pieces)
+      : port.intersect({ pieces: [...pieces] }, own.unwrap()).map((x) => x.pieces)
   for (const piece of wall.pieces) {
     if (a <= EPSILON) {
       pushRoots([piece], false)
@@ -482,7 +496,9 @@ function cutRegionPocket(
     if (r.isErr()) return Err(r.unwrapErr())
     const got = r.unwrap().pieces
     if (got.length === 0) {
-      pushRoots([piece], false)
+      const at = atWall([piece])
+      if (at.isErr()) return Err(at.unwrapErr())
+      pushRoots(at.unwrap(), false)
       continue
     }
     pushRoots(got, true)
@@ -491,7 +507,7 @@ function cutRegionPocket(
     // part) vanishes from the shrunk piece; the finishing ring would cut it alone, as deep as
     // finishStepdown and as wide as the tool (a full-depth slot through uncut stock). Its tool
     // positions farther than `narrowReach` from the roughing roots are roughed at the wall itself.
-    const left = narrowLeft(port, piece, got, narrowReach(a, flatRadius), a)
+    const left = narrowLeft(port, piece, got, narrowReach(a, flatRadius), a).andThen(atWall)
     if (left.isErr()) return Err(left.unwrapErr())
     pushRoots(left.unwrap(), false)
   }

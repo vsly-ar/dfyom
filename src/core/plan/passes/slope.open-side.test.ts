@@ -7,7 +7,7 @@
 // One file of the slope*.test.ts family; the plan, the height field and the tools: slope.fixture.ts.
 // Spec: docs/modes/sloped-floor.md#roughing-stepped-levels
 import { describe, expect, it } from 'vitest'
-import { Field, sloped, toolOf } from './slope.fixture'
+import { Field, port, sloped, toolOf } from './slope.fixture'
 
 describe('a sloped pocket on an open side (DF903)', () => {
   it('clears every level down to the stock edge, past the edge into air only', async () => {
@@ -53,5 +53,60 @@ describe('a sloped pocket on an open side (DF903)', () => {
       for (let v = 0.05; v < 50; v += 0.1)
         if (u < 19.9 || u > 60.1 || v < 39.9) outside = Math.max(outside, -f.at(u, v))
     expect(outside).toBeLessThanOrEqual(1e-9)
+  }, 180_000)
+
+  // DF1110: a strip wide enough for the tool on one half only (an outline with a step)
+  it('narrower than the tool on one half: that half is cleared too', async () => {
+    // u 20 … 60, v 40 … 50; from u = 40 on only v 48.5 … 50
+    const to = (u: number, v: number) => ({ kind: 'line', to: [String(u), String(v)] })
+    const items = [
+      {
+        kind: 'path',
+        closed: true,
+        start: ['20', '40'],
+        segments: [to(40, 40), to(40, 48.5), to(60, 48.5), to(60, 50), to(20, 50)],
+      },
+    ]
+    const { ops, update, feeds, chain } = await sloped(
+      [],
+      undefined,
+      async (s) => {
+        const partId = s.partId
+        const { shapeId } = (await s.run('design.shape.add', { partId, items })) as {
+          shapeId: string
+        }
+        await s.run('design.plane.set', { partId, hinge: 'vMin', angle: '45°' })
+        await s.run('design.pocket.add', {
+          partId,
+          shape: { kind: 'named', shapeId, center: ['40', '45'] },
+          depth: '1',
+          slope: 'plane1',
+        })
+      },
+      { region2d: port },
+    )
+    const pocket = ops()[0]!
+    await update(pocket.id, { passes: [{ type: 'slope', feeds }] })
+    // without side passes, which reach such a strip by themselves (SE-c)
+    const rough = chain(false, { tiled: true })[0]!
+    const f = new Field(0.1, [80, 50])
+    expect(f.sweep(rough.tp, rough.cutter)).toBeLessThanOrEqual(1e-6)
+    const leave = 0.2 * Math.SQRT2
+    let lowest = Infinity
+    let highest = -Infinity
+    let outside = 0
+    for (let u = 0.05; u < 80; u += 0.1)
+      for (let v = 0.05; v < 50; v += 0.1) {
+        const inside = v > 40 && u > 20 && u < 60 && (u < 40 || v > 48.5)
+        const d = f.at(u, v) + 1 + (v - 40)
+        if (!inside) outside = Math.max(outside, -f.at(u, v))
+        else {
+          lowest = Math.min(lowest, d)
+          if (u > 44 && u < 56) highest = Math.max(highest, d)
+        }
+      }
+    expect(outside).toBeLessThanOrEqual(0.02)
+    expect(lowest).toBeGreaterThanOrEqual(leave - 0.02)
+    expect(highest).toBeLessThanOrEqual(1.8 + leave + 0.15)
   }, 180_000)
 })
