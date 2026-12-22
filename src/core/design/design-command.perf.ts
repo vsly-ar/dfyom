@@ -9,6 +9,8 @@ import { createDraft, finishDraft } from 'immer'
 import { describe, expect, it } from 'vitest'
 import { createInProcessWorkers, memoryFiles } from '../commands/jobs'
 import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
+import { loadManifold } from '../geometry/manifold'
+import { nodeManifoldSource } from '../geometry/testing/node-wasm'
 import { followClones } from './clones/commands'
 import { designSetup, type DesignSetup } from './design.fixture'
 import { ENCLOSURE_SECTIONS_SVG } from './enclosure-sections.testing'
@@ -22,11 +24,14 @@ import {
   SCREWS,
   VENTS,
 } from './enclosure-lid.testing'
+import { createEvaluationScheduler } from './evaluation'
 import { recalculateFeatures } from './feature-sync'
-import { loadPart } from './load'
+import { loadPart, partGeometryInput } from './load'
 import { shapesOf } from './operation'
 import { libraryTools, partWarnings } from './warnings'
 import type { Vec2 } from '../geometry/model'
+import { Ok } from '../../shared/result'
+import { expectOk } from '../../shared/testing/result'
 import type { Region2dPort } from '../geometry/2d/port'
 
 const region2d = nodeRegion2d()
@@ -393,4 +398,36 @@ describe('design commands within the command budget (P5)', () => {
     expect(holeMs).toBeLessThanOrEqual(60)
     expectPhases(p)
   })
+})
+
+// docs/architecture/geometry.md#part-at-a-step
+it('a part at a step on the lid ≤ 100 ms from the request, at every step', async () => {
+  const { s } = await lid()
+  const workers = createInProcessWorkers({
+    solids: () => loadManifold(nodeManifoldSource()),
+    region2d: () => Ok(region2d),
+  })
+  const subject = { kind: 'part', id: s.partId } as const
+  const ids = expectOk(partGeometryInput(s.d.doc, s.partId, region2d)).operations.map((o) => o.id)
+  const times: number[][] = ids.map(() => [])
+  // a scheduler per round: its results are not kept, the operations' solids are
+  for (let round = 0; round < 6; round++) {
+    const scheduler = createEvaluationScheduler({ workers, region2d })
+    scheduler.attach(s.d)
+    expectOk(await scheduler.evaluate(s.partId, new AbortController().signal))
+    for (let n = 1; n < ids.length; n++) {
+      const t = performance.now()
+      expectOk(await scheduler.partAtStep(subject, ids.slice(0, n)))
+      times[n]!.push(performance.now() - t)
+    }
+    scheduler.close()
+  }
+  const first = times.slice(1).map((t) => t[0]!)
+  const medians = times.slice(1).map((t) => t.slice(1).sort((a, b) => a - b)[2]!)
+  const mid = [...medians].sort((a, b) => a - b)[Math.floor(medians.length / 2)]!
+  console.log(
+    `lid, ${ids.length} operations: part at a step median ${mid.toFixed(1)} ms, slowest step ` +
+      `${Math.max(...medians).toFixed(1)} ms, first visit max ${Math.max(...first).toFixed(1)} ms (budget 100)`,
+  )
+  expect(Math.max(...medians)).toBeLessThanOrEqual(100)
 })

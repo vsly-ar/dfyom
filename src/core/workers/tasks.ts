@@ -3,7 +3,7 @@
  * fixtures. Doc: docs/architecture/workers.md#what-runs-on-a-worker
  */
 import { z } from 'zod'
-import { Err, fail, Ok, tryAsync, type AppResult } from '../../shared/result'
+import { Err, fail, Ok, tryAsync, type AppResult, type AsyncAppResult } from '../../shared/result'
 import type { AnyWorkerTask, TaskControl, WorkerTask } from '../commands/jobs'
 import {
   meshLevels,
@@ -40,12 +40,21 @@ import { svgImportTask } from '../import/svg/task'
 import { dxfImportTask } from '../import/dxf/task'
 import { stepImportTask } from '../import/step/task'
 import { readFontTask } from '../text/font-task'
-import { evaluatePart, type PartEvaluation } from '../geometry/evaluate'
+import {
+  evaluatePart,
+  evaluateStep,
+  type PartAtStep,
+  type PartEvaluation,
+} from '../geometry/evaluate'
 import type { PartGeometryInput } from '../geometry/model'
 import { OperationCache } from '../geometry/operation-cache'
 import { needsRegion2d } from '../geometry/operations'
 import type { Region2dPort } from '../geometry/2d/port'
-import { PartEvaluationSchema, PartGeometryInputSchema } from '../geometry/schemas'
+import {
+  PartAtStepSchema,
+  PartEvaluationSchema,
+  PartGeometryInputSchema,
+} from '../geometry/schemas'
 import type { Toolpath } from '../toolpath/model'
 import { generateRequest, GeneratorRequestSchema, type GeneratorRequest } from '../toolpath/request'
 import { ToolpathSchema, ToolpathSpotSchema, ToolpathToolSchema } from '../toolpath/schemas'
@@ -86,20 +95,40 @@ export const geometryEvaluate: WorkerTask<PartGeometryInput, PartEvaluation> = {
   output: PartEvaluationSchema,
   timeoutMs: 10_000,
   transfer: (e) => [e.positions, e.indices, e.triangleSurface],
-  async run(input, ctl) {
-    const kernel = await ctl.solids()
-    if (kernel.isErr()) return Err(kernel.unwrapErr())
-    // the 2D port only when a shape operation needs it (general shapes, G1)
-    let region2d: Region2dPort | undefined
-    if (needsRegion2d(input)) {
-      const port = ctl.region2d()
-      if (port.isErr()) return Err(port.unwrapErr())
-      region2d = port.unwrap()
-    }
-    const solids = kernel.unwrap()
-    solids.keepSolids(KEPT_TRIANGLES)
-    return solids.withSolids((s) => evaluatePart(input, s, ctl.steps, region2d, operationCache))
-  },
+  run: (input, ctl) => inArena(evaluatePart, input, ctl),
+}
+
+/**
+ * The part at a step (`stepInput`): `evaluateStep` in the same worker, so the operations' solids
+ * are the ones the normal evaluation built. Doc: docs/architecture/workers.md#parts-at-a-step
+ */
+export const geometryPartAtStep: WorkerTask<PartGeometryInput, PartAtStep> = {
+  name: 'geometry.partAtStep',
+  lane: 'geometry',
+  input: PartGeometryInputSchema,
+  output: PartAtStepSchema,
+  timeoutMs: 10_000,
+  transfer: (e) => [e.positions, e.indices, e.triangleSurface],
+  run: (input, ctl) => inArena(evaluateStep, input, ctl),
+}
+
+async function inArena<T>(
+  evaluate: (...args: Parameters<typeof evaluatePart>) => AppResult<T>,
+  input: PartGeometryInput,
+  ctl: TaskControl,
+): AsyncAppResult<T> {
+  const kernel = await ctl.solids()
+  if (kernel.isErr()) return Err(kernel.unwrapErr())
+  // the 2D port only when a shape operation needs it (general shapes, G1)
+  let region2d: Region2dPort | undefined
+  if (needsRegion2d(input)) {
+    const port = ctl.region2d()
+    if (port.isErr()) return Err(port.unwrapErr())
+    region2d = port.unwrap()
+  }
+  const solids = kernel.unwrap()
+  solids.keepSolids(KEPT_TRIANGLES)
+  return solids.withSolids((s) => evaluate(input, s, ctl.steps, region2d, operationCache))
 }
 
 /** The toolpath of one plan operation (`GeneratorRequest`) in the toolpath lane. */
@@ -935,6 +964,7 @@ export const toolpathTrimTask: WorkerTask<ToolpathTrimTaskInput, Toolpath> = {
 
 export const WORKER_TASKS: readonly AnyWorkerTask[] = [
   geometryEvaluate,
+  geometryPartAtStep,
   toolpathGenerate,
   toolpathSeedTask,
   toolpathTrimTask,
