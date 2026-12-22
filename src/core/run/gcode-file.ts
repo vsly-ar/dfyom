@@ -10,8 +10,6 @@ import type { AsyncAppResult } from '../../shared/result'
 import { initialParserState, parseBlock, type ParserState } from './grbl/emulator/gcode'
 import { errorText } from './grbl/status'
 
-type V3 = readonly [number, number, number]
-
 /** File name endings the run dialog offers and `run.job.start { file }` accepts. */
 export const GCODE_RUN_EXTENSIONS = ['.nc', '.gcode', '.ngc', '.tap', '.cnc', '.gc'] as const
 

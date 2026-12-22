@@ -98,7 +98,8 @@ test('Probe Z without the probe check (DF244), then a limit hit while jogging: U
   await navigator.getByRole('button', { name: 'Connect', exact: true }).click()
   await expect(machine.getByText(/^Simulation/)).toBeVisible()
   await navigator.getByRole('button', { name: 'Home' }).click()
-  await expect(machine.getByText('Idle')).toBeVisible({ timeout: 60_000 })
+  // the simulated homing runs in real time and alone takes close to a minute
+  await expect(machine.getByText('Idle')).toBeVisible({ timeout: 120_000 })
 
   // hardening DF244: Probe Z does not wait for the session probe check, and the Probing tab has
   // no probe input group; "Probe Z?" is the check (the opened file revealed the gCode tab, RL1)
