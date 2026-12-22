@@ -31,6 +31,7 @@ import {
   applyPlacement,
   isLoopChamfer,
   isWallChamfer,
+  tabHeight,
   type OperationGeometry,
   type LoopChamferGeometry,
   type Placement,
@@ -43,6 +44,7 @@ import {
   loopChamferLiftCorners,
   loopChamferRegion,
   shapeOutline,
+  type ProfileGeometry,
 } from './outline'
 import { slopeZ, type SlopeFloor } from './slope'
 import { stockChains } from './stock-edge'
@@ -134,15 +136,18 @@ export interface ChamferWalls {
  * The walls around `op`, from its face up, left by the operations `built` before it (geometry
  * inputs, design order) in a stock of `stock` size. Only cuts of the chamfer's own face or plane
  * count, and only those sure to leave air: pockets, holes and facings (a sloped floor at its
- * shallowest, unless the edge lies on it); a wall taken by a profile, a Line or from another side
- * still counts as standing. None for an edge in no earlier cut. `cut` (a plan's order): which of
- * them are made before the chamfer; the material the others leave over the edge is a wall at 0.
+ * shallowest, unless the edge lies on it) and the slots of profiles (DF1128, by `slots`); a wall
+ * taken by a Line or from another side still counts as standing. None for an edge in no earlier
+ * cut. `cut` (a plan's order): which of them are made before the chamfer; the material the others
+ * leave over the edge is a wall at 0. The edge's own operation counts as made whatever `cut` says,
+ * except a profile: its slot is air only where the order says that it is cut.
  */
 export function chamferWalls(
   op: ChamferGeometry,
   built: readonly OperationGeometry[],
   stock: StockSize,
   cut: (id: string) => boolean = () => true,
+  slots?: SlotOf,
 ): ChamferWalls {
   // no wall stands on or off the stock's edge, nor a split piece's
   const boxes: (readonly [Vec2, Vec2])[] = []
@@ -160,7 +165,18 @@ export function chamferWalls(
   }
   const designed = airsOf(op, built, face)
   const made = built.filter((o) => o.id === op.edgeOf || cut(o.id))
-  const { top, airs } = made.length === built.length ? designed : airsOf(op, made, face)
+  // DF1128: the slots only ever take walls away, so they are no part of what the design opens
+  const slotted = slots !== undefined && made.some((o) => o.kind === 'profile' && cut(o.id))
+  const { top, airs } =
+    made.length === built.length && !slotted
+      ? designed
+      : airsOf(
+          op,
+          made,
+          face,
+          slotted ? (o) => (cut(o.id) ? slots(o) : undefined) : undefined,
+          op.plane === undefined ? localStock(op.direction ?? '+z', stock).thickness : undefined,
+        )
   const loop = isLoopChamfer(op) ? op : undefined
   const mitres: Element[] =
     loop !== undefined && loop.cornerLift === true
@@ -461,11 +477,34 @@ export interface Cuts {
   readonly airs: readonly Air[]
 }
 
-/** `face`: the whole face, on a stock side. */
+/**
+ * DF1128: the slot a profile cuts, as a region of its face frame; undefined where it is not known
+ * (no 2D layer, a failed offset): the profile then takes no wall.
+ */
+export type SlotOf = (op: ProfileGeometry) => Region | undefined
+
+/**
+ * How deep a profile's slot is air all along (z in its face frame): a blind one's floor, a skinned
+ * one's skin, a through one's highest tab; undefined where that is not known.
+ */
+function slotFloor(o: ProfileGeometry, thickness: number | undefined): number | undefined {
+  if (o.depth !== undefined) return -o.depth
+  const tabs = o.tabs.positions === undefined ? o.tabs.count : o.tabs.positions.length
+  if (tabs === 0) return -Infinity
+  return thickness === undefined ? undefined : -(o.throughDepth ?? thickness) + tabHeight(o)
+}
+
+/**
+ * `face`: the whole face, on a stock side. `slots`: the profiles whose slots count (default none).
+ * The slot of an inside profile that is the edge's own operation never does: what it leaves
+ * standing lies across the air, not beyond the edge.
+ */
 export function airsOf(
   op: ChamferGeometry,
   built: readonly OperationGeometry[],
   face?: Shape,
+  slots?: SlotOf,
+  thickness?: number,
 ): Cuts {
   const airs: Air[] = []
   // on a plane that is not faced the stock above it has no known top
@@ -520,6 +559,12 @@ export function airsOf(
         o.bottom.kind === 'through' ? -Infinity : o.onZ - o.bottom.depth,
         0,
       )
+    else if (o.kind === 'profile' && o.roughing !== true && slots !== undefined) {
+      if (o.id === op.edgeOf && o.side !== 'outside') continue
+      const floor = slotFloor(o, thickness)
+      const region = floor === undefined ? undefined : slots(o)
+      if (floor !== undefined && region !== undefined) addRegion(o.id, region, floor, 0)
+    }
   }
   return { top, airs }
 }

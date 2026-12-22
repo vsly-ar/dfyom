@@ -215,7 +215,8 @@ function derived(plan: LoadedPlan, port: Region2dPort | undefined, truth?: Truth
         skinsGone: visible(skinsGone(ops, input.stock, port, stayingBefore, asCut)),
         // openings count from the next setup on (the slug may still sit in its slot in its own)
         bands,
-        recesses: recessesOf(plan, input, earlier(indexOf)),
+        // the slots as the plan cuts them: their tabs stand on what earlier setups left (DF1128)
+        recesses: recessesOf(plan, { ...input, operations: planned }, port, earlier(indexOf)),
         tipRooms: tipRoomsOf(
           plan.part,
           plan.stock,
@@ -247,6 +248,7 @@ function derived(plan: LoadedPlan, port: Region2dPort | undefined, truth?: Truth
 function recessesOf(
   plan: LoadedPlan,
   input: PartGeometryInput,
+  port: Region2dPort | undefined,
   before: (a: { readonly id: string }, b: { readonly id: string }) => boolean,
 ): ChamferRecesses {
   const ops = plan.part.operations
@@ -259,8 +261,14 @@ function recessesOf(
       isWallChamfer(g) && slot !== undefined
         ? { ...g, wall: { ...g.wall, halfWidth: slot / 2 } }
         : g
-    const recess = chamferRecess(placed, op, ops, input.operations.slice(0, i), input.stock, (id) =>
-      before({ id }, g),
+    const recess = chamferRecess(
+      placed,
+      op,
+      ops,
+      input.operations.slice(0, i),
+      input.stock,
+      port,
+      (id) => before({ id }, g),
     )
     if (recess !== undefined) out.set(g.id, recess)
   })

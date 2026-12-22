@@ -104,7 +104,7 @@ export function regionPocket(
   }
 }
 
-type ProfileGeometry = Extract<OperationGeometry, { kind: 'profile' }>
+export type ProfileGeometry = Extract<OperationGeometry, { kind: 'profile' }>
 
 const outlineViews = new WeakMap<ProfileGeometry, readonly ProfileGeometry[]>()
 

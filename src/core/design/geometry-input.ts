@@ -42,9 +42,18 @@ import {
 } from '../geometry/face'
 import { numberRegion, orientPath, orientRegion } from '../geometry/2d/place'
 import { chainLength, chainPointAt } from '../geometry/2d/measure'
-import { regionLoops, reverseLoop, signedArea, type Loop } from '../geometry/2d/model'
+import { regionLoops, reverseLoop, signedArea, type Loop, type Region } from '../geometry/2d/model'
 import type { ChamferWall } from '../geometry/wall-chamfer'
-import { loopChamferRegion, profileChain, profileOutlines, shapeOutline } from '../geometry/outline'
+import {
+  loopChamferRegion,
+  profileChain,
+  profileLoops,
+  profileOutlines,
+  shapeOutline,
+  type Outline,
+  type ProfileGeometry,
+} from '../geometry/outline'
+import { slotBand } from './floor-start'
 import { stockCornerPoint, stockEdgeLeft } from '../geometry/stock-edge'
 import { resolveProfileTabs } from '../geometry/tab-hold'
 import type { Stock } from '../library/stock'
@@ -202,7 +211,7 @@ export function toGeometryInput(
       ...(snapshots === undefined ? {} : { snapshots }),
     })
     if (g.isErr()) return Err(g.unwrapErr())
-    operations.push(withRecess(g.unwrap(), op, part.operations, operations, stock))
+    operations.push(withRecess(g.unwrap(), op, part.operations, operations, stock, port))
     const refs = operationReferences(op)
     if (refs.isErr()) return Err(refs.unwrapErr().withContext('toGeometryInput'))
     // one entry per (parameter, surface): `z` and `z.max` of one surface are one reference
@@ -1252,14 +1261,16 @@ function withRecess(
   ops: readonly Operation[],
   built: readonly OperationGeometry[],
   stock: Stock,
+  port: Region2dPort | undefined,
 ): OperationGeometry {
-  const recess = chamferRecess(g, op, ops, built, stockSize(stock))
+  const recess = chamferRecess(g, op, ops, built, stockSize(stock), port)
   return recess === undefined || g.kind !== 'chamfer' ? g : { ...g, recess }
 }
 
 /**
  * The walls around the chamfer `op` (its geometry `g`) that the operations `built` before it left;
- * undefined without any. `cut`: those of them a plan makes before it (`chamferWalls`).
+ * undefined without any. `cut`: those of them a plan makes before it (`chamferWalls`). Without the
+ * 2D layer (`port`) no profile's slot is known, and what it cut counts as standing (DF1128).
  */
 export function chamferRecess(
   g: OperationGeometry,
@@ -1267,16 +1278,32 @@ export function chamferRecess(
   ops: readonly Operation[],
   built: readonly OperationGeometry[],
   stock: StockSize,
+  port: Region2dPort | undefined,
   cut?: (id: string) => boolean,
 ): ChamferRecess | undefined {
   // a stepped chamfer's end mill stays within its chamfer
   if (g.kind !== 'chamfer' || op.kind !== 'chamfer' || op.stepdown.isSome()) return undefined
   return recessOf(
-    chamferWalls(g, built, stock, cut),
+    chamferWalls(g, built, stock, cut, port === undefined ? undefined : (o) => slotOf(o, port)),
     chamferHole(op, ops),
     filletRays(g, built, stock),
   )
 }
+
+/** The slot band of a profile (DF1128), kept per geometry input; undefined where it fails. */
+function slotOf(o: ProfileGeometry, port: Region2dPort): Region | undefined {
+  const known = slotsOf.get(o)
+  if (known?.port === port) return known.band
+  const { closed, region, chains } = profileLoops(o)
+  const outline: Outline = closed
+    ? { kind: 'region', region }
+    : { kind: 'path', path: chains[0] ?? { elements: [] } }
+  const band = slotBand(port, outline, o.side, o.slotWidth)
+  if (band.isErr()) return undefined
+  slotsOf.set(o, { port, band: band.unwrap() })
+  return band.unwrap()
+}
+const slotsOf = new WeakMap<ProfileGeometry, { port: Region2dPort; band: Region }>()
 
 function bug(op: Operation, message: string): AppResult<never> {
   return fail('internal.unexpected', message, {
