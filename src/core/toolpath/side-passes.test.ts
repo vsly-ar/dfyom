@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { expectErrCode, expectOk } from '../../shared/testing/result'
-import { regionLoops, type Loop, type Region } from '../geometry/2d/model'
+import { regionArea, regionLoops, type Loop, type Region } from '../geometry/2d/model'
 import { hole, rect } from '../geometry/2d/testing/fixtures'
 import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
 import { faceRectangle } from '../geometry/open-sides'
@@ -202,7 +202,11 @@ function prove(input: SidePassInput) {
   // the engagement: the load's, in corners up to the named allowance; links and leads in the air
   const cuts = e.moves.filter((m) => m.role === 'cut')
   const worst = Math.max(0, ...cuts.map((m) => m.maxDeg))
-  expect(worst).toBeLessThanOrEqual(SIDE_CORNER_DEG + 3)
+  // steady (DF1065): adaptive's own proof, the load's angle + 4° everywhere
+  const steady = strategy.steady === true
+  expect(worst).toBeLessThanOrEqual(
+    steady ? loadAngle(cutting.stepover, R) + 4 : SIDE_CORNER_DEG + 3,
+  )
   for (const m of e.moves) if (m.role !== 'cut') expect(m.maxDeg).toBeLessThanOrEqual(12)
 
   // what stands is untouched, what the tool can reach is cut
@@ -231,8 +235,15 @@ function prove(input: SidePassInput) {
               .andThen((c) => port.offset(c, -(R - 2 * CELL))),
           )
     const must = inside(reach)
-    const held = out.levels.find((x) => x.z === l.z)!.held
-    const set = held.pieces.length === 0 ? () => false : inside(held)
+    const { held, swept } = out.levels.find((x) => x.z === l.z)!
+    // steady: all it says it swept is cut; the rest is the caller's
+    const cut = steady ? inside(expectOk(port.offset(swept!, 2 * CELL))) : undefined
+    const set =
+      cut !== undefined
+        ? (p: Vec2) => !cut(p)
+        : held.pieces.length === 0
+          ? () => false
+          : inside(held)
     h.forEach((z, i) => {
       const p = at(i)
       if (!onStock(p)) return
@@ -429,6 +440,30 @@ describe('side passes', () => {
         }
       at = [m.to[0], m.to[1]]
     }
+  }, 60_000)
+
+  it('steady (DF1065): never over the load, the corners left; a level like the one above the same', () => {
+    const pocket = region(rect(10, -9, 45, 21))
+    const base = strip({ size: [65, 30], region: pocket })
+    const input = {
+      ...base,
+      operation: {
+        levels: [
+          { z: -1.5, top: 0, region: pocket },
+          { z: -3, top: -1.5, region: pocket },
+        ],
+      },
+    }
+    const whole = prove(input)
+    const r = prove({ ...input, strategy: { ...base.strategy, steady: true } })
+    nothingHeld(r)
+    const [upper, lower] = r.out.levels
+    expect(lower!.passes).toBe(upper!.passes)
+    expect(regionArea(lower!.swept!)).toBeCloseTo(regionArea(upper!.swept!), 3)
+    // one pass per distance, the corners' passes left out; without it they read up to 90°
+    expect(upper!.passes).toBeLessThan(whole.out.levels[0]!.passes)
+    expect(whole.out.levels[0]!.maxDeg).toBeGreaterThan(upper!.maxDeg + 20)
+    expect(regionArea(upper!.swept!)).toBeLessThan(regionArea(whole.out.levels[0]!.swept!))
   }, 60_000)
 
   it('refuses a level deeper than its feed is rated for', () => {

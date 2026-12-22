@@ -1,6 +1,6 @@
 # Proposal: side entry and stepping up (open sides, steady engagement)
 
-Status: accepted (2026-12-20, hardening [DF985](hardening.md#intake-user-feedback-goes-here), user TG #1123; SEQ1–SEQ3 taken as recommended, the user had not answered TG #1127; **SE-a** ([notes](#se-a-implementation-notes)), **SE-b** ([notes](#se-b-implementation-notes)) and **SE-c** ([notes](#se-c-implementation-notes)) built 2026-12-20, its low returns (DF1030) the same day; **SE-d** ([notes](#se-d-implementation-notes)) built 2026-12-20 for the stock's edge, its pass ends measured and not built; **SE-e** ([notes](#se-e-implementation-notes)) built 2026-12-20 where the waste leads to the air and beside earlier cuts, the ramp in the waste measured and not built; slices **SE-a** to **SE-g**) · Stage: 2 ([next.md](next.md)) · Takes in: [DF932](hardening.md#intake-user-feedback-goes-here) (offset rings of an open pocket enter inside), [DF934](hardening.md#intake-user-feedback-goes-here) (air at cutting feed) · Builds on: [sloped-floor.md § Roughing](../modes/sloped-floor.md#roughing-stepped-levels), [plan-v0.3.md § Open sides](../modes/plan-v0.3.md#open-sides-df61), [proposal-adaptive-clearing.md](proposal-adaptive-clearing.md) (equal force, AC2b), [proposal-stock-and-part.md § PF7](proposal-stock-and-part.md#implementation-pf7) and [DF931](proposal-stock-and-part.md#open-at-the-stock-edge-df931), [safe-links.md](../modes/safe-links.md)
+Status: accepted (2026-12-20, hardening [DF985](hardening.md#intake-user-feedback-goes-here), user TG #1123; SEQ1–SEQ3 taken as recommended, the user had not answered TG #1127; **SE-a** ([notes](#se-a-implementation-notes)), **SE-b** ([notes](#se-b-implementation-notes)) and **SE-c** ([notes](#se-c-implementation-notes)) built 2026-12-20, its low returns (DF1030) the same day; **SE-d** ([notes](#se-d-implementation-notes)) built 2026-12-20 for the stock's edge, its pass ends measured and not built, open pockets with room for adaptive ([DF1065](#wide-open-pockets-df1065)) 2026-12-22; **SE-e** ([notes](#se-e-implementation-notes)) built 2026-12-20 where the waste leads to the air and beside earlier cuts, the ramp in the waste measured and not built; slices **SE-a** to **SE-g**) · Stage: 2 ([next.md](next.md)) · Takes in: [DF932](hardening.md#intake-user-feedback-goes-here) (offset rings of an open pocket enter inside), [DF934](hardening.md#intake-user-feedback-goes-here) (air at cutting feed) · Builds on: [sloped-floor.md § Roughing](../modes/sloped-floor.md#roughing-stepped-levels), [plan-v0.3.md § Open sides](../modes/plan-v0.3.md#open-sides-df61), [proposal-adaptive-clearing.md](proposal-adaptive-clearing.md) (equal force, AC2b), [proposal-stock-and-part.md § PF7](proposal-stock-and-part.md#implementation-pf7) and [DF931](proposal-stock-and-part.md#open-at-the-stock-edge-df931), [safe-links.md](../modes/safe-links.md)
 
 The user, after cutting the 40_clamp in 6063 on a 3020: "roughing of the slope was good, esp. the last 2-3 steps since it entered from the side, instead from the top. It was a joy seeing good and steady tool engagement and properly sized chips. Wanna see more tool engagement like this (and enters from the side) where the stock allows. I'd even like to start this particular pocket from the bottom side and step up through the pocket."
 
@@ -54,7 +54,7 @@ For a level's region with at least one open side that is too narrow for adaptive
 - **One way** (climb), with the return in the air in front of the part or through cleared area, as a link. Both ways follows adaptive's own option.
 - **Entry and exit:** straight down in the clear, then into the cut along an arc. Straight moves into the corner peaked at about 120° in the sweep, so the arc is part of the slice, not a later polish.
 
-An open region wide enough for adaptive keeps adaptive, entered from outside. A pocket set to Offset gets the same order: that is DF932's answer.
+An open region wide enough for adaptive takes side passes at adaptive's own load, with adaptive in the corners they leave, where that is shorter; otherwise adaptive entered from outside ([DF1065](#wide-open-pockets-df1065)). A pocket set to Offset gets the same order: that is DF932's answer.
 
 ### Where a side counts as open
 
@@ -114,13 +114,13 @@ It stays sensible for shallow slopes, where the whole height fits in one rated p
 
 ## Decisions
 
-| #    | Decision                                                                                                              | Why                                                                                      |
-| ---- | --------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| SED1 | Side entry is automatic wherever a side is open; no new switch. Entry (Helix, Ramp, Plunge) stays, for closed regions | It is safer and faster in every case measured; nobody should have to ask for it          |
-| SED2 | Narrow open strips are cut by side passes, outermost first; wide ones by adaptive                                     | Adaptive cannot turn in a strip under 2 D; its proofs stay untouched                     |
-| SED3 | Roughing is never left to the walls pass. A strip wider than the walls' allowance gets side passes at roughing values | Removes the dependence on the operation before                                           |
-| SED4 | Levels go down by default; the step-up is the finer second stage (E), not a reversed order                            | A and B are equal, C slower, D over the rating                                           |
-| SED5 | The load is the calculator's adaptive rating, and follows the feeds levels and the load slider                        | One source of cutting values. The rating's own test cut (AC3t) is still open, hence SEQ1 |
+| #    | Decision                                                                                                                                                                                            | Why                                                                                                                         |
+| ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| SED1 | Side entry is automatic wherever a side is open; no new switch. Entry (Helix, Ramp, Plunge) stays, for closed regions                                                                               | It is safer and faster in every case measured; nobody should have to ask for it                                             |
+| SED2 | Narrow open strips are cut by side passes, outermost first; wide ones by adaptive, or by side passes at its load with adaptive in the corners they leave where that is shorter (DF1065, 2026-12-22) | Adaptive cannot turn in a strip under 2 D; its proofs stay untouched. With room, no pass may exceed the load adaptive holds |
+| SED3 | Roughing is never left to the walls pass. A strip wider than the walls' allowance gets side passes at roughing values                                                                               | Removes the dependence on the operation before                                                                              |
+| SED4 | Levels go down by default; the step-up is the finer second stage (E), not a reversed order                                                                                                          | A and B are equal, C slower, D over the rating                                                                              |
+| SED5 | The load is the calculator's adaptive rating, and follows the feeds levels and the load slider                                                                                                      | One source of cutting values. The rating's own test cut (AC3t) is still open, hence SEQ1                                    |
 
 ## Questions for the user
 
@@ -271,7 +271,7 @@ Built 2026-12-20 for pockets open at the **stock's edge**; the waste round a par
 - **Which pockets.** Flat pockets (no slope), a flat end mill without a corner radius, not on a plane, not tilted or tiled, no workholding keep-out (DF933), no partly cleared region (a recut), not through the stock's bottom, open at the stock's edge (`openRegion`, DF61) and not into a frame's waste. Every other pocket is generated as before, byte-equal.
 - **Offset clearing: rings entered from the edge (DF932).** Side passes at the offset rating were far slower (0.37 mm stepdown: many passes, each with its way in and out): a 60 × 9 mm rebate 627 s → 2857 s, a 30 × 6 mm strip 179 s → 1185 s. So the rings stay, in their order, and each leaf of each level is entered by a straight at the level from a pad past the stock's edge (`RegionPocketOperation.fromEdge`, `edgeEntry` in [region-pocket.ts](../../src/core/toolpath/region-pocket.ts)): the pad's disc lies past the edge by `openPad` (0.02 D + the allowance), the straight runs inside the pocket grown into the air beyond the edge (`linkInside`), to the nearest point of the leaf's outermost ring, and that ring is cut from there. Where no straight fits (a leaf behind a neck), the leaf keeps its helix or ramp.
 - **Adaptive clearing, too narrow for it: side passes** (SED2), as SE-c's sloped levels: the same `generateSideClearing`, the walls' ring after them trimmed to the walls. A piece goes back to the rings, whole, when side passes would slot it (`held` on its first level, probed before the rest are generated) or leave what the rings reach (`missedBySide`). Where no piece is cut by side passes the input is generated as before, walls included, and the walls' input is left out (`SideClearing.alone`, `SideClearingResult.walls`): a fallback costs nothing. Those rings enter from the edge too.
-- **Adaptive clearing with room: as DF931** (entered from outside, PF7), unchanged. Where adaptive falls back to the rings (narrow), they enter from the edge.
+- **Adaptive clearing with room: as DF931** (entered from outside, PF7); since DF1065 [by whichever is shorter](#wide-open-pockets-df1065). Where adaptive falls back to the rings (narrow), they enter from the edge.
 
 Measured on the 100 × 60 test block, Ø 6 flat, the 40_clamp's 6063 values (adaptive 2.13 mm × 0.389 mm at 877 mm/min; rings 0.373 mm × 2.49 mm at 436 mm/min), the planner model of the user's machine (150/150/100 mm/s², 3000/3000/1000 mm/min), clearing and walls; "in metal": plunges, ramps and helixes whose tool meets the stock:
 
@@ -284,14 +284,53 @@ Measured on the 100 × 60 test block, Ø 6 flat, the 40_clamp's 6063 values (ada
 | Slot 20 × 10                              | offset   | 150.0 s | 153.8 s | 18 → 0                 |                                            |
 | Strip 30 × 6                              | adaptive | 479.0 s | 231.4 s | not counted → 0        | side passes; p95 28° → 64°, max 86°        |
 | Slot 10 wide, 17 deep (a channel: `held`) | adaptive | 453.4 s | 466.6 s | 34 → 0                 | back to the rings (narrow), from the edge  |
-| PF7's pocket, rebate, corner              | adaptive | as is   | as is   | 0                      | DF931; byte-equal                          |
+| PF7's pocket, rebate, corner              | adaptive | as is   | as is   | 0                      | DF931; byte-equal (until DF1065)           |
 
 The rings from the edge cost a retract and a way round per level where the ramp went straight down the middle: within ±5 %, faster where the ramp was long. No rapid meets or passes beside the stock (SE-a's oracle). Generating the side passes: 1.4–5 s. The fixture `e2e/fixtures/clamp-40.dfyom` has no flat pocket open at the stock's edge: its three setups export byte-equal. No golden changes: none of the golden flows' pockets is open at the stock's edge today (checked on the CLI exit flows; the enclosure's open pockets of the DF61 notes are not among the goldens).
 
 - **Pass ends (DF934): measured, not built.** On PF7's framed pocket (planSetup's values) adaptive feeds 745 mm in the air, 500 mm from the stock's edge. Of the 745: 372 mm at the heads of passes (256 of it removing nothing by the volume meter), 245 mm mid-pass, 13 mm at the tails, 96 mm whole passes in the air; from the edge 287 / 6 / 99 / 77 mm. The tails are already trimmed by adaptive's own rule (DF261's lead), stricter than 0.01 mm³/mm at depth. The heads are passes curving into the material along an earlier pass's rim at 2–11°, already at 1.5 × the feed; trimming them into links would make links graze (AC1's oracle: links cut nothing) for 2–3 % of the time. A looser lead (≤ `AIR_DEG`) saved about 5 mm. DF934 stays open, re-scoped.
-- **Not done:** side passes on open adaptive pockets with room (SED2 keeps adaptive): where they cut whole they were faster (the rebate 1269 s → 524 s, the corner 411 s → 334 s; adaptive spends 6950 mm in links on the rebate), [DF1065](hardening.md#intake-user-feedback-goes-here). Rings of a pocket open into a frame's waste entered from there: SE-e, [DF1066](hardening.md#intake-user-feedback-goes-here). Keep-outs and recuts: DF933.
+- **Not done here:** side passes on open adaptive pockets with room: [DF1065](#wide-open-pockets-df1065), built 2026-12-22. Rings of a pocket open into a frame's waste entered from there: SE-e, [DF1066](hardening.md#intake-user-feedback-goes-here). Keep-outs and recuts: DF933.
 
 Oracles: [open-edge.test.ts](../../src/core/plan/open-edge.test.ts) (height field equal to before both ways, no rapid into or beside the stock, no entry in the metal, every level's plunge past the edge, the fallback's single walls pass, closed and framed pockets byte-equal).
+
+#### Wide open pockets (DF1065)
+
+Built 2026-12-22. SE-d had measured side passes much faster than adaptive on pockets with room (the 60 × 9 rebate 1269 → 524 s). **Part of that came from exceeding the load adaptive respects**, so it is not built that way. Those passes let inside corners reach 90° (`SIDE_CORNER_DEG`), at adaptive's stepdown. Forced on the same shapes, by the engagement oracle (limit 29.5°):
+
+| Side passes with corners to 90° | Cutting length / time over the limit + 4° | Highest | Mean force, highest, × the rating | Adaptive: length / time over |
+| ------------------------------- | ----------------------------------------- | ------- | --------------------------------- | ---------------------------- |
+| Rebate 60 × 9                   | 6.8 % / 20.8 %                            | 87°     | 3.17                              | 0.1 % / 0.4 %                |
+| Corner 15 × 15                  | 16.2 % / 37.3 %                           | 88°     | 3.29                              | not measured                 |
+
+What is built (`widePiece` in [side-clearing.ts](../../src/core/toolpath/side-clearing.ts), `SidePassStrategy.steady` in [side-passes.ts](../../src/core/toolpath/side-passes.ts)), for the pockets SE-d takes, per piece with room:
+
+- **Side passes at adaptive's load.** Each distance is cut once, its inside corners as wide as keeps every reading within the limit + 2° (the oracle then stays within adaptive's own limit + 4°).
+- **Adaptive in the corners they leave,** entered from outside and seeded with exactly what the side passes swept, with what the stock before the operation shows cleared.
+- **Chosen per piece by time:** both are generated and the shorter roughing by the planner model is kept. A piece the side passes cannot cut without exceeding the load (`held`), or whose rest falls back to rings, stays adaptive alone, byte-equal. The rest is not generated where the side passes' time already exceeds their share of the area.
+
+Pockets open into a frame's waste (PF7's framed pocket) never come here and stay adaptive.
+
+Measured as [above](#se-d-implementation-notes), clearing and walls; engagement of all cutting, p95 / highest; air at the cutting feed:
+
+| Pocket                          | Time, before → now | Engagement, before → now | Air at feed, before → now | Rapids, before → now |
+| ------------------------------- | ------------------ | ------------------------ | ------------------------- | -------------------- |
+| Rebate 60 × 9                   | 1247 → 882 s       | 28° / 79° → 31° / 77°    | 8392 → 3211 mm            | 152 → 3563 mm        |
+| Corner 15 × 15, front left      | 732 → 390 s        | 29° / 70° → 31° / 32°    | 4362 → 1438 mm            | 80 → 1744 mm         |
+| Step 23 deep across the stock   | 2410 → 1960 s      | 29° / 33° → 30° / 30°    | 22756 → 1147 mm           | 322 → 20210 mm       |
+| Rebate 60 × 23                  | 1898 s, adaptive   | unchanged                | 13354 mm                  | 152 mm               |
+| PF7's shape at the stock's edge | 808 s, `held`      | unchanged                | 4927 mm                   | 88 mm                |
+
+**The corner's gain is one orientation.** The same corner at the stock's other three corners takes adaptive 377–441 s (SE-d's 411 s was of that size) and stays adaptive: at the front left adaptive makes about three times as many moves ([DF1091](hardening.md#intake-user-feedback-goes-here)). Other shapes that gain: a 7 mm deep rebate 60 long 1182 → 730 s, a step 16 deep along the right edge 1331 → 883 s, the front half of the stock 3049 → 2521 s, the rebate cut conventional 1258 → 910 s; kept adaptive: a 35 × 30 corner, a 12 × 40 and a 40 × 14 recess, a 30 × 12 rebate, a channel across the stock.
+
+**Walls.** The walls ring is as before, at the same feeds. In the front left corner adaptive's corner rule now leaves it 0.46 mm instead of 0.20 mm, so it reads 81° instead of 62° over 0.8 mm at 42 mm/min; at the rebate it is unchanged.
+
+Planner time: generating takes about 1.1–6 × as long as before (the rebate 2.5 → 5.8 s, a 35 × 30 corner 1.2 → 5.7 s), also where adaptive is kept. A level like the one before it reuses its passes.
+
+**Tried and not built:** more, tighter corner passes at each distance instead of adaptive in the corners. At a 60° corner limit the rebate took 15393 mm of rapids and over 38 s to generate; at the steady load every number of extra passes cost more than it saved (rebate, side + rest: one pass 388 + 449 s, up to seven 773–3225 + 67–360 s).
+
+**Left:** the narrow side passes (SE-c, SE-d) still take corners to 90°: [DF1090](hardening.md#intake-user-feedback-goes-here).
+
+Oracles: [open-edge.test.ts](../../src/core/plan/open-edge.test.ts) (sooner, height field equal both ways, engagement, rapids, entries, the request through the worker's schema, the held pocket equal to before) and [side-passes.test.ts](../../src/core/toolpath/side-passes.test.ts) (`steady`).
 
 ### SE-e implementation notes
 

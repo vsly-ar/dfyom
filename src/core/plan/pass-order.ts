@@ -11,7 +11,7 @@
 import { partFromDTO, type Part } from '../design/operation'
 import type { Region2dPort } from '../geometry/2d/port'
 import type { PlanWarning } from './checks'
-import { cutTest } from './cut'
+import { cutTest, type CutTest } from './cut'
 import { fewestRuns, operationDependencies, orderRules, type OrderStep } from './order'
 import { ownsTool } from './passes/fields'
 import { isLaserType } from './passes/model'
@@ -142,6 +142,57 @@ export function defaultPassOrder(
     : undefined
 }
 
+/**
+ * DF1130: how many of `setup`'s passes a reorder leaves alone, from the first: up to the last pass
+ * of an already-cut operation. What is still to cut after them may change places.
+ * Doc: docs/modes/cut-state.md#what-a-cut-operation-means-in-its-plan
+ */
+export function heldPasses(setup: SetupDTO, isCut: CutTest): number {
+  const cut = new Set(setup.operations.filter(isCut).map((o) => o.id))
+  if (cut.size === 0) return 0
+  return orderedPasses(setup).findLastIndex((p) => p.targets.some((t) => cut.has(t.op))) + 1
+}
+
+/**
+ * `defaultPassOrder` of what is left to cut: the passes up to the last already-cut one
+ * (`heldPasses`) keep their places, the ones after them are ordered. Undefined also where a held
+ * pass is one every setup ends with (nothing may follow it).
+ */
+export function defaultOrderLeft(
+  setup: SetupDTO,
+  part: Part,
+  isCut: CutTest,
+  port?: Region2dPort,
+  startTool?: string,
+): SetupOrder | undefined {
+  const held = heldPasses(setup, isCut)
+  if (held === 0) return defaultPassOrder(setup, part, port, startTool)
+  const all = orderedPasses(setup)
+  const first = all.slice(0, held)
+  const rest = all.slice(held)
+  if (first.some(isLast)) return undefined
+  const byId = new Map(setup.operations.map((o) => [o.id, o]))
+  const inRest = new Set(rest.flatMap((p) => p.targets.map((t) => t.op)))
+  // the program goes on with the last tool the held passes really cut with
+  const before = first.findLast((p) => {
+    const op = byId.get(p.targets[0]?.op ?? '')
+    return op !== undefined && !isCut(op) && toolIn(p, op) !== undefined
+  })
+  const left = defaultPassOrder(
+    { ...setup, operations: setup.operations.filter((o) => inRest.has(o.id)), passes: rest },
+    part,
+    port,
+    before === undefined ? startTool : toolIn(before, byId.get(before.targets[0]!.op)),
+  )
+  if (left === undefined) return undefined
+  const passes = [...first, ...left.passes]
+  // the whole order against the rules: the rest's was checked without the held passes
+  const work = passes.filter((p) => !isLaserType(p.type))
+  return orderIssue(work, operationDependencies(setup.operations, part)) === undefined
+    ? { operations: operationsByPasses(setup.operations, passes), passes }
+    : undefined
+}
+
 /** The last tool of the setup before `index`'s program (DF65), as machined. */
 export const toolBefore = (plan: PlanDTO, index: number): string | undefined =>
   index === 0 ? undefined : setupProgram(plan, plan.setups[index - 1]!.id)?.runs.at(-1)?.tool
@@ -177,7 +228,8 @@ export function fewerChanges(
 ): (SetupOrder & { readonly saved: number }) | undefined {
   if (!mayImprove(plan, index)) return undefined
   const setup = plan.setups[index]!
-  const order = defaultPassOrder(setup, part, port, toolBefore(plan, index))
+  const isCut = cutTest(plan.design.part)
+  const order = defaultOrderLeft(setup, part, isCut, port, toolBefore(plan, index))
   if (order === undefined) return undefined
   const setups = plan.setups.map((s, i) => (i === index ? { ...s, ...order } : s))
   const saved = programChanges(plan) - programChanges({ ...plan, setups })
@@ -302,19 +354,18 @@ const found = new WeakMap<PlanDTO, PlanWarning[]>()
 /**
  * `plan.toolOrder` (info): a setup whose default pass order changes tools less often than the
  * order it has. Offered, never applied: the order may be the user's. Its fix is
- * `plan.setup.update { passOrder: 'byTool' }`, so a tiled setup and one with cut operations, which
- * refuse it, have none. Memoized per plan object.
+ * `plan.setup.update { passOrder: 'byTool' }`, so a tiled setup, which refuses it, has none; one
+ * with already-cut operations counts what is left to cut (`defaultOrderLeft`, DF1130). Memoized per plan object.
  */
 export function toolOrderFindings(plan: PlanDTO, port: Region2dPort): PlanWarning[] {
   const known = found.get(plan)
   if (known !== undefined) return known
-  const isCut = cutTest(plan.design.part)
   // the stored plan's own part: the machining view's has the roughing operations in it
   const read = partFromDTO(plan.design.part)
   if (read.isErr()) return []
   const part = read.unwrap()
   const out = plan.setups.flatMap((s, i): PlanWarning[] => {
-    if (s.tile !== undefined || s.operations.some(isCut)) return []
+    if (s.tile !== undefined) return []
     const better = fewerChanges(plan, i, part, port)
     if (better === undefined) return []
     return [
