@@ -2504,6 +2504,9 @@ export const designMessages = {
      */
     readout: (face: string, angle: string, fall: string) =>
       `${face.charAt(0).toUpperCase()}${face.slice(1)} · ${angle} · ${fall}`,
+    /** DF1189: the header's eye. */
+    show: 'Show planes',
+    hide: 'Hide planes',
     remove: 'Remove plane',
     removed: (name: string) => `${name} removed`,
     /** Add's reason for kinds a plane does not take (a label: why it is disabled). */

@@ -79,6 +79,7 @@ export function useAddOperation(part: DesignPart): AddOperation {
   const [selected, select] = useDesignSelection()
   // the default-anchor setting places new pockets and profiles (design-v0.2.md#placement-anchors)
   const defaultAnchor = useSettings((s) => s.settings.defaultAnchor)
+  const updateSettings = useSettings((s) => s.update)
   // a new facing faces down to the reference model when there is one (DF4)
   const references = useDesignReferences(part)
   const face = selectedFace(part, selected)
@@ -192,7 +193,10 @@ export function useAddOperation(part: DesignPart): AddOperation {
       partId: part.dto.id,
       ...(face !== undefined ? { face: face.direction } : {}),
     })
-    if (r.ok) select(faceSelectionId((r.value as { planeId: string }).planeId))
+    if (!r.ok) return
+    // a new plane is never made hidden (DF1189)
+    updateSettings({ showPlanes: true })
+    select(faceSelectionId((r.value as { planeId: string }).planeId))
   }
   return { face, add, addHole, addChamfer, addPattern, addEngraving, addText, addJoint, addPlane }
 }

@@ -52,6 +52,45 @@
   color: var(--text-muted);
 }
 
+.fold {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: 1.5rem;
+  margin-left: -4px;
+  padding: 0 4px 0 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  color: inherit;
+  cursor: pointer;
+  transition: color var(--motion-fast);
+}
+
+.fold:hover {
+  color: var(--text);
+}
+
+.chevron {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 12px;
+}
+
+.chevron > svg {
+  width: 10px;
+  height: 10px;
+  transform: rotate(-90deg);
+  transition: transform var(--motion-base) var(--ease-standard);
+}
+
+.chevron[data-open] > svg {
+  transform: none;
+}
+
 .meta {
   font: var(--text-xs) var(--font-mono);
   color: var(--text-faint);

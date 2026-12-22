@@ -377,9 +377,18 @@ export function useDesignScene(): SceneProps {
   // SM-10e: the part's planes, translucent; the selected one with its angle. DF890: a plane sloped
   // floors use is drawn through a slope (the selected one's, else the first; all of the selected
   // plane's, up to 4)
+  // DF1189: hidden by the Planes header's eye, but not while a field picks a plane
+  const planesShown = useSettings((s) => s.settings.showPlanes)
+  const planePick = part?.dto.planes?.some((p) => pick?.eligible.has(p.id) === true) === true
+  const showPlanes = planesShown || planePick
   const planes = useMemo(() => {
     const size = part === undefined ? undefined : stockSizeOf(part)
-    if (part === undefined || size === undefined || (part.dto.planes ?? []).length === 0)
+    if (
+      !showPlanes ||
+      part === undefined ||
+      size === undefined ||
+      (part.dto.planes ?? []).length === 0
+    )
       return null
     const sheets = slopeSheets(part, port)
     return (part.dto.planes ?? []).flatMap((p) =>
@@ -390,7 +399,7 @@ export function useDesignScene(): SceneProps {
         shownSheets(sheets.get(p.id) ?? [], shown, faceId === p.id),
       ),
     )
-  }, [part, faceId, port, shown])
+  }, [part, faceId, port, shown, showPlanes])
   const selectedPlane = part?.dto.planes?.find((p) => p.id === faceId)
   const selectedDto = part?.dto.operations.find((o) => o.id === shown)
   const tabs = useTabMarkers(part, selectedDto)

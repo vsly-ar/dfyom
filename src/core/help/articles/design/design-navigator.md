@@ -30,6 +30,10 @@ Right-click a row or press Shift+F10 on it for its actions: Chamfer, Make Clones
 
 **Mark as already cut** says the stock no longer has that material: it was cut by a program, by hand, or was missing when the stock arrived. Plans keep it as removed and export nothing for it. A run that finishes an operation marks it with the date; if you edit it afterwards the row shows **Changed** and plans cut only the difference. The part menu's **Clear cut marks** starts again on a new blank. See [[already-cut|Already cut]].
 
+## Planes
+
+A part with [[face-target#planes|planes]] lists them under the operations. The eye in the list's header shows or hides them all in the 3D view; the arrow before its title folds the list.
+
 ## Parts
 
 The part menu after the name switches between the project's parts, adds a part (New part…) and removes one. Pieces of a [[split-parts|split part]] are listed under their source; a piece's list is read-only. The **Imports** group under the list holds the drawings and models linked to the part ([[import]]).

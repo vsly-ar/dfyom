@@ -11,6 +11,7 @@ import {
   type PanelImperativeHandle,
 } from 'react-resizable-panels'
 import { useRef, type ReactNode, type Ref } from 'react'
+import { Icon } from '../icons/Icon'
 import styles from './Panel.module.css'
 
 export { usePanelRef }
@@ -142,6 +143,11 @@ export interface PanelHeaderProps {
   actions?: ReactNode
   /** Heading level within the page outline. */
   headingLevel?: 2 | 3
+  /**
+   * The list under the header folds (DF1189): the title is a disclosure button with a chevron, as
+   * an accordion's (InspectorGroup); `controls` is the list's id. The caller keeps `open`.
+   */
+  fold?: { open: boolean; controls: string; onOpenChange(open: boolean): void } | undefined
 }
 
 export function PanelHeader({
@@ -150,6 +156,7 @@ export function PanelHeader({
   itemId,
   actions,
   headingLevel = 2,
+  fold,
 }: PanelHeaderProps): React.JSX.Element {
   const Heading = `h${headingLevel}` as const
   return (
@@ -158,7 +165,22 @@ export function PanelHeader({
         className={styles['title']}
         {...(itemId !== undefined ? { title: `Id: ${itemId}`, 'data-item-id': itemId } : {})}
       >
-        {title}
+        {fold === undefined ? (
+          title
+        ) : (
+          <button
+            type="button"
+            className={styles['fold']}
+            aria-expanded={fold.open}
+            aria-controls={fold.controls}
+            onClick={() => fold.onOpenChange(!fold.open)}
+          >
+            <span className={styles['chevron']} data-open={fold.open || undefined}>
+              <Icon name="chevron-down" size="sm" />
+            </span>
+            {title}
+          </button>
+        )}
       </Heading>
       {meta !== undefined ? <span className={styles['meta']}>{meta}</span> : null}
       {actions ? <span className={styles['actions']}>{actions}</span> : null}
