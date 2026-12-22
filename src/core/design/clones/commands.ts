@@ -85,6 +85,7 @@ const RowArg = z.discriminatedUnion('kind', [
     flip: z.enum(['u', 'v']),
     about: z.string().min(1).max(128).optional(),
     at: Src.optional(),
+    keep: z.literal(true).optional(),
     skip,
   }),
 ])
@@ -94,7 +95,7 @@ const RowsArg = z
   .array(RowArg)
   .max(CLONE_ROWS_MAX)
   .describe(
-    'From the source, each row from the last position of the one before. grid: cols × rows cells, first on that position (cols·rows−1 clones; du/dv 0 only with 1 col/row). offset, polar: count steps past it (count clones); polar angle from +u CCW. arc: centre radius away at angle, sweep (±360°, + CCW) per step. point: absolute u v. along: one-item shape starting on that position; from arc length start (0), every spacing or count evenly (none at length 0). mirror (last rows): flip all before in u|v across at, about centre or part centre. skip: row point indices from 0 (first row: instance n is n-2) left out, numbers kept.',
+    'From the source, each row from where the last one ended. grid: cols × rows cells incl. that position (du/dv 0 only with 1 col/row). offset, polar: count steps past it; polar angle from +u CCW. arc: centre radius away at angle, sweep (±360°, + CCW) per step. point: absolute u v. along: one-item shape from that position; from arc length start (0), every spacing or count evenly. mirror (last rows): all before in u|v across at, about centre or part centre; keep: only the place, not turned. skip: row point indices from 0 left out, numbers kept (first row: instance n is n-2).',
   )
 
 const params = {

@@ -526,7 +526,7 @@ Measured 2026-12-22 on the listing's serialised entries. The four designs of sta
 | `design.clones.add` `rows` text, reworded (623 → 522, before the Flip field) | 101   |
 | `design.reference.compare` unlisted (needs a reference, rare)                | 873   |
 
-_Recommendation:_ the first and the third. The first is done with DF1205 CO1, which used 217 of it (119,547 characters since). Unlisted tools stay callable ([llm-api.md](../architecture/llm-api.md)).
+_Recommendation:_ the first and the third. The first is done with DF1205 CO1, which used 217 of it (119,547 characters since); the third with DF1194 FL2 (119,522, `keep` included). Unlisted tools stay callable ([llm-api.md](../architecture/llm-api.md)).
 
 ### Open questions
 

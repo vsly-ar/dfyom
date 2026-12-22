@@ -51,6 +51,8 @@ export interface MirrorCloneRow {
   readonly flip: 'u' | 'v'
   readonly about?: string
   readonly at?: Quantity
+  /** Only the place is mirrored (Flip off, DF1194 FL2). */
+  readonly keep?: true
 }
 
 /** What a mirror line and an instance's tabs are read from. */
@@ -245,6 +247,19 @@ export function mirrorLines(
     }
     return faceSizeOf(env.stock, face, env.ops)[k] / 2
   })
+}
+
+/**
+ * DF1194 FL2: the centre of the source's footprint box (a group's: of all its operations), which a
+ * `keep` mirror row moves to its mirror image; undefined without a footprint.
+ */
+export function sourceCentre(
+  src: readonly Operation[],
+  env: Pick<MirrorEnv, 'ops' | 'shapes' | 'port'>,
+): UV | undefined {
+  const shapes = shapeMap(env.ops, env.shapes)
+  const b = union(src.map((o) => footprintBoundsOf(o, env.ops, shapes, env.port)))
+  return b && { u: (b.min[0] + b.max[0]) / 2, v: (b.min[1] + b.max[1]) / 2 }
 }
 
 // ── symmetry: a mirror image on its original ────────────────────────────────────────────────

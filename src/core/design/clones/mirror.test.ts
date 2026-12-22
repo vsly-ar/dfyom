@@ -16,7 +16,7 @@ import { wallBand } from '../../geometry/wall-chamfer'
 import { docToFiles, loadProjectFiles } from '../../project/layout'
 import { designSetup, type DesignSetup } from '../design.fixture'
 import { partGeometryInput } from '../load'
-import { clonePath, type PathRow, type UV } from './path'
+import { clonePath, type MirrorRow, type PathRow, type UV } from './path'
 
 const region2d = nodeRegion2d()
 const ui = uiSource()
@@ -108,6 +108,32 @@ describe('the path walk (path.ts)', () => {
     })
     // a flipped instance is translated after its flip: −u + offset
     expect(p.instances[4]!.offset).toEqual(at(100, 0))
+  })
+
+  it('DF1194 FL2: `keep` mirrors the place of the box centre and turns nothing', () => {
+    const keep = (flip: 'u' | 'v', c: number): MirrorRow => ({
+      kind: 'mirror',
+      flip,
+      c,
+      keep: true,
+    })
+    // the reference point 10, the box centre 14: 36 from the line, so 86 on the other side
+    const p = clonePath(at(10, 10), [keep('u', 50)], undefined, at(14, 12))
+    expect(p.instances[1]).toEqual({ number: 2, offset: at(72, 0), at: at(82, 10) })
+    // after a flip: the flipped copy's box centre is at 86, across 60 at 34; its flip stays
+    const two = clonePath(at(10, 10), [mirror('u', 50), keep('u', 60)], undefined, at(14, 12))
+    expect(two.instances.map((i) => [i.at.u, i.flip])).toEqual([
+      [10, undefined],
+      [90, { u: true }],
+      [102, undefined],
+      [38, { u: true }],
+    ])
+    // the box centre on the line: the original itself, symmetric or not
+    const on = clonePath(at(10, 10), [keep('u', 14)], undefined, at(14, 12))
+    expect(on.onLine).toEqual([2])
+    // back on the original: a duplicate
+    const back = clonePath(at(10, 10), [keep('u', 50), keep('u', 50)], undefined, at(14, 12))
+    expect(back.duplicates).toEqual([3, 4])
   })
 
   it('a skipped original keeps its mirror skipped (and its number); the row skips its own', () => {
@@ -525,6 +551,47 @@ describe('groups, Clones of Clones, split pieces, preview and persistence', () =
     expect(p.rows[0]).toMatchObject({ mirror: { flip: 'u', c: 50 } })
     // persistence: the stored row round-trips
     expect(s.part().features?.[0]).toMatchObject({ rows: [{ kind: 'mirror', flip: 'u' }] })
+    expect(expectOk(loadProjectFiles(expectOk(docToFiles(s.d.doc))))).toEqual(s.d.doc)
+  })
+
+  it('DF1194 FL2: `keep` moves a group with an asymmetric shape unturned', async () => {
+    const s = await setup()
+    await withL(s)
+    await s.run('design.pocket.add', {
+      partId: s.partId,
+      shape: { kind: 'named', shapeId: 'shape1', center: ['20', '20'], rotation: '30°' },
+      depth: '3',
+    })
+    await s.run('design.drilling.add', {
+      partId: s.partId,
+      on: 'pocket1.floor',
+      center: ['17', '19'],
+      diameter: '3',
+    })
+    await s.run('design.clones.add', {
+      partId: s.partId,
+      source: { operationIds: ['pocket1', 'drill1'] },
+      rows: [{ kind: 'mirror', flip: 'u', keep: true }],
+    })
+    const g = geometry(s)
+    const a = outerLoop(g.get('pocket1')).elements.map((e) => e.a)
+    const b = outerLoop(g.get('clones1_2_pocket1')).elements.map((e) => e.a)
+    const du = b[0]![0] - a[0]![0]
+    // every vertex by the same amount, the box centre mirrored about the part's centre
+    a.forEach((p, i) => {
+      expect(b[i]![0] - p[0]).toBeCloseTo(du, 3)
+      expect(b[i]![1]).toBeCloseTo(p[1], 6)
+    })
+    const mid = (l: readonly (readonly [number, number])[]) =>
+      (Math.min(...l.map((p) => p[0])) + Math.max(...l.map((p) => p[0]))) / 2
+    expect(mid(a) + mid(b)).toBeCloseTo(100, 2)
+    // the group keeps its layout; nothing says "mirrored"
+    expect(centre(s, 'clones1_2_drill1')[0]! - 17).toBeCloseTo(du, 3)
+    const [from, to] = [shapeOf(s, 'pocket1'), shapeOf(s, 'clones1_2_pocket1')]
+    expect([to['mirror'], to['rotation']]).toEqual([from['mirror'], from['rotation']])
+    const p = preview(s, 'clones1') as { instances: { mirrored?: object }[] }
+    expect(p.instances[1]!.mirrored).toBeUndefined()
+    expect(s.part().features?.[0]).toMatchObject({ rows: [{ flip: 'u', keep: true }] })
     expect(expectOk(loadProjectFiles(expectOk(docToFiles(s.d.doc))))).toEqual(s.d.doc)
   })
 

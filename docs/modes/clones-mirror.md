@@ -81,7 +81,7 @@ No new tool. `design.clones.add`, `.update` and `.preview` take one more row kin
 { "kind": "mirror", "flip": "u", "about": "hole3" }
 ```
 
-- `flip`: `'u' | 'v'` (the coordinate that changes side), required. `about?`: an operation or feature id; `at?`: a length (a quantity string); at most one of the two (`input.malformed`, rule `oneOf`); neither = the part's centre. `skip` as for other rows.
+- `flip`: `'u' | 'v'` (the coordinate that changes side), required. `about?`: an operation or feature id; `at?`: a length (a quantity string); at most one of the two (`input.malformed`, rule `oneOf`); neither = the part's centre. `keep: true`: only the place is mirrored, nothing is turned ([DF1194](#slopes-and-the-flip-switch-df1194)). `skip` as for other rows.
 - `design.clones.preview` returns each position's `mirrored: { u?: true, v?: true }` and the dropped on-line positions (`onLine: number[]`), in the output schema (not in `tools/list`).
 - Budget: the row kind, its three fields and one description ("Mirror every instance above across u = c or v = c; c = stock centre, about's centre or at") are estimated at **≈ 0.25 K** on the three tools' shared row schema; measured in M1 against 116.7 K of the 120 K ([llm-api.md](../architecture/llm-api.md#implementation-task-310)).
 - Persistence: a new value of the stored `rows` union; no format change, no `schemaVersion` bump (pre-alpha).
@@ -152,7 +152,7 @@ Written before the [part frame](../plans/proposal-stock-and-part.md), this doc c
 
 ## Slopes, and the Flip switch (DF1194)
 
-Status: accepted by delegation, 2026-12-22, with all recommendations; FL1 implemented 2026-12-22 (hardening [DF1194](../plans/hardening.md#intake-user-feedback-goes-here), the user: "when mirroring an operation/feature, add a "flip" option (along the same axis that is used to mirror)", so that a sloped pocket and its mirrored twin need not be drawn twice).
+Status: accepted by delegation, 2026-12-22, with all recommendations; FL1 and FL2 implemented 2026-12-22 (hardening [DF1194](../plans/hardening.md#intake-user-feedback-goes-here), the user: "when mirroring an operation/feature, add a "flip" option (along the same axis that is used to mirror)", so that a sloped pocket and its mirrored twin need not be drawn twice).
 
 ### The problem, as measured
 
@@ -182,12 +182,12 @@ Alternatives, not chosen:
 - **Instance record:** `slopeFlip?: 'u' | 'v' | 'uv'` beside `slope`: the face axes the instance is mirrored in, written by the expansion only (no command takes it). A clone of a clone toggles each axis. Absent = not mirrored. The draft had a boolean (`slopeTurned`); the axes stay right when the plane's hinge moves to another edge, and tell the slope pass which margin sides change places. A split piece keeps it (its operations have no owner).
 - **One reader:** `slopeHinge(op, plane)` in [`design/plane.ts`](../../src/core/design/plane.ts), used wherever a slope's hinge is read: `withSlope` ([`geometry-input.ts`](../../src/core/design/geometry-input.ts)), `slopeDeepest`, the calculator's pair (`slopeWork`), the plane sheets and the Slope field of the renderer. The geometry and the toolpath read the gradient; only the margin sides are mapped (`flippedSide`).
 - **Row:** `keep?: true` on the `mirror` row ("only the place"); `flip` is taken, it names the axis. No new tool.
-- **`tools/list`:** `keep` and its words cost ≈ 50 characters where 9 are left (119,991 of 120,000). The `rows` description of `design.clones.add` (623 characters, the longest in the listing) says the same in 522, `keep` included: **−79 net**.
+- **`tools/list`:** `keep` with its words and the shortened `rows` description of `design.clones.add`: 119,547 → **119,522** characters (−25), 478 free.
 
 ### Rules
 
 - `sourceSymmetry` counts a slope as asymmetric along its hinge axis, so a sloped pocket centred on the line gets its mirrored copy. The two overlap fully: `dfm.cloneOverlap` as for any asymmetric shape on the line.
-- With Flip off a copy whose centre is on the line is its original: dropped, counted "on the line".
+- With Flip off a copy whose centre is on the line is its original: dropped, counted "on the line". The centre is that of the source's footprint box ([`sourceCentre`](../../src/core/design/clones/mirror.ts)); a copy an earlier mirror row turned stays turned, and a copy that is not turned reads as a plain clone (no `mirrored`).
 - Duplicate detection keys on the turned slope as on the other flips.
 - **A clone group's slope passes** (one plan operation, [DF146](features.md#implementation-df146)): the calculator's pair is timed on every instance and the longest slope counts; Add margin searches one margin that clears them all.
 - Slope pass edges: a margin set for one side (`uMin`, …) is shared by all instances of a source; on a turned instance it goes to the opposite side.
