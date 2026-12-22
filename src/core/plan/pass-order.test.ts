@@ -222,3 +222,72 @@ describe('roughing passes', () => {
     expect(tools(s.plan(planId))).toEqual(['Flat 10', 'Flat 6'])
   })
 })
+
+// Docs: docs/modes/cut-state.md#what-a-cut-operation-means-in-its-plan
+describe('what is left after already-cut operations can be regrouped (DF1130, TG #1157)', () => {
+  /** The setup's passes by operation in the order `first`, with `cut` marked already cut. */
+  const marked = async (first: readonly string[], cut: readonly string[], keeps = true) => {
+    const x = made(await bottom())
+    const setup = x.s.plan(x.planId).setups[0]!
+    const of = (n: string) => setup.operations.find((o) => o.designOperationIds[0] === n)!.id
+    const passesOf = (n: string) =>
+      setup.passes.filter((q) => q.targets[0]!.op === of(n)).map((q) => q.id)
+    const ids = first.flatMap(passesOf)
+    await x.s.run('plan.setup.update', { planId: x.planId, setupId: setup.id, passOrder: ids })
+    await x.s.run('design.part.update', { partId: x.s.partId, alreadyCut: [...cut] })
+    await x.s.run('project.apply', {})
+    if (keeps) expect(passIds(x.s.plan(x.planId))).toEqual(ids)
+    return { ...x, setupId: setup.id, passesOf }
+  }
+
+  it('Group by tool is offered and orders them; the cut ones keep their places', async () => {
+    const { s, planId, setupId, passesOf } = await marked(
+      ['pocket3', 'pocket1', 'pocket2'],
+      ['pocket3'],
+    )
+    expect(tools(s.plan(planId))).toEqual(['Flat 6', 'Ball 6', 'Flat 6'])
+    expect(toolOrder(s, planId)).toEqual([
+      expect.objectContaining({ params: { setupId, saved: 1 } }),
+    ])
+    await s.run('plan.setup.update', { planId, setupId, passOrder: 'byTool' })
+    const p = s.plan(planId)
+    expect(tools(p)).toEqual(['Flat 6', 'Ball 6'])
+    const cut = passesOf('pocket3')
+    expect(passIds(p).slice(0, cut.length)).toEqual(cut)
+    expect(p.setups[0]!.operations[0]!.designOperationIds).toEqual(['pocket3'])
+    expect(toolOrder(s, planId)).toEqual([])
+    expect(findings(s, planId).filter((w) => w.severity === 'error')).toEqual([])
+  })
+
+  it('by hand: the passes after the cut ones move, none moves among or before them', async () => {
+    const { s, planId, setupId, passesOf } = await marked(
+      ['pocket1', 'pocket2', 'pocket3'],
+      ['pocket1'],
+    )
+    const [one, two, three] = ['pocket1', 'pocket2', 'pocket3'].map(passesOf) as [
+      string[],
+      string[],
+      string[],
+    ]
+    await s.run('plan.setup.update', { planId, setupId, passOrder: [...one, ...three, ...two] })
+    expect(passIds(s.plan(planId))).toEqual([...one, ...three, ...two])
+    const e = await s.failWith(
+      'plan.setup.update',
+      { planId, setupId, passOrder: [...two, ...one, ...three] },
+      'plan.status',
+    )
+    expect(e.issues[0]).toMatchObject({ rule: 'cut' })
+  })
+
+  it('one marked in the middle goes first with the Apply, and stays there', async () => {
+    const { s, planId, setupId, passesOf } = await marked(
+      ['pocket1', 'pocket2', 'pocket3'],
+      ['pocket2'],
+      false,
+    )
+    const cut = passesOf('pocket2')
+    expect(passIds(s.plan(planId)).slice(0, cut.length)).toEqual(cut)
+    await s.run('plan.setup.update', { planId, setupId, passOrder: 'byTool' })
+    expect(passIds(s.plan(planId)).slice(0, cut.length)).toEqual(cut)
+  })
+})
