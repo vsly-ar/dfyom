@@ -90,13 +90,34 @@ function intoNames(ids: unknown, name: DfmNames): string {
   return list(names.length > 4 ? [...names.slice(0, 3), `${names.length - 3} more`] : names)
 }
 
+/** RE4: why the plan leaves out a chamfer the design shows. */
+const EDGE_NOT_CUT: Readonly<Record<string, string>> = {
+  height: 'Plan cannot cut this chamfer yet: its edge lies at another height than the toolpath.',
+  slope: 'Plan cannot cut this chamfer yet: the toolpath cannot follow the slope of its edge.',
+  step: 'Plan cannot cut this chamfer yet: the toolpath cannot get past a step in its edge.',
+  more: 'Plan cannot cut this chamfer yet: the toolpath would also cut the part of the edge left out.',
+}
+
 /** RE3: why a chamfer has no edge to break (`dfm.edgeBreakStale` `reason`). */
 const EDGE_STALE: Readonly<Record<string, string>> = {
   gone: 'The part no longer has this edge: nothing is cut. It returns with the edge.',
   level: 'This edge does not lie on the surface under On: nothing is cut.',
   at: 'The picked stretch of this edge is gone: nothing is cut. Pick it again.',
   failed: 'The bevel cannot be made on this edge: nothing is cut. Try a smaller width.',
+  steep: 'This edge is too steep for a V-bit of this angle: it stays sharp.',
 }
+
+/** RE4: why a chamfer is not cut, by its reason: the finding in Design and in Plan. */
+export const edgeBreakUncut = (
+  reason: string,
+  p: Readonly<Record<string, unknown>>,
+  L: (mm: unknown) => string,
+): string =>
+  reason === 'partly'
+    ? `${L(p['sharp'])} of ${L(p['of'])} of this edge lie lower than the toolpath: they stay sharp in Plan.`
+    : (EDGE_NOT_CUT[reason] ??
+      EDGE_STALE[reason] ??
+      'The picked edge of this chamfer is gone: nothing is cut. Pick it again.')
 
 type Render = (p: DfmWarning['params'], L: (mm: unknown) => string, name: DfmNames) => string
 
@@ -395,6 +416,8 @@ const TEXT: Readonly<Record<DfmWarningCode, Render>> = {
     p['lowered'] === true
       ? `${name.item(String(p['by']))} cuts this edge lower later and leaves it sharp there. Move the chamfer after it.`
       : `${name.item(String(p['by']))} cuts this edge away later.`,
+  // RE4: the design shows the bevel, its toolpath cannot follow yet (proposal-real-edges.md § Slices)
+  'dfm.edgeBreakNotCut': (p, L) => edgeBreakUncut(String(p['reason']), p, L),
   'dfm.edgeBreakStale': (p, _L, name) => {
     const why = EDGE_STALE[String(p['reason'])]
     if (why !== undefined) return why
@@ -720,6 +743,7 @@ export const DFM_TITLES: Readonly<Record<DfmWarningCode, string>> = {
   'dfm.edgeBreakTarget': 'Edge not chamfered',
   'dfm.edgeBreakStale': 'Edge gone',
   'dfm.edgeBreakCutAway': 'Edge cut away later',
+  'dfm.edgeBreakNotCut': 'Not cut in Plan',
   'dfm.jointWallThin': 'Wall too thin',
   'dfm.chamferTabs': 'Bevel stops at the tabs',
   'dfm.cloneOutsideStock': 'Clones outside the stock',

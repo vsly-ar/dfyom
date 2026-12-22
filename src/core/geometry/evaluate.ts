@@ -10,9 +10,11 @@ import type { AppError } from '../../shared/errors/app-error'
 import { ctx, Err, fail, Ok, type AppResult } from '../../shared/result'
 import { boxOf, boxesOverlap, geometryChecks, type Box, type ComposedOperation } from './checks'
 import { constructionSurfaces } from './construction'
-import { edgeBreakFindings, notBuilt, sharedStops } from './edge-break-runs'
+import { edgeBreakResult, type EdgeBreakResult } from './edge-break-bevels'
+import { edgeBreakFindings, sharedStops } from './edge-break-runs'
 import {
   isWallChamfer,
+  type ChamferGeometry,
   type ConstructionSurface,
   type DfmWarning,
   type EdgeBreakEdge,
@@ -22,10 +24,12 @@ import {
 import {
   AIR,
   operationSolids,
+  placedSolids,
   stockSolids,
   type OperationSolids,
   type PlacedMesh,
 } from './operations'
+import { runBevelSolids } from './run-bevels'
 import { partEdges, solidEdges, withoutWaste, type PartEdge } from './part-edges'
 import type { Solid, SolidMesh, SolidPort } from './solid-port'
 import { noSteps, type Steps } from '../workers/steps'
@@ -59,6 +63,11 @@ export interface PartEvaluation {
    * (docs/architecture/geometry.md#edges-before-an-edge-break).
    */
   readonly edges: readonly EdgesBefore[]
+  /**
+   * What became of every chamfer and fillet of `PartGeometryInput.edgeBreaks`, in design order
+   * (docs/architecture/geometry.md#bevels-on-the-real-edges).
+   */
+  readonly breaks: readonly EdgeBreakResult[]
   readonly stats: { readonly ms: number; readonly triangles: number }
 }
 
@@ -85,8 +94,7 @@ interface ComposedPart {
   readonly operations: readonly ComposedOperation[]
   readonly tables: ReadonlyMap<number, OperationSolids>
   readonly edges: readonly EdgesBefore[]
-  /** Chamfers whose bevel could not be made, left out. */
-  readonly dropped: ReadonlySet<string>
+  readonly breaks: readonly EdgeBreakResult[]
 }
 
 const WHERE = 'evaluatePart'
@@ -238,16 +246,17 @@ export function evaluatePart(
         warnings: [
           ...checks.warnings,
           ...cs.warnings,
-          ...droppedFindings(input, c.dropped),
           ...edgeBreakFindings({
             input,
             before: findingGroups(input, c.edges),
+            results: c.breaks,
             operations: c.operations,
             after: () => partEdges(c.shape, input),
           }),
         ],
         construction: cs.construction,
         edges: c.edges,
+        breaks: c.breaks,
         stats: statsOf(c.shape, started),
       })),
     ),
@@ -263,19 +272,14 @@ export function evaluateStep(
   cache?: OperationCache,
 ): AppResult<PartAtStep> {
   const started = performance.now()
-  // no edges are read at a step: its edge breaks are cuts like any other
+  // no edges are read at a step: its edge breaks are cuts like any other, bevelled as in the whole
+  // part (`input.bevels`)
   const { edgeBreaks: _, ...plain } = input
   return composePart(plain, solids, steps, STEP_LAYER, region2d, cache).map(({ shape }) => ({
     ...shape,
     stats: statsOf(shape, started),
   }))
 }
-
-const droppedFindings = (
-  input: PartGeometryInput,
-  dropped: ReadonlySet<string>,
-): readonly DfmWarning[] =>
-  input.operations.flatMap((o) => (o.kind === 'chamfer' && dropped.has(o.id) ? [notBuilt(o)] : []))
 
 /** The edges read before each of `input.edgeBreaks`: a group left out whole has none. */
 function findingGroups(
@@ -293,10 +297,19 @@ const statsOf = (shape: Pick<PartAtStep, 'indices'>, started: number): PartAtSte
   triangles: shape.indices.length / 3,
 })
 
+/** What is known of a part's chamfers from an earlier try at composing it. */
+interface BevelTries {
+  /** The solid from the operation's loops could not be made: its runs are taken. */
+  readonly fromRuns: ReadonlySet<string>
+  /** Not from its runs either: left out. */
+  readonly dropped: ReadonlySet<string>
+}
+
 /**
- * The part composed; a chamfer or fillet whose bevel cannot be made (its solids fail, or the part
- * then has triangles on no surface) is left out and the part composed again without it: one bad
- * chamfer never stops the evaluation (docs/architecture/geometry.md#a-bevel-that-cannot-be-made).
+ * The part composed. A chamfer or fillet whose solid from its loops cannot be made (its solids fail,
+ * or the part then has triangles on no surface) is made from its runs, and left out when that fails
+ * as well: one bad chamfer never stops the evaluation
+ * (docs/architecture/geometry.md#a-bevel-that-cannot-be-made).
  */
 function composePart(
   input: PartGeometryInput,
@@ -307,17 +320,18 @@ function composePart(
   cache?: OperationCache,
 ): AppResult<ComposedPart> {
   const chamfers = new Set(input.operations.flatMap((o) => (o.kind === 'chamfer' ? [o.id] : [])))
+  const read = new Set((input.edgeBreaks ?? []).flat().map((e) => e.operation))
+  const fromRuns = new Set<string>()
   const dropped = new Set<string>()
   for (;;) {
-    const left =
-      dropped.size === 0
-        ? input
-        : { ...input, operations: input.operations.filter((o) => !dropped.has(o.id)) }
-    const r = composeOnce(left, solids, steps, chunk, region2d, cache)
-    if (r.isOk()) return r.map((c) => ({ ...c, dropped }))
+    const tries = { fromRuns, dropped }
+    const r = composeOnce(input, solids, steps, chunk, tries, region2d, cache)
+    if (r.isOk()) return r
     const bad = failedBevels(r.unwrapErr(), chamfers).filter((id) => !dropped.has(id))
     if (bad.length === 0) return Err(r.unwrapErr())
-    for (const id of bad) dropped.add(id)
+    for (const id of bad)
+      if (read.has(id) && !fromRuns.has(id)) fromRuns.add(id)
+      else dropped.add(id)
   }
 }
 
@@ -338,9 +352,10 @@ function composeOnce(
   solids: SolidPort,
   steps: Steps,
   chunk: number,
+  { fromRuns, dropped }: BevelTries,
   region2d?: Region2dPort,
   cache?: OperationCache,
-): AppResult<Omit<ComposedPart, 'dropped'>> {
+): AppResult<ComposedPart> {
   const stock = stockSolids(input.stock)
   if (stock.isErr()) return Err(stock.unwrapErr())
   const stockSolidsValue = stock.unwrap()
@@ -352,12 +367,47 @@ function composeOnce(
     triangulate: (rings: Parameters<SolidPort['triangulate']>[0]) => solids.triangulate(rings),
     ...(region2d === undefined ? {} : { region2d }),
   }
+  /** The bevel on a chamfer's runs; the runs are a part of its key. */
+  const bevelFromRuns = (
+    op: ChamferGeometry,
+    runs: readonly PartEdge[],
+  ): AppResult<OperationSolids> => {
+    const fresh = () =>
+      runBevelSolids(op, runs, { triangulate: context.triangulate, input, step: atStep })
+        .map((local) => placedSolids(op.direction ?? '+z', input.stock, local))
+        .mapErr(ctx(WHERE, { operation: op.id }))
+    if (cache === undefined) return fresh()
+    const key = `${operationKey(op, input.stock)}\n${atStep}${JSON.stringify(runs)}`
+    const r = cache.solids(key, fresh)
+    if (r.isOk()) keys.set(r.unwrap(), key)
+    return r
+  }
+  const chamferOf = new Map(
+    input.operations.flatMap((o) => (o.kind === 'chamfer' ? [[o.id, o] as const] : [])),
+  )
+  const edgeOf = new Map((input.edgeBreaks ?? []).flat().map((e) => [e.operation, e]))
+  // the part at a step gets its bevels from the whole part
+  const atStep = input.bevels !== undefined
+  const bevels = new Map((input.bevels ?? []).map((b) => [b.operation, b]))
   for (const op of input.operations) {
     // DF108: a pattern's roughing pocket removes a part of what the pattern's pocket removes
     // DF122 R4: a roughing profile likewise
     if ((op.kind === 'pocket' || op.kind === 'profile') && op.roughing === true) continue
     // DF234 LZ7: a mark removes nothing (the laser draws it)
     if (op.kind === 'mark') continue
+    const known = bevels.get(op.id)
+    if (dropped.has(op.id) || known?.bevel === 'none') continue
+    if (op.kind === 'chamfer' && known?.runs !== undefined) {
+      const made = bevelFromRuns(op, known.runs)
+      if (made.isErr()) return Err(made.unwrapErr())
+      ops.push(made.unwrap())
+      continue
+    }
+    // made from its runs once they are read
+    if (op.kind === 'chamfer' && fromRuns.has(op.id)) {
+      ops.push(noSolids(op, input))
+      continue
+    }
     const fresh = () => operationSolids(op, input.stock, context)
     const key = cache === undefined ? undefined : operationKey(op, input.stock)
     const before = trapCount(region2d)
@@ -405,11 +455,12 @@ function composeOnce(
   const stages = edgeBreakStages(placed, sharedStops(input, placed)).map((s) => ({
     cuts: layersOf([...s.cuts]),
     breaks: layersOf([...s.breaks]),
+    tools: s.breaks,
     group: s.breaks.map((t) => t.op.id),
   }))
   const count = (l: ReturnType<typeof layersOf>) => l.cloneLayers.length + l.layers.length
-  const all = stages.reduce((n, s) => n + count(s.cuts) + count(s.breaks), 0)
-  const total = ops.length + all + 2 * (stages.length - 1) + 1
+  let all = stages.reduce((n, s) => n + count(s.cuts) + count(s.breaks), 0)
+  let total = ops.length + all + 2 * (stages.length - 1) + 1
   let done = 0
   let subtracted = 0
   const step = (label: string, n = 1) => steps.step({ done: (done += n), total, label })
@@ -486,10 +537,66 @@ function composeOnce(
     return step('edges', left).map(() => runs)
   }
   const edges: EdgesBefore[] = []
+  const results = new Map<string, EdgeBreakResult>()
+  /**
+   * The bevels of a group on the edges read before it: each from its loops, from its runs, or none.
+   * Edges that could not be read, a user plane and a chamfer whose own loops are gone leave them as
+   * they are.
+   */
+  const bevelsOf = (
+    { tools, breaks }: (typeof stages)[number],
+    runs: readonly PartEdge[] | null,
+  ): AppResult<ReturnType<typeof layersOf>> => {
+    let changed = false
+    const out: typeof placed = []
+    for (const tool of tools) {
+      const id = tool.op.id
+      const op = chamferOf.get(id)
+      const failed = fromRuns.has(id)
+      if (op === undefined || op.plane !== undefined || runs === null) {
+        // its solid from the loops failed and there is nothing else to make it from
+        if (failed) results.set(id, { operation: id, bevel: 'none', none: 'failed' })
+        else out.push(tool)
+        changed ||= failed
+        continue
+      }
+      const result = edgeBreakResult(op, edgeOf.get(id) ?? {}, runs, input, failed)
+      results.set(id, result)
+      if (result.bevel === 'loops') {
+        out.push(tool)
+        continue
+      }
+      changed = true
+      const at = ops.indexOf(tool.op)
+      if (result.runs === undefined) {
+        ops.splice(at, 1)
+        continue
+      }
+      const made = bevelFromRuns(op, result.runs)
+      if (made.isErr()) return Err(made.unwrapErr())
+      const solids = made.unwrap()
+      const s = build(solids).mapErr(ctx(WHERE, { operation: id }))
+      if (s.isErr()) return Err(s.unwrapErr())
+      const box = boxOf(solids.removal)
+      composed.set(solids, { op: solids, originalId: s.unwrap().id, solid: s.unwrap().solid, box })
+      ops[at] = solids
+      out.push({ op: solids, box })
+    }
+    if (!changed) return Ok(breaks)
+    const layers = layersOf(out)
+    all += count(layers) - count(breaks)
+    total += count(layers) - count(breaks)
+    return Ok(layers)
+  }
   let stockOriginalId: number | undefined
   const built = build(stockSolidsValue).andThen((stockSolid) => {
     stockOriginalId = stockSolid.id
     for (const { op, box } of placed) {
+      if (op.removal.length === 0) {
+        const st = step(op.id)
+        if (st.isErr()) return Err(st.unwrapErr())
+        continue
+      }
       const s = build(op).mapErr(ctx(WHERE, { operation: op.id }))
       if (s.isErr()) return Err(s.unwrapErr())
       const { id, solid } = s.unwrap()
@@ -499,7 +606,8 @@ function composeOnce(
     }
     cutIds.push(stockSolid.id)
     let part = stockSolid.solid
-    for (const { cuts, breaks, group } of stages) {
+    for (const stage of stages) {
+      const { cuts, group } = stage
       const cut = subtractAll(part, cuts)
       if (cut.isErr()) return cut
       part = cut.unwrap()
@@ -507,7 +615,9 @@ function composeOnce(
       const runs = readEdges(part)
       if (runs.isErr()) return Err(runs.unwrapErr())
       edges.push({ operations: group, runs: runs.unwrap() })
-      const bevelled = subtractAll(part, breaks)
+      const breaks = bevelsOf(stage, runs.unwrap())
+      if (breaks.isErr()) return Err(breaks.unwrapErr())
+      const bevelled = subtractAll(part, breaks.unwrap())
       if (bevelled.isErr()) return bevelled
       part = bevelled.unwrap()
     }
@@ -536,12 +646,31 @@ function composeOnce(
         part,
         stockSolids: stockSolidsValue,
         stockOriginalId: stockOriginalId!,
-        operations: ops.map((op) => composed.get(op)!),
+        operations: ops.flatMap((op) => composed.get(op) ?? []),
         tables,
         edges,
+        breaks: (input.edgeBreaks ?? []).flat().map(
+          ({ operation }): EdgeBreakResult =>
+            results.get(operation) ??
+            (dropped.has(operation)
+              ? { operation, bevel: 'none', none: 'failed' }
+              : // no solid of its own: its loops or sides are gone
+                { operation, bevel: ops.some((o) => o.id === operation) ? 'loops' : 'none' }),
+        ),
       })),
     )
 }
+
+/** Stands for a chamfer whose bevel is made once its edges are read. */
+const noSolids = (op: ChamferGeometry, input: PartGeometryInput): OperationSolids =>
+  placedSolids(op.direction ?? '+z', input.stock, {
+    id: op.id,
+    surfaces: [],
+    removal: [],
+    cut: [],
+    retained: [],
+    nominal: [],
+  })
 
 /** (∪ removal − ∪ cut) − ∪ retained, each mesh placed into the part frame (face frame + offset). */
 function composeOperation(op: OperationSolids, id: number, solids: SolidPort): AppResult<Solid> {

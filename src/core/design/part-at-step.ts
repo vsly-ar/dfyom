@@ -9,7 +9,7 @@ import type { AppError } from '../../shared/errors/app-error'
 import type { Logger } from '../../shared/logging'
 import { fail, type AppResult, type AsyncAppResult } from '../../shared/result'
 import type { WorkerPort } from '../commands/jobs'
-import type { PartAtStep } from '../geometry/evaluate'
+import type { PartAtStep, PartEvaluation } from '../geometry/evaluate'
 import type { PartGeometryInput } from '../geometry/model'
 import { stepInput } from '../geometry/part-at-step'
 import { hashJson } from '../plan/snapshot'
@@ -62,8 +62,11 @@ export interface StepQueueOptions {
   readonly workers: WorkerPort
   readonly log: Logger
   readonly lruSize?: number
-  /** The whole part's finished evaluation, which serves the last step. */
-  readonly evaluated: (hash: string) => AppResult<PartAtStep> | undefined
+  /**
+   * The whole part's finished evaluation, which serves the last step and says where its chamfers
+   * are (`stepInput`).
+   */
+  readonly evaluated: (hash: string) => AppResult<PartEvaluation> | undefined
   /** The queue or the worker is free for something else. */
   readonly wake: () => void
 }
@@ -127,7 +130,10 @@ export function createStepQueue(opts: StepQueueOptions): StepQueue {
   function jobOf({ subject, slot, whole, operationIds }: WarmUp): Job {
     const input = stepInput(whole.input, operationIds)
     const controller = new AbortController()
-    const hash = hashJson(input)
+    // where a chamfer lies depends on the whole part, not only on the operations of the step
+    const breaks = new Set(whole.input.edgeBreaks?.flat().map((e) => e.operation))
+    const own = hashJson(input)
+    const hash = input.operations.some((o) => breaks.has(o.id)) ? `${own}:${whole.hash}` : own
     return { subject, slot, whole, input, hash, controller, resolvers: [], attempt: 1 }
   }
 
@@ -147,8 +153,14 @@ export function createStepQueue(opts: StepQueueOptions): StepQueue {
 
   function start(job: Job): void {
     running = job
+    const breaks = opts.evaluated(job.whole.hash)?.mapOr([], (e) => e.breaks)
+    const input = stepInput(
+      job.whole.input,
+      job.input.operations.map((o) => o.id),
+      breaks,
+    )
     void opts.workers
-      .run(geometryPartAtStep, job.input, { signal: job.controller.signal, progress: () => {} })
+      .run(geometryPartAtStep, input, { signal: job.controller.signal, progress: () => {} })
       .then((r) => finished(job, r))
   }
 

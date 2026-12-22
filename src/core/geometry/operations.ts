@@ -300,6 +300,13 @@ function sloped(op: OperationGeometry, local: LocalSolids): LocalSolids {
   return { ...local, removal: local.removal.map(move) }
 }
 
+/** Solids built in the face frame of a direction, placed into the part. */
+export const placedSolids = (
+  direction: Direction,
+  stock: StockGeometry,
+  local: LocalSolids,
+): OperationSolids => placedBy(faceFrame(direction, stock), direction, local)
+
 /** Every mesh's vertices placed by `frame` into the part frame (float64). */
 function placedBy(frame: FaceFrame, direction: Direction, local: LocalSolids): OperationSolids {
   const place = ({ mesh, at }: LocalMesh): PlacedMesh => {

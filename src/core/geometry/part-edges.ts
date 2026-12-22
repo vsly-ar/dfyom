@@ -35,6 +35,8 @@ export interface PartEdge {
   readonly face: SurfaceId
   /** The surface that ends it at its start and its end; null where it closes on itself. */
   readonly ends: readonly [SurfaceId, SurfaceId] | null
+  /** Whether the material ends at its start and its end (else it goes on or rises there). */
+  readonly open: readonly [boolean, boolean]
   /**
    * The edge in the face frame of `direction` (w along the normal, 0 at the stock's face), the air
    * on its left seen from the tool. A line has its two ends, an arc points within the chord
@@ -120,14 +122,15 @@ export function solidEdges(mesh: LabelledPart, input: PartGeometryInput): PartEd
     return n[0] === 0 && n[1] === 0 && n[2] === 0 ? undefined : n
   }
 
-  // the segments of each (direction, wall, face), and which surfaces meet at each vertex
+  // the segments of each (direction, wall, face), and which surfaces meet at each vertex (each
+  // with one of its triangles there)
   const S = surfaces.length
   const groups = new Map<number, Segment[]>()
-  const meeting = new Map<number, Set<number>>()
-  const meets = (v: number, s: number) => {
+  const meeting = new Map<number, Map<number, number>>()
+  const meets = (v: number, s: number, t: number) => {
     const known = meeting.get(v)
-    if (known === undefined) meeting.set(v, new Set([s]))
-    else known.add(s)
+    if (known === undefined) meeting.set(v, new Map([[s, t]]))
+    else if (!known.has(s)) known.set(s, t)
   }
   forEachSeam(indices, vertex, triangleSurface, (h, twin) => {
     const t = Math.floor(h / 3)
@@ -137,8 +140,8 @@ export function solidEdges(mesh: LabelledPart, input: PartGeometryInput): PartEd
     const [vi, vj] = [vertex[i]!, vertex[j]!]
     const [s1, s2] = [triangleSurface[t]!, triangleSurface[u]!]
     for (const v of [vi, vj]) {
-      meets(v, s1)
-      meets(v, s2)
+      meets(v, s1, t)
+      meets(v, s2, u)
     }
     if (skip[s1]! || skip[s2]!) return
     const n1 = normalOf(t)
@@ -190,15 +193,30 @@ export function solidEdges(mesh: LabelledPart, input: PartGeometryInput): PartEd
         if (!open && !anySeen(points, direction, seen, facePlane, axis)) continue
         const local = points.map((p) => unapplyPlacement(frame, p))
         const closed = piece.from === piece.to && points.length > 2
-        const end = (v: number): SurfaceId =>
-          surfaces[endSurface([...(meeting.get(v) ?? [])], wall, face, axis, planar)]!
+        const end = (v: number): number =>
+          endSurface([...(meeting.get(v)?.keys() ?? [])], wall, face, axis, planar)
+        const ends = [end(piece.from), end(piece.to)] as const
+        // the end surface looks along the run: the material ends there
+        const airAt = (v: number, s: number, p: Vec3, q: Vec3): boolean => {
+          const t = meeting.get(v)?.get(s)
+          const n = s === wall || t === undefined ? undefined : normalOf(t)
+          if (n === undefined) return false
+          const d: Vec3 = [q[0] - p[0], q[1] - p[1], q[2] - p[2]]
+          return dot(n, d) > 0.02 * Math.hypot(...d)
+        }
         const element = elementOf(local, piece.shape, frame, closed)
         if (closed) local[local.length - 1] = local[0]!
         out.push({
           direction,
           wall: surfaces[wall]!,
           face: surfaces[face]!,
-          ends: closed ? null : [end(piece.from), end(piece.to)],
+          ends: closed ? null : [surfaces[ends[0]]!, surfaces[ends[1]]!],
+          open: closed
+            ? [false, false]
+            : [
+                airAt(piece.from, ends[0], points[1]!, points[0]!),
+                airAt(piece.to, ends[1], points.at(-2)!, points.at(-1)!),
+              ],
           points: element?.kind === 'line' ? [local[0]!, local.at(-1)!] : local,
           element,
           length,

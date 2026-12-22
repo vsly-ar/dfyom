@@ -127,6 +127,8 @@ export function useRunScene(mode: AppMode): RunScene | null {
     /** The plan operation of each toolpath (DF137: the cut ones are left out after linking). */
     ids: string[]
     current: boolean
+    /** An operation that is cut has no toolpath. */
+    missing: boolean
   } | null>(null)
   // toolpaths generated meanwhile (the recovery's generation below, Plan mode, another window)
   const [generated, setGenerated] = useState(0)
@@ -156,7 +158,12 @@ export function useRunScene(mode: AppMode): RunScene | null {
       setRead({
         toolpaths: drawn.map((r) => r.toolpath!),
         ids: drawn.map((r) => r.id),
-        current: drawn.length === operations.length && got.every((r) => !r.stale),
+        missing: got.length < operations.length || got.some((r) => r.toolpath === null && r.stale),
+        // RE4: a chamfer that is not cut has none, and that is current
+        current:
+          got.length === operations.length &&
+          got.every((r) => r.toolpath !== null || !r.stale) &&
+          got.every((r) => !r.stale),
       })
     })
     return () => {
@@ -176,7 +183,7 @@ export function useRunScene(mode: AppMode): RunScene | null {
   // has none to draw: generate them once (the run had, and a resume would), then read them again
   const recoveringPlan =
     status.lastRun?.interruption !== undefined && status.lastRun.planId === planId
-  const missing = read !== null && read.toolpaths.length < operations.length
+  const missing = read !== null && read.missing
   const asked = useRef<string | undefined>(undefined)
   useEffect(() => {
     if (!active || !recoveringPlan || !missing || planId === undefined) return

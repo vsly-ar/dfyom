@@ -16,6 +16,7 @@ import { moduleFindings } from '../plan/module-clearance'
 import { pinHoleFindings } from '../plan/pin-holes'
 import { asCutStamps } from '../plan/in-process-stock'
 import { PlanIdSchema, PlanRecordIdSchema, type SetupDTO } from '../plan/plan.dto'
+import { awaitMachinedDoc } from '../plan/left-out'
 import { loadPlan, type LoadedPlan } from '../plan/plan'
 import {
   focusCountsFrom,
@@ -274,14 +275,18 @@ const neverAborted = new AbortController().signal
  * operation); toolpaths generated before it stay cached.
  */
 export async function exportPlan(
-  doc: ProjectDoc,
+  stored: ProjectDoc,
   planId: string,
-  services: Pick<Services, 'workers' | 'toolpaths' | 'region2d' | 'appVersion'>,
+  services: Pick<Services, 'workers' | 'toolpaths' | 'region2d' | 'appVersion' | 'evaluations'>,
   opts: PlanExportOptions = {},
 ): AsyncAppResult<PlanExport> {
   const where = 'plan.export'
   const cache = cacheOf(services, where)
   if (cache.isErr()) return cache
+  // RE4: chamfers whose edge is gone are not in the program (docs/modes/edge-chamfers.md)
+  const machined = await awaitMachinedDoc(stored, planId, services, opts.signal ?? neverAborted)
+  if (machined.isErr()) return Err(machined.unwrapErr().withContext(where, { planId }))
+  const doc = machined.unwrap()
   const loaded = loadPlan(doc, planId, where)
   if (loaded.isErr()) return loaded
   // DF234 LZ4: the laser marks are drawn after everything milled, which never sees them
@@ -325,12 +330,19 @@ export async function exportPlan(
   // DF831: a setup that mills nothing is its laser work after the tool that takes Z0
   const drawnOnly =
     ops.length === 0 && laserMarksOf(whole.setups.find((s) => s.id === setup.id)!).length > 0
-  if (ops.length === 0 && !drawnOnly)
-    return fail('plan.check', 'the plan has no operations to export', {
+  if (ops.length === 0 && !drawnOnly) {
+    // RE4: all it has is chamfers that are not cut
+    const only = stored.plans[planId]?.setups.find((s) => s.id === setup.id)?.operations.length
+    const message =
+      only === undefined || only === 0
+        ? 'the plan has no operations to export'
+        : `${setup.name} cuts nothing: the edges of its chamfers are gone or cannot be cut yet`
+    return fail('plan.check', message, {
       where,
       data: { planId },
-      issues: [{ path: ['planId'], rule: 'empty', message: 'the plan has no operations' }],
+      issues: [{ path: ['planId'], rule: 'empty', message }],
     })
+  }
   // DF135: already-cut operations are generated (their removal counts for the links) but never
   // exported; a setup with only cut ones has no program (docs/modes/cut-state.md)
   if (!drawnOnly && ops.every((x) => x.cut === true))

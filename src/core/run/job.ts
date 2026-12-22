@@ -23,6 +23,7 @@ import {
   type SetupDTO,
 } from '../plan/plan.dto'
 import { setupAlignment } from '../plan/alignment'
+import { machinedDoc } from '../plan/left-out'
 import { findPlanDTO, loadPlanDTO, snapshotById, type LoadedPlan } from '../plan/plan'
 import { setupZeroCorner } from '../toolpath/wcs'
 import { machineKeyOf } from './machine-key'
@@ -55,7 +56,6 @@ import {
 import { NOTHING_PROVEN } from '../plan/earlier-cuts'
 import { continuesAt, earlierCuts, stoppedAt, type ProvenCuts } from './earlier-cuts'
 import { cutKeys } from '../plan/cut-keys'
-import type { Region2dPort } from '../geometry/2d/port'
 import { surfaceMapZero } from './surface-probe'
 import { cutTest } from '../plan/cut'
 import { aidName, planOpLabel, UNKNOWN_OPERATION } from '../plan/labels'
@@ -1231,16 +1231,18 @@ async function runJobSteps(
  * nothing on a new piece.
  */
 function startCuts(
-  doc: ProjectDoc,
+  stored: ProjectDoc,
   planId: string,
   setupId: string,
   m: MachineService,
-  port: Region2dPort | undefined,
+  services: Services,
   piece: Piece | undefined,
 ): ProvenCuts & { keys: Readonly<Record<string, string>> } {
+  // RE4: a chamfer that is not cut is nothing to count on
+  const doc = machinedDoc(stored, planId, services)
   const plan = doc.plans[planId]
   if (plan === undefined) return { ...NOTHING_PROVEN, stands: [], keys: {} }
-  const keys = cutKeys(doc, planId, port)
+  const keys = cutKeys(doc, planId, services.region2d)
   const record = piece === 'new' ? undefined : m.status().operationRecord
   return {
     ...earlierCuts(plan, setupId, record, m.target === 'serial', keys),
@@ -1391,7 +1393,7 @@ async function checkAndStart(
   // DF691: what the program may count on as cut, as run.job.check read it
   const { piece, fromLine } = run.at
   const { toolInSpindle } = m.status()
-  const cuts = startCuts(doc, planId, setupId, m, ctx.services.region2d, piece)
+  const cuts = startCuts(doc, planId, setupId, m, ctx.services, piece)
   const programOf = lineProgram(doc, planId, setupId, m, run.at)
   const exported = await programOf(ctx.services, {
     setupId,
@@ -1798,7 +1800,7 @@ export const runJobCheck = defineCommand({
     const follow = followMap(args.surfaceMap, setup.id, workZero)
     if (follow.isErr()) return Err(follow.unwrapErr().withContext(where, { planId }))
     const { piece } = args
-    const cuts = startCuts(doc, planId, setup.id, m, ctx.services.region2d, piece)
+    const cuts = startCuts(doc, planId, setup.id, m, ctx.services, piece)
     const { toolInSpindle } = m.status()
     // DF713: the travel the start checks against
     const box = connectedTravelBox(ctx.services)

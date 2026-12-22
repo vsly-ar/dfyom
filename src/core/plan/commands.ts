@@ -81,6 +81,7 @@ import { isLaserMark } from './aids'
 import { pinHoleFindings } from './pin-holes'
 import { PlanWarningSchema, trapFinding, type PlanWarning } from './checks'
 import { aidName, namedPlanMessages, planOpLabel } from './labels'
+import { isLeftOut, leftOutFindings, machinedDoc } from './left-out'
 import { evaluateOperation, planFindings, type EvaluatedOperation } from './evaluate'
 import { editPasses, PassArgSchema } from './passes/edit'
 import {
@@ -2860,23 +2861,34 @@ const operationList = defineQuery({
     ),
   }),
   run(doc, args, ctx) {
-    const loaded = loadPlan(doc, args.planId, 'plan.operation.list')
+    const all = loadPlan(doc, args.planId, 'plan.operation.list')
+    if (all.isErr()) return all
+    // RE4: as machined, without the chamfers that are not cut; those have their rows too
+    const loaded = loadPlan(
+      machinedDoc(doc, args.planId, ctx.services),
+      args.planId,
+      'plan.operation.list',
+    )
     if (loaded.isErr()) return loaded
-    const plan = loaded.unwrap()
+    const machined = loaded.unwrap()
+    const cut = new Map(machined.setups.flatMap((x) => x.operations).map((o) => [o.id, o]))
     const port = ctx.services.region2d
     // DF945: what each operation needs, from its outline (docs/modes/plan-v0.1.md#stickout-in-the-plan-df945)
-    const needs = operationNeeds(plan, port)
+    const needs = operationNeeds(machined, port)
     // LZ6: the fills drawn beside a cut, operations of the laser's own in the machining view
     const fills = new Map(
-      machiningDTO(plan.dto)
+      machiningDTO(machined.dto)
         .setups.flatMap((x): readonly PlanOperationDTO[] => x.operations)
         .flatMap((o) => (o.laser?.instead === false ? [[o.laser.of, o.id] as const] : [])),
     )
     return Ok({
       // tile copies too (DF184): their rows show their own values
-      operations: plan.setups
-        .flatMap((x) => x.operations)
-        .map((op) => {
+      operations: all
+        .unwrap()
+        .setups.flatMap((x) => x.operations)
+        .map((stored) => {
+          const op = cut.get(stored.id) ?? stored
+          const plan = op === stored && !cut.has(op.id) ? all.unwrap() : machined
           const e = evaluateOperation(plan, op, undefined, undefined, port)
           const need = needs.get(op.tileOf ?? op.id)
           const planned = e.stickoutPlan.mapOr<PlanStickout | undefined>(undefined, (s) => s)
@@ -2905,7 +2917,7 @@ const operationList = defineQuery({
           return {
             id: op.id,
             kind: e.kind,
-            designOperationIds: [...op.designOperationIds],
+            designOperationIds: [...stored.designOperationIds],
             passes: operationPasses(plan.dto, op).map((p) => p.id),
             ...(fills.has(op.id) ? { laserFill: fills.get(op.id)! } : {}),
             tool:
@@ -3141,8 +3153,11 @@ const operationFeedsGet = defineQuery({
       .int()
       .describe('Library cutting preset files that do not load (skipped)'),
   }),
-  run(doc, args, ctx) {
+  run(stored, args, ctx) {
     const where = 'plan.operation.feeds.get'
+    const doc = isLeftOut(stored, args.planId, args.planOperationId, ctx.services)
+      ? stored
+      : machinedDoc(stored, args.planId, ctx.services)
     const loaded = loadPlan(doc, args.planId, where)
     if (loaded.isErr()) return loaded
     const plan = loaded.unwrap()
@@ -3547,12 +3562,14 @@ const warningList = defineQuery({
       )
       .describe('Sources each setup may use for a point (the inspector menu; not in plan_get)'),
   }),
-  run(doc, args, ctx) {
+  run(stored, args, ctx) {
     const where = 'plan.warning.list'
-    const dto = findPlanDTO(doc, args.planId, where)
+    const dto = findPlanDTO(stored, args.planId, where)
     if (dto.isErr()) return dto
+    // RE4: chamfers that are not cut have that finding only
+    const doc = machinedDoc(stored, args.planId, ctx.services)
     // PW8: the machining view (a roughing pass's operations), findings on their owners
-    const loaded = loadMachiningPlan(dto.unwrap(), doc.unitSystem, where)
+    const loaded = loadMachiningPlan(doc.plans[args.planId]!, stored.unitSystem, where)
     // DF198: the current toolpaths decide the placement findings of their setups
     const reach = loaded.isOk() ? planReach(doc, loaded.unwrap(), ctx.services) : undefined
     const findings: PlanWarning[] = loaded.isOk()
@@ -3601,7 +3618,13 @@ const warningList = defineQuery({
           findings.splice(i, 1)
       }
     }
-    const stale = planStale(dto.unwrap(), doc, ctx.services.library?.lookup, ctx.services.region2d)
+    findings.push(...leftOutFindings(stored, args.planId, ctx.services))
+    const stale = planStale(
+      dto.unwrap(),
+      stored,
+      ctx.services.library?.lookup,
+      ctx.services.region2d,
+    )
     for (const c of stale.libraryCopies)
       if (c.blocked !== null)
         findings.push({
@@ -3624,7 +3647,7 @@ const warningList = defineQuery({
         rule: 'partFits',
         params: fieldsParam(stale.rebuildBlockedFields),
       })
-    findings.push(...stockChangedFindings(dto.unwrap(), doc, ctx.services.region2d))
+    findings.push(...stockChangedFindings(dto.unwrap(), stored, ctx.services.region2d))
     const runs = loaded.isOk() ? planZReferences(loaded.unwrap(), ctx.services.region2d) : []
     const places = new Map(
       loaded.isOk()
@@ -3726,7 +3749,8 @@ const warningList = defineQuery({
           }),
         )
     }
-    if (loaded.isOk()) findings.push(...roughPassFindings(dto.unwrap(), loaded.unwrap().tools))
+    if (loaded.isOk())
+      findings.push(...roughPassFindings(doc.plans[args.planId]!, loaded.unwrap().tools))
     // DF984: a better machining order is offered, where the plan can still take it
     if (
       loaded.isOk() &&

@@ -108,7 +108,7 @@ import { shapeCentre } from './anchor'
 import { CLONES_ID, EDGE_BREAK_ID, instanceOf, ownerOf, stepOf } from './feature'
 import { userPlaneFrame } from './plane'
 import { contourRange, hingeDistance, slopeFloor, type SlopeFloor } from '../geometry/slope'
-import type { EdgeTop } from '../geometry/edge-top'
+import { EDGE_LEVEL_TOLERANCE, type EdgeTop } from '../geometry/edge-top'
 import { edgeHeight } from './edge-height'
 
 const vec2 = (p: Point) => [p[0].canonical, p[1].canonical] as const
@@ -757,13 +757,14 @@ function operationGeometry(
       const back = isBottomChamfer(op, edgeOp, ops)
         ? flipOf(stockFaceUnder(edgeOp!.on, ops), on.direction, ctx.stock)
         : undefined
+      // the edge's own axis, so both solids are placed by one transform (coaxial)
+      const center = back === undefined ? edge.center : flipPoint(back, edge.center)
       return Ok({
         kind: 'chamfer',
         id: op.id,
         ...direction,
-        onZ: on.faceZ.toNumber(),
-        // the edge's own axis, so both solids are placed by one transform (coaxial)
-        center: back === undefined ? edge.center : flipPoint(back, edge.center),
+        onZ: mouthHeight(op, on, ctx, center, edge.diameter),
+        center,
         edgeOf: op.edgeOf,
         edgeDiameter: edge.diameter,
         // the chamfer's diameter from its edge (D45: the width is stored)
@@ -1244,6 +1245,35 @@ function withEdgeHeight(
       ...(top === undefined ? {} : { top }),
     },
   }
+}
+
+/**
+ * RE4: the height of a round edge's mouth: a cut after the hole (a facing, a pocket round it) has
+ * lowered it below the face the chamfer stands on. Not level, or not known: that face.
+ */
+function mouthHeight(
+  op: Extract<Operation, { kind: 'chamfer' }>,
+  on: SurfaceEntry,
+  ctx: { readonly built: readonly OperationGeometry[]; readonly realHeight?: Set<string> },
+  center: Vec2,
+  diameter: number,
+): number {
+  const face = on.faceZ.toNumber()
+  if (on.plane !== undefined || op.levelFrom !== undefined) return face
+  const h = edgeHeight(
+    {
+      edgeOf: op.edgeOf,
+      edge: {
+        shape: { center, contour: { kind: 'circle', radius: diameter / 2 } },
+        side: 'inside',
+      },
+      direction: on.direction,
+    },
+    ctx.built,
+  )
+  if (h.kind !== 'level' || Math.abs(h.z - face) <= EDGE_LEVEL_TOLERANCE) return face
+  ctx.realHeight?.add(op.id)
+  return h.z
 }
 
 /** DF668: the least wall a blind edge keeps below its real height (mm). */

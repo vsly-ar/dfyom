@@ -268,7 +268,9 @@ Before this, a loop chamfer's bevel sat at its `on` face's Z (an edge break's fa
 - **No cut-away warning.** A chamfer measured from its real height is no reference of its `on` surface for `dfm.surfaceCutAway`.
 - **On (override).** An edge break's inspector row **On** (`levelFrom`, default **Edge height**) measures every bevel of its face's direction from one surface instead; the owned chamfers carry it as `levelFrom`, a reference like any other (its cut-away warning is real). An edge that does not lie on it is reported ([which edges](../architecture/geometry.md#which-edges-an-edge-break-takes)). Agents: `levelFrom` on `design.edgeBreak.add` / `.update` (`null` clears).
 - **Steps and walls.** A tool following a rim across a step cuts into the step, so it is refused. A stock outline ends at the step, and so does its bevel ([walls around a chamfer](hole-slots-and-round-corners.md#edges-that-change-height-grooves-and-open-ends-df709)).
-- **Known gaps.** Circular mouths (drillings, circle edges) and groove walls keep `on`'s Z. A step under an edge reads as a ramp in the 3D view (the mesh is moved per vertex). A not-level edge's blind floor stop, `chamferTooDeep` and the reach check are measured at its highest point.
+- **The design's bevel** follows the part's real edges since RE4 ([geometry.md](../architecture/geometry.md#bevels-on-the-real-edges)); these heights drive the toolpath. Where the two differ the plan [does not cut](#chamfers-a-plan-does-not-cut) the chamfer.
+- **Round mouths** (drillings, circle edges) take their real height when it is level all round (`mouthHeight`, RE4).
+- **Known gaps.** Groove walls keep `on`'s Z. A not-level edge's blind floor stop, `chamferTooDeep` and the reach check are measured at its highest point.
 - **Tests.** `design/edge-height.test.ts` (a level edge under a facing, an edge on a pocket floor and one started from the stock top inside it, a sloped facing's outline with its volume, a bottom edge under a bottom facing, a bottom edge picked after a top one, On, no `dfm.surfaceCutAway`, no height where no edge is left); `toolpath/edge-chamfer.test.ts` (`drapePasses`).
 
 ## A fillet on a slope (DF714)
@@ -303,6 +305,26 @@ Status: **built** (2026-12-22, hardening [DF1129](../plans/hardening-log.md#inta
 
 - **Not covered.** The flat end mill that roughs a wide bevel is not judged by itself: at 30° it goes 0.17 mm into the bevel. A round edge has no height along it, so it is not judged.
 - **Tests.** `plan/bevel-slope.test.ts` (accepted, warned and refused, each against the surface the toolpath leaves).
+
+## Chamfers a plan does not cut
+
+Status: **built** (2026-12-22, RE4 of [proposal-real-edges.md](../plans/proposal-real-edges.md#slices)). The evaluation of the plan's part says what became of each chamfer and fillet ([geometry.md](../architecture/geometry.md#bevels-on-the-real-edges)). One without a bevel, or whose toolpath cannot follow its edge yet, is left out of everything the plan machines, as if it were switched off. It has no toolpath, no tool check and no line in the program; the other operations are generated and exported as before. It stays in the list as **Not cut**, with one warning, `plan.edgeBreak`:
+
+| Rule                           | When                                                                                         | Title           |
+| ------------------------------ | -------------------------------------------------------------------------------------------- | --------------- |
+| `gone`, `level`, `at`, `sides` | The part has no such edge: cut away, none under On, the picked stretch or side is gone       | Edge gone       |
+| `steep`, `failed`              | Too steep for the V-bit's angle; the bevel cannot be made                                    | Edge gone       |
+| `height`                       | The edge lies at another height than the toolpath, e.g. a cut from a side face lowered it    | Not cut in Plan |
+| `slope`                        | The level bevel moved along the edge would be more than 0.02 mm off the design's (until RE8) | Not cut in Plan |
+| `step`                         | The edge steps and the toolpath cannot get past (until RE7)                                  | Not cut in Plan |
+| `more`                         | The toolpath would also bevel over 2 × the width of an edge that was left out                | Not cut in Plan |
+| `partly` (the chamfer is cut)  | Stretches lie lower than the toolpath and stay sharp; the finding gives their length         | Not cut in Plan |
+
+- **On slopes** a 0.5 mm bevel is cut up to about 15° along the climb and 2° across it, a wider one less. Fillets are not concerned.
+- **In code** (`plan/left-out.ts`): what machines or measures a plan reads `machinedDoc`; jobs use `awaitMachinedDoc`, which waits for the evaluation and fails when the part itself cannot be evaluated. Commands edit the document as it is. A plan without chamfers is not touched and waits for nothing.
+- **Already cut** chamfers stay: their cut is in the stock.
+- **A setup with nothing else** has no program; the export says why.
+- **Tests:** `plan/left-out.test.ts`, one end-to-end case per rule: the exported program is the one of the plan with the chamfer switched off.
 
 ## Edges on other faces (DF669)
 

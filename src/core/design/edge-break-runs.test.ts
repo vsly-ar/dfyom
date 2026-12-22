@@ -210,13 +210,13 @@ describe('an edge break finds its edge after an edit', () => {
 
 describe('one bad chamfer stops nothing', () => {
   it('a bevel that cannot be made is left out with a finding', async () => {
-    // an outline over a step without On: the bevel fails where the step's wall is
+    // an outline over a step, 2 mm beside the step's wall: a bevel of 3 mm has no room there
     const input = await part(
       ['facing', { depth: '0.4' }],
-      pocket(6, rect(15, 30, 30, 80), { on: 'facing1.floor' }),
+      pocket(6, rect(6, 30, 12, 80), { on: 'facing1.floor' }),
       ['profile', { side: 'outside', slotWidth: '6.3', shape: rect(50, 30, 80, 40) }],
       pocket(3, rect(60, 30, 20, 20), { on: 'facing1.floor' }),
-      chamfer('profile1'),
+      chamfer('profile1', {}, '3'),
       chamfer('pocket2'),
     )
     const e = evaluate(input)
@@ -245,9 +245,9 @@ describe('the part at a step', () => {
     expect(at(good, 'pocket1', 'edgeBreak1_edge1', 'pocket2')).toContain('edgeBreak1_edge1.bevel')
     const bad = await part(
       ['facing', { depth: '0.4' }],
-      pocket(6, rect(15, 30, 30, 80), { on: 'facing1.floor' }),
+      pocket(6, rect(6, 30, 12, 80), { on: 'facing1.floor' }),
       ['profile', { side: 'outside', slotWidth: '6.3', shape: rect(50, 30, 80, 40) }],
-      chamfer('profile1'),
+      chamfer('profile1', {}, '3'),
     )
     const all = at(bad, ...bad.operations.map((o) => o.id))
     expect(all).toContain('pocket1.floor')

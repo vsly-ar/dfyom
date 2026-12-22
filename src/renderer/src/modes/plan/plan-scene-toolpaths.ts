@@ -14,7 +14,7 @@ import { cutIds } from '../../../../core/plan/cut'
 import { programToolpaths } from '../../../../core/toolpath/links'
 import type { Toolpath } from '../../../../core/toolpath/model'
 import { simOwner } from '../../../../core/plan/sim/job'
-import { laserWorkOf } from './model'
+import { laserWorkOf, notCut } from './model'
 import type { PlanData } from './plan-store'
 
 export interface SceneToolpaths {
@@ -36,7 +36,9 @@ export function sceneToolpaths(
   // per-setup preview (task F6): only the window's setup, placed on the part by its WCS
   // LZ6: what the laser draws instead of a cut is shown by its lines on the stock (laser-scene.ts):
   // the spindle axis runs beside them
-  const operations = setup.operations.filter((o) => laserWorkOf(plan, o)?.instead !== true)
+  const operations = setup.operations.filter(
+    (o) => laserWorkOf(plan, o)?.instead !== true && !notCut(data.toolpaths[o.id]),
+  )
   const drawn = operations.flatMap((o) => {
     const entry = data.toolpaths[o.id]
     return entry?.toolpath ? [entry] : []

@@ -133,7 +133,7 @@ Tests: `part-edges.test.ts` (lengths and heights against hand values; every mesh
 
 #### Edges before an edge break
 
-An edge break sits on the part as it was before it, so `evaluatePart` stops there and reads that part's edges (RE2, [proposal](../plans/proposal-real-edges.md#finding-the-edges)). `PartEvaluation.edges` has one entry per group of edge breaks: its operations and their `runs`. The findings below read them; the bevels still come from the operations' loops (RE4 changes that).
+An edge break sits on the part as it was before it, so `evaluatePart` stops there and reads that part's edges (RE2, [proposal](../plans/proposal-real-edges.md#finding-the-edges)). `PartEvaluation.edges` has one entry per group of edge breaks: its operations and their `runs`. The bevels are made on them and the findings read them (both below).
 
 - **Groups.** `toGeometryInput` writes `edgeBreaks`: edge breaks and free chamfers in a row are one group, and so are all copies of one Clones feature. Countersinks of holes are none. A part without edge breaks has no `edgeBreaks` and evaluates exactly as before.
 - **Stages.** Before a group, everything but edge breaks is cut that comes before the group's last operation, in design order. So a cut later in the design does not change the edges a group sees, and the order inside a group does not matter. An earlier group's bevels are cut by then; a bevel is no edge.
@@ -141,7 +141,7 @@ An edge break sits on the part as it was before it, so `evaluatePart` stops ther
 - **Same solid.** Removal does not depend on order: volume and surfaces stay, though a flat face may be triangulated differently.
 - **Kept.** The runs are kept in the operation cache by the inputs of what is cut before them, so an edit of the bevel does not read them again.
 - **A part that cannot be read** (its mesh has triangles on no surface) gives `runs: null`; the evaluation goes on, because a later operation may cut the bad place away.
-- **Not at a step:** `evaluateStep` reads no edges.
+- **Not at a step:** `evaluateStep` reads no edges; it takes the bevels from the whole part's `breaks`.
 - **Budget:** at most 1.5 times the evaluation without the stop, for one group. Measured 2026-12-22 (`evaluate.perf.ts`, both kinds of run in turn, medians) on a Threadripper 1950X shared with other test runs (load about 50 on 32 threads); the ratio holds, the times are three to four times those of the quiet reference machine:
 
 | Part, one bevelled rim, its group last | All new             | Bevel edited, caches warm | A pocket before it edited, caches warm |
@@ -160,9 +160,23 @@ Four groups on the 30 pockets and 120 drills, each bevel right after its pocket:
 
 ##### A bevel that cannot be made
 
-A chamfer or fillet whose solid fails, or that leaves triangles on no surface, is left out and the part composed again without it, with `dfm.edgeBreakStale` (`failed`). One bad chamfer never fails the evaluation, nor the part at a step. The plan still cuts the chamfer from its loops, so a tool that does not fit it there stays an error of that plan operation and holds generation back until it is switched off (RE6). Every other failure still fails the evaluation.
+A chamfer or fillet whose solid from its loops fails, or that leaves triangles on no surface, is made from its runs. When that fails as well, it is left out and the part composed again without it, with `dfm.edgeBreakStale` (`failed`). One bad chamfer never fails the evaluation, nor the part at a step, and a plan leaves it out too. Every other failure still fails the evaluation.
 
-Tests: `design/edges-before-break.test.ts`, `design/edge-break-runs.test.ts`, `evaluate.perf.ts`.
+##### Bevels on the real edges
+
+`edgeBreakResult` (`edge-break-bevels.ts`, RE4) compares each edge break with its runs and says what the part gets (`PartEvaluation.breaks`):
+
+- **`loops`:** the solid of the operation's loops, when it is the same bevel: every run lies at its height (0.002 mm, on a slope plus what the sampling of its height is off) and none climbs. Its cache and its toolpath stay.
+- **`runs`:** `runBevelSolids` (`run-bevels.ts`) makes the solid from the runs: one piece per run at the run's own height, cut off at the wall it ends on, with a cone where the material goes round a corner. A V-bit's bevel falls from the face, at the width, to the wall with the gradient g = √(cot² β − tan² θ), θ the climb of the edge, so it has no step on a face that slopes across. Places steeper than g = ½ cot β stay sharp (`steep`). A fillet keeps its level round, which its tool is lifted for ([DF714](../modes/edge-chamfers.md#a-fillet-on-a-slope-df714)).
+- **`none`:** left out, with `dfm.edgeBreakStale`: the reasons above or `steep`, all of it too steep.
+
+It also says what the toolpath, which still follows the operations' heights until RE6 to RE8, can do with a bevel. `uncut` (`height`, `slope`, `step`, `more`) is a bevel the design shows and a plan does not cut; `missed` is the length the toolpath passes over in the air. Both raise `dfm.edgeBreakNotCut`. What a plan does then: [edge-chamfers.md](../modes/edge-chamfers.md#chamfers-a-plan-does-not-cut).
+
+At a step, `stepInput` passes the whole part's `breaks` on, so a bevel is where the finished part has it. There it goes up through the stock, because the cuts over it may not be made yet.
+
+A chamfer on a user plane, and one whose edges could not be read, keep the solid of their loops.
+
+Tests: `design/edges-before-break.test.ts`, `design/edge-break-runs.test.ts`, `design/edge-break-bevels.test.ts`, `evaluate.perf.ts`.
 
 ### Evaluation rules
 

@@ -39,6 +39,8 @@ export const PLAN_WARNING_CODES = [
   'plan.skinByHand',
   'plan.skinGone',
   'plan.tabsGone',
+  // RE4: docs/modes/edge-chamfers.md#chamfers-a-plan-does-not-cut
+  'plan.edgeBreak',
   // DF998: docs/plans/proposal-stock-and-part.md#a-facing-and-the-hold-of-the-other-face-df998
   'plan.facingClosed',
   // DF988: docs/modes/plan-v0.1.md#a-face-that-stays-df988

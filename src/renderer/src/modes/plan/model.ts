@@ -935,17 +935,27 @@ export function setupOverreach(
   const list: Overreach[] = []
   for (const op of setup.operations) {
     const e = toolpaths[op.id]
+    if (notCut(e)) continue
     if (e === undefined || toolpathState(e, undefined) !== 'ready' || !e.overreach) return undefined
     list.push(e.overreach)
   }
   return maxOverreach(list)
 }
 
+/**
+ * RE4: the operation is not cut at all: its chamfers' edges are gone, or a toolpath cannot follow
+ * them yet (`plan.toolpath.get`: none, and that is up to date).
+ * Doc: docs/modes/edge-chamfers.md#chamfers-a-plan-does-not-cut
+ */
+export const notCut = (entry: ToolpathEntry | undefined): boolean =>
+  entry !== undefined && entry.toolpath === null && !entry.stale
+
 export function toolpathState(
   entry: ToolpathEntry | undefined,
   failure: AppErrorData | undefined,
 ): ToolpathState {
   if (failure !== undefined) return 'failed'
+  if (notCut(entry)) return 'notCut'
   if (entry === undefined || entry.toolpath === null) return 'none'
   return entry.stale || entry.pendingApply === true ? 'stale' : 'ready'
 }

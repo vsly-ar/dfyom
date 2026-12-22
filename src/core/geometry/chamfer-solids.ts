@@ -776,7 +776,7 @@ const TAB_MASK_SIDES = 48
  * Its radius is the toolpath's gap for a pointed bit less half the width: the bevel ends square
  * half-way along the taper the cone leaves where the tool lifts (edge-chamfers.md E4b).
  */
-function tabMasks(
+export function tabMasks(
   op: LoopChamferGeometry,
   levels: readonly LoftLevel[],
   label: number,

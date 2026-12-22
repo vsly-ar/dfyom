@@ -1,5 +1,6 @@
 // User-facing strings of plan mode (task 3.7). Labels follow docs/modes/plan-v0.1.md; terms from
 // docs/glossary.md. Doc: docs/conventions/ui.md#internationalization, #plan-mode-task-37
+import { edgeBreakUncut } from './dfm'
 import type { OperationKind } from '../../../core/design/part.dto'
 import type { Provenance } from '../../../core/library/cutting-preset.dto'
 import type { AdaptReason } from '../../../core/feeds-speeds/preset'
@@ -18,7 +19,7 @@ import { PLAN_ARTICLES, planMore, planTip } from './plan-help'
 import { blankText, lengthText } from './shape'
 
 export type FeedSource = 'override' | 'preset' | 'calculator' | 'strategy'
-export type ToolpathState = 'ready' | 'stale' | 'none' | 'failed'
+export type ToolpathState = 'ready' | 'stale' | 'none' | 'failed' | 'notCut'
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? `1 ${one}` : `${n} ${many}`)
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
@@ -1126,6 +1127,7 @@ export const planMessages = {
       stale: 'Toolpath outdated',
       none: 'No toolpath yet',
       failed: 'Toolpath failed',
+      notCut: 'Not cut',
     } satisfies Record<ToolpathState, string>,
     summary: (ready: number, total: number) =>
       ready === total ? 'All toolpaths up to date' : `${ready} of ${total} toolpaths up to date`,
@@ -2686,6 +2688,11 @@ export function findingText(
       if (typeof stepover !== 'number') return sentence(message)
       return `Its last level is cut both ways, rows up to ${lengthText(stepover, units)} apart: in metal the face may come out rough.`
     }
+    // RE4: a chamfer the plan does not cut, or not all of it
+    case 'plan.edgeBreak':
+      return edgeBreakUncut(w.rule ?? '', p, (v) =>
+        typeof v === 'number' ? lengthText(v, units) : '?',
+      )
     case 'plan.skinGone': {
       const [left, skin] = [p['left'], p['thickness']]
       if (typeof left !== 'number' || typeof skin !== 'number') return sentence(message)
@@ -3005,6 +3012,16 @@ export const FINDING_TITLES: Readonly<
   },
   'plan.cutoutBeforeSetup': { default: 'Cut out before the next setup' },
   'plan.skinLoose': { default: 'Parts come loose' },
+  'plan.edgeBreak': {
+    default: 'Edge gone',
+    rules: {
+      height: 'Not cut in Plan',
+      slope: 'Not cut in Plan',
+      step: 'Not cut in Plan',
+      more: 'Not cut in Plan',
+      partly: 'Not cut in Plan',
+    },
+  },
   'plan.skinGone': { default: 'Onion skin cut away' },
   'plan.tabsGone': { default: 'Tabs cut away' },
   'plan.skinByHand': { default: 'Skin left to free by hand' },

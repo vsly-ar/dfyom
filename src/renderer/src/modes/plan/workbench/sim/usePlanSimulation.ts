@@ -59,8 +59,18 @@ export function usePlanSimulation(
           stale: e.stale || e.pendingApply === true || pending,
         })
       })
+      // RE4: the simulation is the program: without the chamfers that are not cut
+      const isCut = (o: { readonly id: string }) => {
+        const e = entries.get(o.id)
+        return e === undefined || e.toolpath !== null || e.stale
+      }
       const input = planSimInput(
-        machining,
+        {
+          ...machining,
+          setups: machining.setups.map((s) =>
+            s.operations.every(isCut) ? s : { ...s, operations: s.operations.filter(isCut) },
+          ),
+        },
         plan,
         JSON.parse(scopeKey) as PlanSimScope,
         (id) => entries.get(id),

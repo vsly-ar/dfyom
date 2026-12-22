@@ -10,6 +10,7 @@ import type { Direction } from './face'
 import type { Path, Region } from './2d/model'
 import type { ChamferWall } from './wall-chamfer'
 import type { EdgeTop } from './edge-top'
+import type { EdgeBreakResult } from './edge-break-bevels'
 import type { ChamferRecess } from './chamfer-recess'
 import type { ReliefGeometry } from './relief'
 
@@ -884,6 +885,11 @@ export interface PartGeometryInput {
    * none. Like `cloneGroups` it changes only the work, never the solid.
    */
   readonly edgeBreaks?: readonly (readonly EdgeBreakEdge[])[]
+  /**
+   * The part at a step only: where the whole part has its edge breaks that are not made from their
+   * loops (`PartEvaluation.breaks`); absent = all from their loops.
+   */
+  readonly bevels?: readonly EdgeBreakResult[]
 }
 
 /**
@@ -963,6 +969,7 @@ export const DFM_WARNING_CODES = [
   'dfm.edgeBreakStale',
   // RE3: a later operation takes its edge: docs/plans/proposal-real-edges.md#storing-an-edge
   'dfm.edgeBreakCutAway',
+  'dfm.edgeBreakNotCut',
   // DF185: a layer joint's inner glue flat (layer-joints.md § DFM)
   'dfm.jointWallThin',
   // E4b: docs/modes/edge-chamfers.md#implementation-e4b

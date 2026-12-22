@@ -25,6 +25,7 @@ import {
   type Vec2,
   type Vec3,
 } from './model'
+import type { EdgeBreakResult, UncutReason } from './edge-break-bevels'
 import type { PlacedMesh } from './operations'
 import { loopChamferEdgeLoops, nearChosenLoop } from './outline'
 import type { PartEdge } from './part-edges'
@@ -40,7 +41,7 @@ const INSIDE = 0.02
 const PLACES = 9
 
 /** Why a chamfer has no run: no such edge, none on the On surface, the picked one is gone. */
-type StaleReason = 'gone' | 'level' | 'at'
+export type StaleReason = 'gone' | 'level' | 'at'
 
 type Chosen =
   | { readonly runs: readonly PartEdge[]; readonly why?: undefined }
@@ -58,7 +59,7 @@ function middle(e: PartEdge): Vec2 {
 }
 
 /** The runs along the walls the chamfer names, whatever their height. */
-function onWalls(op: ChamferGeometry, runs: readonly PartEdge[]): PartEdge[] {
+export function onWalls(op: ChamferGeometry, runs: readonly PartEdge[]): PartEdge[] {
   const direction = op.direction ?? '+z'
   const stock = isLoopChamfer(op) ? op.edge.stock : undefined
   const owner = stock === undefined ? op.edgeOf : 'stock'
@@ -276,6 +277,8 @@ export interface EdgeBreakFindings {
   readonly input: PartGeometryInput
   /** The edges before each group, index by index with `input.edgeBreaks`. */
   readonly before: readonly { readonly runs: readonly PartEdge[] | null }[]
+  /** What became of each chamfer, in design order. */
+  readonly results: readonly EdgeBreakResult[]
   /** The operations cut, in design order. */
   readonly operations: readonly ComposedOperation[]
   /** The edges of the finished part; asked for only when a later cut took part of an edge. */
@@ -290,18 +293,24 @@ export function edgeBreakFindings(f: EdgeBreakFindings): DfmWarning[] {
     input.operations.flatMap((o) => (o.kind === 'chamfer' ? [[o.id, o] as const] : [])),
   )
   const order = new Map(operations.map((o, i) => [o.op.id, i]))
+  const results = new Map(f.results.map((r) => [r.operation, r]))
   const groups = input.edgeBreaks ?? []
   const breaks = new Set(groups.flatMap((g) => g.map((e) => e.operation)))
   let after: readonly PartEdge[] | undefined
   groups.forEach((group, i) => {
     const runs = f.before[i]?.runs
-    if (runs === undefined || runs === null) return
     const last = Math.max(...group.map((e) => order.get(e.operation) ?? -1))
     const later = operations.slice(last + 1).filter((o) => !breaks.has(o.op.id))
     for (const edge of group) {
       const op = chamfers.get(edge.operation)
-      // edges are read in the six directions; a dropped chamfer has its own finding
-      if (op === undefined || op.plane !== undefined || !order.has(op.id)) continue
+      const result = results.get(edge.operation)
+      if (op === undefined || result === undefined) continue
+      if (result.none === 'failed') {
+        out.push(stale(op, 'failed', edge))
+        continue
+      }
+      // edges are read in the six directions
+      if (op.plane !== undefined || runs === undefined || runs === null) continue
       // loops, sides or an outline that are gone: the design's own `dfm.edgeBreakStale`
       if (isLoopChamfer(op)) {
         const named =
@@ -310,10 +319,13 @@ export function edgeBreakFindings(f: EdgeBreakFindings): DfmWarning[] {
             : stockEdgeLeft(op).length > 0
         if (!named) continue
       }
+      if (result.none !== undefined) out.push(stale(op, result.none, edge))
       const chosen = chosenRuns(op, edge, runs, input)
-      if (chosen.why !== undefined) {
-        out.push(stale(op, chosen.why, edge))
-        continue
+      if (result.bevel === 'none' || chosen.why !== undefined) continue
+      if (result.uncut !== undefined) out.push(notCut(op, result.uncut))
+      else if (result.missed !== undefined) {
+        const of = chosen.runs.reduce((n, r) => n + r.length, 0)
+        out.push(notCut(op, 'partly', { sharp: tenth(result.missed), of: tenth(of) }))
       }
       const cut = chosen.runs.flatMap((r) =>
         places(r, input).map((p) => later.find((o) => takes(o, p))?.op.id),
@@ -333,15 +345,19 @@ export function edgeBreakFindings(f: EdgeBreakFindings): DfmWarning[] {
   return out
 }
 
-const STALE: Readonly<Record<StaleReason, string>> = {
+const tenth = (x: number): number => Math.round(x * 10) / 10
+
+const STALE: Readonly<Record<NonNullable<EdgeBreakResult['none']>, string>> = {
   gone: 'the part has no such edge before it',
   level: 'no edge of it lies on the surface under On',
   at: 'the picked stretch of its edge is gone',
+  steep: 'its edge is too steep for a V-bit of this angle',
+  failed: 'its bevel cannot be made on this edge',
 }
 
 function stale(
   op: ChamferGeometry,
-  reason: StaleReason,
+  reason: NonNullable<EdgeBreakResult['none']>,
   { level }: Pick<EdgeBreakEdge, 'level'>,
 ): DfmWarning {
   return {
@@ -371,12 +387,28 @@ function cutAway(op: ChamferGeometry, by: string, lowered: boolean): DfmWarning 
   }
 }
 
-/** A chamfer whose bevel could not be made; the rest of the part is evaluated without it. */
-export const notBuilt = (op: { readonly id: string; readonly edgeOf: string }): DfmWarning => ({
-  code: 'dfm.edgeBreakStale',
-  severity: 'warning',
-  message: `${op.id}: its bevel cannot be made on this edge, so nothing is cut`,
-  operation: op.id,
-  parameter: 'edgeOf',
-  params: { edgeOf: op.edgeOf, reason: 'failed' },
-})
+const NOT_CUT: Readonly<Record<UncutReason, string>> = {
+  height: 'its edge lies at another height than its toolpath',
+  slope: 'its toolpath cannot follow the slope of its edge yet',
+  step: 'its toolpath cannot get past a step in its edge yet',
+  more: 'its toolpath would also cut the part of the edge that is left out',
+}
+
+/** The design shows the bevel; the plan leaves it out, or a part of it (`partly`) stays sharp. */
+function notCut(
+  op: ChamferGeometry,
+  reason: UncutReason | 'partly',
+  lengths: { readonly sharp?: number; readonly of?: number } = {},
+): DfmWarning {
+  return {
+    code: 'dfm.edgeBreakNotCut',
+    severity: 'warning',
+    message:
+      reason === 'partly'
+        ? `${op.id}: ${lengths.sharp} of ${lengths.of} mm of its edge lie lower than its toolpath and stay sharp in a plan`
+        : `${op.id}: ${NOT_CUT[reason]}, so a plan does not cut it`,
+    operation: op.id,
+    parameter: 'edgeOf',
+    params: { edgeOf: op.edgeOf, reason, ...lengths },
+  }
+}

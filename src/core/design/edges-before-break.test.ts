@@ -139,7 +139,8 @@ describe('the edges before an edge break', () => {
   })
 
   it('C10: a pocket from a side face lowers the rim beside it', async () => {
-    const e = stopped(
+    // since RE4 the bevel goes down with it
+    const e = evaluate(
       await part(
         pocket(5, rect(50, 30, 40, 20)),
         pocket(25, rect(47, 18.5, 34, 3), { on: 'stock.side[0]' }),
