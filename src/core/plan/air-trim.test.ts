@@ -510,7 +510,8 @@ describe('air-cut trimming (SM-13)', () => {
     // code review 2026-12-09: a screw head on the narrow pocket's floor in Top 2; the wide
     // pocket's rings go round it (keep-out), and a straight link over the opening must not cut
     // through it (the workholding check would refuse it, the machine would hit it)
-    const screw = { kind: 'screw', center: ['50', '30'], top: '0' }
+    // (off the opening's middle: DF1179's larger margin leaves no air on both sides of it there)
+    const screw = { kind: 'screw', center: ['40', '30'], top: '0' }
     const r = await both(() => twoPockets(true, [screw]))
     const k = r.on.inputs.findIndex((i) => i.keepOut !== undefined)
     expect(k).toBe(1)

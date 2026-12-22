@@ -268,6 +268,13 @@ A facing's rows after the first cut no wider than the stepover, as adaptive clea
 
 Tests: `narrow-rows.test.ts`.
 
+## Slots and small helices: nothing to gain within the rating
+
+Looked at 2026-12-22 for OP5, no code:
+
+- **A helical bore with a small tool** (Ø1.55 mm in aluminium). The centre's feed is already the full planned chip at the wall ([F13](../architecture/feeds-speeds.md#small-tool-bores-hardening-df166)), and the pitch (about 0.15 mm per turn) is above the depth the same tool is rated for in a slot (about 0.1 mm). Faster or steeper is over the rating.
+- **A profile in a full-width slot.** Its 28 equal levels of 0.364 mm use the rated slot depth of 0.373 mm, with no thin extra level. Time comes only from air ([DF1179](../architecture/stock-model.md#profiles-and-cuts-of-another-setup-df1179)), a higher proven rating, or a wider slot cut from the side, which is parked under [TQ1](proposal-trochoidal-slots.md#questions-for-the-user).
+
 ## Patents
 
 No legal conclusions here; the owner decides, as in [TQ1](proposal-trochoidal-slots.md#questions-for-the-user).

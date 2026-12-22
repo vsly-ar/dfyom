@@ -28,7 +28,7 @@ import { airTrimFlag } from '../plan/flags'
 import { operationEnvelope } from '../plan/holder-stock'
 import type { StockSize } from '../geometry/face'
 import {
-  AIR_MARGIN_XY,
+  AIR_MARGIN_OTHER,
   removalTouches,
   trimmablePass,
   trimRegion,
@@ -343,7 +343,7 @@ const freesPieces = (op: Operation): boolean =>
 
 /**
  * SM-13: `toolpath` with the air the truth before `input` proves re-linked (`toolpath.trim`, after
- * the earlier operations' toolpaths are ensured): a facing or pocket with an offset clearing pass
+ * the earlier operations' toolpaths are ensured): a facing, pocket or profile with an offset clearing pass
  * and something before it. Anything unknown (an earlier operation fails, the sweep fails): the
  * toolpath as generated; an abort aborts.
  * Doc: docs/architecture/stock-model.md#air-cut-trimming-sm-13
@@ -358,7 +358,11 @@ async function airTrimmed(
   region2d: Region2dPort | undefined,
   upstream: PlanUpstream,
 ): AsyncAppResult<Toolpath> {
-  if (!airTrimFlag.on || (input.kind !== 'facing' && input.kind !== 'pocket')) return Ok(toolpath)
+  if (
+    !airTrimFlag.on ||
+    (input.kind !== 'facing' && input.kind !== 'pocket' && input.kind !== 'profile')
+  )
+    return Ok(toolpath)
   // the user's way out (as DF165's): a feed rate entered or locked runs as entered, untrimmed
   const feed = input.feeds.fields.feedRate.mapOr<string | undefined>(undefined, (f) => f.source)
   if ((feed !== 'calculator' && feed !== 'preset') || input.feeds.locked.includes('feedRate'))
@@ -379,7 +383,7 @@ async function airTrimmed(
     thickness: input.stock.thickness.canonical,
   }
   const frame = wcsOf(input, stock)
-  const region = trimRegion(toolpath, tool.diameter / 2 + AIR_MARGIN_XY + 1)
+  const region = trimRegion(toolpath, tool.diameter / 2 + AIR_MARGIN_OTHER.xy + 1)
   if (region === undefined) return Ok(toolpath)
   const reaches = reachTest(input, region)
   // the early-out (before any truth is built): only the earlier operations whose cuts reach the
@@ -397,17 +401,28 @@ async function airTrimmed(
   const first = (request.kind === 'group' ? request.parts[0] : request)?.inputs[0]
   const machine = input.machine.isSome() ? input.machine.unwrap() : undefined
   const envelope = operationEnvelope(input)
+  // DF1179: another setup's cuts, or an earlier run's, are air only at a larger margin
+  const here = earlier.filter((e) => e.input.setup.id === input.setup.id)
+  const others = stamps.length > 0 || here.length < earlier.length
+  // DF1179: a through profile's part may be loose once it is cut through
+  const loose = input.kind === 'profile' && input.operations.some(freesPieces)
   const got = await workers.run(
     toolpathTrimTask,
     {
       toolpath,
       simulate: { stock, cell: seedCell(stock), setups: setupsOf(earlier) },
+      ...(others && here.length > 0
+        ? { own: { stock, cell: seedCell(stock), setups: setupsOf(here) } }
+        : {}),
       stamps,
       frame,
+      loose,
       // a stamped (cut) operation is not known: pinned (any earlier through cut: its piece)
       pinned: stamps.length > 0 || inputs.some((e) => e.operations.some(freesPieces)),
       options: {
         tool,
+        ...(others ? { margin: AIR_MARGIN_OTHER } : {}),
+        ...(input.kind === 'profile' ? { keepDescents: true } : {}),
         ...(machine === undefined
           ? {}
           : {
@@ -918,7 +933,8 @@ export async function readsBefore(
   const request = toGeneratorInputs(input, region2d)
   if (request.isErr()) return request
   const fromTruth = toolpath.trimmed !== undefined || seeds(input, request.unwrap())
-  const reach = toolpathTool(input.tool, input.toolSnapshotId).diameter / 2 + AIR_MARGIN_XY + 1
+  const reach =
+    toolpathTool(input.tool, input.toolSnapshotId).diameter / 2 + AIR_MARGIN_OTHER.xy + 1
   const region = trimRegion(toolpath, reach, true)
   // nothing cut: the earlier operations may have left it nothing (a tile's: it has no part there)
   if (region === undefined)

@@ -307,7 +307,7 @@ export interface PlanOperationInput {
   /**
    * SM-13 (hardening DF419): the generator's own key, the chained hash without what only the
    * air-cut trim reads (`truthKey`). Equal to `inputHash` for an operation the trim never
-   * touches; a facing's or pocket's `inputHash` adds the truth key, so a trim is never served
+   * touches; a facing's, pocket's or profile's `inputHash` adds the truth key, so a trim is never served
    * from the cache after the truth it was proven on changed, while its generation stays cached.
    */
   readonly generationHash: string
@@ -325,7 +325,8 @@ export function truthKey(part: PartDTO): string {
 }
 
 /** The operation kinds the air-cut trim may change (SM-13): their hash adds the truth key. */
-const trimmedKind = (kind: OperationKind): boolean => kind === 'facing' || kind === 'pocket'
+const trimmedKind = (kind: OperationKind): boolean =>
+  kind === 'facing' || kind === 'pocket' || kind === 'profile'
 
 /**
  * AC7b: an adaptive through `outside` roughing profile, whose slot widens into the offcut (its
@@ -579,7 +580,7 @@ export function planOperationInputs(
     const r = reliefsOf(o)
     return r === undefined ? [] : [[o.id, r.toolRadius ?? null]]
   })
-  // SM-13 (DF419): a facing's or pocket's served key adds what its trim reads from the truth
+  // SM-13 (DF419): a facing's, pocket's or profile's served key adds what its trim reads from the truth
   const truth = truthKey(plan.dto.design.part)
   let chain = ''
   let previous: string | undefined

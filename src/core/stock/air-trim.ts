@@ -1,6 +1,6 @@
 /**
- * Air-cut trimming (stock model SM-13, the optimiser's first step): the fed moves of a facing's or
- * pocket's offset clearing that the truth before the operation proves are air become links. A
+ * Air-cut trimming (stock model SM-13, the optimiser's first step): the fed moves of a facing's,
+ * pocket's or profile's offset clearing that the truth before the operation proves are air become links. A
  * stretch is air when the highest material (the `upper` field in the toolpath's frame, at or above
  * the truth) over the capsule of radius R + `AIR_MARGIN_XY` + a cell round its path lies at least
  * `AIR_MARGIN_Z` below its lower end; off the stock's footprint is never air. A span of air
@@ -35,10 +35,22 @@ import {
 import type { HeightField, SetupFrame, StockBox } from './query'
 import { segmentDistance, type Footprint } from '../plan/workholding/obstacles'
 
+/** The least distances (mm) to material: beside the tool's radius and below the tip. */
+export interface AirMargin {
+  readonly xy: number
+  readonly z: number
+}
 /** Material at least this far (mm) beside the tool's radius: the travel margin. */
 export const AIR_MARGIN_XY = 1
 /** Material at least this far (mm) below the tip: the rework margin (a Z zero set differently). */
 export const AIR_MARGIN_Z = REWORK_MARGIN
+/** DF1179: the margins to what this setup's own cuts leave. */
+export const AIR_MARGIN: AirMargin = { xy: AIR_MARGIN_XY, z: AIR_MARGIN_Z }
+/**
+ * DF1179: to what cuts of another setup or an earlier run leave: those lie only as exactly as the
+ * part was put back. Reasons: docs/architecture/stock-model.md#profiles-and-cuts-of-another-setup-df1179
+ */
+export const AIR_MARGIN_OTHER: AirMargin = { xy: 2.5, z: 1 }
 /** A move is read in steps of at most this (mm); it is split only at their ends. */
 export const TRIM_STEP = 1
 /** A span shorter than max(this, R) (mm) is cut as before (DF165's least piece). */
@@ -52,6 +64,15 @@ const TRIMMABLE: ReadonlySet<string> = new Set(['cut', 'link', 'ramp', 'plunge']
 export interface AirTrimOptions {
   /** The truth before the operation as the `upper` field in the toolpath's frame (its WCS). */
   readonly field: HeightField
+  /** DF1179: the margins to `field`'s material; absent: `AIR_MARGIN` (all cut in this setup). */
+  readonly margin?: AirMargin
+  /** DF1179: the same with this setup's cuts alone, read at `AIR_MARGIN`; either proves air. */
+  readonly ownField?: HeightField
+  /**
+   * DF1179: for an operation that cuts its part free, the truth seen from below (the `upper` field
+   * in `undersideFrame`): a pass keeps its moves from where it may be through its whole path.
+   */
+  readonly underside?: HeightField
   /** The stock box the field's frame reads (off it is never air). */
   readonly stock: StockBox
   readonly tool: Pick<ToolpathTool, 'diameter' | 'type'>
@@ -66,6 +87,11 @@ export interface AirTrimOptions {
    * whose top + margin lies above it (the generator went round it).
    */
   readonly workholding?: TrimWorkholding
+  /**
+   * DF1179: straight descents keep their plunge rate (a profile's): a Z zero set too low or a loose
+   * part under them is what no model knows (docs/modes/cleared-moves.md, DF699).
+   */
+  readonly keepDescents?: boolean
   /** The stats' machine (as the generator's). */
   readonly maxFeedRate?: Vec3
   readonly planner?: PlannerSettings
@@ -167,13 +193,16 @@ function rayHitsBox(f: SetupFrame, u: number, v: number, s: StockBox): boolean {
 class AirTest {
   private readonly lo: Vec2
   private readonly hi: Vec2
+  private readonly radius: number
   constructor(
     private readonly s: ClearanceSurface,
     private readonly raw: ClearanceSurface,
-    private readonly radius: number,
+    toolRadius: number,
+    private readonly margin: AirMargin,
     private readonly holding: TrimWorkholding | undefined,
     private readonly envelope: readonly ClearanceSegment[] = [],
   ) {
+    this.radius = toolRadius + margin.xy + s.cell
     this.lo = [s.ou, s.ov]
     this.hi = [s.ou + s.nu * s.cell, s.ov + s.nv * s.cell]
   }
@@ -199,7 +228,7 @@ class AirTest {
   air(a: Vec3, b: Vec3, sag = 0): boolean {
     const z = Math.min(a[2], b[2])
     return (
-      this.clear(this.s, a, b, this.radius + sag, z - AIR_MARGIN_Z, true) &&
+      this.clear(this.s, a, b, this.radius + sag, z - this.margin.z, true) &&
       this.holdingClear(a, b, sag)
     )
   }
@@ -226,13 +255,55 @@ class AirTest {
   envelopeClear(a: Vec3, b: Vec3, parts: readonly ClearanceSegment[]): boolean {
     const z = Math.min(a[2], b[2])
     return parts.every((p) =>
-      this.clear(this.raw, a, b, p.radius + HOLDER_STOCK_MARGIN, z + p.zFrom - AIR_MARGIN_Z, false),
+      this.clear(
+        this.raw,
+        a,
+        b,
+        p.radius + Math.max(HOLDER_STOCK_MARGIN, this.margin.xy),
+        z + p.zFrom - this.margin.z,
+        false,
+      ),
     )
   }
 }
 
+/** The frame `f` seen from below: x kept, y and z reversed. */
+export const undersideFrame = (f: SetupFrame): SetupFrame => ({
+  origin: f.origin,
+  u: f.u,
+  v: [-f.v[0], -f.v[1], -f.v[2]],
+  n: [-f.n[0], -f.n[1], -f.n[2]],
+})
+
+/**
+ * DF1179: the z at or below which `p` may have cut its part free: the lowest material under its
+ * whole path (`radius` round it) + a cell + `AIR_MARGIN_Z`; no material there: every z.
+ */
+function freeBelow(p: Pass, start: Vec3 | undefined, under: ClearanceSurface, radius: number) {
+  let depth = Number.NEGATIVE_INFINITY
+  let pos = start
+  for (const m of p.moves) {
+    if (pos !== undefined && (m.kind === 'line' || m.kind === 'arc') && TRIMMABLE.has(m.role)) {
+      const n = Math.max(1, Math.ceil(feedLength(pos, m) / TRIM_STEP))
+      for (let k = 0, a = pos; k < n; k++) {
+        const b = pointAt(pos, m, (k + 1) / n)
+        depth = Math.max(depth, capsuleTop(under, a[0], -a[1], b[0], -b[1], radius, depth))
+        a = b
+      }
+    }
+    pos = moveEnd(m)
+  }
+  // the field from below reads up to a cell too deep (`upper` in a turned frame)
+  return -depth + under.cell + AIR_MARGIN_Z
+}
+
+/** A move down steeper than 45°: a plunge, not a ramp. */
+const descends = (from: Vec3, m: LineMove | ArcMove): boolean =>
+  m.role === 'plunge' ||
+  (m.kind === 'line' && from[2] - m.to[2] > Math.hypot(m.to[0] - from[0], m.to[1] - from[1]))
+
 /** The pieces of a trimmable move: steps of at most `TRIM_STEP`, each read for air. */
-function split(from: Vec3, m: LineMove | ArcMove, test: AirTest): Piece[] {
+function split(from: Vec3, m: LineMove | ArcMove, tests: readonly AirTest[]): Piece[] {
   const len = feedLength(from, m)
   const n = Math.max(1, Math.ceil(len / TRIM_STEP - 1e-9))
   const pieces: Piece[] = []
@@ -245,7 +316,7 @@ function split(from: Vec3, m: LineMove | ArcMove, test: AirTest): Piece[] {
       const half = Math.abs(arcSweep(from, m)) / n / 2
       sag = r * (1 - Math.cos(half))
     }
-    const air = sag <= ARC_SAG && test.air(a, b, sag)
+    const air = sag <= ARC_SAG && tests.some((t) => t.air(a, b, sag))
     const last = pieces.at(-1)
     // equal neighbours join: a move is split only where it enters or leaves air
     if (last !== undefined && last.air === air)
@@ -268,15 +339,17 @@ function sub(m: LineMove | ArcMove, to: Vec3): LineMove | ArcMove {
 export function trimAir(tp: Toolpath, opts: AirTrimOptions): Toolpath {
   // the tools DF165 rates: the reach is the cylinder below the flutes
   if (!engagementFeedTool(opts.tool) || !tp.passes.some(trimmablePass)) return tp
-  const { material, raw } = trimSurfaces(opts.field, opts.stock)
   const R = opts.tool.diameter / 2
-  const test = new AirTest(
-    material,
-    raw,
-    R + AIR_MARGIN_XY + material.cell,
-    opts.workholding,
-    opts.envelope,
-  )
+  const reading = (field: HeightField, margin: AirMargin): AirTest => {
+    const { material, raw } = trimSurfaces(field, opts.stock)
+    return new AirTest(material, raw, R, margin, opts.workholding, opts.envelope)
+  }
+  const tests = [
+    ...(opts.ownField === undefined ? [] : [reading(opts.ownField, AIR_MARGIN)]),
+    reading(opts.field, opts.margin ?? AIR_MARGIN),
+  ]
+  const under =
+    opts.underside === undefined ? undefined : trimSurfaces(opts.underside, opts.stock).raw
   const least = Math.max(TRIM_MIN, R)
   let pos: Vec3 | undefined
   let length = 0
@@ -286,6 +359,7 @@ export function trimAir(tp: Toolpath, opts: AirTrimOptions): Toolpath {
       for (const m of p.moves) pos = moveEnd(m)
       return p
     }
+    const keep = under === undefined ? -Infinity : freeBelow(p, pos, under, R)
     // the moves, the trimmable ones split into pieces
     const entries: Entry[] = []
     for (const m of p.moves) {
@@ -293,9 +367,11 @@ export function trimAir(tp: Toolpath, opts: AirTrimOptions): Toolpath {
         pos !== undefined &&
         (m.kind === 'line' || m.kind === 'arc') &&
         TRIMMABLE.has(m.role) &&
-        feedLength(pos, m) > 1e-9
+        feedLength(pos, m) > 1e-9 &&
+        Math.min(pos[2], m.to[2]) > keep &&
+        !(opts.keepDescents === true && descends(pos, m))
       )
-        entries.push({ kind: 'split', move: m, from: pos, pieces: split(pos, m, test) })
+        entries.push({ kind: 'split', move: m, from: pos, pieces: split(pos, m, tests) })
       else entries.push({ kind: 'move', move: m })
       pos = moveEnd(m)
     }
@@ -336,7 +412,7 @@ export function trimAir(tp: Toolpath, opts: AirTrimOptions): Toolpath {
         const run = startOf.get(key)
         if (run !== undefined) {
           flush()
-          out.push(...relink(run, entries, test, opts))
+          out.push(...relink(run, entries, tests, opts))
           length += run.reduce((s, x) => s + (entries[x.e] as Item).pieces[x.k]!.length, 0)
           spans++
         } else if (inSpan.has(key)) flush()
@@ -361,7 +437,7 @@ export function trimAir(tp: Toolpath, opts: AirTrimOptions): Toolpath {
 function relink(
   run: readonly { e: number; k: number }[],
   entries: readonly Entry[],
-  test: AirTest,
+  tests: readonly AirTest[],
   opts: AirTrimOptions,
 ): Move[] {
   const pieces = run.map((x) => {
@@ -380,8 +456,11 @@ function relink(
   const chord = Math.hypot(end[0] - start[0], end[1] - start[1], end[2] - start[2])
   if (
     chord < path - 1e-6 &&
-    test.air(start, end) &&
-    (opts.envelope === undefined || test.envelopeClear(start, end, opts.envelope))
+    tests.some(
+      (t) =>
+        t.air(start, end) &&
+        (opts.envelope === undefined || t.envelopeClear(start, end, opts.envelope)),
+    )
   )
     return [{ kind: 'line', to: end, feed, role: 'link' }]
   return pieces.map(({ it, pc }): Move => {
@@ -401,7 +480,7 @@ export interface TrimBox {
 /**
  * Where a trim could find air (the early-out, before any truth is built): the box of the
  * trimmable passes' fed moves in their WCS, grown by `reach` in X/Y and by `AIR_MARGIN_Z` + 1
- * below, open upwards. Undefined: nothing to trim. `every`: of all its passes (what an operation
+ * below (DF1179: `AIR_MARGIN_OTHER`'s), open upwards. Undefined: nothing to trim. `every`: of all its passes (what an operation
  * cuts at all, DF691).
  */
 export function trimRegion(tp: Toolpath, reach: number, every = false): TrimBox | undefined {
@@ -426,7 +505,7 @@ export function trimRegion(tp: Toolpath, reach: number, every = false): TrimBox 
     }
   }
   if (!(lo[0] <= hi[0])) return undefined
-  return { lo: [lo[0], lo[1], lo[2] - AIR_MARGIN_Z - 1], hi: [hi[0], hi[1], Infinity] }
+  return { lo: [lo[0], lo[1], lo[2] - AIR_MARGIN_OTHER.z - 1], hi: [hi[0], hi[1], Infinity] }
 }
 
 /**

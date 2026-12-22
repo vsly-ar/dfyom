@@ -72,7 +72,7 @@ import type { SimStart } from '../run/sim/column-map'
 import { simulateStock, SnapshotCache } from '../stock/simulate-stock'
 import { seedRequest } from '../stock/adaptive-seed'
 import type { SetupFrame, StockQuery } from '../stock/query'
-import { trimAir, type AirTrimOptions } from '../stock/air-trim'
+import { trimAir, undersideFrame, type AirTrimOptions } from '../stock/air-trim'
 import { RegionSchema } from '../geometry/schemas'
 
 /** Operations built by earlier evaluations in this worker (unchanged ones are not rebuilt). */
@@ -869,6 +869,8 @@ export interface ToolpathTrimTaskInput {
   readonly toolpath: Toolpath
   /** The plan's earlier operations (already cut ones too), swept as the truth before it. */
   readonly simulate: SimulateInput
+  /** DF1179: those of this setup alone, when `simulate` or `stamps` hold others. */
+  readonly own?: SimulateInput
   readonly stamps: readonly ZStamp[]
   /** The toolpath's frame (its setup's WCS) in the stock frame. */
   readonly frame: SetupFrame
@@ -877,7 +879,9 @@ export interface ToolpathTrimTaskInput {
    * (`HeightFieldOptions.pinEmptied`).
    */
   readonly pinned: boolean
-  readonly options: Omit<AirTrimOptions, 'field' | 'stock'>
+  /** DF1179: the operation cuts its part free: its last levels stay as they are (`underside`). */
+  readonly loose: boolean
+  readonly options: Omit<AirTrimOptions, 'field' | 'stock' | 'ownField' | 'underside'>
 }
 
 /**
@@ -892,12 +896,16 @@ export const toolpathTrimTask: WorkerTask<ToolpathTrimTaskInput, Toolpath> = {
   input: z.object({
     toolpath: ToolpathSchema,
     simulate: SimulateInputSchema,
+    own: SimulateInputSchema.exactOptional(),
     stamps: z.array(ZStampSchema),
     frame: z.object({ origin: V3, u: V3, v: V3, n: V3 }),
     pinned: z.boolean(),
+    loose: z.boolean(),
     options: z.object({
       tool: ToolpathToolSchema,
       maxFeed: z.number().positive().exactOptional(),
+      margin: z.object({ xy: z.number(), z: z.number() }).exactOptional(),
+      keepDescents: z.boolean().exactOptional(),
       envelope: z
         .array(
           z.object({
@@ -948,17 +956,35 @@ export const toolpathTrimTask: WorkerTask<ToolpathTrimTaskInput, Toolpath> = {
     // a side or tilted operation reads the truth through every family (a Z-only model has no
     // side family to read a side face through)
     const axisZ = Math.abs(Math.abs(input.frame.n[2]) - 1) < 1e-9
-    const got = simulateStock(input.simulate, {
-      stamps: input.stamps,
-      cache: stockSnapshots,
-      steps: ctl.steps,
-      ...(axisZ ? {} : { families: 'xyz' as const }),
-    })
-    if (got.isErr()) return Err(got.unwrapErr())
-    const model = got.unwrap().model
-    const field = model.heightField(input.frame, { mode: 'upper', pinEmptied: input.pinned })
-    if (field === undefined) return Ok(input.toolpath)
-    return Ok(trimAir(input.toolpath, { ...input.options, field, stock: model.stock }))
+    const read = (simulate: SimulateInput, stamps: readonly ZStamp[]) =>
+      simulateStock(simulate, {
+        stamps,
+        cache: stockSnapshots,
+        steps: ctl.steps,
+        ...(axisZ ? {} : { families: 'xyz' as const }),
+      }).map(({ model }) => ({
+        stock: model.stock,
+        field: model.heightField(input.frame, { mode: 'upper', pinEmptied: input.pinned }),
+        under: input.loose
+          ? model.heightField(undersideFrame(input.frame), { mode: 'upper' })
+          : undefined,
+      }))
+    const all = read(input.simulate, input.stamps)
+    if (all.isErr()) return Err(all.unwrapErr())
+    const { stock, field, under } = all.unwrap()
+    if (field === undefined || (input.loose && under === undefined)) return Ok(input.toolpath)
+    const own = input.own === undefined ? undefined : read(input.own, [])
+    if (own?.isErr() === true) return Err(own.unwrapErr())
+    const ownField = own?.unwrap().field
+    return Ok(
+      trimAir(input.toolpath, {
+        ...input.options,
+        field,
+        stock,
+        ...(ownField === undefined ? {} : { ownField }),
+        ...(under === undefined ? {} : { underside: under }),
+      }),
+    )
   },
 }
 

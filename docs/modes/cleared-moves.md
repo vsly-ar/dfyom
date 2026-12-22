@@ -100,6 +100,8 @@ Those 2 mm are the only clearance that covers what no model knows: a Z zero set 
 
 ## Links at the maximum feed: do not build (DF698)
 
+This is about links over what the **same** operation cut, on its own floor. Stretches of a profile that cross what an **earlier** operation cleared, with material at least the margin below, do run at the link feed: [DF1179](../architecture/stock-model.md#profiles-and-cuts-of-another-setup-df1179).
+
 **What the links are.** Most links of offset clearing step from ring to ring and cut the crescent between them. In the aluminium region pocket 217 of 405 links cut all the way, 53 in part and 135 not at all; in the aluminium rectangle 1 of 271 is air. Raising the cutting ones would overload the tool.
 
 | Plan (estimates)                     |     Time | All links raised | Truly air      | Proven, 0.5 mm beside the tool | Lifted 0.2 mm, no side margin |

@@ -2,10 +2,20 @@
 // synthetic truth – a 100 × 60 stock whose middle 40 mm (x 30–70) an earlier cut lowered to
 // −10 – and straight clearing rows at Z −2.
 import { describe, expect, it } from 'vitest'
+import { expectOk } from '../../shared/testing/result'
+import { simulateStock } from './simulate-stock'
 import type { Move, Pass, Toolpath, Vec3 } from '../toolpath/model'
 import { toolpathStats } from '../toolpath/stats'
 import { segmentDistance } from '../plan/workholding/obstacles'
-import { AIR_MARGIN_XY, removalTouches, trimAir, trimRegion, type AirTrimOptions } from './air-trim'
+import {
+  AIR_MARGIN_OTHER,
+  AIR_MARGIN_XY,
+  removalTouches,
+  trimAir,
+  trimRegion,
+  undersideFrame,
+  type AirTrimOptions,
+} from './air-trim'
 import { faceSetupFrame, type HeightField } from './query'
 
 const STOCK = { length: 100, width: 60, thickness: 20 }
@@ -103,6 +113,65 @@ describe('trimAir (SM-13)', () => {
     // −2.4: within 0.5 mm below the tip
     expect(trimAir(tp, opts({ field: field(30, 70, -2.4) }))).toBe(tp)
     expect(trimAir(tp, opts({ field: field(30, 70, -2.6) })).trimmed).toBeDefined()
+  })
+
+  it('another setup: the larger margin, unless this setup alone proves the air (DF1179)', () => {
+    const tp = rows()
+    const own = trimAir(tp, opts())
+    const other = trimAir(tp, opts({ margin: AIR_MARGIN_OTHER }))
+    expect(other.trimmed!.length).toBeLessThanOrEqual(own.trimmed!.length - 4 * 2)
+    // 0.6 mm below the tip is enough in this setup, not from another
+    const shallow = field(30, 70, -2.6)
+    expect(trimAir(tp, opts({ field: shallow, margin: AIR_MARGIN_OTHER }))).toBe(tp)
+    const both = opts({ field: shallow, margin: AIR_MARGIN_OTHER, ownField: shallow })
+    expect(trimAir(tp, both).trimmed).toEqual(trimAir(tp, opts({ field: shallow })).trimmed)
+  })
+
+  it('a part that may be loose: no link once the path may be cut through (DF1179)', () => {
+    const tp = rows()
+    // seen from below, z is reversed: the stock's underside at `z` reads as −z
+    const below = (z: number): HeightField => {
+      const f = field(30, 70, 0)
+      return {
+        ...f,
+        frame: undersideFrame(FRAME),
+        origin: [0, -STOCK.width],
+        h: new Float32Array(f.nu * f.nv).fill(-z),
+      }
+    }
+    expect(trimAir(tp, opts({ underside: below(-20) })).trimmed).toBeDefined()
+    // a back faced to −2.4: the rows at −2 are within 0.5 mm and a cell of it
+    expect(trimAir(tp, opts({ underside: below(-2.4) }))).toBe(tp)
+    expect(trimAir(tp, opts({ underside: below(-3.1) })).trimmed).toBeDefined()
+  })
+
+  it('the truth from below reads the underside of the stock in that frame (DF1179)', () => {
+    const stock = { length: 20, width: 12, thickness: 20 }
+    const sim = expectOk(simulateStock({ stock, cell: 0.5, setups: [] }))
+    const below = sim.model.heightField(undersideFrame(FRAME), { mode: 'upper' })!
+    expect(below.origin[1]).toBeCloseTo(-12, 6)
+    // at most a cell too deep, which `trimAir` takes off again
+    for (const h of below.h) {
+      expect(h).toBeGreaterThanOrEqual(20)
+      expect(h).toBeLessThanOrEqual(20.5 + 1e-6)
+    }
+  })
+
+  it('keeps a straight descent through air at its plunge rate when asked (DF1179)', () => {
+    // down from Z 8 over the opening, then a row in it
+    const moves: Move[] = [
+      { kind: 'rapid', to: [50, 10, 8], role: 'traverse' },
+      { kind: 'line', to: [50, 10, -2], feed: 200, role: 'plunge' },
+      { kind: 'line', to: [50, 50, -2], feed: 600, role: 'cut' },
+    ]
+    const passes: Pass[] = [{ kind: 'rough', moves }]
+    const tp = { ...rows(), passes, stats: toolpathStats(passes, MAX) }
+    const down = (t: Toolpath) => fed(t).filter((m) => m.to[1] === 10)
+    // without it, the descent joins the span's straight link
+    expect(down(trimAir(tp, opts()))).toEqual([])
+    const kept = trimAir(tp, opts({ keepDescents: true }))
+    expect(kept.trimmed).toBeDefined()
+    expect(down(kept)).toEqual([moves[1]])
   })
 
   it('trims only offset clearing with a flat or bull-nose end mill', () => {
