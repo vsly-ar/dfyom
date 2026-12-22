@@ -1,6 +1,6 @@
 # Sloped floors: pockets and facings with an angled floor, cut 3-axis
 
-Status: accepted (2026-12-08, written as draft for hardening [DF280](../plans/hardening.md#intake-user-feedback-goes-here) and accepted the same day by the orchestrator on the user's behalf: the user asked for it explicitly and accepted the recommendation path "pocket and facing get a Floor option" instead of a new operation; the decisions below are stated assumptions, [questions](#questions-for-the-user) take their recommendations) · Request: user, Telegram 2026-12-08 ("Please also add a Slope operation, which is like an angled pocket. Or maybe better modifying the pocket and facing operations to add the angle options. Roughing + optional finishing with a ball nose or tapered ball nose bit. And I guess finishing can also be done with a V-bit or a taper ball nose bit, if its angle matches the surface angle. Creates tilted plane & surface.") · Builds on: [stock-model.md § The user plane](../architecture/stock-model.md#the-user-plane-design) (planes, `design.plane.set`), [design.md § Pocket](design.md#pocket), [roughing.md](roughing.md), [proposal-plan-workbench.md § Pass model](../plans/proposal-plan-workbench.md#pass-model-core-headless) (pass types, own-tool passes as `<op>_<type>`), [tapered-ball-nose.md](tapered-ball-nose.md), [stock-model.md § Primitives](../architecture/stock-model.md#primitives) (the tool profile) · Terms: [glossary.md](../glossary.md)
+Status: accepted, [§ Negative depth](#negative-depth-a-slope-that-runs-out-df1196) **draft** and not built (2026-12-08, written as draft for hardening [DF280](../plans/hardening.md#intake-user-feedback-goes-here) and accepted the same day by the orchestrator on the user's behalf: the user asked for it explicitly and accepted the recommendation path "pocket and facing get a Floor option" instead of a new operation; the decisions below are stated assumptions, [questions](#questions-for-the-user) take their recommendations) · Request: user, Telegram 2026-12-08 ("Please also add a Slope operation, which is like an angled pocket. Or maybe better modifying the pocket and facing operations to add the angle options. Roughing + optional finishing with a ball nose or tapered ball nose bit. And I guess finishing can also be done with a V-bit or a taper ball nose bit, if its angle matches the surface angle. Creates tilted plane & surface.") · Builds on: [stock-model.md § The user plane](../architecture/stock-model.md#the-user-plane-design) (planes, `design.plane.set`), [design.md § Pocket](design.md#pocket), [roughing.md](roughing.md), [proposal-plan-workbench.md § Pass model](../plans/proposal-plan-workbench.md#pass-model-core-headless) (pass types, own-tool passes as `<op>_<type>`), [tapered-ball-nose.md](tapered-ball-nose.md), [stock-model.md § Primitives](../architecture/stock-model.md#primitives) (the tool profile) · Terms: [glossary.md](../glossary.md)
 
 A **sloped floor** is a pocket's or facing's floor that is an inclined plane instead of a level one: a ramp, a drafted seat, a bevelled band. It is cut on an ordinary **flat (axis) setup** with 3-axis moves: stepped roughing down the slope, then a **slope finish** pass with a ball, a tapered ball or a V-bit. The same user plane can still be the face of a [3+2 tilted setup](../architecture/stock-model.md#the-tilted-setup-plan) (an operation `on: 'plane1'`); a sloped floor is the other way to reach it, without a fixture.
 
@@ -242,6 +242,76 @@ Built 2026-12-08 on a branch (hardening DF280): what slice 1 left out, the overl
 | 50 × 30 pocket, 15°, Ø6 clearing + ball Ø6 finish              | clearing 61.8 s (211 mm in air) | with a Ø12 roughing: roughing 41.4 s, clearing 39.7 s (267 mm in air)     |
 
 The overlap's stock left is unchanged (largest difference 0.000 mm), no point below either plane, no rapid into material. What the second pocket still feeds in air is its clipped levels' clearing (offset rings over the material sliver the first slope left; about 170 mm) and links, and the whole rings' leads (65 mm). The rough pass makes the clearing shorter but the total longer on this small pocket with the test's equal feeds: the clearing re-cuts the steps between the roughing's coarser levels at its own stepdown (what is left for the finish is the clearing's steps either way).
+
+## Negative depth: a slope that runs out (DF1196)
+
+Status: **draft** (2026-12-22; hardening [DF1196](../plans/hardening.md#intake-user-feedback-goes-here), the user: "allow negative depth for sloped pockets if possible"). Not built; the rest of this doc is. Amends SF2 and SF6 when built.
+
+### What it means
+
+The depth is read at the floor's shallowest point (SF2). Negative, that point lies **above** the surface the pocket starts from (`on`): the floor meets the surface inside the outline, at the **run-out line**, `|depth| / tan θ` from the shallow end. Beyond it the pocket cuts as any sloped pocket; before it there is nothing to cut.
+
+- **Cut:** everything inside the outline above the floor plane, as always. The floor formula of [§ Model](#model) stays; only its sign is freed.
+- **At the run-out line:** no wall. The slope ends in the surface with a feather edge.
+- **Example:** depth −2 mm at 15° over a 20 mm pocket runs out 7.46 mm from the shallow end and is 3.36 mm deep at the other.
+
+Today a depth below 0 is refused (`nonNegative` in [`validate.ts`](../../src/core/design/validate.ts), pocket and facing).
+
+**Why not just draw the pocket shorter, at depth 0?** The solid is the same, the cut is not: the slope pass keeps the tool inside the outline, so with an outline that ends at the run-out line the last tool radius of the slope is left as steps. With an outline that goes past it, the tool passes over the line and finishes the slope to its edge.
+
+### Design
+
+| #   | Decision                                                                                                                                                                                                                                                                |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ND1 | **Depth may be negative when the floor is sloped,** pocket and facing alike. A flat floor keeps its rules (pocket > 0, facing ≥ 0)                                                                                                                                      |
+| ND2 | **Readers of a flat depth get `max(0, depth)`;** the slope's `z0` is computed from the real depth. SF6 stays true: they under-claim                                                                                                                                     |
+| ND3 | **Something must be cut:** the deepest point over the region lies below `on` (`slopeCutsNothing`, at `depth`, with the depth at which it starts to cut). Read from the resolved outline, so rotated and named shapes count                                              |
+| ND4 | **Material above `on` inside the outline** (a pocket on an earlier floor whose outline reaches over the higher step) is cut down to the plane, before the run-out line too, as every pocket cuts what stands in its outline. The preview shows it, being the real solid |
+
+Alternatives, not chosen: a "Runs out at" distance field (a second way to give the depth; it becomes a read-out instead); depth read at the deep end (changes every sloped pocket's meaning); the outline trimmed to the run-out line by itself (loses the finish past the edge).
+
+### What the model needs
+
+- **Geometry:** measured on the present kernel. With the input's `depth` clamped to 0 and `z0` from the real depth, `sloped()` in [`geometry/operations.ts`](../../src/core/geometry/operations.ts) needs no change: at 15° over 20 × 10 mm, depths 0, −1, −2 and −4 remove 535.898, 354.559, 210.539 and 34.463 mm³, the closed form to 0.0002. Passing the negative depth through fails ("loft levels must go downward"), so the clamp in `withSlope` ([`geometry-input.ts`](../../src/core/design/geometry-input.ts)) is the whole change.
+- **Toolpath** ([`toolpath/requests/slope.ts`](../../src/core/toolpath/requests/slope.ts)): the stepped levels already keep to the side of the plane that is below each level, and start at `on`. The slope pass is limited to where material stands; without a stock model it must be cut at the run-out line plus one tool radius. `surface` uses the clamped depth.
+- **Entries:** a level's area is open towards the run-out line only in the air above `on`; the entry rules stay (ramp or helix inside the level's area).
+- **Checks:** the roughing depth check, `fittingSlopeAngle`, `slopeDeepest` ([`slope-depth.ts`](../../src/core/design/slope-depth.ts)) and `slopedBelowTop` ([`plan/checks.ts`](../../src/core/plan/checks.ts)) take the signed depth for the plane and the clamped one for "how far below `on`".
+- **Drawing:** the preview shows the solid; no wall is drawn before the run-out line.
+- **`dfm.cornerSharp`** and wall findings only where a wall exists: corners before the run-out line are not cut.
+
+### UI
+
+- The Depth field accepts a minus when the floor is Sloped. A read-only fact under it, only when negative: **Runs out** `7.46 mm`.
+- In the view the outline before the run-out line is dashed.
+- Switching to Flat with a negative depth: the field shows the refusal; nothing is changed silently.
+- The (i) of Depth and the help article [`pocket.md`](../../src/core/help/articles/design/pocket.md) say what a negative depth does.
+
+### Agent API
+
+`depth` of `design.pocket.*` and `design.facing.*` takes a negative quantity string; no new arg. The rule goes in the primer's slope line and the refusal, so `tools/list` stays as it is (0; a description on the field would cost ≈ 40 characters).
+
+### Edge cases and tests
+
+- Volumes against the closed form at 0, −1, −2, −4 mm; at the depth where nothing is cut any more: refused.
+- A rotated rectangle and a circle (the run-out line crosses the arc); a breakout (SF8) with a negative depth: the slope goes from surface to underside.
+- A whole-face facing: the bevel starts away from the hinge edge.
+- A pocket on an earlier floor beside a higher step (ND4).
+- Toolpath: the finish reaches the run-out line (heightmap: no step left at the edge), no feed move above `on` further than one tool radius past the line, every entry in the level's area.
+- An expression that turns negative after a parameter change; a flat pocket still refuses it.
+
+### Build order
+
+| Slice | What                                                                                            | Size       |
+| ----- | ----------------------------------------------------------------------------------------------- | ---------- |
+| ND-1  | Rules ND1–ND3, the clamp, volumes, findings, SF2 and SF6 amended                                | S: ½–1 day |
+| ND-2  | Toolpath: levels, slope pass past the run-out line with and without a stock model, reach checks | S: 1 day   |
+| ND-3  | Field, Runs out, the dashed outline, help                                                       | S: ½ day   |
+
+### Open questions
+
+1. **NDQ1 – Facings too?** _Recommendation: yes._ Same model, same clamp; it makes the bevel that leaves a flat land.
+2. **NDQ2 – How far may the depth go below 0?** _Recommendation: as far as something is still cut_ (ND3), no other limit.
+3. **NDQ3 – The finish past the run-out line: how far?** _Recommendation: one tool radius,_ enough to leave no step; not the whole outline.
 
 ## Later
 
