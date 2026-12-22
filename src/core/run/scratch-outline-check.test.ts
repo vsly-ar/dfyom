@@ -5,7 +5,6 @@
 // Spec: docs/plans/proposal-scratch-outline.md#agent-api
 import { describe, expect, it } from 'vitest'
 import { expectErrCode, expectOk } from '../../shared/testing/result'
-import { PRIMER } from '../agent/primer'
 import { SESSION_TOOLS } from '../agent/session'
 import { buildAgentTools, mcpToolList, TOOLS_LIST_BUDGET_CHARS } from '../agent/tools'
 import { createAppScopeRegistry, createProjectRegistry } from '../commands/registry'
