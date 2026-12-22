@@ -14,6 +14,8 @@
  * - **Engagement** (TV-2, a warning): a fed `link`, `leadIn`, `leadOut` or `approach` removes at
  *   most `ENGAGEMENT_VOLUME` of present material outside its operation's removal region (what its
  *   `cut`, `plunge`, `ramp` and `drill` moves remove).
+ * - **Standing material** (DF1115): what a clearing or slope finish leaves above the designed floor
+ *   where its tool reaches (`standing-material.ts`), read off the field after the operation.
  * - **Beside the stock** (DF987): a rapid down past the stock's edge keeps `TRAVEL_MARGIN` clear of
  *   its standing side (`beside-stock.ts`, the rule the generators follow).
  * Pure, headless, float64. Doc: docs/modes/safe-links.md#material-check-df224
@@ -37,6 +39,7 @@ import {
 import { movesBounds } from './span'
 import { expandDrill, moveEnd } from './stats'
 import { feedPieces, STOCK_CELL, StockHeights, type FieldExtent } from './stock-heights'
+import { standingMaterial, type FloorTarget, type MaterialStanding } from './standing-material'
 import { reachSurface, toolProfile } from './tool-profile'
 
 /**
@@ -69,6 +72,10 @@ export interface MaterialOperation {
   readonly skip?: boolean
   /** DF691: measure its `deepest`. */
   readonly measure?: boolean
+  /** DF1115: the designed floors the stock is read against once it is cut (a skipped one too). */
+  readonly floors?: readonly FloorTarget[]
+  /** Whether it cuts at all (all its sections together). */
+  readonly cuts?: boolean
 }
 
 export interface MaterialHit {
@@ -107,6 +114,8 @@ export interface MaterialCheck {
   readonly hits: readonly MaterialHit[]
   /** TV-2: one per operation at most. */
   readonly engagements: readonly MaterialEngagement[]
+  /** DF1115: what operations with `floors` leave standing, one per floor at most. */
+  readonly standing: readonly MaterialStanding[]
   /**
    * DF691: per operation measured, the most material over the tip on its fed moves (mm), read
    * `FOOTPRINT_INSET` (at most half the radius) inside the tool, in the field as it was a little
@@ -156,10 +165,14 @@ export function travelMove(m: Move): boolean {
 
 /** The roles TV-2 measures (MQ6): fed moves that pass cleared material by design. */
 const ENGAGING: ReadonlySet<MoveRole> = new Set(['link', 'leadIn', 'leadOut', 'approach'])
+const roleOf = (m: Move): MoveRole => (m.kind === 'drill' ? 'drill' : m.role)
+
 /** The roles that make an operation's removal region. */
 const PLANNED: ReadonlySet<MoveRole> = new Set(['cut', 'drill', 'plunge', 'ramp'])
 
-const roleOf = (m: Move): MoveRole => (m.kind === 'drill' ? 'drill' : m.role)
+/** DF1115: whether a toolpath has a cutting move. */
+export const cutsMaterial = (tp: Toolpath): boolean =>
+  tp.passes.some((p) => p.moves.some((m) => m.kind !== 'rapid' && PLANNED.has(roleOf(m))))
 
 /**
  * How high above its tip a tool cuts (mm): a chamfer mill's cone, else its flutes (unknown or 0:
@@ -436,6 +449,13 @@ export function materialCheck(
 ): AppResult<MaterialCheck> {
   const hits: MaterialHit[] = []
   const engagements: MaterialEngagement[] = []
+  const standing: MaterialStanding[] = []
+  const stands = (index: number, op: MaterialOperation): void => {
+    for (const floor of op.floors ?? []) {
+      const found = standingMaterial(f, op.tool, floor, op.cuts !== false)
+      if (found !== undefined) standing.push({ index, ...found })
+    }
+  }
   const deepest = new Map<number, { max: number; moves: Map<string, number> }>()
   const behind = ops.some((o) => o.measure === true) ? new LaggingField(f.copy()) : undefined
   // DF987: the stock's sides, as the program goes
@@ -454,6 +474,7 @@ export function materialCheck(
         sides?.cut(op.tool, from, m)
         from = moveEnd(m)
       }
+      stands(index, op)
       continue
     }
     const probe = travelProbe(op.tool)
@@ -558,8 +579,9 @@ export function materialCheck(
     if (moved !== undefined) hits.push(moved)
     if (cutting !== undefined) hits.push(cutting)
     if (engaged !== undefined) engagements.push(engaged)
+    stands(index, op)
   }
-  return Ok({ hits, engagements, ...(deepest.size === 0 ? {} : { deepest }) })
+  return Ok({ hits, engagements, standing, ...(deepest.size === 0 ? {} : { deepest }) })
 }
 
 /**

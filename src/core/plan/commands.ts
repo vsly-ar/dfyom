@@ -3590,6 +3590,7 @@ const warningList = defineQuery({
                     ctx.services.region2d,
                   )
                 : undefined,
+              s.name,
             ),
           )
         // DF904: a slope finish that takes the clearing's steps in layers says so

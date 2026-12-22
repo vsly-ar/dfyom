@@ -212,6 +212,32 @@ A tool coming down past the stock's edge passes the stock's whole side, and that
 - **Not covered:** a tilted setup (its stock has no upright sides in the WCS); rapids sideways below the stock's top beside it; stock more than 1 mm off.
 - **Tests:** `beside-stock.test.ts` (0.3 mm reported on each side, 1 mm not, a corner, a fed column, a side cut away, a V-bit; the generators' rule), the 40_clamp's slope levels (`slope-margin-fix.test.ts`) and DF931's pocket (`frame-adaptive.test.ts`) against an oracle of their own (`testing/beside-stock-oracle.ts`).
 
+### Standing material (DF1115)
+
+User, TG #1143: a clearing dropped every level of a 45° slope narrower than its tool, left the middle of the slope at full height and stopped at 1.7 of 6.7 mm; the slope finish then ran through metal that was never roughed. No finding said so. Why nothing caught it:
+
+- the **material check** above looks at **moves**: travel through material, a cut under material higher than its cutting height. The slope finish takes what stands in [layers](sloped-floor.md#taking-the-steps-df904), each lower than the V-bit's cone, so every move passed;
+- `plan.restMaterial`, `slopeSteps` and `slopeLayers` come from the design's geometry and the settings, or from what the generator reports;
+- the [deviation](deviation.md) compares the simulated cut with the design only when asked, and blocks nothing;
+- nobody read the **stock after a pass against the designed floor**.
+
+`materialCheck` does so now, over the same field, after an operation's last section. Code: `standingMaterial` (`src/core/toolpath/standing-material.ts`, the reading), `setupFloors` and `standingFinding` (`src/core/plan/standing-material.ts`, the floors and the findings). It uses the design's geometry and the plan's settings, never what a generator says it cut.
+
+| Rule (`plan.check`) | When                                                                                                                                                                       | Severity                                              |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| `materialStanding`  | After a clearing or roughing pass, more than floor + stock to leave + **one stepdown** stands over 10 mm² or more; over 3 mm² when a later pass on that floor cuts into it | error                                                 |
+| `nothingCut`        | An enabled clearing, roughing or slope finish has no cutting move though 3 mm² or more stands in its region                                                                | error where `materialStanding` would be, else warning |
+| `floorStanding`     | After the last pass on a floor, more than the scallop stands over 10 mm² or more                                                                                           | warning                                               |
+
+- **Only what the tool reaches.** A cell counts when the tool could cut lower there: with its own shape, on the floor (+ stock to leave) inside the region and on what stands outside it, less the stock it leaves on the walls. Corners, necks, the foot of a slope at a closed wall and a pocket too narrow for the tool are no findings here (they have their own).
+- **Slack:** 0.2 mm, and on a slope one cell's rise (0.5 mm · gradient): the field holds each cell at its highest material. The area is that of the largest connected patch.
+- **Read:** pockets (flat, sloped, through, roughing) and facings, in every setup including tilted ones. A tile reads its own range within its reach.
+- **Left out:** workholding and its margin, a slope finish's [pass margin](sloped-floor.md#pass-margin-df891), a facing clipped to the work area (`workAreaClip`), already-cut operations, decorative and laser passes, profiles, holes and chamfers. A slope without a slope finish keeps its steps (`slopeSteps`), so only `materialStanding` applies.
+- **Resume:** an operation before the start is read when a later pass on its floor is in the program.
+- **Where:** `plan.warning.list` (the Plan panel and `plan_get`), on the pass (`passes.clear…`, `passes.slope…`). `exportPlan` refuses the errors, and with it the start of a run; the warnings join the export's `warnings`. Params (mm, WCS): `x`, `y`, `z` of the highest material, `height` above the floor, `excess` over what the pass may leave, `area` (mm²), `sizeX`, `sizeY`.
+- **Cost:** measured over the test suite's plans, 1 ms per operation (median; the most, on a large facing, 84 ms under load); on the user's project 4 ms per operation beside a check of about 2 s per setup. Cached with the material check.
+- **Tests:** `toolpath/standing-material.test.ts` (fields cut by hand), `plan/standing-material.test.ts` (toolpaths with passes removed).
+
 ## Travel pass (DF225 T2)
 
 The links only plan the moves between operations; the generators' own rapids (retract-plane traverses, DF136 low entries, tile re-entries, a section resume's re-entry) were only checked. The **travel pass** enforces TV-1 ([proposal-toolpath-ir.md § Material-aware travel](../plans/proposal-toolpath-ir.md#material-aware-travel)) on every move of the program, so the material check becomes a guard that should never fire. Code: `raiseTravel` (`src/core/toolpath/travel.ts`), run by `planLinks` after the links, with `retraction: 'full'` too.
