@@ -7,14 +7,19 @@ import { DONE_DIM, FOCUS_DIM, frameMatrix, segmentColours } from './RunLayer'
 import {
   advancePlayback,
   keptToolpathLines,
+  keptLevels,
+  LINE_OPACITY,
+  lineOpacity,
   linesBounds,
   nearestSegment,
   placeBox,
   ROLE_GROUPS,
+  runningEnd,
   SEGMENT,
   segmentGroup,
   segmentGroups,
   segmentRole,
+  stackedLevels,
   toolpathLines,
   type ToolpathLines,
 } from './toolpath-lines'
@@ -119,7 +124,7 @@ describe('segmentColours', () => {
       ]),
     ])
     const c = segmentColours(l, 2, palette)
-    const at = (i: number) => Array.from(c.subarray(6 * i, 6 * i + 3))
+    const at = (i: number) => Array.from(c.subarray(8 * i, 8 * i + 3))
     const close = (a: number[], b: readonly number[]) =>
       a.forEach((v, k) => expect(v).toBeCloseTo(b[k]!, 5))
     close(at(0), toLinear(mix(palette.rapid, palette.background, DONE_DIM)))
@@ -138,7 +143,7 @@ describe('segmentColours', () => {
       ]),
     ])
     const c = segmentColours(l, 0, palette)
-    const at = (i: number) => Array.from(c.subarray(6 * i, 6 * i + 3))
+    const at = (i: number) => Array.from(c.subarray(8 * i, 8 * i + 3))
     const close = (a: number[], b: readonly number[]) =>
       a.forEach((v, k) => expect(v).toBeCloseTo(b[k]!, 5))
     close(at(0), toLinear(palette.plunge))
@@ -158,12 +163,89 @@ describe('segmentColours', () => {
       ]),
     ])
     const c = segmentColours(l, 0, palette, undefined, undefined, undefined, 1)
-    const at = (i: number) => Array.from(c.subarray(6 * i, 6 * i + 3))
+    const at = (i: number) => Array.from(c.subarray(8 * i, 8 * i + 3))
     const close = (a: number[], b: readonly number[]) =>
       a.forEach((v, k) => expect(v).toBeCloseTo(b[k]!, 5))
     const first = l.starts[1]!
     close(at(first - 1), toLinear(mix(palette.feed, palette.background, FOCUS_DIM)))
     close(at(l.segments - 1), toLinear(palette.feed))
+  })
+})
+
+describe('line opacity (DF1201)', () => {
+  /** A 20 × 10 ring at each Z. */
+  const rings = (zs: readonly number[]) =>
+    tp(
+      zs.flatMap((z) => [
+        { kind: 'rapid', to: [0, 0, 5], role: 'approach' } as const,
+        { kind: 'line', to: [0, 0, z], feed: 100, role: 'plunge' } as const,
+        { kind: 'line', to: [20, 0, z], feed: 100, role: 'cut' } as const,
+        { kind: 'line', to: [20, 10, z], feed: 100, role: 'cut' } as const,
+        { kind: 'line', to: [0, 10, z], feed: 100, role: 'cut' } as const,
+        { kind: 'line', to: [0, 0, z], feed: 100, role: 'cut' } as const,
+      ]),
+    )
+  const down = (n: number) => Array.from({ length: n }, (_, i) => -1 - i)
+
+  it('counts levels over each other, not the rows of a slope or a drilling', () => {
+    const rows = tp(
+      Array.from({ length: 40 }, (_, i) => i).flatMap((i) => [
+        { kind: 'line', to: [0, i, -0.2 * i], feed: 100, role: 'link' } as const,
+        { kind: 'line', to: [50, i, -0.2 * i], feed: 100, role: 'cut' } as const,
+        { kind: 'line', to: [0, i, -0.2 * i], feed: 100, role: 'cut' } as const,
+      ]),
+    )
+    const drill = tp([
+      { kind: 'drill', at: [5, 5], retract: 2, bottom: -8, feed: 100 } as never,
+      { kind: 'drill', at: [15, 5], retract: 2, bottom: -8, feed: 100 } as never,
+    ])
+    const [one, six, slope, holes] = stackedLevels(
+      toolpathLines([rings([-1]), rings(down(6)), rows, drill]),
+    )
+    expect(one).toBe(1)
+    expect(six).toBeCloseTo(6, 5)
+    expect(slope).toBe(1)
+    expect(holes).toBe(1)
+  })
+
+  it('falls with the levels down to the least', () => {
+    const { any, focused } = LINE_OPACITY
+    expect(lineOpacity(1)).toBe(any.one)
+    expect(lineOpacity(3)).toBeCloseTo(any.one - 2 * any.perLevel, 6)
+    expect(lineOpacity(100)).toBe(any.least)
+    expect(lineOpacity(1, 'focused')).toBe(1)
+    expect(lineOpacity(100, 'focused')).toBe(focused.least)
+    // the focused toolpath is always the clearer one
+    for (let n = 1; n < 30; n++) expect(lineOpacity(n, 'focused')).toBeGreaterThan(lineOpacity(n))
+    const l = toolpathLines([rings([-1]), rings(down(3))])
+    expect(keptLevels(l)).toBe(keptLevels(l))
+  })
+
+  it('the focused toolpath is clearer, the level being cut opaque', () => {
+    const palette = {
+      feed: [0.2, 0.2, 0.2] as Rgb,
+      rapid: [0.5, 0.5, 0.5] as Rgb,
+      plunge: [0.1, 0.3, 0.6] as Rgb,
+      leadLink: [0.35, 0.35, 0.35] as Rgb,
+      background: [1, 1, 1] as Rgb,
+    }
+    const l = toolpathLines([rings(down(3)), rings([-1])])
+    const alpha = (c: Float32Array) => Array.from({ length: l.segments }, (_, i) => c[8 * i + 3]!)
+    const second = l.starts[1]!
+    const still = alpha(segmentColours(l, 0, palette))
+    expect(still.slice(0, second).every((a) => Math.abs(a - lineOpacity(3)) < 1e-6)).toBe(true)
+    expect(still.slice(second).every((a) => a === LINE_OPACITY.any.one)).toBe(true)
+    const focused = alpha(segmentColours(l, 0, palette, undefined, undefined, undefined, 0))
+    expect(focused[0]).toBeCloseTo(lineOpacity(3, 'focused'), 6)
+    expect(focused.slice(second).every((a) => a === LINE_OPACITY.any.one)).toBe(true)
+
+    // on the second level's plunge: it and the ring it goes to
+    const done = 7
+    expect(runningEnd(l, done)).toBe(11)
+    const run = alpha(segmentColours(l, done, palette))
+    expect(run.map((a) => a === 1)).toEqual(run.map((_, i) => i >= 7 && i < 11))
+    expect(runningEnd(l, 0)).toBe(0)
+    expect(runningEnd(l, l.segments)).toBe(l.segments)
   })
 })
 

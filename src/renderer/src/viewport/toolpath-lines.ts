@@ -240,6 +240,88 @@ export function linesBounds(lines: ToolpathLines): Box | undefined {
   return { min, max }
 }
 
+/** Z values closer than this are one level (mm). */
+const LEVEL_MM = 0.01
+
+/**
+ * How many levels of each toolpath (as `lines.starts`; one entry for lines without starts) lie
+ * over each other (hardening DF1201): the level cuts by their Z, each counted by the share of
+ * their common box it covers. Ten stepdowns of a pocket are 10; the rows of a sloped floor, each at
+ * its own Z beside the last, stay near 1, and so does a drilling. At least 1. Pure.
+ */
+export function stackedLevels(lines: ToolpathLines): Float32Array {
+  const paths = Math.max(1, lines.starts.length)
+  const out = new Float32Array(paths).fill(1)
+  const p = lines.positions
+  for (let path = 0; path < paths; path++) {
+    const from = lines.starts[path] ?? 0
+    const to = lines.starts[path + 1] ?? lines.segments
+    const boxes = new Map<number, [number, number, number, number]>()
+    for (let i = from; i < to; i++) {
+      const o = 6 * i
+      if (lines.kind[i] !== SEGMENT.feed || Math.abs(p[o + 5]! - p[o + 2]!) >= LEVEL_MM) continue
+      const z = Math.round(p[o + 2]! / LEVEL_MM)
+      let b = boxes.get(z)
+      if (b === undefined) boxes.set(z, (b = [Infinity, Infinity, -Infinity, -Infinity]))
+      b[0] = Math.min(b[0], p[o]!, p[o + 3]!)
+      b[1] = Math.min(b[1], p[o + 1]!, p[o + 4]!)
+      b[2] = Math.max(b[2], p[o]!, p[o + 3]!)
+      b[3] = Math.max(b[3], p[o + 1]!, p[o + 4]!)
+    }
+    if (boxes.size === 0) continue
+    const all = [...boxes.values()]
+    // a straight slot's level has no width: a little, so that its levels count too
+    const area = (b: readonly number[]) => (b[2]! - b[0]! + 0.1) * (b[3]! - b[1]! + 0.1)
+    const whole = [0, 1, 2, 3].map((k) =>
+      all.reduce((v, b) => (k < 2 ? Math.min(v, b[k]!) : Math.max(v, b[k]!)), all[0]![k]!),
+    )
+    out[path] = Math.max(1, all.reduce((n, b) => n + area(b), 0) / area(whole))
+  }
+  return out
+}
+
+/**
+ * The opacity of a toolpath of one level, what each level more takes off, and the least
+ * (DF1201): any toolpath, and the focused one, which stays the clearest but still lets the part
+ * show through a stack of levels.
+ */
+export const LINE_OPACITY = {
+  any: { one: 0.75, perLevel: 0.05, least: 0.25 },
+  focused: { one: 1, perLevel: 0.05, least: 0.5 },
+} as const
+
+export const lineOpacity = (levels: number, which: keyof typeof LINE_OPACITY = 'any'): number => {
+  const { one, perLevel, least } = LINE_OPACITY[which]
+  return Math.max(least, one - perLevel * (levels - 1))
+}
+
+const levelsOf = new WeakMap<ToolpathLines, Float32Array>()
+
+/** `stackedLevels`, kept with the lines (DF1212: counted once per set of lines). */
+export function keptLevels(lines: ToolpathLines): Float32Array {
+  let out = levelsOf.get(lines)
+  if (out === undefined) levelsOf.set(lines, (out = stackedLevels(lines)))
+  return out
+}
+
+/**
+ * The end (exclusive) of what the tool is cutting from segment `done` on: the way to the level it
+ * goes to and that level, within the toolpath (DF1201); `done` when nothing is done yet or all is.
+ */
+export function runningEnd(lines: ToolpathLines, done: number): number {
+  if (done <= 0 || done >= lines.segments) return done
+  const end = lines.starts.find((s) => s > done) ?? lines.segments
+  const p = lines.positions
+  const z = (i: number, k: 2 | 5) => p[6 * i + k]!
+  const level = (i: number) => Math.abs(z(i, 5) - z(i, 2)) < LEVEL_MM
+  let i = done
+  while (i < end && !level(i)) i++
+  if (i === end) return end
+  const at = z(i, 2)
+  while (i < end && level(i) && Math.abs(z(i, 2) - at) < LEVEL_MM) i++
+  return i
+}
+
 /** v0.7 PW5: the toolpath (index as `lines.starts`) holding segment `segment`. */
 export function toolpathOfSegment(lines: Pick<ToolpathLines, 'starts'>, segment: number): number {
   const s = lines.starts
