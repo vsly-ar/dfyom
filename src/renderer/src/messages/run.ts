@@ -552,6 +552,10 @@ export const runMessages = {
     stepCaption: 'Step',
     stepPresets: 'Jog step presets',
     stepPreset: (value: string, unit: string) => `${value} ${unit}`,
+    /** DF1203: steps of the current tool's diameter ("1/2 D, 3 mm"). */
+    stepTool: { half: '1/2 D', full: '1 D' },
+    stepToolValue: (name: string, value: string, unit: string) => `${name}, ${value} ${unit}`,
+    stepToolUnknown: (name: string) => `${name}: no tool known`,
     customStep: 'Custom jog step',
     customPlaceholder: 'Custom',
     customInvalid: (max: string, unit: string) => `Above 0, at most ${max} ${unit}`,

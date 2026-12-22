@@ -26,6 +26,7 @@ import { zeroStale } from './run-guard'
 import { useRun } from './run-store'
 import {
   guardTool,
+  programTool,
   workholdingTrust,
   type GuardTool,
   type WorkholdingTrust,
@@ -66,20 +67,19 @@ export const trustLine: Readonly<Record<WorkholdingTrust, string | undefined>> =
   trusted: g.trusted,
 }
 
-export function useRunWorkholding(): RunWorkholding | undefined {
+/** The plan and setup Run works on (a run job's own setup when it is of the shown plan). */
+function useRunSetup(): Pick<RunWorkholding, 'plan' | 'setup' | 'zero'> | undefined {
   const replica = useReplica()
-  const port = useRegion2d()
-  const status = useRun((s) => s.status)
   const planId = useRun((s) => s.planId)
   const chosenSetup = useRun((s) => s.setupId)
   const file = useRun((s) => s.file)
   const doc = replica.status === 'open' ? replica.doc : undefined
   const plan = file === undefined && planId !== undefined ? doc?.plans[planId] : undefined
-  const units = doc?.unitSystem ?? 'mm'
-  const job = activeJob(status)
-  const setupId =
-    job?.plan !== undefined && job.plan.planId === planId ? job.plan.setupId : chosenSetup
-  const base = useMemo(() => {
+  const setupId = useRun((s) => {
+    const job = activeJob(s.status)?.plan
+    return job !== undefined && job.planId === planId ? job.setupId : chosenSetup
+  })
+  return useMemo(() => {
     if (doc === undefined || plan === undefined) return undefined
     const loaded = loadedPlanOf(doc, plan)
     if (loaded === undefined) return undefined
@@ -87,6 +87,31 @@ export function useRunWorkholding(): RunWorkholding | undefined {
     const zero = setupAlignment(loaded, setup).zero
     return { plan: loaded, setup, zero: [zero[0], zero[1]] as const }
   }, [doc, plan, setupId])
+}
+
+/**
+ * DF1203: the diameter (mm) of Run's current tool (the tool line's, `guardTool`); undefined when
+ * no tool is known: no plan, a setup without one, or the tool out for the laser.
+ */
+export function useCurrentToolDiameter(): number | undefined {
+  const base = useRunSetup()
+  const n = useRun((s) => s.spindleTool)
+  const toolOut = useRun((s) => s.toolOut)
+  return useMemo(
+    () =>
+      base === undefined || toolOut
+        ? undefined
+        : programTool(base.plan, base.setup, n)?.tool.diameter.canonical,
+    [base, n, toolOut],
+  )
+}
+
+export function useRunWorkholding(): RunWorkholding | undefined {
+  const replica = useReplica()
+  const port = useRegion2d()
+  const status = useRun((s) => s.status)
+  const units = (replica.status === 'open' ? replica.doc.unitSystem : undefined) ?? 'mm'
+  const base = useRunSetup()
   // BH5: where the setup frame sits on the machine (the tool marker's MPos − WPos), by value
   const at = base === undefined ? undefined : runPlacement(status, base.zero)
   const atX = at?.x

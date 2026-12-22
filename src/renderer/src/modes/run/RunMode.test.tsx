@@ -201,6 +201,8 @@ describe('Run mode', () => {
     expect(line).toHaveTextContent('Current tool Flat 6 (T1)')
     expect(line.querySelector('strong')).toHaveTextContent('Flat 6')
     t.machine.progress = { done: 5, total: 20, label: `Tool: ${TOOL_OUT_TEXT}` }
+    // DF1203: its diameter as jog steps
+    expect(within(t.nav()).getByRole('radio', { name: '1/2 D, 3 mm' })).toBeEnabled()
     // DF785: a stop has the tool taken out for the laser: the laser from there on
     t.machine.push({
       laser: { name: 'IR 2 W', powerCheck: false },
@@ -214,6 +216,7 @@ describe('Run mode', () => {
     expect(now()).toHaveTextContent('Current tool Laser: IR 2 W')
     selectTab(await dock.findByRole('tab', { name: 'Spindle' }))
     await waitFor(() => expect(t.dock().querySelector('[data-planned-tool]')).toBeNull())
+    expect(within(t.nav()).getByRole('radio', { name: '1 D: no tool known' })).toBeDisabled()
     // … until a tool change puts one in
     t.machine.push({
       state: 'Idle',

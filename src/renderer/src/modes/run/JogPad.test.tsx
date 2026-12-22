@@ -43,7 +43,18 @@ describe('JogPad', () => {
       within(presets)
         .getAllByRole('radio')
         .map((r) => r.getAttribute('aria-label')),
-    ).toEqual(['0.1 mm', '1 mm', '5 mm', '10 mm', '20 mm', '50 mm', '100 mm'])
+    ).toEqual([
+      '0.1 mm',
+      '1 mm',
+      '5 mm',
+      '10 mm',
+      '20 mm',
+      '50 mm',
+      '100 mm',
+      '1/2 D: no tool known',
+      '1 D: no tool known',
+    ])
+    expect(screen.getByRole('radio', { name: '1 D: no tool known' })).toBeDisabled()
     expect(screen.getByRole('radio', { name: '10 mm' })).toBeChecked()
     expect(screen.getByRole('textbox', { name: 'Custom jog step (mm)' })).toHaveValue('')
     expect(screen.getByRole('slider', { name: 'Jog feed' })).toHaveAttribute(
@@ -157,11 +168,43 @@ describe('JogPad', () => {
     expect(screen.getByRole('radio', { name: '0.001 in' })).toBeInTheDocument()
   })
 
+  it('steps of the current tool’s diameter, off while no tool is known (DF1203)', async () => {
+    const c = controls({ toolDiameter: 3.175 })
+    const { rerender } = renderUi(<JogPad controls={c} disabledReason={null} reasonId="why" />)
+    const half = screen.getByRole('radio', { name: '1/2 D, 1.5875 mm' })
+    expect(half).toHaveTextContent('1/2 D')
+    fireEvent.click(half)
+    fireEvent.keyDown(half, { key: 'ArrowRight' })
+    // the arrows go around over them, and past them when they are off
+    fireEvent.keyDown(screen.getByRole('radio', { name: '0.1 mm' }), { key: 'ArrowLeft' })
+    expect(c.log).toEqual(['setStep 1.5875', 'setStep 3.175', 'setStep 3.175'])
+    const show = (patch: Partial<JogControls>) =>
+      rerender(
+        <UiProvider>
+          <JogPad controls={controls(patch)} disabledReason={null} reasonId="why" />
+        </UiProvider>,
+      )
+    const custom = () => screen.getByRole('textbox', { name: /^Custom jog step/ })
+    show({ toolDiameter: 3.175, step: 3.175 })
+    expect(screen.getByRole('radio', { name: '1 D, 3.175 mm' })).toBeChecked()
+    expect(custom()).toHaveValue('')
+    await expectNoAxeViolations()
+    // another tool: the step stays as it was, now a custom one
+    show({ toolDiameter: 6, step: 3.175 })
+    expect(screen.queryByRole('radio', { checked: true })).toBeNull()
+    expect(custom()).toHaveValue('3.175')
+    // a diameter that is a preset too: the preset is the one shown chosen
+    show({ toolDiameter: 10, step: 10 })
+    expect(screen.getByRole('radio', { checked: true })).toHaveAccessibleName('10 mm')
+    show({ units: 'inch', toolDiameter: 6.35, step: 3.175 })
+    expect(screen.getByRole('radio', { name: '1/2 D, 0.125 in' })).toBeChecked()
+  })
+
   it('lays the step cells out in one row that scrolls sideways when narrower (DF102)', () => {
     renderUi(<JogPad controls={controls()} disabledReason={null} reasonId="why" />)
     const row = document.querySelector('[data-jog-steps]')!
-    // the seven presets and the custom field are the row's cells, in order
-    expect(within(row as HTMLElement).getAllByRole('radio')).toHaveLength(7)
+    // the seven presets, the tool's two steps (DF1203) and the custom field are the row's cells, in order
+    expect(within(row as HTMLElement).getAllByRole('radio')).toHaveLength(9)
     expect(row.lastElementChild).toBe(screen.getByRole('textbox', { name: 'Custom jog step (mm)' }))
     const css = 'src/renderer/src/modes/run/JogStepPicker.module.css'
     expect(cssRule(css, `.${row.className}`)).toMatchObject({
@@ -176,17 +219,17 @@ describe('JogPad', () => {
 
   it('a row narrower than its cells puts the Custom field on a row of its own (DF634)', () => {
     // UX audit 2026-12-12 M8: in the change dialogs' jog column (≈ 255 px) the field scrolled out
-    // behind the fade; under 320 px the presets keep a row and the field takes the next, whole
+    // behind the fade; under 404 px the presets keep a row and the tool's steps and the field take the next, whole
     const css = 'src/renderer/src/modes/run/JogStepPicker.module.css'
     expect(cssRule(css, '.root')).toMatchObject({ 'container-type': 'inline-size' })
     const src = readFileSync(css, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
-    const narrow = /@container \(max-width: 319\.98px\) \{([\s\S]*?\n)\}/.exec(src)?.[1]
+    const narrow = /@container \(max-width: 403\.98px\) \{([\s\S]*?\n)\}/.exec(src)?.[1]
     expect(narrow).toBeDefined()
     // DF383: the presets are the track and the field sits under it, apart by the hit areas' reach
     expect(narrow).toMatch(
-      /\.grid,\s*\.grid\[data-more\] \{[^}]*flex-direction: column;\s*gap: var\(--hit-pad\);[^}]*overflow: visible;\s*mask-image: none;/,
+      /\.grid,\s*\.grid\[data-more\] \{[^}]*display: grid;\s*grid-template-columns: auto 1fr;\s*gap: var\(--hit-pad\) var\(--space-2\);[^}]*overflow: visible;\s*mask-image: none;/,
     )
-    expect(narrow).toMatch(/\.grid > \.presets \{\s*display: flex;/)
+    expect(narrow).toMatch(/\.grid \.ladder,\s*\.grid \.toolSteps \{\s*display: flex;/)
   })
 
   it('gives each step cell a 44 px tall hit area inside the scrolled row (DF383)', () => {

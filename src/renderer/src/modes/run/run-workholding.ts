@@ -99,6 +99,20 @@ export interface GuardTool {
  * Tool `n` of the setup's program (numbered by first use, as the program's tool changes are;
  * `resumePoints`), or the first when `n` is undefined or not in the setup.
  */
+export function programTool(
+  plan: LoadedPlan,
+  setup: SetupDTO,
+  n: number | undefined,
+): { readonly n: number; readonly toolId: string; readonly tool: Tool } | undefined {
+  // DF972: the program's own numbering; a copy that does not load keeps its number
+  const order = programToolOrder(plan.dto, setup.id)
+  const index = n !== undefined && n >= 1 && n <= order.length ? n - 1 : 0
+  const toolId = order[index]
+  const tool = toolId === undefined ? undefined : plan.tools.get(toolId)
+  return toolId === undefined || tool === undefined ? undefined : { n: index + 1, toolId, tool }
+}
+
+/** `programTool` as the guard takes it: with its stickout, holder and planned speed. */
 export function guardTool(
   plan: LoadedPlan,
   setup: SetupDTO,
@@ -106,12 +120,9 @@ export function guardTool(
   port?: Region2dPort,
   units: UnitSystem = 'mm',
 ): GuardTool | undefined {
-  // DF972: the program's own numbering; a copy that does not load keeps its number
-  const order = programToolOrder(plan.dto, setup.id)
-  const index = n !== undefined && n >= 1 && n <= order.length ? n - 1 : 0
-  const toolId = order[index]
-  const tool = toolId === undefined ? undefined : plan.tools.get(toolId)
-  if (toolId === undefined || tool === undefined) return undefined
+  const at = programTool(plan, setup, n)
+  if (at === undefined) return undefined
+  const { toolId, tool } = at
   // (a pass's own tool has no operation of its own here, so no planned speed)
   const unmilled = unmilledTest(plan.dto)
   const op = setup.operations.find((o) => o.tool === toolId && !unmilled(o))
@@ -120,7 +131,7 @@ export function guardTool(
   const planned = toolStickout(plan, toolId, port)
   const exact = planned.mapOr(false, (s) => focusCountsFrom(plan, toolId, s.stickout, port))
   return {
-    n: index + 1,
+    n: at.n,
     tool,
     stickout: planned.mapOr(0, (s) => s.stickout),
     ...(exact ? { exact: true as const } : {}),

@@ -4,6 +4,7 @@
 // wheel scrolls it sideways) – no dialog, no popover. The step is in mm; presets and the field are in the project unit. A custom value
 // is chosen when committed (Enter, leaving the field) or when the field is focused holding a
 // valid value; an invalid one shows its reason in the caption row (reserved: nothing moves).
+// DF1203: "1/2 D" and "1 D" after the presets, of the current tool's diameter.
 // Doc: docs/conventions/ui.md#jog-position-and-probing-df88
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { UnitSystem } from '../../../../core/project/document'
@@ -28,7 +29,23 @@ export interface JogStepPickerProps {
   custom: number | undefined
   onStep: (stepMm: number) => void
   onCustom: (stepMm: number) => void
+  /** DF1203: the current tool's diameter (mm): the steps "1/2 D" and "1 D"; off when not known. */
+  toolDiameter?: number | undefined
   disabled?: boolean
+}
+
+/** DF1203: the steps of the tool's diameter (their share of it). */
+const TOOL_STEPS = [
+  ['half', 0.5],
+  ['full', 1],
+] as const
+
+/** A cell of the radio group: a preset, or a share of the tool's diameter (`mm` undefined: off). */
+interface StepCell {
+  readonly key: string
+  readonly text: string
+  readonly name: string
+  readonly mm: number | undefined
 }
 
 /** A field text as a step (mm), if valid: a positive number up to `MAX_JOG_STEP_MM`. */
@@ -45,13 +62,42 @@ export function JogStepPicker({
   custom,
   onStep,
   onCustom,
+  toolDiameter,
   disabled = false,
 }: JogStepPickerProps): React.JSX.Element {
   const presets = JOG_PRESETS[units]
   const unit = runMessages.dro.units[units]
   const preset = jogPresetOf(step, units)
-  // a step that is no preset of this unit (a custom one, or one from the other unit) is custom
-  const customMm = preset === undefined ? step : custom
+  const ladder = presets.map((p): StepCell => {
+    const text = formatStep(p)
+    return {
+      key: text,
+      text: text.replace(/^0\./, '.'),
+      name: m.stepPreset(text, unit),
+      mm: toMm(p, units),
+    }
+  })
+  const ofTool = TOOL_STEPS.map(([key, share]): StepCell => {
+    const text = m.stepTool[key]
+    const mm = toolDiameter === undefined ? undefined : toolDiameter * share
+    return {
+      key,
+      text,
+      name:
+        mm === undefined
+          ? m.stepToolUnknown(text)
+          : m.stepToolValue(text, formatStep(fromMm(mm, units)), unit),
+      mm,
+    }
+  })
+  const cells = [...ladder, ...ofTool]
+  // the preset's cell; else the tool's, of the same length; else (−1) the custom field: a custom
+  // step, one from the other unit, or one of a tool no longer in the spindle
+  const chosenIndex =
+    preset === undefined
+      ? cells.findIndex((c) => c.mm !== undefined && Math.abs(c.mm - step) <= c.mm * 1e-9)
+      : presets.indexOf(preset)
+  const customMm = chosenIndex < 0 ? step : custom
   const shown = (mm: number | undefined) => (mm === undefined ? '' : formatStep(fromMm(mm, units)))
   // the text being typed; undefined = the custom value as stored
   const [draft, setDraft] = useState<string | undefined>(undefined)
@@ -85,12 +131,13 @@ export function JogStepPicker({
           : 0
     if (delta === 0) return
     e.preventDefault()
-    const next = (i + delta + presets.length) % presets.length
-    onStep(toMm(presets[next]!, units))
+    let next = i
+    do next = (next + delta + cells.length) % cells.length
+    while (cells[next]!.mm === undefined)
+    onStep(cells[next]!.mm!)
     radios.current[next]?.focus()
   }
-  const tabStop = preset === undefined ? 0 : presets.indexOf(preset)
-  const chosenIndex = preset === undefined ? -1 : presets.indexOf(preset)
+  const tabStop = Math.max(0, chosenIndex)
   // DF102: the chosen cell stays in view in the scrolled row (sideways only: the panel never moves)
   const [more, setMore] = useState<{ start: boolean; end: boolean }>({ start: false, end: false })
   const measure = () => {
@@ -125,6 +172,32 @@ export function JogStepPicker({
     }
   }, [])
 
+  const cell = (c: StepCell, i: number) => {
+    const checked = i === chosenIndex
+    return (
+      <button
+        key={c.key}
+        ref={(el) => {
+          radios.current[i] = el
+        }}
+        type="button"
+        role="radio"
+        aria-checked={checked}
+        aria-label={c.name}
+        tabIndex={i === tabStop ? 0 : -1}
+        disabled={disabled || c.mm === undefined}
+        className={styles['cell']}
+        data-state={checked ? 'on' : 'off'}
+        onClick={() => {
+          if (c.mm !== undefined) onStep(c.mm)
+        }}
+        onKeyDown={(e) => onRadioKey(e, i)}
+      >
+        {c.text}
+      </button>
+    )
+  }
+
   return (
     <div className={styles['root']} role="group" aria-labelledby={captionId}>
       <div className={styles['caption']}>
@@ -149,29 +222,10 @@ export function JogStepPicker({
         onScroll={measure}
       >
         <div role="radiogroup" aria-label={m.stepPresets} className={styles['presets']}>
-          {presets.map((p, i) => {
-            const checked = p === preset
-            return (
-              <button
-                key={p}
-                ref={(el) => {
-                  radios.current[i] = el
-                }}
-                type="button"
-                role="radio"
-                aria-checked={checked}
-                aria-label={m.stepPreset(formatStep(p), unit)}
-                tabIndex={i === tabStop ? 0 : -1}
-                disabled={disabled}
-                className={styles['cell']}
-                data-state={checked ? 'on' : 'off'}
-                onClick={() => onStep(toMm(p, units))}
-                onKeyDown={(e) => onRadioKey(e, i)}
-              >
-                {formatStep(p).replace(/^0\./, '.')}
-              </button>
-            )
-          })}
+          <div className={styles['ladder']}>{ladder.map((c, i) => cell(c, i))}</div>
+          <div className={styles['toolSteps']}>
+            {ofTool.map((c, i) => cell(c, ladder.length + i))}
+          </div>
         </div>
         <input
           ref={field}
@@ -180,14 +234,14 @@ export function JogStepPicker({
           className={styles['custom']}
           aria-label={`${m.customStep} (${unit})`}
           placeholder={m.customPlaceholder}
-          data-state={preset === undefined ? 'on' : 'off'}
+          data-state={chosenIndex < 0 ? 'on' : 'off'}
           aria-invalid={invalid || undefined}
           {...(invalid ? { 'aria-describedby': errorId } : {})}
           disabled={disabled}
           value={text}
           onFocus={() => {
             const mm = parseCustomStep(text, units)
-            if (mm !== undefined && preset !== undefined) onCustom(mm)
+            if (mm !== undefined && chosenIndex >= 0) onCustom(mm)
           }}
           onChange={(e) => {
             setDraft(e.target.value)
