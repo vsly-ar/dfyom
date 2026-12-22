@@ -962,8 +962,8 @@ function nearestWalls(walls: readonly RecessWall[]): RecessWall[] {
 }
 
 /**
- * The walls as a chamfer's `recess`, with its edge's `room` and `bore`, and DF714 the sloped face a
- * fillet's edge lies on; undefined without any of them.
+ * The walls as a chamfer's `recess`, with its edge's `room` and `bore`, and DF714 the sloped face the
+ * edge lies on; undefined without any of them.
  */
 export function recessOf(
   walls: ChamferWalls,

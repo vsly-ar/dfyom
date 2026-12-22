@@ -2490,6 +2490,8 @@ const CHECK: Readonly<Record<string, string>> = {
   slant: 'has too short a cutting edge for the chamfer',
   // DF429
   recess: 'would cut into the wall around the chamfer',
+  // DF1129: an upright cone on a sloped face
+  slope: 'would cut too deep into the sloped face beside the bevel',
   // DF678
   through: 'would go through the board: the chamfer is deeper than it',
 }
@@ -2974,6 +2976,7 @@ export const FINDING_TITLES: Readonly<
       plungeDepth: 'Plunge below the edge',
       plungeThrough: 'Plunge below the board',
       recess: 'Tool hits the wall around the chamfer',
+      slope: 'Chamfer cuts too deep on the slope',
       through: 'Chamfer deeper than the board',
       // DF601: a bevel roughing's flat end mill
       roughAir: 'No air to enter the bevel',

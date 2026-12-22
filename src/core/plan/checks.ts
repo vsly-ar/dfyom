@@ -479,6 +479,9 @@ export function toolFindings(i: ToolCheckInput): Finding[] {
               ...(i.strategy.kind === 'chamfer' && i.strategy.scallop !== undefined
                 ? { scallop: i.strategy.scallop }
                 : {}),
+              ...(i.strategy.kind === 'chamfer' && i.strategy.tipOffset !== undefined
+                ? { tipOffset: i.strategy.tipOffset }
+                : {}),
               ...toolRoom(op, part.operations, stock, part.planes, i.recesses),
             },
           )

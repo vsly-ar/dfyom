@@ -264,8 +264,18 @@ Status: **built** (2026-12-14, hardening [DF714](../plans/hardening-log.md#intak
 - **Corner rounding end mill: refused above 0.1 mm.** Its round is ground into it, so whatever it is lifted stays on the fillet. It is accepted while the lift is at most 0.1 mm (`FILLET_LIFT`), else refused with rule `recess` in Design, Plan and the generator. 0.1 mm is about what the stock's flatness and the tool's length setting are good for on a small router, so up to there the fillet looks like any other.
 - **What that allows.** The lift grows with the shoulder's width beyond the round, (DC − pilot) / 2 − R, and with the slope. On a pocket's rim with rounded corners Ø10 R2 and Ø6 R1 are accepted up to 1°, Ø8 R2 and Ø4 R1 (pilot and round fill the DC: no shoulder) up to 2°. Ø12.7 R2 and Ø12 R3 are refused from 1°. Single sides on the level or downhill part of an edge are judged on their own.
 - **Roughing** ([DF601](#roughing-a-wide-bevel-df601)) of a fillet is lifted the same way, with its stock to leave on top.
-- **Not covered.** V-bit bevels on a slope keep the plain drape: 0.03 mm too deep at 10° and 0.14 mm at 20° for a 2 mm bevel, on the sides that climb ([DF725](../plans/hardening.md#intake-user-feedback-goes-here)). The step on the uphill side is [DF716](../plans/hardening.md#intake-user-feedback-goes-here).
+- **Not covered.** A bevel's V-bit is not lifted; where it cuts too deep it is [refused](#a-bevel-on-a-slope-df1129). The step on the uphill side is [DF716](../plans/hardening.md#intake-user-feedback-goes-here).
 - **Tests.** `plan/chamfer-walls-sweep.test.ts` (designs, slopes and tools: accepted ones leave the face whole, refused ones would not have), `plan/fillet-slope.test.ts` (the surface left against the designed round and face, the roughing, the finding), `geometry/fillet-tool.test.ts` (the lift against hand-worked cases).
+
+## A bevel on a slope (DF1129)
+
+Status: **built** (2026-12-22, hardening [DF1129](../plans/hardening-log.md#intake-rows)), a stopgap until the toolpath keeps off the part ([DF725](../plans/hardening.md#intake-user-feedback-goes-here)). A V-bit stands upright and is only moved down with the edge ([§ Edge height](#edge-height-df668)). On a side that climbs, and on the uphill side, its cone then goes into the bevel and the face beside the place it cuts: 0.80 mm for a 0.5 mm bevel at 45°, without a finding.
+
+- **The rule.** `bevelOvercut` (`geometry/bevel-slope.ts`) stands the cone along the whole edge, where the plan's tip offset and levels put it, and measures how far it goes below the designed part (the rays of DF714). More than 0.1 mm (`OVERCUT_LIMIT`) is refused with fit rule `slope`: an error in Plan, which blocks generating and exporting, and in the generator. Design says it too, without a tip offset, which only the plan knows.
+- **Why 0.1 mm.** It is `FILLET_LIFT`: about what the stock's flatness and the tool's length setting are good for on a small router, and what a fillet on a slope may already be off by.
+- **What that allows.** On the uphill side the designed bevel ends in a step of width · tan(slope), which an upright cone cuts away: that decides for a whole rim. A 0.5 mm bevel is accepted up to about 11°, 1 mm up to 5°, 2 mm up to 2°. On the sides that climb it grows with the slope and with the tip offset (0.07 mm at 20° for 0.5 mm). The downhill side alone is always accepted.
+- **Not covered.** The flat end mill that roughs a wide bevel is not judged by itself; where it would cut too deep (0.17 mm at 30°) the V-bit is refused on the same sides. A round edge has no height along it, so it is not judged.
+- **Tests.** `plan/bevel-slope.test.ts` (accepted: the surface left is at most the limit below the designed part; refused: it would have been more).
 
 ## Edges on other faces (DF669)
 

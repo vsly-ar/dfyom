@@ -133,7 +133,7 @@ export interface Rest {
 }
 
 /** A point of the finished part: its place, height, distance beyond the edge and steepness there. */
-type PartPoint = readonly [x: number, y: number, z: number, beyond: number, steep: number]
+export type PartPoint = readonly [x: number, y: number, z: number, beyond: number, steep: number]
 
 /** The points of a ray's face lie this far apart (mm), the round's at this many places. */
 const FACE_STEP = 0.25
@@ -141,21 +141,34 @@ const ROUND_STEPS = 12
 /** Half the way between two rays (mm). */
 const HALF_STEP = RAY_STEP / 2
 /** The size of the buckets the points are kept in (mm). */
-const BUCKET = 1
+export const KEY_BUCKET = 1
 
 const buckets = new WeakMap<readonly FilletRay[], Map<string, Map<number, PartPoint[]>>>()
-const keyOf = (i: number, j: number): number => i * 0x10000 + j
+export const pointKey = (i: number, j: number): number => i * 0x10000 + j
+
+/** What is cut off an edge, seen across it: how far in it goes, and its height `x` in from an edge at `edge`. */
+export interface EdgeCut {
+  readonly width: number
+  readonly height: (edge: number, x: number) => number
+  /** Tells it from others of the same width. */
+  readonly name: string
+}
+const roundCut = (radius: number): EdgeCut => ({
+  width: radius,
+  height: (edge, x) => edge - radius + Math.sqrt(radius ** 2 - (radius - x) ** 2),
+  name: 'round',
+})
 
 /**
- * The finished part's points up to `far` beyond the edge, in buckets; made once for an edge, a
- * radius and a distance.
+ * The finished part's points up to `far` beyond the edge, in buckets; made once for an edge, what
+ * is cut off it and a distance.
  */
-function pointsOf(
+export function partPoints(
   rays: readonly FilletRay[],
-  radius: number,
+  { width, height, name }: EdgeCut,
   far: number,
-): Map<number, PartPoint[]> {
-  const kind = `${radius},${far}`
+): ReadonlyMap<number, readonly PartPoint[]> {
+  const kind = `${name},${width},${far}`
   let made = buckets.get(rays)
   if (made === undefined) buckets.set(rays, (made = new Map()))
   const known = made.get(kind)
@@ -164,8 +177,7 @@ function pointsOf(
   for (const r of rays) {
     const put = (x: number) => {
       const face = r.face + r.rise * x
-      const round =
-        x >= radius ? Infinity : r.edge - radius + Math.sqrt(radius ** 2 - (radius - x) ** 2)
+      const round = x >= width ? Infinity : height(r.edge, x)
       const p: PartPoint = [
         r.at[0] + r.into[0] * x,
         r.at[1] + r.into[1] * x,
@@ -173,7 +185,7 @@ function pointsOf(
         x,
         round < face ? Infinity : r.steep,
       ]
-      const key = keyOf(Math.floor(p[0] / BUCKET), Math.floor(p[1] / BUCKET))
+      const key = pointKey(Math.floor(p[0] / KEY_BUCKET), Math.floor(p[1] / KEY_BUCKET))
       const list = out.get(key)
       if (list === undefined) out.set(key, [p])
       else list.push(p)
@@ -183,10 +195,10 @@ function pointsOf(
     // a ramp leaves what its climb makes of the round: only the face beyond the round stands there
     const ramp = r.up > 0
     for (let i = 0; !ramp && i <= ROUND_STEPS; i++) {
-      const x = radius * (1 - Math.cos((Math.PI / 2) * (i / ROUND_STEPS)))
+      const x = width * (1 - Math.cos((Math.PI / 2) * (i / ROUND_STEPS)))
       if (x >= r.from && x <= end) put(x)
     }
-    const from = Math.max(radius, r.from)
+    const from = Math.max(width, r.from)
     if (end <= from) continue
     const n = Math.ceil((end - from) / FACE_STEP)
     for (let i = 0; i <= n; i++) put(from + ((end - from) * i) / n)
@@ -212,13 +224,21 @@ export function filletLift(
   const beyond = tool.shape === 'rounding' ? FACE_STEP : 0
   const reach = R + beyond
   // the axis stands on the edge or in the air beside it, at most as deep in as the round is wide
-  const points = pointsOf(rays, radius, Math.ceil(radius + reach))
+  const points = partPoints(rays, roundCut(radius), Math.ceil(radius + reach))
   const rim = surface(R)
   return ([x, y]) => {
     let best: Rest | undefined
-    for (let i = Math.floor((x - reach) / BUCKET); i <= Math.floor((x + reach) / BUCKET); i++)
-      for (let j = Math.floor((y - reach) / BUCKET); j <= Math.floor((y + reach) / BUCKET); j++)
-        for (const p of points.get(keyOf(i, j)) ?? []) {
+    for (
+      let i = Math.floor((x - reach) / KEY_BUCKET);
+      i <= Math.floor((x + reach) / KEY_BUCKET);
+      i++
+    )
+      for (
+        let j = Math.floor((y - reach) / KEY_BUCKET);
+        j <= Math.floor((y + reach) / KEY_BUCKET);
+        j++
+      )
+        for (const p of points.get(pointKey(i, j)) ?? []) {
           const d = Math.hypot(p[0] - x, p[1] - y)
           if (d >= reach || (d > R && p[4] === Infinity)) continue
           // the part goes on between two rays: as near as it comes there (not at the round, which

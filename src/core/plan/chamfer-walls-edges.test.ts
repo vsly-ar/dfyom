@@ -252,7 +252,8 @@ describe('the walls at heights, grooves and open ends (DF709)', () => {
       'a rim on a sloped band, 25 mm from its wall',
       EDGE,
       async (run, p) => {
-        await run('design.plane.set', { partId: p, hinge: 'vMin', angle: '15°' })
+        // DF1129: at 15° the cone would cut the uphill side 0.13 mm too deep
+        await run('design.plane.set', { partId: p, hinge: 'vMin', angle: '10°' })
         await run('design.facing.add', {
           partId: p,
           depth: '1',
