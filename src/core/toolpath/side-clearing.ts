@@ -89,7 +89,7 @@ export function generateSideClearing(
     if (regionArea(mine.unwrap()) < SLIVER) continue
     const narrow = narrowForAdaptive(port, region, R, allowance)
     if (narrow.isErr()) return Err(narrow.unwrapErr())
-    if (!narrow.unwrap()) {
+    if (!narrow.unwrap() && side.beside !== true) {
       left.push(...mine.unwrap().pieces)
       continue
     }

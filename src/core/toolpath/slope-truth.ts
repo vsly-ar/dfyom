@@ -128,7 +128,7 @@ export function cutTip(t: SlopeTruth, p: ToolProfile): (u: number, v: number) =>
 /**
  * The part of `region` that holds material more than `eps` (default `AIR_EPS`) above `surface(u, v)` (the
  * `sample` field's cell centres; cells not in the region left out), grown by `margin` and
- * clipped to the region again; empty when there is none. Everything of the region the margin
+ * clipped to the region again (DF1110: to `room`, where the tool may stand); empty when there is none. Everything of the region the margin
  * does not reach is air above the surface.
  */
 export function materialIn(
@@ -138,6 +138,7 @@ export function materialIn(
   surface: (u: number, v: number) => number,
   margin: number,
   eps = AIR_EPS,
+  room = region,
 ): AppResult<Region> {
   const f = t.sample
   const box = boxOf(f, region, f.cell)
@@ -165,5 +166,5 @@ export function materialIn(
   if (cells.isErr()) return Err(cells.unwrapErr())
   if (cells.unwrap().pieces.length === 0) return Ok({ pieces: [] })
   // a negative offset grows
-  return port.offset(cells.unwrap(), -margin).andThen((g) => port.intersect(g, region))
+  return port.offset(cells.unwrap(), -margin).andThen((g) => port.intersect(g, room))
 }
