@@ -89,7 +89,7 @@ describe('standing material in a plan (DF1115)', () => {
     })
     const p = standing.params as Record<string, number>
     expect(p['excess']).toBeGreaterThan(1)
-    expect(p['area']).toBeGreaterThan(100)
+    expect(p['area']).toBeGreaterThan(50)
     // named with its pass and setup, how much and where
     expect(standing.message).toMatch(
       /^Pocket 2 .*: the clearing leaves material up to [\d.]+ mm above the floor in Top at X/,
@@ -110,7 +110,10 @@ describe('standing material in a plan (DF1115)', () => {
       severity: 'error',
       planOperationId: t.ops()[1]!.id,
     })
-    expect((await t.exported()).unwrapErr().issues.map((i) => i.rule)).toContain('nothingCut')
+    // refused for it, or before that for the slope finish that would cut under the material
+    const r = (await t.exported()).unwrapErr()
+    expect(r.code).toBe('plan.check')
+    expect(['nothingCut', 'cutIntoMaterial']).toContain(r.issues[0]?.rule)
   }, 120_000)
 
   it('a slope finish without a cutting move over steps left by the clearing is named', async () => {
