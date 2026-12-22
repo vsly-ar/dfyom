@@ -12,15 +12,17 @@ import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
 import { faceRectangle } from '../geometry/open-sides'
 import type { Vec2 } from '../geometry/model'
 import { TRAVEL_MARGIN } from './material-check'
-import type { Move, Vec3 } from './model'
-import { flattenLoop, loadAngle, MIN_CUTTING_RADIUS } from './region-adaptive'
+import type { Move, Toolpath, Vec3 } from './model'
+import { flattenLoop, LINK_LIFT, loadAngle, MIN_CUTTING_RADIUS } from './region-adaptive'
 import { PAD_SHARE } from './region-open-entry'
 import {
   generateSidePasses,
   HOLDER_REACH,
   linkMost,
   SIDE_CORNER_DEG,
+  type SidePasses,
   type SidePassInput,
+  type SideTrack,
 } from './side-passes'
 import { rapidsBesideStock } from './testing/beside-stock-oracle'
 import { CLAMP_TOP, clampInput, clampRest } from './testing/clamp-slope'
@@ -184,11 +186,28 @@ function prove(input: SidePassInput) {
   let returns = 0
   let overs = 0
   let lows = 0
+  let stays = 0
+  let level = Infinity
   moves.forEach((m, i) => {
     if (m.kind === 'drill') return
     const before = moves[i - 1]
     const from = before === undefined || before.kind === 'drill' ? undefined : before.to
+    // DF1151: a fed way that stays down goes LINK_LIFT over ground cut before it
+    const over = moves[i - 2]
+    const entered = over !== undefined && over.kind !== 'drill' && over.to[2] > (from?.[2] ?? 0)
+    if (m.kind === 'line' && m.role === 'link' && from !== undefined && !entered) {
+      const across = Math.hypot(m.to[0] - from[0], m.to[1] - from[1]) > 1e-6
+      // (a pass's own way along the edge over a gap is at its level)
+      if (across && Math.max(from[2], m.to[2]) > level + 1e-6) {
+        // no lower than the level just cut, and no higher over it than the lift
+        expect(Math.min(from[2], m.to[2])).toBeGreaterThanOrEqual(level - 1e-9)
+        expect(Math.max(from[2], m.to[2])).toBeLessThanOrEqual(level + LINK_LIFT + 1e-9)
+        expect(swept.covers(from, m.to, R, level + 1e-6, onStock, freeAir)).toBe(true)
+        stays++
+      }
+    }
     if (m.kind !== 'rapid') {
+      if (m.role === 'cut') level = m.to[2]
       fed.push(m.to)
       if (from !== undefined) swept.add(from, m)
     }
@@ -282,7 +301,7 @@ function prove(input: SidePassInput) {
   }
   expect(gouged).toBe(0)
   expect(uncut * CELL * CELL).toBeLessThan(0.05)
-  return { out, e, h, at, cuts, returns, overs, lows, limit: loadAngle(cutting.stepover, R) }
+  return { out, e, h, at, cuts, returns, overs, lows, stays, limit: loadAngle(cutting.stepover, R) }
 }
 
 const strip = (over: {
@@ -340,9 +359,9 @@ describe('side passes', () => {
     const fresh = down.filter((m) => m.from >= clampInput.heights.retractHeight - 1e-6)
     expect(fresh.length).toBeGreaterThan(0)
     for (const m of fresh) expect(m.to[2]).toBe(-2.1)
-    expect(r.returns).toBeGreaterThan(20)
-    // DF1030: the returns run low over what the passes cut, none over the retract height but the first
-    expect(r.lows).toBeGreaterThan(30)
+    // DF1151: most stay down over what the passes cut; the rest run low over it or lift (DF1030)
+    expect(r.stays).toBeGreaterThan(200)
+    expect(r.returns).toBeLessThan(20)
     expect(r.overs).toBeGreaterThan(20)
     // over the load in corners alone: a small share of the cut
     const { deg, move, count } = r.e.samples
@@ -543,6 +562,32 @@ describe('side passes', () => {
       expect(r.lows).toBeGreaterThan(total / 2)
     }, 60_000)
 
+    it('DF1151: levels cut one call after the other go on as if cut in one', () => {
+      const levels = (out: SidePasses) => out.toolpath.passes.flatMap((p) => p.moves)
+      for (const trust of [{}, { trustSetup: true as const }]) {
+        const input = { ...pocket(100), ...trust }
+        const whole = expectOk(generateSidePasses(input, port))
+        const moves: Toolpath['passes'][number]['moves'][number][] = []
+        let from: SideTrack | undefined
+        for (const l of input.operation.levels) {
+          const one = { ...input, operation: { ...input.operation, levels: [l] } }
+          const out = expectOk(generateSidePasses(one, port, undefined, from))
+          expect(out.joined === true).toBe(from !== undefined)
+          if (from !== undefined) moves.pop()
+          moves.push(...levels(out))
+          from = out.track
+        }
+        expect(moves).toEqual(levels(whole))
+        // other workholding: from the clearance height, as a first call
+        const other = pocket(120)
+        const anew = expectOk(generateSidePasses({ ...other, ...trust }, port, undefined, from))
+        expect(anew.joined).toBeUndefined()
+        expect(levels(anew)).toEqual(
+          levels(expectOk(generateSidePasses({ ...other, ...trust }, port))),
+        )
+      }
+    }, 60_000)
+
     it('DF1157: a trusted setup comes down at rapid, but never near the bottom', () => {
       const off = links(pocket(100))
       const input = { ...pocket(100), trustSetup: true as const }
@@ -559,7 +604,8 @@ describe('side passes', () => {
       // a stock hardly thicker than the cut: the last half millimetre to its bottom is fed
       const thin = { ...input, stock: { ...input.stock, thickness: 4.3 } }
       prove(thin)
-      expect(plunges(thin)).toBe(on.passes[2])
+      // DF1151: once per level, the way to the next pass of the same level stays down
+      expect(plunges(thin)).toBe(1)
     }, 60_000)
 
     it('DF1157: near workholding a trusted setup lifts over it as before', () => {

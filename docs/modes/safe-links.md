@@ -99,6 +99,7 @@ The user's decision (2026-12-22): what is not in the setup is air, except below 
 
 - **Keys:** a trusted toolpath is kept under its own key (`inputHash` + the mode). Switching the setting makes every toolpath outdated, switching back finds the old ones. The input hash itself stays: it also tells which cuts a run has made ([DF691](run-operations.md#starting-past-an-unfinished-operation-hardening-df691)), and the mode changes no cut.
 - **One mode per job:** `pinned()` fixes the mode for a generation or an export; a switch meanwhile takes effect at the next one.
+- **Saved programs:** an export and a start always read the toolpaths of the mode now, never the other's; a start at a line is bound to the hash of the program its line numbers ([run-recovery.md](run-recovery.md)), so a run stopped in one mode cannot go on in the other by line, only from an operation, with the header of the new mode.
 - **Windows** re-read the plan when the setting changes.
 - **Agents (MCP) and the CLI attached to the running app** get the app's setting; they can neither read nor change it. The **CLI on its own** has no app settings: off.
 

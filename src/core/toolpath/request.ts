@@ -38,6 +38,7 @@ import { generatePocket } from './pocket'
 import { generateProfile } from './profile'
 import { generateRegionPocket, type RegionPocketInput } from './region-pocket'
 import { afterSide, generateSideClearing, type SideClearingResult } from './side-clearing'
+import type { SideTrack } from './side-passes'
 import { generateRegionProfile, type RegionProfileInput } from './region-profile'
 import {
   ChamferInputSchema,
@@ -524,6 +525,15 @@ function faceRange(r: AxisRange, wcs: SetupWcs | undefined): AxisRange {
 /** DF165: a joined toolpath's input index per pass (facing with its floor, region pocket parts). */
 const OWNERS = new WeakMap<Toolpath, readonly number[]>()
 
+/** DF1151: a toolpath without the retract that ends it: the next one goes on from there. */
+function withoutRetract(tp: Toolpath): Toolpath {
+  const end = tp.passes.at(-1)!
+  return {
+    ...tp,
+    passes: [...tp.passes.slice(0, -1), { ...end, moves: end.moves.slice(0, -1) }],
+  }
+}
+
 /** `joinedParts`, remembering each pass's input (`OWNERS`). */
 function joinedOwned(
   parts: readonly { readonly tp: Toolpath; readonly input: number }[],
@@ -597,6 +607,8 @@ function generateFaceFrame(
         let keep: Region | undefined
         // SE-d: the clearing before cut its walls itself
         let walls = false
+        // DF1151: where the side passes before stopped, while nothing has moved since
+        let track: SideTrack | undefined
         for (const [i, input] of request.inputs.entries()) {
           // DF280 slice 2: an input over air only cuts nothing
           if (input.operation.air === true) continue
@@ -609,9 +621,17 @@ function generateFaceFrame(
           const made: AppResult<SideClearingResult> =
             input.operation.side === undefined
               ? generateRegionPocket(after.unwrap(), port, steps).map((tp) => ({ toolpaths: [tp] }))
-              : generateSideClearing(input, input.operation.side, port, steps)
+              : generateSideClearing(input, input.operation.side, port, steps, track)
           if (made.isErr()) return Err(made.unwrapErr())
-          for (const tp of made.unwrap().toolpaths) parts.push({ tp, input: i })
+          const { toolpaths, joined } = made.unwrap()
+          for (const tp of toolpaths) {
+            if (joined?.has(tp) === true) {
+              const last = parts.findLastIndex((p) => p.tp.passes.length > 0)
+              parts[last] = { ...parts[last]!, tp: withoutRetract(parts[last]!.tp) }
+            }
+            parts.push({ tp, input: i })
+          }
+          if (toolpaths.some((tp) => tp.passes.length > 0)) track = made.unwrap().track
           keep = made.unwrap().keep
           walls = made.unwrap().walls === true
         }

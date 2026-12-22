@@ -282,7 +282,27 @@ Rapids at 3000 mm/min in XY and 800 in Z, plus the feed moves; the cuts are iden
 | The user's pocket, automatic stepdown                      | 39 → 3                        | 5.1 → 3.2 min   |
 | The user's pocket, 0.348 mm stepdown                       | 184 → 17                      | 24.1 → 15.3 min |
 
-The lifts left in the user's pocket are between levels: each level of a slope is a toolpath of its own, which starts and ends at the clearance height ([DF1144](hardening.md)).
+The lifts left then were between levels (DF1144); [§ Staying down](#staying-down-df1151) joined them.
+
+### Staying down (DF1151)
+
+Built 2026-12-22 (OP2 of [proposal-optimal-paths.md](proposal-optimal-paths.md#links-when-the-tool-must-lift), with DF1144). No lift while the next start can be reached over ground this operation has cut:
+
+- **Next pass, same level** (`stayDown`): 0.2 mm up (`LINK_LIFT`), back along the lane of the pass **before** (one load clear of the fresh wall), across in front of the stock to the next start, fed at the X/Y maximum. If that lane does not prove, the lane that starts nearest to the next pass, then the one just cut (a level's first pass has no other).
+- **Next level** (DF1144): the same way back, then straight down beside the cut, fed at the plunge rate, one stepdown only. Each level of a slope is an input of its own, so a call hands on where it stopped and the ground it cut (`SideTrack`) to the next one, and the retract between them is left out. Only when nothing moved in between (a walls' ring with a cut does) and the same workholding stands: a deeper level's keep-out may have a lower clamp more, whose top the levels above went over.
+- **The proof** is [the low returns'](#low-returns-df1030), at the level itself: nothing but ground cut to that level or deeper, and in front of the stock ground the operation's fed moves have been on (all of it but near workholding with [Advanced user](../modes/safe-links.md#nothing-but-the-setup-df1157) on, where the tool then goes down beside the stock at rapid).
+- **Not farther than lifting is worth:** at most twice the height a lift would climb, as for low returns. Else, or without a proof: a low return, the retract height, or the clearance height near workholding, as before.
+- **Passes more than `linkMost` apart** (1.1 mm for Ø 6.22) stay down in front of the stock only in a trusted setup: the way from one start to the next would sweep a sliver of over 0.05 mm that nobody said is free.
+- **Slope finish rows** ([one way](../modes/sloped-floor.md#one-way-climb-df982)): up 1 mm, back over the row just cut, and across to the next one at the height that clears what the truth holds there (`SlopeRow.over`), not at the retract height. As before near workholding (`HOLDER_REACH`), on rows up the fall, without a truth, and beside the stock unless the setup is trusted.
+
+| Case (clearing of a pocket, a high clamp beside it) | Lifts over 5 mm | Time            |
+| --------------------------------------------------- | --------------- | --------------- |
+| Automatic stepdown                                  | 8 → 1           | 3.2 → 2.8 min   |
+| Automatic stepdown, Advanced user on                | 6 → 1           | 2.8 → 2.5 min   |
+| 0.348 mm stepdown                                   | 32 → 5          | 15.3 → 12.8 min |
+| 0.348 mm stepdown, Advanced user on                 | 27 → 4          | 13.5 → 12.3 min |
+
+Tests: `side-passes.test.ts` (every way that stays down is checked against the swept ground by an oracle of its own; levels cut call after call equal one call), `slope.climb.test.ts` (no rapid in material).
 
 ### SE-d implementation notes
 
