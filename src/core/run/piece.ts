@@ -17,8 +17,11 @@ import type { ProvenCuts } from './earlier-cuts'
 import type { SenderProgram } from './grbl/sender'
 import type { OperationRecord, RecordEntry } from './operation-record'
 
-/** Which piece a start runs on: the one the last run cut, or a new one. */
-export const PieceSchema = z.enum(['same', 'new'])
+/**
+ * Which piece a start runs on: the one the last run cut, a new one, or (DF1186) one the operator
+ * says everything before the start is cut in, whatever the record holds.
+ */
+export const PieceSchema = z.enum(['same', 'new', 'cut'])
 export type Piece = z.output<typeof PieceSchema>
 
 /** What a start takes from the record, by label. */

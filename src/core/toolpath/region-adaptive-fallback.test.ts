@@ -190,7 +190,8 @@ describe('DF1070: per piece, the narrow pieces at the offset rating', () => {
     const inp = input(port.normalise([rect(5, 5, 40, 9, 4.5)]).unwrap(), size)
     const tp = generateRegionPocket(inp, port).unwrap()
     expect(tp.adaptiveFallbacks).toEqual(['narrow'])
-    const { adaptiveFallbacks: _, ...rest } = tp
+    expect(tp.adaptiveUnused).toBe(true)
+    const { adaptiveFallbacks: _, adaptiveUnused: _unused, ...rest } = tp
     expect(rest).toEqual(whole(inp))
   })
 

@@ -84,32 +84,37 @@ const CASES: [rule: string, title: string, features: Features][] = [
 ]
 
 describe('a chamfer that is not cut (RE4)', () => {
-  it.each(CASES)('%s: %s', async (rule, _title, features) => {
-    const p = await planOf([...features, pocket(3, rect(92, 52, 10, 10, 3))])
-    const op = p.op()
-    expect(op).toBeDefined()
-    const operations = await p.generate()
-    expect(operations.map((o) => o.planOperationId)).not.toContain(op.id)
-    expect(operations.map((o) => o.status)).not.toContain('failed')
-    expect(operations.length).toBeGreaterThan(0)
-    expect(p.query('plan.toolpath.get', { planOperationId: op.id })).toMatchObject({
-      toolpath: null,
-      stale: false,
-    })
-    // still listed, with that finding and no other
-    const listed = p.query('plan.operation.list') as { operations: { id: string }[] }
-    expect(listed.operations.map((o) => o.id)).toContain(op.id)
-    const own = p.findings().filter((w) => w.planOperationId === op.id)
-    expect(own.map((w) => [w.code, w.severity, w.rule])).toEqual([
-      ['plan.edgeBreak', 'warning', rule],
-    ])
-    expect(p.findings().filter((w) => w.severity === 'error')).toEqual([])
-    // the program is the one of the plan without it
-    const program = await p.export()
-    await p.run('plan.update', { disabled: ['edgeBreak1'] })
-    expect(p.op()).toBeUndefined()
-    expect(moves(program)).toEqual(moves(await p.export()))
-  })
+  it.each(CASES)(
+    '%s: %s',
+    async (rule, _title, features) => {
+      const p = await planOf([...features, pocket(3, rect(92, 52, 10, 10, 3))])
+      const op = p.op()
+      expect(op).toBeDefined()
+      const operations = await p.generate()
+      expect(operations.map((o) => o.planOperationId)).not.toContain(op.id)
+      expect(operations.map((o) => o.status)).not.toContain('failed')
+      expect(operations.length).toBeGreaterThan(0)
+      expect(p.query('plan.toolpath.get', { planOperationId: op.id })).toMatchObject({
+        toolpath: null,
+        stale: false,
+      })
+      // still listed, with that finding and no other
+      const listed = p.query('plan.operation.list') as { operations: { id: string }[] }
+      expect(listed.operations.map((o) => o.id)).toContain(op.id)
+      const own = p.findings().filter((w) => w.planOperationId === op.id)
+      expect(own.map((w) => [w.code, w.severity, w.rule])).toEqual([
+        ['plan.edgeBreak', 'warning', rule],
+      ])
+      expect(p.findings().filter((w) => w.severity === 'error')).toEqual([])
+      // the program is the one of the plan without it
+      const program = await p.export()
+      await p.run('plan.update', { disabled: ['edgeBreak1'] })
+      expect(p.op()).toBeUndefined()
+      expect(moves(program)).toEqual(moves(await p.export()))
+      // a steep slope's generation tries several depths and widths (DF1159, DF1177)
+    },
+    60_000,
+  )
 
   it('without a tool for it there is no tool error', async () => {
     const p = await planOf([...CASES[0]![2], pocket(3, rect(92, 52, 10, 10, 3))], { mill: false })

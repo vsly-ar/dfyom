@@ -269,7 +269,7 @@ The returns at the level (SE-b, 62.7 s) are out of reach by proof: every way sti
 Built 2026-12-22. In the user's sloped pocket, open at both ends with an 18 mm high clamp about 60 mm away, every pass lifted to Z20 and came back over the pocket: over 180 lifts at its 0.348 mm stepdown, half of the time. Two causes:
 
 - **The low return was never proven.** Such a pass curves round the standing corner at each end. The return's chords of those arcs lay on the inside, up to 0.025 mm into the shell the next pass cuts, and the proof rightly refused them. A leg's arc is now followed on the side away from what stands: by its tangents' corners where its centre lies on the standing side, by chords as before elsewhere, still within 0.025 mm. The proof itself is unchanged.
-- **Any workholding that reached down to the level raised every lift**, however far away. Now only a return whose straight way comes within 50 mm of a blocked zone (its margin included) lifts to the clearance height (`HOLDER_REACH`). The generator does not know the holder; the distance is past the widest spindle body of the library's holders (Ø80 mm). Farther away it crosses at the retract height, as without workholding. The collision check reads every link against the workholding, holder included, as before.
+- **Any workholding that reached down to the level raised every lift**, however far away. Now only a return whose straight way comes within 50 mm of a blocked zone (its margin included) lifts to the clearance height (`HOLDER_REACH`). Without a stated holder the distance is past the widest spindle body of the library's holders (Ø80 mm); a trusted setup knows a [stated one](#the-stated-holder-df1163). Farther away it crosses at the retract height, as without workholding. The collision check reads every link against the workholding, holder included, as before.
 
 Below the retract height outside the stock the rule is the same: only where a fed move has been. So a level's first passes, and a start no fed move reached, still go over the retract height and are fed down from there.
 
@@ -303,6 +303,41 @@ Built 2026-12-22 (OP2 of [proposal-optimal-paths.md](proposal-optimal-paths.md#l
 | 0.348 mm stepdown, Advanced user on                 | 27 → 4          | 13.5 → 12.3 min |
 
 Tests: `side-passes.test.ts` (every way that stays down is checked against the swept ground by an oracle of its own; levels cut call after call equal one call), `slope.climb.test.ts` (no rapid in material).
+
+### Offset rings (DF1162)
+
+Built 2026-12-22: `core/toolpath/level-joins.ts`, for a slope's clearing by offset rings (`levels` of the request). Each level is a toolpath of its own that ended at the clearance height; the next one came down again at the plunge rate from over the stock, through air.
+
+- **The way.** From where the tool stops to where it goes down next, between levels and within one: 0.2 mm up (`LINK_LIFT`), across at the X/Y maximum, straight or with one or two bends on points where it ran at that level, and down from there with the entry as it was. No farther than lifting is worth, as [above](#staying-down-df1151).
+- **The proof** is the low returns', stricter: the tool's whole width stays on ground **this operation** has fed over **at that level or deeper**, outside the stock too. What earlier operations cut does not count. The holder is then nowhere it was not as low before (a disc covered by the tool's discs keeps the holder's disc in theirs), so workholding nearby needs no exception.
+- **Else it lifts as before**, and inside the stock comes down at rapid to 0.5 mm over the depth it has cut in that column itself.
+- Side passes keep [their own links](#staying-down-df1151); their cuts count as ground.
+
+| Two mirrored slopes, about 5 mm deep (clearing and finish) | Lifts over 5 mm | Time        |
+| ---------------------------------------------------------- | --------------- | ----------- |
+| The one far from workholding, Advanced user on             | 23 → 9          | 376 → 298 s |
+| The one within 50 mm of it, Advanced user on               | 26 → 12         | 400 → 321 s |
+| Advanced user off, both                                    | 26 → 12         | 400 → 305 s |
+
+The lifts left lead to runs of the walls' ring at ground not cut yet, and to the slope finish. Adaptive clearing takes 167 and 214 s there; Plan [says so](proposal-optimal-paths.md#checked-by-generated-time-df1159). Tests: `slope-joins.test.ts` (same cuts, links meet nothing on a height field, a rapid is no cut ground).
+
+### The stated holder (DF1163)
+
+Built 2026-12-22, for setups trusted by **Advanced user** only; with it off nothing changes. Of two mirrored slopes one lay within 50 mm of a clamp: there side passes lost the free room outside the stock and lifted to the clearance height, 18 lifts against 2.
+
+- **The distance** is `holderReach` ([keep-out.ts](../../src/core/toolpath/keep-out.ts)): the widest part of the collision check's own envelope (`toolEnvelope`: tool or shank, nut, body, each from its height over the tip at the plan's stickout) that hangs below the highest item's top and margin when the tip is at the operation's deepest level, and 0.1 mm for the 2D offsets. The check's margin is in the blocked zones already. A body that passes over the item at that depth does not count.
+- **Not stated:** 50 mm (`HOLDER_REACH`). A holder's sizes are stored all or none, so a stated one is complete.
+- **Where:** side passes (returns, free room outside the stock), the ways between the slope finish's rows, entries beside the stock ([DF1158](../modes/safe-links.md#nothing-but-the-setup-df1157); there every part counts, at any height).
+- **Found on the way:** a rapid down beside the stock (DF1157) kept the tool off the workholding, not the holder; the export's check refused such a program. Near an item it is now fed down at the pass's start, as without the setting. Holders not stated: 50 mm here too.
+
+| The slope near the clamp, Advanced user on | Lifts over 5 mm | Time (clearing and finish) | Its mirror image, far from it |
+| ------------------------------------------ | --------------- | -------------------------- | ----------------------------- |
+| Adaptive clearing                          | 18 → 4          | 214 → 177 s                | 2 lifts, 167 s                |
+| Offset rings                               | 12 → 9          | 321 → 300 s                | 9 lifts, 298 s                |
+
+The two lifts more that adaptive clearing keeps have nothing to do with the clamp. Climb cutting runs the other way along the mirror image, so two of its levels end at the far end from where the next one starts, and the way back crosses at the retract height.
+
+Tests: `holder-reach.test.ts` (a tall clamp: a reach without the body is refused by `checkWorkholding`, the generated links are not).
 
 ### SE-d implementation notes
 

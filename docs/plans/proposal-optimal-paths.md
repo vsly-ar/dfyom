@@ -1,6 +1,6 @@
 # Proposal: near-optimal toolpaths, slope roughing first
 
-Status: draft (2026-12-22; OP2 and OP1 built, OQ1 to be confirmed by the user) · Request: user TG #1164 (hardening [DF1150–DF1156](hardening.md#intake-user-feedback-goes-here)) · Stage: 2a ([next.md](next.md#stages)) · Builds on: [proposal-side-entry.md](proposal-side-entry.md) (side passes, low returns), [sloped-floor.md](../modes/sloped-floor.md), [feeds-speeds.md](../architecture/feeds-speeds.md) (F14, load), [safe-links.md](../modes/safe-links.md), the [optimisation engine vision](../architecture/proposal-stock-model.md#5-optimisation-engine-vision) · Terms: [glossary.md](../glossary.md)
+Status: draft (2026-12-22; OP1, OP2 and OP3 built, OQ1 to be confirmed by the user) · Request: user TG #1164 (hardening [DF1150–DF1156](hardening.md#intake-user-feedback-goes-here)) · Stage: 2a ([next.md](next.md#stages)) · Builds on: [proposal-side-entry.md](proposal-side-entry.md) (side passes, low returns), [sloped-floor.md](../modes/sloped-floor.md), [feeds-speeds.md](../architecture/feeds-speeds.md) (F14, load), [safe-links.md](../modes/safe-links.md), the [optimisation engine vision](../architecture/proposal-stock-model.md#5-optimisation-engine-vision) · Terms: [glossary.md](../glossary.md)
 
 The user: we know the stock at any point, the tool, holder, spindle and workholding, so the app can plan close to the best path; this is the project's main selling point.
 
@@ -85,6 +85,18 @@ Common to all: levels end at the slope plus its leave (as [today](../modes/slope
 - **Kept** along the pocket's vertical walls: the V-bit stays its radius away from them and cannot finish them.
 - **Kept** on a slope without a slope finish pass, as the last cut on its steps.
 - A walls pass left with no run writes nothing, no section either.
+
+**Built 2026-12-22 (DF1152)**, rules in [sloped-floor.md § Walls only at walls](../modes/sloped-floor.md#walls-only-at-walls-df1152). Two things differ from the above. The clearing cuts the steps, so nothing is left to the slope finish that it did not have before. And beside real walls the ring is split only where that saves time: always splitting made closed slopes up to 7 % slower, by a plunge per run.
+
+Clearing time on test slopes 90 mm long (hardwood, Ø 6, open at the low side and both ends), the finish unchanged in time and layers:
+
+| Slope      | Adaptive    | Offset      |
+| ---------- | ----------- | ----------- |
+| 15 mm, 45° | 137 → 118 s | 276 → 201 s |
+| 12 mm, 45° | 52 → 47 s   | 207 → 162 s |
+| 9 mm, 30°  | no ring     | 72 → 55 s   |
+
+The measured case gains nothing: [DF1110](../modes/sloped-floor.md#beside-an-earlier-cut-df1110) had already taken the ring away there, and its programs are the same byte for byte. The header line of the empty walls section stays (DF1160).
 
 ### What is left for the finish
 
@@ -187,7 +199,7 @@ Built 2026-12-22 (DF1150): `core/feeds-speeds/slope-time.ts` (estimate and searc
 - **Estimate.** Seconds of the side passes per level (cut, return, step over, plunge) plus the slope finish's rows in its step layers. The levels are counted as the generator counts them, over the opened region.
 - **Pairs tried.** Stepovers from the rated one to 0.5 D in 0.01 D; for each the deepest stepdown of equal mean force (F14), never deeper than the rated one, and up to 8 more levels. The feed follows chip thinning (F3), so depth, mean force and chip stay within the rating.
 - **Auto mode, no applied preset:** the fastest pair is used if the estimate says it saves at least 10 %, and if the calculator, rating it again, brings no new warning. An entered stepdown or stepover stays and only the other is chosen; with an entered feed rate nothing is chosen. The derivation gets a step `slopeTime`.
-- **Proven preset:** its pair stays. A faster pair of the same mean force is only offered, as the info finding `slopeFaster` with its estimated time, marked as not tested on this machine; the user enters it by hand ([OQ1](#questions-for-the-user)). Other presets stay without a note.
+- **Proven preset:** its pair stays. A faster pair of the same mean force is only offered, as the info finding `pairFaster`, marked as not tested on this machine, once its generated time is known to save 10 % ([below](#checked-by-generated-time-df1159)); the user takes it with one click ([OQ1](#questions-for-the-user)). Other presets stay without a note.
 - **Which slopes.** Only where side passes do all of the clearing: an axis-aligned rectangle that runs out of the stock at both ends and falls, all along, into a flat pocket cut before it and at least as deep, in a strip too narrow for adaptive; a plain flat end mill; no roughing pass, tile or tilted plane. Elsewhere the walls' rings take most of the time (OP3, DF1152) and pairs chosen by this estimate were up to 3 times slower when generated, so nothing is chosen there.
 
 **The measured pocket, generated** (clearing + slope finish, minutes; no rapid through metal, none below the stock bottom):
@@ -201,7 +213,47 @@ Built 2026-12-22 (DF1150): `core/feeds-speeds/slope-time.ts` (estimate and searc
 
 The gain is the proven load, not the choice: since [OP2](proposal-side-entry.md#staying-down-df1151) a pass costs little beside its cut, so in auto mode no pair saves 10 % here and the calculator's stays. The offered pair was generated at a plunge of 106 mm/min, the preset's row at 152; at 106 the proven pair takes 2.71 minutes with the setting off, so there the offer saves nothing.
 
-**How good the estimate is.** On the measured pocket generated ÷ estimated is 0.94–1.05 (eight pairs). The target of 15 % is **missed** on the test slopes (4–9 mm wide, 20–60°, aluminium and hardwood): 1.06–1.58 in aluminium and 0.32–1.72 in hardwood, mostly because the finish's step layers depend on the steps' real shape. On the 14 of them that were generated no pair used was slower than the calculator's, but in hardwood the pairs promised to save 46–74 % and saved 3–30 %. That is a sample, not a proof. The finding's seconds are such estimates too, and do not know the **Advanced user** setting. Left: DF1159.
+**How good the estimate is.** On the measured pocket generated ÷ estimated is 0.94–1.05 (eight pairs). The target of 15 % is **missed** on the test slopes (4–9 mm wide, 20–60°, aluminium and hardwood): 1.06–1.58 in aluminium and 0.32–1.72 in hardwood, mostly because the finish's step layers depend on the steps' real shape. On the 14 of them that were generated no pair used was slower than the calculator's, but in hardwood the pairs promised to save 46–74 % and saved 3–30 %. That is a sample, not a proof. So no finding names an estimate ([below](#checked-by-generated-time-df1159)). Left: the estimate itself (DF1159).
+
+### Checked by generated time (DF1159)
+
+Built 2026-12-22: `core/plan/slope-suggestion.ts`, on the pattern of [rough-suggestion.md](../modes/rough-suggestion.md#generating-the-best-one).
+
+- **The other pair is generated too.** `plan.toolpath.generate` ends with a trial plan for each slope with two pairs (at most 6 per job): the offered pair beside a proven preset's, the calculator's own beside the one auto mode chose. Clearing and slope finish are generated as if the user had entered the values.
+- **Findings** (`plan.check`, info), only when both are generated and the other pair saves at least **10 %** of clearing and finish together: `pairFaster` (the offer) and `pairSlower` (auto mode's choice is slower than the calculator's own pair). **Use this cut** enters the values on the clearing pass, one undo step.
+- **Offset rings against adaptive clearing** (DF1162): a slope cleared by offset rings gets a trial with adaptive clearing, its other values as they are. `slopeAdaptive` at the same 10 %; **Use adaptive clearing** sets it on the pass.
+- **Advanced user** is known: the times are read from the toolpath cache, which keeps each mode's toolpaths apart. After a switch nothing is said until the plan is generated again.
+- **Never swapped by itself.** Auto mode's pair stays until the user takes the other one: a plan's inputs must not depend on what happens to be cached, else the same project would give another program after a restart, and a stopped run could not go on by line.
+
+On the test slopes the estimate offered another pair beside 18 of 25 proven presets; generated, 12 of them were slower and one saved 10 %. On the measured pocket the offer is 1 % slower with **Advanced user** on and 3 % slower with it off (its mirrored twin: 3 % and under 1 % faster), so it is not shown; the trials take about 1 s of a generation of 22 s.
+
+## Flat pockets by time (DF1177)
+
+OP5's first part: the same choice for a **flat pocket cleared adaptively**. A wider cut in shallower levels of the same mean force needs fewer passes, so fewer ways back, and a thicker chip share per turn.
+
+**Measured** on generated toolpaths with acceleration, pairs of equal mean force and chip, one flat end mill Ø 6.22 in aluminium, two pockets with an entry and walls each:
+
+| Stepover | 23 × 60 mm, open into the waste | 13.8 × 13 mm, closed |
+| -------- | ------------------------------- | -------------------- |
+| 0.09 D   | 2361 s (before)                 | 1080 s (before)      |
+| 0.16 D   | 1830 s                          | 901 s                |
+| 0.23 D   | **1704 s**                      | **805 s**            |
+| 0.26 D   | 1897 s (one level more)         | 884 s                |
+| 0.32 D   | 1974 s                          | 881 s                |
+| 0.40 D   | 2934 s                          | 923 s                |
+| 0.50 D   | 3579 s                          | 1174 s               |
+
+Over 0.3 D the passes of an open pocket lose the wall and end early. On 63 more cases (rectangles, open pockets and circles at several starting loads, aluminium and hardwood, 4 to 10 mm deep, Ø 6) the rule below took 61 % of the time of the starting pairs in total, 1.3 % over the best pair of each, and no case was slower. Circles of Ø 18 to 30 mm were slower beyond 0.16 D.
+
+**Rule** (`core/feeds-speeds/flat-time.ts`, read from the plan by `core/plan/passes/flat-pair.ts`):
+
+- **The time** of a pair is proportional to `levels / a_e · (1 / feed + the way back)`; the way back counts the machine's fastest feed and its acceleration over a pass of 2 D. The pocket's area falls out. The depth starts at the stock's face where the pocket opens into the waste round the part: a facing of the part leaves that waste standing.
+- **The pairs tried:** stepovers from the rated one up to 0.26 D in a rectangle, 0.16 D in a round pocket or any other outline. The stepdown is the deepest of the rated mean force (F14) and never deeper than rated; the feed keeps the rated chip (F3).
+- **Taken** when the estimate saves at least 10 %. Only the stepover is set; the calculator rates stepdown and feed at it with every limit (power, stickout, flute length). A pair that brings a new warning is not taken.
+- **Not touched:** an entered or locked stepover, an entered feed, the pair of a preset. A proven preset's pair stays and the quicker one is offered; auto mode's choice is held against the calculator's own pair. Both are said only at 10 % of [generated time](#checked-by-generated-time-df1159), and only where the pocket cuts for a minute or more: comparing generates the pocket once more.
+- **Not timed:** steel (a wide cut heats the edge), passes both ways, a corner radius, a clearing after a roughing pass.
+
+Tests: `flat-time.test.ts`, `passes/flat-pair.test.ts`.
 
 ## Patents
 
@@ -217,15 +269,15 @@ No legal conclusions here; the owner decides, as in [TQ1](proposal-trochoidal-sl
 
 Case times are roughing + finish of one pocket. **Estimates:** the model × 1.26 for roughing, the finish by its measured time per row. Start: 223 + 56 = **279 s** with DF1142.
 
-| Slice | Row    | Content                                                                                                                                                    | Tests                                                                                                                                                                       | The case                                            |
-| ----- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
-| OP1   | DF1150 | The cost, the limits before generating, and the pair (`a_e`, `n`) by enumeration for side-passed slopes with their finish; a proven preset sets the rating | Estimate against generated time within 15 % after a fixed factor on three slopes; the choice never slower than today's; forces ≤ the rating (property); entered values kept | **172 s** at the proven load; 260 s at today's load |
-| OP2   | DF1151 | **Done 2026-12-22** ([notes](proposal-side-entry.md#staying-down-df1151)). Links at the level, levels joined, low slope finish links                       | Lifts per piece = 1 in and out; links cut nothing (height map); unknown clamp: nothing outside swept ground; a clamp in the way still lifts                                 | 155 s                                               |
-| OP3   | DF1152 | The walls pass only on vertical walls                                                                                                                      | No walls section on the case; a closed slope keeps its three walls; the surface after the finish within the scallop                                                         | 155 s (63 s less for the program that ran)          |
-| OP4   | DF1153 | Orders B and C as candidates                                                                                                                               | A shallow slope takes B, the case A; reach and holder limits; B refused with a closed low side                                                                              | 155 s (C or B not better here)                      |
-| OP5   | DF1154 | The same chooser for flat pockets, facings and rests: pair, entry side, order of pieces; DF1065's choice moves into it                                     | Reference parts: none slower, oracles clean                                                                                                                                 | not concerned                                       |
-| OP6   | DF1155 | The longer search with **Optimize**                                                                                                                        | Same result twice; cancel keeps the best; better than the shortlist at equal trials, else shipped without Bayesian optimisation                                             | up to 5 % (a guess)                                 |
-| OP7   | DF1156 | Both ways for side passes, after DF1044                                                                                                                    | Conventional width ≤ the proven one; no link between passes                                                                                                                 | about 150 s at half width, 135 s at full            |
+| Slice | Row    | Content                                                                                                                                                                              | Tests                                                                                                                                                                       | The case                                            |
+| ----- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| OP1   | DF1150 | The cost, the limits before generating, and the pair (`a_e`, `n`) by enumeration for side-passed slopes with their finish; a proven preset sets the rating                           | Estimate against generated time within 15 % after a fixed factor on three slopes; the choice never slower than today's; forces ≤ the rating (property); entered values kept | **172 s** at the proven load; 260 s at today's load |
+| OP2   | DF1151 | **Done 2026-12-22** ([notes](proposal-side-entry.md#staying-down-df1151)). Links at the level, levels joined, low slope finish links                                                 | Lifts per piece = 1 in and out; links cut nothing (height map); unknown clamp: nothing outside swept ground; a clamp in the way still lifts                                 | 155 s                                               |
+| OP3   | DF1152 | The walls pass only on vertical walls                                                                                                                                                | No walls section on the case; a closed slope keeps its three walls; the surface after the finish within the scallop                                                         | 155 s (63 s less for the program that ran)          |
+| OP4   | DF1153 | Orders B and C as candidates                                                                                                                                                         | A shallow slope takes B, the case A; reach and holder limits; B refused with a closed low side                                                                              | 155 s (C or B not better here)                      |
+| OP5   | DF1154 | The same chooser for flat pockets ([adaptive ones built](#flat-pockets-by-time-df1177), DF1177), facings and rests: pair, entry side, order of pieces; DF1065's choice moves into it | Reference parts: none slower, oracles clean                                                                                                                                 | 3555 → 2549 s on four flat pockets                  |
+| OP6   | DF1155 | The longer search with **Optimize**                                                                                                                                                  | Same result twice; cancel keeps the best; better than the shortlist at equal trials, else shipped without Bayesian optimisation                                             | up to 5 % (a guess)                                 |
+| OP7   | DF1156 | Both ways for side passes, after DF1044                                                                                                                                              | Conventional width ≤ the proven one; no link between passes                                                                                                                 | about 150 s at half width, 135 s at full            |
 
 From 34 min for the roughing that ran to about 2 min for the roughing after OP2: some 17 times faster, not 100. The limit is the proven removal rate (48 s of cutting) and the machine's 3000 mm/min on the way back.
 

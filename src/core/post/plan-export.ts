@@ -57,7 +57,12 @@ import {
   type ReadsBefore,
   withoutCutsOf,
 } from '../toolpath/generate'
-import { NOTHING_PROVEN, sectionProven, type EarlierCuts } from '../plan/earlier-cuts'
+import {
+  NOTHING_PROVEN,
+  operationProven,
+  sectionProven,
+  type EarlierCuts,
+} from '../plan/earlier-cuts'
 import type { Vec3 } from '../toolpath/model'
 import { facingRows } from '../toolpath/inputs'
 import { maxOverreach, type Overreach } from '../toolpath/overreach'
@@ -264,6 +269,12 @@ export interface PlanExport extends ProgramExport {
     whole: boolean,
     cuts: EarlierCuts,
   ): AppResult<void>
+  /**
+   * DF1186: what the plan cuts before this program starts (before `line`'s operation, for a start
+   * at a line): the operations of the earlier setups and of this one, each with its own id when no
+   * section of it is left, and its passes.
+   */
+  cutBeforeStart(line?: number): { readonly operationId: string; readonly ids: readonly string[] }[]
 }
 
 const neverAborted = new AbortController().signal
@@ -415,7 +426,11 @@ export async function exportPlan(
     const id = input.planOperationId
     const ids = input.operations.map((o) => o.id)
     // progress names the operation, never its id (DF43: "Export: Pocket 1: pass 2/4")
-    const label = planOpLabel(part, { designOperationIds: ids, ...aidName(plan.dto, id) })
+    const label = passNamed(
+      setup,
+      id,
+      planOpLabel(part, { designOperationIds: ids, ...aidName(plan.dto, id) }),
+    )
     opts.progress?.({ done: i, total, label })
     const tp = await ensureToolpath(
       cache.unwrap(),
@@ -534,7 +549,9 @@ export async function exportPlan(
   const provenBefore = (cuts: EarlierCuts): readonly Before[] | undefined =>
     inOrder
       ? before
-      : before?.filter((b) => b.input.cut === true || cuts.proven.has(b.input.planOperationId))
+      : before?.filter(
+          (b) => b.input.cut === true || operationProven(b.input.planOperationId, cuts),
+        )
   const under = provenBefore(earlier)
   // a section resume (M5): the operations left out are cut, so they lower the field and the
   // resumed operation's re-entry is planned over what they left; it starts as generated, from the
@@ -580,7 +597,7 @@ export async function exportPlan(
     const own = plan.setups.find((x) => x.operations.some((o) => o.id === id))
     const o = own?.operations.find((x) => x.id === id)
     if (own === undefined || o === undefined) return UNKNOWN_OPERATION
-    const name = planOpLabel(part, { ...o, ...aidName(plan.dto, id) })
+    const name = passNamed(own, id, planOpLabel(part, { ...o, ...aidName(plan.dto, id) }))
     return own.id === setup.id ? name : `${name} in ${own.name}`
   }
   const readsOf = (i: number) =>
@@ -593,7 +610,7 @@ export async function exportPlan(
       : plan.setups
           .slice(0, setupIndex)
           .flatMap((x) => x.operations.map((o) => o.id))
-          .filter((id) => ids.has(id) && !cuts.proven.has(id))
+          .filter((id) => ids.has(id) && !operationProven(id, cuts))
   }
   // what is not known to be finished where `among` cut, in the order it would be cut
   const missing = (
@@ -1173,6 +1190,31 @@ export async function exportPlan(
         if (i !== undefined) return refuse(i, missing([i], stands, cuts)[0] ?? UNKNOWN_OPERATION)
         return inStandingStock(among, stands, cuts, over)
       },
+      cutBeforeStart: (line?: number) => {
+        // as `startAtLine`: a line of no operation is the next one's
+        const at =
+          line === undefined
+            ? from
+            : (program[
+                e.lineOps.subarray(Math.max(0, line - 1)).find((k) => k >= 0) ?? program.length
+              ] ?? all.length)
+        const enabled = new Set(setup.passes.filter((p) => p.enabled).map((p) => p.id))
+        const own = new Map<string, string[]>()
+        units.sections.slice(0, at).forEach((s) => {
+          const passes = s.passes.filter((p) => enabled.has(p.id)).map((p) => p.id)
+          own.set(s.planOperationId, [...(own.get(s.planOperationId) ?? []), ...passes])
+        })
+        const left = new Set(units.sections.slice(at).map((s) => s.planOperationId))
+        return [
+          ...plan.setups
+            .slice(0, setupIndex)
+            .flatMap((s) => s.operations.map((o) => ({ operationId: o.id, ids: [o.id] }))),
+          ...[...own].map(([id, passes]) => ({
+            operationId: id,
+            ids: left.has(id) ? passes : [...passes, id],
+          })),
+        ]
+      },
       setupId: setup.id,
       regenerated,
       softLimitChecked: opts.workZero !== undefined,
@@ -1374,6 +1416,10 @@ function exportDrawnOnly(
     apart: [],
     // a line inside the laser's part is refused by Run's head change check (headOrder)
     startAtLine: () => Ok(undefined),
+    cutBeforeStart: () =>
+      plan.setups
+        .slice(0, setupIndex)
+        .flatMap((s) => s.operations.map((o) => ({ operationId: o.id, ids: [o.id] }))),
     setupId: setup.id,
     regenerated: [],
     softLimitChecked: opts.workZero !== undefined,
@@ -1537,8 +1583,13 @@ class SectionOrder {
     return i < 0 ? undefined : i
   }
 
-  /** Section `i` cut before the program starts: marked as cut, or proven. */
+  /** Section `i`, left out by the start: cut before it (marked, proven or said to be). */
   proven(i: number, cuts: EarlierCuts): boolean {
+    return cuts.all === true || this.recorded(i, cuts)
+  }
+
+  /** Section `i` marked as cut, or proven by the record. */
+  private recorded(i: number, cuts: EarlierCuts): boolean {
     const s = this.sections[i]!
     return (
       this.ops.some((o) => o.planOperationId === s.planOperationId && o.cut === true) ||
@@ -1553,8 +1604,8 @@ class SectionOrder {
    */
   cutBefore(id: string, at: number, start: number, cuts: EarlierCuts, inOrder: boolean): boolean {
     const own = this.sections.flatMap((x, i) => (x.planOperationId === id ? [i] : []))
-    if (own.length === 0) return inOrder || cuts.proven.has(id)
-    return own.every((i) => (i >= start ? i < at : false) || this.proven(i, cuts))
+    if (own.length === 0) return inOrder || operationProven(id, cuts)
+    return own.every((i) => (i >= start ? i < at || this.recorded(i, cuts) : this.proven(i, cuts)))
   }
 }
 
@@ -1575,6 +1626,17 @@ function sameFrom(a: Toolpath, b: Toolpath, skipApproach: boolean): boolean {
     return JSON.stringify(all.slice(Math.max(0, first)))
   }
   return a === b || moves(a) === moves(b)
+}
+
+/**
+ * DF1186: a slope's finish is an operation of its own with its pocket's name: named with its pass
+ * ("Pocket 1 · Slope finish"), so the two can be told apart in a program and in Run.
+ */
+function passNamed(setup: SetupDTO, id: string, label: string): string {
+  const own = setup.passes.filter((p) => p.enabled && p.targets.some((t) => t.op === id))
+  return own.length === 1 && own[0]!.type === 'slope'
+    ? `${label} · ${passName('slope', undefined)}`
+    : label
 }
 
 /** What a text operation writes, for its comment (docs/modes/text.md#cutting). */

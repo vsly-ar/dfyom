@@ -85,6 +85,8 @@ describe('a run of version 0.6.66', () => {
     const start = { from: OUTLINE, piece: 'same' }
     expect(await said(start)).toEqual([IN_THE_AIR])
     expect(await said({ ...start, piece: 'new' })).toEqual([])
+    // DF1186: the operator says everything before the start is cut
+    expect(await said({ ...start, piece: 'cut' })).toEqual([])
 
     const job = await t.job('run.job.start', { planId: old.planId, setupId: old.setupId, ...start })
     let failed: unknown

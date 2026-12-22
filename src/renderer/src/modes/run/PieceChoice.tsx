@@ -6,7 +6,7 @@
 // docs/conventions/ui.md#run-mode-safety-ui
 import { useId } from 'react'
 import { runMessages, runTip } from '../../messages/run'
-import { LabelInfo, SegmentedControl, TruncatedText } from '../../ui'
+import { Checkbox, LabelInfo, SegmentedControl, TruncatedText } from '../../ui'
 import { hhmm } from './machine-state'
 import { useRun, useRunStore } from './run-store'
 import styles from './Run.module.css'
@@ -21,7 +21,50 @@ function endedAt(ms: number, now = new Date()): string {
     : `${d.toLocaleDateString()} ${hhmm(ms)}`
 }
 
-export function PieceChoice(): React.JSX.Element | null {
+export function PieceChoice(): React.JSX.Element {
+  return (
+    <>
+      <Piece />
+      <EarlierCut />
+    </>
+  )
+}
+
+/**
+ * DF1186: "Everything before this start is cut": the operator's word where the record cannot tell
+ * (shown when the start is refused for it, never ticked at first, for this start only).
+ * Doc: docs/modes/run-operations.md#start-anyway-hardening-df1186
+ */
+function EarlierCut(): React.JSX.Element | null {
+  const store = useRunStore()
+  const piece = useRun((s) => s.piece)
+  const asked = useRun((s) => s.pieceAsk !== undefined)
+  const refused = useRun(
+    (s) =>
+      s.preflightCheck.state === 'failed' &&
+      s.preflightCheck.error.issues.some(
+        (i) => i.rule === 'earlierUnfinished' || typeof i.params?.['after'] === 'string',
+      ),
+  )
+  const said = piece === 'cut'
+  // a new piece has nothing cut in it
+  if (piece === 'new' || (!said && !refused)) return null
+  return (
+    <div data-earlier-cut="">
+      <LabelInfo label={runMessages.about(m.allCut)} info={runTip('piece', m.allCutHint)}>
+        <Checkbox
+          label={m.allCut}
+          checked={said}
+          onCheckedChange={(c) =>
+            store.getState().setPiece(c === true ? 'cut' : asked ? 'same' : undefined)
+          }
+        />
+      </LabelInfo>
+    </div>
+  )
+}
+
+function Piece(): React.JSX.Element | null {
   const store = useRunStore()
   const ask = useRun((s) =>
     s.preflightCheck.state === 'piece' ? s.preflightCheck.ask : s.pieceAsk,
@@ -46,7 +89,8 @@ export function PieceChoice(): React.JSX.Element | null {
           { value: 'same', label: m.same },
           { value: 'new', label: m.new },
         ]}
-        value={piece}
+        // the operator's word (`EarlierCut`) is about the same piece
+        value={piece === 'cut' ? 'same' : piece}
         onValueChange={(v) => store.getState().setPiece(v)}
         aria-describedby={factsId}
         className={styles['startAtThenChoice']}

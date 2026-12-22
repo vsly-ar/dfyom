@@ -48,7 +48,13 @@ import { truthBeforeInput, type UpstreamEntry } from '../plan/truth-before'
 import { mayReadSlopeTruth, readsSlopeTruth, slopeTruth, tiltTruth } from '../plan/tilt-truth'
 import { hashJson } from '../plan/snapshot'
 import { readsSeed, readsTruth } from '../stock/adaptive-seed'
+import type { Box } from './beside-stock'
 import { trusting, type GeneratorRequest } from './request'
+import { holderReach } from './keep-out'
+import { resolveHolder } from '../library/holder'
+import { toolEnvelope } from '../plan/workholding/envelope'
+import { holderSizes } from '../plan/workholding/findings'
+import { footprintBounds } from '../plan/workholding/obstacles'
 import { CLAMPS_STATED, type ToolpathCache } from './cache'
 import { toGeneratorInputs } from './inputs'
 import { capToolFeeds } from './tool-cap'
@@ -56,6 +62,13 @@ import type { Toolpath } from './model'
 import { toolpathOverreach, type Overreach } from './overreach'
 import { restShading } from './rest-shading'
 import { roughTrials, trialInputs } from '../plan/rough-suggestion'
+import {
+  FLAT_MIN_SECONDS,
+  secondsOf,
+  slopeTrialInputs,
+  slopeTrials,
+  type SlopeTrial,
+} from '../plan/slope-suggestion'
 import { Tool } from '../library/tool'
 import { ToolpathSchema } from './schemas'
 import { setupOrientation } from './wcs'
@@ -456,6 +469,55 @@ const trustedInput = (cache: ToolpathCache, input: PlanOperationInput): boolean 
   cache.trustSetup && input.setup.tilt === undefined && !input.inputHash.endsWith(CLAMPS_STATED)
 
 /**
+ * DF1163: in a trusted setup the keep-out knows the stated holder, by the collision check's own
+ * envelope (`checkOperations`: the tool's holder, else the machine's, at the plan's stickout). Not
+ * in the hash: that holds the tool, the machine and the stickout already.
+ */
+export function withHolder(input: PlanOperationInput, trusted: boolean): PlanOperationInput {
+  if (!trusted || input.keepOut === undefined) return input
+  const sizes = resolveHolder(input.tool, input.machine).mapOr(undefined, holderSizes)
+  if (sizes === undefined) return input
+  const t = input.tool
+  const holder = toolEnvelope(
+    {
+      diameter: t.diameter.canonical,
+      ...(t.shankDiameter.isSome() ? { shankDiameter: t.shankDiameter.unwrap().canonical } : {}),
+    },
+    input.stickout,
+    sizes,
+  ).map(({ radius, zFrom }) => ({ radius, zFrom }))
+  return { ...input, keepOut: { ...input.keepOut, holder } }
+}
+
+/** The request of an operation, as its setup's trust has it (DF1157, DF1158, DF1163). */
+function requestOf(
+  cache: ToolpathCache,
+  input: PlanOperationInput,
+  region2d: Region2dPort | undefined,
+): AppResult<GeneratorRequest> {
+  const trusted = trustedInput(cache, input)
+  const own = withHolder(input, trusted)
+  return toGeneratorInputs(own, region2d).map((r) => (trusted ? trusting(r, holderBoxes(own)) : r))
+}
+
+/**
+ * DF1158: where the holder could meet the setup's workholding, for the kinds that are told of it
+ * (facing, pocket): the items' boxes grown by their margin and the holder's reach.
+ */
+export const holderBoxes = (
+  input: Pick<PlanOperationInput, 'kind' | 'keepOut'>,
+): readonly Box[] | undefined =>
+  input.kind === 'facing' || input.kind === 'pocket'
+    ? (input.keepOut?.zones ?? []).map((z) =>
+        // (an entry may go as deep as the operation: every part of the holder counts)
+        footprintBounds(
+          z.footprint,
+          holderReach(input.keepOut!, -Infinity) + input.keepOut!.margin,
+        ),
+      )
+    : undefined
+
+/**
  * The current toolpath of one plan operation: the cache entry for its `inputHash`, else
  * generated on the `toolpath` lane and stored. Shared by the job and the export.
  *
@@ -481,9 +543,7 @@ export async function ensureToolpath(
   const generated =
     input.generationHash === input.inputHash ? undefined : cache.get(input.generationHash)
   if (generated !== undefined) {
-    const request = toGeneratorInputs(input, region2d).map((r) =>
-      trustedInput(cache, input) ? trusting(r) : r,
-    )
+    const request = requestOf(cache, input, region2d)
     if (request.isErr()) return request
     const trimmed = await airTrimmed(
       cache,
@@ -503,9 +563,7 @@ export async function ensureToolpath(
   // SM-10h: a tilted setup's operation starts at what the earlier setups left
   const truthful = await withTiltTruth(cache, workers, input, ctl, region2d, upstream)
   if (truthful.isErr()) return truthful
-  const request = toGeneratorInputs(truthful.unwrap(), region2d).map((r) =>
-    trustedInput(cache, input) ? trusting(r) : r,
-  )
+  const request = requestOf(cache, truthful.unwrap(), region2d)
   if (request.isErr()) return request
   let req = request.unwrap()
   let view: string | undefined
@@ -572,13 +630,17 @@ function laserOutcomes(
 
 /** The job's progress label while the roughing suggestions' trials generate (FR3). */
 export const ROUGH_TRIALS_LABEL = 'Roughing suggestions'
+/** The same while the pockets' other pairs generate (DF1159, DF1177). */
+export const SLOPE_TRIALS_LABEL = 'Cuts compared'
 
 /**
- * FR3: generates the roughing and rest toolpaths of plan `planId`'s roughing suggestion trials
- * (`roughTrials`) into the cache, after the plan's own operations; a trial that fails is left
- * (no suggestion), an abort aborts. Doc: docs/modes/rough-suggestion.md#generating-the-best-one
+ * FR3, DF1159: generates the toolpaths of plan `planId`'s trials into the cache, after the plan's
+ * own operations: the pockets' other pairs (`slopeTrials`, a flat pocket's when it cuts for
+ * `FLAT_MIN_SECONDS`), then the roughing suggestions'
+ * (`roughTrials`). A trial that fails is left (no finding), an abort aborts.
+ * Doc: docs/modes/rough-suggestion.md#generating-the-best-one
  */
-async function generateRoughTrials(
+async function generateTrials(
   doc: ProjectDoc,
   planId: string,
   cache: ToolpathCache,
@@ -588,16 +650,33 @@ async function generateRoughTrials(
   const region2d = ctx.services.region2d
   const tools =
     ctx.services.library?.list('tool').items.filter((i) => i.values instanceof Tool) ?? []
-  const trials = roughTrials(doc, planId, { cache, tools, region2d })
+  const pairs = slopeTrials(doc, planId)
+  const own = pairs.some((t) => t.flat === true)
+    ? planOperationInputs(doc, planId, undefined, region2d).unwrapOr([])
+    : []
+  const worth = (t: SlopeTrial) =>
+    t.flat !== true || (secondsOf(cache, t.planOperationId, own) ?? 0) >= FLAT_MIN_SECONDS
+  const trials = [
+    ...pairs.filter(worth).map((t) => ({
+      ...t,
+      label: SLOPE_TRIALS_LABEL,
+      inputs: () => slopeTrialInputs(t, region2d),
+    })),
+    ...roughTrials(doc, planId, { cache, tools, region2d }).map((t) => ({
+      ...t,
+      label: ROUGH_TRIALS_LABEL,
+      inputs: () => trialInputs(t, region2d),
+    })),
+  ]
   const quiet: WorkerControl = { signal: ctx.signal, progress: () => undefined }
   for (const t of trials) {
-    const inputs = trialInputs(t, region2d)
+    const inputs = t.inputs()
     if (inputs.isErr()) continue
     const upstream = planUpstream(t.doc, t.trialPlanId, region2d)
     for (const input of inputs.unwrap()) {
       const cp = await tryAsync(() => ctx.checkpoint(), 'op.aborted', 'checkpoint')
       if (cp.isErr()) return 'aborted'
-      ctx.progress({ done: total, total, label: ROUGH_TRIALS_LABEL })
+      ctx.progress({ done: total, total, label: t.label })
       const tp = await ensureToolpath(cache, ctx.services.workers, input, quiet, region2d, upstream)
       if (tp.isErr()) {
         if (tp.unwrapErr().code === 'op.aborted') return 'aborted'
@@ -709,8 +788,8 @@ export const toolpathGenerateJob = defineCommand({
       operations.push({ planOperationId: id, status: tp.unwrap().status })
       completed.push(id)
     }
-    // FR3: the roughing suggestions' trials, after every operation (docs/modes/rough-suggestion.md)
-    const suggested = await generateRoughTrials(doc, args.planId, cache.unwrap(), ctx, total)
+    // FR3, DF1159: the suggestions' trials, after every operation (docs/modes/rough-suggestion.md)
+    const suggested = await generateTrials(doc, args.planId, cache.unwrap(), ctx, total)
     if (suggested === 'aborted') return abortedJob()
     ctx.progress({ done: total, total })
     const known = new Set(operations.map((o) => o.planOperationId))

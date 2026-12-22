@@ -59,7 +59,9 @@ export function opts(input: RegionPocketInput): boolean {
   return (
     truthSeedFlag.adaptive &&
     input.strategy.clearing === 'adaptive' &&
-    (input.operation.restAfter !== undefined || input.operation.entryFrom !== undefined)
+    (input.operation.restAfter !== undefined ||
+      input.operation.entryFrom !== undefined ||
+      input.operation.partly !== undefined)
   )
 }
 
@@ -300,6 +302,8 @@ function claimOf(
   op: RegionPocketOperation,
 ): AppResult<{ region: Region; depth: number } | undefined> {
   const rest = op.restAfter
+  if (op.partly !== undefined)
+    return Ok({ region: op.partly.claim, depth: -(op.onZ - op.partly.floorDepth) })
   if (rest === undefined) return Ok(undefined)
   const depth = -(op.onZ - rest.floorDepth)
   return roughCleared(port, op.region, rest).map((region) =>

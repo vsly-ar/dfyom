@@ -663,7 +663,7 @@ const RunJobResult = RunSummarySchema.extend({
     .describe('Findings of the export other than softLimit (plan.stockChanged, plan.machine)'),
   planId: z.string().optional().describe('The plan this run machined'),
   setupId: z.string().optional().describe('The setup this run machined'),
-  file: z.string().optional().describe('The gCode file this run streamed (DF93)'),
+  file: z.string().optional().describe('The gCode file this run streamed'),
   estimatedSeconds: z
     .number()
     .optional()
@@ -1251,19 +1251,44 @@ function startCuts(
   const record = piece === 'new' ? undefined : m.status().operationRecord
   return {
     ...earlierCuts(plan, setupId, record, m.target === 'serial', keys, older),
+    ...(piece === 'cut' ? { all: true as const } : {}),
     keys: Object.fromEntries(keys),
   }
 }
 
+/** DF1186: what stands proven after a start whose earlier cuts the operator vouches for. */
+function saidCut(
+  cuts: ProvenCuts & { keys: Readonly<Record<string, string>> },
+  before: ReturnType<PlanExport['cutBeforeStart']>,
+): ProvenCuts['stands'] {
+  const said = before.flatMap(({ operationId, ids }) => {
+    const cutKey = cuts.keys[operationId]
+    return cutKey === undefined ? [] : [{ operationId, cutKey, ids }]
+  })
+  const named = new Set(said.map((s) => s.operationId))
+  return [...cuts.stands.filter((s) => !named.has(s.operationId)), ...said]
+}
+
 /**
  * RE7: chamfers that a version before 0.6.70 finished in the last run at other places than their
- * edges have now: they count as not cut, and nobody should cut them again without knowing.
+ * edges have now: they count as not cut, and nobody should cut them again without knowing. Not
+ * those the operator says are cut (DF1186): `before`, what the plan cuts before the start.
  * Doc: docs/modes/run-operations.md#a-chamfer-cut-by-an-earlier-version
  */
-const elsewhereFindings = (plan: PlanDTO, { elsewhere }: ProvenCuts): PlanWarning[] =>
-  plan.setups
+const elsewhereFindings = (
+  plan: PlanDTO,
+  { elsewhere, all }: ProvenCuts,
+  before: () => ReturnType<PlanExport['cutBeforeStart']>,
+): PlanWarning[] => {
+  if (elsewhere === undefined || elsewhere.length === 0) return []
+  const said = new Set(
+    all !== true
+      ? []
+      : before().flatMap((b) => (b.ids.includes(b.operationId) ? [b.operationId] : [])),
+  )
+  return plan.setups
     .flatMap((s) => s.operations)
-    .filter((o) => elsewhere?.includes(o.id) === true)
+    .filter((o) => elsewhere.includes(o.id) && !said.has(o.id))
     .map((o) => ({
       code: 'plan.edgeBreak',
       severity: 'warning',
@@ -1275,6 +1300,7 @@ const elsewhereFindings = (plan: PlanDTO, { elsewhere }: ProvenCuts): PlanWarnin
       rule: 'cutBefore',
       params: { operation: o.designOperationIds[0] ?? '' },
     }))
+}
 
 /**
  * DF694: refuses a start that counts on the last run's record without the piece it runs on
@@ -1350,14 +1376,17 @@ function lineStart(
       issues: [{ path: ['fromLine'], rule: 'earlierUnfinished', message }],
     })
   }
-  const whole = continuesAt(
-    piece === 'new' ? undefined : m.status().operationRecord,
-    recordKey({ plan: { planId, setupId }, planHash }),
-    preview.programHash,
-    holding?.fromLine ?? resumed.fromLine,
-    resumed.fromLine,
-    m.target === 'serial',
-  )
+  // DF1186: the operator's word covers the operation's own cuts before the line
+  const whole =
+    piece === 'cut' ||
+    continuesAt(
+      piece === 'new' ? undefined : m.status().operationRecord,
+      recordKey({ plan: { planId, setupId }, planHash }),
+      preview.programHash,
+      holding?.fromLine ?? resumed.fromLine,
+      resumed.fromLine,
+      m.target === 'serial',
+    )
   return e.startAtLine(resumed.fromLine, resumed.until, whole, cuts).map(() => ({ whole, inside }))
 }
 
@@ -1544,7 +1573,7 @@ async function checkAndStart(
     })
   const warnings: PlanWarning[] = [
     ...e.warnings.filter((w) => !blocksRun(w)),
-    ...(plan === undefined ? [] : elsewhereFindings(plan, cuts)),
+    ...(plan === undefined ? [] : elsewhereFindings(plan, cuts, () => e.cutBeforeStart(fromLine))),
   ]
   // a pause before the stream parks the job here, before anything moves (DF82)
   await pause.beforeStart()
@@ -1573,7 +1602,11 @@ async function checkAndStart(
     ...(from === undefined || fromLine !== undefined
       ? {}
       : { reentry: true as const, ...(e.apart.length === 0 ? {} : { apart: e.apart }) }),
-    cuts: { stands: cuts.stands, keys: cuts.keys, ...(partial ? { partial } : {}) },
+    cuts: {
+      stands: cuts.all === true ? saidCut(cuts, e.cutBeforeStart(fromLine)) : cuts.stands,
+      keys: cuts.keys,
+      ...(partial ? { partial } : {}),
+    },
     ...(piece === 'new' ? { newPiece: true as const } : {}),
     // DF248: the run card's feature level
     ...featuresOf(plan, setupId),
@@ -1646,8 +1679,8 @@ export const runJobStart = defineCommand({
   // apply first (a plan run): docs/architecture/apply.md#implicit-apply
   applyFirst: (a) => (a as { planId?: string }).planId !== undefined,
   args: z.object({
-    planId: PlanIdSchema.optional().describe('Plan to run; or give file'),
-    setupId: PlanRecordIdSchema.optional().describe('Setup to run; required when plan has several'),
+    planId: PlanIdSchema.optional().describe('Or give file'),
+    setupId: PlanRecordIdSchema.optional().describe('Required when plan has several setups'),
     from: ResumeFromSchema.optional().describe(
       'Resume at this operation or pass (waits at its tool)',
     ),
@@ -1868,7 +1901,7 @@ export const runJobCheck = defineCommand({
     const surface = e.surface === undefined ? {} : { surface: { ...e.surface } }
     const others = [
       ...e.warnings.filter((w) => w.severity === 'warning' && !blocksRun(w)),
-      ...elsewhereFindings(plan, cuts),
+      ...elsewhereFindings(plan, cuts, () => e.cutBeforeStart(args.fromLine)),
     ]
     const warned = others.length === 0 ? {} : { warnings: others }
     const operationStarts = e.operationLines.map((o) => o.fromLine)

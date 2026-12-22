@@ -231,6 +231,39 @@ describe('plan findings of one cause (DF300)', () => {
       edits: [{ planOperationId: 'op4', passes: [{ type: 'rough', tool: 'tool-4' }] }],
     })
     expect(findingFix({ ...rough, params: {} }, [], 'mm')).toBeUndefined()
+    // DF1159: a slope's quicker pair, the values that are named
+    const pair = {
+      code: 'plan.check' as const,
+      severity: 'info' as const,
+      rule: 'pairFaster',
+      field: 'stepdown',
+      planOperationId: 'op4',
+      message: '80 s instead of 100 s with the slope finish',
+      params: { stepdown: 1.22, stepover: 1.18, feedRate: 555, seconds: 80, before: 100 },
+    }
+    expect(findingFix(pair, [], 'mm')).toEqual({
+      label: 'Use this cut',
+      kind: 'pair',
+      tip: '1.22 mm, 1.18 mm, 555 mm/min',
+      edits: [
+        {
+          planOperationId: 'op4',
+          overrides: { stepdown: '1.22 mm', stepover: '1.18 mm', feedRate: '555 mm/min' },
+        },
+      ],
+    })
+    expect(
+      findingFix({ ...pair, rule: 'pairSlower', params: { stepdown: 2 } }, [], 'mm')?.edits,
+    ).toEqual([{ planOperationId: 'op4', overrides: { stepdown: '2 mm' } }])
+    expect(findingFix({ ...pair, params: {} }, [], 'mm')).toBeUndefined()
+    // DF1162: offset rings slower than adaptive clearing
+    expect(findingFix({ ...pair, rule: 'slopeAdaptive', field: 'clearing' }, [], 'mm')).toEqual({
+      label: 'Use adaptive clearing',
+      kind: 'adaptive',
+      edits: [
+        { planOperationId: 'op4', passes: [{ type: 'clear', params: { clearing: 'adaptive' } }] },
+      ],
+    })
     // DF984: a setup's order, no operation's (docs/modes/plan-v0.4.md#passes-with-their-own-tool-df984)
     expect(
       findingFix(

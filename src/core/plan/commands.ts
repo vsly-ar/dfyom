@@ -199,6 +199,7 @@ import { shapeFindings } from './shape-findings'
 import { facingFindings, facingFinishFindings } from './facing-findings'
 import { skinGoneFindings, tabFindings, tabsGoneFindings } from './tab-findings'
 import { roughSuggestionFindings } from './rough-suggestion'
+import { slopePairFindings } from './slope-suggestion'
 import { planFitFindings } from './fits'
 import { checkPart, sameValue } from './validity'
 import { StepSchema, stepToDTO } from '../feeds-speeds/commands'
@@ -3759,6 +3760,12 @@ const warningList = defineQuery({
           ...roughSuggestionFindings(doc, args.planId, {
             cache,
             tools: libraryTools(ctx.services),
+            region2d: ctx.services.region2d,
+            inputs,
+          }),
+          // DF1159: a slope's other pair, by the time of its generated trial
+          ...slopePairFindings(doc, args.planId, {
+            cache,
             region2d: ctx.services.region2d,
             inputs,
           }),

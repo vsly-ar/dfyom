@@ -24,7 +24,7 @@ estimate = T × (ae × ap × F of the operation's tool) ÷ (ae × ap × F of the
 
 ## Generating the best one
 
-`plan.toolpath.generate` ends with the suggestions, after every operation it was asked for, so the toolpaths are cached first (the job's progress reads "Roughing suggestions"):
+`plan.toolpath.generate` ends with the suggestions, after every operation it was asked for, so the toolpaths are cached first (the job's progress reads "Roughing suggestions"; just before them, as "Slope cuts compared", the slopes' [other pairs](../plans/proposal-optimal-paths.md#checked-by-generated-time-df1159), DF1159):
 
 1. For each looked-at operation the best tool's **trial plan** is built: the plan with the `rough` pass that **Add** would add (`plan.operation.update { passes: [{ type: 'rough', tool }] }`), under its own key (`<planId>~rough`) so the real plan's last toolpaths are never replaced.
 2. The trial's roughing operation (`<op>_rough`) and the operation's rest are generated on the toolpath lane with `ensureToolpath`, in the same cache, keyed by their input hashes. An unchanged plan hits the cache; a changed plan has other hashes, so its old trial is never read. A newer Apply aborts the job, the trials with it.

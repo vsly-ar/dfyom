@@ -143,6 +143,7 @@ export function generateSideClearing(
               ...(side.present === undefined ? {} : { present: side.present }),
             })),
             ...(side.blocked === undefined ? {} : { blocked: side.blocked }),
+            ...(side.reach === undefined ? {} : { reach: side.reach }),
           },
           strategy: { allowance, direction: strategy.direction },
         },
@@ -252,6 +253,7 @@ function widePiece(
           ...(side.present === undefined ? {} : { present: side.present }),
         })),
         ...(side.blocked === undefined ? {} : { blocked: side.blocked }),
+        ...(side.reach === undefined ? {} : { reach: side.reach }),
       },
       strategy: {
         allowance: strategy.finishAllowance,
@@ -358,8 +360,8 @@ function missedBySide(
 
 /**
  * The walls' ring input after a side clearing (`afterSide`) as the ring generator takes it: cut
- * only through `keep`, the clearing's, within what `finishKeep` already keeps; without `keep` as
- * before. Any other input as it is.
+ * only through `keep`, the clearing's, within what `finishKeep` already keeps; without `keep` (the
+ * side passes did not cut it whole) as before, or through `finishKeepRest` (DF1152). Any other input as it is.
  */
 export function afterSide(
   input: RegionPocketInput,
@@ -367,8 +369,12 @@ export function afterSide(
   port: Region2dPort,
 ): AppResult<RegionPocketInput> {
   if (input.operation.afterSide !== true) return Ok(input)
-  const { afterSide: _a, ...operation } = input.operation
-  if (keep === undefined) return Ok({ ...input, operation })
+  const { afterSide: _a, finishKeepRest: rest, ...operation } = input.operation
+  if (keep === undefined)
+    return Ok({
+      ...input,
+      operation: rest === undefined ? operation : { ...operation, finishKeep: rest },
+    })
   const both =
     operation.finishKeep === undefined ? Ok(keep) : port.intersect(operation.finishKeep, keep)
   return both.map((k) => ({ ...input, operation: { ...operation, finishKeep: k } }))

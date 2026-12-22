@@ -9,6 +9,8 @@
 // - `plan.check` `slopeSteps`: a slope finish (its automatic tool, `plan.operation.update`);
 // - `plan.check` `bevelNoRough` (DF1123): a roughing pass for a wide bevel, where it takes one;
 // - `plan.roughSuggestion` (FR3): the suggested roughing pass with its library tool;
+// - `plan.check` `pairFaster`, `pairSlower` (DF1159): the quicker pair on the clearing pass;
+// - `plan.check` `slopeAdaptive` (DF1162): adaptive clearing on the clearing pass;
 // - `plan.facingFinish` (DF988, DF1002): a floor pass One way at the finishing stepover;
 // - `plan.toolOrder` (DF984): the setup's default pass order, with fewer tool changes;
 // - `plan.check` `cutIntoMaterial` of a slope finish with `fixMargin`, `fixSides` (DF891 PM2):
@@ -48,7 +50,8 @@ export type FindingEdit =
 export interface FindingFix {
   readonly label: string
   /** The kind of fix: a group's members share one fix only when their kinds match. */
-  readonly kind: 'spindle' | 'feed' | 'slope' | 'rough' | 'margin' | 'order' | 'face'
+  readonly kind:
+    'spindle' | 'feed' | 'slope' | 'rough' | 'margin' | 'order' | 'face' | 'pair' | 'adaptive'
   readonly edits: readonly FindingEdit[]
   /** DF891: what the fix sets, as its tooltip ("2.5 mm at Front"). */
   readonly tip?: string
@@ -150,6 +153,32 @@ export function findingFix(
       edits: [{ planOperationId: id, passes: [{ type: 'rough', tool }] }],
     }
   }
+  if (w.code === 'plan.check' && (w.rule === 'pairFaster' || w.rule === 'pairSlower')) {
+    // DF1159: docs/plans/proposal-optimal-paths.md#checked-by-generated-time-df1159
+    const overrides: { stepdown?: string; stepover?: string; feedRate?: string } = {}
+    for (const field of ['stepdown', 'stepover', 'feedRate'] as const) {
+      const value = p[field]
+      const q = typeof value === 'number' ? feedQuantity(field, value, units) : undefined
+      if (q !== undefined) overrides[field] = q.source
+    }
+    const entered = Object.values(overrides)
+    if (entered.length === 0) return undefined
+    return {
+      label: f.pair,
+      kind: 'pair',
+      tip: entered.join(', '),
+      edits: [{ planOperationId: id, overrides }],
+    }
+  }
+  if (w.code === 'plan.check' && w.rule === 'slopeAdaptive')
+    // DF1162: docs/plans/proposal-optimal-paths.md#checked-by-generated-time-df1159
+    return {
+      label: f.adaptive,
+      kind: 'adaptive',
+      edits: [
+        { planOperationId: id, passes: [{ type: 'clear', params: { clearing: 'adaptive' } }] },
+      ],
+    }
   if (w.code === 'plan.check' && w.rule === 'cutIntoMaterial') {
     // DF1169: a chamfer beside a slope left in steps: the slope's finish, with the library's tool
     const [slope, tool] = [p['stepsOf'], p['stepsTool']]

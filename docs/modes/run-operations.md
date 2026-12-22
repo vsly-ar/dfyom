@@ -137,12 +137,12 @@ A plan's toolpaths are made for the plan run in its order: where an operation st
 
 **Proven** (`earlierCuts`, `src/core/run/earlier-cuts.ts`):
 
-| Proven finished                                                                                      | Not proven                                                                                                                                  |
-| ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| An operation marked as already cut ([cut-state.md](cut-state.md))                                    | Stopped, completed (stopped) above 90 %, skipped, pending, running                                                                          |
-| One the [record](#the-run-record-across-jobs) of this setup holds as done by its last job            | Done, but the job started inside it past the line where it had stopped                                                                      |
-| One proven when that job started (the record carries them on: `stands`), an earlier setup's included | One edited since, or with an operation before it edited, added, removed or moved                                                            |
-| For the next setup: what the record of the setup run before it proves                                | A record of another plan, or of another kind of connection; no record (a new session without a journal, a file or quick cut run in between) |
+| Proven finished                                                                                      | Not proven                                                                                                                                                                                                                                               |
+| ---------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| An operation marked as already cut ([cut-state.md](cut-state.md))                                    | Stopped, completed (stopped) above 90 %, skipped, pending, running                                                                                                                                                                                       |
+| One the [record](#the-run-record-across-jobs) of this setup holds as done by its last job            | Done, but the job started inside it past the line where it had stopped                                                                                                                                                                                   |
+| One proven when that job started (the record carries them on: `stands`), an earlier setup's included | One edited since, or with an operation before it edited, added, removed or moved                                                                                                                                                                         |
+| For the next setup: what the record of the setup run before it proves                                | A record of another plan, or of another kind of connection; no record (a new session without a journal, a file or quick cut run in between); what the operator knows better is said in the start itself ([start anyway](#start-anyway-hardening-df1186)) |
 
 **An edit after the stop** keeps what it does not touch. Each finished operation is recorded with the key of its own cut (`cutKeys`, `src/core/plan/cut-keys.ts`: the toolpath's chained hash and the Z reference), and it stays proven while the plan, or a [duplicate](run-machine.md#section-resume-m5) of it, still has the same key. So after "facing done, pocket stopped, pocket feed changed" the run starts again at the pocket. The key covers the whole design and every operation before: a design change, or a change of the facing itself, proves nothing, and the start says where to begin instead.
 
@@ -178,12 +178,24 @@ An operation none of this changes is exported as it is in the full program.
 
 **A program saved to a file** (`plan.export`) is the plan in its order from the setup's first operation, with the earlier setups cut: there is no export from an operation, and who runs the file and when is not known. Its header says which setup it is. A gCode **file** started at a later operation has no plan behind it: its links cannot be checked against what was cut (open).
 
+**After the app was closed (hardening DF1186)** the record comes back from the run journal for every kind of end: finished, interrupted, and stopped or failed (`launchRecord`). A run the operator stopped has nothing to recover, so no recovery panel shows, but what it finished is proof as before. Until DF1186 only the first two came back, so closing the app after a stop lost the proof.
+
+**Names.** A slope's finish is an operation of its own that has its pocket's name; in programs and in Run it is named with its pass ("Pocket 2 · Slope finish").
+
+### Start anyway (hardening DF1186)
+
+The record cannot know everything: another program or a gCode file cut the operation, the journal is gone, or the plan was edited in a way that changes nothing in the metal. So where a start is refused because an earlier operation is not known to be finished (rule `earlierUnfinished`, or a finding that names one with `after`), the pre-flight and the setup-change prompt show a checkbox: **Everything before this start is cut**.
+
+- **It is the operator's word**, never ticked at first, for this start only; another start point asks again. Not offered with "New piece".
+- **Ticked** (`piece: 'cut'` of `run.job.start` and `run.job.check`), everything the plan cuts before the start counts as cut: the earlier setups, the operations before, and for a start at a line the operation's own cuts before that line. The program is then the planned one; every other check stays.
+- **The new record keeps it** as proof (`stands`, `PlanExport.cutBeforeStart`): the next start of the same piece need not be told again. Operations after the start, and ones left out by "Stop after", are not covered.
+
 ### A chamfer cut by an earlier version
 
 Status: **built** (2026-12-22, DF1122 RE7). Since 0.6.70 a chamfer's key has the [edges it breaks](edge-chamfers.md#edges-in-the-plan). A record from an earlier version has the same key without them, so a chamfer it finished would read as not cut.
 
 - **Recognised.** The key without the edges is computed too (`allCutKeys`, `src/core/plan/cut-keys.ts`). It covers the operation, its width and the design before it. When it matches and the bevel is the one the operation's loops give (`EdgeBreakResult.bevel` is `loops`), the earlier version cut the same bevel: the chamfer is proven, and the next record carries it under its new key.
-- **Not the same place.** When the key matches but the edges lie elsewhere (an outline over a step, a side lowered from another face), the earlier version cut in the air or at another height. The chamfer is not proven. The check and the start say so with a warning on it (`plan.edgeBreak`, rule `cutBefore`), so nobody cuts it again unknowingly; marking it as already cut keeps it as it is. With "New piece" nothing is said.
+- **Not the same place.** When the key matches but the edges lie elsewhere (an outline over a step, a side lowered from another face), the earlier version cut in the air or at another height. The chamfer is not proven. The check and the start say so with a warning on it (`plan.edgeBreak`, rule `cutBefore`), so nobody cuts it again unknowingly; marking it as already cut keeps it as it is. With "New piece" nothing is said, nor of a chamfer before the start when [everything before it is said to be cut](#start-anyway-hardening-df1186).
 - **No longer cut.** A chamfer the plan now [leaves out](edge-chamfers.md#chamfers-a-plan-does-not-cut) is not cut again, so nothing is said in Run.
 - **Test.** `run/commands.older-run.test.ts` with `run/__fixtures__/run-0.6.66.json`, a project and its run record made by the 0.6.66 code; every key of that record is computed again.
 

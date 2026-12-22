@@ -54,6 +54,17 @@ A slope often runs down into a flat pocket cut before it. Its outline ends at th
 - **The slope pass** may stand its tool's centre over the earlier cut while its tip stays at or above that floor, and still never below the plane.
 - **Left:** a slope that ends below the neighbour's floor keeps the strip there that the tool cannot enter; in a corner between a step and a closed wall the round tool leaves its radius, as anywhere.
 
+### Walls only at walls (DF1152)
+
+When a slope pass follows, a level's walls ring runs only where a vertical wall stands. Along the slope's own step, an open side and an earlier cut there is nothing for it to finish: the clearing cuts the step itself (its region reaches the walls' allowance farther uphill, as [beside an earlier cut](#beside-an-earlier-cut-df1110)), so the slope pass meets the same steps and leave as before, in the same layers.
+
+- **Only where it is quicker.** Beside real walls the ring in runs needs a plunge and a way for each run. It is split only when what it leaves out takes longer than that (`quickerAlone`); else the ring stays whole. So a level without a wall has no ring, and a closed slope keeps its own.
+- **As before:** without a slope pass (none, or switched off) the ring is the last cut on the steps and stays; so do a roughing pass's levels and facings.
+- **Where the clearing does not fit** (a low strip narrower than the tool with the walls' allowance, cut by neither rings nor side passes) the ring still cuts the step (`leftToRing`, `finishKeepRest`): nothing stands higher than one stepdown for the slope pass.
+- **Whether a level is narrow** enough for side passes is judged on the level itself, not on the region grown uphill.
+- Left: the section of a walls pass that cuts nothing still has its header line in the program (DF1160).
+- Tests: `slope.walls.test.ts`.
+
 ## Finishing: the slope pass
 
 `slope` is an optional pass type of a sloped pocket or facing, with its own tool, machined as its own operation `<op>_slope` after the clearing (rank of a finishing pass). Feeds: its tool's (spindle, feed, plunge), as a decorative pass's; a V-bit or tapered ball cuts with its cone (F10/F11 at the full cone, `ap` the stock to leave: [feeds-speeds.md § DF880](../architecture/feeds-speeds.md#cones-on-decorative-and-slope-passes-hardening-df880)).

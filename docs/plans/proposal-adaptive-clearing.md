@@ -83,6 +83,8 @@ Not offered (and why): Fusion's _both ways_ at the full load (conventional half 
 
 ### Defaults per rigidity class and material
 
+Since DF1177 auto mode starts from these and takes a wider, shallower cut of the same mean force in a flat pocket where that saves 10 % ([rules](proposal-optimal-paths.md#flat-pockets-by-time-df1177)).
+
 The optimal load is a share of D per [rigidity preset](../architecture/feeds-speeds.md#machine-rigidity-presets), lower in metals than in router materials. Fusion's help gives 10–40 % D "depending on the material type, tool size and rigidity"; hobby routers in aluminium run ≈ 10–20 % D; FreeCAD's default step over is 20 % ([research § 1, 2, 6](../research/2026-12-07-adaptive-clearing.md#6-hobby-machine-guidance)). The table takes the low end for light frames, to be confirmed by the user's test cut ([ACQ1](#questions-for-the-user)):
 
 | Rigidity preset | Optimal load, metals (× D) | Optimal load, wood · sheet · plastic (× D) |
@@ -833,6 +835,17 @@ Measured with the planner time model (machine 150/150/100 mm/s², 3000/3000/1000
 | Pocket 40 × 30 r4 (no fallback) | 0         | 1161          | 1154                            | 1154           |
 
 The 40_clamp fixture (e2e/fixtures/clamp-40.dfyom) with every pocket set to adaptive: 2141 s before, 1680 s with the new rating (the narrow 1/8" pocket 573 → 256 s, the narrow group 142 → 78 s); offset 1614 s. The dogbone at no allowance stays slower than the offset pocket (1233 against 1146 s: the split's adaptive part and its links). The faster of the two is not chosen for the user: adaptive is chosen for its load, not its time ([AC7](#ac7b-implementation-notes)), and the Time line shows the other strategy's time ([DF357](#time-beside-the-other-strategy-df357)). Tests: `region-adaptive-fallback.test.ts` (both oracles), `feeds-levels.test.ts` (the rating).
+
+### Partly cleared pockets (DF1161)
+
+Built 2026-12-22. An adaptive pocket that an earlier operation had cut part of (the bands' [partial cover](../modes/plan-v0.2.md#material-left-for-later-cuts-df61)) was cut by offset rings at the slot values, and nothing said so.
+
+- **Adaptive, from the stock as cut.** A closed one is one adaptive clearing of its whole region (`RegionPocketOperation.partly`), each level seeded with what the truth holds cleared there, as [SM-8](../architecture/stock-model.md#adaptive-seeding-sm-8)'s rests are: every earlier cut counts (a slope beside it, the other side's cuts), the partial cover's own outline where the truth confirms it. A level with air to start in has no helix; a level without has one, down to the adaptive stepdown.
+- **Falls back in steps:** a seeded level adaptive cannot cut, or no truth (a tilted setup): adaptive as if nothing were gone, per piece ([DF1070](#per-piece-fallback-df1070-df1071)). A region with a piece too narrow for adaptive keeps the route it had (rings, split at the cleared level).
+- **Still rings:** a recut pocket's levels below its as-cut floor, a partly cleared pocket open at the stock's edge, and a pocket whose clearing goes round workholding.
+- **Said in Plan:** `plan.adaptiveUnused` (info, `core/plan/adaptive-unused.ts`) on a flat pocket set to adaptive and cut by rings throughout, its rule the reason: `narrow`, `boundary`, `stalled`, `workholding`, `cleared`. A pocket cut adaptively in part, or a sloped floor, is not named.
+
+Measured on a through pocket 13.8 × 13 mm, 9.4 mm deep, in 6063 with a Ø 6.22 1F, after a pocket and a slope that opened most of it down to 6 mm: 460 → 325 s (365 s unseeded): 7 levels instead of 26, 5 of them with a helix. Adaptive is chosen for its load, not its time: in walnut, on the test's pocket, the rings were quicker (33 against 44 s).
 
 ### Time beside the other strategy (DF357)
 

@@ -354,8 +354,11 @@ void app.whenReady().then(async () => {
   })
   if (launchRun !== undefined)
     log.info(
-      { reason: launchRun.lastRun.interruption?.reason, jobId: launchRun.lastRun.jobId },
-      'interrupted run journal found',
+      {
+        reason: launchRun.lastRun?.interruption?.reason,
+        jobId: launchRun.lastRun?.jobId ?? launchRun.operations?.jobId,
+      },
+      'last run journal found',
     )
   // DF129 RC4: the setting, once the settings store exists (below)
   let autoReconnect = (): boolean => true

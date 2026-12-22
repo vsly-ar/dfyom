@@ -228,10 +228,13 @@ describe('the interrupted run at launch (RC6)', () => {
     await writeFile(join(tmp.dir, RUN_PROGRAM_FILE), 'G0 X1')
     await writeFile(join(tmp.dir, RUN_JOURNAL_FILE), JSON.stringify(fileRun(file)))
     const changed = await readLaunchRecord(tmp.dir, log, testFs)
-    expect(changed?.lastRun.interruption?.launch).toMatchObject({ file: 'changed', program: false })
-    expect(changed?.lastRun.interruption?.suggestion).toBeUndefined()
+    expect(changed?.lastRun!.interruption?.launch).toMatchObject({
+      file: 'changed',
+      program: false,
+    })
+    expect(changed?.lastRun!.interruption?.suggestion).toBeUndefined()
     // without the copy the line count is the journal's
-    expect(changed?.lastRun.interruption?.lines).toBe(lines.length)
+    expect(changed?.lastRun!.interruption?.lines).toBe(lines.length)
     expect(changed?.program).toBeUndefined()
     expect(log.at('warn').map((e) => e.msg)).toEqual([
       'kept run program does not match the journal',
@@ -241,7 +244,7 @@ describe('the interrupted run at launch (RC6)', () => {
       JSON.stringify(fileRun(join(tmp.dir, 'gone.nc'))),
     )
     const missing = await readLaunchRecord(tmp.dir, log, testFs)
-    expect(missing?.lastRun.interruption?.launch?.file).toBe('missing')
+    expect(missing?.lastRun!.interruption?.launch?.file).toBe('missing')
   })
 
   it("a plan run: the project's file looked up; an ended run is nothing to recover", async () => {
@@ -287,12 +290,25 @@ describe('the interrupted run at launch (RC6)', () => {
     expect(gone?.program?.sections).toEqual([{ fromLine: 1, label: 'Pocket 1' }])
     await writeFile(project, '')
     const found = await readLaunchRecord(tmp.dir, log, testFs)
-    expect(found?.lastRun.interruption?.launch?.project?.missing).toBe(false)
+    expect(found?.lastRun!.interruption?.launch?.project?.missing).toBe(false)
     await writeFile(
       join(tmp.dir, RUN_JOURNAL_FILE),
       JSON.stringify({ ...plan(project), state: 'stopped' }),
     )
     expect(await readLaunchRecord(tmp.dir, log, testFs)).toBeUndefined()
+    // DF1186: one that was stopped still says what it cut
+    const operations = {
+      key: 'plan:p1:s1:h',
+      jobId: 'job-r',
+      operations: [{ index: 0, id: 'a', label: 'Pocket 1', status: 'done', progress: 1 }],
+    }
+    await writeFile(
+      join(tmp.dir, RUN_JOURNAL_FILE),
+      JSON.stringify({ ...plan(project), state: 'stopped', operations }),
+    )
+    const stopped = await readLaunchRecord(tmp.dir, log, testFs)
+    expect(stopped?.lastRun).toBeUndefined()
+    expect(stopped?.operations).toMatchObject(operations)
     // DF209: a finished plan run reopens as completed
     await writeFile(
       join(tmp.dir, RUN_JOURNAL_FILE),

@@ -14,6 +14,7 @@ import { helixPitchCap, machineLimits } from '../feeds-speeds/suggest'
 import { ADAPTIVE_METAL_START_LOAD } from '../feeds-speeds/levels'
 import { helixDescent, helixPlunges } from '../toolpath/drilling'
 import type { MaterialRow } from '../feeds-speeds/data'
+import type { FlatWork } from '../feeds-speeds/flat-time'
 import type { SlopeWork } from '../feeds-speeds/slope-time'
 import { CuttingPreset, type Tool } from '../library/tool'
 import { HOLDER_PRESET_NAMES, resolveHolder, type Holder } from '../library/holder'
@@ -41,11 +42,14 @@ import { passShapes } from './passes/derive'
 import { decorIssues, resolveDecor } from './passes/decor'
 import { decorPlanOperationId, roughPlanOperationId } from './passes/roughing'
 import {
-  chosenSlopePair,
-  slopeFasterFinding,
+  chosenPair,
+  slopeOffer,
+  slopeOwn,
+  type SlopeRival,
   slopeWork,
   type SlopeFinish,
 } from './passes/slope-pair'
+import { flatWork } from './passes/flat-pair'
 import { skinFindings } from './passes/skin'
 import type { DecorType } from './passes/model'
 import { toolpathTool } from '../toolpath/inputs'
@@ -114,6 +118,8 @@ export interface OperationEvaluation {
    */
   readonly feedsInput: Option<FeedsInput>
   readonly findings: readonly PlanWarning[]
+  /** DF1159: a slope's other pair, to compare by generated time (`slope-suggestion.ts`). */
+  readonly slopeRival?: SlopeRival
   /**
    * PW14: a machining-view decorative operation's (`<op>_<type>`) pass type and resolved params;
    * absent on every other operation and without a tool.
@@ -217,11 +223,11 @@ function slopeWorkOf(
   const target = designOperations(plan, op)[0]
   if (op.designOperationIds.length !== 1 || target?.kind !== 'pocket') return undefined
   if (target.slope === undefined || strategy.kind !== 'pocket') return undefined
+  // a roughing of its own before it leaves levels of another number
+  if (roughed(plan, op)) return undefined
   // the stored plan and its machining view must choose alike: the finish is read in the view
   const view = machinedPlan(plan)
   const id = op.tileOf ?? op.id
-  // a roughing of its own before it leaves levels of another number
-  if (view.operations.some((o) => o.id === roughPlanOperationId(id))) return undefined
   const setup = setupOf(view, id)
   const place = view.operations.findIndex((o) => o.id === id)
   const finish =
@@ -237,6 +243,12 @@ function slopeWorkOf(
     ...(settings.slopeLeave === undefined ? {} : { leave: settings.slopeLeave }),
     ...(finish === undefined ? {} : slopeFinishOf(view, finish, data)),
   })
+}
+
+/** Whether a roughing pass of its own runs before the operation's clearing. */
+function roughed(plan: LoadedPlan, op: EvaluatedOperation): boolean {
+  const rough = roughPlanOperationId(op.tileOf ?? op.id)
+  return machinedPlan(plan).operations.some((o) => o.id === rough)
 }
 
 /** The slope finish's tool, params and feeds; nothing while one of them is missing. */
@@ -263,19 +275,19 @@ function slopeFinishOf(
 /**
  * OP1: the feeds with the pair a sloped pocket takes in auto mode (entered values stay, the
  * calculator rates the pair again and may only lower it), or under a proven preset its own pair and
- * the faster one it offers.
+ * the faster one it offers. `rival`: the pair to generate beside it (DF1159).
  * Doc: docs/plans/proposal-optimal-paths.md#depth-and-width-by-time-op1
  */
 function pairedFeeds(
   own: FeedsInput,
-  work: SlopeWork | undefined,
+  work: SlopeWork | FlatWork | undefined,
   settings: OperationSettings,
   shapes: Parameters<typeof resolvePassFeeds>[1],
   data: readonly MaterialRow[] | undefined,
 ): {
   readonly feedsInput: FeedsInput
   readonly resolved: ReturnType<typeof resolvePassFeeds>
-  readonly faster?: ReturnType<typeof slopeFasterFinding>
+  readonly rival?: SlopeRival | undefined
 } {
   const resolved = resolvePassFeeds(own, shapes, data)
   const today = { feedsInput: own, resolved }
@@ -287,16 +299,18 @@ function pairedFeeds(
   }
   if (resolved.feeds.auto !== 'on') {
     if (settings.preset?.provenance !== 'proven' || !free.stepdown || !free.stepover) return today
-    return { ...today, faster: slopeFasterFinding(work, resolved.feeds, D) }
+    return { ...today, rival: slopeOffer(work, resolved.feeds, D) }
   }
   if (!free.stepdown && !free.stepover) return today
-  const found = chosenSlopePair(work, resolved.feeds, D, free)
+  const found = chosenPair(work, resolved.feeds, D, free)
   if (found === undefined) return today
   const { pair, own: before } = found
   const feedsInput: FeedsInput = {
     ...own,
     slopePair: {
-      ...(free.stepdown ? { stepdown: pair.stepdown } : {}),
+      // a flat pocket takes the deepest the calculator rates at the stepover (no finish to count)
+      ...(work.kind === 'flat' ? { flat: true as const } : {}),
+      ...(free.stepdown && work.kind !== 'flat' ? { stepdown: pair.stepdown } : {}),
       ...(free.stepover ? { stepover: pair.stepover } : {}),
       seconds: pair.seconds,
       before: before.seconds,
@@ -306,7 +320,7 @@ function pairedFeeds(
   // a pair that brings a finding the calculator's own does not have is not taken
   const codes = new Set(resolved.feeds.warnings.map((w) => w.code))
   return chosen.feeds.warnings.every((w) => codes.has(w.code))
-    ? { feedsInput, resolved: chosen }
+    ? { feedsInput, resolved: chosen, rival: slopeOwn(resolved.feeds, free) }
     : today
 }
 
@@ -675,14 +689,15 @@ export function evaluateOperation(
       : {}),
   }
   // OP1 (DF1150): a sloped pocket's pair by time, its slope finish counted
-  const sloped =
+  // OP5 (DF1177): a flat pocket's
+  const work =
     adaptive && candidate === undefined && settings.overrides.feedRate === undefined
-      ? slopeWorkOf(plan, op, t, strategy, settings, data)
+      ? (slopeWorkOf(plan, op, t, strategy, settings, data) ??
+        (roughed(plan, op) ? undefined : flatWork(plan, ops, t, strategy)))
       : undefined
-  const paired = pairedFeeds(ownInput, sloped, settings, shapes, data)
+  const paired = pairedFeeds(ownInput, work, settings, shapes, data)
   const { feedsInput } = paired
   const { feeds, passes: passFeeds } = paired.resolved
-  if (paired.faster !== undefined) push(paired.faster, 'plan.check', 'info')
   for (const field of feeds.applicable)
     if (feeds.fields[field].isNone())
       push({
@@ -778,6 +793,7 @@ export function evaluateOperation(
     passFeeds,
     feedsInput: Some(feedsInput),
     findings,
+    ...(paired.rival === undefined ? {} : { slopeRival: paired.rival }),
     ...(decor === undefined ? {} : { decor }),
   }
 }

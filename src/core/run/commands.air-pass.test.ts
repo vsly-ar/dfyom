@@ -156,7 +156,7 @@ describe('interrupted', () => {
     // the next launch reads that journal: the finished cut, no interruption
     expect(last!.state).toBe('done')
     const launch = launchRecord({ journal: last! } as Parameters<typeof launchRecord>[0])
-    expect(launch?.lastRun.interruption).toBeUndefined()
+    expect(launch?.lastRun!.interruption).toBeUndefined()
   })
 })
 

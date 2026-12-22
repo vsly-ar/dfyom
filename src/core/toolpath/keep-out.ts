@@ -22,6 +22,7 @@ import type { Region2dPort } from '../geometry/2d/port'
 import type { Shape, Vec2 } from '../geometry/model'
 import { shapeOutline } from '../geometry/outline'
 import type { Footprint } from '../plan/workholding/obstacles'
+import { HOLDER_REACH } from './side-passes'
 import { fromWcs, type SetupWcs } from './wcs'
 
 /** One item's prism as region generators see it. */
@@ -36,6 +37,33 @@ export interface KeepOutZone {
 export interface KeepOut {
   readonly zones: readonly KeepOutZone[]
   readonly margin: number
+  /**
+   * DF1163: the stated holder as the collision check sees it (`toolEnvelope`: shank, nut, body), in
+   * a trusted setup; absent: not stated, or not trusted.
+   * Doc: docs/plans/proposal-side-entry.md#the-stated-holder-df1163
+   */
+  readonly holder?: readonly HolderPart[]
+}
+
+/** A part of the tool and its holder: its radius from `zFrom` over the tip on (mm). */
+export interface HolderPart {
+  readonly radius: number
+  readonly zFrom: number
+}
+
+/** Room (mm) over the parts' own radius: the 2D offsets' precision, never less than the check's. */
+const HOLDER_ROOM = 0.1
+
+/**
+ * How far from its axis the tool with its holder can meet a zone, the tip never below `deepest`
+ * (mm): the widest part that then hangs below a zone's top and margin; `HOLDER_REACH` where no
+ * holder is stated. The zones' margin is not in it.
+ */
+export function holderReach(keepOut: KeepOut, deepest: number): number {
+  if (keepOut.holder === undefined) return HOLDER_REACH
+  const top = Math.max(...keepOut.zones.map((z) => z.zMax)) + keepOut.margin
+  const low = keepOut.holder.filter((p) => deepest + p.zFrom < top)
+  return Math.max(0, ...low.map((p) => p.radius)) + HOLDER_ROOM
 }
 
 /** Material a region operation leaves under one item (face frame, mm², bounds). */

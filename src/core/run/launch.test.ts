@@ -75,7 +75,7 @@ describe('launchRecord (DF129 RC6)', () => {
     const j = journal()
     expect(originalProgramHash(j)).toBe('original')
     const r = launchRecord({ journal: j, program: original, file: 'same' })!
-    const i = r.lastRun.interruption!
+    const i = r.lastRun!.interruption!
     // streamed line 15 is original line 15 − 10 + 27 − 1 = 31
     expect(i).toMatchObject({
       reason: 'appCrashed',
@@ -99,7 +99,7 @@ describe('launchRecord (DF129 RC6)', () => {
 
   it('without the kept program: the facts and the mapping, no program; only a start line is known', () => {
     const r = launchRecord({ journal: journal(), file: 'changed' })!
-    const i = r.lastRun.interruption!
+    const i = r.lastRun!.interruption!
     expect(i.executing).toBe(31)
     // the run's own start line is the one resume point known without the program
     expect(i.suggestion).toEqual({ line: 27, kind: 'pass' })
@@ -111,7 +111,7 @@ describe('launchRecord (DF129 RC6)', () => {
       ...journal(),
       job: { ...job, programHash: 'p', lines: 44, sections: [] },
     }
-    const p = launchRecord({ journal: plain })!.lastRun.interruption!
+    const p = launchRecord({ journal: plain })!.lastRun!.interruption!
     expect(p.suggestion).toBeUndefined()
     expect(p).toMatchObject({
       lines: 44,
@@ -119,6 +119,25 @@ describe('launchRecord (DF129 RC6)', () => {
       programHash: 'p',
       launch: { file: 'missing', program: false },
     })
+  })
+
+  it('DF1186: a run the operator ended keeps its record, and nothing to recover', () => {
+    const operations = {
+      key: 'plan:p1:s1:h',
+      jobId: 'job-r',
+      real: true as const,
+      operations: [
+        { index: 0, id: 'a', label: 'Pocket 1', status: 'done' as const, progress: 1 },
+        { index: 1, id: 'b', label: 'Pocket 2', status: 'skipped' as const, progress: 0 },
+      ],
+    }
+    for (const state of ['stopped', 'failed'] as const) {
+      const j = journal()
+      const r = launchRecord({ journal: { ...j, state, operations } })!
+      expect(r.lastRun).toBeUndefined()
+      expect(r.program).toBeUndefined()
+      expect(r.operations).toEqual({ ...operations, endedAt: j.updatedAt })
+    }
   })
 
   it('an ended run is nothing to recover', () => {
@@ -220,7 +239,7 @@ describe('launchRecord (DF129 RC6)', () => {
       }),
       program: original,
     })!
-    const i = r.lastRun.interruption!
+    const i = r.lastRun!.interruption!
     expect(i.reason).toBe('appClosed')
     expect(i.waiting).toEqual({ kind: 'toolChange', tool: { n: 2, name: '3 mm flat' } })
     expect(i.suggestion?.line).toBeGreaterThan(24)

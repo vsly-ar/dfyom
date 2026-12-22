@@ -38,14 +38,18 @@ const region2d = nodeRegion2d()
 const ui = uiSource()
 const CLAMP = new URL('../../../e2e/fixtures/clamp-40.dfyom', import.meta.url)
 
-/** The bar, the pockets (centre X, in cut order) and their loads. */
+/**
+ * The bar, the pockets (centre X, in cut order), their loads and stepovers. The stepovers are the
+ * ones the calculator rates at each load, entered so the cut stays the deep, narrow one it is there
+ * to prove: the choice by time (DF1177) would take a wider, shallower pair.
+ */
 const BAR = { length: 180, width: 40, thickness: 10 }
 const POCKET = { length: 30, width: 20, radius: 4, depth: 6, y: 20 }
 const POCKETS = [
-  { x: 33, name: 'Pocket 40 %', load: 40, bothWays: false },
-  { x: 71, name: 'Pocket 60 %', load: 60, bothWays: false },
-  { x: 109, name: 'Pocket 60 % both ways', load: 60, bothWays: true },
-  { x: 147, name: 'Pocket 80 %', load: 80, bothWays: false },
+  { x: 33, name: 'Pocket 40 %', load: 40, stepover: '0.311', bothWays: false },
+  { x: 71, name: 'Pocket 60 %', load: 60, stepover: '0.4665', bothWays: false },
+  { x: 109, name: 'Pocket 60 % both ways', load: 60, stepover: '0.4665', bothWays: true },
+  { x: 147, name: 'Pocket 80 %', load: 80, stepover: '0.5598', bothWays: false },
 ] as const
 /** G54 in machine coordinates (homed back right: X, Y and Z negative): the bar front left. */
 const WORK_ZERO: Vec3 = [-280, -180, -50]
@@ -131,7 +135,7 @@ async function testCut() {
         {
           id: `${op.id}.clear`,
           params: { clearing: 'adaptive', ...(p.bothWays ? { bothWays: 'on' } : {}) },
-          feeds: { load: p.load },
+          feeds: { load: p.load, overrides: { stepover: p.stepover } },
         },
         // the walls show the adaptive cut, not a finishing pass's
         { type: 'walls', remove: true },

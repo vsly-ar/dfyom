@@ -32,8 +32,8 @@ export interface LaunchInput {
 }
 
 export interface LaunchRecord {
-  /** The last run's record, with `interruption.launch`. */
-  readonly lastRun: LastRun
+  /** The last run's record, with `interruption.launch`; absent for a run the operator ended. */
+  readonly lastRun?: LastRun | undefined
   /** The original program for the gCode panel (the kept copy); absent without it. */
   readonly program?: RunProgram | undefined
   /**
@@ -58,13 +58,16 @@ export function originalProgramHash(j: RunJournal): string | undefined {
 
 /**
  * The record of the journal's run as the recovery panel needs it, or undefined when it needs
- * none (a run that ended `stopped` or `failed`: the operator ended it). DF209: a plan run that
+ * none. A run that ended `stopped` or `failed` (the operator ended it) has nothing to recover, but
+ * DF1186: what it cut is still proof for the next start, so its operation record comes back alone. DF209: a plan run that
  * ended `done` is the completed run (`lastRun.completed`), so Run says so and offers the next
  * setup; a file's or a bare program's `done` run is nothing to come back to.
  */
 export function launchRecord(input: LaunchInput): LaunchRecord | undefined {
   const j = input.journal
   if (j.state === 'done') return withToolSetter(withOperations(completedRecord(j), j), j)
+  if (j.state === 'stopped' || j.state === 'failed')
+    return j.operations === undefined ? undefined : withToolSetter(withOperations({}, j), j)
   if (j.state !== 'interrupted' || j.reason === undefined) return undefined
   return withToolSetter(withOperations(interruptedLaunch(input, j.reason), j), j)
 }
