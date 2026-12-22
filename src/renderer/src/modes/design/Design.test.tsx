@@ -987,7 +987,7 @@ describe('design mode', () => {
     // the empty part inspector says how to get there
     expect(
       within(inspector()).getByRole('button', { name: 'About No face selected' }),
-    ).toHaveAccessibleDescription(/Select a face in the viewport \(Alt\+click for a floor\)/)
+    ).toHaveAccessibleDescription(/Select a face in the viewport \(double-click a floor\)/)
     act(() => shell.ui.getState().select('design', 'face:stock.side[1]')) // as a stock click does
     expect(within(inspector()).getByText('Face: Stock right side')).toBeInTheDocument()
     expect(

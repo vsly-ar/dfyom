@@ -1887,6 +1887,9 @@ export const designMessages = {
         ? `${ops === 1 ? '1 operation' : `${ops} operations`} in design order.`
         : `${rows === 1 ? '1 row' : `${rows} rows`} in the list; ${ops === 1 ? '1 operation' : `${ops} operations`} in all, counting each hole's operations and every clone.`,
     listLabel: 'Operations in design order',
+    /** DF1197: a side's list. */
+    sideHeader: (side: string, count: number) => `${side} (${count})`,
+    sideListLabel: (side: string) => `Operations in design order: ${side}`,
     empty: {
       title: 'No operations yet',
       // DF48: no "starting with facing" (wrong for sheet goods); features are offered too

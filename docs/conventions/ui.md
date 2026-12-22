@@ -698,6 +698,19 @@ Decided by the user in the v0.4 UI review (D45, 2026-11-22): stock, shapes and r
 - **Opens by itself:** the Stock dialog opens when a window in Design shows a project without a part, once per project and window (`stockOfferedFor` in the UI store, keyed by the replica's project key): a new project starts there. Closing it without a part leaves the sidebar's empty state; undoing "Create part" does not reopen it. A part made elsewhere while it is open (an agent, another window) closes it; a Stock dialog the user opened stays.
 - **Unchanged elsewhere:** the operation inspector's shape field works as before (its "Edit shape" opens the Shape Editor window since DF94); selection, the inspectors and the commands are the same. Agents never open these dialogs.
 
+### Operations by side (DF1197)
+
+Status: implemented (2026-12-22) · Code: `src/renderer/src/modes/design/sides.ts` (pure), `OperationList.tsx`
+
+A part with operations on more than one side lists them by side; a part cut from one side keeps the flat list.
+
+- **Side:** the face an operation's `on` chain starts from (a pocket on a floor belongs to the side the floor was cut from) or its user plane: what gives it its setup in Plan. A feature's side is its first operation's; an edge break without edges goes with the row before it.
+- **Order:** Top, Bottom, Front, Right, Back, Left, then the planes by name of the part's list. Within a side: design order.
+- **Header:** a small line with the accordions' chevron, the side and its count of rows. It folds its rows, per window, not saved. A side opens when something in it gets selected.
+- **Keyboard:** ↑/↓ walk the rows and the headers; on a header ← folds and → opens.
+- **Moving:** a drag, `Alt+↑/↓` and the menu move a row among its side's rows. It lands next to the neighbour it passed, so the design order changes only as much as needed. Order between sides has no control: Plan makes a setup per side.
+- **Several selected:** a Shift range runs over the rows as listed, folded sides left out; the selection itself is kept in design order.
+
 ### Planes list (DF1189)
 
 The navigator's Planes section (a part with [user planes](../architecture/stock-model.md#sm-10e-implemented)) has a header like the Operations panel's. Its title is a disclosure button with the accordions' chevron (`PanelHeader`'s `fold`): the list folds under it. Its eye button ("Hide planes", crossed out and "Show planes" while they are hidden; no amber, on is the normal state) shows or hides every plane in the Design view, the selected one too. Both are app settings, so they hold for every part and the next start: the fold as `inspectorGroups['navigator.planes']`, the eye as `showPlanes`. Hidden planes come back while a field picks a plane, and for good when a plane is added.

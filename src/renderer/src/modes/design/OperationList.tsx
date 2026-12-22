@@ -16,17 +16,21 @@
 // range from the anchor, Escape clears; a selected row's menu (and Delete) act on all of them
 // (MultiSelection.tsx, ui.md#multi-select-in-the-design-navigator-df135). DF658: Home and End go
 // to the first and last row; after Delete the next row (else the previous, else Add) has focus.
-// Doc: docs/conventions/ui.md#feature-rows-and-add, #clones-in-the-navigator,
+// DF1197: with operations on more than one side the rows are grouped by side, each group under a
+// header that folds it; a move stays in its side.
+// Doc: docs/conventions/ui.md#operations-by-side-df1197, #feature-rows-and-add, #clones-in-the-navigator,
 // #reordering-lists-d45, #panels-and-inspectors, #confirmations, row menu in #feature-rows-and-add;
 // docs/modes/design.md#ordering-and-composition
 import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type KeyboardEvent,
   type MouseEvent,
+  type ReactNode,
 } from 'react'
 import { isDisabled, type DisabledState } from '../../../../core/design/disabled'
 import type { FeatureDTO } from '../../../../core/design/feature.dto'
@@ -86,6 +90,7 @@ import {
   partOperationIconProps,
 } from './operation-icon'
 import { edgeRows } from './edge-break-view'
+import { sideGroups, type PartSide } from './sides'
 
 export { featureIcon, operationIcon } from './operation-icon'
 
@@ -204,9 +209,36 @@ export function OperationList({
     for (const id of openFor.split(' ')) if (id.length > 0) setExpanded(id, true)
   }, [openFor, setExpanded])
 
-  const visible = units.flatMap((u) =>
-    visibleRows(u, expanded, (id) => cloneInstances(part, id, port).map((x) => x.n)),
-  )
+  // DF1197: the rows by side; one unnamed group while all are on one side
+  const foldedSides = useUi((s) => s.foldedSides)
+  const setSideFolded = useUi((s) => s.setSideFolded)
+  const sided = sideGroups(part, units)
+  const groups: readonly ListGroup[] = (sided ?? [{ side: undefined, units }]).map((g) => {
+    const key = `${partId}/${g.side?.key ?? ''}`
+    return { ...g, key, open: g.side === undefined || !foldedSides.has(key) }
+  })
+  const groupOf = (unit: OperationUnit | undefined) =>
+    unit === undefined ? undefined : groups.find((g) => g.units.includes(unit))
+  // the selected row shows: a side opens when something in it gets selected
+  const selectedKey = groups.find((g) =>
+    g.units.some((u) => u.id === selected || disclosuresOf([u], selected).length > 0),
+  )?.key
+  useEffect(() => {
+    if (selected !== null && selectedKey !== undefined) setSideFolded(selectedKey, false)
+  }, [selected, selectedKey, setSideFolded])
+
+  const rowsOf = (g: ListGroup) =>
+    g.open
+      ? g.units.flatMap((u) =>
+          visibleRows(u, expanded, (id) => cloneInstances(part, id, port).map((x) => x.n)),
+        )
+      : []
+  const visible = groups.flatMap(rowsOf)
+  /** What ↑/↓ walk: the rows and, with sides, their headers (by the group's key). */
+  const walk = groups.flatMap((g) => [
+    ...(g.side === undefined ? [] : [g.key]),
+    ...rowsOf(g).map((v) => v.id),
+  ])
   const focusRow = (id: string) => rows.current.get(id)?.focus()
 
   const [refusal, setRefusal] = useState<string | undefined>(undefined)
@@ -220,22 +252,38 @@ export function OperationList({
   // DF236 follow-up: a refused mark or switch from a row menu shows here too
   const rowActions = useRowActions(part, refused)
   // DF135: every change of the multi-selection is announced ("3 items selected")
+  // kept in design order, whatever side they are listed under
+  const designOrder = units.map((u) => u.id)
   const selectRows = (ids: readonly string[], from: string) => {
-    selectMany(ids, from)
+    selectMany(inOrder(designOrder, ids), from)
     if (ids.length >= 2) setAnnouncement(m.navigator.multi.selected(ids.length))
   }
-  const top = units.map((u) => u.id)
+  const top = groups.flatMap((g) => (g.open ? g.units.map((u) => u.id) : []))
+  /** With the rows of folded sides: they stay selected, a range goes over the shown ones only. */
+  const listed = groups.flatMap((g) => g.units.map((u) => u.id))
   /** The multi-selection's start: its anchor, or the single selection if it is a top-level row. */
   const anchor = (fallback: string) =>
-    multi?.anchor ?? (selected !== null && top.includes(selected) ? selected : fallback)
+    multi?.anchor ?? (selected !== null && listed.includes(selected) ? selected : fallback)
   /** The current selection as top-level rows (for Cmd/Ctrl toggles and Cmd/Ctrl+Shift ranges). */
   const current = (): string[] =>
-    multi !== null ? [...multi.ids] : selected !== null && top.includes(selected) ? [selected] : []
+    multi !== null
+      ? [...multi.ids]
+      : selected !== null && listed.includes(selected)
+        ? [selected]
+        : []
   const unitName = (u: OperationUnit) => (u.kind === 'feature' ? u.feature.name : u.op.name)
 
-  /** Moves a unit to unit position `to`; `keep` is the row that keeps focus. False: refused. */
-  const moveTo = async (unit: OperationUnit, to: number, keep: string = unit.id) => {
-    const toIndex = unitDropIndex(units, unit.id, to)
+  /**
+   * Moves a unit to position `at` of its group (DF1197: next to the row there now, wherever the
+   * other sides' rows lie between them); `keep` is the row that keeps focus. False: refused.
+   */
+  const moveTo = async (
+    group: ListGroup,
+    unit: OperationUnit,
+    at: number,
+    keep: string = unit.id,
+  ) => {
+    const toIndex = unitDropIndex(units, unit.id, units.indexOf(group.units[at]!))
     if (toIndex === undefined) return false
     const res =
       unit.kind === 'feature'
@@ -248,31 +296,27 @@ export function OperationList({
       return false
     }
     setRefusal(undefined)
-    setAnnouncement(r.moved(unitName(unit), to + 1, units.length))
+    setAnnouncement(r.moved(unitName(unit), at + 1, group.units.length))
     focusRow(keep)
     return true
   }
-  const reorder = useReorder({
-    count: units.length,
-    order: units.map((u) => u.id).join(' '),
-    refusal: (from, to) => {
-      const e = unitDropRefusal(part, units, units[from]!.id, to)
-      return e === undefined ? undefined : moveRefusal(part, e)
-    },
-    onMove: (from, to) => moveTo(units[from]!, to),
-    onRefused: (why) => {
-      setRefusal(why)
-      setAnnouncement(why)
-    },
-  })
-  const { attachList } = reorder
-  /** Alt+↑/↓: one step over the neighbouring unit, gliding; a refusal shakes the row. */
+  const dropRefusal = (group: ListGroup, from: number, to: number) => {
+    const e = unitDropRefusal(part, units, group.units[from]!.id, units.indexOf(group.units[to]!))
+    return e === undefined ? undefined : moveRefusal(part, e)
+  }
+  // each group's own drag list; what a drag over a refused spot says shows under the whole list
+  const reorders = useRef(new Map<string, Reorder>())
+  const [dragRefusal, setDragRefusal] = useState<string | undefined>(undefined)
+  /** Alt+↑/↓: one step over the neighbouring unit of its side, gliding; a refusal shakes the row. */
   const move = async (unit: OperationUnit, by: -1 | 1, keep: string = unit.id) => {
-    const from = units.indexOf(unit)
+    const group = groupOf(unit)
+    if (group === undefined) return
+    const from = group.units.indexOf(unit)
     const to = from + by
-    if (to < 0 || to >= units.length) return
-    reorder.glide(from, to)
-    if (!(await moveTo(unit, to, keep))) reorder.shake(from)
+    if (to < 0 || to >= group.units.length) return
+    const reorder = reorders.current.get(group.key)
+    reorder?.glide(from, to)
+    if (!(await moveTo(group, unit, to, keep))) reorder?.shake(from)
   }
   /** Removes a unit; true once removed. */
   const remove = async (unit: OperationUnit): Promise<boolean> => {
@@ -358,8 +402,8 @@ export function OperationList({
       e.preventDefault()
       const by = e.key === 'ArrowUp' ? -1 : 1
       if (e.altKey) return void move(unit, by, row.id)
-      const next = visible[visible.indexOf(row) + by]
-      if (next) focusRow(next.id)
+      const next = walk[walk.indexOf(row.id) + by]
+      if (next !== undefined) focusRow(next)
       return
     }
     if (e.altKey) return
@@ -399,9 +443,9 @@ export function OperationList({
       if (e.shiftKey) {
         const from = anchor(id)
         const range = rangeOf(top, from, id)
-        return selectRows(toggle ? inOrder(top, [...current(), ...range]) : range, from)
+        return selectRows(toggle ? inOrder(listed, [...current(), ...range]) : range, from)
       }
-      selectRows(toggled(top, current(), id), id)
+      selectRows(toggled(listed, current(), id), id)
     },
     key: onKey,
     focus: focusRow,
@@ -418,45 +462,167 @@ export function OperationList({
     readOnly,
   }
 
+  /** A side header's keys: ↑/↓ walk on, → opens, ← folds, Escape clears the selection. */
+  const onHeaderKey = (e: KeyboardEvent, group: ListGroup) => {
+    if (e.altKey || e.shiftKey || e.ctrlKey || e.metaKey) return
+    if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+      e.preventDefault()
+      const next = walk[walk.indexOf(group.key) + (e.key === 'ArrowUp' ? -1 : 1)]
+      if (next !== undefined) focusRow(next)
+    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      e.preventDefault()
+      setSideFolded(group.key, e.key === 'ArrowLeft')
+    } else if (e.key === 'Escape' && (selected !== null || multi !== null)) {
+      e.preventDefault()
+      select(null)
+    }
+  }
+  const row = (unit: OperationUnit, i: number, reorder: Reorder, count: number) => {
+    const name = unitName(unit)
+    const blocked = unit.kind === 'feature' ? featureRemoveBlocked(part, unit.id) : undefined
+    const inMulti = multi?.ids.includes(unit.id) === true
+    const actions: RowActions = readOnly
+      ? { item: undefined, grip: undefined, menu: [] }
+      : {
+          item: reorder.itemProps(i),
+          grip: count > 1 ? reorder.gripProps(i) : undefined,
+          // DF135: a row of the multi-selection has the bulk menu
+          menu: inMulti
+            ? bulk.entries
+            : rowActions(unit.id, { name, onRemove: () => void remove(unit), blocked }),
+          ...(inMulti ? { label: m.navigator.multi.actions(multi!.ids.length) } : {}),
+        }
+    return unit.kind === 'operation' ? (
+      <OperationRow key={unit.id} ctx={ctx} op={unit.op} actions={actions} />
+    ) : (
+      <FeatureRow key={unit.id} ctx={ctx} unit={unit} actions={actions} />
+    )
+  }
   return (
     <>
-      <ol
-        ref={attachList}
-        className={
-          readOnly ? styles['ops'] : `${styles['ops']} ${styles['opsGrip']} ${reorder.listClass}`
-        }
-        aria-label={m.navigator.listLabel}
-        {...(readOnly ? {} : reorder.listProps)}
-      >
-        {units.map((unit, i) => {
-          const name = unitName(unit)
-          const blocked = unit.kind === 'feature' ? featureRemoveBlocked(part, unit.id) : undefined
-          const inMulti = multi?.ids.includes(unit.id) === true
-          const actions: RowActions = readOnly
-            ? { item: undefined, grip: undefined, menu: [] }
-            : {
-                item: reorder.itemProps(i),
-                grip: units.length > 1 ? reorder.gripProps(i) : undefined,
-                // DF135: a row of the multi-selection has the bulk menu
-                menu: inMulti
-                  ? bulk.entries
-                  : rowActions(unit.id, { name, onRemove: () => void remove(unit), blocked }),
-                ...(inMulti ? { label: m.navigator.multi.actions(multi!.ids.length) } : {}),
-              }
-          return unit.kind === 'operation' ? (
-            <OperationRow key={unit.id} ctx={ctx} op={unit.op} actions={actions} />
-          ) : (
-            <FeatureRow key={unit.id} ctx={ctx} unit={unit} actions={actions} />
-          )
-        })}
-      </ol>
+      {groups.map((g) => (
+        <SideList
+          key={g.key}
+          group={g}
+          readOnly={readOnly}
+          headerRef={(el) => {
+            if (el) rows.current.set(g.key, el)
+            else rows.current.delete(g.key)
+          }}
+          onToggle={() => setSideFolded(g.key, g.open)}
+          onHeaderKey={(e) => onHeaderKey(e, g)}
+          refusal={(from, to) => dropRefusal(g, from, to)}
+          onMove={(from, to) => moveTo(g, g.units[from]!, to)}
+          onRefused={refused}
+          onDragRefusal={setDragRefusal}
+          handles={reorders}
+          row={row}
+        />
+      ))}
       {readOnly ? null : (
         <p id={hintId} className={styles['srOnly']}>
           {m.navigator.rowMenuHint}
         </p>
       )}
-      <ReorderStatus refusal={reorder.refusal ?? refusal} announcement={announcement} />
+      <ReorderStatus refusal={dragRefusal ?? refusal} announcement={announcement} />
     </>
+  )
+}
+
+/** The rows of one side, or all of them while the part has one side (DF1197). */
+interface ListGroup {
+  readonly key: string
+  readonly side: PartSide | undefined
+  readonly units: readonly OperationUnit[]
+  readonly open: boolean
+}
+
+/** One list that reorders in itself, under its side's header (chevron, name, count). */
+function SideList({
+  group,
+  readOnly,
+  headerRef,
+  onToggle,
+  onHeaderKey,
+  refusal,
+  onMove,
+  onRefused,
+  onDragRefusal,
+  handles,
+  row,
+}: {
+  group: ListGroup
+  readOnly: boolean
+  headerRef: (el: HTMLButtonElement | null) => void
+  onToggle(): void
+  onHeaderKey(e: KeyboardEvent): void
+  refusal(from: number, to: number): string | undefined
+  onMove(from: number, to: number): Promise<boolean>
+  onRefused(why: string): void
+  /** While a drag is over a refused spot: why; undefined again when it is not. */
+  onDragRefusal(why: string | undefined): void
+  /** The groups' drag lists by key, for Alt+↑/↓. */
+  handles: React.RefObject<Map<string, Reorder>>
+  row(unit: OperationUnit, i: number, reorder: Reorder, count: number): ReactNode
+}): React.JSX.Element {
+  const { key, side, units, open } = group
+  const listId = useId()
+  const reorder = useReorder({
+    count: units.length,
+    order: units.map((u) => u.id).join(' '),
+    refusal,
+    onMove,
+    onRefused,
+  })
+  useLayoutEffect(() => {
+    const map = handles.current
+    map.set(key, reorder)
+    return () => void map.delete(key)
+  })
+  const why = reorder.refusal
+  useEffect(() => {
+    if (why === undefined) return
+    onDragRefusal(why)
+    return () => onDragRefusal(undefined)
+  }, [why, onDragRefusal])
+  const { attachList } = reorder
+  const list = (
+    <ol
+      id={listId}
+      ref={attachList}
+      hidden={!open}
+      className={
+        readOnly ? styles['ops'] : `${styles['ops']} ${styles['opsGrip']} ${reorder.listClass}`
+      }
+      aria-label={side === undefined ? m.navigator.listLabel : m.navigator.sideListLabel(side.name)}
+      {...(readOnly ? {} : reorder.listProps)}
+    >
+      {units.map((u, i) => row(u, i, reorder, units.length))}
+    </ol>
+  )
+  if (side === undefined) return list
+  return (
+    <div data-side={side.key}>
+      <h3 className={styles['sideHeader']}>
+        <button
+          type="button"
+          ref={headerRef}
+          className={styles['sideToggle']}
+          aria-label={m.navigator.sideHeader(side.name, units.length)}
+          aria-expanded={open}
+          aria-controls={listId}
+          onClick={onToggle}
+          onKeyDown={onHeaderKey}
+        >
+          <span className={styles['sideChevron']} data-open={open || undefined}>
+            <Icon name="chevron-down" size="sm" />
+          </span>
+          <span className={styles['sideName']}>{side.name}</span>
+          <span className={styles['sideCount']}>{units.length}</span>
+        </button>
+      </h3>
+      {list}
+    </div>
   )
 }
 

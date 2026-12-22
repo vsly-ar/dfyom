@@ -39,6 +39,9 @@ export function ownerOf(surfaceId: string): string | undefined {
   return id === undefined || id === 'stock' ? undefined : id
 }
 
+/** What an `on` chain is followed through: each operation's `on`. */
+type OnById = ReadonlyMap<string, Pick<Operation, 'on'>>
+
 const STOCK_DIRECTION = new Map(DIRECTIONS.map((d) => [STOCK_FACE[d], d]))
 
 /**
@@ -47,8 +50,8 @@ const STOCK_DIRECTION = new Map(DIRECTIONS.map((d) => [STOCK_FACE[d], d]))
  */
 export function surfaceDirection(
   surfaceId: string,
-  byId: ReadonlyMap<string, Operation>,
-  planes?: Part['planes'],
+  byId: OnById,
+  planes?: readonly { readonly id: string; readonly face: Direction }[],
 ): Direction {
   const root = surfaceRoot(surfaceId, byId)
   const stock = STOCK_DIRECTION.get(root)
@@ -57,7 +60,7 @@ export function surfaceDirection(
 }
 
 /** The face target an `on` chain starts from: a stock face or a user plane id (else the last id). */
-function surfaceRoot(surfaceId: string, byId: ReadonlyMap<string, Operation>): string {
+function surfaceRoot(surfaceId: string, byId: OnById): string {
   let id = surfaceId
   for (let i = 0; i <= byId.size; i++) {
     if (STOCK_DIRECTION.has(id)) return id
@@ -75,8 +78,8 @@ function surfaceRoot(surfaceId: string, byId: ReadonlyMap<string, Operation>): s
  */
 export function surfacePlane(
   surfaceId: string,
-  byId: ReadonlyMap<string, Operation>,
-  planes?: Part['planes'],
+  byId: OnById,
+  planes?: readonly { readonly id: string }[],
 ): string | undefined {
   const root = surfaceRoot(surfaceId, byId)
   const known =
