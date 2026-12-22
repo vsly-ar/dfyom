@@ -7,6 +7,7 @@
  */
 import { deepEqual } from '../../library/snapshot'
 import type { PassDTO, PassTargetDTO, PlanDTO, PlanOperationDTO, SetupDTO } from '../plan.dto'
+import { splitBySlope } from '../slope-neighbours'
 import { OVERRIDABLE, ownsTool, SHAREABLE } from './fields'
 import { passTypesInOrder, targetOf, uniquePassId } from './persisted'
 
@@ -15,6 +16,8 @@ export interface ShareContext {
   readonly sameCut: (a: string, b: string) => boolean
   /** Each operation's operations it starts from or chamfers (`operationDependencies`). */
   readonly deps?: ReadonlyMap<string, Iterable<string>>
+  /** DF1207: the flat pockets each sloped operation is cut out of (`slopeNeighbours`). */
+  readonly beside?: ReadonlyMap<string, Iterable<string>>
 }
 
 /** Why a pass can't join another (a `plan.pass` refusal's rule). */
@@ -99,6 +102,19 @@ export function orderIssue(
 }
 
 /**
+ * DF1207: whether `next` puts a sloped operation between the passes of a flat pocket beside it
+ * where `passes` did not: its clearing needs that pocket whole.
+ */
+export function splitsMore(
+  passes: readonly PassDTO[],
+  next: readonly PassDTO[],
+  beside: ReadonlyMap<string, Iterable<string>> | undefined,
+): boolean {
+  const was = splitBySlope(passes, beside)
+  return [...splitBySlope(next, beside)].some((x) => !was.has(x))
+}
+
+/**
  * Operation `op`'s pass `own` joining `into` in `passes`: the passes after the join, or why it
  * can't. The join keeps `into`'s place in the order: `op` is cut there, after `into`'s targets.
  */
@@ -117,7 +133,8 @@ export function share(
   if (target === undefined) return { refused: 'otherParams' }
   const next = withJoin(passes, own, into, op, target)
   const issue = orderIssue(next, ctx.deps)
-  return issue === undefined ? { ok: next } : { refused: issue }
+  if (issue !== undefined) return { refused: issue }
+  return splitsMore(passes, next, ctx.beside) ? { refused: 'dependency' } : { ok: next }
 }
 
 /**
@@ -142,6 +159,80 @@ export function shareWhereSafe(passes: readonly PassDTO[], ctx: ShareContext): P
     }
   }
   return work
+}
+
+/**
+ * DF1209: `passes` with the one at `from` moved to index `to`, and with it the passes it may not
+ * pass: down, those that come after it in its operation (a clearing takes its walls along); up,
+ * those that come before it. They keep their order, next to it. A skin pass is never taken along
+ * (it stays last).
+ */
+export function movePass(passes: readonly PassDTO[], from: number, to: number): PassDTO[] {
+  const down = to > from
+  const block = [passes[from]!]
+  const passed: PassDTO[] = []
+  const between = down ? passes.slice(from + 1, to + 1) : passes.slice(to, from).reverse()
+  for (const q of between) {
+    const tied = q.type !== 'skin' && block.some((p) => !passTypesInOrder(down ? [q, p] : [p, q]))
+    if (tied) block.push(q)
+    else passed.push(q)
+  }
+  const moved = down ? [...passed, ...block] : [...block.reverse(), ...passed.reverse()]
+  return [...passes.slice(0, Math.min(from, to)), ...moved, ...passes.slice(Math.max(from, to) + 1)]
+}
+
+/** Whether a pass may be split into one per target: shared, and not a skin pass (one per setup). */
+export const separable = (p: PassDTO): boolean => p.type !== 'skin' && p.targets.length > 1
+
+/**
+ * DF1207: the shared passes of `passes` that keep an operation's own passes apart (a shared
+ * clearing before a shared walls pass): "By operation" separates them. One that is all its
+ * operations have (a shared drilling) stays.
+ */
+export function sharedApart(passes: readonly PassDTO[]): string[] {
+  return passes
+    .filter(
+      (p) =>
+        separable(p) &&
+        p.targets.some((t) =>
+          passes.some((q) => q !== p && q.type !== 'skin' && targetOf(q, t.op)),
+        ),
+    )
+    .map((p) => p.id)
+}
+
+/**
+ * DF1207: `passes` with the shared ones among `ids` split into one per target, each with its own
+ * values. The passes of an operation that is then in no shared pass any more come together where
+ * its first one is; a pass with its own tool keeps its place (its tool run).
+ */
+export function separatePasses(passes: readonly PassDTO[], ids: readonly string[]): PassDTO[] {
+  const taken = new Set(passes.map((p) => p.id))
+  const freed = new Set<string>()
+  const split = passes.flatMap((p): PassDTO[] => {
+    if (!ids.includes(p.id) || !separable(p)) return [p]
+    return p.targets.map(({ overrides, ...t }, i) => {
+      freed.add(t.op)
+      const own = JSON.parse(JSON.stringify(p)) as PassDTO
+      return {
+        ...own,
+        id: i === 0 ? p.id : uniquePassId(taken, `${t.op}.${p.type}`),
+        targets: [t],
+        params: { ...own.params, ...overrides } as PassDTO['params'],
+      }
+    })
+  })
+  const shared = new Set(split.filter(separable).flatMap((p) => p.targets.map((t) => t.op)))
+  const groups = [...freed].filter((op) => !shared.has(op))
+  const moves = (p: PassDTO, op: string) =>
+    p.type !== 'skin' && p.tool === undefined && targetOf(p, op) !== undefined
+  return groups.reduce((work, op) => {
+    const own = work.filter((p) => moves(p, op))
+    const at = work.indexOf(own[0]!)
+    return own.length < 2
+      ? work
+      : [...work.slice(0, at), ...own, ...work.slice(at).filter((p) => !own.includes(p))]
+  }, split)
 }
 
 /** Operations `a` and `b` of `plan` cut alike (a DTO-only `sameCut`: kind and tool, no aid). */

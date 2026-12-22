@@ -467,19 +467,29 @@ describe('Pass order (Plan workbench PW7)', () => {
     const names = () => rows().map((r) => r.textContent ?? '')
     const walls = names().findIndex((n) => n.includes('Pocket 1 · Walls'))
     expect(names()[walls - 1]).toContain('Pocket 1 · Clearing')
-    // walls before its cut: refused, the order kept
+    // DF1209: walls moved up take their clearing along, and a clearing moved down its walls
+    const order = () => t.top().passes.map((p) => p.id)
+    const [was, undo] = [order(), t.callsOf('plan.setup.update').length]
     await t.user.click(within(rows()[walls]!).getByRole('button', { name: 'Move earlier' }))
+    const up = [...was]
+    up.splice(walls - 2, 3, was[walls - 1]!, was[walls]!, was[walls - 2]!)
+    await waitFor(() => expect(order()).toEqual(up))
+    await t.user.click(within(rows()[walls - 2]!).getByRole('button', { name: 'Move later' }))
+    await waitFor(() => expect(order()).toEqual(was))
+    expect(t.callsOf('plan.setup.update')).toHaveLength(undo + 2)
+    // a pass before one it starts from: refused, the order kept
+    await t.user.click(within(rows()[0]!).getByRole('button', { name: 'Move later' }))
     // on screen a short label; the core's sentence, naming both passes, under its (i)
     const status = await waitFor(() => {
       const el = t.inspector().querySelector<HTMLElement>('[data-refusal]')
       expect(el).not.toBeNull()
       return el!
     })
-    expect(within(status).getByText('Needs Pocket 1 · Clearing first')).toBeVisible()
+    expect(within(status).getByText('Needs Facing 1 first')).toBeVisible()
     const info = within(status).getByTestId('refusal-info')
     expect(info).toHaveAccessibleName('Why it was not moved')
     expect(info).toHaveAccessibleDescription(
-      'Not moved: Pocket 1 · Walls comes after Pocket 1 · Clearing.',
+      'Not moved: Drilling 1 comes after every pass of Facing 1.',
     )
     // past the profile's first pass: the pocket's passes apart
     await t.user.click(within(rows()[walls]!).getByRole('button', { name: 'Move later' }))
@@ -489,6 +499,36 @@ describe('Pass order (Plan workbench PW7)', () => {
     await t.user.click(within(t.inspector()).getByRole('button', { name: 'By operation' }))
     await waitFor(() => expect(names()[walls]).toContain('Pocket 1 · Walls'))
     await expectNoAxeViolations(t.container)
+  })
+
+  it('DF1207: a shared pass separates on its row and from its tool; By operation takes it apart', async () => {
+    const t = await renderTop()
+    const drills = () => t.top().passes.filter((p) => p.type === 'drill')
+    const ops = () => drills().map((p) => p.targets.length)
+    const before = ops()
+    const at = before.findIndex((n) => n > 1)
+    expect(at).toBeGreaterThanOrEqual(0)
+    const separate = () =>
+      within(t.inspector()).getAllByRole('button', { name: 'Separate into one pass per operation' })
+    expect(separate()).toHaveLength(before.filter((n) => n > 1).length)
+    await t.user.click(separate()[0]!)
+    await waitFor(() => expect(ops().every((n) => n === 1)).toBe(true))
+    await waitFor(() =>
+      expect(
+        within(t.inspector()).queryByRole('button', {
+          name: 'Separate into one pass per operation',
+        }),
+      ).toBeNull(),
+    )
+    // shared again, then from the tool's own menu
+    await t.user.click(within(t.inspector()).getByRole('button', { name: 'Share where safe' }))
+    await waitFor(() => expect(ops().some((n) => n > 1)).toBe(true))
+    await t.user.click(
+      await within(t.inspector()).findByRole('button', { name: /^Replace Drill 6 in/ }),
+    )
+    await t.user.click(await screen.findByRole('menuitem', { name: 'Separate shared passes' }))
+    await waitFor(() => expect(ops().every((n) => n === 1)).toBe(true))
+    await expectNoAxeViolations(t.inspector())
   })
 
   it('DF893 PR7: an operation’s adjacent passes read as a group; every row drags by its grip', async () => {

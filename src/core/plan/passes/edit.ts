@@ -35,7 +35,7 @@ import {
   uniquePassId,
 } from './persisted'
 import type { PlanDTO } from '../plan.dto'
-import { joinTarget, orderIssue } from './share'
+import { joinTarget, orderIssue, splitsMore } from './share'
 
 const Src = z.string().min(1).max(256)
 const Values = z
@@ -161,6 +161,7 @@ export function editPasses(
   sameCut: (other: string) => boolean,
   where: string,
   deps?: ReadonlyMap<string, Iterable<string>>,
+  beside?: ReadonlyMap<string, Iterable<string>>,
 ): AppResult<PassEdits> {
   const work: PassDTO[] = JSON.parse(JSON.stringify(passes)) as PassDTO[]
   const id = op.tileOf ?? op.id
@@ -419,7 +420,8 @@ export function editPasses(
   cutUndrawn({ passes: work })
   // PW8: the join keeps the order rules (each operation's passes' order, its dependencies)
   if (joinedAt !== undefined) {
-    const issue = orderIssue(work, deps)
+    const splits = splitsMore(passes, work, beside)
+    const issue = orderIssue(work, deps) ?? (splits ? 'dependency' : undefined)
     if (issue !== undefined)
       return refused(where, `can't join pass "${args[joinedAt]!.join}" there`, [
         {
@@ -428,7 +430,9 @@ export function editPasses(
           message:
             issue === 'wallsBeforeCut'
               ? "the shared pass comes after the operation's walls or floor"
-              : 'the shared pass comes before an operation it starts from is cut',
+              : splits
+                ? 'the shared pass comes before the pocket its slope falls into is whole'
+                : 'the shared pass comes before an operation it starts from is cut',
         },
       ])
   }
