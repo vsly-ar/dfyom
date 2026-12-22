@@ -2731,6 +2731,12 @@ export function findingText(
       if (typeof left !== 'number' || typeof skin !== 'number') return sentence(message)
       return `Another setup leaves ${left === 0 ? 'nothing' : `only ${lengthText(left, units)}`} at the slot, no room for the ${lengthText(skin, units)} skin: the part comes loose there. Cut less from the other side${left === 0 ? '' : ' or make the skin thinner'}.`
     }
+    case 'plan.skinThick': {
+      const [height, skin, lift] = [p['height'], p['thickness'], p['lift']]
+      if (typeof height !== 'number' || typeof skin !== 'number' || typeof lift !== 'number')
+        return sentence(message)
+      return `The skin is up to ${lengthText(height, units)} thick, not ${lengthText(skin, units)}: another setup cuts ${lengthText(lift, units)} deep under the slot, and the skin is measured from there. Hold the part with tabs instead.`
+    }
     case 'plan.tabsGone': {
       const [left, holds, tabs, count, thickness] = [
         p['left'],
@@ -3073,6 +3079,7 @@ export const FINDING_TITLES: Readonly<
   'plan.chamferNone': { default: 'No edge in reach' },
   'plan.chamferOffcut': { default: 'Cuts into the offcut' },
   'plan.skinGone': { default: 'Onion skin cut away' },
+  'plan.skinThick': { default: 'Onion skin much thicker than set' },
   'plan.tabsGone': { default: 'Tabs cut away' },
   'plan.skinByHand': { default: 'Skin left to free by hand' },
   'plan.facingClosed': { default: 'Facing stops at the part frame' },

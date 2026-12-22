@@ -1574,7 +1574,7 @@ function tabRules(
 /** Below this a skin may break where the stock or the spoilboard is low (mm). */
 const SKIN_MIN = { metric: 0.2, inch: 0.2032 } as const
 /** Above this a skin is hard to cut by hand (mm). */
-const SKIN_BY_HAND_MAX = { metric: 1, inch: 1.016 } as const
+export const SKIN_BY_HAND_MAX = { metric: 1, inch: 1.016 } as const
 
 /**
  * An onion skin's rules (docs/modes/onion-skin.md#checks-and-findings): `dfm.skinThin`, and

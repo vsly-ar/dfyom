@@ -197,7 +197,7 @@ import {
 } from './plan-parts'
 import { shapeFindings } from './shape-findings'
 import { facingFindings, facingFinishFindings } from './facing-findings'
-import { skinGoneFindings, tabFindings, tabsGoneFindings } from './tab-findings'
+import { skinGoneFindings, skinThickFindings, tabFindings, tabsGoneFindings } from './tab-findings'
 import { roughSuggestionFindings } from './rough-suggestion'
 import { slopePairFindings } from './slope-suggestion'
 import { planFitFindings } from './fits'
@@ -3610,6 +3610,7 @@ const warningList = defineQuery({
           ...pinHoleFindings(loaded.unwrap(), ctx.services.region2d),
           ...tabFindings(loaded.unwrap(), ctx.services.region2d),
           ...skinGoneFindings(loaded.unwrap(), ctx.services.region2d),
+          ...skinThickFindings(loaded.unwrap(), doc.unitSystem, ctx.services.region2d),
           ...tabsGoneFindings(loaded.unwrap(), ctx.services.region2d),
           ...facingFindings(loaded.unwrap(), ctx.services.region2d),
           ...facingFinishFindings(loaded.unwrap()),
