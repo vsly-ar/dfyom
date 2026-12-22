@@ -18,6 +18,10 @@ Each row is an [[operation]], or a [[feature]] with its own operations nested un
 
 The list's order is the design order: later operations cut into what earlier ones left. Drag a row by its grip, or press Alt+↑ / Alt+↓, to move it. A move that would put an operation before what it builds on (a chamfer before its edge, a pocket on a floor that is not cut yet) is refused, and the reason is shown. Plan may still cut in another order per setup.
 
+## Sides
+
+A part with operations on more than one side lists them under **Top**, **Bottom** and so on, then its [[face-target#planes|planes]]. Click a side's header to fold it (or press ← and → on it). A row moves among the rows of its own side.
+
 ## Row menu
 
 Right-click a row or press Shift+F10 on it for its actions: Chamfer, Make Clones…, Disable, Mark as already cut and Remove. Removing shows an Undo toast instead of a confirmation. Shift-click and Cmd-click (Ctrl-click) select several rows ([[design-mode#selecting-several|selecting several]]).
@@ -29,6 +33,10 @@ Right-click a row or press Shift+F10 on it for its actions: Chamfer, Make Clones
 ## Already cut
 
 **Mark as already cut** says the stock no longer has that material: it was cut by a program, by hand, or was missing when the stock arrived. Plans keep it as removed and export nothing for it. A run that finishes an operation marks it with the date; if you edit it afterwards the row shows **Changed** and plans cut only the difference. The part menu's **Clear cut marks** starts again on a new blank. See [[already-cut|Already cut]].
+
+## Planes
+
+A part with [[face-target#planes|planes]] lists them under the operations. The eye in the list's header shows or hides them all in the 3D view; the arrow before its title folds the list.
 
 ## Parts
 

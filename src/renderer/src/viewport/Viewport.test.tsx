@@ -13,10 +13,19 @@ import { Viewport } from './Viewport'
 import { toolpathLines } from './toolpath-lines'
 import type { ToolpathView } from './RunLayer'
 
+const canvasProps = vi.hoisted(() => ({ missed: undefined as ((e: object) => void) | undefined }))
 vi.mock('@react-three/fiber', () => ({
-  Canvas: ({ children, ...rest }: { children: ReactNode; 'data-testid'?: string }) => (
-    <div data-testid={rest['data-testid']}>{children}</div>
-  ),
+  Canvas: ({
+    children,
+    ...rest
+  }: {
+    children: ReactNode
+    'data-testid'?: string
+    onPointerMissed?: (e: object) => void
+  }) => {
+    canvasProps.missed = rest.onPointerMissed
+    return <div data-testid={rest['data-testid']}>{children}</div>
+  },
 }))
 // camera-controls stand-in: records where view commands send the camera
 const controls = vi.hoisted(() => ({
@@ -193,6 +202,35 @@ describe('Viewport', () => {
     await plain.user.click(screen.getByRole('button', { name: 'Views' }))
     menu = await screen.findByRole('menu', { name: 'Views' })
     expect(within(menu).queryByRole('menuitemcheckbox')).toBeNull()
+  })
+
+  it('a double click goes to what its first click hit, also where the second misses (DF1193)', () => {
+    const onSelect = vi.fn()
+    renderUi(<Viewport mesh={mesh} onSelect={onSelect} />)
+    const click = (surface: string | null, detail: number, type = 'click') => {
+      const e = { clientX: 5, clientY: 5, altKey: false, detail, type }
+      if (surface === null) canvasProps.missed!(e)
+      else
+        (sceneProps.last['onClick'] as (t: object, e: object) => void)(
+          { surface },
+          { nativeEvent: e },
+        )
+    }
+    fireEvent.pointerDown(screen.getByRole('region'), { clientX: 5, clientY: 5 })
+    act(() => click('pocket1.floor', 1))
+    expect(onSelect).toHaveBeenLastCalledWith({ surface: 'pocket1.floor' }, { alt: false })
+    const floor = [{ surface: 'pocket1.floor' }, { alt: false, double: true }]
+    act(() => click('stock.top', 2))
+    expect(onSelect).toHaveBeenLastCalledWith(...floor)
+    act(() => click('pocket1.floor', 1))
+    act(() => click(null, 2))
+    expect(onSelect).toHaveBeenLastCalledWith(...floor)
+    // the browser's dblclick, after the second click, is not a click on empty space
+    act(() => click(null, 2, 'dblclick'))
+    expect(onSelect).toHaveBeenLastCalledWith(...floor)
+    act(() => click(null, 1))
+    act(() => click(null, 2))
+    expect(onSelect).toHaveBeenLastCalledWith(null)
   })
 
   it('Escape on the region clears the selection', () => {

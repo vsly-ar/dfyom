@@ -8,6 +8,7 @@ import {
   Button,
   Checkbox,
   Field,
+  FieldIcon,
   Icon,
   Info,
   SegmentedControl,
@@ -38,7 +39,14 @@ export function ReliefKindField({
   onChange(kind: Kind): void
 }): React.JSX.Element {
   return (
-    <Field label={t.relief} info={t.tips[tip]} messages={messages} readOnly={readOnly}>
+    <Field
+      label={t.relief}
+      // DF1195: the chosen relief, a dogbone while there is none
+      illustration={<FieldIcon name={value === 'tbone' ? 'reliefTbone' : 'reliefDogbone'} />}
+      info={t.tips[tip]}
+      messages={messages}
+      readOnly={readOnly}
+    >
       <Select<Kind>
         options={KINDS.map((k) => ({ value: k, label: t.kinds[k] }))}
         value={value}

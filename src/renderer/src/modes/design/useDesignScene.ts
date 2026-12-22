@@ -6,11 +6,11 @@
 // marker (task F2), and the visible references as ghosts (task R3); named and rotated shapes'
 // outlines through the renderer's 2D port (task U1); while the Reference panel is open, Fit mode's
 // preview placement and "See through stock" (dogfood DF2, DF5); a selected face (DF22): a stock
-// face click or Alt+click on a floor selects it, drawn selected with its face-frame axes; a split
+// face click, or a double click or Alt+click on a floor, selects it, drawn selected with its face-frame axes; a split
 // source's exploded preview while its part inspector shows (split parts 4a polish).
 // Doc: docs/conventions/ui.md#selection-and-picking, #evaluation-status-pending-outdated-failed,
 // #design-and-plan-controls-v02, #reference-ghost-v02, #reference-panel-hardening-df2df8
-import { useMemo } from 'react'
+import { useEffect, useMemo } from 'react'
 import { isDisabled } from '../../../../core/design/disabled'
 import { operationsUsingShape } from '../../../../core/design/shape-users'
 import { patternFacts } from '../../../../core/design/pattern/pattern'
@@ -54,6 +54,7 @@ import { useClonesScene } from './useClonesScene'
 import { useDesignMulti } from './MultiSelection'
 import { isSelectedOwner } from '../../viewport/colours'
 import { useSplitScene } from './useSplitScene'
+import { selectedSide, sideUp } from './sides'
 import { slotDimension } from './slot-dimension'
 import { constructionOverlays } from './construction-view'
 import { angleText, fallText, planeAngle, planeOverlays } from './plane-view'
@@ -377,9 +378,18 @@ export function useDesignScene(): SceneProps {
   // SM-10e: the part's planes, translucent; the selected one with its angle. DF890: a plane sloped
   // floors use is drawn through a slope (the selected one's, else the first; all of the selected
   // plane's, up to 4)
+  // DF1189: hidden by the Planes header's eye, but not while a field picks a plane
+  const planesShown = useSettings((s) => s.settings.showPlanes)
+  const planePick = part?.dto.planes?.some((p) => pick?.eligible.has(p.id) === true) === true
+  const showPlanes = planesShown || planePick
   const planes = useMemo(() => {
     const size = part === undefined ? undefined : stockSizeOf(part)
-    if (part === undefined || size === undefined || (part.dto.planes ?? []).length === 0)
+    if (
+      !showPlanes ||
+      part === undefined ||
+      size === undefined ||
+      (part.dto.planes ?? []).length === 0
+    )
       return null
     const sheets = slopeSheets(part, port)
     return (part.dto.planes ?? []).flatMap((p) =>
@@ -390,7 +400,7 @@ export function useDesignScene(): SceneProps {
         shownSheets(sheets.get(p.id) ?? [], shown, faceId === p.id),
       ),
     )
-  }, [part, faceId, port, shown])
+  }, [part, faceId, port, shown, showPlanes])
   const selectedPlane = part?.dto.planes?.find((p) => p.id === faceId)
   const selectedDto = part?.dto.operations.find((o) => o.id === shown)
   const tabs = useTabMarkers(part, selectedDto)
@@ -508,6 +518,24 @@ export function useDesignScene(): SceneProps {
     return loops.length === 0 ? null : loops
   }, [part, port])
 
+  // DF1200: the selected item's side lies up, as in Plan; it stays up while a face or nothing is
+  // selected (the part row turns the top up again)
+  const turns = useSettings((s) => s.settings.turnToSide)
+  const heldSide = useUi((s) => s.designSide)
+  const holdSide = useUi((s) => s.setDesignSide)
+  const sideKey = useMemo(
+    () => (part === undefined || selected === null ? undefined : selectedSide(part, selected)?.key),
+    [part, selected],
+  )
+  useEffect(() => {
+    if (partId !== undefined && sideKey !== undefined) holdSide({ partId, side: sideKey })
+  }, [partId, sideKey, holdSide])
+  const upSide = sideKey ?? (heldSide?.partId === partId ? heldSide?.side : undefined)
+  const up = useMemo(
+    () => (!turns || part === undefined || upSide === undefined ? null : sideUp(part, upSide)),
+    [turns, part, upSide],
+  )
+
   const marker = useMemo(() => {
     if (status !== 'failed' || ops === undefined || part?.loaded === undefined || !part.table)
       return null
@@ -529,6 +557,7 @@ export function useDesignScene(): SceneProps {
     frame: overlays?.frame ?? faceOverlay,
     selectedSurface: faceId ?? null,
     stockFaces: true,
+    sideUp: up,
     anchor: overlays?.anchor ?? null,
     tabs,
     split: splitScene.split,
@@ -611,8 +640,13 @@ export function useDesignScene(): SceneProps {
     // operation's second click selects its feature (ui.md § Feature selection in the viewport)
     onSelect: (target, modifiers) => {
       if (target === null) return select(null)
-      // a stock face, or Alt+click on a floor or tab top, selects the face (DF22)
-      const clicked = clickedFace(part, target.surface, modifiers?.alt === true)
+      // a stock face, or Alt+click (DF22) or a double click (DF1193) on a floor or tab top,
+      // selects the face
+      const clicked = clickedFace(
+        part,
+        target.surface,
+        modifiers?.alt === true || modifiers?.double === true,
+      )
       if (clicked !== undefined) return select(faceSelectionId(clicked.id))
       if (target.operation === 'stock') return select(null)
       const inst = part === undefined ? undefined : instanceOfOperation(part, target.operation)

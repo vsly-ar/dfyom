@@ -33,6 +33,10 @@ Your edits are in the model at once; the follow-up work (tool choice, draft plan
 
 Which point of a new pocket or profile its position gives, seen from above: the centre (the default) or a corner or edge middle. Agents choose their own.
 
+### Turn to the selected side
+
+Design turns the part so the side of the selected operation or feature is up, as Plan shows a setup: an operation on the bottom shows the part bottom up, with **Bottom up** in the view's corner. On by default. The part stays that way while nothing is selected; click the part's name in the navigator for the top. Names, axes and coordinates stay the part's. Off: the top stays up, and the view cube shows the other sides.
+
 ### Snap grid
 
 How far apart the grid points are that handles and tab markers [[snap]] to when nothing nearer is in reach: 1 mm in mm projects and 1/16 in in inch projects by default. Each [[unit-system|unit system]] keeps its own step.

@@ -19,10 +19,12 @@ import {
   SRGBColorSpace,
   Vector2,
   Vector3,
+  type Group,
   type Intersection,
   type Object3D,
 } from 'three'
 import type { Palette, Rgb } from './colours'
+import { worldPoint } from './local-space'
 import { nearestLoop, type ScreenLoop, type ScreenPoint } from './loop-snap'
 import type { Vec3 } from './mesh'
 import styles from './Viewport.module.css'
@@ -89,6 +91,8 @@ export function EdgePick3d({
   const getState = useThree((s) => s.get)
   const invalidate = useThree((s) => s.invalidate)
   const [hover, setHover] = useState<Hover | null>(null)
+  /** The part frame as drawn (the scene may be posed, DF1200). */
+  const space = useRef<Group>(null)
   const latest = useRef(view)
   useLayoutEffect(() => {
     latest.current = view
@@ -121,9 +125,9 @@ export function EdgePick3d({
       const dir = raycaster.ray.direction
       const v = new Vector3()
       const onScreen = (p: Vec3): ScreenPoint => {
-        v.set(p[0], p[1], p[2]).project(camera)
-        const depth =
-          (p[0] - origin.x) * dir.x + (p[1] - origin.y) * dir.y + (p[2] - origin.z) * dir.z
+        worldPoint(p, space.current, v)
+        const depth = (v.x - origin.x) * dir.x + (v.y - origin.y) * dir.y + (v.z - origin.z) * dir.z
+        v.project(camera)
         return [((v.x + 1) / 2) * size.width, ((1 - v.y) / 2) * size.height, depth]
       }
       // DF669: a dimmed loop is hovered too (its chip says why it is not pickable), never toggled
@@ -221,11 +225,11 @@ export function EdgePick3d({
           const a = l.points[i]!
           const b = l.points[(i + 1) % n]!
           const m: Vec3 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2]
-          const d = Math.hypot(m[0] - eye.x, m[1] - eye.y, m[2] - eye.z)
+          const d = worldPoint(m, space.current, v).distanceTo(eye)
           if (best === undefined || d < best.d) best = { d, p: m }
         }
         if (best === undefined) return undefined
-        v.set(...p3(best.p)).project(camera)
+        worldPoint(best.p, space.current, v).project(camera)
         const x = Math.round(((v.x + 1) / 2) * size.width)
         const y = Math.round(((1 - v.y) / 2) * size.height)
         return {
@@ -259,7 +263,7 @@ export function EdgePick3d({
   const hovered = hover === null ? undefined : view.loops.find((l) => l.key === hover.key)
 
   return (
-    <group userData={{ pickLoops: true }}>
+    <group ref={space} userData={{ pickLoops: true }}>
       {view.loops
         .filter(
           (l) =>

@@ -66,8 +66,34 @@ async function renderPlane() {
   await r.user.click(row)
   await within(insp()).findByRole('heading', { name: 'Plane 1' })
   const plane = () => (Object.values(d.doc.parts)[0] as PartDTO).planes![0]!
-  return { ...r, d, plane }
+  return { ...r, d, plane, bridge }
 }
+
+describe('the Planes list header (DF1189)', () => {
+  it('folds the list and hides the planes in the view, both remembered in the settings', async () => {
+    const { user, bridge } = await renderPlane()
+    const list = screen.getByRole('region', { name: 'Planes' })
+    const fold = within(list).getByRole('button', { name: 'Planes' })
+    expect(fold).toHaveAttribute('aria-expanded', 'true')
+    await user.click(fold)
+    expect(fold).toHaveAttribute('aria-expanded', 'false')
+    expect(within(list).queryByRole('listitem')).toBeNull()
+    expect(bridge.settingsPatches).toContainEqual({
+      inspectorGroups: { 'navigator.planes': false },
+    })
+
+    const view = screen.getByRole('region', { name: '3D viewport' })
+    const eye = within(list).getByRole('button', { name: 'Hide planes' })
+    expect(view).toHaveAttribute('data-plane-sheets')
+    await user.click(eye)
+    expect(eye).toHaveAccessibleName('Show planes')
+    expect(view).not.toHaveAttribute('data-plane-sheets')
+    expect(bridge.settingsPatches).toContainEqual({ showPlanes: false })
+    await expectNoAxeViolations()
+    await user.click(eye)
+    expect(view).toHaveAttribute('data-plane-sheets')
+  })
+})
 
 describe('plane inspector: Falls toward (DF890)', () => {
   it('reads the fall, writes the opposite hinge in one undo step', async () => {

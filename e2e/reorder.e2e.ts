@@ -4,6 +4,7 @@
 // the light and dark review renders of a refused drag to design/features/renders/.
 // Doc: docs/conventions/ui.md#reordering-lists-d45
 import { resolve } from 'node:path'
+import type { CallReply, PreloadApi } from '../src/shared/preload-api'
 import type { Locator, Page } from '@playwright/test'
 import { expect, test } from './app.fixture'
 
@@ -32,6 +33,29 @@ async function render(page: Page, name: string): Promise<void> {
     }, theme)
     await page.waitForTimeout(300)
     await page.screenshot({ path: `${rendersDir}/d45-${name}-${theme}.png` })
+  }
+}
+
+async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
+  const r = await page.evaluate(
+    ([n, a]) => (globalThis as unknown as { dfyom: PreloadApi }).dfyom.call(n, a),
+    [name, args] as const,
+  )
+  expect(r.ok, `${name}: ${JSON.stringify(r)}`).toBe(true)
+  return (r as Extract<CallReply, { ok: true }>).value as T
+}
+
+/** With DFYOM_SHOTS=<folder>: light and dark screenshots of the window. */
+async function shot(page: Page, name: string): Promise<void> {
+  const dir = process.env['DFYOM_SHOTS']
+  if (dir === undefined) return
+  for (const theme of ['light', 'dark'] as const) {
+    await page.evaluate(
+      (t) => (globalThis as unknown as { dfyom: PreloadApi }).dfyom.settings.update({ theme: t }),
+      theme,
+    )
+    await page.waitForTimeout(500)
+    await page.screenshot({ path: `${dir}/df1197-${name}-${theme}.png` })
   }
 }
 
@@ -111,5 +135,27 @@ test('reorder (D45): drag operation rows by their grip; a refused drop says why 
     .getByRole('button', { name: /^Profile 1/ })
     .press('Alt+ArrowDown')
   await expect(rows.nth(1)).toContainText('Profile 1')
+
+  // DF1197: with a second side the rows are grouped; a drag stays in its side's list
+  const { parts } = await bridgeCall<{ parts: { id: string }[] }>(page, 'design.part.list')
+  for (const x of ['30', '70'])
+    await bridgeCall(page, 'design.pocket.add', {
+      partId: parts[0]!.id,
+      on: 'stock.bottom',
+      shape: { kind: 'rectangle', center: [x, '30'], length: '20', width: '20' },
+      depth: '4',
+    })
+  const side = (name: string) =>
+    navigator.getByRole('list', { name: `Operations in design order: ${name}` })
+  const bottom = side('Bottom').locator(':scope > li')
+  await expect(side('Top').locator(':scope > li')).toHaveCount(3)
+  await expect(bottom).toHaveCount(2)
+  await drag(bottom.nth(1), (await topOf(bottom.first())) + 3)
+  await expect(bottom.nth(0)).toContainText('Pocket 3')
+  await expect(bottom.nth(1)).toContainText('Pocket 2')
+  await shot(page, 'sides')
+  await navigator.getByRole('button', { name: /^Top \(/ }).click()
+  await expect(side('Top')).toBeHidden()
+  await shot(page, 'sides-folded')
   expect(dfyom.rendererErrors).toEqual([])
 })

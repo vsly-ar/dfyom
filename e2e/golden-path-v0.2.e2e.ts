@@ -243,9 +243,10 @@ test('v0.2 golden path through the UI: reference, faces, setups, export and run 
     /^Facing 1/,
     /^Pocket 1/,
     /^Profile 1/,
+    // by side (DF1197): the bottom before the right side
+    /^Pocket 2/,
     /^Drilling 1/,
     /^Drilling 2/,
-    /^Pocket 2/,
   ])
   await expect(page.getByRole('button', { name: /^Apply \d+ change/ })).toHaveCount(0)
   await expect(status.getByText('Part up to date')).toBeAttached({ timeout: 30_000 })

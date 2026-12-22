@@ -4,6 +4,7 @@
 // amber extent between two end ticks beside the object. Doc: docs/conventions/ui.md#field
 import type { ReactNode } from 'react'
 import styles from './FieldIcon.module.css'
+import { reliefDrawing } from './cornerRelief'
 import { STOCK_SIZE_ICONS } from './stockSize'
 
 /** The stock's length, width and thickness (DF11), from their data in stockSize.ts. */
@@ -13,6 +14,18 @@ const stockSize = (name: keyof typeof STOCK_SIZE_ICONS) => (
     <path data-accent="" d={STOCK_SIZE_ICONS[name].accent} />
   </>
 )
+
+/** The Relief field's choice (DF1195): the help tip's drawing, the relief the amber part. */
+const relief = (kind: 'dogbone' | 'tbone') => {
+  const d = reliefDrawing(kind, { c: 6, r: 4, right: 18, bottom: 18, gap: 2.5 })
+  return (
+    <>
+      <path d={d.cut} />
+      <path d={d.mate} strokeDasharray="2 1.5" />
+      <path data-accent="" d={d.relief} />
+    </>
+  )
+}
 
 /**
  * A Clones instance in the row-field drawings (DF47): a 4 × 4 rounded square centred on (x, y),
@@ -240,6 +253,8 @@ const ICONS = {
       <path data-accent="" d="M10 13V15M8.5 8L10 10.5L11.5 8M8.5 18.5L10 16.5L11.5 18.5" />
     </>
   ),
+  reliefDogbone: relief('dogbone'),
+  reliefTbone: relief('tbone'),
   // a corner with its dogbone; the gap it is wider than the tool
   reliefClearance: (
     <>

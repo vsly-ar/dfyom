@@ -206,6 +206,8 @@ const nameList = (items: readonly string[]): string =>
     : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`
 
 export const designMessages = {
+  /** DF1200: the view's chip while a side of the part lies up. */
+  sideUp: (side: string) => `${side} up`,
   kinds: {
     facing: 'Facing',
     pocket: 'Pocket',
@@ -1887,6 +1889,9 @@ export const designMessages = {
         ? `${ops === 1 ? '1 operation' : `${ops} operations`} in design order.`
         : `${rows === 1 ? '1 row' : `${rows} rows`} in the list; ${ops === 1 ? '1 operation' : `${ops} operations`} in all, counting each hole's operations and every clone.`,
     listLabel: 'Operations in design order',
+    /** DF1197: a side's list. */
+    sideHeader: (side: string, count: number) => `${side} (${count})`,
+    sideListLabel: (side: string) => `Operations in design order: ${side}`,
     empty: {
       title: 'No operations yet',
       // DF48: no "starting with facing" (wrong for sheet goods); features are offered too
@@ -2418,7 +2423,7 @@ export const designMessages = {
     /** The empty part inspector: no face selected (RL10: a label; `emptyHint` is its (i)). */
     empty: 'No face selected',
     /** How operations get onto a face: the (i) of `empty`. */
-    emptyHint: 'Select a face in the viewport (Alt+click for a floor) to add operations on it.',
+    emptyHint: 'Select a face in the viewport (double-click a floor) to add operations on it.',
     summary: (label: string) => `Selected face: ${label}; operations you add start on it.`,
   },
 
@@ -2504,6 +2509,9 @@ export const designMessages = {
      */
     readout: (face: string, angle: string, fall: string) =>
       `${face.charAt(0).toUpperCase()}${face.slice(1)} · ${angle} · ${fall}`,
+    /** DF1189: the header's eye. */
+    show: 'Show planes',
+    hide: 'Hide planes',
     remove: 'Remove plane',
     removed: (name: string) => `${name} removed`,
     /** Add's reason for kinds a plane does not take (a label: why it is disabled). */

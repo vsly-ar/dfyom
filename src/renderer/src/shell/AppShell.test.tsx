@@ -356,6 +356,8 @@ describe('AppShell', () => {
         cuttingJogFeed: {},
         jogStep: {},
         inspectorGroups: {},
+        showPlanes: true,
+        turnToSide: true,
         inspectorTabs: {},
         infoChoices: {},
         homingRepeatability: {},

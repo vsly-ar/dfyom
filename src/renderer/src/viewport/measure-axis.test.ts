@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Vec3 } from './mesh'
-import { closestOnAxis, lockAxis, projectOnAxis } from './measure-axis'
+import { axesIn, closestOnAxis, lockAxis, projectOnAxis } from './measure-axis'
 
 // a simple oblique projection: x right, y up-right (half), z up; screen y grows downwards
 const toPx = (p: Vec3): [number, number] => [100 + p[0] * 10 + p[1] * 5, 100 - p[2] * 10 - p[1] * 5]
@@ -45,5 +45,19 @@ describe('closestOnAxis', () => {
 describe('projectOnAxis', () => {
   it('keeps only the component along the axis', () => {
     expect(projectOnAxis([1, 1, 1], 'y', [5, 4, -2])).toEqual([1, 4, 1])
+  })
+})
+
+describe('axesIn (DF1200)', () => {
+  it('gives the part’s axes as a posed scene draws them', () => {
+    expect(axesIn(null).y).toEqual([0, 1, 0])
+    // bottom up: rolled over the X axis
+    const pose = { origin: [0, 60, -20], u: [1, 0, 0], v: [0, -1, 0], n: [0, 0, -1] } as const
+    const axes = axesIn(pose)
+    expect(axes.x).toEqual([1, 0, 0])
+    expect(axes.y).toEqual([0, -1, 0])
+    expect(axes.z).toEqual([0, 0, -1])
+    const p = projectOnAxis([0, 0, 0], 'z', [3, 4, 5], axes)
+    expect(p.map((v) => v + 0)).toEqual([0, 0, 5])
   })
 })

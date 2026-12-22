@@ -387,6 +387,18 @@ export interface UiState {
   readonly expandedFeatures: ReadonlySet<string>
   setFeatureExpanded(featureId: string, expanded: boolean): void
   /**
+   * DF1200: the side Design's view has up (the last selected item's; null: the top), per window,
+   * never saved (docs/conventions/ui.md#the-selected-side-up-df1200).
+   */
+  readonly designSide: { readonly partId: string; readonly side: string } | null
+  setDesignSide(side: { readonly partId: string; readonly side: string } | null): void
+  /**
+   * DF1197: the sides folded in the navigator's operation list (`<part id>/<side key>`), per window
+   * while it is open; all open by default, never saved.
+   */
+  readonly foldedSides: ReadonlySet<string>
+  setSideFolded(key: string, folded: boolean): void
+  /**
    * A feature field to focus once its inspector shows (task U1: "Edited through Hole 1" and
    * "Fix in Hole 1" select the feature, then its inspector focuses `field` and clears this).
    */
@@ -703,6 +715,22 @@ export function createUiStore(initial: Partial<Pick<UiState, 'mode'>> = {}): UiS
         if (expanded) next.add(id)
         else next.delete(id)
         return { expandedFeatures: next }
+      }),
+    designSide: null,
+    setDesignSide: (designSide) =>
+      set((s) =>
+        s.designSide?.partId === designSide?.partId && s.designSide?.side === designSide?.side
+          ? {}
+          : { designSide },
+      ),
+    foldedSides: new Set(),
+    setSideFolded: (key, folded) =>
+      set((s) => {
+        if (s.foldedSides.has(key) === folded) return {}
+        const next = new Set(s.foldedSides)
+        if (folded) next.add(key)
+        else next.delete(key)
+        return { foldedSides: next }
       }),
     featureFocus: null,
     setFeatureFocus: (featureFocus) => set({ featureFocus }),

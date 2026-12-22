@@ -6,10 +6,10 @@
 // docs/architecture/geometry.md#worker-and-renderer, docs/conventions/ui-view-cube.md, ADR 0010
 import { Canvas } from '@react-three/fiber'
 import { useCallback, useEffect, useId, useMemo, useReducer, useRef, useState } from 'react'
-import { Vector3, type PerspectiveCamera } from 'three'
+import { Quaternion, Vector3, type PerspectiveCamera } from 'three'
 import type { Placement, SurfaceId } from '../../../core/geometry/model'
 import type { EvaluationStatus } from '../../../core/design/evaluation'
-import { poseBox, posePlacement, poseUp, pointsBox } from './pose'
+import { poseBox, posedDirection, posePlacement, poseUp, pointsBox } from './pose'
 import type { UnitSystem } from '../../../core/project/document'
 import { snapMessages } from '../messages/snap'
 import { viewportMessages as msg } from '../messages/viewport'
@@ -19,7 +19,11 @@ import { Measure3d, type MeasurePoints } from './Measure3d'
 import { Coord3d } from './Coord3d'
 import { copyReading, reading3d } from './CoordinateTool'
 import { NO_PINS, pinsReducer, type PinState } from './coordinate-pins'
-import type { CoordinateContext } from '../../../core/geometry/coordinates'
+import {
+  partToScene,
+  sceneToPart,
+  type CoordinateContext,
+} from '../../../core/geometry/coordinates'
 import type { PartFrameView } from './PartFrameLayer'
 import {
   Menu,
@@ -55,11 +59,11 @@ import {
   inCubeBox,
   PRESET_REGION,
   PRESET_SHORTCUT,
+  posedView,
   regionAlong,
   regionKey,
   regionKind,
   regionShortcut,
-  regionView,
   regionWords,
   sameRegion,
   sameShownView,
@@ -157,6 +161,12 @@ const facesCamera = (normal: Vec3, back: Vec3): boolean => {
   return d > 0.05 * Math.hypot(...normal) * Math.hypot(...back)
 }
 
+/** How a surface was clicked. */
+export interface SelectModifiers {
+  readonly alt: boolean
+  readonly double?: true
+}
+
 export interface ViewportProps {
   /** The current (or last good) evaluation; `null` before the first one. */
   mesh: ViewportMesh | null
@@ -237,9 +247,10 @@ export interface ViewportProps {
   announcement?: string | null
   /**
    * Click on a surface → its target (with the click's modifiers: Alt+click selects a face, DF22);
-   * click on empty space or Escape → `null`.
+   * click on empty space or Escape → `null`. `double`: the second click of a double click, with
+   * the first click's target, whatever the pointer is on now (DF1193).
    */
-  onSelect?: (target: SurfaceTarget | null, modifiers?: { readonly alt: boolean }) => void
+  onSelect?: (target: SurfaceTarget | null, modifiers?: SelectModifiers) => void
   /**
    * Click on a surface in a mode that keeps its selection on a click on empty space and clears it
    * with Escape on the window (Plan, DF1125); `onSelect` is absent then.
@@ -300,6 +311,11 @@ export interface ViewportProps {
   seeThrough?: boolean
   /** Run mode (task 3.12): toolpath playback, tool marker at `wpos`, work zero; `null` = none. */
   run?: RunScene | null
+  /**
+   * DF1200: Design's scene lies with this side up, turned into it as Plan's setups are, with a chip
+   * naming it; names, axes and measures stay the part's. Ignored with a `run` scene (its own pose).
+   */
+  sideUp?: { readonly pose: Placement; readonly label: string } | null
   /**
    * Px of the viewport's right edge covered by an overlay (the inspector in narrow windows): the
    * view cube and its toolbar move left beside it (ui-view-cube.md § Rendering).
@@ -433,6 +449,7 @@ export function Viewport({
   snap = true,
   seeThrough = false,
   run = null,
+  sideUp = null,
   insetRight = 0,
   summary,
   className,
@@ -442,6 +459,8 @@ export function Viewport({
   const regionRef = useRef<HTMLDivElement>(null)
   const controls = useRef<CameraControlsImpl>(null)
   const down = useRef<{ x: number; y: number } | null>(null)
+  // DF1193: what the first click of a double click hit (null: empty space)
+  const firstClick = useRef<SurfaceTarget | null>(null)
   const summaryId = useId()
   const reducedMotion = useReducedMotion()
   // pick mode ending without a pick (Escape, the pressed pick toggle again) is announced politely
@@ -516,7 +535,10 @@ export function Viewport({
   )
   const runLines = run?.lines ?? null
   // DF306: a tilted setup's scene is drawn in its WCS (`RunScene.pose`)
-  const pose = run?.pose ?? null
+  // DF1200: Design's lies with the selected operation's side up; its names stay the part's
+  const sidePose = run === null ? (sideUp?.pose ?? null) : null
+  const pose = run?.pose ?? sidePose
+  const poseLabel = run === null ? sideUp?.label : run.poseLabel
   const runFrame = run?.frame
   const runEnvelope = run?.envelope
   const simBox = run?.simBox
@@ -623,7 +645,11 @@ export function Viewport({
     (view: CubeView) => lookFrom(cameraDirection(view), view.cameraUp),
     [lookFrom],
   )
-  const preset = useCallback((p: ViewPreset) => goTo(regionView(PRESET_REGION[p])), [goTo])
+  // DF1200: a named view shows the part's side; Iso looks from above, whatever side is up
+  const preset = useCallback(
+    (p: ViewPreset) => goTo(posedView(PRESET_REGION[p], p === 'iso' ? null : sidePose)),
+    [goTo, sidePose],
+  )
   const fit = useCallback(() => {
     const c = controls.current
     if (!c) return
@@ -694,6 +720,8 @@ export function Viewport({
     [setupFrame],
   )
   const axesRef = useRef<CameraAxes | null>(null)
+  /** DF1200: the scene's rotation as drawn (PoseGroup writes it), for Design's view cube. */
+  const turn = useRef(new Quaternion())
   // R18: in pick mode, whether no eligible surface faces the camera (nothing would light up); the
   // banner then says so. Checked as the camera moves and as the eligible surfaces change.
   const glyphsRef = useRef(glyphs)
@@ -701,9 +729,14 @@ export function Viewport({
   const checkFacing = useCallback(() => {
     const g = glyphsRef.current
     const axes = axesRef.current
-    const none = g !== null && axes !== null && !g.some((x) => facesCamera(x.normal, axes.back))
+    const none =
+      g !== null &&
+      axes !== null &&
+      !g.some((x) =>
+        facesCamera(pose === null ? x.normal : [...posedDirection(x.normal, pose)], axes.back),
+      )
     setNoneFacing((prev) => (prev === none ? prev : none))
-  }, [])
+  }, [pose])
   useEffect(() => {
     glyphsRef.current = glyphs
     checkFacing()
@@ -740,12 +773,12 @@ export function Viewport({
         el.dataset['cameraPositionEnd'] = xyz(pe)
         if (firstFit.current) el.dataset['cameraFramed'] = ''
       }
-      const next = shownView(axes, setup)
+      const next = shownView(axes, setup, sidePose)
       setShown((prev) => (sameShownView(prev, next) ? prev : next))
-      const region = regionAlong(axes) ?? null
+      const region = regionAlong(axes, sidePose) ?? null
       setAlong((prev) => (prev === region || sameRegion(prev, region) ? prev : region))
     },
-    [setup, checkFacing],
+    [setup, sidePose, checkFacing],
   )
   const [cubeHover, setCubeHover] = useState<CubeRegion | null>(null)
   const onCubeHover = useCallback(
@@ -758,14 +791,26 @@ export function Viewport({
     (r: CubeRegion | null): boolean => setup !== null && sameRegion(r, setupFace),
     [setup, setupFace],
   )
+  /**
+   * A click at `target` (null: empty space). The second click of a double click goes to what the
+   * first one hit: the view may be on its way to that operation's side by then (DF1193, DF1200).
+   */
+  const selectAt = (target: SurfaceTarget | null, e: MouseEvent) => {
+    const first = firstClick.current
+    if (e.type === 'click' && e.detail >= 2 && first !== null)
+      return onSelect?.(first, { alt: e.altKey, double: true })
+    firstClick.current = target
+    if (target === null) onSelect?.(null)
+    else onSelect?.(target, { alt: e.altKey })
+  }
   const onCubeClick = useCallback(
     (r: CubeRegion, e: MouseEvent) => {
       if (!isClick(down.current, { x: e.clientX, y: e.clientY })) return
-      const view = isSetupFace(r) && setup ? setup : regionView(r)
+      const view = isSetupFace(r) && setup ? setup : posedView(r, sidePose)
       if (axesRef.current && showsView(axesRef.current, view)) return // already in view (C4)
       goTo(view)
     },
-    [isSetupFace, setup, goTo],
+    [isSetupFace, setup, goTo, sidePose],
   )
   const [pressing, setPressing] = useState(false)
   // the pointer over the cube's square: the cube turns opaque (DF19)
@@ -801,6 +846,14 @@ export function Viewport({
     [onMeasuringChange, onCoordinatesChange],
   )
   const [measurePoints, setMeasurePoints] = useState<MeasurePoints>({ a: null, b: null })
+  // kept in the part frame, so they stay on the part when the scene turns (DF1200)
+  const measureInScene = useMemo(
+    (): MeasurePoints => ({
+      a: measurePoints.a && partToScene(measurePoints.a, pose),
+      b: measurePoints.b && partToScene(measurePoints.b, pose),
+    }),
+    [measurePoints, pose],
+  )
   const [measureAxis, setMeasureAxis] = useState<AxisName | null>(null)
   // the points go when the tool ends, wherever it was ended (the main toolbar, DF19)
   const [measuredWhile, setMeasuredWhile] = useState(measuring)
@@ -945,17 +998,21 @@ export function Viewport({
     return () => document.removeEventListener('keydown', onKey)
   }, [coordOn, pinSelected, setCoordinates])
   // two points set: the next click only clears them (DF21)
-  const measurePick = useCallback((p: Vec3 | null) => {
-    setMeasurePoints((m) =>
-      m.b !== null
-        ? { a: null, b: null }
-        : p === null
-          ? m
-          : m.a === null
-            ? { a: p, b: null }
-            : { a: m.a, b: p },
-    )
-  }, [])
+  const measurePick = useCallback(
+    (at: Vec3 | null) => {
+      const p = at && sceneToPart(at, pose)
+      setMeasurePoints((m) =>
+        m.b !== null
+          ? { a: null, b: null }
+          : p === null
+            ? m
+            : m.a === null
+              ? { a: p, b: null }
+              : { a: m.a, b: p },
+      )
+    },
+    [pose],
+  )
   // Escape while measuring clears the points first, then ends the tool (DF21); on the document,
   // since the Measure button lives in the main toolbar, outside the viewport region (DF19)
   const measureHasPoints = measurePoints.a !== null
@@ -990,7 +1047,12 @@ export function Viewport({
       : regionName(cubeHover)
     : ''
   const tooltipShortcut =
-    cubeHover && !isSetupFace(cubeHover) ? regionShortcut(cubeHover) : undefined
+    cubeHover &&
+    !isSetupFace(cubeHover) &&
+    // the Iso key keeps its view from above (preset)
+    (sidePose === null || regionKind(cubeHover) === 'face')
+      ? regionShortcut(cubeHover)
+      : undefined
   const shownName =
     shown.kind === 'region'
       ? regionName(shown.region)
@@ -1172,10 +1234,9 @@ export function Viewport({
   }
 
   const operations = mesh ? meshOperations(mesh).filter((o) => o !== 'stock').length : 0
-  const measured =
-    measurePoints.a !== null && measurePoints.b !== null
-      ? measureBetween(measurePoints.a, measurePoints.b)
-      : null
+  // along the part's axes in Design, the posed setup's in Plan (DF619)
+  const ends = run === null ? measurePoints : measureInScene
+  const measured = ends.a !== null && ends.b !== null ? measureBetween(ends.a, ends.b) : null
   // DF552 (UX audit 3 M8): the measured distance in the summary too, not only announced once
   const measuredText = measured
     ? snapMessages.measure.summary(
@@ -1202,7 +1263,7 @@ export function Viewport({
     .filter(Boolean)
     .join(' ')
   const showLegend = Boolean(run?.lines && run.lines.segments > 0 && run.noLegend !== true)
-  const showPoseChip = Boolean(pose && run?.poseLabel)
+  const showPoseChip = Boolean(pose && poseLabel)
 
   return (
     <div
@@ -1289,7 +1350,8 @@ export function Viewport({
             !coordOn &&
             isClick(down.current, { x: e.clientX, y: e.clientY })
           )
-            onSelect?.(null)
+            // a double click is over with its second click (`dblclick` comes after it)
+            if (e.type !== 'dblclick') selectAt(null, e)
         }}
       >
         <Scene
@@ -1297,6 +1359,8 @@ export function Viewport({
           paused={paused}
           pose={pose}
           pivot={pivot}
+          axesOnPart={run === null}
+          turn={turn}
           mesh={mesh}
           stock={stock}
           partFrame={pick ? null : partFrame}
@@ -1353,7 +1417,7 @@ export function Viewport({
               if (pick.loops !== undefined || !pick.eligible.has(target.surface)) return
               setPicked(true)
               onPick?.(target)
-            } else if (onSelect) onSelect(target, { alt: e.nativeEvent.altKey })
+            } else if (onSelect) selectAt(target, e.nativeEvent)
             // a move under the pointer selects its toolpath instead (above)
             else if (run?.onToolpathClick === undefined || shownHover === null)
               onSurfaceClick?.(target)
@@ -1361,7 +1425,8 @@ export function Viewport({
         />
         {measureOn ? (
           <Measure3d
-            points={measurePoints}
+            points={measureInScene}
+            partAxes={run === null}
             onPick={measurePick}
             onAxis={setMeasureAxis}
             stock={stock}
@@ -1399,6 +1464,7 @@ export function Viewport({
           onHover={onCubeHover}
           onClick={onCubeClick}
           onCamera={onCamera}
+          turn={run === null ? turn : undefined}
         />
       </Canvas>
       <div
@@ -1492,8 +1558,8 @@ export function Viewport({
           {showLegend ? <ToolpathLegend hidden={hiddenGroups} onToggle={toggleGroup} /> : null}
           {/* DF560: which setup the posed scene shows, as it sits on the machine */}
           {showPoseChip ? (
-            <div key={run?.poseLabel} className={styles['poseChip']} data-testid="pose-chip">
-              {run?.poseLabel}
+            <div key={poseLabel} className={styles['poseChip']} data-testid="pose-chip">
+              {poseLabel}
             </div>
           ) : null}
         </div>

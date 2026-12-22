@@ -25,8 +25,11 @@ import type { ToolShape } from '../../../core/library/tool-shape'
 import { MIX, mix, toLinear, type Palette, type Rgb } from './colours'
 import type { Box } from './mesh'
 import {
+  keptLevels,
+  lineOpacity,
   nearestSegment,
   ROLE_GROUPS,
+  runningEnd,
   segmentGroups,
   type RoleGroup,
   type ToolpathLines,
@@ -351,15 +354,17 @@ export interface ToolpathView {
 }
 
 /**
- * Linear vertex colours of the segments (2 vertices each) by role group (`ROLE_GROUPS` order:
- * cut, entry, lead and link, non-cutting), done and outdated ones dimmed; with `focused` (a
- * toolpath index) every other toolpath faded further (DF226 RO2). Pure.
+ * Linear vertex colours with alpha of the segments (2 vertices × rgba each) by role group
+ * (`ROLE_GROUPS` order: cut, entry, lead and link, non-cutting), done and outdated ones dimmed;
+ * with `focused` (a toolpath index) every other toolpath faded further (DF226 RO2). Alpha
+ * (DF1201): the less the more levels a toolpath has over each other, more of it for the focused
+ * one (`lineOpacity`); 1 for the level the tool is cutting (`runningEnd`). Pure.
  */
 export function segmentColours(
   lines: ToolpathLines,
   done: number,
   palette: Pick<Palette, 'feed' | 'rapid' | 'plunge' | 'leadLink' | 'background'>,
-  out: Float32Array = new Float32Array(lines.segments * 6),
+  out: Float32Array = new Float32Array(lines.segments * 8),
   outdated?: readonly boolean[],
   groups: Uint8Array = segmentGroups(lines),
   focused?: number,
@@ -369,6 +374,10 @@ export function segmentColours(
   const dim = base.map((c) => toLinear(mix(c, palette.background, DONE_DIM)))
   const old = base.map((c) => toLinear(mix(c, palette.background, OUTDATED_DIM)))
   const away = base.map((c) => toLinear(mix(c, palette.background, FOCUS_DIM)))
+  const opacity = Array.from(keptLevels(lines), (n, path) =>
+    lineOpacity(n, path === focused ? 'focused' : 'any'),
+  )
+  const running = runningEnd(lines, done)
   let path = -1
   let next = 0
   for (let i = 0; i < lines.segments; i++) {
@@ -386,8 +395,10 @@ export function segmentColours(
             ? old
             : live
     const v = set[k] ?? live[0]!
-    out.set(v, 6 * i)
-    out.set(v, 6 * i + 3)
+    const o = 8 * i
+    out.set(v, o)
+    out.set(v, o + 4)
+    out[o + 3] = out[o + 7] = i >= done && i < running ? 1 : opacity[Math.max(0, path)]!
   }
   return out
 }
@@ -457,7 +468,7 @@ function FadedLines({
       if (index.length === 0) return null
       const g = new BufferGeometry()
       g.setAttribute('position', new BufferAttribute(lines.positions, 3))
-      g.setAttribute('color', new BufferAttribute(colours, 3))
+      g.setAttribute('color', new BufferAttribute(colours, 4))
       g.setAttribute('lineDistance', new BufferAttribute(distances, 1))
       g.setIndex(new BufferAttribute(index, 1))
       g.computeBoundingSphere()
@@ -477,12 +488,12 @@ function FadedLines({
     <>
       {geometries.solid ? (
         <lineSegments geometry={geometries.solid} raycast={noRaycast} renderOrder={1}>
-          <lineBasicMaterial vertexColors />
+          <lineBasicMaterial vertexColors transparent />
         </lineSegments>
       ) : null}
       {geometries.dashed ? (
         <lineSegments geometry={geometries.dashed} raycast={noRaycast} renderOrder={1}>
-          <lineDashedMaterial vertexColors dashSize={DASH_MM} gapSize={GAP_MM} />
+          <lineDashedMaterial vertexColors transparent dashSize={DASH_MM} gapSize={GAP_MM} />
         </lineSegments>
       ) : null}
     </>
@@ -540,7 +551,7 @@ export function RunLayer({
     if (lines === null || lines.segments === 0) return null
     return {
       groups: segmentGroups(lines),
-      colours: new Float32Array(lines.segments * 6),
+      colours: new Float32Array(lines.segments * 8),
       distances: lineDistances(lines),
     }
   }, [lines])
@@ -552,7 +563,7 @@ export function RunLayer({
       if (index.length === 0) return null
       const g = new BufferGeometry()
       g.setAttribute('position', new BufferAttribute(lines.positions, 3))
-      g.setAttribute('color', new BufferAttribute(attrs.colours, 3))
+      g.setAttribute('color', new BufferAttribute(attrs.colours, 4))
       g.setAttribute('lineDistance', new BufferAttribute(attrs.distances, 1))
       g.setIndex(new BufferAttribute(index, 1))
       g.computeBoundingSphere()
@@ -625,12 +636,12 @@ export function RunLayer({
         ) : null}
         {geometries?.solid ? (
           <lineSegments geometry={geometries.solid} raycast={noRaycast} renderOrder={2}>
-            <lineBasicMaterial vertexColors />
+            <lineBasicMaterial vertexColors transparent />
           </lineSegments>
         ) : null}
         {geometries?.dashed ? (
           <lineSegments geometry={geometries.dashed} raycast={noRaycast} renderOrder={2}>
-            <lineDashedMaterial vertexColors dashSize={DASH_MM} gapSize={GAP_MM} />
+            <lineDashedMaterial vertexColors transparent dashSize={DASH_MM} gapSize={GAP_MM} />
           </lineSegments>
         ) : null}
         {view?.onHover && attrs && lines ? (

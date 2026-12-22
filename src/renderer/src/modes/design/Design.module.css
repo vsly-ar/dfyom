@@ -186,6 +186,66 @@
   list-style: none;
 }
 
+.ops[hidden] {
+  display: none;
+}
+
+/* a side's header over its rows (DF1197): quieter than a panel header, the accordion's chevron */
+.sideHeader {
+  margin: 0;
+}
+
+.sideToggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  width: 100%;
+  height: 1.625rem;
+  padding: 0 var(--space-2) 0 6px;
+  border: 0;
+  background: none;
+  font: 500 var(--text-xs) var(--font-ui);
+  color: var(--text-muted);
+  text-align: start;
+  cursor: pointer;
+  transition: color var(--motion-fast);
+}
+
+.sideToggle:hover {
+  color: var(--text);
+}
+
+.sideChevron {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 12px;
+}
+
+.sideChevron > svg {
+  width: 10px;
+  height: 10px;
+  transform: rotate(-90deg);
+  transition: transform var(--motion-base) var(--ease-standard);
+}
+
+.sideChevron[data-open] > svg {
+  transform: none;
+}
+
+.sideName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sideCount {
+  font: var(--text-xs) var(--font-mono);
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+}
+
 /* the design operation list reserves the grip's slot before the row icons (DF24); nested rows
    indent from it */
 .opsGrip {

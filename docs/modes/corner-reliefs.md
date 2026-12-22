@@ -96,7 +96,7 @@ Not checked: two reliefs of one loop close to each other, and cuts from other fa
 
 Pocket, inside and outside profile inspectors, accordion **Corners** (where Round lives):
 
-- **Relief:** None | Dogbone | T-bone; its (i) draws both.
+- **Relief:** None | Dogbone | T-bone; its (i) draws both. The field's illustration is the same drawing of the choice, the relief in amber, a dogbone while there is none (DF1195; one geometry, `ui/icons/field/cornerRelief.ts`).
 - **Notch wall** (T-bone): Longer | Shorter; choosing one drops the walls set at single corners.
 - **Relieved:** All | Pick. Pick starts from all corners and starts picking; **Pick corners** starts it again. The 3D view draws a ring at every sharp inside corner, amber where it has a relief; a click adds or removes it. A relieved T-bone has a second ring on its other wall, which moves the notch there. One undo step per click; Escape, Done or another selection ends.
 - With Pick or a T-bone the corners are also a list of check boxes by name ("Front left" on an unrotated rectangle on the top face, else "Corner 5"), with the notch's wall (X or Y, else 1 or 2) for a T-bone, so all of it works from the keyboard. Changing the pick drops corners that no longer exist.

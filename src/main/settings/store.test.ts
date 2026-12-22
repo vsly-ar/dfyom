@@ -55,6 +55,8 @@ describe('settings store', () => {
       cuttingJogFeed: {},
       jogStep: {},
       inspectorGroups: {},
+      showPlanes: true,
+      turnToSide: true,
       inspectorTabs: {},
       infoChoices: {},
       dockLayouts: {},

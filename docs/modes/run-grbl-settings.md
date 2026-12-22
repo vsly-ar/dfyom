@@ -9,7 +9,7 @@ gSender's Firmware tool was looked at for the idea only (a table of settings wit
 ## Goals and not goals
 
 - **Goals:** edit GRBL 1.1's `$` settings in Run's controller table with units and ranges from the catalogue; write them in one confirmed batch, each `$N=v` waiting for its `ok`/`error:N`, then read `$$` back and show per row what took; a dated backup of the previous `$$` on the library machine before every write on a real machine, and **Restore…** from it; export and import a settings file; after a write, the library machine's snapshot follows and the user is offered the mapped machine fields; guard rails for the settings DFYOM depends on; one core path (`run.settings.write`, `writeSettings`) later features reuse.
-- **Not goals:** `$RST=$`/`$RST=*`/`$RST=#` (restore firmware defaults or erase EEPROM: DFYOM does not know the build's defaults, and a restore from a backup does the useful part); `$N=` lines typed into a console (no MDI console, Q52); grblHAL/FluidNC extra settings (shown read-only); writes during a run, a probe, a jog or homing; writing settings an agent chose on a real machine.
+- **Not goals:** `$RST=$`/`$RST=*`/`$RST=#` (restore firmware defaults or erase EEPROM: DFYOM does not know the build's defaults, and a restore from a backup does the useful part); `$N=` lines typed into a console (no MDI console, Q52; [run-console.md](run-console.md), draft, sends them through this write path); grblHAL/FluidNC extra settings (shown read-only); writes during a run, a probe, a jog or homing; writing settings an agent chose on a real machine.
 
 ## Rules
 

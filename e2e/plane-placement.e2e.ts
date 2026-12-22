@@ -97,4 +97,19 @@ for (const theme of ['light', 'dark'] as const) {
     ).toHaveText('45°')
     await shoot(page, `after-plane-right-${theme}`)
   })
+
+  test(`DF1189: the Planes header hides the planes and folds the list (${theme}) @design`, async ({
+    dfyom,
+  }) => {
+    const page = await open(dfyom, theme)
+    const viewport = page.getByRole('region', { name: '3D viewport' })
+    const list = page.getByRole('region', { name: 'Planes' })
+    await expect(viewport).toHaveAttribute('data-plane-sheets', /plane1/)
+    await shoot(page, `df1189-shown-${theme}`)
+    await list.getByRole('button', { name: 'Hide planes' }).click()
+    await expect(viewport).not.toHaveAttribute('data-plane-sheets')
+    await list.getByRole('button', { name: 'Planes', exact: true }).click()
+    await expect(list.getByRole('listitem')).toHaveCount(0)
+    await shoot(page, `df1189-hidden-folded-${theme}`)
+  })
 }

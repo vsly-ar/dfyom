@@ -326,7 +326,10 @@ function PartNavigator({ part }: { part: DesignPart }): React.JSX.Element {
               className={styles['partName']}
               aria-pressed={selected === null}
               aria-keyshortcuts="Shift+F10"
-              onClick={() => select(null)}
+              onClick={() => {
+                select(null)
+                ui.getState().setDesignSide(null) // DF1200: the part as it is, top up
+              }}
               onKeyDown={(e) => {
                 // DF658 (QoL 2026-12-12 Q5): F6 lands here; ↓ (or Home) goes into the operations
                 if (e.key === 'ArrowDown') {

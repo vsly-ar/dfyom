@@ -20,9 +20,11 @@ import {
   Vector2,
   Vector3,
   Vector4,
+  type Group,
   type Material,
 } from 'three'
 import type { Palette, Rgb } from './colours'
+import { localLook, localRay } from './local-space'
 import { dragFrame, type FrameDrag, type FrameGrip, type FrameRect } from './frame-drag'
 import { Line } from './Line'
 import styles from './Viewport.module.css'
@@ -277,12 +279,14 @@ export function PartFrameLayer({
     invalidate()
   }, [waste, shown, others, invalidate])
 
+  /** The part frame as drawn (the scene may be posed, DF1200). */
+  const space = useRef<Group>(null)
   // a top view: the camera looks down (within ≈ 18°)
   const [top, setTop] = useState(false)
   const topRef = useRef(false)
   const dir = useMemo(() => new Vector3(), [])
   useFrame(({ camera }) => {
-    camera.getWorldDirection(dir)
+    localLook(camera, space.current, dir)
     const t = dir.z < -0.95
     if (t === topRef.current) return
     topRef.current = t
@@ -311,7 +315,7 @@ export function PartFrameLayer({
         -((y - box.top) / box.height) * 2 + 1,
       )
       raycaster.setFromCamera(ndc, camera)
-      return raycaster.ray.intersectPlane(plane, new Vector3())
+      return localRay(raycaster.ray, space.current).intersectPlane(plane, new Vector3())
     },
     [getState, raycaster, plane],
   )
@@ -425,7 +429,7 @@ export function PartFrameLayer({
     LIFT,
   ]
   return (
-    <group>
+    <group ref={space}>
       <Line
         points={points}
         segments

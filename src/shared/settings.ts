@@ -332,6 +332,16 @@ const fields = {
    * docs/conventions/inspector-layout.md#accordions). Not in the dialog.
    */
   inspectorGroups: z.record(z.string().min(1).max(100), z.boolean()),
+  /**
+   * Hardening DF1189: Design's view draws the part's planes, written by the eye button of the
+   * navigator's Planes header (docs/conventions/ui.md#planes-list-df1189). Not in the dialog.
+   */
+  showPlanes: z.boolean(),
+  /**
+   * Hardening DF1200: Design turns the view to the selected operation's side, as Plan does
+   * (docs/conventions/ui.md#the-selected-side-up-df1200).
+   */
+  turnToSide: z.boolean(),
   /** Selected tab per inspector kind (`plan.op` → `feeds`), as `inspectorGroups` (DF110). */
   inspectorTabs: z.record(z.string().min(1).max(100), z.string().min(1).max(100)),
   /**
@@ -417,6 +427,8 @@ export const AppSettingsSchema = z.object({
   cuttingJogFeed: fields.cuttingJogFeed.default({}),
   jogStep: fields.jogStep.default({}),
   inspectorGroups: fields.inspectorGroups.default({}),
+  showPlanes: fields.showPlanes.default(true),
+  turnToSide: fields.turnToSide.default(true),
   inspectorTabs: fields.inspectorTabs.default({}),
   infoChoices: fields.infoChoices.catch({}).default({}),
   homingRepeatability: fields.homingRepeatability.default({}),
@@ -476,6 +488,8 @@ export function mergeSettings(
     cuttingJogFeed: { ...current.cuttingJogFeed, ...(patch.cuttingJogFeed ?? {}) },
     jogStep: { ...current.jogStep, ...(patch.jogStep ?? {}) },
     inspectorGroups: { ...current.inspectorGroups, ...(patch.inspectorGroups ?? {}) },
+    showPlanes: patch.showPlanes ?? current.showPlanes,
+    turnToSide: patch.turnToSide ?? current.turnToSide,
     inspectorTabs: { ...current.inspectorTabs, ...(patch.inspectorTabs ?? {}) },
     infoChoices: patch.infoChoices ?? current.infoChoices,
     homingRepeatability: {

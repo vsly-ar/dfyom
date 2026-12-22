@@ -182,6 +182,7 @@ export {
   revealInInspector,
   SESSION_INSPECTOR_MEMORY,
   useInspectorMemory,
+  useRememberedGroup,
   useRememberedTab,
   type InspectorMemory,
 } from './InspectorGroup/memory'

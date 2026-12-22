@@ -97,6 +97,10 @@ test('DF1124: Plan’s 3D view marks the selected operation @plan', async ({ dfy
   if (SHOTS === undefined) return
   await page.getByRole('button', { name: 'Generate toolpaths' }).first().click()
   await expect(page.getByText('All toolpaths up to date')).toBeVisible({ timeout: 60_000 })
+  // DF1201: every toolpath, nothing selected
+  await page.keyboard.press('Escape')
+  await page.mouse.move(720, 890)
+  await shots(page, '7-all-toolpaths')
   for (const [name, r] of cases) {
     await row(r).click()
     await page.mouse.move(720, 890)

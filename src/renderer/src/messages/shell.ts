@@ -319,6 +319,8 @@ export const shellMessages = {
     snapGridPositive: 'Must be greater than 0.',
     autoApply: 'Auto-apply after',
     autoApplyOff: 'Off',
+    /** DF1200 (docs/conventions/ui.md#the-selected-side-up-df1200). */
+    turnToSide: 'Turn to the selected side',
     autoApplySeconds: (s: number) => `${s} s`,
     /** DF88 (docs/conventions/ui.md#jog-hotkeys). */
     jogKeys: 'Jog keys',
@@ -369,6 +371,12 @@ export const shellMessages = {
         why: 'The button counts down; Off: Enter in a field, the shortcut or the button apply.',
         typical: '10 s (default) · Off',
         more: settingsAt('auto-apply-after'),
+      },
+      turnToSide: {
+        what: 'Design turns the part so the side of the selected operation is up.',
+        why: 'As Plan shows its setups. Off: the part keeps its top up.',
+        typical: 'On (default)',
+        more: settingsAt('turn-to-the-selected-side'),
       },
       defaultAnchor: {
         what: 'Which point of a new pocket or profile its position gives, seen from above.',
