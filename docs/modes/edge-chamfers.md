@@ -295,10 +295,21 @@ Status: **built** (2026-12-22, RE8 of [proposal-real-edges.md](../plans/proposal
 - **Roughing** ([DF601](#roughing-a-wide-bevel-df601)) follows the same heights, with its stock to leave.
 - **Accuracy**, measured on the cut surface at 5° to 40°: at most 0.02 mm too deep. Left over: nothing along the sides; in low rounded corners, where the cone does not fit, up to 0.4 mm for a 2 mm bevel at 40°.
 - **Too steep.** Where the bevel's gradient falls below ½ cot β (a 90° V-bit along a climb of about 41°) no upright cone cuts it. The design leaves that part sharp and the plan's finding says so.
-- **The face itself.** A sloped face that is only roughed stands in steps above the design. The cone meets them, and the [export's check](safe-links.md#material-check-df224) refuses the program until the slope has its finish pass (`slopeSteps` asks for it). This also concerns bevels that 0.6.66 let through on such a face, since the tip now stands lower on the low side.
+- **The face itself.** A sloped face that is only roughed stands in steps above the design. The cone meets them, and the [export's check](safe-links.md#material-check-df224) refuses the program until the slope has its finish pass ([below](#a-sloped-face-left-in-steps)). This also concerns bevels that 0.6.66 let through on such a face, since the tip now stands lower on the low side.
 - **Needs the evaluated part.** Without it the generator refuses the chamfer (fit rule `slope`).
 - **Not covered.** Rims of round pockets and holes on a slope are left out of the plan ([DF1168](../plans/hardening.md#intake-user-feedback-goes-here)).
 - **Tests.** `plan/bevel-slope.test.ts` (rims, outlines, single sides, roughing, the export's check), `design/edge-break-bevels.test.ts`, `plan/left-out.test.ts`.
+
+### A sloped face left in steps
+
+Hardening [DF1169](../plans/hardening-log.md#intake-rows). The refusal stays: the V-bit's shank would rub the standing steps. The finding on the chamfer (`cutIntoMaterial`) says the way out.
+
+- **When.** The chamfer's edge lies on a sloped floor whose operation has no slope pass (`chamferSteps` in `plan/chamfer-steps.ts`, from the edge's face, [edges in the plan](#edges-in-the-plan)).
+- **The library has a tool for the slope** ([tool rules](sloped-floor.md#tool-rules-slopetool)): the finding offers **Add slope finish** on the slope's operation, the same edit as `slopeSteps`. One undo step.
+- **It has none:** the finding asks for a ball end mill, with the largest Ø that fits a pocket's floor. It has no button, since a pass without a tool cannot be exported either. The button appears once the library has the tool.
+- **Finding params:** `stepsOf` (the slope's plan operation), `stepsTool` (the tool's name) or `stepsWidest` (mm). The export's refusal says the same in words.
+- **Where it is not enough.** Of 188 compared chamfers, 51 were refused for the steps with no slope tool in the library. A slope finish with a Ø6 ball cleared 47, among them all 18 that 0.6.66 exported. Four 2 mm bevels cut with a Ø6 V-bit on slopes of 20° to 40° stay refused after it (`cutIntoMaterial` without `stepsOf`); the same edges export with a 0.5 mm bevel.
+- **Tests.** `plan/chamfer-steps.test.ts`: the finding, the fix, and a clean export after it.
 
 ## Chamfers a plan does not cut
 

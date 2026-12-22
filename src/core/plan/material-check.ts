@@ -49,6 +49,7 @@ import { tiltGround, type TiltTruth } from '../toolpath/tilt'
 import { tiltTruth } from './tilt-truth'
 import { milledOperations, stockSizeOf } from './aids'
 import { asCutStamps, type AsCutStamp } from './in-process-stock'
+import { STEPS_MESSAGE, stepsParams, type ChamferSteps } from './chamfer-steps'
 import type { PlanWarning } from './checks'
 import { planOperationInputs, type PlanOperationInput } from './inputs'
 import type { LoadedPlan } from './plan'
@@ -775,11 +776,11 @@ const where = (at: readonly number[]) => `X ${round(at[0]!)} Y ${round(at[1]!)} 
 /**
  * A hit's message without the operation's name: "a rapid at X 244.4 Y 145 Z −12 passes material
  * up to Z 0; …" (travel) or "the tool cuts at … under material up to Z 0, above its cutting
- * height: …" (cutting).
+ * height: …" (cutting). `steps`: a chamfer beside a slope left in steps (DF1169).
  */
-export function materialMessage(h: MaterialHit): string {
+export function materialMessage(h: MaterialHit, steps = false): string {
   if (h.kind === 'cut')
-    return `the tool cuts at ${where(h.at)} under material up to Z ${round(h.material)}, above its cutting height: the material there is not cut yet (another tile or a later operation cuts it)`
+    return `the tool cuts at ${where(h.at)} under material up to Z ${round(h.material)}, above its cutting height: ${steps ? STEPS_MESSAGE : 'the material there is not cut yet (another tile or a later operation cuts it)'}`
   const move = h.rapid ? 'a rapid' : `a fed ${h.role}`
   if (h.beside === true)
     return `${move} goes down at ${where(h.at)} closer than ${TRAVEL_MARGIN} mm to the side of the stock, which stands up to Z ${round(h.material)}: a stock a little oversize or askew is hit; regenerate`
@@ -848,6 +849,8 @@ export function materialFindings(
   /** DF891 PM2: Add margin of a slope finish's cutting hit, by operation index. */
   fixes?: ReadonlyMap<number, SlopeMarginFix>,
   setupName?: string,
+  /** DF1169: the slope left in steps beside a chamfer, by operation index. */
+  steps?: (index: number) => ChamferSteps | undefined,
 ): PlanWarning[] {
   const id = (index: number) => own[index]!.planOperationId
   if (result.isErr()) {
@@ -869,14 +872,22 @@ export function materialFindings(
   }
   const check = result.unwrap()
   return [
-    ...check.hits.map((h): PlanWarning => ({
-      code: h.kind === 'travel' ? 'plan.travel' : 'plan.check',
-      severity: 'error',
-      message: materialMessage(h),
-      planOperationId: id(h.index),
-      rule: materialRule(h),
-      params: { setupId, ...materialParams(h), ...fixParams(h, fixes) },
-    })),
+    ...check.hits.map((h): PlanWarning => {
+      const beside = h.kind === 'cut' ? steps?.(h.index) : undefined
+      return {
+        code: h.kind === 'travel' ? 'plan.travel' : 'plan.check',
+        severity: 'error',
+        message: materialMessage(h, beside !== undefined),
+        planOperationId: id(h.index),
+        rule: materialRule(h),
+        params: {
+          setupId,
+          ...materialParams(h),
+          ...fixParams(h, fixes),
+          ...(beside === undefined ? {} : stepsParams(beside)),
+        },
+      }
+    }),
     ...check.standing.map((s) => standingFinding(setupId, own[s.index]!, s, setupName)),
     ...check.engagements.map((e) => engagementFinding(setupId, id(e.index), e)),
   ]

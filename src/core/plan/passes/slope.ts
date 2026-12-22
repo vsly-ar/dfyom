@@ -155,10 +155,14 @@ export const SIDE_NAMES: Readonly<Record<MarginSide, string>> = {
   vMax: 'back',
 }
 
+/** DF1169: a ball up to half the region's narrowest side (1.5 × a third) where none is smaller. */
+export const WIDEST_FALLBACK = 1.5
+
 /**
  * DF280: the library tool a new slope finish gets on a `slopeAngle`° slope: a V-bit (then a
  * tapered ball) whose flank matches within `FLANK_MATCH`, the largest; else the largest ball or
- * tapered ball no wider than `widest` (a third of the region's narrowest side); else none.
+ * tapered ball no wider than `widest` (a third of the region's narrowest side); else (DF1169) the
+ * smallest one up to `WIDEST_FALLBACK` × it; else none.
  * Doc: docs/modes/sloped-floor.md#tool-rules-slopetool
  */
 export function slopeTool(
@@ -185,13 +189,10 @@ export function slopeTool(
     .sort((a, b) => (a.t.type === b.t.type ? by(a, b) : a.t.type === 'chamferMill' ? -1 : 1))
   if (flank[0] !== undefined) return flank[0].i
   const balls = tools
-    .filter(
-      ({ t }) =>
-        (t.type === 'ballEndMill' || t.type === 'taperedBallEndMill') &&
-        t.diameter.canonical <= widest + 1e-9,
-    )
+    .filter(({ t }) => t.type === 'ballEndMill' || t.type === 'taperedBallEndMill')
     .sort(by)
-  return balls[0]?.i
+  const upTo = (d: number) => balls.filter(({ t }) => t.diameter.canonical <= d + 1e-9)
+  return (upTo(widest)[0] ?? upTo(widest * WIDEST_FALLBACK).at(-1))?.i
 }
 
 /**

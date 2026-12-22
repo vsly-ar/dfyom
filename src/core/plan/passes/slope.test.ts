@@ -151,6 +151,38 @@ describe('sloped floors in the plan (DF280)', () => {
     expect(w?.params).toMatchObject({ match: 140 })
   }, 180_000)
 
+  it('DF1169: a narrow floor gets the smallest ball up to half its width: no gouge', async () => {
+    const narrow = {
+      center: ['40', '25'] as [string, string],
+      length: '50',
+      width: '13',
+      depth: '2',
+      angle: '15°',
+    }
+    const { ops, toolpath } = await sloped([narrow], [ball('6.4'), ball('6'), ball('8')])
+    const pocket = ops()[0]!
+    const finish = toolpath(decorPlanOperationId(pocket.id, 'slope'))
+    expect(toolOf(finish)).toMatchObject({ type: 'ballEndMill', diameter: 6 })
+    const f = new Field(0.1, [80, 50])
+    const rough = toolpath(pocket.id)
+    f.sweep(rough, toolOf(rough))
+    expect(f.sweep(finish, toolOf(finish))).toBeLessThanOrEqual(1e-6)
+    const g = Math.tan((15 * Math.PI) / 180)
+    let below = Infinity
+    let middle = 0
+    for (let u = 15.05; u < 65; u += 0.1)
+      for (let v = 18.55; v < 31.5; v += 0.1) {
+        const d = f.at(u, v) + 2 + g * (v - 18.5)
+        below = Math.min(below, d)
+        if (u > 19.5 && u < 60.5 && v > 23 && v < 27) middle = Math.max(middle, d)
+      }
+    expect(below).toBeGreaterThanOrEqual(-0.005)
+    expect(middle * Math.cos(Math.atan(g))).toBeLessThanOrEqual(0.02 + g * 0.05 + 0.005)
+    // no ball up to half the width: no pass
+    const none = await sloped([narrow], [ball('8')])
+    expect(none.warnings().some((w) => w.rule === 'slopeSteps')).toBe(true)
+  }, 180_000)
+
   it('DF299: a slope finish by default when a tool fits; removed, a rebuild leaves it out', async () => {
     const pocket = {
       center: ['40', '25'] as [string, string],

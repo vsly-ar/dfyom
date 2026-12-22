@@ -2864,6 +2864,14 @@ export function findingText(
       }
       if (w.rule === 'stickoutStop' && typeof p['stop'] === 'number')
         return `Set to ${lengthText(p['stickout'] as number, units)}, but the tool goes no further in than ${lengthText(p['stop'], units)} out: its shank ends at the bottom of the collet bore there.`
+      // DF1169: a chamfer beside a slope left in steps: what to do, in one line
+      if (w.rule === 'cutIntoMaterial' && typeof p['stepsOf'] === 'string') {
+        const slope = `${names === NO_NAMES ? 'The slope beside this edge' : names.planOperation(p['stepsOf'])} still stands in steps`
+        if (typeof p['stepsTool'] === 'string') return `${slope}: finish it first.`
+        const widest = p['stepsWidest']
+        const size = typeof widest === 'number' ? ` up to ${lengthText(widest, units)}` : ''
+        return `${slope}: add a ball end mill${size} to the library, then a slope finish.`
+      }
       // DF1115: how much stands, over what and where, in project units
       if (w.rule === 'materialStanding' || w.rule === 'floorStanding' || w.rule === 'nothingCut') {
         const mm = (k: string) => lengthText(typeof p[k] === 'number' ? p[k] : 0, units)

@@ -38,8 +38,21 @@ export const slope = (angle: number): Features => [
 ]
 
 /** A plan of a part made of `features`, in an app with (or without) the part's evaluation. */
-export async function planOf(features: Features, { evaluated = true, mill = true } = {}) {
-  const s = await planSetup({ part: false, stock: testStock('20'), services: { region2d } })
+export async function planOf(
+  features: Features,
+  {
+    evaluated = true,
+    mill = true,
+    tools = [],
+    thickness = '20',
+  }: {
+    evaluated?: boolean
+    mill?: boolean
+    tools?: readonly object[]
+    thickness?: string
+  } = {},
+) {
+  const s = await planSetup({ part: false, stock: testStock(thickness), services: { region2d } })
   if (mill)
     await s.run('library.tool.add', {
       values: libraryInput({
@@ -51,6 +64,7 @@ export async function planOf(features: Features, { evaluated = true, mill = true
         fluteLength: len('8'),
       }),
     })
+  for (const values of tools) await s.run('library.tool.add', { values: libraryInput(values) })
   for (const [kind, args] of features)
     await s.run(kind.includes('.') ? `design.${kind}` : `design.${kind}.add`, {
       partId: s.partId,

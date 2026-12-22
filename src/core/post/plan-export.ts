@@ -9,6 +9,7 @@ import { laserFilePath } from '../../shared/export-paths'
 import { Err, fail, Ok, type AppResult, type AsyncAppResult } from '../../shared/result'
 import { defineCommand } from '../commands/define'
 import type { JobProgress, Services } from '../commands/context'
+import { chamferSteps } from '../plan/chamfer-steps'
 import { PlanWarningSchema, type PlanWarning } from '../plan/checks'
 import { planOperationInputs, type PlanOperationInput } from '../plan/inputs'
 import { holderStockCheck, holderStockFindings } from '../plan/holder-stock'
@@ -735,16 +736,19 @@ export async function exportPlan(
     const first = blocked.find((h) => h.kind === 'travel') ?? blocked[0]
     if (first === undefined) return Ok(undefined)
     const names = missing([first.index], stands, cuts)
+    // DF1169: a chamfer beside a slope left in steps says so
+    const messageOf = (h: MaterialHit) =>
+      materialMessage(h, chamferSteps(plan, all[h.index]!) !== undefined)
     return fail(
       first.kind === 'travel' ? 'plan.travel.collision' : 'plan.check',
-      `${generated[first.index]!.label}: ${materialMessage(first)}${whereUnfinished(names)}`,
+      `${generated[first.index]!.label}: ${messageOf(first)}${whereUnfinished(names)}`,
       {
         where,
         data: { planId, setupId: setup.id },
         issues: blocked.map((h) => ({
           path: [all[h.index]!.planOperationId, h.kind === 'travel' ? 'travel' : 'cut'],
           rule: materialRule(h),
-          message: `${generated[h.index]!.label}: ${materialMessage(h)}`,
+          message: `${generated[h.index]!.label}: ${messageOf(h)}`,
           params: { ...materialParams(h), ...afterOf(names) },
         })),
       },

@@ -81,6 +81,7 @@ import { isLaserMark } from './aids'
 import { pinHoleFindings } from './pin-holes'
 import { PlanWarningSchema, trapFinding, type PlanWarning } from './checks'
 import { aidName, namedPlanMessages, planOpLabel } from './labels'
+import { chamferSteps } from './chamfer-steps'
 import { chamferReachFindings } from './chamfer-reach'
 import { isLeftOut, leftOutFindings, machinedDoc } from './left-out'
 import { evaluateOperation, planFindings, type EvaluatedOperation } from './evaluate'
@@ -3710,6 +3711,12 @@ const warningList = defineQuery({
                   )
                 : undefined,
               s.name,
+              (i) =>
+                chamferSteps(
+                  plan,
+                  inputs!.filter((x) => x.setup.id === s.id)[i]!,
+                  libraryTools(ctx.services),
+                ),
             ),
           )
         // DF904: a slope finish that takes the clearing's steps in layers says so; RE7: what a
