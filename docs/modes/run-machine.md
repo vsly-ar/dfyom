@@ -234,6 +234,20 @@ A Z touch plate replaces the nominal-thickness assumption for Z0 ([v0.2 known is
 - **Stickout (DF945 TS4):** the "Change to …" card names how far to set the tool out ([tool-holder.md § Run mode](tool-holder.md#run-mode)). It replaced the program's reason line (DF132 H3).
 - **Virtual machine:** the emulator learns `G38.2`–`G38.5` with a simulated plate ([grbl.md](../architecture/grbl.md#probing)); the host lays the virtual plate on the stock top at the current work zero Z (plate top = G54 Z + plate thickness; at a tool change onto a lower surface, on that surface: [z-reference.md](z-reference.md#implementation-notes-df69)), or 10 mm below the tool when that is not below it (an unset work zero), just before probing, and takes it away after the cycle (RV3: no `Pn:P` while a later cut runs below the old plate top). The loopback port of the end-to-end tests has a fixed plate (top at MPos Z −60).
 
+### Leftover offsets (DF1205)
+
+GRBL adds two more offsets to the work zero (G54): `G92` and the tool length (`G43.1`). DFYOM sets neither, and its programs do not clear them, so one left by another sender or a pendant shifts the whole cut. Slice CO1 of the [Console](run-console.md); accepted by delegation, built 2026-12-22.
+
+- **Where one comes from.** Connecting resets the controller, and GRBL 1.1 clears both then (the end of a program does not). What is left: an offset set while connected, and firmware that stores `G92` (grblHAL can).
+- **Read** from the `$#` reply DFYOM asks for anyway: on connect, after homing and a reset, at a run's start, at Continue of a tool change. New is one `$#` before a zero, a probe and Clear, when the machine stands still. **Nothing is sent while a program streams.** A value within 0.0005 mm is zero. A controller that prints no `G92` or `TLO` line has none. `TLO` may be one number (GRBL) or three (grblHAL).
+- **Refused while one is active:** a run's start, Continue at a tool change, setting the zero, every probe: `run.state`, rule `workOffsetActive`, with the values. Nothing moves and nothing is written.
+- **Never refused:** Stop, hold, resume, the Continue of a program pause, reset, homing, jogs, Go to (it counts with the reported `WCO`), the spindle.
+- **Clear** (`run.workOffset.clear`, action `clearWorkOffset`): when Idle, also at a tool-change wait: `G92.1` for `G92`, `G49` for the tool length, only for what is active, then `$#` again; it fails if one is still there. It moves nothing and keeps G54. A listed tool, as every machine command (code mode reaches it no other way); the refusal's issue names it.
+- **UI:** `RunStatus.workOffset` shows a notice **Leftover offset** with the values and **Clear**, in the navigator and in the tool-change and setup-change dialogs; the explanation is its (i). Zero, probe, Start and Continue are off meanwhile, with "Clear the leftover offset first."
+- **Not seen at once:** an offset set behind DFYOM's back shows at the next `$#`, so at the latest when the run, the zero or the probe is asked for.
+
+Code: [`work-offset.ts`](../../src/core/run/work-offset.ts), `withoutWorkOffset` and `clearWorkOffset` in [`host.ts`](../../src/core/run/host/host.ts), `WorkOffsetNotice.tsx`. Tests: `work-offset.test.ts`, `commands.work-offset.test.ts`, `emulator/offsets.test.ts`, `WorkOffsetNotice.test.tsx`, `run-serial.e2e.ts` (`DFYOM_LOOPBACK_G92=x,y,z`: the loopback controller keeps that offset).
+
 ## Section resume (M5)
 
 After a run stopped or failed, the operator restarts the setup's program at the **start of an operation** (its tool change included), never in the middle of one. Implemented with M5 ([below](#implementation-m5)).

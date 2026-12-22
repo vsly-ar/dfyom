@@ -960,6 +960,7 @@ export const designMessages = {
       mirror: {
         flip: 'Mirror in',
         flipOption: (axis: string) => `Flip ${axis}`,
+        turn: 'Flip',
         about: 'About',
         aboutOptions: { part: 'Part centre', feature: 'Feature centre', at: 'Coordinate' },
         reference: 'Mirror about',
@@ -1115,8 +1116,12 @@ export const designMessages = {
           what: 'Adds a mirror image of every instance above, across the line; the axis is the coordinate that changes side.',
           more: { article: 'clones', anchor: 'mirror' },
         },
+        turn: {
+          what: 'Off: the copies keep the direction of the original, only their place is mirrored.',
+          more: { article: 'clones', anchor: 'mirror' },
+        },
         about: {
-          what: 'Where the mirror line is: the stock face’s centre, an item’s centre (it follows the item) or a coordinate.',
+          what: 'Where the mirror line is: the part’s centre, an item’s centre (it follows the item) or a coordinate.',
           more: { article: 'clones', anchor: 'mirror' },
         },
         reference: {

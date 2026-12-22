@@ -101,7 +101,8 @@ export interface ExpansionContext {
   readonly after?: readonly Operation[] | undefined
   /**
    * The part's user planes (SM-10b) where the caller has them: a pattern's or engraving's Fold
-   * develops one over its `on` face (DF274, patterns.md § Fold and Connect). Absent: none.
+   * develops one over its `on` face (DF274, patterns.md § Fold and Connect); a Clones mirror reads
+   * which way a sloped source falls (DF1194). Absent: none.
    */
   readonly planes?: readonly UserPlane[] | undefined
   /**
@@ -258,7 +259,7 @@ export interface SpanGeometry {
    * PF1: the part as stored (its frame, positions from part zero), when `ops` are the workpiece's
    * (stock coordinates): a path is walked in the part, its footprints read on the stock.
    */
-  readonly framed?: Pick<Part, 'operations' | 'frame'> | undefined
+  readonly framed?: Pick<Part, 'operations' | 'frame' | 'planes'> | undefined
 }
 
 // ── kind registry ──────────────────────────────────────────────────────────────────────────
@@ -638,6 +639,8 @@ export interface FrozenRecords {
   readonly stock: object
   /** The part's shape records (undefined: none), which Clones `along` rows read. */
   readonly shapes: readonly object[] | undefined
+  /** The part's plane records (undefined: none), which a mirrored slope reads (DF1194). */
+  readonly planes: readonly object[] | undefined
 }
 
 function expansionOf(
@@ -652,6 +655,7 @@ function expansionOf(
   records: FrozenRecords | undefined,
   after: readonly Operation[],
   features: readonly LoadedFeature[],
+  planes: readonly UserPlane[] | undefined,
 ): AppResult<readonly string[]> {
   // only frozen records key the cache: a committed document's, and a draft's unmodified ones
   // (a command's load after an edit before this feature's block expands it anew); a kind that
@@ -664,6 +668,7 @@ function expansionOf(
           records.stock,
           units,
           records.shapes,
+          records.planes,
           ...(reads ? records.operations : records.operations.slice(0, start)),
           // a kind that follows its targets reads the other features too (DF1127)
           ...(spec.follows === true ? records.features : []),
@@ -681,6 +686,7 @@ function expansionOf(
       shapes,
       after,
       features,
+      planes,
     })
     .map((list) => {
       const roles = list.map((e) => `${e.role}:${e.operation.kind}`)
@@ -709,6 +715,7 @@ export function checkFeatures(
   records?: FrozenRecords,
   /** Skip the role comparison of nesting kinds (Clones) that are about to follow (`loadPart`). */
   following = false,
+  planes?: readonly UserPlane[],
 ): AppResult<LoadedFeature[]> {
   const loaded = loadFeatures(dto)
   if (loaded.isErr()) return loaded
@@ -829,6 +836,7 @@ export function checkFeatures(
       records,
       ops.slice(start === end ? blockAt : end),
       loaded.unwrap(),
+      planes,
     )
     if (expanded.isErr())
       return fail('input.malformed', `feature ${feature.id} does not expand`, {

@@ -19,6 +19,7 @@ import {
   type Shape,
 } from '../../../../core/design/operation'
 import { chamferEdge, cutEdgeLoops } from '../../../../core/design/geometry-input'
+import { slopeHinge } from '../../../../core/design/plane'
 import { runOutDistance } from '../../../../core/design/slope-depth'
 import { hingeDistance } from '../../../../core/geometry/slope'
 import { stockSide } from '../../../../core/geometry/stock-edge'
@@ -659,7 +660,9 @@ export function runOutSides(
 ): { cut: OutlineLoop[]; air: OutlineLoop[] } | undefined {
   const distance = runOutDistance(op, table)
   if (distance === undefined || (op.kind !== 'pocket' && op.kind !== 'facing')) return undefined
-  const { hinge } = table.planeTilt(op.slope!)!
+  const tilt = table.planeTilt(op.slope!)!
+  // DF1194: a mirrored instance's floor falls from the opposite edge
+  const hinge = op.kind === 'pocket' ? slopeHinge(op, tilt) : tilt.hinge
   const face = operationFace(op, stock, table)
   const { dir } = hingeDistance(hinge, face.local)
   const [u0, v0] = face.stockAt

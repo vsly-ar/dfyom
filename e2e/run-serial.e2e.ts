@@ -4,6 +4,7 @@
 // settings check warning (the emulator's defaults differ from the library machine), and the
 // confirmation before the first Home; then (M2, M3) the alarm panel, hold to jog and the real-machine
 // pre-flight; DF231: the $$ kept on the library machine, shown offline in the Library window.
+// DF1205: a kept `G92` shown and cleared.
 // Windows stay hidden (fixture). With DFYOM_RENDERS=1 it also
 // writes the light and dark review renders to design/features/renders/.
 // Docs: docs/modes/run-machine.md, docs/modes/run.md#safety
@@ -159,8 +160,11 @@ test('real machine (M2, M3): alarm panel, home, hold to jog, the real-machine pr
   test.setTimeout(120_000)
   const dataDir = await realpath(await mkdtemp(join(tmpdir(), 'dfyom-e2e-')))
   process.env['DFYOM_LOOPBACK_SERIAL'] = '1'
+  // DF1205: a controller that kept a `G92`
+  process.env['DFYOM_LOOPBACK_G92'] = '0,0,-3.2'
   const { app, rendererErrors } = await launchApp(dataDir).finally(() => {
     delete process.env['DFYOM_LOOPBACK_SERIAL']
+    delete process.env['DFYOM_LOOPBACK_G92']
   })
   try {
     const page = await app.firstWindow()
@@ -215,6 +219,18 @@ test('real machine (M2, M3): alarm panel, home, hold to jog, the real-machine pr
       .click()
     await expect(machine.getByText('Idle')).toBeVisible({ timeout: 60_000 })
     await expect(badge).toBeHidden()
+    await expect(cell('Machine position X')).toHaveText('-1.000')
+
+    // DF1205: the kept offset blocks zeroing until it is cleared; Clear moves nothing
+    const offset = navigator.locator('[data-work-offset]')
+    await expect(offset).toContainText('Leftover offset')
+    await expect(offset).toContainText('G92: Z −3.200 mm')
+    const zeroX = inspector.getByRole('button', { name: 'Set X zero' })
+    await expect(zeroX).toBeDisabled()
+    await render(page, 'work-offset')
+    await offset.getByRole('button', { name: 'Clear' }).click()
+    await expect(offset).toBeHidden()
+    await expect(zeroX).toBeEnabled()
     await expect(cell('Machine position X')).toHaveText('-1.000')
 
     // M3, DF88: hold to jog X− (no jog mode: a press held past the delay), release: the axis

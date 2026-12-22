@@ -235,6 +235,11 @@
   min-height: calc(2 * var(--lh-sm) + var(--space-1) + 2 * var(--space-2) + 2px);
 }
 
+/* DF1205: the fixed min-height would let the navigator's row shrink to it, under the button */
+.notice[data-work-offset] {
+  min-height: max-content;
+}
+
 .notice > svg {
   width: var(--icon-sm);
   height: var(--icon-sm);

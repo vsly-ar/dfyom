@@ -10,13 +10,14 @@ import { unitOfOperation } from '../design/disabled'
 import type { PartDTO } from '../design/part.dto'
 import { partFace } from '../design/workpiece'
 import { roughingOwnerId } from '../design/operation'
+import { slopeFlipOf } from '../design/plane'
 import { faceRectangle, type FaceRect } from '../geometry/open-sides'
 import { localStock } from '../geometry/face'
 import type { Region } from '../geometry/2d/model'
 import type { Region2dPort } from '../geometry/2d/port'
 import { flattenRegion } from '../geometry/prism'
 import { pocketRegion, regionPocket } from '../geometry/outline'
-import { SLOPE_BREAKOUT, slopeZ } from '../geometry/slope'
+import { flippedSide, SLOPE_BREAKOUT, slopeZ } from '../geometry/slope'
 import type { OperationGeometry, Vec2 } from '../geometry/model'
 import { REWORK_MARGIN } from '../geometry/through-depth'
 import { cutTargets, toolpathTool } from '../toolpath/inputs'
@@ -156,7 +157,9 @@ function floorTarget(
   const zero = wcs.zero ?? [0, 0]
   const clip = input.tileClip
   const margin = finish ? (input.decor?.params.margin ?? 0) : 0
-  const sides = margin > 0 ? (input.decor?.params.marginSides ?? []) : []
+  const sides = (margin > 0 ? (input.decor?.params.marginSides ?? []) : []).map((x) =>
+    flippedSide(x, slopeFlipOf(input.operations.find((o) => o.id === g.id))),
+  )
   const us = rings.flat().map((p) => fromWcs(p, wcs))
   const box = {
     uMin: Math.min(...us.map((p) => p[0])),

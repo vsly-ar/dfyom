@@ -1,6 +1,6 @@
 # Run: Console
 
-Status: draft (2026-12-22; hardening [DF1205](../plans/hardening.md#intake-user-feedback-goes-here), the user: "add a "Console" to the Run mode to communicate with the controller in g-codes"). Not built · Rules it amends when built: [run.md § 7](run.md#7-what-dfyom-never-does-on-a-real-machine), [§ 2](run.md#2-who-may-command-a-real-connection-q50), [Q52](../plans/hardening.md), [run-machine.md § Scope](run-machine.md#scope), [run-grbl-settings.md § Goals and not goals](run-grbl-settings.md#goals-and-not-goals) · Where: a tab of Run's dock ([run-layout.md](run-layout.md)) · Sender and emulator: [grbl.md](../architecture/grbl.md)
+Status: draft (2026-12-22; hardening [DF1205](../plans/hardening.md#intake-user-feedback-goes-here), the user: "add a "Console" to the Run mode to communicate with the controller in g-codes"). **CO1 accepted by delegation and built 2026-12-22** ([leftover offsets](run-machine.md#leftover-offsets-df1205)); CO2–CO4 are not built · Rules it amends when built: [run.md § 7](run.md#7-what-dfyom-never-does-on-a-real-machine), [§ 2](run.md#2-who-may-command-a-real-connection-q50), [Q52](../plans/hardening.md), [run-machine.md § Scope](run-machine.md#scope), [run-grbl-settings.md § Goals and not goals](run-grbl-settings.md#goals-and-not-goals) · Where: a tab of Run's dock ([run-layout.md](run-layout.md)) · Sender and emulator: [grbl.md](../architecture/grbl.md)
 
 One line to the controller, its answer, and the app knowing afterwards what changed. In CNC terms this is **MDI** (manual data input).
 
@@ -24,7 +24,7 @@ There is no way to ask the controller something or give it a command the app has
 | Home, unlock, spindle, work zero, hold, resume, reset                                                                       | the host's actions, [`host/protocol.ts`](../../src/core/run/host/protocol.ts)                                    |
 | Modes put back after a probe                                                                                                | `modalRestore` in [`probe-cycle.ts`](../../src/core/run/probe-cycle.ts)                                          |
 
-**A gap today, console or not:** a run's start compares G54 with the zero the program was checked for (`workZeroChanged`), but no one looks at `G92` or the tool length offset, and no program clears them. A `G92` left behind shifts the whole cut. The start must refuse it ([CO-D](#design)).
+**Closed by CO1, console or not:** a run's start compared G54 with the zero the program was checked for (`workZeroChanged`), but no one looked at `G92` or the tool length offset. Now both block a run, a zero and a probe until cleared: [leftover offsets](run-machine.md#leftover-offsets-df1205).
 
 ## Design
 
@@ -105,7 +105,7 @@ Compared with the program's modes (`G21 G90 G94 G17 G54`), no offsets, spindle o
 ### Agents and the CLI
 
 - As [run.md § 2](run.md#2-who-may-command-a-real-connection-q50): allowed on the virtual machine; on a real one `run.console.send` is `permission.denied`, reads included. The policy needs no exception. `run.console.check` sends nothing and is open to all.
-- Both are **unlisted** (`listed: false`, named in the primer's Run line), so `tools/list` stays as it is. Listed they would cost ≈ 450 characters; how to make room: [engraved-patterns.md § Room in tools/list](engraved-patterns.md#room-in-toolslist).
+- Both are **unlisted** (`listed: false`, named in the primer's Run line), so `tools/list` stays as it is. (Found with CO1: a machine command must be listed, since code mode reaches it no other way, `code-tools.test.ts`; `run.workOffset.clear` is. CO2 needs that room too.) Listed they would cost ≈ 450 characters; how to make room: [engraved-patterns.md § Room in tools/list](engraved-patterns.md#room-in-toolslist).
 
 ### Log
 
@@ -113,7 +113,7 @@ Each line at `info` in the app's log: the line, its class, its answer, the sourc
 
 ### The simulated machine
 
-The console works the same there, and the 3D view follows its motion. The emulator lacks `G55`–`G59`, `G92`, `G43.1` (`error:20`) and `$N` (`error:3`), which a real GRBL takes. They come with the slice that lets them through, since the leftover rules cannot be tested without them.
+The console works the same there, and the 3D view follows its motion. The emulator lacks `G55`–`G59` (`error:20`) and `$N` (`error:3`), which a real GRBL takes. They come with the slice that lets them through, since the leftover rules cannot be tested without them.
 
 ## Edge cases and tests
 
@@ -134,7 +134,7 @@ All on the emulator and the loopback serial; the check on a real machine is the 
 
 | Slice | What                                                                                                                                           | Size         |
 | ----- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
-| CO1   | **Start refuses `G92` and a tool length offset** (`workOffsetActive`, Clear), with `G92`/`G43.1` in the emulator. Useful without a console     | S: ½–1 day   |
+| CO1   | Built 2026-12-22: a run, a zero and a probe refuse `G92` and a tool length offset; Clear ([rules](run-machine.md#leftover-offsets-df1205))     | done         |
 | CO2   | Classifier, `run.console.check` and `.send` for reads and own commands; the tab with log and history; rules in run.md § 2 and § 7, Q52 amended | M: 1½ days   |
 | CO3   | Modes, zero, spindle, settings; state read back, leftovers, Restore; `G55`–`G59` in the emulator                                               | M: 2 days    |
 | CO4   | Motion: travel and workholding checks, named end point, Hold, Resume, controlled Stop                                                          | M: 1½–2 days |

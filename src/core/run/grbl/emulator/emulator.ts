@@ -9,6 +9,7 @@
 import { Ok, type AppResult } from '../../../../shared/result'
 import {
   initialParserState,
+  totalOffset,
   isCutting,
   parseBlock,
   STATUS,
@@ -76,6 +77,11 @@ export interface EmulatorOptions {
    * docs/modes/run-recovery.md#implementation-rc4).
    */
   readonly workOffset?: Vec3
+  /**
+   * DF1205: a `G92` offset active from the start and kept over a reset, as grblHAL can store it;
+   * GRBL 1.1 forgets it (docs/modes/run-machine.md#leftover-offsets-df1205).
+   */
+  readonly keptG92?: Vec3
   /**
    * GRBL-exact homing (default false): no status report while `$H` runs; the `?`s received meanwhile
    * are answered once when the cycle ends. The default reports during homing (DFYOM's deviation,
@@ -249,6 +255,9 @@ export class GrblEmulator {
   private parser: ParserState
   /** Actual G54 offset (the parser's copy changes at parse time, this one after G10 syncs). */
   private wco: Vec3 = zero
+  /** Actual `G92` and `G43.1` offsets (DF1205); a reset clears them, the end of a program does not. */
+  private offsets: { readonly g92?: Vec3; readonly toolLength?: number } = {}
+  private keepsG92 = false
   private mpos: Vec3 = zero
 
   private readonly rx: number[] = []
@@ -407,6 +416,10 @@ export class GrblEmulator {
           e.hardLimitsArmed = true
         }
         e.restartAfterLimit = options.restartAfterHardLimit
+        if (options.keptG92 !== undefined) {
+          e.keepsG92 = true
+          e.setOffsets({ g92: options.keptG92 })
+        }
         return e
       }),
     )
@@ -480,14 +493,14 @@ export class GrblEmulator {
 
   /** The work coordinate offset (MPos − WPos, mm) as the reports' `WCO:` give it (DF227 SM3). */
   get workCoordinateOffset(): Vec3 {
-    return this.wco
+    return totalOffset({ wco: this.wco, ...this.offsets })
   }
 
   status(): EmulatorStatus {
     return {
       state: this.stateString(),
       mpos: this.position(),
-      wco: this.wco,
+      wco: this.workCoordinateOffset,
       rate: this.speed() * 60,
       spindleSpeed: this.spindleRpm(),
       plannerFree: this.planner.free,
@@ -654,6 +667,14 @@ export class GrblEmulator {
       .join('')
   }
 
+  /** DF1205: `G92` and the tool length as another sender or a pendant sets them (replaces both). */
+  setOffsets(o: { readonly g92?: Vec3; readonly toolLength?: number }): void {
+    this.offsets = o
+    const { g92: _g92, toolLength: _length, ...parser } = this.parser
+    this.parser = { ...parser, ...o }
+    this.reportWco = 0
+  }
+
   /** The limit pins closed: held by `setLimitPin` or at a stop switch. */
   private limitPinText(): string {
     const pins = new Set<string>([...this.limitPins, ...this.switchPins()])
@@ -807,6 +828,7 @@ export class GrblEmulator {
     const parsed = parseBlock(text, this.parser, {
       arcTolerance: this.settings.get(12),
       laser: this.laserMode(),
+      offsets: true,
     })
     if (parsed.isErr()) return this.respond(index, parsed.unwrapErr())
     const block = parsed.unwrap()
@@ -893,6 +915,13 @@ export class GrblEmulator {
       }
       case 'setWco':
         this.wco = s.wco
+        this.reportWco = 0
+        return true
+      case 'setOffsets':
+        this.offsets = {
+          ...(s.g92 === undefined ? {} : { g92: s.g92 }),
+          ...(s.toolLength === undefined ? {} : { toolLength: s.toolLength }),
+        }
         this.reportWco = 0
         return true
       case 'pause':
@@ -1469,7 +1498,10 @@ export class GrblEmulator {
     this.spindleSuspended = this.spindleStopOverride = this.spindleStopInitiate = false
     this.restoreOverrides()
     this.reportWco = this.reportOv = 0
+    const { g92 } = this.offsets
+    this.offsets = {}
     this.parser = initialParserState(this.mpos, this.wco)
+    if (this.keepsG92 && g92 !== undefined) this.setOffsets({ g92 })
     if (this.state !== 'Alarm') this.state = 'Idle'
     this.banner()
     this.sample()
@@ -1770,7 +1802,7 @@ export class GrblEmulator {
     const parts = [this.stateString()]
     if (mask & 1) parts.push(`MPos:${this.coords(pos)}`)
     else {
-      const w = this.wco
+      const w = this.workCoordinateOffset
       parts.push(`WPos:${this.coords([pos[0] - w[0], pos[1] - w[1], pos[2] - w[2]])}`)
     }
     if (mask & 2) parts.push(`Bf:${this.planner.free},${this.rxSize - this.rx.length}`)
@@ -1783,7 +1815,7 @@ export class GrblEmulator {
     else {
       this.reportWco = busy ? 29 : 9
       if (this.reportOv === 0) this.reportOv = 1
-      parts.push(`WCO:${this.coords(this.wco)}`)
+      parts.push(`WCO:${this.coords(this.workCoordinateOffset)}`)
     }
     if (this.reportOv > 0) this.reportOv--
     else {
@@ -1807,10 +1839,12 @@ export class GrblEmulator {
   private parametersReport(): string[] {
     const z = this.coords(zero)
     const lines = [`[G54:${this.coords(this.wco)}]`]
-    for (const g of ['G55', 'G56', 'G57', 'G58', 'G59', 'G28', 'G30', 'G92'])
-      lines.push(`[${g}:${z}]`)
+    for (const g of ['G55', 'G56', 'G57', 'G58', 'G59', 'G28', 'G30']) lines.push(`[${g}:${z}]`)
+    // TLO is one number: the Z of the coordinates' text
+    const tlo = this.coords([0, 0, this.offsets.toolLength ?? 0]).split(',')[2]
     lines.push(
-      `[TLO:${this.inches() ? '0.0000' : '0.000'}]`,
+      `[G92:${this.coords(this.offsets.g92 ?? zero)}]`,
+      `[TLO:${tlo}]`,
       `[PRB:${this.coords(this.prb.pos)}:${this.prb.ok ? 1 : 0}]`,
     )
     return lines

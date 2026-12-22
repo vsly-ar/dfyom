@@ -65,6 +65,30 @@ function region(s: DesignSetup, id = 'text1_pocket'): { region: Region; box: num
 }
 
 describe('a single-line text', () => {
+  it('DF1194 FL2: a mirror row with `keep` places it across the line, still readable', async () => {
+    const s = await setup()
+    await add(s, { text: 'FL', center: ['20', '30'] })
+    const rows = (keep: object) => ({
+      partId: s.partId,
+      source: { featureId: 'text1' },
+      rows: [{ kind: 'mirror', flip: 'u', at: '50', ...keep }],
+    })
+    await s.run('design.clones.add', rows({ keep: true }))
+    const [a, b] = [strokes(s), strokes(s, 'clones1_2_text1_line')]
+    expect(a.min[0]! + b.max[0]!).toBeCloseTo(100, 2)
+    // the first stroke (the F's stem) stays on the left of its box
+    const first = (id: string) => {
+      const g = geometry(s, id) as Extract<OperationGeometry, { kind: 'line' }>
+      const p = g.paths[0]!
+      if (p.contour.kind !== 'path') throw new Error('not a path')
+      return p.center[0] + p.contour.path.elements[0]!.a[0]
+    }
+    expect(first('clones1_2_text1_line') - b.min[0]!).toBeCloseTo(
+      first('text1_line') - a.min[0]!,
+      3,
+    )
+  })
+
   it('is engraved by one owned Line on every stroke, centred on the face', async () => {
     const s = await setup()
     const r = await add(s, { text: 'HI' })

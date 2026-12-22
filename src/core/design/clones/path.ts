@@ -89,12 +89,15 @@ export interface AlongRow extends RowBase {
  * A mirror image of every position numbered before the row, across the line u = `c` (`flip: 'u'`)
  * or v = `c` (`flip: 'v'`), absolute in the face frame (mm; clones.ts resolves the reference).
  * One position per earlier number, in number order; the reference point does not move. Mirror
- * rows come last (clones.ts `clonesMirrorLast`). Doc: docs/modes/clones-mirror.md
+ * rows come last (clones.ts `clonesMirrorLast`). `keep`: only the place is mirrored: each instance
+ * moves unturned, the centre of its footprint box to the mirrored centre (DF1194 FL2).
+ * Doc: docs/modes/clones-mirror.md
  */
 export interface MirrorRow extends RowBase {
   readonly kind: 'mirror'
   readonly flip: 'u' | 'v'
   readonly c: number
+  readonly keep?: true
 }
 /** One path row. */
 export type PathRow = GridRow | OffsetRow | PolarRow | ArcRow | PointRow | AlongRow | MirrorRow
@@ -187,12 +190,15 @@ export const SAME_SPOT = 0.001
  * A mirror row mirrors every numbered position before it (clones-mirror.md); `symmetric` says
  * whether the source maps onto itself under a flip in u (v) about the line through its reference
  * point: a mirror image on its own original is then dropped (`onLine`), and a flip in that axis
- * makes no different instance.
+ * makes no different instance. `centre`: the source's footprint box centre, which a `keep` mirror
+ * row moves by (default: the reference point); such a copy whose centre is on the line is its
+ * original (`onLine`).
  */
 export function clonePath(
   origin: UV,
   rows: readonly PathRow[],
   symmetric: { readonly u: boolean; readonly v: boolean } = { u: false, v: false },
+  centre: UV = origin,
 ): ClonePath {
   const instances: { number: number; offset: UV; at: UV; flip?: Flip }[] = [
     { number: 1, offset: { u: 0, v: 0 }, at: origin },
@@ -213,7 +219,7 @@ export function clonePath(
   for (const row of rows) {
     if (row.kind === 'mirror') {
       out.push(
-        mirrorRow(row, numbered.slice(), abs(ref), symmetric, (p, entry) => {
+        mirrorRow(row, numbered.slice(), abs(ref), symmetric, centre, (p, entry) => {
           const n = ++number
           numbered.push(entry)
           if (p.kind === 'skipped') skipped.push(n)
@@ -300,19 +306,24 @@ function mirrorRow(
   before: readonly Numbered[],
   start: UV,
   symmetric: { readonly u: boolean; readonly v: boolean },
+  centre: UV,
   take: (p: PathPoint, entry: Numbered) => PathPoint,
 ): PathRowResult {
   const skip = new Set(row.skip)
   const axis = row.flip
   const points = before.map((e, k) => {
-    const flip = toggle(e.flip, axis)
-    const offset = { ...e.offset, [axis]: 2 * row.c - e.offset[axis] }
-    const at = { ...e.at, [axis]: 2 * row.c - e.at[axis] }
+    const keep = row.keep === true
+    const flip = keep ? e.flip : toggle(e.flip, axis)
+    // `keep`: as far as this instance's box centre (±centre + offset) goes to its mirror image
+    const by = 2 * (row.c - (e.flip[axis] === true ? -centre[axis] : centre[axis]) - e.offset[axis])
+    const move = (p: UV): UV => ({ ...p, [axis]: keep ? p[axis] + by : 2 * row.c - p[axis] })
+    const offset = move(e.offset)
+    const at = move(e.at)
     const kind: PathPointKind = skip.has(k)
       ? 'skipped'
       : e.kind !== 'clone'
         ? e.kind
-        : symmetric[axis] && Math.abs(at[axis] - e.at[axis]) < SAME_SPOT
+        : (keep || symmetric[axis]) && Math.abs(at[axis] - e.at[axis]) < SAME_SPOT
           ? 'onLine'
           : 'clone'
     const p: PathPoint = {

@@ -45,6 +45,12 @@ export const vbit = (d: string, angle: string) => ({
   presets: [],
 })
 
+/** The tool of a request (a clone group's: its first part's). */
+function cutterOf(r: GeneratorRequest): ToolpathTool {
+  const one = r.kind === 'group' ? r.parts[0]! : r
+  return (one as unknown as { readonly inputs: readonly { tool: ToolpathTool }[] }).inputs[0]!.tool
+}
+
 /** Pockets on the top face (each with its plane, `hinge` and `angle`) and the plan. */
 export async function sloped(
   pockets: readonly {
@@ -110,11 +116,9 @@ export async function sloped(
     return expectOk(toGeneratorInputs(input, port)) as GeneratorRequest
   }
   const toolpath = (id: string): Toolpath & { readonly cutter: ToolpathTool } => {
-    const r = request(id) as GeneratorRequest & {
-      readonly inputs: readonly { tool: ToolpathTool }[]
-    }
+    const r = request(id)
     const tp = expectOk(generateRequest(r as never, undefined, () => Ok(port)))
-    return { ...tp, cutter: r.inputs[0]!.tool }
+    return { ...tp, cutter: cutterOf(r) }
   }
   const warnings = () =>
     (s.query('plan.warning.list', { planId }) as { warnings: PlanWarning[] }).warnings
@@ -143,10 +147,10 @@ export async function sloped(
           { ...input, ...(t === undefined ? {} : { slopeTruth: t }), ...change },
           port,
         ),
-      ) as GeneratorRequest & { readonly inputs: readonly { tool: ToolpathTool }[] }
+      ) as GeneratorRequest
       const tp = expectOk(generateRequest(req as never, undefined, () => Ok(port)))
       done.push({ input, toolpath: tp })
-      out.push({ id: input.planOperationId, tp, cutter: req.inputs[0]!.tool, request: req })
+      out.push({ id: input.planOperationId, tp, cutter: cutterOf(req), request: req })
     }
     return out
   }

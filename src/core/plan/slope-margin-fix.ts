@@ -11,9 +11,11 @@
 import { Ok } from '../../shared/result'
 import type { Region2dPort } from '../geometry/2d/port'
 import type { DecorInput } from '../toolpath/decorative'
+import { slopeFlipOf } from '../design/plane'
+import { flippedSide, type SlopeFlip } from '../geometry/slope'
 import { toGeneratorInputs } from '../toolpath/inputs'
 import { materialCheck } from '../toolpath/material-check'
-import type { Toolpath, ToolpathTool } from '../toolpath/model'
+import type { Pass, Toolpath, ToolpathTool } from '../toolpath/model'
 import { generateRequest, type GeneratorRequest } from '../toolpath/request'
 import { MARGIN_SIDES, type MarginSide } from '../toolpath/slope-finish'
 import type { StockHeights } from '../toolpath/stock-heights'
@@ -55,11 +57,24 @@ export function slopeMarginFix(
   )
   if (all.isErr()) return undefined
   const request = all.unwrap()
-  if (request.kind !== 'decor') return undefined
-  const base = request.inputs[0]
-  const bounds = base?.operation.bounds
-  if (base === undefined || bounds === undefined) return undefined
-  const extent = { u: bounds[2] - bounds[0], v: bounds[3] - bounds[1] }
+  const single = request.kind === 'group' ? request.parts : [request]
+  const parts: Part[] = []
+  for (const [i, r] of single.entries()) {
+    if (r.kind !== 'decor') return undefined
+    const base = r.inputs[0]
+    if (base?.operation.bounds === undefined) return undefined
+    const id = request.kind === 'group' ? request.operationIds[i] : input.operations[0]?.id
+    const flip = slopeFlipOf(input.operations.find((o) => o.id === id))
+    parts.push({ request: r, base, flip })
+  }
+  if (parts.length === 0) return undefined
+  // a clone group shares the margin: it goes as far as its smallest region allows
+  const extent = { u: Infinity, v: Infinity }
+  for (const { base } of parts) {
+    const [u0, v0, u1, v1] = base.operation.bounds!
+    extent.u = Math.min(extent.u, u1 - u0)
+    extent.v = Math.min(extent.v, v1 - v0)
+  }
   const axis = (x: MarginSide) => (x === 'uMin' || x === 'uMax' ? 'u' : 'v')
   const sorted = (xs: readonly MarginSide[]) => MARGIN_SIDES.filter((x) => xs.includes(x))
   const tiers: (readonly MarginSide[])[][] = [
@@ -92,9 +107,9 @@ export function slopeMarginFix(
           open[i] = false
           continue
         }
-        const tp = tryMargin(request, base, m, set, port)
+        const tp = tryMargin(parts, m, set, port)
         // nothing left to finish: this set goes no further
-        if (tp === undefined || !cuts(tp)) {
+        if (tp === undefined) {
           open[i] = false
           continue
         }
@@ -117,21 +132,36 @@ const opposite = (x: MarginSide): MarginSide => OPPOSITE[x]
 const cuts = (tp: Toolpath): boolean =>
   tp.passes.some((p) => p.moves.some((m) => m.kind === 'line' && m.role === 'cut'))
 
-/** The slope finish with margin `m` on `sides`; undefined when it fails. */
+/** One instance's slope finish (one operation: the only one). */
+interface Part {
+  readonly request: Extract<GeneratorRequest, { kind: 'decor' }>
+  readonly base: DecorInput
+  /** DF1194: a mirrored instance's sides lie opposite the ones the pass names. */
+  readonly flip: SlopeFlip | undefined
+}
+
+/**
+ * The slope finish with margin `m` on `sides`, every instance in turn; undefined when one fails
+ * or has nothing left to finish.
+ */
 function tryMargin(
-  request: Extract<GeneratorRequest, { kind: 'decor' }>,
-  base: DecorInput,
+  parts: readonly Part[],
   m: number,
   sides: readonly MarginSide[],
   port: Region2dPort,
 ): Toolpath | undefined {
-  const r = generateRequest(
-    {
-      ...request,
-      inputs: [{ ...base, strategy: { ...base.strategy, margin: m, marginSides: sides } }],
-    },
-    undefined,
-    () => Ok(port),
-  )
-  return r.isOk() ? r.unwrap() : undefined
+  const passes: Pass[] = []
+  let last: Toolpath | undefined
+  for (const { request, base, flip } of parts) {
+    const marginSides = sides.map((x) => flippedSide(x, flip))
+    const r = generateRequest(
+      { ...request, inputs: [{ ...base, strategy: { ...base.strategy, margin: m, marginSides } }] },
+      undefined,
+      () => Ok(port),
+    )
+    if (r.isErr() || !cuts(r.unwrap())) return undefined
+    last = r.unwrap()
+    passes.push(...last.passes)
+  }
+  return last === undefined ? undefined : { ...last, passes }
 }

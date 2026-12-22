@@ -13,6 +13,12 @@ Work coordinates count from the **work zero** you set on the stock. The program'
 
 Work position = machine position − G54 offset. The [[dro|Position]] table shows both.
 
+## Leftover offsets
+
+A controller can hold two more offsets on top of G54: `G92`, and a [[tool-length-offset|tool length offset]] (`G43.1`). DFYOM uses neither. When another program or a pendant left one, Run shows **Leftover offset** with its values: zeroing, probing and runs wait until you press **Clear**. It moves nothing and keeps the work zero.
+
+Most controllers forget both on a reset; some store `G92` like the work zero.
+
 ## Kept by the controller
 
 GRBL stores G54 in its memory, so it survives a power cycle. It is only right relative to machine zero, so it becomes valid again after homing. DFYOM shows a stored zero before homing as **Stored zero**.

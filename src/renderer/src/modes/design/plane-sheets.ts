@@ -7,7 +7,14 @@
 import { toGeometryInput } from '../../../../core/design/geometry-input'
 import { faceFrame, type StockSize } from '../../../../core/geometry/face'
 import { applyPlacement, unapplyPlacement, type Vec2 } from '../../../../core/geometry/model'
-import { planeFrame, slopeOffset, type PlaneGeometry } from '../../../../core/geometry/plane'
+import {
+  planeFrame,
+  slopeOffset,
+  type PlaneGeometry,
+  type PlaneHinge,
+} from '../../../../core/geometry/plane'
+import type { SlopeFlip } from '../../../../core/geometry/slope'
+import { slopeHinge } from '../../../../core/design/plane'
 import type { Region2dPort } from '../../../../core/geometry/2d/port'
 import type { DesignPart } from './model'
 import { planeGeometryOf } from './plane-view'
@@ -23,6 +30,11 @@ export interface SlopeSheet {
   readonly offset: number
   /** A point of the floor's shallowest line (plane frame u, v at w = offset). */
   readonly start: Vec2
+  /**
+   * DF1194: the hinge its floor falls from, when a mirrored Clones instance's differs from the
+   * plane's: the sheet is drawn (and `offset`, `start` read) with it.
+   */
+  readonly hinge?: PlaneHinge
 }
 
 type Doc = DesignPart['doc']
@@ -66,14 +78,15 @@ export function slopeSheets(
     const dto = users.find((o) => o.id === g.id) as { readonly slope?: string } | undefined
     const plane = planes.find((p) => p.id === dto?.slope)
     if (plane === undefined) continue
-    const geometry = planeGeometryOf(plane)
+    const hinge = slopeHinge(dto as { readonly slopeFlip?: SlopeFlip }, plane)
+    const geometry = { ...planeGeometryOf(plane), hinge }
     if (!(geometry.angle > 0 && geometry.angle < 90)) continue
     // the shallowest point's z in the face frame: the depth is read there
     const top = g.kind === 'pocket' ? g.onZ - g.depth : -g.depth
     const sheet = sheetOf(geometry, stock, g.slope, top, g.id)
     if (sheet === undefined) continue
     const list = sheets.get(plane.id) ?? []
-    list.push(sheet)
+    list.push(hinge === plane.hinge ? sheet : { ...sheet, hinge })
     sheets.set(plane.id, list)
   }
   return sheets
@@ -113,6 +126,7 @@ export function shownSheets(
   if (!planeSelected) return [sheets[0]!]
   const distinct: SlopeSheet[] = []
   for (const s of sheets)
-    if (!distinct.some((d) => Math.abs(d.offset - s.offset) < 1e-6)) distinct.push(s)
+    if (!distinct.some((d) => d.hinge === s.hinge && Math.abs(d.offset - s.offset) < 1e-6))
+      distinct.push(s)
   return distinct.length <= MAX_SHEETS ? distinct : [distinct[0]!]
 }

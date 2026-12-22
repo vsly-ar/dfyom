@@ -16,7 +16,7 @@ import type { ShapeDTO } from './shape.dto'
 import { featureBlock, materialize, ownedOperationId, type LoadedFeature } from './feature'
 import { shapesOf, type Operation, type PartFrame } from './operation'
 import { partBoxStock } from './workpiece'
-import { planesFromDTO } from './plane'
+import { planesFromDTO, type UserPlane } from './plane'
 import { shapeFacts } from './placement'
 import { recalculate, SurfaceTable } from './surfaces'
 import { checkOperations } from './validate'
@@ -67,6 +67,7 @@ export function recalculateFeatures(
   units: UnitSystem,
   shapes: readonly ShapeDTO[],
   variables: ReferenceResolver,
+  planes?: readonly UserPlane[],
 ): AppResult<{ ops: readonly Operation[]; features: LoadedFeature[]; changed: string[] }> {
   let next: readonly Operation[] = ops
   const changed: string[] = []
@@ -109,6 +110,7 @@ export function recalculateFeatures(
       shapes,
       after: next.slice(end),
       features: [...out.values()],
+      planes,
     })
     if (expanded.isErr()) return expanded
     const owned = materialize(f, expanded.unwrap(), next.slice(start, end))
@@ -142,7 +144,17 @@ export function settleFeatures(
   const mapped = (e: AppError, at: readonly Operation[]) =>
     Err(mapFeatureIssues(e, at, features, edited).withContext(where))
   if (features.length === 0) return Ok({ ops, features: [], changed: [] })
-  const r = recalculateFeatures(ops, features, stock, units, env.dto.shapes ?? [], env.variables)
+  const planes = planesFromDTO(env.dto.planes)
+  if (planes.isErr()) return mapped(planes.unwrapErr(), ops)
+  const r = recalculateFeatures(
+    ops,
+    features,
+    stock,
+    units,
+    env.dto.shapes ?? [],
+    env.variables,
+    planes.unwrap(),
+  )
   if (r.isErr()) return mapped(r.unwrapErr(), ops)
   const { changed } = r.unwrap()
   if (changed.length === 0) return r
@@ -151,8 +163,6 @@ export function settleFeatures(
   if (shapes.isErr()) return mapped(shapes.unwrapErr(), next)
   const facts = shapeFacts(next, shapes.unwrap(), env.port)
   if (facts.isErr()) return mapped(facts.unwrapErr(), next)
-  const planes = planesFromDTO(env.dto.planes)
-  if (planes.isErr()) return mapped(planes.unwrapErr(), next)
   const checked = withoutKnown(
     checkOperations(next, stock, undefined, facts.unwrap(), shapes.unwrap(), planes.unwrap()),
     () => knownIssues(ops, stock, env),

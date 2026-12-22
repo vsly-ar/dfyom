@@ -143,6 +143,14 @@ export function planeOverlays(
   selected: boolean,
   sheets: readonly SlopeSheet[] = [],
 ): PlaneOverlay[] {
+  // DF1194: a mirrored instance's floor falls the other way: its sheet with its own hinge
+  if (sheets.some((s) => s.hinge !== undefined))
+    return sheets.flatMap(({ hinge, ...sheet }, i) =>
+      planeOverlays({ ...dto, hinge: hinge ?? dto.hinge }, stock, selected, [sheet]).map((o) => ({
+        ...o,
+        key: `${dto.id}:slope:${i}`,
+      })),
+    )
   const g = planeGeometryOf(dto)
   if (!(g.angle > 0 && g.angle < 90)) return []
   const f = planeFrame(g, stock)

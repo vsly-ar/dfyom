@@ -44,6 +44,7 @@ import {
   writeSettings,
   type SettingChange,
 } from '../grbl/settings-write'
+import { clearLines, noWorkOffset } from '../work-offset'
 import {
   limitBounds,
   limitViolation,
@@ -723,6 +724,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
       ...(s?.overrides === undefined ? {} : { overrides: s.overrides }),
       ...(conn.alarm === undefined ? {} : { alarm: conn.alarm }),
       ...(conn.positionUnverified === true ? { positionUnverified: true as const } : {}),
+      ...(conn.sender.workOffset === undefined ? {} : { workOffset: conn.sender.workOffset }),
       ...(conn.workZeroSet === true && !conn.homed ? { workZeroSet: true as const } : {}),
       ...(conn.singleAxis === true ? { singleAxisHoming: true as const } : {}),
       ...(conn.homedAxes === undefined || conn.homedAxes.length === 0
@@ -1062,6 +1064,49 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
       status.now()
     }
     return r
+  }
+
+  /**
+   * DF1205: refuses while a `G92` or tool length offset is active, on a `$#` read now
+   * (docs/modes/run-machine.md#leftover-offsets-df1205). `then` runs otherwise.
+   */
+  async function withoutWorkOffset(
+    c: Connection,
+    where: string,
+    then: () => Promise<AppResult<unknown>>,
+  ): Promise<AppResult<unknown>> {
+    const wz = await readWorkZero(c)
+    if (wz.isErr()) return Err(wz.unwrapErr().withContext(where))
+    const none = noWorkOffset(c.sender.workOffset, machineState(c), where)
+    return none.isErr() ? none : then()
+  }
+
+  /** A probe: its own refusals first (a run, not Idle), then a leftover offset. */
+  function probe(
+    c: Connection,
+    jobBusy: boolean,
+    then: () => Promise<AppResult<unknown>>,
+  ): Promise<AppResult<unknown>> {
+    if (jobBusy || machineState(c) !== 'Idle') return then()
+    return withoutWorkOffset(c, 'machineHost.probe', then)
+  }
+
+  /** DF1205: `G92.1` and `G49` for the active ones, then read back. */
+  async function clearWorkOffset(c: Connection): Promise<AppResult<unknown>> {
+    const where = 'machineHost.clearWorkOffset'
+    await c.sender.freshStatus()
+    const state = machineState(c)
+    if (state !== 'Idle') return stateError(`cannot clear an offset in state ${state}`, state)
+    const read = await readWorkZero(c)
+    if (read.isErr()) return Err(read.unwrapErr().withContext(where))
+    const active = c.sender.workOffset
+    if (active === undefined) return Ok(undefined)
+    for (const line of clearLines(active)) {
+      const r = await c.sender.command(line)
+      if (r.isErr()) return Err(r.unwrapErr().withContext(where, { line }))
+    }
+    log.info({ cleared: active }, 'leftover offsets cleared')
+    return withoutWorkOffset(c, where, () => Promise.resolve(Ok(undefined)))
   }
 
   /**
@@ -1419,6 +1464,10 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
         await c.sender.freshStatus()
         const now = machineState(c)
         if (now !== 'Idle') return stateError(`cannot set the work zero in state ${now}`, now)
+        const refused = await withoutWorkOffset(c, 'machineHost.setWorkZero', () =>
+          Promise.resolve(Ok(undefined)),
+        )
+        if (refused.isErr()) return refused
         const words = action.axes.map((a) => {
           const v = action.values?.[AXES.indexOf(a)] ?? 0
           return `${a.toUpperCase()}${fmt(v)}`
@@ -1429,6 +1478,9 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
         if (!c.homed) c.workZeroSet = true
         return readWorkZero(c)
       }
+      case 'clearWorkOffset':
+        if (jobBusy) return stateError('cannot clear an offset during a run', state)
+        return clearWorkOffset(c)
       case 'simulateLostConnection':
         if (c.unplug === undefined)
           return fail('run.state', 'only the virtual machine can simulate a lost connection', {
@@ -1468,15 +1520,17 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
         c.jogEnd = undefined
         return c.sender.realtime(REALTIME.reset)
       case 'probeZ':
-        return probeZ(c, action)
+        return probe(c, jobBusy, () => probeZ(c, action))
       case 'probeSetter':
-        return probeSetter(c, action)
+        // restoring or forgetting a reference sends nothing: no check
+        if (action.step === 'restore' || action.step === 'clear') return probeSetter(c, action)
+        return probe(c, jobBusy, () => probeSetter(c, action))
       case 'probeRoutine':
-        return probeRoutine(c, action)
+        return probe(c, jobBusy, () => probeRoutine(c, action))
       case 'targetProbe':
-        return targetProbe(c, action)
+        return probe(c, jobBusy, () => targetProbe(c, action))
       case 'surfacePoint':
-        return surfacePoint(c, action)
+        return probe(c, jobBusy, () => surfacePoint(c, action))
       case 'simStock': {
         // DF227 SM4: Reset stock, the quality preset, a window's snapshot
         const sim = c.sim
@@ -3175,6 +3229,9 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
       )
     const wz = await readWorkZero(c)
     if (wz.isErr()) return refuse(Err(wz.unwrapErr()))
+    // DF1205: the program knows G54 only: G92 or a tool length would shift the whole cut
+    const offset = noWorkOffset(c.sender.workOffset, fresh.state, where)
+    if (offset.isErr()) return refuse(Err(offset.unwrapErr()))
     if (wz.unwrap().some((v, i) => Math.abs(v - (expect.workZero[i] ?? Number.NaN)) > 5e-4))
       return refuse(
         mismatch('workZeroChanged', 'the work zero changed after the program was checked', {
@@ -3836,6 +3893,9 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
         if (wait !== undefined && 'toolChange' in wait && machineState(c) === 'Idle') {
           const wz = await readWorkZero(c)
           if (wz.isErr()) return Err(wz.unwrapErr())
+          // DF1205: set at the wait (a pendant, another sender)
+          const offset = noWorkOffset(c.sender.workOffset, machineState(c), 'machineHost.continue')
+          if (offset.isErr()) return offset
           const misses = missesAtWait(c)
           if (misses.length > 0)
             return refuseMisses(misses, 'machineHost.continue', {

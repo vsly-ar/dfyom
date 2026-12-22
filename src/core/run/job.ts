@@ -58,6 +58,7 @@ import { continuesAt, earlierCuts, stoppedAt, type ProvenCuts } from './earlier-
 import { allCutKeys } from '../plan/cut-keys'
 import { surfaceMapZero } from './surface-probe'
 import { cutTest } from '../plan/cut'
+import { noWorkOffset } from './work-offset'
 import { aidName, planOpLabel, UNKNOWN_OPERATION } from '../plan/labels'
 import { passOperation } from '../plan/passes/sections'
 import type { SenderProgram } from './grbl/sender'
@@ -1077,6 +1078,8 @@ export function startChecks(
     )
   const verified = ofThisRun ? Ok(undefined) : positionVerified(status, where)
   if (verified.isErr()) return verified
+  const offset = ofThisRun ? Ok(undefined) : noWorkOffset(status.workOffset, status.state, where)
+  if (offset.isErr()) return offset
   return Ok({
     m,
     workZero: status.workZero,
@@ -2226,6 +2229,8 @@ export function machineReady(
     )
   const verified = positionVerified(status, where)
   if (verified.isErr()) return verified
+  const offset = noWorkOffset(status.workOffset, status.state, where)
+  if (offset.isErr()) return offset
   return Ok({ m, status })
 }
 

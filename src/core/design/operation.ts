@@ -34,6 +34,7 @@ import { planesFromDTO, type UserPlane } from './plane'
 import { reliefsFromDTO, reliefsToDTO, type Reliefs } from './reliefs'
 import { oppositeDirection, STOCK_FACE, stockFaceDirection } from '../geometry/face'
 import type { EdgeRunAt } from '../geometry/model'
+import type { SlopeFlip } from '../geometry/slope'
 
 export type Point = readonly [Quantity, Quantity]
 
@@ -191,6 +192,12 @@ export interface Pocket extends Common {
   readonly leave?: RoughingMargins | undefined
   /** DF280: a sloped floor (as a facing's `slope`). Doc: docs/modes/sloped-floor.md#model */
   readonly slope?: string | undefined
+  /**
+   * DF1194: a Clones instance's slope mirrored in these face axes (its expansion's, never a
+   * command's); the hinge it falls from is `slopeHinge` (plane.ts).
+   * Doc: docs/modes/clones-mirror.md#slopes-and-the-flip-switch-df1194
+   */
+  readonly slopeFlip?: SlopeFlip | undefined
   /** Corner reliefs (docs/modes/corner-reliefs.md#model). */
   readonly reliefs?: Reliefs | undefined
   /**
@@ -1233,6 +1240,7 @@ function parseOperation(dto: OperationDTO): AppResult<Operation> {
         ...(leave === undefined ? {} : { leave: leave.unwrap() }),
         ...(reliefs === undefined ? {} : { reliefs: reliefs.unwrap() }),
         ...(dto.slope === undefined ? {} : { slope: dto.slope }),
+        ...(dto.slopeFlip === undefined ? {} : { slopeFlip: dto.slopeFlip }),
         ...(dto.stockCorner === undefined ? {} : { stockCorner: { ...dto.stockCorner } }),
       }))
     }
@@ -1549,6 +1557,7 @@ export function operationToDTO(op: Operation): OperationDTO {
         ...(op.leave === undefined ? {} : { leave: marginsToDTO(op.leave) }),
         ...(op.reliefs === undefined ? {} : { reliefs: reliefsToDTO(op.reliefs) }),
         ...(op.slope === undefined ? {} : { slope: op.slope }),
+        ...(op.slopeFlip === undefined ? {} : { slopeFlip: op.slopeFlip }),
         ...(op.stockCorner === undefined ? {} : { stockCorner: { ...op.stockCorner } }),
       } as OperationDTO
     case 'drilling':

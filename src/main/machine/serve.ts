@@ -20,10 +20,13 @@ function serialPorts(): SerialPorts {
   if (process.env['DFYOM_LOOPBACK_SERIAL'] !== '1') return nodeSerialPorts
   // `DFYOM_LOOPBACK_TIMESCALE`: the controller's clock faster than real time (slow probe feeds)
   const scale = Number(process.env['DFYOM_LOOPBACK_TIMESCALE'] ?? '1')
+  // `DFYOM_LOOPBACK_G92=x,y,z`: a leftover offset the controller kept (DF1205)
+  const kept = (process.env['DFYOM_LOOPBACK_G92'] ?? '').split(',').map(Number)
+  const g92 = kept.length === 3 ? ([kept[0] ?? 0, kept[1] ?? 0, kept[2] ?? 0] as const) : undefined
   return loopbackSerialPorts(systemTimerHost, {
     bannerDelayMs: 300,
     // a touch plate under the tool for the probe flow (docs/modes/run-machine.md#testing)
-    emulator: { probePlate: -60 },
+    emulator: { probePlate: -60, ...(g92 === undefined ? {} : { keptG92: g92 }) },
     ...(isTimeScale(scale) ? { timeScale: scale } : {}),
   })
 }

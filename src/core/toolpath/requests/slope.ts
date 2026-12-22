@@ -23,10 +23,12 @@ import { pocketRegion } from '../../geometry/outline'
 import {
   regionRange,
   SLOPE_BREAKOUT,
+  flippedSide,
   slopeUphill,
   slopeZ,
   type SlopeFloor,
 } from '../../geometry/slope'
+import { slopeFlipOf } from '../../design/plane'
 import type { DerivedPass, PassOfType, WallsParams } from '../../plan/passes/model'
 import { levels } from '../common'
 import {
@@ -881,7 +883,9 @@ export function slopeRequest(
   // DF891: a pass margin keeps the tool centre short of the chosen sides of the tool-centre
   // region's box (measured before the material and the workholding cut it down); one that leaves
   // nothing of an area that had something to finish is refused
-  const sides = s.marginSides ?? []
+  // DF1194: named on the source; a mirrored instance's lie opposite
+  const flip = slopeFlipOf(ctx.input.operations.find((o) => o.id === op.id))
+  const sides = (s.marginSides ?? []).map((x) => flippedSide(x, flip))
   const bounds = sides.length === 0 ? undefined : boxOf(op.kind === 'pocket' ? centre : Ok(region))
   if (bounds?.isErr()) return Err(bounds.unwrapErr())
   const b = bounds?.unwrap()

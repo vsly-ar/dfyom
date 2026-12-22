@@ -220,9 +220,9 @@ function slopeWorkOf(
   settings: OperationSettings,
   data: readonly MaterialRow[] | undefined,
 ): SlopeWork | undefined {
-  const target = designOperations(plan, op)[0]
-  if (op.designOperationIds.length !== 1 || target?.kind !== 'pocket') return undefined
-  if (target.slope === undefined || strategy.kind !== 'pocket') return undefined
+  const targets = designOperations(plan, op)
+  if (targets.length === 0 || strategy.kind !== 'pocket') return undefined
+  if (!targets.every((o) => o.kind === 'pocket' && o.slope !== undefined)) return undefined
   // a roughing of its own before it leaves levels of another number
   if (roughed(plan, op)) return undefined
   // the stored plan and its machining view must choose alike: the finish is read in the view
@@ -234,7 +234,7 @@ function slopeWorkOf(
     settings.slopeLeave === undefined
       ? undefined
       : view.operations.find((o) => o.id === decorPlanOperationId(id, 'slope'))
-  return slopeWork(plan, target, tool, {
+  const at = {
     allowance: settings.wallsOff === true ? 0 : strategy.finishAllowance,
     tilted: setup.plane !== undefined || setup.tile !== undefined,
     cutBefore: view.operations
@@ -242,7 +242,13 @@ function slopeWorkOf(
       .flatMap((o) => (o.laser === undefined ? designOperations(view, o) : [])),
     ...(settings.slopeLeave === undefined ? {} : { leave: settings.slopeLeave }),
     ...(finish === undefined ? {} : slopeFinishOf(view, finish, data)),
-  })
+  }
+  // DF1194: a clone group cuts its source and its (mirrored) copies with one pair: only where each
+  // is timed, by the longest slope of them
+  const works = targets.map((o) => slopeWork(plan, o, tool, at))
+  return works.reduce((a, b) =>
+    a === undefined || b === undefined ? undefined : b.run > a.run + 1e-6 ? b : a,
+  )
 }
 
 /** DF1178: a facing over a whole face, a band or a rectangle: every row in one piece. */

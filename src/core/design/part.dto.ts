@@ -212,6 +212,11 @@ export const PocketDtoSchema = z.object({
   leave: RoughingMarginsDtoSchema.optional(),
   /** DF280: a sloped floor parallel to this user plane (absent: flat). Doc: docs/modes/sloped-floor.md#model */
   slope: z.string().optional(),
+  /**
+   * DF1194: a mirrored Clones instance's slope: the face axes it is mirrored in (absent: none).
+   * Written by the Clones expansion only. Doc: docs/modes/clones-mirror.md#slopes-and-the-flip-switch-df1194
+   */
+  slopeFlip: z.enum(['u', 'v', 'uv']).optional(),
   reliefs: ReliefsDtoSchema.optional(),
   /**
    * EB3c: an edge break's corner pocket: the vertical stock corner it breaks (0–3: front-left,

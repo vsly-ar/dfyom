@@ -55,6 +55,7 @@ import type { Region2dPort } from '../../geometry/2d/port'
 import { Some } from '../../../shared/result'
 import { isInlinePath, type LinePath, type Part, type Shape } from '../operation'
 import { isOpenShape } from '../surfaces'
+import type { UserPlane } from '../plane'
 import { partBoxStock, partFaceShift } from '../workpiece'
 import {
   flipFootprint,
@@ -68,10 +69,12 @@ import {
   faceSizeOf,
   flippedRotation,
   flippedReliefs,
+  flippedSlope,
   flippedTabs,
   flipShapeFlags,
   halfTurn,
   mirrorLines,
+  sourceCentre,
   mirrorRefIssues,
   positionDelta,
   sourceSymmetry,
@@ -136,6 +139,7 @@ export const ROW_FIELDS = {
     s: [],
     os: ['about'],
     e: { flip: ['u', 'v'] },
+    f: ['keep'],
   },
 } as const satisfies Record<
   PathRow['kind'],
@@ -149,6 +153,8 @@ export const ROW_FIELDS = {
     os?: readonly string[]
     /** Required enumerations (a mirror row's `flip`). */
     e?: Readonly<Record<string, readonly [string, ...string[]]>>
+    /** Flags, `true` or absent (a mirror row's `keep`). */
+    f?: readonly string[]
   }
 >
 
@@ -157,6 +163,7 @@ type RowFields<K extends CloneRowKind> = (typeof ROW_FIELDS)[K]
 type OptStrings<K extends CloneRowKind> =
   RowFields<K> extends { os: readonly (infer S)[] } ? S : never
 type Enums<K extends CloneRowKind> = RowFields<K> extends { e: infer E } ? E : object
+type Flags<K extends CloneRowKind> = RowFields<K> extends { f: readonly (infer S)[] } ? S : never
 type RowOf<K extends CloneRowKind> = { readonly kind: K; readonly skip?: readonly number[] } & {
   readonly [F in keyof RowFields<K>['q']]: Quantity
 } & { readonly [F in keyof RowFields<K>['oq']]?: Quantity } & {
@@ -164,13 +171,19 @@ type RowOf<K extends CloneRowKind> = { readonly kind: K; readonly skip?: readonl
 } & { readonly [F in RowFields<K>['on'][number]]?: number } & {
   readonly [F in RowFields<K>['s'][number]]: string
 } & { readonly [F in OptStrings<K> & string]?: string } & {
+  readonly [F in Flags<K> & string]?: true
+} & {
   readonly [F in keyof Enums<K>]: Enums<K>[F] extends readonly (infer V)[] ? V : never
 }
 
-/** The optional string and enumeration fields of a row kind (absent: none). */
+/** The optional string, enumeration and flag fields of a row kind (absent: none). */
 const extraFields = (kind: CloneRowKind): string[] => {
-  const f = ROW_FIELDS[kind] as { os?: readonly string[]; e?: Record<string, unknown> }
-  return [...(f.os ?? []), ...Object.keys(f.e ?? {})]
+  const f = ROW_FIELDS[kind] as {
+    os?: readonly string[]
+    e?: Record<string, unknown>
+    f?: readonly string[]
+  }
+  return [...(f.os ?? []), ...Object.keys(f.e ?? {}), ...(f.f ?? [])]
 }
 
 /** One path row with quantities (path.ts `PathRow` with canonical numbers). */
@@ -379,8 +392,10 @@ function rowSchemas<Q extends z.ZodType>(q: Q) {
     const f = ROW_FIELDS[kind] as (typeof ROW_FIELDS)[CloneRowKind] & {
       os?: readonly string[]
       e?: Record<string, readonly [string, ...string[]]>
+      f?: readonly string[]
     }
     return z.object({
+      ...Object.fromEntries((f.f ?? []).map((k) => [k, z.literal(true).optional()])),
       ...Object.fromEntries((f.os ?? []).map((k) => [k, z.string().min(1).max(64).optional()])),
       ...Object.fromEntries(Object.entries(f.e ?? {}).map(([k, v]) => [k, z.enum(v)])),
       kind: z.literal(kind),
@@ -449,7 +464,14 @@ export function pathRows(
 ): PathRow[] {
   return rows.map((r, i) => {
     if (r.kind === 'mirror')
-      return { kind: 'mirror', flip: r.flip, c: lines[i] ?? 0, ...(r.skip && { skip: r.skip }) }
+      return {
+        kind: 'mirror',
+        flip: r.flip,
+        c: lines[i] ?? 0,
+        // without a line there is no centre to move about: read as a flip (`featurePath`)
+        ...(r.keep === true && lines[i] !== undefined && { keep: true as const }),
+        ...(r.skip && { skip: r.skip }),
+      }
     const out = mapRow<Quantity, number>(r, (q) => q.canonical)
     if (r.kind === 'along') {
       out['chain'] = alongChain(shapes, r.shapeId).chain
@@ -802,6 +824,12 @@ function instanceOf(
       const reliefs = flippedReliefs(op, moved, flip, tabs())
       if (reliefs !== undefined) moved = { ...moved, reliefs }
     }
+    // DF1194: a sloped floor is mirrored with its outline
+    if (moved.kind === 'pocket' && moved.slope !== undefined) {
+      const { slopeFlip, ...flat } = moved
+      const turned = flippedSlope(slopeFlip, flip)
+      moved = turned === undefined ? flat : { ...flat, slopeFlip: turned }
+    }
   }
   // DF147 SL4: a one-sided chamfer keeps the mirror image of its side: one flip turns an open
   // path's left into its right (a closed loop's sides are inside / outside, which a flip keeps)
@@ -891,6 +919,8 @@ export function featurePath(
     readonly port?: Region2dPort | undefined
     /** The operations a mirror row's `about` may name (default `ops`). */
     readonly around?: readonly Operation[]
+    /** The part's user planes: a sloped source is not symmetric across its hinge (DF1194). */
+    readonly planes?: readonly UserPlane[] | undefined
   },
 ): ClonePath {
   const src = sourceOperations(feature.source, ops)
@@ -898,13 +928,16 @@ export function featurePath(
   if (mirror === undefined || !feature.rows.some((r) => r.kind === 'mirror'))
     return clonePath(ref, pathRows(feature.rows, shapes))
   const face = sourceFace(src) ?? 'stock.top'
-  const lines = mirrorLines(feature.rows, face, {
-    stock: mirror.stock,
-    port: mirror.port,
-    ops: mirror.around ?? ops,
-    shapes,
-  })
-  return clonePath(ref, pathRows(feature.rows, shapes, lines), sourceSymmetry(src, ref))
+  const env = { stock: mirror.stock, port: mirror.port, ops: mirror.around ?? ops, shapes }
+  const lines = mirrorLines(feature.rows, face, env)
+  return clonePath(
+    ref,
+    pathRows(feature.rows, shapes, lines),
+    sourceSymmetry(src, ref, mirror.planes),
+    feature.rows.some((r) => r.kind === 'mirror' && r.keep === true)
+      ? sourceCentre(src, { ...env, ops })
+      : undefined,
+  )
 }
 
 /**
@@ -973,6 +1006,7 @@ export function expandClones(
     stock: ctx.stock,
     port: ctx.region2d,
     around,
+    planes: ctx.planes,
   })
   const limit = limitIssues(path, holdsClones(src), src.length)
   if (limit.length > 0)
@@ -1183,6 +1217,7 @@ export function clonesWarnings(
   const path = featurePath(feature, framed?.operations ?? ops, shapes, {
     stock: partBoxStock(stock, framed?.frame),
     port: geometry.region2d,
+    planes: framed?.planes,
   })
   const out: DfmWarning[] = []
   const w = (

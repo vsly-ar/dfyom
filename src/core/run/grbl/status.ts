@@ -190,7 +190,10 @@ export function positions(
   return undefined
 }
 
-/** `$#` lines → offsets by tag (`G54` … `G92`, `TLO` as one number, `PRB` without its flag). */
+/**
+ * `$#` lines → offsets by tag (`G54` … `G92`, `PRB` without its flag). GRBL's `TLO` is one number,
+ * the Z offset; grblHAL may print three.
+ */
 export function parseParameters(
   lines: readonly GrblLine[],
   inches: boolean,
@@ -199,7 +202,8 @@ export function parseParameters(
   const out = new Map<string, Vec3>()
   for (const l of lines) {
     if (l.kind !== 'feedback') continue
-    const v = vec(l.text.split(':')[0] ?? '')
+    const text = l.text.split(':')[0] ?? ''
+    const v = vec(l.tag === 'TLO' && !text.includes(',') ? `0,0,${text}` : text)
     if (v !== undefined) out.set(l.tag, scale(v, k))
   }
   return out

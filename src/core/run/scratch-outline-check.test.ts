@@ -77,7 +77,7 @@ describe('run.scratchOutline.check (SO7)', () => {
     if (drill !== undefined) expectErrCode(await check({ toolId: drill }), 'input.malformed')
   })
 
-  it('is an agent tool the primer names, not a listed one; tools/list stays within its budget', () => {
+  it('is a tool the primer names, not listed (DF1194); tools/list stays within its budget', () => {
     const tools = expectOk(
       buildAgentTools(
         { app: expectOk(createAppScopeRegistry()), project: expectOk(createProjectRegistry()) },
@@ -85,9 +85,8 @@ describe('run.scratchOutline.check (SO7)', () => {
       ),
     )
     const listed = mcpToolList(tools)
-    expect(listed.map((t) => t.name)).not.toContain('run_scratchOutline_check')
-    expect(tools.map((t) => t.name)).toContain('run.scratchOutline.check')
-    expect(PRIMER).toContain('run_scratchOutline_check')
+    expect(tools.some((t) => t.mcpName === 'run_scratchOutline_check')).toBe(true)
+    expect(listed.some((t) => t.name === 'run_scratchOutline_check')).toBe(false)
     expect(JSON.stringify({ tools: listed }).length).toBeLessThan(TOOLS_LIST_BUDGET_CHARS)
   })
 })

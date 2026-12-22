@@ -348,6 +348,41 @@ describe('a slope that runs out in its surface (DF1196)', () => {
     }
   })
 
+  it('a mirrored copy is parted on its own side (DF1194)', async () => {
+    const s = await designSetup({ services: { region2d } })
+    await s.run('design.plane.set', { partId: s.partId, hinge: 'uMin', angle: '15°' })
+    await s.run('design.pocket.add', {
+      partId: s.partId,
+      shape: { kind: 'rectangle', center: ['25', '20'], length: '30', width: '20' },
+      depth: '-2',
+      slope: 'plane1',
+    })
+    await s.run('design.clones.add', {
+      partId: s.partId,
+      source: { operationIds: ['pocket1'] },
+      rows: [{ kind: 'mirror', flip: 'u' }],
+    })
+    const part = designPart(s.d.doc)!
+    const { stock } = part.loaded!
+    const ctx = { port: region2d, shapes: part.loaded!.part.shapes }
+    const airOf = (id: string) => {
+      const op = part.loaded!.part.operations.find((o) => o.id === id)!
+      const loops = operationOutline(op, stock, part.table!, ctx)
+      const us = runOutSides(op, stock, part.table!, loops)!
+        .air.flat()
+        .map((p) => p[0]!)
+      return [Math.min(...us), Math.max(...us)] as const
+    }
+    const [a0, a1] = airOf('pocket1')
+    const [b0, b1] = airOf('clones1_2_pocket1')
+    expect(a0).toBeCloseTo(10, 6)
+    expect(a1).toBeCloseTo(at, 6)
+    // the shallow end is the far side of the copy, about the block's centre
+    const mid = stock.length.canonical / 2
+    expect(b1).toBeCloseTo(2 * mid - a0, 6)
+    expect(b0).toBeCloseTo(2 * mid - a1, 6)
+  })
+
   it('a circle is parted across its arc; a depth from 0 up keeps the whole outline', async () => {
     const circle = { kind: 'circle', center: ['50', '20'], diameter: '20' }
     const { sides } = await sloped(circle)
