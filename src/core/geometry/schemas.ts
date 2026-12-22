@@ -88,7 +88,7 @@ const DrillBottomSchema = z.discriminatedUnion('kind', [
 const direction = z.enum(DIRECTIONS).exactOptional()
 /** SM-10b: the user plane a facing, pocket or drilling stands on (docs/architecture/stock-model.md#the-user-plane-design). */
 const plane = z
-  .object({
+  .strictObject({
     id: z.string(),
     frame: z.strictObject({ origin: Vec3Schema, u: Vec3Schema, v: Vec3Schema, n: Vec3Schema }),
     // DF409: the raw stock above the plane, a through cut's material below it (tool reach)
@@ -119,7 +119,7 @@ const CornerReliefSchema = z.strictObject({
 } satisfies Record<keyof CornerRelief, z.ZodType>)
 /** Corner reliefs: the tabs and checks read the outline without them. */
 const ReliefSchema = z
-  .object({
+  .strictObject({
     kind: z.enum(RELIEF_KINDS),
     bare: ShapeSchema,
     toolRadius: z.number().exactOptional(),
@@ -160,7 +160,7 @@ export const PocketGeometrySchema = z.strictObject({
   relief: ReliefSchema,
   // EB3c: an edge break's vertical stock corner
   stockCorner: z
-    .object({
+    .strictObject({
       corner: z.number().int().min(0).max(3),
       probe: Vec2Schema,
       cuts: z.array(StockEdgeCutSchema).readonly().exactOptional(),
@@ -184,6 +184,7 @@ const TabsSchema = z.strictObject({
   width: z.number(),
   thickness: z.number(),
   lift: z.number().exactOptional(),
+  lifts: z.array(z.number()).readonly().exactOptional(),
   positions: z.array(z.number()).readonly().exactOptional(),
 } satisfies Record<keyof ProfileTabs, z.ZodType>)
 export const ProfileGeometrySchema = z.strictObject({
@@ -203,7 +204,7 @@ export const ProfileGeometrySchema = z.strictObject({
   roughingOf: z.string().exactOptional(),
   // a field missing here is dropped on the way to the worker (DF710): the part would lose its skin
   skin: z
-    .object({
+    .strictObject({
       thickness: z.number(),
       pass: z.boolean(),
       extent: z.number(),
@@ -238,7 +239,7 @@ const recessWall = {
   fillet: z.strictObject({ radius: z.number(), from: z.number() }).exactOptional(),
   across: z.literal(true).exactOptional(),
   ahead: z
-    .object({
+    .strictObject({
       along: z.number(),
       from: z.number(),
       to: z.number(),
@@ -247,7 +248,7 @@ const recessWall = {
     } satisfies Record<keyof AheadWall, z.ZodType>)
     .exactOptional(),
   ramp: z
-    .object({
+    .strictObject({
       along: z.number(),
       turn: z.number(),
       room: z.number().exactOptional(),
@@ -318,7 +319,7 @@ export const LoopChamferGeometrySchema = z.strictObject({
     pattern: z.literal(true).exactOptional(),
     // EB3b: a stock face's outline
     stock: z
-      .object({
+      .strictObject({
         sides: z.array(z.number().int().min(0).max(3)).readonly().exactOptional(),
         cuts: z.array(StockEdgeCutSchema).readonly().exactOptional(),
         // EB3c: the vertical corners corner pockets clip
@@ -336,14 +337,14 @@ export const LoopChamferGeometrySchema = z.strictObject({
       .exactOptional(),
     // EB3d: single sides of a cut loop
     sides: z
-      .object({
+      .strictObject({
         sides: z.array(z.number().int().nonnegative()).readonly(),
         count: z.number().int().positive(),
       })
       .exactOptional(),
     // DF668: the material's top along an edge that is not level
     top: z
-      .object({
+      .strictObject({
         chains: z
           .array(z.array(z.tuple([z.number(), z.number(), z.number()]).readonly()).readonly())
           .readonly(),

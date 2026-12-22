@@ -220,7 +220,7 @@ const CuttingSchema = z.strictObject({
   stepover: z.number(),
   finishFeedRate: z.number().exactOptional(),
   adaptive: z
-    .object({
+    .strictObject({
       slotFeedRate: z.number(),
       slotPlungeRate: z.number(),
       slotStepdown: z.number(),
@@ -229,7 +229,7 @@ const CuttingSchema = z.strictObject({
     })
     .exactOptional(),
   engagementFeed: z
-    .object({ rated: z.number(), finishRated: z.number().exactOptional() })
+    .strictObject({ rated: z.number(), finishRated: z.number().exactOptional() })
     .exactOptional(),
 })
 const DrillCuttingSchema = CuttingSchema.pick({
@@ -248,7 +248,7 @@ const base = {
   stock: StockGeometrySchema,
   maxFeedRate: Vec3Schema.exactOptional(),
   planner: z
-    .object({
+    .strictObject({
       acceleration: Vec3Schema,
       junctionDeviation: z.number(),
       arcTolerance: z.number(),
@@ -257,7 +257,7 @@ const base = {
     })
     .exactOptional(),
   material: z
-    .object({
+    .strictObject({
       top: z.number().exactOptional(),
       bottom: z.number().exactOptional(),
       airDown: z.literal(true).exactOptional(),
@@ -356,18 +356,18 @@ export const RegionPocketInputSchema = exactSchema<
             wasteA: z.literal(true).optional(),
             wasteB: z.literal(true).optional(),
             finish: z
-              .object({ offset: z.number(), roundA: z.boolean(), roundB: z.boolean() })
+              .strictObject({ offset: z.number(), roundA: z.boolean(), roundB: z.boolean() })
               .optional(),
           }),
         )
         .optional(),
       // SM-8: the area each roughing level finds cleared (adaptive seeding)
       seed: z
-        .object({ levels: z.array(z.strictObject({ z: z.number(), cleared: RegionSchema })) })
+        .strictObject({ levels: z.array(z.strictObject({ z: z.number(), cleared: RegionSchema })) })
         .optional(),
       // PF7: an adaptive pocket opened into the waste: the part frame and the stock face
       entryFrom: z
-        .object({
+        .strictObject({
           frame: z.strictObject({
             length: z.number(),
             width: z.number(),
@@ -401,7 +401,7 @@ export const RegionPocketInputSchema = exactSchema<
       beside: z.strictObject({ claim: RegionSchema, cleared: RegionSchema.optional() }).optional(),
       // SE-c: a sloped level cleared by side passes from the stock's edge
       side: z
-        .object({
+        .strictObject({
           region: RegionSchema,
           present: RegionSchema.optional(),
           blocked: RegionSchema.optional(),
@@ -497,7 +497,7 @@ export const RegionProfileInputSchema = exactSchema<RegionProfileInput>()(
       through: z.boolean(),
       tabs: z.strictObject({
         positions: z.array(z.number()).readonly(),
-        // corner reliefs: the bands built on the outline without them (`tabOutline`)
+        // with corner reliefs: where the bands are built (DF1087: the worker dropped it)
         bands: z
           .strictObject({
             chain: LoopSchema,
@@ -507,11 +507,13 @@ export const RegionProfileInputSchema = exactSchema<RegionProfileInput>()(
           .optional(),
         width: z.number(),
         thickness: z.number(),
+        // DF965: each tab's own height
+        heights: z.array(z.number()).readonly().optional(),
       }),
       // DF122 R4: a roughing profile; rest machining after it
       roughing: z.literal(true).optional(),
       restAfter: z
-        .object({
+        .strictObject({
           radius: z.number(),
           cornerRadius: z.number(),
           wall: z.number(),

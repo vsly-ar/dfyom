@@ -269,7 +269,9 @@ test('v0.3 golden path through the UI: shapes, Shape Editor, snap and measure, t
   dfyom,
 }) => {
   // a long multi-step UI flow: library, design with shapes, plan, two exports and runs, a relaunch
-  test.setTimeout(300_000)
+  // (≈ 600 steps, no single long wait): ≈ 3 min locally, 3.0–4.9 min on CI runners before the
+  // 5 min budget ran out twice in CI run 50715874789 (the same plan and timings as the run before)
+  test.setTimeout(420_000)
   const files = {
     stl: STL,
     svg: SVG,

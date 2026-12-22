@@ -231,7 +231,7 @@ describe('tabs over a bottom an earlier setup faced (DF953)', () => {
     })
     await s.run('project.apply', {})
     const planId = await s.create({ machineLibraryItemId: s.machineId })
-    expect(inputOf(s, planId, 'profile1').tabLifts?.get('profile1')).toBeCloseTo(0.5, 9)
+    expect(inputOf(s, planId, 'profile1').tabLifts?.get('profile1')?.lift).toBeCloseTo(0.5, 9)
     const z = flats(toolpathOf(s, planId, 'profile1'))
     expect(z).toContain(-18.3)
     expect(z).not.toContain(-18.8)

@@ -7,6 +7,9 @@ import { CHORD_TOLERANCE, type OperationGeometry, type PartGeometryInput } from 
 import type { SolidKernel } from './solid-port'
 import { pocketVolume, terraceVolume } from './testing/analytic'
 import { signedVolume } from './testing/mesh-oracles'
+import { rect } from './2d/testing/fixtures'
+import { nodeRegion2d } from './2d/testing/node-wasm'
+import { noSteps } from '../workers/steps'
 import { nodeManifoldSource } from './testing/node-wasm'
 import {
   TEST_PART_SURFACES,
@@ -146,6 +149,47 @@ const pocket = (
   shape: { center: [50, 30], contour },
   depth,
   floorRadius,
+})
+
+// DF965: each tab's top from its own lift (docs/modes/plan-v0.2.md#material-removed-by-earlier-setups)
+describe('evaluatePart: tabs of their own heights (DF965)', () => {
+  const lifted = (contour?: object): PartGeometryInput => {
+    const part = testPart()
+    return {
+      ...part,
+      operations: part.operations.map((o) =>
+        o.id !== 'profile1' || o.kind !== 'profile'
+          ? o
+          : ({
+              ...o,
+              ...(contour === undefined ? {} : { shape: { center: [50, 30], contour } }),
+              tabs: { count: 4, width: 8, thickness: 3, lift: 2, lifts: [0, 1, 0, 2] },
+            } as OperationGeometry),
+      ),
+    }
+  }
+  const tops = (e: PartEvaluation) =>
+    [0, 1, 2, 3].map((i) => {
+      const zs = centroids(e, `profile1.tab[${i}].top`).map((c) => c[2])
+      expect(zs.length).toBeGreaterThan(0)
+      expect(Math.max(...zs) - Math.min(...zs)).toBeLessThan(1e-4)
+      return +zs[0]!.toFixed(4)
+    })
+
+  it('a rectangle (the analytic builder): tab i ends 3 mm above the bottom plus its lift', () => {
+    expect(tops(evaluate(lifted()))).toEqual([-17, -16, -17, -15])
+  })
+
+  it('a general loop (the shape builder): the same tops, tabs numbered along the loop', () => {
+    const loop = {
+      kind: 'region',
+      region: { pieces: [{ outer: rect(-42, -22, 84, 44, 5), holes: [] }] },
+    }
+    const e = expectOk(
+      kernel.withSolids((s) => evaluatePart(lifted(loop), s, noSteps, nodeRegion2d())),
+    )
+    expect(tops(e).sort()).toEqual([-15, -16, -17, -17])
+  })
 })
 
 describe('evaluatePart: facing region (DF145)', () => {

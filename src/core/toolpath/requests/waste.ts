@@ -128,7 +128,7 @@ function ownHoldZ(
   const lifts = tabLifts(all, stock, port, new Map(), () => true)
   return Math.max(
     ...holding.flatMap((o) => [
-      -stock.thickness + thick(o) + (lifts.get(o.id) ?? 0),
+      -stock.thickness + thick(o) + (lifts.get(o.id)?.lift ?? 0),
       // never below where its own toolpath leaves it
       -(o.throughDepth ?? stock.thickness) +
         (o.skin !== undefined ? skinHeight(o.skin) : tabHeight(o)),
