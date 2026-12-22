@@ -42,7 +42,9 @@ import { decorIssues, resolveDecor } from './passes/decor'
 import { decorPlanOperationId, roughPlanOperationId } from './passes/roughing'
 import {
   chosenSlopePair,
-  slopeFasterFinding,
+  slopeOffer,
+  slopeOwn,
+  type SlopeRival,
   slopeWork,
   type SlopeFinish,
 } from './passes/slope-pair'
@@ -114,6 +116,8 @@ export interface OperationEvaluation {
    */
   readonly feedsInput: Option<FeedsInput>
   readonly findings: readonly PlanWarning[]
+  /** DF1159: a slope's other pair, to compare by generated time (`slope-suggestion.ts`). */
+  readonly slopeRival?: SlopeRival
   /**
    * PW14: a machining-view decorative operation's (`<op>_<type>`) pass type and resolved params;
    * absent on every other operation and without a tool.
@@ -263,7 +267,7 @@ function slopeFinishOf(
 /**
  * OP1: the feeds with the pair a sloped pocket takes in auto mode (entered values stay, the
  * calculator rates the pair again and may only lower it), or under a proven preset its own pair and
- * the faster one it offers.
+ * the faster one it offers. `rival`: the pair to generate beside it (DF1159).
  * Doc: docs/plans/proposal-optimal-paths.md#depth-and-width-by-time-op1
  */
 function pairedFeeds(
@@ -275,7 +279,7 @@ function pairedFeeds(
 ): {
   readonly feedsInput: FeedsInput
   readonly resolved: ReturnType<typeof resolvePassFeeds>
-  readonly faster?: ReturnType<typeof slopeFasterFinding>
+  readonly rival?: SlopeRival | undefined
 } {
   const resolved = resolvePassFeeds(own, shapes, data)
   const today = { feedsInput: own, resolved }
@@ -287,7 +291,7 @@ function pairedFeeds(
   }
   if (resolved.feeds.auto !== 'on') {
     if (settings.preset?.provenance !== 'proven' || !free.stepdown || !free.stepover) return today
-    return { ...today, faster: slopeFasterFinding(work, resolved.feeds, D) }
+    return { ...today, rival: slopeOffer(work, resolved.feeds, D) }
   }
   if (!free.stepdown && !free.stepover) return today
   const found = chosenSlopePair(work, resolved.feeds, D, free)
@@ -306,7 +310,7 @@ function pairedFeeds(
   // a pair that brings a finding the calculator's own does not have is not taken
   const codes = new Set(resolved.feeds.warnings.map((w) => w.code))
   return chosen.feeds.warnings.every((w) => codes.has(w.code))
-    ? { feedsInput, resolved: chosen }
+    ? { feedsInput, resolved: chosen, rival: slopeOwn(resolved.feeds, free) }
     : today
 }
 
@@ -682,7 +686,6 @@ export function evaluateOperation(
   const paired = pairedFeeds(ownInput, sloped, settings, shapes, data)
   const { feedsInput } = paired
   const { feeds, passes: passFeeds } = paired.resolved
-  if (paired.faster !== undefined) push(paired.faster, 'plan.check', 'info')
   for (const field of feeds.applicable)
     if (feeds.fields[field].isNone())
       push({
@@ -778,6 +781,7 @@ export function evaluateOperation(
     passFeeds,
     feedsInput: Some(feedsInput),
     findings,
+    ...(paired.rival === undefined ? {} : { slopeRival: paired.rival }),
     ...(decor === undefined ? {} : { decor }),
   }
 }

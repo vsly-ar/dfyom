@@ -4,12 +4,16 @@
 // proven preset's pair stay, the preset's with a note of what would be faster.
 // Spec: docs/plans/proposal-optimal-paths.md#depth-and-width-by-time-op1
 import { describe, expect, it } from 'vitest'
+import { Ok } from '../../../shared/result'
 import { expectOk } from '../../../shared/testing/result'
+import { createInProcessWorkers } from '../../commands/jobs'
+import { createToolpathCache } from '../../toolpath/cache'
 import { evaluateOperation } from '../evaluate'
 import { loadPlanDTO } from '../plan'
 import type { PlanDTO } from '../plan.dto'
 import { machiningDTO } from './roughing'
-import { sloped, vbit } from './slope.fixture'
+import { slopeTrialInputs, slopeTrials } from '../slope-suggestion'
+import { port, sloped, vbit } from './slope.fixture'
 
 interface Field {
   readonly value: number
@@ -30,7 +34,8 @@ interface Case {
 }
 
 /** A slope falling to v = 30, cut adaptively in auto mode, with its V-bit finish. */
-async function slope(c: Case) {
+async function slope(c: Case, trusted: () => boolean = () => false) {
+  const cache = createToolpathCache(undefined, trusted)
   const x = await sloped(
     [
       ...(c.beside === undefined
@@ -53,7 +58,11 @@ async function slope(c: Case) {
     ],
     [vbit(...c.bit)],
     undefined,
-    undefined,
+    {
+      region2d: port,
+      toolpaths: cache,
+      workers: createInProcessWorkers({ region2d: () => Ok(port) }),
+    },
     { name: 'Test', class: c.material },
   )
   const id = x.ops().at(-1)!.id
@@ -81,7 +90,15 @@ async function slope(c: Case) {
       plan.operations.find((o) => o.id === id)!,
     ).feedsInput.unwrap().slopePair
   }
-  return { ...x, id, clear, feeds, pair, seconds, choice }
+  const generate = async () => {
+    const { jobId } = (await x.s.run('plan.toolpath.generate', { planId: x.planId })) as {
+      jobId: string
+    }
+    expectOk(await x.s.d.job(jobId).unwrap().result)
+  }
+  /** DF1159: what is said of the slope's other pair. */
+  const notes = () => x.warnings().filter((w) => /^slope(Faster|Slower)$/.test(w.rule ?? ''))
+  return { ...x, id, clear, feeds, pair, seconds, choice, cache, generate, notes }
 }
 
 /** The calculator's own pair here: the slope's length closed, so that nothing is chosen. */
@@ -142,10 +159,15 @@ describe('a slope’s pair by time (OP1)', () => {
     expect(x.choice()).toBeUndefined()
   }, 120_000)
 
-  it.each(['proven', 'user'] as const)(
-    'a %s preset keeps its pair; a proven one says what would be faster',
-    async (provenance) => {
-      const x = await slope(SLOPES[1]!)
+  it.each([
+    ['proven', 4, true],
+    // estimated faster, generated 182 s instead of 185 s: nothing to say (DF1159)
+    ['proven', 1, false],
+    ['user', 4, false],
+  ] as const)(
+    'a %s preset keeps its pair (slope %i); a proven one says what is 10 %% faster: %s',
+    async (provenance, which, said) => {
+      const x = await slope(SLOPES[which]!)
       const { id: preset } = (await x.s.run('library.cuttingPreset.add', {
         values: {
           name: 'Mine',
@@ -166,14 +188,19 @@ describe('a slope’s pair by time (OP1)', () => {
       expect(x.feeds().stepdown).toMatchObject({ value: 6, source: 'preset' })
       expect(x.feeds().stepover).toMatchObject({ value: 0.6, source: 'preset' })
       expect(x.choice()).toBeUndefined()
-      const notes = x.warnings().filter((w) => w.rule === 'slopeFaster')
-      if (provenance === 'user') {
+      // DF1159: nothing is said before both are generated
+      expect(x.notes()).toEqual([])
+      await x.generate()
+      const notes = x.notes()
+      if (!said) {
+        expect(slopeTrials(x.s.d.doc, x.planId)).toHaveLength(provenance === 'proven' ? 1 : 0)
         expect(notes).toEqual([])
         return
       }
       expect(notes.map((w) => [w.severity, w.planOperationId])).toEqual([['info', x.id]])
       const p = notes[0]!.params as Record<string, number>
-      expect(p['seconds']).toBeLessThan(p['before']!)
+      expect(p['before']).toBe(Math.round(x.seconds()))
+      expect(p['seconds']).toBeLessThanOrEqual(0.9 * p['before']! + 1)
       expect(p['stepdown']).toBeLessThan(6)
       expect(p['stepover']).toBeGreaterThan(0.6)
       expect(notes[0]!.message).toContain('not tested on this machine')
@@ -184,8 +211,44 @@ describe('a slope’s pair by time (OP1)', () => {
         ),
       })
       expect(x.pair()).toEqual([p['stepdown'], p['stepover']])
-      expect(x.warnings().filter((w) => w.rule === 'slopeFaster')).toEqual([])
+      // and takes the time it was offered with
+      expect(Math.round(x.seconds())).toBe(p['seconds'])
+      await x.generate()
+      expect(x.notes()).toEqual([])
     },
     120_000,
   )
+
+  it('DF1159: auto mode names the calculator’s own pair only when it generates 10 % quicker, in the mode it is generated in', async () => {
+    let trusted = false
+    const x = await slope(SLOPES[1]!, () => trusted)
+    expect(x.choice()).toBeDefined()
+    await x.generate()
+    expect(x.notes()).toEqual([])
+    const [trial] = slopeTrials(x.s.d.doc, x.planId)
+    expect(trial!.rival.kind).toBe('own')
+    const [clearing, finish] = expectOk(slopeTrialInputs(trial!, port))
+    const own = x.cache.get(clearing!.inputHash)!
+    const rest = x.cache.get(finish!.inputHash)!.stats.estimatedSeconds
+    const now = x.seconds()
+    /** As if the calculator's pair had taken `share` of the time in use. */
+    const took = (share: number) =>
+      x.cache.set(trial!.trialPlanId, x.id, clearing!.inputHash, {
+        ...own,
+        stats: { ...own.stats, estimatedSeconds: share * now - rest },
+      })
+    took(0.91)
+    expect(x.notes()).toEqual([])
+    took(0.89)
+    const [note, ...more] = x.notes()
+    expect(more).toEqual([])
+    expect(note).toMatchObject({
+      rule: 'slopeSlower',
+      severity: 'info',
+      params: { ...trial!.rival.values, before: Math.round(now) },
+    })
+    // the other mode has its own toolpaths: not generated yet
+    trusted = true
+    expect(x.notes()).toEqual([])
+  }, 120_000)
 })

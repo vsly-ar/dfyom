@@ -1,7 +1,8 @@
 /**
  * OP1 (DF1150): the stepdown and stepover that clear a sloped pocket soonest, its slope finish
  * counted with the clearing. In auto mode the pair is used; under a proven preset the preset's own
- * pair stays, and a faster one of the same load is only offered (info `slopeFaster`).
+ * pair stays, and a faster one of the same load is only offered. DF1159: either is held against the
+ * other by generated time (`SlopeRival`, `../slope-suggestion.ts`).
  * Doc: docs/plans/proposal-optimal-paths.md#depth-and-width-by-time-op1
  *
  * Pure, headless; needs no 2D port (feeds never depend on it).
@@ -23,7 +24,6 @@ import type { Tool } from '../../library/tool'
 import { toolpathTool } from '../../toolpath/inputs'
 import { machinePlanner } from '../../toolpath/motion-time'
 import { layerDepth, slopePlan } from '../../toolpath/slope-finish'
-import type { PlanWarning } from '../checks'
 import type { ResolvedFeeds } from '../feeds'
 import type { LoadedPlan } from '../plan'
 import type { DecorStrategy } from '../../toolpath/decorative'
@@ -200,33 +200,51 @@ export function chosenSlopePair(
   return pair === undefined ? undefined : { pair, own: slopeTime(work, pairs.now) }
 }
 
-const fmt = (n: number) => +n.toFixed(2)
-
 /**
- * A proven preset keeps its pair; what would be faster at its load is said (info `slopeFaster`),
- * for the user to try: a wider cut has not been proven by the preset.
+ * DF1159: the other pair to generate beside the one in use, as the values entered on the pass.
+ * `offer`: a proven preset's pair is in use, this one has its load and should be faster. `own`:
+ * auto mode chose the pair in use, this is the calculator's.
  */
-export function slopeFasterFinding(
+export interface SlopeRival {
+  readonly kind: 'offer' | 'own'
+  readonly values: {
+    readonly stepdown?: number
+    readonly stepover?: number
+    readonly feedRate?: number
+  }
+}
+
+// entered values are rounded down, never up
+const down = (v: number, by: number) => Math.floor(v * by + 1e-6) / by
+
+/** What may be faster than a proven preset's pair at its load: a wider cut it has not proven. */
+export function slopeOffer(
   work: SlopeWork,
   feeds: ResolvedFeeds,
   diameter: number,
-): Omit<PlanWarning, 'code' | 'severity' | 'planOperationId'> | undefined {
+): SlopeRival | undefined {
   const found = chosenSlopePair(work, feeds, diameter, { stepdown: true, stepover: true })
   if (found === undefined) return undefined
-  const { pair, own } = found
-  // the offered values are rounded down, never up
-  const down = (v: number, by: number) => Math.floor(v * by + 1e-6) / by
-  const params = {
-    stepdown: down(pair.stepdown, 100),
-    stepover: down(pair.stepover, 100),
-    feedRate: down(pair.feedRate, 1),
-    seconds: Math.round(pair.seconds),
-    before: Math.round(own.seconds),
-  }
+  const { stepdown, stepover, feedRate } = found.pair
   return {
-    field: 'stepdown',
-    rule: 'slopeFaster',
-    message: `about ${params.seconds} s instead of ${params.before} s with the slope finish: stepdown ${fmt(params.stepdown)} mm, stepover ${fmt(params.stepover)} mm, feed ${params.feedRate} mm/min has the proven cut's mean force, but is not tested on this machine; enter it on the pass to try it`,
-    params,
+    kind: 'offer',
+    values: {
+      stepdown: down(stepdown, 100),
+      stepover: down(stepover, 100),
+      feedRate: down(feedRate, 1),
+    },
+  }
+}
+
+/** The calculator's own pair beside the one auto mode took: its free fields, its feed follows. */
+export function slopeOwn(feeds: ResolvedFeeds, free: SlopeFree): SlopeRival | undefined {
+  const own = pairsOf(feeds)?.now
+  if (own === undefined) return undefined
+  return {
+    kind: 'own',
+    values: {
+      ...(free.stepdown ? { stepdown: down(own.stepdown, 1000) } : {}),
+      ...(free.stepover ? { stepover: down(own.stepover, 1000) } : {}),
+    },
   }
 }
