@@ -8,6 +8,7 @@
 // and dark renders of the card go to design/features/renders/df248-run-levels-*.png.
 // Windows stay hidden (fixture).
 // Doc: docs/modes/run-operations.md#passes-cut-in-turns-df247, #levels-on-the-card-df248
+import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
@@ -46,7 +47,9 @@ async function render(page: Page, name: string): Promise<void> {
 }
 
 /** A pocket (Clearing and Walls) for one flat end mill, cloned once along X, and the plan. */
-async function clonedPocketPlan(page: Page): Promise<void> {
+async function clonedPocketPlan(
+  page: Page,
+): Promise<{ readonly stock: string; readonly machine: string }> {
   const call = <T>(name: string, args: object = {}) => bridgeCall<T>(page, name, args)
   const stock = await call<{ id: string }>('library.stock.add', {
     values: {
@@ -114,6 +117,7 @@ async function clonedPocketPlan(page: Page): Promise<void> {
   })
   await call('project.apply', {})
   await call('plan.create', { partId, machineLibraryItemId: machine.id })
+  return { stock: stock.id, machine: machine.id }
 }
 
 test('run: a clone group’s passes cut in turns, the card follows the executing line (DF247) @run', async ({
@@ -244,4 +248,105 @@ test('run: a clone group’s passes cut in turns, the card follows the executing
   await expect(list.getByRole('button', { name: / Done(,|$)/ })).toHaveCount(2)
   await navigator.getByRole('button', { name: 'Stop simulation' }).click()
   expect(dfyom.rendererErrors).toEqual([])
+})
+
+test('run: a walls pass that cuts nothing has no row and no section in the program (DF1160) @run', async ({
+  dfyom,
+}) => {
+  test.setTimeout(180_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const call = <T>(name: string, args: object = {}) => bridgeCall<T>(page, name, args)
+  const lib = await clonedPocketPlan(page)
+  await call('library.tool.add', {
+    values: {
+      name: 'V 90',
+      type: 'chamferMill',
+      diameter: '6',
+      angle: '90°',
+      fluteLength: '10',
+      overallLength: '50',
+      fluteCount: '2',
+      toolMaterial: 'carbide',
+      presets: [],
+    },
+  })
+  const { partId } = await call<{ partId: string }>('design.part.add', {
+    name: 'Wedge',
+    stockLibraryItemId: lib.stock,
+  })
+  // a slope open at its low side and both ends: it has no vertical wall
+  await call('design.plane.set', { partId, hinge: 'vMax', angle: '45°' })
+  await call('design.pocket.add', {
+    partId,
+    shape: {
+      kind: 'rectangle',
+      center: ['50', '6'],
+      length: '110',
+      width: '12.02',
+      cornerRadius: '4',
+    },
+    depth: '1',
+    slope: 'plane1',
+  })
+  await call('design.pocket.add', {
+    partId,
+    shape: {
+      kind: 'rectangle',
+      center: ['50', '40'],
+      length: '24',
+      width: '16',
+      cornerRadius: '4',
+    },
+    depth: '1',
+  })
+  await call('project.apply', {})
+  const { planId } = await call<{ planId: string }>('plan.create', {
+    partId,
+    machineLibraryItemId: lib.machine,
+  })
+  type Setup = {
+    id: string
+    operations: { id: string; designOperationIds: string[] }[]
+    passes: { id: string }[]
+  }
+  const setupNow = async () =>
+    (await call<{ plan: { setups: Setup[] } }>('plan.get', { planId })).plan.setups[0]!
+  const first = await setupNow()
+  const [open, flat] = first.operations.map((o) => o.id) as [string, string]
+  const feeds = { overrides: { spindleSpeed: '18000', feedRate: '1200', plungeRate: '300' } }
+  await call('plan.operation.update', {
+    planId,
+    planOperationId: open,
+    passes: [
+      { type: 'clear', feeds: { overrides: { ...feeds.overrides, stepdown: '2' } } },
+      { type: 'slope', enabled: true, feeds },
+    ],
+  })
+  const { id: setupId, passes } = await setupNow()
+  const apart = [`${open}.clear`, `${flat}.clear`, `${open}.walls`, `${flat}.walls`]
+  await call('plan.setup.update', {
+    planId,
+    setupId,
+    passOrder: [...apart, ...passes.map((p) => p.id).filter((id) => !apart.includes(id))],
+  })
+  const target = test.info().outputPath('wedge.nc')
+  await call('plan.export', { planId, setupId, target, confirm: true })
+  const text = await readFile(target, 'utf8')
+  expect(text).toContain('(Pocket 2 - Walls)')
+  expect(text).not.toContain('(Pocket 1 - Walls)')
+
+  await page.keyboard.press('ControlOrMeta+3')
+  await expect(page.getByRole('radio', { name: 'Run' })).toBeChecked()
+  const list = page
+    .getByRole('navigation', { name: 'Navigator' })
+    .getByRole('region', { name: 'Passes' })
+  await list.getByRole('combobox', { name: 'Plan', exact: true }).click()
+  await page.getByRole('option', { name: /Wedge/ }).click()
+  await expect(list.getByRole('button', { name: /^Pocket 2 T\d+ Walls\b/ })).toBeVisible()
+  await expect(list.getByRole('button', { name: /^Pocket 1 T\d+ Clearing\b/ })).toBeVisible()
+  await expect(list.getByRole('button', { name: /^Pocket 1 T\d+ Walls\b/ })).toHaveCount(0)
+  const shots = process.env['DFYOM_SHOTS']
+  if (shots !== undefined) await page.screenshot({ path: `${shots}/run-no-idle-pass.png` })
 })

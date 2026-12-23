@@ -20,9 +20,10 @@ import { senderProgram } from '../../../../core/run/job'
 import { programOperations } from '../../../../core/run/operations'
 import { runPlanHash } from '../../../../core/run/plan-hash'
 import { createToolpathCache } from '../../../../core/toolpath/cache'
+import type { Toolpath } from '../../../../core/toolpath/model'
 import { Ok } from '../../../../shared/result'
 import { expectOk } from '../../../../shared/testing/result'
-import { planRunInfo, pointAt, resumeChanges, resumePoints } from './plan-info'
+import { planRunInfo, pointAt, resumeChanges, resumePoints, withoutIdle } from './plan-info'
 
 const region2d = loadRegion2dSync(
   readFileSync('vendor/cavalier-contours/cavalier_contours.wasm'),
@@ -183,6 +184,26 @@ describe('resumePoints with a pass of its own tool (DF968)', () => {
       removed: false,
       reordered: false,
     })
+  })
+})
+
+describe('a pass that cuts nothing (DF1160)', () => {
+  it('is no point once the toolpath shows it; a resume asked at it keeps it', async () => {
+    const p = await ownTools()
+    const points = resumePoints(p.plan(), p.setupId)
+    const own = points.filter((x) => x.planOperationId === p.first)
+    expect(own.map((x) => x.passType)).toEqual(['clear', 'walls'])
+    const of = (...types: string[]) =>
+      new Map([
+        [p.first, { passes: types.map((passId) => ({ passId, moves: [] })) } as never as Toolpath],
+      ])
+    const walls = own[1]!
+    expect(withoutIdle(points, of('clear', 'walls'))).toEqual(points)
+    expect(withoutIdle(points, of('clear'))).toEqual(points.filter((x) => x !== walls))
+    expect(withoutIdle(points, of('clear'), walls)).toEqual(points)
+    // unknown (no current toolpath), or a toolpath that names no passes: all of them
+    expect(withoutIdle(points, new Map())).toEqual(points)
+    expect(withoutIdle(points, of())).toEqual(points)
   })
 })
 

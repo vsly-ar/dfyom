@@ -68,6 +68,7 @@ import type { Vec3 } from '../toolpath/model'
 import { facingRows } from '../toolpath/inputs'
 import { maxOverreach, type Overreach } from '../toolpath/overreach'
 import {
+  idleSection,
   machiningSections,
   passName,
   sectionToolpath,
@@ -466,7 +467,11 @@ export async function exportPlan(
       : resumePass !== undefined
         ? sections.findIndex((x) => x.passes[0]?.id === resumePass.id)
         : sections.findIndex((x) => x.planOperationId === resumeOp)
-  const order = new SectionOrder(setup, ops, sections)
+  // (read as asked: an operation's toolpath may be exchanged below)
+  const order = new SectionOrder(setup, ops, sections, (id) => {
+    const i = ops.findIndex((x) => x.planOperationId === id)
+    return generatedOps[i]?.toolpath
+  })
   const inOrder = opts.earlier === undefined && resumeAt === undefined
   const earlier = opts.earlier ?? NOTHING_PROVEN
   const reads: ReadsBefore[] = []
@@ -542,10 +547,24 @@ export async function exportPlan(
   const { all, generated, reaches } = units
   const kept = all.flatMap((x, i) => (x.cut === true ? [] : [i]))
   const resumeFrom = resumeAt === undefined ? undefined : startSection
-  // tiling (DF184): an operation with nothing in this tile is left out of its program
+  // tiling (DF184): an operation with nothing in this tile is left out of its program; so is a
+  // section that cuts nothing (DF1160)
   const program = kept.filter(
-    (i) => all[i]!.tileClip === undefined || generated[i]!.toolpath.passes.length > 0,
+    (i) =>
+      !order.idle(i) &&
+      (all[i]!.tileClip === undefined || generated[i]!.toolpath.passes.length > 0),
   )
+  // a start at a pass that cuts nothing is one at what is cut next
+  const exportedFrom =
+    resumeFrom === undefined ? undefined : program.findIndex((i) => i >= resumeFrom)
+  if (exportedFrom === -1) {
+    const message = `${generated[resumeFrom!]!.label} cuts nothing and nothing is cut after it: start at an earlier operation`
+    return fail('input.malformed', message, {
+      where,
+      data: { planId, setupId: setup.id },
+      issues: [{ path: ['from'], rule: 'notCut', message }],
+    })
+  }
   // DF64: links between operations over the in-process stock (docs/modes/safe-links.md)
   const settings = linkSettings(setup, plan.stock, plan.machine, cache.unwrap().trustSetup)
   // DF224, DF225: the earlier setups of the face (other tiles included) seed the travel pass and
@@ -914,7 +933,6 @@ export async function exportPlan(
   // from here on the exported operations only (DF135: cut ones left out)
   const inProgram = program.map((i) => all[i]!)
   const finalPath = (k: number) => linkedPath(program[k]!)
-  const exportedFrom = resumeFrom === undefined ? undefined : program.indexOf(resumeFrom)
   // the items are in the setup frame, the moves in the WCS: a moved work zero is added back
   // (docs/modes/alignment.md S12, as workholdingFindings does)
   const zero = all[0]!.setup.zero ?? [0, 0]
@@ -1229,7 +1247,9 @@ export async function exportPlan(
           const passes = s.passes.filter((p) => enabled.has(p.id)).map((p) => p.id)
           own.set(s.planOperationId, [...(own.get(s.planOperationId) ?? []), ...passes])
         })
-        const left = new Set(units.sections.slice(at).map((s) => s.planOperationId))
+        const left = new Set(
+          units.sections.flatMap((s, i) => (i < at || order.idle(i) ? [] : [s.planOperationId])),
+        )
         return [
           ...plan.setups
             .slice(0, setupIndex)
@@ -1598,20 +1618,32 @@ class SectionOrder {
     setup: SetupDTO,
     private readonly ops: readonly PlanOperationInput[],
     private readonly sections: readonly MachiningSection[],
+    private readonly toolpathOf: (planOperationId: string) => Toolpath | undefined,
   ) {
     this.enabled = new Set(setup.passes.filter((p) => p.enabled).map((p) => p.id))
   }
 
-  /** The operation's first section at or after `from`. */
+  /** DF1160: section `i` cuts nothing: not in the program, and nothing waits for it. */
+  idle(i: number): boolean {
+    const tp = this.toolpathOf(this.sections[i]!.planOperationId)
+    return tp !== undefined && idleSection(this.sections, i, tp)
+  }
+
+  /** The operation's first section at or after `from` that cuts something. */
   first(id: string, from: number): number | undefined {
-    const i = this.sections.findIndex((x, k) => k >= from && x.planOperationId === id)
+    const i = this.sections.findIndex(
+      (x, k) => k >= from && x.planOperationId === id && !this.idle(k),
+    )
     return i < 0 ? undefined : i
   }
 
   /** Section `i`, left out by the start: cut before it (marked, proven or said to be). */
   proven(i: number, cuts: EarlierCuts): boolean {
     return (
-      cuts.all === true || this.marked(i) || sectionProven(this.sections[i]!, this.enabled, cuts)
+      cuts.all === true ||
+      this.marked(i) ||
+      this.idle(i) ||
+      sectionProven(this.sections[i]!, this.enabled, cuts)
     )
   }
 
@@ -1631,7 +1663,9 @@ class SectionOrder {
   cutBefore(id: string, at: number, start: number, cuts: EarlierCuts, inOrder: boolean): boolean {
     const own = this.sections.flatMap((x, i) => (x.planOperationId === id ? [i] : []))
     if (own.length === 0) return inOrder || operationProven(id, cuts)
-    return own.every((i) => (i >= start ? i < at || this.marked(i) : this.proven(i, cuts)))
+    return own.every((i) =>
+      i >= start ? i < at || this.marked(i) || this.idle(i) : this.proven(i, cuts),
+    )
   }
 }
 

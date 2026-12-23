@@ -63,8 +63,8 @@ When a slope pass follows, a level's walls ring runs only where a vertical wall 
 - **As before:** without a slope pass (none, or switched off) the ring is the last cut on the steps and stays; so do a roughing pass's levels and facings.
 - **Where the clearing does not fit** (a low strip narrower than the tool with the walls' allowance, cut by neither rings nor side passes) the ring still cuts the step (`leftToRing`, `finishKeepRest`): nothing stands higher than one stepdown for the slope pass.
 - **Whether a level is narrow** enough for side passes is judged on the level itself, not on the region grown uphill.
-- Left: the section of a walls pass that cuts nothing still has its header line in the program (DF1160).
-- Tests: `slope.walls.test.ts`.
+- **A pass that cuts nothing is left out** (DF1160, `idlePasses` and `idleSection` in [`sections.ts`](../../src/core/plan/passes/sections.ts)): cut apart from its clearing, it has no section in the program, so no header line and no tool change; the simulation has nothing to play for it, and Run's Passes list and "Resume at" have no row for it once the toolpath is known. Nothing waits for it: a start past it does not ask whether it is finished, and a start at it starts at what is cut next. Only a pass after one that cuts is left out, so the operation keeps its place and its tool its number.
+- Tests: `slope.walls.test.ts`, `idle-section.test.ts`.
 
 ## Finishing: the slope pass
 

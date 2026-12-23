@@ -96,7 +96,7 @@ Clearing time on test slopes 90 mm long (hardwood, Ø 6, open at the low side an
 | 12 mm, 45° | 52 → 47 s   | 207 → 162 s |
 | 9 mm, 30°  | no ring     | 72 → 55 s   |
 
-The measured case gains nothing: [DF1110](../modes/sloped-floor.md#beside-an-earlier-cut-df1110) had already taken the ring away there, and its programs are the same byte for byte. The header line of the empty walls section stays (DF1160).
+The measured case gains nothing: [DF1110](../modes/sloped-floor.md#beside-an-earlier-cut-df1110) had already taken the ring away there, and its programs are the same byte for byte. The header line of the empty walls section went later (DF1160).
 
 ### What is left for the finish
 

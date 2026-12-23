@@ -30,7 +30,8 @@ import { laserOnly, zeroToolOf } from '../../../../core/plan/laser-marks'
 import { passVariant, planOpLabel } from '../../../../core/plan/labels'
 import { programToolOrder, programToolRuns } from '../../../../core/plan/program-tools'
 import { orderedPasses } from '../../../../core/plan/passes/persisted'
-import { machiningSections, passName } from '../../../../core/plan/passes/sections'
+import { idlePasses, machiningSections, passName } from '../../../../core/plan/passes/sections'
+import type { Toolpath } from '../../../../core/toolpath/model'
 import { loadPlanDTO, type LoadedPlan } from '../../../../core/plan/plan'
 import {
   HomingCornerSchema,
@@ -330,6 +331,28 @@ export function resumePoints(
         points.push({ ...point, from: p.id, label: `${label} · ${nameOf(p)}`, ...named(p) })
   }
   return points
+}
+
+/**
+ * `points` without the passes that cut nothing (DF1160, `idlePasses`), as the program leaves them
+ * out: known only from the operations' current `toolpaths`. `keep`: a point shown all the same (the
+ * one a resume was asked at).
+ */
+export function withoutIdle(
+  points: readonly ResumePoint[],
+  toolpaths: ReadonlyMap<string, Toolpath>,
+  keep?: ResumePoint,
+): ResumePoint[] {
+  const idle = new Set<string>()
+  for (const [id, tp] of toolpaths) {
+    const own = points.flatMap((p) =>
+      p.planOperationId === id && p.passId !== undefined && p.passType !== undefined
+        ? [{ id: p.passId, type: p.passType }]
+        : [],
+    )
+    for (const x of idlePasses(tp, own)) idle.add(`${id} ${x}`)
+  }
+  return points.filter((p) => p === keep || !idle.has(`${p.planOperationId} ${p.passId ?? ''}`))
 }
 
 /**
