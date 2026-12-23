@@ -7,7 +7,7 @@
 // Docs: docs/modes/features.md#clone-groups-in-plan-hardening-df146, docs/conventions/testing.md#end-to-end
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, test } from './app.fixture'
+import { expect, sideAtRest, test } from './app.fixture'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
@@ -124,6 +124,7 @@ test('clone groups: one plan row × 4, one tool change reaches every instance @p
   await expect(row).toBeVisible()
   await expect(row).toHaveAttribute('aria-expanded', 'false')
 
+  await sideAtRest(navigator)
   // the chevron shows the four instances, read-only
   await row.locator('[data-chevron]').click()
   await expect(row).toHaveAttribute('aria-expanded', 'true')

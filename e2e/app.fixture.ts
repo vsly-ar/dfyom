@@ -691,4 +691,12 @@ export async function rowsAtRest(list: Locator): Promise<void> {
   })
 }
 
+/**
+ * A side panel stands still: after a mode switch its new content slides in, and what was measured
+ * at the start of the slide is 1.5 rem beside where the pointer presses (DF1233).
+ */
+export async function sideAtRest(side: Locator): Promise<void> {
+  await expect(side).not.toHaveAttribute('data-phase')
+}
+
 export { expect } from '@playwright/test'
