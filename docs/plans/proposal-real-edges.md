@@ -161,7 +161,7 @@ Two questions, two sources; today one list answers both.
 - Picked: accent. Dimmed with its reason in the hover chip: "45° · V-bit up to 41°", "Chamfer 2". No banner text beyond the present one.
 - **Edges** rows show the length: "Pocket 2 · rim · 124 mm"; a stale row shows its tag.
 
-As built (RE5): the operation still gives an edge its name and its target; the runs say where it is, and one without a run is not offered. Edge breaks in a row share one state, so an earlier one's edges are shown there, dashed with its name. The filter **Edges** shows the end of the design. Every edge offered is checked to give a bevel (`edge-runs.test.ts`). Grooves still follow their Line in a plan ([DF1299](hardening.md#intake-user-feedback-goes-here)), so one over a step is offered, and its row says after the pick what is not cut. **Add edge** and **Chamfer all edges** still list operations ([DF1272](hardening.md#intake-user-feedback-goes-here)).
+As built (RE5): the operation still gives an edge its name and its target; the runs say where it is, and one without a run is not offered. Edge breaks in a row share one state, so an earlier one's edges are shown there, dashed with its name. The filter **Edges** shows the end of the design. Every edge offered is checked to give a bevel (`edge-runs.test.ts`). Grooves still follow their Line in a plan ([DF1299](hardening.md#intake-user-feedback-goes-here)), so one over a step is offered, and its row says after the pick what is not cut. **Add edge** and **Chamfer all edges** offer the same edges (DF1272, [ui.md](../conventions/ui.md#edge-break-inspector-eb2)).
 
 ## What goes, what stays
 

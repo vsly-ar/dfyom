@@ -54,3 +54,19 @@ export function useFilterEdges(
   const step = useMemo(() => (on && part !== undefined ? edgeStep(part) : undefined), [on, part])
   return useStepPicture('part', part?.dto.id, evaluation, step, paused)?.edges
 }
+
+/**
+ * DF1272: the same edges for the inspector's lists, before edge break `item` or (without one) at the
+ * end of the design; a request of its own beside the view's. Undefined until they are read.
+ */
+export function useInspectorEdges(
+  part: DesignPart,
+  evaluation: PartEvaluationEntry | undefined,
+  item?: string,
+): { readonly edges: StepEdges; readonly outdated: boolean } | undefined {
+  const step = useMemo(() => edgeStep(part, item), [part, item])
+  const picture = useStepPicture('part', part.dto.id, evaluation, step, false, 'inspector')
+  return picture?.edges === undefined
+    ? undefined
+    : { edges: picture.edges, outdated: picture.outdated }
+}

@@ -748,11 +748,14 @@ function operationGeometry(
                 shape: flip === undefined ? s : flipShape(s, flip),
                 side: edgeOp.kind === 'profile' && edgeOp.side === 'outside' ? 'outside' : 'inside',
                 ...(edgeOp.kind === 'pocket'
-                  ? edgeOp.through === true
+                  ? // DF1271: from the far side the wall goes up to the operation's own face
+                    edgeOp.through === true || flip !== undefined
                     ? {}
                     : { depth: flatDepth(edgeOp) }
                   : edgeOp.depth.isSome()
-                    ? { depth: edgeOp.depth.unwrap().canonical }
+                    ? flip !== undefined
+                      ? {}
+                      : { depth: edgeOp.depth.unwrap().canonical }
                     : // the bevel's tool stays above an onion skin, whoever cuts it later
                       edgeOp.skin === undefined
                       ? {}
@@ -793,7 +796,7 @@ function operationGeometry(
       }
       const edge = chamferEdge(ops.slice(0, index), op.edgeOf)
       if (edge === undefined) return bug(op, `edge ${op.edgeOf} is not an earlier round operation`)
-      // a round through pocket's bottom edge: its centre in the opposite face's frame
+      // a round cut's far edge: its centre in the opposite face's frame
       const back = isBottomChamfer(op, edgeOp, ops)
         ? flipOf(stockFaceUnder(edgeOp!.on, ops), on.direction, ctx.stock)
         : undefined

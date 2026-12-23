@@ -56,7 +56,7 @@ import { SurfaceTable } from './surfaces'
 import type { Stock } from '../library/stock'
 import type { QuantityDTO } from '../quantity/quantity.dto'
 import { Rational } from '../quantity/rational'
-import { chamferFaces } from './validate'
+import { edgeBreakFaces } from './validate'
 
 /** EB-B: the profile of the break: a bevel (EB1) or a round-over (EB6). */
 export const EDGE_BREAK_FORMS = ['chamfer', 'fillet'] as const
@@ -324,7 +324,7 @@ function edgeProblem(
   // EB3d: single sides of a cut loop (a pocket's rim, a profile's outline) only
   if (t.sides?.isSome() === true && kind !== 'loop') return 'side'
   if ((kind === 'wall') !== t.edgeSide.isSome()) return 'side'
-  if (!chamferFaces(edge, before).includes(on)) return 'face'
+  if (!edgeBreakFaces(edge, before).includes(on)) return 'face'
   return undefined
 }
 

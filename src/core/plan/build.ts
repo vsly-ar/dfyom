@@ -26,6 +26,9 @@ import type { ProjectDoc, UnitSystem } from '../project/document'
 import { Quantity } from '../quantity/quantity'
 import type { Direction } from '../geometry/face'
 import type { Region2dPort } from '../geometry/2d/port'
+import type { OperationGeometry } from '../geometry/model'
+import { throughDepths } from '../geometry/through-depth'
+import { toGeometryInput } from '../design/geometry-input'
 import {
   edgeDependencies,
   keepWithEdge,
@@ -406,6 +409,26 @@ function partOf(plan: PlanDTO): AppResult<Part> {
 }
 
 /**
+ * DF1273: whether a through cut of `plan` goes deeper with the setups in `order` than in the
+ * default order its tool was chosen for, as what cleared under it then comes later.
+ */
+function deepensThroughCut(
+  plan: PlanDTO,
+  order: readonly Direction[],
+  c: Pick<BuildContext, 'units' | 'region2d'>,
+): boolean {
+  const at = (o: OperationGeometry) => order.indexOf(o.direction ?? '+z')
+  return loadPlanDTO(plan, c.units, 'plan.create')
+    .andThen(({ part, stock }) => toGeometryInput(part, stock, c.region2d))
+    .mapOr(true, ({ operations, stock }) => {
+      const usual = throughDepths(operations, stock, c.region2d)
+      const then = throughDepths(operations, stock, c.region2d, (a, b) => at(a) < at(b))
+      // without an entry a cut goes through the whole stock
+      return [...usual].some(([id, depth]) => (then.get(id) ?? Infinity) > depth + 1e-6)
+    })
+}
+
+/**
  * A new `draft` plan: design snapshot, one setup per approach direction in use (default setup
  * order), every operation, suggested tools, default order in each setup.
  * Doc: docs/modes/plan-v0.2.md#setups-from-face-directions
@@ -462,6 +485,7 @@ export function createPlan(
     part.unwrap(),
     (d, setups, plane) => newSetup(c.ids.next('setup'), d, heights, setups, undefined, plane),
     c.region2d,
+    (order) => deepensThroughCut(plan, order, c),
   )
   // PW4: every operation's default passes (one-for-one)
   syncPasses(plan)

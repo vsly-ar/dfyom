@@ -11,7 +11,15 @@ import { evaluatePart } from '../../../../core/geometry/evaluate'
 import { loadManifold } from '../../../../core/geometry/manifold'
 import { partAtStep } from '../../test/step-edges'
 import { edgeStep } from './design-step'
-import { pickCandidates, selectCandidates, toggleArgs, type PickCandidate } from './edge-pick'
+import { edgeCandidates } from './edge-break-view'
+import {
+  faceTargets,
+  offeredEdge,
+  pickCandidates,
+  selectCandidates,
+  toggleArgs,
+  type PickCandidate,
+} from './edge-pick'
 import { designPart } from './model'
 
 const region2d = nodeRegion2d()
@@ -152,16 +160,139 @@ describe('the edges Pick edges offers (RE5)', () => {
     expect(steep).toContain('Pocket 2 · rim · side 1 · 45° · V-bit up to 81°')
   })
 
-  it('names why an edge takes no chamfer: far edge, ridge, a facing’s wall', async () => {
+  it('names why an edge takes no chamfer: a groove’s far edge, ridge, a facing’s wall', async () => {
     const s = await setup(
-      pocket(12, rect(20, 30, 20, 20)),
+      ['profile.add', { side: 'on', slotWidth: '4', depth: '12', shape: rect(20, 30, 14, 14) }],
       pocket(12, rect(20, 30, 30, 30), { on: 'stock.bottom' }),
       ['facing.add', { depth: '1', region: { shape: rect(80, 30, 20, 20) } }],
       EMPTY,
     )
     const dimmed = (await offered(s)).filter((c) => c.state === 'dimmed').map((c) => c.label)
-    expect(dimmed).toContain('Pocket 1 · far edge · near side only')
+    expect(dimmed).toContain('Profile 1 · far edge · near side only')
     expect(dimmed).toContain('Facing 1 · no chamfer here')
+  })
+
+  it('the far edge of a blind cut that opens into one from below (DF1271)', async () => {
+    const s = await setup(
+      pocket(9, rect(50, 30, 60, 40), { on: 'stock.bottom' }),
+      pocket(14, rect(40, 30, 16, 12)),
+      ['drilling.add', { center: ['65', '26'], diameter: '8', bottom: 'flat', depth: '14' }],
+      pocket(4, rect(90, 30, 8, 12)),
+      EMPTY,
+    )
+    const far = 'Pocket 2 · rim · bottom'
+    const list = await offered(s)
+    expect(heights(named(list, far))).toEqual([-11])
+    expect(list.map((c) => c.label)).not.toContain('Pocket 3 · rim · bottom')
+    // the target names its face, also on an edge break of that face
+    expect(await click(s, far)).toEqual([{ n: 1, edgeOf: 'pocket2', on: 'stock.bottom' }])
+    expect(breakOf(s).on).toBe('stock.bottom')
+    expect(named(await offered(s), far).state).toBe('picked')
+    // Add edge offers the drilling's as Pick edges does
+    const after = await offered(s)
+    const drill = after.find((c) => c.edgeOf === 'drill1' && c.face === 'stock.bottom')!
+    const options = edgeCandidates(part(s).dto, breakOf(s), 'mm', (edgeOf, face) =>
+      offeredEdge(after, edgeOf, face),
+    )
+    const option = options.find((o) => o.value === 'drill1')!
+    expect(option).toMatchObject({ label: drill.label, on: 'stock.bottom' })
+    expect(options.map((o) => o.value)).not.toContain('pocket3')
+    await click(s, drill.label)
+    const { breaks, warnings } = await evaluate(s)
+    expect(breaks.map((b) => b.runs?.length)).toEqual([expect.any(Number), expect.any(Number)])
+    expect(warnings.filter((w) => w.code.startsWith('dfm.edgeBreak'))).toEqual([])
+    // out again
+    expect(await click(s, far)).toMatchObject([{ edgeOf: 'drill1' }])
+  })
+
+  it('the far edge of a Clones copy, mirrored too, is picked with its source’s (DF1274)', async () => {
+    for (const row of [
+      { kind: 'mirror', flip: 'u', at: '50' },
+      { kind: 'offset', count: 1, du: '40', dv: '0' },
+    ]) {
+      const s = await setup(
+        pocket(9, rect(50, 30, 90, 50), { on: 'stock.bottom' }),
+        pocket(14, rect(25, 22, 16, 10)),
+        ['clones.add', { source: { operationIds: ['pocket2'] }, rows: [row] }],
+        EMPTY,
+      )
+      const copy = (await offered(s)).find(
+        (c) => c.edgeOf === 'clones1_2_pocket2' && c.face === 'stock.bottom' && c.narrow !== true,
+      )!
+      expect(heights(copy)).toEqual([-11])
+      expect(await click(s, copy.label)).toEqual([{ n: 1, edgeOf: 'pocket2', on: 'stock.bottom' }])
+      const far = (await offered(s)).filter(
+        (c) => c.face === 'stock.bottom' && c.edgeOf.endsWith('pocket2') && c.narrow !== true,
+      )
+      expect(far.map((c) => c.state)).toEqual(['picked', 'picked'])
+      const { breaks, warnings } = await evaluate(s)
+      expect(breaks.map((b) => b.runs?.map((r) => r.points[0]![2]))).toEqual(
+        breaks.map(() => Array.from({ length: 8 }, () => expect.closeTo(-9, 2))),
+      )
+      expect(breaks).toHaveLength(2)
+      expect(warnings.filter((w) => w.code.startsWith('dfm.edgeBreak'))).toEqual([])
+      expect(await click(s, copy.label)).toEqual([])
+    }
+  })
+
+  it('a fillet takes a far edge too, but no drilling’s', async () => {
+    const s = await setup(
+      pocket(9, rect(50, 30, 90, 50), { on: 'stock.bottom' }),
+      pocket(14, rect(25, 22, 16, 10)),
+      ['drilling.add', { center: ['70', '30'], diameter: '8', bottom: 'flat', depth: '14' }],
+      ['edgeBreak.add', { targets: [], form: 'fillet', radius: '1' }],
+    )
+    expect(named(await offered(s), 'Drilling 1 · Ø 8 mm · bottom · chamfer only').state).toBe(
+      'dimmed',
+    )
+    expect(await click(s, 'Pocket 2 · rim · bottom')).toEqual([
+      { n: 1, edgeOf: 'pocket2', on: 'stock.bottom' },
+    ])
+    const { breaks, warnings } = await evaluate(s)
+    expect(breaks.map((b) => b.runs?.length)).toEqual([8])
+    expect(warnings.filter((w) => w.code.startsWith('dfm.edgeBreak'))).toEqual([])
+  })
+
+  it('a drill point that breaks through: its edge has no wall, dimmed; the full hole’s is offered (DF1275)', async () => {
+    const at = async (depth: string) => {
+      const s = await setup(
+        pocket(9, rect(50, 30, 90, 50), { on: 'stock.bottom' }),
+        ['drilling.add', { center: ['70', '30'], diameter: '8', bottom: 'drillPoint', depth }],
+        EMPTY,
+      )
+      return { s, list: (await offered(s)).filter((c) => c.edgeOf === 'drill1') }
+    }
+    const exit = 'Drilling 1 · Ø 8 mm · bottom'
+    // the point ends 2.4 below the full diameter: 0.9 below the floor at 11
+    const { list } = await at('9.5')
+    expect(list.map((c) => [c.label, c.state])).toEqual([
+      ['Drilling 1 · Ø 8 mm', 'free'],
+      ['Drilling 1 · Pocket 1 · no wall for a V-bit', 'dimmed'],
+    ])
+    // drawn on that floor (0.05 off it, as every edge)
+    expect(new Set(list[1]!.points.map((p) => p[2].toFixed(2)))).toEqual(new Set(['-11.05']))
+    // the same through the stock's own bottom
+    const through = await setup(
+      [
+        'drilling.add',
+        { center: ['70', '30'], diameter: '8', bottom: 'drillPoint', depth: '18.5' },
+      ],
+      EMPTY,
+    )
+    expect(named(await offered(through), 'Drilling 1 · Stock · no wall for a V-bit').state).toBe(
+      'dimmed',
+    )
+    // short of the floor: no edge; the full diameter through it: the exit edge
+    expect((await at('8')).list.map((c) => c.label)).toEqual(['Drilling 1 · Ø 8 mm'])
+    const whole = await at('12')
+    expect(whole.list.map((c) => [c.label, c.state])).toEqual([
+      ['Drilling 1 · Ø 8 mm', 'free'],
+      [exit, 'free'],
+    ])
+    await click(whole.s, exit)
+    const { breaks, warnings } = await evaluate(whole.s)
+    expect(breaks).toHaveLength(1)
+    expect(warnings.filter((w) => w.code.startsWith('dfm.edgeBreak'))).toEqual([])
   })
 
   it('chamfers in a row share one state: the first one’s edge is there, taken', async () => {
@@ -190,6 +321,74 @@ describe('the edges Pick edges offers (RE5)', () => {
 })
 
 // each pick evaluates the part: ≈ 9 s alone
+describe('Add edge and Chamfer all edges offer what Pick edges does (DF1272)', () => {
+  const PARTS: Record<string, [string, Args][]> = {
+    'a pocket taken away whole, a round one, a drilling': [
+      pocket(5, rect(20, 30, 10, 10)),
+      pocket(6, rect(20, 30, 20, 30)),
+      pocket(3, { kind: 'circle', center: ['60', '30'], diameter: '12' }),
+      ['drilling.add', { center: ['85', '20'], diameter: '6' }],
+    ],
+    'copies, a facing': [
+      ['facing.add', { depth: '1' }],
+      pocket(4, rect(20, 30, 16, 12)),
+      [
+        'clones.add',
+        {
+          source: { operationIds: ['pocket1'] },
+          rows: [{ kind: 'offset', count: 2, du: '30', dv: '0' }],
+        },
+      ],
+    ],
+    'the outline in the offcut': [
+      [
+        'profile.add',
+        { side: 'outside', slotWidth: '6', shape: rect(50, 30, 88, 48), tabs: { count: '0' } },
+      ],
+      pocket(4, rect(50, 30, 16, 12)),
+    ],
+  }
+  it.each(Object.entries(PARTS))('%s', async (_, features) => {
+    const s = await setup(...features, EMPTY)
+    const list = await offered(s)
+    const { edges } = await partAtStep(s.d.doc, s.partId, edgeStep(part(s)).operationIds, region2d)
+    const options = edgeCandidates(part(s).dto, breakOf(s), 'mm', (edgeOf, face) =>
+      offeredEdge(list, edgeOf, face),
+    )
+    const free = list.filter((c) => c.state === 'free' && c.narrow !== true)
+    const isCopy = (id: string) => id.startsWith('clones1_')
+    expect(options.length).toBeGreaterThan(0)
+    for (const face of ['stock.top', 'stock.bottom', 'facing1.floor']) {
+      const picks = [
+        ...new Set(
+          free.filter((c) => c.face === face && c.stockCorner === undefined).map((c) => c.edgeOf),
+        ),
+      ]
+      const all = faceTargets(part(s), face, edges).map((x) => x.edgeOf)
+      expect([...all].sort(), face).toEqual(picks.filter((id) => !isCopy(id)).sort())
+    }
+    // in the list: exactly the operations Pick edges has an edge of
+    const listed = options.filter((o) => o.disabled !== true && !o.value.startsWith('*'))
+    for (const o of listed) expect(free.map((c) => c.edgeOf)).toContain(o.value)
+  })
+
+  it('an edge too steep for the V-bit is listed with the picker’s reason, not added', async () => {
+    const s = await setup(
+      ['plane.set', { hinge: 'vMin', angle: '45°' }],
+      pocket(0, rect(50, 10, 110, 20.2), { slope: 'plane1' }),
+      pocket(18, rect(50, 3, 10, 20)),
+      pocket(19, rect(50, 17, 30, 12)),
+      EMPTY,
+    )
+    const list = await offered(s)
+    const options = edgeCandidates(part(s).dto, breakOf(s), 'mm', (edgeOf, face) =>
+      offeredEdge(list, edgeOf, face),
+    )
+    const steep = options.find((o) => o.value === 'pocket2')
+    expect(steep).toMatchObject({ disabled: true, label: expect.stringContaining('V-bit') })
+  })
+})
+
 describe('what can be picked is bevelled', { tags: ['heavy'] }, () => {
   /** A part with the cases of DF1122: a step, a slope, a crossing pocket, exits, an outline. */
   const CASES: [string, [string, Args][]][] = [

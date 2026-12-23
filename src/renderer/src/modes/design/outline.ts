@@ -545,6 +545,18 @@ export function bottomEdgeLoops(
   table: SurfaceTable,
   ctx?: ShapeContext,
 ): OutlineLoop[] {
+  if (op.kind === 'drilling') {
+    // its circle, on the opposite face
+    const face = operationFace(op, stock, table)
+    const n = DIRECTION[face.direction].n
+    const down = -face.local.thickness - face.w
+    return edgeLoops(op, stock, table, ctx).map((l) =>
+      Object.assign(
+        l.map((p): Vec3 => [p[0] + n[0] * down, p[1] + n[1] * down, p[2] + n[2] * down]),
+        l.open === true ? { open: true as const } : {},
+      ),
+    )
+  }
   if (op.kind !== 'pocket' && op.kind !== 'profile') return []
   const face = operationFace(op, stock, table)
   return place(face, shapeLoops(op.shape, -face.local.thickness, ctx))

@@ -119,7 +119,18 @@ export function bottomEdgeFaceDto(
     op?.kind === 'pocket'
       ? op.through === true
       : op?.kind === 'profile' && op.depth === undefined && isLoopEdge(op)
-  if (op === undefined || !through) return undefined
+  return through ? farEdgeFaceDto(op, ops) : undefined
+}
+
+/**
+ * DF1271: the face the far edge of `op` is cut from, blind or through (the core's `farEdgeFace`);
+ * undefined for a groove and an operation without edges. Only the solid knows whether it is there.
+ */
+export function farEdgeFaceDto(
+  op: OperationDTO | undefined,
+  ops: readonly OperationDTO[],
+): string | undefined {
+  if (op === undefined || !(isLoopEdge(op) || edgeDiameterDto(op) !== undefined)) return undefined
   // RE3: a cut that starts on an earlier floor: under the stock face that floor was cut from
   let face = op.on ?? 'stock.top'
   for (let i = 0; i < ops.length && face.endsWith('.floor'); i++) {

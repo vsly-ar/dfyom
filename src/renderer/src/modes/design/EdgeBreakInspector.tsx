@@ -7,7 +7,7 @@
 // Errors and findings at their field, the rest under Findings (inspector-layout.md). EB7: Form
 // (Chamfer | Fillet) above the sizes; a fillet shows Radius and the round section instead.
 // Doc: docs/conventions/ui.md#edge-break-inspector-eb2
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { FeatureDTO } from '../../../../core/design/feature.dto'
 import type { OperationDTO } from '../../../../core/design/part.dto'
 import { fieldContext } from '../../../../core/design/operation'
@@ -75,7 +75,8 @@ import {
 import { moveAfterIndex, ownedBlock, warningFeatureField } from './feature-view'
 import { NameField } from './NameField'
 import { placeErrors, refusalText, type FieldError } from './OperationFields'
-import { stockOutlineLeft } from './edge-pick'
+import { offeredEdge, pickCandidates } from './edge-pick'
+import { useInspectorEdges } from './useDesignStep'
 import { defaultUnit, dfmNames, onChoices, quantityOf, type DesignPart } from './model'
 import { STOCK_TOP } from '../../../../core/design/surfaces'
 import {
@@ -161,9 +162,15 @@ export function EdgeBreakInspector({
     const mm = targetLength(evaluation?.brokenLengths, feature, n)
     return mm === undefined ? undefined : e.edgeLength(mm, units)
   }
-  const candidates = edgeCandidates(part.dto, feature, units, (face) =>
-    stockOutlineLeft(part, face, port),
-  )
+  // DF1272: Add edge offers what Pick edges does; undefined until the part's edges are read
+  const edges = useInspectorEdges(part, evaluation, feature.id)?.edges
+  const candidates = useMemo(() => {
+    if (edges === undefined) return undefined
+    const list = pickCandidates(part, feature, port, edges)
+    return edgeCandidates(part.dto, feature, units, (edgeOf, face) =>
+      offeredEdge(list, edgeOf, face),
+    )
+  }, [part, feature, port, units, edges])
   const edgeOps = targets.flatMap((x) => part.dto.operations.filter((o) => o.id === x.edgeOf))
   const general = edgeOps.some(isLoopEdge)
   // EB7: a round-over of one radius instead of the bevel
@@ -324,11 +331,12 @@ export function EdgeBreakInspector({
   const addTarget = (edgeOf: string) => {
     // QoL Q6: every listed top edge as one change (one undo step)
     if (edgeOf === ALL_TOP_EDGES)
-      return setTargets(allTopEdgeTargets(part.dto, feature, candidates), 'targets')
+      return setTargets(allTopEdgeTargets(part.dto, feature, candidates ?? []), 'targets')
     // EB3b: a stock face's whole outline
     if (isStockEdge(edgeOf)) return setTargets([...targetArgs(targets), { edgeOf }], 'targets')
     const edge = part.dto.operations.find((o) => o.id === edgeOf)
-    if (edge !== undefined) setTargets([...targetArgs(targets), targetOn(edge)], 'targets')
+    const option = candidates?.find((o) => o.value === edgeOf)
+    if (edge !== undefined) setTargets([...targetArgs(targets), targetOn(edge, option)], 'targets')
   }
 
   // EB3 Pick edges: the 3D view toggles edges until Escape or this button again (Alt+P)
@@ -541,9 +549,9 @@ export function EdgeBreakInspector({
           <Field label={e.addEdge} messages={messagesAt('targets')} info={t.tips.addEdge}>
             <Select
               key={targets.map((x) => x.n).join(',')}
-              options={candidates}
-              placeholder={candidates.length === 0 ? e.addEdgeNone : e.addEdge}
-              disabled={candidates.length === 0}
+              options={candidates ?? []}
+              placeholder={candidates?.length === 0 ? e.addEdgeNone : e.addEdge}
+              disabled={candidates === undefined || candidates.length === 0}
               onValueChange={addTarget}
             />
           </Field>

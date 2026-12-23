@@ -141,10 +141,12 @@ The coordinate tool ([DF1188](../conventions/ui.md#points-of-an-edge-df1188)) ne
 What the 3D view's edge pickers draw (RE5, [ui.md](../conventions/ui.md#pick-edges-eb3)). With `readEdges` in its input, `evaluateStep` also returns the solid's edges, waste included, because only the whole part's input tells what a later outline cuts off. `stepEdges` (`step-edges.ts`) then gives, in the host:
 
 - **`runs`:** the [runs](#edges-of-the-part) outside waste, each with the slope of the face beside it. `vBitReaches` and `widestVBit` say which V-bit bevels it, with the rule the bevels use.
-- **`ridges`** (`solidRidges`): edges between two flat faces both turned to the tool. No V-bit's side fits there.
+- **`ridges`** (`solidRidges`): edges between two flat faces both turned to the tool, and between a face and a drill's point that breaks through it (DF1275). No V-bit's side fits there.
 - **`broken`:** what the part's chamfers on operations of the step break; those edges are gone from a solid that has the chamfers.
 
-Tests: `step-edges.test.ts`, and `edge-runs.test.ts` in the renderer, which picks every edge offered on two parts and evaluates each chamfer.
+**A face's whole edges** (DF1272, `design/face-edges.ts`): `faceEdges` gives the edges on a face that a new chamfer or fillet can break, as targets, and the ones left out with the reason (`gone`, `steep`, `broken`). An operation says which edges it may have, the runs say whether they are there. A Clones source stands for its copies. The UI's **Chamfer all edges** uses it, and so does the read-only command `design.edge.list` for agents and scripts. `design.edgeBreak.add` itself still checks names only; an edge that is not there is a finding.
+
+Tests: `step-edges.test.ts`, `face-edges.test.ts`, and `edge-runs.test.ts` in the renderer, which picks every edge offered on two parts and evaluates each chamfer.
 
 #### Edges before an edge break
 

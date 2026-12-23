@@ -133,6 +133,9 @@ describe('evaluation push', () => {
         surfaces: evaluation.surfaces,
       },
     })
+    // the inspector's request never aborts the 3D view's
+    await partStepReply(host, 'p1', { ...request, edges: true, asker: 'inspector' }, 'window:1')
+    expect(asked.at(-1)).toMatchObject(['p1', subject, ['a'], { viewer: 'window:1:inspector' }])
     expect(await partStepReply(host, 'other', request, 'w')).toBeNull()
     expect(
       await partStepReply(host, 'p1', { ...request, subject: { kind: 'machine', id: 'm1' } }, 'w'),

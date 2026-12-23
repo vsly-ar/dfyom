@@ -68,6 +68,12 @@ export interface EvaluationService {
   evaluatePlan?(planId: string, signal: AbortSignal): AsyncAppResult<PartEvaluationState>
   /** As `state`, for a plan's part (the scheduler's; SM-11's leftover); absent: not known. */
   planState?(doc: ProjectDoc, planId: string): PartEvaluationState
+  /** The scheduler's `partAtStep` (`design.edge.list` reads the part's edges); absent: not known. */
+  partAtStep?(
+    subject: EvaluationSubject,
+    operationIds: readonly string[],
+    opts?: StepOptions,
+  ): AsyncAppResult<StepResult>
 }
 
 /** The dispatcher, as the scheduler sees it. */

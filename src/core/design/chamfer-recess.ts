@@ -5,7 +5,7 @@
  * Doc: docs/modes/hole-slots-and-round-corners.md#keeping-the-cone-off-the-recess-wall-df429
  */
 import type { ChamferRecess } from '../geometry/chamfer-recess'
-import { circularEdgeDiameter, type Operation } from './operation'
+import { circularEdgeDiameter, isBottomChamfer, type Operation } from './operation'
 
 /** The room and bore of `op`'s edge among `ops` (all its part's operations). */
 export function chamferHole(
@@ -24,8 +24,10 @@ export function chamferHole(
         : undefined
   // single sides or loops, and lifted corners, keep the ring where they expect it
   const whole = op.loops.isNone() && op.sides.isNone() && !op.cornerLift
-  const bore =
-    edge.kind === 'drilling'
+  // from the far side the hole is open above (DF1271)
+  const bore = isBottomChamfer(op, edge, ops)
+    ? undefined
+    : edge.kind === 'drilling'
       ? edge.bottom === 'through'
         ? undefined
         : edge.depth.mapOr<number | undefined>(undefined, (d) => d.canonical)

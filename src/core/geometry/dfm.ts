@@ -30,6 +30,7 @@ import {
   DIRECTIONS,
   faceFrame,
   localStock,
+  oppositeDirection,
   type Direction,
 } from './face'
 import {
@@ -1004,8 +1005,15 @@ function chamfer(
   const through =
     (edge?.kind === 'drilling' && edge.bottom.kind === 'through') ||
     (edge?.kind === 'profile' && outlinesPart(edge))
-  const edgeDepth =
-    edge?.kind === 'pocket'
+  // DF1271: an edge cut from the far side: its wall goes up to the edge operation's own face
+  const far =
+    edge !== undefined &&
+    oppositeDirection(edge.direction ?? '+z') === (op.direction ?? '+z') &&
+    edge.plane === undefined &&
+    'onZ' in edge
+  const edgeDepth = far
+    ? op.onZ + stock.thickness + edge.onZ
+    : edge?.kind === 'pocket'
       ? edge.depth
       : edge?.kind === 'drilling'
         ? edge.bottom.kind === 'through'

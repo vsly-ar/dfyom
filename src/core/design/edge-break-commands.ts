@@ -59,7 +59,7 @@ import {
   type Operation,
 } from './operation'
 import { EdgeRunAtSchema, SurfaceIdSchema } from './part.dto'
-import { chamferFaces } from './validate'
+import { chamferFaces, edgeBreakFaces } from './validate'
 
 // The descriptions are the chamfer's (design.chamfer.update lists them once, here: llm-api.md)
 const params = {
@@ -196,9 +196,11 @@ function withFaces(
   stock: Stock | undefined,
 ): readonly EdgeBreakTarget[] {
   return targets.map((t) => {
-    if (t.on.isSome()) return t.on.unwrap() === on ? { ...t, on: None } : t
-    if (isStockEdgeId(t.edgeOf)) return t.edgeOf === on ? t : { ...t, on: Some(t.edgeOf) }
     const edge = ops.find((o) => o.id === t.edgeOf)
+    // DF1271: a far edge that is no sure exit keeps its face named, or it would be the near one
+    const far = edge !== undefined && !chamferFaces(edge, ops).includes(on)
+    if (t.on.isSome()) return t.on.unwrap() === on && !far ? { ...t, on: None } : t
+    if (isStockEdgeId(t.edgeOf)) return t.edgeOf === on ? t : { ...t, on: Some(t.edgeOf) }
     if (edge === undefined || chamferFaces(edge, ops).includes(on)) return t
     const face = stock === undefined ? edge.on : edgeFace(t, ops, stock)
     return face === undefined || face === on ? t : { ...t, on: Some(face) }
@@ -400,12 +402,12 @@ function targetIssues(
         'filletEdge',
         `${edge.name}'s edge cannot be rounded yet: a fillet rounds a pocket's, a profile's or a stock face's edge`,
       )
-    if (!chamferFaces(edge, rest).includes(face)) {
+    if (!edgeBreakFaces(edge, rest).includes(face)) {
       issues.push({
         path: t.on.isSome() ? at('on') : ['on'],
         rule: 'edgeBreakFace',
         message: `${edge.name}'s edge is not on ${face}`,
-        params: { edgeOf: t.edgeOf, target: i, faces: chamferFaces(edge, rest) },
+        params: { edgeOf: t.edgeOf, target: i, faces: edgeBreakFaces(edge, rest) },
       })
       return
     }

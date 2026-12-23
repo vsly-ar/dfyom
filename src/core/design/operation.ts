@@ -636,6 +636,22 @@ export function bottomEdgeFace(
   return d === undefined ? undefined : STOCK_FACE[oppositeDirection(d)]
 }
 
+/**
+ * DF1271: the stock face an edge break cuts the far edge of a pocket, a profile or a drilling from:
+ * the one opposite its own, also of a blind cut, which has that edge where a cut from the other
+ * side meets it. Whether it is there only the solid knows (face-edges.ts).
+ * Doc: docs/modes/edge-chamfers.md#the-far-edge-of-a-blind-cut-df1271
+ */
+export function farEdgeFace(
+  edge: Operation | undefined,
+  ops: readonly Operation[],
+): string | undefined {
+  const kind = chamferEdgeKind(edge)
+  if (edge === undefined || kind === undefined || kind === 'wall') return undefined
+  const d = stockFaceDirection(stockFaceUnder(edge.on, ops))
+  return d === undefined ? undefined : STOCK_FACE[oppositeDirection(d)]
+}
+
 /** RE3: the stock face a floor was cut from, through any floors between; other surfaces as given. */
 export function stockFaceUnder(on: string, ops: readonly Operation[]): string {
   let face = on
@@ -648,12 +664,12 @@ export function stockFaceUnder(on: string, ops: readonly Operation[]): string {
   return face
 }
 
-/** A chamfer of the bottom edge of its through profile, from the opposite face (E4b). */
+/** A chamfer of the far edge of its operation, from the opposite face (E4b, DF1271). */
 export const isBottomChamfer = (
   op: Chamfer,
   edge: Operation | undefined,
   ops: readonly Operation[],
-): boolean => edge !== undefined && op.on !== edge.on && op.on === bottomEdgeFace(edge, ops)
+): boolean => edge !== undefined && op.on !== edge.on && op.on === farEdgeFace(edge, ops)
 
 /**
  * EB3b: the stock faces whose outline a chamfer can break (`edgeOf`): the top and the bottom of a

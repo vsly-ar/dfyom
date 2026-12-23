@@ -9,10 +9,10 @@ import { designTip } from '../../messages/design-help'
 import { Button, Icon, Info, LabelInfo, PanelHeader } from '../../ui'
 import { chamferMessages } from '../../messages/chamfer'
 import { infoMessages } from '../../messages/info'
-import { useRegion2d } from '../../shell/ShellContext'
 import { faceTargets } from './edge-pick'
 import own from './EdgeBreakInspector.module.css'
-import { useCommand, useDesignSelection } from './useDesign'
+import { useCommand, useDesignEvaluation, useDesignSelection } from './useDesign'
+import { useInspectorEdges } from './useDesignStep'
 import { addItemLabel, addItemsFor, planeRefusal, runAddItem } from './add-items'
 import styles from './Design.module.css'
 import { faceAxesText, isPlaneFace, type SelectedFace } from './face-selection'
@@ -32,15 +32,18 @@ export function FaceInspector({
 }): React.JSX.Element {
   const adder = useAddOperation(part)
   const call = useCommand()
-  const port = useRegion2d()
+  const read = useInspectorEdges(part, useDesignEvaluation(part))
   const [, select] = useDesignSelection()
   // SM-10e: a selected plane has its own inspector
   const plane = isPlaneFace(face) ? part.dto.planes?.find((p) => p.id === face.id) : undefined
   if (plane !== undefined) return <PlaneInspector part={part} plane={plane} adder={adder} />
   const axes = faceAxesText(face.direction)
-  const all = faceTargets(part, face.id, port)
+  // DF1272: the edges the part has at the end of the design; the buttons wait until they are read
+  const edges = read?.edges
+  const waiting = read === undefined || read.outdated
+  const all = faceTargets(part, face.id, edges)
   // EB7: Fillet all edges: the edges a fillet rounds (no drilling mouths)
-  const rounds = faceTargets(part, face.id, port, 'fillet')
+  const rounds = faceTargets(part, face.id, edges, 'fillet')
   const breakAll = async (form: 'chamfer' | 'fillet') => {
     const r = await call('design.edgeBreak.add', {
       partId: part.dto.id,
@@ -80,6 +83,7 @@ export function FaceInspector({
               size="sm"
               icon={<Icon name="chamfer" />}
               className={own['pick']}
+              disabled={waiting}
               onClick={() => void breakAll('chamfer')}
             >
               {e.chamferAll}
@@ -95,6 +99,7 @@ export function FaceInspector({
               size="sm"
               icon={<Icon name="edge-fillet" />}
               className={own['pick']}
+              disabled={waiting}
               onClick={() => void breakAll('fillet')}
             >
               {e.filletAll}

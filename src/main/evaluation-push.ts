@@ -81,6 +81,7 @@ const StepRequest: z.ZodType<PartStepRequest> = z.object({
   operationIds: z.array(z.string()),
   warmUp: z.array(z.array(z.string())),
   edges: z.boolean().exactOptional(),
+  asker: z.literal('inspector').exactOptional(),
 })
 
 /**
@@ -95,9 +96,9 @@ export async function partStepReply(
 ): Promise<PartStepReply | null> {
   const parsed = StepRequest.safeParse(request)
   if (!parsed.success) return null
-  const { subject, operationIds, warmUp, edges = false } = parsed.data
+  const { subject, operationIds, warmUp, edges = false, asker } = parsed.data
   const r = await host.partAtStep(key, subject, operationIds, {
-    viewer,
+    viewer: asker === undefined ? viewer : `${viewer}:${asker}`,
     warmUp,
     edges,
   })
