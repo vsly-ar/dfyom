@@ -10,6 +10,7 @@ import type { Region2dPort } from '../geometry/2d/port'
 import { STOCK_FACE } from '../geometry/face'
 import { spotFits } from '../geometry/flat-patch'
 import type { Vec2 } from '../geometry/model'
+import type { RawOff } from '../library/stock'
 import type { ProgramZRef } from '../post/program'
 import { cutTest } from './cut'
 import type { LoadedPlan } from './plan'
@@ -20,6 +21,7 @@ import {
   setupZReferences,
   surfaceSpot,
   toolClearance,
+  unevenFace,
   type SetupFaces,
 } from './z-reference'
 
@@ -31,6 +33,8 @@ export interface TouchOffPlace {
   readonly uncut?: true
   /** The faced surface beside it and how much lower it is (mm): Z0 there cuts that much too deep. */
   readonly faced?: { readonly label: string; readonly lower?: number }
+  /** DF1132: an uneven stock's raw top: how much it may be off (mm). */
+  readonly raw?: RawOff
 }
 
 /** The place at a tool run's start, and `again` where a start inside the run needs another. */
@@ -65,6 +69,7 @@ export function touchOffPlaces(
   if (port === undefined || setup.plane !== undefined) return undefined
   const faces = setupFaces(plan, setup.id, port)
   if (faces === undefined) return undefined
+  const raw = unevenFace(plan, setup)
   const isCut = cutTest(plan.dto.design.part)
   // marked already cut: off the stock whatever its place in the order
   const lastCut = faces.operations.findLastIndex((o) => isCut(o))
@@ -100,6 +105,7 @@ export function touchOffPlaces(
         ...(at === undefined ? {} : { at: [at[0], at[1]] as const }),
         ...(at !== undefined && uncutAt(on, at) ? { uncut: true as const } : {}),
         ...(faced === undefined ? {} : { faced }),
+        ...(raw === undefined ? {} : { raw }),
       }
     }
     const after = Math.max(end, lastCut) + 1
@@ -183,6 +189,7 @@ export function placeNow(place: RunPlace): TouchOffPlace {
     ...(place.at === undefined ? {} : { at: place.at }),
     ...(place.uncut === undefined ? {} : { uncut: place.uncut }),
     ...(place.faced === undefined ? {} : { faced: place.faced }),
+    ...(place.raw === undefined ? {} : { raw: place.raw }),
   }
 }
 

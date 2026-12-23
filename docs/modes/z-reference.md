@@ -51,6 +51,7 @@ The flat patch reuses the 2D coverage model of the material bands ([plan-v0.2.md
 
 Absent a choice, each tool run's Z reference is, in order:
 
+0. On an [uneven stock](#an-uneven-stock-df1132) only: **the floor of a facing** already cut.
 1. **The up face (`stock.top` of the setup)** while it has a flat patch for a spot: it is Z0 already, so nothing changes for the operator and every plan without a facing exports as today (byte-identical gCode, [§ Exported gCode](#exported-gcode)).
 2. Else **the floor of the most recent facing** of the setup's direction before this tool run (the faced top), when it has a flat patch. A region facing's floor ([DF145](design.md#facing-region-hardening-df145)) does not count here; it can still win rule 3 or be chosen.
 3. Else **the largest flat patch** among the eligible floors, as a **warning** (`zRef.chosen`: "Tool 3 touches off on Pocket 1 floor; check it"), so the operator's attention goes to a choice DFYOM made on an unusual surface.
@@ -252,6 +253,32 @@ Status: implemented (hardening DF1131, user TG #1159, 2026-12-22, at the machine
 - **UI:** "Z from" is a menu on such a row of the setup's tool list, the spot is dragged in the viewport, and "Z from" with the spot's X and Y stands beside the pass's tool in the operation's inspector (`PassZRef.tsx`).
 
 Code: `ownPassTarget` (`src/core/plan/passes/roughing.ts`), `updatePassZRef` and `editedZRef` (`src/core/plan/commands.ts`), `zRefHolders` (`plan.dto.ts`). Tests: `z-reference-own-pass.test.ts` (each run's own choice; locked once cut; the program's Z from a floor and from the stock top against the toolpath's depth; regrouped, joined, removed, rebuilt), `ToolChanges.test.tsx`, `ZRef.test.tsx`.
+
+## An uneven stock (DF1132)
+
+Status: implemented (hardening DF1132, user TG #1159, 2026-12-22) · Field: [library.md § Flatness](../architecture/library.md#flatness-df1132)
+
+The user: "let's add a checkbox or dropdown to the stock to indicate that it's flat to X (with some options) and prefer NOT to use the stock for zeroing Z when it's noticeably uneven, like mine." Their part was faced inside a larger stock, so uncut top was left and rule 1 kept it. Each tool then took Z0 at another height of a warped plate; they probed the faced surface instead and typed the difference in.
+
+**Which stock:** `flatness` `0.2`, `0.5` or `uneven` counts as **uneven**. `0.05`, `0.1` and a stock whose flatness is not known keep the [default rule](#default-rule) as it is: same surfaces, same gCode.
+
+**The rule on an uneven stock,** for a tool run of a setup on the stock's top or bottom face, before rule 1:
+
+- **The latest facing's floor** of that face, cut before the run (whole-face facings first, then region facings; never a sloped one), with a spot. In a program the facing's floor and the raw spot of the first tool are then tied by one cut, so later tools share one surface.
+- **The plate must lie on it:** a floor with room for the tool but not the plate (`small`) does not replace a raw top that has room for the plate.
+- **No facing before the run** (the setup's first tool, the other side of a flipped stock, a tile's first tool): rules 1–4 as always. Faces count by their own direction, so the faced side is a reference in its setup and the raw one is not improved by it.
+- **Other floors** (pockets, steps) stay a choice: they are often narrow or deep, and rule 3 warns about them for that reason.
+- **Not for** side setups (the field says nothing about the edges) or tilted ones (their Z0 is on the plane).
+
+**A choice made by hand stays:** a chosen surface, the raw top included, and a confirmed one. A spot moved without a surface belongs to the surface it lies on: a spot on the raw top keeps the raw top.
+
+**What the raw top may be off** is said where Z zero is taken on it and the stock is uneven: "uneven up to 0.5 mm", "uneven over 0.5 mm" for `uneven`. It stands in Run's pre-flight (a **Touch off Z** row, only on an uneven stock, for the setup's first tool), the setup-change prompt's row, the tool-change card and the text beside its Probe Z, and as a note at Plan's touch-off spot in the operation inspector. What it means for the first cut is behind the (i). `TouchOffPlace.raw` carries it (`off` in mm, `over`).
+
+**The checks follow the surface:** the reach of the touch-off spot, the pause's place and the Z shift read the run's reference, whichever rule found it. The faced floor is lower than the raw top, so a long tool needs no more room above it; the Z headroom estimate still counts from the stock top.
+
+**Not used for** (rows in [hardening.md](../plans/hardening.md)): a facing shallower than the unevenness and its first pass (DF1235), travel and retract heights over raw stock (DF1236), a drill's depth or a laser's focus on raw stock (DF1237). The exported pause text does not name the unevenness.
+
+Code: `rawOff` (`src/core/library/stock.ts`), `unevenFace` and the `faced` default in `src/core/plan/z-reference.ts`, `raw` in `src/core/plan/touch-off.ts`, `TouchOffFact.tsx`, `topPlaceText` in `messages/run.ts`. Tests: `z-reference-flatness.test.ts`, `ZRef.test.tsx`, `RunMode.run.test.tsx`, `StockMemory.test.tsx`.
 
 ## Relations
 

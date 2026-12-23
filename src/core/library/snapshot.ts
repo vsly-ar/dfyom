@@ -163,7 +163,19 @@ export function refreshSnapshot(
       where: 'refreshSnapshot',
       data: { snapshotId: snapshot.id, libraryItemId: snapshot.libraryItemId, itemId: item.id },
     })
-  return copyOf(item).andThen((values) => Snapshot.create({ ...snapshot, takenAt, values }))
+  return copyOf(item).andThen((values) =>
+    Snapshot.create({ ...snapshot, takenAt, values: withOwnFlatness(snapshot.values, values) }),
+  )
+}
+
+/**
+ * DF1132: a piece's own flatness stays against its library stock's: it was measured on the piece
+ * (docs/architecture/library.md#flatness-df1132).
+ */
+function withOwnFlatness(own: ItemValues, item: ItemValues): ItemValues {
+  return own.kind === 'stock' && item.kind === 'stock' && own.flatness.isSome()
+    ? item.with({ flatness: own.flatness }).unwrapOr(item)
+    : item
 }
 
 /** What the library currently holds for an id (an unreadable file is listed with its error). */
@@ -186,9 +198,8 @@ export function snapshotStatus(snapshot: Snapshot, lookup: ItemLookup): Snapshot
   const r = lookup(snapshot.kind, snapshot.libraryItemId)
   if (r.state === 'missing') return 'libraryRemoved'
   if (r.state === 'unreadable') return 'libraryUnreadable'
-  return deepEqual(snapshot.values.toDTO(), copiedValues(r.item.values).toDTO())
-    ? 'current'
-    : 'libraryChanged'
+  const item = withOwnFlatness(snapshot.values, copiedValues(r.item.values))
+  return deepEqual(snapshot.values.toDTO(), item.toDTO()) ? 'current' : 'libraryChanged'
 }
 
 /** The "used item changed" notice as data: one entry per snapshot whose item is not current. */

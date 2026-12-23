@@ -313,7 +313,7 @@ export function stockChangedFindings(
   const size = d.plan.some((v, i) => Math.abs(v - d.design[i]!) > 1e-3)
   const change = size
     ? `the plan cuts a ${sizeText(d.plan)} stock, the part's stock is now ${sizeText(d.design)}`
-    : `the part's stock has other values (material or name) than the plan's, at the same size (${sizeText(d.plan)})`
+    : `the part's stock has other values (material, flatness or name) than the plan's, at the same size (${sizeText(d.plan)})`
   return [
     {
       code: 'plan.stockChanged',

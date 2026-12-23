@@ -198,6 +198,23 @@ describe('Z reference in the operation inspector (DF69)', () => {
     expect(within(t.inspector()).queryByText('Used at export')).toBeNull()
   })
 
+  // docs/modes/z-reference.md#an-uneven-stock-df1132
+  it('an uneven stock: the raw top says how far it may be off; the faced floor does not', async () => {
+    const t = await renderPlan(async (s) => {
+      await s.run('design.part.update', { partId: s.partId, stock: { flatness: '0.5' } })
+      await s.run('project.apply', {})
+    })
+    t.select(t.top().operations[0]!.id)
+    await within(t.inspector()).findByRole('region', { name: 'Tool setup' })
+    await openInspectorGroup(t.user, t.inspector(), 'Tool setup')
+    expect(await within(t.inspector()).findByText('Uneven up to 0.5 mm')).toBeInTheDocument()
+    t.select(t.top().operations[1]!.id)
+    await within(t.inspector()).findByRole('button', {
+      name: /^Z from for Drill 6: Facing 1 floor/,
+    })
+    expect(within(t.inspector()).queryByText('Uneven up to 0.5 mm')).toBeNull()
+  })
+
   it('shows nothing for an operation inside a run', async () => {
     const t = await renderPlan()
     const drill3 = t.top().operations.find((o) => o.designOperationIds.includes('drill3'))!

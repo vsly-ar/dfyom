@@ -7,6 +7,7 @@
 // from its source, so a piece shows the read-out).
 // Doc: docs/conventions/ui.md#design-sidebar-and-setup-dialogs-v04-d45, #reference-panel-hardening-df2df8
 import { useEffect, useLayoutEffect, useRef } from 'react'
+import { FLATNESS_UNKNOWN } from '../../../../core/library/stock.dto'
 import type { ProjectDoc } from '../../../../core/project/document'
 import { LibraryLink } from '../../library/LibraryLink'
 import { designMessages } from '../../messages/design'
@@ -292,6 +293,7 @@ function stockEdit(part: DesignPart): StockEdit {
     width: st.width,
     thickness: st.thickness,
     material: { name: st.material.name, class: st.material.class },
+    flatness: st.flatness.mapOr<StockEdit['flatness']>(FLATNESS_UNKNOWN, (f) => f),
     ...(libraryItemId === undefined ? {} : { libraryItemId }),
     // PF2: the part frame, kept in place while operations are marked cut (`frameCut`)
     ...(frame === undefined ? {} : { frame: { size: frame.size, at: frame.at } }),

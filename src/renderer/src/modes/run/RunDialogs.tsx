@@ -43,6 +43,7 @@ import {
   activeJob,
   formatLength,
   runGates,
+  spotText,
   surfaceName,
   topPlace,
   withMinus,
@@ -67,6 +68,7 @@ import {
 } from './run-store'
 import { WorkZeroButtons } from './RunNavigator'
 import { AlarmPanel, inAlarm } from './AlarmPanel'
+import { TouchOffFact } from './TouchOffFact'
 import { ProbeZButton, usePlateThickness, useProbeTouch } from './ProbeZButton'
 import { useRetractAsk } from './ProbeInput'
 import { ToolSetterBlock, useToolSetter } from './ToolSetter'
@@ -122,6 +124,7 @@ import {
   setupErrors,
   setupFindings,
   StockChangedCheck,
+  usePlanCheck,
   usePlanFindings,
   useShowInPlan,
 } from './PlanChecks'
@@ -255,7 +258,8 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
   const plan = useRunPlan(stored)
   const info = plan ? planRunInfo(plan, setupId) : undefined
   // DF292: the setup's open Plan findings, read while the dialog is open
-  const allFindings = usePlanFindings(plan?.id, open)
+  const planCheck = usePlanCheck(plan?.id, open)
+  const allFindings = planCheck?.warnings
   const findings =
     allFindings === undefined || plan === undefined || info === undefined
       ? undefined
@@ -325,6 +329,11 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
     // DF248: the stopped operation is gone: nothing maps until the user chooses a start
     (mapping?.kind === 'none' ? m.resumeNotMapped : null)
   const units = doc.unitSystem
+  // DF1132: the first tool touches off on an uneven raw top: said before the start
+  const firstPlace =
+    resume || info === undefined || info.legZero === true || info.cut.size > 0
+      ? undefined
+      : planCheck?.zRefs.find((r) => r.setupId === info.setup.id)?.place
   const firstTool = useFirstTool(doc, plan, info?.setup.id)
   // DF172 OT1: the trace's default height and the radius it names
   const traceSetup = info?.setup.id
@@ -705,6 +714,12 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
           {status.workZero.map((v) => formatLength(v, units)).join(' · ')}{' '}
           {runMessages.dro.units[units]}
         </dd>
+        {firstPlace?.raw === undefined ? null : (
+          <TouchOffFact
+            top={topPlace(firstPlace, units)}
+            spot={firstPlace.at === undefined ? undefined : spotText(firstPlace.at, units)}
+          />
+        )}
         <dt>{m.tools}</dt>
         <dd>
           {info?.legZero === true ? (

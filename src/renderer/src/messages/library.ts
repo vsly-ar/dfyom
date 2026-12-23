@@ -4,6 +4,8 @@
 // docs/glossary.md. Doc: docs/conventions/ui-library-window.md, docs/conventions/ui.md#plan-mode-task-37,
 // #internationalization
 import type { LibraryTabKind, MaterialClass } from '../../../core/library/item'
+import { FLATNESS_UNKNOWN, type StockFlatness } from '../../../core/library/stock.dto'
+import type { UnitSystem } from '../../../core/project/document'
 import type { SkipRule } from '../../../core/library/grbl-import'
 import type { HolderLength } from '../../../core/library/holder'
 import type { HolderPresetId } from '../../../core/library/holder.dto'
@@ -622,7 +624,17 @@ const stockTips = {
     typical: 'Plywood and MDF: Sheet good · Acrylic: Plastic',
     more: { article: 'material-class' },
   },
+  flatness: {
+    what: 'How flat the raw top and bottom are, measured on the piece.',
+    why: 'From 0.2 mm (0.008″) on, tools after a facing touch off Z on its floor, not the raw top.',
+    unset: 'Not known: Plan and Run say nothing of it',
+    more: { article: 'stock', anchor: 'flatness' },
+  },
 } satisfies Record<string, HelpTip>
+
+/** DF1132: a flatness in the project's units: "0.2 mm", `0.008"` (three decimals of an inch). */
+export const flatnessLength = (mm: number, units: UnitSystem): string =>
+  units === 'inch' ? `${Number((mm / 25.4).toFixed(3))}"` : `${mm} mm`
 
 /** DF229 HL3: the workholding form's help tips, by field (`blockLength` for a block's length). */
 const workholdingTips = {
@@ -1462,6 +1474,14 @@ export const libraryMessages = {
     thickness: 'Thickness (Z)',
     materialName: 'Material name',
     materialClass: 'Material class',
+    flatness: 'Flatness',
+    /** DF1132: the choices, "Not known" first (docs/architecture/library.md#flatness-df1132). */
+    flatnessOption: (f: StockFlatness | typeof FLATNESS_UNKNOWN, units: UnitSystem): string =>
+      f === FLATNESS_UNKNOWN
+        ? 'Not known'
+        : f === 'uneven'
+          ? `Uneven, over ${flatnessLength(0.5, units)}`
+          : `Within ${flatnessLength(Number(f), units)}`,
     /** DF229 HL3: the stock form's help tips, by field (`stockTips`). */
     tips: stockTips,
   },

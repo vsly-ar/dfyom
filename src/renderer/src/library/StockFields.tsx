@@ -3,9 +3,11 @@
 // setup in design mode keeps its own short form.
 // Docs: docs/conventions/ui-library-window.md#layout, docs/conventions/inspector-layout.md
 import { MATERIAL_CLASSES } from '../../../core/library/item'
+import { FLATNESS_UNKNOWN } from '../../../core/library/stock.dto'
 import { libraryMessages } from '../messages/library'
 import { Field, FieldInput, InspectorGroup, Select } from '../ui'
 import type { StockDraft } from './form'
+import { FlatnessField } from './FlatnessField'
 import { FixedField, NameField, NotesGroup, QuantityField, type FormProps } from './fields'
 
 const m = libraryMessages.stock
@@ -17,6 +19,7 @@ export const STOCK_FIELDS: readonly string[] = [
   'length',
   'width',
   'thickness',
+  'flatness',
   'material.name',
   'material.class',
   'material',
@@ -65,6 +68,15 @@ export function StockFields({
         {size('length', 'stock-length')}
         {size('width', 'stock-width')}
         {size('thickness', 'stock-thickness')}
+        <FlatnessField
+          value={values.flatness ?? FLATNESS_UNKNOWN}
+          units={units}
+          messages={messages('flatness')}
+          onChange={(f) => {
+            const { flatness: _, ...rest } = values
+            onChange(f === FLATNESS_UNKNOWN ? rest : { ...rest, flatness: f })
+          }}
+        />
       </InspectorGroup>
       <InspectorGroup title={g.material}>
         <Field

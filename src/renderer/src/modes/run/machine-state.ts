@@ -9,6 +9,7 @@ import type { RunStatus } from '../../../../core/run/service'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import type { TouchOffPlace } from '../../../../core/plan/touch-off'
 import { lengthSource } from '../../messages/dfm'
+import { flatnessLength } from '../../messages/library'
 import { runMessages as m, type TopPlace } from '../../messages/run'
 import type { MachineState } from '../../ui'
 
@@ -625,7 +626,7 @@ export const spotText = (at: readonly [number, number], units: UnitSystem): stri
 
 /** DF978: a plan's place on the stock top in words (`TopPlace`). */
 export function topPlace(place: TouchOffPlace, units: UnitSystem): TopPlace {
-  const { faced } = place
+  const { faced, raw } = place
   return {
     uncut: place.uncut === true,
     ...(faced === undefined
@@ -636,6 +637,9 @@ export function topPlace(place: TouchOffPlace, units: UnitSystem): TopPlace {
             ...(faced.lower === undefined ? {} : { lower: lengthSource(faced.lower, units) }),
           },
         }),
+    ...(raw === undefined
+      ? {}
+      : { raw: { off: flatnessLength(raw.off, units), over: raw.over === true } }),
   }
 }
 

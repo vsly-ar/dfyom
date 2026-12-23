@@ -198,6 +198,8 @@ const zeroPlace = (surface: string | undefined, spot: string | undefined): strin
 export interface TopPlace {
   readonly uncut: boolean
   readonly faced?: { readonly label: string; readonly lower?: string }
+  /** DF1132: an uneven stock's raw top: how far it may be off ("0.5 mm"), or more (`over`). */
+  readonly raw?: { readonly off: string; readonly over: boolean }
 }
 
 /** DF978: "the stock top", "the uncut stock top" beside a faced surface. */
@@ -209,11 +211,33 @@ const notFaced = ({ faced }: TopPlace): string =>
     ? ''
     : `not ${faced.label}${faced.lower === undefined ? '' : `, ${faced.lower} lower`}`
 
-/** DF978: the stock top, its spot and the faced surface it is not, for a sentence. */
-export const topPlaceText = (top: TopPlace, spot: string | undefined): string =>
-  `${topName(top)}${spot === undefined ? '' : ` at ${spot}`}${top.faced === undefined ? '' : ` (${notFaced(top)})`}`
+/** DF1132: "uneven up to 0.5 mm", "uneven over 0.5 mm". */
+export const unevenText = ({ off, over }: NonNullable<TopPlace['raw']>): string =>
+  `uneven ${over ? 'over' : 'up to'} ${off}`
 
-/** DF978: the (i) of a touch-off beside a faced surface. */
+/** What to know of the stock top besides its spot (DF978, DF1132). */
+const topNotes = (top: TopPlace): string[] => [
+  ...(top.faced === undefined ? [] : [notFaced(top)]),
+  ...(top.raw === undefined ? [] : [unevenText(top.raw)]),
+]
+
+/** DF978: the stock top, its spot and the faced surface it is not, for a sentence. */
+export const topPlaceText = (top: TopPlace, spot: string | undefined): string => {
+  const notes = topNotes(top)
+  return `${topName(top)}${spot === undefined ? '' : ` at ${spot}`}${notes.length === 0 ? '' : ` (${notes.join('; ')})`}`
+}
+
+/** DF978, DF1132: the (i) of a touch-off on the stock top; empty when there is nothing to say. */
+const topInfo = (top: TopPlace, spot: string | undefined): string =>
+  [
+    facedInfo(top, spot),
+    top.raw === undefined
+      ? ''
+      : `Z0 is the raw top at this one spot. Elsewhere the stock may be ${top.raw.over ? 'more than' : 'up to'} ${top.raw.off} higher or lower, and the first cut that much deeper or shallower.`,
+  ]
+    .filter((s) => s !== '')
+    .join(' ')
+
 const facedInfo = ({ faced, uncut }: TopPlace, spot: string | undefined): string =>
   faced === undefined
     ? ''
@@ -3031,9 +3055,9 @@ export const runMessages = {
           }
         : {
             bold: 'Touch off the new tool',
-            rest: ` · ${surface === undefined ? (spot === undefined && top === undefined ? '' : `on ${topName(top)}${spot === undefined ? '' : ` at ${spot}`} · ${top?.faced === undefined ? '' : `${notFaced(top)} · `}`) : `on ${surface}${spot === undefined ? '' : ` at ${spot}`} · `}set Z zero`,
-            ...(surface === undefined && top?.faced !== undefined
-              ? { info: facedInfo(top, spot) }
+            rest: ` · ${surface === undefined ? (spot === undefined && top === undefined ? '' : `on ${topName(top)}${spot === undefined ? '' : ` at ${spot}`} · ${(top === undefined ? [] : topNotes(top)).map((n) => `${n} · `).join('')}`) : `on ${surface}${spot === undefined ? '' : ` at ${spot}`} · `}set Z zero`,
+            ...(surface === undefined && top !== undefined && topNotes(top).length > 0
+              ? { info: topInfo(top, spot) }
               : {}),
             ...(air && surface !== undefined
               ? {
@@ -3148,9 +3172,9 @@ export const runMessages = {
       [
         topName(top).replace(/^the (.)/, (_, c: string) => c.toUpperCase()),
         ...(spot === undefined ? [] : [spot]),
-        ...(top.faced === undefined ? [] : [notFaced(top)]),
+        ...topNotes(top),
       ].join(' · '),
-    touchOffInfo: facedInfo,
+    touchOffInfo: topInfo,
     /** DF978: the first tool zeroes on another surface: the run waits for it (DF69). */
     touchOffLater: (surface: string, spot: string) => `${surface} · ${spot} · at tool change 1`,
     stockOnMachine: 'Stock on the machine',

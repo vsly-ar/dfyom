@@ -28,6 +28,25 @@ async function theme(page: Page, name: 'light' | 'dark'): Promise<void> {
   await expect(settings).toBeHidden()
 }
 
+/** DF1132 screenshots, light and dark, into `DFYOM_UX_SHOTS` (dialogs stay open). */
+async function flatShots(page: Page, name: string): Promise<void> {
+  const dir = process.env['DFYOM_UX_SHOTS']
+  if (dir === undefined) return
+  for (const t of ['light', 'dark'] as const) {
+    // runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`
+    await page.evaluate((v) => {
+      const doc = (
+        globalThis as unknown as {
+          document: { documentElement: { setAttribute(n: string, v: string): void } }
+        }
+      ).document
+      doc.documentElement.setAttribute('data-theme', v)
+    }, t)
+    await page.waitForTimeout(400)
+    await page.screenshot({ path: `${dir}/df1132-${name}-${t}.png` })
+  }
+}
+
 async function choose(page: Page, scope: Locator, label: string, option: string): Promise<void> {
   await scope.getByRole('combobox', { name: label }).click()
   await page.getByRole('option', { name: option, exact: true }).click()
@@ -134,6 +153,18 @@ test('stock dialog: library stock, save as variant, own block, part row above Op
   await page.keyboard.press('ControlOrMeta+z')
   await expect(partRow).toContainText('Stock: 50 × 60 × 20')
 
+  // DF1132: how flat the piece is, said on the part: the same plate, its library stock kept
+  stock = await openPartSetup(page, 'Stock')
+  await expect(change.getByRole('combobox', { name: 'Flatness' })).toContainText('Not known')
+  await choose(page, change, 'Flatness', 'Within 0.5 mm')
+  await flatShots(page, 'stock-dialog')
+  await stock.getByRole('button', { name: 'Update stock' }).click()
+  await expect(stock).toBeHidden()
+  stock = await openPartSetup(page, 'Stock')
+  await expect(change.getByRole('combobox', { name: 'Flatness' })).toContainText('Within 0.5 mm')
+  await expect(change.getByRole('combobox', { name: 'From library' })).toContainText('50 × 60 × 20')
+  await closeDialog(stock, 'Cancel')
+
   // the Library window lists the variant under its parent
   const opened = dfyom.app.waitForEvent('window')
   await page.getByRole('button', { name: 'Library', exact: true }).click()
@@ -150,6 +181,8 @@ test('stock dialog: library stock, save as variant, own block, part row above Op
   await expect(
     editor.getByRole('button', { name: 'Variant of Sheet good Birch plywood 100 × 60 × 20' }),
   ).toBeVisible()
+  await expect(editor.getByRole('combobox', { name: 'Flatness' })).toContainText('Not known')
+  await flatShots(lib, 'library-stock')
   if (RENDERS)
     for (const t of ['light', 'dark'] as const) {
       await theme(page, t)

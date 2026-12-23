@@ -380,6 +380,9 @@ describe('run marks remember every run (DF249)', () => {
     await s.run('project.apply', {})
     await recutMark(s, planId)
     expect(depthsOf(s)).toEqual(['6'])
+    // DF1132: how flat it is says nothing of another plate
+    await s.run('design.part.update', { partId: s.partId, stock: { flatness: 'uneven' } })
+    expect(depthsOf(s)).toEqual(['6'])
     // a new stock is a new plate: the latest run stays, the earlier ones go
     await s.run('design.part.update', { partId: s.partId, stock: { thickness: '13' } })
     expect(markOf(s)?.asCut).toBeDefined()

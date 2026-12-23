@@ -3441,6 +3441,10 @@ const ZRefRunSchema = z.object({
       at: ZRefPoint.optional(),
       uncut: z.literal(true).optional(),
       faced: z.object({ label: z.string(), lower: z.number().optional() }).optional(),
+      raw: z
+        .object({ off: z.number(), over: z.literal(true).optional() })
+        .optional()
+        .describe('DF1132: an uneven stock: its raw top may be off this much, mm'),
     })
     .optional()
     .describe('DF978: the place on the stock top, with the faced surface that is not the one'),
@@ -3482,6 +3486,7 @@ const placeDTO = (p: TouchOffPlace | undefined): Pick<z.output<typeof ZRefRunSch
           ...(p.at === undefined ? {} : { at: [p.at[0], p.at[1]] as [number, number] }),
           ...(p.uncut === undefined ? {} : { uncut: p.uncut }),
           ...(p.faced === undefined ? {} : { faced: { ...p.faced } }),
+          ...(p.raw === undefined ? {} : { raw: { ...p.raw } }),
         },
       }
 

@@ -212,6 +212,7 @@ describe('design mode', () => {
       w.getByRole('combobox', { name: 'Length (X)' }),
       w.getByRole('combobox', { name: 'Width (Y)' }),
       w.getByRole('combobox', { name: 'Thickness (Z)' }),
+      w.getByRole('combobox', { name: 'Flatness' }),
       w.getByRole('textbox', { name: 'Material name' }),
       w.getByRole('combobox', { name: 'Material class' }),
       w.getByRole('combobox', { name: 'Part length (X)' }),
@@ -248,6 +249,7 @@ describe('design mode', () => {
         w.getByRole('combobox', { name: 'Length (X)' }),
         w.getByRole('combobox', { name: 'Width (Y)' }),
         w.getByRole('combobox', { name: 'Thickness (Z)' }),
+        w.getByRole('combobox', { name: 'Flatness' }),
         w.getByRole('textbox', { name: 'Material name' }),
       ])
     } finally {

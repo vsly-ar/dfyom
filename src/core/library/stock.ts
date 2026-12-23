@@ -3,7 +3,7 @@
  * Doc: docs/architecture/library.md#stock
  */
 import { construct, invariants } from '../../shared/model'
-import type { AppResult, Option } from '../../shared/result'
+import { None, Some, type AppResult, type Option } from '../../shared/result'
 import type { Quantity } from '../quantity/quantity'
 import {
   checkNameAndNotes,
@@ -16,7 +16,7 @@ import {
   toOption,
   type MaterialClass,
 } from './item'
-import type { StockValuesDTO } from './stock.dto'
+import { FLATNESS_UNKNOWN, type StockFlatness, type StockValuesDTO } from './stock.dto'
 
 export interface StockMaterial {
   readonly name: string
@@ -31,6 +31,31 @@ export interface StockProps {
   readonly width: Quantity
   readonly thickness: Quantity
   readonly material: StockMaterial
+  /** How flat the raw top and bottom are; none: not known (DF1132). */
+  readonly flatness: Option<StockFlatness>
+}
+
+/** DF1132: how far a raw face may be from flat: `off` mm, or more than that (`over`). */
+export interface RawOff {
+  readonly off: number
+  readonly over?: true
+}
+
+/** From here on a raw face is no Z reference of choice (mm). */
+const UNEVEN_FROM = 0.2
+/** `uneven` is worse than the largest value (mm). */
+const UNEVEN_OVER = 0.5
+
+/**
+ * DF1132: what an uneven stock's raw top or bottom may be off; undefined for a flat one and one
+ * whose flatness is not known. Doc: docs/modes/z-reference.md#an-uneven-stock-df1132
+ */
+export function rawOff(stock: Pick<StockProps, 'flatness'>): RawOff | undefined {
+  return stock.flatness.mapOr<RawOff | undefined>(undefined, (f) => {
+    if (f === 'uneven') return { off: UNEVEN_OVER, over: true }
+    const off = Number(f)
+    return off < UNEVEN_FROM ? undefined : { off }
+  })
 }
 
 export class Stock implements StockProps {
@@ -44,6 +69,7 @@ export class Stock implements StockProps {
     readonly width: Quantity,
     readonly thickness: Quantity,
     readonly material: StockMaterial,
+    readonly flatness: Option<StockFlatness>,
   ) {
     invariants('Stock', (c) => {
       checkNameAndNotes(c, name, notes)
@@ -60,10 +86,16 @@ export class Stock implements StockProps {
     return construct(
       'Stock',
       () =>
-        new Stock(p.name, p.notes, p.shape, p.length, p.width, p.thickness, {
-          name: p.material.name,
-          class: p.material.class,
-        }),
+        new Stock(
+          p.name,
+          p.notes,
+          p.shape,
+          p.length,
+          p.width,
+          p.thickness,
+          { name: p.material.name, class: p.material.class },
+          p.flatness,
+        ),
     )
   }
 
@@ -79,6 +111,10 @@ export class Stock implements StockProps {
         notes: toOption(dto.notes),
         shape: dto.shape,
         material: dto.material,
+        flatness:
+          dto.flatness === undefined || dto.flatness === FLATNESS_UNKNOWN
+            ? None
+            : Some(dto.flatness),
         ...q,
       }),
     )
@@ -98,6 +134,7 @@ export class Stock implements StockProps {
       length: this.length.toDTO(),
       width: this.width.toDTO(),
       thickness: this.thickness.toDTO(),
+      ...optionalField('flatness', this.flatness),
       material: { name: this.material.name, class: this.material.class },
     } as StockValuesDTO
   }

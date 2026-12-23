@@ -6,9 +6,10 @@ import { describe, expect, it } from 'vitest'
 import type { Dispatcher } from '../../../../core/commands/dispatcher'
 import { DEFAULT_SETTINGS, type AppSettings } from '../../../../shared/settings'
 import { App } from '../../App'
+import { libraryMessages } from '../../messages/library'
 import { createShell, ShellProvider } from '../../shell/ShellContext'
 import { createFakeBridge, designDispatcher } from '../../test/bridge'
-import { renderUi } from '../../test/render'
+import { expectNoAxeViolations, renderUi } from '../../test/render'
 
 async function openStock(
   lastStock: (stockId: string) => AppSettings['lastStock'],
@@ -85,5 +86,76 @@ describe('Stock dialog memory (DF366)', () => {
       expect(within(dialog).getByRole('textbox', { name: 'Material name' })).toHaveValue('MDF'),
     )
     expect(within(dialog).getByRole('combobox', { name: 'Length (X)' })).toHaveValue('100')
+  })
+})
+
+// docs/architecture/library.md#flatness-df1132
+describe('Stock dialog: Flatness (DF1132)', () => {
+  const pick = async (
+    user: Awaited<ReturnType<typeof openStock>>['user'],
+    dialog: HTMLElement,
+    option: string,
+  ) => {
+    await user.click(within(dialog).getByRole('combobox', { name: 'Flatness' }))
+    await user.click(await screen.findByRole('option', { name: option }))
+  }
+  const calls = (bridge: Awaited<ReturnType<typeof openStock>>['bridge'], name: string) =>
+    bridge.calls.filter((c) => c.name === name).map((c) => c.args)
+
+  it('starts Not known and goes with a new part; a library stock keeps its name', async () => {
+    const { user, dialog, bridge } = await openStock((id) => ({
+      libraryItemId: id,
+      units: 'mm',
+      size: ['300', '200', '12'],
+      material: { name: 'Birch plywood', class: 'sheetGood' },
+    }))
+    const flatness = within(dialog).getByRole('combobox', { name: 'Flatness' })
+    expect(flatness).toHaveTextContent('Not known')
+    await waitFor(() =>
+      expect(within(dialog).getByRole('combobox', { name: 'From library' })).toHaveTextContent(
+        'Birch ply 12',
+      ),
+    )
+    await pick(user, dialog, 'Uneven, over 0.5 mm')
+    await expectNoAxeViolations(dialog)
+    await user.click(within(dialog).getByRole('button', { name: 'Create part' }))
+    await waitFor(() => expect(calls(bridge, 'design.part.add')).toHaveLength(1))
+    expect(calls(bridge, 'design.part.add')[0]).toMatchObject({
+      stock: { name: 'Birch ply 12', flatness: 'uneven' },
+    })
+    // the next part's piece is another one: not remembered
+    await waitFor(() => expect(bridge.settingsPatches.length).toBeGreaterThan(0))
+    expect(JSON.stringify(bridge.settingsPatches)).not.toContain('flatness')
+
+    // changed on the part: the flatness alone is sent, so the plate stays the same one
+    const navigator = screen.getByRole('navigation', { name: 'Navigator' })
+    await user.click(await within(navigator).findByRole('button', { name: /^Stock: 300/ }))
+    const again = await screen.findByRole('dialog', { name: 'Stock' })
+    expect(within(again).getByRole('combobox', { name: 'Flatness' })).toHaveTextContent(
+      'Uneven, over 0.5 mm',
+    )
+    await pick(user, again, 'Not known')
+    await user.click(within(again).getByRole('button', { name: 'Update stock' }))
+    await waitFor(() => expect(calls(bridge, 'design.part.update')).toHaveLength(1))
+    expect(calls(bridge, 'design.part.update')[0]).toMatchObject({
+      stock: { flatness: 'unknown' },
+    })
+    expect(
+      Object.keys((calls(bridge, 'design.part.update')[0] as { stock: object }).stock),
+    ).toEqual(['flatness'])
+  })
+
+  it('reads in the project’s units', () => {
+    const { flatnessOption } = libraryMessages.stock
+    expect(
+      (['0.05', '0.1', '0.2', '0.5', 'uneven'] as const).map((f) => flatnessOption(f, 'inch')),
+    ).toEqual([
+      'Within 0.002"',
+      'Within 0.004"',
+      'Within 0.008"',
+      'Within 0.02"',
+      'Uneven, over 0.02"',
+    ])
+    expect(flatnessOption('0.05', 'mm')).toBe('Within 0.05 mm')
   })
 })

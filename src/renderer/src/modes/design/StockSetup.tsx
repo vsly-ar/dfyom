@@ -14,6 +14,7 @@
 // part PF2 the group Part sets the part frame: its size (a new part: the stock less 5 mm per side,
 // PFQ4, following the stock until edited; an unframed part: the whole stock) and its position
 // (Centred, or its front-left corner at X and Y), sent as `frame` with Create part / Update stock.
+// Since DF1132 the group Size ends with Flatness: a piece's own, never the last stock's.
 // Doc: docs/conventions/ui.md#stock-dialog-df11df13, docs/modes/design.md#workflow,
 // docs/plans/proposal-stock-and-part.md#implementation-pf2,
 // docs/architecture/library.md#stock-variants-df13, docs/conventions/ui.md#radix-wrapping-pattern
@@ -21,6 +22,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { MATERIAL_CLASSES, type MaterialClass } from '../../../../core/library/item'
 import type { LibraryItemDTO } from '../../../../core/library/library-item'
 import type { StockValuesDTO } from '../../../../core/library/stock.dto'
+import { FLATNESS_UNKNOWN } from '../../../../core/library/stock.dto'
 import type { UnitSystem } from '../../../../core/project/document'
 import type { QuantityDTO } from '../../../../core/quantity/quantity.dto'
 import { Quantity } from '../../../../core/quantity/quantity'
@@ -33,6 +35,7 @@ import {
   unmatchedIssues,
 } from '../../library/form'
 import { issueMessages } from '../../library/LibraryForm'
+import { FlatnessField, type FlatnessChoice } from '../../library/FlatnessField'
 import { LibraryLink } from '../../library/LibraryLink'
 import { designMessages } from '../../messages/design'
 import { libraryMessages } from '../../messages/library'
@@ -86,6 +89,8 @@ function parseLength(source: string, units: UnitSystem): Quantity {
     .unwrap()
 }
 
+const flatnessOf = (s: StockValuesDTO): FlatnessChoice => s.flatness ?? FLATNESS_UNKNOWN
+
 /** Same value and tolerance (the source may differ: "100" and "100 mm" are the same size). */
 function sameSize(q: Quantity, dto: QuantityDTO): boolean {
   const { exact, tolerance } = q.toDTO()
@@ -114,6 +119,7 @@ export interface StockEdit {
   width: Quantity
   thickness: Quantity
   material: { name: string; class: MaterialClass }
+  flatness: FlatnessChoice
   /** The library stock the part's copy was taken from, if any. */
   libraryItemId?: string
   /** PF2: the part's frame; absent = the whole stock. */
@@ -178,6 +184,7 @@ export function StockSetup({
   const [materialClass, setMaterialClass] = useState<MaterialClass>(
     edit?.material.class ?? last?.material.class ?? DEFAULT_STOCK_MATERIAL.class,
   )
+  const [flatness, setFlatness] = useState<FlatnessChoice>(edit?.flatness ?? FLATNESS_UNKNOWN)
   // every stock item of the library (variants and other shapes too), for the common material
   const allStock = useRef<readonly LibraryItemDTO[]>([])
   // the last library stock is chosen once, when the list first loads
@@ -222,8 +229,9 @@ export function StockSetup({
   const item = itemId === null ? undefined : library.find((i) => i.id === itemId)
   const parentOf = (i: LibraryStock) =>
     i.parentId === undefined ? undefined : library.find((p) => p.id === i.parentId)
-  const changed =
+  const sizeChanged =
     item !== undefined && SIZE_FIELDS.some((f, i) => !sameSize(size[i] as Quantity, item[f]))
+  const changed = sizeChanged || (item !== undefined && flatness !== flatnessOf(item))
 
   /** Fills the fields from a library stock (or keeps them for "Not selected"). */
   const choose = (id: string, items: readonly LibraryStock[] = library) => {
@@ -236,6 +244,7 @@ export function StockSetup({
     )
     setMaterial(chosen.material.name)
     setMaterialClass(chosen.material.class)
+    setFlatness(flatnessOf(chosen))
     setFill((n) => n + 1)
   }
 
@@ -267,6 +276,8 @@ export function StockSetup({
   const summary = m.summary(l.source, w.source, t.source)
   // DF96: "Aluminium 6061-T6 100 × 60 × 20", not "Block 100 × 60 × 20"
   const autoName = () => m.defaultName(m.classes[materialClass], materialClass, material, summary)
+  /** DF1132: a library stock with only another flatness keeps its name. */
+  const pieceName = () => (item === undefined || sizeChanged ? autoName() : item.name)
   /** The block's values as `library.stock.add` and `design.part.add { stock }` take them. */
   const blockValues = (name: string, notes?: string) => ({
     name,
@@ -275,6 +286,7 @@ export function StockSetup({
     length: l.source,
     width: w.source,
     thickness: t.source,
+    flatness,
     material: { name: material.trim() || m.classes[materialClass], class: materialClass },
   })
 
@@ -329,7 +341,7 @@ export function StockSetup({
     const r = await call('design.part.add', {
       ...(item !== undefined && !changed
         ? { name, stockLibraryItemId: item.id }
-        : { name, stock: blockValues(autoName()) }),
+        : { name, stock: blockValues(pieceName()) }),
       // PF2: the part frame (PFQ4: a new part starts inside a margin); none = the whole stock
       ...(frame === null
         ? {}
@@ -339,7 +351,7 @@ export function StockSetup({
     if (!r.ok) return failed(r.error)
     settings.getState().update({
       lastStock: {
-        ...(item !== undefined && !changed ? { libraryItemId: item.id } : {}),
+        ...(item !== undefined && !sizeChanged ? { libraryItemId: item.id } : {}),
         units,
         size: [l.source, w.source, t.source],
         material: { name: material.trim() || m.classes[materialClass], class: materialClass },
@@ -359,10 +371,13 @@ export function StockSetup({
     const args = {
       ...(name === e.partName ? {} : { name }),
       ...(same
-        ? {}
+        ? // DF1132: the flatness alone: the same plate, with its name and library link
+          flatness === e.flatness
+          ? {}
+          : { stock: { flatness } }
         : item !== undefined && !changed
           ? { stockLibraryItemId: item.id }
-          : { stock: blockValues(autoName()) }),
+          : { stock: blockValues(pieceName()) }),
       // PF2: the frame only when it changed (a locked one is never sent)
       ...(e.frameLocked !== true && frameChanged(e) ? { frame: frameValue() } : {}),
     }
@@ -578,6 +593,7 @@ export function StockSetup({
             {sizeField(0, m.length)}
             {sizeField(1, m.width)}
             {sizeField(2, m.thickness)}
+            <FlatnessField value={flatness} units={units} onChange={setFlatness} />
           </InspectorGroup>
           <InspectorGroup title={libraryMessages.window.groups.material}>
             <Field
