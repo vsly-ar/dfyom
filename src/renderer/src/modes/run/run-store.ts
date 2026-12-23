@@ -364,8 +364,6 @@ export type PreflightCheck =
       readonly laser?: LaserFactsView | undefined
     }
   | { readonly state: 'failed'; readonly key: string; readonly error: AppErrorData }
-  /** DF694: the start counts on the last run: which piece it is comes first. */
-  | { readonly state: 'piece'; readonly key: string; readonly ask: PieceAsk }
 
 /** DF234 LZ5: a laser test this window started (docs/modes/run-laser-calibration.md). */
 export interface LaserTestRun {
@@ -414,8 +412,13 @@ function pieceAskOf(error: AppErrorData): PieceAsk | undefined {
  */
 const FIRST_TOOL = { spindleTool: undefined, toolOut: false } as const
 
-/** DF694: no answer yet: another start, another question. */
-const NO_PIECE = { piece: undefined, pieceAsk: undefined } as const
+/**
+ * DF694: not known yet whether this start counts on the last run: another start point, another
+ * check. "New piece" chosen in the open dialog stays chosen (`newPiece`, DF1223).
+ */
+const ASK_PIECE = { piece: undefined, pieceAsk: undefined } as const
+/** A dialog that opens or closes: the next one has the default again. */
+const NO_PIECE = { ...ASK_PIECE, newPiece: false } as const
 
 /** No choice of an air pass: the start is a cut. */
 const NO_AIR_PASS = {
@@ -431,28 +434,14 @@ const airPassArg = ({ lift, stockTop, lowLift }: AirPassStart) => ({
   ...(lowLift === true ? { lowLift: true } : {}),
 })
 
-/** A plan on the kind of machine connected: a simulation says nothing about the real one. */
-export const ranKey = (planId: string, status: RunStatus): string =>
-  `${status.connection.target === 'serial' ? 'serial' : 'virtual'}:${planId}`
-
 /**
- * APQ7: what the pre-flight of a whole plan run preselects: Air pass for a plan with no last run
- * or operation record on this kind of machine and neither cut nor air-passed in this session.
+ * APQ7 (the user's choice since DF1223): the pre-flight of a whole run preselects Cut, whether the
+ * plan ran on this machine or not; undefined without a plan or file to run.
  */
-function preselectedKind(
-  s: Pick<RunState, 'file' | 'planId' | 'status' | 'ranPlans'>,
-): RunKind | undefined {
-  const { planId, status } = s
-  // a file has no history to tell a first run by, and its stock top is the user's to say
-  if (s.file !== undefined) return 'cut'
-  if (planId === undefined || planId === NO_PLAN) return undefined
-  const serial = status.connection.target === 'serial'
-  const { lastRun, operationRecord: record } = status
-  const ran =
-    s.ranPlans.has(ranKey(planId, status)) ||
-    (lastRun?.planId === planId && (lastRun.real === true) === serial) ||
-    (record?.key.startsWith(`plan:${planId}:`) === true && (record.real === true) === serial)
-  return ran ? 'cut' : 'airPass'
+function preselectedKind(s: Pick<RunState, 'file' | 'planId'>): RunKind | undefined {
+  return s.file === undefined && (s.planId === undefined || s.planId === NO_PLAN)
+    ? undefined
+    : 'cut'
 }
 
 /** What `checkRun` checks beside the setup. */
@@ -742,8 +731,6 @@ export interface RunState {
   readonly airLowLift: boolean
   /** The last run job followed that is an air pass. */
   readonly airPassJob: string | undefined
-  /** Plans cut, or air-passed to the end, in this session (`ranKey`): Cut is preselected. */
-  readonly ranPlans: ReadonlySet<string>
   /** DF226 RO4: "Stop and start next" while its dialog is open. */
   readonly skip: SkipState | undefined
   /**
@@ -777,11 +764,13 @@ export interface RunState {
   /** DF129 RC3: the pre-flight's "Start at" (reset when it opens or closes). */
   readonly startAt: StartAt
   /**
-   * DF694: the answer about the piece and the question it answers, both for this start only; until
-   * it is given the question is the check's (`preflightCheck`, state `piece`).
+   * DF694: the piece this start runs on and what it counts on of the last run, both for this start
+   * only. Set when `run.job.check` refuses the start without it: "Same as the last run" (DF1223),
+   * or "New piece" while that is the choice in the open dialog (`newPiece`).
    */
   readonly pieceAsk: PieceAsk | undefined
   readonly piece: Piece | undefined
+  readonly newPiece: boolean
   /** DF129 RC3: the plan program the pre-flight read for "Start at" (cleared when it closes). */
   readonly startProgram: CheckedProgramView | undefined
   /** Actions in flight, by name (their buttons show busy). */
@@ -1668,7 +1657,6 @@ export function createRunStore(
       setupChangeZero: undefined,
       ...NO_AIR_PASS,
       airPassJob: undefined,
-      ranPlans: new Set(),
       alignFocus: 0,
       timeScale: 1,
       connectTo: 'serial',
@@ -1970,8 +1958,8 @@ export function createRunStore(
       setStartAt: (startAt) =>
         set((s) =>
           startLineOf(startAt) === undefined
-            ? { startAt, ...NO_PIECE }
-            : { startAt, ...NO_PIECE, dockReveal: nextReveal(s.dockReveal) },
+            ? { startAt, ...ASK_PIECE }
+            : { startAt, ...ASK_PIECE, dockReveal: nextReveal(s.dockReveal) },
         ),
       startFromHere(line, points) {
         const point = points.filter((p) => p.line <= line).at(-1)
@@ -2061,7 +2049,7 @@ export function createRunStore(
         if (r === undefined || r.placed) return
         const point = stopResumePoint(points, r)
         set({
-          ...NO_PIECE,
+          ...ASK_PIECE,
           stopResume: { ...r, placed: true },
           startAt:
             point === undefined
@@ -2183,15 +2171,11 @@ export function createRunStore(
           ...(target.next.id === undefined ? {} : { skipStart: { jobId, from: target.next.id } }),
         })
       },
-      setResumeFrom: (resumeFrom) => set({ resumeFrom, ...NO_PIECE }),
-      setPiece: (piece) =>
-        set((s) => ({
-          piece,
-          ...(s.preflightCheck.state === 'piece' ? { pieceAsk: s.preflightCheck.ask } : {}),
-        })),
+      setResumeFrom: (resumeFrom) => set({ resumeFrom, ...ASK_PIECE }),
+      setPiece: (piece) => set({ piece, newPiece: piece === 'new' }),
       setRunKind: (runKind) =>
         set((s) => ({
-          ...NO_PIECE,
+          ...ASK_PIECE,
           ...NO_AIR_PASS,
           runKind,
           // a raised file keeps its line numbers, a plan's air pass is another program
@@ -2777,7 +2761,14 @@ export function createRunStore(
           }
           // "Start at" can be changed before the answer
           if (from === undefined && readProgram) await readWhole()
-          if (!closed()) set({ preflightCheck: { state: 'piece', key, ask: pieceAsk } })
+          // DF1223: not asked: the piece chosen here, else the last run's; `piece` is in the key, so
+          // the start is checked again with it
+          if (!closed())
+            set({
+              preflightCheck: { state: 'idle' },
+              pieceAsk,
+              piece: get().newPiece ? 'new' : 'same',
+            })
           return
         }
         const value = r.value as {
@@ -2978,8 +2969,6 @@ export function createRunStore(
           : o.error.code === 'op.aborted'
             ? { ...of, kind: 'stopped' }
             : { ...of, kind: 'failed', error: o.error }
-        if (ended.kind === 'done' && ended.airPass === true && ended.summary.planId !== undefined)
-          addRan(ended.summary.planId, s.status)
         store.setState({ ended, failureOpen: ended.kind === 'failed', dismissedWait: undefined })
         // one program per setup: the next setup is chosen and its setup change prompted (E2)
         const next = ended.kind === 'done' ? ended.summary.next : undefined
@@ -3020,12 +3009,6 @@ export function createRunStore(
     if (check !== undefined) store.setState({ settingsCheck: check })
   }
 
-  const addRan = (planId: string, status: RunStatus): void => {
-    const key = ranKey(planId, status)
-    const { ranPlans } = store.getState()
-    if (!ranPlans.has(key)) store.setState({ ranPlans: new Set([...ranPlans, key]) })
-  }
-
   const onStatus = (status: RunStatus): void => {
     // SO5: the axes whose work zero changed while a setup change is pending
     const before = store.getState()
@@ -3064,9 +3047,6 @@ export function createRunStore(
     const job = status.job
     const air = job?.airPass !== undefined
     if (air && store.getState().airPassJob !== job.jobId) store.setState({ airPassJob: job.jobId })
-    // a cut that streams its program: the plan has run on this machine
-    if (job?.plan !== undefined && !air && job.phase === 'streaming')
-      addRan(job.plan.planId, status)
     if (job !== undefined && store.getState().jobId !== job.jobId) {
       // a run started elsewhere (another window, an agent): follow it too. SO5: a program job
       // (a quick cut, the scratch, a calibration cut: no plan or file) leaves a pending setup

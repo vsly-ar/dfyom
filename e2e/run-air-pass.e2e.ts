@@ -1,5 +1,5 @@
 // The air pass in the real app (docs/modes/run-air-pass.md) on the virtual machine: a pocket plan
-// never run has Air pass chosen; it runs to its end with the spindle off and the tool over the
+// never run has Cut chosen (DF1223); Air pass runs to its end with the spindle off and the tool over the
 // stock, and reads "Air pass" while it runs (caught at 1×: `atProgress`); nothing of it is kept as
 // a run. "Start the cut" opens the pre-flight again with Cut chosen, and the cut turns the spindle
 // and goes into the stock. With DFYOM_SHOTS=<dir> the pre-flight, the running state and the end
@@ -166,12 +166,13 @@ test('run: an air pass to its end, Start the cut, then the cut (AP1) @run', asyn
   await expect(machine.getByText('Idle')).toBeVisible()
   await trace(page)
 
-  // ── Never run: the air pass is chosen, 2 mm over the stock at the default lift ──────────────
+  // ── Never run: Cut is chosen all the same; the air pass, 2 mm over the stock by default ──────────────
   const preflight = page.getByRole('dialog', { name: 'Start run?' })
   const kind = (name: string) =>
     preflight.getByRole('radiogroup', { name: 'Run', exact: true }).getByRole('radio', { name })
   await inspector.getByRole('button', { name: 'Start run' }).click()
-  await expect(kind('Air pass')).toBeChecked()
+  await expect(kind('Cut')).toBeChecked()
+  await kind('Air pass').click()
   await expect(preflight.getByText('Lowest point 2.000 mm over the stock')).toBeVisible({
     timeout: 30_000,
   })

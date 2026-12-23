@@ -432,8 +432,6 @@ function StartPreview({
         {m.checking}
       </p>
     )
-  // DF694: the piece is asked first (PieceChoice)
-  if (current.state === 'piece') return <></>
   if (current.state === 'failed')
     // DF228: one banner titled by the refusal, no frame around it (a dialog: its sentence shows)
     return <ErrorMessage error={current.error} title={m.failed} />

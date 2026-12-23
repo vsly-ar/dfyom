@@ -135,7 +135,7 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
   const aligned =
     points === 0 ||
     (setupId !== undefined && stepOf(status.alignment, planId, setupId)?.confirmed === true)
-  // DF694: the setup counts on the ones before it: run.job.check says whether the piece is asked
+  // DF694: the setup counts on the ones before it: run.job.check says whether the piece matters
   const piece = useRun((s) => s.piece)
   const check = useRun((s) => s.preflightCheck)
   const canCheck =
@@ -180,7 +180,6 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
   // the start's own refusals (the soft limits) stay the start's; the piece and what a new one
   // refuses are said here
   const refused = checked?.state === 'failed' && piece === 'new' ? checked : undefined
-  const pieceGate = checked?.state === 'piece' ? runMessages.piece.gate : safety.gate
   const waits =
     startGate === null &&
     (checked === undefined || checked.state === 'checking' || refused !== undefined)
@@ -284,8 +283,10 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
           <Button
             variant="primary"
             icon={<Icon name="run" />}
-            disabled={startGate !== null || pieceGate !== null || waits || starting}
-            {...(startGate === null && pieceGate === null ? {} : { 'aria-describedby': ids.start })}
+            disabled={startGate !== null || safety.gate !== null || waits || starting}
+            {...(startGate === null && safety.gate === null
+              ? {}
+              : { 'aria-describedby': ids.start })}
             onClick={() =>
               void a.startRun(
                 info.setup.id,
@@ -511,9 +512,9 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
               <PieceChoice />
               <LaserSafetyList safety={safety} />
               {refused === undefined ? null : <SoftLimitResult check={refused} units={units} />}
-              {startGate === null && pieceGate === null ? null : (
+              {startGate === null && safety.gate === null ? null : (
                 <p id={ids.start} className={styles['why']}>
-                  {startGate ?? pieceGate}
+                  {startGate ?? safety.gate}
                 </p>
               )}
               <PlanErrorsList

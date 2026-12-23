@@ -667,13 +667,12 @@ export async function openInspectorGroup(scope: Locator, title: string): Promise
 }
 
 /**
- * Hardening DF694: answers "Piece" in a pre-flight or setup-change prompt with the piece the last
- * run cut. Only where the start counts on that run: the next setup, a resume.
+ * Hardening DF694: the "Piece" of a pre-flight or setup-change prompt: the one the last run cut is
+ * chosen (DF1223). Only where the start counts on that run: the next setup, a resume.
  */
 export async function samePiece(dialog: Locator): Promise<void> {
   const choice = dialog.getByRole('radio', { name: 'Same as the last run' })
-  await choice.click({ timeout: 60_000 })
-  await expect(choice).toBeChecked()
+  await expect(choice).toBeChecked({ timeout: 60_000 })
 }
 
 export { expect } from '@playwright/test'

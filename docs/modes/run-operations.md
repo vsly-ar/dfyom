@@ -186,7 +186,7 @@ An operation none of this changes is exported as it is in the full program.
 
 The record cannot know everything: another program or a gCode file cut the operation, the journal is gone, or the plan was edited in a way that changes nothing in the metal. So where a start is refused because an earlier operation is not known to be finished (rule `earlierUnfinished`, or a finding that names one with `after`), the pre-flight and the setup-change prompt show a checkbox: **Everything before this start is cut**.
 
-- **It is the operator's word**, never ticked at first, for this start only; another start point asks again. Not offered with "New piece".
+- **It is the operator's word**, never ticked at first (DF1223 changes nothing here), for this start only; another start point asks again. Not offered with "New piece".
 - **Ticked** (`piece: 'cut'` of `run.job.start` and `run.job.check`), everything the plan cuts before the start counts as cut: the earlier setups, the operations before, and for a start at a line the operation's own cuts before that line. The program is then the planned one; every other check stays.
 - **The new record keeps it** as proof (`stands`, `PlanExport.cutBeforeStart`): the next start of the same piece need not be told again. Operations after the start, and ones left out by "Stop after", are not covered.
 
@@ -201,11 +201,11 @@ Status: **built** (2026-12-22, DF1122 RE7). Since 0.6.70 a chamfer's key has the
 
 ### The same piece or a new one (hardening DF694)
 
-**Status: accepted by delegation and built (2026-12-13).** NPQ1–NPQ3 went unanswered for 10 minutes, so the recommended options (a) are taken; the user may veto.
+**Status: accepted by delegation and built (2026-12-13).** NPQ1–NPQ3 went unanswered for 10 minutes, so the recommended options (a) are taken; the user may veto. **NPQ2 decided by the user (2026-12-22, DF1223): b, the same piece is chosen at first.**
 
 **The gap.** The record says what was cut, not in which blank. After a run stopped part-way the user may clamp a new blank and start at a later operation: the record still proves the earlier ones finished, so the start counts on cuts this blank never had. The same holds for the next setup, and for a duplicate of the plan (DF691).
 
-**Nothing can detect it.** A new blank against the same fences keeps the work zero, the homing and the plan. A changed zero does not mean a new blank either: Z is touched off again after a tool change. So the app asks, only when the answer matters.
+**Nothing can detect it.** A new blank against the same fences keeps the work zero, the homing and the plan. A changed zero does not mean a new blank either: Z is touched off again after a tool change. So the app shows the choice, only when it matters.
 
 **When it asks** (`pieceFacts`, `src/core/run/piece.ts`). Without an answer the program is exported with the record's proof, as before; the question comes when the start takes something from the record that the program does not cut itself:
 
@@ -214,14 +214,14 @@ Status: **built** (2026-12-22, DF1122 RE7). Since 0.6.70 a chamfer's key has the
 
 So after a start without the question the record holds cuts of one piece only. A start from the setup's first operation with no earlier setup proven asks nothing, and neither do operations marked as already cut (the user's own word), a setup whose operations are all done (it proves nothing), a record of the other kind of connection, and a resume point before the operation's first cut.
 
-**What it shows.** One choice in the pre-flight, above Start, with nothing chosen at first: **Piece: Same as the last run · New piece**, and under it what the record holds ("Facing 1 finished, 15:02"; the record's `endedAt`, with the date when it is not today). Start waits for the choice, and the choice is for this start only: another start point asks again. As built: `modes/run/PieceChoice.tsx`, shown on the check's refusal and checked again with the answer; a resume is checked from its operation (`from`), as it will start. The setup-change prompt runs the same check once its own gates pass.
+**What it shows.** One choice in the pre-flight, above Start, with the same piece chosen at first (DF1223): **Piece: Same as the last run · New piece**, and under it what the record holds ("Facing 1 finished, 15:02"; the record's `endedAt`, with the date when it is not today). "New piece" is one click away and stays chosen while the dialog is open, also at another start point, so the default never takes it back; the next dialog starts with the same piece again. As built: `modes/run/PieceChoice.tsx`, shown on the check's refusal, which the store answers with the choice and checks again (`checkRun`, `newPiece`); a resume is checked from its operation (`from`), as it will start. The setup-change prompt runs the same check once its own gates pass.
 
 - **Same piece:** as before DF694.
 - **New piece:** the record is not used as proof, so the start is exported or refused by the DF691 rules ("start at Facing 1, or mark it as already cut"). Once the job starts it begins a new record that carries nothing over (`JobAbout.newPiece`); until then, and when the machine refuses the start, the old one stays, so a wrong click loses nothing.
 
 **Resume at a stop line** asks too: the line continues a cut only this piece has. With New piece a line past its operation's first cut is refused (`plan.check`, rule `earlierUnfinished`), and the message names the operation to start at: the first of the program.
 
-**Agents** must say it as well: `run.job.start` and `run.job.check` without the choice are refused when it matters (`run.state`, rule `pieceUnknown`), and the message names the input to pass: `piece`, `"same"` or `"new"`. The app's pre-flight shows the choice on the same refusal and does not decide itself. The check takes `untilOperationEnd` as the start does, since what is left out decides.
+**Agents** must say it as well: `run.job.start` and `run.job.check` without the choice are refused when it matters (`run.state`, rule `pieceUnknown`), and the message names the input to pass: `piece`, `"same"` or `"new"`. The app's pre-flight shows the choice on the same refusal and sends the one shown; the default is the dialog's, never the host's. The check takes `untilOperationEnd` as the start does, since what is left out decides.
 
 **Files ask nothing.** The record of a gCode file proves nothing for a start: the file is streamed as it is, from its first line or from the line given, with the same lead-in and the same checks with and without a record (`startFile` never reads it). The record only suggests the line to resume at, which the user sees and picks. What a file's line counts on cannot be known at all (the open point of DF691 above).
 
@@ -231,20 +231,20 @@ So after a start without the question the record holds cuts of one piece only. A
 
 | Entry                                        | When it matters                                       | Test                                                                                   |
 | -------------------------------------------- | ----------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| Start at an operation, Resume from (`from`)  | Asked                                                 | `commands.piece.test.ts` (virtual and serial); `RunPiece.test.tsx`; `run-piece.e2e.ts` |
-| A start at a line, Resume from the stop line | Asked; New piece past the first cut is refused        | `commands.piece.test.ts`, also with nothing finished before; `RunPiece.test.tsx`       |
-| After a crash or a lost connection           | Asked, from the journal's record                      | `commands.piece.test.ts`                                                               |
-| The next setup                               | Asked in the setup-change dialog or the pre-flight    | `commands.piece.test.ts`, `commands.test.ts` (E2); `RunPiece.test.tsx`                 |
-| A duplicate of the plan                      | Asked: it inherits the proof (DF691)                  | `piece.test.ts`, `commands.piece.test.ts`, `commands.edited-restart.test.ts`           |
+| Start at an operation, Resume from (`from`)  | Shown                                                 | `commands.piece.test.ts` (virtual and serial); `RunPiece.test.tsx`; `run-piece.e2e.ts` |
+| A start at a line, Resume from the stop line | Shown; New piece past the first cut is refused        | `commands.piece.test.ts`, also with nothing finished before; `RunPiece.test.tsx`       |
+| After a crash or a lost connection           | Shown, from the journal's record                      | `commands.piece.test.ts`                                                               |
+| The next setup                               | Shown in the setup-change dialog or the pre-flight    | `commands.piece.test.ts`, `commands.test.ts` (E2); `RunPiece.test.tsx`                 |
+| A duplicate of the plan                      | Shown: it inherits the proof (DF691)                  | `piece.test.ts`, `commands.piece.test.ts`, `commands.edited-restart.test.ts`           |
 | Virtual and serial                           | Each on its own record; the other's is not carried on | `piece.test.ts`, `earlier-cuts.test.ts`, `operation-record.test.ts`                    |
-| Stop and start next                          | `same`, not asked                                     | `commands.recovery.test.ts`, `RunSkip.test.tsx`                                        |
+| Stop and start next                          | `same`, not shown                                     | `commands.recovery.test.ts`, `RunSkip.test.tsx`                                        |
 | A gCode file                                 | Never                                                 | `commands.recovery.test.ts`                                                            |
 
 | Id   | Question                                     | Options                                                                                                          |
 | ---- | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
 | NPQ1 | How does the start learn it is a new piece?  | **a) ask in the pre-flight when it matters (rec)**; b) a "New piece" button in Run that clears the record        |
-| NPQ2 | Is an answer chosen at first?                | **a) none, Start waits (rec)**; b) Same piece                                                                    |
-| NPQ3 | Ask for a resume right after a stop as well? | **a) yes, every time it matters (rec)**; b) not while the app stayed connected and the stop was under 10 min ago |
+| NPQ2 | Is an answer chosen at first?                | a) none, Start waits (rec, until DF1223); **b) Same piece (the user, 2026-12-22)**                               |
+| NPQ3 | Show it for a resume right after a stop too? | **a) yes, every time it matters (rec)**; b) not while the app stayed connected and the stop was under 10 min ago |
 
 ## Files and programs without a line map
 

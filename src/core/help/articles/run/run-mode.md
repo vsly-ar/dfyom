@@ -18,7 +18,7 @@ Run sends a plan's program to the [[grbl|controller]] and shows the machine whil
 
 **Start run?** offers **Cut** or **Air pass**. An air pass runs the same program above the stock, with the spindle and coolant off, so you can watch it before it cuts: a wrong [[work-zero|work zero]], a clamp in the way or a move past the [[travel]] shows without harm. Every Z is raised by the **lift**; the default keeps the lowest point 2 mm (0.08″) over the stock.
 
-- It is chosen for you when the plan has not run on this machine yet.
+- **Cut** is chosen at first. For a plan that has not run on this machine yet, an air pass first is a good habit.
 - A spindle switched by hand stays yours to switch off.
 - Tool changes stop it as they stop a cut. The cut after it then waits for its first tool. **Keep this tool** goes on with the tool in the spindle, where its Z zero is high enough for the rest.
 - For an opened gCode file, type the **stock top**: its highest point above the work zero. The file does not say it.

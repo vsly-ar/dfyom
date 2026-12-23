@@ -1,7 +1,7 @@
 // Hardening DF694 in the built app, on the virtual machine: a run of a facing and a pocket is
-// stopped in the pocket; Resume from… at the pocket counts on the facing, so the pre-flight asks
-// "Piece" with nothing chosen and Start waits. New piece is refused with the advice to start at
-// the facing; Same as the last run starts, and the pocket runs to its end. With DFYOM_SHOTS=<dir>
+// stopped in the pocket; Resume from… at the pocket counts on the facing, so the pre-flight shows
+// "Piece" with Same as the last run chosen (DF1223). New piece is refused with the advice to start
+// at the facing; Same as the last run starts, and the pocket runs to its end. With DFYOM_SHOTS=<dir>
 // to <dir>/df694-{asked,new}-{light,dark}.png. Windows stay hidden (fixture).
 // A second test (DF1186): a start at the pocket with nothing cut is refused; "Everything before this
 // start is cut" lets it start, and is not remembered for the next pre-flight.
@@ -102,7 +102,7 @@ async function facedPocketPlan(page: Page): Promise<void> {
   await call('plan.create', { partId, machineLibraryItemId: machine.id })
 }
 
-test('run: a start after a stopped run asks which piece it is; a new one is sent back to the facing (DF694) @run', async ({
+test('run: a start after a stopped run is on the same piece; a new one is sent back to the facing (DF694) @run', async ({
   dfyom,
 }) => {
   test.setTimeout(300_000)
@@ -125,7 +125,7 @@ test('run: a start after a stopped run asks which piece it is; a new one is sent
   await jogToStart(page)
   await zeroXyz(page)
 
-  // ── a first start asks nothing; stopped in the pocket ───────────────────────────────────────
+  // ── a first start has no piece; stopped in the pocket ───────────────────────────────────────
   const held = await atProgress(dfyom.app, page, 'Pocket 1 · Clearing', 0.2, [
     { name: 'job.pause', args: 'job' },
   ])
@@ -141,16 +141,16 @@ test('run: a start after a stopped run asks which piece it is; a new one is sent
   await machine.getByRole('button', { name: 'Stop' }).click()
   await expect(machine.getByText('Idle')).toBeVisible({ timeout: 30_000 })
 
-  // ── the pocket counts on the facing: which piece? ───────────────────────────────────────────
+  // ── the pocket counts on the facing: the same piece ───────────────────────────────────────────
   await inspector.getByRole('button', { name: 'Resume from…' }).click()
   const resume = page.getByRole('dialog', { name: 'Resume run?' })
   await expect(resume.getByRole('combobox', { name: 'Resume at' })).toHaveText(/Pocket 1/)
   const piece = resume.getByRole('radiogroup', { name: 'Piece' })
   await expect(piece).toBeVisible({ timeout: 60_000 })
-  await expect(piece.getByRole('radio', { checked: true })).toHaveCount(0)
+  await samePiece(resume)
   await expect(resume.locator('[data-piece]')).toContainText(/Facing 1 finished.*, \d\d:\d\d/)
   const start = resume.getByRole('button', { name: 'Resume run' })
-  await expect(start).toBeDisabled()
+  await expect(start).toBeEnabled({ timeout: 60_000 })
   await shots(page, 'asked')
 
   // ── a new one: start at the facing ──────────────────────────────────────────────────────────
@@ -178,7 +178,6 @@ test('run: a start after a stopped run asks which piece it is; a new one is sent
     timeout: 60_000,
   })
   const atLine = line.getByRole('button', { name: /^Start (at line [\d,]+|simulation)$/ })
-  await expect(atLine).toBeDisabled()
   await samePiece(line)
   await expect(atLine).toBeEnabled({ timeout: 60_000 })
   await line.getByRole('radio', { name: 'New piece' }).click()
@@ -187,10 +186,8 @@ test('run: a start after a stopped run asks which piece it is; a new one is sent
   await line.getByRole('button', { name: 'Cancel' }).click()
 
   // ── the same one: the pocket to its end ─────────────────────────────────────────────────────
-  // opened again: asked again
+  // opened again: the default again
   await inspector.getByRole('button', { name: 'Resume from…' }).click()
-  await expect(piece).toBeVisible({ timeout: 60_000 })
-  await expect(piece.getByRole('radio', { checked: true })).toHaveCount(0)
   await samePiece(resume)
   await expect(start).toBeEnabled({ timeout: 60_000 })
   await start.click()

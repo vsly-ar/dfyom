@@ -364,8 +364,6 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
   const gate =
     machineGate ??
     (current?.state === 'done' && current.findings.length > 0 ? m.softLimitsFix : null) ??
-    // DF694: which piece it is decides what the start may count on
-    (current?.state === 'piece' ? runMessages.piece.gate : null) ??
     (air && current?.state === 'done' && current.airPass?.low === true && !airLowLift
       ? runMessages.airPass.lowGate
       : null) ??
@@ -897,7 +895,6 @@ export function SoftLimitResult({
   const m = runMessages.preflight
   if (check === undefined || check.state === 'checking')
     return <span className={styles['hint']}>{m.softLimitsChecking}</span>
-  if (check.state === 'piece') return <>–</>
   if (check.state === 'failed') {
     // DF639: the cause by title (the sentence under its (i)), not the error code's generic text
     const cause = checkFailure(check.error, units)

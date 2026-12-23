@@ -16,7 +16,7 @@ import { App } from '../../App'
 import { createShell, ShellProvider } from '../../shell/ShellContext'
 import { createFakeBridge, type FakeBridge } from '../../test/bridge'
 import { renderUi } from '../../test/render'
-import { runStoreOf, type AirPassView } from './run-store'
+import type { AirPassView } from './run-store'
 
 export const ok = (value: unknown = {}): CallReply => ({ ok: true, value, revision: 0 })
 
@@ -300,8 +300,6 @@ export async function renderRun(
     lastPort?: RememberedPort
     /** DF655: the first setup's operations at 50000 rpm, above the machine's spindle. */
     spindleOver?: boolean
-    /** A plan never run on this machine: the pre-flight preselects Air pass (APQ7). Default: it ran. */
-    neverRun?: boolean
   } = {},
 ) {
   const s = await planSetup()
@@ -378,12 +376,6 @@ export async function renderRun(
   await within(nav()).findByRole('button', { name: 'Connect' })
   // a serial port is the default (DF101); these tests run the virtual machine unless they choose
   await r.user.click(within(nav()).getByRole('radio', { name: 'Simulation' }))
-  if (opts.neverRun !== true)
-    act(() =>
-      runStoreOf(bridge).setState({
-        ranPlans: new Set([`virtual:${planId}`, `serial:${planId}`]),
-      }),
-    )
   const callsOf = (name: string) => bridge.calls.filter((c) => c.name === name).map((c) => c.args)
   return { ...r, bridge, shell, machine, nav, dock, callsOf, plan: () => s.plan(planId), s }
 }

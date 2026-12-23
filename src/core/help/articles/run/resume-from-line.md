@@ -25,12 +25,12 @@ Each start in the list names its pass, its operation and, in a Clones, the copy 
 
 ## Same piece or new
 
-Run remembers what the last run cut, not in which blank, and it cannot see that you clamped another one. A start that counts on that record asks for the **Piece** and waits for the answer: after a stop, at a stop line, and for the next setup.
+Run remembers what the last run cut, not in which blank, and it cannot see that you clamped another one. A start that counts on that record shows the **Piece**: after a stop, at a stop line, and for the next setup. **Same as the last run** is chosen at first; choose **New piece** when you clamped another blank.
 
 - **Same as the last run**: the finished operations count as cut.
 - **New piece**: nothing counts as cut. When the start needs an earlier operation, it names the one to start at. The run begins a new record.
 
-Operations marked [[already-cut|already cut]] ask nothing. The answer is for this start only.
+Operations marked [[already-cut|already cut]] show no choice. The choice is for this start only.
 
 ## After the plan changed
 

@@ -1,7 +1,8 @@
 // Hardening DF694: "Piece: Same as the last run · New piece" in the pre-flight and the setup-change
 // prompt. Shown when `run.job.check` refused the start for want of it (rule `pieceUnknown`), with
-// what the last run's record holds under it; nothing is chosen at first, and the choice is for
-// this start only (run-store `NO_PIECE`). The explanation is behind the (i).
+// what the last run's record holds under it. DF1223: "Same as the last run" is chosen at first
+// (run-store `checkRun`); "New piece" stays chosen until the dialog closes (`newPiece`). The
+// explanation is behind the (i).
 // Doc: docs/modes/run-operations.md#the-same-piece-or-a-new-one-hardening-df694,
 // docs/conventions/ui.md#run-mode-safety-ui
 import { useId } from 'react'
@@ -66,9 +67,7 @@ function EarlierCut(): React.JSX.Element | null {
 
 function Piece(): React.JSX.Element | null {
   const store = useRunStore()
-  const ask = useRun((s) =>
-    s.preflightCheck.state === 'piece' ? s.preflightCheck.ask : s.pieceAsk,
-  )
+  const ask = useRun((s) => s.pieceAsk)
   const piece = useRun((s) => s.piece)
   const factsId = useId()
   if (ask === undefined) return null

@@ -2651,7 +2651,6 @@ export const runMessages = {
     label: 'Piece',
     same: 'Same as the last run',
     new: 'New piece',
-    gate: 'Choose the piece',
     /** DF1186: the operator's word instead of the record ("start anyway"). */
     allCut: 'Everything before this start is cut',
     allCutHint:

@@ -6,7 +6,7 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { expectNoAxeViolations } from '../../test/render'
 import { connectAndHome, renderRun } from './run-mode.fixture'
-import { ranKey, runStoreOf, type AirPassView } from './run-store'
+import { runStoreOf, type AirPassView } from './run-store'
 
 type T = Awaited<ReturnType<typeof renderRun>>
 
@@ -23,6 +23,14 @@ const inspectorOf = async (t: T) => {
 async function preflightOf(t: T): Promise<HTMLElement> {
   await t.user.click(button(await inspectorOf(t), 'Start run'))
   return screen.findByRole('dialog', { name: 'Start run?' })
+}
+
+/** The pre-flight with Air pass chosen (Cut is preselected, DF1223). */
+async function airPreflightOf(t: T): Promise<HTMLElement> {
+  const d = await preflightOf(t)
+  expect(radio(d, 'Cut')).toBeChecked()
+  await t.user.click(radio(d, 'Air pass'))
+  return d
 }
 
 const about = (t: T) => ({ planId: t.plan().id, setupId: t.plan().setups.at(-1)!.id })
@@ -48,10 +56,10 @@ const toIdle = (t: T) => {
 const summary = (t: T, extra = {}) => ({ ...about(t), elapsedSeconds: 65, ...extra })
 
 describe('Cut or Air pass in the pre-flight', () => {
-  it('a plan never run: Air pass is chosen; the button, the check and the start say so', async () => {
-    const t = await renderRun({ neverRun: true })
+  it('Cut is chosen for a plan never run too; Air pass: the button, the check and the start say so', async () => {
+    const t = await renderRun()
     await connectAndHome(t)
-    const d = await preflightOf(t)
+    const d = await airPreflightOf(t)
     expect(radio(d, 'Air pass')).toBeChecked()
     expect(within(d).queryByRole('button', { name: 'Start simulation' })).toBeNull()
     const start = button(d, 'Start air pass')
@@ -68,10 +76,10 @@ describe('Cut or Air pass in the pre-flight', () => {
     expect(t.callsOf('run.job.start')).toEqual([{ ...about(t), airPass: {} }])
   })
 
-  it('Cut instead: checked again, and started without any air pass', async () => {
-    const t = await renderRun({ neverRun: true })
+  it('back to Cut: checked again, and started without any air pass', async () => {
+    const t = await renderRun()
     await connectAndHome(t)
-    const d = await preflightOf(t)
+    const d = await airPreflightOf(t)
     await waitFor(() => expect(button(d, 'Start air pass')).toBeEnabled())
     await t.user.click(radio(d, 'Cut'))
     const start = button(d, 'Start simulation')
@@ -109,45 +117,10 @@ describe('Cut or Air pass in the pre-flight', () => {
     expect(t.callsOf('run.job.start')).toEqual([])
   })
 
-  it('what counts as run on this machine: its own last run, not a simulation’s', async () => {
-    const t = await renderRun({ neverRun: true })
-    await connectAndHome(t)
-    const { planId, setupId } = about(t)
-    const chosen = () => {
-      act(() => store(t).setPreflightOpen(true))
-      const kind = store(t).runKind
-      act(() => store(t).setPreflightOpen(false))
-      return kind
-    }
-    const last = { jobId: 'run-0', planId, setupId, outcome: 'done' } as const
-    expect(chosen()).toBe('airPass')
-    t.machine.push({ lastRun: { ...last, real: true } })
-    expect(chosen()).toBe('airPass')
-    t.machine.push({ lastRun: last })
-    expect(chosen()).toBe('cut')
-    const { lastRun: _last, ...none } = t.machine.status
-    t.machine.status = none
-    t.machine.push({})
-    act(() =>
-      runStoreOf(t.bridge).setState({
-        ranPlans: new Set([ranKey(planId, { connection: { target: 'serial' } } as never)]),
-      }),
-    )
-    expect(chosen()).toBe('airPass')
-  })
-
-  it('Start the cut chooses Cut also on a machine the plan never ran on', async () => {
-    const t = await renderRun({ neverRun: true })
-    await connectAndHome(t)
-    const { planId, setupId } = about(t)
-    act(() => store(t).openCut(planId, setupId))
-    expect(store(t)).toMatchObject({ preflightOpen: true, runKind: 'cut' })
-  })
-
   it('AP2: a start at a line as an air pass: the raised program is read, checked and started there', async () => {
-    const t = await renderRun({ neverRun: true })
+    const t = await renderRun()
     await connectAndHome(t)
-    const d = await preflightOf(t)
+    const d = await airPreflightOf(t)
     await waitFor(() => expect(button(d, 'Start air pass')).toBeEnabled())
     // its lines are read as the air pass has them, not as the cut does
     expect(t.callsOf('run.job.check').at(-1)).toMatchObject({ program: true, airPass: {} })
@@ -171,7 +144,7 @@ describe('Cut or Air pass in the pre-flight', () => {
   })
 
   it('AP2: "Start from here" offers the choice with Cut chosen; another kind starts over', async () => {
-    const t = await renderRun({ neverRun: true })
+    const t = await renderRun()
     await connectAndHome(t)
     act(() => store(t).startFromHere(15, []))
     const d = await screen.findByRole('dialog', { name: 'Start run?' })
@@ -183,7 +156,7 @@ describe('Cut or Air pass in the pre-flight', () => {
   })
 
   it('a resume offers no air pass', async () => {
-    const t = await renderRun({ neverRun: true })
+    const t = await renderRun()
     await connectAndHome(t)
     act(() => store(t).openResume(t.plan().setups.at(-1)!.operations[1]!.id))
     const d = await screen.findByRole('dialog', { name: 'Resume run?' })
@@ -192,9 +165,9 @@ describe('Cut or Air pass in the pre-flight', () => {
   })
 
   it('a lift below the default one waits for its confirm; another lift asks again', async () => {
-    const t = await renderRun({ neverRun: true })
+    const t = await renderRun()
     await connectAndHome(t)
-    const d = await preflightOf(t)
+    const d = await airPreflightOf(t)
     await waitFor(() => expect(button(d, 'Start air pass')).toBeEnabled())
     const lift = async (text: string) => {
       const field = within(d).getByRole('textbox', { name: 'Lift' })
@@ -222,7 +195,7 @@ describe('Cut or Air pass in the pre-flight', () => {
   })
 
   it('no room: refused with the lift that fits; lowered retracts and the cut’s findings are told', async () => {
-    const t = await renderRun({ neverRun: true })
+    const t = await renderRun()
     const normal = t.machine.air
     t.machine.air = () => ({
       code: 'run.airPass',
@@ -238,7 +211,7 @@ describe('Cut or Air pass in the pre-flight', () => {
       frames: [],
     })
     await connectAndHome(t)
-    const d = await preflightOf(t)
+    const d = await airPreflightOf(t)
     expect(await within(d).findByText('Not enough Z travel for the air pass')).toBeVisible()
     expect(d).toHaveTextContent(/needs 1\.750 mm more above the stock.*18\.750 mm fits/)
     expect(button(d, 'Start air pass')).toBeDisabled()
@@ -302,9 +275,9 @@ describe('an air pass that runs or ended', () => {
   })
 
   it('complete: Start the cut opens the checks with Cut chosen; nothing reads Run complete', async () => {
-    const t = await renderRun({ neverRun: true })
+    const t = await renderRun()
     await connectAndHome(t)
-    const d = await preflightOf(t)
+    const d = await airPreflightOf(t)
     await waitFor(() => expect(button(d, 'Start air pass')).toBeEnabled())
     await t.user.click(button(d, 'Start air pass'))
     streamAir(t)

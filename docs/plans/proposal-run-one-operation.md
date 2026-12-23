@@ -87,7 +87,7 @@ The column above that start must be empty. It is, when the passes before it are 
 
 | Situation                                                                     | On screen                           | Effect                                                                              |
 | ----------------------------------------------------------------------------- | ----------------------------------- | ----------------------------------------------------------------------------------- |
-| Piece not answered while the record counts                                    | Piece, nothing chosen               | **Blocks** (DF694)                                                                  |
+| The record counts and the piece is not said                                   | Piece, the same one chosen          | None: New piece is one click away (DF694, DF1223)                                   |
 | The cut would go deeper than planned, or a rapid would hit standing material  | "Not cut before: Facing 1"          | **Blocks** (DF691 rules, refusal `earlierUnfinished`)                               |
 | An earlier operation not proven, but nothing goes deeper or collides          | "Facing 1 not known"                | Warns; the toolpath is planned with that material standing                          |
 | No surface left to touch off on                                               | "No surface for Z zero"             | **Blocks**                                                                          |
