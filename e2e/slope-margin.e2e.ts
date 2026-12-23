@@ -71,8 +71,13 @@ async function planChecks(page: Page) {
   await expect(page.getByRole('radio', { name: 'Plan' })).toBeChecked()
   const inspector = page.getByRole('complementary', { name: 'Inspector' })
   if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
-  const generate = page.getByRole('button', { name: 'Generate toolpaths' })
-  if (await generate.isVisible()) await generate.click({ force: true })
+  // the navigator's: the inspector can have one too
+  const generate = page
+    .getByRole('navigation', { name: 'Navigator' })
+    .getByRole('button', { name: 'Generate toolpaths' })
+  // waited for: right after the switch to Plan it may not be drawn yet
+  await expect(generate).toBeVisible()
+  await generate.click({ force: true })
   await expect(
     page.getByText(/^All toolpaths up to date$|^(\d+) of \1 toolpaths up to date$/).first(),
   ).toBeVisible({ timeout: 180_000 })

@@ -367,7 +367,9 @@ test('setup inspector: a clamp under the holder decides a run’s stickout; the 
   const wide = operations.find((o) => o.designOperationIds.includes('pocket2'))!
   await call('plan.operation.update', { planId, planOperationId: wide.id, stickout: '8' })
   const generate = navigator.getByRole('button', { name: 'Generate toolpaths' })
-  if (await generate.isVisible()) await generate.click()
+  // waited for: right after the switch to Plan it may not be drawn yet
+  await expect(generate).toBeVisible()
+  await generate.click()
   await expect(chip).toHaveAttribute('data-colliding', '', { timeout: 30_000 })
   await expect(chip).toHaveText('Stickout 8 mm')
   await render(page, 'df132-holder-ghost-collision')
