@@ -61,6 +61,7 @@ import { framedWallCorner, planPocketOpening } from './pocket-opening'
 import { setStickoutOf } from './set-stickout'
 import { segmentDistance, type Prism } from './workholding/obstacles'
 import { setupWorkholding } from './workholding/setup'
+import { maxOf, minOf } from '../../shared/long-arrays'
 
 /** What decides how far out one operation needs its tool. */
 export interface StickoutCause {
@@ -368,7 +369,7 @@ function boxOf(area: AxisArea): AxisArea {
   return {
     rings: [
       {
-        points: rectangle(Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)),
+        points: rectangle(minOf(xs), minOf(ys), maxOf(xs), maxOf(ys)),
         closed: true,
       },
     ],

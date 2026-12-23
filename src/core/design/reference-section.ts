@@ -20,6 +20,7 @@ import type { Vec2 } from '../geometry/model'
 import { LoopSchema, Vec2Schema } from '../geometry/schemas'
 import { insideCorners } from '../geometry/shape-measure'
 import type { SectionChain } from './mesh-section'
+import { minOf } from '../../shared/long-arrays'
 
 export interface SectionFitOptions {
   /** mm. */
@@ -108,7 +109,7 @@ export function loopInsideCorners(l: Loop): { minInsideRadius?: number; sharp: V
   const corners = insideCorners([l], -1)
   const sharp = corners.filter((c) => c.radius === 0).map((c) => c.at)
   const radii = corners.filter((c) => c.radius > 0).map((c) => c.radius)
-  return radii.length === 0 ? { sharp } : { minInsideRadius: Math.min(...radii), sharp }
+  return radii.length === 0 ? { sharp } : { minInsideRadius: minOf(radii), sharp }
 }
 
 /**

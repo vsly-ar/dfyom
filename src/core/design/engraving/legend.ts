@@ -10,6 +10,7 @@ import type { Region2dPort } from '../../geometry/2d/port'
 import type { LinePathLevels } from '../../geometry/model'
 import type { ShapeDTO } from '../shape.dto'
 import { engravingResolved } from './engraving'
+import { pushAll } from '../../../shared/long-arrays'
 
 /** Levels closer than this are one tick. */
 export const LEGEND_STEP = 0.01
@@ -62,7 +63,7 @@ export function lineLegend(
       const featureId = OWNED_LINES.exec(id)?.[1]
       const r = featureId === undefined ? undefined : engravingResolved(featureId, shapes, port)
       if (r === undefined) values.push(1)
-      else values.push(...pathLevelValues(r.lines.map((l) => l.levels)))
+      else for (const v of pathLevelValues(r.lines.map((l) => l.levels))) values.push(v)
       continue
     }
     for (const item of s.items) {
@@ -70,7 +71,7 @@ export function lineLegend(
       const lv = item.kind === 'path' ? item.levels : undefined
       if (lv === undefined) values.push(1)
       else if (typeof lv === 'number') values.push(lv)
-      else values.push(...lv)
+      else pushAll(values, lv)
     }
   }
   return legendOf(values)

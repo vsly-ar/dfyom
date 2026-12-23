@@ -58,6 +58,7 @@ import {
 } from './2d/model'
 import type { Region2dPort } from './2d/port'
 import { isRegion2dTrap } from './2d/traps'
+import { pushAll } from '../../shared/long-arrays'
 
 /**
  * How far the solid's tool runs past the edge into the air (mm): the circular chamfer's run-in
@@ -416,7 +417,7 @@ function pieceMeshes(
   for (const i of swept) {
     const s = sweptChords({ ...sweep, path: { pieces: [pieces[i]!] } }, label)
     if (s.isErr()) return s
-    out.push(...s.unwrap())
+    pushAll(out, s.unwrap())
   }
   if (stats !== undefined)
     stats.value = {
@@ -656,7 +657,7 @@ function chosenBands(
     const one: ChamferSweep = { ...sweep, path: { pieces: [{ outer, holes: [] }] } }
     const m = sweepMeshes(one, levels, label, ctx, true)
     if (m.isErr()) return m
-    out.push(...m.unwrap())
+    pushAll(out, m.unwrap())
   }
   return Ok(out)
 }
@@ -992,7 +993,7 @@ function loopLoft(
         if (ok.unwrap() !== undefined) return loftInvalid(ok.unwrap()!, { offset: d })
       }
       // the shrunk rings reversed: the region between them is on every ring's left
-      rs.push(...(sg > 0 ? side.map((r) => [...r].reverse()) : side))
+      pushAll(rs, sg > 0 ? side.map((r) => [...r].reverse()) : side)
     }
     checked = lv.rho
     rings.push(rs)
@@ -1406,7 +1407,7 @@ function sideSweeps(
     // the ring's end and start chords are one stretch
     const tail = groups.at(-1)!
     if (groups.length > 1 && tail.keep === groups[0]!.keep) {
-      groups[0]!.pts.unshift(...tail.pts.slice(0, -1))
+      groups[0]!.pts = [...tail.pts.slice(0, -1), ...groups[0]!.pts]
       groups.pop()
     }
     const near = (p: Vec2): SideEnd | undefined => {

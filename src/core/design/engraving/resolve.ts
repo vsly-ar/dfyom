@@ -46,6 +46,7 @@ import type { EngravingRecord, FoldRecord, ShapeItem } from '../shape.dto'
 import { definitionOf, requirePort, resolveShape } from '../shape'
 import { pathLevelProfile } from '../shape-items'
 import { engravingPreset, presetLines, type MotifLine } from './presets'
+import { maxOf, pushAll } from '../../../shared/long-arrays'
 
 /** Most elements (lines and arcs) of one engraved pattern (the SVG import limit, `engravingTooMany`). */
 export const ENGRAVING_ELEMENTS_MAX = 20_000
@@ -127,7 +128,7 @@ function shapeMotifLines(
   if (s.kind === 'paths') return Ok(s.paths.map((p) => ({ elements: p.elements, closed: false })))
   // a closed shape takes one level, its items' deepest (engraved-patterns.md E2)
   const all = paths.flatMap((i) => (typeof i.levels === 'number' ? [i.levels] : i.levels!))
-  const level = all.length === 0 ? 1 : Math.max(...all)
+  const level = all.length === 0 ? 1 : maxOf(all)
   return Ok(
     regionLoops(s.region).map((l) => ({
       elements: l.elements,
@@ -155,7 +156,7 @@ function motifOf(
   for (const [k, id] of rec.motif.shapeIds.entries()) {
     const r = shapeMotifLines(p.unwrap(), shapes, id, k)
     if (r.isErr()) return r
-    lines.push(...r.unwrap())
+    pushAll(lines, r.unwrap())
   }
   const frame = chainBounds(lines.flatMap((l) => l.elements))
   if (frame === undefined) return invalid(['motif'], 'engravingEmpty', 'the motif has no line')
@@ -362,7 +363,7 @@ function resolveUncached(
       l.levels === undefined
         ? null
         : l.closed
-          ? { kind: 'loops', level: Math.max(...l.levels.level) }
+          ? { kind: 'loops', level: maxOf(l.levels.level) }
           : { kind: 'path', u: l.levels.u, level: l.levels.level }
     const shape: ShapeGeometry = l.closed
       ? {
@@ -606,7 +607,7 @@ function rawLine(l: MotifLine, elements: readonly Element[]): RawLine {
     lv === undefined
       ? { s: [0, L], d: [1, 1] }
       : l.closed
-        ? { s: [0, L], d: [Math.max(...lv.level), Math.max(...lv.level)] }
+        ? { s: [0, L], d: [maxOf(lv.level), maxOf(lv.level)] }
         : { s: lv.u.map((u) => u * L), d: [...lv.level] }
   return { elements, closed: l.closed, profile }
 }
@@ -623,7 +624,7 @@ function engravingLine(l: RawLine): EngravingLine {
           region: { pieces: [{ outer: { elements: [...l.elements] }, holes: [] }] },
         },
       },
-      levels: flat ? null : { kind: 'loops', level: Math.max(...l.profile.d) },
+      levels: flat ? null : { kind: 'loops', level: maxOf(l.profile.d) },
     }
   const L = l.profile.s.at(-1)! || 1
   return {
@@ -762,7 +763,7 @@ function tiled(
     tiles++
     for (const l of kept) elements += l.elements.length
     if (elements > ENGRAVING_ELEMENTS_MAX * 2) return tooMany()
-    placed.push(...kept)
+    pushAll(placed, kept)
   }
   // seams: coincident elements once (the higher level kept), then lines meeting chained
   const { lines: once, coincident } = dropCoincident(placed)

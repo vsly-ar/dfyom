@@ -73,6 +73,7 @@ import {
   useDesignWarnings,
   useCommand,
 } from './useDesign'
+import { maxOf, minOf } from '../../../../shared/long-arrays'
 
 /** EB4: the Edges filter picks no surface. */
 
@@ -354,7 +355,7 @@ export function useDesignScene(active: boolean): SceneProps {
       const us = top.map((p) => p[0])
       const vs = top.map((p) => p[1])
       const w = top[0]![2]
-      const [u0, u1, v0, v1] = [Math.min(...us), Math.max(...us), Math.min(...vs), Math.max(...vs)]
+      const [u0, u1, v0, v1] = [minOf(us), maxOf(us), minOf(vs), maxOf(vs)]
       guide = [
         [
           [u0, v0],

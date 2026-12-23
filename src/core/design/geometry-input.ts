@@ -120,6 +120,7 @@ import {
 } from '../geometry/slope'
 import { EDGE_LEVEL_TOLERANCE, type EdgeTop } from '../geometry/edge-top'
 import { edgeHeight } from './edge-height'
+import { maxOf } from '../../shared/long-arrays'
 
 const vec2 = (p: Point) => [p[0].canonical, p[1].canonical] as const
 
@@ -1013,7 +1014,7 @@ function linePathLevels(
     const lv = (i as Extract<ShapeItem<Quantity>, { kind: 'path' }>).levels!
     return typeof lv === 'number' ? [lv] : lv
   })
-  return { kind: 'loops', level: Math.max(...all) }
+  return { kind: 'loops', level: maxOf(all) }
 }
 
 /** A pattern's own chamfers: its top edges (P3) and its through cells' bottom edges (P5). */

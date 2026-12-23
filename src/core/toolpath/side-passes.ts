@@ -57,6 +57,7 @@ import { PAD_SHARE } from './region-open-entry'
 import { BESIDE_MARGIN, OVER_BOTTOM } from './beside-stock'
 import { loopRing } from './region-rings'
 import { TRAVEL_MARGIN } from './material-check'
+import { maxOf } from '../../shared/long-arrays'
 
 /** The first pass of a level takes this share of the load: the stock's real edge is not known. */
 export const FIRST_LOAD = 0.6
@@ -1371,7 +1372,7 @@ export function generateSidePasses(
         for (const r of runs) {
           emit(r, l.z)
           cutRuns.push(r)
-          maxDeg = Math.max(maxDeg, ...r.deg)
+          maxDeg = maxOf(r.deg, maxDeg)
         }
         level.cut(runs)
       }

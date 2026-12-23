@@ -22,6 +22,7 @@ import {
 import type { DecorStrategy } from './decorative'
 import type { ToolpathTool, Vec2, Vec3 } from './model'
 import { toolProfile } from './tool-profile'
+import { pushAll } from '../../shared/long-arrays'
 
 /** A clipped piece shorter than this is left out (mm). */
 const MIN_PIECE = 0.3
@@ -188,8 +189,8 @@ function radialStrokes(
     }
     pts.push(at(end, depth))
     const pieces = clipPolyline(loops, pts, MIN_PIECE)
-    if (k % 2 === 0) out.push(...pieces)
-    else out.push(...[...pieces].reverse().map((p) => [...p].reverse()))
+    if (k % 2 === 0) pushAll(out, pieces)
+    else for (const p of [...pieces].reverse()) out.push([...p].reverse())
   })
   return out
 }

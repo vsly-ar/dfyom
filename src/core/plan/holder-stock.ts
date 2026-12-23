@@ -54,6 +54,7 @@ import type { LoadedPlan } from './plan'
 import type { SetupDTO } from './plan.dto'
 import { stockEnvelope } from './workholding/envelope'
 import { holderSizes } from './workholding/findings'
+import { maxOf } from '../../shared/long-arrays'
 
 /** The truth's cell for the check (mm): fine enough under the 1 mm margin, coarser past 1 M cells. */
 export const HOLDER_CELL = 0.25
@@ -249,7 +250,7 @@ function operationHit(
       at: worst.end,
       moveIndex: worst.hit.index,
       moves: own.length,
-      ...(lifts.length === 0 ? {} : { neededStickout: Math.max(...lifts) }),
+      ...(lifts.length === 0 ? {} : { neededStickout: maxOf(lifts) }),
     }
   }
 }

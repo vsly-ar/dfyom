@@ -33,6 +33,7 @@ import {
   slotRegion,
 } from './through-depth'
 import type { FaceWaste } from './waste'
+import { maxOf } from '../../shared/long-arrays'
 
 type Profile = Extract<OperationGeometry, { kind: 'profile' }>
 
@@ -104,8 +105,8 @@ export function bandLeft(
     const b = chainBounds(regionLoops(region).flatMap((l) => l.elements))
     if (b === undefined) continue
     const at: Vec2 = [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2]
-    const reach = Math.max(
-      ...regionLoops(region).flatMap((l) =>
+    const reach = maxOf(
+      regionLoops(region).flatMap((l) =>
         l.elements.map((e) => closestOnChains(chains, e.a)?.distance ?? 0),
       ),
     )

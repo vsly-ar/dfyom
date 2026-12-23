@@ -12,6 +12,7 @@ import type { StrategyKey } from '../../../../../../core/plan/passes/fields'
 import type { MoveRole, Pass, Toolpath, Vec3 } from '../../../../../../core/toolpath/model'
 import { peckDepths } from '../../../../../../core/toolpath/stats'
 import { segmentGroupOfRole, type RoleGroup } from '../../../../viewport/toolpath-lines'
+import { maxOf, minOf } from '../../../../../../shared/long-arrays'
 
 export type Pt = readonly [number, number]
 
@@ -211,6 +212,12 @@ export function cutLevels(moves: PassMoves): number[] {
   return out
 }
 
+/** The box of a path's coordinates. */
+function boxOf(us: readonly number[], vs: readonly number[]): Box2 | undefined {
+  if (us.length === 0) return undefined
+  return { min: [minOf(us), minOf(vs)], max: [maxOf(us), maxOf(vs)] }
+}
+
 /** The plan-view box of the moves that touch material (cutting, entry, leads; drill holes). */
 export function planBox(moves: PassMoves): Box2 | undefined {
   const xs: number[] = []
@@ -224,8 +231,7 @@ export function planBox(moves: PassMoves): Box2 | undefined {
     xs.push(d.at[0])
     ys.push(d.at[1])
   }
-  if (xs.length === 0) return undefined
-  return { min: [Math.min(...xs), Math.min(...ys)], max: [Math.max(...xs), Math.max(...ys)] }
+  return boxOf(xs, ys)
 }
 
 /** The section box (X, Z) of the same moves, with the stock top Z0 and the drills' retracts. */
@@ -241,8 +247,7 @@ export function sectionBox(moves: PassMoves): Box2 | undefined {
     xs.push(d.at[0])
     zs.push(d.bottom, d.retract)
   }
-  if (xs.length === 0) return undefined
-  return { min: [Math.min(...xs), Math.min(...zs)], max: [Math.max(...xs), Math.max(...zs)] }
+  return boxOf(xs, zs)
 }
 
 export function unionBox(boxes: readonly (Box2 | undefined)[]): Box2 | undefined {

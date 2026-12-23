@@ -8,6 +8,7 @@
  */
 import type { Issue } from '../../../shared/errors/app-error'
 import { fail, Ok, type AppResult } from '../../../shared/result'
+import { pushAll } from '../../../shared/long-arrays'
 
 export const DXF_WHERE = 'dxf.import'
 
@@ -251,7 +252,7 @@ export function readDxf(text: string): AppResult<DxfDocument> {
       }
     } else if (name === 'ENTITIES') {
       const body = readEntities(i, ENDSEC)
-      entities.push(...body.list)
+      pushAll(entities, body.list)
       i = body.next
     } else {
       while (i < pairs.length && !(is(i, 0, 'ENDSEC') || is(i, 0, 'EOF'))) i++

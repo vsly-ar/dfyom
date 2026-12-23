@@ -5,6 +5,7 @@
 // not rim to rim (71.43 mm). Pure and headless: segments in, points out, any frame.
 // Doc: docs/conventions/ui.md#snap-and-measure
 import type { Vec3 } from './model'
+import { pushAll } from '../../shared/long-arrays'
 
 /** A full circle of feature edges: its centre, radius and plane normal (unit). */
 export interface EdgeCircle {
@@ -294,7 +295,7 @@ export function edgeSnapFeatures(
         continue
       }
     }
-    midpoints.push(...runMidpoints(ps, loop.closed, cosStraight, minRun))
+    pushAll(midpoints, runMidpoints(ps, loop.closed, cosStraight, minRun))
   }
   return { circles, midpoints }
 }

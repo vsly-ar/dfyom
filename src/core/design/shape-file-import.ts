@@ -41,6 +41,7 @@ import { shapeName } from './shape'
 import type { ShapeDTO } from './shape.dto'
 import { svgShapeItems } from './shape-import'
 import { draftShapes, nextShapeNumber, settleItems } from './shape-store'
+import { pushAll } from '../../shared/long-arrays'
 
 /** The stock margin round a new part's outline (import.md § Several parts in one file). */
 export const PARTS_MARGIN_MM = 10
@@ -280,7 +281,7 @@ export function writeShapes(
     })
     n++
   }
-  draftShapes(draft, partId).push(...added)
+  pushAll(draftShapes(draft, partId), added)
   return Ok(added)
 }
 

@@ -46,6 +46,7 @@ import { isClosedLine, isOpenShape } from './surfaces'
 import { areaOffFloor, floorStart, slotBand } from './floor-start'
 import type { Outline } from '../geometry/outline'
 import type { ShapeFacts, ShapeFactsTable } from './validate'
+import { pushAll } from '../../shared/long-arrays'
 
 const WHERE = 'placeShape'
 
@@ -321,7 +322,7 @@ export function shapeFacts(
           const placed = placeShape(port, p, shapes)
           if (placed.isErr()) return Err(placed.unwrapErr().prefixIssues('operations', op.id))
           const o = placed.unwrap().outline
-          if (o.kind === 'region') lengths.push(...regionLoops(o.region).map(chainLength))
+          if (o.kind === 'region') pushAll(lengths, regionLoops(o.region).map(chainLength))
         }
       out.set(op.id, {
         open,

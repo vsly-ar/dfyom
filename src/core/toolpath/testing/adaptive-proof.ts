@@ -31,6 +31,8 @@ export interface AdaptiveProof {
   readonly links: EngagementSummary
   readonly rapidsInMaterial: number
   readonly result: EngagementResult
+  /** Whether a move is a cut of the passes (neither bore nor loop): those `passes` sums up. */
+  isPass(m: MoveEngagement): boolean
   /**
    * Names the largest sample of `s` (one of the summaries above): its move, the pass, the move
    * before it and the oracle's own counts, for an assertion's message (DF628: a one-off 360° on a
@@ -152,10 +154,12 @@ export function proveAdaptive(
       `moves ${r.moves.length}, steps ${list.length}, samples ${r.samples.count}, bore ${bore.size}, loop ${loop.size}`,
     ].join('; ')
   }
+  const isPass = (m: MoveEngagement) => rough(m) && m.role === 'cut' && !bore.has(m) && !loop.has(m)
   return {
     explain,
+    isPass,
     limit: loadAngle(o.optimalLoad, o.radius),
-    passes: summarise(r, (m) => rough(m) && m.role === 'cut' && !bore.has(m) && !loop.has(m)),
+    passes: summarise(r, isPass),
     loop: summarise(r, (m) => rough(m) && loop.has(m)),
     bore: summarise(r, (m) => rough(m) && bore.has(m)),
     all: summarise(r, (m) => rough(m) && (m.role === 'cut' || m.role === 'ramp')),

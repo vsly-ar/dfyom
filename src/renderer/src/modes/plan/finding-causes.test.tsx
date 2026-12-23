@@ -281,6 +281,28 @@ describe('plan findings of one cause (DF300)', () => {
         { planOperationId: 'op4', passes: [{ type: 'clear', params: { clearing: 'adaptive' } }] },
       ],
     })
+    // DF1279: adaptive much slower than the offset passes, back on the pass that has it
+    const plain = {
+      ...pair,
+      rule: 'adaptiveSlower',
+      field: 'passes.rough.clearing',
+      message: 'slow',
+      params: { stepdown: 0.25, seconds: 424, before: 2647, pass: 'profile' },
+    }
+    const back = {
+      params: { clearing: null },
+      feeds: { overrides: { stepdown: null, stepover: null, feedRate: null } },
+    }
+    expect(findingTitle(plain)).toBe('Adaptive: 44 min 7 s, offset 7 min 4 s')
+    expect(findingFix(plain, [], 'mm')).toEqual({
+      label: 'Use offset clearing',
+      kind: 'plain',
+      tip: 'Stepdown 0.25 mm, full-width slots',
+      edits: [{ planOperationId: 'op4', passes: [{ type: 'rough', ...back }] }],
+    })
+    expect(findingFix({ ...plain, field: 'clearing' }, [], 'mm')?.edits).toEqual([
+      { planOperationId: 'op4', passes: [{ type: 'profile', ...back }] },
+    ])
     // DF984: a setup's order, no operation's (docs/modes/plan-v0.4.md#passes-with-their-own-tool-df984)
     expect(
       findingFix(

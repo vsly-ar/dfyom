@@ -36,6 +36,7 @@ import { orientRegion, translateRegion } from '../../geometry/2d/place'
 import type { Region2dPort } from '../../geometry/2d/port'
 import type { FoldRecord, PatternRecord, ShapeItem } from '../shape.dto'
 import { latticePairs, patternWeb, type LatticePair, type PatternWeb, type WebInput } from './web'
+import { pushAll } from '../../../shared/long-arrays'
 
 /** Most cells of one pattern (`patternTooMany`; S8: 2 000 with the P1 changes). */
 export const PATTERN_CELLS_MAX = 2000
@@ -433,7 +434,7 @@ export function resolvePattern(
     whole.forEach((n, i) =>
       pieces.push(...translateRegion(wholeCells[i]!, [n[0] + 0, n[1] + 0]).pieces),
     )
-    pieces.push(...fragments)
+    pushAll(pieces, fragments)
   }
   let region: Region = { pieces }
   if (p.clip !== undefined) {
@@ -941,7 +942,7 @@ export function clipToRect(
       const k = holder(mutable, h.elements[0]!.a)
       if (k >= 0) mutable[k]!.holes.push(h)
     }
-    out.push(...mutable)
+    pushAll(out, mutable)
   }
   return Ok({ pieces: out })
 }

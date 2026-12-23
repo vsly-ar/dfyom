@@ -2471,6 +2471,9 @@ export const planMessages = {
       /** DF1143 */
       stepdown: 'Reset stepdown',
       adaptive: 'Use adaptive clearing',
+      /** DF1279 */
+      plain: 'Use offset clearing',
+      plainTip: (stepdown: string) => `Stepdown ${stepdown}, full-width slots`,
       /** DF988, DF1002: a floor pass One way, of a `plan.facingFinish` note. */
       face: 'Finish one way',
       faceTip: (stepover: string) => `Floor pass one way, rows ${stepover} apart`,
@@ -2929,6 +2932,23 @@ export function findingText(
           return sentence(message)
         return `The pass takes ${formatDuration(now)} at the entered stepdown and about ${estimate(auto)} at the automatic ${lengthText(own, units)}.`
       }
+      // DF1279: both times as generated, and both loads: adaptive is often chosen for its load
+      if (w.rule === 'adaptiveSlower') {
+        const n = (k: string) => (typeof p[k] === 'number' ? p[k] : undefined)
+        const [now, plain] = [n('before'), n('seconds')]
+        if (now === undefined || plain === undefined) return sentence(message)
+        const cut = (width?: number, depth?: number, load?: number) =>
+          width === undefined || depth === undefined
+            ? undefined
+            : `${lengthText(width, units)} wide and ${lengthText(depth, units)} deep${load === undefined ? '' : ` (spindle load ${load} %)`}`
+        const own = cut(n('width'), n('depth'), n('load'))
+        const slots = cut(n('diameter'), n('stepdown'), n('plainLoad'))
+        const loads =
+          own === undefined || slots === undefined
+            ? ''
+            : ` Adaptive cuts at most ${own}; offset passes cut slots ${slots}.`
+        return `Adaptive clearing takes ${formatDuration(now)} here, offset passes ${formatDuration(plain)}.${loads} Adaptive keeps the load even; offset is quicker.`
+      }
       // the width rules carry the tool diameter and the narrowest width (mm) in their params
       const target = w.rule === 'openingSize' ? 'opening' : w.rule === 'pocketSize' ? 'pocket' : ''
       const width = p[target]
@@ -3062,6 +3082,8 @@ export const FINDING_TITLES: Readonly<
       slopeAdaptive: 'Adaptive clearing is faster',
       // DF1143: an entered stepdown, over twice as slow as the automatic one
       slowStepdown: 'Slow stepdown',
+      // DF1279: adaptive over twice as slow as the offset passes
+      adaptiveSlower: 'Adaptive takes longer',
       notASide: 'Not a side',
       decorTool: 'Wrong tool for the finish',
       decorDepth: 'Finish too deep for the tool',
@@ -3367,6 +3389,13 @@ export function findingTitle(w: PlanWarning): string {
         typeof p['seconds'] === 'number'
       )
         return `Slow stepdown: ${formatDuration(p['before'])}, automatic ≈ ${estimate(p['seconds'])}`
+      // DF1279: both are generated times
+      if (
+        w.rule === 'adaptiveSlower' &&
+        typeof p['before'] === 'number' &&
+        typeof p['seconds'] === 'number'
+      )
+        return `Adaptive: ${formatDuration(p['before'])}, offset ${formatDuration(p['seconds'])}`
       if (axis !== undefined && (w.rule === 'travel' || w.rule === 'workArea'))
         return `Past the ${axis} ${w.rule === 'travel' ? 'travel' : 'work area'}`
       if (axis !== undefined && w.rule === 'outsideReach') return `Cut past the ${axis} reach`

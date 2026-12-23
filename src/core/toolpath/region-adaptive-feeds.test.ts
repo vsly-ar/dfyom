@@ -12,6 +12,7 @@ import {
   FEED_FACTOR_STEP,
   FEED_RAISE_MAX,
   MOVE_GUARD_DEG,
+  turnedDeg,
   passSegDegrees,
 } from './region-adaptive'
 import { segLength } from './path'
@@ -107,6 +108,15 @@ describe('the feed per move (AC3)', () => {
       const k = engagementFeedFactor(d, 40)
       expect(Math.abs(k / FEED_FACTOR_STEP - Math.round(k / FEED_FACTOR_STEP))).toBeLessThan(1e-9)
     }
+  })
+
+  it('turnedDeg: over the limit a step’s reading counts half its turn towards the material (DF1306)', () => {
+    const turn = (20 * Math.PI) / 180
+    expect(turnedDeg(50, turn, 53)).toBeCloseTo(60, 9)
+    // under the limit, away from the material, in the air: as read
+    expect(turnedDeg(40, turn, 53)).toBe(40)
+    expect(turnedDeg(50, -turn, 53)).toBe(50)
+    expect(turnedDeg(0, turn, 53)).toBe(0)
   })
 
   it('no cut of a pass or its loop is over the mean force the feed is rated for (DF1090)', () => {

@@ -115,6 +115,13 @@ describe('drawing model (PW9)', () => {
     expect(cutLevels(movesOfPass(pocket(), 'walls'))).toEqual([-2])
   })
 
+  it('DF1320: the boxes of a path of 200,000 moves (spread into Math.min they blanked the app)', () => {
+    const moves = Array.from({ length: 200_000 }, (_, i) => line([i % 100, i % 50, -(i % 7)]))
+    const m = movesOfPass(tp([{ kind: 'rough', moves }]), undefined)
+    expect(planBox(m)).toEqual({ min: [0, 0], max: [99, 49] })
+    expect(sectionBox(m)).toEqual({ min: [0, -6], max: [99, 0] })
+  })
+
   it("measures a clearing's stepover, helix, stepdown and depth; edit targets", () => {
     const d = byDim(passDimensions(input(pocket(), 'clear')))
     expect(d['stepover']).toMatchObject({ key: 'op.clear.stepover', view: 'plan', value: 2 })

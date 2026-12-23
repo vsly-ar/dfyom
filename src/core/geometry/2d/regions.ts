@@ -28,6 +28,7 @@ import {
   type Region,
   type RegionPiece,
 } from './model'
+import { pushAll } from '../../../shared/long-arrays'
 
 export type LoopBooleanOp = 'or' | 'and' | 'not'
 
@@ -168,7 +169,7 @@ function mergeHole(f: LoopBoolean, piece: Piece, c: Loop): AppResult<Piece[]> {
         continue
       }
       merged = pos[0]!
-      islands.push(...neg.map(ccw))
+      pushAll(islands, neg.map(ccw))
       changed = true
     }
     rest = keep
@@ -184,7 +185,7 @@ function mergeHole(f: LoopBoolean, piece: Piece, c: Loop): AppResult<Piece[]> {
   for (let i = 0; i < islands.length; i++) {
     const sub = subtractHoles(f, [islands[i]!], islandHoles[i]!)
     if (sub.isErr()) return Err(sub.unwrapErr())
-    out.push(...sub.unwrap())
+    pushAll(out, sub.unwrap())
   }
   return Ok(out)
 }
@@ -202,7 +203,7 @@ function flatMapR<T, U>(xs: readonly T[], fn: (x: T) => AppResult<U[]>): AppResu
   for (const x of xs) {
     const r = fn(x)
     if (r.isErr()) return Err(r.unwrapErr())
-    out.push(...r.unwrap())
+    pushAll(out, r.unwrap())
   }
   return Ok(out)
 }

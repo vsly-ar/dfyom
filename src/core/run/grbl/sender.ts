@@ -943,8 +943,9 @@ export class GrblSender {
     if (run?.phase !== 'headChange' || from <= run.next) return this.phaseError('replaceLines')
     const pf = preflight(lines, where)
     if (pf.isErr()) return Err(pf.unwrapErr())
-    const all = [...run.program.lines]
-    all.splice(from, lines.length, ...lines)
+    // (array spread, not splice: a program's lines overflow the stack as arguments, DF1321)
+    const old = run.program.lines
+    const all = [...old.slice(0, from), ...lines, ...old.slice(from + lines.length)]
     if (all.length !== run.program.lines.length) return this.phaseError('replaceLines')
     run.program = { ...run.program, lines: all }
     return Ok(undefined)

@@ -16,6 +16,7 @@ import {
 } from '../../geometry/2d/model'
 import type { DxfImport, DxfLayerSummary, DxfShape } from './import'
 import { isInfoLayer, nameHint, readableLayerName } from './layer-words'
+import { maxOf, minOf } from '../../../shared/long-arrays'
 
 /** How a drawing becomes parts: `one` part as drawn, a part per `layer` or per `outline`. */
 export type DxfParts = 'one' | 'layer' | 'outline'
@@ -76,8 +77,8 @@ function holds(o: OuterLoop, elements: readonly Element[], b: Bounds2): boolean 
 }
 
 const union = (bs: readonly Bounds2[]): Bounds2 => ({
-  min: [Math.min(...bs.map((b) => b.min[0])), Math.min(...bs.map((b) => b.min[1]))],
-  max: [Math.max(...bs.map((b) => b.max[0])), Math.max(...bs.map((b) => b.max[1]))],
+  min: [minOf(bs.map((b) => b.min[0])), minOf(bs.map((b) => b.min[1]))],
+  max: [maxOf(bs.map((b) => b.max[0])), maxOf(bs.map((b) => b.max[1]))],
 })
 
 /** The layers of a drawing that are information (`isInfoLayer`), in the file's order. */

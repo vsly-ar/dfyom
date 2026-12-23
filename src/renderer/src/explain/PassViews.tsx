@@ -13,6 +13,7 @@ import { explainMessages } from '../messages/explain'
 import { Anim, Diagram, DimChain, Label, usePx } from '../ui/explain'
 import { len, lenUnit } from './format'
 import styles from './views.module.css'
+import { maxOf, minOf } from '../../../shared/long-arrays'
 
 const m = explainMessages.pass
 
@@ -118,10 +119,10 @@ export function PassMotionAnim({
     ys.push(p[1])
   }
   const R = input.toolDiameter / 2
-  const minX = (xs.length > 0 ? Math.min(...xs) : 0) - R
-  const maxX = (xs.length > 0 ? Math.max(...xs) : 1) + R
-  const minY = (ys.length > 0 ? Math.min(...ys) : 0) - R
-  const maxY = (ys.length > 0 ? Math.max(...ys) : 1) + R
+  const minX = (xs.length > 0 ? minOf(xs) : 0) - R
+  const maxX = (xs.length > 0 ? maxOf(xs) : 1) + R
+  const minY = (ys.length > 0 ? minOf(ys) : 0) - R
+  const maxY = (ys.length > 0 ? maxOf(ys) : 1) + R
   const pad = 0.06 * Math.max(maxX - minX, maxY - minY)
   const label = m.motionAlt({
     levels: input.levels,

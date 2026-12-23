@@ -21,6 +21,7 @@ import {
 } from '../geometry/bevel-heights'
 import { segClosest } from './region-rings'
 import { segLength, segPoint, segReverse, segSlice, type Seg, type Seg3 } from './path'
+import { maxOf, pushAll } from '../../shared/long-arrays'
 
 /** The edges a chamfer breaks and what is around them, in its face frame (`chamferEdges`). */
 export interface ChamferEdges {
@@ -182,7 +183,7 @@ export class EdgeReach {
     this.solid = this.over(edges.part)
     this.shank = { floor: new TipFloor(edges.waste, disc), lift: tool.fluteLength }
     const zs = edges.runs.flatMap((r) => r.map((p) => p[2]))
-    this.top = Math.max(...zs)
+    this.top = maxOf(zs)
     this.tolerance =
       REACH_TOLERANCE +
       (tool.fillet === undefined && [...this.heights.values()].some((h) => h.sloped)
@@ -584,7 +585,7 @@ export class EdgeReach {
       if (line === undefined) continue
       const last = out.at(-1)
       if (last !== undefined && k > 0 && last.last === (i - 1 + n) % n && goesOn(last.last)) {
-        last.segs.push(...groups[i]!.segs)
+        pushAll(last.segs, groups[i]!.segs)
         last.last = i
       } else out.push({ first: i, last: i, line, segs: [...groups[i]!.segs] })
     }

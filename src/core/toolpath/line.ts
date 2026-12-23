@@ -20,6 +20,7 @@ import { noSteps, type Steps } from '../workers/steps'
 import { commonIssues, toolpath } from './common'
 import type { CuttingParams, FeedRole, GeneratorInput, Toolpath, ToolpathTool } from './model'
 import { MoveBuilder, segSlice, type Seg } from './path'
+import { minOf } from '../../shared/long-arrays'
 
 /** A Line in the face frame without its direction (generators are top-down). */
 export type LineOperation = Omit<LineGeometry, 'direction'>
@@ -451,7 +452,7 @@ export function cutLine(
 ): LineCutReport & { readonly end: Vec2 } {
   const { path, z } = cut
   const L = path.length
-  const deepest = Math.min(...z.z)
+  const deepest = minOf(z.z)
   const n = linePassCount(onZ - deepest, c.stepdown)
   // DF158: equal passes (a 10.6 mm cut at 0.311 is 35 × 0.3029, not 34 × 0.311 and 0.026)
   const step = (onZ - deepest) / n
@@ -472,7 +473,7 @@ export function cutLine(
   for (let k = 1; k <= n; k++) {
     const target = passTarget(z, onZ, k, step)
     // C4: a pass nowhere below the as-cut groove's floor is in the air
-    if (k < n && floor < onZ && Math.min(...target.z) >= floor - EPS) continue
+    if (k < n && floor < onZ && minOf(target.z) >= floor - EPS) continue
     const first = cuts === 0
     cuts++
     if (path.closed) {
@@ -488,7 +489,7 @@ export function cutLine(
       if (st.entry === 'plunge')
         b.line(at(sA, evalZ(target, path.fold(sA))), c.plungeRate, 'plunge')
       else {
-        const drop = zA - Math.min(...target.z)
+        const drop = zA - minOf(target.z)
         Lr = Math.max(0, drop / tan)
         if (Lr > MIN_MOVE) {
           const ramp = (s: number) => Math.max(zA - (s - sA) * tan, evalZ(target, path.fold(s)))

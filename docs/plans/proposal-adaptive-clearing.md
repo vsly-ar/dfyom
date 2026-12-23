@@ -866,6 +866,23 @@ The last is slower, as the closed dogbone above: adaptive is chosen for its load
 
 **Widened profile slots (AC7b): measured, not built.** The band is one piece all round the part, so where a clamp narrows it the split keeps nothing adaptive: the 24 × 18 part with its front side blocked falls back with or without the split (104 s in 6061 at 50 %, 53 s at 100 %). Nor would it pay: the free band takes adaptive 838 s against 104 s by offset passes.
 
+#### A relief's narrow lobe (DF1278): measured, not built
+
+A plain pass still falls back whole when the opening leaves a relief's lobe that is itself too narrow for adaptive; seeded and open passes send that lobe to the offset run. The same rule was tried here on 2026-12-23. The lobe needs a relief wider than its neck, the neck some 1.1–1.25 D wide; dogbones of radius 1–1.7 R on a 40 × 30 pocket gave none.
+
+Pocket 60 × 45 r4, 6 mm deep, Ø 6 with the planner's own ratings, one or two such reliefs (60 shapes per load), 0.2 mm allowance; the 100 × 70 rows have two reliefs:
+
+| Case                        | Split applies | Whole fallback (s) | Split (s) |
+| --------------------------- | ------------- | ------------------ | --------- |
+| Aluminium, 50 % (the start) | 8 of 60       | 2747–2768          | 4146–4218 |
+| Aluminium, 100 %            | 10 of 60      | 2748–2771          | 1896–1934 |
+| Hardwood 50 %, 100 × 70     | –             | 139                | 300       |
+| Hardwood 100 %, 100 × 70    | –             | 139                | 184       |
+| Aluminium 50 %, 100 × 70    | –             | 6956               | 10184     |
+| Aluminium 100 %, 100 × 70   | –             | 6960               | 4543      |
+
+Slower at the load adaptive starts with, quicker only at full load in metal, and rarely reached: not built. The other shapes fall back whole with the split too; in the one looked into, the main piece's own boundary loop failed after the opening. Dogbones of radius 1.1–1.3 R fall back whole as well, their cause not looked into (DF1322).
+
 ### Partly cleared pockets (DF1161)
 
 Built 2026-12-22. An adaptive pocket that an earlier operation had cut part of (the bands' [partial cover](../modes/plan-v0.2.md#material-left-for-later-cuts-df61)) was cut by offset rings at the slot values, and nothing said so.
@@ -882,7 +899,7 @@ Measured on a through pocket 13.8 × 13 mm, 9.4 mm deep, in 6063 with a Ø 6.22 
 Built 2026-12-23. Until then an adaptive pocket, closed or open, whose clearing goes round workholding, an open one that an earlier operation had cut part of, and an open recut were cut by offset rings at the slot values; so were the levels a closed recut adds below its as-cut floor.
 
 - **Round workholding:** the region less the items' keep-out ([workholding.md](../modes/workholding.md#keep-out-in-toolpaths)) is cleared adaptively as any other region.
-- **Never through the clamp:** the ground a clamp stands on beside the pocket, with its margin (`RegionPocketOperation.held`), is taken out of every seed, so no link crosses it as air, and no pad stands on it: the pad takes the widest stretch of the opening beside the clamp (`openPad`). With no stretch left for one the piece is entered by its helix. Where passes break out through the stock's edge from inside, a few moves under 1 mm read 5–7° over the limit ([DF1306](hardening.md#intake-user-feedback-goes-here)). The holder is the collision check's matter, as everywhere else.
+- **Never through the clamp:** the ground a clamp stands on beside the pocket, with its margin (`RegionPocketOperation.held`), is taken out of every seed, so no link crosses it as air, and no pad stands on it: the pad takes the widest stretch of the opening beside the clamp (`openPad`). With no stretch left for one the piece is entered by its helix. Where passes break out through the stock's edge from inside, one move of 1 mm a level reads up to 6° over the limit, at a lower feed ([below](#turns-at-the-least-radius-df1306)). The holder is the collision check's matter, as everywhere else.
 - **Open and partly cleared:** as [DF1161](#partly-cleared-pockets-df1161), entered from outside.
 - **Recuts:** a wider part is seeded from the truth, open ones entered from outside. The levels below the as-cut floor are adaptive where that removes the layer sooner than rings at the slot values (`adaptiveSooner`, by volume per minute): a layer as thin as the rework margin stays with the rings.
 - **Slivers** (`STALL_LEFT`): beside a clamp the passes left slivers of 0.06 mm² in all, over the stall limit of 0.05 mm², and the whole pocket fell back. The passes may now leave 1 mm² for the boundary loop, whose own load is checked; what is left after the loop is held to 0.05 mm² as before.
@@ -899,6 +916,30 @@ Planner estimate in seconds, pockets on a 100 × 60 mm stock, load 1.2 mm, stepd
 | Open, cut 5 deep, then drawn wider and 9 deep     | 2356   | 666 |
 
 The rings of a pocket set to Offset, at their own feeds, took 195–381 s there: adaptive is chosen for its load. Tests: `core/plan/adaptive-kept.test.ts` (against the ring clearing on height fields, the engagement oracle, rapids, the margin to the clamps).
+
+#### Turns at the least radius (DF1306)
+
+Built 2026-12-23. The search reads a step's engagement along its chord. The tool leaves the step half its turn further round, and the arc fitted through the steps cuts that much more: up to 9.5° at the least radius (0.1 D, 19° a step). With a clamp in an open pocket's opening, one move a level (radius 0.6 mm, 1 mm long) was read as 50° and cut 59°, against a limit of 53°, at the full feed: 1.21 × the rated mean force.
+
+- **Feed, not path:** where the reading with half the turn added passes the limit, the feed is set by that (`turnedDeg`, `region-adaptive.ts`); the search and its limit stay as they were. That move now runs at 760 instead of 800 mm/min, 1.15 × the force: within the 1.17 × that [DF1090](proposal-side-entry.md#force-in-the-corners-df1090) allows within 4° of the limit. The pocket takes 0.05 % longer.
+- **The helix's last turn is no overload.** By angle alone it reads up to 3.2 × the force (181° at the slot feed). It flattens the ramp's end, so it cuts up to 0.65 mm deep where the stepdown is 2.13 mm. By the volume it removes, over its fullest millimetre, it takes 0.42–0.57 × the rated force (two sloped pockets and a flat one, Ø 6 in aluminium). `meanForce` in the tests takes the full stepdown, so it says nothing about this turn.
+
+Tests: `adaptive-kept.test.ts` (the force of every pass cut), `region-adaptive-feeds.test.ts`.
+
+### Slower than the plain passes (DF1279)
+
+Status: **built** (2026-12-23). An adaptive pass can take many times as long as the offset passes, and only the help said so. A widened roughing profile ([AC7b](#ac7b-implementation-notes)) does so nearly always.
+
+- **The note.** `plan.check` `adaptiveSlower` (info) on the pass: "Adaptive: 44 min 7 s, offset 7 min 4 s". It names both loads under its (i): the width and depth adaptive cuts at most and the slot the offset passes cut, each with its spindle load where the machine's power is known. It recommends nothing: adaptive is often chosen for its load.
+- **The fix**, **Use offset clearing**: the pass's clearing back to offset and its entered stepdown, stepover and feed rate reset, as one undo step. Those were entered for a bounded engagement; in a full-width slot they would overload the tool. An applied adaptive preset goes as with any change of the clearing ([AC6](#ac6-implementation-notes)). A shared pass changes for all its operations, as its clearing always does.
+- **When.** Adaptive takes over **2 ×** as long and at least **30 s** longer, the thresholds of [a slow stepdown](../modes/plan-v0.1.md#a-slow-stepdown-df1143). Two is the gap between the kinds measured: pockets take 0.3–1.25 × the offset time (below), widened profiles 4–9.5 ×.
+- **Pockets too**, by the same rule: at the rated values none reaches it, a small load entered by hand does. A sloped pocket is timed with its slope finish. A pass cut by rings throughout has its own note (`plan.adaptiveUnused`).
+- **The times are generated**, not estimated: `plan.toolpath.generate` ends with a trial plan per adaptive operation of 30 s or more, cut as the fix would cut it (`core/plan/slow-adaptive.ts`, the pattern of [DF1159](proposal-optimal-paths.md#checked-by-generated-time-df1159)). The result is kept with the adaptive toolpath, so each is compared once.
+- **Cost.** An edit only looks the result up: 0.04 ms of a 110 ms `plan.warning.list` (nine adaptive operations in walnut, all generated). Their trials added 0.75 s to the 8.6 s the toolpaths took.
+
+Measured on six pockets, Ø 6, in aluminium and hardwood, at the default load (adaptive's 50 % start in metal against offset at the machine's level) and both at 50 and 100 %: adaptive took 0.29–1.24 × the offset time, the most on a pocket open at both ends in aluminium.
+
+Tests: `slow-adaptive.test.ts` (the times against what the fix gives), `finding-causes.test.tsx`, `e2e/slow-adaptive.e2e.ts`.
 
 ### Time beside the other strategy (DF357)
 

@@ -65,6 +65,7 @@ import {
   rectangle,
   slotRegion,
 } from './through-depth'
+import { pushAll } from '../../shared/long-arrays'
 
 type Profile = Extract<OperationGeometry, { kind: 'profile' }>
 type Stretch = readonly [number, number]
@@ -652,7 +653,10 @@ function profileHolds(
       const tabs = { ...view.tabs, holds: own }
       needed = !sameTabs(plain, resolveProfileTabs({ ...view, tabs }, face))
     }
-    out.push(...own.map(([a, b]): Stretch => [start + a, start + b]))
+    pushAll(
+      out,
+      own.map(([a, b]): Stretch => [start + a, start + b]),
+    )
     start += length
   }
   return needed ? out : undefined

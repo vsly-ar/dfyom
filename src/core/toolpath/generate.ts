@@ -74,6 +74,7 @@ import {
   slopeTrials,
   type SlopeTrial,
 } from '../plan/slope-suggestion'
+import { keepPlain, plainTrialInputs, plainTrials } from '../plan/slow-adaptive'
 import { Tool } from '../library/tool'
 import { ToolpathSchema } from './schemas'
 import { setupOrientation } from './wcs'
@@ -681,8 +682,8 @@ export const SLOPE_TRIALS_LABEL = 'Cuts compared'
 /**
  * FR3, DF1159: generates the toolpaths of plan `planId`'s trials into the cache, after the plan's
  * own operations: the pockets' other pairs (`slopeTrials`, a flat pocket's when it cuts for
- * `FLAT_MIN_SECONDS`), then the roughing suggestions'
- * (`roughTrials`). A trial that fails is left (no finding), an abort aborts.
+ * `FLAT_MIN_SECONDS`), the plain passes beside slow adaptive ones (DF1279, `plainTrials`), then the
+ * roughing suggestions' (`roughTrials`). A trial that fails is left (no finding), an abort aborts.
  * Doc: docs/modes/rough-suggestion.md#generating-the-best-one
  */
 async function generateTrials(
@@ -691,6 +692,7 @@ async function generateTrials(
   cache: ToolpathCache,
   ctx: Pick<JobContext, 'services' | 'signal' | 'checkpoint' | 'progress'>,
   total: number,
+  generated: readonly PlanOperationInput[],
 ): Promise<'aborted' | undefined> {
   const region2d = ctx.services.region2d
   const tools =
@@ -701,11 +703,23 @@ async function generateTrials(
     : []
   const worth = (t: SlopeTrial) =>
     t.flat !== true || (secondsOf(cache, t.planOperationId, own) ?? 0) >= FLAT_MIN_SECONDS
-  const trials = [
+  const trials: {
+    readonly doc: ProjectDoc
+    readonly trialPlanId: string
+    readonly label: string
+    readonly inputs: () => AppResult<PlanOperationInput[]>
+    readonly done?: (inputs: readonly PlanOperationInput[]) => void
+  }[] = [
     ...pairs.filter(worth).map((t) => ({
       ...t,
       label: SLOPE_TRIALS_LABEL,
       inputs: () => slopeTrialInputs(t, region2d),
+    })),
+    ...plainTrials(doc, planId, cache, generated, ctx.services.library?.lookup).map((t) => ({
+      ...t,
+      label: SLOPE_TRIALS_LABEL,
+      inputs: () => plainTrialInputs(t, region2d),
+      done: (inputs: readonly PlanOperationInput[]) => keepPlain(t, cache, inputs),
     })),
     ...roughTrials(doc, planId, { cache, tools, region2d }).map((t) => ({
       ...t,
@@ -728,6 +742,8 @@ async function generateTrials(
         break
       }
     }
+    // (nothing is kept unless every one is cached)
+    t.done?.(inputs.unwrap())
   }
   return undefined
 }
@@ -840,7 +856,7 @@ export const toolpathGenerateJob = defineCommand({
       completed.push(id)
     }
     // FR3, DF1159: the suggestions' trials, after every operation (docs/modes/rough-suggestion.md)
-    const suggested = await generateTrials(doc, args.planId, cache.unwrap(), ctx, total)
+    const suggested = await generateTrials(doc, args.planId, cache.unwrap(), ctx, total, all)
     if (suggested === 'aborted') return abortedJob()
     ctx.progress({ done: total, total })
     const known = new Set(operations.map((o) => o.planOperationId))

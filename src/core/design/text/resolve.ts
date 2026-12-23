@@ -25,6 +25,7 @@ import { fillLoops } from '../../import/common/fill'
 import type { Seg } from '../../import/common/seg'
 import { layoutText, type TextPlacement } from '../../text/font'
 import type { TextRecord } from '../shape.dto'
+import { pushAll } from '../../../shared/long-arrays'
 
 /** The resolver's definition of a text: the only item of its shape. */
 export interface TextDefinition extends TextRecord {
@@ -259,7 +260,7 @@ export function resolveText(port: Region2dPort, t: TextRecord): AppResult<Resolv
       cluster.map((i) => parts[i]!.region),
     )
     if (r.isErr()) return Err(r.unwrapErr().withContext('resolveText'))
-    pieces.push(...r.unwrap().pieces)
+    pushAll(pieces, r.unwrap().pieces)
   }
   return Ok({ kind: 'region', region: { pieces }, frame })
 }

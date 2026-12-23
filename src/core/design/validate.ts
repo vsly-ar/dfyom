@@ -38,6 +38,7 @@ import { slopeFall } from './slope-depth'
 import type { Vec2 } from '../geometry/model'
 import { slotCoversOpening, STOCK_TOP, SurfaceTable, type SurfaceEntry } from './surfaces'
 import { floorStart } from './floor-start'
+import { minOf } from '../../shared/long-arrays'
 
 const ZERO = Rational.ZERO
 const HALF = Rational.create(1n, 2n).unwrap()
@@ -398,7 +399,7 @@ function checkLineTabs(
   const whole = tabs.count.exact.den === 1n
   c.check(whole, 'tabs.count', 'integer', 'must be a whole number', { actual: n })
   c.check(n >= 0, 'tabs.count', 'nonNegative', 'must be 0 or more', { actual: n })
-  const shortest = facts?.outlines === undefined ? undefined : Math.min(...facts.outlines)
+  const shortest = facts?.outlines === undefined ? undefined : minOf(facts.outlines)
   if (c.positive(tabs.width, 'tabs.width') && whole && n > 0 && shortest !== undefined)
     c.check(
       n * tabs.width.canonical < shortest,
@@ -729,7 +730,7 @@ export function operationIssues(
         !slotCoversOpening(op)
       ) {
         // FR6: each outline takes `count` tabs: the shortest must hold them
-        const perimeter = facts.outlines === undefined ? facts.length : Math.min(...facts.outlines)
+        const perimeter = facts.outlines === undefined ? facts.length : minOf(facts.outlines)
         c.check(
           count.canonical * op.tabs.width.canonical < perimeter,
           'tabs.width',

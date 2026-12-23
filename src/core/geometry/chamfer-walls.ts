@@ -49,6 +49,7 @@ import {
 import { slopeZ, type SlopeFloor } from './slope'
 import { stockChains } from './stock-edge'
 import { grooveRegion, keptWall } from './wall-chamfer'
+import { pushAll } from '../../shared/long-arrays'
 
 /** Walls farther than this from the edge (mm) are left out: no chamfer tool is that wide. */
 const FAR = 60
@@ -201,7 +202,7 @@ export function chamferWalls(
         ...wallsAt({ z: s.z, parts: mitres.map((e) => ({ e })), ends: [] }, around, s.parts),
       )
   }
-  if (loop !== undefined) edge.push(...ownRim(loop, around, ends))
+  if (loop !== undefined) pushAll(edge, ownRim(loop, around, ends))
   return { edge: nearestWalls(edge), mitre: nearestWalls(mitre) }
 }
 
@@ -649,8 +650,8 @@ export function edgeOfRun(op: ChamferGeometry): {
       })
       if (kind !== 'tangent') continue
       const ramp = rampAlong(loop.elements, flags!, next)
-      parts.push(...ramp.parts)
-      ends.push(...ramp.ends)
+      pushAll(parts, ramp.parts)
+      pushAll(ends, ramp.ends)
     }
   return { parts, ends }
 }

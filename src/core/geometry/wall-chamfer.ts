@@ -32,6 +32,7 @@ import {
   type Region,
 } from './2d/model'
 import type { Vec2 } from './model'
+import { maxOf, minOf } from '../../shared/long-arrays'
 
 /** The side of a path, from its start to its end, that stays (`edgeSide`). */
 export type EdgeSide = 'left' | 'right'
@@ -543,8 +544,8 @@ export function wallBounds(
   const xs = pts.map((p) => p[0])
   const ys = pts.map((p) => p[1])
   return {
-    min: [Math.min(...xs) - g, Math.min(...ys) - g],
-    max: [Math.max(...xs) + g, Math.max(...ys) + g],
+    min: [minOf(xs) - g, minOf(ys) - g],
+    max: [maxOf(xs) + g, maxOf(ys) + g],
   }
 }
 

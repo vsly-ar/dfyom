@@ -80,6 +80,7 @@ import {
 import { withToolName } from './ToolName'
 import { WorkOffsetNotice } from './WorkOffsetNotice'
 import styles from './Run.module.css'
+import { maxOf, minOf } from '../../../../shared/long-arrays'
 
 const m = runMessages.setupChange
 
@@ -675,10 +676,10 @@ export function SetupPicture({
     ...points.map((p): P3 => [p.at[0], p.at[1], 0]),
   ]
   const flat = corners.map(iso)
-  const minX = Math.min(...flat.map((p) => p[0]))
-  const maxX = Math.max(...flat.map((p) => p[0]))
-  const minY = Math.min(...flat.map((p) => p[1]))
-  const maxY = Math.max(...flat.map((p) => p[1]))
+  const minX = minOf(flat.map((p) => p[0]))
+  const maxX = maxOf(flat.map((p) => p[0]))
+  const minY = minOf(flat.map((p) => p[1]))
+  const maxY = maxOf(flat.map((p) => p[1]))
   const k = Math.min((W - 2 * PAD) / (maxX - minX || 1), (H - 2 * PAD) / (maxY - minY || 1))
   const at = (p: P3): string => {
     const [sx, sy] = iso(p)
