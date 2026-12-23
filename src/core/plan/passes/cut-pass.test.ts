@@ -17,6 +17,7 @@ import type { PlanWarning } from '../checks'
 import { cutIds } from '../cut'
 import { inProcessStockInput, type CutToolpathEntry } from '../in-process-stock'
 import { loadPlan } from '../plan'
+import type { PlanDTO } from '../plan.dto'
 import { addRoughPass, flat6, opsOf, planSetup } from '../plan.fixture'
 import { cutPasses } from './cut-pass'
 import { machiningDTO, roughPlanOperationId } from './roughing'
@@ -177,6 +178,69 @@ describe('a roughing marked as cut (DF1187)', () => {
     expect(p.pass('rough').targets[0]).toHaveProperty('cut')
     expect((await p.exported()).operationLines).toHaveLength(2)
     expect(cutPasses(p.s.plan(p.planId)).stale.map((c) => c.pass.id)).toEqual([p.rough])
+  })
+})
+
+describe('a new blank (DF1238)', () => {
+  it('Clear marks makes the program whole in one undo step, in a finalized or in-use plan too', async () => {
+    const p = await lid()
+    const whole = (await p.exported()).lines
+    const own = p.s
+      .plan(p.planId)
+      .setups[0]!.passes.filter((x) => x.type !== 'rough')
+      .map((x) => x.id)
+    const marked = () => p.s.plan(p.planId).setups[0]!.passes.flatMap((x) => x.targets)
+    const count = () => marked().filter((t) => t.cut !== undefined).length
+    await p.edit({ id: p.rough, cut: true })
+    await p.edit(...own.map((id) => ({ id, cut: true })))
+    const clear = () => p.s.run('plan.cutMarks.clear', { planId: p.planId })
+    const n = 1 + own.length
+    expect(count()).toBe(n)
+    for (const status of ['draft', 'settledDesign', 'finalized', 'inUse']) {
+      if (status !== 'draft') await p.s.run('plan.status.set', { planId: p.planId, status })
+      expect(await clear()).toEqual({ cleared: n })
+      expect(count()).toBe(0)
+      expect((await p.exported()).lines).toEqual(whole)
+      await p.s.run('history.undo', {})
+      expect(count()).toBe(n)
+    }
+    // the plan is read-only for everything else
+    await p.refused('plan.status', { id: p.rough, cut: false })
+    expect(await clear()).toEqual({ cleared: n })
+    // nothing left to clear: no refusal
+    expect(await clear()).toEqual({ cleared: 0 })
+    await p.s.run('plan.status.set', { planId: p.planId, status: 'archived' })
+    await p.s.fail('plan.cutMarks.clear', { planId: p.planId }, 'plan.status')
+  })
+
+  it('a stale mark is dropped too', async () => {
+    const p = await lid()
+    await p.edit({ id: p.rough, params: { stockRadial: null } })
+    await p.edit({ id: p.rough, cut: true })
+    await p.edit({ type: 'walls', params: { finishAllowance: '0.4' } })
+    expect(cutPasses(p.s.plan(p.planId)).stale).toHaveLength(1)
+    await p.s.run('plan.cutMarks.clear', { planId: p.planId })
+    expect(cutPasses(p.s.plan(p.planId))).toEqual({ valid: [], stale: [] })
+  })
+})
+
+describe('the key of a mark (DF1132)', () => {
+  it("a change of the stock's flatness alone keeps the mark; its thickness does not", async () => {
+    const p = await lid()
+    await p.edit({ id: p.rough, cut: true })
+    const plan = p.s.plan(p.planId)
+    const withStock = (values: object): PlanDTO => ({
+      ...plan,
+      snapshots: plan.snapshots.map((x) =>
+        x.id === plan.design.part.stock ? { ...x, values: { ...x.values, ...values } } : x,
+      ) as PlanDTO['snapshots'],
+    })
+    expect(plan.snapshots.some((x) => x.id === plan.design.part.stock)).toBe(true)
+    expect(cutPasses(withStock({ flatness: { value: 0.5, unit: 'mm' } }))).toMatchObject({
+      valid: [{ pass: { id: p.rough } }],
+      stale: [],
+    })
+    expect(cutPasses(withStock({ thickness: { value: 13, unit: 'mm' } })).stale).toHaveLength(1)
   })
 })
 

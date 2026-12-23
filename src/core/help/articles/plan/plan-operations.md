@@ -22,7 +22,7 @@ An operation marked already cut in Design is not in the program, but its materia
 
 When only a part of an operation is already gone, such as a pocket whose roughing was cut elsewhere, mark just that pass: right-click it in the [[plan-passes#the-pass-list|pass list]], or in Run's list before a run, and choose **Mark as cut**. The program leaves the pass out, its tool is not asked for when nothing else uses it, and its material counts as gone from the stock. Passes the program cuts in one go, such as Clearing and Walls, are marked together. The mark belongs to this plan; the design does not change.
 
-Check the piece on the machine first. A finish takes only what its roughing left, so in a pocket that is still full it would cut far too deep. **Start run?** therefore names the marked passes each time, also for the next blank, where they are not cut: choose **Mark as not cut** there.
+Check the piece on the machine first. A finish takes only what its roughing left, so in a pocket that is still full it would cut far too deep. **Start run?** therefore names the marked passes each time. On the next blank they are not cut: choose **Clear marks** beside the warning, and the whole program runs again. It works in a finalized plan too. With **New piece** chosen the run does not start while marks are left.
 
 A marked pass is locked. When the design, the stock, the tool or the finishing allowance changes, the mark no longer fits: the pass is cut again and a check says so. Look at the piece, then mark it again or drop the mark.
 

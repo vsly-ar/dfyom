@@ -222,6 +222,8 @@ So after a start without the question the record holds cuts of one piece only. A
 - **Same piece:** as before DF694.
 - **New piece:** the record is not used as proof, so the start is exported or refused by the DF691 rules ("start at Facing 1, or mark it as already cut"). Once the job starts it begins a new record that carries nothing over (`JobAbout.newPiece`); until then, and when the machine refuses the start, the old one stays, so a wrong click loses nothing.
 
+  With passes marked as cut in the plan it is refused before anything else, until **Clear marks** ([cut-state.md](cut-state.md#pass-marks-on-a-new-piece-hardening-df1238)).
+
 **Resume at a stop line** asks too: the line continues a cut only this piece has. With New piece a line past its operation's first cut is refused (`plan.check`, rule `earlierUnfinished`), and the message names the operation to start at: the first of the program.
 
 **Agents** must say it as well: `run.job.start` and `run.job.check` without the choice are refused when it matters (`run.state`, rule `pieceUnknown`), and the message names the input to pass: `piece`, `"same"` or `"new"`. The app's pre-flight shows the choice on the same refusal and sends the one shown; the default is the dialog's, never the host's. The check takes `untilOperationEnd` as the start does, since what is left out decides.

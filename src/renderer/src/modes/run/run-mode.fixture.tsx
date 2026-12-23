@@ -6,6 +6,8 @@ import { act, fireEvent, screen, within } from '@testing-library/react'
 import { expect } from 'vitest'
 import { planSetup } from '../../../../core/plan/plan.fixture'
 import { libraryInput, machineValues } from '../../../../core/library/library.fixture'
+import { cutPassNewPiece } from '../../../../core/plan/passes/cut-pass'
+import type { PlanDTO } from '../../../../core/plan/plan.dto'
 import { closedStatus, type RunStatus } from '../../../../core/run/service'
 import type { ZeroMoved } from '../../../../core/run/zero-moved'
 import { resumePoints, resumeProgram, scanProgram } from '../../../../core/run/recovery'
@@ -98,6 +100,8 @@ export interface Machine {
   pieceStarts?: readonly (string | number)[]
   /** DF1222: the point near the last run's stop the check's program names. */
   near?: { line: number; pass: number; programHash: string }
+  /** DF1238: the plan as it is now, for its pass marks on a new piece. */
+  plan?: () => PlanDTO
 }
 
 /** Answers the run commands like main and the virtual machine would, and pushes statuses. */
@@ -178,13 +182,20 @@ export function scriptMachine(bridge: FakeBridge): Machine {
   bridge.handle('run.job.continue', () => ok({}))
   // DF129 RC3: the program and the start's preview, from core on a small two-pass program
   bridge.handle('run.job.check', (a) => {
-    const { fromLine, program, file, from, piece, airPass } = a as {
+    const { setupId, fromLine, program, file, from, piece, airPass } = a as {
+      setupId?: string
       airPass?: { lift?: number }
       fromLine?: number
       program?: boolean
       file?: string
       from?: string
       piece?: 'same' | 'new'
+    }
+    // DF1238: core's own refusal of the plan as it is now
+    const plan = m.plan?.()
+    if (piece === 'new' && airPass === undefined && plan !== undefined) {
+      const whole = cutPassNewPiece(plan, setupId ?? plan.setups[0]!.id, 'run.job.check')
+      if (whole.isErr()) return { ok: false, error: whole.unwrapErr().toJSON(), retryable: false }
     }
     const air = airPass === undefined ? undefined : m.air(airPass.lift)
     if (air !== undefined && 'code' in air) return { ok: false, error: air, retryable: false }
@@ -382,6 +393,7 @@ export async function renderRun(
   const machine = scriptMachine(bridge) as Machine & {
     job: (phase: NonNullable<RunStatus['job']>['phase'], extra?: object) => Partial<RunStatus>
   }
+  machine.plan = () => s.plan(planId)
   const shell = createShell(bridge)
   shell.ui.getState().setMode('run')
   const r = renderUi(

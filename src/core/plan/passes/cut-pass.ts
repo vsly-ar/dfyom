@@ -175,7 +175,7 @@ export function cutPassMarkedFinding(plan: PlanDTO, setupIds: readonly string[])
   const marked = cutPasses(plan).valid.filter((c) => setupIds.includes(c.setup.id))
   const first = marked[0]
   if (first === undefined) return []
-  const passes = marked.map((c) => cutPassLabel(plan, c)).join(', ')
+  const passes = labelsOf(plan, marked)
   return [
     {
       code: 'plan.check',
@@ -186,6 +186,40 @@ export function cutPassMarkedFinding(plan: PlanDTO, setupIds: readonly string[])
       params: { passes },
     },
   ]
+}
+
+const labelsOf = (plan: PlanDTO, marked: readonly CutPass[]): string =>
+  marked.map((c) => cutPassLabel(plan, c)).join(', ')
+
+/**
+ * DF1238: refuses a start of `setupId` on a new piece while passes of it, or of the setups before
+ * it, count as cut (`plan.check`, rule `cutPassNewPiece`): nothing is cut there, so the program
+ * would leave out a pass the next cut counts on.
+ * Doc: docs/modes/cut-state.md#pass-marks-on-a-new-piece-hardening-df1238
+ */
+export function cutPassNewPiece(plan: PlanDTO, setupId: string, where: string): AppResult<void> {
+  const until = plan.setups.findIndex((s) => s.id === setupId)
+  const before = new Set(plan.setups.slice(0, until + 1).map((s) => s.id))
+  const marked = cutPasses(plan).valid.filter((c) => before.has(c.setup.id))
+  if (marked.length === 0) return Ok(undefined)
+  const passes = labelsOf(plan, marked)
+  const message = `${passes} is marked as cut, but nothing is cut on a new piece: clear the plan's marks (plan.cutMarks.clear) to cut it`
+  return fail('plan.check', message, {
+    where,
+    data: { planId: plan.id, setupId },
+    issues: [{ path: ['piece'], rule: 'cutPassNewPiece', message, params: { passes } }],
+  })
+}
+
+/** Drops every pass mark of `plan` (a draft, changed in place), stale ones too; how many. */
+export function clearCutPasses(plan: Pick<PlanDTO, 'setups'>): number {
+  let cleared = 0
+  for (const target of plan.setups.flatMap((s) => s.passes).flatMap((p) => p.targets)) {
+    if (target.cut === undefined) continue
+    delete target.cut
+    cleared += 1
+  }
+  return cleared
 }
 
 /** The pass of `op` an edit names (by id, by type, or its cutting pass). */

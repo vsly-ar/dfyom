@@ -504,6 +504,8 @@ export interface CheckStart {
   readonly untilOperationEnd?: boolean | undefined
   /** Read the program for "Start at" (default true). */
   readonly program?: boolean | undefined
+  /** DF1238: the plan's pass marks: the program read with them is read again without. */
+  readonly marks?: number | undefined
   /** The check of an air pass with this lift (mm; absent: the default one). */
   readonly airPass?:
     { readonly lift?: number | undefined; readonly stockTop?: number | undefined } | undefined
@@ -3008,7 +3010,11 @@ export function createRunStore(
         follow(jobId)
         return jobId
       },
-      async checkRun(setupId, key, { fromLine, from, untilOperationEnd, program, airPass } = {}) {
+      async checkRun(
+        setupId,
+        key,
+        { fromLine, from, untilOperationEnd, program, marks = 0, airPass } = {},
+      ) {
         const planId = get().planId
         const now = get().preflightCheck
         const file = get().file
@@ -3027,7 +3033,7 @@ export function createRunStore(
           airPass === undefined
             ? ''
             : `|air ${airPass.lift ?? ''} ${airPass.stockTop ?? ''}${ofFile ? ` ${file.path}` : ''}`
-        const programKey = `${planId ?? ''}|${setupId ?? ''}|${followed}|${piece === 'new' || piece === 'cut' ? piece : ''}${air}`
+        const programKey = `${planId ?? ''}|${setupId ?? ''}|${followed}|${piece === 'new' || piece === 'cut' ? piece : ''}|${marks}${air}`
         const readProgram =
           (!ofFile || airPass !== undefined) &&
           program !== false &&

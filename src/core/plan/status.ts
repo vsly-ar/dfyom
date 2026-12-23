@@ -21,7 +21,7 @@ const EDITABLE: readonly PlanStatus[] = ['draft', 'settledDesign']
 
 /**
  * Statuses in which each plan command (except `plan.create` and `plan.status.set`) is allowed.
- * `finalized` and `inUse` are read-only except their status; an `inUse` plan never steps back
+ * `finalized` and `inUse` are read-only except their status and `plan.cutMarks.clear`; an `inUse` plan never steps back
  * (only archive, and un-archive returns it to `inUse`): it is changed through `plan.duplicate`. A plan can be duplicated in any status and removed in any but `inUse`; it exports in any but `archived`.
  */
 export const ALLOWED: Readonly<Record<string, readonly PlanStatus[]>> = {
@@ -42,6 +42,9 @@ export const ALLOWED: Readonly<Record<string, readonly PlanStatus[]>> = {
   'plan.setup.move': EDITABLE,
   'plan.operation.update': EDITABLE,
   'plan.operation.move': EDITABLE,
+  // DF1238: the one edit of a finalized or in-use plan: it only puts passes back in the program,
+  // for the next blank (docs/modes/cut-state.md#pass-marks-on-a-new-piece-hardening-df1238)
+  'plan.cutMarks.clear': ['draft', 'settledDesign', 'finalized', 'inUse'],
   'plan.tool.assign': EDITABLE,
   'plan.workholding.set': EDITABLE,
   'plan.export': ['draft', 'settledDesign', 'finalized', 'inUse'],

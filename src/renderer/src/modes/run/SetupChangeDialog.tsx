@@ -50,6 +50,7 @@ import { JogPad, useJogControls } from './JogPad'
 import { activeJob, formatLength, hhmm, runGates, spotText, topPlace } from './machine-state'
 import { useRunPlan } from './run-plan'
 import {
+  cutPassMarks,
   planRunInfo,
   setupChangeTools,
   setupInstructions,
@@ -153,7 +154,7 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
     gates.start === null &&
     errors.length === 0 &&
     aligned
-  const checkKey = `setup|${planId ?? ''}|${setupId ?? ''}|${status.workZero.join(',')}|${piece ?? ''}`
+  const checkKey = `setup|${planId ?? ''}|${setupId ?? ''}|${status.workZero.join(',')}|${piece ?? ''}|${plan === undefined ? 0 : cutPassMarks(plan)}`
   useEffect(() => {
     if (canCheck) void store.getState().checkRun(setupId, checkKey, { program: false })
   }, [canCheck, setupId, checkKey, store])

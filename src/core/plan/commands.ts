@@ -232,7 +232,13 @@ import { machineLimits } from '../feeds-speeds/suggest'
 import { checkAllowed, nextStatus } from './status'
 import { splitDismissed } from './finding-key'
 import { cutIds, cutLocked, cutTest, firstCut } from './cut'
-import { cutPassFindings, cutPassLocked, lockedCutPass, markCutPasses } from './passes/cut-pass'
+import {
+  clearCutPasses,
+  cutPassFindings,
+  cutPassLocked,
+  lockedCutPass,
+  markCutPasses,
+} from './passes/cut-pass'
 import { defaultOrder, operationDependencies } from './order'
 import { slopeNeighbours } from './slope-neighbours'
 import {
@@ -2385,6 +2391,28 @@ const operationUpdate = defineCommand({
 /** A cutting pass's feeds while `plan.operation.update` edits them. */
 type EditedFeeds = PassFeedsDTO & { overrides: OverridesDTO; locked?: FeedField[] }
 
+/**
+ * DF1238: every pass mark of the plan dropped, in one undo step, for a new blank.
+ * Doc: docs/modes/cut-state.md#pass-marks-on-a-new-piece-hardening-df1238
+ */
+const cutMarksClear = defineCommand({
+  kind: 'document',
+  name: 'plan.cutMarks.clear',
+  summary:
+    'Clear every pass marked as cut in a plan, for a new blank; also in a finalized or in-use plan.',
+  title: () => 'Clear cut marks',
+  machine: false,
+  // the refusal of a start on a new piece names it (tools/list budget)
+  listed: false,
+  args: z.object(PlanArg),
+  result: z.object({ cleared: z.number().int() }),
+  run(draft, args) {
+    const plan = planFor(draft, args.planId, 'plan.cutMarks.clear')
+    if (plan.isErr()) return plan
+    return Ok({ cleared: clearCutPasses(draft.plans[args.planId]!) })
+  },
+})
+
 const operationMove = defineCommand({
   kind: 'document',
   name: 'plan.operation.move',
@@ -3989,6 +4017,7 @@ export const PLAN_COMMANDS: readonly AnyCommand[] = [
   planAlignmentSet,
   planAidSet,
   operationUpdate,
+  cutMarksClear,
   operationMove,
   toolAssign,
   workholdingSet,

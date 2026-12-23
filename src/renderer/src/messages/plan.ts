@@ -2995,6 +2995,7 @@ export const FINDING_TITLES: Readonly<
       drillDecides: 'The drill decides the size',
       earlierUnfinished: 'Earlier operation not finished',
       cutPassMarked: 'Counts as cut',
+      cutPassNewPiece: 'Marked as cut on a new piece',
       stickoutRange: 'Stickout out of range',
       stickoutStop: 'Stickout shorter than the collet allows',
       fluteLength: 'Flutes too short',

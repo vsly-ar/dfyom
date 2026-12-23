@@ -19,6 +19,7 @@ import { cutPassMarkedFinding } from '../../../../core/plan/passes/cut-pass'
 import type { PlanDTO } from '../../../../core/plan/plan.dto'
 import type { UnitSystem } from '../../../../core/project/document'
 import { runMessages } from '../../messages/run'
+import { useCall } from '../../shell/hooks'
 import { useReplica, useShell } from '../../shell/ShellContext'
 import { Button, Icon, WarningList } from '../../ui'
 import { usePlanStore } from '../plan/plan-store'
@@ -277,8 +278,10 @@ export function StockChangedCheck({
 /**
  * Hardening DF1187: the passes marked as cut in the plan, by name with the sentence visible, where
  * a run starts (Start run?, the setup change): only the operator sees whether they are cut in the
- * piece that is clamped. A warning, never a gate, and never dismissed.
- * Doc: docs/modes/cut-state.md#marking-a-single-pass-hardening-df1187
+ * piece that is clamped. A warning, never dismissed. DF1238: with Clear marks, for a new blank: every
+ * pass mark of the plan, in one undo step, in a finalized plan too; a start on a new piece is
+ * refused until then (`run.job.check`).
+ * Doc: docs/modes/cut-state.md#pass-marks-on-a-new-piece-hardening-df1238
  */
 export function CutPassCheck({
   plan,
@@ -289,6 +292,7 @@ export function CutPassCheck({
   setupId: string
   units: UnitSystem
 }): React.JSX.Element | null {
+  const call = useCall()
   const at = plan.setups.findIndex((s) => s.id === setupId)
   const marked = cutPassMarkedFinding(
     plan,
@@ -304,7 +308,13 @@ export function CutPassCheck({
       <WarningList
         labels={{ ...planWarningLabels, list: m.cutPassCheck }}
         sentence="visible"
-        items={planWarningViews(marked, plan, { units })}
+        items={planWarningViews(marked, plan, { units }).map((v) => ({
+          ...v,
+          fix: {
+            label: m.clearMarks,
+            onApply: () => void call('plan.cutMarks.clear', { planId: plan.id }),
+          },
+        }))}
       />
     </section>
   )

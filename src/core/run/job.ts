@@ -83,6 +83,7 @@ import { nearStop } from './near-stop'
 import { alignmentGate } from './alignment'
 import { isRunPlan, runPlanHash } from './plan-hash'
 import { recordKey } from './operation-record'
+import { cutPassNewPiece } from '../plan/passes/cut-pass'
 import { pieceFacts, PieceSchema, pieceUnknown, streamedIds, type Piece } from './piece'
 import { operationEndAt } from './operations'
 import { holdsTool } from './spindle-tool'
@@ -1598,6 +1599,12 @@ async function checkAndStart(
   // DF691: what the program may count on as cut, as run.job.check read it
   const { piece, fromLine } = run.at
   const { toolInSpindle } = m.status()
+  // DF1238: before the program, which leaves the marked passes out
+  const stored = doc.plans[planId]
+  if (piece === 'new' && run.at.airPass === undefined && stored !== undefined) {
+    const whole = cutPassNewPiece(stored, setupId, where)
+    if (whole.isErr()) return whole
+  }
   const cuts = startCuts(doc, planId, setupId, m, ctx.services, piece)
   const programOf = lineProgram(doc, planId, setupId, m, run.at)
   const exported = await programOf(ctx.services, {
@@ -2030,6 +2037,11 @@ export const runJobCheck = defineCommand({
     const follow = followMap(args.surfaceMap, setup.id, workZero)
     if (follow.isErr()) return Err(follow.unwrapErr().withContext(where, { planId }))
     const { piece } = args
+    // DF1238: as the start
+    if (piece === 'new' && args.airPass === undefined) {
+      const whole = cutPassNewPiece(plan, setup.id, where)
+      if (whole.isErr()) return whole
+    }
     const cuts = startCuts(doc, planId, setup.id, m, ctx.services, piece)
     const moved = zeroMovedFor(plan, setup.id, m, args, cuts.zeroAt)
     const { toolInSpindle } = m.status()

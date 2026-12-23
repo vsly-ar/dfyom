@@ -49,6 +49,7 @@ import {
   withMinus,
 } from './machine-state'
 import {
+  cutPassMarks,
   canResume,
   pointAt,
   manualSpindle,
@@ -372,6 +373,7 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
   const placed = plan?.setups.find((x) => x.id === info?.setup.id)?.placement
   const checkKey = `${planId ?? ''}|${info?.setup.id ?? ''}|${info?.cut.size ?? 0}|${status.workZero.join(',')}|${placed?.x ?? ''},${placed?.y ?? ''}|${followKind === '' ? '' : `${followKind}${maxRange}`}`
   const setupToCheck = info?.setup.id
+  const marks = plan === undefined ? 0 : cutPassMarks(plan)
   const canCheck = open && plan !== undefined && machineGate === null
   // docs/modes/run-air-pass.md#ui: the whole program lifted over the stock instead of a cut
   const runKind = useRun((s) => s.runKind)
@@ -384,6 +386,7 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
     canCheck,
     byOperation ? from?.from : undefined,
     air ? { lift: airLift } : undefined,
+    marks,
   )
   const { current } = start
   const safety = useLaserSafety(current, open)
@@ -590,7 +593,8 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
           </div>
         </div>
       ) : null}
-      {allCut && plan !== undefined ? (
+      {/* DF1238: pass marks have their own Clear marks (CutPassCheck) */}
+      {allCut && plan !== undefined && cutPassMarks(plan, info.setup.id) === 0 ? (
         <AllCutOffer doc={doc} plan={plan} setupName={info.setup.name} />
       ) : null}
       {resume || allCut || runKind === undefined ? null : <RunKindChoice />}
@@ -926,6 +930,12 @@ export function checkFailure(
       return {
         title: FINDING_TITLES['plan.check'].rules?.['earlierUnfinished'] ?? generic,
         message: error.message,
+      }
+    // DF1238: with the button that clears them, not the agent's command
+    if (i.rule === 'cutPassNewPiece')
+      return {
+        title: FINDING_TITLES['plan.check'].rules?.[i.rule] ?? generic,
+        message: runMessages.preflight.cutPassNewPiece(String(i.params?.['passes'] ?? '')),
       }
     const params = Object.fromEntries(
       Object.entries(i.params ?? {}).filter(

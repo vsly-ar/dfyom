@@ -15,7 +15,7 @@ import { len, libraryInput } from '../library/library.fixture'
 import type { ProjectDoc } from '../project/document'
 import { PLAN_COMMANDS, PLAN_QUERIES } from './commands'
 import { planOperationInputs } from './inputs'
-import type { PlanDTO } from './plan.dto'
+import type { PlanDTO, PlanOperationDTO } from './plan.dto'
 import {
   designIds,
   expectPatchLaw,
@@ -353,7 +353,8 @@ describe('undo law of every plan command', () => {
     }
     const ops = opsOf(s.plan(planId))
     const setupId = s.plan(planId).setups[0]!.id
-    const pocketOp = ops.find((o) => o.designOperationIds.includes('pocket1'))!.id
+    const isPocket = (o: PlanOperationDTO) => o.designOperationIds.includes('pocket1')
+    const pocketOp = ops.find(isPocket)!.id
     await changeTool(s)
     const toolCopy = stale(s, planId).libraryCopies[0]!.snapshotId
     const cases: [string, object | (() => object)][] = [
@@ -392,6 +393,16 @@ describe('undo law of every plan command', () => {
       ['plan.design.operation.revert', { planId, planOperationId: pocketOp }],
       ['plan.design.operation.update', { planId, operationId: 'pocket1', depth: '7' }],
       ['plan.rebuild', { planId, discardPlanEdits: true }],
+      [
+        'plan.operation.update',
+        () => {
+          const setup = s.plan(planId).setups.find((x) => x.operations.some(isPocket))!
+          const op = setup.operations.find(isPocket)!.id
+          const own = setup.passes.filter((x) => x.enabled && x.targets.some((t) => t.op === op))
+          return { planId, planOperationId: op, passes: own.map((x) => ({ id: x.id, cut: true })) }
+        },
+      ],
+      ['plan.cutMarks.clear', { planId }],
       ['plan.duplicate', { planId }],
       ['plan.status.set', { planId, status: 'archived' }],
       ['plan.status.set', { planId }],

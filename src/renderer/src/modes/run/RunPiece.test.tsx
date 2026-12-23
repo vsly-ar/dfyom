@@ -225,3 +225,105 @@ describe('the same piece or a new one (DF694)', () => {
     ])
   })
 })
+
+describe('passes marked as cut on a new piece (DF1238)', () => {
+  /** Every enabled pass of the operation marked as cut, then the plan in `status`. */
+  const mark = async (t: T, setup: number, op: number, status?: 'finalized') => {
+    const s = t.plan().setups.at(setup)!
+    const id = s.operations[op]!.id
+    const planId = t.plan().id
+    const passes = s.passes
+      .filter((p) => p.enabled && p.targets.some((x) => x.op === id))
+      .map((p) => ({ id: p.id, cut: true }))
+    await act(() => t.s.run('plan.operation.update', { planId, planOperationId: id, passes }))
+    if (status !== undefined) await act(() => t.s.run('plan.status.set', { planId, status }))
+  }
+  const marks = (t: T) =>
+    t.plan().setups.flatMap((s) => s.passes.flatMap((p) => p.targets.filter((x) => x.cut))).length
+
+  it.each([undefined, 'finalized'] as const)(
+    'New piece refuses the start; Clear marks beside the warning makes it whole (%s)',
+    async (status) => {
+      const t = await renderRun()
+      await mark(t, -1, 0, status)
+      const [first, second] = t.plan().setups.at(-1)!.operations
+      t.machine.pieceStarts = [second!.id]
+      await connectAndHome(t)
+      act(() => runStoreOf(t.bridge).getState().openResume(second!.id))
+      const d = await dialogOf('Resume run?')
+      await piece(d)
+      const start = d.getByRole('button', { name: 'Resume run' })
+      // the same piece: said, never refused
+      await waitFor(() => expect(start).toBeEnabled())
+      const group = within(d.getByRole('region', { name: 'Marked as cut' }))
+      expect(group.getByText('Counts as cut')).toBeVisible()
+      await t.user.click(option(d, 'New piece'))
+      expect(await d.findByText('Marked as cut on a new piece')).toBeVisible()
+      expect(start).toBeDisabled()
+      await expectNoAxeViolations()
+      await t.user.click(group.getByRole('button', { name: 'Clear marks' }))
+      await waitFor(() => expect(marks(t)).toBe(0))
+      expect(t.callsOf('plan.cutMarks.clear')).toEqual([{ planId: t.plan().id }])
+      await waitFor(() => expect(d.queryByText('Marked as cut on a new piece')).toBeNull())
+      expect(d.queryByRole('region', { name: 'Marked as cut' })).toBeNull()
+      // still a new piece: now the first operation has to be cut
+      expect(chosen(d)).toEqual([option(d, 'New piece')])
+      expect(await d.findByText('Earlier operation not finished')).toBeVisible()
+      act(() => runStoreOf(t.bridge).getState().setResumeFrom(first!.id))
+      await waitFor(() => expect(start).toBeEnabled())
+    },
+  )
+
+  it('Start run?: everything marked by pass is cleared there too, and the program is read again', async () => {
+    const t = await renderRun()
+    const n = t.plan().setups.at(-1)!.operations.length
+    for (let i = 0; i < n; i += 1) await mark(t, -1, i)
+    await connectAndHome(t)
+    act(() => runStoreOf(t.bridge).getState().setPreflightOpen(true))
+    const d = await dialogOf('Start run?')
+    const start = d.getByRole('button', { name: 'Start simulation' })
+    expect(start).toBeDisabled()
+    // one offer: the marks are the plan's, not the design's
+    expect(d.queryByRole('group', { name: 'Already cut' })).toBeNull()
+    await t.user.click(d.getByRole('button', { name: 'Clear marks' }))
+    await waitFor(() => expect(start).toBeEnabled())
+    expect(t.callsOf('design.part.update')).toEqual([])
+    expect(t.callsOf('run.job.check').at(-1)).toMatchObject({ program: true })
+  })
+
+  it('a program read with a mark is read again without it', async () => {
+    const t = await renderRun()
+    await mark(t, -1, 0)
+    await connectAndHome(t)
+    act(() => runStoreOf(t.bridge).getState().setPreflightOpen(true))
+    const d = await dialogOf('Start run?')
+    const start = d.getByRole('button', { name: 'Start simulation' })
+    await waitFor(() => expect(start).toBeEnabled())
+    const before = t.callsOf('run.job.check').length
+    await t.user.click(d.getByRole('button', { name: 'Clear marks' }))
+    await waitFor(() => expect(t.callsOf('run.job.check').length).toBeGreaterThan(before))
+    expect(t.callsOf('run.job.check').at(-1)).toMatchObject({ program: true })
+    await waitFor(() => expect(start).toBeEnabled())
+  })
+
+  it('the setup change: a mark of the setup before refuses a new piece; Clear marks is there', async () => {
+    const t = await renderRun({ bottom: true, bottomTool: true })
+    t.bridge.handle('plan.warning.list', () =>
+      ok({ warnings: [], pendingApply: false, zRefs: [], links: [], alignment: [] }),
+    )
+    await mark(t, 0, 0)
+    t.machine.pieceStarts = ['']
+    await connectAndHome(t)
+    const top = t.plan().setups[1]!
+    act(() => runStoreOf(t.bridge).getState().openSetupChange(t.plan().id, top.id))
+    const d = await dialogOf('Setup change: setup 2, Top')
+    await piece(d)
+    await t.user.click(option(d, 'New piece'))
+    expect(await d.findByText('Marked as cut on a new piece')).toBeVisible()
+    expect(d.getByRole('button', { name: 'Start setup 2 at tool change 1' })).toBeDisabled()
+    await t.user.click(d.getByRole('button', { name: 'Clear marks' }))
+    await waitFor(() => expect(marks(t)).toBe(0))
+    // checked again: a new piece still needs setup 1 cut
+    expect(await d.findByText('Earlier operation not finished')).toBeVisible()
+  })
+})

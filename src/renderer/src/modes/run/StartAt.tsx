@@ -67,6 +67,8 @@ export function usePreflightStart(
     readonly lift: number | undefined
     readonly stockTop?: number | undefined
   },
+  /** DF1238: the plan's pass marks (`cutPassMarks`). */
+  marks = 0,
 ): {
   readonly current: Exclude<PreflightCheck, { state: 'idle' }> | undefined
   readonly startAt: StartAt
@@ -98,16 +100,17 @@ export function usePreflightStart(
   const air = airPass !== undefined
   const lift = airPass?.lift
   const stockTop = airPass?.stockTop
-  const key = `${baseKey}|${air ? `air${lift ?? ''} ${stockTop ?? ''}` : ''}|${from ?? ''}|${until ? 'until' : ''}|${piece ?? ''}|${line ?? ''}`
+  const key = `${baseKey}|${air ? `air${lift ?? ''} ${stockTop ?? ''}` : ''}|${from ?? ''}|${until ? 'until' : ''}|${piece ?? ''}|${marks}|${line ?? ''}`
   useEffect(() => {
     if (canCheck)
       void store.getState().checkRun(setupId, key, {
         fromLine: line,
         from,
         untilOperationEnd: until,
+        marks,
         ...(air ? { airPass: { lift, stockTop } } : {}),
       })
-  }, [canCheck, key, setupId, line, from, until, air, lift, stockTop, store])
+  }, [canCheck, key, setupId, line, from, until, marks, air, lift, stockTop, store])
   const current = check.state !== 'idle' && check.key === key ? check : undefined
   const preview = current?.state === 'done' ? current.resume : undefined
   // a start from the recovery panel refers to the interrupted run's program (DF129 RC5)

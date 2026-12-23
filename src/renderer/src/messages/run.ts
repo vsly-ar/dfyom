@@ -2822,6 +2822,9 @@ export const runMessages = {
     planChecks: 'Plan checks',
     /** DF1187: the group of passes marked as cut, over the facts. */
     cutPassCheck: 'Marked as cut',
+    /** DF1238: the start refused on a new piece, behind the (i) of its title. */
+    cutPassNewPiece: (passes: string) =>
+      `${passes} is marked as cut in the plan, but nothing is cut on a new piece. Clear marks puts it back in the program.`,
     planChecksNone: 'None open',
     planChecksReading: 'Reading…',
     planChecksCount: (errors: number, warnings: number) =>

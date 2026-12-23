@@ -614,4 +614,53 @@ describe('the finished operations of the run before, for the already-cut offer',
       units: [...first.designOperationIds, ...second.designOperationIds],
     })
   })
+
+  it('passes marked as cut (DF1238): a new piece is refused until they are cleared', async () => {
+    const t = await twoPockets(true)
+    const [one, two] = t.s.plan(t.planId).setups
+    await connect(t, 'virtual')
+    const op = one!.operations[0]!.id
+    const mark = async (setup: number) => {
+      const s = t.s.plan(t.planId).setups[setup]!
+      const o = s.operations[0]!.id
+      const passes = s.passes
+        .filter((p) => p.enabled && p.targets.some((x) => x.op === o))
+        .map((p) => ({ id: p.id, cut: true }))
+      const args = { planId: t.planId, planOperationId: o, passes }
+      expectOk(await t.run('plan.operation.update', args, ui))
+    }
+    await mark(1)
+    // the later setup's marks concern only its own start
+    expectOk(await check(t, { setupId: one!.id, piece: 'new' }))
+    await mark(0)
+    for (const setupId of [one!.id, two!.id]) {
+      const args = { setupId, piece: 'new' }
+      for (const r of [await check(t, args), await start(t, args)]) {
+        const e = expectErrCode(r, 'plan.check')
+        expect(e.issues[0]).toMatchObject({ path: ['piece'], rule: 'cutPassNewPiece' })
+        expect(e.message).toContain('plan.cutMarks.clear')
+      }
+    }
+    expect(t.status().operationRecord).toBeUndefined()
+    expectOk(await t.run('plan.cutMarks.clear', { planId: t.planId }, ui))
+    expectOk(await check(t, { setupId: one!.id, piece: 'new' }))
+    expectOk((await start(t, { setupId: one!.id, piece: 'new' })) as never)
+    expect(t.status().operationRecord!.operations.some((o) => o.id === op)).toBe(true)
+  })
+
+  it('a design mark (DF1238): a start on a new piece goes on, the blank came that way', async () => {
+    const t = await twoPockets()
+    const s = t.s.plan(t.planId).setups.at(-1)!
+    const first = s.operations[0]!.designOperationIds
+    const args = { partId: t.s.partId, alreadyCut: first }
+    expectOk(await t.run('design.part.update', args, ui))
+    expectOk(await t.run('project.apply', {}, ui))
+    expectOk(await t.open({ prepare: true, timeScale: 50 }))
+    const { program } = expectOk(await check(t, { piece: 'new', program: true })) as {
+      program: { points: ResumePoint[] }
+    }
+    const named = program.points.flatMap((p) => (p.label === undefined ? [] : [p.label]))
+    expect(named.length).toBeGreaterThan(0)
+    expect(named.filter((label) => !label.startsWith('Pocket 2'))).toEqual([])
+  })
 })

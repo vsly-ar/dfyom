@@ -84,6 +84,10 @@ const laserName = (plan: PlanDTO): string => {
   return typeof name === 'string' ? name : ''
 }
 
+/** DF1238: how many passes count as cut on the user's word: in the plan, or in one setup of it. */
+export const cutPassMarks = (plan: PlanDTO, setupId?: string): number =>
+  cutPasses(plan).valid.filter((c) => setupId === undefined || c.setup.id === setupId).length
+
 /**
  * The setup run mode starts on: the first with a program, i.e. an operation not already cut
  * (DF137: a setup cut in full has none, docs/modes/cut-state.md#run-df137), else the first.

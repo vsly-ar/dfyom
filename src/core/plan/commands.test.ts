@@ -56,6 +56,7 @@ describe('plan commands: registry', () => {
       'plan.alignment.set',
       'plan.aid.set',
       'plan.operation.update',
+      'plan.cutMarks.clear',
       'plan.operation.move',
       'plan.tool.assign',
       'plan.workholding.set',

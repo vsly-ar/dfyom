@@ -25,7 +25,8 @@
 // <dir>/rl2-{disconnected,simulating,running,simulation}-{1280,1920}-{light,dark}.png.
 // DF1187: a pocket's roughing marked as cut from Plan's pass list and from Run's list: it stays in
 // the list as Cut, the pre-flight says "Counts as cut", and the program starts with the finish;
-// with DFYOM_SHOTS=<dir> to <dir>/df1187-{plan,run,preflight}-{light,dark}.png.
+// with DFYOM_SHOTS=<dir> to <dir>/df1187-{plan,run,preflight}-{light,dark}.png. DF1238: then a new
+// piece is refused in the finalized plan until Clear marks (df1238-{new-piece,cleared}).
 // Selectors are roles and accessible names.
 // Doc: docs/modes/run-operations.md#implementation-ro2, #implementation-ro3, #implementation-ro4,
 // #implementation-ro5, docs/modes/run-layout.md#1-operations-at-the-top-of-the-navigator
@@ -854,10 +855,50 @@ test('run: a pass marked as cut leaves the program and stays in the list as Cut 
   await expect(preflight.getByText('Counts as cut', { exact: true })).toBeVisible()
   await expect(preflight.getByText(/Pocket 1 · Roughing/)).toBeVisible()
   await capture(page, 'df1187-preflight', false)
+  const held = await atProgress(dfyom.app, page, 'Chamfer 1', 0.3, [
+    { name: 'job.pause', args: 'job' },
+  ])
   await preflight.getByRole('button', { name: 'Start simulation' }).click()
   // the run's own list: the finish and the chamfer, no roughing
   await expect(navigator.getByRole('region', { name: 'Current operation' })).toBeVisible()
   await expect(list.getByRole('button', { name: /Flat 6/ })).not.toHaveCount(0)
   await expect(list.getByRole('button', { name: /Flat 8/ })).toHaveCount(0)
   await expect(cutRow).toHaveCount(0)
+
+  // DF1238: stopped in the chamfer, the plan finalized, then a new blank: New piece is refused
+  // while the mark is there, and Clear marks beside the warning puts the roughing back
+  await untilFired(page, held)
+  await machine.getByRole('button', { name: 'Stop' }).click()
+  await expect(machine.getByText('Idle')).toBeVisible({ timeout: 30_000 })
+  for (const status of ['settledDesign', 'finalized'])
+    await call('plan.status.set', { planId, status })
+  await inspector.getByRole('button', { name: 'Resume from…' }).click()
+  const resume = page.getByRole('dialog', { name: 'Resume run?' })
+  // so few lines into the chamfer the pocket is offered first: choose the chamfer
+  await resume.getByRole('combobox', { name: 'Resume at' }).click()
+  await page.getByRole('option', { name: /^Chamfer 1/ }).click()
+  await samePiece(resume)
+  const marked = resume.getByRole('region', { name: 'Marked as cut' })
+  await expect(marked).toBeVisible()
+  await resume.getByRole('radio', { name: 'New piece' }).click()
+  const refusal = resume.getByText('Marked as cut on a new piece')
+  await expect(refusal).toBeVisible({ timeout: 60_000 })
+  await expect(resume.getByRole('button', { name: 'Resume run' })).toBeDisabled()
+  await marked.scrollIntoViewIfNeeded()
+  await page.mouse.move(0, 0)
+  await capture(page, 'df1238-new-piece', false)
+  await marked.getByRole('button', { name: 'Clear marks' }).click()
+  await expect(marked).toHaveCount(0)
+  await expect(refusal).toHaveCount(0, { timeout: 60_000 })
+  await capture(page, 'df1238-cleared', false)
+  await resume.getByRole('button', { name: 'Cancel' }).click()
+  const { plans: after } = await call<{ plans: { status: string }[] }>('plan.list')
+  expect(after[0]!.status).toBe('finalized')
+  // from the beginning, whole again
+  await inspector.getByRole('button', { name: 'Start run' }).click()
+  await chooseCut(page)
+  await expect(preflight.getByText(/Flat 8/).first()).toBeVisible()
+  await expect(preflight.getByRole('button', { name: 'Start simulation' })).toBeEnabled({
+    timeout: 60_000,
+  })
 })
