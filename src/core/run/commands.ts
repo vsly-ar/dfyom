@@ -48,13 +48,9 @@ import { runQuickCutCheck, runQuickCutStart } from './quick-cut-job'
 import { LASER_TEST_COMMANDS } from './laser-test-job'
 import { runScratchOutlineCheck } from './scratch-outline-check'
 import { machineOf, runJobCheck, runJobStart } from './job'
+import { connectProfile } from './live-machine'
 import { machineKeyOf } from './machine-key'
-import {
-  machineWorkArea,
-  WORK_AREA_AXES,
-  type WorkAreaMarks,
-  type WorkAreaSetting,
-} from './work-area'
+import { machineWorkArea, WORK_AREA_AXES, type WorkAreaMarks } from './work-area'
 import { Machine, type WorkArea, type WorkAreaSide } from '../library/machine'
 import { collectFields, ItemIdSchema } from '../library/item'
 import { hashJson } from '../plan/snapshot'
@@ -230,7 +226,8 @@ function connectionMachine(
   machine: Machine
   key: string
   libraryId?: string
-  workArea?: WorkAreaSetting
+  /** The library machine as it is now, when it loads. */
+  library?: Machine
   /** DF172 R2: the tool setter spot (MPos X/Y): the shop's, as the work area. */
   toolSetter?: readonly [number, number]
 }> {
@@ -249,7 +246,6 @@ function connectionMachine(
         where,
         data: { planId },
       })
-    // v0.5 RV7: the work area is the shop's measurement: the library machine's, else the copy's
     const plan = doc.plans[planId]
     const copy = plan?.machine === undefined ? undefined : snapshotById(plan, plan.machine)
     const libraryId = copy?.libraryItemId
@@ -259,13 +255,13 @@ function connectionMachine(
       found?.state === 'found' && found.item.values instanceof Machine
         ? found.item.values
         : undefined
-    const workArea = machineWorkArea(lib ?? machine.unwrap())
+    // v0.5 RV7: the spot is the shop's measurement: the library machine's, else the copy's
     const toolSetter = (lib ?? machine.unwrap()).toolSetterAt()
     return machineKeyOf(doc, planId, where).map((key) => ({
       machine: machine.unwrap(),
       key: key ?? '',
       ...(libraryId === undefined ? {} : { libraryId }),
-      ...(workArea === undefined ? {} : { workArea }),
+      ...(lib === undefined ? {} : { library: lib }),
       ...(toolSetter === undefined ? {} : { toolSetter }),
     }))
   }
@@ -279,14 +275,13 @@ function connectionMachine(
       issues: [{ path: ['machineId'], rule: 'unknownItem', message: 'no such library machine' }],
     })
   const machine = found.item.values
-  const workArea = machineWorkArea(machine)
   const toolSetter = machine.toolSetterAt()
   // the same hash a plan's unchanged snapshot of this machine has (machine-key.ts)
   return Ok({
     machine,
     key: hashJson(machine.toDTO()),
     libraryId: id,
-    ...(workArea === undefined ? {} : { workArea }),
+    library: machine,
     ...(toolSetter === undefined ? {} : { toolSetter }),
   })
 }
@@ -373,19 +368,11 @@ export const runConnectionOpen = defineCommand({
     if (m.target !== undefined) return fail('run.busy', 'a connection is already open', { where })
     const chosen = connectionMachine(doc, ctx.services, args, where)
     if (chosen.isErr()) return chosen
-    const { machine, key, libraryId, workArea } = chosen.unwrap()
-    // the spindle override's floor (docs/modes/run-machine.md#overrides-m6); a manual spindle
-    // ignores S and has no spindle override
-    // DF93: the machine values too, for a file run's settings check on a real connection
-    const profile = {
-      spindleMinSpeed:
-        machine.spindle.control === 'gcode'
-          ? machine.spindle.minSpeed.mapOr(undefined, (q) => q.canonical)
-          : undefined,
-      machine: machine.toDTO() as MachineValuesDTO,
-      ...(libraryId === undefined ? {} : { libraryMachineId: libraryId }),
-      ...(workArea === undefined ? {} : { workArea }),
-    }
+    const { machine, key, libraryId, library = machine } = chosen.unwrap()
+    // DF1229: the real machine is the library's as it is now, a plan's copy may be older; the
+    // virtual one emulates the copy. The work area is the shop's on both (v0.5 RV7)
+    const own = args.target === 'serial' ? library : machine
+    const profile = connectProfile(own, libraryId, library)
     const ctxData =
       args.planId === undefined ? { machineId: args.machineId } : { planId: args.planId }
     if (args.target === 'serial') {

@@ -10,7 +10,7 @@ A laser on GRBL 1.1 uses the spindle's output: `$32=1` turns laser mode on and `
 
 ## Program check
 
-`headChanges(lines)`, in the checks of a file run and again in the machine host before a start. Refused with `run.program`, one issue per line:
+`headChanges(lines)`, in the checks of a file run and again in the machine host before a start. Refused with `run.program` (`noLaser`: `run.noLaser`), one issue per line:
 
 | Rule                | When                                                                                                                                                                                                            |
 | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -27,7 +27,7 @@ An air pass of a program with head changes is refused (`run.airPass`, rule `airP
 
 A program may end in the laser head: the run changes back by itself before it ends.
 
-On a real connection, when the plan's machine copy is not the connected machine, a laser with another `S` range, offset or focus is refused (`run.state`, rule `laserDiffers`): the program's power and positions were computed for the plan's.
+When the connected machine's laser has another `S` range, offset, focus or air than the plan's machine copy, the plan is refused (`run.laserDiffers`): the program's power and positions were computed for the plan's. The connection's laser is the library machine's as it is now ([run-machine.md](run-machine.md#edits-of-the-connected-machine-df1229)).
 
 ## Laser safety
 

@@ -100,14 +100,14 @@ const memory = () => ({
   clear: () => Promise.resolve(),
 })
 
-async function connect(t: T, target: 'serial' | 'virtual') {
+async function connect(t: T, target: 'serial' | 'virtual', what?: object) {
   const source = target === 'serial' ? ui : agent
   expectOk(
     await t.run(
       'run.connection.open',
       {
         target,
-        machineId: t.s.machineId,
+        ...(what ?? { machineId: t.s.machineId }),
         ...(target === 'serial' ? { path: PATH } : { timeScale: 'max' }),
       },
       source,
@@ -204,20 +204,115 @@ describe('a program with head changes', () => {
   })
 })
 
+/** The edits of the connection's library machine that reach it (DF1229). */
+describe('the library machine edited while connected (DF1229)', () => {
+  const LASER = { name: 'IR 2 W', power: '2 W', wavelength: '1064' }
+  const edit = (t: T, over: object) => {
+    const f = t.s.library.lookup('machine', t.s.machineId)
+    if (f.state !== 'found') throw new Error('no machine')
+    return t.s.run('library.machine.update', {
+      id: t.s.machineId,
+      revision: f.item.revision,
+      values: { ...libraryInput(machineValues()), ...over },
+    })
+  }
+
+  it.each(['machineId', 'planId'] as const)(
+    'a laser added after a serial connect by %s: checked and started, nothing written',
+    async (by) => {
+      const t = await rig(false)
+      await connect(t, 'serial', by === 'planId' ? { planId: t.planId } : undefined)
+      expectErrCode(await t.run('run.job.check', { file: JOB }, ui), 'run.noLaser')
+      const port = t.serial!.opened.at(-1)!
+      const from = port.written.length
+      await edit(t, { laser: LASER })
+      expect(t.status().laser).toEqual({ name: 'IR 2 W', powerCheck: true })
+      expectOk(await t.run('run.job.check', { file: JOB }, ui))
+      // status queries at most: no line goes to the controller
+      expect(port.written.slice(from).filter((b) => b !== 0x3f)).toEqual([])
+      const job = await started(t, { file: JOB, laserSafety: true })
+      expect(await atStage(t, 'confirm')).toBe(true)
+      expectOk(await t.run('job.abort', { jobId: job.jobId }, ui))
+      await job.result
+      // and removed again
+      await edit(t, {})
+      expect(t.status().laser).toBeUndefined()
+      expectErrCode(await t.run('run.job.check', { file: JOB }, ui), 'run.noLaser')
+    },
+  )
+
+  it('an edit during a run waits for its end', async () => {
+    const t = await rig()
+    await connect(t, 'serial')
+    const job = await started(t, { file: JOB, laserSafety: true })
+    expect(await atStage(t, 'confirm')).toBe(true)
+    await edit(t, {
+      spindle: { control: 'gcode', minSpeed: '9000', maxSpeed: '24000' },
+      workArea: { x: { min: '-250 mm' } },
+    })
+    expect(t.status().laser).toBeDefined()
+    expect(t.client.spindleMinSpeed).toBe(6000)
+    expect(t.status().envelope?.workArea).toBeUndefined()
+    expectOk(await t.run('job.abort', { jobId: job.jobId }, ui))
+    await job.result
+    expect(await waitFor(() => t.status().laser === undefined)).toBe(true)
+    expect(t.client.spindleMinSpeed).toBe(9000)
+    expect(await waitFor(() => t.status().envelope?.workArea !== undefined)).toBe(true)
+  })
+
+  it('a connection lost in the run comes back with the machine as edited', async () => {
+    const t = await rig()
+    await connect(t, 'serial')
+    const job = await started(t, { file: JOB, laserSafety: true })
+    expect(await atStage(t, 'confirm')).toBe(true)
+    const name = (n: string) => edit(t, { laser: { ...LASER, name: n } })
+    await name('During the run')
+    expect(t.status().laser?.name).toBe('IR 2 W')
+    const port = t.serial!.opened.at(-1)!
+    port.unplug()
+    expectErrCode(await job.result, 'machine.connection')
+    await name('While it was lost')
+    port.replug()
+    expect(await waitFor(() => t.status().connection.state === 'open')).toBe(true)
+    expect(t.status().laser?.name).toBe('While it was lost')
+    expect(await waitFor(() => t.status().connection.reconnect?.phase === 'reconnected')).toBe(true)
+    await name('After it')
+    expect(t.status().laser?.name).toBe('After it')
+  })
+
+  it('a machine it was not connected with changes nothing', async () => {
+    const t = await rig()
+    await connect(t, 'serial')
+    const before = t.client.connectedMachine
+    await t.s.run('library.machine.add', {
+      values: { ...libraryInput(machineValues()), name: 'Another' },
+    })
+    expect(t.client.connectedMachine).toBe(before)
+  })
+})
+
 describe('a plan with laser marks (LZ4)', () => {
-  const planned = async (target: 'serial' | 'virtual', differs = false) => {
+  const planned = async (
+    target: 'serial' | 'virtual',
+    differs: false | 'before' | 'after' = false,
+    by: 'machineId' | 'planId' = 'machineId',
+  ) => {
     const made = await laserPlan()
     const t = await setup({
       made,
       serial: (settings) => ({ emulator: { settings }, timeScale: 50 }),
       client: { headRestore: memory() },
     })
-    if (differs) {
-      // its power range changed after the plan copied it
+    // its power range changed after the plan copied it
+    const change = async () => {
       const { kind: _, ...values } = machineValues()
+      // a serial connect stores the `$$`: another revision
+      const { revision } = made.s.query('library.machine.get', { id: made.machineId }) as {
+        revision: number
+      }
       await made.s.run('library.machine.update', {
         id: made.machineId,
-        revision: 1,
+        revision,
         values: libraryInput({
           ...values,
           name: 'Laser router',
@@ -225,6 +320,7 @@ describe('a plan with laser marks (LZ4)', () => {
         }),
       })
     }
+    if (differs === 'before') await change()
     const source = target === 'serial' ? ui : agent
     if (target === 'serial')
       for (const status of ['settledDesign', 'finalized'])
@@ -234,7 +330,7 @@ describe('a plan with laser marks (LZ4)', () => {
         'run.connection.open',
         {
           target,
-          machineId: made.machineId,
+          ...(by === 'planId' ? { planId: made.planId } : { machineId: made.machineId }),
           ...(target === 'serial' ? { path: PATH } : { timeScale: 'max' }),
         },
         source,
@@ -245,6 +341,7 @@ describe('a plan with laser marks (LZ4)', () => {
     expectOk(
       await t.run('run.workZero.set', { axes: ['x', 'y', 'z'], values: [200, 150, 60] }, source),
     )
+    if (differs === 'after') await change()
     return { t, source, args: { planId: made.planId, setupId: made.setupId } }
   }
 
@@ -263,12 +360,22 @@ describe('a plan with laser marks (LZ4)', () => {
     expect(refused.issues[0]).toMatchObject({ rule: 'laserSafety', path: ['laserSafety'] })
   })
 
-  it('a connected laser with another S range is refused: the power was computed for the plan’s', async () => {
-    const { t, args } = await planned('serial', true)
-    const job = await started(t, { ...args, laserSafety: true })
-    expect(ruleOf(await job.result)).toBe('laserDiffers')
-    expect(ruleOf(await t.run('run.job.check', args, ui))).toBe('laserDiffers')
-  })
+  it.each([
+    ['before', 'machineId'],
+    ['before', 'planId'],
+    ['after', 'machineId'],
+    ['after', 'planId'],
+  ] as const)(
+    'a connected laser whose S range changed %s a connect by %s is refused: the power was computed for the plan’s',
+    async (when, by) => {
+      const { t, args } = await planned('serial', when, by)
+      const job = await started(t, { ...args, laserSafety: true })
+      expect(expectErrCode(await job.result, 'run.laserDiffers').issues[0]?.rule).toBe(
+        'laserDiffers',
+      )
+      expectErrCode(await t.run('run.job.check', args, ui), 'run.laserDiffers')
+    },
+  )
 
   it('an agent mills, marks and goes on with the spindle on the virtual machine', async () => {
     const { t, args } = await planned('virtual')

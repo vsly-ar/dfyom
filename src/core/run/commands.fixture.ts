@@ -13,6 +13,7 @@ import { libraryInput, machineValues } from '../library/library.fixture'
 import { planSetup, type PlanSetup } from '../plan/plan.fixture'
 import { createToolpathCache } from '../toolpath/cache'
 import { systemTimerHost } from './clock'
+import { followLibrary } from './live-machine'
 import { MachineClient, type MachineClientOptions } from './host/client'
 import { inProcessHostFactory } from './host/in-process'
 import type { MachineService, RunStatus } from './service'
@@ -199,6 +200,7 @@ export async function setup(
     ...(opts.simPreset === undefined ? {} : { simPreset: () => opts.simPreset! }),
   })
   clients.push(client)
+  followLibrary(s.library, client)
   const kernel = opts.evaluations === true ? await testKernel() : undefined
   const parts = new WeakMap<object, PartEvaluation>()
   const planPart = (doc: ProjectDoc, planId: string): PartEvaluation => {

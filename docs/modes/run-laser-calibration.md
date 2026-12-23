@@ -65,7 +65,7 @@ Focus here is refused in these programs (`laserCalibration`): it would shift the
 
 ## Who and when
 
-`run.laserTest.check` (moves nothing), `run.laserTest.start` (a job) and `run.laser.calibrate` (writes the library machine; the open connection follows) are window commands: `agentTool: false`, 0 characters of `tools/list`. `run.laserTest.start` needs the safety list on a real connection, as every laser run; main and the host each refuse without it. The step `measure` is part of `run.job.laser`, window only too.
+`run.laserTest.check` (moves nothing), `run.laserTest.start` (a job) and `run.laser.calibrate` (writes the library machine; the open connection [follows](run-machine.md#edits-of-the-connected-machine-df1229)) are window commands: `agentTool: false`, 0 characters of `tools/list`. `run.laserTest.start` needs the safety list on a real connection, as every laser run; main and the host each refuse without it. The step `measure` is part of `run.job.laser`, window only too.
 
 **Closing a dialog while it fires** (**Close**, or Esc as everywhere) stops the run: the beam is off and the spindle's settings go back. A click beside the dialog does not close it then. That holds for the steps of every laser run, not only these tests.
 
