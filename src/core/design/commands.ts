@@ -144,6 +144,7 @@ import { derivedLength } from './hole'
 import { placedOperation, PlacedSchema } from './placed'
 import { insideCorners, RELIEF_KINDS, RELIEF_WALLS } from '../geometry/relief'
 import type { Reliefs } from './reliefs'
+import { plannedCutter } from '../plan/line-tools'
 import { plannedDiameter } from '../plan/relief-tools'
 import type { PlanDTO } from '../plan/plan.dto'
 import { loadPlan } from '../plan/plan'
@@ -2597,6 +2598,7 @@ function setCutList(
     args.skinsCut,
     (id) => (runPlan === undefined ? undefined : plannedDiameter(runPlan, id)),
     args.cutByRun === undefined ? {} : runCutEdges(draft, args.cutByRun, partId, ctx),
+    (id) => (runPlan === undefined ? undefined : plannedCutter(runPlan, id)),
   )
   if (list.length === 0) delete target.alreadyCut
   else if (!deepEqual(target.alreadyCut, list)) target.alreadyCut = list

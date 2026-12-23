@@ -22,6 +22,7 @@ import {
   isWallChamfer,
   loopChamferDepth,
   type ChamferGeometry,
+  type LineCutter,
   type OperationGeometry,
 } from '../geometry/model'
 import type { MaterialBand } from '../geometry/through-depth'
@@ -89,7 +90,8 @@ export function asCutRemovals(plan: LoadedPlan, port: Region2dPort | undefined):
   })
   const out: AsCutRemoval[] = []
   for (const unit of units) {
-    const runs = placedRuns(dto.alreadyCutMarks?.[unit])
+    const mark = dto.alreadyCutMarks?.[unit]
+    const runs = placedRuns(mark)
     const own = dto.operations.filter((o) => unitOfOperation(dto, o.id) === unit)
     const places = own
       .map((o) => placeOf.get(o.id))
@@ -123,7 +125,10 @@ export function asCutRemovals(plan: LoadedPlan, port: Region2dPort | undefined):
       for (const g of input.unwrap().operations)
         if (ids.has(g.id))
           out.push({
-            geometry: { ...g, id: g.id + suffix },
+            geometry: {
+              ...asRun(g, run === 0 ? mark?.cutters?.[g.id] : undefined),
+              id: g.id + suffix,
+            },
             unit,
             index: first.index,
             setup: first.setup,
@@ -149,6 +154,16 @@ export function asCutUnplaced(plan: LoadedPlan, removals: readonly AsCutRemoval[
     return placed.size < runs.length
   })
 }
+
+/** A Line with the cutter its run cut it with (DF1315), when the mark says; others unchanged. */
+const asRun = (g: OperationGeometry, cutter: LineCutter | undefined): OperationGeometry =>
+  g.kind === 'line' && cutter !== undefined ? { ...g, cutter } : g
+
+/** The as-cut twin of operation `id` among hidden `removals`: the latest run's. */
+export const asCutTwin = (
+  removals: readonly OperationGeometry[],
+  id: string,
+): OperationGeometry | undefined => removals.find((g) => g.id === id + SUFFIX)
 
 /** The fields that make two Lines the same grooves (centrelines and cutter), depth aside. */
 const lineKey = (g: Extract<OperationGeometry, { kind: 'line' }>): string =>

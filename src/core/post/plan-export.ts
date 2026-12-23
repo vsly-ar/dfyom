@@ -755,7 +755,7 @@ export async function exportPlan(
     return Err(materialResult.unwrapErr().withContext(where, { planId, setupId: setup.id }))
   const found = materialResult.unwrap()
   const hits = found.hits.map((h) => ({ ...h, index: there[h.index]! }))
-  // DF1314: a chamfer cut again, where the run's mark does not settle it: said, not refused
+  // DF1314: a chamfer or Line cut again, where the run's mark does not settle it: said, not refused
   const unsure = hits.filter((h) => h.unsure === true)
   const material = {
     hits: hits.filter((h) => h.unsure !== true),

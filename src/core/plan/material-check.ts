@@ -54,7 +54,8 @@ import type { PlanWarning } from './checks'
 import { planOperationInputs, type PlanOperationInput } from './inputs'
 import type { LoadedPlan } from './plan'
 import type { SetupDTO } from './plan.dto'
-import { recutBevel, type RecutBevel } from './recut-bevel'
+import { recutBevel, type OldCut } from './recut-bevel'
+import { grooveBefore, recutGroove } from './recut-groove'
 import { slopeMarginFix, type SlopeMarginFix } from './slope-margin-fix'
 import { setupFloors, standingFinding } from './standing-material'
 
@@ -216,15 +217,15 @@ function earlierOf(plan: LoadedPlan, first: Frame, before: readonly Before[]): T
 
 /**
  * Per input: an operation of a recut unit (DF135 C4) whose as-cut start the field does not hold.
- * With the claims (DF252) only a recut Line, which starts from its twin's groove (`asCutTops`), and
- * a chamfer cut for the difference, checked over its old bevel (`recutBevel`, DF1314); a chamfer
- * cut in full again counts on nothing and is like a new one. Without them (no 2D port) every recut
- * unit's operation (before DF252 always).
+ * With the claims (DF252) only a chamfer or Line cut for the difference, checked over its old cut
+ * (`recutBevel`, DF1314; `recutGroove`, DF1315); one cut in full again counts on nothing and is like
+ * a new one. Without them (no 2D port) every recut unit's operation (before DF252 always).
  */
 function recutOps(
   plan: LoadedPlan,
   all: readonly PlanOperationInput[],
   claims: SetupClaims | undefined,
+  port: Region2dPort | undefined,
 ): boolean[] {
   const part = plan.dto.design.part
   const recut = recutUnits(part)
@@ -232,7 +233,8 @@ function recutOps(
     input.operations.some((o) => recut.has(unitOfOperation(part, o.id)))
   return all.map((input) => {
     if (recut.size === 0 || !own(input)) return false
-    if (claims === undefined || input.kind === 'line') return true
+    if (claims === undefined || port === undefined) return true
+    if (input.kind === 'line') return grooveBefore(plan, input, port) !== undefined
     return input.kind === 'chamfer' && input.materials !== undefined
   })
 }
@@ -392,8 +394,8 @@ export interface SetupTravel {
    */
   readonly claims?: SetupClaims
   /**
-   * Per input of the setup: a recut unit's operation, not walked: a recut Line or a chamfer cut
-   * for the difference, or any without the claims (no 2D port).
+   * Per input of the setup: a recut unit's operation, not walked: a chamfer or Line cut for the
+   * difference, or any without the claims (no 2D port).
    */
   readonly unchecked: readonly boolean[]
   /**
@@ -429,7 +431,7 @@ function setupTravel(
     key: read.map((b) => b.input.inputHash),
     sources: read.map((b) => b.toolpath),
     ...(claims === undefined ? {} : { claims }),
-    unchecked: recutOps(plan, all, claims),
+    unchecked: recutOps(plan, all, claims, port),
     ...(truth === undefined ? {} : { truth }),
   }
 }
@@ -451,8 +453,8 @@ function checkSetup(
 ): AppResult<MaterialCheck> {
   const first = all[0]
   if (first === undefined) return Ok(EMPTY)
-  const made = () => setupField(plan, all, paths, generated, before, claims, measure)
-  const { field, ops, bevels } = made()
+  const made = () => setupField(plan, all, paths, generated, before, claims, port, measure)
+  const { field, ops, olds } = made()
   // DF1115: the designed floors, with the program itself only (not DF691's comparisons)
   const floors = measure
     ? undefined
@@ -460,45 +462,45 @@ function checkSetup(
   const checked = floors === undefined ? ops : ops.map((o, i) => ({ ...o, ...floors.get(i) }))
   return materialCheck(field, checked)
     .andThen((sure) => {
-      const found = [...sure.hits, ...sure.engagements].some((h) => bevels.has(h.index))
+      const found = [...sure.hits, ...sure.engagements].some((h) => olds.has(h.index))
       if (!found) return Ok(sure)
       // DF1314: what is still in the way when all the run may have cut is gone
       const loose = checked.map((o, i): MaterialOperation => {
-        const bevel = bevels.get(i)
-        return bevel === undefined || bevel === 'unknown'
+        const old = olds.get(i)
+        return old === undefined || old === 'unknown'
           ? o
-          : { ...o, before: bevel.perhaps, touch: true }
+          : { ...o, before: old.perhaps, touch: true }
       })
-      return materialCheck(made().field, loose).map((least) => certain(sure, least, bevels))
+      return materialCheck(made().field, loose).map((least) => certain(sure, least, olds))
     })
     .mapErr(ctx('checkSetup', { setupId: first.setup.id }))
 }
 
 /**
- * DF1314: `sure` with the findings on a chamfer cut for the difference (`bevels`) held against
- * `least`, the check with all of its old bevel gone: a hit there too stands, another is `unsure`.
+ * DF1314: `sure` with the findings on a chamfer or Line cut for the difference (`olds`) held
+ * against `least`, the check with all of its old cut gone: a hit there too stands, another is `unsure`.
  */
 function certain(
   sure: MaterialCheck,
   least: MaterialCheck,
-  bevels: ReadonlyMap<number, RecutBevel>,
+  olds: ReadonlyMap<number, OldCut>,
 ): MaterialCheck {
   return {
     ...sure,
     hits: sure.hits.map((h) => {
-      const bevel = bevels.get(h.index)
-      if (bevel === undefined || h.beside === true) return h
+      const old = olds.get(h.index)
+      if (old === undefined || h.beside === true) return h
       const still =
-        bevel === 'unknown'
+        old === 'unknown'
           ? undefined
           : least.hits.find((x) => x.index === h.index && x.kind === h.kind && x.beside !== true)
       return still ?? { ...h, unsure: true }
     }),
     engagements: sure.engagements.filter((e) => {
-      const bevel = bevels.get(e.index)
+      const old = olds.get(e.index)
       return (
-        bevel === undefined ||
-        (bevel !== 'unknown' && least.engagements.some((x) => x.index === e.index))
+        old === undefined ||
+        (old !== 'unknown' && least.engagements.some((x) => x.index === e.index))
       )
     }),
   }
@@ -515,37 +517,41 @@ function setupField(
   generated: readonly Toolpath[],
   before: readonly Before[],
   claims: SetupClaims | undefined,
+  port: Region2dPort | undefined,
   measure = false,
 ): {
   readonly field: ReturnType<typeof materialField>
   readonly ops: MaterialOperation[]
-  /** DF1314: the old bevels of the chamfers cut for the difference, by index. */
-  readonly bevels: ReadonlyMap<number, RecutBevel>
+  /** DF1314, DF1315: the old cuts of the chamfers and Lines cut for the difference, by index. */
+  readonly olds: ReadonlyMap<number, OldCut>
 } {
   const first = all[0]!
   const earlier = earlierOf(plan, first.setup, before)
   // DF252: a recut unit starts from its as-cut state, which the field holds as the claims (a
-  // wrong claim then shows as material under its rapids); a recut Line (no region), and every
-  // recut operation without the claims (no 2D port), only lowers the field; DF1314: a chamfer
-  // cut for the difference starts from its old bevel
-  const recut = recutOps(plan, all, claims)
+  // wrong claim then shows as material under its rapids); without the claims (no 2D port) it only
+  // lowers the field; DF1314, DF1315: a chamfer or Line cut for the difference starts from its old
+  // bevel or groove
+  const recut = recutOps(plan, all, claims, port)
   const wcs = wcsOf(plan, first.setup)
-  const bevels = new Map(
-    claims === undefined
+  const olds = new Map(
+    claims === undefined || port === undefined
       ? []
       : all.flatMap((input, i) => {
-          const bevel = recut[i] === true ? recutBevel(plan, input, wcs) : undefined
-          return bevel === undefined ? [] : [[i, bevel] as const]
+          const old =
+            recut[i] === true
+              ? (recutBevel(plan, input, wcs) ?? recutGroove(plan, input, wcs, port))
+              : undefined
+          return old === undefined ? [] : [[i, old] as const]
         }),
   )
   const ops: MaterialOperation[] = all.map((input, i) => {
     const path = paths[i]
-    const bevel = bevels.get(i)
+    const old = olds.get(i)
     return {
       tool: toolpathTool(input.tool, input.toolSnapshotId),
       toolpath: path ?? generated[i]!,
-      ...(path === undefined || (recut[i] === true && bevel === undefined) ? { skip: true } : {}),
-      ...(bevel === undefined || bevel === 'unknown' ? {} : { before: bevel.sure }),
+      ...(path === undefined || (recut[i] === true && old === undefined) ? { skip: true } : {}),
+      ...(old === undefined || old === 'unknown' ? {} : { before: old.sure }),
       ...(measure ? { measure: true } : {}),
     }
   })
@@ -585,7 +591,7 @@ function setupField(
         input.cut === true ? [{ tool: ops[i]!.tool, toolpath: generated[i]! }] : [],
       ),
     )
-  return { field, ops, bevels }
+  return { field, ops, olds }
 }
 
 /**
@@ -816,7 +822,7 @@ export function currentSlopeMarginFixes(
   if (hit !== undefined && hit.paths.every((t, i) => t === c.objects[i])) return hit.fixes
   const fixes = new Map<number, SlopeMarginFix>()
   for (const h of hits) {
-    const { field, ops } = setupField(plan, c.own, c.paths, c.generated, c.before, c.claims)
+    const { field, ops } = setupField(plan, c.own, c.paths, c.generated, c.before, c.claims, port)
     // the program up to the pass cuts the field as the check does
     if (materialCheck(field, ops.slice(0, h.index)).isErr()) continue
     const fix = slopeMarginFix(c.own[h.index]!, ops[h.index]!.tool, field, port)
@@ -852,7 +858,7 @@ export function materialMessage(h: MaterialHit, steps = false): string {
 }
 
 /**
- * DF1314: a hit on a chamfer cut again that may be none: the mark of its run does not say for
+ * DF1314: a hit on a chamfer or Line cut again that may be none: the mark of its run does not say for
  * certain what still stands there. A warning in Plan and in the export, which goes on.
  */
 export function unsureFinding(
@@ -867,7 +873,7 @@ export function unsureFinding(
   return {
     code: 'plan.check',
     severity: 'warning',
-    message: `${what}: what the last run left there is not known for certain. Look at the part before this cut, or mark the chamfer as not cut to have it cut in full`,
+    message: `${what}: what the last run left there is not known for certain. Look at the part before this cut, or mark it as not cut to have it cut in full`,
     planOperationId,
     rule: 'recutUnsure',
     params: { setupId, ...materialParams(h) },

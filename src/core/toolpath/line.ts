@@ -15,7 +15,7 @@ import { Err, Ok, type AppResult } from '../../shared/result'
 import { arcRadius, arcSweep, elementLength, type Element } from '../geometry/2d/model'
 import { regionContains } from '../geometry/2d/measure'
 import { elementPoint, lineChains, type LineProfile, type ResolvedLine } from '../geometry/line'
-import type { LineGeometry, Vec2, Vec3 } from '../geometry/model'
+import type { LineCutter, LineGeometry, Vec2, Vec3 } from '../geometry/model'
 import { noSteps, type Steps } from '../workers/steps'
 import { commonIssues, toolpath } from './common'
 import type { CuttingParams, FeedRole, GeneratorInput, Toolpath, ToolpathTool } from './model'
@@ -60,6 +60,46 @@ export function isCutter(tool: ToolpathTool, cutter: LineGeometry['cutter']): bo
       same(tool.taperAngle, cutter.taperAngle)
     )
   return tool.type === (cutter.kind === 'ball' ? 'ballEndMill' : 'flatEndMill')
+}
+
+/** `tool`'s shape as a Line's cutter (DF1315); undefined for one that cuts no Line. */
+export function cutterOf(tool: ToolpathTool): LineCutter | undefined {
+  const { diameter, tipDiameter = 0, angle, taperAngle } = tool
+  switch (tool.type) {
+    case 'chamferMill':
+      return angle === undefined ? undefined : { kind: 'vBit', diameter, angle, tipDiameter }
+    case 'taperedBallEndMill':
+      return taperAngle === undefined
+        ? undefined
+        : { kind: 'taperedBall', diameter, tipDiameter, taperAngle }
+    case 'ballEndMill':
+      return { kind: 'ball', diameter }
+    case 'flatEndMill':
+      return { kind: 'flat', diameter }
+    default:
+      return undefined
+  }
+}
+
+/** A tool of a Line's cutter's shape, its flutes without end (DF1315): for its lower surface. */
+export function cutterTool(cutter: LineCutter): ToolpathTool {
+  const { diameter } = cutter
+  const base = { id: '', diameter, cornerRadius: 0, fluteLength: Infinity }
+  switch (cutter.kind) {
+    case 'vBit': {
+      const { angle, tipDiameter } = cutter
+      return { ...base, type: 'chamferMill', angle, tipDiameter }
+    }
+    case 'taperedBall': {
+      const { tipDiameter, taperAngle } = cutter
+      const cornerRadius = tipDiameter / 2
+      return { ...base, type: 'taperedBallEndMill', cornerRadius, tipDiameter, taperAngle }
+    }
+    case 'ball':
+      return { ...base, type: 'ballEndMill', cornerRadius: diameter / 2 }
+    case 'flat':
+      return { ...base, type: 'flatEndMill' }
+  }
 }
 
 const EPS = 1e-9

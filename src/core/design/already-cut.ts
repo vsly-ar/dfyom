@@ -6,6 +6,7 @@
  * Doc: docs/modes/cut-state.md#what-is-stored
  */
 import type { CutStretches } from '../geometry/cut-stretches'
+import type { LineCutter } from '../geometry/model'
 import type { Issue } from '../../shared/errors/app-error'
 import { hashJson } from '../plan/snapshot'
 import { checkDisabledList, itemChainResolver, operationOfSurface } from './disabled'
@@ -265,6 +266,8 @@ export function cutMarksFor(
   cutDiameter?: (operationId: string) => number | undefined,
   /** DF1167: the stretches of chamfer edges the run cut, by design operation. */
   cutEdges?: Readonly<Record<string, CutStretches>>,
+  /** DF1315: the shape of the tool the run cut a Line with, by design operation. */
+  cutter?: (operationId: string) => LineCutter | undefined,
 ): Record<string, CutMarkDTO> | undefined {
   if (list.length === 0) return undefined
   const before = new Set(part.alreadyCut ?? [])
@@ -301,6 +304,7 @@ export function cutMarksFor(
         fingerprint: unitFingerprint(source, id),
         asCut,
         ...edgesOf(asCut, cutEdges),
+        ...cuttersOf(asCut, cutter),
         ...(earlier.length === 0 ? {} : { earlier }),
         ...(context === undefined ? {} : { context }),
         ...skins,
@@ -322,6 +326,18 @@ function edgesOf(
     return [[o.id, { runs, ...(cut.whole === true ? { whole: true as const } : {}) }] as const]
   })
   return own.length === 0 ? {} : { cutEdges: Object.fromEntries(own) }
+}
+
+/** DF1315: the tools that cut the Lines among `asCut`, as a mark keeps them. */
+function cuttersOf(
+  asCut: readonly OperationDTO[],
+  cutter?: (operationId: string) => LineCutter | undefined,
+): Pick<CutMarkDTO, 'cutters'> {
+  const own = asCut.flatMap((o) => {
+    const by = o.kind === 'line' ? cutter?.(o.id) : undefined
+    return by === undefined ? [] : [[o.id, by] as const]
+  })
+  return own.length === 0 ? {} : { cutters: Object.fromEntries(own) }
 }
 
 /**

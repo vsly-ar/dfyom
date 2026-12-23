@@ -9,6 +9,7 @@ import { GENERALIZED_TOOL_TYPES } from '../library/tool.dto'
 import { FeatureDtoSchema, FeatureIdSchema, FeatureRoleSchema } from './feature.dto'
 import { ShapeDtoSchema, ShapeIdSchema, StoredShapeIdSchema } from './shape.dto'
 import { DIRECTIONS } from '../geometry/face'
+import { LineCutterSchema } from '../geometry/schemas'
 import { PLANE_HINGES, PLANE_ID_PATTERN } from '../geometry/plane'
 import { RELIEF_KINDS, RELIEF_WALLS } from '../geometry/relief'
 
@@ -569,6 +570,11 @@ export const CutMarkDtoSchema = z.object({
       }),
     )
     .optional(),
+  /**
+   * DF1315 (docs/modes/cut-state.md#which-tool-cut-a-line-df1315): per Line of `asCut` the shape
+   * of the tool the run cut its groove with. A Line not listed: not known.
+   */
+  cutters: z.record(z.string(), LineCutterSchema).optional(),
   /**
    * DF249 (docs/modes/cut-state.md#run-marks-remember-every-run-df249): the as-cut operations of
    * the earlier runs that cut this unit on this stock (each recut's run pushes the mark's `asCut`

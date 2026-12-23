@@ -1,0 +1,248 @@
+// @module-tag heavy
+// DF1315: a Line cut again after an edit goes through the material check: in full like a new one,
+// for the difference over the groove its run cut. A correct recut is never refused.
+// Spec: docs/modes/safe-links.md#material-check-df224 (Recut units),
+// docs/modes/cut-state.md#which-tool-cut-a-line-df1315
+import { describe, expect, it } from 'vitest'
+import { Ok } from '../../shared/result'
+import { createInProcessWorkers } from '../commands/jobs'
+import type { PartDTO } from '../design/part.dto'
+import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
+import { deg, len, libraryInput, num } from '../library/library.fixture'
+import { exportPlan } from '../post/plan-export'
+import type { ProjectDoc } from '../project/document'
+import { createToolpathCache } from '../toolpath/cache'
+import { opsOf, planSetup, type PlanSetup } from './plan.fixture'
+
+const region2d = nodeRegion2d()
+const BLOCK = {
+  name: 'Block',
+  shape: 'block' as const,
+  length: '80',
+  width: '50',
+  thickness: '12',
+  material: { name: 'Walnut', class: 'hardwood' as const },
+}
+/** A cutter by name: metal left higher above its tip than its flutes, or its cone, is in its way. */
+const cutter = (name: string, type: string, d: string, more: object = {}) => ({
+  name,
+  type,
+  diameter: len(d),
+  fluteLength: len('2'),
+  overallLength: len('50'),
+  fluteCount: num('2'),
+  toolMaterial: 'carbide' as const,
+  presets: [],
+  ...more,
+})
+const V60 = cutter('V-bit 60', 'chamferMill', '6', { angle: deg('60'), fluteLength: len('6') })
+const V30 = cutter('V-bit 30', 'chamferMill', '6', { angle: deg('30'), fluteLength: len('12') })
+const BALL = cutter('Ball 4', 'ballEndMill', '4')
+const FLAT = cutter('Flat 5', 'flatEndMill', '5')
+
+interface Cut {
+  readonly tool: object
+  readonly depth: string | { start: string; end: string }
+  /** The line's end (X); it starts at X 20. */
+  readonly to?: string
+  readonly on?: string
+}
+const depthOf = (d: Cut['depth']) => d
+const RULES = ['cutIntoMaterial', 'travelIntoMaterial', 'recutUnsure']
+
+async function planned(
+  { tool, depth, to = '60', on }: Cut,
+  before?: (s: PlanSetup) => Promise<unknown>,
+) {
+  const services = {
+    region2d,
+    toolpaths: createToolpathCache(),
+    workers: createInProcessWorkers({ region2d: () => Ok(region2d) }),
+  }
+  const s = await planSetup({ part: false, services, stock: BLOCK })
+  await before?.(s)
+  await s.run('design.line.add', {
+    partId: s.partId,
+    paths: [{ segment: { start: ['20', '20'], end: [to, '30'] } }],
+    depth: depthOf(depth),
+    ...(on === undefined ? {} : { on }),
+  })
+  await s.run('project.apply', {})
+  const planId = await s.create({ machineLibraryItemId: s.machineId })
+  const op = () => opsOf(s.plan(planId)).find((o) => o.designOperationIds.includes('line1'))!
+  /** The plan cuts the Line with `values`; `design`: as its design says. */
+  const take = async (values: object, design = true) => {
+    const t = values as { type: string; diameter: { source: string }; angle?: { source: string } }
+    if (design) {
+      await s.run('design.operation.tool.set', {
+        partId: s.partId,
+        operationId: 'line1',
+        tool: {
+          kind: 'generalized',
+          type: t.type,
+          diameter: t.diameter.source,
+          ...(t.angle === undefined ? {} : { angle: t.angle.source }),
+        },
+      })
+      await s.run('project.apply', {})
+    }
+    const { id } = (await s.run('library.tool.add', { values: libraryInput(values) })) as {
+      id: string
+    }
+    await s.run('plan.tool.assign', { planId, planOperationId: op().id, toolLibraryItemId: id })
+  }
+  await take(tool)
+  const mark = () =>
+    s.run('design.part.update', { partId: s.partId, alreadyCut: ['line1'], cutByRun: planId })
+  const edit = async (c: Partial<Cut>) => {
+    await s.run('design.line.update', {
+      partId: s.partId,
+      operationId: 'line1',
+      ...(c.depth === undefined ? {} : { depth: depthOf(c.depth) }),
+      ...(c.to === undefined
+        ? {}
+        : { paths: [{ segment: { start: ['20', '20'], end: [c.to, '30'] } }] }),
+    })
+    await s.run('project.apply', {})
+    if (c.tool !== undefined) await take(c.tool)
+  }
+  const exported = async (doc: ProjectDoc = s.d.doc) => {
+    const r = await exportPlan(doc, planId, services)
+    return r.isErr()
+      ? { refused: r.unwrapErr().issues[0]?.rule }
+      : {
+          warned: r
+            .unwrap()
+            .warnings.filter((w) => RULES.includes(w.rule))
+            .map((w) => w.rule),
+        }
+  }
+  const levels = async () => {
+    const r = await exportPlan(s.d.doc, planId, services)
+    const zs = [...r.unwrap().text.matchAll(/^G1 .*Z(-[\d.]+)/gm)].map((m) => Number(m[1]))
+    return zs
+  }
+  return { s, planId, take, mark, edit, exported, levels }
+}
+
+/** `from` run and marked, edited by `change`; and a new plan of the edited design. */
+async function again(from: Cut, change: Partial<Cut>, before?: (s: PlanSetup) => Promise<unknown>) {
+  const p = await planned(from, before)
+  await p.exported()
+  await p.mark()
+  await p.edit(change)
+  return { p, full: await planned({ ...from, ...change }, before) }
+}
+/** The project without the tools its run marks keep. */
+const withoutCutters = (doc: ProjectDoc): ProjectDoc => {
+  const d = structuredClone(doc) as ProjectDoc
+  const parts = [...Object.values(d.parts), ...Object.values(d.plans).map((x) => x.design.part)]
+  for (const part of parts as PartDTO[])
+    for (const m of Object.values(part.alreadyCutMarks ?? {})) delete m.cutters
+  return d
+}
+const pocket = (s: PlanSetup) =>
+  s.run('design.pocket.add', {
+    partId: s.partId,
+    shape: { kind: 'rectangle', center: ['30', '25'], length: '40', width: '30' },
+    depth: '6',
+  })
+
+describe('the material check of a Line cut again (DF1315)', () => {
+  it.each([
+    ['deeper, for the difference', { tool: V60, depth: '0.5' }, { depth: '1' }],
+    ['longer, in full', { tool: V60, depth: '0.5' }, { to: '70' }],
+    ['deeper by another tool, in full', { tool: BALL, depth: '0.5' }, { depth: '1', tool: V60 }],
+  ] as [string, Cut, Partial<Cut>][])(
+    '%s: a cut into the pocket wall is refused, as in a new plan',
+    async (_, from, change) => {
+      const { p, full } = await again({ ...from, on: 'pocket1.floor' }, change, pocket)
+      expect(await full.exported()).toEqual({ refused: 'cutIntoMaterial' })
+      expect(await p.exported()).toEqual({ refused: 'cutIntoMaterial' })
+    },
+    120_000,
+  )
+
+  it.each([
+    ['V-bit, deeper', { tool: V60, depth: '4.2' }, { depth: '4.9' }],
+    [
+      'V-bit, a ramp deeper',
+      { tool: V60, depth: { start: '3.4', end: '4.2' } },
+      { depth: { start: '4', end: '4.9' } },
+    ],
+    ['V-bit, shallower', { tool: V60, depth: '4.2' }, { depth: '2' }],
+    ['V-bit, longer', { tool: V60, depth: '4.2' }, { to: '70' }],
+    ['V-bit, longer and deeper', { tool: V60, depth: '4.2' }, { to: '70', depth: '4.9' }],
+    [
+      'ball, a ramp deeper',
+      { tool: BALL, depth: { start: '3', end: '4' } },
+      { depth: { start: '4', end: '4.6' } },
+    ],
+    ['ball, less than a level', { tool: BALL, depth: '3' }, { depth: '3.2' }],
+    ['ball, much deeper', { tool: BALL, depth: '3' }, { depth: '7' }],
+    ['ball, deeper', { tool: BALL, depth: '3' }, { depth: '3.6' }],
+    ['flat, deeper', { tool: FLAT, depth: '3' }, { depth: '3.6' }],
+    ['a wider V-bit', { tool: V30, depth: '4.2' }, { depth: '4.9', tool: V60 }],
+    ['a wider tool', { tool: BALL, depth: '3' }, { tool: FLAT, depth: '3.4' }],
+  ] as [string, Cut, Partial<Cut>][])(
+    'a correct recut is exported without a word: %s',
+    async (_, from, change) => {
+      const { p, full } = await again(from, change)
+      expect(await full.exported()).toEqual({ warned: [] })
+      expect(await p.exported()).toEqual({ warned: [] })
+    },
+    120_000,
+  )
+
+  it('deeper than the new V-bit is high is refused, as in a new plan', async () => {
+    const V90 = cutter('V-bit 90', 'chamferMill', '6', { angle: deg('90'), fluteLength: len('6') })
+    const { p, full } = await again({ tool: V60, depth: '1.5' }, { depth: '4', tool: V90 })
+    expect(await full.exported()).toEqual({ refused: 'cutIntoMaterial' })
+    expect(await p.exported()).toEqual({ refused: 'cutIntoMaterial' })
+  }, 120_000)
+
+  it('warns and goes on when the mark does not say which tool cut the groove', async () => {
+    const { p } = await again({ tool: BALL, depth: '3' }, { depth: '3.6' })
+    expect(await p.exported(withoutCutters(p.s.d.doc))).toEqual({ warned: ['recutUnsure'] })
+  }, 120_000)
+
+  it('a Line its run cut with a narrower tool is cut in full again', async () => {
+    const same = await again({ tool: V60, depth: '4.2' }, { depth: '4.9' })
+    const other = await again({ tool: V30, depth: '4.2' }, { depth: '4.9', tool: V60 })
+    const mark = other.p.s.d.doc.parts[other.p.s.partId]!.alreadyCutMarks!['line1']!
+    expect(mark.cutters).toEqual({
+      line1: { kind: 'vBit', diameter: 6, angle: 30, tipDiameter: 0 },
+    })
+    expect(Math.max(...(await same.p.levels()))).toBeLessThanOrEqual(-4.2)
+    expect(await other.p.levels()).toEqual(await other.full.levels())
+  }, 120_000)
+
+  it('one held by tabs is cut and checked as a profile', async () => {
+    const p = await planned(
+      { tool: { ...FLAT, fluteLength: len('14') }, depth: '3' },
+      async (s) => {
+        await s.run('design.shape.add', {
+          partId: s.partId,
+          name: 'Loop',
+          items: [{ kind: 'rectangle', center: ['0', '0'], length: '30', width: '24' }],
+        })
+      },
+    )
+    const loop = p.s.d.doc.parts[p.s.partId]!.shapes![0]!.id
+    const hold = (thickness: string) =>
+      p.s.run('design.line.update', {
+        partId: p.s.partId,
+        operationId: 'line1',
+        paths: [{ shapeId: loop, center: ['40', '25'] }],
+        depth: 'through',
+        tabs: { count: '4', width: '4', thickness },
+      })
+    await hold('4')
+    await p.s.run('project.apply', {})
+    expect(await p.exported()).toEqual({ warned: [] })
+    await p.mark()
+    await hold('2')
+    await p.s.run('project.apply', {})
+    expect(await p.exported()).toEqual({ warned: [] })
+  }, 120_000)
+})

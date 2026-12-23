@@ -17,8 +17,11 @@ import type { LoadedPlan } from './plan'
 import { edgesCutBefore } from './cut-edges'
 import type { PlanOperationInput } from './inputs'
 
-/** The old bevel of a recut chamfer; `unknown`: no mark says which edges were cut. */
-export type RecutBevel = { readonly sure: HeightClaim; readonly perhaps: HeightClaim } | 'unknown'
+/**
+ * What a run took of a cut made again: surely gone, and perhaps; `unknown`: nothing says (a chamfer
+ * whose mark has no cut edges).
+ */
+export type OldCut = { readonly sure: HeightClaim; readonly perhaps: HeightClaim } | 'unknown'
 
 /** A bevel's width on its face (mm) and tan(angle / 2). */
 export interface Bevel {
@@ -27,7 +30,7 @@ export interface Bevel {
 }
 
 /** From a cell's centre to its farthest corner (mm). */
-const HALF = (STOCK_CELL * Math.SQRT2) / 2
+export const HALF = (STOCK_CELL * Math.SQRT2) / 2
 /** Two stretches that end this near each other go on in one another (mm). */
 const JOINED = 0.03
 
@@ -39,7 +42,7 @@ export function recutBevel(
   plan: LoadedPlan,
   input: PlanOperationInput,
   wcs: SetupWcs,
-): RecutBevel | undefined {
+): OldCut | undefined {
   if (input.kind !== 'chamfer') return undefined
   const credited = input.operations.filter((o) => input.materials?.has(o.id) === true)
   if (credited.length === 0) return undefined
@@ -80,12 +83,13 @@ function bevelBefore(part: PartDTO, id: string): Bevel | undefined {
   return undefined
 }
 
-/** Per cell of the field's grid the lowest height, and the edge it was cut from. */
-class Cells {
-  private readonly at = new Map<string, [i: number, j: number, z: number, on: number]>()
+/** Per cell of the field's grid the lowest height, and the surface it was cut from. */
+export class Cells {
+  private readonly at = new Map<number, [i: number, j: number, z: number, on: number]>()
 
   add(i: number, j: number, z: number, on: number): void {
-    const key = `${i},${j}`
+    // one number per cell, for fields within 2²⁰ cells (0.5 km) of the zero
+    const key = (i + 2 ** 20) * 2 ** 21 + j
     const old = this.at.get(key)
     if (old === undefined || z < old[2]) this.at.set(key, [i, j, z, on])
   }
