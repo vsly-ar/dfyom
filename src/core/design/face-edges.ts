@@ -19,7 +19,7 @@ import { loadEnabledPart, type LoadedPart } from './load'
 import { chamferEdgeKind, filletEdge, isStockEdgeId, type Operation } from './operation'
 import { PartIdSchema, SurfaceIdSchema } from './part.dto'
 import { SurfaceTable } from './surfaces'
-import { chamferFaces } from './validate'
+import { chamferFaces, edgeBreakFaces } from './validate'
 
 /** The included angle of a new chamfer's V-bit (`DEFAULTS.chamferAngle`). */
 export const NEW_CHAMFER_ANGLE = 90
@@ -32,7 +32,7 @@ export type EdgeLeftOut = 'gone' | 'steep' | 'broken'
 
 export interface FaceEdges {
   /** The edges, each a whole edge as an edge break's target takes it, in design order. */
-  readonly edges: readonly { readonly edgeOf: string }[]
+  readonly edges: readonly { readonly edgeOf: string; readonly on?: string }[]
   readonly leftOut: readonly { readonly edgeOf: string; readonly reason: EdgeLeftOut }[]
 }
 
@@ -72,10 +72,10 @@ export function faceEdges(
   const broken = (edgeOf: string, on: string): boolean =>
     ops.some((c) => c.kind === 'chamfer' && c.edgeOf === edgeOf && c.on === on)
 
-  const edges: { edgeOf: string }[] = []
+  const edges: { edgeOf: string; on?: string }[] = []
   const leftOut: { edgeOf: string; reason: EdgeLeftOut }[] = []
-  const take = (edgeOf: string, reason: EdgeLeftOut | undefined): boolean => {
-    if (reason === undefined) edges.push({ edgeOf })
+  const take = (edgeOf: string, reason: EdgeLeftOut | undefined, far = false): boolean => {
+    if (reason === undefined) edges.push({ edgeOf, ...(far ? { on: face } : {}) })
     else leftOut.push({ edgeOf, reason })
     return reason === undefined
   }
@@ -85,11 +85,14 @@ export function faceEdges(
     const kind = chamferEdgeKind(op)
     if (kind === undefined || kind === 'wall' || withSource.has(op.id)) continue
     if (form === 'fillet' && !filletEdge(op.id, ops)) continue
-    if (!chamferFaces(op, ops).includes(face)) continue
+    if (!edgeBreakFaces(op, ops).includes(face)) continue
+    // DF1271: the far edge of a blind cut is there only where the solid has it
+    const far = !chamferFaces(op, ops).includes(face)
+    if (far && (solid === undefined || missing(op.id) === 'gone')) continue
     const copies = cloneCopies(op.id, ops)
     const taken =
       broken(op.id, face) || copies.some((c) => broken(c.op.id, copyFace(face, c, op.id, ops)))
-    if (take(op.id, taken ? 'broken' : missing(op.id)))
+    if (take(op.id, taken ? 'broken' : missing(op.id), far))
       for (const c of copies) withSource.add(c.op.id)
   }
   return { edges, leftOut }
@@ -109,7 +112,9 @@ export const partFaceEdges = (
   )
 
 const EdgeListResult = z.object({
-  edges: z.array(z.object({ edgeOf: EdgeOfSchema })).describe('Targets of design.edgeBreak.add'),
+  edges: z
+    .array(z.object({ edgeOf: EdgeOfSchema, on: SurfaceIdSchema.exactOptional() }))
+    .describe('Targets of design.edgeBreak.add'),
   leftOut: z
     .array(z.object({ edgeOf: EdgeOfSchema, reason: z.enum(['gone', 'steep', 'broken']) }))
     .describe('gone: not on the part; steep: beyond the V-bit; broken: has a chamfer'),

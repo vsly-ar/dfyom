@@ -33,6 +33,7 @@ import { anchorOffset } from './anchor'
 import { roundRadius, roundRadiusHolds } from './round'
 import {
   bottomEdgeFace,
+  farEdgeFace,
   isGeneralShape,
   isInlinePath,
   isStockEdgeId,
@@ -857,6 +858,8 @@ export function followEdges(ops: readonly Operation[]): Operation[] {
     if (op.kind !== 'chamfer') return op
     const edge = byId.get(op.edgeOf)
     if (edge === undefined || edge.on === op.on || op.on === bottomEdgeFace(edge, ops)) return op
+    // DF1271: an edge break's target says which side its edge is cut from
+    if (op.owner.isSome() && op.on === farEdgeFace(edge, ops)) return op
     // DF155: a one-sided chamfer of a top-face Line may stand on a top facing's floor
     const floor = ops.find((o) => `${o.id}.floor` === op.on)
     if (

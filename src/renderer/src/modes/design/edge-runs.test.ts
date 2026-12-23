@@ -160,16 +160,49 @@ describe('the edges Pick edges offers (RE5)', () => {
     expect(steep).toContain('Pocket 2 · rim · side 1 · 45° · V-bit up to 81°')
   })
 
-  it('names why an edge takes no chamfer: far edge, ridge, a facing’s wall', async () => {
+  it('names why an edge takes no chamfer: a groove’s far edge, ridge, a facing’s wall', async () => {
     const s = await setup(
-      pocket(12, rect(20, 30, 20, 20)),
+      ['profile.add', { side: 'on', slotWidth: '4', depth: '12', shape: rect(20, 30, 14, 14) }],
       pocket(12, rect(20, 30, 30, 30), { on: 'stock.bottom' }),
       ['facing.add', { depth: '1', region: { shape: rect(80, 30, 20, 20) } }],
       EMPTY,
     )
     const dimmed = (await offered(s)).filter((c) => c.state === 'dimmed').map((c) => c.label)
-    expect(dimmed).toContain('Pocket 1 · far edge · near side only')
+    expect(dimmed).toContain('Profile 1 · far edge · near side only')
     expect(dimmed).toContain('Facing 1 · no chamfer here')
+  })
+
+  it('the far edge of a blind cut that opens into one from below (DF1271)', async () => {
+    const s = await setup(
+      pocket(9, rect(50, 30, 60, 40), { on: 'stock.bottom' }),
+      pocket(14, rect(40, 30, 16, 12)),
+      ['drilling.add', { center: ['65', '26'], diameter: '8', bottom: 'flat', depth: '14' }],
+      pocket(4, rect(90, 30, 8, 12)),
+      EMPTY,
+    )
+    const far = 'Pocket 2 · rim · bottom'
+    const list = await offered(s)
+    expect(heights(named(list, far))).toEqual([-11])
+    expect(list.map((c) => c.label)).not.toContain('Pocket 3 · rim · bottom')
+    // the target names its face, also on an edge break of that face
+    expect(await click(s, far)).toEqual([{ n: 1, edgeOf: 'pocket2', on: 'stock.bottom' }])
+    expect(breakOf(s).on).toBe('stock.bottom')
+    expect(named(await offered(s), far).state).toBe('picked')
+    // Add edge offers the drilling's as Pick edges does
+    const after = await offered(s)
+    const drill = after.find((c) => c.edgeOf === 'drill1' && c.face === 'stock.bottom')!
+    const options = edgeCandidates(part(s).dto, breakOf(s), 'mm', (edgeOf, face) =>
+      offeredEdge(after, edgeOf, face),
+    )
+    const option = options.find((o) => o.value === 'drill1')!
+    expect(option).toMatchObject({ label: drill.label, on: 'stock.bottom' })
+    expect(options.map((o) => o.value)).not.toContain('pocket3')
+    await click(s, drill.label)
+    const { breaks, warnings } = await evaluate(s)
+    expect(breaks.map((b) => b.runs?.length)).toEqual([expect.any(Number), expect.any(Number)])
+    expect(warnings.filter((w) => w.code.startsWith('dfm.edgeBreak'))).toEqual([])
+    // out again
+    expect(await click(s, far)).toMatchObject([{ edgeOf: 'drill1' }])
   })
 
   it('chamfers in a row share one state: the first one’s edge is there, taken', async () => {

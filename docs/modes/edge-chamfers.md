@@ -193,8 +193,21 @@ Planned and built 2026-11-25 on a branch on top of E4a, **provisional** like E4a
 - **Split pieces.** A piece keeps a bottom chamfer of its source outline on its own opposite face; `sourceEdge.shape` is mirrored like the edge, and the clip (`within`) is already in the chamfer's frame, so only the source outline is chamfered, never the split line.
 - **UI** ([ui.md § Chamfer inspector](../conventions/ui.md#chamfer-inspector)). For a through outside or inside profile, a **Side** segmented control under Edge: "Top edge" / "Bottom edge" (sends `on`), with its [help tip](../conventions/info-tips.md#help-tips-df229) (HL6)
 - **Agent API.** No new tool: `on` on `design.chamfer.add` / `.update` and `loops` / `cornerLift` on `plan.design.operation.update`; `tools/list` measured in [llm-api.md](../architecture/llm-api.md) (E4b line).
-- **Known gaps.** Circular through edges (drillings, circle profiles) have no bottom chamfer; flat patches and placed bounds ignore the tab gaps; the flip's alignment (DF78) is not checked against the chamfer width by any finding; when a through profile moves to the opposite face, the bottom chamfer follows the edge's face (it becomes a top chamfer).
+- **Known gaps.** Circular through edges (drillings, circle profiles) have no bottom chamfer of their own (an edge break has, [DF1271](#the-far-edge-of-a-blind-cut-df1271)); flat patches and placed bounds ignore the tab gaps; the flip's alignment (DF78) is not checked against the chamfer width by any finding; when a through profile moves to the opposite face, the bottom chamfer follows the edge's face (it becomes a top chamfer).
 - **Tests.** `toolpath/edge-chamfer.test.ts` (every plunge of a levelled chamfer lies in the air at least dt/2 from the edge; tabs give open runs, no cut within the gap); `geometry/chamfer-solids.test.ts` (tab masks remove less volume); `design/chamfer.test.ts` (the mirror and tab points, `dfm.chamferTabs`, refusals for blind profiles, pockets, drillings and side faces, `followEdges`); `plan/edge-chamfer-toolpaths.test.ts` (**E4b exit**: a 100 × 60 × 12 board outlined with 4 tabs and chamfered 1 × 45° top and bottom plans Top then Bottom, no errors, cuts to Z −1 on the bottom face with no cut near the tabs, exports and streams every setup through the virtual machine; a rebuild puts a new bottom chamfer in Bottom 2; `plan.design.operation.update` with `loops` / `cornerLift`; a split piece's bottom chamfer stays off the split line); `Chamfer.test.tsx` (Side).
+
+## The far edge of a blind cut (DF1271)
+
+A blind pocket, a blind profile or a drilling can end in a cut from the other side: a pocket from the top that opens into a deeper one from below. The part then has an edge there, turned to the other side, as at the exit of a through pocket.
+
+- **Which edges.** `farEdgeFace`: the stock face opposite the one the edge's operation is cut from, for every pocket, inside or outside profile and drilling, round or not, blind or through. It says where such an edge would be cut from, not that there is one: only the solid knows (`design/face-edges.ts`, [geometry.md § Edges of a step](../architecture/geometry.md#edges-of-a-step)). A break on an edge that is not there is the finding `dfm.edgeBreakStale`, as for any edge.
+- **Edge breaks only.** A plain chamfer keeps the faces of [E4b](#implementation-e4b) (`bottomEdgeFace`: the exit of a cut that is surely through), and its **Side** control too.
+- **The target names its face** (`on`), also when the edge break stands on that face: without it a target is on its operation's own face. A sure exit edge needs no `on`, as before.
+- **Geometry.** Mirrored into the opposite face's frame like an exit edge. The wall runs from the edge up to the operation's own face, so the operation's depth does not limit the bevel; `dfm.chamferTooDeep` measures against that wall. The tip stays above the table under the part, as in a through hole ([DF678](plan-v0.4.md#depth-limit-in-a-through-hole-df678)).
+- **Plan.** As an exit edge: a setup of the bevel's direction after the setup of its operation, a new one when there is none.
+- **Not yet.** Single sides of a far edge, and the far edge of a groove.
+
+Tests: `face-edges.test.ts` (Design and the exported plan), `edge-runs.test.ts`, `e2e/edge-breaks.e2e.ts`.
 
 ## Roughing a wide bevel (DF601)
 

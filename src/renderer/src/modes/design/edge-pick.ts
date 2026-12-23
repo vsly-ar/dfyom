@@ -30,6 +30,7 @@ import type { PickLoop } from '../../viewport'
 import type { Vec3 } from '../../viewport/mesh'
 import {
   bottomEdgeFaceDto,
+  farEdgeFaceDto,
   edgeLabel,
   edgeSideNames,
   isChamferEdge,
@@ -90,6 +91,8 @@ export interface EdgeCandidate {
   readonly loop?: number | undefined
   /** How many loops the edge has (a general edge's; 1 for every other edge). */
   readonly loopCount: number
+  /** DF1271: the far edge of a blind cut: its target names the face it is cut from. */
+  readonly far?: true
   /** A groove's wall (`edgeSide`). */
   readonly side?: 'left' | 'right' | undefined
   /** EB3b: one side (0–3: front, right, back, left) of a stock face's outline (`sides`). */
@@ -290,6 +293,7 @@ function edgeCandidates(
   part: DesignPart,
   edge: OperationDTO,
   port: Region2dPort | undefined,
+  real: boolean,
 ): (Omit<PickCandidate, 'state' | 'key' | 'owner'> & { key?: never })[] {
   const loaded = part.loaded
   const op = loaded?.part.operations.find((o) => o.id === edge.id)
@@ -321,7 +325,9 @@ function edgeCandidates(
   const shown = general ? loops : loops.slice(0, 1)
   const labels = general ? loopLabelsOf(part, edge, port) : []
   const several = shown.length > 1
-  const bottomFace = bottomEdgeFaceDto(edge, part.dto.operations)
+  // DF1271: also a blind cut's, which is there only where the solid has it
+  const sure = bottomEdgeFaceDto(edge, part.dto.operations)
+  const bottomFace = real ? farEdgeFaceDto(edge, part.dto.operations) : sure
   const bottoms = bottomFace === undefined ? [] : bottomEdgeLoops(op, loaded.stock, part.table, ctx)
   const at = (face: string, list: typeof loops, bottom: boolean) =>
     list.slice(0, shown.length).map((points, i) => ({
@@ -331,6 +337,7 @@ function edgeCandidates(
       loopCount: shown.length,
       points,
       open: points.open === true,
+      ...(bottom && sure === undefined ? { far: true as const } : {}),
       label: t.pickLoop(
         several && labels[i] !== undefined ? `${edge.name} · ${labels[i]!.toLowerCase()}` : name,
         bottom ? t.bottom : undefined,
@@ -414,6 +421,8 @@ function stockCandidates(
 function partLoops(
   part: DesignPart,
   port: Region2dPort | undefined,
+  /** The part's edges are read: the far edges of blind cuts too (DF1271). */
+  real: boolean,
   except?: string,
 ): (Omit<PickCandidate, 'state' | 'key' | 'owner'> & { key?: never })[] {
   const off = disabledOf(part)
@@ -424,7 +433,7 @@ function partLoops(
         (except === undefined || o.featureId !== except) &&
         !isDisabled(off, o.id),
     )
-    .flatMap((o) => edgeCandidates(part, o, port))
+    .flatMap((o) => edgeCandidates(part, o, port, real))
     .concat(stockCandidates(part, port))
 }
 
@@ -620,7 +629,7 @@ export function pickCandidates(
   const fillet = formOf(feature) === 'fillet'
   const real =
     edges === undefined ? undefined : { edges, angle: fillet ? undefined : angleOf(feature) }
-  const list = keyed(part, partLoops(part, port, feature.id), port, real)
+  const list = keyed(part, partLoops(part, port, real !== undefined, feature.id), port, real)
   const counts = countByCanon(list)
   // DF669: a target covers a loop on the face it is cut from (a through edge's top and bottom
   // loops are two targets)
@@ -683,7 +692,7 @@ export function selectCandidates(
 ): SelectCandidate[] {
   const chosen = new Set(keys)
   const real = edges === undefined ? undefined : { edges, angle: NEW_CHAMFER_ANGLE }
-  const list = keyed(part, partLoops(part, port), port, real)
+  const list = keyed(part, partLoops(part, port, real !== undefined), port, real)
   const counts = countByCanon(list)
   const offered = list.map(({ steep, ...c }): SelectCandidate => {
     const owner = takenBy(part, undefined, c)
@@ -721,6 +730,7 @@ const edgeOnly = (c: EdgeCandidate): EdgeCandidate => ({
   face: c.face,
   loopCount: c.loopCount,
   ...(c.loop === undefined ? {} : { loop: c.loop }),
+  ...(c.far === undefined ? {} : { far: c.far }),
   ...(c.side === undefined ? {} : { side: c.side }),
   ...(c.stockSide === undefined ? {} : { stockSide: c.stockSide }),
   ...(c.cutSide === undefined ? {} : { cutSide: c.cutSide }),
@@ -873,12 +883,16 @@ export function toggledTargets(
       : picked
   // DF669: on an edge break on `face`, a loop on another face is a target of that face (`on`);
   // only targets of the loop's face are toggled
+  if (face === undefined && c.far === true)
+    return toggledOnFace(all, c).map((x) =>
+      x.edgeOf === c.edgeOf && x.on === undefined ? { ...x, on: c.face } : x,
+    )
   if (face === undefined || isStockEdge(c.edgeOf) || c.side !== undefined)
     return toggledOnFace(all, c)
   const mine = (x: TargetArg) => targetFaceOf(x, face) === c.face
   const others = all.filter((x) => !mine(x))
   const toggled = toggledOnFace(all.filter(mine), c).map((x): TargetArg =>
-    c.face === face || x.on !== undefined ? x : { ...x, on: c.face },
+    (c.face === face && c.far !== true) || x.on !== undefined ? x : { ...x, on: c.face },
   )
   // the targets keep their order: the toggled face's where its first was, else at the end
   const at = all.findIndex(mine)
@@ -1082,7 +1096,11 @@ export function offeredEdge(
       (c.state === 'free' || c.state === 'dimmed'),
   )
   const free = own.find((c) => c.state === 'free')
-  if (free !== undefined) return free.side === undefined ? {} : { side: free.side }
+  if (free !== undefined)
+    return {
+      ...(free.side === undefined ? {} : { side: free.side }),
+      ...(free.far === undefined ? {} : { far: free.far }),
+    }
   return own.length === 0 ? undefined : { refused: own[0]!.label }
 }
 

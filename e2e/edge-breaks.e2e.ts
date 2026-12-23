@@ -41,7 +41,7 @@
 // eb3c-simulation.png (DFYOM_EB3C_SHOTS).
 // RE5 (DF1122): the part's real edges: on a lid with a pocket from below, a through pocket into it
 // and a pocket on a slope, clicks pick the through pocket's exit edge at the lower floor and the
-// rim on the slope at its height; Alt picks one side; a far edge is dimmed with its reason; the
+// rim on the slope at its height; Alt picks one side; a blind pocket's far edge is picked too (DF1271); the
 // Edges rows say the lengths, no finding shows, and Plan generates both chamfers; shots
 // re5-*.png (DFYOM_RE5_SHOTS).
 // DF1272: on a face with a pocket that a later one takes away, Chamfer all edges adds the edges the
@@ -397,14 +397,16 @@ test('edge breaks RE5: an exit edge and an edge on a slope, picked where they ar
   await page.mouse.click(slope.x, slope.y)
   await anchor(/^Pocket 5 · rim$/, 'picked')
 
-  // ── from below: the exit edge at the lower pocket's floor; the blind pocket's is refused ──
+  // ── from below: the exit edge at the lower pocket's floor; the blind pocket's far edge there too (DF1271) ──
   await viewport.focus()
   await page.keyboard.press('Shift+Digit1')
   await expect(viewport).toHaveAccessibleDescription(/View: Bottom\./)
-  const far = await anchor(/^Pocket 3 · far edge/, 'dimmed')
+  const far = await anchor(/^Pocket 3 · rim · bottom$/, 'free')
   await page.mouse.move(far.x, far.y)
-  await expect(chip).toHaveText('Pocket 3 · far edge · near side only')
-  await shot('far-edge-dimmed')
+  await expect(chip).toHaveText('Pocket 3 · rim · bottom')
+  await shot('far-edge-hover')
+  await page.mouse.click(far.x, far.y)
+  await anchor(/^Pocket 3 · rim · bottom$/, 'picked')
   const exit = await anchor(/^Pocket 2 · rim · bottom$/, 'free')
   await page.mouse.move(exit.x, exit.y)
   await expect(chip).toHaveText('Pocket 2 · rim · bottom')
@@ -412,8 +414,8 @@ test('edge breaks RE5: an exit edge and an edge on a slope, picked where they ar
   await page.mouse.click(exit.x, exit.y)
   await anchor(/^Pocket 2 · rim · bottom$/, 'picked')
   const edges = inspector.getByRole('list', { name: 'Edges' })
-  await expect(edges.getByRole('listitem')).toHaveCount(2)
-  await expect(edges.getByText(/^\d+ mm$/)).toHaveCount(2)
+  await expect(edges.getByRole('listitem')).toHaveCount(3)
+  await expect(edges.getByText(/^\d+ mm$/)).toHaveCount(3)
   await shot('exit-picked')
 
   await viewport.focus()
@@ -425,8 +427,8 @@ test('edge breaks RE5: an exit edge and an edge on a slope, picked where they ar
   await expect(chip).toHaveText('Pocket 3 · rim · side 1')
   await page.mouse.click(side.x + 1, side.y)
   await page.keyboard.up('Alt')
-  await expect(edges.getByRole('listitem')).toHaveCount(3)
-  await expect(edges.getByText(/^\d+ mm$/)).toHaveCount(3)
+  await expect(edges.getByRole('listitem')).toHaveCount(4)
+  await expect(edges.getByText(/^\d+ mm$/)).toHaveCount(4)
   await page.mouse.move(640, 790)
   await shot('picked')
   await page.keyboard.press('Escape')

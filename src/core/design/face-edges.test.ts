@@ -9,8 +9,8 @@ import { planOf, ui } from '../plan/left-out.fixture'
 type Features = Parameters<typeof planOf>[0]
 type Listed = { edges: { edgeOf: string }[]; leftOut: { edgeOf: string; reason: string }[] }
 
-async function part(...features: Features) {
-  const p = await planOf(features)
+async function setup(features: Features, options?: Parameters<typeof planOf>[1]) {
+  const p = await planOf(features, options)
   const list = async (args: object = {}) =>
     expectOk(await p.d.dispatch('design.edge.list', { partId: p.partId, ...args }, ui))
       .value as Listed
@@ -30,6 +30,8 @@ async function part(...features: Features) {
   }
   return { ...p, list, breakAll }
 }
+
+const part = (...features: Features) => setup(features)
 
 describe('design.edge.list (DF1272)', () => {
   /** Pocket 2 takes Pocket 1's rim away; Pocket 3 stands free. */
@@ -98,5 +100,90 @@ describe('design.edge.list (DF1272)', () => {
     ])
     expect((await p.list()).edges.map((e) => e.edgeOf)).toContain('drill1')
     expectErrCode(await p.d.dispatch('design.edge.list', { partId: 'nope' }, ui), 'input.malformed')
+  })
+
+  describe('the far edge of a blind cut (DF1271)', () => {
+    /** From below a wide pocket 6 deep; from the top two blind cuts into it and one that is not. */
+    const blind: Features = [
+      pocket(6, rect(45, 30, 80, 40, 3), { on: 'stock.bottom' }),
+      pocket(7, rect(40, 30, 16, 12, 3)),
+      ['drilling', { center: ['65', '26'], diameter: '8', bottom: 'flat', depth: '7' }],
+      pocket(7, { kind: 'circle', center: ['18', '30'], diameter: '7' } as never),
+      pocket(4, rect(92, 30, 8, 12, 3)),
+    ]
+    const thin = (...f: Features) => setup(f, { thickness: '12' })
+    const FAR = ['pocket2', 'drill1', 'pocket3']
+
+    it('is listed with its face, where the part has it, and gives a bevel at that floor', async () => {
+      const p = await thin(...blind)
+      const { edges, leftOut } = await p.list({ on: 'stock.bottom' })
+      expect(edges).toEqual([
+        { edgeOf: 'stock.bottom' },
+        { edgeOf: 'pocket1' },
+        ...FAR.map((edgeOf) => ({ edgeOf, on: 'stock.bottom' })),
+      ])
+      // the pocket that ends in the material has none: not even left out
+      expect(leftOut).toEqual([])
+      expect(await p.breakAll({ on: 'stock.bottom' })).toEqual([])
+      const { breaks } = expectOk(
+        await p.evaluations.evaluate(p.partId, new AbortController().signal),
+      ).evaluation!
+      const z = breaks.slice(-3).map((b) => b.runs!.flatMap((r) => r.points.map((q) => q[2])))
+      for (const heights of z) for (const h of heights) expect(h).toBeCloseTo(-6, 2)
+    })
+
+    it('the target keeps its face; without one it is the near edge', async () => {
+      const p = await thin(...blind)
+      const add = async (target: object) => {
+        const r = expectOk(
+          await p.d.dispatch(
+            'design.edgeBreak.add',
+            { partId: p.partId, on: 'stock.bottom', targets: [target] },
+            ui,
+          ),
+        ).value as { featureId: string }
+        const own = () =>
+          p.d.doc.parts[p.partId]!.operations.find((o) => o.featureId === r.featureId)
+        expect(own()).toBeDefined()
+        expectOk(
+          await p.d.dispatch(
+            'design.edgeBreak.update',
+            { partId: p.partId, featureId: r.featureId, width: '0.4' },
+            ui,
+          ),
+        )
+        return own()?.on ?? 'stock.top'
+      }
+      expect(await add({ edgeOf: 'pocket2', on: 'stock.bottom' })).toBe('stock.bottom')
+      expect(await add({ edgeOf: 'pocket2' })).toBe('stock.top')
+    })
+
+    it('is cut in the plan from the other side, after its operation, and exports', async () => {
+      const q = await planOf(
+        [
+          ...blind,
+          [
+            'edgeBreak',
+            {
+              on: 'stock.bottom',
+              targets: FAR.map((edgeOf) => ({ edgeOf, on: 'stock.bottom' })),
+            },
+          ],
+        ],
+        { thickness: '12' },
+      )
+      const { setups } = q.d.doc.plans[q.planId]!
+      const at = (id: string) =>
+        setups.findIndex((s) => s.operations.some((o) => o.designOperationIds.includes(id)))
+      for (const id of FAR) expect(at('edgeBreak1_edge1')).toBeGreaterThan(at(id))
+      expect(setups.map((x) => x.name)).toEqual(['Bottom', 'Top', 'Bottom 2'])
+      await q.evaluate()
+      const last = (await q.export()).at(-1)!
+      // from below at the lower floor, mirrored: 26 mm from the front is 34 mm from the back
+      expect(last).toMatch(/\nX65 Y30\.5\nZ-4\nG1 Z-6 /)
+      expect(last).toMatch(/\nX18 Y27\n/)
+      expect(Math.min(...[...last.matchAll(/Z(-[\d.]+)/g)].map((m) => Number(m[1])))).toBe(-7)
+      expect(q.findings().filter((w) => w.severity === 'error')).toEqual([])
+    })
   })
 })

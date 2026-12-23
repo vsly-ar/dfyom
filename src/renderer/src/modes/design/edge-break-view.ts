@@ -12,6 +12,7 @@ import { STOCK_TOP } from '../../../../core/design/surfaces'
 import { chamferMessages } from '../../messages/chamfer'
 import {
   bottomEdgeFaceDto,
+  farEdgeFaceDto,
   edgeLabel,
   edgeSideNames,
   isChamferEdge,
@@ -151,7 +152,7 @@ export function edgeRows(part: PartDTO, feature: FeatureDTO, units: UnitSystem):
               ? // EB3d: a cut loop's single sides, "Pocket 1 · rim · side 2"
                 t.sides === undefined
                 ? // DF669: a through edge's bottom loop, "Profile 1 · outline · bottom"
-                  t.on !== undefined && t.on === bottomEdgeFaceDto(edge, part.operations)
+                  t.on !== undefined && t.on === farEdgeFaceDto(edge, part.operations)
                   ? chamferMessages.edgeBreak.pickLoop(
                       edgeLabel(edge, units),
                       chamferMessages.edgeBreak.bottom,
@@ -191,7 +192,12 @@ function brokenElsewhere(part: PartDTO, edge: string, face: string, feature?: st
 
 /** What Pick edges says of a whole edge: free (of a groove, on which wall), or why not. */
 export type OfferedEdge =
-  | { readonly side?: 'left' | 'right'; readonly refused?: undefined }
+  | {
+      readonly side?: 'left' | 'right'
+      /** The far edge of a blind cut (DF1271). */
+      readonly far?: true
+      readonly refused?: undefined
+    }
   /** Its chip there ("Pocket 2 · rim · 45° · V-bit up to 81°"). */
   | { readonly refused: string }
 
@@ -206,8 +212,11 @@ export function edgeCandidates(
   part: PartDTO,
   feature: FeatureDTO,
   units: UnitSystem,
-  offered: (edgeOf: string, face: string) => OfferedEdge | undefined = () => ({}),
+  /** Absent (the edges are not read): every edge an operation surely has. */
+  onPart?: (edgeOf: string, face: string) => OfferedEdge | undefined,
 ): EdgeCandidateOption[] {
+  const offered = (edgeOf: string, face: string): OfferedEdge | undefined =>
+    onPart === undefined ? {} : onPart(edgeOf, face)
   const targets = targetsOf(feature)
   // EB3c: a corners target leaves the stock top's outline free
   const taken = new Set(targets.filter((t) => t.corners === undefined).map((t) => t.edgeOf))
@@ -215,7 +224,15 @@ export function edgeCandidates(
     const o = offered(edgeOf, face)
     if (o?.refused !== undefined)
       return { value: edgeOf, label: o.refused, disabled: true as const }
-    return { value: edgeOf, label, ...(o?.side === undefined ? {} : { side: o.side }) }
+    const far = o?.far === true
+    return {
+      value: edgeOf,
+      label: far
+        ? chamferMessages.edgeBreak.pickLoop(label, chamferMessages.edgeBreak.bottom)
+        : label,
+      ...(o?.side === undefined ? {} : { side: o.side }),
+      ...(far ? { on: face } : {}),
+    }
   }
   // EB3b: first the stock face's outline (whole), when no chamfer breaks any of it yet
   const stock = (targets.length === 0 ? ['stock.top', 'stock.bottom'] : [feature.on ?? STOCK_TOP])
@@ -231,7 +248,8 @@ export function edgeCandidates(
     // EB5: a copy its own chamfers already break (its source is a target)
     if (brokenBy(part, o.id, feature.id)) return false
     const face = faceOf(o)
-    if (!edgeFaces(o, part.operations).includes(face)) return false
+    const far = onPart !== undefined && farEdgeFaceDto(o, part.operations) === face
+    if (!far && !edgeFaces(o, part.operations).includes(face)) return false
     if (brokenElsewhere(part, o.id, face, feature.id)) return false
     return offered(o.id, face) !== undefined
   })
@@ -287,6 +305,8 @@ export interface EdgeCandidateOption {
   readonly disabled?: true
   /** A groove's wall that is free. */
   readonly side?: 'left' | 'right'
+  /** The face the far edge of a blind cut is cut from (DF1271). */
+  readonly on?: string
 }
 
 const isFreeTop = (o: EdgeCandidateOption): boolean => o.top === true && o.disabled !== true
@@ -307,7 +327,7 @@ export function allTopEdgeTargets(
     if (!isFreeTop(o)) return []
     if (isStockEdge(o.value)) return [{ edgeOf: o.value }]
     const edge = part.operations.find((x) => x.id === o.value)
-    return edge === undefined ? [] : [targetOn(edge, o.side)]
+    return edge === undefined ? [] : [targetOn(edge, o)]
   })
   return [...targetArgs(targetsOf(feature)), ...added]
 }
@@ -316,8 +336,13 @@ export function allTopEdgeTargets(
  * A new target on `edge`: a groove keeps its left side until the user picks (as the row menu's
  * Chamfer, DF147 SL4).
  */
-export const targetOn = (edge: OperationDTO, side: 'left' | 'right' = 'left'): TargetArg =>
-  isWallEdge(edge) ? { edgeOf: edge.id, edgeSide: side } : { edgeOf: edge.id }
+export const targetOn = (
+  edge: OperationDTO,
+  { side = 'left', on }: Pick<EdgeCandidateOption, 'side' | 'on'> = {},
+): TargetArg =>
+  isWallEdge(edge)
+    ? { edgeOf: edge.id, edgeSide: side }
+    : { edgeOf: edge.id, ...(on === undefined ? {} : { on }) }
 
 /**
  * The edge breaks a row's "Add to ▸" offers for `edge`: those on a face its edge lies on (or with

@@ -14,6 +14,7 @@ import type { Quantity } from '../quantity/quantity'
 import { Rational } from '../quantity/rational'
 import {
   bottomEdgeFace,
+  farEdgeFace,
   chamferEdgeKind,
   chamferEdgeKindOf,
   filletEdge,
@@ -1057,7 +1058,10 @@ export function operationIssues(
         // E4b: a through profile's bottom edge from the opposite stock face (a flipped setup)
         const bottom = bottomEdgeFace(edge, ops)
         // DF155: a one-sided chamfer of a top-face Line may stand on a top facing's floor
-        const allowed = chamferFaces(edge, ops.slice(0, index))
+        const allowed = (op.owner.isSome() ? edgeBreakFaces : chamferFaces)(
+          edge,
+          ops.slice(0, index),
+        )
         const floors = allowed.filter((f) => f !== edge.on && f !== bottom)
         c.check(
           allowed.includes(op.on),
@@ -1142,6 +1146,12 @@ export function chamferFaces(edge: Operation, before: readonly Operation[]): str
       ? before.filter((o) => o.kind === 'facing' && o.on === STOCK_TOP).map((o) => `${o.id}.floor`)
       : []
   return [edge.on, ...(bottom === undefined ? [] : [bottom]), ...floors]
+}
+
+/** The faces an edge break's chamfer of `edge` may stand on: also its far edge's (DF1271). */
+export function edgeBreakFaces(edge: Operation, before: readonly Operation[]): string[] {
+  const far = farEdgeFace(edge, before)
+  return [...new Set([...chamferFaces(edge, before), ...(far === undefined ? [] : [far])])]
 }
 
 /**

@@ -8,7 +8,7 @@
 import { oppositeDirection } from '../geometry/face'
 import { DEFAULT_BREAKTHROUGH } from '../geometry/tool-fit'
 import { shapeCentre } from './anchor'
-import type { Operation } from './operation'
+import { isBottomChamfer, type Operation } from './operation'
 import type { SurfaceTable } from './surfaces'
 
 /**
@@ -23,7 +23,7 @@ export function chamferTipLimit(
 ): number | undefined {
   if (op.radius !== undefined || op.stepdown.isSome()) return undefined
   const edge = ops.find((o) => o.id === op.edgeOf)
-  const hole = edge === undefined ? undefined : throughHole(edge)
+  const hole = edge === undefined ? undefined : throughHole(edge, isBottomChamfer(op, edge, ops))
   const face = table.get(op.on)
   if (hole === undefined || face.isNone()) return undefined
   const e = face.unwrap()
@@ -63,9 +63,11 @@ function facedBelow(
 /** A disc over a round or slotted through hole, in its face frame; undefined for another edge. */
 function throughHole(
   edge: Operation,
+  /** Seen from the far side a blind one is open too (DF1271). */
+  far: boolean,
 ): { readonly center: readonly [number, number]; readonly radius: number } | undefined {
   if (edge.kind === 'drilling')
-    return edge.bottom === 'through'
+    return far || edge.bottom === 'through'
       ? {
           center: [edge.center[0].canonical, edge.center[1].canonical],
           radius: edge.diameter.canonical / 2,
@@ -73,8 +75,8 @@ function throughHole(
       : undefined
   const through =
     edge.kind === 'pocket'
-      ? edge.through === true
-      : edge.kind === 'profile' && edge.side === 'inside' && edge.depth.isNone()
+      ? far || edge.through === true
+      : edge.kind === 'profile' && edge.side === 'inside' && (far || edge.depth.isNone())
   if (!through || (edge.kind !== 'pocket' && edge.kind !== 'profile')) return undefined
   const s = edge.shape
   if (s.kind === 'circle') return { center: shapeCentre(s), radius: s.diameter.canonical / 2 }

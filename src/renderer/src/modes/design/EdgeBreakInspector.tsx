@@ -335,8 +335,8 @@ export function EdgeBreakInspector({
     // EB3b: a stock face's whole outline
     if (isStockEdge(edgeOf)) return setTargets([...targetArgs(targets), { edgeOf }], 'targets')
     const edge = part.dto.operations.find((o) => o.id === edgeOf)
-    const side = candidates?.find((o) => o.value === edgeOf)?.side
-    if (edge !== undefined) setTargets([...targetArgs(targets), targetOn(edge, side)], 'targets')
+    const option = candidates?.find((o) => o.value === edgeOf)
+    if (edge !== undefined) setTargets([...targetArgs(targets), targetOn(edge, option)], 'targets')
   }
 
   // EB3 Pick edges: the 3D view toggles edges until Escape or this button again (Alt+P)
