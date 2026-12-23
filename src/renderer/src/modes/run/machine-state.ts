@@ -343,6 +343,8 @@ export function consoleGate(s: RunStatus): Gate {
   if (!isConnected(s)) return m.why.notConnected
   if (isCriticalAlarm(s)) return m.why.criticalAlarm
   if (activeJob(s) !== undefined) return m.why.running
+  // its own move: `!` and `~` still go out
+  if (s.console === true) return null
   return /^(Idle|Alarm|Hold|Door)/.test(s.state) ? null : m.why.busy
 }
 
@@ -402,7 +404,7 @@ export const holdSpindleAutoDue = (s: RunStatus): boolean =>
  */
 export function stopGate(s: RunStatus): Gate {
   if (!isConnected(s)) return m.why.notConnected
-  if (activeJob(s) !== undefined) return null
+  if (activeJob(s) !== undefined || s.console === true) return null
   return /^(Jog|Home|Run|Hold|Door)/.test(s.state) ? null : m.why.nothingToStop
 }
 

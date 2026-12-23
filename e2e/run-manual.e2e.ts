@@ -13,7 +13,7 @@
 import { resolve } from 'node:path'
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, idleActivity, test, zeroXyz } from './app.fixture'
+import { expect, idleActivity, selectDockTab, test, zeroXyz } from './app.fixture'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
@@ -41,6 +41,24 @@ async function render(page: Page, name: string): Promise<void> {
     }, theme)
     await page.waitForTimeout(400)
     await page.screenshot({ path: `${rendersDir}/${name}-${theme}.png` })
+  }
+}
+
+const SHOTS = process.env['DFYOM_CONSOLE_SHOTS']
+
+/** With DFYOM_CONSOLE_SHOTS=<dir>: `name`-light.png and -dark.png there. */
+async function consoleShot(page: Page, name: string): Promise<void> {
+  if (SHOTS === undefined) return
+  for (const theme of ['dark', 'light'] as const) {
+    await page.evaluate((t) => {
+      ;(
+        globalThis as unknown as {
+          document: { documentElement: { dataset: Record<string, string> } }
+        }
+      ).document.documentElement.dataset['theme'] = t
+    }, theme)
+    await page.waitForTimeout(300)
+    await page.screenshot({ path: `${SHOTS}/${name}-${theme}.png` })
   }
 }
 
@@ -196,4 +214,78 @@ test('manual control without a plan: home top right, jog to the travel end, zero
     'X would leave the travel: min -800.000 mm, the jog would end at -809.000 mm.',
   )
   expect(dfyom.rendererErrors).toEqual([])
+})
+
+test('the Console: a move is named, sent by a second Enter, stopped with its position; Restore (DF1205) @run', async ({
+  dfyom,
+}) => {
+  test.setTimeout(90_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  await bridgeCall(page, 'library.machine.add', { values: machineValues('Router', 'backRight') })
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.getByRole('radio', { name: 'Run' }).click()
+  const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  const machine = page.getByRole('group', { name: 'Machine' })
+  const position = (axis: string) =>
+    page
+      .getByRole('complementary', { name: 'Inspector' })
+      .getByRole('table', { name: 'Position' })
+      .getByRole('cell', { name: `Machine position ${axis}` })
+  await navigator.getByRole('radio', { name: 'Simulation' }).click()
+  await navigator.getByRole('combobox', { name: 'Time scale' }).click()
+  await page.getByRole('option', { name: '10×' }).click()
+  await navigator.getByRole('button', { name: 'Connect', exact: true }).click()
+  await navigator.getByRole('button', { name: 'Home' }).click()
+  await expect(position('X')).toHaveText('-1.000', { timeout: 30_000 })
+  await expect(machine.getByText('Idle')).toBeVisible()
+
+  await selectDockTab(page, 'Console')
+  const panel = page.getByRole('tabpanel', { name: 'Console' })
+  const line = panel.getByRole('textbox', { name: 'Line to send' })
+  const send = panel.getByRole('button', { name: 'Send', exact: true })
+  await line.fill('$g')
+  await line.press('Enter')
+  await expect(panel.getByRole('log')).toContainText('[GC:')
+  await consoleShot(page, 'console-answer')
+
+  // the first Enter names the move, nothing moves; the second sends it
+  await line.fill('g91 g0 x-20')
+  await line.press('Enter')
+  await expect(panel).toContainText('X −1.000 → −21.000 · G0')
+  await expect(position('X')).toHaveText('-1.000')
+  await consoleShot(page, 'console-move-named')
+  await line.press('Enter')
+  await expect(position('X')).toHaveText('-21.000')
+
+  // G91 stays: a chip, and Restore puts it back
+  const left = panel.getByRole('group', { name: 'Left behind' })
+  await expect(left).toContainText('G91')
+  await consoleShot(page, 'console-left-behind')
+  await left.getByRole('button', { name: 'Restore', exact: true }).click()
+  await expect(left).toBeHidden()
+
+  // refused lines and past the travel: nothing moves
+  await line.fill('G28')
+  await line.press('Enter')
+  await expect(panel.getByText('Not sent')).toBeVisible()
+  await line.fill('G53 G0 X50')
+  await line.press('Enter')
+  await expect(panel.getByText('Not sent')).toHaveCount(2)
+  await expect(send).toHaveCount(0)
+  await consoleShot(page, 'console-refused')
+
+  // a slow move: Hold, Resume, Stop; the position and the homing stay
+  await line.fill('G53 G1 X-700 F1000')
+  await line.press('Enter')
+  await send.click()
+  await panel.getByRole('button', { name: 'Hold', exact: true }).click()
+  await expect(panel.getByRole('button', { name: 'Resume', exact: true })).toBeVisible()
+  await consoleShot(page, 'console-hold')
+  await panel.getByRole('button', { name: 'Resume', exact: true }).click()
+  await panel.getByRole('button', { name: 'Stop', exact: true }).click()
+  await expect(machine.getByText('Idle')).toBeVisible()
+  await expect(panel.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0)
+  await expect(position('X')).not.toHaveText('-700.000')
+  await expect(line).toBeEnabled()
 })

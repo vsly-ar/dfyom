@@ -17,6 +17,7 @@ import {
 } from './grbl/emulator/gcode'
 import type { Vec3 } from './grbl/emulator/planner'
 import { errorText } from './grbl/status'
+import { REPLY_MARGIN_MS, travelMs } from './travel-time'
 import type { WorkOffset } from './work-offset'
 
 const WHERE = 'console.plan'
@@ -181,6 +182,7 @@ export function consolePlan(
       from: v3(m.mpos),
       to: v3(moves.at(-1)!.target),
       offset: v3(totalOffset(after)),
+      ...(moves.length > 1 ? { via: along(moves) } : {}),
       ...(moves[0]!.rapid ? {} : { feed: r3(moves[0]!.feed) }),
       ...(cutting && after.spindle === 'off' && m.laserMode !== true
         ? { spindleOff: true as const }
@@ -236,6 +238,12 @@ export function consolePlan(
   })
 }
 
+/** Up to 24 points of an arc's chords, its end left out. */
+function along(moves: readonly Move[]): Vec3[] {
+  const step = Math.max(1, Math.ceil(moves.length / 24))
+  return moves.slice(0, -1).flatMap((m, i) => (i % step === 0 ? [v3(m.target)] : []))
+}
+
 /** The distance mode of a `$J=` block: its own word, else the modal one. */
 const jogAbsolute = (block: string, modal: boolean): boolean =>
   /G0*91(?!\d)/.test(block) ? false : /G0*90(?!\d)/.test(block) ? true : modal
@@ -243,22 +251,22 @@ const jogAbsolute = (block: string, modal: boolean): boolean =>
 /**
  * How long GRBL may take to answer the line (ms): it says ok once the last move is planned, which
  * for an arc of more chords than the planner holds is near its end, and after a dwell. At the
- * slowest feed the override allows (10 %), within the axes' maximum rates.
+ * slowest the overrides allow, since they can change while it runs
+ * (docs/architecture/grbl.md#reply-limits-and-travel-df1220).
  */
 export function consoleReplyMs(
   plan: ConsolePlan,
   from: Vec3,
   settings: Readonly<Record<string, number>>,
 ): number {
-  const rate = Math.min(...['110', '111', '112'].map((n) => settings[n] ?? Infinity))
+  const slowest = { feed: 10, rapid: 25 }
+  const jog = plan.effects.some((e) => e.kind === 'move' && e.code === 'jog')
   let at = from
-  let ms = 0
+  let ms = plan.dwell * 1000
   for (const m of plan.moves) {
-    const d = Math.hypot(m.target[0] - at[0], m.target[1] - at[1], m.target[2] - at[2])
-    // a rapid runs at the axes' own rates, its override at least 25 %
-    const feed = m.rapid ? rate / 4 : Math.min(m.feed, rate) / 10
-    if (Number.isFinite(feed) && feed > 0) ms += (d / feed) * 60_000
+    const feed = m.rapid ? undefined : m.feed
+    ms += travelMs({ from: at, to: m.target, feed, noOverride: jog }, settings, slowest)
     at = m.target
   }
-  return Math.ceil(ms + plan.dwell * 1000 + 10_000)
+  return Math.ceil(ms + REPLY_MARGIN_MS)
 }

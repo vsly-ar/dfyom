@@ -347,6 +347,11 @@ export const HostStatusSchema = z.object({
     .object({ g92: Vec3Schema.exactOptional(), toolLength: Vec3Schema.exactOptional() })
     .exactOptional(),
   /**
+   * DF1205: a console line moves the machine or brings the spindle up; `jogCancel` is then its
+   * controlled stop (docs/modes/run-console.md#alarm-hold-door).
+   */
+  console: z.literal(true).exactOptional(),
+  /**
    * DF1205: modes and coolant a console line left (`G91`, `G20`, `G55`, `M8`); absent: none. The
    * modes go back before the app's next own move, zero or run
    * (docs/modes/run-console.md#leftovers).

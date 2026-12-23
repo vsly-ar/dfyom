@@ -160,7 +160,7 @@ describe('the reply limit', () => {
     const at = machine().mpos
     const s = { '110': 3000, '111': 3000, '112': 1000 }
     expect(consoleReplyMs(expectOk(plan('G4 P60')), at, s)).toBe(70_000)
-    // 100 mm at 600 mm/min: 10 s, 100 s at 10 %
-    expect(consoleReplyMs(expectOk(plan('G91 G1 X100 F600')), at, s)).toBe(110_000)
+    // 100 mm at 600 mm/min: 10 s, 100 s at 10 % and 0.1 s to speed up
+    expect(consoleReplyMs(expectOk(plan('G91 G1 X100 F600')), at, s)).toBe(110_100)
   })
 })

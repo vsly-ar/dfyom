@@ -303,3 +303,168 @@ describe('modes, zero, spindle and settings (DF1205)', () => {
     await r.result
   })
 })
+
+describe('motion (DF1205)', () => {
+  const FEED = 'G1 X-40 F600'
+  /** Homed at the corner; a move well inside the travel that takes seconds. */
+  const moving = async (target: 'serial' | 'virtual' = 'serial') => {
+    const c = await connected(target)
+    const from = [...c.t.status().mpos] as [number, number, number]
+    return { ...c, from }
+  }
+  const G53 = (x: number, more = '') => `G53 G1 X${x} F600${more}`
+
+  it('named with its end, sent by the second Enter, the answer comes at its end', async () => {
+    const { t, port, from } = await moving()
+    const x = from[0] - 20
+    const effects = effectsOf(await send(t, `G53 G0 X${x}`))
+    expect(effects).toMatchObject([{ kind: 'move', code: 'G0', from, to: [x, from[1], from[2]] }])
+    const at = port.written.length
+    answer(await send(t, `G53 G0 X${x}`, effects))
+    expect(sent(port, at).match(/G53G0X/g)).toHaveLength(1)
+    expect(t.status().state).toBe('Idle')
+    expect(t.status().mpos[0]).toBeCloseTo(x, 2)
+    expect(t.status().console).toBeUndefined()
+    // incremental and in inches: 25.4 mm
+    answer(await send(t, 'G20 G91'))
+    expect(effectsOf(await send(t, 'x-1'))).toMatchObject([{ to: [x - 25.4, from[1], from[2]] }])
+    // a jog states its own modes
+    answer(await confirmed(t, '$J=G21 G91 X5 F3000'))
+    expect(t.status().mpos[0]).toBeCloseTo(x + 5, 2)
+  })
+
+  it('the travel, for the end and an arc on the way; a changed position asks again', async () => {
+    const { t, port, from } = await moving()
+    const at = port.written.length
+    for (const line of ['G53 G0 X-9999', '$J=G91 X-9999 F500'])
+      expect(rule(await send(t, line), 'run.travel'), line).not.toBe('consoleConfirm')
+    // half a circle of 400 mm: ends inside, bulges out
+    expect((await send(t, 'G91 G2 X0 Y-1 I0 J-600 F500')).isErr()).toBe(true)
+    expect(sent(port, at)).not.toMatch(/G53G0|\$J=|G2X/)
+    const effects = effectsOf(await send(t, `G53 G0 X${from[0] - 10}`))
+    expectOk(await t.run('run.machine.jog', { by: [-3, 0, 0], feed: 3000 }, ui))
+    expect(await waitFor(() => Math.abs(t.status().mpos[0] - from[0] + 3) < 0.01)).toBe(true)
+    expect(await waitFor(() => t.status().state === 'Idle')).toBe(true)
+    effectsOf(await send(t, `G53 G0 X${from[0] - 10}`, effects), 'consoleChanged')
+  })
+
+  it('Stop: feed hold, then the reset; the position and the homing stay', async () => {
+    const { t, port, from } = await moving()
+    const effects = effectsOf(await send(t, G53(from[0] - 100)))
+    const at = port.written.length
+    const running = send(t, G53(from[0] - 100), effects)
+    expect(await waitFor(() => t.status().state === 'Run')).toBe(true)
+    expect(t.status().console).toBe(true)
+    // nothing else beside it
+    expect((await t.run('run.machine.jog', { by: [1, 0, 0], feed: 100 }, ui)).isErr()).toBe(true)
+    expect(rule(await send(t, '$G'))).toBe('consoleBusy')
+    expectOk(await t.run('run.machine.jogCancel', {}, ui))
+    expectErrCode(await running, 'op.aborted')
+    const out = sent(port, at)
+    expect(out).toContain('!')
+    expect(out.indexOf('\u0018')).toBeGreaterThan(out.indexOf('!'))
+    expect(await waitFor(() => t.status().state === 'Idle')).toBe(true)
+    expect(t.status().alarm).toBeUndefined()
+    expect(t.status().homed).toBe(true)
+    const x = t.status().mpos[0]
+    expect(x).toBeLessThan(from[0])
+    expect(x).toBeGreaterThan(from[0] - 100)
+    answer(await confirmed(t, `G53 G0 X${from[0] - 5}`))
+    expect(t.status().mpos[0]).toBeCloseTo(from[0] - 5, 2)
+  })
+
+  it('a jog is stopped by a jog cancel, without a reset', async () => {
+    const { t, port, from } = await moving()
+    const line = `$J=G53 X${from[0] - 100} F600`
+    const effects = effectsOf(await send(t, line))
+    const at = port.written.length
+    const running = send(t, line, effects)
+    expect(await waitFor(() => t.status().state === 'Jog')).toBe(true)
+    expectOk(await t.run('run.machine.jogCancel', {}, ui))
+    expectErrCode(await running, 'op.aborted')
+    expect(sent(port, at)).not.toContain('\u0018')
+    expect(t.status().state).toBe('Idle')
+  })
+
+  it('hold and resume the same move', async () => {
+    const { t, from } = await moving()
+    const x = from[0] - 15
+    const running = confirmed(t, G53(x))
+    expect(await waitFor(() => t.status().state === 'Run')).toBe(true)
+    answer(await send(t, '!'))
+    expect(t.status().state).toBe('Hold:0')
+    expect(t.status().console).toBe(true)
+    answer(await send(t, '~'))
+    answer(await running)
+    expect(t.status().mpos[0]).toBeCloseTo(x, 2)
+  })
+
+  it('Spindle off ends a spin-up and the move behind it; a jog too, with M5', async () => {
+    const { t, port, from } = await moving()
+    const line = G53(from[0] - 50, ' M3 S12000')
+    const effects = effectsOf(await send(t, line))
+    const at = port.written.length
+    const running = send(t, line, effects)
+    expect(await waitFor(() => sent(port, at).includes('G4 P'))).toBe(true)
+    expectOk(await t.run('run.machine.spindle', { on: false }, ui))
+    expect((await running).isErr()).toBe(true)
+    expect(sent(port, at)).not.toContain('G53G1')
+    expect(await waitFor(() => t.status().spindle === 0)).toBe(true)
+    expect(t.status().manualSpindle).toBeUndefined()
+
+    answer(await confirmed(t, 'M3 S12000'))
+    const jog = confirmed(t, `$J=G53 X${from[0] - 100} F600`)
+    expect(await waitFor(() => t.status().state === 'Jog')).toBe(true)
+    expectOk(await t.run('run.machine.spindle', { on: false }, ui))
+    expect((await jog).isErr()).toBe(true)
+    expect(await waitFor(() => t.status().spindle === 0)).toBe(true)
+    expect(t.status().state).toBe('Idle')
+  })
+
+  it('a reset and a lost connection end the line; the console is free after them', async () => {
+    const { t, from } = await moving()
+    const running = confirmed(t, G53(from[0] - 100))
+    expect(await waitFor(() => t.status().state === 'Run')).toBe(true)
+    expectOk(await t.run('run.machine.reset', {}, ui))
+    expect((await running).isErr()).toBe(true)
+    expect(t.status().console).toBeUndefined()
+    const second = await moving()
+    const cut = confirmed(second.t, G53(second.from[0] - 100))
+    expect(await waitFor(() => second.t.status().state === 'Run')).toBe(true)
+    expectOk(await second.t.run('run.connection.close', {}, ui))
+    expect((await cut).isErr()).toBe(true)
+  })
+
+  it('a hard limit in the middle of the move: the alarm is the answer', async () => {
+    const { t, port, from } = await moving()
+    const running = confirmed(t, G53(from[0] - 100))
+    expect(await waitFor(() => t.status().state === 'Run')).toBe(true)
+    port.emulator.triggerHardLimit()
+    expectErrCode(await running, 'machine.alarm')
+    expect(t.status().alarm).toMatchObject({ code: 1 })
+    expect(t.status().console).toBeUndefined()
+    expect(rule(await send(t, '$G'))).toBe('consoleReset')
+  })
+
+  it('laser mode: the output is confirmed off before the move goes out', async () => {
+    const { t, port, from } = await moving()
+    answer(await confirmed(t, '$32=1'))
+    const line = `G53 G0 X${from[0] - 10}`
+    const effects = effectsOf(await send(t, line))
+    const at = port.written.length
+    answer(await send(t, line, effects))
+    const out = sent(port, at)
+    expect(out.indexOf('M5')).toBeGreaterThan(-1)
+    expect(out.indexOf('M5')).toBeLessThan(out.indexOf('G53G0'))
+  })
+
+  it('agents: refused on a real connection, allowed on the simulated machine', async () => {
+    const real = await moving()
+    expectErrCode(await send(real.t, FEED, undefined, agent), 'permission.denied')
+    const sim = await moving('virtual')
+    const line = `G53 G0 X${sim.from[0] - 20}`
+    const effects = effectsOf(await send(sim.t, line, undefined, agent))
+    answer(await send(sim.t, line, effects, agent))
+    expect(sim.t.status().mpos[0]).toBeCloseTo(sim.from[0] - 20, 2)
+  })
+})

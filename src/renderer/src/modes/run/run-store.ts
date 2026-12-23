@@ -2829,7 +2829,8 @@ export function createRunStore(
       },
       /**
        * Stop is never confirmed (ui.md decision 11). With a run job: `job.abort` (controlled stop:
-       * hold, then reset). Without one: a jog is cancelled; a homing cycle (which GRBL stops only
+       * hold, then reset). Without one: a jog is cancelled; a console line's
+       * move gets the same controlled stop from the host (DF1205); a homing cycle (which GRBL stops only
        * by a reset), a Run, Hold or Door state is reset; otherwise nothing is sent (Stop is then
        * disabled, `stopGate`, DF35).
        */
@@ -2840,7 +2841,7 @@ export function createRunStore(
         const sent =
           id !== undefined
             ? call('job.abort', { jobId: id })
-            : s.state.startsWith('Jog')
+            : s.console === true || s.state.startsWith('Jog')
               ? call('run.machine.jogCancel')
               : /^(Home|Run|Hold|Door)/.test(s.state)
                 ? call('run.machine.reset')

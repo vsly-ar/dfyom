@@ -23,6 +23,8 @@ export const ConsoleEffectSchema = z.discriminatedUnion('kind', [
     from: Vec3Schema,
     to: Vec3Schema,
     offset: Vec3Schema,
+    /** An arc: points along it, for the workholding check. */
+    via: z.array(Vec3Schema).max(32).exactOptional(),
     /** mm/min; absent: rapid. */
     feed: Num.exactOptional(),
     /** A cutting move with the spindle off. */

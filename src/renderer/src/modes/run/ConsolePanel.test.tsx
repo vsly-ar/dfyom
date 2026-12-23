@@ -151,4 +151,32 @@ describe('the Console tab (DF1205)', () => {
     await waitFor(() => expect(t.log).toHaveTextContent('M5'))
     expect(t.sent().at(-1)).toEqual({ line: 'm5', effects: [off] })
   })
+
+  it('a move: named with feed and code; Hold, Resume and Stop while it runs', async () => {
+    const e = {
+      kind: 'move' as const,
+      code: 'G1' as const,
+      from: [-110, 0, 0] as const,
+      to: [-60, 0, 0] as const,
+      offset: [-120, 0, 0] as const,
+      feed: 600,
+    }
+    expect(effectText({ ...e, spindleOff: true }, 'mm')).toBe(
+      'X 10.000 → 60.000 · G1 · F 600 · spindle off',
+    )
+    expect(effectText({ ...e, code: 'jog' }, 'mm')).toBe('X 10.000 → 60.000 · $J · F 600')
+    const t = await open()
+    t.bridge.handle('run.console.send', () => ok({ line: '!', replies: [] }))
+    t.bridge.handle('run.machine.jogCancel', () => ok({}))
+    t.machine.push({ state: 'Run', console: true })
+    const at = within(t.panel).getByRole('group', { name: 'Waiting for the machine' })
+    await t.user.click(within(at).getByRole('button', { name: 'Hold' }))
+    expect(t.sent().at(-1)).toEqual({ line: '!' })
+    t.machine.push({ state: 'Hold:0', console: true })
+    await t.user.click(await within(at).findByRole('button', { name: 'Resume' }))
+    expect(t.sent().at(-1)).toEqual({ line: '~' })
+    await t.user.click(within(at).getByRole('button', { name: 'Stop' }))
+    expect(t.callsOf('run.machine.jogCancel')).toHaveLength(1)
+    await expectNoAxeViolations()
+  })
 })

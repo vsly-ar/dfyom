@@ -7,12 +7,13 @@ import type { UnitSystem } from '../../../../core/project/document'
 import type { ConsoleEffect } from '../../../../core/run/console-effect'
 import { classifyConsoleLine } from '../../../../core/run/console-line'
 import { consoleMessages as m } from '../../messages/console'
-import { runTip } from '../../messages/run'
+import { runMessages, runTip } from '../../messages/run'
 import { useSettings } from '../../shell/ShellContext'
 import { Button, FieldInput, Icon, Info, Switch } from '../../ui'
 import { ownEffects } from '../../../../core/run/console-effect'
 import { useConsole, useConsoleStore, type ConsoleRow } from './console-store'
 import { consoleGate, formatLength, isConnected, withMinus } from './machine-state'
+import { mayGo, MoveGuardFinding, useGoAnyway, useMoveGuard } from './MoveGuardFinding'
 import { ReasonChip, useReasons } from './ReasonChip'
 import { useRun, useRunStore } from './run-store'
 import { offsetText } from './WorkOffsetNotice'
@@ -32,6 +33,15 @@ function change(from: Vec3, to: Vec3, units: UnitSystem): string {
 
 export function effectText(e: ConsoleEffect, units: UnitSystem): string {
   switch (e.kind) {
+    case 'move': {
+      const work = (v: Vec3): Vec3 => [v[0] - e.offset[0], v[1] - e.offset[1], v[2] - e.offset[2]]
+      return m.effects.move(
+        change(work(e.from), work(e.to), units),
+        e.code === 'jog' ? '$J' : e.code,
+        e.feed === undefined ? undefined : `F ${formatLength(e.feed, units).replace(/\.?0+$/, '')}`,
+        e.spindleOff === true,
+      )
+    }
     case 'zero':
       return m.effects.zero(e.system, change(e.from, e.to, units))
     case 'offset':
@@ -48,8 +58,6 @@ export function effectText(e: ConsoleEffect, units: UnitSystem): string {
       return m.effects.home(e.axis)
     case 'unlock':
       return m.effects.unlock
-    default:
-      return e.kind
   }
 }
 
@@ -109,6 +117,14 @@ export function ConsolePanel(props: { units: UnitSystem }): React.JSX.Element {
     return line.isErr() ? [] : ownEffects(line.unwrap())
   }, [pending, text])
   const shown = pending?.effects ?? preview
+  // the workholding guard, as for Go to: a contact needs its own tick
+  const move = pending?.effects.find((e) => e.kind === 'move')
+  const points = move?.kind === 'move' ? [...(move.via ?? []), move.to] : []
+  const { finding } = useMoveGuard(status.mpos, points)
+  const [anyway, setAnyway] = useGoAnyway(JSON.stringify([pending?.line, points]))
+  const guard = { finding, pastOnce: false }
+  const moving = isConnected(status) && status.console === true
+  const holding = /^(Hold|Door)/.test(status.state)
   const o = isConnected(status) ? status.workOffset : undefined
   const left = [
     ...(isConnected(status) ? (status.leftModes ?? []) : []),
@@ -130,7 +146,7 @@ export function ConsolePanel(props: { units: UnitSystem }): React.JSX.Element {
     if (pending !== undefined) a.cancel()
   }
   const submit = async (): Promise<void> => {
-    if (text.trim() === '') return
+    if (text.trim() === '' || !mayGo(guard, anyway)) return
     const waits = pending !== undefined && pending.line === text ? pending.effects : undefined
     if ((await a.send(text, waits, advanced)) === 'sent') {
       // only the line that went out: the operator may have typed on
@@ -152,7 +168,7 @@ export function ConsolePanel(props: { units: UnitSystem }): React.JSX.Element {
       <div className={styles['header']}>
         <ReasonChip reasons={reasons} live={false} />
         <Info label={m.about} testId="console-info">
-          {m.tip}
+          {runTip('console', m.tip)}
         </Info>
         <Switch label={m.showAll} checked={showAll} onCheckedChange={a.setShowAll} />
       </div>
@@ -184,7 +200,7 @@ export function ConsolePanel(props: { units: UnitSystem }): React.JSX.Element {
             {m.restore}
           </Button>
           <Info label={m.restoreAbout} testId="console-restore">
-            {m.restoreTip}
+            {runTip('console', m.restoreTip)}
           </Info>
         </div>
       )}
@@ -202,7 +218,11 @@ export function ConsolePanel(props: { units: UnitSystem }): React.JSX.Element {
           </span>
           {pending === undefined ? null : (
             <>
-              <Button size="sm" disabled={gate !== null || busy} onClick={() => void submit()}>
+              <Button
+                size="sm"
+                disabled={gate !== null || busy || !mayGo(guard, anyway)}
+                onClick={() => void submit()}
+              >
                 {m.send}
               </Button>
               <Button size="sm" variant="ghost" onClick={a.cancel}>
@@ -212,6 +232,31 @@ export function ConsolePanel(props: { units: UnitSystem }): React.JSX.Element {
           )}
         </div>
       )}
+      <MoveGuardFinding
+        id="console-guard"
+        text={
+          finding === undefined
+            ? undefined
+            : runMessages.guard.blocked(
+                finding.item,
+                runMessages.guard.part[finding.hit.contact.part],
+              )
+        }
+        guard={guard}
+        anyway={anyway}
+        onAnyway={setAnyway}
+      />
+      {moving ? (
+        <div className={styles['pending']} role="group" aria-label={m.waiting}>
+          <span className={styles['effects']}>{m.waiting}</span>
+          <Button size="sm" onClick={() => void a.send(holding ? '~' : '!')}>
+            {holding ? m.resume : m.hold}
+          </Button>
+          <Button size="sm" variant="danger" onClick={() => void run.getState().stop()}>
+            {m.stop}
+          </Button>
+        </div>
+      ) : null}
       <form
         className={styles['entry']}
         onSubmit={(e) => {

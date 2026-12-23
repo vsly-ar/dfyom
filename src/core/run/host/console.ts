@@ -6,7 +6,7 @@
  */
 import { Err, fail, Ok, type AppResult } from '../../../shared/result'
 import { ownEffects, sameEffects, type ConsoleEffect } from '../console-effect'
-import { classifyConsoleLine, consoleClasses, type ConsoleLine } from '../console-line'
+import { classifyConsoleLine, type ConsoleLine } from '../console-line'
 import {
   consolePlan,
   consoleReplyMs,
@@ -15,6 +15,7 @@ import {
   type ConsoleMachine,
   type ConsolePlan,
 } from '../console-plan'
+import type { Vec3 } from '../grbl/emulator/planner'
 import type { SenderStatus } from '../grbl/sender'
 import { noWorkOffset } from '../work-offset'
 import type { ConsoleOutcome, SpindleLimits } from './protocol'
@@ -41,6 +42,14 @@ export interface ConsolePort {
   readonly spindle: SpindleLimits | undefined
   /** `M3`/`M4` as Run's Spindle on sends it, its spin-up included. */
   spindleOn(on: NonNullable<ConsolePlan['spindleOn']>): Promise<AppResult<unknown>>
+  /** Every point of a move within the travel and the work area, none into a pressed limit switch. */
+  travel(plan: ConsolePlan, from: Vec3): AppResult<void>
+  /** Laser mode: the output confirmed off before anything moves (DF771). */
+  dark(): Promise<AppResult<void>>
+  /** From here Stop is a controlled stop of this line. */
+  begin(kind: 'jog' | 'feed'): void
+  /** The motion's end: standing still at `to`; stopped or in an alarm, an error. */
+  rest(to: Vec3): Promise<AppResult<void>>
   /** The line changed G54: what the app keeps about it follows. */
   zeroSet(z: boolean): void
   /** The app's own guarded actions. */
@@ -114,6 +123,33 @@ export async function consoleLine(
   return answer(line, await port.command(line.line))
 }
 
+/** Sends a checked and confirmed line and waits for its motion's end. */
+async function go(
+  port: ConsolePort,
+  line: Extract<ConsoleLine, { kind: 'gcode' | 'jog' }>,
+  plan: ConsolePlan,
+  machine: ConsoleMachine,
+): Promise<AppResult<readonly string[]>> {
+  const end = plan.moves.at(-1)?.target
+  if (end !== undefined && machine.laserMode === true) {
+    const dark = await port.dark()
+    if (dark.isErr()) return Err(dark.unwrapErr().withContext(WHERE))
+    if (port.stopped()) return aborted()
+  }
+  if (end !== undefined || plan.spindleOn !== undefined || plan.dwell > 0)
+    port.begin(line.kind === 'jog' ? 'jog' : 'feed')
+  if (plan.spindleOn !== undefined) {
+    // up to speed before the line's own move; the line then finds it turning
+    const on = await port.spindleOn(plan.spindleOn)
+    if (on.isErr()) return Err(on.unwrapErr().withContext(WHERE))
+    if (port.stopped()) return aborted()
+  }
+  const sent = await port.command(line.line, consoleReplyMs(plan, machine.mpos, port.settings))
+  if (sent.isErr() || end === undefined) return sent
+  const rest = await port.rest(end)
+  return rest.isErr() ? Err(rest.unwrapErr().withContext(WHERE)) : sent
+}
+
 const aborted = (): AppResult<never> =>
   fail('op.aborted', 'stopped before the line was sent', { where: WHERE })
 
@@ -129,8 +165,6 @@ async function block(
 ): Promise<AppResult<ConsoleOutcome>> {
   // GRBL would answer `error:9`
   if (state !== 'Idle') return consoleState('consoleAlarm', 'home or unlock first', state)
-  if (consoleClasses(line).includes('motion'))
-    return consoleState('consoleNoMotion', 'the console does not move the machine yet', state)
   const read = await port.machine()
   if (read.isErr()) return Err(read.unwrapErr().withContext(WHERE))
   const machine = read.unwrap()
@@ -149,18 +183,13 @@ async function block(
   const agreed = confirm(line, plan.effects, confirmed, state)
   if (agreed.isErr()) return Err(agreed.unwrapErr())
   if (port.stopped()) return aborted()
-  if (plan.spindleOn !== undefined) {
-    // up to speed before the line's own move; the line then finds it turning
-    const on = await port.spindleOn(plan.spindleOn)
-    if (on.isErr()) return Err(on.unwrapErr().withContext(WHERE))
-    if (port.stopped()) return aborted()
-  }
-  const sent = await port.command(line.line, consoleReplyMs(plan, machine.mpos, port.settings))
+  const sent = await go(port, line, plan, machine)
   const zero = plan.effects.find((e) => e.kind === 'zero' && e.system === 'G54')
   if (sent.isOk() && zero?.kind === 'zero') port.zeroSet(zero.from[2] !== zero.to[2])
   // a failed read leaves the modes unknown: the app's next own action reads them first
   const after = await port.machine()
   const left = after.isErr() ? [] : leftOf(after.unwrap().modes)
+  // stopped, in an alarm or cut off: not an answer
   return answer(line, sent).map((o) => (left.length === 0 ? o : { ...o, left }))
 }
 
@@ -170,13 +199,15 @@ export const leftOf = (modes: readonly string[]): string[] => [
   ...leftoverCoolant(modes),
 ]
 
-/** The rules a line's effects must meet whatever was confirmed. */
+/** The rules a line must meet whatever was confirmed. */
 function permitted(
   port: ConsolePort,
   plan: ConsolePlan,
   machine: ConsoleMachine,
   state: string,
 ): AppResult<void> {
+  const inside = port.travel(plan, machine.mpos)
+  if (inside.isErr()) return Err(inside.unwrapErr().withContext(WHERE))
   // as the app's own zero: with G92 active the position would not read what was typed
   if (plan.effects.some((e) => e.kind === 'zero' && e.system === 'G54')) {
     const none = noWorkOffset(machine.workOffset, state, WHERE)

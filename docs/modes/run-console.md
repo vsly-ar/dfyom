@@ -1,6 +1,6 @@
 # Run: Console
 
-Status: accepted (2026-12-22; hardening [DF1205](../plans/hardening.md#intake-user-feedback-goes-here), the user: "add a "Console" to the Run mode to communicate with the controller in g-codes"). **CO1 accepted by delegation and built 2026-12-22** ([leftover offsets](run-machine.md#leftover-offsets-df1205)); **CO2–CO4 accepted by delegation 2026-12-22, all recommendations included; CO2 and CO3 built the same day** · Rules it amends: [run.md § 7](run.md#7-what-dfyom-never-does-on-a-real-machine), [§ 2](run.md#2-who-may-command-a-real-connection-q50), [Q52](../plans/hardening.md), [run-machine.md § Scope](run-machine.md#scope), [run-grbl-settings.md § Goals and not goals](run-grbl-settings.md#goals-and-not-goals) · Where: a tab of Run's dock ([run-layout.md](run-layout.md)) · Sender and emulator: [grbl.md](../architecture/grbl.md)
+Status: accepted (2026-12-22; hardening [DF1205](../plans/hardening-log.md#intake-rows), the user: "add a "Console" to the Run mode to communicate with the controller in g-codes"). **CO1 accepted by delegation and built 2026-12-22** ([leftover offsets](run-machine.md#leftover-offsets-df1205)); **CO2–CO4 accepted by delegation 2026-12-22, all recommendations included; CO2 to CO4 built the same day** · Rules it amends: [run.md § 7](run.md#7-what-dfyom-never-does-on-a-real-machine), [§ 2](run.md#2-who-may-command-a-real-connection-q50), [Q52](../plans/hardening.md), [run-machine.md § Scope](run-machine.md#scope), [run-grbl-settings.md § Goals and not goals](run-grbl-settings.md#goals-and-not-goals) · Where: a tab of Run's dock ([run-layout.md](run-layout.md)) · Sender and emulator: [grbl.md](../architecture/grbl.md)
 
 One line to the controller, its answer, and the app knowing afterwards what changed. In CNC terms this is **MDI** (manual data input).
 
@@ -100,6 +100,14 @@ What GRBL would refuse is refused before it is sent (`consoleError`, by the emul
 
 GRBL answers `$#` only in Idle or Alarm, so the read waits for the motion's end. A read that fails marks the state unknown: the next app action reads again and is refused if it cannot.
 
+### Motion
+
+- **Checked** before it is named and again before it is sent: every point of the move, an arc's chords too, within the travel and the [work area](run.md#work-area-rv7) (`run.travel`), and none further into a pressed limit switch. Homed, the travel counts with soft limits off too. Not homed: only `$J=G91` and `G91` moves, unchecked as a jog is.
+- **Workholding:** the effect carries points along an arc (`via`); the tab runs them through the guard of the [dialogs' moves](run-workholding.md#go-to-and-the-touch-off-spot), with "Go anyway". The host does not know the clamps, as for a jog.
+- **Laser mode:** the output is confirmed off before the move goes out.
+- **The answer** comes at the move's end: Idle at the target, or Idle in five reports in a row. The reply limit counts the travel at the slowest override ([grbl.md](../architecture/grbl.md#reply-limits-and-travel-df1220)). `status.console` is true from the moment the line goes out.
+- **Stop** (`run.machine.jogCancel`, and Spindle off): a `$J=` ends by a jog cancel, everything else by the controlled stop below; the line answers `op.aborted`. Reset stays a plain reset.
+
 ### Leftovers
 
 Compared with the program's modes (`G21 G90 G94 G17 G54`), no offsets, spindle off. Each difference is a chip: `G91`, `G20`, `G55`, `G92 Z −3.2`, `Spindle on`.
@@ -166,12 +174,12 @@ All on the emulator and the loopback serial; the check on a real machine is the 
 
 ## Build order
 
-| Slice | What                                                                                                                                                             | Size         |
-| ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
-| CO1   | Built 2026-12-22: a run, a zero and a probe refuse `G92` and a tool length offset; Clear ([rules](run-machine.md#leftover-offsets-df1205))                       | done         |
-| CO2   | Built 2026-12-22: classifier, `run.console.check` and `.send` for reads and own commands; the tab with log and history; rules in run.md § 2 and § 7, Q52 amended | done         |
-| CO3   | Built 2026-12-22: modes, zero, spindle, settings; state read back, leftovers, Restore; `G55`–`G59`, planes and coolant in the emulator                           | done         |
-| CO4   | Motion: travel and workholding checks, named end point, Hold, Resume, controlled Stop                                                                            | M: 1½–2 days |
+| Slice | What                                                                                                                                                             | Size |
+| ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
+| CO1   | Built 2026-12-22: a run, a zero and a probe refuse `G92` and a tool length offset; Clear ([rules](run-machine.md#leftover-offsets-df1205))                       | done |
+| CO2   | Built 2026-12-22: classifier, `run.console.check` and `.send` for reads and own commands; the tab with log and history; rules in run.md § 2 and § 7, Q52 amended | done |
+| CO3   | Built 2026-12-22: modes, zero, spindle, settings; state read back, leftovers, Restore; `G55`–`G59`, planes and coolant in the emulator                           | done |
+| CO4   | Built 2026-12-22: motion with travel and workholding checks, named end point, Hold, Resume, controlled Stop                                                      | done |
 
 Reads (CO2) carry no risk and can be used while the rest is built.
 
