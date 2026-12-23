@@ -6,12 +6,25 @@
  * Doc: docs/modes/clones-mirror.md
  */
 import type { Issue } from '../../../shared/errors/app-error'
-import { None, type AppResult } from '../../../shared/result'
-import { arc, line, type Bounds2, type Loop } from '../../geometry/2d/model'
-import { chainLength, chainPointAt, closestOnChains } from '../../geometry/2d/measure'
+import { None, Some, type AppResult, type Option } from '../../../shared/result'
+import { contourElements } from '../../geometry/contour'
+import {
+  arc,
+  line,
+  regionLoops,
+  type Bounds2,
+  type Element,
+  type Loop,
+} from '../../geometry/2d/model'
+import {
+  chainLength,
+  chainPointAt,
+  closestOnChains,
+  elementClosest,
+} from '../../geometry/2d/measure'
 import type { Region2dPort } from '../../geometry/2d/port'
 import type { Shape as ShapeGeometry, Vec2 } from '../../geometry/model'
-import { shapeOutline } from '../../geometry/outline'
+import { loopChamferRegion, shapeOutline } from '../../geometry/outline'
 import type { SlopeFlip } from '../../geometry/slope'
 import {
   LENGTH_TIE,
@@ -385,7 +398,7 @@ export function flippedSlope(src: SlopeFlip | undefined, f: Flip): SlopeFlip | u
 function localShape(
   s: Shape,
   shapes: Part['shapes'],
-  port: Region2dPort,
+  port: Region2dPort | undefined,
 ): ShapeGeometry | undefined {
   if (!isGeneralShape(s)) {
     const contour =
@@ -401,6 +414,7 @@ function localShape(
           : undefined
     return contour === undefined ? undefined : { center: [0, 0], contour }
   }
+  if (port === undefined) return undefined
   const placed = placeShape(port, s, shapes)
   if (placed.isErr()) return undefined
   const { outline } = placed.unwrap()
@@ -526,4 +540,143 @@ export function flippedReliefs(
 /** The named shapes for `flippedTabs` and `flippedReliefs` (loaded once per expansion). */
 export function tabShapes(ops: readonly Operation[], shapes: readonly ShapeDTO[]): Part['shapes'] {
   return shapeMap(ops, shapes)
+}
+
+// ── single sides and loops of a chamfer's edge ─────────────────────────────────────────────
+
+/** What a chamfer names of its edge's outline: loops, single sides of one, their count. */
+export interface PickedSides {
+  readonly loops: Option<readonly number[]>
+  readonly sides: Option<readonly number[]>
+  readonly sideCount: Option<number>
+}
+
+interface ShapeEnv {
+  readonly shapes: Part['shapes']
+  readonly port: Region2dPort | undefined
+}
+
+/** The mirror images in both face axes; its own inverse. */
+const flipVec = (f: Flip, [x, y]: Vec2): Vec2 => [f.u === true ? -x : x, f.v === true ? -y : y]
+
+/** Two places inside an element, clear of its ends. */
+function inside(e: Element): readonly Vec2[] {
+  const chain: Loop = { elements: [e] }
+  const length = chainLength(chain)
+  return [0.25, 0.75].flatMap((k) => {
+    const p = chainPointAt(chain, k * length, false)
+    return p.isOk() ? [p.unwrap().point] : []
+  })
+}
+
+/** The index of the element nearest `p`. */
+function nearest(elements: readonly Element[], p: Vec2): number {
+  let best = 0
+  let least = Infinity
+  elements.forEach((e, i) => {
+    const q = elementClosest(e, p)
+    const d = Math.hypot(q[0] - p[0], q[1] - p[1])
+    if (d < least) [best, least] = [i, d]
+  })
+  return best
+}
+
+/** The loops a chamfer of `op` numbers (`cutEdgeLoops`), about the centre of the shape's box. */
+function chamferLoops(op: Operation, env: ShapeEnv): readonly Loop[] | undefined {
+  if (op.kind !== 'pocket' && op.kind !== 'profile') return undefined
+  const shape = localShape(op.shape, env.shapes, env.port)
+  if (shape === undefined) return undefined
+  const side = op.kind === 'profile' && op.side === 'outside' ? 'outside' : 'inside'
+  return regionLoops(loopChamferRegion({ edge: { shape, side } }, true))
+}
+
+/**
+ * DF1134: a chamfer's loops and single sides on the instance `moved` of its edge operation `src`
+ * with flips `f`: the mirror image of what is picked on the source. The instance's outline starts
+ * at its own lowest point, so its loops and sides have other numbers, and an arc split at the
+ * source's start point may be whole there (picked when a piece of it is). Undefined when nothing
+ * changes, the pick is stale or the shapes cannot be resolved (no 2D layer): the numbers are copied.
+ */
+export function flippedSides(
+  src: Operation,
+  moved: Operation,
+  f: Flip,
+  picked: PickedSides,
+  env: ShapeEnv,
+): PickedSides | undefined {
+  if (f.u !== true && f.v !== true) return undefined
+  if (picked.loops.isNone() && picked.sides.isNone()) return undefined
+  const from = chamferLoops(src, env)
+  const to = chamferLoops(moved, env)
+  if (from === undefined || to === undefined || from.length !== to.length) return undefined
+  const all = from.flatMap(({ elements }, loop) => elements.map((element) => ({ loop, element })))
+  const elements = all.map((x) => x.element)
+  // the source's loop of each loop of the instance
+  const sourceOf = to.map((l) => {
+    const p = inside(l.elements[0]!)[0]
+    return p === undefined ? -1 : all[nearest(elements, flipVec(f, p))]!.loop
+  })
+  const image = (loops: readonly number[]) =>
+    sourceOf.flatMap((source, i) => (loops.includes(source) ? [i] : []))
+  const loops = picked.loops.map(image)
+  if (loops.isSome() && loops.unwrap().length !== picked.loops.unwrap().length) return undefined
+  if (picked.sides.isNone()) return { ...picked, loops }
+  const loop = picked.loops.unwrapOr([0])[0] ?? 0
+  const own = from[loop]?.elements
+  const copy = to[sourceOf.indexOf(loop)]?.elements
+  if (own === undefined || copy === undefined) return undefined
+  if (picked.sideCount.isSome() && picked.sideCount.unwrap() !== own.length) return undefined
+  const chosen = new Set(picked.sides.unwrap())
+  const sides = copy.flatMap((e, i) =>
+    inside(e).some((p) => chosen.has(nearest(own, flipVec(f, p)))) ? [i] : [],
+  )
+  if (sides.length === 0) return undefined
+  return { loops, sides: Some(sides), sideCount: picked.sideCount.map(() => copy.length) }
+}
+
+/** The walls of an operation by their surface roles (`operationShapes`, surface-shape.ts). */
+function wallRoles(op: Operation, env: ShapeEnv): readonly [string, Element][] {
+  if (op.kind !== 'pocket' && op.kind !== 'profile') return []
+  const shape = localShape(op.shape, env.shapes, env.port)
+  if (shape === undefined) return []
+  const c = shape.contour
+  if (c.kind === 'circle' || c.kind === 'rectangle')
+    return contourElements(c).flatMap((e): [string, Element][] => {
+      const role = `${e.label.role}[${e.label.index}]`
+      if (e.kind === 'line') return [[role, line(e.from, e.to)]]
+      if (!(e.radius > 0)) return []
+      const at = (a: number): Vec2 => [
+        e.center[0] + e.radius * Math.cos(a),
+        e.center[1] + e.radius * Math.sin(a),
+      ]
+      return [[role, arc(at(e.start), at(e.start + e.sweep), e.center, true)]]
+    })
+  const o = shapeOutline(shape)
+  if (o.kind !== 'region') return []
+  return regionLoops(o.region)
+    .flatMap((l) => l.elements)
+    .map((e, i) => [`${e.kind === 'line' ? 'wall' : 'corner'}[${i}]`, e])
+}
+
+/**
+ * DF1134: the role of a wall of `src` (`wall[1]`) on its instance `moved` with flips `f`: the wall
+ * on its mirror image. Any other role, and one that cannot be resolved, is itself.
+ */
+export function flippedRole(
+  role: string,
+  src: Operation,
+  moved: Operation,
+  f: Flip,
+  env: ShapeEnv,
+): string {
+  if ((f.u !== true && f.v !== true) || !/^(wall|corner)\[\d+\]$/.test(role)) return role
+  const wall = wallRoles(src, env).find(([r]) => r === role)?.[1]
+  const p = wall === undefined ? undefined : inside(wall)[0]
+  const to = wallRoles(moved, env)
+  if (p === undefined || to.length === 0) return role
+  const i = nearest(
+    to.map(([, e]) => e),
+    flipVec(f, p),
+  )
+  return to[i]![0]
 }

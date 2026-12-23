@@ -22,9 +22,13 @@ import {
   type EdgeRunAt,
   type LoopChamferGeometry,
 } from '../geometry/model'
+import { surfaceParts } from '../geometry/surface-shape'
+import type { Region2dPort } from '../geometry/2d/port'
 import { stockEdgeCutBy, stockEdgeLeft, stockPointCutBy } from '../geometry/stock-edge'
 import type { Clones } from './clones/clones'
-import { cloneCopies, copySideFlips, type CloneCopy } from './clones/copies'
+import { cloneCopies, copyFlips, copySideFlips, isMirrored, type CloneCopy } from './clones/copies'
+import { flippedRole, flippedSides, tabShapes, type PickedSides } from './clones/mirror'
+import type { Flip } from './clones/path'
 import { quantityDto, quantityFromDTO } from '../library/item'
 import { Quantity } from '../quantity/quantity'
 import type {
@@ -330,24 +334,46 @@ function edgeProblem(
  * chamfer in a Clones source). Absent: no copy turns.
  */
 export interface CopyContext {
+  /** Whether a groove's walls swap on the copy. */
   readonly sideFlipped: (copy: CloneCopy) => boolean
+  readonly flip: (copy: CloneCopy) => Flip
+  /** DF1134: what is picked of `src`'s outline, on its copy. */
+  readonly sides: (src: Operation, copy: CloneCopy, picked: PickedSides) => PickedSides
+  /** DF1134: a wall's role (`wall[1]`) of `src` on its copy `moved`. */
+  readonly role: (role: string, src: Operation, moved: Operation, copy: CloneCopy) => string
 }
 
 /**
  * The copy context of a part's features: one rule for every expansion (the follow, the commands
  * and the load's consistency check, DF1127: a block one of them writes must pass the others).
+ * Without `port` (the load, which compares roles only) a named shape's sides keep their numbers.
  */
 export const copyContextOf = (
   features: readonly LoadedFeature[],
   ops: readonly Operation[],
   shapes: readonly ShapeDTO[],
-): CopyContext => ({
-  sideFlipped: copySideFlips(
-    features.filter((lf) => lf.spec.kind === 'clones').map((lf) => lf.feature as Clones),
-    ops,
-    shapes,
-  ),
-})
+  port?: Region2dPort,
+): CopyContext => {
+  const clones = features
+    .filter((lf) => lf.spec.kind === 'clones')
+    .map((lf) => lf.feature as Clones)
+  const flips = copyFlips(clones, ops, shapes)
+  let loaded: ReturnType<typeof tabShapes> | undefined
+  const env = () => ({ shapes: (loaded ??= tabShapes(ops, shapes)), port })
+  const turned = (f: Flip) => f.u === true || f.v === true
+  return {
+    sideFlipped: copySideFlips(clones, ops, shapes),
+    flip: (copy) => flips(copy.path),
+    sides: (src, copy, picked) => {
+      const f = flips(copy.path)
+      return turned(f) ? (flippedSides(src, copy.op, f, picked, env()) ?? picked) : picked
+    },
+    role: (role, src, moved, copy) => {
+      const f = flips(copy.path)
+      return turned(f) ? flippedRole(role, src, moved, f, env()) : role
+    },
+  }
+}
 
 /** EB5: the role of a target's chamfer on a copy: `edge1_clones1n3`, `edge1_clones2n2_clones1n3`. */
 export const copyRole = (n: number, copy: Pick<CloneCopy, 'path'>): string =>
@@ -411,6 +437,7 @@ export function expandEdgeBreak(
       on: string,
       edgeSide: Option<EdgeSide>,
       at: EdgeRunAt | undefined,
+      picked: PickedSides = t,
     ) => ({
       kind: 'chamfer' as const,
       on,
@@ -419,13 +446,13 @@ export function expandEdgeBreak(
       angle: radius === undefined ? e.angle : ROUND_ANGLE,
       stepdown: None,
       sourceEdge: None,
-      loops: kind === 'loop' || (radius !== undefined && kind === 'circle') ? t.loops : None,
+      loops: kind === 'loop' || (radius !== undefined && kind === 'circle') ? picked.loops : None,
       cornerLift: kind === 'loop' && e.cornerLift && radius === undefined,
       edgeSide: kind === 'wall' ? edgeSide : None,
       // EB3b: a stock outline's sides; every corner of it is convex (no corner lift). EB3d: a
       // cut loop's sides with the element count they were picked at
-      sides: kind === 'stock' || kind === 'loop' ? t.sides : None,
-      sideCount: kind === 'loop' ? t.sideCount : None,
+      sides: kind === 'stock' || kind === 'loop' ? picked.sides : None,
+      sideCount: kind === 'loop' ? picked.sideCount : None,
       ...(radius === undefined ? {} : { radius }),
       // DF668: On, every bevel measured from one surface (else each edge's real height)
       ...(e.levelFrom === undefined ? {} : { levelFrom: e.levelFrom }),
@@ -435,9 +462,6 @@ export function expandEdgeBreak(
     out.push({ role: edgeRole(t.n), operation: chamfer(t.edgeOf, face, t.edgeSide, t.at), words })
     if (kind === 'stock') continue
     for (const copy of cloneCopies(t.edgeOf, before)) {
-      // EB3d: a mirror image numbers its loop's elements the other way round: its single sides
-      // are not followed there (the source's and the other copies' are)
-      if (kind === 'loop' && t.sides.isSome() && copies?.sideFlipped(copy) === true) continue
       const on = copyFace(face, copy, t.edgeOf, before)
       const side =
         t.edgeSide.isSome() && copies?.sideFlipped(copy) === true
@@ -447,6 +471,17 @@ export function expandEdgeBreak(
         continue
       // RE3: the picked run of the copy, on the copy's own face and between its own ends
       const own = (id: string) => copyFace(id, copy, t.edgeOf, before)
+      // DF1134: an end of it is the wall on the mirror image
+      const end = (id: string) => {
+        const twin = own(id)
+        const [src, moved] = [surfaceParts(id), surfaceParts(twin)]
+        if (copies === undefined || src.owner === moved.owner) return twin
+        const find = (owner: string) => before.find((o) => o.id === owner)
+        const [a, b] = [find(src.owner), find(moved.owner)]
+        return a === undefined || b === undefined
+          ? twin
+          : `${moved.owner}.${copies.role(src.role, a, b, copy)}`
+      }
       const at: EdgeRunAt | undefined =
         t.at === undefined
           ? undefined
@@ -454,11 +489,24 @@ export function expandEdgeBreak(
               face: own(t.at.face),
               ...(t.at.ends === undefined
                 ? {}
-                : { ends: [own(t.at.ends[0]), own(t.at.ends[1])] as const }),
+                : { ends: [end(t.at.ends[0]), end(t.at.ends[1])] as const }),
             }
+      // DF1134: a mirrored copy's outline has other numbers for the same loops and sides
+      const edge = before.find((o) => o.id === t.edgeOf)
+      const picked =
+        kind === 'loop' && copies !== undefined && edge !== undefined
+          ? copies.sides(edge, copy, t)
+          : t
       out.push({
         role: copyRole(t.n, copy),
-        operation: chamfer(copy.op.id, on, side, at),
+        // before DF1134 a mirrored copy got no bevel along single sides: a part saved then loads
+        ...(kind === 'loop' &&
+        t.sides.isSome() &&
+        copies !== undefined &&
+        isMirrored(copies.flip(copy))
+          ? { mayLack: true as const }
+          : {}),
+        operation: chamfer(copy.op.id, on, side, at, picked),
         words: `${words} · copy ${copy.path.map(([, k]) => k).join(' · ')}`,
       })
     }
@@ -859,7 +907,7 @@ export const edgeBreakSpec: FeatureKindSpec<EdgeBreak> = {
       expandEdgeBreak(
         e,
         ctx.before,
-        copyContextOf(ctx.features ?? [], ctx.before, ctx.shapes),
+        copyContextOf(ctx.features ?? [], ctx.before, ctx.shapes, ctx.region2d),
         ctx.stock,
       ),
     ),

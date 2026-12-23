@@ -75,6 +75,11 @@ export interface ExpandedOperation {
    * portion's "Front bevel pocket": the plane's name); absent = `roleName(role)`.
    */
   readonly words?: string
+  /**
+   * A part saved by an older version may lack this operation: the load accepts it, and the next
+   * edit of the part adds it (`follows`). Absent = its absence is a corrupt part.
+   */
+  readonly mayLack?: true
 }
 
 /** What an expansion may read besides the feature: the part's earlier state. */
@@ -689,11 +694,16 @@ function expansionOf(
       planes,
     })
     .map((list) => {
-      const roles = list.map((e) => `${e.role}:${e.operation.kind}`)
+      const roles = list.map(
+        (e) => `${e.role}:${e.operation.kind}${e.mayLack === true ? MAY_LACK : ''}`,
+      )
       if (cacheable) expansionCache.set(record!, { key: key!, roles })
       return roles
     })
 }
+
+/** Ends the role of an operation an older version did not write (`ExpandedOperation.mayLack`). */
+const MAY_LACK = '?'
 
 const sameKey = (a: readonly unknown[], b: readonly unknown[]) =>
   a.length === b.length && a.every((x, i) => x === b[i])
@@ -844,8 +854,12 @@ export function checkFeatures(
         data,
         where: 'checkFeatures',
       })
-    const want = expanded.unwrap()
     const have = owned.map((o) => `${o.owner.unwrap().role}:${o.kind}`)
+    const want = expanded.unwrap().flatMap((r) => {
+      if (!r.endsWith(MAY_LACK)) return [r]
+      const role = r.slice(0, -MAY_LACK.length)
+      return have.includes(role) ? [role] : []
+    })
     if (want.join(',') !== have.join(','))
       return malformed(
         `the operations of ${feature.id} differ from its expansion`,

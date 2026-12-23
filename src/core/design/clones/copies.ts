@@ -11,6 +11,7 @@ import type { Operation } from '../operation'
 import { isOpenShape } from '../surfaces'
 import { featurePath, sourceOperations, type Clones } from './clones'
 import { tabShapes } from './mirror'
+import type { Flip } from './path'
 
 const CLONES_ID = /^clones[1-9]\d*$/
 /** A Clones instance's id: its Clones, its number, the operation it repeats. */
@@ -66,39 +67,47 @@ export function instancePath(id: string): readonly (readonly [string, number])[]
 }
 
 /**
- * Whether a copy is a mirror image (an odd number of flips about the face frame axes over its
- * Clones levels; a half turn is two), from each Clones' path: a mirror row flips every position
- * before it whatever its line, so the flips do not need the lines (`featurePath` without
- * `mirror`). Paths are computed once per Clones, on the first copy that needs one.
+ * How a copy is flipped about the face frame axes over its Clones levels (both: a half turn), from
+ * each Clones' path: a mirror row flips every position before it whatever its line, so the flips do
+ * not need the lines (`featurePath` without `mirror`). Paths are computed once per Clones, on the
+ * first copy that needs one.
  */
-export function mirroredCopies(
+export function copyFlips(
   clones: readonly Clones[],
   ops: readonly Operation[],
   shapes: readonly ShapeDTO[],
-): (path: CloneCopy['path']) => boolean {
+): (path: CloneCopy['path']) => Flip {
   const byId = new Map(clones.map((c) => [c.id, c]))
-  const odd = new Map<string, ReadonlyMap<number, boolean>>()
-  const flipsOf = (c: Clones): ReadonlyMap<number, boolean> => {
-    const known = odd.get(c.id)
-    if (known !== undefined) return known
-    const m = new Map<number, boolean>()
+  const known = new Map<string, ReadonlyMap<number, Flip>>()
+  const flipsOf = (c: Clones): ReadonlyMap<number, Flip> => {
+    const own = known.get(c.id)
+    if (own !== undefined) return own
+    const m = new Map<number, Flip>()
     if (sourceOperations(c.source, ops).length > 0)
       for (const row of featurePath(c, ops, shapes).rows)
         for (const p of row.points)
-          if (p.number !== undefined) m.set(p.number, (p.flip?.u === true) !== (p.flip?.v === true))
-    odd.set(c.id, m)
+          if (p.number !== undefined && p.flip !== undefined) m.set(p.number, p.flip)
+    known.set(c.id, m)
     return m
   }
-  return (path) =>
-    path.reduce((flipped, [clonesId, n]) => {
+  return (path) => {
+    let [u, v] = [false, false]
+    for (const [clonesId, n] of path) {
       const c = byId.get(clonesId)
-      return c !== undefined && flipsOf(c).get(n) === true ? !flipped : flipped
-    }, false)
+      const f = c === undefined ? undefined : flipsOf(c).get(n)
+      if (f?.u === true) u = !u
+      if (f?.v === true) v = !v
+    }
+    return { ...(u ? { u: true } : {}), ...(v ? { v: true } : {}) }
+  }
 }
+
+/** Whether flips make a mirror image (one of them; two are a half turn). */
+export const isMirrored = (f: Flip): boolean => (f.u === true) !== (f.v === true)
 
 /**
  * Whether a copy's groove walls swap (its left wall is the source's right one): a mirror image
- * (`mirroredCopies`) of an open path (a Line, a profile `on` an open shape); a closed loop's
+ * (`isMirrored`) of an open path (a Line, a profile `on` an open shape); a closed loop's
  * sides (inside / outside) stay, as `clones.ts` turns a one-sided chamfer (DF147 SL4).
  */
 export function copySideFlips(
@@ -106,11 +115,11 @@ export function copySideFlips(
   ops: readonly Operation[],
   shapes: readonly ShapeDTO[],
 ): (copy: CloneCopy) => boolean {
-  let mirrored: ((path: CloneCopy['path']) => boolean) | undefined
+  let flips: ReturnType<typeof copyFlips> | undefined
   let loaded: ReturnType<typeof tabShapes> | undefined
   return (copy) => {
-    mirrored ??= mirroredCopies(clones, ops, shapes)
-    if (!mirrored(copy.path)) return false
+    flips ??= copyFlips(clones, ops, shapes)
+    if (!isMirrored(flips(copy.path))) return false
     const op = copy.op
     return op.kind !== 'profile' || isOpenShape(op.shape, (loaded ??= tabShapes(ops, shapes)))
   }

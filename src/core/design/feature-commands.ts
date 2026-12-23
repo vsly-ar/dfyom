@@ -120,7 +120,13 @@ function settleBlock(
   before: readonly Operation[],
 ): AppResult<readonly Operation[]> {
   // edge breaks follow the placed block (one whose target it changed), before the checks (EB1)
-  const followed = followEdgeBreaks(placed, env.features ?? [], env.dto.shapes ?? [], stock)
+  const followed = followEdgeBreaks(
+    placed,
+    env.features ?? [],
+    env.dto.shapes ?? [],
+    stock,
+    env.port,
+  )
   if (followed.isErr()) return Err(followed.unwrapErr().withContext(where))
   const ops = followed.unwrap()
   const shapes = shapesOf(ops, env.dto)
@@ -745,7 +751,13 @@ const featureRemove = defineCommand({
       new Set(ops.slice(start, end).map((o) => o.id)),
       ops,
     )
-    const followed = followEdgeBreaks(rest, drop.features, l.dto.shapes ?? [], l.stock)
+    const followed = followEdgeBreaks(
+      rest,
+      drop.features,
+      l.dto.shapes ?? [],
+      l.stock,
+      ctx.services.region2d,
+    )
     if (followed.isErr()) return Err(followed.unwrapErr().withContext(where))
     const next = followed.unwrap()
     const refs = checkReferences(next, l.stock, l.part.planes)
