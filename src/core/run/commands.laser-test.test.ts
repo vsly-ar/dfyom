@@ -9,12 +9,12 @@ import { expectErrCode, expectOk } from '../../shared/testing/result'
 import type { LaserDTO } from '../library/laser.dto'
 import { laserPlan } from '../plan/laser-marks.fixture'
 import { agent, closeClients, setup, ui, waitFor } from './commands.fixture'
+import { begin, connect, kept, moving, PATH, type T } from './commands.run.fixture'
 import { LASER_TEST_COMMANDS } from './laser-test-job'
 import type { LaserTestInput } from './laser-tests'
 
 afterEach(closeClients)
 
-const PATH = '/dev/cu.usbmodem1101'
 const OFFSET: LaserTestInput = { test: 'offset' }
 const GRID: LaserTestInput = {
   test: 'grid',
@@ -224,6 +224,101 @@ describe('on a real connection', () => {
     expect(expectOk(await r.check(GRID, SCRAP))).toMatchObject({ keepClear: { x: [-22, 85] } })
     // the revision read before that is stale now
     expectErrCode(await t.run('run.laser.calibrate', save, ui), 'command.conflict')
+  }, 60_000)
+})
+
+describe('no trace in the records of the last cut (DF1231)', () => {
+  /** A plan's cut on a real connection, stopped by the user: it can be resumed. */
+  async function stoppedCut() {
+    const k = kept()
+    const made = await laserPlan({ marks: false })
+    const t = await setup({
+      made,
+      serial: (settings) => ({ emulator: { settings }, timeScale: 50 }),
+      client: {
+        ...k.client,
+        headRestore: {
+          load: () => Promise.resolve([]),
+          save: () => Promise.resolve(Ok(undefined)),
+          clear: () => Promise.resolve(),
+        },
+      },
+    })
+    await connect(t, 'serial')
+    const cut = await begin(t, { setupId: made.setupId })
+    expect(await moving(t)).toBe(true)
+    expectOk(await t.run('job.abort', { jobId: cut.jobId }, ui))
+    expectErrCode(await cut.result, 'op.aborted')
+    expect(await waitFor(() => t.status().state === 'Idle')).toBe(true)
+    return { t, k, cut }
+  }
+  const traces = (t: T) =>
+    structuredClone({
+      lastRun: t.status().lastRun,
+      operationRecord: t.status().operationRecord,
+      record: t.client.runRecord(),
+    })
+  /** The Offset test up to its test fire. */
+  async function fired(t: T) {
+    const { jobId } = expectOk(
+      await t.run('run.laserTest.start', { spec: OFFSET, laserSafety: true }, ui),
+    ) as { jobId: string }
+    const { result } = t.d.job(jobId).unwrap()
+    const stage = (s: string) => waitFor(() => t.status().job?.headChange?.stage === s, 10_000)
+    expect(await stage('confirm')).toBe(true)
+    expectOk(await t.run('run.job.headChange', { jobId, n: 1, powerOff: true }, ui))
+    expect(await stage('laser')).toBe(true)
+    // inside the travel: the cross has room
+    const z = t.status().mpos[2]
+    expectOk(await t.run('run.machine.jog', { by: [-10, -10, -10], feed: 3000 }, ui))
+    const there = () => t.status().state === 'Idle' && Math.abs(t.status().mpos[2] - z + 10) < 1e-3
+    expect(await waitFor(there)).toBe(true)
+    const step = (s: string, over = {}) =>
+      t.run('run.job.laser', { jobId, n: 1, step: s, ...over }, ui)
+    expectOk(await step('testFire', { fire: { power: 0.6, feed: 600 } }))
+    return { jobId, result, stage, step }
+  }
+
+  it('a finished and a stopped test leave a stopped cut as it was, its journal and program too', async () => {
+    const { t, k, cut } = await stoppedCut()
+    const before = traces(t)
+    expect(before.lastRun).toMatchObject({ jobId: cut.jobId, outcome: 'stopped' })
+    expect(before.operationRecord).toBeDefined()
+    const [journal, programs] = [k.journal.length, k.programs.length]
+    expect(programs).toBe(1)
+
+    const test = await fired(t)
+    expect(traces(t)).toEqual(before)
+    expectOk(await test.step('start'))
+    expect(await test.stage('power')).toBe(true)
+    expectOk(await t.run('run.job.headChange', { jobId: test.jobId, n: 2, powerOff: true }, ui))
+    expectOk(await test.result)
+    expect(traces(t)).toEqual(before)
+
+    const stopped = await fired(t)
+    expectOk(await t.run('job.abort', { jobId: stopped.jobId }, ui))
+    expectErrCode(await stopped.result, 'op.aborted')
+    expect(traces(t)).toEqual(before)
+    expect(k.journal).toHaveLength(journal)
+    expect(k.programs).toHaveLength(programs)
+    expect(t.client.program(cut.jobId)).toBeDefined()
+    expect(t.client.program(stopped.jobId)).toBeUndefined()
+    // the computer stayed awake during each of them
+    expect(k.awake).toEqual([true, false, true, false, true, false])
+    // power lost now is not that cut's
+    expectOk(await t.client.markMachinePowerLost())
+    expect(t.status().lastRun).toEqual(before.lastRun)
+  }, 60_000)
+
+  it('a cable pulled during a test offers nothing to resume but the cut before it', async () => {
+    const { t, k } = await stoppedCut()
+    const before = traces(t)
+    const journal = k.journal.length
+    const test = await fired(t)
+    t.serial!.opened.at(-1)!.unplug()
+    expectErrCode(await test.result, 'machine.connection')
+    expect(traces(t)).toEqual(before)
+    expect(k.journal).toHaveLength(journal)
   }, 60_000)
 })
 

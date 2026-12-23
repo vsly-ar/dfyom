@@ -71,6 +71,10 @@ Focus here is refused in these programs (`laserCalibration`): it would shift the
 
 **Limit:** the readings and the picture last as long as the window; a restart before Save loses them.
 
+## No trace
+
+A test is not a cut: as an [air pass](run-air-pass.md#no-trace) it leaves the last cut's run record, operation record, program and journal untouched, and makes none of its own (`startJob` in `src/core/run/host/client.ts`; hardening DF1231). A stopped cut can still be resumed after it, also at the next launch. After a Stop, an alarm or a lost connection nothing is offered for the test; the spindle's settings have [their own record](run-laser.md#the-restore).
+
 ## Testing
 
 `laser-tests.test.ts` (signs, the closed loop with a planned mark, both programs' goldens in `src/core/run/__golden__/laser/`, refusals), `host/laser-tests.test.ts` (measure, bounds, beam off at stop, hold and lost connection), `commands.laser-test.test.ts` (who may start, checks, saving), `LaserTestDialog.test.tsx`, `e2e/run-laser-calibration.e2e.ts`.
