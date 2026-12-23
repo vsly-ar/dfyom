@@ -140,7 +140,10 @@ function build(
     )
   const values = m.connectedMachine
   if (values?.laser === undefined)
-    return refuse(where, 'noLaser', 'the machine has no laser head', status.state)
+    return fail('run.noLaser', 'the machine has no laser head: add it in the Library', {
+      where,
+      issues: [{ path: [], rule: 'noLaser', message: 'no laser head' }],
+    })
   const loaded = Machine.fromDTO(values)
   if (loaded.isErr()) return Err(loaded.unwrapErr().withContext(where))
   const machine = loaded.unwrap()
@@ -532,9 +535,6 @@ export const runLaserCalibrate = defineCommand({
       new Date(ctx.clock.now()).toISOString(),
     )
     if (item.isErr()) return Err(item.unwrapErr().withContext(where))
-    const m = ctx.services.machine
-    if (m?.target !== undefined && m.libraryMachineId === args.machineId)
-      m.laserMeasured?.(next.unwrap().toDTO())
     return Ok({ revision: item.unwrap().revision })
   },
 })

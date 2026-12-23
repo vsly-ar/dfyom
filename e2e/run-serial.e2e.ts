@@ -8,7 +8,7 @@
 // Windows stay hidden (fixture). With DFYOM_RENDERS=1 it also
 // writes the light and dark review renders to design/features/renders/.
 // Docs: docs/modes/run-machine.md, docs/modes/run.md#safety
-import { mkdtemp, realpath, rm } from 'node:fs/promises'
+import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { ElectronApplication, Page } from '@playwright/test'
@@ -61,8 +61,15 @@ async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promi
   return (r as Extract<CallReply, { ok: true }>).value as T
 }
 
+/** The library machine with the loopback controller's `$$`. */
+const FIXED = {
+  ...MACHINE,
+  travel: { x: '200', y: '200', z: '200' },
+  maxFeedRate: { x: '500', y: '500', z: '500' },
+}
+
 test('serial port (M1): pick the port, connect, settings warning, Home asks first @run', async () => {
-  test.setTimeout(90_000)
+  test.setTimeout(150_000)
   const dataDir = await realpath(await mkdtemp(join(tmpdir(), 'dfyom-e2e-')))
   // only this launch: the machine host offers the loopback port instead of the OS's ports
   process.env['DFYOM_LOOPBACK_SERIAL'] = '1'
@@ -130,11 +137,7 @@ test('serial port (M1): pick the port, connect, settings warning, Home asks firs
     await bridgeCall(page, 'library.machine.update', {
       id: machineItem.id,
       revision,
-      values: {
-        ...MACHINE,
-        travel: { x: '200', y: '200', z: '200' },
-        maxFeedRate: { x: '500', y: '500', z: '500' },
-      },
+      values: FIXED,
     })
     await bridgeCall(page, 'project.apply', {})
     await expect(warning).toBeHidden()
@@ -146,6 +149,30 @@ test('serial port (M1): pick the port, connect, settings warning, Home asks firs
     await render(page, 'm1-home-confirm')
     await confirm.getByRole('button', { name: 'Cancel' }).click()
     await expect(confirm).toBeHidden()
+
+    // DF1229: a laser added to the connected machine in the library: the open connection has it
+    await navigator.getByRole('button', { name: 'Home' }).click()
+    await confirm.getByRole('button', { name: 'Home' }).click()
+    await expect(machine.getByText('Idle')).toBeVisible({ timeout: 60_000 })
+    const file = join(dataDir, 'laser.nc')
+    const lines = ['G21 G90', '(DFYOM HEAD CHANGE 1: laser IR)', 'G0 X0 Y0 Z-1', 'M4 S300']
+    await writeFile(file, [...lines, 'G1 X-1 F400', 'M5 S0', 'M30', ''].join('\n'))
+    const check = () =>
+      page.evaluate(
+        (f) =>
+          (globalThis as unknown as { dfyom: PreloadApi }).dfyom.call('run.job.check', { file: f }),
+        file,
+      )
+    expect(await check()).toMatchObject({ ok: false, error: { code: 'run.noLaser' } })
+    const now = await bridgeCall<{ revision: number }>(page, 'library.machine.get', {
+      id: machineItem.id,
+    })
+    await bridgeCall(page, 'library.machine.update', {
+      id: machineItem.id,
+      revision: now.revision,
+      values: { ...FIXED, laser: { name: 'IR', power: '2 W', wavelength: '1064' } },
+    })
+    expect(await check()).toMatchObject({ ok: true, value: { laser: { name: 'IR' } } })
 
     await navigator.getByRole('button', { name: 'Disconnect' }).click()
     await expect(navigator.getByRole('button', { name: 'Connect', exact: true })).toBeEnabled()

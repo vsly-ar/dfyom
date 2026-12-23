@@ -31,7 +31,7 @@ import {
   type RunProgram,
   type RunStatus,
 } from '../service'
-import type { WorkAreaSetting } from '../work-area'
+import type { ConnectProfile } from '../live-machine'
 import {
   pendingRestoreFor,
   restoreNeeded,
@@ -219,14 +219,6 @@ export interface MachineClientOptions {
    * with seeded errors (docs/modes/run-simulation.md#implementation-sm8); absent: off.
    */
   readonly simPractice?: () => boolean
-}
-
-type ConnectProfile = {
-  readonly spindleMinSpeed?: number | undefined
-  readonly machine?: MachineValuesDTO | undefined
-  /** v0.5 RV7: the library machine the connection was made for, and its work area. */
-  readonly libraryMachineId?: string | undefined
-  readonly workArea?: WorkAreaSetting | undefined
 }
 
 /** The connection to open again after a loss (DF129 RC4): as last opened, with its profile. */
@@ -554,6 +546,13 @@ export class MachineClient implements MachineService {
    */
   private restoreOffer:
     { readonly settings: Partial<Record<SeekSetting, number>>; readonly at: string } | undefined
+  /**
+   * DF1229: edits of library machines the connection has not taken yet, by machine
+   * (`takeEdits`).
+   */
+  private readonly edits = new Map<string, ConnectProfile>()
+  /** DF1229: connects and machine actions under way: no edit is taken meanwhile. */
+  private acting = 0
   /** DF234 LZ3: the open connection's laser head, read once (the status is pushed often). */
   private laser: RunLaser | undefined
   /** DF234 LZ3: the spindle's settings while the laser's are in the controller. */
@@ -836,7 +835,9 @@ export class MachineClient implements MachineService {
     const target = reopen.target
     const r: Reconnector = new Reconnector({
       timers: this.reconnectTimers,
-      attempt: (path) => this.reconnectAttempt(r, reopen, path),
+      // DF1229: with the profile as it is then (an edit since the loss is in it)
+      attempt: (path) =>
+        this.whileActing(() => this.reconnectAttempt(r, this.reopen ?? reopen, path)),
       ...(target.kind === 'serial'
         ? {
             serial: {
@@ -1459,9 +1460,13 @@ export class MachineClient implements MachineService {
       return fail('run.busy', 'a machine connection is already open', { where: `${WHERE}.connect` })
     // the user's own connect ends auto-reconnect and its state (DF129 RC4)
     this.cancelReconnect()
-    const r = await this.open(target, profile)
-    if (r.isOk()) this.reopen = { target, profile, usb: this.connUsb() }
-    return r
+    // `profile` was read now: what waited is in it
+    if (profile?.libraryMachineId !== undefined) this.edits.delete(profile.libraryMachineId)
+    return this.whileActing(async () => {
+      const r = await this.open(target, profile)
+      if (r.isOk()) this.reopen = { target, profile, usb: this.connUsb() }
+      return r
+    })
   }
 
   /** Opens `target` (a connect, the user's or auto-reconnect's). */
@@ -1474,7 +1479,12 @@ export class MachineClient implements MachineService {
     if (this.conn !== undefined)
       return fail('run.busy', 'a machine connection is already open', { where: `${WHERE}.connect` })
     // the kind is known from the start, so a connection lost while opening is reported too
-    this.conn = { state: 'connecting', machineKey, target: target.kind }
+    this.conn = {
+      state: 'connecting',
+      machineKey,
+      target: target.kind,
+      libraryMachineId: profile?.libraryMachineId,
+    }
     this.setterSeen = false
     this.restoreOffer = undefined
     this.heads.drop()
@@ -1559,14 +1569,7 @@ export class MachineClient implements MachineService {
     }
     this.laser = runLaser(profile?.machine)
     // v0.5 RV7: the work area goes to the host with every open (auto-reconnect included)
-    if (profile?.workArea !== undefined) {
-      const sent = await this.request({
-        type: 'machine',
-        requestId: '',
-        action: { kind: 'workArea', area: profile.workArea },
-      })
-      if (sent.isErr()) this.log.warn({ err: sent.unwrapErr() }, 'work area not sent to the host')
-    }
+    if (profile?.workArea !== undefined) await this.sendWorkArea(profile.workArea)
     const headRestored = await this.applyHeadRestore()
     // what the controller has now: the settings check and the library's snapshot go by it
     const settings = this.controllerSettings ?? connected.settings
@@ -1827,7 +1830,11 @@ export class MachineClient implements MachineService {
     return r.map(() => undefined)
   }
 
-  async machine(action: MachineAction): AsyncAppResult<unknown> {
+  machine(action: MachineAction): AsyncAppResult<unknown> {
+    return this.whileActing(() => this.act(action))
+  }
+
+  private async act(action: MachineAction): AsyncAppResult<unknown> {
     if (this.conn?.state !== 'open') return this.notConnected()
     // the emergency paths and overrides (real-time bytes) always pass; anything else waits while
     // a job checks its program
@@ -1916,6 +1923,7 @@ export class MachineClient implements MachineService {
 
   release(jobId: string): void {
     if (this.reserved === jobId) this.reserved = undefined
+    this.takeEdits()
   }
 
   async startJob(
@@ -2106,6 +2114,7 @@ export class MachineClient implements MachineService {
       // the last program too, unless another job's came since
       if (air !== undefined && this.lastProgram?.jobId === jobId)
         this.lastProgram = before.lastProgram
+      this.takeEdits()
       return Err(r.unwrapErr())
     }
     if (air !== undefined) {
@@ -2204,20 +2213,57 @@ export class MachineClient implements MachineService {
   }
 
   /**
-   * DF234 LZ5: the connection's library machine has a newly measured laser or preset: the next
-   * check, run and reconnect go by it (docs/modes/run-laser-calibration.md#who-and-when). Only the
-   * laser is taken: the rest of the copy is what the controller was connected with.
+   * DF1229: a library machine was edited: the connection made for it (and its auto-reconnect)
+   * goes by the new values from the next check on, once nothing is under way. Nothing is written
+   * to the controller; the machine key and the controller's settings stay as connected.
+   * Doc: docs/modes/run-machine.md#edits-of-the-connected-machine-df1229
    */
-  laserMeasured(machine: MachineValuesDTO): void {
-    if (this.conn?.state !== 'open' || this.conn.machine === undefined) return
-    const { laser } = machine
-    if (laser === undefined) return
-    const next = { ...this.conn.machine, laser }
-    this.conn = { ...this.conn, machine: next }
-    this.laser = runLaser(next)
-    if (this.reopen?.profile?.machine !== undefined)
-      this.reopen = { ...this.reopen, profile: { ...this.reopen.profile, machine: next } }
-    this.notify()
+  machineEdited(profile: ConnectProfile): void {
+    const id = profile.libraryMachineId
+    if (id === undefined) return
+    if (id !== this.conn?.libraryMachineId && id !== this.reopen?.profile?.libraryMachineId) return
+    this.edits.set(id, profile)
+    this.takeEdits()
+  }
+
+  /** Takes the waiting edits, unless a run, a connect or a machine action is under way. */
+  private takeEdits(): void {
+    if (this.edits.size === 0) return
+    if (this.job !== undefined || this.reserved !== undefined || this.acting > 0) return
+    const edits = [...this.edits]
+    this.edits.clear()
+    for (const [id, profile] of edits) {
+      if (this.reopen?.profile?.libraryMachineId === id) this.reopen = { ...this.reopen, profile }
+      if (this.conn?.state !== 'open' || this.conn.libraryMachineId !== id) continue
+      const { machine, spindleMinSpeed, workArea: area } = profile
+      this.conn = { ...this.conn, machine, spindleMinSpeed }
+      this.laser = runLaser(machine)
+      this.log.info({ id }, 'the connection follows its edited library machine')
+      // the host's own limit, no line to the controller
+      void this.sendWorkArea(area)
+      this.notify()
+    }
+  }
+
+  /** v0.5 RV7: the work area the host keeps jogs and probes in. */
+  private async sendWorkArea(area: ConnectProfile['workArea']): Promise<void> {
+    const sent = await this.request({
+      type: 'machine',
+      requestId: '',
+      action: { kind: 'workArea', ...(area === undefined ? {} : { area }) },
+    })
+    if (sent.isErr()) this.log.warn({ err: sent.unwrapErr() }, 'work area not sent to the host')
+  }
+
+  /** Runs `f` with the edits waiting, then takes them. */
+  private async whileActing<T>(f: () => AsyncAppResult<T>): AsyncAppResult<T> {
+    this.acting++
+    try {
+      return await f()
+    } finally {
+      this.acting--
+      this.takeEdits()
+    }
   }
 
   /**
@@ -2435,6 +2481,7 @@ export class MachineClient implements MachineService {
         )
         const end = () => {
           job.end(r)
+          this.takeEdits()
           this.notify()
         }
         // DF234 LZ3: the host could not confirm the spindle's settings: once more, now that the
@@ -2476,6 +2523,7 @@ export class MachineClient implements MachineService {
             host.expectExit = true
             host.handle.terminate()
           }
+          this.takeEdits()
           // DF129 RC4: lost during a run: reconnect by itself (never otherwise)
           if (duringRun) this.startReconnect()
           this.notify()
@@ -2508,6 +2556,7 @@ export class MachineClient implements MachineService {
     this.hostStatus = undefined
     this.step = undefined
     this.reserved = undefined
+    this.takeEdits()
     // DF129 RC4: the host died during a run: reconnect by itself
     if (lostRun) this.startReconnect()
     this.notify()

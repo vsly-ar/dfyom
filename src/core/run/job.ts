@@ -769,12 +769,16 @@ function headChangesOf(
 ): AppResult<readonly HeadChangeAt[]> {
   const heads = headChanges(lines, where)
   if (heads.isErr() || heads.unwrap().length === 0) return heads
-  const refuse = (code: 'run.airPass' | 'run.program', message: string, rule: string) =>
+  const refuse = (code: 'run.airPass' | 'run.noLaser', message: string, rule: string) =>
     fail(code, message, { where, issues: [{ path: ['file'], rule, message }] })
   if (airPass)
     return refuse('run.airPass', 'a program with head changes has no air pass', 'airPassHead')
   if (runLaser(m.connectedMachine) === undefined)
-    return refuse('run.program', 'the program uses a laser; this machine has none', 'noLaser')
+    return refuse(
+      'run.noLaser',
+      'the program uses a laser; this machine has none: add it in the Library',
+      'noLaser',
+    )
   const stretches = laserStretches(lines, where)
   return stretches.isErr() ? Err(stretches.unwrapErr()) : heads
 }
@@ -808,10 +812,9 @@ function sameLaser(plan: PlanDTO, m: MachineService, where: string): AppResult<v
   const connected = laserGeometry(m.connectedMachine)
   if (planned === connected) return Ok(undefined)
   const message =
-    "the connected machine's laser differs from the plan's (offset, focus or S range): update the plan's machine"
-  return fail('run.state', message, {
+    "the connected machine's laser differs from the plan's (offset, focus, S range or air): update the plan's machine"
+  return fail('run.laserDiffers', message, {
     where,
-    data: { state: m.status().state },
     issues: [{ path: ['planId'], rule: 'laserDiffers', message }],
   })
 }
@@ -1038,7 +1041,7 @@ export function startChecks(
   next: SetupDTO | undefined
   machineKey: string
   /**
-   * DF178: on a serial connection made for another machine copy, the fields of the plan's copy
+   * DF178: on a serial connection whose machine is not the plan's copy, the fields of the copy
    * that differ from the connected one (the plan's copy is used; its `$$` check still applies).
    */
   machineDiffers?: readonly string[]
@@ -1116,6 +1119,9 @@ export function startChecks(
   if (verified.isErr()) return verified
   const offset = ofThisRun ? Ok(undefined) : noWorkOffset(status.workOffset, status.state, where)
   if (offset.isErr()) return offset
+  // DF1229: the connection's machine may have been edited since: said for the copy it was made
+  // with too
+  const differs = m.target === 'serial' ? machineDiffers(plan.unwrap(), m) : []
   return Ok({
     m,
     workZero: status.workZero,
@@ -1124,7 +1130,7 @@ export function startChecks(
     next,
     // the host checks the job against the connection's key
     machineKey: (adopted ? m.machineKey : key.unwrap()) ?? '',
-    ...(adopted ? { machineDiffers: machineDiffers(plan.unwrap(), m) } : {}),
+    ...(adopted || differs.length > 0 ? { machineDiffers: differs } : {}),
   })
 }
 

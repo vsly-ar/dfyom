@@ -36,7 +36,7 @@ import { RECONNECT_PHASES } from './host/reconnect'
 import { InterruptionSchema, type RunOrigin } from './interruption'
 import type { MachineValuesDTO } from '../library/machine.dto'
 import type { LaserTestKind } from './laser-switch'
-import type { WorkAreaSetting } from './work-area'
+import type { ConnectProfile } from './live-machine'
 import type { RunOperation } from './operations'
 import type { OperationFeature } from './places'
 import { OperationRecordSchema, type StartCuts } from './operation-record'
@@ -457,15 +457,7 @@ export interface MachineService {
    * `target.machineKey` names the machine copy emulated or checked against (decision 6);
    * `profile` what the commands keep from that machine for the connection's lifetime.
    */
-  connect(
-    target: ConnectTarget,
-    profile?: {
-      readonly spindleMinSpeed?: number | undefined
-      readonly machine?: MachineValuesDTO | undefined
-      readonly libraryMachineId?: string | undefined
-      readonly workArea?: WorkAreaSetting | undefined
-    },
-  ): AsyncAppResult<ConnectedInfo>
+  connect(target: ConnectTarget, profile?: ConnectProfile): AsyncAppResult<ConnectedInfo>
   /** The serial ports the machine host sees (spawns the host if none runs). */
   listPorts(): AsyncAppResult<SerialPortInfo[]>
   disconnect(): AsyncAppResult<void>
@@ -524,8 +516,12 @@ export interface MachineService {
     step: LaserStep,
     fire?: LaserFire,
   ): AsyncAppResult<LaserReading | undefined>
-  /** DF234 LZ5: the connected library machine's laser was measured (tests' fakes: optional). */
-  laserMeasured?(machine: MachineValuesDTO): void
+  /**
+   * DF1229: a library machine was edited (`followLibrary`): the connection made for it takes the
+   * new values, at once or when what is under way ends. Optional: test fakes.
+   * Doc: docs/modes/run-machine.md#edits-of-the-connected-machine-df1229
+   */
+  machineEdited?(profile: ConnectProfile): void
   /**
    * DF234 LZ3: the offered `pendingHeadRestore` written back (`restore`), or forgotten with the
    * controller left as it is (docs/modes/run-laser.md#the-restore). Optional: test fakes.

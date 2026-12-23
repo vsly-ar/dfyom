@@ -47,7 +47,7 @@ Manual control (position read-out, homing, jog, work zero) must work before and 
 The developer connects to the real machine first and chooses the plan afterwards; a plan whose machine copy is not the one connected with (another library revision, a renamed copy) used to fail with `machineMismatch` and force a reconnect.
 
 - On a **serial** connection the connection's machine key no longer gates a plan: `run.job.check` and `run.job.start` adopt the plan's own machine copy. The real-machine checks stay unchanged: the controller's `$$` is checked against **the plan's** copy ([§ 4](#4-before-a-real-run-streams), `settingsMismatch`), and the plan must be finalized or in use.
-- `run.job.check` returns `machineDiffers`, the fields of the plan's copy that differ from the connected one; the pre-flight dialog shows them in a note ("This plan's machine copy differs from the one you connected with (…). The plan's copy is used, …").
+- `run.job.check` returns `machineDiffers`, the fields of the plan's copy that differ from the connected machine ([as it is now](run-machine.md#edits-of-the-connected-machine-df1229)); the pre-flight dialog shows them in a note ("This plan's machine copy differs from the connected machine (…). The plan's copy is used, …").
 - **Navigator:** the plan select stays enabled while a serial connection is open and no run is active; choosing a plan checks the controller's settings against its copy again (`run.settings.check`), so the settings warning follows the chosen plan.
 - The **virtual machine** emulates the copy it was connected with, so it keeps the refusal and the plan select stays locked while connected.
 

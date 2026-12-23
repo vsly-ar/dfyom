@@ -607,10 +607,30 @@ describe('Run mode: serial port (docs/modes/run-machine.md#ports-and-the-port-pi
     const preflight = screen.getByRole('dialog', { name: 'Start run?' })
     expect(
       await within(preflight).findByText(
-        /differs from the one you connected with \(name, spindle\.maxRpm\)/,
+        /differs from the connected machine \(name, spindle\.maxRpm\)/,
       ),
     ).toBeInTheDocument()
     await expectNoAxeViolations()
+  })
+
+  it('DF1229: a machine without a laser is named, with what to do', async () => {
+    const t = await renderRun()
+    await connectAndHome(t)
+    const message = 'the program uses a laser; this machine has none'
+    const issues = [{ path: ['file'], rule: 'noLaser', message }]
+    t.bridge.handle('run.job.check', () => ({
+      ok: false,
+      error: { code: 'run.noLaser', message, issues, frames: [] },
+      retryable: true,
+    }))
+    await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
+    const inspector = screen.getByRole('complementary', { name: 'Inspector' })
+    await t.user.click(within(inspector).getByRole('button', { name: 'Start run' }))
+    const preflight = screen.getByRole('dialog', { name: 'Start run?' })
+    expect(await within(preflight).findByText('No laser on this machine')).toBeInTheDocument()
+    expect(within(preflight).getByRole('alert')).toHaveTextContent(
+      /Add the laser to this machine in the Library/,
+    )
   })
 
   it('the real-machine pre-flight: plan status, the air pass choice, "Start on the machine" (M2)', async () => {

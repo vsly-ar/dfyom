@@ -59,6 +59,8 @@ const BY_CODE: Record<ErrorCode, ExitCode> = {
   'run.state': EXIT.other,
   'run.notSimulating': EXIT.other,
   'run.program': EXIT.other,
+  'run.noLaser': EXIT.other,
+  'run.laserDiffers': EXIT.other,
   'run.softLimit': EXIT.other,
   'run.surfaceMap': EXIT.other,
   'run.settings': EXIT.other,

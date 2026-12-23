@@ -225,6 +225,21 @@ export const ERROR_CODES = {
     userMessage: 'The program contains lines the machine cannot receive.',
     retryable: false,
   },
+  // DF1229: docs/modes/run-laser.md#program-check
+  'run.noLaser': {
+    severity: 'warn',
+    title: 'No laser on this machine',
+    userMessage:
+      'The program uses a laser and the connected machine has none. Add the laser to this machine in the Library, then try again.',
+    retryable: true,
+  },
+  'run.laserDiffers': {
+    severity: 'warn',
+    title: 'Laser differs from the plan',
+    userMessage:
+      "The connected machine's laser has another power range, offset, focus or air than the plan was made with. Update the machine in Plan, then try again.",
+    retryable: true,
+  },
   // Hardening DF33: docs/modes/run.md#machine-coordinates-and-the-homing-corner-df33
   'run.travel': {
     severity: 'warn',

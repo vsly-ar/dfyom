@@ -87,6 +87,28 @@ settingsCheck: {
 - **All settings (v0.5 RV2):** the result also carries `settings` (the controller's `$$` by number) on any open connection, the virtual machine included, with or without `planId`/`machineId`; Run's "Machine settings" (the dock's last tab since [DF228 RL8](run-layout.md#implementation-rl8)) shows them as the read-only controller settings table ([ui.md § Run settings](../conventions/ui.md#run-settings-v05-rv2)). Query outputs are not in `tools/list`.
 - With homing disabled (`$22=0`) the check fails with "Homing is off on the controller ($22=0): DFYOM runs only on a homed machine."
 
+### Edits of the connected machine (DF1229)
+
+The connection keeps values of its machine (`ConnectProfile`, `src/core/run/live-machine.ts`). An edit of that machine in the library, from any window or command, reaches the open connection and its auto-reconnect without a reconnect (`followLibrary`, `MachineClient.machineEdited`). It is taken **at once when nothing is under way, else right after**: a run, a job that is starting, a connect, homing, a probe and a calibration end with the values they started with. The alignment step does not hold it back: it uses none of them. **Nothing is written to the controller.**
+
+| Value                                                                                    | After an edit | Why                                                                                                                                                                                         |
+| ---------------------------------------------------------------------------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Laser (also added or removed)                                                            | live          | Each start sends it to the host; a plan made with another laser is refused ([`laserDiffers`](run-laser.md#program-check))                                                                   |
+| Spindle control, speed range, the override's minimum speed                               | live          | Read at each command                                                                                                                                                                        |
+| Tool change position                                                                     | live          | Read when a start at a line is built                                                                                                                                                        |
+| Values compared with the controller's `$$` (files, quick cuts), "Switch to spindle mode" | live          | A comparison; the switch writes only when the user confirms it                                                                                                                              |
+| Work area                                                                                | live          | The host's own limit for jogs and probes; no controller setting. `run.workArea.set` still applies at once, also in a run                                                                    |
+| Tool setter spot, probe plate                                                            | live          | Were always read from the library or the command's arguments, never kept                                                                                                                    |
+| Travel limits, homing corner, single-axis homing                                         | as connected  | They are the controller's own (`$130`–`$132`, `$23`, `$I`), not the machine's; a difference shows as the [settings warning](#settings-check)                                                |
+| Machine key                                                                              | as connected  | Names the kept work zero, tool setter reference and the restore records. The virtual machine emulates that copy: another plan copy is refused (`machineMismatch`) until it is started again |
+| Pending restores (`$20`/`$21`, the spindle's `$30`–`$32`)                                | as recorded   | The controller's own earlier values; matched by the library machine                                                                                                                         |
+
+- **Connected with a plan:** on a serial connection the values are the **library machine's as it is now**, not the plan's copy (the copy without a library machine): the plan's copy is still what its `$$` check uses. The virtual machine starts with the plan's copy and takes later edits.
+- `run.job.check` lists `machineDiffers` on every serial connection whose machine differs from the plan's copy.
+- A machine removed from the library stays as connected.
+
+Tests: `commands.laser.test.ts`, `e2e/run-serial.e2e.ts`.
+
 ### Library machine differs (DF264)
 
 Hardening DF264 (user 2026-12-07: `$130`/`$131` written in another app, then reconnected: "the machine in the library showed no change"). The settings check compares the controller with the **machine copy** the connection checks against and only says runs are refused; it never offered to bring the library machine along, and before DF263 a travel with soft limits off was not compared at all.

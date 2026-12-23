@@ -58,6 +58,7 @@ import {
   type ProjectStorage,
 } from '../../core/project/storage'
 import { checkNoRunJob } from '../../core/run/commands'
+import { followLibrary } from '../../core/run/live-machine'
 import type { MachineService } from '../../core/run/service'
 import { createToolpathCache } from '../../core/toolpath/cache'
 import {
@@ -367,6 +368,8 @@ class Host implements AppHost {
         ...this.common(),
       }),
     }
+    // DF1229: the connection follows edits of its library machine
+    if (o.machine !== undefined) followLibrary(library, o.machine)
     // Draft plans follow library changes on the next Apply of each project: a changed library
     // item a draft plan copies is pending there (docs/architecture/apply.md#apply-hooks).
   }
