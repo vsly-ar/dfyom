@@ -482,6 +482,15 @@ interface ControllerTransport {
 - Progress: `done` = lines acknowledged with `ok`, `total` = program lines; the position from status reports drives the 3D view.
 - Run-mode design for task 3.9 (sender behaviour, clocks, machine host and protocol, run commands and job, safety): [run-v0.1.md](../modes/run-v0.1.md).
 
+### Reply limits and travel (DF1220)
+
+A command that gets no reply within its limit (10 s by default) ends the connection. GRBL says `ok` to a `G0`, `G1` or `$J=` **once it is planned**, and answers a line that waits for standstill (`G4`, `G38.x`, `M3`/`M5`, `G10`) only when the motion before it has ended. Such a line therefore needs a limit that counts the travel still running. The rule: **never a longer default; the limit of the line is worked out from the travel.** [`travel-time.ts`](../../src/core/run/travel-time.ts) has the two parts:
+
+- `travelMs`: a move's time at the controller's own rates (`$110`–`$112`, `$120`–`$122`) and the feed and rapid overrides it has now (`G38.x` and `$J=` take none). A feed above an axis's rate counts at that rate.
+- `QueuedTravel`: a routine tells it each planned move (`planned`) and asks it for the limit of a waiting line (`awaited`), 10 s on top.
+
+A probe port offers `travelMs`, so every routine uses it. In `$J=` a full planner (15 blocks) keeps the `ok` back until the oldest jog ends: a jog's limit counts the longest one queued. Tests: `travel-time.test.ts` (every routine at 60 mm/min, real time scale).
+
 ### Probing
 
 `G38.2` (toward the workpiece, alarm on no contact), `G38.3` (toward, no alarm), `G38.4` (away, alarm when contact is never lost), `G38.5` (away, no alarm), as GRBL's mc_probe_cycle() (hardening M4, [run-machine.md](../modes/run-machine.md#probing-and-re-zero-m4)):

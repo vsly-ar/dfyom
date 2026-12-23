@@ -9,6 +9,7 @@ import { initialParserState, parseBlock, type ParserState } from './grbl/emulato
 import { headChanges, parseFocusComment, type FocusStickout } from '../post/grbl/head-change'
 import { normalize } from './gcode-file'
 import { boundingRect, OUTLINE_TRACE } from './outline-trace'
+import { REPLY_MARGIN_MS } from './travel-time'
 
 type XY = readonly [number, number]
 
@@ -196,6 +197,14 @@ export function focusRange(stretch: LaserStretch): { min: number; max: number } 
 
 /** The seconds the cross burns at `feed` (mm/min). */
 export const testFireSeconds = (feed: number): number => (2 * TEST_FIRE.size * 60) / feed
+
+/**
+ * DF1220: the reply limit of a test fire's lines (ms), all sent at once: `M5` is answered after the
+ * last stroke, and the strokes run at the feed override (percent; above 100 is not counted on).
+ * A shorter one would close the connection with the beam on.
+ */
+export const testFireLimitMs = (feed: number, override = 100): number =>
+  ((testFireSeconds(feed) * 100) / Math.min(100, override)) * 1000 + REPLY_MARGIN_MS
 
 /**
  * The test fire: a cross around the spot the machine stands at, relative and in mm, each stroke

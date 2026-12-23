@@ -84,6 +84,7 @@ import {
   type JogDirection,
   type SwitchEnds,
 } from '../back-off'
+import { REPLY_MARGIN_MS, travelMs, type TravelMove } from '../travel-time'
 import {
   runWorkAreaSeek,
   seekErrorFlags,
@@ -110,6 +111,7 @@ import {
   laserStretches,
   TEST_FIRE,
   testFireLines,
+  testFireLimitMs,
   testFireSeconds,
   type LaserStretch,
 } from '../laser-stretch'
@@ -428,8 +430,6 @@ const OVERRIDE_ROUNDS = 3
 
 /** Frame and Focus check (mm/min): slow enough to watch the pointer; GRBL caps it per axis. */
 const LASER_AIM_FEED = 1000
-/** A test fire's lines are answered within its 10 s and the way there. */
-const TEST_FIRE_TIMEOUT_MS = 20_000
 /** A reading counts as fired at when the last test fire was this near (mm). */
 const FIRED_HERE_MM = 0.05
 const LASER_SAFETY_REFUSAL =
@@ -1135,9 +1135,19 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     return withoutWorkOffset(c, 'machineHost.probe', then)
   }
 
+  /**
+   * A run that took the machine since `job` was looked at: its checks read the work zero once, so
+   * nothing may change it after that. Asked right before a line goes out, with no await between.
+   */
+  const runBegan = (c: Connection, job: Job | undefined): AppResult<never> | undefined =>
+    c.job === job
+      ? undefined
+      : fail('run.busy', 'a run has started meanwhile', { where: 'machineHost.machine' })
+
   /** DF1205: `G92.1` and `G49` for the active ones, then read back. */
   async function clearWorkOffset(c: Connection): Promise<AppResult<unknown>> {
     const where = 'machineHost.clearWorkOffset'
+    const job = c.job
     await c.sender.freshStatus()
     const state = machineState(c)
     if (state !== 'Idle') return stateError(`cannot clear an offset in state ${state}`, state)
@@ -1146,6 +1156,8 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     const active = c.sender.workOffset
     if (active === undefined) return Ok(undefined)
     for (const line of clearLines(active)) {
+      const began = runBegan(c, job)
+      if (began !== undefined) return began
       const r = await c.sender.command(line)
       if (r.isErr()) return Err(r.unwrapErr().withContext(where, { line }))
     }
@@ -1538,7 +1550,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
         if (outside !== undefined) return travelError(outside)
         // DF214: queued after the jogs still running (a fresh queue when none is)
         const queued = c.jogEnd === undefined ? [] : (c.jogQueue ?? [])
-        const r = await c.sender.command(line)
+        const r = await c.sender.command(line, { timeoutMs: jogLimit(queued) })
         if (r.isErr()) {
           const e = r.unwrapErr()
           // GRBL's own check (error:15) when the estimate lagged: the same refusal in words
@@ -1552,7 +1564,17 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
         }
         c.jogEnd = end
         c.jogQueue =
-          base === undefined || end === undefined ? [] : [...queued, { from: base, to: end, dir }]
+          base === undefined || end === undefined
+            ? []
+            : [
+                ...queued,
+                {
+                  from: base,
+                  to: end,
+                  dir,
+                  ms: travelTime(c, { from: base, to: end, feed: action.feed, noOverride: true }),
+                },
+              ]
         return Ok(undefined)
       }
       case 'workArea':
@@ -1587,6 +1609,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
         return c.sender.realtime(REALTIME.jogCancel)
       case 'setWorkZero': {
         if (jobBusy) return stateError(`cannot set the work zero in state ${state}`, state)
+        const job = c.job
         // DF424: on a report taken now; the last one may predate a jog just accepted (stale Idle)
         await c.sender.freshStatus()
         const now = machineState(c)
@@ -1599,6 +1622,8 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
           const v = action.values?.[AXES.indexOf(a)] ?? 0
           return `${a.toUpperCase()}${fmt(v)}`
         })
+        const began = runBegan(c, job)
+        if (began !== undefined) return began
         const set = await c.sender.command(`G21 G10 L20 P1 ${words.join(' ')}`)
         if (set.isErr()) return Err(set.unwrapErr())
         if (action.axes.includes('z')) c.zeroLevel = c.job?.level ?? 0
@@ -1858,6 +1883,17 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     return Ok(undefined)
   }
 
+  /** DF1220: a move's time at the controller's own rates and the overrides it has now (ms). */
+  const travelTime = (c: Connection, move: TravelMove): number =>
+    travelMs(move, c.settings, c.sender.status?.overrides)
+
+  /**
+   * DF1220: a jog is acknowledged once planned; with the planner full it waits for the oldest one
+   * to end, so its limit counts the longest one queued.
+   */
+  const jogLimit = (queued: readonly QueuedJog[]): number =>
+    Math.max(0, ...queued.map((q) => q.ms)) + REPLY_MARGIN_MS
+
   /** RV3: the connection as the probe-cycle runner's port (docs/modes/run-probing.md). */
   function probePort(c: Connection): ProbePort {
     return {
@@ -1866,6 +1902,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
         return s === undefined ? stateError('no status report yet', machineState(c)) : Ok(s)
       },
       command: (line, opts) => c.sender.command(line, opts),
+      travelMs: (move) => travelTime(c, move),
       onAlarm: (listener) =>
         c.sender.onEvent((e) => {
           if (e.kind === 'alarm') listener(e.code)
@@ -2368,8 +2405,8 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
             for (const p of pressed) e.setLimitPin(p.toLowerCase() as 'x' | 'y' | 'z', false)
           })
         }
-        const length = Math.hypot(v[0], v[1], v[2])
-        const deadline = c.clock.now() + (length / a.feed) * 60_000 * 2 + 5000
+        const jogMs = travelTime(c, { from: [0, 0, 0], to: v, feed: a.feed, noOverride: true })
+        const deadline = c.clock.now() + jogMs * 2 + 5000
         let again = false
         for (;;) {
           if (conn !== c) return notConnected()
@@ -3151,8 +3188,10 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
           },
         },
       )
+    const queued = c.jogEnd === undefined ? [] : (c.jogQueue ?? [])
     const r = await c.sender.command(
       `$J=G21 G53 G90 ${axis.toUpperCase()}${fmt(edge)} F${fmt(feed)}`,
+      { timeoutMs: jogLimit(queued) },
     )
     if (r.isErr()) {
       const e = r.unwrapErr()
@@ -3161,7 +3200,6 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
       return Err(e)
     }
     const at = (k: number) => (k === i ? edge : (base?.[k] ?? 0))
-    const queued = c.jogEnd === undefined ? [] : (c.jogQueue ?? [])
     c.jogEnd = base === undefined ? undefined : [at(0), at(1), at(2)]
     // DF214: the hold's segment, after the jogs still queued
     const dir: JogDirection = [0, 0, 0].map((_, k) => (k === i ? (by[i]! > 0 ? 1 : -1) : 0)) as [
@@ -3172,7 +3210,15 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     c.jogQueue =
       base === undefined || c.jogEnd === undefined
         ? []
-        : [...queued, { from: base, to: c.jogEnd, dir }]
+        : [
+            ...queued,
+            {
+              from: base,
+              to: c.jogEnd,
+              dir,
+              ms: travelTime(c, { from: base, to: c.jogEnd, feed, noOverride: true }),
+            },
+          ]
     return Ok(undefined)
   }
 
@@ -3819,8 +3865,10 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     if (c.sender.phase !== 'headChange')
       return fail('op.aborted', 'stopped', { where: 'machineHost.testFire' })
     c.sender.feeding(true)
+    // DF1220: the strokes run at the feed override, and `M5` is answered after the last of them
+    const timeoutMs = testFireLimitMs(stretch.first!.feed, c.sender.status?.overrides?.feed)
     const answers = await Promise.all(
-      testFireLines(stretch).map((l) => c.sender.command(l, { timeoutMs: TEST_FIRE_TIMEOUT_MS })),
+      testFireLines(stretch).map((l) => c.sender.command(l, { timeoutMs })),
     )
     const failed = answers.find((r) => r.isErr())
     const off = failed === undefined ? await confirmOff(c.sender) : failed.map(() => undefined)

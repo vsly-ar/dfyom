@@ -17,6 +17,7 @@ import {
   type ProbeFloor,
   type ProbePort,
 } from './probe-cycle'
+import { QueuedTravel } from './travel-time'
 import { runProbeRoutine, type ProbeGeometry } from './probe-routines'
 
 type Vec3 = readonly [number, number, number]
@@ -157,14 +158,17 @@ export async function runTargetProbe(
   const low = floorHit(spec.floor, [at[0], at[1], from[2]], at)
   if (low !== undefined) return floorRefused(low, where)
   // 1. across at this Z (the machine top after homing): the move a Go to makes at its lift
+  const travel = new QueuedTravel((m) => port.travelMs(m), from)
   const xy = Math.hypot(at[0] - from[0], at[1] - from[1])
   if (xy > 1e-6) {
-    const ms = (xy / spec.travelFeed) * 60_000 + 10_000
-    const r = await send(`G21 G53 G1 X${fmt(at[0])} Y${fmt(at[1])} F${fmt(spec.travelFeed)}`, ms)
+    const r = await send(
+      `G21 G53 G1 X${fmt(at[0])} Y${fmt(at[1])} F${fmt(spec.travelFeed)}`,
+      travel.planned([at[0], at[1], from[2]], spec.travelFeed),
+    )
     if (r.isErr()) return Err(r.unwrapErr())
     // DF1220: GRBL says ok to a move once it is planned: wait for its end here, else the descent's
     // reply limit runs while the machine still travels
-    const there = await send('G4 P0', ms)
+    const there = await send('G4 P0', travel.awaited())
     if (there.isErr()) return Err(there.unwrapErr())
   }
   // 2. down to the start: `G38.3`, so an unexpected contact stops it (in work coordinates)
@@ -173,13 +177,18 @@ export async function runTargetProbe(
     const wcoZ = s0.mpos[2] - s0.wpos[2]
     const r = await send(
       `G21 G90 G38.3 Z${fmt(at[2] - wcoZ)} F${fmt(spec.moveFeed)}`,
-      (down / spec.moveFeed) * 60_000 + 10_000,
+      travel.awaited({ to: at, feed: spec.moveFeed }),
     )
     if (r.isErr()) return Err(r.unwrapErr())
     const prb = probeResult(r.unwrap())
     if (prb?.ok === true) {
-      const back = await send(`G21 G53 G0 Z${fmt(from[2])}`)
+      const back = await send(
+        `G21 G53 G0 Z${fmt(from[2])}`,
+        travel.planned([at[0], at[1], from[2]]),
+      )
       if (back.isErr()) return Err(back.unwrapErr())
+      const top = await send('G4 P0', travel.awaited())
+      if (top.isErr()) return Err(top.unwrapErr())
       return refused(
         `The probe touched something on the way down to the target's start (Z ${fmt(prb.pos[2])} machine): it went back up. Check the target and the start, then test again.`,
         'unexpectedContact',
@@ -227,9 +236,12 @@ export async function runTargetProbe(
     if (v.y !== undefined) out.y = v.y.value
   }
   // 4. back up to the start (the path the probe travelled)
-  const up = await send(`G21 G53 G0 Z${fmt(at[2])}`)
+  const end = await port.status()
+  if (end.isErr()) return Err(end.unwrapErr())
+  travel.at = end.unwrap().mpos
+  const up = await send(`G21 G53 G0 Z${fmt(at[2])}`, travel.planned(at))
   if (up.isErr()) return Err(up.unwrapErr())
-  const done = await send('G4 P0')
+  const done = await send('G4 P0', travel.awaited())
   if (done.isErr()) return Err(done.unwrapErr())
   return Ok(out)
 }

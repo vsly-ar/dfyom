@@ -36,6 +36,8 @@ export interface QueuedJog {
   readonly from: Vec3
   readonly to: Vec3
   readonly dir: JogDirection
+  /** DF1220: how long it takes, ms. */
+  readonly ms: number
 }
 
 /** Distance (mm) from `p` to the segment `a`–`b`. */

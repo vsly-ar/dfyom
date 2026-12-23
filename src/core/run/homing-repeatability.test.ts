@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest'
 import { fail, Ok } from '../../shared/result'
 import { expectErrCode, expectOk } from '../../shared/testing/result'
-import { emulator, outLines, send, settle } from './grbl/emulator.fixture'
+import { emulator, FAST, outLines, send, settle } from './grbl/emulator.fixture'
 import type { GrblEmulator } from './grbl/emulator/emulator'
 import {
   drift,
@@ -17,6 +17,7 @@ import {
 import { connected, drive, HOUR, type Rig } from './grbl/sender.fixture'
 import type { ProbePort } from './probe-cycle'
 import { emuPort } from './probe-port.fixture'
+import { travelMs } from './travel-time'
 
 type Vec3 = [number, number, number]
 
@@ -194,6 +195,7 @@ function senderPort(r: Rig): ProbePort {
       return s === undefined ? fail('machine.connection', 'no status', { where: 'test' }) : Ok(s)
     },
     command: (line, opts) => r.sender.command(line, opts),
+    travelMs: (move) => travelMs(move, FAST),
     onAlarm: (f) => r.sender.onEvent((e) => void (e.kind === 'alarm' && f(e.code))),
     unlock: async () => (await r.sender.command('$X')).map(() => undefined),
   }

@@ -8,6 +8,7 @@
 import { Err, fail, Ok, type AppResult } from '../../shared/result'
 import type { Vec3 } from '../toolpath/model'
 import { alarmText } from './grbl/status'
+import { QueuedTravel, type TravelMove } from './travel-time'
 
 /** The status the runner reads (positions in mm, as the sender reports them). */
 export interface ProbePortStatus {
@@ -29,6 +30,8 @@ export interface ProbePort {
     line: string,
     opts?: { readonly timeoutMs?: number },
   ): Promise<AppResult<readonly string[]>>
+  /** How long a move takes at the machine's own rates and the overrides now, ms (DF1220). */
+  travelMs(move: TravelMove): number
   /** Calls `listener` on every `ALARM:n` until the returned function is called. */
   onAlarm(listener: (code: number) => void): () => void
   /** `$X` and whatever the connection keeps about the alarm. */
@@ -300,21 +303,24 @@ export async function runProbeCycle(
     return port.command(line, timeoutMs === undefined ? {} : { timeoutMs })
   }
 
+  /** DF1220: what is planned and may still run when the next line is sent. */
+  const travel = new QueuedTravel((m) => port.travelMs(m), start)
   const gc = await send('$G')
   if (gc.isErr()) return Err(gc.unwrapErr())
   const modes = gc.unwrap().find((l) => l.startsWith('[GC:'))
   const restore = modalRestore(modes?.slice(4, -1).split(' ') ?? [], spec.inches === true)
 
   /** A rapid in machine coordinates on the probe's axis (a path the probe already travelled). */
-  const rapid = (v: number) => send(`G21 G53 G0 ${A}${fmt(v)}`)
+  const rapid = (v: number) =>
+    send(`G21 G53 G0 ${A}${fmt(v)}`, travel.planned(withAxis(travel.at, i, v)))
 
   /** Restores the modal state; the dwell's `ok` waits for the motion before it. */
   const finish = async (): Promise<AppResult<void>> => {
-    for (const line of [...restore, 'G4 P0']) {
+    for (const line of restore) {
       const r = await send(line)
       if (r.isErr()) return Err(r.unwrapErr())
     }
-    return Ok(undefined)
+    return (await send('G4 P0', travel.awaited())).map(() => undefined)
   }
 
   /** On an alarm: stay (Probe Z), or unlock, back to the start, the modal state back. */
@@ -327,6 +333,7 @@ export async function runProbeCycle(
         : await port.unlock()
       if (u.isErr()) return Err(u.unwrapErr())
       // the failed probe moved along the axis only: going back retraces it
+      travel.at = at
       if (Math.abs(at[i]! - start[i]!) > 1e-6) {
         const r = await rapid(start[i]!)
         if (r.isErr()) return Err(r.unwrapErr())
@@ -347,10 +354,9 @@ export async function runProbeCycle(
     const off = port.onAlarm((code) => {
       alarm = code
     })
-    const length = Math.abs(to - here[i]!)
     const r = await send(
       `G21 G90 G38.2 ${A}${fmt(to - wco[i]!)} F${fmt(feed)}`,
-      (length / feed) * 60_000 + 10_000,
+      travel.awaited({ to: withAxis(here, i, to), feed }),
     )
     off()
     if (r.isErr()) return Err(r.unwrapErr())
@@ -362,7 +368,7 @@ export async function runProbeCycle(
       const at: Vec3 = alarm === 4 || pos === undefined ? here : pos
       return failed(alarm ?? 5, at)
     }
-    here = pos!
+    here = travel.at = pos!
     return Ok(pos!)
   }
 
