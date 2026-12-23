@@ -3053,8 +3053,8 @@ export const FINDING_TITLES: Readonly<
       slopeLayers: 'Slope steps taken in layers',
       // OP1 (DF1150): a pair of the proven load that would clear the pocket sooner
       pairFaster: 'Faster cut to try',
-      // DF1159: auto mode's pair is slower than the calculator's own when generated
-      pairSlower: 'Calculator’s own cut is faster',
+      // DF1159, DF1153: the pair or order chosen by estimate is slower when generated
+      pairSlower: 'Plain cut is faster',
       // DF1162: offset rings, slower than adaptive clearing when generated
       slopeAdaptive: 'Adaptive clearing is faster',
       // DF1143: an entered stepdown, over twice as slow as the automatic one

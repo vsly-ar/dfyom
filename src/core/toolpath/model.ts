@@ -340,6 +340,12 @@ export interface CuttingParams {
    */
   readonly firstRowStepdown?: number
   /**
+   * DF1153: a slope cut by side passes in layers of up to `stepdown`, each from its deepest level
+   * up in steps of this height (mm, below `stepdown`); absent: whole levels from the top.
+   * Doc: docs/plans/proposal-optimal-paths.md#the-other-two-orders-op4
+   */
+  readonly stepUp?: number
+  /**
    * mm/min of the finishing passes (DF74: radial chip thinning at the allowance); absent =
    * `feedRate`. Doc: docs/architecture/feeds-speeds.md#finishing-pass-feed-hardening-df74
    */

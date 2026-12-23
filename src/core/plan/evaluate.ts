@@ -222,6 +222,7 @@ function slopeWorkOf(
   strategy: ResolvedStrategy,
   settings: OperationSettings,
   data: readonly MaterialRow[] | undefined,
+  reach: number,
 ): SlopeWork | undefined {
   const targets = designOperations(plan, op)
   if (targets.length === 0 || strategy.kind !== 'pocket') return undefined
@@ -239,6 +240,7 @@ function slopeWorkOf(
       : view.operations.find((o) => o.id === decorPlanOperationId(id, 'slope'))
   const at = {
     allowance: settings.wallsOff === true ? 0 : strategy.finishAllowance,
+    reach,
     tilted: setup.plane !== undefined || setup.tile !== undefined,
     cutBefore: view.operations
       .slice(0, Math.max(0, place))
@@ -326,6 +328,7 @@ function pairedFeeds(
       ...(work.kind === 'flat' ? { flat: true as const } : {}),
       ...(free.stepdown && work.kind !== 'flat' ? { stepdown: pair.stepdown } : {}),
       ...(free.stepover ? { stepover: pair.stepover } : {}),
+      ...(pair.stepUp === undefined ? {} : { stepUp: pair.stepUp }),
       seconds: pair.seconds,
       before: before.seconds,
     },
@@ -737,7 +740,7 @@ function evaluated(
   // OP5 (DF1177): a flat pocket's
   const work =
     adaptive && candidate === undefined && settings.overrides.feedRate === undefined
-      ? (slopeWorkOf(plan, op, t, strategy, settings, data) ??
+      ? (slopeWorkOf(plan, op, t, strategy, settings, data, reach) ??
         (roughed(plan, op) ? undefined : flatWork(plan, ops, t, strategy)))
       : undefined
   const paired = pairedFeeds(ownInput, work, settings, shapes, data)

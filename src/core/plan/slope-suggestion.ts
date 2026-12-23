@@ -192,7 +192,7 @@ export function slopePairFindings(
         message:
           kind === 'offer'
             ? `${times}: ${named} has the proven cut's mean force, but is not tested on this machine; enter it on the pass to try it`
-            : `${times}: the calculator's own ${named} is faster here than the pair chosen by estimate; enter it on the pass to use it`,
+            : `${times}: ${named}, cut in whole levels, is faster here than the cut chosen by estimate; enter it on the pass to use it`,
         params,
       },
     ]

@@ -92,7 +92,9 @@ function cutOf(f: OperationFeeds, of: 'pass' | 'rings' | 'walls'): Cut | undefin
   if (stepdown === undefined || feed === undefined || !(stepdown > 0) || !(feed > 0))
     return undefined
   const stepover = of === 'walls' ? undefined : (slot?.slotStepover ?? value('stepover'))
-  return { stepdown, stepover, feed }
+  // OP4: a slope cut upward counts as whole levels of its fine steps, rather too long than too short
+  const step = slot === undefined ? Math.min(stepdown, f.feeds.stepUp ?? Infinity) : stepdown
+  return { stepdown: step, stepover, feed }
 }
 
 /**
@@ -153,7 +155,9 @@ export function slowStepdownFindings(
     if (before <= SLOW_STEPDOWN_RATIO * seconds || before - seconds < SLOW_STEPDOWN_MIN_SAVED)
       continue
     const params = {
-      stepdown: Math.round(auto.stepdown * 1000) / 1000,
+      stepdown:
+        Math.round(values[1].feeds.fields.stepdown.mapOr(auto.stepdown, (v) => v.value) * 1000) /
+        1000,
       seconds: Math.round(seconds),
       before: Math.round(before),
     }

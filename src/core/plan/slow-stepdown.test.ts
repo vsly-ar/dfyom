@@ -92,6 +92,26 @@ describe('slowStepdown (DF1143)', () => {
     120_000,
   )
 
+  // OP4 (DF1153): the automatic cut takes this slope in one deep layer, then up in fine steps
+  it('a slope the automatic cut takes from its low end up: never promises too short a time', async () => {
+    const x = await pocket(
+      [
+        { center: ['40', '36'], length: '90', width: '12.02', depth: '3.92' },
+        { center: ['40', '26'], length: '90', width: '8', depth: '0.5', angle: '20°' },
+      ],
+      'hardwood',
+      'adaptive',
+    )
+    expect(x.auto).toBeGreaterThan(2) // the layer, not the fine step
+    const auto = x.seconds()
+    await x.set(0.1)
+    await x.generate()
+    const [note] = x.notes()
+    const p = note!.params as { stepdown: number; seconds: number }
+    expect(p.stepdown).toBeCloseTo(x.auto, 2)
+    expect(p.seconds / auto).toBeGreaterThan(0.75)
+  }, 120_000)
+
   it('names the pass with its own tool that has the entry', async () => {
     const x = await pocket([FLAT], 'aluminum', null)
     const rough = (overrides: object) =>

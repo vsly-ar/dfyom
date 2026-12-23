@@ -3,7 +3,7 @@
 // Spec: docs/plans/proposal-optimal-paths.md#depth-and-width-by-time-op1
 import { describe, expect, it } from 'vitest'
 import { equalForceStepdown, rctf } from './formulas'
-import { slopePairs, slopeTime, type SlopePair, type SlopeWork } from './slope-time'
+import { slopePairs, slopeTime, stepUpLayers, type SlopePair, type SlopeWork } from './slope-time'
 
 const D = 6
 const FREE = { stepdown: true, stepover: true }
@@ -108,5 +108,52 @@ describe('the pairs that clear a slope sooner (OP1)', () => {
     expect(at(0.7, w).seconds - at(0.7, bare).seconds).toBeLessThan(
       at(1.9, w).seconds - at(1.9, bare).seconds,
     )
+  })
+})
+
+describe('layers cut up the slope (OP4)', () => {
+  it('never over the rating, the flutes or the reach; steps finer than the layer; a clear gain only', () => {
+    let up = 0
+    for (const { w, rated, k } of cases(1153, 300)) {
+      const upMost = 6 * k
+      const whole = slopePairs(w, rated, rated, D, FREE)
+      const best = Math.min(slopeTime(w, rated).seconds, ...whole.map((p) => p.seconds))
+      expect(whole.every((p) => p.stepUp === undefined)).toBe(true)
+      for (const p of slopePairs({ ...w, upMost }, rated, rated, D, FREE)) {
+        if (p.stepUp === undefined) continue
+        up++
+        expect(p.stepdown).toBeLessThanOrEqual(Math.min(rated.stepdown, upMost) + 1e-9)
+        expect(p.stepUp).toBeLessThan(p.stepdown)
+        expect(force(p)).toBeLessThanOrEqual(force(rated) * (1 + 1e-9))
+        expect(chip(p)).toBeLessThanOrEqual(chip(rated) * (1 + 1e-9))
+        expect(p.seconds).toBeLessThan(0.85 * best)
+      }
+      // an entered stepdown is cut in whole levels
+      for (const p of slopePairs({ ...w, upMost }, rated, rated, D, {
+        stepdown: false,
+        stepover: true,
+      }))
+        expect(p.stepUp).toBeUndefined()
+    }
+    expect(up).toBeGreaterThan(100)
+  })
+
+  it('every level is in one layer, no layer deeper than the most', () => {
+    const r = random(1154)
+    for (let i = 0; i < 300; i++) {
+      const most = r(0.5, 6)
+      const step = r(0.1, most)
+      const from = r(0, 10)
+      const depths = Array.from({ length: Math.ceil(r(0, 20)) }, (_, k) => from + step * k)
+      const layers = stepUpLayers(depths, most)
+      let top = 0
+      for (const l of layers) {
+        expect(l.at(-1)! - top).toBeLessThanOrEqual(most + 1e-6)
+        expect(l.at(-1)!).toBeGreaterThan(top - 1e-9)
+        top = l.at(-1)!
+      }
+      const made = layers.flat()
+      expect(depths.every((d) => made.includes(d))).toBe(true)
+    }
   })
 })

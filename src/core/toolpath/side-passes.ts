@@ -1136,9 +1136,11 @@ export function generateSidePasses(
    * its level begins, else undefined.
    */
   const stayed = (start: Vec2, z: number, beside: Vec2 | undefined): Vec2 | undefined => {
-    if (at === undefined || z > at[2] + 1e-9) return undefined
+    if (at === undefined) return undefined
     const level = at[2]
-    const same = z > level - 1e-9
+    const same = Math.abs(z - level) <= 1e-9
+    // DF1153: a step up the slope, risen to in front of the stock
+    const up = z > level + 1e-9
     // in front of the stock only where the tool has been: the nearest such place to the start.
     // In a trusted setup the start itself, or for the next level where a rapid may go down
     const spot =
@@ -1164,9 +1166,10 @@ export function generateSidePasses(
       const down = i === last && i > 0 && same && beside !== undefined
       b.line([p[0], p[1], down ? z : h], i === 0 ? linkFeed : backFeed, 'link')
     })
-    if (!same && beside !== undefined)
+    if (!same && !up && beside !== undefined)
       b.rapid([spot[0], spot[1], Math.min(h, Math.max(z, lowest))], 'approach')
-    b.line([spot[0], spot[1], z], cutting.plungeRate, 'plunge')
+    if (up) b.line([spot[0], spot[1], z], linkFeed, 'link')
+    else b.line([spot[0], spot[1], z], cutting.plungeRate, 'plunge')
     b.line([start[0], start[1], z], linkFeed, 'link')
     return spot
   }

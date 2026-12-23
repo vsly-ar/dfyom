@@ -43,6 +43,7 @@ The pocket's or facing's own clearing (its `clear` pass, and a `rough` pass of i
 - **Beside an earlier cut** (DF1110): where the slope falls into an area an earlier operation cleared, that side is no wall ([§ Beside an earlier cut](#beside-an-earlier-cut-df1110)).
 - **Breakout** (SF8): the levels go down to the deepest point + leave, but no lower than `SLOPE_BREAKOUT` below the stock bottom (`breakoutZ`); the last level then cuts through where the plane lies below it.
 - **Stepdown and stepover by time** (DF1150): in auto mode a slope cut by side passes alone takes the pair that clears and finishes it soonest within the rating ([OP1](../plans/proposal-optimal-paths.md#depth-and-width-by-time-op1)).
+- **From the low end up** (DF1153): where that is clearly sooner, auto mode cuts such a slope in layers, each at its deepest level first and then up the slope in finer steps ([OP4](../plans/proposal-optimal-paths.md#the-other-two-orders-op4)). The steps left are then the fine ones.
 - Left after the clearing: steps up to one stepdown tall above the slope + leave. Without a slope pass a finding says so (`slopeSteps`, warning). A slope pass whose tool cannot take a step's corner in one row takes the steps in layers first ([§ Taking the steps](#taking-the-steps-df904)); the clearing's stepdown is not changed for it.
 
 ### Beside an earlier cut (DF1110)
