@@ -56,8 +56,10 @@ import {
   type ProfileGeometry,
 } from '../geometry/outline'
 import { slotBand } from './floor-start'
+import { partIndexOf } from './merged-ids'
 import { stockCornerPoint, stockEdgeLeft } from '../geometry/stock-edge'
 import { resolveProfileTabs } from '../geometry/tab-hold'
+import { withTabHolds } from '../geometry/tab-scrap'
 import type { Stock } from '../library/stock'
 import type { Region2dPort } from '../geometry/2d/port'
 import {
@@ -211,15 +213,16 @@ export function toGeometryInput(
   const slopes = new Map((part.planes ?? []).map((p) => [p.id, p]))
   // DF668: the chamfers measured from their edge's real height (their `on` measures nothing)
   const realHeight = new Set<string>()
+  const ctx = {
+    built: operations,
+    stock,
+    planes,
+    slopes,
+    realHeight,
+    ...(snapshots === undefined ? {} : { snapshots }),
+  }
   for (const [i, op] of part.operations.entries()) {
-    const g = operationGeometry(op, i, table, part.shapes, port, part.operations, {
-      built: operations,
-      stock,
-      planes,
-      slopes,
-      realHeight,
-      ...(snapshots === undefined ? {} : { snapshots }),
-    })
+    const g = operationGeometry(op, i, table, part.shapes, port, part.operations, ctx)
     if (g.isErr()) return Err(g.unwrapErr())
     operations.push(withRecess(g.unwrap(), op, part.operations, operations, stock, port))
     const refs = operationReferences(op)
@@ -245,15 +248,29 @@ export function toGeometryInput(
     width: stock.width.canonical,
     thickness: stock.thickness.canonical,
   }
-  const depths = throughDepths(operations, stockGeometry, port)
+  // DF1285: where tabs hold, before anything reads their centres
+  const held = withTabHolds(operations, stockGeometry, port, { partOf: partIndexOf })
+  for (const [i, op] of part.operations.entries()) {
+    // a chamfer round a profile's bottom edge lifts over its tabs: again, where these moved
+    if (op.kind !== 'chamfer') continue
+    const e = operations.findIndex((o) => o.id === op.edgeOf)
+    if (e < 0 || held[e] === operations[e]) continue
+    const g = operationGeometry(op, i, table, part.shapes, port, part.operations, {
+      ...ctx,
+      built: held.slice(0, i),
+    })
+    if (g.isErr()) return Err(g.unwrapErr())
+    held[i] = withRecess(g.unwrap(), op, part.operations, held.slice(0, i), stock, port)
+  }
+  const depths = throughDepths(held, stockGeometry, port)
   return Ok({
     stock: stockGeometry,
     // through profiles over material an earlier setup cleared (DF50), in the default setup
     // order; their tabs (DF953, DF971) and a skin that stays, on the bottom every setup leaves
     operations: withThroughDepths(
-      operations,
+      held,
       depths,
-      tabLifts(operations, stockGeometry, port, depths, defaultBeforeStaying),
+      tabLifts(held, stockGeometry, port, depths, defaultBeforeStaying),
     ),
     references,
     ...(Object.keys(dependants.unwrap()).length === 0 ? {} : { dependants: dependants.unwrap() }),

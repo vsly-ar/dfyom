@@ -9,9 +9,10 @@ import { collect, None, Ok, Some } from '../../shared/result'
 import { expectOk } from '../../shared/testing/result'
 import type { AppError } from '../../shared/errors/app-error'
 import { uiSource } from '../commands/testing'
+import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
 import type { DfmWarning } from '../geometry/model'
 import { PointArg, Src } from './commands'
-import { designSetup, type DesignSetup } from './design.fixture'
+import { designSetup, testStock, type DesignSetup } from './design.fixture'
 import type { FeatureBase } from './feature'
 import { featureKindCommands, type FeatureCommandSpec } from './feature-commands'
 import type { FeatureDTO } from './feature.dto'
@@ -339,6 +340,59 @@ describe('bottom chamfers (E4b)', () => {
     })
     expect(warnings(s).map((w) => w.code)).not.toContain('dfm.chamferTabs')
     expect(s.op('chamfer1').on).toBe('stock.bottom')
+  })
+
+  it('lifts over the tabs where they are when only the scrap beyond the slot holds them (DF1285)', async () => {
+    const s = await designSetup({
+      stock: { ...testStock(), length: '200', width: '40', thickness: '10' },
+      services: { region2d: nodeRegion2d() },
+    })
+    // an L whose slot runs off the front and the back of the bar
+    const at = [
+      [80, 1],
+      [90, 1],
+      [90, 39],
+      [30, 39],
+      [30, 29],
+      [80, 29],
+    ]
+    await s.run('design.shape.add', {
+      partId: s.partId,
+      items: [
+        {
+          kind: 'path',
+          start: at[0]!.map(String),
+          segments: at.slice(1).map((p) => ({ kind: 'line', to: p.map(String) })),
+          closed: true,
+        },
+      ],
+    })
+    const tabs = async (t: object) =>
+      s.run('design.profile.update', { partId: s.partId, operationId: 'profile1', tabs: t })
+    await s.run('design.profile.add', {
+      partId: s.partId,
+      shape: { kind: 'named', shapeId: 'shape1', center: ['60', '20'] },
+      side: 'outside',
+      slotWidth: '3.5',
+      tabs: { width: '5', positions: ['25', '143'] },
+    })
+    await chamfer(s, { edgeOf: 'profile1', on: 'stock.bottom', width: '0.5' })
+    const found = (code: string) => warnings(s).find((w) => w.code === code)
+    // 25 lies on the right side, 143 inside the leg
+    expect(found('dfm.tabsNoHold')).toBeUndefined()
+    // over the back: no stock beyond the slot
+    await tabs({ positions: ['25', '70'] })
+    expect(found('dfm.tabsNoHold')!.params).toMatchObject({ held: 1, count: 2, indices: [1] })
+    // counted: the fifth (147) stays inside the leg, at v = 40 − 29 seen from below
+    await tabs({ positions: null, count: '6' })
+    expect(found('dfm.tabsNoHold')).toBeUndefined()
+    const moved = found('dfm.tabsRelocated')!.params
+    expect(moved).toMatchObject({ moved: 2, count: 6 })
+    expect((moved['positions'] as number[])[4]).toBeCloseTo(147, 1)
+    const points = found('dfm.chamferTabs')!.params['points'] as number[]
+    expect(points).toHaveLength(12)
+    expect(points[8]).toBeCloseTo(59, 1)
+    expect(points[9]).toBeCloseTo(11, 6)
   })
 
   it('refused for a blind profile, a pocket, a drilling or a side face (chamferOn)', async () => {

@@ -276,7 +276,13 @@ describe('sweep: every gap is cut to full depth or there is a finding (DF811)', 
             const width = n % 2 === 0 ? 4 : 3
             // "all tabs must fit on the perimeter" refuses these (every shape has at least 2.9 d)
             if (n * width >= 2.9 * d) continue
-            await change({ tabs: { count: String(n), width: String(width) } })
+            // the L's hollow is all slot: counted tabs move out of it (DF1285), entered ones stay
+            const where = name.startsWith('named L')
+              ? {
+                  positions: Array.from({ length: n }, (_, i) => String(((i + 0.5) * 4 * d) / n)),
+                }
+              : { count: String(n) }
+            await change({ tabs: { ...where, width: String(width) } })
             const t = truth(s, planId)
             const found = planTabs(s, planId)
             const at = JSON.stringify({ d, n, t, found })

@@ -357,6 +357,12 @@ export interface ProfileTabs {
    * replaces `count`. Absent on v0.1/v0.2 inputs (byte-identical).
    */
   readonly positions?: readonly number[]
+  /**
+   * DF1285: where along the loop (`[from, to]`, mm, as `positions`; one over the start point ends
+   * past the length) the stock beyond the slot stays joined to a whole stock side, so a tab holds
+   * (`withTabHolds`). Absent: the stock rectangle's rule gives the same tabs.
+   */
+  readonly holds?: readonly (readonly [number, number])[]
 }
 
 /**

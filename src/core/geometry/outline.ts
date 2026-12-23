@@ -106,6 +106,9 @@ export function regionPocket(
 
 export type ProfileGeometry = Extract<OperationGeometry, { kind: 'profile' }>
 
+/** Rounding of a stretch's start at the join of two outlines (mm). */
+const HOLDS_SLACK = 1e-5
+
 const outlineViews = new WeakMap<ProfileGeometry, readonly ProfileGeometry[]>()
 
 /**
@@ -129,6 +132,11 @@ export function profileOutlines(op: ProfileGeometry): readonly ProfileGeometry[]
   const views = c.region.pieces.map((piece): ProfileGeometry => {
     const length = chainLength(piece.outer)
     const own = positions?.filter((d) => d >= start && d < start + length).map((d) => d - start)
+    // DF1285: each outline's own stretches
+    const from = start
+    const ownHolds = op.tabs.holds
+      ?.filter(([a]) => a >= from - HOLDS_SLACK && a < from + length - HOLDS_SLACK)
+      .map(([a, b]) => [a - from, b - from] as const)
     start += length
     const { relief: _, ...rest } = op
     const n = own?.length ?? tabCentres(length, op.tabs).length
@@ -138,12 +146,13 @@ export function profileOutlines(op: ProfileGeometry): readonly ProfileGeometry[]
       ...rest,
       shape: { center: op.shape.center, contour: { kind: 'region', region: { pieces: [piece] } } },
       tabs:
-        own === undefined && ownLifts === undefined
+        own === undefined && ownLifts === undefined && ownHolds === undefined
           ? op.tabs
           : {
               ...op.tabs,
               ...(own === undefined ? {} : { positions: own }),
               ...(ownLifts === undefined ? {} : { lifts: ownLifts }),
+              ...(ownHolds === undefined ? {} : { holds: ownHolds }),
             },
     }
   })

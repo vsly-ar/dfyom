@@ -17,6 +17,7 @@
 import { Err, fail, Ok, collect, type AppResult } from '../../shared/result'
 import { cutChangedUnits } from '../design/already-cut'
 import { enabledPart } from '../design/disabled'
+import { idNumber, PART_ID_STEP, partIndexOf } from '../design/merged-ids'
 import { baseOf, snapshotFromRecord } from '../design/frozen-memo'
 import { frameFromDTO, operationToDTO, partFromDTO, type PartFrame } from '../design/operation'
 import type { CutMarkDTO, OperationDTO, PartDTO, PartFrameDTO } from '../design/part.dto'
@@ -29,8 +30,7 @@ import type { ProjectDoc } from '../project/document'
 import type { PlanDTO, PlanOtherPartDTO, PlanPartDTO } from './plan.dto'
 import { sameValue } from './same-value'
 
-/** What part `i` adds to the number of each id it owns. */
-export const PART_ID_STEP = 10000
+export { PART_ID_STEP, partIndexOf }
 
 /** The parts a plan cuts, in its order: its `design.parts`, else its one part. */
 export function planPartIds(plan: Pick<PlanDTO, 'design'>): string[] {
@@ -40,21 +40,6 @@ export function planPartIds(plan: Pick<PlanDTO, 'design'>): string[] {
 /** Whether `plan` cuts part `partId`. */
 export const plansPart = (plan: Pick<PlanDTO, 'design'>, partId: string): boolean =>
   planPartIds(plan).includes(partId)
-
-/** The leading number of an id (`pocket10002_rough` → 10002); undefined for none. */
-function idNumber(id: string): number | undefined {
-  const m = /^[a-z][a-zA-Z]*([1-9]\d*)/.exec(id)
-  return m === null ? undefined : Number(m[1])
-}
-
-/**
- * The index (in `design.parts`) of the part a merged id belongs to: its leading number over
- * `PART_ID_STEP` (a plan's own derived ids, `<op>_rough`, `<op>_skin`, go with their operation).
- */
-export function partIndexOf(id: string): number {
-  const n = idNumber(id)
-  return n === undefined ? 0 : Math.floor(n / PART_ID_STEP)
-}
 
 /** The part (its id) of design operation `id` of `plan`'s part; the plan's part for one part. */
 export function partOfOperation(plan: Pick<PlanDTO, 'design'>, id: string): string {

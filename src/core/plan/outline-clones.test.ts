@@ -91,6 +91,24 @@ const tag = (center: [number, number]) => ({
   tabs: { count: '4', width: '5', thickness: String(TAB) },
 })
 
+/** `n` tabs entered where the count rule puts them before any moves (DF1285): these stay. */
+function evenly(
+  shape: {
+    kind: string
+    length?: string
+    width?: string
+    cornerRadius?: string
+    diameter?: string
+  },
+  n: number,
+): string[] {
+  const [l, w, c] = [shape.length, shape.width, shape.cornerRadius].map(Number)
+  const round = shape.kind === 'circle'
+  const length = round ? Math.PI * Number(shape.diameter) : 2 * (l! + w!) - (8 - 2 * Math.PI) * c!
+  const first = round ? 0 : (l! - 2 * c!) / 2
+  return Array.from({ length: n }, (_, i) => ((first + (i * length) / n) % length).toFixed(6))
+}
+
 /** The outlines of the plan's part as the oracle reads them (tabs resolved as the generators do). */
 function outlines(s: PlanSetup, planId: string): CutOutline[] {
   const plan = expectOk(loadPlan(s.d.doc, planId, 'test'))
@@ -181,9 +199,29 @@ describe('a shared slot (FR5)', () => {
     expect(gouged([tp], parts, D / 2)).toEqual([])
   }, 60_000)
 
-  it('a row that cuts tabs off or cuts into the neighbour stops the toolpath', async () => {
+  it('counted tabs keep off a neighbour’s slot (DF1285)', async () => {
     const { s, profile } = await sheet(200, 60)
     await profile(tag([25, 20]))
+    await s.run('design.clones.add', {
+      partId: s.partId,
+      source: { operationIds: ['profile1'] },
+      rows: [{ kind: 'offset', count: 1, du: '34', dv: '6' }],
+    })
+    await s.run('project.apply', {})
+    const planId = await s.create({ machineLibraryItemId: s.machineId })
+    expect(warnings(s, planId).filter((w) => w.code === 'plan.neighbourSlot')).toEqual([])
+    const tp = await toolpath(s, planId, opsOf(s.plan(planId))[0]!.id)
+    const parts = outlines(s, planId)
+    for (const f of cutFree([tp], parts, { thickness: T, tab: TAB, radius: D / 2 }))
+      expect(f.tabs, f.id).toBe(4)
+    expect(gouged([tp], parts, D / 2)).toEqual([])
+  }, 60_000)
+
+  it('a row that cuts tabs off or cuts into the neighbour stops the toolpath', async () => {
+    const { s, profile } = await sheet(200, 60)
+    const t = tag([25, 20])
+    // entered: counted tabs would move away
+    await profile({ ...t, tabs: { ...t.tabs, positions: evenly(t.shape, 4) } })
     await s.run('design.clones.add', {
       partId: s.partId,
       source: { operationIds: ['profile1'] },
@@ -277,8 +315,15 @@ describe('outlines side by side: nothing the toolpaths cut off is missed (FR5, s
       if (b0.shape.kind === 'circle')
         b.shape = { ...b0.shape, center: [String(50 + du), String(50 + dv)] }
       else b.shape = { ...b0.shape, center: [String(50 + du), String(50 + dv)] }
-      await profile({ shape: a.shape, slotWidth: slot(), tabs: tabs() })
-      await profile({ shape: b.shape, slotWidth: slot(), tabs: tabs() })
+      // entered positions: the same with the other profile switched off below
+      for (const { shape: own } of [a, b]) {
+        const [slotWidth, t] = [slot(), tabs()]
+        await profile({
+          shape: own,
+          slotWidth,
+          tabs: { ...t, positions: evenly(own, Number(t.count)) },
+        })
+      }
       await s.run('project.apply', {})
       const planId = await s.create({ machineLibraryItemId: s.machineId })
       const found = findingsOf(s, planId)

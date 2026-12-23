@@ -18,6 +18,7 @@ import {
   type OperationGeometry,
   type StockGeometry,
 } from '../geometry/model'
+import { withHoldsOf } from '../geometry/tab-scrap'
 import { withTabLift, type MaterialBand } from '../geometry/through-depth'
 import type { Tool } from '../library/tool'
 import { Rational } from '../quantity/rational'
@@ -281,7 +282,12 @@ function targetGeometry(
         ? cutGeometry(input, region2d, op.id)
         : Ok(undefined)
     if (cut.isErr()) return Err(cut.unwrapErr())
-    const nominal = cut.unwrap() ?? byId.get(op.id)
+    const design = byId.get(op.id)
+    const sized = cut.unwrap()
+    const nominal =
+      sized?.kind === 'profile' && design?.kind === 'profile'
+        ? withHoldsOf(sized, design)
+        : (sized ?? design)
     // FR2: a helical bore at its cut size (docs/modes/fits.md#bores-fr2); a drill decides its own
     const bore = nominal?.kind === 'drilling' ? boreDiameter(input, op) : Ok(undefined)
     if (bore.isErr()) return Err(bore.unwrapErr())
