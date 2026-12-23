@@ -55,7 +55,17 @@ export async function renderLaserApp(
         homed: true,
         envelope: { travel: [800, 600, 100], homingMask: 0, pullOff: 1, softLimits: true },
         mpos: [-100, -100, -50],
-        ...(laser === null ? {} : { laser: { name: 'IR 2 W', powerCheck: true } }),
+        ...(laser === null
+          ? {}
+          : {
+              laser: {
+                name: 'IR 2 W',
+                powerCheck: true,
+                ...('offset' in laser && laser.offset === undefined
+                  ? {}
+                  : { offset: [-45, 2] as const }),
+              },
+            }),
       }
     : closedStatus()
   const push = (patch: Partial<RunStatus>) => {

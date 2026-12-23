@@ -56,6 +56,29 @@ Switch the laser's supply on last and off first: what the board's output does wh
 
 **Output was on** means that the controller reported power while DFYOM fired nothing. DFYOM then stops and resets it. Look for a pendant or another program that sends to the machine.
 
+## Over the point
+
+The beam stands beside the spindle by the measured offset. In the **Laser** tab, **Beam** shows where it is in work coordinates, and **Over the point** says which one stands over the place you aim at.
+
+1. Put the laser's leg up.
+2. Jog the spindle over the spot, then click **Beam**. The machine goes up, then across, until the beam is where the spindle was. It stays up and the beam stays off.
+3. Jog down and look. A jog keeps the side.
+4. **Spindle** brings the spindle back.
+
+A second click on the same side moves nothing. A connect, homing, **Go to** and a run set the side to **Spindle**. **Stopped on the way** means that the move did not end: click either side, it still goes for the same point.
+
+## Zero at beam
+
+Use it for work that only the laser does. The beam's place becomes X0 Y0 and the marks land right, even when the stored offset is some millimetres wrong.
+
+1. Click **Beam** and jog until the beam is over the spot.
+2. **Not fired here** means that you have not tried this place. Fire a cross with **Test fire…** and jog until the burnt cross lies on the spot. The burnt mark counts, not the red pointer, which can stand some millimetres beside the beam.
+3. Press **Zero at beam**. Nothing moves, and Z stays: set Z with the leg, as before. **Undo zero change** brings the old zero back.
+
+**X/Y zero: At the beam** in the pre-flight is a warning for a job that also mills: each milled cut is off by the error of the stored offset. Measure the offset, or zero with the spindle.
+
+**Offset changed** means that the offset was edited after this zero. The marks have moved by the difference: set the zero at the beam again.
+
 ## Calibration
 
 **Calibrate…** in Run's Laser tab measures the laser and finds a power and speed. Do the three tests in this order. Each one starts with the tool tip on the test piece, touching it, with the spindle stopped, and asks for the **Laser safety** list.

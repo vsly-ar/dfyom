@@ -11,10 +11,10 @@ import { useId } from 'react'
 import type { ProjectDoc } from '../../../../core/project/document'
 import { runMessages, runTip } from '../../messages/run'
 import { useSettings } from '../../shell/ShellContext'
-import { Button, Icon, Info, StatusChip, Tooltip } from '../../ui'
+import { Button, Info, StatusChip } from '../../ui'
+import { UndoZeroButton } from './LaserAim'
 import {
   activeJob,
-  formatLength,
   hhmm,
   isConnected,
   runGates,
@@ -70,7 +70,6 @@ export function ProbingPanel({ doc }: { doc: ProjectDoc | undefined }): React.JS
   const a = store.getState()
   const status = useRun((s) => s.status)
   const pending = useRun((s) => s.pending)
-  const zeroUndo = useRun((s) => s.zeroUndo)
   const lastScratch = useRun((s) => s.lastScratch)
   const units = useRunUnits(doc)
   const plate = usePlateThickness(doc)
@@ -195,25 +194,7 @@ export function ProbingPanel({ doc }: { doc: ProjectDoc | undefined }): React.JS
             {runMessages.surface.button}
           </Button>
         ) : null}
-        {zeroUndo === undefined ? null : (
-          <Tooltip
-            content={runMessages.xyZero.undo}
-            line={runMessages.controlTips.undoZero(
-              formatLength(zeroUndo.before[0], units),
-              formatLength(zeroUndo.before[1], units),
-              runMessages.dro.units[units],
-            )}
-          >
-            <Button
-              variant="ghost"
-              icon={<Icon name="undo" />}
-              disabled={gates.workZero !== null}
-              onClick={() => void a.undoXyZero()}
-            >
-              {runMessages.xyZero.undo}
-            </Button>
-          </Tooltip>
-        )}
+        <UndoZeroButton doc={doc} disabled={gates.workZero !== null} />
       </div>
     </TabBody>
   )

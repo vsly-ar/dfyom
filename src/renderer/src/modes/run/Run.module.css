@@ -4302,6 +4302,14 @@ p.endNote {
   gap: var(--space-2) var(--space-4);
 }
 
+/* LS2: which head stands over the point, and its zero */
+.laserAim {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
 /* the Offset test's steps: the fire's fields and button, then the readings beside their buttons */
 .laserFire {
   display: grid;

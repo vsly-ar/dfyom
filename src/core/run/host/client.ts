@@ -1590,7 +1590,9 @@ export class MachineClient implements MachineService {
   /** The connected machine's laser (status field). */
   private laserHead(): Pick<RunStatus, 'laser'> {
     const l = this.laser
-    return l === undefined ? {} : { laser: { name: l.name, powerCheck: l.powerCheck } }
+    if (l === undefined) return {}
+    const { name, powerCheck, offset } = l
+    return { laser: { name, powerCheck, ...(offset === undefined ? {} : { offset }) } }
   }
 
   /** The open connection's machine, as the records name it. */
@@ -1859,6 +1861,8 @@ export class MachineClient implements MachineService {
         where: `${WHERE}.machine`,
         data: { jobId: this.reserved },
       })
+    // DF1230: the head is not known to be the spindle until its settings are back
+    if (action.kind === 'laserMove' && this.heads.pending !== undefined) return this.headPending()
     if (action.kind === 'workAreaCalibrate') return this.calibrate(action)
     if (action.kind === 'probeSetter') return this.probeSetter(action)
     if (action.kind === 'writeSettings') return this.writeSettings(action)
@@ -1943,13 +1947,7 @@ export class MachineClient implements MachineService {
       return fail('run.busy', `job ${this.job?.jobId ?? this.reserved} is running`, {
         where: `${WHERE}.startJob`,
       })
-    if (this.heads.pending !== undefined) {
-      const message = "the spindle's settings are not restored after the laser: restore them first"
-      return fail('run.state', message, {
-        where: `${WHERE}.startJob`,
-        issues: [{ path: [], rule: 'headRestorePending', message }],
-      })
-    }
+    if (this.heads.pending !== undefined) return this.headPending()
     const laser = this.laser
     let resolveEnd: (r: AppResult<RunSummary>) => void = () => {}
     const ended = new Promise<AppResult<RunSummary>>((resolve) => (resolveEnd = resolve))
@@ -2609,6 +2607,14 @@ export class MachineClient implements MachineService {
     }
     this.notify()
     return Err(e.withContext(`${WHERE}.connect`))
+  }
+
+  private headPending(): AppResult<never> {
+    const message = "the spindle's settings are not restored after the laser: restore them first"
+    return fail('run.state', message, {
+      where: WHERE,
+      issues: [{ path: [], rule: 'headRestorePending', message }],
+    })
   }
 
   private notConnected(): AppResult<never> {

@@ -72,6 +72,8 @@ export const RUN_ARTICLES = {
   cutMarks: { article: 'resume-from-line', anchor: 'cut-marks' },
   quickCuts: { article: 'quick-cuts' },
   laserTest: { article: 'laser-head', anchor: 'calibration' },
+  laserAim: { article: 'laser-head', anchor: 'over-the-point' },
+  laserZero: { article: 'laser-head', anchor: 'zero-at-beam' },
   calibration: { article: 'run-calibration' },
   checkAlignment: { article: 'run-calibration', anchor: 'check-alignment' },
   traceOutline: { article: 'run-calibration', anchor: 'trace-job-outline' },
@@ -1900,6 +1902,8 @@ export const runMessages = {
       laserWatch: 'Output was on',
       laserRange: 'Power out of range',
       laserSafety: 'Laser safety list',
+      positionChanged: 'Machine moved',
+      backingOff: 'Backing off a switch',
     } as Readonly<Record<string, string>>,
     refused: {
       spindleNotIdle: 'Stop the jog first: the spindle turns on only while the machine is idle.',
@@ -1915,6 +1919,8 @@ export const runMessages = {
         'The controller reported its output on while DFYOM fired nothing, so it was stopped. Something else turned it on: a pendant or another program. Find it before you use the laser.',
       laserRange: 'The laser cannot do this power: see its range in the Library.',
       laserSafety: 'Tick the laser safety list first.',
+      positionChanged: 'The machine moved in the meantime, so nothing was sent. Try again.',
+      backingOff: 'The machine backs off a limit switch. Try again in a moment.',
     } as Readonly<Record<string, string>>,
   },
 
@@ -3420,6 +3426,35 @@ export const runMessages = {
     laserMode: 'Laser mode',
     restorePending: 'Restore pending',
     noLaser: 'No laser head',
+    /** LS2 (docs/modes/run-laser.md#over-the-point, #zero-at-beam). */
+    beam: 'Beam',
+    over: 'Over the point',
+    sides: { spindle: 'Spindle', beam: 'Beam' },
+    overHint:
+      'Which one stands over the point you aim at. Beam brings the beam to where the spindle was, Spindle brings the spindle back. The machine goes up, then across, and stays up: put the laser’s leg up first, then jog down and look. A jog keeps the side; a connect, homing or Go to sets it to Spindle. The beam stays off.',
+    between: 'Stopped on the way',
+    betweenHint:
+      'The move did not end, so neither side is over the point. Click either one: it still goes for the same point.',
+    notFiredHint:
+      'No test fire was made at this place. The burnt mark counts, not the red pointer, which can stand some millimetres beside the beam. Fire the cross, jog until it lies on the spot, then zero.',
+    zero: 'Zero at beam',
+    zeroHint:
+      'The beam’s place becomes X0 Y0; Z stays, and nothing moves. The marks then land right even with a rough offset. Milled cuts are off by the offset’s error: zero with the spindle for those. It does not measure the offset.',
+    zeroed: 'Zeroed at beam',
+    zeroRow: 'X/Y zero',
+    zeroAtBeam: 'At the beam',
+    zeroMillsHint:
+      'X0 Y0 was set with the laser’s beam. The marks land right, but every milled cut is off by the error of the stored offset. Measure the offset, or zero with the spindle.',
+    offsetChanged: 'Offset changed',
+    offsetChangedHint:
+      'The laser’s offset was edited after X0 Y0 was set at the beam, so the marks move by the difference. Set the zero at the beam again.',
+    why: {
+      notMeasuredHint: 'Measure the laser’s offset first (Calibrate…).',
+      beamFirstHint: 'Choose Beam first.',
+    },
+    guardTitle: { spindle: 'Spindle over the point?', beam: 'Beam over the point?' },
+    guardDescription: 'Up first, then across.',
+    guardConfirm: 'Move',
     hint: 'The laser beside the spindle, as the Library’s machine has it. Offset: from the spindle’s axis to the beam. Focus: how far the sharpest spot lies below the spindle nose. Switch the laser’s supply on last and off first. In laser mode the way back is under Connection.',
     button: 'Test fire…',
     title: 'Test fire',

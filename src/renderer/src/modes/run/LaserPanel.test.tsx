@@ -3,11 +3,12 @@
 // tab is there, its values and why its buttons wait, the first dialog's ticks, the switch sent once
 // with that tick, the shot's power and speed, leaving while it fires, the end; axe in every state.
 // The machine's side: src/core/run/host/laser-session.test.ts. Doc: docs/modes/run-laser.md#testing
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { AppError } from '../../../../shared/errors/app-error'
 import { expectNoAxeViolations } from '../../test/render'
 import { PRIMARY_KEY_ARM_MS } from '../../ui/Dialog/primary-key'
+import { runStoreOf } from './run-store'
 import { ok, renderLaserApp, type LaserApp } from './laser-app.fixture'
 
 const button = (box: HTMLElement, name: string) => within(box).getByRole('button', { name })
@@ -278,5 +279,298 @@ describe('Test fire', () => {
     expect(within(dialog).getByText('Tool at Z0')).toBeVisible()
     t.push({ wpos: [0, 0, 5] })
     expect(within(dialog).queryByText('Tool at Z0')).toBeNull()
+  })
+})
+
+describe('Over the point and Zero at beam (LS2)', () => {
+  const side = (p: HTMLElement, name: string) => within(p).getByRole('radio', { name })
+  const FROM = [-100, -100, -50]
+  /** Up to the setup’s 10 mm over the stock top (work Z0 at −50), then the spindle by minus the offset. */
+  const BEAM_AT = [-55, -102, -40]
+  async function aiming(over: Parameters<typeof renderLaserApp>[0] = {}) {
+    const t = await renderLaserApp(over)
+    const p = await panelOf(t)
+    await waitFor(() => expect(p).toHaveTextContent('X −45 Y 2 mm'))
+    let at: readonly number[] | undefined = BEAM_AT
+    t.bridge.handle('run.laser.move', () => {
+      if (at !== undefined)
+        t.push({ mpos: at as never, wpos: at.map((v, i) => v - FROM[i]!) as never })
+      return ok(at === undefined ? {} : { at })
+    })
+    return { t, p, stopAt: (v: readonly number[] | undefined) => (at = v) }
+  }
+  const zeroed = (g54: readonly number[]) => ok({ workZero: g54 })
+
+  it('Beam: up, then across by minus the offset; again: nothing; Spindle: back', async () => {
+    const { t, p, stopAt } = await aiming()
+    expect(side(p, 'Spindle')).toBeChecked()
+    // work 0, 0 plus the offset
+    expect(p.querySelector('[data-laser-beam]')).toHaveTextContent('X −45.000 Y 2.000 mm')
+    expect(button(p, 'Zero at beam')).toBeDisabled()
+    expect(button(p, 'Zero at beam')).toHaveAccessibleDescription('Choose Beam first.')
+    await t.user.click(side(p, 'Beam'))
+    expect(t.callsOf('run.laser.move')).toMatchObject([
+      { from: FROM, steps: [{ to: [-100, -100, -40] }, { to: BEAM_AT }] },
+    ])
+    await waitFor(() => expect(side(p, 'Beam')).toBeChecked())
+    expect(p.querySelector('[data-laser-beam]')).toHaveTextContent('X 0.000 Y 0.000 mm')
+    expect(p).toHaveTextContent('Not fired here')
+    await expectNoAxeViolations(p)
+    await t.user.click(side(p, 'Beam'))
+    expect(t.callsOf('run.laser.move')).toHaveLength(1)
+    // a jog keeps the side; the way back is from where it stands now
+    t.push({ mpos: [-50, -102, -40], wpos: [50, -2, 10] })
+    expect(side(p, 'Beam')).toBeChecked()
+    stopAt([-95, -100, -40])
+    await t.user.click(side(p, 'Spindle'))
+    expect(t.callsOf('run.laser.move').at(-1)).toMatchObject({ steps: [{ to: [-95, -100, -40] }] })
+    await waitFor(() => expect(side(p, 'Spindle')).toBeChecked())
+    expect(p).not.toHaveTextContent('Not fired here')
+    expect(t.callsOf('run.settings.write')).toEqual([])
+  })
+
+  it('a refusal keeps the side; a stop on the way claims none, and either side finishes it', async () => {
+    const { t, p, stopAt } = await aiming()
+    t.bridge.handle('run.laser.move', () => refusal('spindleOn'))
+    await t.user.click(side(p, 'Beam'))
+    await waitFor(() => expect(t.callsOf('run.laser.move')).toHaveLength(1))
+    expect(side(p, 'Spindle')).toBeChecked()
+    // stopped while it went up
+    t.bridge.handle('run.laser.move', () => ok({ at: [-100, -100, -45] }))
+    await t.user.click(side(p, 'Beam'))
+    await waitFor(() => expect(side(p, 'Spindle')).toBeChecked())
+    // stopped on the way; a failure after the first jog and an unknown place are the same
+    const failed = new AppError('machine.error', 'x', { data: { moved: true }, where: 'x' })
+    for (const reply of [
+      ok({ at: [-80, -101, -40] }),
+      ok({}),
+      { ok: false as const, error: failed.toJSON(), retryable: true },
+    ]) {
+      t.bridge.handle('run.laser.move', () => reply)
+      await t.user.click(side(p, 'Beam'))
+      await waitFor(() => expect(p).toHaveTextContent('Stopped on the way'))
+      expect(side(p, 'Beam')).not.toBeChecked()
+      expect(side(p, 'Spindle')).not.toBeChecked()
+      expect(button(p, 'Zero at beam')).toBeDisabled()
+    }
+    await expectNoAxeViolations(p)
+    t.push({ mpos: [-80, -101, -40], wpos: [20, -1, 10] })
+    t.bridge.handle('run.laser.move', () => ok({ at: BEAM_AT }))
+    await t.user.click(side(p, 'Beam'))
+    expect(t.callsOf('run.laser.move').at(-1)).toMatchObject({ steps: [{ to: BEAM_AT }] })
+    await waitFor(() => expect(side(p, 'Beam')).toBeChecked())
+    stopAt(undefined)
+  })
+
+  it('while it moves neither side is claimed and nothing else can be clicked', async () => {
+    const { t, p } = await aiming()
+    let done: (r: ReturnType<typeof ok>) => void = () => {}
+    t.bridge.handle('run.laser.move', () => new Promise((r) => (done = r)) as never)
+    await t.user.click(side(p, 'Beam'))
+    expect(side(p, 'Beam')).not.toBeChecked()
+    expect(side(p, 'Spindle')).not.toBeChecked()
+    for (const name of ['Beam', 'Spindle']) expect(side(p, name)).toBeDisabled()
+    expect(button(p, 'Zero at beam')).toBeDisabled()
+    // a disconnect meanwhile decides; the late answer does not
+    t.push({ homed: false })
+    done(ok({ at: BEAM_AT }))
+    t.push({ homed: true })
+    await waitFor(() => expect(side(p, 'Spindle')).toBeEnabled())
+    expect(side(p, 'Spindle')).toBeChecked()
+  })
+
+  it('a step outside the travel is refused before anything is sent', async () => {
+    const { t, p } = await aiming()
+    t.push({ mpos: [-20, -100, -50] })
+    await t.user.click(side(p, 'Beam'))
+    expect(t.callsOf('run.laser.move')).toEqual([])
+    expect(side(p, 'Spindle')).toBeChecked()
+    expect(runStoreOf(t.bridge).getState().actionError?.code).toBe('run.travel')
+  })
+
+  it('a clamp in the way: asked first, with Go anyway; Cancel leaves everything', async () => {
+    const { t, p } = await aiming()
+    const run = runStoreOf(t.bridge)
+    t.push({ workZero: [-100, -100, -50] })
+    act(() =>
+      run.getState().setGuardSetup({
+        key: 'p:s',
+        zero: [0, 0],
+        names: { c1: 'Toe clamp 1' },
+        setup: {
+          margin: 2,
+          envelope: [{ part: 'tool', radius: 3, bottom: 0, top: 40 }],
+          prisms: [
+            {
+              itemId: 'c1',
+              footprint: {
+                kind: 'polygon',
+                points: [
+                  [20, -20],
+                  [40, -20],
+                  [40, 20],
+                  [20, 20],
+                ],
+              },
+              zMin: 0,
+              zMax: 60,
+            },
+          ],
+        },
+      } as never),
+    )
+    await t.user.click(side(p, 'Beam'))
+    const dialog = await screen.findByRole('alertdialog', { name: 'Beam over the point?' })
+    expect(dialog).toHaveTextContent('Toe clamp 1')
+    expect(button(dialog, 'Move')).toBeDisabled()
+    await expectNoAxeViolations(dialog)
+    await t.user.click(button(dialog, 'Cancel'))
+    expect(t.callsOf('run.laser.move')).toEqual([])
+    expect(side(p, 'Spindle')).toBeChecked()
+    await t.user.click(side(p, 'Beam'))
+    const again = await screen.findByRole('alertdialog')
+    await t.user.click(within(again).getByRole('checkbox', { name: /Go anyway/ }))
+    await t.user.click(button(again, 'Move'))
+    await waitFor(() => expect(t.callsOf('run.laser.move')).toHaveLength(1))
+    await waitFor(() => expect(side(p, 'Beam')).toBeChecked())
+    // the store asks the guard itself too
+    await act(() =>
+      run
+        .getState()
+        .moveLaser('spindle', { offset: [-45, 2], clearance: 10, feed: { xy: 1, z: 1 } }),
+    )
+    expect(t.callsOf('run.laser.move')).toHaveLength(1)
+    expect(run.getState().guardNotice?.kind).toBe('blocked')
+  })
+
+  it.each([
+    ['homing', (t: LaserApp) => (t.push({ state: 'Home' }), t.push({ state: 'Idle' }))],
+    ['a lost position', (t: LaserApp) => (t.push({ homed: false }), t.push({ homed: true }))],
+    [
+      'an unverified position',
+      (t: LaserApp) => (
+        t.push({ positionUnverified: true }),
+        t.push({ positionUnverified: undefined as never })
+      ),
+    ],
+    [
+      'a run',
+      (t: LaserApp) => (t.stage({}, SPINDLE), t.push({ job: undefined as never, ...SPINDLE })),
+    ],
+    [
+      'a console line that moves',
+      (t: LaserApp) => (t.push({ console: true }), t.push({ console: undefined as never })),
+    ],
+  ])('%s sets the side to Spindle', async (_name, happen) => {
+    const { t, p } = await aiming()
+    await t.user.click(side(p, 'Beam'))
+    await waitFor(() => expect(side(p, 'Beam')).toBeChecked())
+    happen(t)
+    await waitFor(() =>
+      expect(within(p).getByRole('radio', { name: 'Spindle', hidden: true })).toBeChecked(),
+    )
+  })
+
+  it('Go to sets the side to Spindle', async () => {
+    const { t, p } = await aiming()
+    await t.user.click(side(p, 'Beam'))
+    await waitFor(() => expect(side(p, 'Beam')).toBeChecked())
+    t.bridge.handle('run.machine.jog', () => ok({}))
+    await act(() =>
+      runStoreOf(t.bridge)
+        .getState()
+        .moveTo([{ to: [-60, -60, -40], feed: 500 }]),
+    )
+    expect(side(p, 'Spindle')).toBeChecked()
+  })
+
+  it('Zero at beam: X and Y by minus the offset, Z alone; the chips; Undo', async () => {
+    const { t, p } = await aiming()
+    await t.user.click(side(p, 'Beam'))
+    await waitFor(() => expect(button(p, 'Zero at beam')).toBeEnabled())
+    t.bridge.handle('run.workZero.set', () => {
+      t.push({ workZero: [-100, -100, -50], wpos: [45, -2, 10] })
+      return zeroed([-100, -100, -50])
+    })
+    await t.user.click(button(p, 'Zero at beam'))
+    expect(t.callsOf('run.workZero.set')).toEqual([{ axes: ['x', 'y'], values: [45, -2, 0] }])
+    expect(await within(p).findByText('Zeroed at beam')).toBeVisible()
+    expect(p.querySelector('[data-laser-beam]')).toHaveTextContent('X 0.000 Y 0.000 mm')
+    await expectNoAxeViolations(p)
+    // the library's offset edited while connected
+    t.push({ laser: { name: 'IR 2 W', powerCheck: true, offset: [-44, 2] } })
+    expect(within(p).getByText('Offset changed')).toBeVisible()
+    expect(within(p).queryByText('Zeroed at beam')).toBeNull()
+    t.push({ laser: { name: 'IR 2 W', powerCheck: true, offset: [-45, 2] } })
+    expect(within(p).getByText('Zeroed at beam')).toBeVisible()
+    // zeroed by somebody else, and back
+    t.push({ workZero: [-90, -100, -50] })
+    expect(within(p).queryByText('Zeroed at beam')).toBeNull()
+    t.push({ workZero: [-100, -100, -50] })
+    t.bridge.handle('run.workZero.set', () => {
+      t.push({ workZero: [0, 0, -50] })
+      return zeroed([0, 0, -50])
+    })
+    await t.user.click(button(p, 'Undo zero change'))
+    await waitFor(() => expect(within(p).queryByText('Zeroed at beam')).toBeNull())
+    expect(within(p).queryByRole('button', { name: 'Undo zero change' })).toBeNull()
+  })
+
+  it('zeroed again at the same place with the spindle: no longer the beam’s', async () => {
+    const { t, p } = await aiming()
+    await t.user.click(side(p, 'Beam'))
+    await waitFor(() => expect(button(p, 'Zero at beam')).toBeEnabled())
+    t.push({ workZero: [-100, -100, -50] })
+    t.bridge.handle('run.workZero.set', () => zeroed([-100, -100, -50]))
+    await t.user.click(button(p, 'Zero at beam'))
+    expect(await within(p).findByText('Zeroed at beam')).toBeVisible()
+    const s = runStoreOf(t.bridge).getState()
+    await act(() => s.setWorkZero(['z']))
+    expect(within(p).getByText('Zeroed at beam')).toBeVisible()
+    await act(() => s.setWorkZero(['x']))
+    expect(within(p).queryByText('Zeroed at beam')).toBeNull()
+  })
+
+  it('not fired here until the session’s cross burns at this place; the session keeps the side', async () => {
+    const { t, p } = await aiming()
+    await t.user.click(side(p, 'Beam'))
+    await waitFor(() => expect(side(p, 'Beam')).toBeChecked())
+    t.bridge.handle('run.job.headChange', () => ok({}))
+    const s = runStoreOf(t.bridge)
+    act(() => s.getState().setLaserSafety(true))
+    let started: Promise<void> | undefined
+    act(() => void (started = s.getState().startLaserSession(true)))
+    t.headChange(HEAD, { ...SPINDLE })
+    t.stage(FIRE)
+    await act(() => started!)
+    await act(() => s.getState().laserStep('testFire', { power: 0.4, feed: 300 }))
+    t.end()
+    await waitFor(() => expect(button(p, 'Zero at beam')).toBeEnabled())
+    expect(side(p, 'Beam')).toBeChecked()
+    expect(p).not.toHaveTextContent('Not fired here')
+    t.push({ mpos: [-55.1, -102, -40] })
+    expect(p).toHaveTextContent('Not fired here')
+    t.push({ mpos: BEAM_AT as never })
+    expect(p).not.toHaveTextContent('Not fired here')
+  })
+
+  it('not measured, laser mode, the spindle on, a run: nothing moves and nothing is zeroed', async () => {
+    const t = await renderLaserApp({ offset: undefined } as never)
+    const p = await panelOf(t)
+    const waits = (why: RegExp) => {
+      for (const c of [side(p, 'Beam'), button(p, 'Zero at beam')]) expect(c).toBeDisabled()
+      expect(button(p, 'Zero at beam')).toHaveAccessibleDescription(why)
+    }
+    waits(/Measure the laser/)
+    expect(p.querySelector('[data-laser-beam]')).toBeNull()
+    await expectNoAxeViolations(p)
+    t.push({ laser: { name: 'IR 2 W', powerCheck: true, offset: [-45, 2] } })
+    expect(side(p, 'Beam')).toBeEnabled()
+    t.push({ laserMode: true })
+    waits(/laser mode/i)
+    t.push({ ...SPINDLE, spindle: 8000 })
+    waits(/spindle/i)
+    t.push({ spindle: 0, homed: false })
+    waits(/home/i)
   })
 })

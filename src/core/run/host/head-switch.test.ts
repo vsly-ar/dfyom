@@ -623,6 +623,12 @@ describe('the restore', () => {
     expect(switches(c)).toEqual([])
     expect(c.client.status().pendingHeadRestore?.lines).toEqual(['$32=0', '$30=24000', '$31=2400'])
     expect(ruleOf(await start(c, MILL))).toBe('headRestorePending')
+    // DF1230: nor the beam over the point
+    const { mpos } = c.client.status()
+    const steps = [{ to: mpos, feed: 600 }]
+    expect(ruleOf(await c.client.machine({ kind: 'laserMove', from: mpos, steps }))).toBe(
+      'headRestorePending',
+    )
     expectOk(await c.client.headRestore(false))
     expect(await waitFor(() => store.records().length === 0)).toBe(true)
     expect(switches(c)).toEqual([])

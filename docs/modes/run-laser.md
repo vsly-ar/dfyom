@@ -1,6 +1,6 @@
 # Run: the laser head
 
-Status: implemented (hardening [DF234](../plans/hardening.md#intake-user-feedback-goes-here), slices LZ3 and LZ4 of [proposal-laser.md](../plans/proposal-laser.md#7-slices); the [Laser tab](#the-laser-tab): DF1230, slice LS1 of [proposal-laser-section.md](../plans/proposal-laser-section.md#5-slices); the program's laser part: [grbl.md § Laser marks](../architecture/grbl.md#laser-marks)) · Facts: [proposal-laser.md § 1](../plans/proposal-laser.md#1-grbl-11-laser-facts) · The machine's laser: [library.md § Laser head](../architecture/library.md#laser-head) · Rules: [run.md § 7](run.md#7-what-dfyom-never-does-on-a-real-machine) · Code: `src/core/post/grbl/head-change.ts`, `src/core/run/laser-switch.ts`, `src/core/run/laser-stretch.ts`, `src/core/run/host/head-keeper.ts`, `src/core/run/host/host.ts`
+Status: implemented (hardening [DF234](../plans/hardening.md#intake-user-feedback-goes-here), slices LZ3 and LZ4 of [proposal-laser.md](../plans/proposal-laser.md#7-slices); the [Laser tab](#the-laser-tab): DF1230, slices LS1 and LS2 of [proposal-laser-section.md](../plans/proposal-laser-section.md#5-slices); the program's laser part: [grbl.md § Laser marks](../architecture/grbl.md#laser-marks)) · Facts: [proposal-laser.md § 1](../plans/proposal-laser.md#1-grbl-11-laser-facts) · The machine's laser: [library.md § Laser head](../architecture/library.md#laser-head) · Rules: [run.md § 7](run.md#7-what-dfyom-never-does-on-a-real-machine) · Code: `src/core/post/grbl/head-change.ts`, `src/core/run/laser-switch.ts`, `src/core/run/laser-stretch.ts`, `src/core/run/host/head-keeper.ts`, `src/core/run/host/host.ts`
 
 A laser on GRBL 1.1 uses the spindle's output: `$32=1` turns laser mode on and `$30`/`$31` become its `S` range. A run that uses both heads switches these three settings at each **head change** and leaves the controller as it was. Assumed: standard GRBL 1.1 with one PWM output. No second output and no other command is used, whatever `wiring` says ([§ 2.1](../plans/proposal-laser.md#21-wiring-a-separate-signal-not-a-separate-connector)).
 
@@ -101,14 +101,16 @@ The first Spindle row of the DRO says **Laser** with its `S` while laser mode is
 
 A tab of Run's [dock](run-layout.md#32-what-goes-into-the-dock) after Spindle, there as soon as the chosen library machine or the connection's machine has a laser, connected or not (DF1230). It is never selected by itself. Code: `LaserPanel.tsx`, `LaserFire.tsx`.
 
-| Row              | Shows                                                                                                                                                                                                     |
-| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Reason chip      | Why the buttons wait. During a run the values stay and every button waits                                                                                                                                 |
-| Name, wavelength | And, while connected, the mode: **Spindle mode**, **Laser mode** or **Restore pending**. The ways out are under [Connection](#laser-mode-at-connect). In laser mode the tab has a dot                     |
-| Offset, Focus    | The library machine's values, or **Not measured**, never 0. A value typed in the Library looks the same as a measured one                                                                                 |
-| **Calibrate…**   | The [calibration tests](run-laser-calibration.md)                                                                                                                                                         |
-| Power, Speed     | For the test fire. Empty, or from a **Preset** the user picks; DFYOM suggests none. Kept until the app closes. Beside them how long the cross burns at the present feed override, as a warning above 10 s |
-| **Test fire…**   | A **session**, below. Waits while not connected, not homed or not Idle, in laser mode, with a restore pending, during a job and while the spindle turns. It needs no plan, no work zero and no offset     |
+| Row                                  | Shows                                                                                                                                                                                                             |
+| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Reason chip                          | Why the buttons wait. During a run the values stay and every button waits                                                                                                                                         |
+| Name, wavelength                     | And, while connected, the mode: **Spindle mode**, **Laser mode** or **Restore pending**. The ways out are under [Connection](#laser-mode-at-connect). In laser mode the tab has a dot                             |
+| Offset, Focus                        | The library machine's values, or **Not measured**, never 0. While connected the offset is the connection's, which the moves and the zero below use. A value typed in the Library looks the same as a measured one |
+| **Calibrate…**                       | The [calibration tests](run-laser-calibration.md)                                                                                                                                                                 |
+| Beam                                 | Where the beam is in work coordinates: the DRO's X and Y plus the offset. Only while homed and with an offset                                                                                                     |
+| **Over the point**, **Zero at beam** | [Below](#over-the-point)                                                                                                                                                                                          |
+| Power, Speed                         | For the test fire. Empty, or from a **Preset** the user picks; DFYOM suggests none. Kept until the app closes. Beside them how long the cross burns at the present feed override, as a warning above 10 s         |
+| **Test fire…**                       | A **session**, below. Waits while not connected, not homed or not Idle, in laser mode, with a restore pending, during a job and while the spindle turns. It needs no plan, no work zero and no offset             |
 
 **A session** is `run.laserTest.start` with the spec `{ test: 'fire' }`: a program without a move that goes to the laser and ends there. The switch, the record, the restore and the Stop are those of a run, and it leaves [no trace](run-laser-calibration.md#no-trace) in the last cut's records.
 
@@ -117,6 +119,37 @@ A tab of Run's [dock](run-layout.md#32-what-goes-into-the-dock) after Spindle, t
 3. **Finish** switches back and asks **Laser power off**. Nothing streams and nothing moves.
 
 A session that ends or is stopped says nothing more; one that fails opens the failure dialog.
+
+### Over the point
+
+**Over the point: Spindle | Beam** says which of the two stands over the place the user aims at (`beam = spindle axis + offset`, [signs](run-laser-calibration.md#the-reference)). **Beam** moves the spindle axis by `−offset`, **Spindle** back by `+offset`. The beam stays off: the moves are jogs in spindle mode, no setting is written. Code: `laser-aim.ts` (the steps and the side), `LaserAim.tsx`, `laserMove` in `host.ts`.
+
+- **The way:** up to the setup's clearance over the stock, or to the machine top while the work Z is not known, as [Go to](run-goto.md); then X and Y; and it **stays up**. The user puts the leg up before, jogs down after and looks.
+- **One command**, `run.laser.move` (from the window; not an agent tool). The host takes a fresh report and refuses unless the machine is homed, Idle, in spindle mode, with the spindle off, no job, no restore pending, and stands where the window planned from (rule `positionChanged`). Every step is checked against the travel, whether or not GRBL's soft limits are on, against the work area and the pressed switches; none may go down. Then `M5 S0` and `$G` must say that the output is off, because on a shared signal an old `M3 S` lights a powered laser in spindle mode too. Only then the first jog is sent. A refusal has moved nothing.
+- **The [jog guard](run-workholding.md)** asks before the first move, with its finding and **Go anyway**. It knows the tool, not the laser module.
+- **The side is what has happened, not what was clicked.** The host answers when the machine stands, with the place. At the target the side changes. Stopped while it only went up, or refused: the old side stays. Stopped on the way, or its place is not known: **Stopped on the way**, neither side is selected and Zero at beam waits; either side still goes for the same point.
+- **A second click on the same side does nothing.** Jogging and a test fire session keep the side. A connect, homing, a lost or unverified position, Go to, probing, the console and any run set it to Spindle.
+- The way back uses the offset it went with, also when the offset was edited in between.
+- **Limit:** a user who has jogged the beam onto a spot by hand cannot say so without a click on **Beam**, which moves by the offset. Jog on from there.
+
+**Not fired here** stands beside the switch on the side Beam until a test fire was made within 0.05 mm of this place, since the last homing or connect. The burnt mark counts: a red pointer can stand some millimetres beside the beam. It is a warning, not a refusal.
+
+### Zero at beam
+
+With the side Beam, the beam's place becomes X0 Y0: `run.workZero.set` with X = `−offset.x`, Y = `−offset.y`. Z is not touched and nothing moves. **Undo zero change** beside it (and in the Probing tab) puts the old X and Y back. During a run, also at a head change, nobody sets a zero (DF1226).
+
+What an error `e` = stored offset − true offset does:
+
+| Zero set with | Laser marks land           | Milled cuts land |
+| ------------- | -------------------------- | ---------------- |
+| Spindle       | off by `−e`                | right            |
+| Beam          | **right, whatever `e` is** | off by `+e`      |
+
+The program puts the spindle at `mark − offset`, and the zero was set with the same offset, so the error cancels. It does not measure the offset.
+
+- **Zeroed at beam** shows in the tab while the controller still has that X and Y. The pre-flight and the setup change show **X/Y zero: At the beam** as a warning when the setup also mills, and always for a file, whose cuts are not known.
+- **Offset changed** takes its place when the offset is edited afterwards: the marks move by the difference. The pre-flight shows it for a program with a laser part.
+- **Limit:** DFYOM knows which zero was set at the beam until the app closes; G54 stays in the controller.
 
 ## The watch
 
@@ -131,24 +164,25 @@ At a head change nothing of a run turns the output on but a test fire. So a stat
 
 What prevents it, and where that is tested. `S`: `host/laser-session.test.ts`, on the emulator over the loopback serial line. `W`: `LaserPanel.test.tsx`, the window. `C`: `commands.laser-test.test.ts`.
 
-| Way                                                               | Prevented by                                                                                                                                             | Tested                                              |
-| ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
-| A window, main or the computer dies during a shot                 | All lines of the cross go out at once (under 100 bytes, inside GRBL's 128-byte buffer) and end in `M5`: the controller finishes them alone               | S: lost connection                                  |
-| The cable fails half way through those lines                      | `M4` is dark at every standstill, also without `M5`; the next connect turns the output off before the restore                                            | S: cut after every byte                             |
-| Stop, Esc, feed hold, alarm, app quit during a shot               | Hold, then a reset as soon as the motion stands; GRBL's reset turns the output off                                                                       | S: each; W: Esc                                     |
-| The machine's own hold button during a shot                       | `M4` is dark at the standstill; the session waits for Stop                                                                                               | S                                                   |
-| The dialog is minimised or closed during a shot                   | It ends the session. Between shots the output is confirmed off                                                                                           | W                                                   |
-| A double click                                                    | One step at a time (`laserBusy`); no key is the default                                                                                                  | S, W                                                |
-| A tick is missing                                                 | Main and the host each refuse a start without `laserSafety` and a change without `powerOff`                                                              | S, C, W                                             |
-| An agent, the CLI or MCP                                          | None of the three commands is an agent tool; on a real connection only the window may send them                                                          | C                                                   |
-| The controller says a setting was written, and it was not         | Every write is read back; a wrong value ends the switch before anything fires. After a shot `$G` must say `M5`                                           | S: a lying read-back, no `M5`, laser mode at Finish |
-| A pendant or another sender turns the output on while a run waits | [The watch](#the-watch)                                                                                                                                  | S: each stage, with late reports                    |
-| Power higher than entered                                         | The `S` range is written and read back; the power override is capped at 100 %; a feed override above 100 % can raise `M4`'s power, at most to `$30`      | S: the range; `host/laser-steps.test.ts`            |
-| A longer burn than shown                                          | The time counts the feed override read just before; DFYOM changes no override during a shot                                                              | `host/laser-steps.test.ts`                          |
-| **A spindle start with the laser still powered**                  | The tick **Laser power off** at Finish and the line before every spindle start. DFYOM cannot see it on a shared signal: this one rests on the user       | The tick: S, W                                      |
-| Laser mode left on after a crash, then another sender             | The record restores at DFYOM's next connect; another program knows nothing of it. The LASER badge and the tab's dot show it while connected              | S: the restore                                      |
-| The controller powers up, resets or is flashed                    | GRBL turns the output off when it starts. What the pin does before that is the board's: the help says to switch the laser's supply on last and off first | Not testable here; not measured on a board          |
-| Somebody else comes near while a session waits                    | Not preventable; the list, the badge and the dot. The beam is off until a click                                                                          | –                                                   |
+| Way                                                                                         | Prevented by                                                                                                                                             | Tested                                              |
+| ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| A window, main or the computer dies during a shot                                           | All lines of the cross go out at once (under 100 bytes, inside GRBL's 128-byte buffer) and end in `M5`: the controller finishes them alone               | S: lost connection                                  |
+| The cable fails half way through those lines                                                | `M4` is dark at every standstill, also without `M5`; the next connect turns the output off before the restore                                            | S: cut after every byte                             |
+| Stop, Esc, feed hold, alarm, app quit during a shot                                         | Hold, then a reset as soon as the motion stands; GRBL's reset turns the output off                                                                       | S: each; W: Esc                                     |
+| The machine's own hold button during a shot                                                 | `M4` is dark at the standstill; the session waits for Stop                                                                                               | S                                                   |
+| The dialog is minimised or closed during a shot                                             | It ends the session. Between shots the output is confirmed off                                                                                           | W                                                   |
+| A double click                                                                              | One step at a time (`laserBusy`); no key is the default                                                                                                  | S, W                                                |
+| A tick is missing                                                                           | Main and the host each refuse a start without `laserSafety` and a change without `powerOff`                                                              | S, C, W                                             |
+| An old `M3` or `M4` is still modal when the beam is moved [over the point](#over-the-point) | `M5 S0` and `$G` before the first jog, in spindle mode too; no `M5` in the answer: nothing moves                                                         | `host/laser-aim.test.ts`                            |
+| An agent, the CLI or MCP                                                                    | None of the three commands is an agent tool; on a real connection only the window may send them                                                          | C                                                   |
+| The controller says a setting was written, and it was not                                   | Every write is read back; a wrong value ends the switch before anything fires. After a shot `$G` must say `M5`                                           | S: a lying read-back, no `M5`, laser mode at Finish |
+| A pendant or another sender turns the output on while a run waits                           | [The watch](#the-watch)                                                                                                                                  | S: each stage, with late reports                    |
+| Power higher than entered                                                                   | The `S` range is written and read back; the power override is capped at 100 %; a feed override above 100 % can raise `M4`'s power, at most to `$30`      | S: the range; `host/laser-steps.test.ts`            |
+| A longer burn than shown                                                                    | The time counts the feed override read just before; DFYOM changes no override during a shot                                                              | `host/laser-steps.test.ts`                          |
+| **A spindle start with the laser still powered**                                            | The tick **Laser power off** at Finish and the line before every spindle start. DFYOM cannot see it on a shared signal: this one rests on the user       | The tick: S, W                                      |
+| Laser mode left on after a crash, then another sender                                       | The record restores at DFYOM's next connect; another program knows nothing of it. The LASER badge and the tab's dot show it while connected              | S: the restore                                      |
+| The controller powers up, resets or is flashed                                              | GRBL turns the output off when it starts. What the pin does before that is the board's: the help says to switch the laser's supply on last and off first | Not testable here; not measured on a board          |
+| Somebody else comes near while a session waits                                              | Not preventable; the list, the badge and the dot. The beam is off until a click                                                                          | –                                                   |
 
 ## Before a spindle run
 
@@ -194,5 +228,7 @@ An external file with markers runs as a program with head changes. Without marke
 - **With `$32=1`** every file is refused, a laser job too: its safety list and steps would need a program DFYOM knows to be a laser's from its first line (hardening DF781).
 
 ## Testing
+
+LS2: `laser-aim.test.ts` (the steps and the side), `host/laser-aim.test.ts` (**the signs in a closed loop** on the emulator: zero at the beam with a wrong stored offset, an exported program run, the marks on the spot and the milled pocket off by `+e`; every refusal, a stop on each step, an alarm), `LaserPanel.test.tsx` and `LaserHead.test.tsx` (the window), `e2e/run-laser-calibration.e2e.ts`.
 
 `head-change.test.ts` (marker, program check), `host/head-switch.test.ts` (main and host on the emulator, over a loopback serial line and the virtual connection: switch and back, every [restore](#the-restore) case, the record before the first write, lying and refusing controllers, every move of [DF771](#refusals-in-laser-mode)), `commands.laser.test.ts` (who may confirm, refusals, `spindleMode`, `laserFile`), `main/persistence/head-restore.test.ts`, `LaserHead.test.tsx` (the window), `e2e/run-laser-head.e2e.ts`. LZ4: `laser-stretch.test.ts` (reading, shifting, the cross), `host/laser-steps.test.ts` (safety, the zero over the wait, every step, its limits and its stop, over the loopback serial line), `e2e/run-laser-marks.e2e.ts` (mill, switch, mark, switch back). The motion tap proves the beam: power only in feed moves of a laser stretch, and no spindle run with `$32=1`. LZ5: [run-laser-calibration.md](run-laser-calibration.md#testing). DF1230: [the table above](#how-the-beam-could-be-on), `laser-tests.test.ts` (the session's program), `e2e/run-laser-calibration.e2e.ts`.

@@ -2,7 +2,8 @@
 // never measured gets its offset and focus height from the Offset test (safety list, power tick,
 // jog to the mark, a test fire), the height again from the Focus lines on scrap, and a preset from
 // the Grid on the plan's stock; every value ends in the library, beam minus spindle. DF1230: the
-// Laser tab before the connection, not measured and measured, and its Test fire session.
+// Laser tab before the connection, not measured and measured, its Test fire session, Over the point
+// and Zero at beam.
 // Windows stay hidden (fixture). With DFYOM_SHOTS=<dir>: lz5-<name>-{light,dark}.png at 1280×800.
 // Doc: docs/modes/run-laser-calibration.md#testing
 import type { Locator, Page } from '@playwright/test'
@@ -34,6 +35,17 @@ async function capture(page: Page, name: string): Promise<void> {
   }
 }
 
+const MACHINE = {
+  name: 'Laser router',
+  controller: 'grbl',
+  travel: { x: '400', y: '400', z: '100' },
+  maxFeedRate: { x: '5000', y: '5000', z: '1000' },
+  spindle: { control: 'gcode', maxSpeed: '24000' },
+  programUnits: 'mm',
+  toolChanger: 'none',
+  laser: { name: 'IR 2 W', power: '2 W', wavelength: '1064', spotSize: '0.03' },
+}
+
 /** A plan on a block, on a router whose laser was never measured. */
 async function laserPlan(page: Page): Promise<{ planId: string; machineId: string }> {
   const stock = await call<{ id: string }>(page, 'library.stock.add', {
@@ -47,16 +59,7 @@ async function laserPlan(page: Page): Promise<{ planId: string; machineId: strin
     },
   })
   const machine = await call<{ id: string }>(page, 'library.machine.add', {
-    values: {
-      name: 'Laser router',
-      controller: 'grbl',
-      travel: { x: '400', y: '400', z: '100' },
-      maxFeedRate: { x: '5000', y: '5000', z: '1000' },
-      spindle: { control: 'gcode', maxSpeed: '24000' },
-      programUnits: 'mm',
-      toolChanger: 'none',
-      laser: { name: 'IR 2 W', power: '2 W', wavelength: '1064', spotSize: '0.03' },
-    },
+    values: MACHINE,
   })
   await call(page, 'project.create', { name: 'Calibration', unitSystem: 'mm' })
   const { partId } = await call<{ partId: string }>(page, 'design.part.add', {
@@ -289,6 +292,22 @@ test('DF234 LZ5: laser calibration: offset, focus lines, material grid, preset @
   await panel.getByRole('textbox', { name: 'Speed (mm/min)' }).fill('300')
   await expect(testFire).toBeEnabled()
   await capture(page, 'tab-measured')
+
+  // DF1230 LS2: the beam over the spindle's place: across by minus the offset, never down
+  const side = (name: string) => panel.getByRole('radio', { name, exact: true })
+  const beam = panel.locator('[data-laser-beam]')
+  const near = async (to: readonly number[]) =>
+    expect
+      .poll(async () => Math.max(...(await status()).wpos.map((v, i) => Math.abs(v - to[i]!))))
+      .toBeLessThan(0.01)
+  await expect(side('Spindle')).toBeChecked()
+  await expect(beam).toHaveText('X −25.000 Y 22.000 mm')
+  await side('Beam').click()
+  await expect(side('Beam')).toBeChecked({ timeout: 60_000 })
+  await near([65, 18, 15])
+  await expect(beam).toHaveText('X 20.000 Y 20.000 mm')
+  await expect(panel).toContainText('Not fired here')
+  await capture(page, 'tab-over-the-point')
   await testFire.click()
   const session = page.getByRole('dialog', { name: 'Test fire' })
   const go = session.getByRole('button', { name: 'Start' })
@@ -305,12 +324,27 @@ test('DF234 LZ5: laser calibration: offset, focus lines, material grid, preset @
   await expect(shot).toBeEnabled({ timeout: 60_000 })
   expect((await status()).laserMode).toBe(true)
   expect((await status()).mpos).toEqual(before)
+  // no jog step past its track
+  const steps = session.getByRole('radio', { name: /^100/ })
+  const inside = await steps.evaluate((cell) => {
+    type Box = { getBoundingClientRect(): { right: number } }
+    const at = cell as unknown as Box & {
+      parentElement: Box
+      scrollWidth: number
+      clientWidth: number
+    }
+    return (
+      at.getBoundingClientRect().right <= at.parentElement.getBoundingClientRect().right &&
+      at.scrollWidth <= at.clientWidth
+    )
+  })
+  expect(inside).toBe(true)
   await capture(page, 'session-laser')
   await shot.click()
   await expect
     .poll(async () => (await status()).job?.headChange?.steps?.running, { timeout: 60_000 })
     .toBeUndefined()
-  await goTo([24, 20, 15])
+  await goTo([69, 18, 15])
   await expect(shot).toBeEnabled({ timeout: 60_000 })
   await session.getByRole('button', { name: 'Minimize' }).click()
   await expect(panel).toContainText('Laser mode')
@@ -325,6 +359,38 @@ test('DF234 LZ5: laser calibration: offset, focus lines, material grid, preset @
   await session.getByRole('button', { name: 'Done' }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0, { timeout: 60_000 })
   await expect(testFire).toBeEnabled({ timeout: 60_000 })
+  expect((await status()).laserMode).not.toBe(true)
+
+  // LS2: the session kept the side; fired 4 mm beside this place, not here
+  await expect(side('Beam')).toBeChecked()
+  await expect(panel).toContainText('Not fired here')
+  await goTo([65, 18, 15])
+  await expect(panel).not.toContainText('Not fired here')
+  // the beam's place is X0 Y0, Z stays; undone, the old zero is back
+  const zeroBefore = (await status()).workZero
+  await panel.getByRole('button', { name: 'Zero at beam', exact: true }).click()
+  await expect(panel.getByText('Zeroed at beam')).toBeVisible()
+  await near([45, -2, 15])
+  await expect(beam).toHaveText('X 0.000 Y 0.000 mm')
+  await capture(page, 'tab-zero-at-beam')
+  const { revision } = await call<{ revision: number }>(page, 'library.machine.get', {
+    id: machineId,
+  })
+  await call(page, 'library.machine.update', {
+    id: machineId,
+    revision,
+    values: { ...MACHINE, laser: { ...MACHINE.laser, offset: { x: '-44', y: '2' } } },
+  })
+  await expect(panel.getByText('Offset changed')).toBeVisible()
+  await capture(page, 'tab-offset-changed')
+  await panel.getByRole('button', { name: 'Undo zero change' }).click()
+  await near([65, 18, 15])
+  expect((await status()).workZero).toEqual(zeroBefore)
+  await expect(panel.getByText('Offset changed')).toHaveCount(0)
+  // back by the offset it went with, not the edited one
+  await side('Spindle').click()
+  await expect(side('Spindle')).toBeChecked({ timeout: 60_000 })
+  await near([20, 20, 15])
   expect((await status()).laserMode).not.toBe(true)
   expect((await status()).simulation?.findings ?? []).toEqual([])
   expect(dfyom.rendererErrors).toEqual([])

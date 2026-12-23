@@ -94,6 +94,7 @@ import {
   LaserStepsDialog,
   useLaserSafety,
 } from './LaserHead'
+import { BeamZeroRow } from './LaserAim'
 import { SetXyZeroDialog } from './SetXyZeroDialog'
 import { CheckAlignmentDialog } from './CheckAlignmentDialog'
 import { OutlineRow, OutlineTraceDialog } from './OutlineTraceDialog'
@@ -749,6 +750,11 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
         </dd>
         <LaserPowerRow status={status} />
         <ModuleOffRow plan={plan} setupId={info?.setup.id} />
+        <BeamZeroRow
+          plan={plan}
+          setupId={info?.setup.id}
+          laser={current?.state === 'done' && current.laser !== undefined}
+        />
         {plan === undefined || info === undefined ? null : (
           <PlanChecksRow plan={plan} setupId={info.setup.id} findings={findings} />
         )}

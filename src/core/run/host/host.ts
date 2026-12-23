@@ -108,6 +108,7 @@ import {
   type LaserJobKind,
   type RunLaser,
 } from '../laser-switch'
+import { firedHere, SAME_PLACE_MM } from '../laser-aim'
 import {
   focusedLines,
   focusRange,
@@ -174,6 +175,7 @@ import {
   type HostMessage,
   type HostProgram,
   type LaserFire,
+  type LaserMove,
   type LaserReading,
   type LaserStep,
   type HostStatus,
@@ -440,8 +442,6 @@ const OVERRIDE_ROUNDS = 3
 
 /** Frame and Focus check (mm/min): slow enough to watch the pointer; GRBL caps it per axis. */
 const LASER_AIM_FEED = 1000
-/** A reading counts as fired at when the last test fire was this near (mm). */
-const FIRED_HERE_MM = 0.05
 const LASER_SAFETY_REFUSAL =
   'the program fires the laser: tick the laser safety list in the Run window first'
 
@@ -500,6 +500,7 @@ interface ConsoleRun {
 const MOVES: ReadonlySet<MachineAction['kind']> = new Set([
   'home',
   'jog',
+  'laserMove',
   'workAreaCalibrate',
   'probeZ',
   'probeSetter',
@@ -1908,6 +1909,8 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
         c.jogEnd = undefined
         if (c.console?.motion !== undefined) return consoleStop(c)
         return c.sender.realtime(REALTIME.jogCancel)
+      case 'laserMove':
+        return laserMove(c, action)
       case 'setWorkZero': {
         if (jobBusy) return stateError(`cannot set the work zero in state ${state}`, state)
         const job = c.job
@@ -4079,8 +4082,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     if (fresh?.state !== 'Idle')
       return stateError('the machine is not Idle', fresh?.state ?? 'Unknown')
     const [x, y, z] = fresh.mpos
-    const at = job.firedAt
-    const fired = at !== undefined && Math.hypot(at[0] - x, at[1] - y) <= FIRED_HERE_MM
+    const fired = firedHere(job.firedAt, fresh.mpos)
     return Ok({ tip: [tip[0], tip[1], tip[2]], beam: [x, y, z], fired })
   }
 
@@ -4145,6 +4147,111 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     }
     void standing()
     return Ok(undefined)
+  }
+
+  /**
+   * DF1230 LS2: the beam over the spindle's place, or back (docs/modes/run-laser.md#over-the-point):
+   * jogs in spindle mode, never down. Everything is checked and the output proven off before the
+   * first one is sent; a refusal has moved nothing. Answers once the machine stands, also after a
+   * stop, with the position it rests at. A failure after the first jog has `data.moved`.
+   */
+  async function laserMove(
+    c: Connection,
+    action: Extract<MachineAction, { kind: 'laserMove' }>,
+  ): Promise<AppResult<LaserMove>> {
+    const where = 'machineHost.laserMove'
+    const stops = c.moveStops
+    const refuse = (message: string, rule: string) =>
+      fail('run.state', message, {
+        where,
+        data: { state: machineState(c) },
+        issues: [{ path: [], rule, message }],
+      })
+    const refusal = (): AppResult<never> | undefined => {
+      if (conn !== c) return notConnected()
+      if (c.moveStops !== stops)
+        return fail('op.aborted', 'stopped before the move was sent', { where })
+      const state = machineState(c)
+      if (c.job !== undefined) return stateError('cannot move the beam during a run', state)
+      if (!c.homed || c.positionUnverified === true)
+        return refuse('the position is not known: home the machine first', 'notHomed')
+      if (c.laserMode) return refuse('the controller is in laser mode', 'laserMode')
+      if ((c.sender.status?.spindle ?? 0) > 0 || c.manualSpindle !== undefined)
+        return refuse('the spindle is on: turn it off first', 'spindleOn')
+      if (c.spindleStopping === true)
+        return refuse('the spindle is stopping: try again once it is off', 'spindleStopping')
+      if (c.backingOff === true || timers.now() < (c.jogBlockedUntil ?? 0))
+        return refuse('backing off the limit switch: try again in a moment', 'backingOff')
+      if (state !== 'Idle') return stateError(`cannot move in state ${state}`, state)
+      return undefined
+    }
+    const fresh = await c.sender.freshStatus()
+    if (fresh === undefined) return stateError('no status report', machineState(c))
+    const refused = refusal()
+    if (refused !== undefined) return refused
+    const from = fresh.mpos
+    if (from.some((v, i) => Math.abs(v - action.from[i]!) > SAME_PLACE_MM))
+      return refuse('the machine has moved since: try again', 'positionChanged')
+    const env = c.envelope
+    let at: Vec3 = from
+    for (const { to } of action.steps) {
+      if (to[2] < at[2] - SAME_PLACE_MM)
+        return fail('input.malformed', 'the move to the beam never goes down', { where })
+      const into = intoSwitch(c, jogDirection(to, at), 'Idle')
+      if (into !== undefined) return into
+      // homed: the travel holds whether or not GRBL's own soft limits are on
+      const outside =
+        env === undefined ? undefined : limitViolation({ ...env, workArea: areaOf(c) }, to, at)
+      if (outside !== undefined) return travelError(outside, 'move')
+      at = to
+    }
+    // on a shared signal an `M3 S` lights a powered laser in spindle mode too, at a standstill
+    const off = await outputOff(c.sender)
+    if (off.isErr()) return Err(off.unwrapErr().withContext(where))
+    const now = refusal()
+    if (now !== undefined) return now
+
+    c.jogEnd = undefined
+    let failure: AppError | undefined
+    let sent = 0
+    at = from
+    const queue: QueuedJog[] = []
+    for (const { to, feed } of action.steps) {
+      if (conn !== c || c.moveStops !== stops) break
+      const dir = jogDirection(to, at)
+      c.lastJog = { dir, at: timers.now() }
+      const line = `$J=G21 G53 G90 X${fmt(to[0])} Y${fmt(to[1])} Z${fmt(to[2])} F${fmt(feed)}`
+      const r = await c.sender.command(line, { timeoutMs: jogLimit(queue) })
+      if (r.isErr()) {
+        failure = r.unwrapErr()
+        break
+      }
+      sent++
+      queue.push({ from: at, to, dir, ms: travelTime(c, { from: at, to, feed, noOverride: true }) })
+      at = to
+      c.jogEnd = to
+      c.jogQueue = [...queue]
+    }
+    if (failure !== undefined && sent === 0) return Err(failure.withContext(where))
+    const rest = await (async () => {
+      for (;;) {
+        // a jog sent after the cancel would run on: cancelled again; a refused one ends the rest
+        if (failure !== undefined || c.moveStops !== stops) c.sender.realtime(REALTIME.jogCancel)
+        const s = await c.sender.freshStatus()
+        if (conn !== c || s === undefined || !s.state.startsWith('Jog')) return s
+        await pause(c, 50)
+      }
+    })()
+    status.now()
+    if (conn !== c) return notConnected()
+    if (failure !== undefined)
+      return fail(failure.code, failure.message, {
+        where,
+        data: { moved: true },
+        issues: failure.issues,
+        cause: failure,
+      })
+    return Ok(rest?.state === 'Idle' ? { at: [rest.mpos[0], rest.mpos[1], rest.mpos[2]] } : {})
   }
 
   /** Focus here: the height now is the first mark's focus; the stretch not yet sent moves with it. */

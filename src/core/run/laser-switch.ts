@@ -42,6 +42,8 @@ export const RunLaserSchema = z.object({
   settings: HeadSettingsSchema,
   /** The other device's supply must be confirmed off (`laserNeedsPowerCheck`). */
   powerCheck: z.boolean(),
+  /** The beam from the spindle axis (mm); absent: not measured. */
+  offset: z.tuple([Num, Num]).readonly().exactOptional(),
 })
 export type RunLaser = z.output<typeof RunLaserSchema>
 
@@ -55,6 +57,9 @@ export function runLaser(machine: MachineValuesDTO | undefined): RunLaser | unde
     name: l.name,
     settings: { '30': l.control.maxS.canonical, '31': l.control.minS.canonical, '32': 1 },
     powerCheck: laserNeedsPowerCheck(l),
+    ...l.offset.mapOr<Pick<RunLaser, 'offset'>>({}, (o) => ({
+      offset: [o.x.canonical, o.y.canonical],
+    })),
   }
 }
 

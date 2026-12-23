@@ -241,6 +241,23 @@ describe('the library machine edited while connected (DF1229)', () => {
     },
   )
 
+  it('the offset follows, and the beam goes over the spindle’s place by it (DF1230)', async () => {
+    const t = await rig()
+    await connect(t, 'virtual')
+    expect(t.status().laser).toEqual({ name: 'IR 2 W', powerCheck: true })
+    await edit(t, { laser: { ...LASER, offset: { x: '0', y: '42.5' } } })
+    expect(t.status().laser?.offset).toEqual([0, 42.5])
+    const from = t.status().mpos
+    const to = [from[0], from[1] - 42.5, from[2]]
+    const args = { from, steps: [{ to, feed: 1000 }] }
+    const { at } = expectOk(await t.run('run.laser.move', args, ui)) as { at: number[] }
+    expect(at[1]).toBeCloseTo(to[1]!, 2)
+    expect(t.status().laserMode).toBeUndefined()
+    // it has moved since
+    const again = await t.run('run.laser.move', args, ui)
+    expect(ruleOf(again)).toBe('positionChanged')
+  })
+
   it('an edit during a run waits for its end', async () => {
     const t = await rig()
     await connect(t, 'serial')

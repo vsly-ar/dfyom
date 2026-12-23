@@ -43,6 +43,7 @@ import { scratchDepth } from '../../../../core/run/scratch-outline'
 import { setupChangeWords } from './setup-change'
 import { Icon, Button, Dialog, focusMinimized, Info } from '../../ui'
 import { MinimizedWait, minimizeTo } from './MinimizedWait'
+import { BeamZeroRow } from './LaserAim'
 import { LaserSafetyList, ModuleOffRow, useLaserSafety } from './LaserHead'
 import { GoToButton } from './GoToButton'
 import { JogPad, useJogControls } from './JogPad'
@@ -443,6 +444,11 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
             </>
           )}
           <ModuleOffRow plan={plan} setupId={info.setup.id} />
+          <BeamZeroRow
+            plan={plan}
+            setupId={info.setup.id}
+            laser={checked?.state === 'done' && checked.laser !== undefined}
+          />
           {/* DF208: the tools, named before Start */}
           <dt>{m.firstTool}</dt>
           {/* DF216: the tool names in bold */}

@@ -291,9 +291,16 @@ export const RunStatusSchema = HostStatusSchema.omit({ job: true, timeScale: tru
     .exactOptional(),
   /**
    * DF234 LZ3: the connected machine's laser head; `powerCheck`: the other device's supply must be
-   * off before a run and at a head change (docs/modes/run-laser.md#the-dialog).
+   * off before a run and at a head change (docs/modes/run-laser.md#the-dialog). `offset`: the beam
+   * from the spindle axis (mm), when measured (docs/modes/run-laser.md#over-the-point).
    */
-  laser: z.object({ name: z.string().max(200), powerCheck: z.boolean() }).exactOptional(),
+  laser: z
+    .object({
+      name: z.string().max(200),
+      powerCheck: z.boolean(),
+      offset: z.tuple([z.number().finite(), z.number().finite()]).readonly().exactOptional(),
+    })
+    .exactOptional(),
   /**
    * DF234 LZ3: the spindle's settings a laser run left to write back and this connection did not
    * (the write failed, or `$30`/`$31` changed since): no run starts until `run.head.restore`

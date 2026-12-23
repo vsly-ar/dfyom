@@ -1,13 +1,13 @@
 // DF234 LZ4: laser witness marks in the real app on the virtual machine: a mark drawn by the V-bit
 // becomes the laser's in Plan's inspector and takes a preset; the simulated run mills, switches to
 // the laser (safety list, Frame, Focus check, Focus here, Test fire, Start laser), marks and
-// switches back. The simulated stock loses nothing in the laser's part, and no finding is left.
+// switches back (DF1230: with its X0 Y0 set at the beam). The simulated stock loses nothing in the laser's part, and no finding is left.
 // Windows stay hidden (fixture). With DFYOM_SHOTS=<dir>: lz4-{plan,preflight,steps,marking,done}-
 // {light,dark}.png at 1280×800. Doc: docs/modes/run-laser.md#testing
 import type { Page } from '@playwright/test'
 import type { RunStatus } from '../src/core/run/service'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, homeAndWait, test } from './app.fixture'
+import { expect, homeAndWait, selectDockTab, test } from './app.fixture'
 import { chooseCut } from './run-start'
 
 const SHOTS = process.env['DFYOM_SHOTS']
@@ -176,6 +176,22 @@ test('DF234 LZ4: a laser witness mark: planned, milled, switched, aimed, marked,
   const badge = page.locator('[data-laser-badge]')
   await expect(badge).toHaveCount(0)
 
+  // DF1230: the same X0 Y0 set again with the beam over it; the run below then has to end the same
+  const zero = (await status()).workZero
+  const { wpos } = await status()
+  await call(page, 'run.machine.jog', { by: [-wpos[0], -wpos[1], 0], feed: 3000 })
+  await expect
+    .poll(async () => Math.hypot(...(await status()).wpos.slice(0, 2)), { timeout: 60_000 })
+    .toBeLessThan(0.01)
+  await selectDockTab(page, 'Laser')
+  const laserTab = page.locator('[data-run-tab="laser"]')
+  await laserTab.getByRole('radio', { name: 'Beam' }).click()
+  await expect(laserTab.getByRole('radio', { name: 'Beam' })).toBeChecked({ timeout: 60_000 })
+  await laserTab.getByRole('button', { name: 'Zero at beam', exact: true }).click()
+  await expect(laserTab.getByText('Zeroed at beam')).toBeVisible()
+  const now = (await status()).workZero
+  for (const [i, v] of zero.entries()) expect(now[i]).toBeCloseTo(v, 2)
+
   await inspector.getByRole('button', { name: 'Start run' }).click()
   await chooseCut(page)
   const preflight = page.getByRole('dialog', { name: 'Start run?' })
@@ -184,6 +200,8 @@ test('DF234 LZ4: a laser witness mark: planned, milled, switched, aimed, marked,
   // goggles and enclosure; this machine has no air assist, so it is not asked for
   await expect(ticks).toHaveCount(2)
   await expect(start).toBeDisabled()
+  // the plan mills too: its cuts carry the offset's error
+  await expect(preflight.getByText('At the beam', { exact: true })).toBeVisible()
   await capture(page, 'preflight')
   for (const t of await ticks.all()) await t.click()
   await expect(start).toBeEnabled({ timeout: 30_000 })

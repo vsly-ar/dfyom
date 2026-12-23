@@ -1,0 +1,332 @@
+// @module-tag heavy
+// Over the point: Spindle | Beam, and Zero at beam (DF1230 LS2) on an emulated controller behind a
+// loopback serial line. The signs in a closed loop: a wrong stored offset, the beam put on a spot,
+// the zero set there, then the real program of a setup that mills and marks: the beam's strokes lie
+// where the design says, the milled pocket is off by the offset's error. Then the ways a move is
+// refused or stopped. Spec: docs/modes/run-laser.md#over-the-point
+import { describe, expect, it } from 'vitest'
+import { expectErrCode, expectOk } from '../../../shared/testing/result'
+import { len } from '../../library/library.fixture'
+import { plateEtch } from '../../plan/laser-marks.fixture'
+import { createInProcessWorkers } from '../../commands/jobs'
+import { beamOf } from '../../post/laser-check.fixture'
+import { exportPlan } from '../../post/plan-export'
+import { createToolpathCache } from '../../toolpath/cache'
+import type { EmulatorOptions } from '../grbl/emulator/emulator'
+import type { MotionSegment } from '../grbl/emulator/motion-tap'
+import type { Vec3 } from '../goto'
+import {
+  aimAfter,
+  aimMove,
+  beamAt,
+  beamZeroValues,
+  SPINDLE_AIM,
+  type LaserAim,
+  type LaserSide,
+  type XY,
+} from '../laser-aim'
+import { burns, rig, rule, SETTINGS, waitFor } from './laser-steps.fixture'
+
+/** Where the beam really is, and what the library says: off by `ERROR` (stored − true). */
+const TRUTH: XY = [0, -42.5]
+const ERROR: XY = [1.5, -2]
+const STORED: XY = [TRUTH[0] + ERROR[0], TRUTH[1] + ERROR[1]]
+const offset = { x: len(String(STORED[0])), y: len(String(STORED[1])) }
+const FEED = { xy: 3000, z: 600 }
+const SPINDLE = [24000, 2400, 0]
+
+/** On a machine of 800 × 600 × 100 mm, the spindle over [-300, -300, -60], Z0 set there. */
+async function open(timeScale = 60, emulator: EmulatorOptions = {}) {
+  const t = await rig(
+    timeScale,
+    { settings: { ...SETTINGS, 130: 800, 131: 600, 132: 100 }, ...emulator },
+    { offset },
+  )
+  const { client } = t
+  await t.jog([-240, -250, -30])
+  expectOk(await client.machine({ kind: 'setWorkZero', axes: ['x', 'y', 'z'] }))
+  let seen = t.port().written.length
+  /** The lines (no real-time bytes) written since the last call. */
+  const sent = () => {
+    const bytes = t.port().written.slice(seen)
+    seen += bytes.length
+    const text = String.fromCharCode(...bytes.filter((b) => b < 0x80 && b !== 0x18))
+    return text.replace(/[?!~]/g, '').split('\n').filter(Boolean)
+  }
+  let aim: LaserAim = SPINDLE_AIM
+  const plan = (to: LaserSide) => {
+    const s = client.status()
+    return expectOk(
+      aimMove({
+        aim,
+        to,
+        offset: s.laser!.offset!,
+        from: s.mpos,
+        wco: s.workZero,
+        envelope: s.envelope,
+      }),
+    )
+  }
+  const send = (from: Vec3, steps: readonly { to: Vec3 }[]) =>
+    client.machine({
+      kind: 'laserMove',
+      from: [...from],
+      steps: steps.map((s, i) => ({
+        to: [...s.to],
+        feed: i === 0 && steps.length > 1 ? FEED.z : FEED.xy,
+      })),
+    } as never)
+  /** As the window does it: plan, move, then the side from where the machine stands. */
+  const over = async (to: LaserSide) => {
+    const from = client.status().mpos
+    const move = plan(to)
+    if (move === undefined) return aim
+    const r = expectOk(await send(from, move.steps)) as { at?: Vec3 }
+    aim = aimAfter(aim, move, from, r.at)
+    return aim
+  }
+  /** Starts it without waiting for its end. */
+  const begin = (to: LaserSide) => {
+    const from = client.status().mpos
+    const move = plan(to)!
+    return { move, from, end: send(from, move.steps) }
+  }
+  t.tap.length = 0
+  return { ...t, sent, over, begin, send, plan, aim: () => aim }
+}
+const xy = (v: readonly number[]) => [v[0]!, v[1]!].map((n) => Number(n.toFixed(2)))
+const G54 = (t: { client: { status(): { workZero: Vec3 } } }) => t.client.status().workZero
+
+describe('the signs, in a closed loop', () => {
+  it('zeroed at the beam with a wrong offset: the marks are right, the milled cut is off by the error', async () => {
+    const t = await open()
+    const z0 = G54(t)[2]
+    // the operator: spindle over the spot, Beam, then jogs until the cross burns on the spot
+    const spot = xy(t.client.status().mpos)
+    expect(await t.over('beam')).toEqual({ at: 'beam', offset: STORED })
+    const beam = () => beamAt(t.client.status().mpos, TRUTH)
+    expect(xy(beam())).toEqual([spot[0]! - ERROR[0], spot[1]! - ERROR[1]])
+    await t.jog([ERROR[0], ERROR[1], 0])
+    expect(xy(beam())).toEqual(spot)
+    const [x, y] = beamZeroValues(STORED)
+    expectOk(await t.client.machine({ kind: 'setWorkZero', axes: ['x', 'y'], values: [x, y, 0] }))
+    expect(G54(t)[2]).toBe(z0)
+
+    // the program of a setup that mills a pocket and marks a line, from the stored offset
+    const p = await plateEtch({
+      after: true,
+      keep: true,
+      laser: { offset },
+      stickout: '45',
+    })
+    const e = expectOk(
+      await exportPlan(
+        p.s.d.doc,
+        p.planId,
+        { workers: createInProcessWorkers(), toolpaths: createToolpathCache() } as never,
+        { setupId: p.etchId },
+      ),
+    )
+    expect(beamOf(e.lines).strokes.length).toBeGreaterThan(0)
+    const run = expectOk(await t.start(e.lines))
+    // the M0 waits for the spindle speed set by hand
+    const ready = () => t.head()?.stage === 'confirm' || run.result !== undefined
+    const pause = () => t.client.status().job?.pause
+    for (let n = 1; n < 9 && !ready(); n++) {
+      expect(await waitFor(() => ready() || pause() === n)).toBe(true)
+      if (!ready()) expectOk(await t.client.controlJob('job', 'continue', { pause: n }))
+    }
+    expect(run.result).toBeUndefined()
+    const milled = t.tap.filter((s) => s.kind === 'feed' && s.to[2] < z0 - 1)
+    t.tap.length = 0
+    expectOk(await t.go(1, { powerOff: true }))
+    expect(await waitFor(() => t.head()?.stage === 'laser')).toBe(true)
+    expectOk(await t.go(1, { start: true }))
+    await t.finish()
+    expectOk(await run.ended)
+
+    const box = (tap: readonly MotionSegment[], add: XY) => {
+      const all = tap.flatMap((s) => [s.from, s.to]).map((v) => beamAt(v, add))
+      const of = (i: 0 | 1) => all.map((v) => v[i] - spot[i]!)
+      return [0, 1].map((i) => [Math.min(...of(i as 0)), Math.max(...of(i as 0))])
+    }
+    // the real beam from the spot: the design's line, (20, 30) to (80, 30)
+    const marks = box(burns(t.tap), TRUTH)
+    expect(marks[0]![0]).toBeCloseTo(20, 1)
+    expect(marks[0]![1]).toBeCloseTo(80, 1)
+    expect(marks[1]![0]).toBeCloseTo(30, 1)
+    expect(marks[1]![1]).toBeCloseTo(30, 1)
+    // the pocket's centre, (50, 15) in the design: off by stored − true
+    const pocket = box(milled, [0, 0]).map(([a, b]) => (a! + b!) / 2)
+    expect(pocket[0]).toBeCloseTo(50 + ERROR[0], 1)
+    expect(pocket[1]).toBeCloseTo(15 + ERROR[1], 1)
+  })
+
+  it('back with Spindle: over the point the beam was put on, by the stored offset', async () => {
+    const t = await open()
+    const at = xy(t.client.status().mpos)
+    await t.over('beam')
+    await t.jog([5, 3, -2])
+    expect(await t.over('spindle')).toEqual(SPINDLE_AIM)
+    expect(xy(t.client.status().mpos)).toEqual([at[0]! + 5, at[1]! + 3])
+  })
+})
+
+const JOG = /^\$J=/
+
+describe('the move', () => {
+  it('proves the output off, goes up, then across, stays up; the same side again sends nothing', async () => {
+    const t = await open()
+    // a modal M3 of a pendant without a speed: no report shows it
+    t.port().pendant('M3 S0')
+    const from = t.client.status().mpos
+    t.sent()
+    await t.over('beam')
+    const lines = t.sent()
+    const first = lines.findIndex((l) => JOG.test(l))
+    expect(lines.filter((l) => JOG.test(l))).toHaveLength(2)
+    expect(lines.slice(0, first)).toEqual(expect.arrayContaining(['M5 S0', '$G']))
+    expect(lines.indexOf('M5 S0')).toBeLessThan(lines.lastIndexOf('$G', first))
+    // spindle mode stays, and no setting is written
+    expect(lines.filter((l) => /^\$\d+=/.test(l))).toEqual([])
+    expect(t.eeprom()).toEqual(SPINDLE)
+
+    const up = t.tap.filter((s) => s.to[2] !== s.from[2])
+    const across = t.tap.filter((s) => s.to[0] !== s.from[0] || s.to[1] !== s.from[1])
+    expect(up.length).toBeGreaterThan(0)
+    expect(up.every((s) => s.to[2] > s.from[2])).toBe(true)
+    expect(t.tap.lastIndexOf(up.at(-1)!)).toBeLessThan(t.tap.indexOf(across[0]!))
+    // 5 mm over the stock top, and no way down
+    expect(t.client.status().mpos[2]).toBeCloseTo(from[2] + 5)
+
+    t.tap.length = 0
+    const at = t.client.status().mpos
+    expect(await t.over('beam')).toEqual({ at: 'beam', offset: STORED })
+    expect(t.sent().filter((l) => JOG.test(l))).toEqual([])
+    expect(t.client.status().mpos).toEqual(at)
+  })
+
+  it('stopped while it goes up: the side it had; stopped on the way: neither, and either finishes', async () => {
+    const t = await open()
+    const point = xy(t.client.status().mpos)
+    t.port().setTimeScale(1)
+    const lift = t.begin('beam')
+    expect(await waitFor(() => t.tap.length > 0 || t.client.status().state === 'Jog')).toBe(true)
+    expectOk(await t.client.machine({ kind: 'jogCancel' }))
+    const a = expectOk(await lift.end) as { at?: Vec3 }
+    expect(a.at).toEqual(t.client.status().mpos)
+    expect(xy(a.at!)).toEqual(point)
+    expect(aimAfter(SPINDLE_AIM, lift.move, lift.from, a.at)).toEqual(SPINDLE_AIM)
+    // nothing runs on after the stop
+    await new Promise((r) => setTimeout(r, 100))
+    expect(t.client.status().mpos).toEqual(a.at)
+
+    t.port().setTimeScale(5)
+    const way = t.begin('beam')
+    expect(await waitFor(() => t.client.status().mpos[1] > point[1]! + 5)).toBe(true)
+    expectOk(await t.client.machine({ kind: 'jogCancel' }))
+    const b = expectOk(await way.end) as { at?: Vec3 }
+    expect(b.at![1]).toBeLessThan(way.move.target[1] - 1)
+    const between = aimAfter(SPINDLE_AIM, way.move, way.from, b.at)
+    expect(between).toEqual({ at: 'between', point })
+    // from there both sides go for the same point
+    const s = t.client.status()
+    for (const to of ['beam', 'spindle'] as const) {
+      const m = expectOk(
+        aimMove({
+          aim: between,
+          to,
+          offset: STORED,
+          from: s.mpos,
+          wco: s.workZero,
+          envelope: s.envelope,
+        }),
+      )!
+      expect(xy(m.target)).toEqual(
+        to === 'spindle' ? point : [point[0]! - STORED[0], point[1]! - STORED[1]],
+      )
+    }
+  })
+
+  it('an alarm on the way: refused with data.moved, or no place; never an arrival', async () => {
+    const t = await open()
+    t.port().setTimeScale(2)
+    const { move, from, end } = t.begin('beam')
+    expect(await waitFor(() => t.client.status().state === 'Jog')).toBe(true)
+    expectOk(await t.client.machine({ kind: 'reset' }))
+    const r = await end
+    const at = r.isOk() ? (r.unwrap() as { at?: Vec3 }).at : undefined
+    if (r.isErr()) expect(r.unwrapErr().frames.some((f) => f.data?.['moved'] === true)).toBe(true)
+    expect(aimAfter(SPINDLE_AIM, move, from, at).at).not.toBe('beam')
+  })
+})
+
+describe('refused, and nothing has moved', () => {
+  const nothing = async (t: Awaited<ReturnType<typeof open>>, what: string, from?: Vec3) => {
+    const s = t.client.status()
+    t.tap.length = 0
+    t.sent()
+    const steps = [{ to: [s.mpos[0], s.mpos[1] + 40, s.mpos[2]] as const }]
+    const r = await t.send(from ?? s.mpos, steps)
+    expect(r.isErr() ? (rule(r) ?? r.unwrapErr().code) : 'moved').toBe(what)
+    expect(t.tap).toEqual([])
+    expect(t.sent().filter((l) => JOG.test(l))).toEqual([])
+  }
+
+  it('the spindle on by a pendant or by DFYOM, not homed, moved since, a run', async () => {
+    const t = await open()
+    const s = t.client.status().mpos
+    await nothing(t, 'positionChanged', [s[0] + 1, s[1], s[2]])
+    // on a shared signal this would be a burning laser
+    t.port().pendant('M3 S8000')
+    await nothing(t, 'spindleOn')
+    t.port().pendant('M5')
+    expect(await waitFor(() => t.client.status().spindle === 0)).toBe(true)
+    expectOk(await t.client.machine({ kind: 'forgetHoming' }))
+    await nothing(t, 'notHomed')
+    expectOk(await t.client.machine({ kind: 'home' }))
+    expectOk(await t.start(['G21 G90', 'M3 S12000', 'G1 X1 F10', 'M5']))
+    await nothing(t, 'run.state')
+  })
+
+  it('$G does not say M5: the output is not proven off', async () => {
+    const t = await open()
+    t.port().answer = (l) =>
+      l === '$G' ? ['[GC:G0 G54 G17 G21 G90 G94 M3 M9 T0 F0 S0]', 'ok'] : undefined
+    await nothing(t, 'laserOn')
+  })
+
+  it('laser mode', async () => {
+    const t = await rig(60, { settings: { ...SETTINGS, 32: 1 } })
+    const { mpos } = t.client.status()
+    t.tap.length = 0
+    const r = await t.client.machine({
+      kind: 'laserMove',
+      from: mpos,
+      steps: [{ to: [mpos[0], mpos[1] + 5, mpos[2]], feed: 600 }],
+    })
+    expect(rule(r)).toBe('laserMode')
+    expect(t.tap).toEqual([])
+  })
+
+  it('a later step outside the travel, or down: the first one is not sent either', async () => {
+    const t = await open()
+    const [x, y, z] = t.client.status().mpos
+    t.sent()
+    const far = await t.send([x, y, z], [{ to: [x, y, z + 5] }, { to: [x, 40, z + 5] }])
+    expectErrCode(far, 'run.travel')
+    const down = await t.send([x, y, z], [{ to: [x, y + 5, z] }, { to: [x, y + 5, z - 5] }])
+    expectErrCode(down, 'input.malformed')
+    expect(t.sent().filter((l) => JOG.test(l) || l.startsWith('M5'))).toEqual([])
+    expect(t.client.status().mpos).toEqual([x, y, z])
+  })
+
+  it('a stop while the output is proven off: no jog is sent', async () => {
+    const t = await open()
+    const { end } = t.begin('beam')
+    t.sent()
+    void t.client.machine({ kind: 'jogCancel' })
+    expectErrCode(await end, 'op.aborted')
+    expect(t.sent().filter((l) => JOG.test(l))).toEqual([])
+  })
+})

@@ -24,6 +24,7 @@ import {
   laserGate,
   useLaserSafety,
 } from './LaserHead'
+import { BeamZeroRow } from './LaserAim'
 import { formatLength, runGates } from './machine-state'
 import { useRun, useRunStore, useRunUnits, type RunFileView } from './run-store'
 import { SoftLimitRefusal, SoftLimitResult } from './RunDialogs'
@@ -344,6 +345,11 @@ export function FilePreflightDialog({
           {runMessages.dro.units[units]}
         </dd>
         <LaserPowerRow status={status} />
+        <BeamZeroRow
+          plan={undefined}
+          setupId={undefined}
+          laser={current?.state === 'done' && current.laser !== undefined}
+        />
         <dt>{p.softLimits}</dt>
         <dd aria-live="polite">
           <SoftLimitResult check={current} units={units} />

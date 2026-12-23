@@ -1,6 +1,6 @@
 # Proposal: a Laser section in Run
 
-Status: accepted by delegation (2026-12-23, LSQ1 and LSQ2 taken as recommended, (a); the user can still change them); LS1 implemented 2026-12-23, LS2 and LS3 not yet · Tracked as hardening [DF1230](hardening.md#intake-user-feedback-goes-here) · Builds on: [run-laser.md](../modes/run-laser.md) (switch, safety list, steps, restore), [run-laser-calibration.md](../modes/run-laser-calibration.md) (the tests, a job without a plan), [run-layout.md § 3](../modes/run-layout.md#3-the-dock-under-the-3d-view) (the dock), [run-tool-setter-outline.md](../modes/run-tool-setter-outline.md#r3--trace-outline-in-the-pre-flight) (Trace outline), [run-goto.md](../modes/run-goto.md) · GRBL facts: [proposal-laser.md § 1](proposal-laser.md#1-grbl-11-laser-facts) · Last updated: 2026-12-23
+Status: accepted by delegation (2026-12-23, LSQ1 and LSQ2 taken as recommended, (a); the user can still change them); LS1 and LS2 implemented 2026-12-23, LS3 not yet · Tracked as hardening [DF1230](hardening.md#intake-user-feedback-goes-here) · Builds on: [run-laser.md](../modes/run-laser.md) (switch, safety list, steps, restore), [run-laser-calibration.md](../modes/run-laser-calibration.md) (the tests, a job without a plan), [run-layout.md § 3](../modes/run-layout.md#3-the-dock-under-the-3d-view) (the dock), [run-tool-setter-outline.md](../modes/run-tool-setter-outline.md#r3--trace-outline-in-the-pre-flight) (Trace outline), [run-goto.md](../modes/run-goto.md) · GRBL facts: [proposal-laser.md § 1](proposal-laser.md#1-grbl-11-laser-facts) · Last updated: 2026-12-23
 
 The user, with a laser beside the spindle for the first time: "easy to say 'test fire', but I see no such thing in the Run mode or a section for the laser at all". The functions exist, but only inside a run's head change and behind one button of the Calibration tab.
 
@@ -168,11 +168,7 @@ As in a run, by the same code: main saves the record durably before the first wr
 
 ### How the beam could be on, and what prevents it
 
-LS1's table, with its tests, is now [in run-laser.md](../modes/run-laser.md#how-the-beam-could-be-on), and [the watch](../modes/run-laser.md#the-watch) on the reported `S`. Still to come with LS2 and LS3:
-
-| Way                                             | Prevented by                                                                                                                                                                                         |
-| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| An old `M3`/`M4` still modal when a move starts | Laser mode: `M5 S0` and `$G` before every move from standstill (DF771). **New:** the same proof in spindle mode, because on a shared signal `M3 S` lights a powered laser there too, at a standstill |
+LS1's table, with its tests, is now [in run-laser.md](../modes/run-laser.md#how-the-beam-could-be-on), and [the watch](../modes/run-laser.md#the-watch) on the reported `S`. LS2's one way, an old `M3`/`M4` still modal when a move starts, is there too. LS3 adds none: Frame and Focus check move by the same rules.
 
 ### What building LS1 changed
 
@@ -182,6 +178,18 @@ LS1's table, with its tests, is now [in run-laser.md](../modes/run-laser.md#how-
 - **The watch cannot see an `M4` at a standstill:** GRBL reports the `S` it puts out, which is 0 then.
 - **A hidden Laser tab took a pane:** with no laser, moving Spindle away left a pane nobody sees, which counted against the four. Hidden tabs now join the pane beside them ([run-layout.md](../modes/run-layout.md)).
 - **DF1231:** a test did overwrite the journal and the program of a stopped cut, as § 4 says. Fixed on its own, before LS1.
+
+### What building LS2 changed
+
+Now in [run-laser.md](../modes/run-laser.md#over-the-point). Against the text above:
+
+- **A command of its own**, `run.laser.move`, in place of a field on `run.machine.jog`: that one is an agent tool and `tools/list` is full, and one command can check every step and prove the output off before the first jog, and answer where the machine stands.
+- **A third state.** A move that is stopped half way is over neither point: **Stopped on the way**. The text above had no answer for it.
+- **The connection's offset counts**, not the chosen library machine's, which may be another one.
+- **Up to Go to's height**, the setup's clearance; the machine top while the work Z is not known.
+- **More sets the side back to Spindle:** probing, a console line, any run but the tab's own session.
+- **Zeroed at beam** is the chip's text, as Zero at beam is the button's.
+- **Offset changed needs no look at the plan's copy:** a run is refused when that differs from the connected machine's (`laserDiffers`).
 
 ## 4. Reuse and changes
 
@@ -211,7 +219,7 @@ By value for this user; each ships alone.
 | Slice                     | Content                                                                                                                                 | Size   | Why here                                                                                             |
 | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ------ | ---------------------------------------------------------------------------------------------------- |
 | **LS1** (done 2026-12-23) | The tab (values, mode, Calibrate… moved) and Test fire as a session, without trace: [run-laser.md](../modes/run-laser.md#the-laser-tab) | M      | The user's sentence, answered. Works with a rough offset or none. If it must be split: the tab first |
-| **LS2**                   | Beam readout, Over the point, Zero at beam                                                                                              | S      | Makes the rough offset harmless for etching; almost all of it exists                                 |
+| **LS2** (done 2026-12-23) | Beam readout, Over the point, Zero at beam: [run-laser.md](../modes/run-laser.md#over-the-point)                                        | S      | Makes the rough offset harmless for etching; almost all of it exists                                 |
 | **LS3**                   | Frame and Focus check before a run                                                                                                      | S to M | Good to have earlier than the head change, but a run offers both already                             |
 
 Each slice moves its part of this design into [run-laser.md](../modes/run-laser.md), [run-layout.md](../modes/run-layout.md) and, for LS1, [run-laser-calibration.md](../modes/run-laser-calibration.md) and [run.md § 7](../modes/run.md#7-what-dfyom-never-does-on-a-real-machine) (the switch also happens in a session), with the `laser-head` help article.
@@ -222,4 +230,4 @@ Each slice moves its part of this design into [run-laser.md](../modes/run-laser.
 
 1. **LSQ1 – How often to ask for goggles and shield.** (a) Once per session, until Finish or Stop. (b) Before every shot. _Recommendation: (a);_ a session is a few minutes with you in front of it, and a tick at every shot is soon clicked without reading.
 2. **LSQ2 – Zero at beam in a setup that also mills.** (a) Allowed, with a warning in the pre-flight. (b) Refused. _Recommendation: (a);_ marks added to a part already milled need exactly this, and the warning says what the next milled cut would carry.
-3. **LSQ3 – Your red pointer.** Is it lit when the laser has power and the beam is off, and does it meet the burnt spot? _Recommendation: look at it at the first test fire (LS1);_ nothing waits for the answer. If it does both, Frame shows the way by itself and **Not fired here** can go for your machine.
+3. **LSQ3 – Your red pointer.** _First answer (2026-12-23): it probably stands about 2 mm beside the beam, so **Not fired here** stays._ Is it lit when the laser has power and the beam is off, and does it meet the burnt spot? _Recommendation: look at it at the first test fire (LS1);_ nothing waits for the answer. If it does both, Frame shows the way by itself and **Not fired here** can go for your machine.

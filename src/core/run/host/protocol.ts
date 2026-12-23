@@ -184,6 +184,11 @@ export const LaserReadingSchema = z.object({
   fired: z.boolean(),
 })
 export type LaserReading = z.output<typeof LaserReadingSchema>
+/** One absolute jog (MPos, mm) at mm/min. */
+export const JogStepSchema = z.object({ to: Vec3Schema, feed: z.number().positive().max(1e6) })
+/** DF1230 LS2: where the machine stands after `laserMove`; absent: it does not rest in Idle. */
+export const LaserMoveSchema = z.object({ at: Vec3Schema.exactOptional() })
+export type LaserMove = z.output<typeof LaserMoveSchema>
 export const HeadChangeStatusSchema = HeadWaitSchema.extend({
   stage: z.enum(HEAD_STAGES),
   powerCheck: z.boolean(),
@@ -668,6 +673,16 @@ export const MachineActionSchema = z.discriminatedUnion('kind', [
     continuous: z.boolean().exactOptional(),
   }),
   z.object({ kind: z.literal('jogCancel') }),
+  /**
+   * DF1230 LS2: the beam over the spindle's place, or back (docs/modes/run-laser.md#over-the-point):
+   * jogs in spindle mode with the output proven off, never down; answers `LaserMoveSchema` once the
+   * machine stands. `from`: where the steps were planned from; elsewhere they are refused.
+   */
+  z.object({
+    kind: z.literal('laserMove'),
+    from: Vec3Schema,
+    steps: z.array(JogStepSchema).min(1).max(3).readonly(),
+  }),
   z.object({
     kind: z.literal('setWorkZero'),
     axes: z.array(z.enum(AXES)).min(1).max(3).readonly(),

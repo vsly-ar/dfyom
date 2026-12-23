@@ -2,13 +2,14 @@
 // The laser head in Run's UI (DF234 LZ3): the head-change dialog asks its power check and no key
 // confirms it, laser mode's and the pending restore's notices, the pre-flight's line. Against the
 // fake bridge (run-mode.fixture.tsx). Doc: docs/modes/run-laser.md#testing
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { AppError } from '../../../../shared/errors/app-error'
 import { expectNoAxeViolations } from '../../test/render'
 import { PRIMARY_KEY_ARM_MS } from '../../ui/Dialog/primary-key'
 import { aimStepMm } from './machine-state'
 import { connectAndHome, machineGroup, ok, renderRun } from './run-mode.fixture'
+import { runStoreOf } from './run-store'
 
 const LASER = { name: 'IR 2 W', powerCheck: true }
 const LINES = ['$32=1', '$30=1000', '$31=0']
@@ -231,6 +232,25 @@ describe('the pre-flight', () => {
     expect(t.callsOf('run.job.start')).toEqual([])
     await t.user.click(again.start)
     await waitFor(() => expect(t.callsOf('run.job.start')).toMatchObject([{ laserSafety: true }]))
+  })
+
+  it('says that X0 Y0 is the beam’s, and that the offset changed since (DF1230)', async () => {
+    const { t, open } = await withLaser(false)
+    const offset = (x: number) => t.machine.push({ laser: { ...LASER, offset: [x, 2] } })
+    offset(-45)
+    const { dialog } = await open()
+    const row = () => dialog.querySelector('[data-beam-zero-check]')
+    expect(row()).toBeNull()
+    act(() => runStoreOf(t.bridge).setState({ beamZero: { g54: [1, 1], offset: [-45, 2] } }))
+    expect(row()).toHaveTextContent('At the beam')
+    expect(row()).not.toHaveTextContent('Offset changed')
+    await expectNoAxeViolations(dialog)
+    offset(-44)
+    expect(row()).toHaveTextContent('Offset changed')
+    offset(-45)
+    // zeroed anew by hand
+    t.machine.push({ workZero: [2, 1, 1] })
+    expect(row()).toBeNull()
   })
 
   it('with an air output its line is asked too', async () => {

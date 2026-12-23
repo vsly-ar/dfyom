@@ -33,7 +33,22 @@ import { activeJob, isConnected, isHeld } from './machine-state'
 import { stopAndStartNextFlag, type SkipTarget } from './run-skip'
 import { runMessages } from '../../messages/run'
 import type { Piece } from '../../../../core/run/piece'
-import type { LaserFire, LaserReading, LaserStep } from '../../../../core/run/host/protocol'
+import type {
+  LaserFire,
+  LaserMove,
+  LaserReading,
+  LaserStep,
+} from '../../../../core/run/host/protocol'
+import {
+  aimAfter,
+  aimMove,
+  beamZeroValues,
+  SPINDLE_AIM,
+  type AimMove,
+  type LaserAim,
+  type LaserSide,
+} from '../../../../core/run/laser-aim'
+import type { AppResult } from '../../../../shared/result'
 import type { LaserTestKind } from '../../../../core/run/laser-switch'
 import type { FocusLine, LaserCell } from '../../../../core/run/laser-tests'
 import {
@@ -649,6 +664,57 @@ const ENDS_MOVE: ReadonlySet<string> = new Set([
   'run.job.continue',
 ])
 
+/** DF1230: the commands after which the machine stands somewhere else: the aim is the spindle's. */
+const ENDS_AIM: ReadonlySet<string> = new Set([
+  'run.machine.home',
+  'run.align.goto',
+  'run.machine.probe',
+  'run.machine.probeSetter',
+  'run.machine.repeatability',
+  'run.machine.surfacePoint',
+  'run.workArea.calibrate',
+])
+
+/** DF1230 LS2: G54 X/Y (MPos, mm) as set at the beam, and the offset it was set with. */
+export interface BeamZero {
+  readonly g54: XY
+  readonly offset: XY
+}
+
+/** The zero at the beam while the controller still has it; also after an undo or a reconnect. */
+export const beamZeroNow = (s: Pick<RunState, 'status' | 'beamZero'>): BeamZero | undefined =>
+  s.beamZero !== undefined &&
+  isConnected(s.status) &&
+  s.beamZero.g54.every((v, i) => Math.abs(v - s.status.workZero[i]!) < 2e-3)
+    ? s.beamZero
+    : undefined
+
+export interface LaserMoveHow {
+  readonly offset: XY
+  /** The setup's clearance (mm); undefined: the default. */
+  readonly clearance: number | undefined
+  /** mm/min. */
+  readonly feed: { readonly xy: number; readonly z: number }
+}
+
+/** The steps of **Over the point** from where the machine stands (docs/modes/run-laser.md#over-the-point). */
+export const planLaserMove = (
+  s: Pick<RunState, 'status' | 'laserAim' | 'zUnset' | 'setupChange' | 'zeroSinceChange'>,
+  to: LaserSide,
+  how: Pick<LaserMoveHow, 'offset' | 'clearance'>,
+): AppResult<AimMove | undefined> =>
+  aimMove({
+    aim: s.laserAim,
+    to,
+    offset: how.offset,
+    clearance: how.clearance,
+    from: s.status.mpos,
+    wco: wcoOf(s.status),
+    zeroLevel: s.status.zeroLevel,
+    envelope: s.status.envelope,
+    workZUnset: workZStale(s),
+  })
+
 /**
  * DF1199: the work zero's Z is the last tool's or setup's: a tool change waits and Z was not set
  * since, or a setup change is pending and Z was not. Go to then never comes down to a work Z.
@@ -951,7 +1017,18 @@ export interface RunState {
    * v0.5 RV5: the last X/Y zero this window set, for "Undo zero change": G54 X/Y before and
    * after (MPos mm); dropped when the connection closes.
    */
-  readonly zeroUndo: { readonly before: XY; readonly after: XY } | undefined
+  readonly zeroUndo:
+    { readonly before: XY; readonly after: XY; readonly beam?: BeamZero | undefined } | undefined
+  /**
+   * DF1230 LS2: which head stands over the point the operator aims at. Only a move that has ended
+   * changes the side; a connect, homing, Go to, probing and a run set it to the spindle.
+   * Doc: docs/modes/run-laser.md#over-the-point
+   */
+  readonly laserAim: LaserAim
+  /** DF1230 LS2: the machine position of the last test fire, while the machine stays homed. */
+  readonly laserFiredAt: Vec3 | undefined
+  /** DF1230 LS2: the last zero at the beam, until X or Y is zeroed again (`beamZeroNow`). */
+  readonly beamZero: BeamZero | undefined
   /**
    * Hardening DF620: the last X and/or Y zero this window set, by any path (the Zero buttons, Set
    * X/Y zero and its probing, the alignment step, the setup change, a quick slot, a restore):
@@ -1253,6 +1330,10 @@ export interface RunState {
    * true once set, remembered for `undoXyZero`.
    */
   setXyZero(g54: { readonly x?: number; readonly y?: number }): Promise<boolean>
+  /** DF1230 LS2: brings the beam or the spindle over the point (`run.laser.move`), through the guard. */
+  moveLaser(to: LaserSide, how: LaserMoveHow, opts?: { readonly anyway?: boolean }): Promise<void>
+  /** DF1230 LS2: the beam's place becomes X0 Y0, with the side Beam; Z stays. */
+  zeroAtBeam(offset: XY): Promise<void>
   /** v0.5 RV5: G54 X/Y back to before the last `setXyZero`. */
   undoXyZero(): Promise<void>
   /** v0.5 RV5 (virtual machine): lays the stock once per connection and setup (`key`). */
@@ -1442,6 +1523,8 @@ export function createRunStore(
   /** DF93: the file load in progress; a close or another load moves it on (stale reads drop). */
   let fileLoad = 0
 
+  /** DF1230: the job of this window's last Test fire session; `starting` until its id is known. */
+  let ownSession: string | undefined
   const store = createStore<RunState>()((set, get) => {
     /** One command; a refusal goes to the action banner (`op.aborted` is never a failure). */
     const call = async (
@@ -1471,12 +1554,17 @@ export function createRunStore(
       if (r.ok && name === 'run.workZero.set') {
         const { axes = [] } = args as { axes?: readonly string[] }
         get().markZeroed(axes)
+        // DF1230: X or Y zeroed again; `zeroAtBeam` says it anew
+        if (get().beamZero !== undefined && axes.some((a) => a === 'x' || a === 'y'))
+          set({ beamZero: undefined })
         // DF1199: and for the tool change's wait
         if (axes.includes('z') && zWait !== undefined) {
           zWait = { key: zWait.key, z: Number.NaN }
           set({ zUnset: false })
         }
       }
+      // DF1230: the machine goes somewhere else by itself
+      if (r.ok && ENDS_AIM.has(name)) set({ laserAim: SPINDLE_AIM })
       set((s) => {
         const i = s.pending.indexOf(name)
         const pending = i < 0 ? s.pending : [...s.pending.slice(0, i), ...s.pending.slice(i + 1)]
@@ -1627,6 +1715,29 @@ export function createRunStore(
         if (stopNotice !== undefined && arrived(get().status, stopNotice.end)) showStopNotice()
       }
       return r
+    }
+    /**
+     * DF133 RW4 (Q186, Q187): the steps (MPos) of a move through the guard, unless "Go anyway" or
+     * "Jog past once" (used up); false: the notice says why nothing is sent.
+     */
+    const guardAllows = (to: readonly Vec3[], anyway: boolean): boolean => {
+      const s = get()
+      const now = Date.now()
+      const past = s.pastOnceUntil !== undefined && now <= s.pastOnceUntil
+      if (s.pastOnceUntil !== undefined) disarmPastOnce()
+      if (!guardActive(s.status, s.guardSetup, s.guardOff) || past || anyway) return true
+      const from = jogStart(s.status, queued?.end, cancelAt, now)
+      if (from === undefined) {
+        set({ guardNotice: { kind: 'moving' } })
+        return false
+      }
+      const hit = moveGuard(s.status, s.guardSetup!, from, to)
+      if (hit !== undefined) {
+        set({ guardNotice: { kind: 'blocked', item: hit.item, contact: hit.hit.contact } })
+        return false
+      }
+      if (s.guardNotice !== undefined) set({ guardNotice: undefined })
+      return true
     }
     const showStopNotice = (): void => {
       const n = stopNotice
@@ -2417,30 +2528,13 @@ export function createRunStore(
       probeZ: (plateThickness) =>
         job('run.machine.probeZ', { plateThickness }, (probeJobId) => ({ probeJobId })),
       async moveTo(moves, opts = {}) {
-        // DF133 RW4 (Q186, Q187): through the guard unless "Go anyway" or "Jog past once" (used up)
-        const s = get()
-        const now = Date.now()
-        const past = s.pastOnceUntil !== undefined && now <= s.pastOnceUntil
-        if (s.pastOnceUntil !== undefined) disarmPastOnce()
-        if (guardActive(s.status, s.guardSetup, s.guardOff) && !past && opts.anyway !== true) {
-          const g = s.guardSetup!
-          const from = jogStart(s.status, queued?.end, cancelAt, now)
-          if (from === undefined) {
-            set({ guardNotice: { kind: 'moving' } })
-            return false
-          }
-          const hit = moveGuard(
-            s.status,
-            g,
-            from,
+        if (
+          !guardAllows(
             moves.map((m) => m.to),
+            opts.anyway === true,
           )
-          if (hit !== undefined) {
-            set({ guardNotice: { kind: 'blocked', item: hit.item, contact: hit.hit.contact } })
-            return false
-          }
-          if (s.guardNotice !== undefined) set({ guardNotice: undefined })
-        }
+        )
+          return false
         const epoch = moveEpoch
         for (const { to, feed } of moves) {
           // stopped, or the run went on, between two steps: the rest is never sent
@@ -2448,8 +2542,64 @@ export function createRunStore(
           const r = await call('run.machine.jog', { to: [...to], feed })
           if (!r.ok) return false
           queued = { end: [to[0], to[1], to[2]], sentAt: Date.now() }
+          // DF1230: a new place, a new point
+          if (get().laserAim.at !== 'spindle') set({ laserAim: SPINDLE_AIM })
         }
         return true
+      },
+      laserAim: SPINDLE_AIM,
+      laserFiredAt: undefined,
+      beamZero: undefined,
+      async moveLaser(to, how, opts = {}) {
+        const s = get()
+        if (s.pending.includes('run.laser.move')) return
+        const planned = planLaserMove(s, to, how)
+        if (planned.isErr()) {
+          set({ actionError: planned.unwrapErr().toJSON() })
+          return
+        }
+        const move = planned.unwrap()
+        if (move === undefined) return
+        const { mpos } = s.status
+        const from: Vec3 = [mpos[0], mpos[1], mpos[2]]
+        const steps = move.steps.map((x) => x.to)
+        const last = steps.at(-1)
+        if (last === undefined) {
+          set({ laserAim: aimAfter(s.laserAim, move, from, from) })
+          return
+        }
+        if (!guardAllows(steps, opts.anyway === true)) return
+        // until the machine stands again neither side is claimed
+        const moving: LaserAim = { at: 'between', point: move.point }
+        set({ laserAim: moving })
+        queued = { end: [last[0], last[1], last[2]], sentAt: Date.now() }
+        const r = await call('run.laser.move', {
+          from,
+          steps: move.steps.map((x) => ({
+            to: [...x.to],
+            feed: x.axis === 'z' ? how.feed.z : how.feed.xy,
+          })),
+        })
+        queued = undefined
+        // a disconnect, homing or a run has set the side meanwhile
+        if (get().laserAim !== moving) return
+        const at = r.ok ? (r.value as LaserMove).at : undefined
+        const moved = r.ok || r.error.frames.some((f) => f.data?.['moved'] === true)
+        set({ laserAim: moved ? aimAfter(s.laserAim, move, from, at) : s.laserAim })
+      },
+      async zeroAtBeam(offset) {
+        const s = get()
+        if (s.laserAim.at !== 'beam') return
+        const before: XY = [s.status.workZero[0], s.status.workZero[1]]
+        const values = [...beamZeroValues(offset), 0]
+        const r = await call('run.workZero.set', { axes: ['x', 'y'], values })
+        if (!r.ok) return
+        const [x, y] = (r.value as { workZero: Vec3 }).workZero
+        set({
+          zeroUndo: { before, after: [x, y], beam: s.beamZero },
+          beamZero: { g54: [x, y], offset },
+        })
+        zeroSet(r, ['x', 'y'])
       },
       async alignGoto(setupId, to) {
         const planId = get().planId
@@ -2624,6 +2774,7 @@ export function createRunStore(
       async setXyZero(g54) {
         // G10 L20 at the current position (Idle: it does not move), as restoreWorkZero does
         const s = get().status
+        const beam = get().beamZero
         const before: XY = [s.workZero[0], s.workZero[1]]
         const after: XY = [g54.x ?? before[0], g54.y ?? before[1]]
         const axes = [...(g54.x === undefined ? [] : ['x']), ...(g54.y === undefined ? [] : ['y'])]
@@ -2631,7 +2782,7 @@ export function createRunStore(
         const values = [s.mpos[0] - after[0], s.mpos[1] - after[1], s.wpos[2]]
         const r = await call('run.workZero.set', { axes, values })
         if (!r.ok) return false
-        set({ zeroUndo: { before, after } })
+        set({ zeroUndo: { before, after, beam } })
         zeroSet(r, axes)
         return true
       },
@@ -2641,7 +2792,7 @@ export function createRunStore(
         const s = get().status
         const values = [s.mpos[0] - u.before[0], s.mpos[1] - u.before[1], s.wpos[2]]
         const r = await call('run.workZero.set', { axes: ['x', 'y'], values })
-        if (r.ok) set({ zeroUndo: undefined })
+        if (r.ok) set({ zeroUndo: undefined, beamZero: u.beam })
         zeroSet(r, ['x', 'y'])
       },
       async layVirtualStock(key, stock) {
@@ -2960,6 +3111,11 @@ export function createRunStore(
           n: job.headChange.n,
           step,
           ...(fire === undefined ? {} : { fire }),
+        }).then(async (r) => {
+          if (!r.ok || step !== 'testFire') return
+          // main's mirror, newer than the last push: the cross ends where it began
+          const now = await bridge.call('run.status.get', {})
+          if (now.ok) set({ laserFiredAt: (now.value as RunStatus).mpos })
         })
       },
       setLaserTestOpen: (laserTestOpen) => set({ laserTestOpen }),
@@ -2986,7 +3142,10 @@ export function createRunStore(
         if (get().laserSession?.switching === true || get().pending.includes('run.laserTest.start'))
           return
         const safety = get().laserSafety ? { laserSafety: true } : {}
+        // its status may come before the reply
+        ownSession = 'starting'
         const r = await call('run.laserTest.start', { spec: { test: 'fire' }, ...safety })
+        ownSession = r.ok ? (r.value as { jobId: string }).jobId : undefined
         if (!r.ok) return
         const { jobId } = r.value as { jobId: string }
         set({
@@ -3141,6 +3300,24 @@ export function createRunStore(
     if (check !== undefined) store.setState({ settingsCheck: check })
   }
 
+  /**
+   * DF1230 LS2: the side and the test fire's place go with the position; a run, a test or a console
+   * line takes the machine elsewhere. The session of the Laser tab moves nothing by itself.
+   */
+  const laserAimOnStatus = (status: RunStatus): void => {
+    const s = store.getState()
+    const known =
+      isConnected(status) &&
+      status.homed &&
+      status.positionUnverified !== true &&
+      !status.state.startsWith('Home')
+    if (!known && s.laserFiredAt !== undefined) store.setState({ laserFiredAt: undefined })
+    const job = status.job
+    const other = job !== undefined && ownSession !== 'starting' && ownSession !== job.jobId
+    if (s.laserAim.at !== 'spindle' && (!known || other || status.console === true))
+      store.setState({ laserAim: SPINDLE_AIM })
+  }
+
   const onStatus = (status: RunStatus): void => {
     // SO5: the axes whose work zero changed while a setup change is pending
     const before = store.getState()
@@ -3158,6 +3335,7 @@ export function createRunStore(
     store.setState({ status, probeCheck })
     if (rewritten && status.settingsWrites !== undefined) void recheckSettings()
     onJogStatus(status)
+    laserAimOnStatus(status)
     // a closed connection ends the setup sequence (the stock is no longer on a known machine)
     if (status.connection.state === 'closed' && store.getState().settingsCheck !== undefined)
       store.setState({ settingsCheck: undefined })

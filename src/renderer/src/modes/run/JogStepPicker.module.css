@@ -112,6 +112,14 @@
     grid-column: 1 / -1;
   }
 
+  /* DF1230: no cell past the track in the Test fire session's column either: they share its width,
+     each at least as wide as its label */
+  .ladder > .cell {
+    flex: 1 1 24px;
+    min-width: min-content;
+    padding: 0 2px;
+  }
+
   .toolSteps > .cell {
     min-width: 44px;
   }

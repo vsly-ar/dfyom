@@ -14,6 +14,7 @@ import {
   type AsyncAppResult,
   type Option,
 } from '../../shared/result'
+import { parseWith } from '../../shared/parse'
 import { defineCommand, defineQuery, type AnyCommand, type QueryDef } from '../commands/define'
 import type { JobContext, JobDirectory, Services } from '../commands/context'
 import { loadPlan, snapshotById } from '../plan/plan'
@@ -70,7 +71,9 @@ import {
   WorkAreaSettingSchema,
   type MachineAction,
   LASER_STEPS,
+  JogStepSchema,
   LaserFireSchema,
+  LaserMoveSchema,
   LaserReadingSchema,
   type LaserStep,
 } from './host/protocol'
@@ -992,6 +995,27 @@ export const runJobLaser = defineCommand({
     return (await run(jobId, n, step, args.fire)).map((reading) =>
       reading === undefined ? {} : { reading },
     )
+  },
+})
+
+/**
+ * DF1230 LS2: the beam over the point the spindle stood at, or the spindle back: the window plans
+ * the steps (`aimMove`), the host checks and sends them as one. Not an agent tool: an agent jogs.
+ * Doc: docs/modes/run-laser.md#over-the-point
+ */
+export const runLaserMove = defineCommand({
+  kind: 'effect',
+  name: 'run.laser.move',
+  summary: 'Move the beam or the spindle over the point, beam off; answers where it stands.',
+  title: () => 'Over the point',
+  machine: true,
+  agentTool: false,
+  args: z.object({ from: Vec3Schema, steps: z.array(JogStepSchema).min(1).max(3) }),
+  result: LaserMoveSchema,
+  async run(_doc, args, ctx) {
+    const where = 'run.laser.move'
+    const r = await act(ctx.services, { kind: 'laserMove', ...args }, where)
+    return r.andThen((v) => parseWith(LaserMoveSchema, v, where))
   },
 })
 
@@ -2189,6 +2213,7 @@ export const RUN_COMMANDS: readonly AnyCommand[] = [
   runJobContinue,
   runJobHeadChange,
   runJobLaser,
+  runLaserMove,
   runJobSkip,
   runTimeScaleSet,
   runCalibrationCheck,
@@ -2245,6 +2270,7 @@ export const MANUAL_RUN_COMMANDS: readonly AnyCommand[] = [
   runJobContinue,
   runJobHeadChange,
   runJobLaser,
+  runLaserMove,
   runJobSkip,
   runTimeScaleSet,
   // DF93: with `file` only (`planId` answers noProject before it gets here)

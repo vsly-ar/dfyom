@@ -6,6 +6,7 @@ import type { ReactNode } from 'react'
 import { runMessages, runTip } from '../../messages/run'
 import { useReplica } from '../../shell/ShellContext'
 import { Button, Info, StatusChip } from '../../ui'
+import { BeamRow, beamOffset, LaserAimRow } from './LaserAim'
 import {
   canonical,
   laserFireGate,
@@ -41,12 +42,17 @@ export function LaserPanel(): React.JSX.Element {
   const a = useRunStore().getState()
   const status = useRun((s) => s.status)
   const replica = useReplica()
-  const units = useRunUnits(replica.status === 'open' ? replica.doc : undefined)
+  const doc = replica.status === 'open' ? replica.doc : undefined
+  const units = useRunUnits(doc)
   const { laser } = useLaserMachine()
   const entry = useLaserFire()
   const unit = runMessages.dro.units[units]
-  const x = canonical(laser?.offset?.x)
-  const y = canonical(laser?.offset?.y)
+  const [storedX, storedY] = [canonical(laser?.offset?.x), canonical(laser?.offset?.y)]
+  // while connected the connection's: the moves, the zero and the runs go by it
+  const offset = beamOffset(
+    status,
+    storedX === undefined || storedY === undefined ? undefined : [storedX, storedY],
+  )
   const focus = canonical(laser?.focusBelowNose)
   const nm = canonical(laser?.wavelength)
   const calibrateGate = !isConnected(status)
@@ -81,13 +87,20 @@ export function LaserPanel(): React.JSX.Element {
             <dt>{runMessages.laserTest.offset}</dt>
             <dd>
               {value(
-                x === undefined || y === undefined
+                offset === undefined
                   ? undefined
-                  : runMessages.laserTest.offsetText(short(x, units), short(y, units), unit),
+                  : runMessages.laserTest.offsetText(
+                      short(offset[0], units),
+                      short(offset[1], units),
+                      unit,
+                    ),
               )}
             </dd>
             <dt>{runMessages.laserTest.focusBelowNose}</dt>
             <dd>{value(focus === undefined ? undefined : `${short(focus, units)} ${unit}`)}</dd>
+            {offset === undefined || !isConnected(status) || !status.homed ? null : (
+              <BeamRow offset={offset} doc={doc} />
+            )}
           </dl>
         )}
         <Button
@@ -98,6 +111,12 @@ export function LaserPanel(): React.JSX.Element {
           {runMessages.laserTest.button}
         </Button>
       </div>
+      <LaserAimRow
+        offset={offset}
+        doc={doc}
+        gate={fireGate}
+        gateId={fireGate === null ? '' : reasonId(fireGate)}
+      />
       <LaserFireFields entry={entry} units={units}>
         <Button
           disabled={fireGate !== null}
