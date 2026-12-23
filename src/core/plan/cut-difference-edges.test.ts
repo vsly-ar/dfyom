@@ -253,7 +253,7 @@ describe('cut state C4 follow-up: recut Lines and chamfers cut the difference', 
     // another tool than the Line's cutter (the groove may be narrower than it): cut in full
     const wide = (
       (await r.s.run('library.tool.add', {
-        values: libraryInput({ ...V_BIT, name: 'V-bit 90', angle: deg('90') }),
+        values: libraryInput({ ...V_BIT, name: 'V-bit 70', angle: deg('70') }),
       })) as { id: string }
     ).id
     await r.s.run('plan.tool.assign', {

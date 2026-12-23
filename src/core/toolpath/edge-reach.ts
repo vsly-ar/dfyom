@@ -7,6 +7,7 @@
  */
 import { closestOnChains } from '../geometry/2d/measure'
 import type { Loop } from '../geometry/2d/model'
+import { overlap, type Along } from '../geometry/cut-stretches'
 import { EdgeTopIndex } from '../geometry/edge-top'
 import type { Vec2, Vec3 } from '../geometry/model'
 import { FILLET_LIFT, filletToolParts, type FilletTool } from '../geometry/fillet-tool'
@@ -137,7 +138,7 @@ interface EdgeHeights {
   at(p: Vec2): number
 }
 
-type Reached = readonly [from: number, to: number]
+type Reached = Along
 
 export class EdgeReach {
   private readonly index: EdgeTopIndex
@@ -162,7 +163,7 @@ export class EdgeReach {
     private readonly loops: readonly Loop[],
     private readonly shape: BevelShape,
     private readonly tool: ReachTool,
-    stands: readonly TipStand[],
+    private readonly stands: readonly TipStand[],
     private readonly spots: ReachSpots = {},
   ) {
     const { left } = spots
@@ -350,6 +351,57 @@ export class EdgeReach {
   /** The lowest the tip may stand over `p`. */
   floorAt(p: Vec2): number {
     return Math.max(lowest(this.solid, p), lowest([this.shank], p))
+  }
+
+  /** DF1167: per run the stretches the tool reaches; none beside a slope with `level`. */
+  stretches(level = false): (readonly Along[])[] {
+    return this.reached.map((r, i) => (level && this.sloped(this.lines[i]!) ? [] : r))
+  }
+
+  /**
+   * DF1167: per run the stretches that were cut: where the tool stood beside the edge on every ring
+   * (`done`: whether it cut the `k`th at `p`), but not at the places `left`. None beside a slope.
+   */
+  cutAlong(done: (k: number, p: Vec2) => boolean, left: (p: Vec2) => boolean): Along[][] {
+    return this.stretches(true).map((reached, i) => {
+      const run = this.edges.runs[i]!
+      const out: [number, number][] = []
+      let from = 0
+      for (let j = 0; reached.length > 0 && j + 1 < run.length; j++) {
+        const [a, b] = [run[j]!, run[j + 1]!]
+        const l = Math.hypot(b[0] - a[0], b[1] - a[1])
+        if (l < 1e-9) continue
+        const air: Vec2 = [-(b[1] - a[1]) / l, (b[0] - a[0]) / l]
+        const cut = (s: number): boolean => {
+          const u = (s - from) / l
+          const c: Vec2 = [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u]
+          const on = closestOnChains(this.loops, c)
+          const q = on !== undefined && on.distance < ON_EDGE ? on.point : c
+          if (left(q)) return false
+          return this.stands.every((x, k) => {
+            if (done(k, [q[0] + air[0] * x.offset, q[1] + air[1] * x.offset])) return true
+            const near = nearestOf(x.rings, q)
+            return near !== undefined && near.d <= x.reach && done(k, near.p)
+          })
+        }
+        for (const [p, q] of overlap(reached, [[from, from + l]])) {
+          const n = Math.max(1, Math.ceil((q - p) / STEP))
+          let before = cut(p)
+          for (let k = 1; k <= n; k++) {
+            const now = cut(p + ((q - p) * k) / n)
+            if (before && now) {
+              const [x, y] = [p + ((q - p) * (k - 1)) / n, p + ((q - p) * k) / n]
+              const last = out.at(-1)
+              if (last !== undefined && x - last[1] < 1e-6) last[1] = y
+              else out.push([x, y])
+            }
+            before = now
+          }
+        }
+        from += l
+      }
+      return out
+    })
   }
 
   /** How much of run `i` is out of reach where it is left on purpose (plan view, mm). */

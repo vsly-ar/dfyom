@@ -17,6 +17,7 @@ import type { Element, Loop, Region } from './2d/model'
 import {
   DFM_WARNING_CODES,
   type DfmWarning,
+  type LineCutter,
   type OperationGeometry,
   type PartGeometryInput,
   type ProfileSkin,
@@ -393,6 +394,26 @@ export const WallChamferGeometrySchema = z.strictObject({
 })
 
 /** Line (engraved-patterns.md E1): docs/modes/engraved-patterns.md#implementation-e1. */
+/** A Line's cutter, in its geometry and in a run mark (`CutMarkDTO.cutters`). */
+export const LineCutterSchema = exactSchema<LineCutter>()(
+  z.discriminatedUnion('kind', [
+    z.strictObject({
+      kind: z.literal('vBit'),
+      diameter: z.number(),
+      angle: z.number(),
+      tipDiameter: z.number(),
+    }),
+    z.strictObject({
+      kind: z.literal('taperedBall'),
+      diameter: z.number(),
+      tipDiameter: z.number(),
+      taperAngle: z.number(),
+    }),
+    z.strictObject({ kind: z.literal('ball'), diameter: z.number() }),
+    z.strictObject({ kind: z.literal('flat'), diameter: z.number() }),
+  ]),
+)
+
 export const LineGeometrySchema = z.strictObject({
   kind: z.literal('line'),
   id: z.string(),
@@ -422,22 +443,7 @@ export const LineGeometrySchema = z.strictObject({
   blend: z.number().exactOptional(),
   // a split piece's cell: the lines are cut there
   within: z.strictObject({ min: Vec2Schema, max: Vec2Schema }).exactOptional(),
-  cutter: z.discriminatedUnion('kind', [
-    z.strictObject({
-      kind: z.literal('vBit'),
-      diameter: z.number(),
-      angle: z.number(),
-      tipDiameter: z.number(),
-    }),
-    z.strictObject({
-      kind: z.literal('taperedBall'),
-      diameter: z.number(),
-      tipDiameter: z.number(),
-      taperAngle: z.number(),
-    }),
-    z.strictObject({ kind: z.literal('ball'), diameter: z.number() }),
-    z.strictObject({ kind: z.literal('flat'), diameter: z.number() }),
-  ]),
+  cutter: LineCutterSchema,
   through: z.literal(true).exactOptional(),
   walled: z.literal(true).exactOptional(),
   cut: z.literal(true).exactOptional(),

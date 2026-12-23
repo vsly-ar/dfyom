@@ -38,6 +38,8 @@ import {
   type LiftCorner,
 } from '../geometry/outline'
 import { regionArea, regionLoops, type Region } from '../geometry/2d/model'
+import { cutStretches, overlap, uncovered, type CutStretches } from '../geometry/cut-stretches'
+import { EdgeTopIndex, type EdgeTop } from '../geometry/edge-top'
 import { closestOnChains, elementClosest, regionContains } from '../geometry/2d/measure'
 import {
   sidePoint,
@@ -74,7 +76,6 @@ import {
   type FlankRoughing,
   type RecessedBevel,
 } from '../geometry/chamfer-recess'
-import { EdgeTopIndex, type EdgeTop } from '../geometry/edge-top'
 import {
   FILLET_SCALLOP,
   filletBallStands,
@@ -204,6 +205,11 @@ export type EdgeChamferInput = GeneratorInput<
    * walls of the operation. Doc: docs/modes/edge-chamfers.md#stretches
    */
   readonly edges?: ChamferEdges
+  /**
+   * DF1167: with `edges` and a recut chamfer's `material`: the stretches the run cut. The old bevel
+   * is counted as gone there only. Doc: docs/modes/cut-state.md#which-edges-a-run-cut-df1167
+   */
+  readonly cutBefore?: CutStretches
 }
 
 /** The tip Z of an edge chamfer: the bevel's depth below its face. */
@@ -856,10 +862,11 @@ export function generateEdgeChamfer(
         }),
   }
   let reach: EdgeReach | undefined
+  let partly: Rings['partly']
   if (around !== undefined) {
     const best = reachingRings(input, around, made.unwrap(), port, spots)
     if (best.isErr()) return Err(best.unwrapErr())
-    ;({ all, levels, bySide, reach } = best.unwrap())
+    ;({ all, levels, bySide, reach, partly } = best.unwrap())
   }
   const face = stock ? stockFaceSize(op) : undefined
   // EB3d: single sides of a cut loop: open runs along the chosen sides, each end shaped by its
@@ -880,6 +887,9 @@ export function generateEdgeChamfer(
   const groups: Group[][] = []
   // RE7: what no way in from the air reaches (mm)
   let lost = 0
+  // DF1167: what each ring really cut, and the corners left without their lift
+  const did: Did[] = []
+  const unlifted: Vec2[] = []
   for (const ring of levels.flat()) {
     const rings = stock
       ? Ok([])
@@ -893,7 +903,10 @@ export function generateEdgeChamfer(
       .filter((l) => {
         // RE7: a corner whose lift would touch a wall stays round, the rest of the edge is cut
         const free = reach?.liftClear(l.lift.crease, l.lift.top, ring.depth) !== false
-        if (!free) lost += dist(l.lift.crease, l.lift.top)
+        if (!free) {
+          lost += dist(l.lift.crease, l.lift.top)
+          unlifted.push(l.lift.top)
+        }
         return free
       })
     const group: Group[] = []
@@ -934,6 +947,9 @@ export function generateEdgeChamfer(
             .flatMap((r) =>
               reachedRuns(reach, r, ring, rough === undefined && fillet === undefined, op.onZ),
             )
+            .flatMap((r) => (partly?.rings.has(ring) === true ? runsWhere(r, partly.near) : [r]))
+    const cutNow: Seg[] = []
+    const loopsOf = stock ? 0 : rings.unwrap().filter((x) => x.length > 0).length
     for (const run of runs) {
       const climb = st.direction === 'climb'
       const segs = climb ? run.segs : [...run.segs].reverse().map(segReverse)
@@ -969,6 +985,7 @@ export function generateEdgeChamfer(
         const refused = noRoughAir(input, tool.diameter)
         if (refused.isErr()) return Err(refused.unwrapErr())
       }
+      cutNow.push(...segs)
       group.push({
         items,
         kind: rough !== undefined ? 'rough' : ring.bevel ? 'finish' : 'rough',
@@ -982,6 +999,11 @@ export function generateEdgeChamfer(
       })
     }
     groups.push(group)
+    did.push({
+      segs: cutNow,
+      whole: loopsOf > 0 && group.length === loopsOf && group.every((g) => g.closed),
+      ...(partly?.rings.has(ring) === true ? { only: partly.near } : {}),
+    })
   }
   const total = groups.reduce((s, g) => s + g.length, 0)
   if (rough !== undefined && sideEnds !== undefined && reach === undefined && total === 0) {
@@ -1076,6 +1098,7 @@ export function generateEdgeChamfer(
         ? { sharp: [{ operation: op.id, length, of: reach.length, ...steep }] }
         : {}),
       ...(into > INTO_WASTE ? { intoOffcut: into } : {}),
+      ...(rough === undefined && fillet === undefined ? cutEdgesOf(op, reach, did, unlifted) : {}),
     })
   }
   // DF668: an edge that is not level: every fed move follows the edge's height beside it
@@ -1094,6 +1117,55 @@ export function generateEdgeChamfer(
   )
 }
 
+/** DF1167: what a ring cut: all of its loops, or some stretches (`only`: it cut nothing but air elsewhere). */
+interface Did {
+  readonly segs: readonly Seg[]
+  readonly whole: boolean
+  readonly only?: (p: Vec2) => boolean
+}
+
+/** DF1167: a place was cut when the tool's axis passed this near (mm). */
+const PASSED = 0.03
+
+/** DF1167: the stretches of `op`'s edges its bevel was cut on; absent when there are none. */
+function cutEdgesOf(
+  op: EdgeChamferOperation,
+  reach: EdgeReach,
+  did: readonly Did[],
+  unlifted: readonly Vec2[],
+): Pick<Toolpath, 'cutEdges'> {
+  const runs = reach.cutAlong(
+    (k, p) => {
+      const ring = did[k]
+      if (ring === undefined) return false
+      return (
+        ring.whole ||
+        ring.only?.(p) === false ||
+        ring.segs.some((s) => dist(segPoint(s, segClosest(s, p)), p) <= PASSED)
+      )
+    },
+    // the metal in a corner without its lift reaches a bevel's width along both edges
+    (q) => unlifted.some((c) => dist(c, q) <= 2 * op.width),
+  )
+  return runs.some((r) => r.length > 0) ? { cutEdges: [{ operation: op.id, runs }] } : {}
+}
+
+/** DF1167: the stretches of `run` where `near` holds. */
+function runsWhere(run: Run, near: (p: Vec2) => boolean): Run[] {
+  const parts = run.closed
+    ? runsOf(run.segs, undefined, undefined, (p) => !near(p))
+    : openRuns(run.segs, (p) => !near(p))
+  const { segs: _all, closed: _closed, pre: _pre, post: _post, airIn, airOut, ...rest } = run
+  const first = near(segPoint(run.segs[0]!, 0))
+  const last = near(segPoint(run.segs.at(-1)!, 1))
+  return parts.map((r, i) => ({
+    ...rest,
+    ...r,
+    ...(airIn === true && first && i === 0 ? { airIn } : {}),
+    ...(airOut === true && last && i === parts.length - 1 ? { airOut } : {}),
+  }))
+}
+
 /** RE7: two edges are at one height within this (mm). */
 const SAME_LEVEL = 1e-3
 /** RE7: rings that leave this much less sharp are better (mm); less than `LEAST_STRETCH` is not said. */
@@ -1105,6 +1177,11 @@ interface Rings {
   readonly levels: EdgeChamferRing[][]
   /** DF950: cut with the cone's side alone. */
   readonly bySide: boolean
+  /** DF1167: rings inside a recut chamfer's old bevel, cut only where `near` metal still stands. */
+  readonly partly?: {
+    readonly rings: ReadonlySet<EdgeChamferRing>
+    readonly near: (p: Vec2) => boolean
+  }
 }
 
 /** The rings of `op`, the input's operation (RE7: or it without the walls around). */
@@ -1188,6 +1265,47 @@ const shrunk = (c: Cone, by: number): Cone => {
  * else with the point on the bevel's bottom, else as if there were no walls.
  */
 function reachingRings(
+  input: EdgeChamferInput,
+  around: ChamferEdges,
+  made: Rings,
+  port: Region2dPort,
+  spots: ReachSpots,
+): AppResult<Rings & { readonly reach: EdgeReach }> {
+  const best = ringsReaching(input, around, made, port, spots)
+  const { material, cutBefore, ...inFull } = input
+  if (best.isErr() || material === undefined || input.operation.radius !== undefined) return best
+  // DF1167: the old bevel counts only where the run cut the edge
+  const standing = (reach: EdgeReach) => {
+    const open = uncovered(around.runs, cutBefore)
+    const level = reach.stretches(true)
+    return reach.stretches().map((r, i) => (level[i]!.length === 0 ? [...r] : overlap(r, open[i]!)))
+  }
+  if (standing(best.unwrap().reach).every((r) => r.length === 0)) return best
+  const { operation: op, tool, strategy: st } = input
+  return ringsOf(inFull, op, st.tipOffset ?? 0, st.roughed, port).andThen((all) =>
+    ringsReaching(inFull, around, all, port, spots).map((full) => {
+      // an end mill's terraces are cut in full: the V-bit after them counts on it
+      if (st.rough !== undefined) return full
+      const rings = full.levels.flat()
+      const kept = withoutAsCut(full.levels, op, material.top, tool.tipDiameter ?? 0, tool.angle)
+      const needed = new Set(kept.flat())
+      const metal = new EdgeTopIndex({
+        chains: cutStretches(around.runs, standing(full.reach)).runs,
+      })
+      const far = tool.diameter / 2 + op.width
+      return {
+        ...full,
+        partly: {
+          rings: new Set(rings.filter((x) => !needed.has(x))),
+          near: (p: Vec2) => (metal.place(p)?.d ?? Infinity) <= far,
+        },
+      }
+    }),
+  )
+}
+
+/** `reachingRings` with what of the old bevel the input counts as gone. */
+function ringsReaching(
   input: EdgeChamferInput,
   around: ChamferEdges,
   made: Rings,

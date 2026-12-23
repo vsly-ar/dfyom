@@ -250,3 +250,34 @@ describe('how deep a drilling cycle cuts (DF696)', () => {
     expect(again).toBeCloseTo(2, 9)
   })
 })
+
+describe('a cut an earlier run took part of (DF1314)', () => {
+  /** A 4 × 4 mm patch round (20, 30) gone to `z`, if the material is down to `on` there. */
+  const gone = (z: number, on = 0) => {
+    const cells: number[] = []
+    for (let j = 52; j < 68; j++) for (let i = 32; i < 48; i++) cells.push(i, j)
+    const n = cells.length / 2
+    return {
+      cells: Int32Array.from(cells),
+      heights: new Float64Array(n).fill(z),
+      on: new Float64Array(n).fill(on),
+    }
+  }
+  const hits = (z: number, more: Partial<MaterialOperation>) => {
+    const tp = toolpath(from(20, 30, z))
+    const field = materialField([100, 60], [0, 0], [tp], 3)
+    return expectOk(materialCheck(field, [{ tool: D6, toolpath: tp, ...more }])).hits
+  }
+
+  it('is gone when the operation starts, only where what it was cut into is there', () => {
+    expect(hits(-3, {})).toHaveLength(1)
+    expect(hits(-3, { before: gone(-4) })).toEqual([])
+    expect(hits(-3, { before: gone(-4, -2) })).toHaveLength(1)
+  })
+
+  it('`touch`: only contact counts', () => {
+    expect(hits(-3, { before: gone(-3.2) })).toHaveLength(1)
+    expect(hits(-3, { before: gone(-3.2), touch: true })).toEqual([])
+    expect(hits(-3, { before: gone(-2.5), touch: true })).toHaveLength(1)
+  })
+})

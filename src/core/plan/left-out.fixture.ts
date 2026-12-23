@@ -11,7 +11,9 @@ import { pocket, rect, region2d } from '../design/edge-break.fixture'
 import { createEvaluationScheduler } from '../design/evaluation'
 import { loadManifold } from '../geometry/manifold'
 import { deg, len, libraryInput } from '../library/library.fixture'
-import type { ExportFiles } from '../post/plan-export'
+import { exportPlan, type ExportFiles } from '../post/plan-export'
+import { runPlanHash } from '../run/plan-hash'
+import type { LastCutEdges, MachineService } from '../run/service'
 import { createToolpathCache } from '../toolpath/cache'
 import type { PlanWarning } from './checks'
 import { flat6, planSetup } from './plan.fixture'
@@ -73,6 +75,9 @@ export async function planOf(
   await s.run('project.apply', {})
   const planId = await s.create({ machineLibraryItemId: s.machineId })
   const workers = createInProcessWorkers({ region2d: () => Ok(region2d), solids: loadManifold })
+  // DF1167: what the machine says of its last run (`ran`)
+  let last: LastCutEdges | undefined
+  const machine = { lastCutEdges: () => last } as unknown as MachineService
   const evaluations = createEvaluationScheduler({ workers, clock: fakeClock(0), region2d })
   const written: string[] = []
   const files: ExportFiles = {
@@ -92,10 +97,12 @@ export async function planOf(
       library: s.library,
       toolpaths: createToolpathCache(),
       exportFiles: files,
+      ...(evaluated ? { machine } : {}),
       ...(evaluated ? { evaluations } : {}),
     },
   })
   evaluations.attach(d)
+  const toolpaths = createToolpathCache()
   const query = (name: string, args: object = {}) =>
     expectOk(d.query(name, { planId, ...args }, ui)).value
   const run = async (name: string, args: object = {}) =>
@@ -125,6 +132,28 @@ export async function planOf(
       for (const x of setups)
         await run('plan.export', { setupId: x.id, target: `/out/${written.length}.nc` })
       return written.splice(0)
+    },
+    /** One setup's program (of several, the chamfer's); `ran`: as the machine's last run has it. */
+    async program(ran = false) {
+      const { setups } = d.doc.plans[planId]!
+      const own = setups.find((x) =>
+        x.operations.some((o) => o.designOperationIds.includes(CHAMFER)),
+      )
+      const of = setups.length > 1 && own !== undefined ? { setupId: own.id } : {}
+      const services = { workers, region2d, toolpaths, ...(evaluated ? { evaluations } : {}) }
+      const e = expectOk(await exportPlan(d.doc, planId, services, of))
+      const planHash = runPlanHash(d.doc.plans[planId]!, e.setupId)
+      if (ran) last = { planId, setupId: e.setupId, planHash, edges: e.cutEdges }
+      return e
+    },
+    /** One setup's program, or why there is none. */
+    exported() {
+      const { setups } = d.doc.plans[planId]!
+      const own = setups.find((x) =>
+        x.operations.some((o) => o.designOperationIds.includes(CHAMFER)),
+      )
+      const services = { workers, region2d, toolpaths, ...(evaluated ? { evaluations } : {}) }
+      return exportPlan(d.doc, planId, services, { setupId: own!.id })
     },
     findings: () => (query('plan.warning.list') as { warnings: PlanWarning[] }).warnings,
   }

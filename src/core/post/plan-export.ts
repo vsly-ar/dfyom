@@ -9,6 +9,7 @@ import { laserFilePath } from '../../shared/export-paths'
 import { Err, fail, Ok, type AppResult, type AsyncAppResult } from '../../shared/result'
 import { defineCommand } from '../commands/define'
 import type { JobProgress, Services } from '../commands/context'
+import { planCutEdges, type OperationCutEdges } from '../plan/cut-edges'
 import { chamferSteps } from '../plan/chamfer-steps'
 import { PlanWarningSchema, type PlanWarning } from '../plan/checks'
 import { planOperationInputs, type PlanOperationInput } from '../plan/inputs'
@@ -118,6 +119,7 @@ import {
   materialRule,
   materialParams,
   setupMaterialCheck,
+  unsureFinding,
 } from '../plan/material-check'
 import { ownerFindings } from '../plan/passes/roughing'
 import {
@@ -260,6 +262,11 @@ export interface PlanExport extends ProgramExport {
    * program's.
    */
   readonly apart: readonly string[]
+  /**
+   * DF1167: the stretches of chamfer edges the program cuts, for the run marks
+   * (docs/modes/cut-state.md#which-edges-a-run-cut-df1167).
+   */
+  readonly cutEdges: readonly OperationCutEdges[]
   /**
    * DF691: whether the program may start at `line` (1-based), up to line `until`: an operation
    * from there on that counts on one left out and not proven refuses it (`plan.check`, rule
@@ -747,8 +754,11 @@ export async function exportPlan(
   if (materialResult.isErr())
     return Err(materialResult.unwrapErr().withContext(where, { planId, setupId: setup.id }))
   const found = materialResult.unwrap()
+  const hits = found.hits.map((h) => ({ ...h, index: there[h.index]! }))
+  // DF1314: a chamfer or Line cut again, where the run's mark does not settle it: said, not refused
+  const unsure = hits.filter((h) => h.unsure === true)
   const material = {
-    hits: found.hits.map((h) => ({ ...h, index: there[h.index]! })),
+    hits: hits.filter((h) => h.unsure !== true),
     engagements: found.engagements.map((g) => ({ ...g, index: there[g.index]! })),
     // DF1115: what the program's clearing and slope finishes leave above their floors
     standing: found.standing.map((s) => ({ ...s, index: there[s.index]! })),
@@ -772,7 +782,7 @@ export async function exportPlan(
       services.region2d,
       true,
     ).map((c) => ({
-      hits: c.hits.map((h) => ({ ...h, index: k[h.index]! })),
+      hits: c.hits.flatMap((h) => (h.unsure === true ? [] : [{ ...h, index: k[h.index]! }])),
       deepest: new Map([...(c.deepest ?? [])].map(([n, d]) => [k[n]!, d])),
     }))
   // a move into material still there (travel by TV-1, a cut above the cutting height)
@@ -1160,6 +1170,7 @@ export async function exportPlan(
           ...partFailed,
           ...e.warnings,
           ...engagements,
+          ...unsure.map((h) => unsureFinding(setup.id, all[h.index]!.planOperationId, h)),
           // as Plan's own list says them: at the operation they belong to (PW8)
           ...ownerFindings(leftStanding),
           ...unfinishedWarnings,
@@ -1173,6 +1184,9 @@ export async function exportPlan(
         ),
       ),
       apart: [...new Set(apart)],
+      cutEdges: inProgram.flatMap((x, i) =>
+        exportedFrom !== undefined && i < exportedFrom ? [] : planCutEdges(x, finalPath(i)),
+      ),
       startAtLine: (
         line: number,
         until: number | undefined,
@@ -1466,6 +1480,7 @@ function exportDrawnOnly(
       ...e.warnings,
     ],
     apart: [],
+    cutEdges: [],
     // a line inside the laser's part is refused by Run's head change check (headOrder)
     startAtLine: () => Ok(undefined),
     cutBeforeStart: () =>
@@ -2005,7 +2020,7 @@ export const planExport = defineCommand({
     warnings: z
       .array(PlanWarningSchema)
       .describe(
-        'plan.stockChanged (the program is for another stock than the part now has), plan.machine and plan.travel.engagement findings; they never block the export',
+        'plan.stockChanged (the program is for another stock than the part now has), plan.machine, plan.travel.engagement and plan.check (rule recutUnsure) findings; they never block the export',
       ),
     softLimitChecked: z
       .boolean()

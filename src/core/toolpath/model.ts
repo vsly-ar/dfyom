@@ -13,6 +13,7 @@ import type {
   Vec2,
   Vec3,
 } from '../geometry/model'
+import type { Along } from '../geometry/cut-stretches'
 import type { MaterialBand } from '../geometry/through-depth'
 import type { PlannerSettings } from './motion-time'
 
@@ -254,6 +255,18 @@ export interface Toolpath {
    * one. Doc: docs/modes/edge-chamfers.md#offcuts-beside-the-edge
    */
   readonly intoOffcut?: number
+  /** DF1167: which stretches of its chamfers' edges it cuts; absent: not known. */
+  readonly cutEdges?: readonly CutEdges[]
+}
+
+/**
+ * DF1167: per edge run of a chamfer the stretches its bevel was cut on, from where to where along it
+ * in plan view (mm). Doc: docs/modes/cut-state.md#which-edges-a-run-cut-df1167
+ */
+export interface CutEdges {
+  /** Its design operation. */
+  readonly operation: string
+  readonly runs: readonly (readonly Along[])[]
 }
 
 /** RE7: how much of a chamfer's edges stays sharp (mm). */

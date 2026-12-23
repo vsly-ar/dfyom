@@ -9,6 +9,7 @@ import { GENERALIZED_TOOL_TYPES } from '../library/tool.dto'
 import { FeatureDtoSchema, FeatureIdSchema, FeatureRoleSchema } from './feature.dto'
 import { ShapeDtoSchema, ShapeIdSchema, StoredShapeIdSchema } from './shape.dto'
 import { DIRECTIONS } from '../geometry/face'
+import { LineCutterSchema } from '../geometry/schemas'
 import { PLANE_HINGES, PLANE_ID_PATTERN } from '../geometry/plane'
 import { RELIEF_KINDS, RELIEF_WALLS } from '../geometry/relief'
 
@@ -555,6 +556,25 @@ export const CutMarkDtoSchema = z.object({
    * only the difference to them. Absent on hand marks and run marks written before C4.
    */
   asCut: z.array(OperationDtoSchema).optional(),
+  /**
+   * DF1167 (docs/modes/cut-state.md#which-edges-a-run-cut-df1167): per chamfer of `asCut` the
+   * stretches of its edges the run cut, in the face frame (mm); `whole`: nothing stayed sharp.
+   * A chamfer not listed: not known, so it is cut in full again.
+   */
+  cutEdges: z
+    .record(
+      z.string(),
+      z.object({
+        runs: z.array(z.array(z.tuple([z.number(), z.number(), z.number()]))),
+        whole: z.literal(true).optional(),
+      }),
+    )
+    .optional(),
+  /**
+   * DF1315 (docs/modes/cut-state.md#which-tool-cut-a-line-df1315): per Line of `asCut` the shape
+   * of the tool the run cut its groove with. A Line not listed: not known.
+   */
+  cutters: z.record(z.string(), LineCutterSchema).optional(),
   /**
    * DF249 (docs/modes/cut-state.md#run-marks-remember-every-run-df249): the as-cut operations of
    * the earlier runs that cut this unit on this stock (each recut's run pushes the mark's `asCut`

@@ -38,6 +38,7 @@ import type { MachineValuesDTO } from '../library/machine.dto'
 import type { LaserJobKind } from './laser-switch'
 import type { ConnectProfile } from './live-machine'
 import type { RunOperation } from './operations'
+import type { OperationCutEdges } from '../plan/cut-edges'
 import type { OperationFeature } from './places'
 import { OperationRecordSchema, type StartCuts } from './operation-record'
 import { ToolInSpindleSchema } from './spindle-tool'
@@ -365,6 +366,14 @@ export interface RunProgram {
   readonly runOperations?: readonly RunOperation[]
 }
 
+/** DF1167: what the last run cut of chamfer edges, and the plan it cut them of. */
+export interface LastCutEdges {
+  readonly planId: string
+  readonly setupId: string
+  readonly planHash: string
+  readonly edges: readonly OperationCutEdges[]
+}
+
 /** What `run.job.start` tells the machine port about a plan run (M5, M7). */
 export interface JobAbout {
   readonly plan: RunPlan
@@ -387,6 +396,11 @@ export interface JobAbout {
    * run before (docs/modes/run-operations.md#the-same-piece-or-a-new-one-hardening-df694).
    */
   readonly newPiece?: true
+  /**
+   * DF1167: the stretches of chamfer edges the program cuts, of the operations it runs from their
+   * start (docs/modes/cut-state.md#which-edges-a-run-cut-df1167).
+   */
+  readonly cutEdges?: readonly OperationCutEdges[]
   /** DF691: what the start counted on as cut, for the operation record. */
   readonly cuts?: Omit<StartCuts, 'real' | 'plan'>
   /**
@@ -443,6 +457,11 @@ export interface MachineService {
    */
   readonly controllerBuild?: BuildInfo | undefined
   status(): RunStatus
+  /**
+   * DF1167: the stretches of chamfer edges the last run cut, by its finished operations; not in
+   * `status()` (size). Undefined without a finished plan run, and after a restart of the app.
+   */
+  lastCutEdges?(): LastCutEdges | undefined
   onStatus(listener: (s: RunStatus) => void): () => void
   /**
    * The usable minimum spindle speed (rpm, the profile's `spindle.minSpeed`) of the machine the

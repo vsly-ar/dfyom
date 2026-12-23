@@ -3049,6 +3049,7 @@ export const FINDING_TITLES: Readonly<
       fits: 'Helix too wide for the pocket',
       clampsAboveClearance: 'Clamps above the clearance height',
       cutIntoMaterial: 'Cut under uncut material',
+      recutUnsure: 'Material from the last run not certain',
       // DF1115: the stock after the pass against the designed floor
       materialStanding: 'Material left standing',
       floorStanding: 'Material left on the floor',

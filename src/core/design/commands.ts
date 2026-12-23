@@ -144,10 +144,13 @@ import { derivedLength } from './hole'
 import { placedOperation, PlacedSchema } from './placed'
 import { insideCorners, RELIEF_KINDS, RELIEF_WALLS } from '../geometry/relief'
 import type { Reliefs } from './reliefs'
+import { plannedCutter } from '../plan/line-tools'
 import { plannedDiameter } from '../plan/relief-tools'
 import type { PlanDTO } from '../plan/plan.dto'
 import { loadPlan } from '../plan/plan'
-import { partPlanView, planPartIds, plansPart } from '../plan/plan-parts'
+import { runPlanHash } from '../run/plan-hash'
+import type { CutStretches } from '../geometry/cut-stretches'
+import { idsByPart, partPlanView, planPartIds, plansPart } from '../plan/plan-parts'
 import { Machine } from '../library/machine'
 import type { Library } from '../library/library'
 import { slotWidthByTime } from './slot-time'
@@ -2499,6 +2502,38 @@ const partUpdate = defineCommand({
 })
 
 /**
+ * DF1167: the stretches of chamfer edges the last run cut of part `partId`, by the part's own
+ * operation ids; none when that run was of another plan, or the plan has changed since.
+ * Doc: docs/modes/cut-state.md#which-edges-a-run-cut-df1167
+ */
+function runCutEdges(
+  draft: Draft<ProjectDoc>,
+  planId: string,
+  partId: string,
+  ctx: CommandContext,
+): Record<string, CutStretches> {
+  const last = ctx.services.machine?.lastCutEdges?.()
+  const plan = Object.hasOwn(draft.plans, planId) ? baseOf(draft.plans[planId]!) : undefined
+  if (last?.planId !== planId || plan === undefined) return {}
+  if (runPlanHash(plan, last.setupId) !== last.planHash) return {}
+  return Object.fromEntries(
+    idsByPart(
+      plan,
+      last.edges.map((c) => c.operation),
+    )
+      .filter((g) => g.partId === partId)
+      .flatMap((g) => {
+        const own = partPlanView(plan, partId)
+        return g.ids.flatMap((id) => {
+          const cut = last.edges.filter((c) => c.operation === own?.toMerged(id))
+          // cut by two plan operations: which cut what is not known
+          return cut.length === 1 ? [[id, cut[0]!] as const] : []
+        })
+      }),
+  )
+}
+
+/**
  * `design.part.update`'s marks (DF135, cut-state.md#marking): part `partId`'s already-cut list
  * replaced by `alreadyCut`, its marks kept or made (by `cutByRun`'s plan, else by hand). One undo
  * step with the command that calls it. DF930: the run's plan may be a plan of several parts; the
@@ -2562,6 +2597,8 @@ function setCutList(
     args.recut ?? [],
     args.skinsCut,
     (id) => (runPlan === undefined ? undefined : plannedDiameter(runPlan, id)),
+    args.cutByRun === undefined ? {} : runCutEdges(draft, args.cutByRun, partId, ctx),
+    (id) => (runPlan === undefined ? undefined : plannedCutter(runPlan, id)),
   )
   if (list.length === 0) delete target.alreadyCut
   else if (!deepEqual(target.alreadyCut, list)) target.alreadyCut = list

@@ -417,11 +417,13 @@ function generateGroup(
   if (first === undefined)
     return fail('internal.unexpected', 'a clone group without parts', { where: 'generateRequest' })
   const sharp = made.flatMap((m) => m.tp.sharp ?? [])
+  const cutEdges = made.flatMap((m) => m.tp.cutEdges ?? [])
   // DF1161: a clone cut by rings throughout is said, whichever it is
   const rings = made.find((m) => m.tp.adaptiveUnused === true)?.tp
   return Ok({
     ...first,
     ...(sharp.length === 0 ? {} : { sharp }),
+    ...(cutEdges.length === 0 ? {} : { cutEdges }),
     ...(rings?.adaptiveFallbacks === undefined
       ? {}
       : { adaptiveFallbacks: rings.adaptiveFallbacks, adaptiveUnused: true as const }),

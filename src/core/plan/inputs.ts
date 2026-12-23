@@ -69,9 +69,11 @@ import { airTrimFlag } from './flags'
 import { hashJson } from './snapshot'
 import { setupZero } from './alignment'
 import type { Vec2 } from '../geometry/model'
+import { uncovered, type CutStretches } from '../geometry/cut-stretches'
 import { coneOf, type ChamferRecesses, type ResolvedStrategy } from './strategy'
 import type { TipRooms } from './tip-room'
 import type { LabelledPart } from '../geometry/part-edges'
+import { cutAsCircle, edgesCutBefore } from './cut-edges'
 import { edgeRunsOf, loopBevelsOf, partMeshOf, runsKey, type EdgeRuns } from './edge-runs'
 import type { KeepOut } from '../toolpath/keep-out'
 import type { EarlierCuts } from '../toolpath/requests/waste'
@@ -227,6 +229,8 @@ export interface PlanOperationInput {
    * depth as the top.
    */
   readonly materials?: ReadonlyMap<string, MaterialBand>
+  /** DF1167: per recut chamfer in `materials` cut along its edges: the stretches the run cut. */
+  readonly cutBefore?: ReadonlyMap<string, CutStretches>
   /**
    * The setup's workholding as zones a facing or pocket keeps out of (WH-D, footprints in the
    * WCS); absent for other kinds and setups without obstacles.
@@ -758,13 +762,22 @@ function computeInputs(
             const runs = edgeRuns.get(o.id)
             return runs === undefined ? [] : [[o.id, runs] as const]
           })
+    // DF1167: what the mark of a chamfer cut again says of its edges
+    const marks = ownRuns.flatMap(([id]) => {
+      const known = edgesCutBefore(plan.dto.design.part, id)
+      return known === undefined ? [] : [[id, known] as const]
+    })
     const served = (before: string, clamped: boolean) => {
       const withAbsent = (key: string) =>
         absentKey === undefined ? key : hashJson({ key, absent: absentKey })
       const key =
         ownRuns.length === 0
           ? before
-          : hashJson({ key: before, edges: ownRuns.map(([id, runs]) => [id, runsKey(runs)]) })
+          : hashJson({
+              key: before,
+              edges: ownRuns.map(([id, runs]) => [id, runsKey(runs)]),
+              ...(marks.length === 0 ? {} : { cutBefore: marks }),
+            })
       const generationHash = withAbsent(key)
       const inputHash = trimmedKind(e.kind) ? hashJson({ generationHash, truth }) : generationHash
       // DF1157: outside the hash: it changes no cut, and no toolpath unless setups are trusted
@@ -799,13 +812,28 @@ function computeInputs(
         ? planMaterialBands(before, port).get(e.ops[0]?.id ?? '')
         : undefined
     const materials = new Map<string, MaterialBand>()
+    const cutBefore = new Map<string, CutStretches>()
     // per hole, and per chamfer (a recut chamfer's bevel already cut: DF135 C4 follow-up)
     if (!tilted && (e.kind === 'drilling' || e.kind === 'chamfer'))
       for (const o of e.ops) {
-        // RE7: the mark does not say which edges the run cut: not the loops', cut in full again
-        if (edgeRuns?.has(o.id) === true && loopBevels?.has(o.id) !== true) continue
         const m = planMaterialBands(before, port).get(o.id)
-        if (m !== undefined) materials.set(o.id, m)
+        if (m === undefined) continue
+        // DF1167: the old bevel stands only on the edges the mark says the run cut
+        const known = o.kind === 'chamfer' ? edgesCutBefore(plan.dto.design.part, o.id) : undefined
+        if (known !== undefined) {
+          const runs = edgeRuns?.get(o.id)?.map((r) => r.points)
+          if (runs === undefined ? known !== null && known.whole !== true : known === null) continue
+          if (runs !== undefined && known !== null) {
+            const circle = cutAsCircle(
+              { operations: e.ops, strategy: e.strategy },
+              o.id,
+              plan.part.operations,
+            )
+            if (circle && uncovered(runs, known).some((r) => r.length > 0)) continue
+            if (!circle) cutBefore.set(o.id, known)
+          }
+        }
+        materials.set(o.id, m)
       }
     // AC7b: an adaptive through outside roughing profile widens its slot into the offcut, kept
     // out of the workholding and the aids
@@ -912,6 +940,7 @@ function computeInputs(
       ...(ownRuns.length === 0 || partMesh === undefined ? {} : { partMesh }),
       ...(material === undefined ? {} : { material }),
       ...(materials.size === 0 ? {} : { materials }),
+      ...(cutBefore.size === 0 ? {} : { cutBefore }),
       ...(previousPlanOperationId === undefined ? {} : { previousPlanOperationId }),
       ...(planeFaced === undefined ? {} : { planeFaced }),
       ...(isCut(op) ? { cut: true as const } : {}),
