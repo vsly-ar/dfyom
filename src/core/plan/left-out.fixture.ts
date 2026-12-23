@@ -77,7 +77,10 @@ export async function planOf(
   const workers = createInProcessWorkers({ region2d: () => Ok(region2d), solids: loadManifold })
   // DF1167: what the machine says of its last run (`ran`)
   let last: LastCutEdges | undefined
-  const machine = { lastCutEdges: () => last } as unknown as MachineService
+  const machine = {
+    lastCutEdges: () => last,
+    status: () => ({ lastRun: last }),
+  } as unknown as MachineService
   const evaluations = createEvaluationScheduler({ workers, clock: fakeClock(0), region2d })
   const written: string[] = []
   const files: ExportFiles = {

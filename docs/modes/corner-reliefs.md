@@ -43,7 +43,7 @@ Type and record: [`src/core/design/reliefs.ts`](../../src/core/design/reliefs.ts
 
 One rule, so that everything reading the region agrees ([`design/relief-tools.ts`](../../src/core/design/relief-tools.ts), [`plan/relief-tools.ts`](../../src/core/plan/relief-tools.ts)). It is set on the loaded operation, never stored:
 
-1. An **already-cut** operation: the Ø it was cut with, from its run mark.
+1. An **already-cut** operation: the Ø it was cut with, from its run mark, which keeps it under the same condition as [a Line's tool](cut-state.md#which-tool-cut-a-line-df1315) (DF1319); not known, the next rules.
 2. In a **plan**: the tool the plan gives the operation.
 3. Else the design operation's own tool.
 

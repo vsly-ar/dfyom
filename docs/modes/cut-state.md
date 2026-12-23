@@ -286,7 +286,8 @@ A plan may cut a Line with another tool than the design's, so the as-cut Line al
 
 - **Read** as the twin's cutter (`asCutRemovals`): a Line run by another tool than its cutter is no twin, so it is cut in full again.
 - **Checked** by the export and in Plan over that groove ([safe-links.md § Material check, Recut units](safe-links.md#material-check-df224)).
-- **Not known** (a mark written before this, a tool that is no Line cutter): cut for the difference as before; what the check then cannot settle is a warning.
+- **Only of the plan the run cut** (DF1319): the tool is kept when the plan's hash for that setup is still the one of the last run (`LastRun.planHash`, which a restart keeps; the rule of [the edges a run cut](#which-edges-a-run-cut-df1167)) and that setup alone cuts the Line. A mark set after the plan changed, or after another run, names no tool.
+- **Not known** (such a mark, one written before this, a tool that is no Line cutter): cut for the difference as before; what the check then cannot settle is a warning.
 
 **Edits inside what was cut** (a shallower Line, a smaller chamfer): as for pockets, the recut keeps one pass – a Line its last pass, a chamfer its ring – in the air.
 

@@ -15,6 +15,7 @@ import {
   swept,
   type Point,
 } from './relief.fixture'
+import { ranMachine } from '../run/last-run.fixture'
 import { rect, skinPauseLine, type Field, type SkinSheet } from './skin.fixture'
 
 const TOL = 0.02
@@ -418,10 +419,12 @@ describe('a changed shape', () => {
 
 describe('cut state', () => {
   it('an already cut pocket keeps the reliefs its run cut, whatever tool it has now', async () => {
-    const s = await reliefSheet([3])
+    const { machine, ran } = ranMachine()
+    const s = await reliefSheet([3], { services: { machine } })
     await square(s)
     await s.planIt()
     await s.program()
+    ran(s.d.doc, s.planId)
     await s.run('design.part.update', {
       partId: s.partId,
       alreadyCut: ['pocket1'],

@@ -11,6 +11,7 @@ import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
 import { deg, len, libraryInput, num } from '../library/library.fixture'
 import { exportPlan } from '../post/plan-export'
 import type { ProjectDoc } from '../project/document'
+import { ranMachine } from '../run/last-run.fixture'
 import { createToolpathCache } from '../toolpath/cache'
 import { opsOf, planSetup, type PlanSetup } from './plan.fixture'
 
@@ -54,7 +55,9 @@ async function planned(
   { tool, depth, to = '60', on }: Cut,
   before?: (s: PlanSetup) => Promise<unknown>,
 ) {
+  const { machine, ran } = ranMachine()
   const services = {
+    machine,
     region2d,
     toolpaths: createToolpathCache(),
     workers: createInProcessWorkers({ region2d: () => Ok(region2d) }),
@@ -92,6 +95,7 @@ async function planned(
     await s.run('plan.tool.assign', { planId, planOperationId: op().id, toolLibraryItemId: id })
   }
   await take(tool)
+  const run = () => ran(s.d.doc, planId)
   const mark = () =>
     s.run('design.part.update', { partId: s.partId, alreadyCut: ['line1'], cutByRun: planId })
   const edit = async (c: Partial<Cut>) => {
@@ -122,13 +126,14 @@ async function planned(
     const zs = [...r.unwrap().text.matchAll(/^G1 .*Z(-[\d.]+)/gm)].map((m) => Number(m[1]))
     return zs
   }
-  return { s, planId, take, mark, edit, exported, levels }
+  return { s, planId, take, run, mark, edit, exported, levels }
 }
 
 /** `from` run and marked, edited by `change`; and a new plan of the edited design. */
 async function again(from: Cut, change: Partial<Cut>, before?: (s: PlanSetup) => Promise<unknown>) {
   const p = await planned(from, before)
   await p.exported()
+  p.run()
   await p.mark()
   await p.edit(change)
   return { p, full: await planned({ ...from, ...change }, before) }
@@ -204,6 +209,23 @@ describe('the material check of a Line cut again (DF1315)', () => {
   it('warns and goes on when the mark does not say which tool cut the groove', async () => {
     const { p } = await again({ tool: BALL, depth: '3' }, { depth: '3.6' })
     expect(await p.exported(withoutCutters(p.s.d.doc))).toEqual({ warned: ['recutUnsure'] })
+  }, 120_000)
+
+  it('a mark names no tool of a plan changed since its run, or that no run cut (DF1319)', async () => {
+    const p = await planned({ tool: V30, depth: '3' })
+    const cutters = () => p.s.d.doc.parts[p.s.partId]!.alreadyCutMarks!['line1']!.cutters
+    await p.mark()
+    expect(cutters()).toBeUndefined()
+    const again = async () => {
+      await p.s.run('design.part.update', { partId: p.s.partId, alreadyCut: [] })
+      await p.mark()
+    }
+    p.run()
+    await again()
+    expect(cutters()).toMatchObject({ line1: { angle: 30 } })
+    await p.take(V60, false)
+    await again()
+    expect(cutters()).toBeUndefined()
   }, 120_000)
 
   it('a Line its run cut with a narrower tool is cut in full again', async () => {
