@@ -32,6 +32,7 @@ import { ENGRAVING_COMMANDS } from '../design/engraving/commands'
 import { TEXT_COMMANDS } from '../design/text/commands'
 import { JOINT_COMMANDS } from '../design/joint/commands'
 import { EDGE_BREAK_COMMANDS, edgeBreakFollowHook } from '../design/edge-break-commands'
+import { edgeList } from '../design/face-edges'
 import { PLANE_COMMANDS } from '../design/plane-commands'
 import { SPLIT_COMMANDS, splitFollowApply, splitFollowHook } from '../design/split/commands'
 import { patternFollowHook } from '../design/pattern/follow'
@@ -106,6 +107,7 @@ export const PROJECT_COMMANDS: readonly AnyCommand[] = [
   ...TEXT_COMMANDS,
   ...JOINT_COMMANDS,
   ...EDGE_BREAK_COMMANDS,
+  edgeList,
   ...PLANE_COMMANDS,
   ...SPLIT_COMMANDS,
   ...TEST_FIT_COMMANDS,

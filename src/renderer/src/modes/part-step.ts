@@ -66,6 +66,7 @@ export function useStepPicture(
   step: StepRequest | undefined,
   /** Nobody looks (another mode): nothing is asked for and the last picture is kept. */
   paused = false,
+  asker?: 'inspector',
 ): StepPicture | undefined {
   const { bridge } = useShell()
   const [answer, setAnswer] = useState<Answer | undefined>(undefined)
@@ -93,6 +94,7 @@ export function useStepPicture(
         operationIds,
         warmUp: JSON.parse(warmUp) as string[][],
         ...(edges ? { edges } : {}),
+        ...(asker === undefined ? {} : { asker }),
       })
       .then((r) => {
         // aborted: the subject was edited; its next settled evaluation asks again
@@ -125,7 +127,7 @@ export function useStepPicture(
     return () => {
       live = false
     }
-  }, [bridge, kind, id, subject, ids, warmUp, edges, settled, input, key, paused])
+  }, [bridge, kind, id, subject, ids, warmUp, edges, settled, input, key, paused, asker])
   if (step === undefined || paused) return undefined
   const mine = answer?.subject === subject ? answer : undefined
   return {

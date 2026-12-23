@@ -235,24 +235,17 @@ describe('faceTargets: Chamfer all edges (EB3, EBQ5 a)', () => {
     await s.run('design.chamfer.add', { partId: s.partId, edgeOf: 'drill2' })
     const p = designPart(s.d.doc)!
     // EB3b: the stock outline first
-    expect(faceTargets(p, 'stock.top', region2d)).toEqual([
+    expect(faceTargets(p, 'stock.top', undefined)).toEqual([
       { edgeOf: 'stock.top' },
       { edgeOf: 'drill1' },
     ])
-    expect(faceTargets(p, 'stock.bottom', region2d)).toEqual([{ edgeOf: 'stock.bottom' }])
-    // broken already, or all in the offcut: left out
+    expect(faceTargets(p, 'stock.bottom', undefined)).toEqual([{ edgeOf: 'stock.bottom' }])
+    // broken already: left out (what the part does not have: edge-runs.test.ts)
     await s.run('design.edgeBreak.add', {
       partId: s.partId,
       targets: [{ edgeOf: 'stock.bottom', sides: [0] }],
     })
-    await s.run('design.profile.add', {
-      partId: s.partId,
-      shape: { kind: 'rectangle', center: ['50', '30'], length: '90', width: '50' },
-      tabs: { count: '0' },
-    })
-    const q = designPart(s.d.doc)!
-    expect(faceTargets(q, 'stock.top', region2d)).not.toContainEqual({ edgeOf: 'stock.top' })
-    expect(faceTargets(q, 'stock.bottom', region2d)).not.toContainEqual({ edgeOf: 'stock.bottom' })
+    expect(faceTargets(designPart(s.d.doc)!, 'stock.bottom', undefined)).toEqual([])
   })
 })
 

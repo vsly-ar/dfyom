@@ -11,7 +11,15 @@ import { evaluatePart } from '../../../../core/geometry/evaluate'
 import { loadManifold } from '../../../../core/geometry/manifold'
 import { partAtStep } from '../../test/step-edges'
 import { edgeStep } from './design-step'
-import { pickCandidates, selectCandidates, toggleArgs, type PickCandidate } from './edge-pick'
+import { edgeCandidates } from './edge-break-view'
+import {
+  faceTargets,
+  offeredEdge,
+  pickCandidates,
+  selectCandidates,
+  toggleArgs,
+  type PickCandidate,
+} from './edge-pick'
 import { designPart } from './model'
 
 const region2d = nodeRegion2d()
@@ -190,6 +198,74 @@ describe('the edges Pick edges offers (RE5)', () => {
 })
 
 // each pick evaluates the part: ≈ 9 s alone
+describe('Add edge and Chamfer all edges offer what Pick edges does (DF1272)', () => {
+  const PARTS: Record<string, [string, Args][]> = {
+    'a pocket taken away whole, a round one, a drilling': [
+      pocket(5, rect(20, 30, 10, 10)),
+      pocket(6, rect(20, 30, 20, 30)),
+      pocket(3, { kind: 'circle', center: ['60', '30'], diameter: '12' }),
+      ['drilling.add', { center: ['85', '20'], diameter: '6' }],
+    ],
+    'copies, a facing': [
+      ['facing.add', { depth: '1' }],
+      pocket(4, rect(20, 30, 16, 12)),
+      [
+        'clones.add',
+        {
+          source: { operationIds: ['pocket1'] },
+          rows: [{ kind: 'offset', count: 2, du: '30', dv: '0' }],
+        },
+      ],
+    ],
+    'the outline in the offcut': [
+      [
+        'profile.add',
+        { side: 'outside', slotWidth: '6', shape: rect(50, 30, 88, 48), tabs: { count: '0' } },
+      ],
+      pocket(4, rect(50, 30, 16, 12)),
+    ],
+  }
+  it.each(Object.entries(PARTS))('%s', async (_, features) => {
+    const s = await setup(...features, EMPTY)
+    const list = await offered(s)
+    const { edges } = await partAtStep(s.d.doc, s.partId, edgeStep(part(s)).operationIds, region2d)
+    const options = edgeCandidates(part(s).dto, breakOf(s), 'mm', (edgeOf, face) =>
+      offeredEdge(list, edgeOf, face),
+    )
+    const free = list.filter((c) => c.state === 'free' && c.narrow !== true)
+    const isCopy = (id: string) => id.startsWith('clones1_')
+    expect(options.length).toBeGreaterThan(0)
+    for (const face of ['stock.top', 'stock.bottom', 'facing1.floor']) {
+      const picks = [
+        ...new Set(
+          free.filter((c) => c.face === face && c.stockCorner === undefined).map((c) => c.edgeOf),
+        ),
+      ]
+      const all = faceTargets(part(s), face, edges).map((x) => x.edgeOf)
+      expect([...all].sort(), face).toEqual(picks.filter((id) => !isCopy(id)).sort())
+    }
+    // in the list: exactly the operations Pick edges has an edge of
+    const listed = options.filter((o) => o.disabled !== true && !o.value.startsWith('*'))
+    for (const o of listed) expect(free.map((c) => c.edgeOf)).toContain(o.value)
+  })
+
+  it('an edge too steep for the V-bit is listed with the picker’s reason, not added', async () => {
+    const s = await setup(
+      ['plane.set', { hinge: 'vMin', angle: '45°' }],
+      pocket(0, rect(50, 10, 110, 20.2), { slope: 'plane1' }),
+      pocket(18, rect(50, 3, 10, 20)),
+      pocket(19, rect(50, 17, 30, 12)),
+      EMPTY,
+    )
+    const list = await offered(s)
+    const options = edgeCandidates(part(s).dto, breakOf(s), 'mm', (edgeOf, face) =>
+      offeredEdge(list, edgeOf, face),
+    )
+    const steep = options.find((o) => o.value === 'pocket2')
+    expect(steep).toMatchObject({ disabled: true, label: expect.stringContaining('V-bit') })
+  })
+})
+
 describe('what can be picked is bevelled', { tags: ['heavy'] }, () => {
   /** A part with the cases of DF1122: a step, a slope, a crossing pocket, exits, an outline. */
   const CASES: [string, [string, Args][]][] = [

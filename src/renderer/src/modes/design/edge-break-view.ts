@@ -189,27 +189,39 @@ function brokenElsewhere(part: PartDTO, edge: string, face: string, feature?: st
   )
 }
 
+/** What Pick edges says of a whole edge: free (of a groove, on which wall), or why not. */
+export type OfferedEdge =
+  | { readonly side?: 'left' | 'right'; readonly refused?: undefined }
+  /** Its chip there ("Pocket 2 · rim · 45° · V-bit up to 81°"). */
+  | { readonly refused: string }
+
 /**
  * The operations the Add edge dropdown offers (EB2): every chamfer edge (a drilling, pocket,
  * outside / inside profile, groove) on the edge break's face, not its own chamfers, not a target
  * already and not broken by another chamfer there; an edge break without targets takes edges of
  * any face (its first one sets the face). In design order, labelled as the Edge field does.
+ * DF1272: of those only what Pick edges offers (`offered`); one it dims is disabled, with its reason.
  */
 export function edgeCandidates(
   part: PartDTO,
   feature: FeatureDTO,
   units: UnitSystem,
-  outlineLeft: (face: string) => boolean = () => true,
+  offered: (edgeOf: string, face: string) => OfferedEdge | undefined = () => ({}),
 ): EdgeCandidateOption[] {
   const targets = targetsOf(feature)
   // EB3c: a corners target leaves the stock top's outline free
   const taken = new Set(targets.filter((t) => t.corners === undefined).map((t) => t.edgeOf))
-  // EB3b: first the stock face's outline (whole), when no chamfer breaks any of it yet and the
-  // finished part keeps some of it (`outlineLeft`)
+  const optionOf = (edgeOf: string, face: string, label: string) => {
+    const o = offered(edgeOf, face)
+    if (o?.refused !== undefined)
+      return { value: edgeOf, label: o.refused, disabled: true as const }
+    return { value: edgeOf, label, ...(o?.side === undefined ? {} : { side: o.side }) }
+  }
+  // EB3b: first the stock face's outline (whole), when no chamfer breaks any of it yet
   const stock = (targets.length === 0 ? ['stock.top', 'stock.bottom'] : [feature.on ?? STOCK_TOP])
-    .filter((face) => isStockEdge(face) && !taken.has(face) && outlineLeft(face))
+    .filter((face) => isStockEdge(face) && !taken.has(face) && offered(face, face) !== undefined)
     .filter((face) => !brokenElsewhere(part, face, face, feature.id))
-    .map((face) => ({ value: face, label: stockEdgeLabel(face), top: face === STOCK_TOP }))
+    .map((face) => ({ ...optionOf(face, face, stockEdgeLabel(face)), top: face === STOCK_TOP }))
   const faceOf = (o: OperationDTO) =>
     targets.length === 0 ? (o.on ?? STOCK_TOP) : (feature.on ?? STOCK_TOP)
   const ops = part.operations.filter((o) => {
@@ -220,7 +232,8 @@ export function edgeCandidates(
     if (brokenBy(part, o.id, feature.id)) return false
     const face = faceOf(o)
     if (!edgeFaces(o, part.operations).includes(face)) return false
-    return !brokenElsewhere(part, o.id, face, feature.id)
+    if (brokenElsewhere(part, o.id, face, feature.id)) return false
+    return offered(o.id, face) !== undefined
   })
   // QoL Q6: a Clones source's edge is one entry with its copies ("… × 4"), as one 3D pick makes
   // it one target (EB5); its single copies follow under their own heading
@@ -239,12 +252,18 @@ export function edgeCandidates(
   for (const o of ops) {
     const label = edgeLabel(o, units)
     if (sourceOfCopy(o) !== undefined)
-      single.push({ value: o.id, label, group: chamferMessages.edgeBreak.singleCopies })
+      single.push({
+        ...optionOf(o.id, faceOf(o), label),
+        group: chamferMessages.edgeBreak.singleCopies,
+      })
     else {
       const n = copies.get(o.id)
       main.push({
-        value: o.id,
-        label: n === undefined ? label : chamferMessages.edgeBreak.withCopies(label, n + 1),
+        ...optionOf(
+          o.id,
+          faceOf(o),
+          n === undefined ? label : chamferMessages.edgeBreak.withCopies(label, n + 1),
+        ),
         top: faceOf(o) === STOCK_TOP,
       })
     }
@@ -252,7 +271,7 @@ export function edgeCandidates(
   const options = [...stock, ...main]
   // QoL Q6: "All top edges" first, while two or more top edges are listed
   const all =
-    options.filter((o) => o.top === true).length > 1
+    options.filter(isFreeTop).length > 1
       ? [{ value: ALL_TOP_EDGES, label: chamferMessages.edgeBreak.allTopEdges }]
       : []
   return [...all, ...options, ...single]
@@ -264,7 +283,13 @@ export interface EdgeCandidateOption {
   readonly label: string
   readonly top?: boolean
   readonly group?: string
+  /** Pick edges dims it: the label says why. */
+  readonly disabled?: true
+  /** A groove's wall that is free. */
+  readonly side?: 'left' | 'right'
 }
+
+const isFreeTop = (o: EdgeCandidateOption): boolean => o.top === true && o.disabled !== true
 
 /** The Add edge dropdown's "All top edges" entry (QoL Q6). */
 export const ALL_TOP_EDGES = '*top'
@@ -279,10 +304,10 @@ export function allTopEdgeTargets(
   options: readonly EdgeCandidateOption[],
 ): TargetArg[] {
   const added = options.flatMap((o): TargetArg[] => {
-    if (o.top !== true) return []
+    if (!isFreeTop(o)) return []
     if (isStockEdge(o.value)) return [{ edgeOf: o.value }]
     const edge = part.operations.find((x) => x.id === o.value)
-    return edge === undefined ? [] : [targetOn(edge)]
+    return edge === undefined ? [] : [targetOn(edge, o.side)]
   })
   return [...targetArgs(targetsOf(feature)), ...added]
 }
@@ -291,8 +316,8 @@ export function allTopEdgeTargets(
  * A new target on `edge`: a groove keeps its left side until the user picks (as the row menu's
  * Chamfer, DF147 SL4).
  */
-export const targetOn = (edge: OperationDTO): TargetArg =>
-  isWallEdge(edge) ? { edgeOf: edge.id, edgeSide: 'left' } : { edgeOf: edge.id }
+export const targetOn = (edge: OperationDTO, side: 'left' | 'right' = 'left'): TargetArg =>
+  isWallEdge(edge) ? { edgeOf: edge.id, edgeSide: side } : { edgeOf: edge.id }
 
 /**
  * The edge breaks a row's "Add to ▸" offers for `edge`: those on a face its edge lies on (or with

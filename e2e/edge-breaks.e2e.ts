@@ -44,6 +44,9 @@
 // rim on the slope at its height; Alt picks one side; a far edge is dimmed with its reason; the
 // Edges rows say the lengths, no finding shows, and Plan generates both chamfers; shots
 // re5-*.png (DFYOM_RE5_SHOTS).
+// DF1272: on a face with a pocket that a later one takes away, Chamfer all edges adds the edges the
+// part has: no finding, Plan generates; Add edge does not list the lost one; shots df1272-*.png,
+// dark and light (DFYOM_DF1272_SHOTS).
 // DF665: after Add › Chamfer (focus in the new Name) one Esc ends Pick edges; an edited name
 // reverts first; with the Add edge list open the first Esc closes the list only.
 // Selectors are roles and accessible names.
@@ -68,6 +71,7 @@ const EB3D_SHOTS = process.env['DFYOM_EB3D_SIDES_SHOTS']
 const UXFIX_SHOTS = process.env['DFYOM_UXFIX_EB_SHOTS']
 const EB3C_SHOTS = process.env['DFYOM_EB3C_SHOTS']
 const RE5_SHOTS = process.env['DFYOM_RE5_SHOTS']
+const DF1272_SHOTS = process.env['DFYOM_DF1272_SHOTS']
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
@@ -442,6 +446,95 @@ test('edge breaks RE5: an exit edge and an edge on a slope, picked where they ar
   await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
   await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 90_000 })
   await shot('plan')
+  expect(dfyom.rendererErrors).toEqual([])
+})
+
+test('edge breaks DF1272: Chamfer all edges and Add edge take only edges the part has @design', async ({
+  dfyom,
+}) => {
+  test.setTimeout(180_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  await lid(page, false, false)
+  const call = <T>(name: string, args: object = {}) => bridgeCall<T>(page, name, args)
+  const { parts } = await call<{ parts: { id: string }[] }>('design.part.list')
+  const partId = parts[0]!.id
+  const rect = (length: string, width: string, center = ['100', '20']) => ({
+    kind: 'rectangle',
+    center,
+    length,
+    width,
+  })
+  await call('design.pocket.add', { partId, depth: '3', shape: rect('10', '10') })
+  await call('design.pocket.add', { partId, depth: '5', shape: rect('24', '24') })
+  await call('design.pocket.add', { partId, depth: '4', shape: rect('30', '40', ['25', '45']) })
+
+  const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  const inspector = page.getByRole('complementary', { name: 'Inspector' })
+  if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
+  const shot = async (name: string) => {
+    if (DF1272_SHOTS === undefined) return
+    for (const theme of ['light', 'dark'] as const) {
+      await page.evaluate((t) => {
+        const { document } = globalThis as unknown as {
+          document: { documentElement: { setAttribute(n: string, v: string): void } }
+        }
+        document.documentElement.setAttribute('data-theme', t)
+      }, theme)
+      await page.waitForTimeout(400)
+      await page.screenshot({ path: `${DF1272_SHOTS}/df1272-${name}-${theme}.png` })
+    }
+  }
+
+  // ── Add edge: Pocket 1 is gone in Pocket 2 ────────────────────────────────────────────────
+  await navigator.getByRole('button', { name: 'Add', exact: true }).click()
+  await page
+    .getByRole('menu')
+    .getByRole('menuitem', { name: /^Chamfer/ })
+    .click()
+  await page.keyboard.press('Escape')
+  const add = inspector.getByRole('combobox', { name: 'Add edge' })
+  await expect(add).toBeEnabled({ timeout: 20_000 })
+  await add.click()
+  const list = page.getByRole('listbox')
+  await expect(list.getByRole('option', { name: 'Pocket 2 · rim' })).toBeVisible()
+  await expect(list.getByRole('option', { name: /^Pocket 1/ })).toHaveCount(0)
+  await shot('add-edge')
+  await page.keyboard.press('Escape')
+  await call('history.undo')
+
+  // ── Chamfer all edges of the stock top ────────────────────────────────────────────────────
+  const viewport = page.getByRole('region', { name: '3D viewport' })
+  await viewport.focus()
+  await page.keyboard.press('1')
+  await expect(viewport).toHaveAccessibleDescription(/View: Top\./)
+  const box = (await viewport.boundingBox())!
+  // the camera settles before the click lands on the top, between the pockets
+  await expect(async () => {
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+    await expect(viewport).toHaveAccessibleDescription(/Selected face: Stock top/, {
+      timeout: 1000,
+    })
+  }).toPass({ timeout: 20_000 })
+  const all = inspector.getByRole('button', { name: 'Chamfer all edges', exact: true })
+  await expect(all).toBeEnabled({ timeout: 20_000 })
+  await all.click()
+  const edges = inspector.getByRole('list', { name: 'Edges' })
+  await expect(edges.getByRole('listitem')).toHaveCount(3)
+  await expect(edges.getByText(/^\d+ mm$/)).toHaveCount(3, { timeout: 20_000 })
+  await expect(edges.getByText(/^Pocket 1/)).toHaveCount(0)
+  await shot('all-edges')
+  const { warnings } = await call<{ warnings: { operation: string }[] }>('design.warning.list', {
+    partId,
+  })
+  expect(warnings.filter((w) => w.operation.startsWith('edgeBreak'))).toEqual([])
+
+  await page.getByRole('radio', { name: 'Plan' }).click()
+  const start = page.getByRole('dialog', { name: 'Plan the part' })
+  await start.getByRole('button', { name: 'Create plan' }).click()
+  await expect(start).toBeHidden()
+  await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
+  await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 90_000 })
   expect(dfyom.rendererErrors).toEqual([])
 })
 

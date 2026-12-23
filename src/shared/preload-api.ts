@@ -409,6 +409,8 @@ export interface PartStepRequest {
   readonly warmUp: readonly (readonly string[])[]
   /** Its edges too, for picking them (docs/architecture/geometry.md#edges-of-a-step). */
   readonly edges?: boolean
+  /** Who in the window asks, when not its 3D view: each has a request of its own. */
+  readonly asker?: 'inspector'
 }
 export type PartStepReply =
   | { readonly ok: true; readonly mesh: EvaluationMesh; readonly edges?: StepEdges }
