@@ -34,6 +34,7 @@ import {
   pickPreset,
   resolvePassFeeds,
   type FeedsInput,
+  type OperationFeeds,
   type Overrides,
   type PassFeeds,
   type ResolvedFeeds,
@@ -122,6 +123,8 @@ export interface OperationEvaluation {
   readonly findings: readonly PlanWarning[]
   /** DF1159: a slope's other pair, to compare by generated time (`slope-suggestion.ts`). */
   readonly slopeRival?: SlopeRival
+  /** DF1143: the feeds with the entered stepdown reset; absent without one (`slow-stepdown.ts`). */
+  readonly resetFeeds?: OperationFeeds
   /**
    * PW14: a machining-view decorative operation's (`<op>_<type>`) pass type and resolved params;
    * absent on every other operation and without a tool.
@@ -739,6 +742,21 @@ function evaluated(
       : undefined
   const paired = pairedFeeds(ownInput, work, settings, shapes, data)
   const { feedsInput } = paired
+  const { stepdown: entered, ...unentered } = ownInput.overrides
+  const reset =
+    entered === undefined || candidate !== undefined
+      ? undefined
+      : pairedFeeds(
+          {
+            ...ownInput,
+            overrides: unentered,
+            locked: (ownInput.locked ?? []).filter((x) => x !== 'stepdown'),
+          },
+          work,
+          settings,
+          shapes,
+          data,
+        ).resolved
   const { feeds, passes: passFeeds } = paired.resolved
   for (const field of feeds.applicable)
     if (feeds.fields[field].isNone())
@@ -836,6 +854,7 @@ function evaluated(
     feedsInput: Some(feedsInput),
     findings,
     ...(paired.rival === undefined ? {} : { slopeRival: paired.rival }),
+    ...(reset === undefined ? {} : { resetFeeds: reset }),
     ...(decor === undefined ? {} : { decor }),
   }
 }

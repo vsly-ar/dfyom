@@ -8,7 +8,7 @@ import type { PartDTO } from '../../../../core/design/part.dto'
 import type { PlanWarning } from '../../../../core/plan/checks'
 import type { PlanDTO } from '../../../../core/plan/plan.dto'
 import { WarningList } from '../../ui'
-import { findingText } from '../../messages/plan'
+import { findingText, findingTitle } from '../../messages/plan'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
 import { findingFix, fixForAll, groupFix, presetCapTarget } from './finding-fixes'
 import type { PlanOperationView } from './model'
@@ -256,6 +256,23 @@ describe('plan findings of one cause (DF300)', () => {
       findingFix({ ...pair, rule: 'pairSlower', params: { stepdown: 2 } }, [], 'mm')?.edits,
     ).toEqual([{ planOperationId: 'op4', overrides: { stepdown: '2 mm' } }])
     expect(findingFix({ ...pair, params: {} }, [], 'mm')).toBeUndefined()
+    // DF1143: a slow stepdown reset, on the pass that has it
+    const slow = {
+      ...pair,
+      rule: 'slowStepdown',
+      message: 'slow',
+      params: { stepdown: 0.9, seconds: 306, before: 1440 },
+    }
+    expect(findingTitle(slow)).toBe('Slow stepdown: 24 min, automatic ≈ 5 min')
+    expect(findingFix(slow, [], 'mm')).toEqual({
+      label: 'Reset stepdown',
+      kind: 'stepdown',
+      tip: '0.9 mm',
+      edits: [{ planOperationId: 'op4', overrides: { stepdown: null } }],
+    })
+    expect(findingFix({ ...slow, field: 'passes.rough.stepdown' }, [], 'mm')?.edits).toEqual([
+      { planOperationId: 'op4', overrides: { stepdown: null }, passType: 'rough' },
+    ])
     // DF1162: offset rings slower than adaptive clearing
     expect(findingFix({ ...pair, rule: 'slopeAdaptive', field: 'clearing' }, [], 'mm')).toEqual({
       label: 'Use adaptive clearing',

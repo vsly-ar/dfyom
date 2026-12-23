@@ -2468,6 +2468,8 @@ export const planMessages = {
       rough: 'Add roughing',
       /** DF1159: a slope's quicker pair, entered on its clearing pass. */
       pair: 'Use this cut',
+      /** DF1143 */
+      stepdown: 'Reset stepdown',
       adaptive: 'Use adaptive clearing',
       /** DF988, DF1002: a floor pass One way, of a `plan.facingFinish` note. */
       face: 'Finish one way',
@@ -2917,6 +2919,13 @@ export function findingText(
           ? `Up to ${mm('height')} stands above the floor over ${area}, ${mm('excess')} more than one stepdown.`
           : `Up to ${mm('height')} stands above the floor over ${area}, where the tool reaches.`
       }
+      // DF1143: the time at the automatic stepdown is scaled from the generated one
+      if (w.rule === 'slowStepdown') {
+        const [own, now, auto] = [p['stepdown'], p['before'], p['seconds']]
+        if (typeof own !== 'number' || typeof now !== 'number' || typeof auto !== 'number')
+          return sentence(message)
+        return `The pass takes ${formatDuration(now)} at the entered stepdown and about ${estimate(auto)} at the automatic ${lengthText(own, units)}.`
+      }
       // the width rules carry the tool diameter and the narrowest width (mm) in their params
       const target = w.rule === 'openingSize' ? 'opening' : w.rule === 'pocketSize' ? 'pocket' : ''
       const width = p[target]
@@ -3048,6 +3057,8 @@ export const FINDING_TITLES: Readonly<
       pairSlower: 'Calculator’s own cut is faster',
       // DF1162: offset rings, slower than adaptive clearing when generated
       slopeAdaptive: 'Adaptive clearing is faster',
+      // DF1143: an entered stepdown, over twice as slow as the automatic one
+      slowStepdown: 'Slow stepdown',
       notASide: 'Not a side',
       decorTool: 'Wrong tool for the finish',
       decorDepth: 'Finish too deep for the tool',
@@ -3320,6 +3331,12 @@ export const FINDING_TITLES: Readonly<
 /** A finding's title for a code the catalogue does not know (a newer core). */
 export const UNKNOWN_FINDING_TITLE = 'Check'
 
+/** An estimated time (DF1143), no finer than it is known: whole minutes from two on, else 5 s. */
+const estimate = (seconds: number): string => {
+  const step = seconds >= 120 ? 60 : 5
+  return formatDuration(Math.round(seconds / step) * step)
+}
+
 /**
  * A plan finding's short title (DF228 RL10): `FINDING_TITLES` by code and rule, with the params
  * that say what it is about where they make the title clearer (the axis of a reach or travel
@@ -3339,6 +3356,13 @@ export function findingTitle(w: PlanWarning): string {
       break
     case 'plan.machine':
     case 'plan.check':
+      // DF1143: both times at a glance
+      if (
+        w.rule === 'slowStepdown' &&
+        typeof p['before'] === 'number' &&
+        typeof p['seconds'] === 'number'
+      )
+        return `Slow stepdown: ${formatDuration(p['before'])}, automatic ≈ ${estimate(p['seconds'])}`
       if (axis !== undefined && (w.rule === 'travel' || w.rule === 'workArea'))
         return `Past the ${axis} ${w.rule === 'travel' ? 'travel' : 'work area'}`
       if (axis !== undefined && w.rule === 'outsideReach') return `Cut past the ${axis} reach`

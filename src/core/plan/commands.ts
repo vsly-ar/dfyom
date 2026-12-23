@@ -200,6 +200,7 @@ import { facingFindings, facingFinishFindings } from './facing-findings'
 import { skinGoneFindings, skinThickFindings, tabFindings, tabsGoneFindings } from './tab-findings'
 import { roughSuggestionFindings } from './rough-suggestion'
 import { slopePairFindings } from './slope-suggestion'
+import { slowStepdownFindings } from './slow-stepdown'
 import { planFitFindings } from './fits'
 import { checkPart, sameValue } from './validity'
 import { StepSchema, stepToDTO } from '../feeds-speeds/commands'
@@ -3825,6 +3826,10 @@ const warningList = defineQuery({
       // (docs/modes/rough-suggestion.md#when-it-is-shown)
       if (cache !== undefined && inputs !== undefined)
         findings.push(
+          // DF1143: a stepdown entered by hand, over twice as slow as the automatic one
+          ...slowStepdownFindings(plan, inputs, (i) =>
+            cache.has(i.inputHash) ? cache.get(i.inputHash) : undefined,
+          ),
           ...roughSuggestionFindings(doc, args.planId, {
             cache,
             tools: libraryTools(ctx.services),
