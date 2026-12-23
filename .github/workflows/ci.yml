@@ -116,7 +116,7 @@ jobs:
   # e2e runs in shards of one worker each: one runner took over 20 min for the whole suite (45 min
   # on the Mac), and two workers on one machine raced under load (TT6). The files are split by
   # measured time (scripts/e2e-shards.ts, e2e/durations.json), not by Playwright's --shard, which
-  # put the long files in two shards (DF687). With 6, each takes ≈ 14 min of its 30: a runner
+  # put the long files in two shards (DF687). With 7, each takes ≈ 15 min of its 30: a runner
   # can be 1.6× slower. The count comes from the matrix.
   e2e:
     runs-on: ubuntu-latest
@@ -124,7 +124,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3, 4, 5, 6, 7]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
