@@ -35,7 +35,6 @@ import { roleOfCode } from '../../../../core/post/program'
 import { operationStatuses, type RunOperation } from '../../../../core/run/operations'
 import type { RunProgram, RunStatus } from '../../../../core/run/service'
 import type { OperationRecord, RecordEntry } from '../../../../core/run/operation-record'
-import type { Toolpath } from '../../../../core/toolpath/model'
 import { runMessages } from '../../messages/run'
 import { useShell } from '../../shell/ShellContext'
 import {
@@ -54,7 +53,8 @@ import {
 } from '../../ui'
 import { useDwell, PHRASE_DWELL_MS } from './GcodePanel'
 import { useRunPlan } from './run-plan'
-import { resumePoints } from './plan-info'
+import { resumePoints, withoutIdle } from './plan-info'
+import { usePointToolpaths } from './use-point-toolpaths'
 import { PREVIEW_JOB, useRun, useRunProgram, useRunStore, type RunEnd } from './run-store'
 import { withToolName } from './ToolName'
 import { SkipButton } from './RunSkip'
@@ -237,60 +237,19 @@ function usePreviewRows(
   setupId: string | undefined,
   fileOperations: readonly RunOperation[] | undefined,
 ): Row[] {
-  const { bridge, replica: events } = useShell()
   // DF1187: with the passes marked as cut: seen, and undone, where the program starts
   const points = useMemo(
     () => (plan ? resumePoints(plan, setupId, { marked: true }) : []),
     [plan, setupId],
   )
-  const planId = plan?.id
-  // the estimates of one list of points (another plan or setup shows none until its own arrive)
-  const [read, setRead] = useState<{
-    readonly of: readonly unknown[]
-    readonly seconds: ReadonlyMap<string, { total: number; byPass: ReadonlyMap<string, number> }>
-  }>({ of: [], seconds: new Map() })
-  // toolpaths generated meanwhile (Plan mode, a run, another window)
-  const [generated, setGenerated] = useState(0)
-  useEffect(
-    () =>
-      events.onEvent((e) => {
-        if (e.type === 'job' && e.name === 'plan.toolpath.generate' && e.state === 'finished')
-          setGenerated((n) => n + 1)
-      }),
-    [events],
-  )
-  useEffect(() => {
-    if (planId === undefined || points.length < 2) return
-    let live = true
-    void Promise.all(
-      points.map((p) =>
-        bridge.call('plan.toolpath.get', { planId, planOperationId: p.planOperationId }),
-      ),
-    ).then((replies) => {
-      if (!live) return
-      const got = new Map<string, { total: number; byPass: ReadonlyMap<string, number> }>()
-      replies.forEach((r, i) => {
-        if (!r.ok) return
-        const v = r.value as { toolpath: Toolpath | null; stale: boolean }
-        if (v.toolpath !== null && !v.stale)
-          got.set(points[i]!.planOperationId, {
-            total: v.toolpath.stats.estimatedSeconds,
-            byPass: passSeconds(v.toolpath),
-          })
-      })
-      setRead({ of: points, seconds: got })
-    })
-    return () => {
-      live = false
-    }
-  }, [bridge, planId, points, generated])
+  const toolpaths = usePointToolpaths(plan?.id, points)
   const fileOps = fileOperations ?? NO_OPERATIONS
-  const seconds = read.of === points ? read.seconds : undefined
   return useMemo((): Row[] => {
     if (plan !== undefined) {
-      return points.map((p) => {
+      const byPass = new Map([...toolpaths].map(([id, tp]) => [id, passSeconds(tp)]))
+      return withoutIdle(points, toolpaths).map((p) => {
         // an operation of several passes has a row per pass, with the pass's share of its time
-        const time = seconds?.get(p.planOperationId)
+        const total = toolpaths.get(p.planOperationId)?.stats.estimatedSeconds
         const own = p.pass !== undefined && p.passType !== undefined
         const name =
           own && p.label.endsWith(` · ${p.pass!}`)
@@ -304,7 +263,7 @@ function usePreviewRows(
           laser: p.laser,
           status: 'pending',
           progress: 0,
-          seconds: own ? time?.byPass.get(p.passType!) : time?.total,
+          seconds: own ? byPass.get(p.planOperationId)?.get(p.passType!) : total,
           preview: { id: p.planOperationId },
           passId: p.passId,
           ...(p.cut === true ? { cut: true as const } : {}),
@@ -320,7 +279,7 @@ function usePreviewRows(
       progress: 0,
       preview: { first: o.first },
     }))
-  }, [plan, points, seconds, fileOps])
+  }, [plan, points, toolpaths, fileOps])
 }
 
 export interface RunOperationsViewProps {

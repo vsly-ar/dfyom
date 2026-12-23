@@ -10,6 +10,7 @@
 // - `plan.check` `bevelNoRough` (DF1123): a roughing pass for a wide bevel, where it takes one;
 // - `plan.roughSuggestion` (FR3): the suggested roughing pass with its library tool;
 // - `plan.check` `pairFaster`, `pairSlower` (DF1159): the quicker pair on the clearing pass;
+// - `plan.check` `slowStepdown` (DF1143): the entered stepdown reset on the pass that has it;
 // - `plan.check` `slopeAdaptive` (DF1162): adaptive clearing on the clearing pass;
 // - `plan.facingFinish` (DF988, DF1002): a floor pass One way at the finishing stepover;
 // - `plan.toolOrder` (DF984): the setup's default pass order, with fewer tool changes;
@@ -51,7 +52,16 @@ export interface FindingFix {
   readonly label: string
   /** The kind of fix: a group's members share one fix only when their kinds match. */
   readonly kind:
-    'spindle' | 'feed' | 'slope' | 'rough' | 'margin' | 'order' | 'face' | 'pair' | 'adaptive'
+    | 'spindle'
+    | 'feed'
+    | 'slope'
+    | 'rough'
+    | 'margin'
+    | 'order'
+    | 'face'
+    | 'pair'
+    | 'adaptive'
+    | 'stepdown'
   readonly edits: readonly FindingEdit[]
   /** DF891: what the fix sets, as its tooltip ("2.5 mm at Front"). */
   readonly tip?: string
@@ -168,6 +178,25 @@ export function findingFix(
       kind: 'pair',
       tip: entered.join(', '),
       edits: [{ planOperationId: id, overrides }],
+    }
+  }
+  if (w.code === 'plan.check' && w.rule === 'slowStepdown') {
+    // DF1143: docs/modes/plan-v0.1.md#a-slow-stepdown-df1143
+    const pass = /^passes\.([a-z]+)\.stepdown$/.exec(w.field ?? '')?.[1]
+    if (w.field !== 'stepdown' && pass === undefined) return undefined
+    const auto = p['stepdown']
+    const tip = typeof auto === 'number' ? feedQuantity('stepdown', auto, units)?.source : undefined
+    return {
+      label: f.stepdown,
+      kind: 'stepdown',
+      ...(tip === undefined ? {} : { tip }),
+      edits: [
+        {
+          planOperationId: id,
+          overrides: { stepdown: null },
+          ...(pass === undefined ? {} : { passType: pass }),
+        },
+      ],
     }
   }
   if (w.code === 'plan.check' && w.rule === 'slopeAdaptive')

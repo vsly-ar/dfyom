@@ -324,11 +324,13 @@ describe('Tool changes (DF66)', () => {
     expect(within(t.inspector()).getByRole('region', { name: 'Overview' })).toHaveTextContent(
       'About 7 min 35 s',
     )
-    // no grip, no key, no tool menu that could not work; its own Z reference (DF1131)
+    // no grip, no key; its own Z reference (DF1131) and tool menu (DF1133)
     expect(rough.querySelector('[data-reorder-grip]')).toBeNull()
     expect(rough).not.toHaveAttribute('aria-keyshortcuts')
     await waitFor(() => expect(rough).toHaveTextContent('Z from'))
-    expect(within(rough).queryByRole('button', { name: /^Replace/ })).toBeNull()
+    expect(
+      within(rough).getByRole('button', { name: 'Replace Flat 6 in 1 operation' }),
+    ).toBeInTheDocument()
     expect(within(rough).getByRole('button', { name: /^Z from for Flat 6: / })).toBeVisible()
     rough.focus()
     await t.user.keyboard('{Alt>}{ArrowUp}{/Alt}')
@@ -417,6 +419,40 @@ describe('Tool changes (DF66)', () => {
     const again = await screen.findByRole('menu')
     await t.user.click(within(again).getByRole('menuitem', { name: /^Default/ }))
     await waitFor(() => expect(target().zRef).toBeUndefined())
+  })
+
+  // docs/modes/plan-v0.4.md#replace-tool-in-a-run
+  it('DF1133: Replace tool on the run of a roughing’s own tool changes the pass alone', async () => {
+    const t = await renderTop(undefined, {
+      zRefs: true,
+      plan: async (s, planId) => {
+        const pocket = s
+          .plan(planId)
+          .setups[1]!.operations.find((o) => o.designOperationIds[0] === 'pocket1')!
+        const pass = await addRoughPass(s, planId, [pocket.id])
+        await s.run('plan.operation.update', {
+          planId,
+          planOperationId: pocket.id,
+          passes: [{ id: pass, tool: s.tools.flat6 }],
+        })
+      },
+    })
+    const op = t.top().operations.find((o) => o.designOperationIds[0] === 'pocket1')!
+    const rough = () => t.top().passes.find((p) => p.type === 'rough')!
+    const row = () => t.runs().find((r) => /Pocket 1 · Roughing/i.test(r.textContent))!
+    await t.user.click(
+      within(row()).getByRole('button', { name: /^Replace Flat 6 in \d operations?$/ }),
+    )
+    // the pocket's floor fillet: the checks leave the bull nose only
+    const item = await screen.findByRole('menuitem', { name: /^Bull 6/ })
+    const asked = t.callsOf('plan.tool.suggest') as { planOperationId: string }[]
+    expect(asked.map((a) => a.planOperationId)).toContain(`${op.id}_rough`)
+    await t.user.click(item)
+    await waitFor(() => expect(t.callsOf('plan.tool.assign')).toHaveLength(1))
+    expect(JSON.stringify(t.callsOf('plan.tool.assign')[0])).toContain(`${op.id}_rough`)
+    const copy = () => t.plan().snapshots.find((c) => c.id === rough().tool)
+    await waitFor(() => expect(copy()?.libraryItemId).toBe(t.s.tools.bull6))
+    await expectNoAxeViolations(t.inspector())
   })
 
   it('DF984: a better order is a note on the setup; Group by tool takes it', async () => {

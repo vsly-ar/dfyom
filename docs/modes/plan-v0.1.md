@@ -212,6 +212,17 @@ The user answered the six open questions of the draft with the recommended optio
 5. **Unlocking** keeps the value as an entered one.
 6. **No lock** on plunge rate or on pocket/profile stepover. Stickout loses its lock (a tool default, not a recommendation); the design system page drops the locks from its design-field examples.
 
+### A slow stepdown (DF1143)
+
+Status: **built** (2026-12-23). A stepdown entered by hand can make a pass several times slower without a word (0.348 mm on a sloped pocket's clearing: 24 min against 5 min).
+
+- **The note.** `plan.check` `slowStepdown` (info) on the pass with the entry, own-tool passes included: "Slow stepdown: 24 min, automatic ≈ 5 min", with the fix **Reset stepdown** (the entry and its lock go; its tooltip is the automatic value). Shown when the pass takes over twice as long as at the automatic stepdown and at least 30 s longer, once its toolpath is generated and current.
+- **The times.** The first is the generated toolpath's. The second is scaled from it, not generated: the levels, the stepover and the feed of the pass with the entry reset (the automatic feed is lower at a deeper stepdown, so the levels alone would promise too much). A sloped pocket's walls run once a level, so their time counts with the clearing's. An adaptive pass that also cuts by offset rings takes the longer of both estimates.
+- **How good.** Within 25 % below the generated time; above it by up to 60 % for an adaptive pass on a slope, so the saving is rather understated.
+- **Cost.** An edit resolves the feeds of an operation with an entered stepdown once more; the toolpath is measured once, when it is new.
+
+Code: `src/core/plan/slow-stepdown.ts`. Tests: `slow-stepdown.test.ts` (against generated times), `finding-causes.test.tsx`, `e2e/slow-stepdown.e2e.ts`.
+
 ## Pass strategies (v0.1)
 
 **Planned (v0.7):** these strategy keys become the params of [pass types](../plans/proposal-plan-workbench.md#pass-types) (`rough`, `clear`, `walls`, `floor`, `profile`, `drill`, `chamfer`, `engrave`), each with its own params, feeds and presets; PW6 splits wall and floor finishing and the drilling peck schedule into their own passes. The defaults below stay the pass types' defaults.
@@ -521,7 +532,7 @@ Names follow [commands.md](../architecture/commands.md#naming); `document` unles
 | `plan.setup.update`            | `{ planId, setupId, clearanceHeight?, retractHeight?, passOrder? }` (`passOrder` PW4)                                                                                                                                                                                      | `{}`                  |
 | `plan.operation.update`        | `{ planId, planOperationId, passes?, stickout?, zRef? }`: from PW4 strategy and feeds (`presetName`, `auto`, `overrides`, `locks`) are per pass ([proposal § Implementation (PW4)](../plans/proposal-plan-workbench.md#implementation-pw4), [locks](#locks-and-auto-mode)) | `{}`                  |
 | `plan.operation.move`          | `{ planId, planOperationId, toIndex }`                                                                                                                                                                                                                                     | `{}`                  |
-| `plan.tool.assign`             | `{ planId, planOperationId, toolLibraryItemId }` – plan copy; resets `presetName`                                                                                                                                                                                          | `{}`                  |
+| `plan.tool.assign`             | `{ planId, planOperationId, toolLibraryItemId, also? }` – plan copy; resets `presetName`; also [a pass's own tool](plan-v0.4.md#replace-tool-in-a-run)                                                                                                                     | `{}`                  |
 | `plan.toolpath.generate`       | `{ planId, planOperationIds?, skipErrors? }` – `job`                                                                                                                                                                                                                       | `{ jobId }`           |
 
 - Design commands of the part rebuild every `draft` plan of that part in the same command (one undo step), through a [document hook](../architecture/commands.md#document-hooks).

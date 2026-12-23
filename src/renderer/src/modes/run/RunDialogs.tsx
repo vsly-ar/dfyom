@@ -56,9 +56,11 @@ import {
   planRunInfo,
   resumeChanges,
   resumePoints,
+  withoutIdle,
   setupClearance,
   setupLargestToolDiameter,
 } from './plan-info'
+import { usePointToolpaths } from './use-point-toolpaths'
 import {
   useRun,
   useRunStore,
@@ -277,10 +279,15 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
       : laterSetupErrors(allFindings, plan, info.setup.id)
   const severalSetups = info !== undefined && info.setups.length > 1
   // resume mode (M5): the setup's operation starts, the stopped one preselected
-  const points = plan !== undefined && resumeFrom !== undefined ? resumePoints(plan, setupId) : []
+  const allPoints = useMemo(
+    () => (plan !== undefined && resumeFrom !== undefined ? resumePoints(plan, setupId) : []),
+    [plan, resumeFrom, setupId],
+  )
+  const asked = pointAt(allPoints, resumeFrom)
+  // DF1160: not the passes that cut nothing, which the program leaves out
+  const points = withoutIdle(allPoints, usePointToolpaths(plan?.id, allPoints), asked)
   const resume = points.length > 0
   const stoppedIn = pointAt(points, status.lastRun?.passId ?? status.lastRun?.planOperationId)
-  const asked = pointAt(points, resumeFrom)
   const from = asked ?? points[0]
   // DF85: the plan may have been edited (back to Settled design, fixed, finalized) since the stop
   const changes = useMemo(

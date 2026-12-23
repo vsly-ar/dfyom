@@ -69,11 +69,10 @@ import {
   toolCopyOf,
 } from './build'
 import { changeTool, setStickoutOf, setToolStickout, stickoutIssue } from './set-stickout'
-import { roughingTool } from './passes/rough-tool'
+import { passToolItems, roughingTool } from './passes/rough-tool'
 import {
   machiningDTO,
   ownerFindings,
-  ownPassTarget,
   passPlanOperationId,
   roughPassFindings,
 } from './passes/roughing'
@@ -96,8 +95,9 @@ import {
 import { PRESETS_SHOWN } from '../presets/rank'
 import { PROVENANCES } from '../library/cutting-preset.dto'
 import { fieldsOf, isCutType, ownsTool } from './passes/fields'
-import { DECOR_TOOLS, decorStrategyView, decorTool } from './passes/decor'
+import { decorStrategyView, decorTool } from './passes/decor'
 import { isDecorType } from './passes/model'
+import { assignPassTools, ownPassToChange, setPassTool } from './passes/own-tool'
 import { slopeLayerFindings, slopeOf, slopeTool } from './passes/slope'
 import { passName } from './passes/sections'
 import { passTypes } from './passes/types-query'
@@ -200,6 +200,7 @@ import { facingFindings, facingFinishFindings } from './facing-findings'
 import { skinGoneFindings, skinThickFindings, tabFindings, tabsGoneFindings } from './tab-findings'
 import { roughSuggestionFindings } from './rough-suggestion'
 import { slopePairFindings } from './slope-suggestion'
+import { slowStepdownFindings } from './slow-stepdown'
 import { planFitFindings } from './fits'
 import { checkPart, sameValue } from './validity'
 import { StepSchema, stepToDTO } from '../feeds-speeds/commands'
@@ -1747,25 +1748,19 @@ function updatePassZRef(
   ctx: CommandContext,
   where: string,
 ): AppResult<void> | undefined {
-  const found = ownPassTarget(plan.dto, id)
+  const own = ownPassToChange(plan.dto, id, where)
+  if (own.isErr()) return Err(own.unwrapErr())
+  const found = own.unwrap()
   if (found === undefined) return undefined
-  const { setup, pass, target } = found
-  const view = machiningDTO({ ...plan.dto })
-  const op = view.setups[setup]?.operations.find((o) => o.id === id)
-  const owner = plan.setups[setup]?.operations.find((o) => o.id === target.op)
-  // a pass without a tool is not machined
-  if (op === undefined || owner === undefined) return undefined
-  // a profile cut to its skin still has its skin pass to cut
-  if ((op as PlanOperationDTO).cutPass === true)
-    return cutPassLocked(plan.dto, { setup: plan.dto.setups[setup]!, op: owner, pass }, where)
-  if (cutTest(view.design.part)(op)) return cutLocked(plan.dto, owner, where)
+  const { setup, pass, op } = found
+  const target = pass.targets.find((t) => t.op === op.id)!
   const z = editedZRef(plan, id, target.zRef, arg, draft.unitSystem, ctx, where)
   if (z.isErr()) return Err(z.unwrapErr())
   const { zRef, issues } = z.unwrap()
   if (issues.length > 0) return invalid(issues, where)
-  const to = draft.plans[plan.dto.id]!.setups[setup]!.passes.find(
-    (p) => p.id === pass.id,
-  )!.targets.find((t) => t.op === target.op)!
+  const to = draft.plans[plan.dto.id]!.setups.find((s) => s.id === setup.id)!
+    .passes.find((p) => p.id === pass.id)!
+    .targets.find((t) => t.op === op.id)!
   if (zRef === undefined) delete to.zRef
   else if (!deepEqual(to.zRef, zRef)) to.zRef = zRef
   return Ok(undefined)
@@ -2303,22 +2298,15 @@ const operationUpdate = defineCommand({
       if (typeof a.tool === 'string') {
         const item = libraryItem(ctx, 'tool', a.tool, `passes.${ai}.tool`, where)
         if (item.isErr()) return item
-        // PW14: a decorative pass takes its tool types only (a flat end mill is refused)
-        const v = item.unwrap().values
-        if (isDecorType(p.type) && v instanceof Tool && !DECOR_TOOLS[p.type].includes(v.type))
-          return fail('plan.pass', `a ${p.type} pass can't use a ${v.type}`, {
-            issues: [
-              {
-                path: ['passes', ai, 'tool'],
-                rule: 'decorTool',
-                message: `a ${p.type} takes ${DECOR_TOOLS[p.type].join(', ')}${v.type === 'flatEndMill' ? ' (a flat end mill leaves square steps)' : ''}`,
-              },
-            ],
-            where,
-          })
-        const id = toolCopyOf(draftPlan as PlanDTO, item.unwrap(), c)
-        if (id.isErr()) return Err(id.unwrapErr().withContext(where))
-        changeTool(draftPlan as PlanDTO, p, id.unwrap())
+        const set = setPassTool(
+          draftPlan as PlanDTO,
+          p,
+          item.unwrap(),
+          c,
+          ['passes', ai, 'tool'],
+          where,
+        )
+        if (set.isErr()) return set
         continue
       }
       // PW14: a decorative pass's automatic tool (passes/decor.ts `decorTool`); DF280: the
@@ -2471,7 +2459,7 @@ const toolAssign = defineCommand({
   kind: 'document',
   name: 'plan.tool.assign',
   summary:
-    "Assign a library tool to a plan operation (plan takes or reuses a copy), reset its preset; toolSource 'plan': rebuilds keep it.",
+    "Assign a library tool to a plan operation or a pass's own (<id>_slope), reset its preset; toolSource 'plan': rebuilds keep it.",
   title: () => 'Assign tool',
   machine: false,
   args: z.object({
@@ -2485,7 +2473,15 @@ const toolAssign = defineCommand({
     const where = 'plan.tool.assign'
     const loaded = loadedFor(draft, args.planId, where)
     if (loaded.isErr()) return loaded
-    const ids = [args.planOperationId, ...(args.also ?? [])]
+    const all = [...new Set([args.planOperationId, ...(args.also ?? [])])]
+    // DF1133: a pass with its own tool, by the operation it is machined as (`<op>_slope`)
+    const passes = new Set<string>()
+    for (const id of all) {
+      const own = ownPassToChange(loaded.unwrap().dto, id, where)
+      if (own.isErr()) return Err(own.unwrapErr())
+      if (own.unwrap() !== undefined) passes.add(id)
+    }
+    const ids = all.filter((id) => !passes.has(id))
     for (const id of ids) {
       const index = findPlanOperation(loaded.unwrap(), id, where)
       if (index.isErr()) return index
@@ -2516,6 +2512,12 @@ const toolAssign = defineCommand({
         op.toolSource = 'plan'
         delete op.designToolChanged
       }
+    }
+    if (passes.size > 0) {
+      const c = { ids: ctx.ids, now: nowIso(ctx) }
+      const r = assignPassTools(plan, [...passes], new Set(ids), item.unwrap(), c, where)
+      if (r.isErr()) return Err(r.unwrapErr())
+      pruneSnapshots(plan)
     }
     writePlan(draft, plan)
     return Ok({})
@@ -3433,13 +3435,15 @@ const toolSuggest = defineQuery({
     const index = findPlanOperation(loaded.unwrap(), args.planOperationId, where)
     if (index.isErr()) return index
     const op = index.unwrap().op
+    // DF1133: a roughing pass takes the tools its pass may be given
+    const items = passToolItems(doc.plans[args.planId]!, op.id, {
+      tools: libraryTools(ctx.services),
+      units: doc.unitSystem,
+      region2d: ctx.services.region2d,
+    })
+    if (items.isErr()) return Err(items.unwrapErr().withContext(where))
     return Ok({
-      tools: suggestTools(
-        loaded.unwrap(),
-        op,
-        libraryTools(ctx.services),
-        ctx.services.region2d,
-      ).map((t) => ({
+      tools: suggestTools(loaded.unwrap(), op, items.unwrap(), ctx.services.region2d).map((t) => ({
         ...t,
         reasons: [...t.reasons],
       })),
@@ -3825,6 +3829,10 @@ const warningList = defineQuery({
       // (docs/modes/rough-suggestion.md#when-it-is-shown)
       if (cache !== undefined && inputs !== undefined)
         findings.push(
+          // DF1143: a stepdown entered by hand, over twice as slow as the automatic one
+          ...slowStepdownFindings(plan, inputs, (i) =>
+            cache.has(i.inputHash) ? cache.get(i.inputHash) : undefined,
+          ),
           ...roughSuggestionFindings(doc, args.planId, {
             cache,
             tools: libraryTools(ctx.services),

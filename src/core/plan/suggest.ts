@@ -6,14 +6,16 @@
  * Doc: docs/modes/plan-v0.1.md#tool-assignment-and-checks,
  * docs/modes/plan-v0.2.md#tool-resolution-from-the-design-tool-field
  */
+import { None, type Option } from '../../shared/result'
 import type { Region2dPort } from '../geometry/2d/port'
 import { MATERIAL_CLASS_WORDS } from '../library/item'
 import type { LibraryItem } from '../library/library-item'
 import { Tool } from '../library/tool'
 import { sizeClasses, toolReach } from '../design/tool-choice'
 import type { PlanWarning } from './checks'
-import { isDesignTool, matchesDesign, planDesignTool } from './design-tool'
+import { isDesignTool, matchesDesign, planDesignTool, type PlanDesignTool } from './design-tool'
 import { evaluateOperation } from './evaluate'
+import { ownerPlanOperation } from './passes/roughing'
 import type { LoadedPlan } from './plan'
 import type { PlanOperationDTO } from './plan.dto'
 
@@ -78,7 +80,9 @@ export function suggestTools(
   port?: Region2dPort,
 ): ToolSuggestion[] {
   const materialClass = plan.stock.material.class
-  const design = planDesignTool(plan, op)
+  // DF1133: the design's tool field is the operation's, not that of a pass with its own tool
+  const design: Option<PlanDesignTool> =
+    ownerPlanOperation(op.id) === undefined ? planDesignTool(plan, op) : None
   const used = new Set(
     plan.dto.snapshots.filter((s) => s.kind === 'tool').map((s) => s.libraryItemId),
   )

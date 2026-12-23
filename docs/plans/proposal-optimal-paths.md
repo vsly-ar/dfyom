@@ -96,7 +96,7 @@ Clearing time on test slopes 90 mm long (hardwood, Ø 6, open at the low side an
 | 12 mm, 45° | 52 → 47 s   | 207 → 162 s |
 | 9 mm, 30°  | no ring     | 72 → 55 s   |
 
-The measured case gains nothing: [DF1110](../modes/sloped-floor.md#beside-an-earlier-cut-df1110) had already taken the ring away there, and its programs are the same byte for byte. The header line of the empty walls section stays (DF1160).
+The measured case gains nothing: [DF1110](../modes/sloped-floor.md#beside-an-earlier-cut-df1110) had already taken the ring away there, and its programs are the same byte for byte. The header line of the empty walls section went later (DF1160).
 
 ### What is left for the finish
 
@@ -188,7 +188,7 @@ A candidate that breaks one is dropped, whatever its time. Cheap tests first:
 - **Budget.** The automatic choice at most 0.5 s per operation. The longer search 40 trials by default (about 0.5–4 min at 0.6–6 s each, estimate), shown with a time beforehand.
 - **Cancel.** `Steps` between trials ([workers.md](../architecture/workers.md#abort-and-pause)); the best so far can still be applied.
 - **Cache.** Trials go through the [toolpath cache](../architecture/workers.md#toolpath-cache) by input hash, under a trial plan's key as [roughing suggestions](../modes/rough-suggestion.md#generating-the-best-one) do.
-- **Entered values win.** A stepdown, stepover or order the user entered is fixed; only the rest is searched. [DF1143](hardening.md#intake-user-feedback-goes-here)'s hint uses the same estimate.
+- **Entered values win.** A stepdown, stepover or order the user entered is fixed; only the rest is searched. [DF1143](../modes/plan-v0.1.md#a-slow-stepdown-df1143)'s hint tells the user what an entered stepdown costs.
 - **Start and gain.** Automatic values say why in their (i): "Fastest of 1347 within the load". **Optimize** on an operation starts the longer search as a job with progress and Cancel. The result reads **2 min 54 s → 2 min 31 s** with **Apply** and the reasons (passes, lifts, load) behind (i). Apply stores the chosen values on the pass, one undo step, so later generations need no search.
 - **Agents:** an option on `plan.toolpath.generate`, no new tool.
 

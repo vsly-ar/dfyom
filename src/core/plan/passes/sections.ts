@@ -185,6 +185,50 @@ export function sectionToolpath(
   return { ...tp, passes, stats: toolpathStats(passes, rates, planner) }
 }
 
+/** By toolpath: the pass types it holds (toolpaths are never changed in place). */
+const typesOf = new WeakMap<Toolpath, ReadonlySet<string>>()
+
+function cutTypes(tp: Toolpath): ReadonlySet<string> {
+  const known = typesOf.get(tp)
+  if (known !== undefined) return known
+  const types = new Set(tp.passes.flatMap((p) => (p.passId === undefined ? [] : [p.passId])))
+  typesOf.set(tp, types)
+  return types
+}
+
+/**
+ * DF1160: which of an operation's `passes` (in machining order) `tp` cuts nothing with, by id: the
+ * walls of a sloped pocket whose slope finish takes them. Only after a pass that cuts, so the
+ * operation keeps its first place in the program and its tool its number. None in a toolpath that
+ * names no pass types. The program writes no section for them and Run lists none.
+ * Doc: docs/modes/sloped-floor.md#walls-only-at-walls-df1152
+ */
+export function idlePasses(
+  tp: Toolpath,
+  passes: readonly { readonly id: string; readonly type: string }[],
+): ReadonlySet<string> {
+  const types = cutTypes(tp)
+  const idle = new Set<string>()
+  let cuts = false
+  for (const p of passes)
+    if (types.has(p.type)) cuts = true
+    else if (cuts) idle.add(p.id)
+  return idle
+}
+
+/** DF1160: whether section `i` of `sections` cuts nothing of its operation's toolpath. */
+export function idleSection(
+  sections: readonly MachiningSection[],
+  i: number,
+  tp: Toolpath,
+): boolean {
+  const s = sections[i]!
+  if (s.whole || s.passes.length === 0) return false
+  const own = sections.flatMap((x) => (x.planOperationId === s.planOperationId ? x.passes : []))
+  const idle = idlePasses(tp, own)
+  return s.passes.every((p) => idle.has(p.id))
+}
+
 /** The toolpath's clearance height: its first move's Z (a rapid at clearance), else its top. */
 function clearanceOf(tp: Toolpath): number {
   const first = tp.passes[0]?.moves[0]

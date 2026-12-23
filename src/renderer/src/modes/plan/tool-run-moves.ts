@@ -16,6 +16,15 @@ export const storedIds = (run: Run): string[] => [
   ...new Set(run.operations.map((o) => o.id).filter(isStored)),
 ]
 
+/** What Replace tool changes in the run (DF1133): its operations and its passes' own, each once. */
+export const runToolIds = (run: Run): string[] => [...new Set(run.operations.map((o) => o.id))]
+
+/** Those whose suggested tools the run may take: the first operation, and every such pass. */
+export const suggestedFor = (ids: readonly string[]): string[] => [
+  ...ids.filter(isStored).slice(0, 1),
+  ...ids.filter((id) => !isStored(id)),
+]
+
 /** The operations a run without one of its own follows: those its passes belong to. */
 export const ownerIds = (run: Run): string[] => [
   ...new Set(run.operations.flatMap((o) => ownerPlanOperation(o.id) ?? [])),

@@ -83,7 +83,7 @@ import {
 import { ClassBreakdown } from './ClassBreakdown'
 import type { Suggestion } from './ToolGroup'
 import styles from './ToolChanges.module.css'
-import { movesAsBlock, moveIndex, ownerIds, storedIds } from './tool-run-moves'
+import { movesAsBlock, moveIndex, ownerIds, runToolIds, suggestedFor } from './tool-run-moves'
 import { unitName } from './workbench/sim/sim-panel-model'
 import { ZRefPickDialog } from './ZRefPickDialog'
 
@@ -345,9 +345,10 @@ export function ZRefButton({
 }
 
 /**
- * QoL DF369: the run's tool name as a menu of the library tools that suit its first operation
- * (`plan.tool.suggest`, read when the menu opens); a choice assigns it to every operation of the
- * run in one `plan.tool.assign { also }` (one undo step). Text when the plan cannot change.
+ * QoL DF369: the run's tool name as a menu of the library tools that suit its first operation and
+ * (DF1133) each pass with its own tool in it (`plan.tool.suggest`, read when the menu opens); a
+ * choice assigns it to every operation and such pass of the run in one `plan.tool.assign { also }`
+ * (one undo step). Text when the plan cannot change.
  */
 function RunToolMenu({
   planId,
@@ -375,9 +376,17 @@ function RunToolMenu({
   if (!editable || first === undefined) return <span className={styles['tool']}>{tool.name}</span>
   const load = (open: boolean) => {
     if (!open) return
-    void call('plan.tool.suggest', { planId, planOperationId: first }).then((r) =>
-      setTools(r.ok ? (r.value as { tools: Suggestion[] }).tools : []),
-    )
+    void Promise.all(
+      suggestedFor(operationIds).map((id) =>
+        call('plan.tool.suggest', { planId, planOperationId: id }),
+      ),
+    ).then((replies) => {
+      const [ranked = [], ...others] = replies.map((r) =>
+        r.ok ? (r.value as { tools: Suggestion[] }).tools : [],
+      )
+      const id = (t: Suggestion) => t.toolLibraryItemId
+      setTools(ranked.filter((t) => others.every((o) => o.some((x) => id(x) === id(t)))))
+    })
   }
   const assign = async (id: string) => {
     const r = await call('plan.tool.assign', {
@@ -420,7 +429,10 @@ function RunToolMenu({
       <button
         type="button"
         className={`${styles['tool']} ${styles['toolButton']}`}
-        aria-label={m.replaceToolOf(tool.name, operationIds.length)}
+        aria-label={m.replaceToolOf(
+          tool.name,
+          new Set(operationIds.map((id) => ownerPlanOperation(id) ?? id)).size,
+        )}
       >
         {tool.name}
         <Icon name="chevron-down" />
@@ -636,7 +648,6 @@ export function ToolChanges({
           const names = run.operations.map(nameOf)
           const first = run.operations[0]!.id
           const movable = canMove && movesAsBlock(run, order)
-          const stored = storedIds(run)
           // a run cut again after another tool: its reference is set on its first one
           const again = runs.slice(0, i).some((r) => r.operations[0]!.id === first)
           const isCarried = i === 0 && carried !== undefined && before !== undefined
@@ -675,7 +686,7 @@ export function ToolChanges({
                     planId={plan.id}
                     setupId={setup.id}
                     shared={canAssign ? sharedOf(run) : []}
-                    operationIds={stored}
+                    operationIds={runToolIds(run)}
                     tool={tool}
                     units={units}
                     editable={canAssign && run.tool !== undefined}
