@@ -7,10 +7,14 @@
 import { describe, expect, it } from 'vitest'
 import { expectOk } from '../../shared/testing/result'
 import { uiSource } from '../commands/testing'
+import { isFullCircle } from '../geometry/2d/model'
+import { chainLength, chainPointAt } from '../geometry/2d/measure'
 import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
-import type { DfmWarning } from '../geometry/model'
+import type { DfmWarning, LoopChamferGeometry } from '../geometry/model'
+import { loopChamferEdgeLoops } from '../geometry/outline'
 import { parseProjectDoc } from '../project/document'
 import { designSetup, type DesignSetup } from './design.fixture'
+import { toGeometryInput } from './geometry-input'
 import { loadPart } from './load'
 import type { OperationDTO } from './part.dto'
 
@@ -317,23 +321,199 @@ describe('edge breaks on Clones (EB5)', () => {
       rows: [{ kind: 'mirror', flip: 'u', at: '50' }],
     })
     await topChamfers(s, [{ edgeOf: 'pocket1', sides: [1], sideCount: 8 }])
-    // the mirrored copy's sides are numbered the other way round: the source's only
-    expect(owned(s).map((o) => o.id)).toEqual(['edgeBreak1_edge1'])
+    const both = ['edgeBreak1_edge1', 'edgeBreak1_edge1_clones1n2']
+    expect(owned(s).map((o) => o.id)).toEqual(both)
     expectOk(loadPart(s.d.doc, partId, 'test'))
-    // a file saved before the fix holds the same block: it opens again
-    const saved: unknown = JSON.parse(JSON.stringify(s.d.doc))
-    expectOk(loadPart(expectOk(parseProjectDoc(saved, 'test')), partId, 'test'))
+    // a file saved before DF1134 has no bevel on the mirrored copy: it opens, and the next edit of
+    // the part adds it
+    const saved = JSON.parse(JSON.stringify(s.d.doc)) as {
+      parts: Record<string, { operations: { id: string }[] }>
+    }
+    const ops = saved.parts[partId]!.operations
+    ops.splice(
+      ops.findIndex((o) => o.id === both[1]),
+      1,
+    )
+    const old = expectOk(parseProjectDoc(saved, 'test'))
+    expect(expectOk(loadPart(old, partId, 'test')).part.operations.map((o) => o.id)).not.toContain(
+      both[1],
+    )
     await s.run('project.apply', {})
     // widened with the mirror in place, and the mirror row turned into a plain copy and back
     await s.run('design.edgeBreak.update', { partId, featureId: 'edgeBreak1', width: '1' })
     const rows = (r: object) =>
       s.run('design.clones.update', { partId, featureId: 'clones1', rows: [r] })
     await rows({ kind: 'offset', count: 1, du: '50', dv: '0' })
-    expect(owned(s).map((o) => o.id)).toEqual(['edgeBreak1_edge1', 'edgeBreak1_edge1_clones1n2'])
+    expect(owned(s).map((o) => o.id)).toEqual(both)
+    expect(s.op(both[1]!)).toMatchObject({ sides: [1] })
     expectOk(loadPart(s.d.doc, partId, 'test'))
     await rows({ kind: 'mirror', flip: 'u', at: '50' })
-    expect(owned(s).map((o) => o.id)).toEqual(['edgeBreak1_edge1'])
+    expect(owned(s).map((o) => o.id)).toEqual(both)
+    expect(s.op(both[1]!)).not.toMatchObject({ sides: [1] })
     await s.run('project.apply', {})
     expectOk(loadPart(s.d.doc, partId, 'test'))
+  })
+})
+
+/** The middle and length of each piece of edge a chamfer names, in the face frame. */
+function bevelled(s: DesignSetup, id: string): string[] {
+  const { part, stock } = expectOk(loadPart(s.d.doc, s.partId, 'test'))
+  const g = expectOk(toGeometryInput(part, stock, region2d)).operations.find((o) => o.id === id)
+  const say = (x: number) => (Math.round(x * 100) / 100 + 0).toFixed(2)
+  return loopChamferEdgeLoops(g as LoopChamferGeometry)
+    .flatMap((l) => (l.chosen ? l.loop.elements.filter((_, i) => l.elements?.[i] !== false) : []))
+    .map((e) => {
+      const chain = { elements: [e] }
+      const length = chainLength(chain)
+      // a full circle by its centre: it starts at its lowest point on every copy
+      const [x, y] =
+        e.kind === 'arc' && isFullCircle(e)
+          ? e.centre
+          : expectOk(chainPointAt(chain, length / 2, false)).point
+      return `${say(x)} ${say(y)} ${say(length)}`
+    })
+    .sort()
+}
+
+describe('loops and single sides on mirrored copies (DF1134)', () => {
+  const FLIPS = {
+    u: ([x, y]: number[]) => [100 - x!, y!],
+    v: ([x, y]: number[]) => [x!, 60 - y!],
+    uv: ([x, y]: number[]) => [100 - x!, 60 - y!],
+  }
+  /** The pieces of `id` moved by a mirror at u = 50 and v = 30. */
+  const imageOf = (s: DesignSetup, id: string, flip: keyof typeof FLIPS) =>
+    bevelled(s, id)
+      .map((t) => {
+        const [x, y, l] = t.split(' ').map(Number)
+        const at = FLIPS[flip]([x!, y!])
+        return `${at.map((c) => (c + 0).toFixed(2)).join(' ')} ${l!.toFixed(2)}`
+      })
+      .sort()
+  const mirrored = async (s: DesignSetup, source: object = { operationIds: ['profile1'] }) =>
+    s.run('design.clones.add', {
+      partId: s.partId,
+      source,
+      rows: [
+        { kind: 'mirror', flip: 'u', at: '50' },
+        { kind: 'mirror', flip: 'v', at: '30' },
+      ],
+    })
+  const COPIES = [
+    [2, 'u'],
+    [3, 'v'],
+    [4, 'uv'],
+  ] as const
+  const checkCopies = (s: DesignSetup, id: (n: number) => string, source = 'edgeBreak1_edge1') => {
+    expect(bevelled(s, source)).not.toEqual([])
+    for (const [n, flip] of COPIES) expect(bevelled(s, id(n))).toEqual(imageOf(s, source, flip))
+  }
+  const onCopy = (n: number) => `edgeBreak1_edge1_clones1n${n}`
+  const rectangle = { kind: 'rectangle', center: ['25', '15'], length: '20', width: '16' }
+
+  it('an outline with rounded corners: the right side is the left one of the copy', async () => {
+    const s = await setup()
+    await s.run('design.profile.add', {
+      partId: s.partId,
+      side: 'outside',
+      shape: { ...rectangle, cornerRadius: '3' },
+    })
+    await mirrored(s)
+    await topChamfers(s, [{ edgeOf: 'profile1', sides: [2], sideCount: 8 }])
+    expect(bevelled(s, 'edgeBreak1_edge1')).toEqual(['35.00 15.00 10.00'])
+    expect(bevelled(s, onCopy(2))).toEqual(['65.00 15.00 10.00'])
+    checkCopies(s, onCopy)
+  })
+
+  it('a pocket, a side and its corner', async () => {
+    const s = await setup()
+    await s.run('design.pocket.add', {
+      partId: s.partId,
+      depth: '4',
+      shape: { ...rectangle, cornerRadius: '3' },
+    })
+    await mirrored(s, { operationIds: ['pocket1'] })
+    await topChamfers(s, [{ edgeOf: 'pocket1', sides: [2, 3], sideCount: 8 }])
+    checkCopies(s, onCopy)
+  })
+
+  it('a chamfer inside the Clones source', async () => {
+    const s = await setup()
+    await s.run('design.pocket.add', {
+      partId: s.partId,
+      depth: '4',
+      shape: { ...rectangle, cornerRadius: '3' },
+    })
+    await topChamfers(s, [{ edgeOf: 'pocket1', sides: [2, 3], sideCount: 8 }])
+    await mirrored(s, { featureIds: ['edgeBreak1'], operationIds: ['pocket1'] })
+    checkCopies(s, (n) => `clones1_${n}_edgeBreak1_edge1`)
+  })
+
+  it('a drawn shape with islands: its sides, and one of its loops', async () => {
+    const s = await setup()
+    // a triangle with a round corner and two islands of different size
+    await s.run('design.shape.add', {
+      partId: s.partId,
+      name: 'Triangle',
+      items: [
+        {
+          kind: 'path',
+          op: 'add',
+          start: ['0', '0'],
+          segments: [
+            { kind: 'line', to: ['30', '4'] },
+            { kind: 'line', to: ['6', '22'] },
+          ],
+          closed: true,
+          fillets: [{ vertex: 0, radius: '3' }],
+        },
+        { kind: 'circle', op: 'subtract', center: ['9', '8'], diameter: '3' },
+        { kind: 'circle', op: 'subtract', center: ['16', '9'], diameter: '4' },
+      ],
+    })
+    const shapeId = s.part().shapes![0]!.id
+    await s.run('design.pocket.add', {
+      partId: s.partId,
+      depth: '4',
+      shape: { kind: 'named', shapeId, center: ['25', '15'] },
+    })
+    await mirrored(s, { operationIds: ['pocket1'] })
+    const update = (target: object) =>
+      s.run('design.edgeBreak.update', {
+        partId: s.partId,
+        featureId: 'edgeBreak1',
+        targets: [{ edgeOf: 'pocket1', ...target }],
+      })
+    await topChamfers(s, [{ edgeOf: 'pocket1', loops: [1] }])
+    checkCopies(s, onCopy)
+    for (const side of [1, 2, 3]) {
+      await update({ loops: [0], sides: [side] })
+      checkCopies(s, onCopy)
+    }
+    await update({ loops: [1, 2] })
+    checkCopies(s, onCopy)
+  })
+
+  it('one picked run: its ends are the walls on the mirror image', async () => {
+    const s = await setup()
+    await s.run('design.pocket.add', {
+      partId: s.partId,
+      depth: '4',
+      shape: { ...rectangle, cornerRadius: '3' },
+    })
+    await mirrored(s, { operationIds: ['pocket1'] })
+    await topChamfers(s, [
+      {
+        edgeOf: 'pocket1',
+        sides: [0],
+        sideCount: 8,
+        at: { face: 'stock.top', ends: ['pocket1.corner[1]', 'stock.front'] },
+      },
+    ])
+    const ends = (id: string) =>
+      (s.op(id) as unknown as { at: { ends: string[] } }).at.ends.join(' ')
+    expect(ends(onCopy(2))).toBe('clones1_2_pocket1.corner[0] stock.front')
+    expect(ends(onCopy(3))).toBe('clones1_3_pocket1.corner[2] stock.front')
+    expect(ends(onCopy(4))).toBe('clones1_4_pocket1.corner[3] stock.front')
   })
 })

@@ -32,6 +32,7 @@ import {
 import { runBevelSolids } from './run-bevels'
 import { partEdges, solidEdges, withoutWaste, type PartEdge } from './part-edges'
 import type { Solid, SolidMesh, SolidPort } from './solid-port'
+import { solidStepEdges, type SolidStepEdges } from './step-edges'
 import { noSteps, type Steps } from '../workers/steps'
 import type { Region2dPort } from './2d/port'
 import { keepable, trapCount } from './2d/traps'
@@ -83,7 +84,10 @@ export interface EdgesBefore {
 export type PartAtStep = Pick<
   PartEvaluation,
   'positions' | 'indices' | 'triangleSurface' | 'surfaces' | 'volume' | 'stats'
->
+> & {
+  /** With `PartGeometryInput.readEdges`: the edges of the solid at the step. */
+  readonly solidEdges?: SolidStepEdges
+}
 
 /** The composed part, for the checks. */
 interface ComposedPart {
@@ -272,11 +276,12 @@ export function evaluateStep(
   cache?: OperationCache,
 ): AppResult<PartAtStep> {
   const started = performance.now()
-  // no edges are read at a step: its edge breaks are cuts like any other, bevelled as in the whole
+  // nothing is read before its edge breaks: they are cuts like any other, bevelled as in the whole
   // part (`input.bevels`)
   const { edgeBreaks: _, ...plain } = input
   return composePart(plain, solids, steps, STEP_LAYER, region2d, cache).map(({ shape }) => ({
     ...shape,
+    ...(input.readEdges === true ? { solidEdges: solidStepEdges(shape, input) } : {}),
     stats: statsOf(shape, started),
   }))
 }

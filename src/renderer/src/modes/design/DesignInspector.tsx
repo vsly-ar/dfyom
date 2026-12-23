@@ -63,6 +63,7 @@ import { EngravingInspector } from './EngravingInspector'
 import { JointInspector } from './JointInspector'
 import { FaceInspector } from './FaceInspector'
 import { EdgeSelectionInspector } from './EdgeSelectionInspector'
+import { useFilterEdges } from './useDesignStep'
 import { useEdgeSelection } from './useEdgeSelect'
 import { selectedFace } from './face-selection'
 import { NameField } from './NameField'
@@ -217,7 +218,7 @@ function DesignInspectorBody({ part }: { part: DesignPart | undefined }): React.
   const [selected] = useDesignSelection()
   const multi = useDesignMulti(part)
   // EB4: the Edges selection filter's selected edges (undefined while it is off)
-  const edgeSelection = useEdgeSelection(part)
+  const edgeSelection = useEdgeSelection(part, useFilterEdges(part, useDesignEvaluation(part)))
   const warnings = useDesignWarnings(part)
   const draft = useUi((s) => s.clonesDraft)
   const referencePanel = useUi((s) => s.referencePanel)

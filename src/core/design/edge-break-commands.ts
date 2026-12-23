@@ -661,7 +661,13 @@ export function followAllEdgeBreaks(
     const loaded = loadPart(draft as ProjectDoc, id, WHERE, true)
     if (loaded.isErr()) return loaded
     const l = loaded.unwrap()
-    const followed = followEdgeBreaks(l.part.operations, l.features, l.dto.shapes ?? [], l.stock)
+    const followed = followEdgeBreaks(
+      l.part.operations,
+      l.features,
+      l.dto.shapes ?? [],
+      l.stock,
+      ctx.services.region2d,
+    )
     if (followed.isErr()) return Err(followed.unwrapErr().withContext(WHERE))
     if (followed.unwrap() === l.part.operations) continue
     const settled = settle(

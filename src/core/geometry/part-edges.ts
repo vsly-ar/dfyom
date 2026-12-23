@@ -226,6 +226,64 @@ export function solidEdges(mesh: LabelledPart, input: PartGeometryInput): PartEd
   return out
 }
 
+/**
+ * The outward edges no V-bit's side fits (REQ2): between two flat surfaces both turned to the tool,
+ * as where a slope meets a flat face. `wall` and `face` are the two, in surface order; the points are
+ * the mesh's, for drawing. Waste included, as `solidEdges`.
+ */
+export function solidRidges(mesh: LabelledPart, input: PartGeometryInput): PartEdge[] {
+  const { positions: pos, indices, triangleSurface, surfaces } = mesh
+  const skip = surfaces.map(neverEdge(input))
+  const vertex = mergedVertices(pos)
+  const planar = planarSurfaces(mesh, triangleNormals(pos, indices))
+  const at = (i: number): Vec3 => [pos[3 * i]!, pos[3 * i + 1]!, pos[3 * i + 2]!]
+  const S = surfaces.length
+  const groups = new Map<number, Segment[]>()
+  forEachSeam(indices, vertex, triangleSurface, (h, twin) => {
+    const [s1, s2] = [triangleSurface[Math.floor(h / 3)]!, triangleSurface[Math.floor(twin / 3)]!]
+    const [n1, n2] = [planar[s1]?.n, planar[s2]?.n]
+    if (n1 === undefined || n2 === undefined || skip[s1]! || skip[s2]!) return
+    if (dot(n1, n2) > EDGE_COS) return
+    const [i, j] = [indices[h]!, indices[h - (h % 3) + ((h + 1) % 3)]!]
+    const [p, q] = [at(i), at(j)]
+    if (dot(cross(n1, n2), [q[0] - p[0], q[1] - p[1], q[2] - p[2]]) <= 0) return
+    const k = DIRECTIONS.findIndex(
+      (d) => dot(n1, DIRECTION[d].n) > WALL_SIN && dot(n2, DIRECTION[d].n) > WALL_SIN,
+    )
+    if (k < 0) return
+    const key = (k * S + Math.min(s1, s2)) * S + Math.max(s1, s2)
+    const seg = s1 < s2 ? { a: vertex[i]!, b: vertex[j]! } : { a: vertex[j]!, b: vertex[i]! }
+    const list = groups.get(key)
+    if (list === undefined) groups.set(key, [seg])
+    else list.push(seg)
+  })
+  return [...groups.keys()]
+    .sort((a, b) => a - b)
+    .flatMap((key) => {
+      const direction = DIRECTIONS[Math.floor(key / S / S)]!
+      const frame = faceFrame(direction, input.stock)
+      const [wall, face] = [surfaces[Math.floor(key / S) % S]!, surfaces[key % S]!]
+      return chainsOf(groups.get(key)!, at).flatMap(({ points }): PartEdge[] => {
+        // two planes meet in a straight line
+        const [a, b] = [points[0]!, points.at(-1)!]
+        const length = distance(a, b)
+        if (length < EDGE_GAP) return []
+        return [
+          {
+            direction,
+            wall,
+            face,
+            ends: null,
+            open: [false, false],
+            points: [unapplyPlacement(frame, a), unapplyPlacement(frame, b)],
+            element: null,
+            length,
+          },
+        ]
+      })
+    })
+}
+
 /** A circle an edge lies on: its centre, radius and the unit normal of its plane. */
 export interface EdgeRound {
   readonly centre: Vec3

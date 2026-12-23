@@ -23,6 +23,7 @@ import type { Region2dPort } from '../geometry/2d/port'
 import { guardRegion2dTraps, isRegion2dTrap } from '../geometry/2d/traps'
 import type { PartAtStep, PartEvaluation } from '../geometry/evaluate'
 import type { DfmWarning, PartGeometryInput } from '../geometry/model'
+import { stepEdges, type StepEdges } from '../geometry/step-edges'
 import { planGeometryInput, unknownPlan } from '../plan/plan'
 import { hashJson } from '../plan/snapshot'
 import type { ProjectDoc } from '../project/document'
@@ -104,8 +105,11 @@ export interface EvaluationScheduler extends EvaluationService {
     subject: EvaluationSubject,
     operationIds: readonly string[],
     opts?: StepOptions,
-  ): AsyncAppResult<PartAtStep>
+  ): AsyncAppResult<StepResult>
 }
+
+/** A part at a step, with `StepOptions.edges` its edges (docs/architecture/geometry.md#edges-of-a-step). */
+export type StepResult = Omit<PartAtStep, 'solidEdges'> & { readonly stepEdges?: StepEdges }
 
 /** A design part, or a plan's part. */
 export interface EvaluationSubject {
@@ -571,7 +575,7 @@ export function createEvaluationScheduler(opts: SchedulerOptions): EvaluationSch
     { kind, id }: EvaluationSubject,
     operationIds: readonly string[],
     options: StepOptions = {},
-  ): AsyncAppResult<PartAtStep> {
+  ): AsyncAppResult<StepResult> {
     if (source === undefined)
       return Promise.resolve(fail('internal.unexpected', 'no project attached', { where: WHERE }))
     const doc = source.doc
@@ -579,7 +583,15 @@ export function createEvaluationScheduler(opts: SchedulerOptions): EvaluationSch
       return Promise.resolve(kind === 'part' ? unknownPart(id, WHERE) : unknownPlan(id, WHERE))
     const c = currentOf(entry(kind, id), doc)
     if (!c.ok) return Promise.resolve(Err(c.error))
-    return steps.request(keyOf(kind, id), c, operationIds, options)
+    const asked = steps.request(keyOf(kind, id), c, operationIds, options)
+    if (options.edges !== true) return asked
+    return asked.then((r) =>
+      r.map(({ solidEdges, ...step }): StepResult => {
+        if (solidEdges === undefined) return step
+        const breaks = shared(c.hash)?.mapOr([], (e) => e.breaks) ?? []
+        return { ...step, stepEdges: stepEdges(solidEdges, c.input, operationIds, breaks) }
+      }),
+    )
   }
 
   function evaluateSubject(

@@ -30,24 +30,35 @@ import type { Vec3 } from './mesh'
 import styles from './Viewport.module.css'
 import { Line } from './Line'
 
-/** One loop Pick edges offers. */
 /**
- * A loop on another face (EBQ2): present but not pickable. Neutral edge colour, thin, half
+ * A loop that is not pickable (its chip says why). Neutral edge colour, thin, half
  * strength: it reads against the part in every view (EB3b review: at 25% it vanished from Bottom).
  * The look of every loop is `loopStyle` (edge-pick-style.ts).
  */
 export { DIMMED_OPACITY } from './edge-pick-style'
 
+/** One line on the part. */
+export interface PickLine {
+  readonly points: readonly Vec3[]
+  readonly open: boolean
+}
+
+/** Every stretch of a loop. */
+const linesOf = (l: PickLoop): readonly PickLine[] => [l, ...(l.more ?? [])]
+
+/** One loop Pick edges offers. */
 export interface PickLoop {
   readonly key: string
   /** Part frame (mm). */
   readonly points: readonly Vec3[]
   readonly open: boolean
+  /** RE5: its other stretches, where cuts divide the edge. */
+  readonly more?: readonly PickLine[]
   /** The hover chip: "Pocket 2 · rim". */
   readonly label: string
   /**
-   * `picked` (a target), `free`, `dimmed` (another face than the edge break's: not pickable, no
-   * hover), `taken` (another chamfer breaks it: hover shows its chip, never toggled).
+   * `picked` (a target), `free`, `dimmed` (not pickable, its chip says why), `taken` (another
+   * chamfer breaks it: hover shows its chip, never toggled).
    */
   readonly state: 'free' | 'picked' | 'dimmed' | 'taken'
   /**
@@ -137,11 +148,14 @@ export function EdgePick3d({
       const snap = (loops: readonly PickLoop[]) =>
         nearestLoop(
           px,
-          loops.map((l): ScreenLoop => ({
-            key: l.key,
-            open: l.open,
-            points: l.points.map(onScreen),
-          })),
+          loops.flatMap((l) =>
+            linesOf(l).map((x, line): ScreenLoop => ({
+              key: l.key,
+              line,
+              open: x.open,
+              points: x.points.map(onScreen),
+            })),
+          ),
           { maxDepth },
         )
       // EB3d: with Alt a cut loop's single side first, any other loop where none is near
@@ -149,7 +163,7 @@ export function EdgePick3d({
         (e.altKey ? snap(live.filter((l) => l.narrow === true)) : null) ??
         snap(live.filter((l) => l.narrow !== true))
       if (s === null) return null
-      const pts = live.find((l) => l.key === s.key)!.points
+      const pts = linesOf(live.find((l) => l.key === s.key)!)[s.line]!.points
       const a = pts[s.segment]!
       const b = pts[(s.segment + 1) % pts.length]!
       return {
@@ -210,23 +224,25 @@ export function EdgePick3d({
   }, [gl, getState, invalidate])
 
   useEffect(() => invalidate(), [view, invalidate])
-  // each pickable loop's anchor on screen (its segment midpoint nearest the camera, canvas px) on
-  // the canvas as `data-pick-anchors`, for the e2e tests' clicks; rewritten as the camera moves
+  // each loop's anchor but a taken one's on screen (its segment midpoint nearest the camera, canvas px) on
+  // the canvas as `data-pick-anchors`, for the e2e tests' pointer; rewritten as the camera moves
   const anchorsKey = useRef('')
   useFrame(({ camera, size, gl: renderer }) => {
     const v = new Vector3()
     const eye = camera.position
     const anchors = view.loops
-      .filter((l) => l.state === 'free' || l.state === 'picked')
+      .filter((l) => l.state !== 'taken')
       .map((l) => {
-        const n = l.points.length
         let best: { d: number; p: Vec3 } | undefined
-        for (let i = 0; i < (l.open ? n - 1 : n); i++) {
-          const a = l.points[i]!
-          const b = l.points[(i + 1) % n]!
-          const m: Vec3 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2]
-          const d = worldPoint(m, space.current, v).distanceTo(eye)
-          if (best === undefined || d < best.d) best = { d, p: m }
+        for (const { points, open } of linesOf(l)) {
+          const n = points.length
+          for (let i = 0; i < (open ? n - 1 : n); i++) {
+            const a = points[i]!
+            const b = points[(i + 1) % n]!
+            const m: Vec3 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2]
+            const d = worldPoint(m, space.current, v).distanceTo(eye)
+            if (best === undefined || d < best.d) best = { d, p: m }
+          }
         }
         if (best === undefined) return undefined
         worldPoint(best.p, space.current, v).project(camera)
@@ -270,12 +286,13 @@ export function EdgePick3d({
             l.points.length >= 2 &&
             (l.narrow !== true || l.state === 'picked' || l.key === hovered?.key),
         )
-        .map((l) => {
+        .flatMap((l) => linesOf(l).map((line, i) => ({ l, line, i })))
+        .map(({ l, line, i }) => {
           const look = loopStyle(l, l.key === hovered?.key)
           return (
             <Line
-              key={l.key}
-              points={(l.open ? l.points : [...l.points, l.points[0]!]).map(p3)}
+              key={`${l.key}/${i}`}
+              points={(line.open ? line.points : [...line.points, line.points[0]!]).map(p3)}
               color={colours[look.colour]}
               lineWidth={look.width}
               transparent

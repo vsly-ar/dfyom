@@ -68,6 +68,7 @@ import {
   edgeRows,
   isStockEdge,
   targetArgs,
+  targetLength,
   targetOn,
   targetsOf,
 } from './edge-break-view'
@@ -90,18 +91,26 @@ import {
  */
 function RemoveEdge({
   label,
+  length,
   onRemove,
   id,
   'aria-describedby': describedBy,
-}: FieldControlProps & { label: string; onRemove: () => void }): React.JSX.Element {
+}: FieldControlProps & {
+  label: string
+  length: string | undefined
+  onRemove: () => void
+}): React.JSX.Element {
   return (
-    <IconButton
-      id={id}
-      aria-describedby={describedBy}
-      label={label}
-      icon={<Icon name="close" size="sm" />}
-      onClick={onRemove}
-    />
+    <>
+      {length === undefined ? null : <span className={list['length']}>{length}</span>}
+      <IconButton
+        id={id}
+        aria-describedby={describedBy}
+        label={label}
+        icon={<Icon name="close" size="sm" />}
+        onClick={onRemove}
+      />
+    </>
   )
 }
 
@@ -147,6 +156,11 @@ export function EdgeBreakInspector({
   const { owned, ownedIds, index } = ownedBlock(part, feature.id)
   const targets = targetsOf(feature)
   const rows = edgeRows(part.dto, feature, units)
+  /** RE5: how much of the part's edge the row's chamfers break. */
+  const lengthOf = (n: number): string | undefined => {
+    const mm = targetLength(evaluation?.brokenLengths, feature, n)
+    return mm === undefined ? undefined : e.edgeLength(mm, units)
+  }
   const candidates = edgeCandidates(part.dto, feature, units, (face) =>
     stockOutlineLeft(part, face, port),
   )
@@ -500,7 +514,11 @@ export function EdgeBreakInspector({
                     .join(' ')
                     .trim()}
                 >
-                  <RemoveEdge label={e.removeEdge(row.label)} onRemove={() => removeTarget(i)} />
+                  <RemoveEdge
+                    label={e.removeEdge(row.label)}
+                    length={lengthOf(row.n)}
+                    onRemove={() => removeTarget(i)}
+                  />
                 </Field>
               </li>
             ))}

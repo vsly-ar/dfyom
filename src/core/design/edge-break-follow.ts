@@ -8,6 +8,7 @@
  * Doc: docs/plans/proposal-edge-finishes.md#targets-and-staying-valid
  */
 import { Ok, type AppResult } from '../../shared/result'
+import type { Region2dPort } from '../geometry/2d/port'
 import { deepEqual } from '../library/snapshot'
 import { copyContextOf, expandEdgeBreak, type EdgeBreak } from './edge-break'
 import { featureBlock, materialize, type LoadedFeature } from './feature'
@@ -28,6 +29,8 @@ export function followEdgeBreaks(
   shapes: readonly ShapeDTO[] = [],
   /** EB3c: the stock (corner pockets sit on its corners); absent: no corner pocket. */
   stock?: Stock,
+  /** DF1134: the 2D layer, for the single sides of a named shape's mirrored copy. */
+  port?: Region2dPort,
 ): AppResult<readonly Operation[]> {
   const breaks = features.filter(isEdgeBreak)
   if (breaks.length === 0) return Ok(ops)
@@ -35,8 +38,9 @@ export function followEdgeBreaks(
   const order = breaks
     .map((lf) => ({ lf, at: featureBlock(ops, lf.feature.id).start }))
     .sort((a, b) => a.at - b.at)
-  // EB5: a mirrored copy's groove keeps the other wall (as clones.ts turns a one-sided chamfer)
-  const copies = copyContextOf(features, ops, shapes)
+  // EB5: a mirrored copy's groove keeps the other wall (as clones.ts turns a one-sided chamfer),
+  // its outline the mirror image of the picked sides (DF1134)
+  const copies = copyContextOf(features, ops, shapes, port)
   for (const { lf } of order) {
     const e = lf.feature as EdgeBreak
     const { start, end } = featureBlock(next, e.id)

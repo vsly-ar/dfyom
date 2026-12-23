@@ -2,6 +2,7 @@
 // selected item, or before the one something is picked for, in design order. A feature is one step
 // with all it owns; a copy stands for its Clones, a floor for the operation that cuts it.
 // Doc: docs/plans/proposal-part-at-step.md#design
+import { copySource } from '../../../../core/design/clones/copies'
 import { operationOfSurface } from '../../../../core/design/disabled'
 import type { OperationDTO } from '../../../../core/design/part.dto'
 import type { PickRequestState } from '../../state/ui-store'
@@ -17,6 +18,8 @@ export interface DesignStep {
   readonly marks: ReadonlySet<string>
   /** The steps a walk through the list, or a pick, comes to next: most likely first. */
   readonly warmUp: readonly (readonly string[])[]
+  /** Its edges are picked (RE5). */
+  readonly edges?: true
 }
 
 /** The part's row a selection id is in; undefined for a stock face, a plane or an unknown id. */
@@ -84,6 +87,45 @@ export function designStep(
       ...(at === 'after' ? (Number.isFinite(next) ? [cut(upTo(next))] : []) : [cut(after)]),
       ...(at === 'after' ? [cut(start)] : []),
     ],
+  }
+}
+
+/**
+ * RE5: the step whose edges chamfers can break, before edge break `item` or (without one) at the end
+ * of the design. Edge breaks in a row share one state (RE-B): the ones right before are not cut
+ * either, so each of their edges is there, dimmed with its owner's name.
+ */
+export function edgeStep(part: Pick<DesignPart, 'dto' | 'loaded'>, item?: string): DesignStep {
+  const units = operationUnits(part)
+  const unit = item === undefined ? undefined : unitOf(part, units, item)
+  const ops = unit === undefined ? part.dto.operations : before(part, unit)
+  const features = new Map((part.dto.features ?? []).map((f) => [f.id, f.kind]))
+  const byId = new Map(part.dto.operations.map((o) => [o.id, o]))
+  const isBreak = (o: OperationDTO): boolean => {
+    const source = copySource(o.id)
+    const own = source === undefined ? o : (byId.get(source) ?? o)
+    const kind = own.featureId === undefined ? undefined : features.get(own.featureId)
+    return kind === undefined ? own.kind === 'chamfer' : kind === 'edgeBreak'
+  }
+  const uncut = new Set<string>()
+  // the Clones whose copies of an edge break are among them: its other copies are cut
+  let copies: string | undefined
+  for (const o of [...ops].reverse()) {
+    if (o.kind === 'mark' || ('roughing' in o && o.roughing === true)) continue
+    const copyOf = copySource(o.id) === undefined ? undefined : o.featureId
+    if (isBreak(o)) {
+      uncut.add(o.id)
+      copies = copyOf
+    } else if (copyOf === undefined || copyOf !== copies) break
+  }
+  const off = disabledOf(part).operations
+  return {
+    operationIds: ops
+      .filter((o) => !off.has(o.id) && o.kind !== 'mark' && !uncut.has(o.id))
+      .map((o) => o.id),
+    marks: new Set(ops.filter((o) => o.kind === 'mark').map((o) => o.id)),
+    warmUp: [],
+    edges: true,
   }
 }
 

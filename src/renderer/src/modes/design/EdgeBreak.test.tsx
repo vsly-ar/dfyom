@@ -21,6 +21,7 @@ import { App } from '../../App'
 import { createShell, ShellProvider } from '../../shell/ShellContext'
 import { createFakeBridge, designDispatcher } from '../../test/bridge'
 import { untippedFeature } from '../../test/feature-coverage'
+import { partAtStep, partAtStepOf } from '../../test/step-edges'
 import { expectNoAxeViolations, findToastAction, renderUi } from '../../test/render'
 import type { SceneProps } from '../../viewport/Scene'
 
@@ -41,6 +42,8 @@ vi.mock('../../viewport/Scene', () => ({
 vi.mock('../../viewport/ViewCube', () => ({ ViewCube: () => null }))
 
 const ui = { kind: 'ui', id: 'test' } as const
+/** The length each chamfer breaks, as the evaluation says (mm). */
+const LENGTHS = { edgeBreak1_edge1: 56 }
 // EB3c: a corner pocket's shape (a path) needs the 2D module (the vendored wasm)
 const fs = (
   globalThis as unknown as {
@@ -118,11 +121,29 @@ async function renderDesign(
     return { ok: true, value: { ...value, warnings }, revision: r.revision }
   })
   bridge.bind(d, 'p1', { file: '/p/lid.dfyom' })
+  // RE5: the pickers offer the solid's own edges
+  bridge.setPartAtStep(partAtStepOf(d, port))
   const shell = createShell(bridge, withPort ? { region2d: Promise.resolve(Ok(port)) } : undefined)
   const r = renderUi(
     <ShellProvider shell={shell}>
       <App />
     </ShellProvider>,
+  )
+  const { mesh } = await partAtStep(
+    d.doc,
+    partId(d),
+    Object.values(d.doc.parts)[0]!.operations.map((o) => o.id),
+    port,
+  )
+  act(() =>
+    bridge.emitEvaluation({
+      key: 'p1',
+      partId: partId(d),
+      status: 'done',
+      inputHash: 'h1',
+      mesh,
+      brokenLengths: LENGTHS,
+    }),
   )
   await r.user.click(screen.getByRole('button', { name: 'Inspector' }))
   const part = (): PartDTO => Object.values(d.doc.parts)[0]!
@@ -345,6 +366,8 @@ describe('Pick edges (EB3)', () => {
 
     toggle(/^Pocket 1/)
     await waitFor(() => expect(targets()).toEqual(['pocket1']))
+    // RE5: the row says how much of the edge the chamfer breaks
+    expect(await within(edges()).findByText('56 mm')).toBeVisible()
     await waitFor(() => expect(loopNamed(/^Pocket 1/).state).toBe('picked'))
     // DF669: an edge on another face stays pickable: the bottom loop, cut from below
     expect(loopNamed(/^Profile 1.*bottom$/).state).toBe('free')
@@ -364,6 +387,7 @@ describe('Pick edges (EB3)', () => {
     await waitFor(() => expect(targets()).toEqual(['pocket1']))
     toggle(/^Pocket 3/)
     await waitFor(() => expect(targets()).toEqual(['pocket1', 'pocket3']))
+    await expectNoAxeViolations()
     // a click on a picked loop takes it out
     toggle(/^Pocket 1/)
     await waitFor(() => expect(targets()).toEqual(['pocket3']))

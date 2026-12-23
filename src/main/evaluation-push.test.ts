@@ -121,7 +121,9 @@ describe('evaluation push', () => {
     const subject = { kind: 'plan', id: 'plan1' }
     const request = { subject, operationIds: ['a'], warmUp: [['a', 'b']] }
     const r = await partStepReply(host, 'p1', request, 'window:1')
-    expect(asked).toEqual([['p1', subject, ['a'], { viewer: 'window:1', warmUp: [['a', 'b']] }]])
+    expect(asked).toEqual([
+      ['p1', subject, ['a'], { viewer: 'window:1', warmUp: [['a', 'b']], edges: false }],
+    ])
     expect(r).toEqual({
       ok: true,
       mesh: {

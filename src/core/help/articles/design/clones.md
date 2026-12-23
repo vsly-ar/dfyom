@@ -33,7 +33,7 @@ A **mirror row** adds the mirror image of every instance placed before it, acros
 
 The line runs through the part's centre by default (of its frame, where it has one inside the stock), through the centre of an operation or feature's footprint (it follows when that one changes), or at a coordinate. Lettering in a mirrored engraving reads mirrored.
 
-A mirrored copy is turned round with its place: outlines, tabs and a sloped floor are all mirrored. Turn **Flip** off to mirror only the place: the copies keep the direction of the original, so lettering stays readable, and several operations cloned together keep their layout.
+A mirrored copy is turned round with its place: outlines, tabs, a sloped floor and single chamfered sides are all mirrored. Turn **Flip** off to mirror only the place: the copies keep the direction of the original, so lettering stays readable, and several operations cloned together keep their layout.
 
 ## Skipped and duplicate clones
 

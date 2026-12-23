@@ -4,6 +4,7 @@
 // settled, and again after each edit, so a request an edit aborted is never repeated in vain.
 // Doc: docs/plans/proposal-part-at-step.md, docs/architecture/workers.md#parts-at-a-step
 import { useEffect, useState } from 'react'
+import type { StepEdges } from '../../../core/geometry/step-edges'
 import type { PartEvaluationEntry } from '../state/evaluations'
 import { useShell } from '../shell/ShellContext'
 import { useInspectorMemory, useRememberedTab } from '../ui'
@@ -31,11 +32,15 @@ export function usePartView(mode: 'design' | 'plan'): [PartView, (v: PartView) =
 export interface StepRequest {
   readonly operationIds: readonly string[]
   readonly warmUp: readonly (readonly string[])[]
+  /** Its edges too, for picking them (RE5). */
+  readonly edges?: boolean
 }
 
 export interface StepPicture {
   /** The last picture made; absent: none yet (the finished part is drawn). */
   readonly drawn?: { readonly mesh: ViewportMesh; readonly partStep: PartStepView }
+  /** The edges of what is drawn, when the step asks for them. */
+  readonly edges?: StepEdges
   /** Of the step asked for: still being made, or it could not be. */
   readonly state: 'done' | 'pending' | 'failed'
   /** What is drawn was made before the last edit. */
@@ -48,6 +53,7 @@ interface Answer {
   readonly key: string
   readonly failed: boolean
   readonly drawn?: StepPicture['drawn']
+  readonly edges?: StepEdges
   /** The evaluation input `drawn` was made from. */
   readonly drawnOf?: string
 }
@@ -70,7 +76,8 @@ export function useStepPicture(
   const settled =
     evaluation?.status === 'done' || (kind === 'part' && evaluation?.status === 'failed')
   const input = evaluation?.inputHash ?? ''
-  const key = `${input}|${ids ?? ''}`
+  const edges = step?.edges === true
+  const key = `${input}|${ids ?? ''}${edges ? '|edges' : ''}`
   useEffect(() => {
     if (paused) return
     if (id === undefined || subject === undefined || ids === undefined) {
@@ -81,7 +88,12 @@ export function useStepPicture(
     let live = true
     const operationIds = JSON.parse(ids) as string[]
     void bridge.evaluation
-      .partAtStep({ subject: { kind, id }, operationIds, warmUp: JSON.parse(warmUp) as string[][] })
+      .partAtStep({
+        subject: { kind, id },
+        operationIds,
+        warmUp: JSON.parse(warmUp) as string[][],
+        ...(edges ? { edges } : {}),
+      })
       .then((r) => {
         // aborted: the subject was edited; its next settled evaluation asks again
         if (!live || r === null || (!r.ok && r.error.code === 'op.aborted')) return
@@ -96,6 +108,7 @@ export function useStepPicture(
               key,
               failed: false,
               drawn: { mesh: r.mesh, partStep },
+              ...(r.edges === undefined ? {} : { edges: r.edges }),
               drawnOf: input,
             }
           }
@@ -104,6 +117,7 @@ export function useStepPicture(
             key,
             failed: true,
             ...(last?.drawn === undefined ? {} : { drawn: last.drawn }),
+            ...(last?.edges === undefined ? {} : { edges: last.edges }),
             ...(last?.drawnOf === undefined ? {} : { drawnOf: last.drawnOf }),
           }
         })
@@ -111,11 +125,12 @@ export function useStepPicture(
     return () => {
       live = false
     }
-  }, [bridge, kind, id, subject, ids, warmUp, settled, input, key, paused])
+  }, [bridge, kind, id, subject, ids, warmUp, edges, settled, input, key, paused])
   if (step === undefined || paused) return undefined
   const mine = answer?.subject === subject ? answer : undefined
   return {
     ...(mine?.drawn === undefined ? {} : { drawn: mine.drawn }),
+    ...(mine?.edges === undefined ? {} : { edges: mine.edges }),
     state: mine?.key !== key ? 'pending' : mine.failed ? 'failed' : 'done',
     outdated: mine?.drawn !== undefined && mine.drawnOf !== input,
   }

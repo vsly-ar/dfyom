@@ -1,4 +1,4 @@
-// The 3D view's pick anchors (EdgePick3d's `data-pick-anchors`: each pickable loop's point nearest
+// The 3D view's pick anchors (EdgePick3d's `data-pick-anchors`: each loop's point, dimmed ones' too, nearest
 // the camera, canvas px), read only while the camera rests at its end pose (the Viewport's
 // `data-camera-position` = `data-camera-position-end`, same target). The anchors follow the camera
 // each frame, so one read mid-turn (a view key, the accessible "View: Bottom." already shown)

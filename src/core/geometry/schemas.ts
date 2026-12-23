@@ -519,6 +519,7 @@ export const PartGeometryInputSchema = exactSchema<PartGeometryInput>()(
     cloneGroups: z.array(z.array(z.string()).readonly()).readonly().exactOptional(),
     edgeBreaks: z.array(z.array(EdgeBreakEdgeSchema).readonly()).readonly().exactOptional(),
     bevels: z.array(EdgeBreakResultSchema).readonly().exactOptional(),
+    readEdges: z.literal(true).exactOptional(),
   }),
 )
 
@@ -562,7 +563,17 @@ const partAtStep = {
 }
 
 /** `PartAtStep` (evaluate.ts). */
-export const PartAtStepSchema = exactSchema<PartAtStep>()(z.object(partAtStep))
+export const PartAtStepSchema = exactSchema<PartAtStep>()(
+  z.object({
+    ...partAtStep,
+    solidEdges: z
+      .object({
+        runs: z.array(PartEdgeSchema).readonly(),
+        ridges: z.array(PartEdgeSchema).readonly(),
+      })
+      .exactOptional(),
+  }),
+)
 
 export const PartEvaluationSchema = exactSchema<PartEvaluation>()(
   z.object({

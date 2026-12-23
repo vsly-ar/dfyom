@@ -909,6 +909,8 @@ export interface PartGeometryInput {
    * loops (`PartEvaluation.breaks`); absent = all from their loops.
    */
   readonly bevels?: readonly EdgeBreakResult[]
+  /** The part at a step only: read its edges too, for a picker (`PartAtStep.solidEdges`). */
+  readonly readEdges?: true
 }
 
 /**

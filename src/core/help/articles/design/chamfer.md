@@ -42,9 +42,13 @@ A chamfer added from **Add › Chamfer** or a row's **Chamfer** item can bevel s
 
 ## Pick edges
 
-**Pick edges** in the **Edges** list (or **Add › Chamfer**, which starts it at once) lets you click edges in the 3D view: the edge nearest the pointer lights up with its name, a click adds it, a second click removes it. Each loop is its own edge (a rim, an [[island]], a through outline's top or bottom); a groove offers each wall. Edges on every face can be picked: an edge cut from below (a through outline's bottom) is bevelled from the bottom setup. An edge another chamfer already breaks shows its name and cannot be picked; a dimmed edge says why when you point at it. **Esc** or **Pick edges** again finishes.
+**Pick edges** in the **Edges** list (or **Add › Chamfer**, which starts it at once) lets you click edges in the 3D view: the edge nearest the pointer lights up with its name, a click adds it, a second click removes it. Each loop is its own edge (a rim, an [[island]], a through outline's top or bottom); a groove offers each wall. Edges on every face can be picked: an edge cut from below (a through outline's bottom) is bevelled from the bottom setup. The view shows the part as it is when the chamfer comes, before later operations, and each edge where it really is: on a lower floor, along a slope, or where a hole comes out at the other side. An edge another chamfer already breaks shows its name and cannot be picked.
 
-Hold **Alt** to pick one side of a rim or an outline instead of the whole loop ("Profile 1 · outline · side 2"; a rounded corner is a side of its own). Past an outline's corner the bevel runs out into the air; at a pocket's corner it stops and mitres into the next side; into a rounded corner it fades up to the face. Sides are counted along the shape, so an edit that changes the number of sides (rounding a rectangle's corners) asks you to pick them again.
+A dimmed edge says why when you point at it. "45° · V-bit up to 81°" is an edge too steep for this chamfer's V-bit: set an **Angle** no wider than that. "No wall for a V-bit" is where two faces meet at a slope. "Near side only" is the far edge of a blind cut that opens into another one.
+
+The **Edges** list shows how much of the edge each entry bevels. **Esc** or **Pick edges** again finishes.
+
+Hold **Alt** to pick one side of a rim or an outline instead of the whole loop ("Profile 1 · outline · side 2"; a rounded corner is a side of its own). Where other cuts divide a side, **Alt** picks one stretch of it ("part 1"). Past an outline's corner the bevel runs out into the air; at a pocket's corner it stops and mitres into the next side; into a rounded corner it fades up to the face. Sides are counted along the shape, so an edit that changes the number of sides (rounding a rectangle's corners) asks you to pick them again.
 
 A selected face's **Chamfer all edges** makes one chamfer with every edge on that face now; edges added later are not chamfered by it. Grooves are left out: pick their wall.
 

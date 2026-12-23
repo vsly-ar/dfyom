@@ -4,10 +4,11 @@
 // (one undo step). The pick ends when the edge break is no longer selected or no longer exists.
 // Doc: docs/conventions/ui.md#pick-edges-eb3
 import { useEffect, useMemo, useRef } from 'react'
+import type { StepEdges } from '../../../../core/geometry/step-edges'
 import { useRegion2d, useUi } from '../../shell/ShellContext'
 import { chamferMessages } from '../../messages/chamfer'
 import type { LoopPickView } from '../../viewport'
-import { pickBanner, pickCandidates, toggleArgs } from './edge-pick'
+import { pickBanner, pickCandidates, pickLoopOf, toggleArgs } from './edge-pick'
 import { isEdgeBreak } from './edge-break-view'
 import type { DesignPart } from './model'
 import { useCommand } from './useDesign'
@@ -22,6 +23,8 @@ export interface EdgePickScene {
 export function useEdgePick(
   part: DesignPart | undefined,
   selected: string | null,
+  /** RE5: the part's edges before the edge break; undefined until they are read. */
+  edges: StepEdges | undefined,
 ): EdgePickScene | undefined {
   const pick = useUi((s) => s.pick)
   const setPick = useUi((s) => s.setPick)
@@ -41,18 +44,12 @@ export function useEdgePick(
 
   return useMemo(() => {
     if (part === undefined || feature === undefined || !isEdgeBreak(feature)) return undefined
-    const candidates = pickCandidates(part, feature, port)
+    // no edge is offered before it is known where it is
+    const candidates = edges === undefined ? [] : pickCandidates(part, feature, port, edges)
     const byKey = new Map(candidates.map((c) => [c.key, c]))
     return {
       loops: {
-        loops: candidates.map(({ key, points, open, label, state, narrow }) => ({
-          key,
-          points,
-          open,
-          label,
-          state,
-          ...(narrow === true ? { narrow } : {}),
-        })),
+        loops: candidates.map(pickLoopOf),
         onToggle: (key: string) => {
           const c = byKey.get(key)
           if (c === undefined) return
@@ -73,5 +70,5 @@ export function useEdgePick(
         candidates.filter((c) => c.state === 'picked').length,
       ),
     }
-  }, [part, feature, port, call])
+  }, [part, feature, port, edges, call])
 }

@@ -69,6 +69,8 @@ import {
   faceSizeOf,
   flippedRotation,
   flippedReliefs,
+  flippedRole,
+  flippedSides,
   flippedSlope,
   flippedTabs,
   flipShapeFlags,
@@ -839,6 +841,38 @@ function instanceOf(
     const loop = edge?.kind === 'profile' && !isOpenShape(edge.shape, tabs().shapes)
     if (!loop)
       moved = { ...moved, edgeSide: Some(moved.edgeSide.unwrap() === 'left' ? 'right' : 'left') }
+  }
+  // DF1134: its loops, its single sides and its run's ends are the mirror image's
+  const instance = (id: string): AppResult<readonly [Operation, Operation] | undefined> => {
+    const source = ctx.before.find((o) => o.id === id)
+    if (source === undefined || !inSource.has(id)) return Ok(undefined)
+    return instanceOf(source, inst, inSource, ctx, tabs).map((e) => [
+      source,
+      { ...source, ...e.operation } as Operation,
+    ])
+  }
+  if (moved.kind === 'chamfer' && (flipped[0] || flipped[1])) {
+    if (moved.loops.isSome() || moved.sides.isSome()) {
+      const edge = instance(moved.edgeOf)
+      if (edge.isErr()) return edge
+      const pair = edge.unwrap()
+      const { loops, sides, sideCount } = moved
+      const picked =
+        pair && flippedSides(pair[0], pair[1], flip, { loops, sides, sideCount }, tabs())
+      if (picked !== undefined) moved = { ...moved, ...picked }
+    }
+    if (moved.at?.ends !== undefined) {
+      const ends: string[] = []
+      for (const id of moved.at.ends) {
+        const cut = surfaceOwner(id)
+        const edge = instance(cut)
+        if (edge.isErr()) return edge
+        const pair = edge.unwrap()
+        const role = id.slice(cut.length + 1)
+        ends.push(pair ? `${cut}.${flippedRole(role, pair[0], pair[1], flip, tabs())}` : id)
+      }
+      moved = { ...moved, at: { ...moved.at, ends: [ends[0]!, ends[1]!] } }
+    }
   }
   const owner = surfaceOwner(op.on)
   const on = inSource.has(owner) ? ctx.ownedId(`${n}_${owner}`) + op.on.slice(owner.length) : op.on

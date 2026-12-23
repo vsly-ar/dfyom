@@ -16,6 +16,8 @@ export interface PartEvaluationEntry {
   readonly mesh: EvaluationMesh | null
   /** A plan's chamfers it does not cut, as of that mesh (`PartEvaluationView.notCut`). */
   readonly notCut?: readonly string[]
+  /** The length each chamfer and fillet breaks, as of that mesh (`PartEvaluationView.brokenLengths`). */
+  readonly brokenLengths?: Readonly<Record<string, number>>
   readonly error?: AppErrorData
 }
 
@@ -57,11 +59,13 @@ export function createEvaluations(
     const subject = subjectOf(view)
     const prev = state.get(subject)
     const notCut = view.notCut ?? prev?.notCut
+    const brokenLengths = view.brokenLengths ?? prev?.brokenLengths
     const entry: PartEvaluationEntry = {
       status: view.status,
       ...(view.inputHash === undefined ? {} : { inputHash: view.inputHash }),
       mesh: view.mesh ?? prev?.mesh ?? null,
       ...(notCut === undefined ? {} : { notCut }),
+      ...(brokenLengths === undefined ? {} : { brokenLengths }),
       ...(view.error === undefined ? {} : { error: view.error }),
     }
     const next = new Map(state)

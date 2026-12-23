@@ -120,6 +120,9 @@ export const chamferMessages = {
     /** DF642: the fix of "No rounding tool" at Radius: the New tool form preset to it. */
     moveAfter: (name: string) => `Move after ${name}`,
     newRoundingTool: (radius: string) => `New corner rounding end mill R${radius}…`,
+    /** RE5: a row's broken length, whole mm ("124 mm"), inches to a tenth ("4.9 in"). */
+    edgeLength: (mm: number, units: 'mm' | 'inch') =>
+      units === 'mm' ? `${Math.round(mm)} mm` : `${(mm / 25.4).toFixed(1)} in`,
     removeEdge: (edge: string) => `Remove ${edge}`,
     noEdges: 'No edges',
     /** A target that expands to nothing (its finding says why). */
@@ -170,6 +173,19 @@ export const chamferMessages = {
     /** EB3d: a cut loop's single sides, 1-based ("Profile 1 · outline · side 2", "sides 1, 3"). */
     cutSides: (sides: readonly number[]) =>
       sides.length === 1 ? `side ${sides[0]! + 1}` : `sides ${sides.map((k) => k + 1).join(', ')}`,
+    /** RE5: one run of a side that cuts divide ("Pocket 1 · rim · side 2 · part 1"). */
+    run: (k: number) => `part ${k + 1}`,
+    /** RE5: a target of one such run in the Edges list; its length tells it from the others. */
+    oneRun: 'part',
+    /** RE5: an edge steeper than the V-bit can bevel; the widest included angle that reaches it. */
+    pickSteep: (label: string, slope: number, widest: number | undefined) =>
+      [label, `${slope}°`, ...(widest === undefined ? [] : [`V-bit up to ${widest}°`])].join(' · '),
+    /** RE5: why an edge of the part takes no chamfer (its dimmed line's chip). */
+    pickRefused: {
+      ridge: (names: string) => `${names} · no wall for a V-bit`,
+      farSide: (name: string) => `${name} · far edge · near side only`,
+      noChamfer: (name: string) => `${name} · no chamfer here`,
+    } as Record<'ridge' | 'farSide' | 'noChamfer', (names: string) => string>,
     pickTaken: (label: string, owner: string) => `${label} · ${owner}`,
     /** EB5: a Clones source's edge with its copies, all broken ("Hole 1 · counterbore × 4"). */
     withCopies: (label: string, edges: number) => `${label} × ${edges}`,
