@@ -2,7 +2,7 @@
 // Every answer the plan's queries keep equals the one computed afresh, over seeded edits, undo,
 // Apply, generation, evaluation and changes of the library and the settings (DF1257). Fresh: the
 // queries of an unfrozen copy of the document (nothing is kept by record), with nothing kept by
-// content. Heavy: each step computes every answer twice; about 20 s alone.
+// content. Heavy: each step computes every answer twice; about 22 s alone.
 // Spec: docs/architecture/commands.md#kept-by-content
 import { afterEach, describe, expect, it } from 'vitest'
 import { expectOk } from '../../shared/testing/result'
@@ -14,6 +14,7 @@ import type { Vec2 } from '../geometry/model'
 import type { SetupWcs } from '../toolpath/wcs'
 import { keptAnswers, keptByContent } from './kept-by-content'
 import { clamps, machineInput, port, queryPlan, ui, type QueryPlan } from './plan-queries.fixture'
+import { moveChecks } from './workholding/kept-check'
 import { spotSearches, surfaceSpot } from './z-reference'
 
 const registry = expectOk(createAppRegistry())
@@ -300,6 +301,24 @@ describe('answers kept by content (DF1257)', () => {
     expect(await count(() => EDITS['rename']!(p, () => 0.5))).toBe(0)
     expect(await count(() => EDITS['bigPlate']!(p, () => 0.5))).toBeGreaterThan(0)
     expect(await count(() => p.undo())).toBe(0)
+  })
+
+  it('the workholding is checked once for the same toolpaths, a stale plan not at all', async () => {
+    const p = await queryPlan({ ...SMALL, length: 180 })
+    await p.generate()
+    const count = async (edit: () => unknown) => {
+      const before = moveChecks()
+      await edit()
+      p.query('plan.warning.list')
+      return moveChecks() - before
+    }
+    expect(await count(() => undefined)).toBe(1)
+    expect(await count(() => undefined)).toBe(0)
+    expect(await count(() => EDITS['rename']!(p, () => 0.5))).toBe(0)
+    expect(await count(() => p.feed(p.pocketOps()[0]!.id, 640))).toBe(0)
+    expect(await count(() => p.undo())).toBe(0)
+    await p.feed(p.pocketOps()[0]!.id, 640)
+    expect(await count(() => p.generate())).toBe(1)
   })
 })
 

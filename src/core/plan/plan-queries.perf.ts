@@ -61,5 +61,7 @@ it('answers the queries of an edit, and the warning list again, within the limit
   const of = (name: string) => median(after.map((x) => x[name]!))
   for (const name of Object.keys(after[0]!)) report(`after a feed edit: ${name}`, of(name))
 
-  expect(of('warnings')).toBeLessThan(170) // KE1
+  // the slices' limits are for the bundled code; vitest's runs about a third slower
+  expect(of('warnings')).toBeLessThan(220) // KE1: 170, before it 287
+  expect(again).toBeLessThan(140) // KE2: 100, before it 550
 })

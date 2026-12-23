@@ -278,11 +278,12 @@ One plan edit makes the Plan window ask for the operations, the findings, the pe
 
 An edit makes a new plan record, so what is kept per record is computed again, also where the edit changes nothing of it. The costly steps inside the queries are therefore kept by their **content** (hardening DF1257, [kept-by-content.ts](../../src/core/plan/kept-by-content.ts); measured in [proposal-plan-worker.md](../plans/proposal-plan-worker.md#measured)):
 
-| Kept           | Key                                                                                                                      |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| Touch-off spot | The surface's patch, the tool's radius, the plate, the bridging plate, the spot grid and the setup's WCS (`surfaceSpot`) |
+| Kept              | Key                                                                                                                                                        |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Touch-off spot    | The surface's patch, the tool's radius, the plate, the bridging plate, the spot grid and the setup's WCS (`surfaceSpot`)                                   |
+| Workholding check | The whole `CheckInput` of a setup's program, each operation's moves by the identity of their list; also the clamp terms of the stickouts (`keptMoveCheck`) |
 
-- **The key is everything the computation reads,** written as text from its arguments, never a revision or a hand-written list of what matters: an undo finds the answer again, and a kept answer cannot be stale. Setup links, the material check and the holder check have such keys of their own.
+- **The key is everything the computation reads,** written as text from its arguments, never a revision or a hand-written list of what matters: an undo finds the answer again, and a kept answer cannot be stale. Toolpath moves are too long to write out: their list stands for them, as moves are never changed in place and a regenerated toolpath is a new one. Setup links, the material check and the holder check have such keys of their own.
 - **Bounded** by entries and by the keys' length; the least recently used goes first. No value made during a trap of the 2D library is kept ([shapes.md](shapes.md#traps-of-the-library)).
 - **Tests:** `kept-answers.test.ts` compares every answer of the plan's queries with one computed afresh (`keptAnswers.on = false`, on an unfrozen copy of the document), over seeded edits, undo, Apply and generation. Whoever adds a kept answer adds the edits that change each of its inputs there. Searches are counted, not timed. Times: `plan-queries.perf.ts` (`npm run perf`).
 

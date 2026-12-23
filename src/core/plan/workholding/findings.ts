@@ -13,7 +13,7 @@ import { isStockEdgeId } from '../../design/operation'
 import type { Region2dPort } from '../../geometry/2d/port'
 import type { Toolpath } from '../../toolpath/model'
 import { toGeneratorInputs } from '../../toolpath/inputs'
-import { setupWcs, toWcs, turnToolpath } from '../../toolpath/wcs'
+import { setupWcs, toWcs } from '../../toolpath/wcs'
 import { setupZero } from '../alignment'
 import { stickoutRemedy, usableStickout, type PlanWarning } from '../checks'
 import { HOLDER_PRESET_NAMES, resolveHolder, type Holder } from '../../library/holder'
@@ -26,15 +26,16 @@ import type { PlanOperationDTO, SetupDTO } from '../plan.dto'
 import type { PlanStickout } from '../stickout'
 import { offBedSide } from './bed-bolts'
 import { INSERT_RING_MARGIN, insertHits } from './bed-inserts'
-import { checkWorkholding, type CheckOperation, type Collision } from './check'
+import type { CheckOperation, Collision } from './check'
 import type { HolderSizes } from './envelope'
 import { heldFindings } from './held'
 import { adaptiveUnusedFindings } from '../adaptive-unused'
 import { widenFindings } from '../adaptive-widen'
 import { rangeFindings } from './devices'
+import { keptMoveCheck, movesInSetup } from './kept-check'
 import { highestTop } from './obstacles'
 import { setupWorkholding, type SetupWorkholding } from './setup'
-import { clampTerms, stickoutNeed } from './stickout'
+import { stickoutNeed, type ClampTerm } from './stickout'
 
 /** Rounded for messages (params keep the exact value). */
 const mm = (v: number): string => String(Math.round(v * 100) / 100)
@@ -150,9 +151,6 @@ export function checkOperations(
   pairs: readonly { readonly input: PlanOperationInput; readonly toolpath: Toolpath }[],
   zero: readonly [number, number] = [0, 0],
 ): CheckOperation[] {
-  const [zx, zy] = zero
-  const back = (tp: Toolpath) =>
-    zx === 0 && zy === 0 ? tp : turnToolpath(tp, { rotation: 0, size: [0, 0], zero: [-zx, -zy] })
   return pairs.map(({ input, toolpath }) => {
     // DF132 H2: the holder (H6: the tool's own, else the machine's) and the operation's stickout
     // make the stepped envelope
@@ -172,7 +170,7 @@ export function checkOperations(
           ? {}
           : { recommended: input.recommendedStickout }),
       },
-      moves: back(toolpath).passes.flatMap((p) => p.moves),
+      moves: movesInSetup(toolpath, zero),
       ...(input.stickoutNeeded === undefined ? {} : { stickoutNeeded: input.stickoutNeeded }),
     }
   })
@@ -222,7 +220,7 @@ export function moveFindings(
   // BH8: on a fixture plate the stock does not sit on the spoilboard (its breakthrough is an error)
   const inserts = plate === undefined ? bedInsertFindings(plan, setup, h, operations, zero) : []
   if (h.prisms.length === 0 && plate === undefined) return inserts
-  const result = checkWorkholding({
+  const { check: result, terms } = keptMoveCheck({
     operations,
     prisms: h.prisms,
     margin: h.margin,
@@ -262,7 +260,7 @@ export function moveFindings(
       : `${fix.text}, or move the item`
   }
   // DF132 H3: the minimum stickout with the clamp term names the stickout that clears the holder
-  const needs = stickoutsOf(h, operations, zero)
+  const needs = stickoutsOf(h, operations, terms, zero)
   for (const c of result.collisions) {
     const name = itemName(h, c.itemId)
     if (c.kind === 'holder' && c.part !== undefined) {
@@ -427,11 +425,11 @@ export interface OperationStickout {
 function stickoutsOf(
   h: SetupWorkholding,
   operations: readonly CheckOperation[],
+  terms: ReadonlyMap<string, ClampTerm>,
   zero: readonly [number, number],
 ): Map<string, OperationStickout> | undefined {
   if (h.prisms.length === 0 || operations.every((o) => o.tool.holder === undefined))
     return undefined
-  const terms = clampTerms({ operations, prisms: h.prisms, margin: h.margin })
   const out = new Map<string, OperationStickout>()
   for (const o of operations) {
     if (o.stickoutNeeded === undefined) continue
