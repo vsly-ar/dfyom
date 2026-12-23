@@ -13,12 +13,15 @@ import { planOperationInputs } from './inputs'
 import { awaitMachinedDoc, machinedDoc, machinedPlan } from './left-out'
 import { CHAMFER, on, planOf, rim, slope, step, ui, type Features } from './left-out.fixture'
 
-/** A fillet: its toolpath goes along the loops, so it still cannot follow every edge (RE7). */
-const fillet = (edgeOf: string, more: object = {}): [string, object] => [
-  'edgeBreak',
-  { form: 'fillet', radius: '0.5', targets: [{ edgeOf, ...more }] },
+/** A 3 mm deep groove across the part, and a bevel on one of its sides: it keeps its Line's path. */
+const groove: [string, object] = [
+  'line',
+  { paths: [{ segment: { start: ['0', '30'], end: ['100', '30'] } }], depth: '3' },
 ]
-
+const beside = (more: object = {}): [string, object] => [
+  'edgeBreak',
+  { width: '0.5', targets: [{ edgeOf: 'line1', edgeSide: 'left', ...more }] },
+]
 /** Without the lines that name the time of the export. */
 const moves = (texts: string[]) => texts.map((t) => t.replace(/\(.*\)/g, ''))
 
@@ -60,25 +63,18 @@ const CASES: [rule: string, title: string, features: Features][] = [
       rim,
     ],
   ],
-  ['step', 'its edge has a step', [...step, fillet('profile1')]],
   [
     'height',
     'a cut from a side face lowered all of its edge',
-    [
-      rim,
-      pocket(20, rect(50, 22, 60, 10, 3), { on: 'stock.side[0]' }),
-      fillet('pocket1', { sides: [0] }),
-    ],
+    [groove, pocket(1, rect(50, 45, 110, 40), {}), beside()],
   ],
   [
     'more',
     'only a stretch of its side is picked',
     [
-      rim,
-      pocket(5, rect(50, 45, 10, 20, 3)),
-      fillet('pocket1', {
-        at: { face: 'stock.top', ends: ['pocket1.corner[2]', 'pocket2.wall[1]'] },
-      }),
+      groove,
+      pocket(5, rect(50, 45, 10, 40, 3)),
+      beside({ at: { face: 'stock.top', ends: ['stock.side[3]', 'pocket1.wall[3]'] } }),
     ],
   ],
 ]

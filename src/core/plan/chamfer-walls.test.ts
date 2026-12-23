@@ -113,6 +113,7 @@ const CASES: {
       })
     },
     walls: filleted,
+    sharp: 62.8,
   },
   {
     name: 'a corner rounding end mill',
@@ -121,6 +122,7 @@ const CASES: {
     fits: smallRounding,
     build: inner(round([50, 30], '20'), round([50, 30], '25'), { form: 'fillet', radius: '2' }),
     walls: wall(circle([50, 30], 12.5), -4, 0),
+    sharp: 62.8,
   },
   {
     name: 'a ball end mill',
@@ -129,6 +131,7 @@ const CASES: {
     fits: ball('3'),
     build: inner(round([50, 30], '20'), round([50, 30], '26'), { form: 'fillet', radius: '2' }),
     walls: wall(circle([50, 30], 13), -4, 0),
+    sharp: 62.8,
   },
   {
     name: 'a pocket off the centre of its recess',

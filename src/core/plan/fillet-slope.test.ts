@@ -95,10 +95,18 @@ describe('a fillet on a pocket’s rim in a sloped face', () => {
     { deg: 2, d: 10, tip: 4 },
     { deg: 5, d: 8, tip: 4 },
     { deg: 20, d: 8, tip: 4 },
-  ])('a Ø$d corner rounding end mill on $deg° is refused', async ({ deg, d, tip }) => {
-    const { toolpath, errors } = await cut(EDGE, roundingMill(d, 2, tip), rim(deg, 2))
-    expect(errors).toEqual(['recess'])
-    expect(toolpath).toBeUndefined()
+  ])('a Ø$d corner rounding end mill on $deg°: sharp where it cannot go', async (c) => {
+    const r = await cut(EDGE, roundingMill(c.d, 2, c.tip), rim(c.deg, 2))
+    expect(r.errors).toEqual([])
+    expect(r.sharp).toBeGreaterThan(5)
+    const { warnings } = r.setup!.query('plan.warning.list', { planId: r.planId! }) as {
+      warnings: { code: string; rule: string }[]
+    }
+    const said = warnings.filter((w) => w.code.startsWith('plan.chamfer')).map((w) => w.rule)
+    expect(said).toEqual(['steep'])
+    if (!r.toolpath!.passes.some((p) => p.moves.length > 0)) return
+    for (const side of ['along', 'high', 'low'] as const)
+      expect(surfaceOver(r.toolpath!, r.mill, across(side, c.deg, 2).all).below).toBeLessThan(0.03)
   })
 
   it('its roughing leaves the face whole too', async () => {

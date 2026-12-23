@@ -9,10 +9,12 @@ import { closestOnChains } from '../geometry/2d/measure'
 import type { Loop } from '../geometry/2d/model'
 import { EdgeTopIndex } from '../geometry/edge-top'
 import type { Vec2, Vec3 } from '../geometry/model'
+import { FILLET_LIFT, filletToolParts, type FilletTool } from '../geometry/fillet-tool'
 import { TipFloor, type TipProfile, type Triangles } from '../geometry/tip-floor'
 import {
   BevelHeights,
   bevelReaches,
+  climbs,
   type BevelShape,
   type RunFace,
   linesOf,
@@ -30,6 +32,16 @@ export interface ChamferEdges {
   readonly part: Triangles
   /** Offcuts and slugs around them: the cutting edge may enter them, the shank may not. */
   readonly waste: Triangles
+  /** DF1168, a fillet: what of `part` the tool is lifted off beside a slope; the rest is in its way. */
+  readonly own?: OwnFaces
+}
+
+/** The surfaces beside a fillet's edges that belong to it: the faces it breaks and its round. */
+export interface OwnFaces {
+  /** Per triangle of the part the faces it goes with, a bit each. */
+  readonly of: Uint32Array
+  /** Per run the bit of its face. */
+  readonly runs: readonly number[]
 }
 
 /** How far the tip may stand below its floor (mm): the mesh has up to 0.01 mm of its own. */
@@ -84,6 +96,8 @@ export interface TipStand {
 /** A tool of an edge chamfer: its flat tip, its radius, the cone's rise, and how high it cuts. */
 export interface ReachTool extends TipProfile {
   readonly fluteLength: number
+  /** DF1168: a fillet of `radius`, its tool, and what it leaves on the round (mm). */
+  readonly fillet?: { readonly tool: FilletTool; readonly radius: number; readonly leave: number }
 }
 
 /** A stretch of a ring that is cut, with a ramp along the ring in before it and out after it. */
@@ -106,14 +120,32 @@ export interface ReachSpots {
   readonly slack?: (p: Vec2) => number
 }
 
+/** A part of a tool over triangles, `lift` above its tip. */
+interface Floor {
+  readonly floor: TipFloor
+  readonly lift: number
+}
+
+/** The lowest the tip may stand over `p` for all of `floors`. */
+const lowest = (floors: readonly Floor[], p: Vec2, only?: (triangle: number) => boolean): number =>
+  floors.reduce((z, { floor, lift }) => floor.at(p, only, z + lift) - lift, -Infinity)
+
+/** The heights along connected edges a ring is moved to, and whether a face beside them climbs. */
+interface EdgeHeights {
+  readonly sloped: boolean
+  at(p: Vec2): number
+}
+
 type Reached = readonly [from: number, to: number]
 
 export class EdgeReach {
   private readonly index: EdgeTopIndex
   /** The connected line of edges each run is of, and each line's heights. */
   private readonly lines: readonly number[]
-  private readonly heights: ReadonlyMap<number, BevelHeights>
-  private readonly floors: readonly { readonly floor: TipFloor; readonly lift: number }[]
+  private readonly heights: ReadonlyMap<number, EdgeHeights>
+  /** The tool's parts over the finished part, and its shank over offcuts. */
+  private readonly solid: readonly Floor[]
+  private readonly shank: Floor
   private readonly reached: (readonly Reached[])[]
   private readonly tolerance: number
   /** The edge's highest point. */
@@ -138,26 +170,32 @@ export class EdgeReach {
     this.heights = new Map(
       [...new Set(this.lines)].map((n) => {
         const of = <T>(all: readonly T[]) => all.filter((_, i) => this.lines[i] === n)
-        return [n, new BevelHeights(of(edges.runs), of(edges.faces), shape, tool.radius)]
+        const [runs, faces] = [of(edges.runs), of(edges.faces)]
+        if (tool.fillet === undefined) return [n, new BevelHeights(runs, faces, shape, tool.radius)]
+        // a fillet's round goes with the edge: its height is the edge's own
+        const level = new EdgeTopIndex({ chains: runs })
+        const sloped = faces.some((f) => climbs(f.gradient))
+        return [n, { sloped, at: (p: Vec2) => level.at(p) ?? -Infinity }]
       }),
     )
     const disc = { tip: tool.radius, radius: tool.radius, rise: tool.rise }
-    this.floors = [
-      { floor: new TipFloor(edges.part, tool), lift: 0 },
-      { floor: new TipFloor(edges.waste, disc), lift: tool.fluteLength },
-    ]
+    this.solid = this.over(edges.part)
+    this.shank = { floor: new TipFloor(edges.waste, disc), lift: tool.fluteLength }
     const zs = edges.runs.flatMap((r) => r.map((p) => p[2]))
     this.top = Math.max(...zs)
     this.tolerance =
       REACH_TOLERANCE +
-      ([...this.heights.values()].some((h) => h.sloped) ? SLOPED * shape.width * shape.cot : 0)
+      (tool.fillet === undefined && [...this.heights.values()].some((h) => h.sloped)
+        ? SLOPED * shape.width * shape.cot
+        : 0)
     const own = edges.runs.map((r, i) => this.stretchesOf(r, i, stands))
     this.reached = withoutIslands(edges.runs, own)
     let [length, sharp, steep] = [0, 0, 0]
     edges.runs.forEach((r, i) => {
       const { flat, real } = lengthOf(r)
       length += real
-      steep += this.steepOf(r, edges.faces[i]!)
+      steep +=
+        tool.fillet === undefined ? this.steepOf(r, edges.faces[i]!) : this.tooHigh(r, i, stands)
       if (flat <= 0) return
       const cut = this.reached[i]!.reduce((n, [a, b]) => n + b - a, 0)
       const spared = left === undefined || flat - cut < 1e-6 ? 0 : this.spared(r, i, left)
@@ -178,19 +216,36 @@ export class EdgeReach {
     return this.heights.get(line)?.sloped === true
   }
 
+  /** The parts of the tool over `triangles`. */
+  private over(triangles: Triangles): Floor[] {
+    const { fillet } = this.tool
+    const parts =
+      fillet === undefined
+        ? [{ profile: this.tool, lift: 0 }]
+        : filletToolParts(fillet.tool, fillet.radius)
+    const first = new TipFloor(triangles, parts[0]!.profile)
+    return parts.map(({ profile, lift }, i) => ({
+      floor: i === 0 ? first : new TipFloor(triangles, profile, first),
+      lift,
+    }))
+  }
+
   /** RE8: the tip over `p` no lower than the part allows; offcuts do not hold it. */
   held(p: Vec2, z: number): number {
-    return Math.max(z, this.floors[0]!.floor.at(p) - HELD - (this.spots.slack?.(p) ?? 0))
+    const { fillet } = this.tool
+    // a fillet's profiles have the mesh's own in them
+    const under = fillet === undefined ? HELD : -fillet.leave
+    return Math.max(z, lowest(this.solid, p) - under - (this.spots.slack?.(p) ?? 0))
   }
 
   /** RE8: how deep the tool goes into an offcut with its tip over `p` at `z` (mm). */
   intoWaste(p: Vec2, z: number): number {
     if (this.edges.waste.length === 0) return 0
-    this.offcut ??= new TipFloor(this.edges.waste, this.tool)
-    return Math.max(0, this.offcut.at(p) - z)
+    this.offcut ??= this.over(this.edges.waste)
+    return Math.max(0, lowest(this.offcut, p) - z)
   }
 
-  private offcut: TipFloor | undefined
+  private offcut: Floor[] | undefined
 
   /**
    * RE8: how far the tool may run out past a corner along `way` (from the corner on), `depth` below
@@ -225,14 +280,75 @@ export class EdgeReach {
     }, 0)
   }
 
-  /** Whether the tip may stand over `p` at `z`. */
-  private allowed(p: Vec2, z: number): boolean {
-    return this.floorAt(p) <= z + this.tolerance + (this.spots.slack?.(p) ?? 0)
+  /**
+   * Whether the tip may stand over `p` at `z`, beside line `line` of edges, on a ring `depth` below
+   * them. DF1168: a fillet's tool is lifted off the slope itself, and a ball off anything where that
+   * leaves next to nothing on the round (its lowest rings over a floor).
+   */
+  private allowed(p: Vec2, z: number, line: number | undefined, depth?: number): boolean {
+    const floor = this.floorAt(p)
+    const room = this.tolerance + (this.spots.slack?.(p) ?? 0)
+    if (floor <= z + room) return true
+    const { fillet } = this.tool
+    if (fillet === undefined || line === undefined) return false
+    const up = this.sloped(line) ? this.liftedTo(p, line) : z
+    if (up > z + this.mostLift + room) return false
+    const over = floor - Math.max(z, up)
+    if (over <= room) return true
+    if (fillet.tool.shape !== 'ball' || depth === undefined) return false
+    // the ball's centre is `rho` from the round's; straight up from there it goes away from it
+    const rho = fillet.radius + fillet.tool.diameter / 2
+    return rho ** 2 + over ** 2 + 2 * over * (rho - depth) <= (rho + FILLET_LIFT) ** 2
+  }
+
+  /** DF1168: whether the way over `at` (tip places) has to be lifted off something. */
+  lifts(at: () => readonly Vec3[]): boolean {
+    return (
+      this.tool.fillet?.tool.shape === 'ball' &&
+      at().some((p) => this.held([p[0], p[1]], p[2]) > p[2] + this.tolerance)
+    )
+  }
+
+  /** How much higher than on a level face a fillet's tool may stand (mm). */
+  private get mostLift(): number {
+    return this.tool.fillet?.tool.shape === 'rounding' ? FILLET_LIFT : Infinity
+  }
+
+  /** The lowest a fillet's tip may stand over `p` for the faces that line `line` breaks. */
+  private liftedTo(p: Vec2, line: number): number {
+    const { own } = this.edges
+    if (own === undefined) return -Infinity
+    const mask = own.runs.reduce((m, bit, i) => (this.lines[i] === line ? m | bit : m), 0)
+    return lowest(this.solid, p, (t) => (own.of[t]! & mask) !== 0)
+  }
+
+  /** The length of a run where the slope would lift a corner rounding end mill too far (mm). */
+  private tooHigh(run: readonly Vec3[], i0: number, stands: readonly TipStand[]): number {
+    const line = this.lines[i0]!
+    if (this.mostLift === Infinity || !this.sloped(line)) return 0
+    let out = 0
+    for (let i = 0; i + 1 < run.length; i++) {
+      const [a, b] = [run[i]!, run[i + 1]!]
+      const l = Math.hypot(b[0] - a[0], b[1] - a[1])
+      if (l < 1e-9) continue
+      const n = Math.max(1, Math.ceil(l / STEP))
+      for (let k = 0; k < n; k++) {
+        const u = (k + 0.5) / n
+        const [x, y] = [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u]
+        const z = a[2] + (b[2] - a[2]) * u
+        const high = stands.some(({ offset, depth }) => {
+          const p: Vec2 = [x - ((b[1] - a[1]) / l) * offset, y + ((b[0] - a[0]) / l) * offset]
+          return this.liftedTo(p, line) > z - depth + this.mostLift + this.tolerance
+        })
+        if (high) out += Math.hypot(l, b[2] - a[2]) / n
+      }
+    }
+    return out
   }
 
   /** The lowest the tip may stand over `p`. */
   floorAt(p: Vec2): number {
-    return Math.max(...this.floors.map(({ floor, lift }) => floor.at(p) - lift))
+    return Math.max(lowest(this.solid, p), lowest([this.shank], p))
   }
 
   /** How much of run `i` is out of reach where it is left on purpose (plan view, mm). */
@@ -266,7 +382,9 @@ export class EdgeReach {
       if (l < 1e-9) continue
       const air: Vec2 = [-(b[1] - a[1]) / l, (b[0] - a[0]) / l]
       const along: Vec2 = [(b[0] - a[0]) / l, (b[1] - a[1]) / l]
-      const steep = !bevelReaches(this.edges.faces[i0]!.gradient, along, this.shape.cot)
+      const steep =
+        this.tool.fillet === undefined &&
+        !bevelReaches(this.edges.faces[i0]!.gradient, along, this.shape.cot)
       const ok = (u: number): boolean => {
         if (steep) return false
         const c: Vec2 = [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u]
@@ -275,11 +393,16 @@ export class EdgeReach {
         const q = on !== undefined && on.distance < ON_EDGE ? on.point : c
         const z = a[2] + (b[2] - a[2]) * u
         return stands.every((s) => {
-          const free = (p: Vec2) => this.allowed(p, (sloped ? this.heightAt(p, line) : z) - s.depth)
+          const free = (p: Vec2) =>
+            this.allowed(p, (sloped ? this.heightAt(p, line) : z) - s.depth, line, s.depth)
           if (free([q[0] + air[0] * s.offset, q[1] + air[1] * s.offset])) return true
           // in an inside corner the ring turns before it is beside the edge, and still cuts it
           const near = nearestOf(s.rings, q)
-          return near !== undefined && near.d <= s.reach && free(near.p)
+          return (
+            near !== undefined &&
+            near.d <= s.reach + (this.tool.fillet === undefined ? 0 : REACH_TOLERANCE) &&
+            free(near.p)
+          )
         })
       }
       const n = Math.max(1, Math.ceil(l / STEP))
@@ -317,7 +440,9 @@ export class EdgeReach {
     const place = this.index.place(p)
     if (place === undefined) return 'off'
     const line = this.lines[place.chain]!
-    if (!this.allowed(p, (this.sloped(line) ? this.heightAt(p, line) : place.z) - depth))
+    if (
+      !this.allowed(p, (this.sloped(line) ? this.heightAt(p, line) : place.z) - depth, line, depth)
+    )
       return 'off'
     const on = closestOnChains(this.loops, p)
     const there = on === undefined ? undefined : this.index.place(on.point)
@@ -337,7 +462,7 @@ export class EdgeReach {
     const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / STEP))
     for (let i = 0; i <= n; i++) {
       const p: Vec2 = [a[0] + ((b[0] - a[0]) * i) / n, a[1] + ((b[1] - a[1]) * i) / n]
-      if (!this.allowed(p, sloped ? this.heightAt(p, line) : z)) return false
+      if (!this.allowed(p, sloped ? this.heightAt(p, line) : z, line, depth)) return false
     }
     return true
   }
@@ -353,6 +478,7 @@ export class EdgeReach {
       this.allowed(
         [crease[0] + (top[0] - crease[0]) * u, crease[1] + (top[1] - crease[1]) * u],
         z - depth * (1 - u),
+        line,
       ),
     )
   }
@@ -367,7 +493,7 @@ export class EdgeReach {
       return Array.from({ length: n + 1 }, (_, i) => i / n).every((u) => {
         const p = segPoint(x.seg, u)
         const z = x.z0 + (x.z1 - x.z0) * u + this.heightAt(p, line) - onZ
-        return this.allowed(p, z + slack)
+        return this.allowed(p, z + slack, line)
       })
     })
   }
@@ -394,7 +520,12 @@ export class EdgeReach {
         const before = states.at(-1)!
         const now = state(k / n)
         if (now === before) continue
-        us.push(changeOf((u) => state(u) === before, (k - 1) / n, k / n, true))
+        // the place itself on the side that is not off: a hair further the tool may meet a whole wall
+        us.push(
+          before === 'off'
+            ? changeOf((u) => state(u) !== 'off', (k - 1) / n, k / n, false)
+            : changeOf((u) => state(u) === before, (k - 1) / n, k / n, true),
+        )
         states.push(now)
       }
       us.push(1)

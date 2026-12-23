@@ -28,7 +28,14 @@ import { None } from '../../shared/result'
 import type { AppError } from '../../shared/errors/app-error'
 import type { ResolvedFeeds } from './feeds'
 import type { ChamferRecesses, ResolvedStrategy } from './strategy'
-import { chamferCuts, holeDepth, loopCut, materialBelow, toolRoom } from './strategy'
+import {
+  chamferCuts,
+  holeDepth,
+  loopCut,
+  materialBelow,
+  roundChamferFit,
+  toolRoom,
+} from './strategy'
 import { chamferFit } from '../geometry/tool-fit'
 import { localStock, type Direction } from '../geometry/face'
 import { PLANE_ID_PATTERN } from '../geometry/plane'
@@ -480,9 +487,6 @@ export function toolFindings(
             angle: op.angle.canonical,
             ...(op.radius === undefined ? {} : { radius: op.radius.canonical }),
             ...(op.edgeSide.isNone() ? {} : { wall: op.edgeSide.unwrap() }),
-            ...(i.strategy.kind === 'chamfer' && i.strategy.scallop !== undefined
-              ? { scallop: i.strategy.scallop }
-              : {}),
             ...toolRoom(op, part.operations, stock, part.planes, i.recesses),
           }
           const cone = {
@@ -510,29 +514,16 @@ export function toolFindings(
           }
           break
         }
-        const cut = chamferCuts(op, part.operations, stock, tool, part.planes, i.recesses)
-        if (cut === undefined) break
         const plunged = i.strategy.kind === 'chamfer' && i.strategy.entry === 'plunge'
-        const unfit = chamferFit(
+        const unfit = roundChamferFit(
+          op,
           {
-            type: tool.type,
-            diameter: D,
-            ...(tool.angle.isSome() ? { angle: tool.angle.unwrap().canonical } : {}),
-            tipDiameter: tool.tipDiameterMm,
-            ...(tool.shankDiameter.isSome() && {
-              shankDiameter: tool.shankDiameter.unwrap().canonical,
-            }),
+            allOps: part.operations,
+            stock,
+            ...(part.planes === undefined ? {} : { planes: part.planes }),
+            ...(i.recesses === undefined ? {} : { recesses: i.recesses }),
           },
-          {
-            edgeDiameter: cut.edgeDiameter,
-            diameter: cut.diameter,
-            angle: op.angle.canonical,
-            ...(op.stepdown.isSome() ? { stepdown: op.stepdown.unwrap().canonical } : {}),
-            // DF142: an inside circle profile leaves its core (no levels)
-            edgeCore: part.operations.find((o) => o.id === op.edgeOf)?.kind === 'profile',
-            ...(cut.recess === undefined ? {} : { recess: cut.recess }),
-            ...(cut.tipLimit === undefined ? {} : { tipLimit: cut.tipLimit }),
-          },
+          tool,
           plunged ? 'plunge' : 'contour',
         )
         if (unfit !== undefined) add('tool', unfit.rule, unfit.detail, numeric(unfit.values))

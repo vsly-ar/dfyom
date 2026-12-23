@@ -625,6 +625,10 @@ export const EdgeChamferInputSchema = exactSchema<EdgeChamferInput>()(
           .readonly(),
         part: z.instanceof(Float32Array),
         waste: z.instanceof(Float32Array),
+        // DF1168: what of the part belongs to a fillet's edges
+        own: z
+          .strictObject({ of: z.instanceof(Uint32Array), runs: z.array(z.number()).readonly() })
+          .exactOptional(),
       })
       .exactOptional(),
   }),

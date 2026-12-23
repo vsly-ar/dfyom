@@ -10,6 +10,7 @@ import { chamferEdge } from '../design/geometry-input'
 import { flatDepth, roughingOwnerId, type Operation } from '../design/operation'
 import { cutFindings } from './cut'
 import type { OperationKind } from '../design/part.dto'
+import { edgeRunsOf } from './edge-runs'
 import { helixPitchCap, machineLimits } from '../feeds-speeds/suggest'
 import { ADAPTIVE_METAL_START_LOAD } from '../feeds-speeds/levels'
 import { helixDescent, helixPlunges } from '../toolpath/drilling'
@@ -407,7 +408,8 @@ export function evaluateOperation(
     plan,
     wallsPort ?? port,
     compute,
-    `${op.id}|${port !== undefined}|${wallsPort !== undefined}`,
+    // DF1168: a round chamfer's entry follows its real edges, known once the part is evaluated
+    `${op.id}|${port !== undefined}|${wallsPort !== undefined}|${edgeRunsOf(plan.dto) !== undefined}`,
   )
 }
 

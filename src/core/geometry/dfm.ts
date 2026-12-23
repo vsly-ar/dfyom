@@ -1086,16 +1086,13 @@ function chamfer(
     // EB6: no library tool cuts it. DF642: a warning, as Plan's (it fits library tools only, so
     // the generalized ball end mill Design shows cuts nothing there)
     if (!lib.empty && candidates(op, lib).length === 0) {
-      // DF679: a tool of the kind is there, but a wall around the edge is in its way
-      const walled = lib.tools.some((t) => chamferFit(t, op)?.rule === 'recess')
       out.push(
         warning(
           'dfm.filletNoTool',
           op,
           'radius',
-          `no corner rounding end mill of R${mm(fillet)} or ball end mill in the library` +
-            (walled ? ' keeps off the walls around the edge' : ''),
-          { radius: fillet, ...(walled ? { reason: 'recess' } : {}) },
+          `no corner rounding end mill of R${mm(fillet)} or ball end mill in the library`,
+          { radius: fillet },
         ),
       )
     }

@@ -5,7 +5,7 @@
  */
 import { faceFrame, type Direction } from '../../geometry/face'
 import { unapplyPlacement, type StockGeometry, type Vec2, type Vec3 } from '../../geometry/model'
-import type { OperationGeometry } from '../../geometry/model'
+import { isLoopChamfer, type OperationGeometry } from '../../geometry/model'
 import type { LabelledPart, PartEdge } from '../../geometry/part-edges'
 import { EdgeTopIndex } from '../../geometry/edge-top'
 import { surfaceParts } from '../../geometry/surface-shape'
@@ -61,6 +61,17 @@ export function chamferEdges(
     const z = q[2] + gx * (p[0] - q[0]) + gy * (p[1] - q[1])
     return [p[0], p[1], Math.max(p[2], z)]
   }
+  // DF1168: a fillet's tool is lifted off the faces it breaks, the round itself and other edges'
+  const byId = new Map(operations.map((o) => [o.id, o]))
+  const self = own === undefined ? undefined : byId.get(own)
+  const fillet = self?.kind === 'chamfer' && isLoopChamfer(self) && self.radius !== undefined
+  const broken = [...new Set(runs.map((r) => r.face))]
+  const bit = (face: string): number => 1 << (broken.indexOf(face) % 32)
+  const all = runs.reduce((m, r) => m | bit(r.face), 0)
+  const tagOf = surfaces.map((id, i) =>
+    broken.includes(id) ? bit(id) : byId.get(names[i]!.owner)?.kind === 'chamfer' ? all : 0,
+  )
+  const tags: number[] = []
   const kept: number[] = []
   const cut: number[] = []
   for (let t = 0; 3 * t < indices.length; t++) {
@@ -83,8 +94,10 @@ export function chamferEdges(
         [m, a, b, c].every((p) =>
           waste.covers([p[0] + (m[0] - p[0]) * INSIDE, p[1] + (m[1] - p[1]) * INSIDE], 0),
         ))
-    if (!isWaste) kept.push(...a, ...b, ...c)
-    else
+    if (!isWaste) {
+      kept.push(...a, ...b, ...c)
+      tags.push(tagOf[triangleSurface[t]!]!)
+    } else
       cut.push(
         ...(owner === own && waste?.covers(m, OWN_BEVEL) ? [a, b, c].map(uncut) : [a, b, c]).flat(),
       )
@@ -94,5 +107,6 @@ export function chamferEdges(
     faces,
     part: Float32Array.from(kept),
     waste: Float32Array.from(cut),
+    ...(fillet ? { own: { of: Uint32Array.from(tags), runs: runs.map((r) => bit(r.face)) } } : {}),
   }
 }

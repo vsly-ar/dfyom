@@ -161,7 +161,7 @@ Two questions, two sources; today one list answers both.
 - Picked: accent. Dimmed with its reason in the hover chip: "45° · V-bit up to 41°", "Chamfer 2". No banner text beyond the present one.
 - **Edges** rows show the length: "Pocket 2 · rim · 124 mm"; a stale row shows its tag.
 
-As built (RE5): the operation still gives an edge its name and its target; the runs say where it is, and one without a run is not offered. Edge breaks in a row share one state, so an earlier one's edges are shown there, dashed with its name. The filter **Edges** shows the end of the design. Every edge offered is checked to give a bevel (`edge-runs.test.ts`). Fillets, round mouths and grooves still follow their loops in a plan (DF1168), so one of those over a step is offered, and its row says after the pick what is not cut. **Add edge** and **Chamfer all edges** still list operations ([DF1272](hardening.md#intake-user-feedback-goes-here)).
+As built (RE5): the operation still gives an edge its name and its target; the runs say where it is, and one without a run is not offered. Edge breaks in a row share one state, so an earlier one's edges are shown there, dashed with its name. The filter **Edges** shows the end of the design. Every edge offered is checked to give a bevel (`edge-runs.test.ts`). Grooves still follow their Line in a plan ([DF1299](hardening.md#intake-user-feedback-goes-here)), so one over a step is offered, and its row says after the pick what is not cut. **Add edge** and **Chamfer all edges** still list operations ([DF1272](hardening.md#intake-user-feedback-goes-here)).
 
 ## What goes, what stays
 
@@ -173,7 +173,7 @@ As built (RE5): the operation still gives an edge its name and its target; the r
 | The renderer's nominal loops in `edge-pick.ts`                                          | The edges of the step (RE5)    |
 | `bottomEdgeFace` (it can put a bottom edge on the top)                                  | The run's own face             |
 
-As built (RE8): `geometry/bevel-slope.ts` with its overcut limits is gone. `edge-height.ts`, `withEdgeHeight`, `airsOf` and `drapePasses` stay for fillets, round rims and grooves, until those follow the runs too ([DF1168](hardening.md#intake-user-feedback-goes-here)).
+As built (RE8): `geometry/bevel-slope.ts` with its overcut limits is gone. `edge-height.ts`, `withEdgeHeight`, `airsOf` and `drapePasses` stay for grooves, hole countersinks and parts that are not evaluated. Fillets and round rims follow the runs since DF1168 ([a fillet's tools](../modes/edge-chamfers.md#a-fillets-tools), [round mouths](../modes/edge-chamfers.md#round-mouths-along-their-edges)).
 
 Stays: the edge break feature and its commands, the bevel solids' loft (`chamfer-solids.ts`, fed by runs), levels, tip offset, corner lift, tabs, clamps, roughing. Round mouths keep the exact cone and plunge where the run is one level circle; otherwise they take the general path.
 

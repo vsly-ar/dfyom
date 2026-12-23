@@ -26,6 +26,23 @@ export const keepLoopBevels = (plan: PlanDTO, ids: ReadonlySet<string>): void =>
 export const loopBevelsOf = (plan: PlanDTO | undefined): ReadonlySet<string> | undefined =>
   plan === undefined ? undefined : loops.get(plan)
 
+const known = new WeakMap<EdgeRuns, ReadonlyMap<string, 'loops' | 'runs'>>()
+
+/** DF1168: the plan's chamfers whose edges are known, and whether their loops give the same bevel. */
+export function knownEdgesOf(
+  plan: PlanDTO | undefined,
+): ReadonlyMap<string, 'loops' | 'runs'> | undefined {
+  const runs = edgeRunsOf(plan)
+  if (runs === undefined) return undefined
+  let made = known.get(runs)
+  if (made === undefined) {
+    const same = loopBevelsOf(plan)
+    made = new Map([...runs.keys()].map((id) => [id, same?.has(id) === true ? 'loops' : 'runs']))
+    known.set(runs, made)
+  }
+  return made
+}
+
 const parts = new WeakMap<PlanDTO, LabelledPart>()
 
 /** RE7: the plan's finished part, which no chamfer's tool may enter. */

@@ -33,6 +33,8 @@ import {
 import type { TipRooms } from './tip-room'
 import { SurfaceTable } from '../design/surfaces'
 import { SIZE_ADJUSTMENT_MAX } from '../design/cut-size'
+import type { DfmTool } from '../geometry/dfm'
+import { chamferFit, wallsRefuse, type ChamferFitInput, type ToolUnfit } from '../geometry/tool-fit'
 import { chamferDepth, chamferTerraces, loopChamferDepth, type Vec2 } from '../geometry/model'
 import type { MaterialClass } from '../library/item'
 import { LASER_PASSES_MAX } from '../library/laser.dto'
@@ -535,6 +537,11 @@ export type ResolvedStrategy =
       readonly tipOffsetAsked?: number
       readonly tipOffsetUsed?: number
       readonly tipOffsetLimit?: TipOffsetLimit
+      /**
+       * DF1168: the round chamfers cut along the part's real edges, as a general edge is: the mouth
+       * lies on a slope or over a step, or a wall is in the way of a part of it. Absent: none.
+       */
+      readonly alongEdges?: readonly string[]
     }
   | {
       readonly kind: 'facing'
@@ -689,7 +696,12 @@ export interface StrategyContext {
   readonly recesses?: ChamferRecesses
   /** DF886: what the cuts before the part's chamfers leave their tips (`planTipRooms`). */
   readonly tipRooms?: TipRooms
+  /** DF1168: the chamfers whose real edges are known, and whether their loops give the same bevel. */
+  readonly edges?: ChamferEdgesKnown
 }
+
+/** DF1168: per chamfer with known edges whether they are its loops', at one height. */
+export type ChamferEdgesKnown = ReadonlyMap<string, 'loops' | 'runs'>
 
 /** The walls around chamfers, by design operation id; one without walls is absent. */
 export type ChamferRecesses = ReadonlyMap<string, ChamferRecess>
@@ -929,6 +941,12 @@ export function resolveStrategy(
           tipWithin(cut, cut.plungeDepth)
         )
       })
+      // DF1168: a round mouth no plunge or level ring follows
+      const along = alongEdges(
+        c,
+        tool,
+        s.entry === 'plunge' || s.entry === 'contour' ? s.entry : plunge ? 'plunge' : 'contour',
+      )
       const op = c.ops[0]
       // F7: terraces by a flat end mill; the feeds see one terrace's height
       const terraces =
@@ -938,7 +956,7 @@ export function resolveStrategy(
       const entry =
         terraces !== null
           ? 'stepped'
-          : loop
+          : loop || along.length > 0
             ? 'contour'
             : s.entry === 'plunge' || s.entry === 'contour'
               ? s.entry
@@ -971,7 +989,8 @@ export function resolveStrategy(
       // RE7: walls that leave no way beside them keep their stretch of the edge sharp
       const recess =
         walls !== undefined &&
-        loop &&
+        op?.kind === 'chamfer' &&
+        (loop || along.includes(op.id)) &&
         op.edgeSide.isNone() &&
         recessShift({ ...bevel, recess: walls }, coneOf(tool!)) === undefined
           ? undefined
@@ -1015,6 +1034,7 @@ export function resolveStrategy(
         rampAngle,
         cutDepth: tipped,
         passDepth: Math.min(passDepth, tipped - (tip?.offset ?? 0)),
+        ...(along.length === 0 ? {} : { alongEdges: along }),
         ...(ballFillet ? { scallop: mm(s.scallop).unwrapOr(FILLET_SCALLOP) } : {}),
         ...(wanted === undefined
           ? {}
@@ -1032,6 +1052,72 @@ export function resolveStrategy(
 
 /** Float slack for comparisons of derived float64 values. */
 const EPS = 1e-9
+
+/**
+ * DF1168: the round chamfers of `c` that are cut along their real edges: those that are not one level
+ * circle, and those where a wall would refuse the tool. None for a stepped chamfer, a hole's own
+ * countersink or a mouth on a user plane.
+ * Doc: docs/modes/edge-chamfers.md#round-mouths-along-their-edges
+ */
+function alongEdges(
+  c: StrategyContext,
+  tool: Tool | undefined,
+  entry: 'plunge' | 'contour',
+): string[] {
+  const refused = (entry: 'plunge' | 'contour') =>
+    c.ops.flatMap((o) => {
+      if (o.kind !== 'chamfer' || o.stepdown.isSome() || isLoopChamferOp(o, c.allOps)) return []
+      if (o.edgeSide.isSome()) return []
+      if (c.edges?.get(o.id) === 'runs') return [o.id]
+      if (tool?.type !== 'chamferMill') return []
+      const cut = roundCut(o, c, tool)
+      return cut?.recess?.followed === true && wallsRefuse(fitTool(tool), cut, entry) ? [o.id] : []
+    })
+  const first = refused(entry)
+  // one of them is contoured: so are the others
+  return first.length > 0 && entry === 'plunge'
+    ? [...new Set([...first, ...refused('contour')])]
+    : first
+}
+
+const fitTool = (tool: Tool): DfmTool => ({
+  type: tool.type,
+  diameter: tool.diameter.canonical,
+  ...(tool.angle.isSome() ? { angle: tool.angle.unwrap().canonical } : {}),
+  tipDiameter: tool.tipDiameterMm,
+  ...(tool.shankDiameter.isSome() && { shankDiameter: tool.shankDiameter.unwrap().canonical }),
+})
+
+/** A round chamfer as the fit rule reads it; undefined: not one. */
+function roundCut(
+  op: Extract<Operation, { kind: 'chamfer' }>,
+  c: Pick<StrategyContext, 'allOps' | 'stock' | 'planes' | 'recesses'>,
+  tool: Tool,
+): Extract<ChamferFitInput, { edgeDiameter: number }> | undefined {
+  const cut = chamferCuts(op, c.allOps, c.stock, tool, c.planes, c.recesses)
+  if (cut === undefined) return undefined
+  return {
+    edgeDiameter: cut.edgeDiameter,
+    diameter: cut.diameter,
+    angle: op.angle.canonical,
+    ...(op.stepdown.isSome() ? { stepdown: op.stepdown.unwrap().canonical } : {}),
+    // DF142: an inside circle profile leaves its core (no levels)
+    edgeCore: c.allOps.find((o) => o.id === op.edgeOf)?.kind === 'profile',
+    ...(cut.recess === undefined ? {} : { recess: cut.recess }),
+    ...(cut.tipLimit === undefined ? {} : { tipLimit: cut.tipLimit }),
+  }
+}
+
+/** The fit of `tool` for a round chamfer with this entry (`chamferFit`); undefined when it fits. */
+export function roundChamferFit(
+  op: Extract<Operation, { kind: 'chamfer' }>,
+  c: Pick<StrategyContext, 'allOps' | 'stock' | 'planes' | 'recesses'>,
+  tool: Tool,
+  entry: 'plunge' | 'contour',
+): ToolUnfit | undefined {
+  const cut = roundCut(op, c, tool)
+  return cut === undefined ? undefined : chamferFit(fitTool(tool), cut, entry)
+}
 
 /** A contoured chamfer's bevel depth below its face (mm): width / tan(α/2) of the bevel or mouth. */
 function bevelDepth(op: Operation | undefined, c: StrategyContext): number {
@@ -1243,7 +1329,13 @@ export function strategyIssues(
   if (
     kind === 'chamfer' &&
     s.entry === 'plunge' &&
-    c.ops.some((op) => op.kind === 'chamfer' && isLoopChamferOp(op, c.allOps))
+    c.ops.some(
+      (op) =>
+        op.kind === 'chamfer' &&
+        (isLoopChamferOp(op, c.allOps) ||
+          // DF1168: a round mouth on a slope or over a step; beside a wall the plunge gives way
+          (op.stepdown.isNone() && c.edges?.get(op.id) === 'runs')),
+    )
   )
     bad(
       'entry',

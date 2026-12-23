@@ -285,6 +285,7 @@ const ChamferRecessSchema = z.strictObject({
     )
     .readonly()
     .exactOptional(),
+  followed: z.literal(true).exactOptional(),
 } satisfies Record<keyof ChamferRecess, z.ZodType>)
 
 export const ChamferGeometrySchema = z.strictObject({

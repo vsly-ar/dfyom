@@ -9,7 +9,7 @@
  * docs/modes/hole-slots-and-round-corners.md#the-walls-around-a-chamfer-df679
  */
 import { SIDE_RAMP } from './loop-sides'
-import type { Vec2 } from './model'
+import type { CircleChamferGeometry, LoopChamferGeometry, Vec2 } from './model'
 
 /**
  * One wall around a chamfer (mm). A wall farther out that reaches higher is a wall of its own
@@ -79,6 +79,11 @@ export interface ChamferRecess extends RecessWall {
   readonly bore?: number
   /** DF714, DF1129: of an edge break whose edge lies on a sloped face: the part beside it. */
   readonly slope?: readonly FilletRay[]
+  /**
+   * DF1168: a round mouth whose tool follows the part's real edges, so no wall refuses a tool. Absent
+   * for a hole's own countersink, on a user plane and for every other shape.
+   */
+  readonly followed?: true
 }
 
 /**
@@ -508,6 +513,31 @@ export const roundBevel = (c: {
   ...(c.recess === undefined ? {} : { recess: c.recess }),
   ...(c.tipLimit === undefined ? {} : { tipLimit: c.tipLimit }),
 })
+
+/**
+ * DF1168: a round mouth as a general edge: the same bevel along a circle, for the generator that
+ * follows real edges.
+ */
+export function roundAsLoop(op: CircleChamferGeometry): LoopChamferGeometry {
+  const {
+    center,
+    edgeDiameter,
+    diameter,
+    stepdown: _s,
+    edgeCore: _c,
+    edge: _e,
+    wall: _w,
+    ...rest
+  } = op
+  return {
+    ...rest,
+    width: (diameter - edgeDiameter) / 2,
+    edge: {
+      shape: { center, contour: { kind: 'circle', radius: edgeDiameter / 2 } },
+      side: 'inside',
+    },
+  }
+}
 
 /** The wall a tool plunged at the centre of a round chamfer would go into; undefined: none. */
 export const plungeHit = (
