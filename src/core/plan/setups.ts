@@ -163,8 +163,9 @@ function axisSetups(
  * DF1273: the order of the directions that needs the fewest setups. The default order, unless it
  * splits a direction in two (the bottom first, then again for a chamfer on an edge the top makes)
  * and taking that direction after the ones it waits for saves the second setup. Something can hold
- * the direction in its place: a facing there (the datum the others stand on), or a through cut
- * that would go deeper without what it clears first (`deepens`; its tool was chosen for less).
+ * the direction in its place: a facing there (the datum the others stand on), a through cut that
+ * would go deeper without what it clears first (`deepens`; its tool was chosen for less), or a
+ * cut-out that would come before more than its bevels: they would be milled on its tabs or skin.
  * Doc: docs/modes/edge-chamfers.md#fewest-setups-df1273
  */
 function fewestSetupsOrder(
@@ -175,7 +176,12 @@ function fewestSetupsOrder(
   deepens: (order: readonly Direction[]) => boolean = () => false,
 ): readonly Direction[] {
   if (cross.size === 0) return SETUP_ORDER
-  const kind = new Map(part.operations.map((o) => [o.id, o.kind]))
+  const byId = new Map(part.operations.map((o) => [o.id, o]))
+  const has = (p: PlanOperationDTO, test: (o: Part['operations'][number]) => boolean) =>
+    p.designOperationIds.some((id) => {
+      const o = byId.get(id)
+      return o !== undefined && test(o)
+    })
   const count = (order: readonly Direction[]): number =>
     axisSetups(
       order,
@@ -191,10 +197,18 @@ function fewestSetupsOrder(
     const own = planOps.filter((p) => dir.get(p.id) === d)
     const waits = own.flatMap((p) => cross.get(p.id) ?? [])
     if (waits.length === 0) continue
-    if (own.some((p) => p.designOperationIds.some((id) => kind.get(id) === 'facing'))) continue
+    if (own.some((p) => has(p, (o) => o.kind === 'facing'))) continue
     const others = best.filter((x) => x !== d)
     const last = Math.max(...waits.map((q) => others.findIndex((x) => x === dir.get(q))))
     const order = [...others.slice(0, last + 1), d, ...others.slice(last + 1)]
+    // what would now come before this direction; a mark removes nothing a tab has to hold against
+    const first = others.slice(best.indexOf(d), last + 1)
+    const cutOut = planOps.some(
+      (p) =>
+        first.some((x) => x === dir.get(p.id)) &&
+        has(p, (o) => isThroughProfile(o) || leavesSkin(o)),
+    )
+    if (cutOut && own.some((p) => !cross.has(p.id) && has(p, (o) => o.kind !== 'mark'))) continue
     const n = count(order)
     if (n >= least || deepens(order)) continue
     best = order

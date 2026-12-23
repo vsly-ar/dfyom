@@ -218,7 +218,7 @@ A new plan takes the bottom first ([default order](plan-v0.2.md#merge-split-reor
 
 - **Only when it saves a setup.** With the same number of setups the default order stays.
 - **What keeps a side first:** a facing there (the datum the other side stands on), and a cut there that clears under a through cut of the other side: without it the through cut would go deeper than the depth its tool was chosen for.
-- **A part held by tabs** does not keep it: with an outline from the top the bevel is cut on the released part in either order, and `plan.cutoutBeforeSetup` says so. With the top first the rest of the bottom is cut on the tabs too.
+- **A cut-out on the other side keeps it first too**, when more than those bevels is cut there: milling a whole side while the part hangs on tabs or an onion skin is a worse risk than one more flip. A cut-out is what `plan.cutoutBeforeSetup` counts as one, or a cut to a skin that stays. With only the bevels there, the plan has two setups anyway: Top, Bottom.
 - **The bevel comes after both cuts that make its edge:** its operation's setup is earlier, and in its own setup it follows the facings, pockets, drillings and blind profiles.
 - **Plans that exist keep their setups**, also on a rebuild.
 
