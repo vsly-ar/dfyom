@@ -203,6 +203,8 @@ export interface FeedsInput {
     readonly flat?: true
     readonly stepdown?: number
     readonly stepover?: number
+    /** OP4 (DF1153): the slope's steps, cut upward in layers of the stepdown (`CuttingParams.stepUp`). */
+    readonly stepUp?: number
     readonly seconds: number
     readonly before: number
   }
@@ -316,6 +318,8 @@ export interface ResolvedFeeds {
   readonly adaptive?: AdaptiveFeeds
   /** DF1178: the stepdown is rated for rows at the stepover; the slot's (mm), for the first row. */
   readonly firstRowStepdown?: number
+  /** OP4 (DF1153): a slope's steps (mm), cut upward in layers of the stepdown. */
+  readonly stepUp?: number
 }
 
 /** The inside-arc feed of a helical bore (F13, DF166), at the values used. */
@@ -738,7 +742,13 @@ const perField = <T>(f: (field: FeedField) => T): Record<FeedField, T> =>
 export function resolveFeeds(input: FeedsInput, data?: readonly MaterialRow[]): ResolvedFeeds {
   const r = resolveOwn(input, data)
   if (input.boundedRows !== undefined) return narrowRows(r, input, data)
-  return input.clearing === 'adaptive' && r.adaptive !== undefined ? offsetRated(r, input, data) : r
+  if (input.clearing !== 'adaptive' || r.adaptive === undefined) return r
+  const rated = offsetRated(r, input, data)
+  // OP4: an entered stepdown is cut in whole levels
+  const stepUp = input.overrides.stepdown === undefined ? input.slopePair?.stepUp : undefined
+  return stepUp !== undefined && r.fields.stepdown.mapOr(false, (d) => stepUp < d.value)
+    ? { ...rated, stepUp }
+    : rated
 }
 
 /**
@@ -908,8 +918,15 @@ function timed(i: FeedsInput, f: FeedField, r: ResolvedFeed): ResolvedFeed {
     formula:
       pair.flat === true
         ? 'fastest pair within the rated load'
-        : 'fastest pair within the rated load, slope finish included',
-    inputs: { rated: r.value, seconds: pair.seconds, before: pair.before },
+        : pair.stepUp !== undefined
+          ? 'fastest pair within the rated load, each layer cut from its low end up the slope, slope finish included'
+          : 'fastest pair within the rated load, slope finish included',
+    inputs: {
+      rated: r.value,
+      seconds: pair.seconds,
+      before: pair.before,
+      ...(pair.stepUp === undefined ? {} : { stepUp: pair.stepUp }),
+    },
     result: value,
     unit: 'mm',
   })

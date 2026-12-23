@@ -239,6 +239,8 @@ const CuttingSchema = z.strictObject({
   stepover: z.number(),
   // DF1178: the first row's depth in a facing rated for narrow rows
   firstRowStepdown: z.number().exactOptional(),
+  // DF1153: a slope's steps, cut from each layer's deepest level up
+  stepUp: z.number().exactOptional(),
   finishFeedRate: z.number().exactOptional(),
   adaptive: z
     .strictObject({
@@ -442,6 +444,8 @@ export const RegionPocketInputSchema = exactSchema<
           alone: z.literal(true).optional(),
           // DF1110: beside an earlier cut, side passes whatever the width
           beside: z.literal(true).optional(),
+          // DF1153: the material's edge is this operation's own cut
+          known: z.literal(true).optional(),
         })
         .optional(),
       // SE-c: the walls' ring after side passes

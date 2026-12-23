@@ -41,6 +41,9 @@ export interface SlopeFinish {
   readonly plungeRate: number
 }
 
+/** What a layer cut upward stays below the flutes (mm). */
+const FLUTE_SPARE = 0.5
+
 /** How near (mm) two edges count as the same. */
 const SAME = 0.01
 
@@ -87,6 +90,8 @@ export function slopeWork(
     readonly leave?: number
     readonly finish?: SlopeFinish
     readonly tilted: boolean
+    /** How deep the tool goes before its holder meets the face (mm). */
+    readonly reach: number
     readonly cutBefore: readonly Operation[]
   },
 ): SlopeWork | undefined {
@@ -151,6 +156,8 @@ export function slopeWork(
     lane: along + D,
     backFeed: Math.min(machine.maxFeedRate.x.canonical, machine.maxFeedRate.y.canonical),
     acceleration: Math.min(...machinePlanner(machine).acceleration.slice(0, 2)),
+    // within a layer the uncut slope stands beside the tool: no higher than its flutes or holder
+    upMost: Math.min(tool.fluteLength.canonical - FLUTE_SPARE, at.reach),
     ...(f === undefined ? {} : { finish: finishWork(f, g, { run, along }) }),
   }
 }
@@ -225,13 +232,20 @@ export interface SlopeRival {
 // entered values are rounded down, never up
 const down = (v: number, by: number) => Math.floor(v * by + 1e-6) / by
 
+function inWholeLevels(work: SlopeWork | FlatWork): SlopeWork | FlatWork {
+  if (work.kind === 'flat') return work
+  const { upMost: _, ...whole } = work
+  return whole
+}
+
 /** What may be faster than a proven preset's pair at its load: a wider cut it has not proven. */
 export function slopeOffer(
   work: SlopeWork | FlatWork,
   feeds: ResolvedFeeds,
   diameter: number,
 ): SlopeRival | undefined {
-  const found = chosenPair(work, feeds, diameter, { stepdown: true, stepover: true })
+  // an entered stepdown is cut in whole levels: only such pairs are offered
+  const found = chosenPair(inWholeLevels(work), feeds, diameter, { stepdown: true, stepover: true })
   if (found === undefined) return undefined
   const { stepdown, stepover, feedRate } = found.pair
   return {

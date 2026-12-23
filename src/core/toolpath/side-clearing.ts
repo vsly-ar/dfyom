@@ -145,7 +145,11 @@ export function generateSideClearing(
             ...(side.blocked === undefined ? {} : { blocked: side.blocked }),
             ...(side.reach === undefined ? {} : { reach: side.reach }),
           },
-          strategy: { allowance, direction: strategy.direction },
+          strategy: {
+            allowance,
+            direction: strategy.direction,
+            ...(side.known === true ? { firstLoad: 1 } : {}),
+          },
         },
         port,
         steps,

@@ -28,6 +28,7 @@ import {
   slopeZ,
   type SlopeFloor,
 } from '../../geometry/slope'
+import { stepUpLayers } from '../../feeds-speeds/slope-time'
 import { slopeFlipOf } from '../../design/plane'
 import type { DerivedPass, PassOfType, WallsParams } from '../../plan/passes/model'
 import { levels } from '../common'
@@ -504,6 +505,8 @@ export function slopeRoughRequest(
       first = false,
       beside?: LevelBeside,
       walls: LevelWalls | undefined = beside,
+      /** DF1153: what the deeper levels of its layer cut, down past this one. */
+      gone?: Region,
     ): AppResult<void> => {
       let r = reaching
       let own = walls
@@ -608,11 +611,16 @@ export function slopeRoughRequest(
       const fits = port.offset(m, R)
       if (fits.isErr()) return Err(fits.unwrapErr())
       // SE-c: from the side the tool also reaches a strip it does not fit in
-      const present = materialIn(port, truth, r, () => z, 2 * cell)
+      const present = materialIn(port, truth, r, () => z, 2 * cell).andThen((x) =>
+        gone === undefined ? Ok(x) : port.difference(x, gone),
+      )
       if (present.isErr()) return Err(present.unwrapErr())
       const side = sideOf(r, z, present.unwrap(), beside !== undefined, own?.ring)
       if (side.isErr()) return Err(side.unwrapErr())
-      const from0 = side.unwrap()
+      const from0 =
+        gone === undefined || side.unwrap() === undefined
+          ? side.unwrap()
+          : { ...side.unwrap()!, known: true as const }
       if (fits.unwrap().pieces.length > 0 || from0 !== undefined)
         inputs.push({
           ...base,
@@ -690,9 +698,59 @@ export function slopeRoughRequest(
         ),
       )
     }
+    const levelPart = (r: Region, z: number, more = 0) =>
+      port.intersect(r, below(op.slope, z - leave + g * more)).andThen((x) => around(x, z))
+    // DF1153: in layers of up to the stepdown, each cut at its deepest level first and then up
+    // the slope in finer steps, every pass from the layer's top; only where the whole slope opens
+    // into cleared areas
+    const upward = (top: number): AppResult<boolean> => {
+      const most = Math.min(c.stepdown, tool.fluteLength)
+      if (c.stepUp === undefined || c.stepUp >= most || g < 1e-9) return Ok(false)
+      const layers = stepUpLayers(
+        [
+          ...(top > shallow + 1e-9 ? [shallow] : []),
+          ...levels(shallow, deep, c.stepUp).filter((z) => z < Math.min(top, shallow) - 1e-9),
+        ].map((z) => top - z),
+        most,
+      ).map((l) => l.map((d) => top - d))
+      const all: { readonly z: number; readonly at: LevelBeside }[][] = []
+      for (const layer of layers) {
+        const made: (typeof all)[number] = []
+        for (const z of layer) {
+          const at = besideOf(z, z < shallow - 1e-9)
+          if (at.isErr()) return Err(at.unwrapErr())
+          const b = at.unwrap()
+          if (b !== undefined) {
+            made.push({ z, at: b })
+            continue
+          }
+          // past the slope's low end nothing stands
+          const stands = (open === true ? wideRegion() : Ok(region))
+            .andThen((x) => levelPart(x, z))
+            .andThen((x) => port.intersect(x, stockFace))
+          if (stands.isErr()) return Err(stands.unwrapErr())
+          if (regionArea(stands.unwrap()) >= LEAST_AREA) return Ok(false)
+        }
+        if (made.length > 0) all.push(made)
+      }
+      let from = top
+      for (const layer of all) {
+        let gone: Region | undefined
+        for (const { z, at } of [...layer].reverse()) {
+          const got = level(at.region, z, from, false, at, at, gone)
+          if (got.isErr()) return Err(got.unwrapErr())
+          gone = at.region
+        }
+        from = layer.at(-1)!.z
+      }
+      return Ok(true)
+    }
     // the whole region down to the shallowest point plus the leave
     const top = step ?? Math.min(band.top ?? onZ, onZ)
-    if (top > shallow + 1e-9) {
+    const risen = upward(top)
+    if (risen.isErr()) return Err(risen.unwrapErr())
+    const stepped = risen.unwrap()
+    if (!stepped && top > shallow + 1e-9) {
       const r = around(region, shallow)
       if (r.isErr()) return Err(r.unwrapErr())
       const wider = besideOf(shallow, false)
@@ -716,9 +774,7 @@ export function slopeRoughRequest(
     }
     // then down the slope: equal steps from there to the deepest point plus the leave
     let above = Math.min(top, shallow)
-    const levelPart = (r: Region, z: number, more = 0) =>
-      port.intersect(r, below(op.slope, z - leave + g * more)).andThen((x) => around(x, z))
-    for (const z of g < 1e-9 ? [] : levels(shallow, deep, c.stepdown)) {
+    for (const z of stepped || g < 1e-9 ? [] : levels(shallow, deep, c.stepdown)) {
       if (z >= above - 1e-9) continue
       const wider = besideOf(z, true)
       if (wider.isErr()) return Err(wider.unwrapErr())

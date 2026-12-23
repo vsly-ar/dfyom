@@ -27,6 +27,8 @@ export interface SlopeWork {
   /** The fastest the tool goes back, and the axes' acceleration. */
   readonly backFeed: number
   readonly acceleration: number
+  /** OP4: the deepest layer that may be cut upward (flutes, reach); absent: whole levels only. */
+  readonly upMost?: number
   /** The slope finish after it; absent: the steps stay. */
   readonly finish?: {
     /** Rows of one layer, their length, feed and plunge rate. */
@@ -45,6 +47,12 @@ export interface SlopePair {
   readonly stepover: number
   readonly feedRate: number
   readonly plungeRate: number
+  /**
+   * OP4 (DF1153): the slope's steps (mm), finer than the stepdown: each layer of up to a stepdown
+   * is cut at its deepest level first, then up the slope step by step, every pass from the layer's
+   * top. Absent: whole levels from the top.
+   */
+  readonly stepUp?: number
 }
 
 export interface TimedPair extends SlopePair {
@@ -72,6 +80,11 @@ const EQUAL = 0.01
  * that were slower when generated, it proves nothing.
  */
 const LEAST_GAIN = 0.1
+/**
+ * OP4: what an order upward must gain over the fastest pair in whole levels. Measured on 75 slopes
+ * (the doc): the two that were slower when generated had an estimated gain of 10 and 15 %.
+ */
+const LEAST_GAIN_UP = 0.16
 
 /** Seconds of a straight move from rest to rest. */
 function move(length: number, feed: number, acceleration: number): number {
@@ -95,27 +108,65 @@ function steppedDepth(w: SlopeWork): { readonly from: number; readonly depth: nu
   return { from, depth: Math.max(0, w.above + w.fall - w.leave + more - from) }
 }
 
+/**
+ * OP4 (DF1153): the layers of a slope cut upward: its levels (depths under the top, from the
+ * shallowest, less than `most` apart) in groups no deeper than `most`, each group cut from its
+ * last level up. What lies over the first level is cut in layers of `most` until the rest fits.
+ */
+export function stepUpLayers(depths: readonly number[], most: number): number[][] {
+  const out: number[][] = []
+  let top = 0
+  for (let i = 0; i < depths.length;) {
+    if (depths[i]! - top > most + 1e-9) {
+      top += most
+      out.push([top])
+      continue
+    }
+    let n = i + 1
+    while (n < depths.length && depths[n]! - top <= most + 1e-9) n++
+    out.push(depths.slice(i, n))
+    top = depths[n - 1]!
+    i = n
+  }
+  return out
+}
+
 /** The estimate for one pair. */
 export function slopeTime(w: SlopeWork, p: SlopePair): TimedPair {
   const a = w.acceleration
-  const passesOver = (width: number): number =>
-    Math.max(0, Math.ceil((width - FIRST_SHARE * p.stepover) / p.stepover - 1e-9)) + 1
+  const passesOver = (width: number, first = FIRST_SHARE): number =>
+    Math.max(0, Math.ceil((width - first * p.stepover) / p.stepover - 1e-9)) + 1
   const { from, depth } = steppedDepth(w)
-  const sloped = levelsIn(depth, p.stepdown)
+  const sloped = levelsIn(depth, p.stepUp ?? p.stepdown)
   const step = sloped === 0 ? 0 : depth / sloped
   const rise = w.fall / w.run
-  const widths = [
-    ...Array.from({ length: levelsIn(from, p.stepdown) }, () => w.run),
-    // a level reaches to where the slope and its leave stand at it: the last one nowhere
-    ...Array.from({ length: sloped }, (_, k) =>
-      Math.min(w.run, w.run - (from + step * (k + 1) + w.leave - w.above) / rise),
-    ).filter((width) => width > LEAST_WIDTH),
-  ]
-  const passes = widths.reduce((n, width) => n + passesOver(width), 0)
+  // a level reaches to where the slope and its leave stand at it: the last one nowhere
+  const reach = (z: number): number => Math.min(w.run, w.run - (z + w.leave - w.above) / rise)
+  const steps = Array.from({ length: sloped }, (_, k) => from + step * (k + 1))
+  let passes = 0
+  let plunged = 0
+  const cut = (width: number, down = p.stepdown, first?: number): void => {
+    if (width <= LEAST_WIDTH) return
+    passes += passesOver(width, first)
+    plunged += down
+  }
+  if (p.stepUp === undefined) {
+    for (let k = levelsIn(from, p.stepdown); k > 0; k--) cut(w.run)
+    for (const z of steps) cut(reach(z))
+  } else
+    for (const layer of stepUpLayers(from > 1e-9 ? [from, ...steps] : steps, p.stepdown)) {
+      // its deepest level whole, then what each step adds uphill
+      let width = 0
+      for (const z of [...layer].reverse()) {
+        // a step up starts where the tool has not been: down from over the stock
+        if (width > 0) cut(reach(z) - width, z, 1)
+        else cut(reach(z))
+        width = Math.max(width, reach(z))
+      }
+    }
   const pass =
     move(w.lane, p.feedRate, a) + move(w.lane, w.backFeed, a) + move(p.stepover, p.feedRate, a)
-  const down = p.stepdown / (p.plungeRate / 60)
-  let seconds = passes * pass + widths.length * down
+  let seconds = passes * pass + plunged / (p.plungeRate / 60)
   if (w.finish !== undefined) {
     const f = w.finish
     const layers = f.layer > 0 ? Math.max(1, Math.ceil((step + w.leave) / f.layer - 1e-9)) : 1
@@ -147,6 +198,8 @@ export function slopePairs(
   free: SlopeFree,
 ): readonly TimedPair[] {
   const D = diameter
+  // up to the next hundredth where the rating allows it: the same count of levels
+  const even = (step: number, most: number) => Math.min(most, Math.ceil(step * 100 - 1e-6) / 100)
   const force = (ae: number) => equalForceStepdown(1, ae / D)
   const { depth } = steppedDepth(w)
   const overs = [rated.stepover]
@@ -157,20 +210,40 @@ export function slopePairs(
   for (const stepover of overs) {
     const most = rated.stepdown * Math.min(1, force(stepover) / force(rated.stepover))
     const feedRate = (rated.feedRate * rctf(stepover, D)) / rctf(rated.stepover, D)
-    const at = (stepdown: number) =>
-      out.push(slopeTime(w, { stepdown, stepover, feedRate, plungeRate: rated.plungeRate }))
+    const at = (stepdown: number, stepUp?: number) =>
+      out.push(
+        slopeTime(w, {
+          stepdown,
+          stepover,
+          feedRate,
+          plungeRate: rated.plungeRate,
+          ...(stepUp === undefined ? {} : { stepUp }),
+        }),
+      )
     if (!free.stepdown) {
       if (now.stepdown <= most + 1e-9) at(now.stepdown)
       continue
     }
     if (!(most > 0) || !(depth > 0)) continue
     const fewest = levelsIn(depth, most)
-    for (let n = fewest; n <= fewest + MORE_LEVELS; n++)
-      // up to the next hundredth where the rating allows it: the same count of levels
-      at(Math.min(most, Math.ceil((depth / n) * 100 - 1e-6) / 100))
+    for (let n = fewest; n <= fewest + MORE_LEVELS; n++) at(even(depth / n, most))
+    // OP4: steps cut upward, in layers of the deepest stepdown
+    if (w.upMost === undefined) continue
+    const layer = Math.min(most, w.upMost)
+    const first = levelsIn(depth, layer) + 1
+    for (let n = first; n < first + MORE_LEVELS; n++) {
+      const step = even(depth / n, layer)
+      if (step < layer) at(layer, step)
+    }
   }
   const today = slopeTime(w, now).seconds
-  const better = out.filter((p) => p.seconds < today * (1 - LEAST_GAIN))
+  // OP4: an order upward must gain as much on the fastest pair in whole levels
+  const whole = out.reduce((m, p) => (p.stepUp === undefined ? Math.min(m, p.seconds) : m), today)
+  const better = out.filter(
+    (p) =>
+      p.seconds < today * (1 - LEAST_GAIN) &&
+      (p.stepUp === undefined || p.seconds < whole * (1 - LEAST_GAIN_UP)),
+  )
   const best = better.reduce((m, p) => Math.min(m, p.seconds), Infinity)
   const tied = (p: TimedPair) => p.seconds <= best * (1 + EQUAL)
   return better.sort((p, q) =>

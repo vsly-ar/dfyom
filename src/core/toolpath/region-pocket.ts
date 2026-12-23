@@ -261,6 +261,8 @@ export interface SideClearing {
   readonly alone?: true | undefined
   /** DF1110: the level opens into an earlier cut: side passes whatever its width. */
   readonly beside?: true | undefined
+  /** DF1153: this operation cut the material's edge, so the first pass takes the whole load. */
+  readonly known?: true | undefined
 }
 
 /**

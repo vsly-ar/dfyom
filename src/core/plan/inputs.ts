@@ -697,6 +697,22 @@ function computeInputs(
     // DF950: a bevel roughing's terraces follow the V-bit cut after it
     const finish =
       settingsOf(plan.dto, op).bevelRough?.role === 'rough' ? bevelFinisher(plan, op) : undefined
+    // DF1243: a slope's stepdown, stepover and order also follow the feeds of the finish after it
+    const slopeCut =
+      settingsOf(plan.dto, op).slopeLeave === undefined
+        ? undefined
+        : evaluateOperation(
+            plan,
+            op,
+            undefined,
+            undefined,
+            undefined,
+            port,
+          ).feedsInput.mapOr<object>({}, (f) => ({
+            ...f.slopePair,
+            seconds: undefined,
+            before: undefined,
+          }))
     chain = hashJson({
       previous: chain,
       index,
@@ -727,6 +743,7 @@ function computeInputs(
       ...(finish === undefined
         ? {}
         : { bevelFinish: { ...coneOf(finish.tool), tipOffset: finish.tipOffset } }),
+      ...(slopeCut === undefined ? {} : { slopeCut }),
     })
     const previousPlanOperationId = previous
     previous = op.id
