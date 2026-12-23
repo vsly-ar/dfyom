@@ -207,6 +207,14 @@ A per-dispatcher `EvaluationScheduler` (`src/core/design/evaluation.ts`, headles
 - A small per-part LRU (8 results by hash) makes undo/redo back to an evaluated state an instant `done` without a worker run (still after the debounce, so a burst of undos stays quiet).
 - Deterministic errors (`geometry.evaluation`, input errors) are stored as `failed` for that hash and not retried. A transient failure – a crash, a timeout, an abort the scheduler did not ask for (e.g. the pool closed), including "worker lane unavailable" during a crash-loop backoff – is retried once (on a fresh worker after `internal.unexpected`, which recycles the geometry worker; after `op.timeout` only if the grace ended in `terminate()`), then shown as `failed` for the current input but never cached by hash: `design.part.evaluate` runs it again.
 
+### A failed evaluation is said (DF1293)
+
+Toolpaths are generated from the design's values (outline, slot, tab positions), never from the evaluated mesh, so a part that cannot be evaluated can still have right toolpaths. What is missing is every check that needs the part's shape. So a failed evaluation is said, and blocks nothing it did not block before:
+
+- **`design.part.evaluate`** fails with the evaluation's error (code, issues, the operation when it is known). `design.warning.list` still answers, with `evaluation: 'failed'`, `error` and the parameter warnings.
+- **`plan.partFailed`** (a warning) is in `plan.warning.list`, in the `warnings` of `plan.toolpath.generate` and `plan.export`, and so in Plan, the export dialog and the checks before a run. The jobs wait for a pending evaluation; the list says nothing until it is over.
+- **Export and Run do not refuse.** A plan with chamfers or fillets still does: their toolpaths need the evaluated edges ([edge-chamfers.md](../modes/edge-chamfers.md#chamfers-a-plan-does-not-cut)).
+
 ### `evaluation` status
 
 | Value     | Meaning                                                                                    |
@@ -278,7 +286,7 @@ A per-dispatcher `EvaluationScheduler` (`src/core/design/evaluation.ts`, headles
 - `plan.toolpath.generate` stays a `job` command: `{ jobId }`, progress, `job.pause`/`job.resume`/`job.abort` and lifecycle events in the action log, exactly as [commands.md](commands.md#long-running-commands-jobs) defines. Only the `WorkerPort` behind it changes.
 - Automatic evaluations are **not** jobs and not in the action log (debug log only). Agents see them through:
   - `design.warning.list` → `evaluation` ([status](#evaluation-status));
-  - `design.part.evaluate { partId }` – a `job` command for agents and CLI scripts that need to wait: it skips the debounce for the part's current input hash, joins a running evaluation of that hash (never starts a duplicate) and finishes with `{ evaluation, warnings }`. A newer revision of the part aborts it like any evaluation (`op.aborted`); the agent re-dispatches.
+  - `design.part.evaluate { partId }` – a `job` command for agents and CLI scripts that need to wait: it skips the debounce for the part's current input hash, joins a running evaluation of that hash (never starts a duplicate) and finishes with `{ evaluation, warnings }`, or fails when the part cannot be evaluated ([below](#a-failed-evaluation-is-said-df1293)). A newer revision of the part aborts it like any evaluation (`op.aborted`); the agent re-dispatches.
 - `job.get { jobId } → { name, state, progress?, startRevision, outcome? }` and `job.list → { jobs }` (running and the retained finished jobs) are queries over the dispatcher's existing `job(id)` and its finished-job buffer. Whether MCP/CLI adapters also offer a blocking wait is up to the adapter tasks (3.x, [llm-api.md](llm-api.md)).
 - Meshes are not exposed to agents; `PartEvaluation.volume`, `pieces` and `stats` may be added to a query when an agent needs them.
 
@@ -353,8 +361,8 @@ Decisions and findings of the implementation, where this doc left room or proved
 - **`ready` carries `protocol`** (the table above), so the host can detect a mismatched worker build.
 - **Scheduler details.** On `attach` (project open) every part is due at once, without debounce, in document order; a second `attach` behaves as `close()` then `attach()` (running evaluations aborted, waiters answered `op.aborted`, results dropped). `state(doc, partId)` reads the result by the hash of the part in that document, but a cached result of the current input is shown only once its debounce has elapsed (or `design.part.evaluate` skipped it): a drag back over an evaluated value stays `pending` until the edits stop plus 200 ms, then it is `done` from the cache without a worker run. At most one evaluation is requested at a time, so a part that becomes due later but was edited more recently goes first. Transient failures follow the rule [above](#abort-on-a-newer-revision-and-stale-results); joined waiters are always answered. A result for the current input is stored whatever its revision, so a re-attach to another dispatcher's numbering cannot leave a part `pending`.
 - **Toolpath cache key** also covers the project's unit system: strategy defaults depend on it (overshoot 1 mm vs 0.04", …).
-- **`design.part.evaluate`** returns `{ evaluation: 'done' | 'failed', warnings, error? }` (a failed evaluation is an `Ok` job result carrying the error, like `design.warning.list`); it fails with `internal.unexpected` without an evaluation service.
-- **`plan.toolpath.generate`** returns `{ operations: [{ planOperationId, status: 'generated' | 'cached' | 'failed', error? }] }`; `plan.toolpath.get` fails with `input.malformed` for an unknown plan or plan operation.
+- **`design.part.evaluate`** returns `{ evaluation: 'done', warnings }`; a failed evaluation fails the job ([DF1293](#a-failed-evaluation-is-said-df1293)); it fails with `internal.unexpected` without an evaluation service.
+- **`plan.toolpath.generate`** returns `{ operations: [{ planOperationId, status: 'generated' | 'cached' | 'failed', error? }], warnings? }` (`warnings`: [DF1293](#a-failed-evaluation-is-said-df1293)); `plan.toolpath.get` fails with `input.malformed` for an unknown plan or plan operation.
 - **Drilling `helix` direction** is resolved as `climb` and not settable in v0.1 (the drilling strategy table has no `direction`); `rampAngle` became a drilling strategy key (helix only), as the table says.
 - **`Timers` port** (`set`/`clear`, `systemTimers`) lives in `src/core/commands/context.ts` next to `Clock`.
 - **manifold-3d import.** The package exports `.` for `import` only, which the CJS main build cannot `require`; `src/core/geometry/manifold` imports `manifold-3d/manifold.js` (exported without conditions) instead.

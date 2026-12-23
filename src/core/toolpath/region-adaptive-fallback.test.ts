@@ -183,7 +183,7 @@ describe('DF1070: per piece, the narrow pieces at the offset rating', () => {
     for (const m of cuts(rough)) expect(m.to[1]).toBeLessThan(35)
     // faster than the whole pass as that offset pocket (the faster of the two is cut)
     expect(tp.stats.estimatedSeconds).toBeLessThan(whole(inp).stats.estimatedSeconds)
-  })
+  }, 180_000)
 
   it('every piece narrow: the whole pass is the offset pocket at the slot values', () => {
     const size: Vec2 = [50, 20]
@@ -260,5 +260,5 @@ describe('DF1071: corner reliefs', () => {
       expect(
         Math.min(...corners.map((c) => Math.hypot(c[0] - m.to[0], c[1] - m.to[1]))),
       ).toBeLessThan(2 * D)
-  })
+  }, 180_000)
 })

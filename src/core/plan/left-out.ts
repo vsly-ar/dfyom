@@ -11,6 +11,7 @@
  */
 import type { Services } from '../commands/context'
 import { leftOutOfPlan, type EdgeBreakResult } from '../geometry/edge-break-bevels'
+import { failedAt } from '../design/failed-at'
 import type { PartEvaluation } from '../geometry/evaluate'
 import { surfaceParts } from '../geometry/surface-shape'
 import type { ProjectDoc } from '../project/document'
@@ -169,13 +170,7 @@ export function awaitsEvaluation(
 
 /** The failure of the plan's part, naming the operation it fails at. */
 function partFailed(plan: PlanDTO, error: AppError, where: string): AppError {
-  const { part } = plan.design
-  const id = error.frames.flatMap(({ data }) => {
-    const of = data?.['operation']
-    return typeof of === 'string' && part.operations.some((o) => o.id === of) ? [of] : []
-  })[0]
-  const op = part.operations.find((o) => o.id === id)
-  const at = op === undefined ? '' : ` at ${op.name} (${op.id})`
+  const { id, at } = failedAt(plan.design.part.operations, error)
   return new AppError(
     error.code,
     `the part cannot be made${at}, so where its edge breaks are cut is not known: ${error.message}`,
@@ -212,6 +207,53 @@ export async function awaitMachinedDoc(
   return state.error !== undefined
     ? Err(partFailed(plan, state.error, where))
     : fail('op.aborted', 'the part changed while it was evaluated', { where, data: { planId } })
+}
+
+/**
+ * DF1293: the plan's part cannot be evaluated. Its toolpaths are made from the design's values, not
+ * from that geometry, so they generate, export and run as before; but nothing that needs the part's
+ * shape was checked, and that is said wherever the plan's findings are: its list, the answers of
+ * generate and export, and the checks before a run. None while the evaluation is pending.
+ * Doc: docs/architecture/workers.md#a-failed-evaluation-is-said-df1293
+ */
+export function partFailedFindings(
+  doc: ProjectDoc,
+  planId: string,
+  { evaluations }: Evaluations,
+): PlanWarning[] {
+  const plan = planOf(doc, planId)
+  if (plan === undefined || plan.status === 'archived') return []
+  const state = evaluations?.planState?.(doc, planId)
+  if (state?.status !== 'failed' || state.error === undefined) return []
+  const { id, at } = failedAt(plan.design.part.operations, state.error)
+  const operation = plan.design.part.operations.find((o) => o.id === id)?.name
+  return [
+    {
+      code: 'plan.partFailed',
+      severity: 'warning',
+      message: `the part's geometry cannot be evaluated${at}: ${state.error.message}. Toolpaths come from the design's values, unchecked against the part's shape`,
+      rule: 'evaluation',
+      params: {
+        error: state.error.message,
+        ...(id === undefined ? {} : { operation: id }),
+        ...(operation === undefined ? {} : { name: operation }),
+      },
+    },
+  ]
+}
+
+/** As `partFailedFindings`, once a pending evaluation of the plan's part is over. */
+export async function awaitPartFailed(
+  doc: ProjectDoc,
+  planId: string,
+  services: Evaluations,
+  signal: AbortSignal,
+): Promise<PlanWarning[]> {
+  const { evaluations } = services
+  if (evaluations?.planState?.(doc, planId).status === 'pending')
+    // a newer edit or an abort: nothing is known of this part, so nothing is said
+    await evaluations.evaluatePlan?.(planId, signal)
+  return partFailedFindings(doc, planId, services)
 }
 
 /** Whether plan operation `id` machines nothing: all its chamfers are left out. */

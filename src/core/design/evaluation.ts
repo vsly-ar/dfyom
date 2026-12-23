@@ -28,6 +28,7 @@ import { planGeometryInput, unknownPlan } from '../plan/plan'
 import { hashJson } from '../plan/snapshot'
 import type { ProjectDoc } from '../project/document'
 import { geometryEvaluate } from '../workers/tasks'
+import { failedAt } from './failed-at'
 import { loadEnabledPart, partGeometryInput, unknownPart } from './load'
 import { PartIdSchema } from './part.dto'
 import { createStepQueue, type StepOptions } from './part-at-step'
@@ -798,6 +799,18 @@ export const partEvaluate = defineCommand({
     )
 
     if (parameter.isErr()) return Err(parameter.unwrapErr().withContext(where))
+    // DF1293: a part that cannot be evaluated is a failed job, never an outcome that reads ok
+    const { status, error } = state.unwrap()
+    if (status === 'failed' && error !== undefined) {
+      const { id, at } = failedAt(doc.parts[args.partId]?.operations ?? [], error)
+      const message = `the part cannot be evaluated${at}: ${error.message}; design_warning_list has its parameter warnings`
+      return fail(error.code, message, {
+        issues: error.issues,
+        cause: error,
+        where,
+        data: { partId: args.partId, ...(id === undefined ? {} : { operation: id }) },
+      })
+    }
     return Ok(warningsWithEvaluation(doc, args.partId, parameter.unwrap(), state.unwrap()))
   },
 })

@@ -37,10 +37,13 @@ import {
   type Triangulate,
 } from './prism'
 import { generalTabBands } from './tab-bands'
-import { chainPointAt, elementClosest, elementPointAt, regionContains } from './2d/measure'
+import { ClipBoundary, clipLine } from './2d/clip-lines'
+import { chainPointAt, closestOnChains, elementClosest, elementPointAt } from './2d/measure'
 import {
   chainBounds,
+  line,
   regionLoops,
+  regionArea,
   reverseLoop,
   type Bounds2,
   type Element,
@@ -248,10 +251,22 @@ function outlineSolids(
       .sort((a, b) => a.stretch.from - b.stretch.from)
     const slots = stretches.length > 0 ? tabSlots(op, chain, port) : undefined
     if (slots?.isErr()) return Err(slots.unwrapErr())
+    const slotWall = slots && slotWallLabels(op.side, slots.unwrap().exact, chain, roles, offcut)
     const outline = tabOutline(op, stock)
     for (const [k, { stretch, height }] of stretches.entries()) {
       const i = at.tab + k
-      const tab = shapeTab(op, outline, stretch, height, i, T, table, slots!.unwrap(), ctx)
+      const tab = shapeTab(
+        op,
+        outline,
+        stretch,
+        height,
+        i,
+        T,
+        table,
+        slots!.unwrap(),
+        slotWall!,
+        ctx,
+      )
       if (tab.isErr()) return Err(tab.unwrapErr().withContext('tab', { index: i }))
       retained.push({ mesh: tab.unwrap().band, at: ORIGIN })
       nominal.push({
@@ -337,15 +352,52 @@ function nearestElementLabels(
   return (i) => labels[i] ?? AIR
 }
 
+/**
+ * How far (mm) a tab's band reaches into the part, past the slot: enough over the chord tolerance
+ * to join it, and little, since past a sharp corner of the part it comes out into the next slot.
+ */
+const PART_OVERSHOOT = 0.2
+
+/** How near (mm) a point counts as on a line of the tab's or the slot's outline. */
+const ON_LINE = 1e-4
+
+/**
+ * Which wall of the slot a chord lies on or touches (`exact`: the slot; a wall of the shape by its
+ * element, else `offcut`); undefined for one clear of it. The slot ends there, so whatever such a
+ * chord of a tab leaves in the part's mesh lies on that wall.
+ */
+function slotWallLabels(
+  side: Profile['side'],
+  exact: Region,
+  chain: Loop,
+  roles: readonly number[],
+  offcut: number,
+): (a: Vec2, b: Vec2) => number | undefined {
+  const boundary = new ClipBoundary(exact)
+  const onSlot = (p: Vec2): boolean =>
+    boundary.near({ min: p, max: p }).some((e) => {
+      const q = elementClosest(e, p)
+      return Math.hypot(p[0] - q[0], p[1] - q[1]) <= ON_LINE
+    })
+  return (a, b) => {
+    const mid: Vec2 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
+    const at = [mid, a, b].find(onSlot)
+    if (at === undefined) return undefined
+    const c = closestOnChains([chain], at)
+    // a groove's walls are both the shape's, half its width off it
+    return c !== undefined && (side === 'on' || c.distance <= ON_LINE) ? roles[c.element] : offcut
+  }
+}
+
 /** Offsets (inward > 0) the slot spans: exactly, and with the tab's overshoot on both sides. */
 function slotOffsets(op: Profile): { exact: [number, number]; grown: [number, number] } {
   const s = op.slotWidth
   const ov = OVERSHOOT
   switch (op.side) {
     case 'outside':
-      return { exact: [-s, 0], grown: [-s - ov, ov] }
+      return { exact: [-s, 0], grown: [-s - ov, PART_OVERSHOOT] }
     case 'inside':
-      return { exact: [0, s], grown: [-ov, s + ov] }
+      return { exact: [0, s], grown: [-PART_OVERSHOOT, s + ov] }
     case 'on':
       return { exact: [-s / 2, s / 2], grown: [-s / 2 - ov, s / 2 + ov] }
   }
@@ -358,8 +410,8 @@ function slotOffsets(op: Profile): { exact: [number, number]; grown: [number, nu
  * side of corners; not bent on the medial axis), its pieces united by the 2D port and clipped to
  * the slot between true offsets of the loop. `band`: across
  * the slot plus `ov` on both sides, from below the stock bottom to the tab top (labels
- * `tab[i].top`, `tab[i].end[0|1]`, else `air`); `nominal`: exactly across the slot from the stock
- * bottom (all `air`).
+ * `tab[i].top`, `tab[i].end[0|1]`, a wall of the slot it lies on or touches (`slotWallLabels`), else
+ * `air`); `nominal`: exactly across the slot from the stock bottom (all `air`).
  */
 /** The slot between true offsets of the loop, exact and grown by `ov` across (one per profile). */
 interface TabSlots {
@@ -381,6 +433,58 @@ function tabSlots(op: Profile, loop: Loop, port: Region2dPort): AppResult<TabSlo
  * port's epsilons and below the chord tolerance.
  */
 const TAB_CLIP_MARGIN = 1e-3
+/** Where the clip comes out wrong, the tab is tried this much wider (mm, each end), in order. */
+const TAB_CLIP_NUDGES = [5e-4, 1e-3, 2e-3]
+
+/**
+ * A tab's band clipped to the slot between true offsets: near a corner the band's side reaches past
+ * the slot, into material the slot never cut. It is built `TAB_CLIP_MARGIN` wider on both sides, so
+ * its sides never coincide with the slot's loops (the port's intersection of coincident boundaries
+ * can come out empty: v0.3 known issue, tabs on the enclosure outline). `exact`, the nominal tab, is
+ * the grown band clipped again, for the same reason.
+ *
+ * An end of the band within ≈ 1e-5 mm of a vertex of the slot can still turn the intersection into
+ * the whole slot (DF1292): a clip that is empty or larger than what was clipped is made again with
+ * the ends moved off that vertex, and never used.
+ */
+function clipTab(
+  loop: Loop,
+  stretch: { readonly from: number; readonly to: number },
+  lo: number,
+  hi: number,
+  slots: TabSlots,
+  port: Region2dPort,
+): AppResult<TabSlots & { readonly from: number; readonly to: number }> {
+  const m = TAB_CLIP_MARGIN
+  const clip = (region: Region, slot: Region): AppResult<Region> =>
+    port.intersect(region, slot).andThen((r) => {
+      const [area, most] = [regionArea(r), regionArea(region)]
+      if (r.pieces.length > 0 && area <= most + m) return Ok(r)
+      const message = `a tab's band of ${most} mm² came out of the 2D library as ${area} mm²`
+      return fail('geometry.evaluation', message, {
+        issues: [{ path: [], rule: 'tabClip', message, params: { area, most } }],
+        where: 'clipTab',
+      })
+    })
+  const attempt = (nudge: number) => {
+    const [from, to] = [stretch.from - nudge, stretch.to + nudge]
+    const band = generalTabBands(loop, [(from + to) / 2], to - from, lo - m, hi + m)[0]!
+    return port
+      .normalise(band.map((p) => p.loop))
+      .andThen((b) => clip(b, slots.grown))
+      .andThen((grown) => clip(grown, slots.exact).map((exact) => ({ from, to, grown, exact })))
+  }
+  const first = attempt(0)
+  // other failures of the port (a trap) are no matter of where the ends are
+  const wrong = (r: typeof first) =>
+    r.isErr() && r.unwrapErr().issues?.some((i) => i.rule === 'tabClip') === true
+  if (!wrong(first)) return first
+  for (const nudge of TAB_CLIP_NUDGES) {
+    const r = attempt(nudge)
+    if (!wrong(r)) return r
+  }
+  return first
+}
 
 function shapeTab(
   op: Profile,
@@ -391,6 +495,7 @@ function shapeTab(
   T: number,
   table: Table,
   slots: TabSlots,
+  slotWall: (a: Vec2, b: Vec2) => number | undefined,
   ctx: ShapeSolidsContext,
 ): AppResult<{ band: LabelledMesh; nominal: LabelledMesh }> {
   const port = ctx.region2d
@@ -398,31 +503,18 @@ function shapeTab(
   // the part is on the loop's left: past `hi` for an outside profile, past `lo` for an inside one
   const lo = across[0] - (op.side === 'inside' ? into : 0)
   const hi = across[1] + (op.side === 'outside' ? into : 0)
-  const p0 = chainPointAt(loop, stretch.from, true)
-  const p1 = chainPointAt(loop, stretch.to, true)
+  const clipped = clipTab(loop, stretch, lo, hi, slots, port)
+  if (clipped.isErr()) return Err(clipped.unwrapErr())
+  // `slot`, the exact slot where the band is: on the band's boundary, inside it ⇔ inside the slot,
+  // and tested against a few elements instead of the whole slot's (once per band chord)
+  const { from, to, grown: bandRegion, exact: slot } = clipped.unwrap()
+  const p0 = chainPointAt(loop, from, true)
+  const p1 = chainPointAt(loop, to, true)
   if (p0.isErr()) return Err(p0.unwrapErr())
   if (p1.isErr()) return Err(p1.unwrapErr())
   const start = p0.unwrap()
   const end = p1.unwrap()
-  const centre = (stretch.from + stretch.to) / 2
-  const width = stretch.to - stretch.from
-  // the band, clipped to the slot between true offsets: near a corner the band's side reaches
-  // past the slot, into material the slot never cut. Built `TAB_CLIP_MARGIN` wider on both
-  // sides, so its sides never coincide with the slot's loops (the port's intersection of
-  // coincident boundaries can come out empty: v0.3 known issue, tabs on the enclosure outline)
-  const m = TAB_CLIP_MARGIN
-  const bandRegion = port
-    .normalise(generalTabBands(loop, [centre], width, lo - m, hi + m)[0]!.map((p) => p.loop))
-    .andThen((band) => port.intersect(band, slots.grown))
-  if (bandRegion.isErr()) return Err(bandRegion.unwrapErr())
-  // the exact slot where the band is: on the band's boundary, inside it ⇔ inside the slot, and
-  // tested against a few elements instead of the whole slot's (`regionContains` is linear in
-  // them, once per band chord). It is also the nominal tab: the grown band clipped to the exact
-  // slot. The band at the exact offsets would share its sides with the slot's loops, and the
-  // port's intersection of coincident boundaries can come out empty (v0.3 known issue)
-  const local = port.intersect(bandRegion.unwrap(), slots.exact)
-  if (local.isErr()) return Err(local.unwrapErr())
-  const slot = local.unwrap()
+  const slotBoundary = new ClipBoundary(slot)
 
   const topFace = table.add(`tab[${index}].top`)
   const ends = [table.add(`tab[${index}].end[0]`), table.add(`tab[${index}].end[1]`)] as const
@@ -430,18 +522,21 @@ function shapeTab(
   // both lines hold it); bends count as end faces (docs/architecture/geometry.md)
   const offLine = (f: { point: Vec2; tangent: Vec2 }, q: Vec2): number =>
     Math.abs((q[0] - f.point[0]) * f.tangent[0] + (q[1] - f.point[1]) * f.tangent[1])
-  const tol = 1e-4
   const wall = (_: number, a: Vec2, b: Vec2): number => {
     const mid: Vec2 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
     const dist = (f: { point: Vec2 }) => Math.hypot(mid[0] - f.point[0], mid[1] - f.point[1])
     const hits = [0, 1].filter((k) => {
       const f = k === 0 ? start : end
-      return offLine(f, a) <= tol && offLine(f, b) <= tol
+      return offLine(f, a) <= ON_LINE && offLine(f, b) <= ON_LINE
     })
-    // off both normal lines: a bend of the band inside the slot (where its pieces meet at a
-    // corner) belongs to the nearer end face; outside the slot it is air
+    // off both normal lines: a face inside the slot (a bend where the band's pieces meet at a
+    // corner, or the band's side where the slot is wider than it, by a corner) belongs to the
+    // nearer end face. Any part inside counts: such a side leaves the slot partway (DF1292).
+    // Outside the slot it is air, or the wall of the slot it lies on
     if (hits.length === 0)
-      return regionContains(slot, mid) ? ends[dist(start) <= dist(end) ? 0 : 1] : AIR
+      return clipLine([line(a, b)], false, slotBoundary) === 'outside'
+        ? (slotWall(a, b) ?? AIR)
+        : ends[dist(start) <= dist(end) ? 0 : 1]
     const k = hits.length === 1 || dist(start) <= dist(end) ? hits[0]! : hits[1]!
     return ends[k]!
   }
@@ -450,7 +545,7 @@ function shapeTab(
   const tabTop = -(op.throughDepth ?? T) + height
   const floor = tabTop - op.tabs.thickness
   const band = prism(
-    bandRegion.unwrap(),
+    bandRegion,
     'shrink',
     tabTop,
     -T - 2 * OVERSHOOT,
