@@ -12,6 +12,7 @@
 // - `plan.check` `pairFaster`, `pairSlower` (DF1159): the quicker pair on the clearing pass;
 // - `plan.check` `slowStepdown` (DF1143): the entered stepdown reset on the pass that has it;
 // - `plan.check` `slopeAdaptive` (DF1162): adaptive clearing on the clearing pass;
+// - `plan.check` `adaptiveSlower` (DF1279): the plain clearing, the entries made for adaptive reset;
 // - `plan.facingFinish` (DF988, DF1002): a floor pass One way at the finishing stepover;
 // - `plan.toolOrder` (DF984): the setup's default pass order, with fewer tool changes;
 // - `plan.check` `cutIntoMaterial` of a slope finish with `fixMargin`, `fixSides` (DF891 PM2):
@@ -61,6 +62,7 @@ export interface FindingFix {
     | 'face'
     | 'pair'
     | 'adaptive'
+    | 'plain'
     | 'stepdown'
   readonly edits: readonly FindingEdit[]
   /** DF891: what the fix sets, as its tooltip ("2.5 mm at Front"). */
@@ -208,6 +210,30 @@ export function findingFix(
         { planOperationId: id, passes: [{ type: 'clear', params: { clearing: 'adaptive' } }] },
       ],
     }
+  if (w.code === 'plan.check' && w.rule === 'adaptiveSlower') {
+    // DF1279: docs/plans/proposal-adaptive-clearing.md#slower-than-the-plain-passes-df1279
+    const own = w.field === 'passes.rough.clearing' ? 'rough' : p['pass']
+    if (own !== 'rough' && own !== 'clear' && own !== 'profile') return undefined
+    const depth = p['stepdown']
+    const tip = typeof depth === 'number' ? feedQuantity('stepdown', depth, units)?.source : null
+    return {
+      label: f.plain,
+      kind: 'plain',
+      ...(tip == null ? {} : { tip: f.plainTip(tip) }),
+      edits: [
+        {
+          planOperationId: id,
+          passes: [
+            {
+              type: own,
+              params: { clearing: null },
+              feeds: { overrides: { stepdown: null, stepover: null, feedRate: null } },
+            },
+          ],
+        },
+      ],
+    }
+  }
   if (w.code === 'plan.check' && w.rule === 'cutIntoMaterial') {
     // DF1169: a chamfer beside a slope left in steps: the slope's finish, with the library's tool
     const [slope, tool] = [p['stepsOf'], p['stepsTool']]

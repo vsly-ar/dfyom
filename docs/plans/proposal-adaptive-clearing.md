@@ -900,6 +900,21 @@ Planner estimate in seconds, pockets on a 100 × 60 mm stock, load 1.2 mm, stepd
 
 The rings of a pocket set to Offset, at their own feeds, took 195–381 s there: adaptive is chosen for its load. Tests: `core/plan/adaptive-kept.test.ts` (against the ring clearing on height fields, the engagement oracle, rapids, the margin to the clamps).
 
+### Slower than the plain passes (DF1279)
+
+Status: **built** (2026-12-23). An adaptive pass can take many times as long as the offset passes, and only the help said so. A widened roughing profile ([AC7b](#ac7b-implementation-notes)) does so nearly always.
+
+- **The note.** `plan.check` `adaptiveSlower` (info) on the pass: "Adaptive: 44 min 7 s, offset 7 min 4 s". It names both loads under its (i): the width and depth adaptive cuts at most and the slot the offset passes cut, each with its spindle load where the machine's power is known. It recommends nothing: adaptive is often chosen for its load.
+- **The fix**, **Use offset clearing**: the pass's clearing back to offset and its entered stepdown, stepover and feed rate reset, as one undo step. Those were entered for a bounded engagement; in a full-width slot they would overload the tool. An applied adaptive preset goes as with any change of the clearing ([AC6](#ac6-implementation-notes)). A shared pass changes for all its operations, as its clearing always does.
+- **When.** Adaptive takes over **2 ×** as long and at least **30 s** longer, the thresholds of [a slow stepdown](../modes/plan-v0.1.md#a-slow-stepdown-df1143). Two is the gap between the kinds measured: pockets take 0.3–1.25 × the offset time (below), widened profiles 5–8 ×.
+- **Pockets too**, by the same rule: at the rated values none reaches it, a small load entered by hand does. A sloped pocket is timed with its slope finish. A pass cut by rings throughout has its own note (`plan.adaptiveUnused`).
+- **The times are generated**, not estimated: `plan.toolpath.generate` ends with a trial plan per adaptive operation of 30 s or more, cut as the fix would cut it (`core/plan/slow-adaptive.ts`, the pattern of [DF1159](proposal-optimal-paths.md#checked-by-generated-time-df1159)). The result is kept with the adaptive toolpath, so each is compared once.
+- **Cost.** An edit only looks the result up: 0.04 ms of a 110 ms `plan.warning.list` (nine adaptive operations in walnut, all generated). Their trials added 0.75 s to the 8.6 s the toolpaths took.
+
+Measured on six pockets, Ø 6, in aluminium and hardwood, at the default load (adaptive's 50 % start in metal against offset at the machine's level) and both at 50 and 100 %: adaptive took 0.29–1.24 × the offset time, the most on a pocket open at both ends in aluminium.
+
+Tests: `slow-adaptive.test.ts` (the times against what the fix gives), `finding-causes.test.tsx`, `e2e/slow-adaptive.e2e.ts`.
+
 ### Time beside the other strategy (DF357)
 
 UX audit 2026-12-08 2 #12: choosing Adaptive showed "Time –", then "≈ 17 min 57 s" with nothing to compare against; the 5–8 × above was only in the help. The Feeds tab's Time line now shows the other clearing strategy's time beside this one's, "≈ 18 min · offset ≈ 3 min" (muted), from that strategy's last generated toolpath with the same tool (each at its own level: adaptive's default level differs). Right after the switch, before Generate, the old toolpath says nothing of the new strategy's time: "– · offset ≈ 3 min". Session memory in the renderer (`STRATEGY_TIME`, `FeedsLevel.tsx`), no core or agent API change; nothing is shown until the other strategy has been generated once in the session (an estimate of offset without generating was not built: the offset path's length needs the pocket's rings, i.e. the generation). Test: `workbench/FeedsLevel.test.tsx`.

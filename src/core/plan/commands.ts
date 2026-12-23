@@ -200,6 +200,7 @@ import { facingFindings, facingFinishFindings } from './facing-findings'
 import { skinGoneFindings, skinThickFindings, tabFindings, tabsGoneFindings } from './tab-findings'
 import { roughSuggestionFindings } from './rough-suggestion'
 import { slopePairFindings } from './slope-suggestion'
+import { slowAdaptiveFindings } from './slow-adaptive'
 import { slowStepdownFindings } from './slow-stepdown'
 import { planFitFindings } from './fits'
 import { checkPart, sameValue } from './validity'
@@ -3832,6 +3833,10 @@ const warningList = defineQuery({
         findings.push(
           // DF1143: a stepdown entered by hand, over twice as slow as the automatic one
           ...slowStepdownFindings(plan, inputs, (i) =>
+            cache.has(i.inputHash) ? cache.get(i.inputHash) : undefined,
+          ),
+          // DF1279: an adaptive pass over twice as slow as the plain ones, as generated beside it
+          ...slowAdaptiveFindings(inputs, (i) =>
             cache.has(i.inputHash) ? cache.get(i.inputHash) : undefined,
           ),
           ...roughSuggestionFindings(doc, args.planId, {
