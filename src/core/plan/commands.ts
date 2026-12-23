@@ -83,7 +83,7 @@ import { PlanWarningSchema, trapFinding, type PlanWarning } from './checks'
 import { aidName, namedPlanMessages, passVariant, planOpLabel } from './labels'
 import { chamferSteps } from './chamfer-steps'
 import { chamferReachFindings } from './chamfer-reach'
-import { isLeftOut, leftOutFindings, machinedDoc } from './left-out'
+import { isLeftOut, leftOutFindings, machinedDoc, partFailedFindings } from './left-out'
 import { evaluateOperation, planFindings, type EvaluatedOperation } from './evaluate'
 import { editPasses, PassArgSchema } from './passes/edit'
 import {
@@ -3689,6 +3689,7 @@ const warningList = defineQuery({
           findings.splice(i, 1)
       }
     }
+    findings.push(...partFailedFindings(stored, args.planId, ctx.services))
     findings.push(...leftOutFindings(stored, args.planId, ctx.services))
     const stale = planStale(
       dto.unwrap(),

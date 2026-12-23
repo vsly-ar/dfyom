@@ -17,7 +17,7 @@ import { moduleFindings } from '../plan/module-clearance'
 import { pinHoleFindings } from '../plan/pin-holes'
 import { asCutStamps } from '../plan/in-process-stock'
 import { PlanIdSchema, PlanRecordIdSchema, type SetupDTO } from '../plan/plan.dto'
-import { awaitMachinedDoc, leftOutAt } from '../plan/left-out'
+import { awaitMachinedDoc, awaitPartFailed, leftOutAt, partFailedFindings } from '../plan/left-out'
 import { loadPlan, type LoadedPlan } from '../plan/plan'
 import {
   focusCountsFrom,
@@ -1104,6 +1104,8 @@ export async function exportPlan(
       : { firstToolLoaded: false }),
   }
   const exported = exportProgram(input, post)
+  // DF1293: a part that cannot be evaluated never blocks its program, but it is said
+  const partFailed = await awaitPartFailed(stored, planId, services, opts.signal ?? neverAborted)
   // DF255: a program longer than the travel, or past the travel's ends of a placed stock, runs
   // at no work zero: refused like a collision (docs/architecture/grbl.md#export-checks)
   const beyond = exported.isOk()
@@ -1137,6 +1139,7 @@ export async function exportPlan(
       warnings: splitDismissed(
         [
           ...stockChangedFindings(plan.dto, doc, services.region2d),
+          ...partFailed,
           ...e.warnings,
           ...engagements,
           // as Plan's own list says them: at the operation they belong to (PW8)
@@ -1334,7 +1337,7 @@ function exportDrawnOnly(
   setup: SetupDTO,
   setupIndex: number,
   marks: readonly LaserMark[],
-  services: Pick<Services, 'region2d' | 'appVersion'>,
+  services: Pick<Services, 'region2d' | 'appVersion' | 'evaluations'>,
   opts: PlanExportOptions,
 ): AppResult<PlanExport> {
   const zeroing = marks[0]!.tool
@@ -1437,7 +1440,11 @@ function exportDrawnOnly(
   return Ok({
     ...e,
     ...(files === undefined ? {} : { split: files }),
-    warnings: [...stockChangedFindings(plan.dto, doc, services.region2d), ...e.warnings],
+    warnings: [
+      ...stockChangedFindings(plan.dto, doc, services.region2d),
+      ...partFailedFindings(doc, plan.dto.id, services),
+      ...e.warnings,
+    ],
     apart: [],
     // a line inside the laser's part is refused by Run's head change check (headOrder)
     startAtLine: () => Ok(undefined),

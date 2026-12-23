@@ -712,12 +712,14 @@ function labelMesh(
   // global key of a surface: operation rank × 2^16 + face
   const keyOf = new Uint32Array(triangles)
   const bad = new Map<string, number>()
+  const owners = new Set<string>()
   for (let t = 0; t < triangles; t++) {
     const op = tables.get(mesh.triangleOriginal[t]!)
     const face = mesh.triangleFace[t]!
     if (op === undefined || face === AIR || face >= op.surfaces.length) {
       const k = op === undefined ? `original ${mesh.triangleOriginal[t]}` : `${op.id}.air`
       bad.set(k, (bad.get(k) ?? 0) + 1)
+      if (op !== undefined) owners.add(op.id)
       continue
     }
     keyOf[t] = rank.get(op)! * 65536 + face
@@ -728,6 +730,8 @@ function labelMesh(
     return fail('geometry.evaluation', message, {
       issues: [{ path: [], rule: 'airSurface', message, params }],
       where: WHERE,
+      // where the failure is, when it is one operation's (the navigator marks it, DF1293)
+      ...(owners.size === 1 && bad.size === 1 ? { data: { operation: [...owners][0]! } } : {}),
     })
   }
   // several face ids may share one role (the tiles of a face): one surface per id

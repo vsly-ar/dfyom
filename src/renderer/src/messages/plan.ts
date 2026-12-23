@@ -2635,6 +2635,9 @@ export function findingText(
       const status = p['status'] as PlanStatus
       return planMessages.stale.stockHint(size('plan'), size('design'), status, str('blocked'))
     }
+    // DF1293: said, never a gate: the toolpaths do not come from the part's mesh
+    case 'plan.partFailed':
+      return `The part’s geometry can’t be made${p['name'] === undefined ? '' : ` at ${String(p['name'])}`}. Toolpaths still follow the design’s values, but nothing is checked against the part’s shape. Changing the operation slightly often helps.`
     case 'plan.designToolReplaced':
       return `The design’s tool, the ${tool}, ${check}: ${String(p['tool'])} is used instead.`
     case 'plan.designToolFailed':
@@ -3161,6 +3164,7 @@ export const FINDING_TITLES: Readonly<
   'plan.libraryBlocked': { default: 'Library update blocked' },
   'plan.rebuildBlocked': { default: 'Rebuild blocked' },
   'plan.stockChanged': { default: 'Stock changed' },
+  'plan.partFailed': { default: 'Part can’t be evaluated' },
   'plan.broken': { default: 'Plan does not load' },
   'plan.trap': { default: 'Checks did not run' },
   'plan.zRef': {

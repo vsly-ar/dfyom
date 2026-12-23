@@ -3,12 +3,13 @@
 // its finding; everything else is generated and exported as in a plan without it. RE6: the edges a
 // chamfer breaks in the plan's input, its order and its mark.
 // Spec: docs/modes/edge-chamfers.md#chamfers-a-plan-does-not-cut
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { AppError } from '../../shared/errors/app-error'
 import { expectErrCode, expectOk } from '../../shared/testing/result'
 import { chamfer, pocket, rect, region2d } from '../design/edge-break.fixture'
 import type { EvaluationService } from '../design/evaluation'
 import type { EdgeBreakResult } from '../geometry/edge-break-bevels'
+import type { PlanWarning } from './checks'
 import { planOperationInputs } from './inputs'
 import { awaitMachinedDoc, machinedDoc, machinedPlan } from './left-out'
 import { CHAMFER, on, planOf, rim, slope, step, ui, type Features } from './left-out.fixture'
@@ -196,6 +197,43 @@ describe('a chamfer that is not cut (RE4)', () => {
     const failure = expectErrCode(await read(bevelled), 'geometry.evaluation')
     expect(failure.message).toMatch(/cannot be made at Pocket 2 \(pocket2\).*the solid is empty/)
     expect(expectOk(await read(plain))).toBe(plain.d.doc)
+  })
+
+  it('a part that cannot be evaluated is said by the list, generate and export (DF1293)', async () => {
+    const p = await planOf([rim])
+    const partFailed = (w: readonly { code: string }[] = []) =>
+      w.filter((x) => x.code === 'plan.partFailed')
+    const answers = async () => {
+      const { jobId } = (await p.run('plan.toolpath.generate')) as { jobId: string }
+      const made = expectOk(await p.d.job(jobId).unwrap().result) as {
+        operations: { status: string }[]
+        warnings?: PlanWarning[]
+      }
+      const out = (await p.run('plan.export', { target: '/out/a.nc' })) as {
+        warnings: PlanWarning[]
+      }
+      return { made, listed: p.findings(), exported: out.warnings }
+    }
+    const good = await answers()
+    expect(good.made).not.toHaveProperty('warnings')
+    expect(partFailed([...good.listed, ...good.exported])).toEqual([])
+
+    const error = new AppError('geometry.evaluation', 'the solid is empty', {
+      where: 'evaluatePart',
+      data: { operation: 'pocket1' },
+    })
+    vi.spyOn(p.evaluations, 'planState').mockReturnValue({ status: 'failed', error })
+    const bad = await answers()
+    // never a gate: the toolpaths follow the design's values
+    expect(bad.made.operations.map((o) => o.status)).toEqual(['cached'])
+    const finding = {
+      code: 'plan.partFailed',
+      severity: 'warning',
+      message: expect.stringMatching(/cannot be evaluated at .*\(pocket1\): the solid is empty/),
+      params: { operation: 'pocket1', error: 'the solid is empty' },
+    }
+    for (const w of [bad.made.warnings, bad.listed, bad.exported])
+      expect(partFailed(w)).toMatchObject([finding])
   })
 
   it('a chamfer whose edge is there is cut as before, evaluated or not', async () => {

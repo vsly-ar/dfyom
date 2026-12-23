@@ -45,6 +45,8 @@ export const PLAN_WARNING_CODES = [
   'plan.skinGone',
   'plan.skinThick',
   'plan.tabsGone',
+  // DF1293: docs/architecture/workers.md#a-failed-evaluation-is-said-df1293
+  'plan.partFailed',
   // RE4: docs/modes/edge-chamfers.md#chamfers-a-plan-does-not-cut
   'plan.edgeBreak',
   // RE7: docs/modes/edge-chamfers.md#stretches

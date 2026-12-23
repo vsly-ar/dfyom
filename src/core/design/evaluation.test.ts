@@ -1,7 +1,8 @@
 // Spec: docs/architecture/workers.md#automatic-evaluation-after-design-edits, #jobs-for-agents,
 // Testing row "Unit, scheduler and cache".
 import { describe, expect, it } from 'vitest'
-import { fail, Ok, type AppResult } from '../../shared/result'
+import { AppError } from '../../shared/errors/app-error'
+import { Err, fail, Ok, type AppResult } from '../../shared/result'
 import { expectErrCode, expectOk } from '../../shared/testing/result'
 import { createActionLog, type WritableActionLog } from '../commands/action-log'
 import type { Timers } from '../commands/context'
@@ -604,6 +605,24 @@ describe('design.warning.list and design.part.evaluate', () => {
     const failed = warningList(s)
     expect(failed).toMatchObject({ evaluation: 'failed', error: { code: 'geometry.evaluation' } })
     expect(failed.warnings).toEqual(params)
+  })
+
+  it('the job of a part that cannot be evaluated fails and names the operation (DF1293)', async () => {
+    const s = await setup({ part: noTabs })
+    const job = await startJob(s)
+    await settle()
+    const cause = new AppError('geometry.evaluation', 'boom', {
+      where: 'evaluatePart',
+      issues: [{ path: [], rule: 'airSurface', message: 'boom', params: {} }],
+      data: { operation: 'profile1' },
+    })
+    await finish(s.runs[0]!, Err(cause))
+    const e = expectErrCode(await job.result, 'geometry.evaluation')
+    expect(e.message).toMatch(/cannot be evaluated at .*\(profile1\): boom; design_warning_list/)
+    expect(e.issues).toEqual(cause.issues)
+    expect(e.frames[0]?.data).toMatchObject({ partId: s.partId, operation: 'profile1' })
+    // the list keeps answering, with the parameter warnings
+    expect(warningList(s)).toMatchObject({ evaluation: 'failed' })
   })
 
   it('the job joins a running evaluation of the same input (one worker run)', async () => {

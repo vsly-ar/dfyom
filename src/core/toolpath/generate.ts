@@ -45,7 +45,8 @@ import { simulateTilt } from './simulate'
 import { toolpathTool } from './inputs'
 import type { ProjectDoc } from '../project/document'
 import { laserError, laserMarks } from '../plan/laser-marks'
-import { awaitMachinedDoc, isLeftOut, machinedDoc } from '../plan/left-out'
+import { PlanWarningSchema } from '../plan/checks'
+import { awaitMachinedDoc, awaitPartFailed, isLeftOut, machinedDoc } from '../plan/left-out'
 import { loadPlan } from '../plan/plan'
 import { asCutStamps, type AsCutStamp } from '../plan/in-process-stock'
 import { truthBeforeInput, type UpstreamEntry } from '../plan/truth-before'
@@ -751,7 +752,13 @@ export const toolpathGenerateJob = defineCommand({
         'Generate operations without error findings, report the others skipped with their errors; default false fails the job on any error finding',
       ),
   }),
-  result: z.object({ operations: z.array(OperationOutcome) }),
+  result: z.object({
+    operations: z.array(OperationOutcome),
+    warnings: z
+      .array(PlanWarningSchema)
+      .optional()
+      .describe('plan.partFailed: the part cannot be evaluated (toolpaths made all the same)'),
+  }),
   async run(stored, args, ctx) {
     const where = 'plan.toolpath.generate'
     const cache = cacheOf(ctx.services, where)
@@ -838,7 +845,9 @@ export const toolpathGenerateJob = defineCommand({
     ctx.progress({ done: total, total })
     const known = new Set(operations.map((o) => o.planOperationId))
     operations.push(...laser.unwrap().filter((o) => !known.has(o.planOperationId)))
-    return Ok({ operations })
+    // DF1293: the toolpaths come from the design's values, whether or not its part can be made
+    const warnings = await awaitPartFailed(stored, args.planId, ctx.services, ctx.signal)
+    return Ok({ operations, ...(warnings.length === 0 ? {} : { warnings }) })
   },
 })
 
