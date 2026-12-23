@@ -82,9 +82,9 @@ describe('back off a limit switch (DF143)', () => {
 // DF214: a Go to queues Z up, X/Y, Z down; the Z lift ran into the top switch
 describe('runningJog and the back-off after a queued move (DF214)', () => {
   const q: QueuedJog[] = [
-    { from: [-100, -100, -20], to: [-100, -100, 0], dir: [0, 0, 1] },
-    { from: [-100, -100, 0], to: [-150, -120, 0], dir: [-1, -1, 0] },
-    { from: [-150, -120, 0], to: [-150, -120, -18], dir: [0, 0, -1] },
+    { from: [-100, -100, -20], to: [-100, -100, 0], dir: [0, 0, 1], ms: 0 },
+    { from: [-100, -100, 0], to: [-150, -120, 0], dir: [-1, -1, 0], ms: 0 },
+    { from: [-150, -120, 0], to: [-150, -120, -18], dir: [0, 0, -1], ms: 0 },
   ]
 
   it('the jog nearest the last reported position ran, not the last one sent', () => {
@@ -109,8 +109,8 @@ describe('runningJog and the back-off after a queued move (DF214)', () => {
   it('an X move into the X switch backs off X', () => {
     const ran = runningJog(
       [
-        { from: [-10, -50, -5], to: [0, -50, -5], dir: [1, 0, 0] },
-        { from: [0, -50, -5], to: [0, -50, -20], dir: [0, 0, -1] },
+        { from: [-10, -50, -5], to: [0, -50, -5], dir: [1, 0, 0], ms: 0 },
+        { from: [0, -50, -5], to: [0, -50, -20], dir: [0, 0, -1], ms: 0 },
       ],
       [-3, -50, -5],
     )!

@@ -13,6 +13,7 @@ import { fakeIds } from '../../../core/commands/testing'
 import { newProjectDoc, type UnitSystem } from '../../../core/project/document'
 import type { RunProgram, RunStatus } from '../../../core/run/service'
 import type { SimTiles } from '../../../core/run/sim/tiles'
+import type { AppLine } from '../../../core/run/host/protocol'
 import { agentError } from '../../../core/agent/results'
 import { inProcessStock, type CutToolpathEntry } from '../../../core/plan/in-process-stock'
 import { planInProcessStock } from '../../../core/plan/in-process-stock-view'
@@ -130,6 +131,8 @@ export interface FakeBridge extends PreloadApi {
   emitShowRecovery(): void
   /** DF227 SM4: main pushes the simulated stock's tiles. */
   emitSimTiles(tiles: SimTiles): void
+  /** Push a line the app sent itself (DF1205). */
+  emitRunLine(line: AppLine): void
   /** DF227 SM4: how many full snapshots the window asked for (`run.simSnapshot`). */
   readonly simSnapshots: { count: number }
   setLocalHttp(state: LocalHttpState): void
@@ -297,6 +300,7 @@ export function createFakeBridge(
   const runFileShows = channel<string>()
   const recoveryShows = channel<undefined>()
   const simTiles = channel<SimTiles>()
+  const runLines = channel<AppLine>()
   const simSnapshots = { count: 0 }
   let runFileChoice: string | null = null
   let recentRunFiles: string[] = []
@@ -433,12 +437,14 @@ export function createFakeBridge(
       simulateInput: () => Promise.resolve(null),
       onShowRecovery: (listener) => recoveryShows.on(() => listener()),
       onSimTiles: simTiles.on,
+      onLine: runLines.on,
       simSnapshot() {
         simSnapshots.count++
         return Promise.resolve()
       },
     },
     simSnapshots,
+    emitRunLine: (line) => runLines.emit(line),
     emitSimTiles(tiles) {
       simTiles.emit(tiles)
     },

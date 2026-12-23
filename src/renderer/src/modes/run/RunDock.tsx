@@ -10,15 +10,17 @@
 // Doc: docs/modes/run-layout.md#32-what-goes-into-the-dock, #38-auto-reveal-and-run-time-behaviour,
 // docs/modes/run-layout.md#implementation-rl2, #implementation-rl8
 import { useEffect } from 'react'
+import { consoleMessages } from '../../messages/console'
 import { runMessages } from '../../messages/run'
 import { simulationMessages } from '../../messages/simulation'
 import type { DockTabSpec } from '../../shell/dock-layout'
 import { useReplica, useSettings } from '../../shell/ShellContext'
 import { ViewportDock, type DockTab } from '../../shell/ViewportDock'
+import { ConsolePanel } from './ConsolePanel'
 import { GcodePanel, GcodeSummary } from './GcodePanel'
 import { MachineSettingsTab } from './MachineSettingsGroup'
 import { RunInfoScope } from './RunInfoScope'
-import { useRun, useRunStore } from './run-store'
+import { useRun, useRunStore, useRunUnits } from './run-store'
 import { CalibrationPanel, ProbingPanel, QuickCutsTab, SpindlePanel } from './RunToolPanels'
 import { isSimulating, SimDialogTag } from './Simulation'
 import { SimulationPanel } from './SimulationPanel'
@@ -42,6 +44,8 @@ export const RUN_DOCK_TABS = [
   { id: 'spindle', minWidthRem: 18, defaultPane: { wide: 1, xwide: 1 } },
   { id: 'quickCuts', minWidthRem: 24, defaultPane: { xwide: 2 } },
   { id: 'gcode', minWidthRem: 28, notDefault: true, defaultPane: { wide: 1, xwide: 2 } },
+  // DF1205: beside gCode, never a default
+  { id: 'console', minWidthRem: 22, notDefault: true, defaultPane: { wide: 1, xwide: 2 } },
   { id: 'machineSettings', minWidthRem: 22, defaultPane: { xwide: 2 } },
 ] as const satisfies readonly DockTabSpec[]
 
@@ -55,6 +59,7 @@ export function RunDock({ insetRight = 0 }: { insetRight?: number }): React.JSX.
   const reveal = useRun((s) => s.dockReveal)
   const replica = useReplica()
   const doc = replica.status === 'open' ? replica.doc : undefined
+  const units = useRunUnits(doc)
   const spindleOn = useRun((s) => s.status.spindle > 0)
   const simShown = useRun((s) => isSimulating(s.status) && s.status.simulation !== undefined)
   const seed = useSettings((s) => s.settings.inspectorTabs[RUN_TOOLS_KEY])
@@ -74,6 +79,7 @@ export function RunDock({ insetRight = 0 }: { insetRight?: number }): React.JSX.
     spindle: <SpindlePanel doc={doc} />,
     quickCuts: <QuickCutsTab />,
     gcode: <GcodePanel />,
+    console: <ConsolePanel units={units} />,
     machineSettings: <MachineSettingsTab doc={doc} />,
   }
   const label: Record<RunDockTab, string> = {
@@ -83,6 +89,7 @@ export function RunDock({ insetRight = 0 }: { insetRight?: number }): React.JSX.
     spindle: m.spindleTab,
     quickCuts: m.quickCutsTab,
     gcode: runMessages.gcode.title,
+    console: consoleMessages.title,
     machineSettings: runMessages.machineSettings.title,
   }
   const tabs: DockTab[] = RUN_DOCK_TABS.map((spec) => ({

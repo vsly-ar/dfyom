@@ -98,6 +98,7 @@ describe("Run's dock (DF228 RL1)", () => {
       ['spindle', false],
       ['quickCuts', false],
       ['gcode', true],
+      ['console', true],
       ['machineSettings', false],
     ])
     // RL8: the wide first pane and the extra-wide third, never their selection
@@ -106,7 +107,7 @@ describe("Run's dock (DF228 RL1)", () => {
     expect(panes('narrow')).toEqual([['machineSettings', 'probing']])
     expect(panes('wide')).toEqual([
       ['machineSettings', 'probing'],
-      ['gcode', 'spindle'],
+      ['console', 'spindle'],
     ])
     expect(panes('xwide')).toEqual([
       ['calibration', 'probing'],
@@ -136,7 +137,15 @@ describe("Run's dock (DF228 RL1)", () => {
       within(list)
         .getAllByRole('tab')
         .map((x) => x.textContent),
-    ).toEqual(['Probing', 'Calibration', 'Spindle', 'Quick cuts', 'gCode', 'Machine settings'])
+    ).toEqual([
+      'Probing',
+      'Calibration',
+      'Spindle',
+      'Quick cuts',
+      'gCode',
+      'Console',
+      'Machine settings',
+    ])
     expect(t.selected()).toHaveTextContent('Probing')
     const probing = screen.getByRole('tabpanel', { name: 'Probing' })
     expect(within(probing).getByText('Not connected')).toBeVisible()

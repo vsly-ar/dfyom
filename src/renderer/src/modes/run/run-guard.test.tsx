@@ -90,7 +90,7 @@ async function renderGuard(withItems = true) {
   push({ ...OPEN, homed: true, workZero: [...G54], envelope: structuredClone(envelope) as never })
   act(() => run().getState().setJogStep(10))
   const aligns = () => bridge.calls.filter((c) => c.name === 'run.align.goto').map((c) => c.args)
-  return { ...r, s, push, at, run, jogs, aligns, nav }
+  return { ...r, handle: bridge.handle, s, push, at, run, jogs, aligns, nav }
 }
 
 type T = Awaited<ReturnType<typeof renderGuard>>
@@ -495,6 +495,52 @@ describe('Go to and the dialogs’ moves through the workholding guard (DF133 RW
       to: [c.midX - 60 + G54[0], c.midY - 40 + G54[1], c.top + 20 + G54[2]],
       feed: expect.any(Number),
     })
+  })
+
+  it('DF1205: a Console move onto the clamp waits for Go anyway', async () => {
+    const t = await renderGuard()
+    const c = await clamp(t)
+    t.at([c.midX, c.midY, c.top + 20])
+    const from = t.run().getState().status.mpos
+    const move = {
+      kind: 'move',
+      code: 'G0',
+      from,
+      to: [from[0], from[1], from[2] - 40],
+      offset: G54,
+    }
+    const calls: unknown[] = []
+    t.handle('run.console.send', (a) => {
+      calls.push(a)
+      return {
+        ok: false,
+        error: {
+          code: 'run.state',
+          message: 'confirm',
+          issues: [{ path: ['effects'], rule: 'consoleConfirm', message: 'confirm' }],
+          frames: [{ where: 'test', data: { effects: [move] } }],
+        },
+        retryable: false,
+      } as unknown as CallReply
+    })
+    act(() => screen.getByRole('tab', { name: 'Console' }).focus())
+    await t.user.click(screen.getByRole('tab', { name: 'Console' }))
+    const panel = screen.getByRole('tabpanel', { name: 'Console' })
+    const box = within(panel).getByRole('textbox', { name: 'Line to send' })
+    // no layout in jsdom: a click would focus the resize handle
+    act(() => box.focus())
+    await t.user.keyboard('g0 z-20{Enter}')
+    const send = await within(panel).findByRole('button', { name: 'Send' })
+    await waitFor(() =>
+      expect(panel).toHaveTextContent(/Not moved: .* within the margin of Toe clamp 1/),
+    )
+    expect(send).toBeDisabled()
+    act(() => box.focus())
+    await t.user.keyboard('{Enter}')
+    expect(calls).toHaveLength(1)
+    await t.user.click(within(panel).getByRole('checkbox', { name: /Go anyway/ }))
+    await t.user.click(send)
+    expect(calls).toHaveLength(2)
   })
 
   it('DF140: the DRO’s →0 onto the clamp stops at the finding (nothing sent) until Go anyway', async () => {

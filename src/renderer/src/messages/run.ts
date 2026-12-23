@@ -59,6 +59,8 @@ export const RUN_ARTICLES = {
   xyZero: { article: 'set-xy-zero' },
   toolSetter: { article: 'tool-setter', anchor: 'in-run' },
   toolLength: { article: 'tool-length-offset' },
+  /** DF1205 */
+  console: { article: 'console' },
   spindle: { article: 'run-spindle' },
   spindleOff: { article: 'run-spindle', anchor: 'when-it-is-not-offered' },
   resume: { article: 'resume-from-line' },

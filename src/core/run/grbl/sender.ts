@@ -23,7 +23,7 @@ import {
   type HeadChangeAt,
 } from '../../post/grbl/head-change'
 import type { Clock, TimerHost } from '../clock'
-import { activeOffset, type WorkOffset } from '../work-offset'
+import { activeOffset, otherSystems, type WorkOffset, type WorkSystems } from '../work-offset'
 import type { ControllerTransport } from '../transport'
 import {
   alarmText,
@@ -642,6 +642,8 @@ export class GrblSender {
   private lastOffsets: string | undefined
   /** DF1205: the `G92` and tool length offset active at the last `$#`; undefined: none. */
   workOffset: WorkOffset | undefined
+  /** DF1205: G55–G59 that are not zero, from the same `$#`. */
+  workSystems: WorkSystems = {}
   private overrides: Overrides | undefined
   /** Reports so far that said `Ov` themselves. */
   private ovReports = 0
@@ -669,6 +671,10 @@ export class GrblSender {
   private checkingBanner = false
   private readonly bannerChecks: (() => void)[] = []
 
+  /** The last status report as the controller printed it. */
+  reportText = ''
+
+  private readonly commandListeners = new Set<(line: string, replies: readonly string[]) => void>()
   private readonly statusListeners = new Set<(s: SenderStatus) => void>()
   private readonly eventListeners = new Set<(e: SenderEvent) => void>()
 
@@ -759,6 +765,12 @@ export class GrblSender {
   onStatus(listener: (s: SenderStatus) => void): () => void {
     this.statusListeners.add(listener)
     return () => this.statusListeners.delete(listener)
+  }
+
+  /** DF1205: every command (not a program's lines) with its answer, once it is answered. */
+  onCommand(listener: (line: string, replies: readonly string[]) => void): () => void {
+    this.commandListeners.add(listener)
+    return () => this.commandListeners.delete(listener)
   }
 
   onEvent(listener: (e: SenderEvent) => void): () => void {
@@ -875,10 +887,12 @@ export class GrblSender {
     // WCO is G54 + G92 + TLO: take it from the next report with `WCO`, which GRBL sends after a change
     // DF1205: the same reply says what is added to G54; a controller without these lines has none
     const offset = activeOffset(params)
-    const all = JSON.stringify([g54, offset])
+    const systems = otherSystems(params)
+    const all = JSON.stringify([g54, offset, systems])
     if (this.lastOffsets !== all) this.wcoPending = true
     this.lastOffsets = all
     this.workOffset = offset
+    this.workSystems = systems
     return Ok(g54)
   }
 
@@ -1341,7 +1355,12 @@ export class GrblSender {
     for (const b of bytes) text += String.fromCharCode(b)
     const parts = text.split('\r\n')
     this.rxText = parts.pop() ?? ''
-    for (const raw of parts) if (raw !== '') this.onLine(parseLine(raw))
+    for (const raw of parts)
+      if (raw !== '') {
+        const l = parseLine(raw)
+        if (l.kind === 'status') this.reportText = raw
+        this.onLine(l)
+      }
   }
 
   private onLine(l: GrblLine): void {
@@ -1382,6 +1401,10 @@ export class GrblSender {
     this.idleWithLineSince = undefined
     if (sent.kind === 'command') {
       this.motionMark = this.pollsWritten
+      if (this.commandListeners.size > 0) {
+        const replies = [...sent.cmd.replies, l].map(lineText)
+        for (const f of [...this.commandListeners]) f(sent.cmd.line, replies)
+      }
       if (l.kind === 'ok') this.settle(sent.cmd, Ok(sent.cmd.replies))
       else
         this.settle(

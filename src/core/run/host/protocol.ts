@@ -20,10 +20,35 @@ import {
   SimulationSetupSchema,
   SimulationSummarySchema,
 } from '../sim/stock-simulation'
+import { ConsoleEffectsSchema } from '../console-effect'
+import { CONSOLE_TEXT_MAX } from '../console-line'
 import { SIM_PRESET_NAMES, SimTilesSchema } from '../sim/tiles'
 import type { SimPreset } from '../sim/column-map'
 
 export const PROTOCOL_VERSION = 1
+
+/** DF1205: what the Console shows of a line that went out (docs/modes/run-console.md#in-the-host). */
+export const ConsoleOutcomeSchema = z.object({
+  /** As sent: comments, spaces and line numbers out, upper case. */
+  line: z.string(),
+  /** The controller's lines, the last one `ok` or `error:n` (none after `!` and `~`). */
+  replies: z.array(z.string()),
+  error: z.object({ code: z.number().int(), text: z.string() }).exactOptional(),
+  /** Modes and coolant left on that DFYOM would not have set (`G91`, `M8`). */
+  left: z.array(z.string()).exactOptional(),
+})
+export type ConsoleOutcome = z.output<typeof ConsoleOutcomeSchema>
+
+/** DF1205: the speeds of a spindle that is turned on by gCode. */
+export const SpindleLimitsSchema = z.object({ min: z.number(), max: z.number() })
+export type SpindleLimits = z.output<typeof SpindleLimitsSchema>
+
+/** DF1205: a line the app sent by itself, for the Console's "Show all". */
+export const AppLineSchema = z.object({
+  line: z.string().max(200),
+  replies: z.array(z.string().max(500)).max(100),
+})
+export type AppLine = z.output<typeof AppLineSchema>
 
 const Id = z.string().min(1).max(200)
 const Num = z.number().refine(Number.isFinite, 'must be finite')
@@ -321,6 +346,17 @@ export const HostStatusSchema = z.object({
   workOffset: z
     .object({ g92: Vec3Schema.exactOptional(), toolLength: Vec3Schema.exactOptional() })
     .exactOptional(),
+  /**
+   * DF1205: a console line moves the machine or brings the spindle up; `jogCancel` is then its
+   * controlled stop (docs/modes/run-console.md#alarm-hold-door).
+   */
+  console: z.literal(true).exactOptional(),
+  /**
+   * DF1205: modes and coolant a console line left (`G91`, `G20`, `G55`, `M8`); absent: none. The
+   * modes go back before the app's next own move, zero or run
+   * (docs/modes/run-console.md#leftovers).
+   */
+  leftModes: z.array(z.string().max(10)).max(12).exactOptional(),
   /**
    * DF173 G6: the controller homes one axis at a time (`$HX`, `$HY`, `$HZ`; `[OPT:]` letter `H`,
    * docs/architecture/grbl.md#build-options-df174).
@@ -640,6 +676,18 @@ export const MachineActionSchema = z.discriminatedUnion('kind', [
   }),
   /** DF1205: `G92.1` and `G49`: when Idle, or at a tool-change wait. */
   z.object({ kind: z.literal('clearWorkOffset') }),
+  /**
+   * DF1205: one line of the Console, classified, checked and sent by the host
+   * (docs/modes/run-console.md#in-the-host). `effects`: what the operator confirmed; `by`: for the log.
+   */
+  z.object({
+    kind: z.literal('console'),
+    line: z.string().max(CONSOLE_TEXT_MAX),
+    effects: ConsoleEffectsSchema.exactOptional(),
+    /** Absent: the spindle is switched by hand, and `M3`/`M4` are refused. */
+    spindle: SpindleLimitsSchema.exactOptional(),
+    by: z.string().max(200).exactOptional(),
+  }),
   z.object({ kind: z.literal('reset') }),
   /**
    * DF129, Q173: the virtual machine's cable is pulled (virtual only): the connection is lost as a
@@ -1005,6 +1053,7 @@ export const HostMessage = z.discriminatedUnion('type', [
   z.object({ type: z.literal('jobEnd'), jobId: Id, result: ResultWireSchema }),
   /** Hardening DF227 SM4: the simulated stock's changed tiles (docs/modes/run-simulation.md#where-it-runs). */
   z.object({ type: z.literal('simTiles'), tiles: SimTilesSchema }),
+  z.object({ type: z.literal('line'), line: AppLineSchema }),
   z.object({
     type: z.literal('event'),
     kind: z.enum(EVENT_KINDS),

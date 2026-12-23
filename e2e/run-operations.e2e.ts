@@ -580,6 +580,7 @@ test('run: the tool panels are tabs of the dock; the jog pad never moves (DF228 
         'Machine settings',
         'Spindle',
         'gCode',
+        'Console',
       ])
       await isSelected('Spindle')
       await expect(selected).toHaveText('Probing')
@@ -609,6 +610,7 @@ test('run: the tool panels are tabs of the dock; the jog pad never moves (DF228 
         'Spindle',
         'Quick cuts',
         'gCode',
+        'Console',
         'Machine settings',
         'Probing',
       ]) {

@@ -5,6 +5,7 @@
  * Doc: docs/modes/run-machine.md#leftover-offsets-df1205
  */
 import { fail, Ok, type AppResult } from '../../shared/result'
+import type { WorkSystem } from './console-effect'
 import type { Vec3 } from './grbl/emulator/planner'
 
 /** The active ones (mm); a missing one is zero. */
@@ -32,6 +33,19 @@ export function activeOffset(params: ReadonlyMap<string, Vec3>): WorkOffset | un
     ...(g92 === undefined ? {} : { g92 }),
     ...(toolLength === undefined ? {} : { toolLength }),
   }
+}
+
+/** G55–G59 by name; the ones left out are zero. */
+export type WorkSystems = Partial<Record<Exclude<WorkSystem, 'G54'>, Vec3>>
+
+/** The work systems beside G54 of a `$#` reply that are not zero. */
+export function otherSystems(params: ReadonlyMap<string, Vec3>): WorkSystems {
+  const out: WorkSystems = {}
+  for (const g of ['G55', 'G56', 'G57', 'G58', 'G59'] as const) {
+    const v = params.get(g)
+    if (v?.some((x) => x !== 0) === true) out[g] = v
+  }
+  return out
 }
 
 /** The lines that clear `o`. */

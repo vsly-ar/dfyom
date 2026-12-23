@@ -44,6 +44,23 @@ import {
   writeSettings,
   type SettingChange,
 } from '../grbl/settings-write'
+import { consoleClasses } from '../console-line'
+import {
+  leftoverCoolant,
+  modesLine,
+  RUN_MODES,
+  type ConsoleMachine,
+  type ConsolePlan,
+} from '../console-plan'
+import {
+  consoleLine,
+  leftOf,
+  consoleRealTime,
+  consoleState,
+  isRealTime,
+  readConsoleLine,
+  type ConsolePort,
+} from './console'
 import { clearLines, noWorkOffset } from '../work-offset'
 import {
   limitBounds,
@@ -75,6 +92,7 @@ import {
   type JogDirection,
   type SwitchEnds,
 } from '../back-off'
+import { REPLY_MARGIN_MS, travelMs, type TravelMove } from '../travel-time'
 import {
   runWorkAreaSeek,
   seekErrorFlags,
@@ -101,6 +119,7 @@ import {
   laserStretches,
   TEST_FIRE,
   testFireLines,
+  testFireLimitMs,
   testFireSeconds,
   type LaserStretch,
 } from '../laser-stretch'
@@ -156,6 +175,7 @@ import {
   PROBE_DEFAULTS,
   PROTOCOL_VERSION,
   type ConnectedInfo,
+  type ConsoleOutcome,
   type HostMessage,
   type HostProgram,
   type LaserFire,
@@ -342,6 +362,15 @@ interface Connection {
   readonly unplug?: (() => void) | undefined
   /** DF134: a hook applied to the virtual machine's emulator at the current time; virtual only. */
   readonly controllerSide?: ((act: (e: GrblEmulator) => void) => void) | undefined
+  /**
+   * DF1205: a console line is out: nothing else may send until its answer (and its motion's end)
+   * is in (docs/modes/run-console.md#in-the-host).
+   */
+  console?: ConsoleRun | undefined
+  /** DF1205: the last `$G`; undefined: a read failed, so the next own move or zero reads it again. */
+  modes: readonly string[] | undefined
+  /** DF1205: the app's own machine actions under way (the console waits for none, it refuses). */
+  acting?: number
   /** gCode that restores the modal state a failed probe left (sent after `$X`/`$H`, M4). */
   restoreModes?: readonly string[] | undefined
   /**
@@ -411,8 +440,6 @@ const OVERRIDE_ROUNDS = 3
 
 /** Frame and Focus check (mm/min): slow enough to watch the pointer; GRBL caps it per axis. */
 const LASER_AIM_FEED = 1000
-/** A test fire's lines are answered within its 10 s and the way there. */
-const TEST_FIRE_TIMEOUT_MS = 20_000
 /** A reading counts as fired at when the last test fire was this near (mm). */
 const FIRED_HERE_MM = 0.05
 const LASER_SAFETY_REFUSAL =
@@ -460,6 +487,15 @@ const CALIBRATION_TIME_SCALE = 5
 /** DF234 LZ3: machine time the controller may take to stand still before a restore. */
 const HEAD_RESTORE_WAIT_MS = 5000
 
+/** DF1205: a console line under way. */
+interface ConsoleRun {
+  /** It moves the machine or brings the spindle up: Stop is then a controlled stop of it. */
+  motion?: 'jog' | 'feed'
+  /** Stopped, or the controller was reset: the line has ended early. */
+  ended?: boolean
+  stopping?: Promise<AppResult<unknown>>
+}
+
 /** DF771: the actions that move the machine with the modal spindle state as it is. */
 const MOVES: ReadonlySet<MachineAction['kind']> = new Set([
   'home',
@@ -481,6 +517,25 @@ const DURING_CALIBRATION: ReadonlySet<MachineAction['kind']> = new Set([
   'workArea',
   'floor',
   'simStock',
+  'simulateInput',
+  'simulateLostConnection',
+])
+
+/**
+ * DF1205: what passes while a console line is out: the ways to stop, hold and override, and what
+ * sends nothing to the controller. They do not count as an action the console must wait for.
+ */
+const BESIDE_CONSOLE: ReadonlySet<MachineAction['kind']> = new Set([
+  'reset',
+  'jogCancel',
+  'feedHold',
+  'cycleStart',
+  'override',
+  'overrideTo',
+  'workArea',
+  'floor',
+  'simStock',
+  'virtualStock',
   'simulateInput',
   'simulateLostConnection',
 ])
@@ -725,6 +780,8 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
       ...(conn.alarm === undefined ? {} : { alarm: conn.alarm }),
       ...(conn.positionUnverified === true ? { positionUnverified: true as const } : {}),
       ...(conn.sender.workOffset === undefined ? {} : { workOffset: conn.sender.workOffset }),
+      ...(conn.console?.motion === undefined ? {} : { console: true as const }),
+      ...(leftOf(conn.modes ?? []).length === 0 ? {} : { leftModes: leftOf(conn.modes ?? []) }),
       ...(conn.workZeroSet === true && !conn.homed ? { workZeroSet: true as const } : {}),
       ...(conn.singleAxis === true ? { singleAxisHoming: true as const } : {}),
       ...(conn.homedAxes === undefined || conn.homedAxes.length === 0
@@ -972,6 +1029,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
       homed,
       workZero: info.unwrap().workZero,
       zeroLevel: 0,
+      modes: info.unwrap().modes,
       envelope: envelopeOf(info.unwrap().settings, info.unwrap().build),
       settings: { ...info.unwrap().settings },
       ...(info.unwrap().build === undefined ? {} : { build: info.unwrap().build }),
@@ -1016,6 +1074,14 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
       } else status.soon()
     })
     sender.onEvent((e) => onSenderEvent(c, e))
+    // DF1205: the app's own lines, for the Console's "Show all" (the console's own are answered)
+    sender.onCommand((line, replies) => {
+      if (c.console === undefined)
+        post({
+          type: 'line',
+          line: { line, replies: replies.slice(0, 100).map((r) => r.slice(0, 500)) },
+        })
+    })
     log.info(
       {
         target: target.kind,
@@ -1081,6 +1147,50 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     return none.isErr() ? none : then()
   }
 
+  /** DF1205: `$G`; a failed read leaves the modes unknown. */
+  async function readModes(c: Connection): Promise<AppResult<readonly string[]>> {
+    const r = await c.sender.readModes()
+    c.modes = r.isOk() && r.unwrap().length > 0 ? r.unwrap() : undefined
+    if (r.isErr()) return Err(r.unwrapErr())
+    return c.modes === undefined
+      ? fail('machine.connection', 'the controller did not say its modes ($G)', {
+          where: 'machineHost.readModes',
+        })
+      : Ok(c.modes)
+  }
+
+  /** DF1205: modes a console line left, or not known. */
+  const modesLeft = (c: Connection): boolean =>
+    c.modes === undefined || modesLine(c.modes) !== undefined
+
+  /**
+   * DF1205: the program's modes back (never a motion), then read again. Only in Idle: elsewhere
+   * GRBL takes no such line, and what runs there states its own modes.
+   */
+  async function modesBack(c: Connection): Promise<AppResult<void>> {
+    const where = 'machineHost.modesBack'
+    if (!modesLeft(c) || machineState(c) !== 'Idle') return Ok(undefined)
+    if (c.modes === undefined) {
+      const read = await readModes(c)
+      if (read.isErr()) return Err(read.unwrapErr().withContext(where))
+    }
+    const line = modesLine(c.modes ?? [])
+    if (line === undefined) return Ok(undefined)
+    const r = await c.sender.command(line)
+    if (r.isErr()) return Err(r.unwrapErr().withContext(where, { line }))
+    const now = await readModes(c)
+    if (now.isErr()) return Err(now.unwrapErr().withContext(where))
+    if (modesLeft(c))
+      return fail('run.state', 'the controller kept modes DFYOM does not run in', {
+        where,
+        data: { state: machineState(c), modes: [...now.unwrap()] },
+        issues: [{ path: [], rule: 'modesKept', message: 'reset the controller' }],
+      })
+    log.info({ line }, 'modes put back')
+    // the position display was another work system's
+    return (await readWorkZero(c)).map(() => undefined)
+  }
+
   /** A probe: its own refusals first (a run, not Idle), then a leftover offset. */
   function probe(
     c: Connection,
@@ -1091,17 +1201,40 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     return withoutWorkOffset(c, 'machineHost.probe', then)
   }
 
+  /**
+   * A run that took the machine since `job` was looked at: its checks read the work zero once, so
+   * nothing may change it after that. Asked right before a line goes out, with no await between.
+   */
+  const runBegan = (c: Connection, job: Job | undefined): AppResult<never> | undefined =>
+    c.job === job
+      ? undefined
+      : fail('run.busy', 'a run has started meanwhile', { where: 'machineHost.machine' })
+
   /** DF1205: `G92.1` and `G49` for the active ones, then read back. */
   async function clearWorkOffset(c: Connection): Promise<AppResult<unknown>> {
     const where = 'machineHost.clearWorkOffset'
+    const job = c.job
     await c.sender.freshStatus()
     const state = machineState(c)
     if (state !== 'Idle') return stateError(`cannot clear an offset in state ${state}`, state)
+    // DF1205: Restore puts the modes back too; at a tool change they are the program's
+    if (c.job === undefined) {
+      const modes = await modesBack(c)
+      if (modes.isErr()) return Err(modes.unwrapErr().withContext(where))
+      if (leftoverCoolant(c.modes ?? []).length > 0) {
+        const off = await c.sender.command('M9')
+        if (off.isErr()) return Err(off.unwrapErr().withContext(where, { line: 'M9' }))
+        const now = await readModes(c)
+        if (now.isErr()) return Err(now.unwrapErr().withContext(where))
+      }
+    }
     const read = await readWorkZero(c)
     if (read.isErr()) return Err(read.unwrapErr().withContext(where))
     const active = c.sender.workOffset
     if (active === undefined) return Ok(undefined)
     for (const line of clearLines(active)) {
+      const began = runBegan(c, job)
+      if (began !== undefined) return began
       const r = await c.sender.command(line)
       if (r.isErr()) return Err(r.unwrapErr().withContext(where, { line }))
     }
@@ -1251,7 +1384,254 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
   const inCriticalAlarm = (c: Connection) =>
     c.alarm !== undefined && (c.alarm.code === 1 || c.alarm.code === 2) && c.alarm.reset !== true
 
+  /** One machine action; a console line and the app's own actions never run side by side (DF1205). */
   async function machine(action: MachineAction): Promise<AppResult<unknown>> {
+    const c = conn
+    if (c === undefined) return notConnected()
+    if (action.kind === 'console') return consoleAction(c, action)
+    if (BESIDE_CONSOLE.has(action.kind)) return machineAction(action)
+    // Spindle off is never held back: it stops the line, or keeps a waiting one from going out
+    if (c.console !== undefined && action.kind === 'spindle' && !action.on) {
+      c.moveStops = (c.moveStops ?? 0) + 1
+      const motion = c.console.motion
+      if (motion !== undefined) {
+        const stopped = await consoleStop(c)
+        if (motion === 'feed' || stopped.isErr()) return stopped.map(() => ({ spindle: 0 }))
+        // the jog cancel leaves the spindle on: M5 as after any jog, by the state read now
+        await c.sender.freshStatus()
+      }
+      return machineAction(action)
+    }
+    if (c.console !== undefined)
+      return fail('run.busy', 'the console is sending a line', {
+        where: 'machineHost.machine',
+        data: { action: action.kind },
+      })
+    c.acting = (c.acting ?? 0) + 1
+    try {
+      return await machineAction(action)
+    } finally {
+      c.acting--
+    }
+  }
+
+  /**
+   * DF1205: one console line (docs/modes/run-console.md#in-the-host). The connection is taken for
+   * it before anything is awaited, so no other action, run or second line comes in between.
+   */
+  async function consoleAction(
+    c: Connection,
+    action: Extract<MachineAction, { kind: 'console' }>,
+  ): Promise<AppResult<unknown>> {
+    const read = readConsoleLine(action.line)
+    if (read.isErr()) return read
+    const line = read.unwrap()
+    const state = machineState(c)
+    if (c.job !== undefined)
+      return consoleState('consoleRunning', 'not during a run or at a tool change', state)
+    const stops = c.moveStops
+    const run: ConsoleRun = {}
+    const port: ConsolePort = {
+      fresh: async () => {
+        const s = await c.sender.freshStatus()
+        status.now()
+        return s
+      },
+      report: () => c.sender.reportText,
+      critical: () => inCriticalAlarm(c),
+      stopped: () => conn !== c || c.moveStops !== stops,
+      state: () => machineState(c),
+      machine: () => consoleMachine(c),
+      settings: c.settings,
+      command: (l, timeoutMs) => c.sender.command(l, timeoutMs === undefined ? {} : { timeoutMs }),
+      spindle: action.spindle,
+      spindleOn: (on) =>
+        spindleOn(
+          c,
+          { kind: 'spindle', on: true, rpm: on.rpm, dwellSeconds: DEFAULT_SPIN_UP_SECONDS },
+          on.turn === 'cw' ? 'M3' : 'M4',
+        ),
+      travel: (plan, from) => consoleTravel(c, plan, from),
+      dark: () => laserDark(c),
+      begin: (kind) => {
+        run.motion = kind
+        c.jogEnd = undefined
+        c.jogQueue = undefined
+        status.now()
+      },
+      rest: (to) => consoleRest(c, run, to),
+      zeroSet: (z) => {
+        // the level belongs to the zero DFYOM set; the setter's reference follows the G54 Z itself
+        if (z) c.zeroLevel = 0
+        if (!c.homed) c.workZeroSet = true
+      },
+      home: (axis) => machineAction({ kind: 'home', ...(axis === undefined ? {} : { axis }) }),
+      unlock: () => machineAction({ kind: 'unlock' }),
+      hold: () => machineAction({ kind: 'feedHold' }),
+      resume: () => machineAction({ kind: 'cycleStart' }),
+    }
+    const logged = (r: AppResult<ConsoleOutcome>): AppResult<ConsoleOutcome> => {
+      const o = r.isOk() ? r.unwrap() : undefined
+      log.info(
+        {
+          line: line.line,
+          classes: consoleClasses(line),
+          ...(action.by === undefined ? {} : { by: action.by }),
+          ...(o === undefined
+            ? { refused: r.unwrapErr().issues[0]?.rule ?? r.unwrapErr().code }
+            : { answer: o.replies.at(-1) ?? '' }),
+        },
+        'console line',
+      )
+      return r
+    }
+    if (isRealTime(line)) return logged(await consoleRealTime(port, line))
+    if (
+      c.console !== undefined ||
+      (c.acting ?? 0) > 0 ||
+      c.calibrating !== undefined ||
+      c.backingOff === true ||
+      timers.now() < (c.jogBlockedUntil ?? 0)
+    )
+      return consoleState('consoleBusy', 'another machine command is under way', state)
+    c.console = run
+    try {
+      return logged(await consoleLine(port, line, action.effects))
+    } finally {
+      c.console = undefined
+      status.now()
+    }
+  }
+
+  /** DF173 G8: a move further into a pressed limit switch at a known end, refused. */
+  function intoSwitch(
+    c: Connection,
+    dir: JogDirection,
+    state: string,
+  ): AppResult<never> | undefined {
+    const into = jogIntoSwitch(dir, c.sender.status?.pins, c.switchEnds)
+    if (into === undefined) return undefined
+    return fail(
+      'run.state',
+      `the ${into.axis} limit switch is pressed at ${into.axis}${into.end > 0 ? '+' : '−'}: jog ${into.axis}${into.end > 0 ? '−' : '+'} to move off it`,
+      {
+        where: 'machineHost.jog',
+        data: { state, axis: into.axis.toLowerCase(), end: into.end },
+        issues: [{ path: ['by'], rule: 'limitPressedJog', message: 'jog the other way' }],
+      },
+    )
+  }
+
+  /**
+   * DF1205: every point of a console move (an arc's chords too) against the travel and the work area
+   * and against a pressed limit switch, as a jog. Homed, the travel counts with soft limits off too:
+   * no key is held that would stop it.
+   */
+  function consoleTravel(c: Connection, plan: ConsolePlan, from: Vec3): AppResult<void> {
+    const env = c.homed && c.envelope !== undefined ? c.envelope : undefined
+    const kind = plan.effects.some((e) => e.kind === 'move' && e.code === 'jog')
+    let at = from
+    for (const { target } of plan.moves) {
+      const outside =
+        env === undefined
+          ? jogViolation(c, target, at)
+          : limitViolation({ ...env, workArea: areaOf(c) }, target, at)
+      if (outside !== undefined) return travelError(outside, kind ? 'jog' : 'move')
+      const into = intoSwitch(c, jogDirection(target, at), machineState(c))
+      if (into !== undefined) return into
+      at = target
+    }
+    return Ok(undefined)
+  }
+
+  /**
+   * DF1205: the end of a console move: Idle at its target, or Idle for a while (a report right
+   * after the line's `ok` may still say Idle before the motion begins). Hold and an open door keep
+   * waiting: `~` goes on.
+   */
+  async function consoleRest(c: Connection, run: ConsoleRun, to: Vec3): Promise<AppResult<void>> {
+    const where = 'machineHost.console'
+    let idle = 0
+    while (conn === c) {
+      // after ALARM:1/2 GRBL answers no `?`: the last report still says Run
+      const s = inCriticalAlarm(c) ? c.sender.status : await c.sender.freshStatus()
+      status.now()
+      if (conn !== c) break
+      // a cancel that came before the jog began was ignored by GRBL: once more
+      if (run.ended === true && run.motion === 'jog' && s?.state.startsWith('Jog') === true)
+        c.sender.realtime(REALTIME.jogCancel)
+      if (s?.state === 'Alarm' || inCriticalAlarm(c)) {
+        const { code, text } = c.alarm ?? { code: 0, text: 'alarm' }
+        return fail('machine.alarm', `ALARM:${code} ${text}`, { where, data: { code, text } })
+      }
+      if (s?.state === 'Idle') {
+        idle++
+        const there = s.mpos.every((v, i) => Math.abs(v - to[i]!) <= 0.05)
+        if (idle >= 5 || (there && run.ended !== true))
+          return run.ended === true
+            ? fail('op.aborted', 'stopped', { where, data: { mpos: [...s.mpos] } })
+            : Ok(undefined)
+      } else idle = 0
+      await new Promise<void>((resolve) => c.clock.schedule(c.clock.now() + 50, resolve))
+    }
+    return notConnected()
+  }
+
+  /**
+   * DF1205: Stop of a console line, controlled as a run's: feed hold, `Hold:0`, then the reset, so
+   * the position survives (a plain reset would end the move in `ALARM:3`). The reset also ends a
+   * spin-up and stops the spindle. A `$J=` ends by a jog cancel, as a jog.
+   */
+  function consoleStop(c: Connection): Promise<AppResult<unknown>> {
+    const run = c.console!
+    run.ended = true
+    if (run.motion === 'jog') return Promise.resolve(c.sender.realtime(REALTIME.jogCancel))
+    run.stopping ??= (async (): Promise<AppResult<unknown>> => {
+      const held = await feedHold(c)
+      if (conn !== c) return notConnected()
+      // an alarm has stopped it already, and must stay to be seen
+      if (machineState(c) === 'Alarm') return Ok(undefined)
+      log.info({ held: held.isOk(), state: machineState(c) }, 'console line stopped')
+      return c.sender.realtime(REALTIME.reset)
+    })()
+    return run.stopping
+  }
+
+  /** DF1205: `$G`, `$#` and a report, read now; what the app shows follows them. */
+  async function consoleMachine(c: Connection): Promise<AppResult<ConsoleMachine>> {
+    const where = 'machineHost.console'
+    const modes = await readModes(c)
+    if (modes.isErr()) return Err(modes.unwrapErr().withContext(where))
+    const wz = await readWorkZero(c)
+    if (wz.isErr()) {
+      // half a picture is none: the next own action reads again
+      c.modes = undefined
+      return Err(wz.unwrapErr().withContext(where))
+    }
+    const s = c.sender.status
+    if (s === undefined)
+      return fail('machine.connection', 'the controller sent no status report', { where })
+    const words = modes.unwrap()
+    const on = !c.laserMode && words.some((w) => w === 'M3' || w === 'M4')
+    const rpm = Number(words.find((w) => w.startsWith('S'))?.slice(1) ?? 0)
+    c.manualSpindle = on && rpm > 0 ? { rpm } : undefined
+    status.now()
+    return Ok({
+      modes: words,
+      mpos: s.mpos,
+      workZero: wz.unwrap(),
+      workSystems: c.sender.workSystems,
+      ...(c.sender.workOffset === undefined ? {} : { workOffset: c.sender.workOffset }),
+      homed: c.homed,
+      laserMode: c.laserMode,
+      inches: c.inches,
+      ...(c.settings['12'] === undefined ? {} : { arcTolerance: c.settings['12'] }),
+    })
+  }
+
+  async function machineAction(
+    action: Exclude<MachineAction, { kind: 'console' }>,
+  ): Promise<AppResult<unknown>> {
     const c = conn
     if (c === undefined) return notConnected()
     let state = machineState(c)
@@ -1273,10 +1653,14 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     // could fire the laser: the output is confirmed off before anything moves
     if (action.kind === 'jogCancel' || action.kind === 'reset' || action.kind === 'feedHold')
       c.moveStops = (c.moveStops ?? 0) + 1
-    if (c.laserMode && !jobBusy && MOVES.has(action.kind)) {
+    // DF1205: and a console line's modes go back first
+    const back = c.job === undefined && modesLeft(c)
+    if ((c.laserMode || back) && !jobBusy && MOVES.has(action.kind)) {
       const stops = c.moveStops
       const dark = await laserDark(c)
       if (dark.isErr()) return Err(dark.unwrapErr().withContext('machineHost.machine'))
+      const modes = back ? await modesBack(c) : Ok(undefined)
+      if (modes.isErr()) return Err(modes.unwrapErr().withContext('machineHost.machine'))
       if (conn !== c) return notConnected()
       // released or stopped meanwhile: the cancel had nothing to cancel yet
       if (c.moveStops !== stops)
@@ -1385,17 +1769,8 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
         {
           // DF173 G8: never further into a pressed limit switch at a known end: after `$X` GRBL
           // raises nothing while the motor pushes into the stop
-          const into = jogIntoSwitch(dir, c.sender.status?.pins, c.switchEnds)
-          if (into !== undefined)
-            return fail(
-              'run.state',
-              `the ${into.axis} limit switch is pressed at ${into.axis}${into.end > 0 ? '+' : '−'}: jog ${into.axis}${into.end > 0 ? '−' : '+'} to move off it`,
-              {
-                where: 'machineHost.jog',
-                data: { state, axis: into.axis.toLowerCase(), end: into.end },
-                issues: [{ path: ['by'], rule: 'limitPressedJog', message: 'jog the other way' }],
-              },
-            )
+          const into = intoSwitch(c, dir, state)
+          if (into !== undefined) return into
         }
         c.lastJog = { dir, at: timers.now() }
         if (action.continuous === true) return jogToEdge(c, action.by ?? [0, 0, 0], action.feed)
@@ -1411,7 +1786,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
         if (outside !== undefined) return travelError(outside)
         // DF214: queued after the jogs still running (a fresh queue when none is)
         const queued = c.jogEnd === undefined ? [] : (c.jogQueue ?? [])
-        const r = await c.sender.command(line)
+        const r = await c.sender.command(line, { timeoutMs: jogLimit(queued) })
         if (r.isErr()) {
           const e = r.unwrapErr()
           // GRBL's own check (error:15) when the estimate lagged: the same refusal in words
@@ -1425,7 +1800,17 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
         }
         c.jogEnd = end
         c.jogQueue =
-          base === undefined || end === undefined ? [] : [...queued, { from: base, to: end, dir }]
+          base === undefined || end === undefined
+            ? []
+            : [
+                ...queued,
+                {
+                  from: base,
+                  to: end,
+                  dir,
+                  ms: travelTime(c, { from: base, to: end, feed: action.feed, noOverride: true }),
+                },
+              ]
         return Ok(undefined)
       }
       case 'workArea':
@@ -1457,13 +1842,19 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
         return writeSettingsAction(c, action.changes)
       case 'jogCancel':
         c.jogEnd = undefined
+        if (c.console?.motion !== undefined) return consoleStop(c)
         return c.sender.realtime(REALTIME.jogCancel)
       case 'setWorkZero': {
         if (jobBusy) return stateError(`cannot set the work zero in state ${state}`, state)
+        const job = c.job
         // DF424: on a report taken now; the last one may predate a jog just accepted (stale Idle)
         await c.sender.freshStatus()
         const now = machineState(c)
         if (now !== 'Idle') return stateError(`cannot set the work zero in state ${now}`, now)
+        if (c.job === undefined) {
+          const modes = await modesBack(c)
+          if (modes.isErr()) return Err(modes.unwrapErr().withContext('machineHost.setWorkZero'))
+        }
         const refused = await withoutWorkOffset(c, 'machineHost.setWorkZero', () =>
           Promise.resolve(Ok(undefined)),
         )
@@ -1472,6 +1863,8 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
           const v = action.values?.[AXES.indexOf(a)] ?? 0
           return `${a.toUpperCase()}${fmt(v)}`
         })
+        const began = runBegan(c, job)
+        if (began !== undefined) return began
         const set = await c.sender.command(`G21 G10 L20 P1 ${words.join(' ')}`)
         if (set.isErr()) return Err(set.unwrapErr())
         if (action.axes.includes('z')) c.zeroLevel = c.job?.level ?? 0
@@ -1731,6 +2124,17 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     return Ok(undefined)
   }
 
+  /** DF1220: a move's time at the controller's own rates and the overrides it has now (ms). */
+  const travelTime = (c: Connection, move: TravelMove): number =>
+    travelMs(move, c.settings, c.sender.status?.overrides)
+
+  /**
+   * DF1220: a jog is acknowledged once planned; with the planner full it waits for the oldest one
+   * to end, so its limit counts the longest one queued.
+   */
+  const jogLimit = (queued: readonly QueuedJog[]): number =>
+    Math.max(0, ...queued.map((q) => q.ms)) + REPLY_MARGIN_MS
+
   /** RV3: the connection as the probe-cycle runner's port (docs/modes/run-probing.md). */
   function probePort(c: Connection): ProbePort {
     return {
@@ -1739,6 +2143,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
         return s === undefined ? stateError('no status report yet', machineState(c)) : Ok(s)
       },
       command: (line, opts) => c.sender.command(line, opts),
+      travelMs: (move) => travelTime(c, move),
       onAlarm: (listener) =>
         c.sender.onEvent((e) => {
           if (e.kind === 'alarm') listener(e.code)
@@ -2241,8 +2646,8 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
             for (const p of pressed) e.setLimitPin(p.toLowerCase() as 'x' | 'y' | 'z', false)
           })
         }
-        const length = Math.hypot(v[0], v[1], v[2])
-        const deadline = c.clock.now() + (length / a.feed) * 60_000 * 2 + 5000
+        const jogMs = travelTime(c, { from: [0, 0, 0], to: v, feed: a.feed, noOverride: true })
+        const deadline = c.clock.now() + jogMs * 2 + 5000
         let again = false
         for (;;) {
           if (conn !== c) return notConnected()
@@ -2615,7 +3020,11 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
    * the spindle override back to 100 %, `M3 S<rpm>` and from off the spin-up dwell; in a jog with
    * the spindle on from Run a speed change through the spindle override; refused otherwise.
    */
-  async function spindleOn(c: Connection, a: SpindleAction): Promise<AppResult<unknown>> {
+  async function spindleOn(
+    c: Connection,
+    a: SpindleAction,
+    word: 'M3' | 'M4' = 'M3',
+  ): Promise<AppResult<unknown>> {
     const state = machineState(c)
     const rpm = a.rpm
     if (rpm === undefined)
@@ -2671,7 +3080,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     }
     const dwell = wasOn ? 0 : (a.dwellSeconds ?? 0)
     log.info({ rpm, dwell }, 'spindle on')
-    const on = await c.sender.command(`M3 S${fmt(rpm)}`)
+    const on = await c.sender.command(`${word} S${fmt(rpm)}`)
     if (on.isErr()) return Err(on.unwrapErr().withContext('machineHost.spindle'))
     c.manualSpindle = { rpm }
     if (dwell > 0) {
@@ -3024,8 +3433,10 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
           },
         },
       )
+    const queued = c.jogEnd === undefined ? [] : (c.jogQueue ?? [])
     const r = await c.sender.command(
       `$J=G21 G53 G90 ${axis.toUpperCase()}${fmt(edge)} F${fmt(feed)}`,
+      { timeoutMs: jogLimit(queued) },
     )
     if (r.isErr()) {
       const e = r.unwrapErr()
@@ -3034,7 +3445,6 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
       return Err(e)
     }
     const at = (k: number) => (k === i ? edge : (base?.[k] ?? 0))
-    const queued = c.jogEnd === undefined ? [] : (c.jogQueue ?? [])
     c.jogEnd = base === undefined ? undefined : [at(0), at(1), at(2)]
     // DF214: the hold's segment, after the jogs still queued
     const dir: JogDirection = [0, 0, 0].map((_, k) => (k === i ? (by[i]! > 0 ? 1 : -1) : 0)) as [
@@ -3045,7 +3455,15 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     c.jogQueue =
       base === undefined || c.jogEnd === undefined
         ? []
-        : [...queued, { from: base, to: c.jogEnd, dir }]
+        : [
+            ...queued,
+            {
+              from: base,
+              to: c.jogEnd,
+              dir,
+              ms: travelTime(c, { from: base, to: c.jogEnd, feed, noOverride: true }),
+            },
+          ]
     return Ok(undefined)
   }
 
@@ -3109,16 +3527,19 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
   }
 
   /** `run.travel`: a jog outside `[−travel, 0]` or the work area, in words (docs/modes/run.md DF33). */
-  function travelError(v: LimitViolation | undefined): AppResult<never> {
+  function travelError(
+    v: LimitViolation | undefined,
+    what: 'jog' | 'move' = 'jog',
+  ): AppResult<never> {
     const where = 'machineHost.jog'
     if (v === undefined)
       return fail('run.travel', 'the jog would leave the machine travel (GRBL error 15)', { where })
     const A = v.axis.toUpperCase()
     const limit = v.target > v.max ? `max ${fmt(v.max)} mm` : `min ${fmt(v.min)} mm`
-    const what = v.workArea === true ? 'work area' : 'travel'
+    const bounds = v.workArea === true ? 'work area' : 'travel'
     return fail(
       'run.travel',
-      `${A} would leave the ${what}: ${limit}, the jog would end at ${fmt(v.target)} mm`,
+      `${A} would leave the ${bounds}: ${limit}, the ${what} would end at ${fmt(v.target)} mm`,
       {
         where,
         data: {
@@ -3152,6 +3573,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     if (c.job !== undefined) return fail('run.busy', `job ${c.job.jobId} is running`, { where })
     if (c.calibrating !== undefined)
       return fail('run.busy', 'the work area calibration is running', { where })
+    if (c.console !== undefined) return fail('run.busy', 'the console is sending a line', { where })
     const pf = preflight(program.lines, where)
     if (pf.isErr()) return pf
     const heads = headStart(c, program.lines, laser, laserSafety)
@@ -3227,6 +3649,9 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
           issues: [{ path: [], rule: 'positionUnverified', message: 'home the machine first' }],
         }),
       )
+    // DF1205: before the zero is read: a program starts from its own modes
+    const modes = await modesBack(c)
+    if (modes.isErr()) return refuse(Err(modes.unwrapErr().withContext(where)))
     const wz = await readWorkZero(c)
     if (wz.isErr()) return refuse(Err(wz.unwrapErr()))
     // DF1205: the program knows G54 only: G92 or a tool length would shift the whole cut
@@ -3691,8 +4116,10 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     if (c.sender.phase !== 'headChange')
       return fail('op.aborted', 'stopped', { where: 'machineHost.testFire' })
     c.sender.feeding(true)
+    // DF1220: the strokes run at the feed override, and `M5` is answered after the last of them
+    const timeoutMs = testFireLimitMs(stretch.first!.feed, c.sender.status?.overrides?.feed)
     const answers = await Promise.all(
-      testFireLines(stretch).map((l) => c.sender.command(l, { timeoutMs: TEST_FIRE_TIMEOUT_MS })),
+      testFireLines(stretch).map((l) => c.sender.command(l, { timeoutMs })),
     )
     const failed = answers.find((r) => r.isErr())
     const off = failed === undefined ? await confirmOff(c.sender) : failed.map(() => undefined)
@@ -4047,8 +4474,10 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
       case 'reset':
         c.jogEnd = undefined
         c.laserDark = undefined
-        // a reset stops the spindle
+        // a reset stops the spindle, and GRBL starts again with its own modes
         c.manualSpindle = undefined
+        c.modes = RUN_MODES
+        if (c.console !== undefined) c.console.ended = true
         // DF134: a reset ends a critical alarm (GRBL then waits locked for `$H` or `$X`); the
         // alarm stays shown until one of them, with the reset noted
         if (c.alarm !== undefined && c.alarm.reset !== true) c.alarm = { ...c.alarm, reset: true }

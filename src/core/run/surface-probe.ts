@@ -17,6 +17,7 @@ import {
   type ProbeFloor,
   type ProbePort,
 } from './probe-cycle'
+import { QueuedTravel } from './travel-time'
 
 /** Map probing defaults (docs/modes/run-surface.md#probing-a-map), mm and mm/min. */
 export const SURFACE_DEFAULTS = {
@@ -157,10 +158,16 @@ export async function probeSurfacePoint(
   const from = s0.mpos
   const top = spec.travel === undefined ? 0 : spec.travel.max[2]
   const travelZ = Math.min(top, spec.travelZ)
+  // DF1220: what is planned and may still run when the next line is sent
+  const travel = new QueuedTravel((m) => port.travelMs(m), from)
+  const still = () => send('G4 P0', travel.awaited())
   // 1. up along Z: the path the last retract travelled (or straight up from the start)
   if (from[2] < travelZ - 1e-4) {
-    const r = await send(`G21 G53 G0 Z${fmt(travelZ)}`)
+    const r = await send(`G21 G53 G0 Z${fmt(travelZ)}`, travel.planned([from[0], from[1], travelZ]))
     if (r.isErr()) return Err(r.unwrapErr())
+    // the runner below starts only from standstill, also when there is no move across
+    const up = await still()
+    if (up.isErr()) return Err(up.unwrapErr())
   }
   const z = Math.max(from[2], travelZ)
   // RV11: the move across stays 1 mm above the bed (refused before it is sent)
@@ -173,13 +180,18 @@ export async function probeSurfacePoint(
     const wy = spec.at[1] - (s0.mpos[1] - s0.wpos[1])
     const r = await send(
       `G21 G90 G38.3 X${fmt(wx)} Y${fmt(wy)} F${fmt(spec.moveFeed)}`,
-      (xy / spec.moveFeed) * 60_000 + 10_000,
+      travel.awaited({ to: [spec.at[0], spec.at[1], z], feed: spec.moveFeed }),
     )
     if (r.isErr()) return Err(r.unwrapErr())
     const prb = probeResult(r.unwrap())
     if (prb?.ok === true) {
-      const back = await send(`G21 G53 G0 X${fmt(from[0])} Y${fmt(from[1])}`)
+      const back = await send(
+        `G21 G53 G0 X${fmt(from[0])} Y${fmt(from[1])}`,
+        travel.planned([from[0], from[1], z]),
+      )
       if (back.isErr()) return Err(back.unwrapErr())
+      const there = await still()
+      if (there.isErr()) return Err(there.unwrapErr())
       const message = `The probe touched something on the way to the point at X ${fmt(prb.pos[0])} Y ${fmt(prb.pos[1])} (machine): it went back. Check for clamps and chips, raise the clearance, then retry.`
       return fail('run.state', message, {
         where,

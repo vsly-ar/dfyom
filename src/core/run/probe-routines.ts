@@ -21,6 +21,7 @@ import {
   type ProbeFloor,
   type ProbePort,
 } from './probe-cycle'
+import { QueuedTravel } from './travel-time'
 
 export { PROBE_KINDS, type ProbeKind } from '../library/machine.dto'
 
@@ -254,6 +255,8 @@ export async function runProbeRoutine(
   // the routine's own moves change the modal state: read it to put it back at the end
   let restore: string[] | undefined
 
+  /** DF1220: what is planned and may still run when the next line is sent. */
+  const travel = new QueuedTravel((m) => port.travelMs(m), start)
   const send = async (line: string, timeoutMs?: number) => {
     if (cancelled()) return fail('op.aborted', 'the probe routine was cancelled', { where })
     return port.command(line, timeoutMs === undefined ? {} : { timeoutMs })
@@ -264,7 +267,10 @@ export async function runProbeRoutine(
   }
   /** A rapid back along a path the probe travelled (machine coordinates). */
   const rapid = async (to: Vec3): Promise<AppResult<void>> => {
-    const r2 = await send(`G21 G53 G0 X${fmt(to[0])} Y${fmt(to[1])} Z${fmt(to[2])}`)
+    const r2 = await send(
+      `G21 G53 G0 X${fmt(to[0])} Y${fmt(to[1])} Z${fmt(to[2])}`,
+      travel.planned(to),
+    )
     return r2.isErr() ? Err(r2.unwrapErr()) : Ok(undefined)
   }
   /** The retrace after a failure: each point, in order (the path back), then the modal state. */
@@ -276,11 +282,11 @@ export async function runProbeRoutine(
     return finish()
   }
   const finish = async (): Promise<AppResult<void>> => {
-    for (const line of [...(restore ?? []), 'G4 P0']) {
+    for (const line of restore ?? []) {
       const f = await send(line)
       if (f.isErr()) return Err(f.unwrapErr())
     }
-    return Ok(undefined)
+    return (await send('G4 P0', travel.awaited())).map(() => undefined)
   }
   /**
    * A positioning move into untravelled space: `G38.3` (no alarm on a miss); a contact stops it,
@@ -302,16 +308,16 @@ export async function runProbeRoutine(
       if (b.isErr()) return b
       return floorRefused(low, where)
     }
-    const length = Math.hypot(to[0] - from[0], to[1] - from[1], to[2] - from[2])
     const m = await send(
       `G21 G90 G38.3 ${words.join(' ')} F${fmt(spec.moveFeed)}`,
-      (length / spec.moveFeed) * 60_000 + 10_000,
+      travel.awaited({ to, feed: spec.moveFeed }),
     )
     if (m.isErr()) return Err(m.unwrapErr())
     const prb = probeResult(m.unwrap())
     if (prb?.ok === true) {
       const k = spec.inches === true ? 25.4 : 1
       const at: Vec3 = [prb.pos[0] * k, prb.pos[1] * k, prb.pos[2] * k]
+      travel.at = at
       const b = await back([from, ...path])
       if (b.isErr()) return b
       return refused(
@@ -342,6 +348,9 @@ export async function runProbeRoutine(
       ...(spec.inches === undefined ? {} : { inches: spec.inches }),
       ...(spec.cancelled === undefined ? {} : { cancelled: spec.cancelled }),
     })
+    // the runner ends standing: back at its start after a miss, else `retract` from the contact
+    const ended = await here()
+    if (ended.isOk()) travel.at = ended.unwrap()
     if (c.isErr()) {
       const e = c.unwrapErr()
       // a recovered miss leaves the tool where the probe began: go home along the path

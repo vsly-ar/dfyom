@@ -96,7 +96,15 @@ describe('Run mode', () => {
       within(list)
         .getAllByRole('tab')
         .map((x) => x.textContent),
-    ).toEqual(['Probing', 'Calibration', 'Spindle', 'Quick cuts', 'gCode', 'Machine settings'])
+    ).toEqual([
+      'Probing',
+      'Calibration',
+      'Spindle',
+      'Quick cuts',
+      'gCode',
+      'Console',
+      'Machine settings',
+    ])
     // Probing: everything probing; the spindle hidden
     const probing = dock.getByRole('tabpanel', { name: 'Probing' })
     expect(within(probing).getByRole('button', { name: 'Set X/Y zero…' })).toBeInTheDocument()

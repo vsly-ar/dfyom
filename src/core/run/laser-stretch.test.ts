@@ -2,7 +2,13 @@
 // write. Doc: docs/modes/run-laser.md#laser-steps
 import { describe, expect, it } from 'vitest'
 import { expectOk } from '../../shared/testing/result'
-import { focusedLines, focusRange, laserStretches, testFireLines } from './laser-stretch'
+import {
+  focusedLines,
+  focusRange,
+  laserStretches,
+  testFireLimitMs,
+  testFireLines,
+} from './laser-stretch'
 
 const PROGRAM = [
   'G90 G94 G17 G21',
@@ -171,6 +177,13 @@ describe('focusedLines', () => {
 })
 
 describe('testFireLines', () => {
+  it('DF1220: the reply limit covers the strokes at the feed override', () => {
+    // 4 mm at 30 mm/min: 8 s, at 10 % 80 s (one fixed limit of 20 s closed the connection)
+    expect(testFireLimitMs(30)).toBe(18_000)
+    expect(testFireLimitMs(30, 10)).toBe(90_000)
+    expect(testFireLimitMs(30, 200)).toBe(18_000)
+  })
+
   it('burns only its two strokes, ends off and gives the modes back', () => {
     const lines = testFireLines(stretch(PROGRAM))
     expect(lines).toEqual([

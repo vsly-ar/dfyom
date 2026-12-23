@@ -181,13 +181,13 @@ There are no automatic new panes: a pane appears only by the user's action or th
 
 UI state in the app settings (never in the project), per mode and window size class: `dockLayouts['run.narrow' | 'run.wide' | 'run.xwide']` = `{ state, height, panes: [{ tabs, selected, fraction }] }`. The size classes follow the window width, not the dock width, so dragging a side panel folds panes but never swaps layouts:
 
-| Class  | Window width                                          | Default arrangement                                                                                                                          |
-| ------ | ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| narrow | < 1280 px (the inspector is an overlay, `WIDE_QUERY`) | One pane: Probing, Calibration, Spindle, Quick cuts, gCode, Machine settings; Probing selected                                               |
-| wide   | 1280–1679 px                                          | Two panes ([OQ2](#questions-for-the-user)): [Probing, Calibration, Quick cuts, Machine settings] · [Spindle, gCode] with Spindle selected    |
-| xwide  | ≥ 1680 px                                             | Three panes: [Probing, Calibration] · [Spindle] · [Quick cuts, gCode, Machine settings (RL8)], with Probing, Spindle and Quick cuts selected |
+| Class  | Window width                                          | Default arrangement                                                                                                                                   |
+| ------ | ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| narrow | < 1280 px (the inspector is an overlay, `WIDE_QUERY`) | One pane: Probing, Calibration, Spindle, Quick cuts, gCode, [Console](run-console.md) (DF1205), Machine settings; Probing selected                    |
+| wide   | 1280–1679 px                                          | Two panes ([OQ2](#questions-for-the-user)): [Probing, Calibration, Quick cuts, Machine settings] · [Spindle, gCode, Console] with Spindle selected    |
+| xwide  | ≥ 1680 px                                             | Three panes: [Probing, Calibration] · [Spindle] · [Quick cuts, gCode, Console, Machine settings (RL8)], with Probing, Spindle and Quick cuts selected |
 
-gCode is never the selected tab of a default pane. A layout that no longer names every tab (a tab added later) gets the missing tabs at their registry place in the pane their default names for the class, the last pane when it has fewer (RL8; RL2 added them to the first pane). Reading a layout that does not parse resets that class to its default (pre-alpha, no migration).
+gCode and Console are never the selected tab of a default pane. A layout that no longer names every tab (a tab added later) gets the missing tabs at their registry place in the pane their default names for the class, the last pane when it has fewer (RL8; RL2 added them to the first pane). Reading a layout that does not parse resets that class to its default (pre-alpha, no migration).
 
 The DF215 key `run.tools` is dropped; its remembered tab seeds the first pane's selection once. A layout stored before RL6 (one pane, without `arranged: true`) gets its class default arrangement once, keeping its state, height and selected tab; every layout written since carries `arranged: true`, so a user's own single pane is kept.
 

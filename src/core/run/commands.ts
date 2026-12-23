@@ -82,6 +82,8 @@ import { overrideCap, overrideLimits } from './override'
 import { closedStatus, RunStatusSchema, type MachineService, type RunStatus } from './service'
 import { cornerZero, stockCorner, type StockCorner } from './stock-corner'
 import { placeFromZero } from './place-from-zero'
+import { consoleSend, runConsoleCheck } from './console-commands'
+import { spindleRange } from './spindle-range'
 import { runAlignGoto, runAlignTick } from './align-commands'
 import { DEFAULT_BAUD, SerialPortInfoSchema } from './serial'
 import { spindleModeChanges } from './laser-switch'
@@ -104,7 +106,6 @@ import {
 import type { MachineValuesDTO } from '../library/machine.dto'
 import { DEFAULT_SPIN_UP_SECONDS } from '../post/grbl/post'
 import { Quantity } from '../quantity/quantity'
-import type { QuantityDTO } from '../quantity/quantity.dto'
 
 /** Least margin between the clearance plane and the top of the machine travel in `prepare` (mm). */
 export const PREPARE_TOP_MARGIN = STOCK_TOP_MARGIN
@@ -796,7 +797,7 @@ export const runWorkOffsetClear = defineCommand({
   kind: 'effect',
   name: 'run.workOffset.clear',
   summary:
-    'Clear a leftover G92 or tool length offset (G92.1, G49); when Idle or at a tool change.',
+    'Clear a leftover G92, tool length offset or modes (G91, G55); when Idle or at a tool change.',
   title: () => 'Clear offset',
   machine: true,
   args: Empty,
@@ -1993,19 +1994,15 @@ export const runMachineSpindle = defineCommand({
         data: { state: service.status().state },
         issues: [{ path: ['on'], rule, message }],
       })
-    if (values?.spindle.control !== 'gcode')
+    const range = values && spindleRange(values)
+    if (range === undefined)
       return refused(
         'the spindle speed is set by hand: switch the router on and off at the router',
         'manualSpindle',
       )
     if (service.status().laserMode === true)
       return refused('the controller is in laser mode ($32=1): no spindle control', 'laserMode')
-    const speed = (dto: unknown) => {
-      const q = dto === undefined ? undefined : Quantity.fromDTO(dto as QuantityDTO)
-      return q !== undefined && q.isOk() ? q.unwrap().canonical : undefined
-    }
-    const min = speed(values.spindle.minSpeed) ?? 0
-    const max = speed(values.spindle.maxSpeed) ?? Number.POSITIVE_INFINITY
+    const { min, max } = range
     const rpm = args.rpm ?? 0
     if (rpm < min - 1e-9 || rpm > max + 1e-9) {
       const message = `between ${min} and ${max} rpm`
@@ -2162,6 +2159,11 @@ export const runOverrideSet = defineCommand({
   },
 })
 
+/** DF1205 (docs/modes/run-console.md#data-and-commands). */
+export const runConsoleSend = consoleSend((args, ctx) =>
+  runSettingsWrite.run(undefined as never, args, ctx),
+)
+
 export const RUN_COMMANDS: readonly AnyCommand[] = [
   runConnectionOpen,
   runConnectionClose,
@@ -2174,6 +2176,7 @@ export const RUN_COMMANDS: readonly AnyCommand[] = [
   runMachineJogCancel,
   runWorkZeroSet,
   runWorkOffsetClear,
+  runConsoleSend,
   runMachineReset,
   runMachineProbeZ,
   runMachineProbeSetter,
@@ -2208,7 +2211,7 @@ export const RUN_COMMANDS: readonly AnyCommand[] = [
   ...LASER_TEST_COMMANDS,
   runSettingsWrite,
 ]
-export const RUN_QUERIES: readonly QueryDef[] = [runStatusGet, runSettingsCheck]
+export const RUN_QUERIES: readonly QueryDef[] = [runStatusGet, runSettingsCheck, runConsoleCheck]
 /** The run reads of a plan (project scope only; the machine scope has no document). */
 export const PLAN_RUN_QUERIES: readonly QueryDef[] = [
   // SO7: the agent's scratch outline check (proposal-scratch-outline.md#agent-api)
@@ -2234,6 +2237,7 @@ export const MANUAL_RUN_COMMANDS: readonly AnyCommand[] = [
   runMachineJogCancel,
   runWorkZeroSet,
   runWorkOffsetClear,
+  runConsoleSend,
   runMachineReset,
   runMachineProbeZ,
   runMachineProbeSetter,

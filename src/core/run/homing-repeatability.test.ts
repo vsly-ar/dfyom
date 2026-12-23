@@ -3,8 +3,9 @@
 // of the injected spread, lost steps found without homing, an unexpected contact on the way down.
 // Spec: docs/modes/run-machine.md#homing-repeatability-rv8
 import { describe, expect, it } from 'vitest'
+import { fail, Ok } from '../../shared/result'
 import { expectErrCode, expectOk } from '../../shared/testing/result'
-import { emulator, outLines, send, settle } from './grbl/emulator.fixture'
+import { emulator, FAST, outLines, send, settle } from './grbl/emulator.fixture'
 import type { GrblEmulator } from './grbl/emulator/emulator'
 import {
   drift,
@@ -13,7 +14,10 @@ import {
   type TargetProbeSpec,
   type TargetReading,
 } from './homing-repeatability'
+import { connected, drive, HOUR, type Rig } from './grbl/sender.fixture'
+import type { ProbePort } from './probe-cycle'
 import { emuPort } from './probe-port.fixture'
+import { travelMs } from './travel-time'
 
 type Vec3 = [number, number, number]
 
@@ -89,7 +93,8 @@ describe('runTargetProbe', () => {
     const r = expectOk(await runTargetProbe(port, spec()))
     expect(r).toEqual({ z: expect.closeTo(-65, 3) })
     expect(sent[0]).toBe('G21 G53 G1 X-300 Y-200 F3000')
-    expect(sent[1]).toMatch(/^G21 G90 G38\.3 Z-60 F600/)
+    expect(sent[1]).toBe('G4 P0')
+    expect(sent[2]).toMatch(/^G21 G90 G38\.3 Z-60 F600/)
     expect(sent.some((l) => l.includes('G38.2'))).toBe(true)
     expect(sent.some((l) => l.includes('G10'))).toBe(false)
     expect(emu.status().mpos[2]).toBeCloseTo(AT[2], 3)
@@ -179,5 +184,32 @@ describe('runTargetProbe', () => {
     const below = expectErrCode(await runTargetProbe(p2, spec()), 'run.state')
     expect(below.issues[0]?.rule).toBe('belowStart')
     expect(sent).toEqual([])
+  })
+})
+
+/** The real sender with its reply limits, as the machine host's probe port. */
+function senderPort(r: Rig): ProbePort {
+  return {
+    status: async () => {
+      const s = await r.sender.freshStatus()
+      return s === undefined ? fail('machine.connection', 'no status', { where: 'test' }) : Ok(s)
+    },
+    command: (line, opts) => r.sender.command(line, opts),
+    travelMs: (move) => travelMs(move, FAST),
+    onAlarm: (f) => r.sender.onEvent((e) => void (e.kind === 'alarm' && f(e.code))),
+    unlock: async () => (await r.sender.command('$X')).map(() => undefined),
+  }
+}
+
+describe('runTargetProbe through the sender (DF1220)', () => {
+  it('a slow travel across does not eat the reply limit of the descent after it', async () => {
+    // the dialog's feeds: 21 s across (GRBL says ok once it is planned), then the G38.3 whose
+    // reply may take its own 4 s + 10 s
+    const at: Vec3 = [-300, -200, -20]
+    const r = await connected(emulator({ homing: true, probePlate: at[2] - 5 }))
+    expectOk(await drive(r.clock, r.sender.command('$H')))
+    const probe = runTargetProbe(senderPort(r), spec({ at, moveFeed: 300, travelFeed: 1000 }))
+    expect(expectOk(await drive(r.clock, probe, HOUR))).toEqual({ z: expect.closeTo(-25, 3) })
+    expect(r.events.filter((e) => e.kind === 'connectionLost')).toEqual([])
   })
 })

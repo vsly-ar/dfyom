@@ -4,6 +4,7 @@ import { fail, Ok } from '../../shared/result'
 import { bytes, outLines, settle, statusOf } from './grbl/emulator.fixture'
 import type { GrblEmulator } from './grbl/emulator/emulator'
 import type { ProbePort } from './probe-cycle'
+import { travelMs } from './travel-time'
 
 /** A port straight onto the emulator: each line runs to its `ok`/`error`. */
 export function emuPort(
@@ -47,6 +48,7 @@ export function emuPort(
       if (err !== undefined) return Promise.resolve(fail('machine.error', err, { where: 'test' }))
       return Promise.resolve(Ok(out))
     },
+    travelMs: (m) => travelMs(m, {}),
     onAlarm: (f) => {
       listeners.add(f)
       return () => listeners.delete(f)
