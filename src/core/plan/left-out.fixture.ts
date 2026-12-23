@@ -158,6 +158,10 @@ export async function planOf(
       const services = { workers, region2d, toolpaths, ...(evaluated ? { evaluations } : {}) }
       return exportPlan(d.doc, planId, services, { setupId: own!.id })
     },
+    exportedSetup: (setupId: string) => {
+      const services = { workers, region2d, toolpaths, ...(evaluated ? { evaluations } : {}) }
+      return exportPlan(d.doc, planId, services, { setupId })
+    },
     findings: () => (query('plan.warning.list') as { warnings: PlanWarning[] }).warnings,
   }
 }

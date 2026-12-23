@@ -59,16 +59,20 @@ const rect = (cu: string, cv: string, length: string, width: string) => ({
 })
 
 /** Pocket 1 40 × 20, 3 deep; Pocket 2 16 × 10, 2 deep on its floor; both cut by a run. */
-async function stackedRun() {
+async function stackedRun(on = 'stock.top') {
   const svc = {
     region2d,
     toolpaths: createToolpathCache(),
     workers: createInProcessWorkers({ region2d: () => Ok(region2d) }),
   }
-  const s = await planSetup({ part: false, services: svc, stock: STOCK })
+  const s = await planSetup({
+    part: false,
+    services: svc,
+    stock: on === 'stock.top' ? STOCK : { ...STOCK, width: '10', thickness: '25' },
+  })
   await s.run('design.pocket.add', {
     partId: s.partId,
-    on: 'stock.top',
+    on,
     shape: rect('40', '12.5', '40', '20'),
     depth: '3',
   })
@@ -99,34 +103,43 @@ const travelFindings = (s: PlanSetup, planId: string) =>
   )
 
 describe('recut operations are checked against their as-cut claim (DF252)', () => {
-  it('a correct stacked recut: down fast to the margin, the check walks it and finds nothing', async () => {
-    wrong.drop = 0
-    const { s, svc, planId } = await stackedRun()
-    const text = expectOk(await exportPlan(s.d.doc, planId, svc as never)).text
-    // Pocket 2's rework rapid to 0.5 mm above its margin level (floor −5 + 0.5)
-    expect(text).toMatch(/^Z-4\nG1 Z-4\.5( F[\d.]+)?$/m)
-    expect(travelFindings(s, planId)).toEqual([])
-  }, 180_000)
-
-  it('a wrong claim (Pocket 2 placed 2 mm too deep) is refused by the export and shown in Plan', async () => {
-    wrong.drop = 2
-    try {
-      const { s, svc, planId } = await stackedRun()
-      const r = await exportPlan(s.d.doc, planId, svc as never)
-      expect(r.isErr()).toBe(true)
-      const e = r.unwrapErr()
-      expect(e.code).toBe('plan.travel.collision')
-      // the claim stands on Z −5, 2 mm below Pocket 1's floor as its cut leaves it (−3): the field
-      // does not trust it, and the rework rapid the claim allows meets that floor
-      expect(e.message).toMatch(
-        /^Pocket 2: a rapid at X [\d.]+ Y [\d.]+ Z -4 passes material up to Z -3;/,
-      )
-      const found = travelFindings(s, planId)
-      expect(found.map((w) => [w.code, w.severity])).toContainEqual(['plan.travel', 'error'])
-    } finally {
+  // DF1316: on a side face as on the top
+  it.each(['stock.top', 'stock.side[0]'])(
+    'a correct stacked recut on %s: down fast to the margin, the check walks it and finds nothing',
+    async (on) => {
       wrong.drop = 0
-    }
-  }, 180_000)
+      const { s, svc, planId } = await stackedRun(on)
+      const text = expectOk(await exportPlan(s.d.doc, planId, svc as never)).text
+      // Pocket 2's rework rapid to 0.5 mm above its margin level (floor −5 + 0.5)
+      expect(text).toMatch(/^Z-4\nG1 Z-4\.5( F[\d.]+)?$/m)
+      expect(travelFindings(s, planId)).toEqual([])
+    },
+    180_000,
+  )
+
+  it.each(['stock.top', 'stock.side[0]'])(
+    'a wrong claim on %s (Pocket 2 placed 2 mm too deep) is refused by the export and shown in Plan',
+    async (on) => {
+      wrong.drop = 2
+      try {
+        const { s, svc, planId } = await stackedRun(on)
+        const r = await exportPlan(s.d.doc, planId, svc as never)
+        expect(r.isErr()).toBe(true)
+        const e = r.unwrapErr()
+        expect(e.code).toBe('plan.travel.collision')
+        // the claim stands on Z −5, 2 mm below Pocket 1's floor as its cut leaves it (−3): the field
+        // does not trust it, and the rework rapid the claim allows meets that floor
+        expect(e.message).toMatch(
+          /^Pocket 2: a rapid at X [\d.]+ Y [\d.]+ Z -4 passes material up to Z -3;/,
+        )
+        const found = travelFindings(s, planId)
+        expect(found.map((w) => [w.code, w.severity])).toContainEqual(['plan.travel', 'error'])
+      } finally {
+        wrong.drop = 0
+      }
+    },
+    180_000,
+  )
 })
 
 describe('claimField (DF252)', () => {

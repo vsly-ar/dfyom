@@ -48,7 +48,7 @@ import { simulateTilt } from '../toolpath/simulate'
 import { tiltGround, type TiltTruth } from '../toolpath/tilt'
 import { tiltTruth } from './tilt-truth'
 import { milledOperations, stockSizeOf } from './aids'
-import { asCutStamps, type AsCutStamp } from './in-process-stock'
+import { asCutStamps, type AsCutClaim } from './in-process-stock'
 import { STEPS_MESSAGE, stepsParams, type ChamferSteps } from './chamfer-steps'
 import type { PlanWarning } from './checks'
 import { planOperationInputs, type PlanOperationInput } from './inputs'
@@ -243,7 +243,7 @@ function recutOps(
 
 /** The plan's as-cut stamps, their identity and the claims made of them per setup frame. */
 interface PlanStamps {
-  readonly stamps: AsCutStamp[]
+  readonly stamps: AsCutClaim[]
   readonly key: string
   readonly claims: Map<string, SetupClaims>
 }
@@ -268,7 +268,7 @@ function planStamps(plan: LoadedPlan, port: Region2dPort): PlanStamps {
   return keepUnlessTrapped(
     port,
     (): PlanStamps => {
-      const stamps = asCutStamps(plan, port)
+      const stamps = asCutStamps(plan, port, true)
       return { stamps, key: stamps.length === 0 ? '' : JSON.stringify(stamps), claims: new Map() }
     },
     (got) => into.set(id, got),
@@ -311,7 +311,7 @@ function frameClaims(
   port: Region2dPort,
   { stamps, key }: PlanStamps,
 ): SetupClaims {
-  // a tilted setup has no as-cut claims (the stamps are of the ±z faces)
+  // a tilted setup has no as-cut claims (the stamps are of the axis faces)
   const own =
     frame.tilt === undefined ? stamps.filter((st) => st.direction === frame.direction) : []
   if (own.length === 0) return { claims: [], key: '' }
