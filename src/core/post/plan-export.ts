@@ -469,6 +469,8 @@ export async function exportPlan(
   const inOrder = opts.earlier === undefined && resumeAt === undefined
   const earlier = opts.earlier ?? NOTHING_PROVEN
   const reads: ReadsBefore[] = []
+  // DF1225: what the program's own toolpath of each operation was made without, and what it reads
+  const made: { readonly without: ReadonlySet<string>; readonly reads: ReadsBefore }[] = []
   // the operations as the full program cuts them, before any is exchanged below
   const planned = { ops: [...ops], generated: [...generatedOps], reaches: [...reachesOps] }
   let exchanged = false
@@ -490,23 +492,22 @@ export async function exportPlan(
         got.unwrapErr().withContext(where, { planId, planOperationId: input.planOperationId }),
       )
     reads.push(got.unwrap())
+    made.push({ without: new Set(), reads: got.unwrap() })
     const first = order.first(input.planOperationId, startSection)
     if (input.cut === true || first === undefined) continue
-    const own = withoutCutsOf(
-      doc,
-      input,
-      got.unwrap(),
-      new Set(
-        got
-          .unwrap()
-          .earlier.filter((id) => !order.cutBefore(id, first, startSection, earlier, inOrder)),
-      ),
-      services.region2d,
+    const without = new Set(
+      got
+        .unwrap()
+        .earlier.filter((id) => !order.cutBefore(id, first, startSection, earlier, inOrder)),
     )
+    const own = withoutCutsOf(doc, input, got.unwrap(), without, services.region2d)
     const at = { planId, planOperationId: input.planOperationId }
     if (own.isErr()) return Err(own.unwrapErr().withContext(where, at))
     const other = own.unwrap()
-    if (other === undefined) continue
+    if (other === undefined) {
+      made[i] = { without, reads: got.unwrap() }
+      continue
+    }
     const tp = await ensureToolpath(
       cache.unwrap(),
       services.workers,
@@ -516,6 +517,17 @@ export async function exportPlan(
       other.upstream,
     )
     if (tp.isErr()) return Err(tp.unwrapErr().withContext(where, at))
+    const now = await readsBefore(
+      cache.unwrap(),
+      services.workers,
+      other.input,
+      tp.unwrap().toolpath,
+      quiet,
+      services.region2d,
+      other.upstream,
+    )
+    if (now.isErr()) return Err(now.unwrapErr().withContext(where, at))
+    made[i] = { without, reads: now.unwrap() }
     // the plan still shows the operation's served toolpath
     cache.unwrap().remember(planId, input.planOperationId, input.inputHash)
     exchanged = true
@@ -1165,12 +1177,18 @@ export async function exportPlan(
         for (const [k, x] of ops.entries()) {
           const first = order.first(x.planOperationId, at)
           if (x.cut === true || first === undefined || first > last) continue
-          const known = reads[k]
+          const known = made[k]?.reads
           if (known === undefined) continue
+          // DF1225: not what the program's toolpath was made without: an operation cut in passes
+          // apart, some after this one
           const absent = known.earlier.filter(
-            (id) => !order.cutBefore(id, first, whole ? at : at + 1, cuts, inOrder),
+            (id) =>
+              !made[k]!.without.has(id) &&
+              !order.cutBefore(id, first, whole ? at : at + 1, cuts, inOrder),
           )
-          const own = withoutCutsOf(doc, planned.ops[k]!, known, new Set(absent), services.region2d)
+          if (absent.length === 0) continue
+          const all = new Set([...made[k]!.without, ...absent])
+          const own = withoutCutsOf(doc, x, known, all, services.region2d)
           const on = known.meets.find((id) => absent.includes(id)) ?? absent[0]
           // only its claims (a start height, a rest): what it cuts too deep is measured below
           if (on !== undefined && (own.isErr() || own.unwrap()?.truth === true))
@@ -1585,27 +1603,28 @@ class SectionOrder {
 
   /** Section `i`, left out by the start: cut before it (marked, proven or said to be). */
   proven(i: number, cuts: EarlierCuts): boolean {
-    return cuts.all === true || this.recorded(i, cuts)
+    return (
+      cuts.all === true || this.marked(i) || sectionProven(this.sections[i]!, this.enabled, cuts)
+    )
   }
 
-  /** Section `i` marked as cut, or proven by the record. */
-  private recorded(i: number, cuts: EarlierCuts): boolean {
-    const s = this.sections[i]!
-    return (
-      this.ops.some((o) => o.planOperationId === s.planOperationId && o.cut === true) ||
-      sectionProven(s, this.enabled, cuts)
-    )
+  /** Section `i` is of an operation marked as cut. */
+  private marked(i: number): boolean {
+    const id = this.sections[i]!.planOperationId
+    return this.ops.some((o) => o.planOperationId === id && o.cut === true)
   }
 
   /**
    * Whether the earlier operation `id` is cut before section `at` of a program that starts at
-   * section `start`: every section of it by the program before `at`, or proven. An operation of an
-   * earlier setup: proven, or the plan's order holds (`inOrder`).
+   * section `start`: every section of it by the program before `at`, or left out by the start and
+   * proven. A section the program cuts later is not, whatever the record says of it (DF1225): the
+   * program's lines stay the same after a stop, and a start from the beginning may be a new piece.
+   * An operation of an earlier setup: proven, or the plan's order holds (`inOrder`).
    */
   cutBefore(id: string, at: number, start: number, cuts: EarlierCuts, inOrder: boolean): boolean {
     const own = this.sections.flatMap((x, i) => (x.planOperationId === id ? [i] : []))
     if (own.length === 0) return inOrder || operationProven(id, cuts)
-    return own.every((i) => (i >= start ? i < at || this.recorded(i, cuts) : this.proven(i, cuts)))
+    return own.every((i) => (i >= start ? i < at || this.marked(i) : this.proven(i, cuts)))
   }
 }
 

@@ -362,6 +362,54 @@ describe('the same piece or a new one', () => {
     expect((await read()).near).toBeUndefined()
   })
 
+  it('a pocket with another between its passes (DF1225): from every stop, near it', async () => {
+    const t = await setup({
+      region2d: true,
+      part: async (s) => {
+        const pocket = (length: string, width: string, depth: string) =>
+          s.run('design.pocket.add', {
+            partId: s.partId,
+            shape: { kind: 'rectangle', center: ['50', '30'], length, width },
+            depth,
+          })
+        await pocket('30', '30', '8')
+        await pocket('56', '44', '4')
+      },
+    })
+    const plan = () => t.d.doc.plans[t.planId]!.setups.at(-1)!
+    const [one, two] = plan().operations.map((o) => o.id)
+    const passOrder = [`${one}.clear`, `${two}.clear`, `${two}.walls`, `${one}.walls`]
+    expectOk(
+      await t.run(
+        'plan.setup.update',
+        { planId: t.planId, setupId: plan().id, passOrder } as never,
+        ui,
+      ),
+    )
+    expect(plan().passes.map((p) => p.id)).toEqual(passOrder)
+    await connect(t, 'virtual')
+    type Read = { program: { near?: { line: number }; points: ResumePoint[] } }
+    // near the stop, or where its pass starts when it had only begun
+    const near = async () => {
+      const { program } = expectOk(await check(t, { program: true })) as Read
+      const { operations, programHash } = t.status().operationRecord!
+      const entry = operations.find((o) => o.stopLine !== undefined)!
+      const { line } = program.near ?? stopResumePoint(program.points, entry)!
+      return { fromLine: line, programHash }
+    }
+    // in the roughing of the first, in the pocket between, in the walls of the first
+    await start(t, {}, one, 0)
+    const { fromLine: first } = await near()
+    expectOk(await check(t, { fromLine: first, piece: 'same' }))
+    await start(t, { ...(await near()), piece: 'same' }, two, 0)
+    const between = await near()
+    expectOk(await check(t, { fromLine: between.fromLine, piece: 'same' }))
+    expectErrCode(await check(t, { fromLine: between.fromLine, piece: 'new' }), 'plan.check')
+    await start(t, { ...between, piece: 'same' }, one)
+    expectOk((await start(t, { ...(await near()), piece: 'same' })) as never)
+    expect(statuses(t)).toEqual(['done', 'done'])
+  })
+
   it('no near point once the plan changed (DF1222)', async () => {
     const t = await facedPocket(10)
     const pocket = t.s.plan(t.planId).setups.at(-1)!.operations[1]!.id

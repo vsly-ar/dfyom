@@ -14,6 +14,8 @@ import { planOperationInputs, type PlanOperationInput } from '../plan/inputs'
 import { sloped } from '../plan/passes/slope.fixture'
 import { TILTED_STOCK, tiltedPlan } from '../plan/tilted.fixture'
 import type { ProjectDoc } from '../project/document'
+import { loadPlan } from '../plan/plan'
+import { machiningSections } from '../plan/passes/sections'
 import { exportPlan, type PlanExportOptions } from './plan-export'
 import { Stock } from './standing-stock.testing'
 
@@ -27,6 +29,7 @@ function of(doc: ProjectDoc, planId: string) {
   }
   return {
     inputs: expectOk(planOperationInputs(doc, planId, undefined, region2d)),
+    exported: (opts: PlanExportOptions) => exportPlan(doc, planId, services as never, opts),
     lines: async (opts: PlanExportOptions) =>
       expectOk(await exportPlan(doc, planId, services as never, opts)).lines,
   }
@@ -104,5 +107,67 @@ describe('levels from the truth, past an operation that was not cut (DF691)', ()
     const comments = (await p.lines({})).filter((l) => /^\(Pocket 2/.test(l))
     expect(comments).toContainEqual(expect.stringMatching(/Slope finish\)$/))
     expect(comments.length).toBeGreaterThan(1)
+  })
+})
+
+describe('a pocket whose passes are apart in the program (DF1225)', () => {
+  /** A sloped pocket and one beside it (or `nested`: in it), their passes in the order given. */
+  const apart = async (order: readonly string[], nested = false) => {
+    const { s, planId } = await sloped([
+      { center: ['25', '25'], length: '36', width: '36', depth: '6', angle: '6°' },
+      nested
+        ? { center: ['25', '25'], length: '24', width: '24', depth: '9' }
+        : { center: ['64', '25'], length: '20', width: '30', depth: '5' },
+    ])
+    const setup = s.plan(planId).setups[0]!
+    const [one, two] = setup.operations.map((o) => o.id)
+    const passOrder = order.map((x) => x.replace(/^1/, one!).replace(/^2/, two!))
+    await s.run('plan.setup.update', { planId, setupId: setup.id, passOrder })
+    expect(s.plan(planId).setups[0]!.passes.map((p) => p.id)).toEqual(passOrder)
+    const sections = machiningSections(expectOk(loadPlan(s.d.doc, planId, 'test')).setups[0]!)
+    const last = new Map(sections.map((x, i) => [x.planOperationId, i]))
+    /** What a run that stopped in section `k` has proven: the passes and operations before it. */
+    const before = (k: number) =>
+      sections
+        .slice(0, k)
+        .flatMap((x) => [
+          ...x.passes.map((p) => p.id),
+          ...(last.get(x.planOperationId)! < k ? [x.planOperationId] : []),
+        ])
+    return { p: of(s.d.doc, planId), sections, before }
+  }
+  const ORDERS = [
+    // the other pocket between its roughing and its finish
+    ['1.clear', '2.clear', '2.walls', '1.walls', '1.slope'],
+    // the other pocket's walls after the slope finish
+    ['2.clear', '1.clear', '1.walls', '1.slope', '2.walls'],
+  ]
+
+  it.each(ORDERS.map((o) => [o]))('%j: a start at a line of every pass', async (order) => {
+    const { p, sections, before } = await apart(order)
+    const e = expectOk(await p.exported({ earlier: proven() }))
+    expect(e.operationLines.map((o) => o.planOperationId)).toEqual(
+      sections.map((x) => x.planOperationId),
+    )
+    e.operationLines.forEach(({ fromLine }, k) => {
+      const at = (cuts: object) =>
+        e.startAtLine(fromLine + 25, undefined, true, { ...proven(), ...cuts })
+      // stopped there, all before it done; or the operator says so
+      expectOk(at(proven(...before(k))))
+      expectOk(at({ all: true }))
+      // nothing before the first; the others count on cuts nobody knows of
+      if (k === 0) expectOk(at({}))
+      else expect(at({}).isErr()).toBe(true)
+    })
+  })
+
+  it('the program keeps its lines after a stop, whatever the record proves by then', async () => {
+    const { p, sections, before } = await apart(
+      ['1.clear', '2.clear', '2.walls', '1.walls', '1.slope'],
+      true,
+    )
+    const { lines } = expectOk(await p.exported({ earlier: proven() }))
+    const later = expectOk(await p.exported({ earlier: proven(...before(sections.length)) }))
+    expect(later.lines).toEqual(lines)
   })
 })
