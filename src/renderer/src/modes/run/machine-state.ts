@@ -251,6 +251,10 @@ export function shortReason(text: string | null): { label: string; tone: ReasonT
     [m.why.workOffset, r.workOffset, 'warning'],
     [m.why.noPlan, r.noPlan, 'neutral'],
     [m.goTo.spindleOn, r.spindle, 'warning'],
+    // DF1230: the Laser tab's
+    [m.preflight.laserMode, m.laserTab.laserMode, 'warning'],
+    [m.preflight.headRestore, m.laserTab.restorePending, 'warning'],
+    [m.laserTest.noLaser, m.laserTab.noLaser, 'warning'],
     // RL2: the dock tabs' own gates (Spindle, Probing)
     [m.spindle.runOwns, r.running, 'busy'],
     [m.spindle.notIdle, r.moving, 'busy'],

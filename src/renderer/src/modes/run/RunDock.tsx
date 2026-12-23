@@ -18,7 +18,10 @@ import { useReplica, useSettings } from '../../shell/ShellContext'
 import { ViewportDock, type DockTab } from '../../shell/ViewportDock'
 import { ConsolePanel } from './ConsolePanel'
 import { GcodePanel, GcodeSummary } from './GcodePanel'
+import { useLaserMachine } from './LaserFire'
+import { LaserPanel } from './LaserPanel'
 import { MachineSettingsTab } from './MachineSettingsGroup'
+import { isConnected } from './machine-state'
 import { RunInfoScope } from './RunInfoScope'
 import { useRun, useRunStore, useRunUnits } from './run-store'
 import { CalibrationPanel, ProbingPanel, QuickCutsTab, SpindlePanel } from './RunToolPanels'
@@ -42,6 +45,9 @@ export const RUN_DOCK_TABS = [
   { id: 'probing', minWidthRem: 18 },
   { id: 'calibration', minWidthRem: 16 },
   { id: 'spindle', minWidthRem: 18, defaultPane: { wide: 1, xwide: 1 } },
+  // DF1230: only with a laser head; never selected by itself. Hidden or not it counts in its pane's
+  // least width, so no wider than Spindle
+  { id: 'laser', minWidthRem: 18, notDefault: true, defaultPane: { wide: 1, xwide: 1 } },
   { id: 'quickCuts', minWidthRem: 24, defaultPane: { xwide: 2 } },
   { id: 'gcode', minWidthRem: 28, notDefault: true, defaultPane: { wide: 1, xwide: 2 } },
   // DF1205: beside gCode, never a default
@@ -61,6 +67,8 @@ export function RunDock({ insetRight = 0 }: { insetRight?: number }): React.JSX.
   const doc = replica.status === 'open' ? replica.doc : undefined
   const units = useRunUnits(doc)
   const spindleOn = useRun((s) => s.status.spindle > 0)
+  const laserMode = useRun((s) => isConnected(s.status) && s.status.laserMode === true)
+  const hasLaser = useLaserMachine().present
   const simShown = useRun((s) => isSimulating(s.status) && s.status.simulation !== undefined)
   const seed = useSettings((s) => s.settings.inspectorTabs[RUN_TOOLS_KEY])
   // the first simulation with a stock in this window shows its tab (Simulate is the user's action)
@@ -77,6 +85,7 @@ export function RunDock({ insetRight = 0 }: { insetRight?: number }): React.JSX.
     probing: <ProbingPanel doc={doc} />,
     calibration: <CalibrationPanel doc={doc} />,
     spindle: <SpindlePanel doc={doc} />,
+    laser: <LaserPanel />,
     quickCuts: <QuickCutsTab />,
     gcode: <GcodePanel />,
     console: <ConsolePanel units={units} />,
@@ -87,6 +96,7 @@ export function RunDock({ insetRight = 0 }: { insetRight?: number }): React.JSX.
     probing: m.probing,
     calibration: m.calibrationTab,
     spindle: m.spindleTab,
+    laser: runMessages.laserTab.tab,
     quickCuts: m.quickCutsTab,
     gcode: runMessages.gcode.title,
     console: consoleMessages.title,
@@ -100,6 +110,9 @@ export function RunDock({ insetRight = 0 }: { insetRight?: number }): React.JSX.
     ...(spec.id === 'gcode' ? { summary: GcodeSummary } : {}),
     // DF215: the spindle's "on" dot, on the tab in every dock state
     ...(spec.id === 'spindle' && spindleOn ? { active: m.spindleOn } : {}),
+    // DF1230: laser mode's dot, as the status bar's LASER
+    ...(spec.id === 'laser' && laserMode ? { active: runMessages.laserTab.active } : {}),
+    ...(spec.id === 'laser' && !hasLaser ? { hidden: true } : {}),
     ...(spec.id === 'simulation' && !simShown ? { hidden: true } : {}),
   }))
   return (

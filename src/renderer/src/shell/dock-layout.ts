@@ -449,6 +449,36 @@ function dropEmpty(panes: readonly DockPane[]): DockPane[] {
   return out
 }
 
+/**
+ * DF1230: a move that takes the last shown tab out of a pane leaves its hidden tabs (Laser without a
+ * laser) as a pane nobody sees, which would still count against `DOCK_MAX_PANES` and the width. They
+ * join the pane beside it instead. A pane whose tabs were all hidden already keeps its place
+ * (Simulation in a pane of its own).
+ */
+export function absorbHidden(
+  before: DockLayout,
+  after: DockLayout,
+  shown: ReadonlySet<string>,
+): DockLayout {
+  const left = (p: DockPane): boolean =>
+    p.tabs.every((id) => !shown.has(id)) &&
+    before.panes.some((b) => b.tabs.includes(p.tabs[0]!) && b.tabs.some((id) => shown.has(id)))
+  const at = after.panes.findIndex(left)
+  if (at < 0 || after.panes.length < 2) return after
+  const gone = after.panes[at]!
+  const to = at === 0 ? 1 : at - 1
+  const panes = after.panes.flatMap((p, i) =>
+    i === at
+      ? []
+      : [
+          i === to
+            ? { ...p, tabs: [...p.tabs, ...gone.tabs], fraction: p.fraction + gone.fraction }
+            : p,
+        ],
+  )
+  return absorbHidden(before, { ...after, panes }, shown)
+}
+
 /** The panes with their widths fitted to the minimums in a dock `widthRem` wide. */
 function fitted(
   panes: readonly DockPane[],

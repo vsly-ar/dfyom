@@ -141,6 +141,8 @@ interface EndedJob {
   readonly jobId: string
   /** An air pass: nothing was cut and nothing of it can be resumed. */
   readonly airPass?: true
+  /** DF1230: the Laser tab's session; shown only when it failed. */
+  readonly laserSession?: true
 }
 
 /** What the pre-flight starts: a cut, or the lifted program (docs/modes/run-air-pass.md#ui). */
@@ -379,6 +381,15 @@ export interface LaserTestRun {
   /** The Offset test's readings. */
   readonly mark?: LaserReading | undefined
   readonly focus?: LaserReading | undefined
+}
+
+/** DF1230: how long the window waits for its session's head change (ms). */
+const SESSION_WAIT_MS = 15_000
+
+export interface LaserFireTexts {
+  readonly key: string
+  readonly power: string
+  readonly speed: string
 }
 
 /**
@@ -912,6 +923,15 @@ export interface RunState {
   readonly laserTestOpen: boolean
   /** DF234 LZ5: the last laser test of this window: what its result is picked from. */
   readonly laserTest: LaserTestRun | undefined
+  /** DF1230: the Laser tab's **Test fire…** dialog is open (docs/modes/run-laser.md#the-laser-tab). */
+  readonly laserFireOpen: boolean
+  /**
+   * DF1230: the running session this window started; `switching`: its first head change is answered
+   * with the tick of that dialog, which stays until the laser waits.
+   */
+  readonly laserSession: { readonly jobId: string; readonly switching: boolean } | undefined
+  /** DF1230: the test fire's power (%) and speed as typed, of one laser and unit (`key`). */
+  readonly laserFire: LaserFireTexts
   /** v0.5 RV10: the Map stock surface dialog is open (run-surface.md). */
   readonly surfaceMapOpen: boolean
   /** v0.5 RV11: the Map bed dialog (the same dialog in bed mode) is open (run-surface.md). */
@@ -1062,6 +1082,13 @@ export interface RunState {
   setLaserTestOpen(open: boolean): void
   /** DF234 LZ5: starts a test with the ticked safety list; false: refused (`actionError`). */
   startLaserTest(args: object, run: Omit<LaserTestRun, 'jobId'>): Promise<boolean>
+  setLaserFireOpen(open: boolean): void
+  setLaserFire(fire: LaserFireTexts): void
+  /**
+   * DF1230: starts a session with the ticked safety list and switches to the laser with the power
+   * tick just given (nothing moves in between). A refused switch leaves its own dialog.
+   */
+  startLaserSession(powerOff: boolean): Promise<void>
   /** DF234 LZ5: the Offset test's reading: the beam on the mark (X/Y), or in focus (Z). */
   measureLaser(part: 'mark' | 'focus'): Promise<void>
   /** DF234 LZ4: the whole safety list is ticked; only `LaserSafetyList` sets it. */
@@ -1731,6 +1758,9 @@ export function createRunStore(
       calibrationOpen: false,
       laserTestOpen: false,
       laserTest: undefined,
+      laserFireOpen: false,
+      laserSession: undefined,
+      laserFire: { key: '', power: '', speed: '' },
       calibrationPreview: undefined,
       quickCutPreview: undefined,
       scratchPreview: undefined,
@@ -2949,6 +2979,43 @@ export function createRunStore(
         follow(jobId)
         return true
       },
+      setLaserFireOpen: (laserFireOpen) => set({ laserFireOpen }),
+      setLaserFire: (laserFire) => set({ laserFire }),
+      async startLaserSession(powerOff) {
+        // a second click while the first one starts
+        if (get().laserSession?.switching === true || get().pending.includes('run.laserTest.start'))
+          return
+        const safety = get().laserSafety ? { laserSafety: true } : {}
+        const r = await call('run.laserTest.start', { spec: { test: 'fire' }, ...safety })
+        if (!r.ok) return
+        const { jobId } = r.value as { jobId: string }
+        set({
+          laserSession: { jobId, switching: true },
+          jobId,
+          startedHere: jobId,
+          progress: undefined,
+          ended: undefined,
+          failureOpen: false,
+        })
+        follow(jobId)
+        const over = () => get().laserSession?.jobId !== jobId
+        const stage = () => {
+          const job = activeJob(get().status)
+          return job?.jobId === jobId ? job.headChange?.stage : undefined
+        }
+        const asked = () => stage() === 'confirm'
+        await waitForState(() => over() || asked(), SESSION_WAIT_MS)
+        if (!over() && asked()) {
+          await get().changeHead(powerOff)
+          // refused: the run's own dialog asks again
+          if (get().actionError === undefined)
+            await waitForState(() => over() || stage() === 'laser', SESSION_WAIT_MS)
+        }
+        set({
+          laserFireOpen: false,
+          ...(over() ? {} : { laserSession: { jobId, switching: false } }),
+        })
+      },
       async measureLaser(part) {
         const job = activeJob(get().status)
         if (job?.phase !== 'headChange' || job.headChange === undefined) return
@@ -3017,13 +3084,24 @@ export function createRunStore(
         const o = info.outcome
         const s = store.getState()
         const air = s.airPassJob === jobId || (o.ok && (o.value as RunSummaryView).airPass === true)
-        const of = { jobId, ...(air ? { airPass: true as const } : {}) }
+        const session = s.laserSession?.jobId === jobId
+        const of = {
+          jobId,
+          ...(air ? { airPass: true as const } : {}),
+          ...(session ? { laserSession: true as const } : {}),
+        }
         const ended: RunEnd = o.ok
           ? { ...of, kind: 'done', summary: o.value as RunSummaryView }
           : o.error.code === 'op.aborted'
             ? { ...of, kind: 'stopped' }
             : { ...of, kind: 'failed', error: o.error }
-        store.setState({ ended, failureOpen: ended.kind === 'failed', dismissedWait: undefined })
+        store.setState({
+          // DF1230: a session cut nothing: it is over without a word
+          ended: session && ended.kind !== 'failed' ? undefined : ended,
+          failureOpen: ended.kind === 'failed',
+          dismissedWait: undefined,
+          ...(session ? { laserSession: undefined } : {}),
+        })
         // one program per setup: the next setup is chosen and its setup change prompted (E2)
         const next = ended.kind === 'done' ? ended.summary.next : undefined
         // the run's plan (M7: it may have been started elsewhere, for another plan than chosen here)

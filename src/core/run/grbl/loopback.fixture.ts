@@ -51,6 +51,10 @@ export class LoopbackPort implements ControllerTransport {
    * reply that lies), or undefined: the emulator gets it.
    */
   answer?: ((line: string) => readonly string[] | undefined) | undefined
+  /** DF1230: everything the controller says arrives this much later (ms on the timers), in order. */
+  lagMs = 0
+  private cutIn: number | undefined
+  private cutFrom: { readonly line: string; readonly bytes: number } | undefined
 
   constructor(
     readonly emulator: GrblEmulator,
@@ -70,6 +74,7 @@ export class LoopbackPort implements ControllerTransport {
     inner.onData((bytes) => {
       if (this.muted) return
       if (this.holding) this.held.push(bytes)
+      else if (this.lagMs > 0) timers.setTimeout(() => this.deliver(bytes), this.lagMs)
       else this.deliver(bytes)
     })
   }
@@ -77,6 +82,22 @@ export class LoopbackPort implements ControllerTransport {
   write(bytes: Uint8Array): AsyncAppResult<void> {
     if (this.closed)
       return Promise.resolve(fail('machine.connection', 'port closed', { where: 'LoopbackPort' }))
+    if (this.cutFrom !== undefined && String.fromCharCode(...bytes).trim() === this.cutFrom.line) {
+      this.cutIn = this.cutFrom.bytes
+      this.cutFrom = undefined
+    }
+    if (this.cutIn !== undefined) {
+      const rest = this.cutIn - bytes.length
+      if (rest <= 0) {
+        const first = bytes.slice(0, this.cutIn)
+        this.cutIn = undefined
+        this.written.push(...first)
+        void this.inner.write(first)
+        this.unplug()
+        return Promise.resolve(fail('machine.connection', 'port closed', { where: 'LoopbackPort' }))
+      }
+      this.cutIn = rest
+    }
     this.written.push(...bytes)
     if (bytes.includes(0x18)) this.muted = false
     const line = String.fromCharCode(...bytes)
@@ -145,6 +166,18 @@ export class LoopbackPort implements ControllerTransport {
   /** DF1228: modes set behind DFYOM's back. */
   setModes(line: string): void {
     this.inner.controllerSide((e) => void e.setModes(line))
+  }
+
+  /** DF1230: the cable fails once `bytes` from `line` on have reached the controller, which runs on. */
+  cutAtLine(line: string, bytes: number): void {
+    this.cutFrom = { line, bytes }
+  }
+
+  /** DF1230: a line from a pendant or another sender: GRBL runs it (its `ok` comes here too). */
+  pendant(line: string): void {
+    this.inner.controllerSide((e) =>
+      e.receive(Uint8Array.from(`${line}\n`, (c) => c.charCodeAt(0))),
+    )
   }
 
   /** The controller's clock against the timers from now on (e.g. 1 to catch a move in Run). */

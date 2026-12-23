@@ -14,6 +14,7 @@ import { setupZero } from '../plan/alignment'
 import { loadPlan } from '../plan/plan'
 import { beamOf, playLaser } from '../post/laser-check.fixture'
 import type { Vec3 } from '../toolpath/model'
+import { laserStretches } from './laser-stretch'
 import {
   focusHeight,
   laserOffset,
@@ -128,6 +129,19 @@ describe('Offset', () => {
     expect(build({ test: 'offset' }, never).isOk()).toBe(true)
     expect(rules(build(focus, never))).toEqual(['unmeasured'])
     expect(rules(build(grid, never))).toEqual(['unmeasured'])
+  })
+})
+
+describe('the session of the Laser tab (DF1230)', () => {
+  it('changes to the laser and ends: no move, no beam, no way back of its own', async () => {
+    const { offset: _o, focusBelowNose: _f, ...rest } = laserHead()
+    const p = expectOk(build({ test: 'fire' }, { laser: expectOk(laserFromDTO(rest)) }))
+    expect(beamOf(p.lines)).toEqual({ strokes: [], violations: [] })
+    expect(p.lines.filter((l) => /[XYZ]-?\d/.test(l) && !l.startsWith('('))).toEqual([])
+    expect(p.reach).toBeUndefined()
+    await expect(`${p.lines.join('\n')}\n`).toMatchFileSnapshot('__golden__/laser/fire.nc')
+    // the sender stops at the marker for a stretch without marks
+    expect(expectOk(laserStretches(p.lines))).toMatchObject([{ n: 1, from: 6, metric: true }])
   })
 })
 

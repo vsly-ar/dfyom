@@ -35,7 +35,7 @@ import { AlignmentStepSchema, type AlignmentStep } from './alignment'
 import { RECONNECT_PHASES } from './host/reconnect'
 import { InterruptionSchema, type RunOrigin } from './interruption'
 import type { MachineValuesDTO } from '../library/machine.dto'
-import type { LaserTestKind } from './laser-switch'
+import type { LaserJobKind } from './laser-switch'
 import type { ConnectProfile } from './live-machine'
 import type { RunOperation } from './operations'
 import type { OperationFeature } from './places'
@@ -483,7 +483,7 @@ export interface MachineService {
       /** DF234 LZ4: the laser safety list was ticked for this run. */
       readonly laserSafety?: boolean
       /** DF234 LZ5: the program is this calibration test. */
-      readonly laserTest?: LaserTestKind
+      readonly laserTest?: LaserJobKind
     },
     about?: JobAbout | FileJobAbout,
   ): AsyncAppResult<RunningJob>

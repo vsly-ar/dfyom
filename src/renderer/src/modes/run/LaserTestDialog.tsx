@@ -9,8 +9,6 @@ import { useEffect, useId, useMemo, useState, type ReactNode } from 'react'
 import { MATERIAL_CLASSES, type MaterialClass } from '../../../../core/library/item'
 import type { LaserDTO } from '../../../../core/library/laser.dto'
 import type { MachineValuesDTO } from '../../../../core/library/machine.dto'
-import { Quantity } from '../../../../core/quantity/quantity'
-import type { QuantityDTO } from '../../../../core/quantity/quantity.dto'
 import type { ProjectDoc } from '../../../../core/project/document'
 import { LASER_TESTS, type LaserTestKind } from '../../../../core/run/laser-switch'
 import {
@@ -41,16 +39,9 @@ import {
 } from '../../ui'
 import { useLibraryItems } from '../plan/usePlan'
 import { useMachineJog } from './JogPad'
+import { canonical, short } from './LaserFire'
 import { LaserSafetyList, useLaserSafety } from './LaserHead'
-import {
-  activeJob,
-  formatStep,
-  fromMm,
-  isConnected,
-  runGates,
-  toMm,
-  withMinus,
-} from './machine-state'
+import { activeJob, formatStep, isConnected, runGates, toMm } from './machine-state'
 import { useControllerSettings } from './MachineSettingsGroup'
 import {
   NO_PLAN,
@@ -81,13 +72,6 @@ interface Checked {
   readonly findings: readonly unknown[]
 }
 
-const canonical = (q: QuantityDTO | undefined): number | undefined =>
-  q === undefined
-    ? undefined
-    : Quantity.fromDTO(q).mapOr<number | undefined>(undefined, (v) => v.canonical)
-/** A length or speed as typed: no trailing zeros. */
-const short = (mm: number, units: Units, digits = units === 'inch' ? 4 : 3): string =>
-  withMinus(formatStep(Number(fromMm(mm, units).toFixed(digits))))
 const numberOf = (text: string): number => (text.trim() === '' ? Number.NaN : Number(text))
 
 /**

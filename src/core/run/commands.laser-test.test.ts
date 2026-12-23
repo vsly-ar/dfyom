@@ -16,6 +16,8 @@ import type { LaserTestInput } from './laser-tests'
 afterEach(closeClients)
 
 const OFFSET: LaserTestInput = { test: 'offset' }
+/** The Laser tab's session (DF1230). */
+const FIRE: LaserTestInput = { test: 'fire' }
 const GRID: LaserTestInput = {
   test: 'grid',
   stickout: 30,
@@ -98,6 +100,7 @@ describe('who', () => {
     for (const [name, args] of [
       ['run.laserTest.start', { spec: OFFSET }],
       ['run.laserTest.start', { spec: OFFSET, laserSafety: true }],
+      ['run.laserTest.start', { spec: FIRE, laserSafety: true }],
       ['run.laser.calibrate', { machineId: made.machineId, revision: 1, focusBelowNose: 40 }],
     ] as const)
       expectErrCode(await t.run(name, args, agent), 'permission.denied')
@@ -319,6 +322,61 @@ describe('no trace in the records of the last cut (DF1231)', () => {
     expectErrCode(await test.result, 'machine.connection')
     expect(traces(t)).toEqual(before)
     expect(k.journal).toHaveLength(journal)
+  }, 60_000)
+})
+
+describe('the session of the Laser tab (DF1230)', () => {
+  const start = async (r: Pick<Awaited<ReturnType<typeof rig>>, 'job'>, laserSafety = true) =>
+    (await r.job('run.laserTest.start', { spec: FIRE, laserSafety })).result
+
+  it('needs the list, no offset, no place and no work zero; an agent takes no step in it', async () => {
+    const r = await rig('serial', { laser: { laser: { offset: undefined } }, zero: false })
+    const { t } = r
+    expect(ruleOf(await start(r, false))).toBe('laserSafety')
+    const { jobId, result } = await r.job('run.laserTest.start', { spec: FIRE, laserSafety: true })
+    const stage = (s: string) => waitFor(() => t.status().job?.headChange?.stage === s, 10_000)
+    expect(await stage('confirm')).toBe(true)
+    const change = { jobId, n: 1, powerOff: true }
+    expectErrCode(await t.run('run.job.headChange', change, agent), 'permission.denied')
+    expectOk(await t.run('run.job.headChange', change, ui))
+    expect(await stage('laser')).toBe(true)
+    const shot = { jobId, n: 1, step: 'testFire', fire: { power: 0.6, feed: 600 } }
+    expectErrCode(await t.run('run.job.laser', shot, agent), 'permission.denied')
+    // a second session or a run beside it
+    expectErrCode(await start(r), 'run.busy')
+    // the jog pad's moves, dark
+    expectOk(await t.run('run.machine.jog', { by: [-10, -10, -10], feed: 3000 }, ui))
+    expect(await waitFor(() => t.status().state === 'Idle' && t.status().mpos[2] < -9.9)).toBe(true)
+    expectOk(await t.run('run.job.laser', shot, ui))
+    expectOk(await t.run('run.job.laser', { jobId, n: 1, step: 'start' }, ui))
+    expect(await stage('power')).toBe(true)
+    expectOk(await t.run('run.job.headChange', { jobId, n: 2, powerOff: true }, ui))
+    expectOk(await result)
+    expect(t.status().lastRun).toBeUndefined()
+  }, 60_000)
+
+  it('does not start with the spindle on, in laser mode, unhomed or without a connection', async () => {
+    const spindle = { control: 'gcode', minSpeed: '6000', maxSpeed: '24000' }
+    const r = await rig('virtual', { laser: { machine: { spindle } }, at: [0, 0, 20] })
+    expectOk(await r.t.run('run.machine.spindle', { on: true, rpm: 10000 }, ui))
+    expect(await waitFor(() => r.t.status().spindle > 0)).toBe(true)
+    expect(ruleOf(await start(r))).toBe('spindleOn')
+    expectOk(await r.t.run('run.machine.spindle', { on: false }, ui))
+    expect(await waitFor(() => r.t.status().spindle === 0)).toBe(true)
+    // another sender left laser mode on
+    const mode = (value: number) => r.t.run('run.settings.write', { changes: [{ n: 32, value }] })
+    expectOk(await mode(1))
+    expect(await waitFor(() => r.t.status().laserMode === true)).toBe(true)
+    expect(ruleOf(await start(r))).toBe('laserMode')
+    expectOk(await mode(0))
+    expect(await waitFor(() => r.t.status().laserMode === undefined)).toBe(true)
+    expectOk(await r.t.run('run.connection.close', {}, ui))
+    expectErrCode(await start(r), 'run.notConnected')
+    // not homed
+    const open = { target: 'virtual', machineId: r.made.machineId, timeScale: 'max' }
+    expectOk(await r.t.run('run.connection.open', open, ui))
+    expectErrCode(await start(r), 'run.state')
+    expect(r.t.status().job).toBeUndefined()
   }, 60_000)
 })
 

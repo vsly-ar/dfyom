@@ -49,6 +49,7 @@ import { createPortal } from 'react-dom'
 import { shellMessages } from '../messages/shell'
 import { Icon, IconButton, Menu, motionMs, Tabs, type MenuEntry } from '../ui'
 import {
+  absorbHidden,
   canShowBeside,
   clampHeight,
   dropAt,
@@ -513,8 +514,10 @@ export function ViewportDock({
 
   /** The layout after `fn`, kept in this window and in the app settings; its change animated. */
   const change = (fn: (l: DockLayout) => DockLayout): DockLayout => {
-    const next = fn(layout)
-    if (next === layout) return layout
+    const moved = fn(layout)
+    if (moved === layout) return layout
+    // DF1230: no pane of hidden tabs alone stays behind a move
+    const next = absorbHidden(layout, moved, shown)
     if (next.state !== layout.state) {
       const el = rootRef.current
       animation.current?.cancel()

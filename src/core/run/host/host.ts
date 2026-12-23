@@ -104,7 +104,8 @@ import {
   sameHeadSettings,
   writeHeadSettings,
   type HeadSettings,
-  type LaserTestKind,
+  firesByHand,
+  type LaserJobKind,
   type RunLaser,
 } from '../laser-switch'
 import {
@@ -257,8 +258,8 @@ interface Job {
   readonly travel: readonly TravelStretch[]
   /** The step running, and how far the focus was moved (mm). */
   laserStep?: LaserStep | undefined
-  /** DF234 LZ5: the calibration test this run is, where it started, the last test fire's place. */
-  laserTest?: LaserTestKind | undefined
+  /** DF234 LZ5: the calibration test or session (DF1230) this run is, where it started, the last test fire's place. */
+  laserTest?: LaserJobKind | undefined
   startedAtPosition?: Vec3
   firedAt?: Vec3
   focusShift?: number | undefined
@@ -879,6 +880,28 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     job.headStage !== 'switching' &&
     job.laserStep === undefined
 
+  /**
+   * DF1230: at a head change nothing of the run turns the output on but a test fire. A report with
+   * `S` while none runs (a pendant, another sender) means a beam nobody asked for, in spindle mode
+   * too where the laser shares the spindle's signal: the controlled stop, whose reset turns it off.
+   * A shot counts until a report requested after its `M5` (`testFire`), so none of its own trips it.
+   * Doc: docs/modes/run-laser.md#the-watch
+   */
+  function watchOutput(c: Connection, s: number): void {
+    const job = c.job
+    if (!(s > 0) || job === undefined || job.phase !== 'headChange') return
+    if (job.headStage === 'switching' || job.laserStep === 'testFire') return
+    log.error({ s, stage: job.headStage }, 'the output is on while the run waits')
+    void c.sender.failRun(outputOn(s))
+  }
+
+  const outputOn = (s: number): AppError =>
+    new AppError('run.state', `the controller reported the output on (S${fmt(s)}) between shots`, {
+      where: 'machineHost.watchOutput',
+      data: { state: conn === undefined ? 'Unknown' : machineState(conn), spindle: s },
+      issues: [{ path: [], rule: 'laserWatch', message: 'something else turned it on' }],
+    })
+
   /** The laser stretch of the head change waited at. */
   const stretchOf = (job: Job): LaserStretch | undefined =>
     job.stretches.find((s) => s.n === job.headWait?.n && s.from === job.headWait.line)
@@ -889,7 +912,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     return {
       frame: s?.rect !== undefined,
       focus: s?.rect !== undefined && s.focusZ !== undefined,
-      testFire: s?.first !== undefined || job.laserTest === 'offset',
+      testFire: s?.first !== undefined || firesByHand(job.laserTest),
       ...(job.laserTest === undefined ? {} : { test: job.laserTest }),
       ...(s?.planned === undefined ? {} : { planned: s.planned }),
       ...(job.laserStep === undefined ? {} : { running: job.laserStep }),
@@ -1071,6 +1094,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
       // DF84: the report's `Bf` and position belong to the lines acknowledged so far
       c.ackedAtReport = sender.acknowledged
       noteSwitchEnds(c, s)
+      watchOutput(c, s.spindle)
       // DF243: out of the hold (resumed, the machine's cycle-start button, a door, a reset, an
       // alarm) GRBL has restored or dropped the spindle stop override
       if (c.holdSpindle !== undefined && !s.state.startsWith('Hold')) c.holdSpindle = undefined
@@ -3621,7 +3645,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     expect: { workZero: Vec3; machineKey: string; target: TargetKind },
     laser: RunLaser | undefined,
     laserSafety: boolean,
-    laserTest: LaserTestKind | undefined,
+    laserTest: LaserJobKind | undefined,
   ): Promise<AppResult<void>> {
     const where = 'machineHost.jobStart'
     const c = conn
@@ -4008,10 +4032,10 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     const stretch = stretchOf(job)
     const can = laserStepsOf(job)
     // LZ5: a calibration test measures the heights: shifting them would spoil the reading; and only
-    // the Offset test, which has no marks of its own, takes a power from the window
+    // the Offset test and a session, which have no marks of their own, take a power from the window
     if (step === 'focusHere' && job.laserTest !== undefined)
       return refuse('the focus is what this test measures', 'laserCalibration')
-    if ((fire !== undefined) !== (step === 'testFire' && job.laserTest === 'offset'))
+    if ((fire !== undefined) !== (step === 'testFire' && firesByHand(job.laserTest)))
       return refuse(
         fire === undefined
           ? 'enter the power and the speed of the test fire'
@@ -4169,7 +4193,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
   ): Promise<AppResult<void>> {
     let stretch = own
     if (fire !== undefined) {
-      // the Offset test's: the window's power, inside the laser's own range
+      // a program without marks: the window's power, inside the laser's own range
       const range = job.laser!.settings
       const s = Math.round(fire.power * range['30'])
       if (s < Math.max(1, range['31']) || s > range['30'])
@@ -4218,7 +4242,16 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
       testFireLines(stretch).map((l) => c.sender.command(l, { timeoutMs })),
     )
     const failed = answers.find((r) => r.isErr())
-    const off = failed === undefined ? await confirmOff(c.sender) : failed.map(() => undefined)
+    let off = failed === undefined ? await confirmOff(c.sender) : failed.map(() => undefined)
+    if (off.isOk()) {
+      // DF1230: the watch takes over from a report requested after the `M5`; the shot's own are past
+      const after = await c.sender.freshStatus()
+      if (after === undefined)
+        off = fail('machine.connection', 'no status report after the test fire', {
+          where: 'machineHost.testFire',
+        })
+      else if (after.spindle > 0) off = Err(outputOn(after.spindle))
+    }
     if (off.isErr()) {
       // a stop by the operator ends as one; anything else is the run's failure
       void c.sender.failRun(off.unwrapErr())

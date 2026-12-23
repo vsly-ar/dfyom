@@ -46,7 +46,13 @@ export function useManualControl(doc: ProjectDoc | undefined): boolean {
 }
 
 /** The tab's scrolling body: the reason chip, then the tab's controls. */
-function TabBody({ tab, children }: { tab: string; children: React.ReactNode }): React.JSX.Element {
+export function TabBody({
+  tab,
+  children,
+}: {
+  tab: string
+  children: React.ReactNode
+}): React.JSX.Element {
   return (
     <div className={styles['dockTab']} data-run-tab={tab}>
       {children}
@@ -250,12 +256,6 @@ export function CalibrationPanel({ doc }: { doc: ProjectDoc | undefined }): Reac
             {runMessages.calibration.button}
           </Button>
         ) : null}
-        {/* DF234 LZ5: the laser's offset, focus and material test (run-laser-calibration.md) */}
-        {status.laser === undefined ? null : (
-          <Button disabled={gate !== null} {...described} onClick={() => a.setLaserTestOpen(true)}>
-            {runMessages.laserTest.button}
-          </Button>
-        )}
       </div>
     </TabBody>
   )

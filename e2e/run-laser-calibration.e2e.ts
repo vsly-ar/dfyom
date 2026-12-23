@@ -1,13 +1,14 @@
 // DF234 LZ5: laser calibration in the real app on the virtual machine: a machine whose laser was
 // never measured gets its offset and focus height from the Offset test (safety list, power tick,
 // jog to the mark, a test fire), the height again from the Focus lines on scrap, and a preset from
-// the Grid on the plan's stock; every value ends in the library, beam minus spindle.
+// the Grid on the plan's stock; every value ends in the library, beam minus spindle. DF1230: the
+// Laser tab before the connection, not measured and measured, and its Test fire session.
 // Windows stay hidden (fixture). With DFYOM_SHOTS=<dir>: lz5-<name>-{light,dark}.png at 1280×800.
 // Doc: docs/modes/run-laser-calibration.md#testing
 import type { Locator, Page } from '@playwright/test'
 import type { RunStatus } from '../src/core/run/service'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, homeAndWait, test } from './app.fixture'
+import { expect, homeAndWait, selectDockTab, test } from './app.fixture'
 
 const SHOTS = process.env['DFYOM_SHOTS']
 type Root = { document: { documentElement: { setAttribute(n: string, v: string): void } } }
@@ -89,6 +90,14 @@ test('DF234 LZ5: laser calibration: offset, focus lines, material grid, preset @
 
   await page.getByRole('radio', { name: 'Run' }).click()
   const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  // DF1230: the tab is there before anything is connected, with what is not measured yet
+  const panel = page.locator('[data-run-tab="laser"]')
+  const testFire = panel.getByRole('button', { name: 'Test fire…' })
+  await selectDockTab(page, 'Laser')
+  await expect(panel.getByText('Not measured')).toHaveCount(2)
+  await expect(panel).toContainText('Not connected')
+  await expect(testFire).toBeDisabled()
+  await capture(page, 'tab-not-connected')
   await call(page, 'run.connection.open', {
     target: 'virtual',
     planId,
@@ -99,6 +108,12 @@ test('DF234 LZ5: laser calibration: offset, focus lines, material grid, preset @
   await expect(page.getByRole('group', { name: 'Machine' }).getByText('Idle')).toBeVisible({
     timeout: 60_000,
   })
+
+  // the first simulation showed its own tab
+  await selectDockTab(page, 'Laser')
+  await expect(testFire).toBeEnabled()
+  await expect(panel).toContainText('Spindle mode')
+  await capture(page, 'tab-not-measured')
 
   /** The head to a place in work coordinates: up first, then over, then down. */
   const goTo = async (to: readonly [number, number, number], top = 22): Promise<void> => {
@@ -135,8 +150,8 @@ test('DF234 LZ5: laser calibration: offset, focus lines, material grid, preset @
   }
   const open = async (kind: string) => {
     if (!(await dialog.isVisible())) {
-      await page.getByRole('tab', { name: 'Calibration' }).click()
-      await page.getByRole('button', { name: 'Laser…' }).click()
+      await selectDockTab(page, 'Laser')
+      await panel.getByRole('button', { name: 'Calibrate…' }).click()
     }
     await dialog.getByRole('radio', { name: kind }).click()
   }
@@ -262,6 +277,55 @@ test('DF234 LZ5: laser calibration: offset, focus lines, material grid, preset @
     speed: { source: '2000 mm/min' },
     passes: 1,
   })
+
+  // DF1230: a session from the tab: the preset, one dialog to the laser, a shot, a jog, Finish
+  await dialog.getByRole('button', { name: 'Close' }).click()
+  await goTo([20, 20, 15])
+  await expect(panel).toContainText('X −45 Y 2 mm')
+  await panel.getByRole('combobox', { name: 'Preset' }).click()
+  await page.getByRole('option', { name: 'Birch marks' }).click()
+  await expect(panel.getByRole('textbox', { name: 'Power (%)' })).toHaveValue('60')
+  await expect(panel.locator('[data-burn-time]')).toHaveText('0.1 s')
+  await panel.getByRole('textbox', { name: 'Speed (mm/min)' }).fill('300')
+  await expect(testFire).toBeEnabled()
+  await capture(page, 'tab-measured')
+  await testFire.click()
+  const session = page.getByRole('dialog', { name: 'Test fire' })
+  const go = session.getByRole('button', { name: 'Start' })
+  await expect(session.getByRole('checkbox')).toHaveCount(3)
+  await capture(page, 'session-start')
+  for (const t of await session.getByRole('checkbox').all()) {
+    await expect(go).toBeDisabled()
+    await t.click()
+  }
+  const before = (await status()).mpos
+  await go.click()
+  const shot = session.getByRole('button', { name: 'Test fire', exact: true })
+  const done = session.getByRole('button', { name: 'Finish' })
+  await expect(shot).toBeEnabled({ timeout: 60_000 })
+  expect((await status()).laserMode).toBe(true)
+  expect((await status()).mpos).toEqual(before)
+  await capture(page, 'session-laser')
+  await shot.click()
+  await expect
+    .poll(async () => (await status()).job?.headChange?.steps?.running, { timeout: 60_000 })
+    .toBeUndefined()
+  await goTo([24, 20, 15])
+  await expect(shot).toBeEnabled({ timeout: 60_000 })
+  await session.getByRole('button', { name: 'Minimize' }).click()
+  await expect(panel).toContainText('Laser mode')
+  await expect(testFire).toBeDisabled()
+  await capture(page, 'tab-laser-mode')
+  await page.getByRole('button', { name: 'Show instructions' }).first().click()
+  await done.click()
+  const off = session.getByRole('checkbox', { name: 'Laser power off' })
+  await expect(off).toBeVisible({ timeout: 60_000 })
+  await capture(page, 'session-finish')
+  await off.click()
+  await session.getByRole('button', { name: 'Done' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0, { timeout: 60_000 })
+  await expect(testFire).toBeEnabled({ timeout: 60_000 })
+  expect((await status()).laserMode).not.toBe(true)
   expect((await status()).simulation?.findings ?? []).toEqual([])
   expect(dfyom.rendererErrors).toEqual([])
 })

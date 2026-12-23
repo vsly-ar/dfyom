@@ -4275,6 +4275,33 @@ p.endNote {
   gap: var(--space-2);
 }
 
+/* DF1230: the test fire's fields with its burn time and button at the end, on one row where the
+   pane has the room, so the button is in view in a low dock too */
+.laserFireRow {
+  justify-self: stretch;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-2);
+}
+
+.laserFireRow > .quickCutsCell {
+  flex: 1 1 7rem;
+  max-inline-size: 11rem;
+}
+
+.laserFireRow > .withChip {
+  min-block-size: var(--control-md);
+}
+
+/* the measured values with Calibrate… beside them */
+.laserMeasured {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+}
+
 /* the Offset test's steps: the fire's fields and button, then the readings beside their buttons */
 .laserFire {
   display: grid;

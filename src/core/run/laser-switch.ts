@@ -25,6 +25,13 @@ const Num = z.number().finite()
 export const LASER_TESTS = ['offset', 'focus', 'grid'] as const
 export type LaserTestKind = (typeof LASER_TESTS)[number]
 
+/** The jobs with the laser and no plan: the tests and the Laser tab's session (DF1230). */
+export const LASER_JOBS = [...LASER_TESTS, 'fire'] as const
+export type LaserJobKind = (typeof LASER_JOBS)[number]
+/** Those whose program has no marks: the test fire takes its power from the window. */
+export const firesByHand = (kind: LaserJobKind | undefined): boolean =>
+  kind === 'offset' || kind === 'fire'
+
 /** `$30`, `$31`, `$32` by number. */
 export const HeadSettingsSchema = z.object({ '30': Num, '31': Num, '32': Num })
 export type HeadSettings = z.output<typeof HeadSettingsSchema>

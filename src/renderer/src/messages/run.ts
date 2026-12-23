@@ -36,6 +36,7 @@ export const RUN_ARTICLES = {
   feedHold: { article: 'feed-hold' },
   holdSpindle: { article: 'feed-hold', anchor: 'spindle-off-while-held' },
   laser: { article: 'laser-head', anchor: 'in-run' },
+  laserTab: { article: 'laser-head', anchor: 'test-fire' },
   overrides: { article: 'overrides' },
   feedOverride: { article: 'overrides', anchor: 'feed' },
   spindleOverride: { article: 'overrides', anchor: 'spindle' },
@@ -1896,6 +1897,9 @@ export const runMessages = {
       manualSpindle: 'Speed set by hand',
       laserMode: 'Laser mode',
       spindleReset: 'Controller reset · home again',
+      laserWatch: 'Output was on',
+      laserRange: 'Power out of range',
+      laserSafety: 'Laser safety list',
     } as Readonly<Record<string, string>>,
     refused: {
       spindleNotIdle: 'Stop the jog first: the spindle turns on only while the machine is idle.',
@@ -1907,6 +1911,10 @@ export const runMessages = {
       laserMode: 'The controller is in laser mode ($32=1): no spindle control.',
       spindleReset:
         'The jog did not stop in time: the controller was reset to stop the spindle. Home again.',
+      laserWatch:
+        'The controller reported its output on while DFYOM fired nothing, so it was stopped. Something else turned it on: a pendant or another program. Find it before you use the laser.',
+      laserRange: 'The laser cannot do this power: see its range in the Library.',
+      laserSafety: 'Tick the laser safety list first.',
     } as Readonly<Record<string, string>>,
   },
 
@@ -3403,9 +3411,42 @@ export const runMessages = {
       'It changes the power inside cuts or uses M4 as laser files do, but the controller is in spindle mode: the spindle would turn at those values.',
   },
 
-  /** DF234 LZ5: Run › Calibration › Laser… (docs/modes/run-laser-calibration.md). */
+  /** DF1230: the Laser tab and its Test fire (docs/modes/run-laser.md#the-laser-tab). */
+  laserTab: {
+    tab: 'Laser',
+    active: 'laser mode',
+    wavelength: (nm: number) => `${nm} nm`,
+    spindleMode: 'Spindle mode',
+    laserMode: 'Laser mode',
+    restorePending: 'Restore pending',
+    noLaser: 'No laser head',
+    hint: 'The laser beside the spindle, as the Library’s machine has it. Offset: from the spindle’s axis to the beam. Focus: how far the sharpest spot lies below the spindle nose. Switch the laser’s supply on last and off first. In laser mode the way back is under Connection.',
+    button: 'Test fire…',
+    title: 'Test fire',
+    info: 'About the test fire',
+    fireHint:
+      'Burns a cross of 2 mm where the beam stands. It needs no plan, no work zero and no measured offset. The controller goes to laser mode until you press Finish; nothing moves at the start or at the end. Goggles on, and the leg of the laser up before you jog.',
+    description: 'The controller goes to laser mode; nothing moves.',
+    start: 'Start',
+    cancel: 'Cancel',
+    done: 'Done',
+    changeDescription: 'The output is off. Continue once the other device has no power.',
+    powerGate: 'Tick Spindle power off',
+    preset: 'Preset',
+    choosePreset: 'Choose',
+    invalid: 'Not valid',
+    burns: (seconds: number) => `${seconds < 9.95 ? seconds.toFixed(1) : Math.ceil(seconds)} s`,
+    toolAtZero: 'Tool at Z0',
+    toolAtZeroHint:
+      'The tool in the spindle stands at or below the work zero. Beside the stock that is fine; over it, a jog would drag the tool. Jog Z up first.',
+    stepsHint:
+      'Burns a cross of 2 mm where the beam stands, once per click, with the power and speed above. Jog in between with the beam off. Finish switches back to spindle mode.',
+    failed: 'The test fire stopped with an error',
+  },
+
+  /** DF234 LZ5: Run › Laser › Calibrate… (docs/modes/run-laser-calibration.md). */
   laserTest: {
-    button: 'Laser…',
+    button: 'Calibrate…',
     title: 'Laser calibration',
     description:
       'Measure where the beam is and how high it must stand, and find a power and speed.',
@@ -3523,6 +3564,8 @@ export const runMessages = {
     line: (line: number) => `At line ${line}.`,
     didHold: 'DFYOM held the feed and reset the controller, so no later line ran.',
     nextHome: 'Home the machine again and check the work zero before the next run.',
+    /** DF1230: after a laser session. */
+    nextLaser: 'Switch the laser’s supply off before you go on.',
     nextCheck: 'Check the work zero and the program, then start the run again.',
     /**
      * Hardening DF550 (UX audit 3 H5): a run refused for a plan error (`plan.*`): nothing moved,

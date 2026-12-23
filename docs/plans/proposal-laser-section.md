@@ -1,6 +1,6 @@
 # Proposal: a Laser section in Run
 
-Status: accepted by delegation (2026-12-23, LSQ1 and LSQ2 taken as recommended, (a); the user can still change them) · Tracked as hardening [DF1230](hardening.md#intake-user-feedback-goes-here) · Builds on: [run-laser.md](../modes/run-laser.md) (switch, safety list, steps, restore), [run-laser-calibration.md](../modes/run-laser-calibration.md) (the tests, a job without a plan), [run-layout.md § 3](../modes/run-layout.md#3-the-dock-under-the-3d-view) (the dock), [run-tool-setter-outline.md](../modes/run-tool-setter-outline.md#r3--trace-outline-in-the-pre-flight) (Trace outline), [run-goto.md](../modes/run-goto.md) · GRBL facts: [proposal-laser.md § 1](proposal-laser.md#1-grbl-11-laser-facts) · Last updated: 2026-12-23
+Status: accepted by delegation (2026-12-23, LSQ1 and LSQ2 taken as recommended, (a); the user can still change them); LS1 implemented 2026-12-23, LS2 and LS3 not yet · Tracked as hardening [DF1230](hardening.md#intake-user-feedback-goes-here) · Builds on: [run-laser.md](../modes/run-laser.md) (switch, safety list, steps, restore), [run-laser-calibration.md](../modes/run-laser-calibration.md) (the tests, a job without a plan), [run-layout.md § 3](../modes/run-layout.md#3-the-dock-under-the-3d-view) (the dock), [run-tool-setter-outline.md](../modes/run-tool-setter-outline.md#r3--trace-outline-in-the-pre-flight) (Trace outline), [run-goto.md](../modes/run-goto.md) · GRBL facts: [proposal-laser.md § 1](proposal-laser.md#1-grbl-11-laser-facts) · Last updated: 2026-12-23
 
 The user, with a laser beside the spindle for the first time: "easy to say 'test fire', but I see no such thing in the Run mode or a section for the laser at all". The functions exist, but only inside a run's head change and behind one button of the Calibration tab.
 
@@ -168,21 +168,20 @@ As in a run, by the same code: main saves the record durably before the first wr
 
 ### How the beam could be on, and what prevents it
 
-| Way                                                                   | Prevented by                                                                                                                                                                                                         |
-| --------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A window, main or the computer dies during a shot                     | All lines of the cross go out at once (under 100 bytes, inside GRBL's 128-byte buffer) and end in `M5`. The controller finishes them alone                                                                           |
-| The cable fails half way through those lines                          | `M4` is dark at every standstill, also without `M5`; at the next connect the output is turned off before the restore                                                                                                 |
-| Stop, Esc, feed hold during a shot                                    | Hold, then reset; GRBL's reset stops the spindle output                                                                                                                                                              |
-| The dialog is minimised or closed during a shot                       | It ends the session, as in a run. In the wait between shots the output is confirmed off                                                                                                                              |
-| A double click                                                        | One step at a time (`laserBusy`); no key is the default                                                                                                                                                              |
-| An old `M3`/`M4` still modal when something moves                     | Laser mode: `M5 S0` and `$G` before every move from standstill (DF771). **New** for LS2 and LS3: the same proof in spindle mode, because on a shared signal `M3 S` lights a powered laser there too, at a standstill |
-| A pendant or another sender turns the output on while a session waits | **New:** a report with `S` over 0 while no shot runs ends the session by the controlled stop. Today it is found only at the next move                                                                                |
-| Power higher than entered                                             | The `S` range is written and read back; the power override is capped at 100 %; a feed override above 100 % can raise `M4`'s power, at most to `$30`                                                                  |
-| A longer burn than shown                                              | The time counts the feed override read just before; DFYOM changes no override during a shot                                                                                                                          |
-| **After the session: a spindle start with the laser still powered**   | The tick **Laser power off** at Finish; the line **Laser power off** before every spindle start. Not detectable by DFYOM on a shared signal: this one rests on the user                                              |
-| Laser mode left on after a crash, then another sender                 | The record restores at DFYOM's next connect; another program knows nothing of it. The LASER badge and the tab's dot show it while connected                                                                          |
-| The controller powers up, resets or is flashed                        | GRBL turns the output off when it starts. What the pin does before that is the board's: the (i) says to switch the laser's supply on last and off first. Not measured on the user's board                            |
-| Somebody else comes near while a session waits                        | Not preventable; the list, the badge and the dot. The beam is off until a click                                                                                                                                      |
+LS1's table, with its tests, is now [in run-laser.md](../modes/run-laser.md#how-the-beam-could-be-on), and [the watch](../modes/run-laser.md#the-watch) on the reported `S`. Still to come with LS2 and LS3:
+
+| Way                                             | Prevented by                                                                                                                                                                                         |
+| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| An old `M3`/`M4` still modal when a move starts | Laser mode: `M5 S0` and `$G` before every move from standstill (DF771). **New:** the same proof in spindle mode, because on a shared signal `M3 S` lights a powered laser there too, at a standstill |
+
+### What building LS1 changed
+
+- **The watch covers every job that waits at a head change**, not only a session, and in the stages before the switch and at the way back too: on a shared signal a pendant's `M3 S` lights a powered laser in spindle mode.
+- **A missing report after a shot ends the session.** The watch takes over from a report requested after the shot's `M5`; without one nothing says that the output is off.
+- **Stop during a shot was slow:** the reset waited for the answers of lines that a hold keeps back, 5 s at most. The beam was dark meanwhile, as the motion stood. It now resets as soon as the machine stands.
+- **The watch cannot see an `M4` at a standstill:** GRBL reports the `S` it puts out, which is 0 then.
+- **A hidden Laser tab took a pane:** with no laser, moving Spindle away left a pane nobody sees, which counted against the four. Hidden tabs now join the pane beside them ([run-layout.md](../modes/run-layout.md)).
+- **DF1231:** a test did overwrite the journal and the program of a stopped cut, as § 4 says. Fixed on its own, before LS1.
 
 ## 4. Reuse and changes
 
@@ -209,11 +208,11 @@ No schema change: nothing new is stored in the project or the library.
 
 By value for this user; each ships alone.
 
-| Slice   | Content                                                                            | Size   | Why here                                                                                             |
-| ------- | ---------------------------------------------------------------------------------- | ------ | ---------------------------------------------------------------------------------------------------- |
-| **LS1** | The tab (values, mode, Calibrate… moved) and Test fire as a session, without trace | M      | The user's sentence, answered. Works with a rough offset or none. If it must be split: the tab first |
-| **LS2** | Beam readout, Over the point, Zero at beam                                         | S      | Makes the rough offset harmless for etching; almost all of it exists                                 |
-| **LS3** | Frame and Focus check before a run                                                 | S to M | Good to have earlier than the head change, but a run offers both already                             |
+| Slice                     | Content                                                                                                                                 | Size   | Why here                                                                                             |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ------ | ---------------------------------------------------------------------------------------------------- |
+| **LS1** (done 2026-12-23) | The tab (values, mode, Calibrate… moved) and Test fire as a session, without trace: [run-laser.md](../modes/run-laser.md#the-laser-tab) | M      | The user's sentence, answered. Works with a rough offset or none. If it must be split: the tab first |
+| **LS2**                   | Beam readout, Over the point, Zero at beam                                                                                              | S      | Makes the rough offset harmless for etching; almost all of it exists                                 |
+| **LS3**                   | Frame and Focus check before a run                                                                                                      | S to M | Good to have earlier than the head change, but a run offers both already                             |
 
 Each slice moves its part of this design into [run-laser.md](../modes/run-laser.md), [run-layout.md](../modes/run-layout.md) and, for LS1, [run-laser-calibration.md](../modes/run-laser-calibration.md) and [run.md § 7](../modes/run.md#7-what-dfyom-never-does-on-a-real-machine) (the switch also happens in a session), with the `laser-head` help article.
 

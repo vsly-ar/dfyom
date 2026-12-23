@@ -47,7 +47,7 @@ import {
   type HeadMachine,
   type HeadRestorePort,
   type HeadSettings,
-  type LaserTestKind,
+  type LaserJobKind,
   type RunLaser,
 } from '../laser-switch'
 import { HeadKeeper } from './head-keeper'
@@ -1934,7 +1934,7 @@ export class MachineClient implements MachineService {
       readonly workZero: Vec3
       readonly machineKey: string
       readonly laserSafety?: boolean
-      readonly laserTest?: LaserTestKind
+      readonly laserTest?: LaserJobKind
     },
     about?: JobAbout | FileJobAbout,
   ): AsyncAppResult<RunningJob> {

@@ -10,7 +10,7 @@ import { PROBE_KINDS } from '../../library/machine.dto'
 import { MAX_TIME_SCALE } from '../clock'
 import { SerialPortInfoSchema } from '../serial'
 import { SETTINGS_WRITE_MAX, SettingChangeSchema } from '../grbl/settings-write'
-import { HeadSettingsSchema, LASER_TESTS, RunLaserSchema } from '../laser-switch'
+import { HeadSettingsSchema, LASER_JOBS, RunLaserSchema } from '../laser-switch'
 import { SETTER_STALE_REASONS } from '../tool-setter'
 import {
   SIM_TURNS,
@@ -195,7 +195,7 @@ export const HeadChangeStatusSchema = HeadWaitSchema.extend({
       focus: z.boolean(),
       testFire: z.boolean(),
       /** LZ5: the run is a calibration test: no Focus here; Offset can measure. */
-      test: z.enum(LASER_TESTS).exactOptional(),
+      test: z.enum(LASER_JOBS).exactOptional(),
       /** How far the tool sticks out (mm) for the focus height to be right, as the program says. */
       planned: z.object({ stickout: Num, tool: z.string() }).exactOptional(),
       running: z.enum(LASER_STEPS).exactOptional(),
@@ -980,7 +980,7 @@ export const MainMessage = z.discriminatedUnion('type', [
     /** DF234 LZ4: the safety list was ticked for this run; a real laser run needs it. */
     laserSafety: z.boolean().exactOptional(),
     /** DF234 LZ5: the program is this calibration test (docs/modes/run-laser-calibration.md). */
-    laserTest: z.enum(LASER_TESTS).exactOptional(),
+    laserTest: z.enum(LASER_JOBS).exactOptional(),
   }),
   /** DF234 LZ4: a step before Start laser; Frame and Focus check answer once they move. */
   request('laserStep', {

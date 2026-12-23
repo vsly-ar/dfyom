@@ -11,13 +11,15 @@ import type { EmulatorOptions } from '../grbl/emulator/emulator'
 import type { MotionSegment } from '../grbl/emulator/motion-tap'
 import { loopbackSerialPorts } from '../grbl/loopback.fixture'
 import type { RunSummary } from '../grbl/sender'
-import type { LaserTestKind } from '../laser-switch'
+import type { HeadRecord, LaserJobKind } from '../laser-switch'
+import { laserFromDTO } from '../../library/laser'
+import { laserTestProgram } from '../laser-tests'
 import { MachineClient } from './client'
 import { inProcessHostFactory } from './in-process'
 import type { LaserFire, LaserStep } from './protocol'
 
 const SPINDLE = { 30: 24000, 31: 2400, 32: 0 }
-const SETTINGS: Record<number, number> = {
+export const SETTINGS: Record<number, number> = {
   24: 600,
   25: 6000,
   27: 1,
@@ -62,6 +64,23 @@ export const marks = (feed = 600) => [
   'M5',
 ]
 
+/** The Laser tab's session (DF1230), as `run.laserTest.start` builds it. */
+export const session = (): readonly string[] =>
+  expectOk(
+    laserTestProgram(
+      { test: 'fire' },
+      {
+        generator: 'DFYOM test',
+        laser: expectOk(laserFromDTO(MACHINE.laser!)),
+        spindleControl: 'gcode',
+        tip: [0, 0, 0],
+        topZ: 30,
+        maxFeed: 6000,
+        acceleration: 500,
+      },
+    ),
+  ).lines
+
 const clients: MachineClient[] = []
 afterEach(() => {
   for (const c of clients.splice(0)) c.close()
@@ -83,23 +102,32 @@ export async function rig(
     timeScale: timeScale as 60,
     emulator: { homing: true, settings: SETTINGS, position: [-5, -5, -5], ...emulator },
   })
+  const records: HeadRecord[] = []
   const client = new MachineClient({
     factory: inProcessHostFactory({ timers: systemTimerHost, serial: ports, throttleMs: 5 }),
     logLevel: 'error',
     headRestore: {
-      load: () => Promise.resolve([]),
-      save: () => Promise.resolve(Ok(undefined)),
-      clear: () => Promise.resolve(),
+      load: () => Promise.resolve([...records]),
+      save: (r) => {
+        records.splice(0, Infinity, r)
+        return Promise.resolve(Ok(undefined))
+      },
+      clear: () => {
+        records.length = 0
+        return Promise.resolve()
+      },
     },
     reconnect: { enabled: () => false },
   })
   clients.push(client)
-  expectOk(
-    await client.connect(
-      { kind: 'serial', path: '/dev/cu.usbmodem1101', baud: 115_200, machineKey: 'k' },
-      { machine: { ...MACHINE, laser: { ...MACHINE.laser!, ...laser } } },
-    ),
-  )
+  const connect = async () =>
+    expectOk(
+      await client.connect(
+        { kind: 'serial', path: '/dev/cu.usbmodem1101', baud: 115_200, machineKey: 'k' },
+        { machine: { ...MACHINE, laser: { ...MACHINE.laser!, ...laser } } },
+      ),
+    )
+  await connect()
   const port = () => ports.opened.at(-1)!
   const tap: MotionSegment[] = []
   port().emulator.setMotionTap((s) => tap.push(s))
@@ -108,7 +136,7 @@ export async function rig(
   const idle = () => waitFor(() => client.status().state === 'Idle')
   await waitFor(() => client.status().mpos[2] === -30 && client.status().state === 'Idle')
   expectOk(await client.machine({ kind: 'setWorkZero', axes: ['x', 'y', 'z'] }))
-  const start = async (lines: readonly string[], laserSafety = true, laserTest?: LaserTestKind) => {
+  const start = async (lines: readonly string[], laserSafety = true, laserTest?: LaserJobKind) => {
     tap.length = 0
     const r = await client.startJob(
       'job',
@@ -133,7 +161,7 @@ export async function rig(
   const go = (n: number, opts: object) =>
     client.controlJob('job', 'continue', { headChange: n, ...opts })
   /** Runs to the head change and switches: nothing burns yet. */
-  const switched = async (lines: readonly string[] = marks(), laserTest?: LaserTestKind) => {
+  const switched = async (lines: readonly string[] = marks(), laserTest?: LaserJobKind) => {
     const run = expectOk(await start(lines, true, laserTest))
     expect(await waitFor(() => head()?.stage === 'confirm')).toBe(true)
     expectOk(await go(1, { powerOff: true }))
@@ -165,6 +193,8 @@ export async function rig(
   const eeprom = () => [30, 31, 32].map((n) => port().emulator.setting(n))
   return {
     client,
+    connect,
+    records,
     port,
     tap,
     start,

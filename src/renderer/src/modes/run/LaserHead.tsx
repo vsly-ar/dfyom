@@ -24,11 +24,13 @@ import {
   FieldInput,
   focusMinimized,
   Icon,
+  Info,
   LabelInfo,
   StatusChip,
   Tooltip,
 } from '../../ui'
 import { JogPad, type JogControls } from './JogPad'
+import { LaserFireFields, useLaserFire } from './LaserFire'
 import {
   actionText,
   actionTitle,
@@ -46,6 +48,7 @@ import { WorkOffsetNotice } from './WorkOffsetNotice'
 import styles from './Run.module.css'
 
 const m = runMessages.laser
+const tab = runMessages.laserTab
 
 export type HeadChangeView = NonNullable<NonNullable<HostStatus['job']>['headChange']>
 
@@ -91,6 +94,7 @@ function HeadNotices({
  */
 export function HeadChangeDialog({
   change,
+  session = false,
   open,
   busy,
   units,
@@ -100,6 +104,8 @@ export function HeadChangeDialog({
   onConfirm,
 }: {
   change: HeadChangeView
+  /** DF1230: a Laser tab session, not a run: its own words. */
+  session?: boolean
   open: boolean
   busy: boolean
   units: ProjectDoc['unitSystem']
@@ -115,7 +121,7 @@ export function HeadChangeDialog({
   const toLaser = change.to === 'laser'
   const switching = change.stage === 'switching' || busy
   const asked = change.powerCheck
-  const title = m.title(change.n, headOf(change))
+  const title = session ? tab.title : m.title(change.n, headOf(change))
   const dialog = (
     <Dialog
       open={open}
@@ -125,7 +131,7 @@ export function HeadChangeDialog({
       initialFocus="dialog"
       onOpenChange={(o) => (o ? onOpen() : onLater())}
       title={title}
-      description={m.description}
+      description={session ? tab.changeDescription : m.description}
       about={{ label: m.info, more: { article: 'laser-head', anchor: 'in-run' } }}
       footer={
         <RunDialogFooter>
@@ -138,7 +144,7 @@ export function HeadChangeDialog({
               onConfirm(ticked)
             }}
           >
-            {switching ? m.switching : toLaser ? m.toLaser : m.toSpindle}
+            {switching ? m.switching : toLaser ? m.toLaser : session ? tab.done : m.toSpindle}
           </Button>
         </RunDialogFooter>
       }
@@ -226,6 +232,9 @@ export function LaserStepsDialog({
     feed: toMm(numberOf(fireSpeed), units),
   }
   const canFire = fire.power > 0 && fire.power <= 1 && fire.feed > 0
+  /** DF1230: the session's values are the Laser tab's, still editable here. */
+  const entry = useLaserFire()
+  const session = test === 'fire'
   const measure = (part: 'mark' | 'focus') => {
     setTried(true)
     void store.getState().measureLaser(part)
@@ -241,7 +250,7 @@ export function LaserStepsDialog({
     </Button>
   )
   const shift = steps?.focusShift
-  const title = m.title(change.n, headOf(change))
+  const title = session ? tab.title : m.title(change.n, headOf(change))
   const dialog = (
     <Dialog
       open={open}
@@ -265,13 +274,29 @@ export function LaserStepsDialog({
             disabled={busy || offset}
             onClick={() => go('start')}
           >
-            {test === 'offset' ? m.finish : m.start}
+            {test === 'offset' || session ? m.finish : m.start}
           </Button>
         </RunDialogFooter>
       }
     >
       <div className={styles['headChange']} data-head-change="laser">
-        {test === 'offset' ? (
+        {session ? (
+          <LaserFireFields entry={entry} units={units} disabled={running !== undefined}>
+            <Button
+              disabled={busy || entry.fire === undefined}
+              data-laser-step="testFire"
+              onClick={() => {
+                setTried(true)
+                void store.getState().laserStep('testFire', entry.fire)
+              }}
+            >
+              {running === 'testFire' ? m.firing : m.testFire}
+            </Button>
+            <Info label={runMessages.about(m.testFire)} align="start" testId="session-info">
+              {runTip('laserTab', tab.stepsHint)}
+            </Info>
+          </LaserFireFields>
+        ) : test === 'offset' ? (
           <>
             <LabelInfo
               as="span"
@@ -332,7 +357,7 @@ export function LaserStepsDialog({
             {m.steps}
           </LabelInfo>
         )}
-        {test === 'offset' ? null : (
+        {test === 'offset' || session ? null : (
           <div className={styles['buttons']} role="group" aria-label={m.steps}>
             {button('frame', steps?.frame)}
             {button('focus', steps?.focus)}

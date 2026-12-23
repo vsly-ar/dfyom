@@ -10,6 +10,7 @@
 import { describe, expect, it } from 'vitest'
 import { AppSettingsSchema, DEFAULT_SETTINGS, mergeSettings } from '../../../shared/settings'
 import {
+  absorbHidden,
   canShowBeside,
   clampHeight,
   defaultLayout,
@@ -669,5 +670,39 @@ describe('dock drag (DF228 RL7)', () => {
     expect(at(600, 100)).toEqual({ kind: 'edge', at: 'calibration', side: 'right' })
     // outside every pane
     expect(at(320, 300)).toBeUndefined()
+  })
+})
+
+describe('hidden tabs left alone in a pane (DF1230)', () => {
+  const LASER: DockTabSpec = { id: 'laser', minWidthRem: 18, notDefault: true }
+  const specs = [PROBING, SPINDLE, LASER, GCODE]
+  const pane = (tabs: string[], fraction: number) => ({ tabs, selected: tabs[0]!, fraction })
+  const layout: DockLayout = {
+    state: 'expanded',
+    height: 15,
+    panes: [pane(['probing'], 0.3), pane(['spindle', 'laser'], 0.3), pane(['gcode'], 0.4)],
+  }
+  const without = new Set(['probing', 'spindle', 'gcode'])
+
+  it('join the pane beside it when the last shown tab leaves', () => {
+    const moved = moveToPane(layout, 'spindle', 'gcode', specs)
+    const next = absorbHidden(layout, moved, without)
+    expect(next.panes.map((p) => p.tabs)).toEqual([
+      ['probing', 'laser'],
+      ['gcode', 'spindle'],
+    ])
+    expect(next.panes.map((p) => p.selected)).toEqual(['probing', 'spindle'])
+    expect(next.panes.reduce((n, p) => n + p.fraction, 0)).toBeCloseTo(1)
+    // the first pane's go to the right
+    const first = { ...layout, panes: [layout.panes[1]!, layout.panes[0]!, layout.panes[2]!] }
+    const toRight = absorbHidden(first, moveToPane(first, 'spindle', 'gcode', specs), without)
+    expect(toRight.panes[0]!.tabs).toEqual(['probing', 'laser'])
+  })
+
+  it('stay where they are while they show, and in a pane that was theirs alone', () => {
+    const moved = moveToPane(layout, 'spindle', 'gcode', specs)
+    expect(absorbHidden(layout, moved, new Set([...without, 'laser']))).toBe(moved)
+    const next = moveToPane(moved, 'probing', 'gcode', specs)
+    expect(absorbHidden(moved, next, without)).toBe(next)
   })
 })

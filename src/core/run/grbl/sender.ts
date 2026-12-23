@@ -1536,7 +1536,9 @@ export class GrblSender {
     // the next regular poll brings the next report.
     if (run.phase === 'stopping') {
       // motion has stopped after our `!` (a report requested after it)
-      const commandsDone = !this.inflight.some((x) => x.kind === 'command' && !x.cmd.settled)
+      // (a held test fire's lines are never answered: DF1230)
+      const commandsDone =
+        run.feeding === true || !this.inflight.some((x) => x.kind === 'command' && !x.cmd.settled)
       if (this.holdMark !== undefined && this.reportsSeen > this.holdMark && commandsDone)
         if (state === 'Hold:0' || state === 'Idle' || report.state === 'Alarm') this.sendReset()
       return

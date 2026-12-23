@@ -1,7 +1,7 @@
 /**
  * The laser's calibration tests (DF234 LZ5): what the machine positions of the tool tip and of the
  * beam on one mark say about the laser (`laserOffset`, `focusHeight`), and the programs of the
- * Offset, Focus and Grid tests, in work coordinates, from the place the tool tip stands at. The
+ * Offset, Focus and Grid tests and of the Laser tab's session, in work coordinates, from the place the tool tip stands at. The
  * beam burns only in feed moves at a constant Z; every other move is a dark rapid. Pure, headless.
  * Doc: docs/modes/run-laser-calibration.md
  */
@@ -11,11 +11,11 @@ import { fail, Ok, type AppResult } from '../../shared/result'
 import type { Laser } from '../library/laser'
 import { LASER_PASSES_MAX } from '../library/laser.dto'
 import { TOOL_OUT_PAUSE } from '../post/export'
-import { focusComment } from '../post/grbl/head-change'
+import { focusComment, headChangeLine } from '../post/grbl/head-change'
 import { postGrblLines } from '../post/grbl/post'
 import type { Block } from '../post/program'
 import type { Vec3 } from '../toolpath/model'
-import type { LaserTestKind } from './laser-switch'
+import type { LaserJobKind } from './laser-switch'
 
 type XY = readonly [number, number]
 
@@ -127,6 +127,8 @@ export const LaserTestSpecSchema = z.discriminatedUnion('test', [
     interval: z.number().min(0.01).max(1),
     passes: z.number().int().min(1).max(LASER_PASSES_MAX).default(1),
   }),
+  // DF1230: the Laser tab's session (docs/modes/run-laser.md#the-laser-tab)
+  z.object({ test: z.literal('fire') }),
 ])
 export type LaserTestSpec = z.output<typeof LaserTestSpecSchema>
 export type LaserTestInput = z.input<typeof LaserTestSpecSchema>
@@ -171,10 +173,10 @@ export interface LaserTestReach {
 }
 
 export interface LaserTestProgram {
-  readonly test: LaserTestKind
+  readonly test: LaserJobKind
   readonly lines: readonly string[]
   readonly seconds: number
-  /** Absent for the Offset test: its program marks nothing. */
+  /** Absent for the Offset test and a session: their programs mark nothing. */
   readonly reach?: LaserTestReach
   readonly cells?: readonly LaserCell[]
   readonly focusLines?: readonly FocusLine[]
@@ -203,6 +205,24 @@ function strokeTime(length: number, feed: number, a: number): { seconds: number;
   return { seconds: length / v + v / a, reached: feed }
 }
 
+/**
+ * The session's program (DF1230): the change to the laser and the end, no move. It ends in the
+ * laser head, so the sender switches back at its end; not the post's, which raises Z at a change.
+ */
+function sessionProgram({ laser, generator }: LaserTestContext): LaserTestProgram {
+  const lines = [
+    '(Program: Laser test fire)',
+    `(Generator: ${generator.replace(/[()]/g, '')})`,
+    'G90 G94 G17 G21',
+    'G54',
+    'M5',
+    headChangeLine({ n: 1, to: 'laser', name: laser.name }),
+    'M5',
+    'M30',
+  ]
+  return { test: 'fire', lines, seconds: 0 }
+}
+
 /** The program of a test; refused (`input.malformed`) with every bound it breaks. */
 export function laserTestProgram(
   spec: LaserTestSpec,
@@ -210,6 +230,7 @@ export function laserTestProgram(
 ): AppResult<LaserTestProgram> {
   const where = 'laserTestProgram'
   const { laser, tip, topZ } = ctx
+  if (spec.test === 'fire') return Ok(sessionProgram(ctx))
   const issues: Issue[] = []
   const bad = (path: string[], rule: string, message: string, params = {}) =>
     issues.push({ path, rule, message, params })

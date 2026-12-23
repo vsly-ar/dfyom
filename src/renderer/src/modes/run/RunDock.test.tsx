@@ -96,6 +96,7 @@ describe("Run's dock (DF228 RL1)", () => {
       ['probing', false],
       ['calibration', false],
       ['spindle', false],
+      ['laser', true],
       ['quickCuts', false],
       ['gcode', true],
       ['console', true],
@@ -111,7 +112,7 @@ describe("Run's dock (DF228 RL1)", () => {
     ])
     expect(panes('xwide')).toEqual([
       ['calibration', 'probing'],
-      ['spindle', 'spindle'],
+      ['laser', 'spindle'],
       ['machineSettings', 'quickCuts'],
     ])
   })

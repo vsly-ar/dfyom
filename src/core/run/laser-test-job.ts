@@ -257,7 +257,7 @@ function stockProblems(
   },
 ): AppResult<z.output<typeof Problem>[]> {
   const { reach, laser, spec, status, where } = at
-  if (spec.test === 'offset') return Ok([])
+  if (spec.test === 'offset' || spec.test === 'fire') return Ok([])
   if (status.workZero.every((v) => v === 0))
     return Ok([
       { rule: 'zeroUnset', message: 'set the work zero first: where the stock lies is not known' },
@@ -369,7 +369,7 @@ export const runLaserTestStart = defineCommand({
   kind: 'job',
   name: 'run.laserTest.start',
   summary:
-    'Run a laser calibration test on the connected machine from the place the tool tip stands at; waits at its head changes.',
+    'Run a laser calibration test, or a session for test fires (fire), on the connected machine from where it stands; waits at its head changes.',
   title: () => 'Laser test',
   machine: true,
   agentTool: false,
@@ -431,7 +431,12 @@ async function startTest(
     ctx.jobId,
     {
       lines: program.lines,
-      sections: [{ fromLine: 1, label: `Laser test: ${args.spec.test}` }],
+      sections: [
+        {
+          fromLine: 1,
+          label: args.spec.test === 'fire' ? 'Laser test fire' : `Laser test: ${args.spec.test}`,
+        },
+      ],
       ...(toolKey === undefined ? {} : { toolKey }),
     },
     {

@@ -39,9 +39,26 @@ DFYOM writes [[grbl-32|$32]], [[grbl-30|$30]] and [[grbl-31|$31]] for the laser 
 
 Before a spindle run the pre-flight reminds you of **Laser power off**. This line and the ticks are left out only when **Own signal measured** is set on the machine.
 
+## Test fire
+
+The **Laser** tab in Run shows the laser of the chosen machine: its offset and focus, and whether the controller is in spindle mode or laser mode. **Test fire…** there burns a cross of 2 mm without a plan. It needs no work zero and no measured offset, because it burns where the beam stands.
+
+1. Home the machine and stop the spindle. Put scrap under the laser.
+2. Enter **Power** and **Speed**, or pick a **Preset**. DFYOM suggests no values.
+3. Press **Test fire…**, tick the **Laser safety** list, switch the spindle's supply off and tick **Spindle power off**. Press **Start**. The controller goes to laser mode; nothing moves.
+4. Now switch the laser's supply on. If the module has a leg, use it to set the height, then raise it before you jog.
+5. **Test fire** burns one cross for each click. Jog in between with the beam off.
+6. Press **Finish**, switch the laser's supply off and tick **Laser power off**.
+
+Stop, Esc and closing the dialog while it fires end the test fire. A cross takes at most 10 s.
+
+Switch the laser's supply on last and off first: what the board's output does while the controller starts is not known.
+
+**Output was on** means that the controller reported power while DFYOM fired nothing. DFYOM then stops and resets it. Look for a pendant or another program that sends to the machine.
+
 ## Calibration
 
-**Laser…** in Run's Calibration tab measures the laser and finds a power and speed. Do the three tests in this order. Each one starts with the tool tip on the test piece, touching it, with the spindle stopped, and asks for the **Laser safety** list.
+**Calibrate…** in Run's Laser tab measures the laser and finds a power and speed. Do the three tests in this order. Each one starts with the tool tip on the test piece, touching it, with the spindle stopped, and asks for the **Laser safety** list.
 
 1. **Offset**: make a small mark with the tool, or use a witness cross, and leave the tip on its centre. After the switch to the laser, jog until the spot lies on the mark and is sharp. **Test fire** burns a cross of 2 mm, so you see the real beam and not only the pointer. **Beam on mark** takes X and Y, **In focus** takes the height. Enter the [[stickout]] and press **Save**.
 2. **Focus**: nine short lines burn, each at another height. Pick the thinnest. The front line is the longest and the middle one the second longest, so you can count from them.

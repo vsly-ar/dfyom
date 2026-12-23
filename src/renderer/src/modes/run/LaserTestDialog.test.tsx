@@ -1,26 +1,16 @@
 // @module-tag heavy
 // Laser calibration (DF234 LZ5) in the app against the fake bridge, `run.laser.calibrate` on the
-// real dispatcher (the library machine): Laser… in the Calibration tab, what Start waits for, the
+// real dispatcher (the library machine): Calibrate… in the Laser tab, what Start waits for, the
 // Offset test's steps and readings, leaving the dialog while it fires, what is saved and in which
 // sign, the focus line and the grid's square that become a focus height and a preset; axe.
 // Spec: docs/modes/run-laser-calibration.md
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
-import { libraryInput, machineValues } from '../../../../core/library/library.fixture'
 import type { LaserDTO } from '../../../../core/library/laser.dto'
-import { planSetup } from '../../../../core/plan/plan.fixture'
-import { laserHead } from '../../../../core/plan/laser-marks.fixture'
-import { closedStatus, type RunStatus } from '../../../../core/run/service'
-import type { CallReply } from '../../../../shared/preload-api'
-import { App } from '../../App'
-import { createShell, ShellProvider } from '../../shell/ShellContext'
-import { createFakeBridge } from '../../test/bridge'
-import { expectNoAxeViolations, renderUi } from '../../test/render'
+import { expectNoAxeViolations } from '../../test/render'
 import { PRIMARY_KEY_ARM_MS } from '../../ui/Dialog/primary-key'
+import { CHECK, ok, renderLaserApp } from './laser-app.fixture'
 
-const ok = (value: unknown = {}): CallReply => ({ ok: true, value, revision: 0 })
-const FACTS = { name: 'IR 2 W', wavelength: 1064, air: false }
-const CHECK = { lines: 20, seconds: 0, laser: FACTS, problems: [], warnings: [], findings: [] }
 const CELLS = [0, 1].flatMap((row) =>
   [0, 1].map((column) => ({
     column,
@@ -32,100 +22,12 @@ const CELLS = [0, 1].flatMap((row) =>
 )
 const LINES = Array.from({ length: 9 }, (_, index) => ({ index, focusBelowNose: 43 + index / 2 }))
 
-/** The app connected and homed on a machine with a laser, its Calibration tab shown. */
+/** The calibration dialog, opened from the Laser tab. */
 async function renderTest(laser: Partial<LaserDTO> = {}) {
-  const s = await planSetup()
-  await s.run('library.machine.update', {
-    id: s.machineId,
-    revision: 1,
-    values: { ...libraryInput({ ...machineValues(), laser: { ...laserHead(), ...laser } }) },
-  })
-  await s.create({ machineLibraryItemId: s.machineId })
-  const bridge = createFakeBridge()
-  bridge.bind(s.d)
-  let status: RunStatus = {
-    ...closedStatus(),
-    connection: { state: 'open', target: 'virtual', timeScale: 1 },
-    state: 'Idle',
-    homed: true,
-    envelope: { travel: [800, 600, 100], homingMask: 0, pullOff: 1, softLimits: true },
-    mpos: [-100, -100, -50],
-    laser: { name: 'IR 2 W', powerCheck: true },
-  }
-  const push = (patch: Partial<RunStatus>) => {
-    status = { ...status, ...patch }
-    act(() => bridge.emitRunStatus(status))
-  }
-  bridge.handle('run.status.get', () => ok(status))
-  let check: object = CHECK
-  bridge.handle('run.laserTest.check', () => ok(check))
-  bridge.handle('run.laserTest.start', () => ok({ jobId: 'lt-1' }))
-  bridge.handle('run.job.laser', () => ok({}))
-  bridge.handle('job.abort', () => ok({}))
-  let outcome: object | undefined
-  bridge.handle('job.get', () =>
-    ok(outcome === undefined ? { state: 'running' } : { state: 'finished', outcome }),
-  )
-  const shell = createShell(bridge)
-  shell.ui.getState().setMode('run')
-  const r = renderUi(
-    <ShellProvider shell={shell}>
-      <App />
-    </ShellProvider>,
-  )
-  const dock = await screen.findByRole('region', { name: 'Dock' })
-  const { selectTab } = await import('./run-mode.fixture')
-  selectTab(await within(dock).findByRole('tab', { name: 'Calibration' }))
-  const button = await within(dock).findByRole('button', { name: 'Laser…' })
-  await r.user.click(button)
-  const dialog = () => screen.findByRole('dialog', { name: 'Laser calibration' })
-  const stage = (over: object = {}, patch: Partial<RunStatus> = {}) =>
-    push({
-      laserMode: true,
-      ...patch,
-      job: {
-        jobId: 'lt-1',
-        phase: 'headChange',
-        line: 5,
-        startedAt: '2026-12-14T10:00:00Z',
-        elapsedSeconds: 1,
-        headChange: {
-          n: 1,
-          to: 'laser',
-          name: 'IR 2 W',
-          line: 5,
-          stage: 'laser',
-          powerCheck: true,
-          settings: [],
-          steps: { frame: false, focus: false, testFire: true, test: 'offset', ...over },
-        },
-      },
-    })
-  const end = () => {
-    outcome = { ok: true, value: { lines: 20, toolChanges: 0 } }
-    const { job: _job, laserMode: _mode, ...rest } = status
-    status = rest
-    push({})
-  }
-  const tick = async (d: HTMLElement) => {
-    const list = await within(d).findByRole('group', { name: 'Laser safety' })
-    for (const c of within(list).getAllByRole('checkbox')) await r.user.click(c)
-  }
-  const saved = () =>
-    (s.query('library.machine.get', { id: s.machineId }) as { laser: LaserDTO }).laser
-  return {
-    ...r,
-    s,
-    bridge,
-    dialog,
-    stage,
-    end,
-    push,
-    tick,
-    saved,
-    setCheck: (c: object) => (check = c),
-    callsOf: (name: string) => bridge.calls.filter((c) => c.name === name).map((c) => c.args),
-  }
+  const t = await renderLaserApp(laser)
+  const dock = await t.tab('Laser')
+  await t.user.click(await within(dock).findByRole('button', { name: 'Calibrate…' }))
+  return { ...t, dialog: () => screen.findByRole('dialog', { name: 'Laser calibration' }) }
 }
 type T = Awaited<ReturnType<typeof renderTest>>
 
@@ -346,15 +248,5 @@ describe('the Focus and Grid tests', () => {
       passes: 2,
       lineInterval: { source: '0.03 mm' },
     })
-  })
-})
-
-describe('the button', () => {
-  it('is not there on a machine without a laser', async () => {
-    const t = await renderTest()
-    await t.user.click(within(await t.dialog()).getByRole('button', { name: 'Close' }))
-    const { laser: _, ...bare } = { ...closedStatus() }
-    act(() => t.bridge.emitRunStatus(bare))
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Laser…' })).toBeNull())
   })
 })

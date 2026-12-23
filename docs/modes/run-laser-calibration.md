@@ -2,7 +2,7 @@
 
 Status: implemented (hardening [DF234](../plans/hardening.md#intake-user-feedback-goes-here), slice LZ5 of [proposal-laser.md](../plans/proposal-laser.md#54-calibration-offset-and-a-test-grid)) · Head switch, steps, safety list: [run-laser.md](run-laser.md) · The values: [library.md § Laser head](../architecture/library.md#laser-head) · Code: `src/core/run/laser-tests.ts`, `src/core/run/laser-test-job.ts`, `src/renderer/src/modes/run/LaserTestDialog.tsx`
 
-Three tests measure what a laser head needs before it marks: where the beam is (**Offset**), how high it must stand (**Focus**) and what power and speed suit a material (**Grid**). Each is a run job with head changes, so the switch, the power ticks, the stop, the restore and the safety list are those of [run-laser.md](run-laser.md), unchanged. Opened with **Laser…** in Run's Calibration tab, on a machine with a laser head.
+Three tests measure what a laser head needs before it marks: where the beam is (**Offset**), how high it must stand (**Focus**) and what power and speed suit a material (**Grid**). Each is a run job with head changes, so the switch, the power ticks, the stop, the restore and the safety list are those of [run-laser.md](run-laser.md), unchanged. Opened with **Calibrate…** in Run's [Laser tab](run-laser.md#the-laser-tab).
 
 Order: Offset, Focus, Grid. Focus and Grid are refused (`unmeasured`) until the machine has an offset and a first focus height; the Offset test gives both.
 
@@ -29,7 +29,7 @@ The **stickout** is measured by the user and entered in the dialog: nothing DFYO
 
 - **Pointer or cross:** whether the red pointer of a module meets its invisible beam is not known ([facts](../plans/proposal-laser.md#the-users-module-laser-tree-r2)). The reading says whether a test fire was made at that very place (within 0.05 mm); without one it shows **Not fired here**. It is a warning, not a refusal: the Grid shows an offset that is wrong.
 - **Implausible readings are refused** (`offsetRange`): under 5 mm (the machine was not moved) or over 300 mm on an axis; the same limit for the focus height (`focusRange`).
-- The test fire is bounded as in LZ4 (10 s at most, inside the travel) and by the laser's own `S` range (`laserRange`). Only an Offset test takes a power from the window; every other program fires with its own.
+- The test fire is bounded as in LZ4 (10 s at most, inside the travel) and by the laser's own `S` range (`laserRange`). Only an Offset test and a [session](run-laser.md#the-laser-tab) take a power from the window; every other program fires with its own.
 
 ## Focus
 

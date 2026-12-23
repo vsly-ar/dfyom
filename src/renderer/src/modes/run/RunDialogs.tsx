@@ -38,6 +38,8 @@ import type { RunStatus } from '../../../../core/run/service'
 import { reasonText } from './RecoveryPanel'
 import { JogPad, useJogControls } from './JogPad'
 import {
+  actionText,
+  actionTitle,
   activeJob,
   formatLength,
   runGates,
@@ -127,6 +129,7 @@ import { useFinalizeAndStart } from './finalize-start'
 import { AllCutOffer, useRunCutMarks } from './CutMarks'
 import { useZeroAtStockCorner } from './sim-zero'
 import { simulationMessages } from '../../messages/simulation'
+import { LaserFireDialog } from './LaserFire'
 import { LaserTestDialog } from './LaserTestDialog'
 import { useStockFollowsZero } from './useStockFollowsZero'
 import { PreflightPlacementRow } from './StockCorner'
@@ -165,6 +168,7 @@ export function RunDialogs(): React.JSX.Element {
       <RepeatabilityDialog doc={doc} />
       <CalibrationDialog doc={doc} />
       <LaserTestDialog doc={doc} />
+      <LaserFireDialog />
       <SurfaceMapDialog doc={doc} />
       <FailureDialog doc={doc} />
       <Announcer doc={doc} />
@@ -1037,10 +1041,12 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
   // while Z is not set for this tool no key continues (heights may be off by the tool length)
   const zUnset = useRun((s) => s.zUnset)
   const going = useRun((s) => s.goTo !== undefined)
+  const ownSession = useRun((s) => s.laserSession)
   const key = waitKey(status)
   const job = activeJob(status)
   const a = store.getState()
   if (key === undefined || job === undefined) return null
+  const session = ownSession?.jobId === job.jobId ? ownSession : undefined
   const put = dismissed === key
   // DF1199: Go to takes the dialog's place, so the view with its path stays free
   const open = !put && !going
@@ -1225,9 +1231,12 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
         onOpen={reopen}
       />
     )
+  // DF1230: the session's first dialog has its tick and answers for it
+  if (job.phase === 'headChange' && session?.switching === true) return null
   if (job.phase === 'headChange' && job.headChange)
     return (
       <HeadChangeDialog
+        session={session !== undefined}
         // a tick belongs to one change
         key={key}
         change={job.headChange}
@@ -1434,7 +1443,9 @@ function FailureDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elem
               ? m.planTitle(setupNo)
               : air
                 ? runMessages.airPass.failed
-                : m.title
+                : ended.laserSession === true
+                  ? runMessages.laserTab.failed
+                  : m.title
       }
       footer={
         <RunDialogFooter>
@@ -1473,13 +1484,27 @@ function FailureDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elem
             error={error}
             {...(error.code === 'run.airPass'
               ? airPassFailure(error, doc?.unitSystem ?? 'mm')
-              : {})}
+              : // DF1230: a session's refusals, and the watch in any run, in words
+                ended.laserSession === true || error.issues[0]?.rule === 'laserWatch'
+                ? {
+                    title: actionTitle(error),
+                    message: actionText(error, doc?.unitSystem ?? 'mm'),
+                  }
+                : {})}
           />
         )}
         {data.line === undefined ? null : <p>{m.line(data.line)}</p>}
         {error.code === 'machine.error' || alarm ? <p>{m.didHold}</p> : null}
         <p>
-          {lost ? m.lostNext : planError ? m.nextPlan : lostPosition ? m.nextHome : m.nextCheck}
+          {lost
+            ? m.lostNext
+            : planError
+              ? m.nextPlan
+              : ended.laserSession === true
+                ? m.nextLaser
+                : lostPosition
+                  ? m.nextHome
+                  : m.nextCheck}
         </p>
       </div>
     </Dialog>
