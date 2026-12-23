@@ -1036,12 +1036,15 @@ export const planMessages = {
       `Z from for ${tool}: ${value}${chosen ? '' : ' (default)'}. Choose the surface`,
     zDefault: (value: string | undefined) =>
       value === undefined ? 'Default' : `Default (${value})`,
-    zDefaultHint: 'The top face, else the last facing floor, else the largest flat floor',
+    zDefaultHint:
+      'The top face, else the last facing floor, else the largest flat floor; on an uneven stock a facing floor first',
     zCandidate: (area: string, spot: string, small: boolean, bridged = false) =>
       `Touch off at ${spot}, flat patch ${area}${small ? ', too small for the touch plate' : ''}${bridged ? ', touch plate across holes' : ''}`,
     /** DF1215: no Apply appears after a choice (docs/modes/z-reference.md#ui). */
     zSurfaces: 'Flat surfaces, used at export',
     zAtExport: 'Used at export',
+    /** DF1132: the raw top of an uneven stock (docs/modes/z-reference.md#an-uneven-stock-df1132). */
+    zUneven: (off: string, over: boolean) => `Uneven ${over ? 'over' : 'up to'} ${off}`,
     zRefused: (message: string) => `Not changed: ${message}`,
     /** The viewport's chip beside the touch-off spot: "X 50 mm  Y 30 mm". */
     zSpotCaption: (x: string, y: string) => `X ${x}  Y ${y}`,
@@ -1614,7 +1617,8 @@ export const planMessages = {
       },
       zFrom: {
         what: 'The flat surface this tool run touches off Z on. It counts when the program is made: the toolpaths stay as they are, so there is nothing to apply.',
-        unset: 'The top face, else the last facing floor',
+        unset:
+          'The top face, else the last facing floor; on an uneven stock the facing floor first',
         more: PLAN_ARTICLES.zReference,
       },
       zSpotX: {

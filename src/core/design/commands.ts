@@ -2050,6 +2050,12 @@ const StockPatchArg = (valuesInputSchema(STOCK_VALUES.partial()) as z.ZodObject)
   .strict()
   .describe('Values that change; the rest are kept from the current stock')
 
+/** DF1132: whether two stocks' values differ in the flatness and nothing else. */
+function onlyFlatnessDiffers(a: ItemValuesDTO, b: ItemValuesDTO): boolean {
+  if (a.kind !== 'stock' || b.kind !== 'stock' || a.flatness === b.flatness) return false
+  return deepEqual({ ...a, flatness: undefined }, { ...b, flatness: undefined })
+}
+
 /**
  * PF1: the part frame arg (docs/plans/proposal-stock-and-part.md#implementation-pf1): sizes and
  * the corner from the stock top's front-left corner; `at: null` centres it, `frame: null` removes
@@ -2407,7 +2413,14 @@ const partUpdate = defineCommand({
       )
       if (snap.isErr()) return snap
       // the same values and link write nothing (not even a new takenAt)
-      const next = snap.unwrap()
+      const taken = snap.unwrap()
+      // DF1132: another flatness alone is the same plate: its link, date and cut marks stay
+      // (library.md#flatness-df1132)
+      const samePlate =
+        args.stock !== undefined &&
+        prev !== undefined &&
+        onlyFlatnessDiffers(prev.values, taken.values)
+      const next = samePlate ? ({ ...prev, values: taken.values } as SnapshotDTO) : taken
       if (prev?.libraryItemId !== next.libraryItemId || !deepEqual(prev?.values, next.values)) {
         draft.snapshots[target.stock] = next
         // DF249: a new stock is a new plate; the run marks keep only their latest run
@@ -2418,7 +2431,7 @@ const partUpdate = defineCommand({
             : Object.values(draft.parts).filter((p) => p.workpiece === target.workpiece)
         const was = first.unwrap().stock
         for (const p of on) {
-          const latest = withoutEarlierRuns(p.alreadyCutMarks)
+          const latest = samePlate ? undefined : withoutEarlierRuns(p.alreadyCutMarks)
           if (latest !== undefined) p.alreadyCutMarks = latest
           // DF914: a centred frame's corner moves with the stock's size, the references with it
           if (p.frame === undefined) continue

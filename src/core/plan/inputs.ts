@@ -25,6 +25,7 @@ import type { Direction } from '../geometry/face'
 import type { Region2dPort } from '../geometry/2d/port'
 import { keepUnlessTrapped } from '../geometry/2d/traps'
 import type { Machine } from '../library/machine'
+import type { SnapshotDTO } from '../library/snapshot'
 import type { Stock } from '../library/stock'
 import type { Tool } from '../library/tool'
 import type { ProjectDoc } from '../project/document'
@@ -395,6 +396,16 @@ export interface InstanceInput {
 }
 
 /**
+ * DF1132: a stock's flatness picks where Z is touched off, never a toolpath
+ * (docs/architecture/library.md#flatness-df1132).
+ */
+function withoutFlatness(s: SnapshotDTO): SnapshotDTO {
+  if (s.kind !== 'stock' || s.values.flatness === undefined) return s
+  const { flatness: _, ...values } = s.values
+  return { ...s, values }
+}
+
+/**
  * What a roughing pocket cleared, by its tool and stock to leave (DF122, mm): the generator's
  * `RestAfter` with the floor margin, which becomes `floorDepth` once the pocket's depth is known.
  */
@@ -678,9 +689,11 @@ function computeInputs(
       }
     // FR1: a roughing operation's comes from its owner's walls pass, outside its own settings
     const sizeAdjustment = planSizeAdjustment(plan, op)
-    const used = plan.dto.snapshots.filter(
-      (s) => s.id === op.tool || s.id === plan.dto.design.part.stock || s.id === plan.dto.machine,
-    )
+    const used = plan.dto.snapshots
+      .filter(
+        (s) => s.id === op.tool || s.id === plan.dto.design.part.stock || s.id === plan.dto.machine,
+      )
+      .map(withoutFlatness)
     // DF950: a bevel roughing's terraces follow the V-bit cut after it
     const finish =
       settingsOf(plan.dto, op).bevelRough?.role === 'rough' ? bevelFinisher(plan, op) : undefined

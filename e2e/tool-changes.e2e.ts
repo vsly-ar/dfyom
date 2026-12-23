@@ -59,6 +59,25 @@ async function render(page: Page, name: string): Promise<void> {
   }
 }
 
+/** DF1132 screenshots, light and dark, into `DFYOM_UX_SHOTS` (dialogs stay open). */
+async function flatShots(page: Page, name: string): Promise<void> {
+  const dir = process.env['DFYOM_UX_SHOTS']
+  if (dir === undefined) return
+  for (const t of ['light', 'dark'] as const) {
+    // runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`
+    await page.evaluate((v) => {
+      const doc = (
+        globalThis as unknown as {
+          document: { documentElement: { setAttribute(n: string, v: string): void } }
+        }
+      ).document
+      doc.documentElement.setAttribute('data-theme', v)
+    }, t)
+    await page.waitForTimeout(400)
+    await page.screenshot({ path: `${dir}/df1132-${name}-${t}.png` })
+  }
+}
+
 const endMill = (name: string, diameter: string, stepover: string) => ({
   values: {
     name,
@@ -85,7 +104,7 @@ const endMill = (name: string, diameter: string, stepover: string) => ({
 /** A bottom facing, a narrow top pocket (Flat 3) and a wide one (Flat 6), and the plan. */
 async function twoToolPlan(
   page: Page,
-  opts: { topFacing?: boolean; plate?: string; holder?: object } = {},
+  opts: { topFacing?: boolean; plate?: string; holder?: object; flatness?: string } = {},
 ): Promise<string> {
   const call = <T>(name: string, args: object = {}) => bridgeCall<T>(page, name, args)
   const stock = await call<{ id: string }>('library.stock.add', {
@@ -96,6 +115,7 @@ async function twoToolPlan(
       width: '60',
       thickness: '20',
       material: { name: '6061-T6', class: 'aluminum' },
+      ...(opts.flatness === undefined ? {} : { flatness: opts.flatness }),
     },
   })
   await call('library.tool.add', endMill('Flat 6', '6', '2.4'))
@@ -410,7 +430,7 @@ test('run: the later tool touches off on the faced floor, moves to its spot and 
   test.setTimeout(180_000)
   const page = await dfyom.app.firstWindow()
   await page.waitForLoadState('domcontentloaded')
-  const planId = await twoToolPlan(page, { topFacing: true, plate: '5' })
+  const planId = await twoToolPlan(page, { topFacing: true, plate: '5', flatness: '0.5' })
   // DF227 SM5/SM6: in a simulation the pre-flight lays the stock for the run's setup (2. Top) and
   // Probe Z lays the plate on it (or on the bed beside it): that setup's 40 mm clearance height
   // puts its top at Z −45, well below the tool-change height; the work zero goes on its corner
@@ -446,6 +466,9 @@ test('run: the later tool touches off on the faced floor, moves to its spot and 
     .getByRole('button', { name: 'Zero at stock corner' })
     .click({ timeout: 30_000 })
   await expect(start).toBeEnabled({ timeout: 30_000 })
+  // DF1132: the first tool's zero is on the raw top of an uneven stock
+  await expect(preflight.locator('[data-touch-off]')).toContainText('uneven up to 0.5 mm')
+  await flatShots(page, 'preflight')
   const zeroZ = async () =>
     (await bridgeCall<{ workZero: number[] }>(page, 'run.status.get')).workZero[2]!
   await expect.poll(zeroZ).toBeLessThan(-40)

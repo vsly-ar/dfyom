@@ -26,10 +26,27 @@ v0.1 has one shape, the rectangular **block**; `shape` is a discriminant so roun
 | `length` (X)     | length               | yes  | > 0         | Stock solid; facing region; profile and drilling must lie inside.                                                          |
 | `width` (Y)      | length               | yes  | > 0         | As above.                                                                                                                  |
 | `thickness` (Z)  | length               | yes  | > 0         | Facing amount, through-cut depth for profile and drilling. Its tolerance is the real stock variation.                      |
+| `flatness`       | `StockFlatness` enum | no   | –           | How flat its raw top and bottom are, mm ([Flatness](#flatness-df1132)).                                                    |
 | `material.name`  | string               | yes  | 1–120 chars | Shown to the user ("6061-T6", "birch plywood").                                                                            |
 | `material.class` | `MaterialClass` enum | yes  | –           | Key for feeds-and-speeds presets and DFM hints. Users cannot add classes.                                                  |
 
 `MaterialClass` (fixed enum): `softwood`, `hardwood`, `sheetGood` (MDF, plywood), `plastic`, `aluminum`, `brass`, `steel`, `other`.
+
+### Flatness (DF1132)
+
+`flatness` says how flat the raw **top and bottom** faces are: all of the face lies between two planes that far apart, as measured on the piece. The edges are not covered.
+
+| Value                       | Meaning                                                                                      |
+| --------------------------- | -------------------------------------------------------------------------------------------- |
+| absent                      | Not known: nothing changes and nothing is said. The default of every new and existing stock. |
+| `0.05`, `0.1`, `0.2`, `0.5` | Flat within that many mm (an inch project shows 0.002″, 0.004″, 0.008″, 0.02″)               |
+| `uneven`                    | Worse than 0.5 mm                                                                            |
+
+- **Use:** from `0.2` on, Plan's default Z reference prefers a faced surface to the raw one, and Run says how much the raw one may be off ([z-reference.md § An uneven stock](../modes/z-reference.md#an-uneven-stock-df1132)).
+- **"Not known" is a choice, not a value:** the field offers it, commands take `unknown` to clear it (`design.part.update` keeps values it is not given), and the model stores nothing for it. So a stock never looked at and one set back are the same stock.
+- **The same plate:** a change of the flatness alone keeps the part's cut marks of every run ([cut-state.md](../modes/cut-state.md#run-marks-remember-every-run-df249)), its library link and its date. It is no part of a toolpath's input, so no toolpath goes stale; the plan takes it on Apply like any change of the stock.
+- **The piece's own value wins:** a part's flatness was measured on its piece, so it does not count as "library changed" and "Update from library" keeps it. A part without one takes the library stock's.
+- **Not remembered** for the next new part (`lastStock`): it was measured on that piece.
 
 ### Stock variants (DF13)
 

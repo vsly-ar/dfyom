@@ -35,6 +35,8 @@ test('Stock dialog: Tab from the first field reaches Width; the typed width is a
   await page.keyboard.press('Shift+Tab')
   await expect(length).toBeFocused()
   for (let i = 0; i < 3; i++) await page.keyboard.press('Tab')
+  await expect(stock.getByRole('combobox', { name: 'Flatness' })).toBeFocused()
+  await page.keyboard.press('Tab')
   await expect(stock.getByRole('textbox', { name: 'Material name' })).toBeFocused()
   await stock.getByRole('button', { name: 'Create part' }).click()
   await expect(stock).toBeHidden()

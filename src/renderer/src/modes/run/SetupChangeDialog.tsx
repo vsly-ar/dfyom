@@ -63,6 +63,7 @@ import { useRun, useRunStore } from './run-store'
 import { PieceChoice } from './PieceChoice'
 import { SoftLimitResult } from './RunDialogs'
 import { WorkZeroButtons } from './RunNavigator'
+import { TouchOffFact } from './TouchOffFact'
 import { ProbeZButton, usePlateThickness } from './ProbeZButton'
 import { RunDialogFooter } from './RunStop'
 import { pointerAt, stepOf } from './AlignmentStep'
@@ -398,20 +399,7 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
           <dt>{m.zeroToSet}</dt>
           <dd data-zero-to-set="">{m.zeroFact(zero)}</dd>
           {top !== undefined ? (
-            <>
-              <dt>{m.touchOff}</dt>
-              <dd data-touch-off="">
-                {m.touchOffValue(top, spot)}
-                {top.faced === undefined ? null : (
-                  <>
-                    {' '}
-                    <Info label={runMessages.about(m.touchOff)} align="start">
-                      {runTip('workZero', m.touchOffInfo(top, spot))}
-                    </Info>
-                  </>
-                )}
-              </dd>
-            </>
+            <TouchOffFact top={top} spot={spot} />
           ) : touchOff?.zRef != null && !touchOff.zRef.top ? (
             <>
               <dt>{m.touchOff}</dt>

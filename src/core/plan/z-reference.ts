@@ -2,7 +2,8 @@
  * Z reference surface and touch-off spot per tool run (hardening DF69): for every tool run of
  * every setup the eligible surfaces (flat, facing up, existing when the tool starts, with a flat
  * patch for a spot), the default rule (the up face, else the last facing floor, else the largest
- * patch with a warning, else an error), a stored choice (`zRef` on the run's first operation) and
+ * patch with a warning, else an error; an uneven stock's faced floor first, DF1132), a stored choice
+ * (`zRef` on the run's first operation) and
  * the `plan.zRef` findings. Derived on every call (memoized per loaded plan), never stored.
  * Doc: docs/modes/z-reference.md
  */
@@ -35,6 +36,7 @@ import {
   type TouchSpot,
 } from '../geometry/flat-patch'
 import type { OperationGeometry, Vec2 } from '../geometry/model'
+import { rawOff, type RawOff } from '../library/stock'
 import { toGeometryInput } from '../design/geometry-input'
 import { DIRECTION_LABEL } from '../geometry/face'
 import { setupWcs, toWcs, fromWcs } from '../toolpath/wcs'
@@ -43,7 +45,7 @@ import { setupZero } from './alignment'
 import type { PlanWarning } from './checks'
 import { planOperationLabel } from './labels'
 import type { LoadedPlan } from './plan'
-import type { PlanOperationDTO } from './plan.dto'
+import type { PlanOperationDTO, SetupDTO } from './plan.dto'
 import { setupDirection, setupRotation } from './setups'
 import { toolRuns } from './tool-runs'
 import { asCutRemovals } from './as-cut'
@@ -381,6 +383,7 @@ function compute(plan: LoadedPlan, port: Region2dPort, bySection = false): PlanR
             frame,
             surfaces: inBand(port, patches.of(direction), band),
             setupName: setup.name,
+            uneven: unevenFace(plan, setup) !== undefined,
             faceTakenBy,
             cutBy,
             index,
@@ -485,6 +488,8 @@ interface RunInput {
   readonly frame: SpotFrame
   readonly surfaces: readonly FlatSurface[]
   readonly setupName: string
+  /** The up face is an uneven raw one (DF1132). */
+  readonly uneven: boolean
   /** The operations that cut the whole up face away before the setup (DF952). */
   readonly faceTakenBy: readonly string[] | undefined
   readonly cutBy: ReadonlyMap<string, { op: PlanOperationDTO; index: number; flat: boolean }>
@@ -602,6 +607,17 @@ export function surfaceSpot(
   return spot === undefined ? undefined : { spot, small: true }
 }
 
+/**
+ * DF1132: how much the raw face a setup has up may be off, on an uneven stock; undefined for a side
+ * (the flatness is the top's and the bottom's) and a tilted setup (its Z0 is on the plane).
+ * Doc: docs/modes/z-reference.md#an-uneven-stock-df1132
+ */
+export function unevenFace(plan: LoadedPlan, setup: SetupDTO): RawOff | undefined {
+  const direction = setupDirection(setup)
+  if (setup.plane !== undefined || (direction !== '+z' && direction !== '-z')) return undefined
+  return rawOff(plan.stock)
+}
+
 function runReference(r: RunInput): ToolRunZRef {
   const { plan, port, frame } = r
   const full = Math.max(r.toolRadius, r.plate / 2) + SPOT_MARGIN
@@ -678,10 +694,10 @@ function runReference(r: RunInput): ToolRunZRef {
     })
 
   // the default rule (docs/modes/z-reference.md#default-rule)
-  let byDefault: ZRef | undefined
+  const stored = r.op.zRef
   const up = candidates.find((c) => c.top)
-  if (up !== undefined) byDefault = { ...up, chosen: false, rule: 'top', manual: false }
-  else {
+  // the latest facing with a floor to touch off on; a region facing's only when asked (DF145)
+  const facingFloor = (region: boolean): ZRefCandidate | undefined => {
     let facing: ZRefCandidate | undefined
     let latest = -1
     for (const c of candidates) {
@@ -690,11 +706,10 @@ function runReference(r: RunInput): ToolRunZRef {
       // (`frameFacing`) but a whole-face facing of the part
       const g = owner === undefined ? undefined : plan.part.operations.find((o) => o.id === owner)
       const at = owner === undefined ? undefined : r.cutBy.get(owner)
-      // DF145: a region facing's floor is no default (only a whole-face facing's)
-      // DF280: nor a sloped facing's
+      // DF280: never a sloped facing's
       if (
         g?.kind === 'facing' &&
-        g.region === undefined &&
+        (g.region !== undefined) === region &&
         g.slope === undefined &&
         at !== undefined &&
         at.index > latest
@@ -703,16 +718,33 @@ function runReference(r: RunInput): ToolRunZRef {
         facing = c
       }
     }
-    if (facing !== undefined)
-      byDefault = { ...facing, chosen: false, rule: 'facing', manual: false }
-    else {
-      const largest = [...candidates].sort((a, b) => b.area - a.area)[0]
-      if (largest !== undefined)
-        byDefault = { ...largest, chosen: false, rule: 'largest', manual: false }
-    }
+    return facing
   }
+  const asDefault = (c: ZRefCandidate | undefined, rule: ZRefRule): ZRef | undefined =>
+    c === undefined ? undefined : { ...c, chosen: false, rule, manual: false }
+  const usual =
+    asDefault(up, 'top') ??
+    asDefault(facingFloor(false), 'facing') ??
+    asDefault([...candidates].sort((a, b) => b.area - a.area)[0], 'largest')
+  // DF1132: an uneven raw top gives way to a faced floor the touch plate lies on as well
+  const plateFits = (c: ZRefCandidate | undefined) =>
+    c === undefined || (c.small && up?.small !== true) ? undefined : c
+  const faced =
+    r.uneven && up !== undefined
+      ? asDefault(plateFits(facingFloor(false)) ?? plateFits(facingFloor(true)), 'facing')
+      : undefined
+  // a spot stored without a surface is on the surface it was moved on
+  const spotOnTop =
+    faced !== undefined &&
+    usual !== undefined &&
+    stored !== undefined &&
+    stored.surface === undefined &&
+    (stored.at === undefined
+      ? stored.manual === true
+      : !fitsCandidate(faced, stored.at) &&
+        (stored.manual === true || fitsCandidate(usual, stored.at)))
+  const byDefault = spotOnTop ? usual : (faced ?? usual)
 
-  const stored = r.op.zRef
   let zRef: ZRef | undefined = byDefault
   // DF670: a surface the user confirmed: any upward surface that exists, the spot anywhere on it;
   // what the rules would refuse is a warning, not an error

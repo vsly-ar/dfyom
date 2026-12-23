@@ -9,6 +9,7 @@ import type { PlanWarning } from '../../../../core/plan/checks'
 import type { PlanDTO, PlanOperationDTO } from '../../../../core/plan/plan.dto'
 import type { UnitSystem } from '../../../../core/project/document'
 import type { Quantity } from '../../../../core/quantity/quantity'
+import { flatnessLength } from '../../messages/library'
 import { planMessages, sentence } from '../../messages/plan'
 import { Field, QuantityInput, type FieldMessage } from '../../ui'
 import { defaultUnit } from '../design/model'
@@ -69,6 +70,16 @@ export function ZRefFields({
     ...(refusal === undefined
       ? []
       : [{ id: 'refused', severity: 'error' as const, text: refusal }]),
+    // DF1132: an uneven stock's raw top: how much it may be off where it is not touched
+    ...(z?.top !== true || run.place?.raw === undefined
+      ? []
+      : [
+          {
+            id: 'zRef.raw',
+            severity: 'note' as const,
+            text: m.zUneven(flatnessLength(run.place.raw.off, units), run.place.raw.over === true),
+          },
+        ]),
     // DF1215: a choice makes no toolpath stale, so no Apply appears: it is in the next export
     ...(stored === undefined
       ? []

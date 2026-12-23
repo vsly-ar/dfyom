@@ -52,6 +52,24 @@ describe('snapshot', () => {
     expect(snapshotStatus(s, found(item(stockValues(), 5)))).toBe('current')
   })
 
+  it('a piece keeps its own flatness against its library stock (DF1132)', () => {
+    const flat = (flatness?: string) =>
+      item({ ...stockValues(), ...(flatness === undefined ? {} : { flatness }) }, 2)
+    const own = expectOk(takeSnapshot(flat('uneven'), 'snap-1', T1))
+    for (const f of [undefined, '0.1', 'uneven'])
+      expect(snapshotStatus(own, found(flat(f)))).toBe('current')
+    const refreshed = expectOk(
+      refreshSnapshot(own, item({ ...stockValues(), flatness: '0.1', notes: 'new' }, 3), T1),
+    )
+    expect(refreshed.toDTO().values).toMatchObject({ flatness: 'uneven', notes: 'new' })
+    // a piece without one takes the library's
+    const none = expectOk(takeSnapshot(flat(), 'snap-2', T1))
+    expect(snapshotStatus(none, found(flat('0.2')))).toBe('libraryChanged')
+    expect(expectOk(refreshSnapshot(none, flat('0.2'), T1)).toDTO().values).toMatchObject({
+      flatness: '0.2',
+    })
+  })
+
   it('status: libraryChanged on any value difference (deep compare)', () => {
     const s = expectOk(takeSnapshot(item(), 'snap-1', T1))
     const notes = item({ ...stockValues(), notes: 'moved' })

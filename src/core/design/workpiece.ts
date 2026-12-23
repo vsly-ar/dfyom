@@ -131,6 +131,7 @@ export function partBoxStock(stock: Stock, frame: PartFrame | undefined): Stock 
     width: frame.size[1],
     thickness: stock.thickness,
     material: stock.material,
+    flatness: stock.flatness,
   }).unwrapOr(stock)
 }
 

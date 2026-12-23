@@ -16,7 +16,7 @@ Part setup › **Stock** opens the dialog. The stock is the block you clamp; the
 
 ## Size and material
 
-Length (X), width (Y) and thickness (Z) are the block as you measure it, not the finished part. Measure the thickness with calipers in several places: sheet goods are rarely their nominal size (18 mm plywood is often 17.5–18.3 mm). The [[material-class|material class]] sets the feeds and speeds in Plan; the material name is only shown.
+Length (X), width (Y) and thickness (Z) are the block as you measure it, not the finished part. Measure the thickness with calipers in several places: sheet goods are rarely their nominal size (18 mm plywood is often 17.5–18.3 mm). The [[material-class|material class]] sets the feeds and speeds in Plan; the material name is only shown. **Flatness** says how even the raw faces are; on an uneven piece later tools touch off Z on the facing's floor ([[stock#flatness|Flatness]]).
 
 ## The part on the stock
 

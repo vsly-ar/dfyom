@@ -602,6 +602,68 @@ describe('Run mode', () => {
         'Touch off the new tool · on the stock top at X100 Y20 · set Z zero',
       ),
     )
+    // DF1132: an uneven stock's raw top says how far it may be off, more behind the (i)
+    push({ at, raw: { off: 0.2 } })
+    await waitFor(() =>
+      expect(within(dialog).getByRole('list', { name: 'Steps' })).toHaveTextContent(
+        'Touch off the new tool · on the stock top at X100 Y20 · uneven up to 0.2 mm · set Z zero',
+      ),
+    )
+    expect(dialog).toHaveTextContent(
+      /Put the touch plate on the stock top at X100 Y20 \(uneven up to 0\.2 mm\) under the bit/,
+    )
+    push({ at, uncut: true, faced, raw: { off: 0.5, over: true } })
+    await waitFor(() =>
+      expect(within(dialog).getByRole('list', { name: 'Steps' })).toHaveTextContent(
+        'on the uncut stock top at X100 Y20 · not Facing 2 floor, 0.4 mm lower · uneven over 0.5 mm · set Z zero',
+      ),
+    )
+    await expectNoAxeViolations()
+  })
+
+  // docs/modes/z-reference.md#an-uneven-stock-df1132
+  it('the pre-flight says how uneven the raw top is that the first tool touches off on', async () => {
+    const t = await renderRun({ bottom: true, plate: '10' })
+    const [bottom] = t.plan().setups
+    const zRefs = (raw?: object) => ({
+      warnings: [],
+      pendingApply: false,
+      links: [],
+      alignment: [],
+      zRefs: [
+        {
+          setupId: bottom!.id,
+          toolNumber: 1,
+          zRef: null,
+          candidates: [],
+          place: { at: [1, 1], ...(raw === undefined ? {} : { raw }) },
+        },
+      ],
+    })
+    let raw: object | undefined = { off: 0.5 }
+    t.bridge.handle('plan.warning.list', () => ok(zRefs(raw)))
+    await connectAndHome(t)
+    await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
+    const inspector = screen.getByRole('complementary', { name: 'Inspector' })
+    const open = async () => {
+      await t.user.click(within(inspector).getByRole('button', { name: 'Start run' }))
+      return screen.findByRole('dialog', { name: 'Start run?' })
+    }
+    const preflight = await open()
+    await waitFor(() =>
+      expect(preflight.querySelector('[data-touch-off]')).toHaveTextContent(
+        'Stock top · X1 Y1 · uneven up to 0.5 mm',
+      ),
+    )
+    expect(
+      within(preflight).getByRole('button', { name: 'About Touch off Z' }),
+    ).toHaveAccessibleDescription(/may be up to 0\.5 mm higher or lower/)
+    await t.user.click(within(preflight).getByRole('button', { name: 'Cancel' }))
+    // a flat or unknown stock: no such line
+    raw = undefined
+    const again = await open()
+    await within(again).findByText('Inside the travel at this work zero.')
+    expect(again.querySelector('[data-touch-off]')).toBeNull()
   })
 
   it('a setup change names where the first tool touches off', async () => {

@@ -28,9 +28,13 @@ interface Run {
 }
 
 /** The IM10 tray: a top facing, a cavity and the through outline; the top tiled along Y. */
-async function facedTray(centreY = '170'): Promise<{ s: PlanSetup; planId: string }> {
+async function facedTray(
+  centreY = '170',
+  flatness?: string,
+): Promise<{ s: PlanSetup; planId: string }> {
   const s = await planSetup({ part: false, stock: BOX_STOCK, services: { region2d } })
   const partId = s.partId
+  if (flatness !== undefined) await s.run('design.part.update', { partId, stock: { flatness } })
   await s.run('design.facing.add', { partId, depth: '0.5' })
   const at = [centreY, '144']
   await s.run('design.pocket.add', {
@@ -80,6 +84,17 @@ describe('tiling: touch-off spots per tile (TG #559)', () => {
     const vbit = runsOf(s, planId, one!.id)[1]!.zRef!
     expect(vbit.at[1]).toBeGreaterThanOrEqual(-5)
     expect(vbit.at[1]).toBeLessThanOrEqual(190 + 5)
+  })
+
+  it('an uneven stock (DF1132): a floor out of the tile’s reach is no reference for it', async () => {
+    const even = await facedTray()
+    const uneven = await facedTray('170', 'uneven')
+    const of = ({ s, planId }: typeof even) =>
+      s
+        .plan(planId)
+        .setups.map((x) => runsOf(s, planId, x.id).map((r) => [r.zRef?.surface, r.zRef?.at]))
+    expect(of(uneven)).toEqual(of(even))
+    expect(of(uneven)[1]!.map((r) => r[0])).toEqual(['stock.top'])
   })
 
   it('a spot chosen on one tile stays on that tile; a chosen surface follows (6b)', async () => {

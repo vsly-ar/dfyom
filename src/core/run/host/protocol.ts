@@ -75,6 +75,7 @@ export const TouchOffPlaceSchema = z.object({
   at: z.tuple([Num, Num]).readonly().exactOptional(),
   uncut: z.literal(true).exactOptional(),
   faced: z.object({ label: z.string().max(500), lower: Num.exactOptional() }).exactOptional(),
+  raw: z.object({ off: Num, over: z.literal(true).exactOptional() }).exactOptional(),
 })
 
 /** The program a job streams (docs/modes/run-v0.1.md#sender). */

@@ -14,6 +14,12 @@ Length (X), width (Y) and thickness (Z) of the block, as you measure it. Profile
 
 The thickness is the facing amount and the depth of through cuts. Give it a tolerance when the material varies: plywood sold as 18 mm is often 17.5–18.3 mm, so 18 ±0.3. Plans then cut through cuts deep enough for the thickest sheet, and a probe of the real top sets Z0.
 
+## Flatness
+
+How flat the raw top and bottom are, as you measure them: lay a straightedge on the piece and try feeler gauges under it, or touch off Z at several spots. **Not known** changes nothing. From **within 0.2 mm** on the stock counts as uneven: a tool that comes after a facing touches off Z on the faced floor instead of the raw top (its [[z-reference-surface]]), and Plan and Run say how far the raw top may be off where Z0 is set on it.
+
+The first tool of a setup has no cut surface yet, so its Z0 is the raw top at one spot. Pick a typical spot, not a high or low one, and face deeper than the unevenness.
+
 ## Material
 
 The **material name** is what you buy ("birch plywood", "6061-T6", "cast acrylic"); it is shown only. The [[material-class]] is what the feeds calculator and the tool's [[cutting-presets|presets]] key on.

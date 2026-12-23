@@ -41,9 +41,11 @@ export function cutPassKey(
   const ids = new Set(op.designOperationIds)
   const design = part.operations.filter((o) => ids.has(o.id))
   const copy = (id: string | undefined): unknown => {
-    const values = plan.snapshots.find((s) => s.id === id)?.values as { name?: unknown } | undefined
+    const values = plan.snapshots.find((s) => s.id === id)?.values as
+      { name?: unknown; flatness?: unknown } | undefined
     if (values === undefined) return null
-    const { name: _name, ...rest } = values
+    // DF1132: a stock's flatness changes no toolpath
+    const { name: _name, flatness: _flatness, ...rest } = values
     return rest
   }
   const owner = setup.passes
