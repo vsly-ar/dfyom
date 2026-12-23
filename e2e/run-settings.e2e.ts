@@ -125,7 +125,12 @@ test('RV2, DF228 RL8: the Machine settings tab saves the library machine and sho
   await expect(inspector.getByRole('region', { name: 'Run' })).toBeVisible()
   await expect(inspector.getByText('Machine settings')).toHaveCount(0)
   const third = dock.getByRole('tablist', { name: 'Dock tabs, pane 3 of 3' })
-  await expect(third.getByRole('tab')).toHaveText(['Quick cuts', 'gCode', 'Machine settings'])
+  await expect(third.getByRole('tab')).toHaveText([
+    'Quick cuts',
+    'gCode',
+    'Console',
+    'Machine settings',
+  ])
   await expect(third.getByRole('tab', { name: 'Quick cuts' })).toHaveAttribute(
     'aria-selected',
     'true',

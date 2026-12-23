@@ -298,7 +298,7 @@ test('run: dock panes side by side, split, close, fold and unfold (DF228 RL6) @r
     // 1280: the rightmost pane folds into its neighbour, its tabs marked; the layout stays
     await page.setViewportSize({ width: 1280, height: 800 })
     await expect(dock.getByRole('tablist')).toHaveCount(1)
-    await expect(dock.locator('[role="tab"][data-folded]')).toHaveCount(2)
+    await expect(dock.locator('[role="tab"][data-folded]')).toHaveCount(3)
     await capture(page, 'folded-1280')
     // no room for another pane: the split is refused with its reason
     await expect(dock.locator('[data-dock-split]').first()).toHaveAccessibleDescription(
