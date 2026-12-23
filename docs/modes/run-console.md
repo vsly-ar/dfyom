@@ -115,6 +115,8 @@ Compared with the program's modes (`G21 G90 G94 G17 G54`), no offsets, spindle o
 - Shown from `status.leftModes` and `status.workOffset`, also when they were there before connecting; `run.console.send` answers `left`. Coolant (`M7`, `M8`) counts too.
 - **Restore** (`run.workOffset.clear`) sends the modes back, `M9`, and clears the offsets; it is never a motion. The spindle chip has its own Off.
 - `F` and `S` alone are no leftovers: every move of the app and every program states its own.
+- **Start-up lines (DF1228).** GRBL runs `$N0` and `$N1` after a reset that does not lock it, and at the end of `$H` (not after `$X`), so `$N0=G55` puts another system in force then. DFYOM reads `$G` after both and puts the program's modes back at once, so the position shown is G54's. Not in an alarm, during a run or while a console line is out: there the modes count as unknown and the next own action reads them first.
+- **Read, not remembered (DF1228).** A run's start, a zero and a probe outside a run each read `$G` first, so modes a pendant set since the last answer go back too; if they cannot be read or stay, the action is refused (`modesKept`). A file may name no work system, so it would otherwise run in the one in force.
 - While `G55`–`G59` is active the position display would be another system's: the chip is a warning, and the app's next own action goes back to G54 first.
 
 ### Alarm, Hold, Door
@@ -163,6 +165,7 @@ The console works the same there, and the 3D view follows its motion. The emulat
 - Modes across lines: `G91`, then `X10`: the second is motion and incremental.
 - `G20`, then `G0 X1`: 25.4 mm in the named effect.
 - Leftovers: `G91` left, then a jog, a zero, a probe, a run: each correct. `G92` left: all but the jog refused; also when it was there before connecting.
+- `$N0=G55` and `G20 G91` as start-up lines: G54 after homing and after a reset. Modes changed behind the app: read again before a zero, a probe and a run (`commands.console.test.ts`).
 - `G10 L2 P1 Z-3` and `G10 L20 P1 Z0`: work zero, setter reference and level follow.
 - `M3 S8000`: the spindle chip and Stop know it; a run's start is as with the manual spindle.
 - Stop during `G1 X200 F100`: `Hold:0`, reset, still homed. Hold and resume of the same move.

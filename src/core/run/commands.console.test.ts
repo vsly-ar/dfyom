@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type { AppResult } from '../../shared/result'
 import { expectErrCode, expectOk } from '../../shared/testing/result'
 import { agent, closeClients, ui, waitFor } from './commands.fixture'
-import { begin, connect, kept, part, type T } from './commands.run.fixture'
+import { begin, connect, home, kept, part, type T } from './commands.run.fixture'
 import type { ConsoleEffect } from './console-effect'
 import type { ConsoleOutcome } from './host/protocol'
 
@@ -299,6 +299,56 @@ describe('modes, zero, spindle and settings (DF1205)', () => {
     const from = port.written.length
     expect(rule(await send(t, 'G10 L20 P1 Z0', effects))).toBe('consoleRunning')
     expect(sent(port, from)).not.toContain('G10')
+    expectOk(await t.run('job.abort', { jobId: r.jobId }, ui))
+    await r.result
+  })
+})
+
+describe('modes that are not the last ones read (DF1228)', () => {
+  const inG54 = (t: T) => {
+    const { mpos, wpos, workZero, leftModes } = t.status()
+    expect(leftModes).toBeUndefined()
+    for (const i of [0, 1, 2]) expect(wpos[i]).toBeCloseTo(mpos[i]! - workZero[i]!, 3)
+  }
+
+  it('a start-up line with G55: G54 again after homing and after a reset', async () => {
+    const { t, port } = await connected()
+    port.setStartupLines(['G55', 'G20 G91'])
+    inG54(t)
+    await home(t)
+    inG54(t)
+    expect(answer(await send(t, '$G')).replies.join()).toContain('G54 G17 G21 G90')
+    const from = port.written.length
+    expectOk(await t.run('run.machine.reset', {}, ui))
+    expect(await waitFor(() => /G54 G21 G90\n[\s\S]*\$#/.test(sent(port, from)))).toBe(true)
+    expect(answer(await send(t, '$G')).replies.join()).toContain('G54 G17 G21 G90')
+    inG54(t)
+    expect(sent(port, from)).not.toMatch(/\$J|G[01] ?[XYZ]/)
+  })
+
+  it('changed behind the app: read again before a zero, a probe and a run', async () => {
+    const { t, port } = await connected()
+    const at = () => t.status().mpos.map((v, i) => v - t.status().workZero[i]!)
+    port.setModes('G55 G20')
+    let from = port.written.length
+    expectOk(await t.run('run.workZero.set', { axes: ['x'] }, ui))
+    expect(sent(port, from)).toMatch(/G54 G21\n[\s\S]*G10 L20 P1 X0/)
+    inG54(t)
+    port.setModes('G55')
+    from = port.written.length
+    const probe = expectOk(
+      await t.run('run.machine.probeZ', { plateThickness: 5, feed: 300 }, ui),
+    ) as { jobId: string }
+    await t.d.job(probe.jobId).unwrap().result
+    expect(sent(port, from)).toMatch(/G54\n[\s\S]*G38/)
+    expect(await waitFor(() => /^(Idle|Alarm)/.test(t.status().state))).toBe(true)
+    await home(t)
+    // the file names no work system
+    port.setModes('G55')
+    const r = await begin(t, { file: FILE })
+    expect(await waitFor(() => t.status().job?.phase === 'toolChange')).toBe(true)
+    expect(at()[0]).toBeCloseTo(10, 3)
+    expect(at()[2]).toBeCloseTo(5, 3)
     expectOk(await t.run('job.abort', { jobId: r.jobId }, ui))
     await r.result
   })

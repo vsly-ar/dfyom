@@ -45,13 +45,7 @@ import {
   type SettingChange,
 } from '../grbl/settings-write'
 import { consoleClasses } from '../console-line'
-import {
-  leftoverCoolant,
-  modesLine,
-  RUN_MODES,
-  type ConsoleMachine,
-  type ConsolePlan,
-} from '../console-plan'
+import { leftoverCoolant, modesLine, type ConsoleMachine, type ConsolePlan } from '../console-plan'
 import {
   consoleLine,
   leftOf,
@@ -372,7 +366,7 @@ interface Connection {
    * is in (docs/modes/run-console.md#in-the-host).
    */
   console?: ConsoleRun | undefined
-  /** DF1205: the last `$G`; undefined: a read failed, so the next own move or zero reads it again. */
+  /** DF1205: the last `$G`; undefined: a read failed, or a reset or homing since (DF1228), so the next own move or zero reads it again. */
   modes: readonly string[] | undefined
   /** DF1205: the app's own machine actions under way (the console waits for none, it refuses). */
   acting?: number
@@ -1181,6 +1175,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
    */
   async function modesBack(c: Connection): Promise<AppResult<void>> {
     const where = 'machineHost.modesBack'
+    const job = c.job
     if (!modesLeft(c) || machineState(c) !== 'Idle') return Ok(undefined)
     if (c.modes === undefined) {
       const read = await readModes(c)
@@ -1188,6 +1183,8 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     }
     const line = modesLine(c.modes ?? [])
     if (line === undefined) return Ok(undefined)
+    const began = runBegan(c, job)
+    if (began !== undefined) return began
     const r = await c.sender.command(line)
     if (r.isErr()) return Err(r.unwrapErr().withContext(where, { line }))
     const now = await readModes(c)
@@ -1203,13 +1200,37 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     return (await readWorkZero(c)).map(() => undefined)
   }
 
+  /** DF1228: `modesBack` on a `$G` read now: a pendant may have set others since the last one. */
+  function modesNow(c: Connection): Promise<AppResult<void>> {
+    c.modes = undefined
+    return modesBack(c)
+  }
+
+  /**
+   * DF1228: after `$H` and a reset: the zero, and the modes GRBL's start-up lines (`$N0`, `$N1`)
+   * set just then put back, so the position shown is G54's again. Bookkeeping: what fails here is
+   * read again by the next own action. Doc: docs/modes/run-console.md#leftovers
+   */
+  async function zeroAndModes(c: Connection): Promise<AppResult<unknown>> {
+    const read = await readWorkZero(c)
+    if (read.isErr() || conn !== c || c.job !== undefined || c.console !== undefined) return read
+    const modes = await modesBack(c)
+    if (modes.isErr())
+      log.warn({ err: modes.unwrapErr().toJSON() }, 'the modes are not read or not put back')
+    return read
+  }
+
   /** A probe: its own refusals first (a run, not Idle), then a leftover offset. */
-  function probe(
+  async function probe(
     c: Connection,
     jobBusy: boolean,
     then: () => Promise<AppResult<unknown>>,
   ): Promise<AppResult<unknown>> {
     if (jobBusy || machineState(c) !== 'Idle') return then()
+    if (c.job === undefined) {
+      const modes = await modesNow(c)
+      if (modes.isErr()) return Err(modes.unwrapErr().withContext('machineHost.probe'))
+    }
     return withoutWorkOffset(c, 'machineHost.probe', then)
   }
 
@@ -1284,7 +1305,9 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     status.now()
     const restored = await againAfterBanner(c, () => restoreModes(c))
     if (restored.isErr()) return restored
-    const read = await againAfterBanner(c, () => readWorkZero(c))
+    // DF1228: GRBL has run its start-up lines
+    c.modes = undefined
+    const read = await againAfterBanner(c, () => zeroAndModes(c))
     if (read.isErr()) {
       log.warn({ err: read.unwrapErr().toJSON() }, 'work zero not read after homing')
       if (!c.homed || conn !== c) return Err(read.unwrapErr())
@@ -1329,7 +1352,9 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     status.now()
     const restored = await againAfterBanner(c, () => restoreModes(c))
     if (restored.isErr()) return restored
-    const read = await againAfterBanner(c, () => readWorkZero(c))
+    // DF1228: GRBL has run its start-up lines
+    c.modes = undefined
+    const read = await againAfterBanner(c, () => zeroAndModes(c))
     if (read.isErr())
       log.warn({ err: read.unwrapErr().toJSON() }, 'work zero not read after homing')
     return Ok(undefined)
@@ -1867,7 +1892,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
         const now = machineState(c)
         if (now !== 'Idle') return stateError(`cannot set the work zero in state ${now}`, now)
         if (c.job === undefined) {
-          const modes = await modesBack(c)
+          const modes = await modesNow(c)
           if (modes.isErr()) return Err(modes.unwrapErr().withContext('machineHost.setWorkZero'))
         }
         const refused = await withoutWorkOffset(c, 'machineHost.setWorkZero', () =>
@@ -3681,7 +3706,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
         }),
       )
     // DF1205: before the zero is read: a program starts from its own modes
-    const modes = await modesBack(c)
+    const modes = await modesNow(c)
     if (modes.isErr()) return refuse(Err(modes.unwrapErr().withContext(where)))
     const wz = await readWorkZero(c)
     if (wz.isErr()) return refuse(Err(wz.unwrapErr()))
@@ -4554,7 +4579,8 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
         c.laserDark = undefined
         // a reset stops the spindle, and GRBL starts again with its own modes
         c.manualSpindle = undefined
-        c.modes = RUN_MODES
+        // DF1228: GRBL's own defaults, unless its start-up lines (`$N0`, `$N1`) set others
+        c.modes = undefined
         if (c.console !== undefined) c.console.ended = true
         // DF134: a reset ends a critical alarm (GRBL then waits locked for `$H` or `$X`); the
         // alarm stays shown until one of them, with the reset noted
@@ -4577,7 +4603,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
         // GRBL keeps G54 over a reset; read it again anyway (docs/modes/run-v0.1.md#work-zero-and-the-soft-limit-check)
         if (c.job === undefined || c.job.phase === 'stopping')
           void timers.setTimeout(() => {
-            if (conn === c && c.job === undefined) void readWorkZero(c)
+            if (conn === c && c.job === undefined) void zeroAndModes(c)
           }, 0)
         break
       case 'connectionLost': {

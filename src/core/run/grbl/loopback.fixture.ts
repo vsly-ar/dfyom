@@ -137,6 +137,16 @@ export class LoopbackPort implements ControllerTransport {
     this.inner.controllerSide((e) => e.setWorkZero(wco))
   }
 
+  /** DF1228: `$N0` and `$N1` as stored in the controller. */
+  setStartupLines(lines: readonly string[]): void {
+    this.inner.controllerSide((e) => e.setStartupLines(lines))
+  }
+
+  /** DF1228: modes set behind DFYOM's back. */
+  setModes(line: string): void {
+    this.inner.controllerSide((e) => void e.setModes(line))
+  }
+
   /** The controller's clock against the timers from now on (e.g. 1 to catch a move in Run). */
   setTimeScale(scale: TimeScale): void {
     this.clock.setScale(scale)

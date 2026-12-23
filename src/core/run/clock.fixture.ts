@@ -29,7 +29,10 @@ export class FakeTimers implements TimerHost {
   }
 
   setTimeout(fn: () => void, ms: number): () => void {
-    const timer: WallTimer = { at: this.t + ms, seq: this.seq++, fn }
+    // time passes in every wait, as on a real clock: a rounding's rest (1e-14 ms) added to the time
+    // is lost, and the timer would fire for ever at the same time
+    const wait = ms > 0 ? Math.max(ms, 1e-6) : 0
+    const timer: WallTimer = { at: this.t + wait, seq: this.seq++, fn }
     this.timers.push(timer)
     this.armed++
     return () => {

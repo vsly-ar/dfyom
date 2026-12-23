@@ -257,6 +257,8 @@ export class GrblEmulator {
   private wco: Vec3 = zero
   /** DF1205: G55–G59 (EEPROM) and the active one, 55–59 (absent: G54). */
   private systems: Readonly<Record<number, Vec3>> = {}
+  /** DF1228: `$N0`, `$N1`. */
+  private startupLines: readonly string[] = []
   private systemActive: number | undefined
   /** Actual `G92` and `G43.1` offsets (DF1205); a reset clears them, the end of a program does not. */
   private offsets: { readonly g92?: Vec3; readonly toolLength?: number } = {}
@@ -688,6 +690,36 @@ export class GrblEmulator {
     this.wco = wco
     this.parser = { ...this.parser, wco }
     this.reportWco = 0
+  }
+
+  /**
+   * DF1228: the start-up lines as stored (`$N0`, `$N1`): run after a reset that does not lock and
+   * after `$H`, never after `$X`. Lines of modes only.
+   */
+  setStartupLines(lines: readonly string[]): void {
+    this.startupLines = lines
+  }
+
+  /** DF1228: modes set behind DFYOM's back (a pendant, another sender), e.g. `G55 G20`. */
+  setModes(line: string): StatusCode | 0 {
+    const parsed = parseBlock(line.replace(/ /g, ''), this.parser, {
+      arcTolerance: this.settings.get(12),
+      offsets: true,
+    })
+    if (parsed.isErr()) return parsed.unwrapErr()
+    const { state, actions } = parsed.unwrap()
+    this.parser = state
+    for (const a of actions) if (a.kind === 'selectSystem') this.systemActive = a.system
+    this.reportWco = 0
+    return 0
+  }
+
+  /** GRBL `system_execute_startup()`: each line with its answer, `>G55:ok`. */
+  private runStartupLines(): void {
+    for (const line of this.startupLines) {
+      const status = this.setModes(line)
+      this.emit(`>${line}:${status === 0 ? 'ok' : `error:${status}`}`)
+    }
   }
 
   /** The limit pins closed: held by `setLimitPin` or at a stop switch. */
@@ -1268,6 +1300,8 @@ export class GrblEmulator {
       this.tapAt = this.mpos
       this.tapTime = this.now
       this.state = 'Idle'
+      // the whole cycle only, not one axis
+      if (axes.length === 3) this.runStartupLines()
       this.sample()
       if (this.reportAfterHoming) {
         this.reportAfterHoming = false
@@ -1525,6 +1559,8 @@ export class GrblEmulator {
     if (this.keepsG92 && g92 !== undefined) this.setOffsets({ g92 })
     if (this.state !== 'Alarm') this.state = 'Idle'
     this.banner()
+    // the banner may lock (`CHECK_LIMITS_AT_INIT`)
+    if ((this.state as MachineState) !== 'Alarm') this.runStartupLines()
     this.sample()
   }
 
@@ -1600,10 +1636,10 @@ export class GrblEmulator {
       this.emit(optionsLine(this.build))
       return respond(0)
     }
-    // the start-up lines: none stored, and none can be (`$N0=` is not emulated)
+    // the start-up lines (`setStartupLines`; `$N0=` is not emulated)
     if (text === '$N') {
-      this.emit('$N0=')
-      this.emit('$N1=')
+      this.emit(`$N0=${this.startupLines[0] ?? ''}`)
+      this.emit(`$N1=${this.startupLines[1] ?? ''}`)
       return respond(0)
     }
     if (c === 'S' || c === 'R' || c === 'N') return respond(STATUS.invalidStatement) // not emulated
