@@ -61,8 +61,8 @@ describe('a round mouth that is not level (DF1168)', () => {
     expect(r.sharp ?? 0).toBe(0)
     const { below, left } = overPart(r, EDGE, 1, 4)
     expect(below).toBeLessThan(0.03)
-    // the design's bevel has a dent of 0.05 mm where its sweep closes (DF1300)
-    expect(left).toBeLessThan(0.055)
+    // the design's bevel too: no dent where its sweep closes (DF1300)
+    expect(left).toBeLessThan(0.03)
   })
 
   it.each(mouth)('%s over a step: sharp only beside it', async (_n, make, of) => {

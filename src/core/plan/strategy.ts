@@ -696,6 +696,8 @@ export interface StrategyContext {
   readonly recesses?: ChamferRecesses
   /** DF886: what the cuts before the part's chamfers leave their tips (`planTipRooms`). */
   readonly tipRooms?: TipRooms
+  /** DF601: chamfers cut twice, by a flat end mill's terraces and the V-bit after them. */
+  readonly bevelRough?: 'rough' | 'finish'
   /** DF1168: the chamfers whose real edges are known, and whether their loops give the same bevel. */
   readonly edges?: ChamferEdgesKnown
 }
@@ -1053,10 +1055,23 @@ export function resolveStrategy(
 /** Float slack for comparisons of derived float64 values. */
 const EPS = 1e-9
 
+/** DF954: whether a rough pass cuts chamfer `o` before its V-bit (`bevelRoughable` of its record). */
+export function takesBevelRough(
+  o: Extract<Operation, { kind: 'chamfer' }>,
+  allOps: readonly Operation[],
+): boolean {
+  const edge = allOps.find((x) => x.id === o.edgeOf)
+  if (o.stepdown.isSome() || edge === undefined) return false
+  if (edge.kind === 'pocket' || edge.kind === 'drilling') return true
+  return (
+    edge.kind === 'profile' && edge.side !== 'on' && chamferEdge(allOps, o.edgeOf) === undefined
+  )
+}
+
 /**
  * DF1168: the round chamfers of `c` that are cut along their real edges: those that are not one level
- * circle, and those where a wall would refuse the tool. None for a stepped chamfer, a hole's own
- * countersink or a mouth on a user plane.
+ * circle, and those where a wall would refuse the tool. DF954: and every roughed one. Else none for a
+ * stepped chamfer, a hole's own countersink or a mouth on a user plane.
  * Doc: docs/modes/edge-chamfers.md#round-mouths-along-their-edges
  */
 function alongEdges(
@@ -1068,6 +1083,8 @@ function alongEdges(
     c.ops.flatMap((o) => {
       if (o.kind !== 'chamfer' || o.stepdown.isSome() || isLoopChamferOp(o, c.allOps)) return []
       if (o.edgeSide.isSome()) return []
+      // DF954: a roughed one and its roughing, in the rings of a general edge
+      if (c.bevelRough !== undefined && takesBevelRough(o, c.allOps)) return [o.id]
       if (c.edges?.get(o.id) === 'runs') return [o.id]
       if (tool?.type !== 'chamferMill') return []
       const cut = roundCut(o, c, tool)

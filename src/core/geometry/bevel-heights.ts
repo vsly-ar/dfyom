@@ -302,7 +302,10 @@ export class BevelHeights {
       const now = f(i / n)
       if (now > z) [best, z] = [i, now]
     }
-    let [lo, hi] = [Math.max(0, best - 1) / n, Math.min(n, best + 1) / n]
+    // a whole circle goes on past its first place (DF1300)
+    const whole = Math.abs(sweep) > 2 * Math.PI - ARC_STEP
+    let [lo, hi] = [(best - 1) / n, (best + 1) / n]
+    if (!whole) [lo, hi] = [Math.max(0, lo), Math.min(1, hi)]
     for (let i = 0; i < 18; i++) {
       const [u, v] = [lo + (hi - lo) * 0.382, lo + (hi - lo) * 0.618]
       if (f(u) > f(v)) hi = v

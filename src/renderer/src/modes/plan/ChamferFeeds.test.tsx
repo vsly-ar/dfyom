@@ -85,6 +85,9 @@ describe('Plan inspector: a chamfer’s feeds fields', () => {
     await r.user.click(row)
     // v0.7 PW5: feeds live in the Plan dock's Feeds tab
     const feeds = await openDockTab('Feeds')
+    // DF954: this countersink is roughed first; the V-bit's own feeds show with its pass
+    const passes = await screen.findByRole('list', { name: 'Passes of the operation' })
+    await r.user.click(within(passes).getByRole('button', { name: /^Chamfer\b/ }))
     const region = await within(feeds).findByRole('region', { name: 'Feeds and speeds' })
     const g = within(region)
     expect(g.queryByLabelText('Stepdown', { selector: 'input' })).toBeNull()

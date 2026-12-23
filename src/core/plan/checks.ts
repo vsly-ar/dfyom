@@ -471,13 +471,29 @@ export function toolFindings(
         // plan-v0.4.md § Tool checks for chamfer mills: the design's fit row (angle, tip; shank
         // and bore when cut in levels, DF142), then reach to the tip of the resolved entry
         const loop = loopCut(op, part.operations, stock, tool, part.planes, i.recesses)
-        if (loop !== undefined && i.bevelRough === 'rough') {
+        const round =
+          loop === undefined && i.bevelRough === 'rough'
+            ? chamferCuts(op, part.operations, stock, tool, part.planes, i.recesses)
+            : undefined
+        const terraced = i.bevelRough === 'rough' ? (loop ?? round?.contourDepth) : undefined
+        if (terraced !== undefined) {
           // DF601: the terraces reach the bevel's depth with the flutes (BR-B)
-          if (loop > flute + EPS)
+          if (terraced > flute + EPS)
             add('tool', 'fluteLength', 'chamfer depth must be at most the flute length', {
-              depth: loop,
+              depth: terraced,
               fluteLength: flute,
             })
+          // DF954: it goes down in the hole (BR-F)
+          if (round !== undefined && D > round.edgeDiameter - EPS)
+            add(
+              'tool',
+              'roughAir',
+              "the roughing end mill must be narrower than the bevel's hole",
+              {
+                diameter: D,
+                hole: round.edgeDiameter,
+              },
+            )
           break
         }
         if (loop !== undefined) {

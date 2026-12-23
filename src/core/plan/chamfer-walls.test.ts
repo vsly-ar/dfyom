@@ -281,16 +281,33 @@ describe('a bevel in levels beside a wall (DF680)', () => {
     },
   )
 
-  it('a plain countersink: layers down in the hole, then up the cone (DF950)', async () => {
-    const r = await cut('hole1_countersink', quarter, async (run, p) => {
-      await run('design.hole.add', {
-        partId: p,
-        type: 'countersink',
-        fastener: 'M6',
-        fit: 'close',
-        center: ['50', '30'],
-      })
-    })
+  it('a plain countersink, not roughed: layers down in the hole, then up the cone (DF950)', async () => {
+    const r = await cut(
+      'hole1_countersink',
+      quarter,
+      async (run, p) => {
+        await run('design.hole.add', {
+          partId: p,
+          type: 'countersink',
+          fastener: 'M6',
+          fit: 'close',
+          center: ['50', '30'],
+        })
+      },
+      {},
+      async (s, planId) => {
+        // without the roughing it gets (DF954)
+        const pass = s
+          .plan(planId)
+          .setups.flatMap((x) => x.passes)
+          .find((x) => x.type === 'rough')!
+        await s.run('plan.operation.update', {
+          planId,
+          planOperationId: pass.targets[0]!.op,
+          passes: [{ type: 'rough', remove: true }],
+        })
+      },
+    )
     expect(r.errors).toEqual([])
     // the point 0.5 mm below the bevel's line, in the hole, at 3.72 · √(i / 5); then with the cone's
     // widest part 0.1 of its height over the face

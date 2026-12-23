@@ -104,6 +104,7 @@ export function operationCut(
     rotation: setupRotation(setup ?? setupOf(plan, op.id)),
     ...(recesses === undefined ? {} : { recesses }),
     ...(tipRooms === undefined ? {} : { tipRooms }),
+    ...(settings.bevelRough === undefined ? {} : { bevelRough: settings.bevelRough.role }),
     // DF1168: a round mouth that is not level, or beside a wall, is cut along its real edges
     ...(kind === 'chamfer' && aid === undefined && edges !== undefined ? { edges } : {}),
   }

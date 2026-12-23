@@ -20,7 +20,7 @@ import type { ChamferEdges } from '../edge-reach'
 import { chamferEdges } from './chamfer-edges'
 import { keepOutZones } from '../keep-out'
 import type { BevelRoughInput } from '../../plan/inputs'
-import { chamferTipOffset, coneOf } from '../../plan/strategy'
+import { chamferTipOffset, coneOf, takesBevelRough } from '../../plan/strategy'
 import type { ChamferInput, ChamferOperation, ChamferStrategy } from '../model'
 import type { GeneratorRequest } from '../request'
 import { wallChamferRings } from '../wall-chamfer'
@@ -116,7 +116,10 @@ function bevelStrategy(
   op: EdgeChamferOperation,
   b: BevelRoughInput | undefined,
 ): Partial<EdgeChamferStrategy> {
+  const own = ctx.input.part.operations.find((o) => o.id === op.id)
   if (b === undefined) return {}
+  // an edge of a group that its roughing leaves out keeps all its V-bit rings
+  if (own?.kind === 'chamfer' && !takesBevelRough(own, ctx.input.part.operations)) return {}
   const positions =
     b.finish === undefined || op.radius !== undefined
       ? undefined

@@ -345,8 +345,8 @@ function pairedFeeds(
 /**
  * DF1123: `bevelNoRough` when a bevel wider than the V-bit's cutting edge has no roughing: the V-bit
  * then cuts it all, in levels (of a bevel already cut narrower, the strip still to cut counts).
- * `canRough`: a rough pass can be added (`bevelRoughables`); round edges
- * and a stock face's take none. A rough pass that waits for a tool has its own finding.
+ * `canRough`: a rough pass can be added (`bevelRoughables`); a stock face's
+ * edges and a circle cut out along its line take none. A rough pass that waits for a tool has its own finding.
  * Doc: docs/modes/edge-chamfers.md#a-wide-bevel-without-a-roughing-df1123
  */
 function bevelUnroughed(
