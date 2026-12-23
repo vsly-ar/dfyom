@@ -630,6 +630,10 @@ export const runMessages = {
     unverified: 'Home the machine first: the position is unverified after the limit switch.',
     /** DF1205: `G92` or a tool length offset is active. */
     workOffset: 'Clear the leftover offset first.',
+    /** DF1226: another G54 at a head change than the program ran with. */
+    zeroChanged:
+      'The work zero changed during the run. Put it back, or stop the run and start it again.',
+    zeroChangedTitle: 'Work zero changed',
     /** DF143: the probe check (docs/modes/run-probing.md#probe-check-df143). */
     probeCheck: 'Touch the plate to the bit to test the probe first.',
   },

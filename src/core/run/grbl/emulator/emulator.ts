@@ -683,6 +683,13 @@ export class GrblEmulator {
     this.reportWco = 0
   }
 
+  /** DF1226: G54 as another sender or a pendant sets it. */
+  setWorkZero(wco: Vec3): void {
+    this.wco = wco
+    this.parser = { ...this.parser, wco }
+    this.reportWco = 0
+  }
+
   /** The limit pins closed: held by `setLimitPin` or at a stop switch. */
   private limitPinText(): string {
     const pins = new Set<string>([...this.limitPins, ...this.switchPins()])

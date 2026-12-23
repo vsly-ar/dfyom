@@ -1233,6 +1233,7 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
         change={job.headChange}
         open={open}
         busy={pending.includes('run.job.headChange')}
+        units={units}
         error={refused}
         onLater={later}
         onOpen={reopen}

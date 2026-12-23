@@ -4,6 +4,7 @@
 // fake bridge (run-mode.fixture.tsx). Doc: docs/modes/run-laser.md#testing
 import { screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
+import { AppError } from '../../../../shared/errors/app-error'
 import { expectNoAxeViolations } from '../../test/render'
 import { PRIMARY_KEY_ARM_MS } from '../../ui/Dialog/primary-key'
 import { aimStepMm } from './machine-state'
@@ -83,6 +84,50 @@ describe('the head-change dialog', () => {
     expect(within(dialog).getByRole('button', { name: 'Switch to laser' })).toBeEnabled()
     t.machine.push(t.machine.job('headChange', change({ powerCheck: false, stage: 'switching' })))
     expect(within(dialog).getByRole('button', { name: 'Switching…' })).toBeDisabled()
+  })
+})
+
+describe('the zero at a head change (DF1226)', () => {
+  it('a leftover offset: its Clear is in the dialog, and the head waits for it', async () => {
+    const t = await connected()
+    t.bridge.handle('run.workOffset.clear', () => ok({}))
+    const steps = { frame: true, focus: true, testFire: true }
+    for (const [over, button] of [
+      [{ powerCheck: false }, 'Switch to laser'],
+      [{ stage: 'laser', steps }, 'Start laser'],
+    ] as const) {
+      t.machine.push({
+        ...t.machine.job('headChange', change(over)),
+        workOffset: { g92: [0, 0, -3.2] },
+      })
+      const dialog = await screen.findByRole('dialog', { name: 'Head change 1: laser IR 2 W' })
+      expect(await within(dialog).findByRole('button', { name: button })).toBeDisabled()
+      expect(dialog).toHaveTextContent('G92: Z −3.200 mm')
+      await t.user.click(within(dialog).getByRole('button', { name: 'Clear' }))
+      const { workOffset: _, ...cleared } = t.machine.status
+      t.machine.status = cleared
+      t.machine.push({})
+      await waitFor(() =>
+        expect(within(dialog).getByRole('button', { name: button })).toBeEnabled(),
+      )
+    }
+    expect(t.callsOf('run.workOffset.clear')).toHaveLength(2)
+  })
+
+  it('a changed zero: the refusal says so', async () => {
+    const t = await connected()
+    t.bridge.handle('run.job.headChange', () => ({
+      ok: false,
+      error: new AppError('run.state', 'the work zero changed during the run', {
+        issues: [{ path: [], rule: 'workZeroChanged', message: 'put the zero back' }],
+      }).toJSON(),
+      retryable: true,
+    }))
+    t.machine.push(t.machine.job('headChange', change({ powerCheck: false })))
+    const dialog = await screen.findByRole('dialog', { name: 'Head change 1: laser IR 2 W' })
+    await t.user.click(within(dialog).getByRole('button', { name: 'Switch to laser' }))
+    expect(await within(dialog).findByText('Work zero changed')).toBeVisible()
+    expect(dialog).toHaveTextContent('Put it back, or stop the run and start it again.')
   })
 })
 

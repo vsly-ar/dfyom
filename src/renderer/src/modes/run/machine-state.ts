@@ -419,6 +419,7 @@ export function actionText(e: AppErrorData, units: UnitSystem): string | undefin
       return m.why.jogIntoSwitch(d.axis.toUpperCase(), d.end)
   }
   if (e.code === 'run.state' && rule === 'workOffsetActive') return m.why.workOffset
+  if (e.code === 'run.state' && rule === 'workZeroChanged') return m.why.zeroChanged
   if ((e.code === 'run.state' || e.code === 'machine.reset') && rule !== undefined)
     return m.spindle.refused[rule]
   if (e.code !== 'run.travel') return undefined
@@ -464,6 +465,7 @@ export function actionTitle(e: AppErrorData): string | undefined {
   const rule = e.issues[0]?.rule
   if (e.code === 'run.state' && rule === 'limitPressedJog') return m.navigator.reason.limit
   if (e.code === 'run.state' && rule === 'workOffsetActive') return m.workOffset.title
+  if (e.code === 'run.state' && rule === 'workZeroChanged') return m.why.zeroChangedTitle
   if ((e.code === 'run.state' || e.code === 'machine.reset') && rule !== undefined)
     return m.spindle.refusedTitle[rule]
   return undefined

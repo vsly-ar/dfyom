@@ -54,6 +54,92 @@ describe('Start laser', () => {
   })
 })
 
+describe('the work zero over the wait (DF1226)', () => {
+  it('changed before the switch: refused at every click and nothing is written; put back, it goes on', async () => {
+    const t = await rig()
+    const run = expectOk(await t.start(marks()))
+    expect(await waitFor(() => t.head()?.stage === 'confirm')).toBe(true)
+    t.pendantZero(-28)
+    for (let i = 0; i < 2; i++) {
+      expect(rule(await t.go(1, { powerOff: true }))).toBe('workZeroChanged')
+      expect(t.head()?.stage).toBe('confirm')
+    }
+    expect(t.eeprom()).toEqual([24000, 2400, 0])
+    t.pendantZero(-30)
+    expectOk(await t.go(1, { powerOff: true }))
+    expectOk(await t.go(1, { start: true }))
+    await t.finish()
+    expectOk(await run.ended)
+  })
+
+  it('changed before Start laser: refused, the beam stays off', async () => {
+    const t = await rig()
+    const run = await t.switched()
+    t.pendantZero(-28)
+    expect(rule(await t.go(1, { start: true }))).toBe('workZeroChanged')
+    expect(t.head()?.stage).toBe('laser')
+    expect(burns(t.tap)).toEqual([])
+    expectOk(await t.client.controlJob('job', 'stop'))
+    expectErrCode(await run.ended, 'op.aborted')
+    expect(t.eeprom()).toEqual([24000, 2400, 0])
+  })
+
+  it('changed before the spindle goes on: refused until it is back', async () => {
+    const t = await rig()
+    const run = await t.switched()
+    expectOk(await t.go(1, { start: true }))
+    expect(await waitFor(() => t.head()?.stage === 'power')).toBe(true)
+    t.pendantZero(-28)
+    expect(rule(await t.go(2, { powerOff: true }))).toBe('workZeroChanged')
+    expect(t.head()?.stage).toBe('power')
+    t.pendantZero(-30)
+    await t.finish()
+    expectOk(await run.ended)
+  })
+
+  it('without the power tick the way back asks nothing, unless the zero changed', async () => {
+    const t = await rig(60, {}, { wiring: 'ownOutput', separateSignalConfirmed: true })
+    const run = await t.switched()
+    expectOk(await t.go(1, { start: true }))
+    expect(await waitFor(() => burns(t.tap).length > 0)).toBe(true)
+    t.pendantZero(-28)
+    expect(await waitFor(() => t.head()?.stage === 'power')).toBe(true)
+    expect(rule(await t.go(2, {}))).toBe('workZeroChanged')
+    t.pendantZero(-30)
+    expectOk(await t.go(2, {}))
+    expectOk(await run.ended)
+  })
+
+  it('a program that ends in the laser head moves nothing more: its end asks nothing', async () => {
+    const t = await rig()
+    const lines = marks()
+    const run = await t.switched(lines.slice(0, lines.indexOf('(DFYOM HEAD CHANGE 2: spindle)')))
+    expectOk(await t.go(1, { start: true }))
+    expect(await waitFor(() => t.head()?.stage === 'power')).toBe(true)
+    t.pendantZero(-28)
+    await t.finish()
+    expectOk(await run.ended)
+  })
+
+  it('a leftover offset: refused until Clear, which works at the wait', async () => {
+    const t = await rig()
+    const run = await t.switched()
+    t.port().setOffsets({ g92: [0, 0, -3.2] })
+    expect(rule(await t.go(1, { start: true }))).toBe('workOffsetActive')
+    expect(t.client.status().workOffset).toEqual({ g92: [0, 0, -3.2] })
+    expectOk(await t.client.machine({ kind: 'clearWorkOffset' }))
+    expect(t.client.status().workOffset).toBeUndefined()
+    // while it burns nothing is sent
+    t.port().setTimeScale(1)
+    expectOk(await t.go(1, { start: true }))
+    expect(await waitFor(() => t.client.status().state === 'Run')).toBe(true)
+    expectErrCode(await t.client.machine({ kind: 'clearWorkOffset' }), 'run.state')
+    t.port().setTimeScale(60)
+    await t.finish()
+    expectOk(await run.ended)
+  })
+})
+
 describe('Frame', () => {
   it('goes round the marks at the travel height, dark', async () => {
     const t = await rig()

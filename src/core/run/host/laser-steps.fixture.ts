@@ -74,7 +74,11 @@ export const waitFor = async (done: () => boolean, ms = 15_000): Promise<boolean
   return done()
 }
 
-export async function rig(timeScale = 60, emulator: EmulatorOptions = {}) {
+export async function rig(
+  timeScale = 60,
+  emulator: EmulatorOptions = {},
+  laser: Partial<NonNullable<MachineValuesDTO['laser']>> = {},
+) {
   const ports = loopbackSerialPorts(systemTimerHost, {
     timeScale: timeScale as 60,
     emulator: { homing: true, settings: SETTINGS, position: [-5, -5, -5], ...emulator },
@@ -93,7 +97,7 @@ export async function rig(timeScale = 60, emulator: EmulatorOptions = {}) {
   expectOk(
     await client.connect(
       { kind: 'serial', path: '/dev/cu.usbmodem1101', baud: 115_200, machineKey: 'k' },
-      { machine: MACHINE },
+      { machine: { ...MACHINE, laser: { ...MACHINE.laser!, ...laser } } },
     ),
   )
   const port = () => ports.opened.at(-1)!
@@ -156,6 +160,8 @@ export async function rig(timeScale = 60, emulator: EmulatorOptions = {}) {
     expect(await waitFor(() => head()?.stage === 'power')).toBe(true)
     expectOk(await go(2, { powerOff: true }))
   }
+  /** The controller's G54 changed behind the app (a pendant, another sender). */
+  const pendantZero = (z: number) => port().setWorkZero([-60, -50, z])
   const eeprom = () => [30, 31, 32].map((n) => port().emulator.setting(n))
   return {
     client,
@@ -170,6 +176,7 @@ export async function rig(timeScale = 60, emulator: EmulatorOptions = {}) {
     standing,
     jog,
     finish,
+    pendantZero,
     idle,
     eeprom,
   }

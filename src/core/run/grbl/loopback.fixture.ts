@@ -132,6 +132,11 @@ export class LoopbackPort implements ControllerTransport {
     this.inner.controllerSide((e) => e.setOffsets(o))
   }
 
+  /** DF1226: G54 set behind DFYOM's back. */
+  setWorkZero(wco: Parameters<GrblEmulator['setWorkZero']>[0]): void {
+    this.inner.controllerSide((e) => e.setWorkZero(wco))
+  }
+
   /** The controller's clock against the timers from now on (e.g. 1 to catch a move in Run). */
   setTimeScale(scale: TimeScale): void {
     this.clock.setScale(scale)

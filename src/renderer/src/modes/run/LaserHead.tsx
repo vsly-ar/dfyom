@@ -30,6 +30,8 @@ import {
 } from '../../ui'
 import { JogPad, type JogControls } from './JogPad'
 import {
+  actionText,
+  actionTitle,
   activeJob,
   formatLength,
   isConnected,
@@ -40,6 +42,7 @@ import {
 import { useRun, useRunStore, type LaserFactsView, type PreflightCheck } from './run-store'
 import { MinimizedWait, minimizeTo } from './MinimizedWait'
 import { RunDialogFooter } from './RunStop'
+import { WorkOffsetNotice } from './WorkOffsetNotice'
 import styles from './Run.module.css'
 
 const m = runMessages.laser
@@ -56,6 +59,32 @@ function SettingLines({ lines }: { lines: readonly string[] }): React.JSX.Elemen
   return <p className={`${styles['mono']} ${styles['hint']}`}>{lines.join(' · ')}</p>
 }
 
+/** DF1226: a leftover offset with its Clear, and why the last click was refused. */
+function HeadNotices({
+  units,
+  error,
+}: {
+  units: ProjectDoc['unitSystem']
+  error: AppErrorData | undefined
+}): React.JSX.Element {
+  const store = useRunStore()
+  const status = useRun((s) => s.status)
+  const clearing = useRun((s) => s.pending.includes('run.workOffset.clear'))
+  return (
+    <>
+      <WorkOffsetNotice
+        status={status}
+        units={units}
+        busy={clearing}
+        onClear={() => void store.getState().clearWorkOffset()}
+      />
+      {error === undefined ? null : (
+        <ErrorMessage error={error} title={actionTitle(error)} message={actionText(error, units)} />
+      )}
+    </>
+  )
+}
+
 /**
  * The run waits at a head change: the other device's supply ticked off, then the switch. No key
  * confirms it, and the tick is asked at every change (the dialog is keyed by the wait).
@@ -64,6 +93,7 @@ export function HeadChangeDialog({
   change,
   open,
   busy,
+  units,
   error,
   onLater,
   onOpen,
@@ -72,6 +102,7 @@ export function HeadChangeDialog({
   change: HeadChangeView
   open: boolean
   busy: boolean
+  units: ProjectDoc['unitSystem']
   error: AppErrorData | undefined
   onLater: () => void
   onOpen: () => void
@@ -80,6 +111,7 @@ export function HeadChangeDialog({
   const [ticked, setTicked] = useState(false)
   /** An error from before this dialog's own click is not about it. */
   const [tried, setTried] = useState(false)
+  const offset = useRun((s) => s.status.workOffset !== undefined)
   const toLaser = change.to === 'laser'
   const switching = change.stage === 'switching' || busy
   const asked = change.powerCheck
@@ -100,7 +132,7 @@ export function HeadChangeDialog({
           <Button
             variant="primary"
             icon={<Icon name="run" />}
-            disabled={switching || (asked && !ticked)}
+            disabled={switching || offset || (asked && !ticked)}
             onClick={() => {
               setTried(true)
               onConfirm(ticked)
@@ -135,7 +167,7 @@ export function HeadChangeDialog({
           {toLaser ? m.writes : m.restored}
         </LabelInfo>
         <SettingLines lines={change.settings} />
-        {error === undefined || !tried ? null : <ErrorMessage error={error} />}
+        <HeadNotices units={units} error={tried ? error : undefined} />
       </div>
     </Dialog>
   )
@@ -174,6 +206,7 @@ export function LaserStepsDialog({
   const refused = useRun((s) => s.actionError)
   const starting = useRun((s) => s.pending.includes('run.job.laser'))
   const idle = useRun((s) => s.status.state === 'Idle')
+  const offset = useRun((s) => s.status.workOffset !== undefined)
   /** An error from before this dialog's own click is not about it. */
   const [tried, setTried] = useState(false)
   const steps = change.steps
@@ -229,7 +262,7 @@ export function LaserStepsDialog({
           <Button
             variant="primary"
             icon={<Icon name="run" />}
-            disabled={busy}
+            disabled={busy || offset}
             onClick={() => go('start')}
           >
             {test === 'offset' ? m.finish : m.start}
@@ -332,7 +365,7 @@ export function LaserStepsDialog({
         <section aria-label={m.jog}>
           <JogPad controls={jog} disabledReason={gates.jog} reasonId={jogId} hintShown={false} />
         </section>
-        {refused === undefined || !tried ? null : <ErrorMessage error={refused} />}
+        <HeadNotices units={units} error={tried ? refused : undefined} />
       </div>
     </Dialog>
   )

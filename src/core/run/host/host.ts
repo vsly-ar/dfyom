@@ -245,6 +245,8 @@ interface Job {
   /** The head change waited at, and how far it is. */
   headWait?: HeadWait | undefined
   headStage?: (typeof HEAD_STAGES)[number] | undefined
+  /** DF1226: the work zero (G54) the program streamed with up to this head change. */
+  headZero?: Vec3 | undefined
   /**
    * The spindle's settings while the controller may have the laser's: from main's record until a
    * read-back confirms them. The run does not end before they were tried.
@@ -269,6 +271,9 @@ interface Job {
   /** Settles when the run has ended and its settings were tried. */
   over?: Promise<void> | undefined
 }
+
+/** A work zero read again is the same: below the reports' last digit (mm). */
+const ZERO_KEPT_MM = 5e-4
 
 interface Connection {
   readonly target: TargetKind
@@ -873,6 +878,13 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     }
   }
 
+  /** DF1226: a head change waits for the operator: no switch and no laser step under way. */
+  const headWaits = (job: Job | undefined): boolean =>
+    job?.phase === 'headChange' &&
+    job.headStage !== undefined &&
+    job.headStage !== 'switching' &&
+    job.laserStep === undefined
+
   /** The laser stretch of the head change waited at. */
   const stretchOf = (job: Job): LaserStretch | undefined =>
     job.stretches.find((s) => s.n === job.headWait?.n && s.from === job.headWait.line)
@@ -1235,6 +1247,9 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     for (const line of clearLines(active)) {
       const began = runBegan(c, job)
       if (began !== undefined) return began
+      // the program went on meanwhile: nothing is sent into it
+      if (job !== undefined && c.sender.wait === undefined)
+        return stateError('cannot clear an offset during a run', machineState(c))
       const r = await c.sender.command(line)
       if (r.isErr()) return Err(r.unwrapErr().withContext(where, { line }))
     }
@@ -1872,7 +1887,9 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
         return readWorkZero(c)
       }
       case 'clearWorkOffset':
-        if (jobBusy) return stateError('cannot clear an offset during a run', state)
+        // DF1226: a head change waits for it too, between its steps
+        if (jobBusy && !headWaits(c.job))
+          return stateError('cannot clear an offset during a run', state)
         return clearWorkOffset(c)
       case 'simulateLostConnection':
         if (c.unplug === undefined)
@@ -3657,7 +3674,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     // DF1205: the program knows G54 only: G92 or a tool length would shift the whole cut
     const offset = noWorkOffset(c.sender.workOffset, fresh.state, where)
     if (offset.isErr()) return refuse(Err(offset.unwrapErr()))
-    if (wz.unwrap().some((v, i) => Math.abs(v - (expect.workZero[i] ?? Number.NaN)) > 5e-4))
+    if (wz.unwrap().some((v, i) => Math.abs(v - (expect.workZero[i] ?? Number.NaN)) > ZERO_KEPT_MM))
       return refuse(
         mismatch('workZeroChanged', 'the work zero changed after the program was checked', {
           expected: [...expect.workZero],
@@ -3696,6 +3713,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
           job.toolChange = p.toolChange
           job.headWait = p.headChange
           job.headStage = p.headChange === undefined ? undefined : 'confirm'
+          job.headZero = p.headChange === undefined ? undefined : c.workZero
           job.focusShift = undefined
           if (p.headChange?.to === 'spindle') {
             job.headStage = 'switching'
@@ -3870,6 +3888,39 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     return Ok(undefined)
   }
 
+  /**
+   * DF1226: before a head change goes on: no leftover offset, and the zero the program has streamed
+   * with (nothing may set one here, so another came from elsewhere). `$#` is read now; nothing
+   * was written yet. A program that ends here moves nothing more.
+   * Doc: docs/modes/run-laser.md#the-switch
+   */
+  async function headZeroKept(c: Connection, job: Job): Promise<AppResult<void>> {
+    const where = 'machineHost.headChange'
+    const { headZero, headWait } = job
+    if (headZero === undefined || headWait?.end === true) return Ok(undefined)
+    const fresh = await c.sender.freshStatus()
+    if (fresh?.state !== 'Idle')
+      return stateError('the machine is not Idle', fresh?.state ?? 'Unknown')
+    const wz = await readWorkZero(c)
+    if (wz.isErr()) return Err(wz.unwrapErr().withContext(where))
+    const offset = noWorkOffset(c.sender.workOffset, machineState(c), where)
+    if (offset.isErr()) return offset
+    const now = wz.unwrap()
+    if (now.some((v, i) => Math.abs(v - headZero[i]!) > ZERO_KEPT_MM))
+      return fail('run.state', 'the work zero changed during the run', {
+        where,
+        data: { state: machineState(c), expected: [...headZero], actual: [...now] },
+        issues: [
+          {
+            path: [],
+            rule: 'workZeroChanged',
+            message: 'put the zero back, or stop the run and start again from here',
+          },
+        ],
+      })
+    return Ok(undefined)
+  }
+
   /** At a head change: the spindle override is the other head's, so it starts at 100 % again. */
   function powerReset(c: Connection): void {
     c.sender.realtime(OVERRIDE_BYTES.spindle.reset)
@@ -3878,6 +3929,8 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
   /** Start laser: the output confirmed off and the power not raised, then the stretch streams. */
   async function startLaser(c: Connection, job: Job): Promise<AppResult<void>> {
     const where = 'machineHost.startLaser'
+    const kept = await headZeroKept(c, job)
+    if (kept.isErr()) return kept
     const off = await confirmOff(c.sender)
     if (off.isErr()) return Err(off.unwrapErr().withContext(where))
     const fresh = await c.sender.freshStatus()
@@ -4159,7 +4212,9 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     powerReset(c)
     if (job.laser?.powerCheck === false) {
       await c.sender.freshStatus()
-      if (c.sender.continueProgram().isOk()) return
+      const kept = await headZeroKept(c, job)
+      if (kept.isErr()) log.warn({ err: kept.unwrapErr().toJSON() }, 'the head change waits')
+      else if (c.sender.continueProgram().isOk()) return
     }
     if (job.phase === 'headChange') job.headStage = 'power'
     status.now()
@@ -4387,13 +4442,18 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
       )
     if (c.sender.pausedAtWait) return refuse('the run is paused: resume it first', 'paused')
     if (w.to === 'laser') {
+      const kept = await headZeroKept(c, job)
+      if (kept.isErr()) return kept
+      // another click or a Stop meanwhile
+      if (job.headStage !== 'confirm') return refuse('the head is being switched', 'headSwitching')
       const going = switchToLaser(c, job, laser, recorded)
       job.switching = going
       const switched = await going
       return start && switched.isOk() ? startLaser(c, job) : switched
     }
     await c.sender.freshStatus()
-    return c.sender.continueProgram()
+    const kept = await headZeroKept(c, job)
+    return kept.isErr() ? kept : c.sender.continueProgram()
   }
 
   async function disconnect(): Promise<AppResult<void>> {
