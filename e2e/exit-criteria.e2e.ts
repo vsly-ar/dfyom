@@ -310,9 +310,9 @@ test('exit criteria through the UI: design, plan, export, run, save, close and r
   await expect(preflight.getByText('Inside the travel at this work zero.')).toBeVisible({
     timeout: 30_000,
   })
-  // the primary has the focus: for a plan never run, the air pass (run-air-pass.md, APQ7)
-  await expect(preflight.getByRole('button', { name: 'Start air pass' })).toBeFocused()
+  // the primary has the focus, and Cut is chosen for a plan never run too (DF1223)
   await chooseCut(page)
+  await expect(preflight.getByRole('button', { name: 'Start simulation' })).toBeFocused()
   await expect(preflight.getByText('Inside the travel at this work zero.')).toBeVisible({
     timeout: 30_000,
   })

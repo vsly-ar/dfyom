@@ -251,12 +251,11 @@ test('real machine (M2, M3): alarm panel, home, hold to jog, the real-machine pr
     expect(x).toBeLessThan(-2)
     expect(x).toBeGreaterThan(-150)
 
-    // M2: the real-machine pre-flight names the plan status and offers the air pass; a draft does not run
+    // M2: the real-machine pre-flight names the plan status and has Cut chosen (DF1223); a draft does not run
     // as it is: DF143 offers "Finalize and start" instead of Start on the machine
     await inspector.getByRole('button', { name: 'Start run' }).click()
     const preflight = page.getByRole('dialog', { name: 'Start run?' })
     await expect(preflight.getByText(`Serial port ${PORT} at 115200 baud`)).toBeVisible()
-    await expect(preflight.getByRole('button', { name: /start air pass$/ })).toBeVisible()
     await chooseCut(page)
     await expect(preflight.getByText('Draft')).toBeVisible()
     await expect(preflight.getByRole('button', { name: 'Start on the machine' })).toHaveCount(0)
