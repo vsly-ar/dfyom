@@ -551,7 +551,7 @@ Measured 2026-12-22 on the listing's serialised entries. The four designs of sta
 | Candidate                                                                    | Frees |
 | ---------------------------------------------------------------------------- | ----- |
 | `run.scratchOutline.check` unlisted (`listed: false`, named in the primer)   | 660   |
-| `library.machine.settings.import` unlisted (its preview names it)            | 626   |
+| `library.machine.settings.import` unlisted (its preview names it; done)      | 626   |
 | `design.clones.add` `rows` text, reworded (623 → 522, before the Flip field) | 101   |
 | `design.reference.compare` unlisted (needs a reference, rare)                | 873   |
 

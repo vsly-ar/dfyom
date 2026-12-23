@@ -44,6 +44,15 @@ import {
   writeSettings,
   type SettingChange,
 } from '../grbl/settings-write'
+import { consoleClasses } from '../console-line'
+import {
+  consoleLine,
+  consoleRealTime,
+  consoleState,
+  isRealTime,
+  readConsoleLine,
+  type ConsolePort,
+} from './console'
 import { clearLines, noWorkOffset } from '../work-offset'
 import {
   limitBounds,
@@ -156,6 +165,7 @@ import {
   PROBE_DEFAULTS,
   PROTOCOL_VERSION,
   type ConnectedInfo,
+  type ConsoleOutcome,
   type HostMessage,
   type HostProgram,
   type LaserFire,
@@ -342,6 +352,13 @@ interface Connection {
   readonly unplug?: (() => void) | undefined
   /** DF134: a hook applied to the virtual machine's emulator at the current time; virtual only. */
   readonly controllerSide?: ((act: (e: GrblEmulator) => void) => void) | undefined
+  /**
+   * DF1205: a console line is out: nothing else may send until its answer (and its motion's end)
+   * is in (docs/modes/run-console.md#in-the-host).
+   */
+  console?: Record<never, never> | undefined
+  /** DF1205: the app's own machine actions under way (the console waits for none, it refuses). */
+  acting?: number
   /** gCode that restores the modal state a failed probe left (sent after `$X`/`$H`, M4). */
   restoreModes?: readonly string[] | undefined
   /**
@@ -481,6 +498,25 @@ const DURING_CALIBRATION: ReadonlySet<MachineAction['kind']> = new Set([
   'workArea',
   'floor',
   'simStock',
+  'simulateInput',
+  'simulateLostConnection',
+])
+
+/**
+ * DF1205: what passes while a console line is out: the ways to stop, hold and override, and what
+ * sends nothing to the controller. They do not count as an action the console must wait for.
+ */
+const BESIDE_CONSOLE: ReadonlySet<MachineAction['kind']> = new Set([
+  'reset',
+  'jogCancel',
+  'feedHold',
+  'cycleStart',
+  'override',
+  'overrideTo',
+  'workArea',
+  'floor',
+  'simStock',
+  'virtualStock',
   'simulateInput',
   'simulateLostConnection',
 ])
@@ -1016,6 +1052,14 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
       } else status.soon()
     })
     sender.onEvent((e) => onSenderEvent(c, e))
+    // DF1205: the app's own lines, for the Console's "Show all" (the console's own are answered)
+    sender.onCommand((line, replies) => {
+      if (c.console === undefined)
+        post({
+          type: 'line',
+          line: { line, replies: replies.slice(0, 100).map((r) => r.slice(0, 500)) },
+        })
+    })
     log.info(
       {
         target: target.kind,
@@ -1251,7 +1295,90 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
   const inCriticalAlarm = (c: Connection) =>
     c.alarm !== undefined && (c.alarm.code === 1 || c.alarm.code === 2) && c.alarm.reset !== true
 
+  /** One machine action; a console line and the app's own actions never run side by side (DF1205). */
   async function machine(action: MachineAction): Promise<AppResult<unknown>> {
+    const c = conn
+    if (c === undefined) return notConnected()
+    if (action.kind === 'console') return consoleAction(c, action)
+    if (BESIDE_CONSOLE.has(action.kind)) return machineAction(action)
+    if (c.console !== undefined)
+      return fail('run.busy', 'the console is sending a line', {
+        where: 'machineHost.machine',
+        data: { action: action.kind },
+      })
+    c.acting = (c.acting ?? 0) + 1
+    try {
+      return await machineAction(action)
+    } finally {
+      c.acting--
+    }
+  }
+
+  /**
+   * DF1205: one console line (docs/modes/run-console.md#in-the-host). The connection is taken for
+   * it before anything is awaited, so no other action, run or second line comes in between.
+   */
+  async function consoleAction(
+    c: Connection,
+    action: Extract<MachineAction, { kind: 'console' }>,
+  ): Promise<AppResult<unknown>> {
+    const read = readConsoleLine(action.line)
+    if (read.isErr()) return read
+    const line = read.unwrap()
+    const state = machineState(c)
+    if (c.job !== undefined)
+      return consoleState('consoleRunning', 'not during a run or at a tool change', state)
+    const stops = c.moveStops
+    const port: ConsolePort = {
+      fresh: async () => {
+        const s = await c.sender.freshStatus()
+        status.now()
+        return s
+      },
+      report: () => c.sender.reportText,
+      critical: () => inCriticalAlarm(c),
+      stopped: () => conn !== c || c.moveStops !== stops,
+      command: (l) => c.sender.command(l),
+      home: (axis) => machineAction({ kind: 'home', ...(axis === undefined ? {} : { axis }) }),
+      unlock: () => machineAction({ kind: 'unlock' }),
+      hold: () => machineAction({ kind: 'feedHold' }),
+      resume: () => machineAction({ kind: 'cycleStart' }),
+    }
+    const logged = (r: AppResult<ConsoleOutcome>): AppResult<ConsoleOutcome> => {
+      const o = r.isOk() ? r.unwrap() : undefined
+      log.info(
+        {
+          line: line.line,
+          classes: consoleClasses(line),
+          ...(action.by === undefined ? {} : { by: action.by }),
+          ...(o === undefined
+            ? { refused: r.unwrapErr().issues[0]?.rule ?? r.unwrapErr().code }
+            : { answer: o.replies.at(-1) ?? '' }),
+        },
+        'console line',
+      )
+      return r
+    }
+    if (isRealTime(line)) return logged(await consoleRealTime(port, line))
+    if (
+      c.console !== undefined ||
+      (c.acting ?? 0) > 0 ||
+      c.calibrating !== undefined ||
+      c.backingOff === true
+    )
+      return consoleState('consoleBusy', 'another machine command is under way', state)
+    c.console = {}
+    try {
+      return logged(await consoleLine(port, line, action.effects))
+    } finally {
+      c.console = undefined
+      status.now()
+    }
+  }
+
+  async function machineAction(
+    action: Exclude<MachineAction, { kind: 'console' }>,
+  ): Promise<AppResult<unknown>> {
     const c = conn
     if (c === undefined) return notConnected()
     let state = machineState(c)
@@ -3152,6 +3279,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     if (c.job !== undefined) return fail('run.busy', `job ${c.job.jobId} is running`, { where })
     if (c.calibrating !== undefined)
       return fail('run.busy', 'the work area calibration is running', { where })
+    if (c.console !== undefined) return fail('run.busy', 'the console is sending a line', { where })
     const pf = preflight(program.lines, where)
     if (pf.isErr()) return pf
     const heads = headStart(c, program.lines, laser, laserSafety)

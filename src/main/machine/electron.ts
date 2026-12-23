@@ -7,7 +7,13 @@ import type { RunJournal } from '../../core/run/journal'
 import { SIMULATED_INPUTS, type SimulatedInput } from '../../core/run/host/protocol'
 import type { AppErrorData } from '../../shared/errors/app-error'
 import type { SimTiles } from '../../core/run/sim/tiles'
-import { IPC, RUN_SIM_TILES_IPC_CHANNEL, RUN_STATUS_IPC_CHANNEL } from '../../shared/preload-api'
+import type { AppLine } from '../../core/run/host/protocol'
+import {
+  IPC,
+  RUN_LINE_IPC_CHANNEL,
+  RUN_SIM_TILES_IPC_CHANNEL,
+  RUN_STATUS_IPC_CHANNEL,
+} from '../../shared/preload-api'
 
 /** Forks `entryPath` (the bundled utility.ts) per connection. */
 export function utilityHostFactory(entryPath: string): MachineHostFactory {
@@ -132,4 +138,10 @@ export function pushRunStatus(status: RunStatus): void {
 export function pushSimTiles(tiles: SimTiles): void {
   for (const win of BrowserWindow.getAllWindows())
     if (!win.isDestroyed()) win.webContents.send(RUN_SIM_TILES_IPC_CHANNEL, tiles)
+}
+
+/** DF1205: pushes a line the app sent itself to all windows (the Console's "Show all"). */
+export function pushRunLine(line: AppLine): void {
+  for (const win of BrowserWindow.getAllWindows())
+    if (!win.isDestroyed()) win.webContents.send(RUN_LINE_IPC_CHANNEL, line)
 }

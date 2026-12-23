@@ -556,7 +556,7 @@ function settingsDiff(
 const settingsPreview = defineQuery({
   name: 'library.machine.settings.preview',
   summary:
-    'Compare pasted GRBL $$ output with a library machine: changes, unchanged, skipped and why, ignored settings. Never writes to GRBL.',
+    'Compare pasted GRBL $$ output with a library machine: changes, unchanged, skipped and why, ignored settings. Never writes to GRBL. Apply with library.machine.settings.import { id, revision, text, accept: ["$110"] }.',
   readsDocument: false,
   args: z.object({ id: ItemIdSchema, text: SETTINGS_TEXT }),
   result: DiffSchema,
@@ -573,6 +573,8 @@ const settingsImport = defineCommand({
   summary:
     'Apply accepted changes of pasted GRBL $$ output to a library machine; never writes GRBL.',
   title: () => 'Import GRBL settings into library machine',
+  // DF1205: the preview names it (llm-api.md#schemas)
+  listed: false,
   machine: false,
   args: z.object({
     id: ItemIdSchema,

@@ -109,6 +109,7 @@ import {
   PortListSchema,
   PROTOCOL_VERSION,
   RunSummarySchema,
+  type AppLine,
   type ConnectedInfo,
   type ConnectTarget,
   type HostProgram,
@@ -562,6 +563,7 @@ export class MachineClient implements MachineService {
   private timeScale: TimeScale = 1
   private readonly listeners = new Set<(s: RunStatus) => void>()
   /** DF227 SM4: the simulated stock's tile messages' listeners (the windows' push). */
+  private readonly lineListeners = new Set<(l: AppLine) => void>()
   private readonly simTileListeners = new Set<(t: SimTiles) => void>()
   private readonly log: Logger
   private readonly now: () => number
@@ -935,6 +937,12 @@ export class MachineClient implements MachineService {
    * released, for practising the alarm flow. Renderer only (no command, no agent tool).
    * Doc: docs/modes/run-machine.md#after-a-hard-limit-df134
    */
+  /** DF1205: the lines the app sends itself (the Console's "Show all"); returns the unsubscribe. */
+  onLine(listener: (line: AppLine) => void): () => void {
+    this.lineListeners.add(listener)
+    return () => this.lineListeners.delete(listener)
+  }
+
   /**
    * DF227 SM4: the simulated stock's tile messages (docs/modes/run-simulation.md#where-it-runs);
    * returns the unsubscribe.
@@ -2439,6 +2447,9 @@ export class MachineClient implements MachineService {
         if (this.conn?.state !== 'open') return
         this.conn = { ...this.conn, settings: { ...m.settings } }
         this.heads.readBack(m.settings)
+        return
+      case 'line':
+        for (const l of [...this.lineListeners]) l(m.line)
         return
       case 'simTiles':
         for (const l of [...this.simTileListeners]) l(m.tiles)

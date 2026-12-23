@@ -82,6 +82,7 @@ import { overrideCap, overrideLimits } from './override'
 import { closedStatus, RunStatusSchema, type MachineService, type RunStatus } from './service'
 import { cornerZero, stockCorner, type StockCorner } from './stock-corner'
 import { placeFromZero } from './place-from-zero'
+import { runConsoleCheck, runConsoleSend } from './console-commands'
 import { runAlignGoto, runAlignTick } from './align-commands'
 import { DEFAULT_BAUD, SerialPortInfoSchema } from './serial'
 import { spindleModeChanges } from './laser-switch'
@@ -2174,6 +2175,7 @@ export const RUN_COMMANDS: readonly AnyCommand[] = [
   runMachineJogCancel,
   runWorkZeroSet,
   runWorkOffsetClear,
+  runConsoleSend,
   runMachineReset,
   runMachineProbeZ,
   runMachineProbeSetter,
@@ -2208,7 +2210,7 @@ export const RUN_COMMANDS: readonly AnyCommand[] = [
   ...LASER_TEST_COMMANDS,
   runSettingsWrite,
 ]
-export const RUN_QUERIES: readonly QueryDef[] = [runStatusGet, runSettingsCheck]
+export const RUN_QUERIES: readonly QueryDef[] = [runStatusGet, runSettingsCheck, runConsoleCheck]
 /** The run reads of a plan (project scope only; the machine scope has no document). */
 export const PLAN_RUN_QUERIES: readonly QueryDef[] = [
   // SO7: the agent's scratch outline check (proposal-scratch-outline.md#agent-api)
@@ -2234,6 +2236,7 @@ export const MANUAL_RUN_COMMANDS: readonly AnyCommand[] = [
   runMachineJogCancel,
   runWorkZeroSet,
   runWorkOffsetClear,
+  runConsoleSend,
   runMachineReset,
   runMachineProbeZ,
   runMachineProbeSetter,

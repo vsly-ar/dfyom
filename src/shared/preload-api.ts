@@ -16,6 +16,7 @@ import type { RunProgram, RunStatus } from '../core/run/service'
 import type { RunJournal } from '../core/run/journal'
 import type { SimulatedInput } from '../core/run/host/protocol'
 import type { SimTiles } from '../core/run/sim/tiles'
+import type { AppLine } from '../core/run/host/protocol'
 import type { DxfImportReport } from '../core/import/dxf'
 import type { SvgImportReport } from '../core/import/svg'
 import type { LibraryTabKind } from '../core/library/item'
@@ -33,6 +34,8 @@ export const RUN_STATUS_IPC_CHANNEL = 'dfyom:run.status'
  * docs/modes/run-simulation.md#where-it-runs). Renderer only.
  */
 export const RUN_SIM_TILES_IPC_CHANNEL = 'dfyom:run.simTiles'
+/** DF1205: a line the app sent the controller itself, with its answer (main → windows). */
+export const RUN_LINE_IPC_CHANNEL = 'dfyom:run.line'
 
 /**
  * Project and agent IPC (docs/architecture/llm-api.md#processes-and-hosting): every window is a
@@ -720,6 +723,11 @@ export interface PreloadApi {
     onSimTiles(listener: (tiles: SimTiles) => void): () => void
     /** DF227 SM4: asks for a full snapshot of the tiles (pushed through `onSimTiles`). */
     simSnapshot(): Promise<void>
+    /**
+     * Hardening DF1205: the lines the app sends itself, with their answers (the Console's "Show
+     * all", docs/modes/run-console.md#ui); returns the unsubscribe. Renderer only.
+     */
+    onLine(listener: (line: AppLine) => void): () => void
     /**
      * DF129 RC6: main asks this window (the first at launch) to show the recovery panel of a run
      * the last session left interrupted; queued until subscribed. Returns the unsubscribe.

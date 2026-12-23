@@ -14,6 +14,10 @@ Run sends a plan's program to the [[grbl|controller]] and shows the machine whil
 4. Start the first operation. The pre-flight checks the plan against the machine and the work zero first, and lists the setup's open Plan checks: **Show in Plan** opens them.
 5. Watch the [[dro|position]] and the program; [[feed-hold|feed hold]] (`Esc`) pauses, Stop ends the run. Stop is not an [[emergency-stop|emergency stop]]: keep a hand near the machine's own.
 
+## Asking the controller
+
+The [[console|Console]] tab sends one `$` or gCode line while the machine is idle and shows the answer.
+
 ## Air pass
 
 **Start run?** offers **Cut** or **Air pass**. An air pass runs the same program above the stock, with the spindle and coolant off, so you can watch it before it cuts: a wrong [[work-zero|work zero]], a clamp in the way or a move past the [[travel]] shows without harm. Every Z is raised by the **lift**; the default keeps the lowest point 2 mm (0.08″) over the stock.

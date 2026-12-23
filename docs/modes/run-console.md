@@ -1,6 +1,6 @@
 # Run: Console
 
-Status: draft (2026-12-22; hardening [DF1205](../plans/hardening.md#intake-user-feedback-goes-here), the user: "add a "Console" to the Run mode to communicate with the controller in g-codes"). **CO1 accepted by delegation and built 2026-12-22** ([leftover offsets](run-machine.md#leftover-offsets-df1205)); CO2–CO4 are not built · Rules it amends when built: [run.md § 7](run.md#7-what-dfyom-never-does-on-a-real-machine), [§ 2](run.md#2-who-may-command-a-real-connection-q50), [Q52](../plans/hardening.md), [run-machine.md § Scope](run-machine.md#scope), [run-grbl-settings.md § Goals and not goals](run-grbl-settings.md#goals-and-not-goals) · Where: a tab of Run's dock ([run-layout.md](run-layout.md)) · Sender and emulator: [grbl.md](../architecture/grbl.md)
+Status: accepted (2026-12-22; hardening [DF1205](../plans/hardening.md#intake-user-feedback-goes-here), the user: "add a "Console" to the Run mode to communicate with the controller in g-codes"). **CO1 accepted by delegation and built 2026-12-22** ([leftover offsets](run-machine.md#leftover-offsets-df1205)); **CO2–CO4 accepted by delegation 2026-12-22, all recommendations included; CO2 built the same day** · Rules it amends: [run.md § 7](run.md#7-what-dfyom-never-does-on-a-real-machine), [§ 2](run.md#2-who-may-command-a-real-connection-q50), [Q52](../plans/hardening.md), [run-machine.md § Scope](run-machine.md#scope), [run-grbl-settings.md § Goals and not goals](run-grbl-settings.md#goals-and-not-goals) · Where: a tab of Run's dock ([run-layout.md](run-layout.md)) · Sender and emulator: [grbl.md](../architecture/grbl.md)
 
 One line to the controller, its answer, and the app knowing afterwards what changed. In CNC terms this is **MDI** (manual data input).
 
@@ -45,8 +45,8 @@ Alternatives, not chosen: a raw pass-through with a warning (the three risks sta
 | Motion      | `G0`–`G3`, `G53`, `$J=`, bare axis words                                                                 | End point worked out from `$G` and the position; travel and workholding checked as for a jog; named. A feed move with the spindle off says so. Not homed: only incremental moves, as a jog |
 | Zero        | `G10 L2`/`L20`, `G92`, `G92.1`–`G92.3`, `G43.1`, `G49`                                                   | Named with the old and the new value                                                                                                                                                       |
 | Spindle     | `M3` `M4` `M5` `M7` `M8` `M9`                                                                            | On: named, and the manual spindle of [RV1](run-machine.md#spindle-while-jogging-rv1). In laser mode (`$32=1`) turning on is refused: the laser has its own steps                           |
-| Settings    | `$n=v`                                                                                                   | [`run.settings.write`](run-grbl-settings.md#the-write): its checks, warnings, backup, dialog and read-back                                                                                 |
-| Own command | `$H`, `$HX`…, `$X`                                                                                       | The app's Home and Unlock, with their confirmations                                                                                                                                        |
+| Settings    | `$n=v`                                                                                                   | [`run.settings.write`](run-grbl-settings.md#the-write): its checks, warnings, backup and read-back; named and confirmed in the Console's row (old → new), not in its dialog                |
+| Own command | `$H`, `$HX`…, `$X`                                                                                       | The app's Home and Unlock, named and confirmed in the Console's row                                                                                                                        |
 | Real time   | `!`, `~` alone on the line                                                                               | The app's hold and resume. Reset is the Stop and Reset buttons, never typed                                                                                                                |
 | Refused     | `$RST`, `$Nn=`, `$I=`, `$C`, `$SLP`, `G28`/`G30` and `.1`, `G38.x`, `M0`, `M1`, `M6`, anything unknown   | With one reason each: erases settings; runs at every reset; check mode and sleep are states the app does not follow; stored positions; the Probing tab; waits for a resume                 |
 
@@ -54,7 +54,37 @@ A line with several words takes every class it has; the strictest rule wins, and
 
 ### Checked twice
 
-The renderer classifies while the user types, to show the effect. The host classifies again on `$G`, `$#` and a status read right before sending, and sends only if the effects are the ones that were confirmed (`consoleChanged` otherwise: shown again).
+The renderer classifies while the user types, to show the effect. The host classifies again ([in the host](#in-the-host)) on `$G`, `$#` and a status read right before sending, and sends only if the effects are the ones that were confirmed (`consoleChanged` otherwise: shown again).
+
+### In the host
+
+The host decides; the renderer's and the command's reading are only for the operator. One action, `console`, in [`host/console.ts`](../../src/core/run/host/console.ts):
+
+1. The text is classified again. What goes to the port is the classifier's own text (comments and spaces gone, upper case), never the typed one.
+2. The connection is taken for the line **before anything is awaited** (`Connection.console`): a second line is refused `consoleBusy`, a jog, zero, probe or run `run.busy`. The other way round, a line is refused while any app action runs (`consoleBusy`) and from the moment a run's checks begin until it ends, tool-change waits included (`consoleRunning`). Stop, Reset, hold and the overrides always pass.
+3. After a hard or soft limit: `consoleReset`. A fresh status that is not Idle or Alarm: `consoleNotIdle`.
+4. The effects are worked out on that state and compared with the confirmed ones: `consoleConfirm`, or `consoleChanged` when they differ.
+5. Stopped meanwhile: `op.aborted`, nothing sent. Else the line goes out, and its answer comes back.
+
+`error:n` is an answer (`error: { code, text }`), not a failure of the command. `!`, `~` and `?` skip the queue and the lock, but not the run check.
+
+### Ways around the classes
+
+| Typed                                                                                   | What happens                                                                                 |
+| --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| Several commands in a line (`G91G0X10M3`)                                               | Every word is classed; one unknown or refused word refuses the line; all effects are named   |
+| An offset and a move in one line (`G92 X0 G0 Y5`)                                       | Refused: which position the move means depends on the order inside GRBL                      |
+| Comments `(…)` and `;`                                                                  | Removed first, as GRBL does, and not sent; a bracket without its pair is refused (`G0 X1 (`) |
+| Lower case, spaces inside words (`g 0 x 1 0`)                                           | Read as GRBL reads them (`G0X10`), and sent in that form                                     |
+| Block delete `/`                                                                        | Refused: GRBL ignores the `/` and runs the rest                                              |
+| Line numbers `N10`                                                                      | Taken out; `$N0=` is refused                                                                 |
+| `?` `!` `~` inside a line, `0x18`, `0x80`–`0xFF`, other control or non-ASCII characters | Refused: GRBL acts on those bytes wherever they stand                                        |
+| Several lines (`\n`, `\r`, U+0085, U+2028)                                              | Refused; the field refuses the paste instead of joining it                                   |
+| Over GRBL's line buffer                                                                 | Refused: GRBL would run the part that fitted                                                 |
+| `G01`, `G1.0`, `X+.5`, `1e3`                                                            | Numbers are read as GRBL reads them; an exponent is refused                                  |
+| A run started in another window while the effects are on screen                         | The second Enter is refused (`consoleRunning`)                                               |
+| The machine changed between the two Enters                                              | `consoleChanged`: the new effects are shown and need their own Enter                         |
+| An agent or the CLI with ready-made `effects`                                           | `permission.denied` on a real connection before the host sees it                             |
 
 ### After a line
 
@@ -89,8 +119,8 @@ Compared with the program's modes (`G21 G90 G94 G17 G54`), no offsets, spindle o
 ## UI
 
 - A **Console** dock tab (`console`, `notDefault`, least width 22 rem): the log above, one input line below, leftover chips and Restore between them.
-- **Log rows:** what was sent, then the answer; `error:n` with its short text from `GRBL_ERRORS`, full text under (i). Lines the app sends itself (jog, zero) are not shown by default; a **Show all** toggle in the tab's menu.
-- **Named effects** appear in a row over the input, not in a dialog: `X 10 → 60 · G0` with **Send** and Esc. Enter again sends. Only what already has a dialog (settings, home) opens it.
+- **Log rows:** what was sent, then the answer; `error:n` with its short text from `GRBL_ERRORS`, full text under (i). Lines the app sends itself (jog, zero) are not shown by default; a **Show all** switch at the top of the tab.
+- **Named effects** appear in a row over the input, not in a dialog: `X 10 → 60 · G0` with **Send** and Esc. Enter again sends. Nothing in the Console opens a dialog.
 - **History:** ↑ and ↓, the last 100 lines, for the session; not in the project or the settings.
 - Font: the gCode panel's. Input is upper-cased when sent. A pasted text of several lines is refused ("one line"): a program is a [file run](run.md#run-an-external-g-code-file-df93).
 - Help: one article (`console`) with the classes; the tab's (i) opens it. No sentences in the tab.
@@ -105,7 +135,7 @@ Compared with the program's modes (`G21 G90 G94 G17 G54`), no offsets, spindle o
 ### Agents and the CLI
 
 - As [run.md § 2](run.md#2-who-may-command-a-real-connection-q50): allowed on the virtual machine; on a real one `run.console.send` is `permission.denied`, reads included. The policy needs no exception. `run.console.check` sends nothing and is open to all.
-- Both are **unlisted** (`listed: false`, named in the primer's Run line), so `tools/list` stays as it is. (Found with CO1: a machine command must be listed, since code mode reaches it no other way, `code-tools.test.ts`; `run.workOffset.clear` is. CO2 needs that room too.) Listed they would cost ≈ 450 characters; how to make room: [engraved-patterns.md § Room in tools/list](engraved-patterns.md#room-in-toolslist).
+- `run.console.send` is **listed**: code mode reaches a machine command no other way (`code-tools.test.ts`). Its room came from `library.machine.settings.import`, now unlisted and named with its arguments in `library.machine.settings.preview` ([the candidates](engraved-patterns.md#room-in-toolslist)): nothing is lost and the budget is unchanged. `run.console.check` is unlisted, named in the primer, and may be called from scripts.
 
 ### Log
 
@@ -132,16 +162,18 @@ All on the emulator and the loopback serial; the check on a real machine is the 
 
 ## Build order
 
-| Slice | What                                                                                                                                           | Size         |
-| ----- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
-| CO1   | Built 2026-12-22: a run, a zero and a probe refuse `G92` and a tool length offset; Clear ([rules](run-machine.md#leftover-offsets-df1205))     | done         |
-| CO2   | Classifier, `run.console.check` and `.send` for reads and own commands; the tab with log and history; rules in run.md § 2 and § 7, Q52 amended | M: 1½ days   |
-| CO3   | Modes, zero, spindle, settings; state read back, leftovers, Restore; `G55`–`G59` in the emulator                                               | M: 2 days    |
-| CO4   | Motion: travel and workholding checks, named end point, Hold, Resume, controlled Stop                                                          | M: 1½–2 days |
+| Slice | What                                                                                                                                                             | Size         |
+| ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
+| CO1   | Built 2026-12-22: a run, a zero and a probe refuse `G92` and a tool length offset; Clear ([rules](run-machine.md#leftover-offsets-df1205))                       | done         |
+| CO2   | Built 2026-12-22: classifier, `run.console.check` and `.send` for reads and own commands; the tab with log and history; rules in run.md § 2 and § 7, Q52 amended | done         |
+| CO3   | Modes, zero, spindle, settings; state read back, leftovers, Restore; `G55`–`G59` in the emulator                                                                 | M: 2 days    |
+| CO4   | Motion: travel and workholding checks, named end point, Hold, Resume, controlled Stop                                                                            | M: 1½–2 days |
 
 Reads (CO2) carry no risk and can be used while the rest is built.
 
 ## Open questions
+
+All answered as recommended (by delegation, 2026-12-22).
 
 1. **COQ1 – Motion from the console at all?** _Recommendation: yes,_ named and checked as a jog (CO4), last to be built.
 2. **COQ2 – A second Enter for each motion, or once per session?** _Recommendation: each time;_ in Advanced user mode modes and spindle off need none, motion still does.

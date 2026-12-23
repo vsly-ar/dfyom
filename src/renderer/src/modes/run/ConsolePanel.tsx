@@ -1,0 +1,195 @@
+// Run's Console tab (hardening DF1205): one line to the controller, its answer in the log above.
+// What a line does is named in a row over the input and sent by a second Enter; the app's own lines
+// show with "Show all". The host decides what may go out; this only shows it.
+// Doc: docs/modes/run-console.md#ui
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { ConsoleEffect } from '../../../../core/run/console-effect'
+import { classifyConsoleLine } from '../../../../core/run/console-line'
+import { consoleMessages as m } from '../../messages/console'
+import { runTip } from '../../messages/run'
+import { Button, FieldInput, Icon, Info, Switch } from '../../ui'
+import { ownEffects } from '../../../../core/run/console-effect'
+import { useConsole, useConsoleStore, type ConsoleRow } from './console-store'
+import { consoleGate } from './machine-state'
+import { ReasonChip, useReasons } from './ReasonChip'
+import { useRun } from './run-store'
+import styles from './ConsolePanel.module.css'
+
+export function effectText(e: ConsoleEffect): string {
+  switch (e.kind) {
+    case 'home':
+      return m.effects.home(e.axis)
+    case 'unlock':
+      return m.effects.unlock
+    default:
+      return e.kind
+  }
+}
+
+function Row({ row }: { row: ConsoleRow }): React.JSX.Element {
+  return (
+    <div className={styles['row']} data-from={row.from}>
+      <div className={styles['sent']}>{row.line}</div>
+      {row.refused !== undefined ? (
+        <div className={styles['refused']}>
+          {m.notSent}
+          <Info label={m.refusedAbout} testId="console-refused">
+            {runTip('console', row.refused)}
+          </Info>
+        </div>
+      ) : (
+        row.replies?.map((r, i) =>
+          row.error !== undefined && i === row.replies!.length - 1 ? (
+            <div key={i} className={styles['failed']}>
+              {r}
+              <Info label={m.errorAbout(row.error.code)} testId="console-error">
+                {runTip('console', row.error.text)}
+              </Info>
+            </div>
+          ) : (
+            <div key={i} className={styles['reply']}>
+              {r}
+            </div>
+          ),
+        )
+      )}
+    </div>
+  )
+}
+
+export function ConsolePanel(): React.JSX.Element {
+  const store = useConsoleStore()
+  const a = store.getState()
+  const status = useRun((s) => s.status)
+  const all = useConsole((s) => s.rows)
+  const showAll = useConsole((s) => s.showAll)
+  const pending = useConsole((s) => s.pending)
+  const busy = useConsole((s) => s.busy)
+  const [text, setText] = useState('')
+  // where ↑ and ↓ are in the history; undefined: at the line being typed
+  const [at, setAt] = useState<number | undefined>(undefined)
+  const log = useRef<HTMLDivElement>(null)
+  const gate = consoleGate(status)
+  const { reasons, reasonId } = useReasons([gate])
+  const rows = useMemo(() => (showAll ? all : all.filter((r) => r.from === 'user')), [all, showAll])
+  const preview = useMemo(() => {
+    if (pending !== undefined || text.trim() === '') return []
+    const line = classifyConsoleLine(text)
+    return line.isErr() ? [] : ownEffects(line.unwrap())
+  }, [pending, text])
+  const shown = pending?.effects ?? preview
+
+  // the newest row stays in sight unless the operator scrolled up
+  const last = rows.at(-1)
+  useEffect(() => {
+    const el = log.current
+    if (el === null) return
+    if (el.scrollHeight - el.scrollTop - el.clientHeight < 120) el.scrollTop = el.scrollHeight
+  }, [last])
+
+  const type = (value: string): void => {
+    setText(value)
+    setAt(undefined)
+    if (pending !== undefined) a.cancel()
+  }
+  const submit = async (): Promise<void> => {
+    if (text.trim() === '') return
+    const waits = pending !== undefined && pending.line === text ? pending.effects : undefined
+    if ((await a.send(text, waits)) === 'sent') {
+      // only the line that went out: the operator may have typed on
+      setText((now) => (now === text ? '' : now))
+      setAt(undefined)
+    }
+  }
+  const recall = (step: -1 | 1): void => {
+    const lines = store.getState().history
+    if (lines.length === 0) return
+    const next = Math.max(0, Math.min(lines.length, (at ?? lines.length) + step))
+    if (pending !== undefined) a.cancel()
+    setAt(next === lines.length ? undefined : next)
+    setText(lines[next] ?? '')
+  }
+
+  return (
+    <div className={styles['console']} data-run-tab="console">
+      <div className={styles['header']}>
+        <ReasonChip reasons={reasons} live={false} />
+        <Info label={m.about} testId="console-info">
+          {m.tip}
+        </Info>
+        <Switch label={m.showAll} checked={showAll} onCheckedChange={a.setShowAll} />
+      </div>
+      {/* a scroll region is focusable, so the keyboard can scroll it */}
+      <div
+        ref={log}
+        className={styles['log']}
+        role="log"
+        aria-label={m.log}
+        aria-live="polite"
+        tabIndex={0}
+      >
+        {rows.map((r) => (
+          <Row key={r.id} row={r} />
+        ))}
+      </div>
+      {shown.length === 0 ? null : (
+        <div
+          className={styles['pending']}
+          data-console-effects=""
+          {...(pending === undefined ? { 'data-preview': '' } : { role: 'status' })}
+        >
+          <span className={styles['effects']}>
+            {pending?.changed === true ? <Icon name="warning" label={m.changed} /> : null}
+            {shown.map((e, i) => (
+              <span key={i}>{effectText(e)}</span>
+            ))}
+          </span>
+          {pending === undefined ? null : (
+            <>
+              <Button size="sm" disabled={gate !== null || busy} onClick={() => void submit()}>
+                {m.send}
+              </Button>
+              <Button size="sm" variant="ghost" onClick={a.cancel}>
+                {m.cancel}
+              </Button>
+            </>
+          )}
+        </div>
+      )}
+      <form
+        className={styles['entry']}
+        onSubmit={(e) => {
+          e.preventDefault()
+          void submit()
+        }}
+      >
+        <FieldInput
+          aria-label={m.input}
+          aria-describedby={reasonId(gate)}
+          autoComplete="off"
+          disabled={gate !== null}
+          value={text}
+          onChange={(e) => type(e.currentTarget.value)}
+          onPaste={(e) => {
+            // the box would join the lines into one: refused as they are, nothing changed
+            const pasted = e.clipboardData.getData('text').trim()
+            if (!/[\r\n\u0085\u2028\u2029]/.test(pasted)) return
+            e.preventDefault()
+            a.refuse(pasted)
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+              e.preventDefault()
+              recall(e.key === 'ArrowUp' ? -1 : 1)
+            } else if (e.key === 'Escape' && pending !== undefined) {
+              // only the waiting line: never the shell's Esc as well
+              e.preventDefault()
+              e.stopPropagation()
+              a.cancel()
+            }
+          }}
+        />
+      </form>
+    </div>
+  )
+}

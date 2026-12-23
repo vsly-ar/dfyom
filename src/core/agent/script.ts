@@ -156,6 +156,7 @@ const RUN_READS: ReadonlySet<string> = new Set([
   'run.status.get',
   'run.job.check',
   'run.settings.check',
+  'run.console.check',
   'run.ports.scan',
   // SO7 (proposal-scratch-outline.md#agent-api)
   'run.scratchOutline.check',

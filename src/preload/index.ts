@@ -4,6 +4,7 @@ import { version } from '../../package.json'
 import { flagValue, isLogLevel, LOG_IPC_CHANNEL, RENDERER_LOG_LEVEL_ARG } from '../shared/logging'
 import {
   IPC,
+  RUN_LINE_IPC_CHANNEL,
   RUN_SIM_TILES_IPC_CHANNEL,
   RUN_STATUS_IPC_CHANNEL,
   SETTINGS_ARG,
@@ -40,6 +41,7 @@ import type { ProjectView, RememberedPort } from '../shared/remembered-views'
 import type { RunProgram, RunStatus } from '../core/run/service'
 import type { RunJournal } from '../core/run/journal'
 import type { SimTiles } from '../core/run/sim/tiles'
+import type { AppLine } from '../core/run/host/protocol'
 import type { AppErrorData } from '../shared/errors/app-error'
 import type { ActionEvent } from '../core/commands/action-log'
 import type { CanvasZoom } from '../shared/canvas-zoom'
@@ -133,6 +135,7 @@ const api: PreloadApi = {
     simulateInput: (input, pressed) =>
       ipcRenderer.invoke(IPC.runSimulateInput, input, pressed) as Promise<AppErrorData | null>,
     onSimTiles: (listener) => on<SimTiles>(RUN_SIM_TILES_IPC_CHANNEL, listener),
+    onLine: (listener) => on<AppLine>(RUN_LINE_IPC_CHANNEL, listener),
     simSnapshot: () => ipcRenderer.invoke(IPC.runSimSnapshot) as Promise<void>,
     onShowRecovery(listener) {
       showRecovery.listener = listener
