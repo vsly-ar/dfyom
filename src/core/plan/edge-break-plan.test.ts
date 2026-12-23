@@ -1,6 +1,6 @@
 // An edge break through the plan (EB1, EB2): its owned chamfers share one plan operation ("Top
 // chamfers · 2 edges": one tool, one pass list) whose moves are the separate chamfers' moves, and
-// its rough pass (DF601) roughs its loop chamfers together.
+// its rough pass (DF601) roughs its chamfers together.
 // Spec: docs/plans/proposal-edge-finishes.md#plan-passes
 import { describe, expect, it } from 'vitest'
 import { Ok } from '../../shared/result'
@@ -177,7 +177,7 @@ describe('an edge break in a plan (EB1, EB2)', () => {
     expect(order).toEqual([ids[0], ids[2], ids[3], ids[1]])
   })
 
-  it('its rough pass (DF601) roughs its loop chamfers in one roughing operation', async () => {
+  it('its rough pass (DF601) roughs its chamfers in one roughing operation', async () => {
     const s = await setup()
     await s.run('library.tool.add', {
       values: libraryInput({
@@ -209,8 +209,12 @@ describe('an edge break in a plan (EB1, EB2)', () => {
     const rough = machiningDTO(s.plan(planId))
       .setups.flatMap((x) => x.operations)
       .find((o) => o.id === `${group.id}_rough`)
-    // the two rectangles' bevels; the circle's ring is the V-bit's alone
-    expect(rough?.designOperationIds).toEqual(['edgeBreak1_edge2', 'edgeBreak1_edge3'])
+    // the two rectangles' bevels and the circle's (DF954)
+    expect(rough?.designOperationIds).toEqual([
+      'edgeBreak1_edge1',
+      'edgeBreak1_edge2',
+      'edgeBreak1_edge3',
+    ])
     const warnings = (s.query('plan.warning.list', { planId }) as { warnings: PlanWarning[] })
       .warnings
     expect(warnings.filter((w) => w.severity === 'error')).toEqual([])

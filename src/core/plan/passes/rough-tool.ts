@@ -240,12 +240,27 @@ export function bevelDepth(d: Extract<OperationDTO, { kind: 'chamfer' }>): numbe
   return w.unwrap().canonical / Math.tan((a.unwrap().canonical * Math.PI) / 360)
 }
 
+/** DF954: a roughing end mill is at least this much narrower than the round edge it goes down in (mm). */
+const ROUND_AIR = 0.2
+
+/** The Ø of a hole or round pocket (mm); undefined for another operation or an unreadable one. */
+function roundMouth(edge: OperationDTO | undefined): number | undefined {
+  const d =
+    edge?.kind === 'drilling'
+      ? edge.diameter
+      : edge?.kind === 'pocket' && edge.shape.kind === 'circle'
+        ? edge.shape.diameter
+        : undefined
+  return d === undefined ? undefined : Quantity.fromDTO(d).mapOr(undefined, (q) => q.canonical)
+}
+
 /**
- * DF601 (edge-chamfers.md § Roughing a wide bevel): the flat end mill that roughs loop chamfers
+ * DF601 (edge-chamfers.md § Roughing a wide bevel): the flat end mill that roughs chamfers
  * `targets` in terraces: the end mill that cut each chamfer's edge when its flutes reach the
  * bevel's depth (it fits beside the edge: a pocket's width, a profile's slot), else the largest
  * library flat end mill reaching it and not wider than those edges' tools; undefined when none
- * fits; `'none'` when the targets are no loop chamfers (the other operations' rule applies).
+ * fits; `'none'` when the targets are no such chamfers (the other operations' rule applies). DF954:
+ * narrower than a round edge, in whose air it goes down.
  */
 function bevelRoughTool(
   plan: PlanDTO,
@@ -253,7 +268,7 @@ function bevelRoughTool(
   library: readonly LibraryItem[],
 ): RoughTool | undefined | 'none' {
   const ops = plan.setups.flatMap((s) => s.operations)
-  // EB2: every loop chamfer of each target (an edge break's group holds several)
+  // EB2: every chamfer of each target it roughs (an edge break's group holds several)
   const per = targets.map((t) => {
     const o = ops.find((x) => x.id === t)
     return o === undefined ? [] : bevelRoughables(plan, o)
@@ -267,6 +282,8 @@ function bevelRoughTool(
     const h = bevelDepth(d)
     if (h === undefined) return undefined
     depth = Math.max(depth, h)
+    const mouth = roundMouth(plan.design.part.operations.find((o) => o.id === d.edgeOf))
+    if (mouth !== undefined) widest = Math.min(widest, mouth - ROUND_AIR)
     const cut = ops.find((o) => o.designOperationIds.includes(d.edgeOf))
     const tool = planTool(plan, cut?.tool)
     if (tool !== undefined && cut?.tool !== undefined) {

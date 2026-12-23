@@ -430,7 +430,14 @@ function requestOf(
     input.aid === undefined &&
     ops.length > 1 &&
     (SINGLE_KINDS.has(input.kind) ||
-      ops.some((o) => o.kind === 'chamfer' && (isLoopChamfer(o) || isWallChamfer(o))))
+      ops.some(
+        (o) =>
+          o.kind === 'chamfer' &&
+          (isLoopChamfer(o) ||
+            isWallChamfer(o) ||
+            // DF1168: a round mouth cut along its real edges
+            (input.strategy.kind === 'chamfer' && input.strategy.alongEdges?.includes(o.id))),
+      ))
   )
     return groupRequest(input, region2d)
   const passes = derivePasses(input)

@@ -1,10 +1,12 @@
 // The M6 countersink with a 1/4" 90° V-bit through the plan (hardening DF142, user TG #488): the
-// bore by the 1/4" end mill comes first, the countersink is contoured in levels by the V-bit with
-// no plan errors, and the program cuts it down to the countersink's depth.
+// bore by the 1/4" end mill comes first, which roughs the countersink too (DF954); the V-bit contours
+// it in levels with no plan errors, and the program cuts it down to the countersink's depth.
 // Spec: docs/modes/plan-v0.4.md#chamfers-wider-than-the-cutting-edge-hardening-df142
 import { describe, expect, it } from 'vitest'
+import { Ok } from '../../shared/result'
 import { expectOk } from '../../shared/testing/result'
 import { createInProcessWorkers } from '../commands/jobs'
+import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
 import { exportPlan } from '../post/plan-export'
 import { createToolpathCache } from '../toolpath/cache'
 import type { PlanWarning } from './checks'
@@ -14,7 +16,12 @@ const tool = (values: object) => ({ overallLength: '60', fluteCount: '1', ...val
 
 describe('M6 countersink in levels (DF142)', () => {
   it('bore first, then the V-bit in levels: no errors, cut to the countersink depth', async () => {
-    const services = { toolpaths: createToolpathCache(), workers: createInProcessWorkers() }
+    const region2d = nodeRegion2d()
+    const services = {
+      region2d,
+      toolpaths: createToolpathCache(),
+      workers: createInProcessWorkers({ region2d: () => Ok(region2d) }),
+    }
     const s = await planSetup({ part: false, services })
     const add = async (values: object) =>
       ((await s.run('library.tool.add', { values })) as { id: string }).id

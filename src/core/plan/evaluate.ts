@@ -10,6 +10,7 @@ import { chamferEdge } from '../design/geometry-input'
 import { flatDepth, roughingOwnerId, type Operation } from '../design/operation'
 import { cutFindings } from './cut'
 import type { OperationKind } from '../design/part.dto'
+import { edgeRunsOf } from './edge-runs'
 import { helixPitchCap, machineLimits } from '../feeds-speeds/suggest'
 import { ADAPTIVE_METAL_START_LOAD } from '../feeds-speeds/levels'
 import { helixDescent, helixPlunges } from '../toolpath/drilling'
@@ -344,8 +345,8 @@ function pairedFeeds(
 /**
  * DF1123: `bevelNoRough` when a bevel wider than the V-bit's cutting edge has no roughing: the V-bit
  * then cuts it all, in levels (of a bevel already cut narrower, the strip still to cut counts).
- * `canRough`: a rough pass can be added (`bevelRoughables`); round edges
- * and a stock face's take none. A rough pass that waits for a tool has its own finding.
+ * `canRough`: a rough pass can be added (`bevelRoughables`); a stock face's
+ * edges and a circle cut out along its line take none. A rough pass that waits for a tool has its own finding.
  * Doc: docs/modes/edge-chamfers.md#a-wide-bevel-without-a-roughing-df1123
  */
 function bevelUnroughed(
@@ -407,7 +408,8 @@ export function evaluateOperation(
     plan,
     wallsPort ?? port,
     compute,
-    `${op.id}|${port !== undefined}|${wallsPort !== undefined}`,
+    // DF1168: a round chamfer's entry follows its real edges, known once the part is evaluated
+    `${op.id}|${port !== undefined}|${wallsPort !== undefined}|${edgeRunsOf(plan.dto) !== undefined}`,
   )
 }
 

@@ -2,9 +2,9 @@
  * How each chamfer and fillet is bevelled in the design, and whether its toolpath can follow yet
  * (DF1122, RE4). The design breaks the runs of the part as it is before the edge break: where the
  * operation's loops at the height read from the operations (`edge.top`, `onZ`) give the same bevel,
- * the solid is the one built from the loops, else it is built from the runs (`run-bevels.ts`). A
- * V-bit along a general edge follows the runs (RE7), on a slope too (RE8); the toolpath of any other
- * chamfer or fillet goes along the loops, and a bevel it would cut elsewhere is not cut at all.
+ * the solid is the one built from the loops, else it is built from the runs (`run-bevels.ts`). The
+ * tool of a chamfer or fillet follows the runs (RE7, RE8, DF1168); a groove's goes along its Line,
+ * and a bevel it would cut elsewhere is not cut at all.
  * Doc: docs/architecture/geometry.md#bevels-on-the-real-edges
  *
  * Pure, headless.
@@ -13,6 +13,7 @@ import { chosenRuns, onWalls, type StaleReason } from './edge-break-runs'
 import { EdgeTopIndex } from './edge-top'
 import {
   isLoopChamfer,
+  isWallChamfer,
   type ChamferGeometry,
   type EdgeBreakEdge,
   type PartGeometryInput,
@@ -150,8 +151,9 @@ export function edgeBreakResult(
           : undefined
   if (differs === undefined && missed === 0 && off <= EQUAL)
     return { operation, bevel: 'loops', runs: chosen.runs }
-  // RE7: a V-bit along a general edge follows the runs themselves, at their heights
-  const follows = isLoopChamfer(op) && radius === undefined
+  // RE7, DF1168: along a general edge and a round mouth the tool follows the runs themselves, at
+  // their heights
+  const follows = isLoopChamfer(op) || (!isWallChamfer(op) && op.stepdown === undefined)
   const uncut = follows ? undefined : differs
   return {
     operation,

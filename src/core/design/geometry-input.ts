@@ -32,7 +32,7 @@ import type {
   Shape as ShapeGeometry,
   SurfaceReference,
 } from '../geometry/model'
-import { OVERSHOOT } from '../geometry/model'
+import { isLoopChamfer, isWallChamfer, OVERSHOOT } from '../geometry/model'
 import { HEX_ROUGHING_SHARE } from '../geometry/tool-fit'
 import {
   faceToFace,
@@ -338,6 +338,15 @@ function cloneGroups(ops: readonly Operation[]): { cloneGroups?: string[][] } {
   return groups.size === 0 ? {} : { cloneGroups: [...groups.values()] }
 }
 
+/** Whether `op` is an edge break's operation or a free chamfer, a copy of one too: no countersink. */
+function isEdgeBreak(op: Operation, byId: (id: string) => Operation | undefined): boolean {
+  if (op.owner.isNone()) return op.kind === 'chamfer'
+  const { featureId, role } = op.owner.unwrap()
+  const source = instanceOf(role) < 2 ? undefined : byId(stepOf(role))
+  if (source !== undefined) return isEdgeBreak(source, byId)
+  return EDGE_BREAK_ID.test(featureId) || /(^|_)edgeBreak[1-9]\d*_/.test(role)
+}
+
 /**
  * RE2: the edge breaks (an edge break's operations and free chamfers, not the countersinks of
  * holes) that share one state of the part, group by group: those in a row, and all copies of one
@@ -346,13 +355,7 @@ function cloneGroups(ops: readonly Operation[]): { cloneGroups?: string[][] } {
  */
 function edgeBreakGroups(ops: readonly Operation[]): { edgeBreaks?: EdgeBreakEdge[][] } {
   const byId = new Map(ops.map((o) => [o.id, o]))
-  const isBreak = (op: Operation): boolean => {
-    if (op.owner.isNone()) return op.kind === 'chamfer'
-    const { featureId, role } = op.owner.unwrap()
-    const source = instanceOf(role) < 2 ? undefined : byId.get(stepOf(role))
-    if (source !== undefined) return isBreak(source)
-    return EDGE_BREAK_ID.test(featureId) || /(^|_)edgeBreak[1-9]\d*_/.test(role)
-  }
+  const isBreak = (op: Operation) => isEdgeBreak(op, (id) => byId.get(id))
   const groups: EdgeBreakEdge[][] = []
   let open: EdgeBreakEdge[] | undefined
   // the feature whose copies the open group collects
@@ -1420,11 +1423,17 @@ export function chamferRecess(
 ): ChamferRecess | undefined {
   // a stepped chamfer's end mill stays within its chamfer
   if (g.kind !== 'chamfer' || op.kind !== 'chamfer' || op.stepdown.isSome()) return undefined
-  return recessOf(
+  const recess = recessOf(
     chamferWalls(g, built, stock, cut, port === undefined ? undefined : (o) => slotOf(o, port)),
     chamferHole(op, ops),
     filletRays(g, built, stock),
   )
+  if (recess === undefined || isLoopChamfer(g) || isWallChamfer(g) || g.plane !== undefined)
+    return recess
+  // DF1168: a hole's own countersink has no edges in the evaluation
+  return isEdgeBreak(op, (id) => ops.find((o) => o.id === id))
+    ? { ...recess, followed: true }
+    : recess
 }
 
 /** The slot band of a profile (DF1128), kept per geometry input; undefined where it fails. */

@@ -563,8 +563,6 @@ export type ChamferFitInput =
       readonly angle: number
       /** EB6: a fillet (round-over) of this radius; width = radius, angle 90°. */
       readonly radius?: number
-      /** EB7: the scallop a ball end mill steps a fillet's rings by (mm); absent: the default. */
-      readonly scallop?: number
       readonly recess?: ChamferRecess
       /** DF678: how deep the tip may go in a through hole. */
       readonly tipLimit?: number
@@ -627,18 +625,6 @@ export function filletFit(tool: DfmTool, radius: number): ToolUnfit | undefined 
       }
 }
 
-/** DF679: a fillet's tool keeps off the walls around the edge (rule `recess`). */
-function filletWallFit(
-  tool: DfmTool,
-  radius: number,
-  recess: ChamferRecess | undefined,
-  scallop: number | undefined,
-): ToolUnfit | undefined {
-  const shape = tool.type === 'ballEndMill' ? 'ball' : 'rounding'
-  const hit = filletHit(recess, radius, { ...tool, shape }, scallop)
-  return hit === undefined ? undefined : recessUnfit(tool, hit)
-}
-
 const recessUnfit = (tool: DfmTool, hit: WallHit): ToolUnfit => ({
   rule: 'recess',
   detail:
@@ -664,8 +650,8 @@ export function chamferFit(
   c: ChamferFitInput,
   entry?: 'plunge' | 'contour',
 ): ToolUnfit | undefined {
-  if (c.radius !== undefined)
-    return filletFit(tool, c.radius) ?? filletWallFit(tool, c.radius, c.recess, c.scallop)
+  // DF1168: no wall or slope refuses a fillet's tool: the stretch it does not reach stays sharp
+  if (c.radius !== undefined) return filletFit(tool, c.radius)
   if (c.edgeDiameter !== undefined && c.stepdown !== undefined) return steppedFit(tool, c)
   if (tool.type !== 'chamferMill' || tool.angle === undefined)
     return {
@@ -705,7 +691,9 @@ export function chamferFit(
       need: { relation: 'atLeast', value: tip },
       values: { tipDiameter: tip, edgeDiameter: c.edgeDiameter },
     }
-  if (chamferInOnePass(tool, c)) return entryFit(tool, c, entry)
+  // DF1168: nor along a round mouth's real edges
+  const walled = c.recess?.followed === true ? withoutWalls(c) : c
+  if (chamferInOnePass(tool, c)) return entryFit(tool, walled, entry)
   // DF142: levels, the hole's air beside the cone (its bore cut first) and the shank in it
   if (c.edgeCore === true)
     return {
@@ -716,7 +704,7 @@ export function chamferFit(
         'core, which the shank would enter in levels',
       values: { edgeDiameter: c.edgeDiameter, diameter: c.diameter },
     }
-  return shankFit(tool) ?? entryFit(tool, c, entry)
+  return shankFit(tool) ?? entryFit(tool, walled, entry)
 }
 
 function withoutWalls<T extends { readonly recess?: ChamferRecess }>(c: T): Omit<T, 'recess'> {
@@ -724,12 +712,28 @@ function withoutWalls<T extends { readonly recess?: ChamferRecess }>(c: T): Omit
   return rest
 }
 
+/** DF1168: whether a wall refuses `tool` a round chamfer's one circle (its cone, plunge or levels). */
+export function wallsRefuse(
+  tool: DfmTool,
+  c: ChamferFitInput,
+  entry?: 'plunge' | 'contour',
+): boolean {
+  if (c.recess === undefined) return false
+  const { followed: _followed, ...recess } = c.recess
+  return chamferFit(tool, { ...c, recess }, entry)?.rule === 'recess'
+}
+
 /**
- * RE7: whether chamfer mill `tool` cuts a bevel along a general edge past every wall around it, so
- * that a tool chosen for it leaves nothing sharp. True for every other operation.
+ * RE7: whether `tool` cuts a bevel or fillet past every wall around it, so that a tool chosen for it
+ * leaves nothing sharp. True for a groove's and a stepped bevel and every other operation.
  */
 export function clearsWalls(tool: DfmTool, op: OperationGeometry): boolean {
-  if (op.kind !== 'chamfer' || !isLoopChamfer(op) || op.radius !== undefined) return true
+  if (op.kind !== 'chamfer' || isWallChamfer(op)) return true
+  if (!isLoopChamfer(op)) return !wallsRefuse(tool, op)
+  if (op.radius !== undefined) {
+    const shape = tool.type === 'ballEndMill' ? 'ball' : 'rounding'
+    return filletHit(op.recess, op.radius, { ...tool, shape }) === undefined
+  }
   return tool.type !== 'chamferMill' || recessShift(op, tool) !== undefined
 }
 

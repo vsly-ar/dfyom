@@ -108,10 +108,10 @@ export const bevelTerraces = (
 })
 
 /**
- * DF601: whether `d` is a chamfer along a general edge (edge-chamfers.md E1: a pocket or an inside
- * or outside profile not a circle), the chamfers a `rough` pass may rough (BR-A); circular mouths
- * and one-sided wall chamfers keep the V-bit alone, and so do a stock face's edges. Single sides of
- * a loop are roughed as far as the end mill keeps to them (DF1123).
+ * DF601, DF954: whether `d` is a chamfer a `rough` pass may rough (BR-A): on the edge of a pocket, a
+ * hole or an inside or outside profile. Not on a circle cut out along its line (its core stands
+ * beside the V-bit), stepped, on one side of a Line, or of a stock face. Single sides of a loop are
+ * roughed as far as the end mill keeps to them (DF1123).
  */
 export function bevelRoughable(
   d: OperationDTO | undefined,
@@ -119,15 +119,16 @@ export function bevelRoughable(
 ): d is Extract<OperationDTO, { kind: 'chamfer' }> {
   if (d?.kind !== 'chamfer') return false
   const edge = ops.find((o) => o.id === d.edgeOf)
-  if (edge?.kind === 'pocket') return edge.shape.kind !== 'circle'
+  if (d.stepdown !== undefined) return false
+  if (edge?.kind === 'pocket' || edge?.kind === 'drilling') return true
   if (edge?.kind !== 'profile' || edge.side === 'on') return false
   return !(edge.side === 'inside' && edge.shape.kind === 'circle')
 }
 
 /**
- * DF601, EB2: the design operations of `op` its `rough` pass roughs: its loop chamfers
- * (`bevelRoughable`), when all its operations are chamfers (an edge break's group may mix round
- * and loop edges: the round ones are cut by the V-bit alone); none otherwise.
+ * DF601, EB2: the design operations of `op` its `rough` pass roughs (`bevelRoughable`), when all its
+ * operations are chamfers (an edge break's group may hold others too: those are cut by the V-bit
+ * alone); none otherwise.
  */
 export function bevelRoughables(
   plan: Pick<PlanDTO, 'design'>,
@@ -200,7 +201,7 @@ export function optionalPassTypes(
   if (d?.kind === 'drilling') return boredByEndMill(plan, op) ? ['walls'] : []
   // DF234 LZ7: a mark has its one laser pass and nothing beside it
   if (d?.kind === 'mark') return []
-  // DF601: a chamfer along a general edge may be roughed (BR-A); EB2: a plan operation of
+  // DF601: a chamfer may be roughed (BR-A); EB2: a plan operation of
   // several chamfers (an edge break's, a clone group) when one of them is
   if (d?.kind === 'chamfer') return bevelRoughables(plan, op).length > 0 ? ['rough'] : []
   const floors = d?.kind === 'facing' || (d?.kind === 'pocket' && d.roughing !== true)

@@ -10,6 +10,7 @@ import type { Region2dPort } from '../geometry/2d/port'
 import type { CuttingPreset, Tool } from '../library/tool'
 import type { AidDTO } from './alignment.dto'
 import { aidDrilling, aidOf, markDepthWith, mmLength, spoilboardDepth } from './aids'
+import { knownEdgesOf } from './edge-runs'
 import { settingsOf, type OperationSettings } from './passes/persisted'
 import { designOperations, setupOf, type LoadedPlan } from './plan'
 import type { PlanOperationDTO, SetupDTO, StrategyDTO } from './plan.dto'
@@ -86,6 +87,7 @@ export function operationCut(
   const recesses = kind === 'chamfer' && aid === undefined ? planRecesses(plan, port) : undefined
   // DF886: what the cuts before each chamfer leave its tip
   const tipRooms = kind === 'chamfer' && aid === undefined ? planTipRooms(plan, port) : undefined
+  const edges = knownEdgesOf(plan.dto)
   const sctx: StrategyContext = {
     ops,
     allOps: plan.part.operations,
@@ -102,6 +104,9 @@ export function operationCut(
     rotation: setupRotation(setup ?? setupOf(plan, op.id)),
     ...(recesses === undefined ? {} : { recesses }),
     ...(tipRooms === undefined ? {} : { tipRooms }),
+    ...(settings.bevelRough === undefined ? {} : { bevelRough: settings.bevelRough.role }),
+    // DF1168: a round mouth that is not level, or beside a wall, is cut along its real edges
+    ...(kind === 'chamfer' && aid === undefined && edges !== undefined ? { edges } : {}),
   }
   const markDepth =
     aid?.kind === 'witnessMark'

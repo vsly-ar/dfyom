@@ -1,14 +1,11 @@
 // @module-tag heavy
-// A sweep over designs, distances, slopes and tools (hardening DF709, DF714): whatever is accepted
-// cuts no wall and nothing of the finished part, and what is refused would have, but for a little.
+// A sweep over designs, distances, slopes and tools (hardening DF709, DF714, DF1168): no tool cuts a
+// wall or anything of the finished part, and no more stays sharp than the wall or slope asks for.
 // A cut of the sweeps that found the cases the hand-written tests had missed: each design with a few
-// tools and distances on both sides of where they stop to fit. What a refused tool would have cut is
-// generated with the rule taken away.
+// tools and distances on both sides of where they reach the whole edge.
 // Spec: docs/modes/hole-slots-and-round-corners.md#edges-that-change-height-grooves-and-open-ends-df709,
 // docs/modes/edge-chamfers.md#a-fillet-on-a-slope-df714
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import * as walls from '../geometry/chamfer-walls'
-import * as rays from '../geometry/fillet-rays'
+import { describe, expect, it } from 'vitest'
 import type { ToolpathTool } from '../toolpath/model'
 import {
   ball,
@@ -53,10 +50,6 @@ const balls = (d: number, radius: number) => round(`ball ${d}`, radius, ball(Str
 const EDGE = 'edgeBreak1_edge1'
 const breakEdge = (run: Run, partId: string, cutter: Cutter, target: object) =>
   run('design.edgeBreak.add', { partId, ...cutter.edge, targets: [target] })
-
-afterEach(() => {
-  vi.restoreAllMocks()
-})
 
 describe('beside walls (DF679, DF709)', () => {
   interface Scene {
@@ -118,8 +111,8 @@ describe('beside walls (DF679, DF709)', () => {
     ['an outline with sharp corners', outline('0'), 9, [mill(6, 1, 2), balls(6, 1)]],
     ['an outline with R 4 corners', outline('4'), 5.5, [mill(8, 1, 6), balls(6, 3)]],
   ]
-  /** How much room a tool that is refused may have had (mm): the slack of the rule at open ends. */
-  const SLACK = 0.65
+  /** A stretch may stay sharp this much farther than the wall asks for (mm). */
+  const LEAST = 1
 
   /** How much of a side a V-bit's point cannot follow on the bevel's bottom, 1 mm down. */
   const outOfReach = ({ walls, side }: Scene, mill: ToolpathTool): number => {
@@ -167,31 +160,33 @@ describe('beside walls (DF679, DF709)', () => {
     })
   })
 
-  it('a fillet, accepted: off every wall; refused: no more than a little room', async () => {
-    const said: string[] = []
-    const answers = { accepted: 0, refused: 0 }
-    for (const [design, make, gap, cutters] of cases)
+  // DF1168: nor does one refuse a fillet's tool
+  describe('a fillet: off every wall, sharp only near one', () => {
+    const answers = { whole: 0, partly: 0 }
+    it.each(cases)('%s, %#', async (design, make, gap, cutters) => {
+      const said: string[] = []
       for (const cutter of cutters) {
         const scene = make(gap, cutter)
         const name = `${design}, ${gap} mm, ${cutter.name}`
         const own = await cut(EDGE, cutter.tool, scene.build)
-        if (own.toolpath !== undefined) {
-          answers.accepted++
-          const into = intoWalls(own.toolpath, own.mill, scene.walls)
-          if (into > 0.02) said.push(`${name}: ${into.toFixed(2)} mm into a wall`)
+        if (own.toolpath === undefined) {
+          said.push(`${name}: ${own.errors.join()} no toolpath`)
           continue
         }
-        answers.refused++
-        if (!own.errors.includes('recess')) said.push(`${name}: ${own.errors.join()}`)
-        const none = vi.spyOn(walls, 'chamferWalls').mockReturnValue({ edge: [], mitre: [] })
-        const free = await cut(EDGE, cutter.tool, scene.build)
-        none.mockRestore()
-        const into = intoWalls(free.toolpath!, free.mill, scene.walls)
-        if (into < -SLACK) said.push(`${name}: refused ${(-into).toFixed(2)} mm off the walls`)
+        const into = intoWalls(own.toolpath, own.mill, scene.walls)
+        // the shell of the tool that the mesh's chords are given
+        if (into > 0.03) said.push(`${name}: ${into.toFixed(2)} mm into a wall`)
+        // at most what lies within the tool's radius of a wall at each end
+        const most = 2 * (own.mill.diameter / 2 + LEAST)
+        if (own.sharp > most) said.push(`${name}: ${own.sharp.toFixed(2)} mm sharp`)
+        answers[own.sharp > 0 ? 'partly' : 'whole']++
       }
-    expect(said).toEqual([])
-    // both answers are tried
-    expect(Math.min(answers.accepted, answers.refused)).toBeGreaterThanOrEqual(2)
+      expect(said).toEqual([])
+    })
+    // counts the tests above
+    it('both answers are tried', () => {
+      expect(Math.min(answers.whole, answers.partly)).toBeGreaterThanOrEqual(2)
+    })
   })
 })
 
@@ -259,10 +254,10 @@ describe('a fillet on a slope (DF714)', () => {
     [blank("the blank's outline"), 1, [mill(6, 1, 2)]],
   ]
 
-  it('accepted: the face stays whole; refused: it would not have', async () => {
-    const said: string[] = []
-    const answers = { accepted: 0, refused: 0 }
-    for (const [design, deg, cutters] of cases)
+  describe('the face stays whole; sharp only what a corner rounding end mill cannot reach', () => {
+    const answers = { whole: 0, partly: 0 }
+    it.each(cases)('case %#', async (design, deg, cutters) => {
+      const said: string[] = []
       for (const cutter of cutters) {
         const name = `${design.name}, ${deg}°, ${cutter.name}`
         const build = async (run: Run, p: string) => {
@@ -279,23 +274,21 @@ describe('a fillet on a slope (DF714)', () => {
             if (d >= cutter.radius + 0.1 && d < 7) face.push([x, y, -1 - slope(deg) * y])
           }
         const own = await cut(EDGE, cutter.tool, build)
-        if (own.toolpath !== undefined) {
-          answers.accepted++
-          const { below } = surfaceOver(own.toolpath, own.mill, face)
-          if (below > 0.03) said.push(`${name}: ${below.toFixed(2)} mm into the face`)
+        if (own.toolpath === undefined) {
+          said.push(`${name}: ${own.errors.join()} no toolpath`)
           continue
         }
-        answers.refused++
-        if (!own.errors.includes('recess')) said.push(`${name}: ${own.errors.join()}`)
-        const none = vi.spyOn(rays, 'filletRays').mockReturnValue(undefined)
-        const free = await cut(EDGE, cutter.tool, build)
-        none.mockRestore()
-        // a mill without a shoulder cuts too much of the round, not of the face
-        if (cutter.name === 'mill 8/4 R2') continue
-        const { below } = surfaceOver(free.toolpath!, free.mill, face)
-        if (below < 0.08) said.push(`${name}: refused for ${below.toFixed(2)} mm`)
+        const { below } = surfaceOver(own.toolpath, own.mill, face)
+        if (below > 0.03) said.push(`${name}: ${below.toFixed(2)} mm into the face`)
+        answers[own.sharp > 0 ? 'partly' : 'whole']++
+        if (own.sharp > 0 && cutter.name.startsWith('ball'))
+          said.push(`${name}: ${own.sharp.toFixed(2)} mm sharp`)
       }
-    expect(said).toEqual([])
-    expect(Math.min(answers.accepted, answers.refused)).toBeGreaterThanOrEqual(3)
+      expect(said).toEqual([])
+    })
+    // counts the tests above
+    it('both answers are tried', () => {
+      expect(Math.min(answers.whole, answers.partly)).toBeGreaterThanOrEqual(2)
+    })
   })
 })

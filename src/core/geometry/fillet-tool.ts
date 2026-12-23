@@ -21,6 +21,7 @@ import {
 } from './chamfer-recess'
 import { RAY_STEP } from './fillet-rays'
 import type { Vec2 } from './model'
+import type { TipProfile } from './tip-floor'
 
 /**
  * EB6: where a ball end mill of radius `rb` stands on a fillet of radius `R`, from the face down:
@@ -249,4 +250,48 @@ export function filletLift(
         }
     return best
   }
+}
+
+/**
+ * DF1168: this much of a fillet's tool may stand in the part's mesh, square to its surface (mm): the
+ * round and the wall below it end tangent to the tool, where the mesh's own 0.01 mm would lift it by
+ * tenths.
+ */
+const SKIN = 0.012
+/** The cones a corner rounding end mill's round is made of: within 0.2 % of its radius. */
+const CONES = 12
+
+/** A part of a tool, `lift` above its tip. */
+export interface ToolPart {
+  readonly profile: TipProfile
+  readonly lift: number
+}
+
+/**
+ * DF1168: a fillet's tool for the tip floor, `SKIN` smaller all round. A ball is one profile. The
+ * round of a corner rounding end mill is hollow: the tool is all cones that touch it from outside, its
+ * pilot and its shoulder together, and stands as high as the highest of them asks.
+ * Doc: docs/modes/edge-chamfers.md#a-fillets-tools
+ */
+export function filletToolParts(tool: FilletTool, radius: number): ToolPart[] {
+  const R = tool.diameter / 2 - SKIN
+  const disc = (r: number, lift: number): ToolPart => ({
+    profile: { tip: r, radius: r, rise: 1 },
+    lift,
+  })
+  if (tool.shape === 'ball')
+    return [{ profile: { tip: 0, radius: R, rise: 1, ball: true }, lift: SKIN }]
+  if (tool.shape === 'flat') return [disc(R, SKIN)]
+  const rho = radius + SKIN
+  // the round's centre, at the height of the tip
+  const c = (tool.tipDiameter ?? 0) / 2 + radius
+  const cones = Array.from({ length: CONES }, (_, i): ToolPart => {
+    const a = ((i + 0.5) / CONES) * (Math.PI / 2)
+    const rise = 1 / Math.tan(a)
+    const tip = c + (SKIN - rho / Math.sin(a)) / rise
+    return tip >= 0
+      ? { profile: { tip: Math.min(tip, R), radius: R, rise }, lift: SKIN }
+      : { profile: { tip: 0, radius: R, rise }, lift: rho / Math.sin(a) - c * rise }
+  })
+  return [disc(R, rho), ...(c > rho ? [disc(c - rho, SKIN)] : []), ...cones]
 }

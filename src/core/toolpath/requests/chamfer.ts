@@ -4,7 +4,7 @@
  * nearest-neighbour order (plan-v0.4.md § Chamfer toolpath).
  */
 import { Err, fail, Ok, type AppResult } from '../../../shared/result'
-import { flankPositions, terraceFloors } from '../../geometry/chamfer-recess'
+import { flankPositions, roundAsLoop, terraceFloors } from '../../geometry/chamfer-recess'
 import { isLoopChamfer, isWallChamfer, type OperationGeometry } from '../../geometry/model'
 import type { Tool } from '../../library/tool'
 import type { PassOfType } from '../../plan/passes/model'
@@ -20,7 +20,7 @@ import type { ChamferEdges } from '../edge-reach'
 import { chamferEdges } from './chamfer-edges'
 import { keepOutZones } from '../keep-out'
 import type { BevelRoughInput } from '../../plan/inputs'
-import { chamferTipOffset, coneOf } from '../../plan/strategy'
+import { chamferTipOffset, coneOf, takesBevelRough } from '../../plan/strategy'
 import type { ChamferInput, ChamferOperation, ChamferStrategy } from '../model'
 import type { GeneratorRequest } from '../request'
 import { wallChamferRings } from '../wall-chamfer'
@@ -41,6 +41,8 @@ function loopChamferOf(
   planOperationId: string,
 ): AppResult<EdgeChamferOperation> {
   if (op.kind === 'chamfer' && isLoopChamfer(op)) return Ok(op)
+  // DF1168: a round mouth along its real edges
+  if (op.kind === 'chamfer' && !isWallChamfer(op)) return Ok(roundAsLoop(op))
   return fail('internal.unexpected', 'a loop chamfer is planned alone', {
     where: WHERE,
     data: { planOperationId },
@@ -114,7 +116,10 @@ function bevelStrategy(
   op: EdgeChamferOperation,
   b: BevelRoughInput | undefined,
 ): Partial<EdgeChamferStrategy> {
+  const own = ctx.input.part.operations.find((o) => o.id === op.id)
   if (b === undefined) return {}
+  // an edge of a group that its roughing leaves out keeps all its V-bit rings
+  if (own?.kind === 'chamfer' && !takesBevelRough(own, ctx.input.part.operations)) return {}
   const positions =
     b.finish === undefined || op.radius !== undefined
       ? undefined
@@ -135,14 +140,13 @@ function bevelStrategy(
 }
 
 /**
- * RE7: chamfer `op`'s real edges and the part around them; undefined for a fillet (its lift on
- * slopes reads the operations) and without an evaluation.
+ * RE7: chamfer or fillet `op`'s real edges and the part around them; undefined without an
+ * evaluation.
  */
 function edgesOf(ctx: RequestContext, op: EdgeChamferOperation): ChamferEdges | undefined {
   const { input, tool } = ctx
   const runs = input.edges?.get(op.id)
-  if (runs === undefined || input.partMesh === undefined || op.radius !== undefined)
-    return undefined
+  if (runs === undefined || input.partMesh === undefined) return undefined
   const { length, width, thickness } = input.stock
   return chamferEdges(
     runs,
@@ -201,7 +205,8 @@ export function chamferRequest(
       ),
     )
   // a general edge (edge-chamfers.md E1): never grouped, its own generator in the face frame
-  if (targets.some((o) => o.kind === 'chamfer' && isLoopChamfer(o)))
+  const along = input.strategy.kind === 'chamfer' ? (input.strategy.alongEdges ?? []) : []
+  if (targets.some((o) => o.kind === 'chamfer' && (isLoopChamfer(o) || along.includes(o.id))))
     return single(ctx, 'chamfer').andThen((op) =>
       loopChamferOf(op, id).andThen((operation: EdgeChamferOperation) => {
         const tipOffset =

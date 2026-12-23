@@ -297,18 +297,6 @@ describe('dfm messages', () => {
     expect(noTool({ ...m6, reason: 'shank' })).toContain('their shank is wider than their cone')
     expect(noTool({ ...m6, reason: 'recess' })).toContain('the wall around the chamfer')
     expect(noTool({ ...m6, reason: 'through' })).toContain('deeper than the board')
-    // DF679: a fillet's tools at a wall
-    expect(
-      dfmMessages.text(
-        w({
-          code: 'dfm.filletNoTool',
-          parameter: 'radius',
-          params: { radius: 2, reason: 'recess' },
-        }),
-        'mm',
-        names,
-      ),
-    ).toContain('the wall around the edge')
     expect(noTool({ ...m6, reason: 'bore' })).toContain(
       'Make the hole a drilling or a circle pocket',
     )

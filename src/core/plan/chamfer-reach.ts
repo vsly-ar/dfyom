@@ -86,7 +86,7 @@ export function chamferReachFindings(
             {
               code: 'plan.chamferOffcut',
               severity: 'warning',
-              message: `the V-bit cuts up to ${+into.toFixed(1)} mm deep into the offcut beside this edge: a smaller V-bit or tip offset keeps out of it`,
+              message: `the ${input.tool.type === 'chamferMill' ? 'V-bit' : 'tool'} cuts up to ${+into.toFixed(1)} mm deep into the offcut beside this edge: a smaller ${input.tool.type === 'chamferMill' ? 'V-bit or tip offset' : 'one'} keeps out of it`,
               planOperationId: input.planOperationId,
               rule: 'offcut',
               params: { depth: +into.toFixed(1) },
@@ -96,6 +96,7 @@ export function chamferReachFindings(
     const { length, of } = sharpOf(tp)
     // RE8: most of it climbs too steeply: no other V-bit of this angle reaches it
     const steep = tp.sharp.reduce((n, x) => n + (x.steep ?? 0), 0) > length / 2
+    const mill = input.tool.type === 'chamferMill'
     const none = !tp.passes.some((p) => p.moves.length > 0)
     const round = (v: number) => Math.round(v * 10) / 10
     const better =
@@ -110,10 +111,17 @@ export function chamferReachFindings(
         message:
           (none
             ? steep
-              ? 'this edge climbs too steeply for a V-bit of this angle: nothing is cut'
-              : 'the tool reaches nothing of this edge beside the walls around it: nothing is cut'
-            : `${round(length)} of ${round(of)} mm of this edge stay sharp: ${steep ? 'it climbs too steeply there for a V-bit of this angle' : "a wall is in the tool's way there"}`) +
-          (better === undefined ? '' : `; ${better} reaches more`),
+              ? mill
+                ? 'this edge climbs too steeply for a V-bit of this angle: nothing is cut'
+                : 'the face beside this edge slopes too much for a corner rounding end mill: nothing is cut; a ball end mill follows it'
+              : 'the tool reaches nothing of this edge beside the walls and floors around it: nothing is cut'
+            : `${round(length)} of ${round(of)} mm of this edge stay sharp: ${
+                !steep
+                  ? "a wall or floor is in the tool's way there"
+                  : mill
+                    ? 'it climbs too steeply there for a V-bit of this angle'
+                    : 'the face slopes too much there for a corner rounding end mill; a ball end mill follows it'
+              }`) + (better === undefined ? '' : `; ${better} reaches more`),
         planOperationId: input.planOperationId,
         rule: steep ? 'steep' : 'wall',
         params: {

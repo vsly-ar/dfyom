@@ -221,6 +221,16 @@ describe("the user's plate job (dogfood TG #492)", () => {
       ['line1', T.flat, 0.5],
     ] as const)
       tps.push({ id, tool: t, tp: await generated(s, planId, id), stepdown })
+    // DF954: the countersinks are wider than the V-bit's cutting edge: the holes' end mill cuts
+    // terraces of a tenth of its Ø first
+    const cs = opsOf(s.plan(planId)).find((o) => o.designOperationIds[0] === 'hole1_countersink')!
+    const rough = s.query('plan.toolpath.get', { planId, planOperationId: `${cs.id}_rough` })
+    tps.splice(2, 0, {
+      id: 'hole1_countersink_rough',
+      tool: T.flat,
+      tp: (rough as { toolpath: Toolpath }).toolpath,
+      stepdown: 0.622,
+    })
 
     // DF159: the Ø6.6 bore with the Ø6.22 flat is 7 turns (≈ 7 s per hole), not 169 (≈ 33 s)
     const bore = tps.find((x) => x.id === 'hole1_drill')!.tp.stats.estimatedSeconds

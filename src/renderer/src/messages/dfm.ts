@@ -394,10 +394,7 @@ const TEXT: Readonly<Record<DfmWarningCode, Render>> = {
   'dfm.filletTooDeep': (p, L, name) =>
     `The fillet is ${L(p['depth'])} deep, deeper than ${name.item(String(p['edgeOf']))} (${L(p['edgeDepth'])}).`,
   'dfm.filletNoTool': (p, L) =>
-    // DF679: a tool of the kind is there, a wall around the edge is in its way
-    p['reason'] === 'recess'
-      ? `The library's rounding tools for R${L(p['radius'])} would cut into the wall around the edge. Use a smaller tool or widen the recess.`
-      : `The library has no corner rounding end mill of R${L(p['radius'])} and no ball end mill: Plan has no tool to cut it.`,
+    `The library has no corner rounding end mill of R${L(p['radius'])} and no ball end mill: Plan has no tool to cut it.`,
   'dfm.filletMeets': (p, L) => {
     const max = L(p['max'] !== undefined ? num(p['max']) : num(p['wall']) / 2)
     return p['oneSided'] !== undefined
