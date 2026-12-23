@@ -103,7 +103,8 @@ export function explainMarks(moves: PassMoves, maxArrows = 24): ExplainMarks {
     .filter((s) => !s.rapid && s.role === 'cut' && Math.abs(s.a[2] - s.b[2]) < 1e-4)
     .map((s) => s.a[2])
   if (box !== undefined && zs.length > 0) {
-    const z = Math.min(...zs)
+    // not spread: a long path overflows the stack (DF1320)
+    const z = zs.reduce((a, b) => Math.min(a, b))
     const cx = (box.min[0] + box.max[0]) / 2
     const cy = (box.min[1] + box.max[1]) / 2
     const x = crossings(moves, 0, cy, z)

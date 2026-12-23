@@ -211,6 +211,26 @@ export function cutLevels(moves: PassMoves): number[] {
   return out
 }
 
+/**
+ * The box of a path's coordinates. A loop: a long path has over 100,000 of them, and spread into
+ * `Math.min` they overflow the stack (DF1320).
+ */
+function boxOf(us: readonly number[], vs: readonly number[]): Box2 | undefined {
+  if (us.length === 0) return undefined
+  const [u0, u1] = extent(us)
+  const [v0, v1] = extent(vs)
+  return { min: [u0, v0], max: [u1, v1] }
+}
+
+function extent(values: readonly number[]): [min: number, max: number] {
+  let [lo, hi] = [Infinity, -Infinity]
+  for (const v of values) {
+    if (v < lo) lo = v
+    if (v > hi) hi = v
+  }
+  return [lo, hi]
+}
+
 /** The plan-view box of the moves that touch material (cutting, entry, leads; drill holes). */
 export function planBox(moves: PassMoves): Box2 | undefined {
   const xs: number[] = []
@@ -224,8 +244,7 @@ export function planBox(moves: PassMoves): Box2 | undefined {
     xs.push(d.at[0])
     ys.push(d.at[1])
   }
-  if (xs.length === 0) return undefined
-  return { min: [Math.min(...xs), Math.min(...ys)], max: [Math.max(...xs), Math.max(...ys)] }
+  return boxOf(xs, ys)
 }
 
 /** The section box (X, Z) of the same moves, with the stock top Z0 and the drills' retracts. */
@@ -241,8 +260,7 @@ export function sectionBox(moves: PassMoves): Box2 | undefined {
     xs.push(d.at[0])
     zs.push(d.bottom, d.retract)
   }
-  if (xs.length === 0) return undefined
-  return { min: [Math.min(...xs), Math.min(...zs)], max: [Math.max(...xs), Math.max(...zs)] }
+  return boxOf(xs, zs)
 }
 
 export function unionBox(boxes: readonly (Box2 | undefined)[]): Box2 | undefined {
