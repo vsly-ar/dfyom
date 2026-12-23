@@ -35,7 +35,7 @@ import { partIndexOf, planPartFrames } from '../plan-parts'
 import { withPlanReliefs } from '../relief-tools'
 import { Quantity } from '../../quantity/quantity'
 import { bevelRoughables, roughable } from './persisted'
-import { roughingFor } from './roughing'
+import { ownPassTarget, roughedPlanOperation, roughingFor } from './roughing'
 
 /** A plan tool copy (its id) or a library tool to copy into the plan. */
 export type RoughTool =
@@ -89,6 +89,22 @@ export function roughingTools(
   c: RoughToolContext,
 ): AppResult<readonly LibraryItem[]> {
   return roughingFits(plan, targets, c).map((f) => f?.items ?? [])
+}
+
+/**
+ * DF1133: the library tools `plan.tool.suggest` ranks for operation `id` of the plan as machined:
+ * for a roughing pass (`<op>_rough`) of pockets or profiles those that fit all its operations
+ * (`roughingTools`), else all (the checks of the operation decide).
+ */
+export function passToolItems(
+  plan: PlanDTO,
+  id: string,
+  c: RoughToolContext,
+): AppResult<readonly LibraryItem[]> {
+  if (roughedPlanOperation(id) === undefined) return Ok(c.tools)
+  const targets = ownPassTarget(plan, id)?.pass.targets.map((t) => t.op) ?? []
+  if (bevelRoughTool(plan, targets, []) !== 'none') return Ok(c.tools)
+  return roughingTools(plan, targets, c)
 }
 
 /** The library tools fitting every target's roughing operation, and a hex recess's own copy. */

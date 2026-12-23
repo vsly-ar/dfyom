@@ -3,7 +3,14 @@
 import { describe, expect, it } from 'vitest'
 import type { ProgramStep } from '../../../../core/plan/program-tools'
 import { toolRuns } from '../../../../core/plan/tool-runs'
-import { movesAsBlock, moveIndex, ownerIds, storedIds } from './tool-run-moves'
+import {
+  movesAsBlock,
+  moveIndex,
+  ownerIds,
+  runToolIds,
+  storedIds,
+  suggestedFor,
+} from './tool-run-moves'
 
 const step = (id: string, tool: string, whole = true) =>
   ({
@@ -63,5 +70,17 @@ describe('tool run moves (DF979)', () => {
   it('counts already-cut operations before it, which are in no run', () => {
     const cut = toolRuns([step('a', 'q'), step('b', 'e')])
     expect(moveIndex(cut, 1, 0, ['done', 'a', 'b'])).toBe(1)
+  })
+
+  it('DF1133: Replace tool changes operations and passes, each once; the first operation and every pass say which tools', () => {
+    const [run] = toolRuns([
+      step('a', 'q', false),
+      step('b_rough', 'q'),
+      step('a', 'q', false),
+      step('c', 'q'),
+    ])
+    expect(runToolIds(run!)).toEqual(['a', 'b_rough', 'c'])
+    expect(suggestedFor(runToolIds(run!))).toEqual(['a', 'b_rough'])
+    expect(suggestedFor(['a_slope'])).toEqual(['a_slope'])
   })
 })

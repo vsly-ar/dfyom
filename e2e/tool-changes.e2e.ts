@@ -13,6 +13,7 @@
 // DF1199: Go to coordinates from that tool change, before Z is set; the run then goes on to its end.
 // DF170: that Probe Z starts at the tool-change height (machine Z −1), far above the plate, and
 // seeks down to it; the run then continues to the end.
+// DF1133: Replace tool on a roughing's own run (screenshot with DFYOM_SHOTS=<dir>).
 // DF945: each run shows its tool's stickout in the plan ("Stickout 21 mm"; renders df130-stickout-*.png).
 // DF225 U2: each run's time and length by move class and the setup's Time in the Overview
 // (render df225-u2-setup-time-*.png).
@@ -240,6 +241,63 @@ test('setup inspector: tool changes listed, a run reordered as a block (DF66, DF
   await page.mouse.up()
   await expect(runs.nth(0)).toContainText('Flat 6')
   await expect(title).toContainText('1 change')
+  expect(dfyom.rendererErrors).toEqual([])
+})
+
+// DF1133: docs/modes/plan-v0.4.md#replace-tool-in-a-run
+test('setup inspector: Replace tool on the run of a roughing’s own tool (DF1133) @plan', async ({
+  dfyom,
+}) => {
+  test.setTimeout(90_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const planId = await twoToolPlan(page)
+  const call = <T>(name: string, args: object = {}) => bridgeCall<T>(page, name, args)
+  const flat8 = await call<{ id: string }>('library.tool.add', endMill('Flat 8', '8', '3.2'))
+  await call('library.tool.add', endMill('Flat 10', '10', '4'))
+  type Got = {
+    plan: {
+      snapshots: { id: string; values: { name?: string } }[]
+      setups: {
+        operations: { id: string; designOperationIds: string[]; tool: string }[]
+        passes: { type: string; tool?: string }[]
+      }[]
+    }
+  }
+  const plan = async () => (await call<Got>('plan.get', { planId })).plan
+  const wide = (p: Got['plan']) =>
+    p.setups[1]!.operations.find((o) => o.designOperationIds[0] === 'pocket2')!
+  await call('plan.operation.update', {
+    planId,
+    planOperationId: wide(await plan()).id,
+    passes: [{ type: 'rough', tool: flat8.id }],
+  })
+
+  await page.getByRole('radio', { name: 'Plan' }).click()
+  const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  const setups = navigator.getByRole('list', { name: 'Setups in machining order' })
+  await setups.getByRole('button', { name: /^2\. Top/ }).click({ position: { x: 64, y: 12 } })
+  const inspector = page.getByRole('complementary', { name: 'Inspector' })
+  if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
+  const list = inspector.getByRole('list', { name: 'Tool runs of Top in machining order' })
+  const replace = list.getByRole('button', { name: 'Replace Flat 8 in 1 operation' })
+  await expect(replace).toBeVisible()
+  await list.scrollIntoViewIfNeeded()
+  await replace.click()
+  const item = page.getByRole('menuitem', { name: /^Flat 10/ })
+  await expect(item).toBeVisible()
+  const shots = process.env['DFYOM_SHOTS']
+  if (shots !== undefined) {
+    await page.waitForTimeout(400)
+    await page.screenshot({ path: `${shots}/replace-pass-tool-menu.png` })
+  }
+  await item.click()
+  await expect(list.getByRole('button', { name: 'Replace Flat 10 in 1 operation' })).toBeVisible()
+  const after = await plan()
+  const nameOf = (id: string | undefined) => after.snapshots.find((c) => c.id === id)?.values.name
+  expect(nameOf(after.setups[1]!.passes.find((p) => p.type === 'rough')?.tool)).toBe('Flat 10')
+  expect(nameOf(wide(after).tool)).toBe('Flat 6')
   expect(dfyom.rendererErrors).toEqual([])
 })
 
