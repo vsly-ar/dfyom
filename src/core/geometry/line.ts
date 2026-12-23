@@ -32,6 +32,7 @@ import {
   type Vec2,
   type Vec3,
 } from './model'
+import { maxOf, minOf } from '../../shared/long-arrays'
 
 /** The groove's tool when the operation has none yet: a pointed 60° V-bit, Ø 6 mm. */
 export const DEFAULT_LINE_CUTTER: LineCutter = Object.freeze({
@@ -89,7 +90,7 @@ export function profileAt(p: LineProfile, s: number): number {
 }
 
 /** The deepest point of a profile (mm). */
-export const profileMax = (p: LineProfile): number => Math.max(...p.d)
+export const profileMax = (p: LineProfile): number => maxOf(p.d)
 
 /**
  * The radius (mm) of the tightest arc along a Line's paths, undefined without one: a tool of a
@@ -256,7 +257,7 @@ function rawLines(op: LineChainsInput) {
         profile = { s: lv.u.map((u) => u * L), d: lv.level.map(depthOf) }
       else {
         // a loop takes one level (a path's levels on a loop: the deepest)
-        const level = lv === null ? 1 : lv.kind === 'loops' ? lv.level : Math.max(...lv.level)
+        const level = lv === null ? 1 : lv.kind === 'loops' ? lv.level : maxOf(lv.level)
         profile = { s: [0, L], d: [depthOf(level), depthOf(level)] }
       }
       out.push({ ...r, starts, length: L, profile })
@@ -517,14 +518,14 @@ export function dropCoincident(input: readonly RawLine[]): LineChains {
 export function lineMaxDepth(op: LineChainsInput): number {
   if (!isLevelDepth(op.depth)) return Math.max(op.depth.start, op.depth.end)
   const ls = lineChains(op).lines
-  return ls.length === 0 ? op.depth.max : Math.max(...ls.map((l) => profileMax(l.profile)))
+  return ls.length === 0 ? op.depth.max : maxOf(ls.map((l) => profileMax(l.profile)))
 }
 
 /** The shallowest depth of a Line below its face (mm); with levels (E2), of its resolved lines. */
 export function lineMinDepth(op: LineChainsInput): number {
   if (!isLevelDepth(op.depth)) return Math.min(op.depth.start, op.depth.end)
   const ls = lineChains(op).lines
-  return ls.length === 0 ? op.depth.min : Math.min(...ls.map((l) => Math.min(...l.profile.d)))
+  return ls.length === 0 ? op.depth.min : minOf(ls.map((l) => minOf(l.profile.d)))
 }
 
 /** `[u, v]` of the deepest place of a Line's resolved lines (the first such profile point). */
@@ -897,7 +898,7 @@ export function lineSolids(op: LineGeometry, role = 'groove'): AppResult<LocalSo
       if (Math.hypot(f[0] - e[0], f[1] - e[1]) <= EPSILON) pts.pop()
     }
     if (pts.length < 2) continue
-    const H = OVERSHOOT + Math.max(...pts.map((p) => p[2]))
+    const H = OVERSHOOT + maxOf(pts.map((p) => p[2]))
     const rings = cutterRings(op.cutter, H)
     const profile = profilePolygon(rings)
     const tool = cutterPolyhedron(op.cutter, H)

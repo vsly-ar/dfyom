@@ -20,6 +20,7 @@ import {
 } from '../../geometry/2d/fit'
 import { curveOf, segEnd, segStart, type Seg } from './seg'
 import type { Pt } from './affine'
+import { pushAll } from '../../../shared/long-arrays'
 
 /** Running counts for the import report. */
 export interface ChainStats {
@@ -81,7 +82,7 @@ function fitSegments(segs: readonly Seg[], stats: ChainStats, o: FitOptions): BE
     const start = out.length > 0 ? out[out.length - 1]!.b : segStart(s)
     elems[0] = withA(elems[0]!, start)
     elems[elems.length - 1] = withB(elems[elems.length - 1]!, segEnd(s))
-    out.push(...elems)
+    pushAll(out, elems)
   }
   return out
 }

@@ -23,6 +23,7 @@ import { loopChamferRegion } from '../geometry/outline'
 import { insideCorners } from '../geometry/shape-measure'
 import type { Stock } from '../library/stock'
 import type { TabLift } from '../geometry/through-depth'
+import { minOf } from '../../shared/long-arrays'
 
 /** The tip rooms of the part's chamfers, by design operation id; one without room is absent. */
 export type TipRooms = ReadonlyMap<string, TipRoom>
@@ -137,7 +138,7 @@ const hasTabs = (p: Extract<Operation, { kind: 'profile' }>): boolean =>
   p.tabs.positions.mapOr(p.tabs.count.canonical > 0, (ps) => ps.length > 0)
 
 const smallest = (xs: readonly number[]): number | undefined =>
-  xs.length === 0 ? undefined : Math.min(...xs)
+  xs.length === 0 ? undefined : minOf(xs)
 
 /** Beyond this the opening radius does not matter to a V-bit's tip offset (mm). */
 const OPENING_MAX = 10

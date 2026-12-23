@@ -16,6 +16,7 @@ import { drawnEdges, type SolidEdge } from '../../../core/geometry/part-edges'
 import { nearestLoop, TIE_PX, type ScreenPoint } from './loop-snap'
 import type { Vec3, ViewportMesh } from './mesh'
 import { SNAP_PX } from './snap'
+import { maxOf, minOf } from '../../../shared/long-arrays'
 
 /** What a mesh's `userData.measureSolid` holds: its labelled mesh and, if known, its geometry. */
 export interface MeasureSolid {
@@ -62,7 +63,7 @@ export function worldEdges(solid: MeasureSolid, world: Matrix4): WorldEdge[] {
     const middle = new Vector3()
     for (const p of points) middle.add(v.set(p[0], p[1], p[2]))
     middle.divideScalar(points.length)
-    const reach = Math.max(...points.map((p) => middle.distanceTo(v.set(p[0], p[1], p[2]))))
+    const reach = maxOf(points.map((p) => middle.distanceTo(v.set(p[0], p[1], p[2]))))
     return {
       points,
       marks: edgePoints(e).map((m) => ({ kind: m.kind, at: at(m.at) })),
@@ -145,7 +146,7 @@ export function hoveredEdge(
   const box = [...held.points, ...held.marks.map((m) => m.at)].map(screen)
   const inside = [0, 1].every((k) => {
     const all = box.map((p) => p[k]!)
-    return px[k]! >= Math.min(...all) - SNAP_PX && px[k]! <= Math.max(...all) + SNAP_PX
+    return px[k]! >= minOf(all) - SNAP_PX && px[k]! <= maxOf(all) + SNAP_PX
   })
   return inside ? { edge: held, mark: null } : null
 }

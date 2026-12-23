@@ -27,6 +27,7 @@ import { isShapeLine, type SplitDTO } from '../part.dto'
 import type { ShapeDTO } from '../shape.dto'
 import { definitionOf, resolveShape, shapeFromDTO } from '../shape'
 import { STOCK_TOP } from '../surfaces'
+import { pushAll } from '../../../shared/long-arrays'
 
 /** Lengths below this (mm) are equal; regions below `EPS²` are empty. */
 export const EPS = 1e-6
@@ -463,7 +464,7 @@ function lineSide(port: Region2dPort, path: Loop, stock: Layout['stock']): AppRe
     if (Math.hypot(c[0] - a[0], c[1] - a[1]) > EPS) elements.push(line(a, c))
   }
   seg(s.q, els[0]!.a)
-  elements.push(...els)
+  pushAll(elements, els)
   seg(els[els.length - 1]!.b, e.q)
   for (let k = 0; k + 1 < pts.length; k++) seg(pts[k]!, pts[k + 1]!)
   return port.normalise([{ elements }])

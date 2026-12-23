@@ -11,6 +11,7 @@ import type { Region2dPort } from '../geometry/2d/port'
 import { segLength, segPoint, segSlice, segsLength, type Seg } from './path'
 import { segsBounds } from './span'
 import { loopRing, segClosest, segmentHits } from './region-rings'
+import { pushAll } from '../../shared/long-arrays'
 
 /** Runs shorter than this (mm) are dropped: 2D-library noise where a ring grazes the boundary. */
 export const MIN_RUN = 1e-3
@@ -174,9 +175,10 @@ export function clipRing(
     const prev = runs.at(-1)
     const gap = groups[k - 1]
     // bridge a short roughed gap (never the closing one: the ring starts after a gap)
-    if (prev !== undefined && gap !== undefined && gap.air && segsLength(gap.segs) < bridge)
-      prev.segs.push(...gap.segs, ...g.segs)
-    else runs.push({ segs: [...g.segs], probe })
+    if (prev !== undefined && gap !== undefined && gap.air && segsLength(gap.segs) < bridge) {
+      pushAll(prev.segs, gap.segs)
+      pushAll(prev.segs, g.segs)
+    } else runs.push({ segs: [...g.segs], probe })
   }
   return {
     kind: 'runs',

@@ -103,6 +103,7 @@ import {
   type AdaptivePieces,
   type AdaptivePlan,
 } from './region-adaptive'
+import { pushAll } from '../../shared/long-arrays'
 
 /** A pocket of any region, placed in the setup's work plane (WCS XY, mm). */
 export interface RegionPocketOperation {
@@ -502,7 +503,7 @@ function cutRegionPocket(
   // follows), else at the wall itself (it defines the wall)
   const rootFinished: boolean[] = []
   const pushRoots = (pieces: readonly RegionPiece[], finished: boolean) => {
-    rootPieces.push(...pieces)
+    pushAll(rootPieces, pieces)
     for (const _ of pieces) rootFinished.push(finished)
   }
   // DF1070: a fallback run's tool-centre region is given
@@ -590,7 +591,7 @@ function cutRegionPocket(
       const stack: RingNode[] = [root]
       while (stack.length > 0) {
         const n = stack.pop()!
-        stack.push(...n.children)
+        pushAll(stack, n.children)
         if (n.children.length > 0) continue
         if (!allowed.includes('ramp')) {
           leaves.set(n, {}) // plunge
@@ -723,8 +724,12 @@ function cutRegionPocket(
           const lost = again.unwrap().failed
           if (lost.size < o.main.length) {
             all.push(again.unwrap().byKey)
-            nodes.push(...o.main.filter((m) => !lost.has(m)))
-            rest.push(...o.rest, ...[...lost.keys()].map((m) => m.piece))
+            pushAll(
+              nodes,
+              o.main.filter((m) => !lost.has(m)),
+            )
+            pushAll(rest, o.rest)
+            for (const m of lost.keys()) rest.push(m.piece)
             continue
           }
         }
@@ -952,7 +957,7 @@ function cutRegionPocket(
           if (again.unwrap().fallbacks.length === 0) {
             for (const [n, plan] of again.unwrap().plans) adaptive.set(n, plan)
             split.set(x.node, o.main)
-            offsetPieces.push(...o.rest)
+            pushAll(offsetPieces, o.rest)
             continue
           }
         }

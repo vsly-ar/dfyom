@@ -44,6 +44,7 @@ import {
 import type { Stock } from '../../../../core/library/stock'
 import type { OutlineLoop, Vec3 } from '../../viewport'
 import { isFrameFacing, isStockTied, tableFrame, tableShift } from './part-frame'
+import { minOf } from '../../../../shared/long-arrays'
 
 /** Segments per quarter circle (corner arcs) and per full circle. */
 const ARC_SEGMENTS = 8
@@ -687,7 +688,7 @@ export function runOutSides(
     dir[0] * u0 + dir[1] * v0,
     dir[0] * (u0 + face.local.length) + dir[1] * (v0 + face.local.width),
   )
-  const at = Math.max(edge, Math.min(...loops.flat().map(d))) + distance
+  const at = Math.max(edge, minOf(loops.flat().map(d))) + distance
   const cut: OutlineLoop[] = []
   const air: OutlineLoop[] = []
   for (const loop of loops) {
@@ -712,7 +713,7 @@ export function runOutSides(
     // a closed loop's last run goes on in its first
     const last = runs.at(-1)!
     if (loop.open !== true && runs.length > 1 && last.air === runs[0]!.air) {
-      runs[0]!.pts.unshift(...last.pts.slice(0, -1))
+      runs[0]!.pts = [...last.pts.slice(0, -1), ...runs[0]!.pts]
       runs.pop()
     }
     for (const r of runs) (r.air ? air : cut).push(Object.assign(r.pts, { open: true as const }))

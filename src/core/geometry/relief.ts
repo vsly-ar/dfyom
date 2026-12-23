@@ -29,6 +29,7 @@ import type { Region2dPort } from './2d/port'
 import type { OperationGeometry, Shape, Vec2 } from './model'
 import { profileChain, shapeOutline } from './outline'
 import { CORNER_MIN_TURN } from './shape-measure'
+import { pushAll } from '../../shared/long-arrays'
 
 /** The kinds of corner relief. */
 export const RELIEF_KINDS = ['dogbone', 'tbone'] as const
@@ -446,7 +447,7 @@ function spliced(
       for (const e of detours[k]!) added.push({ of, e })
     }
     out.push({ elements: withoutSlivers(walls.flatMap((w, k) => [w, ...detours[k]!])) })
-    kept.push(...walls)
+    pushAll(kept, walls)
   }
   // a relief that reaches anything but its own two walls
   const all = new BoxGrid<Element>(4 * r)

@@ -5,6 +5,7 @@
 import { presetLines, type MotifLine } from '../../../../core/design/engraving/presets'
 import { engravingPreset } from '../../../../core/design/engraving/presets'
 import type { Element } from '../../../../core/geometry/2d/model'
+import { maxOf } from '../../../../shared/long-arrays'
 
 export interface ThumbLine {
   readonly d: string
@@ -50,7 +51,7 @@ export function motifThumb(lines: readonly MotifLine[], w: number, h: number): M
     lines: lines.map((l) => {
       const first = l.elements[0]
       const start = first === undefined ? '' : `M${r(first.a[0])} ${r(y(first.a[1]))}`
-      const level = l.levels === undefined ? 1 : Math.max(...l.levels.level)
+      const level = l.levels === undefined ? 1 : maxOf(l.levels.level)
       return {
         d: start + l.elements.map((e) => elementPath(e, y)).join('') + (l.closed ? 'Z' : ''),
         opacity: Math.round((0.35 + 0.65 * Math.min(Math.max(level, 0), 1)) * 100) / 100,

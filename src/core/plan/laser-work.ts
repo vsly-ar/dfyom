@@ -18,6 +18,7 @@ import { Quantity } from '../quantity/quantity'
 import { faceToSetup, partGeometry, setupXY, stockSizeOf } from './aids'
 import type { LoadedPlan } from './plan'
 import type { LaserWork, PassDTO, SetupDTO } from './plan.dto'
+import { pushAll } from '../../shared/long-arrays'
 
 /** One run of the beam: a polyline, with the dark run before and after it. */
 export interface LaserPath {
@@ -117,7 +118,7 @@ export function laserDrawing(
     if (place === undefined) continue
     const path = (points: readonly Vec2[], closed: boolean) => {
       const at = points.map(place)
-      lines.push(...onStock({ points: closed ? [...at, at[0]!] : at, closed, lead: 0 }, size))
+      pushAll(lines, onStock({ points: closed ? [...at, at[0]!] : at, closed, lead: 0 }, size))
     }
     if (g.kind === 'line')
       for (const l of lineChains(g).lines) {

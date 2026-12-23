@@ -104,6 +104,7 @@ import {
 import { TOOL_FIT_TOLERANCE } from './pocket'
 import { moveEnd } from './stats'
 import { loopRing, ringFrom, ringStart, segClosest } from './region-rings'
+import { maxOf, minOf, pushAll } from '../../shared/long-arrays'
 
 /** A loop chamfer as the generator reads it: its geometry input without the face direction. */
 export type EdgeChamferOperation = Omit<LoopChamferGeometry, 'direction'>
@@ -1422,12 +1423,15 @@ function besideEdges(
         [from, ...chordsOf(from, m)].map((p): Vec3 => [p[0], p[1], p[2] + over([p[0], p[1]])])
       if (reach.sloped(line) || reach.lifts(places)) {
         const sag = pass.kind === 'rough' ? ROUGH_SAG : SLOPE_SAG
-        moves.push(...slopedMoves(from, low, m, sag, (p, z) => reach.held(p, z + over(p))))
+        pushAll(
+          moves,
+          slopedMoves(from, low, m, sag, (p, z) => reach.held(p, z + over(p))),
+        )
         continue
       }
       const chords = chordsOf(from, m)
       const ups = [from, ...chords].map((p) => over([p[0], p[1]]))
-      const [lo, hi] = [Math.min(...ups), Math.max(...ups)]
+      const [lo, hi] = [minOf(ups), maxOf(ups)]
       if (hi - lo <= SAME_LEVEL) {
         const up = Math.abs(ups.at(-1)!) <= SAME_LEVEL ? 0 : ups.at(-1)!
         moves.push(up === 0 ? m : { ...m, to: [m.to[0], m.to[1], m.to[2] + up] })
@@ -1985,8 +1989,8 @@ export function stockRuns(
     // climb: air on the left
     const climb = [...chain.segs].reverse().map(segReverse)
     if (held === undefined) out.push({ segs: climb, closed: chain.closed })
-    else if (chain.closed) out.push(...runsOf(climb, undefined, undefined, held))
-    else out.push(...openRuns(climb, held))
+    else if (chain.closed) pushAll(out, runsOf(climb, undefined, undefined, held))
+    else pushAll(out, openRuns(climb, held))
   }
   return out
 }
@@ -2137,7 +2141,7 @@ export function sideRuns(
   // the ring's end and start pieces are one stretch (a sliver dropped at its start included)
   const tail = groups.at(-1)!
   if (groups.length > 1 && tail.keep === groups[0]!.keep) {
-    groups[0]!.segs.unshift(...tail.segs)
+    groups[0]!.segs = [...tail.segs, ...groups[0]!.segs]
     groups.pop()
   }
   // how far a run's end may lie from its side end (a sharp concave corner's bisector point)

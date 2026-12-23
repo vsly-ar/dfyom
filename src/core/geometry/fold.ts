@@ -11,6 +11,7 @@
 import { faceFrame, localStock, type Direction, type StockSize } from './face'
 import { unapplyPlacement, applyPlacement, type Vec2, type Vec3 } from './model'
 import { planeFrame, planeSection, type PlaneGeometry } from './plane'
+import { maxOf, minOf } from '../../shared/long-arrays'
 
 /** An axis-aligned rectangle of a 2D frame. */
 export interface FoldRect {
@@ -68,8 +69,8 @@ function rectOf(points: readonly Vec2[]): FoldRect {
   const ys = points.map((p) => p[1])
   const r = (x: number) => Math.round(x * 1e9) / 1e9 + 0
   return {
-    min: [r(Math.min(...xs)), r(Math.min(...ys))],
-    max: [r(Math.max(...xs)), r(Math.max(...ys))],
+    min: [r(minOf(xs)), r(minOf(ys))],
+    max: [r(maxOf(xs)), r(maxOf(ys))],
   }
 }
 

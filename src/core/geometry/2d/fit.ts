@@ -23,6 +23,7 @@ import {
   type Curve,
   type Pt,
 } from './curves'
+import { pushAll } from '../../../shared/long-arrays'
 
 /**
  * A line (bulge 0) or arc from a to b; bulge = tan(sweep / 4), positive counter-clockwise.
@@ -230,7 +231,7 @@ function pushMicro(x: Ctx, p0: Pt, p1: Pt): void {
 
 function endRun(x: Ctx): void {
   const run = x.out.splice(x.runStart)
-  x.out.push(...finish(run, x.o))
+  pushAll(x.out, finish(run, x.o))
   x.runStart = x.out.length
 }
 

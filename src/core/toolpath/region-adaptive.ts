@@ -53,6 +53,7 @@ import { segLength, segPoint, segSlice, type Seg } from './path'
 import { tangentAt, tangentEnd } from './leads'
 import { fitOpenPolyline } from '../geometry/2d/fit-polyline'
 import { deepestPoint, elementSeg, loopRing, ringFrom, type RingNode } from './region-rings'
+import { maxOf, pushAll } from '../../shared/long-arrays'
 
 const DEG = 180 / Math.PI
 /** Probe points on the periphery circle (1°). */
@@ -2090,7 +2091,7 @@ export function adaptivePiece(
           f.stamp(p[0], p[1], prev)
           prev = p
         }
-        loop.push(...cornerStretches(sg, degs, limit + MOVE_GUARD_DEG))
+        pushAll(loop, cornerStretches(sg, degs, limit + MOVE_GUARD_DEG))
       }
       links.changed()
       here = whole || prev === undefined ? best.p : prev
@@ -2405,7 +2406,7 @@ const MIN_CORNER_STRETCH = 0.5
  */
 export function cornerStretches(sg: Seg, degs: readonly number[], over: number): LoopStretch[] {
   const n = degs.length
-  const max = (a: number, b: number) => Math.max(...degs.slice(a, b))
+  const max = (a: number, b: number) => maxOf(degs.slice(a, b))
   const whole = [{ seg: sg, deg: max(0, n) }]
   if (!(whole[0]!.deg > over)) return whole
   const length = segLength(sg)

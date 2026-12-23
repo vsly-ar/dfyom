@@ -16,6 +16,7 @@ import { segPoint, type Seg } from './path'
 import { LINK_LIFT } from './region-adaptive'
 import type { RegionPocketInput } from './region-pocket'
 import { Cleared, LAST_FED, outsideOf } from './side-passes'
+import { pushAll } from '../../shared/long-arrays'
 
 const TAU = 2 * Math.PI
 /** The most ways with a bend tried per join. */
@@ -134,14 +135,14 @@ export class LevelJoins {
       if (next === undefined) {
         // the retract that ends it: the next toolpath may go on from before it
         const up = moves.slice(i, j)
-        out.push(...up)
+        pushAll(out, up)
         const { at } = this
         if (at === undefined || up.some((r) => dist([r.m.to[0], r.m.to[1]], [at[0], at[1]]) > 1e-6))
           this.at = undefined
         i = j
         continue
       }
-      if (next.m.kind !== 'line') out.push(...moves.slice(i, j))
+      if (next.m.kind !== 'line') pushAll(out, moves.slice(i, j))
       else {
         // (side passes' own returns are planned already, DF1151)
         const link = planned ? undefined : this.link(down, next.m, input)
@@ -149,7 +150,7 @@ export class LevelJoins {
           on ||= i === 0
           out.push(...link.map((k) => ({ m: k, pass: i === 0 ? pass : next.pass })))
         } else {
-          out.push(...moves.slice(i, j))
+          pushAll(out, moves.slice(i, j))
           // (beside the stock of a trusted setup it goes down at rapid anyway, DF1157)
           const beside = input.trustSetup === true && !this.inStock(down.to)
           const lower = planned || beside ? undefined : this.lower(down, next.m)

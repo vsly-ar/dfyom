@@ -43,6 +43,7 @@ import {
 import { goToMoves, stepsViolation, type MoveLimits, type Vec3 } from './goto'
 import { OUTLINE_TRACE, traceZ, type TraceStep } from './outline-trace'
 import type { PlanStock } from './xy-zero'
+import { pushAll } from '../../shared/long-arrays'
 
 /** A point in the work X/Y plane (mm). */
 export type XY = readonly [number, number]
@@ -424,7 +425,7 @@ export function scratchGrooveEdges(
       for (const d of [-half, half]) {
         const r = kept(port.offset(region.unwrap()!, d))
         if (r.isErr()) return Err(r.unwrapErr())
-        if (r.unwrap() !== undefined) out.push(...flat(r.unwrap()!))
+        if (r.unwrap() !== undefined) pushAll(out, flat(r.unwrap()!))
       }
       continue
     }
@@ -433,7 +434,7 @@ export function scratchGrooveEdges(
     }
     const r = kept(port.offsetPath(path, half))
     if (r.isErr()) return Err(r.unwrapErr())
-    if (r.unwrap() !== undefined) out.push(...flat(r.unwrap()!))
+    if (r.unwrap() !== undefined) pushAll(out, flat(r.unwrap()!))
   }
   return Ok(out)
 }
@@ -490,7 +491,7 @@ export function scratchLoops(
       return refuse(['outline'], 'noPort', 'the 2D geometry is not loaded yet')
     const p = partScratchLoops(input.profiles ?? [], input.stock, o, port)
     if (p.isErr()) return p
-    loops.push(...p.unwrap().loops)
+    pushAll(loops, p.unwrap().loops)
     notes.push(...p.unwrap().notes)
   }
   return Ok({ loops, notes, groove, gap, depth })

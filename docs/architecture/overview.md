@@ -33,6 +33,8 @@ Heavy operations (toolpath generation, simulation, optimization) run off the UI 
 - pause / abort,
 - automatic throttling (not user-facing).
 
+**Long arrays are looped over, not spread into a call.** `Math.min(...xs)` or `out.push(...xs)` over a path's points, a mesh, a program or an imported file overflows the stack, in a worker sooner; use [`long-arrays.ts`](../../src/shared/long-arrays.ts) (DF1321).
+
 ## Open questions
 
 - Stock model (in-process stock for planning, verification, display, 3+2): [stock-model.md](stock-model.md) (models, roles, tolerances, invariants, the headless `StockQuery` in `src/core/stock/`); the target design and its slices in [proposal-stock-model.md](proposal-stock-model.md) (accepted 2026-12-07).

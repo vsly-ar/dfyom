@@ -93,6 +93,7 @@ import { SvgImportReportSchema } from '../import/svg/task'
 import { DxfImportReportSchema } from '../import/dxf/task'
 import { DxfLayerRowSchema } from './dxf-layers'
 import { issueSummary } from '../../shared/errors/app-error'
+import { pushAll } from '../../shared/long-arrays'
 
 // ── args ────────────────────────────────────────────────────────────────────────────────────
 
@@ -1176,7 +1177,7 @@ const shapeImport = defineCommand({
         placeAt: { center: [r3(s.min[0]), r3(s.min[1])], anchor: { u: 'min', v: 'min' } },
       })
     }
-    draftShapes(draft, args.partId).push(...added)
+    pushAll(draftShapes(draft, args.partId), added)
     const used = m.shapes.flatMap((s) => s.items)
     const elements = used.flatMap((i) => (i.circle ? [] : i.loop.elements))
     const closed = prepared.loops.filter((l) => !l.open)

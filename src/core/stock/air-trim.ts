@@ -34,6 +34,7 @@ import {
 } from './clearance'
 import type { HeightField, SetupFrame, StockBox } from './query'
 import { segmentDistance, type Footprint } from '../plan/workholding/obstacles'
+import { maxOf, pushAll } from '../../shared/long-arrays'
 
 /** The least distances (mm) to material: beside the tool's radius and below the tip. */
 export interface AirMargin {
@@ -412,7 +413,7 @@ export function trimAir(tp: Toolpath, opts: AirTrimOptions): Toolpath {
         const run = startOf.get(key)
         if (run !== undefined) {
           flush()
-          out.push(...relink(run, entries, tests, opts))
+          pushAll(out, relink(run, entries, tests, opts))
           length += run.reduce((s, x) => s + (entries[x.e] as Item).pieces[x.k]!.length, 0)
           spans++
         } else if (inSpan.has(key)) flush()
@@ -446,8 +447,8 @@ function relink(
     const from = x.k === 0 ? it.from : it.pieces[x.k - 1]!.to
     return { it, pc: it.pieces[x.k]!, from }
   })
-  const feed = Math.max(
-    ...pieces.map((q) => q.it.move.feed),
+  const feed = maxOf(
+    pieces.map((q) => q.it.move.feed),
     opts.maxFeed ?? Number.NEGATIVE_INFINITY,
   )
   const start = pieces[0]!.from

@@ -27,6 +27,7 @@ import {
 import type { MaterialBand } from '../geometry/through-depth'
 import type { LoadedPlan } from './plan'
 import { withPlanReliefs } from './relief-tools'
+import { minOf } from '../../shared/long-arrays'
 
 /**
  * The id suffix of a hidden as-cut removal (never a design id: ids are word characters): the
@@ -177,7 +178,7 @@ export function asCutTops(
     if (op === undefined) continue
     if (op.kind === 'line' && twin.kind === 'line' && lineKey(op) === lineKey(twin)) {
       const depths = lineChains(twin).lines.flatMap((l) => l.profile.d)
-      const shallowest = Math.min(...depths)
+      const shallowest = minOf(depths)
       if (depths.length > 0 && shallowest > EPSILON) out.set(id, { top: op.onZ - shallowest })
     } else if (op.kind === 'chamfer' && twin.kind === 'chamfer') {
       const key = chamferKey(op)

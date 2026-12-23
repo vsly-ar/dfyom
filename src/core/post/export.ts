@@ -40,6 +40,7 @@ import {
 } from './program'
 import { liftProgram, type AirPassOptions, type AirPassSummary } from './air-pass'
 import { applyHeightMap, type HeightMap, type SurfaceSummary } from './height-map'
+import { pushAll } from '../../shared/long-arrays'
 
 /**
  * A pass of an export operation (Plan workbench PW7): the setup's pass id (`Pass.passId` of the
@@ -543,8 +544,9 @@ export function toMachiningProgram(
   if (zeroOnly !== undefined && zeroOnly !== 'leg')
     blocks.push({ kind: 'toolChange', number: 1, tool: zeroOnly, op: 0, pass: 0 })
   if (input.laser !== undefined)
-    blocks.push(
-      ...laserBlocks(
+    pushAll(
+      blocks,
+      laserBlocks(
         input.laser,
         input.operations.length,
         exportPasses(input.operations).length,

@@ -11,6 +11,7 @@
 import type { Vec2 } from '../../geometry/model'
 import { fitClosedPolyline, fitOpenPolyline } from '../../geometry/2d/fit-polyline'
 import { arcSweep, elementLength, type ArcElement, type Element } from '../../geometry/2d/model'
+import { pushAll } from '../../../shared/long-arrays'
 
 /** A line shorter than this (mm) is a facet of a curve. */
 export const FACET_MAX_LENGTH = 5
@@ -106,7 +107,7 @@ export function fitChainPolylines(
     const run = list.slice(i, j)
     i = j
     if (run.length < 2) {
-      out.push(...run)
+      pushAll(out, run)
       continue
     }
     // continue a fixed neighbour tangentially when the run meets it without a corner
@@ -125,11 +126,11 @@ export function fitChainPolylines(
       ...(smooth(end, last) ? { end: end! } : {}),
     })
     if (r.elements.length === 0) {
-      out.push(...run)
+      pushAll(out, run)
       continue
     }
     count(run.length, r.elements, r.maxDeviation)
-    out.push(...r.elements)
+    pushAll(out, r.elements)
     changed = true
   }
   return mergeCollinear(changed ? mergeShortArcs(out, closed, o.tolerance) : elements, closed)

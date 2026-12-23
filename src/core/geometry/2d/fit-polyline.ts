@@ -35,6 +35,7 @@
  */
 import type { Vec2 } from '../model'
 import { arcSweep, type Element } from './model'
+import { minOf, pushAll } from '../../../shared/long-arrays'
 
 export interface PolylineFitOptions {
   /** Max distance of a vertex from the fitted elements (mm). */
@@ -586,7 +587,7 @@ function fitRun(
   mergeSlivers(q, stretches, maxLeft, measure)
   alignFilletStarts(q, stretches, tol, measure)
   for (const st of stretches) {
-    out.push(...st.els)
+    pushAll(out, st.els)
     worst = Math.max(worst, st.dev)
   }
   return { elements: out, maxDeviation: worst }
@@ -606,7 +607,7 @@ function fitRun(
  */
 function alignFilletStarts(q: readonly P[], st: Stretch[], tol: number, measure: Measure): void {
   const radiusOf = (els: readonly Element[]) =>
-    Math.min(...els.map((e) => (e.kind === 'arc' ? dist(e.a, e.centre) : Infinity)))
+    minOf(els.map((e) => (e.kind === 'arc' ? dist(e.a, e.centre) : Infinity)))
   for (let k = 0; k + 1 < st.length; k++) {
     const a = st[k]!
     const b = st[k + 1]!
@@ -837,7 +838,7 @@ export function fitClosedPolyline(points: readonly P[], o: PolylineFitOptions): 
     }
     const q = Array.from({ length: n + 1 }, (_, k) => pts[(start + k) % n]!)
     const r = fitRun(q, true, tol, o.cornerAngle / 2)
-    elements.push(...r.elements)
+    pushAll(elements, r.elements)
     maxDeviation = r.maxDeviation
   } else {
     for (let k = 0; k < corners.length; k++) {
@@ -846,7 +847,7 @@ export function fitClosedPolyline(points: readonly P[], o: PolylineFitOptions): 
       const count = (to - from + n) % n || n
       const q = Array.from({ length: count + 1 }, (_, s) => pts[(from + s) % n]!)
       const r = fitRun(q, false, tol, o.cornerAngle / 2)
-      elements.push(...r.elements)
+      pushAll(elements, r.elements)
       maxDeviation = Math.max(maxDeviation, r.maxDeviation)
     }
   }
@@ -928,7 +929,7 @@ export function fitOpenPolyline(
       },
       o.path,
     )
-    elements.push(...r.elements)
+    pushAll(elements, r.elements)
     maxDeviation = Math.max(maxDeviation, r.maxDeviation)
   }
   return {

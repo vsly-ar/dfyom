@@ -19,6 +19,7 @@ import type { Region2dPort } from '../geometry/2d/port'
 import type { Vec2 } from '../geometry/model'
 import { insideCorners } from '../geometry/shape-measure'
 import type { FittedLoop } from './reference-section'
+import { minOf as leastOf } from '../../shared/long-arrays'
 
 export type SectionSplit = 'file' | 'loop'
 export type SectionLoops = 'all' | 'outer' | 'holes'
@@ -93,7 +94,7 @@ function cornersOf(items: readonly SectionItem[]): {
   const c = insideCorners(oriented, 1)
   const radii = c.filter((x) => x.radius > 0).map((x) => x.radius)
   return {
-    ...(radii.length > 0 ? { minInsideRadius: Math.min(...radii) } : {}),
+    ...(radii.length > 0 ? { minInsideRadius: leastOf(radii) } : {}),
     sharpCount: c.filter((x) => x.radius === 0).length,
   }
 }

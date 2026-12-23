@@ -31,6 +31,7 @@ import { rootViewport, userLength, type SvgUnit } from './units'
 import { parseXml, svgError, type XmlElement } from './xml'
 import { keptCurves, reverseCurves, type KeptCurves } from './keep-curves'
 import { levelOfRgb, parseColour, parseDataLevel, stopsAt } from './paint'
+import { maxOf } from '../../../shared/long-arrays'
 
 /** Import limits (docs/architecture/shapes.md#svg-import); beyond them `input.malformed`, rule `svgLimit`. */
 export const SVG_LIMITS = {
@@ -628,7 +629,7 @@ function walk(el: XmlElement, inh: Inherited, w: Walk, out: Drawn[]): void {
 
 /** A closed subpath's level: `data-level`'s deepest stop, else its stroke's or fill's level. */
 const closedLevel = (l: DrawnLevel): number | undefined =>
-  l.stops !== undefined ? Math.max(...l.stops) : l.closed
+  l.stops !== undefined ? maxOf(l.stops) : l.closed
 
 /**
  * The level of a filled loop: that of the source loop it lies on (a repaired loop: the first
@@ -643,7 +644,7 @@ function loopLevel(
   if (levelled.every((l) => l.level === first)) return first
   const probe = elementPointAt(loop.elements[0]!, 0.5).point
   const hit = levelled.find((l) => onLoop(l.loop, probe, 1e-6))
-  return hit?.level ?? Math.max(...levelled.map((l) => l.level))
+  return hit?.level ?? maxOf(levelled.map((l) => l.level))
 }
 
 /** Stops closer than this to an element end snap to it instead of splitting (mm). */

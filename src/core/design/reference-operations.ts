@@ -16,6 +16,7 @@ import { closestOnChains, elementPointAt } from '../geometry/2d/measure'
 import { elementLength } from '../geometry/2d/model'
 import type { MeshLevel } from './mesh-levels'
 import type { FittedLoop } from './reference-section'
+import { maxOf, minOf } from '../../shared/long-arrays'
 
 type P2 = readonly [number, number]
 type Bounds = readonly [P2, P2]
@@ -261,10 +262,10 @@ export function dentsOf(edge: FittedLoop, mid: FittedLoop): Dent[] {
       const vs = run.map((i) => pts[i]![1])
       out.push({
         bounds: [
-          [Math.min(...us), Math.min(...vs)],
-          [Math.max(...us), Math.max(...vs)],
+          [minOf(us), minOf(vs)],
+          [maxOf(us), maxOf(vs)],
         ],
-        width: Math.max(...run.map((i) => d[i]! - median)),
+        width: maxOf(run.map((i) => d[i]! - median)),
       })
     }
     run = []
@@ -440,8 +441,8 @@ export async function recogniseOperations(
       face: input.face,
       shape: {
         bounds: rb([
-          [Math.min(...g.holes.map((h) => h[0])), Math.min(...g.holes.map((h) => h[1]))],
-          [Math.max(...g.holes.map((h) => h[0])), Math.max(...g.holes.map((h) => h[1]))],
+          [minOf(g.holes.map((h) => h[0])), minOf(g.holes.map((h) => h[1]))],
+          [maxOf(g.holes.map((h) => h[0])), maxOf(g.holes.map((h) => h[1]))],
         ]),
         area: r3((Math.PI * g.size.diameter ** 2) / 4),
         sharpCount: 0,
@@ -778,7 +779,7 @@ async function checkWalls(
     return Ok(out)
   }
   const big = (g: readonly number[] | undefined) =>
-    g === undefined ? 0 : Math.max(...g.map((x) => Math.abs(x)))
+    g === undefined ? 0 : maxOf(g.map((x) => Math.abs(x)))
 
   for (const band of bands) {
     const h = band.b - band.a

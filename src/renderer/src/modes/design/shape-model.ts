@@ -23,6 +23,7 @@ import type { Issue } from '../../../../shared/errors/app-error'
 import { defaultPrecision } from '../../ui/QuantityInput/reading'
 import { isFormula, quantityOf } from './model'
 import { segmentGeometry } from './segment-size'
+import { maxOf, minOf } from '../../../../shared/long-arrays'
 
 export type ItemNumbers = ShapeItem<number>
 export type ItemSources = ShapeItem<string>
@@ -505,7 +506,7 @@ function itemsBounds(items: readonly ItemNumbers[]): { min: P2; max: P2 } | unde
   if (points.length === 0) return undefined
   const xs = points.map((p) => p[0])
   const ys = points.map((p) => p[1])
-  return { min: [Math.min(...xs), Math.min(...ys)], max: [Math.max(...xs), Math.max(...ys)] }
+  return { min: [minOf(xs), minOf(ys)], max: [maxOf(xs), maxOf(ys)] }
 }
 
 /**
@@ -647,10 +648,10 @@ export function newItemPlace(
   const step = units === 'mm' ? 10 : 12.7
   const snap = (v: number) => Math.ceil(v / step - 1e-9) * step
   const half = newItemHalfWidth(kind, units)
-  const right = snap(Math.max(...xs) + step)
+  const right = snap(maxOf(xs) + step)
   const x = kind === 'path' ? right : right + half
-  const mid = (Math.min(...ys) + Math.max(...ys)) / 2
-  const y = kind === 'path' ? Math.min(...ys) : Math.round(mid / step) * step
+  const mid = (minOf(ys) + maxOf(ys)) / 2
+  const y = kind === 'path' ? minOf(ys) : Math.round(mid / step) * step
   return [+x.toFixed(6), +y.toFixed(6)]
 }
 

@@ -10,6 +10,7 @@ import { headChanges, parseFocusComment, type FocusStickout } from '../post/grbl
 import { normalize } from './gcode-file'
 import { boundingRect, OUTLINE_TRACE } from './outline-trace'
 import { REPLY_MARGIN_MS } from './travel-time'
+import { maxOf, minOf } from '../../shared/long-arrays'
 
 type XY = readonly [number, number]
 type Vec3 = readonly [number, number, number]
@@ -169,7 +170,7 @@ export function laserStretches(
       })
       if (known[2] === true) travel = Math.max(travel, state.position[2])
     }
-    const high = Math.max(...heights)
+    const high = maxOf(heights)
     let planned: FocusStickout | undefined
     for (let i = from; i < to; i++) planned ??= parseFocusComment(lines[i] ?? '')
     out.push({
@@ -182,7 +183,7 @@ export function laserStretches(
       ...(planned === undefined ? {} : { planned }),
       ...(placed && points.length > 0 ? { rect: boundingRect(points) } : {}),
       ...(!inherited && heights.length > 0 && travel > high + EPS
-        ? { focusZ: heights[0]!, travelZ: travel, lowZ: Math.min(...heights), highZ: high }
+        ? { focusZ: heights[0]!, travelZ: travel, lowZ: minOf(heights), highZ: high }
         : {}),
     })
   }

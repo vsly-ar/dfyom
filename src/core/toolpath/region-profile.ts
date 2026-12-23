@@ -71,6 +71,7 @@ import {
 import type { TabOutline } from '../geometry/tab-hold'
 import { diskHitsGeneralBands, generalTabBands, type GeneralTabBand } from '../geometry/tab-bands'
 import { bandsTop, liftOverTabs } from './tabs'
+import { pushAll } from '../../shared/long-arrays'
 
 export type RegionProfileSide = 'outside' | 'inside' | 'on'
 
@@ -1256,12 +1257,12 @@ export function zigzag(fwd: readonly Seg[], length: number): { walked: Seg[]; ba
   for (;;) {
     const leg = forward ? fwd : rev
     if (left <= total + 1e-9) {
-      walked.push(...walkRing(leg, Math.min(left, total)).walked)
+      pushAll(walked, walkRing(leg, Math.min(left, total)).walked)
       const t = forward ? Math.min(left, total) : total - Math.min(left, total)
       const back = t > 1e-9 ? walkRing(fwd, t).walked.reverse().map(segReverse) : []
       return { walked, back }
     }
-    walked.push(...leg)
+    pushAll(walked, leg)
     left -= total
     forward = !forward
   }

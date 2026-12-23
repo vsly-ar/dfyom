@@ -87,9 +87,8 @@ export class ProgramTracer {
   /** DF234 LZ4: lines from index `from` on replaced one for one (a laser's focus); not traced yet. */
   replace(from: number, lines: readonly string[]): void {
     if (from < this.done) return
-    const all = [...this.lines]
-    all.splice(from, lines.length, ...lines)
-    this.lines = all
+    // (array spread, not splice: a program's lines overflow the stack as arguments, DF1321)
+    this.lines = [...this.lines.slice(0, from), ...lines, ...this.lines.slice(from + lines.length)]
   }
 
   /** Traces up to `n` more lines; returns `finished`. */

@@ -19,6 +19,7 @@ import { EvaluationStatusSchema, type PartEvaluationState } from './evaluation'
 import { partGeometryInput } from './load'
 import { FEATURE_EDGE_DEG, featureEdges } from './mesh-section'
 import { PartIdSchema } from './part.dto'
+import { pushAll } from '../../shared/long-arrays'
 
 const WHERE = 'design.measure'
 
@@ -219,7 +220,8 @@ export function snapCandidates(
     ...holeCentres(input),
   ]
   if (mesh !== undefined) {
-    targets.push(...nearVertices(mesh, p, radius), ...faceCentres(mesh))
+    pushAll(targets, nearVertices(mesh, p, radius))
+    pushAll(targets, faceCentres(mesh))
     const edge = nearestEdge(mesh, p, radius)
     if (edge !== undefined) targets.push(edge)
   }

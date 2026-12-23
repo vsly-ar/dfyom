@@ -51,6 +51,7 @@ import {
   type Region,
 } from './2d/model'
 import type { Region2dPort } from './2d/port'
+import { pushAll } from '../../shared/long-arrays'
 
 /** What the general builders need besides the operation: the caps' triangulator and the 2D port. */
 export interface ShapeSolidsContext {
@@ -151,9 +152,9 @@ export function shapeProfile(
     const one = outlineSolids(view, stock, ctx, { table, offcut, floor, at })
     if (one.isErr()) return Err(one.unwrapErr())
     const p = one.unwrap()
-    parts.removal.push(...p.removal)
-    parts.retained.push(...p.retained)
-    parts.nominal.push(...p.nominal)
+    pushAll(parts.removal, p.removal)
+    pushAll(parts.retained, p.retained)
+    pushAll(parts.nominal, p.nominal)
   }
   return Ok(localSolids<never>(op.id, table, parts))
 }

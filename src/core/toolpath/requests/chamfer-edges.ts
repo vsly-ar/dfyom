@@ -12,6 +12,7 @@ import { surfaceParts } from '../../geometry/surface-shape'
 import { runShapes } from '../../geometry/run-bevels'
 import { faceWaste } from '../../geometry/waste'
 import type { ChamferEdges } from '../edge-reach'
+import { maxOf, minOf } from '../../../shared/long-arrays'
 
 /** A triangle is waste when this much inside its corners is (its share towards the middle). */
 const INSIDE = 0.01
@@ -40,10 +41,10 @@ export function chamferEdges(
   const boxes = runs.map((r) => {
     const of = (k: 0 | 1) => r.points.map((p) => p[k])
     return [
-      Math.min(...of(0)) - reach,
-      Math.min(...of(1)) - reach,
-      Math.max(...of(0)) + reach,
-      Math.max(...of(1)) + reach,
+      minOf(of(0)) - reach,
+      minOf(of(1)) - reach,
+      maxOf(of(0)) + reach,
+      maxOf(of(1)) + reach,
     ] as const
   })
   const shapes = runShapes({ operations, stock })

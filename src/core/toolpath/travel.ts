@@ -19,6 +19,7 @@ import {
 import type { Move, MoveRole, RapidMove, Toolpath, ToolpathTool, Vec3 } from './model'
 import type { StockHeights } from './stock-heights'
 import { rapidPathSeconds, type PlannerSettings } from './motion-time'
+import { maxOf } from '../../shared/long-arrays'
 
 const EPS = 1e-9
 
@@ -322,7 +323,10 @@ function raiseRun(
   let top = -Infinity
   for (let i = 1; i < corners.length; i++)
     top = Math.max(top, travelTop(f, probe, corners[i - 1]!, corners[i]!))
-  const highest = Math.max(start[2], ...moves.map((m) => m.to[2]))
+  const highest = maxOf(
+    moves.map((m) => m.to[2]),
+    start[2],
+  )
   const need =
     top === -Infinity ? -Infinity : Math.ceil((top + TRAVEL_MARGIN) / o.step - 1e-6) * o.step
   const level = Math.max(highest, need)

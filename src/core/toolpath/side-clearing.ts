@@ -26,6 +26,7 @@ import {
 import { ADAPTIVE_NARROW, MIN_CUTTING_RADIUS } from './region-adaptive'
 import { generateSidePasses, type SidePasses, type SideTrack } from './side-passes'
 import { toolpathStats } from './stats'
+import { pushAll } from '../../shared/long-arrays'
 
 /** Less than this (mm²) left standing is a sliver of the outlines' tolerance. */
 const SLIVER = 0.01
@@ -114,9 +115,9 @@ export function generateSideClearing(
       if (sided.isErr()) return Err(sided.unwrapErr())
       const got = sided.unwrap()
       if (got.whole !== undefined) return Ok({ toolpaths: [got.whole], walls: true })
-      if (got.toolpaths === undefined) left.push(...mine.unwrap().pieces)
+      if (got.toolpaths === undefined) pushAll(left, mine.unwrap().pieces)
       else {
-        out.push(...got.toolpaths)
+        pushAll(out, got.toolpaths)
         track = undefined
       }
       wide = true
@@ -126,7 +127,7 @@ export function generateSideClearing(
     const missed = missedBySide(port, region, side, face, R, allowance, strategy.cornerRadius)
     if (missed.isErr()) return Err(missed.unwrapErr())
     if (missed.unwrap() >= SLIVER) {
-      left.push(...mine.unwrap().pieces)
+      pushAll(left, mine.unwrap().pieces)
       continue
     }
     const all = levels(top, z, stepdown)
@@ -162,7 +163,7 @@ export function generateSideClearing(
       const first = sided(all.slice(0, 1))
       if (first.isErr()) return Err(first.unwrapErr())
       if (held(first.unwrap())) {
-        left.push(...mine.unwrap().pieces)
+        pushAll(left, mine.unwrap().pieces)
         continue
       }
     }
@@ -175,7 +176,7 @@ export function generateSideClearing(
         if (made.unwrap().joined === true) joined.add(toolpath)
         track = made.unwrap().track
       }
-    } else left.push(...mine.unwrap().pieces)
+    } else pushAll(left, mine.unwrap().pieces)
   }
   // SE-d: nothing cut from the side: the input as before, its walls included
   if (side.alone === true && out.length === 0) {

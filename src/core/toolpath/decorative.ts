@@ -32,6 +32,7 @@ import { MoveBuilder } from './path'
 import { toolProfile } from './tool-profile'
 import type { SlopeFloor } from '../geometry/slope'
 import { generateSlopeFinish, type MarginSide, type SlopeRow } from './slope-finish'
+import { pushAll } from '../../shared/long-arrays'
 
 export const DECOR_PATTERNS = [
   'texture',
@@ -337,7 +338,7 @@ function textureStrokes(
       row.push(pieces)
     }
     const visit = k % 2 === 1 ? [...row].reverse() : row
-    for (const pieces of visit) out.push(...pieces)
+    for (const pieces of visit) pushAll(out, pieces)
   }
   return out
 }

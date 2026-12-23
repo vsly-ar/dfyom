@@ -30,6 +30,7 @@ import { fromWcs, toWcs, zeroZ, type SetupWcs } from '../toolpath/wcs'
 import type { PlanWarning } from './checks'
 import type { PlanOperationInput } from './inputs'
 import { pointDistance } from './workholding/obstacles'
+import { maxOf, minOf } from '../../shared/long-arrays'
 
 /** Chord tolerance of the region's outline (mm): well within a field cell. */
 const OUTLINE_TOL = 0.05
@@ -162,10 +163,10 @@ function floorTarget(
   )
   const us = rings.flat().map((p) => fromWcs(p, wcs))
   const box = {
-    uMin: Math.min(...us.map((p) => p[0])),
-    uMax: Math.max(...us.map((p) => p[0])),
-    vMin: Math.min(...us.map((p) => p[1])),
-    vMax: Math.max(...us.map((p) => p[1])),
+    uMin: minOf(us.map((p) => p[0])),
+    uMax: maxOf(us.map((p) => p[0])),
+    vMin: minOf(us.map((p) => p[1])),
+    vMax: maxOf(us.map((p) => p[1])),
   }
   // what the pass margin and the tool's own width leave at a side
   const reach = margin + tool.diameter

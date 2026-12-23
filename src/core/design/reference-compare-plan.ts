@@ -23,6 +23,7 @@ import type { CutMap, SimulateInput } from '../toolpath/simulate'
 import { toolProfile } from '../toolpath/tool-profile'
 import { fromWcs, setupWcs } from '../toolpath/wcs'
 import type { ReferenceMap } from './reference-compare'
+import { minOf } from '../../shared/long-arrays'
 
 /** Regions in the result at most (Q43). */
 export const PLAN_REGIONS_MAX = 20
@@ -558,7 +559,7 @@ function causeOf(
   if (!x.cells.every(nearWall)) return undefined
   // and the operation cut down to the region's reference beside it: a hole or step the plan
   // never cuts is not the tool's radius
-  const floor = Math.min(...x.cells.map((cc) => m.refAt(cc))) + threshold
+  const floor = minOf(x.cells.map((cc) => m.refAt(cc))) + threshold
   const index = input.owners.indexOf(owner) + 1
   for (let j = Math.max(0, x.j0 - reach); j <= Math.min(m.nv - 1, x.j1 + reach); j++)
     for (let i = Math.max(0, x.i0 - reach); i <= Math.min(m.nu - 1, x.i1 + reach); i++) {
