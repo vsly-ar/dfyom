@@ -71,7 +71,7 @@ A second click on the same side moves nothing. A connect, homing, **Go to** and 
 
 Use it for work that only the laser does. The beam's place becomes X0 Y0 and the marks land right, even when the stored offset is some millimetres wrong.
 
-1. Click **Beam** and jog until the beam is over the spot.
+1. Click **Beam** and jog until the beam is over the spot. Or jog it there by hand: then a test fire at the spot is needed.
 2. **Not fired here** means that you have not tried this place. Fire a cross with **Test fire…** and jog until the burnt cross lies on the spot. The burnt mark counts, not the red pointer, which can stand some millimetres beside the beam.
 3. Press **Zero at beam**. Nothing moves, and Z stays: set Z with the leg, as before. **Undo zero change** brings the old zero back.
 

@@ -307,7 +307,9 @@ describe('Over the point and Zero at beam (LS2)', () => {
     // work 0, 0 plus the offset
     expect(p.querySelector('[data-laser-beam]')).toHaveTextContent('X −45.000 Y 2.000 mm')
     expect(button(p, 'Zero at beam')).toBeDisabled()
-    expect(button(p, 'Zero at beam')).toHaveAccessibleDescription('Choose Beam first.')
+    expect(button(p, 'Zero at beam')).toHaveAccessibleDescription(
+      'Choose Beam, or make a test fire here, first.',
+    )
     await t.user.click(side(p, 'Beam'))
     expect(t.callsOf('run.laser.move')).toMatchObject([
       { from: FROM, steps: [{ to: [-100, -100, -40] }, { to: BEAM_AT }] },
@@ -552,6 +554,33 @@ describe('Over the point and Zero at beam (LS2)', () => {
     expect(p).toHaveTextContent('Not fired here')
     t.push({ mpos: BEAM_AT as never })
     expect(p).not.toHaveTextContent('Not fired here')
+  })
+
+  it('a beam jogged by hand onto the spot: a test fire there allows Zero at beam, only there', async () => {
+    const { t, p } = await aiming()
+    expect(button(p, 'Zero at beam')).toBeDisabled()
+    t.bridge.handle('run.job.headChange', () => ok({}))
+    const s = runStoreOf(t.bridge)
+    act(() => s.getState().setLaserSafety(true))
+    let started: Promise<void> | undefined
+    act(() => void (started = s.getState().startLaserSession(true)))
+    t.headChange(HEAD, { ...SPINDLE })
+    t.stage(FIRE)
+    await act(() => started!)
+    await act(() => s.getState().laserStep('testFire', { power: 0.4, feed: 300 }))
+    t.end()
+    await waitFor(() => expect(button(p, 'Zero at beam')).toBeEnabled())
+    expect(side(p, 'Spindle')).toBeChecked()
+    t.push({ mpos: [-99.9, -100, -50] })
+    expect(button(p, 'Zero at beam')).toBeDisabled()
+    t.push({ mpos: FROM as never })
+    t.bridge.handle('run.workZero.set', () => {
+      t.push({ workZero: [-145, -98, -50] })
+      return zeroed([-145, -98, -50])
+    })
+    await t.user.click(button(p, 'Zero at beam'))
+    expect(t.callsOf('run.workZero.set')).toEqual([{ axes: ['x', 'y'], values: [45, -2, 0] }])
+    expect(await within(p).findByText('Zeroed at beam')).toBeVisible()
   })
 
   it('not measured, laser mode, the spindle on, a run: nothing moves and nothing is zeroed', async () => {

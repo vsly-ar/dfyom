@@ -136,7 +136,7 @@ A session that ends or is stopped says nothing more; one that fails opens the fa
 
 ### Zero at beam
 
-With the side Beam, the beam's place becomes X0 Y0: `run.workZero.set` with X = `−offset.x`, Y = `−offset.y`. Z is not touched and nothing moves. **Undo zero change** beside it (and in the Probing tab) puts the old X and Y back. During a run, also at a head change, nobody sets a zero (DF1226).
+With the side Beam, or where a test fire was just made (within 0.05 mm, whichever side is selected: a beam jogged onto the spot by hand), the beam's place becomes X0 Y0: `run.workZero.set` with X = `−offset.x`, Y = `−offset.y`. Z is not touched and nothing moves. **Undo zero change** beside it (and in the Probing tab) puts the old X and Y back. During a run, also at a head change, nobody sets a zero (DF1226).
 
 What an error `e` = stored offset − true offset does:
 

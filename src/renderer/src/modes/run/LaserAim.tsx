@@ -27,6 +27,7 @@ import { findingText, mayGo, MoveGuardFinding, useGoAnyway, useMoveGuard } from 
 import { setupClearance } from './plan-info'
 import { guardActive, moveGuard, wcoOf } from './run-guard'
 import {
+  beamOverPoint,
   beamZeroNow,
   NO_PLAN,
   planLaserMove,
@@ -82,6 +83,7 @@ export function LaserAimRow({
   const status = useRun((s) => s.status)
   const aim = useRun((s) => s.laserAim)
   const fired = useRun((s) => firedHere(s.laserFiredAt, s.status.mpos))
+  const over = useRun(beamOverPoint)
   const zero = useRun(beamZeroNow)
   const moving = useRun((s) => s.pending.includes('run.laser.move'))
   const zeroing = useRun((s) => s.pending.includes('run.workZero.set'))
@@ -120,8 +122,7 @@ export function LaserAimRow({
     if (hit) setAsked(to)
     else void s.moveLaser(to, how)
   }
-  const why =
-    offset === undefined ? m.why.notMeasuredHint : aim.at !== 'beam' ? m.why.beamFirstHint : null
+  const why = offset === undefined ? m.why.notMeasuredHint : !over ? m.why.beamFirstHint : null
   const described = gate !== null ? gateId : why !== null ? whyId : undefined
   return (
     <div className={styles['laserAim']} data-laser-aim={aim.at}>
@@ -164,7 +165,7 @@ export function LaserAimRow({
       ) : null}
       <span className={styles['withChip']}>
         <Button
-          disabled={blocked || aim.at !== 'beam' || zeroing}
+          disabled={blocked || !over || zeroing}
           {...(described === undefined ? {} : { 'aria-describedby': described })}
           onClick={() =>
             offset === undefined ? undefined : void store.getState().zeroAtBeam(offset)

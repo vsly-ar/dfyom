@@ -60,7 +60,7 @@ Everything that explains goes under the (i): goggles, what the supply ticks are 
 | **Test fire**                           | Homed, Idle; no offset, no work zero, no plan | Yes, a session | LS1         | Build first: what the user looked for |
 | **Calibrate…** (Offset, Focus, Grid)    | As today                                      | Yes, as today  | LS1 (moved) | Reuse unchanged                       |
 | **Over the point: Spindle / Beam**      | Offset                                        | No             | LS2         | Build: aiming by hand needs it        |
-| **Zero at beam**                        | Offset, the beam selected                     | No             | LS2         | Build, with the note below            |
+| **Zero at beam**                        | Offset, the beam selected or fired here       | No             | LS2         | Build, with the note below            |
 | **Frame**, **Focus check** of the setup | Plan, work zero, a laser part                 | No             | LS3         | Build                                 |
 
 ### Test fire: the laser session
@@ -188,6 +188,7 @@ Now in [run-laser.md](../modes/run-laser.md#over-the-point). Against the text ab
 - **The connection's offset counts**, not the chosen library machine's, which may be another one.
 - **Up to Go to's height**, the setup's clearance; the machine top while the work Z is not known.
 - **More sets the side back to Spindle:** probing, a console line, any run but the tab's own session.
+- **Zero at beam also after a test fire at this place**, without the side Beam: who jogs the beam onto the spot by hand and burns the cross there has the better proof.
 - **Zeroed at beam** is the chip's text, as Zero at beam is the button's.
 - **Offset changed needs no look at the plan's copy:** a run is refused when that differs from the connected machine's (`laserDiffers`).
 

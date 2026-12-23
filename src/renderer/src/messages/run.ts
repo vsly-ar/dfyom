@@ -3450,7 +3450,7 @@ export const runMessages = {
       'The laser’s offset was edited after X0 Y0 was set at the beam, so the marks move by the difference. Set the zero at the beam again.',
     why: {
       notMeasuredHint: 'Measure the laser’s offset first (Calibrate…).',
-      beamFirstHint: 'Choose Beam first.',
+      beamFirstHint: 'Choose Beam, or make a test fire here, first.',
     },
     guardTitle: { spindle: 'Spindle over the point?', beam: 'Beam over the point?' },
     guardDescription: 'Up first, then across.',

@@ -43,6 +43,7 @@ import {
   aimAfter,
   aimMove,
   beamZeroValues,
+  firedHere,
   SPINDLE_AIM,
   type AimMove,
   type LaserAim,
@@ -680,6 +681,13 @@ export interface BeamZero {
   readonly g54: XY
   readonly offset: XY
 }
+
+/**
+ * The beam stands over the point, so **Zero at beam** may take its place: moved there by the side
+ * Beam, or jogged there and proven by a test fire, whatever the side says.
+ */
+export const beamOverPoint = (s: Pick<RunState, 'status' | 'laserAim' | 'laserFiredAt'>): boolean =>
+  s.laserAim.at === 'beam' || firedHere(s.laserFiredAt, s.status.mpos)
 
 /** The zero at the beam while the controller still has it; also after an undo or a reconnect. */
 export const beamZeroNow = (s: Pick<RunState, 'status' | 'beamZero'>): BeamZero | undefined =>
@@ -2589,7 +2597,7 @@ export function createRunStore(
       },
       async zeroAtBeam(offset) {
         const s = get()
-        if (s.laserAim.at !== 'beam') return
+        if (!beamOverPoint(s)) return
         const before: XY = [s.status.workZero[0], s.status.workZero[1]]
         const values = [...beamZeroValues(offset), 0]
         const r = await call('run.workZero.set', { axes: ['x', 'y'], values })
