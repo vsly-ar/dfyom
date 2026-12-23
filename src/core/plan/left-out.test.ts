@@ -110,7 +110,8 @@ describe('a chamfer that is not cut (RE4)', () => {
       expect(moves(program)).toEqual(moves(await p.export()))
       // a steep slope's generation tries several depths and widths (DF1159, DF1177)
     },
-    60_000,
+    // the steep case takes 50 s in a full run
+    180_000,
   )
 
   it('without a tool for it there is no tool error', async () => {

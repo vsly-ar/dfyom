@@ -248,7 +248,8 @@ describe('modes, zero, spindle and settings (DF1205)', () => {
     expect(t.status().manualSpindle).toBeUndefined()
     // a spindle switched by hand
     const hand = await part(kept(), false, false, false)
-    expectOk(await hand.run('run.connection.open', { target: 'virtual', planId: hand.planId }, ui))
+    const virtual = { target: 'virtual', planId: hand.planId, timeScale: 'max' }
+    expectOk(await hand.run('run.connection.open', virtual, ui))
     expectOk(
       await hand.d
         .job((expectOk(await hand.run('run.machine.home', {}, ui)) as { jobId: string }).jobId)

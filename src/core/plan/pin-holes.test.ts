@@ -390,7 +390,8 @@ describe('sweep: no helper hole within 1 mm of a cutter (DF812)', () => {
     }
     expect(placed).toBeGreaterThan(25)
     expect(refused).toBeGreaterThan(0)
-  })
+    // a sweep over whole toolpaths: up to 60 s in a full run
+  }, 180_000)
 })
 
 describe('sweep: every hole a cutter reaches has its finding (DF812)', () => {
@@ -492,7 +493,8 @@ describe('sweep: every hole a cutter reaches has its finding (DF812)', () => {
       }
     expect(reached).toBeGreaterThan(30)
     expect(found.some((w) => w.rule === 'pinInCut')).toBe(true)
-  })
+    // a sweep over whole toolpaths: up to 60 s in a full run
+  }, 180_000)
 })
 
 describe('overlap holes of tiles (DF812)', () => {

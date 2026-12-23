@@ -229,7 +229,8 @@ describe('heatsink presets H2 exit', () => {
       }
     expect(below).toBe(0)
     expect(gouge).toBe(0)
-  })
+    // 49 pins generated and checked: over 60 s in a loaded full run
+  }, 180_000)
 
   it('golden: the same square pins at a 2 mm stepdown (4 levels keep the file small)', async () => {
     const { s, svc } = await pins('square', { stepdown: '2' })
