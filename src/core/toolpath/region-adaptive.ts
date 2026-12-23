@@ -2060,25 +2060,31 @@ export function adaptivePiece(
         prev = segPoint(segs[0]!, 0)
         f.stamp(prev[0], prev[1])
       }
-      const segDeg: number[] = []
+      const loop: LoopStretch[] = []
       for (const sg of segs) {
         const n = Math.max(1, Math.ceil(segLength(sg) / (step / 2)))
-        let segMax = 0
+        const degs: number[] = []
         for (let j = 1; j <= n; j++) {
           const t = tick()
           if (t.isErr()) return Err(t.unwrapErr())
           const p = segPoint(sg, j / n)
           const e = f.engagement(p[0], p[1])
           if (e > loopMax) loopMax = e
-          if (e > segMax) segMax = e
+          degs.push(e)
           f.stamp(p[0], p[1], prev)
           prev = p
         }
-        segDeg.push(segMax)
+        loop.push(...cornerStretches(sg, degs, limit + MOVE_GUARD_DEG))
       }
       links.changed()
       here = whole || prev === undefined ? best.p : prev
-      cuts.push({ kind: 'loop', ring: segs, segDeg, link, free: free(here) })
+      cuts.push({
+        kind: 'loop',
+        ring: loop.map((x) => x.seg),
+        segDeg: loop.map((x) => x.deg),
+        link,
+        free: free(here),
+      })
     }
   }
   // AC2: to the next level's helix through this level, whatever its length (no lift at all);
@@ -2323,13 +2329,18 @@ export const MOVE_GUARD_DEG = 4
 export const FEED_RAISE_MAX = 1.5
 /** Feed factors are rounded down to this step, so neighbouring moves share an `F` word. */
 export const FEED_FACTOR_STEP = 0.05
+/** Below half the pass's feed a step of 0.05 would cost up to a third of it: finer there. */
+const SLOW_FACTOR_STEP = 0.01
 
 /**
  * The feed factor of a cutting move whose measured engagement peaks at `deg` (probe degrees)
- * when the pass's feed is rated at the limit `limitDeg` (AC3, F3 at the actual engagement): the
- * chip `fz_prog · sin φ` is held at the limit's. Below the limit by more than `MOVE_GUARD_DEG` the
- * feed rises (at most ×1.5); over the limit (the boundary loop's corners) it falls; else 1.
- * Rounded down to `FEED_FACTOR_STEP`, at least that step.
+ * when the pass's feed is rated at the limit `limitDeg` (AC3, F3 at the actual engagement). Below
+ * the limit by more than `MOVE_GUARD_DEG` the feed rises (at most ×1.5), the chip `fz_prog · sin φ`
+ * held at the limit's; so it falls up to `MOVE_GUARD_DEG` over it, what a reading may be off. Past
+ * that (corners of the boundary loop and of side passes) it falls until the mean force
+ * `a_e · a_p · fz_prog` (F14) is the limit's, a_e as `1 − cos φ` (DF1090); the chip alone would let
+ * it reach 3 times that at 90°. Else 1.
+ * Rounded down to `FEED_FACTOR_STEP`, below a half to `SLOW_FACTOR_STEP`.
  * Doc: docs/plans/proposal-adaptive-clearing.md#ac3-implementation-notes
  */
 export function engagementFeedFactor(deg: number, limitDeg: number): number {
@@ -2339,9 +2350,55 @@ export function engagementFeedFactor(deg: number, limitDeg: number): number {
   if (deg + MOVE_GUARD_DEG < limitDeg) {
     const at = sin(deg + MOVE_GUARD_DEG)
     k = at > 0 ? Math.min(FEED_RAISE_MAX, lim / at) : FEED_RAISE_MAX
+  } else if (deg > limitDeg + MOVE_GUARD_DEG) {
+    const width = (d: number) => 1 - Math.cos((Math.min(180, d) * Math.PI) / 180)
+    k = width(limitDeg) / width(deg)
   } else if (deg > limitDeg + 0.5) k = lim / sin(deg)
-  const stepped = Math.floor(k / FEED_FACTOR_STEP + 1e-9) * FEED_FACTOR_STEP
-  return Math.max(FEED_FACTOR_STEP, Number(stepped.toFixed(6)))
+  const step = k < 0.5 ? SLOW_FACTOR_STEP : FEED_FACTOR_STEP
+  const stepped = Math.floor(k / step + 1e-9) * step
+  return Math.max(step, Number(stepped.toFixed(6)))
+}
+
+/** A stretch of the boundary loop and the largest engagement along it (probe degrees). */
+interface LoopStretch {
+  readonly seg: Seg
+  readonly deg: number
+}
+
+/** A stretch of the loop fed on its own is at least this long (mm). */
+const MIN_CORNER_STRETCH = 0.5
+
+/**
+ * DF1090: a loop's segment `sg`, read at even steps (`degs`), split where the readings pass
+ * `over`: only the corner at its end is slowed, not the whole side. A step each way goes with the
+ * corner; pieces shorter than `MIN_CORNER_STRETCH` join it.
+ */
+export function cornerStretches(sg: Seg, degs: readonly number[], over: number): LoopStretch[] {
+  const n = degs.length
+  const max = (a: number, b: number) => Math.max(...degs.slice(a, b))
+  const whole = [{ seg: sg, deg: max(0, n) }]
+  if (!(whole[0]!.deg > over)) return whole
+  const length = segLength(sg)
+  const least = Math.ceil((MIN_CORNER_STRETCH * n) / length)
+  const corner = degs.map((_, i) => max(Math.max(0, i - 1), i + 2) > over)
+  // runs [a, b) of the steps, a calm one too short joins the corners beside it
+  const runs: { a: number; b: number; corner: boolean }[] = []
+  for (let i = 0; i < n;) {
+    let j = i
+    while (j < n && corner[j] === corner[i]) j++
+    const slow = corner[i]! || j - i < least
+    const last = runs.at(-1)
+    if (last !== undefined && last.corner && slow) last.b = j
+    else runs.push({ a: i, b: j, corner: slow })
+    i = j
+  }
+  if (runs.length === 1) return whole
+  return runs.flatMap((r) =>
+    sliceSegs([sg], (r.a / n) * length, (r.b / n) * length).map((seg) => ({
+      seg,
+      deg: max(r.a, r.b),
+    })),
+  )
 }
 
 /**

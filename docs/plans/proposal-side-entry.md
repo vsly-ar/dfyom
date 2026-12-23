@@ -158,7 +158,7 @@ How it fills in the sections above:
 
 - **The curves** are the boundary of what stands, grown by the pass's distance and rounded inside to adaptive's minimum cutting radius. The distances are spread evenly, so the spacing is at most the load.
 - **Corner passes.** At an even spacing the corners of the clamp's pocket read 96° to 125°. Where a corner would pass the allowance, the pass first takes a wider corner, then the same distance again with a tighter one, cutting in the corner alone. The wall's own corner is reached last.
-- **Corner allowance:** 90°, adaptive's `LOOP_MAX_DEG`, with the feed lowered by the measured engagement. At 65° the clamp takes 75 s longer; at 50° it cannot be cut this way.
+- **Corner allowance:** 90°, adaptive's `LOOP_MAX_DEG`, with the feed lowered by the measured engagement, to the load's mean force ([DF1090](#force-in-the-corners-df1090)). At 65° the clamp takes 75 s longer; at 50° it cannot be cut this way.
 - **Entry and exit.** The tool comes down with its edge 1 mm past the stock's, so SE-a's rule keeps the rapid there. The entry arc is the curve's own rounded corner; a strip without closed ends is entered along the pass. Cleared area is crossed by the shortest way out, and passes are joined in front of the part at the level, else over the retract height (SE-c: always over the retract height, [Returns](#se-c-implementation-notes)).
 - **Held.** A stretch that would pass the allowance (a mouth the tool would slot, a channel behind an island) is not cut. It and what lies behind it are reported as `held` and stand for every level below, so no level cuts deeper than its feed is rated for. SE-c gives these to today's entry from the top.
 
@@ -403,9 +403,37 @@ Planner time: generating takes about 1.1–6 × as long as before (the rebate 2.
 
 **Tried and not built:** more, tighter corner passes at each distance instead of adaptive in the corners. At a 60° corner limit the rebate took 15393 mm of rapids and over 38 s to generate; at the steady load every number of extra passes cost more than it saved (rebate, side + rest: one pass 388 + 449 s, up to seven 773–3225 + 67–360 s).
 
-**Left:** the narrow side passes (SE-c, SE-d) still take corners to 90°: [DF1090](hardening.md#intake-user-feedback-goes-here).
+The narrow side passes (SE-c, SE-d) still take corners to 90°, their feed lowered by force: [DF1090](#force-in-the-corners-df1090).
 
 Oracles: [open-edge.test.ts](../../src/core/plan/open-edge.test.ts) (sooner, height field equal both ways, engagement, rapids, entries, the request through the worker's schema, the held pocket equal to before) and [side-passes.test.ts](../../src/core/toolpath/side-passes.test.ts) (`steady`).
+
+#### Force in the corners (DF1090)
+
+Built 2026-12-23. Side passes of strips too narrow for adaptive take inside corners to 90° at adaptive's stepdown. The feed was lowered for the chip alone (`sin φ`), so the mean force (F14: a_e × a_p × feed) rose to about 3 × what the pass is rated for. **It is now lowered until the mean force is the load's**, a_e as `1 − cos φ` (`engagementFeedFactor` in [region-adaptive.ts](../../src/core/toolpath/region-adaptive.ts)). Adaptive's boundary loop shares the rule, so its corners hold it too (up to 3.05 × before, on 0.3 % of the length at most). There only the corner is slowed: a side is split where its reading passes the limit (`cornerStretches`), where before one reading slowed the whole side.
+
+**Still cut by side passes** since DF1091: strips up to about 7 mm deep along an edge (Ø 6), a 6 × 6 corner and a 30 × 6 strip in one, and a sloped pocket's narrow levels. Rebates 8 and 9 mm deep and corners from 8 × 8 on are adaptive alone.
+
+Measured on 6 mm deep pockets, Ø 6 in 6063 (876.83 mm/min, stepdown 2.13 mm, load 0.38875 mm), with walls; force by the engagement oracle, highest, × the rating; share of the cutting length over 1.25 ×:
+
+| Shape                            | Time, before → now | Force, before → now | Over 1.25 ×, before → now |
+| -------------------------------- | ------------------ | ------------------- | ------------------------- |
+| Strip 30 × 6                     | 229.8 → 267.6 s    | 3.11 → 1.03         | 3.9 % → 0                 |
+| Strip 60 × 6                     | 366.6 → 403.4 s    | 3.11 → 1.03         | 1.6 % → 0                 |
+| Strip 60 × 7                     | 410.1 → 456.1 s    | 3.23 → 1.05         | 1.9 % → 0                 |
+| Strip 60 × 4                     | 259.4 → 277.6 s    | 2.93 → 1.01         | 1.2 % → 0                 |
+| Strip 20 × 5                     | 157.5 → 185.3 s    | 3.17 → 1.04         | 7.4 % → 0                 |
+| Corner 6 × 6                     | 132.1 → 144.0 s    | 3.17 → 1.03         | 10.9 % → 0                |
+| Corner strip 30 × 6              | 233.6 → 252.7 s    | 3.05 → 1.10         | 1.2 % → 0                 |
+| The 40_clamp's slope (generator) | 250.1 → 259.1 s    | 2.84 → 1.06         | 1.2 % → 0                 |
+| Rebate 60 × 9, adaptive          | 616.2 → 604.5 s    | 2.99 → 1.03         | 0.1 % → 0                 |
+| Corner 8 × 8, adaptive           | 128.4 → 129.1 s    | 3.05 → 1.17         | 0.3 % → 0                 |
+| Corner 15 × 15, adaptive         | 318.6 → 316.8 s    | 2.63 → 1.10         | 0.0 % → 0                 |
+
+**Weighed against it:** corners held at the load, the rest cut by adaptive or rings: 308 s on the 30 × 6 strip, 451 s on 60 × 6, 490 s on 20 × 5, 360 s on the 6 × 6 corner. Tighter corners by more passes: 415 s (75°) and 567 s (60°) on the 30 × 6 strip. Adaptive alone takes 260 s on the 30 × 6 strip (3 % less), as long on the corner strip, 434 s on 60 × 6 (8 % more), and falls back to rings on the narrower ones (419–743 s): not worth a choice per shape. At equal force the material leaves at the same rate either way, and slowing down needs no extra travel.
+
+Details: up to 4° over the limit, what a reading may be off, the chip rule stays (at most 1.17 × the force). Below half the feed the factor steps by 0.01 instead of 0.05 (3–6 % of the time on short strips). Side passes no longer stop at the plunge rate, which broke the limit at small loads. **The price:** a thin chip in the corner itself, 0.15 × the rated one at the least (0.19 before).
+
+Tests: `side-passes.test.ts` (every case's force), `region-adaptive-feeds.test.ts` (the rule, the split, and a pass with its loop).
 
 #### Where the passes start (DF1091)
 

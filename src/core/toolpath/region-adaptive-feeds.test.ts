@@ -7,14 +7,18 @@ import { rect } from '../geometry/2d/testing/fixtures'
 import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
 import type { CuttingParams, Move, PocketStrategy, Toolpath } from './model'
 import {
+  cornerStretches,
   engagementFeedFactor,
   FEED_FACTOR_STEP,
   FEED_RAISE_MAX,
   MOVE_GUARD_DEG,
   passSegDegrees,
 } from './region-adaptive'
+import { segLength } from './path'
 import { generateRegionPocket, type RegionPocketInput } from './region-pocket'
+import { engagementAngle, meanForce, measureEngagement, rasterMaterial } from './testing/engagement'
 import { cutting, endMill, HEIGHTS, RATES } from './testing/fixtures'
+import { steps } from './testing/oracles'
 import { placeLoops } from './testing/region-coverage'
 import { offsetCutting } from './common'
 
@@ -81,7 +85,7 @@ const levels = (tp: Toolpath) =>
   ).size
 
 describe('the feed per move (AC3)', () => {
-  it('engagementFeedFactor holds the chip at the limit: raised in light cuts, lowered over it', () => {
+  it('engagementFeedFactor: the chip held in light cuts, the mean force over the limit (DF1090)', () => {
     expect(engagementFeedFactor(40, 40)).toBe(1)
     expect(engagementFeedFactor(40 - MOVE_GUARD_DEG + 0.1, 40)).toBe(1)
     expect(engagementFeedFactor(0, 40)).toBe(FEED_RAISE_MAX)
@@ -90,15 +94,56 @@ describe('the feed per move (AC3)', () => {
     expect(mid).toBeLessThanOrEqual(
       Math.sin((40 * Math.PI) / 180) / Math.sin(((20 + MOVE_GUARD_DEG) * Math.PI) / 180),
     )
-    const over = engagementFeedFactor(65, 40)
-    expect(over).toBeLessThan(1)
-    expect(over).toBeLessThanOrEqual(
-      Math.sin((40 * Math.PI) / 180) / Math.sin((65 * Math.PI) / 180),
-    )
-    for (const d of [0, 7, 19, 33, 52, 80, 120]) {
+    // a little over it, within what a reading may be off: the chip still
+    expect(engagementFeedFactor(43, 40)).toBeCloseTo(0.9, 6)
+    for (const limit of [20, 29.5, 40, 53])
+      for (const d of [limit + 5, 65, 80, 90]) {
+        const force = meanForce(d, engagementFeedFactor(d, limit), limit, 1)
+        expect(force).toBeLessThanOrEqual(1 + 1e-9)
+        // no slower than the force asks but for the rounding
+        expect(force).toBeGreaterThan(0.85)
+      }
+    for (const d of [0, 7, 19, 33, 45]) {
       const k = engagementFeedFactor(d, 40)
       expect(Math.abs(k / FEED_FACTOR_STEP - Math.round(k / FEED_FACTOR_STEP))).toBeLessThan(1e-9)
     }
+  })
+
+  it('no cut of a pass or its loop is over the mean force the feed is rated for (DF1090)', () => {
+    const tp = generateRegionPocket(input({ maxFeed: 2600 }), port).unwrap()
+    const limit = engagementAngle(0.12 * D, D)
+    const e = measureEngagement(
+      tp,
+      rasterMaterial({
+        radius: D / 2,
+        bounds: { min: [0, 0], max: [input().stock.length, input().stock.width] },
+        cell: 0.05,
+      }),
+      { step: 0.1 },
+    )
+    const list = steps(tp)
+    const cuts = e.moves.filter((m) => m.role === 'cut' && tp.passes[m.pass]!.kind === 'rough')
+    // the loop's corners read well over the load
+    expect(Math.max(...cuts.map((m) => m.maxDeg))).toBeGreaterThan(limit + 10)
+    for (const m of cuts) {
+      const { feed, engagement } = list[m.step]!.move as { feed: number; engagement?: number }
+      // the helix's last turn, flattening its floor: a sliver deep, at the slot feed
+      if (engagement === undefined) continue
+      expect(meanForce(m.maxDeg - 4, feed, limit, FEED)).toBeLessThanOrEqual(1.02)
+    }
+  })
+
+  it('cornerStretches slows the corner at a side’s end, not the side (DF1090)', () => {
+    const side = { kind: 'line', from: [0, 0], to: [20, 0] } as const
+    const degs = Array.from({ length: 100 }, (_, i) => (i >= 96 ? 80 : 20))
+    const got = cornerStretches(side, degs, 33)
+    expect(got.map((x) => x.deg)).toEqual([20, 80])
+    // a step of 0.2 mm before the corner goes with it
+    expect(got.map((x) => +segLength(x.seg).toFixed(6))).toEqual([19, 1])
+    expect(cornerStretches(side, degs, 90)).toEqual([{ seg: side, deg: 80 }])
+    // a calm stretch under 0.5 mm between two corners is not worth its own feed
+    const two = degs.map((_, i) => (i === 50 || i === 54 ? 80 : 20))
+    expect(cornerStretches(side, two, 33).map((x) => x.deg)).toEqual([20, 80, 20])
   })
 
   it('passSegDegrees takes the largest reading along each fitted stretch', () => {

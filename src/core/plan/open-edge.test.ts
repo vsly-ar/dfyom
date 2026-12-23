@@ -206,7 +206,7 @@ describe('a flat pocket open at the stock edge (SE-d)', () => {
     expect(seconds(now)).toBeLessThan(1.06 * seconds(old))
   }, 120_000)
 
-  it('adaptive, too narrow for it: side passes from the front, walls after, sooner', async () => {
+  it('adaptive, too narrow for it: side passes from the front, walls after', async () => {
     const input = await pocketInput(STRIP, 'adaptive')
     const [now, old] = [generate(input, 'adaptive', false), generate(input, 'adaptive', true)]
     const sides = now.inputs.filter((i) => i.operation.side !== undefined)
@@ -216,8 +216,9 @@ describe('a flat pocket open at the stock edge (SE-d)', () => {
     expect(entriesInStock(now.tp, R)).toBe(0)
     // the side passes cut it: their engagement measured, no ring of the clearing
     expect(now.tp.passes.some((p) => p.engagement !== undefined)).toBe(true)
-    // 256 s → 220 s (adaptive from the opening's middle, before DF1091: 479 s)
-    expect(seconds(now)).toBeLessThan(0.9 * seconds(old))
+    // DF1090: with their corners at the load's force 258 s, adaptive alone 250 s here (without
+    // acceleration); a strip twice as long 403 against 434 s with it, a shorter one 185 against 419
+    expect(seconds(now)).toBeLessThan(1.1 * seconds(old))
   }, 120_000)
 
   it('adaptive, narrow with a channel the side passes cannot cut: as before, its rings from the edge', async () => {
