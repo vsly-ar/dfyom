@@ -208,7 +208,10 @@ export type AdaptiveCut =
       readonly kind: 'pass'
       /** Tool-centre polyline, from the start. */
       readonly points: readonly Vec2[]
-      /** The engagement the generator measured at each point (probe degrees; 0 at the start). */
+      /**
+       * The engagement the generator measured at each point (probe degrees; 0 at the start); over
+       * the limit with the turn counted (`turnedDeg`).
+       */
       readonly deg: readonly number[]
       readonly link: AdaptiveLink
       /** The tool ends clear of material (a rapid lift there meets nothing). */
@@ -1262,6 +1265,8 @@ export function adaptivePiece(
     const points: Vec2[] = [p0]
     const headings: number[] = [h0]
     const deg: number[] = [0]
+    /** The raster's own readings, where `deg` counts the turn (DF1306). */
+    const read: number[] = [0]
     let p = p0
     let hd = h0
     let air = 0
@@ -1282,6 +1287,7 @@ export function adaptivePiece(
       const t = tick()
       if (t.isErr()) return Err(t.unwrapErr())
       let found = search(p, hd, turn, side, lim)
+      let pivoted = false
       if (found.pick === undefined && pivots < MAX_PIVOTS) {
         // AC5: stuck (every heading within the turn reads over the limit: the material ahead
         // closes in faster than the pass can turn, in a channel or a front at a wide stepover):
@@ -1292,6 +1298,7 @@ export function adaptivePiece(
           if (again.pick !== undefined) {
             pivots++
             found = again
+            pivoted = true
           }
         }
       }
@@ -1308,7 +1315,8 @@ export function adaptivePiece(
       hd = Math.atan2(Math.sin(pick.a), Math.cos(pick.a))
       points.push(p)
       headings.push(hd)
-      deg.push(pick.e)
+      read.push(pick.e)
+      deg.push(pivoted ? pick.e : turnedDeg(pick.e, found.turn, limit))
       if (clear && pick.e === 0 && removed === 0) {
         if (straight) lead = points.length - 1
       } else clear = false
@@ -1330,8 +1338,9 @@ export function adaptivePiece(
     points.length = kept
     headings.length = kept
     deg.length = kept
+    read.length = kept
     removedArea = keptArea
-    for (const d of deg) if (d > passMax) passMax = d
+    for (const d of read) if (d > passMax) passMax = d
     // its start is the point it was started from: never a start again
     return Ok({
       points,
@@ -2364,6 +2373,20 @@ export function engagementFeedFactor(deg: number, limitDeg: number): number {
   const step = k < 0.5 ? SLOW_FACTOR_STEP : FEED_FACTOR_STEP
   const stepped = Math.floor(k / step + 1e-9) * step
   return Math.max(step, Number(stepped.toFixed(6)))
+}
+
+/**
+ * DF1306: a pass step's engagement (probe degrees) with its turn towards the material counted. The
+ * raster reads it along the step's chord; the tool leaves the step half its turn further round, and
+ * the arc fitted through the steps cuts that much more: up to 9.5° where a pass turns at its least
+ * radius (passes breaking out through the stock's edge). Counted only where it passes the limit,
+ * for the feed: the search holds the limit on the chord, elsewhere the reading stays.
+ * Doc: docs/plans/proposal-adaptive-clearing.md#workholding-and-open-recuts-df933
+ */
+export function turnedDeg(read: number, turn: number, limitDeg: number): number {
+  if (!(read > 0) || !(turn > 0)) return read
+  const turned = read + (turn / 2) * DEG
+  return turned > limitDeg ? turned : read
 }
 
 /** A stretch of the boundary loop and the largest engagement along it (probe degrees). */

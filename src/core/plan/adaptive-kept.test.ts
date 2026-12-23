@@ -18,7 +18,7 @@ import { LOOP_MAX_DEG } from '../toolpath/region-adaptive'
 import { proveAdaptive } from '../toolpath/testing/adaptive-proof'
 import { GeneratorRequestSchema } from '../toolpath/request'
 import { rapidsBesideStock } from '../toolpath/testing/beside-stock-oracle'
-import { measureEngagement, rasterMaterial } from '../toolpath/testing/engagement'
+import { meanForce, measureEngagement, rasterMaterial } from '../toolpath/testing/engagement'
 import { samples, steps } from '../toolpath/testing/oracles'
 import type { PlanWarning } from './checks'
 import { planOperationInputs } from './inputs'
@@ -256,10 +256,20 @@ describe('adaptive round workholding, and open pockets cut in part (DF933)', () 
         sampling,
       })
       expect(p.passes.samples).toBeGreaterThan(0)
-      // DF1306: with a clamp in the opening, passes that break out through the stock's edge from
-      // inside read a little more over moves under 1 mm; elsewhere AC1's bound holds
-      const over = name.includes('in its opening') ? 8 : 4
+      // DF1306: with a clamp in the opening, a pass that breaks out through the stock's edge from
+      // inside turns at its least radius and reads up to 6° over, at a lower feed; elsewhere 4°
+      const over = name.includes('in its opening') ? 6 : 4
       expect(p.passes.max, p.explain(p.passes)).toBeLessThanOrEqual(p.limit + over)
+      // and no pass goes over the force DF1090 allows
+      const list = steps(now.mine)
+      let force = 0
+      for (const m of p.result.moves) {
+        const { move } = list[m.step]!
+        if (!p.isPass(m) || !('feed' in move)) continue
+        force = Math.max(force, meanForce(m.maxDeg, move.feed, p.limit, cutting.feedRate))
+      }
+      expect(force).toBeGreaterThan(0.9)
+      expect(force).toBeLessThanOrEqual(1.17)
       expect(p.passes.p99).toBeLessThanOrEqual(p.limit + 1)
       expect(p.loop.max, p.explain(p.loop)).toBeLessThanOrEqual(LOOP_MAX_DEG + 4)
       expect(p.rapidsInMaterial).toBe(0)

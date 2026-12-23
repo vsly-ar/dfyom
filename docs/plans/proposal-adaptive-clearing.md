@@ -882,7 +882,7 @@ Measured on a through pocket 13.8 × 13 mm, 9.4 mm deep, in 6063 with a Ø 6.22 
 Built 2026-12-23. Until then an adaptive pocket, closed or open, whose clearing goes round workholding, an open one that an earlier operation had cut part of, and an open recut were cut by offset rings at the slot values; so were the levels a closed recut adds below its as-cut floor.
 
 - **Round workholding:** the region less the items' keep-out ([workholding.md](../modes/workholding.md#keep-out-in-toolpaths)) is cleared adaptively as any other region.
-- **Never through the clamp:** the ground a clamp stands on beside the pocket, with its margin (`RegionPocketOperation.held`), is taken out of every seed, so no link crosses it as air, and no pad stands on it: the pad takes the widest stretch of the opening beside the clamp (`openPad`). With no stretch left for one the piece is entered by its helix. Where passes break out through the stock's edge from inside, a few moves under 1 mm read 5–7° over the limit ([DF1306](hardening.md#intake-user-feedback-goes-here)). The holder is the collision check's matter, as everywhere else.
+- **Never through the clamp:** the ground a clamp stands on beside the pocket, with its margin (`RegionPocketOperation.held`), is taken out of every seed, so no link crosses it as air, and no pad stands on it: the pad takes the widest stretch of the opening beside the clamp (`openPad`). With no stretch left for one the piece is entered by its helix. Where passes break out through the stock's edge from inside, one move of 1 mm a level reads up to 6° over the limit, at a lower feed ([below](#turns-at-the-least-radius-df1306)). The holder is the collision check's matter, as everywhere else.
 - **Open and partly cleared:** as [DF1161](#partly-cleared-pockets-df1161), entered from outside.
 - **Recuts:** a wider part is seeded from the truth, open ones entered from outside. The levels below the as-cut floor are adaptive where that removes the layer sooner than rings at the slot values (`adaptiveSooner`, by volume per minute): a layer as thin as the rework margin stays with the rings.
 - **Slivers** (`STALL_LEFT`): beside a clamp the passes left slivers of 0.06 mm² in all, over the stall limit of 0.05 mm², and the whole pocket fell back. The passes may now leave 1 mm² for the boundary loop, whose own load is checked; what is left after the loop is held to 0.05 mm² as before.
@@ -899,6 +899,15 @@ Planner estimate in seconds, pockets on a 100 × 60 mm stock, load 1.2 mm, stepd
 | Open, cut 5 deep, then drawn wider and 9 deep     | 2356   | 666 |
 
 The rings of a pocket set to Offset, at their own feeds, took 195–381 s there: adaptive is chosen for its load. Tests: `core/plan/adaptive-kept.test.ts` (against the ring clearing on height fields, the engagement oracle, rapids, the margin to the clamps).
+
+#### Turns at the least radius (DF1306)
+
+Built 2026-12-23. The search reads a step's engagement along its chord. The tool leaves the step half its turn further round, and the arc fitted through the steps cuts that much more: up to 9.5° at the least radius (0.1 D, 19° a step). With a clamp in an open pocket's opening, one move a level (radius 0.6 mm, 1 mm long) was read as 50° and cut 59°, against a limit of 53°, at the full feed: 1.21 × the rated mean force.
+
+- **Feed, not path:** where the reading with half the turn added passes the limit, the feed is set by that (`turnedDeg`, `region-adaptive.ts`); the search and its limit stay as they were. That move now runs at 760 instead of 800 mm/min, 1.15 × the force: within the 1.17 × that [DF1090](proposal-side-entry.md#force-in-the-corners-df1090) allows within 4° of the limit. The pocket takes 0.05 % longer.
+- **The helix's last turn is no overload.** By angle alone it reads up to 3.2 × the force (181° at the slot feed). It flattens the ramp's end, so it cuts up to 0.65 mm deep where the stepdown is 2.13 mm. By the volume it removes, over its fullest millimetre, it takes 0.42–0.57 × the rated force (two sloped pockets and a flat one, Ø 6 in aluminium). `meanForce` in the tests takes the full stepdown, so it says nothing about this turn.
+
+Tests: `adaptive-kept.test.ts` (the force of every pass cut), `region-adaptive-feeds.test.ts`.
 
 ### Slower than the plain passes (DF1279)
 
