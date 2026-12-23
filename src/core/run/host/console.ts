@@ -7,8 +7,17 @@
 import { Err, fail, Ok, type AppResult } from '../../../shared/result'
 import { ownEffects, sameEffects, type ConsoleEffect } from '../console-effect'
 import { classifyConsoleLine, consoleClasses, type ConsoleLine } from '../console-line'
+import {
+  consolePlan,
+  consoleReplyMs,
+  leftoverCoolant,
+  leftoverModes,
+  type ConsoleMachine,
+  type ConsolePlan,
+} from '../console-plan'
 import type { SenderStatus } from '../grbl/sender'
-import type { ConsoleOutcome } from './protocol'
+import { noWorkOffset } from '../work-offset'
+import type { ConsoleOutcome, SpindleLimits } from './protocol'
 
 const WHERE = 'machineHost.console'
 
@@ -22,7 +31,18 @@ export interface ConsolePort {
   critical(): boolean
   /** Stop or Reset was pressed since the line came in. */
   stopped(): boolean
-  command(line: string): Promise<AppResult<readonly string[]>>
+  /** GRBL's state in the last report. */
+  state(): string
+  /** `$G`, `$#` and a status read now; the app's own picture follows them. */
+  machine(): Promise<AppResult<ConsoleMachine>>
+  readonly settings: Readonly<Record<string, number>>
+  command(line: string, timeoutMs?: number): Promise<AppResult<readonly string[]>>
+  /** The spindle the app may turn on; undefined: switched by hand. */
+  readonly spindle: SpindleLimits | undefined
+  /** `M3`/`M4` as Run's Spindle on sends it, its spin-up included. */
+  spindleOn(on: NonNullable<ConsolePlan['spindleOn']>): Promise<AppResult<unknown>>
+  /** The line changed G54: what the app keeps about it follows. */
+  zeroSet(z: boolean): void
   /** The app's own guarded actions. */
   home(axis: 'X' | 'Y' | 'Z' | undefined): Promise<AppResult<unknown>>
   unlock(): Promise<AppResult<unknown>>
@@ -84,24 +104,97 @@ export async function consoleLine(
   // main writes settings: the backup on the library machine comes first
   if (line.kind === 'setting')
     return consoleState('consoleOwn', `${line.line} is written with run.settings.write`, state)
-  if (line.kind !== 'read' && line.kind !== 'home' && line.kind !== 'unlock')
-    return consoleState(
-      'consoleReadsOnly',
-      `the console does not send ${consoleClasses(line).join(', ')} lines yet`,
-      state,
-    )
+  if (line.kind === 'gcode' || line.kind === 'jog') return block(port, line, confirmed, state)
   const effects = ownEffects(line)
   const agreed = confirm(line, effects, confirmed, state)
   if (agreed.isErr()) return agreed
-  if (port.stopped())
-    return fail('op.aborted', 'stopped before the line was sent', { where: WHERE })
+  if (port.stopped()) return aborted()
   if (line.kind === 'home') return own(line, await port.home(line.axis))
   if (line.kind === 'unlock') return own(line, await port.unlock())
   return answer(line, await port.command(line.line))
 }
 
+const aborted = (): AppResult<never> =>
+  fail('op.aborted', 'stopped before the line was sent', { where: WHERE })
+
+/**
+ * A gCode line: worked out on the modes, offsets and position read now, confirmed when it does more
+ * than set modes, and the state read again after it (docs/modes/run-console.md#after-a-line).
+ */
+async function block(
+  port: ConsolePort,
+  line: Extract<ConsoleLine, { kind: 'gcode' | 'jog' }>,
+  confirmed: readonly ConsoleEffect[] | undefined,
+  state: string,
+): Promise<AppResult<ConsoleOutcome>> {
+  // GRBL would answer `error:9`
+  if (state !== 'Idle') return consoleState('consoleAlarm', 'home or unlock first', state)
+  if (consoleClasses(line).includes('motion'))
+    return consoleState('consoleNoMotion', 'the console does not move the machine yet', state)
+  const read = await port.machine()
+  if (read.isErr()) return Err(read.unwrapErr().withContext(WHERE))
+  const machine = read.unwrap()
+  // a hold button or an alarm while it was read
+  if (port.state() !== 'Idle')
+    return consoleState(
+      'consoleNotIdle',
+      `the machine is not still (${port.state()})`,
+      port.state(),
+    )
+  const planned = consolePlan(line, machine)
+  if (planned.isErr()) return Err(planned.unwrapErr().withContext(WHERE, { state }))
+  const plan = planned.unwrap()
+  const allowed = permitted(port, plan, machine, state)
+  if (allowed.isErr()) return Err(allowed.unwrapErr())
+  const agreed = confirm(line, plan.effects, confirmed, state)
+  if (agreed.isErr()) return Err(agreed.unwrapErr())
+  if (port.stopped()) return aborted()
+  if (plan.spindleOn !== undefined) {
+    // up to speed before the line's own move; the line then finds it turning
+    const on = await port.spindleOn(plan.spindleOn)
+    if (on.isErr()) return Err(on.unwrapErr().withContext(WHERE))
+    if (port.stopped()) return aborted()
+  }
+  const sent = await port.command(line.line, consoleReplyMs(plan, machine.mpos, port.settings))
+  const zero = plan.effects.find((e) => e.kind === 'zero' && e.system === 'G54')
+  if (sent.isOk() && zero?.kind === 'zero') port.zeroSet(zero.from[2] !== zero.to[2])
+  // a failed read leaves the modes unknown: the app's next own action reads them first
+  const after = await port.machine()
+  const left = after.isErr() ? [] : leftOf(after.unwrap().modes)
+  return answer(line, sent).map((o) => (left.length === 0 ? o : { ...o, left }))
+}
+
+/** What DFYOM would not have set: modes and coolant (docs/modes/run-console.md#leftovers). */
+export const leftOf = (modes: readonly string[]): string[] => [
+  ...leftoverModes(modes),
+  ...leftoverCoolant(modes),
+]
+
+/** The rules a line's effects must meet whatever was confirmed. */
+function permitted(
+  port: ConsolePort,
+  plan: ConsolePlan,
+  machine: ConsoleMachine,
+  state: string,
+): AppResult<void> {
+  // as the app's own zero: with G92 active the position would not read what was typed
+  if (plan.effects.some((e) => e.kind === 'zero' && e.system === 'G54')) {
+    const none = noWorkOffset(machine.workOffset, state, WHERE)
+    if (none.isErr()) return none
+  }
+  if (plan.spindleOn !== undefined) {
+    const range = port.spindle
+    if (range === undefined)
+      return consoleState('manualSpindle', 'the spindle is switched on and off by hand', state)
+    const { rpm } = plan.spindleOn
+    if (rpm < range.min - 1e-9 || rpm > range.max + 1e-9)
+      return consoleState('spindleRange', `between ${range.min} and ${range.max} rpm`, state)
+  }
+  return Ok(undefined)
+}
+
 /** Lines with effects go out only as they were shown (docs/modes/run-console.md#checked-twice). */
-function confirm(
+export function confirm(
   line: ConsoleLine,
   effects: readonly ConsoleEffect[],
   confirmed: readonly ConsoleEffect[] | undefined,

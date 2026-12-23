@@ -255,6 +255,9 @@ export class GrblEmulator {
   private parser: ParserState
   /** Actual G54 offset (the parser's copy changes at parse time, this one after G10 syncs). */
   private wco: Vec3 = zero
+  /** DF1205: G55–G59 (EEPROM) and the active one, 55–59 (absent: G54). */
+  private systems: Readonly<Record<number, Vec3>> = {}
+  private systemActive: number | undefined
   /** Actual `G92` and `G43.1` offsets (DF1205); a reset clears them, the end of a program does not. */
   private offsets: { readonly g92?: Vec3; readonly toolLength?: number } = {}
   private keepsG92 = false
@@ -493,7 +496,12 @@ export class GrblEmulator {
 
   /** The work coordinate offset (MPos − WPos, mm) as the reports' `WCO:` give it (DF227 SM3). */
   get workCoordinateOffset(): Vec3 {
-    return totalOffset({ wco: this.wco, ...this.offsets })
+    return totalOffset({
+      wco: this.wco,
+      systems: this.systems,
+      ...(this.systemActive === undefined ? {} : { system: this.systemActive }),
+      ...this.offsets,
+    })
   }
 
   status(): EmulatorStatus {
@@ -914,7 +922,12 @@ export class GrblEmulator {
         return false
       }
       case 'setWco':
-        this.wco = s.wco
+        if (s.system === undefined) this.wco = s.wco
+        else this.systems = { ...this.systems, [s.system]: s.wco }
+        this.reportWco = 0
+        return true
+      case 'selectSystem':
+        this.systemActive = s.system
         this.reportWco = 0
         return true
       case 'setOffsets':
@@ -1500,7 +1513,8 @@ export class GrblEmulator {
     this.reportWco = this.reportOv = 0
     const { g92 } = this.offsets
     this.offsets = {}
-    this.parser = initialParserState(this.mpos, this.wco)
+    this.systemActive = undefined
+    this.parser = { ...initialParserState(this.mpos, this.wco), systems: this.systems }
     if (this.keepsG92 && g92 !== undefined) this.setOffsets({ g92 })
     if (this.state !== 'Alarm') this.state = 'Idle'
     this.banner()
@@ -1577,6 +1591,12 @@ export class GrblEmulator {
       if (text.length !== 2) return respond(STATUS.invalidStatement)
       this.emit(VERSION)
       this.emit(optionsLine(this.build))
+      return respond(0)
+    }
+    // the start-up lines: none stored, and none can be (`$N0=` is not emulated)
+    if (text === '$N') {
+      this.emit('$N0=')
+      this.emit('$N1=')
       return respond(0)
     }
     if (c === 'S' || c === 'R' || c === 'N') return respond(STATUS.invalidStatement) // not emulated
@@ -1830,8 +1850,10 @@ export class GrblEmulator {
   private modesReport(): string {
     const p = this.parser
     const m = p.spindle === 'cw' ? 3 : p.spindle === 'ccw' ? 4 : 5
+    const coolant = [...(p.mist ? ['M7'] : []), ...(p.flood ? ['M8'] : [])].join(' ') || 'M9'
     return (
-      `[GC:G${p.motion} G54 G17 G${p.metric ? 21 : 20} G${p.absolute ? 90 : 91} G94 M${m} M9` +
+      `[GC:G${p.motion} G${p.system ?? 54} G${p.plane ?? 17} G${p.metric ? 21 : 20}` +
+      ` G${p.absolute ? 90 : 91} G94 M${m} ${coolant}` +
       ` T${p.tool} F${this.rateText(p.feed)} S${fixed(p.spindleSpeed, 0)}]`
     )
   }
@@ -1839,7 +1861,9 @@ export class GrblEmulator {
   private parametersReport(): string[] {
     const z = this.coords(zero)
     const lines = [`[G54:${this.coords(this.wco)}]`]
-    for (const g of ['G55', 'G56', 'G57', 'G58', 'G59', 'G28', 'G30']) lines.push(`[${g}:${z}]`)
+    for (const n of [55, 56, 57, 58, 59])
+      lines.push(`[G${n}:${this.coords(this.systems[n] ?? zero)}]`)
+    for (const g of ['G28', 'G30']) lines.push(`[${g}:${z}]`)
     // TLO is one number: the Z of the coordinates' text
     const tlo = this.coords([0, 0, this.offsets.toolLength ?? 0]).split(',')[2]
     lines.push(

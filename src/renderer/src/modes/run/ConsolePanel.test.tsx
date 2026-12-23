@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import type { CallReply } from '../../../../shared/preload-api'
 import { expectNoAxeViolations } from '../../test/render'
+import { effectText } from './ConsolePanel'
 import { connectAndHome, ok, renderRun, selectTab } from './run-mode.fixture'
 
 const refuse = (rule: string, message: string, effects?: object[]): CallReply => ({
@@ -18,8 +19,8 @@ const refuse = (rule: string, message: string, effects?: object[]): CallReply =>
   retryable: false,
 })
 
-async function open() {
-  const t = await renderRun()
+async function open(opts: Parameters<typeof renderRun>[0] = {}) {
+  const t = await renderRun(opts)
   await connectAndHome(t)
   selectTab(screen.getByRole('tab', { name: 'Console' }))
   const panel = screen.getByRole('tabpanel', { name: 'Console' })
@@ -111,5 +112,43 @@ describe('the Console tab (DF1205)', () => {
     t.machine.status = rest
     t.machine.push({ state: 'Alarm', alarm: { code: 1, text: 'Hard limit' } })
     expect(t.input).toBeDisabled()
+  })
+
+  it('shows what is left behind, with Restore', async () => {
+    const t = await open()
+    t.machine.push({ leftModes: ['G91', 'M8'], workOffset: { g92: [0, 0, -3.2] } })
+    const left = await within(t.panel).findByRole('group', { name: 'Left behind' })
+    expect(left).toHaveTextContent('G91')
+    expect(left).toHaveTextContent('G92 Z −3.200')
+    t.bridge.handle('run.workOffset.clear', () => ok({}))
+    await t.user.click(within(left).getByRole('button', { name: 'Restore' }))
+    expect(t.callsOf('run.workOffset.clear')).toHaveLength(1)
+    await expectNoAxeViolations()
+  })
+
+  it('names zeros, the spindle and settings; an advanced user needs no Enter for spindle off', async () => {
+    const mm = (e: Parameters<typeof effectText>[0]) => effectText(e, 'mm')
+    expect(mm({ kind: 'zero', system: 'G54', from: [0, 0, -5], to: [1.5, 0, -5] })).toBe(
+      'Work zero X 0.000 → 1.500',
+    )
+    expect(mm({ kind: 'zero', system: 'G55', from: [0, 0, 0], to: [0, 0, 0] })).toBe(
+      'Work zero unchanged · G55',
+    )
+    expect(mm({ kind: 'offset', which: 'g92', from: [0, 0, 0], to: [0, 0, -2] })).toBe(
+      'G92 Z 0.000 → −2.000',
+    )
+    expect(mm({ kind: 'spindle', turn: 'cw', rpm: 8000 })).toBe('Spindle on 8000 rpm · M3')
+    expect(mm({ kind: 'setting', n: 110, from: 3000, to: 4000 })).toBe('$110 3000 → 4000')
+
+    const t = await open({ settings: () => ({ advancedUser: true }) })
+    const off = { kind: 'spindle', turn: 'off', rpm: 0 }
+    t.bridge.handle('run.console.send', (a) =>
+      (a as { effects?: unknown }).effects === undefined
+        ? refuse('consoleConfirm', 'confirm', [off])
+        : ok({ line: 'M5', replies: ['ok'] }),
+    )
+    await t.type('m5{Enter}')
+    await waitFor(() => expect(t.log).toHaveTextContent('M5'))
+    expect(t.sent().at(-1)).toEqual({ line: 'm5', effects: [off] })
   })
 })

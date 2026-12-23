@@ -150,11 +150,156 @@ describe('the console (DF1205)', () => {
       line: '$H',
       classes: ['own'],
       effects: [{ kind: 'home' }],
+      confirm: true,
     })
     expect(check(t, 'G28')).toMatchObject({
       refusal: { rule: 'storedPosition' },
     })
     const v = await connected('virtual')
     expect(answer(await send(v.t, '$G', undefined, agent)).replies.at(-1)).toBe('ok')
+  })
+})
+
+describe('modes, zero, spindle and settings (DF1205)', () => {
+  const modesOf = (o: ConsoleOutcome) => o.left ?? []
+
+  it('a mode goes out at once and stays shown; the next jog puts it back first', async () => {
+    const { t, port } = await connected()
+    expect(modesOf(answer(await send(t, 'g 91 g20')))).toEqual(['G20', 'G91'])
+    expect(t.status().leftModes).toEqual(['G20', 'G91'])
+    const from = port.written.length
+    expectOk(await t.run('run.machine.jog', { by: [-1, 0, 0], feed: 3000 }, ui))
+    expect(sent(port, from)).toMatch(/G21 G90\n[\s\S]*\$J=G21 G91 X-1/)
+    expect(t.status().leftModes).toBeUndefined()
+  })
+
+  it('another work system: back to G54 before a zero and before a run', async () => {
+    const { t, port } = await connected()
+    const zero = t.status().workZero
+    const x = t.status().wpos[0]
+    expect(modesOf(answer(await send(t, 'G55')))).toEqual(['G55'])
+    expect(t.status().wpos[0]).toBeCloseTo(t.status().mpos[0], 3)
+    let from = port.written.length
+    expectOk(await t.run('run.workZero.set', { axes: ['x'], values: [x, 0, 0] }, ui))
+    expect(sent(port, from)).toMatch(/G54\n[\s\S]*G10 L20 P1 X/)
+    expect(t.status().workZero).toEqual(zero)
+    answer(await send(t, 'G55 G91'))
+    from = port.written.length
+    const r = await begin(t, { file: FILE })
+    expect(await waitFor(() => t.status().job?.phase === 'toolChange')).toBe(true)
+    expect(sent(port, from)).toMatch(/G54 G90\n[\s\S]*G0 Z5/)
+    expectOk(await t.run('job.abort', { jobId: r.jobId }, ui))
+    await r.result
+  })
+
+  it('G92 and the coolant are named, block a zero, and go with Restore', async () => {
+    const { t, port } = await connected()
+    const x = t.status().wpos[0]
+    expect(effectsOf(await send(t, 'G92 X0'))).toEqual([
+      { kind: 'offset', which: 'g92', from: [0, 0, 0], to: [x, 0, 0] },
+    ])
+    answer(await confirmed(t, 'G92 X0'))
+    expect(t.status().workOffset).toEqual({ g92: [x, 0, 0] })
+    expect(rule(await t.run('run.workZero.set', { axes: ['x'] }, ui))).toBe('workOffsetActive')
+    expect(rule(await send(t, 'G10 L20 P1 X0'))).toBe('workOffsetActive')
+    answer(await confirmed(t, 'M8'))
+    answer(await send(t, 'G91'))
+    expect(t.status().leftModes).toEqual(['G91', 'M8'])
+    const from = port.written.length
+    expectOk(await t.run('run.workOffset.clear', {}, ui))
+    expect(sent(port, from).replace(/[?]/g, '')).toMatch(/G90\n[\s\S]*M9\n[\s\S]*G92\.1\n/)
+    expect(sent(port, from)).not.toMatch(/G[01] ?[XYZ]|\$J/)
+    expect(t.status().leftModes).toBeUndefined()
+    expect(t.status().workOffset).toBeUndefined()
+  })
+
+  it('a zero: named with both values; moved meanwhile, it is asked again', async () => {
+    const { t, port } = await connected()
+    const [x, y, z] = t.status().workZero
+    const at = t.status().mpos[0]
+    const moved = () => Math.abs(t.status().mpos[0] - at + 5) < 0.01
+    const first = effectsOf(await send(t, 'G10 L20 P1 X0'))
+    expect(first).toMatchObject([{ kind: 'zero', system: 'G54', from: [x, y, z] }])
+    expectOk(await t.run('run.machine.jog', { by: [-5, 0, 0], feed: 3000 }, ui))
+    expect(await waitFor(() => t.status().state === 'Idle' && moved())).toBe(true)
+    const from = port.written.length
+    const again = effectsOf(await send(t, 'G10 L20 P1 X0', first), 'consoleChanged')
+    expect(sent(port, from)).not.toContain('G10')
+    answer(await send(t, 'G10 L20 P1 X0', again))
+    expect(t.status().wpos[0]).toBeCloseTo(0, 3)
+    answer(await confirmed(t, 'G10 L2 P1 Z-3'))
+    expect(t.status().workZero[2]).toBe(-3)
+    // another system: G54 stays
+    answer(await confirmed(t, 'G10 L2 P2 X-7'))
+    expect(t.status().workZero[2]).toBe(-3)
+  })
+
+  it('the spindle: its range, up to speed before the answer, known to the app, off again', async () => {
+    const { t, port } = await connected()
+    expect(rule(await send(t, 'M3 S99000'))).toBe('spindleRange')
+    const from = port.written.length
+    expect(answer(await confirmed(t, 'M3 S12000')).replies.at(-1)).toBe('ok')
+    expect(sent(port, from).replace(/[?]/g, '')).toMatch(/M3 S12000\nG4 P\d+\nM3S12000\n/)
+    expect(t.status().manualSpindle).toEqual({ rpm: 12000 })
+    expect(t.status().spindle).toBe(12000)
+    expect(rule(await send(t, 'M4'))).toBe('consoleReverse')
+    expect(effectsOf(await send(t, 'M2'))).toEqual([{ kind: 'spindle', turn: 'off', rpm: 0 }])
+    answer(await confirmed(t, 'M5'))
+    expect(t.status().manualSpindle).toBeUndefined()
+    // a spindle switched by hand
+    const hand = await part(kept(), false, false, false)
+    expectOk(await hand.run('run.connection.open', { target: 'virtual', planId: hand.planId }, ui))
+    expectOk(
+      await hand.d
+        .job((expectOk(await hand.run('run.machine.home', {}, ui)) as { jobId: string }).jobId)
+        .unwrap().result,
+    )
+    expect(rule(await send(hand, 'M3 S12000'))).toBe('manualSpindle')
+  })
+
+  it('$n=v: the settings write, with its checks, old and new value named', async () => {
+    const { t, port } = await connected()
+    const was = Number(
+      answer(await send(t, '$$'))
+        .replies.find((r) => r.startsWith('$110='))!
+        .slice(5),
+    )
+    expect(effectsOf(await send(t, '$110=2222'))).toEqual([
+      { kind: 'setting', n: 110, from: was, to: 2222 },
+    ])
+    expectErrCode(await send(t, '$110=-1'), 'input.malformed')
+    const from = port.written.length
+    expect(answer(await confirmed(t, '$110=2222')).replies).toEqual(['ok'])
+    expect(sent(port, from)).toMatch(/\$110=2222\n[\s\S]*\$\$\n/)
+    expect(answer(await send(t, '$$')).replies).toContain('$110=2222')
+    // the host itself writes none: there is no way round the backup
+    const direct = await t.client.machine({ kind: 'console', line: '$110=3000' })
+    expect(expectErrCode(direct, 'run.state').issues[0]?.rule).toBe('consoleOwn')
+  })
+
+  it('modes that cannot be read: the next move reads them or is refused', async () => {
+    const { t, port } = await connected()
+    let asked = 0
+    // the read before the line is answered, the one after it is not
+    port.answer = (line) => (line === '$G' && ++asked > 1 ? ['error:3'] : undefined)
+    answer(await send(t, 'G55'))
+    const from = port.written.length
+    expect((await t.run('run.machine.jog', { by: [-1, 0, 0], feed: 300 }, ui)).isErr()).toBe(true)
+    expect(sent(port, from)).not.toContain('$J')
+    port.answer = undefined
+    expectOk(await t.run('run.machine.jog', { by: [-1, 0, 0], feed: 3000 }, ui))
+    expect(sent(port, from)).toMatch(/G54\n[\s\S]*\$J/)
+  })
+
+  it('a run started elsewhere between the two Enters: refused', async () => {
+    const { t, port } = await connected()
+    const effects = effectsOf(await send(t, 'G10 L20 P1 Z0'))
+    const r = await begin(t, { file: FILE })
+    expect(await waitFor(() => t.status().job !== undefined)).toBe(true)
+    const from = port.written.length
+    expect(rule(await send(t, 'G10 L20 P1 Z0', effects))).toBe('consoleRunning')
+    expect(sent(port, from)).not.toContain('G10')
+    expectOk(await t.run('job.abort', { jobId: r.jobId }, ui))
+    await r.result
   })
 })

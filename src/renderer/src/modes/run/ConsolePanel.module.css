@@ -131,3 +131,23 @@
     animation: none;
   }
 }
+
+/* what a line left behind, with Restore */
+.left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  flex: none;
+  padding: var(--space-1) var(--space-3);
+  border-top: 1px solid var(--border);
+}
+
+.chip {
+  padding: 0 var(--space-2);
+  border: 1px solid var(--warning);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  line-height: 20px;
+}

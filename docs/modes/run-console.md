@@ -1,6 +1,6 @@
 # Run: Console
 
-Status: accepted (2026-12-22; hardening [DF1205](../plans/hardening.md#intake-user-feedback-goes-here), the user: "add a "Console" to the Run mode to communicate with the controller in g-codes"). **CO1 accepted by delegation and built 2026-12-22** ([leftover offsets](run-machine.md#leftover-offsets-df1205)); **CO2–CO4 accepted by delegation 2026-12-22, all recommendations included; CO2 built the same day** · Rules it amends: [run.md § 7](run.md#7-what-dfyom-never-does-on-a-real-machine), [§ 2](run.md#2-who-may-command-a-real-connection-q50), [Q52](../plans/hardening.md), [run-machine.md § Scope](run-machine.md#scope), [run-grbl-settings.md § Goals and not goals](run-grbl-settings.md#goals-and-not-goals) · Where: a tab of Run's dock ([run-layout.md](run-layout.md)) · Sender and emulator: [grbl.md](../architecture/grbl.md)
+Status: accepted (2026-12-22; hardening [DF1205](../plans/hardening.md#intake-user-feedback-goes-here), the user: "add a "Console" to the Run mode to communicate with the controller in g-codes"). **CO1 accepted by delegation and built 2026-12-22** ([leftover offsets](run-machine.md#leftover-offsets-df1205)); **CO2–CO4 accepted by delegation 2026-12-22, all recommendations included; CO2 and CO3 built the same day** · Rules it amends: [run.md § 7](run.md#7-what-dfyom-never-does-on-a-real-machine), [§ 2](run.md#2-who-may-command-a-real-connection-q50), [Q52](../plans/hardening.md), [run-machine.md § Scope](run-machine.md#scope), [run-grbl-settings.md § Goals and not goals](run-grbl-settings.md#goals-and-not-goals) · Where: a tab of Run's dock ([run-layout.md](run-layout.md)) · Sender and emulator: [grbl.md](../architecture/grbl.md)
 
 One line to the controller, its answer, and the app knowing afterwards what changed. In CNC terms this is **MDI** (manual data input).
 
@@ -54,7 +54,7 @@ A line with several words takes every class it has; the strictest rule wins, and
 
 ### Checked twice
 
-The renderer classifies while the user types, to show the effect. The host classifies again ([in the host](#in-the-host)) on `$G`, `$#` and a status read right before sending, and sends only if the effects are the ones that were confirmed (`consoleChanged` otherwise: shown again).
+The first Enter asks the host, which sends nothing yet: it works the effects out ([in the host](#in-the-host)) on `$G`, `$#` and a status read now and answers with them (`consoleConfirm`). The second Enter carries them back; the host works them out again on a new read and sends only if they are the same (`consoleChanged` otherwise: shown again). What needs no reading (`$H`, `$X`, `$n=`) shows while the user types.
 
 ### In the host
 
@@ -64,7 +64,10 @@ The host decides; the renderer's and the command's reading are only for the oper
 2. The connection is taken for the line **before anything is awaited** (`Connection.console`): a second line is refused `consoleBusy`, a jog, zero, probe or run `run.busy`. The other way round, a line is refused while any app action runs (`consoleBusy`) and from the moment a run's checks begin until it ends, tool-change waits included (`consoleRunning`). Stop, Reset, hold and the overrides always pass.
 3. After a hard or soft limit: `consoleReset`. A fresh status that is not Idle or Alarm: `consoleNotIdle`.
 4. The effects are worked out on that state and compared with the confirmed ones: `consoleConfirm`, or `consoleChanged` when they differ.
-5. Stopped meanwhile: `op.aborted`, nothing sent. Else the line goes out, and its answer comes back.
+5. Stopped meanwhile: `op.aborted`, nothing sent. Else the line goes out, and its answer comes back. `M3` and `M4` are first run as Run's Spindle on (its range, override at 100 %, spin-up time), then the line itself.
+6. The state is read again ([after a line](#after-a-line)).
+
+What GRBL would refuse is refused before it is sent (`consoleError`, by the emulator's own parser on the controller's modes). Also refused: `M3` against a spindle turning the other way, `M3` without a speed, a G54 zero while `G92` or a tool length is active (`workOffsetActive`, as Set zero). `$n=v` is the one line the host refuses for good (`consoleOwn`): the write needs the library's backup, so the command runs `run.settings.write` itself.
 
 `error:n` is an answer (`error: { code, text }`), not a failure of the command. `!`, `~` and `?` skip the queue and the lock, but not the run check.
 
@@ -101,7 +104,8 @@ GRBL answers `$#` only in Idle or Alarm, so the read waits for the motion's end.
 
 Compared with the program's modes (`G21 G90 G94 G17 G54`), no offsets, spindle off. Each difference is a chip: `G91`, `G20`, `G55`, `G92 Z −3.2`, `Spindle on`.
 
-- **Restore** sends the modes back and clears the offsets; it is never a motion. The spindle chip has its own Off.
+- Shown from `status.leftModes` and `status.workOffset`, also when they were there before connecting; `run.console.send` answers `left`. Coolant (`M7`, `M8`) counts too.
+- **Restore** (`run.workOffset.clear`) sends the modes back, `M9`, and clears the offsets; it is never a motion. The spindle chip has its own Off.
 - `F` and `S` alone are no leftovers: every move of the app and every program states its own.
 - While `G55`–`G59` is active the position display would be another system's: the chip is a warning, and the app's next own action goes back to G54 first.
 
@@ -127,9 +131,9 @@ Compared with the program's modes (`G21 G90 G94 G17 G54`), no offsets, spindle o
 
 ## Data and commands
 
-- **`run.console.send`** `{ line, effects? }` → `{ replies, error?, left, workZero }`: `machine: true`, not undoable. A line with effects and no matching `effects` answers `run.state`, rule `consoleConfirm`, with the effects: the caller sends them back to confirm.
-- **`run.console.check`** `{ line }` → class, effects, refusal: a query, sends nothing.
-- **Core:** `core/run/console-line.ts` (classifier, headless), a host action `console`, `RunStatus.left` for the chips.
+- **`run.console.send`** `{ line, effects? }` → `{ line, replies, error?, left? }`: `machine: true`, not undoable. A line with effects and no matching `effects` answers `run.state`, rule `consoleConfirm`, with the effects: the caller sends them back to confirm.
+- **`run.console.check`** `{ line }` → class, refusal, whether it needs a confirmation: a query, sends nothing. The numbers of a move or a zero depend on the machine and come with the refusal of `run.console.send`, which sends nothing either.
+- **Core:** `core/run/console-line.ts` (classifier, headless), `core/run/console-plan.ts` (what a gCode line does on the machine as it is), a host action `console`, `RunStatus.leftModes` for the chips.
 - Nothing is stored in the project. No `schemaVersion` change.
 
 ### Agents and the CLI
@@ -143,7 +147,7 @@ Each line at `info` in the app's log: the line, its class, its answer, the sourc
 
 ### The simulated machine
 
-The console works the same there, and the 3D view follows its motion. The emulator lacks `G55`–`G59` (`error:20`) and `$N` (`error:3`), which a real GRBL takes. They come with the slice that lets them through, since the leftover rules cannot be tested without them.
+The console works the same there, and the 3D view follows its motion. The emulator takes `G55`–`G59`, the planes and `$N` as a real GRBL does ([protocol subset](../architecture/grbl.md#protocol-subset)).
 
 ## Edge cases and tests
 
@@ -166,7 +170,7 @@ All on the emulator and the loopback serial; the check on a real machine is the 
 | ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
 | CO1   | Built 2026-12-22: a run, a zero and a probe refuse `G92` and a tool length offset; Clear ([rules](run-machine.md#leftover-offsets-df1205))                       | done         |
 | CO2   | Built 2026-12-22: classifier, `run.console.check` and `.send` for reads and own commands; the tab with log and history; rules in run.md § 2 and § 7, Q52 amended | done         |
-| CO3   | Modes, zero, spindle, settings; state read back, leftovers, Restore; `G55`–`G59` in the emulator                                                                 | M: 2 days    |
+| CO3   | Built 2026-12-22: modes, zero, spindle, settings; state read back, leftovers, Restore; `G55`–`G59`, planes and coolant in the emulator                           | done         |
 | CO4   | Motion: travel and workholding checks, named end point, Hold, Resume, controlled Stop                                                                            | M: 1½–2 days |
 
 Reads (CO2) carry no risk and can be used while the rest is built.

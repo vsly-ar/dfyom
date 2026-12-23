@@ -23,7 +23,7 @@ import {
   type HeadChangeAt,
 } from '../../post/grbl/head-change'
 import type { Clock, TimerHost } from '../clock'
-import { activeOffset, type WorkOffset } from '../work-offset'
+import { activeOffset, otherSystems, type WorkOffset, type WorkSystems } from '../work-offset'
 import type { ControllerTransport } from '../transport'
 import {
   alarmText,
@@ -642,6 +642,8 @@ export class GrblSender {
   private lastOffsets: string | undefined
   /** DF1205: the `G92` and tool length offset active at the last `$#`; undefined: none. */
   workOffset: WorkOffset | undefined
+  /** DF1205: G55–G59 that are not zero, from the same `$#`. */
+  workSystems: WorkSystems = {}
   private overrides: Overrides | undefined
   /** Reports so far that said `Ov` themselves. */
   private ovReports = 0
@@ -885,10 +887,12 @@ export class GrblSender {
     // WCO is G54 + G92 + TLO: take it from the next report with `WCO`, which GRBL sends after a change
     // DF1205: the same reply says what is added to G54; a controller without these lines has none
     const offset = activeOffset(params)
-    const all = JSON.stringify([g54, offset])
+    const systems = otherSystems(params)
+    const all = JSON.stringify([g54, offset, systems])
     if (this.lastOffsets !== all) this.wcoPending = true
     this.lastOffsets = all
     this.workOffset = offset
+    this.workSystems = systems
     return Ok(g54)
   }
 

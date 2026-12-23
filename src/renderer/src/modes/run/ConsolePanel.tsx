@@ -3,20 +3,47 @@
 // show with "Show all". The host decides what may go out; this only shows it.
 // Doc: docs/modes/run-console.md#ui
 import { useEffect, useMemo, useRef, useState } from 'react'
+import type { UnitSystem } from '../../../../core/project/document'
 import type { ConsoleEffect } from '../../../../core/run/console-effect'
 import { classifyConsoleLine } from '../../../../core/run/console-line'
 import { consoleMessages as m } from '../../messages/console'
 import { runTip } from '../../messages/run'
+import { useSettings } from '../../shell/ShellContext'
 import { Button, FieldInput, Icon, Info, Switch } from '../../ui'
 import { ownEffects } from '../../../../core/run/console-effect'
 import { useConsole, useConsoleStore, type ConsoleRow } from './console-store'
-import { consoleGate } from './machine-state'
+import { consoleGate, formatLength, isConnected, withMinus } from './machine-state'
 import { ReasonChip, useReasons } from './ReasonChip'
-import { useRun } from './run-store'
+import { useRun, useRunStore } from './run-store'
+import { offsetText } from './WorkOffsetNotice'
 import styles from './ConsolePanel.module.css'
 
-export function effectText(e: ConsoleEffect): string {
+const AXES = ['X', 'Y', 'Z'] as const
+type Vec3 = readonly [number, number, number]
+
+/** `X 10.000 → 60.000`: the axes that differ. */
+function change(from: Vec3, to: Vec3, units: UnitSystem): string {
+  const shown = (v: number) => withMinus(formatLength(v, units))
+  const parts = AXES.flatMap((a, i) =>
+    Math.abs(to[i]! - from[i]!) < 5e-4 ? [] : [`${a} ${shown(from[i]!)} → ${shown(to[i]!)}`],
+  )
+  return parts.length === 0 ? m.effects.same : parts.join(' ')
+}
+
+export function effectText(e: ConsoleEffect, units: UnitSystem): string {
   switch (e.kind) {
+    case 'zero':
+      return m.effects.zero(e.system, change(e.from, e.to, units))
+    case 'offset':
+      return m.effects[e.which](change(e.from, e.to, units))
+    case 'spindle':
+      return e.turn === 'off'
+        ? m.effects.spindleOff
+        : m.effects.spindleOn(e.turn === 'cw' ? 'M3' : 'M4', String(e.rpm))
+    case 'coolant':
+      return e.code === 'M9' ? m.effects.coolantOff : m.effects.coolantOn(e.code)
+    case 'setting':
+      return m.effects.setting(e.n, e.from === undefined ? '?' : String(e.from), String(e.to))
     case 'home':
       return m.effects.home(e.axis)
     case 'unlock':
@@ -57,10 +84,14 @@ function Row({ row }: { row: ConsoleRow }): React.JSX.Element {
   )
 }
 
-export function ConsolePanel(): React.JSX.Element {
+export function ConsolePanel(props: { units: UnitSystem }): React.JSX.Element {
   const store = useConsoleStore()
   const a = store.getState()
   const status = useRun((s) => s.status)
+  const { units } = props
+  const run = useRunStore()
+  const restoring = useRun((s) => s.pending.includes('run.workOffset.clear'))
+  const advanced = useSettings((s) => s.settings.advancedUser)
   const all = useConsole((s) => s.rows)
   const showAll = useConsole((s) => s.showAll)
   const pending = useConsole((s) => s.pending)
@@ -78,6 +109,12 @@ export function ConsolePanel(): React.JSX.Element {
     return line.isErr() ? [] : ownEffects(line.unwrap())
   }, [pending, text])
   const shown = pending?.effects ?? preview
+  const o = isConnected(status) ? status.workOffset : undefined
+  const left = [
+    ...(isConnected(status) ? (status.leftModes ?? []) : []),
+    ...(o?.g92 === undefined ? [] : [`G92 ${offsetText(o.g92, units)}`]),
+    ...(o?.toolLength === undefined ? [] : [`G43.1 ${offsetText(o.toolLength, units)}`]),
+  ]
 
   // the newest row stays in sight unless the operator scrolled up
   const last = rows.at(-1)
@@ -95,7 +132,7 @@ export function ConsolePanel(): React.JSX.Element {
   const submit = async (): Promise<void> => {
     if (text.trim() === '') return
     const waits = pending !== undefined && pending.line === text ? pending.effects : undefined
-    if ((await a.send(text, waits)) === 'sent') {
+    if ((await a.send(text, waits, advanced)) === 'sent') {
       // only the line that went out: the operator may have typed on
       setText((now) => (now === text ? '' : now))
       setAt(undefined)
@@ -132,6 +169,25 @@ export function ConsolePanel(): React.JSX.Element {
           <Row key={r.id} row={r} />
         ))}
       </div>
+      {left.length === 0 ? null : (
+        <div className={styles['left']} role="group" aria-label={m.left} data-console-left="">
+          {left.map((x) => (
+            <span key={x} className={styles['chip']}>
+              {x}
+            </span>
+          ))}
+          <Button
+            size="sm"
+            disabled={gate !== null || status.state !== 'Idle' || busy || restoring}
+            onClick={() => void run.getState().clearWorkOffset()}
+          >
+            {m.restore}
+          </Button>
+          <Info label={m.restoreAbout} testId="console-restore">
+            {m.restoreTip}
+          </Info>
+        </div>
+      )}
       {shown.length === 0 ? null : (
         <div
           className={styles['pending']}
@@ -141,7 +197,7 @@ export function ConsolePanel(): React.JSX.Element {
           <span className={styles['effects']}>
             {pending?.changed === true ? <Icon name="warning" label={m.changed} /> : null}
             {shown.map((e, i) => (
-              <span key={i}>{effectText(e)}</span>
+              <span key={i}>{effectText(e, units)}</span>
             ))}
           </span>
           {pending === undefined ? null : (

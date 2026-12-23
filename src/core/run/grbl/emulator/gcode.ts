@@ -76,12 +76,27 @@ export interface ParserState {
   /** The `G92` offset and the `G43.1` tool length (Z), added to G54; absent: none (DF1205). */
   readonly g92?: Vec3
   readonly toolLength?: number
+  /** G18 or G19; absent: G17. This and the next three only with `offsets` (DF1205). */
+  readonly plane?: 18 | 19
+  /** The active work system, 55–59; absent: G54. */
+  readonly system?: number
+  /** The offsets of G55–G59 that were set, by number. */
+  readonly systems?: Readonly<Record<number, Vec3>>
+  readonly mist?: true
+  readonly flood?: true
 }
 
-/** What GRBL reports as `WCO`: G54 + G92 + tool length offset. */
-export function totalOffset(s: Pick<ParserState, 'wco' | 'g92' | 'toolLength'>): Vec3 {
+/** The offset of the active work system. */
+export const systemOffset = (s: Pick<ParserState, 'wco' | 'system' | 'systems'>): Vec3 =>
+  s.system === undefined ? s.wco : (s.systems?.[s.system] ?? [0, 0, 0])
+
+/** What GRBL reports as `WCO`: the active work system (G54) + G92 + tool length offset. */
+export function totalOffset(
+  s: Pick<ParserState, 'wco' | 'g92' | 'toolLength' | 'system' | 'systems'>,
+): Vec3 {
   const g92 = s.g92 ?? [0, 0, 0]
-  return [s.wco[0] + g92[0], s.wco[1] + g92[1], s.wco[2] + g92[2] + (s.toolLength ?? 0)]
+  const w = systemOffset(s)
+  return [w[0] + g92[0], w[1] + g92[1], w[2] + g92[2] + (s.toolLength ?? 0)]
 }
 
 /** gc_init(): modal defaults after power-up or reset; the G54 offset is stored data and survives, G92 and the tool length do not. */
@@ -112,7 +127,10 @@ export type Action =
   | Move
   | { readonly kind: 'spindle'; readonly dir: SpindleDir; readonly rpm: number }
   | { readonly kind: 'dwell'; readonly seconds: number }
-  | { readonly kind: 'setWco'; readonly wco: Vec3 }
+  /** `system`: 55–59; absent: G54. */
+  | { readonly kind: 'setWco'; readonly wco: Vec3; readonly system?: number }
+  /** G54–G59 chosen (DF1205); absent: G54. */
+  | { readonly kind: 'selectSystem'; readonly system: number | undefined }
   /** G92, G92.1, G43.1, G49: the offsets on top of G54 (DF1205). */
   | {
       readonly kind: 'setOffsets'
@@ -145,6 +163,7 @@ export interface JogBlock {
 const MM_PER_INCH = 25.4
 const MAX_TOOL_NUMBER = 255
 const AXES = ['X', 'Y', 'Z'] as const
+const IJK = ['I', 'J', 'K'] as const
 const VALUE_LETTERS = new Set('FIJKLNPRSTXYZ')
 
 type Group =
@@ -181,6 +200,17 @@ const G_GROUPS: ReadonlyMap<number, Group> = new Map([
   [20, 'units'],
   [21, 'units'],
   [54, 'coord'],
+])
+
+/** What a controller takes and a program file must not carry: only with `offsets` (DF1205). */
+const CONTROLLER_GROUPS: ReadonlyMap<number, Group> = new Map([
+  [18, 'plane'],
+  [19, 'plane'],
+  [55, 'coord'],
+  [56, 'coord'],
+  [57, 'coord'],
+  [58, 'coord'],
+  [59, 'coord'],
 ])
 
 const M_GROUPS: ReadonlyMap<number, MGroup> = new Map([
@@ -243,7 +273,7 @@ function readWords(line: string, offsets: boolean): Result<Words, StatusCode> {
       if (g.has(group)) return Err(STATUS.modalGroupViolation)
       g.set(group, int + mantissa / 100)
     } else if (letter === 'G') {
-      const group = G_GROUPS.get(int)
+      const group = G_GROUPS.get(int) ?? (offsets ? CONTROLLER_GROUPS.get(int) : undefined)
       if (group === undefined) return Err(STATUS.unsupportedCommand)
       // GRBL order: the axis-command conflict is checked in the case, the mantissa after it.
       if ((group === 'motion' && int !== 80) || int === 10) {
@@ -290,7 +320,8 @@ export function parseBlock(
     /** `$32=1`: GRBL's laser rules for `S` (docs/architecture/grbl.md#laser-mode-df234-lz1). */
     readonly laser?: boolean
     /**
-     * Takes `G92`, `G92.1` and `G43.1`, as the controller does (DF1205). Without it they are
+     * Takes `G92`, `G92.1`, `G43.1`, `G18`, `G19`, `G55`–`G59` and `G10 P2`–`P6`, and follows the
+     * coolant, as the controller does (DF1205). Without it they are
      * unsupported: a program file must not carry them (docs/modes/run.md, external files).
      */
     readonly offsets?: boolean
@@ -335,9 +366,16 @@ export function parseBlock(
     used.add('P')
   }
 
-  // G10 L2/L20 P1: set the G54 offset.
-  let wco = state.wco
-  const over = totalOffset(state)
+  // DF1205: the work system chosen by this line counts for the line itself
+  const coord = w.g.get('coord')
+  const system = coord === undefined ? state.system : coord === 54 ? undefined : coord
+  const planeWord = w.g.get('plane')
+  const plane =
+    planeWord === undefined ? state.plane : planeWord === 17 ? undefined : (planeWord as 18 | 19)
+
+  // G10 L2/L20 P1: set the G54 offset (P0: the active system's, P2–P6: G55–G59's).
+  let { wco, systems } = state
+  let set: number | undefined
   if (nonModal === 10) {
     if (axisWords.length === 0) return Err(STATUS.noAxisWords)
     // GRBL needs P or L; a missing one is 0 (P0 = the active system, G54 here).
@@ -346,21 +384,26 @@ export function parseBlock(
     const p = Math.trunc(val('P') ?? 0)
     if (l !== 2 && l !== 20) return Err(STATUS.unsupportedCommand)
     if (l === 2 && has('R')) return Err(STATUS.unsupportedCommand) // G10 L2 R: rotation
-    if (p !== 0 && p !== 1) return Err(STATUS.unsupportedCommand) // G55–G59 not emulated
+    // more systems than GRBL has, or (without `offsets`) another one than G54
+    if (p < 0 || p > (opts.offsets === true ? 6 : 1)) return Err(STATUS.unsupportedCommand)
+    set = p === 0 ? system : p === 1 ? undefined : 53 + p
     used.add('P').add('L')
-    const next: [number, number, number] = [wco[0], wco[1], wco[2]]
+    const was = systemOffset({ wco, ...only({ system: set, systems }) })
+    const next: [number, number, number] = [was[0], was[1], was[2]]
     AXES.forEach((a, i) => {
       const v = val(a)
       if (v === undefined) return
       // L20 sees G92 and the tool length: the position then reads `v`
-      next[i] =
-        l === 2 ? toMm(v) : (state.position[i] ?? 0) - ((over[i] ?? 0) - (wco[i] ?? 0)) - toMm(v)
+      const added = (state.g92?.[i] ?? 0) + (i === 2 ? (state.toolLength ?? 0) : 0)
+      next[i] = l === 2 ? toMm(v) : (state.position[i] ?? 0) - added - toMm(v)
     })
-    wco = next
+    if (set === undefined) wco = next
+    else systems = { ...systems, [set]: next }
   }
 
-  // The offsets on top of G54.
+  // The offsets on top of the work system.
   let { g92, toolLength } = state
+  const work = systemOffset({ wco, ...only({ system, systems }) })
   if (nonModal === 92) {
     if (axisWords.length === 0) return Err(STATUS.noAxisWords)
     const next: [number, number, number] = [...(g92 ?? ([0, 0, 0] as const))]
@@ -368,7 +411,7 @@ export function parseBlock(
       const v = val(a)
       if (v === undefined) return
       const tlo = i === 2 ? (toolLength ?? 0) : 0
-      next[i] = (state.position[i] ?? 0) - (wco[i] ?? 0) - tlo - toMm(v)
+      next[i] = (state.position[i] ?? 0) - (work[i] ?? 0) - tlo - toMm(v)
     })
     g92 = next
   } else if (nonModal === 92.1) g92 = undefined
@@ -377,11 +420,7 @@ export function parseBlock(
     if (axisWords.length !== 1 || !has('Z')) return Err(STATUS.toolLengthAxis)
     toolLength = toMm(val('Z') ?? 0)
   } else if (length === 49) toolLength = undefined
-  const offset = totalOffset({
-    wco,
-    ...(g92 === undefined ? {} : { g92 }),
-    ...(toolLength === undefined ? {} : { toolLength }),
-  })
+  const offset = totalOffset({ wco, ...only({ g92, toolLength, system, systems }) })
 
   // G53: machine coordinates, only with G0/G1.
   if (nonModal === 53 && motion !== 0 && motion !== 1) return Err(STATUS.g53InvalidMotionMode)
@@ -424,7 +463,16 @@ export function parseBlock(
       if (motion === 1) {
         if (axisWords.length > 0) moves = [{ kind: 'move', target, rapid: false, feed }]
       } else {
-        const arc = arcMoves(state.position, target, motion === 2, w, toMm, feed, opts.arcTolerance)
+        const arc = arcMoves(
+          state.position,
+          target,
+          motion === 2,
+          w,
+          toMm,
+          feed,
+          opts.arcTolerance,
+          plane,
+        )
         if (arc.isErr()) return Err(arc.unwrapErr())
         moves = arc.unwrap()
         // Radius mode consumes only R; offset mode consumes I, J and K.
@@ -468,7 +516,13 @@ export function parseBlock(
     spindle = dir
   }
   if (nonModal === 4) actions.push({ kind: 'dwell', seconds: val('P') ?? 0 })
-  if (nonModal === 10) actions.push({ kind: 'setWco', wco })
+  if (system !== state.system) actions.push({ kind: 'selectSystem', system })
+  if (nonModal === 10)
+    actions.push({
+      kind: 'setWco',
+      wco: set === undefined ? wco : systems![set]!,
+      ...only({ system: set }),
+    })
   if (g92 !== state.g92 || toolLength !== state.toolLength)
     actions.push({ kind: 'setOffsets', g92, toolLength })
   actions.push(...moves)
@@ -486,20 +540,48 @@ export function parseBlock(
     tool,
     position,
     wco,
-    ...(g92 === undefined ? {} : { g92 }),
-    ...(toolLength === undefined ? {} : { toolLength }),
+    ...only({ g92, toolLength, plane, system, systems }),
+    ...(opts.offsets === true ? coolantAfter(state, w.m.get('coolant')) : {}),
   }
   const flow = w.m.get('flow')
   if (flow === 0) actions.push({ kind: 'pause' })
   else if (flow === 2 || flow === 30) {
     // Program end resets modal groups 1, 2, 3, 5, 7, 12 (LinuxCNC rules, as GRBL).
     actions.push({ kind: 'programEnd' })
-    next = { ...next, motion: 1, absolute: true, spindle: 'off' }
+    const { plane: _plane, system: active, mist: _mist, flood: _flood, ...kept } = next
+    if (active !== undefined) actions.push({ kind: 'selectSystem', system: undefined })
+    next = { ...kept, motion: 1, absolute: true, spindle: 'off' }
   }
   return Ok({ state: next, actions })
 }
 
-/** G2/G3 in the XY plane (IJ offsets or R), split into chords within `$12` like GRBL mc_arc(). */
+/** The fields that have a value (`exactOptionalPropertyTypes`). */
+function only<T extends object>(o: T): { [K in keyof T]?: Exclude<T[K], undefined> } {
+  return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as {
+    [K in keyof T]?: Exclude<T[K], undefined>
+  }
+}
+
+/** M7 and M8 add up, M9 ends both. */
+function coolantAfter(
+  s: Pick<ParserState, 'mist' | 'flood'>,
+  word: number | undefined,
+): Pick<ParserState, 'mist' | 'flood'> {
+  if (word === 9) return {}
+  return {
+    ...(word === 7 || s.mist === true ? { mist: true } : {}),
+    ...(word === 8 || s.flood === true ? { flood: true } : {}),
+  }
+}
+
+/** The plane's axes (first, second, the one across it), as GRBL orders them. */
+const PLANE_AXES = {
+  17: [0, 1, 2],
+  18: [2, 0, 1],
+  19: [1, 2, 0],
+} as const
+
+/** G2/G3 in the active plane (IJK offsets or R), split into chords within `$12` like GRBL mc_arc(). */
 function arcMoves(
   position: Vec3,
   target: Vec3,
@@ -508,16 +590,19 @@ function arcMoves(
   toMm: (v: number) => number,
   feed: number,
   tolerance: number,
+  plane: 18 | 19 | undefined,
 ): Result<Move[], StatusCode> {
-  if (!w.values.has('X') && !w.values.has('Y')) return Err(STATUS.noAxisWordsInPlane)
-  const x = target[0] - position[0]
-  const y = target[1] - position[1]
+  const [p, q, across] = PLANE_AXES[plane ?? 17]
+  const [ip, iq] = [IJK[p], IJK[q]]
+  if (!w.values.has(AXES[p]) && !w.values.has(AXES[q])) return Err(STATUS.noAxisWordsInPlane)
+  const x = target[p] - position[p]
+  const y = target[q] - position[q]
   let i: number
   let j: number
   let radius: number
   const r = w.values.get('R')
   if (r !== undefined) {
-    if (x === 0 && y === 0 && target[2] === position[2]) return Err(STATUS.invalidTarget)
+    if (x === 0 && y === 0 && target[across] === position[across]) return Err(STATUS.invalidTarget)
     let rr = toMm(r)
     let h = 4 * rr * rr - x * x - y * y
     if (h < 0) return Err(STATUS.arcRadiusError)
@@ -531,20 +616,20 @@ function arcMoves(
     j = 0.5 * (y + x * h)
     radius = rr
   } else {
-    if (!w.values.has('I') && !w.values.has('J')) return Err(STATUS.noOffsetsInPlane)
-    i = toMm(w.values.get('I') ?? 0)
-    j = toMm(w.values.get('J') ?? 0)
+    if (!w.values.has(ip) && !w.values.has(iq)) return Err(STATUS.noOffsetsInPlane)
+    i = toMm(w.values.get(ip) ?? 0)
+    j = toMm(w.values.get(iq) ?? 0)
     radius = Math.hypot(i, j)
     const targetR = Math.hypot(x - i, y - j)
     const delta = Math.abs(targetR - radius)
     if (delta > 0.005 && (delta > 0.5 || delta > 0.001 * radius)) return Err(STATUS.invalidTarget)
   }
-  const cx = position[0] + i
-  const cy = position[1] + j
+  const cx = position[p] + i
+  const cy = position[q] + j
   const r0x = -i
   const r0y = -j
-  const rtx = target[0] - cx
-  const rty = target[1] - cy
+  const rtx = target[p] - cx
+  const rty = target[q] - cy
   let travel = Math.atan2(r0x * rty - r0y * rtx, r0x * rtx + r0y * rty)
   const EPS = 5e-7 // ARC_ANGULAR_TRAVEL_EPSILON
   if (clockwise) {
@@ -561,13 +646,13 @@ function arcMoves(
     const a = (travel * k) / segments
     const cos = Math.cos(a)
     const sin = Math.sin(a)
+    const at: [number, number, number] = [0, 0, 0]
+    at[p] = cx + r0x * cos - r0y * sin
+    at[q] = cy + r0x * sin + r0y * cos
+    at[across] = position[across] + ((target[across] - position[across]) * k) / segments
     moves.push({
       kind: 'move',
-      target: [
-        cx + r0x * cos - r0y * sin,
-        cy + r0x * sin + r0y * cos,
-        position[2] + ((target[2] - position[2]) * k) / segments,
-      ],
+      target: at,
       rapid: false,
       feed,
     })

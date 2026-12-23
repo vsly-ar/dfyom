@@ -34,8 +34,14 @@ export const ConsoleOutcomeSchema = z.object({
   /** The controller's lines, the last one `ok` or `error:n` (none after `!` and `~`). */
   replies: z.array(z.string()),
   error: z.object({ code: z.number().int(), text: z.string() }).exactOptional(),
+  /** Modes and coolant left on that DFYOM would not have set (`G91`, `M8`). */
+  left: z.array(z.string()).exactOptional(),
 })
 export type ConsoleOutcome = z.output<typeof ConsoleOutcomeSchema>
+
+/** DF1205: the speeds of a spindle that is turned on by gCode. */
+export const SpindleLimitsSchema = z.object({ min: z.number(), max: z.number() })
+export type SpindleLimits = z.output<typeof SpindleLimitsSchema>
 
 /** DF1205: a line the app sent by itself, for the Console's "Show all". */
 export const AppLineSchema = z.object({
@@ -340,6 +346,12 @@ export const HostStatusSchema = z.object({
   workOffset: z
     .object({ g92: Vec3Schema.exactOptional(), toolLength: Vec3Schema.exactOptional() })
     .exactOptional(),
+  /**
+   * DF1205: modes and coolant a console line left (`G91`, `G20`, `G55`, `M8`); absent: none. The
+   * modes go back before the app's next own move, zero or run
+   * (docs/modes/run-console.md#leftovers).
+   */
+  leftModes: z.array(z.string().max(10)).max(12).exactOptional(),
   /**
    * DF173 G6: the controller homes one axis at a time (`$HX`, `$HY`, `$HZ`; `[OPT:]` letter `H`,
    * docs/architecture/grbl.md#build-options-df174).
@@ -667,6 +679,8 @@ export const MachineActionSchema = z.discriminatedUnion('kind', [
     kind: z.literal('console'),
     line: z.string().max(CONSOLE_TEXT_MAX),
     effects: ConsoleEffectsSchema.exactOptional(),
+    /** Absent: the spindle is switched by hand, and `M3`/`M4` are refused. */
+    spindle: SpindleLimitsSchema.exactOptional(),
     by: z.string().max(200).exactOptional(),
   }),
   z.object({ kind: z.literal('reset') }),

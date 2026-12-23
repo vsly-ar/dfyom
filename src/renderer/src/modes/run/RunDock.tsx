@@ -20,7 +20,7 @@ import { ConsolePanel } from './ConsolePanel'
 import { GcodePanel, GcodeSummary } from './GcodePanel'
 import { MachineSettingsTab } from './MachineSettingsGroup'
 import { RunInfoScope } from './RunInfoScope'
-import { useRun, useRunStore } from './run-store'
+import { useRun, useRunStore, useRunUnits } from './run-store'
 import { CalibrationPanel, ProbingPanel, QuickCutsTab, SpindlePanel } from './RunToolPanels'
 import { isSimulating, SimDialogTag } from './Simulation'
 import { SimulationPanel } from './SimulationPanel'
@@ -59,6 +59,7 @@ export function RunDock({ insetRight = 0 }: { insetRight?: number }): React.JSX.
   const reveal = useRun((s) => s.dockReveal)
   const replica = useReplica()
   const doc = replica.status === 'open' ? replica.doc : undefined
+  const units = useRunUnits(doc)
   const spindleOn = useRun((s) => s.status.spindle > 0)
   const simShown = useRun((s) => isSimulating(s.status) && s.status.simulation !== undefined)
   const seed = useSettings((s) => s.settings.inspectorTabs[RUN_TOOLS_KEY])
@@ -78,7 +79,7 @@ export function RunDock({ insetRight = 0 }: { insetRight?: number }): React.JSX.
     spindle: <SpindlePanel doc={doc} />,
     quickCuts: <QuickCutsTab />,
     gcode: <GcodePanel />,
-    console: <ConsolePanel />,
+    console: <ConsolePanel units={units} />,
     machineSettings: <MachineSettingsTab doc={doc} />,
   }
   const label: Record<RunDockTab, string> = {

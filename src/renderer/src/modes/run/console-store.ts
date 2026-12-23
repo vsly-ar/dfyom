@@ -43,9 +43,14 @@ export interface ConsoleState {
   readonly showAll: boolean
   setShowAll(on: boolean): void
   /**
+   * `advanced` (the setting): a line that only turns the spindle off is confirmed by itself.
    * Sends `line`: `sent` it is, `waits` for its confirmation (`pending`), or `refused` (in the log).
    */
-  send(line: string, effects?: readonly ConsoleEffect[]): Promise<'sent' | 'waits' | 'refused'>
+  send(
+    line: string,
+    effects?: readonly ConsoleEffect[],
+    advanced?: boolean,
+  ): Promise<'sent' | 'waits' | 'refused'>
   /** A text that is not one line (a paste): into the log with its reason, nothing sent. */
   refuse(text: string): void
   cancel(): void
@@ -73,7 +78,7 @@ export function createConsoleStore(bridge: PreloadApi): Store {
       showAll: false,
       setShowAll: (showAll) => set({ showAll }),
       cancel: () => set({ pending: undefined }),
-      async send(line, effects) {
+      async send(line, effects, advanced = false) {
         // `!`, `~` and `?` go out while another line's motion runs
         const realTime = /^\s*[!~?]\s*$/.test(line)
         if (get().busy && !realTime) return 'waits'
@@ -86,12 +91,19 @@ export function createConsoleStore(bridge: PreloadApi): Store {
         if (!realTime) set({ busy: false })
         const rule = r.ok ? undefined : r.error.issues[0]?.rule
         if (!r.ok && rule !== undefined && CONFIRM_RULES.has(rule)) {
+          const now = (r.error.frames[0]?.data?.['effects'] ?? []) as readonly ConsoleEffect[]
+          const only = now.length === 1 ? now[0] : undefined
+          const off = only?.kind === 'spindle' && only.turn === 'off'
+          if (advanced && off && effects === undefined) {
+            set((s) => ({ rows: s.rows.filter((x) => x.id !== row) }))
+            return get().send(line, now)
+          }
           // nothing went out: the line is not in the log until it does
           set((s) => ({
             rows: s.rows.filter((x) => x.id !== row),
             pending: {
               line,
-              effects: (r.error.frames[0]?.data?.['effects'] ?? []) as readonly ConsoleEffect[],
+              effects: now,
               changed: rule === 'consoleChanged',
             },
           }))

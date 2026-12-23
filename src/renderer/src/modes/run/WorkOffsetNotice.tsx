@@ -12,7 +12,7 @@ import styles from './Run.module.css'
 const AXES = ['X', 'Y', 'Z'] as const
 
 /** `X 5.00 Z −3.20 mm`: the axes that are not zero. */
-function offsetText(v: readonly [number, number, number], units: UnitSystem): string {
+export function offsetText(v: readonly [number, number, number], units: UnitSystem): string {
   const parts = AXES.flatMap((a, i) => {
     const x = v[i] ?? 0
     return Math.abs(x) > 5e-4 ? [`${a} ${withMinus(formatLength(x, units))}`] : []
