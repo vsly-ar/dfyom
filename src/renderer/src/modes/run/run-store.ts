@@ -161,6 +161,16 @@ interface EndedJob {
   readonly airPass?: true
   /** DF1230: the Laser tab's session; shown only when it failed. */
   readonly laserSession?: true
+  /** DF1232: a cut without a plan or a file: nothing of it can be resumed. */
+  readonly smallCut?: SmallCut
+}
+
+/** DF1232: which cut without a plan or a file. */
+export type SmallCut = 'quickCut' | 'calibration'
+
+const SMALL_CUTS: Readonly<Record<string, SmallCut>> = {
+  'run.quickCut.start': 'quickCut',
+  'run.calibration.start': 'calibration',
 }
 
 /** What the pre-flight starts: a cut, or the lifted program (docs/modes/run-air-pass.md#ui). */
@@ -1510,6 +1520,7 @@ export interface VirtualStock {
 }
 
 interface JobInfo {
+  readonly name: string
   readonly state: 'running' | 'paused' | 'finished'
   readonly progress?: RunProgress
   readonly outcome?:
@@ -3347,10 +3358,12 @@ export function createRunStore(
         const s = store.getState()
         const air = s.airPassJob === jobId || (o.ok && (o.value as RunSummaryView).airPass === true)
         const session = s.laserSession?.jobId === jobId
+        const smallCut = SMALL_CUTS[info.name]
         const of = {
           jobId,
           ...(air ? { airPass: true as const } : {}),
           ...(session ? { laserSession: true as const } : {}),
+          ...(smallCut === undefined ? {} : { smallCut }),
         }
         const ended: RunEnd = o.ok
           ? { ...of, kind: 'done', summary: o.value as RunSummaryView }
@@ -3460,6 +3473,11 @@ export function createRunStore(
     const job = status.job
     const air = job?.airPass !== undefined
     if (air && store.getState().airPassJob !== job.jobId) store.setState({ airPassJob: job.jobId })
+    // DF1232: a job beside the interrupted run may have moved the zero, the tool or the stock: its
+    // recovery steps are to be checked again
+    const steps = store.getState().recoveryUi
+    if (job !== undefined && steps !== undefined && steps.jobId !== job.jobId)
+      store.setState({ recoveryUi: undefined })
     if (job !== undefined && store.getState().jobId !== job.jobId) {
       // a run started elsewhere (another window, an agent): follow it too. SO5: a program job
       // (a quick cut, the scratch, a calibration cut: no plan or file) leaves a pending setup

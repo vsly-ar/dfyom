@@ -664,6 +664,53 @@ describe('Recovery panel (DF129 RC5)', () => {
     })
   })
 
+  it('a quick cut beside it (DF1232): its end by its name, and the steps are to be checked again', async () => {
+    const t = await renderRun()
+    await connectAndHome(t)
+    await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
+    await interrupted(t, { reason: 'controllerReset' })
+    await t.user.click(await screen.findByRole('button', { name: 'Later' }))
+    const inspector = screen.getByRole('complementary', { name: 'Inspector' })
+    const panel = () => within(inspector).getByRole('region', { name: 'Run interrupted' })
+    t.machine.push({ state: 'Idle', homed: true })
+    await t.user.click(within(panel()).getByRole('button', { name: 'Checked' }))
+    await t.user.click(within(panel()).getByRole('button', { name: 'The work zero is right' }))
+    expect(within(panel()).getByRole('button', { name: /Choose how to continue/ })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    )
+    const quickCut = async (jobId: string, outcome: NonNullable<typeof t.machine.outcome>) => {
+      t.machine.jobName = 'run.quickCut.start'
+      t.machine.outcome = undefined
+      t.machine.push({ state: 'Run', ...t.machine.job('streaming', { jobId }) })
+      await waitFor(() =>
+        expect(within(inspector).queryByRole('region', { name: 'Run interrupted' })).toBeNull(),
+      )
+      t.machine.outcome = outcome
+      const { job: _job, ...idle } = t.machine.status
+      t.machine.status = idle
+      t.machine.push({ state: 'Idle' })
+    }
+    const error = { code: 'op.aborted', message: 'aborted', issues: [], frames: [] } as const
+    await quickCut('quick-1', { ok: false, error })
+    expect(await within(inspector).findByText('Quick cut stopped')).toBeVisible()
+    expect(within(inspector).queryByText('Run stopped')).toBeNull()
+    // the machine's power may have gone during it
+    expect(within(inspector).getByRole('button', { name: 'The machine lost power…' })).toBeVisible()
+    // it may have moved the zero, the tool or the stock
+    expect(within(panel()).getByRole('button', { name: /Check the machine/ })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    )
+    await quickCut('quick-2', { ok: true, value: { lines: 20, elapsedSeconds: 5 } })
+    expect(await within(inspector).findByText(/^Quick cut complete in 00:05/)).toBeVisible()
+    expect(panel()).toBeVisible()
+    // failed: nothing of it, nor the run before it, is offered as its resume
+    await quickCut('quick-3', { ok: false, error: { ...error, code: 'machine.error' } })
+    const failed = await screen.findByRole('dialog', { name: 'Quick cut failed' })
+    expect(within(failed).queryByRole('button', { name: /Resume/ })).toBeNull()
+  })
+
   it('a program changed since the run: the pre-flight says so and does not start at the line', async () => {
     const t = await renderRun()
     await connectAndHome(t)

@@ -21,7 +21,13 @@ import {
   type HostStatus,
   type TargetKind,
 } from './host/protocol'
-import { RunFileSchema, RunPlanSchema, type FileJobAbout, type JobAbout } from './service'
+import {
+  RunFileSchema,
+  RunPlanSchema,
+  type FileJobAbout,
+  type JobAbout,
+  type LastRun,
+} from './service'
 import {
   EXECUTING_SOURCES,
   INTERRUPTION_REASONS,
@@ -216,6 +222,31 @@ export const RunJournalSchema = z.object({
   toolSetter: KeptSetterSchema.exactOptional(),
 })
 export type RunJournal = z.output<typeof RunJournalSchema>
+/**
+ * DF1232: whether a plan's or file's cut that did not finish is still there to go on with, by what
+ * is kept of it: the last run, its operation record, its run record. A job without a plan or a file
+ * (a quick cut, a calibration cut) then leaves all of it alone.
+ * Doc: docs/modes/run-recovery.md#a-small-cut-beside-a-stopped-one-hardening-df1232
+ */
+export function leftToResume(o: {
+  readonly lastRun?: LastRun | undefined
+  readonly operations?: OperationRecord | undefined
+  readonly journal?: RunJournal | undefined
+}): boolean {
+  const { lastRun, journal } = o
+  const stopped = (r: OperationRecord | undefined) =>
+    r?.operations.some((e) => e.status === 'stopped') === true
+  return (
+    (lastRun !== undefined &&
+      lastRun.outcome !== 'done' &&
+      (lastRun.planId !== undefined || lastRun.file !== undefined)) ||
+    (journal !== undefined &&
+      journal.job.kind !== 'program' &&
+      (journal.state !== 'done' || stopped(journal.operations))) ||
+    stopped(o.operations)
+  )
+}
+
 /** DF129 RC4: a serial port's USB identity (any of it the OS reported). */
 export type UsbIdentity = NonNullable<RunJournal['machine']['usb']>
 

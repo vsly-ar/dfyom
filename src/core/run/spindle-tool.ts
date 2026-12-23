@@ -29,6 +29,11 @@ export const SpindleRecordSchema = z.object({
   machine: SpindleMachineSchema,
   /** Absent: not known (a tool change began and was not confirmed, or a program names no tool). */
   tool: ToolSchema.exactOptional(),
+  /**
+   * Hardening DF1232: a quick or calibration cut ran since the last cut of a plan or file: the
+   * tool is known, but its Z zero need not be that cut's (`keepTool` is refused).
+   */
+  cutSince: z.literal(true).exactOptional(),
   /** ISO time of the change. */
   at: z.string().max(40),
 })
@@ -44,8 +49,11 @@ export interface SpindleToolPort {
   save(record: SpindleRecord): void
 }
 
-/** The status' view: `tool` absent = not known. */
-export const ToolInSpindleSchema = z.object({ tool: ToolSchema.exactOptional() })
+/** The status' view: `tool` absent = not known; `cutSince` as in the record. */
+export const ToolInSpindleSchema = z.object({
+  tool: ToolSchema.exactOptional(),
+  cutSince: z.literal(true).exactOptional(),
+})
 export type ToolInSpindle = z.output<typeof ToolInSpindleSchema>
 
 export function spindleMachine(c: {
@@ -65,7 +73,7 @@ export function spindleMachine(c: {
 /** The record's tool for this machine: not known for another one or without a record. */
 export function toolOn(record: SpindleRecord | undefined, m: SpindleMachine): ToolInSpindle {
   return record?.tool !== undefined && record.machine.id === m.id && record.machine.link === m.link
-    ? { tool: record.tool }
+    ? { tool: record.tool, ...(record.cutSince === true ? { cutSince: true as const } : {}) }
     : {}
 }
 

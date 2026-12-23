@@ -1568,8 +1568,11 @@ async function checkAndStart(
   if (run.at.keepTool === true) {
     const first = programToolChanges(e)[0]
     const kept = keptToolCheck(
-      // the record does not know what an air pass, another program or a restart left in (DF712)
-      holdsTool(toolInSpindle, first?.key) ? m.status().operationRecord : undefined,
+      // the record does not know what an air pass, another program or a restart left in (DF712),
+      // nor the Z zero a quick or calibration cut left (DF1232)
+      holdsTool(toolInSpindle, first?.key) && toolInSpindle?.cutSince !== true
+        ? m.status().operationRecord
+        : undefined,
       recordKey({ plan: { planId, setupId }, planHash }) ?? '',
       first,
       where,

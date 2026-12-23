@@ -1419,9 +1419,10 @@ function FailureDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elem
     )
   const plan = planId === undefined ? undefined : doc?.plans[planId]
   // M5: resume after the cause is fixed (the pre-flight gates still apply)
-  // (an air pass has none: the last run's is another run's)
+  // (an air pass and a small cut have none: the last run's is another run's)
   const air = ended.airPass === true
-  const resumable = !air && canResume(status.lastRun, plan, setupId)
+  const { smallCut } = ended
+  const resumable = !air && smallCut === undefined && canResume(status.lastRun, plan, setupId)
   const m = runMessages.failure
   const { error } = ended
   const data = failureData(error)
@@ -1453,7 +1454,11 @@ function FailureDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elem
                 ? runMessages.airPass.failed
                 : ended.laserSession === true
                   ? runMessages.laserTab.failed
-                  : m.title
+                  : smallCut !== undefined
+                    ? runMessages.progress.smallCut.failed(
+                        runMessages.progress.smallCut.name[smallCut],
+                      )
+                    : m.title
       }
       footer={
         <RunDialogFooter>

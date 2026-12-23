@@ -2431,6 +2431,14 @@ export const runMessages = {
     failed: 'Run failed',
     /** DF228 RL4: the end notes' (i). */
     stoppedHint: 'The machine kept its position: resume from where it stopped, or start again.',
+    /** DF1232: how a cut without a plan or a file ended; a stopped run may still wait beside it. */
+    smallCut: {
+      name: { quickCut: 'Quick cut', calibration: 'Calibration cut' },
+      done: (name: string, time: string) => `${name} complete in ${time}`,
+      stopped: (name: string) => `${name} stopped`,
+      failed: (name: string) => `${name} failed`,
+      stoppedHint: 'The machine kept its position. This cut is not resumed: start it again.',
+    },
     waitingToolChange: (n: number, name: string) => `Waiting for tool change ${n}: ${name}`,
     /** DF216, DF1202: the tool in the spindle (the guard's, Q189), its name in bold. */
     currentTool: (name: string, n: number) => `Current tool ${name} (T${n})`,

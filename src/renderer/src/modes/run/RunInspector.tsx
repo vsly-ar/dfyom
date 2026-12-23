@@ -68,7 +68,7 @@ import {
   runGates,
   shortReason,
 } from './machine-state'
-import { useRun, useRunStore, useRunUnits, waitKey, type RunEnd } from './run-store'
+import { useRun, useRunStore, useRunUnits, waitKey, type RunEnd, type SmallCut } from './run-store'
 import { RunTools } from './RunTools'
 import { useRunWorkholding } from './useRunWorkholding'
 import { useGoToOptions } from './useJogHotkeys'
@@ -273,8 +273,10 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
   // sentence stays the buttons' description
   const homingSaid = readinessShown && gates.start === runMessages.why.homeFirst
   const startable = !recovering && job === undefined && (file !== undefined || doc !== undefined)
+  // DF1232: a small cut's end is said beside the interrupted run's panel: it is not that run's
+  const endShown = !recovering || ended?.smallCut !== undefined
   const powerLostOffered =
-    !recovering &&
+    endShown &&
     job === undefined &&
     (ended?.kind === 'stopped' || ended?.kind === 'failed') &&
     isConnected(status)
@@ -440,7 +442,7 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
               left={job?.secondsLeft}
             />
           ) : null}
-          {job === undefined && ended && !recovering ? <EndNote ended={ended} /> : null}
+          {job === undefined && ended && endShown ? <EndNote ended={ended} /> : null}
           {/* DF209: the run the last session finished, read at launch */}
           {job === undefined && !ended && !recovering && status.lastRun?.completed ? (
             <CompletedNote doc={doc} />
@@ -747,8 +749,31 @@ function CompletedNote({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elem
   )
 }
 
+/** DF1232: a quick or calibration cut's end, by its name. */
+function SmallCutEndNote({ ended, cut }: { ended: RunEnd; cut: SmallCut }): React.JSX.Element {
+  const c = m.smallCut
+  const name = c.name[cut]
+  const text =
+    ended.kind === 'done'
+      ? c.done(name, m.elapsed(ended.summary.elapsedSeconds))
+      : ended.kind === 'stopped'
+        ? c.stopped(name)
+        : c.failed(name)
+  return (
+    <p className={styles['endNote']} data-kind={ended.kind} role="status">
+      <span>{text}</span>
+      {ended.kind === 'stopped' ? (
+        <Info label={runMessages.about(text)} align="end" testId="end-info">
+          {runTip(cut === 'quickCut' ? 'quickCuts' : 'calibration', c.stoppedHint)}
+        </Info>
+      ) : null}
+    </p>
+  )
+}
+
 function EndNote({ ended }: { ended: RunEnd }): React.JSX.Element {
   if (ended.airPass === true) return <AirPassEndNote ended={ended} />
+  if (ended.smallCut !== undefined) return <SmallCutEndNote ended={ended} cut={ended.smallCut} />
   // DF563: a completed plan run's time beside the plan's estimate
   const planned = ended.kind === 'done' ? ended.summary.estimatedSeconds : undefined
   const text =

@@ -62,7 +62,13 @@ import {
 import { PLANNER_BLOCKS } from '../grbl/emulator/planner'
 import type { BuildInfo, BuildOptions } from '../grbl/status'
 import { reconcileStep, type AlignmentStep } from '../alignment'
-import { RunRecorder, type RunJournal, type RunJournalPort, type UsbIdentity } from '../journal'
+import {
+  leftToResume,
+  RunRecorder,
+  type RunJournal,
+  type RunJournalPort,
+  type UsbIdentity,
+} from '../journal'
 import { keepSetter, keptOffered, type KeptSetter } from '../tool-setter'
 import {
   holdsTool,
@@ -292,6 +298,8 @@ interface Job {
   readonly real: boolean
   /** DF691: on a serial connection (the virtual machine's record proves nothing on a real one). */
   readonly serial: boolean
+  /** DF1232: a quick or calibration cut beside a stopped cut: no record of its own. */
+  readonly small: boolean
   /** DF135 C2: the finished operations of the run this one resumes (`carriedFinished`). */
   readonly carried: readonly string[]
   /**
@@ -528,8 +536,13 @@ export class MachineClient implements MachineService {
    * one (this session's), apart (docs/modes/run.md#the-tool-in-the-spindle-hardening-df712).
    */
   private readonly spindles: { [K in TargetKind]: SpindleRecord | undefined }
-  /** An air pass or a laser test ran after the last recorded run (its power loss is not that run's). */
+  /**
+   * An air pass, a laser test or a small cut without a record ran after the last recorded run (its
+   * power loss is not that run's).
+   */
   private untracedSince = false
+  /** DF1232: the journal on disk is of a cut that can be resumed (`leftToResume`). */
+  private journalKept = false
   /** DF84: planner blocks when empty: the largest `Bf` free count seen on this connection. */
   private plannerCapacity: number = PLANNER_BLOCKS
   /** DF78: the alignment step (docs/modes/alignment.md#state); dropped with the connection. */
@@ -701,6 +714,7 @@ export class MachineClient implements MachineService {
       format: SPINDLE_RECORD_FORMAT,
       machine: o.machine,
       ...(tool === undefined ? {} : { tool }),
+      ...(tool !== undefined && this.job?.small === true ? { cutSince: true as const } : {}),
       at: new Date(this.now()).toISOString(),
     }
     this.spindles[o.target] = record
@@ -726,6 +740,20 @@ export class MachineClient implements MachineService {
     if (this.conn?.target !== 'serial' || now?.tool === undefined) return
     if (program.toolKey === undefined || now.tool.key !== program.toolKey)
       this.setSpindle(undefined)
+  }
+
+  /**
+   * DF1232: a small cut beside a stopped one marks the tool it leaves in (`cutSince`); a recorded
+   * run takes the mark away.
+   */
+  private markCutSince(on: boolean): void {
+    const o = this.spindleOwner()
+    const record = o === undefined ? undefined : this.spindles[o.target]
+    if (o === undefined || record?.tool === undefined || (record.cutSince === true) === on) return
+    const { cutSince: _old, ...rest } = record
+    const marked: SpindleRecord = on ? { ...rest, cutSince: true } : rest
+    this.spindles[o.target] = marked
+    if (o.target === 'serial') this.opts.spindleTool?.save(marked)
   }
 
   /**
@@ -1122,14 +1150,14 @@ export class MachineClient implements MachineService {
     if (this.job !== undefined)
       return fail('run.state', 'not while a run is going', { where, data: { state: 'run' } })
     // the DRO menu while idle (no ended run to recover): only the position is lost
-    // (an air pass or a laser test ran since: the power was not lost in the recorded run)
+    // (an untraced job ran since: the power was not lost in the recorded run)
     if (rec === undefined || this.untracedSince || !rec.recorder.markPowerLost(this.now())) {
       if (this.conn?.state !== 'open') return this.notConnected()
       await this.forgetHoming()
       this.notify()
       return Ok(undefined)
     }
-    if (rec.journaled) this.opts.journal?.save(rec.recorder.snapshot())
+    if (rec.journaled) this.saveJournal(rec.recorder.snapshot())
     const interruption = this.interruptionOf(rec.recorder.snapshot(), 'machinePowerLost', false)
     const about = this.lastAbout
     const last = this.lastRun?.jobId === rec.jobId ? this.lastRun : undefined
@@ -1165,6 +1193,8 @@ export class MachineClient implements MachineService {
       this.keptSetter = { kept: record.toolSetter.kept, machineKey: record.toolSetter.machineKey }
     // DF226 RO3: the record's statuses and stop lines (the operation it ran: interrupted)
     if (record.operations !== undefined) this.opRecord = record.operations
+    // DF1232: a record without a last run is of a run the operator stopped (or that failed)
+    this.journalKept = record.lastRun === undefined || leftToResume(record)
     this.notify()
   }
 
@@ -1181,6 +1211,7 @@ export class MachineClient implements MachineService {
       this.lastRun = rest
     }
     this.opts.journal?.discard?.()
+    this.journalKept = false
     this.notify()
   }
 
@@ -1221,7 +1252,24 @@ export class MachineClient implements MachineService {
   /** DF129: writes the record to the journal when `due` and the job is journaled. */
   private journal(due: boolean): void {
     const r = this.record
-    if (due && r?.journaled === true) this.opts.journal?.save(r.recorder.snapshot())
+    if (due && r?.journaled === true) this.saveJournal(r.recorder.snapshot())
+  }
+
+  private saveJournal(journal: RunJournal): void {
+    this.journalKept = leftToResume({ journal })
+    this.opts.journal?.save(journal)
+  }
+
+  /** DF1232: a cut that did not finish can still be resumed, in this session or from the journal. */
+  private cutToResume(): boolean {
+    return (
+      this.journalKept ||
+      leftToResume({
+        lastRun: this.lastRun,
+        operations: this.opRecord,
+        journal: this.record?.recorder.snapshot(),
+      })
+    )
   }
 
   /** DF129: the record's update for the current job `jobId`, if it is the recorded one. */
@@ -1322,7 +1370,7 @@ export class MachineClient implements MachineService {
     }
     this.opRecord = record
     if (rec?.setOperationRecord(record) === true && this.record?.journaled === true)
-      this.opts.journal?.save(rec.snapshot())
+      this.saveJournal(rec.snapshot())
   }
 
   /**
@@ -1956,8 +2004,12 @@ export class MachineClient implements MachineService {
     let resolveEnd: (r: AppResult<RunSummary>) => void = () => {}
     const ended = new Promise<AppResult<RunSummary>>((resolve) => (resolveEnd = resolve))
     const air = airPassOf(about)
+    // DF1232: a job without a plan or a file (a quick cut, a calibration cut) keeps no record of
+    // its own while a stopped cut can still be resumed: there is one journal, and it is that cut's
+    // (docs/modes/run-recovery.md#a-small-cut-beside-a-stopped-one-hardening-df1232)
+    const small = about === undefined && expect.laserTest === undefined && this.cutToResume()
     // DF1231: a laser test or session, as an air pass, cuts nothing: the last cut's records stay
-    const untraced = air !== undefined || expect.laserTest !== undefined
+    const untraced = air !== undefined || expect.laserTest !== undefined || small
     const serial = this.conn.target === 'serial'
     // a new run replaces the record of the last one (back if the host refuses the start)
     const before = {
@@ -1973,7 +2025,7 @@ export class MachineClient implements MachineService {
       startedAt: new Date(this.now()).toISOString(),
       end: (r) => {
         if (untraced) {
-          // nothing was cut: the last cut's program and records are still the last
+          // no record of its own: the last cut's program and records are still the last
           this.lastProgram = before.lastProgram
           if (serial) this.opts.keepAwake?.(false)
           resolveEnd(r)
@@ -1997,6 +2049,7 @@ export class MachineClient implements MachineService {
       }),
       real,
       serial,
+      small,
       carried:
         about !== undefined && 'operations' in about && !newPiece
           ? carriedFinished(
@@ -2029,8 +2082,8 @@ export class MachineClient implements MachineService {
     if (!untraced && (newPiece || job.recordKey !== this.opRecord?.key)) this.opRecord = undefined
     // a new run: "Reconnected" has done its job (DF129 RC4)
     if (this.reconnecting?.r.active === false) this.reconnecting = undefined
-    // an air pass and a laser test leave the last cut's record, run and journal
-    // (docs/modes/run-air-pass.md#no-trace)
+    // an air pass, a laser test and a small cut beside a stopped one leave the last cut's record,
+    // run and journal (docs/modes/run-air-pass.md#no-trace)
     if (!untraced) {
       if (about !== undefined) this.lastRun = undefined
       this.lastAbout = about
@@ -2080,6 +2133,7 @@ export class MachineClient implements MachineService {
     // DF712: recorded before anything moves (back if the host refuses the start)
     const beforeSpindle = this.spindles[this.conn.target]
     this.spindleAtStart(program)
+    if (small || !untraced) this.markCutSince(small)
     const r = await this.request({
       type: 'jobStart',
       requestId: '',

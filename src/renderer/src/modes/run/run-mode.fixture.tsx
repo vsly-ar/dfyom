@@ -74,6 +74,8 @@ export interface Machine {
   push(patch: Partial<RunStatus>): void
   progress: { done: number; total: number; label: string }
   outcome: { ok: true; value: unknown } | { ok: false; error: AppErrorData } | undefined
+  /** The command of the job `job.get` answers for. */
+  jobName: string
   /** `softLimit` findings `run.job.check` answers (DF46). */
   findings: { rule: string; params: Record<string, number | string> }[]
   /** `run.job.check { airPass }`'s answer for a lift (undefined: the default one), or a refusal. */
@@ -105,6 +107,7 @@ export function scriptMachine(bridge: FakeBridge): Machine {
     },
     progress: { done: 0, total: 20, label: 'facing1 · tool 1: Flat 6' },
     outcome: undefined,
+    jobName: 'run.job.start',
     findings: [],
     air: (lift) => ({
       lift: lift ?? 20.5,
@@ -156,8 +159,8 @@ export function scriptMachine(bridge: FakeBridge): Machine {
   bridge.handle('job.get', () =>
     ok(
       m.outcome
-        ? { state: 'finished', progress: m.progress, outcome: m.outcome }
-        : { state: 'running', progress: m.progress },
+        ? { name: m.jobName, state: 'finished', progress: m.progress, outcome: m.outcome }
+        : { name: m.jobName, state: 'running', progress: m.progress },
     ),
   )
   bridge.handle('job.pause', () => {

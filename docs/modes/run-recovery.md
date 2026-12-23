@@ -65,7 +65,7 @@ So "where it stopped" is a **range**: from the executing line at the last report
 | `toolSetter`             | Since hardening DF172 TS3: the tool setter reference main keeps (height, setup, time, lowest contact, the G54 Z it agreed with), offered after the connect while G54 Z is unchanged ([run-tool-setter-outline.md § TS3](run-tool-setter-outline.md#implementation-notes-ts3)).                       |
 
 - **Writes:** at the start, at every section start, tool change, pause, the end, and at most once a second in between (throttled from the 5 Hz status), each as write-to-temp, `fsync`, rename, so a crash leaves the previous complete journal. Main writes it (`src/main/persistence/run-journal.ts`); the host is not involved. Cost: a few hundred bytes per second.
-- **Lifetime:** kept after the run ends; replaced by the next run's start; removed by "Dismiss" in the panel. A `done` journal is never offered for recovery; since [DF209](#the-run-reopens-where-it-was-saved-hardening-df209) a plan run's `done` journal reopens as the completed run (and the next setup's change).
+- **Lifetime:** kept after the run ends; replaced by the next run's start (not by a quick or calibration cut beside a stopped run, [DF1232](#a-small-cut-beside-a-stopped-one-hardening-df1232)); removed by "Dismiss" in the panel. A `done` journal is never offered for recovery; since [DF209](#the-run-reopens-where-it-was-saved-hardening-df209) a plan run's `done` journal reopens as the completed run (and the next setup's change).
 - **Operations** (hardening DF226 RO3): the journal also keeps the run's operation record (each operation's status, a stopped one's stop line), written at once when a status changes; see [run-operations.md § Implementation (RO3)](run-operations.md#implementation-ro3).
 - **The virtual machine** keeps the in-memory record (for practising, [§ Testing](#testing)) but writes no journal: no hardware to recover.
 - **Unreadable journal** (truncated, from another version): discarded and logged at warn; pre-alpha, no migration ([migrations.md](../conventions/error-handling/migrations.md#pre-alpha-exception-no-data-preservation-yet)).
@@ -193,6 +193,7 @@ The lead-in is shown as its own section in the gCode panel ("Lead-in", muted), d
 - **The file moved or changed:** "The file is no longer at its path / changed since the run" with "Locate file…"; a file with another hash cannot resume by line.
 - **Another machine or port:** a reconnect to a controller whose `$$` differs from the journal's machine is refused by the settings check as always; the panel says the run was on another machine.
 - **A different tool in the collet than the one at the line:** the tool wait handles it.
+- **A quick or calibration cut in between:** the record stays the stopped run's ([§ A small cut beside a stopped one](#a-small-cut-beside-a-stopped-one-hardening-df1232)).
 - **Several interruptions:** the record keeps the latest; the gCode panel's range follows it.
 - **The user starts a new run instead:** the journal is replaced; the panel is gone. Starting a run while a record exists asks once: "Discard the interrupted run's record?"
 
@@ -466,6 +467,22 @@ After a corrected zero the stock no longer lies where the program has it: with a
 A new piece is refused there as at every line inside an operation ("start at Facing 1 instead of a line"). A re-export for another work zero gives the same program (Run checks the hash), so the line is still valid after zeroing.
 
 **Tests:** `near-stop.test.ts` (a height grid of 0.25 mm over six programs: adaptive clone group, offset pocket, profile with tabs, facing, slope, V-bit chamfer; at 46 of 83 stops there is a near point, the others keep the pass start; the way down removes nothing, no fast move meets material, the final stock is the whole run's; with the zero moved by 1 mm down, up, or down and sideways still no fast move meets material), `interruption.test.ts`, `commands.piece.test.ts`, `RunPiece.test.tsx`, `RunMode.recovery.test.tsx`, e2e `run-piece`.
+
+## A small cut beside a stopped one (hardening DF1232)
+
+Implemented 2026-12-23. A **quick cut** (the scratch outline is one) or a **calibration cut** has no plan and no file, and cannot be resumed. While a plan's or file's cut that was stopped, failed or was interrupted can still be resumed, such a cut leaves that one's journal, program copy, run record and operation record alone, in the session and at the next launch, and keeps no record of its own. There is one journal, and it belongs to the cut that needs it. Air passes and laser tests never have a record ([No trace](run-air-pass.md#no-trace)). Homing, probing, the stock map and outline tracing are no streamed jobs and never touched it.
+
+- **Can be resumed** (`leftToResume` in `src/core/run/journal.ts`): the last run did not finish, or an operation of its record is stopped, or the journal on disk is of such a run (also when a run on the virtual machine came in between). Otherwise the small cut is recorded and journaled as before: after a finished run, or after Dismiss at the next launch.
+- **Replaced** by the next plan or file run, as before; a run refused at its start puts it back.
+- **How the small cut ended** is said by its name ("Quick cut stopped"), also above the recovery panel. Its failure dialog offers no resume.
+- **Power or connection lost** during or after it is not the stopped cut's: that record does not change. The position is still marked lost, so the machine must be homed. "The machine lost power…" is offered after a small cut that stopped or failed.
+- **What resuming still checks.** The small cut may have changed the stock, the tool and the zero:
+  - A resume at an operation or a line waits at its tool, where Z zero is set, and the start asks for the piece. After a tool DFYOM does not know, every run waits at its first tool.
+  - `keepTool` (no wait at the tool) is refused once a small cut ran, also after a restart: the spindle's record says so (`cutSince`) until the next plan or file run.
+  - The recovery panel's ticks and "The work zero is right" are cleared by any job that ran since, so its steps are gone through again. The step compares the work zero with the run's.
+- **Limits.** If DFYOM or the computer crashes during the small cut, the next launch shows the stopped cut only, not that a small cut was under way (the spindle may still be on until DFYOM connects, which resets the controller). After a plain Stop nothing says that X/Y zero was moved since, as for a zero set by hand ([a moved work zero](#the-way-down-and-a-moved-work-zero)).
+
+**Tests:** `commands.kept-cut.test.ts` (finished, stopped, cable pulled, app quit, restart, a run on the virtual machine in between, `keepTool`, replaced and put back, nothing to resume), `RunMode.recovery.test.tsx`.
 
 ## Start at and resume name the place (hardening DF248)
 

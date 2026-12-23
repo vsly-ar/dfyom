@@ -42,7 +42,7 @@ The footprint (every feed move below Z0, tool radius included, arcs with their b
 
 `run.calibration.start` makes every check `run.job.start` makes before it exports ([run.md § 4](run.md#4-before-a-real-run-streams)): the plan runnable on this connection (finalized on a real machine), the `$$` check, Idle and homed, the alignment gate, the connection reserved; then it builds the program again at the live work zero and refuses on any placement problem (`plan.check`) or soft-limit or work-area finding (`run.softLimit`). **Run.md § 7 gains "a calibration program DFYOM generated"** (Q222).
 
-A calibration job carries **no plan or file about** it: it marks no operation cut (DF135), and leaves no run to resume (DF129): an interrupted cut is cut again on a fresh spot (the dialog says so). `job.pause` is a feed hold, as a plan run's.
+A calibration job carries **no plan or file about** it: it marks no operation cut (DF135), and leaves no run to resume (DF129): an interrupted cut is cut again on a fresh spot (the dialog says so). A stopped plan or file cut can still be resumed after it ([run-recovery.md](run-recovery.md#a-small-cut-beside-a-stopped-one-hardening-df1232)). `job.pause` is a feed hold, as a plan run's.
 
 ## Suggestions
 
