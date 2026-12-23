@@ -7,6 +7,7 @@ import { expectErrCode, expectOk } from '../../shared/testing/result'
 import { closeClients, ui, waitFor } from './commands.fixture'
 import {
   begin,
+  check,
   connect,
   finish,
   home,
@@ -316,5 +317,65 @@ describe('beside other cuts', () => {
     const last = await quickCut(t)
     expectOk(await finish(t, last))
     expect(d.journal!.job.jobId).toBe(last.jobId)
+  }, 60_000)
+})
+
+// Spec: docs/modes/run-recovery.md#a-work-zero-moved-since-the-stop-hardening-df1234
+describe('the work zero moved since a stop (DF1234)', () => {
+  const move = async (t: T, x: number, y: number, z = 0) => {
+    const [a, b, c] = t.status().workZero
+    const { mpos } = t.status()
+    const values = [mpos[0] - a - x, mpos[1] - b - y, mpos[2] - c - z]
+    expectOk(await t.run('run.workZero.set', { axes: ['x', 'y', 'z'], values }, ui))
+    expect(await waitFor(() => Math.abs(t.status().workZero[0] - a - x) < 1e-6)).toBe(true)
+  }
+  const said = async (t: T, args: object) =>
+    (expectOk(await check(t, args)) as { zeroMoved?: { x?: number; y?: number; run: number[] } })
+      .zeroMoved
+
+  it('the check of a resume says which axes and by how much; a new piece, Z and a rounding say nothing', async () => {
+    const { t, d } = await session()
+    await stopInPocket(t)
+    const ran = [...t.status().workZero]
+    const resume = { from: pocketOf(t), piece: 'same' }
+    expect(t.status().operationRecord?.workZero).toEqual(ran)
+    expect(await said(t, resume)).toBeUndefined()
+    // a new tool's touch-off, and a rounding of the report
+    await move(t, 0.004, -0.004, -1.5)
+    expect(await said(t, resume)).toBeUndefined()
+
+    await move(t, 2.5, 0)
+    const moved = await said(t, resume)
+    expect(moved?.x).toBeCloseTo(2.504, 3)
+    expect(moved).not.toHaveProperty('y')
+    expect(moved?.run.slice(0, 2)).toEqual(ran.slice(0, 2))
+    // the whole program on a new piece is no resume, and nothing is refused
+    expect(await said(t, { piece: 'new' })).toBeUndefined()
+    expect(await said(t, {})).toBeUndefined()
+
+    // the next session reads it from the journal, one of an earlier version from the run's zero
+    const { workZero: _w, ...older } = d.journal!.operations!
+    const next = (await session({ ...d, journal: { ...d.journal!, operations: older } })).t
+    expect(next.status().operationRecord?.workZero).toEqual(ran)
+    const at = next.status().workZero
+    await move(next, ran[0]! - at[0], ran[1]! - at[1])
+    expect(await said(next, resume)).toBeUndefined()
+    await move(next, 0, -0.2)
+    expect(await said(next, resume)).toEqual({ y: expect.closeTo(-0.2, 3), run: ran })
+
+    // it cuts there, and that is the zero the next resume compares with
+    const cut = await begin(next, resume)
+    expectOk(await finish(next, cut))
+    expect(next.status().operationRecord?.workZero?.[1]).toBeCloseTo(ran[1]! - 0.2, 3)
+  }, 60_000)
+
+  it('a file resumed at a line too', async () => {
+    const { t } = await session()
+    const cut = await begin(t, { file: FILE })
+    expect(await moving(t)).toBe(true)
+    await abort(t, cut)
+    await move(t, 0, 3)
+    expect(await said(t, { file: FILE, fromLine: 8 })).toMatchObject({ y: expect.closeTo(3, 3) })
+    expect(await said(t, { file: FILE })).toBeUndefined()
   }, 60_000)
 })

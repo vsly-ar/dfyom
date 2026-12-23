@@ -73,6 +73,21 @@ describe('the same piece or a new one (DF694)', () => {
     })
   })
 
+  it('the work zero moved since the stop (DF1234): how far, and the start stays enabled', async () => {
+    const t = await renderRun()
+    t.machine.zeroMoved = { x: 2.5, y: -0.4, run: [-292.5, -179.6, -20] }
+    const { d, second } = await resume(t)
+    await piece(d)
+    expect(await d.findByText('Work zero differs from the run')).toBeVisible()
+    expect(d.getByText(/^Moved X \+2\.50* · Y −0\.40* mm$/)).toBeVisible()
+    expect(d.getByText(/^Now X .* · run X −?-?292\.50* Y .*179\.60* mm$/)).toBeVisible()
+    await waitFor(() => expect(d.getByRole('button', { name: 'Resume run' })).toBeEnabled())
+    expect(t.callsOf('run.job.check').at(-1)).toMatchObject({ from: second })
+    await expectNoAxeViolations()
+    await t.user.click(option(d, 'New piece'))
+    await waitFor(() => expect(d.queryByText('Work zero differs from the run')).toBeNull())
+  })
+
   it('New piece: the advice, Start stays disabled; it stays chosen at another start', async () => {
     const t = await renderRun()
     const { d, first, second, setup } = await resume(t)

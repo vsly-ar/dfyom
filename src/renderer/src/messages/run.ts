@@ -3822,7 +3822,10 @@ export const runMessages = {
       title: 'Check the work zero',
       same: (xyz: string) => `Same as the run · ${xyz} (G54)`,
       sameHint: 'The controller kept the work zero (G54), the same as during the run.',
-      differs: 'Differs from the run',
+      differs: 'Work zero differs from the run',
+      differsHint:
+        'The zero was set again after the run cut, by hand or by another cut. The program runs from the zero as it is now, so what is left is cut this far from what was cut before.',
+      movedBy: (by: string, unit: string) => `Moved ${by} ${unit}`,
       differsValues: (now: string, then: string) => `Now ${now} · run ${then}`,
       restore: 'Restore the run’s work zero',
       restoreTitle: 'Restore the run’s work zero?',

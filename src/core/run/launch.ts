@@ -83,7 +83,12 @@ function withOperations(r: LaunchRecord | undefined, j: RunJournal): LaunchRecor
   if (r === undefined || j.operations === undefined) return r
   const operations = interruptedRecord(j.operations)
   // DF694: a crash leaves no end: the journal's last write
-  return { ...r, operations: { ...operations, endedAt: operations.endedAt ?? j.updatedAt } }
+  // DF1234: a journal of an earlier version has the zero of the run only
+  const workZero = operations.workZero ?? j.workZero.last
+  return {
+    ...r,
+    operations: { ...operations, workZero, endedAt: operations.endedAt ?? j.updatedAt },
+  }
 }
 
 function interruptedLaunch(

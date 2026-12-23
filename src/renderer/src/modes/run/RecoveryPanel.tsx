@@ -26,6 +26,7 @@ import {
 import type { Interruption, LaunchInfo } from '../../../../core/run/interruption'
 import { programHash } from '../../../../core/run/recovery'
 import type { LastRun, RunStatus } from '../../../../core/run/service'
+import { zeroMoved } from '../../../../core/run/zero-moved'
 import { lengthSource } from '../../messages/dfm'
 import { runMessages, runTip, type RunTopic } from '../../messages/run'
 import { useShell } from '../../shell/ShellContext'
@@ -53,6 +54,7 @@ import {
 } from './machine-state'
 import { findingText, mayGo, MoveGuardFinding, useGoAnyway, useMoveGuard } from './MoveGuardFinding'
 import { useRunPlan } from './run-plan'
+import { ZeroDiffers } from './ZeroDiffers'
 import { resumeChanges, setupClearance } from './plan-info'
 import { useRun, useRunStore, useRunUnits, type RecoveryUi } from './run-store'
 import styles from './Run.module.css'
@@ -143,10 +145,6 @@ function Xyz({ v, units }: { v: readonly number[]; units: UnitSystem }): React.J
     </span>
   )
 }
-
-/** Same G54 within 1 µm per axis. */
-const sameZero = (a: readonly number[], b: readonly number[]): boolean =>
-  a.every((v, k) => Math.abs(v - (b[k] ?? 0)) < 0.001)
 
 /**
  * DF228 RL10: a label or value with its sentence behind a plain (i) (labels, not sentences;
@@ -680,7 +678,7 @@ function ZeroStep({
   const gateId = useId()
   const known = isConnected(status) && status.homed
   const run = i.workZero.last
-  const same = sameZero(status.workZero, run)
+  const moved = zeroMoved(status.workZero, run)
   const unit = runMessages.dro.units[units]
   const gate = goToOpenGate(status, { noJob: true })
   const last = i.lastReport
@@ -690,34 +688,25 @@ function ZeroStep({
         <Line topic="resumeCheck" label={m.zero.info} info={m.zero.unknownHint} muted>
           {m.zero.unknown}
         </Line>
-      ) : same ? (
+      ) : moved === undefined ? (
         <Line topic="resumeCheck" label={m.zero.info} info={m.zero.sameHint}>
           {m.zero.same(`${xyz(status.workZero, units)} ${unit}`)}
         </Line>
       ) : (
-        <div className={styles['notice']} data-tone="warning" role="note">
-          <Icon name="warning" />
-          <div>
-            <p className={styles['why']}>
-              <strong>{m.zero.differs}</strong>
-            </p>
-            <p className={styles['why']}>
-              {m.zero.differsValues(`${xyz(status.workZero, units)}`, `${xyz(run, units)} ${unit}`)}
-            </p>
-            <div className={styles['buttons']}>
-              <Button size="sm" onClick={() => setRestore(true)}>
-                {m.zero.restore}
-              </Button>
-            </div>
+        <ZeroDiffers moved={moved} now={status.workZero} units={units}>
+          <div className={styles['buttons']}>
+            <Button size="sm" onClick={() => setRestore(true)}>
+              {m.zero.restore}
+            </Button>
           </div>
-        </div>
+        </ZeroDiffers>
       )}
       {stockMoved ? (
         <Line topic="resumeCheck" label={m.zero.movedInfo} info={m.zero.movedHint}>
           {m.zero.moved}
         </Line>
       ) : null}
-      {known && !same && i.launch?.machine.target === 'virtual' ? (
+      {known && moved !== undefined && i.launch?.machine.target === 'virtual' ? (
         <Line label={m.zero.info} info={m.launch.virtualNoteHint} muted>
           {m.launch.virtualNote}
         </Line>

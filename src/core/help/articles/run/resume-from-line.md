@@ -29,6 +29,8 @@ After a stop, **Resume at** starts with **Near where it stopped**: a few seconds
 
 This is the way to correct a zero: stop, set it, resume. What was already cut keeps the old zero, so a small step can stay in the floor. For an exact floor, or after a large change, choose the operation in the list instead.
 
+When X or Y zero moved since the run, the pre-flight says how far: **Work zero differs from the run**. What is left is then cut that far from what was cut before. If you moved it on purpose, start; if a quick cut or a jog moved it, set the zero back first. Z is not compared: you set it at every tool.
+
 The start of the pass and the operations follow in the list. When no safe point lies inside the pass, and after a changed plan, the list has only those.
 
 ## Same piece or new

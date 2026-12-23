@@ -592,6 +592,14 @@ describe('Recovery panel (DF129 RC5)', () => {
     // step 4: the work zero as during the run; the stock was not ticked: re-zero X/Y
     expect(await within(panel).findByText(/^Same as the run · X /)).toBeVisible()
     expect(panel).toHaveTextContent('Stock moved · set X and Y zero')
+    // DF1234: another one says how far, on every axis, with the way back
+    const ran = t.machine.status.workZero
+    t.machine.push({ workZero: [ran[0] + 1.5, ran[1], ran[2] - 0.25] })
+    expect(await within(panel).findByText('Work zero differs from the run')).toBeVisible()
+    expect(panel).toHaveTextContent(/Moved X \+1\.50* · Z −0\.250* mm/)
+    expect(within(panel).getByRole('button', { name: /^Restore the run/ })).toBeVisible()
+    t.machine.push({ workZero: ran })
+    expect(await within(panel).findByText(/^Same as the run · X /)).toBeVisible()
     // Go to the last position: GoTo's safe order, confirmed first
     await t.user.click(within(panel).getByRole('button', { name: 'Go to the last position' }))
     const go = await screen.findByRole('dialog', { name: 'Go to the last position?' })

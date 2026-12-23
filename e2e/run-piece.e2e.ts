@@ -197,6 +197,21 @@ test('run: a start after a stopped run is on the same piece; a new one is sent b
   await inspector.getByRole('button', { name: 'Resume from…' }).click()
   await samePiece(resume)
   await expect(start).toBeEnabled({ timeout: 60_000 })
+  // DF1234: the zero moved since the stop: said, never refused; back again: nothing
+  const moveX = async (by: number) => {
+    const { wpos } = await bridgeCall<{ wpos: number[] }>(page, 'run.status.get')
+    await bridgeCall(page, 'run.workZero.set', { axes: ['x'], values: [wpos[0]! - by, 0, 0] })
+  }
+  const differs = resume.getByText('Work zero differs from the run')
+  await expect(differs).toHaveCount(0)
+  await moveX(2.5)
+  await expect(differs).toBeVisible({ timeout: 60_000 })
+  await expect(resume.getByText(/^Moved X \+2\.50* mm$/)).toBeVisible()
+  await expect(start).toBeEnabled({ timeout: 60_000 })
+  await shots(page, 'zero-moved')
+  await moveX(-2.5)
+  await expect(differs).toHaveCount(0, { timeout: 60_000 })
+  await expect(start).toBeEnabled({ timeout: 60_000 })
   await start.click()
   await expect(resume).toBeHidden()
   const complete = page.getByText(/^Run complete: [\d,]+ lines in/)

@@ -33,6 +33,7 @@ import { activeJob, isConnected, isHeld } from './machine-state'
 import { stopAndStartNextFlag, type SkipTarget } from './run-skip'
 import { runMessages } from '../../messages/run'
 import type { Piece } from '../../../../core/run/piece'
+import type { ZeroMoved } from '../../../../core/run/zero-moved'
 import type {
   LaserFire,
   LaserMove,
@@ -396,6 +397,8 @@ export type PreflightCheck =
       readonly airPass?: AirPassView | undefined
       /** DF712: the first tool, when the run waits at it: not known to be in the spindle. */
       readonly waitsForTool?: { readonly n: number; readonly name: string } | undefined
+      /** DF1234: the X/Y work zero moved since the last run cut this piece. */
+      readonly zeroMoved?: ZeroMoved | undefined
       /** DF234 LZ3: a file that looks like a laser job, in spindle mode. */
       readonly laserFile?: true | undefined
       /** DF234 LZ4: the laser the program fires, for the safety list. */
@@ -3125,6 +3128,7 @@ export function createRunStore(
           outline?: OutlineView
           airPass?: AirPassView
           waitsForTool?: { n: number; name: string }
+          zeroMoved?: ZeroMoved
           laserFile?: true
           laser?: LaserFactsView
         }
@@ -3139,6 +3143,7 @@ export function createRunStore(
             outline: value.outline,
             airPass: value.airPass,
             waitsForTool: value.waitsForTool,
+            zeroMoved: value.zeroMoved,
             laserFile: value.laserFile,
             laser: value.laser,
           },

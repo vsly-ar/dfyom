@@ -31,6 +31,7 @@ import { SoftLimitRefusal, SoftLimitResult } from './RunDialogs'
 import { OutlineRow } from './OutlineTraceDialog'
 import { RunDialogFooter } from './RunStop'
 import { StartAtSection, usePreflightStart } from './StartAt'
+import { PreflightZeroMoved } from './ZeroDiffers'
 import { AirPassSettings, CutFindings, RunKindChoice } from './AirPass'
 import { useMachineOverrideLimits } from './OverridesSection'
 import styles from './Run.module.css'
@@ -318,6 +319,7 @@ export function FilePreflightDialog({
       {runKind === undefined ? null : <RunKindChoice />}
       {air ? <AirPassSettings check={current} units={units} manualSpindle={byHand} ofFile /> : null}
       <StartAtSection current={current} units={units} />
+      <PreflightZeroMoved check={current} now={status.workZero} units={units} />
       {serial && !air ? (
         <div className={styles['notice']} role="note">
           <Icon name="info" />

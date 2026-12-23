@@ -1317,6 +1317,8 @@ export class MachineClient implements MachineService {
           }
         : undefined,
     )
+    // DF1234: a file's too, whose zero says nothing on the other kind of connection
+    if (job.serial) job.record = { ...job.record, real: true }
     this.updateRecord(job)
   }
 
@@ -1324,6 +1326,10 @@ export class MachineClient implements MachineService {
   private updateRecord(job: Job): void {
     const timeline = job.timeline
     if (job.record === undefined || job.ops === undefined || timeline === undefined) return
+    // DF1234: the zero it cuts at; one set at a wait counts once the job goes on
+    const h = this.hostStatus
+    if (h !== undefined && (job.record.workZero === undefined || h.job?.phase === 'streaming'))
+      job.record = { ...job.record, workZero: h.workZero }
     const record = liveRecord(job.record, this.recordJob(job, timeline), job.executing?.line)
     this.opRecord = record
     this.journal(this.recorder(job.jobId)?.setOperationRecord(record) === true)

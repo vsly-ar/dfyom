@@ -109,6 +109,7 @@ import { useRunPlan } from './run-plan'
 import { StartAtSection, usePreflightStart } from './StartAt'
 import { refusalLines, softLimitText } from './soft-limits'
 import { PieceChoice } from './PieceChoice'
+import { PreflightZeroMoved } from './ZeroDiffers'
 import { AirPassSettings, airPassFailure, CutFindings, RunKindChoice } from './AirPass'
 import { FilePreflightDialog } from './RunFile'
 import {
@@ -592,6 +593,7 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
       ) : null}
       {resume || allCut ? null : <StartAtSection current={current} units={units} />}
       <PieceChoice />
+      <PreflightZeroMoved check={current} now={status.workZero} units={units} />
       {resume || allCut || surfaceMap === undefined || surfaceMap === null ? null : (
         <div className={styles['notice']} role="group" aria-label={runMessages.surface.follow}>
           <div>

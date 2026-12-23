@@ -265,7 +265,7 @@ test('after a crash: the next launch offers the panel; open the project, connect
     await expect(mach.getByText('Idle')).toBeVisible({ timeout: 60_000 })
 
     // the virtual machine forgot G54: restore the run's, then go on
-    await expect(panel.getByText('Differs from the run', { exact: true })).toBeVisible()
+    await expect(panel.getByText('Work zero differs from the run', { exact: true })).toBeVisible()
     await panel.getByRole('button', { name: 'Restore the run’s work zero' }).click()
     const restore = p.getByRole('alertdialog', { name: 'Restore the run’s work zero?' })
     await restore.getByRole('button', { name: 'Restore the run’s work zero' }).click()

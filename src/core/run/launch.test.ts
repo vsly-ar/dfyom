@@ -136,7 +136,9 @@ describe('launchRecord (DF129 RC6)', () => {
       const r = launchRecord({ journal: { ...j, state, operations } })!
       expect(r.lastRun).toBeUndefined()
       expect(r.program).toBeUndefined()
-      expect(r.operations).toEqual({ ...operations, endedAt: j.updatedAt })
+      // DF1234: the work zero of the run, which this record does not have itself
+      const workZero = j.workZero.last
+      expect(r.operations).toEqual({ ...operations, workZero, endedAt: j.updatedAt })
     }
   })
 

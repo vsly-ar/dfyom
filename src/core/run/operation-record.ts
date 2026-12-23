@@ -9,6 +9,7 @@
  * Doc: docs/modes/run-operations.md#the-run-record-across-jobs, #operation-status, #stop-line
  */
 import { z } from 'zod'
+import { Vec3Schema } from './host/protocol'
 import { originalLine, type ResumedOrigin } from './interruption'
 import {
   fileOperations,
@@ -105,6 +106,12 @@ export const OperationRecordSchema = z.object({
   partial: z.number().int().exactOptional(),
   /** Hardening DF694: ISO time the last job ended (absent while it runs), for the piece choice. */
   endedAt: z.string().max(40).exactOptional(),
+  /**
+   * Hardening DF1234: the work zero (G54, machine mm) the last job cut at, and where the plan had it
+   * on the setup's stock (mm from the corner), for `zeroMovedSince`.
+   */
+  workZero: Vec3Schema.exactOptional(),
+  zeroAt: z.tuple([z.number(), z.number()]).exactOptional(),
   /** DF691: the jobs ran on a real machine (a record of the virtual one proves nothing there). */
   real: z.literal(true).exactOptional(),
 })
@@ -298,6 +305,7 @@ export function startRecord(
     ...(cuts?.plan === undefined ? {} : { plan: cuts.plan }),
     ...(stands.length === 0 ? {} : { stands }),
     ...(cuts?.partial === true && first !== undefined ? { partial: first } : {}),
+    ...(cuts?.zeroAt === undefined ? {} : { zeroAt: [...cuts.zeroAt] as [number, number] }),
     ...(cuts?.real === true ? { real: true as const } : {}),
   }
 }
@@ -310,6 +318,8 @@ export interface StartCuts {
   readonly plan?: { readonly planId: string; readonly setupId: string }
   /** It started inside an operation, past the line that one had stopped at. */
   readonly partial?: boolean
+  /** DF1234: where the plan has the work zero on the setup's stock (mm from its corner). */
+  readonly zeroAt?: readonly [number, number]
   readonly real: boolean
 }
 

@@ -117,7 +117,7 @@ A checklist the user ticks (not enforced, but the next step says when something 
 
 ### Step 5 · Check the work zero
 
-- "The controller kept the work zero: **X −412.300 Y −233.000 Z −88.100** (G54), the same as during the run." (or, in warning tone, "The work zero differs from the run's: X −410.000 now, −412.300 during the run. Set it back?" with "Restore the run's work zero", which writes the journal's G54 with `run.workZero.set`; confirmed.)
+- "The controller kept the work zero: **X −412.300 Y −233.000 Z −88.100** (G54), the same as during the run." (or, in warning tone, "Work zero differs from the run", how far it moved and both zeros, with "Restore the run's work zero", which writes the journal's G54 with `run.workZero.set`; confirmed.)
 - **"Go to the last position, above the stock"**: a [Go to](run-goto.md) prefilled with the last seen X/Y at the safe height: the bit should hang right above the cut it was making. **"Go to the work zero"** the same for the zero corner. Both open the Go to dialog (preview, Enter), never move directly.
 - If the bit was changed or slipped: Z is set again at the tool wait of the resume (Probe Z or "Set Z zero here"), so this step does not ask for it.
 - If the stock moved (step 3 unticked): "set X and Y zero again where the setup puts it" (Set X/Y zero; DF915: never "the stock's zero corner", which a part or offset zero is not); resuming after a moved stock is at the user's risk, and the step says so.
@@ -480,9 +480,24 @@ Implemented 2026-12-23. A **quick cut** (the scratch outline is one) or a **cali
   - A resume at an operation or a line waits at its tool, where Z zero is set, and the start asks for the piece. After a tool DFYOM does not know, every run waits at its first tool.
   - `keepTool` (no wait at the tool) is refused once a small cut ran, also after a restart: the spindle's record says so (`cutSince`) until the next plan or file run.
   - The recovery panel's ticks and "The work zero is right" are cleared by any job that ran since, so its steps are gone through again. The step compares the work zero with the run's.
-- **Limits.** If DFYOM or the computer crashes during the small cut, the next launch shows the stopped cut only, not that a small cut was under way (the spindle may still be on until DFYOM connects, which resets the controller). After a plain Stop nothing says that X/Y zero was moved since, as for a zero set by hand ([a moved work zero](#the-way-down-and-a-moved-work-zero)).
+- **Limits.** If DFYOM or the computer crashes during the small cut, the next launch shows the stopped cut only, not that a small cut was under way (the spindle may still be on until DFYOM connects, which resets the controller). A zero moved since is said by the [pre-flight of the resume](#a-work-zero-moved-since-the-stop-hardening-df1234).
 
 **Tests:** `commands.kept-cut.test.ts` (finished, stopped, cable pulled, app quit, restart, a run on the virtual machine in between, `keepTool`, replaced and put back, nothing to resume), `RunMode.recovery.test.tsx`.
+
+## A work zero moved since the stop (hardening DF1234)
+
+Implemented 2026-12-23. After a plain Stop there is no recovery panel, so nothing said that X/Y zero was moved since, by hand or by a quick cut's own zero: the resume cuts at the new place. The pre-flight now says it, as a note that never blocks (moving the zero can be [the reason for the stop](#the-way-down-and-a-moved-work-zero)): "Work zero differs from the run", how far on which axes, and both zeros. The recovery panel's [step 5](#step-5--check-the-work-zero) uses the same comparison and note (`src/core/run/zero-moved.ts`, `ZeroDiffers.tsx`), for all three axes and with its button.
+
+- **Kept** in the [operation record](run-operations.md#the-run-record-across-jobs): `workZero`, the G54 the last job cut at (a zero set at a wait counts once the job goes on), and `zeroAt`, where the plan has the zero on the setup's stock. The journal holds both; for a journal of an earlier version the run's own work zero is taken.
+- **X and Y only.** Z is set anew at every tool, and the resume waits at its tool, so another Z is normal.
+- **More than 0.01 mm**, as for the surface map. Less is a rounding. A second touch-off of the same edge that comes out 0.03 mm away is said: it is a step in the wall.
+- **Compared on the stock.** When the plan's own zero was put elsewhere since (`zeroAt` differs), the same stock has another G54: only the rest of the difference is said.
+- **When.** A start that goes on with the last run's piece: at an operation, a pass or a line, or one that counts on what the run cut ("Same as the last run", "Everything before this start is cut"); of the same setup, or the file at a line, on the same kind of connection. Not with "New piece", not for a run from the beginning, not for an air pass, and not when the last run cut nothing or finished everything: the next start is another piece then.
+- **Agents** get it from `run.job.check` (`zeroMoved`: mm per axis, and the zero of the run).
+
+**Limit.** The record has one zero, the last one cut at. An operation cut before an earlier move is not compared.
+
+**Tests:** `commands.kept-cut.test.ts` (§ DF1234), `RunPiece.test.tsx`, `RunMode.recovery.test.tsx`, e2e `run-piece`, `run-recovery-launch`.
 
 ## Start at and resume name the place (hardening DF248)
 

@@ -7,6 +7,7 @@ import { expect } from 'vitest'
 import { planSetup } from '../../../../core/plan/plan.fixture'
 import { libraryInput, machineValues } from '../../../../core/library/library.fixture'
 import { closedStatus, type RunStatus } from '../../../../core/run/service'
+import type { ZeroMoved } from '../../../../core/run/zero-moved'
 import { resumePoints, resumeProgram, scanProgram } from '../../../../core/run/recovery'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import type { CallReply } from '../../../../shared/preload-api'
@@ -82,6 +83,8 @@ export interface Machine {
   air: (lift: number | undefined) => AirPassView | AppErrorData
   /** DF712: the first tool `run.job.check` says the run waits at. */
   waitsForTool?: { n: number; name: string }
+  /** DF1234: how far the work zero moved since the stop, on a start that goes on (not a new piece). */
+  zeroMoved?: ZeroMoved
   /** DF129 RC3: a file's prepared lines, for `run.job.check { file, fromLine }`. */
   fileLines?: readonly string[]
   /** The plan's program instead of `TWO_PASSES`. */
@@ -214,6 +217,9 @@ export function scriptMachine(bridge: FakeBridge): Machine {
       findings: m.findings,
       ...(air === undefined ? {} : { airPass: air }),
       ...(m.waitsForTool === undefined ? {} : { waitsForTool: m.waitsForTool }),
+      ...(m.zeroMoved === undefined || piece === 'new' || (from ?? fromLine) === undefined
+        ? {}
+        : { zeroMoved: m.zeroMoved }),
       ...(program === true
         ? {
             program: {
