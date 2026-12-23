@@ -54,6 +54,12 @@ export interface OpenEntry {
 
 /** The line lies this share of D farther out than R + the allowance (its slot inside the pad). */
 export const PAD_SHARE = 0.02
+/**
+ * DF1091: an entry in the air starts this many R before the opening's end the passes come from:
+ * the first passes are then turned along the opening where the material begins, and leave no
+ * scrap at that end (measured 0–1 R: proposal-side-entry.md#where-the-passes-start-df1091).
+ */
+const START_BEYOND = 0.75
 /** The line is at least D and at most this many D long. */
 export const RAMP_MAX = 2
 
@@ -86,6 +92,51 @@ function stadium(port: Region2dPort, a: Vec2, b: Vec2, r: number): AppResult<Reg
 const axes = (k: 0 | 1): { across: 0 | 1; along: 0 | 1 } =>
   k === 0 ? { across: 0, along: 1 } : { across: 1, along: 0 }
 
+/** A side of the frame (its outward normal, the axis across it, its coordinate) the region opens past. */
+interface Side {
+  readonly n: readonly [number, number]
+  readonly k: 0 | 1
+  readonly at: number
+}
+
+/**
+ * The stretch of `side` (between `from` and `to` along it: not past a corner of the frame) the
+ * loops reach past it: their edges clipped there, so an opening over a corner counts up to it.
+ */
+function openAlong(
+  loops: readonly (readonly Vec2[])[],
+  side: Side,
+  from: number,
+  to: number,
+): readonly [number, number] | undefined {
+  const { across, along } = axes(side.k)
+  const n = side.n[across]
+  let min = Infinity
+  let max = -Infinity
+  for (const l of loops)
+    for (const [k, p] of l.entries()) {
+      const q = l[(k + 1) % l.length]!
+      // the part u0..u1 of the edge past the side and beside it
+      let u0 = 0
+      let u1 = 1
+      const keep = (a: number, b: number) => {
+        if (a < 0 && b < 0) u1 = -1
+        else if (a < 0) u0 = Math.max(u0, a / (a - b))
+        else if (b < 0) u1 = Math.min(u1, a / (a - b))
+      }
+      keep((p[across] - side.at) * n - 1e-6, (q[across] - side.at) * n - 1e-6)
+      keep(p[along] - from, q[along] - from)
+      keep(to - p[along], to - q[along])
+      if (u0 > u1) continue
+      for (const u of [u0, u1]) {
+        const s = p[along] + u * (q[along] - p[along])
+        min = Math.min(min, s)
+        max = Math.max(max, s)
+      }
+    }
+  return max > min ? [min, max] : undefined
+}
+
 const overlaps = (r: Rect, s: Rect): boolean =>
   r[0] < s[2] && r[2] > s[0] && r[1] < s[3] && r[3] > s[1]
 
@@ -93,7 +144,8 @@ const overlaps = (r: Rect, s: Rect): boolean =>
  * The entry and its pad of a pocket opened into the waste, from `centres` (the open region's
  * tool-centre region, R + the allowance in): on the frame's side with the widest opening (its
  * tool-centre region past that side, measured along it), the first side of equals in the order
- * left, right, front, back; undefined when nothing opens past a side or every pad meets another
+ * left, right, front, back; DF1091: where that opening runs on round corners of the frame, on the
+ * side the passes come from, at the opening's end there; undefined when nothing opens past a side or every pad meets another
  * part's frame. `climb`: the passes' direction (the first pass keeps the material on its
  * cutting side); `plunge`: the pass's entry is Plunge.
  */
@@ -110,39 +162,65 @@ export function openPad(
   const D = 2 * R
   const f = rectOf(o.frame)
   const st = rectOf(o.stock)
-  const points = centres.pieces.flatMap((p) =>
-    [p.outer, ...p.holes].flatMap((l) => flattenLoop(l, 0.01)),
+  const loops = centres.pieces.flatMap((p) =>
+    [p.outer, ...p.holes].map((l) => flattenLoop(l, 0.01)),
   )
   const reach = R + o.allowance
   const dist = reach + PAD_SHARE * D
-  // per side: its outward normal, the axis along it, the side's coordinate
+  // per side, in the order a climb pass (the material on its right) runs along them: its outward
+  // normal, the axis along it, the side's coordinate
   const sides = [
     { n: [-1, 0], k: 0, at: f[0] },
+    { n: [0, 1], k: 1, at: f[3] },
     { n: [1, 0], k: 0, at: f[2] },
     { n: [0, -1], k: 1, at: f[1] },
-    { n: [0, 1], k: 1, at: f[3] },
   ] as const
-  const found: { side: (typeof sides)[number]; lo: number; hi: number }[] = []
-  for (const side of sides) {
-    const { across, along } = axes(side.k)
-    const n = side.n[across]
-    let min = Infinity
-    let max = -Infinity
-    for (const p of points) {
-      // past the side, and beside it (not past a corner of the frame)
-      if ((p[across] - side.at) * n <= 1e-6) continue
-      const s = p[along]
-      if (s < lo(f, along) || s > hi(f, along)) continue
-      min = Math.min(min, s)
-      max = Math.max(max, s)
-    }
-    if (max > min) found.push({ side, lo: min, hi: max })
+  /** The way (±1 along its axis) the first pass runs on a side. */
+  const wayOf = (side: (typeof sides)[number]): 1 | -1 => {
+    const right = side.k === 0 ? -side.n[0] : side.n[1]
+    return right > 0 === o.climb ? 1 : -1
   }
-  found.sort((x, y) => y.hi - y.lo - (x.hi - x.lo))
-  for (const { side, lo: from, hi: to } of found) {
+  interface Opening {
+    readonly side: (typeof sides)[number]
+    readonly lo: number
+    readonly hi: number
+  }
+  const found: Opening[] = []
+  for (const side of sides) {
+    const { along } = axes(side.k)
+    const range = openAlong(loops, side, lo(f, along), hi(f, along))
+    if (range !== undefined && range[1] - range[0] > 1e-6)
+      found.push({ side, lo: range[0], hi: range[1] })
+  }
+  // the widest first; of equals left, right, front, back
+  const rank = (x: Opening) => 2 * x.side.k + (x.side.n[x.side.k] > 0 ? 1 : 0)
+  found.sort((x, y) => {
+    const d = y.hi - y.lo - (x.hi - x.lo)
+    return Math.abs(d) > 1e-6 ? d : rank(x) - rank(y)
+  })
+  /**
+   * DF1091: where the passes along `x` come from: the side before it round a corner of the frame
+   * the opening runs over, as far back as it goes (all round: `x` itself).
+   */
+  const upstream = (x: Opening): Opening => {
+    let at = x
+    for (;;) {
+      const { along } = axes(at.side.k)
+      const w = wayOf(at.side)
+      if (w > 0 ? at.lo > lo(f, along) + 1e-6 : at.hi < hi(f, along) - 1e-6) return at
+      const k = sides.indexOf(at.side)
+      const before = sides[(k + (o.climb ? 3 : 1)) % 4]!
+      const y = found.find((q) => q.side === before)
+      if (y === undefined || y === x) return y === undefined ? at : x
+      const end = axes(before.k).along
+      if (wayOf(before) > 0 ? y.hi < hi(f, end) - 1e-6 : y.lo > lo(f, end) + 1e-6) return at
+      at = y
+    }
+  }
+  const order = [...new Set(found.flatMap((x) => [upstream(x), x]))]
+  for (const { side, lo: from, hi: to } of order) {
     const { across } = axes(side.k)
     const L = Math.min(RAMP_MAX * D, Math.max(D, to - from))
-    const mid = (from + to) / 2
     const n = side.n[across]
     // the stock's edge within R past the line: the line moved out into the air (a plunge there)
     const edge = n < 0 ? lo(st, across) : hi(st, across)
@@ -151,17 +229,21 @@ export function openPad(
     const out = outside ? Math.max(dist, inAir) : dist
     const c = side.at + n * out
     const at = (s: number): Vec2 => (across === 0 ? [c, s] : [s, c])
-    let a = at(mid - L / 2)
-    let b = at(mid + L / 2)
     // the first pass runs from b back to a with the material (towards the frame) on its cutting
-    // side: right of the travel for climb, left for conventional
-    const h: Vec2 = [a[0] - b[0], a[1] - b[1]]
-    const cut: Vec2 = o.climb ? [h[1], -h[0]] : [-h[1], h[0]]
-    if (cut[0] * -side.n[0] + cut[1] * -side.n[1] < 0) [a, b] = [b, a]
+    // side: right of the travel for climb, left for conventional. DF1091: b at the opening's end
+    // the passes come from (in the air a little before it), so they run its whole length: from
+    // its middle, the stretch behind b was left to short passes across it
+    const way = wayOf(side)
+    const mid = (from + to) / 2
+    const beyond = outside ? START_BEYOND * R : 0
+    const start =
+      way > 0 ? Math.min(mid - L / 2, from - beyond) : Math.max(mid + L / 2, to + beyond)
+    const b = at(start)
+    const a = at(start + way * L)
     const padR = out
     // the pad runs the opening's length (the band's ends lie inside it), and the line's
-    const pa = at(Math.min(from, mid - L / 2))
-    const pb = at(Math.max(to, mid + L / 2))
+    const pa = at(Math.min(from, mid - L / 2, start))
+    const pb = at(Math.max(to, mid + L / 2, start))
     const box: Rect = [
       Math.min(pa[0], pb[0]) - padR,
       Math.min(pa[1], pb[1]) - padR,

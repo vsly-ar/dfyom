@@ -845,73 +845,13 @@ pass rough
   line cut
   line cut
   line cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
   line cut
-  line cut
-  line cut
-  line cut
-  line cut
-  line cut
-  line cut
-  line cut
-  line cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
   arc cut
   arc cut
   line cut
   arc cut
   arc cut
   line cut
-  line cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  line cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  line cut
-  line cut
-  line cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
   arc cut
   arc cut
   arc cut
@@ -929,43 +869,8 @@ pass rough
   arc cut
   arc cut
   arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  line cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  line cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
   line cut
   line cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  line cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
   line cut
   line cut
   arc cut
@@ -979,52 +884,10 @@ pass rough
   arc cut
   arc cut
   arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  line cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
   line cut
   line cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  line cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
   line cut
   line cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
   arc cut
   arc cut
   arc cut
@@ -1053,7 +916,6 @@ pass rough
   line cut
   line cut
   line cut
-  line cut
   arc cut
   arc cut
   arc cut
@@ -1061,19 +923,6 @@ pass rough
   arc cut
   arc cut
   arc cut
-  arc cut
-  arc cut
-  arc cut
-  line cut
-  line cut
-  line cut
-  line cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  line cut
   line cut
   arc cut
   arc cut
@@ -1081,7 +930,7 @@ pass rough
   arc cut
   line cut
   line cut
-  line cut
+  arc cut
   arc cut
   arc cut
   arc cut
@@ -1099,21 +948,7 @@ pass rough
   arc cut
   arc cut
   line cut
-  line cut
   arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  line cut
-  line cut
-  arc cut
-  arc cut
-  line cut
-  line cut
   arc cut
   arc cut
   arc cut
@@ -1133,13 +968,189 @@ pass rough
   arc cut
   arc cut
   arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  line cut
+  line cut
+  line cut
+  line cut
   line cut
   line cut
   arc cut
   arc cut
   arc cut
+  arc cut
   line cut
   line cut
+  line cut
+  line cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  line cut
+  line cut
+  arc cut
+  arc cut
+  line cut
+  line cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  line cut
+  line cut
+  arc cut
+  arc cut
+  line cut
+  line cut
+  line cut
+  line cut
+  line cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  line cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  line cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  line cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  line cut
+  line cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  line cut
+  line cut
+  line cut
+  line cut
+  line cut
+  line cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  line cut
+  line cut
+  line cut
+  line cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  line cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  line cut
+  line cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  line cut
+  line cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  line cut
+  line cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  line cut
+  line cut
+  arc cut
+  arc cut
+  line cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  line cut
+  line cut
+  arc cut
+  arc cut
+  line cut
+  line cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
   line link
   line link
   line link
@@ -1148,16 +1159,14 @@ pass rough
   arc cut
   arc cut
   arc cut
-  arc cut
-  line cut
-  line cut
-  line cut
   line cut
   line cut
   line cut
   line link
   line link
   line link
+  line cut
+  line cut
   arc cut
   arc cut
   arc cut
@@ -1167,12 +1176,6 @@ pass rough
   line cut
   line cut
   line cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
   arc cut
   arc cut
   arc cut
@@ -1187,15 +1190,9 @@ pass rough
   arc cut
   line cut
   line cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
+  line cut
+  line cut
+  line cut
   line cut
   line cut
   arc cut
@@ -1206,7 +1203,10 @@ pass rough
   line cut
   arc cut
   arc cut
-  line cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
   arc cut
   arc cut
   arc cut
@@ -1227,19 +1227,10 @@ pass rough
   line cut
   arc cut
   arc cut
-  line cut
-  line cut
   arc cut
   arc cut
   arc cut
   arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  line cut
-  line cut
   arc cut
   arc cut
   arc cut
@@ -1247,7 +1238,32 @@ pass rough
   arc cut
   arc cut
   line cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
+  arc cut
   line cut
+  line cut
+  line link
   line link
   line link
   line link
