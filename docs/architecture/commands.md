@@ -274,6 +274,18 @@ One plan edit makes the Plan window ask for the operations, the findings, the pe
 - **Over IPC** ([toolpath-tags.ts](../../src/main/toolpath-tags.ts)): the reply of `plan.toolpath.get` to a window names its toolpath by a tag; a window that sends the tag it holds gets the answer without the moves. Agents and the CLI always get the whole answer.
 - **In the window**: the plan's data is loaded once the pending changes of the revision are known, and a load that a newer revision replaced asks for no toolpaths. Toolpaths that did not change stay the same objects, and their lines and GPU buffers are made again only when a drawn toolpath changed.
 
+### Kept by content
+
+An edit makes a new plan record, so what is kept per record is computed again, also where the edit changes nothing of it. The costly steps inside the queries are therefore kept by their **content** (hardening DF1257, [kept-by-content.ts](../../src/core/plan/kept-by-content.ts); measured in [proposal-plan-worker.md](../plans/proposal-plan-worker.md#measured)):
+
+| Kept           | Key                                                                                                                      |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Touch-off spot | The surface's patch, the tool's radius, the plate, the bridging plate, the spot grid and the setup's WCS (`surfaceSpot`) |
+
+- **The key is everything the computation reads,** written as text from its arguments, never a revision or a hand-written list of what matters: an undo finds the answer again, and a kept answer cannot be stale. Setup links, the material check and the holder check have such keys of their own.
+- **Bounded** by entries and by the keys' length; the least recently used goes first. No value made during a trap of the 2D library is kept ([shapes.md](shapes.md#traps-of-the-library)).
+- **Tests:** `kept-answers.test.ts` compares every answer of the plan's queries with one computed afresh (`keptAnswers.on = false`, on an unfrozen copy of the document), over seeded edits, undo, Apply and generation. Whoever adds a kept answer adds the edits that change each of its inputs there. Searches are counted, not timed. Times: `plan-queries.perf.ts` (`npm run perf`).
+
 ## Long-running commands (jobs)
 
 - `dispatch` of a `job` returns `{ jobId }` once started; the queue is released immediately.

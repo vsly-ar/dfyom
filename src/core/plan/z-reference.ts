@@ -39,10 +39,11 @@ import type { OperationGeometry, Vec2 } from '../geometry/model'
 import { rawOff, type RawOff } from '../library/stock'
 import { toGeometryInput } from '../design/geometry-input'
 import { DIRECTION_LABEL } from '../geometry/face'
-import { setupWcs, toWcs, fromWcs } from '../toolpath/wcs'
+import { setupWcs, toWcs, fromWcs, type SetupWcs } from '../toolpath/wcs'
 import { clipRange, type ClipMode } from '../toolpath/tile-clip'
 import { setupZero } from './alignment'
 import type { PlanWarning } from './checks'
+import { keptByContent } from './kept-by-content'
 import { planOperationLabel } from './labels'
 import type { LoadedPlan } from './plan'
 import type { PlanOperationDTO, SetupDTO } from './plan.dto'
@@ -202,6 +203,7 @@ export interface FacingCut {
  */
 export interface SetupFaces {
   readonly direction: Direction
+  readonly wcs: SetupWcs | undefined
   readonly frame: SpotFrame
   readonly grid: number
   readonly plate: number
@@ -316,10 +318,7 @@ function compute(plan: LoadedPlan, port: Region2dPort, bySection = false): PlanR
     const direction = setupDirection(setup)
     const zero = setupZero(plan, setup, port)
     const wcs = setupWcs(direction, setupRotation(setup), stock, zero)
-    const frame: SpotFrame =
-      wcs === undefined
-        ? { toWcs: (p) => p, fromWcs: (p) => p }
-        : { toWcs: (p) => toWcs(p, wcs), fromWcs: (p) => fromWcs(p, wcs) }
+    const frame = spotFrame(wcs)
     // IM10: a tile touches off where it cuts: in the range it owns, inside its reach
     // (docs/modes/z-reference.md#default-rule, docs/modes/tiling.md#ownership-and-clipping)
     const band = setup.tile === undefined ? undefined : tileBand(setup.tile, zero, frame, 'point')
@@ -380,6 +379,7 @@ function compute(plan: LoadedPlan, port: Region2dPort, bySection = false): PlanR
             plate,
             bridge,
             grid,
+            wcs,
             frame,
             surfaces: inBand(port, patches.of(direction), band),
             setupName: setup.name,
@@ -460,6 +460,7 @@ function compute(plan: LoadedPlan, port: Region2dPort, bySection = false): PlanR
     base += setup.operations.length
     faces.set(setup.id, {
       direction,
+      wcs,
       frame,
       grid,
       plate,
@@ -485,6 +486,7 @@ interface RunInput {
   /** DF670: the plate size bridging assumes (mm); 0: no bridging (bit or 3D probe). */
   readonly bridge: number
   readonly grid: number
+  readonly wcs: SetupWcs | undefined
   readonly frame: SpotFrame
   readonly surfaces: readonly FlatSurface[]
   readonly setupName: string
@@ -574,36 +576,73 @@ export function zRefText(z: Pick<ZRefCandidate, 'label' | 'top'>): string {
   return z.top ? `the ${z.label.toLowerCase()}` : z.label
 }
 
-/** Who touches off: the tool's radius, the plate, the bridging plate and the spot grid (mm). */
+/** The maps between a setup's face frame and its WCS (undefined: they are the same). */
+const spotFrame = (wcs: SetupWcs | undefined): SpotFrame =>
+  wcs === undefined
+    ? { toWcs: (p) => p, fromWcs: (p) => p }
+    : { toWcs: (p) => toWcs(p, wcs), fromWcs: (p) => fromWcs(p, wcs) }
+
+/**
+ * Who touches off and where the grid lies: the tool's radius, the plate, the bridging plate and the
+ * spot grid (mm), and the setup's WCS. Plain data: a spot is kept by it (`surfaceSpot`).
+ */
 export interface TouchOffRoom {
   readonly toolRadius: number
   readonly plate: number
   readonly bridge: number
   readonly grid: number
-  readonly frame: SpotFrame
+  readonly wcs: SetupWcs | undefined
 }
 
 /** Clearance around a spot that the tool alone needs (mm). */
 export const toolClearance = (toolRadius: number): number => toolRadius + SPOT_MARGIN
 
+interface SurfaceSpot {
+  readonly spot: TouchSpot
+  readonly small: boolean
+  readonly area?: Region
+}
+
+/** Spots kept (DF1257): those of a large plan and its last edits; 16 MB of keys at most. */
+const keptSpots = keptByContent<SurfaceSpot | undefined>({ entries: 1024, chars: 16 * 2 ** 20 })
+
+/** Spot searches made so far (tests count them). */
+export const spotSearches = (): number => keptSpots.computed()
+
 /**
  * The default spot of a flat patch: with room for the plate, else with the plate across small cuts
- * (`area`: where it may lie, DF670), else with room for the tool only (`small`).
+ * (`area`: where it may lie, DF670), else with room for the tool only (`small`). Kept by the patch
+ * and the room: a feed rate or a name changes neither (docs/architecture/commands.md#kept-by-content).
  */
 export function surfaceSpot(
   port: Region2dPort,
   patch: Region,
+  { toolRadius, plate, bridge, grid, wcs }: TouchOffRoom,
+): SurfaceSpot | undefined {
+  // the caller's object may hold more: the search gets what the key holds
+  const room: TouchOffRoom = { toolRadius, plate, bridge, grid, wcs }
+  return keptSpots(
+    JSON.stringify([patch, room]),
+    () => searchSpot(port, patch, room, spotFrame(wcs)),
+    port,
+  )
+}
+
+function searchSpot(
+  port: Region2dPort,
+  patch: Region,
   r: TouchOffRoom,
-): { readonly spot: TouchSpot; readonly small: boolean; readonly area?: Region } | undefined {
+  frame: SpotFrame,
+): SurfaceSpot | undefined {
   const bare = toolClearance(r.toolRadius)
   const full = Math.max(bare, r.plate / 2 + SPOT_MARGIN)
-  const clear = touchOffSpot(port, patch, full, r.grid, r.frame)
+  const clear = touchOffSpot(port, patch, full, r.grid, frame)
   if (clear !== undefined) return { spot: clear, small: false }
   if (r.bridge > 0) {
-    const b = bridgedSpot(port, patch, r.bridge, SPOT_MARGIN, r.grid, r.frame)
+    const b = bridgedSpot(port, patch, r.bridge, SPOT_MARGIN, r.grid, frame)
     if (b !== undefined) return { spot: b.spot, small: false, area: b.area }
   }
-  const spot = full > bare ? touchOffSpot(port, patch, bare, r.grid, r.frame) : undefined
+  const spot = full > bare ? touchOffSpot(port, patch, bare, r.grid, frame) : undefined
   return spot === undefined ? undefined : { spot, small: true }
 }
 

@@ -52,6 +52,7 @@ import { asCutStamps, type AsCutStamp } from './in-process-stock'
 import { STEPS_MESSAGE, stepsParams, type ChamferSteps } from './chamfer-steps'
 import type { PlanWarning } from './checks'
 import { planOperationInputs, type PlanOperationInput } from './inputs'
+import { keptAnswers } from './kept-by-content'
 import type { LoadedPlan } from './plan'
 import type { SetupDTO } from './plan.dto'
 import { slopeMarginFix, type SlopeMarginFix } from './slope-margin-fix'
@@ -660,13 +661,14 @@ export function currentSetupMaterial(
 ): AppResult<MaterialCheck> | undefined {
   const c = currentSetup(plan, inputs, toolpaths, setup, links, port)
   if (c === undefined) return undefined
-  const hit = cache.get(c.key)
+  const hit = keptAnswers.on ? cache.get(c.key) : undefined
   if (hit !== undefined && hit.paths.every((t, i) => t === c.objects[i])) {
     cache.delete(c.key)
     cache.set(c.key, hit)
     return hit.check
   }
   const check = checkSetup(plan, c.own, c.paths, c.generated, c.before, c.claims, port)
+  if (!keptAnswers.on) return check
   cache.delete(c.key)
   cache.set(c.key, { paths: c.objects, check })
   if (cache.size > CACHE_SIZE) cache.delete(cache.keys().next().value!)
@@ -748,7 +750,7 @@ export function currentSlopeMarginFixes(
   const c = currentSetup(plan, inputs, toolpaths, setup, links, port)
   if (c === undefined) return none
   const key = JSON.stringify([c.key, hits.map((h) => h.index)])
-  const hit = fixCache.get(key)
+  const hit = keptAnswers.on ? fixCache.get(key) : undefined
   if (hit !== undefined && hit.paths.every((t, i) => t === c.objects[i])) return hit.fixes
   const fixes = new Map<number, SlopeMarginFix>()
   for (const h of hits) {
@@ -758,6 +760,7 @@ export function currentSlopeMarginFixes(
     const fix = slopeMarginFix(c.own[h.index]!, ops[h.index]!.tool, field, port)
     if (fix !== undefined) fixes.set(h.index, fix)
   }
+  if (!keptAnswers.on) return fixes
   fixCache.delete(key)
   fixCache.set(key, { paths: c.objects, fixes })
   if (fixCache.size > CACHE_SIZE) fixCache.delete(fixCache.keys().next().value!)

@@ -41,6 +41,7 @@ import { milledOperations, stockSizeOf } from './aids'
 import { stickoutRemedy, usableStickout, type PlanWarning } from './checks'
 import { asCutStamps, type AsCutStamp } from './in-process-stock'
 import type { PlanOperationInput } from './inputs'
+import { keptAnswers } from './kept-by-content'
 import { LASER_CLEARANCE } from './laser-marks'
 import {
   MODULE_CELL,
@@ -424,13 +425,14 @@ export function currentSetupHolder(
     poses,
   ])
   const objects = entries.map((e) => e.toolpath)
-  const hit = cache.get(key)
+  const hit = keptAnswers.on ? cache.get(key) : undefined
   if (hit !== undefined && hit.paths.every((t, i) => t === objects[i])) {
     cache.delete(key)
     cache.set(key, hit)
     return { ...hit.result, program }
   }
   const result = holderStockCheck(plan, entries, stamps)
+  if (!keptAnswers.on) return { ...result, program }
   cache.delete(key)
   cache.set(key, { paths: objects, result })
   if (cache.size > CACHE_SIZE) cache.delete(cache.keys().next().value!)

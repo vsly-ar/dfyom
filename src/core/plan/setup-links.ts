@@ -27,6 +27,7 @@ import type { RapidMove, Toolpath, Vec3 } from '../toolpath/model'
 import { machinePlanner, type PlannerSettings } from '../toolpath/motion-time'
 import { STICKOUT_CLEARANCE, type PlanWarning } from './checks'
 import type { PlanOperationInput } from './inputs'
+import { keptAnswers } from './kept-by-content'
 import { skinnedPlanOperation } from './passes/skin'
 import type { SetupTravel } from './material-check'
 import type { SetupDTO } from './plan.dto'
@@ -180,7 +181,7 @@ export function cachedSetupLinks(
     travel?.claims?.key ?? null,
     travel?.unchecked ?? [],
   ])
-  const hit = cache.get(key)
+  const hit = keptAnswers.on ? cache.get(key) : undefined
   // the same toolpath objects too (the toolpath cache hands out one object per hash)
   const objects = [...toolpaths, ...(travel?.sources ?? [])]
   if (hit !== undefined && hit.toolpaths.every((t, i) => t === objects[i])) {
@@ -195,6 +196,7 @@ export function cachedSetupLinks(
       ? []
       : linkOperations(inputs, toolpaths, machine, margin, travel?.unchecked)
   const links = planLinks(ops, settings, travel?.seed, travel?.claims?.claims, travel?.below)
+  if (!keptAnswers.on) return links
   cache.delete(key)
   cache.set(key, { toolpaths: objects, links })
   if (cache.size > CACHE_SIZE) cache.delete(cache.keys().next().value!)
