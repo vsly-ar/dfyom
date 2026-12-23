@@ -19,7 +19,7 @@ import {
   seededAdaptive,
   type RegionPocketInput,
 } from './region-pocket'
-import { levelStalled, STALL_AREA } from './region-adaptive'
+import { levelStalled, STALL_AREA, STALL_LEFT } from './region-adaptive'
 import { proveAdaptive } from './testing/adaptive-proof'
 import { cutting, endMill, HEIGHTS, RATES } from './testing/fixtures'
 import { regionCoverage } from './testing/region-coverage'
@@ -95,7 +95,7 @@ describe('SM-8: adaptive levels from a seed', () => {
 
   it('SM-8b: the guard: a level that left material over STALL_AREA never ships', () => {
     expect(levelStalled({ stalledArea: 0, uncutArea: 0 })).toBe(false)
-    expect(levelStalled({ stalledArea: STALL_AREA, uncutArea: STALL_AREA })).toBe(false)
+    expect(levelStalled({ stalledArea: STALL_LEFT, uncutArea: STALL_AREA })).toBe(false)
     expect(levelStalled({ stalledArea: 214, uncutArea: 0 })).toBe(true)
     expect(levelStalled({ stalledArea: 0, uncutArea: 0.1 })).toBe(true)
   })

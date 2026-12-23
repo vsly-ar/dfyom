@@ -135,13 +135,20 @@ export const SEED_CHORD = 0.002
 export const STALL_AREA = 0.05
 
 /**
+ * DF933: what the passes may leave inside the tool-centre region for the loop (mm²): slivers of a
+ * few cells along the stock's edge (0.06 mm² over 35 mm beside a clamp). The loop clears them, its
+ * own engagement and what it leaves are checked; a stalled level leaves a hundred times this.
+ */
+export const STALL_LEFT = 1
+
+/**
  * SM-8b's guard, kept as a safety net since AC5 fixed the stalls' causes: whether a level left
- * material (`stalledArea` or `uncutArea` over `STALL_AREA`); such a level falls back (`stalled`).
+ * material (`stalledArea` over `STALL_LEFT` or `uncutArea` over `STALL_AREA`); such a level falls back (`stalled`).
  */
 export const levelStalled = (p: {
   readonly stalledArea: number
   readonly uncutArea: number
-}): boolean => p.stalledArea > STALL_AREA || p.uncutArea > STALL_AREA
+}): boolean => p.stalledArea > STALL_LEFT || p.uncutArea > STALL_AREA
 
 export interface AdaptiveInput {
   /** The piece's tool-centre region: the tool centre stays in it (normalised). */
@@ -246,7 +253,7 @@ export interface AdaptivePlan {
   readonly uncutArea: number
   /**
    * SM-8b: material the passes left inside the tool-centre region before the loop (mm², raster;
-   * 0 without a seed). Over `STALL_AREA`: the level stalled (`adaptivePlans`' `stalled`).
+   * 0 without a seed). Over `STALL_LEFT`: the level stalled (`adaptivePlans`' `stalled`).
    */
   readonly stalledArea: number
   /**

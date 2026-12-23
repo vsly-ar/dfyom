@@ -21,7 +21,8 @@ import type { Region2dPort } from '../../geometry/2d/port'
 import { truthSeedFlag } from '../../plan/flags'
 import type { DerivedPass, PassOfType } from '../../plan/passes/model'
 import { cutTop, levels } from '../common'
-import { keepOutRegion } from '../keep-out'
+import { keepOutRegion, keepOutZones } from '../keep-out'
+import type { CuttingParams } from '../model'
 import { ADAPTIVE_NARROW } from '../region-adaptive'
 import type { RegionPocketInput, SideClearing } from '../region-pocket'
 import type { GeneratorRequest } from '../request'
@@ -62,6 +63,17 @@ function splitSaves(
 /** DF995: whether a tool's centre region in `region` has more than one piece (at any `inset`). */
 const inPieces = (port: Region2dPort, region: Region, insets: readonly number[]): boolean =>
   insets.some((d) => port.offset(region, d).mapOr(false, (r) => r.pieces.length > 1))
+
+/** DF933: whether adaptive removes a layer `depth` thick sooner than rings at the slot values. */
+function adaptiveSooner(c: CuttingParams, depth: number): boolean {
+  const slot = c.adaptive
+  if (slot === undefined || depth <= 1e-9) return false
+  const layer = (stepdown: number) => depth / Math.ceil(depth / stepdown - 1e-9)
+  return (
+    c.stepover * layer(c.stepdown) * c.feedRate >
+    slot.slotStepover * layer(slot.slotStepdown) * slot.slotFeedRate
+  )
+}
 
 /** DF1161: whether every piece of a tool's centre region has room for adaptive clearing. */
 export const roomForAdaptive = (
@@ -232,35 +244,9 @@ function pocketOf(
               return Object.keys(b).length === 0 ? {} : { material: b }
             })()
           : ctx.material
-        // WH-D: the clearing goes around the workholding (no partial-cover split then)
-        if (region2d !== undefined && input.keepOut !== undefined) {
-          const whole = (
-            open ? openRegion(region2d, placed.region, face, reach) : Ok(placed.region)
-          ).andThen((r) => (open && opened.waste ? keptFromOthers(region2d, r, ctx.waste) : Ok(r)))
-          const kept = whole.andThen((r) =>
-            keepOutRegion(region2d, r, input.keepOut!, placed.onZ - placed.depth, wcs),
-          )
-          if (kept.isErr()) return Err(kept.unwrapErr())
-          const around = kept.unwrap()
-          if (around !== undefined)
-            return Ok({
-              kind: 'regionPocket',
-              ...turned,
-              unmachined: around.unmachined,
-              inputs: [
-                {
-                  ...base,
-                  ...material,
-                  cutting: c,
-                  operation: { ...lifted, region: around.region, ...rest },
-                  strategy,
-                },
-              ],
-            })
-        }
         // AC1: adaptive clearing in a closed pocket; open sides since PF7 and DF931 (entered from
-        // outside, below); workholding and a partly cleared region keep the rings (but SM-8's
-        // rework of a recut below); the floor pass stays offset (`withFloor`)
+        // outside, below), round workholding and open recuts since DF933; the floor pass stays
+        // offset (`withFloor`)
         const adaptive = s.clearing === 'adaptive'
         const closed = adaptive
           ? {
@@ -271,6 +257,76 @@ function pocketOf(
             }
           : strategy
         const partial = input.material?.partial
+        // PF7: open into the waste at the frame, adaptive: cleared adaptively, entered from
+        // outside the stock or from the waste; DF931 (AC2b): open at the stock's edge (a part
+        // without a frame, or the waste not usable), entered from outside the stock (the frame is
+        // the stock face: its pad lies in the air). A rest machining pass there keeps the rings.
+        // Its pad keeps out of the other parts' frames (DF917)
+        const entryFrom = {
+          frame: opened.waste ? opened.face : { length: stock.length, width: stock.width },
+          stock: { length: stock.length, width: stock.width },
+          ...(ctx.waste !== undefined && ctx.waste.others.length > 0
+            ? { others: ctx.waste.others }
+            : {}),
+        }
+        // DF933: where the workholding stands beside it there is no air to link or enter through
+        const zones =
+          region2d !== undefined && input.keepOut !== undefined && adaptive
+            ? keepOutZones(region2d, input.keepOut.zones, input.keepOut.margin, deepest, wcs)
+            : Ok<Region>({ pieces: [] })
+        if (zones.isErr()) return Err(zones.unwrapErr())
+        const held =
+          zones.unwrap().pieces.length === 0 ||
+          !(open || partial !== undefined || rest.restAfter !== undefined)
+            ? {}
+            : { held: zones.unwrap() }
+        // WH-D: the clearing goes around the workholding (no partial-cover split then)
+        if (region2d !== undefined && input.keepOut !== undefined) {
+          const whole = (
+            open ? openRegion(region2d, placed.region, face, reach) : Ok(placed.region)
+          ).andThen((r) => (open && opened.waste ? keptFromOthers(region2d, r, ctx.waste) : Ok(r)))
+          const kept = whole.andThen((r) =>
+            keepOutRegion(region2d, r, input.keepOut!, placed.onZ - placed.depth, wcs),
+          )
+          if (kept.isErr()) return Err(kept.unwrapErr())
+          const around = kept.unwrap()
+          // DF933: adaptive round it, an open one entered from outside; what earlier cuts cleared
+          // seeds it (without the truth they keep the rings)
+          const how =
+            !adaptive ||
+            (open && !opened.waste && rest.restAfter !== undefined) ||
+            (partial !== undefined && !truthSeedFlag.adaptive)
+              ? { strategy, operation: {} }
+              : {
+                  strategy: closed,
+                  operation: open
+                    ? { entryFrom, ...held }
+                    : partial === undefined || rest.restAfter !== undefined
+                      ? held
+                      : {
+                          ...held,
+                          partly: {
+                            claim: partial.region,
+                            floorDepth: lifted.onZ - partial.level,
+                          },
+                        },
+                }
+          if (around !== undefined)
+            return Ok({
+              kind: 'regionPocket',
+              ...turned,
+              unmachined: around.unmachined,
+              inputs: [
+                {
+                  ...base,
+                  ...material,
+                  cutting: c,
+                  operation: { ...lifted, region: around.region, ...rest, ...how.operation },
+                  strategy: how.strategy,
+                },
+              ],
+            })
+        }
         if (region2d !== undefined && (open || partial !== undefined)) {
           const reg = (open ? openRegion(region2d, placed.region, face, reach) : Ok(placed.region))
             // PF6 (DF917): what it takes of the waste keeps out of the other parts' frames
@@ -297,11 +353,11 @@ function pocketOf(
           }
           return reg.map((region): GeneratorRequest => {
             const whole = { ...lifted, region, ...rest }
-            // DF1161: a closed pocket earlier operations cut part of, adaptive: whole, its levels
-            // seeded with what the truth holds cleared (no split: the seed knows more than it)
+            // DF1161: a pocket earlier operations cut part of, adaptive: whole, its levels
+            // seeded with what the truth holds cleared (no split: the seed knows more than it);
+            // DF933: an open one too, entered from outside
             if (
               adaptive &&
-              !open &&
               partial !== undefined &&
               partial.asCut !== true &&
               rest.restAfter === undefined &&
@@ -320,6 +376,8 @@ function pocketOf(
                     operation: {
                       ...whole,
                       partly: { claim: partial.region, floorDepth: whole.onZ - partial.level },
+                      ...(open ? { entryFrom } : {}),
+                      ...held,
                     },
                     strategy: closed,
                   },
@@ -343,19 +401,6 @@ function pocketOf(
                 : within || clippedUpper
                   ? { pieces: [] }
                   : uncoveredRegion(region2d, region, partial.region, reach, R)
-            // PF7: open into the waste at the frame, adaptive: cleared adaptively, entered from
-            // outside the stock or from the waste; DF931 (AC2b): open at the stock's edge (a
-            // part without a frame, or the waste not usable), entered from outside the stock
-            // (the frame is the stock face: its pad lies in the air). A rest machining pass
-            // there keeps the rings
-            const entryFrom = {
-              frame: opened.waste ? opened.face : { length: stock.length, width: stock.width },
-              stock: { length: stock.length, width: stock.width },
-              // its pad keeps out of the other parts' frames (DF917)
-              ...(ctx.waste !== undefined && ctx.waste.others.length > 0
-                ? { others: ctx.waste.others }
-                : {}),
-            }
             // SE-e (DF1066): rings of a pocket open into the waste at its frame enter each leaf
             // from PF7's pad there (its adaptive one's fallback rings too)
             const fromWaste =
@@ -381,7 +426,7 @@ function pocketOf(
                     ...base,
                     ...material,
                     cutting: c,
-                    operation: { ...whole, entryFrom, ...fromWaste },
+                    operation: { ...whole, entryFrom, ...held, ...fromWaste },
                     strategy: closed,
                   },
                 ],
@@ -444,7 +489,23 @@ function pocketOf(
                 ...(partial.asCut === true ? { airDown: true as const } : {}),
               },
             }
-            const lower = { ...base, ...below, cutting: c, operation: whole, strategy }
+            const seededRecut = adaptive && truthSeedFlag.adaptive
+            // DF933: a recut's levels below its as-cut floor, adaptive where that removes the metal
+            // sooner than the rings (the rework margin alone can be too shallow for it)
+            const deepen =
+              seededRecut &&
+              partial.asCut === true &&
+              slots === undefined &&
+              rest.restAfter === undefined &&
+              roomForAdaptive(region2d, region, R, w.finishAllowance) &&
+              adaptiveSooner(c, partial.level - (placed.onZ - placed.depth))
+            const lower = {
+              ...base,
+              ...below,
+              cutting: c,
+              operation: deepen && open ? { ...whole, entryFrom, ...held } : whole,
+              strategy: deepen ? closed : strategy,
+            }
             const asDeep = partial.level <= placed.onZ - placed.depth + 1e-9
             if (clippedUpper) {
               // the whole region down to the level, its rings clipped to what the as-cut pocket
@@ -462,9 +523,11 @@ function pocketOf(
                     cleared: partial.region,
                     floorDepth: placed.onZ - partial.level,
                   },
+                  ...(seededRecut ? { ...(open ? { entryFrom } : {}), ...held } : {}),
                 },
-                // SM-8: a closed one clears adaptively from the truth (AC5), with the flag
-                strategy: open || !truthSeedFlag.adaptive ? strategy : closed,
+                // SM-8: it clears adaptively from the truth (AC5), with the flag; DF933: an open
+                // one too, entered from outside
+                strategy: seededRecut ? closed : strategy,
               }
               return {
                 kind: 'regionPocket',
@@ -521,7 +584,7 @@ function pocketOf(
                     ...base,
                     ...material,
                     cutting: c,
-                    operation: { ...lifted, ...rest },
+                    operation: { ...lifted, ...rest, ...(adaptive ? held : {}) },
                     strategy: closed,
                   },
                 ],

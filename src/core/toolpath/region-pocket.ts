@@ -157,6 +157,13 @@ export interface RegionPocketOperation {
    */
   readonly entryFrom?: OpenEntryFrame | undefined
   /**
+   * DF933: where the workholding beside an adaptive pocket that is seeded or entered from outside
+   * stands, with its margin (face frame): never taken as air to link or enter through. Absent:
+   * none stands there.
+   * Doc: docs/plans/proposal-adaptive-clearing.md#workholding-and-open-recuts-df933
+   */
+  readonly held?: Region | undefined
+  /**
    * DF280 slice 2: the truth before the operation holds no material in the region (every level
    * already cut by earlier operations): nothing is cut, the input yields no pass.
    * Doc: docs/modes/sloped-floor.md#implementation-notes-df280-slice-2
@@ -770,19 +777,24 @@ function cutRegionPocket(
     tree = pieces.nodes
     return Ok(undefined)
   }
+  /** DF933: a seed without what the workholding stands on. */
+  const freeOf = (seed: Region): AppResult<Region> =>
+    op.held === undefined || seed.pieces.length === 0 ? Ok(seed) : port.difference(seed, op.held)
   const offsetInput = (operation: RegionPocketOperation): RegionPocketInput => ({
     ...input,
     operation,
     cutting: cutting.adaptive === undefined ? cutting : offsetCutting(cutting),
     strategy: withoutClearing(st),
   })
-  if (seeded) {
+  if (seeded && op.entryFrom === undefined) {
     const got = cutPieces(
       (nodes, cleared) =>
-        adaptivePlans(port, nodes, {
-          ...adaptiveOptions,
-          ...(cleared === undefined || cleared.pieces.length === 0 ? {} : { seed: cleared }),
-        }),
+        freeOf(cleared ?? { pieces: [] }).andThen((seed) =>
+          adaptivePlans(port, nodes, {
+            ...adaptiveOptions,
+            ...(seed.pieces.length === 0 ? {} : { seed }),
+          }),
+        ),
       (n) => openedPiece(port, n, ADAPTIVE_OPENING * tool.diameter),
     )
     if (got.isErr()) return Err(got.unwrapErr())
@@ -798,7 +810,8 @@ function cutRegionPocket(
     if (tp !== undefined) return Ok(tp)
   } else if (
     st.clearing === 'adaptive' &&
-    op.restAfter === undefined &&
+    // DF933: an open recut's added part, seeded too
+    (op.restAfter === undefined || seeded) &&
     op.entryFrom !== undefined
   ) {
     // PF7: open into the waste: each piece entered from outside the stock or from the waste, its
@@ -812,8 +825,16 @@ function cutRegionPocket(
     for (const n of tree) {
       fieldOf.set(n, n)
       const got = openPad(
+        port,
         { pieces: [n.piece] },
-        { ...from, radius: R, allowance: a, climb: !cw, plunge: !allowed.includes('ramp') },
+        {
+          ...from,
+          radius: R,
+          allowance: a,
+          climb: !cw,
+          plunge: !allowed.includes('ramp'),
+          held: op.held,
+        },
       )
       if (got === undefined) continue
       const padR = padRegion(port, got.pad)
@@ -853,7 +874,9 @@ function cutRegionPocket(
         const plans: AdaptivePieces['plans'] = new Map()
         const failed: { node: RingNode; reason: AdaptiveFallback }[] = []
         for (const n of nodes) {
-          const seedR = join(air, cleared).andThen((r) => join(r, swept.get(n)))
+          const seedR = join(air, cleared)
+            .andThen(freeOf)
+            .andThen((r) => join(r, swept.get(n)))
           if (seedR.isErr()) return Err(seedR.unwrapErr())
           const seed = seedR.unwrap()
           const e = openings.get(n)
@@ -900,7 +923,7 @@ function cutRegionPocket(
     if (got.isErr()) return Err(got.unwrapErr())
     // the pieces adaptive cannot cut: the open pocket's offset rings, as before; SE-e: entered
     // from the pad in the waste (`fromEdge` with a part frame)
-    const { seed: _seed, entryFrom: _from, ...plain } = op
+    const { seed: _seed, entryFrom: _from, partly: _partly, ...plain } = op
     const keep = op.fromEdge === true && !sameRect(from.frame, from.stock)
     const whole = cutRestFirst(
       got.unwrap(),
@@ -1176,8 +1199,16 @@ function cutRegionPocket(
   const padOf = (root: RingNode): WastePad | undefined => {
     if (pads.has(root)) return pads.get(root)
     const got = openPad(
+      port,
       { pieces: [root.piece] },
-      { ...wasteFrame!, radius: R, allowance: a, climb: !cw, plunge: !allowed.includes('ramp') },
+      {
+        ...wasteFrame!,
+        radius: R,
+        allowance: a,
+        climb: !cw,
+        plunge: !allowed.includes('ramp'),
+        held: op.held,
+      },
     )
     const room =
       got === undefined

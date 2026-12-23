@@ -872,10 +872,33 @@ Built 2026-12-22. An adaptive pocket that an earlier operation had cut part of (
 
 - **Adaptive, from the stock as cut.** A closed one is one adaptive clearing of its whole region (`RegionPocketOperation.partly`), each level seeded with what the truth holds cleared there, as [SM-8](../architecture/stock-model.md#adaptive-seeding-sm-8)'s rests are: every earlier cut counts (a slope beside it, the other side's cuts), the partial cover's own outline where the truth confirms it. A level with air to start in has no helix; a level without has one, down to the adaptive stepdown.
 - **Falls back in steps:** a seeded level adaptive cannot cut, or no truth (a tilted setup): adaptive as if nothing were gone, per piece ([DF1070](#per-piece-fallback-df1070-df1071)). A region with a piece too narrow for adaptive keeps the route it had (rings, split at the cleared level).
-- **Still rings:** a recut pocket's levels below its as-cut floor, a partly cleared pocket open at the stock's edge, and a pocket whose clearing goes round workholding.
+- **Open ones, recuts and pockets round workholding** were left as rings here; built with [DF933](#workholding-and-open-recuts-df933).
 - **Said in Plan:** `plan.adaptiveUnused` (info, `core/plan/adaptive-unused.ts`) on a flat pocket set to adaptive and cut by rings throughout, its rule the reason: `narrow`, `boundary`, `stalled`, `workholding`, `cleared`. A pocket cut adaptively in part, or a sloped floor, is not named.
 
 Measured on a through pocket 13.8 × 13 mm, 9.4 mm deep, in 6063 with a Ø 6.22 1F, after a pocket and a slope that opened most of it down to 6 mm: 460 → 325 s (365 s unseeded): 7 levels instead of 26, 5 of them with a helix. Adaptive is chosen for its load, not its time: in walnut, on the test's pocket, the rings were quicker (33 against 44 s).
+
+### Workholding and open recuts (DF933)
+
+Built 2026-12-23. Until then an adaptive pocket, closed or open, whose clearing goes round workholding, an open one that an earlier operation had cut part of, and an open recut were cut by offset rings at the slot values; so were the levels a closed recut adds below its as-cut floor.
+
+- **Round workholding:** the region less the items' keep-out ([workholding.md](../modes/workholding.md#keep-out-in-toolpaths)) is cleared adaptively as any other region.
+- **Never through the clamp:** the ground a clamp stands on beside the pocket, with its margin (`RegionPocketOperation.held`), is taken out of every seed, so no link crosses it as air, and no pad stands on it: the pad takes the widest stretch of the opening beside the clamp (`openPad`). With no stretch left for one the piece is entered by its helix. Where passes break out through the stock's edge from inside, a few moves under 1 mm read 5–7° over the limit ([DF1306](hardening.md#intake-user-feedback-goes-here)). The holder is the collision check's matter, as everywhere else.
+- **Open and partly cleared:** as [DF1161](#partly-cleared-pockets-df1161), entered from outside.
+- **Recuts:** a wider part is seeded from the truth, open ones entered from outside. The levels below the as-cut floor are adaptive where that removes the layer sooner than rings at the slot values (`adaptiveSooner`, by volume per minute): a layer as thin as the rework margin stays with the rings.
+- **Slivers** (`STALL_LEFT`): beside a clamp the passes left slivers of 0.06 mm² in all, over the stall limit of 0.05 mm², and the whole pocket fell back. The passes may now leave 1 mm² for the boundary loop, whose own load is checked; what is left after the loop is held to 0.05 mm² as before.
+- **Still rings:** a rest after a roughing tool in a pocket open at the stock's edge, and any partly cut pocket without a truth to seed from (a tilted setup).
+
+Planner estimate in seconds, pockets on a 100 × 60 mm stock, load 1.2 mm, stepdown 2 mm; "before" is what the same adaptive pass gave (rings at the slot values):
+
+| Case                                              | Before | Now |
+| ------------------------------------------------- | ------ | --- |
+| Closed 40 × 40, 6 deep, a clamp over its side     | 1638   | 504 |
+| Open 34 × 48, 6 deep, a clamp in its opening      | 1706   | 539 |
+| Open 24 × 48, 6 deep, a clamp just over its edge  | 1389   | 425 |
+| Open 40 × 32, 9 deep, an earlier pocket inside it | 2616   | 626 |
+| Open, cut 5 deep, then drawn wider and 9 deep     | 2356   | 666 |
+
+The rings of a pocket set to Offset, at their own feeds, took 195–381 s there: adaptive is chosen for its load. Tests: `core/plan/adaptive-kept.test.ts` (against the ring clearing on height fields, the engagement oracle, rapids, the margin to the clamps).
 
 ### Time beside the other strategy (DF357)
 

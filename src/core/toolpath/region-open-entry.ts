@@ -23,7 +23,7 @@
  * Pure, headless; the 2D port is passed in.
  */
 import type { Vec2 } from '../geometry/model'
-import { arc, line, type Region, type RegionPiece } from '../geometry/2d/model'
+import { arc, line, regionLoops, type Region, type RegionPiece } from '../geometry/2d/model'
 import type { Region2dPort } from '../geometry/2d/port'
 import type { FaceRect } from '../geometry/open-sides'
 import { Ok, type AppResult } from '../../shared/result'
@@ -150,12 +150,15 @@ const overlaps = (r: Rect, s: Rect): boolean =>
  * cutting side); `plunge`: the pass's entry is Plunge.
  */
 export function openPad(
+  port: Region2dPort,
   centres: Region,
   o: OpenEntryFrame & {
     readonly radius: number
     readonly allowance: number
     readonly climb: boolean
     readonly plunge: boolean
+    /** DF933: the workholding with its margin (face frame): no pad where it stands. */
+    readonly held?: Region | undefined
   },
 ): { readonly entry: OpenEntry; readonly pad: { a: Vec2; b: Vec2; radius: number } } | undefined {
   const R = o.radius
@@ -218,9 +221,8 @@ export function openPad(
     }
   }
   const order = [...new Set(found.flatMap((x) => [upstream(x), x]))]
-  for (const { side, lo: from, hi: to } of order) {
+  for (const { side, lo: low, hi: high } of order) {
     const { across } = axes(side.k)
-    const L = Math.min(RAMP_MAX * D, Math.max(D, to - from))
     const n = side.n[across]
     // the stock's edge within R past the line: the line moved out into the air (a plunge there)
     const edge = n < 0 ? lo(st, across) : hi(st, across)
@@ -234,29 +236,68 @@ export function openPad(
     // the passes come from (in the air a little before it), so they run its whole length: from
     // its middle, the stretch behind b was left to short passes across it
     const way = wayOf(side)
-    const mid = (from + to) / 2
-    const beyond = outside ? START_BEYOND * R : 0
-    const start =
-      way > 0 ? Math.min(mid - L / 2, from - beyond) : Math.max(mid + L / 2, to + beyond)
-    const b = at(start)
-    const a = at(start + way * L)
     const padR = out
-    // the pad runs the opening's length (the band's ends lie inside it), and the line's
-    const pa = at(Math.min(from, mid - L / 2, start))
-    const pb = at(Math.max(to, mid + L / 2, start))
-    const box: Rect = [
-      Math.min(pa[0], pb[0]) - padR,
-      Math.min(pa[1], pb[1]) - padR,
-      Math.max(pa[0], pb[0]) + padR,
-      Math.max(pa[1], pb[1]) + padR,
-    ]
-    if ((o.others ?? []).some((r) => overlaps(box, rectOf(r)))) continue
-    return {
-      entry: { kind: o.plunge || outside ? 'plunge' : 'ramp', a, b, outside },
-      pad: { a: pa, b: pb, radius: padR },
+    // DF933: the stretches of the opening beside the workholding, the widest first
+    const free: readonly Span[] =
+      o.held === undefined ? [[-Infinity, Infinity]] : freeAlong(port, o.held, side.k, c, padR)
+    const stretches = free
+      .map(([u, v]) => ({ u, v, from: Math.max(low, u), to: Math.min(high, v) }))
+      .filter((x) => x.to - x.from > 1e-6 && x.v - x.u >= D)
+      .sort((x, y) => y.to - y.from - (x.to - x.from))
+    for (const { u, v, from, to } of stretches) {
+      const L = Math.min(RAMP_MAX * D, Math.max(D, to - from))
+      const mid = Math.min(Math.max((from + to) / 2, u + L / 2), v - L / 2)
+      const beyond = outside ? START_BEYOND * R : 0
+      const start =
+        way > 0
+          ? Math.max(u, Math.min(mid - L / 2, from - beyond))
+          : Math.min(v, Math.max(mid + L / 2, to + beyond))
+      const b = at(start)
+      const a = at(start + way * L)
+      // the pad runs the opening's length (the band's ends lie inside it), and the line's
+      const pa = at(Math.min(from, mid - L / 2, start))
+      const pb = at(Math.max(to, mid + L / 2, start))
+      const box: Rect = [
+        Math.min(pa[0], pb[0]) - padR,
+        Math.min(pa[1], pb[1]) - padR,
+        Math.max(pa[0], pb[0]) + padR,
+        Math.max(pa[1], pb[1]) + padR,
+      ]
+      if ((o.others ?? []).some((r) => overlaps(box, rectOf(r)))) continue
+      return {
+        entry: { kind: o.plunge || outside ? 'plunge' : 'ramp', a, b, outside },
+        pad: { a: pa, b: pb, radius: padR },
+      }
     }
   }
   return undefined
+}
+
+type Span = readonly [from: number, to: number]
+
+/**
+ * DF933: the stretches of the line `c` across axis `k` along which a pad of radius `r` keeps off
+ * `held` (a 2D fault: none).
+ */
+function freeAlong(port: Region2dPort, held: Region, k: 0 | 1, c: number, r: number): Span[] {
+  const { across, along } = axes(k)
+  // a hair more than the radius: the flattened outline's chords
+  const grown = port.offset(held, -(r + 0.02))
+  if (grown.isErr()) return []
+  const cuts = regionLoops(grown.unwrap())
+    .flatMap((l) => {
+      const pts = flattenLoop(l, 0.01)
+      return pts.flatMap((q, i) => {
+        const p = pts.at(i - 1)!
+        if (p[across] > c === q[across] > c) return []
+        const t = (c - p[across]) / (q[across] - p[across])
+        return [p[along] + t * (q[along] - p[along])]
+      })
+    })
+    .sort((x, y) => x - y)
+  // even-odd: free before the first crossing, then every second stretch
+  const ends = [-Infinity, ...cuts, Infinity]
+  return ends.flatMap((u, i): Span[] => (i % 2 === 0 ? [[u, ends[i + 1]!]] : []))
 }
 
 /** The pad's region (the line's slot, R + the allowance and a little wide). */

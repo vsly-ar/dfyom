@@ -146,7 +146,7 @@ function prove(r: Awaited<ReturnType<typeof plan>>) {
   const a = r.req.strategy.finishAllowance
   const from = op.entryFrom!
   const roots = region2d.offset(op.region, r.R + a).unwrap()
-  const got = openPad(roots, {
+  const got = openPad(region2d, roots, {
     ...from,
     radius: r.R,
     allowance: a,
