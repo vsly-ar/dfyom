@@ -216,8 +216,9 @@ test('text: typed, engraved, edited, then pocketed in a font from a file @design
   await font.click()
   const search = page.getByRole('combobox', { name: 'Search fonts' })
   await expect(search).toBeFocused()
-  // inside the list: over the whole page Playwright took 29 s for one option by name among 2,310
-  // fonts, 0.6 s here (DF1141)
+  // searched first: Playwright takes up to half a minute to name every row of a machine with
+  // 2,310 fonts (DF1141)
+  await search.fill('hershey sans')
   const fonts = page.getByRole('listbox', { name: 'Font' })
   await expect(fonts.getByRole('option', { name: /Hershey Sans Single-line/ })).toHaveAttribute(
     'aria-selected',
