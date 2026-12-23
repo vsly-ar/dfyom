@@ -4,6 +4,8 @@
 import { describe, expect, it } from 'vitest'
 import { expectErrCode, expectOk } from '../../shared/testing/result'
 import { chamfer, pocket, rect } from './edge-break.fixture'
+import { len } from '../library/library.fixture'
+import { flat6 } from '../plan/plan.fixture'
 import { planOf, ui } from '../plan/left-out.fixture'
 
 type Features = Parameters<typeof planOf>[0]
@@ -156,6 +158,88 @@ describe('design.edge.list (DF1272)', () => {
       }
       expect(await add({ edgeOf: 'pocket2', on: 'stock.bottom' })).toBe('stock.bottom')
       expect(await add({ edgeOf: 'pocket2' })).toBe('stock.top')
+    })
+
+    const wide = pocket(6, rect(50, 30, 94, 50, 3), { on: 'stock.bottom' })
+    /** `features` with every far edge from below broken: the evaluation, the exported bottom. */
+    const cut = async (features: Features, form = 'chamfer') => {
+      const p = await thin(...features)
+      const targets = (await p.list({ on: 'stock.bottom', form })).edges.filter((e) => 'on' in e)
+      const size = form === 'fillet' ? { radius: '1' } : {}
+      const q = await planOf(
+        [...features, ['edgeBreak', { on: 'stock.bottom', form, ...size, targets }]],
+        {
+          thickness: '12',
+          tools: [{ ...flat6(), name: 'Ball 4', type: 'ballEndMill', diameter: len('4') }],
+        },
+      )
+      await q.evaluate()
+      const { breaks, warnings } = expectOk(
+        await q.evaluations.evaluate(q.partId, new AbortController().signal),
+      ).evaluation!
+      expect(warnings.filter((w) => w.code.startsWith('dfm.edgeBreak'))).toEqual([])
+      expect(q.findings().filter((w) => w.severity === 'error')).toEqual([])
+      const program = (await q.export()).at(-1)!
+      return { targets, breaks, broken: program.slice(program.lastIndexOf('(Tool change to')) }
+    }
+    /** The extent of a program in X. */
+    const reach = (program: string) => {
+      const all = (w: string) =>
+        [...program.matchAll(new RegExp(`${w}(-?[\\d.]+)`, 'g'))].map((m) => Number(m[1]))
+      const x = all('X')
+      return [Math.min(...x), Math.max(...x)]
+    }
+
+    it('of a Clones source stands for its copies’, a mirrored one’s too (DF1274)', async () => {
+      const turned = { ...rect(25, 22, 20, 10, 3), rotation: '20°' }
+      for (const row of [
+        { kind: 'offset', count: 1, du: '50', dv: '0' },
+        { kind: 'mirror', flip: 'u', at: '50' },
+      ]) {
+        const { targets, breaks, broken } = await cut([
+          wide,
+          pocket(7, turned),
+          ['clones', { source: { operationIds: ['pocket2'] }, rows: [row] }],
+        ])
+        expect(targets).toEqual([{ edgeOf: 'pocket2', on: 'stock.bottom' }])
+        expect(breaks.map((b) => b.operation)).toEqual([
+          'edgeBreak1_edge1',
+          'edgeBreak1_edge1_clones1n2',
+        ])
+        const length = (b: (typeof breaks)[number]) => b.runs!.reduce((sum, r) => sum + r.length, 0)
+        expect(length(breaks[1]!)).toBeCloseTo(length(breaks[0]!), 3)
+        // both are cut, as far from one end of the stock as from the other
+        const [from, to] = reach(broken)
+        expect(from! + to!).toBeCloseTo(100, 0)
+        expect(broken).toMatch(/\nG1 Z-1 /)
+      }
+    })
+
+    it('is rounded by a fillet, a drilling’s left to a chamfer', async () => {
+      const { targets, breaks, broken } = await cut(
+        [
+          wide,
+          pocket(7, rect(30, 30, 16, 12, 3)),
+          ['drilling', { center: ['70', '30'], diameter: '8', bottom: 'flat', depth: '7' }],
+        ],
+        'fillet',
+      )
+      expect(targets).toEqual([{ edgeOf: 'pocket2', on: 'stock.bottom' }])
+      expect(breaks.map((b) => b.runs?.length)).toEqual([8])
+      // the ball's last pass, half its Ø below the arc's centre, touches the wall
+      expect(broken).toMatch(/\nG1 Z-3 F\d+\nX35 F\d+\nG3 X36 /)
+    })
+
+    it('of a drill point is there once the full diameter is through (DF1275)', async () => {
+      const far = async (depth: string) => {
+        const p = await thin(wide, [
+          'drilling',
+          { center: ['70', '30'], diameter: '8', bottom: 'drillPoint', depth },
+        ])
+        return (await p.list({ on: 'stock.bottom' })).edges.filter((e) => e.edgeOf === 'drill1')
+      }
+      expect(await far('5')).toEqual([])
+      expect(await far('7')).toEqual([{ edgeOf: 'drill1', on: 'stock.bottom' }])
     })
 
     it('is cut in the plan from the other side, after its operation, and exports', async () => {

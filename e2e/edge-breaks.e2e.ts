@@ -47,6 +47,9 @@
 // DF1272: on a face with a pocket that a later one takes away, Chamfer all edges adds the edges the
 // part has: no finding, Plan generates; Add edge does not list the lost one; shots df1272-*.png,
 // dark and light (DFYOM_DF1272_SHOTS).
+// DF1274, DF1275: from below, a click on a mirrored copy's far edge picks both; where only a drill's
+// point breaks through, the edge is dimmed with the reason; shots df1275-*.png, dark and light
+// (DFYOM_DF1275_SHOTS).
 // DF665: after Add › Chamfer (focus in the new Name) one Esc ends Pick edges; an edited name
 // reverts first; with the Add edge list open the first Esc closes the list only.
 // Selectors are roles and accessible names.
@@ -71,6 +74,7 @@ const EB3D_SHOTS = process.env['DFYOM_EB3D_SIDES_SHOTS']
 const UXFIX_SHOTS = process.env['DFYOM_UXFIX_EB_SHOTS']
 const EB3C_SHOTS = process.env['DFYOM_EB3C_SHOTS']
 const RE5_SHOTS = process.env['DFYOM_RE5_SHOTS']
+const DF1275_SHOTS = process.env['DFYOM_DF1275_SHOTS']
 const DF1272_SHOTS = process.env['DFYOM_DF1272_SHOTS']
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
@@ -448,6 +452,96 @@ test('edge breaks RE5: an exit edge and an edge on a slope, picked where they ar
   await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
   await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 90_000 })
   await shot('plan')
+  expect(dfyom.rendererErrors).toEqual([])
+})
+
+test('edge breaks DF1274, DF1275: a mirrored copy’s far edge; a drill point through a floor @design', async ({
+  dfyom,
+}) => {
+  test.setTimeout(180_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await lid(page, false, false)
+  const call = <T>(name: string, args: object = {}) => bridgeCall<T>(page, name, args)
+  const partId = (await call<{ parts: { id: string }[] }>('design.part.list')).parts[0]!.id
+  const rect = (center: string[], length: string, width: string) => ({
+    kind: 'rectangle',
+    center,
+    length,
+    width,
+  })
+  // from below a wide pocket, 5 deep; into it a blind pocket with its mirror image and, only
+  // with its point, a drilling
+  await call('design.pocket.add', {
+    partId,
+    on: 'stock.bottom',
+    depth: '5',
+    shape: rect(['60', '40'], '100', '60'),
+  })
+  await call('design.pocket.add', { partId, depth: '9', shape: rect(['30', '40'], '20', '30') })
+  await call('design.clones.add', {
+    partId,
+    source: { operationIds: ['pocket2'] },
+    rows: [{ kind: 'mirror', flip: 'u', at: '60' }],
+  })
+  await call('design.drilling.add', {
+    partId,
+    center: ['60', '40'],
+    diameter: '16',
+    bottom: 'drillPoint',
+    depth: '5',
+  })
+
+  const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  const inspector = page.getByRole('complementary', { name: 'Inspector' })
+  const viewport = page.getByRole('region', { name: '3D viewport' })
+  if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
+  const canvas = viewport.locator('canvas').first()
+  const chip = viewport.getByTestId('pick-edge-chip')
+  const hover = async (label: RegExp, state: string) => {
+    const found = await restingAnchor(
+      canvas,
+      (a) => label.test(a.label) && a.state === state,
+      20_000,
+    )
+    const box = (await canvas.boundingBox())!
+    await page.mouse.move(box.x + found.x, box.y + found.y)
+    return { x: box.x + found.x, y: box.y + found.y }
+  }
+  await navigator.getByRole('button', { name: 'Add', exact: true }).click()
+  await page
+    .getByRole('menu')
+    .getByRole('menuitem', { name: /^Chamfer/ })
+    .click()
+  await expect(inspector.getByRole('heading', { name: 'Chamfer 1' })).toBeVisible()
+  await viewport.focus()
+  await page.keyboard.press('Shift+Digit1')
+  await expect(viewport).toHaveAccessibleDescription(/View: Bottom\./)
+
+  const copy = /^Pocket 2 · 2 · rim · bottom/
+  const at = await hover(copy, 'free')
+  await expect(chip).toHaveText('Pocket 2 · 2 · rim · bottom · all 2')
+  await page.mouse.click(at.x, at.y)
+  await hover(copy, 'picked')
+  await hover(/^Pocket 2 · rim · bottom/, 'picked')
+  await hover(/^Drilling 1 · Pocket 1/, 'dimmed')
+  await expect(chip).toHaveText('Drilling 1 · Pocket 1 · no wall for a V-bit')
+  if (DF1275_SHOTS !== undefined)
+    for (const theme of ['light', 'dark'] as const) {
+      await page.evaluate((t) => {
+        const { document } = globalThis as unknown as {
+          document: { documentElement: { setAttribute(n: string, v: string): void } }
+        }
+        document.documentElement.setAttribute('data-theme', t)
+      }, theme)
+      await page.waitForTimeout(400) // the colours settle
+      await page.screenshot({ path: `${DF1275_SHOTS}/df1275-${theme}.png` })
+    }
+  const { warnings } = await call<{ warnings: { operation: string }[] }>('design.warning.list', {
+    partId,
+  })
+  expect(warnings.filter((w) => w.operation.startsWith('edgeBreak1'))).toEqual([])
   expect(dfyom.rendererErrors).toEqual([])
 })
 

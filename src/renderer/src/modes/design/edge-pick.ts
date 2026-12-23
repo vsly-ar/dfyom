@@ -256,6 +256,7 @@ function copyMapper(
         : {
             loop: source === undefined ? c.loop : loopOf(source, op, c.loop, c.loopCount),
           }),
+      ...(c.far === undefined ? {} : { far: c.far }),
       ...(side === undefined ? {} : { side }),
     }
     return { ...base, key: keyOf(base) }

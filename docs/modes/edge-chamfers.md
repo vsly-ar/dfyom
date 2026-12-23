@@ -205,6 +205,9 @@ A blind pocket, a blind profile or a drilling can end in a cut from the other si
 - **The target names its face** (`on`), also when the edge break stands on that face: without it a target is on its operation's own face. A sure exit edge needs no `on`, as before.
 - **Geometry.** Mirrored into the opposite face's frame like an exit edge. The wall runs from the edge up to the operation's own face, so the operation's depth does not limit the bevel; `dfm.chamferTooDeep` measures against that wall. The tip stays above the table under the part, as in a through hole ([DF678](plan-v0.4.md#depth-limit-in-a-through-hole-df678)).
 - **Plan.** As an exit edge: a setup of the bevel's direction after the setup of its operation, a new one when there is none ([§ Fewest setups](#fewest-setups-df1273)).
+- **Clones.** The source's far edge stands for its copies', mirrored ones too, as at the near edge.
+- **Fillets** round it, except a drilling's (as [at its mouth](../plans/proposal-edge-finishes.md#implementation-eb6)).
+- **A drill point.** Once the full diameter is through, the hole has the exit edge of any hole. Where only the point breaks through, the hole widens upward from a sharp rim: there is no wall to bevel, so the picker shows that edge dimmed and nothing offers it (DF1275). Drilling deeper gives the edge.
 - **Not yet.** Single sides of a far edge, and the far edge of a groove.
 
 Tests: `face-edges.test.ts` (Design and the exported plan), `edge-runs.test.ts`, `e2e/edge-breaks.e2e.ts`.

@@ -134,4 +134,36 @@ describe('edges on a slope', () => {
     // under 20° it is no edge
     expect(await ridges(15)).toEqual([])
   })
+
+  it('a drill’s point that breaks through a floor: no wall there either (DF1275)', async () => {
+    const step = async (depth: string) =>
+      at(
+        await part(pocket(9, rect(50, 30, 90, 50), { on: 'stock.bottom' }), [
+          'drilling',
+          { center: ['70', '30'], diameter: '8', bottom: 'drillPoint', depth },
+        ]),
+        ['pocket1', 'drill1'],
+      )
+    const { runs, ridges } = await step('9.5')
+    expect(lengths(runs, 'drill1', '-z')).toBe(0)
+    expect(ridges.map((r) => [r.direction, r.wall, r.face])).toEqual([
+      ['-z', 'drill1.bottom', 'pocket1.floor'],
+    ])
+    // the 118° point is 4 / tan 59° long: 1.5 mm below its shoulder it is still 1.5 wide
+    const across = 2 * (4 - 1.5 * Math.tan((59 * Math.PI) / 180))
+    expect(ridges[0]!.length).toBeCloseTo(Math.PI * across, 1)
+    // the full diameter through: the exit edge, no ridge
+    const whole = await step('12')
+    expect(lengths(whole.runs, 'drill1', '-z')).toBeCloseTo(8 * Math.PI, 1)
+    expect(whole.ridges).toEqual([])
+    // a pocket that takes the hole down to its point leaves a cone in its floor
+    const mouth = at(
+      await part(
+        ['drilling', { center: ['70', '30'], diameter: '8', bottom: 'drillPoint', depth: '9' }],
+        pocket(10, rect(50, 30, 90, 50)),
+      ),
+      ['drill1', 'pocket1'],
+    )
+    expect(mouth.ridges.map((r) => [r.direction, r.wall])).toEqual([['+z', 'drill1.bottom']])
+  })
 })

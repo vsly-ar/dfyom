@@ -226,33 +226,61 @@ export function solidEdges(mesh: LabelledPart, input: PartGeometryInput): PartEd
   return out
 }
 
+/** The surfaces a drill's point leaves (DF1275): cones, so no wall along the tool. */
+function drillPoints(input: PartGeometryInput): ReadonlySet<SurfaceId> {
+  return new Set(
+    input.operations.flatMap((o) =>
+      o.kind === 'drilling' && o.bottom.kind === 'drillPoint' && o.bottom.pointAngle < 180
+        ? [`${o.id}.bottom`]
+        : [],
+    ),
+  )
+}
+
 /**
  * The outward edges no V-bit's side fits (REQ2): between two flat surfaces both turned to the tool,
- * as where a slope meets a flat face. `wall` and `face` are the two, in surface order; the points are
- * the mesh's, for drawing. Waste included, as `solidEdges`.
+ * as where a slope meets a flat face; and between a face and a drill's point, where only the point
+ * breaks through it (DF1275). `wall` and `face` are the two, in surface order, a drill's
+ * point first; the points are the
+ * mesh's, for drawing. Waste included, as `solidEdges`.
  */
 export function solidRidges(mesh: LabelledPart, input: PartGeometryInput): PartEdge[] {
   const { positions: pos, indices, triangleSurface, surfaces } = mesh
   const skip = surfaces.map(neverEdge(input))
   const vertex = mergedVertices(pos)
-  const planar = planarSurfaces(mesh, triangleNormals(pos, indices))
+  const normals = triangleNormals(pos, indices)
+  const planar = planarSurfaces(mesh, normals)
+  const points = drillPoints(input)
+  const cone = surfaces.map((id) => points.has(id))
+  const normalOf = (t: number): Vec3 | undefined => {
+    const s = triangleSurface[t]!
+    if (planar[s] !== undefined) return planar[s].n
+    if (!cone[s]!) return undefined
+    const n: Vec3 = [normals[3 * t]!, normals[3 * t + 1]!, normals[3 * t + 2]!]
+    return Math.hypot(...n) === 0 ? undefined : n
+  }
   const at = (i: number): Vec3 => [pos[3 * i]!, pos[3 * i + 1]!, pos[3 * i + 2]!]
   const S = surfaces.length
   const groups = new Map<number, Segment[]>()
   forEachSeam(indices, vertex, triangleSurface, (h, twin) => {
-    const [s1, s2] = [triangleSurface[Math.floor(h / 3)]!, triangleSurface[Math.floor(twin / 3)]!]
-    const [n1, n2] = [planar[s1]?.n, planar[s2]?.n]
+    const [t1, t2] = [Math.floor(h / 3), Math.floor(twin / 3)]
+    const [s1, s2] = [triangleSurface[t1]!, triangleSurface[t2]!]
+    const [n1, n2] = [normalOf(t1), normalOf(t2)]
     if (n1 === undefined || n2 === undefined || skip[s1]! || skip[s2]!) return
+    if (cone[s1]! && cone[s2]!) return
     if (dot(n1, n2) > EDGE_COS) return
     const [i, j] = [indices[h]!, indices[h - (h % 3) + ((h + 1) % 3)]!]
     const [p, q] = [at(i), at(j)]
     if (dot(cross(n1, n2), [q[0] - p[0], q[1] - p[1], q[2] - p[2]]) <= 0) return
+    // a drill's point is no wall to either side: only the face is turned to the tool
+    const turned = (s: number, a: number) => (cone[s]! ? Math.abs(a) : a) > WALL_SIN
     const k = DIRECTIONS.findIndex(
-      (d) => dot(n1, DIRECTION[d].n) > WALL_SIN && dot(n2, DIRECTION[d].n) > WALL_SIN,
+      (d) => turned(s1, dot(n1, DIRECTION[d].n)) && turned(s2, dot(n2, DIRECTION[d].n)),
     )
     if (k < 0) return
-    const key = (k * S + Math.min(s1, s2)) * S + Math.max(s1, s2)
-    const seg = s1 < s2 ? { a: vertex[i]!, b: vertex[j]! } : { a: vertex[j]!, b: vertex[i]! }
+    const first = cone[s1]! || (s1 < s2 && !cone[s2]!)
+    const key = (k * S + (first ? s1 : s2)) * S + (first ? s2 : s1)
+    const seg = first ? { a: vertex[i]!, b: vertex[j]! } : { a: vertex[j]!, b: vertex[i]! }
     const list = groups.get(key)
     if (list === undefined) groups.set(key, [seg])
     else list.push(seg)
@@ -265,8 +293,9 @@ export function solidRidges(mesh: LabelledPart, input: PartGeometryInput): PartE
       const [wall, face] = [surfaces[Math.floor(key / S) % S]!, surfaces[key % S]!]
       return chainsOf(groups.get(key)!, at).flatMap(({ points }): PartEdge[] => {
         // two planes meet in a straight line
-        const [a, b] = [points[0]!, points.at(-1)!]
-        const length = distance(a, b)
+        const line = !cone[Math.floor(key / S) % S]! && !cone[key % S]!
+        const drawn = line ? [points[0]!, points.at(-1)!] : points
+        const length = drawn.slice(1).reduce((sum, p, i) => sum + distance(p, drawn[i]!), 0)
         if (length < EDGE_GAP) return []
         return [
           {
@@ -275,7 +304,7 @@ export function solidRidges(mesh: LabelledPart, input: PartGeometryInput): PartE
             face,
             ends: null,
             open: [false, false],
-            points: [unapplyPlacement(frame, a), unapplyPlacement(frame, b)],
+            points: drawn.map((p) => unapplyPlacement(frame, p)),
             element: null,
             length,
           },
