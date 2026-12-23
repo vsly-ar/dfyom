@@ -32,7 +32,7 @@ Settled with the user when this doc was accepted (D18, 2026-11-22: Q15 as taken 
 | Merge   | Join setups of the **same direction**. Merging different directions fails with `plan.setup` (new code): a 3-axis setup has one approach direction. (4th/5th axis and user planes later.) |
 | Reorder | Setups in any order and plan operations across setups of the same direction, subject to the order checks below.                                                                          |
 
-- **Default order** ([decision 3](#decisions)): `−z`, then the sides 0–3, then `+z` last, then repaired so every operation follows the operations its `on` references (as `repairOrder` in [plan-v0.1.md § Implementation](plan-v0.1.md#implementation-task-213)).
+- **Default order** ([decision 3](#decisions)): `−z`, then the sides 0–3, then `+z` last, then repaired so every operation follows the operations its `on` references (as `repairOrder` in [plan-v0.1.md § Implementation](plan-v0.1.md#implementation-task-213)). A side that would be split in two for a chamfer comes later when that saves a setup ([edge-chamfers.md § Fewest setups](edge-chamfers.md#fewest-setups-df1273)).
 - **Order checks across setups:** `plan.order` (error) when an operation's `on` face is made in a later setup; warning `plan.cutoutBeforeSetup` when a through profile runs in a setup before another setup (the part is held only by its tabs while re-fixtured).
 - **Rebuild keeps the user's structure:** a new operation of an existing direction joins the last setup of that direction; a new direction gets a new setup at its default position; a setup left empty by a rebuild is removed. An operation whose `on` changed direction moves to a setup of its new direction.
 

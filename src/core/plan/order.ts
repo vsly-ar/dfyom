@@ -3,6 +3,7 @@
  * Doc: docs/modes/plan-v0.1.md#plan-operations-and-order, docs/modes/plan-v0.4.md#machining-order-v2
  */
 import {
+  isBottomChamfer,
   isGeneralShape,
   isInlinePath,
   isThroughLine,
@@ -361,11 +362,55 @@ export function orderRules(
 ): Map<string, OrderRule> {
   const all = infos(planOps, part)
   const freeing = freeingDependencies(planOps, part, port)
+  const openings = openingDependencies(planOps, part)
   const key = runSortKey(new Map(all.map((x) => [x.op.id, x])))
   return new Map(
     all.map((x) => [
       x.op.id,
-      { deps: new Set([...x.deps, ...(freeing.get(x.op.id) ?? [])]), key: key(x) },
+      {
+        deps: new Set([
+          ...x.deps,
+          ...(freeing.get(x.op.id) ?? []),
+          // never one that itself waits for what it frees
+          ...(openings.get(x.op.id) ?? []).filter((q) => !freeing.has(q)),
+        ]),
+        key: key(x),
+      },
+    ]),
+  )
+}
+
+/**
+ * DF1273: a far edge (DF1271) is made by two cuts, its operation and the one from the other side it
+ * opens into, so its chamfer also follows what is cut from the chamfer's own side: the facings,
+ * pockets, drillings and blind profiles there. Which of them makes the edge only the solid knows.
+ * Doc: docs/modes/edge-chamfers.md#fewest-setups-df1273
+ */
+function openingDependencies(
+  planOps: readonly PlanOperationDTO[],
+  part: Part,
+): Map<string, string[]> {
+  const byId = new Map(part.operations.map((o) => [o.id, o]))
+  const operations = (p: PlanOperationDTO) =>
+    p.designOperationIds.flatMap((id) => byId.get(id) ?? [])
+  const far = planOps.filter((p) =>
+    operations(p).some(
+      (o) => o.kind === 'chamfer' && isBottomChamfer(o, byId.get(o.edgeOf), part.operations),
+    ),
+  )
+  if (far.length === 0) return new Map()
+  const direction = operationDirections(planOps, part)
+  const opening = (o: Operation) =>
+    o.kind === 'facing' ||
+    o.kind === 'pocket' ||
+    o.kind === 'drilling' ||
+    (o.kind === 'profile' && o.depth.isSome())
+  return new Map(
+    far.map((p) => [
+      p.id,
+      planOps
+        .filter((q) => direction.get(q.id) === direction.get(p.id) && operations(q).some(opening))
+        .map((q) => q.id),
     ]),
   )
 }

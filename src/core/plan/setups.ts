@@ -20,7 +20,7 @@ import {
   orderFindings,
 } from './order'
 import type { UserPlane } from '../design/plane'
-import type { PlanDTO, PlanOperationDTO, SetupDTO, SetupRotation } from './plan.dto'
+import type { LengthDTO, PlanDTO, PlanOperationDTO, SetupDTO, SetupRotation } from './plan.dto'
 import { skinnedPlanOperation } from './passes/skin'
 import { holdsOnSurface } from './workholding/items'
 
@@ -76,51 +76,32 @@ export function defaultSetupIndex(setups: readonly SetupDTO[], direction: Direct
   return at < 0 ? setups.length : at
 }
 
+type Make = (direction: Direction, setups: readonly SetupDTO[], plane?: UserPlane) => SetupDTO
+
 /**
  * Setups of `plan.create`: one per direction in use, in the default setup order, each in the
  * default machining order (`port`: general shapes in the freeing test), a setup after the first
- * preferring the last tool of the one before (DF65). No operations: one `+z` setup.
+ * preferring the last tool of the one before (DF65). No operations: one `+z` setup. `deepens`:
+ * whether a through cut goes deeper with the directions in this order than in the default one
+ * (DF1273, `fewestSetupsOrder`; absent = never).
  */
 export function deriveSetups(
   planOps: readonly PlanOperationDTO[],
   part: Part,
-  make: (direction: Direction, setups: readonly SetupDTO[], plane?: UserPlane) => SetupDTO,
+  make: Make,
   port?: Region2dPort,
+  deepens?: (order: readonly Direction[]) => boolean,
 ): SetupDTO[] {
   const dir = operationApproaches(planOps, part)
   const cross = crossSetupDependencies(planOps, part, dir)
-  const setups: SetupDTO[] = []
-  for (const d of SETUP_ORDER) {
-    const ops = planOps.filter((p) => dir.get(p.id) === d && !cross.has(p.id))
-    if (ops.length === 0) continue
-    const s = make(d, setups)
-    // DF65: start with the tool still in the spindle when that costs no tool run
-    s.operations = defaultOrder(ops, part, port, setups.at(-1)?.operations.at(-1)?.tool)
-    setups.push(s)
-  }
-  // E4b: an operation that needs one of another direction (a bottom chamfer's through profile)
-  // goes to a setup of its direction after it: "Bottom 2" after the top when the bottom was
-  // faced first, the flip back to the bottom. DF813: a setup of its direction that already comes
-  // later takes it (ordered again with its own operations); a new one only when there is none
-  for (const d of SETUP_ORDER) {
-    const ops = planOps.filter((p) => dir.get(p.id) === d && cross.has(p.id))
-    if (ops.length === 0) continue
-    const deps = new Set(ops.flatMap((p) => cross.get(p.id) ?? []))
-    const after = setups.findLastIndex((s) => s.operations.some((q) => deps.has(q.id)))
-    const later = setups.findLastIndex(
-      (s, i) => i > after && s.plane === undefined && setupDirection(s) === d,
-    )
-    if (later >= 0) {
-      const s = setups[later]!
-      const tool = setups[later - 1]?.operations.at(-1)?.tool
-      s.operations = defaultOrder([...s.operations, ...ops], part, port, tool)
-      continue
-    }
-    const s = make(d, setups)
-    const tool = setups[after]?.operations.at(-1)?.tool
-    s.operations = defaultOrder(ops, part, port, tool)
-    setups.splice(after + 1, 0, s)
-  }
+  const setups = axisSetups(
+    fewestSetupsOrder(planOps, part, dir, cross, deepens),
+    planOps,
+    dir,
+    cross,
+    make,
+    (ops, tool) => defaultOrder(ops, part, port, tool),
+  )
   // SM-10c: a tilted setup per user plane in use, after the axis setups (a re-fixture on the
   // angle fixture), in plane order
   for (const plane of part.planes ?? []) {
@@ -133,6 +114,103 @@ export function deriveSetups(
   if (setups.length === 0) setups.push(make('+z', setups))
   return setups
 }
+
+/** The setups of the axis directions, taken in `order`; `sort` orders the operations of one. */
+function axisSetups(
+  order: readonly Direction[],
+  planOps: readonly PlanOperationDTO[],
+  dir: ReadonlyMap<string, string>,
+  cross: ReadonlyMap<string, readonly string[]>,
+  make: Make,
+  sort: (ops: readonly PlanOperationDTO[], startTool: string | undefined) => PlanOperationDTO[],
+): SetupDTO[] {
+  const setups: SetupDTO[] = []
+  for (const d of order) {
+    const ops = planOps.filter((p) => dir.get(p.id) === d && !cross.has(p.id))
+    if (ops.length === 0) continue
+    const s = make(d, setups)
+    // DF65: start with the tool still in the spindle when that costs no tool run
+    s.operations = sort(ops, setups.at(-1)?.operations.at(-1)?.tool)
+    setups.push(s)
+  }
+  // E4b: an operation that needs one of another direction (a bottom chamfer's through profile)
+  // goes to a setup of its direction after it: "Bottom 2" after the top when the bottom was
+  // faced first, the flip back to the bottom. DF813: a setup of its direction that already comes
+  // later takes it (ordered again with its own operations); a new one only when there is none
+  for (const d of order) {
+    const ops = planOps.filter((p) => dir.get(p.id) === d && cross.has(p.id))
+    if (ops.length === 0) continue
+    const deps = new Set(ops.flatMap((p) => cross.get(p.id) ?? []))
+    const after = setups.findLastIndex((s) => s.operations.some((q) => deps.has(q.id)))
+    const later = setups.findLastIndex(
+      (s, i) => i > after && s.plane === undefined && setupDirection(s) === d,
+    )
+    if (later >= 0) {
+      const s = setups[later]!
+      const tool = setups[later - 1]?.operations.at(-1)?.tool
+      s.operations = sort([...s.operations, ...ops], tool)
+      continue
+    }
+    const s = make(d, setups)
+    const tool = setups[after]?.operations.at(-1)?.tool
+    s.operations = sort(ops, tool)
+    setups.splice(after + 1, 0, s)
+  }
+  return setups
+}
+
+/**
+ * DF1273: the order of the directions that needs the fewest setups. The default order, unless it
+ * splits a direction in two (the bottom first, then again for a chamfer on an edge the top makes)
+ * and taking that direction after the ones it waits for saves the second setup. Something can hold
+ * the direction in its place: a facing there (the datum the others stand on), or a through cut
+ * that would go deeper without what it clears first (`deepens`; its tool was chosen for less).
+ * Doc: docs/modes/edge-chamfers.md#fewest-setups-df1273
+ */
+function fewestSetupsOrder(
+  planOps: readonly PlanOperationDTO[],
+  part: Part,
+  dir: ReadonlyMap<string, string>,
+  cross: ReadonlyMap<string, readonly string[]>,
+  deepens: (order: readonly Direction[]) => boolean = () => false,
+): readonly Direction[] {
+  if (cross.size === 0) return SETUP_ORDER
+  const kind = new Map(part.operations.map((o) => [o.id, o.kind]))
+  const count = (order: readonly Direction[]): number =>
+    axisSetups(
+      order,
+      planOps,
+      dir,
+      cross,
+      (d) => newSetup('-', d, NO_HEIGHTS, [], '-'),
+      (ops) => [...ops],
+    ).length
+  let best = SETUP_ORDER
+  let least = count(best)
+  for (const d of SETUP_ORDER) {
+    const own = planOps.filter((p) => dir.get(p.id) === d)
+    const waits = own.flatMap((p) => cross.get(p.id) ?? [])
+    if (waits.length === 0) continue
+    if (own.some((p) => p.designOperationIds.some((id) => kind.get(id) === 'facing'))) continue
+    const others = best.filter((x) => x !== d)
+    const last = Math.max(...waits.map((q) => others.findIndex((x) => x === dir.get(q))))
+    const order = [...others.slice(0, last + 1), d, ...others.slice(last + 1)]
+    const n = count(order)
+    if (n >= least || deepens(order)) continue
+    best = order
+    least = n
+  }
+  return best
+}
+
+const ZERO: LengthDTO = {
+  kind: 'length',
+  source: '0 mm',
+  defaultUnit: 'mm',
+  exact: { num: '0', den: '1' },
+}
+/** Setups that are only counted have no heights. */
+const NO_HEIGHTS = { clearanceHeight: ZERO, retractHeight: ZERO }
 
 /**
  * Plan operations that depend on a plan operation of another face direction (E4b: a bottom

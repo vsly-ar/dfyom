@@ -176,7 +176,11 @@ describe('design.edge.list (DF1272)', () => {
       const at = (id: string) =>
         setups.findIndex((s) => s.operations.some((o) => o.designOperationIds.includes(id)))
       for (const id of FAR) expect(at('edgeBreak1_edge1')).toBeGreaterThan(at(id))
-      expect(setups.map((x) => x.name)).toEqual(['Bottom', 'Top', 'Bottom 2'])
+      // DF1273: the top first saves the second bottom setup
+      expect(setups.map((x) => x.name)).toEqual(['Top', 'Bottom'])
+      expect(at('pocket1')).toBe(1)
+      const bottom = setups[1]!.operations.flatMap((o) => o.designOperationIds)
+      expect(bottom.indexOf('edgeBreak1_edge1')).toBeGreaterThan(bottom.indexOf('pocket1'))
       await q.evaluate()
       const last = (await q.export()).at(-1)!
       // from below at the lower floor, mirrored: 26 mm from the front is 34 mm from the back
