@@ -113,6 +113,11 @@ export const KEEP_DOWN_RATIO = 3
  * return of docs/plans/proposal-adaptive-clearing.md#ac4b-implementation-notes).
  */
 export const BOTH_WAYS_LOAD = 0.5
+/**
+ * DF1091: a start goes back to the end of the material's edge the passes come from when it lies at
+ * least this many R away (measured 0 to 8 R: proposal-side-entry.md#where-the-passes-start-df1091).
+ */
+const EDGE_BACK = 1
 /** Most steps of one pass (a guard; a pass round a 1 m pocket at D/30 takes ≈ 15 000). */
 const MAX_PASS_STEPS = 200_000
 /**
@@ -1573,12 +1578,59 @@ export function adaptivePiece(
     }
   }
 
+  /**
+   * DF1091: where the passes along the material at a start `s` come from: from it back along the
+   * material's edge (in the air beside it, the material on the passes' cutting side) to where the
+   * edge ends (a wall, or no material on that side). Started there a pass runs the edge's whole
+   * length. From a point along it the stretch behind the start stayed: each later pass, started
+   * at the first point of the last one that still saw material, began a little farther on, and
+   * what stood behind them was left to hundreds of short passes across it. An edge that closes on
+   * itself (material all round a cleared area) has no end, and an end nearer than `EDGE_BACK` R
+   * is not worth the way: `s` as it is. Reads the raster only.
+   */
+  const edgeStart = (s: { p: Vec2; h: number }): AppResult<{ p: Vec2; h: number }> => {
+    let p = s.p
+    let hd = s.h + Math.PI
+    let turn: number | undefined
+    let far = false
+    // the way may end up going round something else (an island) without coming back to `s`: a
+    // mark moved on after 64, 128, 256 … steps is met again there
+    let mark = p
+    let markFar = false
+    let next = 64
+    for (let n = 0; n < MAX_PASS_STEPS; n++) {
+      const t = tick()
+      if (t.isErr()) return Err(t.unwrapErr())
+      if (!hasWork(p, hd, -tm)) break
+      const { pick, turn: got } = search(p, hd, turn, -tm, 0)
+      if (pick === undefined) break
+      p = [pick.x, pick.y]
+      hd = pick.a
+      turn = got
+      const d = Math.hypot(p[0] - s.p[0], p[1] - s.p[1])
+      if (d > 2 * R) far = true
+      else if (far && d < R) return Ok(s)
+      const dm = Math.hypot(p[0] - mark[0], p[1] - mark[1])
+      if (dm > 2 * step) markFar = true
+      else if (markFar && dm < step) return Ok(s)
+      if (n === next) {
+        mark = p
+        markFar = false
+        next *= 2
+      }
+    }
+    if (Math.hypot(p[0] - s.p[0], p[1] - s.p[1]) < EDGE_BACK * R) return Ok(s)
+    return Ok({ p, h: hd + Math.PI })
+  }
+
   // later passes: the latest track's first point that still sees material, else older tracks'
   const spacing = Math.max(1, Math.round(R / 2 / step))
   for (;;) {
     let found: { p: Vec2; h: number; side: number } | undefined
     if (back !== undefined && hasWork(back.p, back.h, back.side)) found = back
     const turned = found !== undefined
+    /** Started where it stands: a return's end, a scrap (no edge worth following back). */
+    let still = turned
     back = undefined
     for (let t = tracks.length - 1; t >= 0 && found === undefined; t--) {
       const tr = tracks[t]!
@@ -1601,6 +1653,7 @@ export function adaptivePiece(
     if (found === undefined) {
       const sc = scrap()
       if (sc !== undefined) found = { ...sc, side: tm }
+      still = true
     }
     // SM-8: a seed with no start next to material (no cleared room for the disc there) is
     // entered by the helix as an unseeded level is
@@ -1611,14 +1664,21 @@ export function adaptivePiece(
       continue
     }
     if (found === undefined) break
-    const link: AdaptiveLink = turned
-      ? { kind: 'stay', path: [here] }
-      : started
-        ? linkTo(here, found.p)
-        : { kind: 'retract' }
-    const r = runPass(found.p, found.h, found.side, found.side === tm ? limit : backLimit)
-    if (r.isErr()) return Err(r.unwrapErr())
-    const tr = r.unwrap()
+    // DF1091: from the end of the edge the passes come from; one that cuts nothing there (the
+    // raster is then as it was): from the start itself
+    const at = still ? Ok(found) : edgeStart(found)
+    if (at.isErr()) return Err(at.unwrapErr())
+    let link: AdaptiveLink = { kind: 'retract' }
+    let made: Track | undefined
+    for (const s of at.unwrap() === found ? [found] : [at.unwrap(), found]) {
+      if (turned) link = { kind: 'stay', path: [here] }
+      else if (started) link = linkTo(here, s.p)
+      const r = runPass(s.p, s.h, found.side, found.side === tm ? limit : backLimit)
+      if (r.isErr()) return Err(r.unwrapErr())
+      made = r.unwrap()
+      if (made.points.length > 1) break
+    }
+    const tr = made!
     links.changed()
     if (tr.points.length > 1) {
       // a pass that cleared next to nothing offers no starts (no endless retries from its points)

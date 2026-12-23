@@ -262,7 +262,7 @@ Built 2026-12-07 ([`region-adaptive.ts`](../../src/core/toolpath/region-adaptive
 - **Agent surface:** no new arg; `params.clearing` through `plan.operation.update { passes }`, listed by `plan.pass.types`. tools/list delta **0** (118 331 of 120 000 chars).
 - **UI:** the clearing pass's _Strategy_ select (Offset/Adaptive) with its (i) tip ([pass-strategy § Clearing strategy](../../src/core/help/articles/plan/pass-strategy.md)); drawing and simulation take the moves unchanged.
 - **Engagement raster:** a cell counts as cleared only if a swept disc covers it wholly; cells an edge crosses keep their latest disc and are tested exactly against it. Outside the grid is material. Engagement is probed at 1° on the periphery inset by 0.01 mm (the oracle's inset), and the generator holds `probeLimit(a_e) − 2°` (it measures at step ends; the oracle samples between).
-- **Passes:** whole steps of D/30, heading by bisection within ±step/ρ. **No step halving:** a shorter step's crescent is thinner than the probe inset and reads low (a halved pass read 35° here, 59° in the oracle). Next start: along earlier passes with material on the cutting side, else a frontier scan (cleared points with material within R + a_e).
+- **Passes:** whole steps of D/30, heading by bisection within ±step/ρ. **No step halving:** a shorter step's crescent is thinner than the probe inset and reads low (a halved pass read 35° here, 59° in the oracle). Next start: along earlier passes with material on the cutting side, else a frontier scan (cleared points with material within R + a_e); since DF1091 moved back to [the end of the material's edge](#starts-at-the-edges-end-df1091).
 - **Links:** a feed at the level where the straight way is cleared, else a lift at the plunge rate, an approach and a plunge at the plunge rate. Every pass starts with one, so AC1 plunges a lot (see the table); AC2's stay-down links are the fix.
 - **Boundary loop:** T's boundary (leaving the allowance). Its corners read over the limit (the material the passes' minimum radius leaves) up to `LOOP_MAX_DEG` = 90°, AC1's documented exception; T's sharp corners are peeled first since AC5 ([AC5 notes](#ac5-implementation-notes-rest-sm-8)). A piece whose loop would read more falls back to offset rings (`adaptiveFallbacks: ['boundary']`).
 - **Patents (US 7,577,490):** no two-arc slot passes. A piece whose tool-centre region has an inscribed radius under R (narrower than about 2 D) is cleared by offset rings, recorded as `adaptiveFallbacks: ['narrow']`.
@@ -730,6 +730,12 @@ Measured (air on T2's grid at 0.05 mm, `airFeed`; time is the machining estimate
 
 The C4 recut's air at cutting feed is now the offset rest's plus 18 mm, of which the rework margin's level is the same 378 mm in both; the stay-down links (660 mm at the maximum feed) are what is left of the 1,086, and the program is 4.2 s shorter than P3's.
 
+### Starts at the edge's end (DF1091)
+
+Built 2026-12-23. A pass that starts part of the way along the material's edge leaves a strip behind it that later passes cross one by one; each later start lay a little farther along. A pass now starts at the end of the edge it runs along from ([cause, rule and open pockets](proposal-side-entry.md#where-the-passes-start-df1091)). AC2's corpus at the planner model, seconds, before → now: 40 × 30 r4 at 0.1 D 3146 → 3148 (Ø6: 3187 → 3177), at 0.4 D 866 → 866; 100 × 60 1540 → 1535; the island pocket 1530 → 1529; S4's two islands 1508 → 1497; the 10 mm neck 568 → 383; heart 809 → 799; letter D 1016 → 984; the 4 mm neck and every shape that falls back unchanged. The adaptive goldens change with it (machining estimate): rect r4 166.6 → 166.0 s, both ways 176.9 → 176.9 s, the neck 364.8 → 301.7 s, the profile outside 764.1 → 748.6 s. No offset golden changes. The [AC3t test cut](../guides/ac3t-test-cut.md) (four 30 × 20 pockets) takes 54 min 59 s instead of 59 min 25 s on the virtual machine: 1453 → 1298, 820 → 739, 635 → 635 (both ways) and 644 → 613 s. [Widened profile slots](proposal-side-entry.md#where-the-passes-start-df1091): AC7b's table is from before this.
+
+DF261's band tests hold with one wider bound: starting at an edge's end, the pass that closes round the band leads in through 1.2 mm of air at most (0.26 mm before) and the program is 0.5 s shorter; with one wall seeded 79.3 s against 87.5 s.
+
 ### AC6 implementation notes
 
 Built 2026-12-08. No schema version bump, no migration: the new toolpath fields are optional and recorded at generation (a toolpath generated before has none, and the overlay's toggle is not shown for it); gCode and the goldens are unchanged byte for byte (the goldens are gCode and roles text).
@@ -820,7 +826,7 @@ Hardening DF1070, DF1071 (found with [DF1040](proposal-trochoidal-slots.md#where
 - **Per piece** (`region-pocket.ts`, plain adaptive passes): the tool-centre roots `adaptivePlans` rejects are cut first, as an offset roughing over those roots only (`RegionPocketOperation.centres`, order by region, every level at the slot stepdown), then the adaptive roughing of the other roots and the pass's finishing. The runs join at clearance height. With no root adaptive, the pass is the offset pocket, as before. H1's slots join the offset run (before, under adaptive they ran at adaptive's feed and stepdown, 876 mm/min at 2 mm for the 1/4" 1F: an overload this fixes).
 - **Corner reliefs (DF1071):** a `boundary` root is split into its morphological opening by ρ = `MIN_CUTTING_RADIUS` · D (0.1 D, `openedPiece`: the root without what a disc of that radius cannot reach, the reliefs' junction corners) and the rest. The opening is cut adaptive if `adaptivePlans` accepts it; the rest (a sliver in each relief) joins the offset run. ρ measured on the 40 × 30 dogbone pocket at no allowance: 0.1 D 1233 s, 0.25 D 1292 s, 0.5 D 1299 s. With an allowance the lobes are separate `narrow` roots (DF144's leftover roots) and are cut as above.
 - `adaptiveFallbacks` still lists each reason (a split root's `boundary` too), so the help shows why part of the pass is offset.
-- **Not per piece yet (DF1075):** seeded passes (SM-8 rest), open entries (PF7) and AC7's widened profiles still fall back whole, at the new rating.
+- **Seeded and open passes (DF1075):** [below](#seeded-and-open-passes-df1075). AC7's profiles still fall back whole.
 
 Measured with the planner time model (machine 150/150/100 mm/s², 3000/3000/1000 mm/min, 35 blocks), the user's 1/4" 1F in 6063 (adaptive 876.8 mm/min × 2.13 mm × 0.389 mm, slot 435.8 mm/min × 0.3732 mm × 2.488 mm), 6 mm deep, in seconds. Stock oracle: no rapid in material, nothing left, no gouge in every row; the adaptive part proved from the material the offset part left (passes p99 26°, max 29–30° against the 29° limit and the oracle's 4° tolerance, no rapid in material):
 
@@ -835,6 +841,30 @@ Measured with the planner time model (machine 150/150/100 mm/s², 3000/3000/1000
 | Pocket 40 × 30 r4 (no fallback) | 0         | 1161          | 1154                            | 1154           |
 
 The 40_clamp fixture (e2e/fixtures/clamp-40.dfyom) with every pocket set to adaptive: 2141 s before, 1680 s with the new rating (the narrow 1/8" pocket 573 → 256 s, the narrow group 142 → 78 s); offset 1614 s. The dogbone at no allowance stays slower than the offset pocket (1233 against 1146 s: the split's adaptive part and its links). The faster of the two is not chosen for the user: adaptive is chosen for its load, not its time ([AC7](#ac7b-implementation-notes)), and the Time line shows the other strategy's time ([DF357](#time-beside-the-other-strategy-df357)). Tests: `region-adaptive-fallback.test.ts` (both oracles), `feeds-levels.test.ts` (the rating).
+
+#### Seeded and open passes (DF1075)
+
+Built 2026-12-23. A seeded rest (SM-8), a partly cleared pocket (DF1161) and an open pocket (PF7, DF931) split per piece as a plain pass does (`cutPieces`, `cutRestFirst` in [region-pocket.ts](../../src/core/toolpath/region-pocket.ts)); before, one piece adaptive could not cut turned the whole pass into offset rings.
+
+- **What counts as cut:** a piece stays adaptive only if every level's plan accepts it (each level has its own seed). The others are cut first, down to the floor, by the run that cut the whole pass before: a rest's offset rest (P3), an open pocket's rings with their own entry (SE-d, SE-e), a partly cleared pocket's unseeded try (DF1161). All at the slot values.
+- **Corner reliefs:** as DF1071. In an open pocket the piece is opened with its pad, but only what lies in the piece itself is cut off, so the entry in the waste stays. A relief's lobe the opening separates and adaptive finds too narrow goes to the offset run with the slivers.
+- **H1's slots** of these passes join the offset run. They ran at adaptive's feed and stepdown, the overload DF1070 fixed for plain passes.
+- With no adaptive piece the pass is what it was before.
+
+Seconds, with the tool, values and planner model below; the adaptive part proved from what the offset part left (passes at most the limit + 4°, no rapid in material, nothing left, no gouge):
+
+| Case (allowance 0.2)                                              | Before (whole) | Now  |
+| ----------------------------------------------------------------- | -------------- | ---- |
+| Rest: pocket 40 × 30 cleared over 25 mm, a 60 × 9 slot beside it  | 1279           | 1093 |
+| Partly cleared: the same                                          | 1542           | 1023 |
+| Open: pocket 30 × 30 at the stock's edge, a 55 × 9 slot beside it | 1566           | 1390 |
+| Open into a frame's waste: the same pocket and slot               | 1495           | 1290 |
+| Open: pocket 30 × 28 at the edge, dogbone reliefs in its corners  | 1198           | 1027 |
+| Rest: dogbone pocket 40 × 30, half of it cleared                  | 989            | 1047 |
+
+The last is slower, as the closed dogbone above: adaptive is chosen for its load. Tests: `region-adaptive-fallback-seeded.test.ts`.
+
+**Widened profile slots (AC7b): measured, not built.** The band is one piece all round the part, so where a clamp narrows it the split keeps nothing adaptive: the 24 × 18 part with its front side blocked falls back with or without the split (104 s in 6061 at 50 %, 53 s at 100 %). Nor would it pay: the free band takes adaptive 838 s against 104 s by offset passes.
 
 ### Partly cleared pockets (DF1161)
 

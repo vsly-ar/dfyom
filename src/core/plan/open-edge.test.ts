@@ -85,12 +85,14 @@ function generate(
   input: Awaited<ReturnType<typeof pocketInput>>,
   clearing: Clearing,
   old: boolean,
+  direction?: 'climb' | 'conventional',
 ) {
   const request = expectOk(toGeneratorInputs(old ? { ...input, tiled: true } : input, port))
   // a closed rectangle keeps the v0.1 generator (its inputs alike)
   const inputs = (request as { readonly inputs: readonly RegionPocketInput[] }).inputs.map((i) => ({
     ...i,
     cutting: clearing === 'adaptive' ? ADAPTIVE : OFFSET,
+    ...(direction === undefined ? {} : { strategy: { ...i.strategy, direction } }),
   }))
   const tp = expectOk(
     generateRequest({ ...request, inputs } as GeneratorRequest, undefined, () => Ok(port)),
@@ -214,8 +216,8 @@ describe('a flat pocket open at the stock edge (SE-d)', () => {
     expect(entriesInStock(now.tp, R)).toBe(0)
     // the side passes cut it: their engagement measured, no ring of the clearing
     expect(now.tp.passes.some((p) => p.engagement !== undefined)).toBe(true)
-    // 479 s → 231 s measured
-    expect(seconds(now)).toBeLessThan(0.6 * seconds(old))
+    // 256 s → 220 s (adaptive from the opening's middle, before DF1091: 479 s)
+    expect(seconds(now)).toBeLessThan(0.9 * seconds(old))
   }, 120_000)
 
   it('adaptive, narrow with a channel the side passes cannot cut: as before, its rings from the edge', async () => {
@@ -233,20 +235,28 @@ describe('a flat pocket open at the stock edge (SE-d)', () => {
   }, 120_000)
 
   // DF1065: with room for adaptive, side passes at its load, then adaptive in the corners they
-  // leave, where that is shorter (planner model without acceleration here)
+  // leave, where that is shorter (planner model without acceleration here); else adaptive alone.
+  // DF1091: adaptive runs the whole opening from the end its passes come from, so the rebate and
+  // the corner stay with it (before, with side passes: 805 s and 365 s)
   it.each([
-    ['a rebate, two inside corners', REBATE, 0.85],
-    ['a corner', CORNER, 0.7],
-    ['a step across the stock, nothing left for adaptive', ACROSS, 0.9],
+    ['a rebate, two inside corners: adaptive along it', REBATE, 1.001, 650],
+    ['a corner: adaptive round it', CORNER, 1.001, 330],
+    [
+      'a step across the stock, nothing left for adaptive: side passes, sooner',
+      ACROSS,
+      0.9,
+      Infinity,
+    ],
   ] as const)(
-    'adaptive with room, %s: side passes within its load, sooner',
-    async (_name, shape, share) => {
+    'adaptive with room, within its load: %s',
+    async (_name, shape, share, most) => {
       const input = await pocketInput(shape, 'adaptive')
       const [now, old] = [generate(input, 'adaptive', false), generate(input, 'adaptive', true)]
       const { R } = compare(now, old)
       expect(entriesInStock(now.tp, R)).toBe(0)
       expect(now.tp.adaptiveFallbacks).toBeUndefined()
       expect(seconds(now)).toBeLessThan(share * seconds(old))
+      expect(seconds(now)).toBeLessThan(most)
       // the load adaptive holds (AC1's proof): its passes within the limit + 4°, its loop's corners
       // (a share of a percent of the way) within 90°
       const limit = engagementAngle(ADAPTIVE.stepover, 2 * R)
@@ -261,6 +271,25 @@ describe('a flat pocket open at the stock edge (SE-d)', () => {
       // the app's worker parses the request: the same toolpath through the schema (DF1080)
       const parsed = GeneratorRequestSchema.parse({ ...now.request, inputs: now.inputs })
       expect(parsed).toEqual({ ...now.request, inputs: now.inputs })
+    },
+    120_000,
+  )
+
+  // DF1091: the front left corner took about twice the other three's time and three times the moves
+  it.each(['climb', 'conventional'] as const)(
+    'adaptive in a corner of the stock (%s): the same at all four corners',
+    async (direction) => {
+      const times: number[] = []
+      for (const [x, y] of [
+        ['6', '6'],
+        ['94', '6'],
+        ['6', '54'],
+        ['94', '54'],
+      ]) {
+        const input = await pocketInput({ ...CORNER, center: [x, y] }, 'adaptive')
+        times.push(seconds(generate(input, 'adaptive', true, direction)))
+      }
+      expect(Math.max(...times)).toBeLessThan(1.08 * Math.min(...times))
     },
     120_000,
   )

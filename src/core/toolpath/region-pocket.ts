@@ -100,6 +100,7 @@ import {
   MIN_CUTTING_RADIUS,
   passSegDegrees,
   pathLength,
+  type AdaptivePieces,
   type AdaptivePlan,
 } from './region-adaptive'
 
@@ -648,55 +649,153 @@ function cutRegionPocket(
   let seededPlans: Map<RingNode, { plan: AdaptivePlan; passes: Seg[][] }>[] | undefined
   // PF7: the entries of a pocket opened into the waste, per piece (`entryFrom`)
   let openEntries: Map<RingNode, OpenEntry> | undefined
-  if (seeded) {
-    const byRegion = new Map<string, Map<RingNode, { plan: AdaptivePlan; passes: Seg[][] }>>()
-    seededPlans = []
-    for (const z of regionPocketLevels(input)) {
-      const cleared = op.seed!.levels.find((l) => Math.abs(l.z - z) <= 1e-6)?.cleared
-      const key = cleared === undefined ? '' : JSON.stringify(cleared)
-      let plans = byRegion.get(key)
-      if (plans === undefined) {
-        const got = adaptivePlans(port, tree, {
-          radius: R,
-          optimalLoad: step,
-          climb: !cw,
-          ...(st.bothWays === true ? { bothWays: true } : {}),
-          helixRadius: Math.min(st.helixDiameter, tool.diameter) / 2,
-          steps,
-          ...(cleared === undefined || cleared.pieces.length === 0 ? {} : { seed: cleared }),
-        })
+  const adaptiveOptions = {
+    radius: R,
+    optimalLoad: step,
+    climb: !cw,
+    ...(st.bothWays === true ? { bothWays: true as const } : {}),
+    helixRadius: Math.min(st.helixDiameter, tool.diameter) / 2,
+    steps,
+  }
+  /**
+   * DF1075: the plans per roughing level of the pieces adaptive cuts at every level (the levels
+   * are seeded, so each has its own), and the pieces it does not, for an offset run of their own.
+   * DF1071: of a piece whose boundary loop fails, the part where the tool turns stays adaptive.
+   */
+  const cutPieces = (
+    plansOf: (nodes: readonly RingNode[], cleared: Region | undefined) => AppResult<AdaptivePieces>,
+    openOf: (n: RingNode) => AppResult<Opened | undefined>,
+  ): AppResult<{ readonly nodes: readonly RingNode[]; readonly rest: readonly RegionPiece[] }> => {
+    // one plan per distinct seed: the levels of a straight-walled pocket share it
+    const seeds = regionPocketLevels(input).map(
+      (z) => op.seed?.levels.find((l) => Math.abs(l.z - z) <= 1e-6)?.cleared,
+    )
+    const keys = seeds.map((c) => (c === undefined ? '' : JSON.stringify(c)))
+    const planned = (
+      nodes: readonly RingNode[],
+    ): AppResult<{
+      byKey: Map<string, ReadonlyMap<RingNode, { plan: AdaptivePlan; passes: Seg[][] }>>
+      failed: Map<RingNode, AdaptiveFallback>
+    }> => {
+      const byKey = new Map<
+        string,
+        ReadonlyMap<RingNode, { plan: AdaptivePlan; passes: Seg[][] }>
+      >()
+      const failed = new Map<RingNode, AdaptiveFallback>()
+      for (const [k, key] of keys.entries()) {
+        const left = nodes.filter((n) => !failed.has(n))
+        if (byKey.has(key) || left.length === 0) continue
+        const got = plansOf(left, seeds[k])
         if (got.isErr()) return Err(got.unwrapErr())
-        plans = new Map(got.unwrap().plans)
-        for (const x of got.unwrap().fallbacks)
-          if (!fallbacks.includes(x.reason)) fallbacks.push(x.reason)
-        byRegion.set(key, plans)
+        byKey.set(key, got.unwrap().plans)
+        for (const x of got.unwrap().fallbacks) failed.set(x.node, x.reason)
       }
-      seededPlans.push(plans)
+      return Ok({ byKey, failed })
     }
-    // DF1161: an unseeded try before the rings: it falls back per piece (DF1070)
-    if (fallbacks.length > 0 && op.partly !== undefined) {
-      const { seed: _seed, partly: _partly, ...plain } = op
-      return generateRegionPocket({ ...input, operation: plain }, port, steps)
+    const first = planned(tree)
+    if (first.isErr()) return Err(first.unwrapErr())
+    const { byKey, failed } = first.unwrap()
+    const nodes: RingNode[] = []
+    const rest: RegionPiece[] = []
+    const all = [byKey]
+    for (const n of tree) {
+      const reason = failed.get(n)
+      if (reason === undefined) {
+        nodes.push(n)
+        continue
+      }
+      fallbacks.push(reason)
+      if (reason === 'boundary') {
+        const opened = openOf(n)
+        if (opened.isErr()) return Err(opened.unwrapErr())
+        const o = opened.unwrap()
+        if (o !== undefined) {
+          const again = planned(o.main)
+          if (again.isErr()) return Err(again.unwrapErr())
+          // a relief's lobe the opening cut off is too narrow itself: to the offset run with it
+          const lost = again.unwrap().failed
+          if (lost.size < o.main.length) {
+            all.push(again.unwrap().byKey)
+            nodes.push(...o.main.filter((m) => !lost.has(m)))
+            rest.push(...o.rest, ...[...lost.keys()].map((m) => m.piece))
+            continue
+          }
+        }
+      }
+      rest.push(n.piece)
     }
-    // a piece that keeps offset rings at some level: the whole pass is the offset rest (P3)
-    if (fallbacks.length > 0) {
-      const { seed: _seed, ...plain } = op
-      const off = generateRegionPocket(
-        {
-          ...input,
-          operation: plain,
-          cutting: cutting.adaptive === undefined ? cutting : offsetCutting(cutting),
-          strategy: withoutClearing(st),
-        },
-        port,
-        steps,
+    seededPlans = keys.map((key) => {
+      const level = new Map<RingNode, { plan: AdaptivePlan; passes: Seg[][] }>()
+      for (const m of all)
+        for (const [n, plan] of m.get(key) ?? []) if (nodes.includes(n)) level.set(n, plan)
+      return level
+    })
+    return Ok({ nodes, rest })
+  }
+  /**
+   * DF1075: what adaptive does not cut (`rest`, and H1's slots) as a run of its own, first; with
+   * no adaptive piece the whole pass is that run (returned).
+   */
+  const cutRestFirst = (
+    pieces: { readonly nodes: readonly RingNode[]; readonly rest: readonly RegionPiece[] },
+    other: RegionPocketInput,
+  ): AppResult<Toolpath | undefined> => {
+    if (pieces.rest.length === 0 && (slots.length === 0 || cutting.adaptive === undefined))
+      return Ok(undefined)
+    if (pieces.nodes.length === 0)
+      return generateRegionPocket(other, port, steps).map((tp) =>
+        fallbacks.length > 0 && other.strategy.clearing !== 'adaptive'
+          ? { ...tp, adaptiveFallbacks: fallbacks, adaptiveUnused: true as const }
+          : tp,
       )
-      return off.map((tp) => ({
-        ...tp,
-        adaptiveFallbacks: fallbacks,
-        adaptiveUnused: true as const,
-      }))
-    }
+    const { slots: _slots, finishKeep: _keep, ...operation } = other.operation
+    const off = cutRegionPocket(
+      {
+        ...other,
+        // each piece down to its floor before the next (PW13): fallback pieces lie apart
+        strategy: { ...other.strategy, order: 'region' },
+        operation: {
+          ...operation,
+          roughing: true,
+          centres: { pieces: pieces.rest },
+          ...(slots.length === 0 ? {} : { slots }),
+        },
+      },
+      port,
+      steps,
+    )
+    if (off.isErr()) return Err(off.unwrapErr())
+    before = off.unwrap().passes
+    slots = []
+    tree = pieces.nodes
+    return Ok(undefined)
+  }
+  const offsetInput = (operation: RegionPocketOperation): RegionPocketInput => ({
+    ...input,
+    operation,
+    cutting: cutting.adaptive === undefined ? cutting : offsetCutting(cutting),
+    strategy: withoutClearing(st),
+  })
+  if (seeded) {
+    const got = cutPieces(
+      (nodes, cleared) =>
+        adaptivePlans(port, nodes, {
+          ...adaptiveOptions,
+          ...(cleared === undefined || cleared.pieces.length === 0 ? {} : { seed: cleared }),
+        }),
+      (n) => openedPiece(port, n, ADAPTIVE_OPENING * tool.diameter),
+    )
+    if (got.isErr()) return Err(got.unwrapErr())
+    // the pieces adaptive cannot cut: the offset rest (P3); DF1161: of a partly cleared pocket an
+    // unseeded try before the rings, which falls back per piece (DF1070)
+    const { seed: _seed, partly, ...plain } = op
+    const whole = cutRestFirst(
+      got.unwrap(),
+      partly === undefined ? offsetInput(plain) : { ...input, operation: plain },
+    )
+    if (whole.isErr()) return Err(whole.unwrapErr())
+    const tp = whole.unwrap()
+    if (tp !== undefined) return Ok(tp)
   } else if (
     st.clearing === 'adaptive' &&
     op.restAfter === undefined &&
@@ -709,6 +808,7 @@ function cutRegionPocket(
     const swept = new Map<RingNode, Region>()
     // the field's piece: the root and its pad in the waste (the entry's line in it)
     const fieldOf = new Map<RingNode, RingNode>()
+    const openings = openEntries
     for (const n of tree) {
       fieldOf.set(n, n)
       const got = openPad(
@@ -731,7 +831,7 @@ function cutRegionPocket(
       fieldOf.set(n, { piece: field, region: { pieces: [field] }, offset: n.offset, children: [] })
       const sw = entrySwept(port, e, R)
       if (sw.isErr()) return Err(sw.unwrapErr())
-      openEntries.set(n, e)
+      openings.set(n, e)
       swept.set(n, sw.unwrap())
     }
     const airR = airAround(
@@ -748,82 +848,74 @@ function cutRegionPocket(
         : a.pieces.length === 0
           ? Ok(b)
           : port.union(a, b)
-    const byRegion = new Map<string, Map<RingNode, { plan: AdaptivePlan; passes: Seg[][] }>>()
-    seededPlans = []
-    for (const z of regionPocketLevels(input)) {
-      const cleared = op.seed?.levels.find((l) => Math.abs(l.z - z) <= 1e-6)?.cleared
-      const key = cleared === undefined ? '' : JSON.stringify(cleared)
-      let plans = byRegion.get(key)
-      if (plans === undefined) {
-        plans = new Map()
-        for (const n of tree) {
+    const got = cutPieces(
+      (nodes, cleared) => {
+        const plans: AdaptivePieces['plans'] = new Map()
+        const failed: { node: RingNode; reason: AdaptiveFallback }[] = []
+        for (const n of nodes) {
           const seedR = join(air, cleared).andThen((r) => join(r, swept.get(n)))
           if (seedR.isErr()) return Err(seedR.unwrapErr())
           const seed = seedR.unwrap()
-          const e = openEntries.get(n)
-          const got = adaptivePlans(port, [fieldOf.get(n)!], {
-            radius: R,
-            optimalLoad: step,
-            climb: !cw,
-            ...(st.bothWays === true ? { bothWays: true } : {}),
-            helixRadius: Math.min(st.helixDiameter, tool.diameter) / 2,
-            steps,
+          const e = openings.get(n)
+          const one = adaptivePlans(port, [fieldOf.get(n)!], {
+            ...adaptiveOptions,
             ...(seed.pieces.length === 0 ? {} : { seed }),
             ...(e === undefined ? {} : { from: entryEnd(e), fromHeading: entryHeading(e) }),
             anyCorner: true,
           })
-          if (got.isErr()) return Err(got.unwrapErr())
-          for (const [, plan] of got.unwrap().plans) plans.set(n, plan)
-          for (const x of got.unwrap().fallbacks)
-            if (!fallbacks.includes(x.reason)) fallbacks.push(x.reason)
+          if (one.isErr()) return Err(one.unwrapErr())
+          for (const [, plan] of one.unwrap().plans) plans.set(n, plan)
+          for (const x of one.unwrap().fallbacks) failed.push({ node: n, reason: x.reason })
         }
-        byRegion.set(key, plans)
-      }
-      seededPlans.push(plans)
-    }
-    // a piece adaptive cannot cut: the whole pass is the open pocket's offset rings, as before;
-    // SE-e: entered from the pad in the waste (`fromEdge` with a part frame)
-    if (fallbacks.length > 0) {
-      const { seed: _seed, entryFrom: _from, ...plain } = op
-      const keep = op.fromEdge === true && !sameRect(from.frame, from.stock)
-      const off = generateRegionPocket(
-        {
-          ...input,
-          operation: keep ? { ...plain, entryFrom: from } : plain,
-          cutting: cutting.adaptive === undefined ? cutting : offsetCutting(cutting),
-          strategy: withoutClearing(st),
-        },
-        port,
-        steps,
-      )
-      return off.map((tp) => ({
-        ...tp,
-        adaptiveFallbacks: fallbacks,
-        adaptiveUnused: true as const,
-      }))
-    }
+        return Ok({ plans, fallbacks: failed })
+      },
+      // the piece opened with its pad; cut off is only what lies in the piece itself, so the pad's
+      // own corners in the waste, where the entry stands, stay
+      (n) => {
+        const field = fieldOf.get(n)!
+        const e = openings.get(n)
+        return openedPiece(port, field, ADAPTIVE_OPENING * tool.diameter).andThen(
+          (o): AppResult<Opened | undefined> => {
+            if (o === undefined) return Ok(undefined)
+            const off = port.intersect({ pieces: [...o.rest] }, n.region)
+            const kept = off.andThen((r) => port.difference(field.region, r))
+            if (off.isErr() || kept.isErr()) return Err((off.isErr() ? off : kept).unwrapErr())
+            const rest = off.unwrap().pieces.filter((p) => areaOf(p) > OPENING_DEBRIS)
+            const main = kept
+              .unwrap()
+              .pieces.filter((p) => areaOf(p) > OPENING_DEBRIS)
+              .map((piece) => ({ ...field, piece, region: { pieces: [piece] } }))
+            for (const m of main) {
+              fieldOf.set(m, m)
+              if (e === undefined || !port.contains(m.region, e.b)) continue
+              openings.set(m, e)
+              swept.set(m, swept.get(n)!)
+            }
+            const entered = e === undefined || main.some((m) => openings.has(m))
+            return Ok(entered && rest.length > 0 ? { main, rest } : undefined)
+          },
+        )
+      },
+    )
+    if (got.isErr()) return Err(got.unwrapErr())
+    // the pieces adaptive cannot cut: the open pocket's offset rings, as before; SE-e: entered
+    // from the pad in the waste (`fromEdge` with a part frame)
+    const { seed: _seed, entryFrom: _from, ...plain } = op
+    const keep = op.fromEdge === true && !sameRect(from.frame, from.stock)
+    const whole = cutRestFirst(
+      got.unwrap(),
+      offsetInput(keep ? { ...plain, entryFrom: from } : plain),
+    )
+    if (whole.isErr()) return Err(whole.unwrapErr())
+    const tp = whole.unwrap()
+    if (tp !== undefined) return Ok(tp)
   } else if (st.clearing === 'adaptive' && op.restAfter === undefined) {
-    const got = adaptivePlans(port, tree, {
-      radius: R,
-      optimalLoad: step,
-      climb: !cw,
-      ...(st.bothWays === true ? { bothWays: true } : {}),
-      helixRadius: Math.min(st.helixDiameter, tool.diameter) / 2,
-      steps,
-    })
+    const got = adaptivePlans(port, tree, adaptiveOptions)
     if (got.isErr()) return Err(got.unwrapErr())
     for (const [n, plan] of got.unwrap().plans) adaptive.set(n, plan)
     // DF1071: a piece whose boundary loop fails (a sharp corner: a corner relief's lobe) keeps its
     // part where the tool turns adaptive; the rest of it falls back
-    const opts = {
-      radius: R,
-      optimalLoad: step,
-      climb: !cw,
-      ...(st.bothWays === true ? { bothWays: true as const } : {}),
-      helixRadius: Math.min(st.helixDiameter, tool.diameter) / 2,
-      steps,
-    }
-    const split = new Map<RingNode, RingNode[]>()
+    const split = new Map<RingNode, readonly RingNode[]>()
     const offsetPieces: RegionPiece[] = []
     for (const x of got.unwrap().fallbacks) {
       fallbacks.push(x.reason)
@@ -832,7 +924,7 @@ function cutRegionPocket(
         if (opened.isErr()) return Err(opened.unwrapErr())
         const o = opened.unwrap()
         if (o !== undefined) {
-          const again = adaptivePlans(port, o.main, opts)
+          const again = adaptivePlans(port, o.main, adaptiveOptions)
           if (again.isErr()) return Err(again.unwrapErr())
           if (again.unwrap().fallbacks.length === 0) {
             for (const [n, plan] of again.unwrap().plans) adaptive.set(n, plan)
@@ -1685,7 +1777,9 @@ function cutRegionPocket(
   // DF122: below the roughing's floor (its floor margin) the roughing cleared nothing
   const rest = op.restAfter
   const levelTree = (z: number): readonly RingNode[] =>
-    rest === undefined || z >= op.onZ - rest.floorDepth - 1e-9 ? tree : fullTree
+    rest === undefined || seededPlans !== undefined || z >= op.onZ - rest.floorDepth - 1e-9
+      ? tree
+      : fullTree
   // DF136 low entries: the paths of the first level cut, the same at every level after it while
   // the tree and the clipping stay the same (they change once, below the roughing's floor)
   let firstMode: string | undefined
@@ -1992,6 +2086,12 @@ function cutRegionPocket(
  */
 export const ADAPTIVE_OPENING = MIN_CUTTING_RADIUS
 
+/** DF1071: a root piece split into what adaptive may cut and the rest (`openedPiece`). */
+interface Opened {
+  readonly main: readonly RingNode[]
+  readonly rest: readonly RegionPiece[]
+}
+
 /**
  * DF1071: a root piece `n` split into its opening by `rho` (the points of discs of radius `rho`
  * that fit in it, `offset` by `rho` then by −`rho`: its spikes and slivers cut off, its convex
@@ -2004,7 +2104,7 @@ export function openedPiece(
   port: Region2dPort,
   n: RingNode,
   rho: number,
-): AppResult<{ main: RingNode[]; rest: RegionPiece[] } | undefined> {
+): AppResult<Opened | undefined> {
   const opened = port
     .offset(n.region, rho)
     .andThen((r) => (r.pieces.length === 0 ? Ok(r) : port.offset(r, -rho)))
@@ -2014,7 +2114,7 @@ export function openedPiece(
   if (main.pieces.length === 0) return Ok(undefined)
   const restR = port.difference(n.region, main)
   if (restR.isErr()) return Err(restR.unwrapErr())
-  const rest = restR.unwrap().pieces.filter((p) => regionArea({ pieces: [p] }) > OPENING_DEBRIS)
+  const rest = restR.unwrap().pieces.filter((p) => areaOf(p) > OPENING_DEBRIS)
   if (rest.length === 0) return Ok(undefined)
   return Ok({
     main: main.pieces.map((piece) => ({
@@ -2029,6 +2129,7 @@ export function openedPiece(
 
 /** DF1071: a rest piece of an opening smaller than this (mm²) is the 2D library's debris. */
 const OPENING_DEBRIS = 1e-6
+const areaOf = (p: RegionPiece): number => regionArea({ pieces: [p] })
 
 /**
  * A narrow slot's finishing loop (DF164) from its end `a` (`fromA`) or `b`: a straight lead from

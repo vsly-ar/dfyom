@@ -395,7 +395,7 @@ Measured as [above](#se-d-implementation-notes), clearing and walls; engagement 
 | Rebate 60 × 23                  | 1898 s, adaptive   | unchanged                | 13354 mm                  | 152 mm               |
 | PF7's shape at the stock's edge | 808 s, `held`      | unchanged                | 4927 mm                   | 88 mm                |
 
-**The corner's gain is one orientation.** The same corner at the stock's other three corners takes adaptive 377–441 s (SE-d's 411 s was of that size) and stays adaptive: at the front left adaptive makes about three times as many moves ([DF1091](hardening.md#intake-user-feedback-goes-here)). Other shapes that gain: a 7 mm deep rebate 60 long 1182 → 730 s, a step 16 deep along the right edge 1331 → 883 s, the front half of the stock 3049 → 2521 s, the rebate cut conventional 1258 → 910 s; kept adaptive: a 35 × 30 corner, a 12 × 40 and a 40 × 14 recess, a 30 × 12 rebate, a channel across the stock.
+**Adaptive alone caught up (DF1091).** These times are of 2026-12-22, when adaptive alone started in the middle of the open edge. [Since then](#where-the-passes-start-df1091) it is faster than side passes with their rest on the rebates and at every corner, so those are cut adaptive alone again; the choice by time stays, and the step across the stock keeps its side passes. Other shapes measured then: a 7 mm deep rebate 60 long 1182 → 730 s, a step 16 deep along the right edge 1331 → 883 s, the front half of the stock 3049 → 2521 s, the rebate cut conventional 1258 → 910 s; kept adaptive: a 35 × 30 corner, a 12 × 40 and a 40 × 14 recess, a 30 × 12 rebate, a channel across the stock.
 
 **Walls.** The walls ring is as before, at the same feeds. In the front left corner adaptive's corner rule now leaves it 0.46 mm instead of 0.20 mm, so it reads 81° instead of 62° over 0.8 mm at 42 mm/min; at the rebate it is unchanged.
 
@@ -406,6 +406,38 @@ Planner time: generating takes about 1.1–6 × as long as before (the rebate 2.
 **Left:** the narrow side passes (SE-c, SE-d) still take corners to 90°: [DF1090](hardening.md#intake-user-feedback-goes-here).
 
 Oracles: [open-edge.test.ts](../../src/core/plan/open-edge.test.ts) (sooner, height field equal both ways, engagement, rapids, entries, the request through the worker's schema, the held pocket equal to before) and [side-passes.test.ts](../../src/core/toolpath/side-passes.test.ts) (`steady`).
+
+#### Where the passes start (DF1091)
+
+Built 2026-12-23. Adaptive alone took 732 s on the 15 × 15 corner at the stock's front left and 377–441 s at the other three. **Cause: where the passes start along the material's edge.** With climb the passes run along that edge one way. A pass that starts part of the way along leaves the material behind its start to the passes after it, which then cross it one by one: 477 runs and 3537 moves per level at the front left against 111 runs and 876 moves. Two things put the start there:
+
+- **The entry.** The pad lay at the middle of the opening. At a corner of the stock the opening was also measured wrongly (only vertices beside one side of the frame counted), so the pad sat at an end of the band: at the front left the end the passes run towards, at the other corners a better one.
+- **Every later start.** The next pass began at the first point of the last one that still saw material, a little farther along each time, so the strip left behind grew during the level. This is in every adaptive pass: closed, seeded (rest) and open.
+
+Built:
+
+- **The entry at the end the passes come from** (`openPad`, [region-open-entry.ts](../../src/core/toolpath/region-open-entry.ts)): the opening is the length of the region's edge past the frame, followed round the stock's corners to the end the climb (or conventional) passes come from. From outside the stock the start lies 0.75 R further out, in the air (tried 0 to 1 R; 0.75 R was the best over the corners and recesses).
+- **Later passes from the edge's end** (`edgeStart`, [region-adaptive.ts](../../src/core/toolpath/region-adaptive.ts)): from the start found as before the material's edge is followed backwards to its end, and the pass starts there. Where that pass cuts nothing the start found before is used; an end nearer than R is not worth the way (tried 0 to 8 R: 0 / 0.5 / 1 / 2 R 35346 / 34940 / 35064 / 35358 s over the 30 shapes below, but the lid's band, below, 1328 s at 0.5 R and 1295 s at 1 R). Not for the return passes of both ways, nor for scraps.
+
+The engagement limit, the feeds and the stepdown are as before. Measured with the planner model at DF1065's values, in seconds, climb:
+
+| Shape                                                | Adaptive alone, before → now                  | What the app cuts, before → now     |
+| ---------------------------------------------------- | --------------------------------------------- | ----------------------------------- |
+| Corner 15 × 15, front left                           | 732 → 319                                     | 385 (side passes) → 319             |
+| Corner, front right / back left / back right         | 377 / 435 / 441 → 317 / 315 / 322             | 377 / 391 / 441 → the same as alone |
+| Rebate 60 × 9, front / back                          | 1247 / 1244 → 616 / 620                       | 869 / 893 (side passes) → 616 / 620 |
+| Rebate 40 × 9, left / right                          | 844 / 831 → 449 / 451                         | 721 / 739 (side passes) → 449 / 451 |
+| Rebate 60 × 23                                       | 1917 → 1397                                   | the same as alone                   |
+| PF7's pocket at the left / right / front / back edge | 808 / 840 / 817 / 821 → 493 / 488 / 493 / 507 | the same as alone                   |
+| Recess 15 × 40                                       | 1003 → 685                                    | the same as alone                   |
+| Corner 35 × 30, front left / back right              | 1185 / 1365 → 1130 / 1135                     | 1185 / 1158 → 1130 / 1135           |
+| Step across the stock, front / back                  | 1339 / 1911 → 1323 / 1324                     | 1026 (side passes), as before       |
+
+Other shapes were slowed by the same cause, rests most: 30 closed and seeded shapes 55103 → 35049 s together, none slower (the rest of a half-cleared 40 × 30 pocket 1443 → 774 s, a strip 80 × 20 from its left end 3198 → 1473 s, an L 1884 → 978 s, a closed 40 × 30 pocket 1139 → 1116 s). Closed pockets from scratch gain little, since they spiral out from the entry ([AC2's corpus](proposal-adaptive-clearing.md#starts-at-the-edges-end-df1091)). Cut conventional the open shapes gain the same, none slower.
+
+**Widened profile slots (AC7b).** The 24 × 18 part in 6061 at 50 % takes 1087 → 838 s with 20 mm of offcut and 928 → 737 s with 8 mm; the lid's outline at 100 % 1278 → 1295 s, the one shape found slower (1.3 %). At 50 % the lid's outline fell back to its offset passes (`boundary`, 424 s) and is now cut adaptive as asked, 2647 s: 6 × the offset passes, as [AC7b measured](proposal-adaptive-clearing.md#ac7b-implementation-notes) for the others.
+
+Oracles: [open-edge.test.ts](../../src/core/plan/open-edge.test.ts) (the same corner at all four corners of the stock within 8 %, climb and conventional; the times and the engagement of DF1065's shapes).
 
 ### SE-e implementation notes
 

@@ -216,9 +216,10 @@ describe('DF261: air-cut trimming', () => {
     expect(tp.adaptiveFallbacks).toBeUndefined()
     const a = airOf(tp, OLD)
     // measured: 19.6 mm of air at cutting feed, no cut move over 0.26 mm of it (before DF261:
-    // 79.7 mm, the peels' 1.5 mm ends along T's edges); 2,438 mm fed (2,578 before)
+    // 79.7 mm, the peels' 1.5 mm ends along T's edges); 2,438 mm fed (2,578 before). DF1091: 18.1
+    // and 1.2 mm (a pass's curved way in from the end of the material's edge), 103.3 s → 102.8 s
     expect(cuttingAir(a.all)).toBeLessThan(30)
-    expect(a.longest).toBeLessThan(0.5)
+    expect(a.longest).toBeLessThan(1.3)
   }, 120_000)
 
   it('a seed that cleared one wall: the loop links over it', () => {
@@ -228,7 +229,8 @@ describe('DF261: air-cut trimming', () => {
     expect(tp.adaptiveFallbacks).toBeUndefined()
     const a = airOf(tp, seed)
     // measured: 20.9 mm of air at cutting feed, no cut move over 0.23 mm of it (before DF261:
-    // 134.8 mm, the loop's 32.6 mm along the cleared wall); 1,908 mm fed (2,020 before)
+    // 134.8 mm, the loop's 32.6 mm along the cleared wall); 1,908 mm fed (2,020 before);
+    // DF1091: 2.8 and 0.37 mm, 87.5 s → 79.3 s
     expect(cuttingAir(a.all)).toBeLessThan(30)
     expect(a.longest).toBeLessThan(0.5)
     // the links over the air cut nothing, nothing is left, nothing gouged (the oracle)
