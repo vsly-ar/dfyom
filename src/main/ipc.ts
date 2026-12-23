@@ -35,7 +35,7 @@ import {
   evaluationView,
   followEvaluations,
   planEvaluationView,
-  planStepReply,
+  partStepReply,
 } from './evaluation-push'
 import {
   chooseExportFile,
@@ -303,10 +303,10 @@ export function registerProjectIpc(
     if (key === undefined || typeof planId !== 'string') return null
     return planEvaluationView(host, key, planId)
   })
-  ipcMain.handle(IPC.evaluationPlanAtStep, (event, request: unknown) => {
+  ipcMain.handle(IPC.evaluationPartAtStep, (event, request: unknown) => {
     const key = sessionOf(event)?.session.boundKey
     if (key === undefined) return null
-    return planStepReply(host, key, request, `window:${event.sender.id}`)
+    return partStepReply(host, key, request, `window:${event.sender.id}`)
   })
   ipcMain.handle(IPC.fileChooseOpen, (event) => {
     const ws = sessionOf(event)

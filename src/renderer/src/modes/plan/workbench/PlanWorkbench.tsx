@@ -32,7 +32,8 @@ import {
   planOperationName,
   type PlanOperationView,
 } from '../model'
-import { PartViewSwitch } from '../PartViewSwitch'
+import canvasControl from '../../CanvasControl.module.css'
+import { PartViewSwitch } from '../../PartViewSwitch'
 import { usePlanData, usePlanState, usePlanStore } from '../plan-store'
 import { useChosenPlan, usePlanSelection } from '../usePlan'
 import { OperationDrawing } from './drawing/OperationDrawing'
@@ -51,7 +52,6 @@ import {
   stepPass,
   type CanvasView,
 } from './workbench-model'
-import styles from './Workbench.module.css'
 
 const w = planMessages.workbench
 
@@ -82,8 +82,8 @@ export function PlanWorkbench({
   if (plan === undefined) return null
   if (op === undefined)
     return (
-      <div className={styles['canvasControl']}>
-        <PartViewSwitch />
+      <div className={canvasControl['control']}>
+        <PartViewSwitch mode="plan" hint={w.partHint} />
       </div>
     )
   const view = data?.operations?.find((o) => o.id === op.id)
@@ -189,7 +189,7 @@ function Workbench({
 
   return (
     <>
-      <div ref={controlRef} className={styles['canvasControl']} data-canvas={canvas}>
+      <div ref={controlRef} className={canvasControl['control']} data-canvas={canvas}>
         <SegmentedControl<CanvasView>
           label={w.canvas}
           size="sm"
@@ -197,7 +197,7 @@ function Workbench({
           value={canvas}
           onValueChange={setCanvas}
         />
-        {threeD ? <PartViewSwitch /> : null}
+        {threeD ? <PartViewSwitch mode="plan" hint={w.partHint} /> : null}
       </div>
       {canvas === 'simulation' ? <SimulationPanel doc={doc} plan={plan} /> : null}
       {canvas === 'simulation' ? (

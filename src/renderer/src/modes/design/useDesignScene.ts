@@ -7,11 +7,12 @@
 // outlines through the renderer's 2D port (task U1); while the Reference panel is open, Fit mode's
 // preview placement and "See through stock" (dogfood DF2, DF5); a selected face (DF22): a stock
 // face click, or a double click or Alt+click on a floor, selects it, drawn selected with its face-frame axes; a split
-// source's exploded preview while its part inspector shows (split parts 4a polish).
+// source's exploded preview while its part inspector shows (split parts 4a polish); the part at the
+// selected step, or before the item something is picked for (DF1126, useDesignStep.ts).
 // Doc: docs/conventions/ui.md#selection-and-picking, #evaluation-status-pending-outdated-failed,
 // #design-and-plan-controls-v02, #reference-ghost-v02, #reference-panel-hardening-df2df8
 import { useCallback, useEffect, useMemo } from 'react'
-import { isDisabled } from '../../../../core/design/disabled'
+import { isDisabled, operationOfSurface } from '../../../../core/design/disabled'
 import { partGeometryInput } from '../../../../core/design/load'
 import { operationsUsingShape } from '../../../../core/design/shape-users'
 import { patternFacts } from '../../../../core/design/pattern/pattern'
@@ -56,6 +57,7 @@ import { chamferFindingPoints } from './chamfer-view'
 import { useClonesScene } from './useClonesScene'
 import { useDesignMulti } from './MultiSelection'
 import { isSelectedOwner } from '../../viewport/colours'
+import { useDesignStep } from './useDesignStep'
 import { useSplitScene } from './useSplitScene'
 import { selectedSide, sideUp } from './sides'
 import { slotDimension } from './slot-dimension'
@@ -76,7 +78,8 @@ import {
 
 export type SceneProps = Omit<ViewportProps, 'className' | 'mousePreset'>
 
-export function useDesignScene(): SceneProps {
+/** `active`: Design is the mode shown; Run and Plan take the finished part and the stock from here. */
+export function useDesignScene(active: boolean): SceneProps {
   const part = useDesignPart()
   const evaluation = useDesignEvaluation(part)
   const { warnings } = useDesignWarnings(part)
@@ -90,7 +93,14 @@ export function useDesignScene(): SceneProps {
   const rotationGuide = useUi((s) => s.rotationGuide)
   const snapOn = useUi((s) => s.snapOn)
   const setPick = useUi((s) => s.setPick)
-  const status = evaluation?.status ?? 'pending'
+  // DF1126: the step drawn (undefined: the finished part)
+  const at = useDesignStep(part, evaluation, selected, multi, active)
+  const mesh = at?.picture.drawn?.mesh ?? evaluation?.mesh ?? null
+  // a design that failed still draws the steps before the operation that fails
+  const status =
+    at === undefined || evaluation === undefined || evaluation.status === 'pending'
+      ? (evaluation?.status ?? 'pending')
+      : at.picture.state
   const references = useDesignReferences(part)
   const preview = useUi((s) => s.referencePreview)
   const panel = useUi((s) => s.referencePanel)
@@ -474,6 +484,7 @@ export function useDesignScene(): SceneProps {
   // DF118 V3: construction surfaces (construction-surfaces.md#ui) – in pick mode the eligible ones,
   // pickable; else those the selected operation refers to, as a read-out
   const patches = evaluation?.mesh?.construction
+  const drawnSurfaces = useMemo(() => new Set(mesh?.surfaces), [mesh])
   const eligible = pick?.eligible
   // the On list's highlighted option (DF118 follow-up): its surface highlighted as on hover, a
   // construction surface by its outline (added while it is not shown already)
@@ -481,21 +492,23 @@ export function useDesignScene(): SceneProps {
   const construction = useMemo(() => {
     const size = part === undefined ? undefined : stockSizeOf(part)
     if (patches === undefined || size === undefined) return null
+    // DF1126: a surface only a later operation cuts away is still there at an earlier step
+    const gone = patches.filter((c) => !drawnSurfaces.has(c.surface))
     if (eligible !== undefined)
       return constructionOverlays(
         patches,
         size,
-        new Set(patches.map((c) => c.surface).filter((x) => eligible.has(x))),
+        new Set(gone.map((c) => c.surface).filter((x) => eligible.has(x))),
         true,
       )
     const own = new Set(
       part?.dto.operations.filter((o) => o.id === shown || o.featureId === shown).map((o) => o.id),
     )
-    const refs = patches
+    const refs = gone
       .filter((c) => c.referencedBy.some((r) => own.has(r.operationId)) || c.surface === highlight)
       .map((c) => c.surface)
     return refs.length === 0 ? null : constructionOverlays(patches, size, new Set(refs), false)
-  }, [patches, part, eligible, shown, highlight])
+  }, [drawnSurfaces, patches, part, eligible, shown, highlight])
   const constructionSummary =
     construction === null || eligible !== undefined || part === undefined
       ? undefined
@@ -530,7 +543,19 @@ export function useDesignScene(): SceneProps {
       .map((o) => ({ operation: o.id, loops: edgeLoops(o, s, table, ctx) }))
   }, [byEdge, eligible, part, port])
 
+  // DF1126: at the step before the chamfer, an edge's operation may have surfaces the finished part
+  // has not
+  const eligibleSurfaces = useMemo(() => {
+    if (!byEdge || eligible === undefined) return undefined
+    const owners = new Set([...eligible].map(operationOfSurface))
+    return new Set([
+      ...eligible,
+      ...[...drawnSurfaces].filter((s) => owners.has(operationOfSurface(s))),
+    ])
+  }, [byEdge, eligible, drawnSurfaces])
+
   // DF234 LZ7: every mark the laser draws, on its face in `--laser` (design-mark.md § UI)
+  const marksCut = at?.step.marks
   const laserMarks = useMemo(() => {
     if (part?.loaded === undefined || part.table === undefined) return null
     const off = disabledOf(part)
@@ -538,10 +563,10 @@ export function useDesignScene(): SceneProps {
     const table = part.table
     const ctx = port === undefined ? undefined : { port, shapes: part.loaded.part.shapes }
     const loops = part.loaded.part.operations
-      .filter((o) => o.kind === 'mark' && !isDisabled(off, o.id))
+      .filter((o) => o.kind === 'mark' && !isDisabled(off, o.id) && marksCut?.has(o.id) !== false)
       .flatMap((o) => operationOutline(o, s, table, ctx))
     return loops.length === 0 ? null : loops
-  }, [part, port])
+  }, [part, port, marksCut])
 
   // DF1200: the selected item's side lies up, as in Plan; it stays up while a face or nothing is
   // selected (the part row turns the top up again)
@@ -572,13 +597,18 @@ export function useDesignScene(): SceneProps {
   }, [status, ops, part, evaluation, selected])
 
   return {
-    mesh: evaluation?.mesh ?? null,
+    mesh,
     geometry,
+    partStep: at?.picture.drawn?.partStep ?? null,
     stock,
     partFrame,
     status,
     selectedOperation: selected,
-    outline: overlays?.outline ?? null,
+    // while an edit is worked out, not while another step of the same part is
+    outline:
+      status === 'pending' && evaluation?.status === 'done' && at?.picture.outdated !== true
+        ? null
+        : (overlays?.outline ?? null),
     marker,
     frame: overlays?.frame ?? faceOverlay,
     selectedSurface: faceId ?? null,
@@ -698,7 +728,7 @@ export function useDesignScene(): SceneProps {
               banner: edgeSelect.banner,
             }
         : {
-            eligible: pick.eligible,
+            eligible: eligibleSurfaces ?? pick.eligible,
             field: pick.field,
             noneFacing: pick.noneFacing,
             ...(pickEdges === undefined ? {} : { edges: pickEdges }),

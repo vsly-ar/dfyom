@@ -28,7 +28,7 @@ import type {
   LocalHttpState,
   MenuAction,
   PartEvaluationView,
-  PlanStepRequest,
+  PartStepRequest,
   PreloadApi,
   ProjectSnapshot,
   RecentProjectView,
@@ -138,9 +138,9 @@ export interface FakeBridge extends PreloadApi {
   setLocalHttp(state: LocalHttpState): void
   /** Push a part evaluation (main's mesh push); `get` / `getPlan` answer the last one per subject. */
   emitEvaluation(view: PartEvaluationView): void
-  /** `evaluation.planAtStep` requests, in order; `setPlanAtStep` answers them (default: null). */
-  readonly stepRequests: readonly PlanStepRequest[]
-  setPlanAtStep(answer: PreloadApi['evaluation']['planAtStep']): void
+  /** `evaluation.partAtStep` requests, in order; `setPartAtStep` answers them (default: null). */
+  readonly stepRequests: readonly PartStepRequest[]
+  setPartAtStep(answer: PreloadApi['evaluation']['partAtStep']): void
   emitMenu(action: MenuAction): void
   /** Main hands the window a file to open (Finder, a launch argument; hardening U5). */
   emitOpenFile(file: string): void
@@ -321,8 +321,8 @@ export function createFakeBridge(
     localAgents: true,
   }
   const evaluations = new Map<string, PartEvaluationView>()
-  const stepRequests: PlanStepRequest[] = []
-  let planAtStep: PreloadApi['evaluation']['planAtStep'] = () => Promise.resolve(null)
+  const stepRequests: PartStepRequest[] = []
+  let partAtStep: PreloadApi['evaluation']['partAtStep'] = () => Promise.resolve(null)
   const saveDialogNames: string[] = []
   const exportDialogNames: string[] = []
   const shownInFolder: string[] = []
@@ -538,9 +538,9 @@ export function createFakeBridge(
     evaluation: {
       get: (partId) => Promise.resolve(evaluations.get(partId) ?? null),
       getPlan: (planId) => Promise.resolve(evaluations.get(`plan:${planId}`) ?? null),
-      planAtStep: (request) => {
+      partAtStep: (request) => {
         stepRequests.push(request)
-        return planAtStep(request)
+        return partAtStep(request)
       },
       onChange: evaluationPush.on,
     },
@@ -733,8 +733,8 @@ export function createFakeBridge(
       evaluationPush.emit(view)
     },
     stepRequests,
-    setPlanAtStep(answer) {
-      planAtStep = answer
+    setPartAtStep(answer) {
+      partAtStep = answer
     },
     emitMenu: menu.emit,
     emitOpenFile: openFiles.emit,

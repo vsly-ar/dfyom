@@ -8,7 +8,7 @@
 import { z } from 'zod'
 import { notCutIn } from '../core/plan/left-out'
 import type { PartEvaluationState } from '../core/design/evaluation'
-import type { PartEvaluationView, PlanStepReply, PlanStepRequest } from '../shared/preload-api'
+import type { PartEvaluationView, PartStepReply, PartStepRequest } from '../shared/preload-api'
 import type { AppHost } from './host/app-host'
 
 type EvaluationHost = Pick<
@@ -65,26 +65,26 @@ export function planEvaluationView(
   return found === undefined ? null : viewOf(key, found.partId, found.state, planId)
 }
 
-const StepRequest: z.ZodType<PlanStepRequest> = z.object({
-  planId: z.string(),
+const StepRequest: z.ZodType<PartStepRequest> = z.object({
+  subject: z.object({ kind: z.enum(['part', 'plan']), id: z.string() }),
   operationIds: z.array(z.string()),
   warmUp: z.array(z.array(z.string())),
 })
 
 /**
- * The plan's part at a step for one window (`viewer`), or null (no such project, or a malformed
+ * A part or a plan's part at a step for one window (`viewer`), or null (no such project, or a malformed
  * request). Doc: docs/architecture/workers.md#parts-at-a-step
  */
-export async function planStepReply(
-  host: Pick<AppHost, 'planAtStep'>,
+export async function partStepReply(
+  host: Pick<AppHost, 'partAtStep'>,
   key: string,
   request: unknown,
   viewer: string,
-): Promise<PlanStepReply | null> {
+): Promise<PartStepReply | null> {
   const parsed = StepRequest.safeParse(request)
   if (!parsed.success) return null
-  const { planId, operationIds, warmUp } = parsed.data
-  const r = await host.planAtStep(key, planId, operationIds, { viewer, warmUp })
+  const { subject, operationIds, warmUp } = parsed.data
+  const r = await host.partAtStep(key, subject, operationIds, { viewer, warmUp })
   if (r === undefined) return null
   if (r.isErr()) return { ok: false, error: r.unwrapErr().toJSON() }
   const { positions, indices, triangleSurface, surfaces } = r.unwrap()

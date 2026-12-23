@@ -2144,9 +2144,7 @@ export const planMessages = {
     canvas: 'Canvas view',
     views: { drawing: 'Drawing', simulation: 'Simulation', '3d': '3D', split: 'Split' },
     // the operation drawing's strings (PW9) are messages/drawing.ts
-    /** DF1125: the 3D view's part, beside the canvas control. */
-    part: 'Part in the 3D view',
-    partViews: { finished: 'Finished', inProcess: 'In process' },
+    /** DF1125: the (i) of the 3D view's part (`viewportMessages.partView`), beside the canvas control. */
     partHint: {
       what: 'In process draws the part as it is once the selected operation or setup is cut, everything before it included; Finished always the finished part.',
       why: 'It is the part as designed; the Simulation shows what the toolpaths leave.',

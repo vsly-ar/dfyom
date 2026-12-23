@@ -40,6 +40,7 @@ import {
 import {
   createEvaluationScheduler,
   type EvaluationScheduler,
+  type EvaluationSubject,
   type PartEvaluationState,
 } from '../../core/design/evaluation'
 import { Library } from '../../core/library/library'
@@ -219,12 +220,12 @@ export interface AppHost extends SessionHost, HostPort {
     planId: string,
   ): { readonly partId: string; readonly state: PartEvaluationState } | undefined
   /**
-   * The plan's part with only `operationIds` cut (docs/architecture/workers.md#parts-at-a-step);
+   * A part or a plan's part with only `operationIds` cut (docs/architecture/workers.md#parts-at-a-step);
    * undefined: no such project.
    */
-  planAtStep(
+  partAtStep(
     key: string,
-    planId: string,
+    subject: EvaluationSubject,
     operationIds: readonly string[],
     opts: StepOptions,
   ): AsyncAppResult<PartAtStep> | undefined
@@ -765,15 +766,13 @@ class Host implements AppHost {
     return { partId: doc.plans[planId]!.design.partId, state: rt.scheduler.planState(doc, planId) }
   }
 
-  planAtStep(
+  partAtStep(
     key: string,
-    planId: string,
+    subject: EvaluationSubject,
     operationIds: readonly string[],
     opts: StepOptions,
   ): AsyncAppResult<PartAtStep> | undefined {
-    return this.runtimes
-      .get(key)
-      ?.scheduler.partAtStep({ kind: 'plan', id: planId }, operationIds, opts)
+    return this.runtimes.get(key)?.scheduler.partAtStep(subject, operationIds, opts)
   }
 
   onPlanEvaluation(key: string, listener: (planId: string) => void): () => void {

@@ -67,7 +67,7 @@ The user (TG #1151): in Plan's 3D view the "selected operation isn't highlighted
 | Priority | After the normal evaluation; a newer selection in the same window aborts the older request              |
 | Warm-up  | The next and the previous step when idle, so stepping through the list with the arrow keys is immediate |
 
-**Cost.** Never more than one evaluation of the whole part: 17 ms on the test part and 232 ms on the stress part (30 pockets, 120 holes), [documented](../architecture/geometry.md#performance-budgets-v01). A prefix of half the operations took a fifth to two fifths of the whole ([probe](proposal-real-edges.md#finding-the-edges)). Budget: 100 ms from click to picture on the lid, 300 ms on the stress part.
+**Cost.** Never more than one evaluation of the whole part: 17 ms on the test part and 232 ms on the stress part (30 pockets, 120 holes), [documented](../architecture/geometry.md#performance-budgets-v01). A prefix of half the operations took a fifth to two fifths of the whole ([probe](proposal-real-edges.md#finding-the-edges)). Budget: 100 ms from click to picture on the lid, 300 ms on the stress part. Measured in Design (PS4, 26 rows, 47 operations with the clones' copies): 90–220 ms from click to picture for a step not made before (the chamfer 550 ms), 75–150 ms made before (the chamfer 250 ms). The longest hold of the window is 60–145 ms, 45–130 ms for the same clicks with Finished chosen; the chamfer 270 ms and 160 ms.
 
 ### Why not the simulated stock
 
@@ -86,10 +86,15 @@ The last row is the Simulation's and the deviation view's job, and both stay. St
 
 The same switch and code, with the design order instead of the machining order and no toolpaths.
 
-- Selected feature: the part after it. A hole or an edge break counts as one step with all it owns. A copy: its Clones.
-- Nothing selected: the finished part.
+- Selected feature: the part after it. A hole or an edge break counts as one step with all it owns. A copy: its Clones. A member of a Clones' source: the part before the copies.
+- Several selected: the part after the last of them. A floor or a tab top: its operation's step, so a double click on it leaves the picture as it is.
+- Nothing, a stock face or a plane selected: the finished part. They have no place in the order, and what is added on them comes last.
+- The order is the design order over all sides. Switched-off items are left out; the step of one is the part at its place without it.
 - Later features are not drawn and cannot be clicked in the view; their rows stay normal and selecting one moves the step.
-- While something is picked for a feature (edges, On, depth), the view shows the part **before** that feature, whatever the switch says; it returns afterwards. This is the state [chamfer edges](proposal-real-edges.md#picking) come from.
+- While something is picked for a feature (edges, On, depth), the view shows the part **before** that feature, whatever the switch says; it returns afterwards. This is the state [chamfer edges](proposal-real-edges.md#picking) come from. A Clones is picked for after its source, a pocket's own roughing counts to the pocket. Pick corners shows the part after its item: the corners are the item's own. Placing a new Clones has no item yet and follows the switch.
+- The switch is there while the part has an operation. The [compare map](../conventions/ui.md#reference-tools-df60) is measured on the finished part, so while it is on the view draws that. The switch is away then, and during a pick for an item: it would change nothing.
+- When the design fails, the steps before the failing operation are still drawn; from it on the last picture stays, marked outdated.
+- Another mode and back: the last picture is still there.
 - Dragging a feature in the navigator updates the picture when it is dropped.
 
 ## Question for the user
@@ -109,9 +114,9 @@ Each is about one agent's day or less and updates its docs and help article.
 | PS1   | **Done 2026-12-22.** Highlight in Plan (DF1124): the selected operation's surfaces, hover from the row                                                                                         | Renderer: a pocket, a group, one copy, a chamfer of several edges, a roughing pass, nothing; capture light and dark                                        |
 | PS2   | **Done 2026-12-22.** Core: `partAtStep`, cache, priority, abort ([scheduling](../architecture/workers.md#parts-at-a-step), [geometry and timings](../architecture/geometry.md#part-at-a-step)) | Volume after each step of the test part against hand values; last step equals the finished part; an aborted request leaves no objects; perf budgets        |
 | PS3   | **Done 2026-12-22.** Plan (DF1125): the switch, selection to step, cross-fade, a click on a surface; the two older controls removed                                                            | Renderer: each row of [§ What each selection shows](#what-each-selection-shows), two setups, a cut and a disabled operation; axe; hidden e2e with captures |
-| PS4   | Design (DF1126): the switch, the state while picking                                                                                                                                           | Renderer: step by selection, nested and copied features, picking shows the state before; hidden e2e; axe                                                   |
+| PS4   | **Done 2026-12-22.** Design (DF1126): the switch, the state while picking                                                                                                                      | Renderer: step by selection, nested and copied features, picking shows the state before; hidden e2e; axe                                                   |
 
-**Order with the sister proposal:** PS1, PS2, RE1–RE4, PS3, RE6–RE8, RE5, PS4. PS1 and PS3 are the quick visible gains; the picker (RE5) brings the "before" state of PS4 with it.
+**Order with the sister proposal:** PS1, PS2, RE1–RE4, PS3, RE6–RE8, PS4, RE5. PS1 and PS3 are the quick visible gains; the "before" state came with PS4, so the picker (RE5) draws on it.
 
 ## Risks
 

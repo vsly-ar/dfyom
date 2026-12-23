@@ -1,23 +1,6 @@
 /* The Plan operation workbench (v0.7 PW5, docs/plans/proposal-plan-workbench.md#layout): the
-   canvas control, the Drawing placeholder sheet and the Plan dock's tab content. Neutral chrome;
-   the accent only marks the shown pass (its rail) and the control's chosen view. */
-
-/* the canvas control: top left over the canvas, below the simulation banner's inset */
-.canvasControl {
-  position: absolute;
-  /* SV5: the 3D view's Stock cut so far button beside the views */
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  top: calc(var(--viewport-inset-top, 0px) + var(--space-2));
-  left: var(--space-2);
-  z-index: calc(var(--z-toolbar) + 1);
-  padding: 2px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--bg-chrome);
-  box-shadow: var(--shadow-1);
-}
+   Drawing placeholder sheet and the Plan dock's tab content. Neutral chrome; the accent only marks
+   the shown pass (its rail). The canvas control: ../../CanvasControl.module.css. */
 
 /* the Drawing placeholder: a drawing sheet over the 3D view, between the banner and the dock */
 .sheet {

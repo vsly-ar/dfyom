@@ -41,7 +41,7 @@ function setup(answer: PartEvaluationView | null) {
           asked.push(`plan ${planId}`)
           return Promise.resolve(answer && { ...answer, planId })
         },
-        planAtStep: () => Promise.resolve(null),
+        partAtStep: () => Promise.resolve(null),
         onChange: (l) => {
           push.add(l)
           return () => push.delete(l)
