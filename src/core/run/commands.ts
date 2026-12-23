@@ -46,6 +46,8 @@ import { SURFACE_DEFAULTS } from './surface-probe'
 import { STILL_STATES } from './grbl/sender'
 import { runCalibrationCheck, runCalibrationStart } from './calibration-job'
 import { runQuickCutCheck, runQuickCutStart } from './quick-cut-job'
+import { laserToolRule } from './laser-aim'
+import { laserWay, movesOf } from './laser-stretch'
 import { LASER_TEST_COMMANDS } from './laser-test-job'
 import { runScratchOutlineCheck } from './scratch-outline-check'
 import { machineOf, runJobCheck, runJobStart } from './job'
@@ -72,6 +74,7 @@ import {
   type MachineAction,
   LASER_STEPS,
   JogStepSchema,
+  LASER_WAY_STEPS,
   LaserFireSchema,
   LaserMoveSchema,
   LaserReadingSchema,
@@ -1010,14 +1013,99 @@ export const runLaserMove = defineCommand({
   title: () => 'Over the point',
   machine: true,
   agentTool: false,
-  args: z.object({ from: Vec3Schema, steps: z.array(JogStepSchema).min(1).max(3) }),
+  // LS3: the program a run would start with, as run.job.check
+  applyFirst: (a) => (a as { part?: unknown }).part !== undefined,
+  args: z.object({
+    from: Vec3Schema,
+    steps: z.array(JogStepSchema).min(1).max(LASER_WAY_STEPS),
+    /**
+     * LS3: the steps are Frame's or Focus check's of this setup; `noTool`: the spindle is empty;
+     * `stops`: as the check answered it, so a stop that overtakes this command ends it.
+     */
+    part: z
+      .object({
+        planId: PlanIdSchema,
+        setupId: PlanRecordIdSchema,
+        step: z.enum(['frame', 'focus']),
+        noTool: z.boolean(),
+        stops: z.number().int(),
+      })
+      .optional(),
+  }),
   result: LaserMoveSchema,
-  async run(_doc, args, ctx) {
+  async run(doc, { part, ...args }, ctx) {
     const where = 'run.laser.move'
-    const r = await act(ctx.services, { kind: 'laserMove', ...args }, where)
+    let floor: Extract<MachineAction, { kind: 'laserMove' }>['floor']
+    if (part !== undefined) {
+      const read = await laserPartFloor(doc, part, args, ctx)
+      if (read.isErr()) return Err(read.unwrapErr().withContext(where))
+      // the host cannot know of a stop that came before the move did
+      if ((ctx.services.machine?.stopsAsked ?? 0) !== part.stops)
+        return fail('op.aborted', 'stopped before the move was sent', { where })
+      floor = read.unwrap()
+    }
+    const action = {
+      kind: 'laserMove',
+      ...args,
+      ...(floor === undefined ? {} : { floor }),
+    } as const
+    const r = await act(ctx.services, action, where)
     return r.andThen((v) => parseWith(LaserMoveSchema, v, where))
   },
 })
+
+/**
+ * LS3: how low Frame or Focus check may come, read from the program itself and never from the
+ * window; the window's steps must be the way the run's own step takes from there (`laserWay`).
+ * Doc: docs/modes/run-laser.md#frame-and-focus-check-before-a-run
+ */
+async function laserPartFloor(
+  doc: ProjectDoc,
+  part: { planId: string; setupId: string; step: 'frame' | 'focus'; noTool: boolean },
+  move: { from: Vec3; steps: readonly { to: Vec3 }[] },
+  ctx: Parameters<typeof runJobCheck.run>[2],
+): Promise<AppResult<{ workZero: Vec3; travelZ: number; focusZ?: number }>> {
+  const where = 'laserPartFloor'
+  const { planId, setupId, step } = part
+  const m = machineOf(ctx.services, where)
+  if (m.isErr()) return Err(m.unwrapErr())
+  const checked = await runJobCheck.run(doc, { planId, setupId, piece: 'same' }, ctx)
+  if (checked.isErr()) return Err(checked.unwrapErr())
+  const read = checked.unwrap().laserPart
+  const status = m.unwrap().status()
+  const refuse = (message: string, rule: string) =>
+    fail('run.state', message, {
+      where,
+      data: { state: status.state },
+      issues: [{ path: ['part'], rule, message }],
+    })
+  if (read === undefined) return refuse('the setup has no laser part to show', 'laserSteps')
+  const { workZero } = status
+  if (status.workZeroSet !== true && workZero.every((v) => v === 0))
+    return refuse('set the work zero first', 'noWorkZero')
+  if (Math.abs((status.zeroLevel ?? 0) - read.zeroLevel) > 1e-3)
+    return refuse("the Z zero is on another surface than the laser part's", 'zeroLevel')
+  const tool = laserToolRule(read, status.toolInSpindle)
+  if (tool === 'refused' || (tool === 'ask' && !part.noTool))
+    return refuse(
+      read.out
+        ? 'the laser part is checked for an empty spindle'
+        : `the laser part is checked with ${read.tool?.name ?? 'no tool'} in the spindle`,
+      'toolInTheWay',
+    )
+  const way = laserWay(step, read, move.from, workZero)
+  const steps = way === undefined ? [] : movesOf(way, move.from)
+  const same =
+    steps.length > 0 &&
+    steps.length === move.steps.length &&
+    steps.every((p, i) => p.every((v, k) => Math.abs(v - move.steps[i]!.to[k]!) < 0.01))
+  if (!same) return refuse('the program or the work zero has changed: open it again', 'partChanged')
+  return Ok({
+    workZero: [workZero[0], workZero[1], workZero[2]],
+    travelZ: read.travelZ,
+    ...(step === 'focus' ? { focusZ: read.focusZ } : {}),
+  })
+}
 
 /**
  * DF234 LZ3: the spindle's settings a laser run left in the status' `pendingHeadRestore`: written

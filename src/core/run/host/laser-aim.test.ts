@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest'
 import { expectErrCode, expectOk } from '../../../shared/testing/result'
 import { len } from '../../library/library.fixture'
-import { plateEtch } from '../../plan/laser-marks.fixture'
+import { laserPlan, plateEtch, type LaserPlan } from '../../plan/laser-marks.fixture'
 import { createInProcessWorkers } from '../../commands/jobs'
 import { beamOf } from '../../post/laser-check.fixture'
 import { exportPlan } from '../../post/plan-export'
@@ -25,18 +25,21 @@ import {
   type LaserSide,
   type XY,
 } from '../laser-aim'
+import { laserStretches, laserWay, movesOf } from '../laser-stretch'
+import type { LaserMove } from './protocol'
+import type { AppResult } from '../../../shared/result'
 import { burns, rig, rule, SETTINGS, waitFor } from './laser-steps.fixture'
 
 /** Where the beam really is, and what the library says: off by `ERROR` (stored − true). */
 const TRUTH: XY = [0, -42.5]
 const ERROR: XY = [1.5, -2]
 const STORED: XY = [TRUTH[0] + ERROR[0], TRUTH[1] + ERROR[1]]
-const offset = { x: len(String(STORED[0])), y: len(String(STORED[1])) }
 const FEED = { xy: 3000, z: 600 }
 const SPINDLE = [24000, 2400, 0]
 
 /** On a machine of 800 × 600 × 100 mm, the spindle over [-300, -300, -60], Z0 set there. */
-async function open(timeScale = 60, emulator: EmulatorOptions = {}) {
+async function open(timeScale = 60, emulator: EmulatorOptions = {}, at: XY = STORED) {
+  const offset = { x: len(String(at[0])), y: len(String(at[1])) }
   const t = await rig(
     timeScale,
     { settings: { ...SETTINGS, 130: 800, 131: 600, 132: 100 }, ...emulator },
@@ -94,6 +97,68 @@ async function open(timeScale = 60, emulator: EmulatorOptions = {}) {
   t.tap.length = 0
   return { ...t, sent, over, begin, send, plan, aim: () => aim }
 }
+type T = Awaited<ReturnType<typeof open>>
+
+/** The program of a setup that mills a pocket and marks a line, from the laser offset `at`. */
+async function etchLines(at: XY): Promise<readonly string[]> {
+  const offset = { x: len(String(at[0])), y: len(String(at[1])) }
+  const p = await plateEtch({ after: true, keep: true, laser: { offset }, stickout: '45' })
+  return linesOf(p, p.etchId)
+}
+
+/** A plan's cross marks at the corners of a part of 100 × 60 mm: a rectangle that has an area. */
+async function crossLines(at: XY): Promise<readonly string[]> {
+  const offset = { x: len(String(at[0])), y: len(String(at[1])) }
+  const p = await laserPlan({ laser: { offset } })
+  return linesOf(p, p.setupId)
+}
+
+async function linesOf(p: Pick<LaserPlan, 's' | 'planId'>, setupId: string) {
+  const services = { workers: createInProcessWorkers(), toolpaths: createToolpathCache() }
+  return expectOk(await exportPlan(p.s.d.doc, p.planId, services as never, { setupId })).lines
+}
+
+/** Starts the program and goes on until it waits for the head change. */
+async function runToConfirm(t: T, lines: readonly string[]) {
+  const run = expectOk(await t.start(lines))
+  // the M0 waits for the spindle speed set by hand
+  const ready = () => t.head()?.stage === 'confirm' || run.result !== undefined
+  const pause = () => t.client.status().job?.pause
+  for (let n = 1; n < 9 && !ready(); n++) {
+    expect(await waitFor(() => ready() || pause() === n)).toBe(true)
+    if (!ready()) expectOk(await t.client.controlJob('job', 'continue', { pause: n }))
+  }
+  expect(run.result).toBeUndefined()
+  return run
+}
+
+const partOf = (lines: readonly string[]) => expectOk(laserStretches(lines)).at(-1)!
+
+/** Frame or Focus check before a run, as the window and main do it (LS3). */
+function partMove(t: T, lines: readonly string[], step: 'frame' | 'focus') {
+  const part = partOf(lines)
+  const { mpos, workZero } = t.client.status()
+  const way = laserWay(step, { ...part, first: part.first?.at }, mpos, workZero)!
+  const floor = {
+    workZero,
+    travelZ: part.travelZ!,
+    ...(step === 'focus' ? { focusZ: part.focusZ! } : {}),
+  }
+  return { from: mpos, steps: movesOf(way, mpos).map((to) => ({ to, feed: FEED.xy })), floor }
+}
+type PartMove = ReturnType<typeof partMove>
+const sendPart = (t: T, move: PartMove) =>
+  t.client.machine({ kind: 'laserMove', ...move } as never) as Promise<AppResult<LaserMove>>
+const showPart = (t: T, lines: readonly string[], step: 'frame' | 'focus') =>
+  sendPart(t, partMove(t, lines, step))
+
+/** Where the machine's moves ended (MPos). */
+const ends = (tap: readonly MotionSegment[]) =>
+  tap
+    .filter((s) => !s.partial)
+    .map((s) => s.to.map((v) => Number(v.toFixed(2))))
+    .filter((v, i, all) => String(v) !== String(all[i - 1]))
+
 const xy = (v: readonly number[]) => [v[0]!, v[1]!].map((n) => Number(n.toFixed(2)))
 const G54 = (t: { client: { status(): { workZero: Vec3 } } }) => t.client.status().workZero
 
@@ -113,30 +178,13 @@ describe('the signs, in a closed loop', () => {
     expect(G54(t)[2]).toBe(z0)
 
     // the program of a setup that mills a pocket and marks a line, from the stored offset
-    const p = await plateEtch({
-      after: true,
-      keep: true,
-      laser: { offset },
-      stickout: '45',
-    })
-    const e = expectOk(
-      await exportPlan(
-        p.s.d.doc,
-        p.planId,
-        { workers: createInProcessWorkers(), toolpaths: createToolpathCache() } as never,
-        { setupId: p.etchId },
-      ),
-    )
-    expect(beamOf(e.lines).strokes.length).toBeGreaterThan(0)
-    const run = expectOk(await t.start(e.lines))
-    // the M0 waits for the spindle speed set by hand
-    const ready = () => t.head()?.stage === 'confirm' || run.result !== undefined
-    const pause = () => t.client.status().job?.pause
-    for (let n = 1; n < 9 && !ready(); n++) {
-      expect(await waitFor(() => ready() || pause() === n)).toBe(true)
-      if (!ready()) expectOk(await t.client.controlJob('job', 'continue', { pause: n }))
-    }
-    expect(run.result).toBeUndefined()
+    const lines = await etchLines(STORED)
+    expect(beamOf(lines).strokes.length).toBeGreaterThan(0)
+    // LS3: Frame before the run
+    t.tap.length = 0
+    expect(expectOk(await showPart(t, lines, 'frame')).arrived).toBe(true)
+    const frame = [...t.tap]
+    const run = await runToConfirm(t, lines)
     const milled = t.tap.filter((s) => s.kind === 'feed' && s.to[2] < z0 - 1)
     t.tap.length = 0
     expectOk(await t.go(1, { powerOff: true }))
@@ -156,6 +204,15 @@ describe('the signs, in a closed loop', () => {
     expect(marks[0]![1]).toBeCloseTo(80, 1)
     expect(marks[1]![0]).toBeCloseTo(30, 1)
     expect(marks[1]![1]).toBeCloseTo(30, 1)
+    // and Frame went around just these, the stored offset wrong as it is: along the line and back
+    const framed = ends(frame)
+      .slice(-3)
+      .map((v) => beamAt(v, TRUTH))
+    for (const i of [0, 1] as const) {
+      const of = framed.map((v) => v[i] - spot[i]!)
+      expect(Math.min(...of)).toBeCloseTo(marks[i]![0]!, 1)
+      expect(Math.max(...of)).toBeCloseTo(marks[i]![1]!, 1)
+    }
     // the pocket's centre, (50, 15) in the design: off by stored − true
     const pocket = box(milled, [0, 0]).map(([a, b]) => (a! + b!) / 2)
     expect(pocket[0]).toBeCloseTo(50 + ERROR[0], 1)
@@ -328,5 +385,198 @@ describe('refused, and nothing has moved', () => {
     void t.client.machine({ kind: 'jogCancel' })
     expectErrCode(await end, 'op.aborted')
     expect(t.sent().filter((l) => JOG.test(l))).toEqual([])
+  })
+})
+
+/** docs/modes/run-laser.md#frame-and-focus-check-before-a-run */
+describe('Frame and Focus check before a run (LS3)', () => {
+  it.each<[string, XY]>([
+    ['in Y only, negative', [0, -42.5]],
+    ['in both axes', [-45, 12]],
+  ])('the same corners and heights as the run’s own steps, offset %s', async (_, at) => {
+    const t = await open(200, {}, at)
+    const lines = await crossLines(at)
+    const part = partOf(lines)
+    const z0 = G54(t)
+    const own = async (step: 'frame' | 'focus') => {
+      t.tap.length = 0
+      t.sent()
+      expect(expectOk(await showPart(t, lines, step)).arrived).toBe(true)
+      const sent = t.sent()
+      expect(sent.indexOf('M5 S0')).toBeLessThan(sent.findIndex((l) => JOG.test(l)))
+      expect(burns(t.tap)).toEqual([])
+      expect(t.tap.every((s) => !s.spindleOn)).toBe(true)
+      expect(t.eeprom()).toEqual(SPINDLE)
+      return [...t.tap]
+    }
+    const frame = await own('frame')
+    const focus = await own('focus')
+    // the beam goes around the marks of the design, and ends where it began
+    const corners = ends(frame).slice(-5)
+    const beam = corners.map((v) => xy(beamAt(v, at).map((c, i) => c - z0[i]!)))
+    expect(beam).toEqual([
+      [10, 0],
+      [90, 0],
+      [90, 60],
+      [10, 60],
+      [10, 0],
+    ])
+
+    await runToConfirm(t, lines)
+    expectOk(await t.go(1, { powerOff: true }))
+    expect(await waitFor(() => t.head()?.stage === 'laser')).toBe(true)
+    const theirs = async (step: 'frame' | 'focus') => {
+      t.tap.length = 0
+      expectOk(await t.step(step))
+      expect(await t.standing()).toBe(true)
+      return [...t.tap]
+    }
+    const runFrame = await theirs('frame')
+    expect(corners).toEqual(ends(runFrame).slice(-5))
+    const runFocus = await theirs('focus')
+    expect(ends(focus).at(-1)).toEqual(ends(runFocus).at(-1))
+    expect(ends(focus).at(-1)![2]).toBeCloseTo(z0[2] + part.focusZ!, 2)
+    // Frame comes no lower than the travel height; Focus check goes below it over the mark only
+    const low = (tap: readonly MotionSegment[]) => Math.min(...tap.map((s) => s.to[2]))
+    expect(low(frame.slice(-3))).toBeCloseTo(z0[2] + part.travelZ!, 2)
+    const mark = ends(focus).at(-1)!
+    for (const s of focus)
+      if (s.to[2] < z0[2] + part.travelZ! - 0.01) {
+        expect(xy(s.from)).toEqual(xy(mark))
+        expect(xy(s.to)).toEqual(xy(mark))
+      }
+  })
+
+  it('from above: across first, then down in place; a step at a time', async () => {
+    const t = await open()
+    const lines = await etchLines(STORED)
+    await t.jog([0, 0, 25])
+    t.tap.length = 0
+    for (const step of ['frame', 'focus'] as const) {
+      expect(expectOk(await showPart(t, lines, step)).arrived).toBe(true)
+      for (const s of t.tap) if (s.to[2] < s.from[2] - 1e-6) expect(xy(s.to)).toEqual(xy(s.from))
+      await t.jog([10, 10, 15])
+      t.tap.length = 0
+    }
+  })
+
+  /** Refused with `what`, and no jog was sent. */
+  const refused = async (t: T, move: PartMove, what: string) => {
+    t.tap.length = 0
+    t.sent()
+    const r = await sendPart(t, move)
+    expect(r.isErr() ? (rule(r) ?? r.unwrapErr().code) : 'moved').toBe(what)
+    expect(t.tap).toEqual([])
+    expect(t.sent().filter((l) => JOG.test(l))).toEqual([])
+  }
+
+  it('the host checks the heights itself: nothing below them, nothing down on the way', async () => {
+    const t = await open()
+    const lines = await etchLines(STORED)
+    const frame = partMove(t, lines, 'frame')
+    const focus = partMove(t, lines, 'focus')
+    const lower = (m: PartMove, i: number, dz: number): PartMove => ({
+      ...m,
+      steps: m.steps.map((s, k) =>
+        k === i ? { ...s, to: [s.to[0], s.to[1], s.to[2] - dz] as const } : s,
+      ),
+    })
+    const last = focus.steps.length - 1
+    // one corner lower; the first mark's focus passed; across lower than the travel height
+    await refused(t, lower(frame, frame.steps.length - 1, 0.05), 'input.malformed')
+    await refused(t, lower(focus, last, 0.05), 'input.malformed')
+    await refused(t, lower(focus, 0, 1), 'input.malformed')
+    // straight to the focus, without the way over the mark first
+    await refused(t, { ...focus, steps: [focus.steps[last]!] }, 'input.malformed')
+    // the focus is for Focus check's last step only
+    await refused(
+      t,
+      { ...focus, steps: [...focus.steps, focus.steps[last]!, frame.steps[1]!] },
+      'input.malformed',
+    )
+    const { focusZ: _, ...travel } = focus.floor
+    await refused(t, { ...focus, floor: travel }, 'input.malformed')
+    // the zero they were read with is not the controller's any more
+    const [x, y, z] = focus.floor.workZero
+    await refused(
+      t,
+      { ...focus, floor: { ...focus.floor, workZero: [x, y, z + 1] } },
+      'positionChanged',
+    )
+  })
+
+  it('a corner outside the travel: not even the first step', async () => {
+    const t = await open()
+    const lines = await etchLines(STORED)
+    // the zero near the right end: the line reaches past it
+    const x = t.client.status().mpos[0] + 30
+    expectOk(await t.client.machine({ kind: 'setWorkZero', axes: ['x'], values: [x, 0, 0] }))
+    expect(G54(t)[0]).toBe(-30)
+    await refused(t, partMove(t, lines, 'frame'), 'run.travel')
+  })
+
+  it('a pendant’s spindle, not homed, a run', async () => {
+    const t = await open()
+    const lines = await etchLines(STORED)
+    const move = partMove(t, lines, 'frame')
+    t.port().pendant('M3 S8000')
+    await refused(t, move, 'spindleOn')
+    t.port().pendant('M5')
+    expect(await waitFor(() => t.client.status().spindle === 0)).toBe(true)
+    expectOk(await t.client.machine({ kind: 'forgetHoming' }))
+    await refused(t, move, 'notHomed')
+  })
+
+  it('Stop on the way: it stands there, no step follows, and nothing says it arrived', async () => {
+    const t = await open()
+    const lines = await etchLines(STORED)
+    const move = partMove(t, lines, 'focus')
+    t.port().setTimeScale(3)
+    t.tap.length = 0
+    const end = sendPart(t, move)
+    const [x, y] = move.from
+    expect(
+      await waitFor(
+        () => Math.hypot(t.client.status().mpos[0] - x, t.client.status().mpos[1] - y) > 3,
+      ),
+    ).toBe(true)
+    // meanwhile nothing else may move it
+    expect(
+      expectErrCode(await t.client.machine({ kind: 'jog', by: [1, 0, 0], feed: 600 }), 'run.busy'),
+    ).toBeDefined()
+    expectOk(await t.client.machine({ kind: 'jogCancel' }))
+    const r = expectOk(await end)
+    expect(r.arrived).toBeUndefined()
+    expect(r.at).toEqual(t.client.status().mpos)
+    await new Promise((f) => setTimeout(f, 150))
+    expect(t.client.status().mpos).toEqual(r.at)
+    expect(Math.min(...t.tap.map((s) => s.to[2]))).toBeGreaterThan(G54(t)[2] - 0.01)
+    // and it can be jogged and shown again
+    t.port().setTimeScale(60)
+    await t.jog([1, 0, 0])
+    expect(expectOk(await showPart(t, lines, 'focus')).arrived).toBe(true)
+  })
+
+  it('the connection lost on the way across: it never comes down', async () => {
+    const t = await open()
+    const lines = await etchLines(STORED)
+    const move = partMove(t, lines, 'focus')
+    t.port().setTimeScale(3)
+    t.tap.length = 0
+    const end = sendPart(t, move)
+    const [x, y] = move.from
+    expect(
+      await waitFor(
+        () => Math.hypot(t.client.status().mpos[0] - x, t.client.status().mpos[1] - y) > 3,
+      ),
+    ).toBe(true)
+    t.port().unplug()
+    const r = await end
+    expect(r.isErr() || r.unwrap().arrived === undefined).toBe(true)
+    await new Promise((f) => setTimeout(f, 300))
+    // the controller ends the jog it has, dark and level
+    const down = t.tap.filter((s) => s.to[2] < s.from[2] - 1e-6)
+    expect(down).toEqual([])
+    expect(burns(t.tap)).toEqual([])
   })
 })

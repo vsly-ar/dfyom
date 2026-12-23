@@ -5,7 +5,7 @@ import { act, screen, within } from '@testing-library/react'
 import { libraryInput, machineValues } from '../../../../core/library/library.fixture'
 import type { LaserDTO } from '../../../../core/library/laser.dto'
 import { planSetup } from '../../../../core/plan/plan.fixture'
-import { laserHead } from '../../../../core/plan/laser-marks.fixture'
+import { laserHead, laserPlan } from '../../../../core/plan/laser-marks.fixture'
 import { closedStatus, type RunStatus } from '../../../../core/run/service'
 import type { CallReply } from '../../../../shared/preload-api'
 import { App } from '../../App'
@@ -31,20 +31,24 @@ export const CHECK = {
  */
 export async function renderLaserApp(
   laser: Partial<LaserDTO> | null = {},
-  { connected = true }: { connected?: boolean } = {},
+  // `marks`: a plan whose setup has laser marks; its laser is the fixture's own
+  { connected = true, marks = false }: { connected?: boolean; marks?: boolean } = {},
 ) {
-  const s = await planSetup()
-  await s.run('library.machine.update', {
-    id: s.machineId,
-    revision: 1,
-    values: {
-      ...libraryInput({
-        ...machineValues(),
-        ...(laser === null ? {} : { laser: { ...laserHead(), ...laser } }),
-      }),
-    },
-  })
-  await s.create({ machineLibraryItemId: s.machineId })
+  const made = marks ? await laserPlan() : undefined
+  const s = made?.s ?? (await planSetup())
+  if (made === undefined) {
+    await s.run('library.machine.update', {
+      id: s.machineId,
+      revision: 1,
+      values: {
+        ...libraryInput({
+          ...machineValues(),
+          ...(laser === null ? {} : { laser: { ...laserHead(), ...laser } }),
+        }),
+      },
+    })
+    await s.create({ machineLibraryItemId: s.machineId })
+  }
   const bridge = createFakeBridge()
   bridge.bind(s.d)
   let status: RunStatus = connected
@@ -140,6 +144,7 @@ export async function renderLaserApp(
   return {
     ...r,
     s,
+    made,
     bridge,
     dock,
     tab,

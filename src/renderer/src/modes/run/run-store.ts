@@ -44,9 +44,11 @@ import {
   aimMove,
   beamZeroValues,
   firedHere,
+  SAME_PLACE_MM,
   SPINDLE_AIM,
   type AimMove,
   type LaserAim,
+  type LaserPart,
   type LaserSide,
 } from '../../../../core/run/laser-aim'
 import type { AppResult } from '../../../../shared/result'
@@ -62,7 +64,7 @@ import {
 import type { Vec3 } from '../../../../core/toolpath/model'
 import { entryTo, pointerMoves } from '../../../../core/run/alignment'
 import { TOOL_OUT_TEXT } from '../../../../core/post/grbl/head-change'
-import { machineTopZ } from '../../../../core/run/goto'
+import { machineTopZ, type GoToStep } from '../../../../core/run/goto'
 import {
   arrived,
   contactItem,
@@ -232,6 +234,14 @@ export interface OutlineTraceRequest {
   readonly clearance?: number | undefined
   readonly toolDiameter?: number | undefined
   readonly fromPreflight: boolean
+}
+
+/** DF1230 LS3: the laser part Frame or Focus check shows, as `run.job.check` answered it. */
+export interface LaserPartRequest {
+  readonly step: 'frame' | 'focus'
+  readonly planId: string
+  readonly setupId: string
+  readonly part: LaserPart
 }
 
 /** DF128: what the Go to dialog opens on (docs/modes/run-goto.md#what-the-user-does). */
@@ -999,6 +1009,8 @@ export interface RunState {
   readonly laserTest: LaserTestRun | undefined
   /** DF1230: the Laser tab's **Test fire…** dialog is open (docs/modes/run-laser.md#the-laser-tab). */
   readonly laserFireOpen: boolean
+  /** DF1230 LS3: the Frame or Focus check dialog, while open. */
+  readonly laserPart: LaserPartRequest | undefined
   /**
    * DF1230: the running session this window started; `switching`: its first head change is answered
    * with the tick of that dialog, which stays until the laser waits.
@@ -1340,6 +1352,23 @@ export interface RunState {
   setXyZero(g54: { readonly x?: number; readonly y?: number }): Promise<boolean>
   /** DF1230 LS2: brings the beam or the spindle over the point (`run.laser.move`), through the guard. */
   moveLaser(to: LaserSide, how: LaserMoveHow, opts?: { readonly anyway?: boolean }): Promise<void>
+  /** DF1230 LS3: checks the setup's program and opens Frame or Focus check; else why not. */
+  openLaserPart(step: LaserPartRequest['step'], setupId: string): Promise<string | undefined>
+  closeLaserPart(): void
+  /**
+   * DF1230 LS3: goes the steps of `request` from `from` (`run.laser.move` with `part`), through the
+   * guard; true once every step has arrived.
+   */
+  showLaserPart(
+    request: LaserPartRequest,
+    from: Vec3,
+    steps: readonly GoToStep[],
+    how: {
+      readonly feed: LaserMoveHow['feed']
+      readonly anyway: boolean
+      readonly noTool: boolean
+    },
+  ): Promise<boolean>
   /** DF1230 LS2: the beam's place becomes X0 Y0, with the side Beam; Z stays. */
   zeroAtBeam(offset: XY): Promise<void>
   /** v0.5 RV5: G54 X/Y back to before the last `setXyZero`. */
@@ -1878,6 +1907,7 @@ export function createRunStore(
       laserTestOpen: false,
       laserTest: undefined,
       laserFireOpen: false,
+      laserPart: undefined,
       laserSession: undefined,
       laserFire: { key: '', power: '', speed: '' },
       calibrationPreview: undefined,
@@ -2595,6 +2625,68 @@ export function createRunStore(
         const moved = r.ok || r.error.frames.some((f) => f.data?.['moved'] === true)
         set({ laserAim: moved ? aimAfter(s.laserAim, move, from, at) : s.laserAim })
       },
+      async openLaserPart(step, setupId) {
+        const { planId } = get()
+        if (planId === undefined || planId === NO_PLAN) return undefined
+        // not through `call`: a refusal shows beside the button; as Trace outline, only read
+        const r = await bridge.call('run.job.check', { planId, setupId, piece: 'same' })
+        if (!r.ok) return r.error.message
+        const part = (r.value as { laserPart?: LaserPart }).laserPart
+        if (part?.rect === undefined || part.first === undefined)
+          return runMessages.laserPart.why.noPartHint
+        // another program was chosen while it was checked
+        if (get().planId === planId) set({ laserPart: { step, planId, setupId, part } })
+        return undefined
+      },
+      closeLaserPart: () => set({ laserPart: undefined, goToPreview: undefined }),
+      async showLaserPart(request, from, steps, { feed, anyway, noTool }) {
+        const { step, planId, setupId } = request
+        const s = get()
+        const last = steps.at(-1)?.to
+        if (last === undefined || s.pending.includes('run.laser.move')) return false
+        if (
+          !guardAllows(
+            steps.map((x) => x.to),
+            anyway,
+          )
+        )
+          return false
+        // how many stops main has seen: one that comes from now on ends the move, wherever it is.
+        // Pending as the move itself, so Stop is there from the click on
+        const epoch = moveEpoch
+        const NAME = 'run.laser.move'
+        set((x) => ({ pending: [...x.pending, NAME], actionError: undefined }))
+        const checked = await bridge.call('run.job.check', { planId, setupId, piece: 'same' })
+        set((x) => {
+          const i = x.pending.indexOf(NAME)
+          return {
+            pending: x.pending.filter((_, k) => k !== i),
+            ...(checked.ok ? {} : { actionError: checked.error }),
+          }
+        })
+        const stops = checked.ok
+          ? (checked.value as { laserPart?: LaserPart }).laserPart?.stops
+          : undefined
+        if (stops === undefined || moveEpoch !== epoch) return false
+        // a new place, a new point, as Go to
+        const moving: LaserAim = { at: 'spindle' }
+        set({ laserAim: moving })
+        queued = { end: [last[0], last[1], last[2]], sentAt: Date.now() }
+        const r = await call('run.laser.move', {
+          from: [...from],
+          steps: steps.map((x) => ({ to: [...x.to], feed: x.axis === 'z' ? feed.z : feed.xy })),
+          part: { planId, setupId, step, noTool, stops },
+        })
+        queued = undefined
+        const { at, arrived = false } = r.ok ? (r.value as LaserMove) : {}
+        const moved = r.ok || r.error.frames.some((f) => f.data?.['moved'] === true)
+        const same =
+          at !== undefined && Math.hypot(at[0] - from[0], at[1] - from[1]) <= SAME_PLACE_MM
+        // refused, or stopped before X or Y moved: the side it had, unless something has set it since
+        if ((!moved || same) && get().laserAim === moving && isConnected(get().status))
+          set({ laserAim: s.laserAim })
+        return arrived
+      },
       async zeroAtBeam(offset) {
         const s = get()
         if (!beamOverPoint(s)) return
@@ -3074,7 +3166,10 @@ export function createRunStore(
         const sent =
           id !== undefined
             ? call('job.abort', { jobId: id })
-            : s.console === true || s.state.startsWith('Jog')
+            : s.console === true ||
+                s.state.startsWith('Jog') ||
+                // DF1230: checked now, or between two of its steps
+                (s.state === 'Idle' && get().pending.includes('run.laser.move'))
               ? call('run.machine.jogCancel')
               : /^(Home|Run|Hold|Door)/.test(s.state)
                 ? call('run.machine.reset')

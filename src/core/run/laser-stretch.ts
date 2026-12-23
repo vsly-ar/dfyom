@@ -12,6 +12,7 @@ import { boundingRect, OUTLINE_TRACE } from './outline-trace'
 import { REPLY_MARGIN_MS } from './travel-time'
 
 type XY = readonly [number, number]
+type Vec3 = readonly [number, number, number]
 
 /** How far below the planned focus **Focus here** may go: the way checks keep 2 mm. */
 export const FOCUS_DROP_MM = 1.5
@@ -40,6 +41,51 @@ export interface LaserStretch {
   /** The modal state at the marker, for the lines after a test fire. */
   readonly metric: boolean
   readonly feed: number
+}
+
+/**
+ * The way of **Frame** and of **Focus check** (machine mm): up, X and Y at the higher of here and the
+ * travel height, only then down; Frame goes around the corners and ends where it began, Focus check
+ * goes down over the first mark. One way for the run's step and for the Laser tab's
+ * (docs/modes/run-laser.md#frame-and-focus-check-before-a-run), so both go around the same marks.
+ * Undefined: the stretch does not say enough.
+ */
+export function laserWay(
+  step: 'frame' | 'focus',
+  stretch: {
+    readonly rect?: readonly XY[] | undefined
+    /** Where the first mark starts. */
+    readonly first?: XY | undefined
+    readonly focusZ?: number | undefined
+    readonly travelZ?: number | undefined
+  },
+  here: Vec3,
+  wco: Vec3,
+  focusShift = 0,
+): Vec3[] | undefined {
+  const { first, rect, focusZ, travelZ } = stretch
+  // an external file without a travel height is framed at the height the machine is at
+  const z = travelZ === undefined ? here[2] : travelZ + wco[2]
+  const over = (xy: XY, h: number): Vec3 => [xy[0] + wco[0], xy[1] + wco[1], h]
+  if (rect === undefined || rect.length === 0) return undefined
+  if (step === 'focus' && (first === undefined || focusZ === undefined)) return undefined
+  const way =
+    step === 'frame'
+      ? [...rect, rect[0]!].map((p) => over(p, z))
+      : [over(first!, z), over(first!, focusZ! + focusShift + wco[2])]
+  const start = way[0]!
+  const high = Math.max(here[2], z)
+  return [[here[0], here[1], high], [start[0], start[1], high], ...way]
+}
+
+/** `way` from `here` without the points where the machine stands already. */
+export function movesOf(way: readonly Vec3[], here: Vec3): Vec3[] {
+  let at = here
+  return way.filter((to) => {
+    if (to.every((v, i) => Math.abs(v - at[i]!) < 1e-3)) return false
+    at = to
+    return true
+  })
 }
 
 /** Words that would move a stretch out of the frame the steps read it in. */

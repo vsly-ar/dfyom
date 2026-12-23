@@ -12,7 +12,7 @@ import styles from './Run.module.css'
 
 export function RunStop(): React.JSX.Element {
   const store = useRunStore()
-  const gate = useRun((s) => stopGate(s.status))
+  const gate = useRun((s) => stopGate(s.status, s.pending))
   // DF677: Ctrl/Cmd+. (Settings › Hotkeys) runs the same stop from anywhere (shell/app-hotkeys.ts)
   const key = useHotkey('stop')
   return (

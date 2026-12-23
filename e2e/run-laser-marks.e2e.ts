@@ -1,8 +1,8 @@
 // DF234 LZ4: laser witness marks in the real app on the virtual machine: a mark drawn by the V-bit
 // becomes the laser's in Plan's inspector and takes a preset; the simulated run mills, switches to
 // the laser (safety list, Frame, Focus check, Focus here, Test fire, Start laser), marks and
-// switches back (DF1230: with its X0 Y0 set at the beam). The simulated stock loses nothing in the laser's part, and no finding is left.
-// Windows stay hidden (fixture). With DFYOM_SHOTS=<dir>: lz4-{plan,preflight,steps,marking,done}-
+// switches back (DF1230: with its X0 Y0 set at the beam, Frame and Focus check from the Laser tab before it). The simulated stock loses nothing in the laser's part, and no finding is left.
+// Windows stay hidden (fixture). With DFYOM_SHOTS=<dir>: lz4-{plan,tab,frame,focus,preflight,steps,marking,done}-
 // {light,dark}.png at 1280×800. Doc: docs/modes/run-laser.md#testing
 import type { Page } from '@playwright/test'
 import type { RunStatus } from '../src/core/run/service'
@@ -192,6 +192,25 @@ test('DF234 LZ4: a laser witness mark: planned, milled, switched, aimed, marked,
   const now = (await status()).workZero
   for (const [i, v] of zero.entries()) expect(now[i]).toBeCloseTo(v, 2)
 
+  // LS3: the marks shown before the run, in spindle mode; the run's own steps below end the same
+  const show = async (name: 'Frame' | 'Focus check') => {
+    await laserTab.getByRole('button', { name: `${name}…` }).click()
+    const dialog = page.getByRole('dialog', { name, exact: true })
+    await capture(page, name === 'Frame' ? 'frame' : 'focus')
+    await dialog.getByRole('button', { name: 'Go', exact: true }).click()
+    await expect(dialog.getByRole('button', { name: 'Go again' })).toBeEnabled({ timeout: 60_000 })
+    await dialog.getByRole('button', { name: 'Close' }).click()
+    await expect(dialog).toBeHidden()
+    return (await status()).wpos
+  }
+  await capture(page, 'tab')
+  const framed = await show('Frame')
+  expect(framed[2]).toBeGreaterThan(45 - 30 + 5)
+  await expect(laserTab.getByRole('radio', { name: 'Spindle' })).toBeChecked()
+  const focused = await show('Focus check')
+  expect(focused[2]).toBeCloseTo(45 - 30, 2)
+  expect((await status()).laserMode).not.toBe(true)
+
   await inspector.getByRole('button', { name: 'Start run' }).click()
   await chooseCut(page)
   const preflight = page.getByRole('dialog', { name: 'Start run?' })
@@ -263,6 +282,7 @@ test('DF234 LZ4: a laser witness mark: planned, milled, switched, aimed, marked,
   // the spot of the first stroke: the spindle beside it by the laser's offset
   const at = (await status()).wpos
   expect(at[2]).toBeCloseTo(45 - 30, 2)
+  for (const [i, v] of at.entries()) expect(focused[i]).toBeCloseTo(v, 2)
   await call(page, 'run.machine.jog', { by: [0, 0, 1], feed: 500 })
   await expect.poll(async () => (await status()).wpos[2]).toBeCloseTo(16, 2)
   await expect(ready).toBeEnabled()

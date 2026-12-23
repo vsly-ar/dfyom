@@ -1836,7 +1836,11 @@ export class MachineClient implements MachineService {
     return this.whileActing(() => this.act(action))
   }
 
+  stopsAsked = 0
+
   private async act(action: MachineAction): AsyncAppResult<unknown> {
+    if (action.kind === 'jogCancel' || action.kind === 'feedHold' || action.kind === 'reset')
+      this.stopsAsked++
     if (this.conn?.state !== 'open') return this.notConnected()
     // the emergency paths and overrides (real-time bytes) always pass; anything else waits while
     // a job checks its program

@@ -255,6 +255,9 @@ export function shortReason(text: string | null): { label: string; tone: ReasonT
     [m.preflight.laserMode, m.laserTab.laserMode, 'warning'],
     [m.preflight.headRestore, m.laserTab.restorePending, 'warning'],
     [m.laserTest.noLaser, m.laserTab.noLaser, 'warning'],
+    [m.laserPart.why.noMarksHint, m.laserPart.reason.noMarks, 'neutral'],
+    [m.laserPart.why.noZeroHint, m.laserPart.reason.noZero, 'neutral'],
+    [m.preflight.notFinalized, m.laserPart.reason.notFinalized, 'neutral'],
     // RL2: the dock tabs' own gates (Spindle, Probing)
     [m.spindle.runOwns, r.running, 'busy'],
     [m.spindle.notIdle, r.moving, 'busy'],
@@ -405,9 +408,11 @@ export const holdSpindleAutoDue = (s: RunStatus): boolean =>
 /**
  * Stop's gate (DF35, docs/modes/run.md#stop-only-when-something-can-be-stopped-df35): allowed with
  * a run job or while the machine moves or is held; otherwise why there is nothing to stop.
+ * `pending`: the window's commands under way: a laser move stands between its steps too (DF1230).
  */
-export function stopGate(s: RunStatus): Gate {
+export function stopGate(s: RunStatus, pending: readonly string[] = []): Gate {
   if (!isConnected(s)) return m.why.notConnected
+  if (pending.includes('run.laser.move')) return null
   if (activeJob(s) !== undefined || s.console === true) return null
   return /^(Jog|Home|Run|Hold|Door)/.test(s.state) ? null : m.why.nothingToStop
 }

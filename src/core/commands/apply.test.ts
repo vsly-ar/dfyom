@@ -447,6 +447,7 @@ describe('implicit apply (applyFirst)', () => {
         'run.job.check',
         'run.calibration.check',
         'run.calibration.start',
+        'run.laser.move',
       ].sort(),
     )
     // P2: the deferred reactions, in apply.md's order; the one document hook is the instant

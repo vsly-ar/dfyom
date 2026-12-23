@@ -5,6 +5,7 @@
 // The machine's side: src/core/run/host/laser-session.test.ts. Doc: docs/modes/run-laser.md#testing
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
+import type { LaserPart } from '../../../../core/run/laser-aim'
 import { AppError } from '../../../../shared/errors/app-error'
 import { expectNoAxeViolations } from '../../test/render'
 import { PRIMARY_KEY_ARM_MS } from '../../ui/Dialog/primary-key'
@@ -601,5 +602,197 @@ describe('Over the point and Zero at beam (LS2)', () => {
     waits(/spindle/i)
     t.push({ spindle: 0, homed: false })
     waits(/home/i)
+  })
+})
+
+/** docs/modes/run-laser.md#frame-and-focus-check-before-a-run */
+describe('Frame and Focus check (LS3)', () => {
+  /** Work zero of the setup; the marks are 40 × 20 mm, the spindle's way beside them. */
+  const ZERO = [-300, -300, -60] as const
+  const PART: LaserPart = {
+    rect: [
+      [55, -2],
+      [95, -2],
+      [95, 18],
+      [55, 18],
+    ],
+    first: [55, 2],
+    travelZ: 25,
+    focusZ: 14.5,
+    zeroLevel: 0,
+    tool: { name: 'Flat 6', key: 'k6' },
+    tools: 1,
+    out: false,
+    stops: 3,
+  }
+  const dialog = (name: string) => screen.findByRole('dialog', { name })
+  async function ready(part: Partial<LaserPart> = {}, patch: object = {}) {
+    const t = await renderLaserApp({}, { marks: true })
+    t.bridge.handle('run.job.check', () =>
+      ok({ setupId: 's', findings: [], laserPart: { ...PART, ...part } }),
+    )
+    const p = await panelOf(t)
+    t.push({
+      workZero: [...ZERO],
+      workZeroSet: true,
+      wpos: [200, 200, 10],
+      toolInSpindle: { tool: { key: 'k6', name: 'Flat 6' } },
+      ...patch,
+    })
+    await waitFor(() => expect(button(p, 'Frame…')).toBeEnabled())
+    return { t, p }
+  }
+
+  it('waits with the reason: no marks, no work zero, not finalized, a run', async () => {
+    const none = await renderLaserApp()
+    const q = await panelOf(none)
+    none.push({ workZeroSet: true })
+    await waitFor(() =>
+      expect(button(q, 'Frame…')).toHaveAccessibleDescription(
+        'The chosen setup has no laser marks.',
+      ),
+    )
+    expect(button(q, 'Focus check…')).toBeDisabled()
+    expect(q).toHaveTextContent('No laser marks')
+    await expectNoAxeViolations(q)
+    none.unmount()
+
+    const { t, p } = await ready()
+    t.push({ workZeroSet: undefined as never, workZero: [0, 0, 0] })
+    expect(button(p, 'Frame…')).toBeDisabled()
+    expect(p).toHaveTextContent('No work zero')
+    t.push({
+      workZeroSet: true,
+      workZero: [...ZERO],
+      connection: { state: 'open', target: 'serial' } as never,
+    })
+    expect(button(p, 'Focus check…')).toBeDisabled()
+    expect(p).toHaveTextContent('Not finalized')
+    t.push({ connection: { state: 'open', target: 'virtual', timeScale: 1 }, spindle: 8000 })
+    expect(button(p, 'Frame…')).toHaveAccessibleDescription('Stop the spindle first.')
+  })
+
+  it('Frame: around the marks with main’s proof, done only when it arrived; the side is Spindle', async () => {
+    const { t, p } = await ready()
+    // the beam was over the point before
+    act(() => runStoreOf(t.bridge).setState({ laserAim: { at: 'beam', offset: [-45, 2] } }))
+    await t.user.click(button(p, 'Frame…'))
+    const d = await dialog('Frame')
+    expect(d).toHaveTextContent('Travel height')
+    expect(d).toHaveTextContent('Z 25.000 mm')
+    expect(d).not.toHaveTextContent('Focus height')
+    expect(within(d).queryByRole('checkbox')).toBeNull()
+    expect(within(d).getAllByRole('listitem')).toHaveLength(6)
+    await expectNoAxeViolations(d)
+    let reply: (v: ReturnType<typeof ok>) => void = () => {}
+    t.bridge.handle('run.laser.move', () => new Promise((r) => (reply = r)) as never)
+    await t.user.click(button(d, 'Go'))
+    await waitFor(() => expect(t.callsOf('run.laser.move')).toHaveLength(1))
+    const [sent] = t.callsOf('run.laser.move') as [{ steps: { to: number[] }[]; part: object }]
+    expect(sent.part).toMatchObject({
+      step: 'frame',
+      noTool: false,
+      stops: 3,
+      setupId: t.made!.setupId,
+    })
+    expect(sent.steps.map((s) => s.to)).toEqual([
+      [-100, -100, -35],
+      [-245, -302, -35],
+      [-205, -302, -35],
+      [-205, -282, -35],
+      [-245, -282, -35],
+      [-245, -302, -35],
+    ])
+    expect(d).not.toHaveTextContent('Done')
+    await act(async () => reply(ok({ at: [-245, -302, -35], arrived: true })))
+    expect(d).toHaveTextContent('Done: around the marks')
+    expect(runStoreOf(t.bridge).getState().laserAim).toEqual({ at: 'spindle' })
+  })
+
+  it('stopped on the way: Stopped at, never Done; the side is Spindle', async () => {
+    const { t, p } = await ready()
+    act(() => runStoreOf(t.bridge).setState({ laserAim: { at: 'beam', offset: [-45, 2] } }))
+    await t.user.click(button(p, 'Focus check…'))
+    const d = await dialog('Focus check')
+    expect(d).toHaveTextContent('Z 14.500 mm')
+    t.bridge.handle('run.laser.move', () => {
+      t.push({ mpos: [-150, -170, -35], wpos: [150, 130, 25] })
+      return ok({ at: [-150, -170, -35] })
+    })
+    await t.user.click(button(d, 'Go'))
+    await waitFor(() => expect(d).toHaveTextContent('Stopped at X 150.000 Y 130.000 Z 25.000'))
+    expect(d).not.toHaveTextContent('Done')
+    expect(runStoreOf(t.bridge).getState().laserAim).toEqual({ at: 'spindle' })
+  })
+
+  it('refused before it moved: the message, and the side it had', async () => {
+    const { t, p } = await ready()
+    const beam = { at: 'beam', offset: [-45, 2] } as const
+    act(() => runStoreOf(t.bridge).setState({ laserAim: beam }))
+    await t.user.click(button(p, 'Frame…'))
+    const d = await dialog('Frame')
+    t.bridge.handle('run.laser.move', () => refusal('partChanged'))
+    await t.user.click(button(d, 'Go'))
+    await waitFor(() => expect(d).toHaveTextContent('refused'))
+    expect(d).not.toHaveTextContent('Done')
+    expect(runStoreOf(t.bridge).getState().laserAim).toEqual(beam)
+  })
+
+  it('Escape while it goes cancels the move', async () => {
+    const { t, p } = await ready()
+    t.bridge.handle('run.machine.jogCancel', () => ok({}))
+    await t.user.click(button(p, 'Frame…'))
+    const d = await dialog('Frame')
+    t.bridge.handle('run.laser.move', () => new Promise(() => {}) as never)
+    await t.user.click(button(d, 'Go'))
+    expect(button(d, 'Go')).toBeDisabled()
+    // Idle here: it is checked, or stands between two steps; Stop works all the same
+    await t.user.click(button(d, 'Stop'))
+    expect(t.callsOf('run.machine.jogCancel')).toHaveLength(1)
+    await t.user.keyboard('{Escape}')
+    expect(t.callsOf('run.machine.jogCancel')).toHaveLength(2)
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Frame' })).toBeNull())
+  })
+
+  it('Stop while the program is checked again: the move is never sent', async () => {
+    const { t, p } = await ready()
+    t.bridge.handle('run.machine.jogCancel', () => ok({}))
+    await t.user.click(button(p, 'Frame…'))
+    const d = await dialog('Frame')
+    let reply: (v: ReturnType<typeof ok>) => void = () => {}
+    t.bridge.handle('run.job.check', () => new Promise((r) => (reply = r)) as never)
+    await t.user.click(button(d, 'Go'))
+    await t.user.click(button(d, 'Stop'))
+    await act(async () => reply(ok({ setupId: 's', findings: [], laserPart: PART })))
+    expect(d).toHaveTextContent('Stopped at')
+    expect(t.callsOf('run.laser.move')).toEqual([])
+  })
+
+  it('the tool: another one is refused; an empty spindle is ticked and sent', async () => {
+    const { t, p } = await ready({ out: true })
+    await t.user.click(button(p, 'Frame…'))
+    const d = await dialog('Frame')
+    expect(button(d, 'Go')).toBeDisabled()
+    expect(d).toHaveTextContent('Take the tool out')
+    await t.user.click(within(d).getByRole('checkbox', { name: 'No tool in the spindle' }))
+    expect(button(d, 'Go')).toBeEnabled()
+    t.push({ toolInSpindle: { tool: { key: 'long', name: 'Drill 3' } } })
+    expect(button(d, 'Go')).toBeDisabled()
+    expect(d).toHaveTextContent('Flat 6 in the spindle')
+    t.push({ toolInSpindle: { tool: { key: 'k6', name: 'Flat 6' } } })
+    t.bridge.handle('run.laser.move', () => ok({}))
+    await t.user.click(button(d, 'Go'))
+    await waitFor(() =>
+      expect(t.callsOf('run.laser.move')).toMatchObject([{ part: { noTool: true } }]),
+    )
+  })
+
+  it('a check that refuses: why beside the buttons, no dialog', async () => {
+    const { t, p } = await ready()
+    t.bridge.handle('run.job.check', () => refusal('laserDiffers'))
+    await t.user.click(button(p, 'Frame…'))
+    await waitFor(() => expect(p).toHaveTextContent('Not possible'))
+    expect(button(p, 'Frame…')).toHaveAccessibleDescription('refused')
+    expect(screen.queryByRole('dialog', { name: 'Frame' })).toBeNull()
   })
 })

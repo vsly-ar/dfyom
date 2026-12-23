@@ -74,6 +74,7 @@ export const RUN_ARTICLES = {
   laserTest: { article: 'laser-head', anchor: 'calibration' },
   laserAim: { article: 'laser-head', anchor: 'over-the-point' },
   laserZero: { article: 'laser-head', anchor: 'zero-at-beam' },
+  laserPart: { article: 'laser-head', anchor: 'show-the-marks-before-a-run' },
   calibration: { article: 'run-calibration' },
   checkAlignment: { article: 'run-calibration', anchor: 'check-alignment' },
   traceOutline: { article: 'run-calibration', anchor: 'trace-job-outline' },
@@ -3477,6 +3478,45 @@ export const runMessages = {
     stepsHint:
       'Burns a cross of 2 mm where the beam stands, once per click, with the power and speed above. Jog in between with the beam off. Finish switches back to spindle mode.',
     failed: 'The test fire stopped with an error',
+  },
+
+  /** DF1230 LS3 (docs/modes/run-laser.md#frame-and-focus-check-before-a-run). */
+  laserPart: {
+    label: 'Marks of the setup',
+    button: { frame: 'Frame…', focus: 'Focus check…' },
+    hint: 'Shows where the chosen setup’s laser marks land, before any run. Frame goes around them at the travel height. Focus check goes over the first mark, then down to its focus. The beam stays off; look at the module’s pointer or its nozzle. Put the laser’s leg up first.',
+    waits: 'why these wait',
+    refused: 'Not possible',
+    title: { frame: 'Frame', focus: 'Focus check' },
+    description: {
+      frame: 'Go around the laser marks with the beam off.',
+      focus: 'Go over the first laser mark and down to its focus height with the beam off.',
+    },
+    marker: { frame: 'Frame start', focus: 'First mark' },
+    travel: 'Travel height',
+    focus: 'Focus height',
+    noTool: 'No tool in the spindle',
+    noToolHint:
+      'DFYOM does not know whether the spindle is empty, so you say it. A tool could touch the stock or a clamp on the way.',
+    go: 'Go',
+    again: 'Go again',
+    close: 'Close',
+    done: {
+      frame: 'Done: around the marks',
+      focus: 'Done: at the first mark',
+    },
+    stopped: (x: string, y: string, z: string) => `Stopped at X ${x} Y ${y} Z ${z} (work)`,
+    reason: { noMarks: 'No laser marks', noZero: 'No work zero', notFinalized: 'Not finalized' },
+    why: {
+      noMarksHint: 'The chosen setup has no laser marks.',
+      noZeroHint: 'Set the work zero of this setup first (X, Y and Z).',
+      changedHint: 'The plan or the setup has changed: close this and open it again.',
+      zeroLevelHint: 'Z0 is on another surface than the laser marks count from: set Z again.',
+      toolHint: (name: string) =>
+        `The way is checked with ${name} in the spindle, and another tool or an unknown one is there.`,
+      tickToolHint: 'Take the tool out and tick No tool in the spindle.',
+      noPartHint: 'The program does not say where its laser marks are.',
+    },
   },
 
   /** DF234 LZ5: Run › Laser › Calibrate… (docs/modes/run-laser-calibration.md). */

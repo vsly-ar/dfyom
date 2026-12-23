@@ -113,6 +113,7 @@ import {
   focusedLines,
   focusRange,
   laserStretches,
+  laserWay,
   TEST_FIRE,
   testFireLines,
   testFireLimitMs,
@@ -329,6 +330,8 @@ interface Connection {
   envelope: Envelope | undefined
   /** DF221: the controller's `$$` by number (kept current by `restoreSettings`). */
   settings: Record<string, number>
+  /** DF1230 LS3: Frame or Focus check goes step by step: only the ways to stop it pass. */
+  laserWay?: boolean
   /** DF221: Work area calibration is running: its step, and whether Stop calibration was asked. */
   calibrating?: { step: SeekStep; axis?: 'x' | 'y' | 'z' | undefined; stop: boolean } | undefined
   /** DF221: the `$20`/`$21` lines written back at this connection's start (a pending restore). */
@@ -508,6 +511,31 @@ const MOVES: ReadonlySet<MachineAction['kind']> = new Set([
   'targetProbe',
   'surfacePoint',
 ])
+
+/** A work zero read from two reports is the same one (mm; each value is rounded to 0.001). */
+const ZERO_SAME_MM = 0.01
+/** A height rounded on its way through a report or a jog line. */
+const HEIGHT_EPS = 0.005
+
+/**
+ * LS3: whether step `i` from `at` (MPos) leaves what Frame or Focus check may do: X and Y only at the
+ * travel height or above and never on the way down; down only in place, to the travel height, the
+ * last step of Focus check to the first mark's focus. `z0`: the work zero's machine Z.
+ */
+function belowFloor(
+  { steps, floor }: Extract<MachineAction, { kind: 'laserMove' }>,
+  i: number,
+  at: Vec3,
+  z0: number,
+): boolean {
+  const { to } = steps[i]!
+  const travel = z0 + floor!.travelZ - HEIGHT_EPS
+  const across = Math.hypot(to[0] - at[0], to[1] - at[1]) > HEIGHT_EPS
+  if (across) return at[2] < travel || to[2] < Math.max(travel, at[2] - HEIGHT_EPS)
+  if (to[2] >= at[2]) return false
+  const last = i === steps.length - 1 ? floor!.focusZ : undefined
+  return to[2] < (last === undefined ? travel : z0 + last - HEIGHT_EPS)
+}
 
 /** DF221: the machine actions that pass while Work area calibration runs. */
 const DURING_CALIBRATION: ReadonlySet<MachineAction['kind']> = new Set([
@@ -1708,6 +1736,12 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     // DF221: while the calibration runs only the ways to stop it and bookkeeping pass
     if (c.calibrating !== undefined && !DURING_CALIBRATION.has(action.kind))
       return fail('run.busy', 'the work area calibration is running', {
+        where: 'machineHost.machine',
+        data: { state, action: action.kind },
+      })
+    // LS3: a jog between two steps would leave the way that was checked
+    if (c.laserWay === true && !DURING_CALIBRATION.has(action.kind))
+      return fail('run.busy', 'the laser part is being shown', {
         where: 'machineHost.machine',
         data: { state, action: action.kind },
       })
@@ -3656,6 +3690,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     if (c.job !== undefined) return fail('run.busy', `job ${c.job.jobId} is running`, { where })
     if (c.calibrating !== undefined)
       return fail('run.busy', 'the work area calibration is running', { where })
+    if (c.laserWay === true) return fail('run.busy', 'the laser part is being shown', { where })
     if (c.console !== undefined) return fail('run.busy', 'the console is sending a line', { where })
     const pf = preflight(program.lines, where)
     if (pf.isErr()) return pf
@@ -4104,25 +4139,14 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
       return stateError('the machine is not Idle', fresh?.state ?? 'Unknown')
     const wco = fresh.mpos.map((v, i) => v - fresh.wpos[i]!) as unknown as Vec3
     const here = fresh.mpos
-    // an external file without a travel height is framed at the height the machine is at
-    const z = stretch.travelZ === undefined ? here[2] : stretch.travelZ + wco[2]
-    const over = (xy: readonly [number, number], h: number): Vec3 => [
-      xy[0] + wco[0],
-      xy[1] + wco[1],
-      h,
-    ]
-    const rect = stretch.rect ?? []
-    const way =
-      step === 'frame'
-        ? [...rect, ...rect.slice(0, 1)].map((p) => over(p, z))
-        : [
-            over(stretch.first!.at, z),
-            over(stretch.first!.at, stretch.focusZ! + (job.focusShift ?? 0) + wco[2]),
-          ]
-    const start = way[0]!
-    // up first, across at the higher of the two, then down
-    const high = Math.max(here[2], z)
-    const moves: Vec3[] = [[here[0], here[1], high], [start[0], start[1], high], ...way]
+    const moves = laserWay(
+      step,
+      { ...stretch, first: stretch.first?.at },
+      here,
+      wco,
+      job.focusShift,
+    )
+    if (moves === undefined) return stateError('the program does not say enough', fresh.state)
     for (const [i, to] of moves.entries()) {
       const outside = jogViolation(c, to, i === 0 ? here : moves[i - 1])
       if (outside !== undefined) return travelError(outside)
@@ -4151,9 +4175,12 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
 
   /**
    * DF1230 LS2: the beam over the spindle's place, or back (docs/modes/run-laser.md#over-the-point):
-   * jogs in spindle mode, never down. Everything is checked and the output proven off before the
-   * first one is sent; a refusal has moved nothing. Answers once the machine stands, also after a
-   * stop, with the position it rests at. A failure after the first jog has `data.moved`.
+   * jogs in spindle mode, never down. LS3, with `floor`: Frame or Focus check
+   * (#frame-and-focus-check-before-a-run), whose steps may come down to the heights it names
+   * (`belowFloor`), each sent only once the machine stands at the end of the one before. Everything
+   * is checked and the output proven off before the first one is sent; a refusal has moved nothing.
+   * Answers once the machine stands, also after a stop, with the position it rests at. A failure
+   * after the first jog has `data.moved`.
    */
   async function laserMove(
     c: Connection,
@@ -4193,10 +4220,21 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     if (from.some((v, i) => Math.abs(v - action.from[i]!) > SAME_PLACE_MM))
       return refuse('the machine has moved since: try again', 'positionChanged')
     const env = c.envelope
+    const { floor } = action
+    // the heights count from the work zero they were read with
+    const wco = fresh.mpos.map((v, i) => v - fresh.wpos[i]!)
+    if (floor?.workZero.some((v, i) => Math.abs(v - wco[i]!) > ZERO_SAME_MM) === true)
+      return refuse('the work zero has changed since: try again', 'positionChanged')
     let at: Vec3 = from
-    for (const { to } of action.steps) {
-      if (to[2] < at[2] - SAME_PLACE_MM)
-        return fail('input.malformed', 'the move to the beam never goes down', { where })
+    for (const [i, { to }] of action.steps.entries()) {
+      if (floor === undefined ? to[2] < at[2] - SAME_PLACE_MM : belowFloor(action, i, at, wco[2]!))
+        return fail(
+          'input.malformed',
+          floor === undefined
+            ? 'the move to the beam never goes down'
+            : `step ${i + 1} is lower than the laser part allows, or goes down before X and Y are reached`,
+          { where },
+        )
       const into = intoSwitch(c, jogDirection(to, at), 'Idle')
       if (into !== undefined) return into
       // homed: the travel holds whether or not GRBL's own soft limits are on
@@ -4214,8 +4252,19 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     c.jogEnd = undefined
     let failure: AppError | undefined
     let sent = 0
+    let arrived = 0
     at = from
+    if (floor !== undefined) c.laserWay = true
     const queue: QueuedJog[] = []
+    const standing = async () => {
+      for (;;) {
+        // a jog sent after the cancel would run on: cancelled again; a refused one ends the rest
+        if (failure !== undefined || c.moveStops !== stops) c.sender.realtime(REALTIME.jogCancel)
+        const s = await c.sender.freshStatus()
+        if (conn !== c || s === undefined || !s.state.startsWith('Jog')) return s
+        await pause(c, 50)
+      }
+    }
     for (const { to, feed } of action.steps) {
       if (conn !== c || c.moveStops !== stops) break
       const dir = jogDirection(to, at)
@@ -4231,17 +4280,19 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
       at = to
       c.jogEnd = to
       c.jogQueue = [...queue]
+      if (floor === undefined) continue
+      // the next one, maybe down, only from where this one ends
+      const s = await standing()
+      queue.length = 0
+      if (s?.state !== 'Idle' || s.mpos.some((v, i) => Math.abs(v - to[i]!) > SAME_PLACE_MM)) break
+      arrived++
     }
-    if (failure !== undefined && sent === 0) return Err(failure.withContext(where))
-    const rest = await (async () => {
-      for (;;) {
-        // a jog sent after the cancel would run on: cancelled again; a refused one ends the rest
-        if (failure !== undefined || c.moveStops !== stops) c.sender.realtime(REALTIME.jogCancel)
-        const s = await c.sender.freshStatus()
-        if (conn !== c || s === undefined || !s.state.startsWith('Jog')) return s
-        await pause(c, 50)
-      }
-    })()
+    if (failure !== undefined && sent === 0) {
+      c.laserWay = false
+      return Err(failure.withContext(where))
+    }
+    const rest = await standing()
+    c.laserWay = false
     status.now()
     if (conn !== c) return notConnected()
     if (failure !== undefined)
@@ -4251,7 +4302,13 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
         issues: failure.issues,
         cause: failure,
       })
-    return Ok(rest?.state === 'Idle' ? { at: [rest.mpos[0], rest.mpos[1], rest.mpos[2]] } : {})
+    if (rest?.state !== 'Idle') return Ok({})
+    // Frame ends where it began, so the place alone would not prove that it went around
+    const whole = arrived === action.steps.length && c.moveStops === stops
+    return Ok({
+      at: [rest.mpos[0], rest.mpos[1], rest.mpos[2]],
+      ...(whole ? { arrived: true as const } : {}),
+    })
   }
 
   /** Focus here: the height now is the first mark's focus; the stretch not yet sent moves with it. */

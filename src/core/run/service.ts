@@ -524,6 +524,11 @@ export interface MachineService {
     fire?: LaserFire,
   ): AsyncAppResult<LaserReading | undefined>
   /**
+   * DF1230 LS3: how many stops (jog cancel, feed hold, reset) were asked for so far, so a move that
+   * is still being checked knows that it was stopped. Optional: test fakes.
+   */
+  readonly stopsAsked?: number
+  /**
    * DF1229: a library machine was edited (`followLibrary`): the connection made for it takes the
    * new values, at once or when what is under way ends. Optional: test fakes.
    * Doc: docs/modes/run-machine.md#edits-of-the-connected-machine-df1229

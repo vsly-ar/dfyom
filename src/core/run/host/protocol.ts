@@ -184,10 +184,18 @@ export const LaserReadingSchema = z.object({
   fired: z.boolean(),
 })
 export type LaserReading = z.output<typeof LaserReadingSchema>
+/** The most steps of a laser move: up, across, down, and Frame's four sides. */
+export const LASER_WAY_STEPS = 7
 /** One absolute jog (MPos, mm) at mm/min. */
 export const JogStepSchema = z.object({ to: Vec3Schema, feed: z.number().positive().max(1e6) })
-/** DF1230 LS2: where the machine stands after `laserMove`; absent: it does not rest in Idle. */
-export const LaserMoveSchema = z.object({ at: Vec3Schema.exactOptional() })
+/**
+ * DF1230 LS2: where the machine stands after `laserMove`; absent: it does not rest in Idle.
+ * `arrived` (LS3, with `floor`): every step was gone to its end.
+ */
+export const LaserMoveSchema = z.object({
+  at: Vec3Schema.exactOptional(),
+  arrived: z.literal(true).exactOptional(),
+})
 export type LaserMove = z.output<typeof LaserMoveSchema>
 export const HeadChangeStatusSchema = HeadWaitSchema.extend({
   stage: z.enum(HEAD_STAGES),
@@ -677,11 +685,16 @@ export const MachineActionSchema = z.discriminatedUnion('kind', [
    * DF1230 LS2: the beam over the spindle's place, or back (docs/modes/run-laser.md#over-the-point):
    * jogs in spindle mode with the output proven off, never down; answers `LaserMoveSchema` once the
    * machine stands. `from`: where the steps were planned from; elsewhere they are refused.
+   * `floor` (LS3, #frame-and-focus-check-before-a-run): the steps of Frame, or with `focusZ` of Focus
+   * check: how low they may come, in work Z at `workZero` (machine).
    */
   z.object({
     kind: z.literal('laserMove'),
     from: Vec3Schema,
-    steps: z.array(JogStepSchema).min(1).max(3).readonly(),
+    steps: z.array(JogStepSchema).min(1).max(LASER_WAY_STEPS).readonly(),
+    floor: z
+      .object({ workZero: Vec3Schema, travelZ: Num, focusZ: Num.exactOptional() })
+      .exactOptional(),
   }),
   z.object({
     kind: z.literal('setWorkZero'),

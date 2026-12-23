@@ -128,7 +128,7 @@ The host command probes **only at the setter spot**: it refuses when the machine
 
 ### Problem
 
-The pre-flight checks the program against the travel, the work area and (with the guard) the workholding, in numbers. The operator still cannot **see** where the job lands on the real stock: whether the stock is where the plan thinks, whether a clamp or screw sits under the path, whether a small offcut is big enough. [Check alignment](alignment.md#check-alignment-rv6) traces the **stock's** outline; R3 traces the **program's**.
+The pre-flight checks the program against the travel, the work area and (with the guard) the workholding, in numbers. The operator still cannot **see** where the job lands on the real stock: whether the stock is where the plan thinks, whether a clamp or screw sits under the path, whether a small offcut is big enough. [Check alignment](alignment.md#check-alignment-rv6) traces the **stock's** outline; R3 traces the **program's**. Laser marks have their own: [Frame](run-laser.md#frame-and-focus-check-before-a-run).
 
 ### Model
 

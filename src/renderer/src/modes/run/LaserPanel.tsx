@@ -15,6 +15,7 @@ import {
   useLaserFire,
   useLaserMachine,
 } from './LaserFire'
+import { LaserPartRow } from './LaserPart'
 import { activeJob, isConnected } from './machine-state'
 import { ReasonChip, useReasons } from './ReasonChip'
 import { useRun, useRunStore, useRunUnits } from './run-store'
@@ -113,6 +114,11 @@ export function LaserPanel(): React.JSX.Element {
       </div>
       <LaserAimRow
         offset={offset}
+        doc={doc}
+        gate={fireGate}
+        gateId={fireGate === null ? '' : reasonId(fireGate)}
+      />
+      <LaserPartRow
         doc={doc}
         gate={fireGate}
         gateId={fireGate === null ? '' : reasonId(fireGate)}

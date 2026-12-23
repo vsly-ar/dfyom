@@ -79,6 +79,20 @@ Use it for work that only the laser does. The beam's place becomes X0 Y0 and the
 
 **Offset changed** means that the offset was edited after this zero. The marks have moved by the difference: set the zero at the beam again.
 
+## Show the marks before a run
+
+**Marks of the setup** in the **Laser** tab shows where the laser marks of the chosen setup land, before you start any run. The beam stays off and the controller stays in spindle mode. Look at the module's pointer or its nozzle.
+
+1. Set the work zero of this setup and put the laser's leg up.
+2. Press **Frame…**, read the steps and press **Go**. The machine goes up, across, and around the marks at the travel height, as **Frame** in a run does.
+3. Press **Focus check…** and **Go**. The machine goes over the first mark, then down to its focus height.
+
+**Stop**, Esc and **Close** end the move, and the machine stands where it is. Every step is checked before the first one moves.
+
+The way is checked for the tool the program has in the spindle at that point. With another tool, or with one DFYOM does not know, **Go** waits. When the spindle has to be empty, take the tool out and tick **No tool in the spindle**.
+
+A zero set at the beam counts here too: Frame goes around the place where the marks will burn. **No laser marks** means that the chosen setup has none.
+
 ## Calibration
 
 **Calibrate…** in Run's Laser tab measures the laser and finds a power and speed. Do the three tests in this order. Each one starts with the tool tip on the test piece, touching it, with the spindle stopped, and asks for the **Laser safety** list.

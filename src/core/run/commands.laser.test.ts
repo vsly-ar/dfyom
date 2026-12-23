@@ -10,6 +10,8 @@ import { libraryInput, machineValues, num } from '../library/library.fixture'
 import { laserHead, laserPlan } from '../plan/laser-marks.fixture'
 import { agent, closeClients, setup, ui, waitFor } from './commands.fixture'
 import type { SettingChange } from './grbl/settings-write'
+import type { LaserPart } from './laser-aim'
+import { laserWay, movesOf } from './laser-stretch'
 
 afterEach(closeClients)
 
@@ -367,6 +369,85 @@ describe('a plan with laser marks (LZ4)', () => {
     expect(expectOk(await t.run('run.job.check', args))).toMatchObject({
       laser: { name: 'IR 2 W', wavelength: 1064, air: false },
     })
+  })
+
+  it('Frame before a run: the marks’ corners, read again by main; the tool rule (LS3)', async () => {
+    const { t, args } = await planned('virtual')
+    const checked = expectOk(await t.run('run.job.check', args, ui)) as { laserPart?: LaserPart }
+    const part = checked.laserPart!
+    expect(part).toMatchObject({ zeroLevel: 0, out: false })
+    expect(part.rect).toHaveLength(4)
+    expect(part.travelZ).toBeGreaterThan(part.focusZ)
+    const move = (step: 'frame' | 'focus', over: object = {}) => {
+      const { mpos, workZero } = t.status()
+      const steps = movesOf(laserWay(step, part, mpos, workZero)!, mpos)
+      return {
+        from: mpos,
+        steps: steps.map((to) => ({ to, feed: 3000 })),
+        part: { ...args, step, noTool: false, stops: part.stops },
+        ...over,
+      }
+    }
+    const refused = async (a: object, rule: string) => {
+      const { mpos } = t.status()
+      expect(ruleOf(await t.run('run.laser.move', a, ui))).toBe(rule)
+      expect(t.status().mpos).toEqual(mpos)
+    }
+    const refusedByStop = async () => {
+      const { mpos } = t.status()
+      const going = t.run('run.laser.move', move('frame'), ui)
+      const stop = t.run('run.machine.jogCancel', {}, ui)
+      expectErrCode(await going, 'op.aborted')
+      expectOk(await stop)
+      expect(t.status().mpos).toEqual(mpos)
+    }
+    // the window's steps are not the program's way: one corner off, or one left out
+    const { steps, ...rest } = move('frame')
+    const off = steps.map((s, i) => (i === 2 ? { ...s, to: [s.to[0] + 1, s.to[1], s.to[2]] } : s))
+    await refused({ ...rest, steps: off }, 'partChanged')
+    await refused({ ...rest, steps: steps.slice(0, -1) }, 'partChanged')
+    // Focus check's descent sent as Frame
+    await refused(
+      { ...move('focus'), part: { ...args, step: 'frame', noTool: false, stops: part.stops } },
+      'partChanged',
+    )
+
+    expect(expectOk(await t.run('run.laser.move', move('frame'), ui))).toMatchObject({
+      arrived: true,
+    })
+    const { workZero } = t.status()
+    expect(t.status().mpos[2]).toBeCloseTo(workZero[2] + part.travelZ, 2)
+    expectOk(await t.run('run.laser.move', move('focus'), ui))
+    const at = t.status().mpos.map((v, i) => v - workZero[i]!)
+    expect(at[0]).toBeCloseTo(part.first![0], 2)
+    expect(at[1]).toBeCloseTo(part.first![1], 2)
+    expect(at[2]).toBeCloseTo(part.focusZ, 2)
+    // stopped while main still reads the program: nothing moves
+    await refusedByStop()
+    // no run was started, and the controller is in spindle mode
+    expect(t.status().job).toBeUndefined()
+    expect(t.status().laserMode).toBeUndefined()
+  })
+
+  it('Frame on a real machine: an unknown tool is refused (LS3)', async () => {
+    const { t, args } = await planned('serial')
+    const { laserPart: part } = expectOk(await t.run('run.job.check', args, ui)) as {
+      laserPart: LaserPart
+    }
+    const { mpos, workZero, toolInSpindle } = t.status()
+    expect(toolInSpindle).toEqual({})
+    const steps = movesOf(laserWay('frame', part, mpos, workZero)!, mpos)
+    const r = await t.run(
+      'run.laser.move',
+      {
+        from: mpos,
+        steps: steps.map((to) => ({ to, feed: 3000 })),
+        part: { ...args, step: 'frame', noTool: false, stops: part.stops },
+      },
+      ui,
+    )
+    expect(ruleOf(r)).toBe('toolInTheWay')
+    expect(t.status().mpos).toEqual(mpos)
   })
 
   it('a real run needs the list ticked', async () => {

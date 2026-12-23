@@ -131,6 +131,7 @@ import { AllCutOffer, useRunCutMarks } from './CutMarks'
 import { useZeroAtStockCorner } from './sim-zero'
 import { simulationMessages } from '../../messages/simulation'
 import { LaserFireDialog } from './LaserFire'
+import { LaserPartDialog } from './LaserPart'
 import { LaserTestDialog } from './LaserTestDialog'
 import { useStockFollowsZero } from './useStockFollowsZero'
 import { PreflightPlacementRow } from './StockCorner'
@@ -170,6 +171,7 @@ export function RunDialogs(): React.JSX.Element {
       <CalibrationDialog doc={doc} />
       <LaserTestDialog doc={doc} />
       <LaserFireDialog />
+      <LaserPartDialog doc={doc} />
       <SurfaceMapDialog doc={doc} />
       <FailureDialog doc={doc} />
       <Announcer doc={doc} />

@@ -14,8 +14,42 @@ import {
   type MoveLimits,
   type Vec3,
 } from './goto'
+import { holdsTool, type ToolInSpindle } from './spindle-tool'
 
 export type XY = readonly [number, number]
+
+/** LS3: a setup's laser part as `run.job.check` answers it (`LaserPartSchema`; work mm). */
+export interface LaserPart {
+  readonly rect?: [number, number][] | undefined
+  readonly first?: [number, number] | undefined
+  readonly travelZ: number
+  readonly focusZ: number
+  /** The work Z level of the zero its heights count from (`RunStatus.zeroLevel`). */
+  readonly zeroLevel: number
+  /** The last tool before it; none: the laser's leg takes Z0. */
+  readonly tool?: { name: string; key?: string | undefined } | undefined
+  /** How many tools the program names up to it. */
+  readonly tools: number
+  /** The way checks counted on an empty spindle. */
+  readonly out: boolean
+  /** The stops asked for before it was read (`MachineService.stopsAsked`). */
+  readonly stops: number
+}
+
+/**
+ * Whether Frame and Focus check may go with what is in the spindle: `ok`, the carried tool the way
+ * checks counted on; `ask`, only with an empty spindle, which nothing records, so the operator says
+ * it; `refused`, another tool, or none with a Z0 that may be another tool's.
+ * Doc: docs/modes/run-laser.md#frame-and-focus-check-before-a-run
+ */
+export function laserToolRule(
+  part: Pick<LaserPart, 'tool' | 'tools' | 'out'>,
+  spindle: ToolInSpindle | undefined,
+): 'ok' | 'ask' | 'refused' {
+  if (part.tool === undefined) return 'ask'
+  if (holdsTool(spindle, part.tool.key)) return part.out ? 'ask' : 'ok'
+  return spindle?.tool === undefined && part.tools === 1 ? 'ask' : 'refused'
+}
 export type LaserSide = 'spindle' | 'beam'
 
 /** Closer than this (mm, X/Y) is the same place: a test fire was made here, a move has arrived. */

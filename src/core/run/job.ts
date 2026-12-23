@@ -46,7 +46,7 @@ import { laserFromDTO } from '../library/laser'
 import { isLaserMode, LASER_MODE_REFUSAL, settingsCheck } from './settings-check'
 import { programOutline } from './outline-trace'
 import type { ProjectDoc } from '../project/document'
-import { programToolChanges, type ProgramExport } from '../post/export'
+import { programToolChanges, TOOL_OUT_PAUSE, type ProgramExport } from '../post/export'
 import {
   connectedTravelBox,
   exportPlan,
@@ -61,7 +61,8 @@ import { cutTest } from '../plan/cut'
 import { noWorkOffset } from './work-offset'
 import { aidName, planOpLabel, UNKNOWN_OPERATION } from '../plan/labels'
 import { passOperation } from '../plan/passes/sections'
-import type { SenderProgram } from './grbl/sender'
+import { zeroLevelAt, type SenderProgram } from './grbl/sender'
+import type { LaserPart } from './laser-aim'
 import { RunSummarySchema } from './host/protocol'
 import { DEFAULT_SPIN_UP_SECONDS } from '../post/grbl/post'
 import { machineTopZ } from './goto'
@@ -289,6 +290,22 @@ export const LaserFactsSchema = z.object({
   name: z.string(),
   wavelength: z.number().describe('nm'),
   air: z.boolean().describe('The machine has an air assist output'),
+})
+
+/**
+ * DF1230 LS3: the setup's laser part, for Frame and Focus check before a run
+ * (docs/modes/run-laser.md#frame-and-focus-check-before-a-run). Output only; work mm.
+ */
+export const LaserPartSchema = z.object({
+  rect: z.array(z.tuple([z.number(), z.number()])).optional(),
+  first: z.tuple([z.number(), z.number()]).optional(),
+  travelZ: z.number(),
+  focusZ: z.number(),
+  zeroLevel: z.number(),
+  tool: z.object({ name: z.string(), key: z.string().optional() }).optional(),
+  tools: z.number().int(),
+  out: z.boolean(),
+  stops: z.number().int(),
 })
 
 /**
@@ -817,6 +834,36 @@ function sameLaser(plan: PlanDTO, m: MachineService, where: string): AppResult<v
     where,
     issues: [{ path: ['planId'], rule: 'laserDiffers', message }],
   })
+}
+
+/**
+ * LS3: what Frame and Focus check need of the program's laser part, always its last one: where the
+ * marks are, its heights and the Z level they count from, and the tool the way checks counted on
+ * (`out`: none, so it is taken out or the leg takes Z0; `tools`: how many the program names).
+ */
+function laserPartOf(e: ProgramExport, stops: number): { laserPart?: LaserPart } {
+  const read = laserStretches(e.lines, 'laserPartOf')
+  const part = read.isOk() ? read.unwrap().at(-1) : undefined
+  if (part?.travelZ === undefined || part.focusZ === undefined) return {}
+  const changes = programToolChanges(e).filter((c) => c.line <= part.from)
+  const last = changes.at(-1)
+  return {
+    laserPart: {
+      travelZ: part.travelZ,
+      focusZ: part.focusZ,
+      ...(part.rect === undefined ? {} : { rect: part.rect.map((p) => [p[0], p[1]]) }),
+      ...(part.first === undefined ? {} : { first: [part.first.at[0], part.first.at[1]] }),
+      zeroLevel: last === undefined ? 0 : zeroLevelAt(e.lines, last.line),
+      ...(last === undefined
+        ? {}
+        : { tool: { name: last.name, ...(last.key === undefined ? {} : { key: last.key }) } }),
+      stops,
+      tools: new Set(changes.map((c) => c.key ?? c.name)).size,
+      out:
+        last === undefined ||
+        e.program.blocks.some((b) => b.kind === 'pause' && b.text === TOOL_OUT_PAUSE),
+    },
+  }
 }
 
 /** The facts the pre-flight's laser safety list names (docs/modes/run-laser.md#laser-safety). */
@@ -1849,6 +1896,7 @@ export const runJobCheck = defineCommand({
       .describe('The file looks like a laser job, but the controller is in spindle mode'),
     // DF234 LZ4, output only: docs/modes/run-laser.md#laser-safety
     laser: LaserFactsSchema.optional().describe('The program fires this laser'),
+    laserPart: LaserPartSchema.optional(),
     machineDiffers: z
       .array(z.string())
       .optional()
@@ -1910,6 +1958,7 @@ export const runJobCheck = defineCommand({
     )
     if (checked.isErr()) return checked
     const { setup, workZero, m, plan, machineDiffers: differs } = checked.unwrap()
+    const stops = m.stopsAsked ?? 0
     const adopted = differs === undefined ? {} : { machineDiffers: [...differs] }
     const follow = followMap(args.surfaceMap, setup.id, workZero)
     if (follow.isErr()) return Err(follow.unwrapErr().withContext(where, { planId }))
@@ -2024,6 +2073,7 @@ export const runJobCheck = defineCommand({
         ...surface,
         ...adopted,
         ...laser,
+        ...laserPartOf(e, stops),
         ...waitsForTool,
         ...airPass,
       })

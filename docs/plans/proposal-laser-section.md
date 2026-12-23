@@ -1,6 +1,6 @@
 # Proposal: a Laser section in Run
 
-Status: accepted by delegation (2026-12-23, LSQ1 and LSQ2 taken as recommended, (a); the user can still change them); LS1 and LS2 implemented 2026-12-23, LS3 not yet · Tracked as hardening [DF1230](hardening.md#intake-user-feedback-goes-here) · Builds on: [run-laser.md](../modes/run-laser.md) (switch, safety list, steps, restore), [run-laser-calibration.md](../modes/run-laser-calibration.md) (the tests, a job without a plan), [run-layout.md § 3](../modes/run-layout.md#3-the-dock-under-the-3d-view) (the dock), [run-tool-setter-outline.md](../modes/run-tool-setter-outline.md#r3--trace-outline-in-the-pre-flight) (Trace outline), [run-goto.md](../modes/run-goto.md) · GRBL facts: [proposal-laser.md § 1](proposal-laser.md#1-grbl-11-laser-facts) · Last updated: 2026-12-23
+Status: accepted by delegation (2026-12-23, LSQ1 and LSQ2 taken as recommended, (a); the user can still change them); LS1, LS2 and LS3 implemented 2026-12-23; open: [LSQ3](#questions-for-the-user), the red pointer · Tracked as hardening [DF1230](hardening-log.md) · Builds on: [run-laser.md](../modes/run-laser.md) (switch, safety list, steps, restore), [run-laser-calibration.md](../modes/run-laser-calibration.md) (the tests, a job without a plan), [run-layout.md § 3](../modes/run-layout.md#3-the-dock-under-the-3d-view) (the dock), [run-tool-setter-outline.md](../modes/run-tool-setter-outline.md#r3--trace-outline-in-the-pre-flight) (Trace outline), [run-goto.md](../modes/run-goto.md) · GRBL facts: [proposal-laser.md § 1](proposal-laser.md#1-grbl-11-laser-facts) · Last updated: 2026-12-23
 
 The user, with a laser beside the spindle for the first time: "easy to say 'test fire', but I see no such thing in the Run mode or a section for the laser at all". The functions exist, but only inside a run's head change and behind one button of the Calibration tab.
 
@@ -39,7 +39,7 @@ Focus    12.3 mm below nose
 Beam     X 10.2  Y 5.0 mm (i)                              LS2
 Over the point (i)   [ Spindle | Beam ]   [Zero at beam]   LS2
 Power %  [    ]   Speed mm/min [    ]   [Preset ▾]   0.8 s  [Test fire…] (i)
-[Frame…]  [Focus check]                                    LS3
+Marks of the setup  [Frame…]  [Focus check…] (i)           LS3
 ```
 
 | Row           | Shows                                                                                                                                                                                                                                                 |
@@ -168,7 +168,7 @@ As in a run, by the same code: main saves the record durably before the first wr
 
 ### How the beam could be on, and what prevents it
 
-LS1's table, with its tests, is now [in run-laser.md](../modes/run-laser.md#how-the-beam-could-be-on), and [the watch](../modes/run-laser.md#the-watch) on the reported `S`. LS2's one way, an old `M3`/`M4` still modal when a move starts, is there too. LS3 adds none: Frame and Focus check move by the same rules.
+LS1's table, with its tests, is now [in run-laser.md](../modes/run-laser.md#how-the-beam-could-be-on), and [the watch](../modes/run-laser.md#the-watch) on the reported `S`. LS2's one way, an old `M3`/`M4` still modal when a move starts, is there too. LS3 adds none: Frame and Focus check move by the same code.
 
 ### What building LS1 changed
 
@@ -191,6 +191,18 @@ Now in [run-laser.md](../modes/run-laser.md#over-the-point). Against the text ab
 - **Zero at beam also after a test fire at this place**, without the side Beam: who jogs the beam onto the spot by hand and burns the cross there has the better proof.
 - **Zeroed at beam** is the chip's text, as Zero at beam is the button's.
 - **Offset changed needs no look at the plan's copy:** a run is refused when that differs from the connected machine's (`laserDiffers`).
+
+### What building LS3 changed
+
+Now in [run-laser.md](../modes/run-laser.md#frame-and-focus-check-before-a-run). Against the text above:
+
+- **A descent of their own.** Focus check has to go down, and Frame too when the machine stands above the travel height, but `run.laser.move` never goes down. It does so only for these two, to heights that main reads from the program and the host checks against its own fresh report.
+- **A step at a time.** Over the point sends its two jogs together. Here a lost connection could then have left the descent in the controller.
+- **An empty spindle is ticked.** "None" is not something DFYOM records, so the tool rule could not see it.
+- **An unknown tool is not always refused:** with one tool in the program an empty spindle, ticked, is safe. With several it is refused.
+- **Z0 must be on the surface the marks count from**, and after a setup change set again on all axes. The text above asked only for a work zero.
+- **A dialog of its own**, not Trace outline's: shape and height are not free here. The way comes from the run's Frame, not from Trace outline's: it starts at the same corner, not at the nearest.
+- **Plan setups only:** a gCode file does not say which tool its heights count on.
 
 ## 4. Reuse and changes
 
@@ -221,7 +233,7 @@ By value for this user; each ships alone.
 | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ------ | ---------------------------------------------------------------------------------------------------- |
 | **LS1** (done 2026-12-23) | The tab (values, mode, Calibrate… moved) and Test fire as a session, without trace: [run-laser.md](../modes/run-laser.md#the-laser-tab) | M      | The user's sentence, answered. Works with a rough offset or none. If it must be split: the tab first |
 | **LS2** (done 2026-12-23) | Beam readout, Over the point, Zero at beam: [run-laser.md](../modes/run-laser.md#over-the-point)                                        | S      | Makes the rough offset harmless for etching; almost all of it exists                                 |
-| **LS3**                   | Frame and Focus check before a run                                                                                                      | S to M | Good to have earlier than the head change, but a run offers both already                             |
+| **LS3** (done 2026-12-23) | Frame and Focus check before a run: [run-laser.md](../modes/run-laser.md#frame-and-focus-check-before-a-run)                            | S to M | Good to have earlier than the head change, but a run offers both already                             |
 
 Each slice moves its part of this design into [run-laser.md](../modes/run-laser.md), [run-layout.md](../modes/run-layout.md) and, for LS1, [run-laser-calibration.md](../modes/run-laser-calibration.md) and [run.md § 7](../modes/run.md#7-what-dfyom-never-does-on-a-real-machine) (the switch also happens in a session), with the `laser-head` help article.
 
