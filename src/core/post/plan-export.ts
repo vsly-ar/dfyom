@@ -119,6 +119,7 @@ import {
   materialRule,
   materialParams,
   setupMaterialCheck,
+  unsureFinding,
 } from '../plan/material-check'
 import { ownerFindings } from '../plan/passes/roughing'
 import {
@@ -753,8 +754,11 @@ export async function exportPlan(
   if (materialResult.isErr())
     return Err(materialResult.unwrapErr().withContext(where, { planId, setupId: setup.id }))
   const found = materialResult.unwrap()
+  const hits = found.hits.map((h) => ({ ...h, index: there[h.index]! }))
+  // DF1314: a chamfer cut again, where the run's mark does not settle it: said, not refused
+  const unsure = hits.filter((h) => h.unsure === true)
   const material = {
-    hits: found.hits.map((h) => ({ ...h, index: there[h.index]! })),
+    hits: hits.filter((h) => h.unsure !== true),
     engagements: found.engagements.map((g) => ({ ...g, index: there[g.index]! })),
     // DF1115: what the program's clearing and slope finishes leave above their floors
     standing: found.standing.map((s) => ({ ...s, index: there[s.index]! })),
@@ -778,7 +782,7 @@ export async function exportPlan(
       services.region2d,
       true,
     ).map((c) => ({
-      hits: c.hits.map((h) => ({ ...h, index: k[h.index]! })),
+      hits: c.hits.flatMap((h) => (h.unsure === true ? [] : [{ ...h, index: k[h.index]! }])),
       deepest: new Map([...(c.deepest ?? [])].map(([n, d]) => [k[n]!, d])),
     }))
   // a move into material still there (travel by TV-1, a cut above the cutting height)
@@ -1166,6 +1170,7 @@ export async function exportPlan(
           ...partFailed,
           ...e.warnings,
           ...engagements,
+          ...unsure.map((h) => unsureFinding(setup.id, all[h.index]!.planOperationId, h)),
           // as Plan's own list says them: at the operation they belong to (PW8)
           ...ownerFindings(leftStanding),
           ...unfinishedWarnings,
@@ -2015,7 +2020,7 @@ export const planExport = defineCommand({
     warnings: z
       .array(PlanWarningSchema)
       .describe(
-        'plan.stockChanged (the program is for another stock than the part now has), plan.machine and plan.travel.engagement findings; they never block the export',
+        'plan.stockChanged (the program is for another stock than the part now has), plan.machine, plan.travel.engagement and plan.check (rule recutUnsure) findings; they never block the export',
       ),
     softLimitChecked: z
       .boolean()

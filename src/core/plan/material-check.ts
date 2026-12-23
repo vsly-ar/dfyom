@@ -54,6 +54,7 @@ import type { PlanWarning } from './checks'
 import { planOperationInputs, type PlanOperationInput } from './inputs'
 import type { LoadedPlan } from './plan'
 import type { SetupDTO } from './plan.dto'
+import { recutBevel, type RecutBevel } from './recut-bevel'
 import { slopeMarginFix, type SlopeMarginFix } from './slope-margin-fix'
 import { setupFloors, standingFinding } from './standing-material'
 
@@ -214,10 +215,11 @@ function earlierOf(plan: LoadedPlan, first: Frame, before: readonly Before[]): T
 }
 
 /**
- * Per input: an operation of a recut unit (DF135 C4) whose as-cut start the field does not hold,
- * so it only lowers the field and is not checked. With the claims (DF252) only a recut Line or
- * chamfer: it starts from its twin's groove or bevel (`asCutTops`), which has no region to stamp.
- * Without them (no 2D port) every recut unit's operation (before DF252 always).
+ * Per input: an operation of a recut unit (DF135 C4) whose as-cut start the field does not hold.
+ * With the claims (DF252) only a recut Line, which starts from its twin's groove (`asCutTops`), and
+ * a chamfer cut for the difference, checked over its old bevel (`recutBevel`, DF1314); a chamfer
+ * cut in full again counts on nothing and is like a new one. Without them (no 2D port) every recut
+ * unit's operation (before DF252 always).
  */
 function recutOps(
   plan: LoadedPlan,
@@ -226,12 +228,13 @@ function recutOps(
 ): boolean[] {
   const part = plan.dto.design.part
   const recut = recutUnits(part)
-  return all.map(
-    (input) =>
-      recut.size > 0 &&
-      (claims === undefined || input.kind === 'line' || input.kind === 'chamfer') &&
-      input.operations.some((o) => recut.has(unitOfOperation(part, o.id))),
-  )
+  const own = (input: PlanOperationInput) =>
+    input.operations.some((o) => recut.has(unitOfOperation(part, o.id)))
+  return all.map((input) => {
+    if (recut.size === 0 || !own(input)) return false
+    if (claims === undefined || input.kind === 'line') return true
+    return input.kind === 'chamfer' && input.materials !== undefined
+  })
 }
 
 // ── As-cut claims (DF252) ─────────────────────────────────────────────────────────────────
@@ -385,12 +388,12 @@ export interface SetupTravel {
   readonly sources: readonly Toolpath[]
   /**
    * The as-cut claims of the face (DF252, `setupClaims`): the field holds them, so the recut
-   * operations are walked (but Lines and chamfers); absent without the 2D port.
+   * operations are walked (but `unchecked` ones); absent without the 2D port.
    */
   readonly claims?: SetupClaims
   /**
-   * Per input of the setup: a recut unit's operation, not walked (as the check skips it): a recut
-   * Line or chamfer, or any without the claims (no 2D port).
+   * Per input of the setup: a recut unit's operation, not walked: a recut Line or a chamfer cut
+   * for the difference, or any without the claims (no 2D port).
    */
   readonly unchecked: readonly boolean[]
   /**
@@ -448,13 +451,57 @@ function checkSetup(
 ): AppResult<MaterialCheck> {
   const first = all[0]
   if (first === undefined) return Ok(EMPTY)
-  const { field, ops } = setupField(plan, all, paths, generated, before, claims, measure)
+  const made = () => setupField(plan, all, paths, generated, before, claims, measure)
+  const { field, ops, bevels } = made()
   // DF1115: the designed floors, with the program itself only (not DF691's comparisons)
   const floors = measure
     ? undefined
     : setupFloors(all, paths, generated, wcsOf(plan, first.setup), plan.dto.design.part, port)
   const checked = floors === undefined ? ops : ops.map((o, i) => ({ ...o, ...floors.get(i) }))
-  return materialCheck(field, checked).mapErr(ctx('checkSetup', { setupId: first.setup.id }))
+  return materialCheck(field, checked)
+    .andThen((sure) => {
+      const found = [...sure.hits, ...sure.engagements].some((h) => bevels.has(h.index))
+      if (!found) return Ok(sure)
+      // DF1314: what is still in the way when all the run may have cut is gone
+      const loose = checked.map((o, i): MaterialOperation => {
+        const bevel = bevels.get(i)
+        return bevel === undefined || bevel === 'unknown'
+          ? o
+          : { ...o, before: bevel.perhaps, touch: true }
+      })
+      return materialCheck(made().field, loose).map((least) => certain(sure, least, bevels))
+    })
+    .mapErr(ctx('checkSetup', { setupId: first.setup.id }))
+}
+
+/**
+ * DF1314: `sure` with the findings on a chamfer cut for the difference (`bevels`) held against
+ * `least`, the check with all of its old bevel gone: a hit there too stands, another is `unsure`.
+ */
+function certain(
+  sure: MaterialCheck,
+  least: MaterialCheck,
+  bevels: ReadonlyMap<number, RecutBevel>,
+): MaterialCheck {
+  return {
+    ...sure,
+    hits: sure.hits.map((h) => {
+      const bevel = bevels.get(h.index)
+      if (bevel === undefined || h.beside === true) return h
+      const still =
+        bevel === 'unknown'
+          ? undefined
+          : least.hits.find((x) => x.index === h.index && x.kind === h.kind && x.beside !== true)
+      return still ?? { ...h, unsure: true }
+    }),
+    engagements: sure.engagements.filter((e) => {
+      const bevel = bevels.get(e.index)
+      return (
+        bevel === undefined ||
+        (bevel !== 'unknown' && least.engagements.some((x) => x.index === e.index))
+      )
+    }),
+  }
 }
 
 /**
@@ -469,19 +516,36 @@ function setupField(
   before: readonly Before[],
   claims: SetupClaims | undefined,
   measure = false,
-): { readonly field: ReturnType<typeof materialField>; readonly ops: MaterialOperation[] } {
+): {
+  readonly field: ReturnType<typeof materialField>
+  readonly ops: MaterialOperation[]
+  /** DF1314: the old bevels of the chamfers cut for the difference, by index. */
+  readonly bevels: ReadonlyMap<number, RecutBevel>
+} {
   const first = all[0]!
   const earlier = earlierOf(plan, first.setup, before)
   // DF252: a recut unit starts from its as-cut state, which the field holds as the claims (a
-  // wrong claim then shows as material under its rapids); a recut Line or chamfer (no region),
-  // and every recut operation without the claims (no 2D port), only lowers the field
+  // wrong claim then shows as material under its rapids); a recut Line (no region), and every
+  // recut operation without the claims (no 2D port), only lowers the field; DF1314: a chamfer
+  // cut for the difference starts from its old bevel
   const recut = recutOps(plan, all, claims)
+  const wcs = wcsOf(plan, first.setup)
+  const bevels = new Map(
+    claims === undefined
+      ? []
+      : all.flatMap((input, i) => {
+          const bevel = recut[i] === true ? recutBevel(plan, input, wcs) : undefined
+          return bevel === undefined ? [] : [[i, bevel] as const]
+        }),
+  )
   const ops: MaterialOperation[] = all.map((input, i) => {
     const path = paths[i]
+    const bevel = bevels.get(i)
     return {
       tool: toolpathTool(input.tool, input.toolSnapshotId),
       toolpath: path ?? generated[i]!,
-      ...(path === undefined || recut[i] === true ? { skip: true } : {}),
+      ...(path === undefined || (recut[i] === true && bevel === undefined) ? { skip: true } : {}),
+      ...(bevel === undefined || bevel === 'unknown' ? {} : { before: bevel.sure }),
       ...(measure ? { measure: true } : {}),
     }
   })
@@ -521,7 +585,7 @@ function setupField(
         input.cut === true ? [{ tool: ops[i]!.tool, toolpath: generated[i]! }] : [],
       ),
     )
-  return { field, ops }
+  return { field, ops, bevels }
 }
 
 /**
@@ -787,6 +851,29 @@ export function materialMessage(h: MaterialHit, steps = false): string {
   return `${move} at ${where(h.at)} passes material up to Z ${round(h.material)}; travel stays ${TRAVEL_MARGIN} mm above the material: regenerate, or check the setups before it`
 }
 
+/**
+ * DF1314: a hit on a chamfer cut again that may be none: the mark of its run does not say for
+ * certain what still stands there. A warning in Plan and in the export, which goes on.
+ */
+export function unsureFinding(
+  setupId: string,
+  planOperationId: string,
+  h: MaterialHit,
+): PlanWarning {
+  const what =
+    h.kind === 'cut'
+      ? `the tool may cut at ${where(h.at)} under material up to Z ${round(h.material)}, above its cutting height`
+      : `${h.rapid ? 'a rapid' : `a fed ${h.role}`} at ${where(h.at)} may pass closer than ${TRAVEL_MARGIN} mm to material up to Z ${round(h.material)}`
+  return {
+    code: 'plan.check',
+    severity: 'warning',
+    message: `${what}: what the last run left there is not known for certain. Look at the part before this cut, or mark the chamfer as not cut to have it cut in full`,
+    planOperationId,
+    rule: 'recutUnsure',
+    params: { setupId, ...materialParams(h) },
+  }
+}
+
 /** An engagement's message: "a fed link at X … Y … Z … cuts 3.2 mm³ outside the operation; …". */
 export function engagementMessage(e: MaterialEngagement): string {
   const more = e.moves > 1 ? ` (and ${e.moves - 1} more move${e.moves === 2 ? '' : 's'})` : ''
@@ -839,7 +926,7 @@ export function engagementFinding(
  * Plan's setup findings of the check: error `plan.travel` per TV-1 hit, error `plan.check` (rule
  * `cutIntoMaterial`) per cutting-height hit, warning `plan.travel.engagement` per TV-2 hit; the
  * export refuses the first two. DF1115: `standingFinding` per floor left standing; the export
- * refuses its errors. A check that could not run (DF251: an operation's moves span more
+ * refuses its errors. DF1314: `unsureFinding` per hit that may be none. A check that could not run (DF251: an operation's moves span more
  * than it holds) is one error `plan.check` with its rule (`regionTooLarge`) on that operation.
  */
 export function materialFindings(
@@ -873,6 +960,7 @@ export function materialFindings(
   const check = result.unwrap()
   return [
     ...check.hits.map((h): PlanWarning => {
+      if (h.unsure === true) return unsureFinding(setupId, id(h.index), h)
       const beside = h.kind === 'cut' ? steps?.(h.index) : undefined
       return {
         code: h.kind === 'travel' ? 'plan.travel' : 'plan.check',

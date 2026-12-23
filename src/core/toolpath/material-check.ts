@@ -70,6 +70,10 @@ export interface MaterialOperation {
   readonly toolpath: Toolpath
   /** Already cut (DF135) or not in the program: it lowers the field, it is not checked. */
   readonly skip?: boolean
+  /** DF1314: what of its own cut an earlier run took already, gone when it starts. */
+  readonly before?: HeightClaim
+  /** DF1314: travel may come as near the material as it likes, but not touch it. */
+  readonly touch?: true
   /** DF691: measure its `deepest`. */
   readonly measure?: boolean
   /** DF1115: the designed floors the stock is read against once it is cut (a skipped one too). */
@@ -94,6 +98,8 @@ export interface MaterialHit {
   readonly limit: number
   /** DF987: a rapid down within `TRAVEL_MARGIN` sideways of the stock's standing side. */
   readonly beside?: true
+  /** DF1314: only there when the run before left more than its mark says for certain. */
+  readonly unsure?: true
 }
 
 /** TV-2: the first fed link, lead or approach of an operation that cuts outside its region. */
@@ -369,6 +375,28 @@ export function claimField(
 }
 
 /**
+ * DF1314: a removal with a height per cell (a bevel an earlier run cut), of (i, j) pairs of global
+ * cell indices as `FieldClaim.cells`; a cell is lowered to its height (WCS) only where the material
+ * is no higher than `on`: what the removal was cut into is there by then.
+ */
+export interface HeightClaim {
+  readonly cells: Int32Array
+  readonly heights: Float64Array
+  readonly on: Float64Array
+}
+
+function claimHeights(f: StockHeights, c: HeightClaim): void {
+  c.heights.forEach((z, n) => {
+    const i = c.cells[2 * n]! - f.i0
+    const j = c.cells[2 * n + 1]! - f.j0
+    if (i < 0 || j < 0 || i >= f.nx || j >= f.ny) return
+    const k = j * f.nx + i
+    if (f.top[k]! > c.on[n]! + SLACK || f.top[k]! <= z) return
+    f.top[k] = z <= f.bottom(k) ? -Infinity : z
+  })
+}
+
+/**
  * How TV-1 reads the field for a tool: `FOOTPRINT_INSET` inside its radius, less its lower surface
  * at the distance (a V-bit's cone clears the material beside its tip).
  */
@@ -399,11 +427,13 @@ export function travelBreak(
   probe: TravelProbe,
   at: Vec3,
   m: Move,
+  /** DF1314: only what the tool would touch, no margin. */
+  touch = false,
 ): { readonly at: Vec3; readonly material: number; readonly limit: number } | undefined {
   if (m.kind === 'drill' || !travelMove(m)) return undefined
   const vertical = Math.abs(m.to[0] - at[0]) < 1e-9 && Math.abs(m.to[1] - at[1]) < 1e-9
   if (vertical && (m.to[2] >= at[2] || m.kind !== 'rapid')) return undefined
-  const margin = vertical && m.role === 'approach' ? APPROACH_MARGIN : TRAVEL_MARGIN
+  const margin = touch ? 0 : vertical && m.role === 'approach' ? APPROACH_MARGIN : TRAVEL_MARGIN
   const low: Vec3 = m.to[2] <= at[2] ? m.to : at
   // a horizontal move from a cut's end: its start is where the tool already is
   const top = vertical ? travelTop(f, probe, m.to, m.to) : travelTop(f, probe, at, m.to)
@@ -422,11 +452,13 @@ export function entryBreak(
   f: StockHeights,
   probe: TravelProbe,
   m: Move,
+  touch = false,
 ): { readonly at: Vec3; readonly material: number; readonly limit: number } | undefined {
   if (m.kind !== 'rapid') return undefined
+  const margin = touch ? 0 : APPROACH_MARGIN
   const top = travelTop(f, probe, m.to, m.to)
-  return top > m.to[2] - APPROACH_MARGIN + SLACK
-    ? { at: m.to, material: top, limit: m.to[2] - APPROACH_MARGIN }
+  return top > m.to[2] - margin + SLACK
+    ? { at: m.to, material: top, limit: m.to[2] - margin }
     : undefined
 }
 
@@ -466,6 +498,10 @@ export function materialCheck(
   }
   for (const [index, op] of ops.entries()) {
     const moves = flat(op.toolpath)
+    if (op.before !== undefined) {
+      claimHeights(f, op.before)
+      if (behind !== undefined) claimHeights(behind.field, op.before)
+    }
     if (op.skip === true) {
       f.cut(op.tool, undefined, moves, -Infinity)
       behind?.skip(op.tool, moves)
@@ -502,7 +538,10 @@ export function materialCheck(
       const role = roleOf(m)
       const rapid = m.kind === 'rapid'
       if (travel === undefined) {
-        const broken = at === undefined ? entryBreak(f, probe, m) : travelBreak(f, probe, at, m)
+        const broken =
+          at === undefined
+            ? entryBreak(f, probe, m, op.touch)
+            : travelBreak(f, probe, at, m, op.touch)
         if (broken !== undefined) travel = { index, kind: 'travel', role, rapid, ...broken }
       }
       if (rapid) {

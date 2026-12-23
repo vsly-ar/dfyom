@@ -146,6 +146,15 @@ export async function planOf(
       if (ran) last = { planId, setupId: e.setupId, planHash, edges: e.cutEdges }
       return e
     },
+    /** One setup's program, or why there is none. */
+    exported() {
+      const { setups } = d.doc.plans[planId]!
+      const own = setups.find((x) =>
+        x.operations.some((o) => o.designOperationIds.includes(CHAMFER)),
+      )
+      const services = { workers, region2d, toolpaths, ...(evaluated ? { evaluations } : {}) }
+      return exportPlan(d.doc, planId, services, { setupId: own!.id })
+    },
     findings: () => (query('plan.warning.list') as { warnings: PlanWarning[] }).warnings,
   }
 }
