@@ -2614,6 +2614,13 @@ export const designMessages = {
     neighbours: (names: readonly string[]) => `Also on the stock: ${names.join(', ')}.`,
   },
 
+  /** DF1126: the (i) of the 3D view's part (`viewportMessages.partView`). */
+  partViewHint: {
+    what: 'In process draws the part as it is after the selected operation or feature, everything cut before it included; Finished always the finished part.',
+    why: 'While you pick a surface or an edge for an item, the part is drawn as it is before that item.',
+    more: { article: 'design-mode', anchor: 'the-part-in-the-3d-view' },
+  } satisfies HelpTip,
+
   /** DF1190: moving and resizing the selected operation in the view (Ctrl held). */
   operationDrag: {
     grips: {

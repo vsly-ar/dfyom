@@ -183,7 +183,7 @@ function readOnlyFrame(f: PartFrameView | null | undefined): PartFrameView | nul
  * own part (snapshot scene, E3b).
  */
 export function useModeScene(mode: AppMode): SceneProps {
-  const design = useDesignScene()
+  const design = useDesignScene(mode === 'design')
   const run = useRunScene(mode)
   // hardening DF617: the coordinate tool's machine line
   const machine = useRunCoordinates(mode)

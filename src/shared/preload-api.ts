@@ -82,8 +82,8 @@ export const IPC = {
   evaluationGet: 'dfyom:evaluation.get',
   /** Renderer → main (invoke): a plan's part evaluation (snapshot scene, task E3b), or null. */
   evaluationPlanGet: 'dfyom:evaluation.planGet',
-  /** Renderer → main (invoke): a plan's part at a step (`PlanStepRequest`), or null (DF1125). */
-  evaluationPlanAtStep: 'dfyom:evaluation.planAtStep',
+  /** Renderer → main (invoke): a part or a plan's part at a step (`PartStepRequest`), or null (DF1125, DF1126). */
+  evaluationPartAtStep: 'dfyom:evaluation.partAtStep',
   /**
    * Main → renderer: a part evaluation of the window's project changed (`PartEvaluationView`), a
    * design part's or a plan's part's (`planId`).
@@ -395,17 +395,17 @@ export interface PartEvaluationView {
 }
 
 /**
- * The part of a plan with only some of its design operations cut (hardening DF1125,
+ * A part, or the part of a plan, with only some of its design operations cut (hardening DF1125, DF1126;
  * docs/architecture/workers.md#parts-at-a-step). A window's newer request aborts its older one
- * for the plan (`op.aborted`), another window's never does.
+ * for the same subject (`op.aborted`), another window's never does.
  */
-export interface PlanStepRequest {
-  readonly planId: string
+export interface PartStepRequest {
+  readonly subject: { readonly kind: 'part' | 'plan'; readonly id: string }
   readonly operationIds: readonly string[]
   /** Steps to make ready when idle, most likely first. */
   readonly warmUp: readonly (readonly string[])[]
 }
-export type PlanStepReply =
+export type PartStepReply =
   | { readonly ok: true; readonly mesh: EvaluationMesh }
   | { readonly ok: false; readonly error: AppErrorData }
 
@@ -776,8 +776,8 @@ export interface PreloadApi {
     get(partId: string): Promise<PartEvaluationView | null>
     /** The evaluation of the plan's part (snapshot scene), or null. */
     getPlan(planId: string): Promise<PartEvaluationView | null>
-    /** The plan's part at a step, after the running evaluations; null without a project. */
-    planAtStep(request: PlanStepRequest): Promise<PlanStepReply | null>
+    /** A part or a plan's part at a step, after the running evaluations; null without a project. */
+    partAtStep(request: PartStepRequest): Promise<PartStepReply | null>
     onChange(listener: (view: PartEvaluationView) => void): () => void
   }
   /**

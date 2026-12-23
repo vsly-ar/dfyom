@@ -1,0 +1,122 @@
+// The part at a step in the 3D views of Plan (hardening DF1125) and Design (DF1126): the switch's
+// choice, and the picture of the operations cut, from main (`evaluation.partAtStep`). The last
+// picture stays until the new one is there. Asked for once the subject's own evaluation has
+// settled, and again after each edit, so a request an edit aborted is never repeated in vain.
+// Doc: docs/plans/proposal-part-at-step.md, docs/architecture/workers.md#parts-at-a-step
+import { useEffect, useState } from 'react'
+import type { PartEvaluationEntry } from '../state/evaluations'
+import { useShell } from '../shell/ShellContext'
+import { useInspectorMemory, useRememberedTab } from '../ui'
+import type { PartStepView, ViewportMesh } from '../viewport'
+
+/** The finished part, or the part at the selected step. */
+export type PartView = 'finished' | 'inProcess'
+
+/** At first (PS-D): Plan follows the selection; in Design later features are edited there too. */
+const PART_VIEW_START: Readonly<Record<'design' | 'plan', PartView>> = {
+  design: 'finished',
+  plan: 'inProcess',
+}
+
+/** The mode's switch, remembered for the window (`inspectorTabs`). */
+export function usePartView(mode: 'design' | 'plan'): [PartView, (v: PartView) => void] {
+  const memory = useInspectorMemory()
+  const key = `${mode}.3d.part`
+  const stored = useRememberedTab(key)
+  const view = stored === 'finished' || stored === 'inProcess' ? stored : PART_VIEW_START[mode]
+  return [view, (v) => memory.setTab(key, v)]
+}
+
+/** What to draw: the operations cut, and the steps to make ready when idle. */
+export interface StepRequest {
+  readonly operationIds: readonly string[]
+  readonly warmUp: readonly (readonly string[])[]
+}
+
+export interface StepPicture {
+  /** The last picture made; absent: none yet (the finished part is drawn). */
+  readonly drawn?: { readonly mesh: ViewportMesh; readonly partStep: PartStepView }
+  /** Of the step asked for: still being made, or it could not be. */
+  readonly state: 'done' | 'pending' | 'failed'
+  /** What is drawn was made before the last edit. */
+  readonly outdated: boolean
+}
+
+interface Answer {
+  readonly subject: string
+  /** The request it answers. */
+  readonly key: string
+  readonly failed: boolean
+  readonly drawn?: StepPicture['drawn']
+  /** The evaluation input `drawn` was made from. */
+  readonly drawnOf?: string
+}
+
+/** The picture of `step`; undefined without one (the finished part). */
+export function useStepPicture(
+  kind: 'part' | 'plan',
+  id: string | undefined,
+  evaluation: PartEvaluationEntry | undefined,
+  step: StepRequest | undefined,
+  /** Nobody looks (another mode): nothing is asked for and the last picture is kept. */
+  paused = false,
+): StepPicture | undefined {
+  const { bridge } = useShell()
+  const [answer, setAnswer] = useState<Answer | undefined>(undefined)
+  const subject = id === undefined ? undefined : `${kind}:${id}`
+  const ids = step === undefined ? undefined : JSON.stringify(step.operationIds)
+  const warmUp = step === undefined ? '[]' : JSON.stringify(step.warmUp)
+  // a design whose evaluation failed still has the steps before the operation that fails
+  const settled =
+    evaluation?.status === 'done' || (kind === 'part' && evaluation?.status === 'failed')
+  const input = evaluation?.inputHash ?? ''
+  const key = `${input}|${ids ?? ''}`
+  useEffect(() => {
+    if (paused) return
+    if (id === undefined || subject === undefined || ids === undefined) {
+      setAnswer(undefined)
+      return
+    }
+    if (!settled) return
+    let live = true
+    const operationIds = JSON.parse(ids) as string[]
+    void bridge.evaluation
+      .partAtStep({ subject: { kind, id }, operationIds, warmUp: JSON.parse(warmUp) as string[][] })
+      .then((r) => {
+        // aborted: the subject was edited; its next settled evaluation asks again
+        if (!live || r === null || (!r.ok && r.error.code === 'op.aborted')) return
+        setAnswer((all) => {
+          const last = all?.subject === subject ? all : undefined
+          if (r.ok) {
+            // the same picture again (only the warm-up is another): the mesh drawn stays
+            if (last?.key === key && !last.failed) return all
+            const partStep = { key: ids, operations: operationIds.length }
+            return {
+              subject,
+              key,
+              failed: false,
+              drawn: { mesh: r.mesh, partStep },
+              drawnOf: input,
+            }
+          }
+          return {
+            subject,
+            key,
+            failed: true,
+            ...(last?.drawn === undefined ? {} : { drawn: last.drawn }),
+            ...(last?.drawnOf === undefined ? {} : { drawnOf: last.drawnOf }),
+          }
+        })
+      })
+    return () => {
+      live = false
+    }
+  }, [bridge, kind, id, subject, ids, warmUp, settled, input, key, paused])
+  if (step === undefined || paused) return undefined
+  const mine = answer?.subject === subject ? answer : undefined
+  return {
+    ...(mine?.drawn === undefined ? {} : { drawn: mine.drawn }),
+    state: mine?.key !== key ? 'pending' : mine.failed ? 'failed' : 'done',
+    outdated: mine?.drawn !== undefined && mine.drawnOf !== input,
+  }
+}

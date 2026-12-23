@@ -10,7 +10,7 @@ import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { loadRegion2dSync } from '../../../../core/geometry/2d/cavalier'
 import { planSetup } from '../../../../core/plan/plan.fixture'
-import type { EvaluationMesh, PlanStepReply } from '../../../../shared/preload-api'
+import type { EvaluationMesh, PartStepReply } from '../../../../shared/preload-api'
 import { Ok } from '../../../../shared/result'
 import { App } from '../../App'
 import { createShell, ShellProvider } from '../../shell/ShellContext'
@@ -72,8 +72,8 @@ async function renderPlan() {
     value: { toolpath: null, stale: false },
     revision: 0,
   }))
-  const reply = (ids: readonly string[]): PlanStepReply => ({ ok: true, mesh: meshOf(ids) })
-  bridge.setPlanAtStep((r) => Promise.resolve(reply(r.operationIds)))
+  const reply = (ids: readonly string[]): PartStepReply => ({ ok: true, mesh: meshOf(ids) })
+  bridge.setPartAtStep((r) => Promise.resolve(reply(r.operationIds)))
   const shell = createShell(bridge, { region2d: Promise.resolve(Ok(region2d)) })
   shell.ui.getState().setMode('plan')
   const r = renderUi(
@@ -166,8 +166,8 @@ describe('Plan’s 3D view at the selected step (DF1125)', () => {
     t.evaluated('done', 'h1')
     t.select(t.op('hole1_drill').id)
     await waitFor(() => expect(cut()).toEqual(t.upTo('hole1_drill')))
-    const answers: { ids: readonly string[]; give: (r: PlanStepReply) => void }[] = []
-    t.bridge.setPlanAtStep(
+    const answers: { ids: readonly string[]; give: (r: PartStepReply) => void }[] = []
+    t.bridge.setPartAtStep(
       ({ operationIds }) =>
         new Promise((give) => answers.push({ ids: operationIds, give: (r) => give(r) })),
     )
@@ -190,11 +190,11 @@ describe('Plan’s 3D view at the selected step (DF1125)', () => {
   it('an edit aborts the request; the next finished evaluation asks again, once', async () => {
     const t = await renderPlan()
     t.evaluated('done', 'h1')
-    const aborted: PlanStepReply = {
+    const aborted: PartStepReply = {
       ok: false,
       error: { code: 'op.aborted', message: 'edited', context: [] } as never,
     }
-    t.bridge.setPlanAtStep(() => Promise.resolve(aborted))
+    t.bridge.setPartAtStep(() => Promise.resolve(aborted))
     t.select(t.op('pocket1').id)
     await act(async () => {})
     expect(cut()).toEqual(t.whole()) // no picture yet: the finished part
@@ -202,12 +202,12 @@ describe('Plan’s 3D view at the selected step (DF1125)', () => {
     t.evaluated('pending', 'h2')
     await act(async () => {})
     expect(t.bridge.stepRequests).toHaveLength(1)
-    t.bridge.setPlanAtStep((r) => Promise.resolve(t.reply(r.operationIds)))
+    t.bridge.setPartAtStep((r) => Promise.resolve(t.reply(r.operationIds)))
     t.evaluated('done', 'h2')
     await waitFor(() => expect(cut()).toEqual(t.upTo('pocket1')))
     expect(t.bridge.stepRequests).toHaveLength(2)
     // a step that cannot be made keeps the last picture
-    t.bridge.setPlanAtStep(() =>
+    t.bridge.setPartAtStep(() =>
       Promise.resolve({ ok: false, error: { ...aborted.error, code: 'internal.unexpected' } }),
     )
     t.select(t.op('hole1_drill').id)

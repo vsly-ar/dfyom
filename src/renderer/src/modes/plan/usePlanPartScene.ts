@@ -22,7 +22,7 @@ import { editedOperations, planPart } from './model'
 import { planHighlight } from './plan-highlight'
 import { shownInstance, usePlanState } from './plan-store'
 import { useScenePlan } from './useScenePlan'
-import { useShownStep, useStepPicture } from './usePlanStep'
+import { usePlanStepPicture } from './usePlanStep'
 import { usePlanSim } from './workbench/sim/plan-sim-store'
 
 /** The plan's part as the plan scene draws it. */
@@ -174,7 +174,7 @@ export function usePlanPartScene(mode: AppMode): PlanPartScene | null {
           ),
     [doc, planId, region2d],
   )
-  const step = useStepPicture(plan, useShownStep(plan))
+  const step = usePlanStepPicture(plan)
   if (plan === undefined || shape === undefined || highlight === undefined) return null
   return {
     mesh: step?.drawn?.mesh ?? evaluation?.mesh ?? null,

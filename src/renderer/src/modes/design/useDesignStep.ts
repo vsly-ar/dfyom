@@ -1,0 +1,39 @@
+// The step Design's 3D view draws the part at (hardening DF1126): the switch, the selection and the
+// pick in progress, and its picture (`modes/part-step.ts`). Doc: docs/plans/proposal-part-at-step.md#design
+import { useMemo } from 'react'
+import { useUi } from '../../shell/ShellContext'
+import type { PartEvaluationEntry } from '../../state/evaluations'
+import type { DesignMulti } from '../../state/ui-store'
+import { usePartView, useStepPicture, type StepPicture } from '../part-step'
+import { designStep, pickedFor, type DesignStep } from './design-step'
+import type { DesignPart } from './model'
+
+export interface DesignStepScene {
+  readonly step: DesignStep
+  readonly picture: StepPicture
+}
+
+/** Undefined: the finished part. */
+export function useDesignStep(
+  part: DesignPart | undefined,
+  evaluation: PartEvaluationEntry | undefined,
+  selected: string | null,
+  multi: DesignMulti | null,
+  /** Design is the mode shown. */
+  active: boolean,
+): DesignStepScene | undefined {
+  const inProcess = usePartView('design')[0] === 'inProcess'
+  const pick = useUi((s) => s.pick)
+  // the compare map is measured on the finished part
+  const comparing = useUi((s) => s.referenceCompare?.partId)
+  const step = useMemo(() => {
+    if (part === undefined || comparing === part.dto.id) return undefined
+    const picked = pick === null ? undefined : pickedFor(pick)
+    const picking = picked === undefined ? undefined : designStep(part, [picked.item], picked.at)
+    if (picking !== undefined) return picking
+    if (!inProcess) return undefined
+    return designStep(part, multi?.ids ?? (selected === null ? [] : [selected]))
+  }, [part, comparing, pick, inProcess, multi, selected])
+  const picture = useStepPicture('part', part?.dto.id, evaluation, step, !active)
+  return step === undefined || picture === undefined ? undefined : { step, picture }
+}

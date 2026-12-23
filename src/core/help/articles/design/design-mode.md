@@ -20,6 +20,15 @@ Every operation and feature sits on a [[face-target|face]] and names the tool it
 
 The [[design-navigator|operation list]] on the left holds the operations in the order they are cut. The inspector on the right edits what is selected. Every field has an (i): hover it for a short tip, **More ›** opens its article here, and `F1` on a focused field does the same.
 
+## The part in the 3D view
+
+**Finished** and **In process** at the top left of the 3D view choose the part it draws:
+
+- **Finished** always draws the finished part.
+- **In process** follows the selection: the part once the selected operation or feature is cut, with everything before it in the design order cut too. A feature counts as one step with all its operations, a clone as its [[clones]]. Later operations are not drawn; select one in the list to go on to it. Faces still raw have the stock's colour. With nothing or a stock face selected it is the finished part.
+
+While you pick a surface, a depth or an edge for an item, the view draws the part as it is before that item, whichever is chosen: what it is picked from may be cut away later.
+
 ## Selecting several
 
 Shift-click or Cmd-click (Ctrl-click) rows to select several operations or features. The inspector then lists them and offers what applies to all of them: switch off, remove, make clones. An action that cannot apply to one of them says why in its (i).

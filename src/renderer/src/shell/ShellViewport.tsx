@@ -8,6 +8,7 @@
 // show here, bottom-centre over the view, never over the side panels (DF45). Doc: docs/conventions/ui.md#app-shell, #viewport-task-35, #shape-editor-window-df94
 import type { AppMode } from '../../../core/modes'
 import { CompareLegend } from '../modes/design/ReferenceCompare'
+import { DesignPartView } from '../modes/design/DesignPartView'
 import { PlanStartOverlay, PlanWorkbench } from '../modes/plan'
 import { RunDock } from '../modes/run/RunDock'
 import { SimulationBanner } from '../modes/run/Simulation'
@@ -50,6 +51,7 @@ export function ShellViewport({
         paused={covered}
         className={styles['viewportCanvas']}
       />
+      {mode === 'design' ? <DesignPartView /> : null}
       {mode === 'design' ? <CompareLegend /> : null}
       {mode === 'plan' && doc !== undefined ? (
         <PlanStartOverlay doc={doc} insetRight={insetRight} />
