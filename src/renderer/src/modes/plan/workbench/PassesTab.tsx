@@ -26,11 +26,14 @@ import { planMessages } from '../../../messages/plan'
 import {
   Button,
   Checkbox,
+  ContextMenu,
   Icon,
   IconButton,
   InspectorGroup,
+  isContextMenuKey,
   LabelInfo,
   Menu,
+  openContextMenu,
   type GroupSeverity,
   StatusChip,
   Tooltip,
@@ -41,6 +44,7 @@ import { planTip } from '../../../messages/plan-help'
 import { TooltipSlot } from '../../../ui/Tooltip/TooltipSlot'
 import { passVariant, planOpLabel, type PassVariant } from '../../../../../core/plan/labels'
 import { lengthText, type PlanOperationView } from '../model'
+import { cutPassIds, cutPassItems } from '../cut-pass-menu'
 import { StrategyGroup } from '../StrategyGroup'
 import { passKeys, shareChoices, type PassRow } from './workbench-model'
 import { RoughPass } from './RoughPass'
@@ -167,6 +171,9 @@ export function PassesTab({
 }): React.JSX.Element {
   const kind = view?.kind
   const variant = passVariantOf(plan, op)
+  // DF1187: passes marked as cut in this plan: muted with a Cut chip, their values locked
+  const cut = cutPassIds(plan, op.id).valid
+  const locked = readOnly || (shown !== undefined && (!shown.enabled || cut.has(shown.id)))
   const opTool = view?.tool?.name
   const learning = usePassLearning({ plan, op, view, shown, units })
   // QoL DF368: Edit › Add… (Cmd/Ctrl+Shift+A) opens Add pass while Plan is the shown mode
@@ -209,14 +216,22 @@ export function PassesTab({
           const tool = ownsTool(r.type)
             ? (roughToolName(plan, r.id) ?? (r.type === 'skin' ? opTool : undefined))
             : opTool
-          return (
-            <li key={r.id} className={styles['passRow']} data-selected={selected ? '' : undefined}>
+          const isCut = cut.has(r.id)
+          const items = cutPassItems(plan, op.id, r.id, (e) => onPasses(e.passes))
+          const row = (
+            <li
+              key={r.id}
+              className={styles['passRow']}
+              data-selected={selected ? '' : undefined}
+              data-cut={isCut ? '' : undefined}
+              data-row-menu={items.length > 0 ? '' : undefined}
+            >
               {r.toggles ? (
                 <Checkbox
                   label={w.passOn(name)}
                   hideLabel
                   checked={r.enabled}
-                  disabled={readOnly}
+                  disabled={readOnly || isCut}
                   onCheckedChange={(c) => onPasses([{ id: r.id, enabled: c === true }])}
                 />
               ) : (
@@ -231,6 +246,12 @@ export function PassesTab({
                 type="button"
                 className={styles['passButton']}
                 aria-current={selected ? 'true' : undefined}
+                aria-keyshortcuts={items.length > 0 ? 'Shift+F10' : undefined}
+                onKeyDown={(e) => {
+                  if (items.length === 0 || !isContextMenuKey(e)) return
+                  e.preventDefault()
+                  openContextMenu(e.currentTarget)
+                }}
                 // the chips read as parts of the name ("Walls, Bull 6, ⧉ 2, Off")
                 aria-label={[
                   name,
@@ -238,6 +259,7 @@ export function PassesTab({
                   rework !== undefined && r.type === 'clear' ? w.reworkTip(rework) : undefined,
                   r.targets > 1 ? w.sharedTip(r.targets) : undefined,
                   r.enabled ? undefined : w.off,
+                  isCut ? planMessages.cut.marker : undefined,
                 ]
                   .filter((x) => x !== undefined)
                   .join(', ')}
@@ -265,8 +287,21 @@ export function PassesTab({
                   </Tooltip>
                 ) : null}
                 {r.enabled ? null : <span className={styles['offChip']}>{w.off}</span>}
+                {isCut ? (
+                  <Tooltip content={planMessages.cut.passMarkerTip}>
+                    <span className={styles['sharedChip']} data-pass-cut="">
+                      {planMessages.cut.marker}
+                    </span>
+                  </Tooltip>
+                ) : null}
               </button>
             </li>
+          )
+          if (items.length === 0) return row
+          return (
+            <ContextMenu key={r.id} label={planMessages.operations.actions(name)} items={items}>
+              {row}
+            </ContextMenu>
           )
         })}
       </ul>
@@ -316,6 +351,15 @@ export function PassesTab({
               <StatusChip>{w.off}</StatusChip>
             </LabelInfo>
           )}
+          {cut.has(shown.id) ? (
+            <LabelInfo
+              className={styles['muted']}
+              label={planMessages.about(planMessages.cut.marker)}
+              info={planTip('cutPass', w.cutHint)}
+            >
+              <StatusChip>{planMessages.cut.marker}</StatusChip>
+            </LabelInfo>
+          ) : null}
           {rework !== undefined && shown.type === 'clear' ? (
             <LabelInfo
               className={styles['muted']}
@@ -331,7 +375,7 @@ export function PassesTab({
               plan={plan}
               op={op}
               row={shown}
-              readOnly={readOnly}
+              readOnly={locked}
               separates={shown.type !== 'skin'}
               onPasses={onPasses}
             />
@@ -343,7 +387,7 @@ export function PassesTab({
               view={view}
               pass={passOf(plan, shown.id)!}
               units={units}
-              readOnly={readOnly || !shown.enabled}
+              readOnly={locked}
               title={passName('clear', kind, variant)}
               findings={findings}
               onPasses={onPasses}
@@ -358,7 +402,7 @@ export function PassesTab({
               view={view}
               pass={passOf(plan, shown.id)!}
               units={units}
-              readOnly={readOnly || !shown.enabled}
+              readOnly={locked}
               title={passName('skin', kind)}
               findings={findings}
               onPasses={onPasses}
@@ -372,7 +416,7 @@ export function PassesTab({
               type={shown.type}
               pass={passOf(plan, shown.id)!}
               units={units}
-              readOnly={readOnly || !shown.enabled}
+              readOnly={locked}
               title={passName(shown.type, kind)}
               findings={findings}
               onPasses={onPasses}
@@ -387,7 +431,7 @@ export function PassesTab({
               pass={passOf(plan, shown.id)!}
               type={shown.type}
               units={units}
-              readOnly={readOnly || !shown.enabled}
+              readOnly={locked}
               title={passName(shown.type, kind, variant)}
               findings={findings}
               onPasses={onPasses}
@@ -401,7 +445,7 @@ export function PassesTab({
               op={op}
               view={view}
               units={units}
-              readOnly={readOnly || !shown.enabled}
+              readOnly={locked}
               findings={findings}
               passKeys={keys}
               title={passName(shown.type, kind, variant)}

@@ -20,9 +20,11 @@ import { drawnOperations, laseredPlanOperation } from '../../../../core/plan/pas
 import {
   decoratedPlanOperation,
   machiningDTO,
+  passPlanOperationId,
   ownerPlanOperation,
 } from '../../../../core/plan/passes/roughing'
 import { isLaserMark } from '../../../../core/plan/aids'
+import { cutPasses } from '../../../../core/plan/passes/cut-pass'
 import { cutTest } from '../../../../core/plan/cut'
 import { laserOnly, zeroToolOf } from '../../../../core/plan/laser-marks'
 import { passVariant, planOpLabel } from '../../../../core/plan/labels'
@@ -88,7 +90,9 @@ const laserName = (plan: PlanDTO): string => {
  */
 export function firstRunSetup(plan: PlanDTO): SetupDTO | undefined {
   const isCut = cutTest(plan.design.part)
-  return plan.setups.find((s) => s.operations.some((o) => !isCut(o))) ?? plan.setups[0]
+  // DF1187: as machined, so passes marked as cut count
+  const at = machiningDTO(plan).setups.findIndex((s) => s.operations.some((o) => !isCut(o)))
+  return plan.setups[Math.max(0, at)]
 }
 
 /** The setup run mode works on: the chosen one if the plan has it, else `firstRunSetup`. */
@@ -199,11 +203,19 @@ export function setupChangeTools(
     return spindle === undefined || (copy !== undefined && holdsCopy(spindle, copy))
   }
   const left = laserOnlyZero(plan, before?.id)
+  // DF1187: a pass marked by hand was not cut by the run that just ended: its tool is not in
+  const marked = new Set(
+    cutPasses(plan).valid.map((c) => passPlanOperationId(c.op.id, c.pass.type) ?? c.op.id),
+  )
   const last =
     left === 'leg'
       ? undefined
       : (left ??
-        tool(before?.operations.findLast((o) => o.tool !== undefined && !drawn.has(o.id))?.tool))
+        tool(
+          before?.operations.findLast(
+            (o) => o.tool !== undefined && !drawn.has(o.id) && !marked.has(o.id),
+          )?.tool,
+        ))
   const inSpindle = holds(last) ? last : undefined
   const same =
     first !== undefined &&
@@ -241,6 +253,8 @@ export interface ResumePoint {
   readonly passId?: string
   readonly passType?: string
   readonly pass?: string
+  /** DF1187: marked as cut in the plan (`marked` only): not in the program, no tool number. */
+  readonly cut?: true
 }
 
 /**
@@ -249,9 +263,14 @@ export interface ResumePoint {
  * tool numbers (run-layout.md#tools-of-the-setup-df972): a pass with its own tool (roughing,
  * decorative, skin) is an operation of its own there, with that tool and the id the program, the
  * run's record and `run.job.start { from }` know it by (DF968). Already-cut ones (DF135) are not
- * in the program, so neither offered nor numbered (DF137).
+ * in the program, so neither offered nor numbered (DF137). `marked`: with the passes marked as cut
+ * in the plan (DF1187), which the list before a run keeps, to see and undo them.
  */
-export function resumePoints(plan: PlanDTO, setupId: string | undefined): ResumePoint[] {
+export function resumePoints(
+  plan: PlanDTO,
+  setupId: string | undefined,
+  { marked = false }: { marked?: boolean } = {},
+): ResumePoint[] {
   const { part, setup } = machinedSetup(plan, setupId)
   const isCut = cutTest(part)
   const order = programToolOrder(plan, setup.id)
@@ -261,7 +280,10 @@ export function resumePoints(plan: PlanDTO, setupId: string | undefined): Resume
   const begun = new Set<string>()
   for (const section of machiningSections(setup)) {
     const op = byId.get(section.planOperationId)
-    if (op === undefined || isCut(op)) continue
+    if (op === undefined) continue
+    const { cutPass, ...whole } = op
+    const byHand = marked && cutPass === true && !isCut(whole)
+    if (isCut(op) && !byHand) continue
     // LZ6: an operation the laser draws uses no tool number
     const drawn = isLaserMark(op)
     const kind =
@@ -277,6 +299,7 @@ export function resumePoints(plan: PlanDTO, setupId: string | undefined): Resume
       tool: drawn || op.tool === undefined ? 0 : order.indexOf(op.tool) + 1,
       toolName: drawn ? '–' : (snapshotName(plan, op.tool) ?? '–'),
       ...(drawn ? { laser: laserName(plan) } : {}),
+      ...(byHand ? { cut: true as const } : {}),
     }
     const named = (p: PassDTO) => ({
       passId: p.id,

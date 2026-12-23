@@ -305,6 +305,47 @@ describe('Plan workbench (v0.7 PW5)', () => {
     expect(within(group).getByRole('button', { name: 'About the Walls pass' })).toBeInTheDocument()
   })
 
+  it('DF1187: Mark as cut on a pass: a Cut chip, its values locked, the row in the list says so; undone', async () => {
+    const t = await renderWorkbench()
+    await addRoughPass(t.s, t.planId, [t.pocket().id])
+    await t.select('Pocket 1')
+    await openDockTab('Passes')
+    const row = (name: RegExp) => within(t.passList()).getByRole('button', { name })
+    const menu = async (name: RegExp) => {
+      row(name).focus()
+      await t.user.keyboard('{Shift>}{F10}{/Shift}')
+    }
+    await waitFor(() => expect(row(/^Roughing/)).toBeInTheDocument())
+    // passes that are one toolpath go together
+    await menu(/^Walls/)
+    expect(
+      await screen.findByRole('menuitem', { name: /^Mark Clearing, Walls as cut/ }),
+    ).toBeVisible()
+    await t.user.keyboard('{Escape}')
+    await menu(/^Roughing/)
+    await t.user.click(await screen.findByRole('menuitem', { name: /^Mark as cut/ }))
+    await waitFor(() => expect(row(/^Roughing.*, Cut$/)).toBeInTheDocument())
+    expect(within(t.passList()).getByRole('checkbox', { name: 'Roughing on' })).toBeDisabled()
+    const nav = screen.getByRole('navigation', { name: 'Navigator' })
+    expect(within(nav).getByText('Roughing cut')).toBeInTheDocument()
+    await t.user.click(row(/^Roughing/))
+    const params = () => document.querySelector<HTMLElement>('[data-pass-params]')!
+    await waitFor(() => expect(within(params()).getByText('Cut')).toBeInTheDocument())
+    const fields = within(params()).getAllByRole<HTMLInputElement>('textbox')
+    expect(fields.length).toBeGreaterThan(0)
+    expect(fields.every((f) => f.readOnly || f.disabled)).toBe(true)
+    await expectNoAxeViolations()
+    await menu(/^Roughing/)
+    await t.user.click(await screen.findByRole('menuitem', { name: /^Mark as not cut/ }))
+    await waitFor(() => expect(row(/^Roughing/).getAttribute('aria-label')).not.toMatch(/Cut$/))
+    // finalized: the item says why it cannot
+    await t.s.run('plan.status.set', { planId: t.planId, status: 'finalized' })
+    await menu(/^Roughing/)
+    const item = await screen.findByRole('menuitem', { name: /^Mark as cut/ })
+    expect(item).toHaveAttribute('aria-disabled', 'true')
+    expect(item).toHaveTextContent('The plan is finalized')
+  })
+
   it('[ and ] step the shown pass, W toggles the Drawing; not from a text field', async () => {
     const t = await renderWorkbench()
     await t.select('Pocket 1')

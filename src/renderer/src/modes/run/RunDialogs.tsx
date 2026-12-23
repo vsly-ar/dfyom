@@ -118,6 +118,7 @@ import {
   laterSetupErrors,
   isStockChanged,
   PlanChecksList,
+  CutPassCheck,
   PlanChecksRow,
   PlanErrorsList,
   setupErrors,
@@ -664,6 +665,10 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
       {/* DF702: the plan cuts another stock than the design has, both sizes visible */}
       {plan !== undefined && info !== undefined ? (
         <StockChangedCheck plan={plan} setupId={info.setup.id} findings={findings} units={units} />
+      ) : null}
+      {/* DF1187: what the program leaves out on the user's word, at every start */}
+      {plan !== undefined && info !== undefined ? (
+        <CutPassCheck plan={plan} setupId={info.setup.id} units={units} />
       ) : null}
       {/* DF292: errors first, above the facts */}
       {hardFindings && plan !== undefined ? (

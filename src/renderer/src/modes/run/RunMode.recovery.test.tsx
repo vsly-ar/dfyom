@@ -1459,6 +1459,34 @@ describe('Run mode: operations at the top of the navigator (DF228 RL3)', () => {
     await expectNoAxeViolations(t.nav())
   })
 
+  it('DF1187: a pass row’s menu marks it as cut: it stays in the list as Cut, and is undone there', async () => {
+    const t = await renderRun()
+    const section = within(t.nav()).getByRole('region', { name: 'Passes' })
+    const list = () => within(section).getByRole('list', { name: 'Passes' })
+    const rows = () => within(list()).getAllByRole('button')
+    const before = rows().length
+    const first = planResumePoints(t.plan(), undefined)[0]!
+    const own = planResumePoints(t.plan(), undefined).filter(
+      (p) => p.planOperationId === first.planOperationId,
+    )
+    rows()[0]!.focus()
+    await t.user.keyboard('{Shift>}{F10}{/Shift}')
+    // passes that are one toolpath go together
+    const names = own.length > 1 ? `${own.map((p) => p.pass).join(', ')} ` : ''
+    await t.user.click(await screen.findByRole('menuitem', { name: `Mark ${names}as cut` }))
+    await waitFor(() => expect(rows()[0]).toHaveAttribute('data-cut'))
+    expect(rows()).toHaveLength(before)
+    expect(rows()[0]).toHaveTextContent('Cut')
+    expect(rows()[0]!.getAttribute('aria-label')).not.toContain('Pending')
+    expect(planResumePoints(t.plan(), undefined)).toHaveLength(before - own.length)
+    await expectNoAxeViolations(t.nav())
+    rows()[0]!.focus()
+    await t.user.keyboard('{Shift>}{F10}{/Shift}')
+    await t.user.click(await screen.findByRole('menuitem', { name: `Mark ${names}as not cut` }))
+    await waitFor(() => expect(rows()[0]).not.toHaveAttribute('data-cut'))
+    expect(planResumePoints(t.plan(), undefined)).toHaveLength(before)
+  })
+
   it('the setup select joins the plan select; no plan: the machine select and no list', async () => {
     const t = await renderRun({ bottom: true })
     const section = within(t.nav()).getByRole('region', { name: 'Passes' })

@@ -58,6 +58,7 @@ import { continuesAt, earlierCuts, stoppedAt, type ProvenCuts } from './earlier-
 import { allCutKeys } from '../plan/cut-keys'
 import { surfaceMapZero } from './surface-probe'
 import { cutTest } from '../plan/cut'
+import { machiningDTO } from '../plan/passes/roughing'
 import { noWorkOffset } from './work-offset'
 import { ZeroMovedSchema, zeroMovedSince, type ZeroMoved } from './zero-moved'
 import { aidName, planOpLabel, UNKNOWN_OPERATION } from '../plan/labels'
@@ -1133,10 +1134,11 @@ export function startChecks(
   if (chosen.isErr()) return Err(chosen.unwrapErr().withContext(where, { planId }))
   const { setup } = chosen.unwrap()
   // DF137: the next setup with a program; one cut in full has none (docs/modes/cut-state.md#run-df137)
+  // DF1187: as machined, so passes marked as cut count
   const isCut = cutTest(plan.unwrap().design.part)
-  const setups = plan.unwrap().setups
+  const setups = machiningDTO(plan.unwrap()).setups
   const next = setups
-    .slice(setups.indexOf(setup) + 1)
+    .slice(setups.findIndex((s) => s.id === setup.id) + 1)
     .find((s) => s.operations.some((o) => !isCut(o)))
   const key = machineKeyOf(doc, planId, where)
   if (key.isErr()) return key

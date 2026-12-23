@@ -7,6 +7,7 @@
 import { useId, useState, type ReactNode } from 'react'
 import { recutUnits } from '../../../../core/design/already-cut'
 import { cutIds } from '../../../../core/plan/cut'
+import { machiningDTO } from '../../../../core/plan/passes/roughing'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { runMessages } from '../../messages/run'
 import { simulationMessages } from '../../messages/simulation'
@@ -30,7 +31,8 @@ export function SimPractice({ head }: { head: ReactNode }): React.JSX.Element {
   const header = store.source.get()?.header
   const plan = header?.planId === undefined ? undefined : doc?.plans[header.planId]
   const hasCut =
-    plan !== undefined && (cutIds(plan).size > 0 || recutUnits(plan.design.part).size > 0)
+    plan !== undefined &&
+    (cutIds(machiningDTO(plan)).size > 0 || recutUnits(plan.design.part).size > 0)
   const running = useRun((s) => s.status.job !== undefined)
   const remember = useSettings((s) => s.update)
   const [busy, setBusy] = useState(false)

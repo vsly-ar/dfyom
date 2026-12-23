@@ -68,7 +68,13 @@ import { RunDialogFooter } from './RunStop'
 import { pointerAt, stepOf } from './AlignmentStep'
 import { useFirstTool, useRunWorkholding } from './useRunWorkholding'
 import { SimSetupNote } from './SimSetupNote'
-import { PlanErrorsList, setupErrors, StockChangedCheck, usePlanCheck } from './PlanChecks'
+import {
+  CutPassCheck,
+  PlanErrorsList,
+  setupErrors,
+  StockChangedCheck,
+  usePlanCheck,
+} from './PlanChecks'
 import { withToolName } from './ToolName'
 import { WorkOffsetNotice } from './WorkOffsetNotice'
 import styles from './Run.module.css'
@@ -370,6 +376,8 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
           findings={allFindings}
           units={units}
         />
+        {/* DF1187 */}
+        <CutPassCheck plan={plan} setupId={info.setup.id} units={units} />
         {placed ? (
           <SetupPicture
             orientation={placed.orientation}

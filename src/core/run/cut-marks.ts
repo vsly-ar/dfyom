@@ -262,6 +262,21 @@ export function foldRoughing(
         roughOf.set(owner, [...(roughOf.get(owner) ?? []), o.id])
     }
   if (roughOf.size === 0) return { finished: [...finished], stopped: new Map(stopped), skins }
+  // DF1187: a pass marked as cut is not in the program: finished once the run finished the rest
+  const marked = new Set(
+    view.setups.flatMap((s) =>
+      (s.operations as readonly PlanOperationDTO[]).flatMap((o) =>
+        o.cutPass === true ? [o.id] : [],
+      ),
+    ),
+  )
+  if (marked.size > 0)
+    for (const [owner, list] of roughOf) {
+      const all = [owner, ...list]
+      const left = all.filter((id) => marked.has(id))
+      if (all.some((id) => finished.includes(id) || stopped.has(id)))
+        finished = [...new Set([...finished, ...left])]
+    }
   const roughs = new Set([...roughOf.values()].flat())
   const done = new Set(finished)
   const progress = (id: string) => (done.has(id) ? 1 : stopped.get(id))

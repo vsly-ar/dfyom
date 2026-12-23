@@ -23,6 +23,9 @@
 // selected at the first simulation), each with its reason chip, and the jog pad keeps its place
 // while the dock's tab changes; with DFYOM_SHOTS=<dir> to
 // <dir>/rl2-{disconnected,simulating,running,simulation}-{1280,1920}-{light,dark}.png.
+// DF1187: a pocket's roughing marked as cut from Plan's pass list and from Run's list: it stays in
+// the list as Cut, the pre-flight says "Counts as cut", and the program starts with the finish;
+// with DFYOM_SHOTS=<dir> to <dir>/df1187-{plan,run,preflight}-{light,dark}.png.
 // Selectors are roles and accessible names.
 // Doc: docs/modes/run-operations.md#implementation-ro2, #implementation-ro3, #implementation-ro4,
 // #implementation-ro5, docs/modes/run-layout.md#1-operations-at-the-top-of-the-navigator
@@ -761,4 +764,100 @@ test('plan: the setup’s pass order lists the passes; the chamfer never before 
   await order.scrollIntoViewIfNeeded()
   await capture(page, 'pw7-pass-order', false)
   expect(dfyom.rendererErrors).toEqual([])
+})
+
+test('run: a pass marked as cut leaves the program and stays in the list as Cut (DF1187) @run @plan', async ({
+  dfyom,
+}) => {
+  test.setTimeout(300_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  await page.setViewportSize({ width: 1600, height: 1000 })
+  await twoToolPlan(page, true)
+  const call = <T>(name: string, args: object = {}) => bridgeCall<T>(page, name, args)
+  const { id: toolId } = await call<{ id: string }>('library.tool.add', {
+    values: {
+      name: 'Flat 8',
+      type: 'flatEndMill',
+      diameter: '8',
+      fluteLength: '20',
+      overallLength: '60',
+      fluteCount: '2',
+      toolMaterial: 'carbide',
+      presets: [{ ...ALU, stepover: '3.2' }],
+    },
+  })
+  const { plans } = await call<{ plans: { id: string }[] }>('plan.list')
+  const planId = plans[0]!.id
+  const { operations } = await call<{ operations: { id: string; kind: string }[] }>(
+    'plan.operation.list',
+    { planId },
+  )
+  const pocket = operations.find((o) => o.kind === 'pocket')!.id
+  await call('plan.operation.update', {
+    planId,
+    planOperationId: pocket,
+    passes: [{ type: 'rough', tool: toolId }],
+  })
+
+  // Plan: the pass row's menu
+  await page.keyboard.press('ControlOrMeta+2')
+  await expect(page.getByRole('radio', { name: 'Plan', exact: true })).toBeChecked()
+  const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  const inspector = page.getByRole('complementary', { name: 'Inspector' })
+  if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
+  await navigator
+    .getByRole('button', { name: /Generate/ })
+    .first()
+    .click()
+  await navigator
+    .getByRole('list', { name: 'Plan operations in machining order' })
+    .getByRole('button', { name: /^Pocket 1/ })
+    .click()
+  const passes = inspector.getByRole('list', { name: 'Passes of the operation' })
+  const roughing = passes.getByRole('button', { name: /^Roughing/ })
+  await roughing.click({ button: 'right' })
+  await page.getByRole('menuitem', { name: /^Mark as cut/ }).click()
+  await expect(roughing).toHaveAccessibleName(/, Cut$/)
+  await expect(navigator.getByText('Roughing cut')).toBeVisible()
+  await page.mouse.move(0, 0)
+  await capture(page, 'df1187-plan', false)
+
+  // Run: in the list as Cut; undone and marked again there
+  await page.keyboard.press('ControlOrMeta+3')
+  await expect(page.getByRole('radio', { name: 'Run', exact: true })).toBeChecked()
+  const list = navigator.getByRole('list', { name: 'Passes' })
+  const cutRow = list.locator('button[data-cut]')
+  await expect(cutRow).toHaveCount(1)
+  await cutRow.click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Mark as not cut' }).click()
+  await expect(cutRow).toHaveCount(0)
+  await list.getByRole('button').first().click({ button: 'right' })
+  await page.getByRole('menuitem', { name: /^Mark as cut/ }).click()
+  await expect(cutRow).toHaveCount(1)
+  await page.mouse.move(0, 0)
+  await capture(page, 'df1187-run', false)
+
+  const machine = page.getByRole('group', { name: 'Machine' })
+  await navigator.getByRole('radio', { name: 'Simulation' }).click()
+  await navigator.getByRole('combobox', { name: 'Time scale' }).click()
+  await page.getByRole('option', { name: '10×' }).click()
+  await navigator.getByRole('button', { name: 'Connect', exact: true }).click()
+  await expect(machine.getByText('Simulation · 10×')).toBeVisible()
+  await navigator.getByRole('button', { name: 'Home' }).click()
+  await expect(machine.getByText('Idle')).toBeVisible()
+  await jogToStart(page)
+  await zeroXyz(page)
+  await inspector.getByRole('button', { name: 'Start run' }).click()
+  await chooseCut(page)
+  const preflight = page.getByRole('dialog', { name: 'Start run?' })
+  await expect(preflight.getByText('Counts as cut', { exact: true })).toBeVisible()
+  await expect(preflight.getByText(/Pocket 1 · Roughing/)).toBeVisible()
+  await capture(page, 'df1187-preflight', false)
+  await preflight.getByRole('button', { name: 'Start simulation' }).click()
+  // the run's own list: the finish and the chamfer, no roughing
+  await expect(navigator.getByRole('region', { name: 'Current operation' })).toBeVisible()
+  await expect(list.getByRole('button', { name: /Flat 6/ })).not.toHaveCount(0)
+  await expect(list.getByRole('button', { name: /Flat 8/ })).toHaveCount(0)
+  await expect(cutRow).toHaveCount(0)
 })

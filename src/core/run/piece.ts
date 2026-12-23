@@ -12,6 +12,7 @@ import { z } from 'zod'
 import { fail, type AppResult } from '../../shared/result'
 import { cutIds } from '../plan/cut'
 import { aidName, planOpLabel } from '../plan/labels'
+import { machiningDTO } from '../plan/passes/roughing'
 import type { PlanDTO } from '../plan/plan.dto'
 import type { ProvenCuts } from './earlier-cuts'
 import type { SenderProgram } from './grbl/sender'
@@ -61,7 +62,8 @@ export function pieceFacts(o: {
 }): PieceFacts | undefined {
   const { record, streamed } = o
   if (record === undefined) return undefined
-  const marked = cutIds(o.plan)
+  // DF1187: as it is machined, so a pass marked as cut in the plan counts too
+  const marked = cutIds(machiningDTO(o.plan))
   const operations = new Map(o.plan.setups.flatMap((s) => s.operations).map((x) => [x.id, x]))
   const finished = o.cuts.stands.flatMap(({ operationId, ids }) => {
     const op = operations.get(operationId)

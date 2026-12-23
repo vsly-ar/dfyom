@@ -10,6 +10,7 @@
 import type { PartDTO } from '../../../../core/design/part.dto'
 import { useEffect, useId, useRef, useState } from 'react'
 import { cutIds } from '../../../../core/plan/cut'
+import { machiningDTO } from '../../../../core/plan/passes/roughing'
 import type { PlanDTO, PlanStatus } from '../../../../core/plan/plan.dto'
 import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
 import { starterTools } from '../../../../core/library/starter-tools'
@@ -771,7 +772,7 @@ function ToolpathSection({
         </p>
       ) : null}
       {/* DF135: already-cut operations' toolpaths are hidden unless shown (cut-state.md) */}
-      {cutIds(plan).size > 0 ? (
+      {cutIds(machiningDTO(plan)).size > 0 ? (
         <Switch
           label={m.cut.showToolpaths}
           checked={showCut}

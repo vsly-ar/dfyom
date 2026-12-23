@@ -32,6 +32,7 @@ import {
 } from 'react'
 import { DIRECTION_LABEL } from '../../../../core/geometry/face'
 import { cutIds } from '../../../../core/plan/cut'
+import { markedPasses } from './cut-pass-menu'
 import { edgeBreakGroup, groupInstances } from '../../../../core/plan/labels'
 import type { PlanDTO, PlanOperationDTO, SetupDTO } from '../../../../core/plan/plan.dto'
 import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
@@ -170,6 +171,8 @@ export function SetupList({
   const canMove = allows(plan, 'plan.operation.move')
   // DF135: operations already cut (marked in Design) are muted, with a check
   const cut = cutIds(plan)
+  // DF1187: passes marked as cut in the plan: the row's Cut marker once all are, else their names
+  const marked = markedPasses(plan)
   // rows with a menu are described by one hint (DF70, ui.md decision 27)
   const hintId = useId()
   const menuKeys = canMove
@@ -486,6 +489,7 @@ export function SetupList({
                     selected={selected === op.id}
                     canMove={canMove}
                     cut={cut.has(op.id)}
+                    marked={marked.get(op.id)}
                     menuKeys={menuKeys}
                     reorder={reorder}
                     index={i}
@@ -705,6 +709,7 @@ function OperationRow({
   selected,
   canMove,
   cut,
+  marked,
   menuKeys,
   reorder,
   index,
@@ -736,6 +741,8 @@ function OperationRow({
   canMove: boolean
   /** Already cut (DF135): muted with a check, out of the program, keeps its place. */
   cut: boolean
+  /** DF1187: its passes marked as cut in the plan: all of them, or their names. */
+  marked: 'all' | readonly string[] | undefined
   /** The row button's keys and the row menu hint (DF70). */
   menuKeys: { 'aria-keyshortcuts': string; 'aria-describedby'?: string }
   /** The setup's operation list reorder (its grip and row props). */
@@ -838,7 +845,7 @@ function OperationRow({
         data-selected={selected ? '' : undefined}
         data-aid={op.aid === undefined ? undefined : op.aid.kind}
         data-off={stale === 'offInDesign' ? '' : undefined}
-        data-cut={cut ? '' : undefined}
+        data-cut={cut || marked === 'all' ? '' : undefined}
       >
         {canMove && setup.operations.length > 1 ? (
           <RowGrip grip={reorder.gripProps(index)} />
@@ -897,15 +904,22 @@ function OperationRow({
                   </span>
                 </Tooltip>
               )}
+              {marked === undefined || marked === 'all' ? null : (
+                <Tooltip content={m.cut.passMarkerTip}>
+                  <span className={styles['restChip']}>{m.cut.passes(marked)}</span>
+                </Tooltip>
+              )}
             </span>
           </span>
           <span className={styles['opStatus']}>
-            {cut ? (
-              <Tooltip content={m.cut.markerTip}>
+            {cut || marked === 'all' ? (
+              <Tooltip content={cut ? m.cut.markerTip : m.cut.passMarkerTip}>
                 <span className={styles['opCut']}>
                   <Icon name="success" />
                   {m.cut.marker}
-                  <span className={styles['srOnly']}>{`: ${m.cut.markerTip}`}</span>
+                  <span
+                    className={styles['srOnly']}
+                  >{`: ${cut ? m.cut.markerTip : m.cut.passMarkerTip}`}</span>
                 </span>
               </Tooltip>
             ) : null}

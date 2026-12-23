@@ -18,6 +18,8 @@ import type { PlanDTO, PlanOperationDTO } from './plan.dto'
 export interface CutTestable {
   readonly designOperationIds: readonly string[]
   readonly aid?: unknown
+  /** DF1187: in the machining view, its passes are marked as cut in the plan (passes/cut-pass.ts). */
+  readonly cutPass?: true
 }
 
 /** Whether a plan operation is cut, by its design operations in `part`. */
@@ -25,15 +27,17 @@ export type CutTest = (op: CutTestable) => boolean
 
 /**
  * The test of `part` (a plan's design copy): a plan operation is cut when it machines design
- * operations and all of them are already cut (an alignment aid never is).
+ * operations and all of them are already cut (an alignment aid never is); DF1187: or, as it is
+ * machined, its passes are marked as cut.
  */
 export function cutTest(part: PartDTO): CutTest {
   const cut = alreadyCutOperations(part)
-  if (cut.size === 0) return () => false
+  if (cut.size === 0) return (op) => op.cutPass === true
   return (op) =>
-    op.aid === undefined &&
-    op.designOperationIds.length > 0 &&
-    op.designOperationIds.every((d) => cut.has(d))
+    op.cutPass === true ||
+    (op.aid === undefined &&
+      op.designOperationIds.length > 0 &&
+      op.designOperationIds.every((d) => cut.has(d)))
 }
 
 /** The ids of the plan's cut operations. */

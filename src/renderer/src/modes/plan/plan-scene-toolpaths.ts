@@ -11,6 +11,7 @@ import { isDecorType, type PassType } from '../../../../core/plan/passes/model'
 import { decorPlanOperationId, roughPlanOperationId } from '../../../../core/plan/passes/roughing'
 import type { PlanDTO, SetupDTO } from '../../../../core/plan/plan.dto'
 import { cutIds } from '../../../../core/plan/cut'
+import { machiningDTO } from '../../../../core/plan/passes/roughing'
 import { programToolpaths } from '../../../../core/toolpath/links'
 import type { Toolpath } from '../../../../core/toolpath/model'
 import { simOwner } from '../../../../core/plan/sim/job'
@@ -99,7 +100,7 @@ export function sceneToolpaths(
       ? keptProgram(setup.id, generated, lowered, raised)
       : generated
   // DF135: a cut operation's toolpath is hidden unless "Show cut toolpaths" is on
-  const cut = cutIds(plan)
+  const cut = cutIds(machiningDTO(plan))
   const drawnIds = operations.flatMap((o) => (data.toolpaths[o.id]?.toolpath ? [o.id] : []))
   const shown = (_: unknown, i: number) => showCut || !cut.has(drawnIds[i]!)
   return {

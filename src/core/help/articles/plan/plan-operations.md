@@ -18,6 +18,14 @@ A copy made by [[clones]] in Design is cut as its group: the instance's row stan
 
 An operation marked already cut in Design is not in the program, but its material counts as removed, so later operations, links and [[roughing#rest-machining|rest machining]] start from the stock it left. Its row is muted and marked **Cut**; its tool, feeds and order are locked until it is marked not cut again.
 
+## Mark one pass as cut
+
+When only a part of an operation is already gone, such as a pocket whose roughing was cut elsewhere, mark just that pass: right-click it in the [[plan-passes#the-pass-list|pass list]], or in Run's list before a run, and choose **Mark as cut**. The program leaves the pass out, its tool is not asked for when nothing else uses it, and its material counts as gone from the stock. Passes the program cuts in one go, such as Clearing and Walls, are marked together. The mark belongs to this plan; the design does not change.
+
+Check the piece on the machine first. A finish takes only what its roughing left, so in a pocket that is still full it would cut far too deep. **Start run?** therefore names the marked passes each time, also for the next blank, where they are not cut: choose **Mark as not cut** there.
+
+A marked pass is locked. When the design, the stock, the tool or the finishing allowance changes, the mark no longer fits: the pass is cut again and a check says so. Look at the piece, then mark it again or drop the mark.
+
 ## Checks
 
 The plan checks each setup and operation: the travel and feed limits of the [[plan-mode#machine|machine]], tools that fit, workholding collisions, [[plan-setups#alignment-points|alignment points]], [[tool-changes#z-reference|Z references]] and more. An error blocks the setup's [[plan-mode#export|export]]; a warning or a note does not. Each finding names what to change.

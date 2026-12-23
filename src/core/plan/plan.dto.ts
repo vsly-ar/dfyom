@@ -380,6 +380,8 @@ export const PlanOperationDtoSchema = z
 export type PlanOperationDTO = z.output<typeof PlanOperationDtoSchema> & {
   /** In a plan's machining view only, never stored: the laser's work (passes/laser.ts). */
   readonly laser?: LaserWork
+  /** In a plan's machining view only, never stored: its passes are marked as cut (DF1187). */
+  readonly cutPass?: true
 }
 
 /** What a machining-view operation of a `laserLine` or `laserFill` pass draws. */
@@ -462,6 +464,11 @@ export const PassTargetDtoSchema = z.object({
   zRef: ZRefDtoSchema.optional().describe(
     'Own-tool pass: Z reference of the tool run it starts on this operation; absent = default',
   ),
+  // DF1187 (docs/modes/cut-state.md#marking-a-single-pass-hardening-df1187)
+  cut: z
+    .object({ at: z.iso.datetime({ offset: true }), key: z.string().min(1) })
+    .optional()
+    .describe('Marked as cut: when, and the hash of the cut it was; another hash = stale, ignored'),
 })
 export type PassTargetDTO = z.output<typeof PassTargetDtoSchema>
 

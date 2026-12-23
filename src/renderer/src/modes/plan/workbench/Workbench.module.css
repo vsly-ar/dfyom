@@ -158,6 +158,15 @@
   background: var(--bg-active);
 }
 
+/* DF1187: a pass marked as cut: as a cut operation's row */
+.passRow[data-cut] .passName {
+  color: var(--text-muted);
+}
+
+.passRow[data-cut] .passIcon {
+  opacity: 0.5;
+}
+
 /* the shown pass's accent rail */
 .passRow::before {
   content: '';

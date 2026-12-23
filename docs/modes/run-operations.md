@@ -191,6 +191,7 @@ The record cannot know everything: another program or a gCode file cut the opera
 - **It is the operator's word**, never ticked at first (DF1223 changes nothing here), for this start only; another start point asks again. Not offered with "New piece".
 - **Ticked** (`piece: 'cut'` of `run.job.start` and `run.job.check`), everything the plan cuts before the start counts as cut: the earlier setups, the operations before, and for a start at a line the operation's own cuts before that line. The program is then the planned one; every other check stays.
 - **The new record keeps it** as proof (`stands`, `PlanExport.cutBeforeStart`): the next start of the same piece need not be told again. Operations after the start, and ones left out by "Stop after", are not covered.
+- **For one start.** To leave a pass out of the program for good, because it was cut elsewhere, mark it as cut in the plan: the menu of its row in this list, before a run ([cut-state.md](cut-state.md#marking-a-single-pass-hardening-df1187), DF1187).
 
 ### A chamfer cut by an earlier version
 

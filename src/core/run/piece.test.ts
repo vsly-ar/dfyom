@@ -32,8 +32,9 @@ const plan = (more: object = {}, part: object = {}): PlanDTO =>
           { id: 'b', designOperationIds: ['pocket2'] },
           { id: 'c', designOperationIds: ['pocket3'] },
         ],
+        passes: [],
       },
-      { id: 's2', operations: [{ id: 'd', designOperationIds: ['pocket4'] }] },
+      { id: 's2', operations: [{ id: 'd', designOperationIds: ['pocket4'] }], passes: [] },
     ],
     ...more,
   }) as unknown as PlanDTO

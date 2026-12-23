@@ -31,7 +31,7 @@ Each pass type has its own [[pass-strategy|strategy]] fields.
 
 ## Switching a pass off
 
-Clear a pass's box to switch it off: it cuts nothing and stays in the list to switch on again. An operation always keeps its cutting pass, so that box cannot be cleared, unless a [[laser-passes|laser pass]] draws it instead; to leave the whole operation out, switch it [[plan-mode#off-in-this-plan|off in this plan]].
+Clear a pass's box to switch it off: it cuts nothing and stays in the list to switch on again. An operation always keeps its cutting pass, so that box cannot be cleared, unless a [[laser-passes|laser pass]] draws it instead; to leave the whole operation out, switch it [[plan-mode#off-in-this-plan|off in this plan]]. A pass that is already cut in the piece is not switched off but [[plan-operations#mark-one-pass-as-cut|marked as cut]], so its material counts as gone.
 
 ## Rework
 

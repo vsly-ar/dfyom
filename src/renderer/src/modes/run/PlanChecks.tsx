@@ -15,6 +15,7 @@
 import { useEffect, useState } from 'react'
 import type { ZRefRunView } from '../plan/plan-store'
 import type { PlanWarning } from '../../../../core/plan/checks'
+import { cutPassMarkedFinding } from '../../../../core/plan/passes/cut-pass'
 import type { PlanDTO } from '../../../../core/plan/plan.dto'
 import type { UnitSystem } from '../../../../core/project/document'
 import { runMessages } from '../../messages/run'
@@ -268,6 +269,42 @@ export function StockChangedCheck({
           ...v,
           fix: { label: m.showInPlan, onApply: () => show(setupId) },
         }))}
+      />
+    </section>
+  )
+}
+
+/**
+ * Hardening DF1187: the passes marked as cut in the plan, by name with the sentence visible, where
+ * a run starts (Start run?, the setup change): only the operator sees whether they are cut in the
+ * piece that is clamped. A warning, never a gate, and never dismissed.
+ * Doc: docs/modes/cut-state.md#marking-a-single-pass-hardening-df1187
+ */
+export function CutPassCheck({
+  plan,
+  setupId,
+  units,
+}: {
+  plan: PlanDTO
+  setupId: string
+  units: UnitSystem
+}): React.JSX.Element | null {
+  const at = plan.setups.findIndex((s) => s.id === setupId)
+  const marked = cutPassMarkedFinding(
+    plan,
+    plan.setups.slice(0, at + 1).map((s) => s.id),
+  )
+  if (marked.length === 0) return null
+  return (
+    <section
+      className={styles['planChecksList']}
+      aria-label={m.cutPassCheck}
+      data-cut-pass-check=""
+    >
+      <WarningList
+        labels={{ ...planWarningLabels, list: m.cutPassCheck }}
+        sentence="visible"
+        items={planWarningViews(marked, plan, { units })}
       />
     </section>
   )

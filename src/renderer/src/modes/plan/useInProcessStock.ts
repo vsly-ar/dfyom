@@ -9,6 +9,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { recutUnits } from '../../../../core/design/already-cut'
 import { cutIds } from '../../../../core/plan/cut'
+import { machiningDTO } from '../../../../core/plan/passes/roughing'
 import type { PlanDTO } from '../../../../core/plan/plan.dto'
 import { useShell } from '../../shell/ShellContext'
 import type { InProcessStockView } from '../../viewport'
@@ -30,7 +31,7 @@ export function useInProcessStock(
       }),
     [events],
   )
-  const cut = useMemo(() => (plan === undefined ? 0 : cutIds(plan).size), [plan])
+  const cut = useMemo(() => (plan === undefined ? 0 : cutIds(machiningDTO(plan)).size), [plan])
   const recut = useMemo(() => (plan === undefined ? 0 : recutUnits(plan.design.part).size), [plan])
   useEffect(() => {
     if (!active || plan === undefined || (cut === 0 && recut === 0)) {

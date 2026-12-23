@@ -15,6 +15,7 @@ import { Quantity } from '../quantity/quantity'
 import type { ToolpathCache } from '../toolpath/cache'
 import type { PlanWarning } from './checks'
 import { cutIds } from './cut'
+import { machiningDTO } from './passes/roughing'
 import { evaluateOperation, type OperationEvaluation } from './evaluate'
 import { planOperationInputs, type PlanOperationInput } from './inputs'
 import { targetOf } from './passes/persisted'
@@ -85,7 +86,7 @@ function rivalOf(e: OperationEvaluation, flat: boolean): SlopeRival | undefined 
 export function slopeTrials(doc: ProjectDoc, planId: string): SlopeTrial[] {
   const stored = doc.plans[planId]
   if (stored === undefined) return []
-  const cut = cutIds(stored)
+  const cut = cutIds(machiningDTO(stored))
   // the cheap test first: a pocket of its own, still to cut
   const ops = stored.setups
     .flatMap((s) => s.operations)

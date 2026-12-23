@@ -14,6 +14,7 @@ import type { ToolpathCache } from '../toolpath/cache'
 import { toolCopyOf } from './build'
 import type { PlanWarning } from './checks'
 import { cutIds } from './cut'
+import { machiningDTO } from './passes/roughing'
 import { evaluateOperation } from './evaluate'
 import type { ResolvedFeeds } from './feeds'
 import { planOperationInputs, type PlanOperationInput } from './inputs'
@@ -160,7 +161,7 @@ function setupToolItems(plan: PlanDTO, op: PlanOperationDTO): ReadonlySet<string
 
 /** The operations of `stored` a roughing pass may be suggested for (time not yet read). */
 function lookedAt(stored: PlanDTO): PlanOperationDTO[] {
-  const cut = cutIds(stored)
+  const cut = cutIds(machiningDTO(stored))
   return stored.setups.flatMap((s) =>
     s.operations.filter((o) => {
       if (o.aid !== undefined || o.tileOf !== undefined || o.tool === undefined || cut.has(o.id))

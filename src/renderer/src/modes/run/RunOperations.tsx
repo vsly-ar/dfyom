@@ -28,6 +28,8 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { ProjectDoc } from '../../../../core/project/document'
 import type { PlanDTO } from '../../../../core/plan/plan.dto'
+import type { AppErrorData } from '../../../../shared/errors/app-error'
+import { cutPassItems, type CutPassEdit } from '../plan/cut-pass-menu'
 import { passSeconds } from '../../../../core/plan/passes/sections'
 import { roleOfCode } from '../../../../core/post/program'
 import { operationStatuses, type RunOperation } from '../../../../core/run/operations'
@@ -39,9 +41,11 @@ import { useShell } from '../../shell/ShellContext'
 import {
   Button,
   ContextMenu,
+  ErrorMessage,
   Icon,
   IconButton,
   isContextMenuKey,
+  type MenuItem,
   openContextMenu,
   Progress,
   Tooltip,
@@ -88,6 +92,10 @@ interface Row {
   readonly preview?: { readonly id?: string; readonly first?: number }
   /** In an air pass: a `done` row was passed over, not cut. */
   readonly air?: boolean
+  /** DF1187: a pass marked as cut in the plan (before a run): not in the program. */
+  readonly cut?: true
+  /** DF1187: the plan's pass of a row before a run (its menu marks it as cut). */
+  readonly passId?: string | undefined
 }
 
 /** What makes an operation, in words: the laser (DF234 LZ4), else the tool. */
@@ -212,7 +220,7 @@ export function RunOperations({
       reserveCard={ownJob}
       started={executing !== undefined}
       at={at}
-      plan={plan !== undefined}
+      plan={plan}
     />
   )
 }
@@ -230,7 +238,11 @@ function usePreviewRows(
   fileOperations: readonly RunOperation[] | undefined,
 ): Row[] {
   const { bridge, replica: events } = useShell()
-  const points = useMemo(() => (plan ? resumePoints(plan, setupId) : []), [plan, setupId])
+  // DF1187: with the passes marked as cut: seen, and undone, where the program starts
+  const points = useMemo(
+    () => (plan ? resumePoints(plan, setupId, { marked: true }) : []),
+    [plan, setupId],
+  )
   const planId = plan?.id
   // the estimates of one list of points (another plan or setup shows none until its own arrive)
   const [read, setRead] = useState<{
@@ -288,12 +300,14 @@ function usePreviewRows(
           key: `plan:${p.from}`,
           label: own ? `${name} · ${p.pass!}` : p.label,
           ...(own ? { split: { name, pass: p.pass! } } : {}),
-          tool: p.toolName === '–' ? undefined : { n: p.tool, name: p.toolName },
+          tool: p.toolName === '–' || p.cut === true ? undefined : { n: p.tool, name: p.toolName },
           laser: p.laser,
           status: 'pending',
           progress: 0,
           seconds: own ? time?.byPass.get(p.passType!) : time?.total,
           preview: { id: p.planOperationId },
+          passId: p.passId,
+          ...(p.cut === true ? { cut: true as const } : {}),
         }
       })
     }
@@ -525,18 +539,9 @@ export function RunOperationsView({
           const name = fromStop ? m.resumeStopped : m.resumeStart
           return (
             <li key={r.key} className={styles['opRowWith']} data-row-menu="">
-              <ContextMenu label={m.menu(r.label)} items={[{ label: name, onSelect: resume }]}>
-                {/* Shift+F10 / the Menu key: the row's menu, at the row */}
-                <div
-                  onKeyDown={(e) => {
-                    if (!isContextMenuKey(e)) return
-                    e.preventDefault()
-                    openContextMenu(e.currentTarget)
-                  }}
-                >
-                  {button}
-                </div>
-              </ContextMenu>
+              <RowContextMenu label={m.menu(r.label)} items={[{ label: name, onSelect: resume }]}>
+                {button}
+              </RowContextMenu>
               <IconButton
                 label={fromStop ? m.resumeStoppedTip(r.label) : m.resumeStartTip(r.label)}
                 icon={<Icon name="run" />}
@@ -570,8 +575,11 @@ function PreviewView({
   started: boolean
   /** DF247: the plan operation at the executing line, when the program says it. */
   at: string | undefined
-  plan: boolean
+  /** The plan whose operations these are; undefined: a file's. */
+  plan: PlanDTO | undefined
 }): React.JSX.Element {
+  const { bridge } = useShell()
+  const [error, setError] = useState<AppErrorData | undefined>(undefined)
   const store = useRunStore()
   const focus = useRun((s) => s.focusedOperation)
   const hintId = useId()
@@ -584,7 +592,13 @@ function PreviewView({
       s.focusOperation(again ? undefined : { jobId: PREVIEW_JOB, index: -1, id })
     } else if (r.preview?.first !== undefined) s.revealLine(r.preview.first)
   }
-  const first = rows[0]!
+  // DF1187: mark a pass as cut, or not, where the program starts (the plan's own edit)
+  const mark = async (edit: CutPassEdit): Promise<void> => {
+    const r = await bridge.call('plan.operation.update', { planId: plan!.id, ...edit })
+    setError(r.ok ? undefined : r.error)
+  }
+  // a pass marked as cut is not in the program, so never up next
+  const first = rows.find((r) => r.cut !== true) ?? rows[0]!
   // DF247: started, the card names the operation at the executing line (its name, not a pass:
   // which pass runs is only known from the program's rows)
   const shown = started ? rows.find((r) => at !== undefined && r.preview?.id === at) : first
@@ -592,7 +606,7 @@ function PreviewView({
   return (
     <div className={styles['operations']}>
       <p id={hintId} className={styles['srOnly']}>
-        {plan ? m.rowHintPreview : m.rowHintFile}
+        {plan === undefined ? m.rowHintFile : m.rowHintPreview}
       </p>
       {reserveCard ? (
         <OperationCard
@@ -606,7 +620,7 @@ function PreviewView({
                   laser: shown?.laser,
                   head: m.statusLabel.running,
                   progress: 0,
-                  levelRows: plan,
+                  levelRows: plan !== undefined,
                 }
               : {
                   key: 'starting',
@@ -615,7 +629,7 @@ function PreviewView({
                   laser: first.laser,
                   head: m.upNext,
                   progress: 0,
-                  levelRows: plan,
+                  levelRows: plan !== undefined,
                 }
           }
           focused={false}
@@ -624,17 +638,31 @@ function PreviewView({
         />
       ) : null}
       <OperationList rows={rows} current={-1}>
-        {(r) => (
-          <li key={r.key}>
+        {(r) => {
+          const button = (
             <OperationRow
               row={r}
               pressed={r.preview?.id !== undefined && focusedId === r.preview.id}
               hintId={hintId}
               onChoose={() => choose(r)}
             />
-          </li>
-        )}
+          )
+          // not once the run of these operations has started
+          const items =
+            plan === undefined || reserveCard || r.preview?.id === undefined
+              ? []
+              : cutPassItems(plan, r.preview.id, r.passId, (edit) => void mark(edit))
+          if (items.length === 0) return <li key={r.key}>{button}</li>
+          return (
+            <li key={r.key} data-row-menu="">
+              <RowContextMenu label={m.menu(r.label)} items={items}>
+                {button}
+              </RowContextMenu>
+            </li>
+          )
+        }}
       </OperationList>
+      {error === undefined ? null : <ErrorMessage error={error} title={m.markFailed} />}
     </div>
   )
 }
@@ -700,6 +728,31 @@ function OperationList({
   )
 }
 
+/** A row's context menu: right-click, or Shift+F10 / the Menu key at the row. */
+function RowContextMenu({
+  label,
+  items,
+  children,
+}: {
+  label: string
+  items: readonly MenuItem[]
+  children: React.ReactNode
+}): React.JSX.Element {
+  return (
+    <ContextMenu label={label} items={items}>
+      <div
+        onKeyDown={(e) => {
+          if (!isContextMenuKey(e)) return
+          e.preventDefault()
+          openContextMenu(e.currentTarget)
+        }}
+      >
+        {children}
+      </div>
+    </ContextMenu>
+  )
+}
+
 /** A row's button: status icon, label (and the stop line), tool number, status text. */
 function OperationRow({
   row,
@@ -726,6 +779,7 @@ function OperationRow({
       type="button"
       className={styles['opRow']}
       data-status={status}
+      data-cut={row.cut === true ? '' : undefined}
       data-pass-row={split === undefined ? undefined : ''}
       data-op-index={o?.index}
       aria-pressed={pressed}
@@ -737,7 +791,7 @@ function OperationRow({
     >
       {/* DF387: a space between the parts (no layout in a grid or flex box), so the text read out
           of the row is "Pocket 1 T1 Clearing", as its name begins (axe joins nodes without one) */}
-      <StatusIcon status={status} />
+      <StatusIcon status={status} cut={row.cut === true} />
       {split === undefined ? (
         <span className={styles['opLabel']}>
           {row.label}
@@ -803,7 +857,12 @@ function rowName(
       ? [row.label, short, made?.short, text]
       : [row.split.name, made?.short, row.split.pass, short, text]
   ).filter((p): p is string => p !== undefined && p !== '')
-  const status = row.air === true && row.status === 'done' ? m.passed : m.statusLabel[row.status]
+  const status =
+    row.cut === true
+      ? m.cut
+      : row.air === true && row.status === 'done'
+        ? m.passed
+        : m.statusLabel[row.status]
   return [
     shown.join(' '),
     ...(text.toLowerCase().includes(status.toLowerCase()) ? [] : [status]),
@@ -814,6 +873,7 @@ function rowName(
 
 /** A row's status text, right-aligned (docs/modes/run-operations.md#ui-sketch). */
 function statusText(row: Row): string {
+  if (row.cut === true) return m.cut
   switch (row.status) {
     case 'pending': {
       const seconds = row.op?.seconds ?? row.seconds
@@ -845,8 +905,14 @@ const STATUS_ICON = {
   skipped: 'skipped',
 } as const satisfies Record<RowStatus, string>
 
-function StatusIcon({ status }: { status: RowStatus }): React.JSX.Element {
-  return <Icon name={STATUS_ICON[status]} className={styles['opIcon']} />
+function StatusIcon({
+  status,
+  cut = false,
+}: {
+  status: RowStatus
+  cut?: boolean
+}): React.JSX.Element {
+  return <Icon name={cut ? STATUS_ICON.done : STATUS_ICON[status]} className={styles['opIcon']} />
 }
 
 type Levels = NonNullable<NonNullable<NonNullable<RunStatus['job']>['operation']>['levels']>

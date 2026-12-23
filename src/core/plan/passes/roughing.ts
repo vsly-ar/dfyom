@@ -24,6 +24,7 @@ import { fieldsOf, typeKeys } from './fields'
 import { DECOR_TYPES, isDecorType, LASER_WORK_TYPES, type DecorType } from './model'
 import { BEVEL_LEAVE, bevelRoughables, defaultPassTypes, roughable, targetOf } from './persisted'
 import { mmLength } from '../aids'
+import { cutPasses } from './cut-pass'
 import { expandLasers, laseredPlanOperation, laserPlanOperationId } from './laser'
 import { expandSkins, runZRef, skinnedPlanOperation, skinPlanOperationId } from './skin'
 
@@ -182,10 +183,27 @@ export function machiningDTO(plan: PlanDTO): PlanDTO {
   const known = memo.get(plan)
   if (known !== undefined) return known
   const lasers = expandLasers(plan)
-  const out = expandSkins(expandOwnTools(lasers.plan))
+  const out = withCutPasses(plan, expandSkins(expandOwnTools(lasers.plan)))
   if (lasers.uncut !== undefined) uncut.set(out, lasers.uncut)
   memo.set(plan, out)
   return out
+}
+
+/** DF1187: `view` with the operations whose passes `plan` marks as cut flagged (`cutPass`). */
+function withCutPasses(plan: PlanDTO, view: PlanDTO): PlanDTO {
+  if (!plan.setups.some((s) => s.passes.some((p) => p.targets.some((t) => t.cut !== undefined))))
+    return view
+  const cut = new Set(
+    cutPasses(plan).valid.map(({ op, pass }) => passPlanOperationId(op.id, pass.type) ?? op.id),
+  )
+  if (cut.size === 0) return view
+  return {
+    ...view,
+    setups: view.setups.map((s) => ({
+      ...s,
+      operations: s.operations.map((o) => (cut.has(o.id) ? { ...o, cutPass: true as const } : o)),
+    })),
+  }
 }
 
 /** `plan` with its `rough` and decorative passes as operations of their own. */

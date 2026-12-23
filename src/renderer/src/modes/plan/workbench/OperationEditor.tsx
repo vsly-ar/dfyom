@@ -17,8 +17,10 @@ import { planMessages } from '../../../messages/plan'
 import { planTip } from '../../../messages/plan-help'
 import { useCancelGesture } from '../../../shell/hooks'
 import { ErrorMessage, InspectorGroup, LabelInfo } from '../../../ui'
+import { ownsTool } from '../../../../../core/plan/passes/fields'
 import { laserPlanOperationId } from '../../../../../core/plan/passes/laser'
 import { skinPlanOperationId } from '../../../../../core/plan/passes/skin'
+import { cutPassIds } from '../cut-pass-menu'
 import { FeedsGroup } from '../FeedsGroup'
 import { revealPlanField, severityOf } from '../field-slot'
 import {
@@ -95,6 +97,13 @@ export function OperationEditor({
     ownType === 'skin' && ownPass?.tool === undefined && ownPass?.feeds === undefined
       ? undefined
       : ownPass
+  // DF1187: the feeds of a pass marked as cut are locked with it
+  const marked = cutPassIds(plan, op.id).valid
+  const feedsReadOnly =
+    readOnly ||
+    (decorPass !== undefined
+      ? marked.has(decorPass.id)
+      : operationPasses(plan, op).some((p) => !ownsTool(p.type) && marked.has(p.id)))
   const hasTool = view?.tool != null
   // PW11: the operation's toolpath, for the cutting pass's time at each feeds level
   const entries = usePlanData(plan.id)?.toolpaths
@@ -202,7 +211,7 @@ export function OperationEditor({
           pass={decorPass}
           type={ownType}
           units={units}
-          readOnly={readOnly}
+          readOnly={feedsReadOnly}
           findings={findings}
           onPasses={passes}
           onCancelGesture={cancelGesture}
@@ -216,7 +225,7 @@ export function OperationEditor({
             fields={kind === undefined ? [] : feedFields(kind)}
             hasTool={hasTool}
             units={units}
-            readOnly={readOnly}
+            readOnly={feedsReadOnly}
             findings={findings}
             onUpdate={update}
             onCancelGesture={cancelGesture}
@@ -231,7 +240,7 @@ export function OperationEditor({
                   outdated={toolpathOutdated}
                   passType={rows.find((r) => r.enabled && !NOT_CUTTING.has(r.type))?.type}
                   units={units}
-                  readOnly={readOnly}
+                  readOnly={feedsReadOnly}
                   onLevel={(level) => update({ level })}
                   onLoad={(load) => update({ load })}
                   adaptive={adaptiveInput(view, toolDiameter)}
@@ -248,7 +257,7 @@ export function OperationEditor({
               op={flat}
               view={view}
               units={units}
-              readOnly={readOnly}
+              readOnly={feedsReadOnly}
               onPasses={passes}
               onCancelGesture={cancelGesture}
             />
@@ -265,7 +274,7 @@ export function OperationEditor({
           view={view}
           shown={shown}
           units={units}
-          readOnly={readOnly}
+          readOnly={feedsReadOnly}
           findings={findings}
           onUpdate={update}
           onPasses={passes}

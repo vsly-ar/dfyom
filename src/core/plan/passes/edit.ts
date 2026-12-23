@@ -114,6 +114,7 @@ export const PassArgSchema = z.object({
     .optional()
     .describe('Rough/decorative/skin: library tool id; null = auto (skin: the profile’s)'),
   stickout: Src.nullable().optional().describe('That tool’s; null = auto'),
+  cut: z.boolean().optional().describe('Already cut: gone from program and stock'),
 })
 export type PassArg = z.output<typeof PassArgSchema>
 

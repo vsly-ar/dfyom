@@ -232,6 +232,7 @@ import { machineLimits } from '../feeds-speeds/suggest'
 import { checkAllowed, nextStatus } from './status'
 import { splitDismissed } from './finding-key'
 import { cutIds, cutLocked, cutTest, firstCut } from './cut'
+import { cutPassFindings, cutPassLocked, lockedCutPass, markCutPasses } from './passes/cut-pass'
 import { defaultOrder, operationDependencies } from './order'
 import { slopeNeighbours } from './slope-neighbours'
 import {
@@ -1749,6 +1750,8 @@ function updatePassZRef(
   // a pass without a tool is not machined
   if (op === undefined || owner === undefined) return undefined
   // a profile cut to its skin still has its skin pass to cut
+  if ((op as PlanOperationDTO).cutPass === true)
+    return cutPassLocked(plan.dto, { setup: plan.dto.setups[setup]!, op: owner, pass }, where)
   if (cutTest(view.design.part)(op)) return cutLocked(plan.dto, owner, where)
   const z = editedZRef(plan, id, target.zRef, arg, draft.unitSystem, ctx, where)
   if (z.isErr()) return Err(z.unwrapErr())
@@ -1826,6 +1829,9 @@ const operationUpdate = defineCommand({
       })
     if (!layoutOnly && !skinOnly && cutIds(plan.dto).has(args.planOperationId))
       return cutLocked(plan.dto, index.unwrap().op, where)
+    // DF1187: a pass marked as cut is locked; only its mark changes
+    const locked = lockedCutPass(plan.dto, index.unwrap().op, args.passes ?? [])
+    if (locked !== undefined) return cutPassLocked(plan.dto, locked, where)
     const units = draft.unitSystem
     const op: PlanOperationDTO = plainCopy(index.unwrap().op)
     const first = evaluateOperation(plan, op)
@@ -2367,6 +2373,11 @@ const operationUpdate = defineCommand({
     if (args.stickout !== undefined && op.tool !== undefined)
       setToolStickout(draftPlan as PlanDTO, op.tool, op.stickout)
     for (const [id, set] of stickouts) setToolStickout(draftPlan as PlanDTO, id, set)
+    // DF1187: last, so the mark is of the passes as this edit leaves them
+    if (argPasses.some((a) => a.cut !== undefined)) {
+      const marked = markCutPasses(draftPlan as PlanDTO, op.id, argPasses, nowIso(ctx), where)
+      if (marked.isErr()) return Err(marked.unwrapErr())
+    }
     return Ok(presetsDropped.length > 0 ? { presetsDropped } : {})
   },
 })
@@ -3796,7 +3807,11 @@ const warningList = defineQuery({
         )
     }
     if (loaded.isOk())
-      findings.push(...roughPassFindings(doc.plans[args.planId]!, loaded.unwrap().tools))
+      findings.push(
+        ...roughPassFindings(doc.plans[args.planId]!, loaded.unwrap().tools),
+        // DF1187: a mark that no longer fits its pass
+        ...cutPassFindings(doc.plans[args.planId]!),
+      )
     // DF984: a better machining order is offered, where the plan can still take it
     if (
       loaded.isOk() &&

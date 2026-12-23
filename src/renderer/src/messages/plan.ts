@@ -1107,6 +1107,16 @@ export const planMessages = {
     markerTip:
       'Already cut (marked in Design): not in the program; its material counts as removed for the operations after it.',
     showToolpaths: 'Show cut toolpaths',
+    // DF1187: one pass, marked in the plan (cut-state.md#marking-a-single-pass-hardening-df1187)
+    mark: (names?: string) => (names === undefined ? 'Mark as cut' : `Mark ${names} as cut`),
+    unmark: (names?: string) =>
+      names === undefined ? 'Mark as not cut' : `Mark ${names} as not cut`,
+    markTip: 'Already cut in the clamped piece: out of the program, its material counts as gone',
+    readOnly: (status: string) => `The plan is ${status.toLowerCase()}`,
+    passMarkerTip:
+      'Marked as cut in this plan: not in the program; its material counts as removed.',
+    /** The setup list's chip of an operation with some passes marked. */
+    passes: (names: readonly string[]) => `${names.join(', ')} cut`,
   },
 
   /** Items switched off for this plan (DF106, plan-v0.4.md § Disabling in a plan). */
@@ -2237,6 +2247,9 @@ export const planMessages = {
     passFeeds: (pass: string) => `${pass} feeds`,
     off: 'Off',
     offHint: 'The pass is switched off: it cuts nothing. Tick it to edit its parameters.',
+    /** DF1187: a pass marked as cut. */
+    cutHint:
+      'Marked as cut in this plan: the pass is out of the program and its material counts as gone from the clamped piece. Mark it as not cut (right-click the pass) to edit it or cut it again.',
     /** A shared pass's chip and its tooltip (`⧉ n`). */
     shared: (n: number) => `⧉ ${n}`,
     sharedTip: (n: number) => `Shared by ${n} operations`,
@@ -2977,6 +2990,7 @@ export const FINDING_TITLES: Readonly<
       // FR2: a size adjustment on a drilled hole (docs/modes/fits.md#bores-fr2)
       drillDecides: 'The drill decides the size',
       earlierUnfinished: 'Earlier operation not finished',
+      cutPassMarked: 'Counts as cut',
       stickoutRange: 'Stickout out of range',
       stickoutStop: 'Stickout shorter than the collet allows',
       fluteLength: 'Flutes too short',
@@ -3161,7 +3175,10 @@ export const FINDING_TITLES: Readonly<
   },
   'plan.cutSetupOrder': { default: 'Flip back to cut' },
   'plan.zRefGone': { default: 'Z reference gone' },
-  'plan.cutChanged': { default: 'Changed since cut' },
+  'plan.cutChanged': {
+    default: 'Changed since cut',
+    rules: { cutPassChanged: 'Mark as cut no longer fits' },
+  },
   'plan.links.clampHeightUnknown': { default: 'Clamp height not set' },
   'plan.links.collision': { default: 'Link hits material' },
   'plan.travel': {

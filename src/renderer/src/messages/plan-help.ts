@@ -68,6 +68,7 @@ const OPERATION = {
   calculation: { article: 'feeds-and-speeds', anchor: 'the-calculation' },
   passes: { article: 'plan-passes' },
   passTypes: { article: 'plan-passes', anchor: 'pass-types' },
+  cutPass: { article: 'plan-operations', anchor: 'mark-one-pass-as-cut' },
   passOff: { article: 'plan-passes', anchor: 'switching-a-pass-off' },
   rework: { article: 'plan-passes', anchor: 'rework' },
   addPass: { article: 'plan-passes', anchor: 'adding-a-pass' },

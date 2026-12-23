@@ -2520,6 +2520,9 @@ export const runMessages = {
       completedStopped: 'Completed (stopped)',
       skipped: 'Skipped',
     },
+    /** DF1187: a pass marked as cut in the plan, in the list before a run. */
+    cut: 'Cut',
+    markFailed: 'Not marked',
     /** RO3: the remembered stop line (the setup's full program's or the file's numbering). */
     stopLine: (line: number) => `Stopped at line ${line.toLocaleString('en-GB')}`,
     /** RO3: the stop line under the row's label (narrow: the status column says stopped). */
@@ -2793,6 +2796,8 @@ export const runMessages = {
       'This setup mills nothing: no tool goes in the spindle and the spindle stays off. Lower the laser leg onto the stock, touch off or probe Z there, and raise the leg before the start.',
     /** Hardening DF292: the setup's open Plan findings (errors and warnings), a link to Plan. */
     planChecks: 'Plan checks',
+    /** DF1187: the group of passes marked as cut, over the facts. */
+    cutPassCheck: 'Marked as cut',
     planChecksNone: 'None open',
     planChecksReading: 'Reading…',
     planChecksCount: (errors: number, warnings: number) =>

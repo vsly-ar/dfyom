@@ -44,6 +44,7 @@ import { placementZero } from '../plan/tiling'
 import { chooseSetup, setupStockSize } from '../plan/setups'
 import { checkAllowed } from '../plan/status'
 import { splitDismissed } from '../plan/finding-key'
+import { cutPassMarkedFinding } from '../plan/passes/cut-pass'
 import { touchOffPlaces, type RunPlace } from '../plan/touch-off'
 import { setupZReferences, zRefText } from '../plan/z-reference'
 import type { ProjectDoc } from '../project/document'
@@ -1143,7 +1144,13 @@ export async function exportPlan(
           ...unfinishedWarnings,
         ],
         plan.dto.dismissed,
-      ).active,
+      ).active.concat(
+        // DF1187: never dismissed: only the operator sees which piece is clamped
+        cutPassMarkedFinding(
+          stored.plans[planId]!,
+          plan.setups.slice(0, setupIndex + 1).map((s) => s.id),
+        ),
+      ),
       apart: [...new Set(apart)],
       startAtLine: (
         line: number,
