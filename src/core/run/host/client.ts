@@ -84,6 +84,8 @@ import {
 import { interruptionOf, type InterruptionReason } from '../interruption'
 import type { LaunchRecord } from '../launch'
 import { carriedFinished, finishedOperations } from '../cut-marks'
+import type { OperationCutEdges } from '../../plan/cut-edges'
+import type { LastCutEdges } from '../service'
 import {
   currentOperation,
   programOperations,
@@ -517,6 +519,9 @@ export class MachineClient implements MachineService {
   private job: Job | undefined
   /** The run that ended last (M5): kept until the next run starts, across connections. */
   private lastRun: LastRun | undefined
+  /** DF1167: the chamfer edges cut by run `jobId` and the run it resumed. */
+  private cutEdges:
+    { readonly jobId: string; readonly edges: readonly OperationCutEdges[] } | undefined
   /**
    * DF129: the record of the current or last job (docs/modes/run-recovery.md#what-dfyom-keeps);
    * `journaled`: written to the run journal (a real connection).
@@ -617,6 +622,14 @@ export class MachineClient implements MachineService {
 
   get libraryMachineId(): string | undefined {
     return this.conn?.state === 'open' ? this.conn.libraryMachineId : undefined
+  }
+
+  lastCutEdges(): LastCutEdges | undefined {
+    const last = this.lastRun
+    if (last?.real !== true || this.cutEdges?.jobId !== last.jobId) return undefined
+    const { planId, setupId, planHash } = last
+    if (planId === undefined || setupId === undefined || planHash === undefined) return undefined
+    return { planId, setupId, planHash, edges: this.cutEdges.edges }
   }
 
   status(): RunStatus {
@@ -1102,6 +1115,18 @@ export class MachineClient implements MachineService {
         ...finishedOperations(about.operations, outcome, op, section?.fromLine),
       ]),
     ]
+    // DF1167: with the edges of the operations it took over from the run it resumed
+    const cut = new Set(finished)
+    const streamed = new Set(about.operations.map((o) => o.planOperationId))
+    this.cutEdges = {
+      jobId: job.jobId,
+      edges: [
+        ...(this.cutEdges?.edges ?? []).filter(
+          (c) => job.carried.includes(c.planOperationId) && !streamed.has(c.planOperationId),
+        ),
+        ...(about.cutEdges ?? []).filter((c) => cut.has(c.planOperationId)),
+      ],
+    }
     // PW7: an operation cut in sections resumes at the section's first pass
     const apart =
       section !== undefined &&

@@ -143,6 +143,17 @@ const SharpSchema = z
   .readonly()
   .exactOptional()
 
+/** DF1167 */
+const CutEdgesSchema = z
+  .array(
+    z.object({
+      operation: z.string(),
+      runs: z.array(z.array(z.tuple([z.number(), z.number()]).readonly()).readonly()).readonly(),
+    }),
+  )
+  .readonly()
+  .exactOptional()
+
 /** Full check of every move. */
 export const ToolpathSchema = exactSchema<Toolpath>()(
   z
@@ -161,6 +172,7 @@ export const ToolpathSchema = exactSchema<Toolpath>()(
       slopeLayers: z.number().exactOptional(),
       sharp: SharpSchema,
       intoOffcut: z.number().exactOptional(),
+      cutEdges: CutEdgesSchema,
     })
     .describe('Toolpath of one plan operation: float64 mm in the setup WCS, feeds in mm/min'),
 )
@@ -205,6 +217,7 @@ export const ToolpathSpotSchema = exactSchema<Toolpath>()(
     slopeLayers: z.number().exactOptional(),
     sharp: SharpSchema,
     intoOffcut: z.number().exactOptional(),
+    cutEdges: CutEdgesSchema,
   }),
 )
 
@@ -631,6 +644,13 @@ export const EdgeChamferInputSchema = exactSchema<EdgeChamferInput>()(
         own: z
           .strictObject({ of: z.instanceof(Uint32Array), runs: z.array(z.number()).readonly() })
           .exactOptional(),
+      })
+      .exactOptional(),
+    // DF1167: what of a recut chamfer's edges was cut
+    cutBefore: z
+      .strictObject({
+        runs: z.array(z.array(Vec3Schema).readonly()).readonly(),
+        whole: z.literal(true).exactOptional(),
       })
       .exactOptional(),
   }),

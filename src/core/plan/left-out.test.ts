@@ -330,18 +330,25 @@ describe('the edges in the plan (RE6)', () => {
   })
 
   it.each([
-    ['on its loops: only the difference', [rim, chamfer('pocket1')] as Features, true],
-    ['over a step: in full, the mark has no edges', [...step, chamfer('profile1')], false],
-  ])('a chamfer widened after a run cut it, %s', async (_, features, credited) => {
-    const p = await planOf(features)
-    await p.generate()
-    const { partId } = p
-    const design = async (name: string, args: object) =>
-      expectOk(await p.d.dispatch(name, args, ui))
-    await design('design.part.update', { partId, alreadyCut: ['edgeBreak1'], cutByRun: p.planId })
-    await design('design.edgeBreak.update', { partId, featureId: 'edgeBreak1', width: '0.8' })
-    await design('project.apply', {})
-    await p.evaluate()
-    expect(inputs(p).get(p.op().id)?.materials?.has(CHAMFER) ?? false).toBe(credited)
-  })
+    ['on its loops: only the difference', [rim, chamfer('pocket1')], true, true],
+    ['over a step: only the difference', [...step, chamfer('profile1')], true, true],
+    // DF1167: without the run's edges nothing says where the old bevel stands
+    ['on its loops, edges not known: in full', [rim, chamfer('pocket1')], false, false],
+    ['over a step, edges not known: in full', [...step, chamfer('profile1')], false, false],
+  ] as [string, Features, boolean, boolean][])(
+    'a chamfer widened after a run cut it, %s',
+    async (_, features, known, credited) => {
+      const p = await planOf(features)
+      if (known) await p.program(true)
+      else await p.generate()
+      const { partId } = p
+      const design = async (name: string, args: object) =>
+        expectOk(await p.d.dispatch(name, args, ui))
+      await design('design.part.update', { partId, alreadyCut: ['edgeBreak1'], cutByRun: p.planId })
+      await design('design.edgeBreak.update', { partId, featureId: 'edgeBreak1', width: '0.8' })
+      await design('project.apply', {})
+      await p.evaluate()
+      expect(inputs(p).get(p.op().id)?.materials?.has(CHAMFER) ?? false).toBe(credited)
+    },
+  )
 })

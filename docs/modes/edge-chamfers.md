@@ -379,7 +379,7 @@ Status: **built** (2026-12-22, RE4 of [proposal-real-edges.md](../plans/proposal
 
 Status: **built** (2026-12-22, RE6). `machinedDoc` keeps the runs each chamfer and fillet breaks with the plan (`plan/edge-runs.ts`), and `planOperationInputs` gives them to its input (`edges`). They enter that operation's own hash, rounded to 0.001 mm, not the chain: other operations keep their toolpaths, and a new evaluation with the same edges changes nothing. The V-bit's toolpath follows them ([stretches](#stretches)). A run recorded before 0.6.70 has no edges in a chamfer's key: [run-operations.md](run-operations.md#a-chamfer-cut-by-an-earlier-version).
 
-**Cut again after an edit** ([C4](cut-state.md#edge-operations-engravings-and-through-holes-c4-follow-up)): a mark does not say which edges the run cut. A widened chamfer whose edges are not simply its operation's loops is therefore cut in full again, not for the difference ([DF1167](../plans/hardening.md)).
+**Cut again after an edit** ([C4](cut-state.md#edge-operations-engravings-and-through-holes-c4-follow-up)): a run mark keeps the stretches the run cut, so a widened chamfer is cut only for the difference there, and in full where the edge stayed sharp ([which edges a run cut](cut-state.md#which-edges-a-run-cut-df1167)).
 
 ## Stretches
 

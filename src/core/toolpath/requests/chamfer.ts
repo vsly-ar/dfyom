@@ -214,6 +214,7 @@ export function chamferRequest(
             ? 0
             : tipOffsetFor(ctx, op.id, s.tipOffsetAsked ?? s.tipOffset)
         const edges = edgesOf(ctx, operation)
+        const known = input.cutBefore?.get(op.id)
         // EB3b: a stock outline lifts over the setup's workholding (its keep-out, face frame)
         return stockKeepOut(ctx, operation, tipOffset).andThen((keepOut) =>
           cutting(pass.feeds, SPF, id).map((c): GeneratorRequest => ({
@@ -224,7 +225,11 @@ export function chamferRequest(
               {
                 ...base,
                 // a recut chamfer's bevel already cut (DF135 C4 follow-up)
-                ...holeBand(input.materials?.get(op.id)),
+                ...(known !== undefined && edges === undefined
+                  ? {}
+                  : holeBand(input.materials?.get(op.id))),
+                // DF1167: where along its edges it stands
+                ...(known === undefined || edges === undefined ? {} : { cutBefore: known }),
                 cutting: {
                   spindleSpeed: c.spindleSpeed,
                   feedRate: c.feedRate,

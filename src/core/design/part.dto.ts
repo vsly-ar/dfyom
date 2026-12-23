@@ -556,6 +556,20 @@ export const CutMarkDtoSchema = z.object({
    */
   asCut: z.array(OperationDtoSchema).optional(),
   /**
+   * DF1167 (docs/modes/cut-state.md#which-edges-a-run-cut-df1167): per chamfer of `asCut` the
+   * stretches of its edges the run cut, in the face frame (mm); `whole`: nothing stayed sharp.
+   * A chamfer not listed: not known, so it is cut in full again.
+   */
+  cutEdges: z
+    .record(
+      z.string(),
+      z.object({
+        runs: z.array(z.array(z.tuple([z.number(), z.number(), z.number()]))),
+        whole: z.literal(true).optional(),
+      }),
+    )
+    .optional(),
+  /**
    * DF249 (docs/modes/cut-state.md#run-marks-remember-every-run-df249): the as-cut operations of
    * the earlier runs that cut this unit on this stock (each recut's run pushes the mark's `asCut`
    * here), newest first, at most `RUN_HISTORY` (design/already-cut.ts). Plans count every run's

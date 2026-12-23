@@ -9,6 +9,7 @@ import { laserFilePath } from '../../shared/export-paths'
 import { Err, fail, Ok, type AppResult, type AsyncAppResult } from '../../shared/result'
 import { defineCommand } from '../commands/define'
 import type { JobProgress, Services } from '../commands/context'
+import { planCutEdges, type OperationCutEdges } from '../plan/cut-edges'
 import { chamferSteps } from '../plan/chamfer-steps'
 import { PlanWarningSchema, type PlanWarning } from '../plan/checks'
 import { planOperationInputs, type PlanOperationInput } from '../plan/inputs'
@@ -260,6 +261,11 @@ export interface PlanExport extends ProgramExport {
    * program's.
    */
   readonly apart: readonly string[]
+  /**
+   * DF1167: the stretches of chamfer edges the program cuts, for the run marks
+   * (docs/modes/cut-state.md#which-edges-a-run-cut-df1167).
+   */
+  readonly cutEdges: readonly OperationCutEdges[]
   /**
    * DF691: whether the program may start at `line` (1-based), up to line `until`: an operation
    * from there on that counts on one left out and not proven refuses it (`plan.check`, rule
@@ -1173,6 +1179,9 @@ export async function exportPlan(
         ),
       ),
       apart: [...new Set(apart)],
+      cutEdges: inProgram.flatMap((x, i) =>
+        exportedFrom !== undefined && i < exportedFrom ? [] : planCutEdges(x, finalPath(i)),
+      ),
       startAtLine: (
         line: number,
         until: number | undefined,
@@ -1466,6 +1475,7 @@ function exportDrawnOnly(
       ...e.warnings,
     ],
     apart: [],
+    cutEdges: [],
     // a line inside the laser's part is refused by Run's head change check (headOrder)
     startAtLine: () => Ok(undefined),
     cutBeforeStart: () =>

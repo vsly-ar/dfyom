@@ -208,6 +208,9 @@ export function bevelCutBefore(
     const same = (x: typeof d) =>
       JSON.stringify([x.edgeOf, x.on, x.angle, x.sides, x.loops, x.radius])
     if (same(twin) !== same(d) || placementContext(part, run.asCut) !== run.context) return 0
+    // DF1167: metal still stands where the edge stayed sharp
+    const edges = part.alreadyCutMarks?.[unit]?.cutEdges?.[d.id]
+    if (edges !== undefined && edges.whole !== true) return 0
     return Quantity.fromDTO(twin.width).mapOr(0, (q) => q.canonical)
   }
   return 0
@@ -219,6 +222,8 @@ export function bevelCutBefore(
  * chamfer has none (cut in full again: its terraces do not line up).
  */
 function chamferKey(g: ChamferGeometry): string | undefined {
+  // DF1167: a fillet removes less than a chamfer of its width, and its passes are all needed
+  if (isLoopChamfer(g) && g.radius !== undefined) return undefined
   const at = [g.direction ?? '+z', g.onZ, g.edgeOf, g.angle]
   if (isLoopChamfer(g)) return JSON.stringify(['loop', ...at, g.edge])
   if (isWallChamfer(g)) return JSON.stringify(['wall', ...at, g.wall])

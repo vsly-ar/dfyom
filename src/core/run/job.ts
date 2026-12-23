@@ -1762,6 +1762,7 @@ async function checkAndStart(
     ...(from === undefined || fromLine !== undefined
       ? {}
       : { reentry: true as const, ...(e.apart.length === 0 ? {} : { apart: e.apart }) }),
+    ...cutEdgesOf(e, from, fromLine, operations),
     cuts: {
       stands: cuts.all === true ? saidCut(cuts, e.cutBeforeStart(fromLine)) : cuts.stands,
       keys: cuts.keys,
@@ -1807,6 +1808,22 @@ function projectOf(ctx: JobContext): Pick<JobAbout, 'project'> {
   const p = ctx.services.project
   if (p === undefined) return {}
   return { project: { id: p.projectId, ...(p.filePath === null ? {} : { path: p.filePath }) } }
+}
+
+/**
+ * DF1167: what the run cuts of chamfer edges, for its marks: of the operations it runs from their
+ * start. One started at a line or a pass was cut by two runs, so its edges are not known.
+ */
+function cutEdgesOf(
+  e: PlanExport,
+  from: string | undefined,
+  fromLine: number | undefined,
+  operations: readonly { readonly planOperationId: string }[],
+): Pick<JobAbout, 'cutEdges'> {
+  const first = operations[0]?.planOperationId
+  const inside = fromLine !== undefined || (from !== undefined && from !== first)
+  const cutEdges = e.cutEdges.filter((c) => !inside || c.planOperationId !== first)
+  return cutEdges.length === 0 || e.airPass !== undefined ? {} : { cutEdges }
 }
 
 /**
