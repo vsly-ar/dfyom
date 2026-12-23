@@ -226,6 +226,7 @@ A per-dispatcher `EvaluationScheduler` (`src/core/design/evaluation.ts`, headles
 - **Order:** a request waits until no normal evaluation is due and its own subject has settled, debounce included. One that already runs for another subject is not interrupted.
 - **Abort:** one request per subject and `viewer` (the window), so two views at different steps are both answered, in turn, and never abort each other. A newer step of the same viewer, an edit or removal of the subject, `signal` or closing the project answers `op.aborted`; after an edit the caller asks again. The same step asked for twice is one run.
 - **Results** are kept by the hash of the operations cut, 16 over all subjects, least recently used out. All operations = the normal evaluation's result, without a run. A crash or timeout is retried once and never kept, as [above](#abort-on-a-newer-revision-and-stale-results).
+- **Edges:** with `edges` the answer has the step's edges too ([geometry.md](geometry.md#edges-of-a-step)), for the edge pickers; such a result is kept apart from one without, and is always a run of its own.
 - **Warm-up:** the steps in `warmUp` (the next and the previous one) are made when nothing else is wanted. A normal evaluation, or a step asked for, stops a running warm-up, which is made again afterwards.
 
 ## Plan operation to generator input

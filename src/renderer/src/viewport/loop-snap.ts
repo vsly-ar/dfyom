@@ -15,6 +15,8 @@ export type ScreenPoint = readonly [number, number, number]
 export interface ScreenLoop {
   readonly key: string
   readonly points: readonly ScreenPoint[]
+  /** Which of the loop's lines it is, where cuts divide the loop (RE5); absent = the first. */
+  readonly line?: number
   /** An open path (a groove wall): no segment from the last point back to the first. */
   readonly open?: boolean | undefined
 }
@@ -22,6 +24,7 @@ export interface ScreenLoop {
 /** The snapped loop and where on it: segment `segment` (from point i to i + 1) at `t` ∈ [0, 1]. */
 export interface LoopSnap {
   readonly key: string
+  readonly line: number
   readonly segment: number
   readonly t: number
   /** Screen distance (px). */
@@ -61,7 +64,7 @@ export function nearestLoop(
       const depth = a[2] + t * (b[2] - a[2])
       if (depth > maxDepth) continue
       if (best === undefined || distance < best.distance)
-        best = { key: loop.key, segment: i, t, distance, depth }
+        best = { key: loop.key, line: loop.line ?? 0, segment: i, t, distance, depth }
     }
     if (best !== undefined) near.push(best)
   }

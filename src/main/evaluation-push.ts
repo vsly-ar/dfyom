@@ -8,6 +8,7 @@
 import { z } from 'zod'
 import { notCutIn } from '../core/plan/left-out'
 import type { PartEvaluationState } from '../core/design/evaluation'
+import type { PartEvaluation } from '../core/geometry/evaluate'
 import type { PartEvaluationView, PartStepReply, PartStepRequest } from '../shared/preload-api'
 import type { AppHost } from './host/app-host'
 
@@ -15,6 +16,14 @@ type EvaluationHost = Pick<
   AppHost,
   'evaluation' | 'onEvaluation' | 'planEvaluation' | 'onPlanEvaluation'
 >
+
+/** The length of the edges each chamfer and fillet breaks (mm). */
+const brokenLengths = (breaks: PartEvaluation['breaks']): Record<string, number> =>
+  Object.fromEntries(
+    breaks.flatMap(({ operation, runs }) =>
+      runs === undefined ? [] : [[operation, runs.reduce((n, r) => n + r.length, 0)]],
+    ),
+  )
 
 function viewOf(
   key: string,
@@ -38,7 +47,9 @@ function viewOf(
             surfaces: e.surfaces,
             ...(e.construction.length === 0 ? {} : { construction: e.construction }),
           },
-          ...(planId === undefined ? {} : { notCut: notCutIn(e.breaks) }),
+          ...(planId === undefined
+            ? { brokenLengths: brokenLengths(e.breaks) }
+            : { notCut: notCutIn(e.breaks) }),
         }
       : {}),
     ...(state.error === undefined ? {} : { error: state.error.toJSON() }),
@@ -69,6 +80,7 @@ const StepRequest: z.ZodType<PartStepRequest> = z.object({
   subject: z.object({ kind: z.enum(['part', 'plan']), id: z.string() }),
   operationIds: z.array(z.string()),
   warmUp: z.array(z.array(z.string())),
+  edges: z.boolean().exactOptional(),
 })
 
 /**
@@ -83,12 +95,20 @@ export async function partStepReply(
 ): Promise<PartStepReply | null> {
   const parsed = StepRequest.safeParse(request)
   if (!parsed.success) return null
-  const { subject, operationIds, warmUp } = parsed.data
-  const r = await host.partAtStep(key, subject, operationIds, { viewer, warmUp })
+  const { subject, operationIds, warmUp, edges = false } = parsed.data
+  const r = await host.partAtStep(key, subject, operationIds, {
+    viewer,
+    warmUp,
+    edges,
+  })
   if (r === undefined) return null
   if (r.isErr()) return { ok: false, error: r.unwrapErr().toJSON() }
-  const { positions, indices, triangleSurface, surfaces } = r.unwrap()
-  return { ok: true, mesh: { positions, indices, triangleSurface, surfaces } }
+  const { positions, indices, triangleSurface, surfaces, stepEdges } = r.unwrap()
+  return {
+    ok: true,
+    mesh: { positions, indices, triangleSurface, surfaces },
+    ...(stepEdges === undefined ? {} : { edges: stepEdges }),
+  }
 }
 
 /**

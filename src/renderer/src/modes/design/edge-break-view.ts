@@ -101,6 +101,20 @@ export function targetEdges(part: PartDTO, feature: FeatureDTO, n: number): numb
   return part.operations.filter((o) => o.id === id || o.id.startsWith(`${id}_`)).length
 }
 
+/**
+ * RE5: the length target `n` of `feature` breaks with its copies (mm); undefined while the part's
+ * evaluation says none (a corner pocket's, a chamfer not evaluated yet).
+ */
+export function targetLength(
+  lengths: Readonly<Record<string, number>> | undefined,
+  feature: FeatureDTO,
+  n: number,
+): number | undefined {
+  const id = `${feature.id}_edge${n}`
+  const own = Object.entries(lengths ?? {}).filter(([k]) => k === id || k.startsWith(`${id}_`))
+  return own.length === 0 ? undefined : own.reduce((sum, [, mm]) => sum + mm, 0)
+}
+
 /** The Edges list of `feature`, in target order; a Clones source's edge with its copies (× 4). */
 export function edgeRows(part: PartDTO, feature: FeatureDTO, units: UnitSystem): EdgeRow[] {
   return targetsOf(feature).map((t) => {
@@ -117,8 +131,14 @@ export function edgeRows(part: PartDTO, feature: FeatureDTO, units: UnitSystem):
     const edge = part.operations.find((o) => o.id === t.edgeOf)
     const chamferId = `${feature.id}_edge${t.n}`
     const count = targetEdges(part, feature, t.n)
-    const label = (name: string) =>
-      count > 1 ? chamferMessages.edgeBreak.withCopies(name, count) : name
+    const label = (whole: string) => {
+      // RE5: one run of the loop or side
+      const name =
+        t.at === undefined
+          ? whole
+          : chamferMessages.edgeBreak.pickLoop(whole, chamferMessages.edgeBreak.oneRun)
+      return count > 1 ? chamferMessages.edgeBreak.withCopies(name, count) : name
+    }
     return {
       n: t.n,
       edgeOf: t.edgeOf,

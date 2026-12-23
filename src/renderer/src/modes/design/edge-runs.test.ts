@@ -1,0 +1,249 @@
+// The picker on the part's real edges (DF1122, RE5), against the real solid: where each loop is
+// drawn, single runs of a divided rim, edges an operation lists but the part does not have, edges
+// no chamfer takes with their reasons, and that whatever can be picked is bevelled by the core.
+// Stock 100 × 60 × 20. Doc: docs/conventions/ui.md#pick-edges-eb3
+import { describe, expect, it } from 'vitest'
+import { designSetup, testStock, type DesignSetup } from '../../../../core/design/design.fixture'
+import type { FeatureDTO } from '../../../../core/design/feature.dto'
+import { partGeometryInput } from '../../../../core/design/load'
+import { nodeRegion2d } from '../../../../core/geometry/2d/testing/node-wasm'
+import { evaluatePart } from '../../../../core/geometry/evaluate'
+import { loadManifold } from '../../../../core/geometry/manifold'
+import { partAtStep } from '../../test/step-edges'
+import { edgeStep } from './design-step'
+import { pickCandidates, selectCandidates, toggleArgs, type PickCandidate } from './edge-pick'
+import { designPart } from './model'
+
+const region2d = nodeRegion2d()
+const kernel = loadManifold()
+
+type Args = Record<string, unknown>
+const rect = (x: number, y: number, length: number, width: number) => ({
+  kind: 'rectangle',
+  center: [`${x}`, `${y}`],
+  length: `${length}`,
+  width: `${width}`,
+})
+const pocket = (depth: number, shape: object, more: object = {}): [string, Args] => [
+  'pocket.add',
+  { depth: `${depth}`, shape, ...more },
+]
+const EMPTY: [string, Args] = ['edgeBreak.add', { targets: [] }]
+
+async function setup(...features: [string, Args][]): Promise<DesignSetup> {
+  const s = await designSetup({ stock: testStock('20'), services: { region2d } })
+  for (const [name, args] of features) await s.run(`design.${name}`, { partId: s.partId, ...args })
+  return s
+}
+
+const part = (s: DesignSetup) => designPart(s.d.doc)!
+const breakOf = (s: DesignSetup): FeatureDTO =>
+  part(s).dto.features!.findLast((f) => f.kind === 'edgeBreak')!
+
+/** What Pick edges offers for the last edge break. */
+async function offered(s: DesignSetup): Promise<PickCandidate[]> {
+  const ids = edgeStep(part(s), breakOf(s).id).operationIds
+  const { edges } = await partAtStep(s.d.doc, s.partId, ids, region2d)
+  return pickCandidates(part(s), breakOf(s), region2d, edges)
+}
+const named = (list: readonly PickCandidate[], label: string) => {
+  const found = list.find((c) => c.label === label)
+  expect(found, `${label} in ${list.map((c) => c.label).join(' | ')}`).toBeDefined()
+  return found!
+}
+/** The heights a candidate is drawn at (part frame, the drawing's lift taken off). */
+const heights = (c: PickCandidate) => {
+  const lift = c.label.includes('bottom') ? -0.05 : 0.05
+  const z = [c, ...(c.more ?? [])].flatMap((l) => l.points.map((p) => p[2] - lift))
+  return [...new Set(z.map((x) => Math.round(x * 100) / 100 + 0))].sort((a, b) => a - b)
+}
+async function click(s: DesignSetup, label: string) {
+  const c = named(await offered(s), label)
+  expect(c.state).toMatch(/free|picked/)
+  const feature = breakOf(s)
+  await s.run('design.edgeBreak.update', {
+    partId: s.partId,
+    featureId: feature.id,
+    ...toggleArgs(feature, c),
+  })
+  return breakOf(s)['targets'] as Args[]
+}
+const evaluate = async (s: DesignSetup) => {
+  const input = partGeometryInput(s.d.doc, s.partId, region2d).expect('the input')
+  const solids = (await kernel).expect('the kernel')
+  return solids.withSolids((k) => evaluatePart(input, k, undefined, region2d)).expect('evaluates')
+}
+
+describe('the edges Pick edges offers (RE5)', () => {
+  it('a rim lies at the height it has when the chamfer comes, not on its operation’s face', async () => {
+    const s = await setup(['facing.add', { depth: '1' }], pocket(5, rect(50, 30, 40, 20)), EMPTY)
+    expect(heights(named(await offered(s), 'Pocket 1 · rim'))).toEqual([-1])
+  })
+
+  it('a rim that a later cut divides: drawn in its stretches, each run with Alt', async () => {
+    const s = await setup(pocket(5, rect(50, 30, 40, 20)), pocket(2, rect(50, 30, 10, 70)), EMPTY)
+    const list = await offered(s)
+    expect(heights(named(list, 'Pocket 1 · rim'))).toEqual([-2, 0])
+    const runs = list.filter((c) => c.narrow === true && c.label.startsWith('Pocket 1 · rim'))
+    expect(runs.map((c) => c.label).filter((l) => /part/.test(l))).toHaveLength(6)
+    // one run is a target of its own, the others stay free
+    const one = runs.find((c) => /part 1$/.test(c.label))!
+    const targets = await click(s, one.label)
+    expect(targets).toMatchObject([
+      { edgeOf: 'pocket1', loops: [0], sideCount: 8, at: { face: expect.any(String) } },
+    ])
+    const after = await offered(s)
+    expect(named(after, one.label).state).toBe('picked')
+    expect(named(after, 'Pocket 1 · rim').state).toBe('free')
+    expect((await evaluate(s)).breaks).toMatchObject([{ operation: 'edgeBreak1_edge1' }])
+    expect((await evaluate(s)).breaks[0]!.runs).toHaveLength(1)
+    // the other runs of the side make it whole, the rim replaces it, a run leaves the rest
+    const side = one.label.replace(/ part 1$/, '')
+    for (const k of [2, 3]) await click(s, `${side} part ${k}`)
+    expect(breakOf(s)['targets']).toMatchObject([{ sides: [expect.any(Number)] }])
+    expect(breakOf(s)['targets']).not.toMatchObject([{ at: expect.anything() }])
+    expect(await click(s, 'Pocket 1 · rim')).toMatchObject([{ edgeOf: 'pocket1' }])
+    const less = await click(s, one.label)
+    expect(less.filter((x) => x['at'] !== undefined)).toHaveLength(2)
+    expect((await evaluate(s)).breaks.flatMap((b) => b.runs ?? [])).toHaveLength(11)
+  })
+
+  it('an edge the part does not have at that place is not offered', async () => {
+    const s = await setup(
+      pocket(5, rect(50, 30, 10, 10)),
+      // takes the first pocket away whole
+      pocket(6, rect(50, 30, 40, 30)),
+      EMPTY,
+    )
+    const labels = (await offered(s)).map((c) => c.label)
+    expect(labels).toContain('Pocket 2 · rim')
+    expect(labels.filter((l) => l.startsWith('Pocket 1'))).toEqual([])
+  })
+
+  it('the exit of a through pocket into a pocket from the other side, at that floor', async () => {
+    const s = await setup(
+      pocket(5, rect(50, 30, 40, 30), { on: 'stock.bottom' }),
+      ['pocket.add', { shape: rect(50, 30, 10, 10), depth: '20', through: true }],
+      EMPTY,
+    )
+    expect(heights(named(await offered(s), 'Pocket 2 · rim · bottom'))).toEqual([-15])
+    expect(await click(s, 'Pocket 2 · rim · bottom')).toEqual([
+      expect.objectContaining({ edgeOf: 'pocket2' }),
+    ])
+    const { breaks, warnings } = await evaluate(s)
+    expect(breaks[0]!.runs!.reduce((n, r) => n + r.length, 0)).toBeCloseTo(34.85, 2)
+    expect(warnings).toEqual([])
+  })
+
+  it('a rim on a slope climbs with it; the sides too steep for the V-bit say so', async () => {
+    const slope = async (angle: number) => {
+      const s = await setup(
+        ['plane.set', { hinge: 'uMin', angle: `${angle}°` }],
+        pocket(0, rect(15, 30, 30.2, 70), { slope: 'plane1' }),
+        pocket(19, rect(12, 30, 8, 20)),
+        EMPTY,
+      )
+      return offered(s)
+    }
+    const gentle = named(await slope(20), 'Pocket 2 · rim')
+    expect(gentle.state).toBe('free')
+    expect(heights(gentle).length).toBeGreaterThan(1)
+    const steep = (await slope(45)).filter((c) => c.state === 'dimmed').map((c) => c.label)
+    expect(steep).toContain('Pocket 2 · rim · side 1 · 45° · V-bit up to 81°')
+  })
+
+  it('names why an edge takes no chamfer: far edge, ridge, a facing’s wall', async () => {
+    const s = await setup(
+      pocket(12, rect(20, 30, 20, 20)),
+      pocket(12, rect(20, 30, 30, 30), { on: 'stock.bottom' }),
+      ['facing.add', { depth: '1', region: { shape: rect(80, 30, 20, 20) } }],
+      EMPTY,
+    )
+    const dimmed = (await offered(s)).filter((c) => c.state === 'dimmed').map((c) => c.label)
+    expect(dimmed).toContain('Pocket 1 · far edge · near side only')
+    expect(dimmed).toContain('Facing 1 · no chamfer here')
+  })
+
+  it('chamfers in a row share one state: the first one’s edge is there, taken', async () => {
+    const s = await setup(
+      pocket(5, rect(25, 30, 20, 20)),
+      pocket(5, rect(70, 30, 20, 20)),
+      ['edgeBreak.add', { targets: [{ edgeOf: 'pocket1' }] }],
+      EMPTY,
+    )
+    const list = await offered(s)
+    expect(named(list, 'Pocket 1 · rim · Chamfer 1').state).toBe('taken')
+    expect(named(list, 'Pocket 2 · rim').state).toBe('free')
+  })
+
+  it('an earlier chamfer’s edge is gone from the solid: drawn where that has it', async () => {
+    const s = await setup(
+      pocket(5, rect(25, 30, 20, 20)),
+      ['edgeBreak.add', { targets: [{ edgeOf: 'pocket1' }] }],
+      pocket(5, rect(70, 30, 20, 20)),
+      EMPTY,
+    )
+    const taken = named(await offered(s), 'Pocket 1 · rim · Chamfer 1')
+    expect(taken.state).toBe('taken')
+    expect(heights(taken)).toEqual([0])
+  })
+})
+
+// each pick evaluates the part: ≈ 9 s alone
+describe('what can be picked is bevelled', { tags: ['heavy'] }, () => {
+  /** A part with the cases of DF1122: a step, a slope, a crossing pocket, exits, an outline. */
+  const CASES: [string, [string, Args][]][] = [
+    [
+      'a faced block, crossing pockets, an exit from below, an outline over a step',
+      [
+        ['facing.add', { depth: '0.4' }],
+        pocket(3, rect(20, 30, 30, 30)),
+        pocket(8, rect(30, 30, 30, 10)),
+        pocket(6, rect(65, 30, 14, 14), { on: 'stock.bottom' }),
+        ['pocket.add', { shape: rect(65, 30, 6, 6), depth: '20', through: true }],
+        ['drilling.add', { center: ['80', '45'], diameter: '5' }],
+        ['profile.add', { shape: rect(50, 30, 80, 50), side: 'outside' }],
+      ],
+    ],
+    [
+      'a gentle slope with a pocket and a hole',
+      [
+        ['plane.set', { hinge: 'uMin', angle: '10°' }],
+        pocket(0, rect(15, 30, 30.2, 70), { slope: 'plane1' }),
+        pocket(19, rect(15, 15, 10, 10)),
+      ],
+    ],
+  ]
+  it.each(CASES)(
+    '%s',
+    async (_name, features) => {
+      const s = await setup(...features, EMPTY)
+      const free = (await offered(s)).filter((c) => c.state === 'free')
+      expect(free.length).toBeGreaterThan(4)
+      const wrong: unknown[] = []
+      for (const c of free) {
+        if (c.stockCorner !== undefined) continue
+        const feature = breakOf(s)
+        const ids = { partId: s.partId, featureId: feature.id }
+        await s.run('design.edgeBreak.update', { ...ids, ...toggleArgs(feature, c) })
+        const { breaks, warnings } = await evaluate(s)
+        const edges = warnings.filter((w) => w.code.startsWith('dfm.edgeBreak'))
+        if (breaks.some((b) => b.bevel === 'none' || b.uncut !== undefined) || edges.length > 0)
+          wrong.push([c.label, breaks.map(({ runs: _r, ...b }) => b), edges.map((w) => w.message)])
+        await s.run('design.edgeBreak.update', { ...ids, targets: [] })
+      }
+      expect(wrong).toEqual([])
+    },
+    60_000,
+  )
+})
+
+describe('Select edges (RE5)', () => {
+  it('offers the edges of the finished part, a new chamfer’s place', async () => {
+    const s = await setup(pocket(5, rect(50, 30, 40, 20)), ['facing.add', { depth: '1' }])
+    const { operationIds } = edgeStep(part(s))
+    const { edges } = await partAtStep(s.d.doc, s.partId, operationIds, region2d)
+    const list = selectCandidates(part(s), [], region2d, edges)
+    expect(heights(named(list, 'Pocket 1 · rim'))).toEqual([-1])
+  })
+})

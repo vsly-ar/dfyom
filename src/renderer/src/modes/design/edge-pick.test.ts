@@ -419,6 +419,52 @@ describe('Clones copies (EB5)', () => {
       ['right', 'left'],
     ])
   })
+
+  it('DF1134: an island of a mirrored copy picks the island it is the image of', async () => {
+    const s = await designSetup({ services: { region2d } })
+    const circle = (x: string, y: string, diameter: string) => ({
+      kind: 'circle',
+      op: 'subtract',
+      center: [x, y],
+      diameter,
+    })
+    await s.run('design.shape.add', {
+      partId: s.partId,
+      name: 'Plate',
+      items: [
+        { kind: 'rectangle', op: 'add', center: ['15', '10'], length: '30', width: '20' },
+        circle('8', '6', '3'),
+        circle('20', '14', '6'),
+      ],
+    })
+    const shapeId = s.part().shapes![0]!.id
+    await s.run('design.pocket.add', {
+      partId: s.partId,
+      depth: '4',
+      shape: { kind: 'named', shapeId, center: ['25', '15'] },
+    })
+    await s.run('design.clones.add', {
+      partId: s.partId,
+      source: { operationIds: ['pocket1'] },
+      rows: [
+        { kind: 'mirror', flip: 'u', at: '50' },
+        { kind: 'mirror', flip: 'v', at: '30' },
+      ],
+    })
+    await s.run('design.edgeBreak.add', { partId: s.partId, targets: [] })
+    const width = (x: { points: readonly (readonly number[])[] }) => {
+      const u = x.points.map((p) => p[0]!)
+      return Math.max(...u) - Math.min(...u)
+    }
+    const all = view(s)
+    const own = all.filter((x) => x.edgeOf === 'pocket1')
+    const copy = all.filter((x) => /^clones1_[234]_pocket1$/.test(x.edgeOf))
+    expect(copy).toHaveLength(9)
+    // the mirror image numbers the two islands the other way round
+    expect(copy.some((c) => c.loop !== c.source!.loop)).toBe(true)
+    for (const c of copy)
+      expect(width(c)).toBeCloseTo(width(own.find((x) => x.loop === c.source!.loop)!), 1)
+  })
 })
 
 describe('chips of copies (EB5 review)', () => {

@@ -17,6 +17,8 @@ export function stepInput(
   input: PartGeometryInput,
   operationIds: readonly string[],
   breaks: readonly EdgeBreakResult[] = [],
+  /** Read the step's edges too. */
+  readEdges = false,
 ): PartGeometryInput {
   const wanted = new Set(operationIds)
   const cloneGroups = (input.cloneGroups ?? [])
@@ -28,5 +30,6 @@ export function stepInput(
     operations: input.operations.filter((op) => wanted.has(op.id)),
     ...(bevels.length === 0 ? {} : { bevels }),
     ...(cloneGroups.length === 0 ? {} : { cloneGroups }),
+    ...(readEdges ? { readEdges: true as const } : {}),
   }
 }

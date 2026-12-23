@@ -10,6 +10,7 @@ import type { CanvasZoom } from './canvas-zoom'
 import type { EvaluationStatus } from '../core/design/evaluation'
 import type { FittedLoop } from '../core/design/reference-section'
 import type { PartEvaluation } from '../core/geometry/evaluate'
+import type { StepEdges } from '../core/geometry/step-edges'
 import type { ProjectDoc } from '../core/project/document'
 import type { PlanMetrics } from '../core/plan/metrics'
 import type { RunProgram, RunStatus } from '../core/run/service'
@@ -390,6 +391,8 @@ export interface PartEvaluationView {
    * (docs/modes/edge-chamfers.md#chamfers-a-plan-does-not-cut).
    */
   readonly notCut?: readonly string[]
+  /** `done` parts only: the length each chamfer and fillet breaks (mm), by operation. */
+  readonly brokenLengths?: Readonly<Record<string, number>>
   /** `failed` only. */
   readonly error?: AppErrorData
 }
@@ -404,9 +407,11 @@ export interface PartStepRequest {
   readonly operationIds: readonly string[]
   /** Steps to make ready when idle, most likely first. */
   readonly warmUp: readonly (readonly string[])[]
+  /** Its edges too, for picking them (docs/architecture/geometry.md#edges-of-a-step). */
+  readonly edges?: boolean
 }
 export type PartStepReply =
-  | { readonly ok: true; readonly mesh: EvaluationMesh }
+  | { readonly ok: true; readonly mesh: EvaluationMesh; readonly edges?: StepEdges }
   | { readonly ok: false; readonly error: AppErrorData }
 
 /**

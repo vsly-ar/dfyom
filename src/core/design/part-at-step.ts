@@ -28,6 +28,8 @@ export interface StepOptions {
   readonly viewer?: string
   /** Steps to make ready when idle, most likely first (the next and the previous one). */
   readonly warmUp?: readonly (readonly string[])[]
+  /** Read the step's edges too, for the 3D view's picker (`PartAtStep.solidEdges`). */
+  readonly edges?: boolean
 }
 
 /** The whole part's current input, with its hash. */
@@ -51,11 +53,12 @@ interface Job {
   attempt: number
 }
 
-interface WarmUp {
+interface Ask {
   readonly subject: string
   readonly slot: string
   readonly whole: WholePart
   readonly operationIds: readonly string[]
+  readonly edges: boolean
 }
 
 export interface StepQueueOptions {
@@ -106,7 +109,7 @@ export function createStepQueue(opts: StepQueueOptions): StepQueue {
   const results = new Map<string, AppResult<PartAtStep>>()
   /** The request of each slot, waiting or running; insertion order = age. */
   const wanted = new Map<string, Job>()
-  let warmUps: WarmUp[] = []
+  let warmUps: Ask[] = []
   let running: Job | undefined
 
   function stored(job: Pick<Job, 'hash' | 'input' | 'whole'>): AppResult<PartAtStep> | undefined {
@@ -116,7 +119,9 @@ export function createStepQueue(opts: StepQueueOptions): StepQueue {
       results.set(job.hash, r)
       return r
     }
-    return job.input.operations.length === job.whole.input.operations.length
+    // the whole part's evaluation has no edges of its end
+    return job.input.readEdges !== true &&
+      job.input.operations.length === job.whole.input.operations.length
       ? opts.evaluated(job.whole.hash)
       : undefined
   }
@@ -127,8 +132,8 @@ export function createStepQueue(opts: StepQueueOptions): StepQueue {
     while (results.size > lruSize) results.delete(results.keys().next().value!)
   }
 
-  function jobOf({ subject, slot, whole, operationIds }: WarmUp): Job {
-    const input = stepInput(whole.input, operationIds)
+  function jobOf({ subject, slot, whole, operationIds, edges }: Ask): Job {
+    const input = stepInput(whole.input, operationIds, [], edges)
     const controller = new AbortController()
     // where a chamfer lies depends on the whole part, not only on the operations of the step
     const breaks = new Set(whole.input.edgeBreaks?.flat().map((e) => e.operation))
@@ -158,6 +163,7 @@ export function createStepQueue(opts: StepQueueOptions): StepQueue {
       job.whole.input,
       job.input.operations.map((o) => o.id),
       breaks,
+      job.input.readEdges,
     )
     void opts.workers
       .run(geometryPartAtStep, input, { signal: job.controller.signal, progress: () => {} })
@@ -184,17 +190,17 @@ export function createStepQueue(opts: StepQueueOptions): StepQueue {
     if (running.controller.signal.aborted) return
     const { subject, slot, whole, input } = running
     const operationIds = input.operations.map((o) => o.id)
-    warmUps = [{ subject, slot, whole, operationIds }, ...warmUps]
+    warmUps = [{ subject, slot, whole, operationIds, edges: input.readEdges === true }, ...warmUps]
     abort(running, why)
   }
 
   return {
-    request(subject, whole, operationIds, { signal, viewer = '', warmUp = [] }) {
+    request(subject, whole, operationIds, { signal, viewer = '', warmUp = [], edges = false }) {
       if (signal?.aborted === true) return Promise.resolve(aborted('aborted'))
       const slot = `${subject}\u0000${viewer}`
-      let job = jobOf({ subject, slot, whole, operationIds })
+      let job = jobOf({ subject, slot, whole, operationIds, edges })
       warmUps = [
-        ...warmUp.map((ids) => ({ subject, slot, whole, operationIds: ids })),
+        ...warmUp.map((ids) => ({ subject, slot, whole, operationIds: ids, edges: false })),
         ...warmUps.filter((w) => w.slot !== slot),
       ]
       const older = wanted.get(slot)

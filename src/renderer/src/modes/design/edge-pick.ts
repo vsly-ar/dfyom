@@ -13,11 +13,17 @@
 // each vertical stock corner is a loop too ("Stock · front-left corner"), toggled in or out of
 // the edge break's corners target (Stock top's).
 // Doc: docs/conventions/ui.md#pick-edges-eb3, docs/plans/proposal-edge-finishes.md#pick-edges-mode
+import { None, Some } from '../../../../shared/result'
+import { flippedSides } from '../../../../core/design/clones/mirror'
 import type { FeatureDTO } from '../../../../core/design/feature.dto'
+import type { Operation } from '../../../../core/design/operation'
 import type { OperationDTO } from '../../../../core/design/part.dto'
 import { STOCK_TOP } from '../../../../core/design/surfaces'
 import { isDisabled } from '../../../../core/design/disabled'
 import type { Region2dPort } from '../../../../core/geometry/2d/port'
+import type { Direction } from '../../../../core/geometry/face'
+import type { StepEdges } from '../../../../core/geometry/step-edges'
+import type { QuantityDTO } from '../../../../core/quantity/quantity.dto'
 import { chamferMessages } from '../../messages/chamfer'
 import type { PickLoop } from '../../viewport'
 import type { Vec3 } from '../../viewport/mesh'
@@ -40,18 +46,31 @@ import {
   type TargetArg,
   type TargetDTO,
 } from './edge-break-view'
-import { disabledOf, type DesignPart } from './model'
+import {
+  edgesOnPart,
+  onPart,
+  refusedEdges,
+  sameRun,
+  tooSteep,
+  type EdgeLine,
+  type NominalEdge,
+  type RunAt,
+  type RunLike,
+} from './edge-runs'
+import { disabledOf, itemName, quantityOf, type DesignPart } from './model'
 import {
   bottomEdgeLoops,
   cutEdgeSideLines,
   edgeLoops,
   stockCornerLines,
   stockSideLines,
+  stockSize,
   type ShapeContext,
 } from './outline'
 import { stockSidesLeft } from '../../../../core/design/geometry-input'
 import type { Clones } from '../../../../core/design/clones/clones'
 import {
+  copyFlips,
   copySideFlips,
   copySource,
   instancePath,
@@ -88,11 +107,16 @@ export interface EdgeCandidate {
    * so every copy (EBQ6), unless the copy itself is a target (that copy only).
    */
   readonly source?: EdgeCandidate | undefined
+  /** RE5: one run of a loop or side that has several (`at`), and its other ones. */
+  readonly at?: RunAt | undefined
+  readonly others?: readonly RunAt[] | undefined
 }
 
 export interface PickCandidate extends EdgeCandidate {
   readonly points: readonly Vec3[]
   readonly open: boolean
+  /** RE5: its other stretches, where cuts divide it. */
+  readonly more?: readonly EdgeLine[] | undefined
   readonly label: string
   readonly state: PickLoop['state']
   /** A taken loop: what breaks it already. */
@@ -110,6 +134,7 @@ const keyOf = (c: Omit<EdgeCandidate, 'key' | 'loopCount'>): string =>
     c.stockSide ?? '-',
     ...(c.cutSide === undefined ? [] : [`${c.cutSide.loop}:${c.cutSide.side}`]),
     ...(c.stockCorner === undefined ? [] : [`corner${c.stockCorner}`]),
+    ...(c.at === undefined ? [] : [c.at.face, ...(c.at.ends ?? [])]),
   ].join('|')
 
 interface TargetLike {
@@ -118,6 +143,7 @@ interface TargetLike {
   readonly edgeSide?: 'left' | 'right' | undefined
   readonly sides?: readonly number[] | undefined
   readonly corners?: readonly number[] | undefined
+  readonly at?: RunLike | undefined
 }
 
 /** EB3d: the loops a target of a cut edge holds (`sides` without `loops`: loop 0). */
@@ -130,6 +156,8 @@ const loopsHeld = (x: TargetLike, count: number): readonly number[] =>
  */
 const covers = (x: TargetLike, c: EdgeCandidate) => {
   if (x.edgeOf !== c.edgeOf || (x.edgeSide ?? undefined) !== c.side) return false
+  // RE5: a target of one run covers that run only
+  if (x.at !== undefined) return c.at !== undefined && sameRun(x.at, c.at)
   // EB3c: a corners target covers its corners, nothing else; nothing else covers a corner
   if (c.stockCorner !== undefined) return x.corners?.includes(c.stockCorner) === true
   if (x.corners !== undefined) return false
@@ -149,8 +177,10 @@ const covers = (x: TargetLike, c: EdgeCandidate) => {
  * Whether target `x` breaks some of candidate `c`: covers it, or (EB3d) holds single sides of its
  * cut loop (another chamfer's sides take the whole loop).
  */
-const touches = (x: TargetLike, c: EdgeCandidate) =>
+const touches = (x: TargetLike, c: EdgeCandidate): boolean =>
   covers(x, c) ||
+  // RE5: one run of the loop or the side
+  (x.at !== undefined && c.at === undefined && runOf(x, c)) ||
   (c.stockSide === undefined &&
     c.stockCorner === undefined &&
     c.cutSide === undefined &&
@@ -160,28 +190,53 @@ const touches = (x: TargetLike, c: EdgeCandidate) =>
     c.side === undefined &&
     loopsHeld(x, c.loopCount).includes(c.loop ?? 0))
 
+/** RE5: whether single-run target `x` names a run of candidate `c` (a loop, a side). */
+const runOf = (x: TargetLike, c: EdgeCandidate): boolean =>
+  x.edgeOf === c.edgeOf &&
+  (x.edgeSide ?? undefined) === c.side &&
+  c.stockCorner === undefined &&
+  (c.stockSide === undefined
+    ? loopsHeld(x, c.loopCount).includes(c.cutSide?.loop ?? c.loop ?? 0) &&
+      (c.cutSide === undefined || x.sides === undefined || x.sides.includes(c.cutSide.side))
+    : x.sides === undefined || x.sides.includes(c.stockSide))
+
 /**
  * EB5: a copy's candidate as its source's (`EdgeCandidate.source`), undefined for any other loop
  * and for a copy whose source the part no longer has.
  */
 function copyMapper(
   part: DesignPart,
+  port: Region2dPort | undefined,
 ): (c: Omit<EdgeCandidate, 'key'>) => EdgeCandidate | undefined {
   const loaded = part.loaded
   if (loaded === undefined) return () => undefined
   let flips: ((copy: CloneCopy) => boolean) | undefined
+  let turns: ReturnType<typeof copyFlips> | undefined
+  const clones = () =>
+    loaded.features.filter((f) => f.spec.kind === 'clones').map((f) => f.feature as Clones)
+  const operation = (id: string) => loaded.part.operations.find((o) => o.id === id)
+  // DF1134: a mirrored copy numbers its loops anew: the source's loop whose mirror image it is
+  const loopOf = (src: Operation, op: Operation, loop: number, count: number): number => {
+    turns ??= copyFlips(clones(), loaded.part.operations, part.dto.shapes ?? [])
+    const flip = turns(instancePath(op.id))
+    const env = { shapes: loaded.part.shapes, port }
+    for (let i = 0; i < count; i++) {
+      const picked = { loops: Some([i]), sides: None, sideCount: None }
+      const image = flippedSides(src, op, flip, picked, env)
+      if (image === undefined) return loop
+      if (image.loops.unwrapOr([]).includes(loop)) return i
+    }
+    return loop
+  }
   return (c) => {
     const src = copySource(c.edgeOf)
     if (src === undefined || !part.dto.operations.some((o) => o.id === src)) return undefined
-    const op = loaded.part.operations.find((o) => o.id === c.edgeOf)
+    const op = operation(c.edgeOf)
     if (op === undefined) return undefined
+    const source = operation(src)
     const prefix = c.edgeOf.slice(0, c.edgeOf.length - src.length)
     const face = c.face.startsWith(prefix) ? c.face.slice(prefix.length) : c.face
-    flips ??= copySideFlips(
-      loaded.features.filter((f) => f.spec.kind === 'clones').map((f) => f.feature as Clones),
-      loaded.part.operations,
-      part.dto.shapes ?? [],
-    )
+    flips ??= copySideFlips(clones(), loaded.part.operations, part.dto.shapes ?? [])
     const side =
       c.side !== undefined && flips({ op, path: instancePath(c.edgeOf) })
         ? c.side === 'left'
@@ -192,7 +247,11 @@ function copyMapper(
       edgeOf: src,
       face,
       loopCount: c.loopCount,
-      ...(c.loop === undefined ? {} : { loop: c.loop }),
+      ...(c.loop === undefined
+        ? {}
+        : {
+            loop: source === undefined ? c.loop : loopOf(source, op, c.loop, c.loopCount),
+          }),
       ...(side === undefined ? {} : { side }),
     }
     return { ...base, key: keyOf(base) }
@@ -369,15 +428,167 @@ function partLoops(
 }
 
 /** A loop with its key, its canonical key and, for a Clones copy, its source (EB5). */
-type Keyed = Omit<PickCandidate, 'state' | 'owner'> & { readonly canon: string }
+type Keyed = Omit<PickCandidate, 'state' | 'owner'> & {
+  readonly canon: string
+  /** RE5: too steep for the V-bit: its chip says so. */
+  readonly steep?: string
+}
 
-function keyed(part: DesignPart, loops: ReturnType<typeof partLoops>): Keyed[] {
-  const toSource = copyMapper(part)
-  return loops.map((c) => {
+/**
+ * RE5: the part's edges at the step the picker works on: before the edge break, or at the end of
+ * the design. `angle`: the V-bit's included angle (degrees); undefined for a fillet.
+ */
+export interface RealEdges {
+  readonly edges: StepEdges
+  readonly angle: number | undefined
+}
+
+function keyed(
+  part: DesignPart,
+  loops: ReturnType<typeof partLoops>,
+  port: Region2dPort | undefined,
+  real?: RealEdges,
+): Keyed[] {
+  const toSource = copyMapper(part, port)
+  return onRuns(part, loops, real).map((c) => {
     const key = keyOf(c)
-    const source = toSource(c)
+    const source = c.at === undefined ? toSource(c) : undefined
     return { ...c, key, canon: source?.key ?? key, ...(source === undefined ? {} : { source }) }
   })
+}
+
+type Unkeyed = Omit<Keyed, 'key' | 'canon'>
+
+/**
+ * RE5: the loops where the part has them: along their runs, at their height, divided where cuts
+ * divide them; a loop without a run is left out, one another chamfer took is drawn where that has
+ * it. A loop or side of several runs also has each run as a side of its own (`at`). A vertical
+ * stock corner and an edge on a user plane have no runs and stay as they are.
+ */
+function onRuns(
+  part: DesignPart,
+  loops: ReturnType<typeof partLoops>,
+  real: RealEdges | undefined,
+): Unkeyed[] {
+  const { table, loaded } = part
+  if (real === undefined || table === undefined || loaded === undefined) return loops
+  const stock = stockSize(loaded.stock)
+  const directionOf = (c: EdgeLike) =>
+    c.stockCorner !== undefined
+      ? undefined
+      : table
+          .get(c.face)
+          .mapOr<Direction | undefined>(undefined, (e) =>
+            e.plane === undefined ? e.direction : undefined,
+          )
+  const read = loops.flatMap((c) => {
+    const direction = directionOf(c)
+    return direction === undefined ? [] : [{ c, direction }]
+  })
+  const index = new Map(read.map(({ c }, i) => [c, i]))
+  const nominal = read.map(({ c, direction }): NominalEdge => {
+    const whole = (x: EdgeLike) =>
+      x.edgeOf === c.edgeOf &&
+      x.face === c.face &&
+      x.cutSide === undefined &&
+      (x.loop ?? 0) === c.cutSide?.loop
+    return {
+      points: c.points,
+      open: c.open,
+      owner: isStockEdge(c.edgeOf) ? 'stock' : c.edgeOf,
+      direction,
+      group: c.cutSide !== undefined ? 'side' : c.side !== undefined ? 'wall' : 'whole',
+      stockSide: c.stockSide,
+      of: c.cutSide === undefined ? undefined : read.findIndex((x) => whole(x.c)),
+    }
+  })
+  const now = edgesOnPart(nominal, real.edges.runs, stock)
+  // what an earlier chamfer took is gone from the solid
+  const taken = edgesOnPart(
+    nominal,
+    real.edges.broken.flatMap((b) => b.runs),
+    stock,
+  )
+  return loops.flatMap((c): Unkeyed[] => {
+    const i = index.get(c)
+    if (i === undefined) return [c]
+    const edge = now[i] ?? taken[i]
+    if (edge === undefined) return []
+    const steep = real.angle === undefined ? undefined : tooSteep(edge.runs, real.angle)
+    const label = steep === undefined ? undefined : t.pickSteep(c.label, steep.slope, steep.widest)
+    const own: Unkeyed = {
+      ...c,
+      ...linesIn(edge.lines),
+      ...(label === undefined ? {} : { steep: label }),
+    }
+    // a loop with sides of its own has its runs there; a copy is picked with its source
+    const sided = c.cutSide === undefined && read.some((x, k) => nominal[k]!.of === i && x.c !== c)
+    if (edge.parts.length < 2 || sided || copySource(c.edgeOf) !== undefined) return [own]
+    const runs = edge.parts.map((p, k): Unkeyed => {
+      const on = onPart(p.runs, stock)
+      const tilt = real.angle === undefined ? undefined : tooSteep(p.runs, real.angle)
+      const name = t.pickLoop(c.label, t.run(k))
+      return {
+        ...c,
+        ...linesIn(on.lines),
+        narrow: true,
+        at: p.at,
+        others: edge.parts.filter((x) => x !== p).map((x) => x.at),
+        label: name,
+        ...(tilt === undefined ? {} : { steep: t.pickSteep(name, tilt.slope, tilt.widest) }),
+      }
+    })
+    // a side of several runs: with Alt its runs, without it the whole loop
+    return c.cutSide === undefined ? [own, ...runs] : runs
+  })
+}
+
+type EdgeLike = ReturnType<typeof partLoops>[number]
+
+const linesIn = ([first, ...more]: readonly EdgeLine[]) => ({
+  points: first!.points,
+  open: first!.open,
+  ...(more.length === 0 ? {} : { more }),
+})
+
+/**
+ * RE5: the part's edges no candidate stands for, dimmed: their chips say why no chamfer takes them.
+ */
+function refused(
+  part: DesignPart,
+  offered: readonly PickCandidate[],
+  real: RealEdges | undefined,
+): PickCandidate[] {
+  const { table, loaded } = part
+  if (real === undefined || table === undefined || loaded === undefined) return []
+  const ops = new Map(part.dto.operations.map((o) => [o.id, o]))
+  const lines = offered.flatMap((c) => [c, ...(c.more ?? [])])
+  const list = refusedEdges(
+    real.edges,
+    lines,
+    (id) => {
+      const op = ops.get(id)
+      return op === undefined
+        ? undefined
+        : table
+            .get(op.on ?? STOCK_TOP)
+            .mapOr<Direction | undefined>(undefined, (e) =>
+              e.plane === undefined ? e.direction : undefined,
+            )
+    },
+    (id) => isChamferEdge(ops.get(id)!),
+    stockSize(loaded.stock),
+  )
+  return list.map(({ key, line, owners, reason }) => ({
+    key,
+    edgeOf: owners[0]!,
+    face: '',
+    loopCount: 1,
+    points: line.points,
+    open: line.open,
+    state: 'dimmed',
+    label: t.pickRefused[reason](owners.map((id) => itemName(part.dto, id)).join(' · ')),
+  }))
 }
 
 /**
@@ -401,16 +612,19 @@ export function pickCandidates(
   part: DesignPart,
   feature: FeatureDTO,
   port: Region2dPort | undefined,
+  edges?: StepEdges,
 ): PickCandidate[] {
   const targets = targetsOf(feature)
   const face = feature.on ?? STOCK_TOP
   const fillet = formOf(feature) === 'fillet'
-  const list = keyed(part, partLoops(part, port, feature.id))
+  const real =
+    edges === undefined ? undefined : { edges, angle: fillet ? undefined : angleOf(feature) }
+  const list = keyed(part, partLoops(part, port, feature.id), port, real)
   const counts = countByCanon(list)
   // DF669: a target covers a loop on the face it is cut from (a through edge's top and bottom
   // loops are two targets)
   const holds = (x: TargetDTO, c: EdgeCandidate) => covers(x, c) && targetFaceOf(x, face) === c.face
-  return list.map(({ canon, ...base }): PickCandidate => {
+  const offered = list.map(({ canon, steep, ...base }): PickCandidate => {
     const source = base.source
     // EB7: a fillet cannot round a drilling's mouth or a groove's wall (hovered, its chip says so)
     if (fillet && !roundable(part, base))
@@ -420,6 +634,8 @@ export function pickCandidates(
       return { ...base, state: 'taken', owner, label: t.pickTaken(base.label, owner) }
     // EB5: a copy is picked with its source (every copy) or as a target of its own
     const picked = targets.some((x) => holds(x, base) || (source !== undefined && holds(x, source)))
+    // RE5: no V-bit of its angle reaches it; one picked before stays removable
+    if (steep !== undefined && !picked) return { ...base, state: 'dimmed', label: steep }
     // a copy that is a target of its own toggles that copy only
     const own = source !== undefined && targets.some((x) => x.edgeOf === base.edgeOf)
     const n = own ? 1 : (counts.get(canon) ?? 1)
@@ -429,7 +645,27 @@ export function pickCandidates(
       state: picked ? 'picked' : 'free',
     }
   })
+  return [...offered, ...refused(part, offered, real)]
 }
+
+/** A candidate as the 3D view draws it. */
+export const pickLoopOf = (c: PickCandidate): PickLoop => ({
+  key: c.key,
+  points: c.points,
+  open: c.open,
+  label: c.label,
+  state: c.state,
+  ...(c.more === undefined ? {} : { more: c.more }),
+  ...(c.narrow === true ? { narrow: true } : {}),
+})
+
+/** The included angle of a chamfer's V-bit (degrees). */
+function angleOf(feature: FeatureDTO): number {
+  const angle = feature['angle'] as QuantityDTO | undefined
+  return (angle === undefined ? undefined : quantityOf(angle)?.canonical) ?? NEW_ANGLE
+}
+/** A new chamfer's angle (core `DEFAULTS.chamferAngle`). */
+const NEW_ANGLE = 90
 
 /** EB4: a loop of the Edges selection filter, with its canonical key (a copy: its source's). */
 export type SelectCandidate = PickCandidate & { readonly canon: string }
@@ -445,14 +681,17 @@ export function selectCandidates(
   part: DesignPart,
   keys: readonly string[],
   port: Region2dPort | undefined,
+  edges?: StepEdges,
 ): SelectCandidate[] {
   const chosen = new Set(keys)
-  const list = keyed(part, partLoops(part, port))
+  const real = edges === undefined ? undefined : { edges, angle: NEW_ANGLE }
+  const list = keyed(part, partLoops(part, port), port, real)
   const counts = countByCanon(list)
-  return list.map((c): SelectCandidate => {
+  const offered = list.map(({ steep, ...c }): SelectCandidate => {
     const owner = takenBy(part, undefined, c)
     if (owner !== undefined)
       return { ...c, state: 'taken', owner, label: t.pickTaken(c.label, owner) }
+    if (steep !== undefined) return { ...c, state: 'dimmed', label: steep }
     const n = counts.get(c.canon) ?? 1
     return {
       ...c,
@@ -460,6 +699,7 @@ export function selectCandidates(
       state: chosen.has(c.canon) ? 'picked' : 'free',
     }
   })
+  return [...offered, ...refused(part, offered, real).map((c) => ({ ...c, canon: c.key }))]
 }
 
 /**
@@ -487,6 +727,7 @@ const edgeOnly = (c: EdgeCandidate): EdgeCandidate => ({
   ...(c.stockSide === undefined ? {} : { stockSide: c.stockSide }),
   ...(c.cutSide === undefined ? {} : { cutSide: c.cutSide }),
   ...(c.stockCorner === undefined ? {} : { stockCorner: c.stockCorner }),
+  ...(c.at === undefined ? {} : { at: c.at, others: c.others }),
 })
 
 /** EB4: one selected edge (its source's for a copy) and how many loops it stands for. */
@@ -652,8 +893,50 @@ export function toggledTargets(
       ]
 }
 
-/** The targets of one face after a click on `c` (`toggledTargets`). */
+/**
+ * The targets of one face after a click on `c` (`toggledTargets`). RE5: single runs are targets of
+ * their own; the loop or side they are part of, picked whole, replaces them.
+ */
 function toggledOnFace(list: readonly TargetArg[], c: EdgeCandidate): TargetArg[] {
+  if (c.at !== undefined) return toggledRun(list, c, c.at)
+  const runs = list.filter((x) => x.at !== undefined)
+  if (runs.length === 0) return toggledWhole(list, c)
+  return [
+    ...toggledWhole(
+      list.filter((x) => x.at === undefined),
+      c,
+    ),
+    ...runs.filter((x) => !runOf(x, c)),
+  ]
+}
+
+/**
+ * RE5: a click on one run: in or out; the last missing one makes the loop or side whole, one of a
+ * whole loop or side leaves the others.
+ */
+function toggledRun(list: readonly TargetArg[], c: EdgeCandidate, at: RunAt): TargetArg[] {
+  const { at: _at, others = [], ...whole } = c
+  const target = (run: RunAt): TargetArg => ({
+    edgeOf: c.edgeOf,
+    ...(c.side === undefined ? {} : { edgeSide: c.side }),
+    ...(c.stockSide === undefined ? {} : { sides: [c.stockSide] }),
+    ...(c.cutSide !== undefined
+      ? { loops: [c.cutSide.loop], sides: [c.cutSide.side], sideCount: c.cutSide.count }
+      : c.loop !== undefined && c.loopCount > 1
+        ? { loops: [c.loop] }
+        : {}),
+    at: run,
+  })
+  const holds = (run: RunAt) => (x: TargetArg) =>
+    x.edgeOf === c.edgeOf && x.at !== undefined && sameRun(x.at, run)
+  if (list.some(holds(at))) return list.filter((x) => !holds(at)(x))
+  if (list.some((x) => x.at === undefined && covers(x, whole)))
+    return [...toggledOnFace(list, whole), ...others.map(target)]
+  if (others.every((run) => list.some(holds(run)))) return toggledOnFace(list, whole)
+  return [...list, target(at)]
+}
+
+function toggledWhole(list: readonly TargetArg[], c: EdgeCandidate): TargetArg[] {
   // EB3c: a vertical corner in or out of the corners target (none left: the target goes)
   if (c.stockCorner !== undefined) {
     const k = c.stockCorner

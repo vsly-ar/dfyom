@@ -39,6 +39,11 @@
 // round joins (another edge break); Plan shows "Chamfer 1 · 4 corners" before the bevel, generates
 // both and the simulation plays to the end; shots eb3c-3d-corners.png, eb3c-plan.png,
 // eb3c-simulation.png (DFYOM_EB3C_SHOTS).
+// RE5 (DF1122): the part's real edges: on a lid with a pocket from below, a through pocket into it
+// and a pocket on a slope, clicks pick the through pocket's exit edge at the lower floor and the
+// rim on the slope at its height; Alt picks one side; a far edge is dimmed with its reason; the
+// Edges rows say the lengths, no finding shows, and Plan generates both chamfers; shots
+// re5-*.png (DFYOM_RE5_SHOTS).
 // DF665: after Add › Chamfer (focus in the new Name) one Esc ends Pick edges; an edited name
 // reverts first; with the Add edge list open the first Esc closes the list only.
 // Selectors are roles and accessible names.
@@ -62,6 +67,7 @@ const EB7_SHOTS = process.env['DFYOM_EB7_FILLET_SHOTS']
 const EB3D_SHOTS = process.env['DFYOM_EB3D_SIDES_SHOTS']
 const UXFIX_SHOTS = process.env['DFYOM_UXFIX_EB_SHOTS']
 const EB3C_SHOTS = process.env['DFYOM_EB3C_SHOTS']
+const RE5_SHOTS = process.env['DFYOM_RE5_SHOTS']
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
@@ -86,9 +92,9 @@ const tool = (name: string, diameter: string, fluteLength: string, overallLength
 
 /**
  * Library items, a 120 × 80 × 12 lid with Pocket 1, Pocket 2 and Profile 1 (the outline; none
- * with `outline: false`, a pre-sized blank).
+ * with `outline: false`, a pre-sized blank; no pockets with `pockets: false`).
  */
-async function lid(page: Page, outline = true): Promise<void> {
+async function lid(page: Page, outline = true, pockets = true): Promise<void> {
   const call = <T>(name: string, args: object = {}) => bridgeCall<T>(page, name, args)
   const stock = await call<{ id: string }>('library.stock.add', {
     values: {
@@ -120,7 +126,7 @@ async function lid(page: Page, outline = true): Promise<void> {
     name: 'Lid',
     stockLibraryItemId: stock.id,
   })
-  for (const x of ['35', '85'])
+  for (const x of pockets ? ['35', '85'] : [])
     await call('design.pocket.add', {
       partId,
       depth: '4',
@@ -322,6 +328,120 @@ test('edge breaks EB3: Pick edges by clicking loops in the 3D view @design', asy
     'false',
   )
   await expect(canvas).not.toHaveAttribute('data-pick-anchors')
+  expect(dfyom.rendererErrors).toEqual([])
+})
+
+test('edge breaks RE5: an exit edge and an edge on a slope, picked where they are, planned @design', async ({
+  dfyom,
+}) => {
+  test.setTimeout(180_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await lid(page, false, false)
+  const call = <T>(name: string, args: object = {}) => bridgeCall<T>(page, name, args)
+  const partId = (await call<{ parts: { id: string }[] }>('design.part.list')).parts[0]!.id
+  const shape = (x: string, y: string, length: string, width: string) => ({
+    kind: 'rectangle',
+    center: [x, y],
+    length,
+    width,
+  })
+  const pocket = (args: object) => call('design.pocket.add', { partId, ...args })
+  // from below a wide pocket, 5 deep; from the top a through one and a blind one into it
+  await pocket({ on: 'stock.bottom', depth: '5', shape: shape('32', '40', '50', '60') })
+  await pocket({ depth: '12', through: true, shape: shape('20', '40', '16', '30') })
+  await pocket({ depth: '9', shape: shape('45', '40', '14', '30') })
+  // the right side falls away at 10°, with a pocket on it
+  await call('design.plane.set', { partId, hinge: 'uMax', angle: '10°' })
+  await pocket({ slope: 'plane1', depth: '0', shape: shape('100', '40', '41', '81') })
+  await pocket({ depth: '9', shape: shape('100', '40', '16', '30') })
+
+  const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  const inspector = page.getByRole('complementary', { name: 'Inspector' })
+  const viewport = page.getByRole('region', { name: '3D viewport' })
+  if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
+  const canvas = viewport.locator('canvas').first()
+  const chip = viewport.getByTestId('pick-edge-chip')
+  const anchor = async (label: RegExp, state: string) => {
+    const found = await restingAnchor(
+      canvas,
+      (a) => label.test(a.label) && a.state === state,
+      20_000,
+    )
+    const box = (await canvas.boundingBox())!
+    return { x: box.x + found.x, y: box.y + found.y }
+  }
+  const shot = async (name: string) => {
+    if (RE5_SHOTS === undefined) return
+    await page.waitForTimeout(400) // the chip fades in
+    await page.screenshot({ path: `${RE5_SHOTS}/re5-${name}.png` })
+  }
+
+  await navigator.getByRole('button', { name: 'Add', exact: true }).click()
+  await page
+    .getByRole('menu')
+    .getByRole('menuitem', { name: /^Chamfer/ })
+    .click()
+  await expect(inspector.getByRole('heading', { name: 'Chamfer 1' })).toBeVisible()
+
+  // ── the rim on the slope: the whole rim, then with Alt one side ───────────────────────────
+  const slope = await anchor(/^Pocket 5 · rim$/, 'free')
+  await page.mouse.move(slope.x, slope.y)
+  await expect(chip).toHaveText('Pocket 5 · rim')
+  await shot('slope-hover')
+  await page.mouse.click(slope.x, slope.y)
+  await anchor(/^Pocket 5 · rim$/, 'picked')
+
+  // ── from below: the exit edge at the lower pocket's floor; the blind pocket's is refused ──
+  await viewport.focus()
+  await page.keyboard.press('Shift+Digit1')
+  await expect(viewport).toHaveAccessibleDescription(/View: Bottom\./)
+  const far = await anchor(/^Pocket 3 · far edge/, 'dimmed')
+  await page.mouse.move(far.x, far.y)
+  await expect(chip).toHaveText('Pocket 3 · far edge · near side only')
+  await shot('far-edge-dimmed')
+  const exit = await anchor(/^Pocket 2 · rim · bottom$/, 'free')
+  await page.mouse.move(exit.x, exit.y)
+  await expect(chip).toHaveText('Pocket 2 · rim · bottom')
+  await shot('exit-hover')
+  await page.mouse.click(exit.x, exit.y)
+  await anchor(/^Pocket 2 · rim · bottom$/, 'picked')
+  const edges = inspector.getByRole('list', { name: 'Edges' })
+  await expect(edges.getByRole('listitem')).toHaveCount(2)
+  await expect(edges.getByText(/^\d+ mm$/)).toHaveCount(2)
+  await shot('exit-picked')
+
+  await viewport.focus()
+  await page.keyboard.press('Digit4')
+  await expect(viewport).toHaveAccessibleDescription(/View: Top front right corner\./)
+  const side = await anchor(/^Pocket 3 · rim · side 1$/, 'free')
+  await page.keyboard.down('Alt')
+  await page.mouse.move(side.x + 1, side.y)
+  await expect(chip).toHaveText('Pocket 3 · rim · side 1')
+  await page.mouse.click(side.x + 1, side.y)
+  await page.keyboard.up('Alt')
+  await expect(edges.getByRole('listitem')).toHaveCount(3)
+  await expect(edges.getByText(/^\d+ mm$/)).toHaveCount(3)
+  await page.mouse.move(640, 790)
+  await shot('picked')
+  await page.keyboard.press('Escape')
+  await expect(canvas).not.toHaveAttribute('data-pick-anchors')
+
+  // ── what was picked is cut: no finding in Design, every toolpath in Plan ──────────────────
+  const { warnings } = await call<{ warnings: { code: string; operation: string }[] }>(
+    'design.warning.list',
+    { partId },
+  )
+  expect(warnings.filter((w) => w.operation.startsWith('edgeBreak1'))).toEqual([])
+  await page.getByRole('radio', { name: 'Plan' }).click()
+  const start = page.getByRole('dialog', { name: 'Plan the part' })
+  await start.getByRole('button', { name: 'Create plan' }).click()
+  await expect(start).toBeHidden()
+  await expect(navigator.getByRole('button', { name: /Chamfer 1/ }).first()).toBeVisible()
+  await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
+  await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 90_000 })
+  await shot('plan')
   expect(dfyom.rendererErrors).toEqual([])
 })
 

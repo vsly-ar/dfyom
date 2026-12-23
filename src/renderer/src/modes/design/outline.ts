@@ -204,7 +204,7 @@ function rectangleLoop(x0: number, y0: number, x1: number, y1: number, w: number
   ]
 }
 
-const stockSize = (stock: Stock): StockSize => ({
+export const stockSize = (stock: Stock): StockSize => ({
   length: stock.length.canonical,
   width: stock.width.canonical,
   thickness: stock.thickness.canonical,

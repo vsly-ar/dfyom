@@ -29,7 +29,6 @@ import { createDispatcher, type Dispatcher } from '../../core/commands/dispatche
 import type { WorkerPort } from '../../core/commands/jobs'
 import type { StepOptions } from '../../core/design/part-at-step'
 import type { Region2dPort } from '../../core/geometry/2d/port'
-import type { PartAtStep } from '../../core/geometry/evaluate'
 import type { PermissionPolicy } from '../../core/commands/permission'
 import {
   createAppScopeRegistry,
@@ -42,6 +41,7 @@ import {
   type EvaluationScheduler,
   type EvaluationSubject,
   type PartEvaluationState,
+  type StepResult,
 } from '../../core/design/evaluation'
 import { Library } from '../../core/library/library'
 import type { ExportFiles } from '../../core/post/plan-export'
@@ -229,7 +229,7 @@ export interface AppHost extends SessionHost, HostPort {
     subject: EvaluationSubject,
     operationIds: readonly string[],
     opts: StepOptions,
-  ): AsyncAppResult<PartAtStep> | undefined
+  ): AsyncAppResult<StepResult> | undefined
   /** A plan's part evaluation may have changed (`planEvaluation` reads it). Returns the unsubscribe. */
   onPlanEvaluation(key: string, listener: (planId: string) => void): () => void
   /**
@@ -774,7 +774,7 @@ class Host implements AppHost {
     subject: EvaluationSubject,
     operationIds: readonly string[],
     opts: StepOptions,
-  ): AsyncAppResult<PartAtStep> | undefined {
+  ): AsyncAppResult<StepResult> | undefined {
     return this.runtimes.get(key)?.scheduler.partAtStep(subject, operationIds, opts)
   }
 

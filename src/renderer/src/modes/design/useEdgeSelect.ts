@@ -5,11 +5,13 @@
 // edges, then ends the filter. Nothing goes into the document until the inspector's Chamfer or
 // Add to. Doc: docs/conventions/ui.md#select-edges-eb4
 import { useMemo } from 'react'
+import type { StepEdges } from '../../../../core/geometry/step-edges'
 import { useRegion2d, useUi } from '../../shell/ShellContext'
 import { chamferMessages } from '../../messages/chamfer'
 import type { LoopPickView } from '../../viewport'
 import {
   clickedSelection,
+  pickLoopOf,
   selectCandidates,
   selectedEdges,
   type SelectCandidate,
@@ -29,18 +31,21 @@ export interface EdgeSelectionView {
 /** The candidates and the selection of the Edges filter; undefined while it is off. */
 export function useEdgeSelection(
   part: DesignPart | undefined,
+  /** RE5: the part's edges (`useFilterEdges`); undefined until they are read. */
+  edges: StepEdges | undefined,
 ): (EdgeSelectionView & { readonly candidates: readonly SelectCandidate[] }) | undefined {
   const selection = useUi((s) => s.edgeSelection)
   const port = useRegion2d()
   return useMemo(() => {
     if (part === undefined || selection === null) return undefined
-    const candidates = selectCandidates(part, selection.keys, port)
+    const candidates =
+      edges === undefined ? [] : selectCandidates(part, selection.keys, port, edges)
     return {
       candidates,
       edges: selectedEdges(candidates, selection.keys),
       loops: candidates.filter((c) => c.state === 'picked').length,
     }
-  }, [part, selection, port])
+  }, [part, selection, port, edges])
 }
 
 export interface EdgeSelectScene {
@@ -52,11 +57,14 @@ export interface EdgeSelectScene {
 }
 
 /** The viewport's side of the Edges filter: its loops, clicks, banner and summary. */
-export function useEdgeSelect(part: DesignPart | undefined): EdgeSelectScene | undefined {
+export function useEdgeSelect(
+  part: DesignPart | undefined,
+  edges: StepEdges | undefined,
+): EdgeSelectScene | undefined {
   const selection = useUi((s) => s.edgeSelection)
   const selectEdges = useUi((s) => s.selectEdges)
   const setEdgeFilter = useUi((s) => s.setEdgeFilter)
-  const view = useEdgeSelection(part)
+  const view = useEdgeSelection(part, edges)
   return useMemo(() => {
     if (view === undefined || selection === null) return undefined
     const canonOf = new Map(view.candidates.map((c) => [c.key, c.canon]))
@@ -64,14 +72,7 @@ export function useEdgeSelect(part: DesignPart | undefined): EdgeSelectScene | u
     const live = view.edges.map((e) => e.edge.key)
     return {
       loops: {
-        loops: view.candidates.map(({ key, points, open, label, state, narrow }) => ({
-          key,
-          points,
-          open,
-          label,
-          state,
-          ...(narrow === true ? { narrow } : {}),
-        })),
+        loops: view.candidates.map(pickLoopOf),
         onToggle: (key, extend) => selectEdges(clickedSelection(live, canonOf.get(key), extend)),
         onMiss: (extend) => selectEdges(clickedSelection(live, undefined, extend)),
       },
@@ -82,7 +83,7 @@ export function useEdgeSelect(part: DesignPart | undefined): EdgeSelectScene | u
         view.loops === 0 ? t.selectEnd : t.selectClear,
       ].join(' · '),
       summary: t.selectSummary(
-        view.candidates.filter((c) => c.state !== 'taken').length,
+        view.candidates.filter((c) => c.state === 'free' || c.state === 'picked').length,
         view.loops,
       ),
       escape: () => (live.length > 0 ? selectEdges([]) : setEdgeFilter(false)),
