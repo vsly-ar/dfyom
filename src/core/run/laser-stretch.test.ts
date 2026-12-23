@@ -7,6 +7,7 @@ import {
   focusRange,
   laserStretches,
   testFireLimitMs,
+  testFireSeconds,
   testFireLines,
 } from './laser-stretch'
 
@@ -179,6 +180,8 @@ describe('focusedLines', () => {
 describe('testFireLines', () => {
   it('DF1220: the reply limit covers the strokes at the feed override', () => {
     // 4 mm at 30 mm/min: 8 s, at 10 % 80 s (one fixed limit of 20 s closed the connection)
+    expect([30, 24].map((f) => testFireSeconds(f))).toEqual([8, 10])
+    expect(testFireSeconds(30, 50)).toBe(16)
     expect(testFireLimitMs(30)).toBe(18_000)
     expect(testFireLimitMs(30, 10)).toBe(90_000)
     expect(testFireLimitMs(30, 200)).toBe(18_000)

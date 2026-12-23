@@ -3324,6 +3324,16 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     return next
   }
 
+  /** DF1227: the feed override stays while a test fire burns: its time was checked at it. */
+  function feedKept(c: Connection, which: OverrideAction['which']): AppResult<never> | undefined {
+    if (which !== 'feed' || c.job?.laserStep !== 'testFire') return undefined
+    return fail('run.state', 'the feed override stays while a test fire burns', {
+      where: 'machineHost.override',
+      data: { state: machineState(c), step: 'testFire' },
+      issues: [{ path: ['which'], rule: 'laserBusy', message: 'wait for its end' }],
+    })
+  }
+
   /** One override byte (docs/modes/run-machine.md#overrides-m6); answers the overrides reported. */
   async function override(c: Connection, a: OverrideAction): Promise<AppResult<unknown>> {
     const where = 'machineHost.override'
@@ -3353,6 +3363,8 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
         if (over !== undefined) return over
       }
     }
+    const kept = feedKept(c, a.which)
+    if (kept !== undefined) return kept
     const sent = c.sender.realtime(byte)
     if (sent.isErr()) return sent
     // GRBL reports `Ov` on the next status after a change
@@ -3401,6 +3413,8 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
           const over = laserPowerCap(c, where)
           if (over !== undefined) return over
         }
+        const kept = feedKept(c, a.which)
+        if (kept !== undefined) return kept
         const sent = c.sender.realtime(OVERRIDE_BYTES[a.which][step])
         if (sent.isErr()) return sent
       }
@@ -4140,22 +4154,26 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
         )
       stretch = { ...own, first: { at: [0, 0], s, feed: fire.feed } }
     }
-    const seconds = testFireSeconds(stretch.first!.feed)
-    if (!(seconds <= TEST_FIRE.maxSeconds))
-      return refuse(
-        `the test fire would burn ${fmt(seconds)} s; ${TEST_FIRE.maxSeconds} s is the most`,
-        'testFireTooLong',
-      )
     const dark = await laserDark(c)
     if (dark.isErr()) return dark
     const fresh = await c.sender.freshStatus()
     if (fresh?.state !== 'Idle')
       return stateError('the machine is not Idle', fresh?.state ?? 'Unknown')
     if (!c.laserMode) return stateError('the controller is not in laser mode', fresh.state)
-    if (((await c.sender.freshOverrides())?.spindle ?? 100) > 100) {
+    const now = await c.sender.freshOverrides()
+    if ((now?.spindle ?? 100) > 100) {
       const over = laserPowerCap(c, 'machineHost.testFire')
       if (over !== undefined) return over
     }
+    // DF1227: the strokes run at the feed override; from here on DFYOM leaves it (`feedKept`)
+    const { feed } = stretch.first!
+    const percent = now?.feed ?? c.sender.status?.overrides?.feed ?? 100
+    const seconds = testFireSeconds(feed, percent)
+    if (!(seconds <= TEST_FIRE.maxSeconds))
+      return refuse(
+        `the test fire would burn ${fmt(seconds)} s${percent < 100 ? ` at a feed override of ${percent} %` : ''}; ${TEST_FIRE.maxSeconds} s is the most`,
+        'testFireTooLong',
+      )
     const h = TEST_FIRE.size / 2
     const [x, y, z] = fresh.mpos
     for (const to of [
@@ -4169,8 +4187,8 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     if (c.sender.phase !== 'headChange')
       return fail('op.aborted', 'stopped', { where: 'machineHost.testFire' })
     c.sender.feeding(true)
-    // DF1220: the strokes run at the feed override, and `M5` is answered after the last of them
-    const timeoutMs = testFireLimitMs(stretch.first!.feed, c.sender.status?.overrides?.feed)
+    // DF1220: `M5` is answered after the last stroke
+    const timeoutMs = testFireLimitMs(feed, percent)
     const answers = await Promise.all(
       testFireLines(stretch).map((l) => c.sender.command(l, { timeoutMs })),
     )

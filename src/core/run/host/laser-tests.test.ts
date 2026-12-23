@@ -77,6 +77,36 @@ describe('the Offset test’s own fire', () => {
     expect(burns(t.tap)).toEqual([])
   })
 
+  it('its time counts the feed override GRBL has now, which stays while it fires (DF1227)', async () => {
+    const t = await rig()
+    await t.switched(OFFSET, 'offset')
+    const feed = (percent: number) =>
+      t.client.machine({ kind: 'overrideTo', which: 'feed', percent })
+    // 8 s as programmed, 16 s at half the feed
+    expectOk(await feed(50))
+    expect(rule(await t.step('testFire', { power: 0.5, feed: 30 }))).toBe('testFireTooLong')
+    // changed behind the host (a pendant), before any report said it
+    expectOk(await feed(100))
+    t.port().emulator.receive(new Uint8Array(4).fill(0x92))
+    expect(rule(await t.step('testFire', { power: 0.5, feed: 30 }))).toBe('testFireTooLong')
+    // faster is not counted on: it can be turned back
+    expectOk(await feed(200))
+    expect(rule(await t.step('testFire', { power: 0.5, feed: 20 }))).toBe('testFireTooLong')
+    expect(burns(t.tap)).toEqual([])
+
+    expectOk(await feed(100))
+    t.port().setTimeScale(4)
+    const fired = t.step('testFire', { power: 0.5, feed: 60 })
+    expect(await waitFor(() => t.client.status().state === 'Run')).toBe(true)
+    expect(rule(await feed(10))).toBe('laserBusy')
+    expect(rule(await t.client.machine({ kind: 'override', which: 'feed', action: '-10' }))).toBe(
+      'laserBusy',
+    )
+    expectOk(await fired)
+    expect(t.port().emulator.overrides.feed).toBe(100)
+    expectOk(await feed(50))
+  })
+
   for (const action of ['stop', 'hold'] as const)
     it(`${action} during it: the beam goes off and the spindle has its settings back`, async () => {
       const t = await rig(2)

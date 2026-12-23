@@ -634,6 +634,10 @@ export const runMessages = {
     zeroChanged:
       'The work zero changed during the run. Put it back, or stop the run and start it again.',
     zeroChangedTitle: 'Work zero changed',
+    /** DF1227: `testFireTooLong`. */
+    fireTooLong:
+      'It would burn longer than 10 s: raise the speed, or the feed override back to 100 %.',
+    fireTooLongTitle: 'Test fire too long',
     /** DF143: the probe check (docs/modes/run-probing.md#probe-check-df143). */
     probeCheck: 'Touch the plate to the bit to test the probe first.',
   },
