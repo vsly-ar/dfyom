@@ -24,8 +24,9 @@
  *
  * The engagement is measured along every pass against the exact cut of the passes before it.
  * Over the load it is allowed in inside corners alone, up to `SIDE_CORNER_DEG`, with the feed
- * lowered. A stretch that would pass that (a channel behind an island, a mouth narrower than what
- * lies behind it) is not cut: it counts as standing and is reported as `held`.
+ * lowered to the load's mean force (DF1090). A stretch that would pass that (a channel behind an
+ * island, a mouth narrower than what lies behind it) is not cut: it counts as standing and is
+ * reported as `held`.
  * Doc: docs/plans/proposal-side-entry.md#se-b-implementation-notes
  *
  * Pure, headless; the 2D port is passed in.
@@ -1274,7 +1275,8 @@ export function generateSidePasses(
           b.seg(
             s3,
             Math.min(
-              Math.max(cutting.plungeRate, cutting.feedRate * p.k),
+              // DF1090: no floor, the force would pass the load's again
+              cutting.feedRate * p.k,
               concaveArcFeed(seg, !climb, cutting.feedRate, arcs),
             ),
             'cut',

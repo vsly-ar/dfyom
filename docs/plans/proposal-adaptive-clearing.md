@@ -376,7 +376,7 @@ Built 2026-12-07 in [`suggest.ts`](../../src/core/feeds-speeds/suggest.ts) (`ada
 
 - **Feeds:** an adaptive pocket's engagement is `{ kind: 'adaptive', ae? }` (not the `bounded` flag sketched above). The optimal load is the entered stepover, else the table × the load's a_e, raised until the thinned slot feed fits `maxFeedXY` (F3 inverted), at least 0.03 D. Feed = the slot feed at the same load × F3 (peak chip = the slot's chip); stepdown = F14 from the slot's, ≤ flute length − 0.5 mm, then the power fit (F7). No separate `rigidMill` a_p cap: the power fit and the flute bound it. The plunge rate is the slot's. The user's case now reads 0.76 mm, 2.74 mm, 2158 mm/min (the table's 2.76 used a rounded 0.51 mm slot depth; the calculator's is 0.508).
 - **Entry and offset rings:** the pass carries its slot values (`CuttingParams.adaptive`). The helix runs at F13 of the slot feed. Anything cleared by offset rings in place of the adaptive pass runs at the slot feed, plunge rate, stepdown and the strategy's offset stepover (`offsetCutting`): a piece that falls back is cut by offset rings, the other pieces stay adaptive ([per piece, DF1070](#per-piece-fallback-df1070-df1071); a deep, thinned ring would be overloaded); open sides, keep-outs, partial regions, rest and the v0.1 generator likewise; the floor pass after an adaptive pass at the slot feed and stepover.
-- **Feed per move (in AC3):** the generator already measures every pass point's engagement (`deg`) and now every loop segment's (`segDeg`). Each fitted segment's feed is `engagementFeedFactor(max engagement within ±1 step, limit)`: the chip held at the limit's, so raised (×`sin φ_lim / sin(φ + 4°)`, at most ×1.5 and `maxFeed`) where the cut is lighter, lowered where the loop reads over the limit (its corners), 1 otherwise; factors are rounded down to 0.05 so neighbouring moves share an `F` word. Links stay at the XY maximum (AC2).
+- **Feed per move (in AC3):** the generator already measures every pass point's engagement (`deg`) and now every loop segment's (`segDeg`). Each fitted segment's feed is `engagementFeedFactor(max engagement within ±1 step, limit)`: the chip held at the limit's, so raised (×`sin φ_lim / sin(φ + 4°)`, at most ×1.5 and `maxFeed`) where the cut is lighter, lowered where the loop reads over the limit (its corners; since [DF1090](proposal-side-entry.md#force-in-the-corners-df1090) to the limit's mean force, not its chip), 1 otherwise; factors are rounded down to 0.05 (below a half to 0.01) so neighbouring moves share an `F` word. Links stay at the XY maximum (AC2).
 - **Load slider:** as specified; the slider's readout is the bare % (the Field column is narrow at 1280 px); a load between stops shows in the Level box as the nearest level tagged **Custom**, and the thumb's `aria-valuetext` reads "45 % · Custom" / "60 % · Conservative". The adaptive start applies to an adaptive pass in aluminium, brass or steel with no applied preset on the pass (a tool preset matched by material counts as no proven adaptive preset); a pass level, a pass load or an applied preset replace it. The machine's default level does not.
 - **Agent surface:** `passes[].feeds.load` (number 25–120, null clears; snapped to 5 %). tools/list: 118 436 of 120 000 chars (about +105, with the `adaptive` engagement kind and the level's `load` in output schemas).
 - **Goldens:** none changed. The generator's output changes only with `CuttingParams.adaptive`, which only plan-level adaptive passes carry, and no golden plans an adaptive pass yet; the offset and the AC1/AC2 adaptive goldens are byte-equal.
@@ -872,10 +872,33 @@ Built 2026-12-22. An adaptive pocket that an earlier operation had cut part of (
 
 - **Adaptive, from the stock as cut.** A closed one is one adaptive clearing of its whole region (`RegionPocketOperation.partly`), each level seeded with what the truth holds cleared there, as [SM-8](../architecture/stock-model.md#adaptive-seeding-sm-8)'s rests are: every earlier cut counts (a slope beside it, the other side's cuts), the partial cover's own outline where the truth confirms it. A level with air to start in has no helix; a level without has one, down to the adaptive stepdown.
 - **Falls back in steps:** a seeded level adaptive cannot cut, or no truth (a tilted setup): adaptive as if nothing were gone, per piece ([DF1070](#per-piece-fallback-df1070-df1071)). A region with a piece too narrow for adaptive keeps the route it had (rings, split at the cleared level).
-- **Still rings:** a recut pocket's levels below its as-cut floor, a partly cleared pocket open at the stock's edge, and a pocket whose clearing goes round workholding.
+- **Open ones, recuts and pockets round workholding** were left as rings here; built with [DF933](#workholding-and-open-recuts-df933).
 - **Said in Plan:** `plan.adaptiveUnused` (info, `core/plan/adaptive-unused.ts`) on a flat pocket set to adaptive and cut by rings throughout, its rule the reason: `narrow`, `boundary`, `stalled`, `workholding`, `cleared`. A pocket cut adaptively in part, or a sloped floor, is not named.
 
 Measured on a through pocket 13.8 × 13 mm, 9.4 mm deep, in 6063 with a Ø 6.22 1F, after a pocket and a slope that opened most of it down to 6 mm: 460 → 325 s (365 s unseeded): 7 levels instead of 26, 5 of them with a helix. Adaptive is chosen for its load, not its time: in walnut, on the test's pocket, the rings were quicker (33 against 44 s).
+
+### Workholding and open recuts (DF933)
+
+Built 2026-12-23. Until then an adaptive pocket, closed or open, whose clearing goes round workholding, an open one that an earlier operation had cut part of, and an open recut were cut by offset rings at the slot values; so were the levels a closed recut adds below its as-cut floor.
+
+- **Round workholding:** the region less the items' keep-out ([workholding.md](../modes/workholding.md#keep-out-in-toolpaths)) is cleared adaptively as any other region.
+- **Never through the clamp:** the ground a clamp stands on beside the pocket, with its margin (`RegionPocketOperation.held`), is taken out of every seed, so no link crosses it as air, and no pad stands on it: the pad takes the widest stretch of the opening beside the clamp (`openPad`). With no stretch left for one the piece is entered by its helix. Where passes break out through the stock's edge from inside, a few moves under 1 mm read 5–7° over the limit ([DF1306](hardening.md#intake-user-feedback-goes-here)). The holder is the collision check's matter, as everywhere else.
+- **Open and partly cleared:** as [DF1161](#partly-cleared-pockets-df1161), entered from outside.
+- **Recuts:** a wider part is seeded from the truth, open ones entered from outside. The levels below the as-cut floor are adaptive where that removes the layer sooner than rings at the slot values (`adaptiveSooner`, by volume per minute): a layer as thin as the rework margin stays with the rings.
+- **Slivers** (`STALL_LEFT`): beside a clamp the passes left slivers of 0.06 mm² in all, over the stall limit of 0.05 mm², and the whole pocket fell back. The passes may now leave 1 mm² for the boundary loop, whose own load is checked; what is left after the loop is held to 0.05 mm² as before.
+- **Still rings:** a rest after a roughing tool in a pocket open at the stock's edge, and any partly cut pocket without a truth to seed from (a tilted setup).
+
+Planner estimate in seconds, pockets on a 100 × 60 mm stock, load 1.2 mm, stepdown 2 mm; "before" is what the same adaptive pass gave (rings at the slot values):
+
+| Case                                              | Before | Now |
+| ------------------------------------------------- | ------ | --- |
+| Closed 40 × 40, 6 deep, a clamp over its side     | 1638   | 504 |
+| Open 34 × 48, 6 deep, a clamp in its opening      | 1706   | 539 |
+| Open 24 × 48, 6 deep, a clamp just over its edge  | 1389   | 425 |
+| Open 40 × 32, 9 deep, an earlier pocket inside it | 2616   | 626 |
+| Open, cut 5 deep, then drawn wider and 9 deep     | 2356   | 666 |
+
+The rings of a pocket set to Offset, at their own feeds, took 195–381 s there: adaptive is chosen for its load. Tests: `core/plan/adaptive-kept.test.ts` (against the ring clearing on height fields, the engagement oracle, rapids, the margin to the clamps).
 
 ### Time beside the other strategy (DF357)
 

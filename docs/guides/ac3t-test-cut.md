@@ -1,12 +1,12 @@
 # Adaptive test cut: four pockets in 6063 (AC3t)
 
-Status: accepted (program ready 2026-12-20, regenerated 2026-12-23 with [DF1091](../plans/proposal-side-entry.md#where-the-passes-start-df1091), hardening [DF1044](../plans/hardening.md#intake-user-feedback-goes-here); waits for your cut) · Closes: [AC3t](../plans/proposal-adaptive-clearing.md#slices), then [ACQ2 and ACQ12](../plans/proposal-adaptive-clearing.md#questions-for-the-user) · Why: [toolpath review F2](../research/2026-12-20-toolpath-engine-review.md#f2-make-adaptive-the-default-in-metal-acq2acq12) · Program: [assets/ac3t-test-cut.nc](assets/ac3t-test-cut.nc)
+Status: accepted (program ready 2026-12-20, regenerated 2026-12-23 with [DF1091](../plans/proposal-side-entry.md#where-the-passes-start-df1091) and [DF1090](../plans/proposal-side-entry.md#force-in-the-corners-df1090), hardening [DF1044](../plans/hardening.md#intake-user-feedback-goes-here); waits for your cut) · Closes: [AC3t](../plans/proposal-adaptive-clearing.md#slices), then [ACQ2 and ACQ12](../plans/proposal-adaptive-clearing.md#questions-for-the-user) · Why: [toolpath review F2](../research/2026-12-20-toolpath-engine-review.md#f2-make-adaptive-the-default-in-metal-acq2acq12) · Program: [assets/ac3t-test-cut.nc](assets/ac3t-test-cut.nc)
 
 Four 30 × 20 × 6 mm pockets (r4 corners), adaptive clearing at rising load. Stop at the first pocket that chatters or bogs down. The highest clean load becomes your machine's adaptive preset. If both ways matches one way at 60 %, it becomes the default too, and adaptive becomes the default in metal.
 
 ## The program
 
-- **File:** [assets/ac3t-test-cut.nc](assets/ac3t-test-cut.nc) (GRBL, mm, G54, one tool, about 26 400 lines).
+- **File:** [assets/ac3t-test-cut.nc](assets/ac3t-test-cut.nc) (GRBL, mm, G54, one tool, about 26 500 lines).
 - **Made by** the test [`src/core/plan/ac3t-test-cut.test.ts`](../../src/core/plan/ac3t-test-cut.test.ts). It builds the plan through the app's commands, with your 3020 Nova and wexme 1/4" 1F copied from your 40_clamp project. Regenerate it with `npx vitest run -u src/core/plan/ac3t-test-cut.test.ts`.
 - **Checked before the cut** by the same test:
   - no plan finding above info;
@@ -19,13 +19,13 @@ Four 30 × 20 × 6 mm pockets (r4 corners), adaptive clearing at rising load. St
 
 | #   | Pocket (X range, Y 10–30) | Load | Width of cut a_e | Stepdown a_p | Levels | Feed (base → max) | Time (estimate) |
 | --- | ------------------------- | ---- | ---------------- | ------------ | ------ | ----------------- | --------------- |
-| 1   | X 18–48                   | 40 % | 0.31 mm          | 1.30 mm      | 5      | 948 → 3000 mm/min | 21 min 38 s     |
-| 2   | X 56–86                   | 60 % | 0.47 mm          | 1.57 mm      | 4      | 827 → 3000 mm/min | 12 min 19 s     |
+| 1   | X 18–48                   | 40 % | 0.31 mm          | 1.30 mm      | 5      | 948 → 3000 mm/min | 21 min 35 s     |
+| 2   | X 56–86                   | 60 % | 0.47 mm          | 1.57 mm      | 4      | 827 → 3000 mm/min | 12 min 18 s     |
 | 3   | X 94–124, **both ways**   | 60 % | 0.47 mm          | 1.57 mm      | 4      | 827 → 3000 mm/min | 10 min 35 s     |
 | 4   | X 132–162                 | 80 % | 0.56 mm          | 1.90 mm      | 4      | 761 → 3000 mm/min | 10 min 13 s     |
 
 - **All pockets:** 15 600 rpm (`S15598`). Each level starts with a Ø5 helix at 184–194 mm/min (Z 103–109 mm/min down to the top). Inside a pocket the tool stays down.
-- **Total:** about 55 min (the virtual machine: 54 min 59 s).
+- **Total:** about 55 min (the virtual machine: 54 min 55 s).
 - **80 % is a known point.** It has the same values as the 40_clamp slope roughing you rated good (761 mm/min, 1.90 × 0.56 mm).
 - **Order.** Both ways (pocket 3) comes before 80 %, so its comparison is cut even if 80 % fails.
 - **Fast light cuts are expected.** On thin cuts the feed rises up to 3000 mm/min.

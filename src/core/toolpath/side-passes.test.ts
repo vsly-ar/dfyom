@@ -26,7 +26,8 @@ import {
 } from './side-passes'
 import { rapidsBesideStock } from './testing/beside-stock-oracle'
 import { CLAMP_TOP, clampInput, clampRest } from './testing/clamp-slope'
-import { measureEngagement, rasterMaterial } from './testing/engagement'
+import { meanForce, measureEngagement, rasterMaterial } from './testing/engagement'
+import { steps } from './testing/oracles'
 import { random } from './testing/region-fixtures'
 
 const port = nodeRegion2d()
@@ -255,6 +256,14 @@ function prove(input: SidePassInput) {
     steady ? loadAngle(cutting.stepover, R) + 4 : SIDE_CORNER_DEG + 3,
   )
   for (const m of e.moves) if (m.role !== 'cut') expect(m.maxDeg).toBeLessThanOrEqual(12)
+  // DF1090: the mean force of the load at its feed, in corners too (4° for the oracle's reading)
+  const list = steps(tp)
+  const force = cuts.map((m) => {
+    const { move } = list[m.step]!
+    const feed = move.kind === 'line' || move.kind === 'arc' ? move.feed : Infinity
+    return meanForce(m.maxDeg - 4, feed, loadAngle(cutting.stepover, R), cutting.feedRate)
+  })
+  expect(Math.max(0, ...force)).toBeLessThanOrEqual(1.02)
 
   // what stands is untouched, what the tool can reach is cut
   const h = model.heights()

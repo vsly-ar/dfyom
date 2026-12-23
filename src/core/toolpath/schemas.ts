@@ -417,6 +417,8 @@ export const RegionPocketInputSchema = exactSchema<
             .exactOptional(),
         })
         .optional(),
+      // DF933: the workholding beside it: no air to link or enter through
+      held: RegionSchema.optional(),
       // DF280 slice 2: the truth before the operation left nothing to cut here
       air: z.literal(true).optional(),
       // DF280 slice 2: the finishing ring only where its tool reaches material

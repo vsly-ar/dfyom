@@ -493,6 +493,13 @@ export const engagementAngle = (ae: number, d: number): number =>
 export const radialEngagement = (deg: number, d: number): number =>
   (d / 2) * (1 - Math.cos((Math.min(deg, 180) * Math.PI) / 180))
 
+/**
+ * DF1090: a cut's mean force over the one its feed is rated for at `limitDeg` and `rated` (mm/min):
+ * at one stepdown and speed it goes as the width cut × the feed.
+ */
+export const meanForce = (deg: number, feed: number, limitDeg: number, rated: number): number =>
+  (feed * radialEngagement(deg, 1)) / (rated * radialEngagement(limitDeg, 1))
+
 export interface EngagementSummary {
   readonly samples: number
   readonly p50: number

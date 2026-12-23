@@ -1324,6 +1324,8 @@ pass rough
   line cut
   arc cut
   line cut
+  line cut
+  arc cut
   arc cut
   line cut
 pass finish
