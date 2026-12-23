@@ -1933,7 +1933,7 @@ function shapePocket(
 
 /**
  * `dfm.tabsRelocated` / `dfm.tabsNoHold` (v0.4 TB1): counted tabs moved off sides where the slot
- * leaves no stock beyond the cut, `dfm.tabsOne` (DF1213), tabs that hold nothing (none when `dfm.slotLeavesStock` in
+ * leaves no stock beyond the cut or only loose scrap (DF1285), `dfm.tabsOne` (DF1213), tabs that hold nothing (none when `dfm.slotLeavesStock` in
  * `before` already says so for the whole loop).
  * Doc: docs/modes/design-v0.4.md#tabs-relocate-off-free-sides-tb1
  */
@@ -1952,8 +1952,7 @@ function tabHold(
         'dfm.tabsRelocated',
         op,
         'tabs.count',
-        `${r.moved.length} of ${count} tabs moved off sides where the slot leaves no stock ` +
-          `beyond the cut`,
+        `${r.moved.length} of ${count} tabs moved from where they would hold nothing`,
         { moved: r.moved.length, count, positions: [...r.centres] },
         { severity: 'info' },
       ),
@@ -1979,16 +1978,16 @@ function tabHold(
           'dfm.tabsNoHold',
           op,
           'tabs.positions',
-          `${r.unheld.length} of ${count} tabs lie where the slot leaves no stock beyond the ` +
-            `cut, so they hold nothing`,
+          `${r.unheld.length} of ${count} tabs hold nothing: beyond the slot there is no stock, ` +
+            `or only scrap that comes loose`,
           { held, count, indices: [...r.unheld] },
         )
       : warning(
           'dfm.tabsNoHold',
           op,
           'tabs.count',
-          `only ${held} of ${count} tabs fit where stock remains beyond the slot; the others ` +
-            `hold nothing`,
+          `only ${held} of ${count} tabs fit where the stock beyond the slot stays joined to a ` +
+            `whole stock side; the others hold nothing`,
           { held, count },
           held > 0 ? { suggestion: atMost(held) } : {},
         ),

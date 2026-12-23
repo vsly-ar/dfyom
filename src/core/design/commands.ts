@@ -127,6 +127,7 @@ import { cutEdgeLoops, toGeometryInput } from './geometry-input'
 import { parameterChecks, tabWidths } from '../geometry/dfm'
 import { localStock } from '../geometry/face'
 import { FEWEST_TABS, fittingTabs, slotCovers } from '../geometry/tab-gaps'
+import { withTabHolds } from '../geometry/tab-scrap'
 import { oppositeEdge, PLANE_HINGES, PLANE_ID_PATTERN } from '../geometry/plane'
 import { Tool } from '../library/tool'
 import { reanchor, shapeCentre, type Extents } from './anchor'
@@ -208,7 +209,9 @@ const TabsArg = z.object({
     .array(Src)
     .nullable()
     .optional()
-    .describe('Along the loop from its start; replace count; null clears'),
+    .describe(
+      'Along loop, counter-clockwise from lowest v, then lowest u; replace count; null clears',
+    ),
 })
 // docs/modes/onion-skin.md#model
 const SkinArg = z.object({
@@ -1691,7 +1694,8 @@ function defaultTabs(
   const input = toGeometryInput(part, loaded.stock, region2d)
   if (input.isErr()) return undefined
   const { operations, stock } = input.unwrap()
-  const g = operations.find((o) => o.id === id)
+  // DF1285: where other tabs than the current ones would hold
+  const g = withTabHolds(operations, stock, region2d, { always: id }).find((o) => o.id === id)
   if (g?.kind !== 'profile' || g.plane !== undefined || slotCovers(g, region2d)) return undefined
   const fits = fittingTabs(
     {

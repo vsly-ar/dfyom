@@ -50,7 +50,7 @@ Watch: Enter commits a field and the Apply count; the dialog's focus order; does
 1. Toolbar **Shapes** → **Add shape** → **Import SVG…** → **Import**. The report says "Imported 2 shapes"; close it.
 2. Hover the **cavity** row → **Remove cavity**; keep **outline**. **Done**.
 3. Navigator **Add** → **Profile**. **Shape**: outline; **Position X** 127.498, **Position Y** 100.006 (the drawing centred on the board); **Side** Outside; **Slot width** 6; **Tab count** 6, **Tab width** 6, **Tab thickness** 2.
-4. Expect the note "2 of 6 tabs moved off sides where the slot leaves no stock beyond the cut."
+4. Expect the note "2 of 6 tabs moved from where they would hold nothing."
 
 Watch: the Add menu's tooltips (DF18); does the outline land centred on the board; tab markers where you'd expect them.
 

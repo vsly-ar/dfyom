@@ -3,12 +3,19 @@
  * resolved tab centres of a through profile of a closed loop – the count rule with tabs over free
  * sides moved to the nearest position that holds; entered positions kept and only reported.
  * Geometry evaluation, the toolpath generators, the DFM checks and the viewport's markers all take
- * their centres from `resolveProfileTabs`. Pure and deterministic; no port call.
+ * their centres from `resolveProfileTabs`. Alone it knows the stock rectangle; what other cuts and
+ * the outline's own hollows leave joined comes in as `tabs.holds` (tab-scrap.ts). Pure and deterministic; no port call.
  * Doc: docs/modes/design-v0.4.md#tabs-relocate-off-free-sides-tb1
  */
 import { chainLength, chainSampler } from './2d/measure'
 import { chainBounds, signedArea, type Loop } from './2d/model'
-import { EPSILON, isAnalyticOperation, type OperationGeometry, type Vec2 } from './model'
+import {
+  EPSILON,
+  isAnalyticOperation,
+  type OperationGeometry,
+  type ProfileTabs,
+  type Vec2,
+} from './model'
 import { profileChain, tabCentres } from './outline'
 import { ontoRelieved, reliefDepth, withoutReliefs } from './relief'
 
@@ -32,6 +39,8 @@ export interface TabHoldInput {
   readonly width: number
   /** The face rectangle `[0, length] × [0, width]` of the local stock. */
   readonly stock: { readonly length: number; readonly width: number }
+  /** DF1285: the stretches that hold, when known (`ProfileTabs.holds`): they decide alone. */
+  readonly holds?: ProfileTabs['holds']
 }
 
 /** Resolved tab centres and what the resolution did (indices refer to the nominal order). */
@@ -50,6 +59,14 @@ export interface ResolvedTabs {
 
 const mod = (x: number, m: number): number => (m > 0 ? ((x % m) + m) % m : 0)
 
+/** The slot's cross-section along the loop's outward normal: `[from, to]` (mm off the loop). */
+export const slotReach = (op: Pick<Profile, 'side' | 'slotWidth'>): readonly [number, number] =>
+  op.side === 'outside'
+    ? [0, op.slotWidth]
+    : op.side === 'inside'
+      ? [-op.slotWidth, 0]
+      : [-op.slotWidth / 2, op.slotWidth / 2]
+
 /**
  * Free stock sides (front = lowest v, right, back, left): the slot runs off the stock there (its
  * outer edge reaches past the face rectangle's edge; the loop's exact bounds, as
@@ -59,8 +76,7 @@ const mod = (x: number, m: number): number => (m > 0 ? ((x % m) + m) % m : 0)
 export function freeSides(input: TabHoldInput): readonly [boolean, boolean, boolean, boolean] {
   const b = chainBounds(input.chain.elements)
   if (b === undefined) return [true, true, true, true]
-  const sw = input.slotWidth
-  const reach = input.side === 'outside' ? sw : input.side === 'inside' ? 0 : sw / 2
+  const reach = slotReach(input)[1]
   const { length: L, width: W } = input.stock
   const short = (margin: number) => margin < reach - EPSILON
   return [short(b.min[1]), short(L - b.max[0]), short(W - b.max[1]), short(b.min[0])]
@@ -70,16 +86,27 @@ export function freeSides(input: TabHoldInput): readonly [boolean, boolean, bool
  * The hold test of a single loop point at distance `s`: both ends of the slot's cross-section
  * there (extended by the web) lie inside the stock rectangle, and the stock side a ray from the
  * outer end along the loop's outward normal leaves through is not free (so the stock beyond the
- * cut belongs to the strip along a held side, not a loose remnant).
+ * cut belongs to the strip along a held side, not a loose remnant). With `holds` (DF1285) the
+ * point lies in one of its stretches instead.
  */
 export function holdTest(input: TabHoldInput): (s: number) => boolean {
-  const { chain, side, slotWidth: sw, stock } = input
+  const { chain, side, stock, holds } = input
+  if (holds !== undefined) {
+    const length = chainLength(chain)
+    return (s) => {
+      const at = mod(s, length)
+      return holds.some(
+        ([a, b]) =>
+          b - a >= length - EPSILON || [at - length, at, at + length].some((x) => x >= a && x <= b),
+      )
+    }
+  }
   const { length: L, width: W } = stock
   const free = freeSides(input)
   const allFree = free.every((f) => f)
   // outward normal of the loop: right of the tangent for a counter-clockwise loop
   const sign = signedArea(chain) >= 0 ? 1 : -1
-  const [lo, hi] = side === 'outside' ? [0, sw] : side === 'inside' ? [-sw, 0] : [-sw / 2, sw / 2]
+  const [lo, hi] = slotReach(input)
   const tol = EPSILON
   const inside = (p: Vec2) => p[0] >= -tol && p[0] <= L + tol && p[1] >= -tol && p[1] <= W + tol
   /** The stock side a ray from `q` along `n` leaves the rectangle through is held (ties: any). */
@@ -110,7 +137,7 @@ export function holdTest(input: TabHoldInput): (s: number) => boolean {
 }
 
 /** Does a tab centred at `c` hold over its whole span (sampled at most a step apart, ends too)? */
-function spanHolds(held: (s: number) => boolean, c: number, width: number): boolean {
+export function spanHolds(held: (s: number) => boolean, c: number, width: number): boolean {
   const m = Math.max(1, Math.ceil(width / TAB_HOLD_STEP))
   for (let k = 0; k <= m; k++) if (!held(c - width / 2 + (width * k) / m)) return false
   return true
@@ -121,6 +148,8 @@ function spanHolds(held: (s: number) => boolean, c: number, width: number): bool
  * nominal tab that does not hold moves, in index order, to the nearest candidate (every
  * `TAB_HOLD_STEP` along the loop) that holds and keeps centres at least `width` from the tabs
  * already placed; equal distances go to the one further along. A tab with no such candidate stays.
+ * With `holds` (DF1285) a candidate whose stock also runs straight out to a held side goes first:
+ * scrap joined sideways can be a thin finger along a free side.
  */
 export function resolveTabs(
   input: TabHoldInput,
@@ -151,6 +180,16 @@ export function resolveTabs(
     const a = mod(j - K, N)
     return pre[a + 2 * K + 1]! - pre[a]! === 0
   }
+  const straight =
+    input.holds === undefined
+      ? undefined
+      : holdTest({
+          chain: input.chain,
+          side: input.side,
+          slotWidth: input.slotWidth,
+          width: w,
+          stock: input.stock,
+        })
   const valid = new Map<number, boolean>()
   const candidate = (j: number): boolean => {
     let v = valid.get(j)
@@ -173,18 +212,20 @@ export function resolveTabs(
   for (const i of bad) {
     const c = mod(nominal[i]!, length)
     const j0 = Math.round(c / h)
-    let best: number | undefined
-    for (let d = 0; d <= Math.ceil(N / 2) + 1 && best === undefined; d++) {
-      // both neighbours at this grid step; the nearer, then the one further along, wins
-      const options = [j0 + d, j0 - d]
-        .map((j) => ({ j: mod(j, N), dist: circ(j * h, c), ahead: j >= j0 }))
-        .sort((a, b) => a.dist - b.dist || (a.ahead === b.ahead ? 0 : a.ahead ? -1 : 1))
-      for (const o of options)
-        if (candidate(o.j) && free(o.j * h)) {
-          best = o.j * h
-          break
-        }
+    const nearest = (also: (c: number) => boolean): number | undefined => {
+      for (let d = 0; d <= Math.ceil(N / 2) + 1; d++) {
+        // both neighbours at this grid step; the nearer, then the one further along, wins
+        const options = [j0 + d, j0 - d]
+          .map((j) => ({ j: mod(j, N), dist: circ(j * h, c), ahead: j >= j0 }))
+          .sort((a, b) => a.dist - b.dist || (a.ahead === b.ahead ? 0 : a.ahead ? -1 : 1))
+        for (const o of options)
+          if (candidate(o.j) && free(o.j * h) && also(o.j * h)) return o.j * h
+      }
+      return undefined
     }
+    const best =
+      (straight === undefined ? undefined : nearest((x) => spanHolds(straight, x, w))) ??
+      nearest(() => true)
     if (best === undefined) unheld.push(i)
     else {
       centres[i] = best
@@ -210,6 +251,16 @@ function nominalCentres(op: Profile, length: number): number[] {
   return tabCentres(length, op.tabs)
 }
 
+/** The hold test's input for a profile of one closed loop on its local stock. */
+export const profileHoldInput = (op: Profile, stock: TabHoldInput['stock']): TabHoldInput => ({
+  chain: profileChain(op).chain,
+  side: op.side,
+  slotWidth: op.slotWidth,
+  width: op.tabs.width,
+  stock,
+  ...(op.tabs.holds === undefined ? {} : { holds: op.tabs.holds }),
+})
+
 /**
  * The resolved tab centres of a profile on its local stock (`stock`: the face rectangle). Open
  * paths and blind grooves build no tabs (empty). Nominal v0.1 centres may exceed the loop length
@@ -228,8 +279,7 @@ export function resolveProfileTabs(
   if (!closed || op.depth !== undefined)
     return { centres: [], nominal: [], moved: [], unheld: [], anyHeld: true }
   const nominal = nominalCentres(op, chainLength(chain))
-  const input = { chain, side: op.side, slotWidth: op.slotWidth, width: op.tabs.width, stock }
-  return resolveTabs(input, nominal, op.tabs.positions !== undefined)
+  return resolveTabs(profileHoldInput(op, stock), nominal, op.tabs.positions !== undefined)
 }
 
 /** Where a profile's tab bands are built: an outline, the centres along it, and how deep. */

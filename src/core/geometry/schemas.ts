@@ -190,6 +190,10 @@ const TabsSchema = z.strictObject({
   lift: z.number().exactOptional(),
   lifts: z.array(z.number()).readonly().exactOptional(),
   positions: z.array(z.number()).readonly().exactOptional(),
+  holds: z
+    .array(z.tuple([z.number(), z.number()]).readonly())
+    .readonly()
+    .exactOptional(),
 } satisfies Record<keyof ProfileTabs, z.ZodType>)
 export const ProfileGeometrySchema = z.strictObject({
   kind: z.literal('profile'),

@@ -245,7 +245,7 @@ const TEXT: Readonly<Record<DfmWarningCode, Render>> = {
     'No corner takes a relief: the shape has no sharp inside corner, or none is picked.',
   // v0.4 TB1 (design-v0.4.md § Tabs relocate off free sides)
   'dfm.tabsRelocated': (p) =>
-    `${num(p['moved'])} of ${num(p['count'])} tabs moved off sides where the slot leaves no stock beyond the cut.`,
+    `${num(p['moved'])} of ${num(p['count'])} tabs moved from where they would hold nothing.`,
   'design.split': (p, L, name) => splitText(p, L, name),
   // part frame PF1 (proposal-stock-and-part.md#implementation-pf1)
   'dfm.partOutsideStock': () => 'The part frame reaches outside the stock. Move or resize it.',
@@ -260,8 +260,8 @@ const TEXT: Readonly<Record<DfmWarningCode, Render>> = {
     `This cut reaches into ${String(p['partName'])}, another part on the shared stock. Move it, or move the parts apart.`,
   'dfm.tabsNoHold': (p) =>
     Array.isArray(p['indices'])
-      ? `${num(p['count']) - num(p['held'])} of ${num(p['count'])} tabs lie where the slot leaves no stock beyond the cut, so they hold nothing. Move them to a side with stock.`
-      : `Only ${num(p['held'])} of ${num(p['count'])} tabs fit where stock remains beyond the slot. The others hold nothing: use fewer tabs or a larger stock.`,
+      ? `${num(p['count']) - num(p['held'])} of ${num(p['count'])} tabs hold nothing: beyond the slot there is no stock, or only scrap that comes loose. Move them to where the stock stays in one piece.`
+      : `Only ${num(p['held'])} of ${num(p['count'])} tabs fit where the stock beyond the slot stays in one piece. The others hold nothing: use fewer tabs or a larger stock.`,
   'dfm.reach': (p, L) =>
     typeof p['fluteLength'] === 'number'
       ? `No tool in the library cuts walls ${L(p['depth'])} deep with its flutes (longest flute length ${L(p['fluteLength'])}, ${L(p['margin'])} kept spare). Below the flutes the shank rubs the wall: add a tool with longer flutes or a reduced shank.`

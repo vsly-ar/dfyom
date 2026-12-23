@@ -10,6 +10,7 @@ import { localStock, type StockSize } from '../../../../core/geometry/face'
 import { profileChain, profileOutlines } from '../../../../core/geometry/outline'
 import { withoutReliefs } from '../../../../core/geometry/relief'
 import { resolveProfileTabs } from '../../../../core/geometry/tab-hold'
+import { withTabHolds } from '../../../../core/geometry/tab-scrap'
 import { chainLength, chainPointAt, closestOnChains } from '../../../../core/geometry/2d/measure'
 import { arcRadius, elementLength, type Loop } from '../../../../core/geometry/2d/model'
 import type { Region2dPort } from '../../../../core/geometry/2d/port'
@@ -62,7 +63,12 @@ export function profileTabs(
   const hit = byOp.get(key)
   if (hit !== undefined) return hit ?? undefined
   const input = toGeometryInput(loaded.part, loaded.stock, port)
-  const g = input.isOk() ? input.unwrap().operations.find((o) => o.id === operationId) : undefined
+  // DF1285: with where tabs hold in any case, for the previews of other tabs (`resolve`)
+  const g = input.isOk()
+    ? withTabHolds(input.unwrap().operations, input.unwrap().stock, port, {
+        always: operationId,
+      }).find((o) => o.id === operationId)
+    : undefined
   const out =
     // an onion skin holds the part instead: no tabs to show or place
     g?.kind === 'profile' && g.skin === undefined

@@ -173,6 +173,12 @@ test('FR5: an outline duplicated, cloned to 42 tags and planned as one row × 42
 
   // ── a row that cuts the neighbours' tabs off is a finding in Design ───────────────────────
   await page.keyboard.press('ControlOrMeta+1')
+  // entered positions stay: counted tabs keep off the neighbour's slot by themselves (DF1285)
+  await call('design.profile.update', {
+    partId,
+    operationId: 'profile1',
+    tabs: { positions: ['12', '31.7', '51.4', '71.1'] },
+  })
   await call('design.clones.update', {
     partId,
     featureId: 'clones1',
