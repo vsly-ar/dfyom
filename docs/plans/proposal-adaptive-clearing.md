@@ -866,6 +866,23 @@ The last is slower, as the closed dogbone above: adaptive is chosen for its load
 
 **Widened profile slots (AC7b): measured, not built.** The band is one piece all round the part, so where a clamp narrows it the split keeps nothing adaptive: the 24 × 18 part with its front side blocked falls back with or without the split (104 s in 6061 at 50 %, 53 s at 100 %). Nor would it pay: the free band takes adaptive 838 s against 104 s by offset passes.
 
+#### A relief's narrow lobe (DF1278): measured, not built
+
+A plain pass still falls back whole when the opening leaves a relief's lobe that is itself too narrow for adaptive; seeded and open passes send that lobe to the offset run. The same rule was tried here on 2026-12-23. The lobe needs a relief wider than its neck, the neck some 1.1–1.25 D wide; dogbones of radius 1–1.7 R on a 40 × 30 pocket gave none.
+
+Pocket 60 × 45 r4, 6 mm deep, Ø 6 with the planner's own ratings, one or two such reliefs (60 shapes per load), 0.2 mm allowance; the 100 × 70 rows have two reliefs:
+
+| Case                        | Split applies | Whole fallback (s) | Split (s) |
+| --------------------------- | ------------- | ------------------ | --------- |
+| Aluminium, 50 % (the start) | 8 of 60       | 2747–2768          | 4146–4218 |
+| Aluminium, 100 %            | 10 of 60      | 2748–2771          | 1896–1934 |
+| Hardwood 50 %, 100 × 70     | –             | 139                | 300       |
+| Hardwood 100 %, 100 × 70    | –             | 139                | 184       |
+| Aluminium 50 %, 100 × 70    | –             | 6956               | 10184     |
+| Aluminium 100 %, 100 × 70   | –             | 6960               | 4543      |
+
+Slower at the load adaptive starts with, quicker only at full load in metal, and rarely reached: not built. The other shapes fall back whole with the split too; in the one looked into, the main piece's own boundary loop failed after the opening. Dogbones of radius 1.1–1.3 R fall back whole as well, their cause not looked into (DF1322).
+
 ### Partly cleared pockets (DF1161)
 
 Built 2026-12-22. An adaptive pocket that an earlier operation had cut part of (the bands' [partial cover](../modes/plan-v0.2.md#material-left-for-later-cuts-df61)) was cut by offset rings at the slot values, and nothing said so.
