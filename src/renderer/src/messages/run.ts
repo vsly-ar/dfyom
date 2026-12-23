@@ -1697,6 +1697,10 @@ export const runMessages = {
     /** An option of the select: an operation's first pass, or a later pass. */
     operationStart: (line: number) => `Operation start · line ${line.toLocaleString('en-GB')}`,
     pass: (k: number, line: number) => `Pass ${k} · line ${line.toLocaleString('en-GB')}`,
+    /** DF1222: inside the pass, a few seconds of cutting before the stop. */
+    near: (line: number) => `Near where it stopped · line ${line.toLocaleString('en-GB')}`,
+    stopNear: (label: string, at: number, stop: number) =>
+      `Inside ${label} (line ${at.toLocaleString('en-GB')}), ${(stop - at).toLocaleString('en-GB')} lines before where it stopped (line ${stop.toLocaleString('en-GB')}).`,
     /** DF248: an option with its place (pass, operation, copy) before the step and line. */
     placed: (where: string, step: string) => `${where} · ${step}`,
     copy: (n: number, count: number) => `copy ${n}/${count}`,
@@ -2898,8 +2902,13 @@ export const runMessages = {
     resumePointLaser: (label: string, laser: string) =>
       `${label} · laser${laser === '' ? '' : ` ${laser}`}`,
     stoppedHere: (point: string) => `${point} (stopped here)`,
+    /** DF1222: the options before the operations; the first is the default. */
+    resumeNear: (line: number) => `Near where it stopped · line ${line.toLocaleString('en-GB')}`,
+    resumePass: (line: number) => `Start of that pass · line ${line.toLocaleString('en-GB')}`,
     resumeNote:
       'The run waits at the tool first: check or change it and set Z zero, then continue. The spindle starts and the machine moves to the operation’s start at the clearance height.',
+    resumeLineNote:
+      'The run waits at the tool first: check or change it and set Z zero, then continue. The spindle starts, and the tool goes down at the plunge feed where it has already cut.',
     resume: 'Resume run',
     resumeMachine: 'Resume on the machine',
     /** DF85: the plan was edited since the stop. */
@@ -3719,6 +3728,11 @@ export const runMessages = {
       fromLine: (line: number) => `From line ${line}`,
       near: 'Resume near where it stopped',
       nearInfo: 'About resuming near',
+      /** DF1222: inside the pass, where the tool has just cut. */
+      nearInsideHint: (line: number, from: number) =>
+        `From line ${line}, a few seconds of cutting before the interrupted lines. Lines ${line}–${from} are cut again, in air.`,
+      pass: 'Resume from the pass’s start',
+      passInfo: 'About the pass’s start',
       nearHint: (line: number, label: string | undefined, from: number) =>
         `From ${label === undefined ? 'the pass start' : label} at line ${line}, just before the interrupted lines. Lines ${line}–${from} are cut again, mostly in air.`,
       /** DF203: the suggestion is the change the run waited at. */

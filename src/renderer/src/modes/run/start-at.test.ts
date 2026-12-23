@@ -52,6 +52,12 @@ describe('Start at (DF129 RC3)', () => {
       { value: 'p:15', label: 'Pocket 1 · Pass 2 · line 15', group: 'Pocket 1 · tool 1: Flat 6' },
       { value: 'line', label: 'Choose a line…' },
     ])
+    // DF1222: near a stop, before the operations
+    expect(startAtOptions(points, [12]).slice(0, 3)).toEqual([
+      { value: 'beginning', label: 'Beginning' },
+      { value: 'p:12', label: 'Near where it stopped · line 12' },
+      expect.objectContaining({ value: 'p:10' }),
+    ])
     // DF248: a plan program's points name their pass row and Clones copy
     const placed = [
       {

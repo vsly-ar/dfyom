@@ -15,6 +15,7 @@ import { machineTopZ } from './goto'
 import { envelopeOf } from './grbl/envelope'
 import { machineSettings } from './grbl/emulator/settings'
 import { interruptionOf, originalLine } from './interruption'
+import { nearStop } from './near-stop'
 import { RunRecorder, type RunJournal } from './journal'
 import { FILE_SPIN_UP_SECONDS, resumePoints, resumeProgram, scanProgram } from './recovery'
 
@@ -245,5 +246,38 @@ describe('the interruption record', () => {
       },
     })
     expect(resumed.suggestion?.line).toBe(byRole[i]!.line)
+  })
+
+  it('DF1222: a stop inside a pass suggests a start near it, with the pass start beside it', () => {
+    const e = expectOk(exportProgram(testPartExport(testMachine()), OPTS))
+    const scan = scanProgram(e.lines, { lineRoles: e.lineRoles })
+    const own = resumePoints(scan)
+    const at = (executing: number) => ({
+      sent: executing + 20,
+      acknowledged: executing + 8,
+      executing,
+    })
+    const of = (stop: number, reason: Parameters<typeof interruptionOf>[1], roles = true) =>
+      interruptionOf(record(e.lines, at(stop)), reason, {
+        program: e.lines,
+        ...(roles ? { lineRoles: e.lineRoles } : {}),
+      })
+    const all = e.lines.map((_, k) => k + 1).filter((l) => nearStop(scan, own, l) !== undefined)
+    const stops = [0, 0.3, 0.6, 0.9].map((f) => all[Math.floor(f * all.length)]!)
+    for (const stop of stops) {
+      const i = of(stop, 'connectionLost')
+      const pass = own.filter((p) => p.line <= stop).at(-1)!.line
+      expect(i.suggestion).toEqual({ line: nearStop(scan, own, stop), kind: 'near' })
+      expect(i.pass?.line).toBe(pass)
+      expect(i.suggestion!.line).toBeGreaterThan(pass)
+      expect(i.suggestion!.line).toBeLessThan(stop)
+      expect(scan[i.suggestion!.line - 1]!.role).toBe('cut')
+      expect(i.safest!.line).toBeLessThanOrEqual(pass)
+      // the progress after the power went is no progress; a file has no roles
+      const power = of(stop, 'machinePowerLost')
+      expect(power.suggestion).toEqual(power.safest)
+      expect(power.pass).toBeUndefined()
+      expect(of(stop, 'connectionLost', false).suggestion?.kind).not.toBe('near')
+    }
   })
 })

@@ -13,7 +13,15 @@ import { exportPlan } from '../post/plan-export'
 import { createToolpathCache } from '../toolpath/cache'
 import { planSetup } from '../plan/plan.fixture'
 import { programOperations, secondsOf, type RunOperation } from './operations'
-import { copyAt, linePlace, planFeatures, programCopies, resumeMapping, runLevels } from './places'
+import {
+  copyAt,
+  linePlace,
+  planFeatures,
+  programCopies,
+  resumeLineMapping,
+  resumeMapping,
+  runLevels,
+} from './places'
 
 const region2d = nodeRegion2d()
 
@@ -239,6 +247,15 @@ describe('the resume after a stop (DF248)', () => {
       line: 40,
       place: { planOperationId: 'op1', passId: 'op1.walls', pass: 'Pocket 1 × 3 · Walls' },
     })
+  })
+
+  it('DF1222: a line of the same program: the place of the point before it', () => {
+    expect(resumeLineMapping(47, points)).toEqual({
+      kind: 'same',
+      line: 47,
+      place: { planOperationId: 'op1', passId: 'op1.walls', pass: 'Pocket 1 × 3 · Walls' },
+    })
+    expect(resumeLineMapping(47, undefined)).toEqual({ kind: 'same', line: 47 })
   })
 
   it('a changed plan: by operation and pass, at its first line in the new program', () => {

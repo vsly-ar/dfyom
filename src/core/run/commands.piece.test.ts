@@ -333,6 +333,57 @@ describe('the same piece or a new one', () => {
     }
   })
 
+  it('near where it stopped (DF1222): named by the check, and the pocket ends from there', async () => {
+    const t = await facedPocket(10)
+    const pocket = t.s.plan(t.planId).setups.at(-1)!.operations[1]!.id
+    await connect(t, 'virtual')
+    type Checked = {
+      program: { points: ResumePoint[]; near?: { line: number; pass: number; programHash: string } }
+    }
+    const read = async (args: object = {}) =>
+      (expectOk(await check(t, { program: true, ...args })) as Checked).program
+    // nothing ran yet
+    expect((await read()).near).toBeUndefined()
+    await start(t, {}, pocket, 0)
+    const record = t.status().operationRecord!
+    const entry = record.operations.find((o) => o.stopLine !== undefined)!
+    const { near, points } = await read()
+    expect(near).toMatchObject({ programHash: record.programHash })
+    expect(near!.line).toBeLessThan(entry.stopLine!)
+    expect(near!.line).toBeGreaterThan(near!.pass)
+    expect(near!.pass).toBe(points.filter((p) => p.line <= entry.stopLine!).at(-1)!.line)
+    // no gate is easier: the piece is asked, a new one is refused
+    const at = { fromLine: near!.line, programHash: near!.programHash }
+    expectAsked(await check(t, { fromLine: near!.line }))
+    expectErrCode(await check(t, { fromLine: near!.line, piece: 'new' }), 'plan.check')
+    expectOk((await start(t, { ...at, piece: 'same' })) as never)
+    expect(statuses(t)).toEqual(['done', 'done'])
+    // a run to its end has no stop
+    expect((await read()).near).toBeUndefined()
+  })
+
+  it('no near point once the plan changed (DF1222)', async () => {
+    const t = await facedPocket(10)
+    const pocket = t.s.plan(t.planId).setups.at(-1)!.operations[1]!.id
+    await connect(t, 'virtual')
+    await start(t, {}, pocket, 0)
+    const near = async () =>
+      (expectOk(await check(t, { program: true })) as { program: { near?: object } }).program.near
+    expect(await near()).toBeDefined()
+    expectOk(
+      await t.run(
+        'plan.operation.update',
+        {
+          planId: t.planId,
+          planOperationId: pocket,
+          passes: [{ feeds: { overrides: { feedRate: '321' } } }],
+        },
+        ui,
+      ),
+    )
+    expect(await near()).toBeUndefined()
+  })
+
   it('a new piece refused by the start leaves the old record', async () => {
     let moved = false
     const t = await twoPockets(false, () => moved)

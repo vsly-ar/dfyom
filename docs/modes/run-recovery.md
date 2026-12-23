@@ -128,7 +128,8 @@ Options as cards, the recommended one first and marked, each with what it costs:
 
 | Option                                         | Text                                                                                                                             | Starts                                                                                |
 | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| **Resume near where it stopped** (recommended) | "From the start of pass 3 of Pocket 2 (line 4,705), just before the interrupted lines. Re-cuts about 40 s of air."               | The resume pre-flight at that [resume point](#choosing-where-to-resume)               |
+| **Resume near where it stopped** (recommended) | "From line 4,790, a few seconds of cutting before the interrupted lines. Lines 4,790–4,812 are cut again, in air."               | The resume pre-flight at that [resume point](#choosing-where-to-resume)               |
+| **Resume from the pass's start**               | "From the pass start at line 4,705."                                                                                             | The pre-flight at that line                                                           |
 | **Resume from the operation's start**          | "From the start of Pocket 2 (line 4,120). Re-cuts about 4 min of air: the safest choice if you are unsure the stock stayed put." | The pre-flight at the operation (as M5)                                               |
 | **Choose a line…**                             | "Pick another resume point in the gCode panel."                                                                                  | The pre-flight's "Start at" set to "Line" ([§ Start from a line](#start-from-a-line)) |
 | **Start the setup again**                      | "From the beginning; everything already cut is re-cut in air."                                                                   | The normal pre-flight                                                                 |
@@ -152,6 +153,7 @@ The general feature behind resume, also usable without an interruption (testing 
 | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Operation start**     | A plan program's section/operation starts (M5); a file's tool-change markers and whole-line operation comments before a retract.                                                                                                                                                                                                                                                                                                                                                                          |
 | **Pass start**          | A DFYOM program (its line map, since [DF225 U3](#resume-points-by-role-hardening-df225-u3)): the first `approach` line before each entry, or the first move of a [level that stays down](#levels-that-stay-down-df699). A file: the first feed move after a retract: a rapid (`G0`) that reaches the program's own rapid height (the height the program rapids at between cuts), then X/Y rapids, then a plunge or ramp. Each level of a pocket and each depth pass that is entered from above starts so. |
+| **Near the stop**       | Inside a pass, a few seconds of cutting before a stop, where the tool has cleared the way down ([DF1222](#near-where-it-stopped-hardening-df1222)).                                                                                                                                                                                                                                                                                                                                                       |
 | **Any line** (advanced) | Any line after the first motion, behind "Choose a line…" with findings (below) ([Q169](#questions-for-the-user)).                                                                                                                                                                                                                                                                                                                                                                                         |
 
 **Findings for a chosen line** (warning tone in the pre-flight, the start allowed after reading them):
@@ -162,11 +164,11 @@ The general feature behind resume, also usable without an interruption (testing 
 - **Across a tool change:** the line is after tool change n: the lead-in waits at that tool. A line before the last tool change of the run: "You resume with tool 1: change back to it and set its Z zero at the wait."
 - **Incremental distance (`G91`) at the line:** allowed (the lead-in puts the tool exactly at the line's start point), with "This part of the program moves incrementally." for files.
 
-**The suggestion** after an interruption: the **latest pass start at or before the lower bound** (the executing estimate at the last report, else the acknowledged line minus the planner's 15 blocks counted in planner blocks, as M5), never inside a ramp; if the operation has no pass starts (a single-pass profile), its operation start ([Q160](#questions-for-the-user)). After a Stop the same rule applies to `lastRun` (M5 keeps operation granularity unless the user picks "Resume near where it stopped").
+**The suggestion** after an interruption or a Stop: [near where it stopped](#near-where-it-stopped-hardening-df1222), inside the pass (hardening DF1222); else the **latest pass start at or before the lower bound** (the executing estimate at the last report, else the acknowledged line minus the planner's 15 blocks counted in planner blocks, as M5), never inside a ramp; if the operation has no pass starts (a single-pass profile), its operation start ([Q160](#questions-for-the-user)).
 
 ## The lead-in
 
-The resumed program = **lead-in + the program's lines from the resume line on, unchanged** (except that the first line gets its modal motion word when it relies on one: `X10 Y5` under modal `G2` becomes `G2 X10 Y5`, since GRBL cannot set `G2`/`G3` without axis words). For an operation start of a plan, M5's post-exported re-entry stays as it is; the lead-in below generalises it to any resume point, for plans and files, from the parsed modal state at the line:
+The resumed program = **lead-in + the program's lines from the resume line on, unchanged** (except [fast moves over the cut](#the-way-down-and-a-moved-work-zero) after a start inside a level, and that the first line gets its modal motion word when it relies on one: `X10 Y5` under modal `G2` becomes `G2 X10 Y5`, since GRBL cannot set `G2`/`G3` without axis words). For an operation start of a plan, M5's post-exported re-entry stays as it is; the lead-in below generalises it to any resume point, for plans and files, from the parsed modal state at the line:
 
 1. `G90 G94 G17 G21|G20`, `G54` (units, distance, feed mode, plane, offset as at the line; a file's `G20` stays `G20`).
 2. `M5`, then `G53 G0 Z<top>`: spindle off and straight up to the machine's **tool-change height** (since hardening DF169 the [tool-change position](../architecture/grbl.md#tool-change-position-hardening-df169): its set machine Z, else the top of the travel, MPos Z −pull-off), whatever the work zero; then `G53 G0 X<x> Y<y>` when the machine sets a tool-change X Y.
@@ -175,7 +177,7 @@ The resumed program = **lead-in + the program's lines from the resume line on, u
 5. Coolant as at the line (`M7`/`M8`, when the program used it), then the spindle as at the line, `M3|M4 S<rpm>`, and the spin-up dwell `G4 P<s>` (the plan's spindle spin-up; files: 5 s, [Q172](#questions-for-the-user)). A hand-switched spindle (the machine has no PWM spindle): a program pause "Start the spindle at 18,000 rpm" instead.
 6. `G0 X<x> Y<y>`: above the line's start point (the parsed position before the line) at the tool-change height.
 7. `G0 Z<approach>`: down to the **approach height** above the start point: the program's own rapid height there (the operation's retract height for plans; for files the last `G0` Z of the program before the line), never below the start Z + 1 mm.
-8. `G1 Z<start z> F<plunge>`: plunge at feed to the line's start Z (the plan operation's plunge feed; files: the last Z-only feed before the line, else half the feed in effect), skipped when the start Z is the approach height.
+8. `G1 Z<start z> F<plunge>` (a start inside a level: from the clearance height, [DF1222](#the-way-down-and-a-moved-work-zero)): plunge at feed to the line's start Z (the plan operation's plunge feed; files: the last Z-only feed before the line, else half the feed in effect), skipped when the start Z is the approach height.
 9. `F<feed>` in effect at the line (with `G1` when the line's motion is linear), then the program's lines.
 
 The lead-in is shown as its own section in the gCode panel ("Lead-in", muted), drawn in the 3D view (rapids dashed), counted in progress, and checked against the travel with the rest (the top, the start point, the approach). Overrides restart at 100 % (a reset cleared them); the pre-flight says so when the run had them changed.
@@ -415,6 +417,55 @@ Pocket levels enter the next level without travel since [DF241](plan-v0.3.md#sta
 - **Piece and earlier cuts:** nothing new. A start at such a line asks for the [piece](run-operations.md#the-same-piece-or-a-new-one-hardening-df694) and needs the proof of earlier cuts as any line does.
 - **Not for programs without roles** (files, and the suggestion read from the journal after a crash): there the latest point may be the operation's start. The pre-flight still offers the levels of a plan's program.
 - **Tests:** `recovery.test.ts` (rectangular pockets with a helix, ramp and plunge entry and a region pocket with an island: every level has a point; a heightmap cut line by line up to each point, the tool at the point's start removes nothing; on the virtual machine the program moves the same from each point on), `commands.piece.test.ts` (asked without `piece`, refused as `earlierUnfinished` on a new piece, allowed on the same).
+
+## Near where it stopped (hardening DF1222)
+
+The user's decision, 2026-12-22: a Stop should not cost a whole pass or operation, above all when the run was stopped to correct a work zero. So the default start after a stop is **near** it: inside the pass, a few seconds of cutting before the stop. `nearStop` in `src/core/run/near-stop.ts`.
+
+### The point
+
+It is counted back from the **earliest line that may not have been finished**: the executing line, else the acknowledged one minus a full planner (`lowerBound`; the stop line of the [run record](run-operations.md#the-run-record-across-jobs)). A line that was acknowledged only proves that it was received.
+
+From there back along the path **at least 3 s at the programmed feeds and at least 10 mm**, whichever is farther. A line count would not do: adaptive lines are 0.1 mm long, a facing row is one line.
+
+- 3 s covers how old the estimate may be: 0.2 s between status reports, up to 1 s in the journal, twice that at a 200 % feed override, and an estimate one line off.
+- 10 mm lets a fast cut (or one of short lines) run in over what is cut before it meets material.
+
+The start is the latest line that far back which:
+
+- is a cut (role `cut`) at one Z, and so is the move before it, at the same Z: never inside a ramp, helix, plunge, lead-in, lead-out or link, nor at the drop beside a tab;
+- is at the lowest Z its pass has cut: never on a tab, nor on a higher step of a slope;
+- lies after the start of the pass, so after the operation's start and the last tool change;
+- is not in a laser stretch (the beam would burn the place again).
+
+Without such a line the start is the [pass start](#choosing-where-to-resume), then the operation's start. A file, and the program read from the journal after DFYOM was closed, have no roles: they keep the pass start. The near point also needs what a start at a line needs: the unchanged program, and the record of a stopped run on the same kind of connection. After "The machine lost power" it is the operation's start, as before.
+
+**Why the way down is clear:** the tool stood at that very point at that Z, moving on from a finished cut. No cutter in the library is wider below than above, so everything over the point is gone. This holds for a V-bit and on a slope as well.
+
+### The way down, and a moved work zero
+
+After a corrected zero the stock no longer lies where the program has it: with a lower Z zero the floor already cut stands higher than its Z by the difference. A start inside a level (any line that qualifies as above, a typed one too) therefore differs from the [usual lead-in](#the-lead-in):
+
+- The rapid ends at the **highest rapid height of the tool run** (the clearance height), not at the last rapid's, which may lie inside a pocket. From there the tool is **fed** all the way down, at the last plunge feed, at most half the slowest cut of the operation. It still waits at the tool first.
+- **Fast moves over the level's earlier cut are fed as cuts** for the rest of the operation: links at the slowest cut feed, rapids down at the plunge feed, and cuts sped up because nothing was left (adaptive) at the usual cutting feed. This concerns moves at the level's Z and above it, up to the height the operation first came down to, over the area cut at that Z (15 mm around it). Links are only 0.2 mm up, so without this a zero 0.5 mm lower would send them through 0.3 mm of material at the machine's top speed. The start does not know whether the zero will change (it may at the tool wait), so it always does this.
+- The lines keep their numbers; only their feed and `G0`/`G1` differ. The program on disk, its hash and the goldens do not change.
+
+**Assumed**, checked for a zero moved by 1 mm in X, Y and Z:
+
+- What was cut before the stop keeps the old zero: a step of the difference stays in the floor where the tool does not pass again. For an exact floor, start at the operation.
+- Cuts keep their feed and take the difference on top of their depth. With a lower zero the first turns after the start cut that skin at full width. Above a few tenths in metal, start at the operation.
+- Later operations count on the earlier ones as planned, as after any zero set between two operations.
+
+### Where it is offered
+
+- **Resume run?** (after a Stop, and from the failure dialog): **Resume at** lists "Near where it stopped · line n" first, chosen; then "Start of that pass", then the operations. After a changed plan only the operations, as before. **Starts at** names its pass, copy and line.
+- **Recovery panel:** the recommended "Resume near where it stopped"; "Resume from the pass's start" and "Resume from the operation's start" stay below it.
+- **Start run?** opened by "Resume from where it stopped…": the same point, when that operation is the one the last run stopped in.
+- **Agents:** `run.job.check { program: true }` returns `program.near { line, pass, programHash }`, and `lastRun.interruption.suggestion` has the kind `near`, with `pass` beside it. They start with `run.job.start { fromLine, programHash }`; the piece must be said, and no gate changes.
+
+A new piece is refused there as at every line inside an operation ("start at Facing 1 instead of a line"). A re-export for another work zero gives the same program (Run checks the hash), so the line is still valid after zeroing.
+
+**Tests:** `near-stop.test.ts` (a height grid of 0.25 mm over six programs: adaptive clone group, offset pocket, profile with tabs, facing, slope, V-bit chamfer; at 46 of 83 stops there is a near point, the others keep the pass start; the way down removes nothing, no fast move meets material, the final stock is the whole run's; with the zero moved by 1 mm down, up, or down and sideways still no fast move meets material), `interruption.test.ts`, `commands.piece.test.ts`, `RunPiece.test.tsx`, `RunMode.recovery.test.tsx`, e2e `run-piece`.
 
 ## Start at and resume name the place (hardening DF248)
 

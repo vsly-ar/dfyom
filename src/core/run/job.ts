@@ -76,6 +76,7 @@ import {
   scanProgram,
   type ResumedProgram,
 } from './recovery'
+import { nearStop } from './near-stop'
 import { alignmentGate } from './alignment'
 import { runPlanHash } from './plan-hash'
 import { recordKey } from './operation-record'
@@ -311,6 +312,11 @@ const CheckedProgramSchema = z.object({
       copy: z.object({ name: z.string(), n: z.number().int(), count: z.number().int() }).optional(),
     }),
   ),
+  // DF1222: where to resume the last run inside the pass it stopped in, the start of that pass and
+  // the program's hash (docs/modes/run-recovery.md#near-where-it-stopped-hardening-df1222)
+  near: z
+    .object({ line: z.number().int(), pass: z.number().int(), programHash: z.string() })
+    .optional(),
 })
 type CheckedProgram = z.output<typeof CheckedProgramSchema>
 
@@ -345,6 +351,36 @@ function checkedProgram(
       ...linePlace(program, copies, p.line),
     })),
   }
+}
+
+/**
+ * DF1222: the point near the last run's stop in `program`, when it is the very program the run's
+ * stop line numbers, the start there would continue it (`stoppedAt`), and the progress is real (the
+ * machine did not lose power).
+ */
+async function nearLastStop(
+  m: MachineService,
+  key: string | undefined,
+  program: SenderProgram,
+  points: CheckedProgram['points'],
+): Promise<CheckedProgram['near']> {
+  const { operationRecord: record, lastRun } = m.status()
+  if (record === undefined || record.key !== key || record.programHash === undefined)
+    return undefined
+  if (lastRun?.jobId === record.jobId && lastRun.interruption?.reason === 'machinePowerLost')
+    return undefined
+  const entry = record.operations.findLast(
+    (e) => e.jobId === record.jobId && (e.status === 'stopped' || e.status === 'completedStopped'),
+  )
+  if (entry?.stopLine === undefined || entry.first === undefined || entry.laser !== undefined)
+    return undefined
+  const line = nearStop(scanProgram(program.lines, program), points, entry.stopLine, entry.first)
+  if (line === undefined) return undefined
+  const hash = await programHash(program.lines)
+  if (stoppedAt(record, key, hash, line, m.target === 'serial')?.index !== entry.index)
+    return undefined
+  const pass = points.filter((p) => p.line <= line).at(-1)?.line ?? entry.first
+  return { line, pass, programHash: hash }
 }
 
 /** DF248: the plan operation whose lines hold `line` (the last to start at or before it). */
@@ -1921,16 +1957,28 @@ export const runJobCheck = defineCommand({
       const r = await numbered(1)
       if (r.isOk()) lined = r.unwrap()
     }
-    const program =
+    const read =
       args.program === true
-        ? {
-            program: checkedProgram(
-              senderProgram(lined),
-              lined.operationLines.map((o) => o.fromLine),
-              lined.operationLines,
-            ),
-          }
-        : {}
+        ? checkedProgram(
+            senderProgram(lined),
+            lined.operationLines.map((o) => o.fromLine),
+            lined.operationLines,
+          )
+        : undefined
+    const near =
+      read === undefined || args.from !== undefined || args.airPass !== undefined
+        ? undefined
+        : await nearLastStop(
+            m,
+            recordKey({
+              plan: { planId, setupId: setup.id },
+              planHash: runPlanHash(plan, setup.id),
+            }),
+            senderProgram(lined),
+            read.points,
+          )
+    const program =
+      read === undefined ? {} : { program: { ...read, ...(near === undefined ? {} : { near }) } }
     const airPass =
       e.airPass === undefined
         ? {}

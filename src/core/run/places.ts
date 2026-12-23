@@ -186,6 +186,17 @@ export function resumeMapping(
   return { kind, line, place: { ...place } }
 }
 
+/** DF1222: a resume at `line` of the stopped run's own program: the place of the point before it. */
+export function resumeLineMapping(
+  line: number,
+  points: readonly (LinePlace & { readonly line: number })[] | undefined,
+): ResumeMapping {
+  const point = points?.filter((p) => p.line <= line).at(-1)
+  if (point === undefined) return { kind: 'same', line }
+  const { line: _line, ...place } = point
+  return { kind: 'same', line, place: { ...place } }
+}
+
 // ── Levels on the card ────────────────────────────────────────────────────────────────────
 
 /** One level of the run card: its label, progress (0–1) and seconds left at the run's pace. */

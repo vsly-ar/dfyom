@@ -25,6 +25,7 @@ import {
   type ParserState,
   type SpindleDir,
 } from './grbl/emulator/gcode'
+import { easedLines, insideStart, type InsideStart } from './near-stop'
 import { touchOffLines, type ProgramPass, type SenderProgram } from './grbl/sender'
 
 /** Spin-up dwell of a file's lead-in (Q172), s. A plan's is the post's spin-up. */
@@ -517,6 +518,16 @@ function entryStart(scan: readonly ScannedLine[], k: number): number {
   return before
 }
 
+/** The first line that may not have been finished when a run stopped (Q160). */
+export function lowerBound(at: {
+  readonly executing: number
+  readonly acknowledged: number
+  readonly plannerBlocks?: number | undefined
+}): number {
+  const blocks = Math.max(PLANNER_BLOCKS, at.plannerBlocks ?? 0)
+  return at.executing > 0 ? at.executing : Math.max(0, at.acknowledged - blocks - 1)
+}
+
 /**
  * The suggested resume point after an interruption (Q160): the latest resume point at or before
  * the lower bound of where the run stopped – the executing line at the last report, else the
@@ -538,8 +549,7 @@ export function suggestResume(
   let suggestion: ResumePoint | undefined
   if (at.waitingAt !== undefined) suggestion = points.find((p) => p.line > (at.waitingAt ?? 0))
   if (suggestion === undefined) {
-    const blocks = Math.max(PLANNER_BLOCKS, at.plannerBlocks ?? 0)
-    const lower = at.executing > 0 ? at.executing : Math.max(0, at.acknowledged - blocks - 1)
+    const lower = lowerBound(at)
     suggestion = points.filter((p) => p.line <= lower).at(-1) ?? points[0]
   }
   if (suggestion === undefined) return undefined
@@ -648,12 +658,21 @@ export function resumeProgram(
   const until = opts.until === undefined ? undefined : Math.min(n, Math.max(from, opts.until))
   // DF718: the surface and spot the line's tool is zeroed on, as its own tool change names them
   const touchOff = at.tool === undefined ? [] : touchOffLines(program.lines, at.tool.line)
-  const leadIn = leadInLines(at, opts, touchOff)
+  // DF1222: inside a level the zero may have moved since the stop: down and across at a feed
+  const inside = insideStart(scan, from, program.lineOps)
+  const leadIn = leadInLines(at, opts, touchOff, inside)
   const end = until ?? n
   const leadOut = until === undefined ? [] : leadOutLines(scan, until, opts)
   const rest = program.lines.slice(from - 1, end)
   const first = restateMotion(scan, program.lines, from)
   if (first !== undefined && first.index < rest.length) rest[first.index] = first.text
+  const perMm = at.before.parser.metric ? 1 : 1 / MM_PER_INCH
+  const body =
+    inside === undefined
+      ? rest
+      : easedLines(scan, rest, from, inside.eased, (f) =>
+          formatNumber(f * perMm, perMm === 1 ? 1 : 2),
+        )
   const offset = leadIn.length - (from - 1)
   const sections: { fromLine: number; label: string }[] = [{ fromLine: 1, label: 'Lead-in' }]
   const current = program.sections.filter((s) => s.fromLine <= from).at(-1)
@@ -668,7 +687,7 @@ export function resumeProgram(
     ...(until === undefined ? {} : { until }),
     leadOut,
     program: {
-      lines: [...leadIn, ...rest, ...leadOut],
+      lines: [...leadIn, ...body, ...leadOut],
       sections,
       ...shiftLineMap(program, leadIn, from, end, leadOut.length),
     },
@@ -767,7 +786,12 @@ function restateMotion(
 }
 
 /** The lead-in's lines in the program's units at the line (docs/modes/run-recovery.md#the-lead-in). */
-function leadInLines(at: ScannedLine, opts: LeadInOptions, touchOff: readonly string[]): string[] {
+function leadInLines(
+  at: ScannedLine,
+  opts: LeadInOptions,
+  touchOff: readonly string[],
+  inside: InsideStart | undefined,
+): string[] {
   const s = at.before.parser
   const inch = !s.metric
   const per = inch ? 1 / MM_PER_INCH : 1
@@ -805,15 +829,18 @@ function leadInLines(at: ScannedLine, opts: LeadInOptions, touchOff: readonly st
   // the program's own rapid height there, never closer than 1 mm above a start point below it;
   // a start at or above it is reached by the rapid; without one, 1 mm above the start (or Z 0)
   const rapid = at.rapidZ
+  // DF1222: inside a level from over the stock, whatever the new zero is
   const approachZ =
-    rapid === undefined
-      ? Math.max(z, 0) + APPROACH_MIN_MM
-      : z < rapid - EPS
-        ? Math.max(rapid, z + APPROACH_MIN_MM)
-        : z
+    inside !== undefined && inside.approachZ > z + EPS
+      ? inside.approachZ
+      : rapid === undefined
+        ? Math.max(z, 0) + APPROACH_MIN_MM
+        : z < rapid - EPS
+          ? Math.max(rapid, z + APPROACH_MIN_MM)
+          : z
   out.push(`G0 Z${num(approachZ)}`)
   if (approachZ - z > EPS) {
-    const plunge = at.plungeFeed ?? (s.feed > 0 ? s.feed / 2 : undefined)
+    const plunge = inside?.plunge ?? at.plungeFeed ?? (s.feed > 0 ? s.feed / 2 : undefined)
     out.push(plunge === undefined ? `G0 Z${num(z)}` : `G1 Z${num(z)} F${feed(plunge)}`)
   }
   // the distance mode and feed at the line; its motion word goes on its first motion line

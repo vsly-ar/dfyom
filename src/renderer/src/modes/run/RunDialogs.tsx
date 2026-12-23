@@ -30,7 +30,7 @@ import {
   TruncatedText,
   Tooltip,
 } from '../../ui'
-import { resumeMapping } from '../../../../core/run/places'
+import { resumeLineMapping, resumeMapping } from '../../../../core/run/places'
 import { placeText } from './start-at'
 import { useReplica, useSettings, useShell } from '../../shell/ShellContext'
 import type { Interruption } from '../../../../core/run/interruption'
@@ -58,6 +58,7 @@ import {
 import {
   useRun,
   useRunStore,
+  startLineOf,
   waitKey,
   type PreflightCheck,
   type SoftLimitFinding,
@@ -277,12 +278,20 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
   )
   // DF248: where the resume starts in the program exported now, and how it was found
   const startProgram = useRun((s) => s.startProgram)
-  const mapping = resume
-    ? resumeMapping(from, startProgram?.points, {
-        changed: changes?.changed === true || changes?.notCut !== undefined,
-        stopGone: changes?.removed === true && asked === undefined,
-      })
-    : undefined
+  // DF1222: near the stop, or at the start of that pass, instead of an operation's start
+  const near = useRun((s) => s.near)
+  const startAt = useRun((s) => s.startAt)
+  const resumeLine = resume ? startLineOf(startAt) : undefined
+  const byOperation = resume && resumeLine === undefined
+  const mapping =
+    resume && resumeLine !== undefined
+      ? resumeLineMapping(resumeLine, startProgram?.points)
+      : resume
+        ? resumeMapping(from, startProgram?.points, {
+            changed: changes?.changed === true || changes?.notCut !== undefined,
+            stopGone: changes?.removed === true && asked === undefined,
+          })
+        : undefined
   const settingsCheck = useRun((s) => s.settingsCheck)
   // a real machine: finalized plans and matching settings only (run-machine.md#pre-flight-on-a-real-machine)
   const serial = status.connection.target === 'serial'
@@ -355,7 +364,7 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
     checkKey,
     setupToCheck,
     canCheck,
-    resume ? from?.from : undefined,
+    byOperation ? from?.from : undefined,
     air ? { lift: airLift } : undefined,
   )
   const { current } = start
@@ -379,7 +388,11 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
       ? a.startRun(info?.setup.id, undefined, start.at, {
           airPass: { lift: airLift, lowLift: airLowLift },
         })
-      : a.startRun(info?.setup.id, resume ? from?.from : undefined, resume ? undefined : start.at))
+      : a.startRun(
+          info?.setup.id,
+          byOperation ? from?.from : undefined,
+          byOperation ? undefined : start.at,
+        ))
   // DF143: a draft or settled plan on a real machine: "Finalize and start" instead of refusing
   const finalize = useFinalizeAndStart({
     open,
@@ -478,23 +491,37 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
             </label>
             <Select
               id={resumeId}
-              options={points.map((x) => {
-                const label =
-                  x.laser === undefined
-                    ? m.resumePoint(x.label, x.tool, x.toolName)
-                    : m.resumePointLaser(x.label, x.laser)
-                return {
-                  value: x.from,
-                  label: x === stoppedIn ? m.stoppedHere(label) : label,
-                }
-              })}
+              options={[
+                ...(near === undefined
+                  ? []
+                  : [
+                      { value: `line:${near.line}`, label: m.resumeNear(near.line) },
+                      ...(startProgram?.points.find((x) => x.line === near.pass)?.kind === 'pass'
+                        ? [{ value: `line:${near.pass}`, label: m.resumePass(near.pass) }]
+                        : []),
+                    ]),
+                ...points.map((x) => {
+                  const label =
+                    x.laser === undefined
+                      ? m.resumePoint(x.label, x.tool, x.toolName)
+                      : m.resumePointLaser(x.label, x.laser)
+                  return {
+                    value: x.from,
+                    label: x === stoppedIn ? m.stoppedHere(label) : label,
+                  }
+                }),
+              ]}
               // DF248: nothing maps to a stop in a removed operation: no start until one is chosen
               {...(mapping?.kind === 'none'
                 ? { value: '', placeholder: m.resumeChoose }
-                : from === undefined
-                  ? {}
-                  : { value: from.from })}
-              onValueChange={(v) => a.setResumeFrom(v)}
+                : resumeLine !== undefined
+                  ? { value: `line:${resumeLine}` }
+                  : from === undefined
+                    ? {}
+                    : { value: from.from })}
+              onValueChange={(v) =>
+                v.startsWith('line:') ? a.setResumeLine(Number(v.slice(5))) : a.setResumeFrom(v)
+              }
             />
           </div>
           {mapping === undefined ? null : (
@@ -529,7 +556,7 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
           <div className={styles['notice']} role="note">
             <Icon name="info" />
             <div>
-              <p className={styles['why']}>{m.resumeNote}</p>
+              <p className={styles['why']}>{byOperation ? m.resumeNote : m.resumeLineNote}</p>
             </div>
           </div>
         </>

@@ -126,7 +126,7 @@ test('run: a start after a stopped run is on the same piece; a new one is sent b
   await zeroXyz(page)
 
   // ── a first start has no piece; stopped in the pocket ───────────────────────────────────────
-  const held = await atProgress(dfyom.app, page, 'Pocket 1 · Clearing', 0.2, [
+  const held = await atProgress(dfyom.app, page, 'Pocket 1 · Clearing', 0.5, [
     { name: 'job.pause', args: 'job' },
   ])
   await inspector.getByRole('button', { name: 'Start run' }).click()
@@ -144,7 +144,9 @@ test('run: a start after a stopped run is on the same piece; a new one is sent b
   // ── the pocket counts on the facing: the same piece ───────────────────────────────────────────
   await inspector.getByRole('button', { name: 'Resume from…' }).click()
   const resume = page.getByRole('dialog', { name: 'Resume run?' })
-  await expect(resume.getByRole('combobox', { name: 'Resume at' })).toHaveText(/Pocket 1/)
+  // DF1222: near the stop comes first and is chosen; its pass and the operations follow
+  const at = resume.getByRole('combobox', { name: 'Resume at' })
+  await expect(at).toHaveText(/^Near where it stopped · line [\d,]+$/, { timeout: 60_000 })
   const piece = resume.getByRole('radiogroup', { name: 'Piece' })
   await expect(piece).toBeVisible({ timeout: 60_000 })
   await samePiece(resume)
@@ -152,6 +154,11 @@ test('run: a start after a stopped run is on the same piece; a new one is sent b
   const start = resume.getByRole('button', { name: 'Resume run' })
   await expect(start).toBeEnabled({ timeout: 60_000 })
   await shots(page, 'asked')
+  await at.click()
+  await expect(page.getByRole('option').first()).toHaveText(/^Near where it stopped/)
+  await expect(page.getByRole('option', { name: /^Facing 1/ }).first()).toBeVisible()
+  await shots(page, 'near-list')
+  await page.keyboard.press('Escape')
 
   // ── a new one: start at the facing ──────────────────────────────────────────────────────────
   await piece.getByRole('radio', { name: 'New piece' }).click()
@@ -160,7 +167,7 @@ test('run: a start after a stopped run is on the same piece; a new one is sent b
   await shots(page, 'new')
   // the way out is under its (i)
   await resume.getByRole('button', { name: 'About Earlier operation not finished' }).click()
-  await expect(page.getByText(/start at Facing 1, or mark it as already cut/).last()).toBeVisible()
+  await expect(page.getByText(/start at Facing 1 instead of a line/).last()).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(resume).toBeVisible()
 

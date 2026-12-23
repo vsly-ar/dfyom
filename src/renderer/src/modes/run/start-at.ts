@@ -36,8 +36,15 @@ export function placeText(p: LinePlace, fallback: string | undefined): string | 
  * each option names its place too (pass, operation, copy: `placeText`), so the chosen one says it
  * in the closed select: "Pocket 1 × 48 · Walls · copy 12/48 · Pass 3 · line 1,234".
  */
-export function startAtOptions(points: readonly PlacedPoint[]): SelectOption<StartAtValue>[] {
-  const out: SelectOption<StartAtValue>[] = [{ value: 'beginning', label: m.beginning }]
+export function startAtOptions(
+  points: readonly PlacedPoint[],
+  /** DF1222: the lines near a stop, listed first after the beginning. */
+  near: readonly number[] = [],
+): SelectOption<StartAtValue>[] {
+  const out: SelectOption<StartAtValue>[] = [
+    { value: 'beginning', label: m.beginning },
+    ...near.map((line) => ({ value: `p:${line}` as const, label: m.near(line) })),
+  ]
   let group: string = m.beforeOperations
   let operation: string | undefined
   let pass = 1

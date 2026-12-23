@@ -3,6 +3,7 @@
 // the navigator, against the fake bridge (run-mode.fixture.tsx: a project with a real plan and a
 // scripted machine). One of the RunMode*.test.tsx files, split by topic so they run in parallel
 // (hardening DF434). Doc: docs/conventions/ui.md#run-mode-safety-ui, #testing
+import type { Interruption } from '../../../../core/run/interruption'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { libraryInput, machineValues } from '../../../../core/library/library.fixture'
@@ -405,7 +406,12 @@ describe('Recovery panel (DF129 RC5)', () => {
   /** A plan run streaming, then lost: the status main pushes with the interruption. */
   async function interrupted(
     t: Awaited<ReturnType<typeof renderRun>>,
-    patch: { programHash?: string; reason?: 'connectionLost' | 'controllerReset' } = {},
+    patch: {
+      programHash?: string
+      reason?: 'connectionLost' | 'controllerReset'
+      suggestion?: NonNullable<Interruption['suggestion']>
+      pass?: NonNullable<Interruption['pass']>
+    } = {},
   ) {
     const plan = t.plan()
     const setup = plan.setups[0]!
@@ -459,7 +465,8 @@ describe('Recovery panel (DF129 RC5)', () => {
           operation: { planOperationId: ops[0]!.id, label: 'Pocket 1' },
           spindle: { dir: 'cw', rpm: 18000 },
           programHash: patch.programHash ?? 'hash-1',
-          suggestion: { line: 15, kind: 'pass' },
+          suggestion: patch.suggestion ?? { line: 15, kind: 'pass' },
+          ...(patch.pass === undefined ? {} : { pass: patch.pass }),
           safest: { line: 10, kind: 'operation', label: 'Pocket 1 · tool 1: Flat 6' },
         },
       },
@@ -616,6 +623,43 @@ describe('Recovery panel (DF129 RC5)', () => {
     expect(t.callsOf('run.job.start').at(-1)).toMatchObject({
       planId: t.plan().id,
       fromLine: 15,
+      programHash: 'hash-1',
+    })
+  })
+
+  it('a stop inside a pass (DF1222): near it, the start of the pass, the operation’s start', async () => {
+    const t = await renderRun()
+    await connectAndHome(t)
+    await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
+    await interrupted(t, {
+      reason: 'controllerReset',
+      suggestion: { line: 18, kind: 'near' },
+      pass: { line: 15, kind: 'pass' },
+    })
+    await t.user.click(await screen.findByRole('button', { name: 'Later' }))
+    const inspector = screen.getByRole('complementary', { name: 'Inspector' })
+    const panel = within(inspector).getByRole('region', { name: 'Run interrupted' })
+    t.machine.push({ state: 'Idle', homed: true })
+    await t.user.click(within(panel).getByRole('button', { name: /Choose how to continue/ }))
+    const near = within(panel).getByRole('button', { name: /Resume near where it stopped/ })
+    expect(near).toHaveTextContent('Recommended')
+    expect(near).toHaveTextContent('line 18')
+    expect(
+      within(panel).getByRole('button', { name: /Resume from the pass’s start/ }),
+    ).toHaveTextContent('line 15')
+    expect(
+      within(panel).getByRole('button', { name: /Resume from the operation’s start/ }),
+    ).toHaveTextContent('line 10')
+    await t.user.click(near)
+    const preflight = await screen.findByRole('dialog', { name: 'Start run?' })
+    expect(await within(preflight).findByRole('combobox', { name: 'Start at' })).toHaveTextContent(
+      'Near where it stopped · line 18',
+    )
+    const start = await within(preflight).findByRole('button', { name: 'Start at line 18' })
+    await waitFor(() => expect(start).toBeEnabled())
+    await t.user.click(start)
+    expect(t.callsOf('run.job.start').at(-1)).toMatchObject({
+      fromLine: 18,
       programHash: 'hash-1',
     })
   })

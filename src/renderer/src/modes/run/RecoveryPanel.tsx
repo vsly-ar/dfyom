@@ -995,15 +995,26 @@ function ChooseStep({
         text:
           i.waiting !== undefined
             ? c.nearWaitingHint(s.line, i.waiting.tool?.n)
-            : i.executing <= s.line
-              ? c.nearStartHint(s.line)
-              : c.nearHint(
-                  s.line,
-                  s.kind === 'operation' ? s.label : undefined,
-                  Math.max(s.line, i.executing),
-                ),
+            : s.kind === 'near'
+              ? c.nearInsideHint(s.line, Math.max(s.line, i.executing))
+              : i.executing <= s.line
+                ? c.nearStartHint(s.line)
+                : c.nearHint(
+                    s.line,
+                    s.kind === 'operation' ? s.label : undefined,
+                    Math.max(s.line, i.executing),
+                  ),
         onClick: () => a.openRecoveryStart({ kind: 'point', line: s.line }, hash),
         recommended: true,
+      })
+    if (i.pass !== undefined && i.pass.line !== safest?.line)
+      options.push({
+        key: 'pass',
+        title: c.pass,
+        value: c.fromLine(i.pass.line),
+        info: c.passInfo,
+        text: c.nearHint(i.pass.line, undefined, Math.max(i.pass.line, i.executing)),
+        onClick: () => a.openRecoveryStart({ kind: 'point', line: i.pass!.line }, hash),
       })
     if (safest !== undefined && safest.line !== s?.line)
       options.push({

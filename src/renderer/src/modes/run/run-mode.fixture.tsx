@@ -91,6 +91,8 @@ export interface Machine {
    * record: refused without `piece`, and with a new one ("start at Facing 1").
    */
   pieceStarts?: readonly (string | number)[]
+  /** DF1222: the point near the last run's stop the check's program names. */
+  near?: { line: number; pass: number; programHash: string }
 }
 
 /** Answers the run commands like main and the virtual machine would, and pushes statuses. */
@@ -210,7 +212,14 @@ export function scriptMachine(bridge: FakeBridge): Machine {
       ...(air === undefined ? {} : { airPass: air }),
       ...(m.waitsForTool === undefined ? {} : { waitsForTool: m.waitsForTool }),
       ...(program === true
-        ? { program: { lines, sections: [{ fromLine: 1, label: 'Pocket 1' }], points } }
+        ? {
+            program: {
+              lines,
+              sections: [{ fromLine: 1, label: 'Pocket 1' }],
+              points,
+              ...(m.near === undefined || from !== undefined ? {} : { near: m.near }),
+            },
+          }
         : {}),
       ...(resumed === undefined
         ? {}

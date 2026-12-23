@@ -11,7 +11,16 @@
 import { z } from 'zod'
 import { PortSchema, TARGET_KINDS, Vec3Schema } from './host/protocol'
 import type { RunJournal } from './journal'
-import { resumePoints, scanProgram, suggestResume, type ResumePoint } from './recovery'
+import { headAt, headChanges } from '../post/grbl/head-change'
+import { nearStop } from './near-stop'
+import {
+  lowerBound,
+  resumePoints,
+  scanProgram,
+  suggestResume,
+  type ResumePoint,
+  type ScannedLine,
+} from './recovery'
 
 /** Why a run ended without DFYOM wanting it to (docs/modes/run-recovery.md#what-dfyom-keeps). */
 export const INTERRUPTION_REASONS = [
@@ -47,7 +56,8 @@ export type Waiting = z.output<typeof WaitingSchema>
 
 const PointSchema = z.object({
   line: z.number().int(),
-  kind: z.enum(['operation', 'pass']),
+  /** `near`: inside a pass, shortly before the stop (DF1222). */
+  kind: z.enum(['operation', 'pass', 'near']),
   label: z.string().exactOptional(),
 })
 
@@ -135,6 +145,8 @@ export const InterruptionSchema = z.object({
   programHash: z.string().exactOptional(),
   /** The suggested resume point (Q160) and the operation start it belongs to ("safest"). */
   suggestion: PointSchema.exactOptional(),
+  /** DF1222: with a `near` suggestion, the start of its pass. */
+  pass: PointSchema.exactOptional(),
   safest: PointSchema.exactOptional(),
   /**
    * DF129 RC6: the interrupted run itself started at a line: that line and its lead-in's length,
@@ -187,16 +199,32 @@ export function originalLine(
   return Math.min(line - resumed.leadIn + resumed.fromLine - 1, resumed.until ?? Infinity)
 }
 
-const pointOf = (p: ResumePoint): z.output<typeof PointSchema> => ({
+const pointOf = (p: z.output<typeof PointSchema>): z.output<typeof PointSchema> => ({
   line: p.line,
   kind: p.kind,
   ...(p.label === undefined ? {} : { label: p.label }),
 })
 
+/** DF1222: the point near a stop; none for a laser, whose beam would burn the same place again. */
+function nearIn(
+  lines: readonly string[],
+  scan: readonly ScannedLine[],
+  points: readonly ResumePoint[],
+  lower: number,
+  first: number,
+): z.output<typeof PointSchema> | undefined {
+  const line = nearStop(scan, points, lower, first)
+  if (line === undefined) return undefined
+  const heads = headChanges(lines)
+  if (heads.isErr() || headAt(heads.unwrap(), line) === 'laser') return undefined
+  return { line, kind: 'near' }
+}
+
 /**
  * The interruption of a run from its final record (`state: interrupted`, or a Stop the operator
  * then marked `machinePowerLost`): lines mapped to the original program, and the suggestion –
- * the latest resume point at or before the lower bound (Q160); for `machinePowerLost` the
+ * near where it stopped (DF1222, `nearStop`), else the latest resume point at or before the lower
+ * bound (Q160); for `machinePowerLost` the
  * operation start, since the progress after the power went is fiction (Q171). `program`: the
  * streamed program's lines; `operationStarts`: a plan's operation lines in it (not resumed).
  */
@@ -244,13 +272,16 @@ export function interruptionOf(
   const wait = record.waiting
   const waitingAt =
     wait !== undefined ? map(wait.line) : input.waiting === true ? acknowledged : undefined
+  const at = { executing, acknowledged, plannerBlocks: record.machine.plannerBlocks }
   const s = suggestResume(points, {
-    executing,
-    acknowledged,
+    ...at,
     ...(waitingAt === undefined ? {} : { waitingAt }),
-    plannerBlocks: record.machine.plannerBlocks,
   })
-  const suggestion = reason === 'machinePowerLost' ? s?.safest : s?.suggestion
+  const near =
+    reason === 'machinePowerLost' || waitingAt !== undefined || s === undefined
+      ? undefined
+      : nearIn(lines, scan, points, lowerBound(at), s.safest.line)
+  const suggestion = reason === 'machinePowerLost' ? s?.safest : (near ?? s?.suggestion)
   const section =
     record.position.section === 'Lead-in'
       ? record.job.sections.find((x) => x.label !== 'Lead-in')?.label
@@ -302,6 +333,7 @@ export function interruptionOf(
     spindle: { dir: record.position.modal.spindle, rpm: record.position.modal.spindleSpeed },
     ...(hash === undefined ? {} : { programHash: hash }),
     ...(suggestion === undefined ? {} : { suggestion: pointOf(suggestion) }),
+    ...(near === undefined || s === undefined ? {} : { pass: pointOf(s.suggestion) }),
     ...(s === undefined ? {} : { safest: pointOf(s.safest) }),
     ...(resumed === undefined
       ? {}

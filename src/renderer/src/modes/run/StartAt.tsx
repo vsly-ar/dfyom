@@ -21,6 +21,7 @@ import {
   startLineOf,
   useRun,
   useRunStore,
+  type NearPoint,
   type PreflightCheck,
   type ResumePreviewView,
   type StartAt,
@@ -36,6 +37,7 @@ export function useStartProgram():
       readonly lines: readonly string[]
       readonly sections: readonly { readonly fromLine: number; readonly label: string }[]
       readonly points: readonly ResumePoint[]
+      readonly near?: NearPoint | undefined
     }
   | undefined {
   const file = useRun((s) => s.file)
@@ -150,14 +152,25 @@ export function StartAtSection({
   // DF226 RO5: the stop line's resume point, once the program's points are known
   useEffect(() => {
     if (program !== undefined && stopResume?.placed === false)
-      store.getState().placeStopResume(program.points)
+      store.getState().placeStopResume(program.points, program.near)
   }, [program, stopResume, store])
   const selectId = useId()
   const lineId = useId()
   const hintId = useId()
   const a = store.getState()
   const points = useMemo(() => program?.points ?? [], [program])
-  const options = useMemo(() => startAtOptions(points), [points])
+  // DF1222: near the last run's stop, as the program or the recovery panel says it
+  const suggested = useRun((s) => s.status.lastRun?.interruption?.suggestion)
+  const nears = useMemo(() => {
+    const lines = [
+      ...(program?.near === undefined ? [] : [program.near.line]),
+      ...(suggested?.kind === 'near' ? [suggested.line] : []),
+    ]
+    const now = startLineOf(startAt)
+    // one of them: the chosen one, when they differ
+    return lines.includes(now ?? -1) ? [now!] : lines.slice(0, 1)
+  }, [program, suggested, startAt])
+  const options = useMemo(() => startAtOptions(points, nears), [points, nears])
   if (program === undefined)
     return current?.state === 'checking' ? <p className={styles['hint']}>{m.loading}</p> : null
   const total = program.lines.length
@@ -171,7 +184,9 @@ export function StartAtSection({
   // at a line, DF129 RC5) shows as a chosen line
   const asLine =
     startAt.kind === 'line' ||
-    (startAt.kind === 'point' && !points.some((p) => p.line === startAt.line))
+    (startAt.kind === 'point' &&
+      !nears.includes(startAt.line) &&
+      !points.some((p) => p.line === startAt.line))
   const value: StartAtValue =
     startAt.kind === 'beginning' ? 'beginning' : asLine ? 'line' : `p:${startAt.line}`
   const choose = (v: StartAtValue) => {
@@ -212,6 +227,7 @@ export function StartAtSection({
           label={stopResume.label}
           stop={stopResume.stopLine}
           at={asked}
+          near={nears.includes(asked)}
           onStop={() => a.setStartAt({ kind: 'line', line: stopResume.stopLine })}
         />
       ) : startAt.kind === 'point' && startAt.snappedFrom !== undefined ? (
@@ -268,6 +284,7 @@ export function StartAtSection({
           asked={startAt.kind === 'line' ? startAt.line : undefined}
           onLine={goTo}
           until={stopAfter ? thenLabel : undefined}
+          near={asked !== undefined && nears.includes(asked)}
         />
       )}
     </section>
@@ -333,12 +350,15 @@ function StopNote({
   label,
   stop,
   at,
+  near,
   onStop,
 }: {
   points: readonly ResumePoint[] | undefined
   label: string
   stop: number
   at: number
+  /** DF1222: `at` is near the stop, not a pass's start. */
+  near: boolean
   onStop(): void
 }): React.JSX.Element {
   // the pass number as "Start at" counts them: the operation start is pass 1
@@ -349,7 +369,9 @@ function StopNote({
     <div className={styles['notice']} role="note" data-stop-note="">
       <Icon name="info" />
       <div>
-        <p className={styles['why']}>{m.stopSnapped(label, pass, at, stop)}</p>
+        <p className={styles['why']}>
+          {near ? m.stopNear(label, at, stop) : m.stopSnapped(label, pass, at, stop)}
+        </p>
         {at === stop ? null : (
           <div className={styles['buttons']}>
             <Button size="sm" onClick={onStop}>
@@ -417,6 +439,7 @@ function StartPreview({
   asked,
   onLine,
   until,
+  near = false,
 }: {
   current: Exclude<PreflightCheck, { state: 'idle' }> | undefined
   units: UnitSystem
@@ -425,6 +448,8 @@ function StartPreview({
   onLine(n: number): void
   /** DF226 RO5: "Stop after" this operation: the program ends at its end with the lead-out. */
   until?: string | undefined
+  /** DF1222: near a stop, where the tool goes down in what it has cut. */
+  near?: boolean
 }): React.JSX.Element {
   if (current === undefined || current.state === 'checking')
     return (
@@ -442,7 +467,14 @@ function StartPreview({
   const len = (mm: number) => formatLength(mm, units)
   const warnings = preview.findings.flatMap((f): { key: string; text: string; from?: number }[] =>
     f.rule === 'inMaterial'
-      ? [{ key: 'inMaterial', text: m.findings.inMaterial(len(f.z), runMessages.dro.units[units]) }]
+      ? near
+        ? []
+        : [
+            {
+              key: 'inMaterial',
+              text: m.findings.inMaterial(len(f.z), runMessages.dro.units[units]),
+            },
+          ]
       : f.rule === 'ramp'
         ? [{ key: 'ramp', text: m.findings.ramp(f.helix, f.from), from: f.from }]
         : f.rule === 'incremental'

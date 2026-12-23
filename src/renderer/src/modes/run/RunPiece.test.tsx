@@ -23,12 +23,29 @@ const chosen = (d: Scope) =>
     .filter((r) => r.getAttribute('aria-checked') === 'true')
 
 describe('the same piece or a new one (DF694)', () => {
-  const resume = async (t: T) => {
+  const resume = async (t: T, at?: 'stop') => {
     const setup = t.plan().setups.at(-1)!
     const [first, second] = setup.operations.map((o) => o.id)
     t.machine.pieceStarts = [second!]
     await connectAndHome(t)
-    act(() => runStoreOf(t.bridge).getState().openResume(second))
+    if (at === 'stop')
+      act(() =>
+        t.machine.push({
+          state: 'Idle',
+          lastRun: {
+            jobId: 'run-0',
+            planId: t.plan().id,
+            setupId: setup.id,
+            outcome: 'stopped',
+            planOperationId: second!,
+          },
+        }),
+      )
+    act(() =>
+      runStoreOf(t.bridge)
+        .getState()
+        .openResume(at === 'stop' ? undefined : second),
+    )
     return { d: await dialogOf('Resume run?'), first: first!, second: second!, setup }
   }
 
@@ -82,6 +99,50 @@ describe('the same piece or a new one (DF694)', () => {
     expect(t.callsOf('run.job.start')).toEqual([
       { planId: t.plan().id, setupId: setup.id, from: first },
     ])
+  })
+
+  it('Resume from: near where it stopped comes first and is chosen (DF1222)', async () => {
+    const t = await renderRun()
+    t.machine.near = { line: 18, pass: 15, programHash: 'hash-1' }
+    const { d, second, setup } = await resume(t, 'stop')
+    const at = d.getByRole('combobox', { name: 'Resume at' })
+    await waitFor(() => expect(at).toHaveTextContent('Near where it stopped · line 18'))
+    const start = d.getByRole('button', { name: 'Resume run' })
+    await waitFor(() => expect(start).toBeEnabled())
+    expect(t.callsOf('run.job.check').at(-1)).toMatchObject({ fromLine: 18 })
+    expect(t.callsOf('run.job.check').at(-1)).not.toHaveProperty('from')
+    await expectNoAxeViolations()
+    // the start of that pass and the operations follow
+    await t.user.click(at)
+    const names = (await screen.findAllByRole('option')).map((o) => o.textContent)
+    expect(names.slice(0, 2)).toEqual([
+      'Near where it stopped · line 18',
+      'Start of that pass · line 15',
+    ])
+    expect(names.at(-1)).toMatch(/ · tool \d+: /)
+    await t.user.click(screen.getByRole('option', { name: /^Start of that pass/ }))
+    await waitFor(() => expect(t.callsOf('run.job.check').at(-1)).toMatchObject({ fromLine: 15 }))
+    // an operation: as before; the line is gone
+    act(() => runStoreOf(t.bridge).getState().setResumeFrom(second))
+    await waitFor(() => expect(t.callsOf('run.job.check').at(-1)).toMatchObject({ from: second }))
+    expect(t.callsOf('run.job.check').at(-1)).not.toHaveProperty('fromLine')
+    act(() => runStoreOf(t.bridge).getState().setResumeLine(18))
+    await waitFor(() => expect(t.callsOf('run.job.check').at(-1)).toMatchObject({ fromLine: 18 }))
+    await waitFor(() => expect(start).toBeEnabled())
+    await t.user.click(start)
+    const [sent] = t.callsOf('run.job.start')
+    expect(sent).toMatchObject({ setupId: setup.id, fromLine: 18, programHash: 'hash-1' })
+    expect(sent).not.toHaveProperty('from')
+  })
+
+  it('an operation asked for stays chosen; near is still in the list (DF1222)', async () => {
+    const t = await renderRun()
+    t.machine.near = { line: 18, pass: 15, programHash: 'hash-1' }
+    const { d, second } = await resume(t)
+    await piece(d)
+    await waitFor(() => expect(runStoreOf(t.bridge).getState().near).toBeDefined())
+    expect(d.getByRole('combobox', { name: 'Resume at' })).not.toHaveTextContent('Near')
+    expect(t.callsOf('run.job.check').at(-1)).toMatchObject({ from: second })
   })
 
   it('Start at a line: the piece for that line only; the beginning has none', async () => {

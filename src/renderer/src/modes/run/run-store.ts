@@ -543,6 +543,15 @@ export interface CheckedProgramView {
   readonly sections: readonly { readonly fromLine: number; readonly label: string }[]
   /** DF248: with their places (pass row, Clones copy). */
   readonly points: readonly PlacedPoint[]
+  /** DF1222: near the last run's stop, inside its pass. */
+  readonly near?: NearPoint | undefined
+}
+
+/** DF1222: a start near a stop: its line, the start of that pass, and the program they number. */
+export interface NearPoint {
+  readonly line: number
+  readonly pass: number
+  readonly programHash: string
 }
 
 /**
@@ -753,6 +762,12 @@ export interface RunState {
    * docs/modes/run-machine.md#section-resume-m5.
    */
   readonly resumeFrom: string | undefined
+  /**
+   * DF1222: resume mode starts near the stop once the program says where that is (`near`), and
+   * what it said, for the "Resume at" options while the dialog is open.
+   */
+  readonly resumeNear: boolean
+  readonly near: NearPoint | undefined
   /** The run job this window started (M7: a followed run it did not start was started elsewhere). */
   readonly startedHere: string | undefined
   /**
@@ -1019,6 +1034,8 @@ export interface RunState {
    */
   confirmSkip(): Promise<void>
   setResumeFrom(planOperationId: string): void
+  /** DF1222: resume mode at a line of the stopped run's program (`near`). */
+  setResumeLine(line: number): void
   /**
    * DF226 RO5: "Resume from where it stopped…" of a stopped or completed (stopped) row of the run's
    * operation record: the pre-flight at the resume point at or before its stop line (placed once the
@@ -1028,7 +1045,7 @@ export interface RunState {
    */
   openStopResume(entry: RecordEntry): void
   /** DF226 RO5: sets the stop resume's start line from the program's resume points (once). */
-  placeStopResume(points: readonly ResumePoint[]): void
+  placeStopResume(points: readonly ResumePoint[], near?: NearPoint): void
   setStopAfter(stopAfter: boolean): void
   /** DF129 RC3: the pre-flight's start line. */
   setStartAt(at: StartAt): void
@@ -1684,6 +1701,8 @@ export function createRunStore(
       stopResume: undefined,
       stopAfter: false,
       resumeFrom: undefined,
+      resumeNear: false,
+      near: undefined,
       startedHere: undefined,
       startedLeadIn: undefined,
       ...NO_PIECE,
@@ -1995,6 +2014,9 @@ export function createRunStore(
           preflightCheck: { state: 'idle' },
           startProgram: undefined,
           // PW7: an operation cut in sections resumes at the section's first pass
+          // DF1222: near the stop, unless another start is meant
+          resumeNear: from === undefined && !skipped,
+          near: undefined,
           resumeFrom:
             from ??
             (skipped
@@ -2044,9 +2066,18 @@ export function createRunStore(
           dockReveal: nextReveal(s.dockReveal),
         }))
       },
-      placeStopResume(points) {
+      placeStopResume(points, near) {
         const r = get().stopResume
         if (r === undefined || r.placed) return
+        // DF1222: inside the pass, when the last run's stop is this one
+        if (near !== undefined && near.line >= (r.first ?? 1) && near.line <= r.stopLine) {
+          set({
+            ...ASK_PIECE,
+            stopResume: { ...r, placed: true },
+            startAt: { kind: 'point', line: near.line },
+          })
+          return
+        }
         const point = stopResumePoint(points, r)
         set({
           ...ASK_PIECE,
@@ -2171,7 +2202,21 @@ export function createRunStore(
           ...(target.next.id === undefined ? {} : { skipStart: { jobId, from: target.next.id } }),
         })
       },
-      setResumeFrom: (resumeFrom) => set({ resumeFrom, ...ASK_PIECE }),
+      setResumeFrom: (resumeFrom) =>
+        set({
+          resumeFrom,
+          ...ASK_PIECE,
+          resumeNear: false,
+          startAt: { kind: 'beginning' },
+          startHash: undefined,
+        }),
+      setResumeLine: (line) =>
+        set((s) => ({
+          ...ASK_PIECE,
+          resumeNear: false,
+          startAt: { kind: 'point', line },
+          startHash: s.near?.programHash,
+        })),
       setPiece: (piece) => set({ piece, newPiece: piece === 'new' }),
       setRunKind: (runKind) =>
         set((s) => ({
@@ -2727,7 +2772,15 @@ export function createRunStore(
           const read = whole.ok
             ? (whole.value as { program?: Omit<CheckedProgramView, 'key'> }).program
             : undefined
-          if (read !== undefined && !closed()) set({ startProgram: { key: programKey, ...read } })
+          if (read === undefined || closed()) return
+          set({ startProgram: { key: programKey, ...read } })
+          // DF1222: the options of the open resume dialog; its start is checked again there
+          const { resumeFrom, near, resumeNear } = get()
+          if (resumeFrom === undefined || near !== undefined || read.near === undefined) return
+          set({ near: read.near })
+          if (!resumeNear) return
+          set({ preflightCheck: { state: 'idle' } })
+          get().setResumeLine(read.near.line)
         }
         // DF694: a resume is checked as it will start; its lines are the whole program's
         if (from !== undefined && readProgram) {

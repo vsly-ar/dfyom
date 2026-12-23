@@ -23,6 +23,14 @@ Run replays the program's state up to the start line (units, spindle, feed) with
 
 Each start in the list names its pass, its operation and, in a Clones, the copy it is in: **Pocket 1 × 48 · Walls · copy 12/48 · line 1234**.
 
+## Near where it stopped
+
+After a stop, **Resume at** starts with **Near where it stopped**: a few seconds of cutting before the line the machine was on, where the bit has already cleared its way down. The machine waits at the tool first, so you can set Z zero, and then feeds down slowly from above the stock.
+
+This is the way to correct a zero: stop, set it, resume. What was already cut keeps the old zero, so a small step can stay in the floor. For an exact floor, or after a large change, choose the operation in the list instead.
+
+The start of the pass and the operations follow in the list. When no safe point lies inside the pass, and after a changed plan, the list has only those.
+
 ## Same piece or new
 
 Run remembers what the last run cut, not in which blank, and it cannot see that you clamped another one. A start that counts on that record shows the **Piece**: after a stop, at a stop line, and for the next setup. **Same as the last run** is chosen at first; choose **New piece** when you clamped another blank.
