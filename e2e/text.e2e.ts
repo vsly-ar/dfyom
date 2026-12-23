@@ -216,11 +216,13 @@ test('text: typed, engraved, edited, then pocketed in a font from a file @design
   await font.click()
   const search = page.getByRole('combobox', { name: 'Search fonts' })
   await expect(search).toBeFocused()
-  await expect(page.getByRole('option', { name: /Hershey Sans Single-line/ })).toHaveAttribute(
+  // inside the list: over the whole page Playwright took 29 s for one option by name among 2,310
+  // fonts, 0.6 s here (DF1141)
+  const fonts = page.getByRole('listbox', { name: 'Font' })
+  await expect(fonts.getByRole('option', { name: /Hershey Sans Single-line/ })).toHaveAttribute(
     'aria-selected',
     'true',
   )
-  await expect(page.getByRole('option')).not.toHaveCount(0)
   await shots(page, 'picker')
   await page.getByRole('button', { name: 'Font file…' }).click()
   await expect(font).toContainText('Shop Sans Bold')
@@ -233,7 +235,7 @@ test('text: typed, engraved, edited, then pocketed in a font from a file @design
   // the font is now one of the project's
   await font.click()
   await search.fill('shop')
-  await expect(page.getByRole('option', { name: /Shop Sans Bold/ }).first()).toHaveAttribute(
+  await expect(fonts.getByRole('option', { name: /Shop Sans Bold/ }).first()).toHaveAttribute(
     'aria-selected',
     'true',
   )
