@@ -159,11 +159,13 @@ export async function runTargetProbe(
   // 1. across at this Z (the machine top after homing): the move a Go to makes at its lift
   const xy = Math.hypot(at[0] - from[0], at[1] - from[1])
   if (xy > 1e-6) {
-    const r = await send(
-      `G21 G53 G1 X${fmt(at[0])} Y${fmt(at[1])} F${fmt(spec.travelFeed)}`,
-      (xy / spec.travelFeed) * 60_000 + 10_000,
-    )
+    const ms = (xy / spec.travelFeed) * 60_000 + 10_000
+    const r = await send(`G21 G53 G1 X${fmt(at[0])} Y${fmt(at[1])} F${fmt(spec.travelFeed)}`, ms)
     if (r.isErr()) return Err(r.unwrapErr())
+    // DF1220: GRBL says ok to a move once it is planned: wait for its end here, else the descent's
+    // reply limit runs while the machine still travels
+    const there = await send('G4 P0', ms)
+    if (there.isErr()) return Err(there.unwrapErr())
   }
   // 2. down to the start: `G38.3`, so an unexpected contact stops it (in work coordinates)
   const down = from[2] - at[2]
