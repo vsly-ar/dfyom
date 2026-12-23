@@ -92,6 +92,28 @@ describe('useReorder auto-scroll (U3)', () => {
     expect(to).toBeGreaterThan(2)
   })
 
+  it('a press while the rows still glide measures them where they come to rest (DF1224)', () => {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      const li = this.closest<HTMLElement>('[data-reorder-item]')
+      const i = li?.parentElement ? [...li.parentElement.children].indexOf(li) : 0
+      // still on their way from the last move: three rows lower than they end
+      const gliding = li !== null && li.style.transition !== '' && li.style.transition !== 'none'
+      const y = i * ROW + (gliding ? 3 * ROW : 0)
+      return { top: y, bottom: y + ROW, height: ROW, y } as DOMRect
+    })
+    const { container } = renderUi(<List onMove={() => {}} />)
+    const rows = [...container.querySelectorAll<HTMLElement>('[data-reorder-item]')]
+    for (const r of rows) r.style.transition = 'transform 200ms'
+    const grip = rows[0]!.querySelector<HTMLElement>('[data-reorder-grip]')!
+    fireEvent.pointerDown(grip, { button: 0, pointerId: 1, clientY: ROW / 2 })
+    fireEvent.pointerMove(grip, { pointerId: 1, clientY: 2 * ROW - 4 })
+    // past the second row's middle: the line shows before the third
+    expect(rows[2]).toHaveAttribute('data-drop', 'before')
+    fireEvent.pointerUp(grip, { pointerId: 1, clientY: 2 * ROW - 4 })
+  })
+
   it('does not scroll away from the edges', () => {
     const frames: FrameRequestCallback[] = []
     vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {

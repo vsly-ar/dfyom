@@ -6,7 +6,7 @@
 import { resolve } from 'node:path'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
 import type { Locator, Page } from '@playwright/test'
-import { expect, test } from './app.fixture'
+import { expect, rowsAtRest, test } from './app.fixture'
 
 async function setField(scope: Locator, label: string, value: string): Promise<void> {
   const field = scope.getByLabel(label, { exact: true }).and(scope.locator('input'))
@@ -96,6 +96,7 @@ test('reorder (D45): drag operation rows by their grip; a refused drop says why 
   /** Presses a row's grip and moves the pointer to `y` in steps; releases unless `hold`. */
   const drag = async (row: Locator, y: number, hold = false) => {
     await row.hover()
+    await rowsAtRest(row.locator('xpath=..'))
     const box = (await row.locator('[data-reorder-grip]').boundingBox())!
     const x = box.x + box.width / 2
     await page.mouse.move(x, box.y + box.height / 2)

@@ -675,4 +675,20 @@ export async function samePiece(dialog: Locator): Promise<void> {
   await expect(choice).toBeChecked({ timeout: 60_000 })
 }
 
+/**
+ * The rows of a reordered list stand still (they glide to their new places): a grip measured before
+ * is no longer where the pointer presses (DF1224).
+ */
+export async function rowsAtRest(list: Locator): Promise<void> {
+  await list.evaluate(async (el) => {
+    type Running = { finished: Promise<unknown> }
+    const list = el as unknown as { getAnimations(o: { subtree: boolean }): Running[] }
+    // transitions only: a busy row's spinner never ends
+    const glides = list
+      .getAnimations({ subtree: true })
+      .filter((a) => a.constructor.name === 'CSSTransition')
+    await Promise.allSettled(glides.map((a) => a.finished))
+  })
+}
+
 export { expect } from '@playwright/test'

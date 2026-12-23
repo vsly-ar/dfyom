@@ -209,10 +209,18 @@ export function useReorder(options: ReorderOptions): Reorder {
     onPointerDown(e: ReactPointerEvent) {
       if (e.button !== 0 || view !== null) return
       e.preventDefault()
-      const mids = items().map((el) => {
+      const rows = items()
+      // DF1224: rows still gliding from the last move stand still first: their middles hold for
+      // the whole drag
+      for (const el of rows) {
+        el.style.transition = 'none'
+        el.style.transform = ''
+      }
+      const mids = rows.map((el) => {
         const r = el.getBoundingClientRect()
         return r.top + r.height / 2
       })
+      for (const el of rows) el.style.transition = ''
       const startY = e.clientY
       // the scrolling container: rows' middles and the lifted row follow its scroll (U3)
       const scroller = scrollParent(list.current)

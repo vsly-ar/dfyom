@@ -11,7 +11,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import type { ElectronApplication, Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, openDockTab, openInspectorGroup, test } from './app.fixture'
+import { expect, openDockTab, openInspectorGroup, rowsAtRest, test } from './app.fixture'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
@@ -151,9 +151,14 @@ test('setup panel: setups in machining order, reorder, rotation and one program 
   // reorder by the setup's grip in its start gutter (U3): Bottom below Top, then back by keys
   const items = setups.locator(':scope > li')
   await items.first().hover()
+  // the rows still glide from Alt+↑: a grip measured now has moved when the button goes down, the
+  // press misses it and no drag begins (DF1224, CI run 51215644780)
+  await rowsAtRest(setups)
   const grip = (await items.first().locator('[data-reorder-grip]').first().boundingBox())!
   await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2)
   await page.mouse.down()
+  await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2 + 8)
+  await expect(items.first()).toHaveAttribute('data-dragging', '')
   // The rows can still move as the drag starts (slow frames on CI, run 50476719154):
   // aim at the second row where it is now, and again until it shows the drop line.
   await expect(async () => {
