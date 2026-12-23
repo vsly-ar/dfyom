@@ -65,7 +65,9 @@ describe('leftover offsets (DF1205)', () => {
     expect(t.status()).toMatchObject({ mpos, workZero })
     // a jog does not depend on the offsets
     expectOk(await t.run('run.machine.jog', { by: [1, 0, 0], feed: 3000 }, ui))
-    expect(await waitFor(() => t.status().state === 'Idle')).toBe(true)
+    // there and stopped: right after the jog the last status read may still be the Idle before it
+    const there = () => t.status().state === 'Idle' && t.status().mpos[0] > mpos[0] + 0.99
+    expect(await waitFor(there)).toBe(true)
 
     expectOk(await clear(t))
     expect(sent(port, from)).toMatch(/G92\.1\n/)
