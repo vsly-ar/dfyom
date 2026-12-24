@@ -13,6 +13,8 @@ import { setupWcs } from '../toolpath/wcs'
 import type { PlanWarning } from './checks'
 import type { SetupDTO } from './plan.dto'
 import type { LoadedPlan } from './plan'
+import { ringsFollow } from '../toolpath/outline-rings'
+import type { CoverPattern } from './passes/cover'
 import { planFacingFace } from './pocket-opening'
 import { planClearings } from './through'
 import { setupWorkholding } from './workholding/setup'
@@ -20,7 +22,10 @@ import { setupWorkholding } from './workholding/setup'
 /** An area (mm²) the pattern may graze: the slivers the 2D offsets leave. */
 const GRAZE = 1e-2
 
-export type CoverFinding = Pick<PlanWarning, 'field' | 'rule' | 'message' | 'params'>
+export type CoverFinding = Pick<PlanWarning, 'field' | 'rule' | 'message' | 'params'> & {
+  /** Absent: an error. */
+  readonly severity?: 'info'
+}
 
 const FIELD = 'passes.floor.floorPattern'
 const r1 = (n: number) => +n.toFixed(1)
@@ -30,6 +35,8 @@ export interface CoverSpan {
   readonly overshoot: number
   /** The tool's (mm). */
   readonly radius: number
+  readonly pattern: CoverPattern | undefined
+  readonly stepover: number
 }
 
 /**
@@ -40,7 +47,7 @@ export function coverFindings(
   plan: LoadedPlan,
   setup: SetupDTO,
   id: string,
-  { reach, overshoot, radius }: CoverSpan,
+  { reach, overshoot, radius, pattern, stepover }: CoverSpan,
   port: Region2dPort,
 ): CoverFinding[] {
   const face =
@@ -116,5 +123,14 @@ export function coverFindings(
       // a facing that opens into the waste keeps a tool's radius more off the other parts
       face.frame === undefined ? reach : Math.max(reach, overshoot) + radius,
     )
+  if (out.length === 0 && pattern === 'outlineRings' && !ringsFollow(region, stepover))
+    out.push({
+      field: FIELD,
+      rule: 'coverHull',
+      message:
+        'no point sees the whole outline: the rings follow its convex hull, and one more runs along the outline',
+      params: {},
+      severity: 'info',
+    })
   return out
 }

@@ -124,9 +124,11 @@ export interface FloorParams {
   /** FP2: the rings' centre from the middle of the face (mm, machine axes). */
   readonly centreX?: number
   readonly centreY?: number
+  /** FP3: how long outline rings stay round. */
+  readonly morph?: number
 }
 /** A covering pattern's own params: its floor pass's alone. */
-type CoverKeys = 'angle' | 'angle2' | 'bothWays' | 'centreX' | 'centreY'
+type CoverKeys = 'angle' | 'angle2' | 'bothWays' | 'centreX' | 'centreY' | 'morph'
 /** Clearing: a facing's, a pocket's or (in a plan's machining view) a roughing profile's choices. */
 export type ClearParams =
   | Omit<Resolved<'facing'>, FinishKeys | CoverKeys>

@@ -341,6 +341,13 @@ export const FacingInputSchema = exactSchema<FacingInput>()(
           centre: Vec2Schema,
           cw: z.literal(true).exactOptional(),
         }),
+        z.strictObject({
+          pattern: z.literal('outlineRings'),
+          ...CoverAreaShape,
+          face: RegionSchema,
+          morph: z.number(),
+          cw: z.literal(true).exactOptional(),
+        }),
       ])
       .exactOptional(),
     strategy: z.strictObject({

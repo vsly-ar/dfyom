@@ -7,7 +7,7 @@
 import { Ok, type AppResult } from '../../../shared/result'
 import { chainBounds, regionLoops, type Region } from '../../geometry/2d/model'
 import type { CoverPattern } from '../../plan/passes/cover'
-import { coverOverrun, coverReach } from '../../plan/passes/cover'
+import { COVER_MORPH, coverOverrun, coverReach } from '../../plan/passes/cover'
 import type { PassOfType } from '../../plan/passes/model'
 import { BESIDE_MARGIN } from '../beside-stock'
 import { facingRegion, keepOutZones, regionFacingArea } from '../keep-out'
@@ -18,6 +18,7 @@ import type {
   FacingCover,
   FacingOperation,
   FacingWindow,
+  OutlineRingsCover,
   RingsCover,
 } from '../model'
 import { faceAngleOf, faceVectorOf, type WcsRotation } from '../wcs'
@@ -75,7 +76,8 @@ function patternOf(
   own: Region,
   turn: WcsRotation,
   direction: CutDirection,
-): CrosshatchCover | RingsCover {
+): CrosshatchCover | RingsCover | OutlineRingsCover {
+  const cw = direction === 'conventional' ? { cw: true as const } : {}
   switch (pattern) {
     case 'crosshatch': {
       const { angle = 0, angle2 = angle + 90, bothWays } = p
@@ -94,9 +96,11 @@ function patternOf(
       return {
         pattern,
         centre: [(min[0] + max[0]) / 2 + x, (min[1] + max[1]) / 2 + y],
-        ...(direction === 'conventional' ? { cw: true as const } : {}),
+        ...cw,
       }
     }
+    case 'outlineRings':
+      return { pattern, face: own, morph: p.morph ?? COVER_MORPH, ...cw }
   }
 }
 

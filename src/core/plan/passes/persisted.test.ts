@@ -437,6 +437,7 @@ describe('plan.pass.types', () => {
         'bothWays',
         'centreX',
         'centreY',
+        'morph',
       ],
     })
     expect(walls.params['finishAllowance']).toMatch(/default/)

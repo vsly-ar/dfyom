@@ -442,7 +442,7 @@ export interface FacingStrategy {
  * FP1: the pattern a facing's floor pass covers the face with (docs/modes/covering-finish.md): all
  * regions in the face frame, for the tool's centre.
  */
-export type FacingCover = CoverArea & (CrosshatchCover | RingsCover)
+export type FacingCover = CoverArea & (CrosshatchCover | RingsCover | OutlineRingsCover)
 
 interface CoverArea {
   /** Where the strokes run: the face grown by half a stepover. */
@@ -465,6 +465,15 @@ export interface CrosshatchCover {
 export interface RingsCover {
   readonly pattern: 'rings'
   readonly centre: Vec2
+  readonly cw?: true
+}
+
+/** FP3: circles that morph into the outline of `face`, inside out. */
+export interface OutlineRingsCover {
+  readonly pattern: 'outlineRings'
+  readonly face: Region
+  /** How long the rings stay round (0.5–4). */
+  readonly morph: number
   readonly cw?: true
 }
 

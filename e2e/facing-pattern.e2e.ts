@@ -164,3 +164,61 @@ test('FP1: a facing finished in Crosshatch, then with a floor tool of its own @p
   await shot(page, 'fp1-own-tool')
   expect(dfyom.rendererErrors).toEqual([])
 })
+
+test('FP2, FP3: the same facing finished in Rings, then in Outline rings @plan', async ({
+  dfyom,
+}) => {
+  test.setTimeout(240_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  await page.setViewportSize({ width: 1400, height: 1000 })
+  await page.evaluate(() =>
+    (globalThis as unknown as { dfyom: PreloadApi }).dfyom.settings.update({ theme: 'dark' }),
+  )
+  const planId = await facedPlan(page)
+  await page.keyboard.press('ControlOrMeta+2')
+  await expect(page.getByRole('radio', { name: 'Plan' })).toBeChecked()
+  const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  const dock = page.getByRole('complementary', { name: 'Inspector' })
+  if (!(await dock.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
+  await navigator
+    .getByRole('list', { name: 'Plan operations in machining order' })
+    .getByRole('button', { name: /^Facing 1/ })
+    .click()
+  const patterns = dock
+    .getByRole('region', { name: 'Facing', exact: true })
+    .getByRole('radiogroup', { name: 'Finish pattern' })
+  const floor = dock.getByRole('region', { name: 'Floor', exact: true })
+  const canvas = page.getByRole('radiogroup', { name: 'Canvas view' })
+
+  for (const [pattern, field, shown] of [
+    ['Rings', 'Centre X', 'fp2'],
+    ['Outline rings', 'Morph', 'fp3'],
+  ] as const) {
+    await canvas.getByRole('radio', { name: '3D' }).click()
+    await patterns.getByRole('radio', { name: pattern, exact: true }).click()
+    await expect(patterns.getByRole('radio', { name: pattern, exact: true })).toBeChecked()
+    const own = floor.getByLabel(field, { exact: true }).and(floor.locator('input'))
+    await expect(own).toBeVisible()
+    await patterns.scrollIntoViewIfNeeded()
+    await shot(page, `${shown}-choice`)
+    await own.scrollIntoViewIfNeeded()
+    await shot(page, `${shown}-fields`, floor)
+    await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
+    await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 120_000 })
+    const { warnings } = await bridgeCall<{ warnings: { severity: string }[] }>(
+      page,
+      'plan.warning.list',
+      { planId },
+    )
+    expect(warnings.filter((w) => w.severity === 'error')).toEqual([])
+    await shot(page, `${shown}-3d`)
+    await canvas.getByRole('radio', { name: 'Simulation' }).click()
+    const bar = page.getByRole('group', { name: 'Simulation' })
+    await expect(bar).toHaveAttribute('data-status', 'ready', { timeout: 60_000 })
+    await bar.getByRole('slider', { name: 'Time' }).focus()
+    await page.keyboard.press('End')
+    await shot(page, `${shown}-simulation`)
+  }
+  expect(dfyom.rendererErrors).toEqual([])
+})

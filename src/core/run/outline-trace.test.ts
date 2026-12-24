@@ -2,10 +2,10 @@
 // Spec: docs/modes/run-tool-setter-outline.md#r3--trace-outline-in-the-pre-flight, #tests-plan
 import { describe, expect, it } from 'vitest'
 import { expectErrCode, expectOk } from '../../shared/testing/result'
+import { convexHull } from '../geometry/hull'
 import { goToSafeZ, machineTopZ } from './goto'
 import {
   boundingRect,
-  convexHull,
   defaultTraceHeight,
   feedMovePoints,
   outlineLength,

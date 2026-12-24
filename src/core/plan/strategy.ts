@@ -45,7 +45,14 @@ import { Quantity, type ParseContext } from '../quantity/quantity'
 import { defaultCornerRadius } from '../toolpath/corner-rounding'
 import { edgeChamferPasses, FILLET_SCALLOP } from '../toolpath/edge-chamfer'
 import type { SlotLimit } from '../toolpath/slot-levels'
-import { COVER_LEAVE, coverIssues, CROSS_ANGLE, isCoverPattern } from './passes/cover'
+import {
+  COVER_LEAVE,
+  COVER_MORPH,
+  COVER_MORPH_RANGE,
+  coverIssues,
+  CROSS_ANGLE,
+  isCoverPattern,
+} from './passes/cover'
 import {
   DIRECTIONS,
   DRILL_CYCLES,
@@ -101,6 +108,8 @@ export const STRATEGY_KEYS: Readonly<Record<OperationKind, readonly StrategyKey[
     // PW15 (passes/decor.ts)
     'centreX',
     'centreY',
+    // FP3: outline rings
+    'morph',
     'waves',
     'hub',
     'spot',
@@ -258,6 +267,7 @@ const NUMBER_KEYS: Readonly<Partial<Record<StrategyKey, readonly [number, number
   variation: [0, 100],
   seed: [0, 999_999, true],
   waves: [0, 72, true],
+  morph: COVER_MORPH_RANGE,
   // a laser mark's: % of full power, how often it runs over the mark
   power: [0, 100],
   passes: [1, LASER_PASSES_MAX, true],
@@ -373,6 +383,8 @@ export const StrategyArgSchema = z
     // PW15: spiral, radial, perlée, fluting; described in plan.pass.types only
     centreX: clear(Src).describe('Spiral/radial: centre machine X from the area centre; default 0'),
     centreY: clear(Src).describe('Spiral/radial: centre machine Y from the area centre; default 0'),
+    // FP3: described in plan.pass.types only
+    morph: clear(Src).describe('Outline rings: how long they stay round, 0.5–4; default 1'),
     waves: clear(Src).describe('Spiral: depth waves per turn 0–72; default 0 (none)'),
     hub: clear(Src).describe('Radial: radius the longest rays start at; default 0'),
     spot: clear(Src).describe('Perlée: spot Ø; default 2 × tool Ø'),
@@ -579,6 +591,8 @@ export type ResolvedStrategy =
       /** FP2: the rings' centre from the middle of the face (mm, machine axes). */
       readonly centreX?: number
       readonly centreY?: number
+      /** FP3: how long outline rings stay round. */
+      readonly morph?: number
     }
   | {
       readonly kind: 'pocket'
@@ -843,6 +857,7 @@ export function resolveStrategy(
         ...(cover && s.floorPattern === 'rings'
           ? { centreX: mm(s.centreX).unwrapOr(0), centreY: mm(s.centreY).unwrapOr(0) }
           : {}),
+        ...(cover && s.floorPattern === 'outlineRings' ? { morph: s.morph ?? COVER_MORPH } : {}),
         ...(cover && s.floorPattern === 'crosshatch'
           ? {
               angle,

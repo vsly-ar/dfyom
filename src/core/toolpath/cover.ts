@@ -1,6 +1,6 @@
 /**
  * The covering finish of a facing (FP1, DF1356): a pattern over the whole face at one Z, cut from
- * the leave down to the face. Crosshatch: two sets of parallel rows; rings: `rings.ts`. A pattern
+ * the leave down to the face. Crosshatch: two sets of parallel rows; rings: `rings.ts`, `outline-rings.ts`. A pattern
  * gives its strokes to `coverMoves`, which enters, links and lifts for all of them.
  * Doc: docs/modes/covering-finish.md
  */
@@ -25,6 +25,7 @@ import {
   walkRing,
   type Seg,
 } from './path'
+import { outlineRingSet } from './outline-rings'
 import { ringSet } from './rings'
 
 /** A cut at the pattern's Z, entered at its start and left at its end. */
@@ -53,6 +54,8 @@ const dist = (a: Vec2, b: Vec2): number => Math.hypot(b[0] - a[0], b[1] - a[1])
 export function coverSets(cover: FacingCover, stepover: number): CoverStroke[][] {
   const loops = flattenRegion(cover.area)
   if (cover.pattern === 'rings') return [ringSet(loops, cover.centre, stepover, cover.cw === true)]
+  if (cover.pattern === 'outlineRings')
+    return [outlineRingSet(cover.face, loops, stepover, cover.morph, cover.cw === true)]
   return cover.angles.map((a) => rowSet(loops, a, stepover, cover.oneWay === true))
 }
 

@@ -400,6 +400,22 @@ describe('Plan dock: pass params', () => {
     expect(floor.queryByRole('radiogroup', { name: 'Both ways' })).toBeNull()
   })
 
+  it('FP3 facing: Outline rings from its picture; the Floor group has Morph', async () => {
+    const t = await renderPlan()
+    await t.open('Facing 1')
+    const tab = await openDockTab('Passes')
+    const facing = within(tab).getByRole('region', { name: 'Facing' })
+    await t.user.click(radio(facing, 'Finish pattern', 'Outline rings'))
+    await waitFor(() => expect(t.strategyOf('facing1').floorPattern).toBe('outlineRings'))
+    const floor = within(await within(tab).findByRole('region', { name: 'Floor' }))
+    const morph = floor.getByLabelText('Morph', { selector: 'input' })
+    expect(morph).toHaveValue('1')
+    expect(floor.queryByLabelText('Centre X', { selector: 'input' })).toBeNull()
+    await t.user.clear(morph)
+    await t.user.type(morph, '3{Enter}')
+    await waitFor(() => expect(t.strategyOf('facing1').morph).toBe(3))
+  })
+
   it('FP1 facing: the floor pass takes a tool of its own, its values from its own run', async () => {
     const t = await renderPlan()
     const facing = await t.open('Facing 1')

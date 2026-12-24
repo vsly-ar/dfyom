@@ -1,5 +1,5 @@
 // @module-tag heavy
-// FP1 (DF1356), FP2 (DF1357): a facing finished with a covering pattern (docs/modes/covering-finish.md). What is
+// FP1 (DF1356), FP2 (DF1357), FP3 (DF1358): a facing finished with a covering pattern (docs/modes/covering-finish.md). What is
 // left of the stock is read off the exported program alone, swept through a height field.
 import { uiSource } from '../commands/testing'
 import { describe, expect, it } from 'vitest'
@@ -25,6 +25,7 @@ const edit = (s: SkinSheet, ...entries: object[]) =>
     passes: entries,
   })
 const CROSS = { type: 'floor', params: { floorPattern: 'crosshatch' } }
+const OUTLINE = { type: 'floor', params: { floorPattern: 'outlineRings' } }
 const RINGS = { type: 'floor', params: { floorPattern: 'rings' } }
 
 async function faced(region?: object, stock: object = BLOCK): Promise<SkinSheet> {
@@ -169,6 +170,7 @@ describe('a facing finished with a crosshatch (FP1)', () => {
   describe.each([
     ['crosshatch', CROSS],
     ['rings', RINGS],
+    ['outline rings', OUTLINE],
   ])('%s', (_pattern, PATTERN) =>
     it.each([
       ['a triangle', path([0, 0], [100, 0], [0, 60]), path([100, 0], [100, 60], [0, 60])],
@@ -370,6 +372,82 @@ describe('a facing finished in rings (FP2)', () => {
   })
 })
 
+describe('a facing finished in outline rings (FP3)', () => {
+  it.each([
+    ['the defaults', {}, undefined],
+    ['the widest stepover', {}, '5.4 mm'],
+    ['the roundest', { morph: '4' }, undefined],
+    ['the least round, the widest stepover', { morph: '0.5' }, '5.4 mm'],
+  ])(
+    '%s: on size over the whole face, centre and corners included',
+    async (_, params, stepover) => {
+      const s = await faced()
+      await edit(s, {
+        type: 'floor',
+        params: { ...OUTLINE.params, ...params },
+        ...(stepover === undefined ? {} : { feeds: { overrides: { stepover } } }),
+      })
+      expect(s.findings().filter((w) => w.rule.startsWith('cover'))).toEqual([])
+      expect(errors(s)).toEqual([])
+      const { field, cuts } = await swept(s)
+      expect(span(field)).toEqual([-DEPTH, -DEPTH])
+      expect(cuts.every((m) => m.points.every((p) => p[2] >= -DEPTH - 1e-6))).toBe(true)
+    },
+  )
+
+  it('a U beside a deeper face: covered, with a note that the rings follow its hull', async () => {
+    const s = await skinSheet({ stock: BLOCK })
+    const face = path([0, 0], [100, 0], [100, 60], [70, 60], [70, 25], [30, 25], [30, 60], [0, 60])
+    const lower = path([30, 25], [70, 25], [70, 60], [30, 60])
+    for (const [depth, { shape, center }] of [
+      ['1.5 mm', lower],
+      [`${DEPTH} mm`, face],
+    ] as const) {
+      const { shapeId } = (await s.run('design.shape.add', {
+        partId: s.partId,
+        items: [shape],
+      })) as { shapeId: string }
+      await s.run('design.facing.add', {
+        partId: s.partId,
+        depth,
+        region: { shape: { kind: 'named', shapeId, center } },
+      })
+    }
+    await s.planIt()
+    const id = ops(s).find((o) => o.designOperationIds[0] === 'facing2')!.id
+    await s.run('plan.operation.update', {
+      planId: s.planId,
+      planOperationId: id,
+      passes: [OUTLINE],
+    })
+    expect(errors(s)).toEqual([])
+    expect(s.findings().filter((w) => w.rule === 'coverHull')).toEqual([
+      expect.objectContaining({ severity: 'info', planOperationId: id }),
+    ])
+    const { field } = await swept(s)
+    expect(span(field, (x, y) => face.inside(x, y))).toEqual([-DEPTH, -DEPTH])
+  })
+
+  it('off: the facing goes to the face by itself; morph out of range is refused', async () => {
+    const s = await faced()
+    await edit(s, OUTLINE)
+    await edit(s, { type: 'floor', enabled: false })
+    const { field, cuts } = await swept(s)
+    expect(span(field)).toEqual([-DEPTH, -DEPTH])
+    expect(directions(cuts).size).toBe(1)
+    const r = await s.d.dispatch(
+      'plan.operation.update',
+      {
+        planId: s.planId,
+        planOperationId: ops(s)[0]!.id,
+        passes: [{ type: 'floor', params: { ...OUTLINE.params, morph: '5' } }],
+      },
+      uiSource(),
+    )
+    expect(r.unwrapErr().issues.map((i) => i.path.at(-1))).toEqual(['morph'])
+  })
+})
+
 describe('a crosshatch is refused where something stands (FP1)', () => {
   it('a wall and an island', async () => {
     const wall = await faced(rect([30, 30], 60, 60))
@@ -471,6 +549,7 @@ describe('a floor pass with a tool of its own (FP1)', () => {
   it.each([
     ['a crosshatch', CROSS.params],
     ['rings', RINGS.params],
+    ['outline rings', OUTLINE.params],
     ['rows', { floorPattern: 'zigzag', floorAllowance: '0.1 mm' }],
   ])('%s: the clearing leaves it, the other tool cuts to size', async (_, params) => {
     const { s } = await withTool({}, params)

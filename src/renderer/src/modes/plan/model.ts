@@ -1178,6 +1178,7 @@ export function shownStrategyKeys(
           return resolved['floorPattern'] === 'crosshatch'
         // FP2
         if (key === 'centreX' || key === 'centreY') return resolved['floorPattern'] === 'rings'
+        if (key === 'morph') return resolved['floorPattern'] === 'outlineRings'
         return true
       case 'mark':
         // DF234 LZ7: only its laser pass's (shown with the pass)

@@ -3,8 +3,8 @@
 import type { Seg } from '../../../../../core/toolpath/path'
 import { segPoint } from '../../../../../core/toolpath/path'
 import type { CoverPattern } from '../../../../../core/plan/passes/cover'
-import { CROSS_ANGLE } from '../../../../../core/plan/passes/cover'
-import { coverSets, strokeStart, type CoverStroke } from '../../../../../core/toolpath/cover'
+import { COVER_MORPH, CROSS_ANGLE } from '../../../../../core/plan/passes/cover'
+import { coverSets, strokeStart } from '../../../../../core/toolpath/cover'
 import { facingRegion } from '../../../../../core/toolpath/keep-out'
 import type { FacingCover } from '../../../../../core/toolpath/model'
 import { planMessages } from '../../../messages/plan'
@@ -24,6 +24,7 @@ const COVERS: Readonly<Record<FinishChoice, FacingCover>> = {
   lines: { pattern: 'crosshatch', area, angles: [0] },
   crosshatch: { pattern: 'crosshatch', area, angles: [CROSS_ANGLE, CROSS_ANGLE + 90] },
   rings: { pattern: 'rings', area, centre: [FACE.length / 2, FACE.width / 2] },
+  outlineRings: { pattern: 'outlineRings', area, face: area, morph: COVER_MORPH },
 }
 const CHOICES = Object.keys(COVERS) as FinishChoice[]
 
@@ -41,16 +42,15 @@ function drawn(s: Seg): string {
     .join('')
 }
 
-/** The picture's paths: one per set, its strokes joined as the tool links them. */
+/** The picture's paths: one per set, its rows joined as the tool links them, rings on their own. */
 export function patternPaths(choice: FinishChoice): string[] {
   const cover = COVERS[choice]
-  // a clipped ring's arcs are not linked
-  const linked = (s: CoverStroke) => cover.pattern === 'crosshatch' || s.closed === true
+  const linked = cover.pattern === 'crosshatch'
   return coverSets(cover, FACE.stepover).map((strokes) =>
     strokes
       .map(
         (s, i) =>
-          `${i > 0 && linked(s) ? 'L' : 'M'}${at(strokeStart(s))}${s.segs.map(drawn).join('')}`,
+          `${i > 0 && linked ? 'L' : 'M'}${at(strokeStart(s))}${s.segs.map(drawn).join('')}`,
       )
       .join(''),
   )

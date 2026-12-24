@@ -1,6 +1,6 @@
 # Proposal: decorative facing patterns
 
-Status: accepted (2026-12-24; FP1 and FP2 are built: [covering-finish.md](../modes/covering-finish.md); the rest not, [answers](#answers)) · Tracked as hardening [DF1355](hardening.md#intake-user-feedback-goes-here), slices DF1356–DF1361 · Builds on: [decorative finishes](proposal-plan-workbench.md#decorative-finishes), [facing](../modes/plan-v0.1.md#a-face-that-stays-df988), [mark](../modes/design-mark.md), [air pass](../modes/run-air-pass.md) · Research: [2026-12-24-facing-patterns.md](../research/2026-12-24-facing-patterns.md)
+Status: accepted (2026-12-24; FP1–FP3 are built: [covering-finish.md](../modes/covering-finish.md); the rest not, [answers](#answers)) · Tracked as hardening [DF1355](hardening.md#intake-user-feedback-goes-here), slices DF1356–DF1361 · Builds on: [decorative finishes](proposal-plan-workbench.md#decorative-finishes), [facing](../modes/plan-v0.1.md#a-face-that-stays-df988), [mark](../modes/design-mark.md), [air pass](../modes/run-air-pass.md) · Research: [2026-12-24-facing-patterns.md](../research/2026-12-24-facing-patterns.md)
 
 The user (2026-12-24) wants facing patterns beyond lines and zigzag: crosshatch, concentric rings, rings that morph from circles into the outline, perlage with the finishing end mill, and brushing with a 12 mm metal brush on a 6 mm shank.
 
@@ -77,6 +77,8 @@ Built; the rules are in [covering-finish.md](../modes/covering-finish.md#rings).
 - **Limits:** a small eye stays visible at the centre. The seamless alternative is today's spiral.
 
 ### Outline rings
+
+Built; the rules are in [covering-finish.md](../modes/covering-finish.md#outline-rings). Two of them differ from the text below: the last ring runs on the outline itself (it covers every shape, for about 0.6 m more path), and rings stop at a hole instead of crossing it.
 
 Let c be the centre, ρ the distance from c to the nearest edge, and B(θ) the distance from c to the outline along the ray at angle θ. Ring t (0 < t ≤ 1) is
 

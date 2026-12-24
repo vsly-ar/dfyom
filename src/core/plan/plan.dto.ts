@@ -270,6 +270,8 @@ export const StrategyDtoSchema = z
     // PW15 (docs/plans/proposal-plan-workbench.md#implementation-pw15)
     centreX: length().optional(),
     centreY: length().optional(),
+    // FP3 (docs/modes/covering-finish.md#outline-rings)
+    morph: z.number().min(0.5).max(4).optional(),
     waves: z.number().int().min(0).max(72).optional(),
     hub: length().optional(),
     spot: length().optional(),

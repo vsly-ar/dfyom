@@ -1,5 +1,6 @@
 /**
- * The covering finish of a facing (FP1, DF1356; rings FP2, DF1357): a pattern its floor pass cuts over the whole face
+ * The covering finish of a facing (FP1, DF1356; rings FP2, DF1357; outline rings FP3,
+ * DF1358): a pattern its floor pass cuts over the whole face
  * down to its size, with the flat end of the tool. This file: which floor patterns cover, their
  * defaults and the checks of their values; what stands around the face is `plan/cover-findings.ts`,
  * the path `toolpath/cover.ts`.
@@ -10,7 +11,7 @@
 import type { ToolpathTool } from '../../toolpath/model'
 
 /** The floor patterns that cover the face. */
-export const COVER_PATTERNS = ['crosshatch', 'rings'] as const
+export const COVER_PATTERNS = ['crosshatch', 'rings', 'outlineRings'] as const
 export type CoverPattern = (typeof COVER_PATTERNS)[number]
 
 export const isCoverPattern = (p: string | undefined): p is CoverPattern =>
@@ -29,6 +30,9 @@ export const CROSS_ANGLE = 45
 export const CROSS_ANGLE_MIN = 15
 /** The farthest the rings' centre may be moved along an axis (mm): the arcs' radii stay exact. */
 export const COVER_CENTRE_MAX = 1000
+/** Outline rings: how long they stay round, 1 by default (`t^morph` is the outline's part). */
+export const COVER_MORPH = 1
+export const COVER_MORPH_RANGE = [0.5, 4] as const
 /** How far past half a stepover the rows run, for the offsets' tolerance (mm). */
 const COVER_ROOM = 0.02
 
