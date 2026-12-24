@@ -151,15 +151,33 @@ Surfaces: `pocket1.floor`, `pocket1.wall[i]` (rectangle: 0 = front, counter-cloc
 
 One round hole per operation, so every hole has stable surface ids; plan mode groups holes of equal diameter into one drilling pass.
 
-| Parameter    | Kind   | Default    | Constraints                                           | DFM warnings                                                   |
-| ------------ | ------ | ---------- | ----------------------------------------------------- | -------------------------------------------------------------- |
-| `center`     | –      | required   | point `[x, y]` in the part frame                      | Hole partly outside the stock.                                 |
-| `diameter`   | length | required   | > 0                                                   | No drill bit of this diameter and no end mill smaller than it. |
-| `bottom`     | –      | `through`  | `through`, `flat` or `drillPoint`                     | –                                                              |
-| `depth`      | length | required\* | \*not for `through`; > 0; bottom above `stock.bottom` | Depth > 5 × diameter: "needs pecking or a long drill".         |
-| `pointAngle` | angle  | 118°       | `drillPoint` only; 60°–180°                           | –                                                              |
+| Parameter    | Kind   | Default    | Constraints                                                                | DFM warnings                                                   |
+| ------------ | ------ | ---------- | -------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `center`     | –      | required   | point `[x, y]` in the part frame                                           | Hole partly outside the stock.                                 |
+| `diameter`   | length | required   | > 0; a spot may be given by `depth` instead                                | No drill bit of this diameter and no end mill smaller than it. |
+| `bottom`     | –      | `through`  | `through`, `flat`, `drillPoint` or [`spot`](#spot-df1294)                  | –                                                              |
+| `depth`      | length | required\* | \*not for `through`, optional for `spot`; > 0; bottom above `stock.bottom` | Depth > 5 × diameter: "needs pecking or a long drill".         |
+| `pointAngle` | angle  | 118°       | `drillPoint` (60°–180°) and `spot` (the V-bit's angle) only                | –                                                              |
 
-`depth` is measured to full diameter; a `drillPoint` cone lies below it. Surfaces: `drill1.wall`, `drill1.bottom` (not for `through`). Tool requirement: `drill` of `diameter` (within tolerance; its `pointAngle` sets the tip for `drillPoint`), or an end mill < `diameter` by helical boring (`flat` or `through` only).
+`depth` is measured to full diameter; a `drillPoint` cone lies below it. Surfaces: `drill1.wall`, `drill1.bottom` (not for `through`). Tool requirement: `drill` of `diameter` (within tolerance; its `pointAngle` sets the tip for `drillPoint`), or an end mill < `diameter` by helical boring (`flat` or `through` only); a `spot` takes a V-bit and nothing else.
+
+#### Spot (DF1294)
+
+Status: accepted (user, 2026-12-23, hardening DF1294) · Code: `src/core/design/spot.ts`
+
+A [spot](../glossary.md) is a shallow cone cut by plunging a V-bit (`chamferMill`) straight down on a hole's centre, so the drill that follows does not wander.
+
+- **The design says it** (`bottom: spot`). A V-bit makes neither a full-diameter bore nor a flat, so the other bottoms still refuse one, and the message names what works: a drill or a flat end mill, or a spot. Were it left to the tool, a change of tool would change the part. The Hole feature does not offer it.
+- **Size:** the **diameter at the surface** is stored. `depth` is another way to give it, converted once when entered; giving both, or a depth written with variables, is refused. With the included angle α and the tip diameter dt of the operation's V-bit (0 without one): diameter = dt + 2 · depth · tan(α/2). The inspector shows both. Another V-bit keeps the diameter, so its depth changes.
+- **Angle:** `pointAngle` is the cone's included angle, so the model is what is cut. Default: the given V-bit's, else that of the library's V-bit nearest 90°, else 90°. Choosing a V-bit by hand sets it. The plan refuses a V-bit more than 0.5° off, as for chamfers.
+- **Flat tip:** the model's cone is pointed. The tool stops where its cone makes the diameter, so a tip of diameter dt leaves a flat of dt and is never deeper than the model.
+- **Limits**, an error in Design's tool choice and in Plan, nothing is cut shorter in silence: the diameter is at most the V-bit's cutting diameter DC (above it is the body) and more than dt; the depth is at most the flute length. The cone's tip stays above the stock's bottom.
+- **Walls:** on a lower floor the V-bit's whole shape (cone, body) must pass the walls around the spot, as for [chamfers](hole-slots-and-round-corners.md#the-walls-around-a-chamfer-df679); clamps are checked with the same shape as for every tool.
+- **Lower or uneven surface:** a spot is measured from its `on` surface, so on a facing's or pocket's floor it starts there. The plan does not know an uneven stock: a surface e higher or lower than its [Z reference](z-reference.md) makes the diameter 2 · e · tan(α/2) larger or smaller (2 · e at 90°). Face first, or touch off beside the holes.
+- **Many centres:** one spot with a [Clones](clones-mirror.md) feature (points, grid, along a path) is edited once. The plan puts it and equal spots in one operation, as equal holes.
+- **No edge:** a chamfer on a spot's mouth is refused; make the spot larger.
+
+In Plan: [cycle, feeds and order](plan-v0.1.md#a-spot-with-a-v-bit-df1294).
 
 ### Profile with tabs
 
