@@ -3166,9 +3166,7 @@ export const FINDING_TITLES: Readonly<
       decorPitch: 'Pitch too fine',
       decorGap: 'Flat left between the cuts',
       // FP1: docs/modes/covering-finish.md#when-it-is-refused
-      coverWall: 'Material beside the pattern',
-      coverClamp: 'Clamp in the pattern’s way',
-      coverPart: 'Another part in the pattern’s way',
+      coverRoom: 'No room for the pattern’s tool',
       coverFace: 'Face can’t take the pattern',
       coverTool: 'Pattern needs a flat end',
       coverLeave: 'Floor allowance out of range',
@@ -3176,6 +3174,7 @@ export const FINDING_TITLES: Readonly<
       coverAngles: 'Angles too close',
       coverCentre: 'Centre too far off',
       coverHull: 'Rings follow the outer shape',
+      coverRest: 'Corners without the pattern',
       floorTool: 'Floor pass can’t have its own tool',
       floorLeave: 'Floor allowance too deep',
       notForKind: 'Not for this operation',

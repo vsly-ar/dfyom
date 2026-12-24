@@ -317,7 +317,40 @@ const FacingWindowSchema = z.strictObject({
   v: z.tuple([z.number(), z.number()]).readonly().exactOptional(),
 })
 
-const CoverAreaShape = { area: RegionSchema, free: RegionSchema.exactOptional() }
+const CoverAreaShape = {
+  area: RegionSchema,
+  free: RegionSchema.exactOptional(),
+  walls: z
+    .strictObject({
+      centres: RegionSchema,
+      stands: RegionSchema.exactOptional(),
+      held: z.literal(true).exactOptional(),
+    })
+    .exactOptional(),
+  rest: z.literal(true).exactOptional(),
+}
+
+const CoverSchema = z.discriminatedUnion('pattern', [
+  z.strictObject({
+    pattern: z.literal('crosshatch'),
+    ...CoverAreaShape,
+    angles: z.array(z.number()).readonly(),
+    oneWay: z.literal(true).exactOptional(),
+  }),
+  z.strictObject({
+    pattern: z.literal('rings'),
+    ...CoverAreaShape,
+    centre: Vec2Schema,
+    cw: z.literal(true).exactOptional(),
+  }),
+  z.strictObject({
+    pattern: z.literal('outlineRings'),
+    ...CoverAreaShape,
+    face: RegionSchema,
+    morph: z.number(),
+    cw: z.literal(true).exactOptional(),
+  }),
+])
 
 export const FacingInputSchema = exactSchema<FacingInput>()(
   z.strictObject({
@@ -327,29 +360,7 @@ export const FacingInputSchema = exactSchema<FacingInput>()(
     travel: Vec2Schema.exactOptional(),
     part: z.strictObject({ at: Vec2Schema, length: z.number(), width: z.number() }).exactOptional(),
     framedClosed: z.boolean().exactOptional(),
-    cover: z
-      .discriminatedUnion('pattern', [
-        z.strictObject({
-          pattern: z.literal('crosshatch'),
-          ...CoverAreaShape,
-          angles: z.array(z.number()).readonly(),
-          oneWay: z.literal(true).exactOptional(),
-        }),
-        z.strictObject({
-          pattern: z.literal('rings'),
-          ...CoverAreaShape,
-          centre: Vec2Schema,
-          cw: z.literal(true).exactOptional(),
-        }),
-        z.strictObject({
-          pattern: z.literal('outlineRings'),
-          ...CoverAreaShape,
-          face: RegionSchema,
-          morph: z.number(),
-          cw: z.literal(true).exactOptional(),
-        }),
-      ])
-      .exactOptional(),
+    cover: CoverSchema.exactOptional(),
     strategy: z.strictObject({
       pattern: z.enum(['zigzag', 'oneWay']),
       axis: z.enum(['x', 'y']),
@@ -399,6 +410,8 @@ export const RegionPocketInputSchema = exactSchema<
   z.strictObject({
     ...base,
     cutting: CuttingSchema,
+    // FP6: a covering pattern on its floor
+    cover: CoverSchema.exactOptional(),
     operation: z.strictObject({
       region: RegionSchema,
       onZ: z.number(),

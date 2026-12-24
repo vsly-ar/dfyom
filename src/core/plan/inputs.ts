@@ -8,8 +8,12 @@
  * on the document it started with, maps each input with `toGeneratorInputs` and runs the
  * generators through the `WorkerPort` (docs/architecture/workers.md#toolpath-cache).
  */
+import { clearingTool, coverWalls } from './cover-findings'
 import { floorFinishOf, type FloorFinish } from './floor-finish'
+import { isCoverPattern } from './passes/cover'
 import { flooredPlanOperation } from './passes/floor-tool'
+import type { Region } from '../geometry/2d/model'
+import type { ToolpathTool } from '../toolpath/model'
 import type { AppError } from '../../shared/errors/app-error'
 import { fail, Ok, type AppResult, type Option } from '../../shared/result'
 import {
@@ -293,6 +297,10 @@ export interface PlanOperationInput {
   readonly floorFinish?: FloorFinish
   /** FP1: that pass's own operation (`<op>_floor`): the floor level alone. */
   readonly floorOnly?: true
+  /** FP6: what stands beside a facing whose floor pass is a covering pattern (cover-findings.ts). */
+  readonly coverWalls?: Region
+  /** FP6: with `floorOnly`: the tool that cleared the facing. */
+  readonly clearing?: Pick<ToolpathTool, 'diameter' | 'cornerRadius'>
   /**
    * A clone group (hardening DF146) of a kind cut one operation at a time (facing, pocket,
    * profile, Line): each instance's own `material`, `restAfter` and `roughingFloor` by design
@@ -933,6 +941,18 @@ function computeInputs(
         ? planProfilesAfter(plan, e.ops[0]?.id ?? '', port)
         : []
     const cutAfter = after.length === 0 ? undefined : after
+    // FP6: from the operations before it, which are in the chain
+    const covers =
+      e.strategy.kind === 'facing' &&
+      (isCoverPattern(e.strategy.floorPattern) || floorFinish?.cover !== undefined)
+    const stands =
+      covers && !tilted && port !== undefined
+        ? coverWalls(before, e.ops[0]?.id ?? '', port)?.mapOr<Region | undefined>(
+            undefined,
+            (r) => r,
+          )
+        : undefined
+    const clearing = stands === undefined ? undefined : clearingTool(plan, op)
     const input: PlanOperationInput = {
       planId: plan.dto.id,
       planOperationId: op.id,
@@ -959,6 +979,8 @@ function computeInputs(
         : { slopeLeave: settingsOf(plan.dto, op).slopeLeave }),
       ...(floorFinish === undefined ? {} : { floorFinish }),
       ...(flooredPlanOperation(op.id) === undefined ? {} : { floorOnly: true as const }),
+      ...(stands === undefined ? {} : { coverWalls: stands }),
+      ...(stands === undefined || clearing === undefined ? {} : { clearing }),
       machine: plan.machine,
       ...(throughDepths.size === 0 ? {} : { throughDepths }),
       ...(tabLifts.size === 0 ? {} : { tabLifts }),

@@ -36,6 +36,7 @@ import {
 } from './common'
 import type {
   AdaptiveFallback,
+  FacingCover,
   GeneratorInput,
   Pass,
   PocketStrategy,
@@ -343,7 +344,10 @@ export const REST_TOLERANCE = 0.01
 /** A node left over by less than this (mm²) counts as wholly in the roughed area. */
 const REST_AREA = 1e-6
 
-export type RegionPocketInput = GeneratorInput<RegionPocketOperation, PocketStrategy>
+export type RegionPocketInput = GeneratorInput<RegionPocketOperation, PocketStrategy> & {
+  /** FP6: this level is a covering pattern (`generateCover`), not rings. */
+  readonly cover?: FacingCover
+}
 
 /**
  * Ring spacing of offset clearing: min(stepover, flat radius). With steps ≤ the radius every

@@ -452,6 +452,19 @@ interface CoverArea {
    * the stock, off everything else; absent: not known (it then ramps in over the face).
    */
   readonly free?: Region
+  /** FP6: a contour along what stands follows the pattern (cover-walls.ts); absent: nothing does. */
+  readonly walls?: CoverWalls
+  /** FP6: the clearing's own level, where the floor pass's larger tool does not reach. */
+  readonly rest?: true
+}
+
+export interface CoverWalls {
+  /** Where the tool's centre may be at all: the contour runs on its edge. */
+  readonly centres: Region
+  /** What stands: the contour runs only where the tool touches it; absent: all along the edge. */
+  readonly stands?: Region
+  /** Workholding is among it: the tool crosses it at the clearance height. */
+  readonly held?: true
 }
 
 export interface CrosshatchCover {

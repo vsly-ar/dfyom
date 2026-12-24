@@ -116,7 +116,9 @@ A facing's last level is finished in **Lines** (its rows) or in a pattern over t
 - **Rings**: circles about one centre, from the inside out. **Centre X** and **Centre Y** move it from the middle of the face, also past its edge. A small eye stays visible at the centre; it is on size.
 - **Outline rings**: round in the middle, changing ring by ring into the outline of the face. **Morph** says how long they stay round: 1 changes evenly, higher stays round for longer. In a U or a C, where no point sees the whole outline, they follow the outer shape and one more ring runs along the edge.
 
-The tool runs past the edge all around, so the face must be open: a wall, a clamp or another part beside it is an error. **Floor tool** finishes with another end mill than the one that clears.
+At an open edge the tool runs past it. At a wall, a clamp or another part the pattern stops, and one contour along it cuts the rest to size: it stays visible as a frame, one tool wide. Under a clamp nothing is cut; a check says how much stays.
+
+**Floor tool** finishes with another end mill than the one that clears. Where a larger one does not reach, in corners and narrow places, the clearing cuts to size, without the pattern.
 
 The sheen depends on the machine's tram, the tool's end grind and the material, and the simulation cannot show it. Cut a test piece.
 

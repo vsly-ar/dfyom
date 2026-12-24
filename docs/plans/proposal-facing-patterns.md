@@ -1,6 +1,6 @@
 # Proposal: decorative facing patterns
 
-Status: accepted (2026-12-24; built: FP1–FP3, [covering-finish.md](../modes/covering-finish.md), and FP4 a, [surface-finish.md](../modes/surface-finish.md); the rest not, [answers](#answers)) · Tracked as hardening [DF1355](hardening.md#intake-user-feedback-goes-here), slices DF1356–DF1361 · Builds on: [decorative finishes](proposal-plan-workbench.md#decorative-finishes), [facing](../modes/plan-v0.1.md#a-face-that-stays-df988), [mark](../modes/design-mark.md), [air pass](../modes/run-air-pass.md) · Research: [2026-12-24-facing-patterns.md](../research/2026-12-24-facing-patterns.md)
+Status: accepted (2026-12-24; built: FP1–FP3, [covering-finish.md](../modes/covering-finish.md), FP6 on faces beside walls and clamps, and FP4 a, [surface-finish.md](../modes/surface-finish.md); the rest not, [answers](#answers)) · Tracked as hardening [DF1355](hardening.md#intake-user-feedback-goes-here), slices DF1356–DF1361 · Builds on: [decorative finishes](proposal-plan-workbench.md#decorative-finishes), [facing](../modes/plan-v0.1.md#a-face-that-stays-df988), [mark](../modes/design-mark.md), [air pass](../modes/run-air-pass.md) · Research: [2026-12-24-facing-patterns.md](../research/2026-12-24-facing-patterns.md)
 
 The user (2026-12-24) wants facing patterns beyond lines and zigzag: crosshatch, concentric rings, rings that morph from circles into the outline, perlage with the finishing end mill, and brushing with a 12 mm metal brush on a 6 mm shank.
 
@@ -219,12 +219,12 @@ Perlage and brushing are design intent ("this face is brushed") on a surface tha
 
 For perlage and brushing see [Surface finish](#surface-finish-the-operation).
 
-| Place                                       | Crosshatch, rings, outline rings                                                |
-| ------------------------------------------- | ------------------------------------------------------------------------------- |
-| Open face                                   | In, FP1–FP3                                                                     |
-| Face with a clamp in it                     | FP6; before that the pass is refused with a finding                             |
-| Floor beside a wall or island, pocket floor | FP6: pattern kept R off the wall, then one contour along it, visible as a frame |
-| Sloped or through floor                     | Out, as today                                                                   |
+| Place                                       | Crosshatch, rings, outline rings                                                                                                               |
+| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| Open face                                   | In, FP1–FP3                                                                                                                                    |
+| Face with a clamp in it                     | FP6: the pattern stops at the clamp, a contour round it                                                                                        |
+| Floor beside a wall or island, pocket floor | FP6: pattern kept R off the wall, then one contour along it, visible as a frame ([rules](../modes/covering-finish.md#beside-walls-and-clamps)) |
+| Sloped or through floor                     | Out, as today                                                                                                                                  |
 
 The setup is the truth: a path is trimmed for what the setup contains, and nothing is slowed or lifted for what it does not. The overhang at open edges is checked against neighbouring parts and clamps like every other pass.
 

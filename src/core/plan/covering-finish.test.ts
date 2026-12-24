@@ -202,11 +202,7 @@ describe('a facing finished with a crosshatch (FP1)', () => {
         planOperationId: id,
         passes: [PATTERN],
       })
-      // the lower face has the higher one's wall beside it
-      expect(errors(s).map((w) => [w.rule, w.planOperationId])).toEqual([
-        ['coverWall', ops(s).find((o) => o.id !== id)!.id],
-      ])
-      await edit(s, { type: 'floor', params: { floorPattern: 'zigzag' } })
+      // the lower face has the stock of the higher one beside it (FP6)
       expect(errors(s)).toEqual([])
       const { field } = await swept(s)
       // the cells a quarter of a millimetre inside the outline
@@ -448,52 +444,173 @@ describe('a facing finished in outline rings (FP3)', () => {
   })
 })
 
-describe('a crosshatch is refused where something stands (FP1)', () => {
-  it('a wall and an island', async () => {
-    const wall = await faced(rect([30, 30], 60, 60))
-    await edit(wall, CROSS)
-    expect(errors(wall)).toEqual([
-      expect.objectContaining({ rule: 'coverWall', field: 'passes.floor.floorPattern' }),
-    ])
-    expect(errors(wall)[0]!.message).toContain('material stands higher')
+/** How far (mm) a point is from what stands; negative inside it. */
+type Standing = (x: number, y: number) => number
+
+/** From an upright box, negative inside. */
+const box =
+  (x0: number, y0: number, x1: number, y1: number): Standing =>
+  (x, y) => {
+    const [dx, dy] = [Math.max(x0 - x, x - x1), Math.max(y0 - y, y - y1)]
+    return dx > 0 && dy > 0 ? Math.hypot(dx, dy) : Math.max(dx, dy)
+  }
+const nearest =
+  (...all: Standing[]): Standing =>
+  (x, y) =>
+    Math.min(...all.map((d) => d(x, y)))
+
+/**
+ * What the program left beside `stands`: the face on size wherever a tool of `radius` can come, no
+ * leave anywhere, and not a cell of what stands touched.
+ */
+function besideWalls(f: Field, face: Standing, stands: Standing, radius = 3, floor = -DEPTH) {
+  const reached = (x: number, y: number): boolean => {
+    // half a cell of play: the field's cells are 0.25 mm
+    const d = stands(x, y)
+    if (d >= radius) return true
+    for (let a = 0; a < 360; a += 2)
+      for (const r of [radius - 0.15, radius / 2]) {
+        const [u, v] = [
+          x + r * Math.cos((a * Math.PI) / 180),
+          y + r * Math.sin((a * Math.PI) / 180),
+        ]
+        if (stands(u, v) >= radius + 0.01) return true
+      }
+    return false
+  }
+  const at = (inside: (x: number, y: number) => boolean) => span(f, inside)
+  return {
+    onSize: at((x, y) => face(x, y) < -0.01 && stands(x, y) > 0.2 && reached(x, y)),
+    lowest: at(() => true)[0],
+    // cut at all, but not to size: the leave
+    leave: (() => {
+      let n = 0
+      for (let j = 0; j < f.ny; j++)
+        for (let i = 0; i < f.nx; i++) {
+          const [x, y] = [(i + 0.5) * f.cell, (j + 0.5) * f.cell]
+          const z = f.z[j * f.nx + i]!
+          if (face(x, y) < -0.01 && z < -1e-6 && z > floor + 1e-6) n++
+        }
+      return n
+    })(),
+    wall: at((x, y) => stands(x, y) < -0.01),
+  }
+}
+
+/** Whether a fed move goes straight down to the face over the stock: it would leave a mark. */
+const plunges = (cuts: readonly Motion[], radius = 3): boolean =>
+  cuts.some((m) => {
+    const [a, b] = [m.points[0]!, m.points.at(-1)!]
+    if (m.rapid || b[2] > -DEPTH + 1e-6 || a[2] <= b[2] + 1e-6) return false
+    return Math.hypot(b[0] - a[0], b[1] - a[1]) < 1e-3 && box(0, 0, 100, 60)(b[0], b[1]) < radius
   })
 
-  it('a clamp on the face, and one its cut comes near; not one far off or below', async () => {
-    const clamp = (at: string, top: string) => ({
-      kind: 'toeClamp',
-      edge: 'uMin',
-      at,
-      width: '10',
-      grip: '5',
-      reach: '10',
-      top,
-    })
-    const s = await faced()
-    await edit(s, CROSS)
-    const hold = async (items: object[]) => {
-      await s.run('plan.workholding.set', {
-        planId: s.planId,
-        setupId: s.plan(s.planId).setups[0]!.id,
-        items,
-      })
-      return errors(s).map((w) => w.rule)
-    }
-    expect(await hold([clamp('30', '5')])).toContain('coverClamp')
-    expect(await hold([{ kind: 'screw', center: ['-3', '30'], top: '2' }])).toContain('coverClamp')
-    const vise = (protrusion: string) => ({
-      kind: 'vise',
-      axis: 'v',
-      jawThickness: '10',
-      jawLength: '80',
-      protrusion,
-    })
-    expect(await hold([vise('5')])).toEqual([])
-    expect(await hold([vise('0.3')])).toContain('coverClamp')
-    expect(await hold([{ kind: 'screw', center: ['-40', '30'], top: '2' }])).toEqual([])
-  })
+describe('a pattern beside what stands (FP6)', () => {
+  const PATTERNS = [
+    ['crosshatch', CROSS],
+    ['one way', { type: 'floor', params: { ...CROSS.params, bothWays: 'off' } }],
+    ['rings', RINGS],
+    ['outline rings', OUTLINE],
+  ] as const
+  const SIZED = { onSize: [-DEPTH, -DEPTH], lowest: -DEPTH, leave: 0, wall: [0, 0] }
 
-  it('another part close by', async () => {
-    const beside = async (gap: number) => {
+  describe.each(PATTERNS)('%s', (_name, PATTERN) => {
+    it('one wall: on size up to it, the wall untouched', async () => {
+      const s = await faced(rect([30, 30], 60, 60))
+      await edit(s, PATTERN)
+      expect(errors(s)).toEqual([])
+      const { field, cuts } = await swept(s)
+      expect(besideWalls(field, box(0, 0, 60, 60), box(60, -99, 199, 199))).toEqual(SIZED)
+      expect(plunges(cuts)).toBe(false)
+    })
+
+    it('the widest stepover, conventional: still on size up to the wall', async () => {
+      const s = await faced(rect([30, 20], 60, 40))
+      await edit(
+        s,
+        { type: 'clear', params: { direction: 'conventional' } },
+        { ...PATTERN, feeds: { overrides: { stepover: '5.4 mm' } } },
+      )
+      expect(errors(s)).toEqual([])
+      const { field, cuts } = await swept(s)
+      const stands = nearest(box(60, -99, 199, 199), box(-99, 40, 199, 199))
+      expect(besideWalls(field, box(0, 0, 60, 40), stands)).toEqual(SIZED)
+      expect(plunges(cuts)).toBe(false)
+    })
+
+    it('two walls and their corner', async () => {
+      const s = await faced(rect([30, 20], 60, 40))
+      await edit(s, PATTERN)
+      expect(errors(s)).toEqual([])
+      const { field } = await swept(s)
+      const stands = nearest(box(60, -99, 199, 199), box(-99, 40, 199, 199))
+      expect(besideWalls(field, box(0, 0, 60, 40), stands)).toEqual(SIZED)
+    })
+  })
+  const zonesOf = (s: SkinSheet): Standing => {
+    const id = ops(s)[0]!.id
+    const input = expectOk(planOperationInputs(s.d.doc, s.planId, [id], nodeRegion2d()))[0]!
+    const { zones, margin } = input.keepOut!
+    return nearest(
+      ...zones.map(({ footprint: f }): Standing => {
+        if (f.kind === 'circle')
+          return (x, y) => Math.hypot(x - f.center[0], y - f.center[1]) - f.radius - margin
+        const [xs, ys] = [f.points.map((q) => q[0]), f.points.map((q) => q[1])]
+        const b = box(Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys))
+        return (x, y) => b(x, y) - margin
+      }),
+    )
+  }
+  const hold = (s: SkinSheet, items: object[]) =>
+    s.run('plan.workholding.set', {
+      planId: s.planId,
+      setupId: s.plan(s.planId).setups[0]!.id,
+      items,
+    })
+  const clamp = (at: string, top: string) => ({
+    kind: 'toeClamp',
+    edge: 'uMin',
+    at,
+    width: '10',
+    grip: '5',
+    reach: '10',
+    top,
+  })
+  const vise = (protrusion: string) => ({
+    kind: 'vise',
+    axis: 'v',
+    jawThickness: '10',
+    jawLength: '80',
+    protrusion,
+  })
+  const WHOLE = box(0, 0, 100, 60)
+  const uncut = (s: SkinSheet) =>
+    s.findings().filter((w) => w.code === 'plan.workholding.unmachined')
+
+  describe.each(PATTERNS)('%s', (_name, PATTERN) => {
+    it.each([
+      ['a clamp in the corner', [clamp('6', '1')]],
+      ['a clamp on an edge', [clamp('30', '1')]],
+      ['a screw in the middle', [{ kind: 'screw', center: ['50', '30'], top: '1' }]],
+    ])('%s: goes round it, says what stays, leaves no allowance', async (_, items) => {
+      const s = await faced()
+      await hold(s, items)
+      // the clearing's own rapids cross a screw at the retract height (DF1370)
+      if ('center' in items[0]!)
+        await s.run('plan.setup.update', {
+          planId: s.planId,
+          setupId: s.plan(s.planId).setups[0]!.id,
+          retractHeight: '4 mm',
+        })
+      await edit(s, PATTERN)
+      expect(errors(s)).toEqual([])
+      expect(uncut(s)).toHaveLength(1)
+      const { field, cuts } = await swept(s)
+      expect(besideWalls(field, WHOLE, zonesOf(s))).toEqual(SIZED)
+      expect(plunges(cuts)).toBe(false)
+    })
+
+    it('another part close by: up to its frame, not into it', async () => {
       const s = await skinSheet({ stock: BLOCK })
       await s.run('design.part.update', {
         partId: s.partId,
@@ -502,17 +619,81 @@ describe('a crosshatch is refused where something stands (FP1)', () => {
       await s.run('design.part.add', {
         name: 'Lid',
         onStockOf: s.partId,
-        frame: { size: ['30', '40'], at: [`${40 + gap}`, '10'] },
+        frame: { size: ['30', '40'], at: ['43', '10'] },
       })
-      await s.run('design.facing.add', { partId: s.partId, depth: '1 mm' })
+      await s.run('design.facing.add', { partId: s.partId, depth: `${DEPTH} mm` })
       await s.planIt()
-      await edit(s, CROSS)
-      return errors(s).map((w) => w.rule)
-    }
-    expect(await beside(3)).toEqual(['coverPart'])
-    expect(await beside(20)).toEqual([])
+      await edit(s, PATTERN)
+      expect(errors(s)).toEqual([])
+      const { field } = await swept(s)
+      const other = box(43, 10, 73, 50)
+      expect(besideWalls(field, box(10, 10, 40, 50), other)).toEqual(SIZED)
+    })
   })
 
+  it('a clamp beside the face, or below it, leaves nothing uncut', async () => {
+    const s = await faced()
+    await edit(s, CROSS)
+    for (const items of [
+      [{ kind: 'screw', center: ['-8', '30'], top: '1' }],
+      [vise('5')],
+      [vise('0.3')],
+      [{ kind: 'screw', center: ['-40', '30'], top: '2' }],
+    ]) {
+      await hold(s, items)
+      expect(errors(s)).toEqual([])
+      const { field } = await swept(s)
+      expect(besideWalls(field, WHOLE, zonesOf(s)).leave).toBe(0)
+    }
+  })
+
+  it('off with a clamp on the face: the clearing goes to size round it', async () => {
+    const s = await faced()
+    await hold(s, [clamp('30', '1')])
+    await edit(s, RINGS)
+    await edit(s, { type: 'floor', enabled: false })
+    const { field } = await swept(s)
+    expect(besideWalls(field, WHOLE, zonesOf(s))).toMatchObject({ leave: 0, wall: [0, 0] })
+  })
+
+  it('no room for the tool between what stands: refused', async () => {
+    const s = await faced(rect([30, 30], 4, 4))
+    await edit(s, CROSS)
+    expect(errors(s).map((w) => w.rule)).toContain('coverRoom')
+  })
+
+  describe.each([
+    ['a larger', '10', 1],
+    ['a smaller', '3', 0],
+  ])('%s floor tool', (_name, diameter, notes) => {
+    it('beside a clamp', async () => {
+      const s = await faced()
+      await hold(s, [clamp('6', '1'), clamp('40', '1')])
+      const { id: tool } = (await s.run('library.tool.add', {
+        values: libraryInput({ ...flat6(), name: 'Finisher', diameter: len(diameter) }),
+      })) as { id: string }
+      await edit(s, { ...CROSS, tool })
+      expect(errors(s)).toEqual([])
+      const { field } = await swept(s)
+      expect(besideWalls(field, WHOLE, zonesOf(s))).toEqual(SIZED)
+    })
+
+    it.each(PATTERNS)('%s: no leave in the corner', async (_, PATTERN) => {
+      const s = await faced(rect([30, 20], 60, 40))
+      const { id: tool } = (await s.run('library.tool.add', {
+        values: libraryInput({ ...flat6(), name: 'Finisher', diameter: len(diameter) }),
+      })) as { id: string }
+      await edit(s, { ...PATTERN, tool })
+      expect(errors(s)).toEqual([])
+      expect(s.findings().filter((w) => w.rule === 'coverRest')).toHaveLength(notes)
+      const { field } = await swept(s)
+      const stands = nearest(box(60, -99, 199, 199), box(-99, 40, 199, 199))
+      expect(besideWalls(field, box(0, 0, 60, 40), stands)).toEqual(SIZED)
+    })
+  })
+})
+
+describe('a crosshatch is refused (FP1)', () => {
   it('values out of range', async () => {
     const s = await faced()
     const refused = async (params: object) => {

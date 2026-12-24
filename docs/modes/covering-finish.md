@@ -1,6 +1,6 @@
 # Covering finish
 
-Status: accepted (2026-12-24, slices FP1–FP3, DF1356–DF1358) · Proposal: [proposal-facing-patterns.md](../plans/proposal-facing-patterns.md) · Code: [`passes/cover.ts`](../../src/core/plan/passes/cover.ts), [`cover-findings.ts`](../../src/core/plan/cover-findings.ts), [`requests/cover.ts`](../../src/core/toolpath/requests/cover.ts), [`toolpath/cover.ts`](../../src/core/toolpath/cover.ts)
+Status: accepted (2026-12-24, slices FP1–FP3 and FP6, DF1356–DF1358, DF1361) · Proposal: [proposal-facing-patterns.md](../plans/proposal-facing-patterns.md) · Code: [`passes/cover.ts`](../../src/core/plan/passes/cover.ts), [`cover-findings.ts`](../../src/core/plan/cover-findings.ts), [`requests/cover.ts`](../../src/core/toolpath/requests/cover.ts), [`toolpath/cover.ts`](../../src/core/toolpath/cover.ts)
 
 A pattern as the finish of a facing: its [floor pass](plan-v0.1.md#the-floor-levels-own-pattern-df1002) cuts the whole face down to its size in crosshatch or rings instead of rows. It is a value of the floor pass's own **`floorPattern`**, next to `zigzag` and `oneWay`: `crosshatch`, `rings`, `outlineRings`.
 
@@ -9,12 +9,13 @@ A pattern as the finish of a facing: its [floor pass](plan-v0.1.md#the-floor-lev
 - **Leave** (`floorAllowance`; with a covering pattern 0.05 mm by default, 0.02–0.3, less than the facing's depth): the facing's levels stop this far above the face and the pattern cuts at the face, as every floor pass does.
 - The leave belongs to the floor pass. Switched off, deleted or set to rows, the facing cuts to the face by itself.
 - A pattern the plan refuses is an error on the facing: nothing of it is generated until the pattern is changed.
+- The leave never stays behind. What the pattern's tool cannot reach but the clearing's can, the clearing itself cuts to size ([beside walls](#beside-walls-and-clamps)).
 
 ## Coverage
 
 - Every full set of the pattern covers the face alone. Rows are at most one stepover apart. They run until the tool centre is half a stepover past the outline, so the flat end passes over every corner, whatever the outline's shape.
 - **Stepover**: the floor pass's own. Default 40 % of the tool Ø, at most 90 % of the tool's flat Ø; rows with a bull nose keep that limit too.
-- The tool then reaches past the outline by its radius and half a stepover: the **reach**. All that lies there must be open.
+- The tool then reaches past the outline by its radius and half a stepover: the **reach**. What stands there is kept off as [below](#beside-walls-and-clamps).
 - On a part with a frame, the waste beside it stands at the stock's face. The facing's overshoot grows to the reach there, so the pattern does not run into it.
 
 ## Crosshatch
@@ -55,6 +56,25 @@ A pattern as the finish of a facing: its [floor pass](plan-v0.1.md#the-floor-lev
 | Several pieces                                             | Each has its own rings                                                                                                                |
 | A hole                                                     | The rings of the outer outline stop at it; what stands in it is not looked for, so it is not crossed at depth                         |
 
+## Beside walls and clamps
+
+FP6 (DF1361). **What stands** is read from the plan, in machining order, as the [region stack](../architecture/stock-model.md#the-region-stack-sm-7) does; only what the setup and the plan contain counts:
+
+- material beside the face that no earlier operation has cut down to it: a wall, an island, the waste where a facing [stops at its frame](../plans/proposal-stock-and-part.md#a-facing-and-the-hold-of-the-other-face-df998);
+- workholding whose top and margin are above the face, with its margin;
+- the frames of other parts.
+
+What the clearing's tool cannot enter (inside corners, gaps) stands too, so a smaller floor tool never meets full-depth stock there.
+
+**The pattern** keeps its centre the tool's radius and an allowance off all of it: 0.1 mm, or 4 % of the flat Ø where that is less. **One contour** then runs along it at the tool's radius, at the same Z, in the facing's direction. It cuts what the clipped pattern leaves.
+
+- **Size** holds right up to the wall. A point the contour does not pass over lies at least the flat radius from it, so half a stepover (at most 45 % of the flat Ø) never leads into the strip the pattern keeps off. Inside corners keep the tool's radius, as after every floor pass.
+- **The mark**: along the wall a plain track one tool Ø wide, over the ends of the pattern: a frame. The tool's side runs at the wall's line, where the clearing already ran, and only the leave is cut there.
+- **At a wall** a stroke starts on a 3° ramp along itself, never by a plunge, and stops without a dwell. The contour cuts over both ends. A ring cut by a wall is linked by a lift. With workholding on the face the lift goes to the clearance height, else to the retract height.
+- **Outline rings** follow the outline of what the pattern may reach: the face's edge where it is open, the kept-off line at a wall. Beside walls they stay whole.
+- **Under a clamp** nothing is cut: the stock stays there as high as the clearing leaves it. The check `plan.workholding.unmachined` names the clamp and the area. The clearing goes round it [as without a pattern](workholding.md#keep-out-in-toolpaths), with an overshoot of at least the reach.
+- **A larger floor tool** does not reach as far into corners and narrow places as the clearing's. The clearing cuts those places to size in a level of its own; the note `coverRest` gives their area.
+
 ## Feeds
 
 Those of the [floor pass](../plans/proposal-plan-workbench.md): the facing's cutting values, with the leave as the stepdown and the stepover above, and the floor pass's own entries over them. The material, holder and engagement checks read it as the cutting pass it is.
@@ -79,21 +99,19 @@ Those of the [floor pass](../plans/proposal-plan-workbench.md): the facing's cut
 
 Errors (`plan.check`) on the facing.
 
-| Rule            | When                                                                                                                                                                                                                     |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `coverWall`     | Material stands within the reach: a wall, an island, a face not yet cut that deep, or the waste of a facing that [stops at its frame](../plans/proposal-stock-and-part.md#a-facing-and-the-hold-of-the-other-face-df998) |
-| `coverClamp`    | Workholding whose top and margin are above the face lies within the reach or the facing's overshoot                                                                                                                      |
-| `coverPart`     | Another part's frame lies within the reach (a tool radius more where the facing opens into the waste)                                                                                                                    |
-| `coverFace`     | The face is sloped, on a tilted plane or cut in tiles                                                                                                                                                                    |
-| `coverTool`     | The tool has no flat end                                                                                                                                                                                                 |
-| `coverLeave`    | The leave is outside 0.02–0.3 mm, or not less than the facing's depth                                                                                                                                                    |
-| `coverStepover` | The stepover is over 90 % of the flat Ø                                                                                                                                                                                  |
-| `coverAngles`   | The two angles are less than 15° apart                                                                                                                                                                                   |
-| `coverCentre`   | The rings' centre is moved more than 1000 mm (a larger radius loses accuracy in the controller)                                                                                                                          |
+| Rule            | When                                                                                            |
+| --------------- | ----------------------------------------------------------------------------------------------- |
+| `coverRoom`     | The tool fits nowhere on the face between what stands                                           |
+| `coverFace`     | The face is sloped, on a tilted plane or cut in tiles                                           |
+| `coverTool`     | The tool has no flat end                                                                        |
+| `coverLeave`    | The leave is outside 0.02–0.3 mm, or not less than the facing's depth                           |
+| `coverStepover` | The stepover is over 90 % of the flat Ø                                                         |
+| `coverAngles`   | The two angles are less than 15° apart                                                          |
+| `coverCentre`   | The rings' centre is moved more than 1000 mm (a larger radius loses accuracy in the controller) |
 
-`coverHull` is a note, not an error: [outline rings](#outline-rings) follow the convex hull.
+Notes, not errors: `coverHull` ([outline rings](#outline-rings) follow the convex hull) and `coverRest` (the clearing cuts to size [what the floor tool does not reach](#beside-walls-and-clamps)).
 
-What stands is read from the plan, in machining order, as the [region stack](../architecture/stock-model.md#the-region-stack-sm-7) does: only what the setup and the plan contain counts. Working beside walls, islands and clamps is [FP6](../plans/proposal-facing-patterns.md#slices). A pocket's floor takes no covering pattern: it has walls.
+A pocket's floor takes no covering pattern yet (FP6, second part).
 
 ## Limits
 

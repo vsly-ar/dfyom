@@ -2,15 +2,21 @@
  * A facing's request (the `rough` pass of a facing): rows over the face, or (WH-D) a region
  * pocket around the workholding. Doc: docs/modes/workholding.md#keep-out-in-toolpaths
  */
-import { Err, fail, Ok, type AppResult } from '../../../shared/result'
+import { Err, Ok, type AppResult } from '../../../shared/result'
 import type { Vec2 } from '../../geometry/model'
 import { line, type Region } from '../../geometry/2d/model'
-import { coverReach, isCoverPattern, type CoverPattern } from '../../plan/passes/cover'
+import {
+  COVER_STEPOVER_MAX,
+  coverReach,
+  flatDiameter,
+  isCoverPattern,
+  type CoverPattern,
+} from '../../plan/passes/cover'
 import type { DerivedPass, PassOfType } from '../../plan/passes/model'
-import { coverOf } from './cover'
+import { coverOf, restOf, type CoverBounds } from './cover'
 import { facingRegion, keepOutRegion, regionFacingArea } from '../keep-out'
 import type { GeneratorRequest } from '../request'
-import type { FacingOperation, FacingWindow } from '../model'
+import type { CuttingParams, FacingCover, FacingOperation, FacingWindow } from '../model'
 import type { Machine } from '../../library/machine'
 import type { PlanOperationInput } from '../../plan/inputs'
 import { faceWindow, setupSize, setupWindow, type ClipAxes } from '../facing-clip'
@@ -61,7 +67,10 @@ export function facingRequest(
       if ('request' in g) return Ok(g.request)
       return flatFacing(g.ctx, pass, passes, face, floor)
     }
-    if (finish !== undefined) return facingOf(ctx, pass, passes, face, -whole.depth, finish.reach)
+    if (finish !== undefined)
+      return facingOf(ctx, pass, passes, face, -whole.depth, finish.reach).andThen((r) =>
+        withRest(ctx, pass, passes, whole, r, finish.leave),
+      )
     return flatFacing(ctx, pass, passes, face, floor).map((r) => (own ? lastLevel(r) : r))
   })
 }
@@ -155,7 +164,7 @@ function coveredFacing(
   pattern: CoverPattern,
 ): AppResult<GeneratorRequest> {
   const leave = floor.params.floorAllowance
-  const { stock, tool, machine, input } = ctx
+  const { tool } = ctx
   return floorCutting(floor, ctx.id, tool).andThen((c) =>
     facingOf(
       ctx,
@@ -165,43 +174,80 @@ function coveredFacing(
       -face.depth,
       coverReach(c.stepover, tool.diameter),
     ).andThen((r): AppResult<GeneratorRequest> => {
-      // cut around something: the plan refuses the pattern there (`coverFindings`)
-      if (r.kind !== 'facing')
-        return fail('plan.check', 'the pattern needs a face without anything in its way', {
-          where: 'coveredFacing',
-          data: { planOperationId: ctx.id },
-        })
-      const i = r.inputs[0]!
-      const reach =
-        machine === undefined
-          ? undefined
-          : facingWindow('xy', machine, input.setup, [stock.length, stock.width])
-      const top = Math.min(ctx.band.top ?? Infinity, -face.depth + leave)
-      return coverOf(
-        ctx,
-        pattern,
-        floor,
-        face,
-        c,
-        i.strategy.direction,
-        reach,
-        i.strategy.window,
-        windowRegion,
-      ).map((cover) => ({
-        ...r,
-        inputs: [
-          i,
-          {
-            ...i,
-            material: { ...ctx.band, top },
-            cutting: c,
-            operation: face,
-            strategy: { ...i.strategy, floorPass: true as const },
-            cover,
-          },
-        ],
-      }))
+      const direction =
+        r.kind === 'facing' || r.kind === 'regionPocket' ? r.inputs[0]!.strategy.direction : 'climb'
+      const bounds = coverBounds(ctx, pass)
+      return coverOf(ctx, pattern, floor, face, c, direction, bounds).map((cover) =>
+        withCover(ctx, r, face, c, cover, leave),
+      )
     }),
+  )
+}
+
+/** What bounds a pattern on this facing: the machine and the facing's clip to its work area. */
+function coverBounds(ctx: RequestContext, pass: PassOfType<'clear'>): CoverBounds {
+  const { machine, input, stock } = ctx
+  const window = (axes: ClipAxes) =>
+    machine === undefined
+      ? undefined
+      : facingWindow(axes, machine, input.setup, [stock.length, stock.width])
+  const clip = paramsOf(pass, 'facing', ctx.id).mapOr<ClipAxes | undefined>(
+    undefined,
+    (s) => s.workAreaClip,
+  )
+  return {
+    reach: window('xy'),
+    clip: clip === undefined ? undefined : window(clip),
+    windowRegion,
+  }
+}
+
+/** `r` with a level at the face cut as `cover`; FP6: also where the facing goes round something. */
+function withCover(
+  ctx: RequestContext,
+  r: GeneratorRequest,
+  face: FacingOperation,
+  cutting: CuttingParams,
+  cover: FacingCover,
+  leave: number,
+): GeneratorRequest {
+  const top = Math.min(ctx.band.top ?? Infinity, -face.depth + leave)
+  const material = { ...ctx.band, top }
+  const kind = cover.rest === true ? {} : { floorPass: true as const }
+  if (r.kind === 'facing') {
+    const i = r.inputs[0]!
+    const strategy = { ...i.strategy, ...kind }
+    return {
+      ...r,
+      inputs: [...r.inputs, { ...i, material, cutting, operation: face, strategy, cover }],
+    }
+  }
+  if (r.kind === 'regionPocket') {
+    const i = r.inputs[0]!
+    const operation = { ...i.operation, depth: face.depth }
+    const strategy = { ...i.strategy, finishStepdown: face.depth, ...kind }
+    return { ...r, inputs: [...r.inputs, { ...i, material, cutting, operation, strategy, cover }] }
+  }
+  return r
+}
+
+/** FP6: the clearing's own level where the floor pass's larger tool does not reach. */
+function withRest(
+  ctx: RequestContext,
+  pass: PassOfType<'clear'>,
+  passes: readonly DerivedPass[],
+  face: FacingOperation,
+  r: GeneratorRequest,
+  leave: number,
+): AppResult<GeneratorRequest> {
+  return restOf(ctx, face, coverBounds(ctx, pass)).andThen((cover) =>
+    cover === undefined
+      ? Ok(r)
+      : milling(pass, passes, ctx.id, ctx.tool).map((c) => {
+          // its rows leave no ridge, whatever the clearing's stepover
+          const stepover = Math.min(c.stepover, COVER_STEPOVER_MAX * flatDiameter(ctx.tool))
+          return withCover(ctx, r, face, unboundedCutting({ ...c, stepover }), cover, leave)
+        }),
   )
 }
 
@@ -258,7 +304,10 @@ function facingOf(
   operation: FacingOperation,
   /** The face's z: with a floor pass that pass's (DF970). */
   lowest: number,
-  /** FP1: how far past a frame it opens into the waste it cuts at least (mm). */
+  /**
+   * FP1: how far past a frame it opens into the waste, or beside what it goes around (FP6), it cuts
+   * at least (mm).
+   */
   least = 0,
 ): AppResult<GeneratorRequest> {
   const { input, region2d, stock, wcs, turned, tool, base, machine } = ctx
@@ -312,12 +361,13 @@ function facingOf(
           part !== undefined &&
           ctx.waste !== undefined &&
           othersNear(opened.face, ctx.waste.others, s.overshoot + tool.diameter / 2)
+        const past = Math.max(s.overshoot, least)
         const area =
           region2d === undefined || (input.keepOut === undefined && !near)
             ? undefined
             : operation.region === undefined
-              ? Ok(facingRegion(stock.length, stock.width, s.overshoot))
-              : regionFacingArea(region2d, operation.region, stock, s.overshoot, part, framedClosed)
+              ? Ok(facingRegion(stock.length, stock.width, past))
+              : regionFacingArea(region2d, operation.region, stock, past, part, framedClosed)
         if (area?.isErr()) return Err(area.unwrapErr())
         // DF256: around workholding the pocket keeps its centre in the window (its edge R past)
         const clipped =
@@ -328,9 +378,26 @@ function facingOf(
         const kept =
           region2d === undefined || input.keepOut === undefined || clipped === undefined
             ? Ok(undefined)
-            : keepOutRegion(region2d, clipped.unwrap(), input.keepOut, -operation.depth, wcs)
+            : keepOutRegion(
+                region2d,
+                clipped.unwrap(),
+                input.keepOut,
+                // FP6: a pattern goes round it down to the face, so the clearing does
+                least > 0 ? lowest : -operation.depth,
+                wcs,
+              )
         if (kept.isErr()) return Err(kept.unwrapErr())
         let around = kept.unwrap()
+        // FP6: what stays uncut is counted on the face, not on the pattern's reach beside it
+        if (around !== undefined && least > 0 && region2d !== undefined) {
+          const face =
+            operation.region === undefined
+              ? Ok(facingRegion(stock.length, stock.width, 0))
+              : regionFacingArea(region2d, operation.region, stock, 0)
+          const on = face.andThen((r) => keepOutRegion(region2d, r, input.keepOut!, lowest, wcs))
+          if (on.isErr()) return Err(on.unwrapErr())
+          around = { ...around, unmachined: on.unwrap()?.unmachined ?? [] }
+        }
         if (near && region2d !== undefined && clipped !== undefined) {
           const away = keptFromOthers(region2d, around?.region ?? clipped.unwrap(), ctx.waste)
           if (away.isErr()) return Err(away.unwrapErr())
