@@ -198,13 +198,16 @@ export class LevelRoom {
     this.metal = new CheckedMetal(tool, f)
   }
 
-  /** Cuts `moves`; false, and nothing cut, when the body would meet metal on them. */
-  cut(moves: readonly Move[]): boolean {
+  /**
+   * Cuts `moves`; false, and nothing cut, when the body would meet metal on them higher than
+   * `flutes` over the cone: so much the tool's listed flutes cut (mm).
+   */
+  cut(moves: readonly Move[], flutes = 0): boolean {
     let after = this.metal
-    if (this.meets(after, moves, false)) {
+    if (this.meets(after, moves, false, flutes)) {
       // what the ring's own moves clear for the next ones counts, as in the check
       after = after.copy()
-      if (this.meets(after, moves, true)) return false
+      if (this.meets(after, moves, true, flutes)) return false
       this.metal = after
       return true
     }
@@ -216,24 +219,24 @@ export class LevelRoom {
     return true
   }
 
-  private meets(metal: Metal, moves: readonly Move[], cutting: boolean): boolean {
+  private meets(metal: Metal, moves: readonly Move[], cutting: boolean, flutes: number): boolean {
     let at: Vec3 | undefined
     for (const m of moves) {
       for (const p of piecesOf(at, m))
-        if (this.over(metal, [p.ax, p.ay, p.zMin], [p.bx, p.by, p.zMin], this.radius)) return true
+        if (this.over(metal, [p.ax, p.ay, p.zMin], [p.bx, p.by, p.zMin], flutes)) return true
       if (cutting) metal.cut(at, m)
       at = feedPieces(at, m, [])
     }
     return false
   }
 
-  /** Whether metal stands over the cone within `radius` of the way a–b. */
-  private over(metal: Metal, a: Vec3, b: Vec3, radius: number): boolean {
-    return metal.highest(a, b, radius) > a[2] + this.height + this.slack
+  /** Whether metal stands higher than `flutes` over the cone beside the way a–b. */
+  private over(metal: Metal, a: Vec3, b: Vec3, flutes: number): boolean {
+    return metal.highest(a, b, this.radius) > a[2] + this.height + flutes + this.slack
   }
 
   private stands(a: Vec3, b: Vec3): boolean {
-    return !this.over(this.metal, a, b, this.radius)
+    return !this.over(this.metal, a, b, 0)
   }
 
   /**

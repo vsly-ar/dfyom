@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest'
 import { Ok } from '../../shared/result'
 import { expectOk } from '../../shared/testing/result'
 import { region2d } from '../design/edge-break.fixture'
-import { flankLayer } from '../geometry/chamfer-recess'
+import { flankLayer, fluteAboveCone } from '../geometry/chamfer-recess'
 import { toGeneratorInputs } from '../toolpath/inputs'
 import { materialCheck, materialField } from '../toolpath/material-check'
 import type { Toolpath } from '../toolpath/model'
@@ -167,9 +167,9 @@ describe('a bevel in levels beside a wall (DF1347)', () => {
 // ended at one place, and the body of the deeper ones stood in what the ones above left there
 // (its rim, up to 0.8 mm, when only the rings after the first without room ended sooner)
 describe('a very wide bevel close beside a wall (DF1396)', () => {
-  const planned = async (width: number, off: number, diameter: string) => {
+  const planned = async (width: number, off: number, diameter: string, flutes?: string) => {
     const features = [...besideWalls(off), chamfer('pocket2', width)]
-    const p = await planOf(features, { mill: false, tools: [mill(diameter)] })
+    const p = await planOf(features, { mill: false, tools: [mill(diameter, flutes)] })
     await vbitOnly(p)
     await p.generate()
     return p
@@ -195,13 +195,33 @@ describe('a very wide bevel close beside a wall (DF1396)', () => {
       expect(r.rapidsInMaterial).toBe(0)
       expect(r.deepest).toBeLessThan(0.05)
       // out to its rim, not only where the material check reads it
-      expect(r.body).toBeLessThan(0.05)
+      expect(r.rings.body).toBeLessThan(0.05)
+      // beside the wall the flutes above the cone cut a strip, never higher than they are listed
+      const tool = { diameter: Number(diameter), angle: 90, fluteLength: 8 }
+      expect(r.atWall.body).toBeLessThan(fluteAboveCone(tool, 90))
+      expect(r.atWall.passes > 0).toBe(diameter === '4')
+      if (diameter === '4') expect(said.sharp).toBeLessThan(30)
       // never less than there is, and the four corners' ends are all it says too much
       expect(r.sharp).toBeLessThan(said.sharp + 0.1)
       expect(r.sharp).toBeGreaterThan(said.sharp - 5)
     },
     60_000,
   )
+
+  it('flutes that end at the cone: no pass at the wall, which stays sharp', async () => {
+    // the cone's slant is 2.828 mm
+    const p = await planned(4.8, 0.8, '4', '2.83')
+    const said = p.findings().find((w) => w.code === 'plan.chamferPartly')!.params as {
+      sharp: number
+    }
+    const r = await checked(p, around(50, 30, 3, 1), 4.8)
+    expect(r.atWall.passes).toBe(0)
+    expect(r.rings.passes).toBeGreaterThan(0)
+    expect(r.rings.body).toBeLessThan(0.05)
+    expect(r.rapidsInMaterial).toBe(0)
+    expect(r.sharp).toBeLessThan(said.sharp + 0.1)
+    expect(said.sharp).toBeGreaterThan(100)
+  }, 60_000)
 
   it('over a step: the levels end one after the other there too', async () => {
     const p = await planOf([...step, chamfer('profile1', 3.2)], { mill: false, tools: [mill('6')] })
@@ -213,7 +233,8 @@ describe('a very wide bevel close beside a wall (DF1396)', () => {
     const r = await checked(p, around(80, 40, 4, -1), 3.2)
     expect(r).toMatchObject({ rapidsInMaterial: 0 })
     expect(r.deepest).toBeLessThan(0.05)
-    expect(r.body).toBeLessThan(0.05)
+    expect(r.rings.body).toBeLessThan(0.05)
+    expect(r.atWall.passes).toBe(0)
     expect(r.sharp).toBeLessThan(said.sharp + 0.1)
     expect(said.sharp).toBeLessThan(10)
   }, 60_000)
@@ -250,6 +271,9 @@ describe('a very wide bevel close beside a wall (DF1396)', () => {
     expect(expectOk(materialCheck(field, ops)).hits).toEqual([])
     const [bevel, ...rest] = ops.map((o) => ({ tool: o.tool, tp: o.toolpath })).reverse()
     const stock = sweptStock(rest.reverse(), { size: SIZE, cell: CELL })
-    expect(bodyIn(stock, bevel!, CELL)).toBeLessThan(0.05)
+    const { rings, atWall } = bodyIn(stock, bevel!, CELL, around(50, 30, 3, 1))
+    expect(rings.body).toBeLessThan(0.05)
+    expect(atWall.passes).toBeGreaterThan(0)
+    expect(atWall.body).toBeLessThan(0.5)
   })
 })

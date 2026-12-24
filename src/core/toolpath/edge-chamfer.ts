@@ -77,6 +77,7 @@ import {
   flankSteps,
   contourHit,
   flankPositions,
+  fluteAboveCone,
   levelDepths,
   ringStep,
   recessDrop,
@@ -1305,12 +1306,15 @@ export function generateEdgeChamfer(
     groove === undefined
       ? bevelsAtWalls(around, reach, op, cone, st.atWall, (p) => spots.left?.(p) === true)
       : []
-  // DF1396: with the body kept clear, only those that need no flutes above the cone
+  // DF1396: beside rings made again, only where the listed flutes reach all that stands there
   const atWalls =
     left === undefined
       ? besideWalls
       : withRoom(besideWalls, (w) =>
-          left.cut(w.depths.flatMap((d) => movesOf(wallGroup(w, op.onZ - d, st.direction)))),
+          left.cut(
+            w.depths.flatMap((d) => movesOf(wallGroup(w, op.onZ - d, st.direction))),
+            fluteAboveCone(cone, op.angle),
+          ),
         )
   for (let k = 0; k < maxOf([0, ...atWalls.map((w) => w.depths.length)]); k++)
     groups.push(

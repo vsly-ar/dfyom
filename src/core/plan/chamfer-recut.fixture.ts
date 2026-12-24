@@ -11,12 +11,12 @@ import { chamferMill as cone } from '../toolpath/testing/fixtures'
 import { planOf, ui, type Features } from './left-out.fixture'
 
 export type Plan = Awaited<ReturnType<typeof planOf>>
-export const mill = (d: string) => ({
+export const mill = (d: string, flutes = '8') => ({
   name: `V-bit ${d}`,
   type: 'chamferMill',
   diameter: len(d),
   angle: deg('90'),
-  fluteLength: len('8'),
+  fluteLength: len(flutes),
   overallLength: len('40'),
   fluteCount: num('2'),
   toolMaterial: 'carbide',
