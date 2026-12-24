@@ -936,6 +936,10 @@ export function generateEdgeChamfer(
   // DF1167: what each ring really cut, and the corners left without their lift
   const did: Did[] = []
   const unlifted: Vec2[] = []
+  const fades = rough === undefined && fillet === undefined
+  // DF1341: in levels the rings on the way go on past the end of a stretch too: the shank of the
+  // level below passes there
+  const inLevels = levels.length > 1 && !bySide
   for (const ring of levels.flat()) {
     const wallRun = grooveRunOf(input, ring)
     if (wallRun.isErr()) return Err(wallRun.unwrapErr())
@@ -996,9 +1000,7 @@ export function generateEdgeChamfer(
         ? whole
         : whole
             .map((r) => shortRunOuts(reach, r, ring.depth))
-            .flatMap((r) =>
-              reachedRuns(reach, r, ring, rough === undefined && fillet === undefined, op.onZ),
-            )
+            .flatMap((r) => reachedRuns(reach, r, ring, fades && (ring.bevel || inLevels), op.onZ))
             .flatMap((r) => (partly?.rings.has(ring) === true ? runsWhere(r, partly.near) : [r]))
     const cutNow: Seg[] = []
     const loopsOf = stock ? 0 : rings.unwrap().filter((x) => x.length > 0).length
@@ -1009,10 +1011,21 @@ export function generateEdgeChamfer(
       const post = climb ? run.post : run.pre === undefined ? undefined : reverse3(run.pre)
       const way = run.closed ? startAtLongest(segs) : segs
       const items = withLifts(way, lifts)
-      const pre =
+      let pre =
         groove === undefined || run.airIn === true
           ? rampIn
           : grooveEntry(way, rampIn, z, op.onZ, groove.rampAngle)
+      // DF1341: a way in that starts below the face in the material steps in from the air
+      let preEntry: Vec2 | undefined
+      const deep = pre?.[0]
+      const inside = groove === undefined && ring.offset < tip / 2 - 1e-9 && run.airIn !== true
+      if (inLevels && inside && deep !== undefined && deep.z0 < op.onZ - 1e-6) {
+        const from = segPoint(deep.seg, 0)
+        preEntry = nearestOn(airRings, from)
+        const depth = op.onZ - deep.z0
+        if (preEntry !== undefined && reach?.clear(preEntry, from, depth, run.line!) === false)
+          pre = preEntry = undefined
+      }
       // EB3b: a stock run starting past a corner starts in the air: no step in. EB3d: nor does a
       // run-out past a convex corner or a ramp in from the face
       const airStart =
@@ -1020,9 +1033,9 @@ export function generateEdgeChamfer(
       const entry =
         ring.offset < tip / 2 - 1e-9 && !airStart
           ? nearestOn(airRings, itemsStart(items))
-          : undefined
+          : preEntry
       // RE7: the way in from the air may not enter the part either
-      if (entry !== undefined && reach !== undefined) {
+      if (entry !== undefined && entry !== preEntry && reach !== undefined) {
         const start = itemsStart(items)
         if (!reach.clear(entry, start, ring.depth, run.line!)) {
           if (ring.bevel) lost += segsLen(segs)
@@ -1109,7 +1122,8 @@ export function generateEdgeChamfer(
       // the material steps in from the air at its depth (E4b: the cut beside it is cleared).
       // EB3d: a ramp in starts at the face and runs down along the edge to the run
       const first = ring.pre?.[0]
-      const down = first !== undefined ? segPoint(first.seg, 0) : (ring.entry ?? start)
+      const from = first === undefined ? start : segPoint(first.seg, 0)
+      const down = ring.entry ?? from
       if (stay) {
         // over to the air at the depth just cut, then down; or up out of the cut first
         if (ring.z < before!.z) b.line(at(down, before!.z), cutting.feedRate, 'link')
@@ -1120,6 +1134,8 @@ export function generateEdgeChamfer(
       }
       if (!stay || ring.z < before!.z)
         b.line(at(down, first?.z0 ?? ring.z), cutting.plungeRate, 'plunge')
+      if (ring.entry !== undefined && first !== undefined)
+        b.line(at(from, first.z0), cutting.feedRate, 'leadIn')
       for (const s of ring.pre ?? []) b.seg(s, cutting.feedRate, 'cut')
       if (ring.entry !== undefined || stay) b.line(at(start, ring.z), cutting.feedRate, 'leadIn')
       let p = start
@@ -1473,7 +1489,16 @@ function ringsReaching(
         : ringsOf(input, x.op, x.offset, roughed, port, x.cone)
     if (rings.isErr()) return Err(rings.unwrapErr())
     if (rings.unwrap().levels.length === 0) continue
-    const reach = reachOf(input, around, profile, rings.unwrap().levels, port, spots)
+    const { levels, bySide } = rings.unwrap()
+    const inLevels = !roughR && fillet === undefined && !bySide && levels.length > 1
+    const reach = reachOf(
+      input,
+      around,
+      inLevels ? { ...profile, inLevels } : profile,
+      levels,
+      port,
+      spots,
+    )
     if (reach.isErr()) {
       // DF1299: moved off a wall the cone may reach the groove's other one: only that try is out
       refused ??= reach.unwrapErr()
@@ -1582,8 +1607,8 @@ function shortRunOuts(reach: EdgeReach, run: Run, depth: number): Run {
 }
 
 /**
- * RE7: the stretches of `run` that are cut, with their own ramps where it goes on sharp (`fades`: a
- * bevel; a fillet's round ends where its tool stops).
+ * RE7: the stretches of `run` that are cut, with their own ramps where it goes on sharp (`fades`; a
+ * fillet's round ends where its tool stops).
  */
 function reachedRuns(
   reach: EdgeReach,
@@ -1593,7 +1618,7 @@ function reachedRuns(
   onZ: number,
 ): Run[] {
   return reach
-    .split(run.segs, run.closed, ring.depth, ring.bevel && fades, onZ)
+    .split(run.segs, run.closed, ring.depth, fades, onZ)
     .map(({ segs, closed, line, whole, pre, post }): Run => {
       const kept = (ramp: readonly Seg3[] | undefined) =>
         ramp !== undefined && reach.rampClear(ramp, onZ, line, ring.depth / (2 * RAMP_STEPS))

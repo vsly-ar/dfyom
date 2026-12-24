@@ -5,8 +5,9 @@
 // Spec: docs/architecture/geometry.md#bevels-on-the-real-edges
 import { describe, expect, it } from 'vitest'
 import { chamferMill } from '../toolpath/testing/fixtures'
+import { Heightmap, samples, steps } from '../toolpath/testing/oracles'
 import { programCuts, replay, sweptStock, type Sweep } from '../toolpath/testing/stock-oracle'
-import { mill } from './chamfer-recut.fixture'
+import { mill, vbitOnly } from './chamfer-recut.fixture'
 import { ball, cut, overPart, rect, roundingMill, vbit, type Run } from './chamfer-walls.fixture'
 import { CHAMFER, planOf, type Features } from './left-out.fixture'
 
@@ -123,6 +124,30 @@ async function replayed(features: Features, last: [string, object], diameter: st
   return { rapidsInMaterial, deepest, area, breaks: evaluation!.breaks, passes, p }
 }
 
+/** How deep (mm) the shank of the V-bits stands in stock while the program feeds; no material check. */
+function shankInStock(text: string): number {
+  const cell = 0.2
+  const stock = new Heightmap(SIZE.length, SIZE.width, cell)
+  let deepest = 0
+  for (const { tool, tp } of cuts(text))
+    for (const step of steps(tp)) {
+      if (step.move.kind === 'rapid') continue
+      const r = tool.diameter / 2
+      for (const q of samples(step, cell)) {
+        if (tool.type === 'chamferMill')
+          for (let j = Math.floor((q[1] - r) / cell); j <= (q[1] + r) / cell; j++)
+            for (let i = Math.floor((q[0] - r) / cell); i <= (q[0] + r) / cell; i++) {
+              if (i < 0 || j < 0 || i >= stock.nx || j >= stock.ny) continue
+              const [x, y] = stock.center(i, j)
+              if (Math.hypot(x - q[0], y - q[1]) > r - cell / 2) continue
+              deepest = Math.max(deepest, stock.z[j * stock.nx + i]! - (q[2] + r))
+            }
+        stock.stamp(tool, q)
+      }
+    }
+  return deepest
+}
+
 describe('a pocket lowers the middle of a straight side (DF1330)', () => {
   it.each<[string, Features, number, object]>([
     ['an outline', [outline('4'), shallow(10, '16'), chamfer('profile1')], 0.8, vbit('4')],
@@ -174,4 +199,45 @@ describe('a pocket lowers the middle of a straight side (DF1330)', () => {
     },
     60_000,
   )
+})
+
+// Before, the levels above stopped where the deepest one did, and its shank stood 0.8 mm in stock
+describe('a bevel wider than the cutting edge ends at a sharp side (DF1341)', () => {
+  it.each<[string, Features, [string, object], string, boolean]>([
+    [
+      'at a rounded corner',
+      [outline('8')],
+      chamfer('profile1', '7', { sides: [0, 1] }),
+      '12',
+      true,
+    ],
+    [
+      'at a rounded corner, V-bit alone',
+      [outline('8')],
+      chamfer('profile1', '7', { sides: [0, 1] }),
+      '12',
+      false,
+    ],
+    ['on a straight side', [outline('8')], chamfer('profile1', '7', { sides: [0] }), '12', false],
+    ['a rim', [rim('8')], chamfer('pocket1', '7', { sides: [0, 1] }), '12', false],
+    ['a rim, small V-bit', [rim('3')], chamfer('pocket1', '3', { sides: [1, 2] }), '4', false],
+  ])(
+    '%s: exported, and the shank passes clear',
+    async (_name, features, last, d, rough) => {
+      const p = await planOf([...features, last], { mill: false, tools: [mill(d)] })
+      if (!rough) await vbitOnly(p)
+      const { text } = await p.program()
+      expect(p.findings().filter((w) => w.rule === 'cutIntoMaterial')).toEqual([])
+      expect(shankInStock(text)).toBeLessThan(0.06)
+    },
+    60_000,
+  )
+
+  it('the bevel is the part’s up to its ends', async () => {
+    const last = chamfer('profile1', '7', { sides: [0, 1] })
+    const r = await replayed([outline('8')], last, '12')
+    expect(r.rapidsInMaterial).toBe(0)
+    expect(r.deepest).toBeLessThan(0.05)
+    expect(r.area).toBeGreaterThan(0.7 * 7 * 76.6)
+  })
 })
