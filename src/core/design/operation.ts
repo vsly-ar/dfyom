@@ -282,6 +282,7 @@ export interface Drilling extends Common {
   readonly center: Point
   readonly diameter: Quantity
   readonly bottom: DrillBottomKind
+  /** None for a through hole and for a spot, whose size is its diameter at the surface. */
   readonly depth: Option<Quantity>
   readonly pointAngle: Option<Quantity>
 }
@@ -603,7 +604,8 @@ export type Operation = Facing | Pocket | Drilling | Profile | Chamfer | Line | 
  * undefined for any other operation.
  */
 export function circularEdgeDiameter(op: Operation | undefined): Quantity | undefined {
-  if (op?.kind === 'drilling') return op.diameter
+  // a spot's mouth is the cone itself (DF1294)
+  if (op?.kind === 'drilling') return op.bottom === 'spot' ? undefined : op.diameter
   if (
     (op?.kind === 'pocket' || (op?.kind === 'profile' && op.side === 'inside')) &&
     op.shape.kind === 'circle'

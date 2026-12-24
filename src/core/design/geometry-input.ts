@@ -602,6 +602,18 @@ function operationGeometry(
         diameter: op.diameter.canonical,
       } as const
       if (op.bottom === 'through') return Ok({ ...base, bottom: { kind: 'through' } })
+      if (op.bottom === 'spot')
+        return op.pointAngle.isNone()
+          ? bug(op, 'spot angle missing')
+          : Ok({
+              ...base,
+              // DF1294: full diameter at the surface itself, the cone below it (`isSpot`)
+              bottom: {
+                kind: 'drillPoint',
+                depth: 0,
+                pointAngle: op.pointAngle.unwrap().canonical,
+              },
+            })
       if (op.depth.isNone()) return bug(op, 'drill depth missing')
       const depth = op.depth.unwrap().canonical
       if (op.bottom === 'flat') return Ok({ ...base, bottom: { kind: 'flat', depth } })

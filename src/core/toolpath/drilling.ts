@@ -5,6 +5,7 @@
 import { EPSILON, type Vec2, type Vec3 } from '../geometry/model'
 import { insideArcFeed } from '../feeds-speeds/formulas'
 import { Err, Ok, type AppResult } from '../../shared/result'
+import { spotDepth, spotFit } from '../design/spot'
 import { noSteps, type Steps } from '../workers/steps'
 import { commonIssues, cutTop, levels, toolpath } from './common'
 import type { DrillingInput, Toolpath } from './model'
@@ -68,7 +69,9 @@ export function generateDrilling(
   const issues = commonIssues(input)
   issues.positive('operation.diameter', op.diameter)
   issues.nonNegative('strategy.breakthrough', st.breakthrough)
-  if (op.bottom.kind !== 'through') issues.positive('operation.depth', op.bottom.depth)
+  // DF1294: a V-bit's cone, its full diameter at the surface (`depth` 0; more under a tilted top)
+  const spot = tool.type === 'chamferMill'
+  if (op.bottom.kind !== 'through' && !spot) issues.positive('operation.depth', op.bottom.depth)
   if (st.cycle === 'peck' || st.cycle === 'chipBreak')
     issues.positive('strategy.peckDepth', st.peckDepth)
   if (st.cycle === 'chipBreak') issues.positive('strategy.chipBreakBack', st.chipBreakBack)
@@ -111,6 +114,14 @@ export function generateDrilling(
         'pointNeedsDrill',
         'a drill-point bottom needs a drill',
       )
+  } else if (spot) {
+    if (st.cycle !== 'simple' || op.bottom.kind !== 'drillPoint')
+      issues.rule('check', 'strategy.cycle', 'cycleNeedsDrill', 'a V-bit only cuts a spot')
+    else {
+      const unfit = spotFit(tool, { diameter: op.diameter, angle: op.bottom.pointAngle })
+      if (unfit !== undefined)
+        issues.rule('check', 'tool.diameter', 'spotTool', unfit.detail, { ...unfit.values })
+    }
   } else {
     if (!isDrill)
       issues.rule('check', 'strategy.cycle', 'cycleNeedsDrill', `cycle ${st.cycle} needs a drill`)
@@ -187,7 +198,11 @@ export function generateDrilling(
       kind: 'drill',
       at: c,
       top,
-      bottom: full - tipLength(tool.diameter, tool.pointAngle!),
+      bottom:
+        full -
+        (spot
+          ? spotDepth(op.diameter, tool.angle!, tool.tipDiameter)
+          : tipLength(tool.diameter, tool.pointAngle!)),
       cycle: st.cycle,
       ...(st.cycle === 'simple' ? {} : { peck: st.peckDepth }),
       ...(st.cycle !== 'simple' && st.peckDecrement !== undefined
