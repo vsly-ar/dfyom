@@ -1,0 +1,323 @@
+// @module-tag heavy
+// FP1 (DF1356): a facing finished with a covering pattern (docs/modes/covering-finish.md). What is
+// left of the stock is read off the exported program alone, swept through a height field.
+import { uiSource } from '../commands/testing'
+import { describe, expect, it } from 'vitest'
+import { Field, motions, rect, skinSheet, type Motion, type SkinSheet } from './skin.fixture'
+
+const BLOCK = { length: '100 mm', width: '60 mm', thickness: '10 mm' }
+const SIZE = { length: 100, width: 60, thickness: 10 }
+const DEPTH = 0.4
+
+const ops = (s: SkinSheet) => s.plan(s.planId).setups.flatMap((v) => v.operations)
+const passes = (s: SkinSheet) => s.plan(s.planId).setups.flatMap((v) => v.passes)
+const edit = (s: SkinSheet, ...entries: object[]) =>
+  s.run('plan.operation.update', {
+    planId: s.planId,
+    planOperationId: ops(s)[0]!.id,
+    passes: entries,
+  })
+const CROSS = { type: 'floor', params: { floorPattern: 'crosshatch' } }
+
+async function faced(region?: object, stock: object = BLOCK): Promise<SkinSheet> {
+  const s = await skinSheet({ stock })
+  await s.run('design.facing.add', {
+    partId: s.partId,
+    depth: `${DEPTH} mm`,
+    ...(region === undefined ? {} : { region: { shape: region } }),
+  })
+  await s.planIt()
+  return s
+}
+
+/** A closed outline (mm) as a design shape, and the points at least 0.3 mm inside it. */
+function path(...pts: [number, number][]) {
+  const mm = (p: [number, number]) => p.map(String)
+  const middle = (k: 0 | 1) =>
+    (Math.min(...pts.map((p) => p[k])) + Math.max(...pts.map((p) => p[k]))) / 2
+  return {
+    center: [`${middle(0)}`, `${middle(1)}`],
+    shape: {
+      kind: 'path',
+      start: mm(pts[0]!),
+      segments: pts.slice(1).map((p) => ({ kind: 'line', to: mm(p) })),
+      closed: true,
+    },
+    inside: (x: number, y: number): boolean => {
+      let inside = false
+      for (const [i, a] of pts.entries()) {
+        const b = pts[(i + 1) % pts.length]!
+        const [dx, dy] = [b[0] - a[0], b[1] - a[1]]
+        const t = Math.max(
+          0,
+          Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy)),
+        )
+        if (Math.hypot(x - a[0] - t * dx, y - a[1] - t * dy) < 0.3) return false
+        if (a[1] > y !== b[1] > y && x < (dx * (y - a[1])) / dy + a[0]) inside = !inside
+      }
+      return inside
+    },
+  }
+}
+
+interface Swept {
+  field: Field
+  cuts: Motion[]
+}
+
+/** The program cut in a field of the block, its cells 0.25 mm. */
+async function swept(s: SkinSheet, setupId?: string): Promise<Swept> {
+  const { lines } = await s.program(setupId === undefined ? {} : { setupId })
+  const field = new Field(0.25, SIZE)
+  let radius = 0
+  const at = lines.map((l) => {
+    const m = /^\(DFYOM TOOL CHANGE \d+: .*?, ([\d.]+) mm /.exec(l)
+    if (m !== null) radius = Number(m[1]) / 2
+    return radius
+  })
+  const cuts = motions(lines)
+  for (const m of cuts) field.cut(m, at[m.line]!)
+  return { field, cuts }
+}
+
+/** The lowest and highest the stock is left where `inside`. */
+function span(f: Field, inside: (x: number, y: number) => boolean = () => true): [number, number] {
+  let [lo, hi] = [Infinity, -Infinity]
+  for (let j = 0; j < f.ny; j++)
+    for (let i = 0; i < f.nx; i++) {
+      if (!inside((i + 0.5) * f.cell, (j + 0.5) * f.cell)) continue
+      const z = f.z[j * f.nx + i]!
+      lo = Math.min(lo, z)
+      hi = Math.max(hi, z)
+    }
+  return [lo, hi]
+}
+
+/** The directions (0–180°) cut at the face, by length (mm). */
+function directions(cuts: readonly Motion[], z = -DEPTH): Map<number, number> {
+  const out = new Map<number, number>()
+  for (const m of cuts) {
+    const [a, b] = [m.points[0]!, m.points.at(-1)!]
+    const l = Math.hypot(b[0] - a[0], b[1] - a[1])
+    if (m.rapid || l < 5 || Math.abs(a[2] - z) > 1e-6 || Math.abs(b[2] - z) > 1e-6) continue
+    const deg = Math.round((Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI)
+    const d = ((deg % 180) + 180) % 180
+    out.set(d, (out.get(d) ?? 0) + l)
+  }
+  return out
+}
+
+const errors = (s: SkinSheet) => s.findings().filter((w) => w.severity === 'error')
+
+describe('a facing finished with a crosshatch (FP1)', () => {
+  it('lands on size over the whole face, corners included', async () => {
+    const s = await faced()
+    await edit(s, CROSS)
+    expect(errors(s)).toEqual([])
+    const { field, cuts } = await swept(s)
+    expect(span(field)).toEqual([-DEPTH, -DEPTH])
+    const d = directions(cuts)
+    expect([...d.keys()].sort((a, b) => a - b)).toEqual([45, 135])
+    // the level before stands the leave above the face
+    expect(directions(cuts, -DEPTH + 0.05).size).toBeGreaterThan(0)
+    expect(cuts.every((m) => m.points.every((p) => p[2] >= -DEPTH - 1e-6))).toBe(true)
+  })
+
+  it.each([
+    ['one way', { bothWays: 'off' }, undefined],
+    ['other angles', { angle: '10°', angle2: '40°' }, undefined],
+    ['the widest stepover', {}, '5.4 mm'],
+  ])('%s: covers', async (_, params, stepover) => {
+    const s = await faced()
+    await edit(s, {
+      type: 'floor',
+      params: { ...CROSS.params, ...params },
+      ...(stepover === undefined ? {} : { feeds: { overrides: { stepover } } }),
+    })
+    expect(errors(s)).toEqual([])
+    const { field } = await swept(s)
+    expect(span(field)).toEqual([-DEPTH, -DEPTH])
+  })
+
+  it.each([
+    ['a triangle', path([0, 0], [100, 0], [0, 60]), path([100, 0], [100, 60], [0, 60])],
+    [
+      'an L',
+      path([0, 0], [100, 0], [100, 25], [45, 25], [45, 60], [0, 60]),
+      path([45, 25], [100, 25], [100, 60], [45, 60]),
+    ],
+  ])('covers %s beside a deeper face', async (_, face, lower) => {
+    const s = await skinSheet({ stock: BLOCK })
+    const facing = async (depth: number, { shape: item, center }: ReturnType<typeof path>) => {
+      const { shapeId } = (await s.run('design.shape.add', {
+        partId: s.partId,
+        items: [item],
+      })) as { shapeId: string }
+      await s.run('design.facing.add', {
+        partId: s.partId,
+        depth: `${depth} mm`,
+        region: { shape: { kind: 'named', shapeId, center } },
+      })
+    }
+    await facing(1.5, lower)
+    await facing(DEPTH, face)
+    await s.planIt()
+    await edit(s, CROSS)
+    const id = ops(s).find((o) => o.designOperationIds[0] === 'facing2')!.id
+    await s.run('plan.operation.update', {
+      planId: s.planId,
+      planOperationId: id,
+      passes: [CROSS],
+    })
+    // the lower face has the higher one's wall beside it
+    expect(errors(s).map((w) => [w.rule, w.planOperationId])).toEqual([
+      ['coverWall', ops(s).find((o) => o.id !== id)!.id],
+    ])
+    await edit(s, { type: 'floor', params: { floorPattern: 'zigzag' } })
+    expect(errors(s)).toEqual([])
+    const { field } = await swept(s)
+    // the cells a quarter of a millimetre inside the outline
+    expect(span(field, (x, y) => face.inside(x, y))).toEqual([-DEPTH, -DEPTH])
+  })
+
+  it('a framed part: also the waste beside it is faced as far as the tool goes', async () => {
+    const s = await skinSheet({ stock: BLOCK })
+    await s.run('design.part.update', {
+      partId: s.partId,
+      frame: { size: ['60', '36'], at: ['20', '12'] },
+    })
+    await s.run('design.facing.add', { partId: s.partId, depth: '2 mm' })
+    await s.planIt()
+    await edit(s, CROSS)
+    expect(errors(s)).toEqual([])
+    const { field } = await swept(s)
+    expect(span(field, (x, y) => x > 20 && x < 80 && y > 12 && y < 48)).toEqual([-2, -2])
+    // nothing is cut by the pattern that the levels before did not open
+    const [lo, hi] = span(field, (x, y) => x > 17 && x < 83 && y > 9 && y < 51)
+    expect(lo).toBe(-2)
+    expect(hi).toBeLessThanOrEqual(-1.95 + 1e-6)
+  })
+
+  it('in a turned setup: the angles are the machine’s', async () => {
+    const s = await faced()
+    await s.run('plan.setup.update', {
+      planId: s.planId,
+      setupId: s.plan(s.planId).setups[0]!.id,
+      rotation: 90,
+    })
+    await edit(s, { type: 'floor', params: { ...CROSS.params, angle: '10°', angle2: '60°' } })
+    expect(errors(s)).toEqual([])
+    const { cuts } = await swept(s)
+    expect([...directions(cuts).keys()].sort((a, b) => a - b)).toEqual([10, 60])
+  })
+
+  it('off, deleted or another pattern: the facing goes to the face by itself', async () => {
+    const s = await faced()
+    await edit(s, CROSS)
+    for (const change of [
+      { type: 'floor', enabled: false },
+      { type: 'floor', remove: true },
+      { type: 'floor', params: { floorPattern: 'oneWay' } },
+    ]) {
+      await edit(s, change)
+      expect(errors(s)).toEqual([])
+      const { field, cuts } = await swept(s)
+      expect(span(field)).toEqual([-DEPTH, -DEPTH])
+      expect(directions(cuts).has(45)).toBe(false)
+    }
+  })
+
+  it('is one undo step', async () => {
+    const s = await faced()
+    const before = JSON.stringify(passes(s))
+    await edit(s, CROSS)
+    expect(passes(s).find((p) => p.type === 'floor')?.params.floorPattern).toBe('crosshatch')
+    await s.run('history.undo', {})
+    expect(JSON.stringify(passes(s))).toBe(before)
+  })
+})
+
+describe('a crosshatch is refused where something stands (FP1)', () => {
+  it('a wall and an island', async () => {
+    const wall = await faced(rect([30, 30], 60, 60))
+    await edit(wall, CROSS)
+    expect(errors(wall)).toEqual([
+      expect.objectContaining({ rule: 'coverWall', field: 'passes.floor.floorPattern' }),
+    ])
+    expect(errors(wall)[0]!.message).toContain('material stands higher')
+  })
+
+  it('a clamp on the face, and one its cut comes near; not one far off or below', async () => {
+    const clamp = (at: string, top: string) => ({
+      kind: 'toeClamp',
+      edge: 'uMin',
+      at,
+      width: '10',
+      grip: '5',
+      reach: '10',
+      top,
+    })
+    const s = await faced()
+    await edit(s, CROSS)
+    const hold = async (items: object[]) => {
+      await s.run('plan.workholding.set', {
+        planId: s.planId,
+        setupId: s.plan(s.planId).setups[0]!.id,
+        items,
+      })
+      return errors(s).map((w) => w.rule)
+    }
+    expect(await hold([clamp('30', '5')])).toContain('coverClamp')
+    expect(await hold([{ kind: 'screw', center: ['-3', '30'], top: '2' }])).toContain('coverClamp')
+    const vise = (protrusion: string) => ({
+      kind: 'vise',
+      axis: 'v',
+      jawThickness: '10',
+      jawLength: '80',
+      protrusion,
+    })
+    expect(await hold([vise('5')])).toEqual([])
+    expect(await hold([vise('0.3')])).toContain('coverClamp')
+    expect(await hold([{ kind: 'screw', center: ['-40', '30'], top: '2' }])).toEqual([])
+  })
+
+  it('another part close by', async () => {
+    const beside = async (gap: number) => {
+      const s = await skinSheet({ stock: BLOCK })
+      await s.run('design.part.update', {
+        partId: s.partId,
+        frame: { size: ['30', '40'], at: ['10', '10'] },
+      })
+      await s.run('design.part.add', {
+        name: 'Lid',
+        onStockOf: s.partId,
+        frame: { size: ['30', '40'], at: [`${40 + gap}`, '10'] },
+      })
+      await s.run('design.facing.add', { partId: s.partId, depth: '1 mm' })
+      await s.planIt()
+      await edit(s, CROSS)
+      return errors(s).map((w) => w.rule)
+    }
+    expect(await beside(3)).toEqual(['coverPart'])
+    expect(await beside(20)).toEqual([])
+  })
+
+  it('values out of range', async () => {
+    const s = await faced()
+    const refused = async (params: object) => {
+      const r = await s.d.dispatch(
+        'plan.operation.update',
+        {
+          planId: s.planId,
+          planOperationId: ops(s)[0]!.id,
+          passes: [{ type: 'floor', params: { ...CROSS.params, ...params } }],
+        },
+        uiSource(),
+      )
+      return r.unwrapErr().issues.map((i) => i.rule)
+    }
+    expect(await refused({ floorAllowance: '0.4 mm' })).toEqual(['coverLeave'])
+    expect(await refused({ floorAllowance: '0.01 mm' })).toEqual(['coverLeave'])
+    expect(await refused({ angle2: '50°' })).toEqual(['coverAngles'])
+  })
+})

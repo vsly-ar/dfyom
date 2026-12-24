@@ -21,6 +21,7 @@ import { generateMark, type MarkInput } from './mark'
 import { generateLine, type LineInput } from './line'
 import { generateDecor, type DecorInput } from './decorative'
 import { generateDrilling } from './drilling'
+import { generateCover } from './cover'
 import { generateFacing } from './facing'
 import { generateRegionFacing } from './region-facing'
 import type {
@@ -611,9 +612,11 @@ function generateFaceFrame(
       const parts: { tp: Toolpath; input: number }[] = []
       for (const [i, input] of request.inputs.entries()) {
         const tp =
-          input.operation.region === undefined
-            ? generateFacing(input, steps)
-            : region2d().andThen((port) => generateRegionFacing(input, port, steps))
+          input.cover !== undefined
+            ? generateCover(input, input.cover, steps)
+            : input.operation.region === undefined
+              ? generateFacing(input, steps)
+              : region2d().andThen((port) => generateRegionFacing(input, port, steps))
         if (tp.isErr()) return tp
         parts.push({ tp: tp.unwrap(), input: i })
       }

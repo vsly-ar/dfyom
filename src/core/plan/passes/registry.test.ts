@@ -136,7 +136,10 @@ describe('pass registry', () => {
       expect(new Set(owned).size, kind).toBe(owned.length)
       // PW8: a roughing pass's stock to leave belongs to the roughing pass (never derived)
       // PW14: so do a decorative pass's params (its own machining operation; PW15's too)
-      const decor = new Set(DECOR_TYPES.flatMap((t) => fieldsOf(t, kind)))
+      // FP1: except those a covering floor pattern shares with them
+      const decor = new Set(
+        DECOR_TYPES.flatMap((t) => fieldsOf(t, kind)).filter((k) => !owned.includes(k)),
+      )
       // DF234 LZ4, LZ6: a laser mark's, line's and fill's are their own pass's (never derived)
       const laser = new Set(
         PASS_TYPES.filter(isLaserType)

@@ -36,6 +36,7 @@ import type { Quantity } from '../quantity/quantity'
 import type { QuantityDTO } from '../quantity/quantity.dto'
 import { WorkholdingItemDtoSchema } from './workholding/items'
 import { OVERRIDABLE, ownsTool, typeKeys } from './passes/fields'
+import { COVER_PATTERNS } from './passes/cover'
 import { isDecorType, PASS_TYPES, type LaserWorkType } from './passes/model'
 import { TileDtoSchema } from './tiling.dto'
 
@@ -160,6 +161,9 @@ export type OverridesDTO = z.output<typeof OverridesDtoSchema>
 
 export const DIRECTIONS = ['climb', 'conventional'] as const
 export const FACING_PATTERNS = ['zigzag', 'oneWay'] as const
+/** FP1 (docs/modes/covering-finish.md): a facing's floor pass also has the covering patterns. */
+export const FLOOR_PATTERNS = [...FACING_PATTERNS, ...COVER_PATTERNS] as const
+export type FloorPattern = (typeof FLOOR_PATTERNS)[number]
 export const FACING_AXES = ['x', 'y'] as const
 export const POCKET_ENTRIES = ['helix', 'ramp', 'plunge'] as const
 export const PROFILE_ENTRIES = ['ramp', 'plunge'] as const
@@ -231,7 +235,7 @@ export const StrategyDtoSchema = z
     helixAngle: quantityDto('angle').optional(),
     floorAllowance: length().optional(),
     // DF1002 (docs/modes/plan-v0.1.md#the-floor-levels-own-pattern-df1002): absent = `pattern`
-    floorPattern: z.enum(FACING_PATTERNS).optional(),
+    floorPattern: z.enum(FLOOR_PATTERNS).optional(),
     cornerRadius: length().optional(),
     clearing: z.enum(CLEARINGS).optional(),
     bothWays: z.enum(BOTH_WAYS).optional(),

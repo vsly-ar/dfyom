@@ -19,10 +19,12 @@ import type { Region2dPort } from '../geometry/2d/port'
 import { keepable, keepUnlessTrapped, trapCount } from '../geometry/2d/traps'
 import type { Direction } from '../geometry/face'
 import { isWallChamfer, type OperationGeometry, type PartGeometryInput } from '../geometry/model'
+import type { RegionLayer } from '../geometry/region-stack'
 import { truthStackSource, type TruthBefore } from '../stock/region-stack'
 import { faceWaste, type FaceWaste } from '../geometry/waste'
 import {
   beforeStaying,
+  clearsOf,
   materialBands,
   skinsGone,
   tabLifts,
@@ -65,6 +67,8 @@ interface Derived {
   readonly earlierCuts: EarlierCuts
   /** DF998: the profiles cut after an operation (`planProfilesAfter`). */
   readonly profilesAfter: (id: string) => readonly string[]
+  /** FP1: what is cleared from its own side before an operation (`planClearings`). */
+  readonly clearings: (id: string) => readonly RegionLayer[]
 }
 
 const memo = new WeakMap<LoadedPlan, Map<Region2dPort | undefined, Derived>>()
@@ -131,6 +135,7 @@ function derived(plan: LoadedPlan, port: Region2dPort | undefined, truth?: Truth
       tipRooms: new Map(),
       earlierCuts: { cuts: [], unknown: true },
       profilesAfter: () => [],
+      clearings: () => [],
     }
     out = toGeometryInput(plan.part, plan.stock, port).mapOr(none, (input): Derived => {
       const wastes = new Map<Direction, FaceWaste | undefined>()
@@ -199,6 +204,22 @@ function derived(plan: LoadedPlan, port: Region2dPort | undefined, truth?: Truth
         earlierCuts: {
           cuts: removals.map((r) => r.geometry),
           unknown: asCutUnplaced(plan, removals),
+        },
+        clearings: (id) => {
+          const op = cuts.find((o) => o.id === id)
+          if (op === undefined) return []
+          const d = op.direction ?? '+z'
+          return clearsOf(
+            cuts,
+            d,
+            d,
+            op,
+            input.stock,
+            port,
+            earlier(indexOf),
+            earlier(setupOf),
+            asCut,
+          )
         },
         profilesAfter: (id) =>
           input.operations.flatMap((o) =>
@@ -346,6 +367,18 @@ export function planProfilesAfter(
   port?: Region2dPort,
 ): readonly string[] {
   return derived(plan, port).profilesAfter(id)
+}
+
+/**
+ * FP1: what the plan's earlier cuts clear on the face of operation `id`, in its face frame, as
+ * layers of the region stack (`stackRegion`).
+ */
+export function planClearings(
+  plan: LoadedPlan,
+  id: string,
+  port?: Region2dPort,
+): readonly RegionLayer[] {
+  return derived(plan, port).clearings(id)
 }
 
 /**

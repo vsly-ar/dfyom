@@ -41,6 +41,8 @@ import {
   type ResolvedFeeds,
 } from './feeds'
 import { passShapes } from './passes/derive'
+import { coverFindings } from './cover-findings'
+import { coverReach, coverStepover, coverStepoverIssue, isCoverPattern } from './passes/cover'
 import { decorIssues, resolveDecor } from './passes/decor'
 import { decorPlanOperationId, roughPlanOperationId } from './passes/roughing'
 import {
@@ -804,6 +806,30 @@ function evaluated(
         message: `${FEED_FIELD_LABEL[field].toLowerCase()} has no entered, preset or calculator value`,
         params: {},
       })
+  // FP1: a covering floor pattern on the tool, and open all around the face
+  if (strategy.kind === 'facing' && isCoverPattern(strategy.floorPattern)) {
+    const cutter = toolpathTool(t, op.tool ?? '')
+    const stepover = passFeeds
+      .find((p) => p.pass === 'floor')
+      ?.fields.stepover.map((v) => v.value)
+      .unwrapOr(coverStepover(cutter))
+    const on = setupOf(plan, op.id)
+    const wide = coverStepoverIssue(stepover ?? coverStepover(cutter), cutter)
+    if (wide !== undefined) push({ ...wide, field: `passes.floor.${wide.field}` })
+    else if (wallsPort !== undefined && on !== undefined && ops[0] !== undefined)
+      for (const f of coverFindings(
+        plan,
+        on,
+        ops[0].id,
+        {
+          reach: coverReach(stepover ?? coverStepover(cutter), cutter.diameter),
+          overshoot: strategy.overshoot,
+          radius: cutter.diameter / 2,
+        },
+        wallsPort,
+      ))
+        push(f)
+  }
   const stepdown = feeds.fields.stepdown.map((v) => v.value)
   if (slot !== undefined && slotLimit !== undefined && 'stepdown' in slotLimit) {
     const load = overSlot(slot, slotLimit.stepdown)

@@ -61,7 +61,8 @@ import {
   type LoadFactors,
 } from '../feeds-speeds/levels'
 import { FEED_FIELDS, type FeedField, type OverridesDTO } from './plan.dto'
-import type { PassShape, WallsParams } from './passes/model'
+import { coverStepover, isCoverPattern } from './passes/cover'
+import type { FloorParams, PassShape, WallsParams } from './passes/model'
 
 export type FeedSource = 'override' | 'preset' | 'calculator' | 'strategy'
 
@@ -1376,7 +1377,7 @@ export function resolvePassFeeds(
     if (p.type === 'floor')
       return entered(
         entered(
-          floorFeeds(main, p.id, p.params.floorAllowance, mainWhy),
+          floorFeeds(main, p.id, p.params, mainWhy, i.tool),
           i.finishPresets?.floor,
           i.tool,
           'preset',
@@ -1423,13 +1424,25 @@ const finishShared = (main: ResolvedFeeds, pass: string, why: readonly WhyFactor
 function floorFeeds(
   main: ResolvedFeeds,
   pass: string,
-  allowance: number,
+  { floorAllowance: allowance, floorPattern }: FloorParams,
   mainWhy: readonly WhyFactor[],
+  tool: Tool,
 ): PassFeeds {
+  // FP1: a covering pattern's stepover is a finish's, whatever the clearing steps
+  const cover = isCoverPattern(floorPattern) && main.fields.stepover.isSome()
+  const own = cover
+    ? coverStepover({
+        diameter: tool.diameter.canonical,
+        cornerRadius: tool.cornerRadius.mapOr(0, (q) => q.canonical),
+      })
+    : undefined
   // AC3: after an adaptive clearing the floor is cut by offset rings: at the slot values
   const { adaptive: a, ...shared } = finishShared(main, pass, [
     ...mainWhy,
     { factor: 'Floor pass', effect: `Stepdown ${num(allowance, 3)} mm: the floor allowance` },
+    ...(own === undefined
+      ? []
+      : [{ factor: 'Pattern', effect: `Stepover ${num(own, 3)} mm: 40 % of the tool Ø` }]),
   ])
   const slot = (f: Option<ResolvedFeed>, value: number | undefined): Option<ResolvedFeed> =>
     value === undefined ? f : f.map((r) => ({ value, unit: r.unit, source: r.source }))
@@ -1440,7 +1453,10 @@ function floorFeeds(
       ...main.fields,
       feedRate: slot(main.fields.feedRate, a?.slotFeedRate),
       plungeRate: slot(main.fields.plungeRate, a?.slotPlungeRate),
-      stepover: slot(main.fields.stepover, a?.slotStepover),
+      stepover:
+        own === undefined
+          ? slot(main.fields.stepover, a?.slotStepover)
+          : Some({ value: own, unit: 'mm', source: 'strategy' }),
       stepdown: main.fields.stepdown.isSome()
         ? Some({ value: allowance, unit: 'mm', source: 'strategy' })
         : main.fields.stepdown,

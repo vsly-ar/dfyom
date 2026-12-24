@@ -325,6 +325,15 @@ export const FacingInputSchema = exactSchema<FacingInput>()(
     travel: Vec2Schema.exactOptional(),
     part: z.strictObject({ at: Vec2Schema, length: z.number(), width: z.number() }).exactOptional(),
     framedClosed: z.boolean().exactOptional(),
+    cover: z
+      .strictObject({
+        pattern: z.literal('crosshatch'),
+        area: RegionSchema,
+        free: RegionSchema.exactOptional(),
+        angles: z.array(z.number()).readonly(),
+        oneWay: z.literal(true).exactOptional(),
+      })
+      .exactOptional(),
     strategy: z.strictObject({
       pattern: z.enum(['zigzag', 'oneWay']),
       axis: z.enum(['x', 'y']),

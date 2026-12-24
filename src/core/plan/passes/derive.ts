@@ -12,7 +12,14 @@ import type { AidGeometry } from '../aids'
 import type { PassFeeds } from '../feeds'
 import type { PlanOperationInput } from '../inputs'
 import type { ResolvedStrategy } from '../strategy'
-import type { DecorParams, DecorType, DerivedPass, OperationRef, PassShape } from './model'
+import type {
+  DecorParams,
+  DecorType,
+  DerivedPass,
+  FloorParams,
+  OperationRef,
+  PassShape,
+} from './model'
 
 /** What the passes' shapes are derived from (an aid: a witness `mark` or a registration hole). */
 export interface ShapeInput {
@@ -72,7 +79,7 @@ export function passShapes(input: ShapeInput): readonly PassShape[] {
   // PW6: a floor pass where the strategy resolved its allowance (an enabled floor pass)
   const floorOf = (
     floorAllowance: number | undefined,
-    floorPattern?: 'zigzag' | 'oneWay',
+    own: Omit<FloorParams, 'floorAllowance'> = {},
   ): PassShape[] =>
     floorAllowance === undefined
       ? []
@@ -81,7 +88,7 @@ export function passShapes(input: ShapeInput): readonly PassShape[] {
             ...common,
             id: 'floor',
             type: 'floor',
-            params: { floorAllowance, ...(floorPattern === undefined ? {} : { floorPattern }) },
+            params: { floorAllowance, ...own },
           },
         ]
   switch (s.kind) {
@@ -89,10 +96,15 @@ export function passShapes(input: ShapeInput): readonly PassShape[] {
       // DF1002: the floor pattern resolves only with the floor pass (its allowance)
       if (s.floorAllowance === undefined)
         return [{ ...common, id: 'clear', type: 'clear', params: s }]
-      const { floorAllowance, floorPattern, ...main } = s
+      const { floorAllowance, floorPattern, angle, angle2, bothWays, ...main } = s
       return [
         { ...common, id: 'clear', type: 'clear', params: main },
-        ...floorOf(floorAllowance, floorPattern),
+        ...floorOf(floorAllowance, {
+          ...(floorPattern === undefined ? {} : { floorPattern }),
+          ...(angle === undefined ? {} : { angle }),
+          ...(angle2 === undefined ? {} : { angle2 }),
+          ...(bothWays === undefined ? {} : { bothWays }),
+        }),
       ]
     }
     case 'pocket':

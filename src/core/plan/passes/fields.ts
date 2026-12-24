@@ -157,7 +157,11 @@ export const PASS_FIELDS: {
   walls: { pocket: WALLS, profile: WALLS, drilling: BORE_WALLS },
   // PW6: floor finishing of a pocket or a facing (an optional pass, added by the user)
   // DF1002: a facing's floor level has its own pattern
-  floor: { pocket: ['floorAllowance'], facing: ['floorAllowance', 'floorPattern'] },
+  // FP1: a covering pattern's row directions, and whether the rows run both ways
+  floor: {
+    pocket: ['floorAllowance'],
+    facing: ['floorPattern', 'floorAllowance', 'angle', 'angle2', 'bothWays'],
+  },
   profile: { profile: CUT_PROFILE },
   drill: {
     drilling: [

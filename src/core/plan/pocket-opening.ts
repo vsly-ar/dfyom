@@ -79,11 +79,7 @@ function planFrameWaste(
   const direction = g.direction ?? '+z'
   const frame = partFace(frames.frame, plan.stock, direction)
   if (frame === undefined) return undefined
-  const whole: StockGeometry = {
-    length: plan.stock.length.canonical,
-    width: plan.stock.width.canonical,
-    thickness: plan.stock.thickness.canonical,
-  }
+  const whole = stockSize(plan)
   const waste = frameWaste(
     frame,
     direction,
@@ -126,6 +122,57 @@ export function planFacingClosed(
     .andThen((r) => port.intersect(r, faceRectangle(on.stock)))
   return past.mapOr(false, (r) => regionArea(r) > SIDE * SIDE) ? closed : undefined
 }
+
+/**
+ * FP1: facing `id` as its toolpath sees it: its outline and depth in the face frame, the stock
+ * face, the part frame its overshoot runs past into the waste (`frame`; undefined: it does not),
+ * and the frames of the other parts. Undefined without its geometry.
+ */
+export function planFacingFace(
+  plan: LoadedPlan,
+  id: string,
+  port: Region2dPort,
+):
+  | {
+      readonly region: Region
+      readonly depth: number
+      readonly stock: Region
+      readonly frame: Region | undefined
+      readonly others: readonly Region[]
+    }
+  | undefined {
+  const g = planGeometry(plan, port).get(id)
+  if (g?.kind !== 'facing' || g.plane !== undefined || g.slope !== undefined) return undefined
+  const on = planFrameWaste(plan, g, port)
+  const whole = on?.stock ?? localStock(g.direction ?? '+z', stockSize(plan))
+  const stock = faceRectangle(whole)
+  const others = operationFrames(plan, id).others.flatMap((f) => {
+    const r = partFace(f, plan.stock, g.direction ?? '+z')
+    return r === undefined ? [] : [faceRectangle(r)]
+  })
+  if (g.region === undefined)
+    return { region: stock, depth: g.depth, stock, frame: undefined, others }
+  const outline = shapeOutline(g.region)
+  if (outline.kind !== 'region') return undefined
+  const band = planMaterialBands(plan, port).get(id)
+  const after = planProfilesAfter(plan, id, port)
+  const opened = facingOpening(port, outline.region, on?.waste, whole, -g.depth, band, after)
+  return port
+    .intersect(outline.region, stock)
+    .mapOr<ReturnType<typeof planFacingFace>>(undefined, (region) => ({
+      region,
+      depth: g.depth,
+      stock,
+      frame: opened.waste ? faceRectangle(opened.face) : undefined,
+      others,
+    }))
+}
+
+const stockSize = (plan: LoadedPlan): StockGeometry => ({
+  length: plan.stock.length.canonical,
+  width: plan.stock.width.canonical,
+  thickness: plan.stock.thickness.canonical,
+})
 
 /** How far (mm) a region is grown to see whether it lies on a side of the part frame. */
 const SIDE = 0.01

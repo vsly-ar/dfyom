@@ -13,6 +13,7 @@ import type {
   Vec2,
   Vec3,
 } from '../geometry/model'
+import type { Region } from '../geometry/2d/model'
 import type { Along } from '../geometry/cut-stretches'
 import type { MaterialBand } from '../geometry/through-depth'
 import type { PlannerSettings } from './motion-time'
@@ -437,6 +438,24 @@ export interface FacingStrategy {
   readonly reach?: FacingWindow
 }
 
+/**
+ * FP1: the pattern a facing's floor pass covers the face with (docs/modes/covering-finish.md): all
+ * regions in the face frame, for the tool's centre.
+ */
+export interface FacingCover {
+  readonly pattern: 'crosshatch'
+  /** Where the strokes run: the face grown by half a stepover. */
+  readonly area: Region
+  /**
+   * Where the tool may go down and cross at the pattern's Z: over the area and in the open beside
+   * the stock, off everything else; absent: not known (it then ramps in over the face).
+   */
+  readonly free?: Region
+  /** The rows' direction of each set (degrees from the face's X). */
+  readonly angles: readonly number[]
+  readonly oneWay?: true
+}
+
 /** DF256: tool-centre bounds `[min, max]` per face-frame axis (mm). */
 export interface FacingWindow {
   readonly u?: readonly [number, number]
@@ -641,6 +660,8 @@ export type FacingInput = GeneratorInput<FacingOperation, FacingStrategy> & {
    * beside it (`reaching`, keep-out.ts).
    */
   readonly framedClosed?: boolean
+  /** FP1: the floor pass is a covering pattern over the face, not rows (`generateCover`). */
+  readonly cover?: FacingCover
 }
 export type PocketInput = GeneratorInput<PocketOperation, PocketStrategy>
 export type DrillingInput = GeneratorInput<DrillingOperation, DrillingStrategy, DrillCuttingParams>
