@@ -129,6 +129,66 @@ describe('tile clip', () => {
     expect(heights(0)[1]).toEqual([5, -0.5])
   })
 
+  // a row at y 0 from x 0 to 100, then one a level deeper at y `y` that starts at its end `from`
+  const rows = (y: number, from: 0 | 100): Toolpath =>
+    tp([
+      { kind: 'rapid', to: [100, 0, 10], role: 'traverse' },
+      { kind: 'line', to: [100, 0, -2], feed: 100, role: 'plunge' },
+      { kind: 'line', to: [0, 0, -2], feed: 1000, role: 'cut' },
+      { kind: 'rapid', to: [0, 0, 10], role: 'retract' },
+      { kind: 'rapid', to: [from, y, 10], role: 'traverse' },
+      { kind: 'rapid', to: [from, y, -1.5], role: 'approach' },
+      { kind: 'line', to: [from, y, -4], feed: 100, role: 'plunge' },
+      { kind: 'line', to: [100 - from, y, -4], feed: 1000, role: 'cut' },
+      { kind: 'rapid', to: [100 - from, y, 10], role: 'retract' },
+    ])
+  const approaches = (t: Toolpath, y: number) =>
+    t.passes
+      .flatMap((p) => p.moves)
+      .filter((m) => m.kind !== 'drill' && m.role === 'approach' && endY(m) === y)
+      .map((m) => [m.kind, endZ(m)])
+
+  it('a sliver at the rim is in the way, a wall at the radius is not (DF1346)', () => {
+    const at = (y: number) =>
+      approaches(
+        clipToolpath(rows(y, 100), clip(undefined, 50), 'clear', undefined, 3, undefined, 700),
+        y,
+      )
+    // the level above cut 3 mm either side of y 0: beside it, 0.1 mm of the tool stands over stock
+    // (the first one is the level's own, from the stock's top)
+    expect(at(0)).toEqual([
+      ['rapid', 0.5],
+      ['rapid', -1.5],
+    ])
+    expect(at(0.1)).toEqual([['rapid', 0.5]])
+  })
+
+  it('the first tile’s own end of reach stands uncut too, a seam before a tile does not', () => {
+    const first = (over: object, from?: number) =>
+      approaches(clipToolpath(rows(1, 0), clip(from, undefined, over), 'clear', undefined, 3), 1)
+    expect(first({ reachFrom: 20 })).toEqual([['rapid', 0.5]])
+    expect(first({}, 20)).toEqual([['rapid', -1.5]])
+  })
+
+  it('a path’s own rapid down beside the seam ends above the stock, the rest is fed', () => {
+    // it comes down at x 49, inside the range, where the level above went past the seam only
+    const whole = tp([
+      { kind: 'rapid', to: [100, 0, 10], role: 'traverse' },
+      { kind: 'line', to: [100, 0, -2], feed: 100, role: 'plunge' },
+      { kind: 'line', to: [51, 0, -2], feed: 1000, role: 'cut' },
+      { kind: 'rapid', to: [51, 0, 10], role: 'retract' },
+      { kind: 'rapid', to: [49, 0, 10], role: 'traverse' },
+      { kind: 'rapid', to: [49, 0, -1.5], role: 'approach' },
+      { kind: 'line', to: [0, 0, -4], feed: 1000, role: 'cut' },
+      { kind: 'rapid', to: [0, 0, 10], role: 'retract' },
+    ])
+    const out = clipToolpath(whole, clip(undefined, 50), 'clear', undefined, 3)
+    expect(approaches(out, 0)).toEqual([
+      ['rapid', 0.5],
+      ['line', -1.5],
+    ])
+  })
+
   it('re-enters no faster than the unraised feed (DF692)', () => {
     const feeds = (entry?: number) =>
       clipToolpath(tp(slot), clip(50, undefined), 'clear', undefined, 0, undefined, entry)
