@@ -265,63 +265,128 @@ function levelStep(tp: Toolpath): number {
 // ── the clip ────────────────────────────────────────────────────────────────────────────────
 
 /**
- * The tool's footprint is read this far inside its radius (mm): as far out as the 0.5 mm cells the
- * material check reads reach (1 mm inside, plus a cell's diagonal), short of a wall at the radius.
+ * The tool's footprint is read this far inside its radius (mm): the path itself cuts all of it, so
+ * no wall stands in it, only what runs along at the radius (DF1346: 0.3 mm left slivers unseen).
  */
-const PAST_INSET = 0.3
-/** Samples of the footprint: rings, and points on each. */
-const PAST_RINGS = 4
-const PAST_POINTS = 72
+const RIM_INSET = 0.01
+/**
+ * How much higher than cut the material check's field may hold a ramp (mm): the step its slopes are
+ * stamped in, and what it climbs across a cell (`stock-heights.ts`). The descent keeps its margin
+ * over that, else the check refuses it.
+ */
+const FIELD_RISE = 0.1
+const FIELD_REACH = 0.75
+/** Spacing of the footprint's samples on the rim and inside it (mm), coarser for a large tool. */
+const rimStep = (R: number) => Math.max(0.1, R / 60)
+const innerStep = (R: number) => Math.max(0.25, R / 16)
 
 /**
- * DF1380: the material past the later boundary of a clearing. It stands at the setup's start
- * height (Z 0 at most) until this toolpath's own pieces have cut it, and where they cross the seam
- * differs from level to level (a level's helix lies past it, the next one's does not), so "the
- * level above is cleared" holds for a re-entry on the seam only as far as those pieces reached.
+ * DF1380, DF1346: the material beside a range edge past which nothing is cut yet (a later boundary,
+ * or the end of the reach). It stands at the setup's start height (Z 0 at most) until this
+ * toolpath's own pieces have cut it, and where they cross the edge differs from level to level (a
+ * level's helix lies past it, the next one's does not), so "the level above is cleared" holds for
+ * a tool at the edge only as far as those pieces reached, on both sides of the edge.
  */
-class PastSeam {
-  private readonly cuts: { readonly a: Vec3; readonly m: Move }[] = []
+class UncutPast {
+  /** By stretches of 2 R across the axis: each move in every stretch it spans. */
+  private readonly cuts = new Map<number, EdgeCut[]>()
+  /** The footprint's samples, the rim first: slivers stand there. */
+  private readonly footprint: { readonly at: Vec2; readonly lower: number }[] = []
   constructor(
     private readonly axis: 0 | 1,
-    private readonly hi: number,
+    private readonly edges: readonly number[],
     private readonly R: number,
-  ) {}
+    /** The tool's lower surface over its tip, by the distance from its axis. */
+    private readonly surface: (rho: number) => number,
+  ) {
+    const ring = (r: number, step: number) => {
+      const n = Math.max(1, Math.ceil((2 * Math.PI * r) / step))
+      for (let i = 0; i < n; i++) {
+        const w = (2 * Math.PI * i) / n
+        this.footprint.push({ at: [r * Math.cos(w), r * Math.sin(w)], lower: surface(r) })
+      }
+    }
+    ring(R - RIM_INSET, rimStep(R))
+    for (let r = R - innerStep(R); r > 0; r -= innerStep(R)) ring(r, innerStep(R))
+  }
 
-  /** A move of the output from `a`: kept when its tool reaches past the seam. */
+  /** A move of the output from `a`: kept when it cuts what a tool at an edge stands over. */
   cut(a: Vec3, m: Move): void {
     if (m.kind === 'rapid' || m.kind === 'drill') return
-    const [, top] = passSpan(a, [m], this.axis)
-    if (Math.max(top, a[this.axis]) + this.R > this.hi) this.cuts.push({ a, m })
+    const { axis, R } = this
+    const spans = [reached(a, m, 0), reached(a, m, 1)] as const
+    const [lo, hi] = spans[axis]
+    if (!this.edges.some((e) => hi > e - 3 * R && lo < e + 3 * R)) return
+    const [from, to] = spans[axis === 0 ? 1 : 0].map((v) => Math.floor(v / (2 * R))) as [
+      number,
+      number,
+    ]
+    const z = [a[2], endOf(m)[2]] as const
+    const [low, high] = [Math.min(...z), Math.max(...z)]
+    const length = headLength(a, m)
+    const rise =
+      length < EPS || high - low < EPS ? 0 : FIELD_RISE + ((high - low) / length) * FIELD_REACH
+    const cut = { a, m, spans, low, high, rise }
+    for (let k = from; k <= to; k++) {
+      const own = this.cuts.get(k)
+      if (own === undefined) this.cuts.set(k, [cut])
+      else own.push(cut)
+    }
   }
 
+  /** The lowest the tip may be at `s` without touching it (−∞: `s` is not at an edge). */
   under(s: Vec3): number {
-    const r = this.R - PAST_INSET
-    if (r <= 0 || s[this.axis] + r <= this.hi) return -Infinity
-    const across = this.axis === 0 ? 1 : 0
-    const near = this.cuts.filter(({ a, m }) => {
-      const [lo, hi] = passSpan(a, [m], across)
-      const reach = r + this.R
-      return (
-        Math.min(lo, a[across]) <= s[across] + reach && Math.max(hi, a[across]) >= s[across] - reach
+    const { R, axis } = this
+    if (!this.edges.some((e) => Math.abs(s[axis] - e) < R)) return -Infinity
+    const k = Math.floor(s[axis === 0 ? 1 : 0] / (2 * R))
+    // the lowest first: a sample cut that low already needs no more
+    const near = [k - 1, k, k + 1]
+      .flatMap((n) => this.cuts.get(n) ?? [])
+      .filter(({ spans }) =>
+        spans.every(([lo, hi], i) => lo <= s[i as 0 | 1] + 2 * R && hi >= s[i as 0 | 1] - 2 * R),
       )
-    })
+      .sort((a, b) => a.low - b.low)
     let highest = -Infinity
-    for (let k = 1; k <= PAST_RINGS; k++)
-      for (let i = 0; i < PAST_POINTS; i++) {
-        const w = (2 * Math.PI * i) / PAST_POINTS
-        const d = (r * k) / PAST_RINGS
-        const q: Vec2 = [s[0] + d * Math.cos(w), s[1] + d * Math.sin(w)]
-        if (q[this.axis] <= this.hi) continue
-        let z = 0
-        for (const { a, m } of near) {
-          const p = nearestOn(a, m, q)
-          if (p[2] < z && Math.hypot(p[0] - q[0], p[1] - q[1]) <= this.R) z = p[2]
-          if (z <= highest) break
-        }
-        highest = Math.max(highest, z)
+    for (const { at, lower } of this.footprint) {
+      const q: Vec2 = [s[0] + at[0], s[1] + at[1]]
+      let z = 0
+      for (const { a, m, low, high, rise } of near) {
+        if (z - lower <= highest || low >= z) break
+        const p = nearestOn(a, m, q)
+        const d = Math.hypot(p[0] - q[0], p[1] - q[1])
+        if (p[2] < z && d <= R) z = Math.min(z, Math.min(high, p[2] + rise) + this.surface(d))
       }
+      highest = Math.max(highest, z - lower)
+      if (highest >= 0) break
+    }
     return highest
   }
+
+  /** `under` on the way from `a` to `b`. */
+  along(a: Vec3, b: Vec3): number {
+    const n = Math.max(1, Math.ceil((4 * Math.hypot(b[0] - a[0], b[1] - a[1])) / this.R))
+    let highest = -Infinity
+    for (let k = 0; k <= n && highest < 0; k++)
+      highest = Math.max(highest, this.under(lerp3(a, b, k / n)))
+    return highest
+  }
+}
+
+/** A cut near an edge: its move from `a`, what it spans per axis and its lowest Z. */
+interface EdgeCut {
+  readonly a: Vec3
+  readonly m: Move
+  readonly spans: readonly [readonly [number, number], readonly [number, number]]
+  readonly low: number
+  readonly high: number
+  /** How much higher a slope counts, as the material check's field reads it (mm). */
+  readonly rise: number
+}
+
+/** What a move from `a` spans on an axis, its start included (without the tool). */
+function reached(a: Vec3, m: Move, axis: 0 | 1): [number, number] {
+  const [lo, hi] = passSpan(a, [m], axis)
+  return [Math.min(lo, a[axis]), Math.max(hi, a[axis])]
 }
 
 /** The point of a line or arc from `a` nearest `q` in XY. */
@@ -350,15 +415,38 @@ class Out {
   pos: Vec3 | undefined
   constructor(
     readonly clearance: number,
-    /** DF1380: what the clearing leaves past the later boundary (absent: nothing to know). */
-    private readonly past?: PastSeam,
+    /** DF1380: what stands at the range's edges (absent: nothing to know). */
+    private readonly past?: UncutPast,
+    /** The feed down through it (mm/min). */
+    private readonly plunge = Infinity,
   ) {}
   push(m: Move): void {
     if (this.pos !== undefined) this.past?.cut(this.pos, m)
     this.moves.push(m)
     this.pos = endOf(m)
   }
-  /** The highest material past the later boundary under the tool at `s` (−∞: none there). */
+  /**
+   * A rapid of the path itself, DF1346: the path came down, or crossed low, where pieces left out
+   * had cleared it. Beside an edge a descent ends above what stands there and the rest is fed; a
+   * crossing over it goes by the clearance height.
+   */
+  rapid(m: RapidMove): void {
+    const at = this.pos
+    if (at === undefined || this.past === undefined) return this.push(m)
+    if (Math.abs(at[0] - m.to[0]) < EPS && Math.abs(at[1] - m.to[1]) < EPS) return this.down(m)
+    const low = Math.min(at[2], m.to[2])
+    if (low >= this.clearance - EPS || low >= this.past.along(at, m.to) - EPS) return this.push(m)
+    this.link(m.to)
+  }
+  /** Straight down by rapid as far as nothing stands, then at the plunge feed (or straight up). */
+  private down(m: RapidMove): void {
+    const from = this.pos![2]
+    const top = from > m.to[2] + EPS ? Math.min(from, this.standing(m.to) + RAMP_ABOVE) : -Infinity
+    if (top <= m.to[2] + EPS || !Number.isFinite(this.plunge)) return this.push(m)
+    if (from > top + EPS) this.push({ ...m, to: [m.to[0], m.to[1], top] })
+    this.push({ kind: 'line', to: m.to, feed: this.plunge, role: 'approach' })
+  }
+  /** The highest material beside an edge of the range under the tool at `s` (−∞: none there). */
   standing(s: Vec3): number {
     return this.past?.under(s) ?? -Infinity
   }
@@ -374,7 +462,7 @@ class Out {
       Math.abs(this.pos[1] - to[1]) > EPS
     )
       this.push({ kind: 'rapid', to: [to[0], to[1], Math.max(c, to[2])], role: 'traverse' })
-    if (to[2] < c - EPS) this.push({ kind: 'rapid', to, role: 'approach' })
+    if (to[2] < c - EPS) this.down({ kind: 'rapid', to, role: 'approach' })
   }
   endPass(kind: Pass['kind'], operationId: string | undefined): void {
     if (this.moves.some((m) => m.kind !== 'rapid'))
@@ -476,7 +564,8 @@ function headLength(start: Vec3, m: Move): number {
 /**
  * The toolpath clipped to the tile (docs/modes/tiling.md#ownership-and-clipping); stats
  * recomputed. A toolpath with nothing in the tile has no passes. `entryFeed`: the unraised feed of
- * a toolpath fed by engagement, the most its re-entries run at.
+ * a toolpath fed by engagement, the most its re-entries run at. `surface`: the tool's lower surface
+ * over its tip by the distance from its axis (absent: flat).
  */
 export function clipToolpath(
   tp: Toolpath,
@@ -486,17 +575,36 @@ export function clipToolpath(
   toolRadius = 0,
   planner?: PlannerSettings,
   entryFeed = Infinity,
+  surface: (rho: number) => number = () => 0,
 ): Toolpath {
-  const [, hi] = clipRange(clip, mode, toolRadius)
-  const past =
-    mode === 'clear' && clip.to !== undefined && toolRadius > 0
-      ? new PastSeam(clip.axis, hi, toolRadius)
-      : undefined
-  const out = new Out(clearanceOf(tp), past)
+  const edges = mode !== 'point' && toolRadius > RIM_INSET ? uncutEdges(clip, mode, toolRadius) : []
+  const past = edges.length === 0 ? undefined : new UncutPast(clip.axis, edges, toolRadius, surface)
+  const out = new Out(clearanceOf(tp), past, lowestFeed(tp))
   if (mode === 'point') clipPoints(tp, clip, out, toolRadius)
   else clipPaths(tp, clip, mode, out, toolRadius, entryFeed)
   out.finish()
   return { ...tp, passes: out.passes, stats: toolpathStats(out.passes, maxFeedRate, planner) }
+}
+
+/**
+ * The edges of the range past which nothing is cut yet: the later one, and the earlier one where
+ * the reach ends short of what the tile before cut (the first tile: always).
+ */
+function uncutEdges(clip: TileClip, mode: ClipMode, radius: number): number[] {
+  const [lo, hi] = clipRange(clip, mode, radius)
+  const before =
+    clip.from === undefined
+      ? -Infinity
+      : clipRange({ ...clip, to: clip.from, reachTo: Infinity }, mode, radius)[1]
+  return [...(lo > before + EPS ? [lo] : []), hi].filter(Number.isFinite)
+}
+
+/** The lowest feed of a toolpath (mm/min; ∞ without one): the way straight down. */
+function lowestFeed(tp: Toolpath): number {
+  let feed = Infinity
+  for (const p of tp.passes)
+    for (const m of p.moves) if (m.kind !== 'rapid') feed = Math.min(feed, m.feed)
+  return feed
 }
 
 function clipPaths(
@@ -524,9 +632,16 @@ function clipPaths(
       }
       for (const piece of split(orig, m, axis, lo, hi)) {
         if (!piece.inside) connected = false
-        else if (connected) out.push(piece.move)
-        else {
-          if (piece.move.kind === 'rapid' || piece.move.kind === 'drill') {
+        else if (connected) {
+          if (piece.move.kind !== 'rapid') out.push(piece.move)
+          // one that leaves the range is not made: the tool goes on from here at clearance
+          else if (same(piece.move.to, endOf(m))) out.rapid(piece.move)
+          else connected = false
+        } else {
+          if (piece.move.kind === 'rapid') {
+            if (!same(piece.move.to, endOf(m))) continue
+            out.link(piece.move.to)
+          } else if (piece.move.kind === 'drill') {
             out.link(piece.start)
             out.push(piece.move)
           } else {

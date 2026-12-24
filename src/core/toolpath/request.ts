@@ -61,6 +61,7 @@ import { toolpath } from './common'
 import { besideStock, freeDescents } from './beside-stock'
 import { entryFeed } from './side-passes'
 import { faceAxisOf, fromWcs, toWcs, turnToolpath, zeroZ, type SetupWcs } from './wcs'
+import { reachSurface, toolProfile } from './tool-profile'
 import { clipModeOf, clipRange, clipToolpath, TileClipSchema, type TileClip } from './tile-clip'
 import type { Unmachined } from './keep-out'
 import type { WidenKept } from './widen-slot'
@@ -316,11 +317,12 @@ function generateOn(
       within: { axis: tile.axis, lo, hi },
     })
     const entry = unraisedFeed(request)
+    const surface = input === undefined ? undefined : reachSurface(toolProfile(input.tool))
     // DF987: the clip's own re-entries may stand beside the stock too
     return whole.map((t) =>
       clearOfStock(
         request,
-        clipToolpath(t, tile, mode, input?.maxFeedRate, radius, input?.planner, entry),
+        clipToolpath(t, tile, mode, input?.maxFeedRate, radius, input?.planner, entry, surface),
       ),
     )
   }
