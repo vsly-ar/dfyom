@@ -34,6 +34,37 @@ function lPrism(h: number): number[] {
   return out
 }
 
+describe('MeshBvh.within', () => {
+  const l = new MeshBvh(lPrism(5))
+
+  it('decides as closest does, also at the distance itself', () => {
+    // a fixed sequence of points in and round the prism
+    let seed = 1
+    const next = (): number => (seed = (seed * 16807) % 2147483647) / 2147483647
+    let near = 0
+    for (let i = 0; i < 2000; i++) {
+      const p = [next() * 40 - 10, next() * 40 - 10, next() * 25 - 10] as const
+      const { distance } = l.closest(...p)
+      const hint = i % 3 === 0 ? -1 : i % l.triangles
+      for (const r of [distance, distance * (1 - 1e-12), distance * (1 + 1e-12), 0.1, 3]) {
+        const t = l.within(...p, r, hint)
+        expect(t >= 0).toBe(distance <= r)
+        if (t >= 0) near++
+      }
+    }
+    expect(near).toBeGreaterThan(2000)
+  })
+
+  it('takes a point exactly at the threshold as within it', () => {
+    for (const hint of [-1, 0, 5]) {
+      expect(l.closest(5, 5, 5.5).distance).toBe(0.5)
+      expect(l.within(5, 5, 5.5, 0.5, hint)).toBeGreaterThanOrEqual(0)
+      expect(l.within(5, 5, 5.5, 0.4999999, hint)).toBe(-1)
+    }
+    expect(new MeshBvh([]).within(0, 0, 0, 1)).toBe(-1)
+  })
+})
+
 describe('MeshBvh.signedDistance', () => {
   const box = new MeshBvh(boxSoup(20, 10, 5))
 
