@@ -14,6 +14,7 @@ import type { Toolpath } from '../toolpath/model'
 import { generateRequest } from '../toolpath/request'
 import { Ok } from '../../shared/result'
 import type { PlanWarning } from './checks'
+import { findingScope, nameToken, placeToken } from './finding-key'
 import type { PlanOperationInput } from './inputs'
 
 /** A tool that leaves this much less sharp (mm) is worth naming. */
@@ -128,6 +129,9 @@ export function chamferReachFindings(
         params: {
           sharp: round(length),
           of: round(of),
+          scope: findingScope(
+            tp.sharp.flatMap((x) => x.places.map((at) => nameToken(x.operation, placeToken(at)))),
+          ),
           ...(better === undefined ? {} : { better }),
         },
       },

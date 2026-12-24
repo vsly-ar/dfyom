@@ -23,7 +23,7 @@ import {
 } from '../geometry/bevel-heights'
 import { segClosest } from './region-rings'
 import { segLength, segPoint, segReverse, segSlice, type Seg, type Seg3 } from './path'
-import { maxOf, pushAll } from '../../shared/long-arrays'
+import { maxOf, minOf, pushAll } from '../../shared/long-arrays'
 
 /** The edges a chamfer breaks and what is around them, in its face frame (`chamferEdges`). */
 export interface ChamferEdges {
@@ -238,6 +238,28 @@ export class EdgeReach {
     this.length = length
     this.sharp = sharp < 1e-6 ? 0 : sharp
     this.steep = Math.min(this.sharp, steep)
+  }
+
+  /**
+   * DF1407: the ends of each stretch the tool does not reach, and the places of `more`, from the
+   * edges' lowest X and Y.
+   */
+  sharpPlaces(more: readonly (readonly Vec2[])[]): number[][] {
+    const { runs } = this.edges
+    const all = runs.flat()
+    const [x0, y0] = [minOf(all.map((p) => p[0])), minOf(all.map((p) => p[1]))]
+    const gaps = runs.flatMap((r, i): Vec2[][] => {
+      const { flat } = lengthOf(r)
+      const out: Vec2[][] = []
+      let from = 0
+      for (const [a, b] of [...this.reached[i]!, [flat, flat] as const]) {
+        if (a - from >= LEAST_STRETCH)
+          out.push([this.placeOn(r, from).q, this.placeOn(r, Math.min(a, flat)).q])
+        from = Math.max(from, b)
+      }
+      return out
+    })
+    return [...gaps, ...more].map((ps) => ps.flatMap((p) => [p[0] - x0, p[1] - y0]))
   }
 
   /** The height beside `p` a ring of a level bevel is moved to along the edges of line `line`. */

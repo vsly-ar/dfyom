@@ -429,6 +429,7 @@ const MaterialResult = exactSchema<MaterialCheck>()(
         excess: z.number(),
         area: z.number(),
         box: z.tuple([Vec2Schema, Vec2Schema]).readonly(),
+        patches: z.array(z.tuple([Vec2Schema, Vec2Schema]).readonly()),
       }),
     ),
     rims: z

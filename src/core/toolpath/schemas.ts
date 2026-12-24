@@ -151,6 +151,7 @@ const SharpSchema = z
       length: z.number(),
       of: z.number(),
       steep: z.number().exactOptional(),
+      places: z.array(z.array(z.number()).readonly()).readonly(),
     }),
   )
   .readonly()

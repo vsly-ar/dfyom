@@ -26,6 +26,9 @@ function token(text: string): string {
 export const placeToken = (at: readonly number[]): string =>
   token(at.map((v) => Math.floor(v + CELL_SHIFT)).join('|'))
 
+/** DF1407: a place that has a name: an operation, a workholding item, a pair of operations. */
+export const nameToken = (...names: readonly string[]): string => token(names.join('|'))
+
 /** DF1403: a finding's `scope` param: the places it is about, in any order. */
 export function findingScope(places: readonly string[]): string {
   const all = [...new Set(places)].sort()

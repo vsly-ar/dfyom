@@ -64,6 +64,23 @@ describe('standing material (DF1115)', () => {
     expect(s.at[2]).toBe(-1)
   })
 
+  it('names every large patch, not only the largest (DF1407)', () => {
+    const f = (more: boolean) =>
+      field((x, y) =>
+        !inside(x, y) ? 0 : (x > 40 && x < 45) || (more && x > 52 && x < 55) ? -4.5 : -6,
+      )
+    const [one, two] = [false, true].map((more) => standingMaterial(f(more), D6, target(), true)!)
+    expect(one!.patches).toEqual([one!.box])
+    expect(two!.box).toEqual(one!.box)
+    expect(two!.patches).toEqual([
+      one!.box,
+      [
+        [52, 10.5],
+        [55, 29.5],
+      ],
+    ])
+  })
+
   it('one stepdown and the stock to leave may stand before a finish', () => {
     const f = field((x, y) => (!inside(x, y) ? 0 : x > 40 ? -3.7 : -5.7))
     const pass = { leave: 0.3, last: false, later: true }

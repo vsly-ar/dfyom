@@ -26,6 +26,7 @@ import {
 import type { LineMove, RapidMove, Toolpath, Vec3 } from '../toolpath/model'
 import { machinePlanner, type PlannerSettings } from '../toolpath/motion-time'
 import { STICKOUT_CLEARANCE, type PlanWarning } from './checks'
+import { findingScope, nameToken } from './finding-key'
 import type { PlanOperationInput } from './inputs'
 import { keptAnswers } from './kept-by-content'
 import { skinnedPlanOperation } from './passes/skin'
@@ -399,9 +400,15 @@ export function linksSummaryDTO(
 
 /**
  * Info `plan.links.clampHeightUnknown`: links stayed at the clearance height only because they
- * cross outside the cleared footprint and the clamp height is unknown.
+ * cross outside the cleared footprint and the clamp height is unknown. `ids` as in
+ * `linksSummaryDTO`: its places are the pairs of operations (DF1407).
  */
-export function linksFindings(setupId: string, links: SetupLinks, timed: boolean): PlanWarning[] {
+export function linksFindings(
+  setupId: string,
+  links: SetupLinks,
+  timed: boolean,
+  ids: readonly string[],
+): PlanWarning[] {
   const u = links.clampHeightUnknown
   if (u === undefined) return []
   const seconds = Math.round(u.savedSeconds)
@@ -413,7 +420,16 @@ export function linksFindings(setupId: string, links: SetupLinks, timed: boolean
       message: `Enter the clamp height to lower ${u.links} link${u.links === 1 ? '' : 's'} between operations${about}`,
       field: 'setup.clampHeight',
       rule: 'clampHeightUnknown',
-      params: { setupId, links: u.links, ...(timed ? { seconds } : {}) },
+      params: {
+        setupId,
+        links: u.links,
+        ...(timed ? { seconds } : {}),
+        scope: findingScope(
+          links.links.flatMap((l) =>
+            l.withClampSeconds === undefined ? [] : [nameToken(ids[l.from]!, ids[l.index]!)],
+          ),
+        ),
+      },
     },
   ]
 }

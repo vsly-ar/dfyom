@@ -68,6 +68,8 @@ export interface MaterialStanding {
   /** The area of the largest standing patch (mm²) and its box (WCS). */
   readonly area: number
   readonly box: readonly [Vec2, Vec2]
+  /** DF1407: the box of every standing patch large enough to be told of, the largest one's too. */
+  readonly patches: readonly (readonly [Vec2, Vec2])[]
 }
 
 /** The cells of `f` whose centre lies in the rings (1). */
@@ -217,25 +219,34 @@ export function* findingStanding(
       if (f.top[k]! > floor(i, j) + t.leave + over && reach(i, j, f.top[k]! - over)) left.add(k)
     }
     let best: number[] = []
+    const large: number[][] = []
     for (const start of left) {
       left.delete(start)
       const cells = [start]
       for (const k of cells)
         for (const m of [k - 1, k + 1, k - nx, k + nx]) if (left.delete(m)) cells.push(m)
       if (cells.length > best.length) best = cells
+      if (cells.length * c * c >= STANDING_AREA) large.push(cells)
     }
     if (best.length === 0) return undefined
-    const lo: [number, number] = [Infinity, Infinity]
-    const hi: [number, number] = [-Infinity, -Infinity]
+    const boxOf = (cells: readonly number[]): [Vec2, Vec2] => {
+      const lo: [number, number] = [Infinity, Infinity]
+      const hi: [number, number] = [-Infinity, -Infinity]
+      for (const k of cells) {
+        const i = k % nx
+        const j = (k - i) / nx
+        lo[0] = Math.min(lo[0], X(i) - c / 2)
+        lo[1] = Math.min(lo[1], Y(j) - c / 2)
+        hi[0] = Math.max(hi[0], X(i) + c / 2)
+        hi[1] = Math.max(hi[1], Y(j) + c / 2)
+      }
+      return [lo, hi]
+    }
     let height = -Infinity
     let at: [number, number, number] = [0, 0, 0]
     for (const k of best) {
       const i = k % nx
       const j = (k - i) / nx
-      lo[0] = Math.min(lo[0], X(i) - c / 2)
-      lo[1] = Math.min(lo[1], Y(j) - c / 2)
-      hi[0] = Math.max(hi[0], X(i) + c / 2)
-      hi[1] = Math.max(hi[1], Y(j) + c / 2)
       const h = f.top[k]! - floor(i, j)
       if (h > height) {
         height = h
@@ -243,7 +254,9 @@ export function* findingStanding(
       }
     }
     const excess = height - t.leave - over + slack
-    return { height, at, excess, area: best.length * c * c, box: [lo, hi] }
+    const box = boxOf(best)
+    const patches = large.length === 0 ? [box] : large.map(boxOf)
+    return { height, at, excess, area: best.length * c * c, box, patches }
   }
 
   const step = t.step > 0 ? yield* patch(t.step + slack) : undefined

@@ -20,6 +20,7 @@ import type { Toolpath } from '../toolpath/model'
 import { chamferMill } from '../toolpath/testing/fixtures'
 import { Heightmap } from '../toolpath/testing/oracles'
 import type { PlanWarning } from './checks'
+import { findingKey, splitDismissed } from './finding-key'
 import { loadPlan } from './plan'
 import { opsOf, planSetup, type PlanSetup } from './plan.fixture'
 
@@ -167,6 +168,23 @@ describe('a stock outline bevel in a plan (EB3b)', () => {
     expect(held[0]!.message).toMatch(
       /\d+(\.\d)? mm of Stock top's edge stays sharp under Toe clamp 2: move the clamp/,
     )
+    // DF1407: dismissed, it stays so while the clamp does; moved along the edge it is another one
+    const keys = held.map(findingKey)
+    const active = () =>
+      splitDismissed(warnings(s, planId), keys).active.filter(
+        (w) => w.code === 'plan.workholding.edgeHeld',
+      )
+    const clampAt = async (at: string) => {
+      const items = CLAMPS.map((c, i) => ({ ...c, id: `wh${i + 1}`, ...(i === 1 ? { at } : {}) }))
+      await s.run('plan.workholding.set', { planId, setupId, items })
+      await generate(s, planId)
+    }
+    await clampAt('30')
+    expect(active()).toEqual([])
+    await clampAt('24')
+    expect(active()).toMatchObject([{ params: { itemId: 'wh2' } }])
+    await clampAt('30')
+    expect(active()).toEqual([])
     // no cutting point of the tool's axis within its radius of the right pad (x 90..118, y 16..44)
     const R = 6
     const near = feedPoints(tp).filter(

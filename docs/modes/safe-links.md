@@ -326,6 +326,11 @@ The standing-material check counts only what the tool can reach, so a whole regi
 
 - **One finding per operation and rule**, with the number of regions (`count`) and the first three places (`places`, `u,v;u,v`, face frame).
 - **Dismissing it holds for the regions it named** (DF1403): `params.scope` has one short token per region (its box, from the shape's centre), and the stored key carries them. The warning comes back when a region is uncut that was never dismissed, with all its regions; it stays away when fewer are left, when the shape moves as a whole, and when each region was dismissed at some time. The same holds for the material a tool cannot reach (`restMaterial`, `cellsUncut`) and for `plan.workholding.unmachined`. Tokens: `src/core/plan/finding-key.ts`.
+- **Other findings with places** (DF1407), by the same rule:
+  - material left standing (`nothingCut`, `floorStanding`, `materialStanding`): the box of every patch of 10 mm² or more, not only the largest one the finding describes (from the setup's zero);
+  - a chamfer's edges that stay sharp (`plan.chamferPartly`, `plan.chamferNone`): the ends of each sharp stretch, from the edges' own corner, so a moved shape keeps them;
+  - `plan.workholding.edgeHeld`: the item and the ends of each stretch it keeps;
+  - summed per setup: the pairs of operations whose link a clamp height would lower (`clampHeightUnknown`), the items checked without the collet nut (`plan.holder.unknown`), the operations and items the laser module comes near (`moduleUnchecked` without a focus distance, `moduleStock`, `moduleClamp`).
 - **Another operation counts** (a second pocket with a smaller tool, a hole, a later setup of the same face): by its moves at half the region's depth or below; without a current toolpath, by its region, depth and tool. A roughing pass does not count.
 - **Left out:** what workholding keeps the tool from (`plan.workholding.unmachined`), what lies outside the stock or the part frame, already-cut operations, facings clipped to the work area, tilted setups, a drawing's cells narrower than the tool (`cellsUncut`), and a pocket none of whose regions takes the tool (an error).
 - **Not seen:** a region that an operation from the opposite face cuts through is still reported.

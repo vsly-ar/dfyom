@@ -961,6 +961,8 @@ export function generateEdgeChamfer(
   // DF1167: what each ring really cut, and the corners left without their lift
   const did: Did[] = []
   const unlifted: Vec2[] = []
+  // DF1407: where it stays sharp beside what `reach` tells
+  const leftOut: Vec2[][] = []
   const fades = rough === undefined && fillet === undefined
   // DF1341: in levels the rings on the way go on past the end of a stretch too: the shank of the
   // level below passes there
@@ -984,6 +986,7 @@ export function generateEdgeChamfer(
         if (!free) {
           lost += dist(l.lift.crease, l.lift.top)
           unlifted.push(l.lift.top)
+          leftOut.push([l.lift.top])
         }
         return free
       })
@@ -1069,7 +1072,10 @@ export function generateEdgeChamfer(
       if (entry !== undefined && entry !== preEntry && reach !== undefined) {
         const start = itemsStart(items)
         if (!reach.clear(entry, start, ring.depth, run.line!)) {
-          if (ring.bevel) lost += segsLen(segs)
+          if (ring.bevel) {
+            lost += segsLen(segs)
+            leftOut.push([segPoint(segs[0]!, 0), segPoint(segs.at(-1)!, 1)])
+          }
           continue
         }
       }
@@ -1221,7 +1227,17 @@ export function generateEdgeChamfer(
     return Ok({
       ...tp,
       ...(rough === undefined && length >= LEAST_STRETCH
-        ? { sharp: [{ operation: op.id, length, of: reach.length, ...steep }] }
+        ? {
+            sharp: [
+              {
+                operation: op.id,
+                length,
+                of: reach.length,
+                ...steep,
+                places: reach.sharpPlaces(leftOut),
+              },
+            ],
+          }
         : {}),
       ...(into > INTO_WASTE ? { intoOffcut: into } : {}),
       ...(rough === undefined && fillet === undefined
@@ -2250,6 +2266,8 @@ function runsOf(
 export interface StockHeld {
   readonly itemId: string
   readonly length: number
+  /** DF1407: the ends of each stretch it keeps (x, y, x, y; the stock's face). */
+  readonly places: readonly (readonly number[])[]
 }
 
 /**
@@ -2271,16 +2289,25 @@ export function stockHeld(
     const g = port.offset(z.region, -tool.diameter / 2)
     if (g.isErr()) return Err(g.unwrapErr())
     let length = 0
+    const places: number[][] = []
     for (const x of left) {
       const side = stockSide(L, W, x.side)
       const n = Math.max(1, Math.ceil((x.to - x.from) / 0.25))
       const step = (x.to - x.from) / n
-      for (let k = 0; k < n; k++) {
+      const edgeAt = (k: number) => sidePoint(side, x.from + k * step, 0)
+      let from: number | undefined
+      for (let k = 0; k <= n; k++) {
         const p = sidePoint(side, x.from + (k + 0.5) * step, (tool.tipDiameter ?? 0) / 2)
-        if (regionContains(g.unwrap(), p)) length += step
+        if (k < n && regionContains(g.unwrap(), p)) {
+          length += step
+          from ??= k
+        } else if (from !== undefined) {
+          places.push([...edgeAt(from), ...edgeAt(k)])
+          from = undefined
+        }
       }
     }
-    if (length > 1e-6) out.push({ itemId: z.itemId, length })
+    if (length > 1e-6) out.push({ itemId: z.itemId, length, places })
   }
   return Ok(out)
 }
