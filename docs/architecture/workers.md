@@ -67,9 +67,17 @@ The authoritative `ProjectDoc` and the dispatcher live in the process that owns 
   - `geometry` – `geometry.evaluate`, `geometry.partAtStep`, the `reference.*` tasks; keeps `manifold-3d` warm.
   - `toolpath` – `toolpath.generate`, `simulate.heightmap`, `stock.inProcess`, `stock.start`, `plan.metrics`; no WASM.
   - `import` (v0.6, [ADR 0022](../decisions/0022-occt-import-js-for-step-import.md)) – `step.import` and `text.readFont` (a font file is untrusted input); `init` carries `occt-import-js.wasm` (read by the host per spawn, not kept) as `wasm` and no 2D module; the task gets the bytes as `TaskControl.wasm` and loads the converter itself. The pool **terminates the worker whenever the lane's queue is empty**, so the converter's heap never stays.
-- Each lane has a FIFO queue in the host. An evaluation never waits behind a toolpath job. Within the `geometry` lane, at most one evaluation per part is queued or running ([coalescing](#abort-on-a-newer-revision-and-stale-results)). Parallel toolpath generation across plan operations comes later, if measurements ask for it.
+- Each lane has a FIFO queue in the host. An evaluation never waits behind a toolpath job. Within the `geometry` lane, at most one evaluation per part is queued or running ([coalescing](#abort-on-a-newer-revision-and-stale-results)). Parallel toolpath generation across plan operations comes later, if measurements ask for it. Tasks nobody waits for go last ([background tasks](#background-tasks)).
 - Workers spawn lazily on the first task, except the `geometry` worker, which is prewarmed when the first project opens (hides the cold WASM init). Idle workers are `unref()`ed so a CLI process can exit; app quit and CLI exit `terminate()` all workers.
 - Bundling: the worker entry (`src/main/workers/entry.ts`, adapting `parentPort` to an `Endpoint`) is a separate electron-vite main-process entry (`?modulePath`/`?nodeWorker` import, verified in implementation); headless and CLI use the same file. `resourceLimits.maxOldGenerationSizeMb` (1 024) keeps a runaway JS heap from affecting main; WASM memory is not covered and is watched by [heap measurement](#wasm-lifetime).
+
+### Background tasks
+
+`plan.metrics`, `stock.*`, `simulate.heightmap` and the checks share the `toolpath` lane with the generations, so a long task nobody waits for would hold them up. A run with `WorkerControl.background` (hardening DF1352; today only the [trials](#the-trials-after-the-toolpaths-df1352)):
+
+- waits behind every other task of its lane, in its own order among the background ones;
+- gives way while it runs: another task entering the lane writes 2 to its `control`; it stops at its next step, goes back to the head of the background tasks and later **starts again from nothing**. Its caller sees none of it. A result that was finished first is kept;
+- is not under the abort grace while it gives way: a slow step makes the other task wait, never costs the worker. Its own abort works as for any run.
 
 ## Contract changes
 
@@ -295,9 +303,32 @@ A real two-sided project (20 operations, four large adaptive pockets), successiv
 
 Of the last row, before and after: the operations 19 and 10 s, "Cuts compared" 28 and 15 s, "Roughing suggestions" 21 and 3 s, the checks 1.6 and 1.8 s. What is left after a small edit is mostly the main thread (the trials' inputs), the trims and the checks.
 
-- **The trials are the larger part.** The job ends with the trials of the notes ("Cuts compared", "Roughing suggestions"), and Plan shows the new toolpaths when the job finishes, so the user waits for them too (hardening DF1352, open).
+- **The trials are the larger part** ("Cuts compared", "Roughing suggestions"). Since DF1352 nobody [waits for them](#the-trials-after-the-toolpaths-df1352).
 - **The size limit does not matter:** 23 MB of 128 MB after five saves before, 7 MB after.
 - **Other work on the computer:** with 32 or 64 busy threads beside it that yield to it (CPU weight 20 of 100), the generation of the last row takes 69 and 74 s instead of 32 s; at equal weight 77 s. Its threads wait 10–16 s of that for a CPU; the rest is that they run slower while the other half of their core and the memory are busy (46 s of CPU time become 106 s). So a higher priority wins at most those 10–16 s (and the app cannot raise its own without privileges); fewer parallel jobs, or whole cores left free, win the rest.
+
+### The trials after the toolpaths (DF1352)
+
+`plan.toolpath.generate` runs in this order: the operations, [their checks](#the-checks-of-new-toolpaths-ke5), **[ready](commands.md#ready-before-finished)**, the trials of the notes ([what they are](../modes/rough-suggestion.md#generating-the-best-one)), finished. Plan and Run show the toolpaths, warnings and times at ready.
+
+- **The checks come before ready**, so no toolpath is shown as current while a check that can forbid its export is open. The price is their time (1.8 of 30 s in the table above). `plan.export` makes its own checks anyway, at any moment. The plan store reads the findings after the toolpaths, never beside them, for the same reason.
+- **Is the comparison in?** The result's `trials`: `running` (only in `job.get`'s `ready`), `done`, or `stopped`. `job.wait` and the CLI wait for the end as before, so their notes are complete; a `job.wait` that times out carries `ready`.
+- **What stops them:** `job.abort`, a newer Apply, a newer generation of the whole plan, and an edit after which some operation has another input hash (`ctx.onDocument`, compared outside the commit). An edit that changes no cut (a name) leaves them running, and so does a design edit until its Apply reaches the plan's copy. The job then ends `Ok` with `trials: 'stopped'`: the toolpaths and the finished trials stay in the cache.
+- **One run per plan** (`trial-runs.ts`): a generation of the whole plan takes over from the run before it and finds its finished trials in the cache; a generation of some operations waits with its trials until that run has ended.
+- **Nobody waits for them:** they are [background tasks](#background-tasks), and the job no longer counts as a running [apply job](apply.md#apply-jobs).
+- **Limit:** trials stopped by an edit that is then undone are made by the next Generate, not by themselves: every toolpath is current again, so Apply has nothing to do.
+- **Tests:** `show-early.test.ts` (one holds the checks open and shows that no export gets through), `e2e/toolpaths-early.e2e.ts`.
+
+Measured in the window with two synthetic adaptive pockets (4 and 6 h of cutting), before and after in turn, two runs each, load 22–25 (2026-12-24):
+
+| From the click on Generate                     | Before       | After        |
+| ---------------------------------------------- | ------------ | ------------ |
+| Everything generated: toolpaths shown          | 39.3, 39.4 s | 12.1, 13.1 s |
+| Everything generated: comparison finished      | 37.8, 38.3 s | 39.4, 42.6 s |
+| One pocket's feed changed: toolpaths shown     | 15.8, 15.8 s | 14.7, 15.7 s |
+| One pocket's feed changed: comparison finished | 14.8, 15.1 s | 18.4, 18.6 s |
+
+A small edit gains little here: its trials take 2 s, the pocket 7 s and the checks 5–7 s, and those are waited for on purpose. The comparison ends later than before, since the window's own queries go first.
 
 ### A cache on disk (not built)
 
@@ -305,7 +336,7 @@ Reopening a project generates everything again (30 s here). Entries on disk woul
 
 ## The checks of new toolpaths (KE5)
 
-After a generation the first `plan.warning.list` had every check of the new toolpaths to make, in one go on the main thread (hardening DF1261). Now `plan.toolpath.generate` ends with one `plan.check` task per setup on the `toolpath` lane, and counts as finished only after them. A setup whose toolpaths are not all current has only the checks that do not need the missing ones.
+After a generation the first `plan.warning.list` had every check of the new toolpaths to make, in one go on the main thread (hardening DF1261). Now `plan.toolpath.generate` posts one `plan.check` task per setup on the `toolpath` lane after its operations, and is [ready](#the-trials-after-the-toolpaths-df1352) only after them. A setup whose toolpaths are not all current has only the checks that do not need the missing ones.
 
 - **One computation, two ways to run it.** The links, the material and holder checks and the workholding check are generators that yield after a bounded piece of work (`Stepped`, `src/core/workers/steps.ts`): the task steps them (`runSteps`), the synchronous callers run them through (`finish`). So the answers cannot differ.
 - **Plain data only.** The request (`setup-check.ts`, strict schemas in `setup-check-schema.ts`) holds the setup's toolpaths, tools, stock, claims and settings, never the project. The links come back without their toolpaths; the host rebuilds those from its own (`withToolpaths`).
@@ -334,7 +365,7 @@ After a generation the first `plan.warning.list` had every check of the new tool
 - Automatic evaluations are **not** jobs and not in the action log (debug log only). Agents see them through:
   - `design.warning.list` → `evaluation` ([status](#evaluation-status));
   - `design.part.evaluate { partId }` – a `job` command for agents and CLI scripts that need to wait: it skips the debounce for the part's current input hash, joins a running evaluation of that hash (never starts a duplicate) and finishes with `{ evaluation, warnings }`, or fails when the part cannot be evaluated ([below](#a-failed-evaluation-is-said-df1293)). A newer revision of the part aborts it like any evaluation (`op.aborted`); the agent re-dispatches.
-- `job.get { jobId } → { name, state, progress?, startRevision, outcome? }` and `job.list → { jobs }` (running and the retained finished jobs) are queries over the dispatcher's existing `job(id)` and its finished-job buffer. Whether MCP/CLI adapters also offer a blocking wait is up to the adapter tasks (3.x, [llm-api.md](llm-api.md)).
+- `job.get { jobId } → { name, state, progress?, startRevision, ready?, outcome? }` and `job.list → { jobs }` (running and the retained finished jobs) are queries over the dispatcher's existing `job(id)` and its finished-job buffer. Whether MCP/CLI adapters also offer a blocking wait is up to the adapter tasks (3.x, [llm-api.md](llm-api.md)).
 - Meshes are not exposed to agents; `PartEvaluation.volume`, `pieces` and `stats` may be added to a query when an agent needs them.
 
 ## Logging from workers

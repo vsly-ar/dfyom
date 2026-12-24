@@ -9,7 +9,7 @@ import { z } from 'zod'
 import type { AppError } from '../../shared/errors/app-error'
 import { AppErrorDataSchema } from '../../shared/errors/schema'
 import { Err, fail, Ok, tryAsync, type AppResult, type AsyncAppResult } from '../../shared/result'
-import type { JobContext, QueryContext } from '../commands/context'
+import { systemTimers, type JobContext, type QueryContext } from '../commands/context'
 import type { WorkerControl, WorkerPort } from '../commands/jobs'
 import type { Region2dPort } from '../geometry/2d/port'
 import { isRegion2dTrap } from '../geometry/2d/traps'
@@ -81,6 +81,7 @@ import {
 import { keepPlain, plainTrialInputs, plainTrials } from '../plan/slow-adaptive'
 import { Tool } from '../library/tool'
 import { ToolpathSchema } from './schemas'
+import { stopTrials, trialRun } from './trial-runs'
 import { setupOrientation } from './wcs'
 
 const ErrorSchema = AppErrorDataSchema
@@ -93,6 +94,13 @@ const OperationOutcome = z.object({
   error: ErrorSchema.optional().describe('Only when failed or skipped (its error findings)'),
 })
 type OperationOutcome = z.output<typeof OperationOutcome>
+
+/** `ctl` for a task whose steps are nobody's progress. */
+const quietly = (ctl: WorkerControl): WorkerControl => ({
+  signal: ctl.signal,
+  progress: () => undefined,
+  ...(ctl.background === undefined ? {} : { background: ctl.background }),
+})
 
 /** The project's toolpath cache, pinned to the mode of the moment (DF1157) for the caller's job. */
 export function cacheOf(
@@ -257,7 +265,7 @@ async function seeded(
   if (before.isErr()) return before
   const { inputs, stamps } = before.unwrap()
   const earlier: UpstreamEntry[] = []
-  const quiet: WorkerControl = { signal: ctl.signal, progress: () => undefined }
+  const quiet = quietly(ctl)
   for (const e of inputs) {
     const tp = await ensureToolpath(cache, workers, e, quiet, region2d, upstream)
     if (tp.isErr()) return tp
@@ -298,7 +306,7 @@ async function withTiltTruth(
   if (before.isErr()) return Ok(input)
   if (axis && !readsSlopeTruth(input, before.unwrap().inputs)) return Ok(input)
   const earlier: UpstreamEntry[] = []
-  const quiet: WorkerControl = { signal: ctl.signal, progress: () => undefined }
+  const quiet = quietly(ctl)
   for (const e of before.unwrap().inputs) {
     const tp = await ensureToolpath(cache, workers, e, quiet, region2d, upstream)
     if (tp.isErr()) return passedOn(tp.unwrapErr()) ? tp : Ok(input)
@@ -401,7 +409,7 @@ async function airTrimmed(
   // region are swept (leaving one out only leaves material: less air, never more); none and no
   // stamp, nothing to trim
   const earlier: UpstreamEntry[] = []
-  const quiet: WorkerControl = { signal: ctl.signal, progress: () => undefined }
+  const quiet = quietly(ctl)
   for (const e of inputs) {
     const tp = await ensureToolpath(cache, workers, e, quiet, region2d, upstream)
     if (tp.isErr()) return passedOn(tp.unwrapErr()) ? tp : Ok(toolpath)
@@ -695,14 +703,18 @@ export const SLOPE_TRIALS_LABEL = 'Cuts compared'
  * own operations: the pockets' other pairs (`slopeTrials`, a flat pocket's when it cuts for
  * `FLAT_MIN_SECONDS`), the plain passes beside slow adaptive ones (DF1279, `plainTrials`), then the
  * roughing suggestions' (`roughTrials`). A trial that fails is left (no finding), an abort aborts.
- * Doc: docs/modes/rough-suggestion.md#generating-the-best-one
+ * Nobody waits for them (DF1352): background tasks. `signal`: theirs, not only the job's;
+ * `before`: the operations the job's progress has counted.
+ * Docs: docs/modes/rough-suggestion.md#generating-the-best-one,
+ * docs/architecture/workers.md#the-trials-after-the-toolpaths-df1352
  */
 async function generateTrials(
   doc: ProjectDoc,
   planId: string,
   cache: ToolpathCache,
   ctx: Pick<JobContext, 'services' | 'signal' | 'checkpoint' | 'progress'>,
-  total: number,
+  signal: AbortSignal,
+  before: number,
   generated: readonly PlanOperationInput[],
 ): Promise<'aborted' | undefined> {
   const region2d = ctx.services.region2d
@@ -738,15 +750,19 @@ async function generateTrials(
       inputs: () => trialInputs(t, region2d),
     })),
   ]
-  const quiet: WorkerControl = { signal: ctx.signal, progress: () => undefined }
-  for (const t of trials) {
+  const quiet: WorkerControl = { signal, progress: () => undefined, background: true }
+  for (const [i, t] of trials.entries()) {
+    // an edit is answered between two trials: their inputs take the main thread
+    await new Promise<void>((r) => systemTimers.set(r, 0))
+    if (signal.aborted) return 'aborted'
     const inputs = t.inputs()
     if (inputs.isErr()) continue
     const upstream = planUpstream(t.doc, t.trialPlanId, region2d)
     for (const input of inputs.unwrap()) {
       const cp = await tryAsync(() => ctx.checkpoint(), 'op.aborted', 'checkpoint')
-      if (cp.isErr()) return 'aborted'
-      ctx.progress({ done: total, total, label: t.label })
+      if (cp.isErr() || signal.aborted) return 'aborted'
+      // (after the operations' own: an MCP client's progress never goes back)
+      ctx.progress({ done: before + i, total: before + trials.length, label: t.label })
       const tp = await ensureToolpath(cache, ctx.services.workers, input, quiet, region2d, upstream)
       if (tp.isErr()) {
         if (tp.unwrapErr().code === 'op.aborted') return 'aborted'
@@ -758,6 +774,38 @@ async function generateTrials(
   }
   return undefined
 }
+
+/** The inputs a generation makes (all, or `ids`), and the operations its errors leave out. */
+function wantedInputs(
+  doc: ProjectDoc,
+  args: {
+    readonly planId: string
+    readonly planOperationIds?: string[] | undefined
+    readonly skipErrors?: boolean | undefined
+  },
+  region2d: Region2dPort | undefined,
+) {
+  // DF305: with skipErrors the operations with error findings are left out and reported
+  const split =
+    args.skipErrors === true
+      ? planErrorSplit(doc, args.planId, args.planOperationIds, region2d)
+      : undefined
+  if (split?.isErr() === true) return Err(split.unwrapErr())
+  const skipped = split?.unwrap().skipped ?? []
+  // plan.check / plan.order findings fail the job before any worker runs
+  return planOperationInputs(
+    doc,
+    args.planId,
+    skipped.length === 0 ? args.planOperationIds : split!.unwrap().ready,
+    region2d,
+  ).map((inputs) => ({ inputs, skipped }))
+}
+
+const sameInputs = (a: readonly PlanOperationInput[], b: readonly PlanOperationInput[]): boolean =>
+  a.length === b.length &&
+  a.every((x, i) => x.planOperationId === b[i]!.planOperationId && x.inputHash === b[i]!.inputHash)
+
+export const TRIAL_STATES = ['running', 'done', 'stopped'] as const
 
 export const toolpathGenerateJob = defineCommand({
   kind: 'job',
@@ -785,31 +833,33 @@ export const toolpathGenerateJob = defineCommand({
       .array(PlanWarningSchema)
       .optional()
       .describe('plan.partFailed: the part cannot be evaluated (toolpaths made all the same)'),
+    trials: z
+      .enum(TRIAL_STATES)
+      .describe(
+        "The other cuts compared for plan.warning.list's faster-cut notes, after the toolpaths and checks: running (job.get ready), done, stopped (by an edit, a newer generation or job.abort; toolpaths stay)",
+      ),
   }),
   async run(stored, args, ctx) {
     const where = 'plan.toolpath.generate'
+    const whole = args.planOperationIds === undefined
+    // DF1352: this generation compares again what the running trials do
+    if (ctx.services.toolpaths !== undefined && whole)
+      stopTrials(ctx.services.toolpaths, args.planId)
+    let latest = stored
+    let changed: () => void = () => undefined
+    ctx.onDocument((now) => {
+      latest = now
+      changed()
+    })
     const cache = cacheOf(ctx.services, where)
     if (cache.isErr()) return cache
     // RE4: chamfers whose edge is gone are not cut (docs/modes/edge-chamfers.md)
     const machined = await awaitMachinedDoc(stored, args.planId, ctx.services, ctx.signal)
     if (machined.isErr()) return Err(machined.unwrapErr().withContext(where))
     const doc = machined.unwrap()
-    // DF305: with skipErrors the operations with error findings are left out and reported
-    const split =
-      args.skipErrors === true
-        ? planErrorSplit(doc, args.planId, args.planOperationIds, ctx.services.region2d)
-        : undefined
-    if (split?.isErr() === true) return split
-    const skipped = split?.unwrap().skipped ?? []
-    // plan.check / plan.order findings fail the job before any worker runs
-    const inputs = planOperationInputs(
-      doc,
-      args.planId,
-      skipped.length === 0 ? args.planOperationIds : split!.unwrap().ready,
-      ctx.services.region2d,
-    )
-    if (inputs.isErr()) return inputs
-    const all = inputs.unwrap()
+    const wanted = wantedInputs(doc, args, ctx.services.region2d)
+    if (wanted.isErr()) return wanted
+    const { inputs: all, skipped } = wanted.unwrap()
     // DF234 LZ4: the laser marks asked for; nothing to compute, their errors are their own
     const laser = laserOutcomes(doc, args.planId, args.planOperationIds, ctx.services.region2d)
     if (laser.isErr()) return laser
@@ -866,10 +916,8 @@ export const toolpathGenerateJob = defineCommand({
       operations.push({ planOperationId: id, status: tp.unwrap().status })
       completed.push(id)
     }
-    // FR3, DF1159: the suggestions' trials, after every operation (docs/modes/rough-suggestion.md)
-    const suggested = await generateTrials(doc, args.planId, cache.unwrap(), ctx, total, all)
-    if (suggested === 'aborted') return abortedJob()
-    // KE5: their checks too, or the first query of the findings would compute them (KEQ2)
+    // KE5: their checks too, before anything counts as ready (DF1352), or the first query of the
+    // findings would compute them (KEQ2)
     const checked = await checkOnLane(doc, args.planId, cache.unwrap(), ctx, (label) =>
       ctx.progress({ done: total, total, label }),
     )
@@ -879,7 +927,34 @@ export const toolpathGenerateJob = defineCommand({
     operations.push(...laser.unwrap().filter((o) => !known.has(o.planOperationId)))
     // DF1293: the toolpaths come from the design's values, whether or not its part can be made
     const warnings = await awaitPartFailed(stored, args.planId, ctx.services, ctx.signal)
-    return Ok({ operations, ...(warnings.length === 0 ? {} : { warnings }) })
+    const made = { operations, ...(warnings.length === 0 ? {} : { warnings }) }
+    // DF1352: the toolpaths and their checks are in, nobody waits for the rest
+    ctx.ready({ ...made, trials: 'running' })
+
+    // FR3, DF1159: the suggestions' trials (docs/modes/rough-suggestion.md)
+    const trials = trialRun(ctx.services.toolpaths!, args.planId, ctx.signal, whole)
+    let asked = false
+    const compare = () => {
+      asked = false
+      // an edit that leaves every input alone (a name, another plan) leaves the trials alone
+      if (latest.plans[args.planId] === stored.plans[args.planId]) return
+      const now = wantedInputs(
+        machinedDoc(latest, args.planId, ctx.services),
+        args,
+        ctx.services.region2d,
+      )
+      if (now.isErr() || !sameInputs(all, now.unwrap().inputs)) trials.stop()
+    }
+    changed = () => {
+      // not inside the commit
+      if (!asked) systemTimers.set(compare, 0)
+      asked = true
+    }
+    if (latest !== stored) compare()
+    const state = await trials.run((signal) =>
+      generateTrials(doc, args.planId, cache.unwrap(), ctx, signal, total, all),
+    )
+    return Ok({ ...made, trials: state })
   },
 })
 

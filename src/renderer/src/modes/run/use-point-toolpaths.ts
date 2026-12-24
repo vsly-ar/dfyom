@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import type { Toolpath } from '../../../../core/toolpath/model'
 import { useShell } from '../../shell/ShellContext'
 import type { ResumePoint } from './plan-info'
+import { toolpathsMade } from '../../state/generation'
 
 type Toolpaths = ReadonlyMap<string, Toolpath>
 const NONE: Toolpaths = new Map()
@@ -26,8 +27,7 @@ export function usePointToolpaths(
   useEffect(
     () =>
       events.onEvent((e) => {
-        if (e.type === 'job' && e.name === 'plan.toolpath.generate' && e.state === 'finished')
-          setGenerated((n) => n + 1)
+        if (toolpathsMade(e)) setGenerated((n) => n + 1)
       }),
     [events],
   )

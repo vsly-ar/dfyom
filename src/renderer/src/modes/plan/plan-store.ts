@@ -28,6 +28,7 @@ import type { PlanOperationView, PlanStale, ToolpathEntry } from './model'
 import { laserFilePath } from '../../../../shared/export-paths'
 import type { Box } from '../../viewport'
 import { focusBox } from './deviation-region'
+import { findingsMade } from '../../state/generation'
 
 /** Progress poll of the toolpath job (`job.get`): progress ticks are not pushed (ui.md#jobs). */
 export const GENERATE_POLL_MS = 250
@@ -573,6 +574,8 @@ export function shownInstance(
 interface JobInfo {
   readonly state: string
   readonly progress?: JobProgress
+  /** The generation's result while it only compares cuts for the notes (DF1352). */
+  readonly ready?: unknown
   readonly outcome?: { ok: true; value: unknown } | { ok: false; error: AppErrorData }
 }
 
@@ -702,7 +705,9 @@ export function createPlanStore(bridge: Pick<PreloadApi, 'call' | 'files'>): Pla
         for (const jobId of jobIds)
           for (;;) {
             const info = await bridge.call('job.get', { jobId })
-            if (!info.ok || (info.value as JobInfo).state === 'finished') break
+            if (!info.ok) break
+            const job = info.value as JobInfo
+            if (job.state === 'finished' || job.ready !== undefined) break
             await new Promise((resolve) => setTimeout(resolve, GENERATE_POLL_MS))
           }
         set({ generating: undefined })
@@ -720,8 +725,11 @@ export function createPlanStore(bridge: Pick<PreloadApi, 'call' | 'files'>): Pla
         if (!info.ok) break
         const job = info.value as JobInfo
         if (job.progress) set({ progress: job.progress })
-        if (job.state === 'finished' && job.outcome !== undefined) {
-          const o = job.outcome
+        // the toolpaths and their checks are in; the notes' other cuts come with `findingsMade`
+        const o =
+          job.outcome ??
+          (job.ready === undefined ? undefined : { ok: true as const, value: job.ready })
+        if (o !== undefined) {
           if (!o.ok) {
             if (o.error.code !== 'op.aborted') set({ generateError: o.error })
           } else {
@@ -977,11 +985,7 @@ export function createPlanStore(bridge: Pick<PreloadApi, 'call' | 'files'>): Pla
 
   /** The plan's data; undefined when a newer load made it needless (`wanted`, DF1212). */
   async function load(planId: string, wanted: () => boolean): Promise<PlanData | undefined> {
-    const [ops, warnings, stale] = await Promise.all([
-      bridge.call('plan.operation.list', { planId }),
-      bridge.call('plan.warning.list', { planId }),
-      bridge.call('plan.stale.list', { planId }),
-    ])
+    const ops = await bridge.call('plan.operation.list', { planId })
     if (!wanted()) return undefined
     const operations = value<{ operations: PlanOperationView[] }>(ops)?.operations
     const toolpaths: Record<string, ToolpathEntry> = {}
@@ -994,6 +998,13 @@ export function createPlanStore(bridge: Pick<PreloadApi, 'call' | 'files'>): Pla
             if (v !== undefined) toolpaths[id] = v
           }),
       )
+    // after the toolpaths, never beside them: a generation goes on meanwhile, and toolpaths newer
+    // than the findings would look ready to export before their checks (DF1352)
+    const [warnings, stale] = await Promise.all([
+      bridge.call('plan.warning.list', { planId }),
+      bridge.call('plan.stale.list', { planId }),
+    ])
+    if (!wanted()) return undefined
     return {
       planId,
       operations,
@@ -1076,8 +1087,7 @@ export function usePlanData(planId: string | undefined): PlanData | undefined {
   useEffect(
     () =>
       events.onEvent((e) => {
-        if (e.type === 'job' && e.name === 'plan.toolpath.generate' && e.state === 'finished')
-          store.getState().reload(e.seq)
+        if (findingsMade(e)) store.getState().reload(e.seq)
       }),
     [events, store],
   )

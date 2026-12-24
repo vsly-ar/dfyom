@@ -94,6 +94,7 @@ import { useSimStock, useSimStockStore } from './sim-stock-store'
 import { simFrameKey } from './sim-zero'
 import { simStockBox } from '../../viewport/sim-surface'
 import { simDesignTexture } from '../../viewport/sim-colours'
+import { toolpathsMade } from '../../state/generation'
 
 export function useRunScene(mode: AppMode): RunScene | null {
   const { bridge, replica: events } = useShell()
@@ -175,8 +176,7 @@ export function useRunScene(mode: AppMode): RunScene | null {
   useEffect(
     () =>
       events.onEvent((e) => {
-        if (e.type === 'job' && e.name === 'plan.toolpath.generate' && e.state === 'finished')
-          setGenerated((n) => n + 1)
+        if (toolpathsMade(e)) setGenerated((n) => n + 1)
       }),
     [events],
   )
