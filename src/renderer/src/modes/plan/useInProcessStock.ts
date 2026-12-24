@@ -13,6 +13,7 @@ import { machiningDTO } from '../../../../core/plan/passes/roughing'
 import type { PlanDTO } from '../../../../core/plan/plan.dto'
 import { useShell } from '../../shell/ShellContext'
 import type { InProcessStockView } from '../../viewport'
+import { toolpathsMade } from '../../state/generation'
 
 /** The plan's in-process stock while `active`, else undefined. */
 export function useInProcessStock(
@@ -26,8 +27,7 @@ export function useInProcessStock(
   useEffect(
     () =>
       events.onEvent((e) => {
-        if (e.type === 'job' && e.name === 'plan.toolpath.generate' && e.state === 'finished')
-          setGenerated((n) => n + 1)
+        if (toolpathsMade(e)) setGenerated((n) => n + 1)
       }),
     [events],
   )

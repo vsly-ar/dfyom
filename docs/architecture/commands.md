@@ -303,10 +303,19 @@ An edit makes a new plan record, so what is kept per record is computed again, a
 - `JobHandle`: `state`, `progress` (throttled stream, separate from Results – [boundaries.md](../conventions/error-handling/boundaries.md#async-workers-cancellation)), `result: AsyncAppResult<R>`.
 - Control: `job.pause`, `job.resume`, `job.abort` commands (agent-callable, logged). The built-in query `history.list` shows the undo/redo stacks (who made each step). Abort → `op.aborted`. Work runs in compute workers ([ADR 0016](../decisions/0016-compute-workers-in-dispatcher-process.md), [workers.md](workers.md)) or the utility process. Queries `job.get { jobId }` and `job.list` read jobs (state, progress, start revision, outcome).
 - Undo: a job is not undoable. If its result changes `ProjectDoc`, it is applied by one `document` command at the end (one undo step), dispatched with `expectedRevision` = revision at job start → `command.conflict` if the inputs changed meanwhile. The handle exposes that revision as `startRevision`; in v0.1 the caller (adapter or script) dispatches the follow-up.
-- Pausing takes effect at the handler's next `ctx.checkpoint()`. Aborting rejects every pending and later checkpoint with an `AbortError` (a handler may await several checkpoints concurrently; resume and abort wake them all); a job that ends after an abort always yields `op.aborted`. Controlling a finished job is a no-op that reports `{ state: 'finished' }`; an unknown `jobId` → `input.malformed` (issue rule `unknownJob`).
+- Pausing takes effect at the handler's next `ctx.checkpoint()`. Aborting rejects every pending and later checkpoint with an `AbortError` (a handler may await several checkpoints concurrently; resume and abort wake them all); a job that ends after an abort yields `op.aborted`, unless it was [ready](#ready-before-finished). Controlling a finished job is a no-op that reports `{ state: 'finished' }`; an unknown `jobId` → `input.malformed` (issue rule `unknownJob`).
 - **Pause policy** (`JobCommand.pause`, see [Pausing a job](#pausing-a-job)): how `job.pause` acts on a job; the default is the checkpoint pause above.
 - The dispatcher retains the newest 100 finished jobs (`maxFinishedJobs`); older ones are evicted, after which `job(id)` returns `None` and `job.*` answers like an unknown id. The `finished` log event keeps the outcome.
 - Heavy work goes through the `WorkerPort` in `ctx.services.workers`. In the app and CLI the port is the worker pool (`worker_threads` in the dispatcher's process, [workers.md](workers.md)); tests use the in-process fake; the handler itself runs in-process in the dispatcher's process.
+
+### Ready before finished
+
+A job whose result is usable before its last work calls `ctx.ready(value)` once (hardening DF1352; today `plan.toolpath.generate`, [workers.md](workers.md#the-trials-after-the-toolpaths-df1352)):
+
+- The value has the shape of the job's result, and the rest of the run may only add to it. The result itself must say whether the rest is in.
+- `job.get`/`job.list` carry it as `ready` while the job runs; the action log gets a `job` event with state `ready`. `finished` and `job.wait` are unchanged.
+- An abort before it ends the job `op.aborted`. An abort after it stops only the rest: the handler's `Ok` counts.
+- `ctx.onDocument(listener)` tells a job of every commit, undo and redo until it ends, so that it can stop work an edit made pointless. The listener runs inside the commit: it only takes note.
 
 ### Pausing a job
 

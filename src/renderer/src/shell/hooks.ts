@@ -164,6 +164,7 @@ interface JobInfo {
   readonly state: 'running' | 'paused' | 'finished'
   readonly pausable?: false
   readonly progress?: { readonly done: number; readonly total?: number; readonly label?: string }
+  readonly ready?: unknown
 }
 
 export interface Jobs {
@@ -214,7 +215,10 @@ export function createJobsFeed(
         .filter((j) => j.state !== 'finished')
         .map((j): JobView => ({
           id: j.jobId,
-          label: m.jobs.labels[j.name] ?? j.name,
+          label:
+            (j.ready === undefined ? undefined : m.jobs.readyLabels[j.name]) ??
+            m.jobs.labels[j.name] ??
+            j.name,
           state: j.state === 'paused' ? 'paused' : 'running',
           ...(j.pausable === false ? { pausable: false } : {}),
           progress: j.progress,

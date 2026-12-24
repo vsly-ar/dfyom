@@ -481,6 +481,10 @@ export const shellMessages = {
       'run.laserTest.start': 'Laser test',
       'run.machine.home': 'Home',
     } as Readonly<Record<string, string>>,
+    /** The same once its result is ready and it only adds to it (DF1352). */
+    readyLabels: {
+      'plan.toolpath.generate': 'Compare cuts for notes',
+    } as Readonly<Record<string, string>>,
   },
 
   empty: {

@@ -26,6 +26,7 @@ import { usePlanStore } from '../plan/plan-store'
 import { planWarningLabels, planWarningViews } from '../plan/plan-warnings'
 import { useRunStore } from './run-store'
 import styles from './Run.module.css'
+import { findingsMade } from '../../state/generation'
 
 const m = runMessages.preflight
 
@@ -121,8 +122,7 @@ export function usePlanCheck(
   useEffect(
     () =>
       events.onEvent((e) => {
-        if (e.type === 'job' && e.name === 'plan.toolpath.generate' && e.state === 'finished')
-          setGenerated((n) => n + 1)
+        if (findingsMade(e)) setGenerated((n) => n + 1)
       }),
     [events],
   )

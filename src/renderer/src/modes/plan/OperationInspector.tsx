@@ -18,7 +18,14 @@ import { planMessages } from '../../messages/plan'
 import { planTip } from '../../messages/plan-help'
 import { useCancelGesture } from '../../shell/hooks'
 import { usePlanDismissal } from './usePlanDismissal'
-import { ErrorMessage, InspectorGroup, LabelInfo, PanelHeader, WarningList } from '../../ui'
+import {
+  ErrorMessage,
+  InspectorGroup,
+  KeepStill,
+  LabelInfo,
+  PanelHeader,
+  WarningList,
+} from '../../ui'
 import { AidFields } from './AidFields'
 import { revealPlanField } from './field-slot'
 import {
@@ -225,7 +232,13 @@ export function OperationInspector({
         title={name}
         itemId={op.aid === undefined ? op.designOperationIds.join(', ') : planMessages.aid.title}
       />
-      <div className={styles['fields']}>
+      {/* DF1352: a compared cut's note arrives late: the fields under the Checks stay put */}
+      <KeepStill
+        className={styles['fields']}
+        subject={op.id}
+        content={findings.map((f) => f.message).join('\n')}
+        after="[data-checks]"
+      >
         {readOnly ? (
           <LabelInfo
             label={m.about(m.readOnly(plan.status))}
@@ -240,6 +253,7 @@ export function OperationInspector({
           <InspectorGroup
             ref={checksRef}
             tabIndex={-1}
+            data-checks=""
             className={styles['checks']}
             title={t.checks}
           >
@@ -315,7 +329,7 @@ export function OperationInspector({
         ) : null}
 
         {hasDesign ? <PlanCopyGroup doc={doc} plan={plan} op={op} /> : null}
-      </div>
+      </KeepStill>
     </div>
   )
 }

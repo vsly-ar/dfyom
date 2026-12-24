@@ -56,3 +56,48 @@ describe('plan store loading (DF1212)', () => {
     expect(calls.filter((c) => c === 'plan.toolpath.get')).toHaveLength(2)
   })
 })
+
+describe('generating (DF1352)', () => {
+  /** `job`: what `job.get` answers; `calls`: every command sent, in order. */
+  function generation(job: { value: Record<string, unknown> }) {
+    const calls: string[] = []
+    const call = (name: string): Promise<CallReply> => {
+      calls.push(name)
+      const value =
+        name === 'plan.toolpath.generate'
+          ? { jobId: 'j1' }
+          : name === 'job.get'
+            ? job.value
+            : name === 'plan.operation.list'
+              ? { operations: [{ id: 'a' }] }
+              : {}
+      return Promise.resolve({ ok: true, value, revision: 1 } as CallReply)
+    }
+    const store = createPlanStore({ call } as unknown as Pick<PreloadApi, 'call' | 'files'>)
+    return { store, calls }
+  }
+
+  it('ends when the toolpaths are ready, with what failed, not with the compared cuts', async () => {
+    const job = { value: { state: 'running', progress: { done: 1, total: 2 } } as object }
+    const { store } = generation(job as { value: Record<string, unknown> })
+    store.getState().want('r1', 'plan')
+    const done = store.getState().generate('plan')
+    await vi.waitFor(() => expect(store.getState().progress).toEqual({ done: 1, total: 2 }))
+    expect(store.getState().generating).toEqual({ planId: 'plan', jobId: 'j1' })
+    const error = { code: 'geometry.evaluation', message: 'no rings' }
+    job.value = {
+      state: 'running',
+      ready: { operations: [{ planOperationId: 'a', status: 'failed', error }], trials: 'running' },
+    }
+    await done
+    expect(store.getState().generating).toBeUndefined()
+    expect(store.getState().failures).toEqual({ a: error })
+  })
+
+  it('reads the findings after the toolpaths: never toolpaths newer than their checks', async () => {
+    const { store, calls } = generation({ value: {} })
+    store.getState().want('r1', 'plan')
+    await vi.waitFor(() => expect(store.getState().data).toBeDefined())
+    expect(calls.indexOf('plan.warning.list')).toBeGreaterThan(calls.indexOf('plan.toolpath.get'))
+  })
+})

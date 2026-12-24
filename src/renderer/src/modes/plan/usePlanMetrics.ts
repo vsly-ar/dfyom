@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react'
 import type { PlanMetrics } from '../../../../core/plan/metrics'
 import type { PlanDTO } from '../../../../core/plan/plan.dto'
 import { useShell } from '../../shell/ShellContext'
+import { toolpathsMade } from '../../state/generation'
 
 /** The plan's metrics while `active` (undefined until the first answer, or without any). */
 export function usePlanMetrics(plan: PlanDTO | undefined, active = true): PlanMetrics | undefined {
@@ -17,8 +18,7 @@ export function usePlanMetrics(plan: PlanDTO | undefined, active = true): PlanMe
   useEffect(
     () =>
       events.onEvent((e) => {
-        if (e.type === 'job' && e.name.startsWith('plan.toolpath') && e.state === 'finished')
-          setGenerated((n) => n + 1)
+        if (toolpathsMade(e)) setGenerated((n) => n + 1)
       }),
     [events],
   )
