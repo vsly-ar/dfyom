@@ -6,6 +6,7 @@
 import type { PlanWarning } from '../../../../core/plan/checks'
 import type { PlanDTO } from '../../../../core/plan/plan.dto'
 import { isUncut, uncutPlaces } from '../../../../core/plan/uncut-places'
+import { unfoldVBitPairs } from '../../../../core/plan/vbit-angle'
 import type { UnitSystem } from '../../../../core/project/document'
 import { findingTitle, planMessages, sentence, zHeadroomNote } from '../../messages/plan'
 import { useReplica, useShell } from '../../shell/ShellContext'
@@ -355,7 +356,8 @@ export function exportWarningViews(
   // DF702: the changed stock is the plan's, not a setup's: said once for "Export all setups"
   const stock = warnings.find(stockChanged)
   const shown = warnings.filter((w) => notZNote(w) && (!stockChanged(w) || w === stock))
-  if (plan !== undefined) return planWarningViews(shown, plan, { units })
+  // DF1411: the card names each operation
+  if (plan !== undefined) return planWarningViews(unfoldVBitPairs(shown), plan, { units })
   return shown.map((w, i) => ({
     id: `${w.code}:${w.rule}:${i}`,
     tier: w.severity === 'info' ? 'soft' : 'hard',

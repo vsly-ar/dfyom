@@ -7,13 +7,20 @@ import { describe, expect, it, vi } from 'vitest'
 import type { PartDTO } from '../../../../core/design/part.dto'
 import type { PlanWarning } from '../../../../core/plan/checks'
 import type { PlanDTO } from '../../../../core/plan/plan.dto'
-import { WarningList } from '../../ui'
+import { foldVBitPairs } from '../../../../core/plan/vbit-angle'
+import { groupRows, WarningList } from '../../ui'
+import { exportWarningViews } from './ExportDialog'
 import { findingText, findingTitle } from '../../messages/plan'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
 import { findingFix, fixForAll, groupFix, presetCapTarget } from './finding-fixes'
 import type { PlanOperationView } from './model'
 import { fieldLabel } from './operation-fields'
-import { findingSubject, planWarningLabels, planWarningViews } from './plan-warnings'
+import {
+  findingSubject,
+  planWarningLabels,
+  planWarningView,
+  planWarningViews,
+} from './plan-warnings'
 
 const part = {
   operations: ['pocket1', 'pocket2', 'pocket3', 'profile1'].map((id, i) => ({
@@ -152,6 +159,81 @@ describe('plan findings of one cause (DF300)', () => {
     expect(fieldLabel('passes.slope.spindleSpeed')).toBe('Slope finish · Spindle speed')
     expect(fieldLabel('passes.rough.stockRadial')).toMatch(/^Roughing · /)
     expect(findingSubject('Pocket 1', 'feedRate')).toBe('Pocket 1')
+  })
+
+  it('DF1411: V-bits of another angle: one card per pair, in the plan and in the export', () => {
+    const vBit = (op: string, id: string, tool = 'V 90', angle = 90): PlanWarning => ({
+      code: 'plan.vBitAngle',
+      severity: 'warning',
+      rule: 'wider',
+      field: 'tool',
+      planOperationId: op,
+      message: `${id} is cut with ${tool}`,
+      params: {
+        operation: id,
+        tool,
+        angle,
+        designTool: 'V 60',
+        designAngle: 60,
+        depth: 1,
+        width: 2,
+        designWidth: 1.15,
+      },
+    })
+    const findings = [
+      vBit('op1', 'pocket1'),
+      vBit('op2', 'pocket2', 'V 120', 120),
+      vBit('op3', 'pocket3'),
+      vBit('op4', 'profile1'),
+    ]
+    const cards = (views: ReturnType<typeof planWarningViews>) =>
+      groupRows(views, true).map((r) => r.members.map((v) => v.subject))
+    const want = [['Pocket 1', 'Pocket 3', 'Profile 1'], ['Pocket 2']]
+    expect(cards(planWarningViews(findings, plan))).toEqual(want)
+    expect(planWarningViews(findings, plan)[0]!.group?.text).toBe(
+      'Cut with V 90 (90°), but designed with V 60 (60°): the cuts come out wider, at most 2.00 mm instead of 1.15 mm. Assign a 60° V-bit, or choose this one in Design.',
+    )
+    const folded = foldVBitPairs(findings)
+    expect(folded).toHaveLength(2)
+    expect(cards(exportWarningViews(folded, plan, 'mm'))).toEqual(want)
+    // the clones of a Line are in the same card as another Line
+    const clone = (n: number) => ({
+      id: `clones1_${n}_pocket1`,
+      name: `Pocket 1 · ${n}`,
+      featureId: 'clones1',
+      featureRole: `${n}_pocket1`,
+    })
+    const cloned = {
+      ...plan,
+      design: {
+        part: {
+          operations: [part.operations[0], clone(2), part.operations[2]],
+          features: [
+            {
+              id: 'clones1',
+              kind: 'clones',
+              name: 'Clones 1',
+              source: { operationIds: ['pocket1'] },
+            },
+          ],
+        },
+      },
+      setups: [
+        {
+          id: 's1',
+          name: 'Top',
+          operations: ['pocket1', 'clones1_2_pocket1', 'pocket3'].map((d, i) => ({
+            id: `op${i + 1}`,
+            designOperationIds: [d],
+          })),
+          passes: [],
+        },
+      ],
+    } as unknown as PlanDTO
+    const three = [vBit('op1', 'pocket1'), vBit('op2', 'clones1_2_pocket1'), vBit('op3', 'pocket3')]
+    // alone the two positions are a clone group
+    expect(planWarningView(three[0]!, cloned).group).toBeDefined()
+    expect(groupRows(planWarningViews(three, cloned), true)).toHaveLength(1)
   })
 
   it('a finding of one operation keeps its card; its own fix', () => {

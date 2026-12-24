@@ -8,6 +8,7 @@ import { findingKey } from '../../../../core/plan/finding-key'
 import { cloneGroupOf, groupInstances } from '../../../../core/plan/labels'
 import type { PlanDTO } from '../../../../core/plan/plan.dto'
 import type { UnitSystem } from '../../../../core/project/document'
+import { vBitPair, vBitPairFinding } from '../../../../core/plan/vbit-angle'
 import { dfmMessages } from '../../messages/dfm'
 import { findingText, findingTitle, planMessages, type FindingNames } from '../../messages/plan'
 import { groupRows, type WarningListLabels, type WarningTier, type WarningView } from '../../ui'
@@ -226,9 +227,11 @@ export function planWarningViews(
   const byCause = new Map<string, number[]>()
   views.forEach((v, i) => {
     const w = warnings[i]!
-    const repeated = v.group !== undefined && repeats.get(v.group.key)! > 1
+    // DF1411: with one pair of V-bits the clones of a Line are of the other operations' cause
+    const pair = vBitPair(w)
+    const repeated = pair === undefined && v.group !== undefined && repeats.get(v.group.key)! > 1
     if (repeated || w.planOperationId === undefined) return
-    const key = ['cause', v.tier, w.code, v.title ?? w.rule].join('\u0000')
+    const key = ['cause', v.tier, w.code, v.title ?? w.rule, pair ?? ''].join('\u0000')
     byCause.set(key, [...(byCause.get(key) ?? []), i])
   })
   for (const [key, at] of byCause) {
@@ -237,15 +240,19 @@ export function planWarningViews(
     const texts = members.map((m) => (typeof m.text === 'string' ? m.text : ''))
     const same = texts.every((t) => t === texts[0])
     const fix = apply === undefined ? undefined : groupFix(at.map((i) => fixes[i]))
+    // DF1411: one sentence for a pair of V-bits, however many operations
+    const pair = vBitPairFinding(at.map((i) => warnings[i]!))
     // each operation's own sentence when they differ ("Pocket 1: …")
     const text = same
       ? undefined
-      : sentences(
-          members.map((m, k) => ({
-            key: m.id,
-            text: m.subject === undefined ? texts[k]! : `${m.subject}: ${texts[k]}`,
-          })),
-        )
+      : pair !== undefined
+        ? findingText(pair, units, findingNames(plan))
+        : sentences(
+            members.map((m, k) => ({
+              key: m.id,
+              text: m.subject === undefined ? texts[k]! : `${m.subject}: ${texts[k]}`,
+            })),
+          )
     for (const i of at)
       views[i] = {
         ...views[i]!,

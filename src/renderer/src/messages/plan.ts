@@ -2773,6 +2773,9 @@ export function findingText(
       )
         return sentence(message)
       const deg = (v: number) => `${Math.round(v * 100) / 100}°`
+      // DF1411: several operations with this pair: the widths where they differ most
+      if (Number(p['count'] ?? 1) > 1)
+        return `Cut with ${String(p['tool'])} (${deg(angle)}), but designed with ${String(p['designTool'])} (${deg(designed)}): the cuts come out ${w.rule}, at most ${lengthText(width, units)} instead of ${lengthText(was, units)}. Assign a ${deg(designed)} V-bit, or choose this one in Design.`
       return `${capital(names.design(op))} is cut with ${String(p['tool'])} (${deg(angle)}), but designed with ${String(p['designTool'])} (${deg(designed)}): the cut comes out ${w.rule}, ${lengthText(width, units)} instead of ${lengthText(was, units)}. Assign a ${deg(designed)} V-bit, or choose this one in Design.`
     }
     case 'plan.toolUnresolved':

@@ -21,7 +21,7 @@ import { PlanIdSchema, PlanRecordIdSchema, type SetupDTO } from '../plan/plan.dt
 import { awaitMachinedDoc, awaitPartFailed, leftOutAt, partFailedFindings } from '../plan/left-out'
 import { loadMachiningPlan, loadPlan, type LoadedPlan } from '../plan/plan'
 import { tileGaps } from '../plan/tile-gaps'
-import { vBitAngleFindings } from '../plan/vbit-angle'
+import { foldVBitPairs, vBitAngleFindings } from '../plan/vbit-angle'
 import { setupUncutFindings, uncutSummary } from '../plan/uncut-findings'
 import {
   focusCountsFrom,
@@ -1251,25 +1251,30 @@ export async function exportPlan(
       ...(files === undefined ? {} : { split: files }),
       // DF702: first that the program is for another stock than the part now has; TV-2's warnings
       // (DF225 T1) after the machine checks; they never block. DF893 PR2: not the dismissed
-      warnings: splitDismissed(
-        [
-          ...stockChangedFindings(plan.dto, doc, services.region2d),
-          ...partFailed,
-          ...ownerFindings(uncut),
-          ...(read.missing.length === 0 ? [] : [earlierUnknownFinding(plan, setup, read.missing)]),
-          ...e.warnings,
-          ...engagements,
-          ...rims,
-          ...unsure.map((h) => unsureFinding(setup.id, all[h.index]!.planOperationId, h)),
-          // as Plan's own list says them: at the operation they belong to (PW8)
-          ...ownerFindings(leftStanding),
-          ...unfinishedWarnings,
-          ...vBitAngleFindings(machining.unwrap(), services.region2d).filter((w) =>
-            ops.some((o) => o.planOperationId === w.planOperationId),
-          ),
-        ],
-        plan.dto.dismissed,
-      ).active.concat(
+      // DF1411: one per pair of V-bits, after the dismissed are out
+      warnings: foldVBitPairs(
+        splitDismissed(
+          [
+            ...stockChangedFindings(plan.dto, doc, services.region2d),
+            ...partFailed,
+            ...ownerFindings(uncut),
+            ...(read.missing.length === 0
+              ? []
+              : [earlierUnknownFinding(plan, setup, read.missing)]),
+            ...e.warnings,
+            ...engagements,
+            ...rims,
+            ...unsure.map((h) => unsureFinding(setup.id, all[h.index]!.planOperationId, h)),
+            // as Plan's own list says them: at the operation they belong to (PW8)
+            ...ownerFindings(leftStanding),
+            ...unfinishedWarnings,
+            ...vBitAngleFindings(machining.unwrap(), services.region2d).filter((w) =>
+              ops.some((o) => o.planOperationId === w.planOperationId),
+            ),
+          ],
+          plan.dto.dismissed,
+        ).active,
+      ).concat(
         // DF1187: never dismissed: only the operator sees which piece is clamped
         cutPassMarkedFinding(
           stored.plans[planId]!,
