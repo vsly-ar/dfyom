@@ -1093,9 +1093,7 @@ export function generateEdgeChamfer(
     st.atWall !== undefined &&
     fades &&
     !stock &&
-    groove === undefined &&
-    levels.length === 1 &&
-    levels[0]!.length === 1
+    groove === undefined
       ? bevelsAtWalls(around, reach, op, cone, st.atWall, (p) => spots.left?.(p) === true)
       : []
   for (let k = 0; k < maxOf([0, ...atWalls.map((w) => w.depths.length)]); k++)

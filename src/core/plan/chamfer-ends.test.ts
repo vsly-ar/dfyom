@@ -305,11 +305,8 @@ describe('a wall beside the edge nearer than the bevel is wide (DF1342)', () => 
     ])
     const left = warnings.filter((w) => w.code === 'plan.chamferPartly')
     expect(left).toMatchObject([{ rule: 'wall', severity: 'warning' }])
-    // a bevel in levels stops at the wall, a little before it; one ring is cut up to it (DF1344)
-    if (width === 2.3) {
-      expect(left[0]!.params['sharp']).toBeGreaterThan(beside! - 1)
-      expect(left[0]!.params['sharp']).toBeLessThan(beside! + 20)
-    } else expect(left[0]!.params['sharp']).toBeLessThan(25)
+    // the V-bit cuts it up to the wall (DF1344), in levels too (DF1345)
+    expect(left[0]!.params['sharp']).toBeLessThan(25)
     expect(overPart(r, CHAMFER, width).below).toBeLessThan(0.03)
   })
 
@@ -350,6 +347,46 @@ describe('the V-bit cuts one ring up to a wall from further in the hole (DF1344)
       expect(length).toBeLessThan(said.sharp + 0.5)
       // at each of the four ends the V-bit's radius takes up to 1.5 mm of the corner, which is not counted
       expect(length).toBeGreaterThan(said.sharp - 4 * 1.5)
+    },
+    60_000,
+  )
+
+  // DF1345: one place at the wall reaches down to the edge at any width, only in more levels
+  it.each<[string, Features, string, Place[], number, string, number, boolean]>([
+    ['two sides', [recess('70'), inner], 'pocket2', around(50, 30, 3, 1), 135, '4', 3, true],
+    [
+      'three sides',
+      [recess('61.5', 54.25), inner],
+      'pocket2',
+      around(50, 30, 3, 1),
+      135,
+      '3',
+      2.4,
+      false,
+    ],
+    ['a wide bevel', [recess('70'), inner], 'pocket2', around(50, 30, 3, 1), 130, '4', 4, false],
+    ['an outline', [ledge, outline('4')], 'profile1', around(80, 40, 4, -1), 200, '4', 2.4, false],
+  ])(
+    'in levels, %s: the same',
+    async (_name, f, edgeOf, places, gained, diameter, width, alone) => {
+      const p = await planOf([...f, chamfer(edgeOf, String(width))], {
+        mill: false,
+        tools: [mill(diameter)],
+      })
+      if (alone) await vbitOnly(p)
+      await p.generate()
+      const findings = p.findings()
+      expect(findings.filter((w) => w.severity === 'error')).toEqual([])
+      const said = findings.find((w) => w.code === 'plan.chamferPartly')!.params as {
+        sharp: number
+        of: number
+      }
+      const r = await checked(p, places, width)
+      expect(r.rapidsInMaterial).toBe(0)
+      expect(r.deepest).toBeLessThan(0.05)
+      expect(said.of - said.sharp).toBeGreaterThan(gained)
+      expect(r.sharp).toBeLessThan(said.sharp + 0.5)
+      expect(r.sharp).toBeGreaterThan(said.sharp - 4 * 1.5)
     },
     60_000,
   )

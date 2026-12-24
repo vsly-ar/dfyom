@@ -89,6 +89,23 @@ describe('a bevel up to a wall needs room for the V-bit (DF1344)', () => {
     expect(narrow.sharp).toBeGreaterThan(80)
   })
 
+  it('in levels: down to the depth the width needs; the flutes, and the wall within the cone', async () => {
+    const small = await made(part(), {}, undefined, '4')
+    expect(small.sharp).toBeLessThan(15)
+    // 3 + 2.4 mm, moved by 2 − 1.5 + 0.02
+    expect(small.lowest).toBeCloseTo(-5.92, 6)
+    const short = await made(part(), { fluteLength: '2.83' }, undefined, '4')
+    expect(short.sharp).toBeGreaterThan(88)
+    // the wall 1.5 mm from the edge is further off than a Ø2 reaches: the rest would need more places
+    const tiny = await made(part(), {}, undefined, '2')
+    expect(tiny.sharp).toBeGreaterThan(88)
+    // a blunt tip: its radius is no flank: 0.3 mm still leaves 1.7 mm, 0.6 mm leaves 1.4 mm
+    const blunt = await made(part(), { tipDiameter: '0.6' }, undefined, '4')
+    expect(blunt.sharp).toBeLessThan(15)
+    const wide = await made(part(), { tipDiameter: '1.2' }, undefined, '4')
+    expect(wide.sharp).toBeGreaterThan(88)
+  })
+
   // clamps are in no other part of the chamfer's hash: without this a stale toolpath would be served
   it('a clamp changes the hash; without such a wall nothing is asked', async () => {
     const input = async (features: Features, clamped: boolean) => {

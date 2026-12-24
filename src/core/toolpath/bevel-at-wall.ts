@@ -1,8 +1,8 @@
 /**
  * The stretches of a chamfer beside a wall that stands nearer to the edge than the bevel is wide
  * (DF1344): the V-bit moves into the hole and deeper on the same cone, until its widest part passes the
- * wall, and cuts the bevel up to the wall's foot. Straight, level stretches of a bevel of one ring that the
- * usual ring leaves sharp; everything around is asked with the tip floor.
+ * wall, and cuts the bevel up to the wall's foot. Straight, level stretches that the usual rings leave
+ * sharp; everything around is asked with the tip floor.
  * Doc: docs/modes/edge-chamfers.md#up-to-the-wall
  *
  * Pure float64, headless: runs with the toolpath in the compute worker.
@@ -73,7 +73,7 @@ export function bevelsAtWalls(
   const R = tool.diameter / 2
   const cone = (R - tip) / t
   const flutes = fluteAboveCone(tool, op.angle)
-  if (beside === undefined || !(R - tip >= op.width - 1e-9)) return []
+  if (beside === undefined) return []
   const shank =
     room.shank === undefined
       ? undefined
@@ -105,6 +105,7 @@ export function bevelsAtWalls(
         const offset = R - d + KEEP
         const depth = (op.width + offset - tip) / t
         const over = depth - cone
+        // from one place the flank reaches the edge itself: the wall is no further off than the cone
         if (offset <= tip || over > flutes + 1e-9) return []
         if (depth + Math.max(0, op.onZ - a[2]) > room.depth + 1e-9) return []
         const free = (p: Vec2): boolean => {
