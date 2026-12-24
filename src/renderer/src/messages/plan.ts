@@ -2725,14 +2725,14 @@ export function findingText(
       if (typeof stepover !== 'number') return sentence(message)
       return `Its last level is cut both ways, rows up to ${lengthText(stepover, units)} apart: in metal the face may come out rough.`
     }
-    // DF1235, DF1236: docs/modes/z-reference.md#findings-on-a-raw-uneven-top-df1235-df1236
+    // DF1235, DF1236, DF1332: docs/modes/z-reference.md#findings-on-a-raw-uneven-top-df1235-df1236
     case 'plan.rawTop': {
       const mm = (k: string) => (typeof p[k] === 'number' ? lengthText(p[k], units) : '?')
       const off = `${p['over'] === 1 ? 'more than ' : ''}${mm('flatness')}`
       if (w.rule === 'facingShallow')
         return `Faces ${mm('depth')} deep, but the raw top may be ${off} lower in places than where Z0 is set: raw spots may stay. ${p['over'] === 1 ? 'Face deeper than the top is uneven.' : `Face at least ${mm('flatness')} deep.`}`
       if (w.rule === 'firstPassDeep')
-        return `The first pass goes ${mm('first')} deep, but the raw top may stand ${off} higher in places than where Z0 is set: there it cuts ${p['over'] === 1 ? 'more than ' : ''}${mm('reach')}, and the feeds are for ${mm('allowed')}. Use a smaller stepdown.`
+        return `The first pass goes ${mm('first')} deep, but the raw top may stand ${off} higher in places than where Z0 is set: there it cuts ${p['over'] === 1 ? 'more than ' : ''}${mm('reach')}, and the feeds are for ${mm('allowed')}. Use a smaller stepdown.${typeof p['more'] === 'number' ? ` The same goes for ${p['more']} more ${p['more'] === 1 ? 'operation' : 'operations'} of this setup.` : ''}`
       const [clearance, needed] = [p['clearanceHeight'], p['needed']]
       const low =
         typeof clearance === 'number' && typeof needed === 'number' && clearance < needed - 1e-6

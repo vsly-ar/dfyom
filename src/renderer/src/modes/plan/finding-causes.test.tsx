@@ -445,6 +445,12 @@ describe('plan findings of one cause (DF300)', () => {
     expect(findingText(deep, 'mm')).toBe(
       'The first pass goes 1.00 mm deep, but the raw top may stand 0.50 mm higher in places than where Z0 is set: there it cuts 1.50 mm, and the feeds are for 1.00 mm. Use a smaller stepdown.',
     )
+    // DF1332: one per setup, the others counted
+    const text = (more: number) => findingText({ ...deep, params: { ...deep.params, more } }, 'mm')
+    expect(text(1)).toMatch(
+      /smaller stepdown\. The same goes for 1 more operation of this setup\.$/,
+    )
+    expect(text(2)).toMatch(/The same goes for 2 more operations of this setup\.$/)
     for (const x of [shallow, deep]) expect(findingFix(x, [], 'mm')).toBeUndefined()
   })
 
