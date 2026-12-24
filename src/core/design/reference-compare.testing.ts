@@ -159,6 +159,7 @@ export interface Compared {
   more?: number
   below: { count: number; volume: number }
   offcuts?: { count: number; volume: number }
+  otherParts?: { count: number; volume: number }
   note?: string
   evaluation: string
 }

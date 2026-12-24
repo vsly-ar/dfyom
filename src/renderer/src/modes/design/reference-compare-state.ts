@@ -51,6 +51,10 @@ export interface CompareResult {
   readonly regions: readonly CompareRegion[]
   readonly more?: number
   readonly below: { readonly count: number; readonly volume: number }
+  /** Waste (frames, slugs, tabs): not compared. */
+  readonly offcuts?: { readonly count: number; readonly volume: number }
+  /** Other parts cut from the same stock: not compared with this reference. */
+  readonly otherParts?: { readonly count: number; readonly volume: number }
   readonly note?: string
   readonly evaluation: string
 }

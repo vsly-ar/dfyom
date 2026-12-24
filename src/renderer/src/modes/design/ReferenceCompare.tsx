@@ -161,6 +161,16 @@ export function ReferenceCompare({
           {result.below.count > 0 ? (
             <p className={styles['muted']}>{c.below(result.below.count)}</p>
           ) : null}
+          {result.offcuts !== undefined || result.otherParts !== undefined ? (
+            <LabelInfo
+              as="p"
+              className={styles['muted']}
+              label={c.notCompared}
+              info={designTip('referenceTools', c.notComparedHint)}
+            >
+              {c.skipped(result.offcuts, result.otherParts)}
+            </LabelInfo>
+          ) : null}
         </>
       )}
     </InspectorGroup>

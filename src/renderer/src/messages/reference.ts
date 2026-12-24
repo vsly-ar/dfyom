@@ -341,7 +341,8 @@ export const referenceMessages = {
     } satisfies Record<string, HelpTip>,
     /** RL10: a label; `heightmapHint` is its (i). */
     heightmap: 'Height maps only',
-    heightmapHint: 'The reference mesh is open: walls and undercuts are not compared.',
+    heightmapHint:
+      'The reference mesh is open: walls, undercuts, small holes and faces no operation uses are not compared.',
     aboutCompare: 'About Compare',
     regions: 'Regions',
     kind: { missing: 'Missing', extra: 'Extra' } as Record<'missing' | 'extra', string>,
@@ -355,6 +356,21 @@ export const referenceMessages = {
     more: (n: number) => `${n} more regions not shown`,
     below: (n: number) =>
       `${n === 1 ? '1 smaller deviation' : `${n} smaller deviations`} under the threshold`,
+    /** DF1384: "Not compared: 2 offcuts, 420 mm³ · 1 other part, 1 200 mm³". */
+    notCompared: 'Not compared',
+    notComparedHint:
+      'Offcuts are the frame and slugs that through profiles cut free, with their tabs. Other parts in the same stock are compared with their own reference.',
+    skipped: (
+      offcuts: { readonly count: number; readonly volume: number } | undefined,
+      others: { readonly count: number; readonly volume: number } | undefined,
+    ) => {
+      const of = (n: number, what: string, mm3: number) =>
+        `${n} ${what}${n === 1 ? '' : 's'}, ${count(Math.round(mm3))} mm³`
+      return `Not compared: ${[
+        ...(offcuts === undefined ? [] : [of(offcuts.count, 'offcut', offcuts.volume)]),
+        ...(others === undefined ? [] : [of(others.count, 'other part', others.volume)]),
+      ].join(' · ')}`
+    },
     /** The viewport's legend (`role="img"`): its accessible name and the end labels. */
     legend: 'Compare legend',
     legendText: (missing: string, threshold: string, extra: string) =>

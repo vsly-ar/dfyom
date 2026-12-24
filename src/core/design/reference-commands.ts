@@ -120,6 +120,7 @@ import {
   cornerRadii,
   isCornerFillet,
   operationDirections,
+  type CompareRaw,
   type WasteLoops,
 } from './reference-compare'
 import type { FittedLoop } from './reference-section'
@@ -146,9 +147,19 @@ import {
   type Orientation,
   type ZTurn,
 } from './reference-orient'
-import { DIRECTIONS, faceToFace, oppositeDirection, STOCK_FACE } from '../geometry/face'
+import {
+  DIRECTIONS,
+  faceFrame,
+  faceToFace,
+  oppositeDirection,
+  STOCK_FACE,
+  toPartFrame,
+  type Direction,
+} from '../geometry/face'
+import type { Region } from '../geometry/2d/model'
+import type { Region2dPort } from '../geometry/2d/port'
 import type { OperationGeometry, Vec3 } from '../geometry/model'
-import { shapeOutline } from '../geometry/outline'
+import { profileOutlines, shapeOutline } from '../geometry/outline'
 import { flattenRegion } from '../geometry/prism'
 import { TOOL_MATCH_TOLERANCE } from '../geometry/dfm'
 
@@ -2136,6 +2147,7 @@ const referenceCompare = defineCommand({
       more: z.number().int().optional(),
       below: z.object({ count: z.number().int(), volume: z.number() }),
       offcuts: z.object({ count: z.number().int(), volume: z.number() }).optional(),
+      otherParts: z.object({ count: z.number().int(), volume: z.number() }).optional(),
       note: z.string().optional(),
       evaluation: z.string().describe('Input hash of the evaluation compared; stale after an edit'),
     }),
@@ -2167,6 +2179,7 @@ const referenceCompare = defineCommand({
         : fail('geometry.evaluation', `${args.partId}: the part has no evaluation`, { where })
     const threshold = args.threshold ?? COMPARE_THRESHOLD_MM
     const ops = input.unwrap().operations
+    const directions = operationDirections(ops)
     const raw = await referenceCompareOf(
       ctx,
       ref,
@@ -2179,8 +2192,8 @@ const referenceCompare = defineCommand({
         },
         threshold,
         stock: stockSize(l),
-        directions: operationDirections(ops),
-        waste: wasteLoops(ops),
+        directions,
+        waste: wasteLoops(ops, stockSize(l), ctx.services.region2d),
       },
       { signal: ctx.signal, progress: ctx.progress, pause: ctx.pause },
       where,
@@ -2210,6 +2223,7 @@ const referenceCompare = defineCommand({
       }
     })
     const more = r.pieces.length - regions.length + (r.more ?? 0)
+    const note = notCompared(r, directions)
     return Ok({
       method: r.method,
       threshold,
@@ -2227,7 +2241,10 @@ const referenceCompare = defineCommand({
       ...(r.offcuts === undefined
         ? {}
         : { offcuts: { count: r.offcuts.count, volume: r3(r.offcuts.volume) } }),
-      ...(r.fallback === undefined ? {} : { note: `Height maps: ${r.fallback}` }),
+      ...(r.otherParts === undefined
+        ? {}
+        : { otherParts: { count: r.otherParts.count, volume: r3(r.otherParts.volume) } }),
+      ...(note === undefined ? {} : { note }),
       evaluation: inputHash ?? '',
     })
   },
@@ -2479,26 +2496,73 @@ async function compareSimulation(
   })
 }
 
+/** Between a profile's wall and where its slot's waste starts in a compare (mm). */
+const WALL_CLEAR = 1e-3
+
 /**
- * The offcut sides of the through profiles with tabs or an onion skin on the top face (DF90): their shapes'
- * rings in the part frame's XY (the top face frame is the part frame's XY), flattened away from
- * the part's side so its walls stay whole.
+ * The outlines the through profiles of the top and bottom faces cut (DF90, DF1384), with the far
+ * side of their slots, in the part frame's XY. With or without tabs: a part cut free tells the
+ * frame of its neighbour from it too (each tabbed part used to be waste to the others). A profile
+ * whose slot cannot be offset is left out: what it frees is then compared, not hidden.
  */
-function wasteLoops(ops: readonly OperationGeometry[]): WasteLoops {
+function wasteLoops(
+  ops: readonly OperationGeometry[],
+  stock: StockSize,
+  region2d: Region2dPort | undefined,
+): WasteLoops {
   const loops: WasteLoops['loops'][number][] = []
   for (const op of ops) {
-    if (op.kind !== 'profile' || op.side === 'on') continue
+    if (op.kind !== 'profile' || op.side === 'on' || op.roughing === true) continue
     if (op.skin === undefined && op.depth !== undefined) continue
-    if ((op.direction ?? '+z') !== '+z') continue
-    if (op.skin === undefined && (op.tabs.positions?.length ?? op.tabs.count) === 0) continue
-    const outline = shapeOutline(op.shape)
-    if (outline.kind !== 'region') continue
-    const rings = flattenRegion(outline.region, op.side === 'outside' ? 'grow' : 'shrink').map(
-      (r) => r.points.map((q) => [q[0], q[1]] as [number, number]),
-    )
-    loops.push({ rings, outside: op.side === 'outside' })
+    const direction = op.direction ?? '+z'
+    if ((direction !== '+z' && direction !== '-z') || op.plane !== undefined) continue
+    const outside = op.side === 'outside'
+    const frame = faceFrame(direction, stock)
+    // seen from below the loop runs the other way round
+    const place = (r: Region): [number, number][][] =>
+      flattenRegion(r, outside ? 'grow' : 'shrink').map(({ points }) => {
+        const q = points.map((p) => {
+          const [x, y] = toPartFrame(frame, [p[0], p[1], 0])
+          return [x, y] as [number, number]
+        })
+        return direction === '-z' ? q.reverse() : q
+      })
+    const zs = [op.onZ ?? 0, -stock.thickness].map((w) => toPartFrame(frame, [0, 0, w])[2])
+    for (const view of profileOutlines(op)) {
+      const outline = shapeOutline(view.shape)
+      const outer = outline.kind === 'region' ? outline.region.pieces[0]?.outer : undefined
+      if (outer === undefined) continue
+      const wall: Region = { pieces: [{ outer, holes: [] }] }
+      // a hair off the wall: a hole that opens on it keeps its mouth on the part's own surface
+      const near = region2d?.offset(wall, outside ? -WALL_CLEAR : WALL_CLEAR)
+      const far = region2d?.offset(wall, outside ? -op.slotWidth : op.slotWidth)
+      if (near === undefined || near.isErr() || far === undefined || far.isErr()) continue
+      loops.push({
+        wall: place(near.unwrap()),
+        far: place(far.unwrap()),
+        outside,
+        slot: [Math.min(...zs), Math.max(...zs)],
+      })
+    }
   }
   return { loops }
+}
+
+/** What a compare did not look at, for its reader (DF1384); undefined when nothing. */
+function notCompared(r: CompareRaw, directions: readonly Direction[]): string | undefined {
+  const out: string[] = []
+  if (r.fallback !== undefined)
+    out.push(
+      `Height maps: ${r.fallback}; seen from ${directions.map((d) => STOCK_FACE[d]).join(', ')} only, holes under 2 mm may not show`,
+    )
+  const what = [
+    ...(r.offcuts === undefined ? [] : ['offcuts (waste)']),
+    ...(r.otherParts === undefined
+      ? []
+      : ['other parts in the stock (compare them with their own reference)']),
+  ]
+  if (what.length > 0) out.push(`Not compared: ${what.join(' and ')}`)
+  return out.length === 0 ? undefined : out.join('. ')
 }
 
 export const REFERENCE_COMMANDS: readonly AnyCommand[] = [

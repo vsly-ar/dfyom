@@ -82,8 +82,13 @@ export interface CompareRaw {
   readonly pieces: readonly ComparePiece[]
   readonly more?: number | undefined
   readonly below: { readonly count: number; readonly volume: number }
-  /** Loose pieces of the evaluated part that do not touch the reference (a frame cut free). */
+  /**
+   * Waste, not compared: what lies past a through profile's slot or is loose, and never meets the
+   * reference (a frame, the slug of a cut-out), with the tabs that hold it.
+   */
   readonly offcuts?: { readonly count: number; readonly volume: number } | undefined
+  /** Parts cut out of the same sheet that this reference has no material in: not compared. */
+  readonly otherParts?: { readonly count: number; readonly volume: number } | undefined
   /** Why the height maps were used (an open mesh, or the library's refusal). */
   readonly fallback?: string | undefined
 }
@@ -113,6 +118,7 @@ export const CompareRawSchema: z.ZodType<CompareRaw> = z.object({
   more: z.number().int().optional(),
   below: z.object({ count: z.number().int(), volume: z.number() }),
   offcuts: z.object({ count: z.number().int(), volume: z.number() }).optional(),
+  otherParts: z.object({ count: z.number().int(), volume: z.number() }).optional(),
   fallback: z.string().optional(),
 })
 
@@ -358,6 +364,8 @@ const contains = (outer: Box, inner: Box, by: number) =>
 
 /** Samples per triangle edge at most (a large face is sampled coarser; 1-Lipschitz error ≤ h). */
 const SAMPLES_MAX = 8
+/** The same for a piece too thick to be noise that showed no deviation (`regionsOf`). */
+const SAMPLES_FINE = 64
 
 /** Deviating samples of a piece: position, distance, and the triangle grid cell they came from. */
 interface Samples {
@@ -383,6 +391,7 @@ function deviatingSamples(
   stop: number,
   out: Samples,
   hints: { local: number; other: number },
+  most = SAMPLES_MAX,
 ): void {
   const a = 3 * ix[3 * t]!,
     b = 3 * ix[3 * t + 1]!,
@@ -392,7 +401,7 @@ function deviatingSamples(
     Math.hypot(p[c]! - p[b]!, p[c + 1]! - p[b + 1]!, p[c + 2]! - p[b + 2]!),
     Math.hypot(p[a]! - p[c]!, p[a + 1]! - p[c + 1]!, p[a + 2]! - p[c + 2]!),
   )
-  const n = Math.min(SAMPLES_MAX, Math.max(1, Math.ceil(edge / h)))
+  const n = Math.min(most, Math.max(1, Math.ceil(edge / h)))
   for (let i = 0; i <= n; i++)
     for (let j = 0; i + j <= n; j++) {
       const u = i / n,
@@ -425,7 +434,7 @@ function sampleClusters(s: Samples, link: number): number[][] {
   const count = s.dev.length
   const uf = unionFind(count)
   // numeric keys (string keys were a third of the regions' time on the enclosure, P5)
-  const G = SAMPLES_MAX + 2
+  const G = SAMPLES_FINE + 2
   const cellKey = (t: number, i: number, j: number) => (t * G + i) * G + j
   const byCell = new Map<number, number>()
   for (let k = 0; k < count; k++)
@@ -484,6 +493,20 @@ function sampleClusters(s: Samples, link: number): number[][] {
   return [...groups.values()]
 }
 
+/** The area of the triangles `tris` (mm²). */
+function areaOf(p: Float32Array, ix: Uint32Array, tris: readonly number[]): number {
+  let area = 0
+  for (const t of tris) {
+    const [a, b, c] = [3 * ix[3 * t]!, 3 * ix[3 * t + 1]!, 3 * ix[3 * t + 2]!]
+    const u = [p[b]! - p[a]!, p[b + 1]! - p[a + 1]!, p[b + 2]! - p[a + 2]!] as const
+    const v = [p[c]! - p[a]!, p[c + 1]! - p[a + 1]!, p[c + 2]! - p[a + 2]!] as const
+    area +=
+      Math.hypot(u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]) /
+      2
+  }
+  return area
+}
+
 interface KindRegions {
   readonly pieces: ComparePiece[]
   readonly below: { count: number; volume: number }
@@ -502,8 +525,10 @@ interface KindRegions {
  * regions where its deviating samples (over the threshold) are apart: a thin facet sliver
  * along a wall must not join a notch and a rebate into one region. `boxVolume` gives the
  * volume of this kind's material in a box (a region that is only part of its piece). `clipIds`:
- * the faces where the offcut waste was cut away (DF90): neither contact with the other surface
- * nor a surface to measure to.
+ * the faces where the sheet was cut apart (DF90): no contact with the other surface, measured as
+ * the deviating side's. `beyond`: `m` is what lies past the slots, waste unless it meets the
+ * reference; elsewhere only a piece loose on all sides is (DF1384: one that hangs on the cut-away
+ * waste is not, and is reported).
  */
 function regionsOf(
   kind: 'missing' | 'extra',
@@ -515,6 +540,7 @@ function regionsOf(
   steps: Steps,
   boxVolume: (b: Box) => AppResult<number>,
   clipIds?: ReadonlySet<number>,
+  beyond = false,
 ): AppResult<KindRegions> {
   const { positions: p, indices: ix } = m
   const { of, n } = solidPieces(p, ix)
@@ -525,6 +551,7 @@ function regionsOf(
   /** Per piece its triangles on the other surface (neither own nor, for extra, the part's). */
   const otherTris: number[][] = []
   const touchesOther = new Uint8Array(n)
+  const touchesClip = new Uint8Array(n)
   for (let i = 0; i < n; i++) {
     box.push(emptyBox())
     ownTris.push([])
@@ -553,7 +580,12 @@ function regionsOf(
     grow(box[k]!, p, i1)
     grow(box[k]!, p, i2)
     const orig = m.triangleOriginal[t]!
-    if (clipIds?.has(orig) === true) continue
+    if (clipIds?.has(orig) === true) {
+      // the part's material goes on behind the cut: as far from the reference as it is there
+      touchesClip[k] = 1
+      ownTris[k]!.push(t)
+      continue
+    }
     if (orig === partId) partTris[k]!.push(t)
     else touchesOther[k] = 1
     if (orig === own) ownTris[k]!.push(t)
@@ -571,7 +603,7 @@ function regionsOf(
     const v = Math.abs(volume[k]!)
     // extra material that never meets the reference: a loose piece of the part (a frame cut
     // free by a through profile), not a deviation
-    if (kind === 'extra' && touchesOther[k] === 0) {
+    if (kind === 'extra' && touchesOther[k] === 0 && (beyond || touchesClip[k] === 0)) {
       out.offcuts.count++
       out.offcuts.volume += v
       continue
@@ -596,6 +628,11 @@ function regionsOf(
     const samples: Samples = { xyz: [], dev: [], cell: [] }
     const hints = { local: -1, other: -1 }
     for (const t of tris) deviatingSamples(p, ix, t, other, local, h, threshold, samples, hints)
+    // DF1384: the coarse grid has only the rim of a thin deep hole's ends, where nothing deviates.
+    // A skin's volume is at most its own area × the threshold; more than that is looked at closely
+    if (samples.dev.length === 0 && v > threshold * areaOf(p, ix, tris))
+      for (const t of tris)
+        deviatingSamples(p, ix, t, other, local, threshold, threshold, samples, hints, SAMPLES_FINE)
     if (samples.dev.length === 0) {
       out.below.count++
       out.below.volume += v
@@ -786,29 +823,38 @@ export interface BooleanOptions {
   readonly keepAs?: string | undefined
   /** Receives the missing pieces over the threshold as a soup (part frame), for the overlay. */
   readonly onMissing?: ((soup: Float32Array) => void) | undefined
-  /** The offcut sides of the through profiles with tabs, cut away from the extra material (DF90). */
+  /** The outlines of the through profiles: what tells waste and other parts from this one. */
   readonly waste?: WasteLoops | undefined
 }
 
+type Rings = readonly (readonly (readonly [number, number])[])[]
+
 /**
- * The waste of the through profiles with tabs (DF90): the material on a profile's offcut side
- * (outside its loop for an outside profile, inside for an inside one) is a frame cut free, not
- * extra material, also when the tabs join it to the part and so to the reference. Loops are the
- * shape's rings in the part frame's XY, flattened outward of the part (+z profiles only).
+ * The outlines the part's through profiles cut, in the part frame's XY (DF90, DF1384): what tells
+ * the waste of a sheet from the part, also where tabs or a skin hold them together. One entry per
+ * outline.
  */
 export interface WasteLoops {
   readonly loops: readonly {
-    /** Outer rings counter-clockwise, holes clockwise (`SolidPort.triangulate`). */
-    readonly rings: readonly (readonly (readonly [number, number])[])[]
+    /** The wall the profile leaves on the part, a hair away from the part. */
+    readonly wall: Rings
+    /** The far side of its slot (none where the slot takes the whole opening). */
+    readonly far: Rings
+    /** The part lies inside the wall (an outside profile), else outside it (an opening). */
     readonly outside: boolean
+    /** The slot's height range (part frame Z): above it the profile cuts nothing. */
+    readonly slot: readonly [number, number]
   }[]
 }
 
+const RINGS = z.array(z.array(z.tuple([z.number(), z.number()])))
 export const WasteLoopsSchema = z.object({
   loops: z.array(
     z.object({
-      rings: z.array(z.array(z.tuple([z.number(), z.number()]))),
+      wall: RINGS,
+      far: RINGS,
       outside: z.boolean(),
+      slot: z.tuple([z.number(), z.number()]),
     }),
   ),
 })
@@ -847,38 +893,102 @@ function ringPrism(
   return { positions, triangles, faces: new Uint32Array(triangles.length / 3) }
 }
 
+/** What the sheet's material is, as far as the through profiles tell (part frame). */
+interface Sheet {
+  /** Beyond the slots: frames and slugs. Waste, unless the reference reaches into it. */
+  readonly beyond?: Solid | undefined
+  /** The slots: tabs and skins are all that is left there. */
+  readonly slots?: Solid | undefined
+  /** Parts cut out of the same sheet that the reference has no material in, one solid each. */
+  readonly others: readonly Solid[]
+  /** The faces the solids above cut (no contact with the reference). */
+  readonly ids: ReadonlySet<number>
+}
+
+const ringArea = (rings: Rings): number => {
+  let a = 0
+  for (const r of rings)
+    for (let k = 0; k < r.length; k++) {
+      const [x0, y0] = r[k]!
+      const [x1, y1] = r[(k + 1) % r.length]!
+      a += (x0 * y1 - x1 * y0) / 2
+    }
+  return Math.abs(a)
+}
+
 /**
- * The waste solid of `loops` over the box `b` (part frame) and the original ids of its faces
- * (what it cuts in the extra material), or undefined without loops.
+ * Reads the sheet over the box `b` from the profiles' loops (DF1384): the loops from the largest
+ * to the smallest, so the innermost one round a place decides (a part nested in a cut-out's slug
+ * is a part, its own openings are waste again). `ref` tells the parts it belongs to from others.
  */
-function wasteSolid(
+function sheetOf(
   s: SolidPort,
   loops: WasteLoops['loops'],
   b: Box,
-): AppResult<{ solid: Solid; ids: ReadonlySet<number> } | undefined> {
-  const parts: Solid[] = []
+  ref: Solid,
+): AppResult<Sheet | undefined> {
+  if (loops.length === 0) return Ok(undefined)
   const ids = new Set<number>()
   const make = (mesh: IndexedMesh) =>
     s.reserveOriginalId().andThen((id) => {
       ids.add(id)
       return s.fromMesh(mesh, id)
     })
-  for (const loop of loops) {
-    const cap = s.triangulate(loop.rings.map((r) => r.map(([x, y]) => [x, y] as Vec2)))
-    if (cap.isErr()) return Err(cap.unwrapErr())
-    const prism = make(ringPrism(loop.rings, cap.unwrap(), b[0][2], b[1][2]))
-    if (prism.isErr()) return Err(prism.unwrapErr())
-    if (!loop.outside) {
-      parts.push(prism.unwrap())
-      continue
-    }
-    const around = make(boxMesh(b)).andThen((x) => s.subtract(x, prism.unwrap()))
-    if (around.isErr()) return Err(around.unwrapErr())
-    parts.push(around.unwrap())
+  const prism = (rings: Rings, z0: number, z1: number): AppResult<Solid | undefined> => {
+    if (rings.length === 0 || z1 <= z0) return Ok(undefined)
+    return s
+      .triangulate(rings.map((r) => r.map(([x, y]) => [x, y] as Vec2)))
+      .andThen((cap) => make(ringPrism(rings, cap, z0, z1)))
   }
-  if (parts.length === 0) return Ok(undefined)
-  const solid = parts.length === 1 ? Ok(parts[0]!) : s.union(parts)
-  return solid.map((x) => ({ solid: x, ids }))
+  const minus = (a: Solid | undefined, c: Solid | undefined): AppResult<Solid | undefined> =>
+    a === undefined || c === undefined ? Ok(a) : s.subtract(a, c)
+  const plus = (a: Solid | undefined, c: Solid | undefined): AppResult<Solid | undefined> =>
+    a === undefined || c === undefined ? Ok(a ?? c) : s.union([a, c])
+
+  const [z0, z1] = [b[0][2], b[1][2]]
+  const nested = [...loops].sort((p, q) => ringArea(q.wall) - ringArea(p.wall))
+  // a frame lies round the outlines only where a profile cuts one free
+  const box: AppResult<Solid | undefined> = nested.some((l) => l.outside)
+    ? make(boxMesh(b))
+    : Ok(undefined)
+  if (box.isErr()) return Err(box.unwrapErr())
+  let beyond: Solid | undefined = box.unwrap()
+  let slots: Solid | undefined
+  /** The parts so far, each without what the smaller loops take from it. */
+  let parts: Solid[] = []
+  for (const l of nested) {
+    const wall = prism(l.wall, z0, z1)
+    const far = prism(l.far, z0, z1)
+    if (wall.isErr()) return Err(wall.unwrapErr())
+    if (far.isErr()) return Err(far.unwrapErr())
+    const [outer, inner] = l.outside ? [far.unwrap(), wall.unwrap()] : [wall.unwrap(), far.unwrap()]
+    // the slot over its own heights (`b` is 1 mm larger than the part)
+    const low = l.slot[0] <= z0 + 1 + 1e-6 ? z0 : l.slot[0]
+    const high = l.slot[1] >= z1 - 1 - 1e-6 ? z1 : l.slot[1]
+    const band = prism(l.outside ? l.far : l.wall, low, high)
+      .andThen((o) => minus(o, inner))
+      .andThen((o) => minus(slots, outer).andThen((rest) => plus(rest, o)))
+    if (band.isErr()) return Err(band.unwrapErr())
+    slots = band.unwrap()
+    const rest = minus(beyond, outer).andThen((r) => (l.outside ? Ok(r) : plus(r, inner)))
+    if (rest.isErr()) return Err(rest.unwrapErr())
+    beyond = rest.unwrap()
+    const left: Solid[] = []
+    for (const p of parts) {
+      const cut = minus(p, outer)
+      if (cut.isErr()) return Err(cut.unwrapErr())
+      left.push(cut.unwrap()!)
+    }
+    if (l.outside && inner !== undefined) left.push(inner)
+    parts = left
+  }
+  const others: Solid[] = []
+  for (const p of parts) {
+    const shared = s.intersect(p, ref).andThen((x) => s.volume(x))
+    if (shared.isErr()) return Err(shared.unwrapErr())
+    if (shared.unwrap() <= EPSILON_VOLUME) others.push(p)
+  }
+  return Ok({ beyond, slots, others, ids })
 }
 
 /**
@@ -919,9 +1029,9 @@ export function compareBoolean(
         .andThen((id) => s.fromMesh(boxMesh(b), id))
         .andThen((x) => s.intersect(solid, x))
         .andThen((x) => s.volume(x))
-    // DF90: the frame a through profile's tabs hold is waste, cut away from the extra material
-    let clipped = 0
-    let waste: { solid: Solid; ids: ReadonlySet<number> } | undefined
+    // DF90, DF1384: the extra material apart into the part's own, the slots' (tabs), what lies
+    // beyond them (waste, unless the reference reaches there) and other parts of the sheet
+    let sheet: Sheet | undefined
     if (options.waste !== undefined && options.waste.loops.length > 0) {
       const b = emptyBox()
       const wp = welded.positions
@@ -934,71 +1044,99 @@ export function compareBoolean(
         b[0][c] = b[0][c]! - 1
         b[1][c] = b[1][c]! + 1
       }
-      const w = wasteSolid(s, options.waste.loops, b)
+      const w = sheetOf(s, options.waste.loops, b, ref)
       if (w.isErr()) return Err(w.unwrapErr())
-      waste = w.unwrap()
+      sheet = w.unwrap()
     }
-    const results: KindRegions[] = []
-    for (const kind of ['missing', 'extra'] as const) {
-      let solid =
-        kind === 'missing' ? s.subtract(ref, whole.unwrap()) : s.subtract(whole.unwrap(), ref)
-      if (solid.isErr()) return Err(solid.unwrapErr())
-      if (kind === 'extra' && waste !== undefined) {
-        const full = solid.unwrap()
-        solid = s.subtract(full, waste.solid)
-        if (solid.isErr()) return Err(solid.unwrapErr())
-        const before = s.volume(full)
-        const after = s.volume(solid.unwrap())
-        if (before.isErr()) return Err(before.unwrapErr())
-        if (after.isErr()) return Err(after.unwrapErr())
-        clipped = Math.max(0, before.unwrap() - after.unwrap())
+    const regions = (kind: 'missing' | 'extra', solid: Solid, beyond = false) =>
+      s
+        .toMesh(solid)
+        .andThen((mesh) =>
+          regionsOf(
+            kind,
+            mesh,
+            kind === 'missing' ? refId : partId.unwrap(),
+            partId.unwrap(),
+            kind === 'missing' ? partBvh : refBvh,
+            threshold,
+            steps,
+            boxVolume(solid),
+            kind === 'extra' ? sheet?.ids : undefined,
+            beyond,
+          ).map((r) => ({ mesh, r })),
+        )
+    const gone = s.subtract(ref, whole.unwrap()).andThen((x) => regions('missing', x))
+    if (gone.isErr()) return Err(gone.unwrapErr())
+    const mm = gone.unwrap().r
+    options.onMissing?.(pieceSoup(gone.unwrap().mesh, mm.shown))
+    const left = s.subtract(whole.unwrap(), ref)
+    if (left.isErr()) return Err(left.unwrapErr())
+    let own = left.unwrap()
+    const extra: KindRegions[] = []
+    let tabs = 0
+    const otherParts = { count: 0, volume: 0 }
+    if (sheet !== undefined) {
+      const { beyond, slots, others } = sheet
+      for (const p of others) {
+        const v = s.intersect(own, p).andThen((x) => s.volume(x))
+        if (v.isErr()) return Err(v.unwrapErr())
+        if (v.unwrap() <= EPSILON_VOLUME) continue
+        otherParts.count++
+        otherParts.volume += v.unwrap()
       }
-      const mesh = s.toMesh(solid.unwrap())
-      if (mesh.isErr()) return Err(mesh.unwrapErr())
-      const r = regionsOf(
-        kind,
-        mesh.unwrap(),
-        kind === 'missing' ? refId : partId.unwrap(),
-        partId.unwrap(),
-        kind === 'missing' ? partBvh : refBvh,
-        threshold,
-        steps,
-        boxVolume(solid.unwrap()),
-        kind === 'extra' ? waste?.ids : undefined,
-      )
-      if (r.isErr()) return Err(r.unwrapErr())
-      if (kind === 'missing' && options.onMissing !== undefined)
-        options.onMissing(pieceSoup(mesh.unwrap(), r.unwrap().shown))
-      results.push(r.unwrap())
+      if (slots !== undefined) {
+        const v = s.intersect(own, slots).andThen((x) => s.volume(x))
+        if (v.isErr()) return Err(v.unwrapErr())
+        tabs = v.unwrap()
+      }
+      if (beyond !== undefined) {
+        const r = s.intersect(own, beyond).andThen((x) => regions('extra', x, true))
+        if (r.isErr()) return Err(r.unwrapErr())
+        extra.push(r.unwrap().r)
+      }
+      for (const x of [beyond, slots, ...others]) {
+        if (x === undefined) continue
+        const rest = s.subtract(own, x)
+        if (rest.isErr()) return Err(rest.unwrapErr())
+        own = rest.unwrap()
+      }
     }
+    const inPart = regions('extra', own)
+    if (inPart.isErr()) return Err(inPart.unwrapErr())
+    extra.push(inPart.unwrap().r)
     const rv = s.volume(ref)
     if (rv.isErr()) return Err(rv.unwrapErr())
     const pv = s.volume(whole.unwrap())
     if (pv.isErr()) return Err(pv.unwrapErr())
-    const [mm, ee] = results as [KindRegions, KindRegions]
-    // the clipped frame counts as one offcut (DF90)
-    const offcuts =
-      clipped > EPSILON_VOLUME
-        ? { count: ee.offcuts.count + 1, volume: ee.offcuts.volume + clipped }
-        : ee.offcuts
-    const { pieces, more } = ranked([...mm.pieces, ...ee.pieces])
+    const sum = (f: (r: KindRegions) => number) => extra.reduce((v, r) => v + f(r), 0)
+    // the tabs go with the waste they hold
+    const waste = tabs > EPSILON_VOLUME ? tabs : 0
+    const offcuts = {
+      count: Math.max(
+        sum((r) => r.offcuts.count),
+        waste > 0 ? 1 : 0,
+      ),
+      volume: sum((r) => r.offcuts.volume) + waste,
+    }
+    const { pieces, more } = ranked([...mm.pieces, ...extra.flatMap((r) => r.pieces)])
     return Ok({
       method: 'boolean' as const,
       stats: {
         missingVolume: mm.volume,
-        extraVolume: ee.volume,
+        extraVolume: sum((r) => r.volume),
         maxMissing: mm.max,
-        maxExtra: ee.max,
+        maxExtra: Math.max(...extra.map((r) => r.max)),
         referenceVolume: rv.unwrap(),
-        partVolume: pv.unwrap() - offcuts.volume,
+        partVolume: pv.unwrap() - offcuts.volume - otherParts.volume,
       },
       pieces,
       ...(more === undefined ? {} : { more }),
       below: {
-        count: mm.below.count + ee.below.count,
-        volume: mm.below.volume + ee.below.volume,
+        count: mm.below.count + sum((r) => r.below.count),
+        volume: mm.below.volume + sum((r) => r.below.volume),
       },
       ...(offcuts.count > 0 ? { offcuts } : {}),
+      ...(otherParts.count > 0 ? { otherParts } : {}),
     })
   })
 }
