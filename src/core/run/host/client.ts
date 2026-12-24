@@ -408,20 +408,25 @@ export function stoppedOperation(
   about: JobAbout,
   done: number,
   atToolChange: boolean,
+  changes: readonly number[] = [],
 ): string | undefined {
-  return stoppedSection(about, done, atToolChange)?.planOperationId
+  return stoppedSection(about, done, atToolChange, changes)?.planOperationId
 }
 
 /**
  * Plan workbench PW7: the section (`JobAbout.operations` entry) a run that ended stopped in, as
- * `stoppedOperation` finds it: an operation cut in sections starts more than once.
+ * `stoppedOperation` finds it: an operation cut in sections starts more than once. `changes`: the
+ * marker lines of the tool changes the run waits at. It goes on from one only once the machine is
+ * Idle with nothing in the planner, so all before a passed one is finished (DF1302).
  */
 export function stoppedSection(
   about: JobAbout,
   done: number,
   atToolChange: boolean,
+  changes: readonly number[] = [],
 ): JobAbout['operations'][number] | undefined {
-  const line = atToolChange ? done + 1 : Math.max(1, done - PLANNER_LINES)
+  const passed = changes.filter((line) => line <= done)
+  const line = atToolChange ? done + 1 : Math.max(1, done - PLANNER_LINES, ...passed.slice(-1))
   let at = about.operations[0]
   for (const o of about.operations) {
     if (o.fromLine > line) break
@@ -1105,7 +1110,8 @@ export class MachineClient implements MachineService {
     }
     // the record's acknowledged lines are newer than the throttled progress (a pulled cable)
     const done = Math.max(job.done, rec?.progress.acknowledged ?? 0)
-    const section = r.isOk() ? undefined : stoppedSection(about, done, job.atToolChange)
+    const changes = job.tools.filter((c) => c.pauses).map((c) => c.line)
+    const section = r.isOk() ? undefined : stoppedSection(about, done, job.atToolChange, changes)
     const op = section?.planOperationId
     const outcome = r.isOk() ? 'done' : r.unwrapErr().code === 'op.aborted' ? 'stopped' : 'failed'
     // DF135 C2: what the run finished, with what the run it resumed had (cut-state.md#marking)

@@ -157,7 +157,8 @@ export type GoToFollow =
  * Follows the steps of a Go to under way from one status report: Idle at the last end = arrived;
  * Idle at the end of an earlier step = between steps (the store sends the steps one jog at a time,
  * and a slow window may send the next one only after the machine finished the last, hardening
- * DF439); Idle elsewhere after jogging, or any other state = stopped (the jog cancel, a refusal, an
+ * DF439), also in a second report there, when `current` is the next step already (DF1303); Idle
+ * elsewhere after jogging, or any other state = stopped (the jog cancel, a refusal, an
  * alarm).
  */
 export function followGoTo(
@@ -176,7 +177,7 @@ export function followGoTo(
     }
   if (state !== 'Idle') return { kind: 'stopped' }
   if (sawJog) {
-    const done = steps.findIndex((st, k) => k >= move.current && near(at, st.to))
+    const done = steps.findIndex((st, k) => k >= move.current - 1 && near(at, st.to))
     return done < 0 || done === steps.length - 1
       ? { kind: 'stopped' }
       : { kind: 'moving', current: done + 1, sawJog }

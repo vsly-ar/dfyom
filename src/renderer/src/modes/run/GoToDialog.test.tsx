@@ -658,6 +658,12 @@ describe('Go to helpers', () => {
       current: 1,
       sawJog: true,
     })
+    // still there in the next report, or the last Jog report there took it for the next step (DF1303)
+    expect(followGoTo('Idle', [0, 0, 10], { ...move, current: 1 }, true)).toEqual({
+      kind: 'moving',
+      current: 1,
+      sawJog: true,
+    })
     expect(followGoTo('Idle', [50, 0, 10], { ...move, current: 1 }, true)).toEqual({
       kind: 'arrived',
     })
