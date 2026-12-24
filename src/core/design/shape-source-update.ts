@@ -10,10 +10,9 @@
  */
 import type { Draft } from 'immer'
 import { z } from 'zod'
-import { Err, fail, Ok, type AppResult } from '../../shared/result'
+import { collect, Err, fail, Ok, type AppResult } from '../../shared/result'
 import type { CommandContext } from '../commands/context'
 import { quantityFromSource } from '../expression/quantity'
-import type { Bounds2 } from '../geometry/2d/model'
 import type { Region2dPort } from '../geometry/2d/port'
 import type { SvgShape } from '../import/svg'
 import type { ProjectDoc } from '../project/document'
@@ -23,8 +22,15 @@ import { groupKey, linkedSource, type LinkedSource } from './import-source'
 import type { ImportSource } from './import-source.dto'
 import type { LoadedPart } from './load'
 import { mmSource } from './mesh-holes'
-import { CENTRE_ANCHOR, fieldContext, type Operation, type Shape } from './operation'
-import { orientedShape, shapeOrientation } from './placement'
+import {
+  CENTRE_ANCHOR,
+  fieldContext,
+  namedIds,
+  type NamedPlacement,
+  type Operation,
+  type Shape,
+} from './operation'
+import { anchorInShape } from './placement'
 import { definitionOf, resolveShape, shapeFromDTO, shapeSummary } from './shape'
 import { ShapeIdSchema, type ShapeDTO } from './shape.dto'
 import {
@@ -257,12 +263,6 @@ function markGone(draft: Draft<ProjectDoc>, partId: string, id: string) {
 const isPlain = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && Object.getPrototypeOf(v) === Object.prototype
 
-/** A point of a box by the anchor (min, centre, max per axis). */
-const anchorPoint = (b: Bounds2, a: { u: string; v: string }): [number, number] => [
-  a.u === 'min' ? b.min[0] : a.u === 'max' ? b.max[0] : (b.min[0] + b.max[0]) / 2,
-  a.v === 'min' ? b.min[1] : a.v === 'max' ? b.max[1] : (b.min[1] + b.max[1]) / 2,
-]
-
 /**
  * The operations with every placement of a changed shape (`{ kind: 'named', shapeId, center }`,
  * also a Line's paths) moved by the change of its anchor point in the oriented shape, so a
@@ -297,28 +297,35 @@ function recentre(
     }
     return r.unwrap()
   }
-  const bounds = (dto: ShapeDTO, o: Shape) =>
-    shapeFromDTO(dto).andThen((n) =>
-      orientedShape(port, definitionOf(n.items), shapeOrientation(o)).map((x) => x.bounds),
+  // the changed shapes over the part's: a mark of several (DF1364) keeps the others in its box
+  const over = (changed: ReadonlyMap<string, ShapeDTO>) =>
+    collect([...changed.values()].map(shapeFromDTO)).map(
+      (list) => new Map([...(loaded.part.shapes ?? []), ...list.map((s) => [s.id, s] as const)]),
     )
+  const [was, is] = [over(before), over(after)]
+  if (was.isErr()) return was
+  if (is.isErr()) return is
   const walk = (v: unknown): unknown => {
     if (Array.isArray(v)) {
       const out = v.map(walk)
       return out.some((x, i) => x !== v[i]) ? out : v
     }
     if (!isPlain(v)) return v
-    const id = v['shapeId']
-    if (v['kind'] === 'named' && typeof id === 'string' && after.has(id)) {
+    if (
+      v['kind'] === 'named' &&
+      typeof v['shapeId'] === 'string' &&
+      namedIds(v as unknown as NamedPlacement).some((id) => after.has(id))
+    ) {
       const centre = v['center'] as [Quantity, Quantity]
-      const b0 = bounds(before.get(id)!, v as unknown as Shape)
-      const b1 = bounds(after.get(id)!, v as unknown as Shape)
-      if (b0.isErr() || b1.isErr()) {
-        failed ??= Err((b0.isErr() ? b0 : b1).unwrapErr().withContext(where))
+      const o = { anchor: CENTRE_ANCHOR, ...v } as unknown as Shape
+      const from = anchorInShape(port, o, was.unwrap())
+      const to = anchorInShape(port, o, is.unwrap())
+      if (from.isErr() || to.isErr()) {
+        failed ??= Err((from.isErr() ? from : to).unwrapErr().withContext(where))
         return v
       }
-      const a = (v['anchor'] as { u: string; v: string } | undefined) ?? CENTRE_ANCHOR
-      const p0 = anchorPoint(b0.unwrap(), a)
-      const p1 = anchorPoint(b1.unwrap(), a)
+      const p0 = from.unwrap()
+      const p1 = to.unwrap()
       if (Math.abs(p1[0] - p0[0]) < 1e-9 && Math.abs(p1[1] - p0[1]) < 1e-9) return v
       count++
       return { ...v, center: [shift(centre[0], p1[0] - p0[0]), shift(centre[1], p1[1] - p0[1])] }

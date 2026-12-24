@@ -96,7 +96,31 @@ export const OperationShapeDtoSchema = z.discriminatedUnion('kind', [
     scale: z.number().positive().max(1000).optional(),
   }),
 ])
-export type OperationShapeDTO = z.output<typeof OperationShapeDtoSchema>
+/**
+ * Shapes one mark draws at most, the first included (DF1364; measured in `mark-shapes.perf.ts`,
+ * docs/modes/design-mark.md#several-shapes-df1364).
+ */
+export const MARK_SHAPES_MAX = 1000
+
+const [rectangleShape, circleShape, namedShape] = OperationShapeDtoSchema.options
+/**
+ * A mark's shape: a pocket's, or several named shapes placed as one (DF1364). `moreShapeIds` are
+ * drawn with `shapeId`, each where it lies to it in their own coordinates; the placement is that
+ * of their common box. Absent = the one shape, as before.
+ */
+export const MarkShapeDtoSchema = z.discriminatedUnion('kind', [
+  rectangleShape,
+  circleShape,
+  namedShape.extend({
+    moreShapeIds: z
+      .array(StoredShapeIdSchema)
+      .min(1)
+      .max(MARK_SHAPES_MAX - 1)
+      .optional(),
+  }),
+])
+/** Any operation's shape; only a mark's has `moreShapeIds`. */
+export type OperationShapeDTO = z.output<typeof MarkShapeDtoSchema>
 
 /** One symmetric `±` per kind; the value is the deviation (`0.1 mm` = ±0.1 mm). */
 export const GeneralToleranceDtoSchema = z.object({
@@ -425,7 +449,7 @@ export const MarkDtoSchema = z.object({
   kind: z.literal('mark'),
   ...common,
   on: SurfaceIdSchema,
-  shape: OperationShapeDtoSchema,
+  shape: MarkShapeDtoSchema,
   /** Fill the shape's area with lines; absent = trace its outline (or open paths). */
   fill: z.literal(true).optional(),
 })

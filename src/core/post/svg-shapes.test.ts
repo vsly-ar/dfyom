@@ -117,6 +117,65 @@ describe('one SVG’s closed and open shape (DF1362)', () => {
     )
   })
 
+  it('one mark draws both at their places: all traced, or the square filled and the stroke traced (DF1364)', async () => {
+    const { s, shapeIds, plan } = await setup()
+    const [shapeId, ...moreShapeIds] = shapeIds
+    await s.run('design.mark.add', {
+      partId: s.partId,
+      shape: { kind: 'named', shapeId, moreShapeIds, center: ['50', '30'] },
+    })
+    const { update, exported } = await plan()
+    await update('mark1', { passes: [{ params: { laserPreset: 'Marks' } }] })
+    /** Lines the beam draws, its offset taken off, the square's apart from the stroke's. */
+    const drawn = async () => {
+      const { strokes, violations } = beamOf(await exported(), { overscan: 1 })
+      expect(violations).toEqual([])
+      const lines = strokes.map((k) => [k.from, k.to].map((v) => [v[0] - 45, v[1] + 2] as const))
+      return {
+        square: lines.filter((l) => l.every(([x]) => x < 45)),
+        stroke: lines.filter((l) => l.every(([x]) => x > 45)),
+        all: lines.length,
+      }
+    }
+    // the drawing's own box is 40 × 10 (square 10, gap 10, stroke 20), centred on 50, 30
+    const near = (got: number[], want: number[], digits = 3) =>
+      got.forEach((v, i) => expect(v, `${got}`).toBeCloseTo(want[i]!, digits))
+    const outline = await drawn()
+    expect([outline.square.length, outline.stroke.length, outline.all]).toEqual([4, 1, 5])
+    near(boxOf(outline.square.flat()), [30, 40, 25, 35])
+    near(boxOf(outline.stroke.flat()), [50, 70, 30, 30])
+
+    await s.run('design.mark.update', { partId: s.partId, operationId: 'mark1', fill: true })
+    await s.run('project.apply', {})
+    const fill = await drawn()
+    expect(fill.square.length).toBeGreaterThan(50)
+    near(boxOf(fill.square.flat()), [30, 40, 25, 35], 0)
+    expect(fill.stroke).toHaveLength(1)
+    near(boxOf(fill.stroke.flat()), [50, 70, 30, 30])
+    expect(fill.all).toBe(fill.square.length + 1)
+  })
+
+  it('areas of one mark that lie over each other are filled where they meet too (DF1364)', async () => {
+    const { s, plan } = await setup()
+    const circle = (x: string) =>
+      s.run('design.shape.add', {
+        partId: s.partId,
+        items: [{ kind: 'circle', center: [x, '0'], diameter: '10' }],
+      }) as Promise<{ shapeId: string }>
+    const [a, b] = [await circle('0'), await circle('6')]
+    await s.run('design.mark.add', {
+      partId: s.partId,
+      shape: { kind: 'named', shapeId: a.shapeId, moreShapeIds: [b.shapeId], center: ['50', '30'] },
+      fill: true,
+    })
+    const { update, exported } = await plan()
+    await update('mark1', { passes: [{ params: { laserPreset: 'Marks' } }] })
+    const { strokes } = beamOf(await exported(), { overscan: 1 })
+    // the middle row runs through both, over the lens they share, in one line
+    const longest = Math.max(...strokes.map((k) => Math.abs(k.to[0] - k.from[0])))
+    expect(longest).toBeGreaterThan(15.5)
+  })
+
   it('an engraved pattern of both keeps their places to each other', async () => {
     const { s, shapeIds, plan } = await setup()
     await s.run('design.engraving.add', {

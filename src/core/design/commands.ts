@@ -61,6 +61,7 @@ import {
   operationToDTO,
   frameFromDTO,
   isGeneralShape,
+  namedIds,
   patternCells,
   recordOf,
   shapeRotation,
@@ -102,6 +103,7 @@ import {
   PartIdSchema,
   PROFILE_SIDES,
   LINE_PATHS_MAX,
+  MARK_SHAPES_MAX,
   SurfaceIdSchema,
   type OperationKind,
   UserPlaneDtoSchema,
@@ -130,10 +132,10 @@ import { FEWEST_TABS, fittingTabs, slotCovers } from '../geometry/tab-gaps'
 import { withTabHolds } from '../geometry/tab-scrap'
 import { oppositeEdge, PLANE_HINGES, PLANE_ID_PATTERN } from '../geometry/plane'
 import { Tool } from '../library/tool'
-import { reanchor, shapeCentre, type Extents } from './anchor'
+import { isExpression, reanchor, shapeCentre, shiftLiteral, type Extents } from './anchor'
 import type { Region2dPort } from '../geometry/2d/port'
-import { exactExtents, placeShape, shapeFacts } from './placement'
-import { requirePort, shapeFromDTO as namedShapeFromDTO } from './shape'
+import { anchorInShape, exactExtents, placeShape, shapeFacts } from './placement'
+import { requirePort, shapeFromDTO as namedShapeFromDTO, type NamedShape } from './shape'
 import { ROUND_DESCRIPTION, SHAPE_ID_PATTERN } from './shape.dto'
 
 import { designChangeTargets } from './shape-users'
@@ -187,6 +189,22 @@ const ShapeArg = z.discriminatedUnion('kind', [
     mirror: z.literal(true).optional(),
     // D2 (design-llm-first.md § Placement scale): ≤ 0 is the model's `positive` rule
     scale: z.number().optional().describe('About the anchor; default 1'),
+  }),
+])
+const [RectangleShapeArg, CircleShapeArg, NamedShapeArg] = ShapeArg.options
+/** DF1364: a mark's shape may be several named ones (docs/modes/design-mark.md#several-shapes-df1364). */
+const MarkShapeArg = z.discriminatedUnion('kind', [
+  RectangleShapeArg,
+  CircleShapeArg,
+  NamedShapeArg.extend({
+    center: PointArg.optional().describe(
+      'Update: without it the shapes that stay keep their place on the face',
+    ),
+    moreShapeIds: z
+      .array(z.string().regex(SHAPE_ID_PATTERN))
+      .max(MARK_SHAPES_MAX - 1)
+      .optional()
+      .describe('Shapes drawn with shapeId, at their places to each other; center is of all'),
   }),
 ])
 export const AnchorArg = AnchorDtoSchema
@@ -312,7 +330,7 @@ const pocketParams = {
 /** DF234 LZ7: a mark (docs/modes/design-mark.md#agent-api). */
 const markParams = {
   on: OnArg.optional(),
-  shape: ShapeArg,
+  shape: MarkShapeArg,
   anchor: AnchorArg.optional(),
   fill: z.boolean().optional().describe('Fill the area with lines; default: trace the outline'),
 }
@@ -415,7 +433,12 @@ export const chamferParams = {
     ),
 }
 
-type ShapeArgs = z.output<typeof ShapeArg>
+/** Any operation's shape args; only a mark's schema takes `moreShapeIds`. */
+type ShapeArgs = z.output<typeof ShapeArg> & {
+  readonly moreShapeIds?: readonly string[] | undefined
+}
+type MarkShapeArgs = z.output<typeof MarkShapeArg>
+const hasCentre = (a: ShapeArgs | MarkShapeArgs): a is ShapeArgs => a.center !== undefined
 
 /**
  * Where an edit's named shapes come from: the part's shape DTOs (the draft's, so a shape command
@@ -562,23 +585,28 @@ export class Fields {
     const rotation: Option<Quantity> =
       a.rotation === undefined ? None : Some(this.q('shape.rotation', 'angle', a.rotation))
     if (a.kind === 'named') {
-      if (!(this.env.dto.shapes ?? []).some((s) => s.id === a.shapeId))
-        this.results.push(
-          fail('input.malformed', `shape ${a.shapeId} does not exist in the part`, {
-            issues: [
-              {
-                path: ['shape', 'shapeId'],
-                rule: 'unknownShape',
-                message: "no such shape; design_shape_list lists the part's shapes",
-              },
-            ],
-          }),
-        )
+      const known = new Set((this.env.dto.shapes ?? []).map((s) => s.id))
+      // the same shape twice is drawn once
+      const more = [...new Set(a.moreShapeIds)].filter((id) => id !== a.shapeId)
+      for (const id of [a.shapeId, ...more])
+        if (!known.has(id))
+          this.results.push(
+            fail('input.malformed', `shape ${id} does not exist in the part`, {
+              issues: [
+                {
+                  path: id === a.shapeId ? ['shape', 'shapeId'] : ['shape', 'moreShapeIds'],
+                  rule: 'unknownShape',
+                  message: "no such shape; design_shape_list lists the part's shapes",
+                },
+              ],
+            }),
+          )
       return {
         kind: 'named',
         center,
         anchor,
         shapeId: a.shapeId,
+        ...(more.length === 0 ? {} : { moreShapeIds: more }),
         rotation,
         mirror: a.mirror === true,
         // 1 is not stored, so an unscaled record stays byte-identical
@@ -718,21 +746,25 @@ export class Fields {
    */
   private shapesFor(shape: Shape): AppResult<Part['shapes']> {
     if (shape.kind !== 'named') return Ok(undefined)
-    const dto = this.env.dto.shapes?.find((s) => s.id === shape.shapeId)
-    if (dto === undefined)
-      return fail('input.malformed', `shape ${shape.shapeId} does not exist in the part`, {
-        issues: [
-          {
-            path: ['shape', 'shapeId'],
-            rule: 'unknownShape',
-            message: "no such shape; design_shape_list lists the part's shapes",
-          },
-        ],
-      })
-    return namedShapeFromDTO(dto).andThen((n) => {
-      const out = new Map([[shape.shapeId, n]])
-      return patternCells(out, this.env.dto).map(() => out)
-    })
+    const byId = new Map(this.env.dto.shapes?.map((s) => [s.id, s]))
+    const out = new Map<string, NamedShape>()
+    for (const id of namedIds(shape)) {
+      const dto = byId.get(id)
+      if (dto === undefined)
+        return fail('input.malformed', `shape ${id} does not exist in the part`, {
+          issues: [
+            {
+              path: ['shape', 'shapeId'],
+              rule: 'unknownShape',
+              message: "no such shape; design_shape_list lists the part's shapes",
+            },
+          ],
+        })
+      const n = namedShapeFromDTO(dto)
+      if (n.isErr()) return n
+      out.set(id, n.unwrap())
+    }
+    return patternCells(out, this.env.dto).map(() => out)
   }
 
   /**
@@ -741,18 +773,68 @@ export class Fields {
    * moving the feature (design-v0.2.md#placement-anchors).
    */
   placedShape(
-    a: ShapeArgs | undefined,
+    a: ShapeArgs | MarkShapeArgs | undefined,
     anchor: Anchor | undefined,
     prev: Shape | undefined,
   ): Shape {
-    if (prev === undefined) return this.shape(a!, anchor ?? CENTRE_ANCHOR)
-    const shape = a !== undefined ? this.shape(a, prev.anchor, prev) : prev
+    const shape =
+      a === undefined
+        ? prev!
+        : hasCentre(a)
+          ? this.shape(a, prev?.anchor ?? anchor ?? CENTRE_ANCHOR, prev)
+          : this.keptInPlace(a, prev)
+    if (prev === undefined) return shape
     if (anchor === undefined) return shape
     // a shape arg that failed to parse has holes: its own errors are reported instead
     if (this.results.some((r) => r.isErr())) return shape
     const r = this.extents(shape).andThen((extents) => reanchor(shape, anchor, extents))
     this.results.push(r)
     return r.unwrapOr(shape)
+  }
+
+  /**
+   * DF1364: a mark's shapes changed without a `center`: the box they share may change, the shapes
+   * that stay do not move. A coordinate that is a formula keeps its value.
+   * Doc: docs/modes/design-mark.md#several-shapes-df1364
+   */
+  private keptInPlace(a: MarkShapeArgs, prev: Shape | undefined): Shape {
+    if (prev?.kind !== 'named') {
+      this.results.push(
+        fail('input.malformed', 'the shape needs a center', {
+          issues: [
+            {
+              path: ['shape', 'center'],
+              rule: 'required',
+              message: 'may be left out only when a mark that has named shapes changes them',
+            },
+          ],
+        }),
+      )
+      return prev as Shape
+    }
+    const center: [string, string] = [prev.center[0].source, prev.center[1].source]
+    const next = this.shape({ ...a, center } as ShapeArgs, prev.anchor, prev)
+    // its own errors are reported instead
+    if (this.results.some((r) => r.isErr())) return next
+    const at = (shape: Shape) =>
+      requirePort(this.env.port, 'placedShape').andThen((port) =>
+        this.shapesFor(shape).andThen((shapes) => anchorInShape(port, shape, shapes)),
+      )
+    const moved = at(prev).andThen((from) =>
+      at(next).andThen((to) =>
+        collect(
+          ([0, 1] as const).map((i) => {
+            const um = Math.round((to[i] - from[i]) * 1000)
+            const c = next.center[i]
+            return um === 0 || isExpression(c)
+              ? Ok(c)
+              : Rational.create(BigInt(um), 1000n).andThen((d) => shiftLiteral(c, d))
+          }),
+        ),
+      ),
+    )
+    this.results.push(moved)
+    return moved.mapOr(next, ([u, v]) => ({ ...next, center: [u!, v!] }))
   }
 
   tolerance(a: ToleranceArgs | undefined, prev: GeneralTolerance): GeneralTolerance {

@@ -200,6 +200,21 @@ describe('items without handles', () => {
     const args = draggedShape(v.dto, v.shape, { ...v.shape, at: [71, 30] })
     expect(args).toMatchObject({ kind: 'named', shapeId: 'shape1', center: ['71', '30'] })
   })
+
+  it("a mark's stroke stays open in the outline that is dragged (DF1364)", async () => {
+    const s = await setup()
+    const item = { kind: 'path', closed: false, start: ['0', '0'] }
+    await s.run('design.shape.add', {
+      partId: s.partId,
+      items: [
+        { ...item, segments: ['10,0', '10,8'].map((p) => ({ kind: 'line', to: p.split(',') })) },
+      ],
+    })
+    await s.run('design.mark.add', {
+      shape: { kind: 'named', shapeId: 'shape1', center: ['70', '30'] },
+    })
+    expect(s.view('mark1').loops?.map((l) => [l.length, l.open])).toEqual([[3, true]])
+  })
 })
 
 describe('a laser mark has the same handles (DF1362)', () => {

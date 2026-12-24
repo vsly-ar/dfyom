@@ -131,16 +131,22 @@ describe('a laser mark in Design (LZ7)', () => {
     const before = d.history.undoable.length
     await choose(user, 'Shape', 'Import drawing…')
     const options = await screen.findByRole('dialog', { name: 'Import SVG' })
-    // a mark draws one shape: the whole file is offered as one
+    // the areas as one shape, the open paths beside it
     expect(within(options).getByRole('combobox', { name: 'Shapes' })).toHaveTextContent(
       'One per file',
     )
     await user.click(within(options).getByRole('button', { name: 'Import' }))
     const report = await screen.findByRole('dialog', { name: 'Imported 2 shapes' })
-    expect(within(report).getByText(/^Mark 1 now draws .+: 1 more is in the/)).toBeVisible()
+    // the closed area and the open stroke: one mark of both (DF1364)
+    expect(within(report).getByText('Mark 1 now draws 2 shapes as one.')).toBeVisible()
     await user.click(within(report).getByRole('button', { name: 'Close' }))
-    expect(part().operations[0]).toMatchObject({ shape: { kind: 'named', shapeId: 'shape1' } })
+    expect(part().operations[0]).toMatchObject({
+      shape: { kind: 'named', shapeId: 'shape1', moreShapeIds: ['shape2'] },
+    })
     expect(d.history.undoable).toHaveLength(before + 1)
+    expect(within(inspector()).getByRole('combobox', { name: 'Shape' })).toHaveTextContent(
+      '2 shapes',
+    )
 
     // the open stroke: traced, and with Fill the finding that it cannot be filled
     const stroke = part().shapes!.find((x) => x.id === 'shape2')!
@@ -164,6 +170,57 @@ describe('a laser mark in Design (LZ7)', () => {
     await d.dispatch('history.undo', {}, ui)
     expect(part().shapes ?? []).toHaveLength(0)
     expect(part().operations[0]).toMatchObject({ shape: { kind: 'rectangle' } })
+  })
+
+  it('lists the shapes it draws: edited, taken out and added there, one undo step each (DF1364)', async () => {
+    const { user, d, part, bridge } = await addMark()
+    bridge.setFileChoice({ svg: LOGO })
+    await choose(user, 'Shape', 'Import drawing…')
+    const options = await screen.findByRole('dialog', { name: 'Import SVG' })
+    await user.click(within(options).getByRole('button', { name: 'Import' }))
+    const report = await screen.findByRole('dialog', { name: 'Imported 2 shapes' })
+    await user.click(within(report).getByRole('button', { name: 'Close' }))
+    const panel = inspector()
+    const list = await within(panel).findByRole('listbox', { name: 'Drawn shapes' })
+    const rows = () => within(list).getAllByRole('option')
+    expect(rows()).toHaveLength(2)
+    expect(rows()[0]).toHaveAttribute('aria-selected', 'true')
+
+    // Fill: the square is filled; what happens to the stroke is said beside it
+    await user.click(within(panel).getByRole('radio', { name: 'Fill' }))
+    expect(await within(panel).findByText('1 · traced')).toBeVisible()
+    await expectNoAxeViolations()
+
+    // the keyboard: down to the stroke, Enter edits it, Delete takes it out of the mark only
+    list.focus()
+    await user.keyboard('{ArrowDown}{Enter}')
+    await waitFor(() => expect(bridge.shapeEditorOpens.at(-1)).toMatchObject({ shapeId: 'shape2' }))
+    const before = d.history.undoable.length
+    await user.keyboard('{Delete}')
+    await waitFor(() =>
+      expect(part().operations[0]).toMatchObject({ shape: { shapeId: 'shape1' } }),
+    )
+    expect(part().operations[0]).not.toHaveProperty('shape.moreShapeIds')
+    expect(part().shapes).toHaveLength(2)
+    expect(d.history.undoable).toHaveLength(before + 1)
+    await waitFor(() => expect(within(panel).queryByRole('listbox')).toBeNull())
+    expect(within(panel).getByRole('combobox', { name: 'Add shape' })).toHaveFocus()
+
+    // back in, and a new one beside them
+    const stroke = part().shapes!.find((x) => x.id === 'shape2')!
+    await choose(user, 'Add shape', new RegExp(`^${stroke.name}`))
+    await waitFor(() =>
+      expect(part().operations[0]).toMatchObject({ shape: { moreShapeIds: ['shape2'] } }),
+    )
+    await choose(user, 'Add shape', 'New shape…')
+    await waitFor(() =>
+      expect(part().operations[0]).toMatchObject({
+        shape: { shapeId: 'shape1', moreShapeIds: ['shape2', 'shape3'] },
+      }),
+    )
+    // another choice in Shape draws that one alone
+    await choose(user, 'Shape', 'Circle')
+    await waitFor(() => expect(part().operations[0]).toMatchObject({ shape: { kind: 'circle' } }))
   })
 
   it('New shape… draws a new one and opens it, one undo step; Circle switches back (DF1362)', async () => {

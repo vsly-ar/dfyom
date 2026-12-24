@@ -29,6 +29,7 @@ import {
   roughingOperationId,
   roughingOwnerId,
   type Operation,
+  placedShapeIds,
 } from '../operation'
 import type {
   LinePathItemDTO,
@@ -1577,13 +1578,7 @@ export function planPieces(
     }
     // owned shapes (patterns P2) only where the piece places them: a piece has no features
     const placed = new Set(
-      b.ops.flatMap((o) =>
-        (o.kind === 'pocket' || o.kind === 'profile') && o.shape.kind === 'named'
-          ? [o.shape.shapeId]
-          : o.kind === 'line'
-            ? o.paths.flatMap((p) => ('shapeId' in p ? [p.shapeId] : []))
-            : [],
-      ),
+      b.ops.flatMap((o) => placedShapeIds(o as OperationDTO).map(({ id }) => id)),
     )
     for (let k = b.shapes.length - 1; k >= 0; k--)
       if (b.shapes[k]!.owner !== undefined && !placed.has(b.shapes[k]!.id)) b.shapes.splice(k, 1)

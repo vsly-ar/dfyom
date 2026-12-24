@@ -45,6 +45,20 @@ describe('Select', () => {
     expect(screen.getByRole('combobox', { name: 'Tool' })).toHaveTextContent('T2 · Ø3 drill')
   })
 
+  it('mounts a long list when it opens; the closed one shows its value (DF1364)', async () => {
+    const options = Array.from({ length: 200 }, (_, i) => ({ value: `s${i}`, label: `Shape ${i}` }))
+    const onChange = vi.fn()
+    const { user } = renderUi(
+      <Select aria-label="Shape" options={options} value="s150" onValueChange={onChange} />,
+    )
+    expect(screen.getByRole('combobox', { name: 'Shape' })).toHaveTextContent('Shape 150')
+    await user.tab()
+    await user.keyboard('{Enter}')
+    expect(await screen.findAllByRole('option')).toHaveLength(200)
+    await user.keyboard('{ArrowDown}{Enter}')
+    expect(onChange).toHaveBeenCalledWith('s151')
+  })
+
   it('lists options in labelled groups, in order of first use', async () => {
     const options = [
       { value: 'stock.top', label: 'Stock top', group: 'Top' },

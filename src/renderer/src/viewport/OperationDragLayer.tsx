@@ -12,7 +12,7 @@ import type { Palette, Rgb } from './colours'
 import type { FrameGrip } from './frame-drag'
 import { Line } from './Line'
 import { localLook, localRay, worldPoint } from './local-space'
-import type { Vec3 } from './mesh'
+import { loopSegments, type Vec3 } from './mesh'
 import {
   axesOf,
   dragOperation,
@@ -38,7 +38,7 @@ export interface OperationDragView {
   readonly span: readonly [Vec2, Vec2]
   readonly shape: DragShape
   /** A named shape's outline (face frame). */
-  readonly loops?: readonly (readonly Vec2[])[]
+  readonly loops?: readonly DragLoop[]
   readonly held: HeldValues
   readonly lines: readonly SnapLine[]
   /** The snap grid (mm); null: snapping is off. */
@@ -51,6 +51,9 @@ export interface OperationDragView {
     readonly chip: (d: DragShape) => string
   }
 }
+
+/** One outline of a dragged shape: closed, or an open path (a stroke of a drawing). */
+export type DragLoop = readonly Vec2[] & { readonly open?: true }
 
 /** Why the selected item has no handles, for the chip. */
 export interface OperationDragRefusal {
@@ -129,10 +132,13 @@ export function OperationDragLayer({
     const [x, y, z] = toPartFrame(view.frame, [p[0], p[1], view.w + LIFT])
     return [x, y, z]
   }
-  const shownLoops = (s: DragShape): readonly (readonly Vec2[])[] => {
+  const shownLoops = (s: DragShape): readonly DragLoop[] => {
     if (s.kind !== 'named') return [outlineOf(s)]
     const [du, dv] = [s.at[0] - view.shape.at[0], s.at[1] - view.shape.at[1]]
-    return (view.loops ?? []).map((l) => l.map((p): Vec2 => [p[0] + du, p[1] + dv]))
+    return (view.loops ?? []).map((l) => {
+      const moved = l.map((p): Vec2 => [p[0] + du, p[1] + dv])
+      return l.open ? Object.assign(moved, { open: true as const }) : moved
+    })
   }
 
   const raycaster = useMemo(() => new Raycaster(), [])
@@ -301,23 +307,20 @@ export function OperationDragLayer({
   const guide = useMemo(() => colour(palette.edge), [palette.edge])
   const [us, vs] = view.span
   const top = pointOf(shown, 0, 1)
+  const outline = handles || draft !== null ? loopSegments(shownLoops(shown)).map(place) : []
   return (
     <group ref={space}>
-      {handles || draft !== null
-        ? shownLoops(shown).map((l, i) =>
-            l.length < 2 ? null : (
-              <Line
-                key={i}
-                points={[...l, l[0]!].map(place)}
-                color={amber}
-                lineWidth={1.5}
-                depthTest={false}
-                renderOrder={6}
-                raycast={noRaycast}
-              />
-            ),
-          )
-        : null}
+      {outline.length > 0 ? (
+        <Line
+          points={outline}
+          segments
+          color={amber}
+          lineWidth={1.5}
+          depthTest={false}
+          renderOrder={6}
+          raycast={noRaycast}
+        />
+      ) : null}
       {dragging
         ? draft?.on.map((l) => (
             <Line

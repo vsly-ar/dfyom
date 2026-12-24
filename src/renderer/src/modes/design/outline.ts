@@ -92,17 +92,20 @@ export function chainPoints(
 function generalLoops(shape: Shape, w: number, ctx: ShapeContext): OutlineLoop[] {
   const placed = placeShape(ctx.port, shape, ctx.shapes)
   if (placed.isErr()) return []
-  const { outline, centre } = placed.unwrap()
+  const { outline, members, centre } = placed.unwrap()
   const at = (u: number, v: number): Vec3 => [centre[0] + u, centre[1] + v, w]
-  if (outline.kind !== 'region')
-    return shapeChains(outline).map(({ elements }) => {
-      const pts = chainPoints(elements, at)
-      const last = elements.at(-1)
-      if (last !== undefined) pts.push(at(last.b[0], last.b[1]))
-      return Object.assign(pts, { open: true as const })
-    })
-  const loops: Loop[] = outline.region.pieces.flatMap((p) => [p.outer, ...p.holes])
-  return loops.map((l) => chainPoints(l.elements, at))
+  // a mark of several (DF1364): each shape as it is alone
+  return (members ?? [outline]).flatMap((o): OutlineLoop[] => {
+    if (o.kind !== 'region')
+      return shapeChains(o).map(({ elements }) => {
+        const pts = chainPoints(elements, at)
+        const last = elements.at(-1)
+        if (last !== undefined) pts.push(at(last.b[0], last.b[1]))
+        return Object.assign(pts, { open: true as const })
+      })
+    const loops: Loop[] = o.region.pieces.flatMap((p) => [p.outer, ...p.holes])
+    return loops.map((l) => chainPoints(l.elements, at))
+  })
 }
 
 /**

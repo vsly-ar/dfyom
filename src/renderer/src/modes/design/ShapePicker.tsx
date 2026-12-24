@@ -10,8 +10,9 @@
 // docs/modes/design-v0.3.md#dfm-checks-for-shapes
 import { useId, useMemo } from 'react'
 import type { ShapeDTO } from '../../../../core/design/shape.dto'
-import { operationsUsingShape } from '../../../../core/design/shape-users'
+import { shapeUseCounts } from '../../../../core/design/shape-users'
 import type { PartDTO } from '../../../../core/design/part.dto'
+import { placeShape } from '../../../../core/design/placement'
 import { chainBounds } from '../../../../core/geometry/2d/model'
 import type { DfmWarning } from '../../../../core/geometry/model'
 import { designMessages } from '../../messages/design'
@@ -44,6 +45,7 @@ import {
   drawnPlacement,
   roundCornerFixes,
   shapeChoiceArgs,
+  SEVERAL,
   shapePlacement,
   type ItemFix,
   type PickerValue,
@@ -76,14 +78,16 @@ const actionIcon = (name: IconName) => (
 export const namedShapeOptions = (
   part: PartDTO,
   shapes: readonly ShapeDTO[],
-): SelectOption<string>[] =>
-  shapes.map((s) => ({
+): SelectOption<string>[] => {
+  const used = shapeUseCounts(part)
+  return shapes.map((s) => ({
     value: s.id,
     label: s.name,
     group: p.named,
-    description: p.usedBy(operationsUsingShape(part, s.id).length),
+    description: p.usedBy(used.get(s.id) ?? 0),
     icon: <ShapePreview shapeId={s.id} shapes={part.shapes ?? NO_SHAPES} />,
   }))
+}
 
 /**
  * "New shape…", "Edit shape…" (with a named shape picked) and "Import drawing…". DF492: they are
@@ -97,10 +101,13 @@ export const shapeActionOptions = (editable: boolean): SelectOption<string>[] =>
 
 /** Design-only actions of the picker (the plan copy has none). */
 export interface ShapeActions {
-  /** Adds a shape, references it here and opens the Shape Editor. */
-  newShape(): void
-  /** Imports an SVG and uses its first shape here, one undo step (DF49). */
-  importSvg(): void
+  /** Adds a shape, references it here and opens the Shape Editor; `add`: beside a mark's others. */
+  newShape(add?: boolean): void
+  /**
+   * Imports an SVG and uses its first shape here (a mark: all of them, DF1364), one undo step
+   * (DF49); `add`: beside a mark's others.
+   */
+  importSvg(add?: boolean): void
   /** Selects the shape's row (the Shape Editor). */
   editShape(shapeId: string): void
   /** `design.shape.convert` of the inline shape. */
@@ -158,6 +165,16 @@ export function ShapePicker({
   const all = ctx.part.dto.shapes ?? NO_SHAPES
   if (!placesShape(op)) return null
   const shape = op.shape
+  const several =
+    op.kind === 'mark' && op.shape.kind === 'named' ? op.shape.moreShapeIds : undefined
+
+  const loadedOp = ctx.part.loaded?.part.operations.find((o) => o.id === op.id)
+  const groupSize =
+    several !== undefined && port !== undefined && placesShape(loadedOp)
+      ? placeShape(port, loadedOp.shape, ctx.part.loaded?.part.shapes).mapOr<
+          readonly [number, number] | undefined
+        >(undefined, (x) => x.size)
+      : undefined
 
   const choose = (value: string) => {
     if (value === NEW_SHAPE) return actions?.newShape()
@@ -165,6 +182,12 @@ export function ShapePicker({
     if (value === EDIT_SHAPE) return shape.kind === 'named' && actions?.editShape(shape.shapeId)
     const choice = value as PickerValue
     if (choice === pickerValue(shape)) return
+    // DF1364: a mark's several shapes are as large as their common box
+    if (several !== undefined && !choice.startsWith('named:')) {
+      const [w, h] = groupSize ?? [20, 20]
+      const box = { min: [0, 0] as const, max: [w, h] as const }
+      return ctx.send({ shape: shapeChoiceArgs(shape, choice, box, ctx.units) }, 'shape')
+    }
     const id = choice.startsWith('named:')
       ? choice.slice(6)
       : shape.kind === 'named'
@@ -185,6 +208,9 @@ export function ShapePicker({
   }
 
   const options = [
+    ...(several === undefined
+      ? []
+      : [{ value: SEVERAL, label: p.several(several.length + 1), icon: actionIcon('shapes') }]),
     {
       value: 'rectangle',
       label: t.shapes.rectangle,
@@ -198,12 +224,13 @@ export function ShapePicker({
       icon: <LoopsPreview loops={INLINE_LOOPS.circle} />,
     },
     ...namedShapeOptions(ctx.part.dto, shapes).map((o) => ({ ...o, value: `named:${o.value}` })),
-    ...(actions && !ctx.readOnly ? shapeActionOptions(shape.kind === 'named') : []),
+    ...(actions && !ctx.readOnly
+      ? shapeActionOptions(shape.kind === 'named' && several === undefined)
+      : []),
   ]
 
   // corner warnings on a general shape: "Round corners to ≥ r"
   const named = shape.kind === 'named' ? shapes.find((s) => s.id === shape.shapeId) : undefined
-  const loadedOp = ctx.part.loaded?.part.operations.find((o) => o.id === op.id)
   const placement =
     port !== undefined && loadedOp !== undefined && placesShape(loadedOp)
       ? shapePlacement(port, loadedOp.shape, ctx.part.loaded?.part.shapes)
@@ -306,13 +333,15 @@ export function ShapePicker({
         <div className={styles['pickerActions']}>
           {shape.kind === 'named' ? (
             <>
-              <Button
-                size="sm"
-                icon={<Icon name="edit" />}
-                onClick={() => actions.editShape(shape.shapeId)}
-              >
-                {p.editShape}
-              </Button>
+              {several === undefined ? (
+                <Button
+                  size="sm"
+                  icon={<Icon name="edit" />}
+                  onClick={() => actions.editShape(shape.shapeId)}
+                >
+                  {p.editShape}
+                </Button>
+              ) : null}
               {drawn === undefined ? null : (
                 <PlaceAsDrawn
                   reason={

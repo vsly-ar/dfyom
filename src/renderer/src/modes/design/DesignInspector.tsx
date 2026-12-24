@@ -12,9 +12,10 @@
 // source item with that item's inspector (DF240 CU4, `ClonesTabs`).
 // Doc: docs/conventions/ui.md#panels-and-inspectors, #quantity-and-expression-input,
 // #selection-and-picking, #errors, #warnings-and-dfm; docs/modes/design.md#operations-v01
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { FeatureDTO } from '../../../../core/design/feature.dto'
-import type { OperationDTO } from '../../../../core/design/part.dto'
+import { namedIds } from '../../../../core/design/operation'
+import { MARK_SHAPES_MAX, type OperationDTO } from '../../../../core/design/part.dto'
 import type { DfmWarning } from '../../../../core/geometry/model'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { SPLIT_CODE } from '../../../../core/design/split/pieces'
@@ -92,6 +93,7 @@ import { useSvgImport } from './ShapeList'
 import { adjustedNote } from './RoundField'
 import { isOpenNamed, placesShape, shapeChoiceArgs } from './operation-shape'
 import type { ShapeDTO } from '../../../../core/design/shape.dto'
+import { shapesArgs } from './MarkShapes'
 import {
   OperationFields,
   placeErrors,
@@ -602,8 +604,10 @@ function OperationInspector({
   }
   // the picker's "Import drawing…" (DF49): the first imported shape is used here, in the import's
   // gesture (one undo step); a profile cutting Outside or Inside switches to On for an open path
+  const importAdds = useRef(false)
   const svg = useSvgImport(part, {
-    // a mark draws one shape, so the whole drawing is offered as one (design-mark.md § UI)
+    // a mark draws the whole drawing: its closed areas as one shape, its open paths beside it
+    // (design-mark.md § Several shapes)
     ...(op.kind === 'mark' ? { split: 'file' as const } : {}),
     onImported: async (shapeIds, gesture) => {
       const shapeId = shapeIds[0]
@@ -612,12 +616,22 @@ function OperationInspector({
       const shape = got.ok ? (got.value as { shape: ShapeDTO }).shape : undefined
       const name = shape?.name ?? shapeId
       const on = op.kind === 'profile' && op.side !== 'on' && isOpenNamed(shape)
+      const before =
+        importAdds.current && op.kind === 'mark' && op.shape.kind === 'named'
+          ? namedIds(op.shape)
+          : []
+      const taken = shapeIds.slice(0, op.kind === 'mark' ? MARK_SHAPES_MAX - before.length : 1)
+      const choice = shapeChoiceArgs(opShape, `named:${shapeId}`, undefined, part.units)
+      const drawn =
+        before.length > 0
+          ? shapesArgs(opShape, [...before, ...taken])
+          : { ...choice, ...(taken.length > 1 ? { moreShapeIds: taken.slice(1) } : {}) }
       const r = await call(
         `design.${op.kind}.update`,
         {
           partId: part.dto.id,
           operationId: op.id,
-          ...shaped({ shape: shapeChoiceArgs(opShape, `named:${shapeId}`, undefined, part.units) }),
+          ...shaped({ shape: drawn }),
           ...(on ? { side: 'on' } : {}),
         },
         { gesture },
@@ -627,7 +641,12 @@ function OperationInspector({
       setSummary(undefined)
       const used =
         op.kind === 'mark'
-          ? t.picker.importDrawn(op.name, name, shapeIds.length - 1)
+          ? t.picker.importDrawn(
+              op.name,
+              name,
+              before.length + taken.length,
+              shapeIds.length - taken.length,
+            )
           : t.picker.importUsed(op.name, name)
       return on ? `${used} ${t.picker.sideSetOn}` : used
     },
@@ -636,7 +655,7 @@ function OperationInspector({
   const shapeActions: ShapeActions | undefined =
     opShape !== undefined
       ? {
-          newShape: () =>
+          newShape: (add) =>
             void (async () => {
               // two commands, one compound gesture, one undo step (U4): the shape, then its use here
               const gesture = { gesture: newGestureId() }
@@ -653,14 +672,22 @@ function OperationInspector({
                 {
                   partId: part.dto.id,
                   operationId: op.id,
-                  ...shaped({ shape: { kind: 'named', shapeId, center } }),
+                  ...shaped({
+                    shape:
+                      add === true && opShape.kind === 'named'
+                        ? shapesArgs(opShape, [...namedIds(opShape), shapeId])
+                        : { kind: 'named', shapeId, center },
+                  }),
                 },
                 gesture,
               )
               failed(used)
               openShape(shapeId)
             })(),
-          importSvg: svg.start,
+          importSvg: (add) => {
+            importAdds.current = add === true
+            svg.start()
+          },
           editShape: openShape,
           convert: () =>
             void (async () => {

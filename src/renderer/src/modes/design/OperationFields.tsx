@@ -12,7 +12,7 @@
 // docs/conventions/inspector-layout.md#per-inspector-target-layout
 import { useEffect, useState } from 'react'
 import type { ConstructionEntry } from '../../../../core/design/evaluation'
-import type { FieldKind } from '../../../../core/design/operation'
+import { namedIds, type FieldKind } from '../../../../core/design/operation'
 import { partIssueText } from '../../../../core/design/issue-text'
 import type { OperationDTO, PartDTO, ProfileSkinDTO } from '../../../../core/design/part.dto'
 import { derivedLength } from '../../../../core/design/hole'
@@ -54,6 +54,7 @@ import { CornerReliefFields } from './CornerReliefFields'
 import { surfaceFace } from './outline'
 import { LineInspector } from './LineInspector'
 import { isOpenNamed, placesShape } from './operation-shape'
+import { MarkShapes } from './MarkShapes'
 import { isRotated, ShapePicker, type LineShapeActions, type ShapeActions } from './ShapePicker'
 import { RoundField } from './RoundField'
 import { RunOutReadout, SlopeField } from './SlopeField'
@@ -544,8 +545,10 @@ export function OperationFields({
       return <LineInspector ctx={ctx} level={level} tool={toolGroup} />
     case 'mark': {
       // DF234 LZ7 (design-mark.md § UI): the shape, its face and Outline | Fill; no tool, no depth
-      const named = op.shape.kind === 'named' ? op.shape.shapeId : undefined
-      const open = isOpenNamed(ctx.part.dto.shapes?.find((x) => x.id === named))
+      const ids = new Set(op.shape.kind === 'named' ? namedIds(op.shape) : [])
+      const drawn = (ctx.part.dto.shapes ?? []).filter((x) => ids.has(x.id))
+      const traced = drawn.filter(isOpenNamed).length
+      const open = drawn.length > 0 && traced === drawn.length
       const mk = t.mark
       return (
         <>
@@ -575,6 +578,12 @@ export function OperationFields({
                   onValueChange={(v) => ctx.send({ fill: v === 'fill' }, 'fill')}
                 />
               </Field>
+              {op.fill === true && traced > 0 && !open ? (
+                // DF1364: what a fill does with the open paths beside its areas
+                <Field label={mk.openPaths} readOnly info={tips.markOpenPaths}>
+                  <span data-mark-open-paths>{mk.traced(traced)}</span>
+                </Field>
+              ) : null}
             </>,
           )}
         </>
@@ -602,6 +611,7 @@ function ShapeGroup({
   return (
     <InspectorGroup title={t.groups.shape} level={level}>
       <ShapePicker ctx={ctx} actions={ctx.shapeActions} />
+      {op.kind === 'mark' ? <MarkShapes ctx={ctx} /> : null}
       <ParamField
         ctx={ctx}
         path="shape.center.0"

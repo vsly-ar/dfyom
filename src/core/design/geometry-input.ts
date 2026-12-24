@@ -919,27 +919,26 @@ function operationGeometry(
           })
     }
     case 'mark': {
-      // DF234 LZ7: the shape as placed, a region or (a single-line text, a drawing) open paths
-      const placed: AppResult<{ shapes: ShapeGeometry[]; open: boolean }> = isGeneralShape(op.shape)
+      // DF234 LZ7: the shape as placed, a region or (a single-line text, a drawing) open paths;
+      // DF1364: or several, each with its own
+      const placed: AppResult<ShapeGeometry[]> = isGeneralShape(op.shape)
         ? needsPort().andThen((p) =>
-            placeShape(p, op.shape, shapes).map(({ outline, centre }) =>
-              outline.kind !== 'region'
-                ? {
-                    shapes: shapeChains(outline).map((path): ShapeGeometry => ({
+            placeShape(p, op.shape, shapes).map(({ outline, members, centre }) =>
+              (members ?? [outline]).flatMap((o): ShapeGeometry[] =>
+                o.kind === 'region'
+                  ? [{ center: centre, contour: { kind: 'region', region: o.region } }]
+                  : shapeChains(o).map((path) => ({
                       center: centre,
                       contour: { kind: 'path', path },
                     })),
-                    open: true,
-                  }
-                : { shapes: [{ center: centre, contour: outline }], open: false },
+              ),
             ),
           )
-        : Ok({
-            shapes: [analyticShape(op.shape as Extract<Shape, { kind: 'rectangle' | 'circle' }>)],
-            open: false,
-          })
+        : Ok([analyticShape(op.shape as Extract<Shape, { kind: 'rectangle' | 'circle' }>)])
       if (placed.isErr()) return Err(placed.unwrapErr())
-      const { shapes: drawn, open } = placed.unwrap()
+      const drawn = placed.unwrap()
+      // a fill needs one area; the open paths beside it are traced (laser-work.ts)
+      const open = drawn.every((s) => s.contour?.kind === 'path')
       return Ok({
         kind: 'mark',
         id: op.id,

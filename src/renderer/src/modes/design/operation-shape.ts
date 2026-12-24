@@ -8,12 +8,7 @@
 // docs/modes/design-v0.3.md#placing-a-shape-on-a-face, #dfm-checks-for-shapes
 import type { Part, Shape } from '../../../../core/design/operation'
 import type { OperationShapeDTO } from '../../../../core/design/part.dto'
-import {
-  orientedShape,
-  placeShape,
-  shapeDefinition,
-  shapeOrientation,
-} from '../../../../core/design/placement'
+import { orientedPlacement, placeShape, shapeOrientation } from '../../../../core/design/placement'
 import { itemChain, maxCornerRadius } from '../../../../core/design/shape-items'
 import type { ShapeDTO, ShapeItem, ShapeItemDTO } from '../../../../core/design/shape.dto'
 import { closestOnChains } from '../../../../core/geometry/2d/measure'
@@ -33,7 +28,9 @@ export const placesShape = <O extends { readonly kind: string }>(
   op?.kind === 'pocket' || op?.kind === 'profile' || op?.kind === 'mark'
 
 /** The picker's value of an inline kind or a named shape. */
-export type PickerValue = 'rectangle' | 'circle' | `named:${string}`
+/** The picker's value while a mark draws several shapes (DF1364); its list is MarkShapes.tsx. */
+export const SEVERAL = 'several' as const
+export type PickerValue = 'rectangle' | 'circle' | typeof SEVERAL | `named:${string}`
 
 export const NEW_SHAPE = 'new' as const
 /** The picker's "Import drawing…" entry (DF49). */
@@ -42,7 +39,7 @@ export const IMPORT_SVG = 'import-svg' as const
 export const EDIT_SHAPE = 'edit-shape' as const
 
 export const pickerValue = (s: OperationShapeDTO): PickerValue =>
-  s.kind === 'named' ? `named:${s.shapeId}` : s.kind
+  s.kind !== 'named' ? s.kind : s.moreShapeIds === undefined ? `named:${s.shapeId}` : SEVERAL
 
 const src = (q: { source: string }): string => q.source
 
@@ -109,11 +106,9 @@ export function shapePlacement(
   shapes: Part['shapes'],
 ): ShapePlacement | undefined {
   const placed = placeShape(port, shape, shapes)
-  const def = shapeDefinition(shape, shapes)
-  if (placed.isErr() || def.isErr()) return undefined
+  const oriented = orientedPlacement(port, shape, shapes)
+  if (placed.isErr() || oriented.isErr()) return undefined
   const o = shapeOrientation(shape)
-  const oriented = orientedShape(port, def.unwrap(), o)
-  if (oriented.isErr()) return undefined
   const b = oriented.unwrap().bounds
   const mid: Vec2 = [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2]
   const { centre } = placed.unwrap()
@@ -157,9 +152,7 @@ export function drawnPlacement(
   if (shape.kind !== 'named') return undefined
   const o = shapeOrientation(shape)
   if (o.rotation !== 0 || o.mirror || o.scale !== undefined) return { kind: 'oriented' }
-  const def = shapeDefinition(shape, shapes)
-  if (def.isErr()) return undefined
-  const oriented = orientedShape(port, def.unwrap(), o)
+  const oriented = orientedPlacement(port, shape, shapes)
   if (oriented.isErr()) return undefined
   const { min } = oriented.unwrap().bounds
   const center = [r3(min[0]), r3(min[1])] as const

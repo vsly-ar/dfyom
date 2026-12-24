@@ -160,7 +160,7 @@ function placementDependencies(op: OperationDTO): string[] {
   return out.filter((id) => id !== 'stock')
 }
 
-/** Every named shape id a record references (`shapeId`, `shapeIds`), at any depth. */
+/** Every named shape id a record references (`shapeId`, `shapeIds`, a mark's `moreShapeIds`), at any depth. */
 function shapeReferences(value: unknown, out: Set<string>): void {
   if (Array.isArray(value)) {
     for (const v of value) shapeReferences(v, out)
@@ -169,7 +169,7 @@ function shapeReferences(value: unknown, out: Set<string>): void {
   if (typeof value !== 'object' || value === null) return
   for (const [k, v] of Object.entries(value)) {
     if (k === 'shapeId' && typeof v === 'string') out.add(v)
-    else if (k === 'shapeIds' && Array.isArray(v)) {
+    else if ((k === 'shapeIds' || k === 'moreShapeIds') && Array.isArray(v)) {
       for (const x of v) if (typeof x === 'string') out.add(x)
     } else if (typeof v === 'object') shapeReferences(v, out)
   }
