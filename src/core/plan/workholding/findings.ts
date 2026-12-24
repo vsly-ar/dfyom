@@ -658,7 +658,7 @@ export function checkedWorkholdingFindings(
     out.push(...edgeHeldFindings(plan, mine, port))
     // AC7b: a widened adaptive roughing slot cut by its offset passes, and what narrowed it
     out.push(...widenFindings(plan, mine, current, port))
-    // DF1161: an adaptive pocket cut by offset rings throughout, and why
+    // DF1161, DF1325: an adaptive pocket or profile cut by offset passes throughout, and why
     out.push(...adaptiveUnusedFindings(plan, mine, current, port))
   }
   for (const setup of plan.setups) {

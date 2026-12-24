@@ -2957,6 +2957,13 @@ export function findingText(
         return sentence(message)
       return `The tool (${lengthText(diameter, units)}) is too wide for the ${target}: it is ${lengthText(width, units)} at its narrowest.`
     }
+    case 'plan.adaptiveUnused': {
+      // DF1325: the width with room to turn, in the project's units
+      const slot = p['slot']
+      return sentence(
+        typeof slot === 'number' ? message.replace(`${slot} mm`, lengthText(slot, units)) : message,
+      )
+    }
     case 'plan.workholding.none':
       // the core's text names the agent tool; the app names the inspector section
       return `No workholding in ${names.setup(String(p['setupId']))}: rapids and cuts are not checked against clamps. Add what holds the stock under Workholding in the setup.`

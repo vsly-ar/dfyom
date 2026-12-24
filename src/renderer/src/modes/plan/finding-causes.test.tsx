@@ -303,6 +303,23 @@ describe('plan findings of one cause (DF300)', () => {
     expect(findingFix({ ...plain, field: 'clearing' }, [], 'mm')?.edits).toEqual([
       { planOperationId: 'op4', passes: [{ type: 'profile', ...back }] },
     ])
+    // DF1325: adaptive asked, offset passes cut: the same way back
+    const unused = {
+      code: 'plan.adaptiveUnused' as const,
+      severity: 'info' as const,
+      rule: 'narrow',
+      planOperationId: 'op4',
+      field: 'clearing',
+      message: 'too little room; a slot 12.7 mm wide has room',
+      params: { setupId: 'setup-1', pass: 'profile', slot: 12.7 },
+    }
+    expect(findingTitle(unused)).toBe('Too narrow for adaptive')
+    expect(findingText(unused, 'inch')).toBe('Too little room; a slot 0.500 in wide has room.')
+    expect(findingFix(unused, [], 'mm')).toEqual({
+      label: 'Use offset clearing',
+      kind: 'plain',
+      edits: [{ planOperationId: 'op4', passes: [{ type: 'profile', ...back }] }],
+    })
     // DF984: a setup's order, no operation's (docs/modes/plan-v0.4.md#passes-with-their-own-tool-df984)
     expect(
       findingFix(

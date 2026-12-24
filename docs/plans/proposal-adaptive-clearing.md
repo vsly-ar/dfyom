@@ -783,7 +783,7 @@ Reading: adaptive holds the slot at the optimal load (p99 36° against the offse
 
 #### Slots that fall back whole (DF1325)
 
-Measured 2026-12-23, not built. Six outlines (rectangle with r 4 and sharp corners, circle, L, a straight and a bent open line; outside, inside and on), slots of 1.3–3 D, Ø 6, 6 mm deep, aluminium and hardwood at 50 % and 100 %, 48 combinations a width:
+Measured 2026-12-23; the passes stay, the note is built. Six outlines (rectangle with r 4 and sharp corners, circle, L, a straight and a bent open line; outside, inside and on), slots of 1.3–3 D, Ø 6, 6 mm deep, aluminium and hardwood at 50 % and 100 %, 48 combinations a width:
 
 | Slot width | Adaptive | `narrow` | `boundary` |
 | ---------- | -------- | -------- | ---------- |
@@ -793,9 +793,15 @@ Measured 2026-12-23, not built. Six outlines (rectangle with r 4 and sharp corne
 
 - **Nearly always the width.** Under about 2 D the tool cannot turn anywhere in the slot, so there is no piece to keep adaptive: the split that rescued reliefs ([DF1322](#reliefs-larger-than-the-tool-df1322)) has nothing to split. Twice, both an L in aluminium at 50 %, only a sharp corner failed and the rest was given up with it; kept, they would have taken 6205 s against 1863 s and 7696 s against 3039 s.
 - **Adaptive would not gain time.** Where it runs (2–3 D) it takes 1.4–3.4 × the offset passes' time in aluminium at 50 %, 0.6–1.3 × at 100 %, 1.2–7.9 × in hardwood. Narrower slots need circling passes, 5–22 × the fallback at the same limit ([DF1040](proposal-trochoidal-slots.md)), and that waits for you to confirm the status of US 7,577,490 with the USPTO (TQ1).
-- **The gap is that Plan does not say so.** A pocket cut by rings throughout has its note (`plan.adaptiveUnused`, [DF1161](#partly-cleared-pockets-df1161)); a profile set to Adaptive and cut by its offset passes has none.
+- **The gap was that Plan did not say so.** A pocket cut by rings throughout had its note (`plan.adaptiveUnused`, [DF1161](#partly-cleared-pockets-df1161)); a profile set to Adaptive and cut by its offset passes had none.
 
-Recommended: leave the passes as they are and extend that note to profiles, with the reasons `narrow` and `boundary`.
+**The note on profiles**, built 2026-12-23; the passes stay as they are. It is the pocket's (`core/plan/adaptive-unused.ts`): same code, titles and reasons, `narrow`, `boundary`, `stalled`, and `cleared` for a profile that finishes after its roughing. The generator marks such a profile `adaptiveUnused`, as a pocket.
+
+- **The width that gives room** stands under its (i), for `narrow`: 2 D + the wall allowance for a slot beside the outline, 2 D + twice the allowance on a line or an open path, rounded up to 0.1 mm. It is said only where the slot drawn that wide has room in every piece; not for an opening too small for any slot, nor for a neck in a slot already that wide. It is no lower limit: a slot a little narrower may have its room at a corner.
+- **The way back**, on pockets too: **Use offset clearing**, the fix of [DF1279](#slower-than-the-plain-passes-df1279). That note is not shown beside this one: it speaks of adaptive passes, and there are none.
+- **A widened roughing slot** that falls back keeps its own warning alone (`plan.adaptiveWiden`, [AC7b](#ac7b-implementation-notes)).
+
+Tests: `core/plan/adaptive-unused-profile.test.ts`, `finding-causes.test.tsx`, `e2e/slow-adaptive.e2e.ts`.
 
 ### AC7b implementation notes
 
@@ -856,7 +862,7 @@ Measured with the planner time model (machine 150/150/100 mm/s², 3000/3000/1000
 | Dogbone 40 × 30                 | 0.2       | 1412          | 3914                            | 1252 split     |
 | Pocket 40 × 30 r4 (no fallback) | 0         | 1161          | 1154                            | 1154           |
 
-The 40_clamp fixture (e2e/fixtures/clamp-40.dfyom) with every pocket set to adaptive: 2141 s before, 1680 s with the new rating (the narrow 1/8" pocket 573 → 256 s, the narrow group 142 → 78 s); offset 1614 s. The dogbone at no allowance stays slower than the offset pocket (1233 against 1146 s: the split's adaptive part and its links). The faster of the two is not chosen for the user: adaptive is chosen for its load, not its time ([AC7](#ac7b-implementation-notes)), and the Time line shows the other strategy's time ([DF357](#time-beside-the-other-strategy-df357)). Tests: `region-adaptive-fallback.test.ts` (both oracles), `feeds-levels.test.ts` (the rating).
+The 40_clamp fixture (e2e/fixtures/clamp-40.dfyom) with every pocket set to adaptive: 2141 s before, 1680 s with the new rating (the narrow 1/8" pocket 573 → 256 s, the narrow group 142 → 78 s); offset 1614 s. The dogbone at no allowance stays slower than the offset pocket (1233 against 1146 s: the split's adaptive part and its links). Measured again after [DF1322](#reliefs-larger-than-the-tool-df1322) (DF1076): 1196 s, and in a plan with the user's machine and cutter the load decides, not the split: 1142 s offset, 1382 s at the 50 % start, 916 s at 80 %, 766 s at 100 %; with an allowance and reliefs 0.3 mm over the tool 1149, 1427, 942 and 789 s. The faster of the two is not chosen for the user: adaptive is chosen for its load, not its time ([AC7](#ac7b-implementation-notes)), and the Time line shows the other strategy's time ([DF357](#time-beside-the-other-strategy-df357)). Tests: `region-adaptive-fallback.test.ts` (both oracles), `feeds-levels.test.ts` (the rating).
 
 #### Seeded and open passes (DF1075)
 
@@ -932,7 +938,7 @@ Built 2026-12-22. An adaptive pocket that an earlier operation had cut part of (
 - **Adaptive, from the stock as cut.** A closed one is one adaptive clearing of its whole region (`RegionPocketOperation.partly`), each level seeded with what the truth holds cleared there, as [SM-8](../architecture/stock-model.md#adaptive-seeding-sm-8)'s rests are: every earlier cut counts (a slope beside it, the other side's cuts), the partial cover's own outline where the truth confirms it. A level with air to start in has no helix; a level without has one, down to the adaptive stepdown.
 - **Falls back in steps:** a seeded level adaptive cannot cut, or no truth (a tilted setup): adaptive as if nothing were gone, per piece ([DF1070](#per-piece-fallback-df1070-df1071)). A region with a piece too narrow for adaptive keeps the route it had (rings, split at the cleared level).
 - **Open ones, recuts and pockets round workholding** were left as rings here; built with [DF933](#workholding-and-open-recuts-df933).
-- **Said in Plan:** `plan.adaptiveUnused` (info, `core/plan/adaptive-unused.ts`) on a flat pocket set to adaptive and cut by rings throughout, its rule the reason: `narrow`, `boundary`, `stalled`, `workholding`, `cleared`. A pocket cut adaptively in part, or a sloped floor, is not named.
+- **Said in Plan:** `plan.adaptiveUnused` (info, `core/plan/adaptive-unused.ts`) on a flat pocket set to adaptive and cut by rings throughout, its rule the reason: `narrow`, `boundary`, `stalled`, `workholding`, `cleared`. Profiles have it too since [DF1325](#slots-that-fall-back-whole-df1325). A pocket cut adaptively in part, or a sloped floor, is not named.
 
 Measured on a through pocket 13.8 × 13 mm, 9.4 mm deep, in 6063 with a Ø 6.22 1F, after a pocket and a slope that opened most of it down to 6 mm: 460 → 325 s (365 s unseeded): 7 levels instead of 26, 5 of them with a helix. Adaptive is chosen for its load, not its time: in walnut, on the test's pocket, the rings were quicker (33 against 44 s).
 

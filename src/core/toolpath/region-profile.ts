@@ -888,7 +888,10 @@ function adaptiveProfile(
   const plain = { ...input, cutting: offsetCutting(cutting), strategy: withoutClearing(st) }
   const offset = (fallbacks: readonly AdaptiveFallback[]) =>
     profileCut(plain, port, steps).map((tp) =>
-      fallbacks.length === 0 ? tp : { ...tp, adaptiveFallbacks: fallbacks },
+      // DF1325: the whole profile, so Plan says it as of a pocket (DF1161)
+      fallbacks.length === 0
+        ? tp
+        : { ...tp, adaptiveFallbacks: fallbacks, adaptiveUnused: true as const },
     )
   const checked = checkProfile(input, port)
   if (checked.isErr()) return Err(checked.unwrapErr())

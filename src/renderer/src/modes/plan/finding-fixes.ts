@@ -13,6 +13,7 @@
 // - `plan.check` `slowStepdown` (DF1143): the entered stepdown reset on the pass that has it;
 // - `plan.check` `slopeAdaptive` (DF1162): adaptive clearing on the clearing pass;
 // - `plan.check` `adaptiveSlower` (DF1279): the plain clearing, the entries made for adaptive reset;
+//   the same on `plan.adaptiveUnused` (DF1325);
 // - `plan.facingFinish` (DF988, DF1002): a floor pass One way at the finishing stepover;
 // - `plan.toolOrder` (DF984): the setup's default pass order, with fewer tool changes;
 // - `plan.check` `cutIntoMaterial` of a slope finish with `fixMargin`, `fixSides` (DF891 PM2):
@@ -210,8 +211,12 @@ export function findingFix(
         { planOperationId: id, passes: [{ type: 'clear', params: { clearing: 'adaptive' } }] },
       ],
     }
-  if (w.code === 'plan.check' && w.rule === 'adaptiveSlower') {
-    // DF1279: docs/plans/proposal-adaptive-clearing.md#slower-than-the-plain-passes-df1279
+  if (
+    (w.code === 'plan.check' && w.rule === 'adaptiveSlower') ||
+    w.code === 'plan.adaptiveUnused'
+  ) {
+    // DF1279: docs/plans/proposal-adaptive-clearing.md#slower-than-the-plain-passes-df1279;
+    // DF1325: #slots-that-fall-back-whole-df1325
     const own = w.field === 'passes.rough.clearing' ? 'rough' : p['pass']
     if (own !== 'rough' && own !== 'clear' && own !== 'profile') return undefined
     const depth = p['stepdown']
