@@ -44,6 +44,7 @@ import type { UnitSystem } from '../project/document'
 import { Quantity, type ParseContext } from '../quantity/quantity'
 import { defaultCornerRadius } from '../toolpath/corner-rounding'
 import { edgeChamferPasses, FILLET_SCALLOP } from '../toolpath/edge-chamfer'
+import type { SlotLimit } from '../toolpath/slot-levels'
 import {
   DIRECTIONS,
   DRILL_CYCLES,
@@ -542,6 +543,11 @@ export type ResolvedStrategy =
        * lies on a slope or over a step, or a wall is in the way of a part of it. Absent: none.
        */
       readonly alongEdges?: readonly string[]
+      /**
+       * DF1338: its groove is still solid: what bounds each pass. Absent: its usual passes.
+       * Doc: docs/architecture/feeds-speeds.md#a-chamfer-in-a-solid-slot-hardening-df1338
+       */
+      readonly slot?: SlotLimit
     }
   | {
       readonly kind: 'facing'

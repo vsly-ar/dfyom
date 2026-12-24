@@ -187,10 +187,11 @@ export function chamferRequest(
   // along the wall (one pass each, entered from outside the stock at open ends)
   // a general edge (edge-chamfers.md E1): never grouped, its own generator in the face frame
   const along = input.strategy.kind === 'chamfer' ? (input.strategy.alongEdges ?? []) : []
+  const slot = input.strategy.kind === 'chamfer' ? input.strategy.slot : undefined
   if (targets.some((o) => o.kind === 'chamfer' && isWallChamfer(o) && !along.includes(o.id)))
     return single(ctx, 'chamfer').andThen((op) =>
       (isWallChamfer(op)
-        ? wallChamferRings(slotOf(ctx, op), tool, stock)
+        ? wallChamferRings(slotOf(ctx, op), tool, stock, slot)
         : fail('internal.unexpected', 'not a wall chamfer', { where: WHERE })
       ).andThen((rings) =>
         rings.length === 0
@@ -270,6 +271,8 @@ export function chamferRequest(
                     ...(s.scallop === undefined ? {} : { scallop: s.scallop }),
                     // DF886: the V-bit's point below the bevel, in air already cut
                     ...(tipOffset > 0 ? { tipOffset } : {}),
+                    // DF1338: a groove that is still solid
+                    ...(slot === undefined ? {} : { slot }),
                   },
                 },
               ],

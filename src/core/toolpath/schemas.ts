@@ -631,6 +631,10 @@ export const EdgeChamferInputSchema = exactSchema<EdgeChamferInput>()(
       scallop: z.number().exactOptional(),
       // DF886: the V-bit's point below the bevel, in air already cut (edge-chamfers.md)
       tipOffset: z.number().exactOptional(),
+      // DF1338: a groove that is still solid (feeds-speeds.md)
+      slot: z
+        .union([z.strictObject({ area: z.number() }), z.strictObject({ stepdown: z.number() })])
+        .exactOptional(),
     }),
     // DF1299: the groove whose side it bevels
     groove: z

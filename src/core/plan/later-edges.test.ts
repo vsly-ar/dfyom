@@ -77,6 +77,19 @@ describe('a chamfer before the cut that lowers its edge (DF1337)', () => {
     expect((await p.exported()).isOk()).toBe(true)
   })
 
+  it('levels do not hide it (DF1338): the whole depth counts', async () => {
+    const { p, errors } = await planned([step('0.35'), groove('through'), side('0.8')], '8')
+    const ops = p.d.doc.plans[p.planId]!.setups[0]!.operations
+    await p.run('plan.operation.move', { planOperationId: p.op().id, toIndex: 0 })
+    expect(ops.length).toBe(3)
+    await p.evaluate()
+    await p.generate()
+    expect(errors()).toMatchObject([
+      { rule: 'cutTooDeep', params: { later: 'Facing 1', planned: 0.8 } },
+    ])
+    expect(errors()[0]!.params!['depth']).toBe(1.2)
+  })
+
   it('the cut in a later setup of the same side counts too', async () => {
     const { p, errors } = await planned([step('2'), groove('6'), side('0.8')], '8')
     const setup = p.d.doc.plans[p.planId]!.setups[0]!
@@ -98,5 +111,37 @@ describe('a chamfer before the cut that lowers its edge (DF1337)', () => {
     await p.generate()
     expect(errors()).toMatchObject([{ rule: 'cutIntoMaterial', params: { later: 'Facing 1' } }])
     expect((await p.exported()).unwrapErr().message).toContain('Cut Facing 1 first')
+  })
+
+  it('an edge lowered from a side face: refused before that cut, not after it', async () => {
+    const lowered: Features = [
+      groove('6'),
+      [
+        'pocket',
+        {
+          on: 'stock.side[2]',
+          depth: '45',
+          shape: { kind: 'rectangle', center: ['50', '20'], length: '120', width: '4' },
+        },
+      ],
+      side('0.8'),
+    ]
+    const { p, errors, exported } = await planned(lowered, '8')
+    const setups = () => p.d.doc.plans[p.planId]!.setups
+    const own = setups().findIndex((s) => s.operations.some((o) => o.id === p.op().id))
+    const other = setups().findIndex((s) =>
+      s.operations.some((o) => o.designOperationIds.includes('pocket1')),
+    )
+    // the side first: its metal is gone before the V-bit comes
+    expect(other).toBeLessThan(own)
+    expect(errors()).toEqual([])
+    expect(exported.isOk()).toBe(true)
+    await p.run('plan.setup.move', { setupId: setups()[own]!.id, toIndex: other })
+    await p.evaluate()
+    await p.generate()
+    expect(errors()).toMatchObject([
+      { rule: 'cutTooDeep', params: { later: 'Pocket 1', planned: 0.8, depth: 2.8 } },
+    ])
+    expect((await p.exported()).unwrapErr().issues[0]).toMatchObject({ rule: 'cutTooDeep' })
   })
 })

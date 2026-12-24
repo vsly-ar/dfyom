@@ -11,7 +11,8 @@ import { testStock } from '../design/design.fixture'
 import { pocket, rect, region2d } from '../design/edge-break.fixture'
 import { createEvaluationScheduler } from '../design/evaluation'
 import { loadManifold } from '../geometry/manifold'
-import { deg, len, libraryInput } from '../library/library.fixture'
+import { deg, len, libraryInput, machineValues } from '../library/library.fixture'
+import type { Rigidity } from '../library/machine.dto'
 import { exportPlan, type ExportFiles } from '../post/plan-export'
 import { runPlanHash } from '../run/plan-hash'
 import type { LastCutEdges, LastRun, MachineService } from '../run/service'
@@ -49,11 +50,14 @@ export async function planOf(
     mill = true,
     tools = [],
     thickness = '20',
+    rigidity,
   }: {
     evaluated?: boolean
     mill?: boolean
     tools?: readonly object[]
     thickness?: string
+    /** Another machine rigidity than the test machine's. */
+    rigidity?: Rigidity
   } = {},
 ) {
   const s = await planSetup({ part: false, stock: testStock(thickness), services: { region2d } })
@@ -75,7 +79,15 @@ export async function planOf(
       ...args,
     })
   await s.run('project.apply', {})
-  const planId = await s.create({ machineLibraryItemId: s.machineId })
+  let { machineId } = s
+  if (rigidity !== undefined) {
+    const { kind: _, ...values } = machineValues()
+    const added = await s.run('library.machine.add', {
+      values: libraryInput({ ...values, name: rigidity, rigidity }),
+    })
+    machineId = (added as { id: string }).id
+  }
+  const planId = await s.create({ machineLibraryItemId: machineId })
   const workers = createInProcessWorkers({ region2d: () => Ok(region2d), solids: loadManifold })
   // DF1167: what the machine says of its last run (`ran`)
   let last: (LastCutEdges & Partial<LastRun>) | undefined

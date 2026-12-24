@@ -14,6 +14,7 @@ import { edgeChamferPasses } from './edge-chamfer'
 import { aboveFloor, groovePath } from './groove-runs'
 import type { LineOperation } from './line'
 import type { ToolpathTool } from './model'
+import { slotLevels, type SlotLimit } from './slot-levels'
 
 /** What the wall chamfer's toolpath needs of its geometry (face frame). */
 export interface WallChamferOperation {
@@ -41,6 +42,8 @@ export function wallChamferRings(
   op: WallChamferOperation,
   tool: ToolpathTool,
   face: { readonly length: number; readonly width: number },
+  /** DF1338: the groove is still solid: what bounds each pass. */
+  slot?: SlotLimit,
 ): AppResult<WallChamferRing[]> {
   const dt = tool.tipDiameter ?? 0
   const angle = tool.angle ?? op.angle
@@ -59,7 +62,8 @@ export function wallChamferRings(
         },
       ],
     })
-  const levels = edgeChamferPasses(op, cone)
+  const rings = edgeChamferPasses(op, cone)
+  const levels = slot === undefined ? rings : slotLevels(rings, { ...cone, angle }, slot)
   const above = aboveFloor(op)
   if (above.isErr()) return Err(above.unwrapErr())
   const out: WallChamferRing[] = []

@@ -651,8 +651,8 @@ export function materialCheck(
 
 /**
  * DF1337: where a chamfer's `toolpath` goes deepest under metal that a later operation takes off
- * its edge, when that is more than it cuts by itself. The metal is read as each of its passes
- * finds it: an earlier level has taken its own.
+ * its edge, when that is more than it cuts by itself. The metal is read as the operation finds it,
+ * before its first level: `planned` is its whole depth (DF1338).
  */
 function edgeDepth(
   f: StockHeights,
@@ -661,20 +661,19 @@ function edgeDepth(
   toolpath: Toolpath,
 ): Pick<MaterialHit, 'role' | 'at' | 'material' | 'limit' | 'later' | 'deep'> | undefined {
   const { surface } = toolProfile(tool)
-  const field = f.copy()
   const most = planned * 1.1 + DEPTH_SLACK
   let worst: ReturnType<typeof edgeDepth>
-  let from: Vec3 | undefined
-  for (const pass of toolpath.passes) {
-    const standing = places.flatMap((p) => {
-      const cell = field.cellAt(p.into[0], p.into[1])
-      const top = cell < 0 ? -Infinity : field.top[cell]!
-      return top > p.at[2] + DEPTH_SLACK ? [{ ...p, top }] : []
-    })
-    let at = from
+  const standing = places.flatMap((p) => {
+    const cell = f.cellAt(p.into[0], p.into[1])
+    const top = cell < 0 ? -Infinity : f.top[cell]!
+    return top > p.at[2] + DEPTH_SLACK ? [{ ...p, top }] : []
+  })
+  if (standing.length === 0) return undefined
+  let at: Vec3 | undefined
+  for (const pass of toolpath.passes)
     for (const m of pass.moves) {
       const pieces: Parameters<typeof feedPieces>[2] = []
-      if (standing.length > 0) feedPieces(at, m, pieces)
+      feedPieces(at, m, pieces)
       at = moveEnd(m)
       for (const q of pieces)
         for (const p of standing) {
@@ -697,8 +696,6 @@ function edgeDepth(
           }
         }
     }
-    from = field.cut(tool, from, pass.moves, -Infinity) ?? from
-  }
   return worst
 }
 

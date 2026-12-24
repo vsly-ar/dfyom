@@ -222,7 +222,9 @@ export function OperationEditor({
             plan={plan}
             op={flat}
             view={view}
-            fields={kind === undefined ? [] : feedFields(kind)}
+            fields={
+              kind === undefined ? [] : feedFields(kind, undefined, view?.feeds.stepdown != null)
+            }
             hasTool={hasTool}
             units={units}
             readOnly={feedsReadOnly}
