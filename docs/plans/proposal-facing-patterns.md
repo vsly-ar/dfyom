@@ -272,7 +272,7 @@ Each ends with a program the user can cut on scrap.
 
 ## Answers
 
-The user, 2026-12-24 (TG #1256). No question is open; the free bristle length is entered with the tool.
+FPQ1 follows from the user's description of the tool (2026-12-24, TG #1256). FPQ2–FPQ5 were decided in the project as recommended, not by the user. No question is open; the free bristle length is entered with the tool.
 
 | Id   | Question                                       | Answer                                                               |
 | ---- | ---------------------------------------------- | -------------------------------------------------------------------- |
