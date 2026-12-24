@@ -1869,6 +1869,11 @@ export const planMessages = {
           typical: 'Off (default, climb only) · On after a clean test cut',
           more: { article: 'pass-strategy', anchor: 'both-ways' },
         },
+        coverBothWays: {
+          what: 'Rows cut there and back. Off cuts every row the same way and lifts between them: slower, one sheen per set.',
+          typical: 'On (default)',
+          more: { article: 'pass-strategy', anchor: 'finish-pattern' },
+        },
         springPass: {
           what: 'Repeats the last wall pass once at the same depth, to take off what the tool sprang back.',
           typical: 'Off (default) · On for a tight fit',
@@ -1876,7 +1881,7 @@ export const planMessages = {
         },
         floorAllowance: {
           what: 'Floor stock the clearing leaves for the floor pass to take off at the finishing feed.',
-          typical: '0.2 mm (default)',
+          typical: '0.2 mm (default) · a crosshatch 0.05 mm, at most 0.3 mm',
           more: { article: 'pass-strategy', anchor: 'floor-allowance' },
         },
         peckDecrement: {
@@ -2098,7 +2103,7 @@ export const planMessages = {
           typical: 'Across (default): each pass at one height',
           more: { article: 'pocket', anchor: 'sloped-floor' },
         },
-      } satisfies Record<StrategyKey | 'cutDepth' | 'slopeDirection', HelpTip>,
+      } satisfies Record<StrategyKey | 'cutDepth' | 'slopeDirection' | 'coverBothWays', HelpTip>,
     },
     calc: {
       show: 'Show calculation',
@@ -2272,6 +2277,11 @@ export const planMessages = {
     roughAuto: 'Auto (largest that fits)',
     skinTool: 'Skin pass tool',
     skinToolProfile: 'Profile’s tool',
+    // FP1: a facing's floor finish (FloorPass.tsx)
+    finishPattern: 'Finish pattern',
+    finishPatterns: { lines: 'Lines', crosshatch: 'Crosshatch' },
+    floorTool: 'Floor tool',
+    floorToolOperation: 'Operation’s tool',
     roughDefault: 'Default',
     // PW14: a decorative pass's own tool (DecorPass.tsx)
     decorTool: 'Tool',
@@ -2391,6 +2401,17 @@ export const planMessages = {
         what: 'The tool that cuts the [[onion-skin|skins]]. A down-cut bit leaves a clean bottom edge; another tool adds one tool change.',
         unset: 'The profile’s tool, with its feeds',
         more: { article: 'onion-skin', anchor: 'skin-pass' },
+      },
+      finishPattern: {
+        what: 'The marks the face is finished with. Crosshatch needs the face open all around.',
+        why: 'The look depends on tram, tool and material: cut a test piece.',
+        typical: 'Lines (default)',
+        more: { article: 'pass-strategy', anchor: 'finish-pattern' },
+      },
+      floorTool: {
+        what: 'Another end mill for the last level alone: one more tool change. The facing then leaves it the floor allowance.',
+        unset: 'The operation’s tool',
+        more: { article: 'pass-strategy', anchor: 'finish-pattern' },
       },
       decorTool: {
         what: 'The pass’s own tool: a ball; also a bull nose (raster) or a V-bit (crosshatch, spiral, radial, fluting). Perlée takes a flat end mill; elsewhere it is refused.',
@@ -3132,6 +3153,17 @@ export const FINDING_TITLES: Readonly<
       decorThrough: 'Finish near the far side',
       decorPitch: 'Pitch too fine',
       decorGap: 'Flat left between the cuts',
+      // FP1: docs/modes/covering-finish.md#when-it-is-refused
+      coverWall: 'Material beside the pattern',
+      coverClamp: 'Clamp in the pattern’s way',
+      coverPart: 'Another part in the pattern’s way',
+      coverFace: 'Face can’t take the pattern',
+      coverTool: 'Pattern needs a flat end',
+      coverLeave: 'Floor allowance out of range',
+      coverStepover: 'Stepover too wide for the pattern',
+      coverAngles: 'Angles too close',
+      floorTool: 'Floor pass can’t have its own tool',
+      floorLeave: 'Floor allowance too deep',
       notForKind: 'Not for this operation',
       range: 'Value out of range',
       positive: 'Value not above 0',

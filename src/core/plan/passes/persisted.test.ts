@@ -429,7 +429,7 @@ describe('plan.pass.types', () => {
     expect(walls.params['lead']).toMatch(/arc \(default/)
     expect(r.types.find((t) => t.type === 'floor')!.kinds).toEqual({
       pocket: ['floorAllowance'],
-      facing: ['floorAllowance', 'floorPattern'],
+      facing: ['floorPattern', 'floorAllowance', 'angle', 'angle2', 'bothWays'],
     })
     expect(walls.params['finishAllowance']).toMatch(/default/)
     expect(r.types.find((t) => t.type === 'profile')!.shareable).toBe(false)

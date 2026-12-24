@@ -1,13 +1,13 @@
 # Proposal: decorative facing patterns
 
-Status: accepted (2026-12-24; nothing built; [answers](#answers)) · Tracked as hardening [DF1355](hardening.md#intake-user-feedback-goes-here), slices DF1356–DF1361 · Builds on: [decorative finishes](proposal-plan-workbench.md#decorative-finishes), [facing](../modes/plan-v0.1.md#a-face-that-stays-df988), [mark](../modes/design-mark.md), [air pass](../modes/run-air-pass.md) · Research: [2026-12-24-facing-patterns.md](../research/2026-12-24-facing-patterns.md)
+Status: accepted (2026-12-24; FP1 is built: [covering-finish.md](../modes/covering-finish.md); the rest not, [answers](#answers)) · Tracked as hardening [DF1355](hardening.md#intake-user-feedback-goes-here), slices DF1356–DF1361 · Builds on: [decorative finishes](proposal-plan-workbench.md#decorative-finishes), [facing](../modes/plan-v0.1.md#a-face-that-stays-df988), [mark](../modes/design-mark.md), [air pass](../modes/run-air-pass.md) · Research: [2026-12-24-facing-patterns.md](../research/2026-12-24-facing-patterns.md)
 
 The user (2026-12-24) wants facing patterns beyond lines and zigzag: crosshatch, concentric rings, rings that morph from circles into the outline, perlage with the finishing end mill, and brushing with a 12 mm metal brush on a 6 mm shank.
 
 ## Summary
 
-1. The clearing stays as it is. The pattern is a **decorative pass** after it, with its own tool and feeds. That kind of pass exists.
-2. New: with a flat end mill, crosshatch and rings become a **covering finish**. The clearing leaves 0.05 mm, the pattern removes it, and the part comes out on size.
+1. The clearing stays as it is. Crosshatch and rings are the **finish pattern of the facing itself**, in its floor pass (user, 2026-12-24). Perlage and brushing are an operation of their own, [Surface finish](#surface-finish-the-operation).
+2. New: the floor pass becomes a **covering finish**. The clearing leaves 0.05 mm, the pattern removes it, and the part comes out on size.
 3. Outline rings blend circles into the outline along rays from the centre. The largest gap equals the stepover, so no ridge stays uncut.
 4. Perlage and brushing leave the surface where it is. They get an operation of their own, [**Surface finish**](#surface-finish-the-operation), which has a face and no depth. Perlage comes first: today's swirled spots, then touch spots.
 5. The brush is a new tool kind, dragged with the spindle off and pressed 1 mm or more into the face. It is the largest slice.
@@ -29,19 +29,13 @@ Today's decorative passes on a facing cut **below** the face, so the part gets t
 
 ## Which pass gets the pattern
 
-| Option                                                   | Verdict                                                                                                |
-| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| More values of the facing's own pattern (`floorPattern`) | No: the floor pass always uses the operation's tool                                                    |
-| **A decorative pass, extended to land on size**          | **Recommended**: own tool, feeds, order and on/off already exist                                       |
-| A Design feature                                         | No: the geometry does not change; stepover and look belong to tool and feeds. The pattern sits in Plan |
+| Option                                                       | Verdict                                                                                                                                                                                     |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **More values of the facing's own pattern (`floorPattern`)** | **Chosen by the user** (2026-12-24): the pattern is a parameter of the facing, not a pass with its own tool and settings to add. The floor pass gets an optional tool of its own for it     |
+| A decorative pass, extended to land on size                  | First recommended, overruled: the user would add a second pass, and leave, floor pass and pattern would have to be kept in step. The floor pass already has the leave, the feeds and on/off |
+| A Design feature                                             | No: the geometry does not change; stepover and look belong to tool and feeds. The pattern sits in Plan                                                                                      |
 
-**Covering finish**, the rule for crosshatch and rings with a flat or bull nose end mill:
-
-- **Leave** (`stockAxial`, default 0.05 mm, 0.02–0.3): the level before stops this far above the face and the pattern cuts down to the face. The slope finish already hands over stock this way.
-- An existing floor pass is switched off when the pattern is added, in the same undo step: the pattern is the finish. Switched on again, it leaves the same stock.
-- Stepover default 40 % of the tool Ø, the limit of [`plan.facingFinish`](../modes/plan-v0.1.md#a-face-that-stays-df988); never above 90 % of the tool's flat Ø.
-- Feeds: those of a finishing floor pass.
-- With a ball, tapered ball or V-bit the patterns stay grooves below the face, as today.
+The rules (leave, coverage, stepover, feeds, when it is refused) are in [covering-finish.md](../modes/covering-finish.md). With a ball, tapered ball or V-bit the decorative crosshatch stays grooves below the face, as today.
 
 ## What makes a flat end mill's pattern visible
 
@@ -230,8 +224,8 @@ The setup is the truth: a path is trimmed for what the setup contains, and nothi
 
 ## UI
 
-- **Plan › Passes › Add pass › Decorative:** the list becomes small pictures drawn from the real path generator: Crosshatch, Rings, Outline rings, Spiral. The name under each, nothing else.
-- **Fields:** Rings has a two-way switch Circle / Outline; then Stepover, Leave, Angle or Centre, Morph; tool and feeds as in every pass.
+- **Plan › a facing's parameters › Finish pattern:** small pictures drawn from the real path generator: Lines, Crosshatch (FP1), Rings (FP2), Outline rings (FP3). The name under each, nothing else. Then Angles or Centre, Morph, Stepover, Leave and an optional tool.
+- **Add pass › Decorative** keeps the passes of today until FP4 ([Surface finish](#surface-finish-the-operation) takes over Perlage).
 - **Drawing:** the existing relief preview shows direction and spacing.
 - **(i):** what the look depends on, the test cut, and what the simulation cannot show. No sentences on screen.
 - **Surface finish, Design:** Add › **Surface finish** on the selected face or picked shape. The inspector has On, Shape, a two-way switch Brushed / Perlage with small pictures, and Angle.
@@ -245,7 +239,7 @@ The setup is the truth: a path is trimmed for what the setup contains, and nothi
 | Addition                                                   | Characters | How                                                                                                                                                                                                         |
 | ---------------------------------------------------------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Crosshatch with a flat end mill, Leave, touch spots, dwell | 0          | Parameters only                                                                                                                                                                                             |
-| Rings and outline rings                                    | 16         | **One** pass type `rings` with `shape: circle \| outline`                                                                                                                                                   |
+| Rings and outline rings                                    | 16         | Two more values of `floorPattern`                                                                                                                                                                           |
 | Surface finish operation                                   | 0          | `design.surfaceFinish.add` and `.update` stay callable but unlisted, as the plain chamfer tools; code mode finds them by search and the primer names them. Listed, a pair like the mark's costs about 1,000 |
 | Brush                                                      | about 48   | Pass type and tool type `brush`; FP5 first shortens the `type` text of `PassArgSchema` by at least 40                                                                                                       |
 
@@ -255,9 +249,9 @@ Each ends with a program the user can cut on scrap.
 
 | Slice                           | Id     | Content                                                                                                                                                                                                   | The user gets                                                         | Size |
 | ------------------------------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- | ---- |
-| **FP1** Crosshatch              | DF1356 | The covering finish (leave, coverage to the edge, floor pass replaced), crosshatch with flat and bull nose, findings, pictures in Add pass                                                                | A crosshatched face, on size, with the finishing end mill             | M    |
-| **FP2** Rings                   | DF1357 | Pass `rings`, shape circle; arcs, ramp, links                                                                                                                                                             | Concentric rings                                                      | S    |
-| **FP3** Outline rings           | DF1358 | Shape outline: centre, blend, levels, concave rules; tests for the largest gap and for rings not crossing                                                                                                 | Rings that morph into the outline                                     | M    |
+| **FP1** Crosshatch              | DF1356 | The covering finish (leave, coverage to the edge, floor pass replaced), crosshatch with flat and bull nose, findings, the facing's Finish pattern                                                         | A crosshatched face, on size, with the finishing end mill             | M    |
+| **FP2** Rings                   | DF1357 | Pattern `rings`; arcs, ramp, links                                                                                                                                                                        | Concentric rings                                                      | S    |
+| **FP3** Outline rings           | DF1358 | Pattern `outlineRings`: centre, blend, levels, concave rules; tests for the largest gap and for rings not crossing                                                                                        | Rings that morph into the outline                                     | M    |
 | **FP4** Surface finish: perlage | DF1359 | **a** the operation in Design and Plan, with today's swirled spots, on a whole face or a shape; **b** touch spots: the dwell move through post, time and simulation; spot Ø = tool Ø cuts                 | a: perlage on any flat face without a facing · b: perlage by plunging | L    |
 | **FP5** Surface finish: brushed | DF1360 | **a** the brush as a tool, press, the pass on an open face, spindle off through post, checks, simulation, run and resume, test strip; **b** shapes inside a face and pocket floors: ramps, wall clearance | a: a brushed top · b: brushed areas and pocket floors                 | L    |
 | **FP6** Walls and clamps        | DF1361 | Covering patterns beside walls, islands and clamps, and on pocket floors                                                                                                                                  | The same patterns inside pockets                                      | M    |

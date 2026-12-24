@@ -6,6 +6,7 @@
  */
 import type { PassFeeds } from '../feeds'
 import type { DecorStrategy } from '../../toolpath/decorative'
+import type { FloorPattern } from '../plan.dto'
 import type { ResolvedStrategy } from '../strategy'
 
 /**
@@ -115,11 +116,15 @@ export type WallsParams = Pick<
 export interface FloorParams {
   readonly floorAllowance: number
   /** DF1002: a facing's floor level's pattern when set (absent: the clearing's). */
-  readonly floorPattern?: 'zigzag' | 'oneWay'
+  readonly floorPattern?: FloorPattern
+  /** FP1: with a covering pattern (docs/modes/covering-finish.md). */
+  readonly angle?: number
+  readonly angle2?: number
+  readonly bothWays?: 'on' | 'off'
 }
 /** Clearing: a facing's, a pocket's or (in a plan's machining view) a roughing profile's choices. */
 export type ClearParams =
-  | Omit<Resolved<'facing'>, FinishKeys>
+  | Omit<Resolved<'facing'>, FinishKeys | 'angle' | 'angle2' | 'bothWays'>
   | Omit<Resolved<'pocket'>, FinishKeys>
   | Omit<Resolved<'profile'>, FinishKeys>
 /**

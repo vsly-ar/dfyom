@@ -8,6 +8,8 @@
  * on the document it started with, maps each input with `toGeneratorInputs` and runs the
  * generators through the `WorkerPort` (docs/architecture/workers.md#toolpath-cache).
  */
+import { floorFinishOf, type FloorFinish } from './floor-finish'
+import { flooredPlanOperation } from './passes/floor-tool'
 import type { AppError } from '../../shared/errors/app-error'
 import { fail, Ok, type AppResult, type Option } from '../../shared/result'
 import {
@@ -287,6 +289,10 @@ export interface PlanOperationInput {
   readonly roughingFloor?: number
   /** DF280: the stock a sloped floor's clearing leaves on the slope (normal, mm). */
   readonly slopeLeave?: number
+  /** FP1: what a facing leaves for its floor pass of another tool (floor-finish.ts). */
+  readonly floorFinish?: FloorFinish
+  /** FP1: that pass's own operation (`<op>_floor`): the floor level alone. */
+  readonly floorOnly?: true
   /**
    * A clone group (hardening DF146) of a kind cut one operation at a time (facing, pocket,
    * profile, Line): each instance's own `material`, `restAfter` and `roughingFloor` by design
@@ -719,6 +725,8 @@ function computeInputs(
             seconds: undefined,
             before: undefined,
           }))
+    // FP1: what the facing leaves follows the floor pass after it
+    const floorFinish = floorFinishOf(plan, op, port)
     chain = hashJson({
       previous: chain,
       index,
@@ -750,6 +758,7 @@ function computeInputs(
         ? {}
         : { bevelFinish: { ...coneOf(finish.tool), tipOffset: finish.tipOffset } }),
       ...(slopeCut === undefined ? {} : { slopeCut }),
+      ...(floorFinish === undefined ? {} : { floorFinish }),
     })
     const previousPlanOperationId = previous
     previous = op.id
@@ -943,6 +952,8 @@ function computeInputs(
       ...(settingsOf(plan.dto, op).slopeLeave === undefined
         ? {}
         : { slopeLeave: settingsOf(plan.dto, op).slopeLeave }),
+      ...(floorFinish === undefined ? {} : { floorFinish }),
+      ...(flooredPlanOperation(op.id) === undefined ? {} : { floorOnly: true as const }),
       machine: plan.machine,
       ...(throughDepths.size === 0 ? {} : { throughDepths }),
       ...(tabLifts.size === 0 ? {} : { tabLifts }),

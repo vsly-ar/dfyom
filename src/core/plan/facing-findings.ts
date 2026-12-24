@@ -3,6 +3,7 @@
  * overshoot is not cut there and its tool leaves the frame's corners round; the rule is the reason
  * (`FacingClosed`). Doc: docs/plans/proposal-stock-and-part.md#a-facing-and-the-hold-of-the-other-face-df998
  */
+import { flooredPlanOperation, floorPlanOperationId } from './passes/floor-tool'
 import type { Region2dPort } from '../geometry/2d/port'
 import { Quantity } from '../quantity/quantity'
 import type { FacingClosed } from '../toolpath/requests/waste'
@@ -63,7 +64,10 @@ export function facingFinishFindings(plan: LoadedPlan): PlanWarning[] {
   if (!METALS.has(plan.stock.material.class)) return []
   const all = plan.dto.design.part.operations
   return plan.setups.flatMap((setup) => {
-    const own = plan.operations.filter((o) => setup.operations.some((x) => x.id === o.id))
+    const own = plan.operations.filter(
+      (o) =>
+        setup.operations.some((x) => x.id === o.id) && flooredPlanOperation(o.id) === undefined,
+    )
     const faced = own.filter((o) =>
       faceStays(
         all.find((d) => d.id === o.designOperationIds[0]),
@@ -81,14 +85,16 @@ export function facingFinishFindings(plan: LoadedPlan): PlanWarning[] {
       )
       if (over) return []
       // a pattern the user chose, for the levels or the floor level (DF1002)
-      const chosen = settingsOf(plan.dto, op).strategy
+      // FP1: a floor pass with a tool of its own cuts the floor level
+      const last = plan.operations.find((o) => o.id === floorPlanOperationId(op.id)) ?? op
+      const chosen = settingsOf(plan.dto, last).strategy
       if (chosen.pattern !== undefined || chosen.floorPattern !== undefined) return []
-      const { strategy, passFeeds } = evaluateOperation(plan, op)
+      const { strategy, passFeeds } = evaluateOperation(plan, last)
       if (strategy.kind !== 'facing' || (strategy.floorPattern ?? strategy.pattern) !== 'zigzag')
         return []
-      const last = passFeeds.find((p) => p.pass === 'floor') ?? passFeeds[0]
-      const stepover = last?.fields.stepover.mapOr(undefined, (v) => v.value)
-      const own = toolFinishStepover(plan.dto, op.tool, plan.units)
+      const cut = passFeeds.find((p) => p.pass === 'floor') ?? passFeeds[0]
+      const stepover = cut?.fields.stepover.mapOr(undefined, (v) => v.value)
+      const own = toolFinishStepover(plan.dto, last.tool, plan.units)
       const finish =
         own === undefined ? stepover : Quantity.fromDTO(own).mapOr(stepover, (q) => q.canonical)
       if (stepover === undefined || finish === undefined) return []

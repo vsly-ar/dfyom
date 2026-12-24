@@ -3,6 +3,7 @@
  * feeds, and every finding of `plan.warning.list`. Derived on every call, never stored.
  * Doc: docs/modes/plan-v0.1.md (Tool assignment and checks, Feeds and speeds, Pass strategies)
  */
+import { flooredPlanOperation } from './passes/floor-tool'
 import { neighbourSlotFindings } from './neighbour-findings'
 import { None, Option, Some } from '../../shared/result'
 import { partIssueText } from '../design/issue-text'
@@ -41,6 +42,8 @@ import {
   type ResolvedFeeds,
 } from './feeds'
 import { passShapes } from './passes/derive'
+import { coverFindings } from './cover-findings'
+import { coverReach, coverStepover, coverStepoverIssue, isCoverPattern } from './passes/cover'
 import { decorIssues, resolveDecor } from './passes/decor'
 import { decorPlanOperationId, roughPlanOperationId } from './passes/roughing'
 import {
@@ -85,6 +88,7 @@ import {
   bevelRoughables,
   bevelTerraces,
   cutPassOf,
+  operationPasses,
   targetOf,
   type OperationSettings,
 } from './passes/persisted'
@@ -804,6 +808,59 @@ function evaluated(
         message: `${FEED_FIELD_LABEL[field].toLowerCase()} has no entered, preset or calculator value`,
         params: {},
       })
+  // FP1: a floor pass with a tool of its own (docs/modes/covering-finish.md#a-tool-of-its-own)
+  const face = ops[0]
+  const ownFloor = flooredPlanOperation(op.id) !== undefined
+  if (
+    ownFloor &&
+    strategy.kind === 'facing' &&
+    face?.kind === 'facing' &&
+    !isCoverPattern(strategy.floorPattern) &&
+    (strategy.floorAllowance ?? 0) >= face.depth.canonical - 1e-9
+  )
+    push({
+      field: 'passes.floor.floorAllowance',
+      rule: 'floorLeave',
+      message: 'a floor pass with its own tool must leave the clearing something to cut',
+      params: { max: face.depth.canonical },
+    })
+  if (
+    !ownFloor &&
+    operationPasses(plan.dto, op).some(
+      (p) => p.type === 'floor' && p.enabled && p.tool !== undefined,
+    )
+  )
+    push({
+      field: 'passes.floor.tool',
+      rule: 'floorTool',
+      message: "here the floor pass cuts with the operation's tool: take its own tool off",
+      params: {},
+    })
+  // FP1: a covering floor pattern on the tool, and open all around the face
+  const covers = strategy.kind === 'facing' && isCoverPattern(strategy.floorPattern)
+  if (strategy.kind === 'facing' && (covers || (ownFloor && t.type === 'bullNoseEndMill'))) {
+    const cutter = toolpathTool(t, op.tool ?? '')
+    const stepover = passFeeds
+      .find((p) => p.pass === 'floor')
+      ?.fields.stepover.map((v) => v.value)
+      .unwrapOr(coverStepover(cutter))
+    const on = setupOf(plan, op.id)
+    const wide = coverStepoverIssue(stepover ?? coverStepover(cutter), cutter)
+    if (wide !== undefined) push({ ...wide, field: `passes.floor.${wide.field}` })
+    else if (covers && wallsPort !== undefined && on !== undefined && ops[0] !== undefined)
+      for (const f of coverFindings(
+        plan,
+        on,
+        ops[0].id,
+        {
+          reach: coverReach(stepover ?? coverStepover(cutter), cutter.diameter),
+          overshoot: strategy.overshoot,
+          radius: cutter.diameter / 2,
+        },
+        wallsPort,
+      ))
+        push(f)
+  }
   const stepdown = feeds.fields.stepdown.map((v) => v.value)
   if (slot !== undefined && slotLimit !== undefined && 'stepdown' in slotLimit) {
     const load = overSlot(slot, slotLimit.stepdown)
@@ -828,6 +885,7 @@ function evaluated(
     ...checkInput,
     reach,
     ...(stepdown.isSome() ? { stepdown: stepdown.unwrap() } : {}),
+    ownFloor,
   }))
     // PW14: a decorative operation is not its pocket's clearing: only its reach applies
     if (decor !== undefined && f.field !== 'stickout') continue

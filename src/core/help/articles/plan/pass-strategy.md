@@ -108,6 +108,16 @@ The material the clearing leaves on the floor for a floor pass. Only with a floo
 
 Typical: 0.2 mm.
 
+## Finish pattern
+
+A facing's last level is finished in **Lines** (its rows) or in **Crosshatch**: two sets of crossing rows over the whole face, cut down to its size with a flat or bull nose end mill. The clearing leaves the **Floor allowance** for it. **Stepover** is the distance between rows, at most 90 % of the flat end's diameter; the angles are measured from the machine's X axis and must be 15° apart.
+
+The tool runs past the edge all around, so the face must be open: a wall, a clamp or another part beside it is an error. **Floor tool** finishes with another end mill than the one that clears.
+
+The sheen depends on the machine's tram, the tool's end grind and the material, and the simulation cannot show it. Cut a test piece.
+
+Typical: stepover 40 % of the tool diameter, 45° and 135°, floor allowance 0.05 mm.
+
 ## Tip offset
 
 A V-bit's point has no surface speed: it scrapes rather than cuts. A chamfer's tip offset runs the point this far below the bevel, in air the earlier cuts left (the pocket or hole below, the slot of a profile), and moves the path out by the same amount × tan(half the angle), so the side of the cone cuts the same bevel.

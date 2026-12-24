@@ -45,11 +45,13 @@ import { Quantity, type ParseContext } from '../quantity/quantity'
 import { defaultCornerRadius } from '../toolpath/corner-rounding'
 import { edgeChamferPasses, FILLET_SCALLOP } from '../toolpath/edge-chamfer'
 import type { SlotLimit } from '../toolpath/slot-levels'
+import { COVER_LEAVE, coverIssues, CROSS_ANGLE, isCoverPattern } from './passes/cover'
 import {
   DIRECTIONS,
   DRILL_CYCLES,
   FACING_AXES,
   FACING_PATTERNS,
+  FLOOR_PATTERNS,
   ENTRIES,
   OFF_ON,
   SPRING_PASS,
@@ -59,6 +61,7 @@ import {
   LEADS,
   CUT_ORDERS,
   MARGIN_SIDES,
+  type FloorPattern,
   type StrategyDTO,
 } from './plan.dto'
 
@@ -80,6 +83,8 @@ export const STRATEGY_KEYS: Readonly<Record<OperationKind, readonly StrategyKey[
     'floorAllowance',
     // DF1002: the floor pass's own pattern
     'floorPattern',
+    // FP1: a covering floor pattern's rows one way or both
+    'bothWays',
     // PW14: a decorative pass's (passes/decor.ts)
     'depthMax',
     'depthMin',
@@ -303,7 +308,7 @@ export const StrategyArgSchema = z
     floorAllowance: clear(Src).describe(
       'Floor pass (pocket/facing): floor stock the cut leaves for it; default 0.2 mm / 0.008"',
     ),
-    floorPattern: clear(z.enum(FACING_PATTERNS)).describe(
+    floorPattern: clear(z.enum(FLOOR_PATTERNS)).describe(
       "Facing's floor pass: its level's pattern; default the clearing's pattern",
     ),
     cornerRadius: clear(Src).describe('Rough ring corners: default D/4; 0 = sharp'),
@@ -563,7 +568,14 @@ export type ResolvedStrategy =
        * DF1002: with a floor pass, its level's pattern when set; absent: `pattern`.
        * Doc: docs/modes/plan-v0.1.md#the-floor-levels-own-pattern-df1002
        */
-      readonly floorPattern?: 'zigzag' | 'oneWay'
+      readonly floorPattern?: FloorPattern
+      /**
+       * FP1: a covering floor pattern's row directions (degrees, in the setup's frame) and whether
+       * its rows run both ways. Doc: docs/modes/covering-finish.md#crosshatch
+       */
+      readonly angle?: number
+      readonly angle2?: number
+      readonly bothWays?: 'on' | 'off'
     }
   | {
       readonly kind: 'pocket'
@@ -786,8 +798,17 @@ export function resolveStrategy(
   // DF220 A1 (proposal-arcs.md AQ2): half the tool radius
   const cornerRadius = mm(s.cornerRadius).unwrapOr(defaultCornerRadius(D))
   // PW6: only with their pass (absent keys keep today's resolved strategy and requests)
+  // FP1: a covering pattern has its own leave
+  const cover = kind === 'facing' && c.floor === true && isCoverPattern(s.floorPattern)
   const floor =
-    c.floor === true ? { floorAllowance: mm(s.floorAllowance).unwrapOr(DEF.floorAllowance[u]) } : {}
+    c.floor === true
+      ? {
+          floorAllowance: mm(s.floorAllowance).unwrapOr(
+            (cover ? COVER_LEAVE : DEF.floorAllowance)[u],
+          ),
+        }
+      : {}
+  const angle = mm(s.angle).unwrapOr(CROSS_ANGLE)
   const spring = s.springPass === 'on' ? { springPass: 'on' as const } : {}
   // PW13: the walls pass's options, only when set (absent keys keep today's strategy and requests)
   const walls = {
@@ -815,6 +836,13 @@ export function resolveStrategy(
         ...floor,
         ...(c.floor === true && s.floorPattern !== undefined
           ? { floorPattern: s.floorPattern }
+          : {}),
+        ...(cover
+          ? {
+              angle,
+              angle2: mm(s.angle2).unwrapOr(angle + 90),
+              bothWays: s.bothWays ?? ('on' as const),
+            }
           : {}),
       }
     case 'pocket': {
@@ -1411,6 +1439,18 @@ export function strategyIssues(
   if (r.kind === 'facing' && r.overshoot < 0) bad('overshoot', 'nonNegative', 'must be ≥ 0')
   if ((r.kind === 'facing' || r.kind === 'pocket') && (r.floorAllowance ?? 1) <= 0)
     bad('floorAllowance', 'positive', 'must be > 0')
+  // FP1 (docs/modes/covering-finish.md#when-it-is-refused)
+  const faced = c.ops[0]
+  if (r.kind === 'facing' && isCoverPattern(r.floorPattern) && faced?.kind === 'facing')
+    for (const x of coverIssues(
+      {
+        leave: r.floorAllowance ?? 0,
+        ...(r.angle === undefined ? {} : { angle: r.angle }),
+        ...(r.angle2 === undefined ? {} : { angle2: r.angle2 }),
+      },
+      faced.depth.canonical,
+    ))
+      bad(x.field, x.rule, x.message, x.params)
   if (r.kind === 'pocket' && r.floorAllowance !== undefined && r.breakthrough !== undefined)
     bad('floorAllowance', 'throughFloor', 'a through pocket has no floor to finish')
   if (r.kind === 'pocket' || r.kind === 'profile') {

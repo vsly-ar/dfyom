@@ -253,7 +253,7 @@ export function openingRegion(
  * Blind drillings listed in `asCut` (DF135 C4: as-cut removals) clear their disc to their full
  * diameter depth; other drillings clear nothing here.
  */
-function clearsOf(
+export function clearsOf(
   ops: readonly OperationGeometry[],
   direction: Direction,
   frame: Direction,

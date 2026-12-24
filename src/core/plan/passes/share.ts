@@ -8,7 +8,7 @@
 import { deepEqual } from '../../library/snapshot'
 import type { PassDTO, PassTargetDTO, PlanDTO, PlanOperationDTO, SetupDTO } from '../plan.dto'
 import { splitBySlope } from '../slope-neighbours'
-import { OVERRIDABLE, ownsTool, SHAREABLE } from './fields'
+import { OVERRIDABLE, SHAREABLE } from './fields'
 import { passTypesInOrder, targetOf, uniquePassId } from './persisted'
 
 export interface ShareContext {
@@ -50,7 +50,7 @@ export function joinTarget(own: PassDTO, into: PassDTO, op: string): PassTargetD
     overrides[k] = mine[k]
   }
   if (!deepEqual(own.feeds ?? null, into.feeds ?? null)) return undefined
-  if (ownsTool(own.type) && own.tool !== into.tool) return undefined
+  if (own.tool !== into.tool) return undefined
   return {
     op,
     ...(Object.keys(overrides).length === 0
@@ -270,7 +270,11 @@ export function separateUnlike(setup: SetupDTO, sameCut: ShareContext['sameCut']
   let changed = false
   for (const p of setup.passes) {
     // an own tool is the pass's, whatever its targets'
-    if (p.targets.length < 2 || p.type === 'rough' || (p.type === 'skin' && p.tool !== undefined)) {
+    if (
+      p.targets.length < 2 ||
+      p.type === 'rough' ||
+      (p.type !== 'clear' && p.tool !== undefined)
+    ) {
       out.push(p)
       continue
     }

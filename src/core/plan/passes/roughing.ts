@@ -26,6 +26,7 @@ import { BEVEL_LEAVE, bevelRoughables, defaultPassTypes, roughable, targetOf } f
 import { mmLength } from '../aids'
 import { cutPasses } from './cut-pass'
 import { expandLasers, laseredPlanOperation, laserPlanOperationId } from './laser'
+import { floorOperations, floorPlanOperationId, flooredPlanOperation } from './floor-tool'
 import { expandSkins, runZRef, skinnedPlanOperation, skinPlanOperationId } from './skin'
 
 /** The plan operation a `rough` pass's target `op` is roughed by (in the machining view). */
@@ -47,30 +48,38 @@ export function decoratedPlanOperation(id: string): string | undefined {
 /**
  * The stored plan operation a machining-view operation of its own tool belongs to: a roughing
  * pass's (`<op>_rough`, PW8), a decorative pass's (`<op>_texture`, …, PW14), a skin pass's
- * (`<op>_skin`) or a laser fill's on its floor (`<op>_laserFill`, LZ6); undefined for the others.
+ * (`<op>_skin`), a floor pass's (`<op>_floor`, FP1) or a laser fill's on its floor
+ * (`<op>_laserFill`, LZ6); undefined for the others.
  */
 export const ownerPlanOperation = (id: string): string | undefined =>
   roughedPlanOperation(id) ??
   decoratedPlanOperation(id) ??
   skinnedPlanOperation(id) ??
+  flooredPlanOperation(id) ??
   laseredPlanOperation(id)
 
-/** The machining-view operation ids of `op`'s own-tool passes (roughing, decorations, skin, laser). */
+/** The machining-view operation ids of `op`'s own-tool passes (roughing, decorations, skin, floor, laser). */
 export const ownToolOperationIds = (op: string): string[] => [
   roughPlanOperationId(op),
   ...DECOR_TYPES.map((t) => decorPlanOperationId(op, t)),
   skinPlanOperationId(op),
+  floorPlanOperationId(op),
   ...LASER_WORK_TYPES.map((t) => laserPlanOperationId(op, t)),
 ]
 
 /**
- * The machining-view operation a pass of `type` with its own tool on plan operation `op` is
- * machined as (`<op>_rough`, `<op>_<type>`, `<op>_skin`); undefined for a pass cut by `op` itself.
+ * The machining-view operation a pass with its own tool on plan operation `op` is machined as
+ * (`<op>_rough`, `<op>_<type>`, `<op>_skin`, a floor pass's with a tool `<op>_floor`); undefined
+ * for a pass cut by `op` itself.
  * Its feeds and their locks are that operation's (hardening DF863).
  */
-export function passPlanOperationId(op: string, type: string): string | undefined {
+export function passPlanOperationId(
+  op: string,
+  { type, tool }: { readonly type: string; readonly tool?: string | undefined },
+): string | undefined {
   if (type === 'rough') return roughPlanOperationId(op)
   if (type === 'skin') return skinPlanOperationId(op)
+  if (type === 'floor') return tool === undefined ? undefined : floorPlanOperationId(op)
   return isDecorType(type) ? decorPlanOperationId(op, type) : undefined
 }
 
@@ -87,7 +96,7 @@ export function ownPassTarget(
   for (const [setup, s] of plan.setups.entries())
     for (const pass of s.passes) {
       if (!pass.enabled) continue
-      const target = pass.targets.find((t) => passPlanOperationId(t.op, pass.type) === id)
+      const target = pass.targets.find((t) => passPlanOperationId(t.op, pass) === id)
       if (target !== undefined) return { setup, pass, target }
     }
   return undefined
@@ -194,7 +203,7 @@ function withCutPasses(plan: PlanDTO, view: PlanDTO): PlanDTO {
   if (!plan.setups.some((s) => s.passes.some((p) => p.targets.some((t) => t.cut !== undefined))))
     return view
   const cut = new Set(
-    cutPasses(plan).valid.map(({ op, pass }) => passPlanOperationId(op.id, pass.type) ?? op.id),
+    cutPasses(plan).valid.map(({ op, pass }) => passPlanOperationId(op.id, pass) ?? op.id),
   )
   if (cut.size === 0) return view
   return {
@@ -206,12 +215,14 @@ function withCutPasses(plan: PlanDTO, view: PlanDTO): PlanDTO {
   }
 }
 
-/** `plan` with its `rough` and decorative passes as operations of their own. */
+/** `plan` with its `rough`, decorative and own-tool floor passes as operations of their own. */
 function expandOwnTools(plan: PlanDTO): PlanDTO {
   const rough = (p: PassDTO) => p.type === 'rough' && p.enabled && p.tool !== undefined
   // PW14: a decorative pass with a tool is its own operation too (`<op>_<type>`)
   const decor = (p: PassDTO) => isDecorType(p.type) && p.enabled && p.tool !== undefined
-  if (!plan.setups.some((s) => s.passes.some((p) => rough(p) || decor(p)))) {
+  // FP1: a facing's floor pass with a tool cuts the floor level alone (`<op>_floor`)
+  const floor = (p: PassDTO) => p.type === 'floor' && p.enabled && p.tool !== undefined
+  if (!plan.setups.some((s) => s.passes.some((p) => rough(p) || decor(p) || floor(p)))) {
     return plan
   }
   const part: PartDTO = { ...plan.design.part, operations: [...plan.design.part.operations] }
@@ -227,6 +238,12 @@ function expandOwnTools(plan: PlanDTO): PlanDTO {
     for (const pass of setup.passes) {
       if (isDecorType(pass.type)) {
         if (decor(pass)) added.push(...decorOperations(setup, pass, passes))
+        continue
+      }
+      if (floor(pass)) {
+        const own = floorOperations(plan, setup, pass)
+        added.push(...own.operations)
+        passes.push(...own.passes)
         continue
       }
       if (pass.type !== 'rough') {
@@ -429,15 +446,16 @@ function skinlessParams(f: PlanWarning): PlanWarning {
 /**
  * Findings of the machining view on the operation they belong to (PW8): a roughing operation's
  * (`<op>_rough`) go to the operation it roughs, its fields as the rough pass's (DF862:
- * `passes.rough.spindleSpeed`; its stock fields as the pass's stock to leave). A skin pass with
- * the profile's tool and feeds finds what the profile's own cut does: said once.
+ * `passes.rough.spindleSpeed`; its stock fields as the pass's stock to leave). What a
+ * skin or floor pass finds as the operation's own cut does is said once.
  */
 export function ownerFindings(findings: PlanWarning[]): PlanWarning[] {
   const text = (f: PlanWarning, id: string | undefined) =>
     JSON.stringify([id, f.code, f.message, f.field, skinlessParams(f).params])
   const said = new Set(findings.map((f) => text(f, f.planOperationId)))
   const own = findings.filter((f) => {
-    const of = f.planOperationId === undefined ? undefined : skinnedPlanOperation(f.planOperationId)
+    const id = f.planOperationId
+    const of = id === undefined ? undefined : (skinnedPlanOperation(id) ?? flooredPlanOperation(id))
     return of === undefined || !said.has(text(f, of))
   })
   return own.map((found) => {
@@ -460,6 +478,19 @@ export function ownerFindings(findings: PlanWarning[]): PlanWarning[] {
         ...f,
         planOperationId: skinned,
         ...(f.field === undefined ? {} : { field: `passes.skin.${f.field}` }),
+      }
+    const floored = id === undefined ? undefined : flooredPlanOperation(id)
+    if (floored !== undefined)
+      return {
+        ...f,
+        planOperationId: floored,
+        ...(f.field === undefined
+          ? {}
+          : {
+              field: f.field.startsWith('passes.')
+                ? f.field
+                : `passes.floor.${f.field.replace(/^strategy\./, '')}`,
+            }),
       }
     const drawn = id === undefined ? undefined : laseredPlanOperation(id)
     if (drawn !== undefined)

@@ -2,10 +2,12 @@
  * A facing's request (the `rough` pass of a facing): rows over the face, or (WH-D) a region
  * pocket around the workholding. Doc: docs/modes/workholding.md#keep-out-in-toolpaths
  */
-import { Err, Ok, type AppResult } from '../../../shared/result'
+import { Err, fail, Ok, type AppResult } from '../../../shared/result'
 import type { Vec2 } from '../../geometry/model'
 import { line, type Region } from '../../geometry/2d/model'
+import { coverReach, isCoverPattern, type CoverPattern } from '../../plan/passes/cover'
 import type { DerivedPass, PassOfType } from '../../plan/passes/model'
+import { coverOf } from './cover'
 import { facingRegion, keepOutRegion, regionFacingArea } from '../keep-out'
 import type { GeneratorRequest } from '../request'
 import type { FacingOperation, FacingWindow } from '../model'
@@ -30,12 +32,23 @@ export function facingRequest(
   passes: readonly DerivedPass[],
 ): AppResult<GeneratorRequest> {
   const floor = floorOf(passes)
-  return single(ctx, 'facing').andThen((face) => {
+  const own = ctx.input.floorOnly === true
+  return single(ctx, 'facing').andThen((whole) => {
+    // FP1: a floor pass of another tool cuts the floor level (`<op>_floor`)
+    const finish = ctx.input.floorFinish
+    const face = finish === undefined ? whole : { ...whole, depth: whole.depth - finish.leave }
     // DF280: a sloped floor is cleared in stepped levels down the slope
     const sloped = slopedOf(face)
     if (sloped !== undefined) return slopeRoughRequest(ctx, pass, passes, sloped)
     // DF280 slice 2: a flat facing after a sloped floor on its face skips what is already cut
-    if (ctx.input.slopeTruth !== undefined && ctx.region2d !== undefined) {
+    // (not under a covering pattern: it needs its leave everywhere)
+    if (
+      ctx.input.slopeTruth !== undefined &&
+      ctx.region2d !== undefined &&
+      !isCoverPattern(floor?.params.floorPattern) &&
+      !own &&
+      (finish?.reach ?? 0) === 0
+    ) {
       const area =
         face.region === undefined
           ? Ok(facingRegion(ctx.stock.length, ctx.stock.width, 0))
@@ -48,9 +61,18 @@ export function facingRequest(
       if ('request' in g) return Ok(g.request)
       return flatFacing(g.ctx, pass, passes, face, floor)
     }
-    return flatFacing(ctx, pass, passes, face, floor)
+    if (finish !== undefined) return facingOf(ctx, pass, passes, face, -whole.depth, finish.reach)
+    return flatFacing(ctx, pass, passes, face, floor).map((r) => (own ? lastLevel(r) : r))
   })
 }
+
+/** FP1: `r` with its last cut alone: the floor level. */
+const lastLevel = (r: GeneratorRequest): GeneratorRequest =>
+  r.kind === 'facing'
+    ? { ...r, inputs: r.inputs.slice(-1) }
+    : r.kind === 'regionPocket'
+      ? { ...r, inputs: r.inputs.slice(-1) }
+      : r
 
 function flatFacing(
   ctx: RequestContext,
@@ -62,6 +84,8 @@ function flatFacing(
   // PW6: a floor pass: the facing stops its allowance above the face depth, then one more
   // level at the depth at the floor pass's feeds (its passes are `floor`)
   const lift = floor?.params.floorAllowance ?? 0
+  if (floor !== undefined && isCoverPattern(floor.params.floorPattern))
+    return coveredFacing(ctx, pass, passes, face, floor, floor.params.floorPattern)
   // DF988: an allowance of the whole depth: the floor pass is the only level
   if (floor !== undefined && lift >= face.depth - 1e-9)
     return floorOnly(ctx, pass, passes, face, floor)
@@ -90,7 +114,7 @@ function flatFacing(
               // DF1002: the floor level's own pattern
               strategy: {
                 ...i.strategy,
-                pattern: floor.params.floorPattern ?? i.strategy.pattern,
+                pattern: rowsOf(floor, i.strategy.pattern),
                 floorPass: true,
               },
             },
@@ -118,6 +142,67 @@ function flatFacing(
   )
 }
 
+/**
+ * FP1: the facing down to the leave, then its floor pass as a covering pattern at the face.
+ * Doc: docs/modes/covering-finish.md
+ */
+function coveredFacing(
+  ctx: RequestContext,
+  pass: PassOfType<'clear'>,
+  passes: readonly DerivedPass[],
+  face: FacingOperation,
+  floor: PassOfType<'floor'>,
+  pattern: CoverPattern,
+): AppResult<GeneratorRequest> {
+  const leave = floor.params.floorAllowance
+  const { stock, tool, machine, input } = ctx
+  return floorCutting(floor, ctx.id, tool).andThen((c) =>
+    facingOf(
+      ctx,
+      pass,
+      passes,
+      { ...face, depth: face.depth - leave },
+      -face.depth,
+      coverReach(c.stepover, tool.diameter),
+    ).andThen((r): AppResult<GeneratorRequest> => {
+      // cut around something: the plan refuses the pattern there (`coverFindings`)
+      if (r.kind !== 'facing')
+        return fail('plan.check', 'the pattern needs a face without anything in its way', {
+          where: 'coveredFacing',
+          data: { planOperationId: ctx.id },
+        })
+      const i = r.inputs[0]!
+      const reach =
+        machine === undefined
+          ? undefined
+          : facingWindow('xy', machine, input.setup, [stock.length, stock.width])
+      const top = Math.min(ctx.band.top ?? Infinity, -face.depth + leave)
+      return coverOf(ctx, pattern, floor, face, c, reach, i.strategy.window, windowRegion).map(
+        (cover) => ({
+          ...r,
+          inputs: [
+            i,
+            {
+              ...i,
+              material: { ...ctx.band, top },
+              cutting: c,
+              operation: face,
+              strategy: { ...i.strategy, floorPass: true as const },
+              cover,
+            },
+          ],
+        }),
+      )
+    }),
+  )
+}
+
+/** The rows of a floor pass that has no covering pattern. */
+const rowsOf = (floor: PassOfType<'floor'>, own: 'zigzag' | 'oneWay'): 'zigzag' | 'oneWay' => {
+  const p = floor.params.floorPattern
+  return p === undefined || isCoverPattern(p) ? own : p
+}
+
 /** DF988: the facing as its floor pass alone, at that pass's feeds. */
 function floorOnly(
   ctx: RequestContext,
@@ -138,7 +223,7 @@ function floorOnly(
               cutting: c,
               strategy: {
                 ...i.strategy,
-                pattern: floor.params.floorPattern ?? i.strategy.pattern,
+                pattern: rowsOf(floor, i.strategy.pattern),
                 floorPass: true,
               },
             },
@@ -165,6 +250,8 @@ function facingOf(
   operation: FacingOperation,
   /** The face's z: with a floor pass that pass's (DF970). */
   lowest: number,
+  /** FP1: how far past a frame it opens into the waste it cuts at least (mm). */
+  least = 0,
 ): AppResult<GeneratorRequest> {
   const { input, region2d, stock, wcs, turned, tool, base, machine } = ctx
   // PF3: a region facing on a framed part's top or bottom (a whole-face facing faces the frame,
@@ -195,8 +282,9 @@ function facingOf(
           const b = wasteBand(ctx.band)
           return Object.keys(b).length === 0 ? {} : { material: b }
         })()
-  return paramsOf(pass, 'facing', ctx.id).andThen((s) =>
-    (Ok(operation) as AppResult<FacingOperation>).andThen((operation) =>
+  return paramsOf(pass, 'facing', ctx.id).andThen((own) => {
+    const s = part === undefined ? own : { ...own, overshoot: Math.max(own.overshoot, least) }
+    return (Ok(operation) as AppResult<FacingOperation>).andThen((operation) =>
       milling(pass, passes, ctx.id, ctx.tool).andThen((c): AppResult<GeneratorRequest> => {
         // DF256: the tool centre clipped to the work area on the chosen machine axes
         const window =
@@ -299,8 +387,8 @@ function facingOf(
           ],
         })
       }),
-    ),
-  )
+    )
+  })
 }
 
 /** Far enough to stand for an open side of the window (mm). */

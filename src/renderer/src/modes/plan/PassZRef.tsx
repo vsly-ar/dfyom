@@ -15,6 +15,7 @@ export function PassZRef({
   plan,
   target,
   type,
+  tool,
   units,
   readOnly,
   findings,
@@ -23,12 +24,14 @@ export function PassZRef({
   /** The stored plan operation the pass cuts. */
   target: string
   type: PassType
+  /** The pass's own tool: a floor pass is a tool run only with one. */
+  tool?: string | undefined
   units: UnitSystem
   readOnly: boolean
   /** The operation's findings (`passes.<type>.zRef` ones are the run's). */
   findings: readonly PlanWarning[]
 }): React.JSX.Element | null {
-  const id = passPlanOperationId(target, type)
+  const id = passPlanOperationId(target, { type, tool })
   const op = machiningDTO(plan)
     .setups.flatMap((s) => s.operations)
     .find((o) => o.id === id)

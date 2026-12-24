@@ -157,7 +157,11 @@ export const PASS_FIELDS: {
   walls: { pocket: WALLS, profile: WALLS, drilling: BORE_WALLS },
   // PW6: floor finishing of a pocket or a facing (an optional pass, added by the user)
   // DF1002: a facing's floor level has its own pattern
-  floor: { pocket: ['floorAllowance'], facing: ['floorAllowance', 'floorPattern'] },
+  // FP1: a covering pattern's row directions, and whether the rows run both ways
+  floor: {
+    pocket: ['floorAllowance'],
+    facing: ['floorPattern', 'floorAllowance', 'angle', 'angle2', 'bothWays'],
+  },
   profile: { profile: CUT_PROFILE },
   drill: {
     drilling: [
@@ -294,6 +298,12 @@ export const isCutType = (t: PassType): boolean =>
 
 /** The types with a tool of their own (PW8 `rough`, PW14 the decorative ones; `skin` may have). */
 export const ownsTool = (t: PassType): boolean => t === 'rough' || t === 'skin' || isDecorType(t)
+
+/** FP1: whether `p` is a tool run of its own: those types, and a floor pass with a tool. */
+export const hasOwnTool = (p: {
+  readonly type: PassType
+  readonly tool?: string | undefined
+}): boolean => ownsTool(p.type) || (p.type === 'floor' && p.tool !== undefined)
 export const CUT_TYPES: readonly PassType[] = PASS_TYPES.filter(isCutType)
 
 /**
