@@ -1,10 +1,10 @@
 /**
  * The room the levels of a bevel leave the body of the V-bit (DF1396). A bevel wider than the
  * cutting edge is cut in levels, and above its cone a deep level passes where the levels above cut.
- * Here the rings cut a field of the bevel's own metal in the order they run, read as the material
- * check reads the stock, so a ring that would put the body into metal the levels above left is found
- * while the path is made, and ends sooner. The check itself is not asked and not changed: it judges
- * the finished program against the whole stock.
+ * Here the rings cut a field of the bevel's own metal in the order they run. Read as the material
+ * check reads the stock, it tells whether the body would meet metal the levels above left. Read
+ * finely, out to the tool's radius (`clear`), it says where such a bevel's rings must end. The check
+ * itself is not asked and not changed: it judges the finished program against the whole stock.
  * Doc: docs/modes/edge-chamfers.md#room-in-levels
  *
  * Pure, headless, float64.
@@ -17,13 +17,17 @@ import { cuttingHeight, FOOTPRINT_INSET, travelTop } from './material-check'
 import type { Move, ToolpathTool } from './model'
 import { segLength, segPoint, segSlice, type Seg3 } from './path'
 import { feedPieces, STOCK_CELL, StockHeights } from './stock-heights'
+import { reachSurface, toolProfile } from './tool-profile'
 
 /** What the material check allows over the cone (mm). */
 const SLACK = 0.05
 /** Places along a ring are asked this far apart (mm). */
 const STEP = 0.1
-/** A ring that ends sooner keeps its body this much nearer its radius clear than the check asks. */
-const TIGHTER = STOCK_CELL
+/** Cell of the field when the whole body is kept clear (mm), and the most cells it may have. */
+const FINE_CELL = 0.1
+const MOST_CELLS = 3e6
+/** What the whole body may stand in metal by such a field (mm): its sampling. */
+const FINE_SLACK = 0.02
 /** The part stands this much over the bevel's bottom where it is the bevel's, not the floor beside. */
 const OVER_FLOOR = 0.02
 
@@ -34,30 +38,147 @@ export interface RingWay {
   readonly post: readonly Seg3[]
 }
 
+type Piece = Parameters<typeof feedPieces>[2][number]
+
+/** What of the bevel's metal is still there. */
+interface Metal {
+  readonly cell: number
+  copy(): Metal
+  /** Cuts `m` from `at`. */
+  cut(at: Vec3 | undefined, m: Move): void
+  /** The highest metal within `radius` of the way a–b. */
+  highest(a: Vec3, b: Vec3, radius: number): number
+}
+
+/** As the material check holds it: a cell is as high as its farthest corner. */
+class CheckedMetal implements Metal {
+  readonly cell = STOCK_CELL
+  constructor(
+    private readonly tool: ToolpathTool,
+    readonly field: StockHeights,
+  ) {}
+  copy(): Metal {
+    return new CheckedMetal(this.tool, this.field.copy())
+  }
+  cut(at: Vec3 | undefined, m: Move): void {
+    this.field.cut(this.tool, at, [m], -Infinity)
+  }
+  highest(a: Vec3, b: Vec3, radius: number): number {
+    return travelTop(this.field, { radius, under: () => 0 }, a, b, false)
+  }
+}
+
+/** The cells of a field: where it starts, and how many there are. */
+interface Grid {
+  readonly cell: number
+  readonly lo: Vec2
+  readonly nx: number
+  readonly ny: number
+}
+
+/** The metal's height at the middle of each small cell. */
+class FineMetal implements Metal {
+  readonly cell: number
+  private readonly surface: (rho: number) => number
+  constructor(
+    private readonly tool: ToolpathTool,
+    private readonly grid: Grid,
+    private readonly top: Float64Array,
+  ) {
+    this.cell = grid.cell
+    this.surface = reachSurface(toolProfile(tool))
+  }
+  copy(): Metal {
+    return new FineMetal(this.tool, this.grid, Float64Array.from(this.top))
+  }
+  cut(at: Vec3 | undefined, m: Move): void {
+    const R = this.tool.diameter / 2
+    for (const p of piecesOf(at, m))
+      this.near([p.ax, p.ay], [p.bx, p.by], R, (k, d) => {
+        const z = p.z + this.surface(d)
+        if (z < this.top[k]!) this.top[k] = z
+      })
+  }
+  highest(a: Vec3, b: Vec3, radius: number): number {
+    let most = -Infinity
+    this.near([a[0], a[1]], [b[0], b[1]], radius, (k) => {
+      if (this.top[k]! > most) most = this.top[k]!
+    })
+    return most
+  }
+
+  /** Every cell whose middle is within `radius` of a–b, and how far off it is. */
+  private near(a: Vec2, b: Vec2, radius: number, each: (k: number, d: number) => void): void {
+    const { cell: c, lo, nx, ny } = this.grid
+    const from = (v: number, k: 0 | 1) => Math.max(0, Math.floor((v - radius - lo[k]) / c))
+    const to = (v: number, k: 0 | 1, n: number) =>
+      Math.min(n - 1, Math.floor((v + radius - lo[k]) / c))
+    const [i0, i1] = [from(Math.min(a[0], b[0]), 0), to(Math.max(a[0], b[0]), 0, nx)]
+    const [j0, j1] = [from(Math.min(a[1], b[1]), 1), to(Math.max(a[1], b[1]), 1, ny)]
+    const [dx, dy] = [b[0] - a[0], b[1] - a[1]]
+    const l2 = dx * dx + dy * dy
+    for (let j = j0; j <= j1; j++) {
+      const py = lo[1] + (j + 0.5) * c - a[1]
+      for (let i = i0; i <= i1; i++) {
+        const px = lo[0] + (i + 0.5) * c - a[0]
+        const t = l2 > 0 ? Math.min(1, Math.max(0, (px * dx + py * dy) / l2)) : 0
+        const d2 = (px - t * dx) ** 2 + (py - t * dy) ** 2
+        if (d2 <= radius * radius) each(j * nx + i, Math.sqrt(d2))
+      }
+    }
+  }
+}
+
+function piecesOf(at: Vec3 | undefined, m: Move): Piece[] {
+  const out: Piece[] = []
+  feedPieces(at, m, out)
+  return out
+}
+
 export class LevelRoom {
-  private field: StockHeights
+  private metal: Metal
   private readonly height: number
   private readonly radius: number
-  /** A ring met metal: the ones after it are read as those that end sooner. */
-  private short = false
+  private readonly slack: number
 
-  /** `depth`, `width`: the bevel's; `edgeZ`: the edge's height beside a place, and how far it is. */
+  /**
+   * `depth`, `width`: the bevel's; `edgeZ`: the edge's height beside a place, and how far it is.
+   * `clear`: the whole body is kept clear, not only what the material check reads.
+   */
   constructor(
     private readonly tool: ToolpathTool,
     edges: ChamferEdges,
     { width, depth }: { readonly width: number; readonly depth: number },
     edgeZ: (p: Vec2) => { readonly z: number; readonly d: number } | undefined,
+    clear: boolean,
   ) {
     this.height = cuttingHeight(tool)
-    this.radius = tool.diameter / 2 - FOOTPRINT_INSET
+    this.radius = tool.diameter / 2 - (clear ? 0 : FOOTPRINT_INSET)
+    this.slack = clear ? FINE_SLACK : SLACK
     const ps = edges.runs.flat()
     const grow = width + tool.diameter
     const lo: Vec2 = [minOf(ps.map((p) => p[0])) - grow, minOf(ps.map((p) => p[1])) - grow]
     const hi: Vec2 = [maxOf(ps.map((p) => p[0])) + grow, maxOf(ps.map((p) => p[1])) + grow]
-    const extent = { minX: lo[0], minY: lo[1], maxX: hi[0], maxY: hi[1] }
-    const f = new StockHeights([hi[0] - lo[0], hi[1] - lo[1]], extent, STOCK_CELL, lo)
     // the metal before the bevel: the finished part, up to the edge where the bevel takes it off
     const part = new TipFloor(edges.part, { tip: 0, radius: 1e-6, rise: 1e6 })
+    if (clear) {
+      const size = [hi[0] - lo[0], hi[1] - lo[1]] as const
+      // a very long edge takes larger cells
+      const cell = Math.max(FINE_CELL, Math.sqrt((size[0] * size[1]) / MOST_CELLS))
+      const grid = { cell, lo, nx: Math.ceil(size[0] / cell), ny: Math.ceil(size[1] / cell) }
+      const top = new Float64Array(grid.nx * grid.ny).fill(-Infinity)
+      for (let j = 0; j < grid.ny; j++)
+        for (let i = 0; i < grid.nx; i++) {
+          const p: Vec2 = [lo[0] + (i + 0.5) * cell, lo[1] + (j + 0.5) * cell]
+          const beside = edgeZ(p)
+          if (beside !== undefined && beside.d <= width + cell)
+            if (part.at(p) > beside.z - depth + OVER_FLOOR) top[j * grid.nx + i] = beside.z
+        }
+      this.metal = new FineMetal(tool, grid, top)
+      return
+    }
+    const extent = { minX: lo[0], minY: lo[1], maxX: hi[0], maxY: hi[1] }
+    const f = new StockHeights([hi[0] - lo[0], hi[1] - lo[1]], extent, STOCK_CELL, lo)
     const c = f.cell
     f.top.fill(-Infinity)
     for (let j = 0; j < f.ny; j++)
@@ -74,67 +195,59 @@ export class LevelRoom {
               f.top[j * f.nx + i] = z
           }
       }
-    this.field = f
+    this.metal = new CheckedMetal(tool, f)
   }
 
   /** Cuts `moves`; false, and nothing cut, when the body would meet metal on them. */
   cut(moves: readonly Move[]): boolean {
-    const before = this.field
-    if (this.meets(before, moves, false)) {
+    let after = this.metal
+    if (this.meets(after, moves, false)) {
       // what the ring's own moves clear for the next ones counts, as in the check
-      const after = before.copy()
-      if (this.meets(after, moves, true)) {
-        this.short = true
-        return false
-      }
-      this.field = after
+      after = after.copy()
+      if (this.meets(after, moves, true)) return false
+      this.metal = after
       return true
     }
-    before.cut(this.tool, undefined, moves, -Infinity)
+    let at: Vec3 | undefined
+    for (const m of moves) {
+      after.cut(at, m)
+      at = feedPieces(at, m, [])
+    }
     return true
   }
 
-  private meets(f: StockHeights, moves: readonly Move[], cutting: boolean): boolean {
+  private meets(metal: Metal, moves: readonly Move[], cutting: boolean): boolean {
     let at: Vec3 | undefined
     for (const m of moves) {
-      const pieces: Parameters<typeof feedPieces>[2] = []
-      const to = feedPieces(at, m, pieces)
-      const hit = pieces.some((p) => {
-        const [a, b]: Vec3[] = [
-          [p.ax, p.ay, p.zMin],
-          [p.bx, p.by, p.zMin],
-        ]
-        return this.short
-          ? this.over(f, a!, b!, this.radius + TIGHTER, 0)
-          : this.over(f, a!, b!, this.radius, SLACK)
-      })
-      if (hit) return true
-      if (cutting) f.cut(this.tool, at, [m], -Infinity)
-      at = to
+      for (const p of piecesOf(at, m))
+        if (this.over(metal, [p.ax, p.ay, p.zMin], [p.bx, p.by, p.zMin], this.radius)) return true
+      if (cutting) metal.cut(at, m)
+      at = feedPieces(at, m, [])
     }
     return false
   }
 
   /** Whether metal stands over the cone within `radius` of the way a–b. */
-  private over(f: StockHeights, a: Vec3, b: Vec3, radius: number, slack: number): boolean {
-    const top = travelTop(f, { radius, under: () => 0 }, a, b, false)
-    return top > a[2] + this.height + slack
+  private over(metal: Metal, a: Vec3, b: Vec3, radius: number): boolean {
+    return metal.highest(a, b, radius) > a[2] + this.height + this.slack
   }
 
   private stands(a: Vec3, b: Vec3): boolean {
-    return !this.over(this.field, a, b, this.radius + TIGHTER, 0)
+    return !this.over(this.metal, a, b, this.radius)
   }
 
   /**
    * The longest stretch of `way` the body may take, `left` what is lost of its core; undefined when
    * no core is left. `up`: how much higher the edge is beside a place; `entry`: where the ring's
-   * start `p` is stepped in from (none: plunged there); `reversed`: it is cut from its end.
+   * start `p` is stepped in from (none: plunged there); `reversed`: it is cut from its end; `spare`:
+   * how much sooner than it must it ends (mm).
    */
   fit(
     way: RingWay,
     up: (p: Vec2) => number,
     entry: (p: Vec2) => Vec2 | undefined,
     reversed: boolean,
+    spare: number,
   ): { readonly way: RingWay | undefined; readonly left: Vec2[][] } {
     const parts = [way.pre, way.core, way.post] as const
     const pieces = parts.flatMap((all, part) => all.map((s) => ({ s, part })))
@@ -157,7 +270,8 @@ export class LevelRoom {
       if (!places[i]!.free) continue
       let j = i
       while (j + 1 < places.length && places[j + 1]!.free) j++
-      let [a, b] = [i, j]
+      const sooner = Math.ceil(spare / STEP)
+      let [a, b] = [i + sooner, j - sooner]
       if (reversed) while (b >= a && !enters(b)) b--
       else while (a <= b && !enters(a)) a++
       if (b > a && (best === undefined || b - a > best[1] - best[0])) best = [a, b]

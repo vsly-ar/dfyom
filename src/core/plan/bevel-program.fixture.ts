@@ -3,6 +3,8 @@
  * whether it goes into the part, and whether a rapid meets material (DF1342, DF1344).
  */
 import { chamferMill } from '../toolpath/testing/fixtures'
+import { cuttingHeight } from '../toolpath/material-check'
+import { samples, steps, type Heightmap } from '../toolpath/testing/oracles'
 import { programCuts, replay, sweptStock, type Sweep } from '../toolpath/testing/stock-oracle'
 import { expectOk } from '../../shared/testing/result'
 import type { planOf } from './left-out.fixture'
@@ -123,9 +125,30 @@ const shifted = (sweep: Sweep, [x, y]: readonly [number, number]): Sweep => ({
   },
 })
 
+/** The body is read this far inside its radius (mm): a sliver at its rim is the sampling's. */
+const RIM = 0.03
+/** The deepest a V-bit's body, all above its cone, stands in the stock it is fed through (mm). */
+export function bodyIn(before: Heightmap, { tool, tp }: Sweep, cell: number): number {
+  if (tool.type !== 'chamferMill') return 0
+  const stock = Object.assign(Object.create(Object.getPrototypeOf(before) as object), before, {
+    z: before.z.slice(),
+  }) as Heightmap
+  const [R, h] = [tool.diameter / 2 - RIM, cuttingHeight(tool)]
+  let most = 0
+  for (const s of steps(tp)) {
+    if (s.move.kind === 'rapid') continue
+    for (const q of samples(s, cell)) {
+      most = Math.max(most, stock.probeFlat(R, [q[0], q[1], q[2] + h]))
+      stock.stamp(tool, q)
+    }
+  }
+  return most
+}
+
 /**
  * The programs of `p`'s setups run one after the other: the length (mm) of `places` whose bevel, `width`
- * wide, is not made, the rapids in material, and how deep it goes into the evaluated part (mm).
+ * wide, is not made, the rapids in material, how deep it goes into the evaluated part (mm), and
+ * how deep the V-bit's body stands in stock (mm; a cell's 0.1 mm across is what it can tell).
  */
 export async function checked(
   p: Awaited<ReturnType<typeof planOf>>,
@@ -136,10 +159,12 @@ export async function checked(
   const stock = sweptStock([], o)
   const plan = p.d.doc.plans[p.planId]!
   let rapidsInMaterial = 0
+  let body = 0
   for (const setup of plan.setups) {
     const { text } = expectOk(await p.exportedSetup(setup.id))
     const own = cuts(text).map((s) => shifted(s, zeroOf(plan, setup)))
     for (const sweep of own) {
+      body = Math.max(body, bodyIn(stock, sweep, CELL))
       rapidsInMaterial += replay(stock, [sweep], o).rapidsInMaterial
     }
   }
@@ -166,5 +191,6 @@ export async function checked(
     at: sharp.map((q) => q.at),
     rapidsInMaterial,
     deepest,
+    body,
   }
 }

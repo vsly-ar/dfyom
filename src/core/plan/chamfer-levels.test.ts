@@ -15,12 +15,12 @@ import { generateRequest, type GeneratorRequest } from '../toolpath/request'
 import { chamferMill, endMill } from '../toolpath/testing/fixtures'
 import { samples, steps } from '../toolpath/testing/oracles'
 import { replay, sweptStock } from '../toolpath/testing/stock-oracle'
-import { around, CELL, checked, cuts, partTops, SIZE } from './bevel-program.fixture'
+import { around, bodyIn, CELL, checked, cuts, partTops, SIZE } from './bevel-program.fixture'
 import { mill, vbitOnly } from './chamfer-recut.fixture'
 import { rect } from './chamfer-walls.fixture'
 import { planOperationInputs } from './inputs'
 import { machinedDoc } from './left-out'
-import { planOf, type Features } from './left-out.fixture'
+import { planOf, step, type Features } from './left-out.fixture'
 
 type Feature = Features[number]
 const outline = (cornerRadius: string): Feature => [
@@ -165,6 +165,7 @@ describe('a bevel in levels beside a wall (DF1347)', () => {
 
 // Before, each was refused with `cutIntoMaterial`: at the round corner before the wall all levels
 // ended at one place, and the body of the deeper ones stood in what the ones above left there
+// (its rim, up to 0.8 mm, when only the rings after the first without room ended sooner)
 describe('a very wide bevel close beside a wall (DF1396)', () => {
   const planned = async (width: number, off: number, diameter: string) => {
     const features = [...besideWalls(off), chamfer('pocket2', width)]
@@ -193,12 +194,29 @@ describe('a very wide bevel close beside a wall (DF1396)', () => {
       const r = await checked(p, around(50, 30, 3, 1), width)
       expect(r.rapidsInMaterial).toBe(0)
       expect(r.deepest).toBeLessThan(0.05)
+      // out to its rim, not only where the material check reads it
+      expect(r.body).toBeLessThan(0.05)
       // never less than there is, and the four corners' ends are all it says too much
       expect(r.sharp).toBeLessThan(said.sharp + 0.1)
       expect(r.sharp).toBeGreaterThan(said.sharp - 5)
     },
     60_000,
   )
+
+  it('over a step: the levels end one after the other there too', async () => {
+    const p = await planOf([...step, chamfer('profile1', 3.2)], { mill: false, tools: [mill('6')] })
+    await vbitOnly(p)
+    await p.generate()
+    const said = p.findings().find((w) => w.code === 'plan.chamferPartly')!.params as {
+      sharp: number
+    }
+    const r = await checked(p, around(80, 40, 4, -1), 3.2)
+    expect(r).toMatchObject({ rapidsInMaterial: 0 })
+    expect(r.deepest).toBeLessThan(0.05)
+    expect(r.body).toBeLessThan(0.05)
+    expect(r.sharp).toBeLessThan(said.sharp + 0.1)
+    expect(said.sharp).toBeLessThan(10)
+  }, 60_000)
 
   // the plan always runs a chamfer in climb direction: the generator takes both
   it('conventional: each ring starts where the levels above made room', async () => {
@@ -230,5 +248,8 @@ describe('a very wide bevel close beside a wall (DF1396)', () => {
       6,
     )
     expect(expectOk(materialCheck(field, ops)).hits).toEqual([])
+    const [bevel, ...rest] = ops.map((o) => ({ tool: o.tool, tp: o.toolpath })).reverse()
+    const stock = sweptStock(rest.reverse(), { size: SIZE, cell: CELL })
+    expect(bodyIn(stock, bevel!, CELL)).toBeLessThan(0.05)
   })
 })
