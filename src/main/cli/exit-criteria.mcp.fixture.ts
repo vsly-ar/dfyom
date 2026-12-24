@@ -91,14 +91,34 @@ export async function connectMcp(dataDir: string, mode: ToolsMode): Promise<McpC
   transport.stderr?.on('data', (d: Buffer) => stderr.push(d.toString()))
   const client = new Client({ name: `exit-criteria-test-${mode}`, version: '1.0.0' })
   await client.connect(transport)
+  // Read off the wire, not from `onprogress`: the SDK client handles a notification a microtask
+  // after a response read in the same chunk, so it drops the ticks sent just before a response.
   const notifications: { name: string; p: Progress }[] = []
+  const names = new Map<string | number, string>()
+  const { onmessage } = transport
+  transport.onmessage = (m) => {
+    if ('method' in m && m.method === 'notifications/progress') {
+      const p = m.params as unknown as Progress & { progressToken: string | number }
+      notifications.push({ name: names.get(p.progressToken) ?? '', p })
+    }
+    onmessage?.(m)
+  }
+  const send = transport.send.bind(transport)
+  transport.send = (m) => {
+    if ('method' in m && m.method === 'tools/call' && 'id' in m)
+      names.set(
+        (m.params as { _meta?: { progressToken?: string | number } })._meta?.progressToken ?? m.id,
+        (m.params as { name: string }).name,
+      )
+    return send(m)
+  }
   const scripts = { count: 0 }
   const regs = registries()
   const tool = async (mcpName: string, args: object) =>
     (await client.callTool(
       { name: mcpName, arguments: args as Record<string, unknown> },
       undefined,
-      { timeout: 120_000, onprogress: (p) => notifications.push({ name: mcpName, p }) },
+      { timeout: 120_000, onprogress: () => undefined },
     )) as ToolResult
   const listed = new Set((await client.listTools()).tools.map((t) => t.name))
   const call = async (name: string, args: object = {}): Promise<CallResult> => {
@@ -203,9 +223,7 @@ export function exitCriteriaSuites(mode: ToolsMode): void {
       const { runProgress } = await exitCriteriaFlow(call, dir)
 
       // the run's progress also reaches the client as MCP progress notifications of job_wait,
-      // incl. the tool-change label. Not asserted: that the last one is complete. The SDK client
-      // handles a notification a microtask after a response read in the same chunk, so it drops
-      // a final tick sent just before the response (the job_wait result carries it).
+      // incl. the tool-change label (read off the wire, see `connectMcp`)
       const lines = runProgress.at(-1)!.total!
       const runNotes = notifications.filter((n) => n.name === 'job_wait' && n.p.total === lines)
       expect(runNotes.length).toBeGreaterThan(0)
