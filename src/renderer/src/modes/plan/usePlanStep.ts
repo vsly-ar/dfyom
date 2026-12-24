@@ -34,8 +34,10 @@ const UNCUT = new Set(['regionUncut', 'regionNoCut', 'cellsUncut'])
  * alone do not tell: a region a later operation cuts has none, and is left before it all the same.
  */
 function cutKey(plan: PlanDTO, step: PlanStep, data: PlanData | undefined): string {
-  const copies = new Map(plan.snapshots.map((s) => [s.id, s.hash]))
-  const tool = (id: string | undefined) => (id === undefined ? '' : `${id} ${copies.get(id) ?? ''}`)
+  // the copy's values too: a tool edited in the library is copied anew
+  const copies = new Map(plan.snapshots.map((s) => [s.id, s]))
+  const tool = (id: string | undefined) =>
+    id === undefined ? '' : [id, copies.get(id)?.values ?? null]
   const has = (id: string) => step.planOperationIds.has(id)
   const setups = plan.setups
     .filter((s) => s.operations.some((o) => has(o.id)))

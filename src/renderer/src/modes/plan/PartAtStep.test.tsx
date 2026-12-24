@@ -9,7 +9,8 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { loadRegion2dSync } from '../../../../core/geometry/2d/cavalier'
-import { planSetup } from '../../../../core/plan/plan.fixture'
+import { len, libraryInput } from '../../../../core/library/library.fixture'
+import { flat4, planSetup } from '../../../../core/plan/plan.fixture'
 import type { EvaluationMesh, PartStepReply } from '../../../../shared/preload-api'
 import { Ok } from '../../../../shared/result'
 import { App } from '../../App'
@@ -243,6 +244,17 @@ describe('Plan’s 3D view at the selected step (DF1125)', () => {
         toolLibraryItemId: t.s.tools.flat4,
       }),
     )
+    // the same copy with other values
+    await t.s.run('library.tool.update', {
+      id: t.s.tools.flat4,
+      revision: 1,
+      values: libraryInput({ ...flat4(), diameter: len('3') }),
+    })
+    const copy = t.op('pocket1').tool!
+    await again('its library values', () =>
+      t.s.run('plan.libraryItem.update', { planId: t.plan().id, snapshotId: copy }),
+    )
+    expect(t.op('pocket1').tool).toBe(copy)
   })
 
   it('a click on a surface selects the operation that cut it; the raw stock none', async () => {
