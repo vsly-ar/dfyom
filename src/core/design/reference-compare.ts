@@ -289,9 +289,11 @@ export function components(indices: Uint32Array, vertices: number): { of: Int32A
 
 /**
  * The solid pieces of a closed, outward mesh: its connected shells, each inner (void) shell —
- * negative signed volume — joined to the smallest outer shell whose box holds it. A part that
- * wholly contains the reference leaves `part − reference` as a block with a void: one piece, not
- * an outer shell that "never meets the reference" and a void of the reference's volume (DF60 P5).
+ * negative signed volume — joined to the smallest outer shell whose box holds it. A shell without
+ * volume (`EPSILON_VOLUME`) is a leftover of the boolean and no void, whatever its sign: a piece of
+ * its own, never part of another's surface (DF1394). A part that wholly contains the reference
+ * leaves `part − reference` as a block with a void: one piece, not an outer shell that "never meets
+ * the reference" and a void of the reference's volume (DF60 P5).
  */
 export function solidPieces(p: Float32Array, ix: Uint32Array): { of: Int32Array; n: number } {
   const raw = components(ix, p.length / 3)
@@ -315,13 +317,13 @@ export function solidPieces(p: Float32Array, ix: Uint32Array): { of: Int32Array;
   const size = (b: Box) => (b[1][0] - b[0][0]) * (b[1][1] - b[0][1]) * (b[1][2] - b[0][2])
   const group = new Int32Array(raw.n).fill(-1)
   let n = 0
-  for (let k = 0; k < raw.n; k++) if (volume[k]! >= 0) group[k] = n++
+  for (let k = 0; k < raw.n; k++) if (volume[k]! >= -EPSILON_VOLUME) group[k] = n++
   for (let k = 0; k < raw.n; k++) {
     if (group[k] !== -1) continue
     let best = -1
     for (let o = 0; o < raw.n; o++)
       if (
-        volume[o]! >= 0 &&
+        volume[o]! > EPSILON_VOLUME &&
         holds(box[o]!, box[k]!) &&
         (best < 0 || size(box[o]!) < size(box[best]!))
       )
@@ -895,6 +897,11 @@ function ringPrism(
 
 /** What the sheet's material is, as far as the through profiles tell (part frame). */
 interface Sheet {
+  /**
+   * What is compared: the parts the reference has material in (without a profile that cuts a part
+   * free, everything round the openings) and what the slots leave out of their height range.
+   */
+  readonly mine?: Solid | undefined
   /** Beyond the slots: frames and slugs. Waste, unless the reference reaches into it. */
   readonly beyond?: Solid | undefined
   /** The slots: tabs and skins are all that is left there. */
@@ -920,6 +927,8 @@ const ringArea = (rings: Rings): number => {
  * Reads the sheet over the box `b` from the profiles' loops (DF1384): the loops from the largest
  * to the smallest, so the innermost one round a place decides (a part nested in a cut-out's slug
  * is a part, its own openings are waste again). `ref` tells the parts it belongs to from others.
+ * Every place is in exactly one of the solids, so each is cut out by itself, in one step: material
+ * cut away along the same wall twice leaves slivers there, a slot's width from the part (DF1394).
  */
 function sheetOf(
   s: SolidPort,
@@ -947,13 +956,15 @@ function sheetOf(
 
   const [z0, z1] = [b[0][2], b[1][2]]
   const nested = [...loops].sort((p, q) => ringArea(q.wall) - ringArea(p.wall))
-  // a frame lies round the outlines only where a profile cuts one free
-  const box: AppResult<Solid | undefined> = nested.some((l) => l.outside)
-    ? make(boxMesh(b))
-    : Ok(undefined)
+  const box = make(boxMesh(b))
   if (box.isErr()) return Err(box.unwrapErr())
-  let beyond: Solid | undefined = box.unwrap()
+  // a frame lies round the outlines only where a profile cuts one free, else the part itself
+  const framed = nested.some((l) => l.outside)
+  let beyond: Solid | undefined = framed ? box.unwrap() : undefined
+  let ground: Solid | undefined = framed ? undefined : box.unwrap()
   let slots: Solid | undefined
+  /** Over and under the slots, where their profiles cut nothing. */
+  let uncut: Solid | undefined
   /** The parts so far, each without what the smaller loops take from it. */
   let parts: Solid[] = []
   for (const l of nested) {
@@ -965,11 +976,24 @@ function sheetOf(
     // the slot over its own heights (`b` is 1 mm larger than the part)
     const low = l.slot[0] <= z0 + 1 + 1e-6 ? z0 : l.slot[0]
     const high = l.slot[1] >= z1 - 1 - 1e-6 ? z1 : l.slot[1]
-    const band = prism(l.outside ? l.far : l.wall, low, high)
-      .andThen((o) => minus(o, inner))
-      .andThen((o) => minus(slots, outer).andThen((rest) => plus(rest, o)))
+    const ring = (from: number, to: number) =>
+      prism(l.outside ? l.far : l.wall, from, to).andThen((o) => minus(o, inner))
+    const band = ring(low, high).andThen((o) =>
+      minus(slots, outer).andThen((rest) => plus(rest, o)),
+    )
     if (band.isErr()) return Err(band.unwrapErr())
     slots = band.unwrap()
+    let off = minus(uncut, outer)
+    for (const [from, to] of [
+      [z0, low],
+      [high, z1],
+    ] as const)
+      off = off.andThen((o) => ring(from, to).andThen((x) => plus(o, x)))
+    if (off.isErr()) return Err(off.unwrapErr())
+    uncut = off.unwrap()
+    const around = minus(ground, outer)
+    if (around.isErr()) return Err(around.unwrapErr())
+    ground = around.unwrap()
     const rest = minus(beyond, outer).andThen((r) => (l.outside ? Ok(r) : plus(r, inner)))
     if (rest.isErr()) return Err(rest.unwrapErr())
     beyond = rest.unwrap()
@@ -983,12 +1007,14 @@ function sheetOf(
     parts = left
   }
   const others: Solid[] = []
+  let mine = plus(ground, uncut)
   for (const p of parts) {
     const shared = s.intersect(p, ref).andThen((x) => s.volume(x))
     if (shared.isErr()) return Err(shared.unwrapErr())
     if (shared.unwrap() <= EPSILON_VOLUME) others.push(p)
+    else mine = mine.andThen((m) => plus(m, p))
   }
-  return Ok({ beyond, slots, others, ids })
+  return mine.map((m) => ({ mine: m, beyond, slots, others, ids }))
 }
 
 /**
@@ -1071,39 +1097,41 @@ export function compareBoolean(
     options.onMissing?.(pieceSoup(gone.unwrap().mesh, mm.shown))
     const left = s.subtract(whole.unwrap(), ref)
     if (left.isErr()) return Err(left.unwrapErr())
-    let own = left.unwrap()
+    const all = left.unwrap()
+    /** Undefined: no part of the sheet is this reference's. */
+    let own: Solid | undefined = all
     const extra: KindRegions[] = []
     let tabs = 0
     const otherParts = { count: 0, volume: 0 }
     if (sheet !== undefined) {
-      const { beyond, slots, others } = sheet
+      const { mine, beyond, slots, others } = sheet
       for (const p of others) {
-        const v = s.intersect(own, p).andThen((x) => s.volume(x))
+        const v = s.intersect(all, p).andThen((x) => s.volume(x))
         if (v.isErr()) return Err(v.unwrapErr())
         if (v.unwrap() <= EPSILON_VOLUME) continue
         otherParts.count++
         otherParts.volume += v.unwrap()
       }
       if (slots !== undefined) {
-        const v = s.intersect(own, slots).andThen((x) => s.volume(x))
+        const v = s.intersect(all, slots).andThen((x) => s.volume(x))
         if (v.isErr()) return Err(v.unwrapErr())
         tabs = v.unwrap()
       }
       if (beyond !== undefined) {
-        const r = s.intersect(own, beyond).andThen((x) => regions('extra', x, true))
+        const r = s.intersect(all, beyond).andThen((x) => regions('extra', x, true))
         if (r.isErr()) return Err(r.unwrapErr())
         extra.push(r.unwrap().r)
       }
-      for (const x of [beyond, slots, ...others]) {
-        if (x === undefined) continue
-        const rest = s.subtract(own, x)
-        if (rest.isErr()) return Err(rest.unwrapErr())
-        own = rest.unwrap()
-      }
+      const rest: AppResult<Solid | undefined> =
+        mine === undefined ? Ok(undefined) : s.intersect(all, mine)
+      if (rest.isErr()) return Err(rest.unwrapErr())
+      own = rest.unwrap()
     }
-    const inPart = regions('extra', own)
-    if (inPart.isErr()) return Err(inPart.unwrapErr())
-    extra.push(inPart.unwrap().r)
+    if (own !== undefined) {
+      const inPart = regions('extra', own)
+      if (inPart.isErr()) return Err(inPart.unwrapErr())
+      extra.push(inPart.unwrap().r)
+    }
     const rv = s.volume(ref)
     if (rv.isErr()) return Err(rv.unwrapErr())
     const pv = s.volume(whole.unwrap())
@@ -1125,7 +1153,7 @@ export function compareBoolean(
         missingVolume: mm.volume,
         extraVolume: sum((r) => r.volume),
         maxMissing: mm.max,
-        maxExtra: Math.max(...extra.map((r) => r.max)),
+        maxExtra: Math.max(0, ...extra.map((r) => r.max)),
         referenceVolume: rv.unwrap(),
         partVolume: pv.unwrap() - offcuts.volume - otherParts.volume,
       },

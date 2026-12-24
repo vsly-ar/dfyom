@@ -194,6 +194,11 @@ The reply says what was left out: `offcuts` and `otherParts`, each `{ count, vol
 
 **What counts as noise (DF1385):** `below` holds pieces without a sample over the threshold. Two kinds of real material fell in it: a hole that opens on the outline, whose mouth lay in the plane the waste was cut along and was not measured, and a thin deep hole, whose ends the coarse grid sampled only on the rim. The waste now starts 0.001 mm off the wall and the cut faces are measured too, and a piece with more volume than its own area × the threshold is sampled again at the threshold's spacing.
 
+**Leftovers of the booleans are not material (DF1393, DF1394).** Two cuts along the same slanted or curved wall do not meet exactly: they leave closed slivers, far thinner than 0.001 mm. One at the far side of a slot is a slot's width (6 mm) from the part, so it read as a deviation of 6 mm at a corner that is right. Two rules keep them out, without a filter on thickness:
+
+- **One cut per place.** The solids of the sheet (the part's own, slots, beyond, other parts) share no place and leave none out, and each is intersected with the extra material by itself. Nothing is cut along a slot's far side and then compared.
+- **A shell without volume is no void.** `solidPieces` joins an inner shell (negative volume) to the piece round it. A sliver whose volume rounds to below zero was joined too, and its surface counted as that piece's: a loose frame corner then "met the reference" and was reported whole. Shells of at most `EPSILON_VOLUME` (0.001 mm³) either way are pieces of their own, which are noise as before.
+
 ### Overlay (UI)
 
 - **Compare** toggle in the Reference panel: runs the job for the current evaluation and draws a colour overlay on the part in the Design viewport: part-mesh vertices coloured by signed distance to the reference (a diverging map: missing material one hue, extra material another, neutral within `threshold`; hues from existing tokens, fixed by the ui.md amendment), the missing pieces drawn as translucent volumes over the part (they are not part of it), a legend with the threshold and the max values.
