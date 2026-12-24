@@ -1,4 +1,4 @@
-// The shape picker of a pocket or profile (task U2): one Select with the inline kinds (Rectangle,
+// The shape picker of a pocket, profile or laser mark (task U2, DF1362): one Select with the inline kinds (Rectangle,
 // Circle) and the part's named shapes (`ShapePreview`, DF450; "Used by n"), plus "New shape…", "Edit shape…"
 // (the picked named shape, DF147 SL1) and "Import drawing…" (DF49: imports and uses the first shape, one undo step); under it "Edit shape" and "Place
 // as drawn" (X2-2: at its own coordinates, a section's shape where the section lies) for a named
@@ -10,13 +10,24 @@
 // docs/modes/design-v0.3.md#dfm-checks-for-shapes
 import { useId, useMemo } from 'react'
 import type { ShapeDTO } from '../../../../core/design/shape.dto'
+import { operationsUsingShape } from '../../../../core/design/shape-users'
+import type { PartDTO } from '../../../../core/design/part.dto'
 import { chainBounds } from '../../../../core/geometry/2d/model'
 import type { DfmWarning } from '../../../../core/geometry/model'
 import { designMessages } from '../../messages/design'
 import { dfmMessages, lengthSource } from '../../messages/dfm'
 import { useRegion2d } from '../../shell/ShellContext'
 import { shapeMessages } from '../../messages/shape'
-import { Icon, Button, Field, Select, Tooltip, type FieldMessage, type IconName } from '../../ui'
+import {
+  Icon,
+  Button,
+  Field,
+  Select,
+  Tooltip,
+  type FieldMessage,
+  type IconName,
+  type SelectOption,
+} from '../../ui'
 import { unplacePoint } from '../../viewport/flat-view'
 import styles from './Design.module.css'
 import { dfmNames, quantityOf, updateArgs } from './model'
@@ -28,6 +39,7 @@ import {
   isOpenNamed,
   NEW_SHAPE,
   pickerValue,
+  placesShape,
   cornerRadiusFor,
   drawnPlacement,
   roundCornerFixes,
@@ -59,6 +71,29 @@ const actionIcon = (name: IconName) => (
     <Icon name={name} />
   </span>
 )
+
+/** The part's named shapes as picker options: preview, name, "Used by n". Values are shape ids. */
+export const namedShapeOptions = (
+  part: PartDTO,
+  shapes: readonly ShapeDTO[],
+): SelectOption<string>[] =>
+  shapes.map((s) => ({
+    value: s.id,
+    label: s.name,
+    group: p.named,
+    description: p.usedBy(operationsUsingShape(part, s.id).length),
+    icon: <ShapePreview shapeId={s.id} shapes={part.shapes ?? NO_SHAPES} />,
+  }))
+
+/**
+ * "New shape…", "Edit shape…" (with a named shape picked) and "Import drawing…". DF492: they are
+ * no shapes: apart under a rule, no heading, each with its icon.
+ */
+export const shapeActionOptions = (editable: boolean): SelectOption<string>[] => [
+  { value: NEW_SHAPE, label: p.newShape, icon: actionIcon('add') },
+  ...(editable ? [{ value: EDIT_SHAPE, label: p.editShapeEntry, icon: actionIcon('edit') }] : []),
+  { value: IMPORT_SVG, label: p.importSvg, icon: actionIcon('shape-import') },
+]
 
 /** Design-only actions of the picker (the plan copy has none). */
 export interface ShapeActions {
@@ -121,19 +156,8 @@ export function ShapePicker({
   )
   // the replica's array (one per revision): the previews' cache key
   const all = ctx.part.dto.shapes ?? NO_SHAPES
-  if (op.kind !== 'pocket' && op.kind !== 'profile') return null
+  if (!placesShape(op)) return null
   const shape = op.shape
-  const usedBy = (id: string) =>
-    ctx.part.dto.operations.filter((o) => {
-      // DF145: a facing's shape region uses its shape too
-      const s =
-        o.kind === 'pocket' || o.kind === 'profile'
-          ? o.shape
-          : o.kind === 'facing' && o.region !== undefined && 'shape' in o.region
-            ? o.region.shape
-            : undefined
-      return s?.kind === 'named' && s.shapeId === id
-    }).length
 
   const choose = (value: string) => {
     if (value === NEW_SHAPE) return actions?.newShape()
@@ -173,39 +197,20 @@ export function ShapePicker({
       group: p.inline,
       icon: <LoopsPreview loops={INLINE_LOOPS.circle} />,
     },
-    ...shapes.map((s) => ({
-      value: `named:${s.id}`,
-      label: s.name,
-      group: p.named,
-      description: p.usedBy(usedBy(s.id)),
-      icon: <ShapePreview shapeId={s.id} shapes={all} />,
-    })),
-    // DF492: the actions are no shapes: apart under a rule, no heading, each with its icon
-    ...(actions && !ctx.readOnly
-      ? [
-          { value: NEW_SHAPE, label: p.newShape, icon: actionIcon('add') },
-          ...(shape.kind === 'named'
-            ? [{ value: EDIT_SHAPE, label: p.editShapeEntry, icon: actionIcon('edit') }]
-            : []),
-          { value: IMPORT_SVG, label: p.importSvg, icon: actionIcon('shape-import') },
-        ]
-      : []),
+    ...namedShapeOptions(ctx.part.dto, shapes).map((o) => ({ ...o, value: `named:${o.value}` })),
+    ...(actions && !ctx.readOnly ? shapeActionOptions(shape.kind === 'named') : []),
   ]
 
   // corner warnings on a general shape: "Round corners to ≥ r"
   const named = shape.kind === 'named' ? shapes.find((s) => s.id === shape.shapeId) : undefined
   const loadedOp = ctx.part.loaded?.part.operations.find((o) => o.id === op.id)
   const placement =
-    port !== undefined &&
-    loadedOp !== undefined &&
-    (loadedOp.kind === 'pocket' || loadedOp.kind === 'profile')
+    port !== undefined && loadedOp !== undefined && placesShape(loadedOp)
       ? shapePlacement(port, loadedOp.shape, ctx.part.loaded?.part.shapes)
       : undefined
   // X2-2: the shape at its own coordinates (a section's shape where the section lies)
   const drawn =
-    port !== undefined &&
-    loadedOp !== undefined &&
-    (loadedOp.kind === 'pocket' || loadedOp.kind === 'profile')
+    port !== undefined && loadedOp !== undefined && placesShape(loadedOp)
       ? drawnPlacement(port, loadedOp.shape, ctx.part.loaded?.part.shapes)
       : undefined
   // the fix rounds each corner to the tool radius, or as far as the corner takes (X2 finding)

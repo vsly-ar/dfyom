@@ -31,7 +31,7 @@ import {
 import type { ShapeItemDTO } from '../../../../core/design/shape.dto'
 import { defaultUnit, quantityOf, type DesignPart } from './model'
 import { axisNames } from './model'
-import { shapePlacement } from './operation-shape'
+import { placesShape, shapePlacement } from './operation-shape'
 import { operationFace, type OperationFace } from './outline'
 import { useReferenceSection } from './useReferenceSection'
 import { badMark, type ShapeHandle } from '../../viewport/shape-handles'
@@ -101,12 +101,9 @@ export function faceContext(
   const loaded = part?.loaded
   if (loaded === undefined || part?.table === undefined || port === undefined) return null
   const op = loaded.part.operations.find(
-    (o) =>
-      (o.kind === 'pocket' || o.kind === 'profile') &&
-      o.shape.kind === 'named' &&
-      o.shape.shapeId === shapeId,
+    (o) => placesShape(o) && o.shape.kind === 'named' && o.shape.shapeId === shapeId,
   )
-  if (op === undefined || (op.kind !== 'pocket' && op.kind !== 'profile')) return null
+  if (!placesShape(op)) return null
   const placement = shapePlacement(port, op.shape, loaded.part.shapes)
   if (placement === undefined) return null
   const f = operationFace(op, loaded.stock, part.table)

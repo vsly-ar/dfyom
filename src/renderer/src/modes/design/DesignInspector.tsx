@@ -90,7 +90,7 @@ import { newItemArgs } from './shape-model'
 import type { LineShapeActions, ShapeActions } from './ShapePicker'
 import { useSvgImport } from './ShapeList'
 import { adjustedNote } from './RoundField'
-import { isOpenNamed, shapeChoiceArgs } from './operation-shape'
+import { isOpenNamed, placesShape, shapeChoiceArgs } from './operation-shape'
 import type { ShapeDTO } from '../../../../core/design/shape.dto'
 import {
   OperationFields,
@@ -581,7 +581,7 @@ function OperationInspector({
     op.kind === 'facing' && op.region !== undefined && 'shape' in op.region
       ? op.region.shape
       : undefined
-  const opShape = op.kind === 'pocket' || op.kind === 'profile' ? op.shape : regionShape
+  const opShape = placesShape(op) ? op.shape : regionShape
   const shaped = (args: { shape?: Record<string, unknown>; anchor?: unknown }) =>
     regionShape === undefined
       ? args
@@ -603,6 +603,8 @@ function OperationInspector({
   // the picker's "Import drawing…" (DF49): the first imported shape is used here, in the import's
   // gesture (one undo step); a profile cutting Outside or Inside switches to On for an open path
   const svg = useSvgImport(part, {
+    // a mark draws one shape, so the whole drawing is offered as one (design-mark.md § UI)
+    ...(op.kind === 'mark' ? { split: 'file' as const } : {}),
     onImported: async (shapeIds, gesture) => {
       const shapeId = shapeIds[0]
       if (shapeId === undefined || opShape === undefined) return undefined
@@ -623,7 +625,10 @@ function OperationInspector({
       if (failed(r)) return t.picker.importNotUsed(op.name, name)
       setErrors([])
       setSummary(undefined)
-      const used = t.picker.importUsed(op.name, name)
+      const used =
+        op.kind === 'mark'
+          ? t.picker.importDrawn(op.name, name, shapeIds.length - 1)
+          : t.picker.importUsed(op.name, name)
       return on ? `${used} ${t.picker.sideSetOn}` : used
     },
   })

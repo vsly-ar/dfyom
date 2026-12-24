@@ -24,7 +24,7 @@ import type { ShapeDTO, ShapeItemKind } from '../../../../core/design/shape.dto'
 import { chainBounds } from '../../../../core/geometry/2d/model'
 import type { DxfLayerRow } from '../../../../core/design/dxf-layers'
 import type { DxfImportReport } from '../../../../core/import/dxf'
-import type { SvgImportReport } from '../../../../core/import/svg'
+import type { SvgImportReport, SvgSplit } from '../../../../core/import/svg'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { designMessages } from '../../messages/design'
 import { shapeMessages } from '../../messages/shape'
@@ -103,6 +103,8 @@ type ImportState =
 
 /** What an entry point adds to the import flow (DF49). */
 export interface SvgImportHooks {
+  /** The options step's first choice of "Shapes" for an SVG (default: one per element). */
+  readonly split?: SvgSplit
   /** "Edit shape" chose a created shape (the Shapes dialog closes). */
   readonly onChosen?: () => void
   /**
@@ -121,7 +123,7 @@ export interface SvgImportHooks {
  */
 export function useSvgImport(
   part: DesignPart,
-  { onChosen, onImported }: SvgImportHooks = {},
+  { split: firstSplit, onChosen, onImported }: SvgImportHooks = {},
 ): {
   start: () => void
   /** IM9: File › Import… or a drop already chose the file: the options step. */
@@ -207,7 +209,9 @@ export function useSvgImport(
   }
 
   let step: ImportReportStep | undefined
-  if (state.kind === 'options' || state.kind === 'refused') step = state
+  if (state.kind === 'refused') step = state
+  else if (state.kind === 'options')
+    step = { ...state, ...(firstSplit === undefined ? {} : { split: firstSplit }) }
   else if (state.kind === 'report') {
     const shapes = state.shapeIds.map((id) => part.dto.shapes?.find((s) => s.id === id))
     const loops = shapes.flatMap((s) => (s === undefined ? [] : shapeLoops(port, s)))

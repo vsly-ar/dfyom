@@ -40,6 +40,7 @@ import {
   runOutSides,
   surfaceAxes,
 } from './outline'
+import { placesShape } from './operation-shape'
 import { clickedFace, faceSelectionId, selectedFace } from './face-selection'
 import { overlayView } from './reference-overlay'
 import { ghostMatrix, referencePlacement, sectionMatrix, stockSizeOf } from './reference-view'
@@ -375,10 +376,9 @@ export function useDesignScene(active: boolean): SceneProps {
       describe: designMessages.selectionSummary({
         name: selectedOp.name,
         on: surfaceLabel(part.dto, selectedOp.on),
-        anchor:
-          selectedOp.kind === 'pocket' || selectedOp.kind === 'profile'
-            ? designMessages.anchorPoint(face.direction, selectedOp.shape.anchor)
-            : undefined,
+        anchor: placesShape(selectedOp)
+          ? designMessages.anchorPoint(face.direction, selectedOp.shape.anchor)
+          : undefined,
       }),
     }
   }, [selectedOp, part, port, rotationGuide, pattern, merge])

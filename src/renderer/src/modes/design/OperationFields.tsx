@@ -53,7 +53,7 @@ import { ChamferInspector } from './ChamferInspector'
 import { CornerReliefFields } from './CornerReliefFields'
 import { surfaceFace } from './outline'
 import { LineInspector } from './LineInspector'
-import { isOpenNamed } from './operation-shape'
+import { isOpenNamed, placesShape } from './operation-shape'
 import { isRotated, ShapePicker, type LineShapeActions, type ShapeActions } from './ShapePicker'
 import { RoundField } from './RoundField'
 import { RunOutReadout, SlopeField } from './SlopeField'
@@ -1135,7 +1135,7 @@ function RotationField({ ctx }: { ctx: OperationFieldsContext }): React.JSX.Elem
  */
 function ScaleField({ ctx }: { ctx: OperationFieldsContext }): React.JSX.Element | null {
   const op = ctx.op
-  if ((op.kind !== 'pocket' && op.kind !== 'profile') || op.shape.kind !== 'named') return null
+  if (!placesShape(op) || op.shape.kind !== 'named') return null
   const shape = op.shape
   const k = shape.scale ?? 1
   const messages: FieldMessage[] = ctx.errors

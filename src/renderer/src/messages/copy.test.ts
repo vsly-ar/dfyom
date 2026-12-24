@@ -210,6 +210,10 @@ const DESIGN_DIALOG_GROUPS: Readonly<Record<string, string>> = {
   'designMessages.features.pattern.heatsinkDescriptions': 'the Pattern presets dialog (Heat sink)',
   'designMessages.features.pattern.slotCut': 'the Pattern presets dialog’s field notes',
   'designMessages.features.pattern.channelCut': 'the Pattern presets dialog’s field notes',
+  'engravingMessages.importDrawn': 'the drawing import’s report (a dialog)',
+  'engravingMessages.importBoundary': 'the drawing import’s report (a dialog)',
+  'engravingMessages.importNoClosed': 'the drawing import’s report (a dialog)',
+  'engravingMessages.importNotUsed': 'the drawing import’s report (a dialog)',
   'engravingMessages.presetDescriptions': 'the Engraved pattern presets dialog',
   'shapeMessages.importReport': 'the drawing import report and options dialogs',
   'shapeMessages.offset': 'the Offset dialog',
@@ -299,6 +303,7 @@ const DESIGN_EXEMPT: Readonly<Record<string, string>> = {
   'designMessages.inspector.openNeedsOn':
     'the Side field’s error, or its (i) once the open path is cut On (RL10)',
   'designMessages.inspector.picker.importUsed': 'the drawing import’s report (a dialog)',
+  'designMessages.inspector.picker.importDrawn': 'the drawing import’s report (a dialog)',
   'designMessages.inspector.picker.importNotUsed': 'the drawing import’s report (a dialog)',
   'designMessages.inspector.picker.sideSetOn':
     'the drawing import’s report (a dialog); the toast is `sideSetOnShort`',

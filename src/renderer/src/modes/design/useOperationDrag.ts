@@ -1,6 +1,7 @@
-// DF1190: the selected pocket as the 3D view's move and resize handles take it: its shape on its
-// face, what it snaps to, which values a formula holds, and the edit a drag ends in; or why it has
-// none. Doc: docs/conventions/ui.md#move-and-resize-in-the-view-df1190
+// DF1190: the selected pocket (DF1362: or laser mark) as the 3D view's move and resize handles
+// take it: its shape on its face, what it snaps to, which values a formula holds, and the edit a
+// drag ends in; or why it has none.
+// Doc: docs/conventions/ui.md#move-and-resize-in-the-view-df1190
 import { useMemo } from 'react'
 import type { Operation, Shape } from '../../../../core/design/operation'
 import type { OperationShapeDTO } from '../../../../core/design/part.dto'
@@ -20,6 +21,7 @@ import { clonesSourceOf, instanceOfOperation, parseInstanceId, sourceIdsOf } fro
 import { axisNames, disabledOf, isFormula, itemName, shapeArgs, type DesignPart } from './model'
 import { operationFace, shapeLoops } from './outline'
 import { bareLength } from './part-frame'
+import { placesShape } from './operation-shape'
 import { dragSource } from './shape-model'
 import { useCommand } from './useDesign'
 
@@ -103,7 +105,7 @@ function linesOn(part: DesignPart, op: Operation): SnapLine[] {
     // a clone instance or a twin moves with its original
     if (o.id === op.id || o.owner.isSome()) continue
     if (o.kind === 'pocket' && o.roughingOf !== undefined) continue
-    if (o.kind !== 'pocket' && o.kind !== 'profile' && o.kind !== 'drilling') continue
+    if (!placesShape(o) && o.kind !== 'drilling') continue
     if (plane(o.on) !== own || operationFace(o, loaded.stock, table).direction !== face.direction)
       continue
     if (o.kind === 'drilling')
@@ -119,8 +121,12 @@ function linesOn(part: DesignPart, op: Operation): SnapLine[] {
 
 type Target = Omit<OperationDragView, 'grid' | 'onCommit'> & {
   readonly operationId: string
+  readonly kind: string
   readonly dto: OperationShapeDTO
 }
+
+/** The kinds with handles: pockets, and the laser's marks (DF1362). */
+const isDragKind = (kind: string) => kind === 'pocket' || kind === 'mark'
 
 /** What Ctrl does on the selected item: its handles, the reason there are none, or nothing. */
 export function operationDragTarget(
@@ -131,12 +137,12 @@ export function operationDragTarget(
   const { loaded, table } = part ?? {}
   if (part === undefined || loaded === undefined || table === undefined || selected === null)
     return null
-  const isPocket = (id: string) =>
-    part.dto.operations.some((o) => o.id === id && o.kind === 'pocket')
+  const isDragged = (id: string) =>
+    part.dto.operations.some((o) => o.id === id && isDragKind(o.kind))
   const copy = parseInstanceId(part, selected) ?? instanceOfOperation(part, selected)
   if (copy !== undefined) {
     const sources = sourceIdsOf(clonesSourceOf(copy.feature))
-    return sources.some(isPocket)
+    return sources.some(isDragged)
       ? {
           refused: m.copyOf(
             itemName(part.dto, sources.length === 1 ? sources[0]! : copy.feature.id),
@@ -146,13 +152,13 @@ export function operationDragTarget(
   }
   const dto = part.dto.operations.find((o) => o.id === selected)
   const op = loaded.part.operations.find((o) => o.id === selected)
-  if (dto?.kind !== 'pocket' || op?.kind !== 'pocket') return null
+  if (!placesShape(dto) || !placesShape(op) || !isDragKind(dto.kind)) return null
   // a switched-off item is not cut: nothing to move in the view
   if (disabledOf(part).operations.has(selected)) return null
   const source = part.dto.derivedFrom
   if (source !== undefined)
     return { refused: m.follows(part.doc.parts[source.partId]?.name ?? part.dto.name) }
-  const owner = dto.featureId ?? dto.roughingOf
+  const owner = dto.featureId ?? (dto.kind === 'pocket' ? dto.roughingOf : undefined)
   if (owner !== undefined) return { refused: m.partOf(itemName(part.dto, owner)) }
 
   const face = operationFace(op, loaded.stock, table)
@@ -171,6 +177,7 @@ export function operationDragTarget(
   const [u, v] = face.stockAt
   return {
     operationId: op.id,
+    kind: dto.kind,
     dto: dto.shape,
     frame: face.frame,
     w: face.w,
@@ -216,13 +223,13 @@ export function useOperationDrag(
   const partId = part?.dto.id
   return useMemo(() => {
     if (target === null || 'refused' in target) return target
-    const { operationId, dto, ...view } = target
+    const { operationId, kind, dto, ...view } = target
     return {
       ...view,
       grid,
       onCommit: async (d) => {
         const shape = draggedShape(dto, view.shape, d)
-        const r = await call('design.pocket.update', { partId, operationId, shape })
+        const r = await call(`design.${kind}.update`, { partId, operationId, shape })
         announce(r.ok ? view.labels.chip(d) : r.error.message)
         return r.ok
       },

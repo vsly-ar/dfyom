@@ -52,9 +52,18 @@ Planned, not built (DF835): the [text feature](text.md)'s `cut` takes `mark` bes
 ## UI
 
 - **Add › Mark** (operations group, [`add-items.ts`](../../src/renderer/src/modes/design/add-items.ts)) with a **Laser** chip (`StatusChip` tone `laser`, out of the item's accessible name: its description says laser): a 20 × 10 mm rectangle in the middle of the selected face (or the top), selected. The empty list and the face's buttons say **Add mark** without the chip (DF836).
-- **Inspector** (`case 'mark'` in [`OperationFields.tsx`](../../src/renderer/src/modes/design/OperationFields.tsx)): a **Laser** chip in the header, the **Shape** group as a pocket's, the **Mark** group with **On** and **Fill** (Outline | Fill; Fill disabled for open paths, with the reason in its name), and an (i) that says power, speed and line interval are set in Plan. No Tool group.
+- **Inspector** (`case 'mark'` in [`OperationFields.tsx`](../../src/renderer/src/modes/design/OperationFields.tsx)): a **Laser** chip in the header, the **Shape** group as a pocket's ([below](#following-a-shape-df1362)), the **Mark** group with **On** and **Fill** (Outline | Fill; Fill disabled for open paths, with the reason in its name), and an (i) that says power, speed and line interval are set in Plan. No Tool group.
+- **Move in the view:** a mark has a pocket's handles while `Ctrl` is held ([ui.md § Move and resize in the view](../conventions/ui.md#move-and-resize-in-the-view-df1190)).
 - **Navigator:** its row has the laser line icon (`pass-laserLine`, `pass-laserFill` when filled); no chip.
 - **3D view:** every mark's outline in the laser colour (`--laser`) on its face; no cut. A filled mark shows its outline too (its hatch: DF837).
+
+### Following a shape (DF1362)
+
+Implemented 2026-12-24. The user (Telegram #1254): neither Mark nor Engraved pattern could be set in the UI to follow a shape. The model and the commands always took one; the inspector showed no Shape field for a mark.
+
+- **Shape** is the pocket's [picker](../conventions/ui.md#shape-in-the-operation-inspector): Rectangle, Circle, the part's shapes, New shape…, Edit shape…, Import drawing…, Convert to shape, Place as drawn; Position, Mirror, Scale, Anchor and Rotation follow the choice. Open paths can be picked: they are traced, and Fill is disabled for them. A pocket's corner fixes and a profile's Side are not there.
+- **Import drawing…** starts with "Shapes: One per file", as a mark draws **one** shape; the choice stays the user's. Closed outlines come in as one shape then; each open path is still a shape of its own (DF1364). The report says what the mark draws and how many shapes it left in the part.
+- **In Plan** a mark's fields are read-only: `plan.design.operation.update` takes no mark.
 
 ## Agent API
 
@@ -62,4 +71,4 @@ Planned, not built (DF835): the [text feature](text.md)'s `cut` takes `mark` bes
 
 ## Testing
 
-`src/core/design/mark.test.ts` (commands, model, the worker's input schema, DFM, a split part), `src/core/plan/mark-plan.test.ts` (passes, order, a marks-only setup, refusals), `src/core/post/mark-post.test.ts` (golden G-code [`design-marks.nc`](../../src/core/post/__golden__/laser/design-marks.nc) of an outline and a filled mark beside a pocket), `src/renderer/src/modes/design/Mark.test.tsx` (Add › Mark, the inspector, axe), `e2e/design-mark.e2e.ts` (Add › Mark in Design to a simulated laser run). Not tested: a mark on a user plane or a side face run on the machine, and a mark across a split level (DF838).
+`src/core/design/mark.test.ts` (commands, model, the worker's input schema, DFM, a split part), `src/core/plan/mark-plan.test.ts` (passes, order, a marks-only setup, refusals), `src/core/post/mark-post.test.ts` (golden G-code [`design-marks.nc`](../../src/core/post/__golden__/laser/design-marks.nc) of an outline and a filled mark beside a pocket), `src/renderer/src/modes/design/Mark.test.tsx` (Add › Mark, the inspector, a drawing and a new shape from the picker, axe), `src/core/post/svg-shapes.test.ts` (an SVG's closed and open shape traced and filled, to the exported program), `e2e/design-mark.e2e.ts` (Add › Mark in Design to a simulated laser run), `e2e/follow-shape.e2e.ts` (a drawing imported from the picker, the mark dragged). Not tested: a mark on a user plane or a side face run on the machine, and a mark across a split level (DF838).

@@ -1,4 +1,4 @@
-// The operation inspector's view of a pocket's or profile's shape (task U2), pure: the shape
+// The operation inspector's view of a pocket's, profile's or mark's shape (task U2), pure: the shape
 // picker's value and the `shape` args of a choice (inline rectangle or circle, or a named shape),
 // whether a named shape is an open path, where a shape sits on its face (the placement map from
 // the shape frame to the face frame, for the Shape Editor's face-on view) and the "Round corners"
@@ -6,7 +6,7 @@
 // takes). Commands do the checking.
 // Doc: docs/conventions/ui.md#shape-in-the-operation-inspector, #shape-editor;
 // docs/modes/design-v0.3.md#placing-a-shape-on-a-face, #dfm-checks-for-shapes
-import type { Operation, Part } from '../../../../core/design/operation'
+import type { Part, Shape } from '../../../../core/design/operation'
 import type { OperationShapeDTO } from '../../../../core/design/part.dto'
 import {
   orientedShape,
@@ -25,6 +25,12 @@ import { lengthSource } from '../../messages/dfm'
 import type { ShapePlacement } from '../../viewport/flat-view'
 import { roundLength } from './model'
 import { itemNumbers, itemSources } from './shape-model'
+
+/** An operation whose `shape` is a placed shape: a pocket, a profile or a laser mark (DF1362). */
+export const placesShape = <O extends { readonly kind: string }>(
+  op: O | undefined,
+): op is Extract<O, { readonly kind: 'pocket' | 'profile' | 'mark' }> =>
+  op?.kind === 'pocket' || op?.kind === 'profile' || op?.kind === 'mark'
 
 /** The picker's value of an inline kind or a named shape. */
 export type PickerValue = 'rectangle' | 'circle' | `named:${string}`
@@ -99,7 +105,7 @@ export function shapeChoiceArgs(
 /** The placement of an operation's shape on its face; undefined when it does not resolve. */
 export function shapePlacement(
   port: Region2dPort,
-  shape: Extract<Operation, { kind: 'pocket' | 'profile' }>['shape'],
+  shape: Shape,
   shapes: Part['shapes'],
 ): ShapePlacement | undefined {
   const placed = placeShape(port, shape, shapes)
@@ -145,7 +151,7 @@ const r3 = (v: number) => Math.round(v * 1000) / 1000
  */
 export function drawnPlacement(
   port: Region2dPort,
-  shape: Extract<Operation, { kind: 'pocket' | 'profile' }>['shape'],
+  shape: Shape,
   shapes: Part['shapes'],
 ): DrawnPlacement | undefined {
   if (shape.kind !== 'named') return undefined

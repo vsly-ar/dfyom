@@ -16,7 +16,7 @@ import { LineDepthArg, lineDepthOf, PointArg, Src } from '../commands'
 import { featureKindCommands, type FeatureCommandSpec } from '../feature-commands'
 import type { Point } from '../operation'
 import type { PatternBoundary } from '../pattern/pattern'
-import { ENGRAVING_LATTICES, ShapeIdSchema } from '../shape.dto'
+import { ENGRAVING_LATTICES, MOTIF_SHAPES_MAX, ShapeIdSchema } from '../shape.dto'
 import {
   defaultFit,
   defaultLayout,
@@ -56,7 +56,7 @@ const params = {
   motif: z
     .union([
       z.object({ preset: z.string().min(1).max(64) }),
-      z.object({ shapeIds: z.array(ShapeIdSchema).min(1).max(50) }),
+      z.object({ shapeIds: z.array(ShapeIdSchema).min(1).max(MOTIF_SHAPES_MAX) }),
     ])
     .describe('preset id (primer), or shapes with levels; default waves'),
   center: PointArg.nullable().describe('Motif centre; null = area centre'),

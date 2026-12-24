@@ -2135,6 +2135,11 @@ export const designMessages = {
       /** DF49: imports a drawing and uses its first shape here (ui.md § Import SVG where it is looked for). */
       importSvg: 'Import drawing…',
       importUsed: (op: string, shape: string) => `${op} now cuts ${shape}.`,
+      /** DF1362: a laser mark draws; `left`: the drawing's other shapes. */
+      importDrawn: (op: string, shape: string, left: number) =>
+        left === 0
+          ? `${op} now draws ${shape}.`
+          : `${op} now draws ${shape}. A mark draws one shape: ${left} more ${left === 1 ? 'is' : 'are'} in the part’s shapes.`,
       importNotUsed: (op: string, shape: string) =>
         `${op} could not use ${shape}; the reason shows at its Shape field.`,
       usedBy: (n: number) => (n === 0 ? 'Not used' : `Used by ${n}`),

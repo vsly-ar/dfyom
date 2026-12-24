@@ -44,6 +44,8 @@ export type ImportReportStep =
       readonly kind: 'options'
       /** The chosen file's path: the dialog names it (DF48). */
       readonly path?: string
+      /** An SVG's "Shapes" choice to start with; default one per top-level element. */
+      readonly split?: SvgSplit
     }
   | { readonly kind: 'refused'; readonly error: AppErrorData }
   | {
@@ -280,7 +282,9 @@ function OptionsStep(props: ImportReportDialogProps): React.JSX.Element {
   const path = props.step.kind === 'options' ? props.step.path : undefined
   const dxf = isDxfPath(path)
   const [unit, setUnit] = useState<SvgUnit>(dxf ? 'mm' : 'px96')
-  const [split, setSplit] = useState<SvgSplit | 'layer'>(dxf ? 'layer' : 'element')
+  const [split, setSplit] = useState<SvgSplit | 'layer'>(
+    dxf ? 'layer' : ((props.step.kind === 'options' ? props.step.split : undefined) ?? 'element'),
+  )
   const [fit, setFit] = useState(true)
   const [keep, setKeep] = useState(true)
   const [face, setFace] = useState<DxfFace>('stock.top')

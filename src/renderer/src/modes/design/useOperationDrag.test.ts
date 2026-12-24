@@ -201,3 +201,34 @@ describe('items without handles', () => {
     expect(args).toMatchObject({ kind: 'named', shapeId: 'shape1', center: ['71', '30'] })
   })
 })
+
+describe('a laser mark has the same handles (DF1362)', () => {
+  it('its rectangle and its named shape; a profile has none', async () => {
+    const s = await setup()
+    await s.run('design.mark.add', { shape: { ...RECT, center: ['60', '30'] } })
+    const v = s.view('mark1')
+    expect(v.kind).toBe('mark')
+    await s.run('design.mark.update', {
+      operationId: 'mark1',
+      shape: draggedShape(v.dto, v.shape, { ...v.shape, at: [64, 31] }),
+    })
+    expect(s.view('mark1').shape.at).toEqual([64, 31])
+    const { shapeId } = (await s.run('design.shape.add', {
+      items: [
+        {
+          kind: 'path',
+          start: ['0', '0'],
+          segments: [{ kind: 'line', to: ['20', '0'] }],
+          closed: false,
+        },
+      ],
+    })) as { shapeId: string }
+    await s.run('design.mark.update', {
+      operationId: 'mark1',
+      shape: { kind: 'named', shapeId, center: ['50', '20'] },
+    })
+    expect(s.view('mark1').shape.at).toEqual([50, 20])
+    await s.run('design.profile.add', { shape: RECT, side: 'outside' })
+    expect(s.target('profile1')).toBeNull()
+  })
+})
