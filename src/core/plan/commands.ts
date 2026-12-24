@@ -1838,6 +1838,8 @@ const operationUpdate = defineCommand({
     const op: PlanOperationDTO = plainCopy(index.unwrap().op)
     const first = evaluateOperation(plan, op)
     const kind = first.kind
+    // DF1338: a groove's chamfer has a stepdown
+    const oneSided = first.ops.some((o) => o.kind === 'chamfer' && o.edgeSide.isSome())
     const tool = op.tool === undefined ? undefined : plan.tools.get(op.tool)
     const issues: Issue[] = []
     const parsed: AppResult<unknown>[] = []
@@ -2102,7 +2104,7 @@ const operationUpdate = defineCommand({
           unlock(f, field)
           continue
         }
-        if (!feedFieldsOf(kind, edited.type).includes(field)) {
+        if (!feedFieldsOf(kind, edited.type, oneSided).includes(field)) {
           issues.push({
             path: at('overrides', field),
             rule: 'notForKind',

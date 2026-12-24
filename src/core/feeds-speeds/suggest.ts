@@ -493,6 +493,26 @@ export function noDataFor(
   return 'noData' in found ? Option.nonNull(found.noData.warnings[0]) : None
 }
 
+/**
+ * DF1338: the table's stepdown for a slot as a share of the tool's Ø (`apSlot · apFactor`, at the
+ * level or load), and that Ø (a chamfer mill's De); None without data.
+ * Doc: docs/architecture/feeds-speeds.md#a-chamfer-in-a-solid-slot-hardening-df1338
+ */
+export function slotShare(
+  input: CuttingInput,
+  data: readonly MaterialRow[] = MATERIAL_DATA,
+): Option<{ readonly factor: number; readonly D: number }> {
+  const found = contextOf(input, data)
+  if ('noData' in found) return None
+  const { row, rigidity, D } = found.ctx
+  const apFactor = factorApFactor(
+    classFactors(row, rigidity).apFactor,
+    classFactors(row, 'rigidMill').apFactor,
+    factorsFor(input),
+  )
+  return Some({ factor: row.apSlot * apFactor, D })
+}
+
 /** Tool materials in words for visible text (DF44): never the enum key. */
 const TOOL_MATERIAL_WORDS = { carbide: 'carbide', hss: 'HSS', other: 'other' } as const
 

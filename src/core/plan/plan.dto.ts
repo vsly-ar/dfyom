@@ -129,9 +129,17 @@ export type FeedField = (typeof FEED_FIELDS)[number]
  * and a chamfer have no stepdown or stepover (their passes follow from the strategy and the tool;
  * hardening DF142, TG #490: the Plan inspector offers only these). DF959: a chamfer's `rough` pass
  * (`passType`) mills terraces with a flat end mill: it takes both
- * (docs/modes/edge-chamfers.md#the-roughings-feeds-df959).
+ * (docs/modes/edge-chamfers.md#the-roughings-feeds-df959). DF1338: a groove's one-sided chamfer
+ * (`oneSided`) has a stepdown, for a groove that is still solid
+ * (docs/architecture/feeds-speeds.md#a-chamfer-in-a-solid-slot-hardening-df1338).
  */
-export function feedFieldsOf(kind: string, passType?: string): readonly FeedField[] {
+export function feedFieldsOf(
+  kind: string,
+  passType?: string,
+  oneSided = false,
+): readonly FeedField[] {
+  if (kind === 'chamfer' && passType !== 'rough' && oneSided)
+    return ['spindleSpeed', 'feedRate', 'plungeRate', 'stepdown']
   return kind === 'drilling' || (kind === 'chamfer' && passType !== 'rough')
     ? ['spindleSpeed', 'feedRate', 'plungeRate']
     : FEED_FIELDS

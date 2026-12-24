@@ -11,7 +11,6 @@ import { cutTest } from './cut'
 import type { PlanOperationInput } from './inputs'
 import { planOpLabel } from './labels'
 import type { LoadedPlan } from './plan'
-import { stepdownOf } from './standing-material'
 
 /** Places along an edge this far apart (mm), and as far from its ends. */
 const APART = 1
@@ -57,7 +56,7 @@ export function laterEdges(
       places.push(...placesAlong(points, name))
     }
     if (places.length === 0) continue
-    out.set(i, { places, planned: Math.max(input.strategy.cutDepth, stepdownOf(input)) })
+    out.set(i, { places, planned: input.strategy.cutDepth })
   }
   return out
 }

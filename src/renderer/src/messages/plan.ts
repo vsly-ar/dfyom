@@ -2910,6 +2910,9 @@ export function findingText(
         const size = typeof widest === 'number' ? ` up to ${lengthText(widest, units)}` : ''
         return `${slope}: add a ball end mill${size} to the library, then a slope finish.`
       }
+      // DF1338: an entered stepdown of a chamfer in its solid groove
+      if (w.rule === 'slotLoad' && typeof p['load'] === 'number' && typeof p['limit'] === 'number')
+        return `The groove is still solid: a pass removes ${(p['load'] / p['limit']).toFixed(1)} × what the material and machine allow. Without an entered stepdown its passes keep to it.`
       // DF1337: a chamfer before the cut that lowers its edge
       if (w.rule === 'cutTooDeep' && typeof p['depth'] === 'number')
         return `Cuts ${lengthText(p['depth'], units)} deep, planned for ${typeof p['planned'] === 'number' ? lengthText(p['planned'], units) : '?'}: ${String(p['later'])} is cut later and its material still stands over this edge. Move it before the chamfer.`
@@ -3033,6 +3036,7 @@ export const FINDING_TITLES: Readonly<
       clampsAboveClearance: 'Clamps above the clearance height',
       cutIntoMaterial: 'Cut under uncut material',
       cutTooDeep: 'Cut too deep before another cut',
+      slotLoad: 'Too much per pass in a solid groove',
       recutUnsure: 'Material from the last run not certain',
       earlierUnknown: 'An earlier setup cannot be generated',
       // DF1115: the stock after the pass against the designed floor

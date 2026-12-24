@@ -137,6 +137,12 @@ export interface FeedsInput {
    * preset, calculator or level gives them. Doc: docs/modes/edge-chamfers.md#the-roughings-feeds-df959
    */
   readonly terraces?: { readonly stepdown: number; readonly stepover: number }
+  /**
+   * DF1338: a chamfer in a groove that is still solid: the stepdown (mm) its levels take without an
+   * entered one. It then applies, only entered or this.
+   * Doc: docs/architecture/feeds-speeds.md#a-chamfer-in-a-solid-slot-hardening-df1338
+   */
+  readonly slotStepdown?: number
   /** The plan's unit system: the rounding of adapted recommended presets (DF139); default mm. */
   readonly units?: UnitSystem
   /**
@@ -483,10 +489,11 @@ export function pickPreset(
 /** Strategy fallback (stepdown/stepover only), docs/modes/plan-v0.1.md#pass-strategies-v01. */
 function fallback(
   field: 'stepdown' | 'stepover',
-  i: Pick<FeedsInput, 'kind' | 'tool' | 'facingDepth' | 'clearing' | 'terraces'>,
+  i: Pick<FeedsInput, 'kind' | 'tool' | 'facingDepth' | 'clearing' | 'terraces' | 'slotStepdown'>,
 ): Option<number> {
   const D = i.tool.diameter.canonical
   if (i.terraces !== undefined) return Some(i.terraces[field])
+  if (i.slotStepdown !== undefined && field === 'stepdown') return Some(i.slotStepdown)
   if (i.kind === 'drilling' || i.kind === 'chamfer') return None
   // AC3: adaptive's optimal load without calculator data: the hobby metal default
   if (field === 'stepover')
@@ -952,14 +959,17 @@ function resolveAtLevel(
   const applicable =
     i.terraces !== undefined
       ? MILLING
-      : i.kind === 'drilling' || i.kind === 'chamfer' || conePass(i)
-        ? DRILLING
-        : i.kind === 'line'
-          ? LINE
-          : MILLING
-  /** DF959: the terraces' steps, which only an entry changes. */
+      : i.slotStepdown !== undefined
+        ? LINE
+        : i.kind === 'drilling' || i.kind === 'chamfer' || conePass(i)
+          ? DRILLING
+          : i.kind === 'line'
+            ? LINE
+            : MILLING
+  /** DF959, DF1338: the terraces' steps and a solid slot's, which only an entry changes. */
   const terraced = (f: FeedField): boolean =>
-    i.terraces !== undefined && (f === 'stepdown' || f === 'stepover')
+    (i.terraces !== undefined && (f === 'stepdown' || f === 'stepover')) ||
+    (i.slotStepdown !== undefined && f === 'stepdown')
   const noData = calculatorNoData(i, data)
   const auto: AutoState = noData.isSome()
     ? { unavailable: noData.unwrap().message }

@@ -1040,10 +1040,14 @@ export function lengthText(mm: number, units: UnitSystem): string {
 /**
  * Feeds fields a kind uses, the ones core accepts (`feedFieldsOf`): a drilling and a chamfer have
  * no stepdown or stepover (DF142, TG #490: a chamfer's Stepdown field was refused by core), its
- * roughing pass (`passType` `rough`) has (DF959).
+ * roughing pass (`passType` `rough`) has (DF959), and a chamfer in a solid groove (`oneSided`, DF1338).
  */
-export function feedFields(kind: OperationKind, passType?: string): readonly FeedField[] {
-  return feedFieldsOf(kind, passType)
+export function feedFields(
+  kind: OperationKind,
+  passType?: string,
+  oneSided = false,
+): readonly FeedField[] {
+  return feedFieldsOf(kind, passType, oneSided)
 }
 
 // ── strategy ──────────────────────────────────────────────────────────────────────────────

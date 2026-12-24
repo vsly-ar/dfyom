@@ -71,6 +71,7 @@ import { planFaceWaste } from './through'
 import { zHeadroomFindings, zHeadroomUnknown, type ZHeadroomTool } from './z-headroom'
 import { checkPartFits } from './validity'
 import { shapeToolFindings } from './shape-checks'
+import { overSlot, slotLimitOf, solidSlotOf } from './slot-chamfer'
 import type { Region2dPort } from '../geometry/2d/port'
 import { portMemo } from '../geometry/2d/traps'
 import { laserFindings } from './laser-marks'
@@ -463,7 +464,8 @@ function evaluated(
           .andThen((t) => helixPitchCap({ tool: t, materialClass, machine }, data))
       : None
   const cut = operationCut(plan, op, base, tool, wallsPort, { preset, helixPitchCap: pitchCap })
-  const { sctx, strategy, markDepth } = cut
+  const { sctx, markDepth } = cut
+  let strategy = cut.strategy
   const findings: PlanWarning[] = []
   const push = (
     f: Omit<PlanWarning, 'code' | 'severity' | 'planOperationId'>,
@@ -590,8 +592,39 @@ function evaluated(
   // AC1/AC3: an adaptive clearing pass (a pocket's clear or roughing operation; AC7: a profile's)
   const adaptive =
     (strategy.kind === 'pocket' || strategy.kind === 'profile') && strategy.clearing === 'adaptive'
+  const level =
+    settings.load !== undefined
+      ? { load: settings.load }
+      : (settings.level ?? (machineLevel.isSome() ? machineLevel.unwrap() : undefined))
+  // DF1338: a one-sided chamfer in its groove's solid material
+  const slot =
+    strategy.kind === 'chamfer' && settings.bevelRough === undefined && aid === undefined
+      ? solidSlotOf(
+          plan,
+          op,
+          ops,
+          t,
+          sctx.recesses,
+          {
+            machine,
+            materialClass,
+            ...(typeof level === 'string' ? { level } : level),
+          },
+          strategy.cutDepth,
+          data,
+        )
+      : undefined
+  const slotLimit = slotLimitOf(
+    slot,
+    settings.overrides.stepdown === undefined
+      ? undefined
+      : overridesOf(settings).stepdown?.canonical,
+  )
+  if (strategy.kind === 'chamfer' && slotLimit !== undefined)
+    strategy = { ...strategy, slot: slotLimit }
   const ownInput: FeedsInput = {
     kind,
+    ...(slot === undefined || slotLimit === undefined ? {} : { slotStepdown: slot.stepdown }),
     tool: t,
     preset,
     overrides: overridesOf(settings),
@@ -772,6 +805,20 @@ function evaluated(
         params: {},
       })
   const stepdown = feeds.fields.stepdown.map((v) => v.value)
+  if (slot !== undefined && slotLimit !== undefined && 'stepdown' in slotLimit) {
+    const load = overSlot(slot, slotLimit.stepdown)
+    if (load !== undefined)
+      push(
+        {
+          field: 'stepdown',
+          rule: 'slotLoad',
+          message: `the V-bit cuts the groove from solid: a pass removes ${+load.toFixed(2)} mm², the material and machine allow ${+slot.area.toFixed(2)} mm² (a stepdown of ${+slot.stepdown.toFixed(2)} mm at first, then less)`,
+          params: { load, limit: slot.area, stepdown: slot.stepdown },
+        },
+        'plan.check',
+        'warning',
+      )
+  }
   const checkInput = { ...cutCheckInput(plan, base, cut, t, port), stickout }
   // SM-9: with the holder's sizes known, a cut past the reach is the stock's to decide (the nut may
   // dip into a cavity wide enough for it): `holderStock` once the toolpath exists, and the export

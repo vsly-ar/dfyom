@@ -115,6 +115,7 @@ import {
   type GrooveRun,
 } from './groove-runs'
 import { loopRing, ringFrom, ringStart, segClosest } from './region-rings'
+import { slotLevels, type SlotLimit } from './slot-levels'
 
 /** A loop chamfer as the generator reads it: its geometry input without the face direction. */
 export type EdgeChamferOperation = Omit<LoopChamferGeometry, 'direction'>
@@ -152,6 +153,8 @@ export interface EdgeChamferStrategy {
    * cuts the same bevel. Absent = 0 (the point on the bevel's bottom edge).
    */
   readonly tipOffset?: number
+  /** DF1338: a groove's chamfer whose groove is still solid: what bounds each pass. */
+  readonly slot?: SlotLimit
 }
 
 export { FILLET_SCALLOP }
@@ -1292,6 +1295,10 @@ function ringsOf(
     rough === undefined &&
     fillet === undefined &&
     flankPositions(op, cone, tipOffset, left.unwrap()) !== undefined
+  const inSlot = (rings: EdgeChamferRing[][]) =>
+    st.slot === undefined
+      ? rings
+      : slotLevels(rings, { ...coneOfInput(input), angle: tool.angle ?? op.angle }, st.slot)
   const all =
     rough !== undefined
       ? bevelRoughPasses(op, tool.diameter / 2, rough)
@@ -1299,7 +1306,7 @@ function ringsOf(
         ? ball
           ? filletBallPasses(fillet, tool.diameter / 2, st.scallop ?? FILLET_SCALLOP, op.edge.depth)
           : filletRoundingPasses(fillet, tip)
-        : edgeChamferPasses(op, cone, tipOffset, left.unwrap())
+        : inSlot(edgeChamferPasses(op, cone, tipOffset, left.unwrap()))
   // DF135 C4 follow-up: a recut chamfer drops the rough rings that lie in its as-cut bevel
   const asCut =
     fillet !== undefined
