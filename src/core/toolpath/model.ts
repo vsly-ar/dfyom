@@ -261,6 +261,11 @@ export interface Toolpath {
    */
   readonly slopeLayers?: number
   /**
+   * DF1374: the z of the surface a decorative pass cut to a tile decorates: its strokes may all be
+   * re-entered by a ramp, so that no approach ends on it (what its relief starts from).
+   */
+  readonly decorated?: number
+  /**
    * RE7: the chamfers whose edges the tool does not reach whole, with the length that stays sharp
    * and their whole length (mm). Absent: every edge is cut. Doc: docs/modes/edge-chamfers.md#stretches
    */

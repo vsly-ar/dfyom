@@ -32,6 +32,7 @@ import {
   planOperationName,
   type PlanOperationView,
   machinedIn,
+  setupOf,
 } from '../model'
 import canvasControl from '../../CanvasControl.module.css'
 import { PartViewSwitch } from '../../PartViewSwitch'
@@ -119,7 +120,8 @@ function Workbench({
 
   // PW10: the simulation of the operation or the shown pass while Simulation shows; SV2: or the
   // operation's whole setup
-  const setup = plan.setups.find((s) => s.operations.some((o) => o.id === (op.tileOf ?? op.id)))
+  // (DF1374: a tile copy's is its own tile, never tile 1)
+  const setup = setupOf(plan, op.id)
   const remembered = useRememberedTab(SIM_SCOPE_KEY)
   const scopeKind: SimScopeKind =
     remembered === 'pass' && shown !== undefined
@@ -129,7 +131,7 @@ function Workbench({
         : 'operation'
   const simScope: PlanSimScope =
     scopeKind === 'pass' && shown !== undefined
-      ? { kind: 'pass', passId: shown.id }
+      ? { kind: 'pass', passId: shown.id, setupId: setup?.id }
       : scopeKind === 'setup' && setup !== undefined
         ? { kind: 'setup', setupId: setup.id }
         : { kind: 'operation', planOperationId: op.id }

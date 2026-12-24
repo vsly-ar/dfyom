@@ -68,6 +68,7 @@ import { planSimStore, usePlanSim } from './workbench/sim/plan-sim-store'
 import { simDone, simLines } from './workbench/sim/sim-lines'
 import { useSimShow } from './workbench/sim/sim-show'
 import { useCanvasView } from './workbench/PlanWorkbench'
+import { passesHere } from '../../../../core/plan/passes/persisted'
 import { ownerPlanOperation } from '../../../../core/plan/passes/roughing'
 import { useScenePlan } from './useScenePlan'
 import { useZRefOverlay } from './useZRefOverlay'
@@ -237,24 +238,26 @@ export function usePlanScene(mode: AppMode): RunScene | null {
     if (setup === undefined) return { floors: new Set<string>(), slopes: new Set<string>() }
     const job = simView && !simTilted ? sim.job() : undefined
     const cut = job === undefined ? () => false : simCut(job.units, setup, simTime)
+    const here = { passes: plan === undefined ? setup.passes : passesHere(plan, setup) }
     return {
-      floors: decoratedFloors(setup, selected, passChoice, cut),
-      slopes: slopedFloors(setup, selected, passChoice, cut),
+      floors: decoratedFloors(here, selected, passChoice, cut),
+      slopes: slopedFloors(here, selected, passChoice, cut),
     }
-  }, [setup, selected, passChoice, simView, simTilted, simTime, sim])
+  }, [plan, setup, selected, passChoice, simView, simTilted, simTime, sim])
   // DF1212: the lines are made again only when a drawn toolpath changed
   const [linesOf] = useState(keptToolpathLines)
   const [fadedLinesOf] = useState(keptToolpathLines)
   return useMemo(() => {
     if (data === undefined || plan === undefined || setup === undefined || doc === undefined)
       return null
-    const { toolpaths, outdated, ids } = withoutFloorLines(
+    const { toolpaths, outdated, owners } = withoutFloorLines(
       sceneToolpaths(plan, setup, data, showCut),
       floors.floors,
       floors.slopes,
     )
     // PW5: the selected operation's toolpath stands out, the others fade
-    const focused = selected === null ? -1 : ids.indexOf(selected)
+    // (all of them: a roughing pass's toolpath with its operation's)
+    const focused = owners.flatMap((id, i) => (id === selected ? [i] : []))
     const placement = placementOverlays({
       doc,
       plan,
@@ -294,7 +297,7 @@ export function usePlanScene(mode: AppMode): RunScene | null {
     // Show switches, the setup's other toolpaths faded beside it; until its job is ready, the
     // setup's as elsewhere
     const scoped = simView && simScope !== null
-    const others = toolpaths.filter((_, i) => !simScopeOps.has(ids[i]!))
+    const others = toolpaths.filter((_, i) => !simScopeOps.has(owners[i]!))
     // DF1366: a setup that only lasers has no tool in the spindle
     const toolShown = (!simView || show.has('tool')) && !simBare
     const shownTool = toolShown ? simTool : null
@@ -325,8 +328,10 @@ export function usePlanScene(mode: AppMode): RunScene | null {
           lines: toolpaths.length === 0 ? null : linesOf(toolpaths),
           done: 0,
           ...(outdated.some(Boolean) ? { outdated } : {}),
-          ...(focused < 0 ? {} : { focused }),
-          ...(ids.length === 0 ? {} : { onToolpathClick: (i: number) => pickToolpath(ids[i]) }),
+          ...(focused.length === 0 ? {} : { focused }),
+          ...(owners.length === 0
+            ? {}
+            : { onToolpathClick: (i: number) => pickToolpath(owners[i]) }),
         }
     return {
       ...toolpathView,

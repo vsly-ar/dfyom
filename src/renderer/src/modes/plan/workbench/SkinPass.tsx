@@ -99,7 +99,7 @@ export function SkinPass({
       )}
       <PassZRef
         plan={plan}
-        target={target}
+        op={op}
         type="skin"
         units={units}
         readOnly={readOnly}

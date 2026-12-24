@@ -9,8 +9,9 @@
 // walls' level rings (they cross the slope at each step) and its roughing operation's with them.
 import { isDecorType, type PassType } from '../../../../core/plan/passes/model'
 import {
+  decoratedPlanOperation,
   decorPlanOperationId,
-  machinedOperation,
+  ownerPlanOperation,
   roughPlanOperationId,
 } from '../../../../core/plan/passes/roughing'
 import type { PlanDTO, SetupDTO } from '../../../../core/plan/plan.dto'
@@ -19,7 +20,7 @@ import { machiningDTO } from '../../../../core/plan/passes/roughing'
 import { namedProgram } from '../../../../core/toolpath/links'
 import type { Toolpath } from '../../../../core/toolpath/model'
 import { simOwner } from '../../../../core/plan/sim/job'
-import { laserWorkOf, notCut } from './model'
+import { machinedOperations, notCut } from './model'
 import type { PlanData } from './plan-store'
 
 export interface SceneToolpaths {
@@ -27,8 +28,10 @@ export interface SceneToolpaths {
   readonly toolpaths: Toolpath[]
   /** Per drawn toolpath: outdated (dimmed). */
   readonly outdated: boolean[]
-  /** Per drawn toolpath: its plan operation's id (v0.7 PW5: focus and click-to-select). */
+  /** Per drawn toolpath: its machining operation's id (`<op>_rough` for a pass's own tool). */
   readonly ids: string[]
+  /** Per drawn toolpath: the plan operation it belongs to (v0.7 PW5: focus, click-to-select). */
+  readonly owners: string[]
 }
 
 type ProgramArgs = Parameters<typeof namedProgram>
@@ -74,18 +77,19 @@ function kept(
 export function sceneToolpaths(
   plan: PlanDTO,
   setup: SetupDTO,
-  data: Pick<PlanData, 'toolpaths' | 'links' | 'pendingApply'>,
+  data: Pick<PlanData, 'toolpaths' | 'links' | 'pendingApply'> &
+    Partial<Pick<PlanData, 'operations'>>,
   /** "Show cut toolpaths" (DF135). */
   showCut: boolean,
 ): SceneToolpaths {
   // per-setup preview (task F6): only the window's setup, placed on the part by its WCS
   // LZ6: what the laser draws instead of a cut is shown by its lines on the stock (laser-scene.ts):
   // the spindle axis runs beside them
-  // DF1359: a surface finish is shown by its pass's toolpath
-  const operations = setup.operations
-    .filter((o) => laserWorkOf(plan, o)?.instead !== true)
-    .map((o) => machinedOperation(setup, o))
-    .filter((o) => !notCut(data.toolpaths[o.id]))
+  // DF1374: the operations as machined, the passes with their own tool among them (a later tile's
+  // copies too): the links join exactly these
+  const operations = machinedOperations(plan, setup).filter(
+    (o) => o.laser === undefined && !notCut(data.toolpaths[o.id]),
+  )
   const drawn = operations.flatMap((o) => {
     const entry = data.toolpaths[o.id]
     return entry?.toolpath ? [entry] : []
@@ -100,9 +104,13 @@ export function sceneToolpaths(
   const raised = links?.raisedRuns ?? []
   const drawnIds = operations.flatMap((o) => (data.toolpaths[o.id]?.toolpath ? [o.id] : []))
   const generated = drawn.map((e) => e.toolpath as Toolpath)
+  // (after a reorder the plan is newer than its data until that is read again)
+  const listed = data.operations?.map((o) => o.id)
+  const at = operations.map((o) => listed?.indexOf(o.id) ?? 0)
   const linked =
     lowered.length + raised.length > 0 &&
     drawn.length === operations.length &&
+    at.every((n, i) => n >= 0 && (i === 0 || n >= at[i - 1]!)) &&
     !outdated.some(Boolean)
       ? keptProgram(
           setup.id,
@@ -113,11 +121,21 @@ export function sceneToolpaths(
       : generated
   // DF135: a cut operation's toolpath is hidden unless "Show cut toolpaths" is on
   const cut = cutIds(machiningDTO(plan))
-  const shown = (_: unknown, i: number) => showCut || !cut.has(drawnIds[i]!)
+  // a decorated floor shows its pattern as a relief (PW14b), not as lines; an operation that is
+  // only its finish (DF1359) shows the pass's toolpath
+  const machined = new Set(operations.map((o) => o.id))
+  const asRelief = (id: string) => {
+    const owner = decoratedPlanOperation(id)
+    return owner !== undefined && machined.has(owner)
+  }
+  const shown = (_: unknown, i: number) =>
+    (showCut || !cut.has(drawnIds[i]!)) && !asRelief(drawnIds[i]!)
+  const ids = drawnIds.filter(shown)
   return {
     toolpaths: linked.filter(shown),
     outdated: outdated.filter(shown),
-    ids: drawnIds.filter(shown),
+    ids,
+    owners: ids.map((id) => ownerPlanOperation(id) ?? id),
   }
 }
 
@@ -131,7 +149,7 @@ export function sceneToolpaths(
  * Doc: docs/plans/proposal-plan-workbench.md#implementation-pw15b
  */
 export function decoratedFloors(
-  setup: Pick<SetupDTO, 'passes'>,
+  setup: { readonly passes: readonly SetupDTO['passes'][number][] },
   selected: string | null,
   passChoice: Readonly<Record<string, string>>,
   cut: (decorOperationId: string) => boolean,
@@ -178,7 +196,7 @@ export function simCut(
  * Doc: docs/modes/sloped-floor.md#implementation-notes-df280-slice-3
  */
 export const slopedFloors = (
-  setup: Pick<SetupDTO, 'passes'>,
+  setup: { readonly passes: readonly SetupDTO['passes'][number][] },
   selected: string | null,
   passChoice: Readonly<Record<string, string>>,
   cut: (decorOperationId: string) => boolean,

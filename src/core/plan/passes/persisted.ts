@@ -353,6 +353,29 @@ export function operationPasses(
   return (passSetupOf(plan, op)?.passes ?? []).filter((p) => p.targets.some((t) => t.op === id))
 }
 
+/**
+ * The passes `setup` cuts, each on this setup's own operations: its stored ones and, for its tile
+ * copies, tile 1's with the copies as targets (a later tile stores none; docs/modes/tiling.md#ui).
+ */
+export function passesHere(plan: Pick<PlanDTO, 'setups'>, setup: SetupDTO): readonly PassDTO[] {
+  const copyOf = new Map(
+    setup.operations.flatMap((o) => (o.tileOf === undefined ? [] : [[o.tileOf, o.id] as const])),
+  )
+  if (copyOf.size === 0) return setup.passes
+  const followed = plan.setups.flatMap((s) =>
+    s.id === setup.id
+      ? []
+      : s.passes.flatMap((p) => {
+          const targets = p.targets.flatMap((t) => {
+            const op = copyOf.get(t.op)
+            return op === undefined ? [] : [{ ...t, op }]
+          })
+          return targets.length === 0 ? [] : [{ ...p, targets }]
+        }),
+  )
+  return [...followed, ...setup.passes]
+}
+
 /** `op`'s target entry in `pass`. */
 export const targetOf = (pass: PassDTO, opId: string): PassTargetDTO | undefined =>
   pass.targets.find((t) => t.op === opId)

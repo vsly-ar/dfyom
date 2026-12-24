@@ -101,7 +101,6 @@ export function FloorPass({
   passInfo?: ComponentProps<typeof StrategyGroup>['passInfo']
   paramViews?: ComponentProps<typeof StrategyGroup>['paramViews']
 }): React.JSX.Element {
-  const target = op.tileOf ?? op.id
   const operations = usePlanData(plan.id)?.operations
   const row = finishRow(operations, op, view, pass)
   const tools = useLibraryItems('tool')
@@ -157,7 +156,7 @@ export function FloorPass({
           </Slot>
           <PassZRef
             plan={plan}
-            target={target}
+            op={op}
             type="floor"
             tool={pass.tool}
             units={units}

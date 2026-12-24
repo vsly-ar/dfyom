@@ -105,9 +105,10 @@ export interface RunScene {
   readonly outdated?: readonly boolean[] | undefined
   /**
    * Hardening DF226 RO2: the toolpath (index as `lines.starts`) of the operation chosen in the Run
-   * inspector's list; every other toolpath is drawn faded (`FOCUS_DIM`). Absent: none.
+   * inspector's list; every other toolpath is drawn faded (`FOCUS_DIM`). Several: a Plan operation
+   * with passes of their own tool (DF1374). Absent: none.
    */
-  readonly focused?: number | undefined
+  readonly focused?: number | readonly number[] | undefined
   /**
    * v0.7 PW5: a click on a drawn toolpath (index as `lines.starts`; the hovered move's, DF225 U1)
    * selects its operation (plan scene). Absent: toolpaths are not clicked.
@@ -367,15 +368,16 @@ export function segmentColours(
   out: Float32Array = new Float32Array(lines.segments * 8),
   outdated?: readonly boolean[],
   groups: Uint8Array = segmentGroups(lines),
-  focused?: number,
+  focused?: number | readonly number[],
 ): Float32Array {
+  const inFocus = new Set(typeof focused === 'number' ? [focused] : focused)
   const base = [palette.feed, palette.plunge, palette.leadLink, palette.rapid] as const
   const live = base.map(toLinear)
   const dim = base.map((c) => toLinear(mix(c, palette.background, DONE_DIM)))
   const old = base.map((c) => toLinear(mix(c, palette.background, OUTDATED_DIM)))
   const away = base.map((c) => toLinear(mix(c, palette.background, FOCUS_DIM)))
   const opacity = Array.from(keptLevels(lines), (n, path) =>
-    lineOpacity(n, path === focused ? 'focused' : 'any'),
+    lineOpacity(n, inFocus.has(path) ? 'focused' : 'any'),
   )
   const running = runningEnd(lines, done)
   let path = -1
@@ -387,7 +389,7 @@ export function segmentColours(
     }
     const k = groups[i] ?? 0
     const set =
-      focused !== undefined && path !== focused
+      focused !== undefined && !inFocus.has(path)
         ? away
         : i < done
           ? dim

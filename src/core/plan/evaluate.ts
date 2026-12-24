@@ -854,7 +854,7 @@ function evaluated(
     push({
       field: 'passes.floor.tool',
       rule: 'floorTool',
-      message: "here the floor pass cuts with the operation's tool: take its own tool off",
+      message: "this floor is cut with the operation's tool: set Floor tool to Operation’s tool",
       params: {},
     })
   // FP1: a covering floor pattern on the tool, and open all around the face

@@ -168,7 +168,7 @@ export function RoughPass({
       )}
       <PassZRef
         plan={plan}
-        target={target}
+        op={op}
         type="rough"
         units={units}
         readOnly={readOnly}

@@ -317,10 +317,25 @@ export const TOOLPATH_FOCUS_MIN_MM = 30
  */
 export function toolpathBox(
   lines: ToolpathLines,
-  index: number,
+  index: number | readonly number[],
   frame?: Placement,
 ): Box | undefined {
-  const box = placeBox(toolpathBounds(lines, index), frame)
+  const own = [index].flat().flatMap((i) => toolpathBounds(lines, i) ?? [])
+  const reach = (k: 0 | 1 | 2) => [
+    Math.min(...own.map((b) => b.min[k])),
+    Math.max(...own.map((b) => b.max[k])),
+  ]
+  const all = ([0, 1, 2] as const).map(reach) as [number[], number[], number[]]
+  const box =
+    own.length === 0
+      ? undefined
+      : placeBox(
+          {
+            min: [all[0][0]!, all[1][0]!, all[2][0]!],
+            max: [all[0][1]!, all[1][1]!, all[2][1]!],
+          },
+          frame,
+        )
   if (box === undefined) return undefined
   const grow = (i: number) => Math.max(0, TOOLPATH_FOCUS_MIN_MM - (box.max[i]! - box.min[i]!)) / 2
   return {

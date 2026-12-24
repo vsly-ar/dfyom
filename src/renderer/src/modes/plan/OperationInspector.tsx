@@ -250,6 +250,15 @@ export function OperationInspector({
             {m.readOnly(plan.status)}
           </LabelInfo>
         ) : null}
+        {/* DF1374: an edit here is an edit of tile 1's operation, and so of every tile's */}
+        {op.tileOf === undefined ? null : (
+          <LabelInfo
+            label={m.about(m.tiling.copy)}
+            info={planTip('tileCopies', m.tiling.operationHint)}
+          >
+            {m.tiling.copy}
+          </LabelInfo>
+        )}
         {failed ? <ErrorMessage error={failed} title={t.commandFailed} /> : null}
 
         {checks.length > 0 || (dismissal?.items.length ?? 0) > 0 ? (

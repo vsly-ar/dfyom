@@ -51,7 +51,7 @@ A plan operation in tile 2..N carries `tileOf`: the id of the operation in tile 
 **Every pass is cut in every tile (DF1372, DF1373).** A pass with an operation of its own (a Roughing pass, a decorative or slope finish, a surface finish) has it only in the machining view (`<op>_rough`). One step after all those expansions (`withTileCopies` in [`roughing.ts`](../../src/core/plan/passes/roughing.ts)) gives each later tile a copy of whatever was added to tile 1, in tile 1's order, so a new kind of pass needs nothing of its own. Before, a roughing was cut in tile 1 alone; within one stepdown even the material check was silent, and the floor stayed standing in the other tiles.
 
 - **Not made in a tiled setup, and said:** the skin pass (info `skinByHand`, [onion-skin.md](onion-skin.md#plan)), a floor pass with its own tool (error `floorTool`, [covering-finish.md](covering-finish.md)), every laser pass (error `tiled`, in each tile). Witness marks belong to the tile that cuts them.
-- **Guard:** export compares each later tile with tile 1 by itself (`tileGaps` in [`tile-gaps.ts`](../../src/core/plan/tile-gaps.ts)) and refuses one that misses an operation (`plan.tiling`, rule `tileGap`): "Pocket 1 · Roughing is cut in tile 1 but missing in Top, tile 2".
+- **Guard:** export compares each later tile with tile 1 by itself (`tileGaps` in [`tile-gaps.ts`](../../src/core/plan/tile-gaps.ts)) and refuses one that misses an operation (`plan.tiling`, rule `tileGap`): "Pocket 1 · Roughing is cut in tile 1 but missing in Top, tile 2: remove it, or remove the tiling".
 - **Tests:** `plan/tiled-passes.test.ts` goes over every pass type and compares the tiles' programs with one untiled program; a new type fails until it is listed.
 
 ### Layout
@@ -214,7 +214,8 @@ The header line replaces "That corner sits front left on the machine" for tiles 
 ## UI
 
 - **Setup inspector, Tiling section** (`src/renderer/src/modes/plan/Tiling.tsx`, built; Margin, Seam, Marks and the islands box added 2026-12-01; the islands box shows with witness marks only, and the section sends every field, so "Update tiling" re-tiles with what it shows; with `zeroOutsideReach` a note and "Move the zero into the window", TG #559) (in the setup's inspector, below Work zero): shown when the stock is longer than the travel on X or Y, or the setup is tiled. Fields: Push along (X / Y), Overlap, Margin, Seam, Marks (Witness marks / Registration holes), "Marks on the part where the next tile clears" (islands). A read-out "2 tiles · window 290 mm · push 240 mm". Buttons "Tile this setup" (primary) / "Update tiling" and "Remove tiling".
-- **Setup list:** tiles show a "Tile 1 of 2" chip before the setup's meta, under the name, and share a 2 px edge in `--aid` (the colour of the viewport's boundaries, the accent stays for selection), built 2026-12-01 (`SetupList.tsx`); tile copies' operation rows show a "follows tile 1" hint on hover (not built).
+- **Setup list:** tiles show a "Tile 1 of 2" chip before the setup's meta, under the name, and share a 2 px edge in `--aid` (the colour of the viewport's boundaries, the accent stays for selection), built 2026-12-01 (`SetupList.tsx`); a tile copy's inspector says "Follows tile 1" under its name.
+- **A later tile's copies (DF1374):** what the panels show of a copy is what its own tile cuts: the pass list, the drawing, the statistics, the 3D view (a finish's relief too) and the simulation (Operation, Pass, Setup). Its passes are tile 1's with the copies as targets (`passesHere` in [`persisted.ts`](../../src/core/plan/passes/persisted.ts)). An edit is made in every tile. Set in tile 1 only: the order of the passes, marks as cut, and Z from of a pass with a tool of its own, whose spot in a later tile is worked out and shown read-only.
 - **Viewport:** the shown tile's window (the stock outside it tinted `--aid` at 18 % on the up face) and the group's ownership boundaries (dashed, `--aid`), drawn in the WCS like the toolpaths; built 2026-12-01 (`RunScene.tileWindow`, `tile-window.ts`, `viewport/TileLayer.tsx`).
 - **Run:** the setup-change prompt's first step is the push; the picture draws the zero ring on mark 1.
 
@@ -235,7 +236,8 @@ Optional fields only (pre-alpha, no `schemaVersion` bump, no migration): `SetupD
 
 ## What is left
 
-- UI: the "follows tile 1" hint on tile copies' operation rows.
+- The touch-off spot of a pass with a tool of its own cannot be chosen in a later tile (there is no place to store it); Z from follows tile 1.
+- In process in the 3D view cuts an operation over the whole part, not only in the tile shown (the area outside the tile is tinted).
 - X3: the developer's cut (the seam within 0.3 mm).
 
 ## Testing
@@ -246,6 +248,7 @@ Optional fields only (pre-alpha, no `schemaVersion` bump, no migration): `SetupD
 - **Touch-off and zero (TG #559):** `tiling-touch-off.test.ts` on the Mirror board with a top facing: tile 2's facing tool touches off on the raw top it still has (not on tile 1's facing floor), a spot chosen on one tile stays there while a chosen surface follows, tiling copies the surface and not the spot, each program within the Y travel; a tray whose cut starts at Y 70 gets tile 1's zero at X 0 Y 70 and, moved back to the corner, `zeroOutsideReach` with `fixAt` "0,70".
 - **Exit (headless):** `tiling-box.test.ts` on the repo fixture `tiling-box.testing.ts`, shaped like the developer's jewellery box layer 1 with its own geometry (no developer files touched): a 310 × 219 mm oval tray (cavity and through outline with 6 tabs from the top, a recess from the bottom) in a 400 × 288 × 18 mm board on 300 × 200 mm of travel, both setups turned 90°: the Y travel warnings, 2 tiles per face (bottom tiles, the flip, top tiles), the top's boundary on two tabs (`tabOnBoundary`) cleared by a 30 mm overlap, marks for each second tile, every program within X 300 and Y 200, the tiles of each face = the untiled face.
 - **E2E (hidden):** `e2e/tiling.e2e.ts`: a 500 × 120 mm stock on a 320 mm travel machine (the virtual machine's soft limits leave room for tile 1's marks), a pocket across the boundary and a through outline; Tile this setup; both tiles exported (each program within the travel); tile 1 (its zero on the window start, TG #559) run on the virtual machine, the setup change shows the push, tile 2 zeroed on mark 1, aligned and run to Idle.
+- **Panels of a later tile (DF1374):** `tile-panel.test.ts` (passes, one pass simulated per tile, touch-off, relief), `plan-scene-program.test.ts` (the 3D view against the program) and `e2e/tile-panel.e2e.ts` (tile 2 selected, drawn, simulated; an edit there is tile 1's).
 
 ## Questions for the user
 

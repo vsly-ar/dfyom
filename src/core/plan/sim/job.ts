@@ -42,7 +42,9 @@ import {
   roughPlanOperationId,
 } from '../passes/roughing'
 import { isDecorType } from '../passes/model'
-import { machiningSections, sectionToolpath } from '../passes/sections'
+import { hasOwnTool } from '../passes/fields'
+import { passesHere } from '../passes/persisted'
+import { machiningSections, sectionToolpath, type MachiningSection } from '../passes/sections'
 import { setupDirection, setupRotation } from '../setups'
 
 /**
@@ -52,7 +54,8 @@ import { setupDirection, setupRotation } from '../setups'
  */
 export type PlanSimScope =
   | { readonly kind: 'operation'; readonly planOperationId: string }
-  | { readonly kind: 'pass'; readonly passId: string }
+  /** `setupId`: the setup that cuts it, for a tiled pass (absent: the one that stores it). */
+  | { readonly kind: 'pass'; readonly passId: string; readonly setupId?: string | undefined }
   | { readonly kind: 'setup'; readonly setupId: string }
 
 /**
@@ -188,7 +191,14 @@ function inScope(
   if (scope.kind === 'setup') return unit.setup.id === scope.setupId
   if (scope.kind === 'operation')
     return op === scope.planOperationId || ownToolOperationIds(scope.planOperationId).includes(op)
-  const pass = persisted.setups.flatMap((s) => s.passes).find((p) => p.id === scope.passId)
+  // DF1374: a tiled pass is stored in tile 1 and cut in every tile: only in the setup asked for
+  const setup = persisted.setups.find((s) =>
+    scope.setupId === undefined
+      ? s.passes.some((p) => p.id === scope.passId)
+      : s.id === scope.setupId,
+  )
+  if (setup === undefined || unit.setup.id !== setup.id) return false
+  const pass = passesHere(persisted, setup).find((p) => p.id === scope.passId)
   if (pass === undefined) return false
   if (pass.type === 'rough') return pass.targets.some((t) => roughPlanOperationId(t.op) === op)
   // onion skin: a skin pass is its targets' `<op>_skin` operations
@@ -278,6 +288,19 @@ export function planSimInput(
   let sectionIndex = 0
   plan.setups.forEach((setup, setupIndex) => {
     const ops = new Map(setup.operations.map((o) => [o.id, o]))
+    // DF1374: a tile copy's passes are tile 1's, by their stored ids
+    const stored = persisted.setups.find((s) => s.id === setup.id)
+    const here =
+      setup.tile === undefined || stored === undefined ? [] : passesHere(persisted, stored)
+    const passesOf = (section: MachiningSection): MachiningSection['passes'] =>
+      section.passes.length > 0
+        ? section.passes
+        : here.filter(
+            (p) =>
+              p.enabled &&
+              p.targets.some((t) => t.op === section.planOperationId) &&
+              !hasOwnTool(p),
+          )
     for (const section of machiningSections(setup)) {
       const k = sectionIndex++
       const op = ops.get(section.planOperationId)
@@ -290,7 +313,8 @@ export function planSimInput(
       const bare = tp?.tool === ''
       if (tp === null || toolId === undefined || (t === undefined && !bare)) {
         // a placeholder per pass of the section, so the scope still finds it
-        for (const p of section.passes.length === 0 ? [undefined] : section.passes) {
+        const passes = passesOf(section)
+        for (const p of passes.length === 0 ? [undefined] : passes) {
           missing.push({ at: units.length, id: op.id })
           units.push({
             setup,
@@ -307,9 +331,10 @@ export function planSimInput(
         continue
       }
       const cut = sectionToolpath(tp, section, machine)
-      const byType = new Map(section.passes.map((p) => [p.type as string, p.id]))
+      const passes = passesOf(section)
+      const byType = new Map(passes.map((p) => [p.type as string, p.id]))
       const tool = t === undefined ? NO_TOOL : toolpathTool(t, toolId)
-      let previous: string | undefined = section.passes[0]?.id
+      let previous: string | undefined = passes[0]?.id
       for (const pass of cut.passes) {
         // a pass tagged with no type follows the one before it (as `sectionToolpath`)
         const passId = pass.passId === undefined ? previous : (byType.get(pass.passId) ?? previous)
@@ -521,7 +546,7 @@ export function planSimInput(
     scope.kind === 'operation'
       ? `op:${scope.planOperationId}`
       : scope.kind === 'pass'
-        ? `pass:${scope.passId}`
+        ? `pass:${scope.passId}:${scope.setupId ?? ''}`
         : `setup:${scope.setupId}`,
     stock.length,
     stock.width,

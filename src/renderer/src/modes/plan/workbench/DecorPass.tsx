@@ -142,7 +142,7 @@ export function DecorPass({
             )}
             <PassZRef
               plan={plan}
-              target={target}
+              op={op}
               type={type}
               units={units}
               readOnly={readOnly}

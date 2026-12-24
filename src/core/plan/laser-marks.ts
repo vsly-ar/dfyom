@@ -285,9 +285,10 @@ function laserMark(
     refuse(work.refused, `${name}: ${message}`, at)
     return done(None)
   }
+  const untile = `: ${work === undefined ? 'use a V-bit' : 'switch its laser pass off'}, or remove the tiling`
   // DF1373: a later tile's copy: its pass is tile 1's, nothing else about it is to be said
   if (op.tileOf !== undefined) {
-    refuse('tiled', `${name}: the laser does not mark a tiled setup yet`, field)
+    refuse('tiled', `${name}: the laser does not mark a tiled setup yet${untile}`, field)
     return done(None)
   }
   const noHead = plan.machine.andThen((m) => m.laser).isNone()
@@ -318,7 +319,7 @@ function laserMark(
   const laser = machine.laser.unwrap()
   const other = work === undefined ? '; use a V-bit' : ''
   if (setup.tile !== undefined || op.tileOf !== undefined)
-    refuse('tiled', `${name}: the laser does not mark a tiled setup yet${other}`, field)
+    refuse('tiled', `${name}: the laser does not mark a tiled setup yet${untile}`, field)
   if (setup.plane !== undefined)
     refuse('tilted', `${name}: the laser does not mark a tilted setup yet${other}`, field)
   const missing = [

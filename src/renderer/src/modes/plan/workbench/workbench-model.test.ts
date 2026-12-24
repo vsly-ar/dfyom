@@ -207,6 +207,14 @@ describe('3D focus', () => {
     // a frame moves the box into the part frame
     const moved = toolpathBox(lines, 0, translation([100, 0, 0]))!
     expect(moved.min[0]).toBeGreaterThan(80)
+    // an operation with a pass of its own tool is several toolpaths (DF1374)
+    const [a, b] = [toolpathBounds(lines, 0)!, toolpathBounds(lines, 1)!]
+    const both = toolpathBox(lines, [0, 1])!
+    expect(both.min[0]! + both.max[0]!).toBeCloseTo(
+      Math.min(a.min[0], b.min[0]) + Math.max(a.max[0], b.max[0]),
+    )
+    expect(both.max[0]).toBeGreaterThanOrEqual(b.max[0])
+    expect(toolpathBox(lines, [])).toBeUndefined()
   })
 })
 

@@ -395,13 +395,18 @@ function withCopiesOf(
     if (o.tileOf === undefined) return [{ o, k: last }]
     const replaced = !place.has(o.tileOf)
     const own = (added.get(o.tileOf) ?? []).map((of): PlanOperationDTO => {
-      // (a touch-off spot is of the tile it is in)
-      const { zRef: _z, ...rest } = of
+      // a touch-off spot is of the tile it is in; the surface chosen in tile 1 follows (DF1374)
+      const { zRef: chosen, ...rest } = of
+      const surface = chosen?.surface
       return {
         ...rest,
         id: `${o.id}${of.id.slice(o.tileOf!.length)}`,
         tileOf: of.id,
-        ...(replaced && o.zRef !== undefined ? { zRef: o.zRef } : {}),
+        ...(replaced && o.zRef !== undefined
+          ? { zRef: o.zRef }
+          : surface === undefined
+            ? {}
+            : { zRef: { surface } }),
       }
     })
     const all = replaced && own.length > 0 ? own : [o, ...own]
