@@ -65,6 +65,8 @@ export interface BodyRow {
   readonly triangles: number
   /** mm as in the file (an STL: its own numbers, read in `ModelOptions.unit`). */
   readonly size: readonly number[]
+  /** A STEP: the low corner of its box in the file (mm). */
+  readonly min?: readonly number[]
   /** Laid flat (X the longer side), and before the automatic quarter turn. */
   readonly flatSize?: readonly number[]
   readonly flatBase?: readonly number[]
@@ -102,6 +104,8 @@ export interface ModelOptions {
   readonly orientation: Orientation
   readonly turnZ: ZTurn | 'auto'
   readonly into: 'part' | 'parts'
+  /** Several bodies into this part: each fitted on its own, or as one group (DF1286). */
+  readonly fitAs?: 'each' | 'group'
   /** This part's stock: kept, or sized to the model (new parts always are). */
   readonly stock: 'keep' | 'model'
   /** As typed; empty or the default = the default margin. */
@@ -118,6 +122,14 @@ const lengthArg = (typed: string) => (/^\d+(\.\d+)?$/.test(typed) ? `${typed} mm
 /** Whether the choices size a stock to the model (new parts, or this part's "Size to model"). */
 export const sizesStock = (o: Pick<ModelOptions, 'into' | 'stock'>): boolean =>
   o.into === 'parts' || o.stock === 'model'
+
+/** Whether "Fit to stock" is asked: several bodies into this part, not laid flat (DF1286). */
+export const asksFitAs = (o: Pick<ModelOptions, 'bodies' | 'into' | 'orientation'>): boolean =>
+  o.bodies.length > 1 && o.into === 'part' && o.orientation !== 'layFlat'
+
+/** Whether the bodies are fitted as one group. */
+const grouped = (o: Pick<ModelOptions, 'bodies' | 'into' | 'orientation' | 'fitAs'>): boolean =>
+  o.fitAs === 'group' && asksFitAs(o)
 
 /** The import's arguments for the choices (defaults left out, so the stored options stay short). */
 export function modelImportArgs(
@@ -139,6 +151,7 @@ export function modelImportArgs(
           ...(o.orientation === 'file' ? {} : { orientation: o.orientation }),
           ...(o.turnZ === 'auto' ? {} : { turnZ: o.turnZ }),
           ...(o.into === 'parts' ? { asParts: true } : {}),
+          ...(grouped(o) ? { asGroup: true } : {}),
         }),
     ...(o.into === 'part' && o.stock === 'model' ? { sizeStock: true } : {}),
     ...(sizing && margin.length > 0 && Number(margin) !== preview.margin
@@ -149,13 +162,28 @@ export function modelImportArgs(
 }
 
 /**
- * The chosen bodies' size on the stock (mm, the largest per axis), for the stock read-out;
- * `undefined` when it cannot be told before the import (lay flat on a preview without its sizes).
+ * The chosen bodies' size on the stock (mm, the largest per axis; as one group their common box),
+ * for the stock read-out; `undefined` when it cannot be told before the import (lay flat on a preview without its sizes).
  */
 export function modelExtent(
   preview: Pick<ModelPreview, 'bodies' | 'stl'>,
-  o: Pick<ModelOptions, 'bodies' | 'orientation' | 'turnZ' | 'unit'>,
+  o: Pick<ModelOptions, 'bodies' | 'orientation' | 'turnZ' | 'unit' | 'into' | 'fitAs'>,
 ): { x: number; y: number; z: number } | undefined {
+  if (grouped(o)) {
+    const lo = [Infinity, Infinity, Infinity]
+    const hi = [-Infinity, -Infinity, -Infinity]
+    for (const b of preview.bodies) {
+      if (!o.bodies.includes(b.name)) continue
+      if (b.min === undefined) return undefined
+      for (let i = 0; i < 3; i++) {
+        lo[i] = Math.min(lo[i]!, b.min[i]!)
+        hi[i] = Math.max(hi[i]!, b.min[i]! + b.size[i]!)
+      }
+    }
+    const size = hi.map((v, i) => v - lo[i]!)
+    const e = orientedSize({ size }, o.orientation, o.turnZ === 'auto' ? undefined : o.turnZ)
+    return e === undefined ? undefined : { x: e[0], y: e[1], z: e[2] }
+  }
   const k = preview.stl ? UNIT_MM[o.unit ?? 'mm'] : 1
   let e: { x: number; y: number; z: number } | undefined
   for (const b of preview.bodies) {
@@ -446,6 +474,7 @@ function OptionsStep({
   const [into, setInto] = useState<'part' | 'parts'>(
     !preview.stl && preview.bodies.length > 1 ? 'parts' : 'part',
   )
+  const [fitAs, setFitAs] = useState<'each' | 'group'>('each')
   // UX audit 3 H2: an empty part the model does not fit sizes its stock to it by default
   const [stock, setStock] = useState<'keep' | 'model'>(() => {
     if (preview.fresh) return 'model'
@@ -454,6 +483,7 @@ function OptionsStep({
       bodies: preview.bodies.map((b) => b.name),
       orientation: 'file',
       turnZ: 'auto',
+      into: 'part',
       unit: preview.unit,
     })
     return e !== undefined && !centredFit(e, preview.stock).fits ? 'model' : 'keep'
@@ -474,6 +504,7 @@ function OptionsStep({
     orientation,
     turnZ,
     into,
+    fitAs,
     stock,
     margin,
     thickness,
@@ -589,6 +620,16 @@ function OptionsStep({
             </Field>
           </>
         )}
+        {asksFitAs(options) ? (
+          <Field label={t.fitAs} info={tips.fitAs}>
+            <Select
+              id="model-fit-as"
+              options={(['each', 'group'] as const).map((f) => ({ value: f, label: t.fitsAs[f] }))}
+              value={fitAs}
+              onValueChange={setFitAs}
+            />
+          </Field>
+        ) : null}
         {into === 'part' ? (
           <Field label={t.stock} info={tips.stock}>
             <Select

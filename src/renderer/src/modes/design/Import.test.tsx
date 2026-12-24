@@ -370,6 +370,58 @@ describe('the model dialog and Recreate operations… (IM9)', () => {
     expect(await screen.findByText('The model could not be imported.')).toBeVisible()
   })
 
+  // import.md § Bodies kept together
+  it('DF1286: several bodies into this part can be fitted as one group; the read-out follows', async () => {
+    const { bridge, user } = await renderWindow()
+    const value = {
+      sourceUnit: 'mm',
+      // side by side, 5 mm apart, the second one raised by 4: 85 × 40 × 14 together
+      bodies: [
+        { ...BODIES[0], min: [500, 200, 0], flatSize: [50, 40, 10], flatBase: [50, 40, 10] },
+        { ...BODIES[1], min: [555, 200, 4], flatSize: [30, 30, 10], flatBase: [30, 30, 10] },
+      ],
+      margin: 10,
+      warnings: [],
+    }
+    bridge.handle('design.reference.import', () => ({ ok: true, value, revision: 1 }))
+    drag('dragenter')
+    drag('drop', STEP)
+    const bodies = await screen.findByRole('region', { name: 'Bodies' })
+    const dialog = screen.getByRole('dialog', { name: 'Import two-bodies.step' })
+    const field = () => within(dialog).queryByRole('combobox', { name: 'Fit to stock' })
+    const choose = async (label: string, option: string) => {
+      await user.click(within(dialog).getByRole('combobox', { name: label }))
+      await user.click(await screen.findByRole('option', { name: option }))
+    }
+    // new parts, one per body: nothing to keep together
+    expect(field()).toBeNull()
+    await choose('Into', 'This part')
+    expect(field()).toHaveTextContent('Each body')
+    await choose('Stock', 'Size to model')
+    expect(within(dialog).getByRole('status')).toHaveTextContent('Stock 70 × 60 × 10 mm')
+    await choose('Fit to stock', 'As one group')
+    expect(within(dialog).getByRole('status')).toHaveTextContent('Stock 105 × 60 × 14 mm')
+    expect(untipped(dialog, (el) => el.closest('ul') !== null).missing).toEqual([])
+    await expectNoAxeViolations()
+    // lay flat turns each body its own way, one body is no group
+    await choose('Orientation', 'Lay flat (largest flat face down)')
+    expect(field()).toBeNull()
+    await choose('Orientation', 'As in the file')
+    await user.click(within(bodies).getByRole('checkbox', { name: 'Body 2' }))
+    expect(field()).toBeNull()
+    await user.click(within(bodies).getByRole('checkbox', { name: 'Body 2' }))
+    expect(field()).toHaveTextContent('As one group')
+    await user.click(within(dialog).getByRole('button', { name: 'Import' }))
+    await waitFor(() =>
+      expect(importCalls(bridge).at(-1)).toEqual({
+        partId: expect.any(String),
+        path: STEP,
+        asGroup: true,
+        sizeStock: true,
+      }),
+    )
+  })
+
   // UX audit 3 H2 (reference-model.md § Stock to model)
   it('Keep says whether the model fits; an empty part it does not fit sizes the stock; the view frames both', async () => {
     const { bridge, user, shell } = await renderWindow()

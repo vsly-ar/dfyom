@@ -21,6 +21,7 @@ describe('design.reference.import of a STEP', () => {
         name: expect.any(String),
         triangles: expect.any(Number),
         size: [100, 60, 20],
+        min: [-50, -30, 0],
         flatSize: [100, 60, 20],
         flatBase: [100, 60, 20],
         referenceId: r.referenceId,

@@ -74,6 +74,12 @@ const importTips = {
     what: 'Whether the bodies go into this part, or each into a new part with its own stock.',
     more: MORE('models'),
   },
+  // DF1286 (docs/modes/import.md#bodies-kept-together-df1286)
+  fitAs: {
+    what: 'Fits each body on its own, or all at once with their places as in the file.',
+    why: 'In a group the highest body is at the stock top, the others below it.',
+    more: MORE('models'),
+  },
   thickness: {
     what: 'Thickness of the stock sized to the model, as measured on the board.',
     unset: 'the model’s height',
@@ -147,6 +153,9 @@ export const importMessages = {
     turns: (t: ZTurn) => `${t}°`,
     into: 'Into',
     intos: { part: 'This part', parts: 'New parts, one per body' },
+    /** DF1286: several bodies into this part. */
+    fitAs: 'Fit to stock',
+    fitsAs: { each: 'Each body', group: 'As one group' },
     /** UX audit 3 H1: this part's stock, kept or sized to the model. */
     stock: 'Stock',
     stocks: {

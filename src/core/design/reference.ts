@@ -154,6 +154,29 @@ export function placedBox(bounds: Box, p: Placement): Box {
 }
 
 /**
+ * Where the box `inner` of the same file lands under the placement `p` of `outer`: its min corner
+ * (mm) as a `position` of its own, so both keep their places to each other as in the file.
+ * Doc: docs/modes/import.md#bodies-kept-together-df1286
+ */
+export function boxInPlacement(inner: Box, outer: Box, p: Placement): Xyz {
+  const none = { ...p, position: { x: 0, y: 0, z: 0 } }
+  const a = ghostMatrix(outer, p)
+  const b = ghostMatrix(inner, none)
+  // both share the rotation and scale; `ghostMatrix`'s translation is position − low corner
+  return { x: a[12]! - b[12]!, y: a[13]! - b[13]!, z: a[14]! - b[14]! }
+}
+
+/** The common box of `boxes` (at least one). */
+export function unionBox(boxes: readonly Box[]): Box {
+  const axis = (k: 'x' | 'y' | 'z') => ({
+    min: Math.min(...boxes.map((b) => b.min[k])),
+    max: Math.max(...boxes.map((b) => b.max[k])),
+  })
+  const [x, y, z] = [axis('x'), axis('y'), axis('z')]
+  return { min: { x: x.min, y: y.min, z: z.min }, max: { x: x.max, y: y.max, z: z.max } }
+}
+
+/**
  * The ghost's model matrix (column-major 4 × 4, three.js `Matrix4.fromArray`): scale by
  * `scale × unit`, rotate `Rz · Ry · Rx`, then translate so the placed bounding box's min corner
  * (the box of the 8 rotated corners of the source bounds, as `placedBox`) lands on `position`.
