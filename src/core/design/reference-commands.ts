@@ -39,6 +39,7 @@ import { PartIdSchema } from './part.dto'
 import {
   AnchorSchema,
   exceedsStock,
+  boxInPlacement,
   FIT_AXES,
   ghostMatrix,
   FIT_Z,
@@ -52,6 +53,7 @@ import {
   ReferenceWarningSchema,
   roundScaleDown,
   suggestFacingDepth,
+  unionBox,
   type FitArea,
   type Placement,
   type ReferenceWarning,
@@ -68,7 +70,7 @@ import {
   holeSuggestion,
   type HoleGroup,
 } from './mesh-holes'
-import { STL_LIMITS, type StlSummary } from './stl'
+import { STL_LIMITS, type Box, type StlSummary } from './stl'
 import {
   FaceArg,
   fitOptions,
@@ -160,7 +162,7 @@ const FitArg = z.object({
     .min(1)
     .max(3)
     .optional()
-    .describe('Scale to largest size fitting stock along these axes'),
+    .describe('Largest scale fitting stock along these axes'),
 })
 
 const Warnings = z.array(ReferenceWarningSchema)
@@ -256,11 +258,11 @@ interface Fitted {
 }
 
 /**
- * Fit to stock of a reference with this placement (reference-model.md § Fit to stock): the
+ * Fit to stock of a box (a reference's source bounds) with this placement (reference-model.md § Fit to stock): the
  * margin, then the scale to fit (`scaleTo`, rounded down), then the fitted position.
  */
 function fitted(
-  ref: ReferenceDTO,
+  bounds: Box,
   p: Placement,
   l: LoadedPart,
   fit: FitInput,
@@ -286,7 +288,7 @@ function fitted(
   let placement = p
   let scale: ReferenceDTO['scale'] | undefined
   if (fit.scaleTo !== undefined) {
-    const unit = placedExtent(ref.asset.bounds, { ...p, scale: 1 })
+    const unit = placedExtent(bounds, { ...p, scale: 1 })
     const k = fitScale(unit, stock, fit.scaleTo, margin)
     if (!k.ok)
       return k.problem === 'marginTooLarge'
@@ -299,7 +301,7 @@ function fitted(
     placement = { ...p, scale: factor }
   }
   const pos = fitAreaPosition(
-    placedExtent(ref.asset.bounds, placement),
+    placedExtent(bounds, placement),
     area,
     fit.anchor ?? {},
     fit.z ?? 'top',
@@ -456,6 +458,10 @@ const BodySchema = z.object({
   size: z
     .tuple([z.number(), z.number(), z.number()])
     .describe('mm as in the file (STL: source units)'),
+  min: z
+    .tuple([z.number(), z.number(), z.number()])
+    .optional()
+    .describe("STEP: low corner of the body's box in the file, mm"),
   flatSize: z
     .tuple([z.number(), z.number(), z.number()])
     .optional()
@@ -475,6 +481,8 @@ interface NewReference {
   readonly sourceUnit: 'mm' | 'inch'
   /** deg, x then y then z (default none). */
   readonly rotation?: Degrees
+  /** The common bounds of the bodies fitted as one (`asGroup`); default its own. */
+  readonly group?: Box
 }
 
 /**
@@ -521,9 +529,17 @@ function addReference(
     rotation: turn,
     position: { x: 0, y: 0, z: 0 },
   }
-  const f = fitted(base as ReferenceDTO, p, l, fit, where)
+  const f = fitted(r.group ?? r.asset.bounds, p, l, fit, where)
   if (f.isErr()) return f
-  const { scale: fittedScale, position, placement } = f.unwrap()
+  let { position, placement } = f.unwrap()
+  const { scale: fittedScale } = f.unwrap()
+  if (r.group !== undefined) {
+    const own = boxInPlacement(r.asset.bounds, r.group, placement)
+    const at = positionDto(own, l.units, where)
+    if (at.isErr()) return at
+    position = at.unwrap()
+    placement = { ...placement, position: own }
+  }
   const ref: ReferenceDTO = {
     ...base,
     ...(fittedScale === undefined ? {} : { scale: fittedScale }),
@@ -539,7 +555,7 @@ const referenceImport = defineCommand({
   kind: 'document',
   name: 'design.reference.import',
   summary:
-    "Import an STL or STEP as a part's reference model, fitted to the stock (default centre + top); a STEP: one reference per body.",
+    'Import an STL or STEP as reference model, fitted to the stock (default centre + top); STEP: one per body.',
   title: () => 'Import reference',
   machine: false,
   args: z.object({
@@ -553,11 +569,11 @@ const referenceImport = defineCommand({
       .min(1)
       .max(64)
       .optional()
-      .describe('STEP: body names to import (default all)'),
+      .describe('STEP: body names (default all)'),
     orientation: z
       .enum(ORIENTATIONS)
       .optional()
-      .describe('STEP: file (default), layFlat (largest flat face down) or body axis up'),
+      .describe('STEP: file (default), layFlat (largest flat face down) or axis up'),
     turnZ: z
       .union(
         Z_TURNS.map((t) => z.literal(t)) as [
@@ -568,21 +584,23 @@ const referenceImport = defineCommand({
         ],
       )
       .optional()
-      .describe('STEP: deg about Z after orientation (layFlat default: X longer side)'),
+      .describe('STEP: then deg about Z (layFlat default: X longer side)'),
     asParts: z
       .boolean()
       .optional()
       .describe(
-        "STEP: a part per body, own stock = bounds + 2 × fit.margin (default smallest flat end mill Ø + 4 mm, else 10 mm), this part's material",
+        'STEP: a part per body, stock = bounds + 2 × fit.margin (default smallest flat end mill Ø + 4 mm, else 10), same material',
       ),
+    // DF1286 (import.md § Bodies kept together)
+    asGroup: z.boolean().optional().describe('STEP: fit bodies as one, places kept'),
     // UX audit 3 H1/H2 (reference-model.md § Stock to model)
-    sizeStock: z.boolean().optional().describe("Size this part's stock to the model + fit.margin"),
+    sizeStock: z.boolean().optional().describe('Size part stock to model + fit.margin'),
     thickness: Src.optional().describe('Stock thickness (asParts, sizeStock)'),
     // IM5 (import.md § Change detection and update)
     update: z
       .object({ referenceId: ReferenceIdSchema })
       .optional()
-      .describe('Re-read the file into this reference, placement kept'),
+      .describe('Re-read file into this reference, placement kept'),
     // IM9: the model dialog's bodies list (import.md § UI)
     preview: z.boolean().optional().describe('List bodies only'),
   }),
@@ -639,6 +657,7 @@ function referenceSource(
     ...(args.sourceUnit === undefined ? {} : { sourceUnit: args.sourceUnit }),
     ...(args.orientation === undefined ? {} : { orientation: args.orientation }),
     ...(args.turnZ === undefined ? {} : { turnZ: args.turnZ }),
+    ...(args.asGroup === true ? { asGroup: true } : {}),
   }
   return {
     path: args.path,
@@ -652,7 +671,9 @@ function referenceSource(
 
 /**
  * "Update from file" of a reference (IM5): the re-read mesh (a STEP: the body of the same name)
- * replaces the asset; name, unit, scale, rotation and position stay.
+ * replaces the asset; name, unit, scale, rotation and position stay. A body imported `asGroup`
+ * keeps its map from file to part instead of its position, so its place to the others stays
+ * (import.md § Bodies kept together).
  */
 function updateReference(
   draft: Draft<ProjectDoc>,
@@ -700,14 +721,43 @@ function updateReference(
     }
   }
   const changed = asset.sha256 !== ref.asset.sha256
+  const read: ImportArgs = { ...args, ...(ref.source?.options ?? {}) }
+  if (read.asGroup === true) {
+    const old = JSON.parse(JSON.stringify(ref)) as ReferenceDTO
+    const moved = placementOf(old, where).andThen((p) =>
+      keptPosition(old.position, p, old.asset.bounds, asset.bounds, loaded.unwrap().units, where),
+    )
+    if (moved.isErr()) return moved
+    ref.position = moved.unwrap()
+  }
   ref.asset = asset
   if (step !== undefined) ref.step = step
-  ref.source = referenceSource({ ...args, ...(ref.source?.options ?? {}) }, prepared, step?.body)
+  ref.source = referenceSource(read, prepared, step?.body)
   const next = JSON.parse(JSON.stringify(ref)) as ReferenceDTO
   const p = placementOf(next, where)
   if (p.isErr()) return p
   const fields = placedFields(next, p.unwrap(), loaded.unwrap())
   return Ok({ referenceId: id, sourceUnit: next.sourceUnit, changed, ...fields, warnings: [] })
+}
+
+/**
+ * The position that keeps the map from file to part of `p` (made for the bounds `from`) when the
+ * mesh's bounds become `to`; a coordinate that stays keeps its source (a formula).
+ */
+function keptPosition(
+  position: ReferenceDTO['position'],
+  p: Placement,
+  from: Box,
+  to: Box,
+  units: UnitSystem,
+  where: string,
+): AppResult<ReferenceDTO['position']> {
+  const at = boxInPlacement(to, from, p)
+  return positionDto(at, units, where).map((next) => {
+    const keep = (axis: 'x' | 'y' | 'z') =>
+      Math.abs(at[axis] - p.position[axis]) < POSITION_EPS_MM ? position[axis] : next[axis]
+    return { x: keep('x'), y: keep('y'), z: keep('z') }
+  })
 }
 
 /** The file's bodies as the result lists them (mm, as in the file). */
@@ -720,6 +770,7 @@ const bodyRows = (prepared: PreparedStep, ids?: ReadonlyMap<number, string>) =>
       r3(b.bounds.max.y - b.bounds.min.y),
       r3(b.bounds.max.z - b.bounds.min.z),
     ] as [number, number, number],
+    min: [r3(b.bounds.min.x), r3(b.bounds.min.y), r3(b.bounds.min.z)] as [number, number, number],
     // DF194: laid flat, for a body whose mesh was read (every body unless `bodies` chose some)
     ...flatSizeOf(prepared.bodies.find((p) => p.index === index)),
     ...(ids?.has(index) === true ? { referenceId: ids.get(index)! } : {}),
@@ -792,8 +843,10 @@ async function prepareImport(
         issues: [{ path: ['path'], rule: 'absolutePath', message: 'must be an absolute path' }],
         where,
       })
+    const group = groupArgs(args, where)
+    if (group.isErr()) return group
     if (isStepPath(args.path)) return prepareStep(args.path, args.bodies, ctx, where)
-    const stepOnly = (['bodies', 'orientation', 'turnZ', 'asParts'] as const).find(
+    const stepOnly = (['bodies', 'orientation', 'turnZ', 'asParts', 'asGroup'] as const).find(
       (k) => args[k] !== undefined,
     )
     if (stepOnly !== undefined)
@@ -909,9 +962,23 @@ interface ImportArgs {
   readonly orientation?: Orientation | undefined
   readonly turnZ?: ZTurn | undefined
   readonly asParts?: boolean | undefined
+  readonly asGroup?: boolean | undefined
   readonly sizeStock?: boolean | undefined
   readonly thickness?: string | undefined
 }
+
+/** `asGroup` keeps the bodies' places: not with a stock or an orientation per body (DF1286). */
+function groupArgs(args: ImportArgs, where: string): AppResult<void> {
+  if (args.asGroup !== true) return Ok(undefined)
+  if (args.asParts === true)
+    return invalid('asGroup', 'notWithAsParts', 'new parts each get their own stock', where)
+  if (args.orientation === 'layFlat')
+    return invalid('asGroup', 'notWithLayFlat', 'lay flat turns each body its own way', where)
+  return Ok(undefined)
+}
+
+/** Below this (mm) a coordinate has not moved: positions are written to 0.0001 mm. */
+const POSITION_EPS_MM = 1e-4
 
 const NO_TURN = { x: 0, y: 0, z: 0 }
 
@@ -1098,12 +1165,19 @@ function importStep(
   const extents = prepared.bodies.map((b, i) =>
     placedExtent(b.bounds, { sourceUnit: 'mm', scale: 1, rotation: turned[i]!.rotation }),
   )
+  // DF1286: the bodies keep their places, fitted by their common box (one rotation for all)
+  const group = args.asGroup === true ? unionBox(prepared.bodies.map((b) => b.bounds)) : undefined
+  const groupExtent =
+    group === undefined
+      ? undefined
+      : placedExtent(group, { sourceUnit: 'mm', scale: 1, rotation: turned[0]!.rotation })
   if (args.sizeStock === true && toModel !== undefined) {
-    const e = extents.reduce((a, x) => ({
+    const largest = extents.reduce((a, x) => ({
       x: Math.max(a.x, x.x),
       y: Math.max(a.y, x.y),
       z: Math.max(a.z, x.z),
     }))
+    const e = groupExtent ?? largest
     const resized = resizeToModel(draft, l, args.partId, e, toModel, ctx, where)
     if (resized.isErr()) return resized
     l = resized.unwrap()
@@ -1133,7 +1207,10 @@ function importStep(
       // the body on the stock bottom when the stock is its height, else at the top (import.md)
       fit = { ...fit, z: fit.z ?? fitZFor(t, e.z) }
     } else if (args.sizeStock === true)
-      fit = { ...fit, z: fit.z ?? fitZFor(l.stock.thickness.canonical, e.z) }
+      fit = {
+        ...fit,
+        z: fit.z ?? fitZFor(l.stock.thickness.canonical, (groupExtent ?? e).z),
+      }
     firstStock ??= stockSize(into.l)
     const added = addReference(
       draft,
@@ -1141,6 +1218,7 @@ function importStep(
       into.l,
       {
         rotation: o.rotation,
+        ...(group === undefined ? {} : { group }),
         name: (single ? file : `${file} – ${b.name}`).slice(0, NAME_MAX),
         asset: {
           path: b.asset.path,
@@ -1324,7 +1402,9 @@ const referenceUpdate = defineCommand({
         }
         if (args.fit !== undefined) {
           const fit = args.fit
-          const r = placementOf(out, where).andThen((p) => fitted(out, p, l, fit, where))
+          const r = placementOf(out, where).andThen((p) =>
+            fitted(out.asset.bounds, p, l, fit, where),
+          )
           if (r.isErr()) return r
           const f = r.unwrap()
           out = { ...out, ...(f.scale ? { scale: f.scale } : {}), position: f.position }
