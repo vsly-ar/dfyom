@@ -1708,6 +1708,11 @@ Design evaluation is automatic with a 200 ms trailing debounce ([workers.md](../
 - Work tied to an item shows progress at the item too (toolpath generation on the plan operation row).
 - Cancel is always available and immediate in the UI; the outcome `op.aborted` is shown neutrally ("Cancelled").
 - The run job is shown in run mode and in the main toolbar, not only in the job list ([run safety](#run-mode-safety-ui)).
+- A job that is [ready](../architecture/commands.md#ready-before-finished) no longer blocks or marks anything: only the indicator goes on, with a label for the rest (`jobs.readyLabels`: "Compare cuts for notes").
+
+### Content that arrives late
+
+A finding that comes by itself must not move what the user reads (hardening DF1352). `KeepStill` (`ui/KeepStill`) wraps a scrolled column with such content (the operation inspector, the plan summary): when it changes, the element with the focus, else under the pointer, else the group after the Checks stays at its place on screen, and the panel scrolls by the difference. Another selection is new content. It cannot hold a panel that has no room to scroll.
 
 ### Warnings and DFM
 

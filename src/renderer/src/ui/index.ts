@@ -168,6 +168,7 @@ export { StatusChip, type StatusChipProps, type StatusTone } from './StatusChip/
 export { StopControl, type StopControlProps } from './StopControl/StopControl'
 export { Switch, type SwitchProps } from './Switch/Switch'
 export { Tabs, type TabItem, type TabsMenu, type TabsProps } from './Tabs/Tabs'
+export { KeepStill } from './KeepStill/KeepStill'
 export {
   InfoTip,
   InspectorGroup,

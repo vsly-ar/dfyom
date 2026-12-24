@@ -13,6 +13,7 @@ import { planTip } from '../../messages/plan-help'
 import {
   ErrorMessage,
   InspectorGroup,
+  KeepStill,
   LabelInfo,
   PanelHeader,
   StatusChip,
@@ -76,7 +77,12 @@ export function PlanSummary({
           </Tooltip>
         }
       />
-      <div className={styles['fields']}>
+      <KeepStill
+        className={styles['fields']}
+        subject={plan.id}
+        content={warnings.map((w) => w.message).join('\n')}
+        after="[data-checks]"
+      >
         <NameField
           label={t.name}
           name={plan.name}
@@ -119,7 +125,7 @@ export function PlanSummary({
         <LabelInfo label={m.about(t.noSelection)} info={planTip('operations', t.noSelectionHint)}>
           {t.noSelection}
         </LabelInfo>
-        <InspectorGroup title={m.warnings.title}>
+        <InspectorGroup title={m.warnings.title} data-checks="">
           <WarningList
             labels={planWarningLabels}
             // DF300: one cause on several operations is one card, with one fix for all
@@ -142,7 +148,7 @@ export function PlanSummary({
         {/* SM-11: the plan's optimisation metrics */}
         <PlanMetricsGroup plan={plan} units={units} />
         <DeviationPanel doc={doc} plan={plan} units={units} />
-      </div>
+      </KeepStill>
     </div>
   )
 }
