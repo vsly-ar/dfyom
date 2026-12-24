@@ -12,7 +12,10 @@ import { len, libraryInput, machineValues } from '../../library/library.fixture'
 import { exportPlan, withoutAppVersion } from '../../post/plan-export'
 import { createToolpathCache } from '../../toolpath/cache'
 import type { PlanWarning } from '../checks'
+import { findingKey, splitDismissed } from '../finding-key'
+import { loadPlan } from '../plan'
 import { flat6, planSetup } from '../plan.fixture'
+import { moveFindings } from './findings'
 import { gcodeClearance } from './gcode-oracle.testing'
 
 const region2d = nodeRegion2d()
@@ -179,6 +182,35 @@ describe('a clamp the Ø6 tool clears but the ER11 nut hits (DF132 H2)', () => {
         message: expect.stringContaining('larger than the ER11 collet takes (up to Ø7 mm)'),
       }),
     ])
+  })
+})
+
+// Doc: docs/modes/safe-links.md#regions-without-a-cut-df1399
+describe('a rapid close to two clamps (DF1415)', () => {
+  it('dismissed for one clamp, the warning still comes for the other', async () => {
+    const { s, planId, planOperationId } = await holderCase(undefined)
+    const plan = () => expectOk(loadPlan(s.d.doc, planId, 'test'))
+    const items = [CLAMP, { ...CLAMP, at: '85' }]
+    await s.run('plan.workholding.set', { planId, setupId: plan().setups[0]!.id, items })
+    // the Ø6 tool passes 3 mm beside both pads (the margin is 2 mm)
+    const close = (yMax: number) =>
+      moveFindings(plan(), plan().setups[0]!, [
+        {
+          planOperationId,
+          tool: { diameter: 6 },
+          moves: [
+            { kind: 'rapid', to: [16, 40, 2], role: 'retract' },
+            { kind: 'rapid', to: [16, yMax, 2], role: 'traverse' },
+          ],
+        },
+      ]).filter((w) => w.code === 'plan.workholding.close')
+    const both = close(95)
+    expect(both.map((w) => w.params['gap'])).toEqual([3, 3])
+    const [first] = close(60)
+    const left = splitDismissed(both, [findingKey(first!)])
+    expect(left.dismissed.map((w) => w.params['itemId'])).toEqual([first!.params['itemId']])
+    expect(left.active).toHaveLength(1)
+    expect(splitDismissed(both, both.map(findingKey)).active).toEqual([])
   })
 })
 
