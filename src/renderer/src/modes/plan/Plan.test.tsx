@@ -692,6 +692,23 @@ describe('Plan mode', () => {
     await expectNoAxeViolations()
     await t.user.click(within(dialog).getByRole('button', { name: 'Close' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+
+    // DF1374: a refusal of a tile says which pass is missing and what to do
+    const missing = 'Pocket 1 · Roughing is cut in tile 1 but missing in Top, tile 2: remove it'
+    t.bridge.handle('plan.export', () => ({
+      ok: false,
+      error: {
+        code: 'plan.tiling',
+        message: missing,
+        issues: [{ path: ['planOp-1_rough'], rule: 'tileGap', message: missing }],
+        frames: [],
+      },
+      retryable: false,
+    }))
+    await t.user.click(exportButton)
+    const refused = await screen.findByRole('dialog')
+    expect(within(refused).getAllByText(`${missing}.`)[0]).toBeVisible()
+    expect(refused).not.toHaveTextContent('cannot be tiled like this')
   })
 
   it('offers a rebuild when a settled plan’s design changed', async () => {

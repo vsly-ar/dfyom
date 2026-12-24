@@ -96,7 +96,14 @@ function ExportOutcome(): React.JSX.Element | null {
   if (!exported.ok)
     return (
       <Dialog open onOpenChange={onOpenChange} title={m.failedTitle} footer={close}>
-        <ErrorMessage error={exported.error} />
+        {/* DF1374: a pass missing in a tile: which one, and what to do (the code's own sentence is
+            about a refused tiling) */}
+        <ErrorMessage
+          error={exported.error}
+          {...(exported.error.issues[0]?.rule === 'tileGap'
+            ? { message: sentence(exported.error.message) }
+            : {})}
+        />
       </Dialog>
     )
   const r = exported.result
