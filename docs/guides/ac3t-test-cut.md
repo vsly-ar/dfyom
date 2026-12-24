@@ -25,7 +25,7 @@ Four 30 × 20 × 6 mm pockets (r4 corners), adaptive clearing at rising load. St
 | 4   | X 132–162                 | 80 % | 0.56 mm          | 1.90 mm      | 4      | 761 → 3000 mm/min | 10 min 13 s     |
 
 - **All pockets:** 15 600 rpm (`S15598`). Each level starts with a Ø5 helix at 184–194 mm/min (Z 103–109 mm/min down to the top). Inside a pocket the tool stays down.
-- **Total:** about 55 min (the virtual machine: 54 min 55 s).
+- **Total:** about 55 min (the virtual machine: 54 min 55 s, and some 25 s more since the tightest turns run slower, DF1306).
 - **80 % is a known point.** It has the same values as the 40_clamp slope roughing you rated good (761 mm/min, 1.90 × 0.56 mm).
 - **Order.** Both ways (pocket 3) comes before 80 %, so its comparison is cut even if 80 % fails.
 - **Fast light cuts are expected.** On thin cuts the feed rises up to 3000 mm/min.
