@@ -68,7 +68,7 @@ export function airFeed(
   const byRole: Partial<Record<FeedRole, number>> = {}
   let at = from
   const one = (m: Exclude<Move, { kind: 'drill' }>) => {
-    if (m.kind === 'rapid' || at === undefined) {
+    if (m.kind === 'rapid' || m.kind === 'dwell' || at === undefined) {
       at = m.to
       return
     }

@@ -72,6 +72,8 @@ function choiceValues(key: StrategyKey, kind: PlanOperationView['kind']): readon
     case 'toolOut':
     case 'testStrip':
       return ['off', 'on']
+    case 'spotMotion':
+      return ['swirl', 'touch']
     case 'workAreaClip':
       return ['off', 'x', 'y', 'xy']
     case 'entry':
@@ -142,6 +144,7 @@ type QuantityStrategyKey = Exclude<
   | 'outline'
   | 'toolOut'
   | 'testStrip'
+  | 'spotMotion'
   | 'marginSides'
   | NumberKey
 >
@@ -150,10 +153,12 @@ type QuantityStrategyKey = Exclude<
 type DecorNumberKey =
   'depthMin' | 'strokeMin' | 'overlap' | 'variation' | 'seed' | 'waves' | 'morph'
 /** DF234 LZ4: and a laser mark's power (percent) and runs. */
-type NumberKey = DecorNumberKey | 'power' | 'passes'
+type NumberKey = DecorNumberKey | 'power' | 'passes' | 'dwell'
 const NUMBER_STEP: Record<NumberKey, StepKind> = {
   power: 'small',
   passes: 'small',
+  // DF1359: tenths of a second
+  dwell: 'small',
   depthMin: 'small',
   strokeMin: 'small',
   overlap: 'small',
@@ -554,6 +559,8 @@ function choiceDefault(key: StrategyKey, resolved: PlanOperationView['strategy']
     case 'bothWays':
     case 'workAreaClip':
       return 'off'
+    case 'spotMotion':
+      return 'swirl'
     case 'finishDirection':
       return String(resolved['direction'] ?? 'climb')
     // DF1002: the floor level's pattern follows the clearing's

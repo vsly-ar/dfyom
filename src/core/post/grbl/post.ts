@@ -215,6 +215,11 @@ function validate(p: MachiningProgram, opts: PostOptions): Issue[] {
       if (b.rpm !== 'off') num([...at, 'rpm'], b.rpm, 1, 0)
       spindleOn = b.rpm !== 'off'
     }
+    if (b.kind === 'dwell') {
+      // to 1 ms, as written; at most what a spin-up may last
+      if (!(b.seconds >= 0.001 && b.seconds <= 3600))
+        issues.push({ path: [...at, 'seconds'], message: 'must be 0.001 to 3600 s', rule: 'dwell' })
+    }
     if (b.kind === 'pause') spindleOn = false
     if (b.kind === 'toolChange') {
       num([...at, 'tool', 'diameter'], b.tool.diameter)
@@ -615,6 +620,9 @@ class Writer {
         return this.move('G1', b.to, b.role, b.feed, b.power)
       case 'arc':
         return this.arc(b, k)
+      case 'dwell':
+        // non-modal, `P` in seconds: the motion word and the feed stay
+        return this.out(`G4 P${formatNumber(b.seconds, 3)}`)
       case 'drill':
         // GRBL 1.1 has no canned cycles (G81–G83): the cycle's moves, every line mapped to it
         for (const m of drillBlocks(b, this.p.units))

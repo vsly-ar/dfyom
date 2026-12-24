@@ -372,7 +372,14 @@ export function editPasses(
     if (a.params !== undefined) {
       const r = values('params', a.params, fields, at.params)
       results.push(r)
+      const was = at.params.spotMotion ?? 'swirl'
       r.map((v) => (at.params = v))
+      // DF1359: a swirl's depth and pitch are none for a touch spot, nor the other way round
+      if ((at.params.spotMotion ?? 'swirl') !== was) {
+        const { params } = at
+        for (const k of ['depthMax', 'spot', 'pitch'] as const)
+          if (a.params[k] === undefined) delete params[k]
+      }
     }
     if (a.override === null) {
       const t = targetOf(at, id)!

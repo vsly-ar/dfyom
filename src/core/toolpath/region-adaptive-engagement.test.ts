@@ -66,7 +66,7 @@ describe('recorded engagement (AC6)', () => {
       }
       // entries and links record none
       for (const m of p.moves)
-        if (m.kind !== 'rapid' && m.kind !== 'drill' && m.role !== 'cut')
+        if ('feed' in m && m.kind !== 'drill' && m.role !== 'cut')
           expect(m.engagement).toBeUndefined()
       expect(Math.max(...ms.map((m) => m.engagement!))).toBe(e.max)
     }

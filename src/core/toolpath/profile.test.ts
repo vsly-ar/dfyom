@@ -401,7 +401,7 @@ describe('generateProfile', () => {
       cutting: { ...base.cutting, finishFeedRate: 2345 },
     }).unwrap()
     for (const p of tp.passes.filter((x) => x.kind === 'rough'))
-      for (const m of p.moves) if (m.kind !== 'rapid') expect(m.feed).not.toBe(2345)
+      for (const m of p.moves) if ('feed' in m) expect(m.feed).not.toBe(2345)
   })
 
   /** Radii (from the shape center) of the arcs at the last level, in cutting order. */

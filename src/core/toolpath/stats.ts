@@ -186,6 +186,18 @@ export function toolpathStats(
       for (const e of expandDrill(m)) visit(e)
       return
     }
+    if (m.kind === 'dwell') {
+      const k = ROLE_CLASS[m.role]
+      if (timer === undefined) {
+        seconds += m.seconds
+        byClass[k].seconds += m.seconds
+      } else {
+        timer.send(LineBytes.dwell(m.seconds))
+        timer.wait(m.seconds, CLASSES.indexOf(k))
+      }
+      pos = m.to
+      return
+    }
     if (pos !== undefined) {
       const len = m.kind === 'rapid' ? dist(pos, m.to) : feedLength(pos, m)
       if (m.kind === 'rapid') rapid += len

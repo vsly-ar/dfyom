@@ -173,6 +173,33 @@ test('DF1359: Add › Surface finish in Design to its spots in Plan’s simulati
   await expect(time).toHaveText(`${total} / ${total}`)
   await page.waitForTimeout(1000)
   await capture(page, 'simulation')
+
+  // DF1359 b: Spot › Touch: its own depth, a dwell instead of the spot's Ø; one print per spot
+  const view = page.getByRole('radiogroup', { name: 'Canvas view' })
+  await view.getByRole('radio', { name: 'Drawing' }).click()
+  const spot = inspector.getByRole('radiogroup', { name: 'Spot', exact: true })
+  await expect(spot.getByRole('radio', { name: 'Swirl' })).toBeChecked()
+  await expect(inspector.getByRole('combobox', { name: 'Spot Ø' })).toBeVisible()
+  await expect(inspector.getByRole('textbox', { name: 'Dwell, s' })).toHaveCount(0)
+  await spot.getByRole('radio', { name: 'Touch' }).click()
+  await expect
+    .poll(async () => (await made())?.strategy)
+    .toMatchObject({ spotMotion: 'touch', spot: 6, pitch: 3, depthMax: 0.02, dwell: 0.3 })
+  await expect(inspector.getByRole('combobox', { name: 'Spot Ø' })).toHaveCount(0)
+  await expect(inspector.getByText('Dwell, s', { exact: true })).toBeVisible()
+  await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
+  await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 120_000 })
+  await expect(page.getByText('Updating…')).toBeHidden({ timeout: 60_000 })
+  await capture(page, 'touch-plan', 'df1359b')
+  await view.getByRole('radio', { name: 'Simulation' }).click()
+  await expect(bar).toHaveAttribute('data-status', 'ready', { timeout: 60_000 })
+  const all = ((await time.textContent()) ?? '').split(' / ')[1]!
+  expect(all).not.toBe(total)
+  await bar.getByRole('slider', { name: 'Time' }).focus()
+  await page.keyboard.press('End')
+  await expect(time).toHaveText(`${all} / ${all}`)
+  await page.waitForTimeout(1000)
+  await capture(page, 'touch-simulation', 'df1359b')
   expect(dfyom.rendererErrors).toEqual([])
 })
 

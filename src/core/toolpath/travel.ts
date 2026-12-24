@@ -130,7 +130,9 @@ export function rapidSeconds(
 
 /** The lowest feed of a toolpath (mm/min): what goes straight down where metal may stand. */
 function lowestFeed(tp: Toolpath): number | undefined {
-  const feeds = tp.passes.flatMap((p) => p.moves.flatMap((m) => (m.kind === 'rapid' ? [] : m.feed)))
+  const feeds = tp.passes.flatMap((p) =>
+    p.moves.flatMap((m) => (m.kind === 'rapid' || m.kind === 'dwell' ? [] : m.feed)),
+  )
   return feeds.length === 0 ? undefined : -maxOf(feeds.map((f) => -f))
 }
 

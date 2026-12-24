@@ -91,6 +91,7 @@ const OPERATION = {
   decorSpiral: { article: 'decorative-finishes', anchor: 'spiral' },
   decorRadial: { article: 'decorative-finishes', anchor: 'radial' },
   decorPerlee: { article: 'decorative-finishes', anchor: 'perlee' },
+  decorTouch: { article: 'decorative-finishes', anchor: 'touch-spots' },
   decorFlute: { article: 'decorative-finishes', anchor: 'fluting' },
   decorCentre: { article: 'decorative-finishes', anchor: 'centre' },
   // DF1360

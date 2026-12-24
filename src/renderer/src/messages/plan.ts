@@ -1691,6 +1691,8 @@ export const planMessages = {
         waves: 'Waves per turn',
         hub: 'Hub radius',
         spot: 'Spot Ø',
+        spotMotion: 'Spot',
+        dwell: 'Dwell, s',
         // DF1360
         press: 'Press',
         spacing: 'Spacing',
@@ -1719,6 +1721,7 @@ export const planMessages = {
         bothWays: { off: 'Off', on: 'On' },
         outline: { off: 'Off', on: 'On' },
         testStrip: { off: 'Off', on: 'On' },
+        spotMotion: { swirl: 'Swirl', touch: 'Touch' },
         toolOut: { off: 'Off', on: 'On' },
         workAreaClip: { off: 'Off', x: 'X', y: 'Y', xy: 'X Y' },
         clearing: { offset: 'Offset', adaptive: 'Adaptive' },
@@ -1950,7 +1953,7 @@ export const planMessages = {
         depthMax: {
           what: 'Deepest the pattern cuts below the surface; never closer than 0.5 mm to the part’s bottom.',
           typical:
-            'Texture 0.5 mm · crosshatch, radial 0.4 mm · raster, spiral 0.3 mm · perlée 0.1 mm · fluting 1 mm',
+            'Texture 0.5 mm · crosshatch, radial 0.4 mm · raster, spiral 0.3 mm · perlée 0.1 mm, touch 0.02 mm · fluting 1 mm',
           more: PLAN_ARTICLES.decorDepth,
         },
         depthMin: {
@@ -2050,6 +2053,16 @@ export const planMessages = {
           what: 'Diameter of each perlée spot. A flat end mill leaves rings; the simulation shows discs.',
           unset: 'A flat end mill 2 × its Ø; another tool 4 × its cut’s half width',
           more: PLAN_ARTICLES.decorPerlee,
+        },
+        spotMotion: {
+          what: 'Swirl circles out over each spot. Touch goes straight down, waits and lifts: a flat end mill leaves a ring, not a disc.',
+          typical: 'Swirl; a change resets depth and pitch',
+          more: PLAN_ARTICLES.decorTouch,
+        },
+        dwell: {
+          what: 'How long the tool turns at the bottom of each spot. Longer rubs and hardens the metal.',
+          typical: '0.3 s (0–2)',
+          more: PLAN_ARTICLES.decorTouch,
         },
         press: {
           what: 'How far the bristles are pushed onto the face: the programmed Z lies this deep, the face stays. 0.5 mm to 25 % of the bristles.',
@@ -3219,6 +3232,10 @@ export const FINDING_TITLES: Readonly<
       decorPitch: 'Pitch too fine',
       decorGap: 'Flat left between the cuts',
       // DF1360: docs/modes/surface-finish.md#checks
+      // docs/modes/surface-finish.md#touch-spots
+      touchDepth: 'Touch depth out of range',
+      touchCentre: 'Tool’s centre may rub',
+      touchZ: 'Depth needs a true Z zero',
       brushPress: 'Press out of range',
       brushPressLow: 'Light press may leave gaps',
       brushSpacing: 'Rows too close',

@@ -388,7 +388,7 @@ export function engagementFeeds(
         continue
       }
       pos = m.to
-      if (from === undefined) {
+      if (from === undefined || m.kind === 'dwell') {
         moves.push(m)
         continue
       }

@@ -1,6 +1,6 @@
 # Proposal: decorative facing patterns
 
-Status: accepted (2026-12-24; built: FP1–FP3, [covering-finish.md](../modes/covering-finish.md), FP6, FP4 a and FP5, [surface-finish.md](../modes/surface-finish.md); the rest not, [answers](#answers)) · Tracked as hardening [DF1355](hardening.md#intake-user-feedback-goes-here), slices DF1356–DF1361 · Builds on: [decorative finishes](proposal-plan-workbench.md#decorative-finishes), [facing](../modes/plan-v0.1.md#a-face-that-stays-df988), [mark](../modes/design-mark.md), [air pass](../modes/run-air-pass.md) · Research: [2026-12-24-facing-patterns.md](../research/2026-12-24-facing-patterns.md)
+Status: accepted (2026-12-24; built: FP1–FP3, [covering-finish.md](../modes/covering-finish.md), FP6, FP4 and FP5, [surface-finish.md](../modes/surface-finish.md); [answers](#answers)) · Tracked as hardening [DF1355](hardening.md#intake-user-feedback-goes-here), slices DF1356–DF1361 · Builds on: [decorative finishes](proposal-plan-workbench.md#decorative-finishes), [facing](../modes/plan-v0.1.md#a-face-that-stays-df988), [mark](../modes/design-mark.md), [air pass](../modes/run-air-pass.md) · Research: [2026-12-24-facing-patterns.md](../research/2026-12-24-facing-patterns.md)
 
 The user (2026-12-24) wants facing patterns beyond lines and zigzag: crosshatch, concentric rings, rings that morph from circles into the outline, perlage with the finishing end mill, and brushing with a 12 mm metal brush on a 6 mm shank.
 
@@ -17,13 +17,13 @@ The user (2026-12-24) wants facing patterns beyond lines and zigzag: crosshatch,
 
 Read in the code on 2026-12-24.
 
-| Wish             | Today                                                                          | Missing                                                                                           |
-| ---------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- |
-| Crosshatch       | Pass `crosshatch` with a ball, tapered ball or V-bit, cut 0.4 mm into the face | The flat end mill: [`decor.ts`](../../src/core/plan/passes/decor.ts) refuses it                   |
-| Concentric rings | Pass `spiral`: one groove, not closed rings; no flat end mill                  | Closed rings                                                                                      |
-| Outline rings    | –                                                                              | All of it                                                                                         |
-| Perlage          | Pass `perlee`, flat end mill first: swirled spots 2 × tool Ø, 0.1 mm deep      | Touch spots. With spot Ø = tool Ø the generator returned a toolpath without a single cutting move |
-| Brushing         | –                                                                              | Tool kind, pass, spindle off                                                                      |
+| Wish             | Today                                                                          | Missing                                                                                                   |
+| ---------------- | ------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------- |
+| Crosshatch       | Pass `crosshatch` with a ball, tapered ball or V-bit, cut 0.4 mm into the face | The flat end mill: [`decor.ts`](../../src/core/plan/passes/decor.ts) refuses it                           |
+| Concentric rings | Pass `spiral`: one groove, not closed rings; no flat end mill                  | Closed rings                                                                                              |
+| Outline rings    | –                                                                              | All of it                                                                                                 |
+| Perlage          | Pass `perlee`, flat end mill first: swirled spots 2 × tool Ø, 0.1 mm deep      | Touch spots (built). With spot Ø = tool Ø the generator returned a toolpath without a single cutting move |
+| Brushing         | –                                                                              | Tool kind, pass, spindle off                                                                              |
 
 Today's decorative passes on a facing cut **below** the face, so the part gets thinner by the pattern's depth. They also stay a tool radius inside the edge. Neither suits a finish that has to cover the face.
 
@@ -126,7 +126,7 @@ A [Surface finish](#surface-finish-the-operation) operation. Two ways to make a 
 | A tool that does not cut at its centre      | Taken as the normal case ([FPQ4](#answers)). It is safe only while the hollow keeps the centre off the metal. Depth above R · tan(1°) (0.05 mm for Ø 6) warns |
 | Z error                                     | 0.02 mm is about the error of a touch-off: use the tool that cut the face, without a tool change, or touch off on the finished face                           |
 
-Touch needs a **dwell move** in the toolpath, posted as `G4`, counted by the time estimate and played by the simulation.
+Touch needs a **dwell move** in the toolpath, posted as `G4`, counted by the time estimate and played by the simulation. Built: [touch spots](../modes/surface-finish.md#touch-spots).
 
 ### Brushing
 

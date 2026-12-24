@@ -563,7 +563,7 @@ describe('side passes', () => {
             minutes += Math.max(xy / 3000, dz / 800)
             if (m.to[2] === 20 && at[2] < 20) lifts++
             if (xy > 1e-6) across.set(at[2], (across.get(at[2]) ?? 0) + 1)
-          } else minutes += Math.max(xy, dz) / m.feed
+          } else if (m.kind !== 'dwell') minutes += Math.max(xy, dz) / m.feed
         }
         at = m.to
       }

@@ -56,7 +56,7 @@ export function feedPieces(from: Vec3 | undefined, m: Move, out: Piece[]): Vec3 
     for (const f of expandDrill(m)) at = feedPieces(at, f, out)
     return [m.at[0], m.at[1], m.retract]
   }
-  if (m.kind === 'rapid' || from === undefined) return m.to
+  if (m.kind === 'rapid' || m.kind === 'dwell' || from === undefined) return m.to
   const a = from
   const b = m.to
   if (m.kind === 'line') {

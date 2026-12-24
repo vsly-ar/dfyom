@@ -131,6 +131,12 @@ export interface DecorStrategy {
   readonly hub?: number
   /** PW15 perlée: a spot's Ø (mm). */
   readonly spot?: number
+  /**
+   * DF1359 perlée: each spot is one touch (straight down, a dwell, up), no swirl; `dwell` s long.
+   * Doc: docs/modes/surface-finish.md#touch-spots
+   */
+  readonly spotMotion?: 'touch'
+  readonly dwell?: number
   /** PW15 flute: how long a flute ramps in and out at its ends (mm). */
   readonly ramp?: number
   /** DF280 slope: the target cusp normal to the slope (mm). */
@@ -364,6 +370,7 @@ function textureStrokes(
  * surface (fed down at the plunge rate, a texture stroke starts at the surface) and left the same
  * way; between strokes a traverse at that height where the straight link stays inside the area,
  * else up to the retract height (over workholding to the clearance height). One `finish` pass.
+ * DF1359: a touch spot goes down from the lift in one plunge and dwells at its depth.
  */
 export function generateDecor(input: DecorInput, steps: Steps = noSteps): AppResult<Toolpath> {
   if (input.strategy.pattern === 'slope') return generateSlopeFinish(input, steps)
@@ -414,7 +421,10 @@ export function generateDecor(input: DecorInput, steps: Steps = noSteps): AppRes
       b.line([xy[0], xy[1], lift], plungeRate, 'approach')
     }
     // down from the lift: through air to the surface, then into the floor
-    if (first[2] < surface - EPS) {
+    if (s.spotMotion === 'touch') {
+      b.line(first, plungeRate, 'plunge')
+      b.dwell(s.dwell ?? 0)
+    } else if (first[2] < surface - EPS) {
       b.line([xy[0], xy[1], surface], plungeRate, 'approach')
       b.line(first, plungeRate, 'plunge')
     } else b.line(first, plungeRate, 'approach')

@@ -140,7 +140,19 @@ export interface DrillMove {
   readonly feed: number
 }
 
-export type Move = RapidMove | LineMove | ArcMove | DrillMove
+/**
+ * DF1359: the tool waits `seconds` where the move before it ended (`to` is that point: no length).
+ * It belongs to that plunge: nothing merges, drops or parts them. Posted as `G4`.
+ * Doc: docs/modes/surface-finish.md#the-dwell-move
+ */
+export interface DwellMove {
+  readonly kind: 'dwell'
+  readonly to: Vec3
+  readonly seconds: number
+  readonly role: Extract<MoveRole, 'plunge'>
+}
+
+export type Move = RapidMove | LineMove | ArcMove | DrillMove | DwellMove
 
 /**
  * `floor`: a floor finishing pass (PW6), cut after its operation's rough and finish passes.

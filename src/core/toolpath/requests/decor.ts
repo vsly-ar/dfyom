@@ -156,6 +156,8 @@ export function decorRequest(
             ...(s.hub === undefined ? {} : { hub: s.hub }),
             ...(s.spot === undefined ? {} : { spot: s.spot }),
             ...(s.ramp === undefined ? {} : { ramp: s.ramp }),
+            ...(s.spotMotion === undefined ? {} : { spotMotion: s.spotMotion }),
+            ...(s.dwell === undefined ? {} : { dwell: s.dwell }),
             seed: s.seed,
           },
         },

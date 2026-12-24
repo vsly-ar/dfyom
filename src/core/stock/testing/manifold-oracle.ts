@@ -74,7 +74,7 @@ export function oracleSolid(
     let at: Vec3 | undefined
     for (const m of op.moves) {
       if (m.kind === 'drill') throw new Error('no drill cycles in the oracle fixtures')
-      if (m.kind === 'rapid' || at === undefined) {
+      if (m.kind === 'rapid' || m.kind === 'dwell' || at === undefined) {
         at = m.to
         continue
       }

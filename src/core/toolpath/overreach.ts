@@ -81,6 +81,7 @@ function addMove(bounds: Bounds, from: Vec3 | undefined, m: Move): Vec3 {
       return m.to
     case 'rapid':
     case 'line':
+    case 'dwell':
       if (from !== undefined) addLine(bounds, from, m.to)
       else if (m.to[2] < BELOW) bounds.add(m.to[0], m.to[1])
       return m.to

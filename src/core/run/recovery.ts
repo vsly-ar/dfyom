@@ -139,6 +139,8 @@ export interface ScannedLine {
    * absent without a map, and for a line that does not move or that the map gives none (a lead-in's).
    */
   readonly role?: MoveRole
+  /** DF1359: a `G4`: the machine waits where the line before left it. */
+  readonly dwell?: true
 }
 
 /** A DFYOM program's line map, as `SenderProgram` carries it (DF225 R2); absent for files. */
@@ -175,8 +177,10 @@ export function scanProgram(lines: readonly string[], map: LineMap = {}): Scanne
     let motion: ScannedLine['motion'] = 'none'
     let arc = false
     let end: Pos = pos
+    let dwell = false
     if (step.parsed?.isOk() === true) {
       const block = step.parsed.unwrap()
+      dwell = block.actions.some((a) => a.kind === 'dwell')
       const moves = block.actions.filter((a) => a.kind === 'move')
       if (moves.length > 0) {
         const g53 = G53.test(step.code)
@@ -224,6 +228,7 @@ export function scanProgram(lines: readonly string[], map: LineMap = {}): Scanne
       plungeFeed,
       ...(comment === undefined ? {} : { comment }),
       ...(role === undefined ? {} : { role }),
+      ...(dwell ? { dwell: true as const } : {}),
     })
     pos = end
   })
@@ -449,13 +454,21 @@ export type ResumeFinding =
 
 /**
  * The line a resume at `line` really starts at: a tool-change marker or its `M0` is passed over
- * (the lead-in waits at that tool itself).
+ * (the lead-in waits at that tool itself). DF1359: the dwell at the end of a plunge is no start:
+ * the plunge is (docs/modes/run-recovery.md#choosing-where-to-resume).
  */
 export function resumeLineOf(scan: readonly ScannedLine[], line: number): number {
   let at = line
   const l = scan[at - 1]
   if (l?.toolChange !== undefined) at += 2
   else if (scan[at - 2]?.toolChange !== undefined) at += 1
+  else if (l?.dwell === true) {
+    let k = at - 2
+    while (k >= 0 && scan[k]?.motion === 'none') k--
+    const down = scan[k]
+    // (a spin-up's dwell follows a rapid)
+    if (down?.motion === 'feed' && changesZ(down) && !movesXY(down)) at = down.line
+  }
   return at
 }
 

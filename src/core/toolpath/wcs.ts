@@ -173,6 +173,7 @@ function turnMove(m: Move, wcs: SetupWcs): Move {
     case 'rapid':
       return { ...m, to: xyz(m.to, wcs) }
     case 'line':
+    case 'dwell':
       return { ...m, to: xyz(m.to, wcs) }
     case 'arc':
       return { ...m, to: xyz(m.to, wcs), center: toWcs(m.center, wcs) }

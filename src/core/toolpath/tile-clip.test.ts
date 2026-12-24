@@ -260,6 +260,43 @@ describe('tile clip', () => {
     expect(at(b)).toEqual([50])
   })
 
+  it('touch spots (DF1359): each is made once, whole, with its dwell, by one tile', () => {
+    const spot = (x: number, y: number): Move[] => [
+      { kind: 'rapid', to: [x, y, 0.5], role: 'traverse' },
+      { kind: 'line', to: [x, y, -0.02], feed: 100, role: 'plunge' },
+      { kind: 'dwell', to: [x, y, -0.02], seconds: 0.3, role: 'plunge' },
+      { kind: 'rapid', to: [x, y, 0.5], role: 'retract' },
+    ]
+    const xs = Array.from({ length: 34 }, (_, k) => 2 + k * 3)
+    const all = tp([0, 3, 6].flatMap((y) => xs.flatMap((x) => spot(x, y))))
+    expect(clipModeOf('facing')).not.toBe('spots')
+    const tiles = [clip(undefined, 50), clip(50, undefined)].map((c) =>
+      clipToolpath(all, c, 'spots'),
+    )
+    const made = tiles.map((t) => {
+      const moves = t.passes.flatMap((p) => p.moves)
+      return moves.flatMap((m, k) => {
+        if (m.kind !== 'dwell') return []
+        const down = moves[k - 1]!
+        expect(down).toMatchObject({ kind: 'line', to: m.to })
+        // straight down onto it, up again before anything else
+        expect(endZ(moves[k - 2]!)).toBeGreaterThan(0)
+        const next = moves[k + 1]
+        if (next !== undefined) expect(endZ(next)).toBeGreaterThan(0)
+        return [`${m.to[0]} ${m.to[1]}`]
+      })
+    })
+    expect(made[0]!.length).toBeGreaterThan(0)
+    expect(made[1]!.length).toBeGreaterThan(0)
+    const both = made.flat()
+    expect(new Set(both).size).toBe(both.length)
+    expect(both.length).toBe(3 * xs.length)
+    // no rapid across lower than the lift
+    for (const t of tiles)
+      for (const p of t.passes)
+        for (const m of p.moves) if (m.kind === 'rapid') expect(endZ(m)).toBeGreaterThanOrEqual(0.5)
+  })
+
   it('leaves no passes when nothing lies in the tile', () => {
     const a = clipToolpath(tp(slot), clip(200, undefined), 'clear')
     expect(a.passes).toEqual([])

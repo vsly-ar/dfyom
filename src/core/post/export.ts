@@ -424,13 +424,15 @@ export function toMachiningProgram(
             ...(t.maxFeed === undefined ? {} : { feed: t.maxFeed }),
             ...(t.maxPlunge === undefined ? {} : { plunge: t.maxPlunge }),
           })
-    const m: Move = raw.kind !== 'rapid' && raw.feed > cap ? { ...raw, feed: cap } : raw
+    const m: Move =
+      raw.kind !== 'rapid' && raw.kind !== 'dwell' && raw.feed > cap ? { ...raw, feed: cap } : raw
     if (m.kind === 'drill') {
       blocks.push({ ...m, op, ...tag() })
       pos = [m.at[0], m.at[1], m.retract]
       return
     }
     if (m.kind === 'rapid') blocks.push({ kind: 'rapid', to: m.to, role: m.role, op, ...tag() })
+    else if (m.kind === 'dwell') blocks.push({ kind: 'dwell', seconds: m.seconds, op, ...tag() })
     else if (m.kind === 'line')
       blocks.push({ kind: 'feed', to: m.to, feed: m.feed, role: m.role, op, ...tag() })
     else {
@@ -841,7 +843,7 @@ function arcLength(from: Vec3, b: ArcGeometry): number {
 }
 
 /**
- * Lengths and time like the toolpath stats, plus the spin-up dwells. Lengths and the time without
+ * Lengths and time like the toolpath stats, plus the dwells (spin-up, touch spots). Lengths and the time without
  * acceleration (rapids at the slowest axis' max rate) leave out moves from an unknown position;
  * with the machine's acceleration the time is `plannerSeconds` (DF220 A7).
  */
@@ -891,6 +893,8 @@ export function programStats(
     },
     (b) => {
       if (b.kind === 'spindle' && b.rpm !== 'off') dwell += spin
+      // DF1359: a touch spot's own
+      if (b.kind === 'dwell') dwell += b.seconds
       if (b.kind === 'toolChange') {
         if (toolChangePauses(b, !loaded, firstToolLoaded)) toolChanges++
         loaded = true
@@ -909,7 +913,14 @@ export function programStats(
 }
 
 /** Blocks that empty the planner. */
-const STOPS: ReadonlySet<Block['kind']> = new Set(['spindle', 'toolChange', 'pause', 'head', 'air'])
+const STOPS: ReadonlySet<Block['kind']> = new Set([
+  'spindle',
+  'toolChange',
+  'pause',
+  'head',
+  'air',
+  'dwell',
+])
 
 /**
  * The program's motion time with GRBL's planner (DF220 A7, plan-v0.1.md#time-estimate): every
@@ -1016,7 +1027,7 @@ export function machineChecks(
     const visit = (m: Exclude<Move, { kind: 'drill' }>) => {
       const start = from
       from = m.to
-      if (m.kind === 'rapid' || start === undefined) return
+      if (m.kind === 'rapid' || m.kind === 'dwell' || start === undefined) return
       const dz = Math.abs(m.to[2] - start[2])
       const share: number[] =
         m.kind === 'arc'

@@ -58,7 +58,7 @@ function unresolved(tips: Readonly<Record<string, HelpTip>>): string[] {
 }
 
 /** A number with a unit ("1500 mm/min", "0.010 mm", "25 ms", "320 steps/mm", "12,000 rpm"). */
-const WITH_UNIT = /\d\s*(mm\/min|mm\/s²|mm|µs|ms|rpm|steps\/mm|%|kW|W|°)/
+const WITH_UNIT = /\d\s*(mm\/min|mm\/s²|mm|µs|ms|s\b|rpm|steps\/mm|%|kW|W|°)/
 
 /** The rule breaks of one tip shown under `label`. */
 function helpTipProblems(tip: HelpTip, label: string, unitless = false): string[] {

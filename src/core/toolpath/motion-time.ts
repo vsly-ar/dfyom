@@ -340,6 +340,14 @@ export class PlannerTimer {
     }
   }
 
+  /** A dwell (`G4`): the planner empties, then `seconds` pass at rest; the stream goes on. */
+  wait(seconds: number, tag = 0): void {
+    this.stop()
+    this.seconds[tag] = this.seconds[tag]! + seconds
+    this.clock += seconds
+    this.parseFloor = this.clock
+  }
+
   /**
    * The current line is parsed when it has arrived, its last block found a free slot and the line
    * before it was parsed (and not before the last stop): its RX bytes free then.
@@ -497,6 +505,11 @@ export function numberChars(v: number, decimals: number): number {
  * (`toolpathStats`); a program's text is counted as it is.
  */
 export class LineBytes {
+  /** The bytes of a dwell's line (`G4 P0.3`), its line end included. */
+  static dwell(seconds: number): number {
+    return 4 + numberChars(seconds, 3) + 1
+  }
+
   private motion = -1
   private feed = Number.NaN
   private readonly at = [Number.NaN, Number.NaN, Number.NaN]

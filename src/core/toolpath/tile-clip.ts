@@ -49,7 +49,8 @@ export const TileClipSchema = z
   })
   .readonly()
 
-export type ClipMode = 'clear' | 'path' | 'point'
+/** `spots` (DF1359): point work of many plunges in one pass, each spot whole. */
+export type ClipMode = 'clear' | 'path' | 'point' | 'spots'
 
 /** How a generator kind is clipped (docs/modes/tiling.md#ownership-and-clipping). */
 export function clipModeOf(kind: string): ClipMode {
@@ -581,6 +582,7 @@ export function clipToolpath(
   const past = edges.length === 0 ? undefined : new UncutPast(clip.axis, edges, toolRadius, surface)
   const out = new Out(clearanceOf(tp), past, lowestFeed(tp))
   if (mode === 'point') clipPoints(tp, clip, out, toolRadius)
+  else if (mode === 'spots') clipSpots(tp, clip, out, toolRadius)
   else clipPaths(tp, clip, mode, out, toolRadius, entryFeed)
   out.finish()
   return { ...tp, passes: out.passes, stats: toolpathStats(out.passes, maxFeedRate, planner) }
@@ -603,7 +605,8 @@ function uncutEdges(clip: TileClip, mode: ClipMode, radius: number): number[] {
 function lowestFeed(tp: Toolpath): number {
   let feed = Infinity
   for (const p of tp.passes)
-    for (const m of p.moves) if (m.kind !== 'rapid') feed = Math.min(feed, m.feed)
+    for (const m of p.moves)
+      if (m.kind !== 'rapid' && m.kind !== 'dwell') feed = Math.min(feed, m.feed)
   return feed
 }
 
@@ -713,6 +716,39 @@ function clipPoints(tp: Toolpath, clip: TileClip, out: Out, R: number): void {
       }
     }
     for (const m of pass.moves) orig = endOf(m)
+    out.endPass(pass.kind, pass.operationId)
+  }
+}
+
+/**
+ * DF1359: a pass of touch spots: each plunge with its dwell whole, to the one tile that owns its
+ * centre (`ownsWork`: a spot over a boundary past the seam to the later tile). Spots that follow
+ * each other keep the links between them; over a left out one the tool goes at the clearance.
+ * Doc: docs/modes/tiling.md#ownership-and-clipping
+ */
+function clipSpots(tp: Toolpath, clip: TileClip, out: Out, R: number): void {
+  const axis = clip.axis
+  let orig: Vec3 | undefined
+  for (const pass of tp.passes) {
+    let between: Move[] = []
+    let owned = false
+    for (const m of pass.moves) {
+      const from = orig
+      orig = endOf(m)
+      if (m.kind === 'line' && m.role === 'plunge' && from !== undefined) {
+        const c = m.to[axis]
+        const own = ownsWork(clip, c, c - R, c + R)
+        if (own) {
+          if (owned) for (const l of between) out.push(l)
+          else out.link(from)
+          out.push(m)
+        }
+        owned = own
+        between = []
+      } else if (m.kind === 'dwell') {
+        if (owned) out.push(m)
+      } else between.push(m)
+    }
     out.endPass(pass.kind, pass.operationId)
   }
 }

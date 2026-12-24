@@ -59,6 +59,11 @@ export function violations(tp: Toolpath, rules: PathRules, step = 0.2): string[]
         out.push(`rapid below retract: ${where}`)
       return
     }
+    if (m.kind === 'dwell') {
+      if (Math.hypot(m.to[0] - from[0], m.to[1] - from[1], dz) > 1e-9)
+        out.push(`a dwell that moves: ${where}`)
+      return
+    }
     const most = m.role === 'link' ? (rules.linkFeedRate ?? rules.feedRate) : rules.feedRate
     if (m.feed > most + 1e-9) out.push(`feed above feed rate: ${where}`)
     let horizontal: number

@@ -252,6 +252,8 @@ function expandOwnTools(plan: PlanDTO): PlanDTO {
   const machined = new Set(
     plan.setups.flatMap((x) => x.operations.flatMap((o) => o.designOperationIds)),
   )
+  // DF1372: the decorative operations of each stored one, for its copies in later tiles
+  const decorated = new Map<string, PlanOperationDTO[]>()
   for (const setup of plan.setups) {
     const added: PlanOperationDTO[] = []
     const passes: PassDTO[] = []
@@ -259,7 +261,12 @@ function expandOwnTools(plan: PlanDTO): PlanDTO {
     for (const pass of setup.passes) {
       if (isDecorType(pass.type)) {
         if (decor(pass)) {
-          added.push(...decorOperations(plan, setup, pass, passes))
+          const own = decorOperations(plan, setup, pass, passes)
+          added.push(...own)
+          for (const op of own) {
+            const of = decoratedPlanOperation(op.id)!
+            decorated.set(of, [...(decorated.get(of) ?? []), op])
+          }
           // DF1359: a surface finish is that operation and nothing else
           for (const t of pass.targets)
             if (finishOf(plan, operationIn(setup, t.op)) !== undefined) replaced.add(t.op)
@@ -356,7 +363,48 @@ function expandOwnTools(plan: PlanDTO): PlanDTO {
         : { ...setup, operations: setup.operations.filter((o) => !replaced.has(o.id)) }
     out.setups.push(added.length === 0 ? setup : withOperations(left, added, passes))
   }
-  return out
+  if (decorated.size === 0) return out
+  return { ...out, setups: out.setups.map((s) => withTileDecor(plan, out, s, decorated)) }
+}
+
+/**
+ * DF1372: a later tile's setup with the decorative operations of tile 1: a copy each (`tileOf`:
+ * its passes are tile 1's), in tile 1's order; a surface finish's copy is that operation alone.
+ * Doc: docs/modes/tiling.md#tile-copies-follow-tile-1
+ */
+function withTileDecor(
+  plan: PlanDTO,
+  view: PlanDTO,
+  setup: SetupDTO,
+  decorated: ReadonlyMap<string, readonly PlanOperationDTO[]>,
+): SetupDTO {
+  if (!setup.operations.some((o) => o.tileOf !== undefined && decorated.has(o.tileOf))) return setup
+  const leader = view.setups.find((s) => s.id === setup.tile?.group)
+  const place = new Map(leader?.operations.map((o, i) => [o.id, i]))
+  let last = -1
+  const keyed = setup.operations.flatMap((o) => {
+    if (o.tileOf === undefined) return [{ o, k: last }]
+    const finish = finishOf(plan, o) !== undefined
+    const own = (decorated.get(o.tileOf) ?? []).map((of): PlanOperationDTO => {
+      // (a touch-off spot is of the tile it is in)
+      const { zRef: _z, ...rest } = of
+      return {
+        ...rest,
+        id: `${o.id}${of.id.slice(o.tileOf!.length)}`,
+        tileOf: of.id,
+        ...(finish && o.zRef !== undefined ? { zRef: o.zRef } : {}),
+      }
+    })
+    const all = finish && own.length > 0 ? own : [o, ...own]
+    const out = all.map((x) => ({ o: x, k: place.get(x.tileOf!) ?? last }))
+    last = Math.max(last, ...out.map((x) => x.k))
+    return out
+  })
+  const operations = keyed
+    .map((x, i) => ({ ...x, i }))
+    .sort((a, b) => a.k - b.k || a.i - b.i)
+    .map((x) => x.o)
+  return { ...setup, operations }
 }
 
 const operationIn = (setup: SetupDTO, id: string | undefined): PlanOperationDTO | undefined =>
@@ -397,7 +445,7 @@ function decorOperations(
       // PW15: only the types with randomness take a seed (perlée and fluting have none)
       params: {
         // DF1359: what a surface finish itself sets (docs/modes/surface-finish.md#plan)
-        ...(finish === undefined ? {} : finishParams(finish)),
+        ...(finish === undefined ? {} : finishParams(finish, pass.params)),
         ...pass.params,
         ...t.overrides,
         ...(typeKeys(type).includes('seed') ? { seed: pass.params.seed ?? seedOf(pass.id) } : {}),

@@ -1726,7 +1726,7 @@ function besideEdges(
       }
       at = m.to
       const line = beside[k]?.line
-      if (m.kind === 'rapid' || line === undefined) {
+      if (m.kind === 'rapid' || m.kind === 'dwell' || line === undefined) {
         moves.push(m)
         continue
       }
@@ -1900,7 +1900,7 @@ export function drapePasses(
   return passes.map((pass) => {
     const moves: Move[] = []
     for (const m of pass.moves) {
-      if (m.kind === 'rapid' || m.kind === 'drill') {
+      if (m.kind === 'rapid' || m.kind === 'dwell' || m.kind === 'drill') {
         moves.push(m)
         if (m.kind === 'rapid') at = m.to
         continue

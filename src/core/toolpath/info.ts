@@ -60,6 +60,8 @@ export function toolpathInfo(tp: Toolpath, passType?: string): ToolpathInfo | un
     }
   }
   const visit = (m: Exclude<Move, { kind: 'drill' }>) => {
+    // a dwell is its plunge's, no move more
+    if (m.kind === 'dwell') return
     if (m.kind === 'arc' && from !== undefined)
       for (const q of arcBounds(from, {
         to: m.to,

@@ -86,7 +86,8 @@ const fed = (tp: Toolpath) =>
   tp.passes
     .flatMap((p) => p.moves)
     .filter(
-      (m): m is Exclude<Move, { kind: 'rapid' | 'drill' }> => m.kind === 'line' || m.kind === 'arc',
+      (m): m is Exclude<Move, { kind: 'rapid' | 'drill' | 'dwell' }> =>
+        m.kind === 'line' || m.kind === 'arc',
     )
 
 describe('trimAir (SM-13)', () => {
@@ -231,6 +232,20 @@ describe('trimAir (SM-13)', () => {
     ]
     const flat = trimAir({ ...rows(), passes: level, stats: toolpathStats(level, MAX) }, opts())
     expect(fed(flat)).toEqual([{ kind: 'line', to: [54, 31, -2], feed: 3000, role: 'link' }])
+  })
+
+  it('a dwell stays, and the run it is in is not joined over it (DF1359)', () => {
+    const tp = rows()
+    const at = tp.passes[0]!.moves.findIndex((m) => m.kind === 'line' && m.role === 'cut') + 1
+    const end = tp.passes[0]!.moves[at - 1]! as Extract<Move, { kind: 'line' }>
+    const wait: Move = { kind: 'dwell', to: end.to, seconds: 0.3, role: 'plunge' }
+    const passes: Pass[] = [{ kind: 'rough', moves: tp.passes[0]!.moves.toSpliced(at, 0, wait) }]
+    const t = trimAir({ ...tp, passes, stats: toolpathStats(passes, MAX) }, opts())
+    expect(t.trimmed).toBeDefined()
+    const moves = t.passes[0]!.moves
+    const k = moves.findIndex((m) => m.kind === 'dwell')
+    expect(moves[k]).toEqual(wait)
+    expect(moves[k - 1]).toMatchObject({ to: end.to })
   })
 
   it('trims only offset clearing with a flat or bull-nose end mill', () => {

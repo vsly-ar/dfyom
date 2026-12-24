@@ -277,6 +277,12 @@ export class MoveBuilder {
     this.push({ kind: 'line', to, feed, role }, to)
   }
 
+  /** DF1359: the tool waits where it stands, at the end of a plunge; under 1 ms: nothing. */
+  dwell(seconds: number): void {
+    if (this.current === undefined || !(seconds >= 0.001)) return
+    this.push({ kind: 'dwell', to: this.current, seconds, role: 'plunge' }, this.current)
+  }
+
   /**
    * Move along `s` (assumed to start at the current XY) with Z from `z0` to `z1`. With the
    * material side (`materialLeft`: on the left of the travel) and the builder's `arcs` rule, an

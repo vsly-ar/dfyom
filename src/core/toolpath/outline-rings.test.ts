@@ -295,7 +295,7 @@ describe('the steps from ring to ring, and the moves (FP2, FP3)', () => {
       const fed: number[] = []
       for (const m of moves) {
         if (m.kind === 'drill') throw new Error('no drill move here')
-        if (at !== undefined && m.kind !== 'rapid') {
+        if (at !== undefined && m.kind !== 'rapid' && m.kind !== 'dwell') {
           const l = feedLength(at, m)
           if (m.role === 'ramp')
             expect((at[2] - m.to[2]) / l).toBeLessThan(1.001 * Math.tan((3 * Math.PI) / 180))

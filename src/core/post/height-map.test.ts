@@ -86,6 +86,16 @@ function motions(blocks: readonly Block[]): { from: Vec3 | undefined; b: Motion 
   return out
 }
 
+it('a dwell stays where it was, between its plunge and the way up (DF1359)', () => {
+  const blocks = engraving()
+  blocks.splice(5, 0, { kind: 'dwell', seconds: 0.3, op: 0 })
+  const out = expectOk(applyHeightMap(program(blocks), gridMap(), HEIGHT_MAP_DEFAULTS)).program
+  const at = out.blocks.findIndex((b) => b.kind === 'dwell')
+  expect(out.blocks[at]).toEqual({ kind: 'dwell', seconds: 0.3, op: 0 })
+  expect(out.blocks[at - 1]).toMatchObject({ kind: 'feed', to: [10, 10, expect.any(Number)] })
+  expect(out.blocks.filter((b) => b.kind === 'dwell')).toHaveLength(1)
+})
+
 describe('the map', () => {
   it('interpolates bilinearly and extrapolates one cell beyond the grid', () => {
     const map = gridMap()

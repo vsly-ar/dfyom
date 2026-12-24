@@ -60,7 +60,7 @@ export function capToolFeeds(
     const moves = pass.moves.map((m): Move => {
       const cap = moveCap(m, pos, caps)
       pos = endOf(m)
-      if (m.kind === 'rapid' || !(m.feed > cap)) return m
+      if (m.kind === 'rapid' || m.kind === 'dwell' || !(m.feed > cap)) return m
       own = true
       return { ...m, feed: cap }
     })
