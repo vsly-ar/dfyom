@@ -195,6 +195,37 @@ it.each([EDGE, `${EDGE}_clones1n2`])(
   },
 )
 
+// a copy turned over in u or v has its bevel on the mirrored side (`edgeSide` flips)
+it.each([
+  ['v', '30', 'n1'],
+  ['v', '30', 'n2'],
+  ['u', '50', 'n2'],
+] as const)(
+  'a groove mirrored in %s at %s follows its own edges on the mirrored side: %s',
+  async (flip, at, copy) => {
+    const op = copy === 'n1' ? EDGE : `${EDGE}_clones1${copy}`
+    const r = await cut(
+      op,
+      vbit('6'),
+      build([
+        step('2'),
+        // in u the copy lies beside its original, over the step too
+        flip === 'v'
+          ? line(['20', '18'], ['80', '18'], '6', { on: 'stock.top' })
+          : line(['20', '12'], ['75', '24'], '6', { on: 'stock.top' }),
+        ['clones', { source: { operationIds: ['line1'] }, rows: [{ kind: 'mirror', flip, at }] }],
+        bevel('left', '0.8'),
+      ]),
+    )
+    expect(r.errors).toEqual([])
+    expect(r.sharp).toBeGreaterThan(0.1)
+    expect(r.sharp).toBeLessThan(14)
+    const o = overPart(r, op, 0.8, 7)
+    expect(o.below).toBeLessThan(0.03)
+    expect(o.left).toBeLessThan(0.03)
+  },
+)
+
 const TOOLS = {
   ...Object.fromEntries(['4', '8', '12'].map((d) => [`V-bit ${d}`, cone(Number(d), 90, 0)])),
 }
