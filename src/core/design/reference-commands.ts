@@ -76,10 +76,17 @@ import {
   fitOptions,
   lengthArg,
   referenceHolesOf,
+  BAND_LEVELS,
+  bodyDepths,
   referenceLevelsOf,
+  referenceSlabsOf,
+  VOID_MIN_AREA,
   referenceView,
   resolveFace,
+  holeMakers,
   smallestHoleTool,
+  tooWideToBore,
+  type HoleMakers,
   stockResolver,
   storedPlacement as placementOf,
   targetReference,
@@ -120,6 +127,7 @@ import { isStepPath, prepareStep, type PreparedStep } from './reference-step'
 import { fingerprint, fingerprintFields, type FileFingerprint } from './import-source'
 import type { ImportSource } from './import-source.dto'
 import { recogniseOperations } from './reference-operations'
+import { requirePort } from './shape'
 import {
   extentOfBox,
   fitZFor,
@@ -138,7 +146,7 @@ import {
   type Orientation,
   type ZTurn,
 } from './reference-orient'
-import { DIRECTIONS, faceFrame, faceToFace, oppositeDirection, STOCK_FACE } from '../geometry/face'
+import { DIRECTIONS, faceToFace, oppositeDirection, STOCK_FACE } from '../geometry/face'
 import type { OperationGeometry, Vec3 } from '../geometry/model'
 import { shapeOutline } from '../geometry/outline'
 import { flattenRegion } from '../geometry/prism'
@@ -1628,6 +1636,7 @@ export function holeGroupSummary(
   g: HoleGroup,
   face: string,
   smallest: number | undefined,
+  makers: HoleMakers,
   wcs?: (p: Vec3) => Vec3,
 ): HoleGroupSummary {
   const pt = (p: readonly [number, number]): [number, number] => [r3(p[0]), r3(p[1])]
@@ -1635,6 +1644,12 @@ export function holeGroupSummary(
   const suggest = holeSuggestion(g, face)
   const small = smallest !== undefined && s.diameter < smallest - TOOL_MATCH_TOLERANCE
   const messages = [
+    // DF1379
+    ...(tooWideToBore(s, makers)
+      ? [
+          `Ø ${r3(s.diameter)} mm: no drill of this size, and the largest flat end mill bores under ${r3(2 * makers.largestFlat)} mm: cut a circle pocket (through and large: an inside profile)`,
+        ]
+      : []),
     ...(small
       ? [
           `Ø ${r3(s.diameter)} mm < the smallest drill or end mill in the library, ${r3(smallest)} mm`,
@@ -1724,7 +1739,7 @@ const RecognisedSchema = z.object({
     .number()
     .optional()
     .describe("Below face (below row onRow's floor when set), mm; none: through"),
-  onRow: z.number().int().optional().describe('The facing row whose floor depth is from'),
+  onRow: z.number().int().optional().describe('The row whose floor depth is from'),
   shape: OpShapeSchema.optional(),
   suggest: z.object({
     command: z.string(),
@@ -1736,10 +1751,11 @@ const RecognisedSchema = z.object({
   note: z.string().optional(),
 })
 const FindingSchema = z.object({
-  kind: z.enum(['nonVerticalWall', 'undercut', 'roundOver', 'notch', 'unrecognised']),
+  kind: z.enum(['nonVerticalWall', 'undercut', 'roundOver', 'notch', 'unrecognised', 'overcut']),
   face: z.string(),
   depth: z.number().optional(),
   bounds: z.tuple([P2, P2]),
+  volume: z.number().optional().describe('mm³ left (overcut: too much)'),
   note: z.string(),
 })
 
@@ -1761,8 +1777,10 @@ async function recognise(
   where: string,
 ) {
   const stock = stockSize(l)
-  const minArea = args.minArea ?? 1
-  const levels = await referenceLevelsOf(ctx, view, { minArea, limit: 64, sides: 'both' }, where)
+  const minArea = args.minArea ?? VOID_MIN_AREA
+  const port = requirePort(ctx.services.region2d, where)
+  if (port.isErr()) return port
+  const levels = await referenceLevelsOf(ctx, view, { minArea, ...BAND_LEVELS }, where)
   if (levels.isErr()) return levels
   const holes = await referenceHolesOf(
     ctx,
@@ -1771,24 +1789,13 @@ async function recognise(
     where,
   )
   if (holes.isErr()) return holes
-  const groups = holeGroups(holes.unwrap().holes).groups.map((g) =>
-    holeGroupSummary(g, view.face, smallestHoleTool(ctx)),
-  )
-  // the body's depth range below the face: the placed box's corners along the face normal
-  const frame = faceFrame(view.direction, stock)
-  const box = placedBox(ref.asset.bounds, placement)
-  let top = Infinity
-  let bottom = -Infinity
-  for (const x of [box.min.x, box.max.x])
-    for (const y of [box.min.y, box.max.y])
-      for (const z of [box.min.z, box.max.z]) {
-        const d =
-          (frame.origin[0] - x) * frame.n[0] +
-          (frame.origin[1] - y) * frame.n[1] +
-          (frame.origin[2] - z) * frame.n[2]
-        top = Math.min(top, d)
-        bottom = Math.max(bottom, d)
-      }
+  const makers = holeMakers(ctx)
+  const groups = holeGroups(holes.unwrap().holes)
+    .groups.map((g) => holeGroupSummary(g, view.face, smallestHoleTool(ctx), makers))
+    // DF1379: one too wide to bore is a pocket or an opening; a countersink or a drill point
+    // stays with its hole (no pocket makes the cone), its row says that no tool bores it
+    .map((g) => ({ ...g, tooWide: tooWideToBore(g.size, makers) }))
+    .filter((g) => !g.tooWide || g.size.bottom === 'cone' || g.size.mouth?.type === 'countersink')
   // DF912: both faces in the part frame's face frames (no shift without a frame)
   const other = oppositeDirection(view.direction)
   const [su, sv] = partFaceShift(l, view.direction)
@@ -1798,10 +1805,11 @@ async function recognise(
   const fit = fitOptions({ tolerance: args.tolerance })
   return recogniseOperations(
     {
+      units: l.units,
       face: view.face,
       opposite: view.opposite,
       thickness: view.extent,
-      body: { top: Math.max(0, top), bottom: Math.min(view.extent, bottom) },
+      body: bodyDepths(view, placement, stock),
       levels: levels.unwrap().levels,
       holes: groups,
       toOpposite: (q) => {
@@ -1819,6 +1827,8 @@ async function recognise(
     {
       section: (face, depth) =>
         fittedSection(ctx, face === 'face' ? view : opposite, depth, fit, where),
+      slabs: (depths) => referenceSlabsOf(ctx, view, depths, where),
+      port: port.unwrap(),
     },
   )
 }
@@ -1869,7 +1879,13 @@ const referenceFind = defineAsyncQuery({
         'Cut order; send suggest.from (design.shape.import) first, then suggest with $from = its shapeIds[0], $placeAt = its section.shapes[0].placeAt.center, $op:n = row n’s operation id',
       ),
     findings: z.array(FindingSchema).optional().describe('Not 2.5D: no operation'),
-    coverage: z.object({ removedVolume: z.number(), recognisedVolume: z.number() }).optional(),
+    coverage: z
+      .object({
+        removedVolume: z.number(),
+        recognisedVolume: z.number(),
+        unaccountedVolume: z.number().describe('No suggestion cuts it; see findings'),
+      })
+      .optional(),
     more: z.number().int().optional(),
     note: z.string().optional(),
   }),
@@ -1970,12 +1986,13 @@ const referenceFind = defineAsyncQuery({
       const { holes, more } = r.unwrap()
       const grouped = holeGroups(holes)
       const smallest = smallestHoleTool(ctx)
+      const makers = holeMakers(ctx)
       const left = (more ?? 0) + (grouped.more ?? 0)
       return Ok({
         kind: 'holes' as const,
         ...head,
         holeCount: holes.length,
-        groups: grouped.groups.map((g) => holeGroupSummary(g, view.face, smallest, wcs)),
+        groups: grouped.groups.map((g) => holeGroupSummary(g, view.face, smallest, makers, wcs)),
         ...(left > 0 ? { more: left } : {}),
         ...(holes.length === 0 ? { note: 'No round holes along the face normal' } : {}),
       })

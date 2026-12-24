@@ -11,6 +11,7 @@ import {
   type LevelOptions,
   type MeshLevels,
 } from '../design/mesh-levels'
+import { meshSlabs, MeshSlabsSchema, type MeshSlab } from '../design/mesh-slabs'
 import { meshHoles, MeshHolesSchema, type HoleOptions, type MeshHoles } from '../design/mesh-holes'
 import {
   compareBoolean,
@@ -440,6 +441,32 @@ export const referenceLevels: WorkerTask<LevelsInput, MeshLevels> = {
     const read = await referencePositions(path, triangles, ctl, 'reference.levels')
     if (read.isErr()) return read
     return meshLevels(read.unwrap(), matrix, options, ctl.steps)
+  },
+}
+
+export interface SlabsInput {
+  readonly path: string
+  readonly triangles: number
+  /** Column-major 4 × 4: source units → the face frame (mm), the face at w = 0. */
+  readonly matrix: readonly number[]
+  /** Below the face (mm). */
+  readonly depths: readonly number[]
+}
+
+/** A stored reference's exact volume above each depth, and its area there (`meshSlabs`). */
+export const referenceSlabs: WorkerTask<SlabsInput, readonly MeshSlab[]> = {
+  name: 'reference.slabs',
+  lane: 'geometry',
+  input: StlReadSchema.extend({
+    matrix: z.array(z.number()).length(16),
+    depths: z.array(z.number()),
+  }),
+  output: MeshSlabsSchema,
+  timeoutMs: 120_000,
+  async run({ path, triangles, matrix, depths }, ctl) {
+    const read = await referencePositions(path, triangles, ctl, 'reference.slabs')
+    if (read.isErr()) return read
+    return meshSlabs(read.unwrap(), matrix, depths, ctl.steps)
   },
 }
 
@@ -1083,6 +1110,7 @@ export const WORKER_TASKS: readonly AnyWorkerTask[] = [
   stlMesh,
   referenceSection,
   referenceLevels,
+  referenceSlabs,
   referenceHoles,
   referenceCompare,
   referenceCompareView,

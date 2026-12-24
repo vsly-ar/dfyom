@@ -29,7 +29,7 @@ export type StepSetup = DesignSetup & {
 
 /** A design setup (stock as given, default the 100 × 60 × 20 test block) importing STEP fixtures. */
 export async function stepSetup(
-  opts: { stock?: object; extra?: Record<string, Uint8Array> } = {},
+  opts: { stock?: object; extra?: Record<string, Uint8Array>; units?: 'mm' | 'inch' } = {},
 ): Promise<StepSetup> {
   const sources: Record<string, Uint8Array> = { ...opts.extra }
   for (const n of STEP_FIXTURES) sources[stepPath(n)] = stepFixture(n)
@@ -59,6 +59,7 @@ export async function stepSetup(
   })
   const s = await designSetup({
     ...(opts.stock === undefined ? {} : { stock: opts.stock }),
+    ...(opts.units === undefined ? {} : { units: opts.units }),
     services: { project: session, workers, region2d },
   })
   return Object.assign(s, { work })

@@ -144,6 +144,27 @@ describe('design.reference.find { kind: operations }', () => {
     expect(f.operations[3]!.suggest.args['on']).toBe('$op:0.floor')
   })
 
+  it('tray in an inch project: every length is written in mm (DF1382); rebuilt to its volume', async () => {
+    const mm = { length: '100 mm', width: '60 mm', thickness: '20 mm' }
+    const material = { name: 'Oak', class: 'hardwood' }
+    const s = await stepSetup({
+      units: 'inch',
+      stock: { name: 'Block', shape: 'block', ...mm, material },
+    })
+    const r = await importStep(s, 'tray')
+    const f = await find(s, s.partId, r.referenceId)
+    expect(f.operations[2]!.suggest).toMatchObject({
+      args: { depth: '8 mm' },
+      from: { depth: expect.stringMatching(/ mm$/) as string },
+    })
+    await apply(s, s.partId, f)
+    const kernel = await testKernel()
+    const input = expectOk(partGeometryInput(s.d.doc, s.partId, region2d))
+    const ev = expectOk(kernel.withSolids((x) => evaluatePart(input, x, undefined, region2d)))
+    expect(ev.volume).toBeGreaterThan(103_863.5 - 60)
+    expect(ev.volume).toBeLessThan(103_863.5 + 400)
+  })
+
   it('ring: outline and opening, the round-over a finding', async () => {
     const s = await stepSetup({
       stock: {

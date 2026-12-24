@@ -607,7 +607,7 @@ describe('the model dialog and Recreate operations… (IM9)', () => {
       'design.chamfer.add',
     ])
     expect(new Set(sent.map((c) => c.gesture)).size).toBe(1)
-    expect(sent[3]!.args).toMatchObject({ shape: { shapeId: 'sh5' }, center: ['5', '6'] })
+    expect(sent[3]!.args).toMatchObject({ shape: { shapeId: 'sh5' }, center: ['5 mm', '6 mm'] })
     expect(sent[4]!.args).toMatchObject({ edgeOf: 'op-design.profile.add' })
   })
   // DF591: Close takes the preview off the part (the gesture is cancelled, not kept)
