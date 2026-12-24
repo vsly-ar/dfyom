@@ -112,17 +112,18 @@ Joining the window's queries into one call gains little: they already share what
 - **Steps:** both checks walk move by move and must yield at least every 50 ms ([workers.md](../architecture/workers.md)). Today they do not.
 - **The job ends later** by the time of the checks. The window freezes for that time today, so the findings appear no later.
 
-**Built 2026-12-23** (DF1261): [workers.md](../architecture/workers.md#the-checks-of-new-toolpaths-ke5). The answers go into the caches the queries already read, under a key made and with toolpaths held before the task is posted. Two answers that were still made anew by each reading are kept too: the material left under clamps, and the library tools a roughing pass may take. Measured with `plan-check.perf.ts` through a real worker (vitest's unbundled code, load 15–27, best of 5):
+**Built 2026-12-23** (DF1261): [workers.md](../architecture/workers.md#the-checks-of-new-toolpaths-ke5). The answers go into the caches the queries already read, under a key made and with toolpaths held before the task is posted. Two answers that were still made anew by each reading are kept too: the material left under clamps, and the library tools a roughing pass may take. Measured with vitest's unbundled code. The first two rows compare like with like: the same run with the task on and off, load 24–40, best of 3. The others are from `plan-check.perf.ts`, through a real worker, load 15–27, best of 5:
 
-| Operations                                                                        | 18       | 56       |
-| --------------------------------------------------------------------------------- | -------- | -------- |
-| First `plan.warning.list` after Generate, before (same computer, load ≈ 14, once) | 2 172 ms | 4 291 ms |
-| … now                                                                             | 9 ms     | 28 ms    |
-| Longest hold of the main thread by the checks (request, clone, answer)            | 10 ms    | 26 ms    |
-| Longest step of the task                                                          | 16 ms    | 15 ms    |
-| The task: Generate ends later by it                                               | 1.1 s    | 3.2 s    |
+| Operations                                                             | 18             | 56             |
+| ---------------------------------------------------------------------- | -------------- | -------------- |
+| First `plan.warning.list` after Generate, the findings shown before it | 2 268 → 26 ms  | 6 834 → 108 ms |
+| The same, never asked for before                                       | 2 356 → 163 ms | 7 719 → 683 ms |
+| The first row's query now, at the lower load                           | 9 ms           | 28 ms          |
+| Longest hold of the main thread by the checks (request, clone, answer) | 10 ms          | 26 ms          |
+| Longest step of the task                                               | 16 ms          | 15 ms          |
+| The task: Generate ends later by it                                    | 1.1 s          | 3.2 s          |
 
-The first reading of a plan whose findings were never asked for still searches its touch-off spots (DF1328), and the generation itself still holds the main thread for the air trim's early-out (DF1327).
+**The 200 ms are missed in one case:** the first reading ever of the larger plan, such as an agent's that generates before it asks. It still searches the touch-off spots on the main thread (DF1328). The window asks before it generates. And the generation itself still holds the main thread for the air trim's early-out (DF1327).
 
 ### Consistency
 
