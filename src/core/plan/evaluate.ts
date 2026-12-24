@@ -42,9 +42,8 @@ import {
   type ResolvedFeeds,
 } from './feeds'
 import { passShapes } from './passes/derive'
-import { coverFindings } from './cover-findings'
+import { clearingTool, coverFindings } from './cover-findings'
 import {
-  coverReach,
   coverStepover,
   coverStepoverIssue,
   isCoverPattern,
@@ -859,9 +858,8 @@ function evaluated(
         on,
         ops[0].id,
         {
-          reach: coverReach(stepover ?? coverStepover(cutter), cutter.diameter),
-          overshoot: strategy.overshoot,
-          radius: cutter.diameter / 2,
+          tool: cutter,
+          clearing: ownFloor ? clearingTool(plan, op) : undefined,
           pattern: strategy.floorPattern as CoverPattern,
           stepover: stepover ?? coverStepover(cutter),
         },

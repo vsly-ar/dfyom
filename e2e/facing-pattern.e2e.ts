@@ -222,3 +222,69 @@ test('FP2, FP3: the same facing finished in Rings, then in Outline rings @plan',
   }
   expect(dfyom.rendererErrors).toEqual([])
 })
+
+test('FP6: a pattern stops at a clamp, a contour goes round it @plan', async ({ dfyom }) => {
+  test.setTimeout(240_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  await page.setViewportSize({ width: 1400, height: 1000 })
+  await page.evaluate(() =>
+    (globalThis as unknown as { dfyom: PreloadApi }).dfyom.settings.update({ theme: 'dark' }),
+  )
+  const planId = await facedPlan(page)
+  const { plan } = await bridgeCall<{ plan: { setups: { id: string }[] } }>(page, 'plan.get', {
+    planId,
+  })
+  await bridgeCall(page, 'plan.workholding.set', {
+    planId,
+    setupId: plan.setups[0]!.id,
+    items: [
+      {
+        kind: 'toeClamp',
+        edge: 'uMin',
+        at: '12',
+        width: '14',
+        grip: '10',
+        reach: '15',
+        top: '3',
+      },
+    ],
+  })
+  await page.keyboard.press('ControlOrMeta+2')
+  const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  const dock = page.getByRole('complementary', { name: 'Inspector' })
+  if (!(await dock.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
+  await navigator
+    .getByRole('list', { name: 'Plan operations in machining order' })
+    .getByRole('button', { name: /^Facing 1/ })
+    .click()
+  const patterns = dock
+    .getByRole('region', { name: 'Facing', exact: true })
+    .getByRole('radiogroup', { name: 'Finish pattern' })
+  const canvas = page.getByRole('radiogroup', { name: 'Canvas view' })
+  for (const [pattern, shown] of [
+    ['Crosshatch', 'fp6-crosshatch'],
+    ['Outline rings', 'fp6-outline'],
+  ] as const) {
+    await canvas.getByRole('radio', { name: '3D' }).click()
+    await patterns.getByRole('radio', { name: pattern, exact: true }).click()
+    await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
+    await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 120_000 })
+    const { warnings } = await bridgeCall<{ warnings: { severity: string; code: string }[] }>(
+      page,
+      'plan.warning.list',
+      { planId },
+    )
+    expect(warnings.filter((w) => w.severity === 'error')).toEqual([])
+    // what stays under the clamp is said
+    expect(warnings.map((w) => w.code)).toContain('plan.workholding.unmachined')
+    await shot(page, `${shown}-3d`)
+    await canvas.getByRole('radio', { name: 'Simulation' }).click()
+    const bar = page.getByRole('group', { name: 'Simulation' })
+    await expect(bar).toHaveAttribute('data-status', 'ready', { timeout: 60_000 })
+    await bar.getByRole('slider', { name: 'Time' }).focus()
+    await page.keyboard.press('End')
+    await shot(page, `${shown}-simulation`)
+  }
+  expect(dfyom.rendererErrors).toEqual([])
+})

@@ -5,6 +5,7 @@
  * Doc: docs/modes/covering-finish.md#a-tool-of-its-own
  */
 import type { Region2dPort } from '../geometry/2d/port'
+import type { ToolpathTool } from '../toolpath/model'
 import { toolpathTool } from '../toolpath/inputs'
 import { cutTest } from './cut'
 import { evaluateOperation, type EvaluatedOperation } from './evaluate'
@@ -17,6 +18,11 @@ export interface FloorFinish {
   readonly leave: number
   /** How far past the face's outline the floor pass cuts at least (mm); 0: as the facing. */
   readonly reach: number
+  /** FP6: the floor pass covers with this tool at this stepover (mm). */
+  readonly cover?: {
+    readonly tool: Pick<ToolpathTool, 'diameter' | 'cornerRadius'>
+    readonly stepover: number
+  }
 }
 
 export function floorFinishOf(
@@ -32,9 +38,9 @@ export function floorFinishOf(
   const leave = e.strategy.floorAllowance
   if (leave === undefined || e.tool.isNone()) return undefined
   const stepover = e.passFeeds.find((p) => p.pass === 'floor')?.fields.stepover
-  const reach =
-    isCoverPattern(e.strategy.floorPattern) && stepover?.isSome() === true
-      ? coverReach(stepover.unwrap().value, toolpathTool(e.tool.unwrap(), own.tool ?? '').diameter)
-      : 0
-  return { leave, reach }
+  if (!isCoverPattern(e.strategy.floorPattern) || stepover?.isSome() !== true)
+    return { leave, reach: 0 }
+  const { diameter, cornerRadius } = toolpathTool(e.tool.unwrap(), own.tool ?? '')
+  const cover = { tool: { diameter, cornerRadius }, stepover: stepover.unwrap().value }
+  return { leave, reach: coverReach(cover.stepover, diameter), cover }
 }

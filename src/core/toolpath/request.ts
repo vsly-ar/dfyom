@@ -613,7 +613,7 @@ function generateFaceFrame(
       for (const [i, input] of request.inputs.entries()) {
         const tp =
           input.cover !== undefined
-            ? generateCover(input, input.cover, steps)
+            ? generateCover(input, input.cover, region2d, steps)
             : input.operation.region === undefined
               ? generateFacing(input, steps)
               : region2d().andThen((port) => generateRegionFacing(input, port, steps))
@@ -660,6 +660,13 @@ function generateFaceFrame(
         for (const [i, input] of request.inputs.entries()) {
           // DF280 slice 2: an input over air only cuts nothing
           if (input.operation.air === true) continue
+          // FP6: a covering pattern beside what stands
+          if (input.cover !== undefined) {
+            const tp = generateCover(input, input.cover, () => Ok(port), steps)
+            if (tp.isErr()) return tp
+            parts.push({ tp: tp.unwrap(), input: i })
+            continue
+          }
           if (walls && input.operation.afterSide === true) {
             walls = false
             continue

@@ -2,6 +2,7 @@
 // and their number of moves, over many outlines. FP2's clipping of rings is under them.
 // Doc: docs/modes/covering-finish.md#outline-rings
 import { describe, expect, it } from 'vitest'
+import { Ok } from '../../shared/result'
 import { arc, line, type Element, type Loop, type Region } from '../geometry/2d/model'
 import type { Vec2, Vec3 } from '../geometry/model'
 import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
@@ -287,7 +288,7 @@ describe('the steps from ring to ring, and the moves (FP2, FP3)', () => {
         operation: { kind: 'facing', id: 'facing1', depth: 0.4 },
         material: { top: -0.35 },
       })
-      const moves = generateCover(input, cover)
+      const moves = generateCover(input, cover, () => Ok(port))
         .unwrap()
         .passes.flatMap((p) => p.moves)
       let at: Vec3 | undefined

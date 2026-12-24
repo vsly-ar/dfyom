@@ -5,28 +5,36 @@
  * Doc: docs/modes/covering-finish.md
  */
 import { Err, Ok, type AppResult } from '../../shared/result'
+import type { Region2dPort } from '../geometry/2d/port'
 import { EPSILON, type Vec2 } from '../geometry/model'
 import { noSteps, type Steps } from '../workers/steps'
 import { BESIDE_MARGIN } from './beside-stock'
 import { commonIssues, cutTop, passSteps, toolpath } from './common'
+import { wallContours } from './cover-walls'
 import { clipLine, flattenRegion, rows, segmentInside } from './decor-geometry'
-import { enterRow, FACING_RAMP_ANGLE } from './facing'
+import { enterRow, FACING_RAMP_ANGLE, MIN_RAMP_SPAN } from './facing'
 import { facingRegion } from './keep-out'
 import { TRAVEL_MARGIN } from './material-check'
-import type { FacingCover, FacingInput, Toolpath } from './model'
+import type { CutDirection, FacingCover, GeneratorInput, Toolpath } from './model'
 import {
   flat,
   MoveBuilder,
   segLength,
   segPoint,
   segReverse,
-  segSlice,
+  segsLength,
   slope,
   walkRing,
   type Seg,
 } from './path'
 import { outlineRingSet } from './outline-rings'
 import { ringSet } from './rings'
+
+/** What a pattern needs of its operation: a facing's input, or a region pocket's. */
+export type CoverInput = GeneratorInput<
+  { readonly onZ?: number; readonly depth: number },
+  { readonly direction: CutDirection }
+>
 
 /** A cut at the pattern's Z, entered at its start and left at its end. */
 export interface CoverStroke {
@@ -39,6 +47,8 @@ export interface CoverStroke {
 const BESIDE_ROOM = 0.05
 /** An arc starts beside the stock when that is at most this many tool Ø away (else it ramps in). */
 const ARC_WAY = 2
+/** A short stroke is ramped in on this many times there and back at most, then more steeply. */
+const RAMP_TRIPS = 4
 /** The ramp of a stroke's entry over the face. */
 const RAMP = Math.tan((FACING_RAMP_ANGLE * Math.PI) / 180)
 
@@ -120,17 +130,18 @@ function rampAlong(
   feed: number,
 ): readonly Seg[] {
   const length = (top - z) / RAMP
-  const first = stroke.segs[0]!
   let down: Seg[]
   let rest: readonly Seg[] = stroke.segs
   if (stroke.closed === true) {
     const { walked, lap } = walkRing(stroke.segs, length)
     ;[down, rest] = [walked, lap]
   } else {
-    // there and back, as often as the first piece needs
-    const trips = Math.max(1, Math.ceil(length / (2 * segLength(first)) - 1e-9))
-    const out = segSlice(first, 0, Math.min(1, length / (2 * trips * segLength(first))))
-    down = Array.from({ length: trips }, () => [out, segReverse(out)]).flat()
+    // there and back, as often as the stroke needs
+    const all = segsLength(stroke.segs)
+    const trips = Math.min(RAMP_TRIPS, Math.max(1, Math.ceil(length / (2 * all) - 1e-9)))
+    const out = walkRing(stroke.segs, Math.min(all, length / (2 * trips))).walked
+    const back = [...out].reverse().map(segReverse)
+    down = Array.from({ length: trips }, () => [...out, ...back]).flat()
   }
   for (const s of slope(down, top, z)) b.seg(s, feed, 'ramp')
   return rest
@@ -165,7 +176,7 @@ function wayIn(
  * goes over and comes down at the plunge feed beside the stock, or on a ramp along the stroke.
  */
 export function coverMoves(
-  input: FacingInput,
+  input: CoverInput,
   cover: FacingCover,
   sets: readonly (readonly CoverStroke[])[],
   /** The longest link at depth (mm). */
@@ -173,8 +184,9 @@ export function coverMoves(
   steps: Steps = noSteps,
 ): AppResult<Toolpath> {
   const { tool, heights, stock, cutting } = input
-  const z = -input.operation.depth
-  const top = cutTop(0, z, input.material)
+  const onZ = input.operation.onZ ?? 0
+  const z = onZ - input.operation.depth
+  const top = cutTop(onZ, z, input.material)
   const area = flattenRegion(cover.area)
   const free = cover.free === undefined ? undefined : flattenRegion(cover.free)
   const sides = flattenRegion(
@@ -190,7 +202,7 @@ export function coverMoves(
   for (const [k, strokes] of sets.entries()) {
     const step = pass(k)
     if (step.isErr()) return Err(step.unwrapErr())
-    b.pass('floor')
+    b.pass(cover.rest === true ? 'rough' : 'floor')
     strokes.forEach((stroke, i) => {
       const start = strokeStart(stroke)
       let cut = stroke.segs
@@ -209,12 +221,25 @@ export function coverMoves(
         const beside = free === undefined ? undefined : wayIn(stroke, free, sides, most)
         const from = beside ?? start
         const over =
-          here !== undefined && free !== undefined && segmentInside(free, here, from)
+          here !== undefined &&
+          ((free !== undefined && segmentInside(free, here, from)) ||
+            (cover.walls !== undefined && segmentInside(area, here, from)))
             ? low
             : heights.retractHeight
-        if (here !== undefined) b.rapid(at(here, over), 'retract')
-        // an arc over the face goes down on it: `enterRow` brings the tool to the top of the cut
-        const ramps = beside === undefined && stroke.segs[0]!.kind === 'arc'
+        if (here !== undefined) {
+          if (over > low && cover.walls?.held === true) {
+            // round workholding: over it, then down where the levels before have cut
+            b.rapid(at(here, heights.clearanceHeight), 'retract')
+            b.rapid(at(from, heights.clearanceHeight), 'traverse')
+          } else b.rapid(at(here, over), 'retract')
+        }
+        // an arc over the face goes down on it: `enterRow` brings the tool to the top of the cut;
+        // so does what is too short for its ramp, or runs along a wall
+        const ramps =
+          beside === undefined &&
+          (stroke.segs[0]!.kind === 'arc' ||
+            (cover.walls !== undefined &&
+              (stroke.segs.length > 1 || segLength(stroke.segs[0]!) < MIN_RAMP_SPAN)))
         enterRow(
           b,
           from,
@@ -239,10 +264,11 @@ export function coverMoves(
   return Ok(toolpath(input, b.build()))
 }
 
-/** `steps.step()` before every set. */
+/** `steps.step()` before every set; the contour along what stands (FP6) is the last one. */
 export function generateCover(
-  input: FacingInput,
+  input: CoverInput,
   cover: FacingCover,
+  port: () => AppResult<Region2dPort>,
   steps: Steps = noSteps,
 ): AppResult<Toolpath> {
   const issues = commonIssues(input)
@@ -261,5 +287,12 @@ export function generateCover(
   if (ok.isErr()) return Err(ok.unwrapErr())
   // a step along a slanted edge is longer than the stepover: up to an edge 15° off the rows
   const link = 4 * stepover
-  return coverMoves(input, cover, coverSets(cover, stepover), link, steps)
+  const sets = coverSets(cover, stepover)
+  const { walls } = cover
+  if (walls === undefined) return coverMoves(input, cover, sets, link, steps)
+  return port().andThen((p) => {
+    const cw = input.strategy.direction === 'conventional'
+    const contours = wallContours(p, walls, input.tool.diameter / 2, cw)
+    return coverMoves(input, cover, [...sets, contours], link, steps)
+  })
 }

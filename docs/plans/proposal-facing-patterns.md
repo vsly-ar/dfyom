@@ -217,12 +217,12 @@ Perlage and brushing are design intent ("this face is brushed") on a surface tha
 
 For perlage and brushing see [Surface finish](#surface-finish-the-operation).
 
-| Place                                       | Crosshatch, rings, outline rings                                                |
-| ------------------------------------------- | ------------------------------------------------------------------------------- |
-| Open face                                   | In, FP1–FP3                                                                     |
-| Face with a clamp in it                     | FP6; before that the pass is refused with a finding                             |
-| Floor beside a wall or island, pocket floor | FP6: pattern kept R off the wall, then one contour along it, visible as a frame |
-| Sloped or through floor                     | Out, as today                                                                   |
+| Place                                       | Crosshatch, rings, outline rings                                                                                                               |
+| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| Open face                                   | In, FP1–FP3                                                                                                                                    |
+| Face with a clamp in it                     | FP6: the pattern stops at the clamp, a contour round it                                                                                        |
+| Floor beside a wall or island, pocket floor | FP6: pattern kept R off the wall, then one contour along it, visible as a frame ([rules](../modes/covering-finish.md#beside-walls-and-clamps)) |
+| Sloped or through floor                     | Out, as today                                                                                                                                  |
 
 The setup is the truth: a path is trimmed for what the setup contains, and nothing is slowed or lifted for what it does not. The overhang at open edges is checked against neighbouring parts and clamps like every other pass.
 
