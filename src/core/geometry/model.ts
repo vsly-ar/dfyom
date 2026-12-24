@@ -1060,6 +1060,8 @@ export const DFM_WARNING_CODES = [
   'dfm.engravingEmpty',
   'dfm.engravingHeavy',
   'dfm.textMissingGlyphs',
+  // an item of a named shape taken away whole (DF1405): docs/modes/design-v0.3.md#an-item-that-is-gone-df1405
+  'dfm.shapeItemGone',
   'dfm.textFont',
   'dfm.textNarrow',
   // DF350: grooves cut into another feature (docs/modes/engraved-patterns.md#dfm)

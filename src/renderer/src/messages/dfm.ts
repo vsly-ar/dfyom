@@ -4,6 +4,8 @@
 // docs/modes/design.md#dfm-checks, codes: src/core/geometry/model.ts (DFM_WARNING_CODES)
 import type { DfmWarning, DfmWarningCode } from '../../../core/geometry/model'
 import type { UnitSystem } from '../../../core/project/document'
+import type { ShapeItemKind } from '../../../core/design/shape.dto'
+import { shapeMessages } from './shape'
 
 /** Decimals of a length in DFM text and suggestions. */
 const DECIMALS: Record<UnitSystem, number> = { mm: 2, inch: 3 }
@@ -485,6 +487,16 @@ const TEXT: Readonly<Record<DfmWarningCode, Render>> = {
   'dfm.engravingHeavy': (p, L) =>
     `${num(p['elements'])} lines and arcs, ${L(p['length'])} in all: the part updates more slowly.`,
   // text (docs/modes/text.md § Checks)
+  // DF1405: the shape by name, its items as the Shapes window numbers them
+  'dfm.shapeItemGone': (p) => {
+    const item = (index: unknown, kind: unknown) =>
+      shapeMessages.inspector.itemLabel(kind as ShapeItemKind, num(index) + 1)
+    const kinds = (p['byKinds'] ?? []) as readonly string[]
+    const by = ((p['byIndexes'] ?? []) as readonly number[]).map((n, i) => item(n, kinds[i]))
+    const own = item(p['index'], p['kind'])
+    const more = num(p['more'])
+    return `Nothing is left of ${own} in ${String(p['shape'])}: ${list(by)} ${by.length === 1 ? 'takes' : 'take'} it away. Move ${own} below ${by.length === 1 ? 'it' : 'them'} in the list, or remove it.${more > 0 ? ` ${more === 1 ? 'One more item is' : `${more} more items are`} gone too.` : ''}`
+  },
   'dfm.textMissingGlyphs': (p) =>
     `The font does not have ${String(p['characters'])}: left out. Change the text or pick another font.`,
   'dfm.textFont': (p) =>
@@ -799,6 +811,7 @@ export const DFM_TITLES: Readonly<Record<DfmWarningCode, string>> = {
   'dfm.lineShallow': 'Shallow line',
   'dfm.lineMerge': 'Grooves merge',
   'dfm.engravingEmpty': 'No line inside',
+  'dfm.shapeItemGone': 'Shape item cut away whole',
   'dfm.engravingHeavy': 'Heavy engraving',
   'dfm.engravingCutsInto': 'Grooves cut into a feature',
   'dfm.textMissingGlyphs': 'Characters missing in the font',

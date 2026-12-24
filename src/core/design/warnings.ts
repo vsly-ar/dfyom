@@ -21,6 +21,9 @@ import { workpiecePart } from './workpiece'
 import { featureBlock, ownedOperationId, type LoadedFeature, type SpanGeometry } from './feature'
 import type { Part } from './operation'
 import { shapeFacts } from './placement'
+import { lookupInDtos, resolveShape, withOffsetSources } from './shape'
+import { erasedItems } from './shape-erased'
+import { operationsUsingShape } from './shape-users'
 import type { ShapeDTO } from './shape.dto'
 import { designToolLabel } from './tool'
 import { dfmTool, noFittingTool, operationTools, partWaste } from './tool-choice'
@@ -91,6 +94,7 @@ export function partWarnings(
               sides,
             ),
             ...stockLimitWarnings(part, stock, region2d),
+            ...goneItemWarnings(part.operations, shapes, region2d),
           ],
         ),
       ),
@@ -179,6 +183,54 @@ function namedOther(names: ReadonlyMap<string, string>, w: DfmWarning, message: 
     from = i + by.length
   }
   return out + message.slice(from)
+}
+
+/**
+ * `dfm.shapeItemGone` (DF1405, docs/modes/design-v0.3.md#an-item-that-is-gone-df1405): one per named
+ * shape, on the first operation using it, or on the shape itself (`operation` = its id).
+ */
+function goneItemWarnings(
+  operations: Part['operations'],
+  shapes: readonly ShapeDTO[],
+  region2d: Region2dPort | undefined,
+): DfmWarning[] {
+  if (region2d === undefined) return []
+  const lookup = lookupInDtos(shapes)
+  return shapes.flatMap((shape): DfmWarning[] => {
+    if (shape.owner !== undefined || shape.items.every((i) => i.op === 'add')) return []
+    const def = lookup(shape.id)
+    if (def === undefined) return []
+    const gone = resolveShape(region2d, withOffsetSources(def, lookup, new Set([shape.id])))
+      .map((r) => erasedItems(region2d, r))
+      .unwrapOr([])
+    const [first] = gone
+    if (first === undefined) return []
+    const kind = (n: number) => shape.items[n]!.kind
+    const label = (n: number) => `item ${n + 1} (${shape.items[n]!.op} ${kind(n)})`
+    const by = first.by.map(label)
+    const more = gone.length - 1
+    return [
+      {
+        code: 'dfm.shapeItemGone',
+        severity: 'warning',
+        message:
+          `${shape.name} (${shape.id}): nothing is left of ${label(first.item)}: ${by.join(' and ')} ` +
+          `${by.length === 1 ? 'takes' : 'take'} it away; move ${label(first.item)} after ${by.length === 1 ? 'it' : 'them'}, or remove it` +
+          (more === 0 ? '' : ` (${more} more item(s) are gone too)`),
+        operation: operationsUsingShape({ operations, shapes }, shape.id)[0] ?? shape.id,
+        // no `parameter`: no field of the operation is wrong, so inspectors list it with the rest
+        params: {
+          shapeId: shape.id,
+          shape: shape.name,
+          index: first.item,
+          kind: kind(first.item),
+          byIndexes: first.by,
+          byKinds: first.by.map(kind),
+          more,
+        },
+      },
+    ]
+  })
 }
 
 /**
