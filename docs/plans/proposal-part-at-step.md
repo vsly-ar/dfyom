@@ -53,6 +53,7 @@ Plan's In process leaves standing what the step's own operations are known not t
 | What other [tiles](../modes/tiling.md) cut   | An operation is cut up to the ownership boundaries of the tiles in the step; the seam and the lead past them are not drawn. A hole or its chamfer goes whole to the tile that owns it. With every tile in the step the operation is whole                                                          |
 | A region of a pocket or facing without a cut | The regions of [`regionUncut` and `regionNoCut`](../modes/safe-links.md#regions-without-a-cut-df1399), and a pattern's cells too narrow for the tool, judged by the step's operations only: a region a later, smaller tool cuts is cut from that operation on. No toolpath is needed for the first |
 
+- Another tool, tile layout or toolpath makes the picture again, without the cross-fade. Tests: `step-limits.test.ts` (generated toolpaths, tiles along Y and turned 90°), `PartAtStep.test.tsx`, `e2e/in-process-cut.e2e.ts`.
 - The face where a cut ends early has the cut colour and belongs to its operation (surface `<operation>.air`).
 - Still drawn as designed: corners and necks narrower than the tool, an operation whose tool fits nowhere (it has an error), the tiles of a tilted setup, and an operation marked cut. **Finished** and Design draw the design. The Simulation shows the real cut.
 

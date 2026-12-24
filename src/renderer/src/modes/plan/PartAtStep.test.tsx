@@ -218,6 +218,33 @@ describe('Plan’s 3D view at the selected step (DF1125)', () => {
     expect(scene().surfaceState.outdated).toBe(true)
   })
 
+  // no finding changes and the part is the same: only the plan's own data tells (DF1401)
+  it('asks again when another tool cuts the step', async () => {
+    const t = await renderPlan()
+    t.evaluated('done', 'h1')
+    t.select(t.op('pocket1').id)
+    await waitFor(() => expect(cut()).toEqual(t.upTo('pocket1')))
+    const asked = () => t.bridge.stepRequests.length
+    const again = async (what: string, edit: () => Promise<unknown>) => {
+      const before = asked()
+      const { mesh, partStep } = scene()
+      await act(async () => {
+        await edit()
+      })
+      await waitFor(() => expect(asked(), what).toBeGreaterThan(before))
+      await waitFor(() => expect(scene().mesh, what).not.toBe(mesh))
+      // an edit of the same step: no cross-fade
+      expect(scene().partStep?.key, what).toBe(partStep?.key)
+    }
+    await again('tool', () =>
+      t.s.run('plan.tool.assign', {
+        planId: t.plan().id,
+        planOperationId: t.op('pocket1').id,
+        toolLibraryItemId: t.s.tools.flat4,
+      }),
+    )
+  })
+
   it('a click on a surface selects the operation that cut it; the raw stock none', async () => {
     const t = await renderPlan()
     t.evaluated('done', 'h1')

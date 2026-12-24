@@ -216,7 +216,7 @@ A roughing pass, an earlier operation or a slope finish can leave a Clearing or 
 
 - **Read from the toolpath's pass tags** (`Pass.passId`), as the program leaves such a pass out ([DF1160](sloped-floor.md#walls-only-at-walls-df1152)). A pass with a tool of its own has a toolpath of its own: it cuts nothing when that has no fed move. A toolpath without tags counts as the shown pass's.
 - It says what the toolpath holds, not why: a region the tool does not fit has [its own finding](safe-links.md#regions-without-a-cut-df1399).
-- Code: `numbersOf` ([`PassStats.tsx`](../../src/renderer/src/modes/plan/workbench/PassStats.tsx)). Tests: `PassStats.test.tsx`, `pass-stats.test.ts` (generated toolpaths).
+- Code: `numbersOf` ([`PassStats.tsx`](../../src/renderer/src/modes/plan/workbench/PassStats.tsx)). Tests: `PassStats.test.tsx`, `pass-stats.test.ts` (generated toolpaths), `e2e/in-process-cut.e2e.ts`.
 
 ## Tests
 
