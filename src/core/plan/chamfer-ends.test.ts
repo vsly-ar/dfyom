@@ -1,0 +1,177 @@
+// @module-tag heavy
+// DF1330, DF1341, DF1329: where the bevel of a chamfer or fillet ends at a step, a wall or a rounded
+// corner, the part, the toolpath and the finding agree. The moves are measured against the evaluated
+// part, and the program is replayed on a stock and compared with it.
+// Spec: docs/architecture/geometry.md#bevels-on-the-real-edges
+import { describe, expect, it } from 'vitest'
+import { chamferMill } from '../toolpath/testing/fixtures'
+import { programCuts, replay, sweptStock, type Sweep } from '../toolpath/testing/stock-oracle'
+import { mill } from './chamfer-recut.fixture'
+import { ball, cut, overPart, rect, roundingMill, vbit, type Run } from './chamfer-walls.fixture'
+import { CHAMFER, planOf, type Features } from './left-out.fixture'
+
+const build =
+  (features: Features) =>
+  async (run: Run, partId: string): Promise<void> => {
+    for (const [kind, args] of features) await run(`design.${kind}.add`, { partId, ...args })
+  }
+const outline = (cornerRadius: string): [string, object] => [
+  'profile',
+  {
+    side: 'outside',
+    slotWidth: '6.3',
+    shape: rect([50, 30], '80', '40', { cornerRadius }),
+    on: 'stock.top',
+  },
+]
+const rim = (cornerRadius: string): [string, object] => [
+  'pocket',
+  { depth: '12', shape: rect([50, 30], '50', '30', { cornerRadius }), on: 'stock.top' },
+]
+/** A pocket `depth` deep over the middle 30 mm of the front side, `width` wide about `y`. */
+const shallow = (y: number, width: string, depth = '1'): [string, object] => [
+  'pocket',
+  { depth, shape: rect([50, y], '30', width, { cornerRadius: '3' }), on: 'stock.top' },
+]
+const chamfer = (edgeOf: string, width = '0.8', more: object = {}): [string, object] => [
+  'edgeBreak',
+  { width, targets: [{ edgeOf, ...more }] },
+]
+const fillet = (edgeOf: string): [string, object] => [
+  'edgeBreak',
+  { form: 'fillet', radius: '1', targets: [{ edgeOf }] },
+]
+const SIZE = { length: 100, width: 60 }
+const CELL = 0.1
+
+/** The top of the evaluated part at every cell of the replay's heightmap (−∞: nothing there). */
+function partTops({
+  positions,
+  indices,
+}: {
+  positions: Float32Array
+  indices: Uint32Array
+}): Float64Array {
+  const [nx, ny] = [Math.round(SIZE.length / CELL), Math.round(SIZE.width / CELL)]
+  const tops = new Float64Array(nx * ny).fill(-Infinity)
+  const cell = (v: number) => v / CELL - 0.5
+  for (let t = 0; t < indices.length; t += 3) {
+    const corner = (k: number) => {
+      const i = indices[t + k]! * 3
+      return [positions[i]!, positions[i + 1]!, positions[i + 2]!] as const
+    }
+    const [a, b, c] = [corner(0), corner(1), corner(2)]
+    const area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+    if (Math.abs(area) < 1e-7) continue
+    const range = (k: 0 | 1, n: number) => {
+      const v = [a[k], b[k], c[k]]
+      return [
+        Math.max(0, Math.ceil(cell(Math.min(...v)))),
+        Math.min(n - 1, Math.floor(cell(Math.max(...v)))),
+      ] as const
+    }
+    const [[i0, i1], [j0, j1]] = [range(0, nx), range(1, ny)]
+    for (let j = j0; j <= j1; j++)
+      for (let i = i0; i <= i1; i++) {
+        const [x, y] = [(i + 0.5) * CELL - a[0], (j + 0.5) * CELL - a[1]]
+        const u = (x * (c[1] - a[1]) - y * (c[0] - a[0])) / area
+        const v = ((b[0] - a[0]) * y - (b[1] - a[1]) * x) / area
+        if (u < -1e-9 || v < -1e-9 || u + v > 1 + 1e-9) continue
+        const z = a[2] + u * (b[2] - a[2]) + v * (c[2] - a[2])
+        if (z > tops[j * nx + i]!) tops[j * nx + i] = z
+      }
+  }
+  return tops
+}
+
+const cone = { 'V-bit 4': chamferMill(4, 90, 0), 'V-bit 6': chamferMill(6, 90, 0) }
+const cuts = (text: string): Sweep[] =>
+  programCuts(text, {
+    ...cone,
+    'V-bit 12': chamferMill(12, 90, 0),
+    'Chamfer 12': chamferMill(12, 90, 0),
+  })
+
+/**
+ * The exported program of `features` run on a stock: its rapids in material, how deep it goes into
+ * the evaluated part (mm, beside steep places the grid cannot tell), and the area (mm²) that `last`
+ * makes lower than the program without it.
+ */
+async function replayed(features: Features, last: [string, object], diameter: string) {
+  const o = { size: SIZE, cell: CELL, tolerance: 0.03 }
+  const p = await planOf([...features, last], { tools: [mill(diameter)] })
+  const { text } = await p.program()
+  const bare = await planOf(features, { tools: [mill(diameter)] })
+  const reference = sweptStock(cuts((await bare.program()).text), o)
+  const stock = sweptStock([], o)
+  const { rapidsInMaterial } = replay(stock, cuts(text), o)
+  const { evaluation } = p.evaluations.planState!(p.d.doc, p.planId)
+  const tops = partTops(evaluation!)
+  let deepest = 0
+  let area = 0
+  for (let k = 0; k < tops.length; k++) {
+    const top = tops[k]!
+    const near = [k - 1, k + 1, k - stock.nx, k + stock.nx].map((n) => tops[n] ?? -Infinity)
+    if (near.some((z) => !(Math.abs(z - top) < 0.3))) continue
+    deepest = Math.max(deepest, top - stock.z[k]!)
+    if (stock.z[k]! < reference.z[k]! - 0.03) area += CELL * CELL
+  }
+  const { passes } = p.d.doc.plans[p.planId]!.setups.reduce(
+    (all, s) => ({ passes: [...all.passes, ...s.passes.map((x) => x.type)] }),
+    { passes: [] as string[] },
+  )
+  return { rapidsInMaterial, deepest, area, breaks: evaluation!.breaks, passes, p }
+}
+
+describe('a pocket lowers the middle of a straight side (DF1330)', () => {
+  it.each<[string, Features, number, object]>([
+    ['an outline', [outline('4'), shallow(10, '16'), chamfer('profile1')], 0.8, vbit('4')],
+    ['the pocket first', [shallow(10, '16'), outline('4'), chamfer('profile1')], 0.8, vbit('4')],
+    ['a sharp outline', [outline('0'), shallow(10, '16'), chamfer('profile1')], 0.8, vbit('4')],
+    [
+      'less than the bevel',
+      [outline('4'), shallow(10, '16', '0.3'), chamfer('profile1')],
+      0.8,
+      vbit('4'),
+    ],
+    ['a rim', [rim('4'), shallow(15, '16'), chamfer('pocket1')], 0.8, vbit('4')],
+    [
+      'a fillet, outline',
+      [outline('4'), shallow(10, '16'), fillet('profile1')],
+      1,
+      roundingMill(6, 1, 2),
+    ],
+    ['a fillet, rim', [rim('8'), shallow(15, '16'), fillet('pocket1')], 1, ball('6')],
+  ])('%s: bevelled on both levels', async (_name, features, width, tool) => {
+    const r = await cut(CHAMFER, tool, build(features))
+    expect(r.errors).toEqual([])
+    const made = r.evaluations!.planState!(r.setup!.d.doc, r.planId!).evaluation!.breaks[0]!
+    expect(made).toMatchObject({ bevel: 'runs' })
+    expect(made).not.toHaveProperty('failed')
+    const lowered = made.runs!.filter((x) => x.face.endsWith('.floor'))
+    expect(lowered.map((x) => x.length)).toEqual([expect.closeTo(30, 3)])
+    // the cone and the ball end before the two walls of the step
+    expect(r.sharp).toBeGreaterThan(0)
+    expect(r.sharp).toBeLessThan(6)
+    const surface = overPart(r, CHAMFER, width, 3)
+    expect(surface.below).toBeLessThan(0.03)
+    expect(surface.left).toBeLessThan(width === 1 ? 0.06 : 0.03)
+  })
+
+  it.each<[string, Features, [string, object], string, number]>([
+    ['an outline', [outline('4'), shallow(10, '16')], chamfer('profile1'), '4', 0.8 * 230],
+    ['a rim', [rim('4'), shallow(15, '16')], chamfer('pocket1'), '4', 0.8 * 153],
+    ['a wide bevel', [outline('4'), shallow(10, '26')], chamfer('profile1', '7'), '12', 7 * 213],
+  ])(
+    '%s: the program cuts the bevel of the part',
+    async (_name, features, last, d, whole) => {
+      const r = await replayed(features, last, d)
+      expect(r.passes.includes('rough')).toBe(d === '12')
+      expect(r.rapidsInMaterial).toBe(0)
+      expect(r.deepest).toBeLessThan(0.05)
+      expect(r.area).toBeGreaterThan(0.8 * whole)
+      expect(r.area).toBeLessThan(1.02 * whole)
+    },
+    60_000,
+  )
+})

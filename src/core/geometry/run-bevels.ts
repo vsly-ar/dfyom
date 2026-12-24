@@ -78,7 +78,8 @@ const add = (a: Vec2, b: Vec2, k = 1): Vec2 => [a[0] + b[0] * k, a[1] + b[1] * k
 const dot2 = (a: Vec2, b: Vec2): number => a[0] * b[0] + a[1] * b[1]
 const cross2 = (a: Vec2, b: Vec2): number => a[0] * b[1] - a[1] * b[0]
 const xy = (p: Vec3): Vec2 => [p[0], p[1]]
-const heightAt = (f: FacePlane, p: Vec2): number => f.z0 + dot2(f.gradient, p)
+/** The height of a run's face at a place. */
+export const heightAt = (f: FacePlane, p: Vec2): number => f.z0 + dot2(f.gradient, p)
 
 /** The faces and end surfaces of runs in their face frames. */
 export interface RunShapes {

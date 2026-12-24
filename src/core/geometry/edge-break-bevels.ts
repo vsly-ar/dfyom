@@ -20,7 +20,7 @@ import {
   type Vec2,
 } from './model'
 import type { PartEdge } from './part-edges'
-import { bevelOf, runShapes, stationsOf } from './run-bevels'
+import { bevelOf, heightAt, runShapes, stationsOf } from './run-bevels'
 
 /**
  * Why the toolpath cannot follow a bevel: the edge is at another height, it climbs, it steps, or the
@@ -125,6 +125,12 @@ export function edgeBreakResult(
     if (radius === undefined)
       for (const s of at) off = Math.max(off, Math.abs(width * (cot - s.g + s.across)))
   }
+  // the solid of the loops has places at the ends of a side only: it cannot follow an edge that
+  // changes height within one (DF1330)
+  const first = shapes.face(chosen.runs[0]!)
+  const steps = chosen.runs.some((r) =>
+    r.points.some((p) => Math.abs(heightAt(first, [p[0], p[1]]) - p[2]) > EQUAL),
+  )
   const total = lengthOf(chosen.runs)
   if (steep >= total - 1e-6) return { operation, bevel: 'none', none: 'steep' }
 
@@ -163,7 +169,7 @@ export function edgeBreakResult(
         : more
           ? 'more'
           : undefined
-  if (differs === undefined && missed === 0 && off <= EQUAL)
+  if (differs === undefined && missed === 0 && off <= EQUAL && !steps)
     return { operation, bevel: 'loops', runs: chosen.runs }
   // RE7, DF1168, DF1299: along a general edge, a round mouth and a groove the tool follows the runs themselves, at
   // their heights

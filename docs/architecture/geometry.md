@@ -188,7 +188,7 @@ A chamfer or fillet whose solid from its loops fails, or that leaves triangles o
 
 `edgeBreakResult` (`edge-break-bevels.ts`, RE4) compares each edge break with its runs and says what the part gets (`PartEvaluation.breaks`):
 
-- **`loops`:** the solid of the operation's loops, when it is the same bevel: every run lies at its height (0.002 mm, on a slope plus what the sampling of its height is off) and none climbs. Its cache and its toolpath stay.
+- **`loops`:** the solid of the operation's loops, when it is the same bevel: every run lies at its height (0.002 mm, on a slope plus what the sampling of its height is off), all of them in one plane, and none climbs. The solid of the loops has places only at the ends of a side, so it cannot follow a step within one: an edge that a pocket or facing lowers in part is made from its runs (DF1330). Its cache and its toolpath stay.
 - **`runs`:** `runBevelSolids` (`run-bevels.ts`) makes the solid from the runs: one piece per run at the run's own height, cut off at the wall it ends on, with a cone where the material goes round a corner. A V-bit's bevel falls from the face, at the width, to the wall with the gradient g = √(cot² β − tan² θ), θ the climb of the edge, so it has no step on a face that slopes across. Round an arc on a slope that gradient changes along the arc and the bevel is curved: its sections follow `BevelHeights` (`bevel-heights.ts`), as the toolpath does. Places steeper than g = ½ cot β stay sharp (`steep`). A fillet keeps its level round, which its tool is lifted for ([DF714](../modes/edge-chamfers.md#a-fillet-on-a-slope-df714)).
 - **`none`:** left out, with `dfm.edgeBreakStale`: the reasons above or `steep`, all of it too steep.
 
@@ -198,7 +198,7 @@ At a step, `stepInput` passes the whole part's `breaks` on, so a bevel is where 
 
 A chamfer on a user plane, and one whose edges could not be read, keep the solid of their loops.
 
-Tests: `design/edges-before-break.test.ts`, `design/edge-break-runs.test.ts`, `design/edge-break-bevels.test.ts`, `plan/chamfer-unmade.test.ts`, `evaluate.perf.ts`.
+Tests: `design/edges-before-break.test.ts`, `design/edge-break-runs.test.ts`, `design/edge-break-bevels.test.ts`, `plan/chamfer-unmade.test.ts`, `plan/chamfer-ends.test.ts`, `evaluate.perf.ts`.
 
 ### Evaluation rules
 

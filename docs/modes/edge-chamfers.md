@@ -307,7 +307,7 @@ Before this, a loop chamfer's bevel sat at its `on` face's Z (an edge break's fa
 - **A blind edge** keeps its floor where its operation cut it: `edge.depth` becomes the real height minus that floor.
 - **No cut-away warning.** A chamfer measured from its real height is no reference of its `on` surface for `dfm.surfaceCutAway`.
 - **On (override).** An edge break's inspector row **On** (`levelFrom`, default **Edge height**) measures every bevel of its face's direction from one surface instead; the owned chamfers carry it as `levelFrom`, a reference like any other (its cut-away warning is real). An edge that does not lie on it is reported ([which edges](../architecture/geometry.md#which-edges-an-edge-break-takes)). Agents: `levelFrom` on `design.edgeBreak.add` / `.update` (`null` clears).
-- **Steps and walls.** A rim is cut on both sides of a step and the step stays sharp ([stretches](#stretches)). A stock outline ends at the step, and so does its bevel ([walls around a chamfer](hole-slots-and-round-corners.md#edges-that-change-height-grooves-and-open-ends-df709)).
+- **Steps and walls.** A rim is cut on both sides of a step and the step stays sharp ([stretches](#stretches)). So is an outline or rim of which a pocket lowers the middle of a side (DF1330). A stock outline ends at the step, and so does its bevel ([walls around a chamfer](hole-slots-and-round-corners.md#edges-that-change-height-grooves-and-open-ends-df709)).
 - **The design's bevel** follows the part's real edges since RE4 ([geometry.md](../architecture/geometry.md#bevels-on-the-real-edges)); these heights drive the toolpath. Where the two differ the plan [does not cut](#chamfers-a-plan-does-not-cut) the chamfer.
 - **Round mouths** (drillings, circle edges) take their real height when it is level all round (`mouthHeight`, RE4).
 - **Known gaps.** A groove's wall keeps `on`'s Z in the operation; where the part's edge lies elsewhere the toolpath [follows the edge](#grooves-along-their-edges). A not-level edge's blind floor stop, `chamferTooDeep` and the reach check are measured at its highest point.
@@ -443,7 +443,7 @@ A single side runs out past a convex corner, so that its bevel is whole at the c
 - **Avoided.** The run-out ends where the tool would go deeper into the offcut than at the corner itself (`runOut` in `toolpath/edge-reach.ts`, `shortRunOuts` in `toolpath/edge-chamfer.ts`).
 - **Said.** A bevel wider than the slot cannot keep off. From 0.5 mm on, `plan.chamferOffcut` gives the depth; it is a warning and the chamfer is cut. The offcut is measured as it stands when the tool comes, without this bevel in it.
 
-Code: `toolpath/edge-reach.ts` (`EdgeReach`), `toolpath/requests/chamfer-edges.ts` (the triangles near the edges), `toolpath/edge-chamfer.ts`. Tests: `plan/chamfer-stretches.test.ts`, `plan/chamfer-walls-edges.test.ts`, `plan/chamfer-walls-sweep.test.ts` (no accepted path enters the part, and no more stays sharp than the walls ask for), `geometry/tip-floor.test.ts`.
+Code: `toolpath/edge-reach.ts` (`EdgeReach`), `toolpath/requests/chamfer-edges.ts` (the triangles near the edges), `toolpath/edge-chamfer.ts`. Tests: `plan/chamfer-stretches.test.ts`, `plan/chamfer-ends.test.ts` (ends at steps, walls and rounded corners), `plan/chamfer-walls-edges.test.ts`, `plan/chamfer-walls-sweep.test.ts` (no accepted path enters the part, and no more stays sharp than the walls ask for), `geometry/tip-floor.test.ts`.
 
 ## Edges on other faces (DF669)
 
