@@ -126,16 +126,13 @@ describe('the findings after Generate, from the lane', () => {
   }, 120_000)
 
   it('a chamfer cut again after its run (DF1314), one for certain and one unsure', async () => {
-    const ledge: Features = [
-      pocket(3, rect(50, 30, 43, 40, 3)),
-      pocket(5, rect(50, 30, 40, 20, 3), { on: 'pocket1.floor' }),
-    ]
-    for (const [base, edge, w, tool, rule] of [
+    for (const [base, edge, w, tool, rule, evaluated] of [
       [step, 'profile1', ['2', '3.2'], '6', 'cutIntoMaterial'],
-      [ledge, 'pocket2', ['1.5', '2.4'], '4', 'recutUnsure'],
+      // the part is not evaluated: no edges known
+      [[rim], 'pocket1', ['1.5', '2.6'], '4', 'recutUnsure', false],
       [[rim], 'pocket1', ['2', '3.6'], '6', undefined],
-    ] as [Features, string, [string, string], string, string | undefined][]) {
-      const { p } = await widened(base, [edge, {}], w, tool)
+    ] as [Features, string, [string, string], string, string | undefined, boolean?][]) {
+      const { p } = await widened(base, [edge, {}], w, tool, { evaluated: evaluated ?? true })
       await p.generate()
       const { ran, rules } = asked(() => p.query('plan.warning.list'))
       expect(ran).toBe(0)

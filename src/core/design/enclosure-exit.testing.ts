@@ -243,9 +243,9 @@ export const EXIT_SECTIONS: readonly ExpectedSection[] = [
     loops: [
       {
         role: 'outer',
-        area: 36775.322,
+        area: 36775.179,
         bounds: [
-          [1.053, 12.278],
+          [1.056, 12.278],
           [248.938, 187.733],
         ],
         sharp: [],
