@@ -286,7 +286,7 @@ The user: "let's add a checkbox or dropdown to the stock to indicate that it's f
 
 **The checks follow the surface:** the reach of the touch-off spot, the pause's place and the Z shift read the run's reference, whichever rule found it. The faced floor is lower than the raw top, so a long tool needs no more room above it; the Z headroom estimate still counts from the stock top.
 
-**Not used for** (rows in [hardening.md](../plans/hardening.md)): a drill's depth or a laser's focus on raw stock (DF1237), a move the travel check keeps 1 mm above the flat top (DF1331), the first pass of other cuts on the raw top (DF1332). The exported pause text does not name the unevenness.
+**Not used for** (rows in [hardening.md](../plans/hardening.md)): a drill's depth or a laser's focus on raw stock (DF1237), the first pass of other cuts on the raw top (DF1332). The exported pause text does not name the unevenness.
 
 Code: `rawOff` (`src/core/library/stock.ts`), `unevenFace` and the `faced` default in `src/core/plan/z-reference.ts`, `raw` in `src/core/plan/touch-off.ts`, `TouchOffFact.tsx`, `topPlaceText` in `messages/run.ts`. Tests: `z-reference-flatness.test.ts`, `ZRef.test.tsx`, `RunMode.run.test.tsx`, `StockMemory.test.tsx`.
 
@@ -310,7 +310,7 @@ Z0 is set at one spot of the raw top. Elsewhere the top may stand higher or lowe
 
 `uneven` means more than 0.5 mm, how much is not known: it counts as 0.5 mm and the text says "more than".
 
-**Travel height (`heightLow`).** The 1 mm is the travel check's own margin (`TRAVEL_MARGIN`, [safe-links.md § Material check](safe-links.md#material-check-df224)): that check takes the top as flat. The default heights (10 mm and 2 mm) are enough for every flatness. The finding names the height, the flatness and the height needed. **Raise to 1.5 mm** sets the retract height, rounded up to 0.1 mm or 0.01 in, and the clearance height one step above it where it would not stay higher: one `plan.setup.update`, one undo step. A tile's copies have the first tile's heights, so only that one says it.
+**Travel height (`heightLow`).** The 1 mm is the travel check's own margin (`TRAVEL_MARGIN`, [safe-links.md § Material check](safe-links.md#material-check-df224)): on an uneven stock that check counts the raw top [the flatness higher](safe-links.md#an-uneven-raw-top-df1331), raises the moves it can below the clearance height and refuses the rest. This warning stays: heights that fit need no raised moves. The default heights (10 mm and 2 mm) are enough for every flatness. The finding names the height, the flatness and the height needed. **Raise to 1.5 mm** sets the retract height, rounded up to 0.1 mm or 0.01 in, and the clearance height one step above it where it would not stay higher: one `plan.setup.update`, one undo step. A tile's copies have the first tile's heights, so only that one says it.
 
 **Raw spots (`facingShallow`).** The top may be lower than the touch-off spot by the flatness, and a facing less deep does not reach it there. It is said for a floor that is still there when the setup ends: a deeper facing over it takes the raw spots too. A sloped facing gives none: it may run out on purpose.
 

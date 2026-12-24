@@ -16,6 +16,7 @@ import {
   type MaterialCheck,
   type MaterialOperation,
 } from '../toolpath/material-check'
+import type { RawOff } from '../library/stock'
 import type { Vec2 } from '../toolpath/model'
 import type { StockHeights } from '../toolpath/stock-heights'
 import type { TiltGround } from '../toolpath/tilt'
@@ -39,6 +40,8 @@ export interface MaterialRequest {
   /** SM-10c: a tilted setup's stock box, SM-10h: under the truth after the earlier setups. */
   readonly ground?: TiltGround
   readonly below?: FieldBelow
+  /** DF1331: how much higher an uneven raw face may stand (`unevenFace`): travel counts it. */
+  readonly raw?: RawOff
   /** The earlier setups' toolpaths of the face, in this setup's WCS. */
   readonly earlier: readonly TravelSeed[]
   /** The recut units' as-cut claims, and the already-cut operations they stand on (DF252). */
@@ -60,6 +63,7 @@ export function* fieldOf(r: MaterialRequest): Stepped<StockHeights> {
     r.radius,
     r.ground,
     r.below,
+    r.raw,
   )
   for (const b of r.earlier)
     yield* field.cutting(

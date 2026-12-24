@@ -2738,6 +2738,14 @@ export function findingText(
         typeof clearance === 'number' && typeof needed === 'number' && clearance < needed - 1e-6
       return `Retract height ${mm('retractHeight')}${low ? `, clearance height ${mm('clearanceHeight')}` : ''}: the raw top may stand ${off} higher than where Z0 is set. Use at least ${mm('needed')} to travel ${mm('margin')} above it.`
     }
+    // DF1331: docs/modes/safe-links.md#an-uneven-raw-top-df1331
+    case 'plan.travel': {
+      const [z, flatness] = [p['z'], p['flatness']]
+      if (w.rule !== 'travelOverRawTop' || typeof z !== 'number' || typeof flatness !== 'number')
+        return sentence(message)
+      const off = `${p['over'] === 1 ? 'more than ' : ''}${lengthText(flatness, units)}`
+      return `Travel at Z ${lengthText(z, units)} comes too close to the raw top, which may stand ${off} higher in places than where Z0 is set. Raise the retract and clearance heights, or face the top first.`
+    }
     // RE4: a chamfer the plan does not cut, or not all of it
     case 'plan.edgeBreak':
       if (w.rule === 'beforeWall')
@@ -3268,7 +3276,10 @@ export const FINDING_TITLES: Readonly<
   'plan.links.collision': { default: 'Link hits material' },
   'plan.travel': {
     default: 'Travel through material',
-    rules: { travelBesideStock: 'Rapid beside the stock' },
+    rules: {
+      travelBesideStock: 'Rapid beside the stock',
+      travelOverRawTop: 'Travel low over the raw top',
+    },
   },
   'plan.travel.engagement': { default: 'Unplanned cut' },
   'plan.alignment': {

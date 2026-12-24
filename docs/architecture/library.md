@@ -42,7 +42,7 @@ v0.1 has one shape, the rectangular **block**; `shape` is a discriminant so roun
 | `0.05`, `0.1`, `0.2`, `0.5` | Flat within that many mm (an inch project shows 0.002″, 0.004″, 0.008″, 0.02″)               |
 | `uneven`                    | Worse than 0.5 mm                                                                            |
 
-- **Use:** from `0.2` on, Plan's default Z reference prefers a faced surface to the raw one, and Run says how much the raw one may be off ([z-reference.md § An uneven stock](../modes/z-reference.md#an-uneven-stock-df1132)).
+- **Use:** from `0.2` on, Plan's default Z reference prefers a faced surface to the raw one, and Run says how much the raw one may be off ([z-reference.md § An uneven stock](../modes/z-reference.md#an-uneven-stock-df1132)). Travel over the raw face keeps [more room](../modes/safe-links.md#an-uneven-raw-top-df1331).
 - **"Not known" is a choice, not a value:** the field offers it, commands take `unknown` to clear it (`design.part.update` keeps values it is not given), and the model stores nothing for it. So a stock never looked at and one set back are the same stock.
 - **The same plate:** a change of the flatness alone keeps the part's cut marks of every run ([cut-state.md](../modes/cut-state.md#run-marks-remember-every-run-df249)), its library link and its date. It is no part of a toolpath's input, so no toolpath goes stale; the plan takes it on Apply like any change of the stock.
 - **The piece's own value wins:** a part's flatness was measured on its piece, so it does not count as "library changed" and "Update from library" keeps it. A part without one takes the library stock's.

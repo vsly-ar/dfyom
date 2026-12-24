@@ -185,7 +185,7 @@ import {
 import { currentSetupHolder, holderStockFindings } from './holder-stock'
 import { moduleFindings } from './module-clearance'
 import { RETRACTIONS } from '../toolpath/links'
-import { RapidMoveSchema } from '../toolpath/schemas'
+import { TravelEditMoveSchema } from '../toolpath/schemas'
 import { designChanged, hasPlanEdits, planStale, stockChangedFindings } from './snapshot'
 import {
   mergedOperations,
@@ -3594,7 +3594,7 @@ const SetupLinksSchema = z.object({
             edit: z.object({
               start: z.number().int(),
               count: z.number().int(),
-              moves: z.array(RapidMoveSchema),
+              moves: z.array(TravelEditMoveSchema),
             }),
           }),
         )

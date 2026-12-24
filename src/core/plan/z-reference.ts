@@ -664,7 +664,7 @@ function searchSpot(
  * (the flatness is the top's and the bottom's) and a tilted setup (its Z0 is on the plane).
  * Doc: docs/modes/z-reference.md#an-uneven-stock-df1132
  */
-export function unevenFace(plan: LoadedPlan, setup: SetupDTO): RawOff | undefined {
+export function unevenFace(plan: Pick<LoadedPlan, 'stock'>, setup: SetupDTO): RawOff | undefined {
   const direction = setupDirection(setup)
   if (setup.plane !== undefined || (direction !== '+z' && direction !== '-z')) return undefined
   return rawOff(plan.stock)

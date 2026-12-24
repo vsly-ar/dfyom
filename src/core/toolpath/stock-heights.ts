@@ -8,6 +8,7 @@
  */
 import { finish, type Stepped } from '../workers/steps'
 import type { StockRect } from './beside-stock'
+import type { RawOff } from '../library/stock'
 import type { Move, ToolpathTool, Vec2, Vec3 } from './model'
 import { arcSweep, expandDrill } from './stats'
 import { reachSurface, toolProfile } from './tool-profile'
@@ -169,6 +170,14 @@ export class StockHeights {
    * undefined in a field without upright stock sides (a tilted setup's).
    */
   sides: StockRect | undefined
+  /**
+   * DF1331: how much higher than `top` the raw face may stand where nothing cut it yet, on an uneven
+   * stock. Only what travel reads counts it (`standing`, `height`): what a cut removes, how deep it
+   * goes and what it leaves are measured from the nominal top.
+   */
+  raw: RawOff | undefined
+  /** DF1331: cells a claim says were cut though `top` still reads the nominal top there. */
+  private claimed: Uint8Array | undefined
   private corners = new Float64Array(0)
 
   constructor(
@@ -189,6 +198,8 @@ export class StockHeights {
     this.pinned = new Uint8Array(n)
     this.floor = new Float64Array(n).fill(Infinity)
     this.under = undefined
+    this.raw = undefined
+    this.claimed = undefined
     for (let j = 0; j < this.ny; j++) {
       const y0 = (this.j0 + j) * c
       if (y0 + c < oy || y0 > oy + size[1]) continue
@@ -215,6 +226,8 @@ export class StockHeights {
       under: this.under === undefined ? undefined : Float64Array.from(this.under),
       corners: new Float64Array(0),
       sides: this.sides,
+      raw: this.raw,
+      claimed: this.claimed === undefined ? undefined : Uint8Array.from(this.claimed),
     })
   }
 
@@ -233,9 +246,23 @@ export class StockHeights {
     return this.under?.[k] ?? -Infinity
   }
 
-  /** The material bound of cell k (a pinned cell counts at least at Z0). */
-  height(k: number): number {
+  /** Cell k was cut, whatever `top` reads there: its raw face is gone (`raw`). */
+  claim(k: number): void {
+    if (this.raw === undefined) return
+    this.claimed ??= new Uint8Array(this.top.length)
+    this.claimed[k] = 1
+  }
+
+  /** The material bound of cell k as travel counts it: an uncut raw face `raw` higher (DF1331). */
+  standing(k: number): number {
     const t = this.top[k]!
+    // a cut only ever lowers a cell below the nominal top
+    return this.raw === undefined || t < 0 || this.claimed?.[k] === 1 ? t : t + this.raw.off
+  }
+
+  /** `standing` for a link (a pinned cell counts at least at Z0). */
+  height(k: number): number {
+    const t = this.standing(k)
     return this.pinned[k] === 1 && t < 0 ? 0 : t
   }
 

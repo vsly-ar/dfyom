@@ -41,6 +41,8 @@ const OWN_CODE: Readonly<Record<string, string>> = {
   holderStock: 'plan.workholding.collision',
   shankTooLarge: 'plan.holder.shankTooLarge',
   travelIntoMaterial: 'plan.travel',
+  // DF1331: the same over an uneven raw top
+  travelOverRawTop: 'plan.travel',
   // a refused placement command (plan.tiling), not a finding
   tiled: 'plan.tiling',
   // DF630: a 2D-library trap's finding (`trapFinding`)

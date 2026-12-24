@@ -13,7 +13,7 @@ import type { TiltGeometry } from '../geometry/plane'
 import { RegionSchema, Vec2Schema, Vec3Schema } from '../geometry/schemas'
 import type { MaterialCheck } from '../toolpath/material-check'
 import type { Toolpath } from '../toolpath/model'
-import { RapidMoveSchema, ToolpathSpotSchema, ToolpathToolSchema } from '../toolpath/schemas'
+import { TravelEditMoveSchema, ToolpathSpotSchema, ToolpathToolSchema } from '../toolpath/schemas'
 import { MARGIN_SIDES } from '../toolpath/slope-finish'
 import type { TiltGround, TiltTruth } from '../toolpath/tilt'
 import type { SetupWcs, WcsRotation, WorkZero } from '../toolpath/wcs'
@@ -38,6 +38,7 @@ const ToolpathRef = z.custom<Toolpath>((v) => {
   return true
 }, 'malformed toolpath')
 
+const Raw = z.strictObject({ off: z.number(), over: z.literal(true).exactOptional() })
 const Role = z.enum([
   'approach',
   'retract',
@@ -173,6 +174,7 @@ const Links = z.strictObject({
       })
       .exactOptional(),
     zero: Vec2Schema.exactOptional(),
+    raw: Raw.exactOptional(),
     cell: z.number().exactOptional(),
     ground: Ground.exactOptional(),
     envelope: z.boolean().exactOptional(),
@@ -211,6 +213,7 @@ const Material = z.strictObject({
   radius: z.number(),
   ground: Ground.exactOptional(),
   below: Below.exactOptional(),
+  raw: Raw.exactOptional(),
   earlier: z.array(Seed),
   claims: z.strictObject({ claims: Claims, support: z.array(Seed) }).exactOptional(),
   ops: z.array(
@@ -359,7 +362,14 @@ const LinksResult = z.strictObject({
       from: Vec3Schema,
       to: Vec3Schema,
       needed: Bound,
-      travel: z.strictObject({ role: Role, rapid: z.boolean(), material: Bound }).exactOptional(),
+      travel: z
+        .strictObject({
+          role: Role,
+          rapid: z.boolean(),
+          material: Bound,
+          raw: Raw.exactOptional(),
+        })
+        .exactOptional(),
     }),
   ),
   raised: z.array(
@@ -373,7 +383,7 @@ const LinksResult = z.strictObject({
       edit: z.strictObject({
         start: z.number(),
         count: z.number(),
-        moves: z.array(RapidMoveSchema),
+        moves: z.array(TravelEditMoveSchema),
       }),
     }),
   ),
@@ -391,6 +401,7 @@ const MaterialResult = exactSchema<MaterialCheck>()(
         material: Bound,
         limit: Bound,
         beside: z.literal(true).exactOptional(),
+        raw: Raw.exactOptional(),
         later: z.string().exactOptional(),
         deep: z.strictObject({ depth: z.number(), planned: z.number() }).exactOptional(),
         unsure: z.literal(true).exactOptional(),
