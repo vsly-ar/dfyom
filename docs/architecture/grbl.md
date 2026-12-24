@@ -312,10 +312,10 @@ The sender itself never moves at a tool change (it stops before the marker and w
 exportPlan(doc: ProjectDoc, planId: string, services: Pick<Services, 'workers' | 'toolpaths'>,
            opts?: { setupId?: string, workZero?: Vec3, generator?: string /* 'DFYOM <appVersion>' */,
                     signal?: AbortSignal, progress?: (p: JobProgress) => void }): AsyncAppResult<PlanExport>
-PlanExport = ProgramExport & { setupId: string, regenerated: string[], softLimitChecked: boolean }
+PlanExport = ProgramExport & { setupId: string, regenerated: string[], softLimitChecked: boolean, rimGap?: RimGap /* DF1388 */ }
 
 plan.export { planId, setupId?, target /* file or folder */, confirm = false }   // effect command
-  → { uncut?, filePath, setupId, laserFile? /* { filePath, lines, stats, sendBefore, sendAfter }: § Split files */, lines /* count */, stats, warnings /* plan.stockChanged (DF702), plan.partFailed (DF1293), plan.machine, plan.travel.engagement */, softLimitChecked, softLimitNote?, travelFit?, regenerated, linksNote? }
+  → { uncut?, filePath, setupId, laserFile? /* { filePath, lines, stats, sendBefore, sendAfter }: § Split files */, lines /* count */, stats, warnings /* plan.stockChanged (DF702), plan.partFailed (DF1293), plan.machine, plan.travel.engagement, plan.check (never blocking rules) */, softLimitChecked, softLimitNote?, travelFit?, edgeRapidsNote? /* DF1388 */, regenerated, linksNote? }
 ```
 
 1. **Checks before any generator runs:** the plan exists, its status allows export (every status but `archived`: `plan.status`), it has a machine copy (`post.noMachine`), the setup is known (**one program per setup**, v0.2 task E2: `setupId` names it and may be left out only when the plan has one setup, else `plan.setup` rule `setupRequired`; an unknown id `input.malformed` rule `unknownSetup`; [plan-v0.2.md](../modes/plan-v0.2.md#implementation-task-e2)), `planOperationInputs` has no error findings for the setup's operations (`plan.check`/`plan.order`), and the setup has at least one operation (`plan.check`, rule `empty`). Every error from `exportPlan` carries a `plan.export` context frame with `planId` (and `planOperationId` for a generator error).

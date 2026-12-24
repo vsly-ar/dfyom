@@ -239,6 +239,7 @@ const Material = z.strictObject({
     z.number(),
     z.union([z.literal('unknown'), z.strictObject({ sure: Heights, perhaps: Heights })]),
   ),
+  rims: z.literal(true).exactOptional(),
   program: z.array(z.boolean()),
 })
 
@@ -430,6 +431,21 @@ const MaterialResult = exactSchema<MaterialCheck>()(
         box: z.tuple([Vec2Schema, Vec2Schema]).readonly(),
       }),
     ),
+    rims: z
+      .strictObject({
+        contacts: z.array(
+          z.strictObject({
+            index: z.number(),
+            at: Vec3Schema,
+            place: Vec2Schema,
+            material: z.number(),
+            depth: z.number(),
+            moves: z.number(),
+          }),
+        ),
+        unknown: z.array(z.number()),
+      })
+      .exactOptional(),
     deepest: z
       .map(z.number(), z.strictObject({ max: z.number(), moves: z.map(z.string(), z.number()) }))
       .exactOptional(),

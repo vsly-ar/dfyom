@@ -87,23 +87,40 @@ export async function tiledPrograms(c: SeamCase) {
   await s.run('plan.setup.update', { planId, setupId, tiling: { overlap: c.overlap ?? '30' } })
   await setCutting(s, [planId])
   const plan = s.plan(planId)
-  const programs: { zero: readonly [number, number]; text: string }[] = []
+  const programs: {
+    zero: readonly [number, number]
+    text: string
+    /** The export's own warnings of rapids into stock at the tool's edge (DF1388). */
+    rims: { readonly depth: number; readonly moves: number }[]
+    gap: string | undefined
+  }[] = []
   for (const setup of plan.setups) {
     const program = await exportPlan(s.d.doc, planId, svc as never, { setupId: setup.id })
     // a tile with nothing to cut
     if (program.isErr() && /nothing to export/.test(program.unwrapErr().message)) continue
-    programs.push({ zero: zeroOf(plan, setup), text: expectOk(program).text })
+    const { text, warnings, rimGap } = expectOk(program)
+    programs.push({
+      zero: zeroOf(plan, setup),
+      text,
+      rims: warnings.flatMap((w) =>
+        w.rule === 'rapidIntoRim'
+          ? [{ depth: Number(w.params?.['depth']), moves: Number(w.params?.['moves']) }]
+          : [],
+      ),
+      gap: rimGap,
+    })
   }
   return programs
 }
 
 /**
  * The rapids of the tiles' programs, cut one after the other, that touch stock anywhere under the
- * tool: read to 0.01 mm inside its radius (a wall it passes at its radius is not under it).
+ * tool: read to `inset` inside its radius (a wall it passes at its radius is not under it).
  */
 export function rapidsIn(
   programs: Awaited<ReturnType<typeof tiledPrograms>>,
   cell = 0.1,
+  inset = 0.01,
 ): RapidIn[] {
   const hm = new Heightmap(100, 60, cell)
   const out: RapidIn[] = []
@@ -116,7 +133,7 @@ export function rapidsIn(
         for (const p of samples(st, cell / 2).map(here))
           if (st.move.kind !== 'rapid') hm.stamp(tool, p)
           else {
-            const depth = hm.probeFlat(tool.diameter / 2 - 0.01, p)
+            const depth = hm.probeFlat(tool.diameter / 2 - inset, p)
             const last = out.at(-1)
             const to = here(st.move.to)
             if (depth <= 0.01) continue

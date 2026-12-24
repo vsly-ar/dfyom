@@ -86,7 +86,7 @@ Where the clip cuts a feed move, the tool re-enters **along the path**: rapid to
 - a **rapid descent of the path itself** ends 0.5 mm above it too, and the rest is fed at the toolpath's lowest feed;
 - a **low crossing** (a facing's link to its next row) that would pass over it goes by the clearance height; one that leaves the range is not made at all.
 
-A ramp counts up to 0.1 mm plus its climb across a cell higher, as the material check's field holds it: without that the check refused correct descents. Holes and rings (point work) go whole to one tile and need none of this. Tests: `plan/seam-rapids.test.ts` replays exported tiled programs on a 0.1 mm field at the full radius, `toolpath/tile-clip.test.ts`. The export's material check reads the tool 1 mm narrower and cannot see such slivers ([DF1388](../plans/hardening.md)).
+A ramp counts up to 0.1 mm plus its climb across a cell higher, as the material check's field holds it: without that the check refused correct descents. Holes and rings (point work) go whole to one tile and need none of this. Tests: `plan/seam-rapids.test.ts` replays exported tiled programs on a 0.1 mm field at the full radius, `toolpath/tile-clip.test.ts`. The export looks for such slivers by itself too ([Rapids at the tool's edge](safe-links.md#rapids-at-the-tools-edge-df1388)).
 
 ### Material past the boundary (DF224)
 
