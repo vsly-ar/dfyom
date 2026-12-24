@@ -207,9 +207,10 @@ describe('compare on a sheet with tabs (DF1384)', () => {
     const thin = wasm.Manifold.cylinder(32, 0.3, 0.3, 32).translate([20, 20, -31])
     await reference(s, bar.subtract(thin))
     const r = await compare(s)
-    // one at each end
-    expect(r.regions).toHaveLength(2)
+    // it deviates at its ends, but is one hole (DF1398)
+    expect(r.regions).toHaveLength(1)
     expect(r.regions[0]!.maxDev).toBeGreaterThan(0.15)
+    near(r.regions[0]!.volume, 16 * 0.3 ** 2 * Math.sin(Math.PI / 16) * 30)
     expect(r.below.volume).toBe(0)
   })
 

@@ -66,6 +66,23 @@ describe('mesh-distance', () => {
     expect(bvh.closest(5, 3, 2).distance).toBeCloseTo(2, 9)
   })
 
+  // DF1398: 0 / 0 as the hint's distance turned the pruning off for all the queries after it
+  it('a triangle with two corners in one place is a segment', () => {
+    const [a, b] = [
+      [0, 0, 0],
+      [4, 0, 0],
+    ] as const
+    for (const corners of [
+      [a, a, b],
+      [a, b, a],
+      [b, a, a],
+    ]) {
+      const bvh = new MeshBvh(corners.flat())
+      expect(bvh.closest(1, 2, 0, 0, 0).distance).toBeCloseTo(2, 9)
+      expect(bvh.closest(7, 0, 4, 0, 0).distance).toBeCloseTo(5, 9)
+    }
+  })
+
   it('welds a soup, checks it is closed and splits pieces', () => {
     const two = [...boxSoup(1, 1, 1), ...boxSoup(1, 1, 1).map((v, i) => (i % 3 === 0 ? v + 5 : v))]
     const w = weldSoup(Float64Array.from(two))
@@ -293,7 +310,8 @@ describe('design.reference.compare (enclosure fixture)', () => {
     expect(r.regions[0]!.kind).toBe('extra')
     expect(r.regions[0]!.maxDev).toBeCloseTo(4.27, 1)
     // the pilot holes and the slot at the top, each its own small region
-    const top = r.regions.filter((g) => g.volume < 20 && Math.abs(g.at[2]!) < 1e-3)
+    // (the slot goes 9.66 deep: 96.8 mm³, DF1398)
+    const top = r.regions.filter((g) => g.volume < 100 && Math.abs(g.at[2]!) < 1e-3)
     expect(top.length).toBeGreaterThanOrEqual(7)
     for (const g of top) {
       expect(g.kind).toBe('extra')
