@@ -17,7 +17,18 @@ export const engravingMessages = {
   shapes: 'Shapes',
   shape: (n: number) => `Shape ${n}`,
   addShape: 'Add shape',
-  removeShape: 'Remove',
+  addShapePlaceholder: 'Choose…',
+  addShapeFull: (max: number) => `Up to ${max} shapes`,
+  removeShape: (n: number) => `Remove shape ${n}`,
+  /** The drawing import's report (DF1362): what the motif or the boundary took. */
+  importDrawn: (feature: string, used: number, all: number, max: number) =>
+    used === all
+      ? `${feature} now draws ${used === 1 ? 'the shape' : `the ${used} shapes`}.`
+      : `${feature} now draws ${used} of the ${all} shapes: a motif takes up to ${max}. The others are in the part’s shapes.`,
+  importBoundary: (feature: string, shape: string) => `${feature} now fills ${shape}.`,
+  importNoClosed: 'The drawing has no closed shape, so the boundary stays as it was.',
+  importNotUsed: (feature: string) =>
+    `${feature} could not use the drawing; the reason shows at its fields.`,
   /** A shape the part no longer has (its name, never its id). */
   shapeMissing: 'Missing shape',
   on: 'On',
@@ -98,6 +109,10 @@ export const engravingMessages = {
     },
     preset: {
       what: 'The built-in motif; Presets… picks another.',
+      more: { article: 'engraved-pattern', anchor: 'motif' },
+    },
+    addShape: {
+      what: 'Draws one more of the part’s shapes, a new one or a drawing’s; each keeps the place it was drawn at.',
       more: { article: 'engraved-pattern', anchor: 'motif' },
     },
     shape: {

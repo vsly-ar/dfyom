@@ -53,6 +53,7 @@ import {
   type EngravingRecord,
   type EngravingLattice,
   type ShapeDTO,
+  MOTIF_SHAPES_MAX,
 } from '../shape.dto'
 import { ENGRAVING_PRESET_IDS, engravingPreset } from './presets'
 import {
@@ -173,7 +174,7 @@ const EngravingDtoSchema = FeatureDtoSchema.extend({
   kind: z.literal('engraving'),
   motif: z.union([
     z.object({ preset: z.string().min(1).max(64) }),
-    z.object({ shapeIds: z.array(z.string()).min(1).max(50) }),
+    z.object({ shapeIds: z.array(z.string()).min(1).max(MOTIF_SHAPES_MAX) }),
   ]),
   center: z.tuple([length(), length()]).optional(),
   size: length().optional(),

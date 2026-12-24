@@ -1,6 +1,6 @@
 # Proposal: SVG artwork, engraved or etched
 
-Status: draft (2026-12-23; nothing built; [AWQ1–AWQ5](#questions-for-the-user) open) · Tracked as hardening [DF1264](hardening.md#intake-user-feedback-goes-here) · Builds on: [shapes.md § SVG import](../architecture/shapes.md#svg-import), [text.md](../modes/text.md) (the model this follows), [engraved-patterns.md](../modes/engraved-patterns.md) (Line, levels), [design-mark.md](../modes/design-mark.md), [laser-passes.md](../modes/laser-passes.md), [import.md § Source record](../modes/import.md#source-record) · Last updated: 2026-12-23
+Status: draft (2026-12-23; **parked** 2026-12-24, nothing built). The user meant something smaller: that Mark and Engraved pattern follow a shape, also an SVG's ([DF1362](hardening-log.md), done); [AWQ1–AWQ5](#questions-for-the-user) are closed without an answer · Tracked as hardening [DF1264](hardening.md#intake-user-feedback-goes-here) · Builds on: [shapes.md § SVG import](../architecture/shapes.md#svg-import), [text.md](../modes/text.md) (the model this follows), [engraved-patterns.md](../modes/engraved-patterns.md) (Line, levels), [design-mark.md](../modes/design-mark.md), [laser-passes.md](../modes/laser-passes.md), [import.md § Source record](../modes/import.md#source-record) · Last updated: 2026-12-23
 
 The user (Telegram #1239): "please plan SVG support for engraving and laser-etching".
 

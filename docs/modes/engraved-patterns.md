@@ -156,10 +156,22 @@ Follows [ui.md § Features (v0.4)](../conventions/ui.md#features-v04) and the in
 
 - **Add list:** "Line" among the operations; "Engraved pattern" next to Pattern. With Pattern there are now two decorative features, and the Add list's grouping follows DF98's one-list rule.
 - **Line inspector:** Paths (`on`, then the Geometry row Straight / Arc / Shape of [§ Simple Line](#geometry-modes); Shape: a multi-pick of shapes with New shape… / Edit shape…), Depth (a segmented choice: Constant / Start → end / From levels; then the fields), Tool, More (blend). Under the depth fields, a **legend**: a dark-to-light bar from `max` to `min` with the levels in use as ticks.
-- **Engraved pattern inspector:** Motif (Presets… button, or the part's shapes), Layout (Single / lattice tiles, as Pattern), Area (boundary, margin, fit), Depth (legend as above), Read-out.
+- **Engraved pattern inspector:** Motif (Presets… button, or [shapes](#motif-from-the-parts-shapes)), Layout (Single / lattice tiles, as Pattern), Area (boundary, margin, fit), Depth (legend as above), Read-out.
 - **Import SVG dialog:** a Levels choice (From colour, From stroke width, None). With From colour it shows the colour legend: swatch, element count, a level field per colour, and a preview of the drawing in levels.
 - **Viewport:** while editing, lines are drawn at their groove width with depth as shading. The boundary less the margin is dashed and clipped-away parts are ghosts, as Pattern.
 - **Plan:** the Line's plan operation shows passes and the ramp in the toolpath view like other operations. The strategy row has Entry and Ramp angle.
+
+### Motif from the part's shapes
+
+DF1362, implemented 2026-12-24 (user, Telegram #1254). "Shapes" was offered only once the part had a shape, and the inspector could neither add nor remove one.
+
+- **Shapes is always offered.** In a part without shapes it shows **New shape…** and **Import drawing…**; nothing changes until one is there, and Preset leads back.
+- **Shape 1, 2, …** each choose a shape of the part, New shape…, Edit shape… or Import drawing…, and can be removed while there is another. **Add shape** below adds one.
+- **An imported drawing gives all its shapes**, at their places to each other as in the file, up to the motif's 50 (`MOTIF_SHAPES_MAX`); the report says how many of how many are used, and the others stay in the part. From a Shape row they replace that row.
+- **Layout, fit and width stay** when the shapes change; from a preset to shapes they start at the defaults. Each choice is one undo step.
+- **Boundary** has New shape…, Edit shape… and Import drawing… too; it takes the drawing's first closed shape.
+- A shape used as a boundary (here or of a Pattern) counts as used, and is not removed while it is (DF1363).
+- Code: `EngravingInspector.tsx`, with `namedShapeOptions` and `shapeActionOptions` of `ShapePicker.tsx`. Tests: `EngravingInspector.test.tsx`, `svg-shapes.test.ts` (to the exported program), `follow-shape.e2e.ts`.
 
 ## Agent API
 

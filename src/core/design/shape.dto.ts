@@ -467,6 +467,9 @@ export const PatternRecordSchema: z.ZodType<PatternRecord> = z.object({
 
 // ── engraving (owned shape of an engraved pattern, engraved-patterns.md E3) ──────────────────
 
+/** Named shapes one engraved pattern's motif takes. */
+export const MOTIF_SHAPES_MAX = 50
+
 /**
  * The engraving record of an owned shape `<featureId>_lines`: the feature's motif and placement
  * resolved to numbers (mm, degrees) by its expansion, read by the Line's geometry (engraving/
@@ -514,7 +517,7 @@ export interface EngravingLayoutRecord {
 export const EngravingRecordSchema: z.ZodType<EngravingRecord> = z.object({
   motif: z.union([
     z.object({ preset: z.string().min(1).max(64) }),
-    z.object({ shapeIds: z.array(ShapeIdSchema).min(1).max(50) }),
+    z.object({ shapeIds: z.array(ShapeIdSchema).min(1).max(MOTIF_SHAPES_MAX) }),
   ]),
   boundary: z.object({ min: pair, max: pair }),
   area: z.object({ shapeId: ShapeIdSchema, center: pair, rotation: num }).optional(),

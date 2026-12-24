@@ -13,7 +13,7 @@ The feature places a motif once or repeats it as tiles over an area, and cuts al
 ## Motif
 
 - **Preset**: a built-in motif; **Presets…** shows them all, including round ones for round parts.
-- **Shapes**: one or more of your [[shapes]], drawn together. An imported SVG keeps its levels: darker strokes are cut deeper.
+- **Shapes**: one or more of your [[shapes]] (up to 50), drawn together at the places they were drawn at. **Add shape** takes one of the part, a new one or a drawing's: **Import drawing…** uses all its shapes. An imported SVG keeps its levels: darker strokes are cut deeper.
 
 ## Layout
 
