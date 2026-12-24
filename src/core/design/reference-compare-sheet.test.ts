@@ -10,8 +10,12 @@ import {
   compareSetup,
   importAt,
   SOURCES,
+  testKernel,
   type CompareSetup,
 } from './reference-compare.testing'
+import { compareBoolean, prepareReference, solidPieces } from './reference-compare'
+import { expectOk } from '../../shared/testing/result'
+import { noSteps } from '../workers/steps'
 import { binaryStl, soupOf } from './stl.testing'
 
 const T = 10
@@ -46,12 +50,12 @@ async function reference(s: CompareSetup, m: Manifold): Promise<string> {
   const b = m.boundingBox()
   return importAt(s, path, [b.min[0]!, b.min[1]!, b.min[2]!])
 }
-const rectangle = ([x0, y0, x1, y1]: Rect) => ({
+const rectangle = ([x0, y0, x1, y1]: Rect, cornerRadius = 0) => ({
   kind: 'rectangle',
   center: [String((x0 + x1) / 2), String((y0 + y1) / 2)],
   length: String(x1 - x0),
   width: String(y1 - y0),
-  cornerRadius: '0',
+  cornerRadius: String(cornerRadius),
 })
 const TABS = { count: '4', width: '5', thickness: '2' }
 const profile = (s: CompareSetup, r: Rect, over: object = {}) =>
@@ -225,5 +229,158 @@ describe('compare on a sheet with tabs (DF1384)', () => {
     const q = await compare(free)
     near(q.stats.extraVolume, plug(4))
     expect(q.otherParts?.count).toBe(1)
+  })
+})
+
+const NO_TABS = { ...TABS, count: '0' }
+/** A tessellated block with rounded corners (`n` chords a turn); `last` is the radius at x1, y1. */
+const rounded = ([x0, y0, x1, y1]: Rect, r: number, n: number, last = r): Manifold => {
+  const post = (x: number, y: number, by: number) =>
+    wasm.Manifold.cylinder(T, by, by, n).translate([x, y, -T])
+  return wasm.Manifold.hull([
+    post(x0 + r, y0 + r, r),
+    post(x1 - r, y0 + r, r),
+    post(x0 + r, y1 - r, r),
+    post(x1 - last, y1 - last, last),
+  ])
+}
+
+// The sizes are found by a search: with them the boolean leaves slivers at the slot's far side
+describe('leftovers of the booleans are not material (DF1393, DF1394)', () => {
+  it.each([
+    ['no tabs', [12.078, 12.407, 147.846, 67.922], 25.924, 84, NO_TABS, 1],
+    ['tabs', [12.348, 12.407, 147.503, 67.505], 17.349, 164, TABS, 1],
+    // the slot is wider than the sheet's margin: the frame falls into four corners
+    ['a frame of four loose corners', [3.075, 3.773, 156.177, 76.085], 24.2, 156, NO_TABS, 4],
+    ['a frame of four corners on tabs', [3.11, 3.919, 156.869, 76.312], 23.86, 52, TABS, 4],
+  ] as const)('rounded corners that are right: %s', async (_, r, radius, n, tabs, offcuts) => {
+    const s = await sheet()
+    await reference(s, rounded(r, radius, n))
+    await profile(s, r, { tabs, slotWidth: '6', shape: rectangle(r, radius) })
+    const c = await compare(s)
+    expect(c.regions).toEqual([])
+    expect(c.stats.maxExtra).toBe(0)
+    expect(c.offcuts?.count).toBe(offcuts)
+  })
+
+  it('long slanted walls: the slivers are larger there', async () => {
+    const [length, width, turn] = [120.003, 73.407, 29.933]
+    const at = [124.09, 100.721] as const
+    for (const tabs of [TABS, NO_TABS]) {
+      const s = await compareSetup({
+        name: 'Thick',
+        shape: 'block',
+        length: '250',
+        width: '200',
+        thickness: '40',
+        material: { name: '6061-T6', class: 'aluminum' },
+      })
+      const body = wasm.Manifold.cube([length, width, 40])
+        .translate([-length / 2, -width / 2, -40])
+        .rotate([0, 0, turn])
+        .translate([at[0], at[1], 0])
+      await reference(s, body)
+      const shape = {
+        ...rectangle([0, 0, length, width]),
+        center: at.map(String),
+        rotation: `${turn}°`,
+      }
+      await profile(s, A, { tabs, slotWidth: '6', shape })
+      const c = await compare(s)
+      expect(c.regions).toEqual([])
+      expect(c.offcuts?.count).toBe(1)
+    }
+  })
+
+  it('one corner that is wrong is reported, alone and with its own deviation', async () => {
+    const r: Rect = [12.348, 12.407, 147.503, 67.505]
+    const [radius, wrong] = [17.349, 27.349]
+    for (const tabs of [TABS, NO_TABS]) {
+      const s = await sheet()
+      await reference(s, rounded(r, radius, 164, wrong))
+      await profile(s, r, { tabs, slotWidth: '6', shape: rectangle(r, radius) })
+      const c = await compare(s)
+      expect(c.regions).toHaveLength(1)
+      const [g] = c.regions
+      expect(g!.kind).toBe('extra')
+      // from the middle of the design's arc to that of the reference's
+      expect(Math.abs(g!.maxDev - (Math.SQRT2 - 1) * (wrong - radius))).toBeLessThan(0.02)
+      expect(g!.at[0]).toBeGreaterThan(r[2] - wrong)
+      expect(g!.at[1]).toBeGreaterThan(r[3] - wrong)
+      near(g!.volume, (1 - Math.PI / 4) * (wrong ** 2 - radius ** 2) * T)
+    }
+  })
+
+  it('what lies over a slot that starts lower is compared', async () => {
+    const low = -3
+    const grown = ([x0, y0, x1, y1]: Rect, by: number): Rect => [x0 - by, y0 - by, x1 + by, y1 + by]
+    const ring = ([x0, y0, x1, y1]: Rect) => [
+      [
+        [x0, y0],
+        [x1, y0],
+        [x1, y1],
+        [x0, y1],
+      ] as [number, number][],
+    ]
+    const slot = block(grown(A, 4), 1)
+      .subtract(block(A, 2))
+      .translate([0, 0, low - 1])
+    const part = wasm.Manifold.cube([160, 80, T]).translate([0, 0, -T]).subtract(slot).getMesh()
+    const ref = block(A).getMesh()
+    const soup = Float32Array.from(soupOf(ref.vertProperties, ref.triVerts))
+    const c = expectOk(
+      compareBoolean(
+        await testKernel(),
+        prepareReference(soup, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]),
+        {
+          positions: part.vertProperties,
+          indices: part.triVerts,
+          triangleSurface: new Uint32Array(part.triVerts.length / 3),
+        },
+        0.1,
+        noSteps,
+        {
+          waste: {
+            loops: [
+              {
+                wall: ring(grown(A, 1e-3)),
+                far: ring(grown(A, 4)),
+                outside: true,
+                slot: [-T, low],
+              },
+            ],
+          },
+        },
+      ),
+    )
+    const over = (area(grown(A, 4)) - area(A)) * -low
+    near(c.stats.extraVolume, over)
+    expect(c.stats.maxExtra).toBeGreaterThan(3.9)
+    // the frame round it
+    expect(c.offcuts?.count).toBe(1)
+    near(c.offcuts!.volume, (160 * 80 - area(grown(A, 4))) * T)
+  })
+
+  it('a sliver without volume is a piece of its own, a real void part of its block', () => {
+    /** A box's shell, turned inside out for a void. */
+    const shell = (at: number, size: readonly [number, number, number], inward: boolean) => {
+      const { vertProperties, triVerts } = wasm.Manifold.cube([...size])
+        .translate([at, at, at])
+        .getMesh()
+      return {
+        p: [...vertProperties],
+        ix: inward ? [...triVerts].reverse() : [...triVerts],
+      }
+    }
+    const pieces = (inner: { p: number[]; ix: number[] }) => {
+      const outer = shell(0, [40, 40, 40], false)
+      const base = outer.p.length / 3
+      return solidPieces(
+        Float32Array.from([...outer.p, ...inner.p]),
+        Uint32Array.from([...outer.ix, ...inner.ix.map((v) => v + base)]),
+      ).n
+    }
+    expect(pieces(shell(10, [20, 20, 20], true))).toBe(1)
+    expect(pieces(shell(10, [6, 1, 1e-5], true))).toBe(2)
   })
 })
